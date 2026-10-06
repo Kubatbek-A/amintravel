@@ -66,8 +66,10 @@ export class QueueService {
 
 /**
  * The worker starts the boss with the application (maintenance, schedules, and later the jobs)
- * and stops it before the pool closes: `QueueModule` depends on `DATABASE_POOL`, so NestJS runs
- * this hook before `DatabaseLifecycle`'s.
+ * and stops it before the pool closes. The order is not set by the dependency on `DATABASE_POOL`:
+ * NestJS gives every global module the same distance, so `DatabaseModule` and `QueueModule`
+ * bootstrap in the order they are listed in the root module's `imports` and shut down in reverse.
+ * `QueueModule` is listed after `DatabaseModule`, so this hook runs before `DatabaseLifecycle`'s.
  *
  * The web role never starts it: `send` needs only the database, and a started boss would make
  * the web process fail to boot while the database is down — which part 2 promised it never does

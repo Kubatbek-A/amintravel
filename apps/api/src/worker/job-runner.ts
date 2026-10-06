@@ -42,10 +42,10 @@ export interface JobRunnerOptions {
 }
 
 /**
- * Registers every handler with the boss once the queue has started (QueueModule bootstraps
- * before this module: the worker module depends on it), then the recurring schedules. Logs each
- * job's outcome with its id, queue and attempt — never its data, which may hold personal
- * information.
+ * Registers every handler with the boss once the queue has started (QueueModule is global, and
+ * NestJS bootstraps global modules before the others, in their `imports` order), then the
+ * recurring schedules. Logs each job's outcome with its id, queue and attempt — never its data,
+ * which may hold personal information.
  */
 @Injectable()
 export class JobRunner implements OnApplicationBootstrap {

@@ -25,6 +25,7 @@ export class WebModule {
       imports: [
         ConfigModule.forRoot(config),
         loggerModule(config, options.logDestination),
+        // QueueModule must stay after DatabaseModule, so it shuts down before the pool closes.
         DatabaseModule.forRoot('amin-web'),
         QueueModule.forRoot('web'),
         AuthModule,
