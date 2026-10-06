@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -24,8 +24,10 @@ import { createTestApp } from './support/create-test-app.js';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex');
+/** Test files share one database per run: addresses carry a prefix of this file's own. */
+const runId = randomBytes(3).toString('hex');
 let counter = 0;
-const uniqueEmail = (): string => `manager${(counter += 1)}@example.com`;
+const uniqueEmail = (): string => `storage-${runId}-${(counter += 1)}@example.com`;
 
 describe('authentication storage', () => {
   let app: NestFastifyApplication;

@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@amin/contracts": "workspace:*",
+    "@fastify/cookie": "11.1.2",
     "@fastify/helmet": "13.1.1",
     "@nestjs/common": "12.1.2",
     "@nestjs/core": "12.1.2",

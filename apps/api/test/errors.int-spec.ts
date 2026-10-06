@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import net from 'node:net';
 import { ApiErrorSchema } from '@amin/contracts';
 import { Body, Controller, Get, HttpCode, HttpException, Post } from '@nestjs/common';
+import { Public } from '../src/auth/auth.decorators.js';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as z from 'zod';
@@ -22,6 +23,7 @@ let handlerReleased = Promise.withResolvers<void>();
 
 /** Test-only routes that fail in every way the API has to handle. */
 @Controller('probe')
+@Public()
 class FailureController {
   @Get('slow-boom')
   async slowBoom(): Promise<never> {

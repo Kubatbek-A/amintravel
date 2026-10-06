@@ -1,4 +1,5 @@
 import { Controller, Get, Res } from '@nestjs/common';
+import { Public } from '../src/auth/auth.decorators.js';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { FastifyReply } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -7,6 +8,7 @@ import { createLogCapture, type LogEntry } from './support/log-capture.js';
 
 /** Test-only routes: one answers with a Set-Cookie header, the other one fails. */
 @Controller('probe')
+@Public()
 class ProbeController {
   @Get('cookie')
   setCookie(@Res({ passthrough: true }) reply: FastifyReply): { ok: true } {
