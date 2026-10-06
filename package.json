@@ -15,6 +15,8 @@
     "dev": "pnpm --filter @amin/api dev",
     "db:up": "docker compose -f compose.dev.yaml up -d --wait",
     "db:down": "docker compose -f compose.dev.yaml down",
+    "db:migrate": "pnpm --filter @amin/api build && pnpm --filter @amin/api migrate:local",
+    "db:generate": "pnpm --filter @amin/api db:generate",
     "typecheck": "tsc -p tsconfig.json && pnpm -r --parallel typecheck",
     "lint": "eslint .",
     "format": "prettier --write .",
