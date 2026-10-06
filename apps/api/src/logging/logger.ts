@@ -114,6 +114,17 @@ const MAX_CAUSE_DEPTH = 5;
  * bodies); none of that is written. Each link keeps its own message and stack: the standard
  * serializer folds the causes into them, which would carry a cause's text past this filter.
  */
+/**
+ * The frames of a Drizzle query error's stack without its message, which may itself span
+ * several lines (multi-line SQL, parameter values) and so cannot be filtered line by line.
+ */
+function queryErrorFrames(message: unknown, stack: unknown): string | undefined {
+  if (typeof stack !== 'string') return undefined;
+  const head = typeof message === 'string' ? stack.indexOf(message) : -1;
+  const frames = head === -1 ? '' : stack.slice(head + (message as string).length);
+  return `DrizzleQueryError: Failed query${frames.startsWith('\n') ? frames : ''}`;
+}
+
 export function serializeError(value: unknown, depth = 0): Record<string, unknown> {
   if (!isSerializedError(value)) return { type: typeof value, message: String(value) };
   const raw = value['raw'] instanceof Error ? value['raw'] : undefined;
@@ -124,17 +135,11 @@ export function serializeError(value: unknown, depth = 0): Record<string, unknow
     return serializeError(stdSerializers.err(cause), depth);
   }
   // Without a cause there is nothing safer to show: drop the message, which embeds the SQL, and
-  // the first lines of the stack, which repeat it. Only the frames stay.
+  // the head of the stack, which repeats it. Only the frames after the message stay.
   const isQueryError = value.type === 'DrizzleQueryError';
   const message = isQueryError ? 'Failed query' : (raw?.message ?? value.message);
   const ownStack = raw ? raw.stack : value.stack;
-  const stack =
-    isQueryError && typeof ownStack === 'string'
-      ? [
-          'DrizzleQueryError: Failed query',
-          ...ownStack.split('\n').filter((line) => /^\s+at /.test(line)),
-        ].join('\n')
-      : ownStack;
+  const stack = isQueryError ? queryErrorFrames(raw?.message ?? value.message, ownStack) : ownStack;
   const code: unknown = value['code'];
   const nested: unknown = value['aggregateErrors'];
   return {

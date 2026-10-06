@@ -234,7 +234,10 @@ describe('serializeError', () => {
   });
 
   it('hides the query text of a Drizzle query error without a cause', () => {
-    const error = new DrizzleQueryError('select 1 where email = $1', ['secret@example.com']);
+    const error = new DrizzleQueryError('select 1\n    at time zone $1 where email = $2', [
+      'x\n    at secret-line',
+      'secret@example.com',
+    ]);
 
     const logged = serialize(error);
 
@@ -244,7 +247,9 @@ describe('serializeError', () => {
     );
     const text = JSON.stringify(logged);
     expect(text).not.toContain('secret@example.com');
+    expect(text).not.toContain('secret-line');
     expect(text).not.toContain('select 1');
+    expect(text).toContain('\\n    at ');
   });
 
   it('does not fall back to the folded stack when an error has none', () => {
