@@ -1,7 +1,9 @@
+import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../config/config.js';
 import {
   CONNECTION_TIMEOUT_MS,
+  connectionStillUsable,
   IDLE_TIMEOUT_MS,
   poolConfig,
   STATEMENT_TIMEOUT_MS,
@@ -28,5 +30,31 @@ describe('poolConfig', () => {
     expect(STATEMENT_TIMEOUT_MS).toBe(15_000);
     expect(CONNECTION_TIMEOUT_MS).toBe(5_000);
     expect(IDLE_TIMEOUT_MS).toBe(30_000);
+  });
+});
+
+describe('connectionStillUsable', () => {
+  const pgError = (code: string): Error =>
+    Object.assign(new pg.DatabaseError('boom', 0, 'error'), { code });
+
+  it('is true for an error PostgreSQL answered over a working connection', () => {
+    expect(connectionStillUsable(pgError('23505'))).toBe(true);
+    expect(connectionStillUsable(pgError('57014'))).toBe(true);
+  });
+
+  it('is false for connection failures and server shutdowns', () => {
+    expect(connectionStillUsable(pgError('08006'))).toBe(false);
+    expect(connectionStillUsable(pgError('57P01'))).toBe(false);
+  });
+
+  it('is false for anything that is not a PostgreSQL error', () => {
+    expect(connectionStillUsable(new Error('socket hang up'))).toBe(false);
+    expect(connectionStillUsable(undefined)).toBe(false);
+  });
+
+  it('finds the PostgreSQL error behind a wrapping error', () => {
+    const wrapped = new Error('Failed query', { cause: pgError('23514') });
+
+    expect(connectionStillUsable(wrapped)).toBe(true);
   });
 });

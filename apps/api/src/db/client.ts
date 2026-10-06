@@ -91,7 +91,7 @@ export async function withTransaction<T>(pool: pg.Pool, work: (tx: Tx) => Promis
 }
 
 /** True for errors PostgreSQL answered over a working connection, i.e. not connection failures. */
-function connectionStillUsable(error: unknown): boolean {
+export function connectionStillUsable(error: unknown): boolean {
   const code = findPgError(error)?.code;
   return code !== undefined && !code.startsWith('08') && !code.startsWith('57P');
 }
