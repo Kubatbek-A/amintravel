@@ -12,7 +12,10 @@ describe('HeartbeatService', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     service = new HeartbeatService(
-      loadConfig({ WORKER_HEARTBEAT_MS: String(HEARTBEAT_MS) }),
+      loadConfig({
+        DATABASE_URL: 'postgres://amin:amin@127.0.0.1:55432/amin',
+        WORKER_HEARTBEAT_MS: String(HEARTBEAT_MS),
+      }),
       logger as unknown as PinoLogger,
     );
   });

@@ -12,6 +12,9 @@ import {
   serializeResponse,
 } from './logger.js';
 
+/** The variables without defaults; the logger reads none of them. */
+const ENV = { DATABASE_URL: 'postgres://amin:amin@127.0.0.1:55432/amin' };
+
 describe('isHealthProbe', () => {
   it.each(['/api/health', '/api/health?verbose=1', '/api/health/ready'])(
     'is true for %s',
@@ -190,7 +193,7 @@ describe('serializeError', () => {
 
 describe('buildLoggerParams', () => {
   it('uses the configured level and the serializers of this module', () => {
-    const params = buildLoggerParams(loadConfig({ LOG_LEVEL: 'warn' }));
+    const params = buildLoggerParams(loadConfig({ ...ENV, LOG_LEVEL: 'warn' }));
 
     expect(params.pinoHttp).toMatchObject({
       level: 'warn',
@@ -199,9 +202,9 @@ describe('buildLoggerParams', () => {
   });
 
   it('pretty-prints only in development', () => {
-    const development = buildLoggerParams(loadConfig({ NODE_ENV: 'development' }));
-    const production = buildLoggerParams(loadConfig({ NODE_ENV: 'production' }));
-    const test = buildLoggerParams(loadConfig({ NODE_ENV: 'test' }));
+    const development = buildLoggerParams(loadConfig({ ...ENV, NODE_ENV: 'development' }));
+    const production = buildLoggerParams(loadConfig({ ...ENV, NODE_ENV: 'production' }));
+    const test = buildLoggerParams(loadConfig({ ...ENV, NODE_ENV: 'test' }));
 
     expect(development.pinoHttp).toHaveProperty('transport.target', 'pino-pretty');
     expect(production.pinoHttp).not.toHaveProperty('transport');
@@ -211,7 +214,7 @@ describe('buildLoggerParams', () => {
   it('writes to the given destination instead of stdout, without a pretty transport', () => {
     const destination = { write: () => undefined };
 
-    const params = buildLoggerParams(loadConfig({ NODE_ENV: 'development' }), destination);
+    const params = buildLoggerParams(loadConfig({ ...ENV, NODE_ENV: 'development' }), destination);
 
     expect(Array.isArray(params.pinoHttp)).toBe(true);
     const [options, stream] = params.pinoHttp as [object, unknown];

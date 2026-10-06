@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { INestApplicationContext } from '@nestjs/common';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { loadConfig } from '../src/config/config.js';
 import { createWorkerApp } from '../src/worker/create-worker-app.js';
 import { HeartbeatService } from '../src/worker/heartbeat.service.js';
@@ -18,7 +18,7 @@ describe('worker role', () => {
 
   beforeAll(async () => {
     const config = {
-      ...loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'debug' }),
+      ...loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'debug', DATABASE_URL: inject('databaseUrl') }),
       WORKER_HEARTBEAT_MS: HEARTBEAT_MS,
     };
     app = await createWorkerApp(config, { logDestination: capture.destination });
