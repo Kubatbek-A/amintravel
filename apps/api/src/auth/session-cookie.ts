@@ -27,7 +27,9 @@ export function setSessionCookie(
   expiresAt: Date,
   now = new Date(),
 ): void {
-  const maxAge = Math.max(0, Math.floor((expiresAt.getTime() - now.getTime()) / 1000));
+  // Rounded up: the milliseconds between writing the session row and this call must not
+  // shorten the cookie by a whole second.
+  const maxAge = Math.max(0, Math.ceil((expiresAt.getTime() - now.getTime()) / 1000));
   reply.setCookie(SESSION_COOKIE, token, { ...baseOptions(config), maxAge });
 }
 

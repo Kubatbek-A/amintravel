@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ManagersService } from '../managers/managers.service.js';
 import { AuthController } from './auth.controller.js';
+import { AuthService } from './auth.service.js';
 import { LoginAttemptsService } from './login-attempts.service.js';
 import { RolesGuard } from './roles.guard.js';
 import { SameOriginGuard } from './same-origin.guard.js';
@@ -19,6 +20,7 @@ import { SessionsService } from './sessions.service.js';
     ManagersService,
     SessionsService,
     LoginAttemptsService,
+    AuthService,
     { provide: APP_GUARD, useClass: SameOriginGuard },
     { provide: APP_GUARD, useClass: SessionGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
