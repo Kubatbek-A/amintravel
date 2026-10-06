@@ -27,6 +27,12 @@ export const REQUEST_TIMEOUT_MS = 60_000;
  * while the server's port is not published outside that network.
  */
 export const TRUSTED_PROXIES = ['loopback', 'uniquelocal'];
+/**
+ * How long shutdown waits for requests in flight before it cuts their connections. It has to
+ * stay below the time a container runtime leaves between SIGTERM and SIGKILL (Docker: ten
+ * seconds unless configured otherwise), or the process is killed in the middle of shutdown.
+ */
+export const SHUTDOWN_GRACE_MS = 8_000;
 
 const API_PATH = `/${API_PREFIX}/`;
 const SAFE_REQUEST_ID = /^[\w-]{1,128}$/;
@@ -39,6 +45,9 @@ export function createFastifyAdapter(): FastifyAdapter {
     // Node.js applies the smaller of the two limits to the headers and the larger one to
     // the whole request. Equal values make one deadline for everything (measured).
     http: { headersTimeout: REQUEST_TIMEOUT_MS },
+    // A request that is still arriving when shutdown begins is served, not answered
+    // with 503: the reverse proxy would pass that 503 on to the user.
+    return503OnClosing: false,
     // The request id links a response to its log lines. A well-formed id that arrives with
     // the request is kept, so the reverse proxy can stamp requests with its own id. The proxy
     // has to overwrite the header: otherwise any client on the internet chooses the id.
@@ -63,8 +72,52 @@ export function createFastifyAdapter(): FastifyAdapter {
   });
 }
 
+export interface HttpAppOptions {
+  /** Overrides SHUTDOWN_GRACE_MS. Integration tests use a short period. */
+  shutdownGraceMs?: number;
+}
+
+/**
+ * Makes `app.close()` finish promptly without dropping work.
+ *
+ * Closing the server stops new connections and closes the idle ones, but a kept-alive
+ * connection that is busy at that instant stays open after its response and would hold
+ * the shutdown until the client lets go of it. So every response sent after shutdown has
+ * begun tells the client to drop the connection, and whatever is still busy when the
+ * grace period ends is cut.
+ *
+ * Requests keep arriving and running while NestJS calls `onModuleDestroy` and
+ * `beforeApplicationShutdown`; `onApplicationShutdown` is called once the server has drained:
+ * every request answered, or cut by the grace period. A provider must therefore release what
+ * request handlers use (a database pool, a queue client) in `onApplicationShutdown`, never in
+ * the earlier hooks.
+ */
+function closeConnectionsOnShutdown(app: NestFastifyApplication, graceMs: number): void {
+  const fastify = app.getHttpAdapter().getInstance();
+  let closing = false;
+  let force: NodeJS.Timeout | undefined;
+
+  fastify.addHook('onSend', async (_request, reply) => {
+    if (closing) reply.header('connection', 'close');
+  });
+  fastify.addHook('preClose', (done) => {
+    closing = true;
+    force = setTimeout(() => {
+      fastify.server.closeAllConnections();
+    }, graceMs);
+    done();
+  });
+  fastify.addHook('onClose', (_instance, done) => {
+    clearTimeout(force);
+    done();
+  });
+}
+
 /** Setup that must be identical in production and in integration tests. */
-export async function configureHttpApp(app: NestFastifyApplication): Promise<void> {
+export async function configureHttpApp(
+  app: NestFastifyApplication,
+  options: HttpAppOptions = {},
+): Promise<void> {
   // From here on NestJS itself logs through pino too (lines buffered during startup are flushed).
   app.useLogger(app.get(Logger));
   app.setGlobalPrefix(API_PREFIX);
@@ -82,6 +135,8 @@ export async function configureHttpApp(app: NestFastifyApplication): Promise<voi
       const path = request.routeOptions.url ?? request.url;
       if (path.startsWith(API_PATH)) reply.header('cache-control', 'no-store');
     });
+
+  closeConnectionsOnShutdown(app, options.shutdownGraceMs ?? SHUTDOWN_GRACE_MS);
 }
 
 export async function createHttpApp(config: AppConfig): Promise<NestFastifyApplication> {

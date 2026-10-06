@@ -15,6 +15,8 @@ export interface TestAppOptions {
   logLevel?: AppConfig['LOG_LEVEL'];
   /** Where log lines go when a test wants to read them (see createLogCapture). */
   logDestination?: DestinationStream;
+  /** Grace period of the HTTP shutdown; tests of the shutdown use a short one. */
+  shutdownGraceMs?: number;
 }
 
 /**
@@ -35,7 +37,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<NestF
   const app = moduleRef.createNestApplication<NestFastifyApplication>(createFastifyAdapter(), {
     bufferLogs: true,
   });
-  await configureHttpApp(app);
+  await configureHttpApp(app, { shutdownGraceMs: options.shutdownGraceMs });
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
   return app;
