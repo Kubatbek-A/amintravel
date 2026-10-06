@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import fastifyHelmet from '@fastify/helmet';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Logger } from 'nestjs-pino';
 import type { AppConfig } from '../config/config.js';
 import { WebModule } from '../web.module.js';
 
@@ -50,6 +51,8 @@ export function createFastifyAdapter(): FastifyAdapter {
 
 /** Setup that must be identical in production and in integration tests. */
 export async function configureHttpApp(app: NestFastifyApplication): Promise<void> {
+  // From here on NestJS itself logs through pino too (lines buffered during startup are flushed).
+  app.useLogger(app.get(Logger));
   app.setGlobalPrefix(API_PREFIX);
 
   await app.register(fastifyHelmet);
@@ -71,6 +74,7 @@ export async function createHttpApp(config: AppConfig): Promise<NestFastifyAppli
   const app = await NestFactory.create<NestFastifyApplication>(
     WebModule.forRoot(config),
     createFastifyAdapter(),
+    { bufferLogs: true },
   );
   await configureHttpApp(app);
   return app;
