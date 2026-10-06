@@ -8,7 +8,8 @@ export interface MockResponse {
   headers?: Record<string, string>;
 }
 
-type Handler = MockResponse | ((init: RequestInit) => MockResponse);
+/** A function may answer later: return a promise and resolve it when the test wants. */
+type Handler = MockResponse | ((init: RequestInit) => MockResponse | Promise<MockResponse>);
 
 export interface FetchMock {
   /** Answers `METHOD /api/path`; later calls for the same route replace earlier ones. */
@@ -21,7 +22,7 @@ export interface FetchMock {
 export function mockFetch(): FetchMock {
   const routes = new Map<string, Handler>();
   const calls: { route: string; body: unknown; init: RequestInit }[] = [];
-  const fetchMock = vi.fn((input: string | URL | Request, init: RequestInit = {}) => {
+  const fetchMock = vi.fn(async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const route = `${init.method ?? 'GET'} ${new URL(url, 'http://localhost').pathname}`;
     calls.push({
@@ -37,18 +38,16 @@ export function mockFetch(): FetchMock {
             body: { statusCode: 404, code: 'NOT_FOUND', message: `No mock for ${route}` },
           }
         : typeof handler === 'function'
-          ? handler(init)
+          ? await handler(init)
           : handler;
     const body = reply.text ?? (reply.body === undefined ? null : JSON.stringify(reply.body));
-    return Promise.resolve(
-      new Response(reply.status === 204 ? null : body, {
-        status: reply.status,
-        headers: {
-          ...(reply.text === undefined ? { 'content-type': 'application/json' } : {}),
-          ...reply.headers,
-        },
-      }),
-    );
+    return new Response(reply.status === 204 ? null : body, {
+      status: reply.status,
+      headers: {
+        ...(reply.text === undefined ? { 'content-type': 'application/json' } : {}),
+        ...reply.headers,
+      },
+    });
   });
   vi.stubGlobal('fetch', fetchMock);
   return {

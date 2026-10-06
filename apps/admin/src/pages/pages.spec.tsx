@@ -1,7 +1,8 @@
 import { screen, waitFor } from '@testing-library/react';
+import { QueryObserver } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CURRENT_MANAGER_KEY } from '../auth/session.js';
-import { mockFetch } from '../test/fetch-mock.js';
+import { mockFetch, type MockResponse } from '../test/fetch-mock.js';
 import { MANAGER, renderApp, UNAUTHORIZED } from '../test/render-app.js';
 
 const PASSWORD = 'correct horse battery';
@@ -271,6 +272,53 @@ describe('admin panel pages', () => {
 
       expect(await screen.findByRole('heading', { name: 'Вход в админку' })).toBeInTheDocument();
       expect(api.calls().some((call) => call.route === 'POST /api/auth/logout')).toBe(true);
+    });
+
+    it('stays signed out when a session check sent before the sign-out answers after it', async () => {
+      const api = mockFetch();
+      let signedIn = true;
+      let answerLateCheck: ((reply: MockResponse) => void) | undefined;
+      api.on('GET', '/auth/me', () => (signedIn ? { status: 200, body: MANAGER } : UNAUTHORIZED));
+      api.on('POST', '/auth/logout', () => {
+        signedIn = false;
+        return { status: 204 };
+      });
+      const { queryClient, user } = renderApp('/');
+      expect(
+        await screen.findByRole('heading', { name: 'Здравствуйте, Анна' }),
+      ).toBeInTheDocument();
+
+      // Something that stays on screen across the sign-out (a header, a notification badge)
+      // keeps watching the manager: TanStack would otherwise cancel the check itself when every
+      // page watching it unmounts, and hide the race.
+      const unwatch = new QueryObserver(queryClient, {
+        queryKey: CURRENT_MANAGER_KEY,
+        enabled: false,
+      }).subscribe(() => undefined);
+      // A focus refetch leaves while still signed in and is answered only after the sign-out.
+      api.on(
+        'GET',
+        '/auth/me',
+        () =>
+          new Promise<MockResponse>((resolve) => {
+            answerLateCheck = resolve;
+          }),
+      );
+      void queryClient.refetchQueries({ queryKey: CURRENT_MANAGER_KEY });
+      await waitFor(() => {
+        expect(answerLateCheck).toBeDefined();
+      });
+      api.on('GET', '/auth/me', UNAUTHORIZED);
+      await user.click(screen.getByRole('button', { name: 'Выйти' }));
+      expect(await screen.findByRole('heading', { name: 'Вход в админку' })).toBeInTheDocument();
+
+      answerLateCheck?.({ status: 200, body: MANAGER });
+      // Let the late answer reach the cache and the page render whatever follows from it.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(screen.getByRole('heading', { name: 'Вход в админку' })).toBeInTheDocument();
+      expect(queryClient.getQueryData(CURRENT_MANAGER_KEY)).toBeNull();
+      unwatch();
     });
 
     it('returns to the sign-in form when the session ends, and back to the same page after it', async () => {

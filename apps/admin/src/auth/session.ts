@@ -109,7 +109,10 @@ export function useLogout() {
   const navigate = useNavigate();
   return useMutation({
     mutationFn: () => logout(),
-    onSuccess: () => {
+    onSuccess: async () => {
+      // A GET /auth/me sent before the sign-out (focus, mount) may still be on its way with the
+      // manager: it must not sign them back in here after the server has ended the session.
+      await client.cancelQueries({ queryKey: CURRENT_MANAGER_KEY });
       void navigate('/login', { replace: true });
       signOutLocally(client);
     },
