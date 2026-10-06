@@ -1,0 +1,194 @@
+import pg from 'pg';
+import { afterAll, describe, expect, inject, it } from 'vitest';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { MIGRATIONS_SCHEMA, MIGRATIONS_TABLE, runMigrations } from '../src/db/migrate.js';
+
+import { createDatabase, dropDatabase } from './support/db-admin.js';
+
+/** The SQLSTATE of the PostgreSQL error behind whatever the runner threw. */
+function pgCode(error: unknown): string | undefined {
+  let current: unknown = error;
+  while (current instanceof Error) {
+    if (current instanceof pg.DatabaseError) return current.code;
+    current = current.cause;
+  }
+  return undefined;
+}
+
+/** Each test migrates a database of its own, so the order of tests does not matter. */
+describe('runMigrations', () => {
+  const created: string[] = [];
+
+  async function freshDatabase(): Promise<string> {
+    const { name, url } = await createDatabase(inject('adminUrl'), 'amin_migrate');
+    created.push(name);
+    return url;
+  }
+
+  async function query<T extends Record<string, unknown>>(url: string, sql: string): Promise<T[]> {
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      return (await client.query<T>(sql)).rows;
+    } finally {
+      await client.end();
+    }
+  }
+
+  const appliedRows = (url: string) =>
+    query<{ count: string }>(
+      url,
+      `SELECT count(*) AS count FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE}`,
+    );
+
+  afterAll(async () => {
+    await Promise.all(created.map((name) => dropDatabase(inject('adminUrl'), name)));
+  });
+
+  it('applies every migration to an empty database and records each one', async () => {
+    const url = await freshDatabase();
+
+    const result = await runMigrations(url);
+
+    expect(result).toEqual({ applied: 2 });
+    const tables = await query<{ tablename: string }>(
+      url,
+      "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
+    );
+    expect(tables.map((row) => row.tablename)).toEqual(['manager_sessions', 'managers']);
+    const triggers = await query<{ tgname: string }>(
+      url,
+      "SELECT tgname FROM pg_trigger WHERE tgname = 'managers_set_updated_at'",
+    );
+    expect(triggers).toHaveLength(1);
+    expect(await appliedRows(url)).toEqual([{ count: '2' }]);
+  });
+
+  it('leaves no connection of its own behind', async () => {
+    const url = await freshDatabase();
+
+    await runMigrations(url);
+
+    const sessions = await query<{ count: string }>(
+      url,
+      "SELECT count(*) AS count FROM pg_stat_activity WHERE application_name = 'amin-migrate' AND datname = current_database()",
+    );
+    expect(sessions).toEqual([{ count: '0' }]);
+  });
+
+  it('gives up, instead of hanging, when a table it needs is locked by another session', async () => {
+    const url = await freshDatabase();
+    await runMigrations(url);
+    const holder = new pg.Client({ connectionString: url });
+    await holder.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query(
+        `LOCK TABLE ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE} IN ACCESS EXCLUSIVE MODE`,
+      );
+
+      const failed = await runMigrations(url, { lockTimeout: '200ms' }).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+
+      expect(pgCode(failed)).toBe('55P03');
+    } finally {
+      await holder.end();
+    }
+  });
+
+  it('applies the lock timeout to the migration statements themselves', async () => {
+    const url = await freshDatabase();
+    await runMigrations(url);
+    // Make the trigger migration pending again, then hold a lock its CREATE TRIGGER needs.
+    await query(
+      url,
+      `DELETE FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE} WHERE id = (SELECT max(id) FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE})`,
+    );
+    await query(url, 'DROP TRIGGER managers_set_updated_at ON managers');
+    const holder = new pg.Client({ connectionString: url });
+    await holder.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('LOCK TABLE managers IN ROW EXCLUSIVE MODE');
+
+      const failed = await runMigrations(url, { lockTimeout: '200ms' }).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+
+      expect(pgCode(failed)).toBe('55P03');
+      expect(String((failed as Error).message)).toContain('CREATE TRIGGER');
+    } finally {
+      await holder.end();
+    }
+  });
+
+  it('reports a connection lost mid-run as an error with its cause, not as a crash', async () => {
+    const url = await freshDatabase();
+
+    const failed = await runMigrations(url, {
+      onLocked: async () => {
+        const admin = new pg.Client({ connectionString: url });
+        await admin.connect();
+        try {
+          await admin.query(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'amin-migrate' AND datname = current_database()",
+          );
+        } finally {
+          await admin.end();
+        }
+      },
+    }).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(failed).toBeInstanceOf(Error);
+    expect(pgCode(failed)).toBe('57P01');
+    expect(await appliedRows(url).catch(() => 'no table')).toBe('no table');
+  });
+
+  it('applies nothing the second time', async () => {
+    const url = await freshDatabase();
+    await runMigrations(url);
+
+    const result = await runMigrations(url);
+
+    expect(result).toEqual({ applied: 0 });
+    expect(await appliedRows(url)).toEqual([{ count: '2' }]);
+  });
+
+  it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
+    const url = await freshDatabase();
+    const order: string[] = [];
+    let release = (): void => {};
+    const firstIsWorking = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const first = runMigrations(url, {
+      onLocked: async () => {
+        order.push('first locked');
+        release();
+        // Hold the lock longer than the second runner's lock timeout: that timeout applies to
+        // the tables a migration touches, never to the wait for this lock.
+        await sleep(400);
+      },
+    });
+    await firstIsWorking;
+    const second = runMigrations(url, {
+      lockTimeout: '100ms',
+      onLocked: () => {
+        order.push('second locked');
+      },
+    });
+
+    const results = await Promise.all([first, second]);
+
+    expect(order).toEqual(['first locked', 'second locked']);
+    expect(results).toEqual([{ applied: 2 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '2' }]);
+  });
+});

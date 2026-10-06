@@ -1,11 +1,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DynamicModule } from '@nestjs/common';
 import { LoggerModule, type Params } from 'nestjs-pino';
-import type {
-  DestinationStream,
-  SerializedError,
-  SerializedRequest,
-  SerializedResponse,
+import {
+  type DestinationStream,
+  type Logger,
+  type LoggerOptions,
+  pino,
+  type SerializedError,
+  type SerializedRequest,
+  type SerializedResponse,
+  stdSerializers,
 } from 'pino';
 import type { Options } from 'pino-http';
 import type { AppConfig } from '../config/config.js';
@@ -124,7 +128,7 @@ export function serializeError(value: unknown): Record<string, unknown> {
  */
 export function buildLoggerParams(config: AppConfig, destination?: DestinationStream): Params {
   const options: Options = {
-    level: config.LOG_LEVEL,
+    ...baseOptions(config, destination === undefined),
     serializers: { req: serializeRequest, res: serializeResponse, err: serializeError },
     autoLogging: { ignore: (req) => isHealthProbe(fullUrl(req)) },
     customLogLevel: (_req, res, error) =>
@@ -134,10 +138,13 @@ export function buildLoggerParams(config: AppConfig, destination?: DestinationSt
     customErrorObject: (_req, res, _error, fields: FailedRequestFields) =>
       res.statusCode >= 500 ? { res: fields.res, responseTime: fields.responseTime } : fields,
   };
-  if (destination) {
-    return { pinoHttp: [options, destination] };
-  }
-  if (config.NODE_ENV === 'development') {
+  return destination ? { pinoHttp: [options, destination] } : { pinoHttp: options };
+}
+
+/** Level and output format: the same for every process of the application. */
+function baseOptions(config: AppConfig, toStdout: boolean): LoggerOptions {
+  const options: LoggerOptions = { level: config.LOG_LEVEL };
+  if (toStdout && config.NODE_ENV === 'development') {
     // Human-readable lines for local development; JSON on stdout everywhere else.
     // pino-pretty is a devDependency and is only loaded when this branch runs.
     options.transport = {
@@ -145,7 +152,36 @@ export function buildLoggerParams(config: AppConfig, destination?: DestinationSt
       options: { singleLine: true, translateTime: 'SYS:HH:MM:ss.l', ignore: 'pid,hostname' },
     };
   }
-  return { pinoHttp: options };
+  return options;
+}
+
+/**
+ * Options of a logger for a process that does not run NestJS (the migration entrypoint). Same
+ * level, format and error fields as the application; `name` tells the processes apart in a
+ * shared log stream.
+ */
+export function standaloneLoggerOptions(
+  config: AppConfig,
+  name: string,
+  toStdout = true,
+): LoggerOptions {
+  return {
+    ...baseOptions(config, toStdout),
+    name,
+    // Outside pino-http nothing pre-serializes errors, so the standard serializer runs first.
+    serializers: { err: stdSerializers.wrapErrorSerializer(serializeError) },
+  };
+}
+
+/** @param destination where log lines are written; omit for stdout. */
+export function createStandaloneLogger(
+  config: AppConfig,
+  name: string,
+  destination?: DestinationStream,
+): Logger {
+  return destination
+    ? pino(standaloneLoggerOptions(config, name, false), destination)
+    : pino(standaloneLoggerOptions(config, name));
 }
 
 /** One logger setup shared by the web and worker roles. Import it once, in a root module. */

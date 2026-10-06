@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../config/config.js';
 import {
   buildLoggerParams,
+  createStandaloneLogger,
   isHealthProbe,
+  standaloneLoggerOptions,
   MAX_LOGGED_HEADER_LENGTH,
   MAX_LOGGED_URL_LENGTH,
   serializeError,
@@ -220,5 +222,49 @@ describe('buildLoggerParams', () => {
     const [options, stream] = params.pinoHttp as [object, unknown];
     expect(stream).toBe(destination);
     expect(options).not.toHaveProperty('transport');
+  });
+});
+
+describe('createStandaloneLogger', () => {
+  it('writes JSON lines with the process name, at the configured level, through the same error serializer', () => {
+    const lines: string[] = [];
+    const logger = createStandaloneLogger(loadConfig({ ...ENV, LOG_LEVEL: 'warn' }), 'migrate', {
+      write: (line: string) => {
+        lines.push(line);
+      },
+    });
+
+    logger.info('not written: below the level');
+    logger.error(
+      { err: Object.assign(new Error('failed'), { params: ['param-secret'], code: 'E_X' }) },
+      'migrations failed',
+    );
+
+    expect(lines).toHaveLength(1);
+    const entry = JSON.parse(lines[0] ?? '{}') as Record<string, unknown>;
+    expect(entry).toMatchObject({
+      level: 50,
+      name: 'migrate',
+      msg: 'migrations failed',
+      err: { type: 'Error', message: 'failed', code: 'E_X' },
+    });
+    expect(lines[0]).not.toContain('param-secret');
+  });
+
+  it('pretty-prints only in development, and never when writing to a given destination', () => {
+    const development = standaloneLoggerOptions(
+      loadConfig({ ...ENV, NODE_ENV: 'development' }),
+      'x',
+    );
+    const production = standaloneLoggerOptions(loadConfig({ ...ENV, NODE_ENV: 'production' }), 'x');
+    const captured = standaloneLoggerOptions(
+      loadConfig({ ...ENV, NODE_ENV: 'development' }),
+      'x',
+      false,
+    );
+
+    expect(development).toHaveProperty('transport.target', 'pino-pretty');
+    expect(production).not.toHaveProperty('transport');
+    expect(captured).not.toHaveProperty('transport');
   });
 });

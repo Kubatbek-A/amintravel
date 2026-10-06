@@ -1,9 +1,10 @@
 import type { TestProject } from 'vitest/node';
+import { runMigrations } from '../../src/db/migrate.js';
 import { createDatabase, DEFAULT_ADMIN_URL, dropDatabase, dropStaleDatabases } from './db-admin.js';
 
 declare module 'vitest' {
   export interface ProvidedContext {
-    /** URL of the database created for this test run. */
+    /** URL of the database created for this test run, with every migration applied. */
     databaseUrl: string;
     /** Maintenance database of the same server, for tests that create databases of their own. */
     adminUrl: string;
@@ -15,18 +16,20 @@ const STALE_AFTER_MS = 60 * 60 * 1000;
 
 /**
  * Runs once per `vitest` run, before any integration test file: creates a database that only
- * this run uses, and drops it afterwards, so runs never see each other's data. Test files
- * receive the URL through `inject('databaseUrl')`.
+ * this run uses, migrates it, and drops it afterwards, so runs never see each other's data.
+ * Test files receive the URL through `inject('databaseUrl')`.
  */
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
   const adminUrl = process.env.TEST_DATABASE_ADMIN_URL ?? DEFAULT_ADMIN_URL;
-  let created: { name: string; url: string };
+  let created: { name: string; url: string } | undefined;
   try {
     for (const prefix of ['amin_test', 'amin_migrate']) {
       await dropStaleDatabases(adminUrl, prefix, STALE_AFTER_MS);
     }
     created = await createDatabase(adminUrl, 'amin_test');
+    await runMigrations(created.url);
   } catch (error) {
+    if (created) await dropDatabase(adminUrl, created.name);
     const server = new URL(adminUrl);
     server.password = '';
     throw new Error(
@@ -36,9 +39,10 @@ export default async function setup(project: TestProject): Promise<() => Promise
       },
     );
   }
-  project.provide('databaseUrl', created.url);
+  const { name, url } = created;
+  project.provide('databaseUrl', url);
   project.provide('adminUrl', adminUrl);
   return async () => {
-    await dropDatabase(adminUrl, created.name);
+    await dropDatabase(adminUrl, name);
   };
 }

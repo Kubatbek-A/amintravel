@@ -4,7 +4,7 @@ import { describe, expect, inject, it } from 'vitest';
 import { createDatabase, dropDatabase, dropStaleDatabases } from './support/db-admin.js';
 
 describe('test database of this run', () => {
-  it('exists, is empty and is the one the URL names', async () => {
+  it('is the one the URL names, with the schema migrated', async () => {
     const url = inject('databaseUrl');
     const client = new pg.Client({ connectionString: url });
     await client.connect();
@@ -13,10 +13,10 @@ describe('test database of this run', () => {
       expect(current.rows[0]?.name).toBe(new URL(url).pathname.slice(1));
       expect(current.rows[0]?.name).toMatch(/^amin_test_\d+_[0-9a-f]{6}$/);
 
-      const tables = await client.query(
-        "SELECT tablename FROM pg_tables WHERE schemaname = 'public'",
+      const tables = await client.query<{ tablename: string }>(
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
       );
-      expect(tables.rows).toEqual([]);
+      expect(tables.rows.map((row) => row.tablename)).toEqual(['manager_sessions', 'managers']);
     } finally {
       await client.end();
     }

@@ -14,3 +14,7 @@ catalog:
 # Nothing in the current dependency set needs one. Decisions go into `allowBuilds`
 # (true = run the script, false = skip it), one line per package.
 strictDepBuilds: true
+# esbuild's install script only checks and optimises its platform binary; the binary itself comes
+# from the @esbuild/<platform> optional dependency, so drizzle-kit works without running it.
+allowBuilds:
+  esbuild: false
