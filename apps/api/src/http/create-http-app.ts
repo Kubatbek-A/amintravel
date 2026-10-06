@@ -61,7 +61,9 @@ export async function configureHttpApp(app: NestFastifyApplication): Promise<voi
       reply.header(REQUEST_ID_HEADER, request.id);
       // API responses carry personal data and change all the time: nothing may cache them.
       // Set before the handler runs, so a route that needs caching can still override it.
-      if (request.url.startsWith(API_PATH)) reply.header('cache-control', 'no-store');
+      // Decided by the matched route, not the raw URL: `/%61pi/...` routes to `/api/...` too.
+      const path = request.routeOptions.url ?? request.url;
+      if (path.startsWith(API_PATH)) reply.header('cache-control', 'no-store');
     });
 }
 

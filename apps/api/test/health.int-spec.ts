@@ -83,6 +83,13 @@ describe('web application', () => {
 
       expect(res.headers['cache-control']).toBe('no-store');
     });
+
+    it('forbids caching when the prefix is percent-encoded', async () => {
+      const res = await app.inject({ method: 'GET', url: '/%61pi/health' });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['cache-control']).toBe('no-store');
+    });
   });
 
   it('lets a route choose its own caching', async () => {
