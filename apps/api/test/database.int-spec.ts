@@ -1,25 +1,81 @@
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { sql } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
-import { describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
+import type { Db } from '../src/db/client.js';
+import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
+import { createTestApp } from './support/create-test-app.js';
 import { createDatabase, dropDatabase, dropStaleDatabases } from './support/db-admin.js';
+import { createLogCapture } from './support/log-capture.js';
 
-describe('test database of this run', () => {
-  it('is the one the URL names, with the schema migrated', async () => {
-    const url = inject('databaseUrl');
-    const client = new pg.Client({ connectionString: url });
-    await client.connect();
+describe('database module', () => {
+  const capture = createLogCapture();
+  let app: NestFastifyApplication;
+
+  beforeAll(async () => {
+    app = await createTestApp({ logLevel: 'warn', logDestination: capture.destination });
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('connects to the database of this run, with the schema migrated', async () => {
+    const db = app.get<Db>(DATABASE);
+
+    const current = await db.execute<{ name: string }>(sql`SELECT current_database() AS name`);
+    expect(current.rows[0]?.name).toBe(new URL(inject('databaseUrl')).pathname.slice(1));
+    expect(current.rows[0]?.name).toMatch(/^amin_test_\d+_[0-9a-f]{6}$/);
+
+    const tables = await db.execute<{ tablename: string }>(
+      sql`SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`,
+    );
+    expect(tables.rows.map((row) => row.tablename)).toEqual(['manager_sessions', 'managers']);
+  });
+
+  it('names the process on its connections and applies the statement timeout', async () => {
+    const db = app.get<Db>(DATABASE);
+
+    const settings = await db.execute<{ name: string; timeout: string }>(
+      sql`SELECT current_setting('application_name') AS name, current_setting('statement_timeout') AS timeout`,
+    );
+    expect(settings.rows[0]).toEqual({ name: 'amin-web', timeout: '15s' });
+  });
+
+  it('logs a lost idle connection once, at warn level, without a request, and carries on', async () => {
+    const db = app.get<Db>(DATABASE);
+    await db.execute(sql`SELECT 1`); // leaves one idle connection in the pool
+    const admin = new pg.Client({ connectionString: inject('databaseUrl') });
+    await admin.connect();
     try {
-      const current = await client.query<{ name: string }>('SELECT current_database() AS name');
-      expect(current.rows[0]?.name).toBe(new URL(url).pathname.slice(1));
-      expect(current.rows[0]?.name).toMatch(/^amin_test_\d+_[0-9a-f]{6}$/);
-
-      const tables = await client.query<{ tablename: string }>(
-        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
+      await admin.query(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'amin-web' AND datname = current_database()",
       );
-      expect(tables.rows.map((row) => row.tablename)).toEqual(['manager_sessions', 'managers']);
     } finally {
-      await client.end();
+      await admin.end();
     }
+
+    const line = await vi.waitFor(() => {
+      const found = capture
+        .entries()
+        .find((entry) => entry.msg === 'idle database connection failed');
+      if (!found) throw new Error('no log line yet');
+      return found;
+    });
+    expect(line).toMatchObject({ level: 40, context: 'DatabaseModule', err: { code: '57P01' } });
+    expect(line).not.toHaveProperty('req');
+    expect(capture.entries().filter((entry) => entry.level === 50)).toEqual([]);
+    expect((await db.execute<{ one: number }>(sql`SELECT 1 AS one`)).rows).toEqual([{ one: 1 }]);
+  });
+
+  it('closes the pool when the application closes', async () => {
+    const pool = app.get<pg.Pool>(DATABASE_POOL);
+    expect(pool.ended).toBe(false);
+
+    await app.close();
+
+    expect(pool.ended).toBe(true);
   });
 });
 

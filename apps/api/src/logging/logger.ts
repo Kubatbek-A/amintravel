@@ -105,20 +105,38 @@ function isSerializedError(value: unknown): value is SerializedError {
   );
 }
 
+/** How many links of a cause chain are written; deeper causes are left out. */
+const MAX_CAUSE_DEPTH = 5;
+
 /**
- * Of an error the log holds its class, message, stack and code. Libraries attach much more
- * to their errors (request options, SQL parameters, response bodies); none of that is written.
+ * Of an error the log holds its class, message, stack and code, and the same for each cause.
+ * Libraries attach much more to their errors (request options, SQL parameters, response
+ * bodies); none of that is written. Each link keeps its own message and stack: the standard
+ * serializer folds the causes into them, which would carry a cause's text past this filter.
  */
-export function serializeError(value: unknown): Record<string, unknown> {
+export function serializeError(value: unknown, depth = 0): Record<string, unknown> {
   if (!isSerializedError(value)) return { type: typeof value, message: String(value) };
+  const raw = value['raw'] instanceof Error ? value['raw'] : undefined;
+  const cause: unknown = raw?.cause;
+  // Drizzle's query error repeats the SQL and its parameters (emails, password hashes) in its
+  // message. The PostgreSQL error underneath says what went wrong without them.
+  if (value.type === 'DrizzleQueryError' && cause instanceof Error) {
+    return serializeError(stdSerializers.err(cause), depth);
+  }
   const code: unknown = value['code'];
   const nested: unknown = value['aggregateErrors'];
   return {
     type: value.type,
-    message: value.message,
-    stack: value.stack,
+    message: raw?.message ?? value.message,
+    // Own stack only: the standard serializer appends the causes' stacks to `value.stack`.
+    stack: raw ? raw.stack : value.stack,
     ...(typeof code === 'string' ? { code } : {}),
-    ...(Array.isArray(nested) ? { aggregateErrors: nested.map(serializeError) } : {}),
+    ...(Array.isArray(nested)
+      ? { aggregateErrors: nested.map((entry) => serializeError(entry, depth)) }
+      : {}),
+    ...(cause instanceof Error && depth < MAX_CAUSE_DEPTH
+      ? { cause: serializeError(stdSerializers.err(cause), depth + 1) }
+      : {}),
   };
 }
 

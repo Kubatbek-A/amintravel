@@ -2,6 +2,7 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import type { DestinationStream } from 'pino';
 import type { AppConfig } from '../config/config.js';
 import { ConfigModule } from '../config/config.module.js';
+import { DatabaseModule } from '../db/database.module.js';
 import { loggerModule } from '../logging/logger.js';
 import { HeartbeatService } from './heartbeat.service.js';
 
@@ -16,7 +17,11 @@ export class WorkerModule {
   static forRoot(config: AppConfig, options: WorkerModuleOptions = {}): DynamicModule {
     return {
       module: WorkerModule,
-      imports: [ConfigModule.forRoot(config), loggerModule(config, options.logDestination)],
+      imports: [
+        ConfigModule.forRoot(config),
+        loggerModule(config, options.logDestination),
+        DatabaseModule.forRoot('amin-worker'),
+      ],
       providers: [HeartbeatService],
     };
   }

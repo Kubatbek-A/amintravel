@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { type SerializedRequest, type SerializedResponse, stdSerializers } from 'pino';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../config/config.js';
 import {
@@ -153,13 +154,46 @@ describe('serializeError', () => {
     expect(JSON.stringify(logged)).not.toContain('secret');
   });
 
-  it('keeps the chain of causes in the message and the stack', () => {
-    const error = new Error('outer', { cause: new TypeError('inner') });
+  it('writes each cause as a nested error with its own message and stack', () => {
+    const inner = new TypeError('inner');
+    const error = new Error('outer', { cause: inner });
 
-    const logged = serialize(error) as { message: string; stack: string };
+    expect(serialize(error)).toEqual({
+      type: 'Error',
+      message: 'outer',
+      stack: error.stack,
+      cause: { type: 'TypeError', message: 'inner', stack: inner.stack },
+    });
+  });
 
-    expect(logged.message).toBe('outer: inner');
-    expect(logged.stack).toContain('caused by: TypeError: inner');
+  it('stops after five causes', () => {
+    let error = new Error('level 0');
+    for (let level = 1; level <= 7; level += 1)
+      error = new Error(`level ${level}`, { cause: error });
+
+    let logged = serialize(error) as { message: string; cause?: unknown };
+    let links = 0;
+    while (logged.cause) {
+      links += 1;
+      logged = logged.cause as { message: string; cause?: unknown };
+    }
+
+    expect(links).toBe(5);
+    expect(logged.message).toBe('level 2');
+  });
+
+  it('unwraps a Drizzle query error wherever it sits in a cause chain', () => {
+    const pgError = Object.assign(new Error('duplicate key'), { code: '23505' });
+    const drizzle = new DrizzleQueryError('insert into managers ...', ['param-secret'], pgError);
+    const error = new Error('could not create the manager', { cause: drizzle });
+
+    const logged = serialize(error);
+
+    expect(logged).toMatchObject({
+      message: 'could not create the manager',
+      cause: { type: 'Error', message: 'duplicate key', code: '23505' },
+    });
+    expect(JSON.stringify(logged)).not.toContain('param-secret');
   });
 
   it('treats the errors inside an AggregateError the same way', () => {
@@ -179,6 +213,42 @@ describe('serializeError', () => {
         code: 'ECONNREFUSED',
       },
     ]);
+  });
+
+  it('replaces a Drizzle query error, whose message repeats the SQL parameters, by its cause', () => {
+    const pgError = Object.assign(new Error('duplicate key value violates unique constraint'), {
+      code: '23505',
+      constraint: 'managers_email_lower_key',
+    });
+    const error = new DrizzleQueryError('insert into managers ...', ['param-secret'], pgError);
+
+    const logged = serialize(error);
+
+    expect(logged).toEqual({
+      type: 'Error',
+      message: 'duplicate key value violates unique constraint',
+      stack: pgError.stack,
+      code: '23505',
+    });
+    expect(JSON.stringify(logged)).not.toContain('param-secret');
+  });
+
+  it('keeps a Drizzle query error without a cause as it is', () => {
+    const error = new DrizzleQueryError('select 1', []);
+
+    expect(serialize(error)).toMatchObject({ type: 'DrizzleQueryError' });
+  });
+
+  it('does not fall back to the folded stack when an error has none', () => {
+    const pgError = Object.assign(new Error('duplicate key'), { code: '23505' });
+    const drizzle = new DrizzleQueryError('insert into managers ...', ['param-secret'], pgError);
+    const error = new Error('wrapper', { cause: drizzle });
+    error.stack = undefined;
+
+    const logged = serialize(error);
+
+    expect(logged).toMatchObject({ message: 'wrapper', stack: undefined });
+    expect(JSON.stringify(logged)).not.toContain('param-secret');
   });
 
   it('turns a value that is not an error into its type and text', () => {
