@@ -190,6 +190,14 @@ describe('error responses', () => {
     expect(ApiErrorSchema.parse(res.json())).toMatchObject({ statusCode: 404, code: 'NOT_FOUND' });
   });
 
+  it('a 404 names the path without its query string', async () => {
+    const res = await app.inject({ method: 'GET', url: '/api/unknown?token=query-secret' });
+
+    expect(res.statusCode).toBe(404);
+    expect(ApiErrorSchema.parse(res.json()).message).toBe('Cannot GET /api/unknown');
+    expect(res.body).not.toContain('query-secret');
+  });
+
   it('an HttpException keeps its status, message and errorCode', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/probe/taken' });
 

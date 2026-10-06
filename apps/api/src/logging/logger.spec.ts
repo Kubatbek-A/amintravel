@@ -5,6 +5,8 @@ import { loadConfig } from '../config/config.js';
 import {
   buildLoggerParams,
   isHealthProbe,
+  MAX_LOGGED_HEADER_LENGTH,
+  MAX_LOGGED_URL_LENGTH,
   serializeError,
   serializeRequest,
   serializeResponse,
@@ -65,6 +67,23 @@ describe('serializeRequest', () => {
   it('falls back to the address of the connection when no client address was resolved', () => {
     expect(serializeRequest(request({}))).toMatchObject({ ip: '172.18.0.5' });
   });
+
+  it('cuts a long header value and marks the cut', () => {
+    const long = request({});
+    long.headers['user-agent'] = 'a'.repeat(10_000);
+
+    const logged = serializeRequest(long) as { headers: Record<string, string> };
+
+    expect(logged.headers['user-agent']).toBe(`${'a'.repeat(MAX_LOGGED_HEADER_LENGTH)}…`);
+    expect(logged.headers['content-type']).toBe('application/json');
+  });
+
+  it('cuts a long path and marks the cut', () => {
+    const path = `/api/${'p'.repeat(10_000)}`;
+    const long = { ...request({}), url: `${path}?token=query-secret` };
+
+    expect(serializeRequest(long).url).toBe(`${path.slice(0, MAX_LOGGED_URL_LENGTH)}…`);
+  });
 });
 
 describe('serializeResponse', () => {
@@ -83,6 +102,20 @@ describe('serializeResponse', () => {
     expect(serializeResponse(response)).toEqual({
       statusCode: 200,
       headers: { 'content-type': 'application/json; charset=utf-8', 'content-length': '15' },
+    });
+  });
+
+  it('keeps a header value that is a number as it is', () => {
+    const response: SerializedResponse = {
+      statusCode: 200,
+      // The type says string, but Node.js keeps a header set as a number as a number.
+      headers: { 'content-length': 15 } as unknown as Record<string, string>,
+      raw: {} as ServerResponse,
+    };
+
+    expect(serializeResponse(response)).toEqual({
+      statusCode: 200,
+      headers: { 'content-length': 15 },
     });
   });
 });

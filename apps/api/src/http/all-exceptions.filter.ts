@@ -63,7 +63,9 @@ export function toApiError(exception: unknown, requestId: string): ApiError {
     return {
       statusCode,
       code: exception.errorCode ?? CODE_BY_STATUS[statusCode] ?? HTTP_ERROR,
-      message: exception.message,
+      // NestJS builds the message of an unmatched route from the raw URL
+      // (`Cannot GET /api/x?token=...`): keep the path, drop the query string.
+      message: statusCode === 404 ? exception.message.replace(/\?.*/s, '') : exception.message,
       ...(exception instanceof RequestValidationException && { issues: exception.issues }),
       requestId,
     };

@@ -26,7 +26,7 @@ export const REQUEST_TIMEOUT_MS = 60_000;
  * reaches the server straight from a public address cannot spoof its IP. This holds only
  * while the server's port is not published outside that network.
  */
-export const TRUSTED_PROXIES = ['loopback', 'uniquelocal'];
+export const TRUSTED_PROXIES = Object.freeze(['loopback', 'uniquelocal'] as const);
 /**
  * How long shutdown waits for requests in flight before it cuts their connections. It has to
  * stay below the time a container runtime leaves between SIGTERM and SIGKILL (Docker: ten
@@ -39,7 +39,8 @@ const SAFE_REQUEST_ID = /^[\w-]{1,128}$/;
 
 export function createFastifyAdapter(): FastifyAdapter {
   return new FastifyAdapter({
-    trustProxy: TRUSTED_PROXIES,
+    // Fastify's type wants a mutable array; it gets a copy of the frozen list.
+    trustProxy: [...TRUSTED_PROXIES],
     bodyLimit: BODY_LIMIT_BYTES,
     requestTimeout: REQUEST_TIMEOUT_MS,
     // Node.js applies the smaller of the two limits to the headers and the larger one to
@@ -57,12 +58,14 @@ export function createFastifyAdapter(): FastifyAdapter {
         ? incoming
         : randomUUID();
     },
-    // Fastify rejects a URL it cannot decode before routing: no hook and no exception filter
-    // sees such a request. Answer it in the same shape as every other error.
+    // Fastify rejects a URL it cannot decode (or one with an over-long parameter) before
+    // routing: no hook and no exception filter sees such a request. Answer it in the same
+    // shape as every other error.
     frameworkErrors: (error: FastifyError, request: FastifyRequest, reply: FastifyReply) => {
       const body = toApiError(error, request.id);
-      // Fastify's own message repeats the URL, query string included; say less.
-      if (error.code === 'FST_ERR_BAD_URL') body.message = 'Malformed URL';
+      // Fastify's own messages repeat the URL or a part of it; say less. A 5xx already has
+      // the generic message.
+      if (body.statusCode < 500) body.message = 'Malformed URL';
       reply
         .header(REQUEST_ID_HEADER, request.id)
         .header('cache-control', 'no-store')

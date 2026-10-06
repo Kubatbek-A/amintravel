@@ -15,8 +15,18 @@ import type { AppConfig } from '../config/config.js';
  * and the headers below. No cookie, no authorization or other header, no query string and no
  * body is written, so a credential cannot leak through a header nobody thought of.
  */
-export const LOGGED_REQUEST_HEADERS = ['user-agent', 'content-type', 'content-length'];
-export const LOGGED_RESPONSE_HEADERS = ['content-type', 'content-length'];
+export const LOGGED_REQUEST_HEADERS = Object.freeze([
+  'user-agent',
+  'content-type',
+  'content-length',
+] as const);
+export const LOGGED_RESPONSE_HEADERS = Object.freeze(['content-type', 'content-length'] as const);
+/**
+ * Longest header value and path the log keeps, in characters; anything longer is cut. A client
+ * controls both, and a 16 KB header must not turn into a 16 KB log line on every request.
+ */
+export const MAX_LOGGED_HEADER_LENGTH = 256;
+export const MAX_LOGGED_URL_LENGTH = 512;
 
 const HEALTH_PATH = '/api/health';
 
@@ -49,13 +59,18 @@ function fullUrl(req: IncomingMessage): string | undefined {
   return (req as DecoratedRequest).originalUrl ?? req.url;
 }
 
+/** Cuts a string longer than `max` and marks the cut with `…`; other values pass through. */
+function clip(value: unknown, max: number): unknown {
+  return typeof value === 'string' && value.length > max ? `${value.slice(0, max)}…` : value;
+}
+
 function pickHeaders(
   headers: Readonly<Record<string, unknown>>,
   names: readonly string[],
 ): Record<string, unknown> {
   const picked: Record<string, unknown> = {};
   for (const name of names) {
-    if (headers[name] !== undefined) picked[name] = headers[name];
+    if (headers[name] !== undefined) picked[name] = clip(headers[name], MAX_LOGGED_HEADER_LENGTH);
   }
   return picked;
 }
@@ -64,7 +79,7 @@ export function serializeRequest(req: SerializedRequest): Record<string, unknown
   return {
     id: req.id,
     method: req.method,
-    url: pathOf(req.url),
+    url: clip(pathOf(req.url), MAX_LOGGED_URL_LENGTH),
     // The client address as the HTTP stack resolved it: it honours the trusted proxy.
     ip: (req.raw as DecoratedRequest).ip ?? req.remoteAddress,
     headers: pickHeaders(req.headers, LOGGED_REQUEST_HEADERS),

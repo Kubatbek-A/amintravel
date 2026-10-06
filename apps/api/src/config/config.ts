@@ -6,6 +6,7 @@ const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'
 /**
  * Every environment variable the web and worker processes read.
  * Parsed once at startup; the rest of the code receives the typed result.
+ * The web role validates worker-only variables too, on purpose: one schema, fail fast.
  */
 export const EnvSchema = z.object({
   /**
