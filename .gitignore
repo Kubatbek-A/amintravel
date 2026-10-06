@@ -16,6 +16,9 @@ coverage/
 *.tsbuildinfo
 
 # Local tooling
+# Playwright's run output (pnpm e2e)
+test-results/
+playwright-report/
 .superpowers/
 .worktrees/
 .claude/worktrees/
