@@ -12,6 +12,7 @@
   },
   "scripts": {
     "build": "pnpm -r build",
+    "dev": "pnpm --filter @amin/api dev",
     "typecheck": "tsc -p tsconfig.json && pnpm -r --parallel typecheck",
     "lint": "eslint .",
     "format": "prettier --write .",
