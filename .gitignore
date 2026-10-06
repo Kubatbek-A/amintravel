@@ -8,3 +8,6 @@ connections.md
 .DS_Store
 .idea/
 .vscode/
+
+# git worktrees of this repository
+.worktrees/
