@@ -9,5 +9,14 @@ connections.md
 .idea/
 .vscode/
 
-# git worktrees of this repository
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local tooling
+.superpowers/
 .worktrees/
+.claude/worktrees/
+.playwright-mcp/

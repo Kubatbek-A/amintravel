@@ -12,18 +12,20 @@
 
 **Откуда взят код плана.** Весь код и все команды этого плана были выполнены в черновой копии репозитория: после каждой задачи `pnpm check` завершался с кодом 0, а «красный» запуск тестов до реализации давал именно те сообщения, что указаны в шагах. Текст файлов вставлен в план скриптом из той копии, без ручной перепечатки. Если при выполнении результат команды отличается от указанного в шаге, это расхождение плана с реальностью: остановитесь и сообщите, не подгоняйте код наугад.
 
+**После выполнения.** Итоговая проверка ветки внесла небольшие правки отдельными коммитами поверх восьми задач (перечислены в README этапа, раздел 13). Текст плана оставлен как выполненный: его код — состояние до этих правок.
+
 **Сколько тестов проходит после каждой задачи** (строка `Tests` в выводе `pnpm test`):
 
 | После задачи | Tests | Test Files |
 | --- | --- | --- |
 | 1 | 9 passed | 1 passed |
 | 2 | 21 passed | 2 passed |
-| 3 | 36 passed | 3 passed |
-| 4 | 61 passed | 5 passed |
-| 5 | 116 passed | 8 passed |
-| 6 | 130 passed | 10 passed |
-| 7 | 136 passed | 11 passed |
-| 8 | 136 passed | 11 passed |
+| 3 | 37 passed | 3 passed |
+| 4 | 62 passed | 5 passed |
+| 5 | 117 passed | 8 passed |
+| 6 | 131 passed | 10 passed |
+| 7 | 137 passed | 11 passed |
+| 8 | 137 passed | 11 passed |
 
 **Часть готова, когда** все восемь задач закоммичены, `pnpm check` из корня завершается с кодом 0, `./node_modules/node/bin/node apps/api/dist/main.js` отвечает `{"status":"ok"}` на `GET /api/health`, а оба процесса (`main.js`, `worker.js`) завершаются с кодом 0 по сигналу SIGTERM.
 
@@ -831,7 +833,7 @@ git commit -m "feat(api): add typed environment configuration with fail-fast val
   - `apps/api/src/config/config.module.ts`: `APP_CONFIG` (символ-токен), `InjectConfig()` (декоратор параметра), `ConfigModule.forRoot(config: AppConfig): DynamicModule` (глобальный модуль);
   - `apps/api/src/web.module.ts`: `WebModule.forRoot(config: AppConfig): DynamicModule` — корневой модуль роли web;
   - `apps/api/src/http/create-http-app.ts`: константы `API_PREFIX = 'api'`, `REQUEST_ID_HEADER = 'x-request-id'`, `BODY_LIMIT_BYTES = 1_048_576`, `REQUEST_TIMEOUT_MS = 60_000`, `TRUSTED_PROXIES = ['loopback', 'uniquelocal']`; функции `createFastifyAdapter(): FastifyAdapter`, `configureHttpApp(app: NestFastifyApplication): Promise<void>`, `createHttpApp(config: AppConfig): Promise<NestFastifyApplication>`;
-  - поведение: каждый ответ содержит заголовок `x-request-id`; ответы на пути `/api/...` содержат `cache-control: no-store` (обработчик может заменить это значение своим); пути вне `/api` заголовок кэширования не получают; запрос, который не пришёл целиком (заголовки и тело) за `REQUEST_TIMEOUT_MS`, получает 408 от самого HTTP-сервера, и соединение закрывается (Node.js проверяет соединения раз в 30 секунд, так что обрыв происходит через 60–90 секунд после начала запроса);
+  - поведение: каждый ответ содержит заголовок `x-request-id`; ответы на пути `/api/...` содержат `cache-control: no-store` (обработчик может заменить это значение своим); решение принимается по сопоставленному маршруту (`request.routeOptions.url`), а не по сырому URL, иначе `/%61pi/...` обходил бы правило; пути вне `/api` заголовок кэширования не получают; запрос, который не пришёл целиком (заголовки и тело) за `REQUEST_TIMEOUT_MS`, получает 408 от самого HTTP-сервера, и соединение закрывается (Node.js проверяет соединения раз в 30 секунд, так что обрыв происходит через 60–90 секунд после начала запроса);
   - `apps/api/src/health/health.controller.ts`: `HealthController` — `GET /api/health` → `{ "status": "ok" }`;
   - `apps/api/src/main.ts` — точка входа роли web (после сборки `apps/api/dist/main.js`);
   - `apps/api/test/support/create-test-app.ts`: `interface TestAppOptions { controllers?: Type<unknown>[]; providers?: Provider[] }` и `createTestApp(options?: TestAppOptions): Promise<NestFastifyApplication>` — настоящее приложение без открытого порта, запросы через `app.inject()`;
@@ -1080,6 +1082,13 @@ describe('web application', () => {
 
       expect(res.headers['cache-control']).toBe('no-store');
     });
+
+    it('forbids caching when the prefix is percent-encoded', async () => {
+      const res = await app.inject({ method: 'GET', url: '/%61pi/health' });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['cache-control']).toBe('no-store');
+    });
   });
 
   it('lets a route choose its own caching', async () => {
@@ -1274,7 +1283,9 @@ export async function configureHttpApp(app: NestFastifyApplication): Promise<voi
       reply.header(REQUEST_ID_HEADER, request.id);
       // API responses carry personal data and change all the time: nothing may cache them.
       // Set before the handler runs, so a route that needs caching can still override it.
-      if (request.url.startsWith(API_PATH)) reply.header('cache-control', 'no-store');
+      // Decided by the matched route, not the raw URL: `/%61pi/...` routes to `/api/...` too.
+      const path = request.routeOptions.url ?? request.url;
+      if (path.startsWith(API_PATH)) reply.header('cache-control', 'no-store');
     });
 }
 
@@ -1343,13 +1354,13 @@ await app.listen({ host: config.HOST, port: config.PORT });
 
 Run: `pnpm test`
 
-Expected: PASS. `Test Files  3 passed (3)` и `Tests  36 passed (36)`.
+Expected: PASS. `Test Files  3 passed (3)` и `Tests  37 passed (37)`.
 
 - [ ] **Step 6: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Tests  36 passed (36)`.
+Expected: код выхода 0; `Tests  37 passed (37)`.
 
 - [ ] **Step 7: Проверить собранный сервер вручную**
 
@@ -1890,7 +1901,7 @@ describe('request logging', () => {
 
 Run: `pnpm test`
 
-Expected: FAIL. `logger.spec.ts` падает с `Error: Cannot find module './logger.js'`; все пять тестов `logging.int-spec.ts` падают, потому что в журнал ничего не пишется (`Error: no log line yet for request trace-logging-1` и так далее до `trace-logging-5`). Строки `Test Files  2 failed | 3 passed (5)` и `Tests  5 failed | 36 passed (41)`. В выводе есть цветная строка `ERROR [ExceptionsHandler] Error: probe failure` — это встроенный журнал NestJS, который задача заменяет.
+Expected: FAIL. `logger.spec.ts` падает с `Error: Cannot find module './logger.js'`; все пять тестов `logging.int-spec.ts` падают, потому что в журнал ничего не пишется (`Error: no log line yet for request trace-logging-1` и так далее до `trace-logging-5`). Строки `Test Files  2 failed | 3 passed (5)` и `Tests  5 failed | 37 passed (42)`. В выводе есть цветная строка `ERROR [ExceptionsHandler] Error: probe failure` — это встроенный журнал NestJS, который задача заменяет.
 
 - [ ] **Step 4: Написать реализацию**
 
@@ -2141,7 +2152,9 @@ export async function configureHttpApp(app: NestFastifyApplication): Promise<voi
       reply.header(REQUEST_ID_HEADER, request.id);
       // API responses carry personal data and change all the time: nothing may cache them.
       // Set before the handler runs, so a route that needs caching can still override it.
-      if (request.url.startsWith(API_PATH)) reply.header('cache-control', 'no-store');
+      // Decided by the matched route, not the raw URL: `/%61pi/...` routes to `/api/...` too.
+      const path = request.routeOptions.url ?? request.url;
+      if (path.startsWith(API_PATH)) reply.header('cache-control', 'no-store');
     });
 }
 
@@ -2174,13 +2187,13 @@ await app.listen({ host: config.HOST, port: config.PORT });
 
 Run: `pnpm test`
 
-Expected: PASS. `Test Files  5 passed (5)` и `Tests  61 passed (61)`.
+Expected: PASS. `Test Files  5 passed (5)` и `Tests  62 passed (62)`.
 
 - [ ] **Step 6: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Tests  61 passed (61)`.
+Expected: код выхода 0; `Tests  62 passed (62)`.
 
 - [ ] **Step 7: Проверить журнал собранного сервера вручную**
 
@@ -2811,7 +2824,7 @@ describe('error responses', () => {
 
 Run: `pnpm test`
 
-Expected: FAIL. Три файла не загружаются: `Cannot find module './all-exceptions.filter.js'`, `Cannot find module './request-validation.exception.js'`, `Cannot find module '../src/http/zod-validation.pipe.js'`. Строки `Test Files  3 failed | 5 passed (8)` и `Tests  61 passed (61)`.
+Expected: FAIL. Три файла не загружаются: `Cannot find module './all-exceptions.filter.js'`, `Cannot find module './request-validation.exception.js'`, `Cannot find module '../src/http/zod-validation.pipe.js'`. Строки `Test Files  3 failed | 5 passed (8)` и `Tests  62 passed (62)`.
 
 - [ ] **Step 3: Написать реализацию**
 
@@ -3114,7 +3127,9 @@ export async function configureHttpApp(app: NestFastifyApplication): Promise<voi
       reply.header(REQUEST_ID_HEADER, request.id);
       // API responses carry personal data and change all the time: nothing may cache them.
       // Set before the handler runs, so a route that needs caching can still override it.
-      if (request.url.startsWith(API_PATH)) reply.header('cache-control', 'no-store');
+      // Decided by the matched route, not the raw URL: `/%61pi/...` routes to `/api/...` too.
+      const path = request.routeOptions.url ?? request.url;
+      if (path.startsWith(API_PATH)) reply.header('cache-control', 'no-store');
     });
 }
 
@@ -3135,13 +3150,13 @@ export async function createHttpApp(config: AppConfig): Promise<NestFastifyAppli
 
 Run: `pnpm test`
 
-Expected: PASS. `Test Files  8 passed (8)` и `Tests  116 passed (116)`.
+Expected: PASS. `Test Files  8 passed (8)` и `Tests  117 passed (117)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Tests  116 passed (116)`.
+Expected: код выхода 0; `Tests  117 passed (117)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -3415,7 +3430,7 @@ describe('worker role', () => {
 
 Run: `pnpm test`
 
-Expected: FAIL. Два файла не загружаются: `heartbeat.service.spec.ts` (`Error: Cannot find module './heartbeat.service.js'`) и `worker.int-spec.ts` (`Error: Cannot find module '../src/worker/create-worker-app.js'`); в `config.spec.ts` падают 11 тестов (значения по умолчанию, чтение значений, семь случаев `rejects WORKER_HEARTBEAT_MS=...` и два `accepts WORKER_HEARTBEAT_MS=...`). Строки `Test Files  3 failed | 7 passed (10)` и `Tests  11 failed | 114 passed (125)`.
+Expected: FAIL. Два файла не загружаются: `heartbeat.service.spec.ts` (`Error: Cannot find module './heartbeat.service.js'`) и `worker.int-spec.ts` (`Error: Cannot find module '../src/worker/create-worker-app.js'`); в `config.spec.ts` падают 11 тестов (значения по умолчанию, чтение значений, семь случаев `rejects WORKER_HEARTBEAT_MS=...` и два `accepts WORKER_HEARTBEAT_MS=...`). Строки `Test Files  3 failed | 7 passed (10)` и `Tests  11 failed | 115 passed (126)`.
 
 - [ ] **Step 3: Написать реализацию**
 
@@ -3635,13 +3650,13 @@ app.enableShutdownHooks(['SIGTERM', 'SIGINT'], { useProcessExit: true });
 
 Run: `pnpm test`
 
-Expected: PASS. `Test Files  10 passed (10)` и `Tests  130 passed (130)`.
+Expected: PASS. `Test Files  10 passed (10)` и `Tests  131 passed (131)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Tests  130 passed (130)`.
+Expected: код выхода 0; `Tests  131 passed (131)`.
 
 - [ ] **Step 6: Проверить собранный worker вручную**
 
@@ -3946,7 +3961,7 @@ describe('graceful shutdown of the HTTP server', () => {
 
 Run: `pnpm test`
 
-Expected: FAIL, пять тестов `shutdown.int-spec.ts` из шести: `stays below the time…` — `TypeError: actual value must be number or bigint, received "undefined"` (константы `SHUTDOWN_GRACE_MS` ещё нет); `finishes the request in flight…` — `AssertionError` (в ответе `connection: 'keep-alive'` вместо `'close'`); `serves a request that is still arriving…` — `AssertionError` (ответ начинается с `HTTP/1.1 503 Service Unavailable`); `cuts connections that are still busy…` и `releases what handlers use…` — `Error: Test timed out in 5000ms.` Тест `cancels the forced cut…` проходит уже сейчас: он страхует от ошибки в реализации (таймер, оставленный после остановки), которой ещё нет. Строки `Test Files  1 failed | 10 passed (11)` и `Tests  5 failed | 131 passed (136)`. Запуск длится секунд на десять дольше обычного из-за двух таймаутов.
+Expected: FAIL, пять тестов `shutdown.int-spec.ts` из шести: `stays below the time…` — `TypeError: actual value must be number or bigint, received "undefined"` (константы `SHUTDOWN_GRACE_MS` ещё нет); `finishes the request in flight…` — `AssertionError` (в ответе `connection: 'keep-alive'` вместо `'close'`); `serves a request that is still arriving…` — `AssertionError` (ответ начинается с `HTTP/1.1 503 Service Unavailable`); `cuts connections that are still busy…` и `releases what handlers use…` — `Error: Test timed out in 5000ms.` Тест `cancels the forced cut…` проходит уже сейчас: он страхует от ошибки в реализации (таймер, оставленный после остановки), которой ещё нет. Строки `Test Files  1 failed | 10 passed (11)` и `Tests  5 failed | 132 passed (137)`. Запуск длится секунд на десять дольше обычного из-за двух таймаутов.
 
 - [ ] **Step 3: Написать реализацию**
 
@@ -4086,7 +4101,9 @@ export async function configureHttpApp(
       reply.header(REQUEST_ID_HEADER, request.id);
       // API responses carry personal data and change all the time: nothing may cache them.
       // Set before the handler runs, so a route that needs caching can still override it.
-      if (request.url.startsWith(API_PATH)) reply.header('cache-control', 'no-store');
+      // Decided by the matched route, not the raw URL: `/%61pi/...` routes to `/api/...` too.
+      const path = request.routeOptions.url ?? request.url;
+      if (path.startsWith(API_PATH)) reply.header('cache-control', 'no-store');
     });
 
   closeConnectionsOnShutdown(app, options.shutdownGraceMs ?? SHUTDOWN_GRACE_MS);
@@ -4107,7 +4124,7 @@ export async function createHttpApp(config: AppConfig): Promise<NestFastifyAppli
 
 Run: `pnpm test`
 
-Expected: PASS. `Test Files  11 passed (11)` и `Tests  136 passed (136)`.
+Expected: PASS. `Test Files  11 passed (11)` и `Tests  137 passed (137)`.
 
 - [ ] **Step 5: Проверить, что тесты остановки устойчивы**
 
@@ -4125,7 +4142,7 @@ Expected: `passed 10/10`
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Tests  136 passed (136)`.
+Expected: код выхода 0; `Tests  137 passed (137)`.
 
 - [ ] **Step 7: Коммит**
 
@@ -4400,7 +4417,7 @@ Expected: изменены только `.env.example`, `apps/api/package.json`,
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Tests  136 passed (136)`; `All matched files use Prettier code style!` (Prettier проверяет и `README.md`).
+Expected: код выхода 0; `Tests  137 passed (137)`; `All matched files use Prettier code style!` (Prettier проверяет и `README.md`).
 
 - [ ] **Step 6: Коммит**
 

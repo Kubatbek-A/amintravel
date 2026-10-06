@@ -1,0 +1,6 @@
+pnpm-lock.yaml
+docs/
+.claude/
+.worktrees/
+.superpowers/
+.playwright-mcp/

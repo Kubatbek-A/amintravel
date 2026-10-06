@@ -1,0 +1,16 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Single source of truth for versions used by more than one workspace package.
+catalog:
+  '@types/node': 24.19.1
+  typescript: 6.0.3
+  vite: 8.3.2
+  vitest: 5.0.3
+  zod: 4.6.5
+
+# Fail `pnpm install` when a dependency with an unreviewed install script appears.
+# Nothing in the current dependency set needs one. Decisions go into `allowBuilds`
+# (true = run the script, false = skip it), one line per package.
+strictDepBuilds: true

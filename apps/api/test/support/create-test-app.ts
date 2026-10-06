@@ -1,0 +1,44 @@
+import type { Provider, Type } from '@nestjs/common';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
+import type { DestinationStream } from 'pino';
+import { type AppConfig, loadConfig } from '../../src/config/config.js';
+import { configureHttpApp, createFastifyAdapter } from '../../src/http/create-http-app.js';
+import { WebModule } from '../../src/web.module.js';
+
+export interface TestAppOptions {
+  /** Extra controllers that exist only for the test (routes get the `/api` prefix). */
+  controllers?: Type<unknown>[];
+  /** Extra providers that exist only for the test. */
+  providers?: Provider[];
+  /** Tests are silent unless they ask for a level. */
+  logLevel?: AppConfig['LOG_LEVEL'];
+  /** Where log lines go when a test wants to read them (see createLogCapture). */
+  logDestination?: DestinationStream;
+  /** Grace period of the HTTP shutdown; tests of the shutdown use a short one. */
+  shutdownGraceMs?: number;
+}
+
+/**
+ * Boots the real web application (same adapter and setup as production) without
+ * opening a port. Send requests with `app.inject()`, and call `app.close()` when done.
+ *
+ * The logging library builds its logger once per process, so every application created in
+ * the same test file writes with the level and destination of the FIRST one. A test file
+ * that reads the log must create exactly one application.
+ */
+export async function createTestApp(options: TestAppOptions = {}): Promise<NestFastifyApplication> {
+  const config = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: options.logLevel ?? 'silent' });
+  const moduleRef = await Test.createTestingModule({
+    imports: [WebModule.forRoot(config, { logDestination: options.logDestination })],
+    controllers: options.controllers ?? [],
+    providers: options.providers ?? [],
+  }).compile();
+  const app = moduleRef.createNestApplication<NestFastifyApplication>(createFastifyAdapter(), {
+    bufferLogs: true,
+  });
+  await configureHttpApp(app, { shutdownGraceMs: options.shutdownGraceMs });
+  await app.init();
+  await app.getHttpAdapter().getInstance().ready();
+  return app;
+}
