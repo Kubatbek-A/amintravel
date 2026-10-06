@@ -1,4 +1,4 @@
-import { HealthResponseSchema } from '@amin/contracts';
+import { HealthResponseSchema, ReadinessResponseSchema } from '@amin/contracts';
 import { Controller, Get, Injectable, Req, Res } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -112,6 +112,15 @@ describe('web application', () => {
     expect(server.requestTimeout).toBe(REQUEST_TIMEOUT_MS);
     // A larger headers limit would become the limit of the whole request.
     expect(server.headersTimeout).toBe(REQUEST_TIMEOUT_MS);
+  });
+
+  describe('GET /api/health/ready', () => {
+    it('answers 200 with every check ok while the database is reachable', async () => {
+      const res = await app.inject({ method: 'GET', url: '/api/health/ready' });
+
+      expect(res.statusCode).toBe(200);
+      expect(ReadinessResponseSchema.parse(res.json())).toEqual({ status: 'ok', database: 'ok' });
+    });
   });
 
   describe('request id', () => {

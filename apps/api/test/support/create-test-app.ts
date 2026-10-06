@@ -18,6 +18,8 @@ export interface TestAppOptions {
   logDestination?: DestinationStream;
   /** Grace period of the HTTP shutdown; tests of the shutdown use a short one. */
   shutdownGraceMs?: number;
+  /** Replaces the database of this run, e.g. by one that does not exist, to test an outage. */
+  databaseUrl?: string;
 }
 
 /**
@@ -32,7 +34,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<NestF
   const config = loadConfig({
     NODE_ENV: 'test',
     LOG_LEVEL: options.logLevel ?? 'silent',
-    DATABASE_URL: inject('databaseUrl'),
+    DATABASE_URL: options.databaseUrl ?? inject('databaseUrl'),
   });
   const moduleRef = await Test.createTestingModule({
     imports: [WebModule.forRoot(config, { logDestination: options.logDestination })],
