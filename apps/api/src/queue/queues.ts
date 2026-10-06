@@ -17,6 +17,8 @@ export const DEAD_LETTER_QUEUE = 'dead-letter';
 export const DEAD_LETTER_RETENTION_SECONDS = 365 * 24 * 60 * 60;
 /** Removes expired sessions and old login attempts; scheduled by the worker. */
 export const CLEANUP_QUEUE = 'cleanup.run';
+/** Every 15 minutes, UTC: as often as the login window, so the attempts table stays small. */
+export const CLEANUP_CRON = '*/15 * * * *';
 
 /**
  * What every application queue gets unless it says otherwise: three retries with growing,
@@ -50,6 +52,9 @@ export function defineQueue<TData extends object>(
   return { name, options: { ...QUEUE_DEFAULTS, ...options } };
 }
 
+/** The cleanup job carries no data. */
+export const cleanupQueue = defineQueue<Record<string, never>>(CLEANUP_QUEUE, {});
+
 /**
  * Every queue the application uses, created by the migration step (`dist/migrate.js`) so that
  * neither role depends on the other having started first. A new queue is added here and nowhere
@@ -62,7 +67,21 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
     name: DEAD_LETTER_QUEUE,
     options: { retryLimit: 0, retentionSeconds: DEAD_LETTER_RETENTION_SECONDS },
   },
-  defineQueue<Record<string, never>>(CLEANUP_QUEUE, {}),
+  cleanupQueue,
+];
+
+export interface ScheduleDefinition {
+  queue: string;
+  /** Cron expression, evaluated in UTC. */
+  cron: string;
+}
+
+/**
+ * Recurring jobs. The worker writes them into pg-boss's schedule table at start (an upsert, so
+ * every worker may do it); pg-boss then creates a job per occurrence.
+ */
+export const APP_SCHEDULES: readonly ScheduleDefinition[] = [
+  { queue: CLEANUP_QUEUE, cron: CLEANUP_CRON },
 ];
 
 export function queueByName(name: string): QueueDefinition | undefined {

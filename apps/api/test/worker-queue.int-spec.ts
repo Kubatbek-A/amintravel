@@ -80,7 +80,7 @@ describe('worker role with the queue', () => {
     expect(registered).toHaveLength(1);
     expect(registered[0]).toMatchObject({ level: 30, context: 'JobRunner' });
     expect((registered[0]!['queues'] as string[]).sort()).toEqual(
-      [echo.name, flaky.name, slow.name].sort(),
+      ['cleanup.run', echo.name, flaky.name, slow.name].sort(),
     );
   });
 

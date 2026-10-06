@@ -6,8 +6,16 @@ import { DatabaseModule } from '../db/database.module.js';
 import { loggerModule } from '../logging/logger.js';
 import { QUEUE_POLL_SECONDS } from '../queue/pg-boss.js';
 import { QueueModule } from '../queue/queue.module.js';
+import { cleanupQueue } from '../queue/queues.js';
+import { CleanupService } from './cleanup.service.js';
 import { HeartbeatService } from './heartbeat.service.js';
-import { JOB_HANDLERS, JOB_RUNNER_OPTIONS, type JobHandler, JobRunner } from './job-runner.js';
+import {
+  JOB_HANDLERS,
+  JOB_RUNNER_OPTIONS,
+  type JobHandler,
+  jobHandler,
+  JobRunner,
+} from './job-runner.js';
 
 export interface WorkerModuleOptions {
   /** Where log lines are written. Omit for stdout; integration tests pass an in-memory stream. */
@@ -19,7 +27,13 @@ export interface WorkerModuleOptions {
 }
 
 /** The handlers every worker runs. Later parts add theirs here. */
-const APP_JOB_HANDLERS: readonly JobHandler[] = [];
+function appJobHandlers(cleanup: CleanupService): JobHandler[] {
+  return [
+    jobHandler(cleanupQueue, async () => {
+      await cleanup.run();
+    }),
+  ];
+}
 
 /** Root module of the worker role: background jobs. No controllers, no HTTP. */
 @Module({})
@@ -35,9 +49,14 @@ export class WorkerModule {
       ],
       providers: [
         HeartbeatService,
+        CleanupService,
         {
           provide: JOB_HANDLERS,
-          useValue: [...APP_JOB_HANDLERS, ...(options.extraJobHandlers ?? [])],
+          inject: [CleanupService],
+          useFactory: (cleanup: CleanupService): JobHandler[] => [
+            ...appJobHandlers(cleanup),
+            ...(options.extraJobHandlers ?? []),
+          ],
         },
         {
           provide: JOB_RUNNER_OPTIONS,

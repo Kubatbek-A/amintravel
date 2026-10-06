@@ -2,7 +2,7 @@ import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common'
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type { Job, JobWithMetadata, PgBoss } from 'pg-boss';
 import { QUEUE } from '../queue/queue.module.js';
-import type { QueueDefinition } from '../queue/queues.js';
+import { APP_SCHEDULES, type QueueDefinition } from '../queue/queues.js';
 
 /**
  * The code behind one queue: receives one job at a time; throwing fails the attempt. A job that
@@ -43,8 +43,9 @@ export interface JobRunnerOptions {
 
 /**
  * Registers every handler with the boss once the queue has started (QueueModule bootstraps
- * before this module: the worker module depends on it). Logs each job's outcome with its id,
- * queue and attempt — never its data, which may hold personal information.
+ * before this module: the worker module depends on it), then the recurring schedules. Logs each
+ * job's outcome with its id, queue and attempt — never its data, which may hold personal
+ * information.
  */
 @Injectable()
 export class JobRunner implements OnApplicationBootstrap {
@@ -74,6 +75,12 @@ export class JobRunner implements OnApplicationBootstrap {
       { queues: this.handlers.map((handler) => handler.queue.name) },
       'job handlers registered',
     );
+    // An upsert in pg-boss's schedule table: the last worker to start writes it. A schedule removed
+    // from APP_SCHEDULES stays in the table until someone calls `unschedule`.
+    for (const schedule of APP_SCHEDULES) {
+      await this.boss.schedule(schedule.queue, schedule.cron, null, { tz: 'UTC' });
+    }
+    this.logger.info({ schedules: APP_SCHEDULES.map((s) => s.queue) }, 'schedules ensured');
   }
 
   private async run(handler: JobHandler, job: JobWithMetadata): Promise<void> {
