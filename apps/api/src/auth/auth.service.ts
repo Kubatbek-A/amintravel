@@ -1,10 +1,21 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import type pg from 'pg';
+import { withTransaction } from '../db/client.js';
+import { DATABASE_POOL } from '../db/database.module.js';
 import type { Manager, ManagerSession } from '../db/schema.js';
+import type { AuthContext } from './auth-context.js';
 import { ManagersService } from '../managers/managers.service.js';
 import { LoginAttemptsService } from './login-attempts.service.js';
 import { generatePassword, hashPassword, verifyPassword } from './password.js';
 import { type SessionClient, SessionsService } from './sessions.service.js';
+
+export type ChangePasswordResult =
+  | 'changed'
+  | 'invalid-current-password'
+  | 'unchanged'
+  /** As many wrong current passwords as the login limit allows: guessing through a stolen session. */
+  | 'locked';
 
 export type LoginResult =
   | { outcome: 'signed-in'; manager: Manager; session: ManagerSession; token: string }
@@ -25,6 +36,7 @@ export class AuthService {
     private readonly managers: ManagersService,
     private readonly sessions: SessionsService,
     private readonly attempts: LoginAttemptsService,
+    @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
     @InjectPinoLogger(AuthService.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -49,6 +61,41 @@ export class AuthService {
     const { token, session } = await this.sessions.create(manager.id, client);
     this.logger.info({ managerId: manager.id }, 'manager signed in');
     return { outcome: 'signed-in', manager, session, token };
+  }
+
+  /**
+   * The manager proves the current password, chooses a new one, and every other session of
+   * theirs ends: whoever else held one (a stolen cookie, a shared computer) is out. Wrong
+   * current passwords count like failed logins — the same limits, the same table — so a stolen
+   * session cannot be used to guess the password either. The new hash and the revocation
+   * commit together: a password never changes while another session survives.
+   */
+  async changePassword(
+    auth: AuthContext,
+    currentPassword: string,
+    newPassword: string,
+    ip: string,
+  ): Promise<ChangePasswordResult> {
+    const reservation = await this.attempts.reserve(auth.manager.email, ip);
+    if (reservation.locked) {
+      this.logger.warn({ managerId: auth.manager.id, reason: 'locked' }, 'password change refused');
+      return 'locked';
+    }
+    if (!(await verifyPassword(currentPassword, auth.manager.passwordHash))) {
+      this.logger.warn(
+        { managerId: auth.manager.id, reason: 'invalid_current_password' },
+        'password change refused',
+      );
+      return 'invalid-current-password';
+    }
+    await this.attempts.markSucceeded(reservation.attemptId);
+    if (newPassword === currentPassword) return 'unchanged';
+    const revokedSessions = await withTransaction(this.pool, async (tx) => {
+      await this.managers.setPassword(auth.manager.id, newPassword, tx);
+      return this.sessions.revokeOthers(auth.manager.id, auth.session.id, tx);
+    });
+    this.logger.info({ managerId: auth.manager.id, revokedSessions }, 'password changed');
+    return 'changed';
   }
 
   async logout(session: ManagerSession): Promise<void> {

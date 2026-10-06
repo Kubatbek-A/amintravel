@@ -14,7 +14,8 @@ export const EMAIL_MAX_LENGTH = 254;
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
 
-const EmailSchema = z.string().trim().max(EMAIL_MAX_LENGTH).pipe(z.email());
+/** An email address as the API accepts it: trimmed, at most EMAIL_MAX_LENGTH, well-formed. */
+export const EmailSchema = z.string().trim().max(EMAIL_MAX_LENGTH).pipe(z.email());
 /** A password as typed: never trimmed, so a password with spaces at the ends stays valid. */
 const TypedPasswordSchema = z.string().min(1).max(PASSWORD_MAX_LENGTH);
 const NewPasswordSchema = z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH);
@@ -60,6 +61,8 @@ export const AuthErrorCode = {
   passwordChangeRequired: 'PASSWORD_CHANGE_REQUIRED',
   /** `POST /api/auth/password` with a wrong current password. */
   invalidCurrentPassword: 'INVALID_CURRENT_PASSWORD',
+  /** `POST /api/auth/password` whose new password is the current one. */
+  passwordUnchanged: 'PASSWORD_UNCHANGED',
   /** A state-changing request whose `Origin` is another site. */
   crossSiteRequest: 'CROSS_SITE_REQUEST',
 } as const;

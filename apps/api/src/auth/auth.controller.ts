@@ -1,5 +1,7 @@
 import {
   AuthErrorCode,
+  type ChangePasswordRequest,
+  ChangePasswordRequestSchema,
   type CurrentManager,
   type LoginRequest,
   LoginRequestSchema,
@@ -73,6 +75,44 @@ export class AuthController {
   ): Promise<void> {
     await this.auth.logout(auth.session);
     clearSessionCookie(reply, this.config);
+  }
+
+  /** Replaces the password; the only route (with `me` and `logout`) open while a change is required. */
+  @Post('password')
+  @AllowPasswordChangeRequired()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async changePassword(
+    @Body(new ZodValidationPipe(ChangePasswordRequestSchema)) body: ChangePasswordRequest,
+    @CurrentAuth() auth: AuthContext,
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<void> {
+    const result = await this.auth.changePassword(
+      auth,
+      body.currentPassword,
+      body.newPassword,
+      request.ip,
+    );
+    if (result === 'locked') {
+      reply.header('retry-after', String(LOGIN_WINDOW_MS / 1000));
+      throw new HttpException('Too many failed attempts', HttpStatus.TOO_MANY_REQUESTS, {
+        errorCode: AuthErrorCode.tooManyAttempts,
+      });
+    }
+    if (result === 'invalid-current-password') {
+      throw new HttpException('Current password is wrong', HttpStatus.FORBIDDEN, {
+        errorCode: AuthErrorCode.invalidCurrentPassword,
+      });
+    }
+    if (result === 'unchanged') {
+      throw new HttpException(
+        'New password must differ from the current one',
+        HttpStatus.BAD_REQUEST,
+        {
+          errorCode: AuthErrorCode.passwordUnchanged,
+        },
+      );
+    }
   }
 
   /** Who am I: the admin panel calls it on load to restore the signed-in state. */
