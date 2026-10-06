@@ -3,9 +3,11 @@ import type { IncomingMessage } from 'node:http';
 import fastifyHelmet from '@fastify/helmet';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { Logger } from 'nestjs-pino';
 import type { AppConfig } from '../config/config.js';
 import { WebModule } from '../web.module.js';
+import { toApiError } from './all-exceptions.filter.js';
 
 /** Every controller route lives under this prefix: `/api/...`. */
 export const API_PREFIX = 'api';
@@ -45,6 +47,18 @@ export function createFastifyAdapter(): FastifyAdapter {
       return typeof incoming === 'string' && SAFE_REQUEST_ID.test(incoming)
         ? incoming
         : randomUUID();
+    },
+    // Fastify rejects a URL it cannot decode before routing: no hook and no exception filter
+    // sees such a request. Answer it in the same shape as every other error.
+    frameworkErrors: (error: FastifyError, request: FastifyRequest, reply: FastifyReply) => {
+      const body = toApiError(error, request.id);
+      // Fastify's own message repeats the URL, query string included; say less.
+      if (error.code === 'FST_ERR_BAD_URL') body.message = 'Malformed URL';
+      reply
+        .header(REQUEST_ID_HEADER, request.id)
+        .header('cache-control', 'no-store')
+        .status(body.statusCode)
+        .send(body);
     },
   });
 }
