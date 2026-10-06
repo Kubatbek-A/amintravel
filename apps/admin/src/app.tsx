@@ -1,25 +1,66 @@
 import '@mantine/core/styles.css';
-import { MantineProvider, Title } from '@mantine/core';
+import { MantineProvider } from '@mantine/core';
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { i18n } from 'i18next';
-import { I18nextProvider, useTranslation } from 'react-i18next';
+import { I18nextProvider } from 'react-i18next';
+import { Route, Routes } from 'react-router';
+import { RequireSession } from './auth/require-session.js';
+import { AppLayout } from './layout/app-layout.js';
+import { ChangePasswordPage } from './pages/change-password-page.js';
+import { HomePage } from './pages/home-page.js';
+import { LoginPage } from './pages/login-page.js';
+import { NotFoundPage } from './pages/not-found-page.js';
+import { useCurrentManager } from './auth/session.js';
 import { theme } from './theme.js';
 
-function Home() {
-  const { t } = useTranslation();
-  return <Title order={1}>{t('app.name')}</Title>;
+/** The password form inside the frame when chosen from the menu, alone when it is required. */
+function ChangePasswordRoute() {
+  const me = useCurrentManager();
+  return me.data?.mustChangePassword ? <ChangePasswordPage /> : <AppLayout />;
+}
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route
+        path="/change-password"
+        element={
+          <RequireSession allowPasswordChangeRequired>
+            <ChangePasswordRoute />
+          </RequireSession>
+        }
+      >
+        <Route index element={<ChangePasswordPage />} />
+      </Route>
+      <Route
+        element={
+          <RequireSession>
+            <AppLayout />
+          </RequireSession>
+        }
+      >
+        <Route index element={<HomePage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
+  );
 }
 
 export interface AppProps {
   i18n: i18n;
+  queryClient: QueryClient;
 }
 
-/** The whole admin panel: providers around the pages. */
-export function App({ i18n }: AppProps) {
+/** Providers around the routes; the router itself comes from main.tsx (or a test). */
+export function App({ i18n, queryClient }: AppProps) {
   return (
     <I18nextProvider i18n={i18n}>
-      <MantineProvider theme={theme}>
-        <Home />
-      </MantineProvider>
+      <QueryClientProvider client={queryClient}>
+        <MantineProvider theme={theme}>
+          <AppRoutes />
+        </MantineProvider>
+      </QueryClientProvider>
     </I18nextProvider>
   );
 }
