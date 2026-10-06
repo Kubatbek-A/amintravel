@@ -39,6 +39,14 @@ describe('loadConfig', () => {
     });
   });
 
+  it('takes the admin bundle directory when set and rejects an empty one', () => {
+    expect(loadConfig({ DATABASE_URL, ADMIN_DIST_DIR: '/srv/admin' })).toMatchObject({
+      ADMIN_DIST_DIR: '/srv/admin',
+    });
+    expect(loadConfig({ DATABASE_URL }).ADMIN_DIST_DIR).toBeUndefined();
+    expect(() => loadConfig({ DATABASE_URL, ADMIN_DIST_DIR: '' })).toThrow(ConfigValidationError);
+  });
+
   it('takes the heartbeat file path when set and rejects an empty one', () => {
     expect(loadConfig({ DATABASE_URL, WORKER_HEARTBEAT_FILE: '/run/amin/alive' })).toMatchObject({
       WORKER_HEARTBEAT_FILE: '/run/amin/alive',

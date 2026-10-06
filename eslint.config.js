@@ -9,13 +9,15 @@ export default defineConfig(
   globalIgnores([
     '**/dist/',
     '**/coverage/',
+    '**/test-results/',
+    '**/playwright-report/',
     '.worktrees/',
     '.claude/',
     '.superpowers/',
     '.playwright-mcp/',
   ]),
   {
-    files: ['**/*.{ts,mts,cts,js,mjs,cjs}'],
+    files: ['**/*.{ts,tsx,mts,cts,js,mjs,cjs}'],
     extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked],
     languageOptions: {
       parserOptions: {
