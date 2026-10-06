@@ -127,6 +127,9 @@ describe('schema constraints', () => {
     );
 
     expect(indexes.rows.map((row) => row.indexname)).toEqual([
+      'login_attempts_email_created_at_idx',
+      'login_attempts_ip_created_at_idx',
+      'login_attempts_pkey',
       'manager_sessions_expires_at_idx',
       'manager_sessions_manager_id_idx',
       'manager_sessions_pkey',
