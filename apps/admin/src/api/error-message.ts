@@ -14,6 +14,7 @@ export function retryMinutes(seconds: number | undefined): number {
 export function errorMessage(error: unknown, t: TFunction): string {
   if (isApiRequestError(error, NETWORK_ERROR)) return t('errors.network');
   if (isApiRequestError(error, AuthErrorCode.crossSiteRequest)) return t('errors.crossSite');
+  if (isApiRequestError(error, 'FORBIDDEN')) return t('errors.forbidden');
   // A 5xx without the API's error body comes from whatever stands in front of the API (a proxy
   // whose backend is down or restarting), not from the API itself.
   if (isApiRequestError(error, UNEXPECTED_RESPONSE) && error.status >= 500) {

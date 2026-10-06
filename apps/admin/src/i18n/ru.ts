@@ -37,6 +37,7 @@ export const ru = {
   layout: {
     home: 'Главная',
     changePassword: 'Сменить пароль',
+    managers: 'Менеджеры',
     logout: 'Выйти',
     logoutFailed: 'Не удалось выйти: сеанс ещё открыт. Повторите попытку.',
     menu: 'Меню',
@@ -48,6 +49,18 @@ export const ru = {
   home: {
     greeting: 'Здравствуйте, {{name}}',
   },
+  managers: {
+    title: 'Менеджеры',
+    name: 'Имя',
+    email: 'Почта',
+    role: 'Роль',
+    status: 'Состояние',
+    createdAt: 'Создан',
+    you: '(вы)',
+    active: 'Работает',
+    inactive: 'Отключён',
+    mustChangePassword: 'Ждёт смены пароля',
+  },
   errors: {
     generic: 'Что-то пошло не так. Повторите попытку.',
     network: 'Нет связи с сервером. Проверьте подключение и повторите.',
@@ -56,6 +69,8 @@ export const ru = {
     serverUnavailable: 'Сервер сейчас не отвечает. Попробуйте ещё раз через минуту.',
     retry: 'Повторить',
     notFound: 'Такой страницы нет',
+    forbidden: 'Нет доступа',
+    forbiddenHint: 'Этот раздел доступен только администратору.',
     toHome: 'На главную',
   },
 } as const;

@@ -96,15 +96,14 @@ describe('createQueryClient', () => {
     expect(client.getQueryData(['other'])).toBeUndefined();
   });
 
-  it('marks the signed-in manager out of date when a request needs a password change first', async () => {
+  it.each([
+    ['needs a password change first', 'PASSWORD_CHANGE_REQUIRED'],
+    ['needs another role', 'FORBIDDEN'],
+  ])('marks the signed-in manager out of date when a request %s', async (_case, code) => {
     const api = mockFetch();
     api.on('GET', '/things', {
       status: 403,
-      body: {
-        statusCode: 403,
-        code: 'PASSWORD_CHANGE_REQUIRED',
-        message: 'Password change required',
-      },
+      body: { statusCode: 403, code, message: 'Refused' },
     });
     const client = createQueryClient();
     client.setQueryData(CURRENT_MANAGER_KEY, { id: 'x', mustChangePassword: false });

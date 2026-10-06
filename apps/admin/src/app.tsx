@@ -5,11 +5,13 @@ import type { i18n } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router';
+import { RequireRole } from './auth/require-role.js';
 import { RequireSession } from './auth/require-session.js';
 import { AppLayout } from './layout/app-layout.js';
 import { ChangePasswordPage } from './pages/change-password-page.js';
 import { HomePage } from './pages/home-page.js';
 import { LoginPage } from './pages/login-page.js';
+import { ManagersPage } from './pages/managers-page.js';
 import { NotFoundPage } from './pages/not-found-page.js';
 import { useCurrentManager } from './auth/session.js';
 import { theme } from './theme.js';
@@ -49,6 +51,14 @@ export function AppRoutes() {
         }
       >
         <Route index element={<HomePage />} />
+        <Route
+          path="managers"
+          element={
+            <RequireRole role="admin">
+              <ManagersPage />
+            </RequireRole>
+          }
+        />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

@@ -32,14 +32,19 @@ export interface QueryClientOptions {
  * One query client for the panel. Any request answered 401 means the session is gone (expired,
  * revoked by a password change elsewhere, manager deactivated): everything cached is dropped and
  * the manager is marked signed out, which sends every page to the sign-in form. A 403
- * PASSWORD_CHANGE_REQUIRED means the cached manager is out of date: it is fetched again, and the
- * pages follow what the server says.
+ * PASSWORD_CHANGE_REQUIRED or FORBIDDEN means the cached manager is out of date: it is fetched
+ * again, and the pages follow what the server says.
  */
 export function createQueryClient(options: QueryClientOptions = {}): QueryClient {
   const onError = (error: unknown) => {
     // Any 401, a failed sign-in (INVALID_CREDENTIALS) included: there is nothing cached then.
     if (error instanceof ApiRequestError && error.status === 401) void signOutLocally(client);
-    if (isApiRequestError(error, AuthErrorCode.passwordChangeRequired)) {
+    // The cached manager is out of date (a required password change, a role taken away while the
+    // panel was open): ask the server again, and the pages follow what it says.
+    if (
+      isApiRequestError(error, AuthErrorCode.passwordChangeRequired) ||
+      isApiRequestError(error, 'FORBIDDEN')
+    ) {
       void client.invalidateQueries({ queryKey: CURRENT_MANAGER_KEY });
     }
   };
