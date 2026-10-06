@@ -50,18 +50,22 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 2 });
+    expect(result).toEqual({ applied: 3 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
     );
-    expect(tables.map((row) => row.tablename)).toEqual(['manager_sessions', 'managers']);
+    expect(tables.map((row) => row.tablename)).toEqual([
+      'login_attempts',
+      'manager_sessions',
+      'managers',
+    ]);
     const triggers = await query<{ tgname: string }>(
       url,
       "SELECT tgname FROM pg_trigger WHERE tgname = 'managers_set_updated_at'",
     );
     expect(triggers).toHaveLength(1);
-    expect(await appliedRows(url)).toEqual([{ count: '2' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '3' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -101,12 +105,11 @@ describe('runMigrations', () => {
   it('applies the lock timeout to the migration statements themselves', async () => {
     const url = await freshDatabase();
     await runMigrations(url);
-    // Make the trigger migration pending again, then hold a lock its CREATE TRIGGER needs.
-    await query(
-      url,
-      `DELETE FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE} WHERE id = (SELECT max(id) FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE})`,
-    );
+    // Make the trigger migration and everything after it pending again, then hold a lock its
+    // CREATE TRIGGER needs: the run stops there, before the later migrations.
+    await query(url, `DELETE FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE} WHERE id >= 2`);
     await query(url, 'DROP TRIGGER managers_set_updated_at ON managers');
+    await query(url, 'DROP TABLE login_attempts');
     const holder = new pg.Client({ connectionString: url });
     await holder.connect();
     try {
@@ -157,7 +160,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '2' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '3' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -188,7 +191,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 2 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '2' }]);
+    expect(results).toEqual([{ applied: 3 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '3' }]);
   });
 });

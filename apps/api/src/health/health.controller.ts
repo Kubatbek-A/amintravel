@@ -1,9 +1,12 @@
 import type { HealthResponse, ReadinessResponse } from '@amin/contracts';
 import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
+import { Public } from '../auth/auth.decorators.js';
 import { ReadinessService } from './readiness.service.js';
 
+/** Both checks are public: the container runtime and the proxy call them without a session. */
 @Controller('health')
+@Public()
 export class HealthController {
   constructor(private readonly readiness: ReadinessService) {}
 

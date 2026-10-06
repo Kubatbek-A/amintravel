@@ -1,6 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import type { DestinationStream } from 'pino';
+import { AuthModule } from './auth/auth.module.js';
 import type { AppConfig } from './config/config.js';
 import { ConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './db/database.module.js';
@@ -24,6 +25,7 @@ export class WebModule {
         ConfigModule.forRoot(config),
         loggerModule(config, options.logDestination),
         DatabaseModule.forRoot('amin-web'),
+        AuthModule,
       ],
       controllers: [HealthController],
       providers: [ReadinessService, { provide: APP_FILTER, useClass: AllExceptionsFilter }],

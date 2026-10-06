@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import fastifyCookie from '@fastify/cookie';
 import fastifyHelmet from '@fastify/helmet';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -126,6 +127,9 @@ export async function configureHttpApp(
   app.setGlobalPrefix(API_PREFIX);
 
   await app.register(fastifyHelmet);
+  // Parses the Cookie header into `request.cookies`; the session cookie is not signed: its
+  // value is a random token that means nothing outside the sessions table.
+  await app.register(fastifyCookie);
 
   app
     .getHttpAdapter()

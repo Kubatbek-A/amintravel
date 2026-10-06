@@ -2,6 +2,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Controller, Get, Injectable, type OnApplicationShutdown } from '@nestjs/common';
+import { Public } from '../src/auth/auth.decorators.js';
 import { sql } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +26,7 @@ class Resource implements OnApplicationShutdown {
 
 /** Test-only routes with known durations. */
 @Controller('probe')
+@Public()
 class TimingController {
   constructor(
     private readonly resource: Resource,

@@ -31,7 +31,11 @@ describe('database module', () => {
     const tables = await db.execute<{ tablename: string }>(
       sql`SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`,
     );
-    expect(tables.rows.map((row) => row.tablename)).toEqual(['manager_sessions', 'managers']);
+    expect(tables.rows.map((row) => row.tablename)).toEqual([
+      'login_attempts',
+      'manager_sessions',
+      'managers',
+    ]);
   });
 
   it('names the process on its connections and applies the statement timeout', async () => {

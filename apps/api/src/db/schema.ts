@@ -49,6 +49,10 @@ export const managers = pgTable(
   ],
 );
 
+/**
+ * No `updated_at` here on purpose: the only columns that change are `last_seen_at` and
+ * `expires_at`, and `last_seen_at` already says when the row was last written.
+ */
 export const managerSessions = pgTable(
   'manager_sessions',
   {
@@ -72,7 +76,31 @@ export const managerSessions = pgTable(
   ],
 );
 
+/**
+ * Every login attempt, so that the limits (per email, per address, within a window) hold across
+ * web processes and restarts. Rows older than the window are useless; a cleanup job (part 4)
+ * removes them.
+ */
+export const loginAttempts = pgTable(
+  'login_attempts',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    /** Lower-cased before insert, so the count per address ignores case like the managers index. */
+    email: text('email').notNull(),
+    ip: text('ip').notNull(),
+    succeeded: boolean('succeeded').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('login_attempts_email_created_at_idx').on(t.email, t.createdAt),
+    index('login_attempts_ip_created_at_idx').on(t.ip, t.createdAt),
+  ],
+);
+
 export type Manager = typeof managers.$inferSelect;
 export type NewManager = typeof managers.$inferInsert;
 export type ManagerSession = typeof managerSessions.$inferSelect;
 export type NewManagerSession = typeof managerSessions.$inferInsert;
+export type LoginAttempt = typeof loginAttempts.$inferSelect;

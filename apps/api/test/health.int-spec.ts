@@ -1,5 +1,6 @@
 import { HealthResponseSchema, ReadinessResponseSchema } from '@amin/contracts';
 import { Controller, Get, Injectable, Req, Res } from '@nestjs/common';
+import { Public } from '../src/auth/auth.decorators.js';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -17,6 +18,7 @@ class GreetingService {
 
 /** Test-only routes: what the server believes about the caller, and a class-typed injection. */
 @Controller('probe')
+@Public()
 class ProbeController {
   // Injected by class type only (no @Inject token): proves decorator metadata is emitted.
   constructor(private readonly greetings: GreetingService) {}
