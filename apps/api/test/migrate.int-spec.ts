@@ -1,7 +1,15 @@
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import pg from 'pg';
 import { afterAll, describe, expect, inject, it } from 'vitest';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { MIGRATIONS_SCHEMA, MIGRATIONS_TABLE, runMigrations } from '../src/db/migrate.js';
+import {
+  MIGRATIONS_FOLDER,
+  MIGRATIONS_SCHEMA,
+  MIGRATIONS_TABLE,
+  runMigrations,
+} from '../src/db/migrate.js';
 
 import { createDatabase, dropDatabase } from './support/db-admin.js';
 
@@ -50,7 +58,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 3 });
+    expect(result).toEqual({ applied: 4 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -65,7 +73,7 @@ describe('runMigrations', () => {
       "SELECT tgname FROM pg_trigger WHERE tgname = 'managers_set_updated_at'",
     );
     expect(triggers).toHaveLength(1);
-    expect(await appliedRows(url)).toEqual([{ count: '3' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '4' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -110,6 +118,7 @@ describe('runMigrations', () => {
     await query(url, `DELETE FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE} WHERE id >= 2`);
     await query(url, 'DROP TRIGGER managers_set_updated_at ON managers');
     await query(url, 'DROP TABLE login_attempts');
+    await query(url, 'DROP SCHEMA pgboss CASCADE');
     const holder = new pg.Client({ connectionString: url });
     await holder.connect();
     try {
@@ -153,6 +162,40 @@ describe('runMigrations', () => {
     expect(await appliedRows(url).catch(() => 'no table')).toBe('no table');
   });
 
+  it('applies every migration in one transaction: a failure after the pg-boss schema undoes it all', async () => {
+    const url = await freshDatabase();
+    const folder = await mkdtemp(join(tmpdir(), 'amin-migrations-'));
+    try {
+      await cp(MIGRATIONS_FOLDER, folder, { recursive: true });
+      const journalPath = join(folder, 'meta', '_journal.json');
+      const journal = JSON.parse(await readFile(journalPath, 'utf8')) as {
+        entries: { idx: number; when: number; tag: string }[];
+      };
+      const last = journal.entries.at(-1)!;
+      journal.entries.push({ ...last, idx: last.idx + 1, when: last.when + 1, tag: '9999_fails' });
+      await writeFile(journalPath, JSON.stringify(journal));
+      await writeFile(
+        join(folder, '9999_fails.sql'),
+        'CREATE TABLE after_pgboss (id int);\n--> statement-breakpoint\nSELECT 1 / 0;',
+      );
+
+      const failed = await runMigrations(url, { migrationsFolder: folder }).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+
+      expect(pgCode(failed)).toBe('22012');
+      expect(await appliedRows(url)).toEqual([{ count: '0' }]);
+      const left = await query<{ name: string }>(
+        url,
+        "SELECT tablename AS name FROM pg_tables WHERE schemaname IN ('public', 'pgboss') UNION ALL SELECT nspname FROM pg_namespace WHERE nspname = 'pgboss'",
+      );
+      expect(left).toEqual([]);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
   it('applies nothing the second time', async () => {
     const url = await freshDatabase();
     await runMigrations(url);
@@ -160,7 +203,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '3' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '4' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -191,7 +234,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 3 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '3' }]);
+    expect(results).toEqual([{ applied: 4 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '4' }]);
   });
 });
