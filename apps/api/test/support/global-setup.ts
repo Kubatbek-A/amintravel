@@ -1,5 +1,6 @@
 import type { TestProject } from 'vitest/node';
 import { runMigrations } from '../../src/db/migrate.js';
+import { ensureQueuesAt } from '../../src/queue/pg-boss.js';
 import { createDatabase, DEFAULT_ADMIN_URL, dropDatabase, dropStaleDatabases } from './db-admin.js';
 
 declare module 'vitest' {
@@ -28,6 +29,8 @@ export default async function setup(project: TestProject): Promise<() => Promise
     }
     created = await createDatabase(adminUrl, 'amin_test');
     await runMigrations(created.url);
+    // The same step as `dist/migrate.js`: the run database gets the queues of the registry too.
+    await ensureQueuesAt(created.url);
   } catch (error) {
     if (created) await dropDatabase(adminUrl, created.name);
     const server = new URL(adminUrl);

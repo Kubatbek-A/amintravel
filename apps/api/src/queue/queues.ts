@@ -31,9 +31,23 @@ export const QUEUE_DEFAULTS = {
   deadLetter: DEAD_LETTER_QUEUE,
 } as const satisfies QueueSettings;
 
-export interface QueueDefinition {
+/**
+ * A queue and the shape of its job data. `TData` is never stored at runtime: it is what
+ * `QueueService.enqueue` and the worker's handler agree on at compile time.
+ */
+export interface QueueDefinition<TData extends object = object> {
   name: string;
   options: QueueSettings;
+  /** Phantom marker for `TData`; always undefined. */
+  readonly data?: TData;
+}
+
+/** Declares a queue with the defaults, overridden by whatever `options` names. */
+export function defineQueue<TData extends object>(
+  name: string,
+  options: QueueSettings,
+): QueueDefinition<TData> {
+  return { name, options: { ...QUEUE_DEFAULTS, ...options } };
 }
 
 /**
@@ -48,7 +62,7 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
     name: DEAD_LETTER_QUEUE,
     options: { retryLimit: 0, retentionSeconds: DEAD_LETTER_RETENTION_SECONDS },
   },
-  { name: CLEANUP_QUEUE, options: { ...QUEUE_DEFAULTS } },
+  defineQueue<Record<string, never>>(CLEANUP_QUEUE, {}),
 ];
 
 export function queueByName(name: string): QueueDefinition | undefined {

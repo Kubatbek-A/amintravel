@@ -3,6 +3,7 @@ import {
   APP_QUEUES,
   CLEANUP_QUEUE,
   DEAD_LETTER_QUEUE,
+  defineQueue,
   QUEUE_DEFAULTS,
   queueByName,
 } from './queues.js';
@@ -33,5 +34,13 @@ describe('queue registry', () => {
   it('finds a queue by name', () => {
     expect(queueByName(CLEANUP_QUEUE)?.name).toBe(CLEANUP_QUEUE);
     expect(queueByName('no.such.queue')).toBeUndefined();
+  });
+
+  it('defines a queue with the defaults unless told otherwise', () => {
+    const plain = defineQueue<{ id: string }>('test.plain', {});
+    const custom = defineQueue<{ id: string }>('test.custom', { retryLimit: 0 });
+
+    expect(plain.options).toEqual(QUEUE_DEFAULTS);
+    expect(custom.options).toEqual({ ...QUEUE_DEFAULTS, retryLimit: 0 });
   });
 });

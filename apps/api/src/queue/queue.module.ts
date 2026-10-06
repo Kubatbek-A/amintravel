@@ -1,0 +1,131 @@
+import {
+  type DynamicModule,
+  Global,
+  Inject,
+  Injectable,
+  Module,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+} from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import type pg from 'pg';
+import { fromDrizzle, type JobOptions, type PgBoss } from 'pg-boss';
+import type { Tx } from '../db/client.js';
+import { DATABASE_POOL } from '../db/database.module.js';
+import { createBoss, type QueueRole } from './pg-boss.js';
+import type { QueueDefinition } from './queues.js';
+
+/** The pg-boss instance of this process. Application code goes through `QueueService`. */
+export const QUEUE = Symbol('QUEUE');
+export const QUEUE_ROLE = Symbol('QUEUE_ROLE');
+/**
+ * How long shutdown waits for the jobs this process is running. Below the container's stop
+ * grace period (20 s, part 7): a job that outlives this is released and retried elsewhere.
+ */
+export const QUEUE_STOP_TIMEOUT_MS = 15_000;
+/** Log context of the queue's own lines; the module class is declared further down. */
+const QUEUE_LOG_CONTEXT = 'QueueModule';
+
+export interface EnqueueOptions extends JobOptions {
+  /**
+   * The transaction the job belongs to: it is committed or rolled back together with whatever
+   * else that transaction writes. Without it the job is sent on its own.
+   */
+  tx?: Tx;
+}
+
+/**
+ * Puts jobs in queues. Executing them is the worker role's business (`JobRunner`).
+ *
+ * The first job a process sends to a queue makes pg-boss read that queue's settings on a second
+ * pool connection; with `tx` the transaction holds one connection meanwhile. Harmless with the
+ * pool limits of this project, but a pool saturated by such transactions would wait for itself.
+ */
+@Injectable()
+export class QueueService {
+  constructor(@Inject(QUEUE) private readonly boss: PgBoss) {}
+
+  /**
+   * Returns the job id, or null when the queue's policy suppressed the job (a singleton that
+   * already exists). Throws when the queue does not exist: queues are created by the migrate
+   * step, never on the fly.
+   */
+  async enqueue<TData extends object>(
+    queue: QueueDefinition<TData>,
+    data: TData,
+    options: EnqueueOptions = {},
+  ): Promise<string | null> {
+    const { tx, ...jobOptions } = options;
+    return this.boss.send(queue.name, data, {
+      ...jobOptions,
+      ...(tx === undefined ? {} : { db: fromDrizzle(tx, sql) }),
+    });
+  }
+}
+
+/**
+ * The worker starts the boss with the application (maintenance, schedules, and later the jobs)
+ * and stops it before the pool closes: `QueueModule` depends on `DATABASE_POOL`, so NestJS runs
+ * this hook before `DatabaseLifecycle`'s.
+ *
+ * The web role never starts it: `send` needs only the database, and a started boss would make
+ * the web process fail to boot while the database is down — which part 2 promised it never does
+ * (the pool connects lazily, readiness answers 503).
+ */
+@Injectable()
+export class QueueLifecycle implements OnApplicationBootstrap, OnApplicationShutdown {
+  constructor(
+    @Inject(QUEUE) private readonly boss: PgBoss,
+    @Inject(QUEUE_ROLE) private readonly role: QueueRole,
+    @InjectPinoLogger(QUEUE_LOG_CONTEXT) private readonly logger: PinoLogger,
+  ) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    if (this.role !== 'worker') {
+      this.logger.info({ role: this.role }, 'queue ready');
+      return;
+    }
+    // pg-boss reports failures of its own background work (maintenance, schedules) as events;
+    // without a listener an 'error' event ends the process.
+    this.boss.on('error', (error) => {
+      this.logger.error({ err: error }, 'queue error');
+    });
+    this.boss.on('warning', (warning) => {
+      this.logger.warn({ warning: warning.message }, 'queue warning');
+    });
+    await this.boss.start();
+    this.logger.info({ role: this.role }, 'queue started');
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    if (this.role !== 'worker') return;
+    const started = performance.now();
+    // graceful: lets the jobs in flight finish, up to the timeout. close: false — the pool is
+    // the application's, DatabaseLifecycle closes it.
+    await this.boss.stop({ graceful: true, timeout: QUEUE_STOP_TIMEOUT_MS, close: false });
+    this.logger.info({ ms: Math.round(performance.now() - started) }, 'queue stopped');
+  }
+}
+
+/** One pg-boss instance per process on the application pool, shared by every module. */
+@Global()
+@Module({})
+export class QueueModule {
+  static forRoot(role: QueueRole): DynamicModule {
+    return {
+      module: QueueModule,
+      providers: [
+        { provide: QUEUE_ROLE, useValue: role },
+        {
+          provide: QUEUE,
+          inject: [DATABASE_POOL],
+          useFactory: (pool: pg.Pool): PgBoss => createBoss({ pool, role }),
+        },
+        QueueService,
+        QueueLifecycle,
+      ],
+      exports: [QUEUE, QueueService],
+    };
+  }
+}
