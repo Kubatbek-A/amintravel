@@ -8,6 +8,7 @@ describe('loadConfig', () => {
       HOST: '127.0.0.1',
       PORT: 3000,
       LOG_LEVEL: 'info',
+      WORKER_HEARTBEAT_MS: 15_000,
     });
   });
 
@@ -17,6 +18,7 @@ describe('loadConfig', () => {
       HOST: '0.0.0.0',
       PORT: '8080',
       LOG_LEVEL: 'debug',
+      WORKER_HEARTBEAT_MS: '5000',
     });
 
     expect(config).toEqual({
@@ -24,6 +26,7 @@ describe('loadConfig', () => {
       HOST: '0.0.0.0',
       PORT: 8080,
       LOG_LEVEL: 'debug',
+      WORKER_HEARTBEAT_MS: 5000,
     });
   });
 
@@ -52,6 +55,20 @@ describe('loadConfig', () => {
 
   it('rejects an empty HOST', () => {
     expect(() => loadConfig({ HOST: '' })).toThrow(/HOST/);
+  });
+
+  it.each(['0', '-5', '1.5', 'soon', '', '999', '3600001'])(
+    'rejects WORKER_HEARTBEAT_MS=%j',
+    (value) => {
+      expect(() => loadConfig({ WORKER_HEARTBEAT_MS: value })).toThrow(/WORKER_HEARTBEAT_MS/);
+    },
+  );
+
+  it.each([
+    ['1000', 1000],
+    ['3600000', 3_600_000],
+  ])('accepts WORKER_HEARTBEAT_MS=%j, the edge of the allowed range', (value, expected) => {
+    expect(loadConfig({ WORKER_HEARTBEAT_MS: value }).WORKER_HEARTBEAT_MS).toBe(expected);
   });
 });
 

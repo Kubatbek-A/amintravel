@@ -17,6 +17,11 @@ export const EnvSchema = z.object({
   HOST: z.string().min(1).default('127.0.0.1'),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
+  /**
+   * How often the worker process reports that it is alive, in milliseconds: from one second
+   * to one hour. A value outside that range is a typo or a mix-up of units.
+   */
+  WORKER_HEARTBEAT_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(15_000),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema>;
