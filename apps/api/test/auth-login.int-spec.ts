@@ -147,35 +147,40 @@ describe('sign-in and sign-out', () => {
       );
     });
 
-    it('takes the same time for an unknown email as for a wrong password', async () => {
-      // Two managers, because of the per-email limit: the first one takes the warm-up failure and
-      // four samples (five, the limit, before the lock engages), the second one three samples.
-      const first = await createTestManager(app);
-      const second = await createTestManager(app);
-      const timed = async (body: Record<string, unknown>): Promise<number> => {
-        const started = performance.now();
-        const res = await login(body);
-        expect(res.statusCode).toBe(401);
-        return performance.now() - started;
-      };
-      // Warm-up: the first requests of each kind pay for module loading and connection setup.
-      await timed({ email: first.manager.email, password: 'wrong password' });
-      await timed({ email: 'ghost-warmup@example.com', password: 'x' });
+    // Sixteen slow logins (a quarter second each) do not fit the default five-second timeout.
+    it(
+      'takes the same time for an unknown email as for a wrong password',
+      { timeout: 30_000 },
+      async () => {
+        // Two managers, because of the per-email limit: the first one takes the warm-up failure and
+        // four samples (five, the limit, before the lock engages), the second one three samples.
+        const first = await createTestManager(app);
+        const second = await createTestManager(app);
+        const timed = async (body: Record<string, unknown>): Promise<number> => {
+          const started = performance.now();
+          const res = await login(body);
+          expect(res.statusCode).toBe(401);
+          return performance.now() - started;
+        };
+        // Warm-up: the first requests of each kind pay for module loading and connection setup.
+        await timed({ email: first.manager.email, password: 'wrong password' });
+        await timed({ email: 'ghost-warmup@example.com', password: 'x' });
 
-      const wrongPassword: number[] = [];
-      const unknownEmail: number[] = [];
-      for (let i = 0; i < 2 * (MAX_FAILURES_PER_EMAIL - 1) - 1; i += 1) {
-        const { manager } = i % 2 === 0 ? first : second;
-        wrongPassword.push(await timed({ email: manager.email, password: 'wrong password' }));
-        unknownEmail.push(await timed({ email: `ghost-${i}@example.com`, password: 'x' }));
-      }
+        const wrongPassword: number[] = [];
+        const unknownEmail: number[] = [];
+        for (let i = 0; i < 2 * (MAX_FAILURES_PER_EMAIL - 1) - 1; i += 1) {
+          const { manager } = i % 2 === 0 ? first : second;
+          wrongPassword.push(await timed({ email: manager.email, password: 'wrong password' }));
+          unknownEmail.push(await timed({ email: `ghost-${i}@example.com`, password: 'x' }));
+        }
 
-      const slower = Math.max(median(wrongPassword), median(unknownEmail));
-      const faster = Math.min(median(wrongPassword), median(unknownEmail));
-      // Both paths hash: an unknown email is checked against a decoy hash. A real difference
-      // would be the whole hashing time (hundreds of milliseconds), not a fraction of it.
-      expect(slower - faster).toBeLessThan(slower / 2);
-    });
+        const slower = Math.max(median(wrongPassword), median(unknownEmail));
+        const faster = Math.min(median(wrongPassword), median(unknownEmail));
+        // Both paths hash: an unknown email is checked against a decoy hash. A real difference
+        // would be the whole hashing time (hundreds of milliseconds), not a fraction of it.
+        expect(slower - faster).toBeLessThan(slower / 2);
+      },
+    );
 
     it.each([
       ['a missing password', { email: 'ana@example.com' }],

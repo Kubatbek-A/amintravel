@@ -8,7 +8,11 @@ export default defineProject({
   ssr: {
     // Tests load @amin/contracts from its TypeScript source, so no build is needed first.
     // Tests run in Vite's server environment: the condition has to be set under `ssr`.
-    resolve: { conditions: ['@amin/source', ...defaultServerConditions] },
+    // Without `module`: that condition makes @opentelemetry/api (a dependency of pg-boss) resolve
+    // to an ESM build with extensionless imports, which Node cannot load; `node` picks its CJS build.
+    resolve: {
+      conditions: ['@amin/source', ...defaultServerConditions.filter((c) => c !== 'module')],
+    },
   },
   test: {
     name: 'api',

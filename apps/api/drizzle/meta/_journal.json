@@ -22,6 +22,13 @@
       "when": 1791287717606,
       "tag": "0002_login_attempts",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1791305256074,
+      "tag": "0003_pgboss",
+      "breakpoints": true
     }
   ]
 }

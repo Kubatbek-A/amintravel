@@ -23,6 +23,11 @@ export const EnvSchema = z.object({
    * to one hour. A value outside that range is a typo or a mix-up of units.
    */
   WORKER_HEARTBEAT_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(15_000),
+  /**
+   * File the worker rewrites on every heartbeat with the current time. A container health check
+   * (part 7) looks at its age. Unset: no file is written.
+   */
+  WORKER_HEARTBEAT_FILE: z.string().min(1).optional(),
   /** PostgreSQL connection URL. No default: every environment names its database explicitly. */
   DATABASE_URL: z.url({
     protocol: /^postgres(ql)?$/,

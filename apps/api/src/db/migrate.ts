@@ -35,6 +35,8 @@ export interface RunMigrationsOptions {
   onLocked?: () => Promise<void> | void;
   /** Overrides MIGRATE_LOCK_TIMEOUT (PostgreSQL duration, e.g. `'200ms'`); tests use a short one. */
   lockTimeout?: string;
+  /** Overrides MIGRATIONS_FOLDER; tests run a copy with an extra, failing migration. */
+  migrationsFolder?: string;
 }
 
 /**
@@ -69,7 +71,7 @@ export async function runMigrations(
     await options.onLocked?.();
     const before = await countApplied(client);
     await migrate(drizzle({ client }), {
-      migrationsFolder: MIGRATIONS_FOLDER,
+      migrationsFolder: options.migrationsFolder ?? MIGRATIONS_FOLDER,
       migrationsSchema: MIGRATIONS_SCHEMA,
       migrationsTable: MIGRATIONS_TABLE,
     });

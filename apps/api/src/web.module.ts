@@ -9,6 +9,7 @@ import { HealthController } from './health/health.controller.js';
 import { ReadinessService } from './health/readiness.service.js';
 import { AllExceptionsFilter } from './http/all-exceptions.filter.js';
 import { loggerModule } from './logging/logger.js';
+import { QueueModule } from './queue/queue.module.js';
 
 export interface WebModuleOptions {
   /** Where log lines are written. Omit for stdout; integration tests pass an in-memory stream. */
@@ -24,7 +25,9 @@ export class WebModule {
       imports: [
         ConfigModule.forRoot(config),
         loggerModule(config, options.logDestination),
+        // QueueModule must stay after DatabaseModule, so it shuts down before the pool closes.
         DatabaseModule.forRoot('amin-web'),
+        QueueModule.forRoot('web'),
         AuthModule,
       ],
       controllers: [HealthController],

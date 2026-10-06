@@ -1,0 +1,104 @@
+import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import type { Job, JobWithMetadata, PgBoss } from 'pg-boss';
+import { QUEUE } from '../queue/queue.module.js';
+import { APP_SCHEDULES, type QueueDefinition } from '../queue/queues.js';
+
+/**
+ * The code behind one queue: receives one job at a time; throwing fails the attempt. A job that
+ * runs longer than its queue's `expireInSeconds` is failed and retried while this call may still
+ * be running: long work checks `job.signal` (aborted at that moment) and stops. Every handler must
+ * be idempotent — a retry, or a job that outlived the worker's shutdown, runs it again.
+ */
+export interface JobHandler<TData extends object = object> {
+  queue: QueueDefinition<TData>;
+  // A method, not a function-typed property: a handler of a specific data type must be
+  // assignable to the list of handlers of any data type.
+  handle(job: Job<TData>): Promise<void>;
+}
+
+/** Pairs a queue with its code, keeping the job data typed as the queue declares it. */
+export function jobHandler<TData extends object>(
+  queue: QueueDefinition<TData>,
+  handle: (job: Job<TData>) => Promise<void>,
+): JobHandler<TData> {
+  return { queue, handle };
+}
+
+/** The handlers this worker process runs: the application's, plus a test's own. */
+export const JOB_HANDLERS = Symbol('JOB_HANDLERS');
+export const JOB_RUNNER_OPTIONS = Symbol('JOB_RUNNER_OPTIONS');
+
+/** What `work()` gets; `includeMetadata: true` as a literal type gives the handler `JobWithMetadata`. */
+interface JobRunnerWorkOptions {
+  pollingIntervalSeconds: number;
+  localConcurrency: number;
+  includeMetadata: true;
+}
+
+export interface JobRunnerOptions {
+  /** Between polls of an idle queue, in seconds. Tests shorten it. */
+  queuePollSeconds: number;
+}
+
+/**
+ * Registers every handler with the boss once the queue has started (QueueModule is global, and
+ * NestJS bootstraps global modules before the others, in their `imports` order), then the
+ * recurring schedules. Logs each job's outcome with its id, queue and attempt — never its data,
+ * which may hold personal information.
+ */
+@Injectable()
+export class JobRunner implements OnApplicationBootstrap {
+  constructor(
+    @Inject(QUEUE) private readonly boss: PgBoss,
+    @Inject(JOB_HANDLERS) private readonly handlers: readonly JobHandler[],
+    @Inject(JOB_RUNNER_OPTIONS) private readonly options: JobRunnerOptions,
+    @InjectPinoLogger(JobRunner.name) private readonly logger: PinoLogger,
+  ) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    for (const handler of this.handlers) {
+      await this.boss.work<object, void, JobRunnerWorkOptions>(
+        handler.queue.name,
+        {
+          pollingIntervalSeconds: this.options.queuePollSeconds,
+          localConcurrency: 1,
+          // The job's own retry limit (copied when it was sent), not the registry's current one.
+          includeMetadata: true,
+        },
+        async (jobs: JobWithMetadata[]) => {
+          for (const job of jobs) await this.run(handler, job);
+        },
+      );
+    }
+    this.logger.info(
+      { queues: this.handlers.map((handler) => handler.queue.name) },
+      'job handlers registered',
+    );
+    // An upsert in pg-boss's schedule table: the last worker to start writes it. A schedule removed
+    // from APP_SCHEDULES stays in the table until someone calls `unschedule`.
+    for (const schedule of APP_SCHEDULES) {
+      await this.boss.schedule(schedule.queue, schedule.cron, null, { tz: 'UTC' });
+    }
+    this.logger.info({ schedules: APP_SCHEDULES.map((s) => s.queue) }, 'schedules ensured');
+  }
+
+  private async run(handler: JobHandler, job: JobWithMetadata): Promise<void> {
+    const started = performance.now();
+    // How many times pg-boss will run this job at most: the first run plus the retries.
+    const attempts = job.retryLimit + 1;
+    const attempt = job.retryCount + 1;
+    const fields = { queue: job.name, jobId: job.id, attempt, attempts };
+    try {
+      await handler.handle(job);
+      this.logger.info({ ...fields, ms: Math.round(performance.now() - started) }, 'job completed');
+    } catch (error) {
+      // The last attempt is an error: nothing will retry this job on its own (it goes to the
+      // dead-letter queue). Earlier attempts are warnings: pg-boss retries them.
+      const line = { ...fields, err: error, ms: Math.round(performance.now() - started) };
+      if (attempt >= attempts) this.logger.error(line, 'job failed');
+      else this.logger.warn(line, 'job failed');
+      throw error;
+    }
+  }
+}

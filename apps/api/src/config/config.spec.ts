@@ -39,6 +39,16 @@ describe('loadConfig', () => {
     });
   });
 
+  it('takes the heartbeat file path when set and rejects an empty one', () => {
+    expect(loadConfig({ DATABASE_URL, WORKER_HEARTBEAT_FILE: '/run/amin/alive' })).toMatchObject({
+      WORKER_HEARTBEAT_FILE: '/run/amin/alive',
+    });
+    expect(loadConfig({ DATABASE_URL }).WORKER_HEARTBEAT_FILE).toBeUndefined();
+    expect(() => loadConfig({ DATABASE_URL, WORKER_HEARTBEAT_FILE: '' })).toThrow(
+      ConfigValidationError,
+    );
+  });
+
   it('ignores variables it does not know and leaves the input untouched', () => {
     const env = { DATABASE_URL, PORT: '3001', PATH: '/usr/bin', SUPPLIER_1_API_TOKEN: 'secret' };
 
