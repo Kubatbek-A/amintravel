@@ -8,7 +8,7 @@ import {
   MAX_FAILURES_PER_EMAIL,
   MAX_FAILURES_PER_IP,
 } from '../src/auth/login-attempts.service.js';
-import { verifyPassword } from '../src/auth/password.js';
+import { hashPassword, verifyPassword } from '../src/auth/password.js';
 import {
   SESSION_ABSOLUTE_MS,
   SESSION_IDLE_MS,
@@ -103,12 +103,38 @@ describe('authentication storage', () => {
         role: 'manager',
       });
 
-      await managersService.setPassword(manager.id, 'chosen-password-22');
+      const replaced = await managersService.replacePassword(
+        manager.id,
+        manager.passwordHash,
+        await hashPassword('chosen-password-22'),
+      );
 
+      expect(replaced).toBe(true);
       const [updated] = await db.select().from(managers).where(eq(managers.id, manager.id));
       expect(updated?.mustChangePassword).toBe(false);
       await expect(verifyPassword('chosen-password-22', updated!.passwordHash)).resolves.toBe(true);
       await expect(verifyPassword('issued-password-1', updated!.passwordHash)).resolves.toBe(false);
+    });
+
+    it('keeps a password that changed after the current one was checked', async () => {
+      const manager = await managersService.create({
+        email: uniqueEmail(),
+        name: 'Ana',
+        password: 'issued-password-1',
+        role: 'manager',
+      });
+      const resetHash = await hashPassword('reset-by-admin-33');
+      await db.update(managers).set({ passwordHash: resetHash }).where(eq(managers.id, manager.id));
+
+      const replaced = await managersService.replacePassword(
+        manager.id,
+        manager.passwordHash,
+        await hashPassword('chosen-password-22'),
+      );
+
+      expect(replaced).toBe(false);
+      const [stored] = await db.select().from(managers).where(eq(managers.id, manager.id));
+      expect(stored?.passwordHash).toBe(resetHash);
     });
   });
 

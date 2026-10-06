@@ -1,0 +1,212 @@
+import type { ManagerRole } from '@amin/contracts';
+import { Inject, Injectable } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import type pg from 'pg';
+import { generatePassword, hashPassword } from '../auth/password.js';
+import { SessionsService } from '../auth/sessions.service.js';
+import { type Tx, withTransaction } from '../db/client.js';
+import { DATABASE_POOL } from '../db/database.module.js';
+import type { Manager } from '../db/schema.js';
+import { type ManagerChange, ManagersService } from './managers.service.js';
+
+/** No account with this id. */
+export class ManagerNotFoundError extends Error {
+  override readonly name = 'ManagerNotFoundError';
+  constructor() {
+    super('Manager not found');
+  }
+}
+
+/** An administrator tried to change their own role or to switch themselves off. */
+export class OwnAccessChangeError extends Error {
+  override readonly name = 'OwnAccessChangeError';
+  constructor() {
+    super('You cannot change your own role or switch yourself off');
+  }
+}
+
+/** An administrator tried to reset their own password instead of changing it. */
+export class OwnPasswordResetError extends Error {
+  override readonly name = 'OwnPasswordResetError';
+  constructor() {
+    super('Change your own password in your profile');
+  }
+}
+
+/**
+ * The administrator lost the role or was switched off after this request passed the guards
+ * (another administrator's change committed in between): the request must not finish.
+ */
+export class ActorNotAdminError extends Error {
+  override readonly name = 'ActorNotAdminError';
+  constructor() {
+    super('This action needs another role');
+  }
+}
+
+/**
+ * Every action of the section takes this lock first and re-reads the administrator under it. So
+ * two administrators who demote each other at the same moment are handled one after the other —
+ * the second is refused, being no longer an administrator — and an administrator who has just
+ * lost the role cannot finish a request already on its way. One lock for all accounts: such
+ * actions are rare, and a single lock cannot deadlock.
+ */
+export const MANAGER_ACCESS_LOCK_SQL =
+  "SELECT pg_advisory_xact_lock(hashtextextended('amin:manager-access', 0))";
+
+export interface NewAccountInput {
+  email: string;
+  name: string;
+  role: ManagerRole;
+}
+
+/**
+ * What an administrator does in the «Менеджеры» section, with its rules: only an active
+ * administrator acts (checked under the access lock, not just when the request arrived), and
+ * nobody changes their own role or switches themselves off — together these keep at least one
+ * active administrator at all times. A switched-off account or a reset password ends every session
+ * of that manager at once. Each outcome and each refusal is logged with the ids of the
+ * administrator and the account — never the email or a password.
+ */
+@Injectable()
+export class ManagerAccountsService {
+  constructor(
+    private readonly managers: ManagersService,
+    private readonly sessions: SessionsService,
+    @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
+    @InjectPinoLogger(ManagerAccountsService.name) private readonly logger: PinoLogger,
+  ) {}
+
+  /**
+   * Opens an account with a generated password, returned once; the manager replaces it at first
+   * sign-in.
+   */
+  async create(
+    actor: Manager,
+    input: NewAccountInput,
+  ): Promise<{ manager: Manager; temporaryPassword: string }> {
+    const temporaryPassword = generatePassword();
+    // Hashed before the transaction: a quarter second of CPU must not hold the lock.
+    const passwordHash = await hashPassword(temporaryPassword);
+    const manager = await this.underAccessLock(actor, 'create', undefined, (tx) =>
+      this.managers.insert({ ...input, passwordHash }, tx),
+    );
+    this.logger.info(
+      { actorId: actor.id, managerId: manager.id, role: manager.role },
+      'manager created',
+    );
+    return { manager, temporaryPassword };
+  }
+
+  /**
+   * Renames, changes the role, switches on or off. Switching off or on ends every session of the
+   * account in the same transaction (a sign-in that raced the switch-off must not come back with
+   * the account); a new role applies from the manager's next request.
+   */
+  async update(actor: Manager, managerId: string, change: ManagerChange): Promise<Manager> {
+    const changesAccess = change.role !== undefined || change.active !== undefined;
+    if (sameAccount(managerId, actor.id) && changesAccess) {
+      const sameRole = change.role === undefined || change.role === actor.role;
+      const staysActive = change.active === undefined || change.active;
+      if (!sameRole || !staysActive) {
+        this.refuse(actor, managerId, new OwnAccessChangeError(), 'update');
+      }
+    }
+    const { manager, revokedSessions } = await this.underAccessLock(
+      actor,
+      'update',
+      managerId,
+      async (tx) => {
+        const current = await this.managers.findById(managerId, tx);
+        if (current === undefined) throw new ManagerNotFoundError();
+        const updated = (await this.managers.update(managerId, change, tx))!;
+        const switched = current.active !== updated.active;
+        return {
+          manager: updated,
+          revokedSessions: switched ? await this.sessions.revokeAll(managerId, tx) : 0,
+        };
+      },
+    );
+    this.logger.info(
+      { actorId: actor.id, managerId, fields: Object.keys(change).sort(), revokedSessions },
+      'manager updated',
+    );
+    return manager;
+  }
+
+  /**
+   * Issues a new password, returned once: the manager must replace it at the next sign-in, and
+   * every session they have ends now. For a manager who forgot the password, or a suspected
+   * leak. An administrator changes their own password like everyone else, knowing the current one.
+   */
+  async resetPassword(actor: Manager, managerId: string): Promise<{ temporaryPassword: string }> {
+    if (sameAccount(managerId, actor.id)) {
+      this.refuse(actor, managerId, new OwnPasswordResetError(), 'reset_password');
+    }
+    const temporaryPassword = generatePassword();
+    // Hashed before the transaction: a quarter second of CPU must not hold the lock.
+    const passwordHash = await hashPassword(temporaryPassword);
+    const revokedSessions = await this.underAccessLock(
+      actor,
+      'reset_password',
+      managerId,
+      async (tx) => {
+        const manager = await this.managers.setIssuedPasswordHash(managerId, passwordHash, tx);
+        if (manager === undefined) throw new ManagerNotFoundError();
+        return this.sessions.revokeAll(managerId, tx);
+      },
+    );
+    this.logger.info({ actorId: actor.id, managerId, revokedSessions }, 'manager password reset');
+    return { temporaryPassword };
+  }
+
+  /**
+   * Runs `work` in a transaction under the access lock, after checking that the actor is still an
+   * active administrator. A refusal is logged (who, which account, why) and rethrown.
+   */
+  private async underAccessLock<T>(
+    actor: Manager,
+    action: 'create' | 'update' | 'reset_password',
+    managerId: string | undefined,
+    work: (tx: Tx) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await withTransaction(this.pool, async (tx) => {
+        await tx.execute(sql.raw(MANAGER_ACCESS_LOCK_SQL));
+        const current = await this.managers.findById(actor.id, tx);
+        if (current?.role !== 'admin' || !current.active) throw new ActorNotAdminError();
+        return work(tx);
+      });
+    } catch (error) {
+      if (isRefusal(error)) this.logRefusal(actor, managerId, error, action);
+      throw error;
+    }
+  }
+
+  private refuse(actor: Manager, managerId: string, error: Error, action: string): never {
+    this.logRefusal(actor, managerId, error, action);
+    throw error;
+  }
+
+  private logRefusal(
+    actor: Manager,
+    managerId: string | undefined,
+    error: Error,
+    action: string,
+  ): void {
+    this.logger.warn(
+      { actorId: actor.id, managerId, action, reason: error.name },
+      'manager change refused',
+    );
+  }
+}
+
+/** Ids compared as UUIDs: case does not matter. */
+function sameAccount(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+function isRefusal(error: unknown): error is Error {
+  return error instanceof ManagerNotFoundError || error instanceof ActorNotAdminError;
+}

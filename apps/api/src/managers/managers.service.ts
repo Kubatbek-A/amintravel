@@ -1,6 +1,6 @@
 import type { ManagerRole } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { hashPassword } from '../auth/password.js';
 import { type Db, type Tx } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
@@ -25,7 +25,13 @@ export interface NewManagerInput {
   role: ManagerRole;
 }
 
-/** Manager accounts: lookups by email and the writes that touch the password. */
+export interface ManagerChange {
+  name?: string;
+  role?: ManagerRole;
+  active?: boolean;
+}
+
+/** Manager accounts: lookups and the writes; the rules of who may change what live in ManagerAccountsService. */
 @Injectable()
 export class ManagersService {
   constructor(@InjectDb() private readonly db: Db) {}
@@ -40,13 +46,55 @@ export class ManagersService {
     return manager;
   }
 
+  async findById(id: string, executor: Db | Tx = this.db): Promise<Manager | undefined> {
+    const [manager] = await executor.select().from(managers).where(eq(managers.id, id)).limit(1);
+    return manager;
+  }
+
+  /**
+   * Every account, active ones first, then by name. The team is a handful of people, so the
+   * list is not paged; revisit if it ever grows past a few hundred.
+   */
+  async list(): Promise<Manager[]> {
+    return this.db
+      .select()
+      .from(managers)
+      .orderBy(desc(managers.active), asc(sql`lower(${managers.name})`), asc(managers.id));
+  }
+
+  /**
+   * Writes the given fields; returns the updated account, or nothing when there is no such id.
+   * A change of `role` or `active` goes through ManagerAccountsService only: there it is made
+   * under the access lock that keeps an active administrator in place.
+   */
+  async update(
+    managerId: string,
+    change: ManagerChange,
+    executor: Db | Tx = this.db,
+  ): Promise<Manager | undefined> {
+    const [manager] = await executor
+      .update(managers)
+      .set(change)
+      .where(eq(managers.id, managerId))
+      .returning();
+    return manager;
+  }
+
   async create(input: NewManagerInput): Promise<Manager> {
     const passwordHash = await hashPassword(input.password);
+    return this.insert({ email: input.email, name: input.name, role: input.role, passwordHash });
+  }
+
+  /**
+   * Stores a new account whose password is already hashed (hashing takes a quarter second and
+   * must not run inside a transaction). The manager must replace the password at first sign-in.
+   */
+  async insert(
+    account: { email: string; name: string; role: ManagerRole; passwordHash: string },
+    executor: Db | Tx = this.db,
+  ): Promise<Manager> {
     try {
-      const [manager] = await this.db
-        .insert(managers)
-        .values({ email: input.email, name: input.name, passwordHash, role: input.role })
-        .returning();
+      const [manager] = await executor.insert(managers).values(account).returning();
       return manager!;
     } catch (error) {
       if (isUniqueViolation(error, EMAIL_UNIQUE_INDEX)) throw new ManagerEmailTakenError();
@@ -55,18 +103,41 @@ export class ManagersService {
   }
 
   /**
-   * Stores a password the manager chose: from then on no change is required. Runs on the
-   * transaction it is given, so the write commits together with whatever must follow it.
+   * Stores a password the manager chose (already hashed): from then on no change is required.
+   * Only if the stored hash is still `expectedHash` — the one the current password was checked
+   * against. Returns false when it changed in the meantime (an administrator reset it while the
+   * new one was being hashed): that reset must stand. Runs on the transaction it is given, so the
+   * write commits together with whatever must follow it.
    */
-  async setPassword(
+  async replacePassword(
     managerId: string,
-    password: string,
+    expectedHash: string,
+    passwordHash: string,
     executor: Db | Tx = this.db,
-  ): Promise<void> {
-    const passwordHash = await hashPassword(password);
-    await executor
+  ): Promise<boolean> {
+    const updated = await executor
       .update(managers)
       .set({ passwordHash, mustChangePassword: false })
-      .where(eq(managers.id, managerId));
+      .where(and(eq(managers.id, managerId), eq(managers.passwordHash, expectedHash)))
+      .returning({ id: managers.id });
+    return updated.length === 1;
+  }
+
+  /**
+   * Stores a password an administrator issued (already hashed: hashing takes a quarter second
+   * and must not run inside a transaction): the manager must replace it at the next sign-in.
+   * Returns the account, or nothing when there is no such id.
+   */
+  async setIssuedPasswordHash(
+    managerId: string,
+    passwordHash: string,
+    executor: Db | Tx = this.db,
+  ): Promise<Manager | undefined> {
+    const [manager] = await executor
+      .update(managers)
+      .set({ passwordHash, mustChangePassword: true })
+      .where(eq(managers.id, managerId))
+      .returning();
+    return manager;
   }
 }

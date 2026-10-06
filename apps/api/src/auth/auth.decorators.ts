@@ -17,9 +17,13 @@ export const Public = (): MethodDecorator & ClassDecorator => SetMetadata(IS_PUB
 export const AllowPasswordChangeRequired = (): MethodDecorator & ClassDecorator =>
   SetMetadata(ALLOW_PASSWORD_CHANGE_REQUIRED, true);
 
-/** Only managers with one of these roles may call the route. */
-export const Roles = (...roles: ManagerRole[]): MethodDecorator & ClassDecorator =>
-  SetMetadata(REQUIRED_ROLES, roles);
+/**
+ * Only managers with one of these roles may call the route. At least one role: `@Roles()` with
+ * none would read as "admins only" but let everyone through, so it does not compile.
+ */
+export const Roles = (
+  ...roles: [ManagerRole, ...ManagerRole[]]
+): MethodDecorator & ClassDecorator => SetMetadata(REQUIRED_ROLES, roles);
 
 /** `handler(@CurrentAuth() auth: AuthContext)`: the manager and session behind the request. */
 export const CurrentAuth = createParamDecorator(

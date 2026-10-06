@@ -90,10 +90,25 @@ export class AuthService {
     }
     await this.attempts.markSucceeded(reservation.attemptId);
     if (newPassword === currentPassword) return 'unchanged';
+    // Hashed before the transaction: a quarter second of CPU must not hold a row lock.
+    const passwordHash = await hashPassword(newPassword);
     const revokedSessions = await withTransaction(this.pool, async (tx) => {
-      await this.managers.setPassword(auth.manager.id, newPassword, tx);
-      return this.sessions.revokeOthers(auth.manager.id, auth.session.id, tx);
+      const replaced = await this.managers.replacePassword(
+        auth.manager.id,
+        auth.manager.passwordHash,
+        passwordHash,
+        tx,
+      );
+      return replaced ? this.sessions.revokeOthers(auth.manager.id, auth.session.id, tx) : null;
     });
+    if (revokedSessions === null) {
+      // The password was reset by an administrator after this request checked the current one.
+      this.logger.warn(
+        { managerId: auth.manager.id, reason: 'reset_meanwhile' },
+        'password change refused',
+      );
+      return 'invalid-current-password';
+    }
     this.logger.info({ managerId: auth.manager.id, revokedSessions }, 'password changed');
     return 'changed';
   }
