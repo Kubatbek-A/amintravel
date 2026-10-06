@@ -233,10 +233,18 @@ describe('serializeError', () => {
     expect(JSON.stringify(logged)).not.toContain('param-secret');
   });
 
-  it('keeps a Drizzle query error without a cause as it is', () => {
-    const error = new DrizzleQueryError('select 1', []);
+  it('hides the query text of a Drizzle query error without a cause', () => {
+    const error = new DrizzleQueryError('select 1 where email = $1', ['secret@example.com']);
 
-    expect(serialize(error)).toMatchObject({ type: 'DrizzleQueryError' });
+    const logged = serialize(error);
+
+    expect(logged).toMatchObject({ type: 'DrizzleQueryError', message: 'Failed query' });
+    expect((logged as { stack: string }).stack.split('\n')[0]).toBe(
+      'DrizzleQueryError: Failed query',
+    );
+    const text = JSON.stringify(logged);
+    expect(text).not.toContain('secret@example.com');
+    expect(text).not.toContain('select 1');
   });
 
   it('does not fall back to the folded stack when an error has none', () => {

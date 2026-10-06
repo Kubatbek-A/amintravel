@@ -123,13 +123,25 @@ export function serializeError(value: unknown, depth = 0): Record<string, unknow
   if (value.type === 'DrizzleQueryError' && cause instanceof Error) {
     return serializeError(stdSerializers.err(cause), depth);
   }
+  // Without a cause there is nothing safer to show: drop the message, which embeds the SQL, and
+  // the first lines of the stack, which repeat it. Only the frames stay.
+  const isQueryError = value.type === 'DrizzleQueryError';
+  const message = isQueryError ? 'Failed query' : (raw?.message ?? value.message);
+  const ownStack = raw ? raw.stack : value.stack;
+  const stack =
+    isQueryError && typeof ownStack === 'string'
+      ? [
+          'DrizzleQueryError: Failed query',
+          ...ownStack.split('\n').filter((line) => /^\s+at /.test(line)),
+        ].join('\n')
+      : ownStack;
   const code: unknown = value['code'];
   const nested: unknown = value['aggregateErrors'];
   return {
     type: value.type,
-    message: raw?.message ?? value.message,
+    message,
     // Own stack only: the standard serializer appends the causes' stacks to `value.stack`.
-    stack: raw ? raw.stack : value.stack,
+    stack,
     ...(typeof code === 'string' ? { code } : {}),
     ...(Array.isArray(nested)
       ? { aggregateErrors: nested.map((entry) => serializeError(entry, depth)) }

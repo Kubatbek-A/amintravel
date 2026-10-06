@@ -14,7 +14,7 @@ describe('database module', () => {
   let app: NestFastifyApplication;
 
   beforeAll(async () => {
-    app = await createTestApp({ logLevel: 'warn', logDestination: capture.destination });
+    app = await createTestApp({ logLevel: 'info', logDestination: capture.destination });
   });
 
   afterAll(async () => {
@@ -76,6 +76,16 @@ describe('database module', () => {
     await app.close();
 
     expect(pool.ended).toBe(true);
+  });
+
+  it('survives a second close: the pool is ended once and nothing is logged as an error', async () => {
+    await expect(app.close()).resolves.toBeUndefined();
+
+    const entries = capture.entries();
+    expect(entries.filter((entry) => entry.msg === 'database pool closed')).toHaveLength(1);
+    expect(entries.filter((entry) => typeof entry.level === 'number' && entry.level >= 50)).toEqual(
+      [],
+    );
   });
 });
 

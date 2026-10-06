@@ -30,6 +30,8 @@ export class DatabaseLifecycle implements OnApplicationShutdown {
   ) {}
 
   async onApplicationShutdown(): Promise<void> {
+    // A second shutdown signal or a repeated close must not fail on a pool that is already ending.
+    if (this.pool.ending) return;
     await this.pool.end();
     this.logger.info('database pool closed');
   }
