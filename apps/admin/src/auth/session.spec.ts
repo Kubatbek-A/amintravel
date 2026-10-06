@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchCurrentManager } from '../api/auth.js';
 import { apiRequest, ApiRequestError, NETWORK_ERROR, UNEXPECTED_RESPONSE } from '../api/client.js';
-import { mockFetch } from '../test/fetch-mock.js';
+import { type MockResponse, mockFetch } from '../test/fetch-mock.js';
 import { CURRENT_MANAGER_KEY, createQueryClient } from './session.js';
 
 const UNAUTHORIZED = {
@@ -27,13 +27,58 @@ describe('createQueryClient', () => {
     const client = createQueryClient();
     client.setQueryData(CURRENT_MANAGER_KEY, { id: 'x' });
     client.setQueryData(['other'], 'cached');
+    // A finished action whose result must not outlive the session (an issued password).
+    await client
+      .getMutationCache()
+      .build(client, { mutationFn: () => Promise.resolve('issued password') })
+      .execute(undefined);
 
     await client
       .fetchQuery({ queryKey: ['things'], queryFn: () => apiRequest('/things'), retry: false })
       .catch(() => undefined);
 
-    expect(client.getQueryData(CURRENT_MANAGER_KEY)).toBeNull();
+    await vi.waitFor(() => {
+      expect(client.getQueryData(CURRENT_MANAGER_KEY)).toBeNull();
+    });
     expect(client.getQueryData(['other'])).toBeUndefined();
+    expect(client.getMutationCache().getAll()).toHaveLength(0);
+  });
+
+  it('does not let a session check already on its way sign the manager back in after a 401', async () => {
+    const api = mockFetch();
+    let answerLateCheck: ((reply: MockResponse) => void) | undefined;
+    api.on(
+      'GET',
+      '/auth/me',
+      () =>
+        new Promise<MockResponse>((resolve) => {
+          answerLateCheck = resolve;
+        }),
+    );
+    api.on('GET', '/things', UNAUTHORIZED);
+    const client = createQueryClient();
+    client.setQueryData(CURRENT_MANAGER_KEY, { id: 'x' });
+    // A check that left while the manager was still signed in, answered only later.
+    const lateCheck = client
+      .fetchQuery({
+        queryKey: CURRENT_MANAGER_KEY,
+        queryFn: ({ signal }) => fetchCurrentManager(signal),
+      })
+      .catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(answerLateCheck).toBeDefined();
+    });
+
+    await client
+      .fetchQuery({ queryKey: ['things'], queryFn: () => apiRequest('/things'), retry: false })
+      .catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(client.getQueryData(CURRENT_MANAGER_KEY)).toBeNull();
+    });
+    answerLateCheck?.({ status: 200, body: { id: 'x' } });
+    await lateCheck;
+
+    expect(client.getQueryData(CURRENT_MANAGER_KEY)).toBeNull();
   });
 
   it('drops cached data when the server reports no session', async () => {

@@ -35,7 +35,11 @@ export interface ApiRequestOptions<TSchema extends z.ZodType | undefined> {
 
 type Result<TSchema> = TSchema extends z.ZodType ? z.output<TSchema> : undefined;
 
-/** Path under `/api`, e.g. `/auth/me`. The session travels in its HttpOnly cookie. */
+/**
+ * Path under `/api`, e.g. `/auth/me`. The session travels in its HttpOnly cookie. A request
+ * cancelled through `signal` rejects with the browser's `AbortError`, not an ApiRequestError:
+ * cancelling is not a failure, and nothing should report it as one.
+ */
 export async function apiRequest<TSchema extends z.ZodType | undefined = undefined>(
   path: string,
   options: ApiRequestOptions<TSchema> = {},
@@ -85,11 +89,15 @@ async function toApiRequestError(response: Response): Promise<ApiRequestError> {
   );
 }
 
-/** The body as JSON, or undefined when it is not JSON (an HTML page from a proxy, an empty body). */
+/**
+ * The body as JSON, or undefined when it is not JSON (an HTML page from a proxy, an empty body).
+ * A request cancelled while its body was arriving stays cancelled.
+ */
 async function readJson(response: Response): Promise<unknown> {
   try {
     return (await response.json()) as unknown;
-  } catch {
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
     return undefined;
   }
 }

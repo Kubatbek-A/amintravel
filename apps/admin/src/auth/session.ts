@@ -37,7 +37,8 @@ export interface QueryClientOptions {
  */
 export function createQueryClient(options: QueryClientOptions = {}): QueryClient {
   const onError = (error: unknown) => {
-    if (error instanceof ApiRequestError && error.status === 401) signOutLocally(client);
+    // Any 401, a failed sign-in (INVALID_CREDENTIALS) included: there is nothing cached then.
+    if (error instanceof ApiRequestError && error.status === 401) void signOutLocally(client);
     if (isApiRequestError(error, AuthErrorCode.passwordChangeRequired)) {
       void client.invalidateQueries({ queryKey: CURRENT_MANAGER_KEY });
     }
@@ -71,9 +72,25 @@ function dropAllButCurrentManager(client: QueryClient): void {
   client.removeQueries({ predicate: (query) => !isCurrentManagerKey(query.queryKey) });
 }
 
-function signOutLocally(client: QueryClient): void {
+/** Forgets the signed-in manager and everything cached for them, at once. */
+function clearSignedInState(client: QueryClient): void {
   dropAllButCurrentManager(client);
+  // Results of actions (an issued password among them) must not outlive the session either.
+  client.getMutationCache().clear();
   client.setQueryData(CURRENT_MANAGER_KEY, null);
+}
+
+/**
+ * A GET /auth/me already on its way may still carry the manager: it is cancelled first, so it
+ * cannot sign them back in on screen after the server has ended the session.
+ */
+function cancelCurrentManagerCheck(client: QueryClient): Promise<void> {
+  return client.cancelQueries({ queryKey: CURRENT_MANAGER_KEY });
+}
+
+async function signOutLocally(client: QueryClient): Promise<void> {
+  await cancelCurrentManagerCheck(client);
+  clearSignedInState(client);
 }
 
 /** The signed-in manager: `undefined` while loading, `null` when signed out. */
@@ -110,11 +127,10 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => logout(),
     onSuccess: async () => {
-      // A GET /auth/me sent before the sign-out (focus, mount) may still be on its way with the
-      // manager: it must not sign them back in here after the server has ended the session.
-      await client.cancelQueries({ queryKey: CURRENT_MANAGER_KEY });
+      await cancelCurrentManagerCheck(client);
+      // In this order, in one go: the sign-in form must not see the manager and send them home.
       void navigate('/login', { replace: true });
-      signOutLocally(client);
+      clearSignedInState(client);
     },
   });
 }

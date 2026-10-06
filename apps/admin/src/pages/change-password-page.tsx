@@ -2,14 +2,12 @@ import { AuthErrorCode, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@amin/c
 import { Alert, Button, Center, Paper, PasswordInput, Stack, Text, Title } from '@mantine/core';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { useChangePassword, useCurrentManager, useLogout } from '../auth/session.js';
 
 export function ChangePasswordPage() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const me = useCurrentManager();
   const change = useChangePassword();
   const logout = useLogout();
@@ -47,7 +45,6 @@ export function ChangePasswordPage() {
           setNext('');
           setConfirm('');
           setDone(true);
-          if (forced) void navigate('/', { replace: true });
         },
       },
     );

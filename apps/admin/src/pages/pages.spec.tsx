@@ -98,7 +98,7 @@ describe('admin panel pages', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent('Попробуйте через 15 мин.');
     });
 
-    it('survives an answer that is not from the API (a proxy’s error page)', async () => {
+    it('says the server is not answering when a proxy answers instead of the API', async () => {
       const api = mockFetch();
       api.on('GET', '/auth/me', UNAUTHORIZED);
       api.on('POST', '/auth/login', { status: 502, text: '<html>Bad Gateway</html>' });
@@ -108,7 +108,41 @@ describe('admin panel pages', () => {
       await user.type(screen.getByLabelText('Пароль', { exact: false }), PASSWORD);
       await user.click(screen.getByRole('button', { name: 'Войти' }));
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('Что-то пошло не так');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Сервер сейчас не отвечает');
+    });
+
+    it('says a password is too long before asking the server', async () => {
+      const api = mockFetch();
+      api.on('GET', '/auth/me', UNAUTHORIZED);
+      const { user } = renderApp('/login');
+
+      await user.type(await screen.findByLabelText('Почта', { exact: false }), MANAGER.email);
+      await user.click(screen.getByLabelText('Пароль', { exact: false }));
+      await user.paste('x'.repeat(129));
+      await user.click(screen.getByRole('button', { name: 'Войти' }));
+
+      expect(await screen.findByText('Не длиннее 128 символов')).toBeInTheDocument();
+      expect(api.calls().some((call) => call.route === 'POST /api/auth/login')).toBe(false);
+    });
+
+    it('sends a manager with an issued password straight to the password form', async () => {
+      const api = mockFetch();
+      let signedIn = false;
+      const issued = { ...MANAGER, mustChangePassword: true };
+      api.on('GET', '/auth/me', () => (signedIn ? { status: 200, body: issued } : UNAUTHORIZED));
+      api.on('POST', '/auth/login', () => {
+        signedIn = true;
+        return { status: 200, body: { manager: issued } };
+      });
+      const { user } = renderApp('/login');
+
+      await user.type(await screen.findByLabelText('Почта', { exact: false }), MANAGER.email);
+      await user.type(screen.getByLabelText('Пароль', { exact: false }), PASSWORD);
+      await user.click(screen.getByRole('button', { name: 'Войти' }));
+
+      expect(
+        await screen.findByText('Пароль выдан администратором', { exact: false }),
+      ).toBeInTheDocument();
     });
 
     it('explains a request refused as coming from another site', async () => {
@@ -138,6 +172,23 @@ describe('admin panel pages', () => {
 
       expect(await screen.findByText('Нет связи с сервером', { exact: false })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Повторить' })).toBeInTheDocument();
+    });
+
+    it('opens the page once «Повторить» reaches the server again', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
+      );
+      const { user } = renderApp('/');
+      const retry = await screen.findByRole('button', { name: 'Повторить' });
+
+      const api = mockFetch();
+      api.on('GET', '/auth/me', { status: 200, body: MANAGER });
+      await user.click(retry);
+
+      expect(
+        await screen.findByRole('heading', { name: 'Здравствуйте, Анна' }),
+      ).toBeInTheDocument();
     });
   });
 
@@ -255,6 +306,29 @@ describe('admin panel pages', () => {
 
       expect(await screen.findByRole('alert')).toHaveTextContent('Текущий пароль неверен');
     });
+
+    it('says when the new password is the current one', async () => {
+      const api = mockFetch();
+      api.on('GET', '/auth/me', { status: 200, body: { ...MANAGER, mustChangePassword: true } });
+      api.on('POST', '/auth/password', {
+        status: 400,
+        body: {
+          statusCode: 400,
+          code: 'PASSWORD_UNCHANGED',
+          message: 'New password must differ from the current one',
+        },
+      });
+      const { user } = renderApp('/change-password');
+
+      await user.type(await screen.findByLabelText('Текущий пароль', { exact: false }), PASSWORD);
+      await user.type(screen.getByLabelText(/^Новый пароль(?! ещё)/), PASSWORD);
+      await user.type(screen.getByLabelText('Новый пароль ещё раз', { exact: false }), PASSWORD);
+      await user.click(screen.getByRole('button', { name: 'Сменить пароль' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Новый пароль совпадает с текущим',
+      );
+    });
   });
 
   describe('the signed-in frame', () => {
@@ -304,21 +378,25 @@ describe('admin panel pages', () => {
             answerLateCheck = resolve;
           }),
       );
-      void queryClient.refetchQueries({ queryKey: CURRENT_MANAGER_KEY });
-      await waitFor(() => {
-        expect(answerLateCheck).toBeDefined();
-      });
-      api.on('GET', '/auth/me', UNAUTHORIZED);
-      await user.click(screen.getByRole('button', { name: 'Выйти' }));
-      expect(await screen.findByRole('heading', { name: 'Вход в админку' })).toBeInTheDocument();
+      try {
+        const lateCheck = queryClient.refetchQueries({ queryKey: CURRENT_MANAGER_KEY });
+        await waitFor(() => {
+          expect(answerLateCheck).toBeDefined();
+        });
+        api.on('GET', '/auth/me', UNAUTHORIZED);
+        await user.click(screen.getByRole('button', { name: 'Выйти' }));
+        expect(await screen.findByRole('heading', { name: 'Вход в админку' })).toBeInTheDocument();
 
-      answerLateCheck?.({ status: 200, body: MANAGER });
-      // Let the late answer reach the cache and the page render whatever follows from it.
-      await new Promise((resolve) => setTimeout(resolve, 50));
+        answerLateCheck?.({ status: 200, body: MANAGER });
+        await lateCheck;
+        // TanStack tells the page on the next tick: let it render whatever follows.
+        await new Promise((resolve) => setTimeout(resolve, 0));
 
-      expect(screen.getByRole('heading', { name: 'Вход в админку' })).toBeInTheDocument();
-      expect(queryClient.getQueryData(CURRENT_MANAGER_KEY)).toBeNull();
-      unwatch();
+        expect(screen.getByRole('heading', { name: 'Вход в админку' })).toBeInTheDocument();
+        expect(queryClient.getQueryData(CURRENT_MANAGER_KEY)).toBeNull();
+      } finally {
+        unwatch();
+      }
     });
 
     it('returns to the sign-in form when the session ends, and back to the same page after it', async () => {

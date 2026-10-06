@@ -3,7 +3,8 @@ import { MantineProvider } from '@mantine/core';
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { i18n } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
-import { Route, Routes } from 'react-router';
+import { useState } from 'react';
+import { Navigate, Route, Routes } from 'react-router';
 import { RequireSession } from './auth/require-session.js';
 import { AppLayout } from './layout/app-layout.js';
 import { ChangePasswordPage } from './pages/change-password-page.js';
@@ -13,10 +14,17 @@ import { NotFoundPage } from './pages/not-found-page.js';
 import { useCurrentManager } from './auth/session.js';
 import { theme } from './theme.js';
 
-/** The password form inside the frame when chosen from the menu, alone when it is required. */
+/**
+ * The password form inside the frame when chosen from the menu, alone when it is required. Once a
+ * required change is done (the server says so), the manager goes home: decided from the data, so
+ * it does not depend on which component is still on screen when the request finishes.
+ */
 function ChangePasswordRoute() {
   const me = useCurrentManager();
-  return me.data?.mustChangePassword ? <ChangePasswordPage /> : <AppLayout />;
+  const [arrivedForced] = useState(() => me.data?.mustChangePassword === true);
+  if (me.data?.mustChangePassword) return <ChangePasswordPage />;
+  if (arrivedForced) return <Navigate to="/" replace />;
+  return <AppLayout />;
 }
 
 export function AppRoutes() {
