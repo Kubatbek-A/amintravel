@@ -1,0 +1,194 @@
+import { eq, sql } from 'drizzle-orm';
+import type pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { loadConfig } from '../src/config/config.js';
+import { createDb, createPool, type Db, withTransaction } from '../src/db/client.js';
+import { findPgError, isUniqueViolation, PgErrorCode } from '../src/db/errors.js';
+import { managers, managerSessions } from '../src/db/schema.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Rejections are the subject here: returns what an insert or update threw. */
+async function rejection(work: Promise<unknown>): Promise<unknown> {
+  try {
+    await work;
+  } catch (error) {
+    return error;
+  }
+  throw new Error('the database accepted the statement');
+}
+
+describe('schema constraints', () => {
+  let pool: pg.Pool;
+  let db: Db;
+
+  beforeAll(() => {
+    const config = loadConfig({ DATABASE_URL: inject('databaseUrl') });
+    pool = createPool(config, 'amin-test', () => undefined);
+    db = createDb(pool);
+  });
+
+  beforeEach(async () => {
+    await pool.query('TRUNCATE TABLE manager_sessions, managers');
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  const newManager = (email: string) => ({
+    email,
+    name: 'Aiperi',
+    passwordHash: 'scrypt$placeholder',
+    role: 'manager' as const,
+  });
+
+  it('fills in the id (time-ordered uuid v7), the flags and the timestamps', async () => {
+    const [row] = await db.insert(managers).values(newManager('a@example.test')).returning();
+
+    expect(row?.id).toMatch(UUID);
+    expect(row).toMatchObject({ active: true, mustChangePassword: true });
+    expect(row?.createdAt).toBeInstanceOf(Date);
+    expect(row?.updatedAt).toEqual(row?.createdAt);
+  });
+
+  it('rejects a second manager whose email differs only in case', async () => {
+    await db.insert(managers).values(newManager('Aiperi@example.test'));
+
+    const error = await rejection(db.insert(managers).values(newManager('aiperi@EXAMPLE.test')));
+
+    expect(isUniqueViolation(error, 'managers_email_lower_key')).toBe(true);
+  });
+
+  it('rejects a role outside the allowed list', async () => {
+    const error = await rejection(
+      db.insert(managers).values({ ...newManager('b@example.test'), role: 'owner' as 'admin' }),
+    );
+
+    expect(findPgError(error)).toMatchObject({
+      code: PgErrorCode.checkViolation,
+      constraint: 'managers_role_check',
+    });
+  });
+
+  it('deletes the sessions of a manager together with the manager', async () => {
+    const [manager] = await db.insert(managers).values(newManager('c@example.test')).returning();
+    await db.insert(managerSessions).values({
+      managerId: manager!.id,
+      tokenHash: 'hash-1',
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    await db.delete(managers).where(eq(managers.id, manager!.id));
+
+    expect(await db.select().from(managerSessions)).toEqual([]);
+  });
+
+  it('rejects two sessions with the same token hash', async () => {
+    const [manager] = await db.insert(managers).values(newManager('d@example.test')).returning();
+    const session = {
+      managerId: manager!.id,
+      tokenHash: 'hash-2',
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    await db.insert(managerSessions).values(session);
+
+    const error = await rejection(db.insert(managerSessions).values(session));
+
+    expect(isUniqueViolation(error, 'manager_sessions_token_hash_key')).toBe(true);
+  });
+
+  it('moves updated_at on a change and leaves it alone on a no-op update', async () => {
+    // A minute in the past, so the comparison does not depend on the clock resolution.
+    const earlier = new Date(Date.now() - 60_000);
+    const [created] = await db
+      .insert(managers)
+      .values({ ...newManager('e@example.test'), createdAt: earlier, updatedAt: earlier })
+      .returning();
+
+    const [unchanged] = await db
+      .update(managers)
+      .set({ name: 'Aiperi' })
+      .where(eq(managers.id, created!.id))
+      .returning();
+    const [changed] = await db
+      .update(managers)
+      .set({ name: 'Aiperi A.' })
+      .where(eq(managers.id, created!.id))
+      .returning();
+
+    expect(unchanged?.updatedAt).toEqual(earlier);
+    expect(changed!.updatedAt.getTime()).toBeGreaterThan(earlier.getTime() + 30_000);
+  });
+
+  it('has the indexes the lookups of later parts rely on', async () => {
+    const indexes = await db.execute<{ indexname: string }>(
+      sql`SELECT indexname FROM pg_indexes WHERE schemaname = 'public' ORDER BY indexname`,
+    );
+
+    expect(indexes.rows.map((row) => row.indexname)).toEqual([
+      'manager_sessions_expires_at_idx',
+      'manager_sessions_manager_id_idx',
+      'manager_sessions_pkey',
+      'manager_sessions_token_hash_key',
+      'managers_email_lower_key',
+      'managers_pkey',
+    ]);
+  });
+
+  it('survives a connection lost in the middle of a transaction', async () => {
+    const failed = await rejection(
+      withTransaction(pool, async (tx) => {
+        await tx.insert(managers).values(newManager('f@example.test'));
+        // The server closes this very connection; the transaction cannot complete.
+        await tx.execute(sql`SELECT pg_terminate_backend(pg_backend_pid())`);
+      }),
+    );
+
+    // Drizzle reports the rollback it could not send; the driver's message is underneath.
+    expect(failed).toBeInstanceOf(Error);
+    expect((failed as Error).cause).toMatchObject({
+      message: 'Connection terminated unexpectedly',
+    });
+    // The process is still here, the pool hands out a working connection, nothing was committed.
+    expect(await db.select().from(managers)).toEqual([]);
+  });
+
+  it('keeps the connection after an error thrown by the work itself', async () => {
+    const removed: unknown[] = [];
+    pool.on('remove', (client) => removed.push(client));
+
+    await rejection(
+      withTransaction(pool, async (tx) => {
+        await tx.insert(managers).values(newManager('g@example.test'));
+        throw new Error('business rule failed');
+      }),
+    );
+
+    expect(await db.select().from(managers)).toEqual([]); // rolled back
+    expect(removed).toEqual([]); // the connection went back to the pool as usable
+  });
+
+  it('returns the connection to the pool even when the transaction cannot begin', async () => {
+    // A pool of one: a leaked connection would make every later query wait forever.
+    const config = loadConfig({ DATABASE_URL: inject('databaseUrl'), DATABASE_POOL_MAX: '1' });
+    const single = createPool(config, 'amin-test-single', () => undefined);
+    try {
+      for (let round = 0; round < 3; round += 1) {
+        // Open the pool's one connection, then have the server close it while it sits idle;
+        // the very next transaction is handed that dead connection and fails at BEGIN.
+        await single.query('SELECT 1');
+        await pool.query(
+          "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'amin-test-single' AND datname = current_database()",
+        );
+        await withTransaction(single, async (tx) => {
+          await tx.execute(sql`SELECT 1`);
+        }).catch(() => undefined);
+      }
+
+      expect((await single.query<{ one: number }>('SELECT 1 AS one')).rows).toEqual([{ one: 1 }]);
+    } finally {
+      await single.end();
+    }
+  });
+});

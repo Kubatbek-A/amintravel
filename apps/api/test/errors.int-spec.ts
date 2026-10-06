@@ -225,7 +225,11 @@ describe('error responses', () => {
 
     expect(await lineOf('trace-errors-2', 'Request failed')).toMatchObject({
       level: 50,
-      err: { type: 'HttpException', message: 'upstream said: internal-detail: socket hang up' },
+      err: {
+        type: 'HttpException',
+        message: 'upstream said: internal-detail',
+        cause: { message: 'socket hang up' },
+      },
     });
   });
 

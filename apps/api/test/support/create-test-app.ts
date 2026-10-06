@@ -1,6 +1,7 @@
 import type { Provider, Type } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
+import { inject } from 'vitest';
 import type { DestinationStream } from 'pino';
 import { type AppConfig, loadConfig } from '../../src/config/config.js';
 import { configureHttpApp, createFastifyAdapter } from '../../src/http/create-http-app.js';
@@ -17,6 +18,8 @@ export interface TestAppOptions {
   logDestination?: DestinationStream;
   /** Grace period of the HTTP shutdown; tests of the shutdown use a short one. */
   shutdownGraceMs?: number;
+  /** Replaces the database of this run, e.g. by one that does not exist, to test an outage. */
+  databaseUrl?: string;
 }
 
 /**
@@ -28,7 +31,11 @@ export interface TestAppOptions {
  * that reads the log must create exactly one application.
  */
 export async function createTestApp(options: TestAppOptions = {}): Promise<NestFastifyApplication> {
-  const config = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: options.logLevel ?? 'silent' });
+  const config = loadConfig({
+    NODE_ENV: 'test',
+    LOG_LEVEL: options.logLevel ?? 'silent',
+    DATABASE_URL: options.databaseUrl ?? inject('databaseUrl'),
+  });
   const moduleRef = await Test.createTestingModule({
     imports: [WebModule.forRoot(config, { logDestination: options.logDestination })],
     controllers: options.controllers ?? [],

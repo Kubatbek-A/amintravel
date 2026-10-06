@@ -1,11 +1,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DynamicModule } from '@nestjs/common';
 import { LoggerModule, type Params } from 'nestjs-pino';
-import type {
-  DestinationStream,
-  SerializedError,
-  SerializedRequest,
-  SerializedResponse,
+import {
+  type DestinationStream,
+  type Logger,
+  type LoggerOptions,
+  pino,
+  type SerializedError,
+  type SerializedRequest,
+  type SerializedResponse,
+  stdSerializers,
 } from 'pino';
 import type { Options } from 'pino-http';
 import type { AppConfig } from '../config/config.js';
@@ -101,20 +105,55 @@ function isSerializedError(value: unknown): value is SerializedError {
   );
 }
 
+/** How many links of a cause chain are written; deeper causes are left out. */
+const MAX_CAUSE_DEPTH = 5;
+
 /**
- * Of an error the log holds its class, message, stack and code. Libraries attach much more
- * to their errors (request options, SQL parameters, response bodies); none of that is written.
+ * Of an error the log holds its class, message, stack and code, and the same for each cause.
+ * Libraries attach much more to their errors (request options, SQL parameters, response
+ * bodies); none of that is written. Each link keeps its own message and stack: the standard
+ * serializer folds the causes into them, which would carry a cause's text past this filter.
  */
-export function serializeError(value: unknown): Record<string, unknown> {
+/**
+ * The frames of a Drizzle query error's stack without its message, which may itself span
+ * several lines (multi-line SQL, parameter values) and so cannot be filtered line by line.
+ */
+function queryErrorFrames(message: unknown, stack: unknown): string | undefined {
+  if (typeof stack !== 'string') return undefined;
+  const head = typeof message === 'string' ? stack.indexOf(message) : -1;
+  const frames = head === -1 ? '' : stack.slice(head + (message as string).length);
+  return `DrizzleQueryError: Failed query${frames.startsWith('\n') ? frames : ''}`;
+}
+
+export function serializeError(value: unknown, depth = 0): Record<string, unknown> {
   if (!isSerializedError(value)) return { type: typeof value, message: String(value) };
+  const raw = value['raw'] instanceof Error ? value['raw'] : undefined;
+  const cause: unknown = raw?.cause;
+  // Drizzle's query error repeats the SQL and its parameters (emails, password hashes) in its
+  // message. The PostgreSQL error underneath says what went wrong without them.
+  if (value.type === 'DrizzleQueryError' && cause instanceof Error) {
+    return serializeError(stdSerializers.err(cause), depth);
+  }
+  // Without a cause there is nothing safer to show: drop the message, which embeds the SQL, and
+  // the head of the stack, which repeats it. Only the frames after the message stay.
+  const isQueryError = value.type === 'DrizzleQueryError';
+  const message = isQueryError ? 'Failed query' : (raw?.message ?? value.message);
+  const ownStack = raw ? raw.stack : value.stack;
+  const stack = isQueryError ? queryErrorFrames(raw?.message ?? value.message, ownStack) : ownStack;
   const code: unknown = value['code'];
   const nested: unknown = value['aggregateErrors'];
   return {
     type: value.type,
-    message: value.message,
-    stack: value.stack,
+    message,
+    // Own stack only: the standard serializer appends the causes' stacks to `value.stack`.
+    stack,
     ...(typeof code === 'string' ? { code } : {}),
-    ...(Array.isArray(nested) ? { aggregateErrors: nested.map(serializeError) } : {}),
+    ...(Array.isArray(nested)
+      ? { aggregateErrors: nested.map((entry) => serializeError(entry, depth)) }
+      : {}),
+    ...(cause instanceof Error && depth < MAX_CAUSE_DEPTH
+      ? { cause: serializeError(stdSerializers.err(cause), depth + 1) }
+      : {}),
   };
 }
 
@@ -124,7 +163,7 @@ export function serializeError(value: unknown): Record<string, unknown> {
  */
 export function buildLoggerParams(config: AppConfig, destination?: DestinationStream): Params {
   const options: Options = {
-    level: config.LOG_LEVEL,
+    ...baseOptions(config, destination === undefined),
     serializers: { req: serializeRequest, res: serializeResponse, err: serializeError },
     autoLogging: { ignore: (req) => isHealthProbe(fullUrl(req)) },
     customLogLevel: (_req, res, error) =>
@@ -134,10 +173,13 @@ export function buildLoggerParams(config: AppConfig, destination?: DestinationSt
     customErrorObject: (_req, res, _error, fields: FailedRequestFields) =>
       res.statusCode >= 500 ? { res: fields.res, responseTime: fields.responseTime } : fields,
   };
-  if (destination) {
-    return { pinoHttp: [options, destination] };
-  }
-  if (config.NODE_ENV === 'development') {
+  return destination ? { pinoHttp: [options, destination] } : { pinoHttp: options };
+}
+
+/** Level and output format: the same for every process of the application. */
+function baseOptions(config: AppConfig, toStdout: boolean): LoggerOptions {
+  const options: LoggerOptions = { level: config.LOG_LEVEL };
+  if (toStdout && config.NODE_ENV === 'development') {
     // Human-readable lines for local development; JSON on stdout everywhere else.
     // pino-pretty is a devDependency and is only loaded when this branch runs.
     options.transport = {
@@ -145,7 +187,36 @@ export function buildLoggerParams(config: AppConfig, destination?: DestinationSt
       options: { singleLine: true, translateTime: 'SYS:HH:MM:ss.l', ignore: 'pid,hostname' },
     };
   }
-  return { pinoHttp: options };
+  return options;
+}
+
+/**
+ * Options of a logger for a process that does not run NestJS (the migration entrypoint). Same
+ * level, format and error fields as the application; `name` tells the processes apart in a
+ * shared log stream.
+ */
+export function standaloneLoggerOptions(
+  config: AppConfig,
+  name: string,
+  toStdout = true,
+): LoggerOptions {
+  return {
+    ...baseOptions(config, toStdout),
+    name,
+    // Outside pino-http nothing pre-serializes errors, so the standard serializer runs first.
+    serializers: { err: stdSerializers.wrapErrorSerializer(serializeError) },
+  };
+}
+
+/** @param destination where log lines are written; omit for stdout. */
+export function createStandaloneLogger(
+  config: AppConfig,
+  name: string,
+  destination?: DestinationStream,
+): Logger {
+  return destination
+    ? pino(standaloneLoggerOptions(config, name, false), destination)
+    : pino(standaloneLoggerOptions(config, name));
 }
 
 /** One logger setup shared by the web and worker roles. Import it once, in a root module. */

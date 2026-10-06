@@ -23,6 +23,17 @@ export const EnvSchema = z.object({
    * to one hour. A value outside that range is a typo or a mix-up of units.
    */
   WORKER_HEARTBEAT_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(15_000),
+  /** PostgreSQL connection URL. No default: every environment names its database explicitly. */
+  DATABASE_URL: z.url({
+    protocol: /^postgres(ql)?$/,
+    hostname: /.+/,
+    error: 'must be a postgres:// URL with a host',
+  }),
+  /**
+   * Most connections one process keeps open. Web and worker both count against the server's
+   * connection limit, so the sum over all processes must stay below it.
+   */
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema>;

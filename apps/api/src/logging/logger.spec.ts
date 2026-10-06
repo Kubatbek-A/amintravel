@@ -1,16 +1,22 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { type SerializedRequest, type SerializedResponse, stdSerializers } from 'pino';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../config/config.js';
 import {
   buildLoggerParams,
+  createStandaloneLogger,
   isHealthProbe,
+  standaloneLoggerOptions,
   MAX_LOGGED_HEADER_LENGTH,
   MAX_LOGGED_URL_LENGTH,
   serializeError,
   serializeRequest,
   serializeResponse,
 } from './logger.js';
+
+/** The variables without defaults; the logger reads none of them. */
+const ENV = { DATABASE_URL: 'postgres://amin:amin@127.0.0.1:55432/amin' };
 
 describe('isHealthProbe', () => {
   it.each(['/api/health', '/api/health?verbose=1', '/api/health/ready'])(
@@ -148,13 +154,46 @@ describe('serializeError', () => {
     expect(JSON.stringify(logged)).not.toContain('secret');
   });
 
-  it('keeps the chain of causes in the message and the stack', () => {
-    const error = new Error('outer', { cause: new TypeError('inner') });
+  it('writes each cause as a nested error with its own message and stack', () => {
+    const inner = new TypeError('inner');
+    const error = new Error('outer', { cause: inner });
 
-    const logged = serialize(error) as { message: string; stack: string };
+    expect(serialize(error)).toEqual({
+      type: 'Error',
+      message: 'outer',
+      stack: error.stack,
+      cause: { type: 'TypeError', message: 'inner', stack: inner.stack },
+    });
+  });
 
-    expect(logged.message).toBe('outer: inner');
-    expect(logged.stack).toContain('caused by: TypeError: inner');
+  it('stops after five causes', () => {
+    let error = new Error('level 0');
+    for (let level = 1; level <= 7; level += 1)
+      error = new Error(`level ${level}`, { cause: error });
+
+    let logged = serialize(error) as { message: string; cause?: unknown };
+    let links = 0;
+    while (logged.cause) {
+      links += 1;
+      logged = logged.cause as { message: string; cause?: unknown };
+    }
+
+    expect(links).toBe(5);
+    expect(logged.message).toBe('level 2');
+  });
+
+  it('unwraps a Drizzle query error wherever it sits in a cause chain', () => {
+    const pgError = Object.assign(new Error('duplicate key'), { code: '23505' });
+    const drizzle = new DrizzleQueryError('insert into managers ...', ['param-secret'], pgError);
+    const error = new Error('could not create the manager', { cause: drizzle });
+
+    const logged = serialize(error);
+
+    expect(logged).toMatchObject({
+      message: 'could not create the manager',
+      cause: { type: 'Error', message: 'duplicate key', code: '23505' },
+    });
+    expect(JSON.stringify(logged)).not.toContain('param-secret');
   });
 
   it('treats the errors inside an AggregateError the same way', () => {
@@ -176,6 +215,55 @@ describe('serializeError', () => {
     ]);
   });
 
+  it('replaces a Drizzle query error, whose message repeats the SQL parameters, by its cause', () => {
+    const pgError = Object.assign(new Error('duplicate key value violates unique constraint'), {
+      code: '23505',
+      constraint: 'managers_email_lower_key',
+    });
+    const error = new DrizzleQueryError('insert into managers ...', ['param-secret'], pgError);
+
+    const logged = serialize(error);
+
+    expect(logged).toEqual({
+      type: 'Error',
+      message: 'duplicate key value violates unique constraint',
+      stack: pgError.stack,
+      code: '23505',
+    });
+    expect(JSON.stringify(logged)).not.toContain('param-secret');
+  });
+
+  it('hides the query text of a Drizzle query error without a cause', () => {
+    const error = new DrizzleQueryError('select 1\n    at time zone $1 where email = $2', [
+      'x\n    at secret-line',
+      'secret@example.com',
+    ]);
+
+    const logged = serialize(error);
+
+    expect(logged).toMatchObject({ type: 'DrizzleQueryError', message: 'Failed query' });
+    expect((logged as { stack: string }).stack.split('\n')[0]).toBe(
+      'DrizzleQueryError: Failed query',
+    );
+    const text = JSON.stringify(logged);
+    expect(text).not.toContain('secret@example.com');
+    expect(text).not.toContain('secret-line');
+    expect(text).not.toContain('select 1');
+    expect(text).toContain('\\n    at ');
+  });
+
+  it('does not fall back to the folded stack when an error has none', () => {
+    const pgError = Object.assign(new Error('duplicate key'), { code: '23505' });
+    const drizzle = new DrizzleQueryError('insert into managers ...', ['param-secret'], pgError);
+    const error = new Error('wrapper', { cause: drizzle });
+    error.stack = undefined;
+
+    const logged = serialize(error);
+
+    expect(logged).toMatchObject({ message: 'wrapper', stack: undefined });
+    expect(JSON.stringify(logged)).not.toContain('param-secret');
+  });
+
   it('turns a value that is not an error into its type and text', () => {
     expect(serializeError('timed out')).toEqual({ type: 'string', message: 'timed out' });
   });
@@ -190,7 +278,7 @@ describe('serializeError', () => {
 
 describe('buildLoggerParams', () => {
   it('uses the configured level and the serializers of this module', () => {
-    const params = buildLoggerParams(loadConfig({ LOG_LEVEL: 'warn' }));
+    const params = buildLoggerParams(loadConfig({ ...ENV, LOG_LEVEL: 'warn' }));
 
     expect(params.pinoHttp).toMatchObject({
       level: 'warn',
@@ -199,9 +287,9 @@ describe('buildLoggerParams', () => {
   });
 
   it('pretty-prints only in development', () => {
-    const development = buildLoggerParams(loadConfig({ NODE_ENV: 'development' }));
-    const production = buildLoggerParams(loadConfig({ NODE_ENV: 'production' }));
-    const test = buildLoggerParams(loadConfig({ NODE_ENV: 'test' }));
+    const development = buildLoggerParams(loadConfig({ ...ENV, NODE_ENV: 'development' }));
+    const production = buildLoggerParams(loadConfig({ ...ENV, NODE_ENV: 'production' }));
+    const test = buildLoggerParams(loadConfig({ ...ENV, NODE_ENV: 'test' }));
 
     expect(development.pinoHttp).toHaveProperty('transport.target', 'pino-pretty');
     expect(production.pinoHttp).not.toHaveProperty('transport');
@@ -211,11 +299,55 @@ describe('buildLoggerParams', () => {
   it('writes to the given destination instead of stdout, without a pretty transport', () => {
     const destination = { write: () => undefined };
 
-    const params = buildLoggerParams(loadConfig({ NODE_ENV: 'development' }), destination);
+    const params = buildLoggerParams(loadConfig({ ...ENV, NODE_ENV: 'development' }), destination);
 
     expect(Array.isArray(params.pinoHttp)).toBe(true);
     const [options, stream] = params.pinoHttp as [object, unknown];
     expect(stream).toBe(destination);
     expect(options).not.toHaveProperty('transport');
+  });
+});
+
+describe('createStandaloneLogger', () => {
+  it('writes JSON lines with the process name, at the configured level, through the same error serializer', () => {
+    const lines: string[] = [];
+    const logger = createStandaloneLogger(loadConfig({ ...ENV, LOG_LEVEL: 'warn' }), 'migrate', {
+      write: (line: string) => {
+        lines.push(line);
+      },
+    });
+
+    logger.info('not written: below the level');
+    logger.error(
+      { err: Object.assign(new Error('failed'), { params: ['param-secret'], code: 'E_X' }) },
+      'migrations failed',
+    );
+
+    expect(lines).toHaveLength(1);
+    const entry = JSON.parse(lines[0] ?? '{}') as Record<string, unknown>;
+    expect(entry).toMatchObject({
+      level: 50,
+      name: 'migrate',
+      msg: 'migrations failed',
+      err: { type: 'Error', message: 'failed', code: 'E_X' },
+    });
+    expect(lines[0]).not.toContain('param-secret');
+  });
+
+  it('pretty-prints only in development, and never when writing to a given destination', () => {
+    const development = standaloneLoggerOptions(
+      loadConfig({ ...ENV, NODE_ENV: 'development' }),
+      'x',
+    );
+    const production = standaloneLoggerOptions(loadConfig({ ...ENV, NODE_ENV: 'production' }), 'x');
+    const captured = standaloneLoggerOptions(
+      loadConfig({ ...ENV, NODE_ENV: 'development' }),
+      'x',
+      false,
+    );
+
+    expect(development).toHaveProperty('transport.target', 'pino-pretty');
+    expect(production).not.toHaveProperty('transport');
+    expect(captured).not.toHaveProperty('transport');
   });
 });

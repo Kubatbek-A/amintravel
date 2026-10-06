@@ -2,8 +2,11 @@ import http from 'node:http';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Controller, Get, Injectable, type OnApplicationShutdown } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type Db } from '../src/db/client.js';
+import { InjectDb } from '../src/db/database.module.js';
 import { SHUTDOWN_GRACE_MS } from '../src/http/create-http-app.js';
 import { createTestApp, type TestAppOptions } from './support/create-test-app.js';
 
@@ -23,7 +26,10 @@ class Resource implements OnApplicationShutdown {
 /** Test-only routes with known durations. */
 @Controller('probe')
 class TimingController {
-  constructor(private readonly resource: Resource) {}
+  constructor(
+    private readonly resource: Resource,
+    @InjectDb() private readonly db: Db,
+  ) {}
 
   @Get('slow')
   async slow(): Promise<{ done: true }> {
@@ -34,6 +40,15 @@ class TimingController {
 
   @Get('fast')
   fast(): { ok: true } {
+    return { ok: true };
+  }
+
+  @Get('database')
+  async useDatabase(): Promise<{ ok: true }> {
+    handlerEntered.resolve();
+    await sleep(300);
+    // The pool must still be open when a request that began before shutdown needs it.
+    await this.db.execute(sql`SELECT 1`);
     return { ok: true };
   }
 
@@ -180,6 +195,16 @@ describe('graceful shutdown of the HTTP server', () => {
     await sleep(250); // well past the grace period
 
     expect(cut).not.toHaveBeenCalled();
+  });
+
+  it('keeps the database pool open until the requests in flight are answered', async () => {
+    const port = await start();
+
+    const inFlight = get(port, '/api/probe/database', agent);
+    await handlerEntered.promise;
+    await app!.close();
+
+    expect(await inFlight).toMatchObject({ status: 200, body: '{"ok":true}' });
   });
 
   it('releases what handlers use only after the requests in flight are answered', async () => {

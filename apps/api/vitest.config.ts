@@ -24,6 +24,8 @@ export default defineProject({
           include: ['test/**/*.int-spec.ts'],
           // Every file boots a complete application: run the files one at a time.
           fileParallelism: false,
+          // Creates the database of this run (needs the development server: `pnpm db:up`).
+          globalSetup: ['test/support/global-setup.ts'],
         },
       },
     ],

@@ -1,0 +1,26 @@
+# PostgreSQL for local development and tests. Not used on the server (part 7 has its own file).
+# `pnpm db:up` starts it, `pnpm db:down` stops it; the data survives restarts in the volume.
+# One fixed project name: every checkout and worktree of this repository shares the same server.
+name: amin
+
+services:
+  db:
+    image: postgres:18.6
+    environment:
+      POSTGRES_USER: amin
+      POSTGRES_PASSWORD: amin
+      POSTGRES_DB: amin
+    ports:
+      # Reachable from this machine only; 55432 keeps clear of other local PostgreSQL servers.
+      - '127.0.0.1:55432:5432'
+    volumes:
+      # PostgreSQL 18 keeps its data under /var/lib/postgresql (the older /data path refuses to start).
+      - amin-dev-db:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U amin -d amin']
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  amin-dev-db:
