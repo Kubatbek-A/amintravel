@@ -28,6 +28,12 @@ export const EnvSchema = z.object({
    * (part 7) looks at its age. Unset: no file is written.
    */
   WORKER_HEARTBEAT_FILE: z.string().min(1).optional(),
+  /**
+   * Directory of the built admin panel (`apps/admin/dist`). Unset: that directory is used when it
+   * has been built, and the API alone is served when it has not (development, where Vite serves
+   * the panel). Set: the bundle must be there, or the web process does not start.
+   */
+  ADMIN_DIST_DIR: z.string().min(1).optional(),
   /** PostgreSQL connection URL. No default: every environment names its database explicitly. */
   DATABASE_URL: z.url({
     protocol: /^postgres(ql)?$/,

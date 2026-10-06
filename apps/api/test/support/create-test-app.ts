@@ -20,6 +20,8 @@ export interface TestAppOptions {
   shutdownGraceMs?: number;
   /** Replaces the database of this run, e.g. by one that does not exist, to test an outage. */
   databaseUrl?: string;
+  /** A built admin panel to serve; tests never pick up apps/admin/dist on their own. */
+  adminDistDir?: string;
 }
 
 /**
@@ -44,7 +46,10 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<NestF
   const app = moduleRef.createNestApplication<NestFastifyApplication>(createFastifyAdapter(), {
     bufferLogs: true,
   });
-  await configureHttpApp(app, { shutdownGraceMs: options.shutdownGraceMs });
+  await configureHttpApp(app, {
+    shutdownGraceMs: options.shutdownGraceMs,
+    adminDistDir: options.adminDistDir,
+  });
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
   return app;

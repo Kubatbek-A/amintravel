@@ -8,6 +8,7 @@ import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { Logger } from 'nestjs-pino';
 import type { AppConfig } from '../config/config.js';
 import { WebModule } from '../web.module.js';
+import { DEFAULT_ADMIN_DIST_DIR, hasAdminBundle, registerAdminPanel } from './admin-static.js';
 import { toApiError } from './all-exceptions.filter.js';
 
 /** Every controller route lives under this prefix: `/api/...`. */
@@ -79,6 +80,8 @@ export function createFastifyAdapter(): FastifyAdapter {
 export interface HttpAppOptions {
   /** Overrides SHUTDOWN_GRACE_MS. Integration tests use a short period. */
   shutdownGraceMs?: number;
+  /** A built admin panel to serve next to the API; omitted, only the API is served. */
+  adminDistDir?: string;
 }
 
 /**
@@ -130,6 +133,9 @@ export async function configureHttpApp(
   // Parses the Cookie header into `request.cookies`; the session cookie is not signed: its
   // value is a random token that means nothing outside the sessions table.
   await app.register(fastifyCookie);
+  if (options.adminDistDir !== undefined) {
+    await registerAdminPanel(app, options.adminDistDir, API_PATH);
+  }
 
   app
     .getHttpAdapter()
@@ -147,11 +153,23 @@ export async function configureHttpApp(
 }
 
 export async function createHttpApp(config: AppConfig): Promise<NestFastifyApplication> {
+  const adminDistDir = config.ADMIN_DIST_DIR ?? DEFAULT_ADMIN_DIST_DIR;
+  const serveAdmin = hasAdminBundle(adminDistDir);
+  // A deployment that names the directory must have the bundle there; in development the admin
+  // panel runs on Vite's own server and the API alone is enough.
+  if (!serveAdmin && config.ADMIN_DIST_DIR !== undefined) {
+    throw new Error(`ADMIN_DIST_DIR has no index.html: ${config.ADMIN_DIST_DIR}`);
+  }
   const app = await NestFactory.create<NestFastifyApplication>(
     WebModule.forRoot(config),
     createFastifyAdapter(),
     { bufferLogs: true },
   );
-  await configureHttpApp(app);
+  await configureHttpApp(app, serveAdmin ? { adminDistDir } : {});
+  app
+    .get(Logger)
+    .log(
+      serveAdmin ? `admin panel served from ${adminDistDir}` : 'admin panel not built: API only',
+    );
   return app;
 }
