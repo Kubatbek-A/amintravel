@@ -28,6 +28,10 @@ export default defineProject({
           include: ['test/**/*.int-spec.ts'],
           // Every file boots a complete application: run the files one at a time.
           fileParallelism: false,
+          // These tests create databases and wait for the real server; CI machines are slower
+          // than a developer's (creating a database there takes up to a second).
+          testTimeout: 15_000,
+          hookTimeout: 30_000,
           // Creates the database of this run (needs the development server: `pnpm db:up`).
           globalSetup: ['test/support/global-setup.ts'],
         },
