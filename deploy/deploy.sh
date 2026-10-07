@@ -13,9 +13,10 @@
 #   4. backs up the database (custom-format pg_dump; the last 7 are kept; refused when the disk
 #      cannot hold two more);
 #   5. runs the migrations with the new image;
-#   6. starts the new web and worker next to the running ones and waits until both are healthy —
-#      a release that cannot start is refused here: its files are put back, the running release
-#      keeps serving and its worker restarts to write back its own schedules;
+#   6. starts the new web and worker next to the running ones, under the same runtime as the stack
+#      (read-only, no capabilities), and waits until both are healthy — a release that cannot start
+#      or exits is refused here at once: its files are put back, the running release keeps serving
+#      and its worker restarts to write back its own schedules;
 #   7. switches web and worker to the new image and waits for their health checks; if that fails,
 #      switches back to the previous image and files;
 #   8. records the images in .env, recreates Caddy when its configuration changed, removes old
@@ -177,31 +178,47 @@ compose "$NEW_IMAGE" run --rm --no-deps migrate || refuse "the migrations failed
 log "checking the new release before it serves"
 printf 'DATABASE_URL=postgres://amin:%s@db:5432/amin\n' "$POSTGRES_PASSWORD" >"$candidate_env"
 remove_candidates
-docker run -d --name "${PROJECT}-candidate-web" --network "$NETWORK" \
-  --env-file "$candidate_env" "$NEW_IMAGE" >/dev/null
-docker run -d --name "${PROJECT}-candidate-worker" --network "$NETWORK" \
-  --env-file "$candidate_env" -e WORKER_HEARTBEAT_FILE=/tmp/amin-worker-alive \
-  "$NEW_IMAGE" node dist/worker.js >/dev/null
+# The stack's own runtime (compose.yaml, x-app): a release that cannot run under it is refused here,
+# not rolled back after the switch. AMIN_RELEASE_CHECK=1: the candidate knows it is a pre-switch
+# check (stage 2 can use it for a worker that takes no jobs).
+candidate_runtime=(--network "$NETWORK" --env-file "$candidate_env" --read-only --tmpfs /tmp
+  --cap-drop ALL --security-opt no-new-privileges:true -e LOG_LEVEL="${LOG_LEVEL:-info}"
+  -e AMIN_RELEASE_CHECK=1)
+docker run -d --name "${PROJECT}-candidate-web" "${candidate_runtime[@]}" "$NEW_IMAGE" >/dev/null
+docker run -d --name "${PROJECT}-candidate-worker" "${candidate_runtime[@]}" \
+  -e WORKER_HEARTBEAT_FILE=/tmp/amin-worker-alive "$NEW_IMAGE" node dist/worker.js >/dev/null
 web_ready() {
   docker exec "${PROJECT}-candidate-web" node -e \
     "fetch('http://127.0.0.1:3000/api/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" \
     >/dev/null 2>&1
 }
 worker_alive() { docker exec "${PROJECT}-candidate-worker" test -f /tmp/amin-worker-alive >/dev/null 2>&1; }
+candidates_running() {
+  local role
+  for role in web worker; do
+    [ "$(docker inspect -f '{{.State.Running}}' "${PROJECT}-candidate-$role" 2>/dev/null)" = true ] || return 1
+  done
+}
+refuse_candidates() { # refuse_candidates REASON: the new release is not taken; the running one stays
+  local role
+  for role in web worker; do
+    echo "--- last lines of the new $role:"
+    docker logs --tail 30 "${PROJECT}-candidate-$role" 2>&1 || true
+  done
+  remove_candidates
+  restore_files
+  if [ -n "$PREVIOUS_IMAGE" ]; then
+    # The candidate worker wrote its schedules at start; the running worker writes its own back.
+    compose "$PREVIOUS_IMAGE" restart worker >/dev/null 2>&1 || true
+  fi
+  refuse "$1"
+}
 deadline=$((SECONDS + CANDIDATE_TIMEOUT))
 until web_ready && worker_alive; do
+  # Fail fast: a candidate that exited will not become healthy.
+  candidates_running || refuse_candidates "the new release stopped during the check"
   if [ $SECONDS -ge $deadline ]; then
-    for role in web worker; do
-      echo "--- last lines of the new $role:"
-      docker logs --tail 30 "${PROJECT}-candidate-$role" 2>&1 || true
-    done
-    remove_candidates
-    restore_files
-    if [ -n "$PREVIOUS_IMAGE" ]; then
-      # The candidate worker wrote its schedules at start; the running worker writes its own back.
-      compose "$PREVIOUS_IMAGE" restart worker >/dev/null 2>&1 || true
-    fi
-    refuse "the new release did not become healthy within ${CANDIDATE_TIMEOUT}s"
+    refuse_candidates "the new release did not become healthy within ${CANDIDATE_TIMEOUT}s"
   fi
   sleep 2
 done
