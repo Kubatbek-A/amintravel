@@ -1,0 +1,342 @@
+import type { ReadableStreamReadResult } from 'node:stream/web';
+import type * as z from 'zod';
+import type { SupplierCredentials } from '../../config/config.js';
+import { ConcurrencyLimit } from '../concurrency-limit.js';
+import { sanitizeDetail, SupplierError, type SupplierErrorCode } from '../supplier-error.js';
+import {
+  httpStatusKind,
+  isSamoAuthText,
+  networkErrorCode,
+  networkErrorKind,
+  readSamoError,
+  samoReportKind,
+} from './samo-errors.js';
+
+/**
+ * Starting values (stage 2 plan, sections 7–8): a reference answer or a page of prices comes well
+ * within 15 s; two requests at a time is the conservative share of a supplier whose limits are not
+ * published; a whole directory's hotels (`SearchTour_HOTELS`, no paging) can run to megabytes, so
+ * the cap is generous and only stops a runaway answer. Part 3 makes them settings.
+ */
+export const SAMO_TRANSPORT_DEFAULTS = Object.freeze({
+  timeoutMs: 15_000,
+  maxConcurrency: 2,
+  maxResponseBytes: 32 * 1024 * 1024,
+});
+
+/** Where the transport writes its one line per request. PinoLogger fits it. */
+export interface SupplierLogger {
+  debug(fields: Record<string, unknown>, message: string): void;
+  warn(fields: Record<string, unknown>, message: string): void;
+}
+
+export interface SamoTransportOptions {
+  /** The supplier's code (`kompas`): it names the supplier in log lines. */
+  supplierCode: string;
+  credentials: SupplierCredentials;
+  logger: SupplierLogger;
+  /** Time for one call, waiting for a free slot included. */
+  timeoutMs?: number;
+  /** Requests to this supplier at a time, per process. */
+  maxConcurrency?: number;
+  /** Longest answer read, in bytes; a longer one is cut off and fails. */
+  maxResponseBytes?: number;
+}
+
+/** Method parameters; values are sent as given, so dates and flags arrive already encoded. */
+export type SamoParams = Readonly<Record<string, string | number>>;
+
+export interface SamoCallOptions {
+  /** Cancels the call; a cancelled call rejects with this signal's reason. */
+  signal?: AbortSignal;
+}
+
+/**
+ * Parameters a method parameter cannot be: the ones the transport sets itself, and `callback` and
+ * `error`, which would turn the answer into JSONP (reference, section 1).
+ */
+const RESERVED_PARAMS = new Set([
+  'samo_action',
+  'version',
+  'oauth_token',
+  'type',
+  'action',
+  'callback',
+  'error',
+]);
+
+/**
+ * The shape of a method parameter name (`TOWNFROMINC`, `CHECKIN_BEG`). PHP turns `.` and spaces
+ * in a name into `_`, so `oauth.token` would arrive as `oauth_token`: any other name is refused.
+ */
+const PARAM_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
+
+/**
+ * One supplier's SAMO Online API: builds the request, enforces the time limit, the answer size and
+ * the number of requests at a time, checks the value under the method's name against the caller's
+ * schema, and turns every failure into a SupplierError. One log line per call tells how it ended.
+ *
+ * The request URL holds the token, so it is never logged and never put into an error; errors of
+ * `fetch` are reduced to their code. Connections are reused by Node's global HTTP agent, which
+ * keeps a pool per origin, so each supplier has its own.
+ */
+export class SamoTransport {
+  readonly supplierCode: string;
+  readonly #credentials: SupplierCredentials;
+  readonly #logger: SupplierLogger;
+  readonly #timeoutMs: number;
+  readonly #maxResponseBytes: number;
+  readonly #limit: ConcurrencyLimit;
+
+  constructor(options: SamoTransportOptions) {
+    this.supplierCode = options.supplierCode;
+    this.#credentials = options.credentials;
+    this.#logger = options.logger;
+    this.#timeoutMs = options.timeoutMs ?? SAMO_TRANSPORT_DEFAULTS.timeoutMs;
+    this.#maxResponseBytes = options.maxResponseBytes ?? SAMO_TRANSPORT_DEFAULTS.maxResponseBytes;
+    this.#limit = new ConcurrencyLimit(
+      options.maxConcurrency ?? SAMO_TRANSPORT_DEFAULTS.maxConcurrency,
+    );
+  }
+
+  /**
+   * Calls `action` and returns the value under its name as `schema` reads it. A value the schema
+   * rejects is `unknown`, with the path of the first problem and without the value itself.
+   */
+  async call<S extends z.ZodType>(
+    action: string,
+    schema: S,
+    params: SamoParams = {},
+    options: SamoCallOptions = {},
+  ): Promise<z.output<S>> {
+    const started = performance.now();
+    // Started before the wait for a slot: waiting counts against the time limit.
+    const deadline = AbortSignal.timeout(this.#timeoutMs);
+    const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+    const fields = () => ({
+      supplier: this.supplierCode,
+      action,
+      // Names only: values can be personal (tourists' ages) and are never logged.
+      params: Object.keys(params),
+      durationMs: Math.round(performance.now() - started),
+    });
+    try {
+      const value = await this.#limit.run(() => this.#request(action, params, signal), signal);
+      const parsed = schema.safeParse(value);
+      if (!parsed.success) throw this.#unexpected(action, parsed.error);
+      this.#logger.debug({ ...fields(), outcome: 'ok' }, 'supplier request');
+      return parsed.data;
+    } catch (error) {
+      if (options.signal?.aborted) {
+        this.#logger.debug({ ...fields(), outcome: 'cancelled' }, 'supplier request cancelled');
+        throw options.signal.reason;
+      }
+      const failure = this.#toSupplierError(action, error, deadline.aborted);
+      this.#logger.warn(
+        {
+          ...fields(),
+          outcome: 'failed',
+          code: failure.code,
+          samoCode: failure.samoCode,
+          httpStatus: failure.httpStatus,
+          detail: failure.detail,
+        },
+        'supplier request failed',
+      );
+      throw failure;
+    }
+  }
+
+  async #request(action: string, params: SamoParams, signal: AbortSignal): Promise<unknown> {
+    const response = await fetch(this.#url(action, params), {
+      headers: { accept: 'application/json' },
+      // A redirect would carry the token to wherever it points: it is a failure instead.
+      redirect: 'manual',
+      signal,
+    });
+    const status = response.status;
+    if (status >= 300 && status < 400) {
+      await response.body?.cancel();
+      throw this.#fail(action, {
+        code: 'unknown',
+        httpStatus: status,
+        detail: 'the supplier redirects the request; check its base URL',
+      });
+    }
+    const text = await this.#readText(action, response);
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw this.#fail(action, {
+        // A plain-text access error is still an access error.
+        code: isSamoAuthText(text) ? 'auth' : notJsonKind(status),
+        httpStatus: status,
+        detail: isSamoAuthText(text) ? text : 'the answer is not JSON',
+      });
+    }
+    const report = readSamoError(action, body);
+    if (report) {
+      throw this.#fail(action, {
+        code: samoReportKind(report, status),
+        samoCode: report.samoCode,
+        httpStatus: status,
+        detail: report.message,
+      });
+    }
+    if (status < 200 || status >= 300) {
+      throw this.#fail(action, { code: httpStatusKind(status), httpStatus: status });
+    }
+    if (typeof body !== 'object' || body === null || !Object.hasOwn(body, action)) {
+      throw this.#fail(action, {
+        code: 'unknown',
+        httpStatus: status,
+        detail: `the answer has no ${action}`,
+      });
+    }
+    return (body as Record<string, unknown>)[action];
+  }
+
+  #url(action: string, params: SamoParams): string {
+    const query = new URLSearchParams({
+      samo_action: 'api',
+      version: '1.0',
+      oauth_token: this.#credentials.token.reveal(),
+      type: 'json',
+      action,
+    });
+    for (const [name, value] of Object.entries(params)) {
+      if (RESERVED_PARAMS.has(name) || !PARAM_NAME.test(name)) {
+        throw new SupplierError({
+          code: 'bad_request',
+          action,
+          detail: `${name} cannot be a method parameter`,
+        });
+      }
+      query.append(name, String(value));
+    }
+    return `${this.#credentials.baseUrl}/export/default.php?${query.toString()}`;
+  }
+
+  /**
+   * The body as UTF-8 text, refusing (and abandoning) one longer than the cap. Decoded as it
+   * arrives, so the bytes are not held next to the text; bytes that are not UTF-8 fail rather than
+   * turn into `�` in the catalog.
+   */
+  async #readText(action: string, response: Response): Promise<string> {
+    const tooLarge = () =>
+      this.#fail(action, {
+        code: 'unknown',
+        httpStatus: response.status,
+        detail: `the answer is larger than ${this.#maxResponseBytes} bytes`,
+      });
+    const declared = Number(response.headers.get('content-length'));
+    if (Number.isFinite(declared) && declared > this.#maxResponseBytes) {
+      await response.body?.cancel();
+      throw tooLarge();
+    }
+    if (!response.body) return '';
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const parts: string[] = [];
+    let received = 0;
+    try {
+      for (;;) {
+        // Node types the body of a global Response loosely; its chunks are bytes.
+        const { done, value } = (await reader.read()) as ReadableStreamReadResult<Uint8Array>;
+        if (done) break;
+        received += value.byteLength;
+        if (received > this.#maxResponseBytes) {
+          await reader.cancel();
+          throw tooLarge();
+        }
+        parts.push(decoder.decode(value, { stream: true }));
+      }
+      parts.push(decoder.decode());
+    } catch (error) {
+      // TextDecoder reports bytes that are not UTF-8 with a TypeError of this code.
+      if ((error as { code?: unknown }).code !== 'ERR_ENCODING_INVALID_ENCODED_DATA') throw error;
+      await reader.cancel();
+      throw this.#fail(action, {
+        code: 'unknown',
+        httpStatus: response.status,
+        detail: 'the answer is not UTF-8',
+      });
+    }
+    return parts.join('');
+  }
+
+  #fail(
+    action: string,
+    failure: { code: SupplierErrorCode; samoCode?: number; httpStatus?: number; detail?: string },
+  ): SupplierError {
+    return new SupplierError({
+      ...failure,
+      action,
+      detail:
+        failure.detail === undefined
+          ? undefined
+          : sanitizeDetail(failure.detail, [this.#credentials.token.reveal()]),
+    });
+  }
+
+  /** The first problem the schema found, by its path; the values of the answer stay out. */
+  #unexpected(action: string, error: z.ZodError): SupplierError {
+    const [first] = error.issues;
+    const more = error.issues.length > 1 ? ` (and ${error.issues.length - 1} more)` : '';
+    return this.#fail(action, {
+      code: 'unknown',
+      detail: `unexpected answer at ${action}${pathText(first?.path ?? [])}: ${first?.message ?? 'invalid'}${more}`,
+    });
+  }
+
+  #toSupplierError(action: string, error: unknown, timedOut: boolean): SupplierError {
+    if (error instanceof SupplierError) return error;
+    if (timedOut) {
+      return this.#fail(action, {
+        code: 'timeout',
+        detail: `no complete answer within ${this.#timeoutMs} ms`,
+      });
+    }
+    if (!isFetchFailure(error)) {
+      // A bug on our side (a schema that throws, say) must not pass for a supplier outage, even
+      // when it carries a Node error code (ERR_INVALID_ARG_TYPE). The error itself stays out:
+      // what it holds is not known.
+      return this.#fail(action, { code: 'unknown', detail: 'internal error' });
+    }
+    // Only now is a code in the cause chain the network's: ECONNREFUSED, UND_ERR_SOCKET, …
+    const code = networkErrorCode(error);
+    return this.#fail(action, {
+      code: networkErrorKind(code),
+      detail: code === undefined ? 'network failure' : `network failure ${code}`,
+    });
+  }
+}
+
+/** A body that is not JSON: a proxy's error page (5xx) or something we cannot read at all. */
+function notJsonKind(status: number): SupplierErrorCode {
+  return status >= 200 && status < 300 ? 'unknown' : httpStatusKind(status);
+}
+
+/** How `fetch` reports a failed connection or a body cut off, when no code comes with it. */
+function isFetchFailure(error: unknown): boolean {
+  return (
+    error instanceof TypeError &&
+    (error.message === 'fetch failed' || error.message === 'terminated')
+  );
+}
+
+/**
+ * `[1].id` for the path `[1, 'id']`. A key that does not look like a field name (a key of a
+ * dictionary in the answer, such as a hotel id or a name) is data, and shows as `.<key>`.
+ */
+function pathText(path: readonly PropertyKey[]): string {
+  return path
+    .map((key) => {
+      if (typeof key === 'number') return `[${key}]`;
+      return typeof key === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(key)
+        ? `.${key}`
+        : '.<key>';
+    })
+    .join('');
+}

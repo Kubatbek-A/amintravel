@@ -1,0 +1,189 @@
+import { readFile } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+/** `apps/api/test/fixtures/samo`: `<Action>.json` per method (see the README there). */
+export const SAMO_FIXTURES_DIR = path.resolve(import.meta.dirname, '../fixtures/samo');
+
+/** The installation's path on the fake server: the client must keep the path of its base URL. */
+const BASE_PATH = '/samo';
+const ENDPOINT = `${BASE_PATH}/export/default.php`;
+
+/** What a test can make the server answer for one method, instead of its fixture. */
+export interface FakeSamoReply {
+  /** Before anything is sent. */
+  delayMs?: number;
+  /** HTTP status; 200 by default. */
+  status?: number;
+  /** A SAMO error code: answers `{"<Action>":{"error":code,"action":"<Action>","message":…}}`. */
+  samoError?: number;
+  /** The message that goes with `samoError`. */
+  message?: string;
+  /** A body sent as JSON. */
+  json?: unknown;
+  /** A body sent as is, with `contentType`. */
+  raw?: string | Buffer;
+  contentType?: string;
+  /** Send `raw` in pieces of this many bytes, `chunkDelayMs` apart, without a Content-Length. */
+  chunkBytes?: number;
+  chunkDelayMs?: number;
+  /** Extra response headers (a redirect's Location). */
+  headers?: Record<string, string>;
+}
+
+/** A request as the server saw it, without the token. */
+export interface FakeSamoRequest {
+  action: string;
+  /** Every query parameter except `oauth_token`, decoded. */
+  params: Record<string, string>;
+  /** The query string as sent, with the token's value cut out. */
+  rawQuery: string;
+  /** The whole answer was written (false: the client went away first). */
+  finished: boolean;
+}
+
+/**
+ * A stand-in for a supplier's SAMO Online API on 127.0.0.1 and a random port. It checks the fixed
+ * parameters and the token like SAMO does (a wrong or missing token gets HTTP 403 with the
+ * documented text), answers each method from its fixture or from what the test scripted, and
+ * records requests without the token.
+ */
+export class FakeSamoServer {
+  readonly requests: FakeSamoRequest[] = [];
+  /** Requests being answered right now, and the most there ever were at once. */
+  inFlight = 0;
+  maxInFlight = 0;
+  readonly #replies = new Map<string, FakeSamoReply>();
+
+  private constructor(
+    private readonly server: Server,
+    private readonly token: string,
+    readonly baseUrl: string,
+  ) {}
+
+  static async start(token: string): Promise<FakeSamoServer> {
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const fake = new FakeSamoServer(server, token, `http://127.0.0.1:${port}${BASE_PATH}`);
+    server.on('request', (req, res) => {
+      fake.handle(req, res).catch(() => res.destroy());
+    });
+    return fake;
+  }
+
+  /** From now on (until `reset`), `action` gets this answer instead of its fixture. */
+  reply(action: string, reply: FakeSamoReply): void {
+    this.#replies.set(action, reply);
+  }
+
+  /** Forgets scripted answers and recorded requests. */
+  reset(): void {
+    this.#replies.clear();
+    this.requests.length = 0;
+    this.maxInFlight = 0;
+  }
+
+  async close(): Promise<void> {
+    this.server.closeAllConnections();
+    await new Promise<void>((resolve, reject) =>
+      this.server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+
+  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', 'http://fake-samo');
+    if (url.pathname !== ENDPOINT) return send(res, 404, 'text/plain', 'Not Found');
+    const query = url.searchParams;
+    const action = query.get('action') ?? '';
+    const params = Object.fromEntries([...query].filter(([name]) => name !== 'oauth_token'));
+    const record: FakeSamoRequest = {
+      action,
+      params,
+      rawQuery: url.search.replace(/oauth_token=[^&]*/, 'oauth_token=…'),
+      finished: false,
+    };
+    this.requests.push(record);
+    this.inFlight += 1;
+    this.maxInFlight = Math.max(this.maxInFlight, this.inFlight);
+    res.on('close', () => {
+      this.inFlight -= 1;
+      record.finished = res.writableFinished;
+    });
+
+    if (query.get('samo_action') !== 'api' || query.get('version') !== '1.0') {
+      return sendJson(res, 400, { error: 'unknown samo_action or version' });
+    }
+    if (query.get('type') !== 'json') {
+      return sendJson(res, 400, { error: 'this fake answers type=json only' });
+    }
+    const token = query.get('oauth_token');
+    if (token === null || token === '') return sendJson(res, 403, { error: 'apiKey not provided' });
+    if (token !== this.token) return sendJson(res, 403, { error: 'apiKey provided, but invalid' });
+
+    const reply = this.#replies.get(action) ?? {};
+    if (reply.delayMs) await sleep(reply.delayMs);
+    if (res.destroyed) return;
+    const status = reply.status ?? 200;
+    if (reply.samoError !== undefined) {
+      return sendJson(res, status, {
+        [action]: { error: reply.samoError, action, message: reply.message ?? 'error' },
+      });
+    }
+    if (reply.json !== undefined) return sendJson(res, status, reply.json, reply.headers);
+    if (reply.raw !== undefined) {
+      const type = reply.contentType ?? 'text/plain; charset=utf-8';
+      if (reply.chunkBytes) return sendChunked(res, status, type, reply);
+      return send(res, status, type, reply.raw, reply.headers);
+    }
+    const fixture = await readFile(
+      path.join(SAMO_FIXTURES_DIR, `${path.basename(action)}.json`),
+    ).catch(() => undefined);
+    if (fixture === undefined) return sendJson(res, 400, { error: `no fixture for ${action}` });
+    return send(res, status, 'application/json; charset=utf-8', fixture, reply.headers);
+  }
+}
+
+function send(
+  res: ServerResponse,
+  status: number,
+  contentType: string,
+  body: string | Buffer,
+  headers: Record<string, string> = {},
+): void {
+  res.writeHead(status, {
+    ...headers,
+    'content-type': contentType,
+    'content-length': Buffer.byteLength(body),
+  });
+  res.end(body);
+}
+
+function sendJson(
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  headers?: Record<string, string>,
+): void {
+  send(res, status, 'application/json; charset=utf-8', JSON.stringify(body), headers);
+}
+
+/** Streams the body piece by piece; stops as soon as the client goes away. */
+async function sendChunked(
+  res: ServerResponse,
+  status: number,
+  contentType: string,
+  reply: FakeSamoReply,
+): Promise<void> {
+  const body = Buffer.from(reply.raw ?? '');
+  const size = reply.chunkBytes ?? body.length;
+  res.writeHead(status, { 'content-type': contentType });
+  for (let offset = 0; offset < body.length; offset += size) {
+    if (res.destroyed) return;
+    res.write(body.subarray(offset, offset + size));
+    if (reply.chunkDelayMs) await sleep(reply.chunkDelayMs);
+  }
+  if (!res.destroyed) res.end();
+}
