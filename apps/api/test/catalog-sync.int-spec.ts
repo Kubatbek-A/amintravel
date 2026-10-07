@@ -502,6 +502,49 @@ describe('CatalogSync', () => {
     expect(await rowCounts()).toMatchObject({ supplier_meals: [3, 0], supplier_hotels: [60, 60] });
   });
 
+  it('holds back once a country losing its hotels the sync after a whole-catalog hold', async () => {
+    const shape = { ...SHAPE, hotelsPerCountry: 30 };
+    serveSyntheticCatalog(fake, shape);
+    await sync.sync(supplier, adapter);
+    serveSyntheticCatalog(fake, shape);
+    fake.reply('SearchTour_MEALS', () => ({ samoError: 2, message: 'no data' }));
+    // Nothing but the meals changed: no departure city or country lost anything of its own.
+    expect((await sync.sync(supplier, adapter)).held).toEqual({ ...NOTHING_HELD, all: true });
+    // The next night country 100's hotel directory comes back "nothing found".
+    const replies = serveSyntheticCatalog(fake, shape);
+    fake.reply('SearchTour_HOTELS', (params) =>
+      params['STATEINC'] === '100'
+        ? { samoError: 2, message: 'no data' }
+        : replies['SearchTour_HOTELS']!(params),
+    );
+
+    const held = await sync.sync(supplier, adapter);
+
+    expect(held.held).toEqual({ ...NOTHING_HELD, countries: ['100'], hotels: 30 });
+    expect(await rowCounts()).toMatchObject({ supplier_hotels: [90, 90] });
+
+    const taken = await sync.sync(supplier, adapter);
+
+    expect(taken.held).toEqual(NOTHING_HELD);
+    expect(await rowCounts()).toMatchObject({ supplier_hotels: [90, 60] });
+  });
+
+  it('records the groups a whole-catalog hold held for their own loss, and takes them next', async () => {
+    await sync.sync(supplier, adapter);
+    serveSyntheticCatalog(fake, { ...SHAPE, countries: 1 });
+
+    const held = await sync.sync(supplier, adapter);
+
+    // Each city lost two of its three routes: held with the whole catalog, recorded per city.
+    expect(held.held).toEqual({ ...NOTHING_HELD, all: true, departures: ['1', '2'], routes: 4 });
+    expect(await rowCounts()).toMatchObject({ supplier_routes: [6, 6] });
+
+    const taken = await sync.sync(supplier, adapter);
+
+    expect(taken.held).toEqual(NOTHING_HELD);
+    expect(await rowCounts()).toMatchObject({ supplier_routes: [6, 2] });
+  });
+
   it('leaves out an unreadable hotel, counts it and logs where, not what', async () => {
     const replies = serveSyntheticCatalog(fake, SHAPE);
     fake.reply('SearchTour_HOTELS', (params) => {

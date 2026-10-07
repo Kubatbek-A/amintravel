@@ -453,6 +453,18 @@ describe('CatalogStore', () => {
       });
     });
 
+    it('records a country held before again when the whole catalog is held', async () => {
+      const { summary } = await store.finish(supplierId, seenWith([]), {
+        counts,
+        skipped: NOTHING_SKIPPED,
+        heldBefore: { countries: ['6'], departures: [] },
+        holdAll: 'kept the whole catalog active: test',
+      });
+
+      expect(await activeOf('6')).toBe(40);
+      expect(summary.held.countries).toEqual(['6']);
+    });
+
     it('takes the shrink as real when the previous sync held the same country', async () => {
       await store.finish(supplierId, seenWith([]), {
         counts,
@@ -489,7 +501,15 @@ describe('CatalogStore', () => {
       expect(await activeOf('6')).toBe(40);
       expect(await activeOf('7')).toBe(40);
       expect(Object.values(deactivated)).toEqual([0, 0, 0, 0, 0, 0]);
-      expect(summary.held.all).toBe(true);
+      // Country 6 lost too much of its own: recorded, so the next sync takes it.
+      expect(summary.held).toEqual({
+        all: true,
+        countries: ['6'],
+        departures: [],
+        routes: 0,
+        resorts: 0,
+        hotels: 40,
+      });
       const [row] = await db.select().from(suppliers).where(eq(suppliers.id, supplierId));
       expect(row?.lastSyncError).toBe('kept the whole catalog active: test');
     });

@@ -71,7 +71,9 @@ export interface CatalogFinishInput {
   skipped: CatalogSyncSummary['skipped'];
   /**
    * Keep the whole catalog active this time, with the reason for the supplier's record: the
-   * departure cities or countries fell too sharply to trust (CatalogSync decides).
+   * departure cities or countries fell too sharply to trust (CatalogSync decides). The groups
+   * whose own loss is too sharp are still recorded as held, so the next sync passes them as
+   * `heldBefore` and holds once any other group whose loss first appears then.
    */
   holdAll?: string;
   /**
@@ -283,33 +285,38 @@ export class CatalogStore {
       const heldRoutes: HeldGroup[] = [];
       const heldResorts: HeldGroup[] = [];
       const heldHotels: HeldGroup[] = [];
-      if (input.holdAll === undefined) {
-        const off = async (table: PgTable, unseen: SQL): Promise<number> => {
-          const result = await tx.execute(
-            sql`UPDATE ${table} SET active = false WHERE supplier_id = ${supplierId} AND active AND ${unseen}`,
-          );
-          return result.rowCount ?? 0;
-        };
-        const notSeen = (table: PgTable, ids: readonly string[]) =>
-          sql`NOT EXISTS (SELECT 1 FROM unnest(${toArray(ids)}::text[]) AS seen(id) WHERE seen.id = ${table}.external_id)`;
-        /**
-         * One statement for a table whose rows belong to a group (a country, a departure city):
-         * the unseen rows (`unseen`, on the alias `t`), their count per group, the groups still
-         * listed whose loss is too large (`tooMany`, given the lost and the active rows) and not
-         * held back before, and the update of the rest.
-         */
-        const offGrouped = async (spec: {
-          table: PgTable;
-          group: 'country_external_id' | 'departure_external_id';
-          unseen: SQL;
-          listed: readonly string[];
-          heldBefore: readonly string[];
-          tooMany: (lost: SQL, active: SQL) => SQL;
-          held: HeldGroup[];
-        }): Promise<number> => {
-          const group = sql.raw(spec.group);
-          const active = sql`(SELECT count(*) FROM ${spec.table} a WHERE a.supplier_id = ${supplierId} AND a.active AND a.${group} = shrink.grp)`;
-          const result = await tx.execute<{ deactivated: number; held: HeldGroup[] }>(sql`
+      // Holding the whole catalog switches nothing off, but still works out which groups lost too
+      // much: those, and only those, are taken by the next sync.
+      const dry = input.holdAll !== undefined;
+      const off = async (table: PgTable, unseen: SQL): Promise<number> => {
+        if (dry) return 0;
+        const result = await tx.execute(
+          sql`UPDATE ${table} SET active = false WHERE supplier_id = ${supplierId} AND active AND ${unseen}`,
+        );
+        return result.rowCount ?? 0;
+      };
+      const notSeen = (table: PgTable, ids: readonly string[]) =>
+        sql`NOT EXISTS (SELECT 1 FROM unnest(${toArray(ids)}::text[]) AS seen(id) WHERE seen.id = ${table}.external_id)`;
+      /**
+       * One statement for a table whose rows belong to a group (a country, a departure city):
+       * the unseen rows (`unseen`, on the alias `t`), their count per group, the groups still
+       * listed whose loss is too large (`tooMany`, given the lost and the active rows) and not
+       * held back before, and the update of the rest. When the whole catalog is held (`dry`),
+       * nothing is updated, and every group whose loss is too large is recorded, held before or
+       * not: its loss is held again this time, so the next sync takes it.
+       */
+      const offGrouped = async (spec: {
+        table: PgTable;
+        group: 'country_external_id' | 'departure_external_id';
+        unseen: SQL;
+        listed: readonly string[];
+        heldBefore: readonly string[];
+        tooMany: (lost: SQL, active: SQL) => SQL;
+        held: HeldGroup[];
+      }): Promise<number> => {
+        const group = sql.raw(spec.group);
+        const active = sql`(SELECT count(*) FROM ${spec.table} a WHERE a.supplier_id = ${supplierId} AND a.active AND a.${group} = shrink.grp)`;
+        const result = await tx.execute<{ deactivated: number; held: HeldGroup[] }>(sql`
             WITH gone AS (
               SELECT t.id, t.${group} AS grp
               FROM ${spec.table} t
@@ -321,12 +328,13 @@ export class CatalogStore {
             held AS (
               SELECT shrink.grp, shrink.rows FROM shrink
               WHERE shrink.grp = ANY(${toArray(spec.listed)}::text[])
-                AND NOT (shrink.grp = ANY(${toArray(spec.heldBefore)}::text[]))
+                AND NOT (shrink.grp = ANY(${toArray(dry ? [] : spec.heldBefore)}::text[]))
                 AND ${spec.tooMany(sql`shrink.rows`, active)}
             ),
             off AS (
               UPDATE ${spec.table} SET active = false FROM gone
               WHERE ${spec.table}.id = gone.id AND gone.grp NOT IN (SELECT held.grp FROM held)
+                AND ${sql.raw(dry ? 'false' : 'true')}
               RETURNING 1
             )
             SELECT
@@ -336,62 +344,61 @@ export class CatalogStore {
                 '[]'::json
               ) AS held
           `);
-          const [row] = result.rows;
-          spec.held.push(...(row?.held ?? []));
-          return row?.deactivated ?? 0;
-        };
-        const unseenIn = (ids: readonly string[]) =>
-          sql`NOT EXISTS (SELECT 1 FROM unnest(${toArray(ids)}::text[]) AS seen(id) WHERE seen.id = t.external_id)`;
-        const countryShrink = (lost: SQL, active: SQL) =>
-          sql`${lost} > GREATEST(${CATALOG_SHRINK_MIN_ROWS}::int, ${CATALOG_SHRINK_SHARE}::numeric * ${active})`;
-        deactivated.departures = await off(
-          supplierDepartures,
-          notSeen(supplierDepartures, seen.departures),
-        );
-        // Routes before countries: a departure city whose routes are held keeps them, and so the
-        // countries only it sells stay active too, with their resorts and hotels.
-        deactivated.routes = await offGrouped({
-          table: supplierRoutes,
-          group: 'departure_external_id',
-          unseen: sql`NOT EXISTS (SELECT 1 FROM unnest(${toArray(seen.routes.map((route) => route.departureExternalId))}::text[], ${toArray(seen.routes.map((route) => route.countryExternalId))}::text[]) AS seen(departure, country) WHERE seen.departure = t.departure_external_id AND seen.country = t.country_external_id)`,
-          listed: seen.departures,
-          heldBefore: input.heldBefore.departures,
-          tooMany: (lost, active) => sql`${lost} * 2 > ${active}`,
-          held: heldRoutes,
-        });
-        // Countries not seen but still on an active route: those of the held departure cities
-        // (every other unseen route was just switched off). Their directories were not asked for
-        // this time, so nothing about their resorts and hotels is known either.
-        const kept = (
-          await tx.execute<{ id: string }>(
-            sql`SELECT DISTINCT country_external_id AS id FROM ${supplierRoutes} WHERE supplier_id = ${supplierId} AND active AND NOT (country_external_id = ANY(${toArray(seen.countries)}::text[]))`,
-          )
-        ).rows.map((row) => row.id);
-        deactivated.countries = await off(
-          supplierCountries,
-          notSeen(supplierCountries, [...seen.countries, ...kept]),
-        );
-        const notKept = sql`NOT (t.country_external_id = ANY(${toArray(kept)}::text[]))`;
-        deactivated.resorts = await offGrouped({
-          table: supplierResorts,
-          group: 'country_external_id',
-          unseen: sql`${unseenIn(seen.resorts)} AND ${notKept}`,
-          listed: seen.countries,
-          heldBefore: input.heldBefore.countries,
-          tooMany: countryShrink,
-          held: heldResorts,
-        });
-        deactivated.meals = await off(supplierMeals, notSeen(supplierMeals, seen.meals));
-        deactivated.hotels = await offGrouped({
-          table: supplierHotels,
-          group: 'country_external_id',
-          unseen: sql`${unseenIn(seen.hotels)} AND ${notKept}`,
-          listed: seen.countries,
-          heldBefore: input.heldBefore.countries,
-          tooMany: countryShrink,
-          held: heldHotels,
-        });
-      }
+        const [row] = result.rows;
+        spec.held.push(...(row?.held ?? []));
+        return row?.deactivated ?? 0;
+      };
+      const unseenIn = (ids: readonly string[]) =>
+        sql`NOT EXISTS (SELECT 1 FROM unnest(${toArray(ids)}::text[]) AS seen(id) WHERE seen.id = t.external_id)`;
+      const countryShrink = (lost: SQL, active: SQL) =>
+        sql`${lost} > GREATEST(${CATALOG_SHRINK_MIN_ROWS}::int, ${CATALOG_SHRINK_SHARE}::numeric * ${active})`;
+      deactivated.departures = await off(
+        supplierDepartures,
+        notSeen(supplierDepartures, seen.departures),
+      );
+      // Routes before countries: a departure city whose routes are held keeps them, and so the
+      // countries only it sells stay active too, with their resorts and hotels.
+      deactivated.routes = await offGrouped({
+        table: supplierRoutes,
+        group: 'departure_external_id',
+        unseen: sql`NOT EXISTS (SELECT 1 FROM unnest(${toArray(seen.routes.map((route) => route.departureExternalId))}::text[], ${toArray(seen.routes.map((route) => route.countryExternalId))}::text[]) AS seen(departure, country) WHERE seen.departure = t.departure_external_id AND seen.country = t.country_external_id)`,
+        listed: seen.departures,
+        heldBefore: input.heldBefore.departures,
+        tooMany: (lost, active) => sql`${lost} * 2 > ${active}`,
+        held: heldRoutes,
+      });
+      // Countries not seen but still on an active route: those of the held departure cities
+      // (every other unseen route was just switched off). Their directories were not asked for
+      // this time, so nothing about their resorts and hotels is known either.
+      const kept = (
+        await tx.execute<{ id: string }>(
+          sql`SELECT DISTINCT country_external_id AS id FROM ${supplierRoutes} WHERE supplier_id = ${supplierId} AND active AND NOT (country_external_id = ANY(${toArray(seen.countries)}::text[]))`,
+        )
+      ).rows.map((row) => row.id);
+      deactivated.countries = await off(
+        supplierCountries,
+        notSeen(supplierCountries, [...seen.countries, ...kept]),
+      );
+      const notKept = sql`NOT (t.country_external_id = ANY(${toArray(kept)}::text[]))`;
+      deactivated.resorts = await offGrouped({
+        table: supplierResorts,
+        group: 'country_external_id',
+        unseen: sql`${unseenIn(seen.resorts)} AND ${notKept}`,
+        listed: seen.countries,
+        heldBefore: input.heldBefore.countries,
+        tooMany: countryShrink,
+        held: heldResorts,
+      });
+      deactivated.meals = await off(supplierMeals, notSeen(supplierMeals, seen.meals));
+      deactivated.hotels = await offGrouped({
+        table: supplierHotels,
+        group: 'country_external_id',
+        unseen: sql`${unseenIn(seen.hotels)} AND ${notKept}`,
+        listed: seen.countries,
+        heldBefore: input.heldBefore.countries,
+        tooMany: countryShrink,
+        held: heldHotels,
+      });
       const groups = (...held: HeldGroup[][]) =>
         [...new Set(held.flat().map((item) => item.group))].sort();
       const sum = (held: HeldGroup[]) => held.reduce((total, item) => total + item.rows, 0);

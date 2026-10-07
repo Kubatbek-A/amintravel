@@ -324,14 +324,12 @@ export class CatalogSync {
     };
     signal.throwIfAborted();
     const holdAll = globalShrink(previous, counts.departures, counts.countries, counts.meals);
-    // A sync that held the whole catalog held every group in it: what it saw is taken now, once,
-    // without each departure city and country being held a second time.
-    const heldBefore = previous?.held.all
-      ? { countries: seen.countries, departures: seen.departures }
-      : {
-          countries: previous?.held.countries ?? [],
-          departures: previous?.held.departures ?? [],
-        };
+    // What the previous sync held per group — a sync that held the whole catalog records the
+    // groups whose own loss was too sharp too: those are taken now, any other is held once.
+    const heldBefore = {
+      countries: previous?.held.countries ?? [],
+      departures: previous?.held.departures ?? [],
+    };
     const { deactivated, summary } = await this.store.finish(id, seen, {
       counts,
       skipped,
