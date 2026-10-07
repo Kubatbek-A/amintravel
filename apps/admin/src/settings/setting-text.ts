@@ -1,5 +1,6 @@
 import {
   isSettingKey,
+  KGS_RATE_FRACTION_DIGITS,
   type SettingGroup,
   type SettingInput,
   type SettingKey,
@@ -7,7 +8,10 @@ import {
 } from '@amin/contracts';
 import type { TFunction } from 'i18next';
 
-const numberFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 4 });
+// As many decimals as a rate may have: fewer would show a stored rate rounded.
+const numberFormat = new Intl.NumberFormat('ru-RU', {
+  maximumFractionDigits: KGS_RATE_FRACTION_DIGITS,
+});
 
 /** `87.45` → `87,45`, `10000` → `10 000`. */
 export function formatNumber(value: number): string {
