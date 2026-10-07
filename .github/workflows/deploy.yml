@@ -102,6 +102,11 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
 
+      - name: Server not configured
+        if: vars.DEPLOY_HOST == ''
+        run: |
+          echo "::notice::not deployed: the production environment has no DEPLOY_HOST yet"
+
       - name: Deploy on the server
         if: vars.DEPLOY_HOST != ''
         env:
@@ -119,6 +124,9 @@ jobs:
           target="$DEPLOY_USER@$DEPLOY_HOST"
           ssh_opts=(-i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes
             -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
+          # incoming/ is replaced only while no deploy holds the lock of deploy.sh.
+          ssh "${ssh_opts[@]}" "$target" 'flock -n /opt/amin/.deploy.lock true' ||
+            { echo "::error::a deploy is still running on the server"; exit 1; }
           # The release files go to incoming/; deploy.sh takes them in under its lock.
           ssh "${ssh_opts[@]}" "$target" 'rm -rf /opt/amin/incoming && mkdir -p /opt/amin/incoming/caddy'
           scp "${ssh_opts[@]}" deploy/compose.yaml deploy/deploy.sh "$target:/opt/amin/incoming/"

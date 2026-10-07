@@ -83,8 +83,14 @@ jobs:
           url=postgres://amin:amin@127.0.0.1:55432/amin
           docker run --rm --network host -e DATABASE_URL="$url" amin:ci node dist/migrate.js
           docker run -d --name web --network host -e DATABASE_URL="$url" -e PORT=3300 amin:ci
-          for _ in $(seq 1 60); do curl -sf http://127.0.0.1:3300/api/health/ready && break; sleep 1; done
-          curl -sf -o /dev/null http://127.0.0.1:3300/managers
+          ready=false
+          for _ in $(seq 1 60); do
+            curl -sf http://127.0.0.1:3300/api/health/ready && { ready=true; break; }
+            sleep 1
+          done
+          # A container that does not become ready or serve the page shows its log before failing.
+          [ "$ready" = true ] || { echo "::error::the image did not become ready in 60 s"; docker logs web; exit 1; }
+          curl -sf -o /dev/null http://127.0.0.1:3300/managers || { docker logs web; exit 1; }
           docker stop -t 20 web
           test "$(docker inspect web --format '{{.State.ExitCode}}')" = 0
       - name: Caddy image

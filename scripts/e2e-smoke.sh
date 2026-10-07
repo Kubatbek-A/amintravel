@@ -28,22 +28,46 @@ SMOKE_DB="amin_test_$(date +%s)000_$(openssl rand -hex 3)"
 DATABASE_URL=$(cd apps/api && "$NODE" -e "const u = new URL(process.argv[1]); u.pathname = '/' + process.argv[2]; console.log(u.href)" "$ADMIN_URL" "$SMOKE_DB")
 export DATABASE_URL
 
-echo "migrate: $(pnpm --filter @amin/api migrate 2>&1 | grep -o '"applied":[0-9]*')"
+MIGRATE=$(pnpm --filter @amin/api migrate 2>&1 | grep -o '"applied":[0-9]*')
+echo "migrate: $MIGRATE"
 EMAIL="smoke-$(date +%s)@example.com"
 CREATED=$(pnpm --filter @amin/api create-admin --email "$EMAIL" --name "Smoke Admin" 2>&1)
 PASSWORD=$(printf '%s\n' "$CREATED" | sed -n 's/^Password (shown once, must be changed at first login): //p')
+# Without a password both browser scenarios skip and Playwright still exits 0.
+[ -n "$PASSWORD" ] || { echo "smoke: FAILED (no administrator password)" >&2; exit 1; }
 PORT=3100 "$NODE" apps/api/dist/main.js > smoke-web.log 2>&1 &
 WEB=$!
 wait_for "curl -sf -o /dev/null http://127.0.0.1:3100/api/health"
-echo "admin served: $(grep -c '"msg":"admin panel served from' smoke-web.log)"
-echo "page: $(curl -s -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:3100/managers)"
-echo "api 404: $(curl -s -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:3100/api/nope)"
+SERVED=$(grep -c '"msg":"admin panel served from' smoke-web.log)
+echo "admin served: $SERVED"
+PAGE=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:3100/managers)
+echo "page: $PAGE"
+API404=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:3100/api/nope)
+echo "api 404: $API404"
 E2E_BASE_URL=http://127.0.0.1:3100 E2E_EMAIL="$EMAIL" E2E_PASSWORD="$PASSWORD" pnpm e2e > smoke-e2e.log 2>&1
 E2E=$?
-echo "e2e exit: $E2E $(grep -oE '[0-9]+ passed' smoke-e2e.log)"
+PASSED=$(grep -oE '[0-9]+ passed' smoke-e2e.log)
+echo "e2e exit: $E2E $PASSED"
 kill -TERM $WEB; wait $WEB; WEB_EXIT=$?
 echo "web exit: $WEB_EXIT"
-echo "error lines: $(grep -c '"level":50' smoke-web.log)"
-[ $E2E -ne 0 ] && cat smoke-e2e.log
+ERRORS=$(grep -c '"level":50' smoke-web.log)
+echo "error lines: $ERRORS"
+
+# Every printed value against its expected one; a mismatch fails the run.
+FAILED=0
+expect() { [ "$2" = "$3" ] || { echo "smoke: FAILED ($1)" >&2; FAILED=1; }; }
+expect migrate "$MIGRATE" '"applied":4'
+expect "admin served" "$SERVED" 1
+expect page "$PAGE" '200 text/html; charset=utf-8'
+expect "api 404" "$API404" '404 application/json; charset=utf-8'
+expect "e2e exit" "$E2E $PASSED" '0 3 passed'
+expect "web exit" "$WEB_EXIT" 0
+expect "error lines" "$ERRORS" 0
+if [ $FAILED -ne 0 ]; then
+  echo "--- last 50 lines of the web log ---" >&2
+  tail -n 50 smoke-web.log >&2
+  echo "--- e2e log ---" >&2
+  cat smoke-e2e.log >&2
+fi
 rm -f smoke-web.log smoke-e2e.log
-[ $E2E -eq 0 ] && [ $WEB_EXIT -eq 0 ]
+[ $FAILED -eq 0 ]
