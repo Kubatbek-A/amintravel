@@ -12,6 +12,7 @@ import { AllExceptionsFilter } from './http/all-exceptions.filter.js';
 import { loggerModule } from './logging/logger.js';
 import { ManagersModule } from './managers/managers.module.js';
 import { QueueModule } from './queue/queue.module.js';
+import { SettingsAdminModule } from './settings/settings-admin.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { SuppliersModule } from './suppliers/suppliers.module.js';
 
@@ -35,6 +36,7 @@ export class WebModule {
         SettingsModule,
         AuthModule,
         ManagersModule,
+        SettingsAdminModule,
         SuppliersModule,
         CatalogModule,
       ],
