@@ -16,6 +16,15 @@ export const STATEMENT_TIMEOUT_MS = 15_000;
 export const CONNECTION_TIMEOUT_MS = 5_000;
 /** Idle connections are closed after this, so a quiet process does not hold its whole pool. */
 export const IDLE_TIMEOUT_MS = 30_000;
+/**
+ * How long the client waits for any answer to a query. `statement_timeout` is enforced by the
+ * server, so it cannot help when the server stops answering (a stalled disk, a connection half-open
+ * after a network event): this bound does. A little longer than the server's own limit, so a slow
+ * statement still ends with the server's error, not this one.
+ */
+export const QUERY_TIMEOUT_MS = STATEMENT_TIMEOUT_MS + 5_000;
+/** TCP keep-alive probes start after this much silence, so a dead peer is noticed. */
+export const KEEP_ALIVE_INITIAL_DELAY_MS = 10_000;
 
 /**
  * Every pool option spelled out, so nothing depends on a library default. `statement_timeout`
@@ -29,6 +38,9 @@ export function poolConfig(config: AppConfig, applicationName: string): pg.PoolC
     idleTimeoutMillis: IDLE_TIMEOUT_MS,
     connectionTimeoutMillis: CONNECTION_TIMEOUT_MS,
     statement_timeout: STATEMENT_TIMEOUT_MS,
+    query_timeout: QUERY_TIMEOUT_MS,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: KEEP_ALIVE_INITIAL_DELAY_MS,
   };
 }
 

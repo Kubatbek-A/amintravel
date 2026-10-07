@@ -5,7 +5,9 @@ import {
   CONNECTION_TIMEOUT_MS,
   connectionStillUsable,
   IDLE_TIMEOUT_MS,
+  KEEP_ALIVE_INITIAL_DELAY_MS,
   poolConfig,
+  QUERY_TIMEOUT_MS,
   STATEMENT_TIMEOUT_MS,
 } from './client.js';
 
@@ -23,6 +25,9 @@ describe('poolConfig', () => {
       idleTimeoutMillis: IDLE_TIMEOUT_MS,
       connectionTimeoutMillis: CONNECTION_TIMEOUT_MS,
       statement_timeout: STATEMENT_TIMEOUT_MS,
+      query_timeout: QUERY_TIMEOUT_MS,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: KEEP_ALIVE_INITIAL_DELAY_MS,
     });
   });
 
@@ -30,6 +35,8 @@ describe('poolConfig', () => {
     expect(STATEMENT_TIMEOUT_MS).toBe(15_000);
     expect(CONNECTION_TIMEOUT_MS).toBe(5_000);
     expect(IDLE_TIMEOUT_MS).toBe(30_000);
+    expect(QUERY_TIMEOUT_MS).toBe(20_000);
+    expect(KEEP_ALIVE_INITIAL_DELAY_MS).toBe(10_000);
   });
 });
 
