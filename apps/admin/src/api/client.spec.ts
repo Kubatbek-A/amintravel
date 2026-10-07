@@ -111,4 +111,30 @@ describe('apiRequest', () => {
 
     expect(error).toMatchObject({ status: 0, code: NETWORK_ERROR });
   });
+
+  it.each([
+    [
+      'before the response arrives',
+      () => Promise.reject(new DOMException('Aborted', 'AbortError')),
+    ],
+    [
+      'while the body is arriving',
+      () =>
+        Promise.resolve({
+          ok: false,
+          status: 500,
+          headers: new Headers(),
+          json: () => Promise.reject(new DOMException('Aborted', 'AbortError')),
+        } as unknown as Response),
+    ],
+  ])('keeps a request cancelled %s cancelled, not a failure', async (_when, answer) => {
+    vi.stubGlobal('fetch', vi.fn(answer));
+
+    const error = await apiRequest('/auth/me', { schema: CurrentManagerSchema }).catch(
+      (reason: unknown) => reason,
+    );
+
+    expect(error).toBeInstanceOf(DOMException);
+    expect(error).toMatchObject({ name: 'AbortError' });
+  });
 });

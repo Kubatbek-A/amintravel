@@ -4,6 +4,9 @@ const email = process.env.E2E_EMAIL ?? '';
 const issuedPassword = process.env.E2E_PASSWORD ?? '';
 const chosenPassword = 'chosen in the browser 1';
 
+// The second scenario signs in with the password the first one chose.
+test.describe.configure({ mode: 'serial' });
+
 test('a new administrator signs in, replaces the issued password and signs out', async ({
   page,
 }) => {
@@ -47,6 +50,61 @@ test('a new administrator signs in, replaces the issued password and signs out',
   await expect(page.getByRole('heading', { name: /^Здравствуйте,/ })).toBeVisible();
   // Expected 401s of GET /api/auth/me (signed out) are logged by Chrome as failed resources.
   expect(consoleErrors.filter((text) => !text.includes('401'))).toEqual([]);
+});
+
+test('an administrator opens an account; the manager has no managers section and is signed out when switched off', async ({
+  page,
+  browser,
+}) => {
+  test.skip(email === '' || issuedPassword === '', 'E2E_EMAIL and E2E_PASSWORD are not set');
+  const managerEmail = `e2e-${Date.now()}@example.com`;
+
+  await page.goto('/login');
+  await page.getByLabel(/^Почта/).fill(email);
+  await page.getByLabel(/^Пароль/).fill(chosenPassword);
+  await page.getByRole('button', { name: 'Войти' }).click();
+  await page.getByRole('link', { name: 'Менеджеры' }).click();
+  await page.getByRole('button', { name: 'Добавить менеджера' }).click();
+  const create = page.getByRole('dialog', { name: 'Новый менеджер' });
+  await create.getByLabel(/^Почта/).fill(managerEmail);
+  await create.getByLabel(/^Имя/).fill('Менеджер из браузера');
+  await create.getByRole('button', { name: 'Добавить' }).click();
+  const issued = page.getByRole('dialog', { name: 'Пароль выдан' });
+  const managerPassword = await issued.getByLabel('Выданный пароль').inputValue();
+  expect(managerPassword.length).toBeGreaterThanOrEqual(12);
+  await issued.getByRole('button', { name: 'Готово' }).click();
+  await expect(page.getByRole('row', { name: /Менеджер из браузера/ })).toBeVisible();
+
+  // The manager signs in in a browser of their own.
+  const managerContext = await browser.newContext();
+  try {
+    const manager = await managerContext.newPage();
+    await manager.goto('/login');
+    await manager.getByLabel(/^Почта/).fill(managerEmail);
+    await manager.getByLabel(/^Пароль/).fill(managerPassword);
+    await manager.getByRole('button', { name: 'Войти' }).click();
+    await manager.getByLabel(/^Текущий пароль/).fill(managerPassword);
+    await manager.getByLabel(/^Новый пароль(?! ещё)/).fill(chosenPassword);
+    await manager.getByLabel(/^Новый пароль ещё раз/).fill(chosenPassword);
+    await manager.getByRole('button', { name: 'Сменить пароль' }).click();
+    await expect(manager.getByRole('heading', { name: /^Здравствуйте,/ })).toBeVisible();
+    await expect(manager.getByRole('link', { name: 'Менеджеры' })).toHaveCount(0);
+    await manager.goto('/managers');
+    await expect(manager.getByRole('heading', { name: 'Нет доступа' })).toBeVisible();
+
+    // The administrator switches the account off: the manager's open session ends at once.
+    const row = page.getByRole('row', { name: /Менеджер из браузера/ });
+    await row.getByRole('button', { name: 'Отключить' }).click();
+    await page
+      .getByRole('dialog', { name: 'Отключить учётную запись' })
+      .getByRole('button', { name: 'Отключить' })
+      .click();
+    await expect(row.getByText('Отключён')).toBeVisible();
+    await manager.reload();
+    await expect(manager.getByRole('heading', { name: 'Вход в админку' })).toBeVisible();
+  } finally {
+    await managerContext.close();
+  }
 });
 
 test('an unknown API path answers JSON, not the page', async ({ request }) => {

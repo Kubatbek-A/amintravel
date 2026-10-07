@@ -123,4 +123,16 @@ export class SessionsService {
       .returning({ id: managerSessions.id });
     return deleted.length;
   }
+
+  /**
+   * Ends every session of the manager (deactivation, a password reset by an administrator).
+   * Returns how many. Runs on the transaction it is given, so it commits with the change.
+   */
+  async revokeAll(managerId: string, executor: Db | Tx = this.db): Promise<number> {
+    const deleted = await executor
+      .delete(managerSessions)
+      .where(eq(managerSessions.managerId, managerId))
+      .returning({ id: managerSessions.id });
+    return deleted.length;
+  }
 }

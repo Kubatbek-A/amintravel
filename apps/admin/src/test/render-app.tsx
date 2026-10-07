@@ -12,7 +12,7 @@ export function renderApp(path = '/') {
   const user = userEvent.setup();
   const view = render(
     <MemoryRouter initialEntries={[path]}>
-      <App i18n={createI18n()} queryClient={queryClient} />
+      <App i18n={createI18n()} queryClient={queryClient} env="test" />
     </MemoryRouter>,
   );
   return { ...view, user, queryClient };

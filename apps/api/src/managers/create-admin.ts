@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import { EmailSchema } from '@amin/contracts';
+import { EmailSchema, ManagerNameSchema } from '@amin/contracts';
 import * as z from 'zod';
 import { generatePassword } from '../auth/password.js';
 import type { Db } from '../db/client.js';
@@ -10,7 +10,7 @@ export const CREATE_ADMIN_USAGE = 'usage: create-admin --email <address> --name 
 
 const CreateAdminInputSchema = z.object({
   email: EmailSchema,
-  name: z.string().trim().min(1).max(100),
+  name: ManagerNameSchema,
 });
 export type CreateAdminInput = z.infer<typeof CreateAdminInputSchema>;
 

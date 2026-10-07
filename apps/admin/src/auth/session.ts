@@ -32,13 +32,19 @@ export interface QueryClientOptions {
  * One query client for the panel. Any request answered 401 means the session is gone (expired,
  * revoked by a password change elsewhere, manager deactivated): everything cached is dropped and
  * the manager is marked signed out, which sends every page to the sign-in form. A 403
- * PASSWORD_CHANGE_REQUIRED means the cached manager is out of date: it is fetched again, and the
- * pages follow what the server says.
+ * PASSWORD_CHANGE_REQUIRED or FORBIDDEN means the cached manager is out of date: it is fetched
+ * again, and the pages follow what the server says.
  */
 export function createQueryClient(options: QueryClientOptions = {}): QueryClient {
   const onError = (error: unknown) => {
-    if (error instanceof ApiRequestError && error.status === 401) signOutLocally(client);
-    if (isApiRequestError(error, AuthErrorCode.passwordChangeRequired)) {
+    // Any 401, a failed sign-in (INVALID_CREDENTIALS) included: there is nothing cached then.
+    if (error instanceof ApiRequestError && error.status === 401) void signOutLocally(client);
+    // The cached manager is out of date (a required password change, a role taken away while the
+    // panel was open): ask the server again, and the pages follow what it says.
+    if (
+      isApiRequestError(error, AuthErrorCode.passwordChangeRequired) ||
+      isApiRequestError(error, 'FORBIDDEN')
+    ) {
       void client.invalidateQueries({ queryKey: CURRENT_MANAGER_KEY });
     }
   };
@@ -48,7 +54,7 @@ export function createQueryClient(options: QueryClientOptions = {}): QueryClient
       // The server said "signed out" (GET /auth/me answered null): nothing of the previous
       // manager may stay in the cache for whoever signs in next in this tab.
       onSuccess: (data, query) => {
-        if (data === null && isCurrentManagerKey(query.queryKey)) dropAllButCurrentManager(client);
+        if (data === null && isCurrentManagerKey(query.queryKey)) dropPreviousManagerData(client);
       },
     }),
     mutationCache: new MutationCache({ onError }),
@@ -67,13 +73,30 @@ export function createQueryClient(options: QueryClientOptions = {}): QueryClient
   return client;
 }
 
-function dropAllButCurrentManager(client: QueryClient): void {
+/** Drops everything cached for the previous manager except the current-manager entry itself. */
+function dropPreviousManagerData(client: QueryClient): void {
   client.removeQueries({ predicate: (query) => !isCurrentManagerKey(query.queryKey) });
+  // Results of actions (an issued password among them) must not outlive the session either.
+  client.getMutationCache().clear();
 }
 
-function signOutLocally(client: QueryClient): void {
-  dropAllButCurrentManager(client);
+/** Forgets the signed-in manager and everything cached for them, at once. */
+function clearSignedInState(client: QueryClient): void {
+  dropPreviousManagerData(client);
   client.setQueryData(CURRENT_MANAGER_KEY, null);
+}
+
+/**
+ * A GET /auth/me already on its way may still carry the manager: it is cancelled first, so it
+ * cannot sign them back in on screen after the server has ended the session.
+ */
+function cancelCurrentManagerCheck(client: QueryClient): Promise<void> {
+  return client.cancelQueries({ queryKey: CURRENT_MANAGER_KEY });
+}
+
+async function signOutLocally(client: QueryClient): Promise<void> {
+  await cancelCurrentManagerCheck(client);
+  clearSignedInState(client);
 }
 
 /** The signed-in manager: `undefined` while loading, `null` when signed out. */
@@ -110,11 +133,10 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => logout(),
     onSuccess: async () => {
-      // A GET /auth/me sent before the sign-out (focus, mount) may still be on its way with the
-      // manager: it must not sign them back in here after the server has ended the session.
-      await client.cancelQueries({ queryKey: CURRENT_MANAGER_KEY });
+      await cancelCurrentManagerCheck(client);
+      // In this order, in one go: the sign-in form must not see the manager and send them home.
       void navigate('/login', { replace: true });
-      signOutLocally(client);
+      clearSignedInState(client);
     },
   });
 }

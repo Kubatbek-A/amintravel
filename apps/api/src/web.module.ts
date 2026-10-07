@@ -9,6 +9,7 @@ import { HealthController } from './health/health.controller.js';
 import { ReadinessService } from './health/readiness.service.js';
 import { AllExceptionsFilter } from './http/all-exceptions.filter.js';
 import { loggerModule } from './logging/logger.js';
+import { ManagersModule } from './managers/managers.module.js';
 import { QueueModule } from './queue/queue.module.js';
 
 export interface WebModuleOptions {
@@ -29,6 +30,7 @@ export class WebModule {
         DatabaseModule.forRoot('amin-web'),
         QueueModule.forRoot('web'),
         AuthModule,
+        ManagersModule,
       ],
       controllers: [HealthController],
       providers: [ReadinessService, { provide: APP_FILTER, useClass: AllExceptionsFilter }],
