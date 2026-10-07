@@ -11,6 +11,7 @@ import { AllExceptionsFilter } from './http/all-exceptions.filter.js';
 import { loggerModule } from './logging/logger.js';
 import { ManagersModule } from './managers/managers.module.js';
 import { QueueModule } from './queue/queue.module.js';
+import { SuppliersModule } from './suppliers/suppliers.module.js';
 
 export interface WebModuleOptions {
   /** Where log lines are written. Omit for stdout; integration tests pass an in-memory stream. */
@@ -31,6 +32,7 @@ export class WebModule {
         QueueModule.forRoot('web'),
         AuthModule,
         ManagersModule,
+        SuppliersModule,
       ],
       controllers: [HealthController],
       providers: [ReadinessService, { provide: APP_FILTER, useClass: AllExceptionsFilter }],

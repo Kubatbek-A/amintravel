@@ -7,6 +7,7 @@ import { loggerModule } from '../logging/logger.js';
 import { QUEUE_POLL_SECONDS } from '../queue/pg-boss.js';
 import { QueueModule } from '../queue/queue.module.js';
 import { cleanupQueue } from '../queue/queues.js';
+import { SuppliersModule } from '../suppliers/suppliers.module.js';
 import { CleanupService } from './cleanup.service.js';
 import { HeartbeatService } from './heartbeat.service.js';
 import {
@@ -47,6 +48,7 @@ export class WorkerModule {
         // QueueModule must stay after DatabaseModule, so it shuts down before the pool closes.
         DatabaseModule.forRoot('amin-worker'),
         QueueModule.forRoot('worker'),
+        SuppliersModule,
       ],
       providers: [
         HeartbeatService,

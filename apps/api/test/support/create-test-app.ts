@@ -22,6 +22,8 @@ export interface TestAppOptions {
   databaseUrl?: string;
   /** A built admin panel to serve; tests never pick up apps/admin/dist on their own. */
   adminDistDir?: string;
+  /** More environment variables, read like the real ones (supplier addresses and tokens). */
+  env?: Record<string, string>;
 }
 
 /**
@@ -34,6 +36,7 @@ export interface TestAppOptions {
  */
 export async function createTestApp(options: TestAppOptions = {}): Promise<NestFastifyApplication> {
   const config = loadConfig({
+    ...options.env,
     NODE_ENV: 'test',
     LOG_LEVEL: options.logLevel ?? 'silent',
     DATABASE_URL: options.databaseUrl ?? inject('databaseUrl'),
