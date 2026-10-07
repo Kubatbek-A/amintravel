@@ -86,13 +86,21 @@ fi
 log "$APP_DIR"
 install -d -m 750 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$APP_DIR" "$APP_DIR/backups"
 if [ ! -f "$APP_DIR/.env" ]; then
+  password=$(openssl rand -hex 24)
+  [ -n "$password" ] || { echo "could not generate the database password" >&2; exit 1; }
   umask 077
-  printf 'DOMAIN=%s\nPOSTGRES_PASSWORD=%s\n' "$DOMAIN" "$(openssl rand -hex 24)" >"$APP_DIR/.env"
+  printf 'DOMAIN=%s\nPOSTGRES_PASSWORD=%s\n' "$DOMAIN" "$password" >"$APP_DIR/.env"
   chown "$DEPLOY_USER:$DEPLOY_USER" "$APP_DIR/.env"
+else
+  current_domain=$(sed -n 's/^DOMAIN=//p' "$APP_DIR/.env")
+  if [ "$current_domain" != "$DOMAIN" ]; then
+    log "WARNING: $APP_DIR/.env keeps DOMAIN=$current_domain, not $DOMAIN (it is never rewritten)."
+    echo "To change the domain, edit DOMAIN in $APP_DIR/.env and run: cd $APP_DIR && sudo -u $DEPLOY_USER docker compose up -d caddy"
+  fi
 fi
 
 log "done"
-ip=$(curl -fsS4 https://ifconfig.me || hostname -I | cut -d' ' -f1)
+ip=$(curl -fsS4 --max-time 10 https://ifconfig.me || hostname -I | cut -d' ' -f1)
 cat <<NEXT
 
 Next steps:
@@ -119,6 +127,7 @@ if [ -f "$PENDING_KEY" ]; then
   echo '   (printed once: it has been deleted from this server now)'
 else
   echo '   - environment secret   DEPLOY_SSH_KEY: unchanged (the deploy user already has its key)'
+  echo "     (to get a new key: rm $home/.ssh/authorized_keys and run this script again)"
 fi
 cat <<NEXT
 
