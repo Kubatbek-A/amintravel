@@ -57,8 +57,9 @@ export class CatalogJobs {
    * The `catalog.sync` handler. A supplier switched off by an administrator is synced too when
    * someone asks for it (it keeps its catalog; only searches leave it out); one that is gone or
    * not configured is skipped. A failure the next attempt may not meet (supplier down, timeout,
-   * our database) fails the attempt, and pg-boss retries it; a lasting one (refused token, a
-   * request or an answer we get wrong) goes to the dead-letter queue at once (TerminalJobError):
+   * our database restarting) fails the attempt, and pg-boss retries it; a lasting one (refused
+   * token, a request or an answer we get wrong, a constraint, data or schema error of our
+   * database, a TypeError of our code) goes to the dead-letter queue at once (TerminalJobError):
    * retrying would only spend the supplier's requests, and an administrator has to act. Either
    * way the failure is recorded on the supplier first.
    */

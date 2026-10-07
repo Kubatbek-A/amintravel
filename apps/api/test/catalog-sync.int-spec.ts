@@ -735,7 +735,8 @@ describe('CatalogSync', () => {
       lastSyncError: 'internal error; the worker log has the details',
     });
     const failed = lines.find((line) => line.message === 'catalog sync failed');
-    expect(failed?.fields).toMatchObject({ outcome: 'internal', retry: true, err: error });
+    // A TypeError is our bug: it fails the same way on every attempt, so it is not retried.
+    expect(failed?.fields).toMatchObject({ outcome: 'internal', retry: false, err: error });
   });
 
   it('rejects with the sync failure when recording it fails too, and logs both', async () => {

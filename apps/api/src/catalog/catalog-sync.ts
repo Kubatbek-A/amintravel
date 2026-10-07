@@ -74,14 +74,41 @@ export class CatalogSyncError extends Error {
 const RETRYABLE_SUPPLIER_CODES: ReadonlySet<string> = new Set(['timeout', 'unavailable']);
 
 /**
+ * PostgreSQL error classes (the first two characters of SQLSTATE) of a statement that fails the
+ * same way however often it runs: cardinality (21), data (22), integrity constraint (23), syntax
+ * or schema (42). Our bug, not a passing state of the database; connection (08), resources (53),
+ * operator intervention (57), rollback (40) and internal (XX) errors stay retryable.
+ */
+const LASTING_SQLSTATE = /^(?:21|22|23|42)[0-9A-Z]{3}$/;
+
+/**
  * Whether a failed sync is worth another attempt by the queue: a passing supplier failure, our own
- * failure (the database restarting), an interrupted job and a refusal the sync marks as passing
- * are; a lasting supplier failure is not.
+ * passing failure (the database restarting, a connection lost or timed out), an interrupted job
+ * and a refusal the sync marks as passing are; a lasting supplier failure is not, and neither is
+ * a lasting failure of ours (`isLastingOwnFailure`): retrying it would spend a full sync's
+ * supplier requests on each attempt to fail the same way.
  */
 export function isRetryableSyncFailure(error: unknown): boolean {
   if (error instanceof SupplierError) return RETRYABLE_SUPPLIER_CODES.has(error.code);
   if (error instanceof CatalogSyncError) return error.retryable;
-  return true;
+  return !isLastingOwnFailure(error);
+}
+
+/**
+ * A failure of ours that comes back the same on every attempt: a PostgreSQL error of a lasting
+ * class (`LASTING_SQLSTATE`), or a `TypeError` (a bug in our code), found on the error or along
+ * its `cause` chain — Drizzle wraps the driver's error in its own.
+ */
+function isLastingOwnFailure(error: unknown): boolean {
+  const visited = new Set<unknown>();
+  for (let current = error; current instanceof Error && !visited.has(current);) {
+    visited.add(current);
+    if (current instanceof TypeError) return true;
+    const code: unknown = (current as { code?: unknown }).code;
+    if (typeof code === 'string' && LASTING_SQLSTATE.test(code)) return true;
+    current = current.cause;
+  }
+  return false;
 }
 
 /**
