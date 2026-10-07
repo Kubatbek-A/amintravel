@@ -69,8 +69,9 @@ export const SAMO_AUTH_TEXTS = Object.freeze([
 export const UNDOCUMENTED_AUTH_TEXT = 'apiKey refused (an undocumented text)';
 
 /**
- * The detail of an access error read from a body that is not JSON: never the body itself (it can
- * echo the token in any encoding), only the longest documented text it contains, and, after
+ * The detail of an access error, from a plain-text body or a JSON message alike: never the text
+ * itself (it can echo the token in any encoding), only the longest documented text it contains
+ * (or UNDOCUMENTED_AUTH_TEXT when there is none), and, after
  * `blacklisted address`, the address in parentheses when it is an IPv4 or IPv6 address
  * (`apiKey provided, but invalid, blacklisted address (88.33.77.99)`).
  */

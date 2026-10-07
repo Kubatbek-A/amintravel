@@ -8,6 +8,7 @@ import {
   type SamoTransportOptions,
   type SupplierLogger,
 } from '../src/suppliers/samo/samo-transport.js';
+import { UNDOCUMENTED_AUTH_TEXT } from '../src/suppliers/samo/samo-errors.js';
 import { SupplierError } from '../src/suppliers/supplier-error.js';
 import { FakeSamoServer } from './support/fake-samo-server.js';
 
@@ -285,7 +286,9 @@ describe('SamoTransport against the fake SAMO server', () => {
 
     const error = await supplierError(transport().call('SearchTour_TOWNFROMS', z.unknown()));
 
-    expect(error).toMatchObject({ code, httpStatus: status, detail: 'Service Unavailable' });
+    // An access refusal keeps no text of the supplier's but a documented one; this is none.
+    const detail = code === 'auth' ? UNDOCUMENTED_AUTH_TEXT : 'Service Unavailable';
+    expect(error).toMatchObject({ code, httpStatus: status, detail });
     expect(error.samoCode).toBeUndefined();
   });
 
@@ -297,7 +300,7 @@ describe('SamoTransport against the fake SAMO server', () => {
     expect(error).toMatchObject({ code: 'narrow_range', samoCode: code });
   });
 
-  it('cuts the token out of an error text that repeats it', async () => {
+  it('keeps nothing but the documented text of an access error that repeats the token', async () => {
     fake.reply('SearchTour_TOWNFROMS', {
       status: 403,
       json: {
@@ -308,9 +311,8 @@ describe('SamoTransport against the fake SAMO server', () => {
     const error = await supplierError(transport().call('SearchTour_TOWNFROMS', z.unknown()));
 
     expect(error.code).toBe('auth');
-    expect(error.detail).toBe(
-      'apiKey provided, but invalid: [redacted] from /export/default.php?oauth_token=[redacted]&type=json',
-    );
+    // An access refusal keeps only the documented text it contains.
+    expect(error.detail).toBe('apiKey provided, but invalid');
     expect(error.message).not.toContain('LEAKCHECK');
   });
 
@@ -334,7 +336,7 @@ describe('SamoTransport against the fake SAMO server', () => {
       const own = await FakeSamoServer.start(odd);
       try {
         const text = `apiKey provided, but invalid, blacklisted address (88.33.77.99)\n${echoes.join('\n')}`;
-        // As plain text the body never reaches the detail; as JSON its message does, sanitized.
+        // Plain text or a JSON message: either way only the documented text reaches the detail.
         own.reply(
           'SearchTour_TOWNFROMS',
           form === 'text' ? { status: 403, raw: text } : { status: 403, json: { error: text } },
@@ -348,10 +350,8 @@ describe('SamoTransport against the fake SAMO server', () => {
         const error = await supplierError(transportOfOwn.call('SearchTour_TOWNFROMS', z.unknown()));
 
         expect(error).toMatchObject({ code: 'auth', httpStatus: 403 });
-        expect(error.detail).toMatch(
-          form === 'text'
-            ? /^apiKey provided, but invalid, blacklisted address \(88\.33\.77\.99\)$/
-            : /^apiKey provided, but invalid, blacklisted address \(88\.33\.77\.99\)( \S*\[redacted\]){7}$/,
+        expect(error.detail).toBe(
+          'apiKey provided, but invalid, blacklisted address (88.33.77.99)',
         );
         const logged = JSON.stringify(logger.lines);
         expect(logger.lines).toHaveLength(1);
@@ -365,6 +365,21 @@ describe('SamoTransport against the fake SAMO server', () => {
       }
     },
   );
+
+  it('cuts the token out of a SAMO error message that is not about access', async () => {
+    fake.reply('SearchTour_PRICES', {
+      samoError: 2101,
+      message: `no tours for ${TOKEN} at /export/default.php?oauth_token=${TOKEN}&type=json`,
+    });
+
+    const error = await supplierError(transport().call('SearchTour_PRICES', z.unknown()));
+
+    expect(error).toMatchObject({
+      code: 'no_results',
+      detail: 'no tours for [redacted] at /export/default.php?oauth_token=[redacted]&type=json',
+    });
+    expect(error.message).not.toContain('LEAKCHECK');
+  });
 
   it('calls a proxy error page (HTML 502) unavailable', async () => {
     fake.reply('SearchTour_TOWNFROMS', {

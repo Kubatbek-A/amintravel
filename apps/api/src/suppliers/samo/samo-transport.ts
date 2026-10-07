@@ -182,11 +182,14 @@ export class SamoTransport {
     }
     const report = readSamoError(action, body);
     if (report) {
+      const code = samoReportKind(report, status);
       throw this.#fail(action, {
-        code: samoReportKind(report, status),
+        code,
         samoCode: report.samoCode,
         httpStatus: status,
-        detail: report.message,
+        // An access refusal keeps only its documented text, as from a plain-text body: the
+        // supplier's own words could repeat the token.
+        detail: code === 'auth' ? samoAuthDetail(report.message) : report.message,
       });
     }
     if (status < 200 || status >= 300) {
