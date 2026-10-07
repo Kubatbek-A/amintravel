@@ -399,6 +399,38 @@ export const supplierHotels = pgTable(
   ],
 );
 
+/**
+ * The settings an administrator changed (spec, section 4 «Настройки»), and only those: a key
+ * without a row has the default of its description in code (`SETTINGS`, @amin/contracts). A value
+ * is checked against that description whenever it is read, so a row an older release wrote never
+ * breaks a newer one: a value that no longer passes falls back to the default.
+ */
+export const settings = pgTable('settings', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').notNull(),
+  /** The administrator who stored the value; empty for a row written outside the admin panel. */
+  updatedBy: uuid('updated_by').references(() => managers.id, { onDelete: 'set null' }),
+  updatedAt: updatedAt(),
+});
+
+/**
+ * Every change of a setting: who changed what, from what, to what. Rows are only added. The id is
+ * time-ordered (uuidv7) and changes of settings are written one at a time (SettingsStore), so the
+ * id gives the order of the changes; the history is read newest first by it.
+ */
+export const settingsHistory = pgTable('settings_history', {
+  id: uuid('id')
+    .primaryKey()
+    .default(sql`uuidv7()`),
+  key: text('key').notNull(),
+  /** The stored value before the change; NULL: there was none, the default was in force. */
+  oldValue: jsonb('old_value'),
+  /** The stored value after the change; NULL: it was removed, the default is in force. */
+  newValue: jsonb('new_value'),
+  managerId: uuid('manager_id').references(() => managers.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+});
+
 export type Manager = typeof managers.$inferSelect;
 export type NewManager = typeof managers.$inferInsert;
 export type ManagerSession = typeof managerSessions.$inferSelect;

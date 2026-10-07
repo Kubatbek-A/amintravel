@@ -58,7 +58,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 8 });
+    expect(result).toEqual({ applied: 10 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -67,6 +67,8 @@ describe('runMigrations', () => {
       'login_attempts',
       'manager_sessions',
       'managers',
+      'settings',
+      'settings_history',
       'supplier_countries',
       'supplier_departures',
       'supplier_hotels',
@@ -81,6 +83,7 @@ describe('runMigrations', () => {
     );
     expect(triggers.map((row) => row.tgname)).toEqual([
       'managers_set_updated_at',
+      'settings_set_updated_at',
       'supplier_countries_set_updated_at',
       'supplier_departures_set_updated_at',
       'supplier_hotels_set_updated_at',
@@ -94,7 +97,7 @@ describe('runMigrations', () => {
       'SELECT code FROM suppliers ORDER BY env_index',
     );
     expect(seeded.map((row) => row.code)).toEqual(['kompas', 'crystalbay']);
-    expect(await appliedRows(url)).toEqual([{ count: '8' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '10' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -139,6 +142,7 @@ describe('runMigrations', () => {
     await query(url, `DELETE FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE} WHERE id >= 2`);
     await query(url, 'DROP TRIGGER managers_set_updated_at ON managers');
     await query(url, 'DROP TABLE login_attempts');
+    await query(url, 'DROP TABLE settings, settings_history');
     await query(url, 'DROP SCHEMA pgboss CASCADE');
     await query(
       url,
@@ -228,7 +232,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '8' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '10' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -259,7 +263,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 8 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '8' }]);
+    expect(results).toEqual([{ applied: 10 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '10' }]);
   });
 });

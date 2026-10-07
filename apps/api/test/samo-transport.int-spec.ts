@@ -5,7 +5,7 @@ import { Secret } from '../src/config/secret.js';
 import {
   SAMO_TRANSPORT_DEFAULTS,
   SamoTransport,
-  type SamoTransportOptions,
+  type SamoTransportLimits,
   type SupplierLogger,
 } from '../src/suppliers/samo/samo-transport.js';
 import { UNDOCUMENTED_AUTH_TEXT } from '../src/suppliers/samo/samo-errors.js';
@@ -64,12 +64,13 @@ describe('SamoTransport against the fake SAMO server', () => {
   let fake: FakeSamoServer;
   let logger: ReturnType<typeof recordingLogger>;
 
-  const transport = (options: Partial<SamoTransportOptions> = {}) =>
+  /** A transport whose limits are the defaults with these changes. */
+  const transport = (limits: Partial<SamoTransportLimits> = {}) =>
     new SamoTransport({
       supplierCode: 'kompas',
       credentials: { baseUrl: fake.baseUrl, token: new Secret(TOKEN) },
       logger,
-      ...options,
+      limits: () => ({ ...SAMO_TRANSPORT_DEFAULTS, ...limits }),
     });
 
   beforeAll(async () => {
@@ -498,6 +499,20 @@ describe('SamoTransport against the fake SAMO server', () => {
     expect(logger.lines[0]).toMatchObject({ level: 'warn', fields: { code: 'timeout' } });
   });
 
+  it('gives a call the longer of its own least time and the time limit', async () => {
+    fake.reply('SearchTour_TOWNFROMS', { delayMs: 300 });
+
+    // The least time of the call is longer: it applies.
+    const slow = transport({ timeoutMs: 100 });
+    await slow.call('SearchTour_TOWNFROMS', z.unknown(), {}, { minTimeoutMs: 2_000 });
+
+    // The time limit is longer: the call's least time does not cut it short.
+    const patient = transport({ timeoutMs: 2_000 });
+    await patient.call('SearchTour_TOWNFROMS', z.unknown(), {}, { minTimeoutMs: 100 });
+
+    expect(fake.requests).toHaveLength(2);
+  });
+
   it('refuses an answer whose declared length is over the cap without reading it', async () => {
     // 64 pieces 50 ms apart: the whole body takes over 3 s to send. The cap (60 KiB) sits just
     // under the body, so a client that counted streamed bytes would pass it only at the 61st
@@ -612,5 +627,97 @@ describe('SamoTransport against the fake SAMO server', () => {
     expect(first.status).toBe('fulfilled');
     expect(second.status).toBe('rejected');
     expect((second as PromiseRejectedResult).reason).toMatchObject({ code: 'timeout' });
+  });
+
+  it('asks for its limits at the start of every call, and applies what it gets', async () => {
+    let current: SamoTransportLimits = { ...SAMO_TRANSPORT_DEFAULTS, timeoutMs: 100 };
+    let asked = 0;
+    const changing = new SamoTransport({
+      supplierCode: 'kompas',
+      credentials: { baseUrl: fake.baseUrl, token: new Secret(TOKEN) },
+      logger,
+      // A promise, as the settings give them.
+      limits: () => {
+        asked += 1;
+        return Promise.resolve(current);
+      },
+    });
+    fake.reply('SearchTour_TOWNFROMS', { delayMs: 300 });
+
+    const late = await supplierError(changing.call('SearchTour_TOWNFROMS', z.unknown()));
+    expect(late).toMatchObject({ code: 'timeout', detail: 'no complete answer within 100 ms' });
+
+    current = { ...current, timeoutMs: 2_000 };
+    await changing.call('SearchTour_TOWNFROMS', z.unknown());
+
+    current = { ...current, maxResponseBytes: 10 };
+    const large = await supplierError(changing.call('SearchTour_TOWNFROMS', z.unknown()));
+    expect(large).toMatchObject({
+      code: 'unknown',
+      detail: 'the answer is larger than 10 bytes',
+    });
+    expect(asked).toBe(3);
+  });
+
+  it('applies a changed number of requests at a time to the calls that follow', async () => {
+    let current: SamoTransportLimits = { ...SAMO_TRANSPORT_DEFAULTS, maxConcurrency: 1 };
+    const changing = new SamoTransport({
+      supplierCode: 'kompas',
+      credentials: { baseUrl: fake.baseUrl, token: new Secret(TOKEN) },
+      logger,
+      limits: () => current,
+    });
+    fake.reply('SearchTour_TOWNFROMS', { delayMs: 100 });
+    const calls = (count: number) =>
+      Promise.all(
+        Array.from({ length: count }, () => changing.call('SearchTour_TOWNFROMS', z.unknown())),
+      );
+
+    await calls(3);
+    expect(fake.maxInFlight).toBe(1);
+
+    current = { ...current, maxConcurrency: 3 };
+    fake.reset();
+    fake.reply('SearchTour_TOWNFROMS', { delayMs: 100 });
+    await calls(6);
+    expect(fake.maxInFlight).toBe(3);
+  });
+
+  it('stops waiting for its limits as soon as the caller gives up', async () => {
+    const waiting = new SamoTransport({
+      supplierCode: 'kompas',
+      credentials: { baseUrl: fake.baseUrl, token: new Secret(TOKEN) },
+      logger,
+      // A settings read that hangs.
+      limits: () => new Promise<never>(() => undefined),
+    });
+    const controller = new AbortController();
+    const reason = new Error('the search was cancelled');
+    const call = waiting.call(
+      'SearchTour_TOWNFROMS',
+      z.unknown(),
+      {},
+      { signal: controller.signal },
+    );
+
+    setTimeout(() => controller.abort(reason), 20);
+
+    await expect(call).rejects.toBe(reason);
+    expect(fake.requests).toHaveLength(0);
+    expect(logger.lines.map((line) => line.fields['outcome'])).toEqual(['cancelled']);
+  });
+
+  it('fails with unknown, sending nothing, when its limits cannot be had', async () => {
+    const broken = new SamoTransport({
+      supplierCode: 'kompas',
+      credentials: { baseUrl: fake.baseUrl, token: new Secret(TOKEN) },
+      logger,
+      limits: () => Promise.reject(new Error('the settings could not be read')),
+    });
+
+    const error = await supplierError(broken.call('SearchTour_TOWNFROMS', z.unknown()));
+
+    expect(error).toMatchObject({ code: 'unknown', detail: 'internal error' });
+    expect(fake.requests).toHaveLength(0);
   });
 });

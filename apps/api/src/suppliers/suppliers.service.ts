@@ -6,12 +6,33 @@ import { InjectConfig } from '../config/config.module.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { type Supplier, type SupplierAdapter, suppliers } from '../db/schema.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { SamoAdapter } from './samo/samo-adapter.js';
-import { SamoTransport } from './samo/samo-transport.js';
+import { MEBIBYTE, SamoTransport, type SamoTransportLimits } from './samo/samo-transport.js';
 import type { TravelSupplier } from './travel-supplier.js';
 
 /** Log context of the supplier clients' lines (one per request). */
 export const SUPPLIER_CLIENT_LOG_CONTEXT = 'SupplierClient';
+
+/**
+ * The limits of a supplier's requests from the «Поиск» settings, as the transport takes them; each
+ * request asks for them anew (SettingsService keeps them for 30 s), so a change applies without a
+ * restart. One set for every supplier: they differ only once part 7 measures them.
+ */
+export async function supplierLimits(
+  settings: Pick<SettingsService, 'get'>,
+): Promise<SamoTransportLimits> {
+  const [timeoutSeconds, concurrency, maxMebibytes] = await Promise.all([
+    settings.get('search.supplierTimeoutSeconds'),
+    settings.get('search.supplierConcurrency'),
+    settings.get('search.supplierMaxResponseMebibytes'),
+  ]);
+  return {
+    timeoutMs: timeoutSeconds * 1_000,
+    maxConcurrency: concurrency,
+    maxResponseBytes: maxMebibytes * MEBIBYTE,
+  };
+}
 
 /** A supplier as the rest of the application sees it. */
 export interface SupplierState {
@@ -31,7 +52,8 @@ export interface SupplierState {
  * The suppliers of the database paired with their credentials from the environment. Rows are read
  * on every call (an administrator can switch a supplier off at any time); an adapter is made once
  * per supplier and process and kept, so its limit on requests at a time holds for the whole
- * process. The address and the token go nowhere but into the adapter.
+ * process, and it takes its limits from the settings on every request (supplierLimits). The
+ * address and the token go nowhere but into the adapter.
  */
 @Injectable()
 export class SuppliersService {
@@ -41,6 +63,7 @@ export class SuppliersService {
     @InjectDb() private readonly db: Db,
     @InjectConfig() private readonly config: AppConfig,
     @InjectPinoLogger(SUPPLIER_CLIENT_LOG_CONTEXT) private readonly clientLogger: PinoLogger,
+    private readonly settings: SettingsService,
   ) {}
 
   /** Every supplier, in the order of their environment numbers. A handful of rows: not paged. */
@@ -82,6 +105,7 @@ export class SuppliersService {
             supplierCode: supplier.code,
             credentials,
             logger: this.clientLogger,
+            limits: () => supplierLimits(this.settings),
           }),
         );
     }

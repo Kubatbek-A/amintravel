@@ -16,8 +16,10 @@ import type { SamoParams, SamoTransport } from './samo-transport.js';
 
 /**
  * `SearchTour_HOTELS` has no pages: a large country's whole hotel directory comes in one answer
- * (reference, section 2), so it gets more time than the transport's 15 s for interactive calls.
- * The sync asks for one at a time per slot, so the wait for a slot does not eat into it.
+ * (reference, section 2), so it gets at least a minute, more than the default request timeout
+ * (15 s). A request-timeout setting above a minute applies to it as well: the heaviest call never
+ * gets less time than the others. The sync asks for one at a time per slot, so the wait for a
+ * slot does not eat into it.
  */
 export const SAMO_HOTELS_TIMEOUT_MS = 60_000;
 
@@ -179,7 +181,7 @@ export class SamoAdapter implements TravelSupplier {
       HotelSchema,
       departureId,
       countryId,
-      { ...options, timeoutMs: SAMO_HOTELS_TIMEOUT_MS },
+      { ...options, minTimeoutMs: SAMO_HOTELS_TIMEOUT_MS },
       (hotel) => {
         const result: SupplierHotel = {
           externalId: hotel.id,
@@ -207,7 +209,7 @@ export class SamoAdapter implements TravelSupplier {
     row: S,
     departureId: string,
     countryId: string,
-    options: SupplierCallOptions & { timeoutMs?: number },
+    options: SupplierCallOptions & { minTimeoutMs?: number },
     map: (value: z.output<S>) => T,
   ): Promise<SupplierListing<T>> {
     const params = this.#params(action, { TOWNFROMINC: departureId, STATEINC: countryId });
@@ -245,7 +247,7 @@ export class SamoAdapter implements TravelSupplier {
     action: string,
     schema: S,
     params: SamoParams,
-    options: SupplierCallOptions & { timeoutMs?: number },
+    options: SupplierCallOptions & { minTimeoutMs?: number },
   ): Promise<z.output<S>> {
     try {
       return await this.transport.call(action, schema, params, options);

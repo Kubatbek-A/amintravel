@@ -1,0 +1,38 @@
+import { type SettingKey, SETTINGS, type SettingValue } from '@amin/contracts';
+import { describe, expect, it } from 'vitest';
+import { SAMO_TRANSPORT_DEFAULTS } from './samo/samo-transport.js';
+import { supplierLimits } from './suppliers.service.js';
+
+/** Settings with these values stored; the defaults for the rest. */
+function settingsWith(stored: Partial<Record<SettingKey, unknown>>) {
+  return {
+    get: <K extends SettingKey>(key: K): Promise<SettingValue<K>> =>
+      Promise.resolve((key in stored ? stored[key] : SETTINGS[key].default) as SettingValue<K>),
+  };
+}
+
+describe('supplierLimits', () => {
+  it('gives the transport its starting values while the settings have their defaults', async () => {
+    expect(await supplierLimits(settingsWith({}))).toEqual(SAMO_TRANSPORT_DEFAULTS);
+  });
+
+  it('starts the transport from the registry defaults of the settings', () => {
+    expect(SAMO_TRANSPORT_DEFAULTS).toEqual({
+      timeoutMs: SETTINGS['search.supplierTimeoutSeconds'].default * 1_000,
+      maxConcurrency: SETTINGS['search.supplierConcurrency'].default,
+      maxResponseBytes: SETTINGS['search.supplierMaxResponseMebibytes'].default * 1_048_576,
+    });
+  });
+
+  it('turns the settings into the units of the transport', async () => {
+    const limits = await supplierLimits(
+      settingsWith({
+        'search.supplierTimeoutSeconds': 40,
+        'search.supplierConcurrency': 1,
+        'search.supplierMaxResponseMebibytes': 4,
+      }),
+    );
+
+    expect(limits).toEqual({ timeoutMs: 40_000, maxConcurrency: 1, maxResponseBytes: 4_194_304 });
+  });
+});

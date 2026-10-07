@@ -29,7 +29,8 @@ describe('schema constraints', () => {
   });
 
   beforeEach(async () => {
-    await pool.query('TRUNCATE TABLE manager_sessions, managers');
+    // Every table that refers to managers goes too: TRUNCATE refuses to leave a reference dangling.
+    await pool.query('TRUNCATE TABLE manager_sessions, settings, settings_history, managers');
   });
 
   afterAll(async () => {
@@ -136,6 +137,8 @@ describe('schema constraints', () => {
       'manager_sessions_token_hash_key',
       'managers_email_lower_key',
       'managers_pkey',
+      'settings_history_pkey',
+      'settings_pkey',
       'supplier_countries_pkey',
       'supplier_countries_supplier_id_external_id_key',
       'supplier_departures_pkey',

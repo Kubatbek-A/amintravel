@@ -1,0 +1,293 @@
+import { SETTING_KEYS, SETTINGS, type SettingKey, type SettingView } from '@amin/contracts';
+import { screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatDateTime } from '../format.js';
+import { type FetchMock, mockFetch } from '../test/fetch-mock.js';
+import { MANAGER, renderApp } from '../test/render-app.js';
+
+/** A manager without the admin role. */
+const STAFF = { ...MANAGER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d11', role: 'manager' } as const;
+
+const CHANGED_AT = '2026-10-06T20:30:00.000Z';
+const EARLIER = '2026-10-06T05:00:00.000Z';
+
+/** A setting as the API lists it: its default, unless the test stores something. */
+const view = (key: SettingKey, stored: Partial<SettingView> = {}): SettingView => ({
+  key,
+  group: SETTINGS[key].group,
+  value: SETTINGS[key].default,
+  default: SETTINGS[key].default,
+  overridden: false,
+  storedValueIgnored: false,
+  input: SETTINGS[key].input,
+  updatedAt: null,
+  updatedBy: null,
+  ...stored,
+});
+
+const STORED: Partial<Record<SettingKey, Partial<SettingView>>> = {
+  'search.supplierTimeoutSeconds': {
+    value: 20,
+    overridden: true,
+    updatedAt: CHANGED_AT,
+    updatedBy: 'Анна',
+  },
+  'search.cacheMinutes': { storedValueIgnored: true, updatedAt: CHANGED_AT },
+  'business.kgsRates': {
+    value: { USD: 87.45, KZT: 0.1727 },
+    overridden: true,
+    updatedAt: CHANGED_AT,
+    updatedBy: 'Анна',
+  },
+};
+const LIST = { settings: SETTING_KEYS.map((key) => view(key, STORED[key])) };
+
+const FIRST_PAGE = {
+  entries: [
+    {
+      id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e03',
+      key: 'search.supplierTimeoutSeconds',
+      oldValue: null,
+      newValue: 20,
+      managerName: 'Анна',
+      createdAt: CHANGED_AT,
+    },
+    {
+      id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e02',
+      key: 'business.kgsRates',
+      oldValue: { USD: 86 },
+      newValue: { USD: 87.45, KZT: 0.1727 },
+      managerName: null,
+      createdAt: EARLIER,
+    },
+  ],
+  nextBefore: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e02',
+};
+const SECOND_PAGE = {
+  entries: [
+    {
+      id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01',
+      key: 'search.removedLongAgo',
+      oldValue: null,
+      newValue: 3,
+      managerName: 'Борис',
+      createdAt: '2026-10-01T05:00:00.000Z',
+    },
+  ],
+  nextBefore: null,
+};
+
+function signedInAdmin(): FetchMock {
+  const api = mockFetch();
+  api.on('GET', '/auth/me', { status: 200, body: MANAGER });
+  api.on('GET', '/settings', { status: 200, body: LIST });
+  api.on('GET', '/settings/history', { status: 200, body: { entries: [], nextBefore: null } });
+  return api;
+}
+
+const requests = (api: FetchMock, route: string) =>
+  api.calls().filter((call) => call.route === route);
+/** The row of a setting in the table of its group. */
+const settingRow = (group: string, label: string) =>
+  within(screen.getByRole('table', { name: group })).getByRole('row', {
+    name: new RegExp(label),
+  });
+
+describe('the «Настройки» section', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('is in the menu of an administrator and shows each setting with its value and default', async () => {
+    signedInAdmin();
+    const { user } = renderApp('/');
+
+    await user.click(await screen.findByRole('link', { name: 'Настройки' }));
+
+    expect(await screen.findByRole('heading', { name: 'Настройки' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Поиск' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Бизнес' })).toBeInTheDocument();
+    const timeout = settingRow('Поиск', 'Время на запрос к поставщику');
+    expect(within(timeout).getByText('20 с')).toBeInTheDocument();
+    expect(within(timeout).getByText('15 с')).toBeInTheDocument();
+    expect(within(timeout).getByText('Изменена')).toBeInTheDocument();
+    expect(within(timeout).getByText(`${formatDateTime(CHANGED_AT)}, Анна`)).toBeInTheDocument();
+    const concurrency = settingRow('Поиск', 'Одновременных запросов к поставщику');
+    expect(within(concurrency).getAllByText('2')).toHaveLength(2);
+    expect(within(concurrency).getByText('Как по умолчанию')).toBeInTheDocument();
+    expect(within(concurrency).queryByRole('button', { name: 'Сбросить' })).toBeNull();
+    expect(
+      within(settingRow('Поиск', 'Срок кеша поиска')).getByText(
+        'Сохранённое значение не подходит — действует значение по умолчанию',
+      ),
+    ).toBeInTheDocument();
+    const rates = settingRow('Бизнес', 'Курс сома');
+    expect(within(rates).getByText('USD 87,45 · KZT 0,1727')).toBeInTheDocument();
+    expect(within(rates).getByText('не задан')).toBeInTheDocument();
+  });
+
+  it('is neither in the menu nor open to a manager without the admin role', async () => {
+    const api = mockFetch();
+    api.on('GET', '/auth/me', { status: 200, body: STAFF });
+    renderApp('/settings');
+
+    expect(await screen.findByRole('heading', { name: 'Нет доступа' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Настройки' })).not.toBeInTheDocument();
+    expect(api.calls().some((call) => call.route.startsWith('GET /api/settings'))).toBe(false);
+  });
+
+  it('changes a number only within its range', async () => {
+    const api = signedInAdmin();
+    api.on('PUT', '/settings/search.supplierTimeoutSeconds', {
+      status: 200,
+      body: { setting: view('search.supplierTimeoutSeconds', { value: 30 }), changed: true },
+    });
+    const { user } = renderApp('/settings');
+    const row = await waitFor(() => settingRow('Поиск', 'Время на запрос к поставщику'));
+
+    await user.click(within(row).getByRole('button', { name: 'Изменить' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Время на запрос к поставщику' });
+    const field = within(dialog).getByRole('textbox', { name: 'Время на запрос к поставщику' });
+    expect(field).toHaveValue('20');
+    expect(within(dialog).getByText('Целое число от 3 с до 120 с')).toBeInTheDocument();
+    await user.clear(field);
+    await user.type(field, '200');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    expect(within(dialog).getByText('Введите целое число от 3 до 120')).toBeInTheDocument();
+    expect(requests(api, 'PUT /api/settings/search.supplierTimeoutSeconds')).toHaveLength(0);
+
+    await user.clear(field);
+    await user.type(field, '30');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(requests(api, 'PUT /api/settings/search.supplierTimeoutSeconds')[0]?.body).toEqual({
+      value: 30,
+    });
+    await waitFor(() => {
+      expect(requests(api, 'GET /api/settings').length).toBeGreaterThan(1);
+    });
+  });
+
+  it('sets the som rates of some currencies, checking each one', async () => {
+    const api = signedInAdmin();
+    api.on('PUT', '/settings/business.kgsRates', {
+      status: 200,
+      body: { setting: view('business.kgsRates'), changed: true },
+    });
+    const { user } = renderApp('/settings');
+    const row = await waitFor(() => settingRow('Бизнес', 'Курс сома'));
+
+    await user.click(within(row).getByRole('button', { name: 'Изменить' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Курс сома' });
+    const field = (currency: string) => within(dialog).getByRole('textbox', { name: currency });
+    expect(field('USD')).toHaveValue('87,45');
+    expect(field('EUR')).toHaveValue('');
+    expect(field('RUB')).toHaveValue('');
+    expect(field('KZT')).toHaveValue('0,1727');
+    await user.type(field('EUR'), '101,2');
+    await user.clear(field('KZT'));
+    await user.type(field('KZT'), '0,17271');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    expect(
+      within(dialog).getByText('Число от 0,0001 до 10 000, не больше 4 знаков после запятой'),
+    ).toBeInTheDocument();
+    expect(requests(api, 'PUT /api/settings/business.kgsRates')).toHaveLength(0);
+
+    await user.clear(field('KZT'));
+    await user.type(field('KZT'), '0,1727');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(requests(api, 'PUT /api/settings/business.kgsRates')).toHaveLength(1);
+    });
+    expect(requests(api, 'PUT /api/settings/business.kgsRates')[0]?.body).toEqual({
+      value: { USD: 87.45, EUR: 101.2, KZT: 0.1727 },
+    });
+  });
+
+  it('keeps the dialog open with the reason when the server refuses the value', async () => {
+    const api = signedInAdmin();
+    api.on('PUT', '/settings/search.offersForAi', {
+      status: 400,
+      body: { statusCode: 400, code: 'VALIDATION_FAILED', message: 'Request validation failed' },
+    });
+    const { user } = renderApp('/settings');
+    const row = await waitFor(() => settingRow('Поиск', 'Предложений для AI'));
+
+    await user.click(within(row).getByRole('button', { name: 'Изменить' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Предложений для AI' });
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Сервер не принял значение');
+  });
+
+  it('resets a changed setting to its default', async () => {
+    const api = signedInAdmin();
+    api.on('DELETE', '/settings/search.supplierTimeoutSeconds', {
+      status: 200,
+      body: { setting: view('search.supplierTimeoutSeconds'), changed: true },
+    });
+    const { user } = renderApp('/settings');
+    const row = await waitFor(() => settingRow('Поиск', 'Время на запрос к поставщику'));
+
+    await user.click(within(row).getByRole('button', { name: 'Сбросить' }));
+
+    await waitFor(() => {
+      expect(requests(api, 'DELETE /api/settings/search.supplierTimeoutSeconds')).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(requests(api, 'GET /api/settings').length).toBeGreaterThan(1);
+    });
+  });
+
+  it('shows the history newest first and loads older changes on request', async () => {
+    const api = signedInAdmin();
+    let page = 0;
+    api.on('GET', '/settings/history', () => {
+      page += 1;
+      return { status: 200, body: page === 1 ? FIRST_PAGE : SECOND_PAGE };
+    });
+    const { user } = renderApp('/settings');
+
+    const table = await screen.findByRole('table', { name: 'Журнал изменений' });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      `${formatDateTime(CHANGED_AT)}Время на запрос к поставщикупо умолчанию20 сАнна`,
+      `${formatDateTime(EARLIER)}Курс сомаUSD 86USD 87,45 · KZT 0,1727—`,
+    ]);
+
+    await user.click(screen.getByRole('button', { name: 'Показать ещё' }));
+
+    expect(await within(table).findByText('search.removedLongAgo')).toBeInTheDocument();
+    const urls = vi
+      .mocked(fetch)
+      .mock.calls.map(([input]) => (typeof input === 'string' ? input : ''));
+    expect(urls).toContain(`/api/settings/history?before=${FIRST_PAGE.nextBefore}`);
+    expect(screen.queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
+  });
+
+  it('says when nothing has been changed yet', async () => {
+    signedInAdmin();
+    renderApp('/settings');
+
+    expect(await screen.findByText('Изменений ещё не было.')).toBeInTheDocument();
+  });
+
+  it('offers to retry when the settings cannot be loaded, and shows them once they can', async () => {
+    const api = signedInAdmin();
+    api.on('GET', '/settings', { status: 502, text: '<html>Bad Gateway</html>' });
+    const { user } = renderApp('/settings');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Сервер сейчас не отвечает');
+
+    api.on('GET', '/settings', { status: 200, body: LIST });
+    await user.click(screen.getByRole('button', { name: 'Повторить' }));
+
+    expect(await screen.findByRole('heading', { name: 'Поиск' })).toBeInTheDocument();
+  });
+});

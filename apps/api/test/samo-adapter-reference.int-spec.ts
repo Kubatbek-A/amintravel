@@ -1,7 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Secret } from '../src/config/secret.js';
 import { SAMO_HOTELS_TIMEOUT_MS, SamoAdapter } from '../src/suppliers/samo/samo-adapter.js';
-import { SamoTransport, type SupplierLogger } from '../src/suppliers/samo/samo-transport.js';
+import {
+  SAMO_TRANSPORT_DEFAULTS,
+  SamoTransport,
+  type SupplierLogger,
+} from '../src/suppliers/samo/samo-transport.js';
 import { SupplierError } from '../src/suppliers/supplier-error.js';
 import { FakeSamoServer } from './support/fake-samo-server.js';
 
@@ -283,7 +287,7 @@ describe('SamoAdapter directories of a departure city and a country', () => {
         supplierCode: 'kompas',
         credentials: { baseUrl: fake.baseUrl, token: new Secret(TOKEN) },
         logger: silent,
-        timeoutMs: 100,
+        limits: () => ({ ...SAMO_TRANSPORT_DEFAULTS, timeoutMs: 100 }),
       }),
     );
     fake.reply('SearchTour_HOTELS', { delayMs: 300 });
