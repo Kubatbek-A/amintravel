@@ -61,7 +61,12 @@ describe('loadConfig', () => {
   });
 
   it('ignores variables it does not know and leaves the input untouched', () => {
-    const env = { DATABASE_URL, PORT: '3001', PATH: '/usr/bin', SUPPLIER_1_XMLGATE_TOKEN: 'xml' };
+    const env = {
+      DATABASE_URL,
+      PORT: '3001',
+      PATH: '/usr/bin',
+      SUPPLIER_1_XMLGATE_TOKEN: 'fake-xml',
+    };
 
     const config = loadConfig(env);
 
@@ -72,7 +77,7 @@ describe('loadConfig', () => {
       DATABASE_URL,
       PORT: '3001',
       PATH: '/usr/bin',
-      SUPPLIER_1_XMLGATE_TOKEN: 'xml',
+      SUPPLIER_1_XMLGATE_TOKEN: 'fake-xml',
     });
   });
 
@@ -156,7 +161,7 @@ describe('loadConfig: supplier credentials', () => {
       SUPPLIER_2_BASE_URL: BASE_URL,
       SUPPLIER_2_API_TOKEN: TOKEN,
       SUPPLIER_9_BASE_URL: 'https://10.0.0.5:8443',
-      SUPPLIER_9_API_TOKEN: 'other-token',
+      SUPPLIER_9_API_TOKEN: 'fake-other-token',
     });
 
     expect([...config.suppliers.keys()]).toEqual([2, 9]);
