@@ -138,7 +138,7 @@ describe('cleanup job', () => {
       cron: CLEANUP_CRON,
       timezone: 'UTC',
     });
-    expect(APP_SCHEDULES).toEqual([{ queue: CLEANUP_QUEUE, cron: CLEANUP_CRON }]);
+    expect(APP_SCHEDULES).toContainEqual({ queue: CLEANUP_QUEUE, cron: CLEANUP_CRON });
     const ensured = capture.entries().filter((entry) => entry['msg'] === 'schedules ensured');
     expect(ensured).toHaveLength(1);
   });

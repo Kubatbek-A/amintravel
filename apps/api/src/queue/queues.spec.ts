@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   APP_QUEUES,
+  APP_SCHEDULES,
+  CATALOG_SYNC_ALL_QUEUE,
+  CATALOG_SYNC_CRON,
+  CATALOG_SYNC_QUEUE,
+  catalogSyncQueue,
   CLEANUP_QUEUE,
   DEAD_LETTER_QUEUE,
   defineQueue,
@@ -15,6 +20,8 @@ describe('queue registry', () => {
     expect(new Set(names).size).toBe(names.length);
     expect(names).toContain(DEAD_LETTER_QUEUE);
     expect(names).toContain(CLEANUP_QUEUE);
+    expect(names).toContain(CATALOG_SYNC_QUEUE);
+    expect(names).toContain(CATALOG_SYNC_ALL_QUEUE);
     for (const queue of APP_QUEUES) {
       if (queue.name === DEAD_LETTER_QUEUE) expect(queue.options.deadLetter).toBeUndefined();
       else expect(queue.options.deadLetter).toBe(DEAD_LETTER_QUEUE);
@@ -42,5 +49,23 @@ describe('queue registry', () => {
 
     expect(plain.options).toEqual(QUEUE_DEFAULTS);
     expect(custom.options).toEqual({ ...QUEUE_DEFAULTS, retryLimit: 0 });
+  });
+
+  it('runs one catalog sync per supplier at a time, up to three hours with a heartbeat, retrying slowly', () => {
+    expect(catalogSyncQueue.options).toEqual({
+      ...QUEUE_DEFAULTS,
+      policy: 'exclusive',
+      expireInSeconds: 3 * 60 * 60,
+      heartbeatSeconds: 60,
+      retryDelay: 300,
+    });
+  });
+
+  it('syncs every catalog once a day, at night in Bishkek', () => {
+    expect(APP_SCHEDULES).toContainEqual({
+      queue: CATALOG_SYNC_ALL_QUEUE,
+      cron: CATALOG_SYNC_CRON,
+    });
+    expect(CATALOG_SYNC_CRON).toBe('0 22 * * *');
   });
 });

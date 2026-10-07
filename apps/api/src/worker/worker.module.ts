@@ -1,12 +1,14 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import type { DestinationStream } from 'pino';
+import { CatalogJobs } from '../catalog/catalog-jobs.js';
+import { CatalogModule } from '../catalog/catalog.module.js';
 import type { AppConfig } from '../config/config.js';
 import { ConfigModule } from '../config/config.module.js';
 import { DatabaseModule } from '../db/database.module.js';
 import { loggerModule } from '../logging/logger.js';
 import { QUEUE_POLL_SECONDS } from '../queue/pg-boss.js';
 import { QueueModule } from '../queue/queue.module.js';
-import { cleanupQueue } from '../queue/queues.js';
+import { catalogSyncAllQueue, catalogSyncQueue, cleanupQueue } from '../queue/queues.js';
 import { SuppliersModule } from '../suppliers/suppliers.module.js';
 import { CleanupService } from './cleanup.service.js';
 import { HeartbeatService } from './heartbeat.service.js';
@@ -28,10 +30,14 @@ export interface WorkerModuleOptions {
 }
 
 /** The handlers every worker runs. Later parts add theirs here. */
-function appJobHandlers(cleanup: CleanupService): JobHandler[] {
+function appJobHandlers(cleanup: CleanupService, catalog: CatalogJobs): JobHandler[] {
   return [
     jobHandler(cleanupQueue, async () => {
       await cleanup.run();
+    }),
+    jobHandler(catalogSyncQueue, (job) => catalog.runSync(job)),
+    jobHandler(catalogSyncAllQueue, async () => {
+      await catalog.requestAll();
     }),
   ];
 }
@@ -49,15 +55,16 @@ export class WorkerModule {
         DatabaseModule.forRoot('amin-worker'),
         QueueModule.forRoot('worker'),
         SuppliersModule,
+        CatalogModule,
       ],
       providers: [
         HeartbeatService,
         CleanupService,
         {
           provide: JOB_HANDLERS,
-          inject: [CleanupService],
-          useFactory: (cleanup: CleanupService): JobHandler[] => [
-            ...appJobHandlers(cleanup),
+          inject: [CleanupService, CatalogJobs],
+          useFactory: (cleanup: CleanupService, catalog: CatalogJobs): JobHandler[] => [
+            ...appJobHandlers(cleanup, catalog),
             ...(options.extraJobHandlers ?? []),
           ],
         },
