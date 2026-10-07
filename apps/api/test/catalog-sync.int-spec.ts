@@ -367,11 +367,81 @@ describe('CatalogSync', () => {
 
     const taken = await sync.sync(supplier, adapter);
 
-    expect(taken.held.all).toBe(false);
+    // Taken whole, at once: no departure city or country is held a second time.
+    expect(taken.held).toEqual(NOTHING_HELD);
     expect(await rowCounts()).toMatchObject({
       supplier_countries: [3, 1],
+      supplier_routes: [6, 2],
       supplier_hotels: [60, 20],
     });
+    expect((await supplierRow()).lastSyncError).toBeNull();
+  });
+
+  it('holds back the whole catalog once when the departure cities fall by more than half', async () => {
+    serveSyntheticCatalog(fake, { ...SHAPE, departures: 3 });
+    await sync.sync(supplier, adapter);
+    serveSyntheticCatalog(fake, { ...SHAPE, departures: 1 });
+
+    const held = await sync.sync(supplier, adapter);
+
+    expect(held.held.all).toBe(true);
+    expect(await rowCounts()).toMatchObject({
+      supplier_departures: [3, 3],
+      supplier_routes: [9, 9],
+    });
+    expect((await supplierRow()).lastSyncError).toBe(
+      'kept the whole catalog active: the supplier listed 1 departure cities and 3 countries, last time 3 and 3; the next sync takes it as real if it repeats',
+    );
+
+    const taken = await sync.sync(supplier, adapter);
+
+    expect(taken.held).toEqual(NOTHING_HELD);
+    expect(await rowCounts()).toMatchObject({
+      supplier_departures: [3, 1],
+      supplier_routes: [9, 3],
+      supplier_hotels: [60, 60],
+    });
+  });
+
+  it('holds back again a further collapse right after a held sync', async () => {
+    const shape = { ...SHAPE, countries: 8, hotelsPerCountry: 5 };
+    serveSyntheticCatalog(fake, shape);
+    await sync.sync(supplier, adapter);
+    serveSyntheticCatalog(fake, { ...shape, countries: 3 });
+    expect((await sync.sync(supplier, adapter)).held.all).toBe(true);
+    serveSyntheticCatalog(fake, { ...shape, countries: 1 });
+
+    const again = await sync.sync(supplier, adapter);
+
+    expect(again.held.all).toBe(true);
+    expect(await rowCounts()).toMatchObject({ supplier_countries: [8, 8] });
+
+    const taken = await sync.sync(supplier, adapter);
+
+    expect(taken.held).toEqual(NOTHING_HELD);
+    expect(await rowCounts()).toMatchObject({
+      supplier_countries: [8, 1],
+      supplier_hotels: [40, 5],
+    });
+  });
+
+  it('holds back the whole catalog once when the meal groups vanish', async () => {
+    await sync.sync(supplier, adapter);
+    serveSyntheticCatalog(fake, SHAPE);
+    fake.reply('SearchTour_MEALS', { json: { SearchTour_MEALS: [] } });
+
+    const held = await sync.sync(supplier, adapter);
+
+    expect(held.held.all).toBe(true);
+    expect(await rowCounts()).toMatchObject({ supplier_meals: [3, 3] });
+    expect((await supplierRow()).lastSyncError).toBe(
+      'kept the whole catalog active: the supplier listed no meal groups, last time 3; the next sync takes it as real if it repeats',
+    );
+
+    const taken = await sync.sync(supplier, adapter);
+
+    expect(taken.held).toEqual(NOTHING_HELD);
+    expect(await rowCounts()).toMatchObject({ supplier_meals: [3, 0], supplier_hotels: [60, 60] });
   });
 
   it('leaves out an unreadable hotel, counts it and logs where, not what', async () => {
@@ -565,6 +635,20 @@ describe('CatalogSync', () => {
     });
     const failed = lines.find((line) => line.message === 'catalog sync failed');
     expect(failed?.fields).toMatchObject({ outcome: 'internal', retry: true, err: error });
+  });
+
+  it('rejects with the sync failure when recording it fails too, and logs both', async () => {
+    const store = new CatalogStore(db, pool);
+    const recordError = new Error('database gone');
+    store.recordFailure = () => Promise.reject(recordError);
+    fake.reply('SearchTour_STATES', { status: 503, raw: 'Service Unavailable' });
+
+    const error = await rejection(new CatalogSync(store, logger).sync(supplier, adapter));
+
+    expect(error).toMatchObject({ code: 'unavailable' });
+    expect(
+      lines.find((line) => line.message === 'catalog sync failure not recorded'),
+    ).toMatchObject({ level: 'warn', fields: { supplier: 'test-sync', err: recordError } });
   });
 
   it('leaves the other suppliers alone', async () => {

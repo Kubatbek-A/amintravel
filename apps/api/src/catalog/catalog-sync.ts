@@ -85,16 +85,21 @@ export function isRetryableSyncFailure(error: unknown): boolean {
 }
 
 /**
- * The departure cities or the countries fell to less than half of the last successful sync's:
- * the whole catalog stays active this time (CatalogStore.finish, `holdAll`). The next sync that
- * sees the same takes it as real, since the last success then records the smaller numbers.
+ * The departure cities or the countries fell to less than half of the last successful sync's, or
+ * the meal groups vanished: the whole catalog stays active this time (CatalogStore.finish,
+ * `holdAll`). The last success records the smaller numbers even when it holds, so the next sync
+ * that sees the same takes it as real, while a further collapse is held once more.
  */
 function globalShrink(
   previous: CatalogSyncSummary | undefined,
   departures: number,
   countries: number,
+  meals: number,
 ): string | undefined {
-  if (!previous || previous.held.all) return undefined;
+  if (!previous) return undefined;
+  if (meals === 0 && previous.meals > 0) {
+    return `kept the whole catalog active: the supplier listed no meal groups, last time ${previous.meals}; the next sync takes it as real if it repeats`;
+  }
   if (departures * 2 >= previous.departures && countries * 2 >= previous.countries)
     return undefined;
   return `kept the whole catalog active: the supplier listed ${departures} departure cities and ${countries} countries, last time ${previous.departures} and ${previous.countries}; the next sync takes it as real if it repeats`;
@@ -248,7 +253,6 @@ export class CatalogSync {
     written.countries = await this.store.writeCountries(id, countries);
     written.routes = await this.store.writeRoutes(id, routes);
     signal.throwIfAborted();
-    const holdAll = globalShrink(previous, departures.length, countries.length);
 
     // Every resort and hotel written by this sync: one listed under a second country keeps the
     // first (otherwise each sync would move it back and forth, rewriting it twice).
@@ -319,13 +323,19 @@ export class CatalogSync {
       hotels: seen.hotels.length,
     };
     signal.throwIfAborted();
+    const holdAll = globalShrink(previous, counts.departures, counts.countries, counts.meals);
+    // A sync that held the whole catalog held every group in it: what it saw is taken now, once,
+    // without each departure city and country being held a second time.
+    const heldBefore = previous?.held.all
+      ? { countries: seen.countries, departures: seen.departures }
+      : {
+          countries: previous?.held.countries ?? [],
+          departures: previous?.held.departures ?? [],
+        };
     const { deactivated, summary } = await this.store.finish(id, seen, {
       counts,
       skipped,
-      heldBefore: {
-        countries: previous?.held.countries ?? [],
-        departures: previous?.held.departures ?? [],
-      },
+      heldBefore,
       ...(holdAll === undefined ? {} : { holdAll }),
     });
     if (
