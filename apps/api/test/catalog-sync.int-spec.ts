@@ -1,0 +1,584 @@
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import type pg from 'pg';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { CatalogStore } from '../src/catalog/catalog-store.js';
+import {
+  CATALOG_SYNC_REQUESTS_AT_A_TIME,
+  CatalogSync,
+  CatalogSyncError,
+  type CatalogSyncLogger,
+  type CatalogSyncTarget,
+} from '../src/catalog/catalog-sync.js';
+import { loadConfig } from '../src/config/config.js';
+import { Secret } from '../src/config/secret.js';
+import { createDb, createPool, type Db } from '../src/db/client.js';
+import { supplierHotels, suppliers } from '../src/db/schema.js';
+import { SamoAdapter } from '../src/suppliers/samo/samo-adapter.js';
+import { SamoTransport, type SupplierLogger } from '../src/suppliers/samo/samo-transport.js';
+import { SupplierError } from '../src/suppliers/supplier-error.js';
+import type { TravelSupplier } from '../src/suppliers/travel-supplier.js';
+import { FakeSamoServer } from './support/fake-samo-server.js';
+import {
+  countryIdOf,
+  hotelIdOf,
+  serveSyntheticCatalog,
+  type SyntheticCatalogShape,
+} from './support/samo-catalog.js';
+import { recordStatements, type StatementLog } from './support/statement-counter.js';
+
+const TOKEN = 'fake-samo-token-sync';
+const silent: SupplierLogger = { debug: () => undefined, warn: () => undefined };
+
+/** Two departure cities selling the same three countries: every resort and hotel comes twice. */
+const SHAPE: SyntheticCatalogShape = {
+  departures: 2,
+  countries: 3,
+  resortsPerCountry: 4,
+  hotelsPerCountry: 20,
+  meals: 3,
+};
+const NOTHING_SKIPPED = { resorts: 0, meals: 0, hotels: 0 };
+const NOTHING_HELD = {
+  all: false,
+  countries: [],
+  departures: [],
+  routes: 0,
+  resorts: 0,
+  hotels: 0,
+};
+const CATALOG_TABLES = [
+  'supplier_departures',
+  'supplier_countries',
+  'supplier_routes',
+  'supplier_resorts',
+  'supplier_meals',
+  'supplier_hotels',
+];
+
+interface LogLine {
+  level: string;
+  fields: Record<string, unknown>;
+  message: string;
+}
+
+describe('CatalogSync', () => {
+  const lines: LogLine[] = [];
+  const logger: CatalogSyncLogger = {
+    debug: (fields, message) => lines.push({ level: 'debug', fields, message }),
+    info: (fields, message) => lines.push({ level: 'info', fields, message }),
+    warn: (fields, message) => lines.push({ level: 'warn', fields, message }),
+  };
+  let fake: FakeSamoServer;
+  let adapter: SamoAdapter;
+  let pool: pg.Pool;
+  let db: Db;
+  let log: StatementLog;
+  let sync: CatalogSync;
+  let supplier: CatalogSyncTarget;
+
+  beforeAll(async () => {
+    fake = await FakeSamoServer.start(TOKEN);
+    adapter = new SamoAdapter(
+      new SamoTransport({
+        supplierCode: 'test-sync',
+        credentials: { baseUrl: fake.baseUrl, token: new Secret(TOKEN) },
+        logger: silent,
+      }),
+    );
+    pool = createPool(
+      loadConfig({ DATABASE_URL: inject('databaseUrl') }),
+      'amin-test',
+      () => undefined,
+    );
+    log = recordStatements(pool);
+    db = createDb(pool);
+    sync = new CatalogSync(new CatalogStore(db, pool), logger);
+  });
+
+  beforeEach(async () => {
+    const [row] = await db
+      .insert(suppliers)
+      .values({ code: 'test-sync', name: 'Test Sync', adapter: 'samo', envIndex: 9 })
+      .returning();
+    supplier = { id: row!.id, code: row!.code };
+    serveSyntheticCatalog(fake, SHAPE);
+    log.reset();
+    lines.length = 0;
+  });
+
+  afterEach(async () => {
+    fake.reset();
+    await db.delete(suppliers).where(eq(suppliers.code, 'test-sync'));
+  });
+
+  afterAll(async () => {
+    await fake.close();
+    await pool.end();
+  });
+
+  /** Rows per catalog table of the supplier: [all, active]. */
+  async function rowCounts(): Promise<Record<string, [number, number]>> {
+    const counts: Record<string, [number, number]> = {};
+    for (const table of CATALOG_TABLES) {
+      const [row] = (
+        await db.execute<{ total: string; active: string }>(
+          sql`SELECT count(*) AS total, count(*) FILTER (WHERE active) AS active FROM ${sql.identifier(table)} WHERE supplier_id = ${supplier.id}`,
+        )
+      ).rows;
+      counts[table] = [Number(row!.total), Number(row!.active)];
+    }
+    return counts;
+  }
+
+  /** Every catalog row of the supplier with its transaction stamp: a rewritten row changes it. */
+  async function versions(): Promise<string[]> {
+    const all: string[] = [];
+    for (const table of CATALOG_TABLES) {
+      const result = await db.execute<{ id: string; xmin: string }>(
+        sql`SELECT id, xmin::text AS xmin FROM ${sql.identifier(table)} WHERE supplier_id = ${supplier.id} ORDER BY id`,
+      );
+      all.push(...result.rows.map((row) => `${table} ${row.id} ${row.xmin}`));
+    }
+    return all;
+  }
+
+  const supplierRow = async () =>
+    (await db.select().from(suppliers).where(eq(suppliers.id, supplier.id)))[0]!;
+
+  /** What a call threw (the test fails if it did not throw). */
+  async function rejection(call: Promise<unknown>): Promise<unknown> {
+    const reason: unknown = await call.then(
+      () => {
+        throw new Error('the sync succeeded');
+      },
+      (error: unknown) => error,
+    );
+    return reason;
+  }
+
+  it('reads the whole catalog and writes each entity once, however many routes list it', async () => {
+    const result = await sync.sync(supplier, adapter);
+
+    const counts = { departures: 2, countries: 3, routes: 6, resorts: 12, meals: 3, hotels: 60 };
+    expect(result).toEqual({
+      counts,
+      written: counts,
+      deactivated: { departures: 0, countries: 0, routes: 0, resorts: 0, meals: 0, hotels: 0 },
+      skipped: NOTHING_SKIPPED,
+      held: NOTHING_HELD,
+    });
+    expect(await rowCounts()).toEqual({
+      supplier_departures: [2, 2],
+      supplier_countries: [3, 3],
+      supplier_routes: [6, 6],
+      supplier_resorts: [12, 12],
+      supplier_meals: [3, 3],
+      supplier_hotels: [60, 60],
+    });
+    // One departure list, the countries of each city, then three directories per route.
+    const actions = fake.requests.map((request) => request.action);
+    expect(actions.filter((action) => action === 'SearchTour_TOWNFROMS')).toHaveLength(1);
+    expect(actions.filter((action) => action === 'SearchTour_STATES')).toHaveLength(2);
+    for (const action of ['SearchTour_TOWNS', 'SearchTour_MEALS', 'SearchTour_HOTELS']) {
+      expect(actions.filter((name) => name === action)).toHaveLength(6);
+    }
+    // Hotels: one INSERT per country, each with the country's 20 hotels, not 40.
+    const hotelInserts = log.statements.filter((statement) =>
+      statement.startsWith('insert into "supplier_hotels"'),
+    );
+    expect(hotelInserts).toHaveLength(3);
+    expect(await supplierRow()).toMatchObject({
+      lastSyncOutcome: 'ok',
+      lastSyncError: null,
+      lastSyncCounts: { ...counts, skipped: NOTHING_SKIPPED, held: NOTHING_HELD },
+    });
+  });
+
+  it('keeps the hotel as the supplier described it, under its country and resort', async () => {
+    await sync.sync(supplier, adapter);
+
+    const [row] = await db
+      .select()
+      .from(supplierHotels)
+      .where(
+        and(
+          eq(supplierHotels.supplierId, supplier.id),
+          eq(supplierHotels.externalId, hotelIdOf(countryIdOf(1), 5)),
+        ),
+      );
+    expect(row).toMatchObject({
+      countryExternalId: '101',
+      resortExternalId: '10101',
+      name: 'Hotel 101-5',
+      stars: '****',
+      starKey: '4',
+      starGroupKeys: ['4'],
+      latitude: 36.005,
+      longitude: 30.005,
+      active: true,
+    });
+  });
+
+  it('logs one line per country at debug and the outcome at info', async () => {
+    await sync.sync(supplier, adapter);
+
+    const countries = lines.filter((line) => line.message === 'catalog country synced');
+    expect(countries.map((line) => line.fields)).toEqual([
+      { supplier: 'test-sync', country: '100', departures: 2, resorts: 4, hotels: 20 },
+      { supplier: 'test-sync', country: '101', departures: 2, resorts: 4, hotels: 20 },
+      { supplier: 'test-sync', country: '102', departures: 2, resorts: 4, hotels: 20 },
+    ]);
+    const done = lines.filter((line) => line.message === 'catalog synced');
+    expect(done).toHaveLength(1);
+    expect(done[0]).toMatchObject({ level: 'info', fields: { supplier: 'test-sync' } });
+  });
+
+  it('writes nothing when the same catalog comes again, and still records the success', async () => {
+    await sync.sync(supplier, adapter);
+    const before = await versions();
+    const firstSuccess = (await supplierRow()).lastSyncAt!;
+
+    const result = await sync.sync(supplier, adapter);
+
+    expect(result.written).toEqual({
+      departures: 0,
+      countries: 0,
+      routes: 0,
+      resorts: 0,
+      meals: 0,
+      hotels: 0,
+    });
+    expect(await versions()).toEqual(before);
+    expect((await supplierRow()).lastSyncAt!.getTime()).toBeGreaterThan(firstSuccess.getTime());
+  });
+
+  it('switches off what the supplier no longer lists, and changes what it renamed', async () => {
+    await sync.sync(supplier, adapter);
+    serveSyntheticCatalog(fake, {
+      ...SHAPE,
+      countries: 2,
+      hotelsPerCountry: 15,
+      hotelName: (countryId, index) =>
+        index === 0 ? `Renamed ${countryId}` : `Hotel ${countryId}-${index}`,
+    });
+
+    const result = await sync.sync(supplier, adapter);
+
+    expect(result.deactivated).toEqual({
+      departures: 0,
+      countries: 1,
+      routes: 2,
+      resorts: 4,
+      meals: 0,
+      hotels: 30,
+    });
+    expect(result.written.hotels).toBe(2);
+    expect(await rowCounts()).toMatchObject({
+      supplier_countries: [3, 2],
+      supplier_routes: [6, 4],
+      supplier_resorts: [12, 8],
+      supplier_hotels: [60, 30],
+    });
+  });
+
+  it('holds back one sync the loss of a country that is still sold, then takes it', async () => {
+    const shape = { ...SHAPE, hotelsPerCountry: 30 };
+    serveSyntheticCatalog(fake, shape);
+    await sync.sync(supplier, adapter);
+    // Country 101 is still sold (STATES lists it), but its hotel directory comes back empty.
+    const replies = serveSyntheticCatalog(fake, shape);
+    fake.reply('SearchTour_HOTELS', (params) =>
+      params['STATEINC'] === '101'
+        ? { json: { SearchTour_HOTELS: [] } }
+        : replies['SearchTour_HOTELS']!(params),
+    );
+
+    const held = await sync.sync(supplier, adapter);
+
+    expect(held.held).toEqual({ ...NOTHING_HELD, countries: ['101'], hotels: 30 });
+    expect(held.deactivated.hotels).toBe(0);
+    expect(await rowCounts()).toMatchObject({ supplier_hotels: [90, 90] });
+    expect(await supplierRow()).toMatchObject({
+      lastSyncOutcome: 'ok',
+      lastSyncError:
+        'kept 30 hotels and 0 resorts of countries 101 active: the supplier listed far fewer than before; the next sync takes it as real if it repeats',
+    });
+    expect(lines.find((line) => line.message === 'catalog shrink held')).toMatchObject({
+      level: 'warn',
+      fields: { supplier: 'test-sync', held: held.held },
+    });
+
+    const taken = await sync.sync(supplier, adapter);
+
+    expect(taken.held).toEqual(NOTHING_HELD);
+    expect(taken.deactivated.hotels).toBe(30);
+    expect(await rowCounts()).toMatchObject({ supplier_hotels: [90, 60] });
+    expect((await supplierRow()).lastSyncError).toBeNull();
+  });
+
+  it('holds back one sync the routes of a departure city that suddenly sells nothing', async () => {
+    await sync.sync(supplier, adapter);
+    // City 2 is still listed, but its countries answer "nothing found"; city 1 still sells all
+    // three countries, so the country count does not fall.
+    const replies = serveSyntheticCatalog(fake, SHAPE);
+    fake.reply('SearchTour_STATES', (params) =>
+      params['TOWNFROMINC'] === '2'
+        ? { samoError: 2, message: 'no data' }
+        : replies['SearchTour_STATES']!(params),
+    );
+
+    const held = await sync.sync(supplier, adapter);
+
+    expect(held.held).toEqual({ ...NOTHING_HELD, departures: ['2'], routes: 3 });
+    expect(held.deactivated.routes).toBe(0);
+    expect(await rowCounts()).toMatchObject({ supplier_routes: [6, 6] });
+    expect((await supplierRow()).lastSyncError).toBe(
+      'kept 3 routes of departure cities 2 active: the supplier listed far fewer than before; the next sync takes it as real if it repeats',
+    );
+
+    const taken = await sync.sync(supplier, adapter);
+
+    expect(taken.held).toEqual(NOTHING_HELD);
+    expect(await rowCounts()).toMatchObject({ supplier_routes: [6, 3] });
+  });
+
+  it('holds back the whole catalog once when the countries fall by more than half', async () => {
+    await sync.sync(supplier, adapter);
+    serveSyntheticCatalog(fake, { ...SHAPE, countries: 1 });
+
+    const held = await sync.sync(supplier, adapter);
+
+    expect(held.held.all).toBe(true);
+    expect(held.deactivated).toEqual({
+      departures: 0,
+      countries: 0,
+      routes: 0,
+      resorts: 0,
+      meals: 0,
+      hotels: 0,
+    });
+    expect(await rowCounts()).toMatchObject({
+      supplier_countries: [3, 3],
+      supplier_hotels: [60, 60],
+    });
+    expect((await supplierRow()).lastSyncError).toBe(
+      'kept the whole catalog active: the supplier listed 2 departure cities and 1 countries, last time 2 and 3; the next sync takes it as real if it repeats',
+    );
+
+    const taken = await sync.sync(supplier, adapter);
+
+    expect(taken.held.all).toBe(false);
+    expect(await rowCounts()).toMatchObject({
+      supplier_countries: [3, 1],
+      supplier_hotels: [60, 20],
+    });
+  });
+
+  it('leaves out an unreadable hotel, counts it and logs where, not what', async () => {
+    const replies = serveSyntheticCatalog(fake, SHAPE);
+    fake.reply('SearchTour_HOTELS', (params) => {
+      const reply = replies['SearchTour_HOTELS']!(params);
+      const hotels = (reply.json as { SearchTour_HOTELS: Record<string, unknown>[] })
+        .SearchTour_HOTELS;
+      if (params['STATEINC'] === '100' && params['TOWNFROMINC'] === '1') {
+        hotels[0] = { id: hotels[0]!['id'], name: 'PERSONAL-NAME' };
+      }
+      return reply;
+    });
+
+    const result = await sync.sync(supplier, adapter);
+
+    // The second departure city lists the same hotel whole: it is still written.
+    expect(result.skipped).toEqual({ resorts: 0, meals: 0, hotels: 1 });
+    expect(result.counts.hotels).toBe(60);
+    expect((await supplierRow()).lastSyncCounts?.skipped).toEqual(result.skipped);
+    const skippedLines = lines.filter((line) => line.message === 'catalog rows skipped');
+    expect(skippedLines).toEqual([
+      {
+        level: 'warn',
+        fields: {
+          supplier: 'test-sync',
+          kind: 'hotels',
+          departure: '1',
+          country: '100',
+          skipped: 1,
+          fields: ['[0].townKey'],
+        },
+        message: 'catalog rows skipped',
+      },
+    ]);
+    expect(JSON.stringify(lines)).not.toContain('PERSONAL');
+  });
+
+  it('writes a hotel listed under two countries once per sync, under the first', async () => {
+    const replies = serveSyntheticCatalog(fake, SHAPE);
+    // Country 102 also lists the first hotel of country 100.
+    fake.reply('SearchTour_HOTELS', (params) => {
+      const reply = replies['SearchTour_HOTELS']!(params);
+      if (params['STATEINC'] === '102') {
+        const first = replies['SearchTour_HOTELS']!({ ...params, STATEINC: '100' });
+        (reply.json as { SearchTour_HOTELS: unknown[] }).SearchTour_HOTELS.push(
+          (first.json as { SearchTour_HOTELS: unknown[] }).SearchTour_HOTELS[0],
+        );
+      }
+      return reply;
+    });
+    await sync.sync(supplier, adapter);
+
+    const again = await sync.sync(supplier, adapter);
+
+    expect(again.written.hotels).toBe(0);
+    const [row] = await db
+      .select()
+      .from(supplierHotels)
+      .where(
+        and(
+          eq(supplierHotels.supplierId, supplier.id),
+          eq(supplierHotels.externalId, hotelIdOf('100', 0)),
+        ),
+      );
+    expect(row?.countryExternalId).toBe('100');
+  });
+
+  it('keeps the previous catalog active when a request fails mid-way, and records why', async () => {
+    await sync.sync(supplier, adapter);
+    const succeeded = await supplierRow();
+    // The next sync would drop a country, but the hotels of the second country cannot be read.
+    const replies = serveSyntheticCatalog(fake, { ...SHAPE, countries: 2 });
+    fake.reply('SearchTour_HOTELS', (params) =>
+      params['STATEINC'] === '101'
+        ? { status: 503, raw: 'Service Unavailable' }
+        : replies['SearchTour_HOTELS']!(params),
+    );
+
+    const error = await rejection(sync.sync(supplier, adapter));
+
+    expect(error).toBeInstanceOf(SupplierError);
+    expect(error).toMatchObject({ code: 'unavailable', action: 'SearchTour_HOTELS' });
+    expect(await rowCounts()).toMatchObject({
+      supplier_countries: [3, 3],
+      supplier_routes: [6, 6],
+      supplier_hotels: [60, 60],
+    });
+    const row = await supplierRow();
+    expect(row).toMatchObject({
+      lastSyncAt: succeeded.lastSyncAt,
+      lastSyncCounts: succeeded.lastSyncCounts,
+      lastSyncOutcome: 'unavailable',
+      lastSyncError:
+        'supplier request SearchTour_HOTELS failed: unavailable (HTTP 503; the answer is not JSON)',
+    });
+    expect(row.lastSyncAttemptAt!.getTime()).toBeGreaterThan(succeeded.lastSyncAt!.getTime());
+    const failed = lines.filter((line) => line.message === 'catalog sync failed');
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({
+      level: 'warn',
+      fields: { supplier: 'test-sync', outcome: 'unavailable', retry: true },
+    });
+  });
+
+  it('records a lasting failure as not worth a retry', async () => {
+    fake.reply('SearchTour_STATES', {
+      status: 403,
+      json: { error: 'apiKey provided, but invalid' },
+    });
+
+    const error = await rejection(sync.sync(supplier, adapter));
+
+    expect(error).toMatchObject({ code: 'auth' });
+    expect(await supplierRow()).toMatchObject({ lastSyncOutcome: 'auth', lastSyncAt: null });
+    expect(lines.find((line) => line.message === 'catalog sync failed')?.fields).toMatchObject({
+      outcome: 'auth',
+      retry: false,
+    });
+  });
+
+  it('refuses a catalog without departure cities and keeps the old one', async () => {
+    await sync.sync(supplier, adapter);
+    fake.reply('SearchTour_TOWNFROMS', { json: { SearchTour_TOWNFROMS: [] } });
+
+    const error = await rejection(sync.sync(supplier, adapter));
+
+    expect(error).toBeInstanceOf(CatalogSyncError);
+    // Most likely the operator's maintenance: the queue tries again.
+    expect(error).toMatchObject({ retryable: true });
+    expect(await rowCounts()).toMatchObject({
+      supplier_departures: [2, 2],
+      supplier_hotels: [60, 60],
+    });
+    expect(await supplierRow()).toMatchObject({
+      lastSyncOutcome: 'unknown',
+      lastSyncError: 'the supplier lists no departure cities; the catalog is kept as it was',
+    });
+  });
+
+  it('never has more requests under way than the supplier allows', async () => {
+    fake.reply('SearchTour_HOTELS', { delayMs: 30, json: { SearchTour_HOTELS: [] } });
+
+    await sync.sync(supplier, adapter);
+
+    expect(fake.maxInFlight).toBeLessThanOrEqual(CATALOG_SYNC_REQUESTS_AT_A_TIME);
+    expect(fake.maxInFlight).toBe(CATALOG_SYNC_REQUESTS_AT_A_TIME);
+  });
+
+  it('stops when its signal aborts, records the interruption and switches nothing off', async () => {
+    await sync.sync(supplier, adapter);
+    serveSyntheticCatalog(fake, { ...SHAPE, countries: 1 });
+    fake.reply('SearchTour_HOTELS', { delayMs: 2_000 });
+    const controller = new AbortController();
+    const reason = new Error('job expired');
+    setTimeout(() => controller.abort(reason), 100);
+    const started = performance.now();
+
+    const error = await rejection(sync.sync(supplier, adapter, controller.signal));
+
+    expect(error).toBe(reason);
+    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(await rowCounts()).toMatchObject({
+      supplier_countries: [3, 3],
+      supplier_hotels: [60, 60],
+    });
+    expect(await supplierRow()).toMatchObject({
+      lastSyncOutcome: 'interrupted',
+      lastSyncError: 'the sync was stopped before it finished',
+    });
+  });
+
+  it('records our own failure without its text, and logs it whole', async () => {
+    const bug = new TypeError('a bug with PRIVATE details');
+    const failing: TravelSupplier = {
+      capabilities: adapter.capabilities,
+      listDepartures: (options) => adapter.listDepartures(options),
+      listCountries: (departure, options) => adapter.listCountries(departure, options),
+      listResorts: (departure, country, options) =>
+        adapter.listResorts(departure, country, options),
+      listMeals: (departure, country, options) => adapter.listMeals(departure, country, options),
+      listHotels: () => Promise.reject(bug),
+    };
+
+    const error = await rejection(sync.sync(supplier, failing));
+
+    expect(error).toBe(bug);
+    expect(await supplierRow()).toMatchObject({
+      lastSyncOutcome: 'internal',
+      lastSyncError: 'internal error; the worker log has the details',
+    });
+    const failed = lines.find((line) => line.message === 'catalog sync failed');
+    expect(failed?.fields).toMatchObject({ outcome: 'internal', retry: true, err: error });
+  });
+
+  it('leaves the other suppliers alone', async () => {
+    const kompas = (
+      await db
+        .select()
+        .from(suppliers)
+        .where(inArray(suppliers.code, ['kompas']))
+    )[0]!;
+
+    await sync.sync(supplier, adapter);
+
+    expect((await db.select().from(suppliers).where(eq(suppliers.id, kompas.id)))[0]).toEqual(
+      kompas,
+    );
+  });
+});
