@@ -12,6 +12,7 @@ import { AllExceptionsFilter } from './http/all-exceptions.filter.js';
 import { loggerModule } from './logging/logger.js';
 import { ManagersModule } from './managers/managers.module.js';
 import { QueueModule } from './queue/queue.module.js';
+import { SettingsModule } from './settings/settings.module.js';
 import { SuppliersModule } from './suppliers/suppliers.module.js';
 
 export interface WebModuleOptions {
@@ -31,6 +32,7 @@ export class WebModule {
         // QueueModule must stay after DatabaseModule, so it shuts down before the pool closes.
         DatabaseModule.forRoot('amin-web'),
         QueueModule.forRoot('web'),
+        SettingsModule,
         AuthModule,
         ManagersModule,
         SuppliersModule,
