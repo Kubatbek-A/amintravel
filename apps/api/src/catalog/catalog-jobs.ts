@@ -4,6 +4,7 @@ import type { Job } from 'pg-boss';
 import { QueueService } from '../queue/queue.module.js';
 import { type CatalogSyncJob, catalogSyncQueue } from '../queue/queues.js';
 import { TerminalJobError } from '../queue/terminal-job-error.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import { CatalogSync, isRetryableSyncFailure } from './catalog-sync.js';
 
@@ -27,6 +28,7 @@ export class CatalogJobs {
     private readonly queue: QueueService,
     private readonly suppliers: SuppliersService,
     private readonly sync: CatalogSync,
+    private readonly settings: SettingsService,
     @InjectPinoLogger(CatalogJobs.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -61,7 +63,8 @@ export class CatalogJobs {
    * token, a request or an answer we get wrong, a constraint, data or schema error of our
    * database, a TypeError of our code) goes to the dead-letter queue at once (TerminalJobError):
    * retrying would only spend the supplier's requests, and an administrator has to act. Either
-   * way the failure is recorded on the supplier first.
+   * way the failure is recorded on the supplier first. The sync keeps as many requests under way
+   * as the supplier's transport allows (`search.supplierConcurrency`, read when the sync starts).
    */
   async runSync(job: Job<CatalogSyncJob>): Promise<void> {
     const supplier = await this.suppliers.findById(job.data.supplierId);
@@ -87,8 +90,9 @@ export class CatalogJobs {
       );
       return;
     }
+    const requestsAtATime = await this.settings.get('search.supplierConcurrency');
     try {
-      await this.sync.sync(supplier, adapter, job.signal);
+      await this.sync.sync(supplier, adapter, job.signal, requestsAtATime);
     } catch (error) {
       if (job.signal.aborted || isRetryableSyncFailure(error) || !(error instanceof Error)) {
         throw error;

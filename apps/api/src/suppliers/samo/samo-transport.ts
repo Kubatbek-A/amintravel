@@ -13,13 +13,24 @@ import {
   samoReportKind,
 } from './samo-errors.js';
 
+/** The limits of one call to a supplier. */
+export interface SamoTransportLimits {
+  /** Time for the call, waiting for a free slot included. */
+  timeoutMs: number;
+  /** Requests to this supplier at a time, per process. */
+  maxConcurrency: number;
+  /** Longest answer read, in bytes; a longer one is cut off and fails. */
+  maxResponseBytes: number;
+}
+
 /**
- * Starting values (stage 2 plan, sections 7–8): a reference answer or a page of prices comes well
- * within 15 s; two requests at a time is the conservative share of a supplier whose limits are not
- * published; a whole directory's hotels (`SearchTour_HOTELS`, no paging) can run to megabytes, so
- * the cap is generous and only stops a runaway answer. Part 3 makes them settings.
+ * Starting values (stage 2 plan, sections 7–8), and the defaults of the «Поиск» settings that
+ * replace them in the application (SuppliersService): a reference answer or a page of prices comes
+ * well within 15 s; two requests at a time is the conservative share of a supplier whose limits
+ * are not published; a whole directory's hotels (`SearchTour_HOTELS`, no paging) can run to
+ * megabytes, so the cap is generous and only stops a runaway answer.
  */
-export const SAMO_TRANSPORT_DEFAULTS = Object.freeze({
+export const SAMO_TRANSPORT_DEFAULTS: Readonly<SamoTransportLimits> = Object.freeze({
   timeoutMs: 15_000,
   maxConcurrency: 2,
   maxResponseBytes: 32 * 1024 * 1024,
@@ -36,12 +47,13 @@ export interface SamoTransportOptions {
   supplierCode: string;
   credentials: SupplierCredentials;
   logger: SupplierLogger;
-  /** Time for one call, waiting for a free slot included. */
-  timeoutMs?: number;
-  /** Requests to this supplier at a time, per process. */
-  maxConcurrency?: number;
-  /** Longest answer read, in bytes; a longer one is cut off and fails. */
-  maxResponseBytes?: number;
+  /**
+   * The limits, asked for at the start of every call, so a changed setting applies to the next
+   * call without a new transport; SAMO_TRANSPORT_DEFAULTS when omitted. A caller whose signal
+   * aborts stops waiting for them at once. A lower number of requests
+   * at a time stops none that run, only what would start.
+   */
+  limits?: () => SamoTransportLimits | Promise<SamoTransportLimits>;
 }
 
 /** Method parameters; values are sent as given, so dates and flags arrive already encoded. */
@@ -90,19 +102,14 @@ export class SamoTransport {
   readonly supplierCode: string;
   readonly #credentials: SupplierCredentials;
   readonly #logger: SupplierLogger;
-  readonly #timeoutMs: number;
-  readonly #maxResponseBytes: number;
-  readonly #limit: ConcurrencyLimit;
+  readonly #limits: () => SamoTransportLimits | Promise<SamoTransportLimits>;
+  readonly #limit = new ConcurrencyLimit(SAMO_TRANSPORT_DEFAULTS.maxConcurrency);
 
   constructor(options: SamoTransportOptions) {
     this.supplierCode = options.supplierCode;
     this.#credentials = options.credentials;
     this.#logger = options.logger;
-    this.#timeoutMs = options.timeoutMs ?? SAMO_TRANSPORT_DEFAULTS.timeoutMs;
-    this.#maxResponseBytes = options.maxResponseBytes ?? SAMO_TRANSPORT_DEFAULTS.maxResponseBytes;
-    this.#limit = new ConcurrencyLimit(
-      options.maxConcurrency ?? SAMO_TRANSPORT_DEFAULTS.maxConcurrency,
-    );
+    this.#limits = options.limits ?? (() => SAMO_TRANSPORT_DEFAULTS);
   }
 
   /**
@@ -116,10 +123,8 @@ export class SamoTransport {
     options: SamoCallOptions = {},
   ): Promise<z.output<S>> {
     const started = performance.now();
-    // Started before the wait for a slot: waiting counts against the time limit.
-    const timeoutMs = options.timeoutMs ?? this.#timeoutMs;
-    const deadline = AbortSignal.timeout(timeoutMs);
-    const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+    let timeoutMs: number | undefined;
+    let deadline: AbortSignal | undefined;
     const fields = () => ({
       supplier: this.supplierCode,
       action,
@@ -128,9 +133,18 @@ export class SamoTransport {
       durationMs: Math.round(performance.now() - started),
     });
     try {
+      const limits = await untilAborted(Promise.resolve(this.#limits()), options.signal);
+      timeoutMs = options.timeoutMs ?? limits.timeoutMs;
+      // Started before the wait for a slot: waiting counts against the time limit.
+      deadline = AbortSignal.timeout(timeoutMs);
+      const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
       // Built (and its parameter names checked) before the wait: a bad name fails at once.
       const url = this.#url(action, params);
-      const value = await this.#limit.run(() => this.#request(url, action, signal), signal);
+      this.#limit.setMax(limits.maxConcurrency);
+      const value = await this.#limit.run(
+        () => this.#request(url, action, signal, limits.maxResponseBytes),
+        signal,
+      );
       const parsed = schema.safeParse(value);
       if (!parsed.success) throw this.#unexpected(action, parsed.error);
       this.#logger.debug({ ...fields(), outcome: 'ok' }, 'supplier request');
@@ -143,7 +157,7 @@ export class SamoTransport {
       const failure = this.#toSupplierError(
         action,
         error,
-        deadline.aborted ? timeoutMs : undefined,
+        deadline?.aborted ? timeoutMs : undefined,
       );
       this.#logger.warn(
         {
@@ -160,7 +174,12 @@ export class SamoTransport {
     }
   }
 
-  async #request(url: string, action: string, signal: AbortSignal): Promise<unknown> {
+  async #request(
+    url: string,
+    action: string,
+    signal: AbortSignal,
+    maxResponseBytes: number,
+  ): Promise<unknown> {
     const response = await fetch(url, {
       headers: { accept: 'application/json' },
       // A redirect would carry the token to wherever it points: it is a failure instead.
@@ -176,7 +195,7 @@ export class SamoTransport {
         detail: 'the supplier redirects the request; check its base URL',
       });
     }
-    const text = await this.#readText(action, response);
+    const text = await this.#readText(action, response, maxResponseBytes);
     let body: unknown;
     try {
       body = JSON.parse(text);
@@ -241,15 +260,15 @@ export class SamoTransport {
    * arrives, so the bytes are not held next to the text; bytes that are not UTF-8 fail rather than
    * turn into `�` in the catalog.
    */
-  async #readText(action: string, response: Response): Promise<string> {
+  async #readText(action: string, response: Response, maxBytes: number): Promise<string> {
     const tooLarge = () =>
       this.#fail(action, {
         code: 'unknown',
         httpStatus: response.status,
-        detail: `the answer is larger than ${this.#maxResponseBytes} bytes`,
+        detail: `the answer is larger than ${maxBytes} bytes`,
       });
     const declared = Number(response.headers.get('content-length'));
-    if (Number.isFinite(declared) && declared > this.#maxResponseBytes) {
+    if (Number.isFinite(declared) && declared > maxBytes) {
       await response.body?.cancel();
       throw tooLarge();
     }
@@ -264,7 +283,7 @@ export class SamoTransport {
         const { done, value } = (await reader.read()) as ReadableStreamReadResult<Uint8Array>;
         if (done) break;
         received += value.byteLength;
-        if (received > this.#maxResponseBytes) {
+        if (received > maxBytes) {
           await reader.cancel();
           throw tooLarge();
         }
@@ -334,6 +353,20 @@ export class SamoTransport {
       detail: code === undefined ? 'network failure' : `network failure ${code}`,
     });
   }
+}
+
+/**
+ * `promise`, or a rejection with the signal's reason as soon as `signal` aborts: a caller who gives
+ * up does not wait for the limits (a settings read) either.
+ */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason as Error);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(signal.reason as Error);
+    signal.addEventListener('abort', onAbort, { once: true });
+    void promise.finally(() => signal.removeEventListener('abort', onAbort)).then(resolve, reject);
+  });
 }
 
 /** A body that is not JSON: a proxy's error page (5xx) or something we cannot read at all. */

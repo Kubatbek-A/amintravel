@@ -15,10 +15,11 @@ import type {
 import { type CatalogDeactivated, type CatalogRoute, CatalogStore } from './catalog-store.js';
 
 /**
- * Requests a sync has under way at once: the supplier transport's own limit. The transport would
- * hold any request beyond it in its queue, and the wait there counts against the request's time
- * limit, so a sync that handed it all of a country's requests at once would time out the last of
- * them on a large catalog. Part 3 makes both limits one setting.
+ * Requests a sync has under way at once unless its caller says otherwise: the supplier transport's
+ * own default limit. The transport would hold any request beyond its limit in its queue, and the
+ * wait there counts against the request's time limit, so a sync that handed it all of a country's
+ * requests at once would time out the last of them on a large catalog. CatalogJobs passes the
+ * setting the transport reads (`search.supplierConcurrency`), so both follow it.
  */
 export const CATALOG_SYNC_REQUESTS_AT_A_TIME = SAMO_TRANSPORT_DEFAULTS.maxConcurrency;
 
@@ -152,18 +153,20 @@ export class CatalogSync {
 
   /**
    * Syncs the supplier's catalog through its adapter, recording the attempt and its outcome on
-   * the supplier. Rejects with the failure, after recording it; with `signal` aborted, with the
-   * signal's reason (outcome `interrupted`).
+   * the supplier, with at most `requestsAtATime` requests under way (read once, at the start).
+   * Rejects with the failure, after recording it; with `signal` aborted, with the signal's reason
+   * (outcome `interrupted`).
    */
   async sync(
     supplier: CatalogSyncTarget,
     adapter: TravelSupplier,
     signal?: AbortSignal,
+    requestsAtATime = CATALOG_SYNC_REQUESTS_AT_A_TIME,
   ): Promise<CatalogSyncResult> {
     const started = performance.now();
     await this.store.startAttempt(supplier.id);
     try {
-      const result = await this.#sync(supplier, adapter, signal);
+      const result = await this.#sync(supplier, adapter, signal, requestsAtATime);
       this.logger.info(
         { supplier: supplier.code, ...result, ms: Math.round(performance.now() - started) },
         'catalog synced',
@@ -198,12 +201,13 @@ export class CatalogSync {
     supplier: CatalogSyncTarget,
     adapter: TravelSupplier,
     outer: AbortSignal | undefined,
+    requestsAtATime: number,
   ): Promise<CatalogSyncResult> {
     // Cancels the requests still running when one of their siblings fails.
     const siblings = new AbortController();
     const signal = outer ? AbortSignal.any([outer, siblings.signal]) : siblings.signal;
     const options: SupplierCallOptions = { signal };
-    const limit = new ConcurrencyLimit(CATALOG_SYNC_REQUESTS_AT_A_TIME);
+    const limit = new ConcurrencyLimit(requestsAtATime);
     /** A request that starts only when one of the sync's slots is free. */
     const call = <T>(request: () => Promise<T>): Promise<T> => limit.run(request, signal);
     const together = async <T>(calls: Promise<T>[]): Promise<T[]> => {
