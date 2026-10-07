@@ -1,9 +1,12 @@
+import type { SearchQuery, SearchSupplierStatus } from '@amin/contracts';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  date,
   doublePrecision,
   index,
+  integer,
   jsonb,
   numeric,
   pgTable,
@@ -431,6 +434,136 @@ export const settingsHistory = pgTable('settings_history', {
   createdAt: createdAt(),
 });
 
+/*
+ * Sales (spec, section 4 «Продажа»): every search and every offer it found. An offer is a snapshot
+ * of what a supplier answered at that moment — what the manager or the AI showed the customer — and
+ * is never updated; a price is never kept as reference data anywhere else. Both are removed 30 days
+ * after the search (the cleanup job), except, from stage 4 on, the offers a lead refers to.
+ */
+
+/**
+ * One search: the request as the server read it, what each supplier did, and whether the
+ * results are partial. A search whose request was a name no
+ * supplier knows is not stored: nobody was asked.
+ */
+export const searches = pgTable(
+  'searches',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    /** Who searched in the admin panel; empty for a search of the AI (stage 4 adds its conversation). */
+    managerId: uuid('manager_id').references(() => managers.id, { onDelete: 'set null' }),
+    query: jsonb('query').$type<SearchQuery>().notNull(),
+    /**
+     * SHA-256 of the normalized request (hex): the cache finds an earlier search of the same request
+     * by it (search/search-plan.ts, `queryHash`).
+     */
+    queryHash: text('query_hash').notNull(),
+    /** A supplier did not answer in full (spec, section 11); such results are never reused. */
+    partial: boolean('partial').notNull(),
+    /** Offers stored with the search. */
+    resultCount: integer('result_count').notNull(),
+    /** What each supplier did: the `suppliers` of the API's answer. */
+    supplierResults: jsonb('supplier_results').$type<SearchSupplierStatus[]>().notNull(),
+    /** From the request to the stored results. */
+    durationMs: integer('duration_ms').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // The cache: the latest search of a request.
+    index('searches_query_hash_created_at_idx').on(t.queryHash, t.createdAt),
+    // The cleanup: the oldest searches first.
+    index('searches_created_at_idx').on(t.createdAt),
+    check('searches_result_count_check', sql`${t.resultCount} >= 0`),
+  ],
+);
+
+/**
+ * Places left, as the search reads them: `OFFER_AVAILABILITY` of @amin/contracts (a test checks
+ * that the two lists agree).
+ */
+export const OFFER_AVAILABILITY_VALUES = ['yes', 'few', 'request', 'no', 'unknown'] as const;
+/** The same list as SQL, for the CHECK constraints of the columns: `('yes', 'few', …)`. */
+const OFFER_AVAILABILITY_SQL = sql.raw(
+  `(${OFFER_AVAILABILITY_VALUES.map((value) => `'${value}'`).join(', ')})`,
+);
+
+/**
+ * An offer a search found, in the common model, in the order of the results (`rank`, from 1:
+ * cheapest first). Everything a recheck needs to ask the supplier again is in `request`, in the
+ * adapter's own form; `raw` keeps what else the supplier said of the offer that we may show later
+ * (tour, placement, return date, special offer).
+ */
+export const offers = pgTable(
+  'offers',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    searchId: uuid('search_id')
+      .notNull()
+      .references(() => searches.id, { onDelete: 'cascade' }),
+    rank: integer('rank').notNull(),
+    // No cascade: suppliers are never deleted, and an offer a lead refers to must not vanish.
+    supplierId: uuid('supplier_id')
+      .notNull()
+      .references(() => suppliers.id),
+    /** The supplier's id of the offer (SAMO: the `id` of a price, `0x…`). */
+    externalOfferId: text('external_offer_id').notNull(),
+    request: jsonb('request').$type<Record<string, unknown>>().notNull(),
+    hotelExternalId: text('hotel_external_id').notNull(),
+    hotelName: text('hotel_name').notNull(),
+    resortExternalId: text('resort_external_id').notNull(),
+    resortName: text('resort_name').notNull(),
+    /** 1 to 5, read from `category`; empty when it has no number. */
+    stars: smallint('stars'),
+    /** The category as the supplier writes it (`*****`, `HV-1`). */
+    category: text('category'),
+    room: text('room').notNull(),
+    meal: text('meal').notNull(),
+    checkIn: date('check_in', { mode: 'string' }).notNull(),
+    nights: smallint('nights').notNull(),
+    adults: smallint('adults').notNull(),
+    childrenAges: smallint('children_ages')
+      .array()
+      .notNull()
+      .default(sql`'{}'::smallint[]`),
+    /** The supplier's price for the whole party, in `currency`. */
+    price: numeric('price', { precision: 12, scale: 2, mode: 'number' }).notNull(),
+    currency: text('currency').notNull(),
+    /** `price` in som by `fx_rate`, for reference; both empty when the currency had no rate. */
+    priceKgs: numeric('price_kgs', { precision: 14, scale: 2, mode: 'number' }),
+    /** Som per unit of `currency` from the settings at the time of the search. */
+    fxRate: numeric('fx_rate', { precision: 12, scale: 4, mode: 'number' }),
+    hotelAvailability: text('hotel_availability', {
+      enum: ['yes', 'few', 'request', 'no', 'unknown'],
+    }).notNull(),
+    flightThere: text('flight_there', {
+      enum: ['yes', 'few', 'request', 'no', 'unknown'],
+    }).notNull(),
+    flightBack: text('flight_back', { enum: ['yes', 'few', 'request', 'no', 'unknown'] }).notNull(),
+    /** Confirmed at once on booking; empty when the supplier did not say. */
+    instantConfirmation: boolean('instant_confirmation'),
+    raw: jsonb('raw').$type<Record<string, unknown>>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // A page of the results; also "the offers of a search" for the cleanup (leading column).
+    uniqueIndex('offers_search_id_rank_key').on(t.searchId, t.rank),
+    check('offers_rank_check', sql`${t.rank} >= 1`),
+    check('offers_stars_check', sql`${t.stars} between 1 and 5`),
+    check('offers_price_check', sql`${t.price} >= 0`),
+    check('offers_kgs_check', sql`(${t.priceKgs} is null) = (${t.fxRate} is null)`),
+    check(
+      'offers_hotel_availability_check',
+      sql`${t.hotelAvailability} in ${OFFER_AVAILABILITY_SQL}`,
+    ),
+    check('offers_flight_there_check', sql`${t.flightThere} in ${OFFER_AVAILABILITY_SQL}`),
+    check('offers_flight_back_check', sql`${t.flightBack} in ${OFFER_AVAILABILITY_SQL}`),
+  ],
+);
+
 export type Manager = typeof managers.$inferSelect;
 export type NewManager = typeof managers.$inferInsert;
 export type ManagerSession = typeof managerSessions.$inferSelect;
@@ -443,3 +576,7 @@ export type SupplierRouteRow = typeof supplierRoutes.$inferSelect;
 export type SupplierResortRow = typeof supplierResorts.$inferSelect;
 export type SupplierMealRow = typeof supplierMeals.$inferSelect;
 export type SupplierHotelRow = typeof supplierHotels.$inferSelect;
+export type Search = typeof searches.$inferSelect;
+export type NewSearch = typeof searches.$inferInsert;
+export type Offer = typeof offers.$inferSelect;
+export type NewOffer = typeof offers.$inferInsert;
