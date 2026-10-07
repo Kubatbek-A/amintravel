@@ -13,6 +13,7 @@ import { HomePage } from './pages/home-page.js';
 import { LoginPage } from './pages/login-page.js';
 import { ManagersPage } from './pages/managers-page.js';
 import { NotFoundPage } from './pages/not-found-page.js';
+import { SettingsPage } from './pages/settings-page.js';
 import { useCurrentManager } from './auth/session.js';
 import { theme } from './theme.js';
 
@@ -56,6 +57,14 @@ export function AppRoutes() {
           element={
             <RequireRole role="admin">
               <ManagersPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="settings"
+          element={
+            <RequireRole role="admin">
+              <SettingsPage />
             </RequireRole>
           }
         />

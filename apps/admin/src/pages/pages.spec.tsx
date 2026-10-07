@@ -17,7 +17,7 @@ describe('admin panel pages', () => {
       const api = mockFetch();
       api.on('GET', '/auth/me', UNAUTHORIZED);
       api.on('POST', '/auth/login', { status: 200, body: { manager: MANAGER } });
-      const { user } = renderApp('/settings?tab=ai');
+      const { user } = renderApp('/no-such-page?tab=ai');
 
       await user.type(await screen.findByLabelText('Почта', { exact: false }), MANAGER.email);
       await user.type(screen.getByLabelText('Пароль', { exact: false }), PASSWORD);
@@ -403,7 +403,7 @@ describe('admin panel pages', () => {
       const api = mockFetch();
       api.on('GET', '/auth/me', { status: 200, body: MANAGER });
       api.on('POST', '/auth/login', { status: 200, body: { manager: MANAGER } });
-      const { queryClient, user } = renderApp('/settings');
+      const { queryClient, user } = renderApp('/no-such-page');
       expect(
         await screen.findByRole('heading', { name: 'Такой страницы нет' }),
       ).toBeInTheDocument();
@@ -454,7 +454,7 @@ describe('admin panel pages', () => {
         signedIn = true;
         return { status: 200, body: { manager: MANAGER } };
       });
-      const { user } = renderApp('/settings');
+      const { user } = renderApp('/no-such-page');
 
       await user.click(await screen.findByRole('button', { name: 'Выйти' }));
       await user.type(await screen.findByLabelText('Почта', { exact: false }), MANAGER.email);

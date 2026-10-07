@@ -18,7 +18,10 @@ export function AppLayout() {
   const items = [
     { to: '/', label: t('layout.home'), end: true },
     ...(me.data?.role === 'admin'
-      ? [{ to: '/managers', label: t('layout.managers'), end: false }]
+      ? [
+          { to: '/managers', label: t('layout.managers'), end: false },
+          { to: '/settings', label: t('layout.settings'), end: false },
+        ]
       : []),
     { to: '/change-password', label: t('layout.changePassword'), end: false },
   ];
