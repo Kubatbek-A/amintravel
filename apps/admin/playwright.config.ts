@@ -17,5 +17,8 @@ export default defineConfig({
     channel: 'chrome',
     headless: true,
     locale: 'ru-RU',
+    // The local production stack (deploy/compose.yaml on localhost) serves Caddy's own test
+    // certificate; only that check sets this. Never for a real domain.
+    ignoreHTTPSErrors: process.env.E2E_IGNORE_HTTPS_ERRORS === '1',
   },
 });
