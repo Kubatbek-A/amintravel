@@ -35,6 +35,7 @@ describe('database module', () => {
       'login_attempts',
       'manager_sessions',
       'managers',
+      'suppliers',
     ]);
   });
 

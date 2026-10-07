@@ -58,7 +58,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 4 });
+    expect(result).toEqual({ applied: 6 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -67,13 +67,22 @@ describe('runMigrations', () => {
       'login_attempts',
       'manager_sessions',
       'managers',
+      'suppliers',
     ]);
     const triggers = await query<{ tgname: string }>(
       url,
-      "SELECT tgname FROM pg_trigger WHERE tgname = 'managers_set_updated_at'",
+      "SELECT tgname FROM pg_trigger WHERE tgname LIKE '%_set_updated_at' ORDER BY tgname",
     );
-    expect(triggers).toHaveLength(1);
-    expect(await appliedRows(url)).toEqual([{ count: '4' }]);
+    expect(triggers.map((row) => row.tgname)).toEqual([
+      'managers_set_updated_at',
+      'suppliers_set_updated_at',
+    ]);
+    const seeded = await query<{ code: string }>(
+      url,
+      'SELECT code FROM suppliers ORDER BY env_index',
+    );
+    expect(seeded.map((row) => row.code)).toEqual(['kompas', 'crystalbay']);
+    expect(await appliedRows(url)).toEqual([{ count: '6' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -119,6 +128,7 @@ describe('runMigrations', () => {
     await query(url, 'DROP TRIGGER managers_set_updated_at ON managers');
     await query(url, 'DROP TABLE login_attempts');
     await query(url, 'DROP SCHEMA pgboss CASCADE');
+    await query(url, 'DROP TABLE suppliers');
     const holder = new pg.Client({ connectionString: url });
     await holder.connect();
     try {
@@ -203,7 +213,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '4' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '6' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -234,7 +244,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 4 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '4' }]);
+    expect(results).toEqual([{ applied: 6 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '6' }]);
   });
 });

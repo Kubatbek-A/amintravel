@@ -3,7 +3,9 @@ import {
   boolean,
   check,
   index,
+  numeric,
   pgTable,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -99,8 +101,45 @@ export const loginAttempts = pgTable(
   ],
 );
 
+/** Adapters the code has. A new one is new code plus a migration that widens the CHECK below. */
+export const SUPPLIER_ADAPTERS = ['samo'] as const;
+export type SupplierAdapter = (typeof SUPPLIER_ADAPTERS)[number];
+
+/**
+ * The suppliers we sell from. Rows come from migrations, not from the admin panel: a supplier is
+ * adapter code plus a row. Neither its address nor its token is stored here: both live in the
+ * environment under `SUPPLIER_<env_index>_*`, so a write to this table can never send the token
+ * to another server. What an adapter can do is declared by its code, not stored either.
+ */
+export const suppliers = pgTable(
+  'suppliers',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    /** Stable machine name (`kompas`): log lines and settings refer to the supplier by it. */
+    code: text('code').notNull().unique('suppliers_code_key'),
+    name: text('name').notNull(),
+    adapter: text('adapter', { enum: SUPPLIER_ADAPTERS }).notNull(),
+    /** `N` of `SUPPLIER_<N>_BASE_URL` and `SUPPLIER_<N>_API_TOKEN`, 1 to 9 (config.ts). */
+    envIndex: smallint('env_index').notNull().unique('suppliers_env_index_key'),
+    /** Switched off by an administrator: kept in the catalog, left out of searches. */
+    enabled: boolean('enabled').notNull().default(true),
+    /** Our commission on this supplier's prices, percent; unset until an administrator sets it. */
+    commissionPercent: numeric('commission_percent', { precision: 5, scale: 2 }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check('suppliers_adapter_check', sql`${t.adapter} in ('samo')`),
+    check('suppliers_env_index_check', sql`${t.envIndex} between 1 and 9`),
+    check('suppliers_commission_percent_check', sql`${t.commissionPercent} between 0 and 100`),
+  ],
+);
+
 export type Manager = typeof managers.$inferSelect;
 export type NewManager = typeof managers.$inferInsert;
 export type ManagerSession = typeof managerSessions.$inferSelect;
 export type NewManagerSession = typeof managerSessions.$inferInsert;
 export type LoginAttempt = typeof loginAttempts.$inferSelect;
+export type Supplier = typeof suppliers.$inferSelect;
