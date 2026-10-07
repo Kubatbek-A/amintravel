@@ -8,13 +8,11 @@ import { InjectDb } from '../db/database.module.js';
 import { type Supplier, type SupplierAdapter, suppliers } from '../db/schema.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { SamoAdapter } from './samo/samo-adapter.js';
-import { SamoTransport, type SamoTransportLimits } from './samo/samo-transport.js';
+import { MEBIBYTE, SamoTransport, type SamoTransportLimits } from './samo/samo-transport.js';
 import type { TravelSupplier } from './travel-supplier.js';
 
 /** Log context of the supplier clients' lines (one per request). */
 export const SUPPLIER_CLIENT_LOG_CONTEXT = 'SupplierClient';
-
-const MEBIBYTE = 1024 * 1024;
 
 /**
  * The limits of a supplier's requests from the «Поиск» settings, as the transport takes them; each

@@ -16,6 +16,14 @@ describe('supplierLimits', () => {
     expect(await supplierLimits(settingsWith({}))).toEqual(SAMO_TRANSPORT_DEFAULTS);
   });
 
+  it('starts the transport from the registry defaults of the settings', () => {
+    expect(SAMO_TRANSPORT_DEFAULTS).toEqual({
+      timeoutMs: SETTINGS['search.supplierTimeoutSeconds'].default * 1_000,
+      maxConcurrency: SETTINGS['search.supplierConcurrency'].default,
+      maxResponseBytes: SETTINGS['search.supplierMaxResponseMebibytes'].default * 1_048_576,
+    });
+  });
+
   it('turns the settings into the units of the transport', async () => {
     const limits = await supplierLimits(
       settingsWith({

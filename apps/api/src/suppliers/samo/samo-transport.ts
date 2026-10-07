@@ -1,4 +1,5 @@
 import type { ReadableStreamReadResult } from 'node:stream/web';
+import { SETTINGS } from '@amin/contracts';
 import type * as z from 'zod';
 import type { SupplierCredentials } from '../../config/config.js';
 import { ConcurrencyLimit } from '../concurrency-limit.js';
@@ -23,17 +24,21 @@ export interface SamoTransportLimits {
   maxResponseBytes: number;
 }
 
+/** Bytes in a mebibyte, the unit of the answer-size setting. */
+export const MEBIBYTE = 1024 * 1024;
+
 /**
- * Starting values (stage 2 plan, sections 7–8), and the defaults of the «Поиск» settings that
- * replace them in the application (SuppliersService): a reference answer or a page of prices comes
- * well within 15 s; two requests at a time is the conservative share of a supplier whose limits
- * are not published; a whole directory's hotels (`SearchTour_HOTELS`, no paging) can run to
- * megabytes, so the cap is generous and only stops a runaway answer.
+ * Starting values (stage 2 plan, sections 7–8): the defaults of the «Поиск» settings, taken from
+ * the settings registry and put in the units of the transport. In the application SuppliersService
+ * replaces them with the settings in force: a reference answer or a page of prices comes well
+ * within the timeout; the default number of requests at a time is the conservative share of a
+ * supplier whose limits are not published; a whole directory's hotels (`SearchTour_HOTELS`, no
+ * paging) can run to megabytes, so the cap is generous and only stops a runaway answer.
  */
 export const SAMO_TRANSPORT_DEFAULTS: Readonly<SamoTransportLimits> = Object.freeze({
-  timeoutMs: 15_000,
-  maxConcurrency: 2,
-  maxResponseBytes: 32 * 1024 * 1024,
+  timeoutMs: SETTINGS['search.supplierTimeoutSeconds'].default * 1_000,
+  maxConcurrency: SETTINGS['search.supplierConcurrency'].default,
+  maxResponseBytes: SETTINGS['search.supplierMaxResponseMebibytes'].default * MEBIBYTE,
 });
 
 /** Where the transport writes its one line per request. PinoLogger fits it. */
