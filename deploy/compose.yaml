@@ -3,6 +3,7 @@
 # Values come from /opt/amin/.env (see deploy/env.example); `deploy.sh` sets APP_IMAGE.
 name: amin
 
+# deploy.sh starts the release check under these same settings (candidate_runtime): keep the two in step.
 x-app: &app
   image: ${APP_IMAGE:?APP_IMAGE is not set}
   restart: unless-stopped

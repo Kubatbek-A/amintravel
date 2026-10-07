@@ -56,7 +56,9 @@ echo "error lines: $ERRORS"
 # Every printed value against its expected one; a mismatch fails the run.
 FAILED=0
 expect() { [ "$2" = "$3" ] || { echo "smoke: FAILED ($1)" >&2; FAILED=1; }; }
-expect migrate "$MIGRATE" '"applied":4'
+# Every migration of the repository is applied to the empty database.
+MIGRATIONS=$(find apps/api/drizzle -maxdepth 1 -name '*.sql' | wc -l | tr -d ' ')
+expect migrate "$MIGRATE" "\"applied\":$MIGRATIONS"
 expect "admin served" "$SERVED" 1
 expect page "$PAGE" '200 text/html; charset=utf-8'
 expect "api 404" "$API404" '404 application/json; charset=utf-8'

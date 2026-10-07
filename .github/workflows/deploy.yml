@@ -31,6 +31,9 @@ jobs:
     outputs:
       app: ${{ steps.names.outputs.app }}
       caddy: ${{ steps.names.outputs.caddy }}
+      # The server pulls exactly the images built here: a tag in the registry can be moved later.
+      app-digest: ${{ steps.app.outputs.digest }}
+      caddy-digest: ${{ steps.caddy.outputs.digest }}
       current: ${{ steps.current.outputs.current }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,6 +72,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Application image
+        id: app
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -77,6 +81,7 @@ jobs:
           cache-from: type=gha,scope=app
           cache-to: type=gha,mode=max,scope=app
       - name: Caddy image
+        id: caddy
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: deploy
@@ -115,8 +120,8 @@ jobs:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APP_IMAGE: ${{ needs.publish.outputs.app }}
-          CADDY_IMAGE: ${{ needs.publish.outputs.caddy }}
+          APP_IMAGE: ${{ needs.publish.outputs.app }}@${{ needs.publish.outputs.app-digest }}
+          CADDY_IMAGE: ${{ needs.publish.outputs.caddy }}@${{ needs.publish.outputs.caddy-digest }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key

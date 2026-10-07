@@ -2,14 +2,18 @@
 # Deploys one release on the server:  deploy.sh <application image> [<caddy image>]
 #
 # The workflow uploads the release's compose.yaml, caddy/Caddyfile and deploy.sh into
-# /opt/amin/incoming/ and runs incoming/deploy.sh; by hand (a manual rollback) it is
-# /opt/amin/deploy.sh <image that is already on the server>.
+# /opt/amin/incoming/ and runs incoming/deploy.sh with both images by digest
+# (name:tag@sha256:…): the exact images it built, whatever the tag in the registry points to now.
+# Such an image is pulled by its digest and tagged name:tag here; from then on the script, .env,
+# cleanup and manual rollbacks use the tag. By hand (a manual rollback) it is
+# /opt/amin/deploy.sh <name:tag of an image that is already on the server>; a plain name:tag is
+# pulled only when it is missing.
 #
 #   1. one deploy at a time (a lock); a dropped SSH session does not stop it (hang-ups and broken
 #      pipes are ignored, everything goes to deploy.log too);
 #   2. takes the uploaded files in, keeping the current ones (put back however the deploy fails);
 #      checks the Caddyfile;
-#   3. pulls the images it does not have yet;
+#   3. pulls the images it does not have yet (by digest when given one);
 #   4. backs up the database (custom-format pg_dump; the last 7 are kept; refused when the disk
 #      cannot hold two more);
 #   5. runs the migrations with the new image;
@@ -19,8 +23,9 @@
 #      and its worker restarts to write back its own schedules;
 #   7. switches web and worker to the new image and waits for their health checks; if that fails,
 #      switches back to the previous image and files;
-#   8. records the images in .env, recreates Caddy when its configuration changed, removes old
-#      images (the new and the previous one stay, for a manual rollback).
+#   8. records the images (and the Caddyfile's hash) in .env, recreates Caddy when its
+#      configuration changed, removes old images (the new and the previous one stay, for a manual
+#      rollback).
 #
 # Migrations only ever add (README, «Сервер и деплой»): the previous release keeps working on the
 # new schema, so a refused or rolled-back release needs no database rollback.
@@ -38,7 +43,7 @@ if [ "$(basename "$PWD")" = incoming ]; then
   FROM_INCOMING=1
 fi
 
-NEW_IMAGE=${1:?usage: deploy.sh <application image> [<caddy image>]}
+NEW_IMAGE=${1:?usage: deploy.sh <app image name:tag[@sha256:digest]> [<caddy image, the same>]}
 NEW_CADDY_IMAGE=${2:-}
 PROJECT=${COMPOSE_PROJECT_NAME:-amin}
 NETWORK="${PROJECT}_default"
@@ -51,6 +56,10 @@ RELEASE_FILES=(compose.yaml caddy/Caddyfile deploy.sh)
 exec 9>.deploy.lock
 flock -n 9 || { echo "deploy: another deploy is running" >&2; exit 75; }
 trap '' HUP PIPE
+# Only the newest 5000 lines are kept; trimmed before this run starts writing to the file.
+if [ -f deploy.log ]; then
+  tail -n 5000 deploy.log >deploy.log.new && mv -f deploy.log.new deploy.log
+fi
 # tee -p: keeps writing deploy.log when the SSH side of the pipe goes away.
 exec > >(tee -p -a deploy.log) 2>&1
 
@@ -126,14 +135,17 @@ pull_if_missing() {
     docker pull --quiet "$1" >/dev/null
   fi
 }
-pull_if_missing "$NEW_IMAGE"
-# The Caddy tag names a version, but its image is rebuilt with base-image fixes: pull it again
-# whenever the workflow passes it (it is logged in to the registry only then).
-if [ -n "$NEW_CADDY_IMAGE" ] && [ "${PULL_CADDY:-1}" = 1 ]; then
-  docker pull --quiet "$CADDY_IMAGE" >/dev/null
-else
-  pull_if_missing "$CADDY_IMAGE"
-fi
+# use_image REF: name:tag@sha256:… is pulled by that digest (a tag in the registry can be moved,
+# the digest names the image that was built) and tagged name:tag here; a plain name:tag is used
+# as it is. Either way the rest of the script works with name:tag.
+use_image() {
+  pull_if_missing "$1"
+  if [[ $1 == *@* ]]; then docker tag "$1" "${1%@*}"; fi
+}
+use_image "$NEW_IMAGE"
+NEW_IMAGE=${NEW_IMAGE%@*}
+use_image "$CADDY_IMAGE"
+CADDY_IMAGE=${CADDY_IMAGE%@*}
 
 log "checking the Caddy configuration"
 if ! validation=$(docker run --rm -e DOMAIN="$DOMAIN" -v "$PWD/caddy:/etc/caddy:ro" "$CADDY_IMAGE" \
@@ -151,6 +163,8 @@ compose "$NEW_IMAGE" up -d --no-recreate --wait db
 
 if [ -n "$PREVIOUS_IMAGE" ]; then
   mkdir -p backups
+  # Left over by a deploy that was killed during its backup.
+  rm -f backups/*.partial
   # Newest first; room for two more copies of the size of the newest is required.
   # shellcheck disable=SC2012
   last=$(ls -1t backups/before-*.dump 2>/dev/null | head -n 1 || true)
@@ -238,6 +252,8 @@ fi
 # The new images are the current ones from now on, for every later `docker compose` command too.
 set_env APP_IMAGE "$NEW_IMAGE"
 set_env CADDY_IMAGE "$CADDY_IMAGE"
+# Recorded too: a `docker compose up` by hand then leaves Caddy as it is.
+set_env CADDY_CONFIG_SHA "$CADDY_CONFIG_SHA"
 accepted=1
 # Recreated only when its image or the Caddyfile changed (CADDY_CONFIG_SHA); the configuration was
 # checked above.

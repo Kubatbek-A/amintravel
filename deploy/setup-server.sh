@@ -80,7 +80,12 @@ if [ ! -s "$home/.ssh/authorized_keys" ] && [ ! -f "$PENDING_KEY" ]; then
   ssh-keygen -q -t ed25519 -N '' -C "github-actions-deploy@$DOMAIN" -f "$PENDING_KEY"
 fi
 if [ -f "$PENDING_KEY" ]; then
-  install -m 600 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$PENDING_KEY.pub" "$home/.ssh/authorized_keys"
+  # The deploy needs no forwarding: a leaked key must not become a tunnel into the server.
+  # Rewritten whole from the pending key, so a rerun does not add a second line.
+  printf 'no-port-forwarding,no-agent-forwarding,no-X11-forwarding %s\n' "$(cat "$PENDING_KEY.pub")" \
+    >"$home/.ssh/authorized_keys"
+  chown "$DEPLOY_USER:$DEPLOY_USER" "$home/.ssh/authorized_keys"
+  chmod 600 "$home/.ssh/authorized_keys"
 fi
 
 log "$APP_DIR"
@@ -95,7 +100,9 @@ else
   current_domain=$(sed -n 's/^DOMAIN=//p' "$APP_DIR/.env")
   if [ "$current_domain" != "$DOMAIN" ]; then
     log "WARNING: $APP_DIR/.env keeps DOMAIN=$current_domain, not $DOMAIN (it is never rewritten)."
-    echo "To change the domain, edit DOMAIN in $APP_DIR/.env and run: cd $APP_DIR && sudo -u $DEPLOY_USER docker compose up -d caddy"
+    echo "To change the domain, edit DOMAIN in $APP_DIR/.env. Before the first deploy (no APP_IMAGE"
+    echo "in .env yet) that is enough; after it, also run, not while a deploy is running:"
+    echo "  cd $APP_DIR && sudo -u $DEPLOY_USER docker compose up -d --no-deps caddy"
   fi
 fi
 
