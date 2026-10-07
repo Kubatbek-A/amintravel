@@ -9,6 +9,7 @@ import {
   networkErrorCode,
   networkErrorKind,
   readSamoError,
+  samoAuthDetail,
   samoReportKind,
 } from './samo-errors.js';
 
@@ -121,7 +122,9 @@ export class SamoTransport {
       durationMs: Math.round(performance.now() - started),
     });
     try {
-      const value = await this.#limit.run(() => this.#request(action, params, signal), signal);
+      // Built (and its parameter names checked) before the wait: a bad name fails at once.
+      const url = this.#url(action, params);
+      const value = await this.#limit.run(() => this.#request(url, action, signal), signal);
       const parsed = schema.safeParse(value);
       if (!parsed.success) throw this.#unexpected(action, parsed.error);
       this.#logger.debug({ ...fields(), outcome: 'ok' }, 'supplier request');
@@ -147,8 +150,8 @@ export class SamoTransport {
     }
   }
 
-  async #request(action: string, params: SamoParams, signal: AbortSignal): Promise<unknown> {
-    const response = await fetch(this.#url(action, params), {
+  async #request(url: string, action: string, signal: AbortSignal): Promise<unknown> {
+    const response = await fetch(url, {
       headers: { accept: 'application/json' },
       // A redirect would carry the token to wherever it points: it is a failure instead.
       redirect: 'manual',
@@ -168,11 +171,13 @@ export class SamoTransport {
     try {
       body = JSON.parse(text);
     } catch {
+      // A plain-text access error is still an access error. The body itself never becomes the
+      // detail (it can echo the token in any encoding): only the documented text it contains.
+      const auth = isSamoAuthText(text);
       throw this.#fail(action, {
-        // A plain-text access error is still an access error.
-        code: isSamoAuthText(text) ? 'auth' : notJsonKind(status),
+        code: auth ? 'auth' : notJsonKind(status),
         httpStatus: status,
-        detail: isSamoAuthText(text) ? text : 'the answer is not JSON',
+        detail: auth ? samoAuthDetail(text) : 'the answer is not JSON',
       });
     }
     const report = readSamoError(action, body);
@@ -318,7 +323,11 @@ function notJsonKind(status: number): SupplierErrorCode {
   return status >= 200 && status < 300 ? 'unknown' : httpStatusKind(status);
 }
 
-/** How `fetch` reports a failed connection or a body cut off, when no code comes with it. */
+/**
+ * How `fetch` reports a failed connection or a body cut off, when no code comes with it. Node's
+ * fetch (undici) gives these TypeErrors no code or class of their own: the message is the only
+ * signal.
+ */
 function isFetchFailure(error: unknown): boolean {
   return (
     error instanceof TypeError &&

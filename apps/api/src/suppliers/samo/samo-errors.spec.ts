@@ -5,9 +5,12 @@ import {
   networkErrorCode,
   networkErrorKind,
   readSamoError,
+  SAMO_AUTH_TEXTS,
   SAMO_ERROR_KINDS,
+  samoAuthDetail,
   samoErrorKind,
   samoReportKind,
+  UNDOCUMENTED_AUTH_TEXT,
 } from './samo-errors.js';
 
 describe('samoErrorKind', () => {
@@ -49,6 +52,34 @@ describe('isSamoAuthText', () => {
 
   it('does not take other texts for access errors', () => {
     expect(isSamoAuthText('Search is unavailable for this route')).toBe(false);
+  });
+});
+
+describe('samoAuthDetail', () => {
+  it.each(SAMO_AUTH_TEXTS)('keeps the documented text %j and nothing around it', (text) => {
+    expect(samoAuthDetail(`<html><body>LEAKCHECK ${text} LEAKCHECK</body></html>`)).toBe(text);
+  });
+
+  it.each(['88.33.77.99', '2001:db8::1'])(
+    'keeps the address after blacklisted address when it is an IP address (%s)',
+    (address) => {
+      expect(
+        samoAuthDetail(`apiKey provided, but invalid, blacklisted address (${address}) LEAKCHECK`),
+      ).toBe(`apiKey provided, but invalid, blacklisted address (${address})`);
+    },
+  );
+
+  it.each(['LEAKCHECK', '88.33.77.999', 'dead:beef:LEAK', '1.2.3.4 LEAKCHECK'])(
+    'drops what is in the parentheses when it is not an IP address (%j)',
+    (inside) => {
+      expect(samoAuthDetail(`apiKey provided, but invalid, blacklisted address (${inside})`)).toBe(
+        'apiKey provided, but invalid, blacklisted address',
+      );
+    },
+  );
+
+  it('reduces an access text that is none of the documented ones to a fixed text', () => {
+    expect(samoAuthDetail('apiKey LEAKCHECK refused')).toBe(UNDOCUMENTED_AUTH_TEXT);
   });
 });
 

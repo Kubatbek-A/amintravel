@@ -26,10 +26,10 @@ export interface FakeSamoReply {
   /** A body sent as is, with `contentType`. */
   raw?: string | Buffer;
   contentType?: string;
-  /** Send `raw` in pieces of this many bytes, `chunkDelayMs` apart, without a Content-Length. */
+  /** Send `raw` in pieces of this many bytes, `chunkDelayMs` apart; no Content-Length unless `headers` declares one. */
   chunkBytes?: number;
   chunkDelayMs?: number;
-  /** Extra response headers (a redirect's Location). */
+  /** Extra response headers (a redirect's Location; with `chunkBytes`, a declared Content-Length). */
   headers?: Record<string, string>;
 }
 
@@ -42,6 +42,8 @@ export interface FakeSamoRequest {
   rawQuery: string;
   /** The whole answer was written (false: the client went away first). */
   finished: boolean;
+  /** The connection of this request is closed (answered in full, or the client went away). */
+  closed: boolean;
 }
 
 /**
@@ -56,6 +58,8 @@ export class FakeSamoServer {
   inFlight = 0;
   maxInFlight = 0;
   readonly #replies = new Map<string, FakeSamoReply>();
+  /** Bumped by `reset`: a request from before it no longer counts in `inFlight` when it closes. */
+  #generation = 0;
 
   private constructor(
     private readonly server: Server,
@@ -79,10 +83,12 @@ export class FakeSamoServer {
     this.#replies.set(action, reply);
   }
 
-  /** Forgets scripted answers and recorded requests. */
+  /** Forgets scripted answers and recorded requests, and stops counting earlier requests. */
   reset(): void {
     this.#replies.clear();
     this.requests.length = 0;
+    this.#generation += 1;
+    this.inFlight = 0;
     this.maxInFlight = 0;
   }
 
@@ -104,13 +110,16 @@ export class FakeSamoServer {
       params,
       rawQuery: url.search.replace(/oauth_token=[^&]*/, 'oauth_token=…'),
       finished: false,
+      closed: false,
     };
     this.requests.push(record);
     this.inFlight += 1;
     this.maxInFlight = Math.max(this.maxInFlight, this.inFlight);
+    const generation = this.#generation;
     res.on('close', () => {
-      this.inFlight -= 1;
+      if (generation === this.#generation) this.inFlight -= 1;
       record.finished = res.writableFinished;
+      record.closed = true;
     });
 
     if (query.get('samo_action') !== 'api' || query.get('version') !== '1.0') {
@@ -179,7 +188,7 @@ async function sendChunked(
 ): Promise<void> {
   const body = Buffer.from(reply.raw ?? '');
   const size = reply.chunkBytes ?? body.length;
-  res.writeHead(status, { 'content-type': contentType });
+  res.writeHead(status, { ...reply.headers, 'content-type': contentType });
   for (let offset = 0; offset < body.length; offset += size) {
     if (res.destroyed) return;
     res.write(body.subarray(offset, offset + size));

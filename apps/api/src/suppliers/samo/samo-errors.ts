@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import type { SupplierErrorCode } from '../supplier-error.js';
 
 /**
@@ -46,6 +47,44 @@ export function samoErrorKind(samoCode: number): SupplierErrorCode {
  */
 export function isSamoAuthText(text: string): boolean {
   return text.includes('apiKey');
+}
+
+/**
+ * The documented access texts: reference, section 1 «Ошибки», «Ошибки авторизации»
+ * (onlinest:api:errors).
+ */
+export const SAMO_AUTH_TEXTS = Object.freeze([
+  'apiKey not provided',
+  'apiKey provided, but invalid',
+  'apiKey provided, but invalid, blacklisted source',
+  'apiKey provided, but invalid, blacklisted address',
+  'apiKey provided, but invalid, unknown source',
+  'apiKey provided, but invalid, contact touroperator',
+  'apiKey provided, but insufficient scope',
+  'apiKey provided, but invalid, forbidden gateway address',
+  'apiKey expired',
+] as const);
+
+/** What an access text that is none of the documented ones is reduced to. */
+export const UNDOCUMENTED_AUTH_TEXT = 'apiKey refused (an undocumented text)';
+
+/**
+ * The detail of an access error read from a body that is not JSON: never the body itself (it can
+ * echo the token in any encoding), only the longest documented text it contains, and, after
+ * `blacklisted address`, the address in parentheses when it is an IPv4 or IPv6 address
+ * (`apiKey provided, but invalid, blacklisted address (88.33.77.99)`).
+ */
+export function samoAuthDetail(text: string): string {
+  const [phrase] = SAMO_AUTH_TEXTS.filter((known) => text.includes(known)).sort(
+    (one, other) => other.length - one.length,
+  );
+  if (phrase === undefined) return UNDOCUMENTED_AUTH_TEXT;
+  if (phrase.endsWith('blacklisted address')) {
+    const after = text.slice(text.indexOf(phrase) + phrase.length);
+    const address = /^ \(([0-9A-Fa-f:.]{2,45})\)/.exec(after)?.[1];
+    if (address !== undefined && isIP(address) !== 0) return `${phrase} (${address})`;
+  }
+  return phrase;
 }
 
 /** What an answer says about a failure, before it is turned into a SupplierError. */

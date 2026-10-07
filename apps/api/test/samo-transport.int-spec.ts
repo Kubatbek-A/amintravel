@@ -40,6 +40,16 @@ async function supplierError(call: Promise<unknown>): Promise<SupplierError> {
   return error as SupplierError;
 }
 
+/** Waits until `condition` holds, checking every 10 ms; false if it still does not after `ms`. */
+async function eventually(condition: () => boolean, ms: number): Promise<boolean> {
+  const until = performance.now() + ms;
+  while (!condition()) {
+    if (performance.now() > until) return false;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  return true;
+}
+
 /** A port nothing listens on: taken from the system, then let go. */
 async function closedPort(): Promise<number> {
   const server = createServer();
@@ -171,6 +181,21 @@ describe('SamoTransport against the fake SAMO server', () => {
     },
   );
 
+  it('refuses a bad parameter name at once, without waiting for a free slot', async () => {
+    fake.reply('SearchTour_TOWNFROMS', { delayMs: 500 });
+    const single = transport({ maxConcurrency: 1 });
+    const busy = single.call('SearchTour_TOWNFROMS', z.unknown());
+    const started = performance.now();
+
+    const error = await supplierError(
+      single.call('SearchTour_TOWNFROMS', z.unknown(), { callback: 'x' }),
+    );
+
+    expect(error.code).toBe('bad_request');
+    expect(performance.now() - started).toBeLessThan(250);
+    await busy;
+  });
+
   it('logs one debug line per successful call: supplier, method, parameter names, duration', async () => {
     fake.reply('SearchTour_STATES', { json: { SearchTour_STATES: [] } });
 
@@ -288,6 +313,58 @@ describe('SamoTransport against the fake SAMO server', () => {
     );
     expect(error.message).not.toContain('LEAKCHECK');
   });
+
+  it.each([
+    ['as plain text', 'text'],
+    ['as a JSON error', 'json'],
+  ] as const)(
+    'keeps an access refusal that echoes the token in any encoding, %s, out of everything',
+    async (_case, form) => {
+      // A token with every character the encodings treat differently, on a server of its own.
+      const odd = 'fake+samo/token~LEAKCHECK ==Ж';
+      const echoes = [
+        odd,
+        encodeURIComponent(odd),
+        new URLSearchParams({ t: odd }).toString().slice(2),
+        encodeURIComponent(odd).toLowerCase(),
+        JSON.stringify(odd).slice(1, -1).replaceAll('/', '\\/').replace('Ж', '\\u0416'),
+        `oauth_token=${new URLSearchParams({ t: odd }).toString().slice(2)}`,
+        `oauth_token%3D${encodeURIComponent(encodeURIComponent(odd))}`,
+      ];
+      const own = await FakeSamoServer.start(odd);
+      try {
+        const text = `apiKey provided, but invalid, blacklisted address (88.33.77.99)\n${echoes.join('\n')}`;
+        // As plain text the body never reaches the detail; as JSON its message does, sanitized.
+        own.reply(
+          'SearchTour_TOWNFROMS',
+          form === 'text' ? { status: 403, raw: text } : { status: 403, json: { error: text } },
+        );
+        const transportOfOwn = new SamoTransport({
+          supplierCode: 'kompas',
+          credentials: { baseUrl: own.baseUrl, token: new Secret(odd) },
+          logger,
+        });
+
+        const error = await supplierError(transportOfOwn.call('SearchTour_TOWNFROMS', z.unknown()));
+
+        expect(error).toMatchObject({ code: 'auth', httpStatus: 403 });
+        expect(error.detail).toMatch(
+          form === 'text'
+            ? /^apiKey provided, but invalid, blacklisted address \(88\.33\.77\.99\)$/
+            : /^apiKey provided, but invalid, blacklisted address \(88\.33\.77\.99\)( \S*\[redacted\]){7}$/,
+        );
+        const logged = JSON.stringify(logger.lines);
+        expect(logger.lines).toHaveLength(1);
+        for (const echo of [...echoes, 'LEAKCHECK', 'leakcheck']) {
+          expect(error.message).not.toContain(echo);
+          expect(error.detail).not.toContain(echo);
+          expect(logged).not.toContain(echo);
+        }
+      } finally {
+        await own.close();
+      }
+    },
+  );
 
   it('calls a proxy error page (HTML 502) unavailable', async () => {
     fake.reply('SearchTour_TOWNFROMS', {
@@ -407,7 +484,16 @@ describe('SamoTransport against the fake SAMO server', () => {
   });
 
   it('refuses an answer whose declared length is over the cap without reading it', async () => {
-    fake.reply('SearchTour_TOWNFROMS', { raw: 'x'.repeat(2_049), contentType: 'application/json' });
+    // 64 pieces 50 ms apart: the whole body takes over 3 s to send. A client that read it would
+    // keep the connection open that long; one that refuses at the headers closes it at once.
+    fake.reply('SearchTour_TOWNFROMS', {
+      raw: 'x'.repeat(64 * 1024),
+      contentType: 'application/json',
+      chunkBytes: 1_024,
+      chunkDelayMs: 50,
+      headers: { 'content-length': String(64 * 1024) },
+    });
+    const started = performance.now();
 
     const error = await supplierError(
       transport({ maxResponseBytes: 2_048 }).call('SearchTour_TOWNFROMS', z.unknown()),
@@ -417,26 +503,33 @@ describe('SamoTransport against the fake SAMO server', () => {
       code: 'unknown',
       detail: 'the answer is larger than 2048 bytes',
     });
+    // Well before the 3.2 s the body would take, and before a second piece could arrive.
+    expect(await eventually(() => fake.requests[0]?.closed === true, 1_000)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(fake.requests[0]?.finished).toBe(false);
   });
 
   it('stops reading a streamed answer as soon as it passes the cap', async () => {
+    // 64 pieces 50 ms apart: the whole body takes over 3 s. The cap is passed at the fifth piece
+    // (about 250 ms); a client that kept reading would hold the connection to the end.
     fake.reply('SearchTour_HOTELS', {
       raw: 'x'.repeat(64 * 1024),
       contentType: 'application/json',
       chunkBytes: 1_024,
-      chunkDelayMs: 5,
+      chunkDelayMs: 50,
     });
+    const started = performance.now();
 
     const error = await supplierError(
       transport({ maxResponseBytes: 4 * 1024 }).call('SearchTour_HOTELS', z.unknown()),
     );
-    // Let the server notice the closed connection.
-    await new Promise((resolve) => setTimeout(resolve, 100));
 
     expect(error).toMatchObject({
       code: 'unknown',
       detail: 'the answer is larger than 4096 bytes',
     });
+    expect(await eventually(() => fake.requests[0]?.closed === true, 1_500)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1_500);
     expect(fake.requests[0]?.finished).toBe(false);
   });
 

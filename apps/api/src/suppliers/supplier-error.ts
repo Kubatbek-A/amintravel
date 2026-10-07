@@ -27,23 +27,52 @@ export const MAX_DETAIL_LENGTH = 200;
 
 const REDACTED = '[redacted]';
 
+/** A character as a regular expression: literal, with `\` before the ones that need it. */
+const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
+
+/**
+ * One character of a secret in every form a supplier could echo it in: as is, percent-encoded
+ * (its UTF-8 bytes, any case), `+` for a space (URLSearchParams), `\/` for a slash (PHP's
+ * json_encode), and a JSON `\uXXXX` escape (PHP escapes non-ASCII so); `"` and `\` JSON-escaped.
+ * The whole pattern is matched ignoring case, which also covers lowercase percent-encoding.
+ */
+function characterForms(character: string): string {
+  const forms = [literal(character)];
+  const bytes = [...new TextEncoder().encode(character)];
+  forms.push(bytes.map((byte) => `%${byte.toString(16).padStart(2, '0')}`).join(''));
+  if (character === ' ') forms.push('\\+');
+  if (character === '/') forms.push('\\\\/');
+  if (character === '"' || character === '\\') forms.push(`\\\\${literal(character)}`);
+  // JSON's `\uXXXX`, one per UTF-16 code unit (two for a code point outside the BMP).
+  const units = Array.from({ length: character.length }, (_, index) => character.charCodeAt(index));
+  forms.push(units.map((unit) => `\\\\u${unit.toString(16).padStart(4, '0')}`).join(''));
+  return `(?:${forms.join('|')})`;
+}
+
+/** A secret in any of the forms of `characterForms`, mixed freely, ignoring case. */
+function secretPattern(secret: string): RegExp {
+  return new RegExp([...secret].map(characterForms).join(''), 'gi');
+}
+
+/**
+ * The value of an `oauth_token` parameter, plain (`oauth_token=…` up to `&`) or itself
+ * percent-encoded inside another URL (`oauth_token%3D…` up to `%26`).
+ */
+const OAUTH_TOKEN_VALUE = /(oauth_token(?:=|%3D))(?:(?!%26)[^&\s"'<>])*/gi;
+
 /**
  * Text that came from a supplier (an error message, a status line) made safe to keep in an error
- * and a log line: every given secret (as is and URL-encoded) and any `oauth_token=` value are
- * replaced, whitespace is collapsed, the length is capped.
+ * and a log line: every given secret (in any encoding we send it in or a supplier could echo it
+ * in) and any `oauth_token` value are replaced, whitespace is collapsed, the length is capped.
+ * Redaction comes before the cap, so a cap cannot cut a secret into a piece no longer recognised.
  */
 export function sanitizeDetail(text: string, secrets: readonly string[] = []): string {
   let safe = text;
   for (const secret of secrets) {
     if (secret === '') continue;
-    for (const form of new Set([secret, encodeURIComponent(secret)])) {
-      safe = safe.replaceAll(form, REDACTED);
-    }
+    safe = safe.replace(secretPattern(secret), REDACTED);
   }
-  safe = safe
-    .replace(/(oauth_token=)[^&\s"'<>]*/gi, `$1${REDACTED}`)
-    .replace(/\s+/g, ' ')
-    .trim();
+  safe = safe.replace(OAUTH_TOKEN_VALUE, `$1${REDACTED}`).replace(/\s+/g, ' ').trim();
   return safe.length > MAX_DETAIL_LENGTH ? `${safe.slice(0, MAX_DETAIL_LENGTH)}…` : safe;
 }
 
