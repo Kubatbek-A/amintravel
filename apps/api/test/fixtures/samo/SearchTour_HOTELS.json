@@ -1,0 +1,68 @@
+{
+  "SearchTour_HOTELS": [
+    {
+      "id": "16531",
+      "name": "Adora Golf Resort",
+      "nameAlt": "Adora Golf Resort",
+      "townKey": "4302",
+      "star": "*****",
+      "starAlt": "*****",
+      "starKey": "5",
+      "starGroupList": "484",
+      "typeList": "1,3,4,5,8,9,10,11,12,16,17,20,21,25,26,27,28,29,32,33,34,36,38,43,44,45,46,47,48,49,50,51,52,53,54,55,62,60,56,61,57,59,1000021",
+      "selected": "",
+      "www": "http://samo.ru",
+      "latitude": "36.574455",
+      "longitude": "30.582117",
+      "registry_code": "Tst-05092025",
+      "registry_url": "http://link.registry/30542",
+      "registry_date": "20260403"
+    },
+    {
+      "id": "4",
+      "name": "C'Rystal Admiral Resort (A) Super Mega Club Beach Extra Hotel",
+      "nameAlt": "C'Rystal Admiral Resort (A) Super Mega Club Beach Extra Hotel",
+      "townKey": "5",
+      "star": "HV-1",
+      "starAlt": "HV-1",
+      "starKey": "6",
+      "starGroupList": "14",
+      "typeList": "8,9,10,16,17,18,19,25,29,35,45,46,47,48,49,50,51,52,53,54,55,62,60,56,57,58,1000021",
+      "selected": "",
+      "www": "http://samo.ru",
+      "latitude": "",
+      "longitude": "",
+      "registry_code": "SAMO_987123432"
+    },
+    {
+      "id": "7",
+      "name": "La Perla Beldibi (Kem)",
+      "nameAlt": "La Perla Beldibi (Kem)",
+      "townKey": "6",
+      "star": "****",
+      "starAlt": "****",
+      "starKey": "4",
+      "starGroupList": "4",
+      "typeList": "2,8,9,10,16,17,18,19,25,29,35,45,46,47,48,49,50,51,52,53,54,55,62,59",
+      "selected": "",
+      "www": "",
+      "latitude": "",
+      "longitude": ""
+    },
+    {
+      "id": "5",
+      "name": "Lara World (Ant)",
+      "nameAlt": "Lara World (Ant)",
+      "townKey": "5",
+      "star": "****",
+      "starAlt": "****",
+      "starKey": "4",
+      "starGroupList": "4",
+      "typeList": "8,9,10,16,17,18,19,25,29,35,45,46,47,48,49,50,51,52,53,54,55,62,60,56,2,57",
+      "selected": "",
+      "www": "http://samo.ru",
+      "latitude": "",
+      "longitude": ""
+    }
+  ]
+}

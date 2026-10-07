@@ -1,0 +1,6 @@
+{
+  "SearchTour_STATES": [
+    { "id": "1867", "name": "Таиланд", "stateISO": "764", "stateISO3": "THA", "restrict": "0" },
+    { "id": "6", "name": "Турция", "stateISO": "792", "stateISO3": "TUR", "restrict": "" }
+  ]
+}
