@@ -8,22 +8,38 @@ import {
 } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { inArray } from 'drizzle-orm';
+import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
-import { DATABASE } from '../src/db/database.module.js';
+import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
 import { settings, settingsHistory } from '../src/db/schema.js';
+import { MANAGER_ACCESS_LOCK_SQL } from '../src/managers/manager-accounts.service.js';
 import { signIn, type SignedInManager } from './support/auth.js';
 import { createTestApp } from './support/create-test-app.js';
+import { createLogCapture } from './support/log-capture.js';
 
 type Method = 'GET' | 'PUT' | 'DELETE';
 
+/** Resolves once another connection waits for an advisory lock (the files of a run are serial). */
+async function waitForLockWaiter(client: pg.PoolClient): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const { rows } = await client.query<{ waiting: number }>(
+      `SELECT count(*)::int AS waiting FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`,
+    );
+    if (rows[0]!.waiting > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error('No request waited for the access lock');
+}
+
 describe('the «Настройки» routes', () => {
+  const log = createLogCapture();
   let app: NestFastifyApplication;
   let db: Db;
   let admin: SignedInManager;
 
   beforeAll(async () => {
-    app = await createTestApp();
+    app = await createTestApp({ logLevel: 'info', logDestination: log.destination });
     db = app.get<Db>(DATABASE);
     admin = await signIn(app, { role: 'admin' });
   });
@@ -104,6 +120,56 @@ describe('the «Настройки» routes', () => {
       expect(errorOf(res).code).toBe('CROSS_SITE_REQUEST');
       expect((await settingOf('search.cacheMinutes'))?.overridden).toBe(false);
     });
+
+    it.each([
+      ['PUT', 'update'],
+      ['DELETE', 'reset'],
+    ] as const)(
+      '%s refuses an administrator demoted while the request is on its way',
+      async (method, action) => {
+        const key = 'search.cacheMinutes';
+        await put(key, 10);
+        const demoted = await signIn(app, { role: 'admin' });
+
+        // Another administrator holds the access lock and is taking the role away: the request
+        // has passed the role check and waits for the lock, then must see the demotion.
+        const other = await app.get<pg.Pool>(DATABASE_POOL).connect();
+        let committed = false;
+        try {
+          await other.query('BEGIN');
+          await other.query(MANAGER_ACCESS_LOCK_SQL);
+          await other.query(`UPDATE managers SET role = 'manager' WHERE id = $1`, [
+            demoted.manager.id,
+          ]);
+
+          const pending = call(
+            method,
+            `/settings/${key}`,
+            demoted.cookie,
+            method === 'PUT' ? { value: 20 } : undefined,
+          );
+          await waitForLockWaiter(other);
+          await other.query('COMMIT');
+          committed = true;
+          const res = await pending;
+
+          expect(res.statusCode).toBe(403);
+          expect(errorOf(res).code).toBe('FORBIDDEN');
+        } finally {
+          // Never return a connection to the pool inside a transaction that holds the lock.
+          if (!committed) await other.query('ROLLBACK').catch(() => undefined);
+          other.release();
+        }
+        expect(await settingOf(key)).toMatchObject({ value: 10, overridden: true });
+        expect((await history()).entries).toHaveLength(1);
+        expect(log.entries().findLast((e) => e.msg === 'setting change refused')).toMatchObject({
+          actorId: demoted.manager.id,
+          key,
+          action,
+          reason: 'ActorNotAdminError',
+        });
+      },
+    );
   });
 
   describe('GET /api/settings', () => {
