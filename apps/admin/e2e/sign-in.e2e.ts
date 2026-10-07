@@ -49,7 +49,7 @@ test('a new administrator signs in, replaces the issued password and signs out',
   await page.getByRole('button', { name: 'Войти' }).click();
   await expect(page.getByRole('heading', { name: /^Здравствуйте,/ })).toBeVisible();
   // Expected 401s of GET /api/auth/me (signed out) are logged by Chrome as failed resources.
-  expect(consoleErrors.filter((text) => !text.includes('401'))).toEqual([]);
+  expect(consoleErrors.filter((text) => !text.includes('status of 401'))).toEqual([]);
 });
 
 test('an administrator opens an account; the manager has no managers section and is signed out when switched off', async ({

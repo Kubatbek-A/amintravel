@@ -1,0 +1,53 @@
+# The only service reachable from outside: HTTPS (certificates from Let's Encrypt, renewed by
+# Caddy), HTTP only to redirect. Everything goes to the web process; it serves both the API and
+# the admin panel.
+{
+	# Nothing reconfigures Caddy at runtime: no admin endpoint inside the container either.
+	admin off
+	order rate_limit before reverse_proxy
+	servers {
+		timeouts {
+			# A client must send its headers within 10 s and its body within 60 s (the backend's
+			# own limit); a connection idle for 2 minutes is closed.
+			read_header 10s
+			read_body 60s
+			idle 2m
+		}
+	}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Sign-in and password change cost ~250 ms of CPU each (scrypt). The backend limits failures
+	# per email and per address; this limits the raw rate per address before any hashing happens.
+	@auth path /api/auth/login /api/auth/password
+	rate_limit @auth {
+		zone auth_per_address {
+			key {remote_host}
+			events 30
+			window 1m
+		}
+	}
+
+	reverse_proxy web:3000 {
+		# The request id is ours, never the client's: the backend logs it and returns it.
+		header_up X-Request-Id {http.request.uuid}
+		# While a deploy replaces web (a few seconds), a request waits for it instead of getting
+		# 502: a connection that cannot be opened has sent nothing, so any method may be retried.
+		lb_try_duration 30s
+		lb_try_interval 250ms
+		transport http {
+			# Below the backend's 72 s keep-alive timeout: Caddy never reuses a connection the
+			# backend is about to close (that would answer a POST with 502).
+			keepalive 60s
+		}
+	}
+
+	# The rate limit answers in the API's error shape, so the admin panel shows its own message
+	# for too many attempts (the backend's 429 has the same code).
+	handle_errors 429 {
+		header Content-Type application/json
+		respond `{"statusCode":429,"code":"TOO_MANY_ATTEMPTS","message":"Too many requests"}` 429
+	}
+}

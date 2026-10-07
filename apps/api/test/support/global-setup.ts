@@ -22,6 +22,8 @@ const STALE_AFTER_MS = 60 * 60 * 1000;
  */
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
   const adminUrl = process.env.TEST_DATABASE_ADMIN_URL ?? DEFAULT_ADMIN_URL;
+  // Checked before any use: an error about a malformed URL would carry the URL, password included.
+  if (!URL.canParse(adminUrl)) throw new Error('TEST_DATABASE_ADMIN_URL is not a valid URL');
   let created: { name: string; url: string } | undefined;
   try {
     for (const prefix of ['amin_test', 'amin_migrate']) {

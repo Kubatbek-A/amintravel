@@ -1,0 +1,24 @@
+# Everything not needed to build the image stays out of the build context: smaller, faster, and
+# no secrets (.env, connections.md) can end up in a layer.
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!tsconfig.json
+!apps/api/package.json
+!apps/api/tsconfig*.json
+!apps/api/src/**
+!apps/api/drizzle/**
+!apps/admin/package.json
+!apps/admin/tsconfig.json
+!apps/admin/index.html
+!apps/admin/vite.config.ts
+!apps/admin/public/**
+!apps/admin/src/**
+!packages/contracts/package.json
+!packages/contracts/tsconfig*.json
+!packages/contracts/src/**
+**/*.spec.ts
+**/*.spec.tsx
+apps/admin/src/test/**

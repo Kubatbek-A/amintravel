@@ -1,0 +1,125 @@
+# Production stack on the server (/opt/amin): Caddy in front, web and worker from the application
+# image, migrations as a one-off step before them, PostgreSQL with its data in a volume.
+# Values come from /opt/amin/.env (see deploy/env.example); `deploy.sh` sets APP_IMAGE.
+name: amin
+
+# deploy.sh starts the release check under these same settings (candidate_runtime): keep the two in step.
+x-app: &app
+  image: ${APP_IMAGE:?APP_IMAGE is not set}
+  restart: unless-stopped
+  # Nothing in the application writes to disk except /tmp (the worker's heartbeat file).
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  environment:
+    DATABASE_URL: postgres://amin:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set}@db:5432/amin
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+  logging: &logging
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '5'
+
+services:
+  db:
+    image: postgres:18.6
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: amin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set}
+      POSTGRES_DB: amin
+    volumes:
+      - db:/var/lib/postgresql
+    # Docker's default of 64 MB is too small for PostgreSQL's parallel queries.
+    shm_size: 256m
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U amin -d amin']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    # PostgreSQL finishes its checkpoint before it stops.
+    stop_grace_period: 60s
+    logging: *logging
+
+  migrate:
+    <<: *app
+    command: ['node', 'dist/migrate.js']
+    restart: 'no'
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # Ready = the database answers. 8 s timeout: the readiness check itself may take up to ~7 s
+      # when the pool is exhausted; three misses in a row before the container counts as unhealthy.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 8s
+      retries: 3
+      start_period: 20s
+    # The web process waits up to 8 s for requests in flight, then closes the pool.
+    stop_grace_period: 20s
+
+  worker:
+    <<: *app
+    command: ['node', 'dist/worker.js']
+    environment:
+      DATABASE_URL: postgres://amin:${POSTGRES_PASSWORD}@db:5432/amin
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      WORKER_HEARTBEAT_FILE: /tmp/amin-worker-alive
+    healthcheck:
+      # Alive = the heartbeat file was rewritten within the last minute (every 15 s by default).
+      test:
+        - CMD
+        - node
+        - -e
+        - "process.exit(Date.now() - require('fs').statSync('/tmp/amin-worker-alive').mtimeMs < 60000 ? 0 : 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    # A running job gets 15 s to finish (pg-boss), then the pool closes.
+    stop_grace_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  caddy:
+    image: ${CADDY_IMAGE:?CADDY_IMAGE is not set}
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN is not set}
+      # deploy.sh sets this to a hash of the Caddyfile: a changed file recreates the container,
+      # which is how Caddy (no admin endpoint) picks up a new configuration.
+      CADDY_CONFIG_SHA: ${CADDY_CONFIG_SHA:-}
+    ports:
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
+      - '${HTTPS_PORT:-443}:443/udp'
+    volumes:
+      # The directory, not the file: a file replaced by rename would stay the old one inside.
+      - ./caddy:/etc/caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    logging: *logging
+
+volumes:
+  db:
+  caddy-data:
+  caddy-config:

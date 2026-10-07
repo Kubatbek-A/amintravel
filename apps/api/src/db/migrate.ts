@@ -2,6 +2,7 @@ import path from 'node:path';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
+import { KEEP_ALIVE_INITIAL_DELAY_MS } from './client.js';
 
 /** `apps/api/drizzle`, next to `src` and `dist` alike. */
 export const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../../drizzle');
@@ -53,6 +54,9 @@ export async function runMigrations(
     connectionString,
     application_name: 'amin-migrate',
     connectionTimeoutMillis: MIGRATE_CONNECT_TIMEOUT_MS,
+    // A dead server is noticed (no query timeout here: a migration may legitimately be long).
+    keepAlive: true,
+    keepAliveInitialDelayMillis: KEEP_ALIVE_INITIAL_DELAY_MS,
   });
   // A connection lost mid-run fails the pending query; without this listener it would also be
   // an unhandled 'error' event that ends the process without the log line of the entrypoint.
