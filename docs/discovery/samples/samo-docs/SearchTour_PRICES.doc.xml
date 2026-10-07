@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_PRICES>
+  <prices>
+    <price>
+      <id>0x0100167AA20000000200000006A2D3000000000003000000000000000D00004093000000040000000500000073000000000000000000000001</id> <!--Уникальный идентификатор тура-->
+      <checkIn>20140215</checkIn> <!--Дата вылета из точки отправления-->
+      <checkOut>20140228</checkOut> <!--Дата вылета из места временного пребывания-->
+      <hotelCheckIn>20140216</hotelCheckIn> <!--Дата заселения в отель, поле доступно с версии 2026.02 -->
+      <hotelCheckOut>20140228</hotelCheckOut> <!--Дата выезда из отеля, поле доступно с версии 2026.02 -->
+      <nights>13</nights> <!--количество ночей в туре-->
+      <adult>1</adult> <!--Количество взрослых-->
+      <child>0</child> <!--Количество детей-->
+      <infant>0</infant> <!--Количество младенцев, поле доступно с версии 2019.08 -->      
+      <childNoBed>0</childNoBed> <!-- Детей без места для данного размещения, поле доступно с версии 2019.09 --> 
+      <tour>Antalya for online</tour> <!--Название тура-->
+      <tourKey>3</tourKey>
+      <tourRequest>0</tourRequest>
+      <tourUrl></tourUrl>
+      <programType>Стандарт</programType> <!--Тип программы-->
+      <programTypeKey>1</programTypeKey> <!--Идентификатор категории тура-->
+      <programTypeUrl></programTypeUrl> <!--Ссылка на описание типа программы-->
+      <partnerIncoming>Travel Profi</partnerIncoming> <!--Туроператор-->
+      <partnerIncomingKey>31667</partnerIncomingKey> <!--Идентификатор туроператора-->
+      <town>Antalya</town> <!--Город, местонахождение отеля-->
+      <townKey>5</townKey> <!--Идентификатор города-->
+      <hotel>Adora Golf Resort</hotel> <!--Название отеля-->
+      <hotelKey>16531</hotelKey> <!--Идентификатор отеля-->
+      <star>*****</star> <!--Категория отеля-->
+      <starKey>5</starKey> <!--Идентификатор категории-->
+      <meal>UAI</meal> <!--Питание (RO/BB/HB/FB/AI/UAI/.../)-->
+      <mealKey>115</mealKey> <!--Идентификатор питания-->
+      <mealNote></mealNote>  
+      <mealUrl></mealUrl> 
+      <room>STD ROOM</room> <!--Категория номера-->
+      <roomKey>4</roomKey> <!--Идентификатор категории номера-->
+      <roomNote>Прекрасный двухместный номер</roomNote> <!-- Примечание к номеру -->
+      <htPlace>SNGL</htPlace> <!--Тип размещения-->
+      <htPlaceKey>5</htPlaceKey> <!--Идентификатор типа размещения-->
+      <price>601</price> <!--Стоимость тура в валюте currency-->
+      <currency>USD</currency> <!--Валюта-->
+      <currencyKey>2</currencyKey> <!--Идентификатор валюты-->
+      <convertedPrice>18030 RUB</convertedPrice> <!--Стоимость, конвертированная в валюту из параметра CURRENCY -->
+      <convertedCurrencyKey>1</convertedCurrencyKey> <!--Идентификатор указанной в запросе валюты-->
+      <hotelAvailability>YYFR</hotelAvailability><!-- Наличие мест в гостинице разбитое на 4 части по длительности проживания. Расшифровку см. ниже -->
+      <spo></spo>
+      <spoKey>0</spoKey>
+      <spoNote></spoNote>
+      <spoMaxCommission></spoMaxCommission>
+      <spoFixCommission></spoFixCommission>
+      <spoAddCommission></spoAddCommission>
+      <spoEarlyBooking></spoEarlyBooking>
+      <externalCancelDate></externalCancelDate>
+      <externalCancelPenalty></externalCancelPenalty>
+      <externalCancelPenaltyCurr></externalCancelPenaltyCurr>
+      <stopSale></stopSale>
+      <stopSpog></stopSpog>
+      <packetType>0</packetType> <!--тип пакета (0 - полный пакет, 1 - без отелей, 2 - без рейсов)-->
+      <hotelUrl>http://192.168.0.38/tour/hotels?samo_action=hotel&amp;HOTELINC=16531</hotelUrl> <!--Ссылка на отель-->
+      <attributes>
+        <attribute>
+          <id>57</id>
+          <name>Рекомендуем</name>
+          <note>Мы очень рекомендуем вам этот отель, ибо он нам дает большую комиссию</note>
+          <icon>http://192.168.0.38/tour/data/hotelparam/hp_57_56702547.png</icon>
+        </attribute>
+        <attribute>
+          <id>59</id>
+          <name>Семейный</name>
+          <note></note>
+          <icon>http://192.168.0.38/tour/data/hotelparam/hp_59_56702549.png</icon>
+        </attribute>
+        <attribute>
+          <id>60</id>
+          <name>Молодежный</name>
+          <note></note>
+          <icon>http://192.168.0.38/tour/data/hotelparam/hp_60_56702550.png</icon>
+        </attribute>
+        <attribute>
+          <id>61</id>
+          <name>Активный</name>
+          <note></note>
+          <icon>http://192.168.0.38/tour/data/hotelparam/hp_61_56702551.png</icon>
+        </attribute>
+      </attributes>
+      <listTime>18:00, 22:30</listTime> <!--Возможное время рейсов из точки отправления-->
+      <bron>1</bron> <!--доступно для бронирования (0 / 1)-->
+      <momentConfirm></momentConfirm> <!-- Мгновенное подтверждение (0/1)--> 
+      <crossTour>0</crossTour> <!--Тур переездной, проживание в нескольких отелях (0 / 1)-->
+      <best>0</best> <!--Лучшее предложение-->
+      <paymentschedule>0</paymentschedule>
+      <stats>1</stats>
+      <color>white</color>
+      <freights>
+        <econom>
+          <in>Y</in><!--Наличие мест на рейсах "туда". расшифровку см. ниже-->
+          <out>Y</out><!--Наличие мест на рейсах "обратно". расшифровку см. ниже-->
+        </econom>
+        <busines>
+          <in>Y</in>
+          <out>Y</out>
+          <surcharge>
+            <in>
+              <price>100</price> 
+              <currencyAlias>USD</currencyAlias>
+              <currencyKey>2</currencyKey>
+              <converted>3000 RUB</converted>
+            </in>
+            <out>
+              <price>100</price>
+              <currencyAlias>USD</currencyAlias>
+              <currencyKey>2</currencyKey>
+              <converted>3000 RUB</converted>
+            </out>
+            <total>
+              <price>200</price>
+              <currencyAlias>USD</currencyAlias>
+              <currencyKey>2</currencyKey>
+              <converted>6000 RUB</converted>
+            </total>
+          </surcharge>
+        </busines>
+        <comfort>
+          <in>Y</in>
+          <out>Y</out>
+        </comfort>
+        <premium>
+          <in>N</in>
+          <out>N</out>
+        </premium>
+      </freights>
+      <stateFromKey>22</stateFromKey> <!-- идентификатор страны отправления (появилось в версии 2018.12) -->      
+      <townFromKey>2</townFromKey><!-- идентификатор города отправления -->
+      <stateKey>6</stateKey><!-- идентификатор основной страны пребывания -->
+      <grouped>0</grouped><!-- Если 1, то требуется дополнительный поисковый запрос с указанием id пакета (появилось в версии 2019.04) -->
+      <note></note>
+      <freightExternal>N</freightExternal><!-- признак GDS рейсов в заявке. N = без GDS рейсов, Y = с GDS рейсами -->
+      <external>0</external><!-- Если не 0, то тур от стороннего поставщика (появилось в версии 2020.11) -->
+      <transportCodeKey>1</transportCodeKey><!-- тип транспорта из настроек тура. 1 - самолёт,  2 - автобус, 3 - поезд (появилось в версии 2022.04) -->
+      <HotelLatitude/>
+      <HotelLongitude/>
+      <hotelRegistryCode>SAMO_30650</hotelRegistryCode><!-- Код записи в реестре отелей -->
+      <hotelRegistryUrl>https://hotel.registry.org/hotels/30650</hotelRegistryUrl><!-- URL страницы отеля в реестре -->
+      <hotelRegistryDate>20260403</hotelRegistryDate><!-- Срок действия записи в реестре отелей -->
+      <hotelCount>1</hotelCount><!-- Количество отелей в туре (появилось в версии 2026.09) -->
+      <programTypeIcon>322679419</programTypeIcon>
+      <programTypeNote>Примечание/описание типа программы.</programTypeNote>
+    </price>
+  </prices>
+</SearchTour_PRICES>    

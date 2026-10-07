@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<error>
+    <error>1000204</error>
+    <action>Person_Create</action>
+    <message>ADDRESS:The field is required</message>
+</error>

@@ -1,0 +1,32 @@
+<Currency_RATES>
+  <items>
+    <item>
+      <currencyKey>2</currencyKey>
+      <currency>USD</currency>
+      <currencyAlt>USD</currencyAlt>
+      <currencyISO>USD</currencyISO>
+      <currencyBaseKey>1</currencyBaseKey>
+      <currencyBase>RUB</currencyBase>
+      <currencyBaseAlt>RUB</currencyBaseAlt>
+      <currencyBaseISO>RUB</currencyBaseISO>
+      <date>20160401</date>
+      <dateRate>20160401</dateRate>
+      <rate>30</rate>
+      <change>0</change>
+    </item>
+    <item>
+      <currencyKey>2</currencyKey>
+      <currency>USD</currency>
+      <currencyAlt>USD</currencyAlt>
+      <currencyISO>USD</currencyISO>
+      <currencyBaseKey>1</currencyBaseKey>
+      <currencyBase>RUB</currencyBase>
+      <currencyBaseAlt>RUB</currencyBaseAlt>
+      <currencyBaseISO>RUB</currencyBaseISO>
+      <date>20160402</date>
+      <dateRate>20160402</dateRate>
+      <rate>73.86</rate>
+      <change>43.86</change>
+    </item>
+  </items>
+</Currency_RATES>

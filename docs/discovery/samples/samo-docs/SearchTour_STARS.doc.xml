@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_STARS>
+  <items>
+    <item>
+      <id>4</id>
+      <name>4*</name>
+      <nameAlt>4*</nameAlt>
+      <selected></selected>
+    </item>
+    <item>
+      <id>484</id>
+      <name>5*</name>
+      <nameAlt>5*</nameAlt>
+      <selected></selected>
+    </item>
+    <item>
+      <id>14</id>
+      <name>HV-1</name>
+      <nameAlt>HV-1</nameAlt>
+      <selected></selected>
+    </item>
+  </items>
+</SearchTour_STARS>

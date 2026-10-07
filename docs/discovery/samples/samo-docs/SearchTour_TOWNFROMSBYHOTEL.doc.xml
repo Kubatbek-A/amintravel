@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_TOWNFROMSBYHOTEL>
+  <items>
+    <item>
+      <TownInc>2</TownInc>
+      <TownName>Москва</TownName>
+    </item>
+    <item>
+      <TownInc>55791</TownInc>
+      <TownName>Тбилиси</TownName>
+    </item>
+  </items>
+</SearchTour_TOWNFROMSBYHOTEL>

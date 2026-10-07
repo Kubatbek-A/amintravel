@@ -1,0 +1,319 @@
+{
+  "SearchTour_PRICES_COMPACT": {
+    "prices": [
+      {
+        "id": "0x430A000000020000000002000000060000252F000000000001657CB42F000000000000070000774E00000005000000050000000600000000000000000000000100000000B4360000070000000001A42F300000000301010000636363B42F0000B436000001000000002500000000000000000000000000000000000000000000000000000000",
+        "checkIn": "20260417",
+        "checkOut": "20260424",
+        "hotelCheckIn": "20260417",
+        "hotelCheckOut": "20260424",
+        "nights": 7,
+        "hnights": 7,
+        "adult": 1,
+        "child": 0,
+        "infant": 0,
+        "childNoBed": false,
+        "tourKey": 9519,
+        "programTypeKey": 1,
+        "programTypeOldKey": null,
+        "partnerIncomingKey": 31666,
+        "townKey": 5,
+        "hotelKey": 30542,
+        "hotelAvailability": "YYYY",
+        "starKey": 729,
+        "mealKey": 6,
+        "roomKey": 5,
+        "htPlaceKey": 5,
+        "priceOld": null,
+        "price": 2753.72,
+        "currencyKey": 3,
+        "convertedPriceOld": null,
+        "convertedPrice": 2754,
+        "convertedCurrencyKey": 3,
+        "spo": "",
+        "spoKey": 0,
+        "externalCancelDate": null,
+        "externalCancelPenalty": null,
+        "externalCancelPenaltyCurr": null,
+        "stopSale": false,
+        "StopSaleDateBeg": null,
+        "StopSaleDateEnd": null,
+        "packetType": 0,
+        "attributes": [
+          57,
+          64
+        ],
+        "listTime": null,
+        "bron": true,
+        "momentConfirm": false,
+        "crossTour": false,
+        "best": false,
+        "stats": true,
+        "color": "white",
+        "freights": {
+          "econom": {
+            "in": "Y",
+            "class": "ECONOM",
+            "out": "Y"
+          },
+          "busines": {
+            "in": "N",
+            "class": null,
+            "out": "N"
+          },
+          "comfort": {
+            "in": "N",
+            "class": null,
+            "out": "N"
+          },
+          "premium": {
+            "in": "N",
+            "class": null,
+            "out": "N"
+          }
+        },
+        "stateFromKey": 2,
+        "townFromKey": 2,
+        "stateKey": 6,
+        "note": "",
+        "from_the_best": false,
+        "packetAttributes": [],
+        "freightExternal": "Y",
+        "grouped": true,
+        "external": false,
+        "transportCodeKey": 1,
+        "hotelCount": 1, <!-- Доступно с версии 2026.09 -->
+        "flightData": null,
+        "daynoconfirm": false
+      }
+    ],
+    "searchKey": null,
+    "part": "",
+    "pager": {
+      "current": 1,
+      "total": 1
+    },
+    "freights": {
+      "econom": true,
+      "busines": false,
+      "comfort": false,
+      "premium": false
+    },
+    "surcharge": "",
+    "extendedInfo": {
+      "towns": {
+        "4302": {
+          "name": "貝萊克 Белек"
+        },
+        "5": {
+          "name": "Анталья (安塔利亚)"
+        }
+      },
+      "tours": {
+        "9519": {
+          "name": "土耳其假期 (отдых в турции) очень длинное название тура мне нужно чтобы протестировать, влезет ли куда надо",
+          "url": "https://84.samo.lan/tour/id43290483902",
+          "hasIcon": true,
+          "stamp": "555240074",
+          "request": 0
+        }
+      },
+      "meals": {
+        "4": {
+          "name": "BB",
+          "note": "BLA-BLA-BLA",
+          "url": null,
+          "group": 10207
+        },
+        "6": {
+          "name": "AI",
+          "note": "<b>Очень</b> вкусно всё в столовой.\r\nОчень вкусно кормят нас.\r\nОбъедаемся мы пловом,\r\nДома так не кормят нас!\r\nНам дают стаканчик чая\r\nИ хороший бутерброд.\r\nПолучается как надо\r\nИ <b>работает</b> наш мозг!",
+          "url": "http://samo-soft.ru/",
+          "group": 10131
+        }
+      },
+      "mealGroups": {
+        "10207": {
+          "name": "FB"
+        },
+        "10131": {
+          "name": "AI"
+        }
+      },
+      "stars": {
+        "727": {
+          "name": "3*",
+          "group": 10491
+        },
+        "5": {
+          "name": "*****",
+          "group": 10488
+        },
+        "728": {
+          "name": "4*",
+          "group": 10487
+        },
+        "729": {
+          "name": "5*",
+          "group": 10488
+        }
+      },
+      "starGroups": {
+        "10491": {
+          "name": "3*"
+        },
+        "10488": {
+          "name": "5*"
+        },
+        "10487": {
+          "name": "4*"
+        }
+      },
+      "programTypes": {
+        "1": {
+          "name": "rus Standard",
+          "note": "?? Сообщение!",
+          "url": "http://ya.ru",
+          "icon": "322679418"
+        }
+      },
+      "hotels": {
+        "30650": {
+          "name": "Kremlin palace",
+          "url": "https://84.samo.lan/hotels?samo_action=hotel&HOTELINC=30559",
+          "latitude": null,
+          "longitude": null,
+          "registryCode": "SAMO_30650",
+          "registryUrl": "http://fedor.rodiontsev.ru",
+          "registryDate": "20260403"
+        },
+        "30538": {
+          "name": "ADORA GOLF RESORT HOTEL!",
+          "url": "",
+          "latitude": 36.859399,
+          "longitude": 30.983191,
+          "registryCode": null,
+          "registryUrl": null,
+          "registryDate": null
+        },
+        "30559": {
+          "name": "Adora Golf",
+          "url": "https://84.samo.lan/hotels?samo_action=hotel&HOTELINC=30559",
+          "latitude": null,
+          "longitude": null,
+          "registryCode": null,
+          "registryUrl": null,
+          "registryDate": null
+        },
+        "30562": {
+          "name": "BEACH HOTEL 4*",
+          "url": "https://84.samo.lan/hotels?samo_action=hotel&HOTELINC=30562",
+          "latitude": null,
+          "longitude": null,
+          "registryCode": null,
+          "registryUrl": null,
+          "registryDate": null
+        },
+        "30565": {
+          "name": "3 S BEACH CLUB",
+          "url": "",
+          "latitude": null,
+          "longitude": null,
+          "registryCode": null,
+          "registryUrl": null,
+          "registryDate": null
+        },
+        "30542": {
+          "name": "Гранд Адонис Отель",
+          "url": "https://84.samo.lan/hotels?samo_action=hotel&HOTELINC=30542",
+          "latitude": null,
+          "longitude": null,
+          "registryCode": "SAMO_987123432",
+          "registryUrl": "http://link.registry/30542",
+          "registryDate": null
+        }
+      },
+      "rooms": {
+        "5": {
+          "name": "Вид на море",
+          "note": null
+        },
+        "542": {
+          "name": "Standard",
+          "note": null
+        }
+      },
+      "htPlaces": {
+        "5": {
+          "name": "SNGL"
+        }
+      },
+      "currencies": {
+        "3": {
+          "name": "EUR"
+        }
+      },
+      "spo": {
+        "3803": {
+          "note": null,
+          "maxCommission": null,
+          "fixCommission": null,
+          "addCommission": null,
+          "earlyBooking": 0,
+          "valid": "20260417",
+          "dateEnd": "20261231"
+        },
+        "0": {
+          "note": null,
+          "maxCommission": null,
+          "fixCommission": null,
+          "addCommission": null,
+          "earlyBooking": 0,
+          "valid": "20260417",
+          "dateEnd": null
+        }
+      },
+      "partnerIncoming": {
+        "31666": {
+          "name": "Antalya-Incoming"
+        }
+      },
+      "attributes": {
+        "57": {
+          "name": "Рекомендуем",
+          "icon": 1,
+          "note": "",
+          "version": "301201464"
+        },
+        "61": {
+          "name": "Активный",
+          "icon": 1,
+          "note": "",
+          "version": "383946539"
+        },
+        "64": {
+          "name": "С тараканами",
+          "icon": 1,
+          "note": "В общем, побочный PR-эффект основан на тщательном анализе. Поведенческий таргетинг, как принято считать, упорядочивает эмпирический формирование имиджа. Баннерная реклама инновационна. Медиапланирование индуцирует стиль менеджмента. Тем не менее, стиль \r\nменеджмента стабилизирует рекламный бриф, размещаясь во всех медиа. Показ баннера основательно подпорчен предыдущим опытом применения.",
+          "version": "301201469"
+        },
+        "59": {
+          "name": "Семейный",
+          "icon": 1,
+          "note": "",
+          "version": "301201466"
+        }
+      },
+      "packetAttributes": {
+        "3": {
+          "name": "2 + 2 = 4 以四次價格購買兩次，再免費獲得兩次。1111",
+          "url": "",
+          "online_ufilter_inc": 3,
+          "note": "Купи два тура по цене четырёх и получи ещё два бесплатно.",
+          "stamp": "538786495",
+          "selected": 0
+        }
+      }
+    }
+  }
+}

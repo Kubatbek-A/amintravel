@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_CHECKIN>
+    <start>20260213</start>
+    <valid>2222222111222222225555533355555555444455555</valid>
+    <place_date>20260213</place_date>
+    <items>
+        <item>
+            <checkin>20260213</checkin>
+            <selected>1</selected>
+        </item>
+        <item>
+            <checkin>20260214</checkin>
+            <selected>0</selected>
+        </item>
+        <item>
+            <checkin>20260215</checkin>
+            <selected>0</selected>
+        </item>
+        ...
+    </items>
+</SearchTour_CHECKIN>

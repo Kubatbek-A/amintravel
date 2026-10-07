@@ -1,0 +1,640 @@
+# 06 — Справочник SAMO Online API для адаптера
+
+Статус: по официальной документации; живые API поставщиков **не проверены** (токены привязаны к IP). Дополняет `02-samo-research.md`, не заменяет его.
+
+Источники (прочитаны 2026-10-07, исходник страниц через `&do=export_raw`):
+
+- https://dokuwiki.samo.ru/doku.php?id=onlinest:api и подстраницы `onlinest:api:processing`, `onlinest:api:errors`, `onlinest:token`, `onlinest:api:searchtour:*`, `onlinest:api:hotels:*`, `onlinest:api:currency:*`;
+- страницы «Что нового» `onlinest:new:versija_YYYYMM` (все версии с 2012.05 по 2026.05) — в них есть изменения API, которых нет на страницах методов.
+
+Примеры из документации сохранены без изменений в `samples/samo-docs/` (список — в `samples/samo-docs/README.md`).
+
+Почти все примеры в документации — XML. JSON показан только для `SearchTour_TOWNFROMS` на главной странице, для ошибок, для `SearchTour_PRICES_COMPACT` и во фрагментах release notes. Поэтому форма JSON для большинства методов — **вывод**, а не факт. Такие места помечены «⚠».
+
+`https://kb.samo.ru/wiki/...` (на него ссылается release note 2026.05) требует авторизации — не читался.
+
+## 1. Общее
+
+### Запрос
+
+```
+{BASE_URL}/export/default.php?samo_action=api&version=1.0&oauth_token={TOKEN}&type=json&action={ACTION}&ПАРАМЕТР=значение...
+```
+
+- `{BASE_URL}` — `http://{HTTP_HOST}{WWWROOT}`, например `http://touroperator.ru/samo`.
+- Обязательные: `oauth_token`, `type` (`xml` или `json`), `action`. Плюс `samo_action=api`, `version=1.0`.
+- Необязательные: `callback`, `error` — имена JS-функций для JSONP. Нам не нужны.
+- Метод: **GET или POST**.
+- Параметры метода на страницах показаны как XML-блок `<data>…</data>`. Как его передавать, не сказано. По другим местам документации:
+  - GET: параметры в строке запроса (`…&DYN_SEPARATE=1&EXTERNAL_SEARCH_ID=…` — раздел двухступенчатого поиска);
+  - POST: JSON-тело с `Content-Type: application/json` (`{"STATEFROM":2,"STATEINC":10953,"TOWNFROMINC":2}` — release note 2025.09).
+- Списки значений — через запятую: `TOURS=2,4,6`, `STARS=4,484`.
+- Даты — `YYYYMMDD` в запросе и в ответе (`CHECKIN_BEG=20140214`, `<checkIn>20140215</checkIn>`).
+- В `EXTERNAL_SEARCH_ID` символ `#` нужно передавать как `%23` (прямо сказано в документации). Значит, URL-кодирование значений — на нашей стороне.
+- Кодировка ответа — UTF-8 (`onlinest:api:processing`).
+
+### Ответ
+
+JSON: объект с одним ключом — именем метода.
+
+| Метод | Форма значения | Источник |
+|---|---|---|
+| справочники (`SearchTour_TOWNFROMS`) | массив объектов, все значения — строки: `{"SearchTour_TOWNFROMS":[{"id":"2",…,"selected":"1"}]}` | `onlinest:api` |
+| `SearchTour_PRICES_COMPACT` | объект `{"prices":[…],"searchKey":…,"part":…,"pager":{…},"freights":{…},"surcharge":…,"extendedInfo":{…}}` | `onlinest:api:searchtour:prices_compact` |
+| `SearchTour_PRICES` | ⚠ по фрагменту 2025.11 — объект с ключами `prices`, `part`, `surcharge`, `freights` (и `searchKey`) | `onlinest:new:versija_202511` |
+
+XML: корень `<ИмяМетода>`; списки — `<items><item>…</item></items>`. ⚠ В JSON-примере на главной странице обёртки `items` нет — массив сразу под именем метода. Как это выглядит у остальных методов в JSON, не показано.
+
+### Логические значения
+
+- XML: `1` / `0` или `1` / пусто (`<selected></selected>`, `<momentConfirm></momentConfirm>`).
+- JSON старого формата: строки `"1"` / `""` (скрытый блок «Было» в 2025.09; пример `selected: "1"` / `""` на главной).
+- 2025.11: объявлен переход на `true/false` в `Search*_PRICES` (`momentConfirm`, `stats`, `stopSale`, `stopSpog`, `bron`, `part`, `surcharge`, `freights.*`) и `Search*_ALL` (`FREIGHT`, `FILTER`, `MOMENT_CONFIRM`, `CHILD_IN_BED`, `COMFORTABLE_SEATS`). **По умолчанию не включён**, «будет снова применено в одном из ближайших релизов».
+- `SearchTour_PRICES_COMPACT` (с 2026.02): строгие типы — bool как `true/false`, стоимость как float, идентификаторы как int.
+
+Вывод для адаптера: парсер должен принимать `true/false`, `1/0`, `"1"/"0"/""`.
+
+### Ошибки
+
+Форма ошибки в JSON — три разных варианта в документации:
+
+| Вариант | Пример | Источник |
+|---|---|---|
+| объект под именем метода с кодом | `{"Person_Create":{"error":1000204,"action":"Person_Create","message":"ADDRESS:The field is required"}}` | `onlinest:api` |
+| то же без `action` | `{"SearchTour_TOURS":{"error":5000033,"message":"Search is unavailable for this route"}}` | `onlinest:new:versija_202509` |
+| строка без кода | `{error: 'текст сообщения об ошибке'}` | `onlinest:api:processing` (схема) |
+
+XML: `<error><error>1000204</error><action>Person_Create</action><message>…</message></error>` — корень `<error>`, не имя метода.
+
+HTTP-коды ошибок в документации не описаны. Живая проверка 2026-10-05 (`02-samo-research.md`): ошибка авторизации — HTTP 403 с JSON-телом.
+
+**Ошибки авторизации** (`onlinest:api:errors`) — текстовые, без числовых кодов:
+
+| Текст | Значение | Наш класс |
+|---|---|---|
+| `apiKey not provided` | нет `oauth_token` | `auth` |
+| `apiKey provided, but invalid` | такого токена нет, либо у партнёра/пользователя нет доступа в Интернет | `auth` |
+| `apiKey provided, but invalid, blacklisted source` | сайт запроса не указан в токене | `auth` |
+| `apiKey provided, but invalid, blacklisted address` | IP не указан в токене. С 2023.09 IP дописывается в текст: `… blacklisted address (88.33.77.99)` | `auth` |
+| `apiKey provided, but invalid, unknown source` | токен для сайта, но сайт не определить | `auth` |
+| `apiKey provided, but invalid, contact touroperator` | в токене не заполнено поле «Сайт» | `auth` |
+| `apiKey provided, but insufficient scope` | у токена не то «Действие»; нужно «API системы онлайн бронирования» | `auth` |
+| `apiKey provided, but invalid, forbidden gateway address` | не совпадают «Разрешённые сайты» партнёра | `auth` |
+| `apiKey expired` | истёк токен физлица (Auth_Login) | `auth` |
+
+Совпадение — по подстроке `apiKey`. Точная JSON-форма этих ответов не документирована (⚠). После создания токена оператор должен обновить кеш ключей API в САМО-Туре — иначе новый токен может не работать.
+
+**Ошибки поиска цен** (`onlinest:api:searchtour:prices`, раздел «Ошибки»; уточнялись в 2022.09):
+
+| Код | Текст | Наш класс |
+|---|---|---|
+| 2 | цен не найдено (первый этап отобрал цены, второй — по местам, stop-sale и прочему — ни одной) | `no_results` |
+| 3 | дополнительных данных не найдено | `no_results` |
+| 101 | уменьшите интервал дат | `narrow_range` |
+| 102 | уменьшите интервал ночей | `narrow_range` |
+| 105 | уменьшите интервал дат или количество ночей | `narrow_range` |
+| 2101 | нет туров, удовлетворяющих условиям фильтрации | `no_results` |
+| 2102 | тур не найден | `no_results` |
+| 2103 | недопустимое значение фильтра «акция» | `bad_request` |
+| 2104 | недопустимое значение фильтра «группа программ» | `bad_request` |
+| 2105 | нет программ, удовлетворяющих условиям фильтрации | `no_results` |
+| 2106 | недопустимое значение фильтра «валюта» | `bad_request` |
+| 2107 | недопустимое значение фильтра «питание» | `bad_request` |
+| 2108 | недопустимое значение фильтра «номер» | `bad_request` |
+| 2109 | недопустимое значение фильтра «категория» | `bad_request` |
+| 2110 | нет отелей, удовлетворяющих условиям фильтрации | `no_results` |
+| 2111 | недопустимое значение фильтра «начало тура от» | `bad_request` |
+| 2112 | недопустимое значение фильтра «начало тура до» | `bad_request` |
+| 2113 | недопустимое значение фильтров «начало тура» | `bad_request` |
+| 2114 | недопустимое значение фильтров «продолжительность» | `bad_request` |
+
+Колонка «Наш класс» — предложение, не документация. В спеке 2 и 2101 → `no_results`, 101/102/105 → `narrow_range`; остальные коды спекой не покрыты.
+
+Прочие коды, встреченные в документации: `1000204` (обязательное поле, Person_Create), `5000033` (поиск по направлению недоступен, Search*_TOURS, с 2025.09). Другие коды формата 1000xxx / 5000xxx не перечислены нигде.
+
+С 2026.02 сообщения при неверных параметрах поиска стали «человекопонятными», пример: «Значение параметра "Список ночей" не входит в список допустимых.» Код при этом не указан (⚠).
+
+Не документировано: где лежит код ошибки поиска цен (в поле `error`?), максимальный диапазон дат и ночей (ограничения настраиваются оператором и сообщаются только ошибками 101/102/105), rate limits, таймауты.
+
+### Постраничность
+
+- Только `PRICEPAGE` в `Search*_PRICES` (и с 2025.11 в `Services_PRICES`). Пусто = 1.
+- Размер страницы задаёт оператор в «Профиле ИНТЕРНЕТ» (сказано в release note 2025.09 про `Services_PRICES`: «та же настройка, что для поиска туров»). Значение по умолчанию неизвестно.
+- Признак следующей страницы для `SearchTour_PRICES` **не описан**. В XML-примере ничего нет. В JSON `SearchTour_PRICES_COMPACT` есть `"pager": {"current": 1, "total": 1}` и `"part": ""`; в списке bool-полей 2025.11 есть `"part": true` для `SearchTour_PRICES`. Смысл `part` не описан (⚠).
+- Справочники и `Hotels_*` постраничности не имеют.
+
+## 2. Справочники поиска тура
+
+Цепочка: `TOWNFROMS` → `STATES(TOWNFROMINC)` → остальные с `TOWNFROMINC` + `STATEINC`. Почти у всех методов одинаковый набор необязательных фильтров:
+
+| Параметр | Значение | С версии |
+|---|---|---|
+| `FREIGHTTYPE` | тип транспорта (`SearchTour_FREIGHTTYPE`: 0 любой, 1 чартер, 2 регулярный) | 2021.05 |
+| `TOURTYPE` | тип тура (`SearchTour_TOUR_TYPES`) | — |
+| `TOURGROUP` | группа туров (`SearchTour_TOUR_GROUPS`) | 2020.11 |
+| `TOURS` | туры через запятую (`SearchTour_TOURS`) | — |
+| `PROGRAMGROUPINC` | группа типов программ | — |
+| `PROGRAMINC` | тип программы | — |
+| `PRODUCTTYPE` | тип продукта (`SearchTour_PRODUCT_TYPES`: 0 все, 1 статика, 2 динамика) | 2024.08 |
+
+Ниже «общие фильтры» = эта таблица (у каждого метода отмечено, какие из них есть на странице).
+
+Все ответы ниже — по XML-примерам. Тип «строка/число» — как выглядит значение в XML; в JSON старого формата всё, вероятно, строки (⚠).
+
+### SearchTour_TOWNFROMS — города вылета
+
+Страница: `onlinest:api:searchtour:townfroms`. Параметров нет.
+
+| Поле | Тип | Значение |
+|---|---|---|
+| `id` | число | id города вылета → `TOWNFROMINC` |
+| `name` | строка | название |
+| `stateFromKey` | число | id страны отправления |
+| `stateFromName` | строка | страна отправления |
+
+⚠ Противоречие: пример на главной странице (`onlinest:api`) показывает другие поля — `id`, `name`, `nameAlt`, `stateKey`, `selected`.
+
+Родственный метод `SearchTour_TOWNFROMSBYHOTEL` (с 2025.09): `HOTEL` (обязателен) → города вылета, откуда продаются туры в этот отель.
+
+### SearchTour_STATES — страны
+
+Страница: `onlinest:api:searchtour:states`.
+
+| Параметр | Обязателен | Значение |
+|---|---|---|
+| `TOWNFROMINC` | да | id города вылета |
+
+| Поле | Тип | Значение | С версии |
+|---|---|---|---|
+| `id` | число | id страны → `STATEINC` | |
+| `name` | строка | название | |
+| `stateISO` | число-строка | цифровой код ISO 3166 (`764`) | |
+| `stateISO3` | строка | трёхбуквенный ISO (`THA`) | 2024.08 |
+| `restrict` | 0/1/2 или пусто | ограничение въезда: 0 нет, 1 границы закрыты, 2 ожидается открытие | 2021.03 |
+
+### SearchTour_ALL — всё для формы поиска одним запросом
+
+Страница: `onlinest:api:searchtour:all`.
+
+| Параметр | Обязателен | Значение |
+|---|---|---|
+| `TOWNFROMINC` | да | |
+| `STATEINC` | да | |
+| общие фильтры | нет | все из таблицы выше |
+
+| Поле | Тип | Значение |
+|---|---|---|
+| `TOURS`, `TOUR_TYPES`, `TOUR_GROUPS`, `PROGRAMS`, `PROGRAM_GROUPS`, `TOWNS`, `STARS`, `HOTEL_TYPES`, `HOTELS`, `MEALS` | списки | в примере пустые — структура элементов не показана (⚠) |
+| `CHECKIN_BEG` | объект | `validDates` (пусто, формат неизвестен ⚠), `startDate` YYYYMMDD, `value` YYYYMMDD — дата по умолчанию |
+| `CHECKIN_END` | объект | то же |
+| `NIGHTS_FROM`, `NIGHTS_TILL` | число | ночи по умолчанию (7 и 15 в примере) |
+| `ADULT`, `CHILD` | число | состав по умолчанию |
+| `ADULT_MIN`, `ADULT_MAX`, `CHILD_MIN`, `CHILD_MAX` | число | допустимые пределы, с 2026.02 |
+| `CURRENCIES/CURRENCY` | список | `id`, `name`, `nameAlt`, `alias` (ISO), `rates`, `selected` |
+| `HOTEL_ATTRIBUTES/HOTEL_ATTRIBUTE` | список | `id`, `name`, `nameAlt`, `icon` (URL), `note`, `count` |
+| `FREIGHT`, `FILTER` | 0/1 | значения флагов по умолчанию; в JSON с 2025.11 — bool |
+| `NOTE` | строка | заметка оператора по направлению, с 2019.08 |
+
+Максимальный диапазон дат и ночей метод **не** возвращает.
+
+### SearchTour_CHECKIN — доступные даты вылета
+
+Страница: `onlinest:api:searchtour:checkin`.
+
+| Параметр | Обязателен | Значение |
+|---|---|---|
+| `TOWNFROMINC`, `STATEINC` | да | |
+| общие фильтры | нет | все |
+| `TOWNS`, `HOTELTYPES`, `HOTELS` | нет | через запятую |
+| `ADULT`, `CHILD` | нет | |
+
+| Поле | Тип | Значение |
+|---|---|---|
+| `start` | YYYYMMDD | дата начала отсчёта |
+| `valid` | строка цифр | один символ на день начиная с `start` |
+| `place_date` | YYYYMMDD | первая дата с местами на рейсах, с 2026.02 |
+| `items/item` | список | `checkin` YYYYMMDD, `selected` 0/1 |
+
+Статусы в `valid`: 0 — нет предложений; 1 — есть, места на прямой рейс неизвестны; 2 — есть места на прямой чартер; 3 — мало мест на чартер (но хватает); 5 — места на регулярных рейсах (GDS); 7 — мест нет, разрешён овербукинг. ⚠ В примере встречается `4` — в расшифровке его нет.
+
+В 2026.02 из ответа удалено поле `value`. Пример в документации усечён (`...`).
+
+### SearchTour_NIGHTS — допустимые ночи
+
+Страница: `onlinest:api:searchtour:nights`.
+
+| Параметр | Обязателен | Значение |
+|---|---|---|
+| `STATEINC`, `TOWNFROMINC` | да | |
+| `FREIGHTTYPE`, `TOURTYPE`, `TOURGROUP`, `TOURS`, `PRODUCTTYPE` | нет | |
+| `CHECKIN_BEG` + `CHECKIN_END` **или** `CHECKIN_LIST` | нет | YYYYMMDD; `CHECKIN_LIST` с 2025.02 |
+| `ADULT`, `CHILD` | нет | с 2016.08 |
+
+| Поле | Тип | Значение |
+|---|---|---|
+| `nights/night` | список чисел | возможные длительности |
+| `places/place` | список чисел | длительности, для которых есть нужное число мест в транспорте; с 2016.08 |
+| `default/from`, `default/till` | число | ночи по умолчанию |
+
+### SearchTour_TOWNS — курорты
+
+Страница: `onlinest:api:searchtour:towns`. Параметры: `STATEINC`, `TOWNFROMINC` обязательны; общие фильтры — все.
+
+| Поле | Тип | Значение |
+|---|---|---|
+| `id` | число | id города → `TOWNS` |
+| `name` / `nameAlt` | строка | латиницей / по-русски |
+| `region` / `regionAlt` | строка | регион |
+| `regionKey` | число | id региона |
+| `districts/items/item` | список | `districtKey`, `districtName`, `districtSelected`; часто пусто |
+
+### SearchTour_MEALS — группы питания
+
+Страница: `onlinest:api:searchtour:meals`.
+
+| Параметр | Обязателен | Значение |
+|---|---|---|
+| `STATEINC`, `TOWNFROMINC` | да | |
+| `Hotel` | нет | id отеля, с 2025.09. ⚠ Так и написано — смешанный регистр |
+
+| Поле | Тип | Значение |
+|---|---|---|
+| `id` | число | id **группы** питания → `MEALS` в цене |
+| `name` / `nameAlt` | строка | `AI`, `BB`… |
+| `selected` | пусто/1 | |
+
+В цене `mealKey` — id питания, а не группы; группа — `mealGroupKey` (с 2016.03; в текущем примере цены его нет ⚠).
+
+### SearchTour_HOTELS — отели направления
+
+Страница: `onlinest:api:searchtour:hotels`. Параметры: `STATEINC`, `TOWNFROMINC` обязательны; общие фильтры — все. Постраничности нет — ответ может быть большим.
+
+| Поле | Тип | Значение | С версии |
+|---|---|---|---|
+| `id` | число | id отеля → `HOTELS`, = `hotelKey` в цене | |
+| `name` / `nameAlt` | строка | латиницей / по-русски | |
+| `townKey` | число | id курорта | |
+| `star` / `starAlt` | строка | категория (`*****`, `HV-1`) | |
+| `starKey` | число | id категории | |
+| `starGroupList` | строка | id групп категорий (`SearchTour_STARS`) | |
+| `typeList` | строка через запятую | id типов отеля (`SearchTour_HOTEL_TYPES`) | |
+| `selected` | пусто/1 | | |
+| `www` | URL | ссылка на описание | 2023.07 |
+| `latitude`, `longitude` | число или пусто | координаты | |
+| `registry_code` | строка | код в реестре отелей; есть не у всех | 2025.09 |
+| `registry_url` | URL | страница в реестре | 2025.11 |
+| `registry_date` | YYYYMMDD | срок записи в реестре; в описании тегов не упомянут | — |
+
+⚠ XML-пример невалиден (`<registry_date>…</registry_url>`); поля `registry_*` есть не у всех элементов — в JSON, вероятно, ключ просто отсутствует.
+
+### SearchTour_STARS — группы категорий
+
+Страница: `onlinest:api:searchtour:stars`. Параметры: `STATEINC`, `TOWNFROMINC` обязательны; `PRODUCTTYPE` (2024.08).
+
+Поля: `id` (id **группы** → `STARS` в цене), `name`, `nameAlt`, `selected`.
+
+### SearchTour_CURRENCIES — валюты и курсы
+
+Страница: `onlinest:api:searchtour:currencies`. Параметры: `STATEINC`, `TOWNFROMINC` обязательны; `FREIGHTTYPE`, `TOURTYPE`, `TOURGROUP`, `TOURS`.
+
+| Поле | Тип | Значение |
+|---|---|---|
+| `id` | число | id валюты → `CURRENCY` в цене |
+| `name` / `nameAlt` | строка | `euro` / `евро` |
+| `rates/rate` | список | `id`, `nominal`, `value` (дробное), `currencyISO`, `alias` — курс этой валюты к каждой другой |
+| `selected` | 0/1 | валюта по умолчанию |
+| `currencyISO`, `alias` | строка | ISO-код |
+
+### Прочие справочники поиска (коротко)
+
+| Метод | Параметры (обяз.) | Поля | Страница |
+|---|---|---|---|
+| `SearchTour_TOURS` | `TOWNFROMINC`, `STATEINC` | `id`, `name`, `type`, `typeKey`, `partner`, `partnerKey`, `withRegularFreight` (2019.08), `gdsTransport`, `gdsHotel`, `url` (2020.02), `groups/group` (2020.11) | `onlinest:api:searchtour:tours` |
+| `SearchTour_PROGRAMS` | `TOWNFROMINC`, `STATEINC` | `id`, `name`, `promo` 0/1 | `onlinest:api:searchtour:programs` |
+| `SearchTour_HOTEL_TYPES` | `STATEINC`, `TOWNFROMINC` | `id`, `name`, `icon`, `selected` | `onlinest:api:searchtour:hotel_types` |
+| `SearchTour_ADULT` | `STATEINC`, `TOWNFROMINC` | одно число: `<SearchTour_ADULT>2</SearchTour_ADULT>` | `onlinest:api:searchtour:adult` |
+| `SearchTour_CHILD` | `STATEINC`, `TOWNFROMINC` | одно число | `onlinest:api:searchtour:child` |
+| `SearchTour_FREIGHTTYPE` | `TOWNFROMINC`, `STATEINC` | `id`, `name` (с 2021.05) | `onlinest:api:searchtour:freighttype` |
+| `SearchTour_PRODUCT_TYPES` | нет (на странице не выделены) | `id`, `name`, `selected` (с 2024.08) | `onlinest:api:searchtour:product_types` |
+
+## 3. SearchTour_PRICES — поиск цен
+
+Страница: `onlinest:api:searchtour:prices`. Описание метода на странице пустое. Пример ответа — только XML.
+
+### Параметры
+
+| Параметр | Обязателен | Формат | Значение | С версии |
+|---|---|---|---|---|
+| `STATEINC` | да | id | страна | |
+| `TOWNFROMINC` | да | id | город вылета | |
+| `FREIGHTTYPE` | нет | id | тип транспорта | 2021.05 |
+| `TOURTYPE` | нет | id | тип тура | |
+| `TOURGROUP` | нет | id | группа туров | 2020.11 |
+| `TOURS` | нет | id через запятую | туры | |
+| `PROGRAMGROUPINC` | нет | id | группа типов программ | |
+| `PROGRAMINC` | нет | id | тип программы | |
+| `CHECKIN_BEG`, `CHECKIN_END` | да* | YYYYMMDD | диапазон дат начала тура | |
+| `CHECKIN_LIST` | да* | `YYYYMMDD,YYYYMMDD` | точечные даты | 2025.02 |
+| `NIGHTS_FROM`, `NIGHTS_TILL` | да** | число | диапазон ночей | |
+| `NIGHTS_LIST` | да** | `4,7,8` | точечные длительности | 2025.02 |
+| `ADULT` | да | число | взрослые | |
+| `CHILD` | да | число | дети | |
+| `AGES` | при `CHILD > 0` | до трёх чисел через запятую | возрасты детей | |
+| `CURRENCY` | да | id | валюта, в которой считать `convertedPrice` | |
+| `COSTMIN`, `COSTMAX` | нет | число | цена от / до (⚠ в какой валюте — не сказано; вероятно в `CURRENCY`) | |
+| `HOTELTYPES` | нет | id через запятую | типы отеля | |
+| `MEALS` | нет | id через запятую | **группы** питания | |
+| `TOWNS` | нет | id через запятую | курорты | |
+| `STARS` | нет | id через запятую | **группы** категорий | |
+| `HOTELS` | нет | id через запятую | отели | |
+| `ROOMINC` | нет | id | номер | |
+| `ROOMS` | нет | id через запятую | группы номеров | |
+| `FREIGHT` | нет | 0/1 | 1 — не показывать туры с рейсами без мест | |
+| `FILTER` | нет | 0/1 | 1 — не показывать отели со stop-sale | |
+| `MOMENT_CONFIRM` | нет | 0/1 | 1 — только с моментальным подтверждением | |
+| `WITHOUT_PROMO` | нет | 0/1 | 1 — исключить программы PROMO | |
+| `CHILD_IN_BED` | нет | 0/1 | 1 — не показывать EXT BED | |
+| `COMFORTABLE_SEATS` | нет | 0/1 | 1 — только классы выше эконома | |
+| `PRICEPAGE` | да (выделен) | число | номер страницы; пусто = 1 | |
+| `PARTITION_PRICE` | нет | битовая маска | группировка, по умолчанию 32 | |
+| `CATCLAIM` | нет | id цены | раскрыть группу (`grouped = 1`) | 2019.04 |
+| `SORT` | нет | `ASC`/`DESC` | сортировка по цене | 2019.12 |
+| `DYN_SEPARATE` | нет | 0/1 | двухступенчатый поиск | 2024.02 |
+| `EXTERNAL_SEARCH_ID` | нет | строка | `searchKey` для второго шага, `#` → `%23` | 2024.02 |
+
+\* либо `CHECKIN_BEG` + `CHECKIN_END`, либо `CHECKIN_LIST`.
+\*\* либо `NIGHTS_FROM` + `NIGHTS_TILL`, либо `NIGHTS_LIST`.
+
+Значения по умолчанию флагов `FREIGHT`, `FILTER` и т.д. на странице не указаны; `SearchTour_ALL` отдаёт значения формы поиска (в примере `FREIGHT=0`, `FILTER=1`). Передавать их явно.
+
+С 2026.02: при поиске через API действуют те же настройки и ограничения, что в онлайн-форме оператора (например, нельзя искать с недоступным на форме числом туристов). `ADULT`, `CHILD`, `AGES`, ночи и `CURRENCY` — строго обязательны.
+
+### Группировка — важно
+
+`PARTITION_PRICE` по умолчанию 32 = «минимальная цена отеля». То есть **по умолчанию выдаётся одна, самая дешёвая цена на отель**. Сумма кодов группирует по нескольким признакам:
+
+| Признак | Код |
+|---|---|
+| дата начала тура | 128 |
+| количество ночей | 64 |
+| минимальная цена отеля | 32 |
+| питание | 16 |
+| тур | 8 |
+| размещение | 4 |
+| тип номера | 2 |
+| тип программы | 1 |
+
+Если у цены `grouped = 1`, за ней скрыты другие варианты: повторный запрос с `CATCLAIM={id}`, `HOTELS={hotelKey}` и **без** `PARTITION_PRICE`.
+
+⚠ Как получить выдачу совсем без группировки (например, `PARTITION_PRICE=0` или сумма всех кодов = 255), не сказано.
+
+### Ответ (XML-пример, одна цена)
+
+`<SearchTour_PRICES><prices><price>…</price></prices></SearchTour_PRICES>`. Сведений о страницах в примере нет.
+
+| Поле | Тип в примере | Значение | С версии |
+|---|---|---|---|
+| `id` | строка `0x…` (hex) | уникальный id предложения | |
+| `checkIn` | YYYYMMDD | дата вылета туда | |
+| `checkOut` | YYYYMMDD | дата вылета обратно | |
+| `hotelCheckIn`, `hotelCheckOut` | YYYYMMDD | заселение / выезд из отеля | 2026.02 |
+| `nights` | число | ночей в туре | |
+| `adult`, `child` | число | состав | |
+| `infant` | число | младенцы | 2019.08 |
+| `childNoBed` | число | дети без отдельного места | 2019.09 |
+| `tour`, `tourKey` | строка, число | тур | |
+| `tourRequest` | 0/1 | ⚠ не описано | |
+| `tourUrl` | URL/пусто | | |
+| `programType`, `programTypeKey`, `programTypeUrl` | | тип программы | |
+| `programTypeIcon`, `programTypeNote` | | иконка, примечание типа программы | ⚠ версия не указана |
+| `partnerIncoming`, `partnerIncomingKey` | | принимающая сторона | |
+| `town`, `townKey` | | курорт отеля | |
+| `hotel`, `hotelKey` | | отель | |
+| `star`, `starKey` | строка, число | категория (`*****`) | |
+| `starGroupKey` | число | группа категорий | 2016.03 (⚠ в текущем примере нет) |
+| `meal`, `mealKey` | строка, число | питание (`UAI`) | |
+| `mealGroupKey` | число | группа питания | 2016.03 (⚠ в текущем примере нет) |
+| `mealNote`, `mealUrl` | строка | | |
+| `room`, `roomKey`, `roomNote` | | номер | |
+| `htPlace`, `htPlaceKey` | строка, число | размещение (`SNGL`) | |
+| `price` | число (`601`) | цена в валюте `currency` | |
+| `currency`, `currencyKey` | строка (`USD`), число | валюта цены | |
+| `convertedPrice` | **строка с валютой** `18030 RUB` | цена в валюте из `CURRENCY` | |
+| `convertedCurrencyKey` | число | валюта из запроса | |
+| `hotelAvailability` | строка из 4 символов (`YYFR`) | места в отеле по четвертям срока проживания | |
+| `spo`, `spoKey`, `spoNote` | | спецпредложение; `spo` может содержать HTML (пример 2025.04) | |
+| `spoMaxCommission`, `spoFixCommission`, `spoAddCommission` | строка/пусто | комиссии | 2015.07 |
+| `spoEarlyBooking` | 0/1 | раннее бронирование | 2015.07 |
+| `externalCancelDate`, `externalCancelPenalty`, `externalCancelPenaltyCurr` | YYYYMMDD, строка, строка | бесплатная отмена до / штраф внешнего (GDS) отеля | 2025.04 |
+| `stopSale`, `stopSpog` | пусто/1 | stop-sale | |
+| `packetType` | 0/1/2 | 0 полный пакет, 1 без отелей, 2 без рейсов | |
+| `hotelUrl` | URL | `…/hotels?samo_action=hotel&HOTELINC={hotelKey}` | |
+| `attributes/attribute` | список | `id`, `name`, `note`, `icon` | |
+| `listTime` | строка `18:00, 22:30` | возможное время рейсов туда | |
+| `bron` | 0/1 | можно бронировать | |
+| `momentConfirm` | пусто/0/1 | моментальное подтверждение | |
+| `crossTour` | 0/1 | переездной тур | |
+| `best` | 0/1 | лучшее предложение | |
+| `paymentschedule`, `stats`, `color` | | ⚠ не описано | |
+| `freights` | объект | места на рейсах, см. ниже | |
+| `stateFromKey` | число | страна отправления | 2018.12 |
+| `townFromKey`, `stateKey` | число | город вылета, страна (вместо `townFrom`, `state`) | 2015.07 |
+| `grouped` | 0/1 | 1 — нужна раскрывающая выдача через `CATCLAIM` | 2019.04 |
+| `note` | строка | | |
+| `freightExternal` | `N`/`Y` | есть GDS-рейсы | |
+| `external` | число | не 0 — тур внешнего поставщика | 2020.11 |
+| `transportCodeKey` | 1/2/3 | самолёт / автобус / поезд | 2022.04 |
+| `HotelLatitude`, `HotelLongitude` | пусто | координаты (регистр — с заглавной ⚠) | |
+| `hotelRegistryCode`, `hotelRegistryUrl`, `hotelRegistryDate` | | запись в реестре отелей | ⚠ версия не указана |
+| `hotelCount` | число | отелей в туре | 2026.09 |
+
+В JSON с 2025.02 может появиться объект `externalInfo` (ключ — id внешнего источника: `external`, `externalUrl`, `note`). Где он лежит — внутри цены или на верхнем уровне — не сказано (⚠).
+
+**Коды мест** (`hotelAvailability`, `freights.*.in/out`): `Y` — есть, `N` — нет, `F` — мало, `R` — по запросу.
+
+**`freights`**: классы `econom`, `busines` (так, с одной s), `comfort`, `premium`; у каждого `in` (туда) и `out` (обратно). У класса может быть `surcharge` — доплата `in`/`out`/`total`, каждая с `price`, `currencyAlias`, `currencyKey`, `converted` (строка `3000 RUB`).
+
+Верхний уровень JSON, по фрагменту 2025.11: `prices`, `part`, `surcharge`, `freights` (`{econom: bool, …}` — какие классы встречаются в выдаче). Плюс `searchKey` (раздел о двухступенчатом поиске).
+
+### SearchTour_PRICES_COMPACT (с 2026.02)
+
+Страница: `onlinest:api:searchtour:prices_compact`. Те же параметры плюс `ID_ONLY` (ответ с пустым `extendedInfo`). Пример ответа — JSON. Строгие типы. Объём ответа примерно вдвое меньше.
+
+Отличия от `SearchTour_PRICES`:
+
+- названия вынесены в словари `extendedInfo` по id: `towns`, `tours`, `meals` (с `group`), `mealGroups`, `stars` (с `group`), `starGroups`, `programTypes`, `hotels` (с `url`, `latitude`, `longitude`, `registry*`), `rooms`, `htPlaces`, `currencies`, `spo`, `partnerIncoming`, `attributes`, `packetAttributes`. Ключи словарей — строки с id;
+- в цене только ключи: `townKey`, `hotelKey`, `starKey`, `mealKey`, `roomKey`, `htPlaceKey`, `currencyKey`, `attributes` — массив id;
+- `price` — float (`2753.72`), `convertedPrice` — число (`2754`), без валюты в строке;
+- bool: `childNoBed`, `stopSale`, `bron`, `momentConfirm`, `crossTour`, `best`, `stats`, `grouped`, `external`, `daynoconfirm`, `from_the_best`;
+- новые поля: `hnights`, `programTypeOldKey`, `priceOld`, `convertedPriceOld`, `StopSaleDateBeg`, `StopSaleDateEnd`, `packetAttributes`, `flightData`, `daynoconfirm`, `freights.*.class` (`ECONOM` / null);
+- верхний уровень: `prices`, `searchKey`, `part`, **`pager: {current, total}`**, `freights`, `surcharge`, `extendedInfo`.
+
+Это единственный документированный способ узнать число страниц. Но метод есть только с 2026.02.
+
+⚠ В примере `hotelKey` = 30542, а `extendedInfo.hotels` содержит много отелей — словари, видимо, по всей выдаче, а не по странице. Пример содержит XML-комментарий внутри JSON — невалиден как есть.
+
+### Двухступенчатый поиск (с 2024.02)
+
+Для туров внешних (динамических) поставщиков.
+
+1. `SearchTour_PRICES` с `DYN_SEPARATE=1` → цены только локальных туров + `searchKey` (`"CAT_1$42#dynamic_…"`). `searchKey` возвращается всегда, но используется только при `DYN_SEPARATE=1`. Поиск во внешних источниках запускается всегда.
+2. Каждые X секунд (X не указан): `action=SearchHotel_SEARCH_PRICE_CHECK&EXTERNAL_SEARCH_ID={searchKey}` (`#` → `%23`). Ответ: `prc` (процент?), `message`, `status`: `1` — ждать и повторить, `2` — готово, `-2` — ошибка, `-1` — устарело, искать заново.
+3. При `status = 2`: тот же `SearchTour_PRICES` + `&DYN_SEPARATE=1&EXTERNAL_SEARCH_ID={searchKey}` → **только** внешние пакеты.
+
+У `SearchHotel_SEARCH_PRICE_CHECK` своей страницы нет; в нём `SearchHotel`, хотя используется для `SearchTour` — так в документации.
+
+Для v1 достаточно `DYN_SEPARATE=0` (по умолчанию). ⚠ Включает ли обычный поиск внешние туры при `DYN_SEPARATE=0` и сколько ждёт — не сказано.
+
+## 4. Каталог отелей (Hotels_*, с 2020.04)
+
+Отдельный модуль «Отели»: страны, города и отели, для которых у оператора **есть описания**. Пример ответов — только XML. Постраничности нет.
+
+| Метод | Параметры | Поля | Страница |
+|---|---|---|---|
+| `Hotels_STATES` | нет | `id`, `name` | `onlinest:api:hotels:states` |
+| `Hotels_ALL` | `STATEINC` | `TOWNS/TOWN` (`id`, `name`, `regionKey`, `region`), `STARS/STAR` (`id`, `name`), `ATTRIBUTES/ATTRIBUTE` (`groupKey`, `group`, `id`, `name`) | `onlinest:api:hotels:all` |
+| `Hotels_TOWNS` | `STATEINC` | `id`, `name`, `regionKey`, `region` | `onlinest:api:hotels:towns` |
+| `Hotels_STARS` | `STATEINC` | `id`, `name` — группы категорий | `onlinest:api:hotels:stars` |
+| `Hotels_ATTRIBUTES` | `STATEINC` | `groupKey`, `group`, `id`, `name` | `onlinest:api:hotels:attributes` |
+
+### Hotels_RESULT — список отелей
+
+Страница: `onlinest:api:hotels:result`.
+
+| Параметр | Обязателен | Значение |
+|---|---|---|
+| `STATEINC` | да | страна (`Hotels_STATES`) |
+| `TOWNS` | нет | города через запятую (`Hotels_TOWNS`) |
+| `STARS` | нет | группы категорий через запятую (`Hotels_STARS`) |
+| `ATTRIBUTES` | нет | флаги через запятую (`Hotels_ATTRIBUTES`) |
+
+| Поле | Тип | Значение |
+|---|---|---|
+| `id` | число | id отеля → `HOTELINC` |
+| `name` | строка | |
+| `url` | URL | сайт отеля |
+| `starKey`, `star` | число, строка | категория |
+| `groupStarKey`, `groupStar` | число, строка | группа категорий |
+| `regionKey`, `region`, `townKey`, `town`, `stateKey`, `state` | | география |
+| `address`, `phone`, `phprefix`, `fax`, `email` | строка | контакты |
+| `latitude`, `longitude` | число или пусто | |
+| `attributeList/attributeList` | список чисел | id атрибутов (⚠ вложенный тег с тем же именем — форма в JSON неизвестна) |
+
+### Hotels_DETAILS — описание отеля
+
+Страница: `onlinest:api:hotels:details`. Параметр: `HOTELINC` (обязателен).
+
+Поля верхнего уровня — как у `Hotels_RESULT` (без `attributeList`), плюс:
+
+| Поле | Тип | Значение | С версии |
+|---|---|---|---|
+| `description`, `location`, `transfer`, `note` | строка | тексты описания; в примере пусты. ⚠ HTML или текст — не сказано | |
+| `attributes/attribute` | список | `groupKey`, `group`, `id`, `name`, `type`, `value` | |
+| `rooms/room` | список | `id`, `name`, `description`, `attributes/attribute` (`id`, `name`, `type`, `value`) | |
+| `photos/photo` | список | `url`, `note` | |
+| `registry_code`, `registry_url` | строка | реестр отелей | ⚠ не указана |
+| `registry_date` | YYYYMMDD | срок записи в реестре | 2026.05 |
+
+`type` атрибута: в примере `5` со `value` 0/1 (флаг) и `3` со `value` числом (`до аэропорта (км)` = 35). Справочника типов нет (⚠). `value = 0` означает «нет» — такие атрибуты тоже приходят.
+
+### Hotels_PHOTOS — фото нескольких отелей
+
+Страница: `onlinest:api:hotels:photos`. Параметр: `HOTELS` — id через запятую (обязателен). Ответ: `items/item` с `hotelKey` и `photos/photo` (`url`, `note`); у отеля без фото — пустой `<photos/>`. Предел числа отелей в запросе не указан.
+
+⚠ Совпадают ли id отелей `Hotels_*` с `hotelKey` из `SearchTour_PRICES`: прямо не сказано. В цене `hotelUrl` ведёт на `hotels?samo_action=hotel&HOTELINC={hotelKey}`, а `Hotels_DETAILS` принимает `HOTELINC` — похоже, что совпадают. В примерах страниц `Hotels_TOWNS` и `Hotels_ALL` id одних и тех же городов разные — это просто разные тестовые базы.
+
+## 5. Курсы валют
+
+### Currency_RATES
+
+Страница: `onlinest:api:currency:rates`. Ни один параметр не выделен как обязательный.
+
+| Параметр | Значение |
+|---|---|
+| `CURRENCY` | id валюты; с 2025.09 — список через запятую |
+| `CURRENCYBASE` | id базовой валюты |
+| `DATEBEG`, `DATEEND` | YYYYMMDD; по умолчанию — текущая дата |
+
+Ответ: `items/item` на каждую дату — `currencyKey`, `currency`, `currencyAlt`, `currencyISO`, `currencyBaseKey`, `currencyBase`, `currencyBaseAlt`, `currencyBaseISO`, `date`, `dateRate` (дата, на которую установлен курс), `rate` (дробное), `change`. Номинала в ответе нет (⚠ — у `SearchTour_CURRENCIES` он есть).
+
+Смежные: `Currency_CURRENCIES` (с 2016.03, без параметров: `id`, `name`, `currencyISO`); `Currency_TodayRates` (с 2024.08, `CURRENCIES` через запятую + `CURRENCYBASE`; курсы на сегодня и завтра, сгруппированы по ISO-кодам как имена тегов).
+
+Есть ли у поставщиков курс к KGS — неизвестно; в примере `Currency_CURRENCIES` KGS есть (id 7), но это пример.
+
+## 6. Версии
+
+Версия инсталляции у поставщиков неизвестна. Что появилось когда (по страницам методов и release notes):
+
+| Версия | Изменение |
+|---|---|
+| 2015.07 | PRICES: `spoMaxCommission`, `spoFixCommission`, `spoAddCommission`, `spoEarlyBooking`; `townFromKey`, `stateKey` вместо `townFrom`, `state` |
+| 2016.03 | PRICES: `starGroupKey`, `mealGroupKey`; `Currency_CURRENCIES` |
+| 2016.08 | NIGHTS: параметры `ADULT`, `CHILD`, поле `places` |
+| 2018.12 | PRICES: `stateFromKey` |
+| 2019.04 | PRICES: `grouped`, параметр `CATCLAIM` |
+| 2019.08 | PRICES: `infant`; ALL: `NOTE`; TOURS: `withRegularFreight` |
+| 2019.09 | PRICES: `childNoBed` |
+| 2019.12 | PRICES: параметр `SORT` |
+| 2020.02 | TOURS: `url`, `gdsTransport`, `gdsHotel` |
+| 2020.04 | модуль `Hotels_*` |
+| 2020.11 | параметр `TOURGROUP`; PRICES: `external`; TOURS: `groups` |
+| 2021.03 | STATES: `restrict` |
+| 2021.05 | параметр `FREIGHTTYPE`, метод `SearchTour_FREIGHTTYPE` |
+| 2022.04 | PRICES: `transportCodeKey` |
+| 2022.09 | уточнён список ошибок поиска цен |
+| 2023.07 | HOTELS: `www` |
+| 2023.09 | IP дописывается в текст `blacklisted address` |
+| 2024.02 | двухступенчатый поиск `DYN_SEPARATE` |
+| 2024.08 | `PRODUCTTYPE`, `SearchTour_PRODUCT_TYPES`; STATES: `stateISO3`; `Currency_TodayRates` |
+| 2025.02 | PRICES: `CHECKIN_LIST`, `NIGHTS_LIST`, `externalInfo`; NIGHTS: `CHECKIN_LIST` |
+| 2025.04 | PRICES: `externalCancelDate`, `externalCancelPenalty`, `externalCancelPenaltyCurr` |
+| 2025.09 | MEALS: параметр `Hotel`; `SearchTour_TOWNFROMSBYHOTEL`; `Currency_RATES` со списком валют; HOTELS: `registry_code`; ошибка 5000033 в `Search*_TOURS` |
+| 2025.11 | HOTELS: `registry_url`; объявлен (но выключен) переход JSON на `true/false`; токены с IPv6 |
+| 2026.02 | `SearchTour_PRICES_COMPACT`; PRICES: `hotelCheckIn`, `hotelCheckOut`; CHECKIN: `place_date`, удалён `value`; ALL: `ADULT_MIN/MAX`, `CHILD_MIN/MAX`; поиск по API подчиняется настройкам онлайн-формы, `ADULT`/`CHILD`/`AGES`/ночи/`CURRENCY` строго обязательны |
+| 2026.05 | DETAILS: `registry_date` |
+| 2026.09 | PRICES: `hotelCount` (версии ещё нет в списке release notes на сайте) |
+
+Без версии: `hotelRegistry*`, `programTypeIcon`, `programTypeNote` в PRICES.
+
+Следствие: адаптер не должен требовать полей новее ~2019. Новые поля — необязательные.
+
+## 7. Что проверить на живых API
+
+Общее:
+
+1. Версия САМО у каждого поставщика (косвенно — по набору полей в ответах).
+2. Форма JSON-ответа справочников: массив сразу под именем метода или `{items: [...]}`; строки или числа в значениях.
+3. Как передавать параметры: строка запроса GET работает? POST с JSON-телом работает?
+4. Форма JSON-ошибки: `{Action: {error, action, message}}`, `{Action: {error, message}}` или `{error: "..."}`. HTTP-код для ошибок поиска (2, 101…) и для ошибок авторизации (403 подтверждён для `blacklisted address`).
+5. Точные тексты ошибок авторизации (`insufficient scope` и др.) и где они лежат в JSON.
+6. Логические значения: `"1"/""`, `1/0` или `true/false` — по каждому полю `SearchTour_PRICES` и `SearchTour_ALL`.
+
+`SearchTour_PRICES`:
+
+7. Верхний уровень JSON: `prices`, `part`, `surcharge`, `freights`, `searchKey` — что из этого есть.
+8. Как узнать про следующую страницу: смысл `part`; есть ли `pager` в обычном PRICES; размер страницы у каждого поставщика; что приходит на странице за последней (пусто или ошибка 2).
+9. Типы: `price` — число или строка, целое или дробное; `convertedPrice` — `"18030 RUB"` или число.
+10. Группировка: что даёт `PARTITION_PRICE` по умолчанию, как получить все варианты (номер, питание, размещение) по отелю; работает ли `PARTITION_PRICE=0`.
+11. Какие ошибки при широком диапазоне: точный код (101/102/105) и при каких диапазонах; есть ли код у «человекопонятных» ошибок 2026.02.
+12. Есть ли `starGroupKey`, `mealGroupKey`, `hotelCheckIn`, `hotelCount`, `externalCancel*`, `externalInfo`.
+13. Длина и стабильность `id` предложения между двумя одинаковыми запросами (для перепроверки: искать исходное предложение по `id` или по набору ключей).
+14. Значения `hotelAvailability` и `freights.*` на реальных данных (бывают ли символы кроме Y/N/F/R, всегда ли 4 символа).
+15. В какой валюте `COSTMIN/COSTMAX`.
+16. Влияет ли `DYN_SEPARATE=0` на время ответа (внешний поиск запускается всегда).
+17. Есть ли `SearchTour_PRICES_COMPACT` (если версия ≥ 2026.02 — лучше использовать его).
+
+Справочники:
+
+18. Поля `SearchTour_TOWNFROMS`: `stateFromKey/stateFromName` или `nameAlt/stateKey/selected`.
+19. Что внутри `TOWNS`, `HOTELS`, `MEALS`, `STARS` в `SearchTour_ALL`; формат `validDates`.
+20. Символы в `SearchTour_CHECKIN.valid` (встречается ли `4`), есть ли `place_date`.
+21. Размер ответа `SearchTour_HOTELS` на большом направлении; есть ли `registry_*`.
+22. Параметр `Hotel` у `SearchTour_MEALS` — регистр.
+
+Отели и курсы:
+
+23. Совпадают ли id отелей `Hotels_*` с `hotelKey` из цен.
+24. Разрешён ли токену модуль `Hotels_*` (scope) и есть ли там описания вообще.
+25. Формат `description` в `Hotels_DETAILS` (HTML?), коды `type` атрибутов, абсолютные ли URL фото и доступны ли они без авторизации.
+26. Предел числа отелей в `Hotels_PHOTOS`.
+27. Есть ли у поставщика KGS; что возвращает `Currency_RATES` без дат и без `CURRENCYBASE`.

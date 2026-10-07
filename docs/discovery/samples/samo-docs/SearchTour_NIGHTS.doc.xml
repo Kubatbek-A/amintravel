@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_NIGHTS>
+  <nights>
+    <night>4</night>
+    <night>5</night>
+    <night>6</night>
+    <night>7</night>
+    <night>8</night>
+    <night>9</night>
+    <night>10</night>
+    <night>11</night>
+    <night>12</night>
+    <night>13</night>
+    <night>14</night>
+    <night>15</night>
+    <night>16</night>
+    <night>17</night>
+    <night>18</night>
+  </nights>
+  <places><!-- появился в версии 2016.08 -->
+    <place>5</place><!-- продолжительность тура, для которой в наличии указанное число мест в транспорте  -->
+    <place>7</place>
+    <place>8</place>
+    <place>10</place>
+    <place>11</place>
+    <place>12</place>
+    <place>14</place>
+  </places>  
+  <default>
+    <from>7</from>
+    <till>14</till>
+  </default>
+</SearchTour_NIGHTS>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_TOWNFROMS>
+  <items>
+    <item>
+      <id>2</id>
+      <name>Moscow</name>
+      <nameAlt>Москва</nameAlt>
+      <stateKey>1895</stateKey>
+      <selected>1</selected>
+    </item>
+    <item>
+      <id>16</id>
+      <name>St. Peterburg</name>
+      <nameAlt>Санкт-Петербург</nameAlt>
+      <stateKey>1867</stateKey>
+      <selected></selected>
+    </item>
+  </items>
+</SearchTour_TOWNFROMS>

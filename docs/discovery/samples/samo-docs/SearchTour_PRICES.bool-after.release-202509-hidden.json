@@ -1,0 +1,9 @@
+"prices": [
+    {
+        "momentConfirm": true,
+        "stats": true,
+        "stopSale": false,
+        "stopSpog": true,
+        "bron": false,
+    }
+],

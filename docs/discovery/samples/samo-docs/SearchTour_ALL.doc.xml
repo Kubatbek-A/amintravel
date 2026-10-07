@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_ALL>
+  <TOURS/>
+  <TOUR_TYPES/>
+  <TOUR_GROUPS/>
+  <CHECKIN_BEG>
+    <validDates></validDates>
+    <startDate>20131212</startDate>
+    <value>20131212</value>
+  </CHECKIN_BEG>
+  <CHECKIN_END>
+    <validDates></validDates>
+    <startDate>20131212</startDate>
+    <value>20131213</value>
+  </CHECKIN_END>
+  <NIGHTS_FROM>7</NIGHTS_FROM>
+  <NIGHTS_TILL>15</NIGHTS_TILL>
+  <ADULT>2</ADULT>
+  <ADULT_MIN>1</ADULT_MIN> <!-- С версии 2026.02 -->
+  <ADULT_MAX>10</ADULT_MAX> <!-- С версии 2026.02 -->
+  <CHILD>0</CHILD>
+  <CHILD_MIN>0</CHILD_MIN> <!-- С версии 2026.02 -->
+  <CHILD_MAX>27</CHILD_MAX> <!-- С версии 2026.02 -->
+  <CURRENCIES>
+    <CURRENCY>
+      <id>1</id>
+      <name>ruble</name>
+      <nameAlt>рубль</nameAlt>
+      <alias>RUB</alias>
+      <rates/>
+      <selected>1</selected>
+    </CURRENCY>
+  </CURRENCIES>
+  <PROGRAMS/>
+  <PROGRAM_GROUPS/>
+  <TOWNS/>
+  <STARS></STARS>
+  <HOTEL_TYPES/>
+  <HOTEL_ATTRIBUTES>
+    <HOTEL_ATTRIBUTE>
+      <id>57</id>
+      <name>Recommend</name>
+      <nameAlt>Рекомендуем</nameAlt>
+      <icon>http://127.0.0.1/tour/data/hotelparam/hp_57_53630537.png</icon>
+      <note>Мы очень рекомендуем вам этот отель, ибо он нам дает большую комиссию</note>
+      <count>4</count>
+    </HOTEL_ATTRIBUTE>
+    <HOTEL_ATTRIBUTE>
+      <id>60</id>
+      <name>Youth</name>
+      <nameAlt>Молодежный</nameAlt>
+      <icon>http://127.0.0.1/tour/data/hotelparam/hp_60_53630543.png</icon>
+      <note></note>
+      <count>3</count>
+    </HOTEL_ATTRIBUTE>
+    <HOTEL_ATTRIBUTE>
+      <id>58</id>
+      <name>VIP</name>
+      <nameAlt>VIP</nameAlt>
+      <icon>http://127.0.0.1/tour/data/hotelparam/hp_58_53630539.png</icon>
+      <note></note>
+      <count>2</count>
+    </HOTEL_ATTRIBUTE>
+    <HOTEL_ATTRIBUTE>
+      <id>59</id>
+      <name>Family</name>
+      <nameAlt>Семейный</nameAlt>
+      <icon>http://127.0.0.1/tour/data/hotelparam/hp_59_53630541.png</icon>
+      <note></note>
+      <count>2</count>
+    </HOTEL_ATTRIBUTE>
+    <HOTEL_ATTRIBUTE>
+      <id>61</id>
+      <name>Active</name>
+      <nameAlt>Активный</nameAlt>
+      <icon>http://127.0.0.1/tour/data/hotelparam/hp_61_53630545.png</icon>
+      <note></note>
+      <count>1</count>
+    </HOTEL_ATTRIBUTE>
+  </HOTEL_ATTRIBUTES>
+  <HOTELS/>
+  <MEALS></MEALS>
+  <FREIGHT>0</FREIGHT>
+  <FILTER>1</FILTER>
+  <NOTE>Полезная информация от туроператора о выбранном направлении</NOTE><!-- доступно с версии 2019.08 -->
+</SearchTour_ALL>

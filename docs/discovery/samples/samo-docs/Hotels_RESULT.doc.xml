@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Hotels_RESULT>
+  <items>
+    <item>
+      <id>82745</id>
+      <name>Arba</name>
+      <url>http://arba-hotel.uz</url>
+      <starKey>3</starKey>
+      <star>***</star>
+      <regionKey>89676</regionKey>
+      <region>Самаркандская область</region>
+      <townKey>316934</townKey>
+      <town>Самарканд</town>
+      <stateKey>3544</stateKey>
+      <state>Узбекистан</state>
+      <address></address>
+      <phone></phone>
+      <phprefix></phprefix>
+      <fax></fax>
+      <email></email>
+      <latitude></latitude>
+      <longitude></longitude>
+      <attributeList>
+        <attributeList>9</attributeList>
+        <attributeList>10</attributeList>
+        <attributeList>16</attributeList>
+        <attributeList>28</attributeList>
+        <attributeList>35</attributeList>
+        <attributeList>59</attributeList>
+      </attributeList>
+      <groupStarKey>2</groupStarKey>
+      <groupStar>3*</groupStar>
+    </item>
+  </items>
+</Hotels_RESULT>

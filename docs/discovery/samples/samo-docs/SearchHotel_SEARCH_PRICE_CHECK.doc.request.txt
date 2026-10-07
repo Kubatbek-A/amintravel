@@ -1,0 +1,1 @@
+.../export/default.php?action=SearchHotel_SEARCH_PRICE_CHECK&samo_action=api&type=xml&oauth_token={TOKEN}&version=1.0&EXTERNAL_SEARCH_ID=CAT_1$42#dynamic_BDA66803-0E80-416A-A7F4-BDDC46A9A959

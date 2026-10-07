@@ -1,0 +1,4 @@
+<starKey>5</starKey> <!-- Код категории отеля -->
+<mealKey>2</mealKey> <!-- Код категории питания -->
+<starGroupKey>1</starGroupKey> <!-- Код группы категорий отеля -->
+<mealGroupKey>7</mealGroupKey> <!-- Код группы категорий питания -->

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_HOTELS>
+  <items>
+    <item>
+      <id>16531</id>
+      <name>Adora Golf Resort</name>
+      <nameAlt>Adora Golf Resort</nameAlt>
+      <townKey>4302</townKey>
+      <star>*****</star>
+      <starAlt>*****</starAlt>
+      <starKey>5</starKey>
+      <starGroupList>484</starGroupList>
+<typeList>1,3,4,5,8,9,10,11,12,16,17,20,21,25,26,27,28,29,32,33,34,36,38,43,44,45,46,47,48,49,50,51,52,53,54,55,62,60,56,61,57,59,1000021</typeList>
+      <selected></selected>
+      <www>http://samo.ru</www>
+      <latitude>36.574455</latitude>
+      <longitude>30.582117</longitude>
+      <registry_code>Tst-05092025</registry_code>
+      <registry_url>http://link.registry/30542</registry_url>
+      <registry_date>20260403</registry_url>
+    </item>
+    <item>
+      <id>4</id>
+      <name>C'Rystal Admiral Resort (A) Super Mega Club Beach Extra Hotel</name>
+      <nameAlt>C'Rystal Admiral Resort (A) Super Mega Club Beach Extra Hotel</nameAlt>
+      <townKey>5</townKey>
+      <star>HV-1</star>
+      <starAlt>HV-1</starAlt>
+      <starKey>6</starKey>
+      <starGroupList>14</starGroupList>
+      <typeList>8,9,10,16,17,18,19,25,29,35,45,46,47,48,49,50,51,52,53,54,55,62,60,56,57,58,1000021</typeList>
+      <selected></selected>
+      <www>http://samo.ru</www>
+      <latitude/>
+      <longitude/>
+      <registry_code>SAMO_987123432</registry_code>
+    </item>
+    <item>
+      <id>7</id>
+      <name>La Perla Beldibi (Kem)</name>
+      <nameAlt>La Perla Beldibi (Kem)</nameAlt>
+      <townKey>6</townKey>
+      <star>****</star>
+      <starAlt>****</starAlt>
+      <starKey>4</starKey>
+      <starGroupList>4</starGroupList>
+      <typeList>2,8,9,10,16,17,18,19,25,29,35,45,46,47,48,49,50,51,52,53,54,55,62,59</typeList>
+      <selected></selected>
+      <www/>
+      <latitude/>
+      <longitude/>
+    </item>
+    <item>
+      <id>5</id>
+      <name>Lara World (Ant)</name>
+      <nameAlt>Lara World (Ant)</nameAlt>
+      <townKey>5</townKey>
+      <star>****</star>
+      <starAlt>****</starAlt>
+      <starKey>4</starKey>
+      <starGroupList>4</starGroupList>
+      <typeList>8,9,10,16,17,18,19,25,29,35,45,46,47,48,49,50,51,52,53,54,55,62,60,56,2,57</typeList>
+      <selected></selected>
+      <www>http://samo.ru</www>
+      <latitude/>
+      <longitude/>      
+    </item>
+  </items>
+</SearchTour_HOTELS>

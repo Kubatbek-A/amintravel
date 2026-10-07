@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_PROGRAMS>
+  <items>
+    <item>
+      <id>127</id>
+      <name>Standard</name>
+      <promo>0</promo> <!-- принадлежность программы к PROMO -->
+    </item>
+  </items>
+</SearchTour_PROGRAMS>

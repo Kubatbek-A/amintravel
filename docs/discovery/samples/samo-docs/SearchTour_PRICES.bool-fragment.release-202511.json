@@ -1,0 +1,19 @@
+{
+  "prices": [
+    {
+      "momentConfirm": true,
+      "stats": true,
+      "stopSale": true,
+      "stopSpog": true,
+      "bron": true,
+    }
+  ],
+  "part": true,
+  "surcharge": true,
+  "freights": {
+    "econom": true,
+    "busines": true,
+    "comfort": true,
+    "premium": true
+  }
+}

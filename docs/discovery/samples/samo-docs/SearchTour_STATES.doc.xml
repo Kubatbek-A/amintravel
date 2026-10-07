@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_STATES>
+    <items>
+        <item>
+            <id>1867</id>
+            <name>Таиланд</name>
+            <stateISO>764</stateISO>
+            <stateISO3>THA</stateISO3><!-- Доступно с версии 2024.08 -->
+            <restrict>0</restrict><!-- Доступно с версии 2021.03, признак ограничений на въезд. 0 - нет ограничений, 1 - границы закрыты, 2 - ожидается открытие границ -->
+        </item>
+        <item>
+            <id>6</id>
+            <name>Турция</name>
+            <stateISO>792</stateISO>
+            <stateISO3>TUR</stateISO3>
+            <restrict></restrict>            
+        </item>
+    </items>
+</SearchTour_STATES>

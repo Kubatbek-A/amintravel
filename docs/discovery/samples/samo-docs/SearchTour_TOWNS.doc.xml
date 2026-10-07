@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_TOWNS>
+  <items>
+    <item>
+      <id>14</id>
+      <name>Abu-Dhabi</name>
+      <nameAlt>Абу Даби</nameAlt>
+      <region>Abu-Dhabi</region>
+      <regionAlt>Абу Даби</regionAlt>
+      <regionKey>14</regionKey>
+      <districts>
+        <items>
+          <item>
+              <districtKey>7</districtKey>
+              <districtName>ЦАО</districtName>
+              <districtSelected>0</districtSelected>
+          </item>
+          <item>
+              <districtKey>8</districtKey>
+              <districtName>ЦАО</districtName>
+              <districtSelected>0</districtSelected>
+          </item>
+        </items>
+      </districts>
+    </item>
+    <item>
+      <id>5</id>
+      <name>Antalya</name>
+      <nameAlt>Анталия</nameAlt>
+      <region>Antalya</region>
+      <regionAlt>Анталия</regionAlt>
+      <regionKey>6</regionKey>
+      <districts></districts>
+    </item>
+    <item>
+      <id>4302</id>
+      <name>Belek</name>
+      <nameAlt>Белек</nameAlt>
+      <region>Antalya</region>
+      <regionAlt>Анталия</regionAlt>
+      <regionKey>6</regionKey>
+      <districts></districts>
+    </item>
+    <item>
+      <id>6</id>
+      <name>Kemer</name>
+      <nameAlt>Кемер</nameAlt>
+      <region>Kemer</region>
+      <regionAlt>Кемер</regionAlt>
+      <regionKey>7</regionKey>
+      <districts></districts>
+    </item>
+  </items>
+</SearchTour_TOWNS>

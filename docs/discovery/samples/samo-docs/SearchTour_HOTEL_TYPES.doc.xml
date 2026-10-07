@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_HOTEL_TYPES>
+  <items>
+    <item>
+      <id>61</id>
+      <name>Active</name>
+      <icon>http://127.0.0.1/tour/data/hotelparam/hp_61_53630545.png</icon>
+      <selected></selected>
+    </item>
+    <item>
+      <id>59</id>
+      <name>Family</name>
+      <icon>http://127.0.0.1/tour/data/hotelparam/hp_59_53630541.png</icon>
+      <selected></selected>
+    </item>
+    <item>
+      <id>57</id>
+      <name>Recommend</name>
+      <icon>http://127.0.0.1/tour/data/hotelparam/hp_57_53630537.png</icon>
+      <selected></selected>
+    </item>
+    <item>
+      <id>1000020</id>
+      <name>test</name>
+      <icon></icon>
+      <selected></selected>
+    </item>
+    <item>
+      <id>58</id>
+      <name>VIP</name>
+      <icon>http://127.0.0.1/tour/data/hotelparam/hp_58_53630539.png</icon>
+      <selected></selected>
+    </item>
+    <item>
+      <id>60</id>
+      <name>Youth</name>
+      <icon>http://127.0.0.1/tour/data/hotelparam/hp_60_53630543.png</icon>
+      <selected></selected>
+    </item>
+    <item>
+      <id>1000021</id>
+      <name>Не рекомендуем</name>
+      <icon></icon>
+      <selected></selected>
+    </item>
+  </items>
+</SearchTour_HOTEL_TYPES>

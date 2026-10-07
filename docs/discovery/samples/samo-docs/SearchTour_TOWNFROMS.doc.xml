@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_TOWNFROMS>
+  <items>
+    <item>
+      <id>2</id>
+      <name>Москва</name>
+      <stateFromKey>6</stateFromKey>
+      <stateFromName>Россия</stateFromName>
+    </item>
+    <item>
+      <id>16</id>
+      <name>Санкт-Петербург</name>
+      <stateFromKey>6</stateFromKey>
+      <stateFromName>Россия</stateFromName>
+    </item>
+  </items>
+</SearchTour_TOWNFROMS>

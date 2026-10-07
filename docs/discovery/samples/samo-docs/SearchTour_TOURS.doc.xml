@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_TOURS>
+  <items>
+    <item>
+      <id>3128</id>
+      <name>Antalya</name>
+      <type>Rest</type>
+      <typeKey>2</typeKey>
+      <partner>Incoming partner</partner>
+      <partnerKey>777</partnerKey>
+      <withRegularFreight>1</withRegularFreight><!-- 1 - возможен заказ регулярных рейсов; поле появилось в версии 2019.08  -->
+      <gdsTransport>1</gdsTransport><!-- 1 - возможен заказ регулярных рейсов; поле появилось в версии 2020.02  -->
+      <gdsHotel>0</gdsHotel><!-- 1 - возможен заказ гостиниц в ГДС; поле появилось в версии 2020.02  -->
+      <url>http://example.org</url><!-- поле появилось в версии 2020.02  -->
+      <groups><!-- в какие группы туров входит тур; блок появился в версии 2020.11  -->
+        <group>1</group>
+      </groups>  
+    </item>
+  </items>
+</SearchTour_TOURS>

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Hotels_ALL>
+  <TOWNS>
+    <TOWN>
+      <id>22141</id>
+      <name>Бухара</name>
+      <regionKey>41788</regionKey>
+      <region>Бухарская область</region>
+    </TOWN>
+    <TOWN>
+      <id>81794</id>
+      <name>Самарканд</name>
+      <regionKey>22355</regionKey>
+      <region>Самаркандская область</region>
+    </TOWN>
+    <TOWN>
+      <id>67934</id>
+      <name>Ташкент</name>
+      <regionKey>22333</regionKey>
+      <region>Узбекистан</region>
+    </TOWN>
+    <TOWN>
+      <id>1345</id>
+      <name>Хива</name>
+      <regionKey>24719</regionKey>
+      <region>Хорезмская область</region>
+    </TOWN>
+  </TOWNS>
+  <STARS>
+    <STAR>
+      <id>3</id>
+      <name>2*</name>
+    </STAR>
+    <STAR>
+      <id>2</id>
+      <name>3*</name>
+    </STAR>
+    <STAR>
+      <id>4</id>
+      <name>4*</name>
+    </STAR>
+    <STAR>
+      <id>5</id>
+      <name>5*</name>
+    </STAR>
+  </STARS>
+  <ATTRIBUTES>
+    <ATTRIBUTE>
+      <groupKey>1</groupKey>
+      <group>Бассейн</group>
+      <id>32</id>
+      <name>Детский бассейн</name>
+    </ATTRIBUTE>
+    <ATTRIBUTE>
+      <groupKey>1</groupKey>
+      <group>Бассейн</group>
+      <id>29</id>
+      <name>Открытый бассейн</name>
+    </ATTRIBUTE>
+    <ATTRIBUTE>
+      <groupKey>11</groupKey>
+      <group>Услуги</group>
+      <id>19</id>
+      <name>Конференц-зал</name>
+    </ATTRIBUTE>
+    <ATTRIBUTE>
+      <groupKey>11</groupKey>
+      <group>Услуги</group>
+      <id>17</id>
+      <name>Обмен валюты</name>
+    </ATTRIBUTE>
+    <ATTRIBUTE>
+      <groupKey>11</groupKey>
+      <group>Услуги</group>
+      <id>20</id>
+      <name>Сауна</name>
+    </ATTRIBUTE>
+    <ATTRIBUTE>
+      <groupKey>11</groupKey>
+      <group>Услуги</group>
+      <id>16</id>
+      <name>Сейф</name>
+    </ATTRIBUTE>
+    <ATTRIBUTE>
+      <groupKey>11</groupKey>
+      <group>Услуги</group>
+      <id>26</id>
+      <name>Сувенирные магазины</name>
+    </ATTRIBUTE>
+  </ATTRIBUTES>
+</Hotels_ALL>

@@ -1,0 +1,19 @@
+<Currency_CURRENCIES>
+    <items>
+        <item>
+            <id>1</id>
+            <name>RUB</name>
+            <currencyISO>RUB</currencyISO>
+        </item>
+        <item>
+            <id>2</id>
+            <name>USD</name>
+            <currencyISO>USD</currencyISO>
+        </item>
+        <item>
+            <id>7</id>
+            <name>KGS</name>
+            <currencyISO>KGS</currencyISO>
+        </item>
+    </items>
+</Currency_CURRENCIES>

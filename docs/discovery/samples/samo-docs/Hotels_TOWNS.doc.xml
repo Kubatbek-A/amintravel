@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Hotels_TOWNS>
+  <items>
+    <item>
+      <id>374645</id>
+      <name>Бухара</name>
+      <regionKey>393163</regionKey>
+      <region>Бухарская область</region>
+    </item>
+    <item>
+      <id>193427</id>
+      <name>Самарканд</name>
+      <regionKey>22453</regionKey>
+      <region>Самаркандская область</region>
+    </item>
+    <item>
+      <id>185388</id>
+      <name>Ташкент</name>
+      <regionKey>189136</regionKey>
+      <region>Узбекистан</region>
+    </item>
+    <item>
+      <id>374851</id>
+      <name>Хива</name>
+      <regionKey>393832</regionKey>
+      <region>Хорезмская область</region>
+    </item>
+  </items>
+</Hotels_TOWNS>
