@@ -96,6 +96,25 @@ describe('createQueryClient', () => {
     expect(client.getQueryData(['other'])).toBeUndefined();
   });
 
+  it('drops the results of actions when the server reports no session', async () => {
+    const api = mockFetch();
+    api.on('GET', '/auth/me', UNAUTHORIZED);
+    const client = createQueryClient();
+    // A finished action whose result must not outlive the session (an issued password).
+    await client
+      .getMutationCache()
+      .build(client, { mutationFn: () => Promise.resolve('issued password') })
+      .execute(undefined);
+
+    await client.fetchQuery({
+      queryKey: CURRENT_MANAGER_KEY,
+      queryFn: () => fetchCurrentManager(),
+    });
+
+    expect(client.getQueryData(CURRENT_MANAGER_KEY)).toBeNull();
+    expect(client.getMutationCache().getAll()).toHaveLength(0);
+  });
+
   it.each([
     ['needs a password change first', 'PASSWORD_CHANGE_REQUIRED'],
     ['needs another role', 'FORBIDDEN'],

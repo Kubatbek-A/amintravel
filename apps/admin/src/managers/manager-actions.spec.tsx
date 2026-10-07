@@ -132,6 +132,27 @@ describe('changing accounts in the «Менеджеры» section', () => {
     expect(requests(api, `PATCH /api/managers/${BORIS.id}`)[0]?.body).toEqual({ role: 'admin' });
   });
 
+  it('shows the new name in the header when an administrator renames themselves', async () => {
+    const api = signedInAdmin();
+    api.on('PATCH', `/managers/${ME.id}`, () => {
+      // From now on the server knows the manager by the new name.
+      api.on('GET', '/auth/me', { status: 200, body: { ...MANAGER, name: 'Анна Петрова' } });
+      return { status: 200, body: { manager: { ...ME, name: 'Анна Петрова' } } };
+    });
+    const { user } = renderApp('/managers');
+    const header = await screen.findByRole('banner');
+    expect(await within(header).findByText('Анна')).toBeInTheDocument();
+
+    await user.click(within(rowOf('Анна')).getByRole('button', { name: 'Изменить' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Изменить учётную запись' });
+    const name = within(dialog).getByLabelText('Имя', { exact: false });
+    await user.clear(name);
+    await user.type(name, 'Анна Петрова');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    expect(await within(header).findByText('Анна Петрова')).toBeInTheDocument();
+  });
+
   it('keeps an administrator from changing their own role or switching themselves off', async () => {
     signedInAdmin();
     const { user } = renderApp('/managers');

@@ -6,6 +6,7 @@ import {
   resetManagerPassword,
   updateManager,
 } from '../api/managers.js';
+import { CURRENT_MANAGER_KEY } from '../auth/session.js';
 
 /** Cache key of the account list. */
 export const MANAGERS_KEY = ['managers'] as const;
@@ -41,11 +42,17 @@ export function useCreateManager() {
 }
 
 export function useUpdateManager() {
+  const client = useQueryClient();
   const refresh = useRefreshList();
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: UpdateManagerRequest }) =>
       updateManager(id, body),
-    onSuccess: refresh,
+    onSuccess: () => {
+      refresh();
+      // The account may be the signed-in manager's own (a new name in the header): one GET, in
+      // the background like the list.
+      void client.invalidateQueries({ queryKey: CURRENT_MANAGER_KEY });
+    },
   });
 }
 

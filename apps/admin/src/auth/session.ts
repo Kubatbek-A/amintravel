@@ -54,7 +54,7 @@ export function createQueryClient(options: QueryClientOptions = {}): QueryClient
       // The server said "signed out" (GET /auth/me answered null): nothing of the previous
       // manager may stay in the cache for whoever signs in next in this tab.
       onSuccess: (data, query) => {
-        if (data === null && isCurrentManagerKey(query.queryKey)) dropAllButCurrentManager(client);
+        if (data === null && isCurrentManagerKey(query.queryKey)) dropPreviousManagerData(client);
       },
     }),
     mutationCache: new MutationCache({ onError }),
@@ -73,15 +73,16 @@ export function createQueryClient(options: QueryClientOptions = {}): QueryClient
   return client;
 }
 
-function dropAllButCurrentManager(client: QueryClient): void {
+/** Drops everything cached for the previous manager except the current-manager entry itself. */
+function dropPreviousManagerData(client: QueryClient): void {
   client.removeQueries({ predicate: (query) => !isCurrentManagerKey(query.queryKey) });
+  // Results of actions (an issued password among them) must not outlive the session either.
+  client.getMutationCache().clear();
 }
 
 /** Forgets the signed-in manager and everything cached for them, at once. */
 function clearSignedInState(client: QueryClient): void {
-  dropAllButCurrentManager(client);
-  // Results of actions (an issued password among them) must not outlive the session either.
-  client.getMutationCache().clear();
+  dropPreviousManagerData(client);
   client.setQueryData(CURRENT_MANAGER_KEY, null);
 }
 
