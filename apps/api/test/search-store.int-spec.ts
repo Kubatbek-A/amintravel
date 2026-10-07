@@ -170,6 +170,25 @@ describe('SearchStore', () => {
     expect(row).toMatchObject({ price: 2753.72, priceKgs: 240950.5, fxRate: 87.5001 });
   });
 
+  it('keeps the som price of the largest price at the largest rate', async () => {
+    // The largest price a supplier's answer is read with, at KGS_RATE_MAX som to its unit.
+    const extreme = { price: 9_999_999_999.99, priceKgs: 99_999_999_999_900, fxRate: 10_000 };
+    const search = await save({ offers: [offer(kompasId, 1, extreme)] });
+
+    const [row] = await store.page(search.id, 1, 1);
+
+    expect(row).toMatchObject(extreme);
+  });
+
+  it.each([
+    ['a page below 1', 0, 10],
+    ['a size below 1', 1, 0],
+  ])('refuses %s', async (_name, page, size) => {
+    await expect(store.page('00000000-0000-7000-8000-000000000000', page, size)).rejects.toThrow(
+      RangeError,
+    );
+  });
+
   it('finds the latest complete search of a request made within the time given', async () => {
     const queryHash = freshHash();
     const older = await save({ queryHash });

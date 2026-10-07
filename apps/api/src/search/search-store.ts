@@ -130,6 +130,9 @@ export class SearchStore {
 
   /** Page `page` (from 1) of a search's offers, `size` to a page, cheapest first. */
   async page(searchId: string, page: number, size: number): Promise<StoredOffer[]> {
+    if (!(page >= 1 && size >= 1)) {
+      throw new RangeError(`a page and its size start at 1 (page ${page}, size ${size})`);
+    }
     const first = (page - 1) * size + 1;
     return this.db
       .select({ ...getTableColumns(offers), supplierCode: suppliers.code })

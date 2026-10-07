@@ -439,6 +439,9 @@ export const settingsHistory = pgTable('settings_history', {
  * of what a supplier answered at that moment — what the manager or the AI showed the customer — and
  * is never updated; a price is never kept as reference data anywhere else. Both are removed 30 days
  * after the search (the cleanup job), except, from stage 4 on, the offers a lead refers to.
+ * Stage 4: `leads.offer_id` must reference `offers` with ON DELETE RESTRICT (not CASCADE or SET
+ * NULL). `offers.search_id` cascades from `searches`, so only RESTRICT makes a mistaken delete of a
+ * lead's offer fail loudly instead of silently taking the offer away.
  */
 
 /**
@@ -532,8 +535,13 @@ export const offers = pgTable(
     /** The supplier's price for the whole party, in `currency`. */
     price: numeric('price', { precision: 12, scale: 2, mode: 'number' }).notNull(),
     currency: text('currency').notNull(),
-    /** `price` in som by `fx_rate`, for reference; both empty when the currency had no rate. */
-    priceKgs: numeric('price_kgs', { precision: 14, scale: 2, mode: 'number' }),
+    /**
+     * `price` in som by `fx_rate`, for reference; both empty when the currency had no rate. Wide
+     * enough for the largest price a supplier's answer is read with (SAMO_MAX_PRICE, under 1e10)
+     * at the largest rate (KGS_RATE_MAX, 1e4): under 1e14, so 16 digits with the cents. At that
+     * size the som price passes 2^53 cents, so its last cent may not survive a JS number.
+     */
+    priceKgs: numeric('price_kgs', { precision: 16, scale: 2, mode: 'number' }),
     /** Som per unit of `currency` from the settings at the time of the search. */
     fxRate: numeric('fx_rate', { precision: 12, scale: 4, mode: 'number' }),
     hotelAvailability: text('hotel_availability', {

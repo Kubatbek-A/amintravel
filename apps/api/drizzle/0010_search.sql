@@ -19,7 +19,7 @@ CREATE TABLE "offers" (
 	"children_ages" smallint[] DEFAULT '{}'::smallint[] NOT NULL,
 	"price" numeric(12, 2) NOT NULL,
 	"currency" text NOT NULL,
-	"price_kgs" numeric(14, 2),
+	"price_kgs" numeric(16, 2),
 	"fx_rate" numeric(12, 4),
 	"hotel_availability" text NOT NULL,
 	"flight_there" text NOT NULL,

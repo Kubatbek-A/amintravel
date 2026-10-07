@@ -1,5 +1,5 @@
 {
-  "id": "cabc075b-4657-4ca0-9abe-41044ba841dd",
+  "id": "831c69a1-cb3e-4095-ad24-47f3c1166ea8",
   "prevId": "91ffa653-4bab-431c-abcf-95d130f1cbb0",
   "version": "7",
   "dialect": "postgresql",
@@ -430,7 +430,7 @@
         },
         "price_kgs": {
           "name": "price_kgs",
-          "type": "numeric(14, 2)",
+          "type": "numeric(16, 2)",
           "primaryKey": false,
           "notNull": false
         },
