@@ -76,7 +76,8 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
  * path. The token travels in the query string, so plain http is refused except on this machine
  * (spec, section 12: HTTPS for everything). A user name or password, a query or a fragment would
  * be sent along with every request or silently dropped, so they are refused rather than guessed
- * about. The trailing slash is cut: the client appends `/export/default.php`.
+ * about. The trailing slash is cut: the client appends `/export/default.php`, so an address that
+ * already ends in it is refused.
  */
 const SupplierBaseUrlSchema = z
   .string()
@@ -96,6 +97,13 @@ const SupplierBaseUrlSchema = z
       error:
         'must be an https:// URL (http:// only for localhost) without credentials, query or fragment',
     },
+  )
+  // The installation's address, not the API's: given the full API path, every call would go to
+  // `…/export/default.php/export/default.php` and come back as a 404 page, which says nothing
+  // about the address.
+  .refine(
+    (value) => !URL.canParse(value) || !/\/export\/default\.php\/*$/i.test(new URL(value).pathname),
+    { error: 'must not end in /export/default.php: the client adds it' },
   )
   .transform((value) => {
     const url = new URL(value);

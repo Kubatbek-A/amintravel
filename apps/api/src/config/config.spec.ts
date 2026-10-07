@@ -238,6 +238,31 @@ describe('loadConfig: supplier credentials', () => {
     expect(message).not.toContain(TOKEN);
   });
 
+  it.each([
+    'https://samo.example.test/LEAKCHECK/export/default.php',
+    'https://samo.example.test/LEAKCHECK/export/default.php/',
+    'https://samo.example.test/LEAKCHECK/Export/Default.PHP',
+    'http://127.0.0.1:1234/LEAKCHECK/export/default.php',
+  ])('refuses the address %j, which would double the path the client adds', (value) => {
+    const message = failure({ SUPPLIER_5_BASE_URL: value, SUPPLIER_5_API_TOKEN: TOKEN });
+
+    expect(message).toMatch(
+      /must not end in \/export\/default\.php: the client adds it[\s\S]*at SUPPLIER_5_BASE_URL/,
+    );
+    expect(message).not.toContain('LEAK');
+    expect(message).not.toContain(TOKEN);
+  });
+
+  it('keeps an address whose path only mentions export elsewhere', () => {
+    const config = loadConfig({
+      DATABASE_URL,
+      SUPPLIER_1_BASE_URL: 'https://samo.example.test/export/samo',
+      SUPPLIER_1_API_TOKEN: TOKEN,
+    });
+
+    expect(config.suppliers.get(1)?.baseUrl).toBe('https://samo.example.test/export/samo');
+  });
+
   it.each(['LEAKCHECK token', ' LEAKCHECK', 'LEAKCHECK\n', 'LEAK\tCHECK'])(
     'refuses the token %j, naming the variable but not the value',
     (token) => {
