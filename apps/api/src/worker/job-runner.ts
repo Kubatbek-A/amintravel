@@ -1,6 +1,8 @@
 import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type { Job, JobWithMetadata, PgBoss } from 'pg-boss';
+import type { AppConfig } from '../config/config.js';
+import { InjectConfig } from '../config/config.module.js';
 import { QUEUE } from '../queue/queue.module.js';
 import { APP_SCHEDULES, type QueueDefinition } from '../queue/queues.js';
 
@@ -46,6 +48,10 @@ export interface JobRunnerOptions {
  * NestJS bootstraps global modules before the others, in their `imports` order), then the
  * recurring schedules. Logs each job's outcome with its id, queue and attempt — never its data,
  * which may hold personal information.
+ *
+ * In a release check (`AMIN_RELEASE_CHECK=1`, the candidate worker of `deploy.sh`) it does
+ * neither: the running release keeps doing the work and keeps its schedules, and the candidate
+ * only proves that it starts, reaches the database and starts its queue.
  */
 @Injectable()
 export class JobRunner implements OnApplicationBootstrap {
@@ -53,10 +59,18 @@ export class JobRunner implements OnApplicationBootstrap {
     @Inject(QUEUE) private readonly boss: PgBoss,
     @Inject(JOB_HANDLERS) private readonly handlers: readonly JobHandler[],
     @Inject(JOB_RUNNER_OPTIONS) private readonly options: JobRunnerOptions,
+    @InjectConfig() private readonly config: AppConfig,
     @InjectPinoLogger(JobRunner.name) private readonly logger: PinoLogger,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
+    if (this.config.AMIN_RELEASE_CHECK) {
+      this.logger.info(
+        { queues: this.handlers.map((handler) => handler.queue.name) },
+        'release check: no jobs taken and no schedules written',
+      );
+      return;
+    }
     for (const handler of this.handlers) {
       await this.boss.work<object, void, JobRunnerWorkOptions>(
         handler.queue.name,

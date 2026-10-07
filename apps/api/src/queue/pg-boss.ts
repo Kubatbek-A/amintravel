@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { PgBoss } from 'pg-boss';
+import { type ConstructorOptions, PgBoss } from 'pg-boss';
 import { MIGRATE_CONNECT_TIMEOUT_MS } from '../db/migrate.js';
 import { PGBOSS_SCHEMA } from './pgboss-sql.js';
 import { APP_QUEUES, type QueueDefinition, type QueueSettings } from './queues.js';
@@ -15,6 +15,33 @@ export interface BossOptions {
   pool: pg.Pool;
   /** web only sends; worker also runs maintenance, schedules and the jobs themselves. */
   role: QueueRole;
+  /**
+   * The candidate worker of a deployment (`AMIN_RELEASE_CHECK=1`): it starts and registers its
+   * instance, so the check proves the queue works with the new release, but it neither creates
+   * jobs from the schedules nor (JobRunner) takes jobs or writes schedules.
+   */
+  releaseCheck?: boolean;
+}
+
+/**
+ * The options of the process's pg-boss instance: what each role (and the release check) runs.
+ * A function of its own, so a test can read what an instance would do without starting one.
+ */
+export function bossOptions(options: BossOptions): ConstructorOptions {
+  const worker = options.role === 'worker';
+  const releaseCheck = worker && options.releaseCheck === true;
+  return {
+    db: { executeSql: (text, values) => options.pool.query(text, values) },
+    schema: PGBOSS_SCHEMA,
+    migrate: false,
+    createSchema: false,
+    supervise: worker,
+    // The running release's worker turns its schedules into jobs; the candidate leaves them alone.
+    schedule: worker && !releaseCheck,
+    // The registry row and its heartbeat belong to a started instance; web never starts one.
+    registerInstance: worker,
+    instanceName: releaseCheck ? 'amin-worker-release-check' : `amin-${options.role}`,
+  };
 }
 
 /**
@@ -22,18 +49,7 @@ export interface BossOptions {
  * start: the schema comes from the migrations, the queues from `ensureQueues` in the migrate step.
  */
 export function createBoss(options: BossOptions): PgBoss {
-  const worker = options.role === 'worker';
-  return new PgBoss({
-    db: { executeSql: (text, values) => options.pool.query(text, values) },
-    schema: PGBOSS_SCHEMA,
-    migrate: false,
-    createSchema: false,
-    supervise: worker,
-    schedule: worker,
-    // The registry row and its heartbeat belong to a started instance; web never starts one.
-    registerInstance: worker,
-    instanceName: `amin-${options.role}`,
-  });
+  return new PgBoss(bossOptions(options));
 }
 
 /**
