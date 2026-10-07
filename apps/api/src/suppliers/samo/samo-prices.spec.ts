@@ -121,6 +121,12 @@ describe('a SAMO price as an offer', () => {
     expect(one({ stopSpog: 1 }).stopSale).toBe(true);
   });
 
+  it('reads a stop flag of an unexpected form as stopped, and an absent one as not', () => {
+    expect(one({ stopSale: 'maybe' }).stopSale).toBe(true);
+    expect(one({ stopSpog: '2' }).stopSale).toBe(true);
+    expect(one({ stopSale: null, stopSpog: undefined }).stopSale).toBe(false);
+  });
+
   it('leaves out what it keeps but does not need when it is missing or malformed', () => {
     const offer = one({
       star: '',
@@ -343,6 +349,19 @@ describe('the offer of a recheck', () => {
     ];
 
     expect(findRechecked(offers, original.externalId, request)?.externalId).toBe('0xb');
+  });
+
+  it('does not take a key the original lacks for any value', () => {
+    const withoutRoom = one({ roomKey: 'four' });
+    const offers = [
+      one({ id: '0xa', price: '500' }),
+      one({ id: '0xb', price: '700', roomKey: '' }),
+    ];
+
+    expect(
+      findRechecked(offers, withoutRoom.externalId, withoutRoom.request as SamoOfferRequest)
+        ?.externalId,
+    ).toBe('0xb');
   });
 
   it('is nothing when no price has the same keys', () => {

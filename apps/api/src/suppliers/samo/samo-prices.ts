@@ -73,6 +73,12 @@ const extra = <T extends z.ZodType>(schema: T) => samoOptional(schema).catch(und
 const extraFlag = samoOptionalBoolean.catch(undefined);
 
 /**
+ * A stop flag (`stopSale`, `stopSpog`): it decides whether the offer can be sold, so a value of an
+ * unexpected form reads as stopped — an offer we cannot be sure of is not offered.
+ */
+const stopFlag = samoOptionalBoolean.catch(true);
+
+/**
  * One price, read leniently: required are the fields an offer cannot do without — its id, the
  * departure date and nights, the hotel and its resort, the price and its currency; every other
  * field, of any form, is optional; fields not listed here are let through unread.
@@ -101,8 +107,8 @@ export const PriceSchema = z.object({
   currency: z.string().trim().min(1).max(10),
   hotelAvailability: extra(z.string().trim()),
   freights: z.unknown().optional(),
-  stopSale: extraFlag,
-  stopSpog: extraFlag,
+  stopSale: stopFlag,
+  stopSpog: stopFlag,
   momentConfirm: extraFlag,
   bron: extraFlag,
   spo: extra(z.string().trim()),
@@ -316,8 +322,9 @@ export function recheckParams(request: SamoOfferRequest): Record<string, string 
 /**
  * The offer of a recheck among the prices of its answer: by the supplier's id; when the id is not
  * there (whether SAMO keeps an id between two requests is not documented — reference, section 7,
- * question 13), the cheapest price whose hotel, date, nights and every key the request has (room,
- * meal, placement, tour, program type) are the same.
+ * question 13), the cheapest price whose hotel, date, nights and keys (room, meal, placement, tour,
+ * program type) are the same; a key the original lacks is not a wildcard — the price must lack it
+ * too, or a recheck could answer for another room or meal of the hotel.
  */
 export function findRechecked(
   offers: readonly SupplierOffer[],
@@ -334,7 +341,7 @@ export function findRechecked(
       offer.hotelExternalId === request.hotelId &&
       offer.checkIn === request.checkIn &&
       offer.nights === request.nights &&
-      keys.every((key) => request[key] === undefined || other.data[key] === request[key])
+      keys.every((key) => other.data[key] === request[key])
     );
   };
   return offers.filter(same).sort((one, other) => one.price - other.price)[0];

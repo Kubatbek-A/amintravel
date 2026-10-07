@@ -363,9 +363,9 @@ export class SamoTransport {
 
 /**
  * `promise`, or a rejection with the signal's reason as soon as `signal` aborts: a caller who gives
- * up does not wait for the limits (a settings read) either.
+ * up does not wait for the limits (a settings read), nor for a request it shares with others.
  */
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (signal === undefined) return promise;
   if (signal.aborted) return Promise.reject(signal.reason as Error);
   return new Promise<T>((resolve, reject) => {

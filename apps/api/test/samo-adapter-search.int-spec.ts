@@ -155,6 +155,44 @@ describe('SamoAdapter: search and recheck', () => {
     ]);
   });
 
+  it('still gives the currency to a search that waits for it when the one that asked first gives up', async () => {
+    fake.reply('SearchTour_CURRENCIES', { delayMs: 200 });
+    const first = new AbortController();
+    const reason = new Error('the first search gave up');
+    const firstSearch = adapter.searchOffers(QUERY, 1, { signal: first.signal });
+    const secondSearch = adapter.searchOffers(
+      { ...QUERY, checkIn: { from: '2026-11-08', to: '2026-11-14' } },
+      1,
+      { signal: new AbortController().signal },
+    );
+    setTimeout(() => first.abort(reason), 50);
+
+    await expect(firstSearch).rejects.toBe(reason);
+    expect((await secondSearch).items).toHaveLength(1);
+    expect(fake.requests.map((request) => request.action)).toEqual([
+      'SearchTour_CURRENCIES',
+      'SearchTour_PRICES',
+    ]);
+  });
+
+  it('lets a search that waits for the currency give up at once, without waiting for the request', async () => {
+    fake.reply('SearchTour_CURRENCIES', { delayMs: 1_000 });
+    const firstSearch = adapter.searchOffers(QUERY, 1);
+    const waiting = new AbortController();
+    const reason = new Error('the waiting search gave up');
+    const waitingSearch = adapter.searchOffers(
+      { ...QUERY, checkIn: { from: '2026-11-08', to: '2026-11-14' } },
+      1,
+      { signal: waiting.signal },
+    );
+    setTimeout(() => waiting.abort(reason), 50);
+    const started = performance.now();
+
+    await expect(waitingSearch).rejects.toBe(reason);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect((await firstSearch).items).toHaveLength(1);
+  });
+
   it('asks for the currency again for another direction', async () => {
     await adapter.searchOffers(QUERY, 1);
     await adapter.searchOffers({ ...QUERY, countryId: '1867' }, 1);

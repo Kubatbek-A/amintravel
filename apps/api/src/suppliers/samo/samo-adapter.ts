@@ -27,7 +27,7 @@ import {
   searchParams,
   toSupplierOffer,
 } from './samo-prices.js';
-import type { SamoParams, SamoTransport } from './samo-transport.js';
+import { type SamoParams, type SamoTransport, untilAborted } from './samo-transport.js';
 
 /**
  * `SearchTour_HOTELS` has no pages: a large country's whole hotel directory comes in one answer
@@ -355,10 +355,12 @@ export class SamoAdapter implements TravelSupplier {
   /**
    * The currency of the direction's search form (`selected`; the first one when none is), from
    * `SearchTour_CURRENCIES`, reused for SAMO_CURRENCY_TTL_MS; undefined when the direction lists
-   * none (`no_results` included): nothing is sold there. The windows of a search ask at the same
-   * moment: they share one request (made with the first caller's signal; all windows of a search
-   * have the same one). Only a currency found is kept: a failure is the failure of the searches
-   * that asked, and the next search asks again.
+   * none (`no_results` included): nothing is sold there. Callers that ask at the same moment —
+   * the windows of a search, and other searches of the process (the adapter is one per supplier)
+   * — share one request. It is made with no caller's signal, bounded by the transport's own
+   * timeout; each caller waits for it only until its own signal aborts, so one caller giving up
+   * neither fails the others nor makes itself wait. Only a currency found is kept: a failure is
+   * the failure of the searches that asked, and the next search asks again.
    */
   #currencyOf(
     departureId: string,
@@ -370,26 +372,25 @@ export class SamoAdapter implements TravelSupplier {
     if (known && known.until > performance.now()) return Promise.resolve(known.id);
     let lookup = this.#currencyLookups.get(key);
     if (lookup === undefined) {
-      lookup = this.#lookUpCurrency(key, departureId, countryId, options).finally(() => {
+      lookup = this.#lookUpCurrency(key, departureId, countryId).finally(() => {
         this.#currencyLookups.delete(key);
       });
       this.#currencyLookups.set(key, lookup);
     }
-    return lookup;
+    return untilAborted(lookup, options.signal);
   }
 
   async #lookUpCurrency(
     key: string,
     departureId: string,
     countryId: string,
-    options: SupplierCallOptions,
   ): Promise<string | undefined> {
     const { items } = await this.#rows(
       'SearchTour_CURRENCIES',
       CurrencySchema,
       departureId,
       countryId,
-      options,
+      {},
       (row) => row,
     );
     const chosen = items.find((currency) => currency.selected === true) ?? items[0];
