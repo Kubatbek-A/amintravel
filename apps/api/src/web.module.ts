@@ -12,6 +12,7 @@ import { AllExceptionsFilter } from './http/all-exceptions.filter.js';
 import { loggerModule } from './logging/logger.js';
 import { ManagersModule } from './managers/managers.module.js';
 import { QueueModule } from './queue/queue.module.js';
+import { SearchModule } from './search/search.module.js';
 import { SettingsAdminModule } from './settings/settings-admin.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { SuppliersModule } from './suppliers/suppliers.module.js';
@@ -39,6 +40,7 @@ export class WebModule {
         SettingsAdminModule,
         SuppliersModule,
         CatalogModule,
+        SearchModule,
       ],
       controllers: [HealthController],
       providers: [ReadinessService, { provide: APP_FILTER, useClass: AllExceptionsFilter }],
