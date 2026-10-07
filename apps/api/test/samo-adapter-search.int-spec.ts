@@ -193,6 +193,56 @@ describe('SamoAdapter: search and recheck', () => {
     expect((await firstSearch).items).toHaveLength(1);
   });
 
+  it('asks nothing for a caller that has already given up, and leaves no rejection unhandled', async () => {
+    fake.reply('SearchTour_CURRENCIES', { status: 503, raw: 'Service Unavailable' });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const reason = new Error('given up before asking');
+      const signal = AbortSignal.abort(reason);
+
+      await expect(adapter.searchOffers(QUERY, 1, { signal })).rejects.toBe(reason);
+      await expect(
+        adapter.recheckOffer(
+          { externalId: '0x1', price: 1, currency: 'USD', request: {} },
+          { signal },
+        ),
+      ).rejects.toBe(reason);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      expect(fake.requests).toEqual([]);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('leaves no rejection unhandled when every caller of a failing currency lookup gave up', async () => {
+    fake.reply('SearchTour_CURRENCIES', { status: 503, raw: 'Service Unavailable', delayMs: 150 });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const controller = new AbortController();
+      const reason = new Error('gave up while the lookup ran');
+      const search = adapter.searchOffers(QUERY, 1, { signal: controller.signal });
+      setTimeout(() => controller.abort(reason), 30);
+
+      await expect(search).rejects.toBe(reason);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      expect(fake.requests.map((request) => request.action)).toEqual(['SearchTour_CURRENCIES']);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
   it('asks for the currency again for another direction', async () => {
     await adapter.searchOffers(QUERY, 1);
     await adapter.searchOffers({ ...QUERY, countryId: '1867' }, 1);

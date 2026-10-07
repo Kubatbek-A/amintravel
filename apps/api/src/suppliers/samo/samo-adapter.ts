@@ -294,6 +294,8 @@ export class SamoAdapter implements TravelSupplier {
     page: number,
     options: SupplierCallOptions = {},
   ): Promise<SupplierListing<SupplierOffer>> {
+    // A caller that has already given up asks nothing, and starts no lookup others would share.
+    options.signal?.throwIfAborted();
     const action = 'SearchTour_PRICES';
     this.#params(action, { TOWNFROMINC: query.departureId, STATEINC: query.countryId });
     this.#idList(action, 'TOWNS', query.resortIds);
@@ -333,6 +335,8 @@ export class SamoAdapter implements TravelSupplier {
     snapshot: SupplierOfferSnapshot,
     options: SupplierCallOptions = {},
   ): Promise<SupplierRecheck> {
+    // A caller that has already given up asks nothing, and starts no lookup others would share.
+    options.signal?.throwIfAborted();
     const action = 'SearchTour_PRICES';
     const parsed = SamoOfferRequestSchema.safeParse(snapshot.request);
     if (!parsed.success) {
@@ -375,6 +379,8 @@ export class SamoAdapter implements TravelSupplier {
       lookup = this.#lookUpCurrency(key, departureId, countryId).finally(() => {
         this.#currencyLookups.delete(key);
       });
+      // Every caller may give up before the lookup ends: its failure must never go unhandled.
+      lookup.catch(() => undefined);
       this.#currencyLookups.set(key, lookup);
     }
     return untilAborted(lookup, options.signal);
