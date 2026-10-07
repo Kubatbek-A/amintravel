@@ -76,6 +76,10 @@ describe('isRetryableSyncFailure', () => {
     ).toBe(false);
   });
 
+  it('does not retry a RangeError either: an invalid date or length of ours fails each time', () => {
+    expect(isRetryableSyncFailure(new RangeError('Invalid time value'))).toBe(false);
+  });
+
   it('survives a cause chain that loops', () => {
     const first = new Error('first');
     const second = new Error('second', { cause: first });

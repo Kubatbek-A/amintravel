@@ -96,14 +96,14 @@ export function isRetryableSyncFailure(error: unknown): boolean {
 
 /**
  * A failure of ours that comes back the same on every attempt: a PostgreSQL error of a lasting
- * class (`LASTING_SQLSTATE`), or a `TypeError` (a bug in our code), found on the error or along
+ * class (`LASTING_SQLSTATE`), or a `TypeError` or `RangeError` (a bug in our code), found on the error or along
  * its `cause` chain — Drizzle wraps the driver's error in its own.
  */
 function isLastingOwnFailure(error: unknown): boolean {
   const visited = new Set<unknown>();
   for (let current = error; current instanceof Error && !visited.has(current);) {
     visited.add(current);
-    if (current instanceof TypeError) return true;
+    if (current instanceof TypeError || current instanceof RangeError) return true;
     const code: unknown = (current as { code?: unknown }).code;
     if (typeof code === 'string' && LASTING_SQLSTATE.test(code)) return true;
     current = current.cause;
