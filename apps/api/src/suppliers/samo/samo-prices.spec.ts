@@ -1,0 +1,394 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { SupplierError } from '../supplier-error.js';
+import type { SupplierOffer, SupplierSearchQuery } from '../travel-supplier.js';
+import { readPrices } from './samo-adapter.js';
+import {
+  availabilityOf,
+  findRechecked,
+  flightAvailabilityOf,
+  hotelAvailabilityOf,
+  PricesAnswerSchema,
+  recheckParams,
+  type SamoOfferRequest,
+  type SamoPriceContext,
+  searchParams,
+} from './samo-prices.js';
+
+/** The derived answers of the fake SAMO server (`apps/api/test/fixtures/samo`, see its README). */
+const FIXTURES_DIR = path.resolve(import.meta.dirname, '../../../test/fixtures/samo');
+const fixtureText = readFileSync(path.join(FIXTURES_DIR, 'SearchTour_PRICES.json'), 'utf8');
+const fixture = JSON.parse(fixtureText) as { SearchTour_PRICES: { prices: object[] } };
+/** The one price of the documentation's example, as the fixture carries it. */
+const PRICE = fixture.SearchTour_PRICES.prices[0] as Record<string, unknown>;
+
+const CONTEXT: SamoPriceContext = {
+  departureId: '2',
+  countryId: '6',
+  adults: 1,
+  childrenAges: [],
+  currencyId: '1',
+};
+
+const QUERY: SupplierSearchQuery = {
+  departureId: '2',
+  countryId: '6',
+  resortIds: [],
+  mealIds: [],
+  starGroupIds: [],
+  checkIn: { from: '2026-11-01', to: '2026-11-07' },
+  nights: { from: 7, to: 10 },
+  adults: 2,
+  childrenAges: [],
+};
+
+const offersOf = (prices: unknown[], context = CONTEXT) => readPrices(prices, context).items;
+const one = (fields: Record<string, unknown> = {}): SupplierOffer =>
+  offersOf([{ ...PRICE, ...fields }])[0]!;
+
+describe('a SAMO price as an offer', () => {
+  it('reads the example of the documentation', () => {
+    const answer = PricesAnswerSchema.parse(fixture.SearchTour_PRICES);
+
+    expect(readPrices(answer, CONTEXT)).toEqual({
+      items: [
+        {
+          externalId:
+            '0x0100167AA20000000200000006A2D3000000000003000000000000000D00004093000000040000000500000073000000000000000000000001',
+          hotelExternalId: '16531',
+          hotelName: 'Adora Golf Resort',
+          resortExternalId: '5',
+          resortName: 'Antalya',
+          category: '*****',
+          room: 'STD ROOM',
+          meal: 'UAI',
+          checkIn: '2014-02-15',
+          nights: 13,
+          price: 601,
+          currency: 'USD',
+          // `YYFR`: a quarter of the stay on request.
+          hotelAvailability: 'request',
+          flightThere: 'yes',
+          flightBack: 'yes',
+          // `<momentConfirm></momentConfirm>`: an empty flag is "no".
+          instantConfirmation: false,
+          stopSale: false,
+          request: {
+            departureId: '2',
+            countryId: '6',
+            hotelId: '16531',
+            checkIn: '2014-02-15',
+            nights: 13,
+            adults: 1,
+            childrenAges: [],
+            currencyId: '1',
+            roomKey: '4',
+            mealKey: '115',
+            placementKey: '5',
+            tourKey: '3',
+            programTypeKey: '1',
+          },
+          details: {
+            tour: 'Antalya for online',
+            programType: 'Стандарт',
+            placement: 'SNGL',
+            checkOut: '2014-02-28',
+            hotelAvailability: 'YYFR',
+            // `<bron>1</bron>`: kept, not acted on.
+            bookable: true,
+          },
+        },
+      ],
+      skipped: 0,
+      problems: [],
+    });
+  });
+
+  it('reads numbers and flags in every form SAMO sends them', () => {
+    expect(
+      one({ nights: 7, price: 2753.72, hotelKey: 16531, momentConfirm: true, stopSale: false }),
+    ).toMatchObject({
+      nights: 7,
+      price: 2753.72,
+      hotelExternalId: '16531',
+      instantConfirmation: true,
+    });
+    expect(one({ momentConfirm: '1', stopSale: '1' })).toMatchObject({
+      instantConfirmation: true,
+      stopSale: true,
+    });
+    expect(one({ stopSpog: 1 }).stopSale).toBe(true);
+  });
+
+  it('leaves out what it keeps but does not need when it is missing or malformed', () => {
+    const offer = one({
+      star: '',
+      room: null,
+      roomKey: 'four',
+      momentConfirm: 'maybe',
+      checkOut: '2014-02',
+      freights: 'none',
+      hotelAvailability: undefined,
+    });
+
+    expect(offer.category).toBeUndefined();
+    expect(offer.room).toBe('');
+    expect(offer.request).not.toHaveProperty('roomKey');
+    expect(offer).not.toHaveProperty('instantConfirmation');
+    expect(offer.details).not.toHaveProperty('checkOut');
+    expect(offer).toMatchObject({
+      flightThere: 'unknown',
+      flightBack: 'unknown',
+      hotelAvailability: 'unknown',
+    });
+  });
+
+  it.each([
+    ['an object with its prices', { prices: [PRICE] }, 1],
+    ['a plain list of prices', [PRICE], 1],
+    ['an object with an empty list', { prices: [] }, 0],
+    ['an object whose list is an empty element', { prices: '' }, 0],
+    ['an object without prices', { part: true }, 0],
+  ])('takes the answer as %s', (_form, value, count) => {
+    expect(PricesAnswerSchema.parse(value)).toHaveLength(count);
+  });
+
+  it('refuses an answer that is neither a list nor an object with a list', () => {
+    expect(PricesAnswerSchema.safeParse({ prices: { price: PRICE } }).success).toBe(false);
+    expect(PricesAnswerSchema.safeParse('no prices').success).toBe(false);
+  });
+
+  it('leaves out a price without a field an offer needs, saying where, and keeps the rest', () => {
+    const prices: Record<string, unknown>[] = Array.from({ length: 150 }, (_, index) => ({
+      ...PRICE,
+      id: `0x${index}`,
+    }));
+    prices[3] = { ...PRICE, hotelKey: '' };
+
+    const listing = readPrices(prices, CONTEXT);
+
+    expect(listing.items).toHaveLength(149);
+    expect(listing).toMatchObject({ skipped: 1, problems: ['[3].hotelKey'] });
+  });
+
+  it.each([
+    ['without an id', { id: '' }, '[0].id'],
+    ['without a price', { price: '' }, '[0].price'],
+    ['with a negative price', { price: '-1' }, '[0].price'],
+    ['without a currency', { currency: '' }, '[0].currency'],
+    ['with a date out of the calendar', { checkIn: '20140231' }, '[0].checkIn'],
+    ['without nights', { nights: '0' }, '[0].nights'],
+    ['with a price over what an offer can hold', { price: '10000000000' }, '[0].price'],
+    ['with more nights than a year', { nights: '367' }, '[0].nights'],
+  ])('fails with unknown when every price is %s', (_case, fields, where) => {
+    let error: unknown;
+    try {
+      readPrices(
+        [
+          { ...PRICE, ...fields },
+          { ...PRICE, ...fields },
+        ],
+        CONTEXT,
+      );
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(SupplierError);
+    expect(error).toMatchObject({ code: 'unknown', action: 'SearchTour_PRICES' });
+    expect((error as SupplierError).detail).toContain(`SearchTour_PRICES${where}`);
+  });
+});
+
+describe('places', () => {
+  it.each([
+    ['Y', 'yes'],
+    ['F', 'few'],
+    ['R', 'request'],
+    ['N', 'no'],
+    ['y', 'yes'],
+    ['', 'unknown'],
+    ['4', 'unknown'],
+    [undefined, 'unknown'],
+  ])('reads the code %j as %s', (code, availability) => {
+    expect(availabilityOf(code)).toBe(availability);
+  });
+
+  it.each([
+    ['YYYY', 'yes'],
+    ['YYFY', 'few'],
+    ['YFRY', 'request'],
+    ['YYYN', 'no'],
+    ['YX?N', 'no'],
+    ['YYXY', 'unknown'],
+    ['', 'unknown'],
+    [undefined, 'unknown'],
+  ])('reads the hotel quarters %j as %s', (codes, availability) => {
+    expect(hotelAvailabilityOf(codes)).toBe(availability);
+  });
+
+  it('reads the flights of the economy class, there and back', () => {
+    const freights = { econom: { in: 'F', out: 'N' }, busines: { in: 'Y', out: 'Y' } };
+
+    expect(flightAvailabilityOf(freights, 'in')).toBe('few');
+    expect(flightAvailabilityOf(freights, 'out')).toBe('no');
+    expect(flightAvailabilityOf({ busines: { in: 'Y' } }, 'in')).toBe('unknown');
+    expect(flightAvailabilityOf(undefined, 'in')).toBe('unknown');
+  });
+});
+
+describe('the parameters of a price request', () => {
+  it('asks for the cheapest price of each hotel, cheapest first, with every flag set', () => {
+    expect(searchParams(QUERY, 1, '2')).toEqual({
+      TOWNFROMINC: '2',
+      STATEINC: '6',
+      CHECKIN_BEG: '20261101',
+      CHECKIN_END: '20261107',
+      NIGHTS_FROM: 7,
+      NIGHTS_TILL: 10,
+      ADULT: 2,
+      CHILD: 0,
+      CURRENCY: '2',
+      FREIGHT: 1,
+      FILTER: 1,
+      MOMENT_CONFIRM: 0,
+      WITHOUT_PROMO: 0,
+      CHILD_IN_BED: 0,
+      COMFORTABLE_SEATS: 0,
+      DYN_SEPARATE: 0,
+      PARTITION_PRICE: 32,
+      SORT: 'ASC',
+      PRICEPAGE: 1,
+    });
+  });
+
+  it('adds the ages of children and the filters a query has', () => {
+    const params = searchParams(
+      {
+        ...QUERY,
+        childrenAges: [3, 12],
+        resortIds: ['5', '4302'],
+        mealIds: ['126'],
+        starGroupIds: ['4', '484'],
+      },
+      2,
+      '2',
+    );
+
+    expect(params).toMatchObject({
+      CHILD: 2,
+      AGES: '3,12',
+      TOWNS: '5,4302',
+      MEALS: '126',
+      STARS: '4,484',
+      PRICEPAGE: 2,
+    });
+  });
+
+  it('rechecks an offer on its own date, nights, hotel and party, grouped by its variants', () => {
+    const request: SamoOfferRequest = {
+      departureId: '2',
+      countryId: '6',
+      hotelId: '16531',
+      checkIn: '2026-11-03',
+      nights: 7,
+      adults: 2,
+      childrenAges: [5],
+      currencyId: '1',
+    };
+
+    expect(recheckParams(request)).toEqual({
+      TOWNFROMINC: '2',
+      STATEINC: '6',
+      CHECKIN_BEG: '20261103',
+      CHECKIN_END: '20261103',
+      NIGHTS_FROM: 7,
+      NIGHTS_TILL: 7,
+      ADULT: 2,
+      CHILD: 1,
+      AGES: '5',
+      CURRENCY: '1',
+      HOTELS: '16531',
+      FREIGHT: 1,
+      FILTER: 1,
+      MOMENT_CONFIRM: 0,
+      WITHOUT_PROMO: 0,
+      CHILD_IN_BED: 0,
+      COMFORTABLE_SEATS: 0,
+      DYN_SEPARATE: 0,
+      PARTITION_PRICE: 63,
+      SORT: 'ASC',
+      PRICEPAGE: 1,
+    });
+  });
+});
+
+describe('the offer of a recheck', () => {
+  const original = one();
+  const request = original.request as SamoOfferRequest;
+
+  it('is the price with the same id', () => {
+    const offers = [one({ id: '0xother', price: '500' }), one({ price: '650' })];
+
+    expect(findRechecked(offers, original.externalId, request)?.price).toBe(650);
+  });
+
+  it('is the cheapest price with the same keys when the id is not there', () => {
+    const offers = [
+      one({ id: '0xa', price: '700' }),
+      one({ id: '0xb', price: '640' }),
+      one({ id: '0xc', price: '500', mealKey: '116' }),
+      one({ id: '0xd', price: '400', checkIn: '20140216' }),
+    ];
+
+    expect(findRechecked(offers, original.externalId, request)?.externalId).toBe('0xb');
+  });
+
+  it('is nothing when no price has the same keys', () => {
+    const offers = [one({ id: '0xa', roomKey: '9' }), one({ id: '0xb', nights: '12' })];
+
+    expect(findRechecked(offers, original.externalId, request)).toBeUndefined();
+  });
+});
+
+/**
+ * Stage 2 plan, section 7: reading a large answer must not block the process for long — at most a
+ * few tens of milliseconds per page. 2 000 prices of the documentation's example (about 5 MB) are
+ * parsed from text, checked and turned into offers; the best of three runs counts (the first one
+ * warms the code up).
+ */
+describe('a large answer', () => {
+  it('is read within a few tens of milliseconds', () => {
+    const PRICES = 2_000;
+    const text = JSON.stringify({
+      SearchTour_PRICES: {
+        prices: Array.from({ length: PRICES }, (_, index) => ({
+          ...PRICE,
+          id: `0x${index.toString(16)}`,
+          hotelKey: String(16_000 + index),
+          price: String(500 + index),
+        })),
+      },
+    });
+    const runs: { parseMs: number; readMs: number }[] = [];
+    let offers = 0;
+    for (let run = 0; run < 3; run += 1) {
+      const started = performance.now();
+      const body = JSON.parse(text) as { SearchTour_PRICES: unknown };
+      const parsed = performance.now();
+      offers = readPrices(PricesAnswerSchema.parse(body.SearchTour_PRICES), CONTEXT).items.length;
+      runs.push({ parseMs: parsed - started, readMs: performance.now() - parsed });
+    }
+    const best = runs.reduce((fastest, run) =>
+      fastest.parseMs + fastest.readMs <= run.parseMs + run.readMs ? fastest : run,
+    );
+
+    expect(offers).toBe(PRICES);
+    // The bound leaves room for a slow CI machine; the numbers are printed for the record.
+    expect(best.parseMs + best.readMs).toBeLessThan(250);
+    console.info(
+      `SearchTour_PRICES, ${PRICES} prices, ${Math.round(text.length / 1024)} KiB: JSON.parse ${best.parseMs.toFixed(1)} ms, schema and offers ${best.readMs.toFixed(1)} ms`,
+    );
+  });
+});

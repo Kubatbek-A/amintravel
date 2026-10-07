@@ -1,9 +1,11 @@
+import type { OfferAvailability } from '@amin/contracts';
+
 /**
  * What a supplier adapter can do (spec, section 5). An adapter declares its capabilities; the core
  * checks the declaration before it calls. `reference`, `hotels`, `search` and `recheck` are
  * required of every adapter, so their methods are required members of TravelSupplier: parts 1 and
  * 2 have `reference` and `hotels` (hotel details, `getHotel`, come with the first hotel card),
- * part 4 adds `search` and `recheck`. `booking` is optional and no adapter of v1 has it: its
+ * part 4 `search` and `recheck`. `booking` is optional and no adapter of v1 has it: its
  * methods, when they come, are optional members (`createBooking?`), present only on an adapter
  * that declares `booking`.
  */
@@ -87,13 +89,104 @@ export interface SupplierListing<T> {
 }
 
 /**
+ * A search as one supplier is asked: the names of the request already turned into this supplier's
+ * ids by its catalog, and one window of departure dates. Empty lists filter nothing.
+ */
+export interface SupplierSearchQuery {
+  departureId: string;
+  countryId: string;
+  /** Resorts (SAMO: `TOWNS`). */
+  resortIds: readonly string[];
+  /** Meal groups (SAMO: `MEALS`). */
+  mealIds: readonly string[];
+  /** Hotel category groups (SAMO: `STARS`). */
+  starGroupIds: readonly string[];
+  /** Departure dates, ISO `YYYY-MM-DD`, both ends included. */
+  checkIn: { from: string; to: string };
+  nights: { from: number; to: number };
+  adults: number;
+  childrenAges: readonly number[];
+}
+
+/**
+ * What an adapter needs to ask for an offer again (`recheckOffer`): its own parameters, plain JSON,
+ * kept with the offer as they came. The core stores it and gives it back, never reads it.
+ */
+export type SupplierOfferRequest = Readonly<Record<string, unknown>>;
+
+/**
+ * An offer in the common model (spec, section 4 «Продажа», `offers`): one tour of one hotel, as
+ * the supplier priced it for the party of the request.
+ */
+export interface SupplierOffer {
+  /** The supplier's id of the offer (SAMO: the `id` of a price). */
+  externalId: string;
+  hotelExternalId: string;
+  hotelName: string;
+  resortExternalId: string;
+  resortName: string;
+  /** The hotel's category as the supplier writes it (`*****`, `HV-1`); absent when it has none. */
+  category?: string;
+  room: string;
+  meal: string;
+  /** The departure date, ISO `YYYY-MM-DD`. */
+  checkIn: string;
+  nights: number;
+  /** The price for the whole party, in `currency` as the supplier names it (`USD`). */
+  price: number;
+  currency: string;
+  hotelAvailability: OfferAvailability;
+  flightThere: OfferAvailability;
+  flightBack: OfferAvailability;
+  /** Confirmed at once on booking; absent when the supplier does not say. */
+  instantConfirmation?: boolean;
+  /** The supplier stopped selling it (stop-sale). */
+  stopSale: boolean;
+  request: SupplierOfferRequest;
+  /** What else the supplier said of the offer that is worth keeping with it (`offers.raw`). */
+  details: Readonly<Record<string, string | number | boolean>>;
+}
+
+/** An offer as it was found, for a recheck: the supplier's id, the price and the request. */
+export interface SupplierOfferSnapshot {
+  externalId: string;
+  price: number;
+  currency: string;
+  request: SupplierOfferRequest;
+}
+
+/**
+ * What a recheck found (spec, section 5): `same` and `changed` carry the offer as it is now (the
+ * new price with `changed`); `unavailable` — it is gone, out of places or stopped.
+ */
+export type SupplierRecheck =
+  | { status: 'same'; offer: SupplierOffer }
+  | { status: 'changed'; offer: SupplierOffer }
+  | { status: 'unavailable' };
+
+/**
+ * An offer that can be sold: places in the hotel and on both flights are not known to be gone, and
+ * it is not stopped (spec, section 6, step 7). Places on request and unknown places count as
+ * places: the manager asks.
+ */
+export function isSellable(offer: SupplierOffer): boolean {
+  return (
+    !offer.stopSale &&
+    offer.hotelAvailability !== 'no' &&
+    offer.flightThere !== 'no' &&
+    offer.flightBack !== 'no'
+  );
+}
+
+/**
  * The contract every supplier adapter implements. A method fails with a SupplierError, whose
  * `code` is one of SUPPLIER_ERROR_CODES (supplier-error.ts), except a call the caller cancelled:
  * that one rejects with the reason of the caller's signal, which need not be a SupplierError.
  * A list method answers an empty list when the supplier reports that nothing matches
  * (`no_results`). The departure cities and the countries are read strictly (a bad row fails the
  * call: they decide what the rest of the catalog is); the large directories of a country are read
- * row by row (`SupplierListing`). Later parts add methods here, one group per capability; the shape stays.
+ * row by row (`SupplierListing`), and so are the offers of a search. Later parts add methods here,
+ * one group per capability; the shape stays.
  *
  * The lists of a country take the departure city too: SAMO answers them only for a pair of
  * departure city and country (`TOWNFROMINC` and `STATEINC` are both required), so the spec's
@@ -128,4 +221,24 @@ export interface TravelSupplier {
     countryId: string,
     options?: SupplierCallOptions,
   ): Promise<SupplierListing<SupplierHotel>>;
+
+  /**
+   * `search`: page `page` (from 1) of the offers matching the query, cheapest first, as the
+   * supplier sorts them; nothing matches — an empty listing. Every offer comes as the supplier
+   * gave it: one without places or stopped is the caller's to drop (`isSellable`).
+   */
+  searchOffers(
+    query: SupplierSearchQuery,
+    page: number,
+    options?: SupplierCallOptions,
+  ): Promise<SupplierListing<SupplierOffer>>;
+
+  /**
+   * `recheck`: asks for the offer again — the same request narrowed to its hotel, date, nights and
+   * party — and finds it in the answer.
+   */
+  recheckOffer(
+    snapshot: SupplierOfferSnapshot,
+    options?: SupplierCallOptions,
+  ): Promise<SupplierRecheck>;
 }
