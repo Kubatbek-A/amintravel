@@ -40,6 +40,47 @@ describe('the settings registry', () => {
     }
   });
 
+  it('pins the input of every setting, and its schema takes exactly that range', () => {
+    // The ranges reach the live suppliers: changing one is a decision, not an edit in passing.
+    expect(Object.fromEntries(SETTING_KEYS.map((key) => [key, SETTINGS[key].input]))).toEqual({
+      'search.supplierTimeoutSeconds': { kind: 'integer', min: 3, max: 120, unit: 'seconds' },
+      'search.supplierConcurrency': { kind: 'integer', min: 1, max: 10, unit: 'count' },
+      'search.supplierMaxResponseMebibytes': {
+        kind: 'integer',
+        min: 1,
+        max: 256,
+        unit: 'mebibytes',
+      },
+      'search.maxRequestsPerSearch': { kind: 'integer', min: 1, max: 30, unit: 'count' },
+      'search.cacheMinutes': { kind: 'integer', min: 0, max: 60, unit: 'minutes' },
+      'search.offersForAi': { kind: 'integer', min: 1, max: 20, unit: 'count' },
+      'business.kgsRates': {
+        kind: 'rates',
+        currencies: [...KGS_RATE_CURRENCIES],
+        min: 0.0001,
+        max: 10_000,
+        fractionDigits: 4,
+      },
+    });
+
+    for (const key of SETTING_KEYS) {
+      const { schema, input } = settingDefinition(key);
+      // The value the schema sees: a number, or a map of one rate for every currency.
+      const value = (n: number) =>
+        input.kind === 'integer'
+          ? n
+          : Object.fromEntries(input.currencies.map((currency) => [currency, n]));
+      const step = input.kind === 'integer' ? 1 : 10 ** -input.fractionDigits;
+      const accepts = (n: number) => schema.safeParse(value(n)).success;
+
+      expect(input.min, key).toBeLessThanOrEqual(input.max);
+      expect([accepts(input.min), accepts(input.max)], key).toEqual([true, true]);
+      expect([accepts(input.min - step), accepts(input.max + step)], key).toEqual([false, false]);
+      // Nothing finer than the step the input offers.
+      expect(accepts(input.min + step / 2), key).toBe(false);
+    }
+  });
+
   it('gives an integer setting the range of its schema as its input', () => {
     const { schema, input } = SETTINGS['search.supplierTimeoutSeconds'];
 
