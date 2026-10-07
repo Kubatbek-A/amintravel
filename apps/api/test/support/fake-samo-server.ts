@@ -33,6 +33,12 @@ export interface FakeSamoReply {
   headers?: Record<string, string>;
 }
 
+/**
+ * An answer worked out per request from its parameters (`TOWNFROMINC`, `STATEINC`, …): a test that
+ * needs a different directory per departure city or country. It runs after the token check.
+ */
+export type FakeSamoResponder = (params: Record<string, string>) => FakeSamoReply;
+
 /** A request as the server saw it, without the token. */
 export interface FakeSamoRequest {
   action: string;
@@ -57,7 +63,7 @@ export class FakeSamoServer {
   /** Requests being answered right now, and the most there ever were at once. */
   inFlight = 0;
   maxInFlight = 0;
-  readonly #replies = new Map<string, FakeSamoReply>();
+  readonly #replies = new Map<string, FakeSamoReply | FakeSamoResponder>();
   /** Bumped by `reset`: a request from before it no longer counts in `inFlight` when it closes. */
   #generation = 0;
 
@@ -78,8 +84,11 @@ export class FakeSamoServer {
     return fake;
   }
 
-  /** From now on (until `reset`), `action` gets this answer instead of its fixture. */
-  reply(action: string, reply: FakeSamoReply): void {
+  /**
+   * From now on (until `reset`), `action` gets this answer instead of its fixture; a function gets
+   * each request's parameters and returns the answer to it.
+   */
+  reply(action: string, reply: FakeSamoReply | FakeSamoResponder): void {
     this.#replies.set(action, reply);
   }
 
@@ -132,7 +141,8 @@ export class FakeSamoServer {
     if (token === null || token === '') return sendJson(res, 403, { error: 'apiKey not provided' });
     if (token !== this.token) return sendJson(res, 403, { error: 'apiKey provided, but invalid' });
 
-    const reply = this.#replies.get(action) ?? {};
+    const scripted = this.#replies.get(action);
+    const reply = typeof scripted === 'function' ? scripted(params) : (scripted ?? {});
     if (reply.delayMs) await sleep(reply.delayMs);
     if (res.destroyed) return;
     const status = reply.status ?? 200;

@@ -1,0 +1,8 @@
+{
+  "SearchTour_MEALS": [
+    { "id": "126", "name": "AI", "nameAlt": "AI", "selected": "" },
+    { "id": "2", "name": "BB", "nameAlt": "BB", "selected": "" },
+    { "id": "3", "name": "FB", "nameAlt": "FB", "selected": "" },
+    { "id": "124", "name": "HB", "nameAlt": "HB", "selected": "" }
+  ]
+}

@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { loadConfig } from '../src/config/config.js';
 import { QUEUE, QueueService } from '../src/queue/queue.module.js';
 import { DEAD_LETTER_QUEUE, defineQueue } from '../src/queue/queues.js';
+import { TerminalJobError } from '../src/queue/terminal-job-error.js';
 import { createWorkerApp } from '../src/worker/create-worker-app.js';
 import { type JobHandler, jobHandler } from '../src/worker/job-runner.js';
 import { createLogCapture } from './support/log-capture.js';
@@ -19,6 +20,7 @@ const POLL_SECONDS = 0.5;
 const echo = defineQueue<{ secret: string }>('test.echo', { retryLimit: 0 });
 const flaky = defineQueue<{ attempt: string }>('test.flaky', { retryLimit: 1, retryDelay: 0 });
 const slow = defineQueue<{ ms: number }>('test.slow', { retryLimit: 0 });
+const lasting = defineQueue<{ attempt: string }>('test.lasting', { retryLimit: 3, retryDelay: 0 });
 
 describe('worker role with the queue', () => {
   const capture = createLogCapture();
@@ -36,6 +38,9 @@ describe('worker role with the queue', () => {
       return Promise.resolve();
     }),
     jobHandler(flaky, () => Promise.reject(new Error('flaky failure'))),
+    jobHandler(lasting, () =>
+      Promise.reject(new TerminalJobError(new Error('the token was refused'))),
+    ),
     jobHandler(slow, async (job) => {
       await sleep(job.data.ms);
       slowFinished = true;
@@ -60,7 +65,7 @@ describe('worker role with the queue', () => {
     });
     boss = app.get<PgBoss>(QUEUE);
     queue = app.get(QueueService);
-    for (const definition of [echo, flaky, slow]) {
+    for (const definition of [echo, flaky, slow, lasting]) {
       await boss.createQueue(definition.name, definition.options);
     }
   });
@@ -80,7 +85,15 @@ describe('worker role with the queue', () => {
     expect(registered).toHaveLength(1);
     expect(registered[0]).toMatchObject({ level: 30, context: 'JobRunner' });
     expect((registered[0]!['queues'] as string[]).sort()).toEqual(
-      ['cleanup.run', echo.name, flaky.name, slow.name].sort(),
+      [
+        'catalog.sync',
+        'catalog.sync-all',
+        'cleanup.run',
+        echo.name,
+        flaky.name,
+        slow.name,
+        lasting.name,
+      ].sort(),
     );
   });
 
@@ -117,6 +130,28 @@ describe('worker role with the queue', () => {
     expect(failures[0]!['err']).toMatchObject({ message: 'flaky failure' });
     // The last attempt is an error: nothing will retry this job on its own.
     expect(failures[1]).toMatchObject({ level: 50, attempt: 2, attempts: 2 });
+  });
+
+  it('sends a job that fails for good to the dead-letter queue at once, without its retries', async () => {
+    const id = await queue.enqueue(lasting, { attempt: 'x' });
+
+    await vi.waitFor(
+      async () => {
+        const dead = await boss.findJobs<{ attempt: string }>(DEAD_LETTER_QUEUE);
+        expect(dead.find((job) => job.sourceId === id)).toMatchObject({
+          sourceName: lasting.name,
+          data: { attempt: 'x' },
+        });
+      },
+      { timeout: 10_000, interval: 200 },
+    );
+
+    const [original] = await boss.findJobs(lasting.name, { id: id! });
+    expect(original).toMatchObject({ state: 'failed', retryCount: 0 });
+    const failures = entries('job failed').filter((entry) => entry['jobId'] === id);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({ level: 50, terminal: true, attempt: 1, attempts: 4 });
+    expect(failures[0]!['err']).toMatchObject({ message: 'the token was refused' });
   });
 
   it('writes the heartbeat file on every beat', async () => {

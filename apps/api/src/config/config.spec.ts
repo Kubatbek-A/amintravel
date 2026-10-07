@@ -15,6 +15,7 @@ describe('loadConfig', () => {
       WORKER_HEARTBEAT_MS: 15_000,
       DATABASE_URL,
       DATABASE_POOL_MAX: 10,
+      AMIN_RELEASE_CHECK: false,
       suppliers: new Map(),
     });
   });
@@ -38,8 +39,22 @@ describe('loadConfig', () => {
       WORKER_HEARTBEAT_MS: 5000,
       DATABASE_URL: 'postgresql://user:pass@db.internal:5432/amin?sslmode=require',
       DATABASE_POOL_MAX: 4,
+      AMIN_RELEASE_CHECK: false,
       suppliers: new Map(),
     });
+  });
+
+  it('reads the release check flag: 1 is on; unset, empty and 0 are off', () => {
+    expect(loadConfig({ DATABASE_URL, AMIN_RELEASE_CHECK: '1' }).AMIN_RELEASE_CHECK).toBe(true);
+    expect(loadConfig({ DATABASE_URL, AMIN_RELEASE_CHECK: '0' }).AMIN_RELEASE_CHECK).toBe(false);
+    expect(loadConfig({ DATABASE_URL, AMIN_RELEASE_CHECK: '' }).AMIN_RELEASE_CHECK).toBe(false);
+    expect(loadConfig({ DATABASE_URL }).AMIN_RELEASE_CHECK).toBe(false);
+  });
+
+  it.each(['true', 'yes', '2'])('rejects the release check flag %s', (value) => {
+    expect(() => loadConfig({ DATABASE_URL, AMIN_RELEASE_CHECK: value })).toThrow(
+      /AMIN_RELEASE_CHECK/,
+    );
   });
 
   it('takes the admin bundle directory when set and rejects an empty one', () => {

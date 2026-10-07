@@ -46,6 +46,15 @@ export const EnvSchema = z.object({
    * connection limit, so the sum over all processes must stay below it.
    */
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+  /**
+   * `1` on the candidate web and worker that `deploy.sh` starts next to the running release before
+   * it switches over. The worker then starts its queue but takes no jobs and writes no schedules:
+   * the check must not run real work (a catalog sync, later messages) twice, nor put its own
+   * schedules over those of the running release. Unset, empty or `0`: a normal process.
+   */
+  AMIN_RELEASE_CHECK: z
+    .preprocess((value) => (value === '' ? undefined : value), z.enum(['0', '1']).default('0'))
+    .transform((value) => value === '1'),
 });
 
 /**

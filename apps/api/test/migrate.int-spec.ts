@@ -58,7 +58,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 6 });
+    expect(result).toEqual({ applied: 8 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -67,6 +67,12 @@ describe('runMigrations', () => {
       'login_attempts',
       'manager_sessions',
       'managers',
+      'supplier_countries',
+      'supplier_departures',
+      'supplier_hotels',
+      'supplier_meals',
+      'supplier_resorts',
+      'supplier_routes',
       'suppliers',
     ]);
     const triggers = await query<{ tgname: string }>(
@@ -75,6 +81,12 @@ describe('runMigrations', () => {
     );
     expect(triggers.map((row) => row.tgname)).toEqual([
       'managers_set_updated_at',
+      'supplier_countries_set_updated_at',
+      'supplier_departures_set_updated_at',
+      'supplier_hotels_set_updated_at',
+      'supplier_meals_set_updated_at',
+      'supplier_resorts_set_updated_at',
+      'supplier_routes_set_updated_at',
       'suppliers_set_updated_at',
     ]);
     const seeded = await query<{ code: string }>(
@@ -82,7 +94,7 @@ describe('runMigrations', () => {
       'SELECT code FROM suppliers ORDER BY env_index',
     );
     expect(seeded.map((row) => row.code)).toEqual(['kompas', 'crystalbay']);
-    expect(await appliedRows(url)).toEqual([{ count: '6' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '8' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -128,7 +140,10 @@ describe('runMigrations', () => {
     await query(url, 'DROP TRIGGER managers_set_updated_at ON managers');
     await query(url, 'DROP TABLE login_attempts');
     await query(url, 'DROP SCHEMA pgboss CASCADE');
-    await query(url, 'DROP TABLE suppliers');
+    await query(
+      url,
+      'DROP TABLE supplier_departures, supplier_countries, supplier_routes, supplier_resorts, supplier_meals, supplier_hotels, suppliers',
+    );
     const holder = new pg.Client({ connectionString: url });
     await holder.connect();
     try {
@@ -213,7 +228,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '6' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '8' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -244,7 +259,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 6 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '6' }]);
+    expect(results).toEqual([{ applied: 8 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '8' }]);
   });
 });

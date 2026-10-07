@@ -1,14 +1,18 @@
 import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import type { Job, JobWithMetadata, PgBoss } from 'pg-boss';
+import type { Job, JobResult, JobWithMetadata, PgBoss } from 'pg-boss';
+import type { AppConfig } from '../config/config.js';
+import { InjectConfig } from '../config/config.module.js';
 import { QUEUE } from '../queue/queue.module.js';
 import { APP_SCHEDULES, type QueueDefinition } from '../queue/queues.js';
+import { TerminalJobError } from '../queue/terminal-job-error.js';
 
 /**
- * The code behind one queue: receives one job at a time; throwing fails the attempt. A job that
- * runs longer than its queue's `expireInSeconds` is failed and retried while this call may still
- * be running: long work checks `job.signal` (aborted at that moment) and stops. Every handler must
- * be idempotent — a retry, or a job that outlived the worker's shutdown, runs it again.
+ * The code behind one queue: receives one job at a time; throwing fails the attempt (a
+ * TerminalJobError fails the job for good and dead-letters it). A job that runs longer than its
+ * queue's `expireInSeconds` is failed and retried while this call may still be running: long work
+ * checks `job.signal` (aborted at that moment) and stops. Every handler must be idempotent — a
+ * retry, or a job that outlived the worker's shutdown, runs it again.
  */
 export interface JobHandler<TData extends object = object> {
   queue: QueueDefinition<TData>;
@@ -29,11 +33,15 @@ export function jobHandler<TData extends object>(
 export const JOB_HANDLERS = Symbol('JOB_HANDLERS');
 export const JOB_RUNNER_OPTIONS = Symbol('JOB_RUNNER_OPTIONS');
 
-/** What `work()` gets; `includeMetadata: true` as a literal type gives the handler `JobWithMetadata`. */
+/**
+ * What `work()` gets. The literal `true`s give the handler `JobWithMetadata` and make it answer one
+ * `JobResult` per job, which is how a job goes to the dead-letter queue without its retries.
+ */
 interface JobRunnerWorkOptions {
   pollingIntervalSeconds: number;
   localConcurrency: number;
   includeMetadata: true;
+  perJobResults: true;
 }
 
 export interface JobRunnerOptions {
@@ -46,6 +54,10 @@ export interface JobRunnerOptions {
  * NestJS bootstraps global modules before the others, in their `imports` order), then the
  * recurring schedules. Logs each job's outcome with its id, queue and attempt — never its data,
  * which may hold personal information.
+ *
+ * In a release check (`AMIN_RELEASE_CHECK=1`, the candidate worker of `deploy.sh`) it does
+ * neither: the running release keeps doing the work and keeps its schedules, and the candidate
+ * only proves that it starts, reaches the database and starts its queue.
  */
 @Injectable()
 export class JobRunner implements OnApplicationBootstrap {
@@ -53,10 +65,18 @@ export class JobRunner implements OnApplicationBootstrap {
     @Inject(QUEUE) private readonly boss: PgBoss,
     @Inject(JOB_HANDLERS) private readonly handlers: readonly JobHandler[],
     @Inject(JOB_RUNNER_OPTIONS) private readonly options: JobRunnerOptions,
+    @InjectConfig() private readonly config: AppConfig,
     @InjectPinoLogger(JobRunner.name) private readonly logger: PinoLogger,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
+    if (this.config.AMIN_RELEASE_CHECK) {
+      this.logger.info(
+        { queues: this.handlers.map((handler) => handler.queue.name) },
+        'release check: no jobs taken and no schedules written',
+      );
+      return;
+    }
     for (const handler of this.handlers) {
       await this.boss.work<object, void, JobRunnerWorkOptions>(
         handler.queue.name,
@@ -65,9 +85,12 @@ export class JobRunner implements OnApplicationBootstrap {
           localConcurrency: 1,
           // The job's own retry limit (copied when it was sent), not the registry's current one.
           includeMetadata: true,
+          perJobResults: true,
         },
         async (jobs: JobWithMetadata[]) => {
-          for (const job of jobs) await this.run(handler, job);
+          const results: JobResult[] = [];
+          for (const job of jobs) results.push(await this.run(handler, job));
+          return results;
         },
       );
     }
@@ -83,7 +106,11 @@ export class JobRunner implements OnApplicationBootstrap {
     this.logger.info({ schedules: APP_SCHEDULES.map((s) => s.queue) }, 'schedules ensured');
   }
 
-  private async run(handler: JobHandler, job: JobWithMetadata): Promise<void> {
+  /**
+   * Runs one job and says how it ended: completed, or (TerminalJobError) dead-lettered at once.
+   * Any other error is thrown on, and pg-boss fails the attempt and retries it while it can.
+   */
+  private async run(handler: JobHandler, job: JobWithMetadata): Promise<JobResult> {
     const started = performance.now();
     // How many times pg-boss will run this job at most: the first run plus the retries.
     const attempts = job.retryLimit + 1;
@@ -92,10 +119,21 @@ export class JobRunner implements OnApplicationBootstrap {
     try {
       await handler.handle(job);
       this.logger.info({ ...fields, ms: Math.round(performance.now() - started) }, 'job completed');
+      return { id: job.id, status: 'completed' };
     } catch (error) {
+      const ms = Math.round(performance.now() - started);
+      if (error instanceof TerminalJobError) {
+        // Nothing will retry it: it is an error, and it waits in the dead-letter queue.
+        this.logger.error({ ...fields, err: error.reason, ms, terminal: true }, 'job failed');
+        return {
+          id: job.id,
+          status: 'deadletter',
+          output: { name: error.reason.name, message: error.message },
+        };
+      }
       // The last attempt is an error: nothing will retry this job on its own (it goes to the
       // dead-letter queue). Earlier attempts are warnings: pg-boss retries them.
-      const line = { ...fields, err: error, ms: Math.round(performance.now() - started) };
+      const line = { ...fields, err: error, ms };
       if (attempt >= attempts) this.logger.error(line, 'job failed');
       else this.logger.warn(line, 'job failed');
       throw error;

@@ -11,6 +11,8 @@ import { sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { fromDrizzle, type JobOptions, type PgBoss } from 'pg-boss';
+import type { AppConfig } from '../config/config.js';
+import { APP_CONFIG } from '../config/config.module.js';
 import type { Tx } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
 import { createBoss, type QueueRole } from './pg-boss.js';
@@ -121,8 +123,9 @@ export class QueueModule {
         { provide: QUEUE_ROLE, useValue: role },
         {
           provide: QUEUE,
-          inject: [DATABASE_POOL],
-          useFactory: (pool: pg.Pool): PgBoss => createBoss({ pool, role }),
+          inject: [DATABASE_POOL, APP_CONFIG],
+          useFactory: (pool: pg.Pool, config: AppConfig): PgBoss =>
+            createBoss({ pool, role, releaseCheck: config.AMIN_RELEASE_CHECK }),
         },
         QueueService,
         QueueLifecycle,

@@ -1,0 +1,43 @@
+{
+  "SearchTour_TOWNS": [
+    {
+      "id": "14",
+      "name": "Abu-Dhabi",
+      "nameAlt": "Абу Даби",
+      "region": "Abu-Dhabi",
+      "regionAlt": "Абу Даби",
+      "regionKey": "14",
+      "districts": [
+        { "districtKey": "7", "districtName": "ЦАО", "districtSelected": "0" },
+        { "districtKey": "8", "districtName": "ЦАО", "districtSelected": "0" }
+      ]
+    },
+    {
+      "id": "5",
+      "name": "Antalya",
+      "nameAlt": "Анталия",
+      "region": "Antalya",
+      "regionAlt": "Анталия",
+      "regionKey": "6",
+      "districts": []
+    },
+    {
+      "id": "4302",
+      "name": "Belek",
+      "nameAlt": "Белек",
+      "region": "Antalya",
+      "regionAlt": "Анталия",
+      "regionKey": "6",
+      "districts": []
+    },
+    {
+      "id": "6",
+      "name": "Kemer",
+      "nameAlt": "Кемер",
+      "region": "Kemer",
+      "regionAlt": "Кемер",
+      "regionKey": "7",
+      "districts": []
+    }
+  ]
+}

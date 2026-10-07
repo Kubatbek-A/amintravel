@@ -50,6 +50,11 @@ export type SamoParams = Readonly<Record<string, string | number>>;
 export interface SamoCallOptions {
   /** Cancels the call; a cancelled call rejects with this signal's reason. */
   signal?: AbortSignal;
+  /**
+   * Time for this call instead of the transport's: a method known to answer slowly (a whole
+   * directory of hotels, no paging) gets more. The wait for a free slot still counts.
+   */
+  timeoutMs?: number;
 }
 
 /**
@@ -112,7 +117,8 @@ export class SamoTransport {
   ): Promise<z.output<S>> {
     const started = performance.now();
     // Started before the wait for a slot: waiting counts against the time limit.
-    const deadline = AbortSignal.timeout(this.#timeoutMs);
+    const timeoutMs = options.timeoutMs ?? this.#timeoutMs;
+    const deadline = AbortSignal.timeout(timeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
     const fields = () => ({
       supplier: this.supplierCode,
@@ -134,7 +140,11 @@ export class SamoTransport {
         this.#logger.debug({ ...fields(), outcome: 'cancelled' }, 'supplier request cancelled');
         throw options.signal.reason;
       }
-      const failure = this.#toSupplierError(action, error, deadline.aborted);
+      const failure = this.#toSupplierError(
+        action,
+        error,
+        deadline.aborted ? timeoutMs : undefined,
+      );
       this.#logger.warn(
         {
           ...fields(),
@@ -298,12 +308,17 @@ export class SamoTransport {
     });
   }
 
-  #toSupplierError(action: string, error: unknown, timedOut: boolean): SupplierError {
+  /** `timedOutAfterMs`: the call's time limit, when it ran out. */
+  #toSupplierError(
+    action: string,
+    error: unknown,
+    timedOutAfterMs: number | undefined,
+  ): SupplierError {
     if (error instanceof SupplierError) return error;
-    if (timedOut) {
+    if (timedOutAfterMs !== undefined) {
       return this.#fail(action, {
         code: 'timeout',
-        detail: `no complete answer within ${this.#timeoutMs} ms`,
+        detail: `no complete answer within ${timedOutAfterMs} ms`,
       });
     }
     if (!isFetchFailure(error)) {

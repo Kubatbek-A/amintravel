@@ -19,8 +19,8 @@
 #   5. runs the migrations with the new image;
 #   6. starts the new web and worker next to the running ones, under the same runtime as the stack
 #      (read-only, no capabilities), and waits until both are healthy — a release that cannot start
-#      or exits is refused here at once: its files are put back, the running release keeps serving
-#      and its worker restarts to write back its own schedules;
+#      or exits is refused here at once: its files are put back and the running release keeps
+#      serving (the candidate's worker took no jobs and wrote no schedules: AMIN_RELEASE_CHECK);
 #   7. switches web and worker to the new image and waits for their health checks; if that fails,
 #      switches back to the previous image and files;
 #   8. records the images (and the Caddyfile's hash) in .env, recreates Caddy when its
@@ -194,7 +194,8 @@ printf 'DATABASE_URL=postgres://amin:%s@db:5432/amin\n' "$POSTGRES_PASSWORD" >"$
 remove_candidates
 # The stack's own runtime (compose.yaml, x-app): a release that cannot run under it is refused here,
 # not rolled back after the switch. AMIN_RELEASE_CHECK=1: the candidate knows it is a pre-switch
-# check (stage 2 can use it for a worker that takes no jobs).
+# check; its worker starts the queue but takes no jobs and writes no schedules, so the running
+# release keeps doing the work meanwhile.
 # The supplier variables are passed by name only (`-e NAME`): docker takes each value from this
 # script's environment (.env above) and leaves out one that is not set, so no token is written to a
 # file or shown on a command line.
@@ -225,10 +226,6 @@ refuse_candidates() { # refuse_candidates REASON: the new release is not taken; 
   done
   remove_candidates
   restore_files
-  if [ -n "$PREVIOUS_IMAGE" ]; then
-    # The candidate worker wrote its schedules at start; the running worker writes its own back.
-    compose "$PREVIOUS_IMAGE" restart worker >/dev/null 2>&1 || true
-  fi
   refuse "$1"
 }
 deadline=$((SECONDS + CANDIDATE_TIMEOUT))
