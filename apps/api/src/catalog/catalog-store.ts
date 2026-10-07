@@ -261,7 +261,8 @@ export class CatalogStore {
    * The end of a complete sync, in one short transaction: every row of the supplier the sync did
    * not see is switched off (never deleted) — except a shrink too sharp to trust (`holdAll`; a
    * country losing more than `CATALOG_SHRINK_*` of its resorts or hotels; a departure city losing
-   * more than half of its routes) — and the supplier
+   * more than half of its routes, which keeps the countries only it sells, with their resorts and
+   * hotels: no active route points at an inactive country) — and the supplier
    * records the success, what the sync saw and what it held back. Only called after every
    * directory was read and written.
    */
@@ -347,10 +348,8 @@ export class CatalogStore {
           supplierDepartures,
           notSeen(supplierDepartures, seen.departures),
         );
-        deactivated.countries = await off(
-          supplierCountries,
-          notSeen(supplierCountries, seen.countries),
-        );
+        // Routes before countries: a departure city whose routes are held keeps them, and so the
+        // countries only it sells stay active too, with their resorts and hotels.
         deactivated.routes = await offGrouped({
           table: supplierRoutes,
           group: 'departure_external_id',
@@ -360,10 +359,23 @@ export class CatalogStore {
           tooMany: (lost, active) => sql`${lost} * 2 > ${active}`,
           held: heldRoutes,
         });
+        // Countries not seen but still on an active route: those of the held departure cities
+        // (every other unseen route was just switched off). Their directories were not asked for
+        // this time, so nothing about their resorts and hotels is known either.
+        const kept = (
+          await tx.execute<{ id: string }>(
+            sql`SELECT DISTINCT country_external_id AS id FROM ${supplierRoutes} WHERE supplier_id = ${supplierId} AND active AND NOT (country_external_id = ANY(${toArray(seen.countries)}::text[]))`,
+          )
+        ).rows.map((row) => row.id);
+        deactivated.countries = await off(
+          supplierCountries,
+          notSeen(supplierCountries, [...seen.countries, ...kept]),
+        );
+        const notKept = sql`NOT (t.country_external_id = ANY(${toArray(kept)}::text[]))`;
         deactivated.resorts = await offGrouped({
           table: supplierResorts,
           group: 'country_external_id',
-          unseen: unseenIn(seen.resorts),
+          unseen: sql`${unseenIn(seen.resorts)} AND ${notKept}`,
           listed: seen.countries,
           heldBefore: input.heldBefore.countries,
           tooMany: countryShrink,
@@ -373,7 +385,7 @@ export class CatalogStore {
         deactivated.hotels = await offGrouped({
           table: supplierHotels,
           group: 'country_external_id',
-          unseen: unseenIn(seen.hotels),
+          unseen: sql`${unseenIn(seen.hotels)} AND ${notKept}`,
           listed: seen.countries,
           heldBefore: input.heldBefore.countries,
           tooMany: countryShrink,

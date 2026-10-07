@@ -17,7 +17,7 @@ import { SamoAdapter } from '../src/suppliers/samo/samo-adapter.js';
 import { SamoTransport, type SupplierLogger } from '../src/suppliers/samo/samo-transport.js';
 import { SupplierError } from '../src/suppliers/supplier-error.js';
 import type { TravelSupplier } from '../src/suppliers/travel-supplier.js';
-import { FakeSamoServer } from './support/fake-samo-server.js';
+import { type FakeSamoResponder, FakeSamoServer } from './support/fake-samo-server.js';
 import {
   countryIdOf,
   hotelIdOf,
@@ -140,6 +140,16 @@ describe('CatalogSync', () => {
       all.push(...result.rows.map((row) => `${table} ${row.id} ${row.xmin}`));
     }
     return all;
+  }
+
+  /** Active routes of the supplier whose country is not active: there must never be one. */
+  async function routesToInactiveCountries(): Promise<number> {
+    const [row] = (
+      await db.execute<{ count: string }>(
+        sql`SELECT count(*) AS count FROM supplier_routes r JOIN supplier_countries c ON c.supplier_id = r.supplier_id AND c.external_id = r.country_external_id WHERE r.supplier_id = ${supplier.id} AND r.active AND NOT c.active`,
+      )
+    ).rows;
+    return Number(row!.count);
   }
 
   const supplierRow = async () =>
@@ -340,6 +350,54 @@ describe('CatalogSync', () => {
 
     expect(taken.held).toEqual(NOTHING_HELD);
     expect(await rowCounts()).toMatchObject({ supplier_routes: [6, 3] });
+  });
+
+  it('keeps the countries only a held departure city sells, with their resorts and hotels', async () => {
+    const shape = { ...SHAPE, countries: 4, hotelsPerCountry: 30 };
+    const replies = serveSyntheticCatalog(fake, shape);
+    // City 1 sells countries 100..102, city 2 sells 100..103: country 103 only from city 2.
+    const states = (cityTwo: FakeSamoResponder) =>
+      fake.reply('SearchTour_STATES', (params) => {
+        const all = replies['SearchTour_STATES']!(params) as {
+          json: { SearchTour_STATES: unknown[] };
+        };
+        return params['TOWNFROMINC'] === '1'
+          ? { json: { SearchTour_STATES: all.json.SearchTour_STATES.slice(0, 3) } }
+          : cityTwo(params);
+      });
+    states((params) => replies['SearchTour_STATES']!(params));
+    await sync.sync(supplier, adapter);
+    expect(await rowCounts()).toMatchObject({
+      supplier_countries: [4, 4],
+      supplier_routes: [7, 7],
+      supplier_resorts: [16, 16],
+      supplier_hotels: [120, 120],
+    });
+    // City 2 is still listed, but its countries answer "nothing found".
+    states(() => ({ samoError: 2, message: 'no data' }));
+
+    const held = await sync.sync(supplier, adapter);
+
+    expect(held.held).toEqual({ ...NOTHING_HELD, departures: ['2'], routes: 4 });
+    expect(held.deactivated).toMatchObject({ countries: 0, routes: 0, resorts: 0, hotels: 0 });
+    expect(await rowCounts()).toMatchObject({
+      supplier_countries: [4, 4],
+      supplier_routes: [7, 7],
+      supplier_resorts: [16, 16],
+      supplier_hotels: [120, 120],
+    });
+    expect(await routesToInactiveCountries()).toBe(0);
+
+    const taken = await sync.sync(supplier, adapter);
+
+    expect(taken.held).toEqual(NOTHING_HELD);
+    expect(await rowCounts()).toMatchObject({
+      supplier_countries: [4, 3],
+      supplier_routes: [7, 3],
+      supplier_resorts: [16, 12],
+      supplier_hotels: [120, 90],
+    });
+    expect(await routesToInactiveCountries()).toBe(0);
   });
 
   it('holds back the whole catalog once when the countries fall by more than half', async () => {
