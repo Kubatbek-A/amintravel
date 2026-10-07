@@ -68,10 +68,11 @@ export interface SamoCallOptions {
   /** Cancels the call; a cancelled call rejects with this signal's reason. */
   signal?: AbortSignal;
   /**
-   * Time for this call instead of the transport's: a method known to answer slowly (a whole
-   * directory of hotels, no paging) gets more. The wait for a free slot still counts.
+   * The least time for this call: a method known to answer slowly (a whole directory of hotels,
+   * no paging) gets this much, or the transport's time when that is longer. The wait for a free
+   * slot still counts.
    */
-  timeoutMs?: number;
+  minTimeoutMs?: number;
 }
 
 /**
@@ -139,7 +140,7 @@ export class SamoTransport {
     });
     try {
       const limits = await untilAborted(Promise.resolve(this.#limits()), options.signal);
-      timeoutMs = options.timeoutMs ?? limits.timeoutMs;
+      timeoutMs = Math.max(options.minTimeoutMs ?? 0, limits.timeoutMs);
       // Started before the wait for a slot: waiting counts against the time limit.
       deadline = AbortSignal.timeout(timeoutMs);
       const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;

@@ -499,6 +499,20 @@ describe('SamoTransport against the fake SAMO server', () => {
     expect(logger.lines[0]).toMatchObject({ level: 'warn', fields: { code: 'timeout' } });
   });
 
+  it('gives a call the longer of its own least time and the time limit', async () => {
+    fake.reply('SearchTour_TOWNFROMS', { delayMs: 300 });
+
+    // The least time of the call is longer: it applies.
+    const slow = transport({ timeoutMs: 100 });
+    await slow.call('SearchTour_TOWNFROMS', z.unknown(), {}, { minTimeoutMs: 2_000 });
+
+    // The time limit is longer: the call's least time does not cut it short.
+    const patient = transport({ timeoutMs: 2_000 });
+    await patient.call('SearchTour_TOWNFROMS', z.unknown(), {}, { minTimeoutMs: 100 });
+
+    expect(fake.requests).toHaveLength(2);
+  });
+
   it('refuses an answer whose declared length is over the cap without reading it', async () => {
     // 64 pieces 50 ms apart: the whole body takes over 3 s to send. The cap (60 KiB) sits just
     // under the body, so a client that counted streamed bytes would pass it only at the 61st
