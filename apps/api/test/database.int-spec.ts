@@ -35,6 +35,12 @@ describe('database module', () => {
       'login_attempts',
       'manager_sessions',
       'managers',
+      'supplier_countries',
+      'supplier_departures',
+      'supplier_hotels',
+      'supplier_meals',
+      'supplier_resorts',
+      'supplier_routes',
       'suppliers',
     ]);
   });

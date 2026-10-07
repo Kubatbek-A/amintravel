@@ -79,7 +79,7 @@ describe('suppliers table', () => {
     ]);
   });
 
-  it('has no column for an address, a token or capabilities', async () => {
+  it('has no column for an address, a token or capabilities; only the sync state besides', async () => {
     const columns = await pool.query<{ column_name: string }>(
       "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'suppliers' ORDER BY ordinal_position",
     );
@@ -94,6 +94,11 @@ describe('suppliers table', () => {
       'commission_percent',
       'created_at',
       'updated_at',
+      'last_sync_at',
+      'last_sync_attempt_at',
+      'last_sync_outcome',
+      'last_sync_error',
+      'last_sync_counts',
     ]);
   });
 

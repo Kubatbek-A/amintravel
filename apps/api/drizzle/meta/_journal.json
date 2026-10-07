@@ -43,6 +43,20 @@
       "when": 1791359573924,
       "tag": "0005_suppliers_seed",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1791391936367,
+      "tag": "0006_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1791391944286,
+      "tag": "0007_catalog_triggers",
+      "breakpoints": true
     }
   ]
 }

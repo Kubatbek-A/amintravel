@@ -2,7 +2,9 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  doublePrecision,
   index,
+  jsonb,
   numeric,
   pgTable,
   smallint,
@@ -101,6 +103,57 @@ export const loginAttempts = pgTable(
   ],
 );
 
+/**
+ * How the last catalog sync of a supplier ended (`suppliers.last_sync_outcome`): `ok`, a supplier
+ * error code (`SUPPLIER_ERROR_CODES`, suppliers/supplier-error.ts), `internal` (a failure on our
+ * side: the database, a bug) or `interrupted` (the job was stopped: worker shutdown, expiry). Kept
+ * here as plain strings, so the schema does not depend on the supplier code; a test checks that the
+ * two lists agree.
+ */
+export const CATALOG_SYNC_OUTCOMES = [
+  'ok',
+  'auth',
+  'timeout',
+  'bad_request',
+  'narrow_range',
+  'no_results',
+  'unavailable',
+  'unknown',
+  'internal',
+  'interrupted',
+] as const;
+export type CatalogSyncOutcome = (typeof CATALOG_SYNC_OUTCOMES)[number];
+
+/** Rows of each kind of a supplier's catalog. */
+export interface CatalogCounts {
+  departures: number;
+  countries: number;
+  routes: number;
+  resorts: number;
+  meals: number;
+  hotels: number;
+}
+
+/** What the last successful sync saw (`suppliers.last_sync_counts`). */
+export interface CatalogSyncSummary extends CatalogCounts {
+  /** Rows of the supplier's answers that could not be read and were left out. */
+  skipped: { resorts: number; meals: number; hotels: number };
+  /**
+   * Rows the supplier no longer listed but that stayed active: a shrink too sharp to trust at
+   * once. `all` — the whole catalog (departure cities or countries fell by more than half);
+   * `countries` — the countries whose resorts or hotels were kept; `departures` — the departure
+   * cities whose routes were kept. The next sync that sees the same takes it as real.
+   */
+  held: {
+    all: boolean;
+    countries: string[];
+    departures: string[];
+    routes: number;
+    resorts: number;
+    hotels: number;
+  };
+}
+
 /** Adapters the code has. A new one is new code plus a migration that widens the CHECK below. */
 export const SUPPLIER_ADAPTERS = ['samo'] as const;
 export type SupplierAdapter = (typeof SUPPLIER_ADAPTERS)[number];
@@ -129,11 +182,220 @@ export const suppliers = pgTable(
     commissionPercent: numeric('commission_percent', { precision: 5, scale: 2 }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
+    // The state of the catalog sync, for the «Поставщики» section (part 5). All empty until the
+    // first sync.
+    /** When the last successful sync finished: the catalog is as of this moment. */
+    lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+    /** When the last sync, successful or not, started. */
+    lastSyncAttemptAt: timestamp('last_sync_attempt_at', { withTimezone: true }),
+    lastSyncOutcome: text('last_sync_outcome', { enum: CATALOG_SYNC_OUTCOMES }),
+    /**
+     * The failure of the last sync in a sentence, without the token or the request; on `ok`, what
+     * it held back (see `CatalogSyncSummary.held`), or empty.
+     */
+    lastSyncError: text('last_sync_error'),
+    /** What the last successful sync saw; a failed sync leaves it as it was. */
+    lastSyncCounts: jsonb('last_sync_counts').$type<CatalogSyncSummary>(),
   },
   (t) => [
     check('suppliers_adapter_check', sql`${t.adapter} in ('samo')`),
     check('suppliers_env_index_check', sql`${t.envIndex} between 1 and 9`),
     check('suppliers_commission_percent_check', sql`${t.commissionPercent} between 0 and 100`),
+    check(
+      'suppliers_last_sync_outcome_check',
+      sql`${t.lastSyncOutcome} in ('ok', 'auth', 'timeout', 'bad_request', 'narrow_range', 'no_results', 'unavailable', 'unknown', 'internal', 'interrupted')`,
+    ),
+  ],
+);
+
+/*
+ * The catalog: each supplier's own departure cities, countries, routes, resorts, meal groups and
+ * hotels, as its API numbers them (spec, section 4). A row is keyed by the supplier and the
+ * supplier's id (`external_id`, text: SAMO's ids are numbers, another API's need not be). The
+ * catalog sync (worker, `catalog.sync`) writes it; search and the admin panel read it.
+ *
+ * Rows are never deleted: a later offer or lead may refer to one. A row the supplier no longer
+ * sends is switched off (`active = false`) by the first complete sync that does not see it, and
+ * switched back on if it comes back. Which rows a sync saw is kept in the sync's memory (ids only),
+ * not in a column: a "seen in sync N" column would rewrite every row on every sync, and an
+ * unchanged catalog is meant to cost no writes at all.
+ *
+ * `name` is what we show (Russian where the supplier has it), `latin_name` the Latin spelling when
+ * the supplier sends one besides (SAMO `name` next to `nameAlt`; reference, question 18).
+ */
+const catalogSupplierId = () =>
+  uuid('supplier_id')
+    .notNull()
+    .references(() => suppliers.id, { onDelete: 'cascade' });
+const catalogActive = () => boolean('active').notNull().default(true);
+
+export const supplierDepartures = pgTable(
+  'supplier_departures',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    supplierId: catalogSupplierId(),
+    /** SAMO `TOWNFROMINC`. */
+    externalId: text('external_id').notNull(),
+    name: text('name').notNull(),
+    latinName: text('latin_name'),
+    active: catalogActive(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  // Also the index of "the departures of a supplier": its leading column is supplier_id.
+  (t) => [
+    uniqueIndex('supplier_departures_supplier_id_external_id_key').on(t.supplierId, t.externalId),
+  ],
+);
+
+export const supplierCountries = pgTable(
+  'supplier_countries',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    supplierId: catalogSupplierId(),
+    /** SAMO `STATEINC`. */
+    externalId: text('external_id').notNull(),
+    name: text('name').notNull(),
+    latinName: text('latin_name'),
+    active: catalogActive(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('supplier_countries_supplier_id_external_id_key').on(t.supplierId, t.externalId),
+  ],
+);
+
+/** Which countries a supplier sells from which departure city (SAMO: STATES of a TOWNFROMINC). */
+export const supplierRoutes = pgTable(
+  'supplier_routes',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    supplierId: catalogSupplierId(),
+    departureExternalId: text('departure_external_id').notNull(),
+    countryExternalId: text('country_external_id').notNull(),
+    active: catalogActive(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    // Also the index of "the countries from a departure city".
+    uniqueIndex('supplier_routes_supplier_id_departure_country_key').on(
+      t.supplierId,
+      t.departureExternalId,
+      t.countryExternalId,
+    ),
+    // "Which departure cities sell this country": search picks suppliers by it (part 4).
+    index('supplier_routes_supplier_id_country_idx')
+      .on(t.supplierId, t.countryExternalId)
+      .where(sql`${t.active}`),
+  ],
+);
+
+export const supplierResorts = pgTable(
+  'supplier_resorts',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    supplierId: catalogSupplierId(),
+    /** SAMO town id, the search filter `TOWNS`. */
+    externalId: text('external_id').notNull(),
+    countryExternalId: text('country_external_id').notNull(),
+    name: text('name').notNull(),
+    latinName: text('latin_name'),
+    active: catalogActive(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('supplier_resorts_supplier_id_external_id_key').on(t.supplierId, t.externalId),
+    // The resorts of a country, for the search form and the AI (parts 4 and 5).
+    index('supplier_resorts_supplier_id_country_idx')
+      .on(t.supplierId, t.countryExternalId)
+      .where(sql`${t.active}`),
+  ],
+);
+
+/**
+ * Meal groups (`AI`, `BB`, …): SAMO `SearchTour_MEALS` gives the groups, whose ids are what the
+ * search filter `MEALS` takes; a price names its meal by another id (`mealKey`).
+ */
+export const supplierMeals = pgTable(
+  'supplier_meals',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    supplierId: catalogSupplierId(),
+    externalId: text('external_id').notNull(),
+    name: text('name').notNull(),
+    latinName: text('latin_name'),
+    active: catalogActive(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('supplier_meals_supplier_id_external_id_key').on(t.supplierId, t.externalId)],
+);
+
+/**
+ * Hotels, from SAMO `SearchTour_HOTELS`: what search and the AI need to name, place and filter a
+ * hotel. Its description, photos and attributes come later, with hotel details.
+ */
+export const supplierHotels = pgTable(
+  'supplier_hotels',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    supplierId: catalogSupplierId(),
+    /** SAMO hotel id: the search filter `HOTELS` and `hotelKey` of a price. */
+    externalId: text('external_id').notNull(),
+    /** The country it was listed under: "the hotels of a country" without a join over resorts. */
+    countryExternalId: text('country_external_id').notNull(),
+    /** SAMO `townKey`. */
+    resortExternalId: text('resort_external_id').notNull(),
+    name: text('name').notNull(),
+    latinName: text('latin_name'),
+    /** The category as the supplier writes it (`*****`, `HV-1`, `3+`); empty when it has none. */
+    stars: text('stars'),
+    /** SAMO `starKey`: the id of that category. */
+    starKey: text('star_key'),
+    /**
+     * SAMO `starGroupList`: the category groups the hotel belongs to, whose ids are what the
+     * search filter `STARS` takes (part 4 filters by stars with them).
+     */
+    starGroupKeys: text('star_group_keys')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /** Both or neither: a hotel on the map (the AI's "near the sea", part 4). */
+    latitude: doublePrecision('latitude'),
+    longitude: doublePrecision('longitude'),
+    active: catalogActive(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('supplier_hotels_supplier_id_external_id_key').on(t.supplierId, t.externalId),
+    index('supplier_hotels_supplier_id_country_idx')
+      .on(t.supplierId, t.countryExternalId)
+      .where(sql`${t.active}`),
+    index('supplier_hotels_supplier_id_resort_idx')
+      .on(t.supplierId, t.resortExternalId)
+      .where(sql`${t.active}`),
+    check('supplier_hotels_latitude_check', sql`${t.latitude} between -90 and 90`),
+    check('supplier_hotels_longitude_check', sql`${t.longitude} between -180 and 180`),
+    check(
+      'supplier_hotels_coordinates_check',
+      sql`(${t.latitude} is null) = (${t.longitude} is null)`,
+    ),
   ],
 );
 
@@ -143,3 +405,9 @@ export type ManagerSession = typeof managerSessions.$inferSelect;
 export type NewManagerSession = typeof managerSessions.$inferInsert;
 export type LoginAttempt = typeof loginAttempts.$inferSelect;
 export type Supplier = typeof suppliers.$inferSelect;
+export type SupplierDepartureRow = typeof supplierDepartures.$inferSelect;
+export type SupplierCountryRow = typeof supplierCountries.$inferSelect;
+export type SupplierRouteRow = typeof supplierRoutes.$inferSelect;
+export type SupplierResortRow = typeof supplierResorts.$inferSelect;
+export type SupplierMealRow = typeof supplierMeals.$inferSelect;
+export type SupplierHotelRow = typeof supplierHotels.$inferSelect;
