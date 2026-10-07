@@ -68,14 +68,16 @@ export function AppRoutes() {
 export interface AppProps {
   i18n: i18n;
   queryClient: QueryClient;
+  /** `test`: Mantine without transitions and portals, so tests see dialogs at once. */
+  env?: 'default' | 'test';
 }
 
 /** Providers around the routes; the router itself comes from main.tsx (or a test). */
-export function App({ i18n, queryClient }: AppProps) {
+export function App({ i18n, queryClient, env = 'default' }: AppProps) {
   return (
     <I18nextProvider i18n={i18n}>
       <QueryClientProvider client={queryClient}>
-        <MantineProvider theme={theme}>
+        <MantineProvider theme={theme} env={env}>
           <AppRoutes />
         </MantineProvider>
       </QueryClientProvider>
