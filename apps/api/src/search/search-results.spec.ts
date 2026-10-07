@@ -7,6 +7,7 @@ import {
   kgsRateOf,
   priceInBudgetCurrency,
   starsOf,
+  toCents,
   toOfferRecord,
 } from './search-results.js';
 import type { OfferRecord } from './search-store.js';
@@ -120,12 +121,78 @@ describe('the som price', () => {
   });
 });
 
+describe('som prices to the tyiyn', () => {
+  const kgs = (price: number, rate: number, currency = 'USD') =>
+    record({ price, currency }, { USD: rate, EUR: rate }).priceKgs;
+
+  it.each([
+    [1.15, 87.5, 100.63],
+    [2.05, 87.5, 179.38],
+    [1.5, 0.95, 1.43],
+    [0.01, 0.5, 0.01],
+    [0.01, 0.4999, 0],
+    [1, 1.005, 1.01],
+  ])('rounds %s × %s half up to %s', (price, rate, expected) => {
+    expect(kgs(price, rate)).toBe(expected);
+  });
+
+  it('rounds the price itself half up to the cent', () => {
+    expect(toCents(1.005)).toBe(1.01);
+    expect(toCents(1.015)).toBe(1.02);
+    expect(toCents(0.125)).toBe(0.13);
+    expect(toCents(1e-7)).toBe(0);
+    expect(toCents(9_999_999_999)).toBe(9_999_999_999);
+    expect(record({ price: 1.005 }).price).toBe(1.01);
+  });
+
+  it('converts into the currency of a budget exactly, halves up', () => {
+    // 1.15 × 87.5 / 1 = 100.625 → 100.63; 10 × 87.45 / 101.2 = 8.6413… → 8.64.
+    expect(
+      priceInBudgetCurrency(
+        { price: 1.15, currency: 'USD' },
+        { max: 1, currency: 'EUR' },
+        {
+          USD: 87.5,
+          EUR: 1,
+        },
+      ),
+    ).toBe(100.63);
+    expect(
+      priceInBudgetCurrency({ price: 10, currency: 'USD' }, { max: 1, currency: 'EUR' }, RATES),
+    ).toBe(8.64);
+  });
+
+  it('agrees with exact decimal arithmetic for thousands of prices and rates', () => {
+    // A fixed generator, so a failure repeats; a third of the rates have one decimal only, which
+    // makes halves of a tyiyn common.
+    let seed = 20_261_008;
+    const next = (below: number) => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed % below;
+    };
+    const misses: string[] = [];
+    for (let index = 0; index < 5_000; index += 1) {
+      const cents = BigInt(next(10_000_000));
+      const rateUnits =
+        index % 3 === 0 ? BigInt(next(2_000) + 1) * 1_000n : BigInt(next(2_000_000) + 1);
+      const price = Number(`${cents}e-2`);
+      const rate = Number(`${rateUnits}e-4`);
+      const expected = Number(`${(cents * rateUnits + 5_000n) / 10_000n}e-2`);
+      const actual = kgs(price, rate);
+      if (actual !== expected) misses.push(`${price} × ${rate}: ${actual}, not ${expected}`);
+    }
+
+    expect(misses).toEqual([]);
+  });
+});
+
 describe('what stays in the results', () => {
   const query = { stars: [] as number[] };
 
   it.each([
     ['an offer that can be sold', {}, true],
     ['no rooms', { hotelAvailability: 'no' as const }, false],
+    ['no seats there', { flightThere: 'no' as const }, false],
     ['no seats back', { flightBack: 'no' as const }, false],
     ['a stop-sale', { stopSale: true }, false],
   ])('keeps %s: %s', (_case, change: Partial<SupplierOffer>, kept) => {
@@ -194,6 +261,16 @@ describe('the order of the results', () => {
         record({ externalId: 'rub-40000', price: 40_000, currency: 'RUB' }),
       ]),
     ).toEqual(['usd-900', 'kzt-1', 'rub-40000', 'rub-50000']);
+  });
+
+  it('groups a currency written in any case together', () => {
+    expect(
+      sorted([
+        record({ externalId: 'rub-3', price: 3, currency: 'RUB' }),
+        record({ externalId: 'kzt-2', price: 2, currency: 'KZT' }),
+        record({ externalId: 'rub-1', price: 1, currency: ' rub' }),
+      ]),
+    ).toEqual(['kzt-2', 'rub-1', 'rub-3']);
   });
 
   it('orders equal prices by hotel, date and id, so the order does not depend on who answered first', () => {

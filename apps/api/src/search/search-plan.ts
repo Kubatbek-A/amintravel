@@ -75,13 +75,16 @@ export function queryHash(query: SearchQuery): string {
 
 /** The date of `now` in `timeZone`, ISO `YYYY-MM-DD`. */
 export function dateIn(timeZone: string, now: Date): string {
-  // `en-CA` writes a date as YYYY-MM-DD.
-  return new Intl.DateTimeFormat('en-CA', {
+  // Built from the parts, so the date does not depend on how a locale writes it.
+  const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).format(now);
+  }).formatToParts(now);
+  const part = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((one) => one.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
 /** The ISO date `days` after `date`. */

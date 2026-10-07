@@ -14,8 +14,64 @@ import type { OfferRecord } from './search-store.js';
  * first. Pure functions.
  */
 
-/** A price to the cent, the precision the offers table keeps. */
-export const toCents = (value: number): number => Math.round(value * 100) / 100;
+/*
+ * Money is counted in whole cents (tyiyn) with integers, never with floating arithmetic: a number
+ * is read from its shortest decimal form (`String`) as digits and a power of ten, products and
+ * quotients are exact BigInt values, and the result is rounded to the cent half up — as Postgres
+ * `round(numeric, 2)` does — so 1.15 USD at 87.5 is 100.63 som, not the 100.62 of a float.
+ */
+
+/** A finite number exactly as its shortest decimal form writes it: `units / 10^scale`. */
+function decimalOf(value: number): { units: bigint; scale: number } {
+  if (!Number.isFinite(value)) throw new RangeError(`not a finite number: ${value}`);
+  const [mantissa = '0', exponent = '0'] = String(value).toLowerCase().split('e');
+  const negative = mantissa.startsWith('-');
+  const [whole = '0', fraction = ''] = mantissa.replace('-', '').split('.');
+  let units = BigInt(whole + fraction);
+  let scale = fraction.length - Number(exponent);
+  if (scale < 0) {
+    units *= 10n ** BigInt(-scale);
+    scale = 0;
+  }
+  return { units: negative ? -units : units, scale };
+}
+
+/** `numerator / denominator` (denominator above zero) to a whole number, halves away from zero. */
+function divideHalfUp(numerator: bigint, denominator: bigint): bigint {
+  const magnitude = numerator < 0n ? -numerator : numerator;
+  const quotient = (2n * magnitude + denominator) / (2n * denominator);
+  return numerator < 0n ? -quotient : quotient;
+}
+
+/** A number in whole cents, rounded half up. */
+function centsOf(value: number): bigint {
+  const { units, scale } = decimalOf(value);
+  return divideHalfUp(units * 100n, 10n ** BigInt(scale));
+}
+
+/** Whole cents as a number of two decimals at most (parsing the decimal text rounds correctly). */
+const fromCents = (cents: bigint): number => Number(`${cents}e-2`);
+
+/** A price to the cent, the precision the offers table keeps; halves of a cent round up. */
+export const toCents = (value: number): number => fromCents(centsOf(value));
+
+/** `price × rate` to the cent, exactly, halves up. */
+function multiplyToCents(price: number, rate: number): number {
+  const { units, scale } = decimalOf(rate);
+  return fromCents(divideHalfUp(centsOf(price) * units, 10n ** BigInt(scale)));
+}
+
+/** `price × rate ÷ divisor` to the cent, exactly, halves up; `divisor` is above zero. */
+function convertToCents(price: number, rate: number, divisor: number): number {
+  const by = decimalOf(rate);
+  const over = decimalOf(divisor);
+  return fromCents(
+    divideHalfUp(
+      centsOf(price) * by.units * 10n ** BigInt(over.scale),
+      over.units * 10n ** BigInt(by.scale),
+    ),
+  );
+}
 
 /**
  * Stars of a category as a supplier writes it: `*****` — 5, `4*`, `4 *`, `4+`, `4` — 4; anything
@@ -28,6 +84,9 @@ export function starsOf(category: string | undefined): number | null {
   return digit === undefined ? null : Number(digit);
 }
 
+/** The code of a currency as a supplier may write it: without spaces around, upper case. */
+const currencyCode = (currency: string): string => currency.trim().toUpperCase();
+
 const isKgsRateCurrency = (code: string): code is KgsRateCurrency =>
   (KGS_RATE_CURRENCIES as readonly string[]).includes(code);
 
@@ -36,7 +95,7 @@ const isKgsRateCurrency = (code: string): code is KgsRateCurrency =>
  * one; undefined otherwise. The supplier's name of the currency is compared without case.
  */
 export function kgsRateOf(currency: string, rates: KgsRates): number | undefined {
-  const code = currency.trim().toUpperCase();
+  const code = currencyCode(currency);
   if (code === 'KGS') return 1;
   return isKgsRateCurrency(code) ? rates[code] : undefined;
 }
@@ -72,7 +131,9 @@ export function toOfferRecord(
     childrenAges: [...query.childrenAges],
     price,
     currency: offer.currency,
-    priceKgs: rate === undefined ? null : toCents(price * rate),
+    // Fits `numeric(16, 2)` only while prices and rates are bounded: SAMO_MAX_PRICE (samo-prices.ts)
+    // times KGS_RATE_MAX (settings) stays under 10^14. A supplier without such a cap needs its own.
+    priceKgs: rate === undefined ? null : multiplyToCents(price, rate),
     fxRate: rate ?? null,
     hotelAvailability: offer.hotelAvailability,
     flightThere: offer.flightThere,
@@ -92,11 +153,11 @@ export function priceInBudgetCurrency(
   budget: Budget,
   rates: KgsRates,
 ): number | undefined {
-  if (offer.currency.trim().toUpperCase() === budget.currency) return offer.price;
+  if (currencyCode(offer.currency) === budget.currency) return offer.price;
   const offerRate = kgsRateOf(offer.currency, rates);
   const budgetRate = kgsRateOf(budget.currency, rates);
-  if (offerRate === undefined || budgetRate === undefined) return undefined;
-  return toCents((offer.price * offerRate) / budgetRate);
+  if (offerRate === undefined || budgetRate === undefined || !(budgetRate > 0)) return undefined;
+  return convertToCents(offer.price, offerRate, budgetRate);
 }
 
 /**
@@ -130,8 +191,9 @@ export function compareOffers(one: OfferRecord, other: OfferRecord): number {
   const otherKgs = other.priceKgs ?? null;
   if (oneKgs !== null && otherKgs !== null && oneKgs !== otherKgs) return oneKgs - otherKgs;
   if ((oneKgs === null) !== (otherKgs === null)) return oneKgs === null ? 1 : -1;
-  if (oneKgs === null && one.currency !== other.currency) {
-    return one.currency < other.currency ? -1 : 1;
+  if (oneKgs === null) {
+    const byCurrency = compareText(currencyCode(one.currency), currencyCode(other.currency));
+    if (byCurrency !== 0) return byCurrency;
   }
   if (oneKgs === null && one.price !== other.price) return one.price - other.price;
   return (
