@@ -82,7 +82,8 @@ export const MealSchema = z.object({ id: samoId, ...NAMES });
 
 /**
  * `starGroupList`: group ids (`484`, `4,14`, one number); any separator, empty pieces dropped, and
- * anything else reads as no groups.
+ * anything else reads as no groups. Deduplicated and sorted numerically, so a reordered answer
+ * does not rewrite the hotel's `star_group_keys`.
  */
 const starGroups = z
   .unknown()
@@ -91,7 +92,8 @@ const starGroups = z
     if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
       return [String(value)];
     if (typeof value !== 'string') return [];
-    return value.split(/\D+/).filter((piece) => piece !== '');
+    const pieces = value.split(/\D+/).filter((piece) => piece !== '');
+    return [...new Set(pieces)].sort((a, b) => Number(a) - Number(b));
   });
 
 /**

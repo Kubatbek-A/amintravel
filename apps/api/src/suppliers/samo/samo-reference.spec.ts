@@ -167,6 +167,7 @@ describe('a SearchTour_HOTELS row', () => {
     ['4,14', ['4', '14']],
     ['4,14,', ['4', '14']],
     [' 4; 14 ', ['4', '14']],
+    ['14,4,4', ['4', '14']],
     ['', []],
   ])('reads the category groups %j as %j', (list, keys) => {
     expect(parse(HotelSchema, { ...hotel, starGroupList: list }).starGroupList).toEqual(keys);

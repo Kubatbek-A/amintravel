@@ -173,22 +173,30 @@ describe('SamoAdapter directories of a departure city and a country', () => {
   });
 
   it.each([
-    ['listDepartures', () => adapter.listDepartures(), 'SearchTour_TOWNFROMS'],
-    ['listCountries', () => adapter.listCountries('2'), 'SearchTour_STATES'],
-  ])('%s reads "nothing found" (SAMO error 2) as an empty list', async (_name, call, action) => {
-    fake.reply(action, { samoError: 2, message: 'no data' });
+    ['listDepartures', () => adapter.listDepartures(), 'SearchTour_TOWNFROMS', 2],
+    ['listCountries', () => adapter.listCountries('2'), 'SearchTour_STATES', 2],
+    ['listDepartures', () => adapter.listDepartures(), 'SearchTour_TOWNFROMS', 5000033],
+    ['listCountries', () => adapter.listCountries('2'), 'SearchTour_STATES', 5000033],
+  ])(
+    '%s reads "nothing found" (SAMO error %i) as an empty list',
+    async (_name, call, action, samoError) => {
+      fake.reply(action, { samoError, message: 'no data' });
 
-    expect(await call()).toEqual([]);
-  });
+      expect(await call()).toEqual([]);
+    },
+  );
 
   it.each([
-    ['listResorts', () => adapter.listResorts('2', '6'), 'SearchTour_TOWNS'],
-    ['listMeals', () => adapter.listMeals('2', '6'), 'SearchTour_MEALS'],
-    ['listHotels', () => adapter.listHotels('2', '6'), 'SearchTour_HOTELS'],
+    ['listResorts', () => adapter.listResorts('2', '6'), 'SearchTour_TOWNS', 2],
+    ['listMeals', () => adapter.listMeals('2', '6'), 'SearchTour_MEALS', 2],
+    ['listHotels', () => adapter.listHotels('2', '6'), 'SearchTour_HOTELS', 2],
+    ['listResorts', () => adapter.listResorts('2', '6'), 'SearchTour_TOWNS', 5000033],
+    ['listMeals', () => adapter.listMeals('2', '6'), 'SearchTour_MEALS', 5000033],
+    ['listHotels', () => adapter.listHotels('2', '6'), 'SearchTour_HOTELS', 5000033],
   ])(
-    '%s reads "nothing found" (SAMO error 2) as an empty directory',
-    async (_name, call, action) => {
-      fake.reply(action, { samoError: 2, message: 'no data' });
+    '%s reads "nothing found" (SAMO error %i) as an empty directory',
+    async (_name, call, action, samoError) => {
+      fake.reply(action, { samoError, message: 'no data' });
 
       expect(await call()).toEqual({ items: [], skipped: 0, problems: [] });
     },
@@ -213,7 +221,7 @@ describe('SamoAdapter directories of a departure city and a country', () => {
     },
   });
 
-  it('leaves out an unreadable hotel and keeps the rest', async () => {
+  it('leaves out an unreadable hotel and keeps the rest, exactly at the threshold (1 of 15)', async () => {
     fake.reply('SearchTour_HOTELS', hotelsWithBadRows(1));
 
     const hotels = await adapter.listHotels('2', '6');
@@ -221,6 +229,15 @@ describe('SamoAdapter directories of a departure city and a country', () => {
     expect(hotels.items).toHaveLength(14);
     expect(hotels.skipped).toBe(1);
     expect(hotels.problems).toEqual(['[0].townKey']);
+  });
+
+  it('fails with unknown at one unreadable hotel over the threshold (2 of 15, 1 allowed)', async () => {
+    fake.reply('SearchTour_HOTELS', hotelsWithBadRows(2));
+
+    const error = await supplierError(adapter.listHotels('2', '6'));
+
+    expect(error.code).toBe('unknown');
+    expect(error.detail).toMatch(/\(2 of 15 rows unreadable\)$/);
   });
 
   it('fails with unknown, naming the first field, when too many hotels are unreadable', async () => {
