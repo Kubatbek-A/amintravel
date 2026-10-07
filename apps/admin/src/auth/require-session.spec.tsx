@@ -45,6 +45,7 @@ function LoginRoute({ ready }: { ready: Promise<void> }) {
       <h1>Sign-in form</h1>
       <p>{`returns to: ${from ?? 'home'}`}</p>
       <LoginButton />
+      <OpenSettingsButton />
     </>
   );
 }
@@ -63,6 +64,15 @@ function LoginButton() {
       }
     >
       Sign in
+    </button>
+  );
+}
+
+function OpenSettingsButton() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => void navigate('/settings')}>
+      Open settings
     </button>
   );
 }
@@ -137,6 +147,28 @@ describe('RequireSession', () => {
 
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('heading', { name: 'Guarded page' })).toBeInTheDocument();
+
+    api.on('GET', '/auth/me', UNAUTHORIZED);
+    await queryClient.invalidateQueries({ queryKey: CURRENT_MANAGER_KEY });
+
+    expect(await screen.findByRole('heading', { name: 'Sign-in form' })).toBeInTheDocument();
+    expect(screen.getByText('returns to: /settings')).toBeInTheDocument();
+  });
+
+  it('still returns to the page when the server ends a session that another tab signed in', async () => {
+    const api = mockFetch();
+    api.on('POST', '/auth/logout', { status: 204 });
+    const loginPage = gate();
+    loginPage.open();
+    const { queryClient, user } = renderGuarded(loginPage.promise);
+
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByRole('heading', { name: 'Sign-in form' })).toBeInTheDocument();
+    // Signed in from another tab: this one learns it from GET /auth/me, not from its own form.
+    api.on('GET', '/auth/me', { status: 200, body: MANAGER });
+    await queryClient.refetchQueries({ queryKey: CURRENT_MANAGER_KEY });
+    await user.click(screen.getByRole('button', { name: 'Open settings' }));
     expect(await screen.findByRole('heading', { name: 'Guarded page' })).toBeInTheDocument();
 
     api.on('GET', '/auth/me', UNAUTHORIZED);

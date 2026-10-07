@@ -55,6 +55,8 @@ export function createQueryClient(options: QueryClientOptions = {}): QueryClient
       // manager may stay in the cache for whoever signs in next in this tab.
       onSuccess: (data, query) => {
         if (data === null && isCurrentManagerKey(query.queryKey)) dropPreviousManagerData(client);
+        // A manager is signed in again, maybe from another tab: a later 401 keeps its return page.
+        if (data != null && isCurrentManagerKey(query.queryKey)) signedOutOnPurpose.delete(client);
       },
     }),
     mutationCache: new MutationCache({ onError }),
