@@ -195,8 +195,12 @@ remove_candidates
 # The stack's own runtime (compose.yaml, x-app): a release that cannot run under it is refused here,
 # not rolled back after the switch. AMIN_RELEASE_CHECK=1: the candidate knows it is a pre-switch
 # check (stage 2 can use it for a worker that takes no jobs).
+# The supplier variables are passed by name only (`-e NAME`): docker takes each value from this
+# script's environment (.env above) and leaves out one that is not set, so no token is written to a
+# file or shown on a command line.
 candidate_runtime=(--network "$NETWORK" --env-file "$candidate_env" --read-only --tmpfs /tmp
   --cap-drop ALL --security-opt no-new-privileges:true -e LOG_LEVEL="${LOG_LEVEL:-info}"
+  -e SUPPLIER_1_BASE_URL -e SUPPLIER_1_API_TOKEN -e SUPPLIER_2_BASE_URL -e SUPPLIER_2_API_TOKEN
   -e AMIN_RELEASE_CHECK=1)
 docker run -d --name "${PROJECT}-candidate-web" "${candidate_runtime[@]}" "$NEW_IMAGE" >/dev/null
 docker run -d --name "${PROJECT}-candidate-worker" "${candidate_runtime[@]}" \

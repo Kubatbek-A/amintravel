@@ -136,6 +136,9 @@ describe('schema constraints', () => {
       'manager_sessions_token_hash_key',
       'managers_email_lower_key',
       'managers_pkey',
+      'suppliers_code_key',
+      'suppliers_env_index_key',
+      'suppliers_pkey',
     ]);
   });
 

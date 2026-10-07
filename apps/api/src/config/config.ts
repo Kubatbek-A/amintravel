@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { Secret } from './secret.js';
 
 const NODE_ENVS = ['development', 'test', 'production'] as const;
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
@@ -47,7 +48,116 @@ export const EnvSchema = z.object({
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
 });
 
-export type AppConfig = z.infer<typeof EnvSchema>;
+/**
+ * `N` of `SUPPLIER_<N>_BASE_URL` and `SUPPLIER_<N>_API_TOKEN`. The suppliers table refers to a
+ * supplier's variables by it (`env_index`, the same range).
+ */
+export const SUPPLIER_ENV_INDEXES = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+
+const supplierBaseUrlVariable = (n: number) => `SUPPLIER_${n}_BASE_URL`;
+const supplierTokenVariable = (n: number) => `SUPPLIER_${n}_API_TOKEN`;
+
+/** Where and with what a supplier's API is called. Only the supplier client reads the token. */
+export interface SupplierCredentials {
+  /** Absolute http(s) URL of the supplier's SAMO installation, without a trailing slash. */
+  readonly baseUrl: string;
+  readonly token: Secret;
+}
+
+/** Compose passes a variable the server's .env leaves out as an empty string: the same as unset. */
+const unsetWhenEmpty = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+
+/** Hosts a plain-http address is allowed for: this machine only (the test SAMO server). */
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
+
+/**
+ * The installation's address, the one place the token is sent to: https, a host, an optional
+ * path. The token travels in the query string, so plain http is refused except on this machine
+ * (spec, section 12: HTTPS for everything). A user name or password, a query or a fragment would
+ * be sent along with every request or silently dropped, so they are refused rather than guessed
+ * about. The trailing slash is cut: the client appends `/export/default.php`, so an address that
+ * already ends in it is refused.
+ */
+const SupplierBaseUrlSchema = z
+  .string()
+  .refine(
+    (value) => {
+      if (/[\s?#]/.test(value) || !URL.canParse(value)) return false;
+      const url = new URL(value);
+      return (
+        (url.protocol === 'https:' ||
+          (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname))) &&
+        url.hostname !== '' &&
+        url.username === '' &&
+        url.password === ''
+      );
+    },
+    {
+      error:
+        'must be an https:// URL (http:// only for localhost) without credentials, query or fragment',
+    },
+  )
+  // The installation's address, not the API's: given the full API path, every call would go to
+  // `…/export/default.php/export/default.php` and come back as a 404 page, which says nothing
+  // about the address.
+  .refine(
+    (value) => !URL.canParse(value) || !/\/export\/default\.php\/*$/i.test(new URL(value).pathname),
+    { error: 'must not end in /export/default.php: the client adds it' },
+  )
+  .transform((value) => {
+    const url = new URL(value);
+    return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+  });
+
+const SupplierTokenSchema = z
+  .string()
+  .regex(/^\S+$/, { error: 'must not contain whitespace' })
+  .transform((value) => new Secret(value));
+
+/**
+ * `SUPPLIER_<N>_BASE_URL` and `SUPPLIER_<N>_API_TOKEN` for every N: both set, or both unset
+ * (the supplier is then "not configured"). Messages name the variable, never its value.
+ * `SUPPLIER_<N>_XMLGATE_TOKEN` is not read: XML Gate is not used.
+ */
+const SupplierEnvSchema = z
+  .object(
+    Object.fromEntries(
+      SUPPLIER_ENV_INDEXES.flatMap((n) => [
+        [supplierBaseUrlVariable(n), unsetWhenEmpty(SupplierBaseUrlSchema)],
+        [supplierTokenVariable(n), unsetWhenEmpty(SupplierTokenSchema)],
+      ]),
+    ),
+  )
+  .superRefine((vars, ctx) => {
+    for (const n of SUPPLIER_ENV_INDEXES) {
+      const [urlName, tokenName] = [supplierBaseUrlVariable(n), supplierTokenVariable(n)];
+      const hasUrl = vars[urlName] !== undefined;
+      const hasToken = vars[tokenName] !== undefined;
+      if (hasUrl === hasToken) continue;
+      ctx.addIssue({
+        code: 'custom',
+        path: [hasUrl ? tokenName : urlName],
+        message: `must be set together with ${hasUrl ? urlName : tokenName}`,
+      });
+    }
+  })
+  .transform((vars): ReadonlyMap<number, SupplierCredentials> => {
+    const configured = new Map<number, SupplierCredentials>();
+    for (const n of SUPPLIER_ENV_INDEXES) {
+      const baseUrl = vars[supplierBaseUrlVariable(n)];
+      const token = vars[supplierTokenVariable(n)];
+      if (typeof baseUrl === 'string' && token instanceof Secret) {
+        configured.set(n, { baseUrl, token });
+      }
+    }
+    return configured;
+  });
+
+export type AppConfig = z.infer<typeof EnvSchema> & {
+  /** Credentials of every configured supplier by its N; an unconfigured one is absent. */
+  suppliers: ReadonlyMap<number, SupplierCredentials>;
+};
 
 export class ConfigValidationError extends Error {
   override readonly name = 'ConfigValidationError';
@@ -56,12 +166,14 @@ export class ConfigValidationError extends Error {
 /** Throws ConfigValidationError listing every invalid variable. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const result = EnvSchema.safeParse(env);
-  if (!result.success) {
+  const suppliers = SupplierEnvSchema.safeParse(env);
+  if (!result.success || !suppliers.success) {
+    const issues = [...(result.error?.issues ?? []), ...(suppliers.error?.issues ?? [])];
     throw new ConfigValidationError(
-      `Invalid environment configuration:\n${z.prettifyError(result.error)}`,
+      `Invalid environment configuration:\n${z.prettifyError(new z.ZodError(issues))}`,
     );
   }
-  return result.data;
+  return { ...result.data, suppliers: suppliers.data };
 }
 
 /** For process entrypoints: a readable message and exit code 1 instead of a stack trace. */

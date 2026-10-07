@@ -55,6 +55,8 @@ export function createQueryClient(options: QueryClientOptions = {}): QueryClient
       // manager may stay in the cache for whoever signs in next in this tab.
       onSuccess: (data, query) => {
         if (data === null && isCurrentManagerKey(query.queryKey)) dropPreviousManagerData(client);
+        // A manager is signed in again, maybe from another tab: a later 401 keeps its return page.
+        if (data != null && isCurrentManagerKey(query.queryKey)) signedOutOnPurpose.delete(client);
       },
     }),
     mutationCache: new MutationCache({ onError }),
@@ -94,6 +96,20 @@ function cancelCurrentManagerCheck(client: QueryClient): Promise<void> {
   return client.cancelQueries({ queryKey: CURRENT_MANAGER_KEY });
 }
 
+/**
+ * Clients whose manager signed out on purpose, until the next sign-in. The router applies a
+ * navigation as a transition, while the cache tells the pages about the sign-out as an urgent
+ * update: a guarded page can still render at its old address after the sign-out, and it must not
+ * then give the sign-in form a page to return to. A sign-out the server forces (a 401) is not
+ * marked: the manager comes back to the page they were on.
+ */
+const signedOutOnPurpose = new WeakSet<QueryClient>();
+
+/** True between a confirmed sign-out and the next sign-in. */
+export function wasSignedOutOnPurpose(client: QueryClient): boolean {
+  return signedOutOnPurpose.has(client);
+}
+
 async function signOutLocally(client: QueryClient): Promise<void> {
   await cancelCurrentManagerCheck(client);
   clearSignedInState(client);
@@ -116,6 +132,7 @@ export function useLogin() {
       // A GET /auth/me sent before the sign-in (focus, mount) may still be on its way with
       // "signed out": it must not overwrite the manager who has just signed in.
       await client.cancelQueries({ queryKey: CURRENT_MANAGER_KEY });
+      signedOutOnPurpose.delete(client);
       client.setQueryData(CURRENT_MANAGER_KEY, manager);
     },
   });
@@ -136,6 +153,7 @@ export function useLogout() {
       await cancelCurrentManagerCheck(client);
       // In this order, in one go: the sign-in form must not see the manager and send them home.
       void navigate('/login', { replace: true });
+      signedOutOnPurpose.add(client);
       clearSignedInState(client);
     },
   });

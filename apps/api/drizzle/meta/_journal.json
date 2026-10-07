@@ -29,6 +29,20 @@
       "when": 1791305256074,
       "tag": "0003_pgboss",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1791359568182,
+      "tag": "0004_suppliers",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1791359573924,
+      "tag": "0005_suppliers_seed",
+      "breakpoints": true
     }
   ]
 }

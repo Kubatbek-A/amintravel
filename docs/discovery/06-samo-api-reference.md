@@ -625,7 +625,7 @@ HTTP-коды ошибок в документации не описаны. Жи
 
 Справочники:
 
-18. Поля `SearchTour_TOWNFROMS`: `stateFromKey/stateFromName` или `nameAlt/stateKey/selected`.
+18. Поля `SearchTour_TOWNFROMS`: `stateFromKey/stateFromName` или `nameAlt/stateKey/selected`. Если `nameAlt` есть — `name` в живом ответе латиницей, а `nameAlt` по-русски (как в примере `Moscow` / `Москва`) или наоборот, и бывают ли они одинаковыми: от этого зависит, какое название показывать (адаптер показывает `nameAlt`, если он есть, иначе `name`).
 19. Что внутри `TOWNS`, `HOTELS`, `MEALS`, `STARS` в `SearchTour_ALL`; формат `validDates`.
 20. Символы в `SearchTour_CHECKIN.valid` (встречается ли `4`), есть ли `place_date`.
 21. Размер ответа `SearchTour_HOTELS` на большом направлении; есть ли `registry_*`.

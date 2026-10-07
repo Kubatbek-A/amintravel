@@ -1,0 +1,616 @@
+import { type AddressInfo, createServer } from 'node:net';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import * as z from 'zod';
+import { Secret } from '../src/config/secret.js';
+import {
+  SAMO_TRANSPORT_DEFAULTS,
+  SamoTransport,
+  type SamoTransportOptions,
+  type SupplierLogger,
+} from '../src/suppliers/samo/samo-transport.js';
+import { UNDOCUMENTED_AUTH_TEXT } from '../src/suppliers/samo/samo-errors.js';
+import { SupplierError } from '../src/suppliers/supplier-error.js';
+import { FakeSamoServer } from './support/fake-samo-server.js';
+
+/** Obviously fake, and recognisable in anything it might leak into. */
+const TOKEN = 'fake-samo-token-LEAKCHECK';
+
+interface LogLine {
+  level: 'debug' | 'warn';
+  message: string;
+  fields: Record<string, unknown>;
+}
+
+/** Collects what the transport logs. */
+function recordingLogger(): SupplierLogger & { lines: LogLine[] } {
+  const lines: LogLine[] = [];
+  return {
+    lines,
+    debug: (fields, message) => lines.push({ level: 'debug', message, fields }),
+    warn: (fields, message) => lines.push({ level: 'warn', message, fields }),
+  };
+}
+
+/** The SupplierError a call rejected with (any other rejection fails the test). */
+async function supplierError(call: Promise<unknown>): Promise<SupplierError> {
+  const error: unknown = await call.then(
+    () => undefined,
+    (reason: unknown) => reason,
+  );
+  expect(error).toBeInstanceOf(SupplierError);
+  return error as SupplierError;
+}
+
+/** Waits until `condition` holds, checking every 10 ms; false if it still does not after `ms`. */
+async function eventually(condition: () => boolean, ms: number): Promise<boolean> {
+  const until = performance.now() + ms;
+  while (!condition()) {
+    if (performance.now() > until) return false;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  return true;
+}
+
+/** A port nothing listens on: taken from the system, then let go. */
+async function closedPort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+
+describe('SamoTransport against the fake SAMO server', () => {
+  let fake: FakeSamoServer;
+  let logger: ReturnType<typeof recordingLogger>;
+
+  const transport = (options: Partial<SamoTransportOptions> = {}) =>
+    new SamoTransport({
+      supplierCode: 'kompas',
+      credentials: { baseUrl: fake.baseUrl, token: new Secret(TOKEN) },
+      logger,
+      ...options,
+    });
+
+  beforeAll(async () => {
+    fake = await FakeSamoServer.start(TOKEN);
+  });
+
+  // A fresh logger for every test, so each test sees only its own lines.
+  beforeEach(() => {
+    logger = recordingLogger();
+  });
+
+  afterEach(() => {
+    fake.reset();
+    // Nothing the transport logged, in any field, holds the token or the request URL.
+    const logged = JSON.stringify(logger.lines);
+    expect(logged).not.toContain('LEAKCHECK');
+    expect(logged).not.toContain('127.0.0.1');
+  });
+
+  afterAll(async () => {
+    await fake.close();
+  });
+
+  it('starts from the defaults of the stage plan', () => {
+    expect(SAMO_TRANSPORT_DEFAULTS).toEqual({
+      timeoutMs: 15_000,
+      maxConcurrency: 2,
+      maxResponseBytes: 32 * 1024 * 1024,
+    });
+  });
+
+  it('sends the documented request and returns the value under the method name', async () => {
+    const value = await transport().call('SearchTour_TOWNFROMS', z.unknown());
+
+    expect(value).toEqual([
+      { id: '2', name: 'Moscow', nameAlt: 'Москва', stateKey: '1895', selected: '1' },
+      {
+        id: '16',
+        name: 'St. Peterburg',
+        nameAlt: 'Санкт-Петербург',
+        stateKey: '1867',
+        selected: '',
+      },
+    ]);
+    expect(fake.requests).toHaveLength(1);
+    expect(fake.requests[0]?.params).toEqual({
+      samo_action: 'api',
+      version: '1.0',
+      type: 'json',
+      action: 'SearchTour_TOWNFROMS',
+    });
+    expect(fake.requests[0]?.rawQuery).toBe(
+      '?samo_action=api&version=1.0&oauth_token=…&type=json&action=SearchTour_TOWNFROMS',
+    );
+  });
+
+  it('reads the value with the caller schema and names the first problem without the values', async () => {
+    fake.reply('SearchTour_TOWNFROMS', {
+      json: {
+        SearchTour_TOWNFROMS: [
+          { id: '2', name: 'PERSONAL-VALUE' },
+          { id: 'x-PERSONAL-VALUE', name: 7 },
+        ],
+      },
+    });
+    const schema = z.array(z.object({ id: z.string().regex(/^\d+$/), name: z.string() }));
+
+    const error = await supplierError(transport().call('SearchTour_TOWNFROMS', schema));
+
+    expect(error).toMatchObject({ code: 'unknown', action: 'SearchTour_TOWNFROMS' });
+    expect(error.detail).toMatch(
+      /^unexpected answer at SearchTour_TOWNFROMS\[1\]\.id: .+ \(and 1 more\)$/,
+    );
+    expect(error.message).not.toContain('PERSONAL-VALUE');
+    expect(logger.lines.map((line) => [line.level, line.fields['code']])).toEqual([
+      ['warn', 'unknown'],
+    ]);
+    expect(JSON.stringify(logger.lines)).not.toContain('PERSONAL-VALUE');
+  });
+
+  it('URL-encodes parameter values (# as %23, as SAMO requires for EXTERNAL_SEARCH_ID)', async () => {
+    fake.reply('SearchTour_PRICES', { json: { SearchTour_PRICES: { prices: [] } } });
+
+    await transport().call('SearchTour_PRICES', z.unknown(), {
+      TOWNFROMINC: 2,
+      CHECKIN_BEG: '20260417',
+      EXTERNAL_SEARCH_ID: 'CAT_1$42#dynamic_1 2',
+    });
+
+    expect(fake.requests[0]?.params).toMatchObject({
+      TOWNFROMINC: '2',
+      CHECKIN_BEG: '20260417',
+      EXTERNAL_SEARCH_ID: 'CAT_1$42#dynamic_1 2',
+    });
+    expect(fake.requests[0]?.rawQuery).toContain('EXTERNAL_SEARCH_ID=CAT_1%2442%23dynamic_1+2');
+  });
+
+  it.each(['oauth_token', 'action', 'callback', 'error', 'oauth.token', 'TOWN FROM', '1X'])(
+    'refuses the parameter name %j: reserved, JSONP, or one PHP would rewrite',
+    async (name) => {
+      const error = await supplierError(
+        transport().call('SearchTour_TOWNFROMS', z.unknown(), { [name]: 'other' }),
+      );
+
+      expect(error).toMatchObject({
+        code: 'bad_request',
+        detail: `${name} cannot be a method parameter`,
+      });
+      expect(fake.requests).toHaveLength(0);
+    },
+  );
+
+  it('refuses a bad parameter name at once, without waiting for a free slot', async () => {
+    fake.reply('SearchTour_TOWNFROMS', { delayMs: 500 });
+    const single = transport({ maxConcurrency: 1 });
+    const busy = single.call('SearchTour_TOWNFROMS', z.unknown());
+    const started = performance.now();
+
+    const error = await supplierError(
+      single.call('SearchTour_TOWNFROMS', z.unknown(), { callback: 'x' }),
+    );
+
+    expect(error.code).toBe('bad_request');
+    expect(performance.now() - started).toBeLessThan(250);
+    await busy;
+  });
+
+  it('logs one debug line per successful call: supplier, method, parameter names, duration', async () => {
+    fake.reply('SearchTour_STATES', { json: { SearchTour_STATES: [] } });
+
+    await transport().call('SearchTour_STATES', z.unknown(), { TOWNFROMINC: 'PERSONAL-VALUE' });
+
+    expect(logger.lines).toEqual([
+      {
+        level: 'debug',
+        message: 'supplier request',
+        fields: {
+          supplier: 'kompas',
+          action: 'SearchTour_STATES',
+          params: ['TOWNFROMINC'],
+          durationMs: expect.any(Number) as number,
+          outcome: 'ok',
+        },
+      },
+    ]);
+    expect(JSON.stringify(logger.lines)).not.toContain('PERSONAL-VALUE');
+  });
+
+  it('calls a refused token auth: HTTP 403 with the documented text, and logs it at warn', async () => {
+    const wrong = new SamoTransport({
+      supplierCode: 'kompas',
+      credentials: { baseUrl: fake.baseUrl, token: new Secret('fake-wrong-token') },
+      logger,
+    });
+
+    const error = await supplierError(wrong.call('SearchTour_TOWNFROMS', z.unknown()));
+
+    expect(error).toMatchObject({
+      code: 'auth',
+      action: 'SearchTour_TOWNFROMS',
+      httpStatus: 403,
+      detail: 'apiKey provided, but invalid',
+    });
+    expect(error.samoCode).toBeUndefined();
+    expect(error.cause).toBeUndefined();
+    expect(logger.lines).toEqual([
+      {
+        level: 'warn',
+        message: 'supplier request failed',
+        fields: expect.objectContaining({
+          supplier: 'kompas',
+          action: 'SearchTour_TOWNFROMS',
+          outcome: 'failed',
+          code: 'auth',
+          httpStatus: 403,
+        }) as Record<string, unknown>,
+      },
+    ]);
+  });
+
+  it('reads an error with a code and the action under the method name', async () => {
+    fake.reply('SearchTour_PRICES', { samoError: 2101, message: 'no tours match the filters' });
+
+    const error = await supplierError(transport().call('SearchTour_PRICES', z.unknown()));
+
+    expect(error).toMatchObject({
+      code: 'no_results',
+      samoCode: 2101,
+      httpStatus: 200,
+      detail: 'no tours match the filters',
+    });
+    expect(logger.lines[0]?.fields).toMatchObject({ code: 'no_results', samoCode: 2101 });
+  });
+
+  it('reads an error with a code and no action (5000033)', async () => {
+    fake.reply('SearchTour_TOURS', {
+      json: {
+        SearchTour_TOURS: { error: 5000033, message: 'Search is unavailable for this route' },
+      },
+    });
+
+    const error = await supplierError(transport().call('SearchTour_TOURS', z.unknown()));
+
+    expect(error).toMatchObject({ code: 'no_results', samoCode: 5000033 });
+  });
+
+  it.each([
+    [503, 'unavailable'],
+    [429, 'unavailable'],
+    [403, 'auth'],
+    [200, 'unknown'],
+  ])('reads an error that is only a text: with HTTP %d it is %s', async (status, code) => {
+    fake.reply('SearchTour_TOWNFROMS', { status, json: { error: 'Service Unavailable' } });
+
+    const error = await supplierError(transport().call('SearchTour_TOWNFROMS', z.unknown()));
+
+    // An access refusal keeps no text of the supplier's but a documented one; this is none.
+    const detail = code === 'auth' ? UNDOCUMENTED_AUTH_TEXT : 'Service Unavailable';
+    expect(error).toMatchObject({ code, httpStatus: status, detail });
+    expect(error.samoCode).toBeUndefined();
+  });
+
+  it.each([101, 102, 105])('calls the SAMO error %d narrow_range', async (code) => {
+    fake.reply('SearchTour_PRICES', { samoError: code, message: 'reduce the range' });
+
+    const error = await supplierError(transport().call('SearchTour_PRICES', z.unknown()));
+
+    expect(error).toMatchObject({ code: 'narrow_range', samoCode: code });
+  });
+
+  it('keeps nothing but the documented text of an access error that repeats the token', async () => {
+    fake.reply('SearchTour_TOWNFROMS', {
+      status: 403,
+      json: {
+        error: `apiKey provided, but invalid: ${TOKEN} from /export/default.php?oauth_token=${TOKEN}&type=json`,
+      },
+    });
+
+    const error = await supplierError(transport().call('SearchTour_TOWNFROMS', z.unknown()));
+
+    expect(error.code).toBe('auth');
+    // An access refusal keeps only the documented text it contains.
+    expect(error.detail).toBe('apiKey provided, but invalid');
+    expect(error.message).not.toContain('LEAKCHECK');
+  });
+
+  it.each([
+    ['as plain text', 'text'],
+    ['as a JSON error', 'json'],
+  ] as const)(
+    'keeps an access refusal that echoes the token in any encoding, %s, out of everything',
+    async (_case, form) => {
+      // A token with every character the encodings treat differently, on a server of its own.
+      const odd = 'fake+samo/token~LEAKCHECK ==Ж';
+      const echoes = [
+        odd,
+        encodeURIComponent(odd),
+        new URLSearchParams({ t: odd }).toString().slice(2),
+        encodeURIComponent(odd).toLowerCase(),
+        JSON.stringify(odd).slice(1, -1).replaceAll('/', '\\/').replace('Ж', '\\u0416'),
+        `oauth_token=${new URLSearchParams({ t: odd }).toString().slice(2)}`,
+        `oauth_token%3D${encodeURIComponent(encodeURIComponent(odd))}`,
+      ];
+      const own = await FakeSamoServer.start(odd);
+      try {
+        const text = `apiKey provided, but invalid, blacklisted address (88.33.77.99)\n${echoes.join('\n')}`;
+        // Plain text or a JSON message: either way only the documented text reaches the detail.
+        own.reply(
+          'SearchTour_TOWNFROMS',
+          form === 'text' ? { status: 403, raw: text } : { status: 403, json: { error: text } },
+        );
+        const transportOfOwn = new SamoTransport({
+          supplierCode: 'kompas',
+          credentials: { baseUrl: own.baseUrl, token: new Secret(odd) },
+          logger,
+        });
+
+        const error = await supplierError(transportOfOwn.call('SearchTour_TOWNFROMS', z.unknown()));
+
+        expect(error).toMatchObject({ code: 'auth', httpStatus: 403 });
+        expect(error.detail).toBe(
+          'apiKey provided, but invalid, blacklisted address (88.33.77.99)',
+        );
+        const logged = JSON.stringify(logger.lines);
+        expect(logger.lines).toHaveLength(1);
+        for (const echo of [...echoes, 'LEAKCHECK', 'leakcheck']) {
+          expect(error.message).not.toContain(echo);
+          expect(error.detail).not.toContain(echo);
+          expect(logged).not.toContain(echo);
+        }
+      } finally {
+        await own.close();
+      }
+    },
+  );
+
+  it('cuts the token out of a SAMO error message that is not about access', async () => {
+    fake.reply('SearchTour_PRICES', {
+      samoError: 2101,
+      message: `no tours for ${TOKEN} at /export/default.php?oauth_token=${TOKEN}&type=json`,
+    });
+
+    const error = await supplierError(transport().call('SearchTour_PRICES', z.unknown()));
+
+    expect(error).toMatchObject({
+      code: 'no_results',
+      detail: 'no tours for [redacted] at /export/default.php?oauth_token=[redacted]&type=json',
+    });
+    expect(error.message).not.toContain('LEAKCHECK');
+  });
+
+  it('calls a proxy error page (HTML 502) unavailable', async () => {
+    fake.reply('SearchTour_TOWNFROMS', {
+      status: 502,
+      raw: '<html><body><h1>502 Bad Gateway</h1></body></html>',
+      contentType: 'text/html',
+    });
+
+    const error = await supplierError(transport().call('SearchTour_TOWNFROMS', z.unknown()));
+
+    expect(error).toMatchObject({
+      code: 'unavailable',
+      httpStatus: 502,
+      detail: 'the answer is not JSON',
+    });
+  });
+
+  it('calls malformed JSON with a success status unknown, without the body', async () => {
+    fake.reply('SearchTour_TOWNFROMS', {
+      raw: '{"SearchTour_TOWNFROMS":[{"id":"2","name":"PERSONAL-VALUE"',
+      contentType: 'application/json',
+    });
+
+    const error = await supplierError(transport().call('SearchTour_TOWNFROMS', z.unknown()));
+
+    expect(error).toMatchObject({
+      code: 'unknown',
+      httpStatus: 200,
+      detail: 'the answer is not JSON',
+    });
+    expect(error.message).not.toContain('PERSONAL-VALUE');
+  });
+
+  it('calls an answer that is not UTF-8 unknown instead of reading it with replaced letters', async () => {
+    fake.reply('SearchTour_TOWNFROMS', {
+      raw: Buffer.concat([
+        Buffer.from('{"SearchTour_TOWNFROMS":[{"id":"2","name":"'),
+        Buffer.from([0xcc, 0xee, 0xf1, 0xea, 0xe2, 0xe0]), // «Москва» in windows-1251
+        Buffer.from('"}]}'),
+      ]),
+      contentType: 'application/json',
+    });
+
+    const error = await supplierError(transport().call('SearchTour_TOWNFROMS', z.unknown()));
+
+    expect(error).toMatchObject({ code: 'unknown', detail: 'the answer is not UTF-8' });
+  });
+
+  it.each([
+    ['without a code', new TypeError('a bug in a schema')],
+    [
+      'with a Node error code',
+      Object.assign(new TypeError('a bug in a schema'), { code: 'ERR_INVALID_ARG_TYPE' }),
+    ],
+  ])('does not pass a failure of our own code (%s) for a supplier outage', async (_case, bug) => {
+    const throwing = z.unknown().transform(() => {
+      throw bug;
+    });
+
+    const error = await supplierError(transport().call('SearchTour_TOWNFROMS', throwing));
+
+    expect(error).toMatchObject({ code: 'unknown', detail: 'internal error' });
+    expect(error.message).not.toContain('a bug in a schema');
+  });
+
+  it('does not show keys of the answer in the path of a problem', async () => {
+    fake.reply('SearchTour_TOWNFROMS', {
+      json: { SearchTour_TOWNFROMS: { 'Bishkek-PERSONAL': 'x', 30542: 'y' } },
+    });
+    const dictionary = z.record(z.string(), z.number());
+
+    const error = await supplierError(transport().call('SearchTour_TOWNFROMS', dictionary));
+
+    expect(error.detail).toMatch(/^unexpected answer at SearchTour_TOWNFROMS\.<key>: /);
+    expect(error.message).not.toContain('PERSONAL');
+  });
+
+  it('calls JSON without the method name unknown', async () => {
+    fake.reply('SearchTour_TOWNFROMS', { json: { SomethingElse: [] } });
+
+    const error = await supplierError(transport().call('SearchTour_TOWNFROMS', z.unknown()));
+
+    expect(error).toMatchObject({
+      code: 'unknown',
+      detail: 'the answer has no SearchTour_TOWNFROMS',
+    });
+  });
+
+  it('does not follow a redirect, which would carry the token elsewhere', async () => {
+    fake.reply('SearchTour_TOWNFROMS', {
+      status: 302,
+      raw: '',
+      headers: { location: `${fake.baseUrl}/export/default.php?moved=1` },
+    });
+
+    const error = await supplierError(transport().call('SearchTour_TOWNFROMS', z.unknown()));
+
+    expect(error).toMatchObject({
+      code: 'unknown',
+      httpStatus: 302,
+      detail: 'the supplier redirects the request; check its base URL',
+    });
+    expect(fake.requests).toHaveLength(1);
+  });
+
+  it('gives up after the time limit with timeout', async () => {
+    fake.reply('SearchTour_TOWNFROMS', { delayMs: 1_000 });
+    const started = performance.now();
+
+    const error = await supplierError(
+      transport({ timeoutMs: 100 }).call('SearchTour_TOWNFROMS', z.unknown()),
+    );
+
+    expect(error).toMatchObject({ code: 'timeout', detail: 'no complete answer within 100 ms' });
+    expect(performance.now() - started).toBeLessThan(800);
+    expect(logger.lines[0]).toMatchObject({ level: 'warn', fields: { code: 'timeout' } });
+  });
+
+  it('refuses an answer whose declared length is over the cap without reading it', async () => {
+    // 64 pieces 50 ms apart: the whole body takes over 3 s to send. The cap (60 KiB) sits just
+    // under the body, so a client that counted streamed bytes would pass it only at the 61st
+    // piece, after about 3 s; one that refuses at the headers closes the connection at once.
+    fake.reply('SearchTour_TOWNFROMS', {
+      raw: 'x'.repeat(64 * 1024),
+      contentType: 'application/json',
+      chunkBytes: 1_024,
+      chunkDelayMs: 50,
+      headers: { 'content-length': String(64 * 1024) },
+    });
+    const started = performance.now();
+
+    const error = await supplierError(
+      transport({ maxResponseBytes: 60 * 1_024 }).call('SearchTour_TOWNFROMS', z.unknown()),
+    );
+
+    expect(error).toMatchObject({
+      code: 'unknown',
+      detail: 'the answer is larger than 61440 bytes',
+    });
+    // Well before the 3 s that reading up to the cap would take.
+    expect(await eventually(() => fake.requests[0]?.closed === true, 1_000)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(fake.requests[0]?.finished).toBe(false);
+  });
+
+  it('stops reading a streamed answer as soon as it passes the cap', async () => {
+    // 64 pieces 50 ms apart: the whole body takes over 3 s. The cap is passed at the fifth piece
+    // (about 250 ms); a client that kept reading would hold the connection to the end.
+    fake.reply('SearchTour_HOTELS', {
+      raw: 'x'.repeat(64 * 1024),
+      contentType: 'application/json',
+      chunkBytes: 1_024,
+      chunkDelayMs: 50,
+    });
+    const started = performance.now();
+
+    const error = await supplierError(
+      transport({ maxResponseBytes: 4 * 1024 }).call('SearchTour_HOTELS', z.unknown()),
+    );
+
+    expect(error).toMatchObject({
+      code: 'unknown',
+      detail: 'the answer is larger than 4096 bytes',
+    });
+    expect(await eventually(() => fake.requests[0]?.closed === true, 1_500)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(fake.requests[0]?.finished).toBe(false);
+  });
+
+  it('calls a refused connection unavailable, naming only the error code', async () => {
+    const port = await closedPort();
+    const nowhere = new SamoTransport({
+      supplierCode: 'kompas',
+      credentials: { baseUrl: `http://127.0.0.1:${port}/samo`, token: new Secret(TOKEN) },
+      logger,
+    });
+
+    const error = await supplierError(nowhere.call('SearchTour_TOWNFROMS', z.unknown()));
+
+    expect(error).toMatchObject({ code: 'unavailable', detail: 'network failure ECONNREFUSED' });
+    expect(error.cause).toBeUndefined();
+    expect(error.message).not.toContain('127.0.0.1');
+  });
+
+  it('holds the number of requests at a time at the configured limit', async () => {
+    fake.reply('SearchTour_TOWNFROMS', { delayMs: 100 });
+    const limited = transport({ maxConcurrency: 2 });
+
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => limited.call('SearchTour_TOWNFROMS', z.unknown())),
+    );
+
+    expect(results).toHaveLength(5);
+    expect(fake.requests).toHaveLength(5);
+    expect(fake.maxInFlight).toBe(2);
+  });
+
+  it('lets a caller who gives up while waiting leave without sending anything', async () => {
+    fake.reply('SearchTour_TOWNFROMS', { delayMs: 1_000 });
+    const single = transport({ maxConcurrency: 1 });
+    const first = single.call('SearchTour_TOWNFROMS', z.unknown());
+    const controller = new AbortController();
+    const reason = new Error('the search was cancelled');
+    const second = single.call(
+      'SearchTour_TOWNFROMS',
+      z.unknown(),
+      {},
+      { signal: controller.signal },
+    );
+
+    setTimeout(() => controller.abort(reason), 20);
+
+    await expect(second).rejects.toBe(reason);
+    await first;
+    expect(fake.requests).toHaveLength(1);
+    expect(logger.lines.map((line) => line.fields['outcome'])).toEqual(['cancelled', 'ok']);
+  });
+
+  it('counts the wait for a free slot against the time limit', async () => {
+    // The first call takes 800 ms of its 1500 (700 to spare on a slow runner); the second waits
+    // those 800 before its own 800, so it cannot finish within 1500 however fast the machine.
+    fake.reply('SearchTour_TOWNFROMS', { delayMs: 800 });
+    const single = transport({ maxConcurrency: 1, timeoutMs: 1_500 });
+
+    const [first, second] = await Promise.allSettled([
+      single.call('SearchTour_TOWNFROMS', z.unknown()),
+      single.call('SearchTour_TOWNFROMS', z.unknown()),
+    ]);
+
+    expect(first.status).toBe('fulfilled');
+    expect(second.status).toBe('rejected');
+    expect((second as PromiseRejectedResult).reason).toMatchObject({ code: 'timeout' });
+  });
+});
