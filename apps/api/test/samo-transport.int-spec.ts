@@ -499,8 +499,9 @@ describe('SamoTransport against the fake SAMO server', () => {
   });
 
   it('refuses an answer whose declared length is over the cap without reading it', async () => {
-    // 64 pieces 50 ms apart: the whole body takes over 3 s to send. A client that read it would
-    // keep the connection open that long; one that refuses at the headers closes it at once.
+    // 64 pieces 50 ms apart: the whole body takes over 3 s to send. The cap (60 KiB) sits just
+    // under the body, so a client that counted streamed bytes would pass it only at the 61st
+    // piece, after about 3 s; one that refuses at the headers closes the connection at once.
     fake.reply('SearchTour_TOWNFROMS', {
       raw: 'x'.repeat(64 * 1024),
       contentType: 'application/json',
@@ -511,14 +512,14 @@ describe('SamoTransport against the fake SAMO server', () => {
     const started = performance.now();
 
     const error = await supplierError(
-      transport({ maxResponseBytes: 2_048 }).call('SearchTour_TOWNFROMS', z.unknown()),
+      transport({ maxResponseBytes: 60 * 1_024 }).call('SearchTour_TOWNFROMS', z.unknown()),
     );
 
     expect(error).toMatchObject({
       code: 'unknown',
-      detail: 'the answer is larger than 2048 bytes',
+      detail: 'the answer is larger than 61440 bytes',
     });
-    // Well before the 3.2 s the body would take, and before a second piece could arrive.
+    // Well before the 3 s that reading up to the cap would take.
     expect(await eventually(() => fake.requests[0]?.closed === true, 1_000)).toBe(true);
     expect(performance.now() - started).toBeLessThan(1_000);
     expect(fake.requests[0]?.finished).toBe(false);
