@@ -21,6 +21,7 @@ describe('the settings registry', () => {
       'search.offersForAi': 8,
       'business.kgsRates': {},
     });
+    expect(Object.isFrozen(SETTING_KEYS)).toBe(true);
   });
 
   it.each(SETTING_KEYS)('names %s after its group and accepts its own default', (key) => {

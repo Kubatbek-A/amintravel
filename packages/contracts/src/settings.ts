@@ -145,8 +145,10 @@ export type SettingKey = keyof typeof SETTINGS;
 /** The value of a setting, as its schema gives it. */
 export type SettingValue<K extends SettingKey> = (typeof SETTINGS)[K]['default'];
 
-/** Every key, in the order of SETTINGS. */
-export const SETTING_KEYS = Object.keys(SETTINGS) as SettingKey[];
+/** Every key, in the order of SETTINGS; frozen, as every reader shares it. */
+export const SETTING_KEYS: readonly SettingKey[] = Object.freeze(
+  Object.keys(SETTINGS) as SettingKey[],
+);
 
 /** True for a key of SETTINGS; never for a key every object has (`toString`, `__proto__`). */
 export function isSettingKey(key: string): key is SettingKey {
