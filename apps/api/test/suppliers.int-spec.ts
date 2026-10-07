@@ -136,4 +136,31 @@ describe('SuppliersService', () => {
       await worker?.close();
     }
   });
+
+  it('gives the worker the suppliers its environment configures, and their adapters', async () => {
+    let worker: INestApplicationContext | undefined;
+    try {
+      worker = await createWorkerApp(
+        loadConfig({
+          NODE_ENV: 'test',
+          LOG_LEVEL: 'silent',
+          DATABASE_URL: inject('databaseUrl'),
+          SUPPLIER_1_BASE_URL: fake.baseUrl,
+          SUPPLIER_1_API_TOKEN: TOKEN,
+        }),
+      );
+      const fromWorker = worker.get(SuppliersService);
+
+      expect((await fromWorker.list()).map((s) => [s.code, s.configured])).toEqual([
+        ['kompas', true],
+        ['crystalbay', false],
+      ]);
+      const kompas = (await fromWorker.findByCode('kompas'))!;
+      const requestsBefore = fake.requests.length;
+      expect(await fromWorker.adapterFor(kompas)!.listDepartures()).toHaveLength(2);
+      expect(fake.requests.length).toBe(requestsBefore + 1);
+    } finally {
+      await worker?.close();
+    }
+  });
 });
