@@ -29,6 +29,19 @@ export const QUEUE_STOP_TIMEOUT_MS = 15_000;
 /** Log context of the queue's own lines; the module class is declared further down. */
 const QUEUE_LOG_CONTEXT = 'QueueModule';
 
+/** A job not finished yet: waiting for a worker, running, or waiting for its next attempt. */
+export interface PendingJob {
+  id: string;
+  state: 'created' | 'active' | 'retry';
+  /** When it was put in the queue. */
+  createdOn: Date;
+  /** With `retry`: when the next attempt may start. */
+  startAfter: Date;
+}
+
+const PENDING_STATES: readonly string[] = ['created', 'active', 'retry'];
+const isPending = (state: string): state is PendingJob['state'] => PENDING_STATES.includes(state);
+
 export interface EnqueueOptions extends JobOptions {
   /**
    * The transaction the job belongs to: it is committed or rolled back together with whatever
@@ -63,6 +76,23 @@ export class QueueService {
       ...jobOptions,
       ...(tx === undefined ? {} : { db: fromDrizzle(tx, sql) }),
     });
+  }
+
+  /**
+   * The unfinished job of `queue` with this `singletonKey`, the oldest when there are several;
+   * undefined when there is none. Reads every job of the key that pg-boss still keeps (finished
+   * ones until their retention ends): a handful for a key such as a supplier's id.
+   */
+  async findPending(queue: QueueDefinition, key: string): Promise<PendingJob | undefined> {
+    const jobs = await this.boss.findJobs(queue.name, { key });
+    const oldestFirst = jobs.sort(
+      (one, other) => one.createdOn.getTime() - other.createdOn.getTime(),
+    );
+    for (const job of oldestFirst) {
+      if (!isPending(job.state)) continue;
+      return { id: job.id, state: job.state, createdOn: job.createdOn, startAfter: job.startAfter };
+    }
+    return undefined;
   }
 }
 

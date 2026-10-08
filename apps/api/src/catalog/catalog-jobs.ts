@@ -1,12 +1,29 @@
+import type { CatalogSyncJobState } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type { Job } from 'pg-boss';
-import { QueueService } from '../queue/queue.module.js';
+import { type PendingJob, QueueService } from '../queue/queue.module.js';
 import { type CatalogSyncJob, catalogSyncQueue } from '../queue/queues.js';
 import { TerminalJobError } from '../queue/terminal-job-error.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import { CatalogSync, isRetryableSyncFailure } from './catalog-sync.js';
+
+/** A sync of a supplier that is in the queue (the «Поставщики» section shows it). */
+export interface PendingSync {
+  /** `queued` — waiting for the worker, `running`, `waiting_retry` — an attempt failed. */
+  state: CatalogSyncJobState;
+  /** When the sync was asked for. */
+  requestedAt: Date;
+  /** With `waiting_retry`: when the next attempt starts; null otherwise. */
+  retryAt: Date | null;
+}
+
+const SYNC_STATE_OF_JOB = {
+  created: 'queued',
+  active: 'running',
+  retry: 'waiting_retry',
+} as const satisfies Record<PendingJob['state'], CatalogSyncJobState>;
 
 /** What the daily job did with each supplier, by code. */
 export interface CatalogSyncAllResult {
@@ -19,8 +36,9 @@ export interface CatalogSyncAllResult {
 }
 
 /**
- * The catalog sync as queue work: asking for a sync (the daily job here, the admin panel's button
- * in part 5) and running one (the `catalog.sync` handler of the worker).
+ * The catalog sync as queue work: asking for a sync (the daily job here, the button of the
+ * «Поставщики» section), telling whether one is in the queue, and running one (the
+ * `catalog.sync` handler of the worker).
  */
 @Injectable()
 export class CatalogJobs {
@@ -38,6 +56,17 @@ export class CatalogJobs {
    */
   requestSync(supplierId: string): Promise<string | null> {
     return this.queue.enqueue(catalogSyncQueue, { supplierId }, { singletonKey: supplierId });
+  }
+
+  /** The sync of the supplier that is queued, running or waiting for a retry; null when none is. */
+  async pendingSync(supplierId: string): Promise<PendingSync | null> {
+    const job = await this.queue.findPending(catalogSyncQueue, supplierId);
+    if (job === undefined) return null;
+    return {
+      state: SYNC_STATE_OF_JOB[job.state],
+      requestedAt: job.createdOn,
+      retryAt: job.state === 'retry' ? job.startAfter : null,
+    };
   }
 
   /** The daily job: a sync for every supplier that is switched on and configured. */

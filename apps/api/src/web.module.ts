@@ -15,6 +15,7 @@ import { QueueModule } from './queue/queue.module.js';
 import { SearchModule } from './search/search.module.js';
 import { SettingsAdminModule } from './settings/settings-admin.module.js';
 import { SettingsModule } from './settings/settings.module.js';
+import { SuppliersAdminModule } from './suppliers/suppliers-admin.module.js';
 import { SuppliersModule } from './suppliers/suppliers.module.js';
 
 export interface WebModuleOptions {
@@ -40,6 +41,7 @@ export class WebModule {
         SettingsAdminModule,
         SuppliersModule,
         CatalogModule,
+        SuppliersAdminModule,
         SearchModule,
       ],
       controllers: [HealthController],
