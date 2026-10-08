@@ -102,7 +102,10 @@ function JobActionDialog({
  */
 export function DeadLetterTab({ sources }: { sources: DeadLetterSource[] }) {
   const { t } = useTranslation();
-  const [source, setSource] = useState<string>();
+  const [chosen, setChosen] = useState<string>();
+  // A queue with no jobs left is no longer an option: its filter goes with it, not stays set on
+  // a list that is empty and a select that shows «Все».
+  const source = sources.some((entry) => entry.name === chosen) ? chosen : undefined;
   const [acting, setActing] = useState<{ action: JobAction; job: DeadLetterJob }>();
   const [notice, setNotice] = useState<Notice>();
   const jobs = useDeadLetterJobs({ source });
@@ -247,7 +250,7 @@ export function DeadLetterTab({ sources }: { sources: DeadLetterSource[] }) {
         ]}
         onChange={(event) => {
           const value = event.currentTarget.value;
-          setSource(value === '' ? undefined : value);
+          setChosen(value === '' ? undefined : value);
         }}
       />
       {notice && (

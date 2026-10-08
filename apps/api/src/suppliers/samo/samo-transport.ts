@@ -371,7 +371,10 @@ export class SamoTransport {
       detail:
         failure.detail === undefined
           ? undefined
-          : sanitizeDetail(failure.detail, [this.#credentials.token.reveal()]),
+          : sanitizeDetail(failure.detail, [
+              this.#credentials.token.reveal(),
+              ...baseUrlSecrets(this.#credentials.baseUrl),
+            ]),
     });
   }
 
@@ -473,4 +476,16 @@ function pathText(path: readonly PropertyKey[]): string {
         : '.<key>';
     })
     .join('');
+}
+
+/** The supplier's address as a supplier message may repeat it: whole, as host:port, as host. */
+function baseUrlSecrets(baseUrl: string): string[] {
+  const found = [baseUrl];
+  try {
+    const url = new URL(baseUrl);
+    found.push(url.host, url.hostname);
+  } catch {
+    // Not a URL: the whole text is still redacted.
+  }
+  return [...new Set(found)].sort((a, b) => b.length - a.length);
 }

@@ -85,6 +85,11 @@ const LOGGED = new Set<string>(LOGGED_SUPPLIER_ERROR_CODES);
 
 const isLogged = (code: SupplierErrorCode): code is LoggedSupplierErrorCode => LOGGED.has(code);
 
+/** Whether a number fits the `integer` column. */
+function fitsInt32(value: number | undefined): value is number {
+  return value !== undefined && Number.isInteger(value) && value >= -(2 ** 31) && value < 2 ** 31;
+}
+
 /**
  * Records every failed request to a supplier in `supplier_errors`, for the «Ошибки» section,
  * without ever slowing or failing the request: `record` only puts the failure in memory and
@@ -140,7 +145,8 @@ export class SupplierErrorLog implements OnApplicationShutdown {
       supplierId,
       action: printable(failure.action),
       code: failure.code,
-      samoCode: failure.samoCode ?? null,
+      // The column is an int32: a code outside it is stored as null, not allowed to fail the batch.
+      samoCode: fitsInt32(failure.samoCode) ? failure.samoCode : null,
       httpStatus: failure.httpStatus ?? null,
       detail: failure.detail === undefined ? null : printable(failure.detail),
       durationMs: Math.max(0, Math.round(failure.durationMs)),
