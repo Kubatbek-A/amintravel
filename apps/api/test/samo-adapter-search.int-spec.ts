@@ -378,6 +378,15 @@ describe('SamoAdapter: search and recheck', () => {
       expect(result).toMatchObject({ status: 'changed', offer: { price: 650.5 } });
     });
 
+    it('compares a price of more than two decimals as the stored one, to the cent, half up', async () => {
+      // The search stored 1.005 as 1.01 (half up); 1.005 × 100 is 100.49999… as a float.
+      fake.reply('SearchTour_PRICES', prices({ ...PRICE, price: '1.005' }));
+
+      const result = await adapter.recheckOffer({ ...snapshotOf(found), price: 1.01 });
+
+      expect(result).toMatchObject({ status: 'same', offer: { price: 1.005 } });
+    });
+
     it('finds the offer by its keys when the supplier gave it another id', async () => {
       fake.reply(
         'SearchTour_PRICES',

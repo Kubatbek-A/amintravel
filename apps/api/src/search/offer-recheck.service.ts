@@ -5,7 +5,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import type { SupplierOffer } from '../suppliers/travel-supplier.js';
-import { kgsRateOf, toCents } from './search-results.js';
+import { kgsPriceOf, kgsRateOf, toCents } from './search-results.js';
 import { SearchStore, type StoredOffer } from './search-store.js';
 
 /** Where OfferRecheck writes its lines. PinoLogger fits it. */
@@ -79,7 +79,7 @@ export class OfferRecheck {
       currency: offer.currency,
       newPrice,
       newCurrency: now?.currency ?? null,
-      newPriceKgs: newPrice === null || rate === undefined ? null : toCents(newPrice * rate),
+      newPriceKgs: newPrice === null || rate === undefined ? null : kgsPriceOf(newPrice, rate),
       kgsRate: newPrice === null ? null : (rate ?? null),
       error,
       checkedAt: new Date().toISOString(),

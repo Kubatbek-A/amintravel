@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { centsOf } from '../../money/money.js';
 import { SupplierError } from '../supplier-error.js';
 import {
   isSellable,
@@ -352,7 +353,7 @@ export class SamoAdapter implements TravelSupplier {
     const offer = findRechecked(items, snapshot.externalId, request);
     if (offer === undefined || !isSellable(offer)) return { status: 'unavailable' };
     const same =
-      offer.currency === snapshot.currency && cents(offer.price) === cents(snapshot.price);
+      offer.currency === snapshot.currency && centsOf(offer.price) === centsOf(snapshot.price);
     return { status: same ? 'same' : 'changed', offer };
   }
 
@@ -456,9 +457,6 @@ export class SamoAdapter implements TravelSupplier {
     return params;
   }
 }
-
-/** A price to the cent, for comparing two prices of one offer. */
-const cents = (price: number) => Math.round(price * 100);
 
 /** `.townKey` for the path `['townKey']`; the row schemas are flat, their keys field names. */
 function fieldPath(path: readonly PropertyKey[]): string {

@@ -5,6 +5,7 @@ import {
   type KgsRates,
   type SearchQuery,
 } from '@amin/contracts';
+import { convertToCents, multiplyToCents, toCents } from '../money/money.js';
 import { isSellable, type SupplierOffer } from '../suppliers/travel-supplier.js';
 import type { OfferRecord } from './search-store.js';
 
@@ -13,65 +14,6 @@ import type { OfferRecord } from './search-store.js';
  * model with the som price, without what cannot be sold or does not fit the request, cheapest
  * first. Pure functions.
  */
-
-/*
- * Money is counted in whole cents (tyiyn) with integers, never with floating arithmetic: a number
- * is read from its shortest decimal form (`String`) as digits and a power of ten, products and
- * quotients are exact BigInt values, and the result is rounded to the cent half up — as Postgres
- * `round(numeric, 2)` does — so 1.15 USD at 87.5 is 100.63 som, not the 100.62 of a float.
- */
-
-/** A finite number exactly as its shortest decimal form writes it: `units / 10^scale`. */
-function decimalOf(value: number): { units: bigint; scale: number } {
-  if (!Number.isFinite(value)) throw new RangeError(`not a finite number: ${value}`);
-  const [mantissa = '0', exponent = '0'] = String(value).toLowerCase().split('e');
-  const negative = mantissa.startsWith('-');
-  const [whole = '0', fraction = ''] = mantissa.replace('-', '').split('.');
-  let units = BigInt(whole + fraction);
-  let scale = fraction.length - Number(exponent);
-  if (scale < 0) {
-    units *= 10n ** BigInt(-scale);
-    scale = 0;
-  }
-  return { units: negative ? -units : units, scale };
-}
-
-/** `numerator / denominator` (denominator above zero) to a whole number, halves away from zero. */
-function divideHalfUp(numerator: bigint, denominator: bigint): bigint {
-  const magnitude = numerator < 0n ? -numerator : numerator;
-  const quotient = (2n * magnitude + denominator) / (2n * denominator);
-  return numerator < 0n ? -quotient : quotient;
-}
-
-/** A number in whole cents, rounded half up. */
-function centsOf(value: number): bigint {
-  const { units, scale } = decimalOf(value);
-  return divideHalfUp(units * 100n, 10n ** BigInt(scale));
-}
-
-/** Whole cents as a number of two decimals at most (parsing the decimal text rounds correctly). */
-const fromCents = (cents: bigint): number => Number(`${cents}e-2`);
-
-/** A price to the cent, the precision the offers table keeps; halves of a cent round up. */
-export const toCents = (value: number): number => fromCents(centsOf(value));
-
-/** `price × rate` to the cent, exactly, halves up. */
-function multiplyToCents(price: number, rate: number): number {
-  const { units, scale } = decimalOf(rate);
-  return fromCents(divideHalfUp(centsOf(price) * units, 10n ** BigInt(scale)));
-}
-
-/** `price × rate ÷ divisor` to the cent, exactly, halves up; `divisor` is above zero. */
-function convertToCents(price: number, rate: number, divisor: number): number {
-  const by = decimalOf(rate);
-  const over = decimalOf(divisor);
-  return fromCents(
-    divideHalfUp(
-      centsOf(price) * by.units * 10n ** BigInt(over.scale),
-      over.units * 10n ** BigInt(by.scale),
-    ),
-  );
-}
 
 /**
  * Stars of a category as a supplier writes it: `*****` — 5, `4*`, `4 *`, `4+`, `4` — 4; anything
@@ -83,6 +25,11 @@ export function starsOf(category: string | undefined): number | null {
   const digit = /^([1-5])(?:\s*[*+]|\s*$)/.exec(text)?.[1];
   return digit === undefined ? null : Number(digit);
 }
+
+export { toCents };
+
+/** The som price of `price` at `rate` som per unit, to the tyiyn, half up: one rule for the search and the recheck. */
+export const kgsPriceOf = (price: number, rate: number): number => multiplyToCents(price, rate);
 
 /** The code of a currency as a supplier may write it: without spaces around, upper case. */
 const currencyCode = (currency: string): string => currency.trim().toUpperCase();
@@ -133,7 +80,7 @@ export function toOfferRecord(
     currency: offer.currency,
     // Fits `numeric(16, 2)` only while prices and rates are bounded: SAMO_MAX_PRICE (samo-prices.ts)
     // times KGS_RATE_MAX (settings) stays under 10^14. A supplier without such a cap needs its own.
-    priceKgs: rate === undefined ? null : multiplyToCents(price, rate),
+    priceKgs: rate === undefined ? null : kgsPriceOf(price, rate),
     fxRate: rate ?? null,
     hotelAvailability: offer.hotelAvailability,
     flightThere: offer.flightThere,
