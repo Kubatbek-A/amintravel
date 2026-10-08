@@ -8,14 +8,29 @@ import { Navigate, Route, Routes } from 'react-router';
 import { RequireRole } from './auth/require-role.js';
 import { RequireSession } from './auth/require-session.js';
 import { AppLayout } from './layout/app-layout.js';
+import { lazySection } from './layout/section-boundary.js';
 import { ChangePasswordPage } from './pages/change-password-page.js';
 import { HomePage } from './pages/home-page.js';
 import { LoginPage } from './pages/login-page.js';
-import { ManagersPage } from './pages/managers-page.js';
 import { NotFoundPage } from './pages/not-found-page.js';
-import { SettingsPage } from './pages/settings-page.js';
 import { useCurrentManager } from './auth/session.js';
 import { theme } from './theme.js';
+
+/*
+ * The sections are loaded when first opened, each a file of its own (stage 2 plan, section 3):
+ * the first screen — sign-in, home — does not wait for them, and the bundle stays small as
+ * sections are added. AppLayout shows a loader while one arrives, and a message if its file is
+ * gone (section-boundary.tsx).
+ */
+const ManagersPage = lazySection(() =>
+  import('./pages/managers-page.js').then((module) => module.ManagersPage),
+);
+const SettingsPage = lazySection(() =>
+  import('./pages/settings-page.js').then((module) => module.SettingsPage),
+);
+const SuppliersPage = lazySection(() =>
+  import('./pages/suppliers-page.js').then((module) => module.SuppliersPage),
+);
 
 /**
  * The password form inside the frame when chosen from the menu, alone when it is required. Once a
@@ -57,6 +72,14 @@ export function AppRoutes() {
           element={
             <RequireRole role="admin">
               <ManagersPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="suppliers"
+          element={
+            <RequireRole role="admin">
+              <SuppliersPage />
             </RequireRole>
           }
         />
