@@ -40,6 +40,7 @@ export function AppLayout() {
           { to: '/managers', label: t('layout.managers'), end: false },
           { to: '/suppliers', label: t('layout.suppliers'), end: false },
           { to: '/settings', label: t('layout.settings'), end: false },
+          { to: '/errors', label: t('errorLog.menu'), end: false },
         ]
       : []),
     { to: '/change-password', label: t('layout.changePassword'), end: false },
