@@ -35,7 +35,7 @@ const notFound = (message: string, errorCode: string) =>
 
 /**
  * The search of tours for the admin panel: every signed-in manager, administrators too (spec,
- * section 9, `POST /search`); the «Поиск туров» section comes in part 5.
+ * section 9, `POST /search`).
  */
 @Controller()
 @Roles('manager', 'admin')

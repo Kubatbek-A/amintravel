@@ -424,6 +424,55 @@ describe('the «Поиск туров» section', () => {
     expect(requests(api, `GET /api/searches/${SEARCH_ID}/offers`)[0]?.search).toBe('?page=2');
   });
 
+  it('shows a loader, not an empty body or the old rows, while another page is read', async () => {
+    const api = signedIn();
+    const firstPage = Array.from({ length: 50 }, (_, index) => offer(index + 1));
+    api.on('POST', '/search', {
+      status: 200,
+      body: { ...RESULTS, total: 101, offers: firstPage },
+    });
+    const release: (() => void)[] = [];
+    api.on('GET', `/searches/${SEARCH_ID}/offers`, (_init, url) => {
+      const page = Number(url.searchParams.get('page'));
+      return new Promise((resolve) => {
+        release.push(() =>
+          resolve({
+            status: 200,
+            body: {
+              searchId: SEARCH_ID,
+              page,
+              pageSize: 50,
+              total: 101,
+              offers: [offer(page + 49)],
+            },
+          }),
+        );
+      });
+    });
+    const { user } = renderApp('/search');
+    await chooseTurkey(user);
+    await user.click(screen.getByRole('button', { name: 'Искать' }));
+    await offersTable();
+
+    await user.click(screen.getByRole('button', { name: '2' }));
+    expect(await screen.findByLabelText('Загрузка…')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: /.*/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(release).toHaveLength(1));
+    release[0]!();
+    expect(
+      await within(await offersTable()).findByRole('row', { name: /Hotel 51/ }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '3' }));
+    expect(await screen.findByLabelText('Загрузка…')).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /Hotel 51/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(release).toHaveLength(2));
+    release[1]!();
+    expect(
+      await within(await offersTable()).findByRole('row', { name: /Hotel 52/ }),
+    ).toBeInTheDocument();
+  });
+
   it.each<[string, Partial<RecheckResponse>, string]>([
     [
       'the same price',
@@ -439,7 +488,7 @@ describe('the «Поиск туров» section', () => {
     [
       'that the supplier did not answer',
       { status: 'unconfirmed', error: 'timeout' },
-      'Не удалось проверить: поставщик не успел ответить',
+      'Не удалось проверить (поставщик: не успел ответить)',
     ],
   ])('rechecks the price of an offer and shows %s', async (_name, result, text) => {
     const api = signedIn();

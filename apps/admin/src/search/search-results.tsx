@@ -4,7 +4,7 @@ import {
   SearchErrorCode,
   type SearchResults,
 } from '@amin/contracts';
-import { Alert, Badge, Button, Group, Pagination, Stack, Table, Text } from '@mantine/core';
+import { Alert, Badge, Button, Group, Loader, Pagination, Stack, Table, Text } from '@mantine/core';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -126,6 +126,7 @@ export function SearchResultsView({ results }: { results: SearchResults }) {
   const [page, setPage] = useState(1);
   const later = useSearchOffersPage(results.searchId, page);
   const pages = Math.max(1, Math.ceil(results.total / SEARCH_PAGE_SIZE));
+  const changing = page > 1 && (later.isPending || later.isPlaceholderData);
   const offers = page === 1 ? results.offers : (later.data?.offers ?? []);
   const names = new Map(results.suppliers.map((status) => [status.supplier, status.name]));
 
@@ -166,31 +167,37 @@ export function SearchResultsView({ results }: { results: SearchResults }) {
               {resultsErrorMessage(later.error, t)}
             </Alert>
           )}
-          <Table.ScrollContainer minWidth={1100}>
-            <Table striped aria-label={t('search.results.title')}>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>{t('search.results.hotel')}</Table.Th>
-                  <Table.Th>{t('search.results.resort')}</Table.Th>
-                  <Table.Th>{t('search.results.room')}</Table.Th>
-                  <Table.Th>{t('search.results.dates')}</Table.Th>
-                  <Table.Th>{t('search.results.price')}</Table.Th>
-                  <Table.Th>{t('search.results.places')}</Table.Th>
-                  <Table.Th>{t('search.results.supplier')}</Table.Th>
-                  <Table.Th>{t('search.results.recheck')}</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {offers.map((offer) => (
-                  <OfferRow
-                    key={offer.id}
-                    offer={offer}
-                    supplierName={names.get(offer.supplier) ?? offer.supplier}
-                  />
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
+          {changing ? (
+            <Group justify="center" py="xl">
+              <Loader aria-label={t('app.loading')} />
+            </Group>
+          ) : (
+            <Table.ScrollContainer minWidth={1100}>
+              <Table striped aria-label={t('search.results.title')}>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>{t('search.results.hotel')}</Table.Th>
+                    <Table.Th>{t('search.results.resort')}</Table.Th>
+                    <Table.Th>{t('search.results.room')}</Table.Th>
+                    <Table.Th>{t('search.results.dates')}</Table.Th>
+                    <Table.Th>{t('search.results.price')}</Table.Th>
+                    <Table.Th>{t('search.results.places')}</Table.Th>
+                    <Table.Th>{t('search.results.supplier')}</Table.Th>
+                    <Table.Th>{t('search.results.recheck')}</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {offers.map((offer) => (
+                    <OfferRow
+                      key={offer.id}
+                      offer={offer}
+                      supplierName={names.get(offer.supplier) ?? offer.supplier}
+                    />
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+          )}
           {pages > 1 && (
             <Group justify="center">
               <Pagination total={pages} value={page} onChange={setPage} />

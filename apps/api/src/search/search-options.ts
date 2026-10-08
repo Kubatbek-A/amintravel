@@ -30,13 +30,14 @@ export const SEARCH_OPTIONS_CACHE_ENTRIES = 500;
  */
 export const SEARCH_OPTIONS_MAX_ROWS = 5_000;
 
-const NOTHING: Omit<SearchOptionsResponse, 'unavailable'> = {
+/** Empty lists, new at each call: a response is cached and must share no array with another. */
+const nothing = (): Omit<SearchOptionsResponse, 'unavailable'> => ({
   departures: [],
   countries: [],
   resorts: [],
   meals: [],
   stars: [],
-};
+});
 
 /** A catalog row with its names and the supplier it belongs to. */
 interface NamedRow {
@@ -100,7 +101,7 @@ export class SearchOptionsService {
 
   /** The lists for normalized names (empty: not chosen), from the catalogs of `ids`. */
   async #read(ids: string[], departure: string, country: string): Promise<SearchOptionsResponse> {
-    if (ids.length === 0) return { ...NOTHING, unavailable: 'no_suppliers' };
+    if (ids.length === 0) return { ...nothing(), unavailable: 'no_suppliers' };
     const [departures, meals] = await Promise.all([
       this.db
         .select({
@@ -118,9 +119,9 @@ export class SearchOptionsService {
         .where(and(inArray(supplierMeals.supplierId, ids), sql`${supplierMeals.active}`))
         .limit(SEARCH_OPTIONS_MAX_ROWS),
     ]);
-    if (departures.length === 0) return { ...NOTHING, unavailable: 'no_catalog' };
+    if (departures.length === 0) return { ...nothing(), unavailable: 'no_catalog' };
     const options: SearchOptionsResponse = {
-      ...NOTHING,
+      ...nothing(),
       departures: distinctNames(departures, ids),
       meals: distinctNames(meals, ids),
       unavailable: null,

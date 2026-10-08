@@ -29,14 +29,20 @@ export function supplierStatusText(status: SearchSupplierStatus, t: TFunction): 
     case 'ok':
       return t('search.suppliers.ok', { name, offers });
     case 'partial':
-      return t('search.suppliers.partial', { name, offers, reason });
+      return reason === ''
+        ? t('search.suppliers.partialNoReason', { name, offers })
+        : t('search.suppliers.partial', { name, offers, reason });
     case 'failed':
-      return t('search.suppliers.failed', { name, reason });
+      return reason === ''
+        ? t('search.suppliers.failedNoReason', { name })
+        : t('search.suppliers.failed', { name, reason });
     case 'not_searched':
-      return t('search.suppliers.notSearched', {
-        name,
-        reason: status.skipReason === null ? '' : t(`search.skipReasons.${status.skipReason}`),
-      });
+      return status.skipReason === null
+        ? t('search.suppliers.notSearchedNoReason', { name })
+        : t('search.suppliers.notSearched', {
+            name,
+            reason: t(`search.skipReasons.${status.skipReason}`),
+          });
   }
 }
 
