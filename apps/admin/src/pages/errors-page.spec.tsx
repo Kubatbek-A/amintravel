@@ -166,6 +166,39 @@ describe('the «Ошибки» section', () => {
     ).toHaveTextContent('Обновление каталога поставщика (2)');
   });
 
+  it('drops the queue filter once its queue has no jobs left', async () => {
+    const api = signedInAdmin();
+    api.on('DELETE', `/errors/jobs/${JOB_ID}`, { status: 200, body: { deleted: true } });
+    const { user } = renderApp('/errors');
+    await user.click(await screen.findByRole('tab', { name: /Задачи/ }));
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'Очередь' }),
+      'catalog.sync',
+    );
+    await waitFor(() => {
+      expect(urls().some((url) => url.includes('source=catalog.sync'))).toBe(true);
+    });
+    api.on('GET', '/errors/summary', {
+      status: 200,
+      body: { ...SUMMARY, jobs: { total: 0, sources: [] } },
+    });
+    api.on('GET', '/errors/jobs', { status: 200, body: { jobs: [], nextBefore: null } });
+    const before = requests(api, 'GET /api/errors/jobs').length;
+
+    await user.click(await screen.findByRole('button', { name: 'Удалить' }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Удалить задачу' })).getByRole('button', {
+        name: 'Удалить',
+      }),
+    );
+
+    await waitFor(() => {
+      const later = requests(api, 'GET /api/errors/jobs').slice(before);
+      expect(later.at(-1)!.search).not.toContain('source=');
+    });
+    expect(screen.getByRole('combobox', { name: 'Очередь' })).toHaveValue('');
+  });
+
   it('sends a job back to its queue after asking, and says so', async () => {
     const api = signedInAdmin();
     api.on('POST', `/errors/jobs/${JOB_ID}/redrive`, {

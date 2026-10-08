@@ -125,6 +125,17 @@ describe('SupplierErrorLog', () => {
     expect(fake.rows()[0]!.detail).toBe('bad byte here');
   });
 
+  it('stores a supplier code outside the integer range as null, and writes the rest', async () => {
+    const fake = fakeStore();
+    const log = create(fake.store);
+
+    log.record(SUPPLIER, failure({ samoCode: 3_000_000_000 }));
+    log.record(SUPPLIER, failure({ samoCode: 101 }));
+    await log.flush();
+
+    expect(fake.rows().map((row) => row.samoCode)).toEqual([null, 101]);
+  });
+
   it('makes the detail well-formed: an emoji cut in half cannot fail the batch', async () => {
     const fake = fakeStore();
     const log = create(fake.store);

@@ -76,6 +76,20 @@ describe('SamoTransport and the listener of failures', () => {
     expect(failures[0]!.detail).toBe((error as SupplierError).detail);
   });
 
+  it('redacts the supplier address when its message repeats it', async () => {
+    const host = new URL(fake.baseUrl).host;
+    fake.reply('SearchTour_PRICES', {
+      samoError: 101,
+      message: `bad request ${fake.baseUrl}/export/default.php?a=1 on ${host} and ${new URL(fake.baseUrl).hostname}`,
+    });
+
+    await outcome(recording().call('SearchTour_PRICES', z.unknown()));
+
+    expect(failures[0]!.detail).toBe(
+      'bad request [redacted]/export/default.php?a=1 on [redacted] and [redacted]',
+    );
+  });
+
   it('tells of a call that ran out of time, with how long it took', async () => {
     fake.reply('SearchTour_TOWNFROMS', { delayMs: 500 });
 

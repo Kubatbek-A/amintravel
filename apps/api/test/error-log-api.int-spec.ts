@@ -130,6 +130,23 @@ describe('the «Ошибки» routes', () => {
       );
       expect(left.jobs.map((job) => job.id)).toContain(id);
     });
+
+    it('refuses a delete sent from another site', async () => {
+      const id = await deadLetter({ attempt: 'cross-site-delete' });
+
+      const res = await app.inject({
+        method: 'DELETE',
+        url: `/api/errors/jobs/${id}`,
+        headers: { cookie: admin.cookie, origin: 'https://evil.example' },
+      });
+
+      expect(res.statusCode).toBe(403);
+      expect(errorOf(res).code).toBe('CROSS_SITE_REQUEST');
+      const left = DeadLetterJobsResponseSchema.parse(
+        (await call('GET', `/errors/jobs?source=${QUEUE_NAME}`, admin.cookie)).json(),
+      );
+      expect(left.jobs.map((job) => job.id)).toContain(id);
+    });
   });
 
   it('GET /api/errors/summary counts the failures of each supplier and the waiting jobs', async () => {

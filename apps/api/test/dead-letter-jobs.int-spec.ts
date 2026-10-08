@@ -186,6 +186,18 @@ describe('DeadLetterJobs', () => {
     await boss.deleteJob(PLAIN, waiting[0]!.id);
   });
 
+  it('sends a job back once when two redrives race', async () => {
+    const data = { supplierId: kompasId, attempt: 'race' };
+    const id = await deadLetter(PLAIN, data, { message: 'supplier down' });
+
+    const outcomes = await Promise.all([jobs.redrive(id, ACTOR), jobs.redrive(id, ACTOR)]);
+
+    expect([...outcomes].sort()).toEqual(['gone', 'redriven']);
+    const waiting = await boss.findJobs(PLAIN, { data, queued: true });
+    expect(waiting).toHaveLength(1);
+    await boss.deleteJob(PLAIN, waiting[0]!.id);
+  });
+
   it('leaves a job its queue may hold only once while it holds one, and sends it later', async () => {
     const id = await deadLetter(
       SINGLE,
