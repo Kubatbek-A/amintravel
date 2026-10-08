@@ -16,6 +16,7 @@
 !apps/admin/vite.config.ts
 !apps/admin/public/**
 !apps/admin/src/**
+!apps/admin/scripts/**
 !packages/contracts/package.json
 !packages/contracts/tsconfig*.json
 !packages/contracts/src/**
