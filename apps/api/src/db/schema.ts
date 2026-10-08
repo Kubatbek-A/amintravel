@@ -572,6 +572,63 @@ export const offers = pgTable(
   ],
 );
 
+/**
+ * The supplier error kinds the error log records (`supplier_errors.code`): all but `no_results`,
+ * an empty answer. `LOGGED_SUPPLIER_ERROR_CODES` of @amin/contracts (a test checks that the two lists
+ * agree).
+ */
+export const SUPPLIER_ERROR_LOG_CODES = [
+  'auth',
+  'timeout',
+  'bad_request',
+  'narrow_range',
+  'unavailable',
+  'unknown',
+] as const;
+const SUPPLIER_ERROR_LOG_CODES_SQL = sql.raw(
+  `(${SUPPLIER_ERROR_LOG_CODES.map((code) => `'${code}'`).join(', ')})`,
+);
+
+/**
+ * Every failed request to a supplier (the «Ошибки» section, spec, section 9): what the supplier's
+ * client knew of the failure — never the request, its parameters, the answer's body or the token.
+ * Written in batches by `SupplierErrorLog`, never updated; kept 30 days (the cleanup job). Not the
+ * spec's `supplier_requests`, the trace of every request of the AI's tools (stages 3–4).
+ */
+export const supplierErrors = pgTable(
+  'supplier_errors',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    // Suppliers are never deleted; a test's own supplier takes its errors with it.
+    supplierId: uuid('supplier_id')
+      .notNull()
+      .references(() => suppliers.id, { onDelete: 'cascade' }),
+    /** The supplier's method (`SearchTour_PRICES`). */
+    action: text('action').notNull(),
+    code: text('code', { enum: SUPPLIER_ERROR_LOG_CODES }).notNull(),
+    /** The supplier's own error number, when it sent one. */
+    samoCode: integer('samo_code'),
+    httpStatus: smallint('http_status'),
+    /** The client's short explanation, without the token (`SupplierError.detail`). */
+    detail: text('detail'),
+    durationMs: integer('duration_ms').notNull(),
+    /** When the request failed; the row is written up to a few seconds later. */
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    // The list, newest first, and the cleanup, oldest first; `id` breaks ties of the paging.
+    index('supplier_errors_occurred_at_idx').on(t.occurredAt, t.id),
+    // The list of one supplier, and its count of the last day.
+    index('supplier_errors_supplier_id_occurred_at_idx').on(t.supplierId, t.occurredAt, t.id),
+    // The list of one code.
+    index('supplier_errors_code_occurred_at_idx').on(t.code, t.occurredAt, t.id),
+    check('supplier_errors_code_check', sql`${t.code} in ${SUPPLIER_ERROR_LOG_CODES_SQL}`),
+    check('supplier_errors_duration_ms_check', sql`${t.durationMs} >= 0`),
+  ],
+);
+
 export type Manager = typeof managers.$inferSelect;
 export type NewManager = typeof managers.$inferInsert;
 export type ManagerSession = typeof managerSessions.$inferSelect;
@@ -588,3 +645,5 @@ export type Search = typeof searches.$inferSelect;
 export type NewSearch = typeof searches.$inferInsert;
 export type Offer = typeof offers.$inferSelect;
 export type NewOffer = typeof offers.$inferInsert;
+export type SupplierErrorRow = typeof supplierErrors.$inferSelect;
+export type NewSupplierErrorRow = typeof supplierErrors.$inferInsert;

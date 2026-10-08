@@ -4,6 +4,7 @@ import type * as z from 'zod';
 import type { SupplierCredentials } from '../../config/config.js';
 import { ConcurrencyLimit } from '../concurrency-limit.js';
 import { sanitizeDetail, SupplierError, type SupplierErrorCode } from '../supplier-error.js';
+import { markHandled, type SupplierFailureListener } from '../supplier-error-log.js';
 import {
   httpStatusKind,
   isSamoAuthText,
@@ -62,6 +63,14 @@ export interface SamoTransportOptions {
    * at a time stops none that run, only what would start.
    */
   limits?: () => SamoTransportLimits | Promise<SamoTransportLimits>;
+  /**
+   * Told of every failed call that reached the supplier (not of a call its caller cancelled, nor of
+   * one that failed before it was sent, nor of a `busy` timeout, spent in our own queue for a free
+   * slot), after the log line and before the call rejects: the supplier error log
+   * (SupplierErrorLog). It must return at once; whatever it throws is ignored, so it can never
+   * change how the call ends.
+   */
+  onFailure?: SupplierFailureListener;
 }
 
 /** Method parameters; values are sent as given, so dates and flags arrive already encoded. */
@@ -113,12 +122,14 @@ export class SamoTransport {
   readonly #logger: SupplierLogger;
   readonly #limits: () => SamoTransportLimits | Promise<SamoTransportLimits>;
   readonly #limit = new ConcurrencyLimit(SAMO_TRANSPORT_DEFAULTS.maxConcurrency);
+  readonly #onFailure: SupplierFailureListener | undefined;
 
   constructor(options: SamoTransportOptions) {
     this.supplierCode = options.supplierCode;
     this.#credentials = options.credentials;
     this.#logger = options.logger;
     this.#limits = options.limits ?? (() => SAMO_TRANSPORT_DEFAULTS);
+    this.#onFailure = options.onFailure;
   }
 
   /**
@@ -193,7 +204,31 @@ export class SamoTransport {
           ? 'supplier request not answered in time: our own requests held its slots'
           : 'supplier request failed',
       );
+      // The error log hears of what the supplier did: not of a call never sent, nor of a busy one.
+      if (sentAt !== undefined && !failure.busy) {
+        this.#report(failure, Math.round(performance.now() - started));
+      }
+      // Either way the log has had its say: SuppliersService must not record it again.
+      markHandled(failure);
       throw failure;
+    }
+  }
+
+  /** Tells the listener of failures, if there is one; nothing it does reaches the caller. */
+  #report(failure: SupplierError, durationMs: number): void {
+    if (this.#onFailure === undefined) return;
+    try {
+      this.#onFailure({
+        action: failure.action,
+        code: failure.code,
+        samoCode: failure.samoCode,
+        httpStatus: failure.httpStatus,
+        detail: failure.detail,
+        durationMs,
+        occurredAt: new Date(),
+      });
+    } catch {
+      // The record of a failure must never become a failure of its own.
     }
   }
 
@@ -336,7 +371,10 @@ export class SamoTransport {
       detail:
         failure.detail === undefined
           ? undefined
-          : sanitizeDetail(failure.detail, [this.#credentials.token.reveal()]),
+          : sanitizeDetail(failure.detail, [
+              this.#credentials.token.reveal(),
+              ...baseUrlSecrets(this.#credentials.baseUrl),
+            ]),
     });
   }
 
@@ -438,4 +476,16 @@ function pathText(path: readonly PropertyKey[]): string {
         : '.<key>';
     })
     .join('');
+}
+
+/** The supplier's address as a supplier message may repeat it: whole, as host:port, as host. */
+function baseUrlSecrets(baseUrl: string): string[] {
+  const found = [baseUrl];
+  try {
+    const url = new URL(baseUrl);
+    found.push(url.host, url.hostname);
+  } catch {
+    // Not a URL: the whole text is still redacted.
+  }
+  return [...new Set(found)].sort((a, b) => b.length - a.length);
 }

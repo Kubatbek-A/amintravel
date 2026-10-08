@@ -280,7 +280,8 @@ describe('catalog tables', () => {
 
   it('indexes the reads of later parts: by supplier and parent, active rows only', async () => {
     const indexes = await db.execute<{ indexname: string; indexdef: string }>(
-      sql`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname ~ '^supplier_[a-z]+_.*_idx$' ORDER BY indexname`,
+      // The catalog tables only: `supplier_errors` (the «Ошибки» section) has its own test.
+      sql`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname ~ '^supplier_[a-z]+_.*_idx$' AND tablename <> 'supplier_errors' ORDER BY indexname`,
     );
 
     expect(
