@@ -69,6 +69,8 @@ interface RequestOutcome {
   requests: number;
   narrowed: boolean;
   error?: SupplierErrorKind;
+  /** The `timeout` was ours: the request waited for a free slot held by our other requests. */
+  busy?: boolean;
 }
 
 /** What one supplier gave a search. */
@@ -200,6 +202,7 @@ export class SearchService {
           outcome: status.outcome,
           requests: status.requests,
           error: status.error,
+          busy: status.busy,
         })),
       },
       'search done',
@@ -275,7 +278,7 @@ export class SearchService {
     query: SearchQuery,
     range: RequestRange,
     deadline: AbortSignal,
-  ): Promise<{ offers: SupplierOffer[]; error?: SupplierErrorKind }> {
+  ): Promise<{ offers: SupplierOffer[]; error?: SupplierErrorKind; busy?: boolean }> {
     try {
       const listing = await plan.adapter.searchOffers(
         {
@@ -296,7 +299,8 @@ export class SearchService {
     } catch (error) {
       if (error instanceof SupplierError) {
         // An adapter answers "nothing matches" with no offers; one that throws it is no failure.
-        return error.code === 'no_results' ? { offers: [] } : { offers: [], error: error.code };
+        if (error.code === 'no_results') return { offers: [] };
+        return { offers: [], error: error.code, ...(error.busy ? { busy: true } : {}) };
       }
       if (deadline.aborted) return { offers: [], error: 'timeout' };
       // Not the supplier's failure: ours. The search goes on without this window, and says so.
@@ -337,10 +341,13 @@ function statusOf(
       requests: 0,
       narrowed: false,
       error: null,
+      busy: false,
       skipReason: plan.skipReason ?? 'request_cap',
     };
   }
   const failed = outcome.requests.filter((request) => request.error !== undefined);
+  // The supplier's own failures first: a request that only waited for our slots blames nobody.
+  const own = failed.filter((request) => request.busy !== true);
   const narrowed = outcome.requests.some((request) => request.narrowed);
   // A narrowed repeat answered for part of the range only: as partial as a failed window.
   const complete = failed.length === 0 && !narrowed;
@@ -349,7 +356,8 @@ function statusOf(
     outcome: complete ? 'ok' : failed.length === outcome.requests.length ? 'failed' : 'partial',
     requests: outcome.requests.reduce((sum, request) => sum + request.requests, 0),
     narrowed,
-    error: failed[0]?.error ?? null,
+    error: (own[0] ?? failed[0])?.error ?? null,
+    busy: failed.length > 0 && own.length === 0,
     skipReason: null,
   };
 }

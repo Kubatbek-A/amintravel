@@ -2,6 +2,7 @@ import type { KgsRates, SearchQuery, SearchResponse, SearchResults } from '@amin
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { Secret } from '../src/config/secret.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
 import { offers, searches, supplierDepartures, suppliers } from '../src/db/schema.js';
@@ -14,7 +15,9 @@ import {
   SearchService,
 } from '../src/search/search.service.js';
 import type { SettingsService } from '../src/settings/settings.service.js';
-import { SuppliersService } from '../src/suppliers/suppliers.service.js';
+import { SamoAdapter } from '../src/suppliers/samo/samo-adapter.js';
+import { SAMO_TRANSPORT_DEFAULTS, SamoTransport } from '../src/suppliers/samo/samo-transport.js';
+import { type SupplierState, SuppliersService } from '../src/suppliers/suppliers.service.js';
 import { createTestApp } from './support/create-test-app.js';
 import { FakeSamoServer, type FakeSamoRequest } from './support/fake-samo-server.js';
 import {
@@ -75,13 +78,17 @@ describe('SearchService', () => {
   const searchIds: string[] = [];
 
   /** A service reading `settings` and waiting `deadlineMs` for the suppliers. */
-  const serviceWith = (settings: Partial<SearchSettings> = {}, deadlineMs = 5_000) => {
+  const serviceWith = (
+    settings: Partial<SearchSettings> = {},
+    deadlineMs = 5_000,
+    supplierService: SuppliersService = app.get(SuppliersService),
+  ) => {
     const values: SearchSettings = { ...DEFAULTS, ...settings };
     const stub = {
       get: (key: keyof SearchSettings) => Promise.resolve(values[key]),
     } as unknown as Pick<SettingsService, 'get'>;
     return new SearchService(
-      app.get(SuppliersService),
+      supplierService,
       app.get(SearchCatalog),
       app.get(SearchStore),
       stub,
@@ -196,6 +203,7 @@ describe('SearchService', () => {
         offers: 2,
         narrowed: false,
         error: null,
+        busy: false,
         skipReason: null,
       },
       {
@@ -206,6 +214,7 @@ describe('SearchService', () => {
         offers: 2,
         narrowed: false,
         error: null,
+        busy: false,
         skipReason: null,
       },
     ]);
@@ -438,6 +447,47 @@ describe('SearchService', () => {
     expect(found.partial).toBe(true);
     expect(found.suppliers[1]).toMatchObject({ outcome: 'failed', error: 'timeout', offers: 0 });
     expect(found.offers.map((offer) => offer.supplier)).toEqual(['kompas', 'kompas']);
+  });
+
+  it('tells a request that ran out of time in the queue for our own slots from a supplier that did not answer', async () => {
+    // Kompas only, one request at a time, 1 s per request; each answer takes 600 ms. Two searches
+    // at once: one is answered in time; the other waits 600 ms for the slot, so the supplier gets
+    // only 400 ms of its second: the time ran out on our side, not the supplier's.
+    const real = app.get(SuppliersService);
+    const kompas = new SamoAdapter(
+      new SamoTransport({
+        supplierCode: 'kompas',
+        credentials: { baseUrl: kompasFake.baseUrl, token: new Secret(KOMPAS_TOKEN) },
+        logger: { debug: () => undefined, warn: () => undefined },
+        limits: () => ({ ...SAMO_TRANSPORT_DEFAULTS, timeoutMs: 1_000, maxConcurrency: 1 }),
+      }),
+    );
+    const onlyKompas = {
+      list: () => real.list(),
+      adapterFor: (supplier: SupplierState) => (supplier.code === 'kompas' ? kompas : undefined),
+    } as unknown as SuppliersService;
+    kompasFake.reply('SearchTour_PRICES', (params) => ({
+      ...pricesAnswer(params, KOMPAS_HOTELS),
+      delayMs: 600,
+    }));
+    const settings = { 'search.supplierConcurrency': 1, 'search.maxRequestsPerSearch': 1 };
+    const both = await Promise.all(
+      [0, 1].map(() => serviceWith(settings, 5_000, onlyKompas).search(QUERY)),
+    );
+    for (const one of both) if (one.kind === 'results') searchIds.push(one.searchId);
+
+    const statuses = both.map((one) => (one.kind === 'results' ? one.suppliers : []));
+    expect(statuses).toContainEqual([
+      expect.objectContaining({ supplier: 'kompas', outcome: 'ok', error: null, busy: false }),
+    ]);
+    expect(statuses).toContainEqual([
+      expect.objectContaining({
+        supplier: 'kompas',
+        outcome: 'failed',
+        error: 'timeout',
+        busy: true,
+      }),
+    ]);
   });
 
   it('never reuses partial results', async () => {

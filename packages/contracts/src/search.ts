@@ -202,8 +202,18 @@ export const SearchSupplierStatusSchema = z.object({
    * the dates or nights was not searched at this supplier.
    */
   narrowed: z.boolean(),
-  /** The kind of its first failure; null when nothing failed. */
+  /**
+   * The kind of its first failure, a failure of the supplier's own first; null when nothing
+   * failed.
+   */
   error: z.enum(SUPPLIER_ERROR_KINDS).nullable(),
+  /**
+   * Every failure was a `timeout` of ours: the requests waited for a free slot, held by our own
+   * other requests to this supplier (other searches at the same time), and the supplier never got
+   * the whole time. Shown as «занято нашими запросами», not «не ответил»; not the supplier's
+   * failure, so the error journal (part 6) leaves it out.
+   */
+  busy: z.boolean(),
   skipReason: z.enum(SEARCH_SKIP_REASONS).nullable(),
 });
 export type SearchSupplierStatus = z.infer<typeof SearchSupplierStatusSchema>;

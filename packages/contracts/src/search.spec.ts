@@ -154,6 +154,7 @@ describe('the search responses', () => {
           offers: 1,
           narrowed: true,
           error: 'timeout',
+          busy: false,
           skipReason: null,
         },
       ],
