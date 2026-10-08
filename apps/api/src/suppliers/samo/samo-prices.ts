@@ -1,0 +1,348 @@
+import type { OfferAvailability } from '@amin/contracts';
+import * as z from 'zod';
+import type { SupplierOffer, SupplierSearchQuery } from '../travel-supplier.js';
+import {
+  samoBoolean,
+  samoDate,
+  samoDecimal,
+  samoInteger,
+  samoList,
+  samoOptional,
+  samoOptionalBoolean,
+} from './samo-codecs.js';
+
+/*
+ * `SearchTour_PRICES`: its parameters, its answer and how a price becomes an offer of the common
+ * model (`docs/discovery/06-samo-api-reference.md`, section 3). The documentation has no JSON
+ * example of this method: the answer is read in the form its XML example takes by the rule of the
+ * other methods (`{"SearchTour_PRICES":{"prices":[{…}]}}`, values as strings), which the fragment of
+ * release 2025.11 confirms (`prices` next to `part`, `surcharge`, `freights`); a plain list of
+ * prices is read too. Part 7 checks the form on the live APIs (reference, section 7, question 7).
+ */
+
+/**
+ * `PARTITION_PRICE` of a search: the cheapest price of each hotel (32), so a page has one row per
+ * hotel, cheapest first (`SORT=ASC`). The variants of a hotel are another request.
+ */
+export const SAMO_SEARCH_GROUPING = 32;
+
+/**
+ * `PARTITION_PRICE` of a recheck: the cheapest price of each combination of hotel (32), meal
+ * (16), tour (8), placement (4), room (2) and program type (1), so the offer of the search is the
+ * cheapest of its own group and comes back among the others. The documentation says a sum of
+ * codes groups by each of them; part 7 checks it (reference, section 7, question 10).
+ */
+export const SAMO_RECHECK_GROUPING = 63;
+
+/**
+ * The flags of a price request, sent explicitly: their defaults are not documented and come from
+ * the operator's search form (reference, section 3). `FREIGHT` and `FILTER` leave out tours whose
+ * flights have no seats and hotels in stop-sale — the search drops those anyway (spec, section 6,
+ * step 7), so the one page read holds more that can be sold; the rest restrict nothing: offers
+ * confirmed later, promo programs, extra beds and the economy class are all for sale. `DYN_SEPARATE`
+ * off: the two-step search of external tours is not used in v1.
+ */
+export const SAMO_PRICE_FLAGS = {
+  FREIGHT: true,
+  FILTER: true,
+  MOMENT_CONFIRM: false,
+  WITHOUT_PROMO: false,
+  CHILD_IN_BED: false,
+  COMFORTABLE_SEATS: false,
+  DYN_SEPARATE: false,
+} as const;
+
+/**
+ * The largest price and the most nights an offer can have: what the columns of `offers` hold
+ * (`numeric(12,2)`, `smallint`), well above anything real. A price beyond is an unreadable row,
+ * not a failed write of the whole search.
+ */
+export const SAMO_MAX_PRICE = 9_999_999_999;
+export const SAMO_MAX_NIGHTS = 366;
+
+/** A SAMO id: a non-negative integer, as a number or a string of digits; kept as text. */
+const samoId = z.union([z.int().nonnegative(), z.string().regex(/^\d+$/)]).transform(String);
+
+/**
+ * A field we keep but do not need: absent, empty, `null` or of an unexpected form, it is simply
+ * absent (a malformed room note must not cost the offer).
+ */
+const extra = <T extends z.ZodType>(schema: T) => samoOptional(schema).catch(undefined);
+
+/** A flag we keep but do not need: a value of an unexpected form reads as not said. */
+const extraFlag = samoOptionalBoolean.catch(undefined);
+
+/**
+ * A stop flag (`stopSale`, `stopSpog`): it decides whether the offer can be sold, so a value of an
+ * unexpected form reads as stopped — an offer we cannot be sure of is not offered.
+ */
+const stopFlag = samoOptionalBoolean.catch(true);
+
+/**
+ * One price, read leniently: required are the fields an offer cannot do without — its id, the
+ * departure date and nights, the hotel and its resort, the price and its currency; every other
+ * field, of any form, is optional; fields not listed here are let through unread.
+ */
+export const PriceSchema = z.object({
+  id: z.string().trim().min(1).max(200),
+  checkIn: samoDate,
+  nights: samoInteger.pipe(z.int().min(1).max(SAMO_MAX_NIGHTS)),
+  townKey: samoId,
+  town: extra(z.string().trim()),
+  hotelKey: samoId,
+  hotel: z.string().trim().min(1),
+  star: extra(z.string().trim()),
+  room: extra(z.string().trim()),
+  roomKey: extra(samoId),
+  meal: extra(z.string().trim()),
+  mealKey: extra(samoId),
+  htPlace: extra(z.string().trim()),
+  htPlaceKey: extra(samoId),
+  tour: extra(z.string().trim()),
+  tourKey: extra(samoId),
+  programType: extra(z.string().trim()),
+  programTypeKey: extra(samoId),
+  checkOut: extra(samoDate),
+  price: samoDecimal.pipe(z.number().nonnegative().max(SAMO_MAX_PRICE)),
+  currency: z.string().trim().min(1).max(10),
+  hotelAvailability: extra(z.string().trim()),
+  freights: z.unknown().optional(),
+  stopSale: stopFlag,
+  stopSpog: stopFlag,
+  momentConfirm: extraFlag,
+  bron: extraFlag,
+  spo: extra(z.string().trim()),
+});
+export type SamoPrice = z.output<typeof PriceSchema>;
+
+/**
+ * The answer: `{prices: [...]}` (the derived form; `prices` empty, `""` or absent is no prices)
+ * or a plain list. Each price is checked on its own (`PriceSchema`): an unreadable one is left
+ * out and counted.
+ */
+export const PricesAnswerSchema = z
+  .union([samoList(z.unknown()), z.looseObject({ prices: samoOptional(samoList(z.unknown())) })])
+  .transform((answer) => (Array.isArray(answer) ? answer : (answer.prices ?? [])));
+
+/** SAMO's code of places (`Y`, `F`, `R`, `N`) in the common model; anything else is unknown. */
+export function availabilityOf(code: unknown): OfferAvailability {
+  switch (typeof code === 'string' ? code.trim().toUpperCase() : undefined) {
+    case 'Y':
+      return 'yes';
+    case 'F':
+      return 'few';
+    case 'R':
+      return 'request';
+    case 'N':
+      return 'no';
+    default:
+      return 'unknown';
+  }
+}
+
+/**
+ * `hotelAvailability`: a code per quarter of the stay (`YYFR`). Rooms run out in any quarter —
+ * `no`; otherwise the least certain quarter tells: on request, then few, then yes. A character
+ * that is not a code, or nothing at all, makes it `unknown` (unless a quarter says `N`).
+ */
+export function hotelAvailabilityOf(codes: string | undefined): OfferAvailability {
+  const quarters = [...(codes ?? '')].map(availabilityOf);
+  if (quarters.includes('no')) return 'no';
+  if (quarters.length === 0 || quarters.includes('unknown')) return 'unknown';
+  if (quarters.includes('request')) return 'request';
+  if (quarters.includes('few')) return 'few';
+  return 'yes';
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * Seats on the flight there (`in`) or back (`out`) in the economy class, which the price is for;
+ * the other classes cost a surcharge. No `econom` in `freights` — not said.
+ */
+export function flightAvailabilityOf(
+  freights: unknown,
+  direction: 'in' | 'out',
+): OfferAvailability {
+  if (!isRecord(freights)) return 'unknown';
+  const econom = freights['econom'];
+  return isRecord(econom) ? availabilityOf(econom[direction]) : 'unknown';
+}
+
+/**
+ * The request of an offer kept for its recheck (`SupplierOffer.request`): the search's party and
+ * currency, the offer's hotel, date and nights, and the keys that tell it from the other variants
+ * of the hotel. Read back with this schema, so a request stored by an older release that lacks a
+ * field fails the recheck clearly instead of asking for something else.
+ */
+export const SamoOfferRequestSchema = z.object({
+  departureId: z.string().regex(/^\d+$/),
+  countryId: z.string().regex(/^\d+$/),
+  hotelId: z.string().regex(/^\d+$/),
+  checkIn: z.iso.date(),
+  nights: z.int().min(1),
+  adults: z.int().min(1),
+  childrenAges: z.array(z.int().min(0)),
+  /** `CURRENCY` of the search: the same currency, so the same `convertedPrice` (not used). */
+  currencyId: z.string().regex(/^\d+$/),
+  roomKey: z.string().optional(),
+  mealKey: z.string().optional(),
+  placementKey: z.string().optional(),
+  tourKey: z.string().optional(),
+  programTypeKey: z.string().optional(),
+});
+export type SamoOfferRequest = z.infer<typeof SamoOfferRequestSchema>;
+
+/** The search a price was found by: what its request repeats. */
+export interface SamoPriceContext {
+  departureId: string;
+  countryId: string;
+  adults: number;
+  childrenAges: readonly number[];
+  currencyId: string;
+}
+
+/** A price as an offer of the common model. */
+export function toSupplierOffer(price: SamoPrice, context: SamoPriceContext): SupplierOffer {
+  const request: SamoOfferRequest = {
+    departureId: context.departureId,
+    countryId: context.countryId,
+    hotelId: price.hotelKey,
+    checkIn: price.checkIn,
+    nights: price.nights,
+    adults: context.adults,
+    childrenAges: [...context.childrenAges],
+    currencyId: context.currencyId,
+  };
+  if (price.roomKey !== undefined) request.roomKey = price.roomKey;
+  if (price.mealKey !== undefined) request.mealKey = price.mealKey;
+  if (price.htPlaceKey !== undefined) request.placementKey = price.htPlaceKey;
+  if (price.tourKey !== undefined) request.tourKey = price.tourKey;
+  if (price.programTypeKey !== undefined) request.programTypeKey = price.programTypeKey;
+  const details: Record<string, string | number | boolean> = {};
+  if (price.tour) details['tour'] = price.tour;
+  if (price.programType) details['programType'] = price.programType;
+  if (price.htPlace) details['placement'] = price.htPlace;
+  if (price.checkOut !== undefined) details['checkOut'] = price.checkOut;
+  if (price.hotelAvailability) details['hotelAvailability'] = price.hotelAvailability;
+  if (price.spo) details['specialOffer'] = price.spo;
+  // `bron` (can be booked) is kept, not acted on: what an operator's "no" means for a price the
+  // search shows is for part 7 to see on the live answers.
+  if (price.bron !== undefined) details['bookable'] = price.bron;
+  const offer: SupplierOffer = {
+    externalId: price.id,
+    hotelExternalId: price.hotelKey,
+    hotelName: price.hotel,
+    resortExternalId: price.townKey,
+    resortName: price.town ?? '',
+    room: price.room ?? '',
+    meal: price.meal ?? '',
+    checkIn: price.checkIn,
+    nights: price.nights,
+    price: price.price,
+    currency: price.currency,
+    hotelAvailability: hotelAvailabilityOf(price.hotelAvailability),
+    flightThere: flightAvailabilityOf(price.freights, 'in'),
+    flightBack: flightAvailabilityOf(price.freights, 'out'),
+    // `stopSpog`: the special offer the price comes from is stopped; the price cannot be booked.
+    stopSale: price.stopSale === true || price.stopSpog === true,
+    request,
+    details,
+  };
+  if (price.star) offer.category = price.star;
+  if (price.momentConfirm !== undefined) offer.instantConfirmation = price.momentConfirm;
+  return offer;
+}
+
+/** The flags as request parameters: `1`/`0`, as the flag codec encodes them. */
+function flagParams(): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(SAMO_PRICE_FLAGS).map(([name, on]) => [name, Number(z.encode(samoBoolean, on))]),
+  );
+}
+
+/** The party: `ADULT`, `CHILD` and, with children, their ages (`AGES=3,12`). */
+function partyParams(
+  adults: number,
+  childrenAges: readonly number[],
+): Record<string, string | number> {
+  return {
+    ADULT: adults,
+    CHILD: childrenAges.length,
+    ...(childrenAges.length > 0 ? { AGES: childrenAges.join(',') } : {}),
+  };
+}
+
+/** The parameters of a search for page `page` of a query, in currency `currencyId`. */
+export function searchParams(
+  query: SupplierSearchQuery,
+  page: number,
+  currencyId: string,
+): Record<string, string | number> {
+  return {
+    TOWNFROMINC: query.departureId,
+    STATEINC: query.countryId,
+    CHECKIN_BEG: z.encode(samoDate, query.checkIn.from),
+    CHECKIN_END: z.encode(samoDate, query.checkIn.to),
+    NIGHTS_FROM: query.nights.from,
+    NIGHTS_TILL: query.nights.to,
+    ...partyParams(query.adults, query.childrenAges),
+    CURRENCY: currencyId,
+    ...(query.resortIds.length > 0 ? { TOWNS: query.resortIds.join(',') } : {}),
+    ...(query.mealIds.length > 0 ? { MEALS: query.mealIds.join(',') } : {}),
+    ...(query.starGroupIds.length > 0 ? { STARS: query.starGroupIds.join(',') } : {}),
+    ...flagParams(),
+    PARTITION_PRICE: SAMO_SEARCH_GROUPING,
+    SORT: 'ASC',
+    PRICEPAGE: page,
+  };
+}
+
+/** The parameters of a recheck: the offer's hotel, date, nights and party, its variants apart. */
+export function recheckParams(request: SamoOfferRequest): Record<string, string | number> {
+  const date = z.encode(samoDate, request.checkIn);
+  return {
+    TOWNFROMINC: request.departureId,
+    STATEINC: request.countryId,
+    CHECKIN_BEG: date,
+    CHECKIN_END: date,
+    NIGHTS_FROM: request.nights,
+    NIGHTS_TILL: request.nights,
+    ...partyParams(request.adults, request.childrenAges),
+    CURRENCY: request.currencyId,
+    HOTELS: request.hotelId,
+    ...flagParams(),
+    PARTITION_PRICE: SAMO_RECHECK_GROUPING,
+    SORT: 'ASC',
+    PRICEPAGE: 1,
+  };
+}
+
+/**
+ * The offer of a recheck among the prices of its answer: by the supplier's id; when the id is not
+ * there (whether SAMO keeps an id between two requests is not documented — reference, section 7,
+ * question 13), the cheapest price whose hotel, date, nights and keys (room, meal, placement, tour,
+ * program type) are the same; a key the original lacks is not a wildcard — the price must lack it
+ * too, or a recheck could answer for another room or meal of the hotel.
+ */
+export function findRechecked(
+  offers: readonly SupplierOffer[],
+  externalId: string,
+  request: SamoOfferRequest,
+): SupplierOffer | undefined {
+  const byId = offers.find((offer) => offer.externalId === externalId);
+  if (byId) return byId;
+  const same = (offer: SupplierOffer) => {
+    const other = SamoOfferRequestSchema.safeParse(offer.request);
+    if (!other.success) return false;
+    const keys = ['roomKey', 'mealKey', 'placementKey', 'tourKey', 'programTypeKey'] as const;
+    return (
+      offer.hotelExternalId === request.hotelId &&
+      offer.checkIn === request.checkIn &&
+      offer.nights === request.nights &&
+      keys.every((key) => other.data[key] === request[key])
+    );
+  };
+  return offers.filter(same).sort((one, other) => one.price - other.price)[0];
+}

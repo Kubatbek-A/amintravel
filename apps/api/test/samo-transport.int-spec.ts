@@ -494,9 +494,17 @@ describe('SamoTransport against the fake SAMO server', () => {
       transport({ timeoutMs: 100 }).call('SearchTour_TOWNFROMS', z.unknown()),
     );
 
-    expect(error).toMatchObject({ code: 'timeout', detail: 'no complete answer within 100 ms' });
+    expect(error).toMatchObject({
+      code: 'timeout',
+      busy: false,
+      detail: 'no complete answer within 100 ms',
+    });
     expect(performance.now() - started).toBeLessThan(800);
-    expect(logger.lines[0]).toMatchObject({ level: 'warn', fields: { code: 'timeout' } });
+    expect(logger.lines[0]).toMatchObject({
+      level: 'warn',
+      message: 'supplier request failed',
+      fields: { outcome: 'failed', code: 'timeout', busy: false },
+    });
   });
 
   it('gives a call the longer of its own least time and the time limit', async () => {
@@ -626,7 +634,46 @@ describe('SamoTransport against the fake SAMO server', () => {
 
     expect(first.status).toBe('fulfilled');
     expect(second.status).toBe('rejected');
-    expect((second as PromiseRejectedResult).reason).toMatchObject({ code: 'timeout' });
+    // Still a timeout, but ours: the supplier was given less than the whole time.
+    expect((second as PromiseRejectedResult).reason).toMatchObject({ code: 'timeout', busy: true });
+    expect(((second as PromiseRejectedResult).reason as SupplierError).detail).toMatch(
+      /^no complete answer within 1500 ms, \d+ ms of it waiting for a free slot$/,
+    );
+    expect(logger.lines.map((line) => [line.message, line.fields['outcome']])).toEqual([
+      ['supplier request', 'ok'],
+      ['supplier request not answered in time: our own requests held its slots', 'busy'],
+    ]);
+  });
+
+  it('calls a call that runs out of time still waiting for a slot busy, not the supplier late', async () => {
+    // The first call has 3 s for its 1 s answer; the second has 300 ms, all spent in the queue.
+    const timeouts = [3_000, 300];
+    const queued = new SamoTransport({
+      supplierCode: 'kompas',
+      credentials: { baseUrl: fake.baseUrl, token: new Secret(TOKEN) },
+      logger,
+      limits: () => ({
+        ...SAMO_TRANSPORT_DEFAULTS,
+        maxConcurrency: 1,
+        timeoutMs: timeouts.shift() ?? 300,
+      }),
+    });
+    fake.reply('SearchTour_TOWNFROMS', { delayMs: 1_000 });
+
+    const first = queued.call('SearchTour_TOWNFROMS', z.unknown());
+    const error = await supplierError(queued.call('SearchTour_TOWNFROMS', z.unknown()));
+    await first;
+
+    expect(error).toMatchObject({
+      code: 'timeout',
+      busy: true,
+      detail: 'no free slot within 300 ms',
+    });
+    expect(fake.requests).toHaveLength(1);
+    expect(logger.lines[0]).toMatchObject({
+      level: 'warn',
+      fields: { outcome: 'busy', code: 'timeout', busy: true },
+    });
   });
 
   it('asks for its limits at the start of every call, and applies what it gets', async () => {

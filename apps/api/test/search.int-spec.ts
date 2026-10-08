@@ -1,0 +1,691 @@
+import type { KgsRates, SearchQuery, SearchResponse, SearchResults } from '@amin/contracts';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { eq, inArray } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { Secret } from '../src/config/secret.js';
+import type { Db } from '../src/db/client.js';
+import { DATABASE } from '../src/db/database.module.js';
+import { offers, searches, supplierDepartures, suppliers } from '../src/db/schema.js';
+import { SearchCatalog } from '../src/search/search-catalog.js';
+import { addDays } from '../src/search/search-plan.js';
+import { SearchStore } from '../src/search/search-store.js';
+import {
+  type SearchLogger,
+  SearchQueryError,
+  SearchService,
+} from '../src/search/search.service.js';
+import type { SettingsService } from '../src/settings/settings.service.js';
+import { SamoAdapter } from '../src/suppliers/samo/samo-adapter.js';
+import { SAMO_TRANSPORT_DEFAULTS, SamoTransport } from '../src/suppliers/samo/samo-transport.js';
+import { type SupplierState, SuppliersService } from '../src/suppliers/suppliers.service.js';
+import { createTestApp } from './support/create-test-app.js';
+import { FakeSamoServer, type FakeSamoRequest } from './support/fake-samo-server.js';
+import {
+  clearSearchCatalog,
+  daysFromToday,
+  pricesAnswer,
+  type ScriptedPrice,
+  seedSearchCatalog,
+  type SearchSuppliers,
+} from './support/search-catalog.js';
+
+const KOMPAS_TOKEN = 'fake-samo-token-search-kompas';
+const CRYSTAL_TOKEN = 'fake-samo-token-search-crystal';
+
+/**
+ * The values of the «Поиск» and «Бизнес» settings a search reads, unless a test says otherwise.
+ * No cache: the tests of the cache turn it on, so no other test gets an earlier test's results.
+ */
+interface SearchSettings {
+  'search.cacheMinutes': number;
+  'search.maxRequestsPerSearch': number;
+  'search.supplierConcurrency': number;
+  'business.kgsRates': KgsRates;
+}
+const DEFAULTS: SearchSettings = {
+  'search.cacheMinutes': 0,
+  'search.maxRequestsPerSearch': 6,
+  'search.supplierConcurrency': 2,
+  'business.kgsRates': { USD: 87.5 },
+};
+
+const KOMPAS_HOTELS: ScriptedPrice[] = [
+  { hotelKey: '1001', hotel: 'Kompas Five', price: 900, star: '*****' },
+  { hotelKey: '1002', hotel: 'Kompas Four', price: 700, star: '****' },
+];
+const CRYSTAL_HOTELS: ScriptedPrice[] = [
+  { hotelKey: '2001', hotel: 'Crystal Four', price: 800, star: '4*' },
+  { hotelKey: '2002', hotel: 'Crystal Roubles', price: 60_000, currency: 'RUB', star: '4*' },
+];
+
+/**
+ * The search with both suppliers on fake SAMO servers and their catalogs in the database. The
+ * service is built here with settings of the test's choosing and a short deadline; the one the
+ * application made is checked once, at the end.
+ */
+describe('SearchService', () => {
+  let kompasFake: FakeSamoServer;
+  let crystalFake: FakeSamoServer;
+  let app: NestFastifyApplication;
+  let db: Db;
+  let ids: SearchSuppliers;
+  const lines: { level: string; fields: Record<string, unknown>; message: string }[] = [];
+  const logger: SearchLogger = {
+    info: (fields, message) => lines.push({ level: 'info', fields, message }),
+    warn: (fields, message) => lines.push({ level: 'warn', fields, message }),
+    error: (fields, message) => lines.push({ level: 'error', fields, message }),
+  };
+  const searchIds: string[] = [];
+
+  /** A service reading `settings` and waiting `deadlineMs` for the suppliers. */
+  const serviceWith = (
+    settings: Partial<SearchSettings> = {},
+    deadlineMs = 5_000,
+    supplierService: SuppliersService = app.get(SuppliersService),
+  ) => {
+    const values: SearchSettings = { ...DEFAULTS, ...settings };
+    const stub = {
+      get: (key: keyof SearchSettings) => Promise.resolve(values[key]),
+    } as unknown as Pick<SettingsService, 'get'>;
+    return new SearchService(
+      supplierService,
+      app.get(SearchCatalog),
+      app.get(SearchStore),
+      stub,
+      logger,
+      deadlineMs,
+    );
+  };
+
+  const QUERY: SearchQuery = {
+    departure: 'Бишкек',
+    country: 'Турция',
+    resorts: [],
+    checkIn: { from: daysFromToday(30), to: daysFromToday(36) },
+    nights: { from: 7, to: 10 },
+    adults: 2,
+    childrenAges: [5],
+    meals: [],
+    stars: [],
+  };
+
+  const search = async (
+    query: Partial<SearchQuery> = {},
+    settings: Partial<SearchSettings> = {},
+    deadlineMs?: number,
+  ): Promise<SearchResponse> => {
+    const response = await serviceWith(settings, deadlineMs).search({ ...QUERY, ...query });
+    if (response.kind === 'results') searchIds.push(response.searchId);
+    return response;
+  };
+  const results = async (...args: Parameters<typeof search>): Promise<SearchResults> => {
+    const response = await search(...args);
+    if (response.kind !== 'results') throw new Error(`expected results, got ${response.kind}`);
+    return response;
+  };
+  const priceRequests = (fake: FakeSamoServer): FakeSamoRequest[] =>
+    fake.requests.filter((request) => request.action === 'SearchTour_PRICES');
+  const answer = (fake: FakeSamoServer, hotels: ScriptedPrice[]) =>
+    fake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, hotels));
+
+  beforeAll(async () => {
+    kompasFake = await FakeSamoServer.start(KOMPAS_TOKEN);
+    crystalFake = await FakeSamoServer.start(CRYSTAL_TOKEN);
+    app = await createTestApp({
+      env: {
+        SUPPLIER_1_BASE_URL: kompasFake.baseUrl,
+        SUPPLIER_1_API_TOKEN: KOMPAS_TOKEN,
+        SUPPLIER_2_BASE_URL: crystalFake.baseUrl,
+        SUPPLIER_2_API_TOKEN: CRYSTAL_TOKEN,
+      },
+    });
+    db = app.get<Db>(DATABASE);
+    const rows = await db.select().from(suppliers);
+    ids = {
+      kompas: rows.find((row) => row.code === 'kompas')!.id,
+      crystalbay: rows.find((row) => row.code === 'crystalbay')!.id,
+    };
+    await seedSearchCatalog(db, ids);
+  });
+
+  afterEach(() => {
+    kompasFake.reset();
+    crystalFake.reset();
+    lines.length = 0;
+    answer(kompasFake, KOMPAS_HOTELS);
+    answer(crystalFake, CRYSTAL_HOTELS);
+  });
+
+  afterAll(async () => {
+    if (searchIds.length > 0) await db.delete(searches).where(inArray(searches.id, searchIds));
+    await clearSearchCatalog(db, ids);
+    await app.close();
+    await kompasFake.close();
+    await crystalFake.close();
+  });
+
+  // The scripted answers of the first test; afterEach sets them for every later one.
+  beforeAll(() => {
+    answer(kompasFake, KOMPAS_HOTELS);
+    answer(crystalFake, CRYSTAL_HOTELS);
+  });
+
+  it('asks both suppliers and gives their offers together, cheapest in som first', async () => {
+    const found = await results();
+
+    expect(found).toMatchObject({ kind: 'results', partial: false, cached: false, total: 4 });
+    expect(found.offers.map((offer) => [offer.supplier, offer.hotel, offer.priceKgs])).toEqual([
+      ['kompas', 'Kompas Four', 61_250],
+      ['crystalbay', 'Crystal Four', 70_000],
+      ['kompas', 'Kompas Five', 78_750],
+      // No som rate for roubles: kept, after every offer that has a som price.
+      ['crystalbay', 'Crystal Roubles', null],
+    ]);
+    expect(found.offers[0]).toMatchObject({
+      price: 700,
+      currency: 'USD',
+      kgsRate: 87.5,
+      checkIn: QUERY.checkIn.from,
+      nights: 7,
+      adults: 2,
+      childrenAges: [5],
+      stars: 4,
+      hotelAvailability: 'yes',
+      flightThere: 'yes',
+      flightBack: 'yes',
+    });
+    expect(found.suppliers).toEqual([
+      {
+        supplier: 'kompas',
+        name: 'Kompas',
+        outcome: 'ok',
+        requests: 1,
+        offers: 2,
+        narrowed: false,
+        error: null,
+        busy: false,
+        skipReason: null,
+      },
+      {
+        supplier: 'crystalbay',
+        name: 'Crystal Bay',
+        outcome: 'ok',
+        requests: 1,
+        offers: 2,
+        narrowed: false,
+        error: null,
+        busy: false,
+        skipReason: null,
+      },
+    ]);
+    // Each supplier is asked with its own ids for the city and the country.
+    expect(priceRequests(kompasFake).map((request) => request.params)).toEqual([
+      expect.objectContaining({
+        TOWNFROMINC: '1',
+        STATEINC: '6',
+        CHECKIN_BEG: QUERY.checkIn.from.replaceAll('-', ''),
+        CHECKIN_END: QUERY.checkIn.to.replaceAll('-', ''),
+        NIGHTS_FROM: '7',
+        NIGHTS_TILL: '10',
+        ADULT: '2',
+        CHILD: '1',
+        AGES: '5',
+      }),
+    ]);
+    expect(priceRequests(crystalFake).map((request) => request.params)).toEqual([
+      expect.objectContaining({ TOWNFROMINC: '7', STATEINC: '60' }),
+    ]);
+    expect(lines).toContainEqual({
+      level: 'warn',
+      fields: { currencies: ['RUB'] },
+      message: 'no som rate for a currency of the offers: they are kept without a som price',
+    });
+  });
+
+  it('stores the search with every offer, in the order of the results', async () => {
+    const found = await results({ checkIn: { from: daysFromToday(31), to: daysFromToday(37) } });
+
+    const [stored] = await db.select().from(searches).where(eq(searches.id, found.searchId));
+    expect(stored).toMatchObject({
+      partial: false,
+      resultCount: 4,
+      supplierResults: found.suppliers,
+    });
+    const rows = await db
+      .select({ rank: offers.rank, hotel: offers.hotelName, raw: offers.raw })
+      .from(offers)
+      .where(eq(offers.searchId, found.searchId))
+      .orderBy(offers.rank);
+    expect(rows.map((row) => [row.rank, row.hotel])).toEqual([
+      [1, 'Kompas Four'],
+      [2, 'Crystal Four'],
+      [3, 'Kompas Five'],
+      [4, 'Crystal Roubles'],
+    ]);
+    expect(rows[0]!.raw).toMatchObject({ tour: 'Antalya for online', placement: 'SNGL' });
+    expect(lines.find((line) => line.message === 'search done')?.fields).toMatchObject({
+      searchId: found.searchId,
+      partial: false,
+      offers: 4,
+    });
+  });
+
+  it('gives the results of the same request again from the cache, without asking anybody', async () => {
+    const query = { checkIn: { from: daysFromToday(32), to: daysFromToday(38) } };
+    const cache = { 'search.cacheMinutes': 5 };
+    const first = await results(query, cache);
+    kompasFake.reset();
+    crystalFake.reset();
+
+    const again = await results(
+      { ...query, departure: ' бишкек ', country: 'ТУРЦИЯ', childrenAges: [5] },
+      cache,
+    );
+
+    expect(again).toEqual({ ...first, cached: true });
+    expect(kompasFake.requests).toEqual([]);
+    expect(crystalFake.requests).toEqual([]);
+  });
+
+  it('searches again when the cache is off', async () => {
+    const query = { checkIn: { from: daysFromToday(33), to: daysFromToday(39) } };
+    const first = await results(query, { 'search.cacheMinutes': 5 });
+
+    const again = await results(query, { 'search.cacheMinutes': 0 });
+
+    expect(again.searchId).not.toBe(first.searchId);
+    expect(again.cached).toBe(false);
+    expect(priceRequests(kompasFake)).toHaveLength(2);
+  });
+
+  describe('a name no supplier knows', () => {
+    it('answers with the departure cities, asking nobody', async () => {
+      expect(await search({ departure: 'Алматы' })).toEqual({
+        kind: 'unknown',
+        field: 'departure',
+        values: ['Алматы'],
+        // Each city once; Almaty of Kompas is inactive.
+        options: ['Бишкек', 'Ош'],
+      });
+      expect(kompasFake.requests).toEqual([]);
+      expect(crystalFake.requests).toEqual([]);
+    });
+
+    it('answers with the countries sold from the departure city', async () => {
+      expect(await search({ departure: 'Osh', country: 'Египет' })).toEqual({
+        kind: 'unknown',
+        field: 'country',
+        values: ['Египет'],
+        // From Osh, Kompas sells Turkey only: its route to Egypt is inactive.
+        options: ['Турция'],
+      });
+    });
+
+    it('answers with the resorts of the country', async () => {
+      expect(await search({ resorts: ['Кемер', 'Сиде'] })).toEqual({
+        kind: 'unknown',
+        field: 'resorts',
+        values: ['Сиде'],
+        options: ['Анталья', 'Кемер'],
+      });
+    });
+
+    it('answers with the meal groups', async () => {
+      expect(await search({ meals: ['BB'] })).toEqual({
+        kind: 'unknown',
+        field: 'meals',
+        values: ['BB'],
+        options: ['AI', 'UAI'],
+      });
+      expect(kompasFake.requests).toEqual([]);
+    });
+  });
+
+  it('asks only the suppliers that sell the country from the city', async () => {
+    const found = await results({ country: 'Egypt' });
+
+    expect(found.suppliers.map((status) => status.supplier)).toEqual(['kompas']);
+    expect(priceRequests(kompasFake)[0]!.params).toMatchObject({ TOWNFROMINC: '1', STATEINC: '5' });
+    expect(crystalFake.requests).toEqual([]);
+  });
+
+  it('leaves out a supplier that has none of the resorts asked for', async () => {
+    const found = await results({ resorts: ['Kemer'] });
+
+    expect(found.partial).toBe(false);
+    expect(found.suppliers[1]).toMatchObject({
+      supplier: 'crystalbay',
+      outcome: 'not_searched',
+      requests: 0,
+      skipReason: 'resorts',
+    });
+    expect(priceRequests(kompasFake)[0]!.params).toMatchObject({ TOWNS: '51' });
+    expect(crystalFake.requests).toEqual([]);
+  });
+
+  it('asks for the meal groups by each supplier’s ids', async () => {
+    await results({ meals: ['ai'] });
+
+    expect(priceRequests(kompasFake)[0]!.params).toMatchObject({ MEALS: '126' });
+    expect(priceRequests(crystalFake)[0]!.params).toMatchObject({ MEALS: '1' });
+  });
+
+  it('asks for the stars by the category groups of the catalog and keeps only those stars', async () => {
+    const found = await results({ stars: [5] });
+
+    expect(priceRequests(kompasFake)[0]!.params).toMatchObject({ STARS: '5' });
+    // Crystal Bay has no five-star hotel in its catalog: asked without STARS, its answer checked.
+    expect(priceRequests(crystalFake)[0]!.params).not.toHaveProperty('STARS');
+    expect(found.offers.map((offer) => offer.hotel)).toEqual(['Kompas Five']);
+  });
+
+  it('drops the offers that cannot be sold and those over the budget', async () => {
+    answer(kompasFake, [
+      { hotelKey: '1', hotel: 'Stopped', price: 100, fields: { stopSale: '1' } },
+      { hotelKey: '2', hotel: 'No rooms', price: 110, fields: { hotelAvailability: 'YNYY' } },
+      {
+        hotelKey: '3',
+        hotel: 'No seats back',
+        price: 120,
+        fields: { freights: { econom: { in: 'Y', out: 'N' } } },
+      },
+      { hotelKey: '4', hotel: 'On request', price: 130, fields: { hotelAvailability: 'RRRR' } },
+      { hotelKey: '5', hotel: 'Too dear', price: 2_000 },
+    ]);
+
+    // 70 000 som: Crystal Four (800 USD) is one som over it.
+    const found = await results({ budget: { max: 69_999, currency: 'KGS' } });
+
+    expect(found.offers.map((offer) => offer.hotel)).toEqual(['On request', 'Crystal Roubles']);
+    expect(found.offers[0]!.hotelAvailability).toBe('request');
+    expect(found.suppliers.map((status) => status.offers)).toEqual([1, 1]);
+  });
+
+  it('splits the dates into windows, as many as the limit of requests and the slots allow', async () => {
+    const from = daysFromToday(40);
+
+    await results(
+      { checkIn: { from, to: addDays(from, 14) } },
+      { 'search.supplierConcurrency': 3 },
+    );
+
+    const windows = priceRequests(kompasFake).map((request) => [
+      request.params['CHECKIN_BEG'],
+      request.params['CHECKIN_END'],
+    ]);
+    const plain = (days: number) => addDays(from, days).replaceAll('-', '');
+    expect(windows.sort()).toEqual([
+      [plain(0), plain(4)],
+      [plain(5), plain(9)],
+      [plain(10), plain(14)],
+    ]);
+    expect(priceRequests(crystalFake)).toHaveLength(3);
+  });
+
+  it('gives a supplier no more windows than it takes requests at a time', async () => {
+    const from = daysFromToday(60);
+
+    await results({ checkIn: { from, to: addDays(from, 14) } });
+
+    const windows = priceRequests(kompasFake).map((request) => [
+      request.params['CHECKIN_BEG'],
+      request.params['CHECKIN_END'],
+    ]);
+    const plain = (days: number) => addDays(from, days).replaceAll('-', '');
+    // Two at a time: two windows of eight and seven days, none of them waiting for a slot.
+    expect(windows.sort()).toEqual([
+      [plain(0), plain(7)],
+      [plain(8), plain(14)],
+    ]);
+  });
+
+  it('marks the results partial when a supplier does not answer in time, and keeps the others', async () => {
+    crystalFake.reply('SearchTour_PRICES', { delayMs: 1_500 });
+
+    const found = await results({}, {}, 500);
+
+    expect(found.partial).toBe(true);
+    expect(found.suppliers[1]).toMatchObject({ outcome: 'failed', error: 'timeout', offers: 0 });
+    expect(found.offers.map((offer) => offer.supplier)).toEqual(['kompas', 'kompas']);
+  });
+
+  it('tells a request that ran out of time in the queue for our own slots from a supplier that did not answer', async () => {
+    // Kompas only, one request at a time, 1 s per request; each answer takes 600 ms. Two searches
+    // at once: one is answered in time; the other waits 600 ms for the slot, so the supplier gets
+    // only 400 ms of its second: the time ran out on our side, not the supplier's.
+    const real = app.get(SuppliersService);
+    const kompas = new SamoAdapter(
+      new SamoTransport({
+        supplierCode: 'kompas',
+        credentials: { baseUrl: kompasFake.baseUrl, token: new Secret(KOMPAS_TOKEN) },
+        logger: { debug: () => undefined, warn: () => undefined },
+        limits: () => ({ ...SAMO_TRANSPORT_DEFAULTS, timeoutMs: 1_000, maxConcurrency: 1 }),
+      }),
+    );
+    const onlyKompas = {
+      list: () => real.list(),
+      adapterFor: (supplier: SupplierState) => (supplier.code === 'kompas' ? kompas : undefined),
+    } as unknown as SuppliersService;
+    kompasFake.reply('SearchTour_PRICES', (params) => ({
+      ...pricesAnswer(params, KOMPAS_HOTELS),
+      delayMs: 600,
+    }));
+    const settings = { 'search.supplierConcurrency': 1, 'search.maxRequestsPerSearch': 1 };
+    const both = await Promise.all(
+      [0, 1].map(() => serviceWith(settings, 5_000, onlyKompas).search(QUERY)),
+    );
+    for (const one of both) if (one.kind === 'results') searchIds.push(one.searchId);
+
+    const statuses = both.map((one) => (one.kind === 'results' ? one.suppliers : []));
+    expect(statuses).toContainEqual([
+      expect.objectContaining({ supplier: 'kompas', outcome: 'ok', error: null, busy: false }),
+    ]);
+    expect(statuses).toContainEqual([
+      expect.objectContaining({
+        supplier: 'kompas',
+        outcome: 'failed',
+        error: 'timeout',
+        busy: true,
+      }),
+    ]);
+  });
+
+  it('never reuses partial results', async () => {
+    const query = { checkIn: { from: daysFromToday(34), to: daysFromToday(40) } };
+    const cache = { 'search.cacheMinutes': 5 };
+    crystalFake.reply('SearchTour_PRICES', { status: 503, raw: 'Service Unavailable' });
+    const first = await results(query, cache);
+
+    const again = await results(query, cache);
+
+    expect(first.partial).toBe(true);
+    expect(again.searchId).not.toBe(first.searchId);
+    expect(priceRequests(kompasFake)).toHaveLength(2);
+  });
+
+  it('leaves out a supplier that refuses our token', async () => {
+    crystalFake.reply('SearchTour_PRICES', {
+      status: 403,
+      json: { error: 'apiKey provided, but invalid, blacklisted address (192.0.2.7)' },
+    });
+
+    const found = await results();
+
+    expect(found.partial).toBe(true);
+    expect(found.suppliers[1]).toMatchObject({ outcome: 'failed', error: 'auth' });
+    expect(found.total).toBe(2);
+  });
+
+  it('takes a supplier with no prices as an answer, not a failure', async () => {
+    crystalFake.reply('SearchTour_PRICES', { samoError: 2, message: 'цен не найдено' });
+
+    const found = await results();
+
+    expect(found.partial).toBe(false);
+    expect(found.suppliers[1]).toMatchObject({ outcome: 'ok', offers: 0, error: null });
+  });
+
+  describe('a range a supplier refuses as too wide', () => {
+    /** Kompas refuses more than `days` departure dates with SAMO error 101. */
+    const refuseWiderThan = (days: number) =>
+      kompasFake.reply('SearchTour_PRICES', (params) => {
+        const from = params['CHECKIN_BEG']!;
+        const to = params['CHECKIN_END']!;
+        const span = (Date.parse(iso(to)) - Date.parse(iso(from))) / 86_400_000 + 1;
+        return span > days
+          ? { samoError: 101, message: 'уменьшите интервал дат' }
+          : pricesAnswer(params, KOMPAS_HOTELS);
+      });
+    const iso = (plain: string) => `${plain.slice(0, 4)}-${plain.slice(4, 6)}-${plain.slice(6, 8)}`;
+
+    it('is asked once more, narrower', async () => {
+      refuseWiderThan(4);
+
+      const found = await results();
+
+      // Part of the dates and nights was not searched: partial, and so never reused by the cache.
+      expect(found.partial).toBe(true);
+      expect(found.suppliers[0]).toMatchObject({
+        outcome: 'partial',
+        requests: 2,
+        narrowed: true,
+        offers: 2,
+        error: null,
+      });
+      expect(priceRequests(kompasFake).map((request) => request.params)).toEqual([
+        expect.objectContaining({
+          CHECKIN_END: QUERY.checkIn.to.replaceAll('-', ''),
+          NIGHTS_TILL: '10',
+        }),
+        expect.objectContaining({
+          CHECKIN_BEG: QUERY.checkIn.from.replaceAll('-', ''),
+          CHECKIN_END: addDays(QUERY.checkIn.from, 3).replaceAll('-', ''),
+          NIGHTS_FROM: '7',
+          NIGHTS_TILL: '8',
+        }),
+      ]);
+    });
+
+    it('fails the supplier when the narrower range is refused too', async () => {
+      refuseWiderThan(2);
+
+      const found = await results();
+
+      expect(found.partial).toBe(true);
+      expect(found.suppliers[0]).toMatchObject({
+        outcome: 'failed',
+        requests: 2,
+        error: 'narrow_range',
+      });
+      expect(priceRequests(kompasFake)).toHaveLength(2);
+    });
+
+    it('is not asked again when the limit of requests has no room left', async () => {
+      refuseWiderThan(4);
+
+      const found = await results({}, { 'search.maxRequestsPerSearch': 2 });
+
+      expect(found.suppliers[0]).toMatchObject({ outcome: 'failed', requests: 1, narrowed: false });
+      expect(priceRequests(kompasFake)).toHaveLength(1);
+    });
+  });
+
+  it('asks only as many suppliers as the limit of requests allows', async () => {
+    const found = await results({}, { 'search.maxRequestsPerSearch': 1 });
+
+    expect(found.partial).toBe(true);
+    expect(found.suppliers[1]).toMatchObject({
+      supplier: 'crystalbay',
+      outcome: 'not_searched',
+      skipReason: 'request_cap',
+    });
+    expect(crystalFake.requests).toEqual([]);
+  });
+
+  it('refuses dates that have passed, asking nobody', async () => {
+    const error = await serviceWith()
+      .search({ ...QUERY, checkIn: { from: daysFromToday(-1), to: daysFromToday(3) } })
+      .then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+
+    expect(error).toBeInstanceOf(SearchQueryError);
+    expect((error as SearchQueryError).issues).toEqual([
+      { path: ['checkIn', 'from'], code: 'too_small', message: 'The first date has passed' },
+    ]);
+    expect(kompasFake.requests).toEqual([]);
+  });
+
+  it('refuses a first date more than 18 months ahead', async () => {
+    const error = await serviceWith()
+      .search({ ...QUERY, checkIn: { from: daysFromToday(549), to: daysFromToday(550) } })
+      .then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+
+    expect((error as SearchQueryError).issues).toEqual([
+      {
+        path: ['checkIn', 'from'],
+        code: 'too_big',
+        message: 'The first date is more than 18 months ahead',
+      },
+    ]);
+    expect(kompasFake.requests).toEqual([]);
+  });
+
+  describe('when nobody can be searched', () => {
+    const both = () => [ids.kompas, ids.crystalbay];
+
+    it('says so when no supplier is switched on, instead of calling the city unknown', async () => {
+      await db.update(suppliers).set({ enabled: false }).where(inArray(suppliers.id, both()));
+      try {
+        expect(await search()).toEqual({ kind: 'unavailable', reason: 'no_suppliers' });
+      } finally {
+        await db.update(suppliers).set({ enabled: true }).where(inArray(suppliers.id, both()));
+      }
+      expect(kompasFake.requests).toEqual([]);
+    });
+
+    it('says so when the catalogs have no departure city yet', async () => {
+      await db
+        .update(supplierDepartures)
+        .set({ active: false })
+        .where(inArray(supplierDepartures.supplierId, both()));
+      try {
+        expect(await search()).toEqual({ kind: 'unavailable', reason: 'no_catalog' });
+      } finally {
+        await seedSearchCatalog(db, ids);
+      }
+    });
+  });
+
+  it('pages the stored offers, and finds no page of an unknown search', async () => {
+    const found = await results({ checkIn: { from: daysFromToday(35), to: daysFromToday(41) } });
+    const service = serviceWith();
+
+    expect(await service.offersPage(found.searchId, 1)).toEqual({
+      searchId: found.searchId,
+      page: 1,
+      pageSize: 50,
+      total: 4,
+      offers: found.offers,
+    });
+    expect((await service.offersPage(found.searchId, 2))?.offers).toEqual([]);
+    expect(await service.offersPage('0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', 1)).toBeUndefined();
+  });
+
+  it('is what the application searches with, reading the settings', async () => {
+    const response = await app
+      .get(SearchService)
+      .search({ ...QUERY, checkIn: { from: daysFromToday(42), to: daysFromToday(48) } });
+
+    expect(response.kind).toBe('results');
+    if (response.kind !== 'results') return;
+    searchIds.push(response.searchId);
+    // No som rates in the settings of this run: no som prices.
+    expect(response.offers.map((offer) => offer.priceKgs)).toEqual([null, null, null, null]);
+    expect(response.total).toBe(4);
+  });
+});

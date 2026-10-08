@@ -1,0 +1,150 @@
+{
+  "SearchTour_PRICES": {
+    "prices": [
+      {
+        "id": "0x0100167AA20000000200000006A2D3000000000003000000000000000D00004093000000040000000500000073000000000000000000000001",
+        "checkIn": "20140215",
+        "checkOut": "20140228",
+        "hotelCheckIn": "20140216",
+        "hotelCheckOut": "20140228",
+        "nights": "13",
+        "adult": "1",
+        "child": "0",
+        "infant": "0",
+        "childNoBed": "0",
+        "tour": "Antalya for online",
+        "tourKey": "3",
+        "tourRequest": "0",
+        "tourUrl": "",
+        "programType": "Стандарт",
+        "programTypeKey": "1",
+        "programTypeUrl": "",
+        "partnerIncoming": "Travel Profi",
+        "partnerIncomingKey": "31667",
+        "town": "Antalya",
+        "townKey": "5",
+        "hotel": "Adora Golf Resort",
+        "hotelKey": "16531",
+        "star": "*****",
+        "starKey": "5",
+        "meal": "UAI",
+        "mealKey": "115",
+        "mealNote": "",
+        "mealUrl": "",
+        "room": "STD ROOM",
+        "roomKey": "4",
+        "roomNote": "Прекрасный двухместный номер",
+        "htPlace": "SNGL",
+        "htPlaceKey": "5",
+        "price": "601",
+        "currency": "USD",
+        "currencyKey": "2",
+        "convertedPrice": "18030 RUB",
+        "convertedCurrencyKey": "1",
+        "hotelAvailability": "YYFR",
+        "spo": "",
+        "spoKey": "0",
+        "spoNote": "",
+        "spoMaxCommission": "",
+        "spoFixCommission": "",
+        "spoAddCommission": "",
+        "spoEarlyBooking": "",
+        "externalCancelDate": "",
+        "externalCancelPenalty": "",
+        "externalCancelPenaltyCurr": "",
+        "stopSale": "",
+        "stopSpog": "",
+        "packetType": "0",
+        "hotelUrl": "http://192.168.0.38/tour/hotels?samo_action=hotel&HOTELINC=16531",
+        "attributes": [
+          {
+            "id": "57",
+            "name": "Рекомендуем",
+            "note": "Мы очень рекомендуем вам этот отель, ибо он нам дает большую комиссию",
+            "icon": "http://192.168.0.38/tour/data/hotelparam/hp_57_56702547.png"
+          },
+          {
+            "id": "59",
+            "name": "Семейный",
+            "note": "",
+            "icon": "http://192.168.0.38/tour/data/hotelparam/hp_59_56702549.png"
+          },
+          {
+            "id": "60",
+            "name": "Молодежный",
+            "note": "",
+            "icon": "http://192.168.0.38/tour/data/hotelparam/hp_60_56702550.png"
+          },
+          {
+            "id": "61",
+            "name": "Активный",
+            "note": "",
+            "icon": "http://192.168.0.38/tour/data/hotelparam/hp_61_56702551.png"
+          }
+        ],
+        "listTime": "18:00, 22:30",
+        "bron": "1",
+        "momentConfirm": "",
+        "crossTour": "0",
+        "best": "0",
+        "paymentschedule": "0",
+        "stats": "1",
+        "color": "white",
+        "freights": {
+          "econom": {
+            "in": "Y",
+            "out": "Y"
+          },
+          "busines": {
+            "in": "Y",
+            "out": "Y",
+            "surcharge": {
+              "in": {
+                "price": "100",
+                "currencyAlias": "USD",
+                "currencyKey": "2",
+                "converted": "3000 RUB"
+              },
+              "out": {
+                "price": "100",
+                "currencyAlias": "USD",
+                "currencyKey": "2",
+                "converted": "3000 RUB"
+              },
+              "total": {
+                "price": "200",
+                "currencyAlias": "USD",
+                "currencyKey": "2",
+                "converted": "6000 RUB"
+              }
+            }
+          },
+          "comfort": {
+            "in": "Y",
+            "out": "Y"
+          },
+          "premium": {
+            "in": "N",
+            "out": "N"
+          }
+        },
+        "stateFromKey": "22",
+        "townFromKey": "2",
+        "stateKey": "6",
+        "grouped": "0",
+        "note": "",
+        "freightExternal": "N",
+        "external": "0",
+        "transportCodeKey": "1",
+        "HotelLatitude": "",
+        "HotelLongitude": "",
+        "hotelRegistryCode": "SAMO_30650",
+        "hotelRegistryUrl": "https://hotel.registry.org/hotels/30650",
+        "hotelRegistryDate": "20260403",
+        "hotelCount": "1",
+        "programTypeIcon": "322679419",
+        "programTypeNote": "Примечание/описание типа программы."
+      }
+    ]
+  }
+}

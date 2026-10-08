@@ -725,6 +725,8 @@ describe('CatalogSync', () => {
         adapter.listResorts(departure, country, options),
       listMeals: (departure, country, options) => adapter.listMeals(departure, country, options),
       listHotels: () => Promise.reject(bug),
+      searchOffers: (query, page, options) => adapter.searchOffers(query, page, options),
+      recheckOffer: (snapshot, options) => adapter.recheckOffer(snapshot, options),
     };
 
     const error = await rejection(sync.sync(supplier, failing));

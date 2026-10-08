@@ -6,7 +6,8 @@ import { CatalogSync } from './catalog-sync.js';
 
 /**
  * The suppliers' catalogs: the sync (worker) and the request for one (web: the admin panel's
- * button in part 5; worker: the daily job). Reading the catalog for search comes with part 4.
+ * button in part 5; worker: the daily job). The search reads the catalog itself
+ * (search/search-catalog.ts).
  */
 @Module({
   imports: [SuppliersModule],

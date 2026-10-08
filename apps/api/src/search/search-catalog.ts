@@ -1,0 +1,299 @@
+import {
+  SEARCH_MAX_OPTIONS,
+  type SearchQuery,
+  type SearchSkipReason,
+  type SearchUnavailable,
+  type SearchUnknown,
+} from '@amin/contracts';
+import { Injectable } from '@nestjs/common';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import type { Db } from '../db/client.js';
+import { InjectDb } from '../db/database.module.js';
+import {
+  supplierCountries,
+  supplierDepartures,
+  supplierHotels,
+  supplierMeals,
+  supplierResorts,
+  supplierRoutes,
+} from '../db/schema.js';
+import type { SupplierState } from '../suppliers/suppliers.service.js';
+import type { TravelSupplier } from '../suppliers/travel-supplier.js';
+import { normalizeName } from './search-plan.js';
+import { starsOf } from './search-results.js';
+
+/** A supplier that can be searched now: switched on, configured, with an adapter that searches. */
+export interface SearchableSupplier {
+  supplier: SupplierState;
+  adapter: TravelSupplier;
+}
+
+/** What one supplier is asked: the names of the request as its ids. */
+export interface SupplierPlan extends SearchableSupplier {
+  departureId: string;
+  countryId: string;
+  resortIds: string[];
+  mealIds: string[];
+  /** Category groups of the stars asked for (`STARS`); empty: the stars are checked on the offers. */
+  starGroupIds: string[];
+  /** Set when this supplier has none of the resorts or meal groups asked for: it is not asked. */
+  skipReason?: Extract<SearchSkipReason, 'resorts' | 'meals'>;
+}
+
+/** The request matched: a plan per supplier that sells the country from the departure city. */
+export interface CatalogMatched {
+  kind: 'matched';
+  plans: SupplierPlan[];
+}
+
+export type CatalogMatch = CatalogMatched | SearchUnknown | SearchUnavailable;
+
+/** A catalog row with its names. */
+interface NamedRow {
+  supplierId: string;
+  externalId: string;
+  name: string;
+  latinName: string | null;
+}
+
+const isNamed = (row: NamedRow, name: string): boolean =>
+  normalizeName(row.name) === name ||
+  (row.latinName !== null && normalizeName(row.latinName) === name);
+
+/**
+ * The names to offer in place of an unknown one: each name once (by its normalized form), in
+ * Russian alphabetical order, at most SEARCH_MAX_OPTIONS.
+ */
+function optionsOf(rows: readonly NamedRow[]): string[] {
+  const byName = new Map<string, string>();
+  for (const row of rows) {
+    const key = normalizeName(row.name);
+    if (!byName.has(key)) byName.set(key, row.name.trim());
+  }
+  return [...byName.values()]
+    .sort((one, other) => one.localeCompare(other, 'ru'))
+    .slice(0, SEARCH_MAX_OPTIONS);
+}
+
+const unknown = (
+  field: SearchUnknown['field'],
+  values: string[],
+  rows: readonly NamedRow[],
+): SearchUnknown => ({ kind: 'unknown', field, values, options: optionsOf(rows) });
+
+/**
+ * The request against the suppliers' catalogs (spec, section 6, steps 1–2): which suppliers sell
+ * the country from the departure city (`supplier_routes`), and the request's names as each one's
+ * ids. A name no searchable supplier knows — the departure city, then the country (among the
+ * countries sold from that city), then a resort (of that country), then a meal group — is the
+ * answer, with the names that would work there, and nobody is asked. Names are compared normalized
+ * (`normalizeName`), Russian and Latin alike. Only active rows count, by the condition `active` as
+ * the partial indexes of the catalog state it (stage 2 plan, section 9, part 2). With no supplier
+ * to search, or no departure city in their catalogs at all, no name can be judged: the answer is
+ * `unavailable` (a technical state, not "no such city").
+ */
+@Injectable()
+export class SearchCatalog {
+  constructor(@InjectDb() private readonly db: Db) {}
+
+  async match(query: SearchQuery, suppliers: readonly SearchableSupplier[]): Promise<CatalogMatch> {
+    const ids = suppliers.map(({ supplier }) => supplier.id);
+    if (ids.length === 0) return { kind: 'unavailable', reason: 'no_suppliers' };
+
+    const departures = await this.db
+      .select({
+        supplierId: supplierDepartures.supplierId,
+        externalId: supplierDepartures.externalId,
+        name: supplierDepartures.name,
+        latinName: supplierDepartures.latinName,
+      })
+      .from(supplierDepartures)
+      .where(and(inArray(supplierDepartures.supplierId, ids), sql`${supplierDepartures.active}`));
+    if (departures.length === 0) return { kind: 'unavailable', reason: 'no_catalog' };
+    const departure = normalizeName(query.departure);
+    const fromHere = departures.filter((row) => isNamed(row, departure));
+    if (fromHere.length === 0) return unknown('departure', [query.departure], departures);
+
+    // The countries sold from the departure city: active routes to active countries.
+    const routes = await this.db
+      .select({
+        supplierId: supplierRoutes.supplierId,
+        departureId: supplierRoutes.departureExternalId,
+        externalId: supplierCountries.externalId,
+        name: supplierCountries.name,
+        latinName: supplierCountries.latinName,
+      })
+      .from(supplierRoutes)
+      .innerJoin(
+        supplierCountries,
+        and(
+          eq(supplierCountries.supplierId, supplierRoutes.supplierId),
+          eq(supplierCountries.externalId, supplierRoutes.countryExternalId),
+          sql`${supplierCountries.active}`,
+        ),
+      )
+      .where(
+        and(
+          inArray(supplierRoutes.supplierId, [...new Set(fromHere.map((row) => row.supplierId))]),
+          inArray(supplierRoutes.departureExternalId, [
+            ...new Set(fromHere.map((row) => row.externalId)),
+          ]),
+          sql`${supplierRoutes.active}`,
+        ),
+      );
+    const sold = routes.filter((route) =>
+      fromHere.some(
+        (row) => row.supplierId === route.supplierId && row.externalId === route.departureId,
+      ),
+    );
+    const country = normalizeName(query.country);
+    const plans: SupplierPlan[] = [];
+    for (const searchable of suppliers) {
+      const [route] = sold
+        .filter((row) => row.supplierId === searchable.supplier.id && isNamed(row, country))
+        .sort(
+          (one, other) =>
+            compareIds(one.departureId, other.departureId) ||
+            compareIds(one.externalId, other.externalId),
+        );
+      if (route === undefined) continue;
+      plans.push({
+        ...searchable,
+        departureId: route.departureId,
+        countryId: route.externalId,
+        resortIds: [],
+        mealIds: [],
+        starGroupIds: [],
+      });
+    }
+    if (plans.length === 0) return unknown('country', [query.country], sold);
+
+    const resorts = await this.#resorts(query, plans);
+    if (resorts) return resorts;
+    const meals = await this.#meals(query, plans);
+    if (meals) return meals;
+    await this.#starGroups(query, plans);
+    return { kind: 'matched', plans };
+  }
+
+  /** The resorts asked for as each supplier's ids; an unknown one is the answer. */
+  async #resorts(query: SearchQuery, plans: SupplierPlan[]): Promise<SearchUnknown | undefined> {
+    if (query.resorts.length === 0) return undefined;
+    const rows = await this.db
+      .select({
+        supplierId: supplierResorts.supplierId,
+        externalId: supplierResorts.externalId,
+        name: supplierResorts.name,
+        latinName: supplierResorts.latinName,
+      })
+      .from(supplierResorts)
+      .where(
+        and(
+          or(
+            ...plans.map((plan) =>
+              and(
+                eq(supplierResorts.supplierId, plan.supplier.id),
+                eq(supplierResorts.countryExternalId, plan.countryId),
+              ),
+            ),
+          ),
+          sql`${supplierResorts.active}`,
+        ),
+      );
+    return this.#assign(query.resorts, rows, plans, 'resorts', (plan, ids) => {
+      plan.resortIds = ids;
+    });
+  }
+
+  /** The meal groups asked for as each supplier's ids; an unknown one is the answer. */
+  async #meals(query: SearchQuery, plans: SupplierPlan[]): Promise<SearchUnknown | undefined> {
+    if (query.meals.length === 0) return undefined;
+    const rows = await this.db
+      .select({
+        supplierId: supplierMeals.supplierId,
+        externalId: supplierMeals.externalId,
+        name: supplierMeals.name,
+        latinName: supplierMeals.latinName,
+      })
+      .from(supplierMeals)
+      .where(
+        and(
+          inArray(
+            supplierMeals.supplierId,
+            plans.map((plan) => plan.supplier.id),
+          ),
+          sql`${supplierMeals.active}`,
+        ),
+      );
+    return this.#assign(query.meals, rows, plans, 'meals', (plan, ids) => {
+      plan.mealIds = ids;
+    });
+  }
+
+  /**
+   * Gives each plan the ids of the names it knows; a plan that knows none of them is not asked
+   * (`skipReason`). A name no plan knows is the answer, listing every name of the rows.
+   */
+  #assign(
+    names: readonly string[],
+    rows: readonly NamedRow[],
+    plans: SupplierPlan[],
+    field: 'resorts' | 'meals',
+    set: (plan: SupplierPlan, ids: string[]) => void,
+  ): SearchUnknown | undefined {
+    const wanted = names.map(normalizeName);
+    const missing = names.filter((_, index) => !rows.some((row) => isNamed(row, wanted[index]!)));
+    if (missing.length > 0) return unknown(field, missing, rows);
+    for (const plan of plans) {
+      const ids = rows
+        .filter(
+          (row) => row.supplierId === plan.supplier.id && wanted.some((name) => isNamed(row, name)),
+        )
+        .map((row) => row.externalId);
+      const unique = [...new Set(ids)].sort(compareIds);
+      set(plan, unique);
+      if (unique.length === 0) plan.skipReason ??= field;
+    }
+    return undefined;
+  }
+
+  /**
+   * The category groups (`STARS`) of the stars asked for, per supplier: the groups of the active
+   * hotels of the country whose category has those stars. A group can hold other categories too
+   * (`4*+5*`), so the offers are checked by their stars after the answer anyway.
+   */
+  async #starGroups(query: SearchQuery, plans: SupplierPlan[]): Promise<void> {
+    if (query.stars.length === 0) return;
+    for (const plan of plans) {
+      if (plan.skipReason !== undefined) continue;
+      const rows = await this.db
+        .selectDistinct({
+          groupKey: sql<string>`unnest(${supplierHotels.starGroupKeys})`,
+          stars: supplierHotels.stars,
+        })
+        .from(supplierHotels)
+        .where(
+          and(
+            eq(supplierHotels.supplierId, plan.supplier.id),
+            eq(supplierHotels.countryExternalId, plan.countryId),
+            sql`${supplierHotels.active}`,
+          ),
+        );
+      const groups = rows
+        .filter((row) => {
+          const stars = starsOf(row.stars ?? undefined);
+          return stars !== null && query.stars.includes(stars);
+        })
+        .map((row) => row.groupKey);
+      plan.starGroupIds = [...new Set(groups)].sort(compareIds);
+    }
+  }
+}
+
+/** SAMO ids are numbers written as text: `7` before `16`; other ids by their text. */
+function compareIds(one: string, other: string): number {
+  if (/^\d+$/.test(one) && /^\d+$/.test(other) && one.length !== other.length) {
+    return one.length - other.length;
+  }
+  return one < other ? -1 : one > other ? 1 : 0;
+}

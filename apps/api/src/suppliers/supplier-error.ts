@@ -86,6 +86,11 @@ export interface SupplierErrorOptions {
   httpStatus?: number;
   /** A short explanation; run through `sanitizeDetail` with the token before it gets here. */
   detail?: string;
+  /**
+   * A `timeout` of ours: the call waited for a free slot (our own requests to this supplier held
+   * them all), so the supplier never got the whole time limit. Not the supplier's failure.
+   */
+  busy?: boolean;
 }
 
 /**
@@ -100,6 +105,8 @@ export class SupplierError extends Error {
   readonly samoCode: number | undefined;
   readonly httpStatus: number | undefined;
   readonly detail: string | undefined;
+  /** The time ran out in the queue for our own slots, not at the supplier (`timeout` only). */
+  readonly busy: boolean;
 
   constructor(options: SupplierErrorOptions) {
     const detail = options.detail === undefined ? undefined : sanitizeDetail(options.detail);
@@ -116,5 +123,6 @@ export class SupplierError extends Error {
     this.samoCode = options.samoCode;
     this.httpStatus = options.httpStatus;
     this.detail = detail;
+    this.busy = options.busy === true;
   }
 }

@@ -16,7 +16,10 @@ import {
 
 /** The limits of one call to a supplier. */
 export interface SamoTransportLimits {
-  /** Time for the call, waiting for a free slot included. */
+  /**
+   * Time for the call, waiting for a free slot included. A call that had to wait and then ran out
+   * of time fails with `timeout` marked `busy`: the supplier did not get the whole time.
+   */
   timeoutMs: number;
   /** Requests to this supplier at a time, per process. */
   maxConcurrency: number;
@@ -131,6 +134,9 @@ export class SamoTransport {
     const started = performance.now();
     let timeoutMs: number | undefined;
     let deadline: AbortSignal | undefined;
+    // Whether the call found every slot taken, and when it got one (undefined: never sent).
+    let queuedAt: number | undefined;
+    let sentAt: number | undefined;
     const fields = () => ({
       supplier: this.supplierCode,
       action,
@@ -147,10 +153,12 @@ export class SamoTransport {
       // Built (and its parameter names checked) before the wait: a bad name fails at once.
       const url = this.#url(action, params);
       this.#limit.setMax(limits.maxConcurrency);
-      const value = await this.#limit.run(
-        () => this.#request(url, action, signal, limits.maxResponseBytes),
-        signal,
-      );
+      // Nobody waits while a slot is free: the call waits exactly when every slot is taken now.
+      if (this.#limit.active >= this.#limit.max) queuedAt = performance.now();
+      const value = await this.#limit.run(() => {
+        sentAt = performance.now();
+        return this.#request(url, action, signal, limits.maxResponseBytes);
+      }, signal);
       const parsed = schema.safeParse(value);
       if (!parsed.success) throw this.#unexpected(action, parsed.error);
       this.#logger.debug({ ...fields(), outcome: 'ok' }, 'supplier request');
@@ -160,21 +168,30 @@ export class SamoTransport {
         this.#logger.debug({ ...fields(), outcome: 'cancelled' }, 'supplier request cancelled');
         throw options.signal.reason;
       }
-      const failure = this.#toSupplierError(
-        action,
-        error,
-        deadline?.aborted ? timeoutMs : undefined,
-      );
+      const timedOutAfterMs = deadline?.aborted ? timeoutMs : undefined;
+      const failure =
+        timedOutAfterMs !== undefined && queuedAt !== undefined
+          ? this.#busy(
+              action,
+              timedOutAfterMs,
+              sentAt === undefined ? undefined : sentAt - queuedAt,
+            )
+          : this.#toSupplierError(action, error, timedOutAfterMs);
+      // A busy timeout is our own queue, not the supplier's failure: logged as such, so an error
+      // journal can leave it out of the supplier's record.
       this.#logger.warn(
         {
           ...fields(),
-          outcome: 'failed',
+          outcome: failure.busy ? 'busy' : 'failed',
           code: failure.code,
+          busy: failure.busy,
           samoCode: failure.samoCode,
           httpStatus: failure.httpStatus,
           detail: failure.detail,
         },
-        'supplier request failed',
+        failure.busy
+          ? 'supplier request not answered in time: our own requests held its slots'
+          : 'supplier request failed',
       );
       throw failure;
     }
@@ -333,6 +350,22 @@ export class SamoTransport {
     });
   }
 
+  /**
+   * The time limit ran out for a call that had to wait for a slot: still waiting (`waitedMs`
+   * undefined), or sent after `waitedMs` of waiting, with less than the whole time left.
+   */
+  #busy(action: string, timeoutMs: number, waitedMs: number | undefined): SupplierError {
+    return new SupplierError({
+      code: 'timeout',
+      action,
+      busy: true,
+      detail:
+        waitedMs === undefined
+          ? `no free slot within ${timeoutMs} ms`
+          : `no complete answer within ${timeoutMs} ms, ${Math.round(waitedMs)} ms of it waiting for a free slot`,
+    });
+  }
+
   /** `timedOutAfterMs`: the call's time limit, when it ran out. */
   #toSupplierError(
     action: string,
@@ -363,9 +396,9 @@ export class SamoTransport {
 
 /**
  * `promise`, or a rejection with the signal's reason as soon as `signal` aborts: a caller who gives
- * up does not wait for the limits (a settings read) either.
+ * up does not wait for the limits (a settings read), nor for a request it shares with others.
  */
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (signal === undefined) return promise;
   if (signal.aborted) return Promise.reject(signal.reason as Error);
   return new Promise<T>((resolve, reject) => {

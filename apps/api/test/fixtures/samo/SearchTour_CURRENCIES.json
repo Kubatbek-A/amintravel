@@ -1,0 +1,52 @@
+{
+  "SearchTour_CURRENCIES": [
+    {
+      "id": "3",
+      "name": "euro",
+      "nameAlt": "евро",
+      "rates": [
+        {
+          "id": "3",
+          "nominal": "1",
+          "value": "1",
+          "currencyISO": "EUR",
+          "alias": "EUR"
+        },
+        {
+          "id": "1",
+          "nominal": "1",
+          "value": "83.18",
+          "currencyISO": "RUB",
+          "alias": "RUB"
+        }
+      ],
+      "selected": "0",
+      "currencyISO": "EUR",
+      "alias": "EUR"
+    },
+    {
+      "id": "1",
+      "name": "ruble",
+      "nameAlt": "рубль",
+      "rates": [
+        {
+          "id": "3",
+          "nominal": "1",
+          "value": "0.01202212",
+          "currencyISO": "EUR",
+          "alias": "EUR"
+        },
+        {
+          "id": "1",
+          "nominal": "1",
+          "value": "1",
+          "currencyISO": "RUB",
+          "alias": "RUB"
+        }
+      ],
+      "selected": "1",
+      "currencyISO": "RUB",
+      "alias": "RUB"
+    }
+  ]
+}

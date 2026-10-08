@@ -6,17 +6,22 @@ import { SESSION_ABSOLUTE_MS } from '../auth/sessions.service.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { loginAttempts, managers, managerSessions } from '../db/schema.js';
+import { removeOldSearches } from '../search/search-retention.js';
 
 export interface CleanupResult {
   loginAttempts: number;
   sessions: number;
+  /** Searches older than 30 days removed, and their offers. */
+  searches: number;
+  offers: number;
 }
 
 /**
  * Removes what the sign-in part leaves behind: login attempts older than the window they are
  * counted over, and sessions that are expired, older than the absolute limit, or belong to a
  * deactivated manager. Two statements; at the sizes the sign-in limits allow, scanning both tables
- * every 15 minutes is cheap, so no index is added for these predicates.
+ * every 15 minutes is cheap, so no index is added for these predicates. Then the searches older
+ * than 30 days with their offers, in bounded batches (`removeOldSearches`).
  */
 @Injectable()
 export class CleanupService {
@@ -44,10 +49,12 @@ export class CleanupService {
           sql`${managerSessions.managerId} IN ${inactiveManagers}`,
         ),
       );
+    const removedSearches = await removeOldSearches(this.db, now);
     // Counted from the command tag: RETURNING would ship every deleted id back just to count them.
-    const result = {
+    const result: CleanupResult = {
       loginAttempts: deletedAttempts.rowCount ?? 0,
       sessions: deletedSessions.rowCount ?? 0,
+      ...removedSearches,
     };
     this.logger.info(result, 'cleanup done');
     return result;

@@ -1,18 +1,34 @@
 import * as z from 'zod';
+import { centsOf } from '../../money/money.js';
 import { SupplierError } from '../supplier-error.js';
-import type {
-  SupplierCallOptions,
-  SupplierCapability,
-  SupplierCountry,
-  SupplierDeparture,
-  SupplierHotel,
-  SupplierListing,
-  SupplierMeal,
-  SupplierResort,
-  TravelSupplier,
+import {
+  isSellable,
+  type SupplierCallOptions,
+  type SupplierCapability,
+  type SupplierCountry,
+  type SupplierDeparture,
+  type SupplierHotel,
+  type SupplierListing,
+  type SupplierMeal,
+  type SupplierOffer,
+  type SupplierOfferSnapshot,
+  type SupplierRecheck,
+  type SupplierResort,
+  type SupplierSearchQuery,
+  type TravelSupplier,
 } from '../travel-supplier.js';
-import { samoDecimal, samoList, samoOptional } from './samo-codecs.js';
-import type { SamoParams, SamoTransport } from './samo-transport.js';
+import { samoDecimal, samoList, samoOptional, samoOptionalBoolean } from './samo-codecs.js';
+import {
+  findRechecked,
+  PriceSchema,
+  PricesAnswerSchema,
+  recheckParams,
+  type SamoPriceContext,
+  SamoOfferRequestSchema,
+  searchParams,
+  toSupplierOffer,
+} from './samo-prices.js';
+import { type SamoParams, type SamoTransport, untilAborted } from './samo-transport.js';
 
 /**
  * `SearchTour_HOTELS` has no pages: a large country's whole hotel directory comes in one answer
@@ -115,6 +131,15 @@ export const HotelSchema = z.object({
   longitude: extra(samoDecimal),
 });
 
+/**
+ * `SearchTour_CURRENCIES` of a direction, one row: the id is what `CURRENCY` of a price request
+ * takes; `selected` marks the currency of the operator's search form. Names and rates are not used.
+ */
+export const CurrencySchema = z.object({
+  id: samoId,
+  selected: samoOptionalBoolean.catch(undefined),
+});
+
 /** The answer of a directory read row by row: a list of anything; each row checked on its own. */
 const RowsSchema = samoList(z.unknown());
 
@@ -122,11 +147,72 @@ const RowsSchema = samoList(z.unknown());
 const SAMO_ID = /^\d+$/;
 
 /**
+ * How long the currency of a direction is reused before it is asked again: an operator's search
+ * form rarely changes its currency, and a price request needs one every time.
+ */
+export const SAMO_CURRENCY_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Rows of an answer read one by one: an unreadable row is left out and counted; more than
+ * `unreadableRowsAllowed` of them fail the call with `unknown`, naming where the first one went
+ * wrong (never its values).
+ */
+export function readRows<S extends z.ZodType, T>(
+  action: string,
+  values: readonly unknown[],
+  row: S,
+  map: (value: z.output<S>) => T,
+): SupplierListing<T> {
+  const items: T[] = [];
+  const problems: string[] = [];
+  let skipped = 0;
+  let first: z.core.$ZodIssue | undefined;
+  values.forEach((value, index) => {
+    const parsed = row.safeParse(value);
+    if (parsed.success) {
+      items.push(map(parsed.data));
+      return;
+    }
+    skipped += 1;
+    const [issue] = parsed.error.issues;
+    first ??= issue;
+    if (problems.length < 3) problems.push(`[${index}]${fieldPath(issue?.path ?? [])}`);
+  });
+  if (skipped > unreadableRowsAllowed(values.length)) {
+    throw new SupplierError({
+      code: 'unknown',
+      action,
+      detail: `unexpected answer at ${action}${problems[0] ?? ''}: ${first?.message ?? 'invalid'} (${skipped} of ${values.length} rows unreadable)`,
+    });
+  }
+  return { items, skipped, problems };
+}
+
+/** The prices of a `SearchTour_PRICES` answer as offers, read row by row. */
+export function readPrices(
+  values: readonly unknown[],
+  context: SamoPriceContext,
+): SupplierListing<SupplierOffer> {
+  return readRows('SearchTour_PRICES', values, PriceSchema, (price) =>
+    toSupplierOffer(price, context),
+  );
+}
+
+/**
  * The adapter for SAMO Online API, the same for every supplier on it (Kompas, Crystal Bay); a
  * supplier differs only in its transport (address, token, limits).
  */
 export class SamoAdapter implements TravelSupplier {
-  readonly capabilities: ReadonlySet<SupplierCapability> = new Set(['reference', 'hotels']);
+  readonly capabilities: ReadonlySet<SupplierCapability> = new Set([
+    'reference',
+    'hotels',
+    'search',
+    'recheck',
+  ]);
+  /** The currency id of each direction (`<TOWNFROMINC>:<STATEINC>`) and until when it is reused. */
+  readonly #currencies = new Map<string, { id: string; until: number }>();
+  /** Lookups of a direction's currency under way: callers that come meanwhile share one. */
+  readonly #currencyLookups = new Map<string, Promise<string | undefined>>();
 
   constructor(private readonly transport: SamoTransport) {}
 
@@ -200,10 +286,127 @@ export class SamoAdapter implements TravelSupplier {
   }
 
   /**
-   * A directory of a departure city and a country, read row by row: an unreadable row is left
-   * out and counted; more than `unreadableRowsAllowed` of them fail the call with `unknown`,
-   * naming where the first one went wrong (never its values).
+   * `SearchTour_PRICES`, page `page`: the cheapest price of each hotel (`PARTITION_PRICE=32`),
+   * cheapest first, in the currency of the direction's search form (`CURRENCY`, required since SAMO
+   * 2026.02). Prices are read row by row; `no_results` (codes 2, 2101, …) is no offers.
    */
+  async searchOffers(
+    query: SupplierSearchQuery,
+    page: number,
+    options: SupplierCallOptions = {},
+  ): Promise<SupplierListing<SupplierOffer>> {
+    // A caller that has already given up asks nothing, and starts no lookup others would share.
+    options.signal?.throwIfAborted();
+    const action = 'SearchTour_PRICES';
+    this.#params(action, { TOWNFROMINC: query.departureId, STATEINC: query.countryId });
+    this.#idList(action, 'TOWNS', query.resortIds);
+    this.#idList(action, 'MEALS', query.mealIds);
+    this.#idList(action, 'STARS', query.starGroupIds);
+    if (!Number.isSafeInteger(page) || page < 1) {
+      throw new SupplierError({
+        code: 'bad_request',
+        action,
+        detail: 'PRICEPAGE must be 1 or more',
+      });
+    }
+    const currencyId = await this.#currencyOf(query.departureId, query.countryId, options);
+    if (currencyId === undefined) return { items: [], skipped: 0, problems: [] };
+    const values = await this.#call(
+      action,
+      PricesAnswerSchema,
+      searchParams(query, page, currencyId),
+      options,
+    );
+    return readPrices(values, {
+      departureId: query.departureId,
+      countryId: query.countryId,
+      adults: query.adults,
+      childrenAges: query.childrenAges,
+      currencyId,
+    });
+  }
+
+  /**
+   * The same price request narrowed to the offer's hotel, date, nights and party, grouped finely
+   * enough that the offer is a group of its own (`PARTITION_PRICE=63`); the offer is then found by
+   * its id, or by its keys (`findRechecked`). Found and sellable: `same` or `changed` (another price
+   * or currency); otherwise — `no_results` included — `unavailable`.
+   */
+  async recheckOffer(
+    snapshot: SupplierOfferSnapshot,
+    options: SupplierCallOptions = {},
+  ): Promise<SupplierRecheck> {
+    // A caller that has already given up asks nothing, and starts no lookup others would share.
+    options.signal?.throwIfAborted();
+    const action = 'SearchTour_PRICES';
+    const parsed = SamoOfferRequestSchema.safeParse(snapshot.request);
+    if (!parsed.success) {
+      throw new SupplierError({
+        code: 'bad_request',
+        action,
+        detail: 'the offer was not found by a SAMO search: nothing to ask again',
+      });
+    }
+    const request = parsed.data;
+    const values = await this.#call(action, PricesAnswerSchema, recheckParams(request), options);
+    const { items } = readPrices(values, { ...request });
+    const offer = findRechecked(items, snapshot.externalId, request);
+    if (offer === undefined || !isSellable(offer)) return { status: 'unavailable' };
+    const same =
+      offer.currency === snapshot.currency && centsOf(offer.price) === centsOf(snapshot.price);
+    return { status: same ? 'same' : 'changed', offer };
+  }
+
+  /**
+   * The currency of the direction's search form (`selected`; the first one when none is), from
+   * `SearchTour_CURRENCIES`, reused for SAMO_CURRENCY_TTL_MS; undefined when the direction lists
+   * none (`no_results` included): nothing is sold there. Callers that ask at the same moment —
+   * the windows of a search, and other searches of the process (the adapter is one per supplier)
+   * — share one request. It is made with no caller's signal, bounded by the transport's own
+   * timeout; each caller waits for it only until its own signal aborts, so one caller giving up
+   * neither fails the others nor makes itself wait. Only a currency found is kept: a failure is
+   * the failure of the searches that asked, and the next search asks again.
+   */
+  #currencyOf(
+    departureId: string,
+    countryId: string,
+    options: SupplierCallOptions,
+  ): Promise<string | undefined> {
+    const key = `${departureId}:${countryId}`;
+    const known = this.#currencies.get(key);
+    if (known && known.until > performance.now()) return Promise.resolve(known.id);
+    let lookup = this.#currencyLookups.get(key);
+    if (lookup === undefined) {
+      lookup = this.#lookUpCurrency(key, departureId, countryId).finally(() => {
+        this.#currencyLookups.delete(key);
+      });
+      // Every caller may give up before the lookup ends: its failure must never go unhandled.
+      lookup.catch(() => undefined);
+      this.#currencyLookups.set(key, lookup);
+    }
+    return untilAborted(lookup, options.signal);
+  }
+
+  async #lookUpCurrency(
+    key: string,
+    departureId: string,
+    countryId: string,
+  ): Promise<string | undefined> {
+    const { items } = await this.#rows(
+      'SearchTour_CURRENCIES',
+      CurrencySchema,
+      departureId,
+      countryId,
+      {},
+      (row) => row,
+    );
+    const chosen = items.find((currency) => currency.selected === true) ?? items[0];
+    if (chosen === undefined) return undefined;
+    this.#currencies.set(key, { id: chosen.id, until: performance.now() + SAMO_CURRENCY_TTL_MS });
+    return chosen.id;
+  }
+
+  /** A directory of a departure city and a country, read row by row (`readRows`). */
   async #rows<S extends z.ZodType, T>(
     action: string,
     row: S,
@@ -214,29 +417,7 @@ export class SamoAdapter implements TravelSupplier {
   ): Promise<SupplierListing<T>> {
     const params = this.#params(action, { TOWNFROMINC: departureId, STATEINC: countryId });
     const values = await this.#call(action, RowsSchema, params, options);
-    const items: T[] = [];
-    const problems: string[] = [];
-    let skipped = 0;
-    let first: z.core.$ZodIssue | undefined;
-    values.forEach((value, index) => {
-      const parsed = row.safeParse(value);
-      if (parsed.success) {
-        items.push(map(parsed.data));
-        return;
-      }
-      skipped += 1;
-      const [issue] = parsed.error.issues;
-      first ??= issue;
-      if (problems.length < 3) problems.push(`[${index}]${fieldPath(issue?.path ?? [])}`);
-    });
-    if (skipped > unreadableRowsAllowed(values.length)) {
-      throw new SupplierError({
-        code: 'unknown',
-        action,
-        detail: `unexpected answer at ${action}${problems[0] ?? ''}: ${first?.message ?? 'invalid'} (${skipped} of ${values.length} rows unreadable)`,
-      });
-    }
-    return { items, skipped, problems };
+    return readRows(action, values, row, map);
   }
 
   /**
@@ -255,6 +436,11 @@ export class SamoAdapter implements TravelSupplier {
       if (error instanceof SupplierError && error.code === 'no_results') return [] as z.output<S>;
       throw error;
     }
+  }
+
+  /** A list of ids for a filter (`TOWNS=5,4302`): each one a SAMO id, refused before a request. */
+  #idList(action: string, name: string, ids: readonly string[]): void {
+    for (const id of ids) this.#params(action, { [name]: id });
   }
 
   /** Ids go into the request as they are: anything but a SAMO id is refused before a request. */

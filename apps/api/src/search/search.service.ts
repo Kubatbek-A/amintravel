@@ -1,0 +1,363 @@
+import {
+  type ApiErrorIssue,
+  SEARCH_MAX_DAYS_AHEAD,
+  SEARCH_PAGE_SIZE,
+  type SearchOffersResponse,
+  type SearchQuery,
+  type SearchResponse,
+  type SearchResults,
+  type SearchSupplierStatus,
+  type SupplierErrorKind,
+} from '@amin/contracts';
+import { Inject, Injectable } from '@nestjs/common';
+import { InjectPinoLogger } from 'nestjs-pino';
+import type { Search } from '../db/schema.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { SupplierError } from '../suppliers/supplier-error.js';
+import { SuppliersService } from '../suppliers/suppliers.service.js';
+import type { SupplierOffer } from '../suppliers/travel-supplier.js';
+import { type SearchableSupplier, SearchCatalog, type SupplierPlan } from './search-catalog.js';
+import {
+  addDays,
+  dateIn,
+  type DateWindow,
+  narrowRange,
+  planRequests,
+  queryHash,
+  type RequestRange,
+  SEARCH_TIME_ZONE,
+  splitDates,
+} from './search-plan.js';
+import { compareOffers, keepsOffer, toOfferRecord } from './search-results.js';
+import { type OfferRecord, SearchStore, toOfferSummary } from './search-store.js';
+
+/**
+ * How long the suppliers of a search are waited for, all together (stage 2 plan, section 3: a
+ * search answers within 30 seconds; the rest of the 30 s is for reading the catalog and storing
+ * the results). A request still running then is cancelled and counts as `timeout`.
+ */
+export const SEARCH_DEADLINE_MS = 25_000;
+/** The token of the deadline, so a test can shorten it. */
+export const SEARCH_DEADLINE = Symbol('SEARCH_DEADLINE');
+
+/** A request the server refuses after reading it (a date that has passed): an HTTP 400. */
+export class SearchQueryError extends Error {
+  override readonly name = 'SearchQueryError';
+  constructor(readonly issues: ApiErrorIssue[]) {
+    super('the search request cannot be searched');
+  }
+}
+
+/** Where SearchService writes its lines. PinoLogger fits it. */
+export interface SearchLogger {
+  info(fields: Record<string, unknown>, message: string): void;
+  warn(fields: Record<string, unknown>, message: string): void;
+  error(fields: Record<string, unknown>, message: string): void;
+}
+
+export interface SearchOptions {
+  /** The manager who searches; none for the AI. */
+  managerId?: string;
+  /** Offers in the answer; the rest are read by page. */
+  pageSize?: number;
+}
+
+/** What one request to a supplier ended with. */
+interface RequestOutcome {
+  offers: SupplierOffer[];
+  /** Requests sent: 2 when a refused range was asked again narrower. */
+  requests: number;
+  narrowed: boolean;
+  error?: SupplierErrorKind;
+  /** The `timeout` was ours: the request waited for a free slot held by our other requests. */
+  busy?: boolean;
+}
+
+/** What one supplier gave a search. */
+interface SupplierOutcome {
+  plan: SupplierPlan;
+  requests: RequestOutcome[];
+}
+
+/**
+ * The search of tours (spec, section 6): checks the request against the catalogs, picks the
+ * suppliers, splits the dates into windows within the limit of requests per search (no more
+ * windows than a supplier takes at a time), asks every supplier at once (each request with its
+ * supplier's time limit, all of them within SEARCH_DEADLINE_MS), asks again once over a narrower
+ * range when a supplier says the range is too wide (the results are then partial: part of the
+ * range was not searched), leaves a failing supplier out and marks the results partial, turns
+ * the answers into offers with som prices, drops what cannot be sold or does not fit, sorts by
+ * price and stores the search with every offer. A complete result is reused for the same request
+ * for `search.cacheMinutes`.
+ */
+@Injectable()
+export class SearchService {
+  constructor(
+    private readonly suppliers: SuppliersService,
+    private readonly catalog: SearchCatalog,
+    private readonly store: SearchStore,
+    @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
+    @InjectPinoLogger(SearchService.name) private readonly logger: SearchLogger,
+    @Inject(SEARCH_DEADLINE) private readonly deadlineMs: number,
+  ) {}
+
+  async search(query: SearchQuery, options: SearchOptions = {}): Promise<SearchResponse> {
+    const started = performance.now();
+    const today = dateIn(SEARCH_TIME_ZONE, new Date());
+    if (query.checkIn.from < today) {
+      throw new SearchQueryError([
+        { path: ['checkIn', 'from'], code: 'too_small', message: 'The first date has passed' },
+      ]);
+    }
+    if (query.checkIn.from > addDays(today, SEARCH_MAX_DAYS_AHEAD)) {
+      throw new SearchQueryError([
+        {
+          path: ['checkIn', 'from'],
+          code: 'too_big',
+          message: 'The first date is more than 18 months ahead',
+        },
+      ]);
+    }
+    const pageSize = options.pageSize ?? SEARCH_PAGE_SIZE;
+    const hash = queryHash(query);
+    const cacheMinutes = await this.settings.get('search.cacheMinutes');
+    if (cacheMinutes > 0) {
+      const earlier = await this.store.findReusable(hash, cacheMinutes * 60_000);
+      if (earlier) return this.#results(earlier, true, pageSize);
+    }
+
+    const match = await this.catalog.match(query, await this.#searchable());
+    if (match.kind !== 'matched') return match;
+    const [limit, concurrency, rates] = await Promise.all([
+      this.settings.get('search.maxRequestsPerSearch'),
+      this.settings.get('search.supplierConcurrency'),
+      this.settings.get('business.kgsRates'),
+    ]);
+    const asked = match.plans.filter((plan) => plan.skipReason === undefined);
+    const share = planRequests(query.checkIn, asked.length, limit, concurrency);
+    const windows = splitDates(query.checkIn, share.windows);
+    const spare = { left: share.spare };
+    const deadline = AbortSignal.timeout(this.deadlineMs);
+    const outcomes = await Promise.all(
+      asked
+        .slice(0, share.suppliers)
+        .map((one) => this.#askSupplier(one, query, windows, spare, deadline)),
+    );
+
+    const records: OfferRecord[] = [];
+    const kept = new Map<string, number>();
+    for (const outcome of outcomes) {
+      for (const request of outcome.requests) {
+        for (const offer of request.offers) {
+          const record = toOfferRecord(offer, outcome.plan.supplier.id, query, rates);
+          if (!keepsOffer(offer, record, query, rates)) continue;
+          records.push(record);
+          kept.set(outcome.plan.supplier.id, (kept.get(outcome.plan.supplier.id) ?? 0) + 1);
+        }
+      }
+    }
+    records.sort(compareOffers);
+    const withoutRate = [
+      ...new Set(
+        records.filter((record) => record.fxRate === null).map((record) => record.currency),
+      ),
+    ];
+    if (withoutRate.length > 0) {
+      this.logger.warn(
+        { currencies: withoutRate },
+        'no som rate for a currency of the offers: they are kept without a som price',
+      );
+    }
+
+    const statuses = match.plans.map((one) =>
+      statusOf(
+        one,
+        outcomes.find((outcome) => outcome.plan === one),
+        kept.get(one.supplier.id) ?? 0,
+      ),
+    );
+    const partial = statuses.some(
+      (status) =>
+        status.outcome === 'partial' ||
+        status.outcome === 'failed' ||
+        status.skipReason === 'request_cap',
+    );
+    const search = await this.store.save({
+      ...(options.managerId === undefined ? {} : { managerId: options.managerId }),
+      query,
+      queryHash: hash,
+      partial,
+      supplierResults: statuses,
+      durationMs: Math.round(performance.now() - started),
+      offers: records,
+    });
+    this.logger.info(
+      {
+        searchId: search.id,
+        durationMs: search.durationMs,
+        partial,
+        offers: records.length,
+        suppliers: statuses.map((status) => ({
+          supplier: status.supplier,
+          outcome: status.outcome,
+          requests: status.requests,
+          error: status.error,
+          busy: status.busy,
+        })),
+      },
+      'search done',
+    );
+    return this.#results(search, false, pageSize);
+  }
+
+  /** Page `page` of a search's offers; undefined when there is no such search. */
+  async offersPage(searchId: string, page: number): Promise<SearchOffersResponse | undefined> {
+    const search = await this.store.findSearch(searchId);
+    if (!search) return undefined;
+    const offers = await this.store.page(search.id, page, SEARCH_PAGE_SIZE);
+    return {
+      searchId: search.id,
+      page,
+      pageSize: SEARCH_PAGE_SIZE,
+      total: search.resultCount,
+      offers: offers.map(toOfferSummary),
+    };
+  }
+
+  /** Suppliers switched on and configured whose adapter searches, in their order. */
+  async #searchable(): Promise<SearchableSupplier[]> {
+    const searchable: SearchableSupplier[] = [];
+    for (const supplier of await this.suppliers.list()) {
+      if (!supplier.enabled) continue;
+      const adapter = this.suppliers.adapterFor(supplier);
+      if (adapter?.capabilities.has('search')) searchable.push({ supplier, adapter });
+    }
+    return searchable;
+  }
+
+  /** Every window of the dates at one supplier, at once (its transport keeps them in line). */
+  async #askSupplier(
+    plan: SupplierPlan,
+    query: SearchQuery,
+    windows: readonly DateWindow[],
+    spare: { left: number },
+    deadline: AbortSignal,
+  ): Promise<SupplierOutcome> {
+    const requests = await Promise.all(
+      windows.map((checkIn) =>
+        this.#ask(plan, query, { checkIn, nights: query.nights }, spare, deadline),
+      ),
+    );
+    return { plan, requests };
+  }
+
+  /**
+   * One window at one supplier: the first page of its offers. A range refused as too wide is
+   * asked once more, narrower, if the limit of requests has room left; any other failure is the
+   * window's outcome.
+   */
+  async #ask(
+    plan: SupplierPlan,
+    query: SearchQuery,
+    range: RequestRange,
+    spare: { left: number },
+    deadline: AbortSignal,
+  ): Promise<RequestOutcome> {
+    const first = await this.#request(plan, query, range, deadline);
+    if (first.error !== 'narrow_range') return { ...first, requests: 1, narrowed: false };
+    const narrower = narrowRange(range);
+    if (narrower === undefined || spare.left === 0)
+      return { ...first, requests: 1, narrowed: false };
+    spare.left -= 1;
+    const second = await this.#request(plan, query, narrower, deadline);
+    return { ...second, requests: 2, narrowed: true };
+  }
+
+  async #request(
+    plan: SupplierPlan,
+    query: SearchQuery,
+    range: RequestRange,
+    deadline: AbortSignal,
+  ): Promise<{ offers: SupplierOffer[]; error?: SupplierErrorKind; busy?: boolean }> {
+    try {
+      const listing = await plan.adapter.searchOffers(
+        {
+          departureId: plan.departureId,
+          countryId: plan.countryId,
+          resortIds: plan.resortIds,
+          mealIds: plan.mealIds,
+          starGroupIds: plan.starGroupIds,
+          checkIn: range.checkIn,
+          nights: range.nights,
+          adults: query.adults,
+          childrenAges: query.childrenAges,
+        },
+        1,
+        { signal: deadline },
+      );
+      return { offers: listing.items };
+    } catch (error) {
+      if (error instanceof SupplierError) {
+        // An adapter answers "nothing matches" with no offers; one that throws it is no failure.
+        if (error.code === 'no_results') return { offers: [] };
+        return { offers: [], error: error.code, ...(error.busy ? { busy: true } : {}) };
+      }
+      if (deadline.aborted) return { offers: [], error: 'timeout' };
+      // Not the supplier's failure: ours. The search goes on without this window, and says so.
+      this.logger.error(
+        { err: error, supplier: plan.supplier.code },
+        'search request failed on our side',
+      );
+      return { offers: [], error: 'unknown' };
+    }
+  }
+
+  async #results(search: Search, cached: boolean, pageSize: number): Promise<SearchResults> {
+    const offers = await this.store.page(search.id, 1, pageSize);
+    return {
+      kind: 'results',
+      searchId: search.id,
+      partial: search.partial,
+      cached,
+      searchedAt: search.createdAt.toISOString(),
+      suppliers: search.supplierResults,
+      total: search.resultCount,
+      offers: offers.map(toOfferSummary),
+    };
+  }
+}
+
+/** How one supplier took part, for the answer and the stored search. */
+function statusOf(
+  plan: SupplierPlan,
+  outcome: SupplierOutcome | undefined,
+  offers: number,
+): SearchSupplierStatus {
+  const base = { supplier: plan.supplier.code, name: plan.supplier.name, offers };
+  if (outcome === undefined) {
+    return {
+      ...base,
+      outcome: 'not_searched',
+      requests: 0,
+      narrowed: false,
+      error: null,
+      busy: false,
+      skipReason: plan.skipReason ?? 'request_cap',
+    };
+  }
+  const failed = outcome.requests.filter((request) => request.error !== undefined);
+  // The supplier's own failures first: a request that only waited for our slots blames nobody.
+  const own = failed.filter((request) => request.busy !== true);
+  const narrowed = outcome.requests.some((request) => request.narrowed);
+  // A narrowed repeat answered for part of the range only: as partial as a failed window.
+  const complete = failed.length === 0 && !narrowed;
+  return {
+    ...base,
+    outcome: complete ? 'ok' : failed.length === outcome.requests.length ? 'failed' : 'partial',
+    requests: outcome.requests.reduce((sum, request) => sum + request.requests, 0),
+    narrowed,
+    error: (own[0] ?? failed[0])?.error ?? null,
+    busy: failed.length > 0 && own.length === 0,
+    skipReason: null,
+  };
+}
