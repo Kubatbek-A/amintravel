@@ -1,11 +1,35 @@
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
-import { defaultClientConditions, defineConfig } from 'vite';
+import { defaultClientConditions, defineConfig, type Plugin } from 'vite';
 
 /** Where `pnpm dev` runs the API (apps/api, PORT=3000). */
 const API_ORIGIN = 'http://127.0.0.1:3000';
 
+const ZOD_SETUP = fileURLToPath(new URL('./src/zod-setup.ts', import.meta.url));
+
+/**
+ * Sends every `import ... from 'zod'` to src/zod-setup.ts, which sets zod to jitless and re-exports
+ * it, so the setting runs before any module that builds a schema: a module always runs after its
+ * imports, whichever chunks the build puts them in. The API keeps zod's default. Other zod entry
+ * points (`zod/v4`, `zod/mini`) would get past the setting and stop the build.
+ */
+function zodJitless(): Plugin {
+  return {
+    name: 'amin:zod-jitless',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      if (source !== 'zod' && !source.startsWith('zod/')) return null;
+      const fromZod = importer !== undefined && /[\\/]node_modules[\\/]zod[\\/]/.test(importer);
+      if (importer === ZOD_SETUP || fromZod) return null;
+      if (source !== 'zod')
+        this.error(`import from 'zod' instead of '${source}' (src/zod-setup.ts)`);
+      return ZOD_SETUP;
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [zodJitless(), react()],
   resolve: {
     // @amin/contracts is read from its TypeScript source: no build of it is needed first.
     conditions: ['@amin/source', ...defaultClientConditions],
