@@ -31,6 +31,9 @@ const SettingsPage = lazySection(() =>
 const SuppliersPage = lazySection(() =>
   import('./pages/suppliers-page.js').then((module) => module.SuppliersPage),
 );
+const SearchPage = lazySection(() =>
+  import('./pages/search-page.js').then((module) => module.SearchPage),
+);
 
 /**
  * The password form inside the frame when chosen from the menu, alone when it is required. Once a
@@ -67,6 +70,7 @@ export function AppRoutes() {
         }
       >
         <Route index element={<HomePage />} />
+        <Route path="search" element={<SearchPage />} />
         <Route
           path="managers"
           element={

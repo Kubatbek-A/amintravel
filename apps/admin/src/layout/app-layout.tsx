@@ -34,6 +34,7 @@ export function AppLayout() {
 
   const items = [
     { to: '/', label: t('layout.home'), end: true },
+    { to: '/search', label: t('layout.search'), end: false },
     ...(me.data?.role === 'admin'
       ? [
           { to: '/managers', label: t('layout.managers'), end: false },
