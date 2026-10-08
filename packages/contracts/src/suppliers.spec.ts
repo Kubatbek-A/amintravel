@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CATALOG_HELD_IDS_MAX,
+  CatalogSyncSummarySchema,
   CommissionPercentSchema,
+  SUPPLIERS_MAX,
   SupplierListResponseSchema,
   type SupplierView,
   UpdateSupplierRequestSchema,
@@ -117,5 +120,38 @@ describe('SupplierListResponseSchema', () => {
     expect(
       SupplierListResponseSchema.safeParse({ suppliers: [odd], unusedEnvIndexes: [] }).success,
     ).toBe(false);
+  });
+});
+
+describe('bounded lists', () => {
+  it('refuses more than SUPPLIERS_MAX suppliers', () => {
+    const list = (n: number) => Array.from({ length: n }, () => SUPPLIER);
+    expect(
+      SupplierListResponseSchema.safeParse({ suppliers: list(SUPPLIERS_MAX), unusedEnvIndexes: [] })
+        .success,
+    ).toBe(true);
+    expect(
+      SupplierListResponseSchema.safeParse({
+        suppliers: list(SUPPLIERS_MAX + 1),
+        unusedEnvIndexes: [],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('refuses more than SUPPLIERS_MAX unused env indexes', () => {
+    const indexes = Array.from({ length: SUPPLIERS_MAX + 1 }, (_, n) => n + 1);
+    expect(
+      SupplierListResponseSchema.safeParse({ suppliers: [], unusedEnvIndexes: indexes }).success,
+    ).toBe(false);
+  });
+
+  it.each(['countries', 'departures'] as const)('refuses too many held %s', (key) => {
+    const summary = SUPPLIER.catalog.summary!;
+    const held = (n: number) => ({
+      ...summary,
+      held: { ...summary.held, [key]: Array.from({ length: n }, (_, i) => `id${i}`) },
+    });
+    expect(CatalogSyncSummarySchema.safeParse(held(CATALOG_HELD_IDS_MAX)).success).toBe(true);
+    expect(CatalogSyncSummarySchema.safeParse(held(CATALOG_HELD_IDS_MAX + 1)).success).toBe(false);
   });
 });

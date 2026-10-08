@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { boundedList } from './search.js';
 
 /*
  * The «Поставщики» section (spec, section 9): each supplier with its state, switched on and off by
@@ -28,6 +29,11 @@ export type CatalogSyncOutcome = (typeof CATALOG_SYNC_OUTCOMES)[number];
 
 const count = () => z.int().min(0);
 
+/** The most suppliers a list holds (suppliers come from migrations: a handful). */
+export const SUPPLIERS_MAX = 100;
+/** The most ids of one kind a sync reports as held back. */
+export const CATALOG_HELD_IDS_MAX = 1_000;
+
 /**
  * What the last successful sync saw: rows of each kind, rows of the supplier's answers it could
  * not read (`skipped`), and what it held back (`held`: rows the supplier no longer listed but that
@@ -44,8 +50,8 @@ export const CatalogSyncSummarySchema = z.object({
   skipped: z.object({ resorts: count(), meals: count(), hotels: count() }),
   held: z.object({
     all: z.boolean(),
-    countries: z.array(z.string()),
-    departures: z.array(z.string()),
+    countries: boundedList(z.string(), CATALOG_HELD_IDS_MAX),
+    departures: boundedList(z.string(), CATALOG_HELD_IDS_MAX),
     routes: count(),
     resorts: count(),
     hotels: count(),
@@ -125,12 +131,12 @@ export type SupplierView = z.infer<typeof SupplierViewSchema>;
 /** Response of `GET /api/suppliers`. */
 export const SupplierListResponseSchema = z.object({
   /** Every supplier, in the order of their environment numbers. */
-  suppliers: z.array(SupplierViewSchema),
+  suppliers: boundedList(SupplierViewSchema, SUPPLIERS_MAX),
   /**
    * Numbers `N` whose `SUPPLIER_<N>_*` variables are set while no supplier refers to them: those
    * variables are not used by anything (a supplier is code plus a migration, not a variable).
    */
-  unusedEnvIndexes: z.array(z.int()),
+  unusedEnvIndexes: boundedList(z.int(), SUPPLIERS_MAX),
 });
 export type SupplierListResponse = z.infer<typeof SupplierListResponseSchema>;
 

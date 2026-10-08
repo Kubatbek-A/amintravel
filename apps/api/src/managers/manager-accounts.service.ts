@@ -52,8 +52,8 @@ export class ActorNotAdminError extends Error {
  * lost the role cannot finish a request already on its way. One lock for all accounts: such
  * actions are rare, and a single lock cannot deadlock.
  */
-export const MANAGER_ACCESS_LOCK_SQL =
-  "SELECT pg_advisory_xact_lock(hashtextextended('amin:manager-access', 0))";
+export const MANAGER_ACCESS_LOCK_KEY_SQL = "hashtextextended('amin:manager-access', 0)";
+export const MANAGER_ACCESS_LOCK_SQL = `SELECT pg_advisory_xact_lock(${MANAGER_ACCESS_LOCK_KEY_SQL})`;
 
 /**
  * Runs `work` in a transaction under the access lock, after reading the actor again under it:

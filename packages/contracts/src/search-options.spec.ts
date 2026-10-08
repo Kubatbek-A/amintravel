@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SearchOptionsQuerySchema, SearchOptionsResponseSchema } from './search-options.js';
-import { SEARCH_NAME_MAX_LENGTH } from './search.js';
+import { SEARCH_MAX_OPTIONS, SEARCH_NAME_MAX_LENGTH } from './search.js';
 
 describe('SearchOptionsQuerySchema', () => {
   it.each([[{}], [{ departure: 'Бишкек' }], [{ departure: 'Бишкек', country: 'Турция' }]])(
@@ -71,5 +71,32 @@ describe('SearchOptionsResponseSchema', () => {
     };
 
     expect(SearchOptionsResponseSchema.safeParse(options).success).toBe(false);
+  });
+
+  const EMPTY = {
+    departures: [],
+    countries: [],
+    resorts: [],
+    meals: [],
+    stars: [],
+    unavailable: null,
+  };
+
+  it.each(['departures', 'countries', 'resorts', 'meals'])(
+    'accepts %s up to SEARCH_MAX_OPTIONS and refuses more',
+    (key) => {
+      const name = (n: number) => `n${n}`;
+      const full = Array.from({ length: SEARCH_MAX_OPTIONS }, (_, n) => name(n));
+      expect(SearchOptionsResponseSchema.safeParse({ ...EMPTY, [key]: full }).success).toBe(true);
+      expect(
+        SearchOptionsResponseSchema.safeParse({ ...EMPTY, [key]: [...full, 'extra'] }).success,
+      ).toBe(false);
+    },
+  );
+
+  it('refuses more than five stars', () => {
+    expect(
+      SearchOptionsResponseSchema.safeParse({ ...EMPTY, stars: [1, 2, 3, 4, 5, 5] }).success,
+    ).toBe(false);
   });
 });

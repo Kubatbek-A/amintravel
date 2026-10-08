@@ -1,5 +1,10 @@
 import * as z from 'zod';
-import { SEARCH_UNAVAILABLE_REASONS, SearchNameSchema } from './search.js';
+import {
+  boundedList,
+  SEARCH_MAX_OPTIONS,
+  SEARCH_UNAVAILABLE_REASONS,
+  SearchNameSchema,
+} from './search.js';
 
 /*
  * What the form of the «Поиск туров» section offers to choose from (`GET /api/search/options`):
@@ -31,15 +36,15 @@ export type SearchOptionsQuery = z.infer<typeof SearchOptionsQuerySchema>;
  * supplier that knows the name, so one entry stands for them all.
  */
 export const SearchOptionsResponseSchema = z.object({
-  departures: z.array(z.string()),
+  departures: boundedList(z.string(), SEARCH_MAX_OPTIONS),
   /** Empty without `departure`, or when no country is sold from it. */
-  countries: z.array(z.string()),
+  countries: boundedList(z.string(), SEARCH_MAX_OPTIONS),
   /** Empty without `departure` and `country`. */
-  resorts: z.array(z.string()),
+  resorts: boundedList(z.string(), SEARCH_MAX_OPTIONS),
   /** The meal groups of every searchable supplier, whatever the country. */
-  meals: z.array(z.string()),
+  meals: boundedList(z.string(), SEARCH_MAX_OPTIONS),
   /** The stars (1 to 5) of the active hotels of the country; empty without a country. */
-  stars: z.array(z.int().min(1).max(5)),
+  stars: boundedList(z.int().min(1).max(5), 5),
   /**
    * Why there is nothing to search now, whatever the form says (the reasons of the search's own
    * `unavailable` answer); null when there is.
