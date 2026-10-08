@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   SUPPLIER_ERROR_LOG_LIMITS,
   SupplierErrorLog,
+  type SupplierErrorLogLogger,
   type SupplierErrorLogLimits,
   type SupplierFailure,
 } from './supplier-error-log.js';
@@ -69,7 +70,11 @@ const quick = (limits: Partial<SupplierErrorLogLimits> = {}) => ({
 
 describe('SupplierErrorLog', () => {
   const logs: SupplierErrorLog[] = [];
-  const create = (store: SupplierErrorStore, logger = fakeLogger(), limits = quick()) => {
+  const create = (
+    store: SupplierErrorStore,
+    logger: SupplierErrorLogLogger = fakeLogger(),
+    limits = quick(),
+  ) => {
     const log = new SupplierErrorLog(store, logger, limits);
     logs.push(log);
     return log;
@@ -118,6 +123,58 @@ describe('SupplierErrorLog', () => {
     await log.flush();
 
     expect(fake.rows()[0]!.detail).toBe('bad byte here');
+  });
+
+  it('makes the detail well-formed: an emoji cut in half cannot fail the batch', async () => {
+    const fake = fakeStore();
+    const log = create(fake.store);
+    const cut = '😀'.slice(0, 1);
+
+    log.record(SUPPLIER, failure({ detail: `abc${cut}`, action: `x${cut}y` }));
+    await log.flush();
+
+    expect(fake.rows()[0]!.detail).toBe('abc\uFFFD');
+    expect(fake.rows()[0]!.action).toBe('x\uFFFDy');
+    expect(JSON.stringify(fake.rows()[0]!.detail)).not.toContain('\\ud83d');
+  });
+
+  it('does not turn a throwing logger into an unhandled rejection', async () => {
+    const fake = fakeStore();
+    const logger = {
+      warn: vi.fn(() => {
+        throw new Error('logger broke');
+      }),
+    };
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const log = create(fake.store, logger, quick({ batch: 1 }));
+      fake.fail(true);
+      expect(() => log.record(SUPPLIER, failure())).not.toThrow();
+      await vi.waitFor(() => expect(logger.warn).toHaveBeenCalled());
+      await log.flush();
+      log.record(SUPPLIER, failure());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
+  it('does not retry a down database on every record once a batch is waiting', async () => {
+    const fake = fakeStore();
+    const log = create(fake.store, fakeLogger(), quick({ flushMs: 200, batch: 2 }));
+    fake.fail(true);
+    log.record(SUPPLIER, failure());
+    log.record(SUPPLIER, failure());
+    await vi.waitFor(() => expect(fake.insert).toHaveBeenCalledTimes(1));
+    await log.flush();
+
+    for (let index = 0; index < 6; index += 1) log.record(SUPPLIER, failure());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(fake.insert).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(fake.insert).toHaveBeenCalledTimes(2));
   });
 
   it('writes full batches at once, one statement at a time', async () => {

@@ -37,12 +37,14 @@ export function wasHandled(error: object): boolean {
 
 /**
  * Control characters out of a text that goes into JSON for the database: `\u0000` is refused by
- * `jsonb` and would fail the whole batch.
+ * `jsonb` and would fail the whole batch. So would a lone surrogate (an emoji cut in half by the
+ * length cap), which `toWellFormed` turns into U+FFFD.
  */
 function printable(text: string): string {
   return [...text]
     .map((character) => (character < ' ' || character === '\u007f' ? ' ' : character))
-    .join('');
+    .join('')
+    .toWellFormed();
 }
 
 export interface SupplierErrorLogLimits {
@@ -108,6 +110,8 @@ export class SupplierErrorLog implements OnApplicationShutdown {
   /** Failures not recorded since the last warning. */
   #lost = 0;
   #lastWarningAt = Number.NEGATIVE_INFINITY;
+  /** When the database last refused a batch; a full batch waits `flushMs` after it. */
+  #failedAt = Number.NEGATIVE_INFINITY;
 
   constructor(
     private readonly store: SupplierErrorStore,
@@ -142,9 +146,10 @@ export class SupplierErrorLog implements OnApplicationShutdown {
       durationMs: Math.max(0, Math.round(failure.durationMs)),
       occurredAt: failure.occurredAt,
     });
-    if (this.#pending.length >= this.#limits.batch) {
+    const backingOff = performance.now() - this.#failedAt < this.#limits.flushMs;
+    if (this.#pending.length >= this.#limits.batch && !backingOff) {
       this.#cancelTimer();
-      void this.flush();
+      this.#start();
     } else {
       this.#schedule();
     }
@@ -178,12 +183,19 @@ export class SupplierErrorLog implements OnApplicationShutdown {
     }
   }
 
+  /** Fire and forget: whatever goes wrong inside the flush is not an unhandled rejection. */
+  #start(): void {
+    this.flush().catch(() => undefined);
+  }
+
   async #drain(): Promise<void> {
     while (this.#pending.length > 0) {
       const batch = this.#pending.splice(0, this.#limits.batch);
       try {
         await this.store.insert(batch);
+        this.#failedAt = Number.NEGATIVE_INFINITY;
       } catch (error) {
+        this.#failedAt = performance.now();
         this.#lost += batch.length;
         this.#warn(error);
         // The database is likely down: the rest waits for the next try a `flushMs` later.
@@ -196,7 +208,7 @@ export class SupplierErrorLog implements OnApplicationShutdown {
     if (this.#timer !== undefined || this.#flushing !== undefined || this.#closed) return;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
-      void this.flush();
+      this.#start();
     }, this.#limits.flushMs);
     // A pending batch alone does not keep the process alive; shutdown writes it.
     this.#timer.unref();
@@ -211,10 +223,15 @@ export class SupplierErrorLog implements OnApplicationShutdown {
     const now = performance.now();
     if (now - this.#lastWarningAt < this.#limits.warnEveryMs) return;
     this.#lastWarningAt = now;
-    this.logger.warn(
-      { lost: this.#lost, ...(error === undefined ? {} : { err: error }) },
-      'supplier failures not recorded',
-    );
+    const lost = this.#lost;
     this.#lost = 0;
+    try {
+      this.logger.warn(
+        { lost, ...(error === undefined ? {} : { err: error }) },
+        'supplier failures not recorded',
+      );
+    } catch {
+      // A logger that throws must not fail a request or a flush.
+    }
   }
 }
