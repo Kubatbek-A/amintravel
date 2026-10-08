@@ -7,6 +7,7 @@ import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { loginAttempts, managers, managerSessions } from '../db/schema.js';
 import { removeOldSearches } from '../search/search-retention.js';
+import { removeOldSupplierErrors } from '../suppliers/supplier-error-retention.js';
 
 export interface CleanupResult {
   loginAttempts: number;
@@ -14,6 +15,8 @@ export interface CleanupResult {
   /** Searches older than 30 days removed, and their offers. */
   searches: number;
   offers: number;
+  /** Failed requests to suppliers older than 30 days removed. */
+  supplierErrors: number;
 }
 
 /**
@@ -21,7 +24,8 @@ export interface CleanupResult {
  * counted over, and sessions that are expired, older than the absolute limit, or belong to a
  * deactivated manager. Two statements; at the sizes the sign-in limits allow, scanning both tables
  * every 15 minutes is cheap, so no index is added for these predicates. Then the searches older
- * than 30 days with their offers, in bounded batches (`removeOldSearches`).
+ * than 30 days with their offers, in bounded batches (`removeOldSearches`), and the failed
+ * requests to suppliers older than 30 days (`removeOldSupplierErrors`).
  */
 @Injectable()
 export class CleanupService {
@@ -50,11 +54,13 @@ export class CleanupService {
         ),
       );
     const removedSearches = await removeOldSearches(this.db, now);
+    const removedSupplierErrors = await removeOldSupplierErrors(this.db, now);
     // Counted from the command tag: RETURNING would ship every deleted id back just to count them.
     const result: CleanupResult = {
       loginAttempts: deletedAttempts.rowCount ?? 0,
       sessions: deletedSessions.rowCount ?? 0,
       ...removedSearches,
+      supplierErrors: removedSupplierErrors,
     };
     this.logger.info(result, 'cleanup done');
     return result;
