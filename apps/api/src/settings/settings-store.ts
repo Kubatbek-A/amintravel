@@ -1,14 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Inject, Injectable } from '@nestjs/common';
-import { desc, eq, lt, sql } from 'drizzle-orm';
+import { desc, eq, lt } from 'drizzle-orm';
 import type pg from 'pg';
-import { type Db, type Tx, withTransaction } from '../db/client.js';
+import type { Db } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import { managers, settings, settingsHistory } from '../db/schema.js';
-import {
-  ActorNotAdminError,
-  MANAGER_ACCESS_LOCK_SQL,
-} from '../managers/manager-accounts.service.js';
+import { underAdminAccessLock } from '../managers/manager-accounts.service.js';
 
 /** A stored value, as the database has it: not yet checked against the setting's schema. */
 export interface StoredSetting {
@@ -54,7 +51,7 @@ export interface SettingsHistoryPage {
 
 /**
  * The `settings` and `settings_history` tables. Every write is one short transaction under the
- * access lock of the «Менеджеры» section (MANAGER_ACCESS_LOCK_SQL): the administrator is checked
+ * access lock of the administrators' changes (underAdminAccessLock): the administrator is checked
  * again under it (one demoted or switched off a moment ago changes nothing), and two changes of
  * settings, of the same key or not, are written one after the other — so the old value of each
  * history row is exactly what the change before it stored, and no change is lost. Changes of
@@ -108,9 +105,7 @@ export class SettingsStore {
    * ActorNotAdminError when the actor is no longer an active administrator.
    */
   async write(actorId: string, change: SettingChange): Promise<boolean> {
-    return withTransaction(this.pool, async (tx) => {
-      await tx.execute(sql.raw(MANAGER_ACCESS_LOCK_SQL));
-      await this.#checkActor(tx, actorId);
+    return underAdminAccessLock(this.pool, actorId, async (tx) => {
       const [current] = await tx
         .select({ value: settings.value })
         .from(settings)
@@ -166,14 +161,5 @@ export class SettingsStore {
       entries,
       nextBefore: rows.length > options.limit ? entries.at(-1)!.id : null,
     };
-  }
-
-  /** The actor, read again under the lock: still an active administrator, or the write stops. */
-  async #checkActor(tx: Tx, actorId: string): Promise<void> {
-    const [actor] = await tx
-      .select({ role: managers.role, active: managers.active })
-      .from(managers)
-      .where(eq(managers.id, actorId));
-    if (actor?.role !== 'admin' || !actor.active) throw new ActorNotAdminError();
   }
 }
