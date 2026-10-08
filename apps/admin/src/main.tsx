@@ -1,5 +1,3 @@
-// Must stay the first import: see the module.
-import './zod-setup.js';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
