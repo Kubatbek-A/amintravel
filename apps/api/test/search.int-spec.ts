@@ -463,8 +463,10 @@ describe('SearchService', () => {
       }),
     );
     const onlyKompas = {
-      list: () => real.list(),
-      adapterFor: (supplier: SupplierState) => (supplier.code === 'kompas' ? kompas : undefined),
+      searchable: async () =>
+        (await real.list())
+          .filter((supplier: SupplierState) => supplier.code === 'kompas')
+          .map((supplier: SupplierState) => ({ supplier, adapter: kompas })),
     } as unknown as SuppliersService;
     kompasFake.reply('SearchTour_PRICES', (params) => ({
       ...pricesAnswer(params, KOMPAS_HOTELS),

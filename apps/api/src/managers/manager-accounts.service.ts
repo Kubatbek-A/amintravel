@@ -1,13 +1,13 @@
 import type { ManagerRole } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { generatePassword, hashPassword } from '../auth/password.js';
 import { SessionsService } from '../auth/sessions.service.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
-import type { Manager } from '../db/schema.js';
+import { type Manager, managers } from '../db/schema.js';
 import { type ManagerChange, ManagersService } from './managers.service.js';
 
 /** No account with this id. */
@@ -52,8 +52,32 @@ export class ActorNotAdminError extends Error {
  * lost the role cannot finish a request already on its way. One lock for all accounts: such
  * actions are rare, and a single lock cannot deadlock.
  */
-export const MANAGER_ACCESS_LOCK_SQL =
-  "SELECT pg_advisory_xact_lock(hashtextextended('amin:manager-access', 0))";
+export const MANAGER_ACCESS_LOCK_KEY_SQL = "hashtextextended('amin:manager-access', 0)";
+export const MANAGER_ACCESS_LOCK_SQL = `SELECT pg_advisory_xact_lock(${MANAGER_ACCESS_LOCK_KEY_SQL})`;
+
+/**
+ * Runs `work` in a transaction under the access lock, after reading the actor again under it:
+ * an actor who is no longer an active administrator (demoted or switched off by a change that
+ * committed after the request passed the guards) gets ActorNotAdminError, and `work` does not run.
+ * Every change an administrator makes goes through it — accounts, settings, suppliers — so such
+ * changes are made one after the other. One lock for all of them: they are rare, and a single lock
+ * cannot deadlock.
+ */
+export async function underAdminAccessLock<T>(
+  pool: pg.Pool,
+  actorId: string,
+  work: (tx: Tx) => Promise<T>,
+): Promise<T> {
+  return withTransaction(pool, async (tx) => {
+    await tx.execute(sql.raw(MANAGER_ACCESS_LOCK_SQL));
+    const [actor] = await tx
+      .select({ role: managers.role, active: managers.active })
+      .from(managers)
+      .where(eq(managers.id, actorId));
+    if (actor?.role !== 'admin' || !actor.active) throw new ActorNotAdminError();
+    return work(tx);
+  });
+}
 
 export interface NewAccountInput {
   email: string;
@@ -162,8 +186,8 @@ export class ManagerAccountsService {
   }
 
   /**
-   * Runs `work` in a transaction under the access lock, after checking that the actor is still an
-   * active administrator. A refusal is logged (who, which account, why) and rethrown.
+   * Runs `work` under the access lock (underAdminAccessLock). A refusal is logged (who, which
+   * account, why) and rethrown.
    */
   private async underAccessLock<T>(
     actor: Manager,
@@ -172,12 +196,7 @@ export class ManagerAccountsService {
     work: (tx: Tx) => Promise<T>,
   ): Promise<T> {
     try {
-      return await withTransaction(this.pool, async (tx) => {
-        await tx.execute(sql.raw(MANAGER_ACCESS_LOCK_SQL));
-        const current = await this.managers.findById(actor.id, tx);
-        if (current?.role !== 'admin' || !current.active) throw new ActorNotAdminError();
-        return work(tx);
-      });
+      return await underAdminAccessLock(this.pool, actor.id, work);
     } catch (error) {
       if (isRefusal(error)) this.logRefusal(actor, managerId, error, action);
       throw error;

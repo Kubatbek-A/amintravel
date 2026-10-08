@@ -1,10 +1,27 @@
-import { Alert, AppShell, Badge, Burger, Button, Group, NavLink, Text, Title } from '@mantine/core';
+import {
+  Alert,
+  AppShell,
+  Badge,
+  Burger,
+  Button,
+  Center,
+  Group,
+  Loader,
+  NavLink,
+  Text,
+  Title,
+} from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
+import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink as RouterNavLink, Outlet } from 'react-router';
 import { useCurrentManager, useLogout } from '../auth/session.js';
+import { SectionBoundary } from './section-boundary.js';
 
-/** The frame of every signed-in page: name and sign-out on top, the menu on the left. */
+/**
+ * The frame of every signed-in page: name and sign-out on top, the menu on the left, the page —
+ * or a loader while a section loaded on demand arrives, or a message if it fails — in the middle.
+ */
 export function AppLayout() {
   const { t } = useTranslation();
   const me = useCurrentManager();
@@ -17,9 +34,11 @@ export function AppLayout() {
 
   const items = [
     { to: '/', label: t('layout.home'), end: true },
+    { to: '/search', label: t('layout.search'), end: false },
     ...(me.data?.role === 'admin'
       ? [
           { to: '/managers', label: t('layout.managers'), end: false },
+          { to: '/suppliers', label: t('layout.suppliers'), end: false },
           { to: '/settings', label: t('layout.settings'), end: false },
         ]
       : []),
@@ -75,7 +94,21 @@ export function AppLayout() {
             {t('layout.logoutFailed')}
           </Alert>
         )}
-        <Outlet />
+        {/*
+          A section loaded on demand (app.tsx) shows the loader while its file arrives; a section
+          that fails — its file gone after a deploy, or an error — a message in its place.
+        */}
+        <Suspense
+          fallback={
+            <Center py="xl">
+              <Loader aria-label={t('app.loading')} />
+            </Center>
+          }
+        >
+          <SectionBoundary>
+            <Outlet />
+          </SectionBoundary>
+        </Suspense>
       </AppShell.Main>
     </AppShell>
   );

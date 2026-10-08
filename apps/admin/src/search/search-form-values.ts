@@ -1,0 +1,136 @@
+import { type BudgetCurrency, type SearchQuery, SearchQuerySchema } from '@amin/contracts';
+import { parseDecimal, TIME_ZONE } from '../format.js';
+import type { Messages } from '../i18n/ru.js';
+
+/** What the form holds, as the fields have it: texts and choices. */
+export interface SearchFormValues {
+  departure: string | null;
+  country: string | null;
+  resorts: string[];
+  /** ISO dates, `YYYY-MM-DD`; empty when cleared. */
+  checkInFrom: string;
+  checkInTo: string;
+  nightsFrom: string;
+  nightsTo: string;
+  adults: string;
+  /** One age per child, as text. */
+  childrenAges: string[];
+  meals: string[];
+  /** The stars chosen, as text (`4`). */
+  stars: string[];
+  /** Empty: no budget. */
+  budget: string;
+  budgetCurrency: BudgetCurrency;
+}
+
+/** The fields a refusal can point at; each has one message (`search.invalid.*`). */
+export type SearchFormField =
+  'departure' | 'country' | 'checkIn' | 'nights' | 'adults' | 'children' | 'budget' | 'other';
+
+/** The key of a message under `search.invalid`. */
+export type SearchInvalidMessage = keyof Messages['search']['invalid'];
+
+/** The fields refused, each with its message. */
+export type SearchFormErrors = Partial<Record<SearchFormField, SearchInvalidMessage>>;
+
+const isoDayFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** Today in Bishkek, `days` later: `YYYY-MM-DD`. */
+export function bishkekDate(days: number, now = new Date()): string {
+  const today = isoDayFormat.format(now);
+  const date = new Date(`${today}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/** A fresh form: departures from tomorrow for a week, 7 to 10 nights, two adults. */
+export function initialSearchForm(now = new Date()): SearchFormValues {
+  return {
+    departure: null,
+    country: null,
+    resorts: [],
+    checkInFrom: bishkekDate(1, now),
+    checkInTo: bishkekDate(7, now),
+    nightsFrom: '7',
+    nightsTo: '10',
+    adults: '2',
+    childrenAges: [],
+    meals: [],
+    stars: [],
+    budget: '',
+    budgetCurrency: 'USD',
+  };
+}
+
+/** A whole number as typed; NaN for anything else, so the schema refuses it. */
+function integerOf(text: string): number {
+  return /^\s*\d+\s*$/.test(text) ? Number(text) : Number.NaN;
+}
+
+/** The field of the form an issue of the request points at (`["checkIn", "to"]` → `checkIn`). */
+function fieldOf(path: readonly PropertyKey[]): SearchFormField {
+  switch (path[0]) {
+    case 'departure':
+    case 'country':
+    case 'checkIn':
+    case 'nights':
+    case 'adults':
+    case 'budget':
+      return path[0];
+    case 'childrenAges':
+      return 'children';
+    default:
+      return 'other';
+  }
+}
+
+/**
+ * The message key of each refused field (under `search.invalid`), from the issues of the schema or
+ * of the server's 400. A first date the server refuses (`too_small`: it has passed; `too_big`: too
+ * far ahead) has a message of its own.
+ */
+export function formErrorsOf(
+  issues: readonly { path: readonly PropertyKey[]; code: string }[],
+): SearchFormErrors {
+  const errors: SearchFormErrors = {};
+  for (const issue of issues) {
+    const field = fieldOf(issue.path);
+    if (errors[field] !== undefined) continue;
+    const firstDate = issue.path[0] === 'checkIn' && issue.path[1] === 'from';
+    errors[field] =
+      firstDate && issue.code === 'too_small'
+        ? 'checkInPassed'
+        : firstDate && issue.code === 'too_big'
+          ? 'checkInTooFar'
+          : field;
+  }
+  return errors;
+}
+
+/**
+ * The request the form makes, read by the schema the server applies (names trimmed, lists always
+ * there); or the fields it refuses. An empty budget is no budget.
+ */
+export function toSearchQuery(
+  values: SearchFormValues,
+): { query: SearchQuery } | { errors: SearchFormErrors } {
+  const budget = parseDecimal(values.budget);
+  const parsed = SearchQuerySchema.safeParse({
+    departure: values.departure ?? '',
+    country: values.country ?? '',
+    resorts: values.resorts,
+    checkIn: { from: values.checkInFrom, to: values.checkInTo },
+    nights: { from: integerOf(values.nightsFrom), to: integerOf(values.nightsTo) },
+    adults: integerOf(values.adults),
+    childrenAges: values.childrenAges.map(integerOf),
+    meals: values.meals,
+    stars: values.stars.map(integerOf),
+    ...(budget === undefined ? {} : { budget: { max: budget, currency: values.budgetCurrency } }),
+  });
+  return parsed.success ? { query: parsed.data } : { errors: formErrorsOf(parsed.error.issues) };
+}

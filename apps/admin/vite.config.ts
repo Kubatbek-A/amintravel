@@ -27,8 +27,8 @@ export default defineConfig({
     // No source maps in the bundle: the API would serve them to anyone, with the full source and
     // its comments. Turn on locally (`--sourcemap`) when debugging a build.
     sourcemap: false,
-    // One bundle for the whole panel: Mantine and React make it ~560 kB (~180 kB gzipped), loaded
-    // once and cached for good. Splitting comes with the first heavy page.
+    // The sections are separate files loaded when first opened (app.tsx); the main file — React,
+    // Mantine, sign-in and the frame — stays under this limit, and the build warns past it.
     chunkSizeWarningLimit: 1024,
   },
 });

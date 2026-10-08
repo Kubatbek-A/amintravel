@@ -54,7 +54,7 @@ export function daysBetween(from: string, to: string): number {
  * A list a client sends: its length is checked before its elements, so a request with a huge
  * list of bad values costs nothing to refuse (stage 1 plan, section 10, «Входные данные»).
  */
-function boundedList<T extends z.ZodType>(item: T, max: number) {
+export function boundedList<T extends z.ZodType>(item: T, max: number) {
   return z.array(z.unknown()).max(max).pipe(z.array(item));
 }
 

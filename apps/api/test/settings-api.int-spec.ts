@@ -17,20 +17,9 @@ import { MANAGER_ACCESS_LOCK_SQL } from '../src/managers/manager-accounts.servic
 import { signIn, type SignedInManager } from './support/auth.js';
 import { createTestApp } from './support/create-test-app.js';
 import { createLogCapture } from './support/log-capture.js';
+import { waitForLockWaiter } from './support/lock-waiter.js';
 
 type Method = 'GET' | 'PUT' | 'DELETE';
-
-/** Resolves once another connection waits for an advisory lock (the files of a run are serial). */
-async function waitForLockWaiter(client: pg.PoolClient): Promise<void> {
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    const { rows } = await client.query<{ waiting: number }>(
-      `SELECT count(*)::int AS waiting FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`,
-    );
-    if (rows[0]!.waiting > 0) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error('No request waited for the access lock');
-}
 
 describe('the «Настройки» routes', () => {
   const log = createLogCapture();
