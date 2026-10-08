@@ -48,6 +48,12 @@ export interface SupplierState {
   configured: boolean;
 }
 
+/** A supplier that can be searched now, with its adapter. */
+export interface SearchableSupplier {
+  supplier: SupplierState;
+  adapter: TravelSupplier;
+}
+
 /**
  * The suppliers of the database paired with their credentials from the environment. Rows are read
  * on every call (an administrator can switch a supplier off at any time); an adapter is made once
@@ -80,6 +86,21 @@ export class SuppliersService {
   async findByCode(code: string): Promise<SupplierState | undefined> {
     const [row] = await this.db.select().from(suppliers).where(eq(suppliers.code, code)).limit(1);
     return row && this.#state(row);
+  }
+
+  /**
+   * The suppliers a search asks, in their order: switched on, configured, with an adapter that
+   * searches. The search and the lists of its form (`GET /api/search/options`) both take them from
+   * here, so the form never offers what the search would not ask.
+   */
+  async searchable(): Promise<SearchableSupplier[]> {
+    const searchable: SearchableSupplier[] = [];
+    for (const supplier of await this.list()) {
+      if (!supplier.enabled) continue;
+      const adapter = this.adapterFor(supplier);
+      if (adapter?.capabilities.has('search')) searchable.push({ supplier, adapter });
+    }
+    return searchable;
   }
 
   /**

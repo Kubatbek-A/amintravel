@@ -16,7 +16,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import type { SupplierOffer } from '../suppliers/travel-supplier.js';
-import { type SearchableSupplier, SearchCatalog, type SupplierPlan } from './search-catalog.js';
+import { SearchCatalog, type SupplierPlan } from './search-catalog.js';
 import {
   addDays,
   dateIn,
@@ -126,7 +126,7 @@ export class SearchService {
       if (earlier) return this.#results(earlier, true, pageSize);
     }
 
-    const match = await this.catalog.match(query, await this.#searchable());
+    const match = await this.catalog.match(query, await this.suppliers.searchable());
     if (match.kind !== 'matched') return match;
     const [limit, concurrency, rates] = await Promise.all([
       this.settings.get('search.maxRequestsPerSearch'),
@@ -222,17 +222,6 @@ export class SearchService {
       total: search.resultCount,
       offers: offers.map(toOfferSummary),
     };
-  }
-
-  /** Suppliers switched on and configured whose adapter searches, in their order. */
-  async #searchable(): Promise<SearchableSupplier[]> {
-    const searchable: SearchableSupplier[] = [];
-    for (const supplier of await this.suppliers.list()) {
-      if (!supplier.enabled) continue;
-      const adapter = this.suppliers.adapterFor(supplier);
-      if (adapter?.capabilities.has('search')) searchable.push({ supplier, adapter });
-    }
-    return searchable;
   }
 
   /** Every window of the dates at one supplier, at once (its transport keeps them in line). */

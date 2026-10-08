@@ -1,5 +1,4 @@
 import {
-  SEARCH_MAX_OPTIONS,
   type SearchQuery,
   type SearchSkipReason,
   type SearchUnavailable,
@@ -17,16 +16,10 @@ import {
   supplierResorts,
   supplierRoutes,
 } from '../db/schema.js';
-import type { SupplierState } from '../suppliers/suppliers.service.js';
-import type { TravelSupplier } from '../suppliers/travel-supplier.js';
+import type { SearchableSupplier } from '../suppliers/suppliers.service.js';
+import { distinctNames } from './search-names.js';
 import { normalizeName } from './search-plan.js';
 import { starsOf } from './search-results.js';
-
-/** A supplier that can be searched now: switched on, configured, with an adapter that searches. */
-export interface SearchableSupplier {
-  supplier: SupplierState;
-  adapter: TravelSupplier;
-}
 
 /** What one supplier is asked: the names of the request as its ids. */
 export interface SupplierPlan extends SearchableSupplier {
@@ -61,25 +54,15 @@ const isNamed = (row: NamedRow, name: string): boolean =>
   (row.latinName !== null && normalizeName(row.latinName) === name);
 
 /**
- * The names to offer in place of an unknown one: each name once (by its normalized form), in
- * Russian alphabetical order, at most SEARCH_MAX_OPTIONS.
+ * The answer to an unknown name: the names that would work there, as the search form lists them
+ * (distinctNames: each once, written as the first supplier in `order` writes it).
  */
-function optionsOf(rows: readonly NamedRow[]): string[] {
-  const byName = new Map<string, string>();
-  for (const row of rows) {
-    const key = normalizeName(row.name);
-    if (!byName.has(key)) byName.set(key, row.name.trim());
-  }
-  return [...byName.values()]
-    .sort((one, other) => one.localeCompare(other, 'ru'))
-    .slice(0, SEARCH_MAX_OPTIONS);
-}
-
 const unknown = (
   field: SearchUnknown['field'],
   values: string[],
   rows: readonly NamedRow[],
-): SearchUnknown => ({ kind: 'unknown', field, values, options: optionsOf(rows) });
+  order: readonly string[],
+): SearchUnknown => ({ kind: 'unknown', field, values, options: distinctNames(rows, order) });
 
 /**
  * The request against the suppliers' catalogs (spec, section 6, steps 1–2): which suppliers sell
@@ -112,7 +95,7 @@ export class SearchCatalog {
     if (departures.length === 0) return { kind: 'unavailable', reason: 'no_catalog' };
     const departure = normalizeName(query.departure);
     const fromHere = departures.filter((row) => isNamed(row, departure));
-    if (fromHere.length === 0) return unknown('departure', [query.departure], departures);
+    if (fromHere.length === 0) return unknown('departure', [query.departure], departures, ids);
 
     // The countries sold from the departure city: active routes to active countries.
     const routes = await this.db
@@ -166,7 +149,7 @@ export class SearchCatalog {
         starGroupIds: [],
       });
     }
-    if (plans.length === 0) return unknown('country', [query.country], sold);
+    if (plans.length === 0) return unknown('country', [query.country], sold, ids);
 
     const resorts = await this.#resorts(query, plans);
     if (resorts) return resorts;
@@ -243,7 +226,14 @@ export class SearchCatalog {
   ): SearchUnknown | undefined {
     const wanted = names.map(normalizeName);
     const missing = names.filter((_, index) => !rows.some((row) => isNamed(row, wanted[index]!)));
-    if (missing.length > 0) return unknown(field, missing, rows);
+    if (missing.length > 0) {
+      return unknown(
+        field,
+        missing,
+        rows,
+        plans.map((plan) => plan.supplier.id),
+      );
+    }
     for (const plan of plans) {
       const ids = rows
         .filter(
