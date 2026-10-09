@@ -1,7 +1,12 @@
 import { SETTING_GROUPS, SETTING_KEYS, SETTING_UNITS, SETTINGS } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import { createI18n } from '../i18n/i18n.js';
-import { formatHistoryValue, formatSettingValue, settingLabel } from './setting-text.js';
+import {
+  formatHistoryValue,
+  formatSettingValue,
+  readPhoneLines,
+  settingLabel,
+} from './setting-text.js';
 
 const i18n = createI18n();
 const t = i18n.t;
@@ -38,6 +43,30 @@ describe('the texts of the settings', () => {
       'USD 87,45 · KZT 0,1727',
     );
     expect(formatSettingValue(input, {}, t)).toBe('не задан');
+  });
+
+  it('shows the allowed numbers with their plus sign, or that there are none', () => {
+    const { input } = SETTINGS['whatsapp.allowedNumbers'];
+
+    expect(formatSettingValue(input, ['996555123456', '77012345678'], t)).toBe(
+      '+996555123456, +77012345678',
+    );
+    expect(formatSettingValue(input, [], t)).toBe('нет — ни один чат не обрабатывается');
+    expect(formatSettingValue(input, [996555123456], t)).toBe('[996555123456]');
+  });
+
+  it('reads the numbers typed one per line, each once, skipping empty lines', () => {
+    expect(readPhoneLines('+996 555 123 456\n\n  +7 (701) 234-56-78 \n996555123456\n')).toEqual({
+      numbers: ['996555123456', '77012345678'],
+    });
+    expect(readPhoneLines('')).toEqual({ numbers: [] });
+  });
+
+  it('names the first line that is not a number', () => {
+    expect(readPhoneLines('+996555123456\n\n0555 123 456\nabc')).toEqual({
+      line: 3,
+      text: '0555 123 456',
+    });
   });
 
   it('shows a value of another shape as it is', () => {

@@ -3,6 +3,7 @@ import { eq, lt, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { LOGIN_WINDOW_MS } from '../auth/login-attempts.service.js';
 import { SESSION_ABSOLUTE_MS } from '../auth/sessions.service.js';
+import { removeOldChannelEvents } from '../conversations/channel-event-retention.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { loginAttempts, managers, managerSessions } from '../db/schema.js';
@@ -17,6 +18,8 @@ export interface CleanupResult {
   offers: number;
   /** Failed requests to suppliers older than 30 days removed. */
   supplierErrors: number;
+  /** Events of the channels received more than 30 days ago removed. */
+  channelEvents: number;
 }
 
 /**
@@ -24,8 +27,9 @@ export interface CleanupResult {
  * counted over, and sessions that are expired, older than the absolute limit, or belong to a
  * deactivated manager. Two statements; at the sizes the sign-in limits allow, scanning both tables
  * every 15 minutes is cheap, so no index is added for these predicates. Then the searches older
- * than 30 days with their offers, in bounded batches (`removeOldSearches`), and the failed
- * requests to suppliers older than 30 days (`removeOldSupplierErrors`).
+ * than 30 days with their offers, in bounded batches (`removeOldSearches`), the failed requests to
+ * suppliers older than 30 days (`removeOldSupplierErrors`) and the events of the channels received
+ * more than 30 days ago (`removeOldChannelEvents`).
  */
 @Injectable()
 export class CleanupService {
@@ -55,12 +59,14 @@ export class CleanupService {
       );
     const removedSearches = await removeOldSearches(this.db, now);
     const removedSupplierErrors = await removeOldSupplierErrors(this.db, now);
+    const removedChannelEvents = await removeOldChannelEvents(this.db, now);
     // Counted from the command tag: RETURNING would ship every deleted id back just to count them.
     const result: CleanupResult = {
       loginAttempts: deletedAttempts.rowCount ?? 0,
       sessions: deletedSessions.rowCount ?? 0,
       ...removedSearches,
       supplierErrors: removedSupplierErrors,
+      channelEvents: removedChannelEvents,
     };
     this.logger.info(result, 'cleanup done');
     return result;

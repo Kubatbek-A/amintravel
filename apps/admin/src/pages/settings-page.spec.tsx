@@ -39,6 +39,12 @@ const STORED: Partial<Record<SettingKey, Partial<SettingView>>> = {
     updatedAt: CHANGED_AT,
     updatedBy: 'Анна',
   },
+  'whatsapp.allowedNumbers': {
+    value: ['996555123456'],
+    overridden: true,
+    updatedAt: CHANGED_AT,
+    updatedBy: 'Анна',
+  },
 };
 const LIST = { settings: SETTING_KEYS.map((key) => view(key, STORED[key])) };
 
@@ -124,6 +130,10 @@ describe('the «Настройки» section', () => {
     const rates = settingRow('Бизнес', 'Курс сома');
     expect(within(rates).getByText('USD 87,45 · KZT 0,1727')).toBeInTheDocument();
     expect(within(rates).getByText('не задан')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'WhatsApp' })).toBeInTheDocument();
+    const allowed = settingRow('WhatsApp', 'Разрешённые номера');
+    expect(within(allowed).getByText('+996555123456')).toBeInTheDocument();
+    expect(within(allowed).getByText('нет — ни один чат не обрабатывается')).toBeInTheDocument();
   });
 
   it('is neither in the menu nor open to a manager without the admin role', async () => {
@@ -208,6 +218,61 @@ describe('the «Настройки» section', () => {
     expect(requests(api, 'PUT /api/settings/business.kgsRates')[0]?.body).toEqual({
       value: { USD: 87.45, EUR: 101.2, KZT: 0.1727 },
     });
+  });
+
+  it('sets the allowed WhatsApp numbers one per line, naming a line that is not a number', async () => {
+    const api = signedInAdmin();
+    api.on('PUT', '/settings/whatsapp.allowedNumbers', {
+      status: 200,
+      body: { setting: view('whatsapp.allowedNumbers'), changed: true },
+    });
+    const { user } = renderApp('/settings');
+    const row = await waitFor(() => settingRow('WhatsApp', 'Разрешённые номера'));
+
+    await user.click(within(row).getByRole('button', { name: 'Изменить' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Разрешённые номера' });
+    const field = within(dialog).getByRole('textbox', { name: 'Номера, по одному в строке' });
+    expect(field).toHaveValue('+996555123456');
+    await user.type(field, '{Enter}0555 123 456{Enter}+7 (701) 234-56-78');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    expect(
+      within(dialog).getByText(
+        'Строка 2: «0555 123 456» — не номер в международном формате (+996 555 123 456)',
+      ),
+    ).toBeInTheDocument();
+    expect(requests(api, 'PUT /api/settings/whatsapp.allowedNumbers')).toHaveLength(0);
+
+    await user.clear(field);
+    await user.type(field, '+996 555 123 456{Enter}+7 (701) 234-56-78{Enter}996555123456');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(requests(api, 'PUT /api/settings/whatsapp.allowedNumbers')).toHaveLength(1);
+    });
+    expect(requests(api, 'PUT /api/settings/whatsapp.allowedNumbers')[0]?.body).toEqual({
+      value: ['996555123456', '77012345678'],
+    });
+  });
+
+  it('refuses more allowed numbers than the list takes', async () => {
+    const api = signedInAdmin();
+    const { user } = renderApp('/settings');
+    const row = await waitFor(() => settingRow('WhatsApp', 'Разрешённые номера'));
+
+    await user.click(within(row).getByRole('button', { name: 'Изменить' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Разрешённые номера' });
+    const field = within(dialog).getByRole('textbox', { name: 'Номера, по одному в строке' });
+    await user.clear(field);
+    // Pasted at once: typing 21 lines key by key would only make the test slow.
+    await user.click(field);
+    await user.paste(
+      Array.from({ length: 21 }, (_, i) => `+99655500${String(i).padStart(4, '0')}`).join('\n'),
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    expect(within(dialog).getByText('Не больше 20 номеров')).toBeInTheDocument();
+    expect(requests(api, 'PUT /api/settings/whatsapp.allowedNumbers')).toHaveLength(0);
   });
 
   it('keeps the dialog open with the reason when the server refuses the value', async () => {

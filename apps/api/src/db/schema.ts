@@ -1,6 +1,7 @@
 import type { SearchQuery, SearchSupplierStatus } from '@amin/contracts';
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   check,
   date,
@@ -629,6 +630,313 @@ export const supplierErrors = pgTable(
   ],
 );
 
+/*
+ * Conversations (spec, section 4 «Общение»; stage 3 plan, part 1): who wrote, through which channel,
+ * the conversation with them and its messages. The channels write here only through
+ * `ConversationsStore` (conversations/conversations-store.ts), which refuses a contact the allow-list
+ * of the channel does not have (stage 3: the owner's own WhatsApp number is connected for testing).
+ *
+ * The allowed values of every enumeration are text with a named CHECK, as everywhere: a new channel
+ * (Instagram later, or the official WhatsApp API) is a migration that widens the CHECKs, not an
+ * ALTER TYPE.
+ */
+
+/** The channels the code has. Stage 3: WhatsApp through WAHA only. */
+export const CHANNELS = ['whatsapp'] as const;
+export type Channel = (typeof CHANNELS)[number];
+
+/**
+ * How a channel names a customer: `phone` — the digits of the international number (the stored
+ * form of `PhoneNumberSchema`, @amin/contracts); `lid` — WhatsApp's hidden id of the contact
+ * (`…@lid`), without the suffix.
+ */
+export const IDENTITY_KINDS = ['phone', 'lid'] as const;
+export type IdentityKind = (typeof IDENTITY_KINDS)[number];
+
+export const CONVERSATION_MODES = ['ai', 'human'] as const;
+export type ConversationMode = (typeof CONVERSATION_MODES)[number];
+export const CONVERSATION_STATUSES = ['open', 'closed'] as const;
+export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
+
+export const MESSAGE_DIRECTIONS = ['in', 'out'] as const;
+export type MessageDirection = (typeof MESSAGE_DIRECTIONS)[number];
+/** Who wrote: the customer (always `in`), the AI, a manager (from the panel or the phone), us. */
+export const MESSAGE_AUTHORS = ['customer', 'ai', 'manager', 'system'] as const;
+export type MessageAuthor = (typeof MESSAGE_AUTHORS)[number];
+/** `other` — a kind we keep but do not show yet (a sticker, a location, a contact card). */
+export const MESSAGE_TYPES = ['text', 'image', 'audio', 'video', 'document', 'other'] as const;
+export type MessageType = (typeof MESSAGE_TYPES)[number];
+/**
+ * `received` — every incoming message; an outgoing one goes `queued` → `sent` → `delivered` →
+ * `read`, or ends `failed` (the channel refused it after the retries) or `cancelled` (an AI reply a
+ * manager overtook before it was sent: spec, section 11).
+ */
+export const MESSAGE_STATUSES = [
+  'received',
+  'queued',
+  'sent',
+  'delivered',
+  'read',
+  'failed',
+  'cancelled',
+] as const;
+export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
+/** An attachment is `pending` until `media.fetch` stores its file, or `failed`. */
+export const ATTACHMENT_STATUSES = ['pending', 'stored', 'failed'] as const;
+export type AttachmentStatus = (typeof ATTACHMENT_STATUSES)[number];
+
+/** A list of allowed values as SQL, for a CHECK: `('a', 'b')`. */
+const sqlList = (values: readonly string[]) =>
+  sql.raw(`(${values.map((value) => `'${value}'`).join(', ')})`);
+/** The stored form of a phone number (`PhoneNumberSchema` of @amin/contracts), for a CHECK. */
+const PHONE_NUMBER_SQL = sql.raw(`'^[1-9][0-9]{7,14}$'`);
+
+/** A customer: one person, whatever channels they wrote through. */
+export const customers = pgTable(
+  'customers',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    /** As the customer gave it, or as the channel showed it; empty until known. */
+    name: text('name'),
+    /** Digits of the international number; empty until known (a WhatsApp LID, Instagram). */
+    phone: text('phone'),
+    language: text('language', { enum: ['ru', 'ky'] }),
+    /** When the customer agreed to the processing of their data (spec, question 4). */
+    consentAt: timestamp('consent_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    // Two customers with one number are merged by a manager (spec, section 4): not unique.
+    index('customers_phone_idx')
+      .on(t.phone)
+      .where(sql`${t.phone} is not null`),
+    check('customers_phone_check', sql`${t.phone} ~ ${PHONE_NUMBER_SQL}`),
+    check('customers_language_check', sql`${t.language} in ('ru', 'ky')`),
+  ],
+);
+
+/**
+ * How a channel names a customer. A WhatsApp customer may have two: the number and the LID; a
+ * message under either finds the same customer. Rows are only added (and go with the customer).
+ */
+export const customerIdentities = pgTable(
+  'customer_identities',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id, { onDelete: 'cascade' }),
+    channel: text('channel', { enum: CHANNELS }).notNull(),
+    kind: text('kind', { enum: IDENTITY_KINDS }).notNull(),
+    externalId: text('external_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('customer_identities_channel_kind_external_id_key').on(
+      t.channel,
+      t.kind,
+      t.externalId,
+    ),
+    index('customer_identities_customer_id_idx').on(t.customerId),
+    check('customer_identities_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
+    check('customer_identities_kind_check', sql`${t.kind} in ${sqlList(IDENTITY_KINDS)}`),
+    check(
+      'customer_identities_phone_check',
+      sql`${t.kind} <> 'phone' or ${t.externalId} ~ ${PHONE_NUMBER_SQL}`,
+    ),
+  ],
+);
+
+/**
+ * The conversation with a customer in one channel: one per customer and channel. Closing it is a
+ * status; the customer's next message opens it again.
+ */
+export const conversations = pgTable(
+  'conversations',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    // No cascade: a customer with conversations is merged, not deleted.
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id),
+    channel: text('channel', { enum: CHANNELS }).notNull(),
+    /** Who answers: the AI (stage 4) or a manager. */
+    mode: text('mode', { enum: CONVERSATION_MODES }).notNull(),
+    status: text('status', { enum: CONVERSATION_STATUSES }).notNull().default('open'),
+    /** The contact existed in WhatsApp before the number was connected (spec, section 8). */
+    preexisting: boolean('preexisting').notNull().default(false),
+    assignedManagerId: uuid('assigned_manager_id').references(() => managers.id, {
+      onDelete: 'set null',
+    }),
+    /** The time of the latest message either way, as the channel gave it. */
+    lastMessageAt: timestamp('last_message_at', { withTimezone: true }),
+    /** The time of the customer's latest message. */
+    lastCustomerMessageAt: timestamp('last_customer_message_at', { withTimezone: true }),
+    /** The customer's messages since a manager last read the conversation; kept, not counted. */
+    unreadCount: integer('unread_count').notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('conversations_customer_id_channel_key').on(t.customerId, t.channel),
+    // The list of the «Диалоги» section (part 6); `id` breaks ties of the paging. Part 6 orders by
+    // `last_message_at desc, id desc` (NULLS FIRST, the backward scan of this index); a conversation
+    // always has a message, so the column is never null in practice.
+    index('conversations_last_message_at_idx').on(t.lastMessageAt, t.id),
+    check('conversations_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
+    check('conversations_mode_check', sql`${t.mode} in ${sqlList(CONVERSATION_MODES)}`),
+    check('conversations_status_check', sql`${t.status} in ${sqlList(CONVERSATION_STATUSES)}`),
+    check('conversations_unread_count_check', sql`${t.unreadCount} >= 0`),
+  ],
+);
+
+/** One previous version of an edited message: its text, and when it was replaced. */
+export interface MessageVersion {
+  text: string | null;
+  replacedAt: string;
+}
+
+/**
+ * A message of a conversation, either way. `external_id` is the channel's own id of the message
+ * (WhatsApp: the id without the chat prefix, since one chat comes now with the number, now with the
+ * LID); a message comes in once whatever the channel repeats. An outgoing message may have none
+ * until the channel gives one.
+ */
+export const messages = pgTable(
+  'messages',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    channel: text('channel', { enum: CHANNELS }).notNull(),
+    direction: text('direction', { enum: MESSAGE_DIRECTIONS }).notNull(),
+    author: text('author', { enum: MESSAGE_AUTHORS }).notNull(),
+    /** The manager who wrote it in the panel; empty for one sent from the phone. */
+    managerId: uuid('manager_id').references(() => managers.id, { onDelete: 'set null' }),
+    type: text('type', { enum: MESSAGE_TYPES }).notNull(),
+    /** The current version: the text, or the caption of an attachment; empty for none. */
+    text: text('text'),
+    /** The versions before the current one, oldest first. */
+    editHistory: jsonb('edit_history')
+      .$type<MessageVersion[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    /** What a voice message says (stage 5). */
+    transcript: text('transcript'),
+    editedAt: timestamp('edited_at', { withTimezone: true }),
+    /** The customer deleted it; the text stays for the manager (spec, section 8). */
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    externalId: text('external_id'),
+    status: text('status', { enum: MESSAGE_STATUSES }).notNull(),
+    /** Why sending failed, without the customer's data (stage 2, part 6: shown in «Ошибки»). */
+    error: text('error'),
+    /** When the message was written, by the channel's clock; the order of the conversation. */
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('messages_channel_external_id_key').on(t.channel, t.externalId),
+    // A page of a conversation, by time, without OFFSET (part 6).
+    index('messages_conversation_id_occurred_at_idx').on(t.conversationId, t.occurredAt, t.id),
+    check('messages_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
+    check('messages_direction_check', sql`${t.direction} in ${sqlList(MESSAGE_DIRECTIONS)}`),
+    check('messages_author_check', sql`${t.author} in ${sqlList(MESSAGE_AUTHORS)}`),
+    check('messages_type_check', sql`${t.type} in ${sqlList(MESSAGE_TYPES)}`),
+    check('messages_status_check', sql`${t.status} in ${sqlList(MESSAGE_STATUSES)}`),
+    // Only the customer writes in, and an incoming message is only ever `received`.
+    check(
+      'messages_direction_author_check',
+      sql`(${t.direction} = 'in') = (${t.author} = 'customer')`,
+    ),
+    check(
+      'messages_direction_status_check',
+      sql`(${t.direction} = 'in') = (${t.status} = 'received')`,
+    ),
+    check('messages_manager_id_check', sql`${t.managerId} is null or ${t.author} = 'manager'`),
+  ],
+);
+
+/**
+ * A file of a message. The channel keeps it for minutes only, so `media.fetch` (part 2) copies it
+ * to our storage at once: `storage_key` is set exactly when it is `stored`.
+ */
+export const attachments = pgTable(
+  'attachments',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    /** Its place among the message's files, from 0: a repeated event adds none twice. */
+    position: smallint('position').notNull(),
+    mimeType: text('mime_type'),
+    fileName: text('file_name'),
+    /** Bytes; known once stored, or earlier when the channel says. */
+    size: bigint('size', { mode: 'number' }),
+    /** Seconds, for a voice message or a video. */
+    duration: integer('duration'),
+    storageKey: text('storage_key'),
+    status: text('status', { enum: ATTACHMENT_STATUSES }).notNull().default('pending'),
+    /** Why the file could not be fetched, without the customer's data. */
+    error: text('error'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('attachments_message_id_position_key').on(t.messageId, t.position),
+    check('attachments_status_check', sql`${t.status} in ${sqlList(ATTACHMENT_STATUSES)}`),
+    check('attachments_position_check', sql`${t.position} >= 0`),
+    check('attachments_size_check', sql`${t.size} >= 0`),
+    check('attachments_duration_check', sql`${t.duration} >= 0`),
+    check(
+      'attachments_storage_key_check',
+      sql`(${t.status} = 'stored') = (${t.storageKey} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * Every event a channel sent us, as it came, of the chats the allow-list has (part 2 writes it
+ * together with the job that processes it, part 3 drops every other chat before this). The
+ * channel's own id of the event makes a repeated delivery a no-op. Kept 30 days (the cleanup job).
+ * `processed_at` is the only column that changes, so there is no `updated_at`.
+ */
+export const channelEvents = pgTable(
+  'channel_events',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    channel: text('channel', { enum: CHANNELS }).notNull(),
+    /** The channel's id of the event (WAHA: `evt_…`). */
+    sourceId: text('source_id').notNull(),
+    /** The kind of event (WAHA: `message.any`, `message.ack`, …). */
+    event: text('event').notNull(),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+    processedAt: timestamp('processed_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('channel_events_channel_source_id_key').on(t.channel, t.sourceId),
+    // The cleanup, oldest first.
+    index('channel_events_received_at_idx').on(t.receivedAt),
+    check('channel_events_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
+  ],
+);
+
 export type Manager = typeof managers.$inferSelect;
 export type NewManager = typeof managers.$inferInsert;
 export type ManagerSession = typeof managerSessions.$inferSelect;
@@ -647,3 +955,10 @@ export type Offer = typeof offers.$inferSelect;
 export type NewOffer = typeof offers.$inferInsert;
 export type SupplierErrorRow = typeof supplierErrors.$inferSelect;
 export type NewSupplierErrorRow = typeof supplierErrors.$inferInsert;
+export type Customer = typeof customers.$inferSelect;
+export type CustomerIdentity = typeof customerIdentities.$inferSelect;
+export type Conversation = typeof conversations.$inferSelect;
+export type Message = typeof messages.$inferSelect;
+export type NewMessage = typeof messages.$inferInsert;
+export type Attachment = typeof attachments.$inferSelect;
+export type ChannelEvent = typeof channelEvents.$inferSelect;

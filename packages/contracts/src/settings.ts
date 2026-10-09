@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { PhoneNumberSchema } from './phone-numbers.js';
 
 /*
  * Settings an administrator changes in the «Настройки» section, applied without a release (spec,
@@ -15,7 +16,7 @@ import * as z from 'zod';
  */
 
 /** Groups in the order the «Настройки» section shows them. Later stages add theirs (AI, …). */
-export const SETTING_GROUPS = ['search', 'business'] as const;
+export const SETTING_GROUPS = ['search', 'business', 'whatsapp'] as const;
 export type SettingGroup = (typeof SETTING_GROUPS)[number];
 
 /** What the number of an integer setting counts; the panel names the unit. */
@@ -37,6 +38,12 @@ export const KGS_RATE_FRACTION_DIGITS = 4;
 /** Som per unit of each currency that has a rate; a currency without one gets no som price. */
 export type KgsRates = Partial<Record<KgsRateCurrency, number>>;
 
+/**
+ * The most numbers the allow-list of WhatsApp takes: the test numbers of stage 3, not an address
+ * book (stage 3 plan, section 3).
+ */
+export const ALLOWED_NUMBERS_MAX = 20;
+
 /** What the admin panel needs to draw the input of a setting; built together with its schema. */
 export const SettingInputSchema = z.discriminatedUnion('kind', [
   z.object({
@@ -51,6 +58,10 @@ export const SettingInputSchema = z.discriminatedUnion('kind', [
     min: z.number(),
     max: z.number(),
     fractionDigits: z.int(),
+  }),
+  z.object({
+    kind: z.literal('phones'),
+    maxItems: z.int(),
   }),
 ]);
 export type SettingInput = z.infer<typeof SettingInputSchema>;
@@ -110,6 +121,29 @@ function kgsRatesSetting(group: SettingGroup): SettingDefinition<KgsRates> {
   };
 }
 
+/** True when no number is in the list twice. */
+const distinct = (numbers: readonly string[]): boolean => new Set(numbers).size === numbers.length;
+
+/**
+ * A list of phone numbers in the stored form (`PhoneNumberSchema`: digits of the international
+ * format), each once, at most `maxItems`. Empty by default.
+ */
+function phoneListSetting(
+  group: SettingGroup,
+  maxItems: number,
+): SettingDefinition<readonly string[]> {
+  return {
+    group,
+    schema: z
+      .array(PhoneNumberSchema)
+      .max(maxItems)
+      .refine(distinct, { message: 'Each number once' }),
+    // Frozen: every reader gets this same list.
+    default: Object.freeze([] as string[]),
+    input: { kind: 'phones', maxItems },
+  };
+}
+
 /**
  * Every setting, by key: `<group>.<name>`, in the order the section shows them. The defaults of
  * «Поиск» are the starting values of the stage plan (README, section 8) and of the SAMO transport
@@ -139,6 +173,12 @@ export const SETTINGS = {
   'search.offersForAi': integerSetting('search', { min: 1, max: 20, unit: 'count' }, 8),
   /** Som per unit of a supplier's currency, for the som price shown next to it. */
   'business.kgsRates': kgsRatesSetting('business'),
+  /**
+   * The only WhatsApp numbers the platform deals with (stage 3: the owner's own number is
+   * connected for testing). A message from or to any other chat is dropped where it comes in:
+   * never stored, never queued, never answered. Empty — no chat at all.
+   */
+  'whatsapp.allowedNumbers': phoneListSetting('whatsapp', ALLOWED_NUMBERS_MAX),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS;

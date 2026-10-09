@@ -85,6 +85,20 @@
       "when": 1791480672396,
       "tag": "0011_supplier_errors",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1791558834547,
+      "tag": "0012_conversations",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1791558861146,
+      "tag": "0013_conversations_triggers",
+      "breakpoints": true
     }
   ]
 }

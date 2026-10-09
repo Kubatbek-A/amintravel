@@ -58,15 +58,21 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 12 });
+    expect(result).toEqual({ applied: 14 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
     );
     expect(tables.map((row) => row.tablename)).toEqual([
+      'attachments',
+      'channel_events',
+      'conversations',
+      'customer_identities',
+      'customers',
       'login_attempts',
       'manager_sessions',
       'managers',
+      'messages',
       'offers',
       'searches',
       'settings',
@@ -85,7 +91,11 @@ describe('runMigrations', () => {
       "SELECT tgname FROM pg_trigger WHERE tgname LIKE '%_set_updated_at' ORDER BY tgname",
     );
     expect(triggers.map((row) => row.tgname)).toEqual([
+      'attachments_set_updated_at',
+      'conversations_set_updated_at',
+      'customers_set_updated_at',
       'managers_set_updated_at',
+      'messages_set_updated_at',
       'settings_set_updated_at',
       'supplier_countries_set_updated_at',
       'supplier_departures_set_updated_at',
@@ -100,7 +110,7 @@ describe('runMigrations', () => {
       'SELECT code FROM suppliers ORDER BY env_index',
     );
     expect(seeded.map((row) => row.code)).toEqual(['kompas', 'crystalbay']);
-    expect(await appliedRows(url)).toEqual([{ count: '12' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '14' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -148,6 +158,10 @@ describe('runMigrations', () => {
     await query(url, 'DROP TABLE settings, settings_history');
     await query(url, 'DROP TABLE offers, searches');
     await query(url, 'DROP TABLE supplier_errors');
+    await query(
+      url,
+      'DROP TABLE attachments, messages, conversations, customer_identities, customers, channel_events',
+    );
     await query(url, 'DROP SCHEMA pgboss CASCADE');
     await query(
       url,
@@ -237,7 +251,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '12' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '14' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -268,7 +282,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 12 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '12' }]);
+    expect(results).toEqual([{ applied: 14 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '14' }]);
   });
 });

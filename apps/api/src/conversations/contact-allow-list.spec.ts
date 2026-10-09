@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import type { StoredSetting } from '../settings/settings-store.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { ContactAllowList } from './contact-allow-list.js';
+
+const LISTED = '996555000001';
+
+/** The allow-list over settings read from `load` (the database, in the application). */
+function allowListOver(load: () => Promise<StoredSetting[]>): ContactAllowList {
+  return new ContactAllowList(new SettingsService({ load }, { warn: () => undefined }));
+}
+const listing = (numbers: unknown) =>
+  allowListOver(() => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]));
+
+describe('the allow-list of contacts', () => {
+  it('admits a WhatsApp contact whose number is on the list, with or without its LID', async () => {
+    const allowList = listing([LISTED, '77012345678']);
+
+    expect(await allowList.admits('whatsapp', [{ kind: 'phone', externalId: LISTED }])).toBe(true);
+    expect(
+      await allowList.admits('whatsapp', [
+        { kind: 'lid', externalId: '123456789012345' },
+        { kind: 'phone', externalId: '77012345678' },
+      ]),
+    ).toBe(true);
+  });
+
+  it('refuses a number that is not on the list', async () => {
+    expect(
+      await listing([LISTED]).admits('whatsapp', [{ kind: 'phone', externalId: '996555000002' }]),
+    ).toBe(false);
+  });
+
+  it('refuses a LID alone, even one spelled like a listed number', async () => {
+    expect(await listing([LISTED]).admits('whatsapp', [{ kind: 'lid', externalId: LISTED }])).toBe(
+      false,
+    );
+  });
+
+  it('admits nobody while the list is empty, as it is by default', async () => {
+    const contact = [{ kind: 'phone', externalId: LISTED }] as const;
+
+    expect(await listing([]).admits('whatsapp', contact)).toBe(false);
+    expect(await allowListOver(() => Promise.resolve([])).admits('whatsapp', contact)).toBe(false);
+  });
+
+  it('admits nobody when the settings cannot be read and none were read before', async () => {
+    const allowList = allowListOver(() => Promise.reject(new Error('database down')));
+
+    expect(await allowList.admits('whatsapp', [{ kind: 'phone', externalId: LISTED }])).toBe(false);
+  });
+
+  it('admits nobody when the stored list does not pass its schema', async () => {
+    expect(
+      await listing(['+996555000001']).admits('whatsapp', [{ kind: 'phone', externalId: LISTED }]),
+    ).toBe(false);
+  });
+});

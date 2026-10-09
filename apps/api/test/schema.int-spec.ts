@@ -30,8 +30,9 @@ describe('schema constraints', () => {
 
   beforeEach(async () => {
     // Every table that refers to managers goes too: TRUNCATE refuses to leave a reference dangling.
+    // The conversations go with their messages and attachments; customers stay, unreferenced.
     await pool.query(
-      'TRUNCATE TABLE manager_sessions, settings, settings_history, offers, searches, managers',
+      'TRUNCATE TABLE manager_sessions, settings, settings_history, offers, searches, attachments, messages, conversations, managers',
     );
   });
 
@@ -130,6 +131,19 @@ describe('schema constraints', () => {
     );
 
     expect(indexes.rows.map((row) => row.indexname)).toEqual([
+      'attachments_message_id_position_key',
+      'attachments_pkey',
+      'channel_events_channel_source_id_key',
+      'channel_events_pkey',
+      'channel_events_received_at_idx',
+      'conversations_customer_id_channel_key',
+      'conversations_last_message_at_idx',
+      'conversations_pkey',
+      'customer_identities_channel_kind_external_id_key',
+      'customer_identities_customer_id_idx',
+      'customer_identities_pkey',
+      'customers_phone_idx',
+      'customers_pkey',
       'login_attempts_email_created_at_idx',
       'login_attempts_ip_created_at_idx',
       'login_attempts_pkey',
@@ -139,6 +153,9 @@ describe('schema constraints', () => {
       'manager_sessions_token_hash_key',
       'managers_email_lower_key',
       'managers_pkey',
+      'messages_channel_external_id_key',
+      'messages_conversation_id_occurred_at_idx',
+      'messages_pkey',
       'offers_pkey',
       'offers_search_id_rank_key',
       'searches_created_at_idx',

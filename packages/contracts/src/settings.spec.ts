@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ALLOWED_NUMBERS_MAX,
   isSettingKey,
   KGS_RATE_CURRENCIES,
   SETTING_GROUPS,
@@ -20,6 +21,7 @@ describe('the settings registry', () => {
       'search.cacheMinutes': 5,
       'search.offersForAi': 8,
       'business.kgsRates': {},
+      'whatsapp.allowedNumbers': [],
     });
     expect(Object.isFrozen(SETTING_KEYS)).toBe(true);
   });
@@ -35,7 +37,7 @@ describe('the settings registry', () => {
   });
 
   it('has a setting in every group, and lists the groups in the order of the section', () => {
-    expect(SETTING_GROUPS).toEqual(['search', 'business']);
+    expect(SETTING_GROUPS).toEqual(['search', 'business', 'whatsapp']);
     for (const group of SETTING_GROUPS) {
       expect(SETTING_KEYS.some((key) => SETTINGS[key].group === group)).toBe(true);
     }
@@ -62,10 +64,13 @@ describe('the settings registry', () => {
         max: 10_000,
         fractionDigits: 4,
       },
+      'whatsapp.allowedNumbers': { kind: 'phones', maxItems: 20 },
     });
 
     for (const key of SETTING_KEYS) {
       const { schema, input } = settingDefinition(key);
+      // A list of numbers has a length, not a range: its own test is below.
+      if (input.kind === 'phones') continue;
       // The value the schema sees: a number, or a map of one rate for every currency.
       const value = (n: number) =>
         input.kind === 'integer'
@@ -143,9 +148,36 @@ describe('the settings registry', () => {
     expect(SETTINGS['business.kgsRates'].schema.safeParse(value).success).toBe(false);
   });
 
+  it('takes a list of WhatsApp numbers in the stored form, each once, up to twenty', () => {
+    const { schema, input } = SETTINGS['whatsapp.allowedNumbers'];
+    const numbers = (count: number) =>
+      Array.from({ length: count }, (_, i) => `99655500${String(i).padStart(4, '0')}`);
+
+    expect(input).toEqual({ kind: 'phones', maxItems: ALLOWED_NUMBERS_MAX });
+    expect(schema.parse([])).toEqual([]);
+    expect(schema.parse(['996555123456', '77012345678'])).toEqual(['996555123456', '77012345678']);
+    expect(schema.safeParse(numbers(ALLOWED_NUMBERS_MAX)).success).toBe(true);
+    expect(schema.safeParse(numbers(ALLOWED_NUMBERS_MAX + 1)).success).toBe(false);
+    expect(Object.isFrozen(SETTINGS['whatsapp.allowedNumbers'].default)).toBe(true);
+  });
+
+  it.each([
+    ['a number with its plus sign', ['+996555123456']],
+    ['a number with spaces', ['996 555 123 456']],
+    ['a local number', ['0555123456']],
+    ['a chat id', ['996555123456@c.us']],
+    ['the same number twice', ['996555123456', '996555123456']],
+    ['a number as a number', [996555123456]],
+    ['a single number instead of a list', '996555123456'],
+    ['null', null],
+  ])('refuses a list of WhatsApp numbers with %s', (_name, value) => {
+    expect(SETTINGS['whatsapp.allowedNumbers'].schema.safeParse(value).success).toBe(false);
+  });
+
   it.each([
     ['search.supplierTimeoutSeconds', true],
     ['business.kgsRates', true],
+    ['whatsapp.allowedNumbers', true],
     ['search', false],
     ['search.unknown', false],
     ['toString', false],

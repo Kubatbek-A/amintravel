@@ -4,6 +4,7 @@ import { CatalogJobs } from '../catalog/catalog-jobs.js';
 import { CatalogModule } from '../catalog/catalog.module.js';
 import type { AppConfig } from '../config/config.js';
 import { ConfigModule } from '../config/config.module.js';
+import { ConversationsModule } from '../conversations/conversations.module.js';
 import { DatabaseModule } from '../db/database.module.js';
 import { loggerModule } from '../logging/logger.js';
 import { QUEUE_POLL_SECONDS } from '../queue/pg-boss.js';
@@ -58,6 +59,7 @@ export class WorkerModule {
         SettingsModule,
         SuppliersModule,
         CatalogModule,
+        ConversationsModule,
       ],
       providers: [
         HeartbeatService,
