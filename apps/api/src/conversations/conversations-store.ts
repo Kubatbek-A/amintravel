@@ -13,6 +13,7 @@ import {
   type MessageType,
 } from '../db/schema.js';
 import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
+import { cancelQueuedAiReplies } from './conversation-modes.js';
 import { withoutCustomerData } from './data-error.js';
 
 /** A file of an incoming message, as the channel describes it before `media.fetch` copies it. */
@@ -48,6 +49,12 @@ export interface InboundMessage {
   attachments?: readonly InboundAttachment[];
 }
 
+/**
+ * A message a manager wrote from the phone (WhatsApp: `fromMe` with `source: app`), as the channel
+ * read it: it is already sent. The identities name the customer it was written to.
+ */
+export type PhoneMessage = Omit<InboundMessage, 'name' | 'preexisting'>;
+
 export type InboundOutcome =
   /** The allow-list does not have the contact: nothing was written. */
   | { outcome: 'refused' }
@@ -82,25 +89,39 @@ export class ConversationsStore {
    * in any order) and adds one to its unread count.
    */
   async recordInbound(message: InboundMessage): Promise<InboundOutcome> {
-    if (message.identities.length === 0) throw new Error('an inbound message needs an identity');
+    return this.#record(message, 'customer');
+  }
+
+  /**
+   * Stores a message a manager wrote from the phone (spec, section 8): already sent, by a manager.
+   * The manager answers from now on: the conversation goes to `human` — a conversation the phone
+   * starts is a manager's from the outset — and the AI's replies not sent yet are cancelled (spec,
+   * section 11). The customer's unread count and time stay as they are.
+   */
+  async recordFromPhone(message: PhoneMessage): Promise<InboundOutcome> {
+    return this.#record(message, 'phone');
+  }
+
+  async #record(message: InboundMessage, from: 'customer' | 'phone'): Promise<InboundOutcome> {
+    if (message.identities.length === 0) throw new Error('a message needs an identity');
     if (!(await this.allowList.admits(message.channel, message.identities))) {
       return { outcome: 'refused' };
     }
     return withoutCustomerData('store a message', () =>
       withTransaction(this.pool, async (tx) => {
         const customerId = await this.#customerOf(tx, message);
-        const conversation = await this.#conversationOf(tx, message, customerId);
+        const conversation = await this.#conversationOf(tx, message, customerId, from);
         const [inserted] = await tx
           .insert(messages)
           .values({
             conversationId: conversation,
             channel: message.channel,
-            direction: 'in',
-            author: 'customer',
+            direction: from === 'customer' ? 'in' : 'out',
+            author: from === 'customer' ? 'customer' : 'manager',
             type: message.type,
             text: message.text,
             externalId: message.externalId,
-            status: 'received',
+            status: from === 'customer' ? 'received' : 'sent',
             occurredAt: message.occurredAt,
           })
           .onConflictDoNothing({ target: [messages.channel, messages.externalId] })
@@ -135,15 +156,24 @@ export class ConversationsStore {
             })),
           );
         }
-        await tx
-          .update(conversations)
-          .set({
-            status: 'open',
-            lastMessageAt: sql`greatest(${conversations.lastMessageAt}, ${message.occurredAt})`,
-            lastCustomerMessageAt: sql`greatest(${conversations.lastCustomerMessageAt}, ${message.occurredAt})`,
-            unreadCount: sql`${conversations.unreadCount} + 1`,
-          })
-          .where(eq(conversations.id, conversation));
+        const latest = sql`greatest(${conversations.lastMessageAt}, ${message.occurredAt})`;
+        if (from === 'customer') {
+          await tx
+            .update(conversations)
+            .set({
+              status: 'open',
+              lastMessageAt: latest,
+              lastCustomerMessageAt: sql`greatest(${conversations.lastCustomerMessageAt}, ${message.occurredAt})`,
+              unreadCount: sql`${conversations.unreadCount} + 1`,
+            })
+            .where(eq(conversations.id, conversation));
+        } else {
+          await tx
+            .update(conversations)
+            .set({ status: 'open', mode: 'human', lastMessageAt: latest })
+            .where(eq(conversations.id, conversation));
+          await cancelQueuedAiReplies(tx, conversation);
+        }
         return {
           outcome: 'created',
           customerId,
@@ -159,7 +189,7 @@ export class ConversationsStore {
    * transaction-level advisory lock on each, in one order), so two first messages of a new contact
    * arriving at once make one customer, not two.
    */
-  async #customerOf(tx: Tx, message: InboundMessage): Promise<string> {
+  async #customerOf(tx: Tx, message: InboundMessage | PhoneMessage): Promise<string> {
     const keys = [
       ...new Set(
         message.identities.map(
@@ -189,13 +219,14 @@ export class ConversationsStore {
     const match = (identity: ContactIdentity) =>
       known.find((row) => row.kind === identity.kind && row.externalId === identity.externalId);
     const phone = message.identities.find((identity) => identity.kind === 'phone')?.externalId;
+    const name = 'name' in message ? message.name : undefined;
     // The first identity of the message that is known decides: the channel names its best first.
     const found = message.identities.map(match).find((row) => row !== undefined);
     let customerId: string;
     if (found === undefined) {
       const [created] = await tx
         .insert(customers)
-        .values({ phone: phone ?? null, name: message.name ?? null })
+        .values({ phone: phone ?? null, name: name ?? null })
         .returning({ id: customers.id });
       customerId = created!.id;
     } else {
@@ -204,14 +235,14 @@ export class ConversationsStore {
       // add; the condition is built here, so the statement never reaches another customer's row.
       const fill = [
         ...(phone === undefined ? [] : [isNull(customers.phone)]),
-        ...(message.name === undefined ? [] : [isNull(customers.name)]),
+        ...(name === undefined ? [] : [isNull(customers.name)]),
       ];
       if (fill.length > 0) {
         await tx
           .update(customers)
           .set({
             phone: sql`coalesce(${customers.phone}, ${phone ?? null})`,
-            name: sql`coalesce(${customers.name}, ${message.name ?? null})`,
+            name: sql`coalesce(${customers.name}, ${name ?? null})`,
           })
           .where(and(eq(customers.id, customerId), or(...fill)));
       }
@@ -233,15 +264,24 @@ export class ConversationsStore {
     return customerId;
   }
 
-  /** The conversation with the customer in the channel, or a new one; locked until the commit. */
-  async #conversationOf(tx: Tx, message: InboundMessage, customerId: string): Promise<string> {
+  /**
+   * The conversation with the customer in the channel, or a new one — the AI's, unless the contact
+   * is preexisting or a manager starts it from the phone; locked until the commit.
+   */
+  async #conversationOf(
+    tx: Tx,
+    message: InboundMessage | PhoneMessage,
+    customerId: string,
+    from: 'customer' | 'phone',
+  ): Promise<string> {
+    const preexisting = 'preexisting' in message && message.preexisting === true;
     await tx
       .insert(conversations)
       .values({
         customerId,
         channel: message.channel,
-        mode: message.preexisting === true ? 'human' : 'ai',
-        preexisting: message.preexisting === true,
+        mode: preexisting || from === 'phone' ? 'human' : 'ai',
+        preexisting,
       })
       .onConflictDoNothing({ target: [conversations.customerId, conversations.channel] });
     const [row] = await tx

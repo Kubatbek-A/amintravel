@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ContactAllowList } from './contact-allow-list.js';
+import { ConversationModes } from './conversation-modes.js';
 import { ConversationsStore } from './conversations-store.js';
 import { MessageChanges } from './message-changes.js';
 
@@ -9,7 +10,7 @@ import { MessageChanges } from './message-changes.js';
  * database and the settings come from their global modules.
  */
 @Module({
-  providers: [ContactAllowList, ConversationsStore, MessageChanges],
-  exports: [ContactAllowList, ConversationsStore, MessageChanges],
+  providers: [ContactAllowList, ConversationsStore, MessageChanges, ConversationModes],
+  exports: [ContactAllowList, ConversationsStore, MessageChanges, ConversationModes],
 })
 export class ConversationsModule {}
