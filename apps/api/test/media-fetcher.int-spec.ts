@@ -159,6 +159,62 @@ describe('fetching the files of messages (media.fetch)', () => {
     });
   });
 
+  it('removes the file when the attachment was failed while it was being written', async () => {
+    const phone = numberOf();
+    const job = await photoMessage(phone);
+    channel.files.set(`${job.eventId}:0`, PHOTO);
+    const local = new LocalFileStorage(root);
+    const storage: FileStorage = {
+      put: async (key, source, options) => {
+        const written = await local.put(key, source, options);
+        await db
+          .update(attachments)
+          .set({ status: 'failed', error: 'failed meanwhile' })
+          .where(eq(attachments.id, job.attachmentId));
+        return written;
+      },
+      read: (key) => local.read(key),
+      remove: (key) => local.remove(key),
+    };
+    const key = `whatsapp/${await monthOf(job.attachmentId)}/${job.attachmentId}`;
+
+    await fetcher([phone], storage).fetch(job, false);
+
+    expect(await attachmentOf(job.attachmentId)).toMatchObject({
+      status: 'failed',
+      storageKey: null,
+    });
+    await expect(readFile(join(root, key))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('removes the file and keeps the database error when the update fails after the write', async () => {
+    const phone = numberOf();
+    const job = await photoMessage(phone);
+    channel.files.set(`${job.eventId}:0`, PHOTO);
+    const key = `whatsapp/${await monthOf(job.attachmentId)}/${job.attachmentId}`;
+    const broken = new Proxy(db, {
+      get: (target, property, receiver): unknown =>
+        property === 'update'
+          ? () => {
+              throw new Error('database blip');
+            }
+          : Reflect.get(target, property, receiver),
+    });
+
+    const failure = await new MediaFetcher(
+      broken,
+      [channel],
+      new LocalFileStorage(root),
+      allowListOf([phone]),
+      logger,
+    )
+      .fetch(job, true)
+      .catch((error: unknown) => error);
+
+    expect((failure as Error).message).toBe('database blip');
+    await expect(readFile(join(root, key))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('fails the attachment for good when the channel no longer has the file', async () => {
     const phone = numberOf();
     const job = await photoMessage(phone);

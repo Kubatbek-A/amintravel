@@ -142,8 +142,12 @@ export const webhookProcessQueue = defineQueue<WebhookProcessJob>(WEBHOOK_PROCES
 /**
  * Up to five retries (spec, section 8), 10–20 s to 160–320 s apart, then the message is `failed`
  * and the job is in «Ошибки». A minute at most per attempt: the call to the channel has its own,
- * shorter timeout. Several jobs of one message are harmless (a deferral and a retry of its job):
- * only the one that finds the message still `queued` sends it.
+ * shorter timeout. KNOWN LIMITATION: the claim does not mark the message in flight (its row locks
+ * end at commit, and the status stays `queued` until after the call to the channel), so two runs
+ * of one message that overlap (the 60 s expiry retrying a job still running, a second worker during
+ * a deploy) both pass the claim and both send. Sequential jobs are safe: the second finds it
+ * `sent`. Part 3 must close this before the WAHA send is wired (a `sending` status or a lease, with
+ * a test of two concurrent sends); an exclusive queue does not fit, because of the deferrals.
  */
 export const messageSendQueue = defineQueue<MessageSendJob>(MESSAGE_SEND_QUEUE, {
   retryLimit: 5,

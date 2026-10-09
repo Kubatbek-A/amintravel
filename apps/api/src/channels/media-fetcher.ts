@@ -109,24 +109,16 @@ export class MediaFetcher {
     }
     const month = file.createdAt.toISOString().slice(0, 7).replace('-', '/');
     const key = `${file.channel}/${month}/${attachmentId}`;
+    let size: number;
+    let mimeType: string | undefined;
     try {
       const signal = AbortSignal.timeout(this.timeoutMs);
       const download = await gateway.fetchMedia(event, file.position, signal);
-      const { size } = await this.storage.put(key, download.stream, {
+      ({ size } = await this.storage.put(key, download.stream, {
         maxBytes: MEDIA_MAX_BYTES,
         signal,
-      });
-      await this.db
-        .update(attachments)
-        .set({
-          status: 'stored',
-          storageKey: key,
-          size,
-          mimeType: sql`coalesce(${attachments.mimeType}, ${download.mimeType ?? null})`,
-          error: null,
-        })
-        .where(and(eq(attachments.id, attachmentId), eq(attachments.status, 'pending')));
-      this.logger.info({ attachmentId, size }, 'file stored');
+      }));
+      mimeType = download.mimeType;
     } catch (error) {
       if (error instanceof MediaUnavailableError || error instanceof FileTooLargeError) {
         await this.#fail(attachmentId, error.message);
@@ -136,6 +128,30 @@ export class MediaFetcher {
       // The error of the channel's library may repeat the address of the file, which names the chat.
       throw new ChannelCallError('fetch the file', error);
     }
+    // Outside the try: a database failure is not a failure to fetch. The file is on disk now, and
+    // is removed unless a row took it (the attachment may have been failed meanwhile).
+    let taken = false;
+    try {
+      const rows = await this.db
+        .update(attachments)
+        .set({
+          status: 'stored',
+          storageKey: key,
+          size,
+          mimeType: sql`coalesce(${attachments.mimeType}, ${mimeType ?? null})`,
+          error: null,
+        })
+        .where(and(eq(attachments.id, attachmentId), eq(attachments.status, 'pending')))
+        .returning({ id: attachments.id });
+      taken = rows.length > 0;
+    } finally {
+      if (!taken) await this.storage.remove(key).catch(() => undefined);
+    }
+    if (!taken) {
+      this.logger.warn({ attachmentId }, 'file dropped: the attachment is no longer waiting');
+      return;
+    }
+    this.logger.info({ attachmentId, size }, 'file stored');
   }
 
   async #fail(attachmentId: string, reason: string): Promise<void> {

@@ -3,11 +3,13 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { and, eq, inArray, like, sql } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
 import { ChannelEventProcessor } from '../src/channels/channel-event-processor.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
+import type pg from 'pg';
 import { MessageChanges } from '../src/conversations/message-changes.js';
 import type { Db } from '../src/db/client.js';
-import { DATABASE } from '../src/db/database.module.js';
+import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
 import {
   attachments,
   channelEvents,
@@ -292,6 +294,64 @@ describe('reading channel events (webhook.process)', () => {
       await db.select().from(customerIdentities).where(eq(customerIdentities.externalId, OTHER)),
     ).toEqual([]);
     expect(await mediaJobs(eventId)).toEqual([]);
+  });
+
+  it('refuses every kind of event for a number removed from the list after its customer and message exist', async () => {
+    let listed = [LISTED];
+    const allowList = new ContactAllowList({
+      get: () => Promise.resolve(listed),
+    } as never);
+    const pool = app.get<pg.Pool>(DATABASE_POOL);
+    const strict = new ChannelEventProcessor(
+      db,
+      [new TestChannel()],
+      new ConversationsStore(pool, allowList),
+      new MessageChanges(db, pool, allowList),
+      app.get(QueueService),
+      {
+        info: (fields: Record<string, unknown>) => strictLines.push(fields),
+        warn: () => undefined,
+      } as unknown as PinoLogger,
+    );
+    const strictLines: Record<string, unknown>[] = [];
+    const id = idOf();
+    const first = await storeEvent(customerMessage(LISTED, { id: `false_${LISTED}@c.us_${id}` }));
+    await strict.process(first);
+    const before = await messagesOf(id);
+    expect(before).toHaveLength(1);
+    const count = async () =>
+      (
+        await db
+          .select({ id: messages.id })
+          .from(messages)
+          .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+          .innerJoin(
+            customerIdentities,
+            eq(customerIdentities.customerId, conversations.customerId),
+          )
+          .where(eq(customerIdentities.externalId, LISTED))
+      ).length;
+    const total = await count();
+
+    listed = [];
+    const events = [
+      await storeEvent(customerMessage(LISTED, { files: [{ mimeType: 'image/jpeg' }] })),
+      await storeEvent({ kind: 'edit', id, text: 'другой текст', at: '2026-10-09T08:03:00Z' }),
+      await storeEvent({ kind: 'revoke', id, at: '2026-10-09T08:04:00Z' }),
+      await storeEvent({ kind: 'status', id, status: 'read' }),
+    ];
+    strictLines.length = 0;
+    for (const eventId of events) await strict.process(eventId);
+
+    expect(await messagesOf(id)).toEqual(before);
+    expect(await count()).toBe(total);
+    for (const eventId of events) expect(await mediaJobs(eventId)).toEqual([]);
+    expect(strictLines.map((line) => line['outcome'])).toEqual([
+      'refused',
+      'refused',
+      'refused',
+      'refused',
+    ]);
   });
 
   it('sends an event of a form its gateway does not read to «Ошибки» at once, named by our id', async () => {
