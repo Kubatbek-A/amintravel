@@ -13,11 +13,31 @@ export class ConversationsDataError extends Error {
     operation: string,
     readonly code: string | undefined,
     readonly constraint: string | undefined,
+    /** Without a PostgreSQL error: the error's name and Node code (`ECONNRESET`), never its text. */
+    readonly failure?: string,
   ) {
     super(
-      `could not ${operation}: database error ${code ?? 'unknown'}${constraint === undefined ? '' : ` (${constraint})`}`,
+      failure === undefined
+        ? `could not ${operation}: database error ${code ?? 'unknown'}${constraint === undefined ? '' : ` (${constraint})`}`
+        : `could not ${operation}: ${failure}`,
     );
   }
+}
+
+/**
+ * The name of an error and the Node `code` found on it or its causes (Drizzle wraps driver
+ * errors): `TypeError`, `DrizzleQueryError ECONNRESET`. No message, no data.
+ */
+function describeError(error: unknown): string {
+  if (!(error instanceof Error)) return 'unknown error';
+  const name = /^[A-Za-z0-9_]{1,60}$/.test(error.name) ? error.name : 'Error';
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === 'string' && /^[A-Z0-9_]{1,60}$/.test(code)) return `${name} ${code}`;
+    current = current.cause;
+  }
+  return name;
 }
 
 /** Runs `work`; any error it throws comes out as a ConversationsDataError, without the data. */
@@ -29,6 +49,9 @@ export async function withoutCustomerData<T>(
     return await work();
   } catch (error) {
     const pgError = findPgError(error);
-    throw new ConversationsDataError(operation, pgError?.code, pgError?.constraint);
+    if (pgError === undefined) {
+      throw new ConversationsDataError(operation, undefined, undefined, describeError(error));
+    }
+    throw new ConversationsDataError(operation, pgError.code, pgError.constraint);
   }
 }

@@ -2,13 +2,21 @@ import { eq, inArray } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 import { loadConfig } from '../src/config/config.js';
+import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
 import {
   MESSAGE_ERROR_MAX_LENGTH,
   MessageChanges,
   type MessageRef,
 } from '../src/conversations/message-changes.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
-import { conversations, customers, messages, type NewMessage } from '../src/db/schema.js';
+import {
+  conversations,
+  customerIdentities,
+  customers,
+  messages,
+  type NewMessage,
+} from '../src/db/schema.js';
+import { SettingsService } from '../src/settings/settings.service.js';
 
 describe('the changes of a stored message', () => {
   let pool: pg.Pool;
@@ -16,11 +24,40 @@ describe('the changes of a stored message', () => {
   let changes: MessageChanges;
   /** Customers the tests created: their conversations and messages go with them. */
   const created: string[] = [];
+  /** The numbers of the messages the tests stored: the default allow-list has all of them. */
+  const listed = new Set<string>();
+
+  /** Changes over an allow-list that has exactly `numbers` (a real one, over real settings). */
+  const changesListing = (numbers: string[]) =>
+    new MessageChanges(
+      db,
+      pool,
+      new ContactAllowList(
+        new SettingsService(
+          { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]) },
+          { warn: () => undefined },
+        ),
+      ),
+    );
+  const phoneOf = async (ref: MessageRef): Promise<string> =>
+    (
+      await db
+        .select({ phone: customerIdentities.externalId })
+        .from(messages)
+        .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+        .innerJoin(customerIdentities, eq(customerIdentities.customerId, conversations.customerId))
+        .where(eq(messages.externalId, ref.externalId))
+    )[0]!.phone;
 
   /** A message of a conversation of its own; returns how its channel names it. */
   const seed = async (overrides: Partial<NewMessage> = {}): Promise<MessageRef> => {
     const [customer] = await db.insert(customers).values({}).returning({ id: customers.id });
     created.push(customer!.id);
+    const phone = `9965${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+    listed.add(phone);
+    await db
+      .insert(customerIdentities)
+      .values({ customerId: customer!.id, channel: 'whatsapp', kind: 'phone', externalId: phone });
     const [conversation] = await db
       .insert(conversations)
       .values({ customerId: customer!.id, channel: 'whatsapp', mode: 'ai' })
@@ -54,13 +91,17 @@ describe('the changes of a stored message', () => {
       () => undefined,
     );
     db = createDb(pool);
-    changes = new MessageChanges(db, pool);
+    changes = new MessageChanges(db, pool, {
+      admits: (_channel, identities) =>
+        Promise.resolve(identities.some((identity) => listed.has(identity.externalId))),
+    } as ContactAllowList);
   });
 
   afterEach(async () => {
     await db.delete(conversations).where(inArray(conversations.customerId, created));
     await db.delete(customers).where(inArray(customers.id, created));
     created.length = 0;
+    listed.clear();
   });
 
   afterAll(async () => {
@@ -193,6 +234,40 @@ describe('the changes of a stored message', () => {
 
     it('says when the message is not stored', async () => {
       expect(await changes.recordStatus(unknown, 'delivered')).toBe('missing');
+    });
+  });
+
+  describe('a contact the allow-list no longer has', () => {
+    it('is not edited, deleted or given a status: each is refused and the row stays as it was', async () => {
+      const incoming = await seed();
+      const outgoing = await seedOutgoing();
+      const before = [await messageOf(incoming), await messageOf(outgoing)];
+      const other = changesListing(['996000000000']);
+
+      expect(await other.recordEdit(incoming, 'Новый текст', new Date())).toBe('refused');
+      expect(await other.recordRevoke(incoming, new Date())).toBe('refused');
+      expect(await other.recordStatus(outgoing, 'sent')).toBe('refused');
+      expect(await changesListing([]).recordStatus(outgoing, 'failed', 'x')).toBe('refused');
+
+      expect([await messageOf(incoming), await messageOf(outgoing)]).toEqual(before);
+    });
+
+    it('is changed while its number is on the list', async () => {
+      const incoming = await seed();
+      const outgoing = await seedOutgoing();
+      const listing = changesListing([await phoneOf(incoming), await phoneOf(outgoing)]);
+
+      expect(await listing.recordEdit(incoming, 'Новый текст', new Date())).toBe('edited');
+      expect(await listing.recordRevoke(incoming, new Date())).toBe('revoked');
+      expect(await listing.recordStatus(outgoing, 'sent')).toBe('updated');
+    });
+
+    it('still says missing for a message that is not stored', async () => {
+      const none = changesListing([]);
+
+      expect(await none.recordEdit(unknown, 'текст', new Date())).toBe('missing');
+      expect(await none.recordRevoke(unknown, new Date())).toBe('missing');
+      expect(await none.recordStatus(unknown, 'sent')).toBe('missing');
     });
   });
 });

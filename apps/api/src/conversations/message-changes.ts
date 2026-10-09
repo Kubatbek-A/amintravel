@@ -1,9 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import type pg from 'pg';
-import { type Db, withTransaction } from '../db/client.js';
+import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
-import { type Channel, type MessageStatus, type MessageVersion, messages } from '../db/schema.js';
+import {
+  type Channel,
+  conversations,
+  customerIdentities,
+  type MessageStatus,
+  type MessageVersion,
+  messages,
+} from '../db/schema.js';
+import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
 import { withoutCustomerData } from './data-error.js';
 
 /** Names a stored message the way its channel does. */
@@ -12,10 +20,13 @@ export interface MessageRef {
   externalId: string;
 }
 
-/** What became of a change: `missing` — no such message is stored (yet, or ever). */
-export type EditOutcome = 'edited' | 'unchanged' | 'stale' | 'missing';
-export type RevokeOutcome = 'revoked' | 'unchanged' | 'missing';
-export type StatusOutcome = 'updated' | 'unchanged' | 'missing';
+/**
+ * What became of a change: `missing` — no such message is stored (yet, or ever); `refused` — the
+ * allow-list no longer has the message's contact, nothing was written.
+ */
+export type EditOutcome = 'edited' | 'unchanged' | 'stale' | 'missing' | 'refused';
+export type RevokeOutcome = 'revoked' | 'unchanged' | 'missing' | 'refused';
+export type StatusOutcome = 'updated' | 'unchanged' | 'missing' | 'refused';
 
 /** The statuses a channel reports of an outgoing message. */
 export type DeliveryStatus = Extract<MessageStatus, 'sent' | 'delivered' | 'read' | 'failed'>;
@@ -32,13 +43,15 @@ export const MESSAGE_ERROR_MAX_LENGTH = 300;
  * the author edits it, the customer deletes it, an outgoing message is sent, delivered and read.
  * Every change names the message by the channel's id and is safe to repeat; a change of a message
  * that is not stored changes nothing — it was never admitted (the allow-list), or its own event has
- * not come yet, which the caller may retry.
+ * not come yet, which the caller may retry. A message of a contact the allow-list no longer has
+ * (ContactAllowList) is not changed either: the last line of defence, as in ConversationsStore.
  */
 @Injectable()
 export class MessageChanges {
   constructor(
     @InjectDb() private readonly db: Db,
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
+    private readonly allowList: ContactAllowList,
   ) {}
 
   /**
@@ -50,6 +63,8 @@ export class MessageChanges {
   async recordEdit(ref: MessageRef, text: string, editedAt: Date): Promise<EditOutcome> {
     return withoutCustomerData('record an edit', () =>
       withTransaction(this.pool, async (tx) => {
+        const admitted = await this.#admitted(tx, ref);
+        if (admitted !== 'admitted') return admitted;
         const [message] = await tx
           .select({
             id: messages.id,
@@ -78,6 +93,8 @@ export class MessageChanges {
   /** The customer deleted the message at `revokedAt`: it is marked, its text stays. */
   async recordRevoke(ref: MessageRef, revokedAt: Date): Promise<RevokeOutcome> {
     return withoutCustomerData('record a deletion', async () => {
+      const admitted = await this.#admitted(this.db, ref);
+      if (admitted !== 'admitted') return admitted;
       const updated = await this.db
         .update(messages)
         .set({ deletedAt: revokedAt })
@@ -107,6 +124,8 @@ export class MessageChanges {
     error?: string,
   ): Promise<StatusOutcome> {
     return withoutCustomerData('record a status', async () => {
+      const admitted = await this.#admitted(this.db, ref);
+      if (admitted !== 'admitted') return admitted;
       const allowed =
         status === 'failed'
           ? sql`${messages.status} in ('queued', 'sent')`
@@ -131,8 +150,31 @@ export class MessageChanges {
     });
   }
 
-  async #exists(ref: MessageRef): Promise<boolean> {
-    const [row] = await this.db
+  /**
+   * Whether the allow-list still has the contact the message belongs to, judged by the customer's
+   * identities in the channel. `missing` — no such message; `refused` — the contact is not on the
+   * list (a customer without identities is never admitted): the caller writes nothing.
+   */
+  async #admitted(executor: Db | Tx, ref: MessageRef): Promise<'admitted' | 'missing' | 'refused'> {
+    const rows = await executor
+      .select({ kind: customerIdentities.kind, externalId: customerIdentities.externalId })
+      .from(messages)
+      .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+      .innerJoin(
+        customerIdentities,
+        and(
+          eq(customerIdentities.customerId, conversations.customerId),
+          eq(customerIdentities.channel, messages.channel),
+        ),
+      )
+      .where(and(eq(messages.channel, ref.channel), eq(messages.externalId, ref.externalId)));
+    if (rows.length === 0) return (await this.#exists(ref, executor)) ? 'refused' : 'missing';
+    const identities: ContactIdentity[] = rows;
+    return (await this.allowList.admits(ref.channel, identities)) ? 'admitted' : 'refused';
+  }
+
+  async #exists(ref: MessageRef, executor: Db | Tx = this.db): Promise<boolean> {
+    const [row] = await executor
       .select({ id: messages.id })
       .from(messages)
       .where(and(eq(messages.channel, ref.channel), eq(messages.externalId, ref.externalId)));
