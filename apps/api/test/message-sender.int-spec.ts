@@ -1,0 +1,395 @@
+import { randomUUID } from 'node:crypto';
+import { eq, inArray, like, sql } from 'drizzle-orm';
+import type { PinoLogger } from 'nestjs-pino';
+import type pg from 'pg';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { ChannelSendError } from '../src/channels/channel-gateway.js';
+import { ChannelEventProcessor } from '../src/channels/channel-event-processor.js';
+import { MessageSender } from '../src/channels/message-sender.js';
+import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
+import type { SendPace } from '../src/channels/send-pace.js';
+import { loadConfig } from '../src/config/config.js';
+import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ConversationModes } from '../src/conversations/conversation-modes.js';
+import { ConversationsStore } from '../src/conversations/conversations-store.js';
+import { MessageChanges } from '../src/conversations/message-changes.js';
+import { createDb, createPool, type Db } from '../src/db/client.js';
+import { channelEvents, conversations, customers, managers, messages } from '../src/db/schema.js';
+import { createBoss } from '../src/queue/pg-boss.js';
+import { QueueService } from '../src/queue/queue.module.js';
+import { TerminalJobError } from '../src/queue/terminal-job-error.js';
+import { SettingsService } from '../src/settings/settings.service.js';
+import { TestChannel } from './support/test-channel.js';
+
+/** A number of this file: tests of other files never list it. */
+const numberOf = () => `9967${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+const REPLY = 'Есть тур в Анталью на 7 ночей, 1 450 $';
+const SOURCE_PREFIX = 'test-sender-';
+/** No limits: the tests of the pace say what it holds back. */
+const UNLIMITED: SendPace = { perMinute: 1_000, perContactHour: 1_000, gapMs: 0, gapJitterMs: 0 };
+
+describe('sending messages (message.send)', () => {
+  let pool: pg.Pool;
+  let db: Db;
+  let queue: QueueService;
+  let channel: TestChannel;
+  let managerId: string;
+  const created = new Set<string>();
+  const lines: { fields: Record<string, unknown>; message: string }[] = [];
+  const logger = {
+    info: (fields: Record<string, unknown>, message: string) => lines.push({ fields, message }),
+    warn: (fields: Record<string, unknown>, message: string) => lines.push({ fields, message }),
+  } as unknown as PinoLogger;
+
+  const allowListOf = (numbers: string[]) =>
+    new ContactAllowList(
+      new SettingsService(
+        { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]) },
+        { warn: () => undefined },
+      ),
+    );
+  const outgoing = (numbers: string[]) => new OutgoingMessages(pool, allowListOf(numbers), queue);
+  const sender = (numbers: string[], pace = UNLIMITED) =>
+    new MessageSender(db, pool, [channel], allowListOf(numbers), queue, pace, logger);
+  const modes = () => new ConversationModes(pool);
+
+  /** A conversation the customer started, in `ai` mode. */
+  const conversationWith = async (phone: string) => {
+    const outcome = await new ConversationsStore(pool, allowListOf([phone])).recordInbound({
+      channel: 'whatsapp',
+      identities: [{ kind: 'phone', externalId: phone }],
+      externalId: `test-sender-${randomUUID()}`,
+      type: 'text',
+      text: 'Здравствуйте',
+      occurredAt: new Date('2026-10-09T08:00:00Z'),
+    });
+    if (outcome.outcome === 'refused') throw new Error('refused');
+    created.add(outcome.customerId);
+    return outcome.conversationId;
+  };
+  const aiReply = async (phone: string, conversationId: string) => {
+    const outcome = await outgoing([phone]).queueReply({
+      conversationId,
+      author: 'ai',
+      text: REPLY,
+    });
+    if (outcome.outcome !== 'queued') throw new Error(outcome.outcome);
+    return outcome.messageId;
+  };
+  const messageOf = async (id: string) =>
+    (await db.select().from(messages).where(eq(messages.id, id)))[0]!;
+  const modeOf = async (id: string) =>
+    (await db.select().from(conversations).where(eq(conversations.id, id)))[0]!.mode;
+  /** When the jobs of the message start, earliest first. */
+  const startsOf = async (messageId: string) =>
+    (
+      await db.execute<{ start_after: string }>(
+        sql`SELECT start_after FROM pgboss.job WHERE name = 'message.send' AND data ->> 'messageId' = ${messageId} ORDER BY start_after`,
+      )
+    ).rows.map((row) => new Date(row.start_after).getTime());
+
+  beforeAll(async () => {
+    pool = createPool(
+      loadConfig({ DATABASE_URL: inject('databaseUrl') }),
+      'amin-test',
+      () => undefined,
+    );
+    db = createDb(pool);
+    queue = new QueueService(createBoss({ pool, role: 'web' }));
+    const [manager] = await db
+      .insert(managers)
+      .values({
+        email: `sender-${randomUUID()}@example.test`,
+        name: 'Менеджер',
+        passwordHash: 'scrypt$placeholder',
+        role: 'manager',
+      })
+      .returning({ id: managers.id });
+    managerId = manager!.id;
+  });
+
+  beforeEach(() => {
+    channel = new TestChannel();
+  });
+
+  afterEach(async () => {
+    if (created.size > 0) {
+      const ids = (
+        await db
+          .select({ id: messages.id })
+          .from(messages)
+          .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+          .where(inArray(conversations.customerId, [...created]))
+      ).map((row) => row.id);
+      if (ids.length > 0) {
+        await db.execute(
+          sql`DELETE FROM pgboss.job WHERE name = 'message.send' AND data ->> 'messageId' IN ${ids}`,
+        );
+      }
+      await db.delete(conversations).where(inArray(conversations.customerId, [...created]));
+      await db.delete(customers).where(inArray(customers.id, [...created]));
+      created.clear();
+    }
+    await db.delete(channelEvents).where(like(channelEvents.sourceId, `${SOURCE_PREFIX}%`));
+  });
+
+  afterAll(async () => {
+    await db.delete(managers).where(eq(managers.id, managerId));
+    await pool.end();
+  });
+
+  it('sends a queued message once, with the channel id it stored before sending', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+
+    await sender([phone]).send(messageId, false);
+    await sender([phone]).send(messageId, false);
+
+    const message = await messageOf(messageId);
+    expect(message.status).toBe('sent');
+    expect(message.externalId).toMatch(/^3EB0[0-9A-F]{16}$/);
+    expect(channel.sent).toEqual([
+      {
+        messageId,
+        externalId: message.externalId,
+        identities: [{ kind: 'phone', externalId: phone }],
+        text: REPLY,
+      },
+    ]);
+    expect(channel.idsGiven).toBe(1);
+  });
+
+  it('sends every attempt with the same channel id', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+    channel.failures.push(new ChannelSendError('the gateway did not answer', true));
+
+    await expect(sender([phone]).send(messageId, false)).rejects.toThrow(
+      'the gateway did not answer',
+    );
+    const { externalId } = await messageOf(messageId);
+    await sender([phone]).send(messageId, false);
+
+    expect(channel.attempts.map((attempt) => attempt.externalId)).toEqual([externalId, externalId]);
+    expect(channel.idsGiven).toBe(1);
+    expect((await messageOf(messageId)).status).toBe('sent');
+  });
+
+  it('takes the echo of our own message for a repeat, not for a message from the phone', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+    const first = await aiReply(phone, conversationId);
+    await sender([phone]).send(first, false);
+    const second = await aiReply(phone, conversationId);
+    const { externalId } = await messageOf(first);
+    const [event] = await db
+      .insert(channelEvents)
+      .values({
+        channel: 'whatsapp',
+        sourceId: `${SOURCE_PREFIX}${randomUUID()}`,
+        event: 'test',
+        payload: {
+          test: {
+            kind: 'message',
+            from: 'phone',
+            phone,
+            // As WAHA gives our own message back: the chat, then the id we sent it with.
+            id: `true_${phone}@c.us_${externalId}`,
+            text: REPLY,
+            at: '2026-10-09T08:01:00Z',
+          },
+        },
+      })
+      .returning({ id: channelEvents.id });
+    const allowList = allowListOf([phone]);
+    const processor = new ChannelEventProcessor(
+      db,
+      [channel],
+      new ConversationsStore(pool, allowList),
+      new MessageChanges(db, pool, allowList),
+      queue,
+      logger,
+    );
+
+    await processor.process(event!.id);
+
+    expect(lines.at(-1)!.fields).toEqual({
+      eventId: event!.id,
+      update: 'from-phone',
+      outcome: 'duplicate',
+    });
+    expect(await modeOf(conversationId)).toBe('ai');
+    expect((await messageOf(second)).status).toBe('queued');
+    expect(
+      await db.select().from(messages).where(eq(messages.conversationId, conversationId)),
+    ).toHaveLength(3);
+  });
+
+  it('does not send an AI reply once a manager took the conversation', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+    const cancelled = await aiReply(phone, conversationId);
+    const stillQueued = await aiReply(phone, conversationId);
+    await modes().takeOver(conversationId, managerId);
+    // A reply queued before the takeover that the takeover did not see (mode changed directly).
+    await db.update(messages).set({ status: 'queued' }).where(eq(messages.id, stillQueued));
+
+    await sender([phone]).send(cancelled, false);
+    await sender([phone]).send(stillQueued, false);
+
+    expect(channel.attempts).toEqual([]);
+    expect((await messageOf(cancelled)).status).toBe('cancelled');
+    expect((await messageOf(stillQueued)).status).toBe('cancelled');
+  });
+
+  it('sends nothing to a contact the allow-list no longer has', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+
+    await sender([numberOf()]).send(messageId, false);
+
+    expect(channel.attempts).toEqual([]);
+    expect(await messageOf(messageId)).toMatchObject({
+      status: 'failed',
+      error: 'the contact is not on the allow-list',
+    });
+  });
+
+  it('fails a message the channel refused for good, and sends the job to «Ошибки» at once', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+    channel.failures.push(new ChannelSendError('the channel refused the message', false));
+
+    const failure = await sender([phone])
+      .send(messageId, false)
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(TerminalJobError);
+    expect((failure as Error).message).toBe('the channel refused the message');
+    expect(await messageOf(messageId)).toMatchObject({
+      status: 'failed',
+      error: 'the channel refused the message',
+    });
+  });
+
+  it('retries a passing failure, and fails the message on the last attempt', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+    channel.failures.push(new Error('socket hang up'), new Error('socket hang up'));
+
+    await expect(sender([phone]).send(messageId, false)).rejects.toThrow(
+      'could not send the message: Error',
+    );
+    expect((await messageOf(messageId)).status).toBe('queued');
+    await expect(sender([phone]).send(messageId, true)).rejects.toThrow(
+      'could not send the message: Error',
+    );
+
+    expect(await messageOf(messageId)).toMatchObject({
+      status: 'failed',
+      error: 'the channel did not take the message',
+    });
+  });
+
+  it('fails a message the channel gives no id for on the last attempt, and sends nothing', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+    channel.newMessageId = () => Promise.reject(new Error('the gateway did not answer'));
+
+    await expect(sender([phone]).send(messageId, false)).rejects.toThrow(
+      'could not get an id for the message: Error',
+    );
+    expect((await messageOf(messageId)).status).toBe('queued');
+    await expect(sender([phone]).send(messageId, true)).rejects.toThrow(
+      'could not get an id for the message: Error',
+    );
+
+    expect(channel.attempts).toEqual([]);
+    expect(await messageOf(messageId)).toMatchObject({
+      status: 'failed',
+      externalId: null,
+      error: 'the channel gave no id for the message',
+    });
+  });
+
+  it('records a message a manager cancelled while it was on its way as sent: the channel has it', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+    const messageId = await aiReply(phone, conversationId);
+    channel.beforeSend = async () => {
+      await modes().takeOver(conversationId, managerId);
+    };
+
+    await sender([phone]).send(messageId, false);
+
+    expect(channel.sent).toHaveLength(1);
+    expect((await messageOf(messageId)).status).toBe('sent');
+    expect(await modeOf(conversationId)).toBe('human');
+  });
+
+  it('applies a send and a takeover at once one after the other, every time', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+
+    for (let round = 0; round < 10; round += 1) {
+      const messageId = await aiReply(phone, conversationId);
+      await Promise.all([
+        sender([phone]).send(messageId, false),
+        modes().takeOver(conversationId, managerId),
+      ]);
+      const { status } = await messageOf(messageId);
+      const sent = channel.sent.some((message) => message.messageId === messageId);
+      expect(status).toBe(sent ? 'sent' : 'cancelled');
+      await modes().returnToAi(conversationId);
+    }
+  });
+
+  it('holds a message over the pace back, with a job of its own that starts when the pace allows', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+    const pace: SendPace = { ...UNLIMITED, gapMs: 60_000 };
+    const first = await aiReply(phone, conversationId);
+    await sender([phone], pace).send(first, false);
+    const second = await aiReply(phone, conversationId);
+
+    await sender([phone], pace).send(second, false);
+
+    expect(channel.sent.map((message) => message.messageId)).toEqual([first]);
+    expect((await messageOf(second)).status).toBe('queued');
+    const until = (await messageOf(first)).occurredAt.getTime() + 60_000;
+    const starts = await startsOf(second);
+    expect(starts).toHaveLength(2);
+    expect(starts[1]).toBe(until);
+    expect(lines.at(-1)).toEqual({
+      message: 'message deferred',
+      fields: { messageId: second, until: new Date(until).toISOString() },
+    });
+  });
+
+  it('dates a message by when it went out, and the conversation with it', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+    const messageId = await aiReply(phone, conversationId);
+    const before = Date.now();
+
+    await sender([phone]).send(messageId, false);
+
+    const { occurredAt } = await messageOf(messageId);
+    expect(occurredAt.getTime()).toBeGreaterThanOrEqual(before);
+    const [conversation] = await db
+      .select({ lastMessageAt: conversations.lastMessageAt })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId));
+    expect(conversation!.lastMessageAt).toEqual(occurredAt);
+  });
+
+  it('writes neither the number nor the text to the log', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+    await sender([phone]).send(messageId, false);
+
+    const written = JSON.stringify(lines);
+    expect(written).not.toContain(phone);
+    expect(written).not.toContain(REPLY);
+  });
+});
