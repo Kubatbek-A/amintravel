@@ -237,6 +237,7 @@ export const ru = {
     groups: {
       search: 'Поиск',
       business: 'Бизнес',
+      whatsapp: 'WhatsApp',
     },
     // One entry per setting of SETTINGS (@amin/contracts), by its key: `search.cacheMinutes` is
     // `items.search.cacheMinutes`. A test checks that every setting has its label and hint.
@@ -273,6 +274,12 @@ export const ru = {
           hint: 'Сколько сомов за единицу валюты поставщика. По нему считается справочная цена в сомах; у валюты без курса цены в сомах нет.',
         },
       },
+      whatsapp: {
+        allowedNumbers: {
+          label: 'Разрешённые номера',
+          hint: 'Только с этими номерами WhatsApp платформа ведёт переписку. Сообщения других чатов, групп, статусов и каналов отбрасываются при получении: не сохраняются, не попадают в очередь и остаются без ответа. Пустой список — не обрабатывается ни один чат.',
+        },
+      },
     },
     units: {
       seconds: '{{value}} с',
@@ -290,6 +297,7 @@ export const ru = {
     changedBy: '{{date}}, {{name}}',
     storedValueIgnored: 'Сохранённое значение не подходит — действует значение по умолчанию',
     noRates: 'не задан',
+    noNumbers: 'нет — ни один чат не обрабатывается',
     reset: 'Сбросить',
     edit: {
       open: 'Изменить',
@@ -300,6 +308,12 @@ export const ru = {
       ratesHint: 'Сомов за единицу валюты. Пустое поле — курса нет.',
       rateLabel: '{{currency}}',
       rateInvalid: 'Число от {{min}} до {{max}}, не больше {{digits}} знаков после запятой',
+      phonesLabel: 'Номера, по одному в строке',
+      phonesHint:
+        'В международном формате, с кодом страны: +996 555 123 456. Пробелы, скобки и дефисы можно оставить; повтор номера убирается. Пустое поле — ни одного номера.',
+      phonesInvalid:
+        'Строка {{line}}: «{{text}}» — не номер в международном формате (+996 555 123 456)',
+      phonesTooMany: 'Не больше {{max}} номеров',
     },
     history: {
       title: 'Журнал изменений',

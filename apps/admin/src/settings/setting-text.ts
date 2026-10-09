@@ -1,6 +1,8 @@
 import {
+  formatPhoneNumber,
   isSettingKey,
   KGS_RATE_FRACTION_DIGITS,
+  normalizePhoneNumber,
   type SettingGroup,
   type SettingInput,
   type SettingKey,
@@ -35,7 +37,8 @@ export function settingHint(key: SettingKey, t: TFunction): string {
 
 /**
  * A value as the section shows it: a number with its unit, the som rates of the currencies that
- * have one. A value of another shape (stored by an older release) is shown as it is.
+ * have one, the phone numbers with their plus sign. A value of another shape (stored by an older
+ * release) is shown as it is.
  */
 export function formatSettingValue(input: SettingInput, value: unknown, t: TFunction): string {
   if (input.kind === 'integer' && typeof value === 'number') {
@@ -51,6 +54,13 @@ export function formatSettingValue(input: SettingInput, value: unknown, t: TFunc
       return parts.length === 0 ? t('settings.noRates') : parts.join(' · ');
     }
   }
+  if (
+    input.kind === 'phones' &&
+    Array.isArray(value) &&
+    value.every((item) => typeof item === 'string')
+  ) {
+    return value.length === 0 ? t('settings.noNumbers') : value.map(formatPhoneNumber).join(', ');
+  }
   return JSON.stringify(value);
 }
 
@@ -62,4 +72,23 @@ export function formatHistoryValue(key: string, value: unknown, t: TFunction): s
   if (value === null) return t('settings.history.default');
   if (!isSettingKey(key)) return JSON.stringify(value);
   return formatSettingValue(settingDefinition(key).input, value, t);
+}
+
+/**
+ * The numbers of a list typed one per line, in the stored form, each once, in the order typed;
+ * empty lines are skipped. The first line that is not a number is returned instead, with its
+ * number from 1, for the message.
+ */
+export function readPhoneLines(
+  text: string,
+): { numbers: string[] } | { line: number; text: string } {
+  const numbers: string[] = [];
+  const lines = text.split('\n');
+  for (const [index, line] of lines.entries()) {
+    if (line.trim() === '') continue;
+    const number = normalizePhoneNumber(line);
+    if (number === undefined) return { line: index + 1, text: line.trim() };
+    if (!numbers.includes(number)) numbers.push(number);
+  }
+  return { numbers };
 }
