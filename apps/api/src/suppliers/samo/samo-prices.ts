@@ -13,11 +13,11 @@ import {
 
 /*
  * `SearchTour_PRICES`: its parameters, its answer and how a price becomes an offer of the common
- * model (`docs/discovery/06-samo-api-reference.md`, section 3). The documentation has no JSON
- * example of this method: the answer is read in the form its XML example takes by the rule of the
- * other methods (`{"SearchTour_PRICES":{"prices":[{…}]}}`, values as strings), which the fragment of
- * release 2025.11 confirms (`prices` next to `part`, `surcharge`, `freights`); a plain list of
- * prices is read too. Part 7 checks the form on the live APIs (reference, section 7, question 7).
+ * model (`docs/discovery/06-samo-api-reference.md`, section 3). The answer is the form the live API
+ * of Kompas sends (`apps/api/test/fixtures/samo/kompas/SearchTour_PRICES.json`):
+ * `{"SearchTour_PRICES":{"prices":[{…}],"pager":{"current":1,"total":6},"part":…,"searchKey":…}}`,
+ * a hundred prices a page; ids, keys and nights as numbers, prices as strings. A plain list of
+ * prices is read too.
  */
 
 /**
@@ -29,8 +29,10 @@ export const SAMO_SEARCH_GROUPING = 32;
 /**
  * `PARTITION_PRICE` of a recheck: the cheapest price of each combination of hotel (32), meal
  * (16), tour (8), placement (4), room (2) and program type (1), so the offer of the search is the
- * cheapest of its own group and comes back among the others. The documentation says a sum of
- * codes groups by each of them; part 7 checks it (reference, section 7, question 10).
+ * cheapest of its own group and comes back among the others. A sum of codes groups by each of
+ * them: at Kompas the narrowed request answers a row per variant of the hotel (4 or 8 rows where
+ * 32 alone gives one), and the offer of the search is among them (reference, section 7, question
+ * 10).
  */
 export const SAMO_RECHECK_GROUPING = 63;
 
@@ -60,6 +62,14 @@ export const SAMO_PRICE_FLAGS = {
 export const SAMO_MAX_PRICE = 9_999_999_999;
 export const SAMO_MAX_NIGHTS = 366;
 
+/**
+ * The longest offer id read. The live ids of Kompas are 270 characters (`0x` and hex): SAMO
+ * encodes the offer's keys into it, so another installation with more keys may send a longer one;
+ * a thousand leaves room for that and still stops a runaway value (the id is stored with every
+ * offer and sent back by no request).
+ */
+export const SAMO_MAX_OFFER_ID_LENGTH = 1_000;
+
 /** A SAMO id: a non-negative integer, as a number or a string of digits; kept as text. */
 const samoId = z.union([z.int().nonnegative(), z.string().regex(/^\d+$/)]).transform(String);
 
@@ -84,7 +94,7 @@ const stopFlag = samoOptionalBoolean.catch(true);
  * field, of any form, is optional; fields not listed here are let through unread.
  */
 export const PriceSchema = z.object({
-  id: z.string().trim().min(1).max(200),
+  id: z.string().trim().min(1).max(SAMO_MAX_OFFER_ID_LENGTH),
   checkIn: samoDate,
   nights: samoInteger.pipe(z.int().min(1).max(SAMO_MAX_NIGHTS)),
   townKey: samoId,
@@ -116,13 +126,45 @@ export const PriceSchema = z.object({
 export type SamoPrice = z.output<typeof PriceSchema>;
 
 /**
- * The answer: `{prices: [...]}` (the derived form; `prices` empty, `""` or absent is no prices)
- * or a plain list. Each price is checked on its own (`PriceSchema`): an unreadable one is left
- * out and counted.
+ * `pager` of an answer: page `current` of `total` (`total` 0 with an error, 1 or more otherwise). A
+ * malformed one is not said: the prices are what matters.
  */
-export const PricesAnswerSchema = z
-  .union([samoList(z.unknown()), z.looseObject({ prices: samoOptional(samoList(z.unknown())) })])
-  .transform((answer) => (Array.isArray(answer) ? answer : (answer.prices ?? [])));
+/** The most pages a pager may claim; a larger number is not believed, and the pager is dropped. */
+export const SAMO_MAX_PAGES = 100_000;
+
+const PagerSchema = z
+  .object({
+    current: samoInteger.pipe(z.int().min(0)),
+    total: samoInteger.pipe(z.int().min(0).max(SAMO_MAX_PAGES)),
+  })
+  .optional()
+  .catch(undefined);
+
+/** A page of prices as the answer gives it, and which page of how many it is, when it says. */
+export interface SamoPricesPage {
+  prices: unknown[];
+  pages?: { current: number; total: number };
+}
+
+/**
+ * The answer: `{prices: [...], pager: {current, total}}` (`prices` empty, `""` or absent is no
+ * prices — the page after the last one comes as `{"prices":[],"searchKey":""}`) or a plain list.
+ * Each price is checked on its own (`PriceSchema`): an unreadable one is left out and counted.
+ */
+export const PricesPageSchema = z
+  .union([
+    samoList(z.unknown()),
+    z.looseObject({ prices: samoOptional(samoList(z.unknown())), pager: PagerSchema }),
+  ])
+  .transform((answer): SamoPricesPage => {
+    if (Array.isArray(answer)) return { prices: answer };
+    const page: SamoPricesPage = { prices: answer.prices ?? [] };
+    if (answer.pager) page.pages = answer.pager;
+    return page;
+  });
+
+/** The prices of an answer (PricesPageSchema), without the pages. */
+export const PricesAnswerSchema = PricesPageSchema.transform((page) => page.prices);
 
 /** SAMO's code of places (`Y`, `F`, `R`, `N`) in the common model; anything else is unknown. */
 export function availabilityOf(code: unknown): OfferAvailability {
@@ -141,12 +183,13 @@ export function availabilityOf(code: unknown): OfferAvailability {
 }
 
 /**
- * `hotelAvailability`: a code per quarter of the stay (`YYFR`). Rooms run out in any quarter —
- * `no`; otherwise the least certain quarter tells: on request, then few, then yes. A character
- * that is not a code, or nothing at all, makes it `unknown` (unless a quarter says `N`).
+ * `hotelAvailability`: a code per quarter of the stay (`YYFR`). A space is a quarter the supplier
+ * says nothing of (the live answers of Kompas have `   R`). Rooms run out in any quarter — `no`;
+ * otherwise the least certain quarter tells: on request, then few, then yes. A character that is
+ * not a code, or no code at all, makes it `unknown` (unless a quarter says `N`).
  */
 export function hotelAvailabilityOf(codes: string | undefined): OfferAvailability {
-  const quarters = [...(codes ?? '')].map(availabilityOf);
+  const quarters = [...(codes ?? '')].filter((code) => code.trim() !== '').map(availabilityOf);
   if (quarters.includes('no')) return 'no';
   if (quarters.length === 0 || quarters.includes('unknown')) return 'unknown';
   if (quarters.includes('request')) return 'request';
@@ -227,8 +270,8 @@ export function toSupplierOffer(price: SamoPrice, context: SamoPriceContext): Su
   if (price.checkOut !== undefined) details['checkOut'] = price.checkOut;
   if (price.hotelAvailability) details['hotelAvailability'] = price.hotelAvailability;
   if (price.spo) details['specialOffer'] = price.spo;
-  // `bron` (can be booked) is kept, not acted on: what an operator's "no" means for a price the
-  // search shows is for part 7 to see on the live answers.
+  // `bron` (can be booked) is kept, not acted on: every price of the live answers of Kompas has
+  // `true`, so what an operator's "no" would mean for a price the search shows is still unseen.
   if (price.bron !== undefined) details['bookable'] = price.bron;
   const offer: SupplierOffer = {
     externalId: price.id,
@@ -321,10 +364,14 @@ export function recheckParams(request: SamoOfferRequest): Record<string, string 
 
 /**
  * The offer of a recheck among the prices of its answer: by the supplier's id; when the id is not
- * there (whether SAMO keeps an id between two requests is not documented — reference, section 7,
- * question 13), the cheapest price whose hotel, date, nights and keys (room, meal, placement, tour,
- * program type) are the same; a key the original lacks is not a wildcard — the price must lack it
- * too, or a recheck could answer for another room or meal of the hotel.
+ * there — at Kompas the id of the same offer differs from one request to the next in two hex
+ * digits, so it is usually not (reference, section 7, question 13) — the cheapest price whose
+ * hotel, date, nights and keys (room, meal, placement, tour, program type) are the same; a key the
+ * original lacks is not a wildcard — the price must lack it too, or a recheck could answer for
+ * another room or meal of the hotel. The flight and the special offer (`spoKey`) are not keys: at
+ * Kompas the airline is part of the tour and the fare rule of the program, so `PARTITION_PRICE=63`
+ * gives one row per meal; were an installation to split a variant further, the cheapest match is
+ * taken — a recheck may then say `changed` or find a lower price, never `same` for a dearer offer.
  */
 export function findRechecked(
   offers: readonly SupplierOffer[],

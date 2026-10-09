@@ -1,0 +1,48 @@
+{
+  "SearchTour_TOWNFROMS": [
+    {
+      "id": 538,
+      "name": "Вена",
+      "nameAlt": "VIENNA",
+      "stateFromKey": 51,
+      "stateFromName": "Австрия",
+      "stateFromNameAlt": "Austria",
+      "packet_type": 0,
+      "selected": 0,
+      "default": 0
+    },
+    {
+      "id": 1512,
+      "name": "Гянджа",
+      "nameAlt": "Гянджа",
+      "stateFromKey": 61,
+      "stateFromName": "Азербайджан",
+      "stateFromNameAlt": "Azerbaijan",
+      "packet_type": 0,
+      "selected": 0,
+      "default": 0
+    },
+    {
+      "id": 912,
+      "name": "Бишкек",
+      "nameAlt": "BISHKEK",
+      "stateFromKey": 8,
+      "stateFromName": "Кыргызстан",
+      "stateFromNameAlt": "Kyrgyzstan",
+      "packet_type": 0,
+      "selected": 0,
+      "default": 0
+    },
+    {
+      "id": 2116,
+      "name": "Ош",
+      "nameAlt": "Osh",
+      "stateFromKey": 8,
+      "stateFromName": "Кыргызстан",
+      "stateFromNameAlt": "Kyrgyzstan",
+      "packet_type": 0,
+      "selected": 0,
+      "default": 0
+    }
+  ]
+}

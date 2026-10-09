@@ -1,0 +1,40 @@
+{
+  "SearchTour_MEALS": [
+    {
+      "id": 10001,
+      "name": "AI",
+      "nameAlt": "AI",
+      "selected": 0
+    },
+    {
+      "id": 10003,
+      "name": "BB",
+      "nameAlt": "BB",
+      "selected": 0
+    },
+    {
+      "id": 10014,
+      "name": "FB",
+      "nameAlt": "FB",
+      "selected": 0
+    },
+    {
+      "id": 10002,
+      "name": "HB",
+      "nameAlt": "HB",
+      "selected": 0
+    },
+    {
+      "id": 10004,
+      "name": "ROOM ONLY",
+      "nameAlt": "ROOM ONLY",
+      "selected": 0
+    },
+    {
+      "id": 10009,
+      "name": "UAI",
+      "nameAlt": "UAI",
+      "selected": 0
+    }
+  ]
+}

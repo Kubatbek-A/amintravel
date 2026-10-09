@@ -1,0 +1,31 @@
+{
+  "SearchTour_STATES": [
+    {
+      "id": 61,
+      "name": "Азербайджан",
+      "nameAlt": "Azerbaijan",
+      "selected": 0,
+      "stateISO": "031",
+      "stateISO3": "AZE",
+      "restrict": ""
+    },
+    {
+      "id": 23,
+      "name": "ОАЭ",
+      "nameAlt": "UAE",
+      "selected": 0,
+      "stateISO": "784",
+      "stateISO3": "ARE",
+      "restrict": ""
+    },
+    {
+      "id": 17,
+      "name": "Турция",
+      "nameAlt": "Turkey",
+      "selected": 0,
+      "stateISO": "792",
+      "stateISO3": "TUR",
+      "restrict": ""
+    }
+  ]
+}

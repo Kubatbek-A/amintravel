@@ -1,0 +1,13 @@
+{
+  "SearchTour_PRICES": {
+    "prices": [],
+    "searchKey": "",
+    "part": "1",
+    "error": 101,
+    "errorParam": 31,
+    "pager": {
+      "current": 1,
+      "total": 0
+    }
+  }
+}

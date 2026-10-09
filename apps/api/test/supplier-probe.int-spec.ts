@@ -1,0 +1,187 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { Secret } from '../src/config/secret.js';
+import { probeSupplier } from '../src/suppliers/supplier-probe.js';
+import { FakeSamoServer, KOMPAS_FIXTURES_DIR } from './support/fake-samo-server.js';
+
+// Letters and digits only, like a real token: a valid field name, so a key that echoes it is caught
+// by the secret check, not by the shape of field names.
+const TOKEN = 'fakeSamoTokenProbe0123456789abcdef';
+const ARGS = { checkIn: { from: '2026-10-15', to: '2026-10-21' }, nights: 7 };
+
+describe('probeSupplier', () => {
+  let fake: FakeSamoServer;
+  const credentials = (token = TOKEN) => ({ baseUrl: fake.baseUrl, token: new Secret(token) });
+
+  beforeAll(async () => {
+    fake = await FakeSamoServer.start(TOKEN, { fixturesDir: KOMPAS_FIXTURES_DIR });
+  });
+
+  afterEach(() => {
+    fake.reset();
+  });
+
+  afterAll(async () => {
+    await fake.close();
+  });
+
+  it('runs every read method once and reports what came and what the adapter made of it', async () => {
+    const report = await probeSupplier('supplier1', credentials(), { ...ARGS, countryId: '23' });
+
+    expect(report).toMatchObject({
+      supplier: 'supplier1',
+      ok: true,
+      // Bishkek, found by its name; the country as asked.
+      departureId: '912',
+      countryId: '23',
+      search: { checkIn: ARGS.checkIn, nights: 7, adults: 2 },
+    });
+    expect(report.steps.map(({ step, outcome }) => [step, outcome])).toEqual([
+      ['departures', 'ok'],
+      ['countries', 'ok'],
+      ['resorts', 'ok'],
+      ['meals', 'ok'],
+      ['hotels', 'ok'],
+      ['search', 'ok'],
+      ['search page 2', 'ok'],
+      ['recheck', 'ok'],
+    ]);
+    expect(report.steps.find((one) => one.step === 'hotels')).toMatchObject({
+      count: 4,
+      skipped: 0,
+      problems: [],
+    });
+    expect(report.steps.find((one) => one.step === 'search')).toMatchObject({
+      count: 3,
+      sellable: 3,
+      pages: { current: 1, total: 6 },
+    });
+    expect(report.steps.find((one) => one.step === 'recheck')).toMatchObject({ status: 'same' });
+    expect(report.requests.map(({ action, outcome, rows }) => [action, outcome, rows])).toEqual([
+      ['SearchTour_TOWNFROMS', 'ok', 4],
+      ['SearchTour_STATES', 'ok', 3],
+      ['SearchTour_TOWNS', 'ok', 4],
+      ['SearchTour_MEALS', 'ok', 6],
+      ['SearchTour_HOTELS', 'ok', 4],
+      ['SearchTour_CURRENCIES', 'ok', 3],
+      ['SearchTour_PRICES', 'ok', 3],
+      ['SearchTour_PRICES', 'ok', 3],
+      ['SearchTour_PRICES', 'ok', 3],
+    ]);
+    expect(fake.requests).toHaveLength(9);
+  });
+
+  it('tells the form of an answer: field names and the types of their values, never the values', async () => {
+    const report = await probeSupplier('supplier1', credentials(), { ...ARGS, countryId: '23' });
+
+    const [towns] = report.requests;
+    expect(towns!.fields).toEqual({
+      default: 'number',
+      id: 'number',
+      name: 'string',
+      nameAlt: 'string',
+      packet_type: 'number',
+      selected: 'number',
+      stateFromKey: 'number',
+      stateFromName: 'string',
+      stateFromNameAlt: 'string',
+    });
+    const prices = report.requests.find((one) => one.action === 'SearchTour_PRICES')!;
+    expect(prices).toMatchObject({
+      pages: { current: 1, total: 6 },
+      top: {
+        freights: 'object',
+        pager: 'object',
+        part: 'string',
+        searchKey: 'empty',
+        surcharge: 'empty',
+      },
+    });
+    expect(prices.fields).toMatchObject({
+      id: 'string',
+      price: 'string',
+      hotelKey: 'number',
+      bron: 'boolean',
+      stopSale: 'empty',
+      externalCancelDate: 'null',
+      attributes: 'array',
+    });
+    const text = JSON.stringify(report);
+    expect(text).not.toContain('Бишкек');
+    expect(text).not.toContain('Red Castle');
+    expect(text).not.toContain('1524.2');
+  });
+
+  it('never tells the token or the address, whatever the supplier sends back', async () => {
+    fake.reply('SearchTour_TOWNS', {
+      status: 500,
+      json: {
+        SearchTour_TOWNS: {
+          error: 77,
+          message: `failed for ${TOKEN} at ${fake.baseUrl} (host 127.0.0.1)`,
+        },
+      },
+    });
+    // The token as a key of a row, in any case, and inside a key beside the prices.
+    fake.reply('SearchTour_MEALS', {
+      json: {
+        SearchTour_MEALS: [
+          { id: 1, name: TOKEN, [TOKEN]: fake.baseUrl, [`x_${TOKEN.toUpperCase()}`]: 1 },
+        ],
+      },
+    });
+    fake.reply('SearchTour_PRICES', {
+      json: {
+        SearchTour_PRICES: { prices: [], [`t_${TOKEN}`]: '', pager: { current: 1, total: 1 } },
+      },
+    });
+
+    const report = await probeSupplier('supplier1', credentials(), { ...ARGS, countryId: '23' });
+
+    expect(report.steps.find((one) => one.step === 'resorts')).toMatchObject({
+      outcome: 'unknown',
+      error: { name: 'SupplierError', samoCode: 77, httpStatus: 500 },
+    });
+    expect(report.ok).toBe(false);
+    const meals = report.requests.find((one) => one.action === 'SearchTour_MEALS')!;
+    expect(meals).toMatchObject({ fields: { id: 'number', name: 'string' }, otherFields: 2 });
+    const prices = report.requests.find((one) => one.action === 'SearchTour_PRICES')!;
+    expect(prices).toMatchObject({ top: { pager: 'object' }, otherFields: 1 });
+    const text = JSON.stringify(report);
+    expect(text.toLowerCase()).not.toContain(TOKEN.toLowerCase());
+    expect(text).not.toContain(fake.baseUrl);
+    expect(text).not.toContain(new URL(fake.baseUrl).host);
+    expect(text).not.toContain('127.0.0.1');
+    expect(text).toContain('[redacted]');
+  });
+
+  it('stops at the departure cities when the supplier refuses the token', async () => {
+    const report = await probeSupplier('supplier1', credentials('fake-wrong-token'), ARGS);
+
+    expect(report.ok).toBe(false);
+    expect(report.steps[0]).toMatchObject({
+      step: 'departures',
+      outcome: 'auth',
+      error: { httpStatus: 403, detail: 'apiKey provided, but invalid' },
+    });
+    expect(report.steps.slice(1).every((one) => one.outcome === 'skipped')).toBe(true);
+    expect(report.requests).toHaveLength(1);
+    expect(report).not.toHaveProperty('departureId');
+  });
+
+  it('takes nothing found as no failure', async () => {
+    fake.reply('SearchTour_PRICES', {
+      json: { SearchTour_PRICES: { error: 2, message: 'no prices' } },
+    });
+
+    const report = await probeSupplier('supplier1', credentials(), { ...ARGS, countryId: '23' });
+
+    expect(report.ok).toBe(true);
+    expect(
+      report.steps.slice(-3).map(({ step, outcome, count }) => [step, outcome, count]),
+    ).toEqual([
+      ['search', 'ok', 0],
+      ['search page 2', 'skipped', undefined],
+      ['recheck', 'skipped', undefined],
+    ]);
+  });
+});

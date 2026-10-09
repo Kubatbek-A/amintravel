@@ -271,6 +271,34 @@ describe('SamoAdapter: search and recheck', () => {
   });
 
   it.each([
+    [
+      'its alias',
+      [
+        { id: 1, alias: 'KZT', currencyISO: 'KZT', selected: 1 },
+        { id: 2, alias: 'USD', currencyISO: 'USD', selected: 0 },
+      ],
+      '2',
+    ],
+    [
+      'its ISO code alone, in any case',
+      [
+        { id: '3', currencyISO: 'EUR', selected: '1' },
+        { id: '5', currencyISO: 'usd', selected: '' },
+      ],
+      '5',
+    ],
+  ])(
+    'asks in US dollars when the direction lists them by %s, whatever its form selects',
+    async (_case, currencies, id) => {
+      fake.reply('SearchTour_CURRENCIES', { json: { SearchTour_CURRENCIES: currencies } });
+
+      await adapter.searchOffers(QUERY, 1);
+
+      expect(fake.requests[1]!.params['CURRENCY']).toBe(id);
+    },
+  );
+
+  it.each([
     ['an empty list', { json: { SearchTour_CURRENCIES: [] } }],
     ['no results', { samoError: 2 }],
   ])(

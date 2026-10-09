@@ -33,5 +33,5 @@ COPY --from=build /out ./
 COPY --from=build /src/apps/admin/dist /app/admin
 USER node
 EXPOSE 3000
-# web; the other roles override the command: node dist/worker.js | dist/migrate.js | dist/create-admin.js
+# web; the other roles override the command: node dist/worker.js | dist/migrate.js | dist/create-admin.js | dist/supplier-probe.js
 CMD ["node", "dist/main.js"]

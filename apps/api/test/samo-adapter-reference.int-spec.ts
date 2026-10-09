@@ -76,14 +76,14 @@ describe('SamoAdapter directories of a departure city and a country', () => {
     expect(methodParams(fake.requests[0]!.params)).toEqual({ TOWNFROMINC: '2', STATEINC: '6' });
   });
 
-  it('lists the meal groups of a country from SearchTour_MEALS', async () => {
+  it('lists the meal groups of a country from SearchTour_MEALS, one name when both are the same', async () => {
     const meals = await adapter.listMeals('2', '6');
 
     expect(meals.items).toEqual([
-      { externalId: '126', name: 'AI', latinName: 'AI' },
-      { externalId: '2', name: 'BB', latinName: 'BB' },
-      { externalId: '3', name: 'FB', latinName: 'FB' },
-      { externalId: '124', name: 'HB', latinName: 'HB' },
+      { externalId: '126', name: 'AI' },
+      { externalId: '2', name: 'BB' },
+      { externalId: '3', name: 'FB' },
+      { externalId: '124', name: 'HB' },
     ]);
     expect(fake.requests[0]).toMatchObject({ action: 'SearchTour_MEALS' });
     expect(methodParams(fake.requests[0]!.params)).toEqual({ TOWNFROMINC: '2', STATEINC: '6' });
@@ -99,7 +99,6 @@ describe('SamoAdapter directories of a departure city and a country', () => {
         countryExternalId: '6',
         resortExternalId: '4302',
         name: 'Adora Golf Resort',
-        latinName: 'Adora Golf Resort',
         stars: '*****',
         starKey: '5',
         starGroupKeys: ['484'],
@@ -111,7 +110,6 @@ describe('SamoAdapter directories of a departure city and a country', () => {
         countryExternalId: '6',
         resortExternalId: '5',
         name: "C'Rystal Admiral Resort (A) Super Mega Club Beach Extra Hotel",
-        latinName: "C'Rystal Admiral Resort (A) Super Mega Club Beach Extra Hotel",
         stars: 'HV-1',
         starKey: '6',
         starGroupKeys: ['14'],
@@ -121,7 +119,6 @@ describe('SamoAdapter directories of a departure city and a country', () => {
         countryExternalId: '6',
         resortExternalId: '6',
         name: 'La Perla Beldibi (Kem)',
-        latinName: 'La Perla Beldibi (Kem)',
         stars: '****',
         starKey: '4',
         starGroupKeys: ['4'],
@@ -131,7 +128,6 @@ describe('SamoAdapter directories of a departure city and a country', () => {
         countryExternalId: '6',
         resortExternalId: '5',
         name: 'Lara World (Ant)',
-        latinName: 'Lara World (Ant)',
         stars: '****',
         starKey: '4',
         starGroupKeys: ['4'],
