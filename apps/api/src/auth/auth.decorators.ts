@@ -4,11 +4,19 @@ import type { FastifyRequest } from 'fastify';
 import type { AuthContext } from './auth-context.js';
 
 export const IS_PUBLIC = 'auth:public';
+export const ANY_ORIGIN = 'auth:anyOrigin';
 export const ALLOW_PASSWORD_CHANGE_REQUIRED = 'auth:allowPasswordChangeRequired';
 export const REQUIRED_ROLES = 'auth:roles';
 
 /** The route needs no session: health checks, sign-in. */
 export const Public = (): MethodDecorator & ClassDecorator => SetMetadata(IS_PUBLIC, true);
+
+/**
+ * The route takes state-changing requests from any origin (SameOriginGuard lets them through): a
+ * webhook, which a server sends and its signature protects. Never for a route a browser calls
+ * with the manager's cookie.
+ */
+export const AnyOrigin = (): MethodDecorator & ClassDecorator => SetMetadata(ANY_ORIGIN, true);
 
 /**
  * The route stays reachable while the manager still has to replace an issued password:

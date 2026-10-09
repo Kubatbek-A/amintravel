@@ -103,6 +103,64 @@ export const catalogSyncQueue = defineQueue<CatalogSyncJob>(CATALOG_SYNC_QUEUE, 
 /** The daily job carries no data; it only enqueues, so the defaults fit it. */
 export const catalogSyncAllQueue = defineQueue<Record<string, never>>(CATALOG_SYNC_ALL_QUEUE, {});
 
+/** Reads one stored channel event (`channel_events`) into the conversations (stage 3, part 2). */
+export const WEBHOOK_PROCESS_QUEUE = 'webhook.process';
+/** Sends one outgoing message through its channel. */
+export const MESSAGE_SEND_QUEUE = 'message.send';
+/** Copies the file of one attachment from the channel to our storage. */
+export const MEDIA_FETCH_QUEUE = 'media.fetch';
+
+/**
+ * The data of the channel jobs: ids of our rows only. A job's data is stored by pg-boss and its keys
+ * and ids are shown in «Ошибки» (stage 2, part 6): never a number, a chat, an id of the channel or
+ * a text.
+ */
+export interface WebhookProcessJob {
+  /** `channel_events.id`. */
+  eventId: string;
+}
+export interface MessageSendJob {
+  /** `messages.id` of an outgoing message. */
+  messageId: string;
+}
+export interface MediaFetchJob {
+  /** `attachments.id`. */
+  attachmentId: string;
+  /** `channel_events.id` of the event that brought the file: where the channel said it is. */
+  eventId: string;
+}
+
+/**
+ * An event is read once the web role stored it, a minute at most per attempt (no call outside the
+ * database). Three retries, 5–10, 10–20 and 20–40 s apart (the defaults): an event whose message
+ * is in a transaction of another event waits it out; one that keeps failing goes to «Ошибки».
+ */
+export const webhookProcessQueue = defineQueue<WebhookProcessJob>(WEBHOOK_PROCESS_QUEUE, {
+  expireInSeconds: 60,
+});
+
+/**
+ * Up to five retries (spec, section 8), 10–20 s to 160–320 s apart, then the message is `failed`
+ * and the job is in «Ошибки». A minute at most per attempt: the call to the channel has its own,
+ * shorter timeout. Several jobs of one message are harmless (a deferral and a retry of its job):
+ * only the one that finds the message still `queued` sends it.
+ */
+export const messageSendQueue = defineQueue<MessageSendJob>(MESSAGE_SEND_QUEUE, {
+  retryLimit: 5,
+  retryDelay: 10,
+  expireInSeconds: 60,
+});
+
+/**
+ * One job per attachment at a time (the attachment's id is the `singletonKey`): a repeated event
+ * does not fetch a file twice at once. The channel keeps a file for minutes only, so the retries
+ * are the defaults' — 5 s to 40 s apart.
+ */
+export const mediaFetchQueue = defineQueue<MediaFetchJob>(MEDIA_FETCH_QUEUE, {
+  policy: 'exclusive',
+  expireInSeconds: 60,
+});
+
 /**
  * Every queue the application uses, created by the migration step (`dist/migrate.js`) so that
  * neither role depends on the other having started first. A new queue is added here and nowhere
@@ -118,6 +176,9 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   cleanupQueue,
   catalogSyncQueue,
   catalogSyncAllQueue,
+  webhookProcessQueue,
+  messageSendQueue,
+  mediaFetchQueue,
 ];
 
 export interface ScheduleDefinition {
