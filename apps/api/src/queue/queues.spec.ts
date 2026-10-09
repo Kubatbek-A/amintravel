@@ -9,8 +9,14 @@ import {
   CLEANUP_QUEUE,
   DEAD_LETTER_QUEUE,
   defineQueue,
+  MEDIA_FETCH_QUEUE,
+  mediaFetchQueue,
+  MESSAGE_SEND_QUEUE,
+  messageSendQueue,
   QUEUE_DEFAULTS,
   queueByName,
+  WEBHOOK_PROCESS_QUEUE,
+  webhookProcessQueue,
 } from './queues.js';
 
 describe('queue registry', () => {
@@ -22,6 +28,9 @@ describe('queue registry', () => {
     expect(names).toContain(CLEANUP_QUEUE);
     expect(names).toContain(CATALOG_SYNC_QUEUE);
     expect(names).toContain(CATALOG_SYNC_ALL_QUEUE);
+    expect(names).toContain(WEBHOOK_PROCESS_QUEUE);
+    expect(names).toContain(MESSAGE_SEND_QUEUE);
+    expect(names).toContain(MEDIA_FETCH_QUEUE);
     for (const queue of APP_QUEUES) {
       if (queue.name === DEAD_LETTER_QUEUE) expect(queue.options.deadLetter).toBeUndefined();
       else expect(queue.options.deadLetter).toBe(DEAD_LETTER_QUEUE);
@@ -67,5 +76,26 @@ describe('queue registry', () => {
       cron: CATALOG_SYNC_CRON,
     });
     expect(CATALOG_SYNC_CRON).toBe('0 22 * * *');
+  });
+
+  it('reads a channel event within a minute, retrying with the defaults', () => {
+    expect(webhookProcessQueue.options).toEqual({ ...QUEUE_DEFAULTS, expireInSeconds: 60 });
+  });
+
+  it('sends a message with up to five retries, the longest about five minutes apart', () => {
+    expect(messageSendQueue.options).toEqual({
+      ...QUEUE_DEFAULTS,
+      retryLimit: 5,
+      retryDelay: 10,
+      expireInSeconds: 60,
+    });
+  });
+
+  it('fetches the file of an attachment once at a time', () => {
+    expect(mediaFetchQueue.options).toEqual({
+      ...QUEUE_DEFAULTS,
+      policy: 'exclusive',
+      expireInSeconds: 60,
+    });
   });
 });

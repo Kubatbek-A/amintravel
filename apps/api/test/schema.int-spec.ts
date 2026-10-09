@@ -155,7 +155,9 @@ describe('schema constraints', () => {
       'managers_pkey',
       'messages_channel_external_id_key',
       'messages_conversation_id_occurred_at_idx',
+      'messages_out_status_occurred_at_idx',
       'messages_pkey',
+      'messages_queued_conversation_id_idx',
       'offers_pkey',
       'offers_search_id_rank_key',
       'searches_created_at_idx',
@@ -186,6 +188,28 @@ describe('schema constraints', () => {
       'suppliers_code_key',
       'suppliers_env_index_key',
       'suppliers_pkey',
+    ]);
+  });
+
+  it('keeps the indexes of sending to the rows they serve: outgoing, and still queued', async () => {
+    const indexes = await db.execute<{ indexname: string; indexdef: string }>(
+      sql`SELECT indexname, indexdef FROM pg_indexes
+        WHERE schemaname = 'public'
+          AND indexname IN ('messages_out_status_occurred_at_idx', 'messages_queued_conversation_id_idx')
+        ORDER BY indexname`,
+    );
+
+    expect(indexes.rows).toEqual([
+      {
+        indexname: 'messages_out_status_occurred_at_idx',
+        indexdef:
+          "CREATE INDEX messages_out_status_occurred_at_idx ON public.messages USING btree (status, occurred_at) WHERE (direction = 'out'::text)",
+      },
+      {
+        indexname: 'messages_queued_conversation_id_idx',
+        indexdef:
+          "CREATE INDEX messages_queued_conversation_id_idx ON public.messages USING btree (conversation_id) WHERE (status = 'queued'::text)",
+      },
     ]);
   });
 

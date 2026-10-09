@@ -1,0 +1,98 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { and, eq, sql } from 'drizzle-orm';
+import type pg from 'pg';
+import { ContactAllowList } from '../conversations/contact-allow-list.js';
+import { cancelQueuedAiReplies } from '../conversations/conversation-modes.js';
+import { withoutCustomerData } from '../conversations/data-error.js';
+import { type Tx, withTransaction } from '../db/client.js';
+import { DATABASE_POOL } from '../db/database.module.js';
+import { conversations, customerIdentities, messages } from '../db/schema.js';
+import { QueueService } from '../queue/queue.module.js';
+import { messageSendQueue } from '../queue/queues.js';
+
+/** A reply to put in the queue: the AI's (stage 4) or a manager's from the panel (part 6). */
+export type OutgoingReply =
+  | { conversationId: string; author: 'ai'; text: string }
+  | { conversationId: string; author: 'manager'; managerId: string; text: string };
+
+/**
+ * What became of a reply: `queued` — the message and its `message.send` job are stored;
+ * `missing` — no such conversation; `refused` — its contact is not on the allow-list; `not-ai` — an
+ * AI reply to a conversation a manager answers. Nothing is written but for `queued`.
+ */
+export type QueueOutcome =
+  { outcome: 'queued'; messageId: string } | { outcome: 'missing' | 'refused' | 'not-ai' };
+
+/**
+ * Puts outgoing messages in the queue (spec, section 8 «Общее»: `queued` → `message.send` → the
+ * channel → `sent`): the message and its job in one short transaction, under the lock of the
+ * conversation's row. Only to a contact the allow-list has, and only as an answer — the system
+ * never writes first (spec, section 8): a conversation exists only once the customer wrote.
+ *
+ * A manager's reply hands the conversation to the manager and cancels the AI's replies not sent
+ * yet (spec, section 11); an AI reply to a conversation in `human` is refused.
+ */
+@Injectable()
+export class OutgoingMessages {
+  constructor(
+    @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
+    private readonly allowList: ContactAllowList,
+    private readonly queue: QueueService,
+  ) {}
+
+  async queueReply(reply: OutgoingReply): Promise<QueueOutcome> {
+    return withoutCustomerData('queue a message', () =>
+      withTransaction(this.pool, async (tx) => {
+        const [conversation] = await tx
+          .select({
+            channel: conversations.channel,
+            customerId: conversations.customerId,
+            mode: conversations.mode,
+          })
+          .from(conversations)
+          .where(eq(conversations.id, reply.conversationId))
+          .for('update');
+        if (conversation === undefined) return { outcome: 'missing' };
+        const identities = await tx
+          .select({ kind: customerIdentities.kind, externalId: customerIdentities.externalId })
+          .from(customerIdentities)
+          .where(
+            and(
+              eq(customerIdentities.customerId, conversation.customerId),
+              eq(customerIdentities.channel, conversation.channel),
+            ),
+          );
+        if (!(await this.allowList.admits(conversation.channel, identities))) {
+          return { outcome: 'refused' };
+        }
+        if (reply.author === 'ai' && conversation.mode === 'human') return { outcome: 'not-ai' };
+        if (reply.author === 'manager') await this.#handToManager(tx, reply.conversationId);
+        const [message] = await tx
+          .insert(messages)
+          .values({
+            conversationId: reply.conversationId,
+            channel: conversation.channel,
+            direction: 'out',
+            author: reply.author,
+            managerId: reply.author === 'manager' ? reply.managerId : null,
+            type: 'text',
+            text: reply.text,
+            status: 'queued',
+            occurredAt: sql`now()`,
+          })
+          .returning({ id: messages.id });
+        await this.queue.enqueue(messageSendQueue, { messageId: message!.id }, { tx });
+        return { outcome: 'queued', messageId: message!.id };
+      }),
+    );
+  }
+
+  /** A manager answers: the conversation is theirs, the AI's replies not sent yet are cancelled. */
+  async #handToManager(tx: Tx, conversationId: string): Promise<void> {
+    await tx
+      .update(conversations)
+      .set({ mode: 'human', status: 'open' })
+      .where(eq(conversations.id, conversationId));
+    await cancelQueuedAiReplies(tx, conversationId);
+  }
+}

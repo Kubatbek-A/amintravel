@@ -1,0 +1,2 @@
+CREATE INDEX "messages_out_status_occurred_at_idx" ON "messages" USING btree ("status","occurred_at") WHERE "messages"."direction" = 'out';--> statement-breakpoint
+CREATE INDEX "messages_queued_conversation_id_idx" ON "messages" USING btree ("conversation_id") WHERE "messages"."status" = 'queued';

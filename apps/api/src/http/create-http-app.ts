@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import { parse as parseQueryString } from 'node:querystring';
 import fastifyCookie from '@fastify/cookie';
 import fastifyHelmet from '@fastify/helmet';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
-import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyError, FastifyReply, FastifyRequest, RawServerDefault } from 'fastify';
 import { Logger } from 'nestjs-pino';
 import type { AppConfig } from '../config/config.js';
 import { WebModule } from '../web.module.js';
@@ -35,6 +36,17 @@ export const TRUSTED_PROXIES = Object.freeze(['loopback', 'uniquelocal'] as cons
  * seconds unless configured otherwise), or the process is killed in the middle of shutdown.
  */
 export const SHUTDOWN_GRACE_MS = 8_000;
+
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    /**
+     * The handler gets the body of a JSON request as the bytes that came, unparsed: a webhook's
+     * signature is over those bytes (`@RouteConfig({ rawBody: true })`). Every other route gets
+     * the parsed JSON.
+     */
+    rawBody?: boolean;
+  }
+}
 
 const API_PATH = `/${API_PREFIX}/`;
 const SAFE_REQUEST_ID = /^[\w-]{1,128}$/;
@@ -120,6 +132,35 @@ function closeConnectionsOnShutdown(app: NestFastifyApplication, graceMs: number
   });
 }
 
+/**
+ * The body parsers NestJS would register, with one difference: a route marked `rawBody` gets the
+ * JSON body as a Buffer, not parsed — a webhook is checked against its signature before anything
+ * reads it (stage 3, part 2). The limit (BODY_LIMIT_BYTES) and the parsing of every other route
+ * stay as they were: Fastify's own JSON parser, and the query-string form for urlencoded bodies.
+ */
+function registerBodyParsers(app: NestFastifyApplication): void {
+  const parseJson = app.getHttpAdapter().getInstance().getDefaultJsonParser('error', 'error');
+  app.useBodyParser<RawServerDefault>(
+    'application/json',
+    { bodyLimit: BODY_LIMIT_BYTES },
+    (request, body, done) => {
+      if (request.routeOptions.config.rawBody === true) {
+        done(null, body);
+        return;
+      }
+      // Fastify's parser answers through `done`; it returns nothing to wait for.
+      void parseJson(request, body.toString('utf8'), done);
+    },
+  );
+  app.useBodyParser(
+    'application/x-www-form-urlencoded',
+    { bodyLimit: BODY_LIMIT_BYTES },
+    (_request, body, done) => {
+      done(null, parseQueryString(body.toString()));
+    },
+  );
+}
+
 /** Setup that must be identical in production and in integration tests. */
 export async function configureHttpApp(
   app: NestFastifyApplication,
@@ -129,6 +170,7 @@ export async function configureHttpApp(
   app.useLogger(app.get(Logger));
   app.setGlobalPrefix(API_PREFIX);
 
+  registerBodyParsers(app);
   await app.register(fastifyHelmet);
   // Parses the Cookie header into `request.cookies`; the session cookie is not signed: its
   // value is a random token that means nothing outside the sessions table.

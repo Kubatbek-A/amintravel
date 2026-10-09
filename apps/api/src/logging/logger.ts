@@ -56,6 +56,16 @@ export function isHealthProbe(url: string | undefined): boolean {
 }
 
 /**
+ * A channel's webhook (`/api/webhooks/…`): one request per event of every chat of the connected
+ * account, the owner's private ones included. A line per request would log when each of them came
+ * and how large it was; the intake logs what it stores and counts what it drops (stage 3 plan,
+ * section 3: «Отброшенное событие»).
+ */
+export function isChannelWebhook(url: string | undefined): boolean {
+  return pathOf(url)?.startsWith('/api/webhooks/') === true;
+}
+
+/**
  * The logging middleware is mounted under the API prefix, so inside it `req.url` has the
  * prefix cut off (`/health`). `originalUrl` still holds the full path (`/api/health`).
  */
@@ -165,7 +175,7 @@ export function buildLoggerParams(config: AppConfig, destination?: DestinationSt
   const options: Options = {
     ...baseOptions(config, destination === undefined),
     serializers: { req: serializeRequest, res: serializeResponse, err: serializeError },
-    autoLogging: { ignore: (req) => isHealthProbe(fullUrl(req)) },
+    autoLogging: { ignore: (req) => isHealthProbe(fullUrl(req)) || isChannelWebhook(fullUrl(req)) },
     customLogLevel: (_req, res, error) =>
       error !== undefined || res.statusCode >= 500 ? 'error' : 'info',
     // pino-http adds an error it made up ("failed with status code 500") to the line of every
