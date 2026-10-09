@@ -86,6 +86,11 @@ export interface SupplierListing<T> {
   skipped: number;
   /** Where the first few left-out rows went wrong (`[3].townKey`), without their values. */
   problems: string[];
+  /**
+   * A list that comes in pages (the offers of a search): this is page `current` of `total`, as the
+   * supplier says; absent when it does not say.
+   */
+  pages?: { current: number; total: number };
 }
 
 /**
@@ -224,8 +229,9 @@ export interface TravelSupplier {
 
   /**
    * `search`: page `page` (from 1) of the offers matching the query, cheapest first, as the
-   * supplier sorts them; nothing matches — an empty listing. Every offer comes as the supplier
-   * gave it: one without places or stopped is the caller's to drop (`isSellable`).
+   * supplier sorts them, with how many pages there are when the supplier says (`pages`); nothing
+   * matches, or a page after the last — an empty listing. Every offer comes as the supplier gave
+   * it: one without places or stopped is the caller's to drop (`isSellable`).
    */
   searchOffers(
     query: SupplierSearchQuery,

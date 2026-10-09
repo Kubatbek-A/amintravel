@@ -7,6 +7,7 @@ import { SamoAdapter } from '../src/suppliers/samo/samo-adapter.js';
 import { PricesAnswerSchema } from '../src/suppliers/samo/samo-prices.js';
 import { SamoTransport, type SupplierLogger } from '../src/suppliers/samo/samo-transport.js';
 import { SupplierError } from '../src/suppliers/supplier-error.js';
+import type { SupplierSearchQuery } from '../src/suppliers/travel-supplier.js';
 import { FakeSamoServer, KOMPAS_FIXTURES_DIR } from './support/fake-samo-server.js';
 
 /*
@@ -16,6 +17,22 @@ import { FakeSamoServer, KOMPAS_FIXTURES_DIR } from './support/fake-samo-server.
 
 const TOKEN = 'fake-samo-token-live';
 const silent: SupplierLogger = { debug: () => undefined, warn: () => undefined };
+
+/** The search of the live price sample: Bishkek to the Emirates, a week of dates, 7 nights. */
+const QUERY: SupplierSearchQuery = {
+  departureId: '912',
+  countryId: '23',
+  resortIds: [],
+  mealIds: [],
+  starGroupIds: [],
+  checkIn: { from: '2026-10-15', to: '2026-10-21' },
+  nights: { from: 7, to: 7 },
+  adults: 2,
+  childrenAges: [],
+};
+
+/** A price row of a live sample, as the server sent it. */
+type LivePrice = Record<string, unknown>;
 
 /** A live sample of the Kompas folder, as the server sent it. */
 const sample = (file: string): unknown =>
@@ -157,9 +174,58 @@ describe('the live answers of Kompas', () => {
     expect(error.detail).toBe('Search is unavailable for this route');
   });
 
+  it('a page of prices: its offers and how many pages the search has', async () => {
+    const listing = await adapter.searchOffers(QUERY, 1);
+
+    expect(listing).toMatchObject({ skipped: 0, problems: [], pages: { current: 1, total: 6 } });
+    expect(listing.items.map((offer) => [offer.hotelName, offer.price, offer.currency])).toEqual([
+      ['Red Castle Hotel*', 1524.2, 'USD'],
+      ['Royal Tulip Hotel Dubai', 1548.65, 'USD'],
+      ['La Quinta By Wyndham Dubai Jumeirah', 1551.1, 'USD'],
+    ]);
+  });
+
+  it.each([
+    // The second live row: the same hotel, room, placement, tour and program, another meal.
+    ['only its meal', (rows: LivePrice[]) => [rows[1]!]],
+    ['only its room', (rows: LivePrice[]) => [{ ...rows[0]!, roomKey: 84 }]],
+    [
+      'only the seats on the flight back',
+      (rows: LivePrice[]) => [
+        { ...rows[0]!, freights: { econom: { in: 'Y', class: '', out: 'N' } } },
+      ],
+    ],
+  ])(
+    'a recheck whose answer differs from the offer in %s finds it unavailable',
+    async (_case, rowsOf) => {
+      const [offer] = (await adapter.searchOffers(QUERY, 1)).items;
+      const recheck = sample('SearchTour_PRICES.recheck.json') as {
+        SearchTour_PRICES: { prices: LivePrice[] };
+      };
+      fake.reply('SearchTour_PRICES', {
+        json: {
+          SearchTour_PRICES: {
+            ...recheck.SearchTour_PRICES,
+            prices: rowsOf(recheck.SearchTour_PRICES.prices),
+          },
+        },
+      });
+
+      const result = await adapter.recheckOffer({
+        externalId: offer!.externalId,
+        price: offer!.price,
+        currency: offer!.currency,
+        request: offer!.request,
+      });
+
+      expect(result).toEqual({ status: 'unavailable' });
+    },
+  );
+
   it('the page after the last one is an answer without prices, not an error', async () => {
     fake.reply('SearchTour_PRICES', { json: sample('SearchTour_PRICES.beyond-last-page.json') });
 
     expect(await transport.call('SearchTour_PRICES', PricesAnswerSchema)).toEqual([]);
+    expect(await adapter.searchOffers(QUERY, 7)).toEqual({ items: [], skipped: 0, problems: [] });
   });
 });

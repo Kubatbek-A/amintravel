@@ -10,6 +10,7 @@ import {
   flightAvailabilityOf,
   hotelAvailabilityOf,
   PricesAnswerSchema,
+  PricesPageSchema,
   recheckParams,
   type SamoOfferRequest,
   type SamoPriceContext,
@@ -22,6 +23,11 @@ const fixtureText = readFileSync(path.join(FIXTURES_DIR, 'SearchTour_PRICES.json
 const fixture = JSON.parse(fixtureText) as { SearchTour_PRICES: { prices: object[] } };
 /** The one price of the documentation's example, as the fixture carries it. */
 const PRICE = fixture.SearchTour_PRICES.prices[0] as Record<string, unknown>;
+/** The live answer of Kompas: page 1 of a search, three prices of a hundred (`kompas/`). */
+const live = JSON.parse(
+  readFileSync(path.join(FIXTURES_DIR, 'kompas', 'SearchTour_PRICES.json'), 'utf8'),
+) as { SearchTour_PRICES: { prices: Record<string, unknown>[] } };
+const LIVE_PRICE = live.SearchTour_PRICES.prices[0]!;
 
 const CONTEXT: SamoPriceContext = {
   departureId: '2',
@@ -105,6 +111,75 @@ describe('a SAMO price as an offer', () => {
     });
   });
 
+  it('reads a live price of Kompas', () => {
+    const context: SamoPriceContext = {
+      departureId: '912',
+      countryId: '23',
+      adults: 2,
+      childrenAges: [],
+      currencyId: '2',
+    };
+
+    const listing = readPrices(PricesAnswerSchema.parse(live.SearchTour_PRICES), context);
+
+    expect(listing).toMatchObject({ skipped: 0, problems: [] });
+    expect(listing.items).toHaveLength(3);
+    // The id is 270 characters, all of it kept.
+    expect(listing.items[0]!.externalId).toHaveLength(270);
+    expect(listing.items[0]).toEqual({
+      externalId: LIVE_PRICE['id'],
+      hotelExternalId: '33820',
+      hotelName: 'Red Castle Hotel*',
+      resortExternalId: '121',
+      resortName: 'Sharjah',
+      category: '4*',
+      room: 'DELUXE SUITE',
+      meal: 'ROOM ONLY',
+      checkIn: '2026-10-16',
+      nights: 7,
+      price: 1524.2,
+      currency: 'USD',
+      // `RRRR`: every quarter on request.
+      hotelAvailability: 'request',
+      flightThere: 'yes',
+      flightBack: 'yes',
+      // `"momentConfirm": ""`.
+      instantConfirmation: false,
+      stopSale: false,
+      request: {
+        departureId: '912',
+        countryId: '23',
+        hotelId: '33820',
+        checkIn: '2026-10-16',
+        nights: 7,
+        adults: 2,
+        childrenAges: [],
+        currencyId: '2',
+        roomKey: '83',
+        mealKey: '8',
+        placementKey: '4962',
+        tourKey: '1288',
+        programTypeKey: '1',
+      },
+      details: {
+        tour: 'AE: Дубай из Бишкека (GDS: Flydubai)',
+        programType: 'Стандарт',
+        placement: '2ADL',
+        checkOut: '2026-10-23',
+        hotelAvailability: 'RRRR',
+        specialOffer: 'DXB_BSZ_578-FZ-G+ GDS',
+        // `"bron": true`.
+        bookable: true,
+      },
+    });
+  });
+
+  it('keeps an id of up to 1 000 characters', () => {
+    const id = `0x${'A'.repeat(998)}`;
+
+    expect(one({ id }).externalId).toBe(id);
+  });
+
   it('reads numbers and flags in every form SAMO sends them', () => {
     expect(
       one({ nights: 7, price: 2753.72, hotelKey: 16531, momentConfirm: true, stopSale: false }),
@@ -160,6 +235,24 @@ describe('a SAMO price as an offer', () => {
     expect(PricesAnswerSchema.parse(value)).toHaveLength(count);
   });
 
+  it.each([
+    [
+      'an object with its pager',
+      { prices: [PRICE], pager: { current: 1, total: 6 } },
+      { current: 1, total: 6 },
+    ],
+    [
+      'the pager of an error',
+      { prices: [], pager: { current: '1', total: '0' } },
+      { current: 1, total: 0 },
+    ],
+    ['a malformed pager', { prices: [PRICE], pager: { current: 'one' } }, undefined],
+    ['an object without a pager', { prices: [PRICE] }, undefined],
+    ['a plain list of prices', [PRICE], undefined],
+  ])('reads the pages of %s', (_form, value, pages) => {
+    expect(PricesPageSchema.parse(value).pages).toEqual(pages);
+  });
+
   it('refuses an answer that is neither a list nor an object with a list', () => {
     expect(PricesAnswerSchema.safeParse({ prices: { price: PRICE } }).success).toBe(false);
     expect(PricesAnswerSchema.safeParse('no prices').success).toBe(false);
@@ -187,6 +280,7 @@ describe('a SAMO price as an offer', () => {
     ['without nights', { nights: '0' }, '[0].nights'],
     ['with a price over what an offer can hold', { price: '10000000000' }, '[0].price'],
     ['with more nights than a year', { nights: '367' }, '[0].nights'],
+    ['with an id over 1 000 characters', { id: `0x${'A'.repeat(999)}` }, '[0].id'],
   ])('fails with unknown when every price is %s', (_case, fields, where) => {
     let error: unknown;
     try {
@@ -228,6 +322,9 @@ describe('places', () => {
     ['YYYN', 'no'],
     ['YX?N', 'no'],
     ['YYXY', 'unknown'],
+    ['   R', 'request'],
+    ['Y  F', 'few'],
+    ['    ', 'unknown'],
     ['', 'unknown'],
     [undefined, 'unknown'],
   ])('reads the hotel quarters %j as %s', (codes, availability) => {

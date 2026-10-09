@@ -21,9 +21,10 @@ import { samoDecimal, samoList, samoOptional, samoOptionalBoolean } from './samo
 import {
   findRechecked,
   PriceSchema,
-  PricesAnswerSchema,
+  PricesPageSchema,
   recheckParams,
   type SamoPriceContext,
+  type SamoPricesPage,
   SamoOfferRequestSchema,
   searchParams,
   toSupplierOffer,
@@ -297,8 +298,9 @@ export class SamoAdapter implements TravelSupplier {
 
   /**
    * `SearchTour_PRICES`, page `page`: the cheapest price of each hotel (`PARTITION_PRICE=32`),
-   * cheapest first, in the currency of the direction's search form (`CURRENCY`, required since SAMO
-   * 2026.02). Prices are read row by row; `no_results` (codes 2, 2101, …) is no offers.
+   * cheapest first, a hundred hotels a page at Kompas, with the number of pages (`pager`). Asked in
+   * the currency of the direction (`CURRENCY`, required since SAMO 2026.02). Prices are read row
+   * by row; `no_results` (codes 2, 2101, 5000033, …) is no offers.
    */
   async searchOffers(
     query: SupplierSearchQuery,
@@ -321,19 +323,15 @@ export class SamoAdapter implements TravelSupplier {
     }
     const currencyId = await this.#currencyOf(query.departureId, query.countryId, options);
     if (currencyId === undefined) return { items: [], skipped: 0, problems: [] };
-    const values = await this.#call(
-      action,
-      PricesAnswerSchema,
-      searchParams(query, page, currencyId),
-      options,
-    );
-    return readPrices(values, {
+    const answer = await this.#prices(searchParams(query, page, currencyId), options);
+    const listing = readPrices(answer.prices, {
       departureId: query.departureId,
       countryId: query.countryId,
       adults: query.adults,
       childrenAges: query.childrenAges,
       currencyId,
     });
+    return answer.pages ? { ...listing, pages: answer.pages } : listing;
   }
 
   /**
@@ -358,8 +356,8 @@ export class SamoAdapter implements TravelSupplier {
       });
     }
     const request = parsed.data;
-    const values = await this.#call(action, PricesAnswerSchema, recheckParams(request), options);
-    const { items } = readPrices(values, { ...request });
+    const answer = await this.#prices(recheckParams(request), options);
+    const { items } = readPrices(answer.prices, { ...request });
     const offer = findRechecked(items, snapshot.externalId, request);
     if (offer === undefined || !isSellable(offer)) return { status: 'unavailable' };
     const same =
@@ -444,6 +442,16 @@ export class SamoAdapter implements TravelSupplier {
       return await this.transport.call(action, schema, params, options);
     } catch (error) {
       if (error instanceof SupplierError && error.code === 'no_results') return [] as z.output<S>;
+      throw error;
+    }
+  }
+
+  /** A page of `SearchTour_PRICES`; "nothing matches" (`no_results`) is a page without prices. */
+  async #prices(params: SamoParams, options: SupplierCallOptions): Promise<SamoPricesPage> {
+    try {
+      return await this.transport.call('SearchTour_PRICES', PricesPageSchema, params, options);
+    } catch (error) {
+      if (error instanceof SupplierError && error.code === 'no_results') return { prices: [] };
       throw error;
     }
   }
