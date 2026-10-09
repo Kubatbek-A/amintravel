@@ -29,8 +29,10 @@ export const SAMO_SEARCH_GROUPING = 32;
 /**
  * `PARTITION_PRICE` of a recheck: the cheapest price of each combination of hotel (32), meal
  * (16), tour (8), placement (4), room (2) and program type (1), so the offer of the search is the
- * cheapest of its own group and comes back among the others. The documentation says a sum of
- * codes groups by each of them; part 7 checks it (reference, section 7, question 10).
+ * cheapest of its own group and comes back among the others. A sum of codes groups by each of
+ * them: at Kompas the narrowed request answers a row per variant of the hotel (4 or 8 rows where
+ * 32 alone gives one), and the offer of the search is among them (reference, section 7, question
+ * 10).
  */
 export const SAMO_RECHECK_GROUPING = 63;
 
@@ -359,10 +361,14 @@ export function recheckParams(request: SamoOfferRequest): Record<string, string 
 
 /**
  * The offer of a recheck among the prices of its answer: by the supplier's id; when the id is not
- * there (whether SAMO keeps an id between two requests is not documented — reference, section 7,
- * question 13), the cheapest price whose hotel, date, nights and keys (room, meal, placement, tour,
- * program type) are the same; a key the original lacks is not a wildcard — the price must lack it
- * too, or a recheck could answer for another room or meal of the hotel.
+ * there — at Kompas the id of the same offer differs from one request to the next in two hex
+ * digits, so it is usually not (reference, section 7, question 13) — the cheapest price whose
+ * hotel, date, nights and keys (room, meal, placement, tour, program type) are the same; a key the
+ * original lacks is not a wildcard — the price must lack it too, or a recheck could answer for
+ * another room or meal of the hotel. The flight and the special offer (`spoKey`) are not keys: at
+ * Kompas the airline is part of the tour and the fare rule of the program, so `PARTITION_PRICE=63`
+ * gives one row per meal; were an installation to split a variant further, the cheapest match is
+ * taken — a recheck may then say `changed` or find a lower price, never `same` for a dearer offer.
  */
 export function findRechecked(
   offers: readonly SupplierOffer[],

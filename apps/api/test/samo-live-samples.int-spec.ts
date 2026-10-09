@@ -178,11 +178,46 @@ describe('the live answers of Kompas', () => {
     const listing = await adapter.searchOffers(QUERY, 1);
 
     expect(listing).toMatchObject({ skipped: 0, problems: [], pages: { current: 1, total: 6 } });
+    // In dollars (id 2), though the operator's form selects tenge (id 1).
+    expect(fake.requests.map((request) => [request.action, request.params['CURRENCY']])).toEqual([
+      ['SearchTour_CURRENCIES', undefined],
+      ['SearchTour_PRICES', '2'],
+    ]);
     expect(listing.items.map((offer) => [offer.hotelName, offer.price, offer.currency])).toEqual([
       ['Red Castle Hotel*', 1524.2, 'USD'],
       ['Royal Tulip Hotel Dubai', 1548.65, 'USD'],
       ['La Quinta By Wyndham Dubai Jumeirah', 1551.1, 'USD'],
     ]);
+  });
+
+  it('a recheck finds the offer of the search by its keys: the id comes back changed', async () => {
+    const [offer] = (await adapter.searchOffers(QUERY, 1)).items;
+    const recheck = sample('SearchTour_PRICES.recheck.json') as {
+      SearchTour_PRICES: { prices: { id: string; meal: string }[] };
+    };
+    fake.reply('SearchTour_PRICES', { json: recheck });
+
+    const result = await adapter.recheckOffer({
+      externalId: offer!.externalId,
+      price: offer!.price,
+      currency: offer!.currency,
+      request: offer!.request,
+    });
+
+    const [same] = recheck.SearchTour_PRICES.prices;
+    expect(same!.id).not.toBe(offer!.externalId);
+    expect(result).toMatchObject({
+      status: 'same',
+      offer: { externalId: same!.id, price: 1524.2, currency: 'USD', meal: 'ROOM ONLY' },
+    });
+    expect(fake.requests.at(-1)!.params).toMatchObject({
+      CHECKIN_BEG: '20261016',
+      CHECKIN_END: '20261016',
+      NIGHTS_FROM: '7',
+      HOTELS: '33820',
+      CURRENCY: '2',
+      PARTITION_PRICE: '63',
+    });
   });
 
   it.each([

@@ -36,7 +36,10 @@ import { type SamoParams, type SamoTransport, untilAborted } from './samo-transp
  * (reference, section 2), so it gets at least a minute, more than the default request timeout
  * (15 s). A request-timeout setting above a minute applies to it as well: the heaviest call never
  * gets less time than the others. The sync asks for one at a time per slot, so the wait for a
- * slot does not eat into it.
+ * slot does not eat into it. Kompas's largest is Thailand from Almaty: 1 418 hotels, about 550 KB;
+ * the hotels of all 40 countries of Almaty came in 8.7 s two at a time, so one answer takes a few
+ * seconds at most (an estimate: each call's own time was not measured apart from its wait). The
+ * minute is kept for an operator with more hotels or a slower server.
  */
 export const SAMO_HOTELS_TIMEOUT_MS = 60_000;
 
@@ -144,12 +147,27 @@ export const HotelSchema = z.object({
 
 /**
  * `SearchTour_CURRENCIES` of a direction, one row: the id is what `CURRENCY` of a price request
- * takes; `selected` marks the currency of the operator's search form. Names and rates are not used.
+ * takes; `alias` and `currencyISO` are its ISO code (`USD`); `selected` marks the currency of the
+ * operator's search form. Names and rates are not used.
  */
 export const CurrencySchema = z.object({
   id: samoId,
+  alias: extra(z.string().trim()),
+  currencyISO: extra(z.string().trim()),
   selected: samoOptionalBoolean.catch(undefined),
 });
+
+/**
+ * The currency a price request asks in, when the direction lists it. `CURRENCY` does not change
+ * the prices the adapter reads (`price` and `currency` are in the tour's own currency: dollars for
+ * the Emirates, euros for Turkey, dollars and tenge mixed for Kazakhstan in the live answers of
+ * Kompas); it is the currency of `convertedPrice`, by which SAMO sorts the page — so the hundred
+ * cheapest of a page in mixed currencies — and of `COSTMIN`/`COSTMAX`. Kompas's search form is
+ * in tenge (`selected`), the operator's own currency; dollars are what most tours are priced in,
+ * what managers compare, and a currency of the som rates of the settings. Every direction of
+ * Kompas probed lists them.
+ */
+export const SAMO_SEARCH_CURRENCY = 'USD';
 
 /** The answer of a directory read row by row: a list of anything; each row checked on its own. */
 const RowsSchema = samoList(z.unknown());
@@ -299,8 +317,9 @@ export class SamoAdapter implements TravelSupplier {
   /**
    * `SearchTour_PRICES`, page `page`: the cheapest price of each hotel (`PARTITION_PRICE=32`),
    * cheapest first, a hundred hotels a page at Kompas, with the number of pages (`pager`). Asked in
-   * the currency of the direction (`CURRENCY`, required since SAMO 2026.02). Prices are read row
-   * by row; `no_results` (codes 2, 2101, 5000033, …) is no offers.
+   * the currency of the direction (`CURRENCY`, required since SAMO 2026.02; see
+   * SAMO_SEARCH_CURRENCY). Prices are read row by row; `no_results` (codes 2, 2101, 5000033, …) is
+   * no offers.
    */
   async searchOffers(
     query: SupplierSearchQuery,
@@ -366,7 +385,8 @@ export class SamoAdapter implements TravelSupplier {
   }
 
   /**
-   * The currency of the direction's search form (`selected`; the first one when none is), from
+   * The currency of a direction's price requests: SAMO_SEARCH_CURRENCY when the direction lists it,
+   * otherwise its search form's (`selected`; the first one when none is), from
    * `SearchTour_CURRENCIES`, reused for SAMO_CURRENCY_TTL_MS; undefined when the direction lists
    * none (`no_results` included): nothing is sold there. Callers that ask at the same moment —
    * the windows of a search, and other searches of the process (the adapter is one per supplier)
@@ -408,7 +428,10 @@ export class SamoAdapter implements TravelSupplier {
       {},
       (row) => row,
     );
-    const chosen = items.find((currency) => currency.selected === true) ?? items[0];
+    const chosen =
+      items.find((currency) => isCode(currency, SAMO_SEARCH_CURRENCY)) ??
+      items.find((currency) => currency.selected === true) ??
+      items[0];
     if (chosen === undefined) return undefined;
     this.#currencies.set(key, { id: chosen.id, until: performance.now() + SAMO_CURRENCY_TTL_MS });
     return chosen.id;
@@ -474,6 +497,11 @@ export class SamoAdapter implements TravelSupplier {
     }
     return params;
   }
+}
+
+/** Whether a currency of `SearchTour_CURRENCIES` is the one of ISO code `code`. */
+function isCode(currency: z.output<typeof CurrencySchema>, code: string): boolean {
+  return [currency.alias, currency.currencyISO].some((value) => value?.toUpperCase() === code);
 }
 
 /** `.townKey` for the path `['townKey']`; the row schemas are flat, their keys field names. */
