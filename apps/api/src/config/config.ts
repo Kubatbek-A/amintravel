@@ -1,5 +1,10 @@
+import { isAbsolute } from 'node:path';
 import * as z from 'zod';
 import { Secret } from './secret.js';
+
+/** Compose passes a variable the server's .env leaves out as an empty string: the same as unset. */
+const unsetWhenEmpty = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 
 const NODE_ENVS = ['development', 'test', 'production'] as const;
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
@@ -55,6 +60,25 @@ export const EnvSchema = z.object({
   AMIN_RELEASE_CHECK: z
     .preprocess((value) => (value === '' ? undefined : value), z.enum(['0', '1']).default('0'))
     .transform((value) => value === '1'),
+  /**
+   * The key WAHA signs its webhooks with (HMAC-SHA512 of the body): the same value goes into the
+   * session's webhook configuration (stage 3, part 3). At least 32 characters without whitespace.
+   * Unset: every webhook is refused, nothing is stored.
+   */
+  WAHA_WEBHOOK_HMAC_KEY: unsetWhenEmpty(
+    z
+      .string()
+      .regex(/^\S{32,}$/, { error: 'must be at least 32 characters without whitespace' })
+      .transform((value) => new Secret(value)),
+  ),
+  /**
+   * Directory the files of messages are stored in (`media.fetch`), until the S3 storage replaces
+   * it: an absolute path, writable by the worker and readable by web. Unset: no file is fetched,
+   * an attachment stays without its file and the failure is in «Ошибки».
+   */
+  MEDIA_DIR: unsetWhenEmpty(
+    z.string().refine((value) => isAbsolute(value), { error: 'must be an absolute path' }),
+  ),
 });
 
 /**
@@ -72,10 +96,6 @@ export interface SupplierCredentials {
   readonly baseUrl: string;
   readonly token: Secret;
 }
-
-/** Compose passes a variable the server's .env leaves out as an empty string: the same as unset. */
-const unsetWhenEmpty = <T extends z.ZodType>(schema: T) =>
-  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 
 /** Hosts a plain-http address is allowed for: this machine only (the test SAMO server). */
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
