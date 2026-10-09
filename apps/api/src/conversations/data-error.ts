@@ -28,7 +28,7 @@ export class ConversationsDataError extends Error {
  * The name of an error and the Node `code` found on it or its causes (Drizzle wraps driver
  * errors): `TypeError`, `DrizzleQueryError ECONNRESET`. No message, no data.
  */
-function describeError(error: unknown): string {
+export function describeError(error: unknown): string {
   if (!(error instanceof Error)) return 'unknown error';
   const name = /^[A-Za-z0-9_]{1,60}$/.test(error.name) ? error.name : 'Error';
   let current: unknown = error;

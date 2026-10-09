@@ -1,0 +1,124 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import { ConversationsStore } from '../conversations/conversations-store.js';
+import { MessageChanges } from '../conversations/message-changes.js';
+import type { Db } from '../db/client.js';
+import { InjectDb } from '../db/database.module.js';
+import { attachments, channelEvents } from '../db/schema.js';
+import { QueueService } from '../queue/queue.module.js';
+import { mediaFetchQueue } from '../queue/queues.js';
+import { TerminalJobError } from '../queue/terminal-job-error.js';
+import {
+  CHANNEL_GATEWAYS,
+  ChannelEventShapeError,
+  type ChannelGateway,
+  type ChannelUpdate,
+} from './channel-gateway.js';
+
+/**
+ * `webhook.process` (spec, section 10): reads one stored channel event into the conversations.
+ * The channel's gateway says what the event means; the conversations layer writes it — once, for
+ * a contact the allow-list has (its own check, the second line after the intake's). A message with
+ * files gets a `media.fetch` job per file. The event is marked processed at the end; until then a
+ * retry applies it again, which changes nothing that was applied (every write is idempotent).
+ *
+ * A change of a message that is not stored (an edit or a receipt that overtook its message, or of
+ * a message never admitted) changes nothing and is not retried: the outcome is logged. An event of
+ * a form the gateway does not read goes to «Ошибки» at once, named by our id. The log names our id
+ * of the event, the kind of update and its outcome — nothing of the content.
+ */
+@Injectable()
+export class ChannelEventProcessor {
+  readonly #gateways: ReadonlyMap<string, ChannelGateway>;
+
+  constructor(
+    @InjectDb() private readonly db: Db,
+    @Inject(CHANNEL_GATEWAYS) gateways: readonly ChannelGateway[],
+    private readonly store: ConversationsStore,
+    private readonly changes: MessageChanges,
+    private readonly queue: QueueService,
+    @InjectPinoLogger(ChannelEventProcessor.name) private readonly logger: PinoLogger,
+  ) {
+    this.#gateways = new Map(gateways.map((gateway) => [gateway.channel, gateway]));
+  }
+
+  async process(eventId: string): Promise<void> {
+    const [event] = await this.db
+      .select({
+        id: channelEvents.id,
+        channel: channelEvents.channel,
+        event: channelEvents.event,
+        payload: channelEvents.payload,
+        processedAt: channelEvents.processedAt,
+      })
+      .from(channelEvents)
+      .where(eq(channelEvents.id, eventId));
+    if (event === undefined) {
+      // Removed by the cleanup (30 days) while its job waited: nothing left to read.
+      this.logger.warn({ eventId }, 'channel event skipped: not stored');
+      return;
+    }
+    if (event.processedAt !== null) return;
+    const gateway = this.#gateways.get(event.channel);
+    if (gateway === undefined) {
+      throw new TerminalJobError(new Error(`the channel ${event.channel} has no gateway`));
+    }
+    let updates: readonly ChannelUpdate[];
+    try {
+      updates = gateway.interpret({ id: event.id, event: event.event, payload: event.payload });
+    } catch (error) {
+      // Any other error of the gateway may repeat the event (the chat, the text): only our id stays.
+      throw new TerminalJobError(
+        error instanceof ChannelEventShapeError ? error : new ChannelEventShapeError(event.id),
+      );
+    }
+    for (const update of updates) {
+      const outcome = await this.#apply(event.id, update);
+      this.logger.info({ eventId, update: update.kind, outcome }, 'channel event applied');
+    }
+    await this.db
+      .update(channelEvents)
+      .set({ processedAt: sql`now()` })
+      .where(and(eq(channelEvents.id, eventId), isNull(channelEvents.processedAt)));
+  }
+
+  async #apply(eventId: string, update: ChannelUpdate): Promise<string> {
+    switch (update.kind) {
+      case 'inbound':
+      case 'from-phone': {
+        const result =
+          update.kind === 'inbound'
+            ? await this.store.recordInbound(update.message)
+            : await this.store.recordFromPhone(update.message);
+        if (result.outcome !== 'refused') await this.#fetchFiles(result.messageId, eventId);
+        return result.outcome;
+      }
+      case 'edit':
+        return this.changes.recordEdit(update.ref, update.text, update.editedAt);
+      case 'revoke':
+        return this.changes.recordRevoke(update.ref, update.revokedAt);
+      case 'status':
+        return this.changes.recordStatus(update.ref, update.status, update.error);
+    }
+  }
+
+  /**
+   * A `media.fetch` job for every file of the message not stored yet — also for a repeated
+   * message, whose first event's jobs may have failed. One job per file at a time (the queue's
+   * `exclusive` policy by the file's id).
+   */
+  async #fetchFiles(messageId: string, eventId: string): Promise<void> {
+    const pending = await this.db
+      .select({ id: attachments.id })
+      .from(attachments)
+      .where(and(eq(attachments.messageId, messageId), eq(attachments.status, 'pending')));
+    for (const file of pending) {
+      await this.queue.enqueue(
+        mediaFetchQueue,
+        { attachmentId: file.id, eventId },
+        { singletonKey: file.id },
+      );
+    }
+  }
+}

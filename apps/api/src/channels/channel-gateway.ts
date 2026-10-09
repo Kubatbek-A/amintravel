@@ -1,0 +1,139 @@
+import type { Readable } from 'node:stream';
+import type { ContactIdentity } from '../conversations/contact-allow-list.js';
+import type { InboundMessage, PhoneMessage } from '../conversations/conversations-store.js';
+import { describeError } from '../conversations/data-error.js';
+import type { DeliveryStatus, MessageRef } from '../conversations/message-changes.js';
+import type { Channel } from '../db/schema.js';
+
+/** A stored channel event (`channel_events`), as its gateway reads it. */
+export interface StoredChannelEvent {
+  /** Our id of the event: the only one an error may name. */
+  id: string;
+  /** The channel's kind of event (WAHA: `message.any`, …). */
+  event: string;
+  /** The event as it was stored. */
+  payload: Record<string, unknown>;
+}
+
+/**
+ * What an event means for the conversations, in the words of the conversations layer: a message
+ * of the customer, a message a manager wrote from the phone, an edit, a deletion, a status of an
+ * outgoing message. Every id of a message is in its canonical form (`messages.external_id`).
+ */
+export type ChannelUpdate =
+  | { kind: 'inbound'; message: InboundMessage }
+  | { kind: 'from-phone'; message: PhoneMessage }
+  | { kind: 'edit'; ref: MessageRef; text: string; editedAt: Date }
+  | { kind: 'revoke'; ref: MessageRef; revokedAt: Date }
+  | { kind: 'status'; ref: MessageRef; status: DeliveryStatus; error?: string };
+
+/** An outgoing message as its gateway sends it. */
+export interface OutgoingMessage {
+  /** Our id of the message: the only one an error may name. */
+  messageId: string;
+  /**
+   * The channel's id of the message, given before the first attempt (`newMessageId`) and stored
+   * then: every attempt sends the same one, and the channel's echo of it is a repeat, not a new
+   * message from the phone.
+   */
+  externalId: string;
+  /** How the channel names the customer; the gateway picks the one it sends to. */
+  identities: readonly ContactIdentity[];
+  text: string;
+}
+
+/** The file of an attachment, as the channel gives it. */
+export interface MediaDownload {
+  /** The bytes as they come; the caller reads them once. */
+  stream: Readable;
+  mimeType?: string;
+  /** Bytes, when the channel says. */
+  size?: number;
+}
+
+/**
+ * The event does not have a form the gateway knows (a field changed, a kind of message it does not
+ * read). Nothing of it is applied; the job goes to «Ошибки» at once, named by our id of the event.
+ */
+export class ChannelEventShapeError extends Error {
+  override readonly name = 'ChannelEventShapeError';
+
+  constructor(eventId: string) {
+    super(`the channel event ${eventId} has a form its gateway does not read`);
+  }
+}
+
+/**
+ * The channel did not take an outgoing message. `retryable`: another attempt may succeed (the
+ * gateway is down, a timeout); otherwise the channel refused it for good. The reason is a sentence
+ * about the channel — never the customer's number or the text: it is stored with the message and
+ * shown in «Ошибки».
+ */
+export class ChannelSendError extends Error {
+  override readonly name = 'ChannelSendError';
+
+  constructor(
+    reason: string,
+    readonly retryable: boolean,
+  ) {
+    super(reason);
+  }
+}
+
+/**
+ * A call to a channel failed in a way its gateway did not describe (a socket error, a timeout, a
+ * library's error). Its message is the operation and the error's name and Node code only: a
+ * library's text may repeat the address or the body of the call, which name the chat. The
+ * pipeline wraps every such error at the gateway's boundary, so no adapter has to remember to.
+ */
+export class ChannelCallError extends Error {
+  override readonly name = 'ChannelCallError';
+
+  constructor(operation: string, error: unknown) {
+    super(`could not ${operation}: ${describeError(error)}`);
+  }
+}
+
+/**
+ * The channel no longer has the file of an attachment, or never fetched it: no retry brings it
+ * back. The reason, as for ChannelSendError, says nothing of the customer.
+ */
+export class MediaUnavailableError extends Error {
+  override readonly name = 'MediaUnavailableError';
+}
+
+/**
+ * A channel as the worker uses it (spec, section 8: «приём входящего, отправка, статусы, медиа»):
+ * what its stored events mean, sending, the files of messages. The webhook itself is its
+ * ChannelIntake, in the web role. WhatsApp's gateway is WAHA's (part 3); tests use a channel of
+ * their own (test/support/test-channel.ts).
+ *
+ * An error of `interpret`, `newMessageId`, `send` or `fetchMedia` holds no number, chat, text or
+ * address of the channel: the pipeline passes on only ChannelEventShapeError, ChannelSendError and
+ * MediaUnavailableError as they are (their texts are the gateway's own sentences) and wraps any
+ * other in ChannelCallError.
+ */
+export interface ChannelGateway {
+  readonly channel: Channel;
+  /**
+   * What the event means; none for an event that changes nothing. Reads the payload only — no
+   * call outside the process. Throws ChannelEventShapeError for a form it does not read.
+   */
+  interpret(event: StoredChannelEvent): readonly ChannelUpdate[];
+  /** A new id for an outgoing message, in the canonical form `messages.external_id` stores. */
+  newMessageId(signal: AbortSignal): Promise<string>;
+  /** Sends the message once; throws ChannelSendError when the channel did not take it. */
+  send(message: OutgoingMessage, signal: AbortSignal): Promise<void>;
+  /**
+   * The file of the attachment at `position` of the message the event brought. Throws
+   * MediaUnavailableError when the channel does not have it.
+   */
+  fetchMedia(
+    event: StoredChannelEvent,
+    position: number,
+    signal: AbortSignal,
+  ): Promise<MediaDownload>;
+}
+
+/** The gateways of the channels the worker runs. */
+export const CHANNEL_GATEWAYS = Symbol('CHANNEL_GATEWAYS');
