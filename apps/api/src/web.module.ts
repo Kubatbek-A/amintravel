@@ -5,6 +5,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
 import type { AppConfig } from './config/config.js';
 import { ConfigModule } from './config/config.module.js';
+import { ConversationsModule } from './conversations/conversations.module.js';
 import { DatabaseModule } from './db/database.module.js';
 import { ErrorLogModule } from './error-log/error-log.module.js';
 import { HealthController } from './health/health.controller.js';
@@ -45,6 +46,7 @@ export class WebModule {
         SuppliersAdminModule,
         SearchModule,
         ErrorLogModule,
+        ConversationsModule,
       ],
       controllers: [HealthController],
       providers: [ReadinessService, { provide: APP_FILTER, useClass: AllExceptionsFilter }],
