@@ -1,6 +1,6 @@
 import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import type { Job, JobResult, JobWithMetadata, PgBoss } from 'pg-boss';
+import type { JobResult, JobWithMetadata, PgBoss } from 'pg-boss';
 import type { AppConfig } from '../config/config.js';
 import { InjectConfig } from '../config/config.module.js';
 import { QUEUE } from '../queue/queue.module.js';
@@ -18,15 +18,23 @@ export interface JobHandler<TData extends object = object> {
   queue: QueueDefinition<TData>;
   // A method, not a function-typed property: a handler of a specific data type must be
   // assignable to the list of handlers of any data type.
-  handle(job: Job<TData>): Promise<void>;
+  handle(job: JobWithMetadata<TData>): Promise<void>;
 }
 
 /** Pairs a queue with its code, keeping the job data typed as the queue declares it. */
 export function jobHandler<TData extends object>(
   queue: QueueDefinition<TData>,
-  handle: (job: Job<TData>) => Promise<void>,
+  handle: (job: JobWithMetadata<TData>) => Promise<void>,
 ): JobHandler<TData> {
   return { queue, handle };
+}
+
+/**
+ * Whether no retry follows if this attempt fails: the handler then records the failure where the
+ * user sees it (a message `failed`) before the job goes to the dead-letter queue.
+ */
+export function isLastAttempt(job: { retryCount: number; retryLimit: number }): boolean {
+  return job.retryCount >= job.retryLimit;
 }
 
 /** The handlers this worker process runs: the application's, plus a test's own. */

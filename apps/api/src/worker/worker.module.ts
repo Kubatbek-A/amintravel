@@ -2,6 +2,11 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import type { DestinationStream } from 'pino';
 import { CatalogJobs } from '../catalog/catalog-jobs.js';
 import { CatalogModule } from '../catalog/catalog.module.js';
+import { ChannelEventProcessor } from '../channels/channel-event-processor.js';
+import type { ChannelGateway } from '../channels/channel-gateway.js';
+import { ChannelsWorkerModule } from '../channels/channels-worker.module.js';
+import { MediaFetcher } from '../channels/media-fetcher.js';
+import { MessageSender } from '../channels/message-sender.js';
 import type { AppConfig } from '../config/config.js';
 import { ConfigModule } from '../config/config.module.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
@@ -9,12 +14,20 @@ import { DatabaseModule } from '../db/database.module.js';
 import { loggerModule } from '../logging/logger.js';
 import { QUEUE_POLL_SECONDS } from '../queue/pg-boss.js';
 import { QueueModule } from '../queue/queue.module.js';
-import { catalogSyncAllQueue, catalogSyncQueue, cleanupQueue } from '../queue/queues.js';
+import {
+  catalogSyncAllQueue,
+  catalogSyncQueue,
+  cleanupQueue,
+  mediaFetchQueue,
+  messageSendQueue,
+  webhookProcessQueue,
+} from '../queue/queues.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { SuppliersModule } from '../suppliers/suppliers.module.js';
 import { CleanupService } from './cleanup.service.js';
 import { HeartbeatService } from './heartbeat.service.js';
 import {
+  isLastAttempt,
   JOB_HANDLERS,
   JOB_RUNNER_OPTIONS,
   type JobHandler,
@@ -29,10 +42,23 @@ export interface WorkerModuleOptions {
   extraJobHandlers?: readonly JobHandler[];
   /** Between polls of an idle queue, in seconds; tests shorten it. */
   queuePollSeconds?: number;
+  /** The channels' gateways; tests pass their own channel (part 3 adds WAHA's). */
+  channelGateways?: readonly ChannelGateway[];
+}
+
+/** The services behind the channels' jobs. */
+interface ChannelWork {
+  events: ChannelEventProcessor;
+  media: MediaFetcher;
+  sender: MessageSender;
 }
 
 /** The handlers every worker runs. Later parts add theirs here. */
-function appJobHandlers(cleanup: CleanupService, catalog: CatalogJobs): JobHandler[] {
+function appJobHandlers(
+  cleanup: CleanupService,
+  catalog: CatalogJobs,
+  channels: ChannelWork,
+): JobHandler[] {
   return [
     jobHandler(cleanupQueue, async () => {
       await cleanup.run();
@@ -41,6 +67,11 @@ function appJobHandlers(cleanup: CleanupService, catalog: CatalogJobs): JobHandl
     jobHandler(catalogSyncAllQueue, async () => {
       await catalog.requestAll();
     }),
+    jobHandler(webhookProcessQueue, (job) => channels.events.process(job.data.eventId)),
+    jobHandler(mediaFetchQueue, (job) => channels.media.fetch(job.data, isLastAttempt(job))),
+    jobHandler(messageSendQueue, (job) =>
+      channels.sender.send(job.data.messageId, isLastAttempt(job)),
+    ),
   ];
 }
 
@@ -60,15 +91,22 @@ export class WorkerModule {
         SuppliersModule,
         CatalogModule,
         ConversationsModule,
+        ChannelsWorkerModule.forRoot(options.channelGateways),
       ],
       providers: [
         HeartbeatService,
         CleanupService,
         {
           provide: JOB_HANDLERS,
-          inject: [CleanupService, CatalogJobs],
-          useFactory: (cleanup: CleanupService, catalog: CatalogJobs): JobHandler[] => [
-            ...appJobHandlers(cleanup, catalog),
+          inject: [CleanupService, CatalogJobs, ChannelEventProcessor, MediaFetcher, MessageSender],
+          useFactory: (
+            cleanup: CleanupService,
+            catalog: CatalogJobs,
+            events: ChannelEventProcessor,
+            media: MediaFetcher,
+            sender: MessageSender,
+          ): JobHandler[] => [
+            ...appJobHandlers(cleanup, catalog, { events, media, sender }),
             ...(options.extraJobHandlers ?? []),
           ],
         },
