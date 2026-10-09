@@ -9,7 +9,10 @@ import { daysBetween, type SearchQuery } from '@amin/contracts';
 /**
  * Departure dates asked of a supplier in one request, when the limit of requests allows: a week.
  * The suppliers' own limits are not published (stage 2 plan, section 2); a narrower window also
- * gives the one page read (the cheapest price of each hotel) more dates. Part 7 checks it.
+ * gives the one page read (the cheapest price of each hotel, a hundred hotels at Kompas) more
+ * dates. Measured on Kompas (reference, section 8): a week of one night count answers in 2–3 s
+ * with six pages of hotels for the Emirates; 30 days and 3–14 nights still answer (6 s), 90 days
+ * and 1–21 nights are refused as too wide (SAMO 101).
  */
 export const SEARCH_WINDOW_DAYS = 7;
 

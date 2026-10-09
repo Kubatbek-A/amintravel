@@ -1,6 +1,6 @@
 # 02 — Исследование SAMO Online API и XML Gate
 
-Статус: по официальной документации; живая проверка на API поставщиков **ещё не выполнена** (нет токенов в окружении).
+Статус: по официальной документации; API Kompas проверен с сервера 2026-10-08 (справочник `06-samo-api-reference.md`, раздел 8), Crystal Bay — ещё нет.
 
 Источники (прочитаны 2026-10-05):
 
@@ -31,6 +31,8 @@
 Следствие: запросы к поставщикам должны идти только с backend со статическим исходящим IP.
 
 **Проверено вживую 2026-10-05.** Все три токена (API Kompas, API Crystal Bay, XML Gate Kompas) привязаны к IP: запрос с адреса, которого нет в списке токена, получает `apiKey provided, but invalid, blacklisted address {IP}`. API отвечает HTTP 403 с JSON-телом; XML Gate — HTTP 200 с `<Error>` внутри `<Response>`, то есть ошибку XML Gate нельзя определять по HTTP-коду. Отказ приходит быстро (0,07–0,3 с). Остальные методы не проверены до добавления нашего IP поставщиками.
+
+**2026-10-08.** Kompas добавил IP сервера (23.88.122.57) к API-токену: справочники поиска, `SearchTour_PRICES`, `SearchTour_ALL`, `SearchTour_CURRENCIES`, `SearchTour_CHECKIN`, `SearchTour_NIGHTS` и `Hotels_STATES` с сервера отвечают (HTTP 200, JSON; ответы, замеры и что из них следует — `06-samo-api-reference.md`, раздел 8). С других адресов по-прежнему `blacklisted address`. XML Gate Kompas и токен Crystal Bay с сервера не проверялись.
 
 ## 3. Поиск туров
 
@@ -90,25 +92,25 @@
 
 ## 7. Capability-таблица
 
-Документация общая; фактический набор методов зависит от версии инсталляции оператора и области действия токена. Колонки поставщиков заполняются после живой проверки.
+Документация общая; фактический набор методов зависит от версии инсталляции оператора и области действия токена. Kompas — по проверке 2026-10-08 (вызывались только читающие методы); Crystal Bay — после того как она добавит IP сервера.
 
 | Capability | Документация SAMO | Kompas | Crystal Bay |
 |---|---|---|---|
-| Destinations / Countries | `SearchTour_STATES` | не проверено | не проверено |
-| Departure cities | `SearchTour_TOWNFROMS` | не проверено | не проверено |
-| Resorts | `SearchTour_TOWNS` | не проверено | не проверено |
-| Hotels | `SearchTour_HOTELS`, `Hotels_*` | не проверено | не проверено |
-| Room types | в выдаче цен, `Hotels_DETAILS` | не проверено | не проверено |
-| Tours | `SearchTour_TOURS` | не проверено | не проверено |
-| Prices / Search | `SearchTour_PRICES` | не проверено | не проверено |
-| Availability | поля выдачи, `HotelStopsale_*`, `FreightMonitor_*` | не проверено | не проверено |
-| Price check | нет отдельного метода | — | — |
+| Destinations / Countries | `SearchTour_STATES` | работает: 44 страны, из Бишкека — 14 | не проверено |
+| Departure cities | `SearchTour_TOWNFROMS` | работает: 40 городов, есть Бишкек и Ош | не проверено |
+| Resorts | `SearchTour_TOWNS` | работает | не проверено |
+| Hotels | `SearchTour_HOTELS`, `Hotels_*` | `SearchTour_HOTELS` работает (до 1 418 отелей на страну); `Hotels_*`: в `Hotels_STATES` 5 стран, не наших — описаний нет | не проверено |
+| Room types | в выдаче цен, `Hotels_DETAILS` | в выдаче цен (`room`, `roomKey`) | не проверено |
+| Tours | `SearchTour_TOURS` | есть в `SearchTour_ALL` (не используется) | не проверено |
+| Prices / Search | `SearchTour_PRICES` | работает: 100 цен на страницу, `pager`, 1,4–5,7 с | не проверено |
+| Availability | поля выдачи, `HotelStopsale_*`, `FreightMonitor_*` | поля выдачи (`hotelAvailability`, `freights`, `stopSale`); `HotelStopsale_*`, `FreightMonitor_*` не вызывались | не проверено |
+| Price check | нет отдельного метода | суженный `SearchTour_PRICES`: предложение находится по ключам (id меняется) | — |
 | Booking | нет для пакетных туров | — | — |
 | Cancellation | нет | — | — |
 | Booking status | нет | — | — |
-| Documents | `Claim_Document*` (2025.09+) | не проверено | не проверено |
+| Documents | `Claim_Document*` (2025.09+) | не проверено (методы заявок не вызываются) | не проверено |
 | Payments | банковские интеграции оператора | не применимо | не применимо |
-| XML Gate | есть | токен выдан | токен не выдан |
+| XML Gate | есть | токен выдан, не проверялся (в v1 не используется) | токен не выдан |
 
 ## 8. Вопросы поставщикам
 
