@@ -1,0 +1,62 @@
+{
+  "SearchTour_CURRENCIES": [
+    {
+      "id": 1,
+      "name": "KZT",
+      "nameAlt": "KZT",
+      "rates": [
+        {
+          "id": 2,
+          "nominal": 1,
+          "value": "0.00220264",
+          "currencyISO": "USD",
+          "alias": "USD"
+        }
+      ],
+      "selected": 1,
+      "currencyISO": "KZT",
+      "alias": "KZT"
+    },
+    {
+      "id": 2,
+      "name": "USD",
+      "nameAlt": "USD",
+      "rates": [
+        {
+          "id": 1,
+          "nominal": 1,
+          "value": "454",
+          "currencyISO": "KZT",
+          "alias": "KZT"
+        },
+        {
+          "id": 7,
+          "nominal": 1,
+          "value": "87.5",
+          "currencyISO": "KGS",
+          "alias": "KGS"
+        }
+      ],
+      "selected": 0,
+      "currencyISO": "USD",
+      "alias": "USD"
+    },
+    {
+      "id": 7,
+      "name": "KGS",
+      "nameAlt": "KGS",
+      "rates": [
+        {
+          "id": 2,
+          "nominal": 1,
+          "value": "0.01142857",
+          "currencyISO": "USD",
+          "alias": "USD"
+        }
+      ],
+      "selected": 0,
+      "currencyISO": "KGS",
+      "alias": "KGS"
+    }
+  ]
+}

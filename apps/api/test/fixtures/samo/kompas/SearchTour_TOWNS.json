@@ -1,0 +1,52 @@
+{
+  "SearchTour_TOWNS": [
+    {
+      "id": 95,
+      "name": "Алания",
+      "nameAlt": "Alanya",
+      "region": "Алания",
+      "regionAlt": "Alanya",
+      "regionKey": 46,
+      "districts": [],
+      "districtsSelected": 0,
+      "regionSelected": 0,
+      "selected": 0
+    },
+    {
+      "id": 29,
+      "name": "Анталия",
+      "nameAlt": "ANTALYA",
+      "region": "Анталия",
+      "regionAlt": "Antalya",
+      "regionKey": 33,
+      "districts": [],
+      "districtsSelected": 0,
+      "regionSelected": 0,
+      "selected": 0
+    },
+    {
+      "id": 1927,
+      "name": "Демре",
+      "nameAlt": "Demre",
+      "region": "Анталия",
+      "regionAlt": "Antalya",
+      "regionKey": 33,
+      "districts": [],
+      "districtsSelected": 0,
+      "regionSelected": 0,
+      "selected": 0
+    },
+    {
+      "id": 1983,
+      "name": "Кунду",
+      "nameAlt": "Kundu",
+      "region": "Анталия",
+      "regionAlt": "Antalya",
+      "regionKey": 33,
+      "districts": [],
+      "districtsSelected": 0,
+      "regionSelected": 0,
+      "selected": 0
+    }
+  ]
+}

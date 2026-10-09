@@ -7,6 +7,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 /** `apps/api/test/fixtures/samo`: `<Action>.json` per method (see the README there). */
 export const SAMO_FIXTURES_DIR = path.resolve(import.meta.dirname, '../fixtures/samo');
 
+/** Live answers of Kompas, trimmed and without anything secret (the README of the folder above). */
+export const KOMPAS_FIXTURES_DIR = path.join(SAMO_FIXTURES_DIR, 'kompas');
+
+export interface FakeSamoOptions {
+  /** Where the `<Action>.json` answers come from: SAMO_FIXTURES_DIR by default. */
+  fixturesDir?: string;
+}
+
 /** The installation's path on the fake server: the client must keep the path of its base URL. */
 const BASE_PATH = '/samo';
 const ENDPOINT = `${BASE_PATH}/export/default.php`;
@@ -55,8 +63,8 @@ export interface FakeSamoRequest {
 /**
  * A stand-in for a supplier's SAMO Online API on 127.0.0.1 and a random port. It checks the fixed
  * parameters and the token like SAMO does (a wrong or missing token gets HTTP 403 with the
- * documented text), answers each method from its fixture or from what the test scripted, and
- * records requests without the token.
+ * documented text), answers each method from its fixture (the derived ones, or the live samples of
+ * Kompas: `fixturesDir`) or from what the test scripted, and records requests without the token.
  */
 export class FakeSamoServer {
   readonly requests: FakeSamoRequest[] = [];
@@ -71,13 +79,19 @@ export class FakeSamoServer {
     private readonly server: Server,
     private readonly token: string,
     readonly baseUrl: string,
+    private readonly fixturesDir: string,
   ) {}
 
-  static async start(token: string): Promise<FakeSamoServer> {
+  static async start(token: string, options: FakeSamoOptions = {}): Promise<FakeSamoServer> {
     const server = createServer();
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as AddressInfo;
-    const fake = new FakeSamoServer(server, token, `http://127.0.0.1:${port}${BASE_PATH}`);
+    const fake = new FakeSamoServer(
+      server,
+      token,
+      `http://127.0.0.1:${port}${BASE_PATH}`,
+      options.fixturesDir ?? SAMO_FIXTURES_DIR,
+    );
     server.on('request', (req, res) => {
       fake.handle(req, res).catch(() => res.destroy());
     });
@@ -158,7 +172,7 @@ export class FakeSamoServer {
       return send(res, status, type, reply.raw, reply.headers);
     }
     const fixture = await readFile(
-      path.join(SAMO_FIXTURES_DIR, `${path.basename(action)}.json`),
+      path.join(this.fixturesDir, `${path.basename(action)}.json`),
     ).catch(() => undefined);
     if (fixture === undefined) return sendJson(res, 400, { error: `no fixture for ${action}` });
     return send(res, status, 'application/json; charset=utf-8', fixture, reply.headers);
