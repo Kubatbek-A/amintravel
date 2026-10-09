@@ -246,6 +246,7 @@ describe('a SAMO price as an offer', () => {
       { prices: [], pager: { current: '1', total: '0' } },
       { current: 1, total: 0 },
     ],
+    ['an absurd page count', { prices: [PRICE], pager: { current: 1, total: 1e12 } }, undefined],
     ['a malformed pager', { prices: [PRICE], pager: { current: 'one' } }, undefined],
     ['an object without a pager', { prices: [PRICE] }, undefined],
     ['a plain list of prices', [PRICE], undefined],

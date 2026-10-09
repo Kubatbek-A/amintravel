@@ -129,10 +129,13 @@ export type SamoPrice = z.output<typeof PriceSchema>;
  * `pager` of an answer: page `current` of `total` (`total` 0 with an error, 1 or more otherwise). A
  * malformed one is not said: the prices are what matters.
  */
+/** The most pages a pager may claim; a larger number is not believed, and the pager is dropped. */
+export const SAMO_MAX_PAGES = 100_000;
+
 const PagerSchema = z
   .object({
     current: samoInteger.pipe(z.int().min(0)),
-    total: samoInteger.pipe(z.int().min(0)),
+    total: samoInteger.pipe(z.int().min(0).max(SAMO_MAX_PAGES)),
   })
   .optional()
   .catch(undefined);

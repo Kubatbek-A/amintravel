@@ -225,7 +225,8 @@ describe('the live answers of Kompas', () => {
     ['only its meal', (rows: LivePrice[]) => [rows[1]!]],
     ['only its room', (rows: LivePrice[]) => [{ ...rows[0]!, roomKey: 84 }]],
     [
-      'only the seats on the flight back',
+      // Seat availability is state, not identity: the same offer without seats is unsellable.
+      'no seats on the flight back',
       (rows: LivePrice[]) => [
         { ...rows[0]!, freights: { econom: { in: 'Y', class: '', out: 'N' } } },
       ],
@@ -256,6 +257,32 @@ describe('the live answers of Kompas', () => {
       expect(result).toEqual({ status: 'unavailable' });
     },
   );
+
+  it('a recheck whose flight back has fewer seats is still the offer, with the new availability', async () => {
+    const [offer] = (await adapter.searchOffers(QUERY, 1)).items;
+    const recheck = sample('SearchTour_PRICES.recheck.json') as {
+      SearchTour_PRICES: { prices: LivePrice[] };
+    };
+    const [row] = recheck.SearchTour_PRICES.prices;
+    fake.reply('SearchTour_PRICES', {
+      json: {
+        SearchTour_PRICES: {
+          ...recheck.SearchTour_PRICES,
+          prices: [{ ...row!, freights: { econom: { in: 'Y', class: '', out: 'F' } } }],
+        },
+      },
+    });
+
+    const result = await adapter.recheckOffer({
+      externalId: offer!.externalId,
+      price: offer!.price,
+      currency: offer!.currency,
+      request: offer!.request,
+    });
+
+    expect(['same', 'changed']).toContain(result.status);
+    expect(result).toMatchObject({ offer: { flightThere: 'yes', flightBack: 'few' } });
+  });
 
   it('the page after the last one is an answer without prices, not an error', async () => {
     fake.reply('SearchTour_PRICES', { json: sample('SearchTour_PRICES.beyond-last-page.json') });
