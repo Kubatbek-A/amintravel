@@ -5,6 +5,7 @@ import * as z from 'zod';
 import {
   HotelSchema,
   MealSchema,
+  samoNames,
   StatesSchema,
   TownFromsSchema,
   TownSchema,
@@ -100,6 +101,31 @@ describe('SAMO directory schemas on the documentation examples', () => {
         starGroupList: ['4'],
       },
     ]);
+  });
+});
+
+describe('samoNames: the Russian name to show and the Latin one', () => {
+  it.each([
+    [
+      'the live form: Russian name, Latin nameAlt',
+      'Бишкек',
+      'BISHKEK',
+      { name: 'Бишкек', latinName: 'BISHKEK' },
+    ],
+    [
+      'the documented form: Latin name, Russian nameAlt',
+      'Moscow',
+      'Москва',
+      { name: 'Москва', latinName: 'Moscow' },
+    ],
+    ['the same text in both', 'Гянджа', 'Гянджа', { name: 'Гянджа' }],
+    ['the same Latin text in both', 'AMATA PATONG', 'AMATA PATONG', { name: 'AMATA PATONG' }],
+    ['no nameAlt', 'Турция', undefined, { name: 'Турция' }],
+    ['an empty nameAlt', 'Турция', '', { name: 'Турция' }],
+    ['two Latin names', 'Turkiye', 'Turkey', { name: 'Turkiye', latinName: 'Turkey' }],
+    ['two different Russian names', 'Анталия', 'Анталья', { name: 'Анталия' }],
+  ])('%s', (_case, name, nameAlt, expected) => {
+    expect(samoNames({ name, nameAlt })).toEqual(expected);
   });
 });
 

@@ -58,22 +58,32 @@ const samoId = z.union([z.int().nonnegative(), z.string().regex(/^\d+$/)]).trans
 const extra = <T extends z.ZodType>(schema: T) => samoOptional(schema).catch(undefined);
 
 /**
- * The two names of a SAMO directory entry. By the reference (section 2: towns, hotels,
- * currencies; the JSON example of `SearchTour_TOWNFROMS`) `name` is Latin and `nameAlt` Russian
- * (`Moscow` / `Москва`); some method pages show only `name`, in Russian (`SearchTour_STATES`). So
- * the Russian `nameAlt` is shown when it is there, `name` otherwise, and `name` is kept as the
- * Latin one only next to a `nameAlt`. Part 7 confirms it on the live answers (question 18).
+ * The two names of a SAMO directory entry, `name` and `nameAlt`. The documentation's example has
+ * `name` in Latin and `nameAlt` in Russian (`Moscow` / `Москва`); the live answers of Kompas have
+ * it the other way round (`Бишкек` / `BISHKEK`, `Турция` / `Turkey`), or the same text in both
+ * (hotels, meal groups, `Гянджа` / `Гянджа`). So the name shown is the one in Cyrillic, whichever
+ * field carries it, and `name` when neither or both do; the other is kept as the Latin name only
+ * when it differs and is not Cyrillic itself (reference, section 7, question 18).
  */
 const NAMES = {
   name: z.string().trim().min(1),
   nameAlt: extra(z.string().trim()),
 };
 
-function names(entry: { name: string; nameAlt?: string | undefined }): {
+/** A Cyrillic letter: the name that has one is the Russian name. */
+const CYRILLIC = /[\u0400-\u04ff]/;
+
+/** The name to show and the Latin one (see NAMES), from the two names of an entry. */
+export function samoNames(entry: { name: string; nameAlt?: string | undefined }): {
   name: string;
   latinName?: string;
 } {
-  return entry.nameAlt ? { name: entry.nameAlt, latinName: entry.name } : { name: entry.name };
+  const { name, nameAlt } = entry;
+  if (nameAlt === undefined || nameAlt === '' || nameAlt === name) return { name };
+  if (CYRILLIC.test(nameAlt)) {
+    return CYRILLIC.test(name) ? { name } : { name: nameAlt, latinName: name };
+  }
+  return { name, latinName: nameAlt };
 }
 
 /**
@@ -218,7 +228,7 @@ export class SamoAdapter implements TravelSupplier {
 
   async listDepartures(options: SupplierCallOptions = {}): Promise<SupplierDeparture[]> {
     const towns = await this.#call('SearchTour_TOWNFROMS', TownFromsSchema, {}, options);
-    return towns.map((town) => ({ externalId: town.id, ...names(town) }));
+    return towns.map((town) => ({ externalId: town.id, ...samoNames(town) }));
   }
 
   async listCountries(
@@ -231,7 +241,7 @@ export class SamoAdapter implements TravelSupplier {
       this.#params('SearchTour_STATES', { TOWNFROMINC: departureId }),
       options,
     );
-    return states.map((state) => ({ externalId: state.id, ...names(state) }));
+    return states.map((state) => ({ externalId: state.id, ...samoNames(state) }));
   }
 
   async listResorts(
@@ -242,7 +252,7 @@ export class SamoAdapter implements TravelSupplier {
     return this.#rows('SearchTour_TOWNS', TownSchema, departureId, countryId, options, (town) => ({
       externalId: town.id,
       countryExternalId: countryId,
-      ...names(town),
+      ...samoNames(town),
     }));
   }
 
@@ -253,7 +263,7 @@ export class SamoAdapter implements TravelSupplier {
   ): Promise<SupplierListing<SupplierMeal>> {
     return this.#rows('SearchTour_MEALS', MealSchema, departureId, countryId, options, (meal) => ({
       externalId: meal.id,
-      ...names(meal),
+      ...samoNames(meal),
     }));
   }
 
@@ -273,7 +283,7 @@ export class SamoAdapter implements TravelSupplier {
           externalId: hotel.id,
           countryExternalId: countryId,
           resortExternalId: hotel.townKey,
-          ...names(hotel),
+          ...samoNames(hotel),
           starGroupKeys: hotel.starGroupList,
         };
         if (hotel.star) result.stars = hotel.star;

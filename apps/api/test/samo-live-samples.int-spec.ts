@@ -89,6 +89,54 @@ describe('the live answers of Kompas', () => {
     ]);
   });
 
+  it('names in Russian, with the Latin name only where the supplier has a different one', async () => {
+    const [departures, countries, resorts, meals, hotels] = await Promise.all([
+      adapter.listDepartures(),
+      adapter.listCountries('912'),
+      adapter.listResorts('912', '17'),
+      adapter.listMeals('912', '17'),
+      adapter.listHotels('912', '28'),
+    ]);
+
+    expect(departures).toEqual([
+      { externalId: '538', name: 'Вена', latinName: 'VIENNA' },
+      { externalId: '1512', name: 'Гянджа' },
+      { externalId: '912', name: 'Бишкек', latinName: 'BISHKEK' },
+      { externalId: '2116', name: 'Ош', latinName: 'Osh' },
+    ]);
+    expect(countries).toEqual([
+      { externalId: '61', name: 'Азербайджан', latinName: 'Azerbaijan' },
+      { externalId: '23', name: 'ОАЭ', latinName: 'UAE' },
+      { externalId: '17', name: 'Турция', latinName: 'Turkey' },
+    ]);
+    expect(resorts.items.map(({ name, latinName }) => [name, latinName])).toEqual([
+      ['Алания', 'Alanya'],
+      ['Анталия', 'ANTALYA'],
+      ['Демре', 'Demre'],
+      ['Кунду', 'Kundu'],
+    ]);
+    expect(meals.items.map((meal) => meal.name)).toEqual([
+      'AI',
+      'BB',
+      'FB',
+      'HB',
+      'ROOM ONLY',
+      'UAI',
+    ]);
+    expect(meals.items.every((meal) => meal.latinName === undefined)).toBe(true);
+    expect(hotels.items[0]).toEqual({
+      externalId: '37991',
+      countryExternalId: '28',
+      resortExternalId: '1317',
+      name: 'AMATA PATONG',
+      stars: '4*',
+      starKey: '4',
+      starGroupKeys: ['10002'],
+      latitude: 7.8901,
+      longitude: 98.2971,
+    });
+  });
+
   it('a range too wide is SAMO error 101 inside an answer of HTTP 200', async () => {
     fake.reply('SearchTour_PRICES', { json: sample('SearchTour_PRICES.error-101.json') });
 
