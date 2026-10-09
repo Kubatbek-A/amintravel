@@ -847,8 +847,18 @@ export const messages = pgTable(
   },
   (t) => [
     uniqueIndex('messages_channel_external_id_key').on(t.channel, t.externalId),
-    // A page of a conversation, by time, without OFFSET (part 6).
+    // A page of a conversation, by time, without OFFSET (part 6); also the pace of one
+    // conversation (part 2: its outgoing messages of the last hour, the latest one sent).
     index('messages_conversation_id_occurred_at_idx').on(t.conversationId, t.occurredAt, t.id),
+    // The pace of the whole number (part 2): the outgoing messages sent in the last minute.
+    index('messages_out_status_occurred_at_idx')
+      .on(t.status, t.occurredAt)
+      .where(sql`${t.direction} = 'out'`),
+    // The messages still to send of a conversation: the AI's replies a manager overtakes
+    // (cancelQueuedAiReplies). Few rows at any time, whatever the size of the table.
+    index('messages_queued_conversation_id_idx')
+      .on(t.conversationId)
+      .where(sql`${t.status} = 'queued'`),
     check('messages_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
     check('messages_direction_check', sql`${t.direction} in ${sqlList(MESSAGE_DIRECTIONS)}`),
     check('messages_author_check', sql`${t.author} in ${sqlList(MESSAGE_AUTHORS)}`),
