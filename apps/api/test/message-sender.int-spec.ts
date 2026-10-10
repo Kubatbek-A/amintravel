@@ -223,6 +223,7 @@ describe('sending messages (message.send)', () => {
       new ConversationsStore(pool, allowList),
       new MessageChanges(db, pool, allowList),
       queue,
+      new SettingsService({ load: () => Promise.resolve([]) }, { warn: () => undefined }),
       logger,
     );
 

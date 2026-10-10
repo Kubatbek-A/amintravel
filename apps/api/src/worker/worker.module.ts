@@ -70,7 +70,9 @@ function appJobHandlers(
     jobHandler(catalogSyncAllQueue, async () => {
       await catalog.requestAll();
     }),
-    jobHandler(webhookProcessQueue, (job) => channels.events.process(job.data.eventId)),
+    jobHandler(webhookProcessQueue, (job) =>
+      channels.events.process(job.data.eventId, isLastAttempt(job)),
+    ),
     jobHandler(mediaFetchQueue, (job) => channels.media.fetch(job.data, isLastAttempt(job))),
     jobHandler(messageSendQueue, (job) =>
       channels.sender.send(job.data.messageId, isLastAttempt(job), job.data.guard === true),
