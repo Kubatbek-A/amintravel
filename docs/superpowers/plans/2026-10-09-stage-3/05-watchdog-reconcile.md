@@ -9781,7 +9781,7 @@ describe('holding messages for the channel', () => {
       expect(await watch.read('whatsapp')).toMatchObject({
         session: 'WORKING',
         restriction,
-        restrictedUntil: expect.any(Date),
+        restrictedUntil: expect.any(Date) as Date,
       });
       expect(lines.at(-1)).toEqual({
         message: 'message held',
