@@ -53,6 +53,8 @@ describe('database module', () => {
       'supplier_resorts',
       'supplier_routes',
       'suppliers',
+      'whatsapp_contacts',
+      'whatsapp_session',
     ]);
   });
 

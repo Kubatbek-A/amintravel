@@ -1,0 +1,122 @@
+import * as z from 'zod';
+import type { QueueService } from '../../queue/queue.module.js';
+import { WHATSAPP_CONTACTS_KEY, whatsappContactsQueue } from '../../queue/queues.js';
+import {
+  type ChannelGateway,
+  type ChannelUpdate,
+  ChannelSendError,
+  type MediaDownload,
+  MediaUnavailableError,
+  type OutgoingMessage,
+  type StoredChannelEvent,
+} from '../channel-gateway.js';
+import { WahaCallError, type WahaClient } from './waha-client.js';
+import type { WahaEventReader } from './waha-events.js';
+import { canonicalMessageId } from './waha-ids.js';
+import type { WhatsAppContacts } from './whatsapp-contacts.js';
+
+/** The message of a stored `message.any` whose file is fetched: its id and its chat. */
+const StoredMessageSchema = z.looseObject({
+  payload: z.looseObject({
+    id: z.string().min(1).max(300),
+    from: z.string().min(1).max(200),
+    to: z.string().min(1).max(200),
+    fromMe: z.boolean(),
+  }),
+});
+
+/**
+ * WhatsApp's gateway: WAHA (spec, section 8), the worker's side of the channel. The webhook is
+ * WahaIntake; what an event means is WahaEventReader; this sends, and fetches files.
+ *
+ * A reply goes as a person's would (spec, section 8 «Порядок на каждый ответ»): `prepare` — the
+ * chat read (`sendSeen`), then "typing…" (`startTyping`); after the pause of typing (a job of its
+ * own, MessageSender), `send` — `stopTyping`, `sendText` with the id given before (`id`: a repeat
+ * is the same message), then the presence `offline`, so the owner's phone keeps its notifications.
+ * Only to the first listed number of the customer, as `<number>@c.us`. The steps around the text
+ * are a courtesy: their failures do not stop the text; a failure of the text is a ChannelSendError —
+ * lasting for a refusal (HTTP 4xx but 408 and 429), passing otherwise.
+ *
+ * Every error names the operation and an HTTP status at most (WahaCallError): never the number,
+ * the chat, the text or an address of WAHA.
+ */
+export class WahaGateway implements ChannelGateway {
+  readonly channel = 'whatsapp' as const;
+
+  constructor(
+    private readonly client: WahaClient,
+    private readonly events: WahaEventReader,
+    private readonly contacts: WhatsAppContacts,
+    private readonly queue: QueueService,
+  ) {}
+
+  interpret(event: StoredChannelEvent): Promise<readonly ChannelUpdate[]> {
+    return this.events.read(event);
+  }
+
+  /** The session works: its first moment is kept, and the listed numbers are resolved again. */
+  async connected(at: Date): Promise<void> {
+    await this.contacts.markConnected(at);
+    await this.queue.enqueue(whatsappContactsQueue, {}, { singletonKey: WHATSAPP_CONTACTS_KEY });
+  }
+
+  async newMessageId(signal: AbortSignal): Promise<string> {
+    const id = canonicalMessageId(await this.client.newMessageId(signal));
+    if (id === undefined) throw new Error('WAHA gave a message id of another form');
+    return id;
+  }
+
+  async prepare(message: OutgoingMessage, signal: AbortSignal): Promise<void> {
+    const chatId = chatOf(message);
+    await this.client.sendSeen(chatId, signal);
+    await this.client.startTyping(chatId, signal);
+  }
+
+  async send(message: OutgoingMessage, signal: AbortSignal): Promise<void> {
+    const chatId = chatOf(message);
+    await this.client.stopTyping(chatId, signal).catch(() => undefined);
+    try {
+      await this.client.sendText({ chatId, text: message.text, id: message.externalId }, signal);
+    } catch (error) {
+      const status = error instanceof WahaCallError ? error.status : undefined;
+      const lasting =
+        status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
+      // Only a refusal (4xx) or "too many" (429) proves WAHA did not send it; anything else —
+      // no answer, a timeout, a 5xx, a 408 — may have reached WhatsApp (owner question 1).
+      const unknown = !lasting && status !== 429;
+      throw new ChannelSendError(
+        status === undefined
+          ? 'WAHA did not answer'
+          : `WAHA ${lasting ? 'refused' : 'did not take'} the message: HTTP ${status}`,
+        !lasting && !unknown,
+        unknown,
+      );
+    }
+    await this.client.presence('offline', signal).catch(() => undefined);
+  }
+
+  async fetchMedia(
+    event: StoredChannelEvent,
+    position: number,
+    signal: AbortSignal,
+  ): Promise<MediaDownload> {
+    const parsed = StoredMessageSchema.safeParse(event.payload);
+    // A WhatsApp message has one file at most.
+    if (!parsed.success || position !== 0) {
+      throw new MediaUnavailableError('the event names no file of WAHA');
+    }
+    const { id, from, to, fromMe } = parsed.data.payload;
+    const url = await this.client.mediaUrlOf(fromMe ? to : from, id, signal);
+    if (url === null) throw new MediaUnavailableError('WAHA no longer has the file');
+    const file = await this.client.file(url, signal);
+    if (file === null) throw new MediaUnavailableError('WAHA no longer has the file');
+    return file;
+  }
+}
+
+/** The chat a reply goes to: the first listed number of the customer. */
+function chatOf(message: OutgoingMessage): string {
+  const [number] = message.numbers;
+  if (number === undefined) throw new ChannelSendError('the message has no number to go to', false);
+  return `${number}@c.us`;
+}

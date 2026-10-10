@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DroppedChannelEvents } from '../src/channels/dropped-channel-events.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
-import { channelEvents, settings } from '../src/db/schema.js';
+import { channelEvents, settings, whatsappContacts } from '../src/db/schema.js';
 import { BODY_LIMIT_BYTES } from '../src/http/create-http-app.js';
 import { createTestApp } from './support/create-test-app.js';
 import { createLogCapture } from './support/log-capture.js';
@@ -15,6 +15,8 @@ const KEY = 'test-webhook-key-0123456789abcdef0123';
 const numberOf = () => `9965${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
 const LISTED = numberOf();
 const OTHER = numberOf();
+/** The LID WAHA gave for LISTED (the worker stored it: whatsapp.contacts). */
+const LISTED_LID = String(Math.floor(Math.random() * 1e14)).padStart(15, '7');
 const TEXT = 'Секретный текст клиента';
 const SOURCE_PREFIX = 'evt_test_webhook_';
 
@@ -24,13 +26,13 @@ const sign = (body: Buffer, key = KEY) => createHmac('sha512', key).update(body)
 function wahaEvent(chat: string, overrides: Record<string, unknown> = {}) {
   return {
     id: `${SOURCE_PREFIX}${randomUUID()}`,
-    timestamp: 1_760_000_000_000,
+    timestamp: Date.now(),
     session: 'default',
     engine: 'GOWS',
     event: 'message.any',
     payload: {
       id: `false_${chat}_3EB0${randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase()}`,
-      timestamp: 1_760_000_000,
+      timestamp: Math.floor(Date.now() / 1000),
       from: chat,
       to: '996700000001@c.us',
       fromMe: false,
@@ -89,6 +91,7 @@ describe('the webhook of a channel', () => {
       .insert(settings)
       .values({ key: 'whatsapp.allowedNumbers', value: [LISTED] })
       .onConflictDoUpdate({ target: settings.key, set: { value: [LISTED] } });
+    await db.insert(whatsappContacts).values({ number: LISTED, lid: LISTED_LID });
   });
 
   afterAll(async () => {
@@ -105,6 +108,7 @@ describe('the webhook of a channel', () => {
     }
     await db.delete(channelEvents).where(like(channelEvents.sourceId, `${SOURCE_PREFIX}%`));
     await db.delete(settings).where(eq(settings.key, 'whatsapp.allowedNumbers'));
+    await db.delete(whatsappContacts).where(eq(whatsappContacts.number, LISTED));
     await app.close();
   });
 
@@ -178,7 +182,43 @@ describe('the webhook of a channel', () => {
     ]);
   });
 
-  it('drops the receipts, edits and deletions of a chat the allow-list does not have', async () => {
+  it('stores the message of a chat by the LID WAHA gave for a listed number', async () => {
+    const event = wahaEvent(`${LISTED_LID}@lid`);
+
+    expect((await deliver(event)).statusCode).toBe(200);
+
+    expect(await storedEvents(event.id)).toHaveLength(1);
+  });
+
+  it('stores the reactions of a listed chat and the status of the session', async () => {
+    const chat = `${LISTED}@c.us`;
+    const reaction = wahaEvent(chat, {
+      event: 'message.reaction',
+      payload: {
+        ...wahaEvent(chat).payload,
+        reaction: { text: '👍', messageId: `true_${chat}_3EB0AA` },
+      },
+    });
+    const status = wahaEvent(chat, {
+      event: 'session.status',
+      payload: { name: 'default', status: 'WORKING', statuses: [] },
+    });
+
+    for (const event of [reaction, status]) {
+      expect((await deliver(event)).statusCode).toBe(200);
+      expect(await storedEvents(event.id)).toHaveLength(1);
+    }
+  });
+
+  it('keeps nothing of a signed delivery played back a week later', async () => {
+    const event = wahaEvent(`${LISTED}@c.us`, { timestamp: Date.now() - 8 * 24 * 60 * 60 * 1000 });
+
+    expect((await deliver(event)).statusCode).toBe(200);
+
+    expect(await storedEvents(event.id)).toEqual([]);
+  });
+
+  it('drops the receipts, edits, deletions and reactions of a chat the allow-list does not have', async () => {
     const chat = `${OTHER}@c.us`;
     const base = wahaEvent(chat);
     const events = [

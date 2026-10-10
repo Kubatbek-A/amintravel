@@ -14,72 +14,121 @@ const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'
  * Parsed once at startup; the rest of the code receives the typed result.
  * The web role validates worker-only variables too, on purpose: one schema, fail fast.
  */
-export const EnvSchema = z.object({
-  /**
-   * Defaults to production: a deployment that forgets the variable must get the strict
-   * behaviour, not the developer conveniences. `pnpm dev` sets `development` itself.
-   */
-  NODE_ENV: z.enum(NODE_ENVS).default('production'),
-  /** Interface the HTTP server binds to. Containers must set 0.0.0.0. */
-  HOST: z.string().min(1).default('127.0.0.1'),
-  PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
-  LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
-  /**
-   * How often the worker process reports that it is alive, in milliseconds: from one second
-   * to one hour. A value outside that range is a typo or a mix-up of units.
-   */
-  WORKER_HEARTBEAT_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(15_000),
-  /**
-   * File the worker rewrites on every heartbeat with the current time. A container health check
-   * (part 7) looks at its age. Unset: no file is written.
-   */
-  WORKER_HEARTBEAT_FILE: z.string().min(1).optional(),
-  /**
-   * Directory of the built admin panel (`apps/admin/dist`). Unset: that directory is used when it
-   * has been built, and the API alone is served when it has not (development, where Vite serves
-   * the panel). Set: the bundle must be there, or the web process does not start.
-   */
-  ADMIN_DIST_DIR: z.string().min(1).optional(),
-  /** PostgreSQL connection URL. No default: every environment names its database explicitly. */
-  DATABASE_URL: z.url({
-    protocol: /^postgres(ql)?$/,
-    hostname: /.+/,
-    error: 'must be a postgres:// URL with a host',
-  }),
-  /**
-   * Most connections one process keeps open. Web and worker both count against the server's
-   * connection limit, so the sum over all processes must stay below it.
-   */
-  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
-  /**
-   * `1` on the candidate web and worker that `deploy.sh` starts next to the running release before
-   * it switches over. The worker then starts its queue but takes no jobs and writes no schedules:
-   * the check must not run real work (a catalog sync, later messages) twice, nor put its own
-   * schedules over those of the running release. Unset, empty or `0`: a normal process.
-   */
-  AMIN_RELEASE_CHECK: z
-    .preprocess((value) => (value === '' ? undefined : value), z.enum(['0', '1']).default('0'))
-    .transform((value) => value === '1'),
-  /**
-   * The key WAHA signs its webhooks with (HMAC-SHA512 of the body): the same value goes into the
-   * session's webhook configuration (stage 3, part 3). At least 32 characters without whitespace.
-   * Unset: every webhook is refused, nothing is stored.
-   */
-  WAHA_WEBHOOK_HMAC_KEY: unsetWhenEmpty(
-    z
-      .string()
-      .regex(/^\S{32,}$/, { error: 'must be at least 32 characters without whitespace' })
-      .transform((value) => new Secret(value)),
-  ),
-  /**
-   * Directory the files of messages are stored in (`media.fetch`), until the S3 storage replaces
-   * it: an absolute path, writable by the worker and readable by web. Unset: no file is fetched,
-   * an attachment stays without its file and the failure is in «Ошибки».
-   */
-  MEDIA_DIR: unsetWhenEmpty(
-    z.string().refine((value) => isAbsolute(value), { error: 'must be an absolute path' }),
-  ),
-});
+export const EnvSchema = z
+  .object({
+    /**
+     * Defaults to production: a deployment that forgets the variable must get the strict
+     * behaviour, not the developer conveniences. `pnpm dev` sets `development` itself.
+     */
+    NODE_ENV: z.enum(NODE_ENVS).default('production'),
+    /** Interface the HTTP server binds to. Containers must set 0.0.0.0. */
+    HOST: z.string().min(1).default('127.0.0.1'),
+    PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
+    LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
+    /**
+     * How often the worker process reports that it is alive, in milliseconds: from one second
+     * to one hour. A value outside that range is a typo or a mix-up of units.
+     */
+    WORKER_HEARTBEAT_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(15_000),
+    /**
+     * File the worker rewrites on every heartbeat with the current time. A container health check
+     * (part 7) looks at its age. Unset: no file is written.
+     */
+    WORKER_HEARTBEAT_FILE: z.string().min(1).optional(),
+    /**
+     * Directory of the built admin panel (`apps/admin/dist`). Unset: that directory is used when it
+     * has been built, and the API alone is served when it has not (development, where Vite serves
+     * the panel). Set: the bundle must be there, or the web process does not start.
+     */
+    ADMIN_DIST_DIR: z.string().min(1).optional(),
+    /** PostgreSQL connection URL. No default: every environment names its database explicitly. */
+    DATABASE_URL: z.url({
+      protocol: /^postgres(ql)?$/,
+      hostname: /.+/,
+      error: 'must be a postgres:// URL with a host',
+    }),
+    /**
+     * Most connections one process keeps open. Web and worker both count against the server's
+     * connection limit, so the sum over all processes must stay below it.
+     */
+    DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+    /**
+     * `1` on the candidate web and worker that `deploy.sh` starts next to the running release before
+     * it switches over. The worker then starts its queue but takes no jobs and writes no schedules:
+     * the check must not run real work (a catalog sync, later messages) twice, nor put its own
+     * schedules over those of the running release. Unset, empty or `0`: a normal process.
+     */
+    AMIN_RELEASE_CHECK: z
+      .preprocess((value) => (value === '' ? undefined : value), z.enum(['0', '1']).default('0'))
+      .transform((value) => value === '1'),
+    /**
+     * Where WAHA's API is: the `waha` service of the Compose project over the internal network
+     * (`http://waha:3000`; WAHA has no published port, so plain http). Unset: WhatsApp is not
+     * connected — the worker has no gateway for it and the «Каналы» section says so.
+     */
+    WAHA_URL: unsetWhenEmpty(
+      z
+        .string()
+        .refine(
+          (value) => {
+            if (/[\s?#]/.test(value) || !URL.canParse(value)) return false;
+            const url = new URL(value);
+            return (
+              (url.protocol === 'http:' || url.protocol === 'https:') &&
+              url.username === '' &&
+              url.password === '' &&
+              /^\/*$/.test(url.pathname)
+            );
+          },
+          { error: 'must be an http(s):// address without credentials, path, query or fragment' },
+        )
+        .transform((value) => new URL(value).origin),
+    ),
+    /**
+     * The key of WAHA's API (`X-Api-Key`): the same value WAHA itself is started with. At least 32
+     * characters without whitespace (`openssl rand -hex 32`). Needed together with WAHA_URL.
+     */
+    WAHA_API_KEY: unsetWhenEmpty(
+      z
+        .string()
+        .regex(/^\S{32,}$/, { error: 'must be at least 32 characters without whitespace' })
+        .transform((value) => new Secret(value)),
+    ),
+    /**
+     * Where WAHA delivers the webhooks of the session (its configuration, written by the «Каналы»
+     * section): the web service over the internal network, past Caddy — the internet cannot reach
+     * this route (deploy/caddy/Caddyfile).
+     */
+    WAHA_WEBHOOK_URL: z
+      .url({ protocol: /^https?$/, error: 'must be an http(s):// URL' })
+      .default('http://web:3000/api/webhooks/whatsapp'),
+    /**
+     * The key WAHA signs its webhooks with (HMAC-SHA512 of the body): the same value goes into the
+     * session's webhook configuration (stage 3, part 3). At least 32 characters without whitespace.
+     * Unset: every webhook is refused, nothing is stored.
+     */
+    WAHA_WEBHOOK_HMAC_KEY: unsetWhenEmpty(
+      z
+        .string()
+        .regex(/^\S{32,}$/, { error: 'must be at least 32 characters without whitespace' })
+        .transform((value) => new Secret(value)),
+    ),
+    /**
+     * Directory the files of messages are stored in (`media.fetch`), until the S3 storage replaces
+     * it: an absolute path, writable by the worker and readable by web. Unset: no file is fetched,
+     * an attachment stays without its file and the failure is in «Ошибки».
+     */
+    MEDIA_DIR: unsetWhenEmpty(
+      z.string().refine((value) => isAbsolute(value), { error: 'must be an absolute path' }),
+    ),
+  })
+  .superRefine((env, ctx) => {
+    // WAHA is reached at its address with its key: both, or neither.
+    if ((env.WAHA_URL === undefined) === (env.WAHA_API_KEY === undefined)) return;
+    const [missing, set] =
+      env.WAHA_URL === undefined ? ['WAHA_URL', 'WAHA_API_KEY'] : ['WAHA_API_KEY', 'WAHA_URL'];
+    ctx.addIssue({ code: 'custom', path: [missing], message: `must be set together with ${set}` });
+  });
 
 /**
  * `N` of `SUPPLIER_<N>_BASE_URL` and `SUPPLIER_<N>_API_TOKEN`. The suppliers table refers to a

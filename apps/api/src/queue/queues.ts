@@ -122,6 +122,8 @@ export interface WebhookProcessJob {
 export interface MessageSendJob {
   /** `messages.id` of an outgoing message. */
   messageId: string;
+  /** The job left for the end of a lease: it never sends, it only fails a message left hanging. */
+  guard?: boolean;
 }
 export interface MediaFetchJob {
   /** `attachments.id`. */
@@ -141,13 +143,11 @@ export const webhookProcessQueue = defineQueue<WebhookProcessJob>(WEBHOOK_PROCES
 
 /**
  * Up to five retries (spec, section 8), 10–20 s to 160–320 s apart, then the message is `failed`
- * and the job is in «Ошибки». A minute at most per attempt: the call to the channel has its own,
- * shorter timeout. KNOWN LIMITATION: the claim does not mark the message in flight (its row locks
- * end at commit, and the status stays `queued` until after the call to the channel), so two runs
- * of one message that overlap (the 60 s expiry retrying a job still running, a second worker during
- * a deploy) both pass the claim and both send. Sequential jobs are safe: the second finds it
- * `sent`. Part 3 must close this before the WAHA send is wired (a `sending` status or a lease, with
- * a test of two concurrent sends); an exclusive queue does not fit, because of the deferrals.
+ * and the job is in «Ошибки». A minute at most per attempt: the calls to the channel have their
+ * own, shorter timeout. A message has more than one job over its life — the send after the pause of
+ * typing, a later one when the pace holds it back, a guard when the lease of a send ends — and two
+ * of them may run at once: the lease (`messages.sending_until`, MessageSender) lets only one send.
+ * An exclusive queue does not fit: it would refuse the job of a pause while the current one runs.
  */
 export const messageSendQueue = defineQueue<MessageSendJob>(MESSAGE_SEND_QUEUE, {
   retryLimit: 5,
@@ -161,6 +161,21 @@ export const messageSendQueue = defineQueue<MessageSendJob>(MESSAGE_SEND_QUEUE, 
  * are the defaults' — 5 s to 40 s apart.
  */
 export const mediaFetchQueue = defineQueue<MediaFetchJob>(MEDIA_FETCH_QUEUE, {
+  policy: 'exclusive',
+  expireInSeconds: 60,
+});
+
+/**
+ * Learns from WAHA what the listed WhatsApp numbers need (stage 3, part 3): the LID of each, and
+ * whether the owner's account talked to it before the platform was connected. Every ten minutes,
+ * when the session starts working and when the allow-list changes; one at a time (`exclusive`).
+ * The job carries no data: it reads the list.
+ */
+export const WHATSAPP_CONTACTS_QUEUE = 'whatsapp.contacts';
+export const WHATSAPP_CONTACTS_CRON = '*/10 * * * *';
+/** The `singletonKey` of every job of the queue: one waits or runs at a time. */
+export const WHATSAPP_CONTACTS_KEY = 'whatsapp';
+export const whatsappContactsQueue = defineQueue<Record<string, never>>(WHATSAPP_CONTACTS_QUEUE, {
   policy: 'exclusive',
   expireInSeconds: 60,
 });
@@ -183,6 +198,7 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   webhookProcessQueue,
   messageSendQueue,
   mediaFetchQueue,
+  whatsappContactsQueue,
 ];
 
 export interface ScheduleDefinition {
@@ -198,6 +214,7 @@ export interface ScheduleDefinition {
 export const APP_SCHEDULES: readonly ScheduleDefinition[] = [
   { queue: CLEANUP_QUEUE, cron: CLEANUP_CRON },
   { queue: CATALOG_SYNC_ALL_QUEUE, cron: CATALOG_SYNC_CRON },
+  { queue: WHATSAPP_CONTACTS_QUEUE, cron: WHATSAPP_CONTACTS_CRON },
 ];
 
 export function queueByName(name: string): QueueDefinition | undefined {

@@ -1,5 +1,4 @@
 import type { Readable } from 'node:stream';
-import type { ContactIdentity } from '../conversations/contact-allow-list.js';
 import type { InboundMessage, PhoneMessage } from '../conversations/conversations-store.js';
 import { describeError } from '../conversations/data-error.js';
 import type { DeliveryStatus, MessageRef } from '../conversations/message-changes.js';
@@ -18,14 +17,18 @@ export interface StoredChannelEvent {
 /**
  * What an event means for the conversations, in the words of the conversations layer: a message
  * of the customer, a message a manager wrote from the phone, an edit, a deletion, a status of an
- * outgoing message. Every id of a message is in its canonical form (`messages.external_id`).
+ * outgoing message, the customer's reaction to a message (an emoji; null — taken back). Every id of
+ * a message is in its canonical form (`messages.external_id`). `connected`: the channel's session
+ * works (again) — the gateway's own business (ChannelGateway.connected).
  */
 export type ChannelUpdate =
   | { kind: 'inbound'; message: InboundMessage }
   | { kind: 'from-phone'; message: PhoneMessage }
   | { kind: 'edit'; ref: MessageRef; text: string; editedAt: Date }
   | { kind: 'revoke'; ref: MessageRef; revokedAt: Date }
-  | { kind: 'status'; ref: MessageRef; status: DeliveryStatus; error?: string };
+  | { kind: 'status'; ref: MessageRef; status: DeliveryStatus; error?: string }
+  | { kind: 'reaction'; ref: MessageRef; emoji: string | null; reactedAt: Date }
+  | { kind: 'connected'; at: Date };
 
 /** An outgoing message as its gateway sends it. */
 export interface OutgoingMessage {
@@ -37,8 +40,11 @@ export interface OutgoingMessage {
    * message from the phone.
    */
   externalId: string;
-  /** How the channel names the customer; the gateway picks the one it sends to. */
-  identities: readonly ContactIdentity[];
+  /**
+   * The customer's numbers that are on the allow-list, at least one — never another of the
+   * customer's ids (stage 3, part 3): the gateway sends to the first.
+   */
+  numbers: readonly string[];
   text: string;
 }
 
@@ -65,9 +71,9 @@ export class ChannelEventShapeError extends Error {
 
 /**
  * The channel did not take an outgoing message. `retryable`: another attempt may succeed (the
- * gateway is down, a timeout); otherwise the channel refused it for good. The reason is a sentence
- * about the channel — never the customer's number or the text: it is stored with the message and
- * shown in «Ошибки».
+ * gateway is down, it said "too many"); otherwise the channel refused it for good. The reason is a
+ * sentence about the channel — never the customer's number or the text: it is stored with the
+ * message and shown in «Ошибки».
  */
 export class ChannelSendError extends Error {
   override readonly name = 'ChannelSendError';
@@ -75,6 +81,8 @@ export class ChannelSendError extends Error {
   constructor(
     reason: string,
     readonly retryable: boolean,
+    /** The channel may have taken the message (no answer, a timeout, a 5xx): it is not sent again. */
+    readonly outcomeUnknown = false,
   ) {
     super(reason);
   }
@@ -108,7 +116,7 @@ export class MediaUnavailableError extends Error {
  * ChannelIntake, in the web role. WhatsApp's gateway is WAHA's (part 3); tests use a channel of
  * their own (test/support/test-channel.ts).
  *
- * An error of `interpret`, `newMessageId`, `send` or `fetchMedia` holds no number, chat, text or
+ * An error of `interpret`, `newMessageId`, `prepare`, `send` or `fetchMedia` holds no number, chat, text or
  * address of the channel: the pipeline passes on only ChannelEventShapeError, ChannelSendError and
  * MediaUnavailableError as they are (their texts are the gateway's own sentences) and wraps any
  * other in ChannelCallError.
@@ -116,12 +124,20 @@ export class MediaUnavailableError extends Error {
 export interface ChannelGateway {
   readonly channel: Channel;
   /**
-   * What the event means; none for an event that changes nothing. Reads the payload only — no
-   * call outside the process. Throws ChannelEventShapeError for a form it does not read.
+   * What the event means; none for an event that changes nothing. Reads the payload and what the
+   * platform knows of the channel's contacts (WhatsApp: the LIDs of the listed numbers) — no call
+   * outside the process and the database. Throws ChannelEventShapeError for a form it does not read.
    */
-  interpret(event: StoredChannelEvent): readonly ChannelUpdate[];
+  interpret(event: StoredChannelEvent): Promise<readonly ChannelUpdate[]>;
+  /** The session works (an update `connected`): what the gateway does then, if anything. */
+  connected?(at: Date): Promise<void>;
   /** A new id for an outgoing message, in the canonical form `messages.external_id` stores. */
   newMessageId(signal: AbortSignal): Promise<string>;
+  /**
+   * Shows the customer that a reply is coming (WhatsApp: the chat read, then "typing…"), before the
+   * pause of typing; `send` ends it. Only a courtesy: message.send logs a failure and goes on.
+   */
+  prepare(message: OutgoingMessage, signal: AbortSignal): Promise<void>;
   /** Sends the message once; throws ChannelSendError when the channel did not take it. */
   send(message: OutgoingMessage, signal: AbortSignal): Promise<void>;
   /**

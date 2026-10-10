@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { ContactAllowList } from '../conversations/contact-allow-list.js';
-import { withoutCustomerData } from '../conversations/data-error.js';
+import { describeError, withoutCustomerData } from '../conversations/data-error.js';
 import { MESSAGE_ERROR_MAX_LENGTH } from '../conversations/message-changes.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
@@ -18,38 +18,64 @@ import {
   ChannelSendError,
   type OutgoingMessage,
 } from './channel-gateway.js';
-import { nextSendAt, type SendPace } from './send-pace.js';
+import { nextSendAt, type SendPace, typingTime } from './send-pace.js';
 
 /**
- * The longest the calls to the channel of one job take, together (a new id, a send): within the
- * worker's 20 s to stop (stage 2, part 5). A slower call is tried again by the job's next attempt.
+ * The longest the calls to the channel of one job take, together (a new id, typing, a send): within
+ * the worker's 20 s to stop (stage 2, part 5). A slower call is tried again by the job's next
+ * attempt.
  */
 export const CHANNEL_CALL_TIMEOUT_MS = 10_000;
+
+/**
+ * How long one attempt holds the message while it sends it (`sending_until`): longer than the
+ * attempt can take (CHANNEL_CALL_TIMEOUT_MS, then one write), as long as pg-boss lets a job run
+ * before it retries it (`expireInSeconds` of message.send). No other attempt sends the message
+ * before this time.
+ */
+export const SEND_LEASE_MS = 60_000;
+
+/** A pause shorter than this is not worth a job of its own: the attempt goes on at once. */
+const WAIT_TOLERANCE_MS = 1_000;
+
+/** Why a message whose attempt ended without a word is not sent again (stored, shown). */
+export const UNKNOWN_OUTCOME =
+  'an attempt to send it ended without an answer; it is not sent again';
 
 /** The pace message.send keeps (SEND_PACE; settings of the «WhatsApp» group in part 6). */
 export const PACE_OF_SENDING = Symbol('PACE_OF_SENDING');
 
-/** What the claim decided: send this, or nothing (the reason is logged). */
+/** What the claim decided: type, send, wait, or nothing (the reason is logged). */
 type Claim =
-  | { send: OutgoingMessage }
-  | { skip: 'not-queued' | 'cancelled' | 'refused' | 'missing' }
+  | { type: OutgoingMessage }
+  | { send: OutgoingMessage; typeFirst: boolean }
+  | { skip: 'not-queued' | 'cancelled' | 'refused' | 'missing' | 'unknown-outcome' }
   | { deferred: Date };
 
 /**
- * `message.send` (spec, section 8 «Общее»): sends one outgoing message through its channel, once.
+ * `message.send` (spec, section 8 «Общее» and «Порядок на каждый ответ»): sends one outgoing message
+ * through its channel, once, as a person would — the chat read and "typing…" first, the reply after
+ * a pause that grows with its length.
  *
  * 1. The channel's id of the message comes first and is stored before anything is sent
  *    (`external_id`): every attempt sends the same id, and the channel's echo of our own message
- *    finds it stored — a repeat, not a message a manager wrote from the phone, which would hand
- *    the conversation to the manager and cancel the AI's replies.
+ *    finds it stored — a repeat, not a message a manager wrote from the phone.
  * 2. The claim, one short transaction: the conversation's row is locked first, then the message's
- *    — the order of ConversationModes and of a message from the phone, so the two never wait for
- *    each other. Only a message still `queued` goes on; an AI reply to a conversation a manager
- *    took is cancelled; a contact no longer on the allow-list gets nothing (`failed`). A message
- *    over the pace (SendPace) waits: a new job of it starts when the pace allows, in the same
- *    transaction, and this one ends — the worker never sleeps.
- * 3. The send, outside any transaction, then `sent`: the channel has it, also when a manager
- *    cancelled it in the meantime.
+ *    — the order of ConversationModes and of a message from the phone. Only a message still
+ *    `queued` goes on; an AI reply to a conversation a manager took is cancelled; a contact whose
+ *    numbers are all off the allow-list (read as stored now) gets nothing (`failed`), and the
+ *    channel gets only the listed numbers.
+ * 3. Typing: the first claim keeps the pace (SendPace: a later job if needed), marks the message
+ *    typed until a moment (`typing_until`; it counts for the pace from now on) and puts the job of
+ *    the send in the queue for that moment; then the channel shows "typing…". The worker never
+ *    sleeps: a pause is the start time of a job.
+ * 4. The send: the claim takes a lease (`sending_until`) — no other attempt sends the message
+ *    until it ends, so two attempts that overlap (a job retried while it still runs, a second
+ *    worker) send it once — and puts a guard job in the queue for when it ends. Outside the
+ *    transaction the message is read once more (a manager who took the conversation a moment ago
+ *    cancelled it), then sent, then `sent`. An attempt that ended without a word (the worker
+ *    killed, the database gone between the send and the record) leaves its lease behind: the next
+ *    claim — the retry, or the guard — fails the message instead of sending it a second time.
  *
  * A failure the channel calls lasting fails the message and goes to «Ошибки» at once; any other is
  * retried, and the last attempt fails the message (spec: up to five retries). The reason stored
@@ -71,8 +97,11 @@ export class MessageSender {
     this.#gateways = new Map(gateways.map((gateway) => [gateway.channel, gateway]));
   }
 
-  /** `lastAttempt`: no retry follows a failure of this one. */
-  async send(messageId: string, lastAttempt: boolean): Promise<void> {
+  /**
+   * `lastAttempt`: no retry follows a failure of this one. `guard`: the job the end of a lease
+   * left in the queue — it never sends, it only fails a message whose attempt ended without a word.
+   */
+  async send(messageId: string, lastAttempt: boolean, guard = false): Promise<void> {
     const [message] = await this.db
       .select({
         channel: messages.channel,
@@ -86,6 +115,10 @@ export class MessageSender {
       return;
     }
     if (message.status !== 'queued') return;
+    if (guard) {
+      await this.#checkLease(messageId);
+      return;
+    }
     const gateway = this.#gateways.get(message.channel);
     if (gateway === undefined) {
       throw new TerminalJobError(new Error(`the channel ${message.channel} has no gateway`));
@@ -104,16 +137,34 @@ export class MessageSender {
       withTransaction(this.pool, (tx) => this.#claim(tx, messageId)),
     );
     if ('skip' in claim) {
-      this.logger.info({ messageId, outcome: claim.skip }, 'message not sent');
+      // An unknown outcome is a failure the manager must see: it is logged as `#fail` logs one.
+      const log = claim.skip === 'unknown-outcome' ? 'warn' : 'info';
+      this.logger[log]({ messageId, outcome: claim.skip }, 'message not sent');
       return;
     }
     if ('deferred' in claim) {
       this.logger.info({ messageId, until: claim.deferred.toISOString() }, 'message deferred');
       return;
     }
+    if ('type' in claim) {
+      await this.#prepare(gateway, claim.type, deadline);
+      this.logger.info({ messageId }, 'message typing');
+      return;
+    }
+    if (claim.typeFirst) await this.#prepare(gateway, claim.send, deadline);
+    if (!(await this.#stillToSend(messageId))) {
+      await this.#release(messageId);
+      this.logger.info({ messageId, outcome: 'cancelled' }, 'message not sent');
+      return;
+    }
     try {
       await gateway.send(claim.send, deadline);
     } catch (error) {
+      if (error instanceof ChannelSendError && error.outcomeUnknown) {
+        // Sent or not, nobody knows: never sent a second time blindly (owner question 1).
+        await this.#fail(messageId, UNKNOWN_OUTCOME);
+        throw new TerminalJobError(error);
+      }
       const lasting = error instanceof ChannelSendError && !error.retryable;
       if (lasting || lastAttempt) {
         await this.#fail(
@@ -122,6 +173,9 @@ export class MessageSender {
             ? error.message
             : 'the channel did not take the message',
         );
+      } else {
+        // The channel did not take it: the next attempt may send it at once.
+        await this.#release(messageId).catch(() => undefined);
       }
       if (lasting) throw new TerminalJobError(error);
       // The error of the channel's library may repeat the chat or the text it was given.
@@ -132,7 +186,7 @@ export class MessageSender {
     await withoutCustomerData('record a sent message', () =>
       this.db
         .update(messages)
-        .set({ status: 'sent', error: null })
+        .set({ status: 'sent', error: null, sendingUntil: null })
         .where(and(eq(messages.id, messageId), inArray(messages.status, ['queued', 'cancelled']))),
     );
     this.logger.info({ messageId }, 'message sent');
@@ -177,6 +231,8 @@ export class MessageSender {
         author: messages.author,
         externalId: messages.externalId,
         text: messages.text,
+        typingUntil: messages.typingUntil,
+        sendingUntil: messages.sendingUntil,
       })
       .from(messages)
       .where(eq(messages.id, messageId))
@@ -184,7 +240,10 @@ export class MessageSender {
     if (conversation === undefined || message === undefined) return { skip: 'missing' };
     if (message.status !== 'queued' || message.externalId === null) return { skip: 'not-queued' };
     if (message.author === 'ai' && conversation.mode === 'human') {
-      await tx.update(messages).set({ status: 'cancelled' }).where(eq(messages.id, messageId));
+      await tx
+        .update(messages)
+        .set({ status: 'cancelled', sendingUntil: null })
+        .where(eq(messages.id, messageId));
       return { skip: 'cancelled' };
     }
     const identities = await tx
@@ -196,41 +255,151 @@ export class MessageSender {
           eq(customerIdentities.channel, conversation.channel),
         ),
       );
-    if (!(await this.allowList.admits(conversation.channel, identities))) {
+    const numbers = await this.allowList.listedNumbers(conversation.channel, identities);
+    if (numbers.length === 0) {
       await tx
         .update(messages)
-        .set({ status: 'failed', error: 'the contact is not on the allow-list' })
+        .set({
+          status: 'failed',
+          error: 'the contact is not on the allow-list',
+          sendingUntil: null,
+        })
         .where(eq(messages.id, messageId));
       return { skip: 'refused' };
     }
     const now = new Date();
-    const deferred = await nextSendAt(tx, owner.conversationId, this.pace, now);
-    if (deferred !== null) {
-      await this.queue.enqueue(messageSendQueue, { messageId }, { tx, startAfter: deferred });
-      return { deferred };
+    if (message.sendingUntil !== null) {
+      if (message.sendingUntil.getTime() > now.getTime()) {
+        // Another attempt is sending it: this one looks again once that one's lease is over.
+        return this.#deferTo(tx, messageId, new Date(message.sendingUntil.getTime() + 1_000));
+      }
+      // An attempt took the lease and never said how it ended: the channel may have the message.
+      await tx
+        .update(messages)
+        .set({ status: 'failed', error: UNKNOWN_OUTCOME, sendingUntil: null })
+        .where(eq(messages.id, messageId));
+      return { skip: 'unknown-outcome' };
     }
+    const outgoing: OutgoingMessage = {
+      messageId,
+      externalId: message.externalId,
+      numbers,
+      text: message.text ?? '',
+    };
+    let typeFirst = false;
+    if (message.typingUntil === null) {
+      const deferred = await nextSendAt(tx, owner.conversationId, this.pace, now);
+      if (deferred !== null) return this.#deferTo(tx, messageId, deferred);
+      const typing = typingTime(outgoing.text, this.pace);
+      const until = new Date(now.getTime() + typing);
+      // From now on the message counts for the pace, at the time it will go.
+      await tx
+        .update(messages)
+        .set({ typingUntil: until, occurredAt: until })
+        .where(eq(messages.id, messageId));
+      if (typing > WAIT_TOLERANCE_MS) {
+        await this.queue.enqueue(messageSendQueue, { messageId }, { tx, startAfter: until });
+        return { type: outgoing };
+      }
+      typeFirst = typing > 0;
+    } else if (message.typingUntil.getTime() - now.getTime() > WAIT_TOLERANCE_MS) {
+      // A job that came before the typing is over (a retry, the guard): it waits for its time.
+      return this.#deferTo(tx, messageId, message.typingUntil);
+    }
+    const leaseEnd = new Date(now.getTime() + SEND_LEASE_MS);
     // The time of the message is when it goes out: the conversation shows it there, and the pace
     // counts it from then.
-    await tx.update(messages).set({ occurredAt: now }).where(eq(messages.id, messageId));
+    await tx
+      .update(messages)
+      .set({ sendingUntil: leaseEnd, occurredAt: now })
+      .where(eq(messages.id, messageId));
     await tx
       .update(conversations)
       .set({ lastMessageAt: sql`greatest(${conversations.lastMessageAt}, ${now})` })
       .where(eq(conversations.id, owner.conversationId));
-    return {
-      send: {
-        messageId,
-        externalId: message.externalId,
-        identities,
-        text: message.text ?? '',
-      },
-    };
+    // The guard: once the lease is over it finds the message `sent`, or tells an attempt that
+    // ended without a word — also after the last attempt, when no retry would come.
+    await this.queue.enqueue(
+      messageSendQueue,
+      { messageId, guard: true },
+      { tx, startAfter: new Date(leaseEnd.getTime() + 5_000) },
+    );
+    return { send: outgoing, typeFirst };
+  }
+
+  async #deferTo(tx: Tx, messageId: string, at: Date): Promise<Claim> {
+    await this.queue.enqueue(messageSendQueue, { messageId }, { tx, startAfter: at });
+    return { deferred: at };
+  }
+
+  /** "Typing…" for the customer: a failure is logged without its text, and sending goes on. */
+  async #prepare(
+    gateway: ChannelGateway,
+    message: OutgoingMessage,
+    signal: AbortSignal,
+  ): Promise<void> {
+    try {
+      await gateway.prepare(message, signal);
+    } catch (error) {
+      this.logger.warn(
+        { messageId: message.messageId, reason: describeError(error) },
+        'message typing not shown',
+      );
+    }
+  }
+
+  /**
+   * Whether the message is still to be sent right before it goes: a manager who took the
+   * conversation after the claim cancelled it. Read without locks, a moment before the call.
+   */
+  async #stillToSend(messageId: string): Promise<boolean> {
+    const [row] = await withoutCustomerData('read a message', () =>
+      this.db.select({ status: messages.status }).from(messages).where(eq(messages.id, messageId)),
+    );
+    return row?.status === 'queued';
+  }
+
+  /**
+   * The guard's whole work: a message still `queued` whose lease is over was taken by an attempt
+   * that never said how it ended, so it is failed, not sent. A guard never sends — a guard job
+   * that found a message the failed attempt gave back would otherwise send it with retries of its
+   * own, each leaving a guard of its own.
+   */
+  async #checkLease(messageId: string): Promise<void> {
+    const failed = await withoutCustomerData('check the lease of a message', () =>
+      this.db
+        .update(messages)
+        .set({ status: 'failed', error: UNKNOWN_OUTCOME, sendingUntil: null })
+        .where(
+          and(
+            eq(messages.id, messageId),
+            eq(messages.status, 'queued'),
+            lt(messages.sendingUntil, sql`now()`),
+          ),
+        )
+        .returning({ id: messages.id }),
+    );
+    if (failed.length > 0) {
+      this.logger.warn({ messageId, reason: UNKNOWN_OUTCOME }, 'message failed');
+    }
+  }
+
+  /** Gives the lease back: the message was not handed to the channel. */
+  async #release(messageId: string): Promise<void> {
+    await withoutCustomerData('release a message', () =>
+      this.db.update(messages).set({ sendingUntil: null }).where(eq(messages.id, messageId)),
+    );
   }
 
   async #fail(messageId: string, reason: string): Promise<void> {
     await withoutCustomerData('record a failed message', () =>
       this.db
         .update(messages)
-        .set({ status: 'failed', error: reason.slice(0, MESSAGE_ERROR_MAX_LENGTH) })
+        .set({
+          status: 'failed',
+          error: reason.slice(0, MESSAGE_ERROR_MAX_LENGTH),
+          sendingUntil: null,
+        })
         .where(and(eq(messages.id, messageId), eq(messages.status, 'queued'))),
     );
     this.logger.warn({ messageId, reason }, 'message failed');

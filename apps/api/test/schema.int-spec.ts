@@ -188,6 +188,9 @@ describe('schema constraints', () => {
       'suppliers_code_key',
       'suppliers_env_index_key',
       'suppliers_pkey',
+      'whatsapp_contacts_lid_key',
+      'whatsapp_contacts_pkey',
+      'whatsapp_session_pkey',
     ]);
   });
 

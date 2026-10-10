@@ -12,11 +12,12 @@ export interface ContactIdentity {
  * Which contacts the platform deals with at all (stage 3 plan, section 3: the owner's own WhatsApp
  * number is connected for testing). WhatsApp: a contact one of whose identities is a number of the
  * setting `whatsapp.allowedNumbers`; a LID alone is not enough — the channel resolves the LIDs of
- * the listed numbers itself (part 3) and names both. An empty list admits nobody.
+ * the listed numbers itself and names both. An empty list admits nobody.
  *
- * The list is read through SettingsService, so a change applies within a minute or two (its
- * cache); a database that cannot be read leaves the list read before, and before any read the
- * default — the empty list — is in force: the check fails closed.
+ * The list is the one stored now (SettingsService.current), read for every check: a number taken
+ * off it gets nothing more from the next check on, in every process (stage 3, part 3; before, the
+ * cache let it through for up to a minute). A database that cannot be read is an error, never the
+ * list read before: the caller writes and sends nothing, and its job is retried.
  */
 @Injectable()
 export class ContactAllowList {
@@ -24,12 +25,25 @@ export class ContactAllowList {
 
   /** True when the channel may store, queue and answer anything of this contact. */
   async admits(channel: Channel, identities: readonly ContactIdentity[]): Promise<boolean> {
+    return (await this.listedNumbers(channel, identities)).length > 0;
+  }
+
+  /**
+   * The numbers of the contact that are on the list, in the order given: the only ones a message
+   * may be sent to (a customer may have another number, not listed). None: the contact is refused.
+   */
+  async listedNumbers(channel: Channel, identities: readonly ContactIdentity[]): Promise<string[]> {
     switch (channel) {
       case 'whatsapp': {
-        const allowed = await this.settings.get('whatsapp.allowedNumbers');
-        return identities.some(
-          (identity) => identity.kind === 'phone' && allowed.includes(identity.externalId),
-        );
+        const allowed = await this.settings.current('whatsapp.allowedNumbers');
+        return [
+          ...new Set(
+            identities
+              .filter((identity) => identity.kind === 'phone')
+              .map((identity) => identity.externalId)
+              .filter((number) => allowed.includes(number)),
+          ),
+        ];
       }
     }
   }

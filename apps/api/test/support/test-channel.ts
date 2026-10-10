@@ -33,6 +33,8 @@ export type TestChannelEvent =
   | { kind: 'edit'; id: string; text: string; at: string }
   | { kind: 'revoke'; id: string; at: string }
   | { kind: 'status'; id: string; status: DeliveryStatus; error?: string }
+  | { kind: 'reaction'; id: string; emoji: string | null; at: string }
+  | { kind: 'connected'; at: string }
   | { kind: 'nothing' };
 
 /**
@@ -56,8 +58,20 @@ export class TestChannel implements ChannelGateway {
   readonly files = new Map<string, Buffer>();
   /** Runs inside `send`, before the message is taken: a test holds a send there. */
   beforeSend: (message: OutgoingMessage) => Promise<void> = () => Promise.resolve();
+  /** Every message it showed typing for, in order. */
+  readonly prepared: OutgoingMessage[] = [];
+  /** Runs inside `prepare`; what it throws, `prepare` throws. */
+  beforePrepare: (message: OutgoingMessage) => Promise<void> = () => Promise.resolve();
 
-  interpret(event: StoredChannelEvent): readonly ChannelUpdate[] {
+  /** When the channel was told its session works, each time. */
+  readonly connections: Date[] = [];
+
+  interpret(event: StoredChannelEvent): Promise<readonly ChannelUpdate[]> {
+    // A throw of `#read` becomes the promise's rejection, as for any async gateway.
+    return new Promise((resolve) => resolve(this.#read(event)));
+  }
+
+  #read(event: StoredChannelEvent): readonly ChannelUpdate[] {
     const test = event.payload['test'] as TestChannelEvent | undefined;
     const canonical = (id: string) => {
       const found = canonicalMessageId(id);
@@ -109,6 +123,17 @@ export class TestChannel implements ChannelGateway {
             ...(test.error === undefined ? {} : { error: test.error }),
           },
         ];
+      case 'reaction':
+        return [
+          {
+            kind: 'reaction',
+            ref: { channel: this.channel, externalId: canonical(test.id) },
+            emoji: test.emoji,
+            reactedAt: new Date(test.at),
+          },
+        ];
+      case 'connected':
+        return [{ kind: 'connected', at: new Date(test.at) }];
       case 'nothing':
         return [];
       default:
@@ -116,11 +141,21 @@ export class TestChannel implements ChannelGateway {
     }
   }
 
+  connected(at: Date): Promise<void> {
+    this.connections.push(at);
+    return Promise.resolve();
+  }
+
   newMessageId(): Promise<string> {
     this.idsGiven += 1;
     return Promise.resolve(
       this.nextIds.shift() ?? `3EB0${randomBytes(8).toString('hex').toUpperCase()}`,
     );
+  }
+
+  async prepare(message: OutgoingMessage): Promise<void> {
+    await this.beforePrepare(message);
+    this.prepared.push(message);
   }
 
   async send(message: OutgoingMessage): Promise<void> {

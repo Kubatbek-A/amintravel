@@ -3,17 +3,35 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../../config/config.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import type { Reception } from '../channel-intake.js';
-import { WahaIntake } from './waha-intake.js';
+import { LidDirectory } from './lid-directory.js';
+import { STALE_EVENT_MS, WahaIntake } from './waha-intake.js';
 
 const KEY = 'test-webhook-key-0123456789abcdef0123';
 const LISTED = '996555000111';
 const OTHER = '996555000222';
+/** The LID WAHA gave for LISTED, and one for OTHER. */
+const LISTED_LID = '123456789012345';
+const OTHER_LID = '223456789012345';
+/** When the events of this file were made: now, so none of them is stale. */
+const NOW = Date.now();
 
 /**
- * An intake whose allow-list has `numbers`, and how many times it read the settings; `key: null` —
- * no webhook key is configured.
+ * An intake whose allow-list has `numbers`, and how many times it read the settings and the LIDs;
+ * `key: null` — no webhook key is configured. The LIDs of LISTED and OTHER are resolved.
  */
 function intakeListing(numbers: string[], key: string | null = KEY) {
+  const lids = {
+    reads: 0,
+    lids() {
+      lids.reads += 1;
+      return Promise.resolve(
+        new Map([
+          [LISTED_LID, LISTED],
+          [OTHER_LID, OTHER],
+        ]),
+      );
+    },
+  };
   const source = {
     reads: 0,
     load() {
@@ -25,8 +43,12 @@ function intakeListing(numbers: string[], key: string | null = KEY) {
     DATABASE_URL: 'postgres://amin:amin@127.0.0.1:55432/amin',
     ...(key === null ? {} : { WAHA_WEBHOOK_HMAC_KEY: key }),
   });
-  const intake = new WahaIntake(config, new SettingsService(source, { warn: () => undefined }));
-  return { intake, source };
+  const intake = new WahaIntake(
+    config,
+    new SettingsService(source, { warn: () => undefined }),
+    new LidDirectory(lids),
+  );
+  return { intake, source, lids };
 }
 
 /** A delivery as WAHA makes it: the body and its signature with `key`. */
@@ -41,10 +63,10 @@ function delivery(body: string, headers: Record<string, string | undefined> = {}
 }
 
 /** A WAHA event: the envelope with `me` and `environment`, which are never kept. */
-function event(name: string, payload: Record<string, unknown>, session = 'default') {
+function event(name: string, payload: Record<string, unknown>, session = 'default', at = NOW) {
   return JSON.stringify({
     id: 'evt_01K8TESTINTAKE000000000000',
-    timestamp: 1_760_000_000_000,
+    timestamp: at,
     session,
     metadata: {},
     engine: 'GOWS',
@@ -95,7 +117,7 @@ describe('the WAHA intake', () => {
       event: 'message.any',
       payload: {
         id: 'evt_01K8TESTINTAKE000000000000',
-        timestamp: 1_760_000_000_000,
+        timestamp: NOW,
         session: 'default',
         metadata: {},
         engine: 'GOWS',
@@ -108,7 +130,7 @@ describe('the WAHA intake', () => {
   it('admits what a manager wrote from the phone to a listed number, and the receipts of it', async () => {
     const { intake } = intakeListing([LISTED]);
 
-    for (const name of ['message.any', 'message.ack', 'message.edited']) {
+    for (const name of ['message.any', 'message.ack', 'message.edited', 'message.reaction']) {
       const reception = await intake.receive(
         delivery(event(name, outgoing(`${LISTED}@s.whatsapp.net`))),
       );
@@ -130,7 +152,7 @@ describe('the WAHA intake', () => {
     expect(await revoked(null)).toEqual(droppedAs('message.revoked', 'no-chat'));
   });
 
-  it.each(['message.any', 'message.ack', 'message.edited'])(
+  it.each(['message.any', 'message.ack', 'message.edited', 'message.reaction'])(
     'drops %s of a number the allow-list does not have, either way',
     async (name) => {
       const { intake } = intakeListing([LISTED]);
@@ -158,6 +180,7 @@ describe('the WAHA intake', () => {
     ['a channel', '120363012345678901@newsletter', 'newsletter'],
     ['a broadcast list', '1600000000@broadcast', 'broadcast'],
     ['a LID nobody resolved', `${LISTED}@lid`, 'unknown-lid'],
+    ['the LID of a number that is not listed', `${OTHER_LID}@lid`, 'not-listed'],
     ['a chat id of an unknown form', `${LISTED}@example`, 'unknown-chat'],
   ])('drops a message of %s, even with a listed number in it', async (_name, chat, reason) => {
     const { intake } = intakeListing([LISTED]);
@@ -169,18 +192,81 @@ describe('the WAHA intake', () => {
     ).toEqual(droppedAs('message.any', reason));
   });
 
+  it('admits a chat by the LID WAHA gave for a listed number, either way', async () => {
+    const { intake } = intakeListing([LISTED]);
+
+    for (const message of [incoming(`${LISTED_LID}@lid`), outgoing(`${LISTED_LID}@lid`)]) {
+      expect((await intake.receive(delivery(event('message.any', message)))).outcome).toBe(
+        'admitted',
+      );
+    }
+  });
+
+  it('drops the chat of a LID at once when its number leaves the list', async () => {
+    let numbers = [LISTED];
+    const config = loadConfig({
+      DATABASE_URL: 'postgres://amin:amin@127.0.0.1:55432/amin',
+      WAHA_WEBHOOK_HMAC_KEY: KEY,
+    });
+    const settings = new SettingsService(
+      { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]) },
+      { warn: () => undefined },
+    );
+    const lids = { lids: () => Promise.resolve(new Map([[LISTED_LID, LISTED]])) };
+    const intake = new WahaIntake(config, settings, new LidDirectory(lids));
+    const body = event('message.any', incoming(`${LISTED_LID}@lid`));
+    expect((await intake.receive(delivery(body))).outcome).toBe('admitted');
+
+    numbers = [];
+    settings.invalidate();
+
+    expect(await intake.receive(delivery(body))).toEqual(droppedAs('message.any', 'not-listed'));
+  });
+
+  it('keeps the status of the session, which names no chat', async () => {
+    const { intake } = intakeListing([]);
+
+    const reception = await intake.receive(
+      delivery(event('session.status', { name: 'default', status: 'WORKING', statuses: [] })),
+    );
+
+    expect(reception).toMatchObject({ outcome: 'admitted', event: 'session.status' });
+    expect(JSON.stringify(reception)).not.toContain('996700000001');
+  });
+
   it('drops the kinds of event it does not keep, naming only the known ones', async () => {
     const { intake } = intakeListing([LISTED]);
     const sides = incoming(`${LISTED}@c.us`);
 
-    expect(await intake.receive(delivery(event('message.reaction', sides)))).toEqual(
-      droppedAs('message.reaction', 'unused-event'),
-    );
-    expect(await intake.receive(delivery(event('session.status', { status: 'WORKING' })))).toEqual(
-      droppedAs('session.status', 'unused-event'),
+    expect(await intake.receive(delivery(event('presence.update', sides)))).toEqual(
+      droppedAs('other', 'unused-event'),
     );
     expect(await intake.receive(delivery(event(`${LISTED}.typed`, sides)))).toEqual(
       droppedAs('other', 'unused-event'),
+    );
+  });
+
+  it('drops a signed delivery older than a week: one played back, not one WAHA makes', async () => {
+    const { intake } = intakeListing([LISTED]);
+    const old = Date.now() - STALE_EVENT_MS - 60_000;
+
+    expect(
+      await intake.receive(
+        delivery(event('message.any', incoming(`${LISTED}@c.us`), 'default', old)),
+      ),
+    ).toEqual(droppedAs('message.any', 'stale'));
+  });
+
+  it('drops a signed delivery that has no timestamp as malformed', async () => {
+    const { intake } = intakeListing([LISTED]);
+    const body = JSON.parse(event('message.any', incoming(`${LISTED}@c.us`))) as Record<
+      string,
+      unknown
+    >;
+    delete body['timestamp'];
+
+    expect(await intake.receive(delivery(JSON.stringify(body)))).toEqual(
+      droppedAs('other', 'malformed'),
     );
   });
 
@@ -233,14 +319,38 @@ describe('the WAHA intake', () => {
     ).toEqual({ outcome: 'unauthorized' });
   });
 
-  it('reads the allow-list from the settings once for many events', async () => {
-    const { intake, source } = intakeListing([LISTED]);
+  it('reads the allow-list and the LIDs once for many events', async () => {
+    const { intake, source, lids } = intakeListing([LISTED]);
 
     for (let i = 0; i < 20; i += 1) {
       await intake.receive(delivery(event('message.any', incoming(`${OTHER}@c.us`))));
       await intake.receive(delivery(event('message.any', incoming(`${LISTED}@c.us`))));
+      await intake.receive(delivery(event('message.any', incoming(`${LISTED_LID}@lid`))));
+      await intake.receive(delivery(event('message.any', incoming(`${OTHER_LID}9@lid`))));
     }
 
     expect(source.reads).toBe(1);
+    expect(lids.reads).toBe(1);
+  });
+
+  it('admits no LID while the LIDs cannot be read', async () => {
+    const config = loadConfig({
+      DATABASE_URL: 'postgres://amin:amin@127.0.0.1:55432/amin',
+      WAHA_WEBHOOK_HMAC_KEY: KEY,
+    });
+    const intake = new WahaIntake(
+      config,
+      new SettingsService(
+        { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: [LISTED] }]) },
+        { warn: () => undefined },
+      ),
+      new LidDirectory({
+        lids: () => Promise.reject(new Error('database down')),
+      }),
+    );
+
+    expect(
+      await intake.receive(delivery(event('message.any', incoming(`${LISTED_LID}@lid`)))),
+    ).toEqual(droppedAs('message.any', 'unknown-lid'));
   });
 });

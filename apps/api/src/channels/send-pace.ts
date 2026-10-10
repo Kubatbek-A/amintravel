@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, max } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, max, or } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
 import { messages } from '../db/schema.js';
 
@@ -15,6 +15,19 @@ export interface SendPace {
   gapMs: number;
   /** Up to this much is added to the pause at random. */
   gapJitterMs: number;
+  /**
+   * How long the customer sees "typing…" before a reply (spec, section 8: a minimum that grows with
+   * the length of the reply, with a random part). None: the reply goes at once, without typing.
+   */
+  typing?: TypingPace;
+}
+
+/** The time of typing: `minMs` plus `perCharMs` for each character, at most `maxMs`, plus jitter. */
+export interface TypingPace {
+  minMs: number;
+  perCharMs: number;
+  maxMs: number;
+  jitterMs: number;
 }
 
 /**
@@ -27,10 +40,27 @@ export const SEND_PACE: SendPace = {
   perContactHour: 20,
   gapMs: 5_000,
   gapJitterMs: 5_000,
+  // 2 s for a word, 8 s for a paragraph or more, and up to 1.5 s more at random.
+  typing: { minMs: 2_000, perCharMs: 40, maxMs: 8_000, jitterMs: 1_500 },
 };
 
-/** What counts as gone out: an outgoing message the channel took, whatever came of it after. */
-const GONE_OUT = ['sent', 'delivered', 'read'] as const;
+/** How long typing shows before a reply of this text (0 without typing). */
+export function typingTime(
+  text: string,
+  pace: SendPace,
+  random: () => number = Math.random,
+): number {
+  if (pace.typing === undefined) return 0;
+  const { minMs, perCharMs, maxMs, jitterMs } = pace.typing;
+  return Math.min(maxMs, minMs + perCharMs * text.length) + Math.floor(random() * jitterMs);
+}
+
+/**
+ * What counts as gone out: an outgoing message the channel took, whatever came of it after — and
+ * one that is being typed (`queued` with `typing_until`), at the time it will go. Otherwise two
+ * replies typed at once would both pass the pace and go out together.
+ */
+const TAKEN = ['sent', 'delivered', 'read'] as const;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DEFER_TOLERANCE_MS = 1_000;
@@ -38,7 +68,8 @@ const DEFER_TOLERANCE_MS = 1_000;
 /**
  * When the next message of the conversation may go out, at `now` or later: the latest of the
  * moments each limit allows; null when it may go now. The time of a message that went out is
- * `occurred_at` (message.send sets it when it sends). Reads by the indexes of migration 0014 and
+ * `occurred_at` (message.send sets it when typing begins — to when it will go — and again when it
+ * sends). Reads by the indexes of migration 0014 and
  * by `messages (conversation_id, occurred_at, id)`.
  */
 export async function nextSendAt(
@@ -48,7 +79,13 @@ export async function nextSendAt(
   now: Date,
   random: () => number = Math.random,
 ): Promise<Date | null> {
-  const goneOut = and(eq(messages.direction, 'out'), inArray(messages.status, [...GONE_OUT]));
+  const goneOut = and(
+    eq(messages.direction, 'out'),
+    or(
+      inArray(messages.status, [...TAKEN]),
+      and(eq(messages.status, 'queued'), isNotNull(messages.typingUntil)),
+    ),
+  );
   /** The time of the `limit`-th latest message gone out since `from`, or undefined. */
   const nthLatest = async (limit: number, from: Date, conversation?: string) => {
     const [row] = await executor

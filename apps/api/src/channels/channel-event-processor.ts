@@ -11,6 +11,7 @@ import { mediaFetchQueue } from '../queue/queues.js';
 import { TerminalJobError } from '../queue/terminal-job-error.js';
 import {
   CHANNEL_GATEWAYS,
+  ChannelCallError,
   ChannelEventShapeError,
   type ChannelGateway,
   type ChannelUpdate,
@@ -66,15 +67,18 @@ export class ChannelEventProcessor {
     }
     let updates: readonly ChannelUpdate[];
     try {
-      updates = gateway.interpret({ id: event.id, event: event.event, payload: event.payload });
+      updates = await gateway.interpret({
+        id: event.id,
+        event: event.event,
+        payload: event.payload,
+      });
     } catch (error) {
-      // Any other error of the gateway may repeat the event (the chat, the text): only our id stays.
-      throw new TerminalJobError(
-        error instanceof ChannelEventShapeError ? error : new ChannelEventShapeError(event.id),
-      );
+      if (error instanceof ChannelEventShapeError) throw new TerminalJobError(error);
+      // A failure of the database is retried; its text may repeat what was asked about.
+      throw new ChannelCallError('read the event', error);
     }
     for (const update of updates) {
-      const outcome = await this.#apply(event.id, update);
+      const outcome = await this.#apply(event.id, update, gateway);
       this.logger.info({ eventId, update: update.kind, outcome }, 'channel event applied');
     }
     await this.db
@@ -83,7 +87,7 @@ export class ChannelEventProcessor {
       .where(and(eq(channelEvents.id, eventId), isNull(channelEvents.processedAt)));
   }
 
-  async #apply(eventId: string, update: ChannelUpdate): Promise<string> {
+  async #apply(eventId: string, update: ChannelUpdate, gateway: ChannelGateway): Promise<string> {
     switch (update.kind) {
       case 'inbound':
       case 'from-phone': {
@@ -91,7 +95,15 @@ export class ChannelEventProcessor {
           update.kind === 'inbound'
             ? await this.store.recordInbound(update.message)
             : await this.store.recordFromPhone(update.message);
-        if (result.outcome !== 'refused') await this.#fetchFiles(result.messageId, eventId);
+        if (result.outcome === 'refused') return result.outcome;
+        if (result.otherCustomers !== undefined) {
+          // The number is one customer's, the LID another's: a manager merges them (spec, 4).
+          this.logger.warn(
+            { eventId, customerId: result.customerId, otherCustomers: result.otherCustomers },
+            'customer identities name other customers',
+          );
+        }
+        await this.#fetchFiles(result.messageId, eventId);
         return result.outcome;
       }
       case 'edit':
@@ -100,6 +112,11 @@ export class ChannelEventProcessor {
         return this.changes.recordRevoke(update.ref, update.revokedAt);
       case 'status':
         return this.changes.recordStatus(update.ref, update.status, update.error);
+      case 'reaction':
+        return this.changes.recordReaction(update.ref, update.emoji, update.reactedAt);
+      case 'connected':
+        await gateway.connected?.(update.at);
+        return 'noted';
     }
   }
 

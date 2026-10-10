@@ -237,6 +237,39 @@ describe('the changes of a stored message', () => {
     });
   });
 
+  describe('a reaction', () => {
+    it("keeps the customer's newest reaction, whatever order they come in", async () => {
+      const ref = await seedOutgoing();
+      const first = new Date('2026-10-09T08:01:00Z');
+      const second = new Date('2026-10-09T08:02:00Z');
+
+      expect(await changes.recordReaction(ref, '👍', second)).toBe('updated');
+      expect(await changes.recordReaction(ref, '❤️', first)).toBe('unchanged');
+      expect(await changes.recordReaction(ref, '👍', second)).toBe('unchanged');
+
+      expect(await messageOf(ref)).toMatchObject({ reaction: '👍', reactedAt: second });
+    });
+
+    it('takes a reaction back', async () => {
+      const ref = await seedOutgoing();
+      await changes.recordReaction(ref, '👍', new Date('2026-10-09T08:01:00Z'));
+
+      expect(await changes.recordReaction(ref, null, new Date('2026-10-09T08:02:00Z'))).toBe(
+        'updated',
+      );
+
+      expect((await messageOf(ref)).reaction).toBeNull();
+    });
+
+    it('is refused for a contact the allow-list no longer has, and missing for no message', async () => {
+      const ref = await seedOutgoing();
+
+      expect(await changesListing([]).recordReaction(ref, '👍', new Date())).toBe('refused');
+      expect(await changes.recordReaction(unknown, '👍', new Date())).toBe('missing');
+      expect((await messageOf(ref)).reaction).toBeNull();
+    });
+  });
+
   describe('a contact the allow-list no longer has', () => {
     it('is not edited, deleted or given a status: each is refused and the row stays as it was', async () => {
       const incoming = await seed();

@@ -7,13 +7,14 @@ import {
   SettingsHistoryResponseSchema,
 } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { inArray } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
 import { settings, settingsHistory } from '../src/db/schema.js';
 import { MANAGER_ACCESS_LOCK_SQL } from '../src/managers/manager-accounts.service.js';
+import { SettingsService } from '../src/settings/settings.service.js';
 import { signIn, type SignedInManager } from './support/auth.js';
 import { createTestApp } from './support/create-test-app.js';
 import { createLogCapture } from './support/log-capture.js';
@@ -224,6 +225,35 @@ describe('the «Настройки» routes', () => {
           managerName: admin.manager.name,
         },
       ]);
+    });
+
+    it('applies a change in this process at once, not within the cache period', async () => {
+      const service = app.get(SettingsService);
+      await put('whatsapp.allowedNumbers', ['996555000001']);
+      expect(await service.get('whatsapp.allowedNumbers')).toEqual(['996555000001']);
+
+      await put('whatsapp.allowedNumbers', []);
+
+      expect(await service.get('whatsapp.allowedNumbers')).toEqual([]);
+    });
+
+    it('asks the worker to learn the LIDs of the numbers when the allow-list changes', async () => {
+      const contactJobs = async () =>
+        (
+          await db.execute<{ count: number }>(
+            sql`SELECT count(*)::int AS count FROM pgboss.job WHERE name = 'whatsapp.contacts' AND state = 'created'`,
+          )
+        ).rows[0]!.count;
+      await db.execute(sql`DELETE FROM pgboss.job WHERE name = 'whatsapp.contacts'`);
+
+      await put('search.cacheMinutes', 10);
+      expect(await contactJobs()).toBe(0);
+      await put('whatsapp.allowedNumbers', ['996555000001']);
+      await put('whatsapp.allowedNumbers', ['996555000001', '996555000002']);
+
+      // One job waits at a time, however many changes come.
+      expect(await contactJobs()).toBe(1);
+      await db.execute(sql`DELETE FROM pgboss.job WHERE name = 'whatsapp.contacts'`);
     });
 
     it('records nothing when the value in force stays the same', async () => {

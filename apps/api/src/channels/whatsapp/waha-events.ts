@@ -1,0 +1,298 @@
+import { Injectable } from '@nestjs/common';
+import * as z from 'zod';
+import type { ContactIdentity } from '../../conversations/contact-allow-list.js';
+import type { InboundAttachment } from '../../conversations/conversations-store.js';
+import type { DeliveryStatus, MessageRef } from '../../conversations/message-changes.js';
+import type { MessageType } from '../../db/schema.js';
+import {
+  ChannelEventShapeError,
+  type ChannelUpdate,
+  type StoredChannelEvent,
+} from '../channel-gateway.js';
+import { WAHA_SESSION_STATUSES } from './waha-client.js';
+import { canonicalMessageId, chatOf } from './waha-ids.js';
+import { WhatsAppContacts } from './whatsapp-contacts.js';
+
+/*
+ * The events of WAHA as the OpenAPI of 2026.9.2 documents them (`WAHAWebhookMessageAny`,
+ * `…MessageAck`, `…MessageEdited`, `…MessageRevoked`, `…MessageReaction`, `…SessionStatus`): only
+ * the documented fields that are read here, with limits; the rest of an event — `_data` of the
+ * engine above all, which "may be changed anytime" — is never read. A field of another type is a
+ * form this gateway does not read (ChannelEventShapeError: «Ошибки», by our id of the event).
+ */
+
+const ChatIdSchema = z.string().min(1).max(200);
+const MessageIdSchema = z.string().min(1).max(300);
+/** Seconds since 1970, as WAHA dates a message. */
+const SecondsSchema = z.number().nonnegative().max(1e11);
+
+const MediaSchema = z
+  .looseObject({
+    mimetype: z.string().max(200).nullish(),
+    filename: z.string().max(500).nullish(),
+  })
+  .nullish();
+
+/** `WAMessage`. `body` is the text or the caption; empty for a file without one. */
+const MessageSchema = z.looseObject({
+  id: MessageIdSchema,
+  timestamp: SecondsSchema,
+  from: ChatIdSchema,
+  to: ChatIdSchema,
+  fromMe: z.boolean(),
+  body: z.string().max(65_536).nullish(),
+  hasMedia: z.boolean(),
+  media: MediaSchema,
+});
+type WahaMessage = z.infer<typeof MessageSchema>;
+
+/** `WAMessageAckBody`: −1 ERROR, 0 PENDING, 1 SERVER, 2 DEVICE, 3 READ, 4 PLAYED. */
+const AckSchema = z.looseObject({
+  id: MessageIdSchema,
+  from: ChatIdSchema,
+  to: ChatIdSchema,
+  fromMe: z.boolean(),
+  ack: z.number().int().min(-1).max(4),
+});
+
+/** `WAMessageEditedBody`: the message with its new text, and the id of the one it replaces. */
+const EditedSchema = MessageSchema.extend({ editedMessageId: MessageIdSchema });
+
+/** `WAMessageRevokedBody`: the id of the deleted message, and the message that replaced it. */
+const RevokedSchema = z.looseObject({
+  revokedMessageId: MessageIdSchema.nullish(),
+  after: MessageSchema.partial().nullish(),
+  before: MessageSchema.partial().nullish(),
+});
+
+/** `WAMessageReaction`: an emoji, or an empty string for a reaction taken back. */
+const ReactionSchema = z.looseObject({
+  id: MessageIdSchema,
+  timestamp: SecondsSchema,
+  from: ChatIdSchema,
+  to: ChatIdSchema,
+  fromMe: z.boolean(),
+  reaction: z.looseObject({ text: z.string().max(100), messageId: MessageIdSchema }),
+});
+
+/** `WASessionStatusBody`. */
+const SessionStatusSchema = z.looseObject({ status: z.enum(WAHA_SESSION_STATUSES) });
+
+/** The envelope as it was stored (without `me` and `environment`): the time is in milliseconds. */
+const EnvelopeSchema = z.looseObject({
+  timestamp: z.number().nonnegative(),
+  payload: z.record(z.string(), z.unknown()),
+});
+
+/** What a file's MIME type makes of a message. */
+function typeOf(message: WahaMessage): MessageType {
+  if (!message.hasMedia) return 'text';
+  const mimeType = message.media?.mimetype ?? '';
+  if (mimeType.startsWith('image/')) return 'image';
+  if (mimeType.startsWith('audio/')) return 'audio';
+  if (mimeType.startsWith('video/')) return 'video';
+  return mimeType === '' ? 'other' : 'document';
+}
+
+const STATUS_OF_ACK: Record<number, DeliveryStatus | undefined> = {
+  [-1]: 'failed',
+  0: undefined,
+  1: 'sent',
+  2: 'delivered',
+  3: 'read',
+  4: 'read',
+};
+
+/**
+ * A message came before the moment the platform was connected is known. A plain error, so the
+ * pipeline wraps it (ChannelCallError) and `webhook.process` retries it: history is never added,
+ * so the message waits for the moment instead of being stored as a new one.
+ */
+export class WhatsAppNotConnectedYetError extends Error {
+  override readonly name = 'WhatsAppNotConnectedYetError';
+
+  constructor() {
+    super('the moment the account was connected is not known yet');
+  }
+}
+
+/** The customer behind a chat: the listed number and the LID WAHA gave for it, if any. */
+interface Customer {
+  number: string;
+  identities: ContactIdentity[];
+  preexisting: boolean;
+}
+
+/**
+ * What a stored WAHA event means for the conversations (the `interpret` of WhatsApp's gateway).
+ * The chat is the other party: `from`, or `to` for our own message. A chat by number is that
+ * number; a chat by LID is the listed number the LID was resolved for (`whatsapp_contacts`) — or
+ * nothing, for a LID nobody resolved (the webhook drops those; a list changed in between ends
+ * here). Both ids go to the customer, the number first.
+ *
+ * - `message.any`: a message of the customer, or ours (`fromMe`) — from the phone, or the echo of
+ *   one the platform sent, which the conversations layer finds stored. A message older than the
+ *   first connection of the number is never added (spec, section 8: history is not imported).
+ * - `message.ack`: the status of our own message (the customer's receipts of theirs are not kept).
+ * - `message.edited`, `message.revoked`: the change of the message they name.
+ * - `message.reaction`: the customer's; ours from the phone is not kept.
+ * - `session.status`: WORKING is `connected`; the other statuses are the watchdog's (part 5).
+ */
+@Injectable()
+export class WahaEventReader {
+  constructor(private readonly contacts: WhatsAppContacts) {}
+
+  async read(event: StoredChannelEvent): Promise<ChannelUpdate[]> {
+    const envelope = this.#parse(event, EnvelopeSchema, event.payload);
+    const payload = envelope.payload;
+    switch (event.event) {
+      case 'message.any':
+        return this.#message(event, this.#parse(event, MessageSchema, payload));
+      case 'message.ack': {
+        const ack = this.#parse(event, AckSchema, payload);
+        const status = STATUS_OF_ACK[ack.ack];
+        if (!ack.fromMe || status === undefined) return [];
+        if ((await this.#customerOf(ack.to)) === undefined) return [];
+        return [
+          {
+            kind: 'status',
+            ref: this.#ref(event, ack.id),
+            status,
+            ...(status === 'failed' ? { error: 'WhatsApp did not deliver the message' } : {}),
+          },
+        ];
+      }
+      case 'message.edited': {
+        const edited = this.#parse(event, EditedSchema, payload);
+        if ((await this.#customerOf(edited.fromMe ? edited.to : edited.from)) === undefined) {
+          return [];
+        }
+        return [
+          {
+            kind: 'edit',
+            ref: this.#ref(event, edited.editedMessageId),
+            text: edited.body ?? '',
+            editedAt: new Date(edited.timestamp * 1000),
+          },
+        ];
+      }
+      case 'message.revoked': {
+        const revoked = this.#parse(event, RevokedSchema, payload);
+        const message = revoked.after ?? revoked.before;
+        const id = revoked.revokedMessageId ?? revoked.before?.id;
+        if (message?.from === undefined || message.to === undefined || id === undefined) {
+          throw new ChannelEventShapeError(event.id);
+        }
+        if ((await this.#customerOf(message.fromMe ? message.to : message.from)) === undefined) {
+          return [];
+        }
+        const at = revoked.after?.timestamp;
+        return [
+          {
+            kind: 'revoke',
+            ref: this.#ref(event, id),
+            revokedAt: new Date(at === undefined ? envelope.timestamp : at * 1000),
+          },
+        ];
+      }
+      case 'message.reaction': {
+        const reaction = this.#parse(event, ReactionSchema, payload);
+        if (reaction.fromMe) return [];
+        if ((await this.#customerOf(reaction.from)) === undefined) return [];
+        return [
+          {
+            kind: 'reaction',
+            ref: this.#ref(event, reaction.reaction.messageId),
+            emoji: reaction.reaction.text === '' ? null : reaction.reaction.text,
+            reactedAt: new Date(reaction.timestamp * 1000),
+          },
+        ];
+      }
+      case 'session.status': {
+        const { status } = this.#parse(event, SessionStatusSchema, payload);
+        return status === 'WORKING'
+          ? [{ kind: 'connected', at: new Date(envelope.timestamp) }]
+          : [];
+      }
+      default:
+        throw new ChannelEventShapeError(event.id);
+    }
+  }
+
+  async #message(event: StoredChannelEvent, message: WahaMessage): Promise<ChannelUpdate[]> {
+    const customer = await this.#customerOf(message.fromMe ? message.to : message.from);
+    if (customer === undefined) return [];
+    // The form of the id is checked first: a message WhatsApp could not have sent is refused at
+    // once, whether or not the moment of the connection is known yet.
+    const { externalId } = this.#ref(event, message.id);
+    const occurredAt = new Date(message.timestamp * 1000);
+    const connectedAt = await this.contacts.connectedAt();
+    // History the account had before the platform was connected is never added (spec, 8). Until
+    // the moment is known, nothing is added either: the job is retried (the session's WORKING, or
+    // whatsapp.contacts, records the moment within minutes).
+    if (connectedAt === undefined) throw new WhatsAppNotConnectedYetError();
+    // WAHA dates a message in whole seconds: compare in seconds, so a message of the very second
+    // of the connection is kept.
+    if (Math.floor(occurredAt.getTime() / 1000) < Math.floor(connectedAt.getTime() / 1000)) {
+      return [];
+    }
+    const attachments: InboundAttachment[] = message.hasMedia
+      ? [
+          {
+            ...(message.media?.mimetype ? { mimeType: message.media.mimetype } : {}),
+            ...(message.media?.filename ? { fileName: message.media.filename } : {}),
+          },
+        ]
+      : [];
+    const common = {
+      channel: 'whatsapp' as const,
+      identities: customer.identities,
+      externalId,
+      type: typeOf(message),
+      text:
+        message.body === undefined || message.body === null || message.body === ''
+          ? null
+          : message.body,
+      occurredAt,
+      attachments,
+    };
+    if (message.fromMe) return [{ kind: 'from-phone', message: common }];
+    return [
+      {
+        kind: 'inbound',
+        message: { ...common, ...(customer.preexisting ? { preexisting: true } : {}) },
+      },
+    ];
+  }
+
+  /** The listed customer behind a chat id, or undefined for any chat that is not one. */
+  async #customerOf(chatId: string): Promise<Customer | undefined> {
+    const chat = chatOf(chatId);
+    let number: string | undefined;
+    if (chat.kind === 'phone') number = chat.number;
+    else if (chat.kind === 'lid') number = await this.contacts.numberOfLid(chat.lid);
+    if (number === undefined) return undefined;
+    const known = await this.contacts.contactOf(number);
+    const lid = chat.kind === 'lid' ? chat.lid : known?.lid;
+    return {
+      number,
+      identities: [
+        { kind: 'phone', externalId: number },
+        ...(lid === undefined ? [] : [{ kind: 'lid' as const, externalId: lid }]),
+      ],
+      preexisting: known?.preexisting ?? false,
+    };
+  }
+
+  #ref(event: StoredChannelEvent, id: string): MessageRef {
+    const externalId = canonicalMessageId(id);
+    if (externalId === undefined) throw new ChannelEventShapeError(event.id);
+    return { channel: 'whatsapp', externalId };
+  }
+
+  #parse<T>(event: StoredChannelEvent, schema: z.ZodType<T>, value: unknown): T {
+    const parsed = schema.safeParse(value);
+    if (!parsed.success) throw new ChannelEventShapeError(event.id);
+    return parsed.data;
+  }
+}

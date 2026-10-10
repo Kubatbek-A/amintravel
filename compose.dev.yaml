@@ -22,5 +22,29 @@ services:
       timeout: 3s
       retries: 15
 
+  # WhatsApp's gateway for development, only on request (it pairs a real number by QR code):
+  #   WAHA_API_KEY=<key> docker compose -f compose.dev.yaml --profile whatsapp up -d waha
+  # then in .env: WAHA_URL=http://127.0.0.1:3010, the same WAHA_API_KEY, a WAHA_WEBHOOK_HMAC_KEY and
+  # WAHA_WEBHOOK_URL=http://host.docker.internal:3000/api/webhooks/whatsapp. The arm64 image (a Mac
+  # with Apple silicon); on amd64 use the image of deploy/compose.yaml. The session is kept in the
+  # container only: it is lost with it. Never link a number whose chats are not test chats.
+  waha:
+    image: devlikeapro/waha:gows-arm-2026.9.2@sha256:071e2ca060ad5ccff2328e197ecb5a1c32edec855ccf7bbdd680ed5ad0587e17
+    profiles: [whatsapp]
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WAHA_API_KEY: ${WAHA_API_KEY:-}
+      WAHA_BASE_URL: http://127.0.0.1:3010
+      WAHA_EVENTS_DOWNLOAD_MEDIA: 'false'
+      WAHA_PRINT_QR: 'False'
+      WAHA_PRESENCE_AUTO_ONLINE: 'False'
+      WAHA_LOG_LEVEL: warn
+      WAHA_DASHBOARD_ENABLED: 'false'
+      WHATSAPP_SWAGGER_ENABLED: 'false'
+    ports:
+      - '127.0.0.1:3010:3000'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+
 volumes:
   amin-dev-db:

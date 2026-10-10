@@ -1,0 +1,205 @@
+import { Readable } from 'node:stream';
+import { describe, expect, it } from 'vitest';
+import type { QueueService } from '../../queue/queue.module.js';
+import {
+  ChannelSendError,
+  MediaUnavailableError,
+  type OutgoingMessage,
+} from '../channel-gateway.js';
+import { WahaCallError, type WahaClient } from './waha-client.js';
+import type { WahaEventReader } from './waha-events.js';
+import { WahaGateway } from './waha-gateway.js';
+import type { WhatsAppContacts } from './whatsapp-contacts.js';
+
+const NUMBER = '996555000111';
+const CHAT = `${NUMBER}@c.us`;
+const signal = AbortSignal.timeout(5_000);
+const MESSAGE: OutgoingMessage = {
+  messageId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d10',
+  externalId: '3EB0AABBCCDDEEFF0011',
+  numbers: [NUMBER, '996555000222'],
+  text: 'Есть тур в Анталью',
+};
+
+/** WAHA's client as a list of the calls made, each answered by `answers` or nothing. */
+function gatewayOver(
+  answers: Partial<Record<keyof WahaClient, (...args: unknown[]) => unknown>> = {},
+) {
+  const calls: [string, ...unknown[]][] = [];
+  const client = new Proxy(
+    {},
+    {
+      get:
+        (_target, name: string) =>
+        (...args: unknown[]) => {
+          calls.push([name, ...args.filter((arg) => !(arg instanceof AbortSignal))]);
+          const answer = answers[name as keyof WahaClient];
+          // A throw of the answer is the promise's rejection, as for an async call.
+          return new Promise((resolve) =>
+            resolve(answer === undefined ? undefined : answer(...args)),
+          );
+        },
+    },
+  ) as WahaClient;
+  const marked: Date[] = [];
+  const queued: unknown[] = [];
+  const contacts = { markConnected: (at: Date) => Promise.resolve(void marked.push(at)) };
+  const queue = {
+    enqueue: (...args: unknown[]) => Promise.resolve(void queued.push(args)),
+  };
+  const gateway = new WahaGateway(
+    client,
+    {} as WahaEventReader,
+    contacts as unknown as WhatsAppContacts,
+    queue as unknown as QueueService,
+  );
+  return { gateway, calls, marked, queued };
+}
+
+const rejecting = (error: Error) => () => {
+  throw error;
+};
+
+describe('the gateway of WhatsApp (WAHA)', () => {
+  it('reads the chat, then types, to the first listed number', async () => {
+    const { gateway, calls } = gatewayOver();
+
+    await gateway.prepare(MESSAGE, signal);
+
+    expect(calls).toEqual([
+      ['sendSeen', CHAT],
+      ['startTyping', CHAT],
+    ]);
+  });
+
+  it('stops typing, sends the text with the id given before, and goes offline', async () => {
+    const { gateway, calls } = gatewayOver();
+
+    await gateway.send(MESSAGE, signal);
+
+    expect(calls).toEqual([
+      ['stopTyping', CHAT],
+      ['sendText', { chatId: CHAT, text: MESSAGE.text, id: MESSAGE.externalId }],
+      ['presence', 'offline'],
+    ]);
+  });
+
+  it('sends the text even when typing could not be stopped nor the presence set', async () => {
+    const { gateway, calls } = gatewayOver({
+      stopTyping: rejecting(new WahaCallError('stop typing', 500)),
+      presence: rejecting(new WahaCallError('set the presence', 500)),
+    });
+
+    await gateway.send(MESSAGE, signal);
+
+    expect(calls.map(([name]) => name)).toEqual(['stopTyping', 'sendText', 'presence']);
+  });
+
+  it.each([
+    [422, 'WAHA refused the message: HTTP 422', false, false],
+    [401, 'WAHA refused the message: HTTP 401', false, false],
+    [429, 'WAHA did not take the message: HTTP 429', true, false],
+    [408, 'WAHA did not take the message: HTTP 408', false, true],
+    [500, 'WAHA did not take the message: HTTP 500', false, true],
+  ])(
+    'fails a send answered %i, saying whether another attempt may help or the outcome is unknown',
+    async (status, text, retryable, outcomeUnknown) => {
+      const { gateway } = gatewayOver({
+        sendText: rejecting(new WahaCallError('send the message', status)),
+      });
+
+      const failure = await gateway.send(MESSAGE, signal).catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ChannelSendError);
+      expect(failure).toMatchObject({ message: text, retryable, outcomeUnknown });
+    },
+  );
+
+  it('calls a send WAHA did not answer one of unknown outcome, never to be sent again', async () => {
+    const { gateway } = gatewayOver({
+      sendText: rejecting(new WahaCallError('send the message', undefined, new Error('x'))),
+    });
+
+    await expect(gateway.send(MESSAGE, signal)).rejects.toMatchObject({
+      message: 'WAHA did not answer',
+      retryable: false,
+      outcomeUnknown: true,
+    });
+  });
+
+  it('calls a send that ran into its deadline one of unknown outcome', async () => {
+    const aborted = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    const { gateway } = gatewayOver({
+      sendText: rejecting(new WahaCallError('send the message', undefined, aborted)),
+    });
+
+    await expect(gateway.send(MESSAGE, signal)).rejects.toMatchObject({ outcomeUnknown: true });
+  });
+
+  it('gives the id of a new message in its canonical form', async () => {
+    const answers = [`true_${CHAT}_3EB0AA11`, '3EB0BB22', 'not an id'];
+    const { gateway } = gatewayOver({ newMessageId: () => answers.shift() });
+
+    expect(await gateway.newMessageId(signal)).toBe('3EB0AA11');
+    expect(await gateway.newMessageId(signal)).toBe('3EB0BB22');
+    await expect(gateway.newMessageId(signal)).rejects.toThrow(
+      'WAHA gave a message id of another form',
+    );
+  });
+
+  it('fetches the file of a message by its chat and its id, as WAHA gave them', async () => {
+    const stream = Readable.from([Buffer.from('photo')]);
+    const { gateway, calls } = gatewayOver({
+      mediaUrlOf: () => 'http://waha:3000/api/files/default/3EB0AA.jpeg',
+      file: () => ({ stream, mimeType: 'image/jpeg', size: 5 }),
+    });
+    const id = `false_${CHAT}_3EB0AA`;
+
+    const file = await gateway.fetchMedia(
+      {
+        id: 'e',
+        event: 'message.any',
+        payload: { payload: { id, from: CHAT, to: 'me@c.us', fromMe: false } },
+      },
+      0,
+      signal,
+    );
+
+    expect(file).toEqual({ stream, mimeType: 'image/jpeg', size: 5 });
+    expect(calls).toEqual([
+      ['mediaUrlOf', CHAT, id],
+      ['file', 'http://waha:3000/api/files/default/3EB0AA.jpeg'],
+    ]);
+  });
+
+  it('says the file is gone when WAHA has it no longer, or the event names none', async () => {
+    const { gateway } = gatewayOver({ mediaUrlOf: () => null });
+    const event = {
+      id: 'e',
+      event: 'message.any',
+      payload: { payload: { id: 'false_x@c.us_3EB0', from: CHAT, to: 'me', fromMe: false } },
+    };
+
+    await expect(gateway.fetchMedia(event, 0, signal)).rejects.toBeInstanceOf(
+      MediaUnavailableError,
+    );
+    await expect(gateway.fetchMedia(event, 1, signal)).rejects.toBeInstanceOf(
+      MediaUnavailableError,
+    );
+    await expect(
+      gateway.fetchMedia({ id: 'e', event: 'message.any', payload: {} }, 0, signal),
+    ).rejects.toBeInstanceOf(MediaUnavailableError);
+  });
+
+  it('keeps the moment the session works and asks for the listed numbers to be resolved', async () => {
+    const { gateway, marked, queued } = gatewayOver();
+    const at = new Date('2026-10-10T08:00:00Z');
+
+    await gateway.connected(at);
+
+    expect(marked).toEqual([at]);
+    expect(queued).toEqual([
+      [expect.objectContaining({ name: 'whatsapp.contacts' }), {}, { singletonKey: 'whatsapp' }],
+    ]);
+  });
+});

@@ -17,6 +17,9 @@ import {
   queueByName,
   WEBHOOK_PROCESS_QUEUE,
   webhookProcessQueue,
+  WHATSAPP_CONTACTS_CRON,
+  WHATSAPP_CONTACTS_QUEUE,
+  whatsappContactsQueue,
 } from './queues.js';
 
 describe('queue registry', () => {
@@ -31,6 +34,7 @@ describe('queue registry', () => {
     expect(names).toContain(WEBHOOK_PROCESS_QUEUE);
     expect(names).toContain(MESSAGE_SEND_QUEUE);
     expect(names).toContain(MEDIA_FETCH_QUEUE);
+    expect(names).toContain(WHATSAPP_CONTACTS_QUEUE);
     for (const queue of APP_QUEUES) {
       if (queue.name === DEAD_LETTER_QUEUE) expect(queue.options.deadLetter).toBeUndefined();
       else expect(queue.options.deadLetter).toBe(DEAD_LETTER_QUEUE);
@@ -97,5 +101,18 @@ describe('queue registry', () => {
       policy: 'exclusive',
       expireInSeconds: 60,
     });
+  });
+
+  it('learns the LIDs of the listed WhatsApp numbers once at a time, every ten minutes', () => {
+    expect(whatsappContactsQueue.options).toEqual({
+      ...QUEUE_DEFAULTS,
+      policy: 'exclusive',
+      expireInSeconds: 60,
+    });
+    expect(APP_SCHEDULES).toContainEqual({
+      queue: WHATSAPP_CONTACTS_QUEUE,
+      cron: WHATSAPP_CONTACTS_CRON,
+    });
+    expect(WHATSAPP_CONTACTS_CRON).toBe('*/10 * * * *');
   });
 });

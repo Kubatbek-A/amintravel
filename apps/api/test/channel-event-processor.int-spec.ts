@@ -38,6 +38,7 @@ describe('reading channel events (webhook.process)', () => {
   let app: NestFastifyApplication;
   let db: Db;
   let processor: ChannelEventProcessor;
+  const channel = new TestChannel();
   const lines: { fields: Record<string, unknown>; message: string }[] = [];
 
   const storeEvent = async (test: TestChannelEvent) => {
@@ -94,7 +95,7 @@ describe('reading channel events (webhook.process)', () => {
     } as unknown as PinoLogger;
     processor = new ChannelEventProcessor(
       db,
-      [new TestChannel()],
+      [channel],
       app.get(ConversationsStore),
       app.get(MessageChanges),
       app.get(QueueService),
@@ -299,7 +300,7 @@ describe('reading channel events (webhook.process)', () => {
   it('refuses every kind of event for a number removed from the list after its customer and message exist', async () => {
     let listed = [LISTED];
     const allowList = new ContactAllowList({
-      get: () => Promise.resolve(listed),
+      current: () => Promise.resolve(listed),
     } as never);
     const pool = app.get<pg.Pool>(DATABASE_POOL);
     const strict = new ChannelEventProcessor(
@@ -363,6 +364,73 @@ describe('reading channel events (webhook.process)', () => {
     expect((failure as Error).message).toBe(
       `the channel event ${eventId} has a form its gateway does not read`,
     );
+    expect(await processedAt(eventId)).toBeNull();
+  });
+
+  it("records the customer's reaction to a stored message", async () => {
+    const id = idOf();
+    await processor.process(await storeEvent(customerMessage(LISTED, { id })));
+
+    const eventId = await storeEvent({
+      kind: 'reaction',
+      id,
+      emoji: '👍',
+      at: '2026-10-09T08:05:00Z',
+    });
+    await processor.process(eventId);
+
+    expect(await messagesOf(id)).toMatchObject([
+      { reaction: '👍', reactedAt: new Date('2026-10-09T08:05:00Z') },
+    ]);
+    expect(lines.at(-1)!.fields).toEqual({ eventId, update: 'reaction', outcome: 'updated' });
+  });
+
+  it('tells the gateway its session works', async () => {
+    const eventId = await storeEvent({ kind: 'connected', at: '2026-10-10T08:00:00Z' });
+
+    await processor.process(eventId);
+
+    expect(channel.connections).toContainEqual(new Date('2026-10-10T08:00:00Z'));
+    expect(lines.at(-1)!.fields).toEqual({ eventId, update: 'connected', outcome: 'noted' });
+    expect(await processedAt(eventId)).toBeInstanceOf(Date);
+  });
+
+  it('warns, by ids only, when a message names one customer by number and another by LID', async () => {
+    const lid = lidOf();
+    await processor.process(await storeEvent(customerMessage(LISTED)));
+    await processor.process(await storeEvent(customerMessage(SECOND, { lid })));
+
+    const eventId = await storeEvent(customerMessage(LISTED, { lid }));
+    await processor.process(eventId);
+
+    const warning = lines.find(
+      (line) => line.message === 'customer identities name other customers',
+    );
+    expect(warning?.fields).toEqual({
+      eventId,
+      customerId: expect.any(String) as unknown,
+      otherCustomers: [expect.any(String) as unknown],
+    });
+    expect(JSON.stringify(warning)).not.toContain(lid);
+  });
+
+  it('retries an event the gateway could not read for a passing reason, naming no content', async () => {
+    const failing = new TestChannel();
+    failing.interpret = () => Promise.reject(new Error(`connection lost reading ${LISTED}`));
+    const retried = new ChannelEventProcessor(
+      db,
+      [failing],
+      app.get(ConversationsStore),
+      app.get(MessageChanges),
+      app.get(QueueService),
+      { info: () => undefined, warn: () => undefined } as unknown as PinoLogger,
+    );
+    const eventId = await storeEvent(customerMessage(LISTED));
+
+    const failure = await retried.process(eventId).catch((error: unknown) => error);
+
+    expect(failure).not.toBeInstanceOf(TerminalJobError);
+    expect((failure as Error).message).toBe('could not read the event: Error');
     expect(await processedAt(eventId)).toBeNull();
   });
 

@@ -840,6 +840,23 @@ export const messages = pgTable(
     status: text('status', { enum: MESSAGE_STATUSES }).notNull(),
     /** Why sending failed, without the customer's data (stage 2, part 6: shown in «Ошибки»). */
     error: text('error'),
+    /**
+     * An outgoing message whose typing began (message.send, part 3): when it goes out — the time
+     * the customer sees "typing…" for. Empty until then. A message still `queued` with it counts
+     * for the pace as gone out.
+     */
+    typingUntil: timestamp('typing_until', { withTimezone: true }),
+    /**
+     * The lease of the attempt that is sending the message now: no other attempt sends it before
+     * this time. Cleared when the attempt ends; one left behind after it passed means the attempt
+     * ended without saying how (the worker was killed, the database went away), and the message is
+     * not sent again blindly (message.send, part 3).
+     */
+    sendingUntil: timestamp('sending_until', { withTimezone: true }),
+    /** The customer's reaction to the message (an emoji); empty when none, or taken back. */
+    reaction: text('reaction'),
+    /** When the customer last reacted, by the channel's clock: an older reaction changes nothing. */
+    reactedAt: timestamp('reacted_at', { withTimezone: true }),
     /** When the message was written, by the channel's clock; the order of the conversation. */
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
     createdAt: createdAt(),
@@ -947,6 +964,41 @@ export const channelEvents = pgTable(
   ],
 );
 
+/**
+ * What the platform knows of each number of the WhatsApp allow-list (stage 3, part 3), and only of
+ * those: its LID, so a message that names the chat by LID is admitted (the webhook drops every LID
+ * not here), and whether the owner's account had a chat with it before it was connected
+ * (`preexisting`: a conversation it starts is a manager's). The job `whatsapp.contacts` fills it
+ * from WAHA and removes the numbers no longer listed; unlinking the number empties it.
+ */
+export const whatsappContacts = pgTable(
+  'whatsapp_contacts',
+  {
+    /** Digits of the international number, as the allow-list has it. */
+    number: text('number').primaryKey(),
+    /** The digits of the LID (`…@lid` without the suffix); empty until WAHA gives one. */
+    lid: text('lid'),
+    /** Empty until checked (it needs the moment of connection and a working session). */
+    preexisting: boolean('preexisting'),
+    checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('whatsapp_contacts_lid_key').on(t.lid),
+    check('whatsapp_contacts_number_check', sql`${t.number} ~ ${PHONE_NUMBER_SQL}`),
+    check('whatsapp_contacts_lid_check', sql`${t.lid} ~ '^[0-9]{1,20}$'`),
+  ],
+);
+
+/**
+ * The WAHA session once it first worked: when (spec, section 8 — messages older than the first
+ * connection are never added, and a chat older than it is `preexisting`). One row per session
+ * name; unlinking the number removes it, so the next number starts afresh.
+ */
+export const whatsappSession = pgTable('whatsapp_session', {
+  name: text('name').primaryKey(),
+  connectedAt: timestamp('connected_at', { withTimezone: true }).notNull(),
+});
+
 export type Manager = typeof managers.$inferSelect;
 export type NewManager = typeof managers.$inferInsert;
 export type ManagerSession = typeof managerSessions.$inferSelect;
@@ -972,3 +1024,4 @@ export type Message = typeof messages.$inferSelect;
 export type NewMessage = typeof messages.$inferInsert;
 export type Attachment = typeof attachments.$inferSelect;
 export type ChannelEvent = typeof channelEvents.$inferSelect;
+export type WhatsappContact = typeof whatsappContacts.$inferSelect;

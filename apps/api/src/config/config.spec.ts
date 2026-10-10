@@ -16,6 +16,7 @@ describe('loadConfig', () => {
       DATABASE_URL,
       DATABASE_POOL_MAX: 10,
       AMIN_RELEASE_CHECK: false,
+      WAHA_WEBHOOK_URL: 'http://web:3000/api/webhooks/whatsapp',
       suppliers: new Map(),
     });
   });
@@ -40,6 +41,7 @@ describe('loadConfig', () => {
       DATABASE_URL: 'postgresql://user:pass@db.internal:5432/amin?sslmode=require',
       DATABASE_POOL_MAX: 4,
       AMIN_RELEASE_CHECK: false,
+      WAHA_WEBHOOK_URL: 'http://web:3000/api/webhooks/whatsapp',
       suppliers: new Map(),
     });
   });

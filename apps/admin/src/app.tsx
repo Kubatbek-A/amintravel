@@ -37,6 +37,9 @@ const SearchPage = lazySection(() =>
 const ErrorsPage = lazySection(() =>
   import('./pages/errors-page.js').then((module) => module.ErrorsPage),
 );
+const ChannelsPage = lazySection(() =>
+  import('./pages/channels-page.js').then((module) => module.ChannelsPage),
+);
 
 /**
  * The password form inside the frame when chosen from the menu, alone when it is required. Once a
@@ -95,6 +98,14 @@ export function AppRoutes() {
           element={
             <RequireRole role="admin">
               <SettingsPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="channels"
+          element={
+            <RequireRole role="admin">
+              <ChannelsPage />
             </RequireRole>
           }
         />
