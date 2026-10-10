@@ -73,6 +73,7 @@ export class ChannelsWorkerModule {
         WhatsAppContactsSync,
         WhatsAppWatchdog,
         WhatsAppReconciler,
+        FILE_STORAGE,
       ],
     };
   }

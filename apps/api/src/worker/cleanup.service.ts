@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { eq, lt, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { LOGIN_WINDOW_MS } from '../auth/login-attempts.service.js';
@@ -6,6 +6,7 @@ import { SESSION_ABSOLUTE_MS } from '../auth/sessions.service.js';
 import { removeOldChannelEvents } from '../conversations/channel-event-retention.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
+import { FILE_STORAGE, type FileStorage } from '../files/file-storage.js';
 import { loginAttempts, managers, managerSessions } from '../db/schema.js';
 import { removeOldSearches } from '../search/search-retention.js';
 import { removeOldSupplierErrors } from '../suppliers/supplier-error-retention.js';
@@ -20,7 +21,12 @@ export interface CleanupResult {
   supplierErrors: number;
   /** Events of the channels received more than 30 days ago removed. */
   channelEvents: number;
+  /** Files of messages left half-written more than a day ago removed. */
+  partialFiles: number;
 }
+
+/** A half-written file older than this belongs to no write still under way. */
+export const PARTIAL_FILE_MAX_AGE_MS = 24 * 60 * 60_000;
 
 /**
  * Removes what the sign-in part leaves behind: login attempts older than the window they are
@@ -28,14 +34,17 @@ export interface CleanupResult {
  * deactivated manager. Two statements; at the sizes the sign-in limits allow, scanning both tables
  * every 15 minutes is cheap, so no index is added for these predicates. Then the searches older
  * than 30 days with their offers, in bounded batches (`removeOldSearches`), the failed requests to
- * suppliers older than 30 days (`removeOldSupplierErrors`) and the events of the channels received
- * more than 30 days ago (`removeOldChannelEvents`).
+ * suppliers older than 30 days (`removeOldSupplierErrors`), the events of the channels received
+ * more than 30 days ago (`removeOldChannelEvents`), and the files of messages a killed worker left
+ * half-written more than a day ago (FileStorage.sweep; none without a storage; in the first quarter
+ * of every hour only).
  */
 @Injectable()
 export class CleanupService {
   constructor(
     @InjectDb() private readonly db: Db,
     @InjectPinoLogger(CleanupService.name) private readonly logger: PinoLogger,
+    @Optional() @Inject(FILE_STORAGE) private readonly storage: FileStorage | null = null,
   ) {}
 
   async run(now = new Date()): Promise<CleanupResult> {
@@ -60,6 +69,11 @@ export class CleanupService {
     const removedSearches = await removeOldSearches(this.db, now);
     const removedSupplierErrors = await removeOldSupplierErrors(this.db, now);
     const removedChannelEvents = await removeOldChannelEvents(this.db, now);
+    // Once an hour is enough for files a day old: the tree is not walked every 15 minutes.
+    const partialFiles =
+      now.getUTCMinutes() < 15
+        ? ((await this.storage?.sweep?.(new Date(now.getTime() - PARTIAL_FILE_MAX_AGE_MS))) ?? 0)
+        : 0;
     // Counted from the command tag: RETURNING would ship every deleted id back just to count them.
     const result: CleanupResult = {
       loginAttempts: deletedAttempts.rowCount ?? 0,
@@ -67,6 +81,7 @@ export class CleanupService {
       ...removedSearches,
       supplierErrors: removedSupplierErrors,
       channelEvents: removedChannelEvents,
+      partialFiles,
     };
     this.logger.info(result, 'cleanup done');
     return result;
