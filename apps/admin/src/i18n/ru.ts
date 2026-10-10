@@ -559,6 +559,42 @@ export const ru = {
       invalid: 'Сервер не принял значение. Обновите страницу и проверьте его.',
     },
   },
+  // The alerts of the channels above every page (ALERT_KINDS, @amin/contracts).
+  alerts: {
+    // By the kind of the alert (ALERT_KINDS, @amin/contracts).
+    titles: {
+      waha_unavailable: 'WhatsApp не работает',
+      session_down: 'WhatsApp не работает',
+      session_unpaired: 'WhatsApp не подключён',
+      restricted: 'WhatsApp ограничил номер',
+      restarted: 'Сессия WhatsApp перезапущена',
+      watchdog_silent: 'Сторож каналов молчит',
+    },
+    kinds: {
+      waha_unavailable:
+        'Шлюз WAHA не отвечает: сообщения не принимаются и не отправляются. Отвечайте клиентам с телефона.',
+      session_down:
+        'Сессия WhatsApp остановлена или не запускается: сообщения не принимаются и не отправляются. Отвечайте клиентам с телефона.',
+      session_unpaired:
+        'Номер отвязан от платформы: нужен новый QR-код в разделе «Каналы». До тех пор отвечайте клиентам с телефона.',
+      restricted:
+        'WhatsApp временно не даёт писать новым контактам (ошибки 463, 475). Ответы новым клиентам ждут снятия ограничения; сессия не перезапускается.',
+      restarted:
+        'Сторож перезапустил сессию. Если ответы не уходят, отвечайте клиентам с телефона.',
+      watchdog_silent:
+        'Фоновые задачи давно не проверяли WhatsApp: состояние канала может быть неизвестно. Сообщите администратору.',
+    },
+    reasons: {
+      session: 'Причина: сессия остановилась.',
+      send_failures: 'Причина: несколько отправок подряд не прошли.',
+      silence: 'Причина: долго не было событий.',
+    },
+    until: 'Снимется {{date}}.',
+    untilUnknown: 'Время снятия пока неизвестно.',
+    since: 'С {{date}}',
+    held: 'Исходящих ждут канала: {{count}}. Они уйдут, когда WhatsApp снова примет их.',
+    openChannels: 'Открыть «Каналы»',
+  },
   // The «Каналы» section: the WhatsApp session (WAHA).
   channels: {
     title: 'Каналы',
