@@ -14,6 +14,7 @@ import type { Db } from '../src/db/client.js';
 import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
 import { settings, settingsHistory } from '../src/db/schema.js';
 import { MANAGER_ACCESS_LOCK_SQL } from '../src/managers/manager-accounts.service.js';
+import { SettingsService } from '../src/settings/settings.service.js';
 import { signIn, type SignedInManager } from './support/auth.js';
 import { createTestApp } from './support/create-test-app.js';
 import { createLogCapture } from './support/log-capture.js';
@@ -224,6 +225,16 @@ describe('the «Настройки» routes', () => {
           managerName: admin.manager.name,
         },
       ]);
+    });
+
+    it('applies a change in this process at once, not within the cache period', async () => {
+      const service = app.get(SettingsService);
+      await put('whatsapp.allowedNumbers', ['996555000001']);
+      expect(await service.get('whatsapp.allowedNumbers')).toEqual(['996555000001']);
+
+      await put('whatsapp.allowedNumbers', []);
+
+      expect(await service.get('whatsapp.allowedNumbers')).toEqual([]);
     });
 
     it('records nothing when the value in force stays the same', async () => {

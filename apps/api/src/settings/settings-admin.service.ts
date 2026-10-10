@@ -10,6 +10,7 @@ import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type { Manager } from '../db/schema.js';
 import { ActorNotAdminError } from '../managers/manager-accounts.service.js';
 import { SettingsStore, type StoredSettingDetail } from './settings-store.js';
+import { SettingsService } from './settings.service.js';
 
 /** The setting as the section shows it, from its description and what is stored for it. */
 export function toSettingView(
@@ -34,14 +35,16 @@ export function toSettingView(
 
 /**
  * What an administrator does in the «Настройки» section. It reads the database directly, not the
- * cache of SettingsService: the section shows what is stored now, and a change made here applies
- * everywhere, this process included, within the cache period. Every change and every refusal is
- * logged with the administrator's id and the key; the values are in the history.
+ * cache of SettingsService: the section shows what is stored now. A change made here applies in this
+ * process at once (the cache is invalidated), in the others within their cache period — or at once
+ * where the code reads the stored value (`current`: the allow-list of WhatsApp). Every change and
+ * every refusal is logged with the administrator's id and the key; the values are in the history.
  */
 @Injectable()
 export class SettingsAdmin {
   constructor(
     private readonly store: SettingsStore,
+    private readonly settings: SettingsService,
     @InjectPinoLogger(SettingsAdmin.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -103,6 +106,7 @@ export class SettingsAdmin {
       throw error;
     }
     if (changed) {
+      this.settings.invalidate();
       this.logger.info({ actorId: actor.id, key, action }, 'setting changed');
     }
     return { setting: toSettingView(key, await this.store.findDetailed(key)), changed };

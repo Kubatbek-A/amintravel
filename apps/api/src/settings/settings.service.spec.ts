@@ -244,4 +244,59 @@ describe('SettingsService', () => {
     expect(await service.get('search.supplierConcurrency')).toBe(4);
     expect(source.reads).toBe(2);
   });
+
+  it('reads the value stored now for `current`, whatever the cache holds, and keeps it', async () => {
+    const source = fakeSource([{ key: 'whatsapp.allowedNumbers', value: ['996555000001'] }]);
+    const service = new SettingsService(source, recordingLogger().logger);
+    expect(await service.get('whatsapp.allowedNumbers')).toEqual(['996555000001']);
+
+    source.rows = [{ key: 'whatsapp.allowedNumbers', value: [] }];
+
+    expect(await service.current('whatsapp.allowedNumbers')).toEqual([]);
+    expect(source.reads).toBe(2);
+    // The cache took the new value: `get` gives it without another read.
+    expect(await service.get('whatsapp.allowedNumbers')).toEqual([]);
+    expect(source.reads).toBe(2);
+  });
+
+  it('fails `current` when the database cannot be read, instead of giving the values read before', async () => {
+    const source = fakeSource([{ key: 'whatsapp.allowedNumbers', value: ['996555000001'] }]);
+    const service = new SettingsService(source, recordingLogger().logger);
+    expect(await service.get('whatsapp.allowedNumbers')).toEqual(['996555000001']);
+
+    source.failure = new Error('connection refused');
+
+    await expect(service.current('whatsapp.allowedNumbers')).rejects.toThrow('connection refused');
+  });
+
+  it('reads again at the next `get` once invalidated, not with a read that began before', async () => {
+    let rows: StoredSetting[] = [{ key: 'whatsapp.allowedNumbers', value: ['996555000001'] }];
+    const held = gate();
+    let reads = 0;
+    const source = {
+      async load(): Promise<StoredSetting[]> {
+        reads += 1;
+        // What the database held when the read began.
+        const seen = rows.map((row) => ({ ...row }));
+        if (reads === 2) await held.opened;
+        return seen;
+      },
+    };
+    const service = new SettingsService(source, recordingLogger().logger);
+    expect(await service.get('whatsapp.allowedNumbers')).toEqual(['996555000001']);
+    // A background read begins with the old list and is held up.
+    vi.advanceTimersByTime(SETTINGS_CACHE_MS);
+    expect(await service.get('whatsapp.allowedNumbers')).toEqual(['996555000001']);
+
+    // The list changes and this process forgets what it read.
+    rows = [{ key: 'whatsapp.allowedNumbers', value: [] }];
+    service.invalidate();
+
+    expect(await service.get('whatsapp.allowedNumbers')).toEqual([]);
+    held.open();
+    await settle();
+    // The read that began before the change finished last, and was not kept.
+    expect(await service.get('whatsapp.allowedNumbers')).toEqual([]);
+    expect(reads).toBe(3);
+  });
 });

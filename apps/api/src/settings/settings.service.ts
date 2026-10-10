@@ -49,6 +49,9 @@ export class SettingsService {
   /** When the database was last asked (performance.now()), with success or not; undefined: never. */
   #readAt: number | undefined;
   #reading: Promise<void> | undefined;
+  /** How many reads started, and which of them gave the values kept (the latest one so far). */
+  #started = 0;
+  #kept = 0;
   /** The stored values reported as not passing their schema (key and value), while stored. */
   #reported = new Set<string>();
 
@@ -61,30 +64,75 @@ export class SettingsService {
   async get<K extends SettingKey>(key: K): Promise<SettingValue<K>> {
     const now = performance.now();
     if (this.#readAt === undefined || now - this.#readAt >= SETTINGS_CACHE_MS) {
-      this.#reading ??= this.#read().finally(() => {
-        this.#reading = undefined;
-      });
+      const reading = (this.#reading ??= this.#read().finally(() => {
+        if (this.#reading === reading) this.#reading = undefined;
+      }));
       const tooOld = this.#loadedAt === undefined || now - this.#loadedAt >= 2 * SETTINGS_CACHE_MS;
-      if (tooOld) await this.#reading;
+      if (tooOld) await reading;
     }
+    return this.#valueOf(key);
+  }
+
+  /**
+   * The value stored now, read from the database for this call — never one from the cache: for a
+   * setting whose old value must not be used a moment longer than it is stored (the allow-list of
+   * WhatsApp: a number taken off it gets nothing more). The cache takes what was read. A database
+   * that cannot be read is an error here, not the values read before: the caller fails closed.
+   */
+  async current<K extends SettingKey>(key: K): Promise<SettingValue<K>> {
+    const values = await this.#load();
+    return (values.has(key) ? values.get(key) : SETTINGS[key].default) as SettingValue<K>;
+  }
+
+  /**
+   * Forgets what was read: the next `get` waits for a new read, started after this call (a read
+   * already under way may have missed the change). Called after this process changed a setting
+   * (the «Настройки» section), so the change applies here at once and not within the cache period.
+   * Another process sees it within its own period, or at once through `current`.
+   */
+  invalidate(): void {
+    // A read already under way, even one that ends before the next `get`, is never kept.
+    this.#kept = this.#started;
+    this.#loadedAt = undefined;
+    this.#readAt = undefined;
+    this.#reading = undefined;
+  }
+
+  #valueOf<K extends SettingKey>(key: K): SettingValue<K> {
     const value = this.#values.has(key) ? this.#values.get(key) : SETTINGS[key].default;
     return value as SettingValue<K>;
+  }
+
+  /**
+   * Reads the stored values and keeps them, unless a read started later was kept first: a slow
+   * read never puts older values back. Throws when the database cannot be read.
+   */
+  async #load(): Promise<ReadonlyMap<SettingKey, unknown>> {
+    const startedAt = performance.now();
+    const sequence = ++this.#started;
+    const values = this.#check(await this.source.load());
+    if (sequence > this.#kept) {
+      this.#kept = sequence;
+      this.#values = values;
+      this.#loadedAt = startedAt;
+      this.#readAt = startedAt;
+    }
+    return values;
   }
 
   async #read(): Promise<void> {
     const startedAt = performance.now();
     try {
-      this.#values = this.#check(await this.source.load());
-      this.#loadedAt = startedAt;
+      await this.#load();
     } catch (error) {
       this.logger.warn(
         { err: error },
         'settings could not be read; the values read before stay in force',
       );
+      // Counted from the start of the read after a failure too: a database that is down is asked
+      // again in a cache period, not on every call.
+      this.#readAt = startedAt;
     }
-    // Counted from the start of the read, and after a failure too: a database that is down is
-    // asked again in a cache period, not on every call.
-    this.#readAt = startedAt;
   }
 
   /** The stored values that pass their schemas; a key the code does not know is left out. */

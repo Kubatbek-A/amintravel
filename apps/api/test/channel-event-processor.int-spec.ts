@@ -299,7 +299,7 @@ describe('reading channel events (webhook.process)', () => {
   it('refuses every kind of event for a number removed from the list after its customer and message exist', async () => {
     let listed = [LISTED];
     const allowList = new ContactAllowList({
-      get: () => Promise.resolve(listed),
+      current: () => Promise.resolve(listed),
     } as never);
     const pool = app.get<pg.Pool>(DATABASE_POOL);
     const strict = new ChannelEventProcessor(

@@ -44,10 +44,38 @@ describe('the allow-list of contacts', () => {
     expect(await allowListOver(() => Promise.resolve([])).admits('whatsapp', contact)).toBe(false);
   });
 
-  it('admits nobody when the settings cannot be read and none were read before', async () => {
+  it('fails rather than admit when the settings cannot be read', async () => {
     const allowList = allowListOver(() => Promise.reject(new Error('database down')));
 
-    expect(await allowList.admits('whatsapp', [{ kind: 'phone', externalId: LISTED }])).toBe(false);
+    await expect(
+      allowList.admits('whatsapp', [{ kind: 'phone', externalId: LISTED }]),
+    ).rejects.toThrow('database down');
+  });
+
+  it('reads the list stored now for every check: a number taken off it is refused at once', async () => {
+    let numbers: string[] = [LISTED];
+    const allowList = allowListOver(() =>
+      Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]),
+    );
+    const contact = [{ kind: 'phone', externalId: LISTED }] as const;
+    expect(await allowList.admits('whatsapp', contact)).toBe(true);
+
+    numbers = [];
+
+    expect(await allowList.admits('whatsapp', contact)).toBe(false);
+  });
+
+  it('names only the listed numbers of a contact, once each, never a LID', async () => {
+    const allowList = listing([LISTED, '77012345678']);
+
+    expect(
+      await allowList.listedNumbers('whatsapp', [
+        { kind: 'phone', externalId: '996555000002' },
+        { kind: 'lid', externalId: LISTED },
+        { kind: 'phone', externalId: '77012345678' },
+        { kind: 'phone', externalId: '77012345678' },
+      ]),
+    ).toEqual(['77012345678']);
   });
 
   it('admits nobody when the stored list does not pass its schema', async () => {
