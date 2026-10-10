@@ -1,0 +1,368 @@
+import { Readable } from 'node:stream';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
+import * as z from 'zod';
+import type { Secret } from '../../config/secret.js';
+import { describeError } from '../../conversations/data-error.js';
+import { WAHA_SESSION } from './waha-intake.js';
+
+/**
+ * The states of a WAHA session (OpenAPI 2026.9.2, `SessionInfo.status`). PASSKEY_* — pairing by a
+ * passkey, which the platform does not use, but must recognise.
+ */
+export const WAHA_SESSION_STATUSES = [
+  'STOPPED',
+  'STARTING',
+  'SCAN_QR_CODE',
+  'PASSKEY_REQUIRED',
+  'PASSKEY_CONFIRMATION_REQUIRED',
+  'WORKING',
+  'FAILED',
+] as const;
+export type WahaSessionStatus = (typeof WAHA_SESSION_STATUSES)[number];
+
+/** The session as WAHA describes it: only what the platform reads. */
+const SessionInfoSchema = z.looseObject({
+  name: z.string(),
+  status: z.enum(WAHA_SESSION_STATUSES),
+});
+const SessionDtoSchema = SessionInfoSchema;
+const NewMessageIdSchema = z.looseObject({ id: z.string().min(1).max(200) });
+const Base64FileSchema = z.looseObject({
+  mimetype: z.string().max(100),
+  data: z.string().max(1_000_000),
+});
+const LidSchema = z.looseObject({
+  lid: z.string().max(200).nullish(),
+  pn: z.string().max(200).nullish(),
+});
+const MessageListSchema = z.array(z.unknown()).max(100);
+/** A message as WAHA gives it on request: only the file of it is read here. */
+const MessageWithMediaSchema = z.looseObject({
+  hasMedia: z.boolean(),
+  media: z
+    .looseObject({
+      url: z.string().max(2_000).nullish(),
+      mimetype: z.string().max(200).nullish(),
+    })
+    .nullish(),
+});
+
+/** The configuration of the session the platform writes (`SessionConfig` of the OpenAPI). */
+export interface WahaSessionConfig {
+  [field: string]: unknown;
+}
+
+/**
+ * A call to WAHA failed. The message names the operation and the HTTP status or the error's name
+ * only — never the address (it names the chat), the body, the key or WAHA's own text, which may
+ * repeat them (stage 3, part 2: the gateway's errors are shown in «Ошибки»).
+ */
+export class WahaCallError extends Error {
+  override readonly name = 'WahaCallError';
+
+  constructor(
+    readonly operation: string,
+    /** The HTTP status WAHA answered with; undefined when it did not answer. */
+    readonly status: number | undefined,
+    cause?: unknown,
+  ) {
+    super(
+      status === undefined
+        ? `WAHA could not ${operation}: ${describeError(cause)}`
+        : `WAHA could not ${operation}: HTTP ${status}`,
+    );
+  }
+}
+
+export interface WahaClientOptions {
+  /** WAHA_URL: an origin, `http://waha:3000`. */
+  baseUrl: string;
+  apiKey: Secret;
+  /** `fetch`, or a test's stand-in. */
+  fetch?: typeof fetch;
+}
+
+interface Call {
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  /** Path segments, each encoded on its own: a chat id never breaks out of its place. */
+  path: readonly string[];
+  query?: Record<string, string>;
+  body?: unknown;
+  signal: AbortSignal;
+  /** WAHA answers 404 for a session, a LID or a message it does not have: null then. */
+  notFound?: 'null';
+}
+
+/**
+ * The few calls of WAHA's HTTP API (OpenAPI 2026.9.2) the platform makes, with the key in the
+ * `X-Api-Key` header (never in an address). Every answer is checked against the documented fields
+ * it is read for; anything else is a WahaCallError. No retry here: the jobs retry.
+ */
+export class WahaClient {
+  readonly #baseUrl: string;
+  readonly #apiKey: Secret;
+  readonly #fetch: typeof fetch;
+
+  constructor(options: WahaClientOptions) {
+    this.#baseUrl = options.baseUrl;
+    this.#apiKey = options.apiKey;
+    this.#fetch = options.fetch ?? fetch;
+  }
+
+  /** The session, or null when WAHA has none of that name. */
+  async session(signal: AbortSignal): Promise<{ status: WahaSessionStatus } | null> {
+    const answer = await this.#json('read the session', SessionInfoSchema, {
+      path: ['api', 'sessions', WAHA_SESSION],
+      signal,
+      notFound: 'null',
+    });
+    return answer === null ? null : { status: answer.status };
+  }
+
+  /** Creates the session with its configuration and starts it. */
+  async createSession(config: WahaSessionConfig, signal: AbortSignal): Promise<void> {
+    await this.#json('create the session', SessionDtoSchema, {
+      method: 'POST',
+      path: ['api', 'sessions'],
+      body: { name: WAHA_SESSION, start: true, config },
+      signal,
+    });
+  }
+
+  /** Writes the configuration of the existing session (WAHA restarts a running one). */
+  async updateSession(config: WahaSessionConfig, signal: AbortSignal): Promise<void> {
+    await this.#json('update the session', SessionDtoSchema, {
+      method: 'PUT',
+      path: ['api', 'sessions', WAHA_SESSION],
+      body: { config },
+      signal,
+    });
+  }
+
+  /** `start`, `restart`, `stop`, or `logout` (unlinks the number; the configuration stays). */
+  async sessionAction(
+    action: 'start' | 'restart' | 'stop' | 'logout',
+    signal: AbortSignal,
+  ): Promise<void> {
+    await this.#json(`${action} the session`, SessionDtoSchema, {
+      method: 'POST',
+      path: ['api', 'sessions', WAHA_SESSION, action],
+      signal,
+    });
+  }
+
+  /** The QR code to pair the number, as a PNG in base64. */
+  async qr(signal: AbortSignal): Promise<{ mimeType: string; data: string }> {
+    const answer = await this.#json('give the QR code', Base64FileSchema, {
+      path: ['api', WAHA_SESSION, 'auth', 'qr'],
+      query: { format: 'image' },
+      signal,
+    });
+    return { mimeType: answer.mimetype, data: answer.data };
+  }
+
+  /** A new id for a message we are about to send, as WAHA gives it. */
+  async newMessageId(signal: AbortSignal): Promise<string> {
+    const answer = await this.#json('give a message id', NewMessageIdSchema, {
+      path: ['api', WAHA_SESSION, 'new-message-id'],
+      signal,
+    });
+    return answer.id;
+  }
+
+  /** The chat read: the customer sees the blue ticks. */
+  async sendSeen(chatId: string, signal: AbortSignal): Promise<void> {
+    await this.#do('mark the chat read', {
+      method: 'POST',
+      path: ['api', 'sendSeen'],
+      body: { session: WAHA_SESSION, chatId },
+      signal,
+    });
+  }
+
+  async startTyping(chatId: string, signal: AbortSignal): Promise<void> {
+    await this.#do('start typing', {
+      method: 'POST',
+      path: ['api', 'startTyping'],
+      body: { session: WAHA_SESSION, chatId },
+      signal,
+    });
+  }
+
+  async stopTyping(chatId: string, signal: AbortSignal): Promise<void> {
+    await this.#do('stop typing', {
+      method: 'POST',
+      path: ['api', 'stopTyping'],
+      body: { session: WAHA_SESSION, chatId },
+      signal,
+    });
+  }
+
+  /** Sends a text with the id given before (`id`): a repeat of it is the same message. */
+  async sendText(
+    message: { chatId: string; text: string; id: string },
+    signal: AbortSignal,
+  ): Promise<void> {
+    await this.#do('send the message', {
+      method: 'POST',
+      path: ['api', 'sendText'],
+      body: { session: WAHA_SESSION, chatId: message.chatId, text: message.text, id: message.id },
+      signal,
+    });
+  }
+
+  /** The account's presence: `offline` after a reply, so the phone keeps its notifications. */
+  async presence(presence: 'offline', signal: AbortSignal): Promise<void> {
+    await this.#do('set the presence', {
+      method: 'POST',
+      path: ['api', WAHA_SESSION, 'presence'],
+      body: { presence },
+      signal,
+    });
+  }
+
+  /** The digits of the LID of a number, or null when WAHA does not know one. */
+  async lidOf(number: string, signal: AbortSignal): Promise<string | null> {
+    const answer = await this.#json('find the LID of a number', LidSchema, {
+      path: ['api', WAHA_SESSION, 'lids', 'pn', `${number}@c.us`],
+      signal,
+      notFound: 'null',
+    });
+    const lid = answer?.lid ?? undefined;
+    const digits = lid === undefined ? undefined : /^(\d{1,20})@lid$/.exec(lid)?.[1];
+    return digits ?? null;
+  }
+
+  /**
+   * Whether the chat (`<number>@c.us`, or `<lid>@lid`: GOWS stores some 1:1 chats under the LID)
+   * has a message at or before `before` (seconds): the account talked to it before the platform
+   * was connected. One message is asked for, none of it is read.
+   */
+  async hasMessageBefore(chatId: string, before: Date, signal: AbortSignal): Promise<boolean> {
+    const answer = await this.#json('read the history of a chat', MessageListSchema, {
+      path: ['api', WAHA_SESSION, 'chats', chatId, 'messages'],
+      query: {
+        limit: '1',
+        downloadMedia: 'false',
+        'filter.timestamp.lte': String(Math.floor(before.getTime() / 1000)),
+      },
+      signal,
+    });
+    return answer.length > 0;
+  }
+
+  /**
+   * The address of the file of a message, WAHA downloading it for this request (automatic
+   * downloads are off: deploy/compose.yaml). Null when WAHA has no such message or no file of it.
+   */
+  async mediaUrlOf(chatId: string, messageId: string, signal: AbortSignal): Promise<string | null> {
+    const answer = await this.#json('fetch the file of a message', MessageWithMediaSchema, {
+      path: ['api', WAHA_SESSION, 'chats', chatId, 'messages', messageId],
+      query: { downloadMedia: 'true' },
+      signal,
+      notFound: 'null',
+    });
+    return answer?.media?.url ?? null;
+  }
+
+  /**
+   * The file at an address WAHA gave, as a stream. Only WAHA's own files (`<WAHA_URL>/api/files/…`)
+   * are fetched: the key goes with the request, so no other host ever gets it.
+   */
+  async file(
+    url: string,
+    signal: AbortSignal,
+  ): Promise<{ stream: Readable; mimeType?: string; size?: number } | null> {
+    const target = URL.canParse(url) ? new URL(url) : undefined;
+    if (target?.origin !== this.#baseUrl || !target.pathname.startsWith('/api/files/')) {
+      throw new WahaCallError('fetch a file it did not give', undefined, new Error('foreign'));
+    }
+    let response: Response;
+    try {
+      response = await this.#fetch(target, { headers: this.#headers(), signal });
+    } catch (error) {
+      throw new WahaCallError('fetch the file', undefined, error);
+    }
+    if (response.status === 404) {
+      await response.body?.cancel();
+      return null;
+    }
+    if (!response.ok || response.body === null) {
+      await response.body?.cancel();
+      throw new WahaCallError('fetch the file', response.status);
+    }
+    const length = Number(response.headers.get('content-length') ?? Number.NaN);
+    return {
+      stream: Readable.fromWeb(response.body as WebReadableStream<Uint8Array>),
+      mimeType: response.headers.get('content-type') ?? undefined,
+      size: Number.isSafeInteger(length) ? length : undefined,
+    };
+  }
+
+  #headers(json = false): Record<string, string> {
+    return {
+      'x-api-key': this.#apiKey.reveal(),
+      accept: 'application/json',
+      ...(json ? { 'content-type': 'application/json' } : {}),
+    };
+  }
+
+  async #json<T>(
+    operation: string,
+    schema: z.ZodType<T>,
+    call: Call & { notFound: 'null' },
+  ): Promise<T | null>;
+  async #json<T>(operation: string, schema: z.ZodType<T>, call: Call): Promise<T>;
+  async #json<T>(operation: string, schema: z.ZodType<T>, call: Call): Promise<T | null> {
+    const response = await this.#call(operation, call);
+    if (response === null) return null;
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch (error) {
+      throw new WahaCallError(operation, undefined, error);
+    }
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      throw new WahaCallError(operation, undefined, new Error('an answer of another form'));
+    }
+    return parsed.data;
+  }
+
+  /** A call whose answer is not read: its body is let go. */
+  async #do(operation: string, call: Call): Promise<void> {
+    const response = await this.#call(operation, call);
+    await response?.body?.cancel();
+  }
+
+  /** The response of a call that succeeded, or null for a 404 the caller expects. */
+  async #call(operation: string, call: Call): Promise<Response | null> {
+    const url = new URL(
+      call.path.map((segment) => encodeURIComponent(segment)).join('/'),
+      `${this.#baseUrl}/`,
+    );
+    for (const [name, value] of Object.entries(call.query ?? {})) {
+      url.searchParams.set(name, value);
+    }
+    let response: Response;
+    try {
+      response = await this.#fetch(url, {
+        method: call.method ?? 'GET',
+        headers: this.#headers(call.body !== undefined),
+        ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
+        signal: call.signal,
+      });
+    } catch (error) {
+      throw new WahaCallError(operation, undefined, error);
+    }
+    if (response.status === 404 && call.notFound === 'null') {
+      await response.body?.cancel();
+      return null;
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new WahaCallError(operation, response.status);
+    }
+    return response;
+  }
+}
