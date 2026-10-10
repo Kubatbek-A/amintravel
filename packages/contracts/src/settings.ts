@@ -16,7 +16,7 @@ import { PhoneNumberSchema } from './phone-numbers.js';
  */
 
 /** Groups in the order the «Настройки» section shows them. Later stages add theirs (AI, …). */
-export const SETTING_GROUPS = ['search', 'business', 'whatsapp'] as const;
+export const SETTING_GROUPS = ['search', 'business', 'whatsapp', 'watchdog'] as const;
 export type SettingGroup = (typeof SETTING_GROUPS)[number];
 
 /** What the number of an integer setting counts; the panel names the unit. */
@@ -179,6 +179,33 @@ export const SETTINGS = {
    * never stored, never queued, never answered. Empty — no chat at all.
    */
   'whatsapp.allowedNumbers': phoneListSetting('whatsapp', ALLOWED_NUMBERS_MAX),
+  /**
+   * A message of the customer older than this when it is stored — the reconcile found it after an
+   * outage, or WAHA delivered it late — is not the AI's to answer: the conversation is marked for a
+   * manager (spec, section 8 «Сверка»; stage 3, part 5).
+   */
+  'whatsapp.maxReplyAgeMinutes': integerSetting(
+    'whatsapp',
+    { min: 1, max: 1440, unit: 'minutes' },
+    30,
+  ),
+  /**
+   * How long the channel may stay without an event of a listed chat before the watchdog restarts
+   * the session; 0 — never (stage 3: the owner's personal number with a few test numbers is quiet
+   * for hours; spec, section 8 «Сторож канала»).
+   */
+  'watchdog.silenceMinutes': integerSetting('watchdog', { min: 0, max: 1440, unit: 'minutes' }, 0),
+  /** How often the reconcile reads the latest messages of the listed chats. */
+  'watchdog.reconcileMinutes': integerSetting('watchdog', { min: 1, max: 60, unit: 'minutes' }, 5),
+  /**
+   * Failures of the channel in a row, since the last message it took, after which the watchdog
+   * restarts the session (never while WhatsApp restricts the number).
+   */
+  'watchdog.sendFailuresBeforeRestart': integerSetting(
+    'watchdog',
+    { min: 1, max: 20, unit: 'count' },
+    3,
+  ),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS;
