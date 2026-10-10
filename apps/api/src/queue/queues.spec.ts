@@ -24,6 +24,7 @@ import {
   WEBHOOK_PROCESS_QUEUE,
   webhookProcessQueue,
   WHATSAPP_CONTACTS_CRON,
+  WHATSAPP_CONTACTS_KEY,
   WHATSAPP_CONTACTS_QUEUE,
   whatsappContactsQueue,
 } from './queues.js';
@@ -111,15 +112,17 @@ describe('queue registry', () => {
     });
   });
 
-  it('learns the LIDs of the listed WhatsApp numbers once at a time, every ten minutes', () => {
+  it('learns the LIDs of the listed WhatsApp numbers, one run and one waiting at most, every ten minutes', () => {
     expect(whatsappContactsQueue.options).toEqual({
       ...QUEUE_DEFAULTS,
-      policy: 'exclusive',
+      policy: 'stately',
       expireInSeconds: 60,
     });
+    expect(whatsappContactsQueue.recreateOnPolicyChange).toBe(true);
     expect(APP_SCHEDULES).toContainEqual({
       queue: WHATSAPP_CONTACTS_QUEUE,
       cron: WHATSAPP_CONTACTS_CRON,
+      key: WHATSAPP_CONTACTS_KEY,
     });
     expect(WHATSAPP_CONTACTS_CRON).toBe('*/10 * * * *');
   });

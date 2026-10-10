@@ -21,9 +21,11 @@ export const CONTACTS_SYNC_NUMBER_TIMEOUT_MS = 8_000;
  *   number; the mark stays. The first run to find the session working records that moment if the
  *   webhook of the session's WORKING did not.
  *
- * Numbers taken off the list are forgotten first, whatever WAHA says. Nothing is asked while
- * WAHA is not configured or the session does not work (the next run, or the session's working
- * again, tries). The log names counts only. One failing WAHA call fails that number only.
+ * Numbers taken off the list are forgotten first, whatever WAHA says, and again at the end with
+ * the list as stored then: a number taken off during the run is not left behind until the next one
+ * (stage 3, part 5). Nothing is asked while WAHA is not configured, does not answer (the watchdog
+ * reports WAHA itself) or the session does not work: the next run, or the session's working again,
+ * tries. The log names counts only. One failing WAHA call fails that number only.
  */
 @Injectable()
 export class WhatsAppContactsSync {
@@ -36,13 +38,19 @@ export class WhatsAppContactsSync {
 
   async run(): Promise<void> {
     const numbers = await this.settings.current('whatsapp.allowedNumbers');
-    const removed = await this.contacts.keepOnly(numbers);
+    let removed = await this.contacts.keepOnly(numbers);
     if (this.client === null) {
       this.logger.info({ removed }, 'whatsapp contacts not resolved: WAHA is not configured');
       return;
     }
     const signal = AbortSignal.timeout(CONTACTS_SYNC_TIMEOUT_MS);
-    const session = await this.client.session(signal);
+    let session: Awaited<ReturnType<WahaClient['session']>>;
+    try {
+      session = await this.client.session(signal);
+    } catch {
+      this.logger.info({ removed }, 'whatsapp contacts not resolved: WAHA did not answer');
+      return;
+    }
     if (session?.status !== 'WORKING') {
       this.logger.info(
         { removed, session: session?.status ?? 'none' },
@@ -81,6 +89,8 @@ export class WhatsAppContactsSync {
         failed += 1;
       }
     }
+    // The list as stored now: a number taken off while WAHA was asked goes now.
+    removed += await this.contacts.keepOnly(await this.settings.current('whatsapp.allowedNumbers'));
     if (failed > 0) {
       this.logger.warn(
         { numbers: numbers.length, lids, removed, failed },

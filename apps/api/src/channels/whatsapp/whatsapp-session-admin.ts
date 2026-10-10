@@ -46,7 +46,7 @@ export type SessionAction = 'start' | 'restart' | 'logout';
  * while it waits for one, and the administrator's actions — start (the session is created, or its
  * configuration written again, from the code: wahaSessionConfig), restart, and unlink (`logout`:
  * the number is unlinked and what the platform knew of it is forgotten — the moment of connection
- * and the LIDs; a next number starts afresh).
+ * and the LIDs, also when WAHA refuses the unlinking; a next number starts afresh).
  *
  * Every action is an administrator's change of access to the channel (stage 2, part 3): the actor
  * is checked under the access lock first (underAdminAccessLock), then WAHA is called — outside
@@ -114,7 +114,17 @@ export class WhatsAppSessionAdmin {
         case 'restart':
           return client.sessionAction('restart', signal);
         case 'logout':
-          await client.sessionAction('logout', signal);
+          try {
+            await client.sessionAction('logout', signal);
+          } catch (error) {
+            // WAHA refused (the number was unlinked already, the session is gone): what the
+            // platform knew of the number goes all the same; the administrator sees the refusal.
+            const status = error instanceof WahaCallError ? error.status : undefined;
+            if (status !== undefined && status >= 400 && status < 500) {
+              await this.contacts.forget();
+            }
+            throw error;
+          }
           await this.contacts.forget();
       }
     });

@@ -40,6 +40,11 @@ export const QUEUE_DEFAULTS = {
 export interface QueueDefinition<TData extends object = object> {
   name: string;
   options: QueueSettings;
+  /**
+   * The migration may delete the queue, with its jobs and schedules, and create it again when its
+   * policy changed (ensureQueues): only for a queue whose jobs carry nothing that is lost with them.
+   */
+  recreateOnPolicyChange?: boolean;
   /** Phantom marker for `TData`; always undefined. */
   readonly data?: TData;
 }
@@ -168,17 +173,22 @@ export const mediaFetchQueue = defineQueue<MediaFetchJob>(MEDIA_FETCH_QUEUE, {
 /**
  * Learns from WAHA what the listed WhatsApp numbers need (stage 3, part 3): the LID of each, and
  * whether the owner's account talked to it before the platform was connected. Every ten minutes,
- * when the session starts working and when the allow-list changes; one at a time (`exclusive`).
- * The job carries no data: it reads the list.
+ * when the session starts working and when the allow-list changes. One runs and one waits at most
+ * (`stately`, one key for the schedule and for the code): a change of the list while a run is under
+ * way is learnt right after it, not ten minutes later (stage 3, part 5; it was `exclusive` in part
+ * 3 — the migration creates the queue again). The job carries no data: it reads the list.
  */
 export const WHATSAPP_CONTACTS_QUEUE = 'whatsapp.contacts';
 export const WHATSAPP_CONTACTS_CRON = '*/10 * * * *';
-/** The `singletonKey` of every job of the queue: one waits or runs at a time. */
+/** The `singletonKey` of every job of the queue, scheduled or put in by the code. */
 export const WHATSAPP_CONTACTS_KEY = 'whatsapp';
-export const whatsappContactsQueue = defineQueue<Record<string, never>>(WHATSAPP_CONTACTS_QUEUE, {
-  policy: 'exclusive',
-  expireInSeconds: 60,
-});
+export const whatsappContactsQueue: QueueDefinition<Record<string, never>> = {
+  ...defineQueue<Record<string, never>>(WHATSAPP_CONTACTS_QUEUE, {
+    policy: 'stately',
+    expireInSeconds: 60,
+  }),
+  recreateOnPolicyChange: true,
+};
 
 /**
  * The jobs of the watchdog and the reconcile of a channel (stage 3, part 5): one of each waits or
@@ -251,7 +261,7 @@ export interface ScheduleDefinition {
 export const APP_SCHEDULES: readonly ScheduleDefinition[] = [
   { queue: CLEANUP_QUEUE, cron: CLEANUP_CRON },
   { queue: CATALOG_SYNC_ALL_QUEUE, cron: CATALOG_SYNC_CRON },
-  { queue: WHATSAPP_CONTACTS_QUEUE, cron: WHATSAPP_CONTACTS_CRON },
+  { queue: WHATSAPP_CONTACTS_QUEUE, cron: WHATSAPP_CONTACTS_CRON, key: WHATSAPP_CONTACTS_KEY },
   { queue: CHANNEL_WATCHDOG_QUEUE, cron: CHANNEL_WATCHDOG_CRON, key: CHANNEL_JOB_KEY },
 ];
 

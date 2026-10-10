@@ -123,6 +123,46 @@ describe('queue storage', () => {
     }
   });
 
+  it('creates a queue again whose policy changed, when its definition allows it', async () => {
+    const boss = createBoss({ pool, role: 'web' });
+    await boss.start();
+    try {
+      const name = 'test.recreated';
+      await ensureQueues(boss, [{ name, options: { policy: 'exclusive' } }]);
+      await boss.schedule(name, '*/10 * * * *', null, { tz: 'UTC' });
+      await boss.send(name, {});
+
+      await ensureQueues(boss, [
+        { name, options: { policy: 'stately' }, recreateOnPolicyChange: true },
+      ]);
+
+      expect((await boss.getQueue(name))?.policy).toBe('stately');
+      // Its jobs and schedules went with the old queue; the worker writes its schedules again.
+      expect(await boss.getSchedules(name)).toEqual([]);
+      expect((await boss.getQueue(name))?.queuedCount).toBe(0);
+    } finally {
+      await boss.deleteQueue('test.recreated');
+      await boss.stop({ graceful: true, close: false });
+    }
+  });
+
+  it('refuses to migrate a queue whose policy changed under the same name otherwise', async () => {
+    const boss = createBoss({ pool, role: 'web' });
+    await boss.start();
+    try {
+      const name = 'test.renamed';
+      await ensureQueues(boss, [{ name, options: { policy: 'exclusive' } }]);
+
+      await expect(ensureQueues(boss, [{ name, options: { policy: 'stately' } }])).rejects.toThrow(
+        'the policy of the queue test.renamed changed from exclusive to stately: give the queue a new name',
+      );
+      expect((await boss.getQueue(name))?.policy).toBe('exclusive');
+    } finally {
+      await boss.deleteQueue('test.renamed');
+      await boss.stop({ graceful: true, close: false });
+    }
+  });
+
   it('opens no connection of its own: pg-boss works through the application pool', async () => {
     const boss = createBoss({ pool, role: 'web' });
     await boss.start();

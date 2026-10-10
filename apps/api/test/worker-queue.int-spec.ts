@@ -103,12 +103,15 @@ describe('worker role with the queue', () => {
     );
   });
 
-  it('writes the schedule of the watchdog with the key of its jobs', async () => {
-    const [schedule] = await boss.getSchedules('channel.watchdog');
+  it.each([
+    ['channel.watchdog', '* * * * *'],
+    ['whatsapp.contacts', '*/10 * * * *'],
+  ])('writes the schedule of %s with the key of its jobs', async (name, cron) => {
+    const [schedule] = await boss.getSchedules(name);
 
     expect(schedule).toMatchObject({
-      name: 'channel.watchdog',
-      cron: '* * * * *',
+      name,
+      cron,
       timezone: 'UTC',
       options: { singletonKey: 'whatsapp' },
     });

@@ -55,14 +55,27 @@ export function createBoss(options: BossOptions): PgBoss {
 /**
  * Creates every queue of the list and brings an existing one up to its options: `createQueue`
  * alone keeps the options a queue was first created with. `policy` and `partition` are fixed at
- * creation — pg-boss refuses to update them even to the same value — so changing either means a
- * queue under a new name. A queue must come after the dead-letter queue it names (foreign key).
+ * creation — pg-boss refuses to update them even to the same value. A queue whose policy changed is
+ * deleted with its jobs and schedules and created again when its definition allows it
+ * (`recreateOnPolicyChange`: its jobs carry nothing a run of its schedule does not bring back);
+ * any other refuses the migration: such a change means a queue under a new name. A queue must come
+ * after the dead-letter queue it names (foreign key).
  */
 export async function ensureQueues(
   boss: PgBoss,
   queues: readonly QueueDefinition[] = APP_QUEUES,
 ): Promise<number> {
   for (const queue of queues) {
+    const existing = await boss.getQueue(queue.name);
+    const policy = queue.options.policy ?? 'standard';
+    if (existing !== null && (existing.policy ?? 'standard') !== policy) {
+      if (queue.recreateOnPolicyChange !== true) {
+        throw new Error(
+          `the policy of the queue ${queue.name} changed from ${existing.policy ?? 'standard'} to ${policy}: give the queue a new name`,
+        );
+      }
+      await boss.deleteQueue(queue.name);
+    }
     await boss.createQueue(queue.name, queue.options);
     const updatable: QueueSettings = { ...queue.options };
     delete updatable.policy;
