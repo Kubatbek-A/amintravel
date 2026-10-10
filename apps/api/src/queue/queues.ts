@@ -122,6 +122,8 @@ export interface WebhookProcessJob {
 export interface MessageSendJob {
   /** `messages.id` of an outgoing message. */
   messageId: string;
+  /** The job left for the end of a lease: it never sends, it only fails a message left hanging. */
+  guard?: boolean;
 }
 export interface MediaFetchJob {
   /** `attachments.id`. */
@@ -141,13 +143,11 @@ export const webhookProcessQueue = defineQueue<WebhookProcessJob>(WEBHOOK_PROCES
 
 /**
  * Up to five retries (spec, section 8), 10–20 s to 160–320 s apart, then the message is `failed`
- * and the job is in «Ошибки». A minute at most per attempt: the call to the channel has its own,
- * shorter timeout. KNOWN LIMITATION: the claim does not mark the message in flight (its row locks
- * end at commit, and the status stays `queued` until after the call to the channel), so two runs
- * of one message that overlap (the 60 s expiry retrying a job still running, a second worker during
- * a deploy) both pass the claim and both send. Sequential jobs are safe: the second finds it
- * `sent`. Part 3 must close this before the WAHA send is wired (a `sending` status or a lease, with
- * a test of two concurrent sends); an exclusive queue does not fit, because of the deferrals.
+ * and the job is in «Ошибки». A minute at most per attempt: the calls to the channel have their
+ * own, shorter timeout. A message has more than one job over its life — the send after the pause of
+ * typing, a later one when the pace holds it back, a guard when the lease of a send ends — and two
+ * of them may run at once: the lease (`messages.sending_until`, MessageSender) lets only one send.
+ * An exclusive queue does not fit: it would refuse the job of a pause while the current one runs.
  */
 export const messageSendQueue = defineQueue<MessageSendJob>(MESSAGE_SEND_QUEUE, {
   retryLimit: 5,

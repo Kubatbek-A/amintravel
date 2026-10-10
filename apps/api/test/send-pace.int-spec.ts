@@ -1,7 +1,7 @@
 import { inArray } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
-import { nextSendAt, type SendPace } from '../src/channels/send-pace.js';
+import { nextSendAt, SEND_PACE, type SendPace, typingTime } from '../src/channels/send-pace.js';
 import { loadConfig } from '../src/config/config.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import { conversations, customers, type MessageStatus, messages } from '../src/db/schema.js';
@@ -128,5 +128,31 @@ describe('the pace of sending', () => {
     });
 
     expect(await next(id)).toBeNull();
+  });
+
+  it('counts a reply being typed as gone out at the time it will go', async () => {
+    const id = await conversation();
+    const goesAt = new Date(NOW.getTime() + 3_000);
+    await db.insert(messages).values({
+      conversationId: id,
+      channel: 'whatsapp',
+      direction: 'out',
+      author: 'ai',
+      type: 'text',
+      text: 'ответ',
+      status: 'queued',
+      typingUntil: goesAt,
+      occurredAt: goesAt,
+    });
+
+    // The next reply of the conversation keeps its pause after the one being typed.
+    expect(await next(id)).toEqual(new Date(goesAt.getTime() + 4_000));
+  });
+
+  it('types longer for a longer reply, within its bounds and with a random part', () => {
+    expect(typingTime('да', PACE)).toBe(0);
+    expect(typingTime('да', SEND_PACE, () => 0)).toBe(2_080);
+    expect(typingTime('а'.repeat(1_000), SEND_PACE, () => 0)).toBe(8_000);
+    expect(typingTime('да', SEND_PACE, () => 0.5)).toBe(2_830);
   });
 });

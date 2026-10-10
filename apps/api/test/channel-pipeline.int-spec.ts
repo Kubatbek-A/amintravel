@@ -122,7 +122,7 @@ describe('the channel pipeline in the worker', () => {
     expect(stored!.processedAt).toBeInstanceOf(Date);
   });
 
-  it('sends a reply put in the queue, once', async () => {
+  it('sends a reply put in the queue, once, after showing typing', async () => {
     const [conversation] = await db
       .select({ id: conversations.id })
       .from(conversations)
@@ -146,6 +146,8 @@ describe('the channel pipeline in the worker', () => {
       { timeout: 10_000, interval: 200 },
     );
     expect(channel.sent.filter((message) => message.messageId === messageId)).toHaveLength(1);
+    // Typing first, then the reply after the pause of typing, by a job of its own.
+    expect(channel.prepared.filter((message) => message.messageId === messageId)).toHaveLength(1);
   });
 
   it('logs ids and outcomes, never the number or a text', async () => {

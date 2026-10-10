@@ -5,7 +5,7 @@ import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { ChannelSendError } from '../src/channels/channel-gateway.js';
 import { ChannelEventProcessor } from '../src/channels/channel-event-processor.js';
-import { MessageSender } from '../src/channels/message-sender.js';
+import { MessageSender, SEND_LEASE_MS, UNKNOWN_OUTCOME } from '../src/channels/message-sender.js';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
 import type { SendPace } from '../src/channels/send-pace.js';
 import { loadConfig } from '../src/config/config.js';
@@ -14,7 +14,14 @@ import { ConversationModes } from '../src/conversations/conversation-modes.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { MessageChanges } from '../src/conversations/message-changes.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
-import { channelEvents, conversations, customers, managers, messages } from '../src/db/schema.js';
+import {
+  channelEvents,
+  conversations,
+  customerIdentities,
+  customers,
+  managers,
+  messages,
+} from '../src/db/schema.js';
 import { createBoss } from '../src/queue/pg-boss.js';
 import { QueueService } from '../src/queue/queue.module.js';
 import { TerminalJobError } from '../src/queue/terminal-job-error.js';
@@ -25,7 +32,15 @@ import { TestChannel } from './support/test-channel.js';
 const numberOf = () => `9967${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
 const REPLY = 'Есть тур в Анталью на 7 ночей, 1 450 $';
 const SOURCE_PREFIX = 'test-sender-';
-/** No limits: the tests of the pace say what it holds back. */
+/** Polls a condition every 10 ms, for up to 5 s. */
+async function waitFor(condition: () => boolean): Promise<void> {
+  for (let i = 0; i < 500 && !condition(); i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  if (!condition()) throw new Error('timed out');
+}
+
+/** No limits and no typing: the tests of the pace and of typing say what they hold back. */
 const UNLIMITED: SendPace = { perMinute: 1_000, perContactHour: 1_000, gapMs: 0, gapJitterMs: 0 };
 
 describe('sending messages (message.send)', () => {
@@ -152,7 +167,7 @@ describe('sending messages (message.send)', () => {
       {
         messageId,
         externalId: message.externalId,
-        identities: [{ kind: 'phone', externalId: phone }],
+        numbers: [phone],
         text: REPLY,
       },
     ]);
@@ -381,6 +396,235 @@ describe('sending messages (message.send)', () => {
       .from(conversations)
       .where(eq(conversations.id, conversationId));
     expect(conversation!.lastMessageAt).toEqual(occurredAt);
+  });
+
+  it('sends only to the numbers of the customer the allow-list has', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+    const [conversation] = await db
+      .select({ customerId: conversations.customerId })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId));
+    const other = numberOf();
+    await db.insert(customerIdentities).values([
+      {
+        customerId: conversation!.customerId,
+        channel: 'whatsapp',
+        kind: 'phone',
+        externalId: other,
+      },
+      {
+        customerId: conversation!.customerId,
+        channel: 'whatsapp',
+        kind: 'lid',
+        externalId: '7700',
+      },
+    ]);
+    const messageId = await aiReply(phone, conversationId);
+
+    await sender([phone]).send(messageId, false);
+
+    expect(channel.sent.map((message) => message.numbers)).toEqual([[phone]]);
+  });
+
+  it('sends a message once when two attempts of it run at once', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+    // The first attempt holds its send until the second one has made its claim.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    channel.beforeSend = () => held;
+
+    const first = sender([phone]).send(messageId, false);
+    await waitFor(() => channel.attempts.length === 1);
+    await sender([phone]).send(messageId, false);
+    release();
+    await first;
+
+    expect(channel.attempts).toHaveLength(1);
+    expect(await messageOf(messageId)).toMatchObject({ status: 'sent', sendingUntil: null });
+    expect(lines.some((line) => line.message === 'message deferred')).toBe(true);
+  });
+
+  it('sends a message once whichever of many attempts at once wins', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+
+    await Promise.all(Array.from({ length: 5 }, () => sender([phone]).send(messageId, false)));
+
+    expect(channel.attempts).toHaveLength(1);
+    expect((await messageOf(messageId)).status).toBe('sent');
+  });
+
+  it('does not send again a message whose attempt ended without a word, and says why', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+    await sender([phone]).send(messageId, false);
+    // As if the worker was killed after the channel took it, before `sent` was written.
+    await db
+      .update(messages)
+      .set({ status: 'queued', sendingUntil: new Date(Date.now() - 1_000) })
+      .where(eq(messages.id, messageId));
+    channel.attempts.length = 0;
+
+    await sender([phone]).send(messageId, true);
+
+    expect(channel.attempts).toEqual([]);
+    expect(await messageOf(messageId)).toMatchObject({
+      status: 'failed',
+      error: UNKNOWN_OUTCOME,
+      sendingUntil: null,
+    });
+  });
+
+  it('does not send again a message whose send timed out, and says why', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+    channel.failures.push(new ChannelSendError('WAHA did not answer', false, true));
+
+    const failure = await sender([phone])
+      .send(messageId, false)
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(TerminalJobError);
+    expect(await messageOf(messageId)).toMatchObject({
+      status: 'failed',
+      error: UNKNOWN_OUTCOME,
+      sendingUntil: null,
+    });
+    await sender([phone]).send(messageId, false);
+    expect(channel.attempts).toHaveLength(1);
+  });
+
+  it('lets a guard job fail a message whose lease is over, and never send', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+    await db
+      .update(messages)
+      .set({ externalId: '3EB0AABBCCDD', sendingUntil: new Date(Date.now() - 1_000) })
+      .where(eq(messages.id, messageId));
+
+    await sender([phone]).send(messageId, false, true);
+
+    expect(channel.attempts).toEqual([]);
+    expect(await messageOf(messageId)).toMatchObject({
+      status: 'failed',
+      error: UNKNOWN_OUTCOME,
+      sendingUntil: null,
+    });
+  });
+
+  it('lets a guard job leave a message alone whose lease was given back or is not over', async () => {
+    const phone = numberOf();
+    const given = await aiReply(phone, await conversationWith(phone));
+    const held = await aiReply(phone, await conversationWith(phone));
+    await db
+      .update(messages)
+      .set({ externalId: '3EB0AABBCCEE', sendingUntil: new Date(Date.now() + SEND_LEASE_MS) })
+      .where(eq(messages.id, held));
+
+    await sender([phone]).send(given, false, true);
+    await sender([phone]).send(held, false, true);
+
+    expect(channel.attempts).toEqual([]);
+    expect((await messageOf(given)).status).toBe('queued');
+    expect((await messageOf(held)).status).toBe('queued');
+  });
+
+  it('leaves a guard job for the end of the lease of every send', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+    const before = Date.now();
+
+    await sender([phone]).send(messageId, true);
+
+    const starts = await startsOf(messageId);
+    expect(starts).toHaveLength(2);
+    expect(starts[1]).toBeGreaterThanOrEqual(before + SEND_LEASE_MS + 5_000);
+    expect(starts[1]).toBeLessThanOrEqual(Date.now() + SEND_LEASE_MS + 5_000);
+    // The guard finds the message sent and does nothing.
+    await sender([phone]).send(messageId, false);
+    expect(channel.attempts).toHaveLength(1);
+  });
+
+  it('gives the lease back when the channel did not take the message', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+    channel.failures.push(new ChannelSendError('the gateway did not answer', true));
+
+    await expect(sender([phone]).send(messageId, false)).rejects.toThrow();
+
+    expect(await messageOf(messageId)).toMatchObject({ status: 'queued', sendingUntil: null });
+  });
+
+  it('does not send an AI reply a manager took between the claim and the send', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+    const messageId = await aiReply(phone, conversationId);
+    channel.beforePrepare = async () => {
+      await modes().takeOver(conversationId, managerId);
+    };
+    const pace: SendPace = {
+      ...UNLIMITED,
+      typing: { minMs: 500, perCharMs: 0, maxMs: 500, jitterMs: 0 },
+    };
+
+    await sender([phone], pace).send(messageId, false);
+
+    expect(channel.prepared).toHaveLength(1);
+    expect(channel.attempts).toEqual([]);
+    expect(await messageOf(messageId)).toMatchObject({ status: 'cancelled', sendingUntil: null });
+  });
+
+  it('shows typing first and sends when the typing is over, by a job of its own', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+    const pace: SendPace = {
+      ...UNLIMITED,
+      typing: { minMs: 3_000, perCharMs: 0, maxMs: 3_000, jitterMs: 0 },
+    };
+    const before = Date.now();
+
+    await sender([phone], pace).send(messageId, false);
+
+    expect(channel.prepared.map((message) => message.messageId)).toEqual([messageId]);
+    expect(channel.attempts).toEqual([]);
+    const { typingUntil, occurredAt } = await messageOf(messageId);
+    expect(typingUntil!.getTime()).toBeGreaterThanOrEqual(before + 3_000);
+    expect(occurredAt).toEqual(typingUntil);
+    expect((await startsOf(messageId)).at(-1)).toBe(typingUntil!.getTime());
+    // A job that comes early waits for the end of the typing.
+    await sender([phone], pace).send(messageId, false);
+    expect(channel.attempts).toEqual([]);
+
+    await db
+      .update(messages)
+      .set({ typingUntil: new Date(Date.now() - 100) })
+      .where(eq(messages.id, messageId));
+    await sender([phone], pace).send(messageId, false);
+
+    expect(channel.sent.map((message) => message.messageId)).toEqual([messageId]);
+    expect(channel.prepared).toHaveLength(1);
+  });
+
+  it('sends even when the typing could not be shown, and logs no text of it', async () => {
+    const phone = numberOf();
+    const messageId = await aiReply(phone, await conversationWith(phone));
+    channel.beforePrepare = () => Promise.reject(new Error(`chat ${phone}@c.us: no`));
+    const pace: SendPace = {
+      ...UNLIMITED,
+      typing: { minMs: 500, perCharMs: 0, maxMs: 500, jitterMs: 0 },
+    };
+
+    await sender([phone], pace).send(messageId, false);
+
+    expect(channel.sent).toHaveLength(1);
+    expect(lines.find((line) => line.message === 'message typing not shown')).toEqual({
+      message: 'message typing not shown',
+      fields: { messageId, reason: 'Error' },
+    });
   });
 
   it('writes neither the number nor the text to the log', async () => {

@@ -56,6 +56,10 @@ export class TestChannel implements ChannelGateway {
   readonly files = new Map<string, Buffer>();
   /** Runs inside `send`, before the message is taken: a test holds a send there. */
   beforeSend: (message: OutgoingMessage) => Promise<void> = () => Promise.resolve();
+  /** Every message it showed typing for, in order. */
+  readonly prepared: OutgoingMessage[] = [];
+  /** Runs inside `prepare`; what it throws, `prepare` throws. */
+  beforePrepare: (message: OutgoingMessage) => Promise<void> = () => Promise.resolve();
 
   interpret(event: StoredChannelEvent): readonly ChannelUpdate[] {
     const test = event.payload['test'] as TestChannelEvent | undefined;
@@ -121,6 +125,11 @@ export class TestChannel implements ChannelGateway {
     return Promise.resolve(
       this.nextIds.shift() ?? `3EB0${randomBytes(8).toString('hex').toUpperCase()}`,
     );
+  }
+
+  async prepare(message: OutgoingMessage): Promise<void> {
+    await this.beforePrepare(message);
+    this.prepared.push(message);
   }
 
   async send(message: OutgoingMessage): Promise<void> {
