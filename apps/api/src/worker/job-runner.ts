@@ -109,7 +109,10 @@ export class JobRunner implements OnApplicationBootstrap {
     // An upsert in pg-boss's schedule table: the last worker to start writes it. A schedule removed
     // from APP_SCHEDULES stays in the table until someone calls `unschedule`.
     for (const schedule of APP_SCHEDULES) {
-      await this.boss.schedule(schedule.queue, schedule.cron, null, { tz: 'UTC' });
+      await this.boss.schedule(schedule.queue, schedule.cron, null, {
+        tz: 'UTC',
+        ...(schedule.key === undefined ? {} : { singletonKey: schedule.key }),
+      });
     }
     this.logger.info({ schedules: APP_SCHEDULES.map((s) => s.queue) }, 'schedules ensured');
   }

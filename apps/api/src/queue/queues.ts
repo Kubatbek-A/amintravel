@@ -181,6 +181,36 @@ export const whatsappContactsQueue = defineQueue<Record<string, never>>(WHATSAPP
 });
 
 /**
+ * The jobs of the watchdog and the reconcile of a channel (stage 3, part 5): one of each waits or
+ * runs at a time (`exclusive`, this `singletonKey`). WhatsApp is the only channel; the jobs carry no
+ * data.
+ */
+export const CHANNEL_JOB_KEY = 'whatsapp';
+
+/**
+ * `channel.watchdog` (spec, sections 8 and 10): once a minute, without retries — the next minute is
+ * the retry. A run asks WAHA for 15 s at most.
+ */
+export const CHANNEL_WATCHDOG_QUEUE = 'channel.watchdog';
+export const CHANNEL_WATCHDOG_CRON = '* * * * *';
+export const channelWatchdogQueue = defineQueue<Record<string, never>>(CHANNEL_WATCHDOG_QUEUE, {
+  policy: 'exclusive',
+  retryLimit: 0,
+  expireInSeconds: 60,
+});
+
+/**
+ * `channel.reconcile` (spec, sections 8 and 10): the latest messages of the listed chats, every few
+ * minutes (`watchdog.reconcileMinutes`: the watchdog asks for it) and once the session works again.
+ * Retried with the defaults; a minute at most per attempt.
+ */
+export const CHANNEL_RECONCILE_QUEUE = 'channel.reconcile';
+export const channelReconcileQueue = defineQueue<Record<string, never>>(CHANNEL_RECONCILE_QUEUE, {
+  policy: 'exclusive',
+  expireInSeconds: 60,
+});
+
+/**
  * Every queue the application uses, created by the migration step (`dist/migrate.js`) so that
  * neither role depends on the other having started first. A new queue is added here and nowhere
  * else; the next deployment creates it.
@@ -199,12 +229,19 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   messageSendQueue,
   mediaFetchQueue,
   whatsappContactsQueue,
+  channelWatchdogQueue,
+  channelReconcileQueue,
 ];
 
 export interface ScheduleDefinition {
   queue: string;
   /** Cron expression, evaluated in UTC. */
   cron: string;
+  /**
+   * The `singletonKey` of every job the schedule creates: the same key as a job put in the queue
+   * by the code, so the queue's policy counts both as one.
+   */
+  key?: string;
 }
 
 /**
@@ -215,6 +252,7 @@ export const APP_SCHEDULES: readonly ScheduleDefinition[] = [
   { queue: CLEANUP_QUEUE, cron: CLEANUP_CRON },
   { queue: CATALOG_SYNC_ALL_QUEUE, cron: CATALOG_SYNC_CRON },
   { queue: WHATSAPP_CONTACTS_QUEUE, cron: WHATSAPP_CONTACTS_CRON },
+  { queue: CHANNEL_WATCHDOG_QUEUE, cron: CHANNEL_WATCHDOG_CRON, key: CHANNEL_JOB_KEY },
 ];
 
 export function queueByName(name: string): QueueDefinition | undefined {

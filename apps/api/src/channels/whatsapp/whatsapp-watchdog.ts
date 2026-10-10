@@ -1,0 +1,253 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { and, eq, gt, inArray, max, sql } from 'drizzle-orm';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import type { Db } from '../../db/client.js';
+import { InjectDb } from '../../db/database.module.js';
+import {
+  type ChannelRestriction,
+  type ChannelSessionState,
+  type ChannelWatchRow,
+  channelEvents,
+  messages,
+  type RestartReason,
+} from '../../db/schema.js';
+import { QueueService } from '../../queue/queue.module.js';
+import { CHANNEL_JOB_KEY, channelReconcileQueue } from '../../queue/queues.js';
+import { SettingsService } from '../../settings/settings.service.js';
+import { ChannelWatch, isRestricted } from '../channel-watch.js';
+import { NOT_LISTED } from '../message-sender.js';
+import type { WahaClient } from './waha-client.js';
+import { WAHA_CLIENT } from './waha.providers.js';
+import { WhatsAppContacts } from './whatsapp-contacts.js';
+
+/** The longest one run asks WAHA for: within the worker's 20 s to stop. */
+export const WATCHDOG_TIMEOUT_MS = 15_000;
+/** The watchdog restarts a session at most this often: a restart takes WhatsApp a while. */
+export const RESTART_INTERVAL_MS = 10 * 60_000;
+/** A session still starting after this is taken as one that does not work. */
+export const STARTING_TOO_LONG_MS = 3 * 60_000;
+/** Failures of the channel older than this do not count towards a restart. */
+export const SEND_FAILURES_WINDOW_MS = 60 * 60_000;
+/** Restarts in a row without the session working again, after which only a person restarts it. */
+export const RESTARTS_MAX = 3;
+/** What the channel says of a message WhatsApp did not deliver; no restart mends it. */
+const NOT_DELIVERED = 'WhatsApp did not deliver the message';
+
+/** The states of a session that waits for a person to pair the number again. */
+const UNPAIRED: readonly ChannelSessionState[] = [
+  'SCAN_QR_CODE',
+  'PASSKEY_REQUIRED',
+  'PASSKEY_CONFIRMATION_REQUIRED',
+];
+
+/** A restriction of WhatsApp and its end, as WAHA reports them; null — none. */
+interface Limits {
+  restriction: ChannelRestriction | null;
+  until: Date | null;
+}
+
+/**
+ * `channel.watchdog` (spec, section 8 «Сторож канала»; stage 3, part 5), once a minute: what the
+ * WhatsApp session is doing, and what to do about it. Nothing of an account or a chat is asked:
+ * the session's state, WhatsApp's limits on new contacts (`/timelock`, `/capping`), and from the
+ * database the times of the latest event and of the failures of sending.
+ *
+ * - The session's state, a restriction and a restart are recorded (`channel_watch`): the alerts of
+ *   the admin panel are read from there, message.send holds messages by it.
+ * - A session waiting for a QR code again had its number unlinked (from the phone too): what the
+ *   platform knew of it is forgotten (WhatsAppContacts.forgetBefore).
+ * - A restart (`restart` of WAHA), at most every RESTART_INTERVAL_MS and never while WhatsApp
+ *   restricts the number (errors 463, 475 — a restart or a new QR code does not lift them and may
+ *   make them worse): a linked session STOPPED or FAILED, or STARTING for STARTING_TOO_LONG_MS;
+ *   `watchdog.sendFailuresBeforeRestart` failures of the channel in a row since the last message it
+ *   took; no event of a listed chat for `watchdog.silenceMinutes` (0 — never). Never a session
+ *   that waits to be paired: that needs a person and the phone. After RESTARTS_MAX restarts in a
+ *   row that did not bring the session back, it only alerts, until the session works again.
+ * - While the session works: the messages held for it are given back (those to new contacts only
+ *   once no restriction is in force), and the reconcile is asked for when the session has just come
+ *   back, or every `watchdog.reconcileMinutes`.
+ *
+ * WAHA that does not answer is a state (`unavailable`), not a failure of the job. The log names
+ * states, reasons and counts only.
+ */
+@Injectable()
+export class WhatsAppWatchdog {
+  constructor(
+    @Inject(WAHA_CLIENT) private readonly client: WahaClient | null,
+    @InjectDb() private readonly db: Db,
+    private readonly watch: ChannelWatch,
+    private readonly contacts: WhatsAppContacts,
+    private readonly settings: SettingsService,
+    private readonly queue: QueueService,
+    @InjectPinoLogger(WhatsAppWatchdog.name) private readonly logger: PinoLogger,
+  ) {}
+
+  async run(now = new Date()): Promise<void> {
+    // Nothing to watch while WAHA is not configured: no session, no alert.
+    if (this.client === null) return;
+    const client = this.client;
+    const signal = AbortSignal.timeout(WATCHDOG_TIMEOUT_MS);
+    const before = await this.watch.read('whatsapp');
+    let session: ChannelSessionState;
+    try {
+      session = (await client.session(signal))?.status ?? 'none';
+    } catch {
+      session = 'unavailable';
+    }
+    let limits: Limits = {
+      restriction: before?.restriction ?? null,
+      until: before?.restrictedUntil ?? null,
+    };
+    if (session === 'WORKING') {
+      const read = await this.#limits(client, signal);
+      // "None" from WAHA does not lift a restriction before its recorded end (a send's 463/475).
+      const ahead = limits.until !== null && limits.until.getTime() > now.getTime();
+      if (read !== undefined && (read.restriction !== null || !ahead)) limits = read;
+    }
+    if (limits.until !== null && limits.until.getTime() <= now.getTime()) {
+      limits = { restriction: null, until: null };
+    }
+    if (UNPAIRED.includes(session) && (await this.contacts.connectedAt()) !== undefined) {
+      await this.contacts.forgetBefore(now);
+      this.logger.warn({ session }, 'whatsapp number unlinked: what was known of it is forgotten');
+    }
+    let restart =
+      limits.restriction === null ? await this.#restartReason(session, before, now) : undefined;
+    if (restart !== undefined) {
+      try {
+        await client.sessionAction('restart', signal);
+        this.logger.warn({ session, reason: restart }, 'whatsapp session restarted');
+      } catch {
+        this.logger.warn(
+          { session, reason: restart },
+          'whatsapp session not restarted: WAHA refused',
+        );
+        restart = undefined;
+      }
+    }
+    const written = await this.watch.record(
+      'whatsapp',
+      {
+        session,
+        restriction: limits.restriction,
+        restrictedUntil: limits.until,
+        ...(restart ? { restart } : {}),
+      },
+      now,
+    );
+    if (before?.session !== session) {
+      this.logger.info({ from: before?.session ?? null, to: session }, 'whatsapp session changed');
+    }
+    if (before?.restriction !== limits.restriction) {
+      this.logger.warn(
+        { restriction: limits.restriction, until: limits.until?.toISOString() ?? null },
+        'whatsapp restriction changed',
+      );
+    }
+    if (session !== 'WORKING') return;
+    const released = await this.watch.releaseHeld('whatsapp', isRestricted(written, now));
+    if (released > 0) this.logger.info({ released }, 'held messages given back');
+    if (await this.#reconcileDue(before, now)) {
+      await this.queue.enqueue(channelReconcileQueue, {}, { singletonKey: CHANNEL_JOB_KEY });
+    }
+  }
+
+  /** WhatsApp's limits as WAHA reports them; undefined when WAHA could not say. */
+  async #limits(client: WahaClient, signal: AbortSignal): Promise<Limits | undefined> {
+    try {
+      const timelock = await client.timelock(signal);
+      if (timelock.active) return { restriction: 'timelock', until: timelock.until };
+      const capping = await client.capping(signal);
+      if (capping.active) return { restriction: 'capping', until: capping.until };
+      return { restriction: null, until: null };
+    } catch {
+      return undefined;
+    }
+  }
+
+  async #restartReason(
+    session: ChannelSessionState,
+    before: ChannelWatchRow | undefined,
+    now: Date,
+  ): Promise<RestartReason | undefined> {
+    if ((before?.restartsInRow ?? 0) >= RESTARTS_MAX) return undefined;
+    const restartedAt = before?.restartedAt ?? null;
+    if (restartedAt !== null && now.getTime() - restartedAt.getTime() < RESTART_INTERVAL_MS) {
+      return undefined;
+    }
+    const connectedAt = await this.contacts.connectedAt();
+    // A session that never worked with a number (a QR code not scanned in time) is the
+    // administrator's to start again from «Каналы».
+    if (connectedAt === undefined) return undefined;
+    if (session === 'STOPPED' || session === 'FAILED') return 'session';
+    if (
+      session === 'STARTING' &&
+      before?.session === 'STARTING' &&
+      now.getTime() - before.sessionSince.getTime() >= STARTING_TOO_LONG_MS
+    ) {
+      return 'session';
+    }
+    if (session !== 'WORKING') return undefined;
+    const since = new Date(
+      Math.max(now.getTime() - SEND_FAILURES_WINDOW_MS, restartedAt?.getTime() ?? 0),
+    );
+    const threshold = await this.settings.get('watchdog.sendFailuresBeforeRestart');
+    if ((await this.#sendFailures(since)) >= threshold) return 'send_failures';
+    const silence = await this.settings.get('watchdog.silenceMinutes');
+    if (silence > 0) {
+      const quietSince = new Date(now.getTime() - silence * 60_000);
+      const last = Math.max(
+        (await this.#lastEventAt())?.getTime() ?? 0,
+        connectedAt.getTime(),
+        restartedAt?.getTime() ?? 0,
+      );
+      const listed = await this.settings.current('whatsapp.allowedNumbers');
+      if (listed.length > 0 && last < quietSince.getTime()) return 'silence';
+    }
+    return undefined;
+  }
+
+  /**
+   * Failures of the channel since `since` and since the last message it took: what the channel
+   * refused, or did not answer. A contact taken off the allow-list is no failure of the channel.
+   */
+  async #sendFailures(since: Date): Promise<number> {
+    const outgoing = and(eq(messages.direction, 'out'), eq(messages.channel, 'whatsapp'));
+    const [taken] = await this.db
+      .select({ at: max(messages.occurredAt) })
+      .from(messages)
+      .where(and(outgoing, inArray(messages.status, ['sent', 'delivered', 'read'])));
+    const from = taken?.at != null && taken.at.getTime() > since.getTime() ? taken.at : since;
+    const [row] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(messages)
+      .where(
+        and(
+          outgoing,
+          eq(messages.status, 'failed'),
+          sql`${messages.error} is distinct from ${NOT_LISTED}`,
+          // A message WhatsApp did not deliver (ack −1) or a lasting refusal of one chat is no fault a restart mends.
+          sql`${messages.error} is distinct from ${NOT_DELIVERED}`,
+          gt(messages.occurredAt, from),
+        ),
+      );
+    return row?.count ?? 0;
+  }
+
+  /** When the latest event of a listed chat came in. */
+  async #lastEventAt(): Promise<Date | undefined> {
+    const [row] = await this.db
+      .select({ at: max(channelEvents.receivedAt) })
+      .from(channelEvents)
+      .where(eq(channelEvents.channel, 'whatsapp'));
+    return row?.at ?? undefined;
+  }
+
+  /** The reconcile is due: the session has just come back, or the period since the last one passed. */
+  async #reconcileDue(before: ChannelWatchRow | undefined, now: Date): Promise<boolean> {
+    if (before === undefined || before.session !== 'WORKING') return true;
+    if (before.reconciledAt === null) return true;
+    const minutes = await this.settings.get('watchdog.reconcileMinutes');
+    return now.getTime() - before.reconciledAt.getTime() >= minutes * 60_000;
+  }
+}

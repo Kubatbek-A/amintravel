@@ -8,6 +8,7 @@ import { ChannelsWorkerModule } from '../channels/channels-worker.module.js';
 import { MediaFetcher } from '../channels/media-fetcher.js';
 import { MessageSender } from '../channels/message-sender.js';
 import { WhatsAppContactsSync } from '../channels/whatsapp/whatsapp-contacts-sync.js';
+import { WhatsAppWatchdog } from '../channels/whatsapp/whatsapp-watchdog.js';
 import type { AppConfig } from '../config/config.js';
 import { ConfigModule } from '../config/config.module.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
@@ -18,6 +19,7 @@ import { QueueModule } from '../queue/queue.module.js';
 import {
   catalogSyncAllQueue,
   catalogSyncQueue,
+  channelWatchdogQueue,
   cleanupQueue,
   mediaFetchQueue,
   messageSendQueue,
@@ -54,6 +56,7 @@ interface ChannelWork {
   media: MediaFetcher;
   sender: MessageSender;
   contacts: WhatsAppContactsSync;
+  watchdog: WhatsAppWatchdog;
 }
 
 /** The handlers every worker runs. Later parts add theirs here. */
@@ -78,6 +81,7 @@ function appJobHandlers(
       channels.sender.send(job.data.messageId, isLastAttempt(job), job.data.guard === true),
     ),
     jobHandler(whatsappContactsQueue, () => channels.contacts.run()),
+    jobHandler(channelWatchdogQueue, () => channels.watchdog.run()),
   ];
 }
 
@@ -111,6 +115,7 @@ export class WorkerModule {
             MediaFetcher,
             MessageSender,
             WhatsAppContactsSync,
+            WhatsAppWatchdog,
           ],
           useFactory: (
             cleanup: CleanupService,
@@ -119,8 +124,9 @@ export class WorkerModule {
             media: MediaFetcher,
             sender: MessageSender,
             contacts: WhatsAppContactsSync,
+            watchdog: WhatsAppWatchdog,
           ): JobHandler[] => [
-            ...appJobHandlers(cleanup, catalog, { events, media, sender, contacts }),
+            ...appJobHandlers(cleanup, catalog, { events, media, sender, contacts, watchdog }),
             ...(options.extraJobHandlers ?? []),
           ],
         },
