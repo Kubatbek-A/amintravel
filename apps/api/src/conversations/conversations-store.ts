@@ -64,6 +64,11 @@ export type InboundOutcome =
       customerId: string;
       conversationId: string;
       messageId: string;
+      /**
+       * Other customers the message's identities name (the number one customer's, the LID
+       * another's): the first known decided, the rest are only reported — a manager merges them.
+       */
+      otherCustomers?: string[];
     };
 
 /**
@@ -109,7 +114,7 @@ export class ConversationsStore {
     }
     return withoutCustomerData('store a message', () =>
       withTransaction(this.pool, async (tx) => {
-        const customerId = await this.#customerOf(tx, message);
+        const { customerId, otherCustomers } = await this.#customerOf(tx, message);
         const conversation = await this.#conversationOf(tx, message, customerId, from);
         const [inserted] = await tx
           .insert(messages)
@@ -141,6 +146,7 @@ export class ConversationsStore {
             customerId,
             conversationId: existing!.conversationId,
             messageId: existing!.id,
+            ...(otherCustomers.length > 0 ? { otherCustomers } : {}),
           };
         }
         const files = message.attachments ?? [];
@@ -179,6 +185,7 @@ export class ConversationsStore {
           customerId,
           conversationId: conversation,
           messageId: inserted.id,
+          ...(otherCustomers.length > 0 ? { otherCustomers } : {}),
         };
       }),
     );
@@ -189,7 +196,10 @@ export class ConversationsStore {
    * transaction-level advisory lock on each, in one order), so two first messages of a new contact
    * arriving at once make one customer, not two.
    */
-  async #customerOf(tx: Tx, message: InboundMessage | PhoneMessage): Promise<string> {
+  async #customerOf(
+    tx: Tx,
+    message: InboundMessage | PhoneMessage,
+  ): Promise<{ customerId: string; otherCustomers: string[] }> {
     const keys = [
       ...new Set(
         message.identities.map(
@@ -261,7 +271,15 @@ export class ConversationsStore {
         )
         .onConflictDoNothing();
     }
-    return customerId;
+    const otherCustomers = [
+      ...new Set(
+        message.identities
+          .map(match)
+          .filter((row) => row !== undefined && row.customerId !== customerId)
+          .map((row) => row!.customerId),
+      ),
+    ];
+    return { customerId, otherCustomers };
   }
 
   /**

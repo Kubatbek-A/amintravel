@@ -17,14 +17,18 @@ export interface StoredChannelEvent {
 /**
  * What an event means for the conversations, in the words of the conversations layer: a message
  * of the customer, a message a manager wrote from the phone, an edit, a deletion, a status of an
- * outgoing message. Every id of a message is in its canonical form (`messages.external_id`).
+ * outgoing message, the customer's reaction to a message (an emoji; null — taken back). Every id of
+ * a message is in its canonical form (`messages.external_id`). `connected`: the channel's session
+ * works (again) — the gateway's own business (ChannelGateway.connected).
  */
 export type ChannelUpdate =
   | { kind: 'inbound'; message: InboundMessage }
   | { kind: 'from-phone'; message: PhoneMessage }
   | { kind: 'edit'; ref: MessageRef; text: string; editedAt: Date }
   | { kind: 'revoke'; ref: MessageRef; revokedAt: Date }
-  | { kind: 'status'; ref: MessageRef; status: DeliveryStatus; error?: string };
+  | { kind: 'status'; ref: MessageRef; status: DeliveryStatus; error?: string }
+  | { kind: 'reaction'; ref: MessageRef; emoji: string | null; reactedAt: Date }
+  | { kind: 'connected'; at: Date };
 
 /** An outgoing message as its gateway sends it. */
 export interface OutgoingMessage {
@@ -120,10 +124,13 @@ export class MediaUnavailableError extends Error {
 export interface ChannelGateway {
   readonly channel: Channel;
   /**
-   * What the event means; none for an event that changes nothing. Reads the payload only — no
-   * call outside the process. Throws ChannelEventShapeError for a form it does not read.
+   * What the event means; none for an event that changes nothing. Reads the payload and what the
+   * platform knows of the channel's contacts (WhatsApp: the LIDs of the listed numbers) — no call
+   * outside the process and the database. Throws ChannelEventShapeError for a form it does not read.
    */
-  interpret(event: StoredChannelEvent): readonly ChannelUpdate[];
+  interpret(event: StoredChannelEvent): Promise<readonly ChannelUpdate[]>;
+  /** The session works (an update `connected`): what the gateway does then, if anything. */
+  connected?(at: Date): Promise<void>;
   /** A new id for an outgoing message, in the canonical form `messages.external_id` stores. */
   newMessageId(signal: AbortSignal): Promise<string>;
   /**

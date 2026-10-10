@@ -224,6 +224,44 @@ describe('the conversations store', () => {
     expect((await conversationOf(first.conversationId)).unreadCount).toBe(2);
   });
 
+  it('names the other customer a LID of the message is known for, and keeps to the first', async () => {
+    const [phone, other] = [numberOf(), numberOf()];
+    const lid = lidOf();
+    const store = storeListing([phone, other]);
+    const first = stored(await record(store, fromNumber(phone)));
+    const second = stored(
+      await record(
+        store,
+        fromNumber(other, {
+          identities: [
+            { kind: 'phone', externalId: other },
+            { kind: 'lid', externalId: lid },
+          ],
+        }),
+      ),
+    );
+
+    // WhatsApp names the number of one customer and the LID of another.
+    const third = stored(
+      await record(
+        store,
+        fromNumber(phone, {
+          identities: [
+            { kind: 'phone', externalId: phone },
+            { kind: 'lid', externalId: lid },
+          ],
+        }),
+      ),
+    );
+
+    expect(third).toMatchObject({
+      outcome: 'created',
+      customerId: first.customerId,
+      otherCustomers: [second.customerId],
+    });
+    expect(first.otherCustomers).toBeUndefined();
+  });
+
   it('keeps the name the customer has, and gives one to a customer who had none', async () => {
     const phone = numberOf();
     const store = storeListing([phone]);

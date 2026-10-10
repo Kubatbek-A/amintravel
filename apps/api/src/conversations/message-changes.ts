@@ -27,6 +27,7 @@ export interface MessageRef {
 export type EditOutcome = 'edited' | 'unchanged' | 'stale' | 'missing' | 'refused';
 export type RevokeOutcome = 'revoked' | 'unchanged' | 'missing' | 'refused';
 export type StatusOutcome = 'updated' | 'unchanged' | 'missing' | 'refused';
+export type ReactionOutcome = 'updated' | 'unchanged' | 'missing' | 'refused';
 
 /** The statuses a channel reports of an outgoing message. */
 export type DeliveryStatus = Extract<MessageStatus, 'sent' | 'delivered' | 'read' | 'failed'>;
@@ -40,7 +41,8 @@ export const MESSAGE_ERROR_MAX_LENGTH = 300;
 
 /**
  * What happens to a stored message after it is stored, as the channel reports it (spec, section 8):
- * the author edits it, the customer deletes it, an outgoing message is sent, delivered and read.
+ * the author edits it, the customer deletes it or reacts to it, an outgoing message is sent,
+ * delivered and read.
  * Every change names the message by the channel's id and is safe to repeat; a change of a message
  * that is not stored changes nothing — it was never admitted (the allow-list), or its own event has
  * not come yet, which the caller may retry. A message of a contact the allow-list no longer has
@@ -147,6 +149,33 @@ export class MessageChanges {
         .returning({ id: messages.id });
       if (updated.length > 0) return 'updated';
       return (await this.#exists(ref)) ? 'unchanged' : 'missing';
+    });
+  }
+
+  /**
+   * The customer's reaction to the message at `reactedAt` (an emoji; null — taken back). The newest
+   * reaction wins whatever order they come in; the same one again is `unchanged`.
+   */
+  async recordReaction(
+    ref: MessageRef,
+    emoji: string | null,
+    reactedAt: Date,
+  ): Promise<ReactionOutcome> {
+    return withoutCustomerData('record a reaction', async () => {
+      const admitted = await this.#admitted(this.db, ref);
+      if (admitted !== 'admitted') return admitted;
+      const updated = await this.db
+        .update(messages)
+        .set({ reaction: emoji, reactedAt })
+        .where(
+          and(
+            eq(messages.channel, ref.channel),
+            eq(messages.externalId, ref.externalId),
+            sql`(${messages.reactedAt} is null or ${messages.reactedAt} < ${reactedAt})`,
+          ),
+        )
+        .returning({ id: messages.id });
+      return updated.length > 0 ? 'updated' : 'unchanged';
     });
   }
 
