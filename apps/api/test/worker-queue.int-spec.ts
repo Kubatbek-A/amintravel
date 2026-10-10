@@ -94,6 +94,7 @@ describe('worker role with the queue', () => {
         'message.send',
         'whatsapp.contacts',
         'channel.watchdog',
+        'channel.reconcile',
         echo.name,
         flaky.name,
         slow.name,

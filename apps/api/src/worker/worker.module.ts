@@ -8,6 +8,7 @@ import { ChannelsWorkerModule } from '../channels/channels-worker.module.js';
 import { MediaFetcher } from '../channels/media-fetcher.js';
 import { MessageSender } from '../channels/message-sender.js';
 import { WhatsAppContactsSync } from '../channels/whatsapp/whatsapp-contacts-sync.js';
+import { WhatsAppReconciler } from '../channels/whatsapp/whatsapp-reconcile.js';
 import { WhatsAppWatchdog } from '../channels/whatsapp/whatsapp-watchdog.js';
 import type { AppConfig } from '../config/config.js';
 import { ConfigModule } from '../config/config.module.js';
@@ -19,6 +20,7 @@ import { QueueModule } from '../queue/queue.module.js';
 import {
   catalogSyncAllQueue,
   catalogSyncQueue,
+  channelReconcileQueue,
   channelWatchdogQueue,
   cleanupQueue,
   mediaFetchQueue,
@@ -57,6 +59,7 @@ interface ChannelWork {
   sender: MessageSender;
   contacts: WhatsAppContactsSync;
   watchdog: WhatsAppWatchdog;
+  reconcile: WhatsAppReconciler;
 }
 
 /** The handlers every worker runs. Later parts add theirs here. */
@@ -82,6 +85,7 @@ function appJobHandlers(
     ),
     jobHandler(whatsappContactsQueue, () => channels.contacts.run()),
     jobHandler(channelWatchdogQueue, () => channels.watchdog.run()),
+    jobHandler(channelReconcileQueue, () => channels.reconcile.run()),
   ];
 }
 
@@ -116,6 +120,7 @@ export class WorkerModule {
             MessageSender,
             WhatsAppContactsSync,
             WhatsAppWatchdog,
+            WhatsAppReconciler,
           ],
           useFactory: (
             cleanup: CleanupService,
@@ -125,8 +130,16 @@ export class WorkerModule {
             sender: MessageSender,
             contacts: WhatsAppContactsSync,
             watchdog: WhatsAppWatchdog,
+            reconcile: WhatsAppReconciler,
           ): JobHandler[] => [
-            ...appJobHandlers(cleanup, catalog, { events, media, sender, contacts, watchdog }),
+            ...appJobHandlers(cleanup, catalog, {
+              events,
+              media,
+              sender,
+              contacts,
+              watchdog,
+              reconcile,
+            }),
             ...(options.extraJobHandlers ?? []),
           ],
         },

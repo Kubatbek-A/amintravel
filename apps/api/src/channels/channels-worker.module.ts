@@ -18,11 +18,12 @@ import { WahaGateway } from './whatsapp/waha-gateway.js';
 import { WAHA_CLIENT, wahaClientProvider } from './whatsapp/waha.providers.js';
 import { WhatsAppContacts } from './whatsapp/whatsapp-contacts.js';
 import { WhatsAppContactsSync } from './whatsapp/whatsapp-contacts-sync.js';
+import { WhatsAppReconciler } from './whatsapp/whatsapp-reconcile.js';
 import { WhatsAppWatchdog } from './whatsapp/whatsapp-watchdog.js';
 
 /**
  * The channels in the worker: the jobs `webhook.process`, `media.fetch`, `message.send`,
- * `whatsapp.contacts` and `channel.watchdog`, and OutgoingMessages for the replies of the AI (stage 4). The gateways are
+ * `whatsapp.contacts`, `channel.watchdog` and `channel.reconcile`, and OutgoingMessages for the replies of the AI (stage 4). The gateways are
  * WhatsApp's through WAHA when WAHA is configured (WAHA_URL, WAHA_API_KEY), none otherwise;
  * `gateways` replaces them (the integration tests pass their own channel). The file storage is the
  * directory of `MEDIA_DIR`, or none.
@@ -62,6 +63,7 @@ export class ChannelsWorkerModule {
         WhatsAppContactsSync,
         ChannelWatch,
         WhatsAppWatchdog,
+        WhatsAppReconciler,
       ],
       exports: [
         ChannelEventProcessor,
@@ -70,6 +72,7 @@ export class ChannelsWorkerModule {
         OutgoingMessages,
         WhatsAppContactsSync,
         WhatsAppWatchdog,
+        WhatsAppReconciler,
       ],
     };
   }
