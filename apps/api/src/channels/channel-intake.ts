@@ -30,6 +30,8 @@ export const DROP_REASONS = [
   'broadcast',
   /** A chat id of a form we do not know. */
   'unknown-chat',
+  /** Signed, but older than a week: a delivery played back, not one WAHA is making. */
+  'stale',
   /** A wrong or missing signature (or no key): counted by the receiver; nothing else is kept. */
   'unauthorized',
 ] as const;

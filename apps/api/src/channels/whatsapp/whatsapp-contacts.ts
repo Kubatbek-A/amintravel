@@ -4,7 +4,7 @@ import { withoutCustomerData } from '../../conversations/data-error.js';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
 import { whatsappContacts, whatsappSession } from '../../db/schema.js';
-import { WAHA_SESSION } from './waha-intake.js';
+import { WAHA_SESSION } from './waha-names.js';
 
 /** What WAHA said of a listed number: its LID (or none known), and whether it is preexisting. */
 export interface ResolvedContact {

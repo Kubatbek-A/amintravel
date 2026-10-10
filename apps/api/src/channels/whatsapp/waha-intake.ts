@@ -4,6 +4,8 @@ import type { AppConfig } from '../../config/config.js';
 import { InjectConfig } from '../../config/config.module.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import type { ChannelIntake, DropReason, Reception, WebhookDelivery } from '../channel-intake.js';
+import { LidDirectory } from './lid-directory.js';
+import { WAHA_EVENTS, WAHA_SESSION } from './waha-names.js';
 import { chatOf } from './waha-ids.js';
 import {
   hasValidWahaSignature,
@@ -11,33 +13,24 @@ import {
   WAHA_HMAC_HEADER,
 } from './waha-signature.js';
 
-/** The one WAHA session of the platform (stage 3 plan, section 3). */
-export const WAHA_SESSION = 'default';
+// Defined apart, so the modules the intake depends on can use them without an import cycle.
+export { WAHA_EVENTS, WAHA_SESSION };
 
-/**
- * The events the session subscribes to (stage 3 plan, section 3), the only names a count of
- * dropped events shows; any other comes as `other`.
- */
-export const WAHA_EVENTS = [
+/** The events of a listed chat that are kept: messages, receipts, edits, deletions, reactions. */
+const CHAT_EVENTS: readonly string[] = [
   'message.any',
   'message.ack',
   'message.edited',
   'message.revoked',
   'message.reaction',
-  'session.status',
-] as const;
+];
 
 /**
- * The events that are kept for a listed chat. Reactions and the session's status come too, but
- * part 2 keeps neither: part 3 decides where a reaction goes, and the watchdog (part 5) reads the
- * session's status.
+ * A signed delivery older than this is dropped as `stale`: a delivery recorded and played back
+ * later would otherwise be stored again once the cleanup (30 days) removed its row. WAHA retries a
+ * delivery for seconds, not days.
  */
-const KEPT_EVENTS: readonly string[] = [
-  'message.any',
-  'message.ack',
-  'message.edited',
-  'message.revoked',
-];
+export const STALE_EVENT_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * The envelope of every WAHA event (docs/discovery/07-channels-refresh.md, section 3.4): only what
@@ -45,6 +38,8 @@ const KEPT_EVENTS: readonly string[] = [
  */
 const EnvelopeSchema = z.looseObject({
   id: z.string().min(1).max(200),
+  /** When the event was created, in milliseconds (the OpenAPI makes it required). */
+  timestamp: z.number().nonnegative(),
   event: z.string().min(1).max(100),
   session: z.string().max(200),
   payload: z.record(z.string(), z.unknown()),
@@ -71,8 +66,11 @@ const NOT_KEPT = ['me', 'environment'];
  * dropped here and only counted (stage 3, the owner's decision 3). The session's own configuration
  * filters statuses, groups, channels and broadcasts too (part 3); this check does not rely on it.
  *
- * A chat by LID is dropped for now: the LIDs of the listed numbers are resolved in part 3, and a
- * LID nobody resolved is never admitted (closed by default).
+ * A chat by LID is admitted when it is the LID WAHA gave for a listed number (LidDirectory: the
+ * worker resolves them, `whatsapp.contacts`) and that number is still on the list; a LID nobody
+ * resolved is never admitted (closed by default). The session's status has no chat: it is kept
+ * for the worker (the moment of connection, the LIDs to resolve). A delivery older than
+ * STALE_EVENT_MS is dropped.
  */
 @Injectable()
 export class WahaIntake implements ChannelIntake {
@@ -81,6 +79,7 @@ export class WahaIntake implements ChannelIntake {
   constructor(
     @InjectConfig() private readonly config: AppConfig,
     private readonly settings: SettingsService,
+    private readonly lids: LidDirectory,
   ) {}
 
   async receive(delivery: WebhookDelivery): Promise<Reception> {
@@ -104,33 +103,45 @@ export class WahaIntake implements ChannelIntake {
     }
     const envelope = EnvelopeSchema.safeParse(parsed);
     if (!envelope.success) return dropped('other', 'malformed');
-    const { id, event, session, payload } = envelope.data;
+    const { id, timestamp, event, session, payload } = envelope.data;
     const label = (WAHA_EVENTS as readonly string[]).includes(event) ? event : 'other';
     if (session !== WAHA_SESSION) return dropped(label, 'other-session');
-    if (!KEPT_EVENTS.includes(event)) return dropped(label, 'unused-event');
+    if (Date.now() - timestamp > STALE_EVENT_MS) return dropped(label, 'stale');
+    if (event === 'session.status') return admitted(envelope.data);
+    if (!CHAT_EVENTS.includes(event)) return dropped(label, 'unused-event');
 
     // A deletion names the chat in the message that replaced the deleted one.
     const message = event === 'message.revoked' ? (payload['after'] ?? payload['before']) : payload;
     const sides = MessageSidesSchema.safeParse(message);
     if (!sides.success) return dropped(label, 'no-chat');
     const chat = chatOf(sides.data.fromMe ? sides.data.to : sides.data.from);
+    let number: string;
     switch (chat.kind) {
-      case 'phone': {
-        const allowed = await this.settings.get('whatsapp.allowedNumbers');
-        if (!allowed.includes(chat.number)) return dropped(label, 'not-listed');
+      case 'phone':
+        number = chat.number;
+        break;
+      case 'lid': {
+        const resolved = await this.lids.numberOf(chat.lid);
+        if (resolved === undefined) return dropped(label, 'unknown-lid');
+        number = resolved;
         break;
       }
-      case 'lid':
-        return dropped(label, 'unknown-lid');
       case 'unknown':
         return dropped(label, 'unknown-chat');
       default:
         return dropped(label, chat.kind);
     }
-    const kept: Record<string, unknown> = { ...envelope.data };
-    for (const field of NOT_KEPT) delete kept[field];
-    return { outcome: 'admitted', sourceId: id, event, payload: kept };
+    const allowed = await this.settings.get('whatsapp.allowedNumbers');
+    if (!allowed.includes(number)) return dropped(label, 'not-listed');
+    return admitted({ ...envelope.data, id, event });
   }
+}
+
+/** The event as it is kept: as it came, without the fields that are never stored. */
+function admitted(envelope: Record<string, unknown> & { id: string; event: string }): Reception {
+  const kept: Record<string, unknown> = { ...envelope };
+  for (const field of NOT_KEPT) delete kept[field];
+  return { outcome: 'admitted', sourceId: envelope.id, event: envelope.event, payload: kept };
 }
 
 function dropped(event: string, reason: DropReason): Reception {

@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
 import type { ChannelIntake } from './channel-intake.js';
 import { DroppedChannelEvents } from './dropped-channel-events.js';
+import { LidDirectory } from './whatsapp/lid-directory.js';
 import { WahaIntake } from './whatsapp/waha-intake.js';
+import { WhatsAppContacts } from './whatsapp/whatsapp-contacts.js';
 import { WebhookController } from './webhook.controller.js';
 import { CHANNEL_INTAKES, WebhookReceiver } from './webhook-receiver.js';
 
@@ -13,6 +15,8 @@ import { CHANNEL_INTAKES, WebhookReceiver } from './webhook-receiver.js';
 @Module({
   controllers: [WebhookController],
   providers: [
+    WhatsAppContacts,
+    LidDirectory,
     WahaIntake,
     DroppedChannelEvents,
     {
