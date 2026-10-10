@@ -657,6 +657,13 @@ export const CONVERSATION_MODES = ['ai', 'human'] as const;
 export type ConversationMode = (typeof CONVERSATION_MODES)[number];
 export const CONVERSATION_STATUSES = ['open', 'closed'] as const;
 export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
+/**
+ * Why a conversation waits for a manager (stage 3, part 5): `late_message` — a message of the
+ * customer came older than `whatsapp.maxReplyAgeMinutes` (the reconcile found it after an outage):
+ * the AI does not answer it, a manager does (spec, section 8 «Сверка»).
+ */
+export const CONVERSATION_ATTENTIONS = ['late_message'] as const;
+export type ConversationAttention = (typeof CONVERSATION_ATTENTIONS)[number];
 
 export const MESSAGE_DIRECTIONS = ['in', 'out'] as const;
 export type MessageDirection = (typeof MESSAGE_DIRECTIONS)[number];
@@ -781,6 +788,16 @@ export const conversations = pgTable(
     lastCustomerMessageAt: timestamp('last_customer_message_at', { withTimezone: true }),
     /** The customer's messages since a manager last read the conversation; kept, not counted. */
     unreadCount: integer('unread_count').notNull().default(0),
+    /**
+     * When `mode` last changed: by a manager (now), or by a message from the phone (its time). A
+     * message from the phone older than this — the reconcile brings old ones — leaves the mode as it
+     * is (stage 3, part 1 «Переносы»). Empty until the first change.
+     */
+    modeChangedAt: timestamp('mode_changed_at', { withTimezone: true }),
+    /** Why the conversation waits for a manager; empty when it does not. */
+    attention: text('attention', { enum: CONVERSATION_ATTENTIONS }),
+    /** When it began to wait: set with `attention`, cleared with it. */
+    attentionAt: timestamp('attention_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -794,6 +811,14 @@ export const conversations = pgTable(
     check('conversations_mode_check', sql`${t.mode} in ${sqlList(CONVERSATION_MODES)}`),
     check('conversations_status_check', sql`${t.status} in ${sqlList(CONVERSATION_STATUSES)}`),
     check('conversations_unread_count_check', sql`${t.unreadCount} >= 0`),
+    check(
+      'conversations_attention_check',
+      sql`${t.attention} in ${sqlList(CONVERSATION_ATTENTIONS)}`,
+    ),
+    check(
+      'conversations_attention_at_check',
+      sql`(${t.attention} is null) = (${t.attentionAt} is null)`,
+    ),
   ],
 );
 
@@ -857,6 +882,13 @@ export const messages = pgTable(
     reaction: text('reaction'),
     /** When the customer last reacted, by the channel's clock: an older reaction changes nothing. */
     reactedAt: timestamp('reacted_at', { withTimezone: true }),
+    /**
+     * An outgoing message `queued` that waits for the channel (stage 3, part 5): its session does
+     * not work, or WhatsApp restricts messages to new contacts and this one goes to a new contact.
+     * It has no job meanwhile; the watchdog clears this and queues the job once the channel can take
+     * it (spec, section 11: «исходящие ждут в очереди … после нового QR-кода очередь отправляется»).
+     */
+    heldAt: timestamp('held_at', { withTimezone: true }),
     /** When the message was written, by the channel's clock; the order of the conversation. */
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
     createdAt: createdAt(),
@@ -876,6 +908,10 @@ export const messages = pgTable(
     index('messages_queued_conversation_id_idx')
       .on(t.conversationId)
       .where(sql`${t.status} = 'queued'`),
+    // The messages held for the channel (the watchdog releases them): none at most times.
+    index('messages_held_at_idx')
+      .on(t.heldAt)
+      .where(sql`${t.heldAt} is not null`),
     check('messages_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
     check('messages_direction_check', sql`${t.direction} in ${sqlList(MESSAGE_DIRECTIONS)}`),
     check('messages_author_check', sql`${t.author} in ${sqlList(MESSAGE_AUTHORS)}`),
@@ -891,6 +927,8 @@ export const messages = pgTable(
       sql`(${t.direction} = 'in') = (${t.status} = 'received')`,
     ),
     check('messages_manager_id_check', sql`${t.managerId} is null or ${t.author} = 'manager'`),
+    // WAHA's reaction is an emoji, at most 100 characters (waha-events.ts reads it so).
+    check('messages_reaction_check', sql`char_length(${t.reaction}) <= 100`),
   ],
 );
 
@@ -999,6 +1037,83 @@ export const whatsappSession = pgTable('whatsapp_session', {
   connectedAt: timestamp('connected_at', { withTimezone: true }).notNull(),
 });
 
+/**
+ * The states of a channel's session as the watchdog last saw them (stage 3, part 5): WAHA's own
+ * (`SessionInfo.status`), `none` — WAHA has no session, `unavailable` — WAHA did not answer. The
+ * same list as WHATSAPP_SESSION_STATES of @amin/contracts (a test checks that they agree).
+ */
+export const CHANNEL_SESSION_STATES = [
+  'none',
+  'unavailable',
+  'STOPPED',
+  'STARTING',
+  'SCAN_QR_CODE',
+  'PASSKEY_REQUIRED',
+  'PASSKEY_CONFIRMATION_REQUIRED',
+  'WORKING',
+  'FAILED',
+] as const;
+export type ChannelSessionState = (typeof CHANNEL_SESSION_STATES)[number];
+/**
+ * WhatsApp's limits on writing to new contacts (spec, section 8; WAHA `/timelock` — the reachout
+ * timelock, error 463; `/capping` — the quota of new chats, error 475).
+ */
+export const CHANNEL_RESTRICTIONS = ['timelock', 'capping'] as const;
+export type ChannelRestriction = (typeof CHANNEL_RESTRICTIONS)[number];
+/** Why the watchdog restarted a session (spec, section 8 «Сторож канала»). */
+export const RESTART_REASONS = ['session', 'send_failures', 'silence'] as const;
+export type RestartReason = (typeof RESTART_REASONS)[number];
+
+/**
+ * What the watchdog (`channel.watchdog`, once a minute) last saw of each channel, one row per
+ * channel: the state of the session and since when, a restriction of WhatsApp and when it ends,
+ * its own last restart, and how far the reconcile got. Nothing of the account or of a chat: the
+ * alerts of the admin panel are read from here. `message.send` reads it to hold messages while the
+ * channel cannot take them.
+ */
+export const channelWatch = pgTable(
+  'channel_watch',
+  {
+    channel: text('channel', { enum: CHANNELS }).primaryKey(),
+    session: text('session', { enum: CHANNEL_SESSION_STATES }).notNull(),
+    /** When the session was first seen in this state. */
+    sessionSince: timestamp('session_since', { withTimezone: true }).notNull(),
+    /** A restriction of WhatsApp in force; empty when none. */
+    restriction: text('restriction', { enum: CHANNEL_RESTRICTIONS }),
+    /** When it ends, as WhatsApp said; empty while unknown (an error 463 before the next check). */
+    restrictedUntil: timestamp('restricted_until', { withTimezone: true }),
+    /** The watchdog's last restart of the session, and why. */
+    restartedAt: timestamp('restarted_at', { withTimezone: true }),
+    restartReason: text('restart_reason', { enum: RESTART_REASONS }),
+    /** Restarts in a row that did not bring the session back to WORKING; the watchdog stops at RESTARTS_MAX. */
+    restartsInRow: integer('restarts_in_row').notNull().default(0),
+    /** The end of the window the last complete reconcile read (its start time). */
+    reconciledAt: timestamp('reconciled_at', { withTimezone: true }),
+    checkedAt: timestamp('checked_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    check('channel_watch_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
+    check('channel_watch_session_check', sql`${t.session} in ${sqlList(CHANNEL_SESSION_STATES)}`),
+    check(
+      'channel_watch_restriction_check',
+      sql`${t.restriction} in ${sqlList(CHANNEL_RESTRICTIONS)}`,
+    ),
+    check(
+      'channel_watch_restricted_until_check',
+      sql`${t.restrictedUntil} is null or ${t.restriction} is not null`,
+    ),
+    check(
+      'channel_watch_restart_reason_check',
+      sql`${t.restartReason} in ${sqlList(RESTART_REASONS)}`,
+    ),
+    check(
+      'channel_watch_restarted_at_check',
+      sql`(${t.restartedAt} is null) = (${t.restartReason} is null)`,
+    ),
+    check('channel_watch_restarts_in_row_check', sql`${t.restartsInRow} >= 0`),
+  ],
+);
+
 export type Manager = typeof managers.$inferSelect;
 export type NewManager = typeof managers.$inferInsert;
 export type ManagerSession = typeof managerSessions.$inferSelect;
@@ -1025,3 +1140,4 @@ export type NewMessage = typeof messages.$inferInsert;
 export type Attachment = typeof attachments.$inferSelect;
 export type ChannelEvent = typeof channelEvents.$inferSelect;
 export type WhatsappContact = typeof whatsappContacts.$inferSelect;
+export type ChannelWatchRow = typeof channelWatch.$inferSelect;
