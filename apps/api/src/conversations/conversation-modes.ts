@@ -1,13 +1,21 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, type SQL, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
-import { conversations, messages } from '../db/schema.js';
+import { type ConversationMode, conversations, messages } from '../db/schema.js';
 import { withoutCustomerData } from './data-error.js';
 
 /** What an action did: `missing` — no such conversation. */
 export type ModeOutcome = 'changed' | 'unchanged' | 'missing';
+
+/**
+ * `mode_changed_at` for an update that sets the mode to `mode`: now when it changes, as it was when
+ * the mode stays.
+ */
+export function modeChangedAtFor(mode: ConversationMode): SQL {
+  return sql`case when ${conversations.mode} is distinct from ${mode} then now() else ${conversations.modeChangedAt} end`;
+}
 
 /**
  * Cancels the AI's replies of a conversation that are not sent yet: a manager answers now (spec,
@@ -21,7 +29,7 @@ export type ModeOutcome = 'changed' | 'unchanged' | 'missing';
 export async function cancelQueuedAiReplies(tx: Tx, conversationId: string): Promise<number> {
   const cancelled = await tx
     .update(messages)
-    .set({ status: 'cancelled' })
+    .set({ status: 'cancelled', heldAt: null })
     .where(
       and(
         eq(messages.conversationId, conversationId),
@@ -33,11 +41,25 @@ export async function cancelQueuedAiReplies(tx: Tx, conversationId: string): Pro
   return cancelled.length;
 }
 
+/** The values of a conversation a manager's action sets. */
+type ModeValues = Partial<
+  Pick<
+    typeof conversations.$inferInsert,
+    'mode' | 'status' | 'assignedManagerId' | 'unreadCount' | 'attention' | 'attentionAt'
+  >
+>;
+
+/** A manager acted on the conversation: it no longer waits for one (`attention`). */
+const ACTED = { attention: null, attentionAt: null } as const;
+
 /**
  * Who answers a conversation, and the manager's marks on it (spec, section 9: «взять», «вернуть
  * AI», закрыть): each change is one short transaction that locks the conversation's row with its
  * update, so two managers acting at once are applied one after the other, and repeating an action
- * changes nothing.
+ * changes nothing. A change of the mode records its time (`mode_changed_at`): a message from the
+ * phone older than it does not take the conversation back (ConversationsStore). Taking the
+ * conversation, giving it back to the AI and closing it are a manager's answer to its mark for a
+ * manager (`attention`): the mark goes.
  */
 @Injectable()
 export class ConversationModes {
@@ -56,6 +78,7 @@ export class ConversationModes {
         const outcome = await this.#change(tx, conversationId, {
           mode: 'human',
           assignedManagerId: managerId,
+          ...ACTED,
         });
         if (outcome === 'missing') return { outcome, cancelled: 0 };
         return { outcome, cancelled: await cancelQueuedAiReplies(tx, conversationId) };
@@ -67,7 +90,7 @@ export class ConversationModes {
   async returnToAi(conversationId: string): Promise<ModeOutcome> {
     return withoutCustomerData('change a conversation', () =>
       withTransaction(this.pool, (tx) =>
-        this.#change(tx, conversationId, { mode: 'ai', assignedManagerId: null }),
+        this.#change(tx, conversationId, { mode: 'ai', assignedManagerId: null, ...ACTED }),
       ),
     );
   }
@@ -76,7 +99,7 @@ export class ConversationModes {
   async close(conversationId: string): Promise<ModeOutcome> {
     return withoutCustomerData('change a conversation', () =>
       withTransaction(this.pool, (tx) =>
-        this.#change(tx, conversationId, { status: 'closed', unreadCount: 0 }),
+        this.#change(tx, conversationId, { status: 'closed', unreadCount: 0, ...ACTED }),
       ),
     );
   }
@@ -90,18 +113,9 @@ export class ConversationModes {
 
   /**
    * Sets `values` on the conversation if any of them differs; `unchanged` when all are as given.
-   * The update itself locks the row until the commit.
+   * The update itself locks the row until the commit. A mode that changes records the time.
    */
-  async #change(
-    tx: Tx,
-    conversationId: string,
-    values: Partial<
-      Pick<
-        typeof conversations.$inferInsert,
-        'mode' | 'status' | 'assignedManagerId' | 'unreadCount'
-      >
-    >,
-  ): Promise<ModeOutcome> {
+  async #change(tx: Tx, conversationId: string, values: ModeValues): Promise<ModeOutcome> {
     const columns = Object.keys(values) as (keyof typeof values)[];
     const differs = sql.join(
       columns.map((column) => sql`${conversations[column]} is distinct from ${values[column]}`),
@@ -109,7 +123,10 @@ export class ConversationModes {
     );
     const updated = await tx
       .update(conversations)
-      .set(values)
+      .set({
+        ...values,
+        ...(values.mode === undefined ? {} : { modeChangedAt: modeChangedAtFor(values.mode) }),
+      })
       .where(and(eq(conversations.id, conversationId), sql`(${differs})`))
       .returning({ id: conversations.id });
     if (updated.length > 0) return 'changed';
