@@ -13152,7 +13152,8 @@ export class WhatsAppReconciler {
     }
     // A chat that filled its answer has more: the window does not move, the next run reads on.
     if (!full) await this.watch.markReconciled('whatsapp', now);
-    else this.logger.warn({ numbers: numbers.length, ...counts }, 'whatsapp reconcile hit its limit');
+    else
+      this.logger.warn({ numbers: numbers.length, ...counts }, 'whatsapp reconcile hit its limit');
     this.logger.info({ numbers: numbers.length, ...counts }, 'whatsapp reconciled');
   }
 
