@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import type { ChannelRestriction } from '../../db/schema.js';
 import type { QueueService } from '../../queue/queue.module.js';
 import { WHATSAPP_CONTACTS_KEY, whatsappContactsQueue } from '../../queue/queues.js';
 import {
@@ -35,7 +36,8 @@ const StoredMessageSchema = z.looseObject({
  * is the same message), then the presence `offline`, so the owner's phone keeps its notifications.
  * Only to the first listed number of the customer, as `<number>@c.us`. The steps around the text
  * are a courtesy: their failures do not stop the text; a failure of the text is a ChannelSendError —
- * lasting for a refusal (HTTP 4xx but 408 and 429), passing otherwise.
+ * a restriction of WhatsApp for 463 and 475, lasting for another refusal (HTTP 4xx but 408 and
+ * 429), passing otherwise.
  *
  * Every error names the operation and an HTTP status at most (WahaCallError): never the number,
  * the chat, the text or an address of WAHA.
@@ -60,6 +62,15 @@ export class WahaGateway implements ChannelGateway {
     await this.queue.enqueue(whatsappContactsQueue, {}, { singletonKey: WHATSAPP_CONTACTS_KEY });
   }
 
+  /**
+   * The session waits for a QR code again: the number was unlinked (from the phone, or WhatsApp
+   * dropped the device). What the platform knew of it before that moment is forgotten — the moment
+   * of connection and the LIDs — so a number paired next starts afresh (its history is not added).
+   */
+  async unpaired(at: Date): Promise<void> {
+    await this.contacts.forgetBefore(at);
+  }
+
   async newMessageId(signal: AbortSignal): Promise<string> {
     const id = canonicalMessageId(await this.client.newMessageId(signal));
     if (id === undefined) throw new Error('WAHA gave a message id of another form');
@@ -79,6 +90,16 @@ export class WahaGateway implements ChannelGateway {
       await this.client.sendText({ chatId, text: message.text, id: message.externalId }, signal);
     } catch (error) {
       const status = error instanceof WahaCallError ? error.status : undefined;
+      const restriction = status === undefined ? undefined : RESTRICTION_OF_STATUS[status];
+      if (restriction !== undefined) {
+        // WhatsApp refused it, and says why: the number may not write to new contacts for now.
+        throw new ChannelSendError(
+          `WhatsApp restricts messages to new contacts: HTTP ${status}`,
+          false,
+          false,
+          restriction,
+        );
+      }
       const lasting =
         status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
       // Only a refusal (4xx) or "too many" (429) proves WAHA did not send it; anything else —
@@ -113,6 +134,15 @@ export class WahaGateway implements ChannelGateway {
     return file;
   }
 }
+
+/**
+ * WhatsApp's limits on new contacts as WAHA answers a send (spec, section 8; 07-channels-refresh):
+ * 463 — the reachout timelock, 475 — the quota of new chats is used up.
+ */
+const RESTRICTION_OF_STATUS: Record<number, ChannelRestriction | undefined> = {
+  463: 'timelock',
+  475: 'capping',
+};
 
 /** The chat a reply goes to: the first listed number of the customer. */
 function chatOf(message: OutgoingMessage): string {

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { eq, isNotNull, notInArray, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, lte, notInArray, sql } from 'drizzle-orm';
 import { withoutCustomerData } from '../../conversations/data-error.js';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
@@ -130,6 +130,22 @@ export class WhatsAppContacts {
         .insert(whatsappSession)
         .values({ name: WAHA_SESSION, connectedAt: at })
         .onConflictDoNothing(),
+    );
+  }
+
+  /**
+   * The session waited for a QR code at `at`: what was learnt before then goes (the moment of
+   * connection, the LIDs), what a pairing after it recorded stays — the events of a session may be
+   * read out of order.
+   */
+  async forgetBefore(at: Date): Promise<void> {
+    await withoutCustomerData('forget the WhatsApp session', () =>
+      this.db.transaction(async (tx) => {
+        await tx.delete(whatsappContacts).where(lte(whatsappContacts.checkedAt, at));
+        await tx
+          .delete(whatsappSession)
+          .where(and(eq(whatsappSession.name, WAHA_SESSION), lte(whatsappSession.connectedAt, at)));
+      }),
     );
   }
 

@@ -159,6 +159,9 @@ export class ChannelEventProcessor {
       case 'connected':
         await gateway.connected?.(update.at);
         return 'noted';
+      case 'unpaired':
+        await gateway.unpaired?.(update.at);
+        return 'noted';
     }
   }
 

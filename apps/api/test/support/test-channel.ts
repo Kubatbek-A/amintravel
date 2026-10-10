@@ -35,6 +35,7 @@ export type TestChannelEvent =
   | { kind: 'status'; id: string; status: DeliveryStatus; error?: string }
   | { kind: 'reaction'; id: string; emoji: string | null; at: string }
   | { kind: 'connected'; at: string }
+  | { kind: 'unpaired'; at: string }
   | { kind: 'nothing' };
 
 /**
@@ -65,6 +66,8 @@ export class TestChannel implements ChannelGateway {
 
   /** When the channel was told its session works, each time. */
   readonly connections: Date[] = [];
+  /** When the channel was told its session waits to be paired again, each time. */
+  readonly unpairings: Date[] = [];
 
   interpret(event: StoredChannelEvent): Promise<readonly ChannelUpdate[]> {
     // A throw of `#read` becomes the promise's rejection, as for any async gateway.
@@ -134,6 +137,8 @@ export class TestChannel implements ChannelGateway {
         ];
       case 'connected':
         return [{ kind: 'connected', at: new Date(test.at) }];
+      case 'unpaired':
+        return [{ kind: 'unpaired', at: new Date(test.at) }];
       case 'nothing':
         return [];
       default:
@@ -143,6 +148,11 @@ export class TestChannel implements ChannelGateway {
 
   connected(at: Date): Promise<void> {
     this.connections.push(at);
+    return Promise.resolve();
+  }
+
+  unpaired(at: Date): Promise<void> {
+    this.unpairings.push(at);
     return Promise.resolve();
   }
 

@@ -470,6 +470,15 @@ describe('reading channel events (webhook.process)', () => {
     expect(await processedAt(eventId)).toBeInstanceOf(Date);
   });
 
+  it('tells the gateway its session waits to be paired again', async () => {
+    const eventId = await storeEvent({ kind: 'unpaired', at: '2026-10-10T09:00:00Z' });
+
+    await processor.process(eventId);
+
+    expect(channel.unpairings).toContainEqual(new Date('2026-10-10T09:00:00Z'));
+    expect(lines.at(-1)!.fields).toEqual({ eventId, update: 'unpaired', outcome: 'noted' });
+  });
+
   it('warns, by ids only, when a message names one customer by number and another by LID', async () => {
     const lid = lidOf();
     await processor.process(await storeEvent(customerMessage(LISTED)));

@@ -33,8 +33,11 @@ const MediaSchema = z
   })
   .nullish();
 
-/** `WAMessage`. `body` is the text or the caption; empty for a file without one. */
-const MessageSchema = z.looseObject({
+/**
+ * `WAMessage`. `body` is the text or the caption; empty for a file without one. The reconcile reads
+ * the messages WAHA lists with it too (part 5).
+ */
+export const WahaMessageSchema = z.looseObject({
   id: MessageIdSchema,
   timestamp: SecondsSchema,
   from: ChatIdSchema,
@@ -44,7 +47,8 @@ const MessageSchema = z.looseObject({
   hasMedia: z.boolean(),
   media: MediaSchema,
 });
-type WahaMessage = z.infer<typeof MessageSchema>;
+const MessageSchema = WahaMessageSchema;
+export type WahaMessage = z.infer<typeof WahaMessageSchema>;
 
 /** `WAMessageAckBody`: −1 ERROR, 0 PENDING, 1 SERVER, 2 DEVICE, 3 READ, 4 PLAYED. */
 const AckSchema = z.looseObject({
@@ -104,6 +108,15 @@ const STATUS_OF_ACK: Record<number, DeliveryStatus | undefined> = {
 };
 
 /**
+ * The time of an event WhatsApp dates in `seconds`: that second, with the milliseconds of `ms` (the
+ * envelope's time) when `ms` falls in it — two reactions of one second keep their order.
+ */
+function withinSecond(seconds: number, ms: number): Date {
+  const start = seconds * 1000;
+  return new Date(ms >= start && ms < start + 1000 ? ms : start);
+}
+
+/**
  * A message came before the moment the platform was connected is known. A plain error, so the
  * pipeline wraps it (ChannelCallError) and `webhook.process` retries it: history is never added,
  * so the message waits for the moment instead of being stored as a new one.
@@ -135,8 +148,10 @@ interface Customer {
  *   first connection of the number is never added (spec, section 8: history is not imported).
  * - `message.ack`: the status of our own message (the customer's receipts of theirs are not kept).
  * - `message.edited`, `message.revoked`: the change of the message they name.
- * - `message.reaction`: the customer's; ours from the phone is not kept.
- * - `session.status`: WORKING is `connected`; the other statuses are the watchdog's (part 5).
+ * - `message.reaction`: the customer's; ours from the phone is not kept. WhatsApp dates it in
+ *   seconds; the milliseconds of the envelope within that second order two of one second.
+ * - `session.status`: WORKING is `connected`; SCAN_QR_CODE — the number was unlinked — `unpaired`;
+ *   the other statuses are the watchdog's (part 5).
  */
 @Injectable()
 export class WahaEventReader {
@@ -204,15 +219,16 @@ export class WahaEventReader {
             kind: 'reaction',
             ref: this.#ref(event, reaction.reaction.messageId),
             emoji: reaction.reaction.text === '' ? null : reaction.reaction.text,
-            reactedAt: new Date(reaction.timestamp * 1000),
+            reactedAt: withinSecond(reaction.timestamp, envelope.timestamp),
           },
         ];
       }
       case 'session.status': {
         const { status } = this.#parse(event, SessionStatusSchema, payload);
-        return status === 'WORKING'
-          ? [{ kind: 'connected', at: new Date(envelope.timestamp) }]
-          : [];
+        const at = new Date(envelope.timestamp);
+        if (status === 'WORKING') return [{ kind: 'connected', at }];
+        if (status === 'SCAN_QR_CODE') return [{ kind: 'unpaired', at }];
+        return [];
       }
       default:
         throw new ChannelEventShapeError(event.id);

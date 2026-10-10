@@ -337,13 +337,39 @@ describe('the events of WAHA', () => {
     expect(ours).toEqual([]);
   });
 
-  it('reads a working session as connected at the time of the event, and nothing else', async () => {
+  it('orders two reactions of one second by the milliseconds of their events', async () => {
+    const { number } = await listed();
+    const chat = `${number}@c.us`;
+    const reactedTo = `true_${chat}_${messageIdOf()}`;
+    const timestamp = 1_791_619_500;
+
+    const [given] = await reader.read(
+      stored({
+        ...messageReaction({ chat, emoji: '👍', reactedTo, timestamp }),
+        timestamp: timestamp * 1000 + 120,
+      }),
+    );
+    const [takenBack] = await reader.read(
+      stored({
+        ...messageReaction({ chat, emoji: '', reactedTo, timestamp }),
+        timestamp: timestamp * 1000 + 870,
+      }),
+    );
+
+    expect(given).toMatchObject({ reactedAt: new Date(timestamp * 1000 + 120) });
+    expect(takenBack).toMatchObject({ emoji: null, reactedAt: new Date(timestamp * 1000 + 870) });
+  });
+
+  it('reads a working session as connected, and one waiting for a QR code as unpaired, at the time of the event', async () => {
     const at = Date.parse('2026-10-10T08:00:00Z');
 
     expect(await reader.read(stored(sessionStatus('WORKING', at)))).toEqual([
       { kind: 'connected', at: new Date(at) },
     ]);
-    for (const status of ['STARTING', 'SCAN_QR_CODE', 'FAILED', 'STOPPED']) {
+    expect(await reader.read(stored(sessionStatus('SCAN_QR_CODE', at)))).toEqual([
+      { kind: 'unpaired', at: new Date(at) },
+    ]);
+    for (const status of ['STARTING', 'FAILED', 'STOPPED']) {
       expect(await reader.read(stored(sessionStatus(status, at)))).toEqual([]);
     }
   });

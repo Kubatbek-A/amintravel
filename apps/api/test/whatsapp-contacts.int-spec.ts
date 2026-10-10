@@ -86,4 +86,31 @@ describe('what the platform knows of the listed WhatsApp numbers', () => {
     expect(await contacts.connectedAt()).toBeUndefined();
     expect(await contacts.contactOf(phone)).toBeUndefined();
   });
+
+  it('forgets what was learnt before the session waited for a QR code, and keeps what came after', async () => {
+    const [before, after] = [number(), number()];
+    const unpairedAt = new Date('2026-10-10T09:00:00Z');
+    await contacts.markConnected(new Date('2026-10-10T08:00:00Z'));
+    await contacts.save({ number: before, lid: lidOf(), preexisting: true });
+    await contacts.save({ number: after, lid: lidOf(), preexisting: false });
+    // When each was learnt, around the moment the session waited for a QR code.
+    const learnt = (phone: string, at: string) =>
+      db
+        .update(whatsappContacts)
+        .set({ checkedAt: new Date(at) })
+        .where(eq(whatsappContacts.number, phone));
+    await learnt(before, '2026-10-10T08:30:00Z');
+    await learnt(after, '2026-10-10T09:00:01Z');
+
+    await contacts.forgetBefore(unpairedAt);
+
+    expect(await contacts.connectedAt()).toBeUndefined();
+    expect(await contacts.contactOf(before)).toBeUndefined();
+    expect(await contacts.contactOf(after)).toMatchObject({ preexisting: false });
+
+    // A pairing after the moment is kept.
+    await contacts.markConnected(new Date('2026-10-10T09:00:05Z'));
+    await contacts.forgetBefore(unpairedAt);
+    expect(await contacts.connectedAt()).toEqual(new Date('2026-10-10T09:00:05Z'));
+  });
 });

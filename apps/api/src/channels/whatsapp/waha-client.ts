@@ -36,6 +36,26 @@ const LidSchema = z.looseObject({
   pn: z.string().max(200).nullish(),
 });
 const MessageListSchema = z.array(z.unknown()).max(100);
+/** The most messages of one chat the reconcile asks for at once (WAHA's `limit`). */
+export const RECENT_MESSAGES_MAX = 100;
+/**
+ * `ReachoutTimelockData`: whether WhatsApp keeps the account from writing to new contacts (the
+ * cause of error 463), and until when (seconds). `enforcementType` is "informational only" and not
+ * read.
+ */
+const TimelockSchema = z.looseObject({
+  isActive: z.boolean(),
+  timeEnforcementEnds: z.number().nonnegative().max(1e11).nullish(),
+});
+/**
+ * `MessageCappingData`: how close the account is to its quota of new chats (`CAPPED` — new chats
+ * are blocked, the cause of error 475) and when the cycle ends (seconds). WhatsApp "may introduce
+ * new values" of the status: any string is read, only `CAPPED` blocks.
+ */
+const CappingSchema = z.looseObject({
+  cappingStatus: z.string().max(100),
+  cycleEnd: z.number().nonnegative().max(1e11).nullish(),
+});
 /** A message as WAHA gives it on request: only the file of it is read here. */
 const MessageWithMediaSchema = z.looseObject({
   hasMedia: z.boolean(),
@@ -46,6 +66,16 @@ const MessageWithMediaSchema = z.looseObject({
     })
     .nullish(),
 });
+
+/** A limit of WhatsApp on new contacts as WAHA reports it: in force or not, and until when. */
+export interface WahaLimit {
+  active: boolean;
+  /** When it ends; null when WhatsApp did not say. */
+  until: Date | null;
+}
+
+const dateOfSeconds = (seconds: number | null | undefined): Date | null =>
+  seconds === null || seconds === undefined ? null : new Date(seconds * 1000);
 
 /** The configuration of the session the platform writes (`SessionConfig` of the OpenAPI). */
 export interface WahaSessionConfig {
@@ -159,6 +189,51 @@ export class WahaClient {
       signal,
     });
     return { mimeType: answer.mimetype, data: answer.data };
+  }
+
+  /** The reachout timelock of the account (`GET /api/sessions/{session}/timelock`): error 463. */
+  async timelock(signal: AbortSignal): Promise<WahaLimit> {
+    const answer = await this.#json('read the reachout timelock', TimelockSchema, {
+      path: ['api', 'sessions', WAHA_SESSION, 'timelock'],
+      signal,
+    });
+    return { active: answer.isActive, until: dateOfSeconds(answer.timeEnforcementEnds) };
+  }
+
+  /** The quota of new chats of the account (`GET /api/sessions/{session}/capping`): error 475. */
+  async capping(signal: AbortSignal): Promise<WahaLimit> {
+    const answer = await this.#json('read the message capping', CappingSchema, {
+      path: ['api', 'sessions', WAHA_SESSION, 'capping'],
+      signal,
+    });
+    return { active: answer.cappingStatus === 'CAPPED', until: dateOfSeconds(answer.cycleEnd) };
+  }
+
+  /**
+   * The messages of one chat written at `since` or later (seconds), oldest first, at most `limit`
+   * (RECENT_MESSAGES_MAX) and without their files: what the reconcile compares with what is stored.
+   * Each comes as WAHA gave it (`WAMessage`); the caller reads the fields it needs. A chat WAHA
+   * does not know has none.
+   */
+  async recentMessages(
+    chatId: string,
+    since: Date,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<unknown[]> {
+    const answer = await this.#json('read the latest messages of a chat', MessageListSchema, {
+      path: ['api', WAHA_SESSION, 'chats', chatId, 'messages'],
+      query: {
+        limit: String(Math.min(limit, RECENT_MESSAGES_MAX)),
+        downloadMedia: 'false',
+        sortBy: 'timestamp',
+        sortOrder: 'asc',
+        'filter.timestamp.gte': String(Math.floor(since.getTime() / 1000)),
+      },
+      signal,
+      notFound: 'null',
+    });
+    return answer ?? [];
   }
 
   /** A new id for a message we are about to send, as WAHA gives it. */
