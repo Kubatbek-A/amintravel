@@ -181,7 +181,11 @@ describe('WhatsApp through WAHA in the worker', () => {
       },
       { timeout: 14_000, interval: 200 },
     );
-    const calls = waha.requests.slice(before);
+    // The scheduled whatsapp.contacts job may ask WAHA about the session and LIDs meanwhile: only
+    // the calls of the reply are compared here.
+    const calls = waha.requests
+      .slice(before)
+      .filter((call) => !/^\/api\/(sessions\/|default\/lids\/|default\/chats\/)/.test(call.url));
     expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
       'GET /api/default/new-message-id',
       'POST /api/sendSeen',
