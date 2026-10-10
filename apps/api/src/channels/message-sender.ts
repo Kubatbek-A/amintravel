@@ -18,6 +18,7 @@ import {
   ChannelSendError,
   type OutgoingMessage,
 } from './channel-gateway.js';
+import { type HoldReason, holdOf, restrictChannel } from './channel-watch.js';
 import { nextSendAt, type SendPace, typingTime } from './send-pace.js';
 
 /**
@@ -42,15 +43,19 @@ const WAIT_TOLERANCE_MS = 1_000;
 export const UNKNOWN_OUTCOME =
   'an attempt to send it ended without an answer; it is not sent again';
 
+/** Why a message to a contact taken off the allow-list is not sent (stored, shown). */
+export const NOT_LISTED = 'the contact is not on the allow-list';
+
 /** The pace message.send keeps (SEND_PACE; settings of the «WhatsApp» group in part 6). */
 export const PACE_OF_SENDING = Symbol('PACE_OF_SENDING');
 
-/** What the claim decided: type, send, wait, or nothing (the reason is logged). */
+/** What the claim decided: type, send, wait, hold for the channel, or nothing (the reason is logged). */
 type Claim =
   | { type: OutgoingMessage }
   | { send: OutgoingMessage; typeFirst: boolean }
   | { skip: 'not-queued' | 'cancelled' | 'refused' | 'missing' | 'unknown-outcome' }
-  | { deferred: Date };
+  | { deferred: Date }
+  | { held: HoldReason };
 
 /**
  * `message.send` (spec, section 8 «Общее» and «Порядок на каждый ответ»): sends one outgoing message
@@ -76,6 +81,12 @@ type Claim =
  *    cancelled it), then sent, then `sent`. An attempt that ended without a word (the worker
  *    killed, the database gone between the send and the record) leaves its lease behind: the next
  *    claim — the retry, or the guard — fails the message instead of sending it a second time.
+ *
+ * A message the channel cannot take now is held, not failed (stage 3, part 5; spec, section 11):
+ * while its session does not work as the watchdog last saw it, or while WhatsApp restricts messages
+ * to new contacts and this one goes to a new contact (also when a send runs into errors 463 and 475:
+ * the restriction is recorded for the channel). A held message keeps its status `queued` and has no
+ * job; the watchdog gives it back (ChannelWatch.releaseHeld) once the channel can take it.
  *
  * A failure the channel calls lasting fails the message and goes to «Ошибки» at once; any other is
  * retried, and the last attempt fails the message (spec: up to five retries). The reason stored
@@ -146,6 +157,10 @@ export class MessageSender {
       this.logger.info({ messageId, until: claim.deferred.toISOString() }, 'message deferred');
       return;
     }
+    if ('held' in claim) {
+      this.logger.info({ messageId, reason: claim.held }, 'message held');
+      return;
+    }
     if ('type' in claim) {
       await this.#prepare(gateway, claim.type, deadline);
       this.logger.info({ messageId }, 'message typing');
@@ -160,6 +175,14 @@ export class MessageSender {
     try {
       await gateway.send(claim.send, deadline);
     } catch (error) {
+      if (error instanceof ChannelSendError && error.restriction !== undefined) {
+        // WhatsApp refused it for now, not for good: held until the restriction ends.
+        // The restriction first: a watchdog run between the two never finds the message free to go.
+        await restrictChannel(this.db, message.channel, error.restriction);
+        await this.#hold(messageId);
+        this.logger.warn({ messageId, reason: error.restriction }, 'message held');
+        return;
+      }
       if (error instanceof ChannelSendError && error.outcomeUnknown) {
         // Sent or not, nobody knows: never sent a second time blindly (owner question 1).
         await this.#fail(messageId, UNKNOWN_OUTCOME);
@@ -242,7 +265,7 @@ export class MessageSender {
     if (message.author === 'ai' && conversation.mode === 'human') {
       await tx
         .update(messages)
-        .set({ status: 'cancelled', sendingUntil: null })
+        .set({ status: 'cancelled', sendingUntil: null, heldAt: null })
         .where(eq(messages.id, messageId));
       return { skip: 'cancelled' };
     }
@@ -261,13 +284,21 @@ export class MessageSender {
         .update(messages)
         .set({
           status: 'failed',
-          error: 'the contact is not on the allow-list',
+          error: NOT_LISTED,
           sendingUntil: null,
         })
         .where(eq(messages.id, messageId));
       return { skip: 'refused' };
     }
     const now = new Date();
+    if (message.sendingUntil === null) {
+      // The channel cannot take it now: it waits, without a job, for the watchdog to give it back.
+      const held = await holdOf(tx, conversation.channel, owner.conversationId, now);
+      if (held !== null) {
+        await tx.update(messages).set({ heldAt: now }).where(eq(messages.id, messageId));
+        return { held };
+      }
+    }
     if (message.sendingUntil !== null) {
       if (message.sendingUntil.getTime() > now.getTime()) {
         // Another attempt is sending it: this one looks again once that one's lease is over.
@@ -382,6 +413,16 @@ export class MessageSender {
     if (failed.length > 0) {
       this.logger.warn({ messageId, reason: UNKNOWN_OUTCOME }, 'message failed');
     }
+  }
+
+  /** Holds the message for the channel, giving its lease back: it was not taken. */
+  async #hold(messageId: string): Promise<void> {
+    await withoutCustomerData('hold a message', () =>
+      this.db
+        .update(messages)
+        .set({ heldAt: sql`now()`, sendingUntil: null })
+        .where(and(eq(messages.id, messageId), eq(messages.status, 'queued'))),
+    );
   }
 
   /** Gives the lease back: the message was not handed to the channel. */
