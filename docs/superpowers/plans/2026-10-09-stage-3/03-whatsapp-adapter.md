@@ -12450,7 +12450,9 @@ describe('learning what the listed numbers need (whatsapp.contacts)', () => {
     await new WhatsAppContactsSync(waha.client, contacts, listing([kept]), logger).run();
 
     expect(await contacts.contactOf(dropped)).toBeUndefined();
-    expect(waha.asked).toEqual(['session', `lid ${kept}`]);
+    // The job records the moment of connection itself, so the kept number's history is asked at
+    // once; the dropped number is never asked about.
+    expect(waha.asked).toEqual(['session', `lid ${kept}`, `history ${kept}@c.us`]);
   });
 
   it.each([
