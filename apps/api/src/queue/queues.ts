@@ -166,6 +166,21 @@ export const mediaFetchQueue = defineQueue<MediaFetchJob>(MEDIA_FETCH_QUEUE, {
 });
 
 /**
+ * Learns from WAHA what the listed WhatsApp numbers need (stage 3, part 3): the LID of each, and
+ * whether the owner's account talked to it before the platform was connected. Every ten minutes,
+ * when the session starts working and when the allow-list changes; one at a time (`exclusive`).
+ * The job carries no data: it reads the list.
+ */
+export const WHATSAPP_CONTACTS_QUEUE = 'whatsapp.contacts';
+export const WHATSAPP_CONTACTS_CRON = '*/10 * * * *';
+/** The `singletonKey` of every job of the queue: one waits or runs at a time. */
+export const WHATSAPP_CONTACTS_KEY = 'whatsapp';
+export const whatsappContactsQueue = defineQueue<Record<string, never>>(WHATSAPP_CONTACTS_QUEUE, {
+  policy: 'exclusive',
+  expireInSeconds: 60,
+});
+
+/**
  * Every queue the application uses, created by the migration step (`dist/migrate.js`) so that
  * neither role depends on the other having started first. A new queue is added here and nowhere
  * else; the next deployment creates it.
@@ -183,6 +198,7 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   webhookProcessQueue,
   messageSendQueue,
   mediaFetchQueue,
+  whatsappContactsQueue,
 ];
 
 export interface ScheduleDefinition {
@@ -198,6 +214,7 @@ export interface ScheduleDefinition {
 export const APP_SCHEDULES: readonly ScheduleDefinition[] = [
   { queue: CLEANUP_QUEUE, cron: CLEANUP_CRON },
   { queue: CATALOG_SYNC_ALL_QUEUE, cron: CATALOG_SYNC_CRON },
+  { queue: WHATSAPP_CONTACTS_QUEUE, cron: WHATSAPP_CONTACTS_CRON },
 ];
 
 export function queueByName(name: string): QueueDefinition | undefined {

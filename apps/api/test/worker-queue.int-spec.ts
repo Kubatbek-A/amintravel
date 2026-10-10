@@ -92,6 +92,7 @@ describe('worker role with the queue', () => {
         'webhook.process',
         'media.fetch',
         'message.send',
+        'whatsapp.contacts',
         echo.name,
         flaky.name,
         slow.name,

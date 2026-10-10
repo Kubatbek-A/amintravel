@@ -7,7 +7,7 @@ import {
   SettingsHistoryResponseSchema,
 } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { inArray } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
@@ -235,6 +235,25 @@ describe('the «Настройки» routes', () => {
       await put('whatsapp.allowedNumbers', []);
 
       expect(await service.get('whatsapp.allowedNumbers')).toEqual([]);
+    });
+
+    it('asks the worker to learn the LIDs of the numbers when the allow-list changes', async () => {
+      const contactJobs = async () =>
+        (
+          await db.execute<{ count: number }>(
+            sql`SELECT count(*)::int AS count FROM pgboss.job WHERE name = 'whatsapp.contacts' AND state = 'created'`,
+          )
+        ).rows[0]!.count;
+      await db.execute(sql`DELETE FROM pgboss.job WHERE name = 'whatsapp.contacts'`);
+
+      await put('search.cacheMinutes', 10);
+      expect(await contactJobs()).toBe(0);
+      await put('whatsapp.allowedNumbers', ['996555000001']);
+      await put('whatsapp.allowedNumbers', ['996555000001', '996555000002']);
+
+      // One job waits at a time, however many changes come.
+      expect(await contactJobs()).toBe(1);
+      await db.execute(sql`DELETE FROM pgboss.job WHERE name = 'whatsapp.contacts'`);
     });
 
     it('records nothing when the value in force stays the same', async () => {

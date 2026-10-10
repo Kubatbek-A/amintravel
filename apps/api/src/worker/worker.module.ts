@@ -7,6 +7,7 @@ import type { ChannelGateway } from '../channels/channel-gateway.js';
 import { ChannelsWorkerModule } from '../channels/channels-worker.module.js';
 import { MediaFetcher } from '../channels/media-fetcher.js';
 import { MessageSender } from '../channels/message-sender.js';
+import { WhatsAppContactsSync } from '../channels/whatsapp/whatsapp-contacts-sync.js';
 import type { AppConfig } from '../config/config.js';
 import { ConfigModule } from '../config/config.module.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
@@ -21,6 +22,7 @@ import {
   mediaFetchQueue,
   messageSendQueue,
   webhookProcessQueue,
+  whatsappContactsQueue,
 } from '../queue/queues.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { SuppliersModule } from '../suppliers/suppliers.module.js';
@@ -42,7 +44,7 @@ export interface WorkerModuleOptions {
   extraJobHandlers?: readonly JobHandler[];
   /** Between polls of an idle queue, in seconds; tests shorten it. */
   queuePollSeconds?: number;
-  /** The channels' gateways; tests pass their own channel (part 3 adds WAHA's). */
+  /** The channels' gateways instead of WAHA's (none while it is not configured): tests' own. */
   channelGateways?: readonly ChannelGateway[];
 }
 
@@ -51,6 +53,7 @@ interface ChannelWork {
   events: ChannelEventProcessor;
   media: MediaFetcher;
   sender: MessageSender;
+  contacts: WhatsAppContactsSync;
 }
 
 /** The handlers every worker runs. Later parts add theirs here. */
@@ -72,6 +75,7 @@ function appJobHandlers(
     jobHandler(messageSendQueue, (job) =>
       channels.sender.send(job.data.messageId, isLastAttempt(job), job.data.guard === true),
     ),
+    jobHandler(whatsappContactsQueue, () => channels.contacts.run()),
   ];
 }
 
@@ -98,15 +102,23 @@ export class WorkerModule {
         CleanupService,
         {
           provide: JOB_HANDLERS,
-          inject: [CleanupService, CatalogJobs, ChannelEventProcessor, MediaFetcher, MessageSender],
+          inject: [
+            CleanupService,
+            CatalogJobs,
+            ChannelEventProcessor,
+            MediaFetcher,
+            MessageSender,
+            WhatsAppContactsSync,
+          ],
           useFactory: (
             cleanup: CleanupService,
             catalog: CatalogJobs,
             events: ChannelEventProcessor,
             media: MediaFetcher,
             sender: MessageSender,
+            contacts: WhatsAppContactsSync,
           ): JobHandler[] => [
-            ...appJobHandlers(cleanup, catalog, { events, media, sender }),
+            ...appJobHandlers(cleanup, catalog, { events, media, sender, contacts }),
             ...(options.extraJobHandlers ?? []),
           ],
         },

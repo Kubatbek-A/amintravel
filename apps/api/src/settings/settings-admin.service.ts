@@ -9,6 +9,8 @@ import { Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type { Manager } from '../db/schema.js';
 import { ActorNotAdminError } from '../managers/manager-accounts.service.js';
+import { QueueService } from '../queue/queue.module.js';
+import { WHATSAPP_CONTACTS_KEY, whatsappContactsQueue } from '../queue/queues.js';
 import { SettingsStore, type StoredSettingDetail } from './settings-store.js';
 import { SettingsService } from './settings.service.js';
 
@@ -45,6 +47,7 @@ export class SettingsAdmin {
   constructor(
     private readonly store: SettingsStore,
     private readonly settings: SettingsService,
+    private readonly queue: QueueService,
     @InjectPinoLogger(SettingsAdmin.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -83,6 +86,19 @@ export class SettingsAdmin {
     };
   }
 
+  /**
+   * The LIDs of a new number are learnt at once, not at the next run of `whatsapp.contacts`: its
+   * chat by LID is dropped until then. The change is stored either way; a job that cannot be queued
+   * now waits for the schedule (ten minutes).
+   */
+  async #resolveContacts(): Promise<void> {
+    try {
+      await this.queue.enqueue(whatsappContactsQueue, {}, { singletonKey: WHATSAPP_CONTACTS_KEY });
+    } catch (error) {
+      this.logger.warn({ err: error }, 'whatsapp contacts not queued; the schedule will run them');
+    }
+  }
+
   async #change(
     actor: Manager,
     key: SettingKey,
@@ -108,6 +124,7 @@ export class SettingsAdmin {
     if (changed) {
       this.settings.invalidate();
       this.logger.info({ actorId: actor.id, key, action }, 'setting changed');
+      if (key === 'whatsapp.allowedNumbers') await this.#resolveContacts();
     }
     return { setting: toSettingView(key, await this.store.findDetailed(key)), changed };
   }

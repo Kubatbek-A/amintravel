@@ -4,27 +4,48 @@ import { APP_CONFIG } from '../config/config.module.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
 import { FILE_STORAGE, type FileStorage } from '../files/file-storage.js';
 import { LocalFileStorage } from '../files/local-file-storage.js';
+import { QueueService } from '../queue/queue.module.js';
 import { ChannelEventProcessor } from './channel-event-processor.js';
 import { CHANNEL_GATEWAYS, type ChannelGateway } from './channel-gateway.js';
 import { MediaFetcher } from './media-fetcher.js';
 import { MessageSender, PACE_OF_SENDING } from './message-sender.js';
 import { OutgoingMessages } from './outgoing-messages.js';
 import { SEND_PACE } from './send-pace.js';
+import type { WahaClient } from './whatsapp/waha-client.js';
+import { WahaEventReader } from './whatsapp/waha-events.js';
+import { WahaGateway } from './whatsapp/waha-gateway.js';
+import { WAHA_CLIENT, wahaClientProvider } from './whatsapp/waha.providers.js';
+import { WhatsAppContacts } from './whatsapp/whatsapp-contacts.js';
+import { WhatsAppContactsSync } from './whatsapp/whatsapp-contacts-sync.js';
 
 /**
- * The channels in the worker: the jobs `webhook.process`, `media.fetch` and `message.send`, and
- * OutgoingMessages for the replies of the AI (stage 4). `gateways` — the channels' gateways: none
- * yet; WhatsApp's (WAHA) comes in part 3, and the integration tests pass their own channel. The
- * file storage is the directory of `MEDIA_DIR`, or none.
+ * The channels in the worker: the jobs `webhook.process`, `media.fetch`, `message.send` and
+ * `whatsapp.contacts`, and OutgoingMessages for the replies of the AI (stage 4). The gateways are
+ * WhatsApp's through WAHA when WAHA is configured (WAHA_URL, WAHA_API_KEY), none otherwise;
+ * `gateways` replaces them (the integration tests pass their own channel). The file storage is the
+ * directory of `MEDIA_DIR`, or none.
  */
 @Module({})
 export class ChannelsWorkerModule {
-  static forRoot(gateways: readonly ChannelGateway[] = []): DynamicModule {
+  static forRoot(gateways?: readonly ChannelGateway[]): DynamicModule {
     return {
       module: ChannelsWorkerModule,
       imports: [ConversationsModule],
       providers: [
-        { provide: CHANNEL_GATEWAYS, useValue: gateways },
+        wahaClientProvider,
+        WhatsAppContacts,
+        WahaEventReader,
+        {
+          provide: CHANNEL_GATEWAYS,
+          inject: [WAHA_CLIENT, WahaEventReader, WhatsAppContacts, QueueService],
+          useFactory: (
+            client: WahaClient | null,
+            events: WahaEventReader,
+            contacts: WhatsAppContacts,
+            queue: QueueService,
+          ): readonly ChannelGateway[] =>
+            gateways ?? (client === null ? [] : [new WahaGateway(client, events, contacts, queue)]),
+        },
         {
           provide: FILE_STORAGE,
           inject: [APP_CONFIG],
@@ -36,8 +57,15 @@ export class ChannelsWorkerModule {
         MediaFetcher,
         MessageSender,
         OutgoingMessages,
+        WhatsAppContactsSync,
       ],
-      exports: [ChannelEventProcessor, MediaFetcher, MessageSender, OutgoingMessages],
+      exports: [
+        ChannelEventProcessor,
+        MediaFetcher,
+        MessageSender,
+        OutgoingMessages,
+        WhatsAppContactsSync,
+      ],
     };
   }
 }
