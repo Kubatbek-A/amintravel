@@ -25,14 +25,19 @@
 #      switches back to the previous image and files;
 #   8. records the images (and the Caddyfile's hash) in .env, recreates Caddy when its
 #      configuration changed, removes old images (the new and the previous one stay, for a manual
-#      rollback).
+#      rollback);
+#   9. once WAHA's keys are in .env (WAHA_API_KEY, WAHA_WEBHOOK_HMAC_KEY, WAHA_DB_PASSWORD): the
+#      PostgreSQL role `waha` (step 4, before the backup) and the `waha` service (profile
+#      `whatsapp`) — started or recreated when its configuration changed; a WAHA that does not
+#      start does not undo the release (code 4).
 #
 # Migrations only ever add (README, «Сервер и деплой»): the previous release keeps working on the
 # new schema, so a refused or rolled-back release needs no database rollback.
 #
 # Exit code 0: the new release serves; 75: another deploy is running; 3: the new release serves
-# but Caddy did not start with the new configuration (see deploy.log); anything else: the previous
-# release still serves with its own files (or, on the very first deploy, nothing was started).
+# but Caddy did not start with the new configuration (see deploy.log); 4: the new release serves but
+# WAHA did not start; anything else: the previous release still serves with its own files (or, on
+# the very first deploy, nothing was started).
 set -euo pipefail
 cd "$(dirname "$0")"
 # The workflow runs the uploaded script from incoming/; the application directory is its parent.
@@ -83,6 +88,14 @@ export CADDY_IMAGE
 
 compose() { APP_IMAGE=$1 docker compose -p "$PROJECT" --env-file .env "${@:2}"; }
 
+# WhatsApp (WAHA) runs once its three values are in .env, and then all three must be: WAHA without
+# its database role would not keep the linked number, web without the webhook key refuses every
+# webhook. The role's password goes into a connection URL: letters and digits only.
+WHATSAPP=0
+if [ -n "${WAHA_API_KEY:-}${WAHA_WEBHOOK_HMAC_KEY:-}${WAHA_DB_PASSWORD:-}" ]; then
+  WHATSAPP=1
+fi
+
 candidate_env=$(mktemp)
 chmod 600 "$candidate_env"
 remove_candidates() {
@@ -127,6 +140,12 @@ refuse() {
   restore_files
   exit 1
 }
+if [ "$WHATSAPP" = 1 ]; then
+  [ -n "${WAHA_API_KEY:-}" ] && [ -n "${WAHA_WEBHOOK_HMAC_KEY:-}" ] && [ -n "${WAHA_DB_PASSWORD:-}" ] ||
+    refuse "WAHA_API_KEY, WAHA_WEBHOOK_HMAC_KEY and WAHA_DB_PASSWORD go together in .env"
+  [[ $WAHA_DB_PASSWORD =~ ^[A-Za-z0-9]{24,}$ ]] ||
+    refuse "WAHA_DB_PASSWORD must be at least 24 letters and digits"
+fi
 
 # --- images -------------------------------------------------------------------------------------
 pull_if_missing() {
@@ -160,6 +179,19 @@ export CADDY_CONFIG_SHA
 log "starting the database"
 # Never recreated by a deploy: a change to the db service is applied by hand (README).
 compose "$NEW_IMAGE" up -d --no-recreate --wait db
+
+if [ "$WHATSAPP" = 1 ]; then
+  # WAHA keeps its session in databases it creates itself (one per session): a role of its own that
+  # may create databases, not a superuser, with a limit of connections. The password comes from .env
+  # through psql's standard input, never on a command line.
+  log "ensuring the database role of WAHA"
+  printf '\\set pw %s\n%s\n' "$WAHA_DB_PASSWORD" "
+SELECT format('CREATE ROLE waha LOGIN CREATEDB NOSUPERUSER CONNECTION LIMIT 40 PASSWORD %L', :'pw')
+  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'waha') \\gexec
+SELECT format('ALTER ROLE waha LOGIN CREATEDB NOSUPERUSER CONNECTION LIMIT 40 PASSWORD %L', :'pw') \\gexec" |
+    compose "$NEW_IMAGE" exec -T db psql -q -U amin -d amin -v ON_ERROR_STOP=1 >/dev/null ||
+    refuse "the database role of WAHA could not be ensured"
+fi
 
 if [ -n "$PREVIOUS_IMAGE" ]; then
   mkdir -p backups
@@ -199,9 +231,14 @@ remove_candidates
 # The supplier variables are passed by name only (`-e NAME`): docker takes each value from this
 # script's environment (.env above) and leaves out one that is not set, so no token is written to a
 # file or shown on a command line.
+# WAHA's variables as compose.yaml gives them (x-channel-env), the keys by name only like the
+# suppliers' ones.
+WAHA_URL=${WAHA_API_KEY:+http://waha:3000}
+export WAHA_URL
 candidate_runtime=(--network "$NETWORK" --env-file "$candidate_env" --read-only --tmpfs /tmp
   --cap-drop ALL --security-opt no-new-privileges:true -e LOG_LEVEL="${LOG_LEVEL:-info}"
   -e SUPPLIER_1_BASE_URL -e SUPPLIER_1_API_TOKEN -e SUPPLIER_2_BASE_URL -e SUPPLIER_2_API_TOKEN
+  -e WAHA_URL -e WAHA_API_KEY -e WAHA_WEBHOOK_HMAC_KEY -e MEDIA_DIR=/var/lib/amin/media
   -e AMIN_RELEASE_CHECK=1)
 docker run -d --name "${PROJECT}-candidate-web" "${candidate_runtime[@]}" "$NEW_IMAGE" >/dev/null
 docker run -d --name "${PROJECT}-candidate-worker" "${candidate_runtime[@]}" \
@@ -261,6 +298,16 @@ accepted=1
 if ! compose "$NEW_IMAGE" up -d --no-deps --wait caddy; then
   log "the new release serves, but Caddy did not start with the new configuration: see above"
   exit 3
+fi
+
+if [ "$WHATSAPP" = 1 ]; then
+  # Recreated only when its image or configuration changed: the linked number stays linked (its
+  # session is in PostgreSQL and starts again on its own).
+  log "starting WAHA"
+  if ! COMPOSE_PROFILES=whatsapp compose "$NEW_IMAGE" up -d --no-deps waha; then
+    log "the new release serves, but WAHA did not start: see docker compose logs waha"
+    exit 4
+  fi
 fi
 
 repository=${NEW_IMAGE%:*}

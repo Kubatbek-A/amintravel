@@ -30,6 +30,14 @@
 		}
 	}
 
+	# The webhooks of the channels come from WAHA over the internal network (http://web:3000):
+	# from the internet the route does not exist, so no signed delivery can be played back to it.
+	@webhooks path /api/webhooks /api/webhooks/*
+	handle @webhooks {
+		header Content-Type application/json
+		respond `{"statusCode":404,"code":"NOT_FOUND","message":"Not found"}` 404
+	}
+
 	reverse_proxy web:3000 {
 		# The request id is ours, never the client's: the backend logs it and returns it.
 		header_up X-Request-Id {http.request.uuid}

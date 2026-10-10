@@ -1,5 +1,6 @@
 # Production stack on the server (/opt/amin): Caddy in front, web and worker from the application
-# image, migrations as a one-off step before them, PostgreSQL with its data in a volume.
+# image, migrations as a one-off step before them, PostgreSQL with its data in a volume, and WAHA
+# (WhatsApp) once its keys are set.
 # Values come from /opt/amin/.env (see deploy/env.example); `deploy.sh` sets APP_IMAGE.
 name: amin
 
@@ -14,6 +15,15 @@ x-supplier-env: &supplier-env
   SUPPLIER_1_API_TOKEN: ${SUPPLIER_1_API_TOKEN:-}
   SUPPLIER_2_BASE_URL: ${SUPPLIER_2_BASE_URL:-}
   SUPPLIER_2_API_TOKEN: ${SUPPLIER_2_API_TOKEN:-}
+
+# WhatsApp through WAHA (stage 3): web (webhooks, the «Каналы» section) and worker (sending, files)
+# both reach WAHA over the internal network. WAHA_URL is set only together with WAHA_API_KEY, so a
+# server without WAHA's keys runs without WhatsApp. MEDIA_DIR is the volume `media`.
+x-channel-env: &channel-env
+  WAHA_URL: ${WAHA_API_KEY:+http://waha:3000}
+  WAHA_API_KEY: ${WAHA_API_KEY:-}
+  WAHA_WEBHOOK_HMAC_KEY: ${WAHA_WEBHOOK_HMAC_KEY:-}
+  MEDIA_DIR: /var/lib/amin/media
 
 # deploy.sh starts the release check under these same settings (candidate_runtime): keep the two in step.
 x-app: &app
@@ -66,7 +76,9 @@ services:
   web:
     <<: *app
     environment:
-      <<: [*app-env, *supplier-env]
+      <<: [*app-env, *supplier-env, *channel-env]
+    volumes:
+      - media:/var/lib/amin/media
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -89,8 +101,10 @@ services:
     <<: *app
     command: ['node', 'dist/worker.js']
     environment:
-      <<: [*app-env, *supplier-env]
+      <<: [*app-env, *supplier-env, *channel-env]
       WORKER_HEARTBEAT_FILE: /tmp/amin-worker-alive
+    volumes:
+      - media:/var/lib/amin/media
     healthcheck:
       # Alive = the heartbeat file was rewritten within the last minute (every 15 s by default).
       test:
@@ -107,6 +121,63 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+
+  # WhatsApp's gateway (stage 3), started by deploy.sh once its keys are in .env (profile
+  # `whatsapp`). GOWS engine, the amd64 image of 2026.9.2 by its digest (the server runs the amd64
+  # application image); updated by hand, first on the test number. No published port: web and
+  # worker call it at http://waha:3000, and it delivers its webhooks to http://web:3000. The session
+  # (the keys of the linked device) is kept in PostgreSQL, in databases of the role `waha` of its
+  # own (deploy.sh creates it), never in the backups of deploy.sh (they copy the database `amin`).
+  waha:
+    image: devlikeapro/waha:gows-2026.9.2@sha256:1ae3c6a994ee97e5039bf41103193d7bf9175f1a31db73ba89bdeed6277901bc
+    profiles: [whatsapp]
+    restart: unless-stopped
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WAHA_API_KEY: ${WAHA_API_KEY:-}
+      WHATSAPP_SESSIONS_POSTGRESQL_URL: postgres://waha:${WAHA_DB_PASSWORD:-}@db:5432/postgres?sslmode=disable
+      # The session starts again after the container restarts (spec, section 8).
+      # Both names, until part 4 confirms which one 2026.9.2 reads.
+      WHATSAPP_RESTART_ALL_SESSIONS: 'True'
+      WAHA_RESTART_ALL_SESSIONS: 'True'
+      # The address of its files (media.url) is the internal one; the gateway fetches nothing else.
+      WAHA_BASE_URL: http://waha:3000
+      # Files are downloaded only when the platform asks for one of a listed chat (media.fetch),
+      # never for every chat of the owner's account; a downloaded file lives 3 minutes in /tmp.
+      WAHA_EVENTS_DOWNLOAD_MEDIA: 'false'
+      WHATSAPP_FILES_LIFETIME: '180'
+      # The history GOWS copies when the number is linked: what `preexisting` needs (a month, one
+      # message per chat), not the owner's years of personal chats.
+      WAHA_GOWS_DEVICE_REQUIRE_FULL_SYNC: 'false'
+      WAHA_GOWS_DEVICE_HISTORY_SYNC_FULL_SYNC_DAYS_LIMIT: '30'
+      WAHA_GOWS_DEVICE_HISTORY_SYNC_RECENT_SYNC_DAYS_LIMIT: '30'
+      # One message per chat is all `preexisting` reads (limit=1): no more personal history is copied.
+      WAHA_GOWS_DEVICE_HISTORY_SYNC_INITIAL_SYNC_MAX_MESSAGES_PER_CHAT: '1'
+      WAHA_GOWS_DEVICE_HISTORY_SYNC_FULL_SYNC_SIZE_MB_LIMIT: '64'
+      WAHA_GOWS_DEVICE_HISTORY_SYNC_STORAGE_QUOTA_MB: '256'
+      # A QR code in the log would let anyone who reads it link a device; the phone keeps its
+      # notifications while the session is not "online" all the time.
+      WAHA_PRINT_QR: 'False'
+      WAHA_PRESENCE_AUTO_ONLINE: 'False'
+      # Warnings only: WAHA's own lines may name chats.
+      WAHA_LOG_LEVEL: warn
+      WAHA_LOG_FORMAT: JSON
+      # Nothing but the API: no dashboard, no Swagger.
+      WAHA_DASHBOARD_ENABLED: 'false'
+      WHATSAPP_SWAGGER_ENABLED: 'false'
+      TZ: Asia/Bishkek
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    # 250–390 MiB idle without a number (docs/discovery/07, section 4); measured with the number in
+    # part 4 and set then.
+    mem_limit: 1g
+    stop_grace_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+    logging: *logging
 
   caddy:
     image: ${CADDY_IMAGE:?CADDY_IMAGE is not set}
@@ -132,5 +203,7 @@ services:
 
 volumes:
   db:
+  # The files of messages (media.fetch), until the S3 storage replaces it.
+  media:
   caddy-data:
   caddy-config:

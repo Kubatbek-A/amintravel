@@ -31,6 +31,8 @@ WORKDIR /app/api
 # Owned by root: the process (user node) can read the code but not change it.
 COPY --from=build /out ./
 COPY --from=build /src/apps/admin/dist /app/admin
+# The files of messages (MEDIA_DIR): a volume is mounted here; owned by node, so a new volume is too.
+RUN mkdir -p /var/lib/amin/media && chown node:node /var/lib/amin/media
 USER node
 EXPOSE 3000
 # web; the other roles override the command: node dist/worker.js | dist/migrate.js | dist/create-admin.js | dist/supplier-probe.js
