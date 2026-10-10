@@ -43,6 +43,9 @@ const WAIT_TOLERANCE_MS = 1_000;
 export const UNKNOWN_OUTCOME =
   'an attempt to send it ended without an answer; it is not sent again';
 
+/** Why a message the channel's library failed to send (not a refusal it explains) is stored as failed. */
+export const CHANNEL_NOT_TAKEN = 'the channel did not take the message';
+
 /** Why a message to a contact taken off the allow-list is not sent (stored, shown). */
 export const NOT_LISTED = 'the contact is not on the allow-list';
 
@@ -192,9 +195,7 @@ export class MessageSender {
       if (lasting || lastAttempt) {
         await this.#fail(
           messageId,
-          error instanceof ChannelSendError
-            ? error.message
-            : 'the channel did not take the message',
+          error instanceof ChannelSendError ? error.message : CHANNEL_NOT_TAKEN,
         );
       } else {
         // The channel did not take it: the next attempt may send it at once.

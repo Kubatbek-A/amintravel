@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, gt, inArray, max, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, like, max, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
@@ -15,7 +15,8 @@ import { QueueService } from '../../queue/queue.module.js';
 import { CHANNEL_JOB_KEY, channelReconcileQueue } from '../../queue/queues.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import { ChannelWatch, isRestricted } from '../channel-watch.js';
-import { NOT_LISTED } from '../message-sender.js';
+import { CHANNEL_NOT_TAKEN, UNKNOWN_OUTCOME } from '../message-sender.js';
+import { WAHA_NO_ANSWER, WAHA_NOT_TAKEN } from './waha-gateway.js';
 import type { WahaClient } from './waha-client.js';
 import { WAHA_CLIENT } from './waha.providers.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
@@ -30,8 +31,6 @@ export const STARTING_TOO_LONG_MS = 3 * 60_000;
 export const SEND_FAILURES_WINDOW_MS = 60 * 60_000;
 /** Restarts in a row without the session working again, after which only a person restarts it. */
 export const RESTARTS_MAX = 3;
-/** What the channel says of a message WhatsApp did not deliver; no restart mends it. */
-const NOT_DELIVERED = 'WhatsApp did not deliver the message';
 
 /** The states of a session that waits for a person to pair the number again. */
 const UNPAIRED: readonly ChannelSessionState[] = [
@@ -39,6 +38,12 @@ const UNPAIRED: readonly ChannelSessionState[] = [
   'PASSKEY_REQUIRED',
   'PASSKEY_CONFIRMATION_REQUIRED',
 ];
+
+/** The later of two ends; an unknown end (null) yields to a known one. */
+function laterOf(a: Date | null, b: Date | null): Date | null {
+  if (a === null || b === null) return a ?? b;
+  return a.getTime() >= b.getTime() ? a : b;
+}
 
 /** A restriction of WhatsApp and its end, as WAHA reports them; null — none. */
 interface Limits {
@@ -100,9 +105,16 @@ export class WhatsAppWatchdog {
     };
     if (session === 'WORKING') {
       const read = await this.#limits(client, signal);
-      // "None" from WAHA does not lift a restriction before its recorded end (a send's 463/475).
+      // "None" from WAHA does not lift a restriction before its recorded end (a send's 463/475),
+      // and a reading never shortens an end still ahead (record() holds the same against a send
+      // that landed meanwhile).
       const ahead = limits.until !== null && limits.until.getTime() > now.getTime();
-      if (read !== undefined && (read.restriction !== null || !ahead)) limits = read;
+      if (read !== undefined && (read.restriction !== null || !ahead)) {
+        limits =
+          ahead && read.restriction !== null
+            ? { restriction: read.restriction, until: laterOf(read.until, limits.until) }
+            : read;
+      }
     }
     if (limits.until !== null && limits.until.getTime() <= now.getTime()) {
       limits = { restriction: null, until: null };
@@ -132,6 +144,9 @@ export class WhatsAppWatchdog {
         restriction: limits.restriction,
         restrictedUntil: limits.until,
         ...(restart ? { restart } : {}),
+        ...(session === 'WORKING' && restart === undefined && (await this.#recovered(before))
+          ? { recovered: true }
+          : {}),
       },
       now,
     );
@@ -209,7 +224,8 @@ export class WhatsAppWatchdog {
 
   /**
    * Failures of the channel since `since` and since the last message it took: what the channel
-   * refused, or did not answer. A contact taken off the allow-list is no failure of the channel.
+   * did not take, or did not answer. A lasting refusal of one chat (4xx) or a contact taken off the
+   * allow-list is no failure of the channel.
    */
   async #sendFailures(since: Date): Promise<number> {
     const outgoing = and(eq(messages.direction, 'out'), eq(messages.channel, 'whatsapp'));
@@ -225,13 +241,46 @@ export class WhatsAppWatchdog {
         and(
           outgoing,
           eq(messages.status, 'failed'),
-          sql`${messages.error} is distinct from ${NOT_LISTED}`,
-          // A message WhatsApp did not deliver (ack −1) or a lasting refusal of one chat is no fault a restart mends.
-          sql`${messages.error} is distinct from ${NOT_DELIVERED}`,
+          // Only what a restart may mend: WAHA did not answer or take it, or the attempt's outcome
+          // is unknown. Not a lasting refusal of one chat (4xx), a contact off the allow-list, or a
+          // message WhatsApp did not deliver (ack −1).
+          or(
+            isNull(messages.error),
+            inArray(messages.error, [WAHA_NO_ANSWER, UNKNOWN_OUTCOME, CHANNEL_NOT_TAKEN]),
+            like(messages.error, `${WAHA_NOT_TAKEN}%`),
+          ),
           gt(messages.occurredAt, from),
         ),
       );
     return row?.count ?? 0;
+  }
+
+  /**
+   * A session restarted for send failures or silence has done what the restart was for since:
+   * the channel took a message (send failures), or an event of a listed chat came (silence).
+   */
+  async #recovered(before: ChannelWatchRow | undefined): Promise<boolean> {
+    const at = before?.restartedAt;
+    if (before === undefined || at == null) return false;
+    if (before.restartReason === 'send_failures') {
+      const [row] = await this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.direction, 'out'),
+            eq(messages.channel, 'whatsapp'),
+            inArray(messages.status, ['sent', 'delivered', 'read']),
+            gt(messages.occurredAt, at),
+          ),
+        );
+      return (row?.count ?? 0) > 0;
+    }
+    if (before.restartReason === 'silence') {
+      const last = await this.#lastEventAt();
+      return last !== undefined && last.getTime() > at.getTime();
+    }
+    return false;
   }
 
   /** When the latest event of a listed chat came in. */

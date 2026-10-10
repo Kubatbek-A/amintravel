@@ -202,7 +202,7 @@ describe('the watchdog of WhatsApp (channel.watchdog)', () => {
       expect(await watched()).toMatchObject({ restriction: 'timelock', restrictedUntil: until });
 
       await watchdog(fakeWaha({ capping: { active: true, until: null } }).client).run();
-      expect(await watched()).toMatchObject({ restriction: 'capping', restrictedUntil: null });
+      expect(await watched()).toMatchObject({ restriction: 'capping', restrictedUntil: until });
       expect(lines.filter((line) => line.message === 'whatsapp restriction changed')).toHaveLength(
         2,
       );
@@ -323,6 +323,63 @@ describe('the watchdog of WhatsApp (channel.watchdog)', () => {
       expect(waha.asked).not.toContain('restart');
     });
 
+    it('counts no lasting refusal of one chat: three rejected replies restart nothing', async () => {
+      await contacts.markConnected(new Date(Date.now() - 60 * MINUTE));
+      for (let i = 0; i < 3; i += 1) {
+        await outgoing('failed', 1, { error: 'WAHA refused the message: HTTP 400' });
+      }
+      const waha = fakeWaha({});
+
+      await watchdog(waha.client).run();
+
+      expect(waha.asked).not.toContain('restart');
+    });
+
+    it('stops restarting for send failures at the ceiling, though the session works', async () => {
+      await contacts.markConnected(new Date(Date.now() - 600 * MINUTE));
+      const base = Date.now();
+      for (let n = 0; n < RESTARTS_MAX + 1; n += 1) {
+        const at = new Date(base + (n + 1) * (RESTART_INTERVAL_MS + MINUTE));
+        for (let i = 0; i < 3; i += 1) {
+          await outgoing('failed', 0, { occurredAt: new Date(at.getTime() - 1_000) });
+        }
+        const waha = fakeWaha({});
+        await watchdog(waha.client).run(at);
+        expect(waha.asked.includes('restart')).toBe(n < RESTARTS_MAX);
+      }
+      expect(await watched()).toMatchObject({ session: 'WORKING', restartsInRow: RESTARTS_MAX });
+    });
+
+    it('clears the count of a send-failures restart once a message was taken after it', async () => {
+      await contacts.markConnected(new Date(Date.now() - 600 * MINUTE));
+      for (let i = 0; i < 3; i += 1) await outgoing('failed', 1);
+      await watchdog(fakeWaha({}).client).run();
+      expect(await watched()).toMatchObject({ restartsInRow: 1 });
+      await outgoing('sent', 0);
+
+      await watchdog(fakeWaha({}).client).run(new Date(Date.now() + MINUTE));
+
+      expect(await watched()).toMatchObject({ restartsInRow: 0 });
+    });
+
+    it('stops restarting for silence at the ceiling, though the session works', async () => {
+      await contacts.markConnected(new Date(Date.now() - 120 * MINUTE));
+      stored = [
+        { key: 'watchdog.silenceMinutes', value: 30 },
+        { key: 'whatsapp.allowedNumbers', value: ['996700000001'] },
+      ];
+      const later = Date.now() + 100 * 24 * 60 * MINUTE;
+      for (let n = 0; n < RESTARTS_MAX + 1; n += 1) {
+        const waha = fakeWaha({});
+        await watchdog(waha.client).run(new Date(later + n * 31 * MINUTE));
+        expect(waha.asked.includes('restart')).toBe(n < RESTARTS_MAX);
+      }
+      expect(await watched()).toMatchObject({
+        restartReason: 'silence',
+        restartsInRow: RESTARTS_MAX,
+      });
+    });
+
     it('a session quiet longer than the setting allows, and never by default', async () => {
       await contacts.markConnected(new Date(Date.now() - 120 * MINUTE));
       // Events of other files may be stored: a run in the future is past all of them.
@@ -417,6 +474,27 @@ describe('the watchdog of WhatsApp (channel.watchdog)', () => {
         sql`SELECT id FROM pgboss.job WHERE name = 'message.send' AND data->>'messageId' = ${held}`,
       );
       expect(jobs.rows).toHaveLength(0);
+    });
+
+    it('does not shorten a restriction a send recorded: an earlier end, or none, from WAHA', async () => {
+      await restrictChannel(db, 'whatsapp', 'timelock');
+      const held = await outgoing('queued', 1, { heldAt: new Date() });
+      const sixMinutes = new Date(Date.now() + 6 * MINUTE);
+
+      await watchdog(
+        fakeWaha({ timelock: { active: true, until: new Date(Date.now() + 5 * MINUTE) } }).client,
+      ).run();
+      await watchdog(fakeWaha({ timelock: NONE }).client).run(sixMinutes);
+      let [row] = await db.select().from(messages).where(eq(messages.id, held));
+      expect(row!.heldAt).toBeInstanceOf(Date);
+
+      await watchdog(fakeWaha({ capping: { active: true, until: null } }).client).run(sixMinutes);
+      await watchdog(fakeWaha({}).client).run(new Date(Date.now() + 10 * MINUTE));
+      [row] = await db.select().from(messages).where(eq(messages.id, held));
+      expect(row!.heldAt).toBeInstanceOf(Date);
+      expect((await watched())!.restrictedUntil!.getTime()).toBeGreaterThan(
+        Date.now() + 50 * MINUTE,
+      );
     });
 
     it('keeps holding the messages to new contacts while WhatsApp restricts the number', async () => {

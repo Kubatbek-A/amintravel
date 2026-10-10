@@ -26,6 +26,11 @@ const StoredMessageSchema = z.looseObject({
   }),
 });
 
+/** What a send stores when WAHA did not answer (a restart may mend it). */
+export const WAHA_NO_ANSWER = 'WAHA did not answer';
+/** The start of what a send stores when WAHA did not take the message (5xx, 408; a restart may mend it). */
+export const WAHA_NOT_TAKEN = 'WAHA did not take the message:';
+
 /**
  * WhatsApp's gateway: WAHA (spec, section 8), the worker's side of the channel. The webhook is
  * WahaIntake; what an event means is WahaEventReader; this sends, and fetches files.
@@ -107,8 +112,10 @@ export class WahaGateway implements ChannelGateway {
       const unknown = !lasting && status !== 429;
       throw new ChannelSendError(
         status === undefined
-          ? 'WAHA did not answer'
-          : `WAHA ${lasting ? 'refused' : 'did not take'} the message: HTTP ${status}`,
+          ? WAHA_NO_ANSWER
+          : lasting
+            ? `WAHA refused the message: HTTP ${status}`
+            : `${WAHA_NOT_TAKEN} HTTP ${status}`,
         !lasting && !unknown,
         unknown,
       );

@@ -26,6 +26,8 @@ export interface WatchedState {
   restrictedUntil: Date | null;
   /** A restart the watchdog made now, and why. */
   restart?: RestartReason;
+  /** The restart made earlier for send failures or silence has done its work (see record). */
+  recovered?: boolean;
 }
 
 /**
@@ -88,7 +90,7 @@ export async function holdOf(
 /**
  * A send ran into a restriction of WhatsApp: it is in force for an hour at least
  * (RESTRICTION_AFTER_SEND), longer when the watchdog reads a later end. A restriction of the same
- * kind keeps the end already known when it is later.
+ * kind or the other keeps the end already known when it is later.
  */
 export async function restrictChannel(
   db: Db,
@@ -112,7 +114,7 @@ export async function restrictChannel(
         target: channelWatch.channel,
         set: {
           restriction,
-          restrictedUntil: sql`greatest(case when ${channelWatch.restriction} = ${restriction} then ${channelWatch.restrictedUntil} end, now() + interval '1 hour')`,
+          restrictedUntil: sql`greatest(case when ${channelWatch.restrictedUntil} > now() then ${channelWatch.restrictedUntil} end, now() + interval '1 hour')`,
         },
       }),
   );
@@ -153,11 +155,27 @@ export class ChannelWatch {
           .for('update');
         // A restriction recorded meanwhile (a send ran into 463/475 while WAHA was asked) whose end
         // is still ahead is not lifted by a reading that says none.
-        const kept =
-          state.restriction === null &&
-          before !== undefined &&
-          isRestricted(before, now) &&
-          before.restrictedUntil !== null;
+        const aheadEnd =
+          before?.restrictedUntil != null && before.restrictedUntil.getTime() > now.getTime()
+            ? before.restrictedUntil
+            : null;
+        const kept = state.restriction === null && aheadEnd !== null && before !== undefined;
+        // A reading never shortens an end still ahead (a send's, or one recorded earlier).
+        const later =
+          state.restrictedUntil !== null &&
+          (aheadEnd === null || state.restrictedUntil.getTime() >= aheadEnd.getTime())
+            ? state.restrictedUntil
+            : aheadEnd;
+        // A session that works again clears the count of restarts in a row, unless the last restart
+        // was for send failures or silence: those are made while it works, and are cleared only by
+        // what they were for (state.recovered) — otherwise RESTARTS_MAX would not bound them.
+        const reset =
+          state.session === 'WORKING' &&
+          state.restart === undefined &&
+          (before?.restartReason === undefined ||
+            before.restartReason === null ||
+            before.restartReason === 'session' ||
+            state.recovered === true);
         const values = {
           session: state.session,
           sessionSince:
@@ -167,14 +185,13 @@ export class ChannelWatch {
             ? before.restrictedUntil
             : state.restriction === null
               ? null
-              : state.restrictedUntil,
+              : later,
           restartedAt: state.restart === undefined ? (before?.restartedAt ?? null) : now,
           restartReason:
             state.restart === undefined ? (before?.restartReason ?? null) : state.restart,
-          restartsInRow:
-            state.session === 'WORKING'
-              ? 0
-              : (before?.restartsInRow ?? 0) + (state.restart === undefined ? 0 : 1),
+          restartsInRow: reset
+            ? 0
+            : (before?.restartsInRow ?? 0) + (state.restart === undefined ? 0 : 1),
           checkedAt: now,
         };
         await tx
@@ -207,7 +224,7 @@ export class ChannelWatch {
       this.db.transaction(async (tx) => {
         const released = await tx
           .update(messages)
-          .set({ heldAt: null })
+          .set({ heldAt: null, typingUntil: null, sendingUntil: null })
           .where(
             and(
               isNotNull(messages.heldAt),

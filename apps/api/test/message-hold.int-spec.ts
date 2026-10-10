@@ -251,6 +251,70 @@ describe('holding messages for the channel', () => {
     });
   });
 
+  it('keeps the later end of a restriction of the other kind a send runs into', async () => {
+    const phone = numberOf();
+    const messageId = await reply(phone, await conversationWith(phone));
+    const until = new Date(Date.now() + 20 * HOUR);
+    await watched({ restriction: 'capping', restrictedUntil: until });
+    await db
+      .update(conversations)
+      .set({ preexisting: true })
+      .where(eq(conversations.id, (await messageOf(messageId)).conversationId));
+    channel.failures.push(new ChannelSendError('restricted', false, false, 'timelock'));
+
+    await sender(phone).send(messageId, false);
+
+    expect(await watch.read('whatsapp')).toMatchObject({ restrictedUntil: until });
+  });
+
+  it('records no reading that would shorten a restriction still ahead', async () => {
+    const until = new Date(Date.now() + HOUR);
+    await watched({ restriction: 'timelock', restrictedUntil: until });
+    const now = new Date();
+
+    await watch.record(
+      'whatsapp',
+      {
+        session: 'WORKING',
+        restriction: 'timelock',
+        restrictedUntil: new Date(Date.now() + 1_000),
+      },
+      now,
+    );
+    expect(await watch.read('whatsapp')).toMatchObject({ restrictedUntil: until });
+
+    await watch.record(
+      'whatsapp',
+      { session: 'WORKING', restriction: 'capping', restrictedUntil: null },
+      now,
+    );
+    expect(await watch.read('whatsapp')).toMatchObject({ restrictedUntil: until });
+
+    await watch.record(
+      'whatsapp',
+      { session: 'WORKING', restriction: null, restrictedUntil: null },
+      now,
+    );
+    expect(await watch.read('whatsapp')).toMatchObject({
+      restriction: 'capping',
+      restrictedUntil: until,
+    });
+  });
+
+  it('gives a released message back its pace: the typing mark is cleared', async () => {
+    const phone = numberOf();
+    const messageId = await reply(phone, await conversationWith(phone));
+    await db
+      .update(messages)
+      .set({ heldAt: new Date(), typingUntil: new Date(Date.now() - 1_000) })
+      .where(eq(messages.id, messageId));
+    await watched({ session: 'WORKING' });
+
+    await watch.releaseHeld('whatsapp', false);
+
+    expect(await messageOf(messageId)).toMatchObject({ heldAt: null, typingUntil: null });
+  });
+
   it('records a restriction a send ran into for an hour at least', async () => {
     const phone = numberOf();
     const messageId = await reply(phone, await conversationWith(phone));

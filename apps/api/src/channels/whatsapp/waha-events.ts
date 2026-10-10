@@ -21,6 +21,9 @@ import { WhatsAppContacts } from './whatsapp-contacts.js';
  * form this gateway does not read (ChannelEventShapeError: «Ошибки», by our id of the event).
  */
 
+/** What a message WhatsApp did not deliver (ack −1) stores; no restart mends it. */
+export const NOT_DELIVERED = 'WhatsApp did not deliver the message';
+
 const ChatIdSchema = z.string().min(1).max(200);
 const MessageIdSchema = z.string().min(1).max(300);
 /** Seconds since 1970, as WAHA dates a message. */
@@ -173,7 +176,7 @@ export class WahaEventReader {
             kind: 'status',
             ref: this.#ref(event, ack.id),
             status,
-            ...(status === 'failed' ? { error: 'WhatsApp did not deliver the message' } : {}),
+            ...(status === 'failed' ? { error: NOT_DELIVERED } : {}),
           },
         ];
       }
