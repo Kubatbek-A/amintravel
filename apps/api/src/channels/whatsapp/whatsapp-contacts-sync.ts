@@ -7,6 +7,8 @@ import { WhatsAppContacts } from './whatsapp-contacts.js';
 
 /** The longest one run asks WAHA for: within the worker's 20 s to stop. */
 export const CONTACTS_SYNC_TIMEOUT_MS = 15_000;
+/** What the WAHA calls of one listed number may take: a slow number does not eat the others' time. */
+export const CONTACTS_SYNC_NUMBER_TIMEOUT_MS = 8_000;
 
 /**
  * `whatsapp.contacts` (stage 3, part 3): learns from WAHA what the listed numbers need, and only
@@ -21,7 +23,7 @@ export const CONTACTS_SYNC_TIMEOUT_MS = 15_000;
  *
  * Numbers taken off the list are forgotten first, whatever WAHA says. Nothing is asked while
  * WAHA is not configured or the session does not work (the next run, or the session's working
- * again, tries). The log names counts only.
+ * again, tries). The log names counts only. One failing WAHA call fails that number only.
  */
 @Injectable()
 export class WhatsAppContactsSync {
@@ -57,18 +59,34 @@ export class WhatsAppContactsSync {
     const connectedAt = await this.contacts.connectedAt();
     const known = new Map((await this.contacts.all()).map((row) => [row.number, row]));
     let lids = 0;
+    let failed = 0;
     for (const number of numbers) {
-      const lid = await this.client.lidOf(number, signal);
-      let preexisting = known.get(number)?.preexisting ?? null;
-      if (preexisting === null && connectedAt !== undefined) {
-        // GOWS may keep a 1:1 chat under the LID: both names of the chat are asked.
-        preexisting = await this.client.hasMessageBefore(`${number}@c.us`, connectedAt, signal);
-        if (!preexisting && lid !== null) {
-          preexisting = await this.client.hasMessageBefore(`${lid}@lid`, connectedAt, signal);
+      try {
+        const own = AbortSignal.timeout(CONTACTS_SYNC_NUMBER_TIMEOUT_MS);
+        const lid = await this.client.lidOf(number, own);
+        let preexisting = known.get(number)?.preexisting ?? null;
+        if (preexisting === null && connectedAt !== undefined) {
+          // GOWS may keep a 1:1 chat under the LID: both names of the chat are asked. A chat WAHA
+          // does not know has no history (the client answers false for a 404).
+          preexisting = await this.client.hasMessageBefore(`${number}@c.us`, connectedAt, own);
+          if (!preexisting && lid !== null) {
+            preexisting = await this.client.hasMessageBefore(`${lid}@lid`, connectedAt, own);
+          }
         }
+        await this.contacts.save({ number, lid, preexisting });
+        if (lid !== null) lids += 1;
+      } catch {
+        // The number is never logged, nor the error (it may carry the address asked): the next
+        // number goes on, and the run fails at the end so the job is tried again.
+        failed += 1;
       }
-      await this.contacts.save({ number, lid, preexisting });
-      if (lid !== null) lids += 1;
+    }
+    if (failed > 0) {
+      this.logger.warn(
+        { numbers: numbers.length, lids, removed, failed },
+        'whatsapp contacts partly resolved',
+      );
+      throw new Error(`whatsapp contacts: ${failed} of ${numbers.length} numbers failed`);
     }
     this.logger.info({ numbers: numbers.length, lids, removed }, 'whatsapp contacts resolved');
   }

@@ -144,11 +144,13 @@ describe('the WAHA client', () => {
   });
 
   it('asks for one message of a chat before a moment, reading none of it', async () => {
-    const answers = [json([{ id: 'false_x', body: 'старое' }]), json([])];
+    const answers = [json([{ id: 'false_x', body: 'старое' }]), json([]), json({}, 404)];
     const { client, seen } = fakeWaha(() => answers.shift()!);
     const before = new Date('2026-10-10T08:00:00.000Z');
 
     expect(await client.hasMessageBefore(`${NUMBER}@c.us`, before, signal)).toBe(true);
+    expect(await client.hasMessageBefore(`${NUMBER}@c.us`, before, signal)).toBe(false);
+    // A chat WAHA does not know: no history.
     expect(await client.hasMessageBefore(`${NUMBER}@c.us`, before, signal)).toBe(false);
     const url = new URL(seen[0]!.url);
     expect(url.pathname).toBe(`/api/default/chats/${NUMBER}%40c.us/messages`);

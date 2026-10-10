@@ -23,6 +23,7 @@ function fakeWaha(options: {
   status?: WahaSessionStatus | null;
   lids?: Map<string, string>;
   history?: Set<string>;
+  failing?: Set<string>;
 }) {
   const asked: string[] = [];
   const client = {
@@ -33,6 +34,7 @@ function fakeWaha(options: {
     },
     lidOf: (number: string) => {
       asked.push(`lid ${number}`);
+      if (options.failing?.has(number)) return Promise.reject(new Error(`boom ${number}`));
       return Promise.resolve(options.lids?.get(number) ?? null);
     },
     hasMessageBefore: (chatId: string) => {
@@ -52,6 +54,7 @@ describe('learning what the listed numbers need (whatsapp.contacts)', () => {
   const lines: { fields: Record<string, unknown>; message: string }[] = [];
   const logger = {
     info: (fields: Record<string, unknown>, message: string) => lines.push({ fields, message }),
+    warn: (fields: Record<string, unknown>, message: string) => lines.push({ fields, message }),
   } as unknown as PinoLogger;
 
   const listing = (listed: string[]) =>
@@ -187,6 +190,25 @@ describe('learning what the listed numbers need (whatsapp.contacts)', () => {
       expect(lines.at(-1)?.message).toBe(message);
     },
   );
+
+  it('goes on to the next number when one fails, then fails the run so it is tried again', async () => {
+    const [bad, good] = [number(), number()];
+    const lid = lidOf();
+    const waha = fakeWaha({ failing: new Set([bad]), lids: new Map([[good, lid]]) });
+    await contacts.markConnected(new Date('2026-10-10T08:00:00Z'));
+
+    await expect(
+      new WhatsAppContactsSync(waha.client, contacts, listing([bad, good]), logger).run(),
+    ).rejects.toThrow('1 of 2 numbers failed');
+
+    expect(await contacts.contactOf(bad)).toBeUndefined();
+    expect(await contacts.contactOf(good)).toEqual({ lid, preexisting: false });
+    expect(lines.at(-1)).toEqual({
+      message: 'whatsapp contacts partly resolved',
+      fields: { numbers: 2, lids: 1, removed: 0, failed: 1 },
+    });
+    expect(JSON.stringify(lines)).not.toContain(bad);
+  });
 
   it('writes counts only to the log', async () => {
     const listed = number();

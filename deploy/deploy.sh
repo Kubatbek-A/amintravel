@@ -183,9 +183,13 @@ compose "$NEW_IMAGE" up -d --no-recreate --wait db
 if [ "$WHATSAPP" = 1 ]; then
   # WAHA keeps its session in databases it creates itself (one per session): a role of its own that
   # may create databases, not a superuser, with a limit of connections. The password comes from .env
-  # through psql's standard input, never on a command line.
+  # through psql's standard input, never on a command line; an error prints no statement text and the
+  # server does not log it (terse verbosity, log_min_error_statement = panic), so the password stays
+  # out of deploy.log and the database log.
   log "ensuring the database role of WAHA"
   printf '\\set pw %s\n%s\n' "$WAHA_DB_PASSWORD" "
+\\set VERBOSITY terse
+SET log_min_error_statement = panic;
 SELECT format('CREATE ROLE waha LOGIN CREATEDB NOSUPERUSER CONNECTION LIMIT 40 PASSWORD %L', :'pw')
   WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'waha') \\gexec
 SELECT format('ALTER ROLE waha LOGIN CREATEDB NOSUPERUSER CONNECTION LIMIT 40 PASSWORD %L', :'pw') \\gexec" |

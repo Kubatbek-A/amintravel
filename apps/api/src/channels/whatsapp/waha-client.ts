@@ -235,7 +235,7 @@ export class WahaClient {
 
   /**
    * Whether the chat (`<number>@c.us`, or `<lid>@lid`: GOWS stores some 1:1 chats under the LID)
-   * has a message at or before `before` (seconds): the account talked to it before the platform
+   * has a message at or before `before` (seconds; a chat WAHA does not know has none): the account talked to it before the platform
    * was connected. One message is asked for, none of it is read.
    */
   async hasMessageBefore(chatId: string, before: Date, signal: AbortSignal): Promise<boolean> {
@@ -247,8 +247,9 @@ export class WahaClient {
         'filter.timestamp.lte': String(Math.floor(before.getTime() / 1000)),
       },
       signal,
+      notFound: 'null',
     });
-    return answer.length > 0;
+    return (answer?.length ?? 0) > 0;
   }
 
   /**
