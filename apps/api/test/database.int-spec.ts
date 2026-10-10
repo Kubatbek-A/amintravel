@@ -34,6 +34,7 @@ describe('database module', () => {
     expect(tables.rows.map((row) => row.tablename)).toEqual([
       'attachments',
       'channel_events',
+      'channel_watch',
       'conversations',
       'customer_identities',
       'customers',

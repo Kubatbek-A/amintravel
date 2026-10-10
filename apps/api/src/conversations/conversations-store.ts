@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type pg from 'pg';
-import { type Tx, withTransaction } from '../db/client.js';
+import { createDb, type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
 import {
   attachments,
@@ -47,13 +47,19 @@ export interface InboundMessage {
   /** When the customer wrote it, by the channel's clock. */
   occurredAt: Date;
   attachments?: readonly InboundAttachment[];
+  /**
+   * The message came too late for the AI to answer it (older than `whatsapp.maxReplyAgeMinutes`
+   * when it is stored: the reconcile found it after an outage). A conversation the AI answers is
+   * marked for a manager (`attention`); the AI answers none of its messages until a manager acts.
+   */
+  late?: boolean;
 }
 
 /**
  * A message a manager wrote from the phone (WhatsApp: `fromMe` with `source: app`), as the channel
  * read it: it is already sent. The identities name the customer it was written to.
  */
-export type PhoneMessage = Omit<InboundMessage, 'name' | 'preexisting'>;
+export type PhoneMessage = Omit<InboundMessage, 'name' | 'preexisting' | 'late'>;
 
 export type InboundOutcome =
   /** The allow-list does not have the contact: nothing was written. */
@@ -81,17 +87,22 @@ export type InboundOutcome =
  */
 @Injectable()
 export class ConversationsStore {
+  readonly #db: Db;
+
   constructor(
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
     private readonly allowList: ContactAllowList,
-  ) {}
+  ) {
+    this.#db = createDb(pool);
+  }
 
   /**
    * Stores a message a customer wrote: finds or creates the customer by any of the identities (and
    * adds the ones that are new), finds or creates the conversation with them in the channel — in
    * `ai` mode, or `human` for a preexisting contact — and adds the message with its files, once.
    * A new message opens a closed conversation, moves its times forward (never back: events come
-   * in any order) and adds one to its unread count.
+   * in any order) and adds one to its unread count. A late message (`late`) marks a conversation
+   * the AI answers for a manager.
    */
   async recordInbound(message: InboundMessage): Promise<InboundOutcome> {
     return this.#record(message, 'customer');
@@ -101,7 +112,9 @@ export class ConversationsStore {
    * Stores a message a manager wrote from the phone (spec, section 8): already sent, by a manager.
    * The manager answers from now on: the conversation goes to `human` — a conversation the phone
    * starts is a manager's from the outset — and the AI's replies not sent yet are cancelled (spec,
-   * section 11). The customer's unread count and time stay as they are.
+   * section 11). The customer's unread count and time stay as they are. A message older than the
+   * conversation's last change of mode (`mode_changed_at`: a manager gave it back to the AI after
+   * it; the reconcile brings old messages) is stored and changes neither the mode nor the replies.
    */
   async recordFromPhone(message: PhoneMessage): Promise<InboundOutcome> {
     return this.#record(message, 'phone');
@@ -112,6 +125,11 @@ export class ConversationsStore {
     if (!(await this.allowList.admits(message.channel, message.identities))) {
       return { outcome: 'refused' };
     }
+    // A repeat — the channel's retry, the echo of our own message, the reconcile finding what the
+    // webhook brought — is told without a lock: the transaction below locks the identities and the
+    // conversation, which a repeat need not wait for. It stays the fallback for a race.
+    const stored = await this.#stored(message);
+    if (stored !== undefined) return stored;
     return withoutCustomerData('store a message', () =>
       withTransaction(this.pool, async (tx) => {
         const { customerId, otherCustomers } = await this.#customerOf(tx, message);
@@ -173,12 +191,43 @@ export class ConversationsStore {
               unreadCount: sql`${conversations.unreadCount} + 1`,
             })
             .where(eq(conversations.id, conversation));
+          if ('late' in message && message.late === true) {
+            await tx
+              .update(conversations)
+              .set({ attention: 'late_message', attentionAt: sql`now()` })
+              .where(
+                and(
+                  eq(conversations.id, conversation),
+                  eq(conversations.mode, 'ai'),
+                  isNull(conversations.attention),
+                ),
+              );
+          }
         } else {
-          await tx
+          // The manager's decision of this moment, unless the mode changed after it.
+          const handed = await tx
             .update(conversations)
-            .set({ status: 'open', mode: 'human', lastMessageAt: latest })
-            .where(eq(conversations.id, conversation));
-          await cancelQueuedAiReplies(tx, conversation);
+            .set({
+              status: 'open',
+              mode: 'human',
+              modeChangedAt: message.occurredAt,
+              lastMessageAt: latest,
+            })
+            .where(
+              and(
+                eq(conversations.id, conversation),
+                sql`(${conversations.modeChangedAt} is null or ${conversations.modeChangedAt} < ${message.occurredAt})`,
+              ),
+            )
+            .returning({ id: conversations.id });
+          if (handed.length > 0) {
+            await cancelQueuedAiReplies(tx, conversation);
+          } else {
+            await tx
+              .update(conversations)
+              .set({ lastMessageAt: latest })
+              .where(eq(conversations.id, conversation));
+          }
         }
         return {
           outcome: 'created',
@@ -189,6 +238,28 @@ export class ConversationsStore {
         };
       }),
     );
+  }
+
+  /**
+   * The message as stored before, with its conversation and customer; undefined when it is new.
+   * A repeat found here adds no identity and reports no other customer: the first event of the
+   * message did.
+   */
+  async #stored(message: InboundMessage | PhoneMessage): Promise<InboundOutcome | undefined> {
+    const [row] = await withoutCustomerData('find a message', () =>
+      this.#db
+        .select({
+          messageId: messages.id,
+          conversationId: messages.conversationId,
+          customerId: conversations.customerId,
+        })
+        .from(messages)
+        .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+        .where(
+          and(eq(messages.channel, message.channel), eq(messages.externalId, message.externalId)),
+        ),
+    );
+    return row === undefined ? undefined : { outcome: 'duplicate', ...row };
   }
 
   /**

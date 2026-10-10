@@ -254,6 +254,30 @@ describe('the «Каналы» routes', () => {
     ).toEqual([]);
   });
 
+  it('forgets the number all the same when WAHA refuses to unlink it', async () => {
+    await db
+      .insert(whatsappSession)
+      .values({ name: 'default', connectedAt: new Date('2026-10-10T08:00:00Z') });
+    waha.on('POST /api/sessions/default/logout', { status: 422, json: { message: 'no session' } });
+
+    const res = await call('POST', '/logout', admin.cookie);
+
+    expect(res.statusCode).toBe(424);
+    expect(errorOf(res).message).toBe('WAHA could not logout the session: HTTP 422');
+    expect(await db.select().from(whatsappSession)).toEqual([]);
+  });
+
+  it('keeps what it knew of the number when WAHA did not answer the unlinking', async () => {
+    await db
+      .insert(whatsappSession)
+      .values({ name: 'default', connectedAt: new Date('2026-10-10T08:00:00Z') });
+    waha.on('POST /api/sessions/default/logout', { status: 502, json: {} });
+
+    expect((await call('POST', '/logout', admin.cookie)).statusCode).toBe(424);
+
+    expect(await db.select().from(whatsappSession)).toHaveLength(1);
+  });
+
   it('says WAHA did not take an action, by its operation and status only', async () => {
     waha.on('POST /api/sessions/default/restart', { status: 500, json: { url: `${NUMBER}` } });
 

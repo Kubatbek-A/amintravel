@@ -9,6 +9,7 @@ import { attachments, channelEvents } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
 import { mediaFetchQueue } from '../queue/queues.js';
 import { TerminalJobError } from '../queue/terminal-job-error.js';
+import { SettingsService } from '../settings/settings.service.js';
 import {
   CHANNEL_GATEWAYS,
   ChannelCallError,
@@ -18,6 +19,28 @@ import {
 } from './channel-gateway.js';
 
 /**
+ * How long a change of a message that is not stored yet (an edit, a deletion, a receipt or a
+ * reaction that overtook its message: a passing failure holds `message.any` back for 5–40 s) is
+ * retried: its event is younger than this. Older, or on the last attempt, it changes nothing.
+ */
+export const MISSING_RETRY_WINDOW_MS = 2 * 60_000;
+
+/**
+ * A change of a message that is not stored yet, while its event is young: the job is retried (stage
+ * 3, part 2 «Переносы»). Names our id of the event only.
+ */
+export class ChannelEventNotReadyError extends Error {
+  override readonly name = 'ChannelEventNotReadyError';
+
+  constructor(eventId: string) {
+    super(`the message the channel event ${eventId} changes is not stored yet`);
+  }
+}
+
+/** The changes of a stored message that find none while it is still on its way. */
+const CHANGES: readonly ChannelUpdate['kind'][] = ['edit', 'revoke', 'status', 'reaction'];
+
+/**
  * `webhook.process` (spec, section 10): reads one stored channel event into the conversations.
  * The channel's gateway says what the event means; the conversations layer writes it — once, for
  * a contact the allow-list has (its own check, the second line after the intake's). A message with
@@ -25,9 +48,12 @@ import {
  * retry applies it again, which changes nothing that was applied (every write is idempotent).
  *
  * A change of a message that is not stored (an edit or a receipt that overtook its message, or of
- * a message never admitted) changes nothing and is not retried: the outcome is logged. An event of
- * a form the gateway does not read goes to «Ошибки» at once, named by our id. The log names our id
- * of the event, the kind of update and its outcome — nothing of the content.
+ * a message never admitted) is retried while the event is young (MISSING_RETRY_WINDOW_MS), but not
+ * on the last attempt: then it changes nothing and the outcome is logged. A message of the customer
+ * older than `whatsapp.maxReplyAgeMinutes` when it is stored is `late`: the AI does not answer it
+ * (ConversationsStore marks the conversation for a manager). An event of a form the gateway does
+ * not read goes to «Ошибки» at once, named by our id. The log names our id of the event, the kind
+ * of update and its outcome — nothing of the content.
  */
 @Injectable()
 export class ChannelEventProcessor {
@@ -39,18 +65,21 @@ export class ChannelEventProcessor {
     private readonly store: ConversationsStore,
     private readonly changes: MessageChanges,
     private readonly queue: QueueService,
+    private readonly settings: SettingsService,
     @InjectPinoLogger(ChannelEventProcessor.name) private readonly logger: PinoLogger,
   ) {
     this.#gateways = new Map(gateways.map((gateway) => [gateway.channel, gateway]));
   }
 
-  async process(eventId: string): Promise<void> {
+  /** `lastAttempt`: no retry follows, so a change of a message not stored is given up. */
+  async process(eventId: string, lastAttempt = false): Promise<void> {
     const [event] = await this.db
       .select({
         id: channelEvents.id,
         channel: channelEvents.channel,
         event: channelEvents.event,
         payload: channelEvents.payload,
+        receivedAt: channelEvents.receivedAt,
         processedAt: channelEvents.processedAt,
       })
       .from(channelEvents)
@@ -77,9 +106,19 @@ export class ChannelEventProcessor {
       // A failure of the database is retried; its text may repeat what was asked about.
       throw new ChannelCallError('read the event', error);
     }
+    let notYet = false;
     for (const update of updates) {
       const outcome = await this.#apply(event.id, update, gateway);
       this.logger.info({ eventId, update: update.kind, outcome }, 'channel event applied');
+      if (outcome === 'missing' && CHANGES.includes(update.kind)) notYet = true;
+    }
+    if (
+      notYet &&
+      !lastAttempt &&
+      Date.now() - event.receivedAt.getTime() < MISSING_RETRY_WINDOW_MS
+    ) {
+      // Whatever was applied stays: a retry applies it again and changes nothing.
+      throw new ChannelEventNotReadyError(eventId);
     }
     await this.db
       .update(channelEvents)
@@ -93,7 +132,10 @@ export class ChannelEventProcessor {
       case 'from-phone': {
         const result =
           update.kind === 'inbound'
-            ? await this.store.recordInbound(update.message)
+            ? await this.store.recordInbound({
+                ...update.message,
+                ...((await this.#late(update.message.occurredAt)) ? { late: true } : {}),
+              })
             : await this.store.recordFromPhone(update.message);
         if (result.outcome === 'refused') return result.outcome;
         if (result.otherCustomers !== undefined) {
@@ -117,7 +159,16 @@ export class ChannelEventProcessor {
       case 'connected':
         await gateway.connected?.(update.at);
         return 'noted';
+      case 'unpaired':
+        await gateway.unpaired?.(update.at);
+        return 'noted';
     }
+  }
+
+  /** Whether a message of the customer written at `occurredAt` is too old for the AI to answer. */
+  async #late(occurredAt: Date): Promise<boolean> {
+    const minutes = await this.settings.get('whatsapp.maxReplyAgeMinutes');
+    return Date.now() - occurredAt.getTime() > minutes * 60_000;
   }
 
   /**

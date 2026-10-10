@@ -154,7 +154,9 @@ export class MessageChanges {
 
   /**
    * The customer's reaction to the message at `reactedAt` (an emoji; null — taken back). The newest
-   * reaction wins whatever order they come in; the same one again is `unchanged`.
+   * reaction wins whatever order they come in; of two at the same instant (WhatsApp dates them in
+   * seconds) the one applied last — a reaction taken back in the second it was given is not lost.
+   * The same one again is `unchanged`.
    */
   async recordReaction(
     ref: MessageRef,
@@ -171,7 +173,7 @@ export class MessageChanges {
           and(
             eq(messages.channel, ref.channel),
             eq(messages.externalId, ref.externalId),
-            sql`(${messages.reactedAt} is null or ${messages.reactedAt} < ${reactedAt})`,
+            sql`(${messages.reactedAt} is null or ${messages.reactedAt} < ${reactedAt} or (${messages.reactedAt} = ${reactedAt} and ${messages.reaction} is distinct from ${emoji}))`,
           ),
         )
         .returning({ id: messages.id });

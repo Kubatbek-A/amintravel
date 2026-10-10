@@ -7,6 +7,7 @@ import { LocalFileStorage } from '../files/local-file-storage.js';
 import { QueueService } from '../queue/queue.module.js';
 import { ChannelEventProcessor } from './channel-event-processor.js';
 import { CHANNEL_GATEWAYS, type ChannelGateway } from './channel-gateway.js';
+import { ChannelWatch } from './channel-watch.js';
 import { MediaFetcher } from './media-fetcher.js';
 import { MessageSender, PACE_OF_SENDING } from './message-sender.js';
 import { OutgoingMessages } from './outgoing-messages.js';
@@ -17,10 +18,12 @@ import { WahaGateway } from './whatsapp/waha-gateway.js';
 import { WAHA_CLIENT, wahaClientProvider } from './whatsapp/waha.providers.js';
 import { WhatsAppContacts } from './whatsapp/whatsapp-contacts.js';
 import { WhatsAppContactsSync } from './whatsapp/whatsapp-contacts-sync.js';
+import { WhatsAppReconciler } from './whatsapp/whatsapp-reconcile.js';
+import { WhatsAppWatchdog } from './whatsapp/whatsapp-watchdog.js';
 
 /**
- * The channels in the worker: the jobs `webhook.process`, `media.fetch`, `message.send` and
- * `whatsapp.contacts`, and OutgoingMessages for the replies of the AI (stage 4). The gateways are
+ * The channels in the worker: the jobs `webhook.process`, `media.fetch`, `message.send`,
+ * `whatsapp.contacts`, `channel.watchdog` and `channel.reconcile`, and OutgoingMessages for the replies of the AI (stage 4). The gateways are
  * WhatsApp's through WAHA when WAHA is configured (WAHA_URL, WAHA_API_KEY), none otherwise;
  * `gateways` replaces them (the integration tests pass their own channel). The file storage is the
  * directory of `MEDIA_DIR`, or none.
@@ -58,6 +61,9 @@ export class ChannelsWorkerModule {
         MessageSender,
         OutgoingMessages,
         WhatsAppContactsSync,
+        ChannelWatch,
+        WhatsAppWatchdog,
+        WhatsAppReconciler,
       ],
       exports: [
         ChannelEventProcessor,
@@ -65,6 +71,9 @@ export class ChannelsWorkerModule {
         MessageSender,
         OutgoingMessages,
         WhatsAppContactsSync,
+        WhatsAppWatchdog,
+        WhatsAppReconciler,
+        FILE_STORAGE,
       ],
     };
   }

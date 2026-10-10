@@ -2,7 +2,7 @@ import type { Readable } from 'node:stream';
 import type { InboundMessage, PhoneMessage } from '../conversations/conversations-store.js';
 import { describeError } from '../conversations/data-error.js';
 import type { DeliveryStatus, MessageRef } from '../conversations/message-changes.js';
-import type { Channel } from '../db/schema.js';
+import type { Channel, ChannelRestriction } from '../db/schema.js';
 
 /** A stored channel event (`channel_events`), as its gateway reads it. */
 export interface StoredChannelEvent {
@@ -19,7 +19,8 @@ export interface StoredChannelEvent {
  * of the customer, a message a manager wrote from the phone, an edit, a deletion, a status of an
  * outgoing message, the customer's reaction to a message (an emoji; null — taken back). Every id of
  * a message is in its canonical form (`messages.external_id`). `connected`: the channel's session
- * works (again) — the gateway's own business (ChannelGateway.connected).
+ * works (again) — the gateway's own business (ChannelGateway.connected); `unpaired`: the session
+ * waits to be paired again — the number was unlinked, from the phone too (ChannelGateway.unpaired).
  */
 export type ChannelUpdate =
   | { kind: 'inbound'; message: InboundMessage }
@@ -28,7 +29,8 @@ export type ChannelUpdate =
   | { kind: 'revoke'; ref: MessageRef; revokedAt: Date }
   | { kind: 'status'; ref: MessageRef; status: DeliveryStatus; error?: string }
   | { kind: 'reaction'; ref: MessageRef; emoji: string | null; reactedAt: Date }
-  | { kind: 'connected'; at: Date };
+  | { kind: 'connected'; at: Date }
+  | { kind: 'unpaired'; at: Date };
 
 /** An outgoing message as its gateway sends it. */
 export interface OutgoingMessage {
@@ -73,7 +75,9 @@ export class ChannelEventShapeError extends Error {
  * The channel did not take an outgoing message. `retryable`: another attempt may succeed (the
  * gateway is down, it said "too many"); otherwise the channel refused it for good. The reason is a
  * sentence about the channel — never the customer's number or the text: it is stored with the
- * message and shown in «Ошибки».
+ * message and shown in «Ошибки». `restriction`: WhatsApp restricts the number's messages to new
+ * contacts (errors 463, 475) — the message is not failed but held until the restriction ends
+ * (message.send, part 5).
  */
 export class ChannelSendError extends Error {
   override readonly name = 'ChannelSendError';
@@ -83,6 +87,7 @@ export class ChannelSendError extends Error {
     readonly retryable: boolean,
     /** The channel may have taken the message (no answer, a timeout, a 5xx): it is not sent again. */
     readonly outcomeUnknown = false,
+    readonly restriction?: ChannelRestriction,
   ) {
     super(reason);
   }
@@ -131,6 +136,8 @@ export interface ChannelGateway {
   interpret(event: StoredChannelEvent): Promise<readonly ChannelUpdate[]>;
   /** The session works (an update `connected`): what the gateway does then, if anything. */
   connected?(at: Date): Promise<void>;
+  /** The session waits to be paired again (an update `unpaired`): what the gateway does then. */
+  unpaired?(at: Date): Promise<void>;
   /** A new id for an outgoing message, in the canonical form `messages.external_id` stores. */
   newMessageId(signal: AbortSignal): Promise<string>;
   /**

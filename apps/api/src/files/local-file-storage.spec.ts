@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -79,4 +79,31 @@ describe('files in a directory of the server', () => {
       expect(() => storage.read(key)).toThrow();
     },
   );
+
+  it('sweeps the temporary files of writes older than a moment, and nothing else', async () => {
+    const day = 24 * 60 * 60_000;
+    await mkdir(join(root, 'whatsapp/2026/10'), { recursive: true });
+    const write = async (name: string, ageMs: number) => {
+      const path = join(root, 'whatsapp/2026/10', name);
+      await writeFile(path, 'x');
+      const at = new Date(Date.now() - ageMs);
+      await utimes(path, at, at);
+    };
+    await write('abc-1.0123456789ab.part', 2 * day);
+    await write('abc-2.ba9876543210.part', 60_000);
+    await write('abc-3', 2 * day);
+    await write('notes.part', 2 * day);
+
+    expect(await storage.sweep(new Date(Date.now() - day))).toBe(1);
+
+    expect((await readdir(join(root, 'whatsapp/2026/10'))).sort()).toEqual([
+      'abc-2.ba9876543210.part',
+      'abc-3',
+      'notes.part',
+    ]);
+  });
+
+  it('sweeps nothing before anything was written', async () => {
+    expect(await new LocalFileStorage(join(root, 'not-yet')).sweep(new Date())).toBe(0);
+  });
 });

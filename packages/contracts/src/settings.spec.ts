@@ -22,6 +22,10 @@ describe('the settings registry', () => {
       'search.offersForAi': 8,
       'business.kgsRates': {},
       'whatsapp.allowedNumbers': [],
+      'whatsapp.maxReplyAgeMinutes': 30,
+      'watchdog.silenceMinutes': 0,
+      'watchdog.reconcileMinutes': 5,
+      'watchdog.sendFailuresBeforeRestart': 3,
     });
     expect(Object.isFrozen(SETTING_KEYS)).toBe(true);
   });
@@ -37,7 +41,7 @@ describe('the settings registry', () => {
   });
 
   it('has a setting in every group, and lists the groups in the order of the section', () => {
-    expect(SETTING_GROUPS).toEqual(['search', 'business', 'whatsapp']);
+    expect(SETTING_GROUPS).toEqual(['search', 'business', 'whatsapp', 'watchdog']);
     for (const group of SETTING_GROUPS) {
       expect(SETTING_KEYS.some((key) => SETTINGS[key].group === group)).toBe(true);
     }
@@ -65,6 +69,10 @@ describe('the settings registry', () => {
         fractionDigits: 4,
       },
       'whatsapp.allowedNumbers': { kind: 'phones', maxItems: 20 },
+      'whatsapp.maxReplyAgeMinutes': { kind: 'integer', min: 1, max: 1440, unit: 'minutes' },
+      'watchdog.silenceMinutes': { kind: 'integer', min: 0, max: 1440, unit: 'minutes' },
+      'watchdog.reconcileMinutes': { kind: 'integer', min: 1, max: 60, unit: 'minutes' },
+      'watchdog.sendFailuresBeforeRestart': { kind: 'integer', min: 1, max: 20, unit: 'count' },
     });
 
     for (const key of SETTING_KEYS) {

@@ -20,7 +20,7 @@ const lidOf = () => `44${tail()}${tail()}`.slice(0, 15);
 
 /** WAHA as the sync sees it: a session in `status`, the LIDs it knows, the chats with history. */
 function fakeWaha(options: {
-  status?: WahaSessionStatus | null;
+  status?: WahaSessionStatus | null | 'down';
   lids?: Map<string, string>;
   history?: Set<string>;
   failing?: Set<string>;
@@ -30,6 +30,7 @@ function fakeWaha(options: {
     session: () => {
       asked.push('session');
       const status = options.status === undefined ? 'WORKING' : options.status;
+      if (status === 'down') return Promise.reject(new Error('fetch failed http://waha:3000'));
       return Promise.resolve(status === null ? null : { status });
     },
     lidOf: (number: string) => {
@@ -57,9 +58,17 @@ describe('learning what the listed numbers need (whatsapp.contacts)', () => {
     warn: (fields: Record<string, unknown>, message: string) => lines.push({ fields, message }),
   } as unknown as PinoLogger;
 
-  const listing = (listed: string[]) =>
+  const listing = (listed: string[] | (() => string[])) =>
     new SettingsService(
-      { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: listed }]) },
+      {
+        load: () =>
+          Promise.resolve([
+            {
+              key: 'whatsapp.allowedNumbers',
+              value: typeof listed === 'function' ? listed() : listed,
+            },
+          ]),
+      },
       { warn: () => undefined },
     );
   const number = () => {
@@ -208,6 +217,42 @@ describe('learning what the listed numbers need (whatsapp.contacts)', () => {
       fields: { numbers: 2, lids: 1, removed: 0, failed: 1 },
     });
     expect(JSON.stringify(lines)).not.toContain(bad);
+  });
+
+  it('takes WAHA that does not answer for a session that does not work, not for a failure', async () => {
+    const listed = number();
+    const waha = fakeWaha({ status: 'down' });
+
+    await new WhatsAppContactsSync(waha.client, contacts, listing([listed]), logger).run();
+
+    expect(waha.asked).toEqual(['session']);
+    expect(lines.at(-1)).toEqual({
+      message: 'whatsapp contacts not resolved: WAHA did not answer',
+      fields: { removed: 0 },
+    });
+  });
+
+  it('forgets a number taken off the list while the run asked WAHA', async () => {
+    const [kept, dropped] = [number(), number()];
+    let list = [kept, dropped];
+    const waha = fakeWaha({});
+    const asking = waha.client.lidOf.bind(waha.client);
+    waha.client.lidOf = (phone: string, signal: AbortSignal) => {
+      // An administrator takes the number off the list while WAHA is asked about it.
+      if (phone === dropped) list = [kept];
+      return asking(phone, signal);
+    };
+
+    await new WhatsAppContactsSync(
+      waha.client,
+      contacts,
+      listing(() => list),
+      logger,
+    ).run();
+
+    expect(await contacts.contactOf(dropped)).toBeUndefined();
+    expect(await contacts.contactOf(kept)).toBeDefined();
+    expect(lines.at(-1)!.fields).toMatchObject({ numbers: 2, removed: 1 });
   });
 
   it('writes counts only to the log', async () => {

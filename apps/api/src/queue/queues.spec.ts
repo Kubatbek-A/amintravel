@@ -6,6 +6,12 @@ import {
   CATALOG_SYNC_CRON,
   CATALOG_SYNC_QUEUE,
   catalogSyncQueue,
+  CHANNEL_JOB_KEY,
+  CHANNEL_RECONCILE_QUEUE,
+  CHANNEL_WATCHDOG_CRON,
+  CHANNEL_WATCHDOG_QUEUE,
+  channelReconcileQueue,
+  channelWatchdogQueue,
   CLEANUP_QUEUE,
   DEAD_LETTER_QUEUE,
   defineQueue,
@@ -18,6 +24,7 @@ import {
   WEBHOOK_PROCESS_QUEUE,
   webhookProcessQueue,
   WHATSAPP_CONTACTS_CRON,
+  WHATSAPP_CONTACTS_KEY,
   WHATSAPP_CONTACTS_QUEUE,
   whatsappContactsQueue,
 } from './queues.js';
@@ -35,6 +42,8 @@ describe('queue registry', () => {
     expect(names).toContain(MESSAGE_SEND_QUEUE);
     expect(names).toContain(MEDIA_FETCH_QUEUE);
     expect(names).toContain(WHATSAPP_CONTACTS_QUEUE);
+    expect(names).toContain(CHANNEL_WATCHDOG_QUEUE);
+    expect(names).toContain(CHANNEL_RECONCILE_QUEUE);
     for (const queue of APP_QUEUES) {
       if (queue.name === DEAD_LETTER_QUEUE) expect(queue.options.deadLetter).toBeUndefined();
       else expect(queue.options.deadLetter).toBe(DEAD_LETTER_QUEUE);
@@ -103,16 +112,42 @@ describe('queue registry', () => {
     });
   });
 
-  it('learns the LIDs of the listed WhatsApp numbers once at a time, every ten minutes', () => {
+  it('learns the LIDs of the listed WhatsApp numbers, one run and one waiting at most, every ten minutes', () => {
     expect(whatsappContactsQueue.options).toEqual({
+      ...QUEUE_DEFAULTS,
+      policy: 'stately',
+      expireInSeconds: 60,
+    });
+    expect(whatsappContactsQueue.recreateOnPolicyChange).toBe(true);
+    expect(APP_SCHEDULES).toContainEqual({
+      queue: WHATSAPP_CONTACTS_QUEUE,
+      cron: WHATSAPP_CONTACTS_CRON,
+      key: WHATSAPP_CONTACTS_KEY,
+    });
+    expect(WHATSAPP_CONTACTS_CRON).toBe('*/10 * * * *');
+  });
+
+  it('watches the channel every minute, one run at a time and without retries', () => {
+    expect(channelWatchdogQueue.options).toEqual({
+      ...QUEUE_DEFAULTS,
+      policy: 'exclusive',
+      retryLimit: 0,
+      expireInSeconds: 60,
+    });
+    expect(APP_SCHEDULES).toContainEqual({
+      queue: CHANNEL_WATCHDOG_QUEUE,
+      cron: CHANNEL_WATCHDOG_CRON,
+      key: CHANNEL_JOB_KEY,
+    });
+    expect(CHANNEL_WATCHDOG_CRON).toBe('* * * * *');
+  });
+
+  it('reconciles one run at a time, retrying with the defaults, with no schedule of its own', () => {
+    expect(channelReconcileQueue.options).toEqual({
       ...QUEUE_DEFAULTS,
       policy: 'exclusive',
       expireInSeconds: 60,
     });
-    expect(APP_SCHEDULES).toContainEqual({
-      queue: WHATSAPP_CONTACTS_QUEUE,
-      cron: WHATSAPP_CONTACTS_CRON,
-    });
-    expect(WHATSAPP_CONTACTS_CRON).toBe('*/10 * * * *');
+    expect(APP_SCHEDULES.map((schedule) => schedule.queue)).not.toContain(CHANNEL_RECONCILE_QUEUE);
   });
 });

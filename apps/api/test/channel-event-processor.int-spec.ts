@@ -4,7 +4,11 @@ import { and, eq, inArray, like, sql } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
-import { ChannelEventProcessor } from '../src/channels/channel-event-processor.js';
+import {
+  ChannelEventNotReadyError,
+  ChannelEventProcessor,
+  MISSING_RETRY_WINDOW_MS,
+} from '../src/channels/channel-event-processor.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import type pg from 'pg';
 import { MessageChanges } from '../src/conversations/message-changes.js';
@@ -21,6 +25,7 @@ import {
 } from '../src/db/schema.js';
 import { QueueService } from '../src/queue/queue.module.js';
 import { TerminalJobError } from '../src/queue/terminal-job-error.js';
+import { SettingsService } from '../src/settings/settings.service.js';
 import { createTestApp } from './support/create-test-app.js';
 import { TestChannel, type TestChannelEvent } from './support/test-channel.js';
 
@@ -99,6 +104,7 @@ describe('reading channel events (webhook.process)', () => {
       app.get(ConversationsStore),
       app.get(MessageChanges),
       app.get(QueueService),
+      app.get(SettingsService),
       logger,
     );
   });
@@ -265,7 +271,7 @@ describe('reading channel events (webhook.process)', () => {
     expect(conversation).toEqual({ mode: 'human' });
   });
 
-  it('changes nothing for an edit, a deletion or a receipt of a message not stored, and marks it read', async () => {
+  it('changes nothing for an edit, a deletion or a receipt of a message not stored on its last attempt, and marks it read', async () => {
     const id = idOf();
     const events = [
       await storeEvent({ kind: 'edit', id, text: 'x', at: '2026-10-09T08:01:00Z' }),
@@ -273,7 +279,7 @@ describe('reading channel events (webhook.process)', () => {
       await storeEvent({ kind: 'status', id, status: 'read' }),
     ];
 
-    for (const eventId of events) await processor.process(eventId);
+    for (const eventId of events) await processor.process(eventId, true);
 
     for (const eventId of events) expect(await processedAt(eventId)).toBeInstanceOf(Date);
     expect(
@@ -282,6 +288,74 @@ describe('reading channel events (webhook.process)', () => {
         .map((line) => line.fields['outcome']),
     ).toEqual(['missing', 'missing', 'missing']);
     expect(await messagesOf(id)).toEqual([]);
+  });
+
+  it('asks for a retry of a change that overtook its message while the event is young', async () => {
+    const id = idOf();
+    const edit = await storeEvent({
+      kind: 'edit',
+      id,
+      text: 'Новый текст',
+      at: new Date().toISOString(),
+    });
+
+    const failure = await processor.process(edit).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ChannelEventNotReadyError);
+    expect(failure).not.toBeInstanceOf(TerminalJobError);
+    expect((failure as Error).message).toBe(
+      `the message the channel event ${edit} changes is not stored yet`,
+    );
+    expect(await processedAt(edit)).toBeNull();
+    await processor.process(
+      await storeEvent(
+        customerMessage(LISTED, { id, at: new Date(Date.now() - 1_000).toISOString() }),
+      ),
+    );
+    await processor.process(edit);
+    expect(await messagesOf(id)).toMatchObject([{ text: 'Новый текст' }]);
+    expect(await processedAt(edit)).toBeInstanceOf(Date);
+  });
+
+  it('gives up on a change of a message that never came once its event is older than two minutes', async () => {
+    const eventId = await storeEvent({
+      kind: 'reaction',
+      id: idOf(),
+      emoji: '👍',
+      at: '2026-10-09T08:05:00Z',
+    });
+    await db
+      .update(channelEvents)
+      .set({ receivedAt: new Date(Date.now() - MISSING_RETRY_WINDOW_MS - 1_000) })
+      .where(eq(channelEvents.id, eventId));
+
+    await processor.process(eventId);
+
+    expect(await processedAt(eventId)).toBeInstanceOf(Date);
+    expect(lines.at(-1)!.fields).toEqual({ eventId, update: 'reaction', outcome: 'missing' });
+  });
+
+  it('marks the conversation for a manager when the message is older than the AI answers', async () => {
+    const late = idOf();
+    await processor.process(
+      await storeEvent(
+        customerMessage(LISTED, { id: late, at: new Date(Date.now() - 31 * 60_000).toISOString() }),
+      ),
+    );
+    const [message] = await messagesOf(late);
+    const conversationOf = async (id: string) =>
+      (await db.select().from(conversations).where(eq(conversations.id, id)))[0]!;
+
+    expect(await conversationOf(message!.conversationId)).toMatchObject({
+      attention: 'late_message',
+    });
+
+    const fresh = idOf();
+    await processor.process(
+      await storeEvent(customerMessage(SECOND, { id: fresh, at: new Date().toISOString() })),
+    );
+    const [other] = await messagesOf(fresh);
+    expect(await conversationOf(other!.conversationId)).toMatchObject({ attention: null });
   });
 
   it('writes nothing for a contact the allow-list does not have, whatever came in', async () => {
@@ -309,6 +383,7 @@ describe('reading channel events (webhook.process)', () => {
       new ConversationsStore(pool, allowList),
       new MessageChanges(db, pool, allowList),
       app.get(QueueService),
+      app.get(SettingsService),
       {
         info: (fields: Record<string, unknown>) => strictLines.push(fields),
         warn: () => undefined,
@@ -395,6 +470,15 @@ describe('reading channel events (webhook.process)', () => {
     expect(await processedAt(eventId)).toBeInstanceOf(Date);
   });
 
+  it('tells the gateway its session waits to be paired again', async () => {
+    const eventId = await storeEvent({ kind: 'unpaired', at: '2026-10-10T09:00:00Z' });
+
+    await processor.process(eventId);
+
+    expect(channel.unpairings).toContainEqual(new Date('2026-10-10T09:00:00Z'));
+    expect(lines.at(-1)!.fields).toEqual({ eventId, update: 'unpaired', outcome: 'noted' });
+  });
+
   it('warns, by ids only, when a message names one customer by number and another by LID', async () => {
     const lid = lidOf();
     await processor.process(await storeEvent(customerMessage(LISTED)));
@@ -423,6 +507,7 @@ describe('reading channel events (webhook.process)', () => {
       app.get(ConversationsStore),
       app.get(MessageChanges),
       app.get(QueueService),
+      app.get(SettingsService),
       { info: () => undefined, warn: () => undefined } as unknown as PinoLogger,
     );
     const eventId = await storeEvent(customerMessage(LISTED));

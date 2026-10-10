@@ -93,12 +93,28 @@ describe('worker role with the queue', () => {
         'media.fetch',
         'message.send',
         'whatsapp.contacts',
+        'channel.watchdog',
+        'channel.reconcile',
         echo.name,
         flaky.name,
         slow.name,
         lasting.name,
       ].sort(),
     );
+  });
+
+  it.each([
+    ['channel.watchdog', '* * * * *'],
+    ['whatsapp.contacts', '*/10 * * * *'],
+  ])('writes the schedule of %s with the key of its jobs', async (name, cron) => {
+    const [schedule] = await boss.getSchedules(name);
+
+    expect(schedule).toMatchObject({
+      name,
+      cron,
+      timezone: 'UTC',
+      options: { singletonKey: 'whatsapp' },
+    });
   });
 
   it('runs a job and logs its outcome without its data', async () => {

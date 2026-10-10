@@ -20,6 +20,12 @@ export interface FileStorage {
   read(key: string): Readable;
   /** Removes the file under `key`; nothing when there is none. */
   remove(key: string): Promise<void>;
+  /**
+   * Removes what writes left half-done before `before` (a worker killed in the middle of a `put`:
+   * its temporary file stays) and says how many. Whole files are never touched. A storage that
+   * leaves nothing half-done has none.
+   */
+  sweep?(before: Date): Promise<number>;
 }
 
 /** The file storage of the process; null when none is configured (`MEDIA_DIR` unset). */

@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { ContactAllowList } from '../conversations/contact-allow-list.js';
-import { cancelQueuedAiReplies } from '../conversations/conversation-modes.js';
+import { cancelQueuedAiReplies, modeChangedAtFor } from '../conversations/conversation-modes.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
@@ -18,10 +18,12 @@ export type OutgoingReply =
 /**
  * What became of a reply: `queued` — the message and its `message.send` job are stored;
  * `missing` — no such conversation; `refused` — its contact is not on the allow-list; `not-ai` — an
- * AI reply to a conversation a manager answers. Nothing is written but for `queued`.
+ * AI reply to a conversation a manager answers; `late` — an AI reply to a conversation marked for a
+ * manager (a message of the customer came too late for the AI: spec, section 8 «Сверка»). Nothing
+ * is written but for `queued`.
  */
 export type QueueOutcome =
-  { outcome: 'queued'; messageId: string } | { outcome: 'missing' | 'refused' | 'not-ai' };
+  { outcome: 'queued'; messageId: string } | { outcome: 'missing' | 'refused' | 'not-ai' | 'late' };
 
 /**
  * Puts outgoing messages in the queue (spec, section 8 «Общее»: `queued` → `message.send` → the
@@ -48,6 +50,7 @@ export class OutgoingMessages {
             channel: conversations.channel,
             customerId: conversations.customerId,
             mode: conversations.mode,
+            attention: conversations.attention,
           })
           .from(conversations)
           .where(eq(conversations.id, reply.conversationId))
@@ -66,6 +69,7 @@ export class OutgoingMessages {
           return { outcome: 'refused' };
         }
         if (reply.author === 'ai' && conversation.mode === 'human') return { outcome: 'not-ai' };
+        if (reply.author === 'ai' && conversation.attention !== null) return { outcome: 'late' };
         if (reply.author === 'manager') await this.#handToManager(tx, reply.conversationId);
         const [message] = await tx
           .insert(messages)
@@ -87,11 +91,20 @@ export class OutgoingMessages {
     );
   }
 
-  /** A manager answers: the conversation is theirs, the AI's replies not sent yet are cancelled. */
+  /**
+   * A manager answers: the conversation is theirs, the AI's replies not sent yet are cancelled, and
+   * it no longer waits for a manager.
+   */
   async #handToManager(tx: Tx, conversationId: string): Promise<void> {
     await tx
       .update(conversations)
-      .set({ mode: 'human', status: 'open' })
+      .set({
+        mode: 'human',
+        status: 'open',
+        modeChangedAt: modeChangedAtFor('human'),
+        attention: null,
+        attentionAt: null,
+      })
       .where(eq(conversations.id, conversationId));
     await cancelQueuedAiReplies(tx, conversationId);
   }

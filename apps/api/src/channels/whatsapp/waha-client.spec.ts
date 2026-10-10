@@ -161,6 +161,70 @@ describe('the WAHA client', () => {
     });
   });
 
+  it('reads the reachout timelock of the account and when it ends', async () => {
+    const answers = [
+      json({
+        enforcementType: 'RESTRICT_ALL_COMPANIONS',
+        isActive: true,
+        timeEnforcementEnds: 1784477333,
+      }),
+      json({ enforcementType: 'DEFAULT', isActive: false, timeEnforcementEnds: null }),
+    ];
+    const { client, seen } = fakeWaha(() => answers.shift()!);
+
+    expect(await client.timelock(signal)).toEqual({
+      active: true,
+      until: new Date(1784477333 * 1000),
+    });
+    expect(await client.timelock(signal)).toEqual({ active: false, until: null });
+    expect(seen[0]!.url).toBe(`${BASE}/api/sessions/default/timelock`);
+  });
+
+  it('reads the quota of new chats: only CAPPED blocks them, whatever else WhatsApp says', async () => {
+    const capping = (cappingStatus: string) =>
+      json({
+        cappingStatus,
+        totalQuota: 1000,
+        usedQuota: 1000,
+        cycleStart: 1782874800,
+        cycleEnd: 1785553199,
+        mvStatus: null,
+        oteStatus: null,
+      });
+    const answers = [capping('CAPPED'), capping('SECOND_WARNING'), capping('A_NEW_STATUS')];
+    const { client, seen } = fakeWaha(() => answers.shift()!);
+
+    expect(await client.capping(signal)).toEqual({
+      active: true,
+      until: new Date(1785553199 * 1000),
+    });
+    expect((await client.capping(signal)).active).toBe(false);
+    expect((await client.capping(signal)).active).toBe(false);
+    expect(seen[0]!.url).toBe(`${BASE}/api/sessions/default/capping`);
+  });
+
+  it('asks for the latest messages of a chat since a moment, oldest first and without files', async () => {
+    const answers = [json([{ id: 'false_x' }, { id: 'false_y' }]), json({}, 404)];
+    const { client, seen } = fakeWaha(() => answers.shift()!);
+    const since = new Date('2026-10-10T08:00:00.500Z');
+
+    expect(await client.recentMessages(`${NUMBER}@c.us`, since, 500, signal)).toEqual([
+      { id: 'false_x' },
+      { id: 'false_y' },
+    ]);
+    // A chat WAHA does not know has none.
+    expect(await client.recentMessages(`${NUMBER}@c.us`, since, 50, signal)).toEqual([]);
+    const url = new URL(seen[0]!.url);
+    expect(url.pathname).toBe(`/api/default/chats/${NUMBER}%40c.us/messages`);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      limit: '100',
+      downloadMedia: 'false',
+      sortBy: 'timestamp',
+      sortOrder: 'asc',
+      'filter.timestamp.gte': String(Math.floor(since.getTime() / 1000)),
+    });
+  });
+
   it('keeps a chat id in its own part of the address, whatever it holds', async () => {
     const { client, seen } = fakeWaha(() => json({ hasMedia: true, media: null }));
 

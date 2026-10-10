@@ -42,8 +42,12 @@ function gatewayOver(
     },
   ) as WahaClient;
   const marked: Date[] = [];
+  const forgotten: Date[] = [];
   const queued: unknown[] = [];
-  const contacts = { markConnected: (at: Date) => Promise.resolve(void marked.push(at)) };
+  const contacts = {
+    markConnected: (at: Date) => Promise.resolve(void marked.push(at)),
+    forgetBefore: (at: Date) => Promise.resolve(void forgotten.push(at)),
+  };
   const queue = {
     enqueue: (...args: unknown[]) => Promise.resolve(void queued.push(args)),
   };
@@ -53,7 +57,7 @@ function gatewayOver(
     contacts as unknown as WhatsAppContacts,
     queue as unknown as QueueService,
   );
-  return { gateway, calls, marked, queued };
+  return { gateway, calls, marked, forgotten, queued };
 }
 
 const rejecting = (error: Error) => () => {
@@ -112,6 +116,25 @@ describe('the gateway of WhatsApp (WAHA)', () => {
 
       expect(failure).toBeInstanceOf(ChannelSendError);
       expect(failure).toMatchObject({ message: text, retryable, outcomeUnknown });
+    },
+  );
+
+  it.each([
+    [463, 'timelock'],
+    [475, 'capping'],
+  ] as const)(
+    'calls a send answered %i a restriction of WhatsApp, neither lasting nor of unknown outcome',
+    async (status, restriction) => {
+      const { gateway } = gatewayOver({
+        sendText: rejecting(new WahaCallError('send the message', status)),
+      });
+
+      await expect(gateway.send(MESSAGE, signal)).rejects.toMatchObject({
+        message: `WhatsApp restricts messages to new contacts: HTTP ${status}`,
+        retryable: false,
+        outcomeUnknown: false,
+        restriction,
+      });
     },
   );
 
@@ -201,5 +224,14 @@ describe('the gateway of WhatsApp (WAHA)', () => {
     expect(queued).toEqual([
       [expect.objectContaining({ name: 'whatsapp.contacts' }), {}, { singletonKey: 'whatsapp' }],
     ]);
+  });
+
+  it('forgets what it knew of the number once the session waits for a QR code again', async () => {
+    const { gateway, forgotten } = gatewayOver();
+    const at = new Date('2026-10-10T09:00:00Z');
+
+    await gateway.unpaired(at);
+
+    expect(forgotten).toEqual([at]);
   });
 });

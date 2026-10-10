@@ -15,12 +15,14 @@ import { useDisclosure } from '@mantine/hooks';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink as RouterNavLink, Outlet } from 'react-router';
+import { ChannelAlerts } from '../alerts/channel-alerts.js';
 import { useCurrentManager, useLogout } from '../auth/session.js';
 import { SectionBoundary } from './section-boundary.js';
 
 /**
- * The frame of every signed-in page: name and sign-out on top, the menu on the left, the page —
- * or a loader while a section loaded on demand arrives, or a message if it fails — in the middle.
+ * The frame of every signed-in page: name and sign-out on top, the menu on the left, the alerts of
+ * the channels and the page — or a loader while a section loaded on demand arrives, or a message if
+ * it fails — in the middle.
  */
 export function AppLayout() {
   const { t } = useTranslation();
@@ -91,6 +93,7 @@ export function AppLayout() {
         ))}
       </AppShell.Navbar>
       <AppShell.Main>
+        <ChannelAlerts />
         {logout.isError && (
           <Alert color="red" role="alert" mb="md">
             {t('layout.logoutFailed')}
