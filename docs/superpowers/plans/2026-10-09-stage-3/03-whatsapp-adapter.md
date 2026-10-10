@@ -10621,6 +10621,9 @@ export class WahaEventReader {
   async #message(event: StoredChannelEvent, message: WahaMessage): Promise<ChannelUpdate[]> {
     const customer = await this.#customerOf(message.fromMe ? message.to : message.from);
     if (customer === undefined) return [];
+    // The form of the id is checked first: a message WhatsApp could not have sent is refused at
+    // once, whether or not the moment of the connection is known yet.
+    const { externalId } = this.#ref(event, message.id);
     const occurredAt = new Date(message.timestamp * 1000);
     const connectedAt = await this.contacts.connectedAt();
     // History the account had before the platform was connected is never added (spec, 8). Until
@@ -10643,7 +10646,7 @@ export class WahaEventReader {
     const common = {
       channel: 'whatsapp' as const,
       identities: customer.identities,
-      externalId: this.#ref(event, message.id).externalId,
+      externalId,
       type: typeOf(message),
       text:
         message.body === undefined || message.body === null || message.body === ''
