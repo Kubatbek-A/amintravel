@@ -1,0 +1,119 @@
+import type { RealtimeEvent } from '@amin/contracts';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
+import { ALERTS_KEY } from '../alerts/use-alerts.js';
+import { CURRENT_MANAGER_KEY } from '../auth/session.js';
+import {
+  CONVERSATIONS_KEY,
+  conversationKey,
+  conversationListsKey,
+  messagesKey,
+} from '../conversations/use-conversations.js';
+import { showNotification } from './notifications.js';
+import { connectRealtime, type RealtimeStatus } from './realtime-connection.js';
+
+/** Everything the live updates keep fresh loads again: after a gap nobody knows what changed. */
+function refreshAll(client: QueryClient): void {
+  void client.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
+  void client.invalidateQueries({ queryKey: ALERTS_KEY });
+}
+
+/** Events of one moment are read as one: a burst asks each list once, and cancels nothing. */
+const BATCH_MS = 200;
+
+function batcher(client: QueryClient) {
+  const keys = new Map<string, readonly unknown[]>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    timer = undefined;
+    const all = [...keys.values()];
+    keys.clear();
+    for (const queryKey of all) void client.invalidateQueries({ queryKey });
+  };
+  return {
+    add: (queryKey: readonly unknown[]) => {
+      keys.set(JSON.stringify(queryKey), queryKey);
+      timer ??= setTimeout(flush, BATCH_MS);
+    },
+    stop: () => clearTimeout(timer),
+  };
+}
+
+/** What an event makes the panel read again: only the data it names. */
+function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent): void {
+  switch (event.type) {
+    case 'conversation.updated':
+      add(conversationListsKey());
+      add(conversationKey(event.conversationId));
+      return;
+    case 'message.created':
+    case 'message.updated':
+    case 'message.status':
+      add(messagesKey(event.conversationId));
+      return;
+    case 'channel.status':
+      add(ALERTS_KEY);
+      return;
+    case 'resync':
+      add(CONVERSATIONS_KEY);
+      add(ALERTS_KEY);
+  }
+}
+
+/**
+ * The live updates of the panel (stage 3, part 6), while `enabled` (a signed-in manager who need
+ * not change the password first): one WebSocket for the tab. An event makes the panel read again
+ * what it names — the server sends ids only, the data comes through the API as always. After the
+ * connection was lost and came back, and on `resync`, everything is read again. A new message of a
+ * customer is told by a notification of the browser while the tab is hidden. The server ending the
+ * connection for good (the session is over) makes the panel ask who is signed in. Returns the state
+ * of the connection, for the frame to show.
+ */
+export function useRealtime(enabled: boolean): RealtimeStatus {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const { t } = useTranslation();
+  const [status, setStatus] = useState<RealtimeStatus>('connecting');
+  // Read when an event comes, not when the connection opens: a navigation changes them, and must
+  // not open the connection again.
+  const latest = useRef({ navigate, t });
+  useEffect(() => {
+    latest.current = { navigate, t };
+  });
+
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const batch = batcher(client);
+    const close = connectRealtime({
+      onEvent: (event) => {
+        apply(batch.add, event);
+        if (event.type === 'message.created' && event.author === 'customer') {
+          const { navigate: go, t: text } = latest.current;
+          showNotification(text('realtime.newMessage.title'), {
+            body: text('realtime.newMessage.body'),
+            tag: `conversation-${event.conversationId}`,
+            onClick: () => void go(`/conversations/${event.conversationId}`),
+          });
+        }
+      },
+      onOpen: (again) => {
+        if (again) refreshAll(client);
+      },
+      onStatus: setStatus,
+      onEnded: () => {
+        void client.invalidateQueries({ queryKey: CURRENT_MANAGER_KEY });
+      },
+      onRetrying: () => {
+        void client.invalidateQueries({ queryKey: CURRENT_MANAGER_KEY });
+      },
+    });
+    return () => {
+      close();
+      batch.stop();
+    };
+  }, [enabled, client]);
+
+  return status;
+}

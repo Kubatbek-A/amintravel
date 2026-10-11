@@ -17,18 +17,23 @@ import { useTranslation } from 'react-i18next';
 import { NavLink as RouterNavLink, Outlet } from 'react-router';
 import { ChannelAlerts } from '../alerts/channel-alerts.js';
 import { useCurrentManager, useLogout } from '../auth/session.js';
+import { useRealtime } from '../realtime/use-realtime.js';
 import { SectionBoundary } from './section-boundary.js';
 
 /**
  * The frame of every signed-in page: name and sign-out on top, the menu on the left, the alerts of
  * the channels and the page — or a loader while a section loaded on demand arrives, or a message if
- * it fails — in the middle.
+ * it fails — in the middle. It keeps the live updates of the tab open (useRealtime) for a manager
+ * who may use the panel, and says when they are lost.
  */
 export function AppLayout() {
   const { t } = useTranslation();
   const me = useCurrentManager();
   const logout = useLogout();
   const [opened, { toggle, close }] = useDisclosure();
+  const live = useRealtime(
+    me.data !== undefined && me.data !== null && !me.data.mustChangePassword,
+  );
 
   const onLogout = () => {
     logout.mutate();
@@ -69,6 +74,11 @@ export function AppLayout() {
             <Title order={3}>{t('app.name')}</Title>
           </Group>
           <Group>
+            {live === 'offline' && (
+              <Badge color="gray" variant="outline">
+                {t('realtime.offline')}
+              </Badge>
+            )}
             {me.data && (
               <>
                 <Text>{me.data.name}</Text>

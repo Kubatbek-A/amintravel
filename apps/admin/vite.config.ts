@@ -42,7 +42,8 @@ export default defineConfig({
       // The panel and the API look like one site to the browser, as they do in production: the
       // session cookie and the same-origin check need nothing extra. `changeOrigin: false` keeps
       // the browser's Host, which the API compares with Origin.
-      '/api': { target: API_ORIGIN, changeOrigin: false },
+      // `ws`: the live updates of the panel (`/api/events`) go through the same proxy.
+      '/api': { target: API_ORIGIN, changeOrigin: false, ws: true },
     },
   },
   build: {
