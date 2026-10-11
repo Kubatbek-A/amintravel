@@ -1,9 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import * as z from 'zod';
 import type { AppConfig } from '../../config/config.js';
 import { InjectConfig } from '../../config/config.module.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import type { ChannelIntake, DropReason, Reception, WebhookDelivery } from '../channel-intake.js';
+import { EventShapes, NOT_JSON } from './event-shapes.js';
 import { LidDirectory } from './lid-directory.js';
 import { WAHA_EVENTS, WAHA_SESSION } from './waha-names.js';
 import { chatOf } from './waha-ids.js';
@@ -71,6 +72,9 @@ const NOT_KEPT = ['me', 'environment'];
  * resolved is never admitted (closed by default). The session's status has no chat: it is kept
  * for the worker (the moment of connection, the LIDs to resolve). A delivery older than
  * STALE_EVENT_MS is dropped.
+ *
+ * While the owner switched it on, the shape of every signed delivery — never its content — is kept
+ * for the check on the live number (EventShapes, stage 3 part 4); off, nothing of it is kept.
  */
 @Injectable()
 export class WahaIntake implements ChannelIntake {
@@ -80,6 +84,7 @@ export class WahaIntake implements ChannelIntake {
     @InjectConfig() private readonly config: AppConfig,
     private readonly settings: SettingsService,
     private readonly lids: LidDirectory,
+    @Optional() @Inject(EventShapes) private readonly shapes?: EventShapes,
   ) {}
 
   async receive(delivery: WebhookDelivery): Promise<Reception> {
@@ -95,12 +100,21 @@ export class WahaIntake implements ChannelIntake {
     ) {
       return { outcome: 'unauthorized' };
     }
-    let parsed: unknown;
+    let parsed: unknown = NOT_JSON;
     try {
       parsed = JSON.parse(delivery.body.toString('utf8'));
     } catch {
-      return dropped('other', 'malformed');
+      // Not JSON: dropped as malformed below.
     }
+    const reception =
+      parsed === NOT_JSON ? dropped('other', 'malformed') : await this.#read(parsed);
+    // While the owner switched the capture on: the shape of the delivery, never its content.
+    if (reception.outcome !== 'unauthorized') this.shapes?.record(parsed, reception);
+    return reception;
+  }
+
+  /** What becomes of a signed delivery: read from its envelope and the chat it names. */
+  async #read(parsed: unknown): Promise<Reception> {
     const envelope = EnvelopeSchema.safeParse(parsed);
     if (!envelope.success) return dropped('other', 'malformed');
     const { id, timestamp, event, session, payload } = envelope.data;
