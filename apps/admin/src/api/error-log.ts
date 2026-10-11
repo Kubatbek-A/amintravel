@@ -3,6 +3,8 @@ import {
   DeadLetterJobsResponseSchema,
   type DeleteDeadLetterJobResponse,
   DeleteDeadLetterJobResponseSchema,
+  type DeliveryFailuresResponse,
+  DeliveryFailuresResponseSchema,
   type ErrorLogSummary,
   ErrorLogSummarySchema,
   type LoggedSupplierErrorCode,
@@ -56,6 +58,17 @@ export function listDeadLetterJobs(
 ): Promise<DeadLetterJobsResponse> {
   return apiRequest(`/errors/jobs${queryString({ ...filter, before })}`, {
     schema: DeadLetterJobsResponseSchema,
+    signal,
+  });
+}
+
+/** A page of the messages that did not go out, newest first. */
+export function listDeliveryFailures(
+  before: string | undefined,
+  signal?: AbortSignal,
+): Promise<DeliveryFailuresResponse> {
+  return apiRequest(`/errors/deliveries${queryString({ before })}`, {
+    schema: DeliveryFailuresResponseSchema,
     signal,
   });
 }

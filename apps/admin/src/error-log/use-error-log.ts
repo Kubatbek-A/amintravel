@@ -4,6 +4,7 @@ import {
   deleteJob,
   getErrorLogSummary,
   listDeadLetterJobs,
+  listDeliveryFailures,
   listSupplierErrors,
   redriveJob,
   type SupplierErrorsFilter,
@@ -34,6 +35,16 @@ export function useDeadLetterJobs(filter: DeadLetterJobsFilter) {
   return useInfiniteQuery({
     queryKey: [...ERROR_LOG_KEY, 'jobs', filter],
     queryFn: ({ pageParam, signal }) => listDeadLetterJobs(filter, pageParam, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.nextBefore ?? undefined,
+  });
+}
+
+/** The messages that did not go out, page by page, newest first. */
+export function useDeliveryFailures() {
+  return useInfiniteQuery({
+    queryKey: [...ERROR_LOG_KEY, 'deliveries'],
+    queryFn: ({ pageParam, signal }) => listDeliveryFailures(pageParam, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextBefore ?? undefined,
   });
