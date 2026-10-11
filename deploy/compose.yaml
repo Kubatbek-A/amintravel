@@ -165,6 +165,12 @@ services:
       # Nothing but the API: no dashboard, no Swagger.
       WAHA_DASHBOARD_ENABLED: 'false'
       WHATSAPP_SWAGGER_ENABLED: 'false'
+      # Their passwords all the same: unset, WAHA makes them up at every start and prints them in its
+      # log, disabled or not (seen 2026-10-11). deploy.sh makes them once into .env, never shown.
+      WAHA_DASHBOARD_USERNAME: amin
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:-}
+      WHATSAPP_SWAGGER_USERNAME: amin
+      WHATSAPP_SWAGGER_PASSWORD: ${WHATSAPP_SWAGGER_PASSWORD:-}
       TZ: Asia/Bishkek
     tmpfs:
       - /tmp

@@ -11,7 +11,7 @@ import { SettingsService } from '../../settings/settings.service.js';
 import { ChannelWatch } from '../channel-watch.js';
 import { RECENT_MESSAGES_MAX, type WahaClient } from './waha-client.js';
 import { type WahaMessage, WahaMessageSchema } from './waha-events.js';
-import { canonicalMessageId, chatOf } from './waha-ids.js';
+import { canonicalMessageId, chatIdOf, chatOf } from './waha-ids.js';
 import { WAHA_CLIENT } from './waha.providers.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
 
@@ -135,12 +135,15 @@ export class WhatsAppReconciler {
 
   /**
    * The message, when WAHA gave one of the form the gateway reads, of this number's chat (by the
-   * number, or by its LID): anything else in an answer is not read further.
+   * number, or by its LID): anything else in an answer is not read further. The chat of a message
+   * is read as the webhook reads it (chatIdOf: GOWS leaves `to` null).
    */
   #ofChat(item: unknown, number: string, lid: string | null): WahaMessage | undefined {
     const parsed = WahaMessageSchema.safeParse(item);
     if (!parsed.success) return undefined;
-    const chat = chatOf(parsed.data.fromMe ? parsed.data.to : parsed.data.from);
+    const chatId = chatIdOf(parsed.data);
+    if (chatId === undefined) return undefined;
+    const chat = chatOf(chatId);
     const ours =
       (chat.kind === 'phone' && chat.number === number) ||
       (chat.kind === 'lid' && lid !== null && chat.lid === lid);
@@ -167,8 +170,8 @@ export class WhatsAppReconciler {
     const payload = {
       id: message.id,
       timestamp: message.timestamp,
-      from: message.from,
-      to: message.to,
+      from: message.from ?? null,
+      to: message.to ?? null,
       fromMe: message.fromMe,
       body: message.body ?? null,
       hasMedia: message.hasMedia,

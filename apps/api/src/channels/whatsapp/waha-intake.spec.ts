@@ -12,12 +12,16 @@ const OTHER = '996555000222';
 /** The LID WAHA gave for LISTED, and one for OTHER. */
 const LISTED_LID = '123456789012345';
 const OTHER_LID = '223456789012345';
+/** The connected account: its number and its LID, as the envelope (`me`) names them. */
+const OWNER = '996700000001';
+const OWNER_LID = '100000000000009';
 /** When the events of this file were made: now, so none of them is stale. */
 const NOW = Date.now();
 
 /**
  * An intake whose allow-list has `numbers`, and how many times it read the settings and the LIDs;
- * `key: null` — no webhook key is configured. The LIDs of LISTED and OTHER are resolved.
+ * `key: null` — no webhook key is configured. The LIDs of LISTED, OTHER and the account itself
+ * are resolved.
  */
 function intakeListing(numbers: string[], key: string | null = KEY) {
   const lids = {
@@ -28,6 +32,7 @@ function intakeListing(numbers: string[], key: string | null = KEY) {
         new Map([
           [LISTED_LID, LISTED],
           [OTHER_LID, OTHER],
+          [OWNER_LID, OWNER],
         ]),
       );
     },
@@ -72,7 +77,7 @@ function event(name: string, payload: Record<string, unknown>, session = 'defaul
     engine: 'GOWS',
     event: name,
     payload,
-    me: { id: '996700000001@c.us', pushName: 'Owner' },
+    me: { id: `${OWNER}@c.us`, lid: `${OWNER_LID}@lid`, pushName: 'Owner' },
     environment: { version: '2026.9.2', engine: 'GOWS', tier: 'CORE' },
   });
 }
@@ -352,5 +357,106 @@ describe('the WAHA intake', () => {
     expect(
       await intake.receive(delivery(event('message.any', incoming(`${LISTED_LID}@lid`)))),
     ).toEqual(droppedAs('message.any', 'unknown-lid'));
+  });
+});
+
+/** A message as GOWS gave it on the live number (2026-10-11): `to` is null either way. */
+const gows = (message: Record<string, unknown>) => ({
+  ...message,
+  to: null,
+  participant: null,
+  source: 'app',
+});
+
+describe('the WAHA intake and the forms GOWS gives (seen on the live number, 2026-10-11)', () => {
+  it("admits the customer's message by the LID of a listed number, with no `to`", async () => {
+    const { intake } = intakeListing([LISTED]);
+
+    const reception = await intake.receive(
+      delivery(event('message.any', gows(incoming(`${LISTED_LID}@lid`)))),
+    );
+
+    expect(reception.outcome).toBe('admitted');
+  });
+
+  it('admits a message from the phone by the chat its id names, never the account it came from', async () => {
+    const { intake } = intakeListing([LISTED]);
+    const fromPhone = (chat: string) => gows({ ...outgoing(chat), from: `${OWNER}@c.us` });
+
+    for (const chat of [`${LISTED}@c.us`, `${LISTED_LID}@lid`]) {
+      expect((await intake.receive(delivery(event('message.any', fromPhone(chat))))).outcome).toBe(
+        'admitted',
+      );
+    }
+    expect(
+      await intake.receive(delivery(event('message.any', fromPhone(`${OTHER}@c.us`)))),
+    ).toEqual(droppedAs('message.any', 'not-listed'));
+  });
+
+  it.each(['message.ack', 'message.edited', 'message.reaction'])(
+    'reads the chat of %s with no `to` the same way',
+    async (name) => {
+      const { intake } = intakeListing([LISTED]);
+
+      for (const message of [outgoing(`${LISTED}@c.us`), incoming(`${LISTED_LID}@lid`)]) {
+        expect((await intake.receive(delivery(event(name, gows(message))))).outcome).toBe(
+          'admitted',
+        );
+      }
+      expect(await intake.receive(delivery(event(name, gows(outgoing(`${OTHER}@c.us`)))))).toEqual(
+        droppedAs(name, 'not-listed'),
+      );
+    },
+  );
+
+  it('reads the chat of a deletion with no `to` from the message that replaced the deleted one', async () => {
+    const { intake } = intakeListing([LISTED]);
+    const revoked = (after: unknown) =>
+      intake.receive(
+        delivery(event('message.revoked', { after, before: null, revokedMessageId: '3EB0' })),
+      );
+
+    expect((await revoked(gows(outgoing(`${LISTED_LID}@lid`)))).outcome).toBe('admitted');
+    expect(await revoked(gows(outgoing(`${OTHER}@c.us`)))).toEqual(
+      droppedAs('message.revoked', 'not-listed'),
+    );
+  });
+
+  it('drops the chat with the account itself, by number or by LID, even when the list has it', async () => {
+    const { intake } = intakeListing([LISTED, OWNER]);
+
+    for (const message of [
+      gows(outgoing(`${OWNER}@c.us`)),
+      gows(incoming(`${OWNER}@c.us`)),
+      gows(incoming(`${OWNER_LID}@lid`)),
+    ]) {
+      expect(await intake.receive(delivery(event('message.any', message)))).toEqual(
+        droppedAs('message.any', 'own-chat'),
+      );
+    }
+  });
+
+  it('drops a message whose chat neither a side nor the id names', async () => {
+    const { intake } = intakeListing([LISTED]);
+    const bare = gows({ ...outgoing(`${LISTED}@c.us`), id: '3EB0AABBCCDDEEFF0011' });
+
+    expect(await intake.receive(delivery(event('message.any', bare)))).toEqual(
+      droppedAs('message.any', 'no-chat'),
+    );
+  });
+
+  it.each([
+    ['a group', '120363012345678901@g.us', 'group'],
+    ['the statuses', 'status@broadcast', 'status'],
+    ['a channel', '120363012345678901@newsletter', 'newsletter'],
+    ['a broadcast list', '1600000000@broadcast', 'broadcast'],
+  ])('still drops %s, either way', async (_name, chat, reason) => {
+    const { intake } = intakeListing([LISTED]);
+
+    for (const message of [incoming(chat), outgoing(chat)]) {
+      expect(await intake.receive(delivery(event('message.any', gows(message))))).toEqual(
+        droppedAs('message.any', reason),
+      );
+    }
   });
 });
