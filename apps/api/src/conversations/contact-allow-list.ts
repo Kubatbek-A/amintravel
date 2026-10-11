@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Db, Tx } from '../db/client.js';
 import type { Channel, IdentityKind } from '../db/schema.js';
 import { SettingsService } from '../settings/settings.service.js';
 
@@ -17,25 +18,35 @@ export interface ContactIdentity {
  * The list is the one stored now (SettingsService.current), read for every check: a number taken
  * off it gets nothing more from the next check on, in every process (stage 3, part 3; before, the
  * cache let it through for up to a minute). A database that cannot be read is an error, never the
- * list read before: the caller writes and sends nothing, and its job is retried.
+ * list read before: the caller writes and sends nothing, and its job is retried. A caller inside a
+ * transaction passes it (`executor`): the list is read through it, not through a second connection
+ * of the pool (SettingsService.current).
  */
 @Injectable()
 export class ContactAllowList {
   constructor(private readonly settings: SettingsService) {}
 
   /** True when the channel may store, queue and answer anything of this contact. */
-  async admits(channel: Channel, identities: readonly ContactIdentity[]): Promise<boolean> {
-    return (await this.listedNumbers(channel, identities)).length > 0;
+  async admits(
+    channel: Channel,
+    identities: readonly ContactIdentity[],
+    executor?: Db | Tx,
+  ): Promise<boolean> {
+    return (await this.listedNumbers(channel, identities, executor)).length > 0;
   }
 
   /**
    * The numbers of the contact that are on the list, in the order given: the only ones a message
    * may be sent to (a customer may have another number, not listed). None: the contact is refused.
    */
-  async listedNumbers(channel: Channel, identities: readonly ContactIdentity[]): Promise<string[]> {
+  async listedNumbers(
+    channel: Channel,
+    identities: readonly ContactIdentity[],
+    executor?: Db | Tx,
+  ): Promise<string[]> {
     switch (channel) {
       case 'whatsapp': {
-        const allowed = await this.settings.current('whatsapp.allowedNumbers');
+        const allowed = await this.settings.current('whatsapp.allowedNumbers', executor);
         return [
           ...new Set(
             identities

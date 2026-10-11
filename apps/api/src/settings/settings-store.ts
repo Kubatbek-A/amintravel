@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { Inject, Injectable } from '@nestjs/common';
 import { desc, eq, lt } from 'drizzle-orm';
 import type pg from 'pg';
-import type { Db } from '../db/client.js';
+import type { Db, Tx } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import { managers, settings, settingsHistory } from '../db/schema.js';
 import { underAdminAccessLock } from '../managers/manager-accounts.service.js';
@@ -64,9 +64,12 @@ export class SettingsStore {
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
   ) {}
 
-  /** Every stored value. A few dozen rows at most: read whole. */
-  async load(): Promise<StoredSetting[]> {
-    return this.db.select({ key: settings.key, value: settings.value }).from(settings);
+  /**
+   * Every stored value. A few dozen rows at most: read whole. `executor`: the transaction to read
+   * in (SettingsService.current); omitted, the pool.
+   */
+  async load(executor: Db | Tx = this.db): Promise<StoredSetting[]> {
+    return executor.select({ key: settings.key, value: settings.value }).from(settings);
   }
 
   /** Every stored value with when and by whom it was stored. */
