@@ -1,0 +1,180 @@
+import * as z from 'zod';
+import { ErrorLogCursorSchema } from './error-log.js';
+
+/*
+ * The «Диалоги» section (spec, section 9; stage 3, part 6): the conversations the platform stored —
+ * only those of the WhatsApp allow-list, since nothing else is ever stored — their messages, a
+ * manager's reply and the manager's actions (take, give back to the AI, close). Every signed-in
+ * manager, of either role. The lists of values are the API's tables' own (a test checks that the
+ * two agree).
+ */
+
+export const CONVERSATION_MODES = ['ai', 'human'] as const;
+export type ConversationMode = (typeof CONVERSATION_MODES)[number];
+export const CONVERSATION_STATUSES = ['open', 'closed'] as const;
+export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
+/** Why a conversation waits for a manager: `late_message` — a message came too late for the AI. */
+export const CONVERSATION_ATTENTIONS = ['late_message'] as const;
+export type ConversationAttention = (typeof CONVERSATION_ATTENTIONS)[number];
+export const MESSAGE_DIRECTIONS = ['in', 'out'] as const;
+export type MessageDirection = (typeof MESSAGE_DIRECTIONS)[number];
+/** The customer, the AI, a manager (in the panel, or from the phone), the platform itself. */
+export const MESSAGE_AUTHORS = ['customer', 'ai', 'manager', 'system'] as const;
+export type MessageAuthor = (typeof MESSAGE_AUTHORS)[number];
+export const MESSAGE_TYPES = ['text', 'image', 'audio', 'video', 'document', 'other'] as const;
+export type MessageType = (typeof MESSAGE_TYPES)[number];
+export const MESSAGE_STATUSES = [
+  'received',
+  'queued',
+  'sent',
+  'delivered',
+  'read',
+  'failed',
+  'cancelled',
+] as const;
+export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
+export const ATTACHMENT_STATUSES = ['pending', 'stored', 'failed'] as const;
+export type AttachmentStatus = (typeof ATTACHMENT_STATUSES)[number];
+
+/**
+ * The lists of the section: `open` — every open conversation; `mine` — the open ones assigned to
+ * the manager asking; `attention` — those that wait for a manager (a message came too late for the
+ * AI); `closed` — the closed ones.
+ */
+export const CONVERSATION_FILTERS = ['open', 'mine', 'attention', 'closed'] as const;
+export type ConversationFilter = (typeof CONVERSATION_FILTERS)[number];
+
+/** Conversations on a page of a list, and messages on a page of a conversation. */
+export const CONVERSATIONS_PAGE_SIZE = 50;
+export const MESSAGES_PAGE_SIZE = 50;
+/** The longest reply a manager sends from the panel. */
+export const REPLY_MAX_LENGTH = 4096;
+/** The latest message of a conversation is shown in its list cut to this many characters. */
+export const PREVIEW_MAX_LENGTH = 120;
+
+const Iso = z.iso.datetime({ offset: true });
+
+/** Query of `GET /api/conversations`: newest first (by the latest message), page by page. */
+export const ConversationsQuerySchema = z.object({
+  filter: z.enum(CONVERSATION_FILTERS).default('open'),
+  before: ErrorLogCursorSchema.optional(),
+});
+export type ConversationsQuery = z.infer<typeof ConversationsQuerySchema>;
+
+/** One conversation as the list and the header of the conversation show it. */
+export const ConversationSummarySchema = z.object({
+  id: z.uuid(),
+  channel: z.literal('whatsapp'),
+  customer: z.object({
+    id: z.uuid(),
+    /** As the customer gave it, or as the channel showed it; null until known. */
+    name: z.string().nullable(),
+    /** Digits of the international number (`formatPhoneNumber` shows them); null until known. */
+    phone: z.string().nullable(),
+  }),
+  mode: z.enum(CONVERSATION_MODES),
+  status: z.enum(CONVERSATION_STATUSES),
+  /** The contact existed in WhatsApp before the number was connected. */
+  preexisting: z.boolean(),
+  assignedManager: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  /** The customer's messages since a manager last read the conversation. */
+  unreadCount: z.int().min(0),
+  attention: z.enum(CONVERSATION_ATTENTIONS).nullable(),
+  attentionAt: Iso.nullable(),
+  lastMessageAt: Iso,
+  /** The latest message, its text cut to PREVIEW_MAX_LENGTH; null when none is stored. */
+  lastMessage: z
+    .object({
+      author: z.enum(MESSAGE_AUTHORS),
+      type: z.enum(MESSAGE_TYPES),
+      text: z.string().nullable(),
+      deleted: z.boolean(),
+    })
+    .nullable(),
+  /**
+   * The contact is on the allow-list as it is stored now: only then can a reply go (a number taken
+   * off the list keeps its stored conversation, and gets nothing more).
+   */
+  listed: z.boolean(),
+});
+export type ConversationSummary = z.infer<typeof ConversationSummarySchema>;
+
+/** Response of `GET /api/conversations`. */
+export const ConversationsResponseSchema = z.object({
+  conversations: z.array(ConversationSummarySchema),
+  /** Pass as `before` for the next, older page; null when there is none. */
+  nextBefore: ErrorLogCursorSchema.nullable(),
+});
+export type ConversationsResponse = z.infer<typeof ConversationsResponseSchema>;
+
+/** Query of `GET /api/conversations/:id/messages`: newest first, page by page. */
+export const MessagesQuerySchema = z.object({
+  before: ErrorLogCursorSchema.optional(),
+});
+export type MessagesQuery = z.infer<typeof MessagesQuerySchema>;
+
+/** A file of a message: what the panel shows of it; the file itself is `GET /api/attachments/:id`. */
+export const AttachmentViewSchema = z.object({
+  id: z.uuid(),
+  mimeType: z.string().nullable(),
+  fileName: z.string().nullable(),
+  /** Bytes; null until known. */
+  size: z.int().min(0).nullable(),
+  /** Seconds of a voice message or a video. */
+  duration: z.int().min(0).nullable(),
+  status: z.enum(ATTACHMENT_STATUSES),
+});
+export type AttachmentView = z.infer<typeof AttachmentViewSchema>;
+
+/** One message of a conversation. */
+export const MessageViewSchema = z.object({
+  id: z.uuid(),
+  direction: z.enum(MESSAGE_DIRECTIONS),
+  author: z.enum(MESSAGE_AUTHORS),
+  /** The manager who wrote it in the panel; null for every other message (from the phone too). */
+  managerName: z.string().nullable(),
+  type: z.enum(MESSAGE_TYPES),
+  /** The current version of the text, or the caption of a file. */
+  text: z.string().nullable(),
+  /** The versions before the current one, oldest first (the message was edited). */
+  editHistory: z.array(z.object({ text: z.string().nullable(), replacedAt: Iso })),
+  editedAt: Iso.nullable(),
+  /** The customer deleted it; its text stays for the manager. */
+  deletedAt: Iso.nullable(),
+  status: z.enum(MESSAGE_STATUSES),
+  /** Why sending failed; never the customer's data. */
+  error: z.string().nullable(),
+  /** It waits for the channel (the session does not work, or WhatsApp restricts the number). */
+  heldAt: Iso.nullable(),
+  /** The customer's reaction (an emoji). */
+  reaction: z.string().nullable(),
+  /** When it was written, or when it goes out (an outgoing message). */
+  occurredAt: Iso,
+  attachments: z.array(AttachmentViewSchema),
+});
+export type MessageView = z.infer<typeof MessageViewSchema>;
+
+/** Response of `GET /api/conversations/:id/messages`: newest first. */
+export const MessagesResponseSchema = z.object({
+  messages: z.array(MessageViewSchema),
+  nextBefore: ErrorLogCursorSchema.nullable(),
+});
+export type MessagesResponse = z.infer<typeof MessagesResponseSchema>;
+
+/** Body of `POST /api/conversations/:id/messages`: a manager's reply. */
+export const ReplyRequestSchema = z.object({
+  text: z.string().trim().min(1).max(REPLY_MAX_LENGTH),
+});
+export type ReplyRequest = z.infer<typeof ReplyRequestSchema>;
+
+/** Response of the reply: the message is queued; it goes out at the pace of the number. */
+export const ReplyResponseSchema = z.object({ messageId: z.uuid() });
+export type ReplyResponse = z.infer<typeof ReplyResponseSchema>;
+
+/** The codes of the section's refusals, for the panel's messages. */
+export const ConversationsErrorCode = {
+  /** 409: the contact is no longer on the allow-list: no reply goes to it. */
+  notListed: 'CONVERSATION_NOT_LISTED',
+  /** 409: WhatsApp is not configured on the server: no reply can go. */
+  channelNotConfigured: 'CONVERSATION_CHANNEL_NOT_CONFIGURED',
+} as const;

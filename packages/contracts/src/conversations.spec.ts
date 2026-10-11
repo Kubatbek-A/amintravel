@@ -1,0 +1,22 @@
+import { describe, expect, it } from 'vitest';
+import { ConversationsQuerySchema, REPLY_MAX_LENGTH, ReplyRequestSchema } from './conversations.js';
+
+describe('the requests of the «Диалоги» section', () => {
+  it('lists the open conversations unless a list is asked for, and no list it does not have', () => {
+    expect(ConversationsQuerySchema.parse({})).toEqual({ filter: 'open' });
+    expect(ConversationsQuerySchema.parse({ filter: 'mine' })).toEqual({ filter: 'mine' });
+    expect(ConversationsQuerySchema.safeParse({ filter: 'all' }).success).toBe(false);
+    expect(ConversationsQuerySchema.safeParse({ before: '1' }).success).toBe(false);
+  });
+
+  it('takes a reply without the spaces around it, neither empty nor too long', () => {
+    expect(ReplyRequestSchema.parse({ text: '  Добрый день!\n' })).toEqual({
+      text: 'Добрый день!',
+    });
+    expect(ReplyRequestSchema.safeParse({ text: ' \n ' }).success).toBe(false);
+    expect(ReplyRequestSchema.safeParse({ text: 'а'.repeat(REPLY_MAX_LENGTH) }).success).toBe(true);
+    expect(ReplyRequestSchema.safeParse({ text: 'а'.repeat(REPLY_MAX_LENGTH + 1) }).success).toBe(
+      false,
+    );
+  });
+});

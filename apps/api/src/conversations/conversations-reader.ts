@@ -1,0 +1,275 @@
+import {
+  CONVERSATIONS_PAGE_SIZE,
+  type ConversationFilter,
+  type ConversationSummary,
+  type ConversationsResponse,
+  MESSAGES_PAGE_SIZE,
+  type MessagesResponse,
+  type MessageView,
+  PREVIEW_MAX_LENGTH,
+} from '@amin/contracts';
+import { Injectable } from '@nestjs/common';
+import { and, asc, desc, eq, inArray, isNotNull, type SQL, sql } from 'drizzle-orm';
+import type { Db } from '../db/client.js';
+import { InjectDb } from '../db/database.module.js';
+import {
+  attachments,
+  conversations,
+  customerIdentities,
+  customers,
+  managers,
+  messages,
+} from '../db/schema.js';
+import { microsOf, olderThan, readTimeCursor, writeTimeCursor } from '../db/time-cursor.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { withoutCustomerData } from './data-error.js';
+
+const iso = (date: Date) => date.toISOString();
+const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
+
+/** The columns of a conversation the section shows, with its customer and assigned manager. */
+const SUMMARY = {
+  id: conversations.id,
+  channel: conversations.channel,
+  customerId: customers.id,
+  customerName: customers.name,
+  customerPhone: customers.phone,
+  mode: conversations.mode,
+  status: conversations.status,
+  preexisting: conversations.preexisting,
+  assignedId: managers.id,
+  assignedName: managers.name,
+  unreadCount: conversations.unreadCount,
+  attention: conversations.attention,
+  attentionAt: conversations.attentionAt,
+  lastMessageAt: conversations.lastMessageAt,
+  createdAt: conversations.createdAt,
+  cursorMicros: microsOf(conversations.lastMessageAt),
+};
+
+/** Conversations with their customer and assigned manager, newest first by the latest message. */
+function summariesOf(db: Db, where: SQL | undefined, limit: number) {
+  return db
+    .select(SUMMARY)
+    .from(conversations)
+    .innerJoin(customers, eq(customers.id, conversations.customerId))
+    .leftJoin(managers, eq(managers.id, conversations.assignedManagerId))
+    .where(where)
+    .orderBy(desc(conversations.lastMessageAt), desc(conversations.id))
+    .limit(limit);
+}
+type SummaryRow = Awaited<ReturnType<typeof summariesOf>>[number];
+
+/**
+ * What the «Диалоги» section reads (stage 3, part 6): the lists of conversations, newest first by
+ * the latest message, and the messages of one, newest first — both page by page by a cursor of the
+ * time and the id, without OFFSET, by the indexes of migrations 0012 and 0017. Only what the
+ * platform stored: the conversations of the WhatsApp allow-list (nothing else is ever stored); a
+ * contact taken off the list keeps its conversation, shown as not listed (no reply goes to it).
+ * Nothing here calls WAHA.
+ */
+@Injectable()
+export class ConversationsReader {
+  constructor(
+    @InjectDb() private readonly db: Db,
+    private readonly settings: SettingsService,
+  ) {}
+
+  /** A page of a list; `mine` is the open conversations assigned to `managerId`. */
+  async list(
+    filter: ConversationFilter,
+    managerId: string,
+    before?: string,
+  ): Promise<ConversationsResponse> {
+    const of: Record<ConversationFilter, SQL | undefined> = {
+      open: eq(conversations.status, 'open'),
+      mine: and(eq(conversations.status, 'open'), eq(conversations.assignedManagerId, managerId)),
+      attention: isNotNull(conversations.attention),
+      closed: eq(conversations.status, 'closed'),
+    };
+    const rows = await withoutCustomerData('read the conversations', () =>
+      summariesOf(
+        this.db,
+        and(
+          of[filter],
+          isNotNull(conversations.lastMessageAt),
+          before === undefined
+            ? undefined
+            : olderThan(conversations.lastMessageAt, conversations.id, readTimeCursor(before)),
+        ),
+        // One more than a page: whether an older page exists, without counting.
+        CONVERSATIONS_PAGE_SIZE + 1,
+      ),
+    );
+    const page = rows.slice(0, CONVERSATIONS_PAGE_SIZE);
+    const last = page.at(-1);
+    return {
+      conversations: await this.#views(page),
+      nextBefore:
+        rows.length > CONVERSATIONS_PAGE_SIZE && last !== undefined
+          ? writeTimeCursor({ micros: last.cursorMicros, id: last.id })
+          : null,
+    };
+  }
+
+  /** One conversation; undefined when there is none. */
+  async get(id: string): Promise<ConversationSummary | undefined> {
+    const rows = await withoutCustomerData('read a conversation', () =>
+      summariesOf(this.db, eq(conversations.id, id), 1),
+    );
+    const [view] = await this.#views(rows);
+    return view;
+  }
+
+  /** A page of the messages of a conversation, newest first; undefined when there is none. */
+  async messages(conversationId: string, before?: string): Promise<MessagesResponse | undefined> {
+    return withoutCustomerData('read the messages', async () => {
+      const [exists] = await this.db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.id, conversationId));
+      if (exists === undefined) return undefined;
+      const rows = await this.db
+        .select({
+          message: messages,
+          managerName: managers.name,
+          cursorMicros: microsOf(messages.occurredAt),
+        })
+        .from(messages)
+        .leftJoin(managers, eq(managers.id, messages.managerId))
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            before === undefined
+              ? undefined
+              : olderThan(messages.occurredAt, messages.id, readTimeCursor(before)),
+          ),
+        )
+        .orderBy(desc(messages.occurredAt), desc(messages.id))
+        .limit(MESSAGES_PAGE_SIZE + 1);
+      const page = rows.slice(0, MESSAGES_PAGE_SIZE);
+      const files =
+        page.length === 0
+          ? []
+          : await this.db
+              .select()
+              .from(attachments)
+              .where(
+                inArray(
+                  attachments.messageId,
+                  page.map((row) => row.message.id),
+                ),
+              )
+              .orderBy(asc(attachments.messageId), asc(attachments.position));
+      const last = page.at(-1);
+      return {
+        messages: page.map(({ message, managerName }): MessageView => ({
+          id: message.id,
+          direction: message.direction,
+          author: message.author,
+          managerName,
+          type: message.type,
+          text: message.text,
+          editHistory: message.editHistory.map((version) => ({
+            text: version.text,
+            replacedAt: version.replacedAt,
+          })),
+          editedAt: isoOrNull(message.editedAt),
+          deletedAt: isoOrNull(message.deletedAt),
+          status: message.status,
+          error: message.error,
+          heldAt: isoOrNull(message.heldAt),
+          reaction: message.reaction,
+          occurredAt: iso(message.occurredAt),
+          attachments: files
+            .filter((file) => file.messageId === message.id)
+            .map((file) => ({
+              id: file.id,
+              mimeType: file.mimeType,
+              fileName: file.fileName,
+              size: file.size,
+              duration: file.duration,
+              status: file.status,
+            })),
+        })),
+        nextBefore:
+          rows.length > MESSAGES_PAGE_SIZE && last !== undefined
+            ? writeTimeCursor({ micros: last.cursorMicros, id: last.message.id })
+            : null,
+      };
+    });
+  }
+
+  /**
+   * The rows as the section shows them: with the latest message of each (one query, by the index
+   * of a conversation's messages) and whether its contact is on the allow-list as stored now.
+   */
+  async #views(rows: readonly SummaryRow[]): Promise<ConversationSummary[]> {
+    if (rows.length === 0) return [];
+    const ids = rows.map((row) => row.id);
+    const [latest, phones, allowed] = await withoutCustomerData('read the conversations', () =>
+      Promise.all([
+        this.db
+          .selectDistinctOn([messages.conversationId], {
+            conversationId: messages.conversationId,
+            author: messages.author,
+            type: messages.type,
+            text: sql<string | null>`left(${messages.text}, ${PREVIEW_MAX_LENGTH})`,
+            deletedAt: messages.deletedAt,
+          })
+          .from(messages)
+          .where(inArray(messages.conversationId, ids))
+          .orderBy(messages.conversationId, desc(messages.occurredAt), desc(messages.id)),
+        this.db
+          .select({
+            customerId: customerIdentities.customerId,
+            number: customerIdentities.externalId,
+          })
+          .from(customerIdentities)
+          .where(
+            and(
+              inArray(
+                customerIdentities.customerId,
+                rows.map((row) => row.customerId),
+              ),
+              eq(customerIdentities.channel, 'whatsapp'),
+              eq(customerIdentities.kind, 'phone'),
+            ),
+          ),
+        this.settings.current('whatsapp.allowedNumbers'),
+      ]),
+    );
+    return rows.map((row) => {
+      const message = latest.find((entry) => entry.conversationId === row.id);
+      return {
+        id: row.id,
+        channel: row.channel,
+        customer: { id: row.customerId, name: row.customerName, phone: row.customerPhone },
+        mode: row.mode,
+        status: row.status,
+        preexisting: row.preexisting,
+        assignedManager:
+          row.assignedId === null || row.assignedName === null
+            ? null
+            : { id: row.assignedId, name: row.assignedName },
+        unreadCount: row.unreadCount,
+        attention: row.attention,
+        attentionAt: isoOrNull(row.attentionAt),
+        lastMessageAt: iso(row.lastMessageAt ?? row.createdAt),
+        lastMessage:
+          message === undefined
+            ? null
+            : {
+                author: message.author,
+                type: message.type,
+                text: message.text,
+                deleted: message.deletedAt !== null,
+              },
+        // The same check as ContactAllowList.listedNumbers (kind 'phone', in the list).
+        listed: phones.some(
+          (phone) => phone.customerId === row.customerId && allowed.includes(phone.number),
+        ),
+      };
+    });
+  }
+}

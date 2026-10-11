@@ -6,6 +6,7 @@ import { CatalogModule } from './catalog/catalog.module.js';
 import { ChannelsWebModule } from './channels/channels-web.module.js';
 import type { AppConfig } from './config/config.js';
 import { ConfigModule } from './config/config.module.js';
+import { ConversationsAdminModule } from './conversations/conversations-admin.module.js';
 import { ConversationsModule } from './conversations/conversations.module.js';
 import { DatabaseModule } from './db/database.module.js';
 import { ErrorLogModule } from './error-log/error-log.module.js';
@@ -49,6 +50,7 @@ export class WebModule {
         ErrorLogModule,
         ConversationsModule,
         ChannelsWebModule,
+        ConversationsAdminModule,
       ],
       controllers: [HealthController],
       providers: [ReadinessService, { provide: APP_FILTER, useClass: AllExceptionsFilter }],

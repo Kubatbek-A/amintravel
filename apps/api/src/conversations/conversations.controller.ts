@@ -1,0 +1,160 @@
+import {
+  type ConversationSummary,
+  ConversationsErrorCode,
+  type ConversationsQuery,
+  ConversationsQuerySchema,
+  type ConversationsResponse,
+  type MessagesQuery,
+  MessagesQuerySchema,
+  type MessagesResponse,
+  type ReplyRequest,
+  ReplyRequestSchema,
+  type ReplyResponse,
+} from '@amin/contracts';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpException,
+  HttpStatus,
+  Inject,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
+import * as z from 'zod';
+import type { AuthContext } from '../auth/auth-context.js';
+import { CurrentAuth } from '../auth/auth.decorators.js';
+import { OutgoingMessages } from '../channels/outgoing-messages.js';
+import type { AppConfig } from '../config/config.js';
+import { APP_CONFIG } from '../config/config.module.js';
+import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
+import { ConversationModes, type ModeOutcome } from './conversation-modes.js';
+import { ConversationsReader } from './conversations-reader.js';
+
+/** An id that is not a UUID is a malformed request (400), not a missing conversation. */
+const IdSchema = z.uuid().transform((id) => id.toLowerCase());
+const idPipe = new ZodValidationPipe(IdSchema);
+
+const missing = () => new NotFoundException('No such conversation');
+
+/**
+ * The «Диалоги» section (spec, section 9: `GET /conversations`, `GET /conversations/:id/messages`,
+ * `POST /conversations/:id/messages`, `takeover`, `return-to-ai`, `close`; stage 3, part 6): every
+ * signed-in manager, of either role. Only what the platform stored is shown — the conversations of
+ * the WhatsApp allow-list; a reply goes through the queue of message.send (its pace, its lease, its
+ * check of the allow-list) and only to a contact the list has now. Each action answers with the
+ * conversation as it is after it; the other open panels learn of it over WebSocket.
+ */
+@Controller('conversations')
+export class ConversationsController {
+  constructor(
+    private readonly reader: ConversationsReader,
+    private readonly modes: ConversationModes,
+    private readonly outgoing: OutgoingMessages,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  @Get()
+  list(
+    @Query(new ZodValidationPipe(ConversationsQuerySchema)) query: ConversationsQuery,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<ConversationsResponse> {
+    return this.reader.list(query.filter, auth.manager.id, query.before);
+  }
+
+  @Get(':id')
+  async get(@Param('id', idPipe) id: string): Promise<ConversationSummary> {
+    const conversation = await this.reader.get(id);
+    if (conversation === undefined) throw missing();
+    return conversation;
+  }
+
+  @Get(':id/messages')
+  async messages(
+    @Param('id', idPipe) id: string,
+    @Query(new ZodValidationPipe(MessagesQuerySchema)) query: MessagesQuery,
+  ): Promise<MessagesResponse> {
+    const page = await this.reader.messages(id, query.before);
+    if (page === undefined) throw missing();
+    return page;
+  }
+
+  /**
+   * A manager's reply: queued, it hands the conversation to the manager and cancels the AI's
+   * replies not sent yet (spec, section 11). Refused while WhatsApp is not configured on the server
+   * (no gateway would ever send it), and for a contact the allow-list no longer has.
+   */
+  @Post(':id/messages')
+  @HttpCode(HttpStatus.CREATED)
+  async reply(
+    @Param('id', idPipe) id: string,
+    @Body(new ZodValidationPipe(ReplyRequestSchema)) body: ReplyRequest,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<ReplyResponse> {
+    if (this.config.WAHA_URL === undefined || this.config.WAHA_API_KEY === undefined) {
+      throw new HttpException('WhatsApp is not configured', HttpStatus.CONFLICT, {
+        errorCode: ConversationsErrorCode.channelNotConfigured,
+      });
+    }
+    const queued = await this.outgoing.queueReply({
+      conversationId: id,
+      author: 'manager',
+      managerId: auth.manager.id,
+      text: body.text,
+    });
+    switch (queued.outcome) {
+      case 'queued':
+        return { messageId: queued.messageId };
+      case 'missing':
+        throw missing();
+      case 'refused':
+        throw new HttpException('The contact is not on the allow-list', HttpStatus.CONFLICT, {
+          errorCode: ConversationsErrorCode.notListed,
+        });
+      default:
+        // `not-ai` and `late` refuse only the AI's replies.
+        throw new Error(`a manager's reply was refused: ${queued.outcome}`);
+    }
+  }
+
+  /** The manager takes the conversation: `human`, assigned to them, the AI's replies cancelled. */
+  @Post(':id/takeover')
+  @HttpCode(HttpStatus.OK)
+  async takeOver(
+    @Param('id', idPipe) id: string,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<ConversationSummary> {
+    const { outcome } = await this.modes.takeOver(id, auth.manager.id);
+    return this.#after(id, outcome);
+  }
+
+  /** The AI answers the conversation again; nobody is assigned. */
+  @Post(':id/return-to-ai')
+  @HttpCode(HttpStatus.OK)
+  async returnToAi(@Param('id', idPipe) id: string): Promise<ConversationSummary> {
+    return this.#after(id, await this.modes.returnToAi(id));
+  }
+
+  /** The conversation is done; the customer's next message opens it again. */
+  @Post(':id/close')
+  @HttpCode(HttpStatus.OK)
+  async close(@Param('id', idPipe) id: string): Promise<ConversationSummary> {
+    return this.#after(id, await this.modes.close(id));
+  }
+
+  /** A manager read the conversation: its unread count goes to 0. */
+  @Post(':id/read')
+  @HttpCode(HttpStatus.OK)
+  async markRead(@Param('id', idPipe) id: string): Promise<ConversationSummary> {
+    return this.#after(id, await this.modes.markRead(id));
+  }
+
+  async #after(id: string, outcome: ModeOutcome): Promise<ConversationSummary> {
+    const conversation = outcome === 'missing' ? undefined : await this.reader.get(id);
+    if (conversation === undefined) throw missing();
+    return conversation;
+  }
+}
