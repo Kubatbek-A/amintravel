@@ -7,26 +7,33 @@ const QR_KEY = ['channels', 'whatsapp', 'qr'] as const;
 
 /** While the session is on its way (starting, waiting for the QR code), it is asked often. */
 export const WHATSAPP_POLL_MS = 3_000;
+/**
+ * While WAHA does not answer, less often: a gateway that is down stays down for minutes (stage 3,
+ * part 3 «Переносы»), and every question to it waits for its timeout.
+ */
+export const UNAVAILABLE_POLL_MS = 15_000;
 /** WhatsApp changes the QR code about every 20 s: a fresh one is asked for sooner. */
 export const QR_POLL_MS = 15_000;
 
 /** States that end on their own: the page follows them. */
 const MOVING: readonly WhatsAppSessionState[] = [
-  'unavailable',
   'STARTING',
   'SCAN_QR_CODE',
   'PASSKEY_REQUIRED',
   'PASSKEY_CONFIRMATION_REQUIRED',
 ];
 
+/** How often the state is asked again in this state of the session; false: not on its own. */
+export function whatsAppPollInterval(session: WhatsAppSessionState | undefined): number | false {
+  if (session === 'unavailable') return UNAVAILABLE_POLL_MS;
+  return session !== undefined && MOVING.includes(session) ? WHATSAPP_POLL_MS : false;
+}
+
 export function useWhatsApp() {
   return useQuery({
     queryKey: WHATSAPP_KEY,
     queryFn: ({ signal }) => getWhatsApp(signal),
-    refetchInterval: (query) =>
-      query.state.data !== undefined && MOVING.includes(query.state.data.session)
-        ? WHATSAPP_POLL_MS
-        : false,
+    refetchInterval: (query) => whatsAppPollInterval(query.state.data?.session),
   });
 }
 
