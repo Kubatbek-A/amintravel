@@ -1,0 +1,178 @@
+import { type ConversationSummary, formatPhoneNumber } from '@amin/contracts';
+import { Alert, Anchor, Button, Center, Group, Loader, Stack, Text, Title } from '@mantine/core';
+import { useDocumentVisibility } from '@mantine/hooks';
+import { type ReactNode, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, useParams } from 'react-router';
+import { isApiRequestError } from '../api/client.js';
+import type { ConversationAction } from '../api/conversations.js';
+import { errorMessage } from '../api/error-message.js';
+import { useCurrentManager } from '../auth/session.js';
+import { customerTitle } from '../conversations/conversation-text.js';
+import { conversationsErrorMessage } from '../conversations/conversations-error.js';
+import { MessageItem } from '../conversations/message-item.js';
+import { ReplyForm } from '../conversations/reply-form.js';
+import {
+  useConversation,
+  useConversationAction,
+  useMessages,
+} from '../conversations/use-conversations.js';
+import { ConversationBadges } from './conversations-page.js';
+
+/**
+ * The actions a manager may take on the conversation as it is now: taking it, unless it is already
+ * theirs; giving it back to the AI while a manager answers it; closing it while it is open.
+ */
+function actionsOf(conversation: ConversationSummary, managerId: string | undefined) {
+  const actions: ConversationAction[] = [];
+  const theirs = conversation.mode === 'human' && conversation.assignedManager?.id === managerId;
+  if (!theirs) actions.push('takeover');
+  if (conversation.mode === 'human') actions.push('return-to-ai');
+  if (conversation.status === 'open') actions.push('close');
+  return actions;
+}
+
+/** The messages, oldest at the top, with the way to the earlier ones. */
+function Messages({ conversationId }: { conversationId: string }) {
+  const { t } = useTranslation();
+  const messages = useMessages(conversationId);
+  if (messages.data === undefined && !messages.isError) {
+    return (
+      <Center py="md">
+        <Loader aria-label={t('app.loading')} />
+      </Center>
+    );
+  }
+  if (messages.data === undefined) {
+    return (
+      <Stack align="flex-start">
+        <Alert color="red" role="alert">
+          {errorMessage(messages.error, t)}
+        </Alert>
+        <Button onClick={() => void messages.refetch()}>{t('errors.retry')}</Button>
+      </Stack>
+    );
+  }
+  // The pages come newest first; the conversation reads from the top down.
+  const ordered = messages.data.pages.flatMap((page) => page.messages).reverse();
+  return (
+    <Stack gap="xs">
+      {messages.hasNextPage && (
+        <Group justify="center">
+          <Button
+            variant="subtle"
+            loading={messages.isFetchingNextPage}
+            onClick={() => void messages.fetchNextPage()}
+          >
+            {t('conversations.conversation.earlier')}
+          </Button>
+        </Group>
+      )}
+      {messages.isFetchNextPageError && (
+        <Alert color="red" role="alert">
+          {errorMessage(messages.error, t)}
+        </Alert>
+      )}
+      {ordered.length === 0 ? (
+        <Text c="dimmed">{t('conversations.conversation.empty')}</Text>
+      ) : (
+        ordered.map((message) => <MessageItem key={message.id} message={message} />)
+      )}
+    </Stack>
+  );
+}
+
+/**
+ * One conversation of the «Диалоги» section: who the customer is, who answers (the AI or a
+ * manager), its marks, the messages page by page, the actions — take it, give it back to the AI,
+ * close it — and the reply. Opening it marks it read, and so does every new message of the
+ * customer while it is open in a tab in front. It keeps itself up to date (realtime/).
+ */
+export function ConversationPage() {
+  const { t } = useTranslation();
+  const { id = '' } = useParams();
+  const me = useCurrentManager();
+  const conversation = useConversation(id);
+  const action = useConversationAction(id);
+  const visibility = useDocumentVisibility();
+  const unread = conversation.data?.unreadCount ?? 0;
+  const { mutate: markRead, isPending: marking } = action;
+  // A read that failed is not tried again at once, or it would be tried for ever.
+  const readFailed = action.isError && action.variables === 'read';
+
+  useEffect(() => {
+    if (unread > 0 && !marking && !readFailed && visibility === 'visible') markRead('read');
+  }, [unread, marking, readFailed, visibility, markRead]);
+
+  let content: ReactNode;
+  if (conversation.data === undefined && !conversation.isError) {
+    content = (
+      <Center py="xl">
+        <Loader aria-label={t('app.loading')} />
+      </Center>
+    );
+  } else if (conversation.data === undefined) {
+    content = (
+      <Stack align="flex-start">
+        <Alert color="red" role="alert">
+          {isApiRequestError(conversation.error, 'NOT_FOUND')
+            ? t('conversations.conversation.notFound')
+            : errorMessage(conversation.error, t)}
+        </Alert>
+        <Button onClick={() => void conversation.refetch()}>{t('errors.retry')}</Button>
+      </Stack>
+    );
+  } else {
+    const current = conversation.data;
+    const title = customerTitle(current.customer, t);
+    const { phone } = current.customer;
+    const actions = actionsOf(current, me.data?.id);
+    content = (
+      <Stack>
+        <Group justify="space-between" align="flex-start">
+          <Stack gap={4}>
+            <Title order={2}>{title}</Title>
+            {phone !== null && title !== formatPhoneNumber(phone) && (
+              <Text c="dimmed">{formatPhoneNumber(phone)}</Text>
+            )}
+            <ConversationBadges conversation={current} />
+          </Stack>
+          <Group gap="xs">
+            {actions.map((name) => (
+              <Button
+                key={name}
+                variant={name === 'takeover' ? 'filled' : 'default'}
+                loading={action.isPending && action.variables === name}
+                onClick={() => action.mutate(name)}
+              >
+                {t(`conversations.conversation.actions.${name}`)}
+              </Button>
+            ))}
+          </Group>
+        </Group>
+        {action.error && action.variables !== 'read' && (
+          <Alert color="red" role="alert">
+            {conversationsErrorMessage(action.error, t)}
+          </Alert>
+        )}
+        {current.attention !== null && (
+          <Alert color="orange">{t('conversations.conversation.attention')}</Alert>
+        )}
+        <Messages conversationId={current.id} />
+        <ReplyForm
+          conversationId={current.id}
+          blocked={current.listed ? undefined : t('conversations.reply.notListed')}
+        />
+      </Stack>
+    );
+  }
+
+  return (
+    <Stack>
+      <Anchor component={Link} to="/conversations" size="sm">
+        {t('conversations.conversation.back')}
+      </Anchor>
+      {content}
+    </Stack>
+  );
+}
