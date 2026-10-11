@@ -126,7 +126,8 @@ interface Call {
 /**
  * The few calls of WAHA's HTTP API (OpenAPI 2026.9.2) the platform makes, with the key in the
  * `X-Api-Key` header (never in an address). Every answer is checked against the documented fields
- * it is read for; anything else is a WahaCallError. No retry here: the jobs retry.
+ * it is read for; anything else is a WahaCallError. No retry here: the jobs retry. No redirect is
+ * followed (`redirect: 'error'`): the key would go along to wherever it points.
  */
 export class WahaClient {
   readonly #baseUrl: string;
@@ -355,7 +356,7 @@ export class WahaClient {
     }
     let response: Response;
     try {
-      response = await this.#fetch(target, { headers: this.#headers(), signal });
+      response = await this.#fetch(target, { headers: this.#headers(), signal, redirect: 'error' });
     } catch (error) {
       throw new WahaCallError('fetch the file', undefined, error);
     }
@@ -427,6 +428,7 @@ export class WahaClient {
         headers: this.#headers(call.body !== undefined),
         ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
         signal: call.signal,
+        redirect: 'error',
       });
     } catch (error) {
       throw new WahaCallError(operation, undefined, error);
