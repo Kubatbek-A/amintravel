@@ -10,7 +10,7 @@ import {
   type StoredChannelEvent,
 } from '../channel-gateway.js';
 import { WAHA_SESSION_STATUSES } from './waha-client.js';
-import { canonicalMessageId, chatOf } from './waha-ids.js';
+import { canonicalMessageId, chatIdOf, chatOf, type MessageSides } from './waha-ids.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
 
 /*
@@ -19,6 +19,9 @@ import { WhatsAppContacts } from './whatsapp-contacts.js';
  * the documented fields that are read here, with limits; the rest of an event — `_data` of the
  * engine above all, which "may be changed anytime" — is never read. A field of another type is a
  * form this gateway does not read (ChannelEventShapeError: «Ошибки», by our id of the event).
+ *
+ * GOWS differs from the OpenAPI in one documented field (seen on the live number, 2026-10-11):
+ * `to` is null either way, so the chat of our own message is only in its id (chatIdOf).
  */
 
 /** What a message WhatsApp did not deliver (ack −1) stores; no restart mends it. */
@@ -43,8 +46,8 @@ const MediaSchema = z
 export const WahaMessageSchema = z.looseObject({
   id: MessageIdSchema,
   timestamp: SecondsSchema,
-  from: ChatIdSchema,
-  to: ChatIdSchema,
+  from: ChatIdSchema.nullish(),
+  to: ChatIdSchema.nullish(),
   fromMe: z.boolean(),
   body: z.string().max(65_536).nullish(),
   hasMedia: z.boolean(),
@@ -56,8 +59,8 @@ export type WahaMessage = z.infer<typeof WahaMessageSchema>;
 /** `WAMessageAckBody`: −1 ERROR, 0 PENDING, 1 SERVER, 2 DEVICE, 3 READ, 4 PLAYED. */
 const AckSchema = z.looseObject({
   id: MessageIdSchema,
-  from: ChatIdSchema,
-  to: ChatIdSchema,
+  from: ChatIdSchema.nullish(),
+  to: ChatIdSchema.nullish(),
   fromMe: z.boolean(),
   ack: z.number().int().min(-1).max(4),
 });
@@ -76,8 +79,8 @@ const RevokedSchema = z.looseObject({
 const ReactionSchema = z.looseObject({
   id: MessageIdSchema,
   timestamp: SecondsSchema,
-  from: ChatIdSchema,
-  to: ChatIdSchema,
+  from: ChatIdSchema.nullish(),
+  to: ChatIdSchema.nullish(),
   fromMe: z.boolean(),
   reaction: z.looseObject({ text: z.string().max(100), messageId: MessageIdSchema }),
 });
@@ -141,7 +144,9 @@ interface Customer {
 
 /**
  * What a stored WAHA event means for the conversations (the `interpret` of WhatsApp's gateway).
- * The chat is the other party: `from`, or `to` for our own message. A chat by number is that
+ * The chat is the other party: `from`, or `to` for our own message — or, where GOWS leaves `to`
+ * empty, the chat its id names (chatIdOf); an event that names no chat is a form this gateway does
+ * not read. `from` of our own message is the account itself. A chat by number is that
  * number; a chat by LID is the listed number the LID was resolved for (`whatsapp_contacts`) — or
  * nothing, for a LID nobody resolved (the webhook drops those; a list changed in between ends
  * here). Both ids go to the customer, the number first.
@@ -170,7 +175,7 @@ export class WahaEventReader {
         const ack = this.#parse(event, AckSchema, payload);
         const status = STATUS_OF_ACK[ack.ack];
         if (!ack.fromMe || status === undefined) return [];
-        if ((await this.#customerOf(ack.to)) === undefined) return [];
+        if ((await this.#customerOf(this.#chatOf(event, ack))) === undefined) return [];
         return [
           {
             kind: 'status',
@@ -182,9 +187,7 @@ export class WahaEventReader {
       }
       case 'message.edited': {
         const edited = this.#parse(event, EditedSchema, payload);
-        if ((await this.#customerOf(edited.fromMe ? edited.to : edited.from)) === undefined) {
-          return [];
-        }
+        if ((await this.#customerOf(this.#chatOf(event, edited))) === undefined) return [];
         return [
           {
             kind: 'edit',
@@ -198,12 +201,11 @@ export class WahaEventReader {
         const revoked = this.#parse(event, RevokedSchema, payload);
         const message = revoked.after ?? revoked.before;
         const id = revoked.revokedMessageId ?? revoked.before?.id;
-        if (message?.from === undefined || message.to === undefined || id === undefined) {
+        if (message === undefined || message === null || id === undefined) {
           throw new ChannelEventShapeError(event.id);
         }
-        if ((await this.#customerOf(message.fromMe ? message.to : message.from)) === undefined) {
-          return [];
-        }
+        const chat = this.#chatOf(event, { ...message, fromMe: message.fromMe ?? false });
+        if ((await this.#customerOf(chat)) === undefined) return [];
         const at = revoked.after?.timestamp;
         return [
           {
@@ -216,7 +218,7 @@ export class WahaEventReader {
       case 'message.reaction': {
         const reaction = this.#parse(event, ReactionSchema, payload);
         if (reaction.fromMe) return [];
-        if ((await this.#customerOf(reaction.from)) === undefined) return [];
+        if ((await this.#customerOf(this.#chatOf(event, reaction))) === undefined) return [];
         return [
           {
             kind: 'reaction',
@@ -239,7 +241,7 @@ export class WahaEventReader {
   }
 
   async #message(event: StoredChannelEvent, message: WahaMessage): Promise<ChannelUpdate[]> {
-    const customer = await this.#customerOf(message.fromMe ? message.to : message.from);
+    const customer = await this.#customerOf(this.#chatOf(event, message));
     if (customer === undefined) return [];
     // The form of the id is checked first: a message WhatsApp could not have sent is refused at
     // once, whether or not the moment of the connection is known yet.
@@ -301,6 +303,13 @@ export class WahaEventReader {
       ],
       preexisting: known?.preexisting ?? false,
     };
+  }
+
+  /** The chat of a message (chatIdOf); an event that names none is not one this gateway reads. */
+  #chatOf(event: StoredChannelEvent, sides: MessageSides): string {
+    const chat = chatIdOf(sides);
+    if (chat === undefined) throw new ChannelEventShapeError(event.id);
+    return chat;
   }
 
   #ref(event: StoredChannelEvent, id: string): MessageRef {

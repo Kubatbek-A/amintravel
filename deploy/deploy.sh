@@ -27,9 +27,10 @@
 #      configuration changed, removes old images (the new and the previous one stay, for a manual
 #      rollback);
 #   9. once WAHA's keys are in .env (WAHA_API_KEY, WAHA_WEBHOOK_HMAC_KEY, WAHA_DB_PASSWORD): the
-#      PostgreSQL role `waha` (step 4, before the backup) and the `waha` service (profile
-#      `whatsapp`) — started or recreated when its configuration changed; a WAHA that does not
-#      start does not undo the release (code 4).
+#      passwords of WAHA's disabled dashboard and Swagger, made once into .env (unset, WAHA makes
+#      up its own and prints them in its log); the PostgreSQL role `waha` (step 4, before the
+#      backup) and the `waha` service (profile `whatsapp`) — started or recreated when its
+#      configuration changed; a WAHA that does not start does not undo the release (code 4).
 #
 # Migrations only ever add (README, «Сервер и деплой»): the previous release keeps working on the
 # new schema, so a refused or rolled-back release needs no database rollback.
@@ -145,6 +146,17 @@ if [ "$WHATSAPP" = 1 ]; then
     refuse "WAHA_API_KEY, WAHA_WEBHOOK_HMAC_KEY and WAHA_DB_PASSWORD go together in .env"
   [[ $WAHA_DB_PASSWORD =~ ^[A-Za-z0-9]{24,}$ ]] ||
     refuse "WAHA_DB_PASSWORD must be at least 24 letters and digits"
+  # WAHA makes up the passwords of its dashboard and Swagger when they are not set, and prints them
+  # in its log at every start, though both are disabled (seen 2026-10-11): each is made here once —
+  # letters and digits — and written to .env; never shown. One already there is kept.
+  for name in WAHA_DASHBOARD_PASSWORD WHATSAPP_SWAGGER_PASSWORD; do
+    if [ -z "${!name:-}" ]; then
+      value=$(openssl rand -hex 24)
+      set_env "$name" "$value"
+      export "$name=$value"
+    fi
+    [[ ${!name} =~ ^[A-Za-z0-9]{24,}$ ]] || refuse "$name must be at least 24 letters and digits"
+  done
 fi
 
 # --- images -------------------------------------------------------------------------------------

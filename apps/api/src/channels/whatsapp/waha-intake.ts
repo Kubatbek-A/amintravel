@@ -1,12 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import * as z from 'zod';
 import type { AppConfig } from '../../config/config.js';
 import { InjectConfig } from '../../config/config.module.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import type { ChannelIntake, DropReason, Reception, WebhookDelivery } from '../channel-intake.js';
+import { EventShapes, NOT_JSON } from './event-shapes.js';
 import { LidDirectory } from './lid-directory.js';
 import { WAHA_EVENTS, WAHA_SESSION } from './waha-names.js';
-import { chatOf } from './waha-ids.js';
+import { chatIdOf, chatOf, isOwnChat } from './waha-ids.js';
 import {
   hasValidWahaSignature,
   WAHA_HMAC_ALGORITHM_HEADER,
@@ -45,11 +46,21 @@ const EnvelopeSchema = z.looseObject({
   payload: z.record(z.string(), z.unknown()),
 });
 
-/** The side of a message that names its chat: the other party, whichever way it went. */
+/**
+ * What names the chat of a message: its sides and its id. GOWS leaves `to` null either way (seen
+ * on the live number, 2026-10-11): the chat of our own message is then only in its id (chatIdOf).
+ */
 const MessageSidesSchema = z.looseObject({
-  from: z.string().max(200),
-  to: z.string().max(200),
+  id: z.string().max(300).nullish(),
+  from: z.string().max(200).nullish(),
+  to: z.string().max(200).nullish(),
   fromMe: z.boolean(),
+});
+
+/** The connected account as the envelope names it (`me`): its number and, in GOWS, its LID. */
+const OwnAccountSchema = z.looseObject({
+  id: z.string().max(200).nullish(),
+  lid: z.string().max(200).nullish(),
 });
 
 /**
@@ -66,11 +77,19 @@ const NOT_KEPT = ['me', 'environment'];
  * dropped here and only counted (stage 3, the owner's decision 3). The session's own configuration
  * filters statuses, groups, channels and broadcasts too (part 3); this check does not rely on it.
  *
+ * The chat is the other party: `from` of the customer's message, `to` of ours — or, where the
+ * engine leaves `to` empty (GOWS), the chat the message's id names (chatIdOf). The chat with the
+ * account itself (`me` of the envelope: its number or its LID) is never a customer's, whatever the
+ * list says (`own-chat`).
+ *
  * A chat by LID is admitted when it is the LID WAHA gave for a listed number (LidDirectory: the
  * worker resolves them, `whatsapp.contacts`) and that number is still on the list; a LID nobody
  * resolved is never admitted (closed by default). The session's status has no chat: it is kept
  * for the worker (the moment of connection, the LIDs to resolve). A delivery older than
  * STALE_EVENT_MS is dropped.
+ *
+ * While the owner switched it on, the shape of every signed delivery — never its content — is kept
+ * for the check on the live number (EventShapes, stage 3 part 4); off, nothing of it is kept.
  */
 @Injectable()
 export class WahaIntake implements ChannelIntake {
@@ -80,6 +99,7 @@ export class WahaIntake implements ChannelIntake {
     @InjectConfig() private readonly config: AppConfig,
     private readonly settings: SettingsService,
     private readonly lids: LidDirectory,
+    @Optional() @Inject(EventShapes) private readonly shapes?: EventShapes,
   ) {}
 
   async receive(delivery: WebhookDelivery): Promise<Reception> {
@@ -95,12 +115,21 @@ export class WahaIntake implements ChannelIntake {
     ) {
       return { outcome: 'unauthorized' };
     }
-    let parsed: unknown;
+    let parsed: unknown = NOT_JSON;
     try {
       parsed = JSON.parse(delivery.body.toString('utf8'));
     } catch {
-      return dropped('other', 'malformed');
+      // Not JSON: dropped as malformed below.
     }
+    const reception =
+      parsed === NOT_JSON ? dropped('other', 'malformed') : await this.#read(parsed);
+    // While the owner switched the capture on: the shape of the delivery, never its content.
+    if (reception.outcome !== 'unauthorized') this.shapes?.record(parsed, reception);
+    return reception;
+  }
+
+  /** What becomes of a signed delivery: read from its envelope and the chat it names. */
+  async #read(parsed: unknown): Promise<Reception> {
     const envelope = EnvelopeSchema.safeParse(parsed);
     if (!envelope.success) return dropped('other', 'malformed');
     const { id, timestamp, event, session, payload } = envelope.data;
@@ -113,8 +142,11 @@ export class WahaIntake implements ChannelIntake {
     // A deletion names the chat in the message that replaced the deleted one.
     const message = event === 'message.revoked' ? (payload['after'] ?? payload['before']) : payload;
     const sides = MessageSidesSchema.safeParse(message);
-    if (!sides.success) return dropped(label, 'no-chat');
-    const chat = chatOf(sides.data.fromMe ? sides.data.to : sides.data.from);
+    const chatId = sides.success ? chatIdOf(sides.data) : undefined;
+    if (chatId === undefined) return dropped(label, 'no-chat');
+    const chat = chatOf(chatId);
+    const me = OwnAccountSchema.safeParse(envelope.data['me']);
+    if (isOwnChat(chat, me.success ? me.data : undefined)) return dropped(label, 'own-chat');
     let number: string;
     switch (chat.kind) {
       case 'phone':
