@@ -803,10 +803,18 @@ export const conversations = pgTable(
   },
   (t) => [
     uniqueIndex('conversations_customer_id_channel_key').on(t.customerId, t.channel),
-    // The list of the «Диалоги» section (part 6); `id` breaks ties of the paging. Part 6 orders by
-    // `last_message_at desc, id desc` (NULLS FIRST, the backward scan of this index); a conversation
-    // always has a message, so the column is never null in practice.
+    // The lists of the «Диалоги» section (part 6), newest first: `last_message_at desc, id desc`
+    // — the backward scan of these indexes; `id` breaks ties of the paging. A conversation is
+    // stored together with its first message, so the column is set from its first commit on; the
+    // lists still skip a row without it (`is not null`), which these indexes serve as well. All
+    // conversations; those of one status (open, closed); those assigned to one manager; those that
+    // wait for a manager (few at any time).
     index('conversations_last_message_at_idx').on(t.lastMessageAt, t.id),
+    index('conversations_status_last_message_at_idx').on(t.status, t.lastMessageAt, t.id),
+    index('conversations_assigned_manager_id_idx').on(t.assignedManagerId, t.lastMessageAt, t.id),
+    index('conversations_attention_idx')
+      .on(t.lastMessageAt, t.id)
+      .where(sql`${t.attention} is not null`),
     check('conversations_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
     check('conversations_mode_check', sql`${t.mode} in ${sqlList(CONVERSATION_MODES)}`),
     check('conversations_status_check', sql`${t.status} in ${sqlList(CONVERSATION_STATUSES)}`),

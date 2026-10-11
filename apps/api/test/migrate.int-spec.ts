@@ -58,7 +58,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 17 });
+    expect(result).toEqual({ applied: 19 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -108,12 +108,23 @@ describe('runMigrations', () => {
       'supplier_routes_set_updated_at',
       'suppliers_set_updated_at',
     ]);
+    // What the «Диалоги» section and the alerts show is announced when it changes (part 6).
+    const notifying = await query<{ tgname: string }>(
+      url,
+      "SELECT tgname FROM pg_trigger WHERE tgname LIKE '%_notify_change' ORDER BY tgname",
+    );
+    expect(notifying.map((row) => row.tgname)).toEqual([
+      'attachments_notify_change',
+      'channel_watch_notify_change',
+      'conversations_notify_change',
+      'messages_notify_change',
+    ]);
     const seeded = await query<{ code: string }>(
       url,
       'SELECT code FROM suppliers ORDER BY env_index',
     );
     expect(seeded.map((row) => row.code)).toEqual(['kompas', 'crystalbay']);
-    expect(await appliedRows(url)).toEqual([{ count: '17' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '19' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -254,7 +265,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '17' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '19' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -285,7 +296,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 17 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '17' }]);
+    expect(results).toEqual([{ applied: 19 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '19' }]);
   });
 });
