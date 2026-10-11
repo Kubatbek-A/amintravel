@@ -2,6 +2,7 @@ export * from './alerts.js';
 export * from './auth.js';
 export * from './channels.js';
 export * from './conversations.js';
+export * from './deliveries.js';
 export * from './error-log.js';
 export * from './errors.js';
 export * from './health.js';
