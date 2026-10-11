@@ -189,6 +189,32 @@ export const SETTINGS = {
     { min: 1, max: 1440, unit: 'minutes' },
     30,
   ),
+  /*
+   * The pace of the number (spec, section 8 «Общее» and question 7; stage 3 plan, section 7
+   * «Темп»): read by message.send for every message. The defaults are the cautious starting values
+   * of part 2 (SEND_PACE); WAHA advises 30–60 s between the first and the second message and no
+   * more than 4 an hour to a contact who answered. A message over a limit waits, it is never lost.
+   */
+  /** Outgoing messages of the number in a minute, to all customers together. */
+  'whatsapp.sendsPerMinute': integerSetting('whatsapp', { min: 1, max: 30, unit: 'count' }, 6),
+  /** Outgoing messages to one customer in an hour. */
+  'whatsapp.sendsPerContactHour': integerSetting(
+    'whatsapp',
+    { min: 1, max: 120, unit: 'count' },
+    20,
+  ),
+  /** The shortest pause between two outgoing messages of one conversation. */
+  'whatsapp.pauseSeconds': integerSetting('whatsapp', { min: 0, max: 600, unit: 'seconds' }, 5),
+  /** Up to this much is added to the pause at random. */
+  'whatsapp.pauseJitterSeconds': integerSetting(
+    'whatsapp',
+    { min: 0, max: 600, unit: 'seconds' },
+    5,
+  ),
+  /** The shortest time the customer sees "typing…" before a reply. */
+  'whatsapp.typingMinSeconds': integerSetting('whatsapp', { min: 0, max: 30, unit: 'seconds' }, 2),
+  /** The longest; a longer reply types this long. 0 — replies go at once, without typing. */
+  'whatsapp.typingMaxSeconds': integerSetting('whatsapp', { min: 0, max: 60, unit: 'seconds' }, 8),
   /**
    * How long the channel may stay without an event of a listed chat before the watchdog restarts
    * the session; 0 — never (stage 3: the owner's personal number with a few test numbers is quiet
