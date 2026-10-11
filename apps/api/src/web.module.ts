@@ -16,6 +16,7 @@ import { AllExceptionsFilter } from './http/all-exceptions.filter.js';
 import { loggerModule } from './logging/logger.js';
 import { ManagersModule } from './managers/managers.module.js';
 import { QueueModule } from './queue/queue.module.js';
+import { RealtimeModule } from './realtime/realtime.module.js';
 import { SearchModule } from './search/search.module.js';
 import { SettingsAdminModule } from './settings/settings-admin.module.js';
 import { SettingsModule } from './settings/settings.module.js';
@@ -27,7 +28,7 @@ export interface WebModuleOptions {
   logDestination?: DestinationStream;
 }
 
-/** Root module of the web role: the HTTP API. */
+/** Root module of the web role: the HTTP API and the WebSocket of the admin panel. */
 @Module({})
 export class WebModule {
   static forRoot(config: AppConfig, options: WebModuleOptions = {}): DynamicModule {
@@ -51,6 +52,7 @@ export class WebModule {
         ConversationsModule,
         ChannelsWebModule,
         ConversationsAdminModule,
+        RealtimeModule,
       ],
       controllers: [HealthController],
       providers: [ReadinessService, { provide: APP_FILTER, useClass: AllExceptionsFilter }],
