@@ -138,6 +138,17 @@ describe('the gateway of WhatsApp (WAHA)', () => {
     },
   );
 
+  it('stops typing and goes offline for a reply that will not go, at the first listed number', async () => {
+    const { gateway, calls } = gatewayOver();
+
+    await gateway.abandon({ messageId: MESSAGE.messageId, numbers: MESSAGE.numbers }, signal);
+
+    expect(calls).toEqual([
+      ['stopTyping', CHAT],
+      ['presence', 'offline'],
+    ]);
+  });
+
   it('calls a send WAHA did not answer one of unknown outcome, never to be sent again', async () => {
     const { gateway } = gatewayOver({
       sendText: rejecting(new WahaCallError('send the message', undefined, new Error('x'))),

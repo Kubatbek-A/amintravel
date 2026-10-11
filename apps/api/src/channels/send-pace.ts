@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, inArray, isNotNull, max, or } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
-import { messages } from '../db/schema.js';
+import { type Channel, messages } from '../db/schema.js';
+import type { SettingsService } from '../settings/settings.service.js';
 
 /**
  * How fast the number sends (spec, section 8; stage 3 plan, section 7 «Темп»): all outgoing
@@ -33,7 +34,8 @@ export interface TypingPace {
 /**
  * The starting values, cautious (spec, question 7: WAHA advises 30–60 s between the first and the
  * second message and no more than 4 an hour to a contact who answered, too few for a dialog; the
- * values are tried on the test number and become settings of the «WhatsApp» group in part 6).
+ * values are tried on the test number). The defaults of the settings of the «WhatsApp» group
+ * (stage 3, part 6) are these; paceOfSettings reads them.
  */
 export const SEND_PACE: SendPace = {
   perMinute: 6,
@@ -43,6 +45,54 @@ export const SEND_PACE: SendPace = {
   // 2 s for a word, 8 s for a paragraph or more, and up to 1.5 s more at random.
   typing: { minMs: 2_000, perCharMs: 40, maxMs: 8_000, jitterMs: 1_500 },
 };
+
+/** What lengthens typing for each character of a reply, and its random part: code, not settings. */
+const TYPING_PER_CHAR_MS = 40;
+const TYPING_JITTER_MS = 1_500;
+
+/**
+ * The pace as the settings of the «WhatsApp» group give it, read for each message from the
+ * settings' cache (stage 3, part 6; «Переносы из части 3»): a change applies within a minute. The
+ * longest typing 0 — replies go at once, without "typing…"; a longest typing shorter than the
+ * shortest is read as the shortest.
+ */
+export function paceOfSettings(settings: Pick<SettingsService, 'get'>): () => Promise<SendPace> {
+  return async () => {
+    const [perMinute, perContactHour, pause, pauseJitter, typingMin, typingMax] = await Promise.all(
+      [
+        settings.get('whatsapp.sendsPerMinute'),
+        settings.get('whatsapp.sendsPerContactHour'),
+        settings.get('whatsapp.pauseSeconds'),
+        settings.get('whatsapp.pauseJitterSeconds'),
+        settings.get('whatsapp.typingMinSeconds'),
+        settings.get('whatsapp.typingMaxSeconds'),
+      ],
+    );
+    return {
+      perMinute,
+      perContactHour,
+      gapMs: pause * 1_000,
+      gapJitterMs: pauseJitter * 1_000,
+      typing:
+        typingMax === 0
+          ? undefined
+          : {
+              minMs: typingMin * 1_000,
+              perCharMs: TYPING_PER_CHAR_MS,
+              maxMs: Math.max(typingMin, typingMax) * 1_000,
+              jitterMs: TYPING_JITTER_MS,
+            },
+    };
+  };
+}
+
+/**
+ * The name of the advisory lock under which a claim of message.send reads and takes the pace of
+ * the channel's number (one per channel): the pace holds with any number of workers.
+ */
+export function paceLockName(channel: Channel): string {
+  return `amin:send-pace:${channel}`;
+}
 
 /** How long typing shows before a reply of this text (0 without typing). */
 export function typingTime(

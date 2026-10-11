@@ -88,6 +88,16 @@ export class WahaGateway implements ChannelGateway {
     await this.client.startTyping(chatId, signal);
   }
 
+  /** "Typing…" stops, and the presence goes back to `offline`, for a reply that will not go. */
+  async abandon(
+    message: Pick<OutgoingMessage, 'messageId' | 'numbers'>,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const chatId = chatOf(message);
+    await this.client.stopTyping(chatId, signal);
+    await this.client.presence('offline', signal).catch(() => undefined);
+  }
+
   async send(message: OutgoingMessage, signal: AbortSignal): Promise<void> {
     const chatId = chatOf(message);
     await this.client.stopTyping(chatId, signal).catch(() => undefined);
@@ -152,7 +162,7 @@ const RESTRICTION_OF_STATUS: Record<number, ChannelRestriction | undefined> = {
 };
 
 /** The chat a reply goes to: the first listed number of the customer. */
-function chatOf(message: OutgoingMessage): string {
+function chatOf(message: Pick<OutgoingMessage, 'numbers'>): string {
   const [number] = message.numbers;
   if (number === undefined) throw new ChannelSendError('the message has no number to go to', false);
   return `${number}@c.us`;

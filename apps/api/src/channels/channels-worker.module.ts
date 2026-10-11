@@ -5,13 +5,14 @@ import { ConversationsModule } from '../conversations/conversations.module.js';
 import { FILE_STORAGE, type FileStorage } from '../files/file-storage.js';
 import { LocalFileStorage } from '../files/local-file-storage.js';
 import { QueueService } from '../queue/queue.module.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { ChannelEventProcessor } from './channel-event-processor.js';
 import { CHANNEL_GATEWAYS, type ChannelGateway } from './channel-gateway.js';
 import { ChannelWatch } from './channel-watch.js';
 import { MediaFetcher } from './media-fetcher.js';
 import { MessageSender, PACE_OF_SENDING } from './message-sender.js';
 import { OutgoingMessages } from './outgoing-messages.js';
-import { SEND_PACE } from './send-pace.js';
+import { paceOfSettings } from './send-pace.js';
 import type { WahaClient } from './whatsapp/waha-client.js';
 import { WahaEventReader } from './whatsapp/waha-events.js';
 import { WahaGateway } from './whatsapp/waha-gateway.js';
@@ -55,7 +56,12 @@ export class ChannelsWorkerModule {
           useFactory: (config: AppConfig): FileStorage | null =>
             config.MEDIA_DIR === undefined ? null : new LocalFileStorage(config.MEDIA_DIR),
         },
-        { provide: PACE_OF_SENDING, useValue: SEND_PACE },
+        {
+          // The settings of the «WhatsApp» group, read for each message (stage 3, part 6).
+          provide: PACE_OF_SENDING,
+          inject: [SettingsService],
+          useFactory: (settings: SettingsService) => paceOfSettings(settings),
+        },
         ChannelEventProcessor,
         MediaFetcher,
         MessageSender,

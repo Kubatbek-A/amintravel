@@ -145,6 +145,15 @@ export interface ChannelGateway {
    * pause of typing; `send` ends it. Only a courtesy: message.send logs a failure and goes on.
    */
   prepare(message: OutgoingMessage, signal: AbortSignal): Promise<void>;
+  /**
+   * Stops showing the customer that a reply is coming: the reply `prepare` began will not go (a
+   * manager took the conversation; stage 3, part 6). Only a courtesy, as `prepare`; a channel
+   * without "typing…" has none.
+   */
+  abandon?(
+    message: Pick<OutgoingMessage, 'messageId' | 'numbers'>,
+    signal: AbortSignal,
+  ): Promise<void>;
   /** Sends the message once; throws ChannelSendError when the channel did not take it. */
   send(message: OutgoingMessage, signal: AbortSignal): Promise<void>;
   /**
