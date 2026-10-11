@@ -7,7 +7,7 @@ import type { ChannelIntake, DropReason, Reception, WebhookDelivery } from '../c
 import { EventShapes, NOT_JSON } from './event-shapes.js';
 import { LidDirectory } from './lid-directory.js';
 import { WAHA_EVENTS, WAHA_SESSION } from './waha-names.js';
-import { chatOf } from './waha-ids.js';
+import { chatIdOf, chatOf, isOwnChat } from './waha-ids.js';
 import {
   hasValidWahaSignature,
   WAHA_HMAC_ALGORITHM_HEADER,
@@ -46,11 +46,21 @@ const EnvelopeSchema = z.looseObject({
   payload: z.record(z.string(), z.unknown()),
 });
 
-/** The side of a message that names its chat: the other party, whichever way it went. */
+/**
+ * What names the chat of a message: its sides and its id. GOWS leaves `to` null either way (seen
+ * on the live number, 2026-10-11): the chat of our own message is then only in its id (chatIdOf).
+ */
 const MessageSidesSchema = z.looseObject({
-  from: z.string().max(200),
-  to: z.string().max(200),
+  id: z.string().max(300).nullish(),
+  from: z.string().max(200).nullish(),
+  to: z.string().max(200).nullish(),
   fromMe: z.boolean(),
+});
+
+/** The connected account as the envelope names it (`me`): its number and, in GOWS, its LID. */
+const OwnAccountSchema = z.looseObject({
+  id: z.string().max(200).nullish(),
+  lid: z.string().max(200).nullish(),
 });
 
 /**
@@ -66,6 +76,11 @@ const NOT_KEPT = ['me', 'environment'];
  * statuses, channels, broadcast lists, and their receipts, edits, deletions and reactions — is
  * dropped here and only counted (stage 3, the owner's decision 3). The session's own configuration
  * filters statuses, groups, channels and broadcasts too (part 3); this check does not rely on it.
+ *
+ * The chat is the other party: `from` of the customer's message, `to` of ours — or, where the
+ * engine leaves `to` empty (GOWS), the chat the message's id names (chatIdOf). The chat with the
+ * account itself (`me` of the envelope: its number or its LID) is never a customer's, whatever the
+ * list says (`own-chat`).
  *
  * A chat by LID is admitted when it is the LID WAHA gave for a listed number (LidDirectory: the
  * worker resolves them, `whatsapp.contacts`) and that number is still on the list; a LID nobody
@@ -127,8 +142,11 @@ export class WahaIntake implements ChannelIntake {
     // A deletion names the chat in the message that replaced the deleted one.
     const message = event === 'message.revoked' ? (payload['after'] ?? payload['before']) : payload;
     const sides = MessageSidesSchema.safeParse(message);
-    if (!sides.success) return dropped(label, 'no-chat');
-    const chat = chatOf(sides.data.fromMe ? sides.data.to : sides.data.from);
+    const chatId = sides.success ? chatIdOf(sides.data) : undefined;
+    if (chatId === undefined) return dropped(label, 'no-chat');
+    const chat = chatOf(chatId);
+    const me = OwnAccountSchema.safeParse(envelope.data['me']);
+    if (isOwnChat(chat, me.success ? me.data : undefined)) return dropped(label, 'own-chat');
     let number: string;
     switch (chat.kind) {
       case 'phone':

@@ -38,7 +38,8 @@ const BARE_ID = /^[0-9A-Za-z]{1,128}$/;
  * The serialized form WAHA gives a message id: `<fromMe>_<chat>_<id>`, and in a group
  * `<fromMe>_<chat>_<id>_<participant>`.
  */
-const SERIALIZED_ID = /^(?:true|false)_[^_\s]+@[^_\s]+_([0-9A-Za-z]{1,128})(?:_[^_\s]+@[^_\s]+)?$/;
+const SERIALIZED_ID =
+  /^(?:true|false)_([^_\s]+@[^_\s]+)_([0-9A-Za-z]{1,128})(?:_[^_\s]+@[^_\s]+)?$/;
 
 /**
  * The one form a message id is stored in (`messages.external_id`): WhatsApp's own id without the
@@ -47,5 +48,51 @@ const SERIALIZED_ID = /^(?:true|false)_[^_\s]+@[^_\s]+_([0-9A-Za-z]{1,128})(?:_[
  */
 export function canonicalMessageId(id: string): string | undefined {
   if (BARE_ID.test(id)) return id;
+  return SERIALIZED_ID.exec(id)?.[2];
+}
+
+/** The chat a serialized message id names (`<fromMe>_<chat>_<id>`); none for a bare id. */
+export function chatOfMessageId(id: string): string | undefined {
   return SERIALIZED_ID.exec(id)?.[1];
+}
+
+/** What names the chat of a message as WAHA gives it: its sides and its id. */
+export interface MessageSides {
+  id?: string | null | undefined;
+  from?: string | null | undefined;
+  to?: string | null | undefined;
+  fromMe: boolean;
+}
+
+/**
+ * The chat of a message: the other party, whichever way it went — `from` of the customer's
+ * message, `to` of ours. Where the engine leaves that side empty (GOWS leaves `to` null either
+ * way: seen on the live number, 2026-10-11), the chat the serialized id names
+ * (`true_<chat>_<id>`). `from` of our own message is the account itself, never the chat. None
+ * when neither names it.
+ */
+export function chatIdOf(sides: MessageSides): string | undefined {
+  const side = sides.fromMe ? sides.to : sides.from;
+  if (side !== undefined && side !== null && side !== '') return side;
+  return sides.id === undefined || sides.id === null ? undefined : chatOfMessageId(sides.id);
+}
+
+/** The connected account as an event names it (`me`): its number and its LID. */
+export interface OwnAccount {
+  id?: string | null | undefined;
+  lid?: string | null | undefined;
+}
+
+/**
+ * Whether a chat is the connected account itself — by its number or by its LID, with or without
+ * a device — which is never a customer. False when the event does not name the account.
+ */
+export function isOwnChat(chat: WhatsAppChat, me: OwnAccount | undefined): boolean {
+  for (const own of [me?.id, me?.lid]) {
+    if (own === undefined || own === null) continue;
+    const mine = chatOf(own);
+    if (chat.kind === 'phone' && mine.kind === 'phone' && mine.number === chat.number) return true;
+    if (chat.kind === 'lid' && mine.kind === 'lid' && mine.lid === chat.lid) return true;
+  }
+  return false;
 }
