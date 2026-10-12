@@ -221,6 +221,38 @@ export const channelReconcileQueue = defineQueue<Record<string, never>>(CHANNEL_
 });
 
 /**
+ * `conversation.refresh` (stage 3, part 4c): «Обновить» of the «Диалоги» section — one
+ * conversation (`conversationId`) or all the listed ones (no data). The stored events of its chats
+ * that brought no message are read again, its chats are reconciled over the last day, its failed
+ * files are fetched again and the customer's profile is asked about (ConversationRefresher). One
+ * job per key at a time (`exclusive`: the conversation's id, or CONVERSATION_REFRESH_ALL_KEY); the
+ * web role allows one per conversation every 30 s and one for all every 2 minutes, and answers a
+ * second press with the job under way. No retry: the button is the retry. Its result (counts only)
+ * is the job's output, read by the panel while the job is kept (a day).
+ */
+export const CONVERSATION_REFRESH_QUEUE = 'conversation.refresh';
+/** The `singletonKey` of a refresh of all the conversations. */
+export const CONVERSATION_REFRESH_ALL_KEY = 'all';
+/**
+ * The longest one refresh may run: up to 50 conversations, each ~8 s of reconcile, up to 5 × 15 s
+ * of files and ~8 s of profile while WAHA hangs.
+ */
+export const CONVERSATION_REFRESH_EXPIRE_SECONDS = 30 * 60;
+export interface ConversationRefreshJob {
+  /** `conversations.id`; none — every conversation of the allow-list. */
+  conversationId?: string;
+}
+export const conversationRefreshQueue = defineQueue<ConversationRefreshJob>(
+  CONVERSATION_REFRESH_QUEUE,
+  {
+    policy: 'exclusive',
+    retryLimit: 0,
+    expireInSeconds: CONVERSATION_REFRESH_EXPIRE_SECONDS,
+    deleteAfterSeconds: 24 * 60 * 60,
+  },
+);
+
+/**
  * Every queue the application uses, created by the migration step (`dist/migrate.js`) so that
  * neither role depends on the other having started first. A new queue is added here and nowhere
  * else; the next deployment creates it.
@@ -241,6 +273,7 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   whatsappContactsQueue,
   channelWatchdogQueue,
   channelReconcileQueue,
+  conversationRefreshQueue,
 ];
 
 export interface ScheduleDefinition {

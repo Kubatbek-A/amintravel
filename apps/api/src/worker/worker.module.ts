@@ -7,6 +7,7 @@ import type { ChannelGateway } from '../channels/channel-gateway.js';
 import { ChannelsWorkerModule } from '../channels/channels-worker.module.js';
 import { MediaFetcher } from '../channels/media-fetcher.js';
 import { MessageSender } from '../channels/message-sender.js';
+import { ConversationRefresher } from '../channels/whatsapp/conversation-refresh.js';
 import { WhatsAppContactsSync } from '../channels/whatsapp/whatsapp-contacts-sync.js';
 import { WhatsAppReconciler } from '../channels/whatsapp/whatsapp-reconcile.js';
 import { WhatsAppWatchdog } from '../channels/whatsapp/whatsapp-watchdog.js';
@@ -23,6 +24,7 @@ import {
   channelReconcileQueue,
   channelWatchdogQueue,
   cleanupQueue,
+  conversationRefreshQueue,
   mediaFetchQueue,
   messageSendQueue,
   webhookProcessQueue,
@@ -60,6 +62,7 @@ interface ChannelWork {
   contacts: WhatsAppContactsSync;
   watchdog: WhatsAppWatchdog;
   reconcile: WhatsAppReconciler;
+  refresher: ConversationRefresher;
 }
 
 /** The handlers every worker runs. Later parts add theirs here. */
@@ -86,6 +89,8 @@ function appJobHandlers(
     jobHandler(whatsappContactsQueue, () => channels.contacts.run()),
     jobHandler(channelWatchdogQueue, () => channels.watchdog.run()),
     jobHandler(channelReconcileQueue, () => channels.reconcile.run()),
+    // Its counts are the job's output: the panel reads them (stage 3, part 4c).
+    jobHandler(conversationRefreshQueue, (job) => channels.refresher.refresh(job.data)),
   ];
 }
 
@@ -121,6 +126,7 @@ export class WorkerModule {
             WhatsAppContactsSync,
             WhatsAppWatchdog,
             WhatsAppReconciler,
+            ConversationRefresher,
           ],
           useFactory: (
             cleanup: CleanupService,
@@ -131,6 +137,7 @@ export class WorkerModule {
             contacts: WhatsAppContactsSync,
             watchdog: WhatsAppWatchdog,
             reconcile: WhatsAppReconciler,
+            refresher: ConversationRefresher,
           ): JobHandler[] => [
             ...appJobHandlers(cleanup, catalog, {
               events,
@@ -139,6 +146,7 @@ export class WorkerModule {
               contacts,
               watchdog,
               reconcile,
+              refresher,
             }),
             ...(options.extraJobHandlers ?? []),
           ],

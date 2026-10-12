@@ -21,6 +21,7 @@ const echo = defineQueue<{ secret: string }>('test.echo', { retryLimit: 0 });
 const flaky = defineQueue<{ attempt: string }>('test.flaky', { retryLimit: 1, retryDelay: 0 });
 const slow = defineQueue<{ ms: number }>('test.slow', { retryLimit: 0 });
 const lasting = defineQueue<{ attempt: string }>('test.lasting', { retryLimit: 3, retryDelay: 0 });
+const counting = defineQueue<{ n: number }>('test.counting', { retryLimit: 0 });
 
 describe('worker role with the queue', () => {
   const capture = createLogCapture();
@@ -41,6 +42,7 @@ describe('worker role with the queue', () => {
     jobHandler(lasting, () =>
       Promise.reject(new TerminalJobError(new Error('the token was refused'))),
     ),
+    jobHandler(counting, (job) => Promise.resolve({ counted: job.data.n })),
     jobHandler(slow, async (job) => {
       await sleep(job.data.ms);
       slowFinished = true;
@@ -65,7 +67,7 @@ describe('worker role with the queue', () => {
     });
     boss = app.get<PgBoss>(QUEUE);
     queue = app.get(QueueService);
-    for (const definition of [echo, flaky, slow, lasting]) {
+    for (const definition of [echo, flaky, slow, lasting, counting]) {
       await boss.createQueue(definition.name, definition.options);
     }
   });
@@ -95,10 +97,12 @@ describe('worker role with the queue', () => {
         'whatsapp.contacts',
         'channel.watchdog',
         'channel.reconcile',
+        'conversation.refresh',
         echo.name,
         flaky.name,
         slow.name,
         lasting.name,
+        counting.name,
       ].sort(),
     );
   });
@@ -129,6 +133,24 @@ describe('worker role with the queue', () => {
     expect(completed[0]).toMatchObject({ level: 30, context: 'JobRunner', queue: echo.name });
     expect(typeof completed[0]!['ms']).toBe('number');
     expect(capture.text()).not.toContain('payload-must-not-be-logged');
+  });
+
+  it('keeps what a handler gives back as the output of its job, found by its id or its key', async () => {
+    const id = await queue.enqueue(counting, { n: 3 }, { singletonKey: 'counted' });
+
+    await vi.waitFor(
+      async () => {
+        expect(await queue.findJob(counting, id!)).toMatchObject({
+          id,
+          state: 'completed',
+          output: { counted: 3 },
+        });
+      },
+      { timeout: 5_000, interval: 100 },
+    );
+    expect(await queue.findLatest(counting, 'counted')).toMatchObject({ id, state: 'completed' });
+    expect(await queue.findLatest(counting, 'no such key')).toBeUndefined();
+    expect(await queue.findJob(echo, id!)).toBeUndefined();
   });
 
   it('retries a failing job and then moves it to the dead-letter queue', async () => {

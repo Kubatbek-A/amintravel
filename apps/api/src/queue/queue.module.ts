@@ -42,6 +42,27 @@ export interface PendingJob {
 const PENDING_STATES: readonly string[] = ['created', 'active', 'retry'];
 const isPending = (state: string): state is PendingJob['state'] => PENDING_STATES.includes(state);
 
+/** A job as pg-boss keeps it, finished or not: what its result is read from. */
+export interface KeptJob {
+  id: string;
+  state: 'created' | 'active' | 'retry' | 'completed' | 'cancelled' | 'failed';
+  createdOn: Date;
+  /** What the handler gave back (JobHandler) once completed; the error once failed; else null. */
+  output: object | null;
+}
+
+const keptOf = (job: {
+  id: string;
+  state: KeptJob['state'];
+  createdOn: Date;
+  output: object | null | undefined;
+}): KeptJob => ({
+  id: job.id,
+  state: job.state,
+  createdOn: job.createdOn,
+  output: job.output ?? null,
+});
+
 export interface EnqueueOptions extends JobOptions {
   /**
    * The transaction the job belongs to: it is committed or rolled back together with whatever
@@ -93,6 +114,22 @@ export class QueueService {
       return { id: job.id, state: job.state, createdOn: job.createdOn, startAfter: job.startAfter };
     }
     return undefined;
+  }
+
+  /** The job of `queue` with this id, as long as pg-boss keeps it. */
+  async findJob(queue: QueueDefinition, id: string): Promise<KeptJob | undefined> {
+    const [job] = await this.boss.findJobs(queue.name, { id });
+    return job === undefined ? undefined : keptOf(job);
+  }
+
+  /**
+   * The newest job of `queue` with this `singletonKey` that pg-boss still keeps, finished or not;
+   * undefined when there is none. Reads every job of the key it keeps: a handful.
+   */
+  async findLatest(queue: QueueDefinition, key: string): Promise<KeptJob | undefined> {
+    const jobs = await this.boss.findJobs(queue.name, { key });
+    const newest = jobs.sort((one, other) => other.createdOn.getTime() - one.createdOn.getTime());
+    return newest[0] === undefined ? undefined : keptOf(newest[0]);
   }
 }
 
