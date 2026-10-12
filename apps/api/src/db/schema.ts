@@ -1322,8 +1322,10 @@ export const aiRuns = pgTable(
       .notNull()
       .references(() => conversations.id, { onDelete: 'cascade' }),
     /**
-     * The customer's latest message the run saw: the one it answers. A job repeated after a reply
-     * finds the run of the same message and adds no second reply.
+     * The customer's latest message the run saw: the one it answers (the trace). Not what tells a
+     * repeated job: an edit after a reply (part 4) starts a turn with the same latest message, so
+     * a repeated job is told by `conversations.ai_due_at` (cleared when a turn is taken) and its
+     * turn's status.
      */
     triggerMessageId: uuid('trigger_message_id').references(() => messages.id, {
       onDelete: 'set null',
