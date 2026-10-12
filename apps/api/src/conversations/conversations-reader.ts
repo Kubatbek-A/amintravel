@@ -21,7 +21,7 @@ import {
   messages,
 } from '../db/schema.js';
 import { microsOf, olderThan, readTimeCursor, writeTimeCursor } from '../db/time-cursor.js';
-import { SettingsService } from '../settings/settings.service.js';
+import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
 import { withoutCustomerData } from './data-error.js';
 
 const iso = (date: Date) => date.toISOString();
@@ -72,7 +72,7 @@ type SummaryRow = Awaited<ReturnType<typeof summariesOf>>[number];
 export class ConversationsReader {
   constructor(
     @InjectDb() private readonly db: Db,
-    private readonly settings: SettingsService,
+    private readonly allowList: ContactAllowList,
   ) {}
 
   /** A page of a list; `mine` is the open conversations assigned to `managerId`. */
@@ -202,12 +202,13 @@ export class ConversationsReader {
 
   /**
    * The rows as the section shows them: with the latest message of each (one query, by the index
-   * of a conversation's messages) and whether its contact is on the allow-list as stored now.
+   * of a conversation's messages) and whether its contact is on the allow-list as stored now — by
+   * the rule of the allow-list itself (ContactAllowList.listedContacts).
    */
   async #views(rows: readonly SummaryRow[]): Promise<ConversationSummary[]> {
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
-    const [latest, phones, allowed] = await withoutCustomerData('read the conversations', () =>
+    const [latest, identities] = await withoutCustomerData('read the conversations', () =>
       Promise.all([
         this.db
           .selectDistinctOn([messages.conversationId], {
@@ -223,7 +224,8 @@ export class ConversationsReader {
         this.db
           .select({
             customerId: customerIdentities.customerId,
-            number: customerIdentities.externalId,
+            kind: customerIdentities.kind,
+            externalId: customerIdentities.externalId,
           })
           .from(customerIdentities)
           .where(
@@ -233,12 +235,15 @@ export class ConversationsReader {
                 rows.map((row) => row.customerId),
               ),
               eq(customerIdentities.channel, 'whatsapp'),
-              eq(customerIdentities.kind, 'phone'),
             ),
           ),
-        this.settings.current('whatsapp.allowedNumbers'),
       ]),
     );
+    const contacts = new Map<string, ContactIdentity[]>();
+    for (const { customerId, kind, externalId } of identities) {
+      contacts.set(customerId, [...(contacts.get(customerId) ?? []), { kind, externalId }]);
+    }
+    const listed = await this.allowList.listedContacts('whatsapp', contacts);
     return rows.map((row) => {
       const message = latest.find((entry) => entry.conversationId === row.id);
       return {
@@ -265,10 +270,7 @@ export class ConversationsReader {
                 text: message.text,
                 deleted: message.deletedAt !== null,
               },
-        // The same check as ContactAllowList.listedNumbers (kind 'phone', in the list).
-        listed: phones.some(
-          (phone) => phone.customerId === row.customerId && allowed.includes(phone.number),
-        ),
+        listed: listed.has(row.customerId),
       };
     });
   }

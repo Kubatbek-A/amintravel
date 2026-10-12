@@ -19,6 +19,12 @@ import { messageSendQueue } from '../queue/queues.js';
 /** Why message.send holds a message instead of sending it. */
 export type HoldReason = 'session' | 'restriction';
 
+/**
+ * A fall of the session this soon after a restart for send failures or silence continues that row
+ * of restarts (ChannelWatch.record); a later one starts a row of its own.
+ */
+export const RESTART_ROW_MS = 60 * 60_000;
+
 /** What the watchdog saw of a channel, to record. */
 export interface WatchedState {
   session: ChannelSessionState;
@@ -176,6 +182,21 @@ export class ChannelWatch {
             before.restartReason === null ||
             before.restartReason === 'session' ||
             state.recovered === true);
+        // A restart for the session's sake within a row that began for send failures or silence
+        // keeps that reason: the row is cleared only by what it began for, not by the session
+        // working again after it fell meanwhile (part 5 «Итоги», part 7) — otherwise every fall
+        // would start RESTARTS_MAX anew while the sends still fail. The alert names that reason.
+        const unfinished =
+          before !== undefined &&
+          (before.restartReason === 'send_failures' || before.restartReason === 'silence') &&
+          before.restartsInRow > 0 &&
+          before.restartedAt !== null &&
+          now.getTime() - before.restartedAt.getTime() < RESTART_ROW_MS;
+        // A fall of the session long after such a row's last restart begins a row of its own.
+        const ownRow =
+          state.restart === 'session' &&
+          !unfinished &&
+          (before?.restartReason === 'send_failures' || before?.restartReason === 'silence');
         const values = {
           session: state.session,
           sessionSince:
@@ -188,10 +209,14 @@ export class ChannelWatch {
               : later,
           restartedAt: state.restart === undefined ? (before?.restartedAt ?? null) : now,
           restartReason:
-            state.restart === undefined ? (before?.restartReason ?? null) : state.restart,
+            state.restart === undefined || (state.restart === 'session' && unfinished)
+              ? (before?.restartReason ?? null)
+              : state.restart,
           restartsInRow: reset
             ? 0
-            : (before?.restartsInRow ?? 0) + (state.restart === undefined ? 0 : 1),
+            : ownRow
+              ? 1
+              : (before?.restartsInRow ?? 0) + (state.restart === undefined ? 0 : 1),
           checkedAt: now,
         };
         await tx
