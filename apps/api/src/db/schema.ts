@@ -713,6 +713,19 @@ export const customers = pgTable(
     language: text('language', { enum: ['ru', 'ky'] }),
     /** When the customer agreed to the processing of their data (spec, question 4). */
     consentAt: timestamp('consent_at', { withTimezone: true }),
+    /*
+     * The customer's WhatsApp profile (stage 3, live fixes; the owner's decision of 2026-10-12:
+     * kept, for the numbers of the allow-list only — whatsapp.contacts asks WAHA about them alone,
+     * at most once a day, and never about a number taken off the list).
+     */
+    /** The name the owner's phone has for the contact (its address book), as WhatsApp gives it. */
+    contactName: text('contact_name'),
+    /** The name the customer gave themselves in WhatsApp (the push name). */
+    whatsappName: text('whatsapp_name'),
+    /** The profile picture, a file of our storage; empty when there is none, or it is hidden. */
+    avatarKey: text('avatar_key'),
+    /** When WhatsApp was last asked about the profile (a failed ask: set so it is asked again in an hour); empty until then. */
+    profileCheckedAt: timestamp('profile_checked_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

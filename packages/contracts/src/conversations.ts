@@ -76,6 +76,15 @@ export const ConversationSummarySchema = z.object({
     name: z.string().nullable(),
     /** Digits of the international number (`formatPhoneNumber` shows them); null until known. */
     phone: z.string().nullable(),
+    /** The name the owner's phone has for the contact (its address book); null until known. */
+    contactName: z.string().nullable(),
+    /** The name the customer gave themselves in WhatsApp; null until known. */
+    whatsappName: z.string().nullable(),
+    /**
+     * Where the panel gets the profile picture — our own API (`/api/customers/:id/avatar?v=…`),
+     * never WhatsApp's address; null when there is none.
+     */
+    avatarUrl: z.string().nullable(),
   }),
   mode: z.enum(CONVERSATION_MODES),
   status: z.enum(CONVERSATION_STATUSES),

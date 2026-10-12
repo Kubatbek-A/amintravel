@@ -19,6 +19,7 @@ import { WahaGateway } from './whatsapp/waha-gateway.js';
 import { WAHA_CLIENT, wahaClientProvider } from './whatsapp/waha.providers.js';
 import { WhatsAppContacts } from './whatsapp/whatsapp-contacts.js';
 import { WhatsAppContactsSync } from './whatsapp/whatsapp-contacts-sync.js';
+import { WhatsAppProfiles } from './whatsapp/whatsapp-profiles.js';
 import { WhatsAppReconciler } from './whatsapp/whatsapp-reconcile.js';
 import { WhatsAppWatchdog } from './whatsapp/whatsapp-watchdog.js';
 
@@ -66,6 +67,7 @@ export class ChannelsWorkerModule {
         MediaFetcher,
         MessageSender,
         OutgoingMessages,
+        WhatsAppProfiles,
         WhatsAppContactsSync,
         ChannelWatch,
         WhatsAppWatchdog,

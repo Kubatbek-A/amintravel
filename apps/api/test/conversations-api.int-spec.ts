@@ -199,7 +199,14 @@ describe('the conversations of the admin panel', () => {
     expect(entries.find((entry) => entry.id === listed.id)).toEqual({
       id: listed.id,
       channel: 'whatsapp',
-      customer: { id: listed.customerId, name: 'Клиент 1', phone: listed.phone },
+      customer: {
+        id: listed.customerId,
+        name: 'Клиент 1',
+        phone: listed.phone,
+        contactName: null,
+        whatsappName: null,
+        avatarUrl: null,
+      },
       mode: 'ai',
       status: 'open',
       preexisting: false,

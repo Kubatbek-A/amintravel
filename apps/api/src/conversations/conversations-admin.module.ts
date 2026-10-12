@@ -7,17 +7,19 @@ import { AttachmentsController } from './attachments.controller.js';
 import { ConversationsController } from './conversations.controller.js';
 import { ConversationsModule } from './conversations.module.js';
 import { ConversationsReader } from './conversations-reader.js';
+import { CustomerAvatarController } from './customer-avatar.controller.js';
 
 /**
  * The «Диалоги» section (stage 3, part 6), in the web role only: the conversations and their
  * messages as stored, the files of the messages (the storage of `MEDIA_DIR`, read only), a
  * manager's reply put in the queue of message.send (OutgoingMessages), the manager's actions
- * (ConversationModes), a manager's edit of their own message, sent to WAHA at once (MessageEdits).
+ * (ConversationModes), a manager's edit of their own message, sent to WAHA at once (MessageEdits),
+ * the customers' WhatsApp profile pictures as our storage keeps them (CustomerAvatarController).
  * The database, the queue and the settings come from their global modules.
  */
 @Module({
   imports: [ConversationsModule],
-  controllers: [ConversationsController, AttachmentsController],
+  controllers: [ConversationsController, AttachmentsController, CustomerAvatarController],
   providers: [
     ConversationsReader,
     OutgoingMessages,

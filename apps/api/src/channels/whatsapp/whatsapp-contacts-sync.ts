@@ -1,9 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { SettingsService } from '../../settings/settings.service.js';
 import type { WahaClient } from './waha-client.js';
 import { WAHA_CLIENT } from './waha.providers.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
+import { WhatsAppProfiles } from './whatsapp-profiles.js';
 
 /** The longest one run asks WAHA for: within the worker's 20 s to stop. */
 export const CONTACTS_SYNC_TIMEOUT_MS = 15_000;
@@ -26,6 +27,10 @@ export const CONTACTS_SYNC_NUMBER_TIMEOUT_MS = 8_000;
  * (stage 3, part 5). Nothing is asked while WAHA is not configured, does not answer (the watchdog
  * reports WAHA itself) or the session does not work: the next run, or the session's working again,
  * tries. The log names counts only. One failing WAHA call fails that number only.
+ *
+ * Then, while the session works, the WhatsApp profiles of the listed numbers that are due
+ * (WhatsAppProfiles: names and picture, once a day at most; stage 3, live fixes) — a courtesy
+ * whose failures never fail the run.
  */
 @Injectable()
 export class WhatsAppContactsSync {
@@ -34,6 +39,7 @@ export class WhatsAppContactsSync {
     private readonly contacts: WhatsAppContacts,
     private readonly settings: SettingsService,
     @InjectPinoLogger(WhatsAppContactsSync.name) private readonly logger: PinoLogger,
+    @Optional() private readonly profiles?: WhatsAppProfiles,
   ) {}
 
   async run(): Promise<void> {
@@ -89,8 +95,11 @@ export class WhatsAppContactsSync {
         failed += 1;
       }
     }
-    // The list as stored now: a number taken off while WAHA was asked goes now.
-    removed += await this.contacts.keepOnly(await this.settings.current('whatsapp.allowedNumbers'));
+    // The list as stored now: a number taken off while WAHA was asked goes now, and its profile is
+    // not asked about.
+    const current = await this.settings.current('whatsapp.allowedNumbers');
+    removed += await this.contacts.keepOnly(current);
+    await this.profiles?.refresh(current);
     if (failed > 0) {
       this.logger.warn(
         { numbers: numbers.length, lids, removed, failed },

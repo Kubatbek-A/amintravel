@@ -28,6 +28,19 @@ import { withoutCustomerData } from './data-error.js';
 /** The message a message answers, read beside it. */
 const quoted = alias(messages, 'quoted');
 
+/**
+ * Where the panel gets a customer's profile picture: our own API, with the time it was fetched, so
+ * a new picture is a new address (the browser keeps the old one meanwhile). Null for none.
+ */
+export function avatarUrlOf(
+  customerId: string,
+  avatarKey: string | null,
+  checkedAt: Date | null,
+): string | null {
+  if (avatarKey === null) return null;
+  return `/api/customers/${customerId}/avatar?v=${checkedAt?.getTime() ?? 0}`;
+}
+
 const iso = (date: Date) => date.toISOString();
 const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
 
@@ -38,6 +51,10 @@ const SUMMARY = {
   customerId: customers.id,
   customerName: customers.name,
   customerPhone: customers.phone,
+  contactName: customers.contactName,
+  whatsappName: customers.whatsappName,
+  avatarKey: customers.avatarKey,
+  profileCheckedAt: customers.profileCheckedAt,
   mode: conversations.mode,
   status: conversations.status,
   preexisting: conversations.preexisting,
@@ -270,7 +287,14 @@ export class ConversationsReader {
       return {
         id: row.id,
         channel: row.channel,
-        customer: { id: row.customerId, name: row.customerName, phone: row.customerPhone },
+        customer: {
+          id: row.customerId,
+          name: row.customerName,
+          phone: row.customerPhone,
+          contactName: row.contactName,
+          whatsappName: row.whatsappName,
+          avatarUrl: avatarUrlOf(row.customerId, row.avatarKey, row.profileCheckedAt),
+        },
         mode: row.mode,
         status: row.status,
         preexisting: row.preexisting,

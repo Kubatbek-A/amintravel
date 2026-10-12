@@ -23,7 +23,14 @@ export const conversation = (
 ): ConversationSummary => ({
   id: ID,
   channel: 'whatsapp',
-  customer: { id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f11', name: 'Айгуль', phone: '996555123456' },
+  customer: {
+    id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f11',
+    name: 'Айгуль',
+    phone: '996555123456',
+    contactName: null,
+    whatsappName: null,
+    avatarUrl: null,
+  },
   mode: 'ai',
   status: 'open',
   preexisting: false,

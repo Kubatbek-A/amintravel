@@ -44,7 +44,7 @@ export type SessionAction = 'start' | 'restart' | 'logout';
 /**
  * The «Каналы» section's WhatsApp (spec, section 9): the state of the WAHA session, the QR code
  * while it waits for one, and the administrator's actions — start (the session is created, or its
- * configuration written again, from the code: wahaSessionConfig), restart, and unlink (`logout`:
+ * configuration written again, from the code: wahaSessionConfig), restart (the configuration written again, from the code), and unlink (`logout`:
  * the number is unlinked and what the platform knew of it is forgotten — the moment of connection
  * and the LIDs, also when WAHA refuses the unlinking; a next number starts afresh).
  *
@@ -112,7 +112,7 @@ export class WhatsAppSessionAdmin {
         case 'start':
           return this.#start(client, signal);
         case 'restart':
-          return client.sessionAction('restart', signal);
+          return this.#restart(client, signal);
         case 'logout':
           try {
             await client.sessionAction('logout', signal);
@@ -147,6 +147,28 @@ export class WhatsAppSessionAdmin {
     if (session.status === 'STOPPED' || session.status === 'FAILED') {
       await client.sessionAction('start', signal);
     }
+  }
+
+  /**
+   * Restarts the session with the configuration of the code: WAHA stops a session that is not
+   * STOPPED and starts it with the configuration written («Update session» of its documentation;
+   * the number stays linked — only `logout` removes it), so a change of wahaSessionConfig (the
+   * contacts store, the owner's decision of 2026-10-12) takes effect on this one press. A stopped
+   * session, or none, is restarted as before.
+   */
+  async #restart(client: WahaClient, signal: AbortSignal): Promise<void> {
+    const session = await client.session(signal);
+    if (session === null || session.status === 'STOPPED') {
+      await client.sessionAction('restart', signal);
+      return;
+    }
+    await client.updateSession(
+      wahaSessionConfig({
+        url: this.config.WAHA_WEBHOOK_URL,
+        hmacKey: this.config.WAHA_WEBHOOK_HMAC_KEY!,
+      }),
+      signal,
+    );
   }
 
   #configured(): WahaClient | null {

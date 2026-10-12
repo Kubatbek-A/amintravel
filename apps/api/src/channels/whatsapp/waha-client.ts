@@ -67,6 +67,33 @@ const MessageWithMediaSchema = z.looseObject({
     .nullish(),
 });
 
+/**
+ * `WAContact` as `GET /api/contacts` gives it: the name the owner's phone has for the contact (the
+ * address book) and the one the contact gave themselves (`pushname`). Only these two are read.
+ */
+const ContactSchema = z.looseObject({
+  name: z.string().max(1_000).nullish(),
+  pushname: z.string().max(1_000).nullish(),
+});
+/** `GET /api/contacts/profile-picture`: WhatsApp's address of the picture, null when hidden. */
+const ProfilePictureSchema = z.looseObject({
+  profilePictureURL: z.string().max(2_000).nullish(),
+});
+/** WhatsApp's own hosts of profile pictures (`pps.whatsapp.net`): no picture comes from another. */
+const PICTURE_HOST = /(?:^|\.)whatsapp\.net$/;
+/** The names of a contact WhatsApp gives, longer ones cut: a name, not a text. */
+export const CONTACT_NAME_MAX_LENGTH = 200;
+
+/** A name as WhatsApp gives it, without what a name cannot hold; null for none. */
+function nameOf(value: string | null | undefined): string | null {
+  const cleaned = (value ?? '')
+    .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, CONTACT_NAME_MAX_LENGTH);
+  return cleaned === '' ? null : cleaned;
+}
+
 /** A limit of WhatsApp on new contacts as WAHA reports it: in force or not, and until when. */
 export interface WahaLimit {
   active: boolean;
@@ -313,6 +340,92 @@ export class WahaClient {
       body: { text },
       signal,
     });
+  }
+
+  /**
+   * The names WhatsApp has for a contact (`<number>@c.us`): the owner's address book's and the one
+   * the contact gave themselves; null for a contact WAHA does not know.
+   */
+  async contact(
+    chatId: string,
+    signal: AbortSignal,
+  ): Promise<{ name: string | null; pushName: string | null } | null> {
+    const answer = await this.#json('read a contact', ContactSchema, {
+      path: ['api', 'contacts'],
+      query: { contactId: chatId, session: WAHA_SESSION },
+      signal,
+      notFound: 'null',
+    });
+    return answer === null
+      ? null
+      : { name: nameOf(answer.name), pushName: nameOf(answer.pushname) };
+  }
+
+  /**
+   * WhatsApp's address of a contact's profile picture, from WAHA's cache when it has one (a day);
+   * null when there is none, or the contact's privacy hides it.
+   */
+  async profilePictureUrl(chatId: string, signal: AbortSignal): Promise<string | null> {
+    const answer = await this.#json('read a profile picture', ProfilePictureSchema, {
+      path: ['api', 'contacts', 'profile-picture'],
+      query: { contactId: chatId, session: WAHA_SESSION, refresh: 'false' },
+      signal,
+      notFound: 'null',
+    });
+    const url = answer?.profilePictureURL ?? '';
+    return url === '' ? null : url;
+  }
+
+  /**
+   * A profile picture at the address WAHA gave, as a stream: only from WhatsApp's own hosts
+   * (`https://….whatsapp.net`), without WAHA's key, a JPEG only. Null when WhatsApp has it no
+   * longer (403, 404: its addresses expire) or gives something else.
+   */
+  async picture(
+    url: string,
+    signal: AbortSignal,
+  ): Promise<{ stream: Readable; size?: number } | null> {
+    const target = URL.canParse(url) ? new URL(url) : undefined;
+    if (
+      target?.protocol !== 'https:' ||
+      target.port !== '' ||
+      target.username !== '' ||
+      !PICTURE_HOST.test(target.hostname)
+    ) {
+      throw new WahaCallError(
+        'fetch a picture WhatsApp did not give',
+        undefined,
+        new Error('foreign'),
+      );
+    }
+    let response: Response;
+    try {
+      response = await this.#fetch(target, {
+        headers: { accept: 'image/jpeg' },
+        signal,
+        redirect: 'error',
+      });
+    } catch (error) {
+      throw new WahaCallError('fetch the profile picture', undefined, error);
+    }
+    const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+    if (
+      response.status === 403 ||
+      response.status === 404 ||
+      (response.ok && type !== 'image/jpeg')
+    ) {
+      await response.body?.cancel();
+      return null;
+    }
+    if (!response.ok || response.body === null) {
+      await response.body?.cancel();
+      throw new WahaCallError('fetch the profile picture', response.status);
+    }
+    const length = Number(response.headers.get('content-length') ?? Number.NaN);
+    return {
+      stream: Readable.fromWeb(response.body as WebReadableStream<Uint8Array>),
+      size: Number.isSafeInteger(length) ? length : undefined,
+    };
   }
 
   /** The account's presence: `offline` after a reply, so the phone keeps its notifications. */

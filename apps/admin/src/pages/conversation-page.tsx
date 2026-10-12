@@ -1,5 +1,16 @@
 import { type ConversationSummary, formatPhoneNumber, type MessageView } from '@amin/contracts';
-import { Alert, Anchor, Button, Center, Group, Loader, Stack, Text, Title } from '@mantine/core';
+import {
+  Alert,
+  Anchor,
+  Avatar,
+  Button,
+  Center,
+  Group,
+  Loader,
+  Stack,
+  Text,
+  Title,
+} from '@mantine/core';
 import { useDocumentVisibility } from '@mantine/hooks';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -103,8 +114,11 @@ export function ConversationPage() {
   const conversation = useConversation(id);
   const action = useConversationAction(id);
   const visibility = useDocumentVisibility();
-  /** The message the reply quotes, chosen with «Ответить». */
-  const [replyTo, setReplyTo] = useState<MessageView>();
+  /** The message the reply quotes, chosen with «Ответить» — in this conversation only. */
+  const [quote, setQuote] = useState<{ conversationId: string; message: MessageView }>();
+  const replyTo = quote?.conversationId === id ? quote.message : undefined;
+  const setReplyTo = (message: MessageView | undefined) =>
+    setQuote(message === undefined ? undefined : { conversationId: id, message });
   const unread = conversation.data?.unreadCount ?? 0;
   const { mutate: markRead, isPending: marking } = action;
   // A read that failed is not tried again at once, or it would be tried for ever.
@@ -135,18 +149,31 @@ export function ConversationPage() {
   } else {
     const current = conversation.data;
     const title = customerTitle(current.customer, t);
-    const { phone } = current.customer;
+    const { phone, whatsappName, avatarUrl } = current.customer;
     const actions = actionsOf(current, me.data?.id);
     content = (
       <Stack>
         <Group justify="space-between" align="flex-start">
-          <Stack gap={4}>
-            <Title order={2}>{title}</Title>
-            {phone !== null && title !== formatPhoneNumber(phone) && (
-              <Text c="dimmed">{formatPhoneNumber(phone)}</Text>
-            )}
-            <ConversationBadges conversation={current} />
-          </Stack>
+          <Group align="flex-start" wrap="nowrap">
+            <Avatar
+              src={avatarUrl}
+              alt={t('conversations.customer.avatar')}
+              size="lg"
+              radius="xl"
+            />
+            <Stack gap={4}>
+              <Title order={2}>{title}</Title>
+              {phone !== null && title !== formatPhoneNumber(phone) && (
+                <Text c="dimmed">{formatPhoneNumber(phone)}</Text>
+              )}
+              {whatsappName !== null && whatsappName !== title && (
+                <Text size="sm" c="dimmed">
+                  {t('conversations.customer.whatsappName', { name: whatsappName })}
+                </Text>
+              )}
+              <ConversationBadges conversation={current} />
+            </Stack>
+          </Group>
           <Group gap="xs">
             {actions.map((name) => (
               <Button

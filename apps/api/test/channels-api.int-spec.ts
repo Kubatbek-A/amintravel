@@ -217,20 +217,37 @@ describe('the «Каналы» routes', () => {
     expect(errorOf(refused).code).toBe(ChannelsErrorCode.noQr);
   });
 
-  it('restarts the session', async () => {
+  it('restarts a working session by writing the configuration of the code, which WAHA starts it with', async () => {
+    waha.on('GET /api/sessions/default', { json: { name: 'default', status: 'WORKING' } });
+    waha.on('PUT /api/sessions/default', { json: { name: 'default', status: 'STARTING' } });
+
+    const res = await call('POST', '/restart', admin.cookie);
+
+    expect(res.statusCode).toBe(200);
+    expect(waha.requests.map((request) => `${request.method} ${request.url}`)).toEqual([
+      'GET /api/sessions/default',
+      'PUT /api/sessions/default',
+      'GET /api/sessions/default',
+    ]);
+    expect(waha.requests[1]!.body).toMatchObject({
+      config: { gows: { storage: { contacts: true } } },
+    });
+  });
+
+  it('restarts a stopped session as it is', async () => {
+    waha.on('GET /api/sessions/default', { json: { name: 'default', status: 'STOPPED' } });
     waha.on('POST /api/sessions/default/restart', {
       status: 201,
       json: { name: 'default', status: 'STARTING' },
     });
-    waha.on('GET /api/sessions/default', { json: { name: 'default', status: 'STARTING' } });
 
-    const res = await call('POST', '/restart', admin.cookie);
+    expect((await call('POST', '/restart', admin.cookie)).statusCode).toBe(200);
 
-    expect(stateOf(res).session).toBe('STARTING');
-    expect(waha.requests[0]).toMatchObject({
-      method: 'POST',
-      url: '/api/sessions/default/restart',
-    });
+    expect(waha.requests.map((request) => `${request.method} ${request.url}`)).toEqual([
+      'GET /api/sessions/default',
+      'POST /api/sessions/default/restart',
+      'GET /api/sessions/default',
+    ]);
   });
 
   it('unlinks the number and forgets the moment of connection and the LIDs', async () => {
@@ -279,6 +296,7 @@ describe('the «Каналы» routes', () => {
   });
 
   it('says WAHA did not take an action, by its operation and status only', async () => {
+    waha.on('GET /api/sessions/default', { json: { name: 'default', status: 'STOPPED' } });
     waha.on('POST /api/sessions/default/restart', { status: 500, json: { url: `${NUMBER}` } });
 
     const res = await call('POST', '/restart', admin.cookie);
@@ -306,6 +324,7 @@ describe('the «Каналы» routes', () => {
       json: { name: 'default', status: 'STARTING' },
     });
     waha.on('GET /api/sessions/default', { json: { name: 'default', status: 'STARTING' } });
+    waha.on('PUT /api/sessions/default', { json: { name: 'default', status: 'STARTING' } });
 
     await call('POST', '/restart', admin.cookie);
 

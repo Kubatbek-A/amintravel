@@ -39,10 +39,10 @@ describe('the configuration of the WAHA session', () => {
     expect((config['webhooks'] as { events: string[] }[])[0]!.events).toEqual([...WAHA_EVENTS]);
   });
 
-  it('names the device after the platform and keeps no address book, groups nor labels', () => {
+  it("names the device after the platform and keeps the address book (the owner's decision of 2026-10-12), but no groups nor labels", () => {
     expect(config['client']).toEqual({ deviceName: 'Amin', browserName: 'Chrome' });
     expect(config['gows']).toEqual({
-      storage: { messages: true, chats: true, contacts: false, groups: false, labels: false },
+      storage: { messages: true, chats: true, contacts: true, groups: false, labels: false },
     });
   });
 

@@ -16,9 +16,11 @@ export const WAHA_DEVICE_NAME = 'Amin';
  *   filter; the intake drops them itself as well (it does not rely on this one);
  * - `gows.storage`: GOWS keeps the messages and chats it needs for a file asked for later
  *   (automatic downloads are off), the history of a listed chat (`preexisting`) and the
- *   reconciliation (part 5). The address book (`contacts`), groups and labels are not kept: no
- *   code path of this part reads them (LIDs come from `lids/pn`; part 4 checks that it still
- *   answers with contacts off, and if it does not, turns `contacts` back on and records why);
+ *   reconciliation (part 5), and the address book (`contacts`; the owner's decision of
+ *   2026-10-12: without it WAHA gives no contact's name nor push name) — kept inside WAHA only;
+ *   the platform reads from it the names of the listed numbers alone (WhatsAppProfiles). Groups
+ *   and labels are not kept. A change here takes effect on «Перезапустить» (it writes this
+ *   configuration; WAHA stops and starts the session with it, the number stays linked);
  * - `webhooks`: one, to the web service over the internal network, with the events the intake
  *   reads, signed with WAHA_WEBHOOK_HMAC_KEY, retried by WAHA a few times (what is lost after them
  *   the reconciliation of part 5 brings back).
@@ -28,7 +30,7 @@ export function wahaSessionConfig(webhook: { url: string; hmacKey: Secret }): Wa
     client: { deviceName: WAHA_DEVICE_NAME, browserName: 'Chrome' },
     ignore: { status: true, groups: true, channels: true, broadcast: true },
     gows: {
-      storage: { messages: true, chats: true, contacts: false, groups: false, labels: false },
+      storage: { messages: true, chats: true, contacts: true, groups: false, labels: false },
     },
     webhooks: [
       {
