@@ -136,6 +136,14 @@ export const EnvSchema = z
         })
         .transform((value) => new Secret(value)),
     ),
+    /**
+     * Read by the SDK `openai` on its own: headers added to every request to OpenAI (an
+     * `OpenAI-Project` among them would bill another project). amin takes no header from the
+     * environment, so the variable is refused, not ignored; the message names it, never its value.
+     */
+    OPENAI_CUSTOM_HEADERS: unsetWhenEmpty(
+      z.never({ error: 'is not used by amin: remove it from the environment' }),
+    ),
   })
   .superRefine((env, ctx) => {
     // WAHA is reached at its address with its key: both, or neither.

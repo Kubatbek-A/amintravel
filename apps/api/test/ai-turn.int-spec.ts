@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { AI_MODELS, aiCostUsd } from '@amin/contracts';
 import type { TestingModule } from '@nestjs/testing';
 import { and, eq, gte, inArray } from 'drizzle-orm';
-import type { ResponseInputItem } from 'openai/resources/responses/responses';
+import type {
+  ResponseInputItem,
+  ResponseOutputMessage,
+} from 'openai/resources/responses/responses';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { formatMoney } from '../src/ai/ai-format.js';
 import { usageOf } from '../src/ai/ai-run-log.js';
@@ -243,6 +246,23 @@ describe("the AI's turn", () => {
     });
   });
 
+  it("gives the customer the final answer only, not the model's commentary", async () => {
+    const one = await conversationWith(['Здравствуйте']);
+    const commentary = modelText('Сначала поздороваюсь.');
+    const answer = modelText('Здравствуйте! Куда хотите поехать?');
+    model.script({
+      ...answer,
+      output: [
+        { ...(commentary.output[0] as ResponseOutputMessage), phase: 'commentary' },
+        { ...(answer.output[0] as ResponseOutputMessage), phase: 'final_answer' },
+      ],
+    });
+
+    expect((await turn.run(one.conversationId, { turnId: one.turnId })).text).toBe(
+      'Здравствуйте! Куда хотите поехать?',
+    );
+  });
+
   it('searches, gives the model the prices of the search, and the reasoning back as it came', async () => {
     const one = await conversationWith(['Хотим в Турцию через месяц на неделю, двое взрослых']);
     const reasoning = scriptedReasoning('encrypted-reasoning-of-step-1');
@@ -366,6 +386,21 @@ describe("the AI's turn", () => {
     });
     expect(stopped).toMatchObject({ code: 'cancelled', status: 'interrupted' });
     expect(await runOf(stopped.runId!)).toMatchObject({ status: 'interrupted', error: null });
+  });
+
+  it('fails the pass as internal on a failure of our own, and leaves no pass running', async () => {
+    const one = await conversationWith(['Здравствуйте']);
+    model.script(() => Promise.reject(new TypeError('a bug of ours')));
+
+    const error = await failureOf(turn.run(one.conversationId, { turnId: one.turnId }));
+
+    expect(error).toMatchObject({ code: 'internal', status: 'failed' });
+    expect(error.message).not.toContain('a bug of ours');
+    expect(await runOf(error.runId!)).toMatchObject({
+      status: 'failed',
+      error: 'internal',
+      finishedAt: expect.any(Date) as Date,
+    });
   });
 
   it('sends the model no variable of the environment, no id, no phone and no answer of a supplier', async () => {

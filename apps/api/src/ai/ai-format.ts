@@ -71,9 +71,15 @@ export function offerView(offer: OfferSummary, number: number): OfferView {
   };
 }
 
+/** A supplier's text on one line, at most `max` characters: it goes into the turn's message. */
+function plain(text: string, max = 100): string {
+  const line = text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  return line.length > max ? `${line.slice(0, max)}…` : line;
+}
+
 /** One line of an offer for the turn's message: `T3 — Kompas Four 4*, Кемер, вылет …, 700 USD`. */
 export function offerLine(offer: OfferSummary, number: number): string {
   const stars = offer.stars === null ? '' : ` ${offer.stars}*`;
   const kgs = formatKgs(offer.priceKgs);
-  return `${offerLabel(number)} — ${offer.hotel}${stars}, ${offer.resort}, вылет ${offer.checkIn}, ${offer.nights} ноч., ${offer.meal}, ${formatMoney(offer.price, offer.currency)}${kgs === null ? '' : ` (${kgs})`}`;
+  return `${offerLabel(number)} — ${plain(offer.hotel)}${stars}, ${plain(offer.resort)}, вылет ${offer.checkIn}, ${offer.nights} ноч., ${plain(offer.meal, 20)}, ${formatMoney(offer.price, offer.currency)}${kgs === null ? '' : ` (${kgs})`}`;
 }

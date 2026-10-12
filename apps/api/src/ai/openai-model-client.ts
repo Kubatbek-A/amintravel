@@ -33,7 +33,8 @@ export interface OpenAiModelClientOptions {
  * The model through OpenAI's SDK (`openai`), in the worker only. Everything the SDK would take from
  * the environment is given here instead — the key, the address, the organization and the project
  * (none), the log level (off: the SDK would log the bodies at `debug`) — so no variable of the
- * server changes where a request goes or what is logged. No retries (`maxRetries: 0`): a failed
+ * server changes where a request goes or what is logged (OPENAI_CUSTOM_HEADERS, which the SDK
+ * reads anyway, is refused by the configuration). No retries (`maxRetries: 0`): a failed
  * request fails the turn, and the queue repeats it. Failures are read by the SDK's classes and its
  * status, never by its text.
  */
@@ -106,7 +107,8 @@ function fromApiError(error: APIError): ModelError {
 
 /** `retry-after-ms`, or `retry-after` in seconds or as a date; undefined when neither is usable. */
 export function retryAfterOf(headers: Headers | undefined, now = Date.now()): number | undefined {
-  const ms = Number(headers?.get('retry-after-ms') ?? Number.NaN);
+  const rawMs = headers?.get('retry-after-ms')?.trim();
+  const ms = rawMs ? Number(rawMs) : Number.NaN;
   if (Number.isFinite(ms) && ms >= 0) return Math.ceil(ms);
   const after = headers?.get('retry-after');
   if (after === null || after === undefined || after.trim() === '') return undefined;

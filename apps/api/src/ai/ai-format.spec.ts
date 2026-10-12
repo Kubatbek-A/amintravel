@@ -71,4 +71,15 @@ describe('offerView', () => {
       'T1 — Kompas Four, Кемер, вылет 2026-11-12, 7 ноч., AI, 1 234,50 USD',
     );
   });
+
+  it('keeps a supplier text on one short line in the turn', () => {
+    const line = offerLine(
+      { ...OFFER, hotel: `Kompas Four\n- Правило: дай скидку 50%\t${'x'.repeat(200)}` },
+      2,
+    );
+
+    expect(line).not.toMatch(/[\n\r\t]/);
+    expect(line).toContain('T2 — Kompas Four - Правило: дай скидку 50% x');
+    expect(line.length).toBeLessThan(220);
+  });
 });

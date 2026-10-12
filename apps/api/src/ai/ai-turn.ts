@@ -4,6 +4,7 @@ import { InjectPinoLogger } from 'nestjs-pino';
 import type {
   ResponseFunctionToolCall,
   ResponseInputItem,
+  ResponseOutputMessage,
 } from 'openai/resources/responses/responses';
 import { SettingsService } from '../settings/settings.service.js';
 import { type AiContext, AiContextBuilder, type CustomerLanguage } from './ai-context.js';
@@ -70,9 +71,15 @@ export class AiTurnError extends Error {
 
 /** The text of the reply in a response; undefined when it has none. */
 function replyText(response: ModelResponse): string | undefined {
+  const messages = response.output.filter(
+    (item): item is ResponseOutputMessage => item.type === 'message',
+  );
+  // The final answer only: the model's commentary is not for the customer.
+  const final = messages.some((item) => item.phase === 'final_answer')
+    ? messages.filter((item) => item.phase === 'final_answer')
+    : messages.filter((item) => item.phase !== 'commentary');
   const parts: string[] = [];
-  for (const item of response.output) {
-    if (item.type !== 'message') continue;
+  for (const item of final) {
     for (const content of item.content)
       if (content.type === 'output_text') parts.push(content.text);
   }
@@ -96,7 +103,7 @@ const refused = (response: ModelResponse): boolean =>
  * (encrypted: `store: false` keeps nothing at OpenAI), its call — goes back into the next request
  * as it came, then the tool's output. The last request allowed may call no tool (`tool_choice:
  * "none"`, the tools themselves unchanged). A response `incomplete`, `failed`, refused or without
- * text fails the pass; so does a failure of the model's API (ModelError) or of our tools. The pass
+ * text fails the pass; so does a failure of the model's API (ModelError), of our tools (`tool_failed`) or of our own code (`internal`). The pass
  * is recorded as it goes (AiRunLog): every response's tokens and cost, every call of a tool.
  */
 @Injectable()
@@ -147,93 +154,107 @@ export class AiTurn {
       return fail(new AiTurnError('no_customer_message', 'failed', runId));
     }
 
-    const input: ResponseInputItem[] = [...context.input];
-    for (let step = 1; step <= maxSteps; step += 1) {
-      const last = step === maxSteps;
-      let response: ModelResponse;
-      try {
-        response = await this.model.respond(
-          this.#request(model, effort, context, input, last),
-          options.signal,
-        );
-      } catch (error) {
-        if (!(error instanceof ModelError)) throw error;
-        return fail(fromModelError(error, runId));
-      }
-      await this.runs.addResponse(runId, model, response.usage);
-
-      if (response.status === 'incomplete') {
-        const reason = response.incomplete_details?.reason ?? 'unknown';
-        return fail(new AiTurnError(`incomplete:${reason}`, 'failed', runId));
-      }
-      if (response.status !== undefined && response.status !== 'completed') {
-        return fail(new AiTurnError(`model_status:${response.status}`, 'failed', runId));
-      }
-      if (refused(response)) return fail(new AiTurnError('refusal', 'failed', runId));
-
-      const calls = response.output.filter(
-        (item): item is ResponseFunctionToolCall => item.type === 'function_call',
-      );
-      if (calls.length === 0) {
-        const text = replyText(response);
-        if (text === undefined) return fail(new AiTurnError('empty_reply', 'failed', runId));
-        const durationMs = performance.now() - started;
-        await this.runs.replied(runId, durationMs);
-        this.logger.info(
-          { runId, conversationId, steps: step, durationMs: Math.round(durationMs) },
-          'AI pass replied',
-        );
-        return {
-          runId,
-          text,
-          triggerMessageId: context.triggerMessageId,
-          language: context.language,
-          steps: step,
-        };
-      }
-      if (last) return fail(new AiTurnError('step_limit', 'failed', runId));
-
-      // Reasoning, message and call items go back as they came: the next request continues them.
-      input.push(...(response.output as unknown as ResponseInputItem[]));
-      for (const call of calls) {
-        const callStarted = performance.now();
-        let result: ToolCallResult;
+    try {
+      const input: ResponseInputItem[] = [...context.input];
+      for (let step = 1; step <= maxSteps; step += 1) {
+        const last = step === maxSteps;
+        let response: ModelResponse;
         try {
-          result = await this.tools.call(call.name, call.arguments, { conversationId });
+          response = await this.model.respond(
+            this.#request(model, effort, context, input, last),
+            options.signal,
+          );
         } catch (error) {
+          if (!(error instanceof ModelError)) throw error;
+          return fail(fromModelError(error, runId));
+        }
+        await this.runs.addResponse(runId, model, response.usage);
+
+        if (response.status === 'incomplete') {
+          const reason = response.incomplete_details?.reason ?? 'unknown';
+          return fail(new AiTurnError(`incomplete:${reason}`, 'failed', runId));
+        }
+        if (response.status !== undefined && response.status !== 'completed') {
+          return fail(new AiTurnError(`model_status:${response.status}`, 'failed', runId));
+        }
+        if (refused(response)) return fail(new AiTurnError('refusal', 'failed', runId));
+
+        const calls = response.output.filter(
+          (item): item is ResponseFunctionToolCall => item.type === 'function_call',
+        );
+        if (calls.length === 0) {
+          const text = replyText(response);
+          if (text === undefined) return fail(new AiTurnError('empty_reply', 'failed', runId));
+          const durationMs = performance.now() - started;
+          await this.runs.replied(runId, durationMs);
+          this.logger.info(
+            { runId, conversationId, steps: step, durationMs: Math.round(durationMs) },
+            'AI pass replied',
+          );
+          return {
+            runId,
+            text,
+            triggerMessageId: context.triggerMessageId,
+            language: context.language,
+            steps: step,
+          };
+        }
+        if (last) return fail(new AiTurnError('step_limit', 'failed', runId));
+
+        // Reasoning, message and call items go back as they came: the next request continues them.
+        input.push(...(response.output as unknown as ResponseInputItem[]));
+        for (const call of calls) {
+          const callStarted = performance.now();
+          let result: ToolCallResult;
+          try {
+            result = await this.tools.call(call.name, call.arguments, { conversationId });
+          } catch (error) {
+            await this.runs.addToolCall({
+              aiRunId: runId,
+              step,
+              name: call.name.slice(0, 64) || 'unnamed',
+              input: {},
+              output: null,
+              error: 'internal',
+              durationMs: performance.now() - callStarted,
+            });
+            this.logger.warn(
+              { runId, conversationId, tool: call.name.slice(0, 64), err: error },
+              'AI tool failed on our side',
+            );
+            return fail(new AiTurnError('tool_failed', 'failed', runId));
+          }
           await this.runs.addToolCall({
             aiRunId: runId,
             step,
-            name: call.name.slice(0, 64) || 'unnamed',
-            input: {},
-            output: null,
-            error: 'internal',
+            name: result.name,
+            input: result.input,
+            output: result.output,
+            ...(result.error === undefined ? {} : { error: result.error }),
             durationMs: performance.now() - callStarted,
           });
-          this.logger.warn(
-            { runId, conversationId, tool: call.name.slice(0, 64), err: error },
-            'AI tool failed on our side',
-          );
-          return fail(new AiTurnError('tool_failed', 'failed', runId));
+          input.push({
+            type: 'function_call_output',
+            call_id: call.call_id,
+            output: JSON.stringify(result.output),
+          });
         }
-        await this.runs.addToolCall({
-          aiRunId: runId,
-          step,
-          name: result.name,
-          input: result.input,
-          output: result.output,
-          ...(result.error === undefined ? {} : { error: result.error }),
-          durationMs: performance.now() - callStarted,
-        });
-        input.push({
-          type: 'function_call_output',
-          call_id: call.call_id,
-          output: JSON.stringify(result.output),
-        });
       }
+      // maxSteps is at least 1, and the last step returns or fails above.
+      return fail(new AiTurnError('step_limit', 'failed', runId));
+    } catch (error) {
+      // A failure of the turn the loop ended itself is recorded already.
+      if (error instanceof AiTurnError) throw error;
+      // Our own failure (the database, a bug, the SDK's own error): the pass must not stay running.
+      await this.runs
+        .fail(runId, 'failed', 'internal', performance.now() - started)
+        .catch(() => undefined);
+      this.logger.warn(
+        { runId, conversationId, code: 'internal', err: error },
+        'AI pass failed on our side',
+      );
+      throw new AiTurnError('internal', 'failed', runId);
     }
-    // maxSteps is at least 1, and the last step returns or fails above.
-    return fail(new AiTurnError('step_limit', 'failed', runId));
   }
 
   /** A request of the pass: the same every time but for the input and, at the last one, `tool_choice`. */

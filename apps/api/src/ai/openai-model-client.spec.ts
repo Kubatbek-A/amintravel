@@ -226,6 +226,7 @@ describe('retryAfterOf', () => {
 
     expect(retryAfterOf(headers({ 'retry-after-ms': '250.4', 'retry-after': '9' }), now)).toBe(251);
     expect(retryAfterOf(headers({ 'retry-after': '2' }), now)).toBe(2_000);
+    expect(retryAfterOf(headers({ 'retry-after-ms': '', 'retry-after': '2' }), now)).toBe(2_000);
     expect(retryAfterOf(headers({ 'retry-after': 'Tue, 13 Oct 2026 10:00:05 GMT' }), now)).toBe(
       5_000,
     );
