@@ -46,6 +46,7 @@ export const message = (overrides: Partial<MessageView> = {}): MessageView => ({
   id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01',
   direction: 'in',
   author: 'customer',
+  managerId: null,
   managerName: null,
   type: 'text',
   text: 'Здравствуйте',

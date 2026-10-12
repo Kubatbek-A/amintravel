@@ -69,7 +69,9 @@ function Messages({ conversationId }: { conversationId: string }) {
           </Alert>
         )
       }
-      renderMessage={(message) => <MessageItem key={message.id} message={message} />}
+      renderMessage={(message) => (
+        <MessageItem key={message.id} conversationId={conversationId} message={message} />
+      )}
     />
   );
 }

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ConversationsQuerySchema, REPLY_MAX_LENGTH, ReplyRequestSchema } from './conversations.js';
+import {
+  ConversationsQuerySchema,
+  EditRequestSchema,
+  REPLY_MAX_LENGTH,
+  ReplyRequestSchema,
+} from './conversations.js';
 
 describe('the requests of the «Диалоги» section', () => {
   it('lists the open conversations unless a list is asked for, and no list it does not have', () => {
@@ -16,6 +21,16 @@ describe('the requests of the «Диалоги» section', () => {
     expect(ReplyRequestSchema.safeParse({ text: ' \n ' }).success).toBe(false);
     expect(ReplyRequestSchema.safeParse({ text: 'а'.repeat(REPLY_MAX_LENGTH) }).success).toBe(true);
     expect(ReplyRequestSchema.safeParse({ text: 'а'.repeat(REPLY_MAX_LENGTH + 1) }).success).toBe(
+      false,
+    );
+  });
+
+  it('takes the new text of an edit as it takes a reply', () => {
+    expect(EditRequestSchema.parse({ text: ' Тур в Анталью \n' })).toEqual({
+      text: 'Тур в Анталью',
+    });
+    expect(EditRequestSchema.safeParse({ text: '  ' }).success).toBe(false);
+    expect(EditRequestSchema.safeParse({ text: 'а'.repeat(REPLY_MAX_LENGTH + 1) }).success).toBe(
       false,
     );
   });

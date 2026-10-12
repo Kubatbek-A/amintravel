@@ -4,6 +4,8 @@ import {
   ConversationSummarySchema,
   type ConversationsResponse,
   ConversationsResponseSchema,
+  type EditResponse,
+  EditResponseSchema,
   type MessagesResponse,
   MessagesResponseSchema,
   type ReplyResponse,
@@ -61,6 +63,14 @@ export function sendReply(id: string, text: string): Promise<ReplyResponse> {
     body: { text },
     schema: ReplyResponseSchema,
   });
+}
+
+/** A manager's new text of their own message; WhatsApp takes it at once, or the call fails. */
+export function editMessage(id: string, messageId: string, text: string): Promise<EditResponse> {
+  return apiRequest(
+    `/conversations/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}`,
+    { method: 'PATCH', body: { text }, schema: EditResponseSchema },
+  );
 }
 
 /** Answers with the conversation as it is after the action. */

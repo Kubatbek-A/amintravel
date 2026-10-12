@@ -316,6 +316,7 @@ describe('the conversations of the admin panel', () => {
       id: edited,
       direction: 'in',
       author: 'customer',
+      managerId: null,
       managerName: null,
       type: 'image',
       text: 'Хочу в Анталью',

@@ -287,6 +287,25 @@ export class WahaClient {
     });
   }
 
+  /**
+   * Gives our own message a new text (`PUT /api/{session}/chats/{chatId}/messages/{messageId}`;
+   * WhatsApp lets its sender edit it within 15 minutes). `messageId` in WAHA's serialized form,
+   * `true_<chat>_<id>`.
+   */
+  async editMessage(
+    chatId: string,
+    messageId: string,
+    text: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    await this.#do('edit the message', {
+      method: 'PUT',
+      path: ['api', WAHA_SESSION, 'chats', chatId, 'messages', messageId],
+      body: { text },
+      signal,
+    });
+  }
+
   /** The account's presence: `offline` after a reply, so the phone keeps its notifications. */
   async presence(presence: 'offline', signal: AbortSignal): Promise<void> {
     await this.#do('set the presence', {

@@ -1,10 +1,29 @@
-import type { AttachmentView, MessageView } from '@amin/contracts';
-import { Anchor, Badge, Button, Group, Image, Paper, Stack, Text } from '@mantine/core';
+import {
+  type AttachmentView,
+  EDIT_WINDOW_MINUTES,
+  type MessageView,
+  REPLY_MAX_LENGTH,
+} from '@amin/contracts';
+import {
+  Alert,
+  Anchor,
+  Badge,
+  Button,
+  Group,
+  Image,
+  Paper,
+  Stack,
+  Text,
+  Textarea,
+} from '@mantine/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { attachmentUrl } from '../api/conversations.js';
+import { useCurrentManager } from '../auth/session.js';
 import { formatDateTime } from '../format.js';
 import { authorLabel, isAudio, isInlineImage } from './conversation-text.js';
+import { conversationsErrorMessage } from './conversations-error.js';
+import { useEditMessage } from './use-conversations.js';
 
 /** A file of a message: a picture in place, a voice message to play, anything else to download. */
 function Attachment({ file }: { file: AttachmentView }) {
@@ -69,15 +88,90 @@ function StatusLine({ message }: { message: MessageView }) {
 }
 
 /**
+ * Whether the manager `managerId` may edit the message now: their own text sent from the panel,
+ * gone out, not deleted, within WhatsApp's EDIT_WINDOW_MINUTES (the API checks the same).
+ */
+export function canEdit(message: MessageView, managerId: string | undefined, now: number): boolean {
+  return (
+    managerId !== undefined &&
+    message.author === 'manager' &&
+    message.managerId === managerId &&
+    message.type === 'text' &&
+    ['sent', 'delivered', 'read'].includes(message.status) &&
+    message.deletedAt === null &&
+    now - Date.parse(message.occurredAt) < EDIT_WINDOW_MINUTES * 60_000
+  );
+}
+
+/** The field of a new text of a message, with its save and cancel. */
+function EditForm({
+  conversationId,
+  message,
+  onDone,
+}: {
+  conversationId: string;
+  message: MessageView;
+  onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const save = useEditMessage(conversationId);
+  const [text, setText] = useState(message.text ?? '');
+  const trimmed = text.trim();
+  return (
+    <Stack gap={4}>
+      <Textarea
+        label={t('conversations.message.editLabel')}
+        rows={3}
+        value={text}
+        onChange={(event) => setText(event.currentTarget.value)}
+        maxLength={REPLY_MAX_LENGTH}
+      />
+      {save.error && (
+        <Alert color="red" role="alert">
+          {conversationsErrorMessage(save.error, t)}
+        </Alert>
+      )}
+      <Group gap="xs" justify="flex-end">
+        <Button size="compact-sm" variant="default" onClick={onDone}>
+          {t('conversations.message.cancel')}
+        </Button>
+        <Button
+          size="compact-sm"
+          loading={save.isPending}
+          disabled={trimmed === ''}
+          onClick={() =>
+            save.mutate({ messageId: message.id, text: trimmed }, { onSuccess: onDone })
+          }
+        >
+          {t('conversations.message.save')}
+        </Button>
+      </Group>
+    </Stack>
+  );
+}
+
+/**
  * One message of a conversation: who wrote it and when, its text and files, and its marks — edited
  * (the earlier versions open on a click), deleted by the customer (the text stays for the manager),
  * the customer's reaction, and for an outgoing message what became of it (held for the channel,
  * failed and why).
  */
-export function MessageItem({ message }: { message: MessageView }) {
+export function MessageItem({
+  conversationId,
+  message,
+}: {
+  conversationId: string;
+  message: MessageView;
+}) {
   const { t } = useTranslation();
+  const me = useCurrentManager();
   const [history, setHistory] = useState(false);
+  const [editing, setEditing] = useState(false);
   const outgoing = message.direction === 'out';
+  // Read when the message is drawn: a message that turns 15 minutes old meanwhile is refused by the
+  // API (409) and the manager is told so.
+  const [now] = useState(() => Date.now());
+  const editable = canEdit(message, me.data?.id, now);
   return (
     <Paper
       component="article"
@@ -110,10 +204,19 @@ export function MessageItem({ message }: { message: MessageView }) {
             </Badge>
           )}
         </Group>
-        {message.text !== null && message.text !== '' && (
-          <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-            {message.text}
-          </Text>
+        {editing ? (
+          <EditForm
+            conversationId={conversationId}
+            message={message}
+            onDone={() => setEditing(false)}
+          />
+        ) : (
+          message.text !== null &&
+          message.text !== '' && (
+            <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {message.text}
+            </Text>
+          )
         )}
         {message.attachments.map((file) => (
           <Attachment key={file.id} file={file} />
@@ -137,7 +240,14 @@ export function MessageItem({ message }: { message: MessageView }) {
         {message.reaction !== null && (
           <Text size="xs">{t('conversations.message.reaction', { emoji: message.reaction })}</Text>
         )}
-        <StatusLine message={message} />
+        <Group justify="space-between" gap="xs">
+          <StatusLine message={message} />
+          {editable && !editing && (
+            <Button size="compact-xs" variant="subtle" onClick={() => setEditing(true)}>
+              {t('conversations.message.edit')}
+            </Button>
+          )}
+        </Group>
       </Stack>
     </Paper>
   );

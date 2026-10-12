@@ -167,6 +167,7 @@ export class ConversationsReader {
           id: message.id,
           direction: message.direction,
           author: message.author,
+          managerId: message.managerId,
           managerName,
           type: message.type,
           text: message.text,
