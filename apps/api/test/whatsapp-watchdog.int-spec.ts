@@ -393,7 +393,29 @@ describe('the watchdog of WhatsApp (channel.watchdog)', () => {
       await watchdog(fell.client).run(new Date(Date.now() + RESTART_ROW_MS + MINUTE));
 
       expect(fell.asked).toContain('restart');
-      expect(await watched()).toMatchObject({ restartReason: 'session' });
+      expect(await watched()).toMatchObject({ restartReason: 'session', restartsInRow: 1 });
+    });
+
+    it('restarts a fallen session long after a send-failures row reached the ceiling', async () => {
+      await contacts.markConnected(new Date(Date.now() - 600 * MINUTE));
+      for (let i = 0; i < 3; i += 1) await outgoing('failed', 1);
+      await watchdog(fakeWaha({}).client).run();
+      const start = Date.now();
+      const soon = (n: number) => new Date(start + n * (RESTART_INTERVAL_MS + MINUTE));
+      for (let n = 1; n < RESTARTS_MAX; n += 1) {
+        await watchdog(fakeWaha({ status: 'FAILED' }).client).run(soon(n));
+        await watchdog(fakeWaha({}).client).run(soon(n));
+      }
+      expect(await watched()).toMatchObject({
+        restartReason: 'send_failures',
+        restartsInRow: RESTARTS_MAX,
+      });
+      const fell = fakeWaha({ status: 'FAILED' });
+
+      await watchdog(fell.client).run(new Date(soon(RESTARTS_MAX).getTime() + RESTART_ROW_MS));
+
+      expect(fell.asked).toContain('restart');
+      expect(await watched()).toMatchObject({ restartReason: 'session', restartsInRow: 1 });
     });
 
     it('stops restarting for silence at the ceiling, though the session works', async () => {

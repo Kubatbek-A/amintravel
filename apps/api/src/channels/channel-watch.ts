@@ -192,6 +192,11 @@ export class ChannelWatch {
           before.restartsInRow > 0 &&
           before.restartedAt !== null &&
           now.getTime() - before.restartedAt.getTime() < RESTART_ROW_MS;
+        // A fall of the session long after such a row's last restart begins a row of its own.
+        const ownRow =
+          state.restart === 'session' &&
+          !unfinished &&
+          (before?.restartReason === 'send_failures' || before?.restartReason === 'silence');
         const values = {
           session: state.session,
           sessionSince:
@@ -209,7 +214,9 @@ export class ChannelWatch {
               : state.restart,
           restartsInRow: reset
             ? 0
-            : (before?.restartsInRow ?? 0) + (state.restart === undefined ? 0 : 1),
+            : ownRow
+              ? 1
+              : (before?.restartsInRow ?? 0) + (state.restart === undefined ? 0 : 1),
           checkedAt: now,
         };
         await tx

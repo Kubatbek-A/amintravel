@@ -14,7 +14,7 @@ import {
 import { QueueService } from '../../queue/queue.module.js';
 import { CHANNEL_JOB_KEY, channelReconcileQueue } from '../../queue/queues.js';
 import { SettingsService } from '../../settings/settings.service.js';
-import { ChannelWatch, isRestricted } from '../channel-watch.js';
+import { ChannelWatch, RESTART_ROW_MS, isRestricted } from '../channel-watch.js';
 import { CHANNEL_NOT_TAKEN, UNKNOWN_OUTCOME } from '../message-sender.js';
 import { WAHA_NO_ANSWER, WAHA_NOT_TAKEN } from './waha-gateway.js';
 import type { WahaClient } from './waha-client.js';
@@ -185,8 +185,20 @@ export class WhatsAppWatchdog {
     before: ChannelWatchRow | undefined,
     now: Date,
   ): Promise<RestartReason | undefined> {
-    if ((before?.restartsInRow ?? 0) >= RESTARTS_MAX) return undefined;
     const restartedAt = before?.restartedAt ?? null;
+    // At the ceiling only a fall of the session long after the last restart of a row begun for
+    // send failures or silence is restarted: that row is over, and the fall begins a row of its own.
+    const atCeiling = (before?.restartsInRow ?? 0) >= RESTARTS_MAX;
+    if (
+      atCeiling &&
+      !(
+        (before?.restartReason === 'send_failures' || before?.restartReason === 'silence') &&
+        restartedAt !== null &&
+        now.getTime() - restartedAt.getTime() >= RESTART_ROW_MS
+      )
+    ) {
+      return undefined;
+    }
     if (restartedAt !== null && now.getTime() - restartedAt.getTime() < RESTART_INTERVAL_MS) {
       return undefined;
     }
@@ -202,7 +214,7 @@ export class WhatsAppWatchdog {
     ) {
       return 'session';
     }
-    if (session !== 'WORKING') return undefined;
+    if (session !== 'WORKING' || atCeiling) return undefined;
     const since = new Date(
       Math.max(now.getTime() - SEND_FAILURES_WINDOW_MS, restartedAt?.getTime() ?? 0),
     );
