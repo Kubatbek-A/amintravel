@@ -59,9 +59,21 @@ export type PaceSource = SendPace | (() => Promise<SendPace>);
 /**
  * How long a message waits for an earlier one of its conversation that is still to go: the
  * messages of a conversation go one by one, in the order they were written (a manager who sends two
- * replies in a row; part 5 «Переносы»: held messages given back at once).
+ * replies in a row; part 5 «Переносы»: held messages given back at once). The first wait.
  */
 export const ORDER_WAIT_MS = 2_000;
+/** The longest wait between two looks for an earlier message that does not go. */
+export const ORDER_WAIT_LONGEST_MS = 15_000;
+
+/**
+ * How long a message that waited `waitedMs` since it was written waits before it looks again for
+ * an earlier one of its conversation: ORDER_WAIT_MS at first, then half as long as it has waited so
+ * far, ORDER_WAIT_LONGEST_MS at most — behind an earlier message whose job was lost (it holds the
+ * others back for ORDER_WINDOW_MS) a few looks a minute, not one every 2 s (part 6, m4).
+ */
+export function orderWait(waitedMs: number): number {
+  return Math.min(ORDER_WAIT_LONGEST_MS, Math.max(ORDER_WAIT_MS, Math.floor(waitedMs / 2)));
+}
 /**
  * An earlier message still to go counts only this long after it was written: one that hangs longer
  * (its job lost) holds back nothing — the conversation is not stuck for ever behind it.
@@ -99,7 +111,8 @@ type Claim =
  *    numbers are all off the allow-list (read as stored now) gets nothing (`failed`), and the
  *    channel gets only the listed numbers.
  * 3. Typing: the first claim waits for an earlier message of the conversation still to go (the
- *    order of writing), keeps the pace (SendPace, read from the settings: a later job if needed) —
+ *    order of writing; less often the longer it waits, orderWait), keeps the pace (SendPace, read
+ *    from the settings: a later job if needed) —
  *    under a lock of the channel's pace, so two workers count each other's messages — marks the
  *    message typed until a moment (`typing_until`; it counts for the pace from now on) and puts the
  *    job of the send in the queue for that moment; then the channel shows "typing…". The worker
@@ -299,6 +312,7 @@ export class MessageSender {
         text: messages.text,
         typingUntil: messages.typingUntil,
         sendingUntil: messages.sendingUntil,
+        createdAt: messages.createdAt,
       })
       .from(messages)
       .where(eq(messages.id, messageId))
@@ -389,7 +403,8 @@ export class MessageSender {
         // It cannot go before the pace lets the conversation's next message go either: one look
         // then, not one every 2 s meanwhile (a reply over the hourly limit waits long).
         const paceAt = await nextSendAt(tx, owner.conversationId, pace, now);
-        const at = Math.max(now.getTime() + ORDER_WAIT_MS, paceAt?.getTime() ?? 0);
+        const wait = orderWait(now.getTime() - message.createdAt.getTime());
+        const at = Math.max(now.getTime() + wait, paceAt?.getTime() ?? 0);
         return this.#deferTo(tx, messageId, new Date(at));
       }
       // One claim of the channel reads and takes the pace at a time, whichever worker runs it:
