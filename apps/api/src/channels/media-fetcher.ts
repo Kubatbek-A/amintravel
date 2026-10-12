@@ -30,6 +30,9 @@ export const MEDIA_MAX_BYTES = 25 * 1024 * 1024;
  */
 export const MEDIA_FETCH_TIMEOUT_MS = 15_000;
 
+/** Begins the error of an attachment that failed for good: the file is gone or too large. */
+export const GONE_PREFIX = 'gone:';
+
 /**
  * `media.fetch` (spec, section 8): copies the file of one attachment from the channel to our
  * storage, at once — the channel keeps it for minutes. The key names the channel, the month and
@@ -121,7 +124,8 @@ export class MediaFetcher {
       mimeType = download.mimeType;
     } catch (error) {
       if (error instanceof MediaUnavailableError || error instanceof FileTooLargeError) {
-        await this.#fail(attachmentId, error.message);
+        // `gone:` marks a failure no retry mends (the refresh of the conversations leaves it alone).
+        await this.#fail(attachmentId, `${GONE_PREFIX} ${error.message}`);
         return;
       }
       if (lastAttempt) await this.#fail(attachmentId, 'the file could not be fetched');

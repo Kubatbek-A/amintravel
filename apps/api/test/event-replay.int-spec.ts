@@ -263,7 +263,7 @@ describe('reading again what a chat brought', () => {
     const { number: listedNumber } = await number();
     const [customer] = await db
       .insert(customers)
-      .values({ phone: listedNumber, profileCheckedAt: new Date() })
+      .values({ phone: listedNumber, profileCheckedAt: new Date(Date.now() - 60 * 60_000) })
       .returning();
     await db.insert(customerIdentities).values({
       customerId: customer!.id,
@@ -280,5 +280,10 @@ describe('reading again what a chat brought', () => {
     });
     const [row] = await db.select().from(customers).where(eq(customers.id, customer!.id));
     expect(row).toMatchObject({ contactName: 'Айгуль (Анталья)', whatsappName: 'Aigul' });
+    // Not again within ten minutes, however often it is pressed.
+    expect(await profiles.refresh([listedNumber], new Date(), true)).toEqual({
+      checked: 0,
+      failed: 0,
+    });
   });
 });

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { ContactAllowList } from '../../conversations/contact-allow-list.js';
 import { withoutCustomerData } from '../../conversations/data-error.js';
@@ -20,6 +20,8 @@ import { WhatsAppReconciler } from './whatsapp-reconcile.js';
 export const REFRESH_FILES_MAX = 5;
 /** The most conversations a refresh of all goes through (the latest first). */
 export const REFRESH_ALL_MAX = 50;
+/** A file waiting longer than this has lost its job (a worker fell meanwhile): fetched again. */
+export const REFRESH_PENDING_STALE_MS = 5 * 60_000;
 
 /** What a refresh did: counts only — the output of its job, shown to the manager. */
 export interface RefreshCounts {
@@ -49,11 +51,14 @@ export interface RefreshCounts {
  *    an event of a form the gateway does not read is not counted as a failure (it is in «Ошибки»
  *    already);
  * 3. its failed files, REFRESH_FILES_MAX at most, are fetched again from the event that brought them
- *    (MediaFetcher, as the file's last attempt);
+ *    (MediaFetcher, as the file's last attempt) — not those the channel no longer has or that are
+ *    too large (their error begins with `gone:`), and those waiting for over REFRESH_PENDING_STALE_MS
+ *    with them (a worker that fell between the two steps left them waiting);
  * 4. the customer's WhatsApp profile — asked about now for one conversation (WhatsAppProfiles,
  *    `force`); for all of them only where it is due (once a day), as whatsapp.contacts does.
  *
- * A failing step is counted and the next goes on: the job fails only when the database does. The
+ * A failing step is counted and the next goes on: the job fails only when the database does. A refresh
+ * of all stops between conversations when its job is aborted (`signal`). The
  * result and the log are counts only — never a number, a LID, a text or anything of WAHA.
  */
 @Injectable()
@@ -71,10 +76,17 @@ export class ConversationRefresher {
     @InjectPinoLogger(ConversationRefresher.name) private readonly logger: PinoLogger,
   ) {}
 
-  async refresh(job: ConversationRefreshJob, now = new Date()): Promise<RefreshCounts> {
+  async refresh(
+    job: ConversationRefreshJob,
+    now = new Date(),
+    signal?: AbortSignal,
+  ): Promise<RefreshCounts> {
     const counts: RefreshCounts = { conversations: 0, events: 0, messages: 0, files: 0, failed: 0 };
     const ids = job.conversationId === undefined ? await this.#listed() : [job.conversationId];
-    for (const id of ids) await this.#refreshOne(id, now, counts, job.conversationId !== undefined);
+    for (const id of ids) {
+      if (signal?.aborted === true) break;
+      await this.#refreshOne(id, now, counts, job.conversationId !== undefined);
+    }
     this.logger.info(
       { ...counts, all: job.conversationId === undefined },
       'conversations refreshed',
@@ -165,7 +177,7 @@ export class ConversationRefresher {
       }
     }
     // 3. The failed files, fetched again.
-    counts.files += await this.#fetchFailed(conversationId, chats, counts);
+    counts.files += await this.#fetchFailed(conversationId, chats, counts, now);
     // 4. The profile (a courtesy: it never throws) — now for one conversation; for all of them only
     // where it is due, so «Обновить все» never asks WhatsApp about 50 profiles at once.
     await this.profiles.refresh(numbers, now, one);
@@ -176,13 +188,28 @@ export class ConversationRefresher {
     conversationId: string,
     chats: readonly string[],
     counts: RefreshCounts,
+    now: Date,
   ): Promise<number> {
     const failed = await withoutCustomerData('read the failed files', () =>
       this.db
         .select({ id: attachments.id, externalId: messages.externalId })
         .from(attachments)
         .innerJoin(messages, eq(messages.id, attachments.messageId))
-        .where(and(eq(messages.conversationId, conversationId), eq(attachments.status, 'failed')))
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            or(
+              and(
+                eq(attachments.status, 'failed'),
+                or(isNull(attachments.error), not(like(attachments.error, 'gone:%'))),
+              ),
+              and(
+                eq(attachments.status, 'pending'),
+                lt(attachments.createdAt, new Date(now.getTime() - REFRESH_PENDING_STALE_MS)),
+              ),
+            ),
+          ),
+        )
         .orderBy(desc(attachments.createdAt), attachments.id)
         .limit(REFRESH_FILES_MAX),
     );
@@ -195,7 +222,9 @@ export class ConversationRefresher {
         this.db
           .update(attachments)
           .set({ status: 'pending', error: null })
-          .where(and(eq(attachments.id, file.id), eq(attachments.status, 'failed')))
+          .where(
+            and(eq(attachments.id, file.id), inArray(attachments.status, ['failed', 'pending'])),
+          )
           .returning({ id: attachments.id }),
       );
       if (waiting === undefined) continue;
@@ -204,11 +233,11 @@ export class ConversationRefresher {
       } catch {
         counts.failed += 1;
       }
-      const [now] = await this.db
+      const [after] = await this.db
         .select({ stored: sql<boolean>`${attachments.status} = 'stored'` })
         .from(attachments)
         .where(eq(attachments.id, file.id));
-      if (now?.stored === true) stored += 1;
+      if (after?.stored === true) stored += 1;
     }
     return stored;
   }

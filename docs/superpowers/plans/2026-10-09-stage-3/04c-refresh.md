@@ -41,11 +41,11 @@
 | --- | --- |
 | 1 | 2354 и 188 |
 | 2 | 2359 и 189 |
-| 3 | 2363 и 190 |
-| 4 | 2370 и 192 |
-| 5 | 2374 и 193 |
-| 6 | 2378 и 195 |
-| 7 | 2378 и 195 |
+| 3 | 2364 и 190 |
+| 4 | 2371 и 192 |
+| 5 | 2375 и 193 |
+| 6 | 2379 и 195 |
+| 7 | 2379 и 195 |
 
 **Часть готова, когда** задачи 1–7 закоммичены, `pnpm check` из корня завершается с кодом 0, а `pnpm build && bash scripts/e2e-smoke.sh` — без замечаний; после слияния, CI и выкладки координатор выполняет задачу 8 и записывает итоги в общий план этапа.
 
@@ -1510,7 +1510,7 @@ describe('reading again what a chat brought', () => {
     const { number: listedNumber } = await number();
     const [customer] = await db
       .insert(customers)
-      .values({ phone: listedNumber, profileCheckedAt: new Date() })
+      .values({ phone: listedNumber, profileCheckedAt: new Date(Date.now() - 60 * 60_000) })
       .returning();
     await db.insert(customerIdentities).values({
       customerId: customer!.id,
@@ -1527,6 +1527,11 @@ describe('reading again what a chat brought', () => {
     });
     const [row] = await db.select().from(customers).where(eq(customers.id, customer!.id));
     expect(row).toMatchObject({ contactName: 'Айгуль (Анталья)', whatsappName: 'Aigul' });
+    // Not again within ten minutes, however often it is pressed.
+    expect(await profiles.refresh([listedNumber], new Date(), true)).toEqual({
+      checked: 0,
+      failed: 0,
+    });
   });
 });
 ```
@@ -2090,6 +2095,8 @@ import { WAHA_CLIENT } from './waha.providers.js';
 
 /** How often WhatsApp is asked about one profile: once a day at most (the owner's decision). */
 export const PROFILE_REFRESH_MS = 24 * 60 * 60_000;
+/** The least time between two forced asks about one profile («Обновить» may be pressed every 30 s). */
+export const PROFILE_FORCE_MIN_MS = 10 * 60_000;
 /** The most profiles one run asks about: the run stays within the worker's 20 s to stop. */
 export const PROFILES_PER_RUN = 3;
 /** What the calls about one profile may take. */
@@ -2121,7 +2128,7 @@ export const avatarKeyOf = (customerId: string) => `whatsapp/avatars/${customerI
  *
  * `force` (stage 3, part 4c: «Обновить» of the «Диалоги» section, which allows itself once in 30 s
  * per conversation and once in 2 minutes for all) asks about each of the given numbers now, due or
- * not; the rest is the same.
+ * not, but not one asked about within PROFILE_FORCE_MIN_MS; the rest is the same.
  */
 @Injectable()
 export class WhatsAppProfiles {
@@ -2134,7 +2141,7 @@ export class WhatsAppProfiles {
 
   /**
    * Refreshes the profiles of the listed `numbers` that are due — with `force`, every one of them,
-   * due or not; never throws.
+   * due or not (but not within PROFILE_FORCE_MIN_MS of the last ask); never throws.
    */
   async refresh(
     numbers: readonly string[],
@@ -2161,12 +2168,13 @@ export class WhatsAppProfiles {
               eq(customerIdentities.channel, 'whatsapp'),
               eq(customerIdentities.kind, 'phone'),
               inArray(customerIdentities.externalId, [...numbers]),
-              force
-                ? undefined
-                : or(
-                    isNull(customers.profileCheckedAt),
-                    lt(customers.profileCheckedAt, new Date(now.getTime() - PROFILE_REFRESH_MS)),
-                  ),
+              or(
+                isNull(customers.profileCheckedAt),
+                lt(
+                  customers.profileCheckedAt,
+                  new Date(now.getTime() - (force ? PROFILE_FORCE_MIN_MS : PROFILE_REFRESH_MS)),
+                ),
+              ),
             ),
           )
           .orderBy(sql`${customers.profileCheckedAt} nulls first`, customers.id)
@@ -2294,8 +2302,8 @@ Expected: пустой вывод.
 
 **Files:**
 - Create: `apps/api/src/channels/whatsapp/conversation-refresh.ts`
-- Modify: `apps/api/src/queue/queues.ts` (весь файл: очередь), `apps/api/src/queue/queue.module.ts` (весь файл: `KeptJob`, `findJob`, `findLatest`), `apps/api/src/worker/job-runner.ts` (весь файл: `output`), `apps/api/src/channels/channels-worker.module.ts` (весь файл: `LostMessages`, `ConversationRefresher`), `apps/api/src/worker/worker.module.ts` (весь файл: обработчик)
-- Test: `apps/api/test/conversation-refresh.int-spec.ts` (новый), `apps/api/test/worker-queue.int-spec.ts` (весь файл: очередь в списке, `output`), `apps/api/test/queue-schema.int-spec.ts` (без изменений: новая очередь создаётся миграцией)
+- Modify: `apps/api/src/queue/queues.ts` (весь файл: очередь), `apps/api/src/queue/queue.module.ts` (весь файл: `KeptJob`, `findJob`, `findLatest`), `apps/api/src/worker/job-runner.ts` (весь файл: `output`), `apps/api/src/channels/channels-worker.module.ts` (весь файл: `LostMessages`, `ConversationRefresher`), `apps/api/src/worker/worker.module.ts` (весь файл: обработчик), `apps/api/src/channels/media-fetcher.ts` (весь файл: `GONE_PREFIX`)
+- Test: `apps/api/test/conversation-refresh.int-spec.ts` (новый), `apps/api/test/media-fetcher.int-spec.ts` (весь файл: `gone:` в двух ожиданиях), `apps/api/test/worker-queue.int-spec.ts` (весь файл: очередь в списке, `output`), `apps/api/test/queue-schema.int-spec.ts` (без изменений: новая очередь создаётся миграцией)
 
 **Interfaces:**
 - Consumes: `LostMessages`, `chatsOf` (задача 1); `ChannelEventProcessor.replay`, `WhatsAppReconciler.reconcileNumber`, `WhatsAppProfiles.refresh(…, true)` (задача 2); `MediaFetcher.fetch`; `ContactAllowList.listedNumbers`; `WhatsAppContacts.contactOf`.
@@ -2591,6 +2599,43 @@ describe('the refresh of a conversation', () => {
     expect((await messagesOf(conversationId)).map((m) => m.externalId)).toContain(id);
   });
 
+  it('leaves a file that is gone, takes back one left waiting, and stops when told to', async () => {
+    await contacts.markConnected(new Date(Date.now() - 24 * 60 * 60_000));
+    const { number: phone, lid } = await number();
+    const conversationId = await conversationWithFailedPhoto(phone, lid);
+    const ofConversation = async () => {
+      const [file] = await db
+        .select({ id: attachments.id, status: attachments.status })
+        .from(attachments)
+        .innerJoin(messages, eq(messages.id, attachments.messageId))
+        .where(eq(messages.conversationId, conversationId));
+      return file!;
+    };
+    const file = await ofConversation();
+    await db
+      .update(attachments)
+      .set({ error: 'gone: the channel no longer has the file' })
+      .where(eq(attachments.id, file.id));
+
+    expect(await refresher().refresh({ conversationId })).toMatchObject({ files: 0 });
+    expect(await ofConversation()).toMatchObject({ status: 'failed' });
+
+    // A worker fell between the two steps of an earlier refresh: the file waits for a job that is gone.
+    await db
+      .update(attachments)
+      .set({ status: 'pending', error: null, createdAt: new Date(Date.now() - 10 * 60_000) })
+      .where(eq(attachments.id, file.id));
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(await refresher().refresh({}, new Date(), aborted.signal)).toMatchObject({
+      conversations: 0,
+    });
+    expect(await ofConversation()).toMatchObject({ status: 'pending' });
+
+    expect(await refresher().refresh({ conversationId })).toMatchObject({ files: 1 });
+    expect(await ofConversation()).toMatchObject({ status: 'stored' });
+  });
+
   it('refreshes every listed conversation, and nothing of a number taken off the list', async () => {
     await contacts.markConnected(new Date(Date.now() - 24 * 60 * 60_000));
     const first = await number();
@@ -2855,11 +2900,341 @@ describe('worker role with the queue', () => {
 });
 ```
 
+Замените содержимое `apps/api/test/media-fetcher.int-spec.ts` целиком на (отличие от прежнего: ошибка файла, которого у канала больше нет, и файла сверх предела начинается с `gone:`):
+
+```ts
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { eq, inArray, like } from 'drizzle-orm';
+import type { PinoLogger } from 'nestjs-pino';
+import type pg from 'pg';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { MEDIA_MAX_BYTES, MediaFetcher } from '../src/channels/media-fetcher.js';
+import { loadConfig } from '../src/config/config.js';
+import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ConversationsStore } from '../src/conversations/conversations-store.js';
+import { createDb, createPool, type Db } from '../src/db/client.js';
+import { attachments, channelEvents, conversations, customers } from '../src/db/schema.js';
+import type { FileStorage } from '../src/files/file-storage.js';
+import { LocalFileStorage } from '../src/files/local-file-storage.js';
+import { TerminalJobError } from '../src/queue/terminal-job-error.js';
+import { SettingsService } from '../src/settings/settings.service.js';
+import { TestChannel } from './support/test-channel.js';
+
+/** A number of this file: tests of other files never list it. */
+const numberOf = () => `9967${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+const SOURCE_PREFIX = 'test-media-';
+const PHOTO = Buffer.from('a photo of the passport page');
+
+describe('fetching the files of messages (media.fetch)', () => {
+  let pool: pg.Pool;
+  let db: Db;
+  let root: string;
+  let channel: TestChannel;
+  const created = new Set<string>();
+  const lines: { fields: Record<string, unknown>; message: string }[] = [];
+  const logger = {
+    info: (fields: Record<string, unknown>, message: string) => lines.push({ fields, message }),
+    warn: (fields: Record<string, unknown>, message: string) => lines.push({ fields, message }),
+  } as unknown as PinoLogger;
+
+  const allowListOf = (numbers: string[]) =>
+    new ContactAllowList(
+      new SettingsService(
+        { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]) },
+        { warn: () => undefined },
+      ),
+    );
+  const fetcher = (numbers: string[], storage: FileStorage | null = new LocalFileStorage(root)) =>
+    new MediaFetcher(db, [channel], storage, allowListOf(numbers), logger);
+
+  /** A customer's message with one photo, as webhook.process stores it, and its event. */
+  const photoMessage = async (phone: string) => {
+    const store = new ConversationsStore(pool, allowListOf([phone]));
+    const outcome = await store.recordInbound({
+      channel: 'whatsapp',
+      identities: [{ kind: 'phone', externalId: phone }],
+      externalId: `test-media-${randomUUID()}`,
+      type: 'image',
+      text: null,
+      occurredAt: new Date('2026-10-09T08:00:00Z'),
+      attachments: [{ mimeType: 'image/jpeg' }],
+    });
+    if (outcome.outcome === 'refused') throw new Error('refused');
+    created.add(outcome.customerId);
+    const [file] = await db
+      .select({ id: attachments.id })
+      .from(attachments)
+      .where(eq(attachments.messageId, outcome.messageId));
+    const [event] = await db
+      .insert(channelEvents)
+      .values({
+        channel: 'whatsapp',
+        sourceId: `${SOURCE_PREFIX}${randomUUID()}`,
+        event: 'test',
+        payload: { test: { kind: 'nothing' } },
+      })
+      .returning({ id: channelEvents.id });
+    return { attachmentId: file!.id, eventId: event!.id };
+  };
+  const attachmentOf = async (id: string) =>
+    (await db.select().from(attachments).where(eq(attachments.id, id)))[0]!;
+  /** The directory of the files of the month the attachment was written in. */
+  const monthOf = async (id: string) =>
+    (await attachmentOf(id)).createdAt.toISOString().slice(0, 7).replace('-', '/');
+
+  beforeAll(async () => {
+    pool = createPool(
+      loadConfig({ DATABASE_URL: inject('databaseUrl') }),
+      'amin-test',
+      () => undefined,
+    );
+    db = createDb(pool);
+    root = await mkdtemp(join(tmpdir(), 'amin-media-'));
+  });
+
+  beforeEach(() => {
+    channel = new TestChannel();
+  });
+
+  afterEach(async () => {
+    if (created.size > 0) {
+      await db.delete(conversations).where(inArray(conversations.customerId, [...created]));
+      await db.delete(customers).where(inArray(customers.id, [...created]));
+      created.clear();
+    }
+    await db.delete(channelEvents).where(like(channelEvents.sourceId, `${SOURCE_PREFIX}%`));
+  });
+
+  afterAll(async () => {
+    await rm(root, { recursive: true, force: true });
+    await pool.end();
+  });
+
+  it('stores the file under a key that names only the channel, the month and the attachment', async () => {
+    const phone = numberOf();
+    const job = await photoMessage(phone);
+    channel.files.set(`${job.eventId}:0`, PHOTO);
+
+    await fetcher([phone]).fetch(job, false);
+
+    const key = `whatsapp/${await monthOf(job.attachmentId)}/${job.attachmentId}`;
+    expect(await attachmentOf(job.attachmentId)).toMatchObject({
+      status: 'stored',
+      storageKey: key,
+      size: PHOTO.length,
+      mimeType: 'image/jpeg',
+      error: null,
+    });
+    expect(await readFile(join(root, key))).toEqual(PHOTO);
+    expect(lines.at(-1)).toEqual({
+      message: 'file stored',
+      fields: { attachmentId: job.attachmentId, size: PHOTO.length },
+    });
+  });
+
+  it('leaves a stored file alone when the job runs again', async () => {
+    const phone = numberOf();
+    const job = await photoMessage(phone);
+    channel.files.set(`${job.eventId}:0`, PHOTO);
+    await fetcher([phone]).fetch(job, false);
+    const stored = await attachmentOf(job.attachmentId);
+    channel.files.set(`${job.eventId}:0`, Buffer.from('something else'));
+
+    await fetcher([phone]).fetch(job, false);
+
+    expect(await attachmentOf(job.attachmentId)).toEqual(stored);
+    expect(await readFile(join(root, stored.storageKey!))).toEqual(PHOTO);
+  });
+
+  it('fetches nothing for a contact the allow-list no longer has', async () => {
+    const phone = numberOf();
+    const job = await photoMessage(phone);
+    channel.files.set(`${job.eventId}:0`, PHOTO);
+
+    await fetcher([numberOf()]).fetch(job, false);
+
+    expect(await attachmentOf(job.attachmentId)).toMatchObject({
+      status: 'failed',
+      storageKey: null,
+      error: 'the contact is not on the allow-list',
+    });
+  });
+
+  it('removes the file when the attachment was failed while it was being written', async () => {
+    const phone = numberOf();
+    const job = await photoMessage(phone);
+    channel.files.set(`${job.eventId}:0`, PHOTO);
+    const local = new LocalFileStorage(root);
+    const storage: FileStorage = {
+      put: async (key, source, options) => {
+        const written = await local.put(key, source, options);
+        await db
+          .update(attachments)
+          .set({ status: 'failed', error: 'failed meanwhile' })
+          .where(eq(attachments.id, job.attachmentId));
+        return written;
+      },
+      read: (key) => local.read(key),
+      remove: (key) => local.remove(key),
+    };
+    const key = `whatsapp/${await monthOf(job.attachmentId)}/${job.attachmentId}`;
+
+    await fetcher([phone], storage).fetch(job, false);
+
+    expect(await attachmentOf(job.attachmentId)).toMatchObject({
+      status: 'failed',
+      storageKey: null,
+    });
+    await expect(readFile(join(root, key))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('removes the file and keeps the database error when the update fails after the write', async () => {
+    const phone = numberOf();
+    const job = await photoMessage(phone);
+    channel.files.set(`${job.eventId}:0`, PHOTO);
+    const key = `whatsapp/${await monthOf(job.attachmentId)}/${job.attachmentId}`;
+    const broken = new Proxy(db, {
+      get: (target, property, receiver): unknown =>
+        property === 'update'
+          ? () => {
+              throw new Error('database blip');
+            }
+          : Reflect.get(target, property, receiver),
+    });
+
+    const failure = await new MediaFetcher(
+      broken,
+      [channel],
+      new LocalFileStorage(root),
+      allowListOf([phone]),
+      logger,
+    )
+      .fetch(job, true)
+      .catch((error: unknown) => error);
+
+    expect((failure as Error).message).toBe('database blip');
+    await expect(readFile(join(root, key))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('fails the attachment for good when the channel no longer has the file', async () => {
+    const phone = numberOf();
+    const job = await photoMessage(phone);
+
+    await fetcher([phone]).fetch(job, false);
+
+    expect(await attachmentOf(job.attachmentId)).toMatchObject({
+      status: 'failed',
+      error: 'gone: the channel no longer has the file',
+    });
+  });
+
+  it('fails the attachment of a file over the limit and keeps nothing of it', async () => {
+    const phone = numberOf();
+    const job = await photoMessage(phone);
+    channel.files.set(`${job.eventId}:0`, Buffer.alloc(MEDIA_MAX_BYTES + 1));
+
+    await fetcher([phone]).fetch(job, false);
+
+    expect(await attachmentOf(job.attachmentId)).toMatchObject({
+      status: 'failed',
+      storageKey: null,
+      error: `gone: the file is larger than ${MEDIA_MAX_BYTES} bytes`,
+    });
+    const files = await readdir(join(root, 'whatsapp', await monthOf(job.attachmentId))).catch(
+      () => [],
+    );
+    expect(files.filter((name) => name.startsWith(job.attachmentId))).toEqual([]);
+  });
+
+  it('retries a failure of the channel, and fails the attachment on the last attempt', async () => {
+    const phone = numberOf();
+    const job = await photoMessage(phone);
+    channel.fetchMedia = () =>
+      Promise.resolve({
+        stream: new Readable({
+          read() {
+            this.destroy(new Error('connection reset by the gateway'));
+          },
+        }),
+      });
+
+    await expect(fetcher([phone]).fetch(job, false)).rejects.toThrow(
+      'could not fetch the file: Error',
+    );
+    expect(await attachmentOf(job.attachmentId)).toMatchObject({ status: 'pending' });
+
+    await expect(fetcher([phone]).fetch(job, true)).rejects.toThrow(
+      'could not fetch the file: Error',
+    );
+    expect(await attachmentOf(job.attachmentId)).toMatchObject({
+      status: 'failed',
+      error: 'the file could not be fetched',
+    });
+  });
+
+  it('gives up on a file that never ends after the timeout, and keeps nothing of it', async () => {
+    const phone = numberOf();
+    const job = await photoMessage(phone);
+    channel.fetchMedia = () => Promise.resolve({ stream: new Readable({ read() {} }) });
+    const slow = fetcher([phone]);
+    slow.timeoutMs = 100;
+
+    await expect(slow.fetch(job, false)).rejects.toThrow('could not fetch the file');
+
+    expect(await attachmentOf(job.attachmentId)).toMatchObject({ status: 'pending' });
+    const files = await readdir(join(root, 'whatsapp', await monthOf(job.attachmentId))).catch(
+      () => [],
+    );
+    expect(files.filter((name) => name.startsWith(job.attachmentId))).toEqual([]);
+  });
+
+  it('fails the attachment and goes to «Ошибки» when no file storage is configured', async () => {
+    const phone = numberOf();
+    const job = await photoMessage(phone);
+    channel.files.set(`${job.eventId}:0`, PHOTO);
+
+    const failure = await fetcher([phone], null)
+      .fetch(job, false)
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(TerminalJobError);
+    expect((failure as Error).message).toBe('no file storage is configured (MEDIA_DIR)');
+    expect(await attachmentOf(job.attachmentId)).toMatchObject({
+      status: 'failed',
+      error: 'no file storage is configured',
+    });
+  });
+
+  it('fails the attachment when its event is no longer stored', async () => {
+    const phone = numberOf();
+    const job = await photoMessage(phone);
+    await db.delete(channelEvents).where(eq(channelEvents.id, job.eventId));
+
+    await fetcher([phone]).fetch(job, false);
+
+    expect(await attachmentOf(job.attachmentId)).toMatchObject({
+      status: 'failed',
+      error: 'the event of the file is no longer stored',
+    });
+  });
+
+  it('skips an attachment that is gone', async () => {
+    await fetcher([]).fetch({ attachmentId: randomUUID(), eventId: randomUUID() }, false);
+
+    expect(lines.at(-1)?.message).toBe('file skipped: no such attachment');
+  });
+});
+```
+
 - [ ] **Step 2: Убедиться, что тесты падают**
 
-Run: `pnpm vitest run apps/api/test/conversation-refresh.int-spec.ts apps/api/test/worker-queue.int-spec.ts apps/api/test/queue-schema.int-spec.ts`
+Run: `pnpm vitest run apps/api/test/conversation-refresh.int-spec.ts apps/api/test/worker-queue.int-spec.ts apps/api/test/queue-schema.int-spec.ts apps/api/test/media-fetcher.int-spec.ts`
 
-Expected: FAIL. `Test Files  2 failed | 1 passed (3)` и `Tests  2 failed | 16 passed (18)`: `conversation-refresh.int-spec.ts` не загружается (`Cannot find module '../src/channels/whatsapp/conversation-refresh.js'`; его 3 теста не считаются); `worker-queue.int-spec.ts` — `starts the queue after the database and announces the handlers` (`expected [ 'catalog.sync', …(13) ] to deeply equal [ 'catalog.sync', …(14) ]`: нет `conversation.refresh`) и `keeps what a handler gives back as the output of its job, found by its id or its key` (`TypeError: queue.findJob is not a function`); `queue-schema.int-spec.ts` проходит.
+Expected: FAIL. `Test Files  3 failed | 1 passed (4)` и `Tests  4 failed | 26 passed (30)`: `conversation-refresh.int-spec.ts` не загружается (`Cannot find module '../src/channels/whatsapp/conversation-refresh.js'`; его 4 теста не считаются); `worker-queue.int-spec.ts` — `starts the queue after the database and announces the handlers` (`expected [ 'catalog.sync', …(13) ] to deeply equal [ 'catalog.sync', …(14) ]`: нет `conversation.refresh`) и `keeps what a handler gives back as the output of its job, found by its id or its key` (`TypeError: queue.findJob is not a function`); `queue-schema.int-spec.ts` проходит; `media-fetcher.int-spec.ts` — два теста: `fails the attachment for good when the channel no longer has the file` и `fails the attachment of a file over the limit and keeps nothing of it` (в ошибке нет `gone: `).
 
 - [ ] **Step 3: Написать реализацию**
 
@@ -2867,7 +3242,7 @@ Expected: FAIL. `Test Files  2 failed | 1 passed (3)` и `Tests  2 failed | 16 p
 
 ```ts
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { ContactAllowList } from '../../conversations/contact-allow-list.js';
 import { withoutCustomerData } from '../../conversations/data-error.js';
@@ -2888,6 +3263,8 @@ import { WhatsAppReconciler } from './whatsapp-reconcile.js';
 export const REFRESH_FILES_MAX = 5;
 /** The most conversations a refresh of all goes through (the latest first). */
 export const REFRESH_ALL_MAX = 50;
+/** A file waiting longer than this has lost its job (a worker fell meanwhile): fetched again. */
+export const REFRESH_PENDING_STALE_MS = 5 * 60_000;
 
 /** What a refresh did: counts only — the output of its job, shown to the manager. */
 export interface RefreshCounts {
@@ -2917,11 +3294,14 @@ export interface RefreshCounts {
  *    an event of a form the gateway does not read is not counted as a failure (it is in «Ошибки»
  *    already);
  * 3. its failed files, REFRESH_FILES_MAX at most, are fetched again from the event that brought them
- *    (MediaFetcher, as the file's last attempt);
+ *    (MediaFetcher, as the file's last attempt) — not those the channel no longer has or that are
+ *    too large (their error begins with `gone:`), and those waiting for over REFRESH_PENDING_STALE_MS
+ *    with them (a worker that fell between the two steps left them waiting);
  * 4. the customer's WhatsApp profile — asked about now for one conversation (WhatsAppProfiles,
  *    `force`); for all of them only where it is due (once a day), as whatsapp.contacts does.
  *
- * A failing step is counted and the next goes on: the job fails only when the database does. The
+ * A failing step is counted and the next goes on: the job fails only when the database does. A refresh
+ * of all stops between conversations when its job is aborted (`signal`). The
  * result and the log are counts only — never a number, a LID, a text or anything of WAHA.
  */
 @Injectable()
@@ -2939,10 +3319,17 @@ export class ConversationRefresher {
     @InjectPinoLogger(ConversationRefresher.name) private readonly logger: PinoLogger,
   ) {}
 
-  async refresh(job: ConversationRefreshJob, now = new Date()): Promise<RefreshCounts> {
+  async refresh(
+    job: ConversationRefreshJob,
+    now = new Date(),
+    signal?: AbortSignal,
+  ): Promise<RefreshCounts> {
     const counts: RefreshCounts = { conversations: 0, events: 0, messages: 0, files: 0, failed: 0 };
     const ids = job.conversationId === undefined ? await this.#listed() : [job.conversationId];
-    for (const id of ids) await this.#refreshOne(id, now, counts, job.conversationId !== undefined);
+    for (const id of ids) {
+      if (signal?.aborted === true) break;
+      await this.#refreshOne(id, now, counts, job.conversationId !== undefined);
+    }
     this.logger.info(
       { ...counts, all: job.conversationId === undefined },
       'conversations refreshed',
@@ -3033,7 +3420,7 @@ export class ConversationRefresher {
       }
     }
     // 3. The failed files, fetched again.
-    counts.files += await this.#fetchFailed(conversationId, chats, counts);
+    counts.files += await this.#fetchFailed(conversationId, chats, counts, now);
     // 4. The profile (a courtesy: it never throws) — now for one conversation; for all of them only
     // where it is due, so «Обновить все» never asks WhatsApp about 50 profiles at once.
     await this.profiles.refresh(numbers, now, one);
@@ -3044,13 +3431,28 @@ export class ConversationRefresher {
     conversationId: string,
     chats: readonly string[],
     counts: RefreshCounts,
+    now: Date,
   ): Promise<number> {
     const failed = await withoutCustomerData('read the failed files', () =>
       this.db
         .select({ id: attachments.id, externalId: messages.externalId })
         .from(attachments)
         .innerJoin(messages, eq(messages.id, attachments.messageId))
-        .where(and(eq(messages.conversationId, conversationId), eq(attachments.status, 'failed')))
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            or(
+              and(
+                eq(attachments.status, 'failed'),
+                or(isNull(attachments.error), not(like(attachments.error, 'gone:%'))),
+              ),
+              and(
+                eq(attachments.status, 'pending'),
+                lt(attachments.createdAt, new Date(now.getTime() - REFRESH_PENDING_STALE_MS)),
+              ),
+            ),
+          ),
+        )
         .orderBy(desc(attachments.createdAt), attachments.id)
         .limit(REFRESH_FILES_MAX),
     );
@@ -3063,7 +3465,9 @@ export class ConversationRefresher {
         this.db
           .update(attachments)
           .set({ status: 'pending', error: null })
-          .where(and(eq(attachments.id, file.id), eq(attachments.status, 'failed')))
+          .where(
+            and(eq(attachments.id, file.id), inArray(attachments.status, ['failed', 'pending'])),
+          )
           .returning({ id: attachments.id }),
       );
       if (waiting === undefined) continue;
@@ -3072,11 +3476,11 @@ export class ConversationRefresher {
       } catch {
         counts.failed += 1;
       }
-      const [now] = await this.db
+      const [after] = await this.db
         .select({ stored: sql<boolean>`${attachments.status} = 'stored'` })
         .from(attachments)
         .where(eq(attachments.id, file.id));
-      if (now?.stored === true) stored += 1;
+      if (after?.stored === true) stored += 1;
     }
     return stored;
   }
@@ -3954,7 +4358,9 @@ function appJobHandlers(
     jobHandler(channelWatchdogQueue, () => channels.watchdog.run()),
     jobHandler(channelReconcileQueue, () => channels.reconcile.run()),
     // Its counts are the job's output: the panel reads them (stage 3, part 4c).
-    jobHandler(conversationRefreshQueue, (job) => channels.refresher.refresh(job.data)),
+    jobHandler(conversationRefreshQueue, (job) =>
+      channels.refresher.refresh(job.data, new Date(), job.signal),
+    ),
   ];
 }
 
@@ -4026,22 +4432,195 @@ export class WorkerModule {
 }
 ```
 
+Замените содержимое `apps/api/src/channels/media-fetcher.ts` целиком на (отличие от прежнего: `GONE_PREFIX` и ошибка «навсегда» с ним):
+
+```ts
+import { Inject, Injectable } from '@nestjs/common';
+import { and, eq, sql } from 'drizzle-orm';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import { ContactAllowList } from '../conversations/contact-allow-list.js';
+import { MESSAGE_ERROR_MAX_LENGTH } from '../conversations/message-changes.js';
+import type { Db } from '../db/client.js';
+import { InjectDb } from '../db/database.module.js';
+import {
+  attachments,
+  channelEvents,
+  conversations,
+  customerIdentities,
+  messages,
+} from '../db/schema.js';
+import { FILE_STORAGE, type FileStorage, FileTooLargeError } from '../files/file-storage.js';
+import type { MediaFetchJob } from '../queue/queues.js';
+import { TerminalJobError } from '../queue/terminal-job-error.js';
+import {
+  CHANNEL_GATEWAYS,
+  ChannelCallError,
+  type ChannelGateway,
+  MediaUnavailableError,
+} from './channel-gateway.js';
+
+/** The largest file kept: 25 MiB (a photo, a voice message, a short video, a document). */
+export const MEDIA_MAX_BYTES = 25 * 1024 * 1024;
+/**
+ * The longest one attempt takes to fetch and store a file: within the worker's 20 s to stop
+ * (stage 2, part 5), so a stop never cuts a file in half; a slower one is tried again.
+ */
+export const MEDIA_FETCH_TIMEOUT_MS = 15_000;
+
+/** Begins the error of an attachment that failed for good: the file is gone or too large. */
+export const GONE_PREFIX = 'gone:';
+
+/**
+ * `media.fetch` (spec, section 8): copies the file of one attachment from the channel to our
+ * storage, at once — the channel keeps it for minutes. The key names the channel, the month and
+ * the attachment's id, nothing of the customer. A file is fetched only while its contact is on the
+ * allow-list; an attachment that is stored or failed is left alone, so a repeated job changes
+ * nothing.
+ *
+ * A file the channel no longer has, or one over MEDIA_MAX_BYTES, fails the attachment for good
+ * (the manager sees it); any other failure is retried, and the last attempt fails the attachment
+ * too. Without a file storage the attachment fails and the job goes to «Ошибки». The reasons are
+ * about the channel or the file — never the customer's.
+ */
+@Injectable()
+export class MediaFetcher {
+  readonly #gateways: ReadonlyMap<string, ChannelGateway>;
+  /** How long one attempt may take. A test shortens it. */
+  timeoutMs = MEDIA_FETCH_TIMEOUT_MS;
+
+  constructor(
+    @InjectDb() private readonly db: Db,
+    @Inject(CHANNEL_GATEWAYS) gateways: readonly ChannelGateway[],
+    @Inject(FILE_STORAGE) private readonly storage: FileStorage | null,
+    private readonly allowList: ContactAllowList,
+    @InjectPinoLogger(MediaFetcher.name) private readonly logger: PinoLogger,
+  ) {
+    this.#gateways = new Map(gateways.map((gateway) => [gateway.channel, gateway]));
+  }
+
+  /** `lastAttempt`: no retry follows a failure of this one. */
+  async fetch(job: MediaFetchJob, lastAttempt: boolean): Promise<void> {
+    const { attachmentId, eventId } = job;
+    const [file] = await this.db
+      .select({
+        status: attachments.status,
+        position: attachments.position,
+        createdAt: attachments.createdAt,
+        channel: messages.channel,
+        customerId: conversations.customerId,
+      })
+      .from(attachments)
+      .innerJoin(messages, eq(messages.id, attachments.messageId))
+      .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+      .where(eq(attachments.id, attachmentId));
+    if (file === undefined) {
+      this.logger.warn({ attachmentId }, 'file skipped: no such attachment');
+      return;
+    }
+    if (file.status !== 'pending') return;
+    const identities = await this.db
+      .select({ kind: customerIdentities.kind, externalId: customerIdentities.externalId })
+      .from(customerIdentities)
+      .where(
+        and(
+          eq(customerIdentities.customerId, file.customerId),
+          eq(customerIdentities.channel, file.channel),
+        ),
+      );
+    if (!(await this.allowList.admits(file.channel, identities))) {
+      await this.#fail(attachmentId, 'the contact is not on the allow-list');
+      return;
+    }
+    if (this.storage === null) {
+      await this.#fail(attachmentId, 'no file storage is configured');
+      throw new TerminalJobError(new Error('no file storage is configured (MEDIA_DIR)'));
+    }
+    const gateway = this.#gateways.get(file.channel);
+    if (gateway === undefined) {
+      throw new TerminalJobError(new Error(`the channel ${file.channel} has no gateway`));
+    }
+    const [event] = await this.db
+      .select({ id: channelEvents.id, event: channelEvents.event, payload: channelEvents.payload })
+      .from(channelEvents)
+      .where(eq(channelEvents.id, eventId));
+    if (event === undefined) {
+      await this.#fail(attachmentId, 'the event of the file is no longer stored');
+      return;
+    }
+    const month = file.createdAt.toISOString().slice(0, 7).replace('-', '/');
+    const key = `${file.channel}/${month}/${attachmentId}`;
+    let size: number;
+    let mimeType: string | undefined;
+    try {
+      const signal = AbortSignal.timeout(this.timeoutMs);
+      const download = await gateway.fetchMedia(event, file.position, signal);
+      ({ size } = await this.storage.put(key, download.stream, {
+        maxBytes: MEDIA_MAX_BYTES,
+        signal,
+      }));
+      mimeType = download.mimeType;
+    } catch (error) {
+      if (error instanceof MediaUnavailableError || error instanceof FileTooLargeError) {
+        // `gone:` marks a failure no retry mends (the refresh of the conversations leaves it alone).
+        await this.#fail(attachmentId, `${GONE_PREFIX} ${error.message}`);
+        return;
+      }
+      if (lastAttempt) await this.#fail(attachmentId, 'the file could not be fetched');
+      // The error of the channel's library may repeat the address of the file, which names the chat.
+      throw new ChannelCallError('fetch the file', error);
+    }
+    // Outside the try: a database failure is not a failure to fetch. The file is on disk now, and
+    // is removed unless a row took it (the attachment may have been failed meanwhile).
+    let taken = false;
+    try {
+      const rows = await this.db
+        .update(attachments)
+        .set({
+          status: 'stored',
+          storageKey: key,
+          size,
+          mimeType: sql`coalesce(${attachments.mimeType}, ${mimeType ?? null})`,
+          error: null,
+        })
+        .where(and(eq(attachments.id, attachmentId), eq(attachments.status, 'pending')))
+        .returning({ id: attachments.id });
+      taken = rows.length > 0;
+    } finally {
+      if (!taken) await this.storage.remove(key).catch(() => undefined);
+    }
+    if (!taken) {
+      this.logger.warn({ attachmentId }, 'file dropped: the attachment is no longer waiting');
+      return;
+    }
+    this.logger.info({ attachmentId, size }, 'file stored');
+  }
+
+  async #fail(attachmentId: string, reason: string): Promise<void> {
+    await this.db
+      .update(attachments)
+      .set({ status: 'failed', error: reason.slice(0, MESSAGE_ERROR_MAX_LENGTH) })
+      .where(and(eq(attachments.id, attachmentId), eq(attachments.status, 'pending')));
+    this.logger.warn({ attachmentId, reason }, 'file not stored');
+  }
+}
+```
+
 - [ ] **Step 4: Убедиться, что тесты проходят**
 
-Run: `pnpm vitest run apps/api/test/conversation-refresh.int-spec.ts apps/api/test/worker-queue.int-spec.ts apps/api/test/queue-schema.int-spec.ts`
+Run: `pnpm vitest run apps/api/test/conversation-refresh.int-spec.ts apps/api/test/worker-queue.int-spec.ts apps/api/test/queue-schema.int-spec.ts apps/api/test/media-fetcher.int-spec.ts`
 
-Expected: PASS. `Test Files  3 passed (3)` и `Tests  21 passed (21)`.
+Expected: PASS. `Test Files  4 passed (4)` и `Tests  34 passed (34)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  190 passed (190)` и `Tests  2363 passed (2363)`.
+Expected: код выхода 0; `Test Files  190 passed (190)` и `Tests  2364 passed (2364)`.
 
 - [ ] **Step 6: Коммит**
 
 ```bash
-git add apps/api/src/channels/whatsapp/conversation-refresh.ts apps/api/src/queue/queues.ts apps/api/src/queue/queue.module.ts apps/api/src/worker/job-runner.ts apps/api/src/channels/channels-worker.module.ts apps/api/src/worker/worker.module.ts apps/api/test/conversation-refresh.int-spec.ts apps/api/test/worker-queue.int-spec.ts
+git add apps/api/src/channels/media-fetcher.ts apps/api/test/media-fetcher.int-spec.ts apps/api/src/channels/whatsapp/conversation-refresh.ts apps/api/src/queue/queues.ts apps/api/src/queue/queue.module.ts apps/api/src/worker/job-runner.ts apps/api/src/channels/channels-worker.module.ts apps/api/src/worker/worker.module.ts apps/api/test/conversation-refresh.int-spec.ts apps/api/test/worker-queue.int-spec.ts
 git commit -m "feat(channels): the job conversation.refresh, its counts kept as the job's output" \
   -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -4724,7 +5303,7 @@ Expected: PASS. `Test Files  3 passed (3)` и `Tests  19 passed (19)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  192 passed (192)` и `Tests  2370 passed (2370)`.
+Expected: код выхода 0; `Test Files  192 passed (192)` и `Tests  2371 passed (2371)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -6570,7 +7149,7 @@ Expected: PASS. `Test Files  3 passed (3)` и `Tests  17 passed (17)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  193 passed (193)` и `Tests  2374 passed (2374)`; в выводе сборки `conversation-page-….js` — около 13.4 kB, `conversations-page-….js` — около 15.9 kB (размеры для сведения; расхождение в сотых — не повод останавливаться).
+Expected: код выхода 0; `Test Files  193 passed (193)` и `Tests  2375 passed (2375)`; в выводе сборки `conversation-page-….js` — около 13.4 kB, `conversations-page-….js` — около 15.9 kB (размеры для сведения; расхождение в сотых — не повод останавливаться).
 
 - [ ] **Step 6: Коммит**
 
@@ -8411,7 +8990,7 @@ Expected: PASS. `Test Files  5 passed (5)` и `Tests  49 passed (49)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  195 passed (195)` и `Tests  2378 passed (2378)`.
+Expected: код выхода 0; `Test Files  195 passed (195)` и `Tests  2379 passed (2379)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -8919,6 +9498,9 @@ README — «Обновить» и сигнал о потерях в разде�
 - **Worker остановлен.** Задача в `created` возвращается каждому нажатию, а админка опрашивает и показывает «идёт» до срока хранения pg-boss. Задать `retentionSeconds` очереди (например 30 мин) или показывать «ожидает» отдельно.
 - **Индекс на рабочем номере.** Проверить `EXPLAIN` запросов `LostMessages` без `enable_seqscan = off` на реальном объёме (вместе с переносом про `CONCURRENTLY`); тест задачи 1 доказывает лишь, что индекс можно использовать.
 - **Свой номер в списке.** Сверка одного номера, как и плановая, не узнаёт свой чат (запись «После живой проверки 4b» уже есть): «Обновить» сверяет по требованию, так что запись относится и к нему.
+- **Вопрос владельцу (m4 итоговой проверки 4c).** Повтор старого входящего открывает закрытый диалог и добавляет непрочитанное: повтор приносит сообщения до 30 дней давности, и закрытый неделю назад диалог откроется. По умолчанию — как сейчас. Вариант — для сообщения, пришедшего до закрытия диалога, закрытый диалог не открывать (`late` в `ConversationsStore.#record`).
+- **«Обновить все» и профили.** Принудительный разбор берёт все просроченные профили разом, минуя `PROFILES_PER_RUN`, и после первого нажатия они просрочиваются одновременно. Безопасно благодаря кешу WAHA (`refresh=false`); если список вырастет (этап 6), ограничить числом за запуск.
+- **«Потери» и LID.** Сигнал «Потери» считает и события чата по LID, который ещё не сопоставлен номеру: это настоящая потеря, но «Обновить» её не вернёт, пока `whatsapp.contacts` не узнает LID; подсказка в «Каналах» в этом случае обещает лишнее.
 
 ## 5. Учесть из этапов 1 и 2
 
@@ -9079,7 +9661,7 @@ README — «Обновить» и сигнал о потерях в разде�
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  195 passed (195)` и `Tests  2378 passed (2378)`.
+Expected: код выхода 0; `Test Files  195 passed (195)` и `Tests  2379 passed (2379)`.
 
 Run: `pnpm build && bash scripts/e2e-smoke.sh`
 

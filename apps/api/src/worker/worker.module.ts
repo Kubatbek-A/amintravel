@@ -90,7 +90,9 @@ function appJobHandlers(
     jobHandler(channelWatchdogQueue, () => channels.watchdog.run()),
     jobHandler(channelReconcileQueue, () => channels.reconcile.run()),
     // Its counts are the job's output: the panel reads them (stage 3, part 4c).
-    jobHandler(conversationRefreshQueue, (job) => channels.refresher.refresh(job.data)),
+    jobHandler(conversationRefreshQueue, (job) =>
+      channels.refresher.refresh(job.data, new Date(), job.signal),
+    ),
   ];
 }
 

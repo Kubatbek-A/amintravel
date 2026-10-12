@@ -283,6 +283,43 @@ describe('the refresh of a conversation', () => {
     expect((await messagesOf(conversationId)).map((m) => m.externalId)).toContain(id);
   });
 
+  it('leaves a file that is gone, takes back one left waiting, and stops when told to', async () => {
+    await contacts.markConnected(new Date(Date.now() - 24 * 60 * 60_000));
+    const { number: phone, lid } = await number();
+    const conversationId = await conversationWithFailedPhoto(phone, lid);
+    const ofConversation = async () => {
+      const [file] = await db
+        .select({ id: attachments.id, status: attachments.status })
+        .from(attachments)
+        .innerJoin(messages, eq(messages.id, attachments.messageId))
+        .where(eq(messages.conversationId, conversationId));
+      return file!;
+    };
+    const file = await ofConversation();
+    await db
+      .update(attachments)
+      .set({ error: 'gone: the channel no longer has the file' })
+      .where(eq(attachments.id, file.id));
+
+    expect(await refresher().refresh({ conversationId })).toMatchObject({ files: 0 });
+    expect(await ofConversation()).toMatchObject({ status: 'failed' });
+
+    // A worker fell between the two steps of an earlier refresh: the file waits for a job that is gone.
+    await db
+      .update(attachments)
+      .set({ status: 'pending', error: null, createdAt: new Date(Date.now() - 10 * 60_000) })
+      .where(eq(attachments.id, file.id));
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(await refresher().refresh({}, new Date(), aborted.signal)).toMatchObject({
+      conversations: 0,
+    });
+    expect(await ofConversation()).toMatchObject({ status: 'pending' });
+
+    expect(await refresher().refresh({ conversationId })).toMatchObject({ files: 1 });
+    expect(await ofConversation()).toMatchObject({ status: 'stored' });
+  });
+
   it('refreshes every listed conversation, and nothing of a number taken off the list', async () => {
     await contacts.markConnected(new Date(Date.now() - 24 * 60 * 60_000));
     const first = await number();

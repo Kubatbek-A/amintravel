@@ -11,6 +11,8 @@ import { WAHA_CLIENT } from './waha.providers.js';
 
 /** How often WhatsApp is asked about one profile: once a day at most (the owner's decision). */
 export const PROFILE_REFRESH_MS = 24 * 60 * 60_000;
+/** The least time between two forced asks about one profile («Обновить» may be pressed every 30 s). */
+export const PROFILE_FORCE_MIN_MS = 10 * 60_000;
 /** The most profiles one run asks about: the run stays within the worker's 20 s to stop. */
 export const PROFILES_PER_RUN = 3;
 /** What the calls about one profile may take. */
@@ -42,7 +44,7 @@ export const avatarKeyOf = (customerId: string) => `whatsapp/avatars/${customerI
  *
  * `force` (stage 3, part 4c: «Обновить» of the «Диалоги» section, which allows itself once in 30 s
  * per conversation and once in 2 minutes for all) asks about each of the given numbers now, due or
- * not; the rest is the same.
+ * not, but not one asked about within PROFILE_FORCE_MIN_MS; the rest is the same.
  */
 @Injectable()
 export class WhatsAppProfiles {
@@ -55,7 +57,7 @@ export class WhatsAppProfiles {
 
   /**
    * Refreshes the profiles of the listed `numbers` that are due — with `force`, every one of them,
-   * due or not; never throws.
+   * due or not (but not within PROFILE_FORCE_MIN_MS of the last ask); never throws.
    */
   async refresh(
     numbers: readonly string[],
@@ -82,12 +84,13 @@ export class WhatsAppProfiles {
               eq(customerIdentities.channel, 'whatsapp'),
               eq(customerIdentities.kind, 'phone'),
               inArray(customerIdentities.externalId, [...numbers]),
-              force
-                ? undefined
-                : or(
-                    isNull(customers.profileCheckedAt),
-                    lt(customers.profileCheckedAt, new Date(now.getTime() - PROFILE_REFRESH_MS)),
-                  ),
+              or(
+                isNull(customers.profileCheckedAt),
+                lt(
+                  customers.profileCheckedAt,
+                  new Date(now.getTime() - (force ? PROFILE_FORCE_MIN_MS : PROFILE_REFRESH_MS)),
+                ),
+              ),
             ),
           )
           .orderBy(sql`${customers.profileCheckedAt} nulls first`, customers.id)
