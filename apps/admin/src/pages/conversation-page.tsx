@@ -11,6 +11,7 @@ import { useCurrentManager } from '../auth/session.js';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { conversationsErrorMessage } from '../conversations/conversations-error.js';
 import { MessageItem } from '../conversations/message-item.js';
+import { MessageList } from '../conversations/message-list.js';
 import { ReplyForm } from '../conversations/reply-form.js';
 import {
   useConversation,
@@ -32,7 +33,7 @@ function actionsOf(conversation: ConversationSummary, managerId: string | undefi
   return actions;
 }
 
-/** The messages, oldest at the top, with the way to the earlier ones. */
+/** The messages, oldest at the top, read as in a messenger (MessageList). */
 function Messages({ conversationId }: { conversationId: string }) {
   const { t } = useTranslation();
   const messages = useMessages(conversationId);
@@ -56,29 +57,20 @@ function Messages({ conversationId }: { conversationId: string }) {
   // The pages come newest first; the conversation reads from the top down.
   const ordered = messages.data.pages.flatMap((page) => page.messages).reverse();
   return (
-    <Stack gap="xs">
-      {messages.hasNextPage && (
-        <Group justify="center">
-          <Button
-            variant="subtle"
-            loading={messages.isFetchingNextPage}
-            onClick={() => void messages.fetchNextPage()}
-          >
-            {t('conversations.conversation.earlier')}
-          </Button>
-        </Group>
-      )}
-      {messages.isFetchNextPageError && (
-        <Alert color="red" role="alert">
-          {errorMessage(messages.error, t)}
-        </Alert>
-      )}
-      {ordered.length === 0 ? (
-        <Text c="dimmed">{t('conversations.conversation.empty')}</Text>
-      ) : (
-        ordered.map((message) => <MessageItem key={message.id} message={message} />)
-      )}
-    </Stack>
+    <MessageList
+      messages={ordered}
+      hasEarlier={messages.hasNextPage}
+      loadingEarlier={messages.isFetchingNextPage}
+      onEarlier={() => void messages.fetchNextPage()}
+      notice={
+        messages.isFetchNextPageError && (
+          <Alert color="red" role="alert">
+            {errorMessage(messages.error, t)}
+          </Alert>
+        )
+      }
+      renderMessage={(message) => <MessageItem key={message.id} message={message} />}
+    />
   );
 }
 
