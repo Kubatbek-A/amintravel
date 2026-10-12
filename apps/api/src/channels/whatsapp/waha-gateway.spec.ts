@@ -88,6 +88,34 @@ describe('the gateway of WhatsApp (WAHA)', () => {
     ]);
   });
 
+  it("quotes the message a reply answers by its id in the chat, the customer's or ours", async () => {
+    const { gateway, calls } = gatewayOver();
+
+    await gateway.send({ ...MESSAGE, replyTo: { externalId: '3EB0CC', fromMe: false } }, signal);
+    await gateway.send({ ...MESSAGE, replyTo: { externalId: '3EB0DD', fromMe: true } }, signal);
+
+    expect(calls.filter(([name]) => name === 'sendText')).toEqual([
+      [
+        'sendText',
+        {
+          chatId: CHAT,
+          text: MESSAGE.text,
+          id: MESSAGE.externalId,
+          replyTo: `false_${CHAT}_3EB0CC`,
+        },
+      ],
+      [
+        'sendText',
+        {
+          chatId: CHAT,
+          text: MESSAGE.text,
+          id: MESSAGE.externalId,
+          replyTo: `true_${CHAT}_3EB0DD`,
+        },
+      ],
+    ]);
+  });
+
   it('sends the text even when typing could not be stopped nor the presence set', async () => {
     const { gateway, calls } = gatewayOver({
       stopTyping: rejecting(new WahaCallError('stop typing', 500)),
@@ -206,6 +234,55 @@ describe('the gateway of WhatsApp (WAHA)', () => {
     ]);
   });
 
+  it('fetches the file of a customer GOWS names by LID, with no `to` (seen on the live number)', async () => {
+    const lidChat = '44123456789012@lid';
+    const id = `false_${lidChat}_3EB0CC`;
+    const stream = Readable.from([Buffer.from('voice')]);
+    const { gateway, calls } = gatewayOver({
+      mediaUrlOf: () => 'http://waha:3000/api/files/default/3EB0CC.oga',
+      file: () => ({ stream, mimeType: 'audio/ogg' }),
+    });
+
+    const file = await gateway.fetchMedia(
+      {
+        id: 'e',
+        event: 'message.any',
+        payload: { payload: { id, from: lidChat, to: null, fromMe: false } },
+      },
+      0,
+      signal,
+    );
+
+    expect(file).toEqual({ stream, mimeType: 'audio/ogg' });
+    expect(calls[0]).toEqual(['mediaUrlOf', lidChat, id]);
+  });
+
+  it('fetches the file of our own message by the chat its id names, `to` empty or none', async () => {
+    const id = `true_${CHAT}_3EB0DD`;
+    const { gateway, calls } = gatewayOver({
+      mediaUrlOf: () => 'http://waha:3000/api/files/default/3EB0DD.jpeg',
+      file: () => ({ stream: Readable.from([Buffer.from('photo')]) }),
+    });
+
+    for (const to of [null, '', undefined]) {
+      await gateway.fetchMedia(
+        {
+          id: 'e',
+          event: 'message.any',
+          payload: { payload: { id, from: '996700000001@c.us', to, fromMe: true } },
+        },
+        0,
+        signal,
+      );
+    }
+
+    expect(calls.filter(([name]) => name === 'mediaUrlOf')).toEqual([
+      ['mediaUrlOf', CHAT, id],
+      ['mediaUrlOf', CHAT, id],
+      ['mediaUrlOf', CHAT, id],
+    ]);
+  });
+
   it('says the file is gone when WAHA has it no longer, or the event names none', async () => {
     const { gateway } = gatewayOver({ mediaUrlOf: () => null });
     const event = {
@@ -223,6 +300,18 @@ describe('the gateway of WhatsApp (WAHA)', () => {
     await expect(
       gateway.fetchMedia({ id: 'e', event: 'message.any', payload: {} }, 0, signal),
     ).rejects.toBeInstanceOf(MediaUnavailableError);
+    // Our own message whose `to` is empty and whose id names no chat: no chat to ask about.
+    await expect(
+      gateway.fetchMedia(
+        {
+          id: 'e',
+          event: 'message.any',
+          payload: { payload: { id: '3EB0EE', from: CHAT, to: null, fromMe: true } },
+        },
+        0,
+        signal,
+      ),
+    ).rejects.toThrow('the event names no file of WAHA');
   });
 
   it('keeps the moment the session works and asks for the listed numbers to be resolved', async () => {
@@ -235,6 +324,26 @@ describe('the gateway of WhatsApp (WAHA)', () => {
     expect(queued).toEqual([
       [expect.objectContaining({ name: 'whatsapp.contacts' }), {}, { singletonKey: 'whatsapp' }],
     ]);
+  });
+
+  it('goes offline once the session works, so the phone of the owner keeps its notifications', async () => {
+    const { gateway, calls } = gatewayOver();
+
+    await gateway.connected(new Date('2026-10-10T08:00:00Z'));
+
+    expect(calls).toEqual([['presence', 'offline']]);
+  });
+
+  it('keeps the moment the session works when the presence cannot be set', async () => {
+    const { gateway, marked, queued } = gatewayOver({
+      presence: rejecting(new WahaCallError('set the presence', 500)),
+    });
+    const at = new Date('2026-10-10T08:00:00Z');
+
+    await expect(gateway.connected(at)).resolves.toBeUndefined();
+
+    expect(marked).toEqual([at]);
+    expect(queued).toHaveLength(1);
   });
 
   it('forgets what it knew of the number once the session waits for a QR code again', async () => {

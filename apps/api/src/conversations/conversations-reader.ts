@@ -10,6 +10,7 @@ import {
 } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNotNull, type SQL, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import {
@@ -24,6 +25,22 @@ import { microsOf, olderThan, readTimeCursor, writeTimeCursor } from '../db/time
 import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
 import { withoutCustomerData } from './data-error.js';
 
+/** The message a message answers, read beside it. */
+const quoted = alias(messages, 'quoted');
+
+/**
+ * Where the panel gets a customer's profile picture: our own API, with the time it was fetched, so
+ * a new picture is a new address (the browser keeps the old one meanwhile). Null for none.
+ */
+export function avatarUrlOf(
+  customerId: string,
+  avatarKey: string | null,
+  checkedAt: Date | null,
+): string | null {
+  if (avatarKey === null) return null;
+  return `/api/customers/${customerId}/avatar?v=${checkedAt?.getTime() ?? 0}`;
+}
+
 const iso = (date: Date) => date.toISOString();
 const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
 
@@ -34,6 +51,10 @@ const SUMMARY = {
   customerId: customers.id,
   customerName: customers.name,
   customerPhone: customers.phone,
+  contactName: customers.contactName,
+  whatsappName: customers.whatsappName,
+  avatarKey: customers.avatarKey,
+  profileCheckedAt: customers.profileCheckedAt,
   mode: conversations.mode,
   status: conversations.status,
   preexisting: conversations.preexisting,
@@ -134,9 +155,15 @@ export class ConversationsReader {
           message: messages,
           managerName: managers.name,
           cursorMicros: microsOf(messages.occurredAt),
+          quotedId: quoted.id,
+          quotedAuthor: quoted.author,
+          quotedType: quoted.type,
+          quotedText: sql<string | null>`left(${quoted.text}, ${PREVIEW_MAX_LENGTH})`,
+          quotedDeletedAt: quoted.deletedAt,
         })
         .from(messages)
         .leftJoin(managers, eq(managers.id, messages.managerId))
+        .leftJoin(quoted, eq(quoted.id, messages.replyToId))
         .where(
           and(
             eq(messages.conversationId, conversationId),
@@ -163,10 +190,11 @@ export class ConversationsReader {
               .orderBy(asc(attachments.messageId), asc(attachments.position));
       const last = page.at(-1);
       return {
-        messages: page.map(({ message, managerName }): MessageView => ({
+        messages: page.map(({ message, managerName, ...quote }): MessageView => ({
           id: message.id,
           direction: message.direction,
           author: message.author,
+          managerId: message.managerId,
           managerName,
           type: message.type,
           text: message.text,
@@ -191,6 +219,16 @@ export class ConversationsReader {
               duration: file.duration,
               status: file.status,
             })),
+          replyTo:
+            quote.quotedId === null || quote.quotedAuthor === null || quote.quotedType === null
+              ? null
+              : {
+                  id: quote.quotedId,
+                  author: quote.quotedAuthor,
+                  type: quote.quotedType,
+                  text: quote.quotedText,
+                  deleted: quote.quotedDeletedAt !== null,
+                },
         })),
         nextBefore:
           rows.length > MESSAGES_PAGE_SIZE && last !== undefined
@@ -249,7 +287,14 @@ export class ConversationsReader {
       return {
         id: row.id,
         channel: row.channel,
-        customer: { id: row.customerId, name: row.customerName, phone: row.customerPhone },
+        customer: {
+          id: row.customerId,
+          name: row.customerName,
+          phone: row.customerPhone,
+          contactName: row.contactName,
+          whatsappName: row.whatsappName,
+          avatarUrl: avatarUrlOf(row.customerId, row.avatarKey, row.profileCheckedAt),
+        },
         mode: row.mode,
         status: row.status,
         preexisting: row.preexisting,

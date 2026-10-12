@@ -7,6 +7,7 @@ import {
 import {
   Alert,
   Anchor,
+  Avatar,
   Badge,
   Button,
   Center,
@@ -69,7 +70,12 @@ function ConversationRow({ conversation }: { conversation: ConversationSummary }
   return (
     <Paper withBorder p="sm">
       <Group justify="space-between" align="flex-start" wrap="nowrap">
-        <Stack gap={4} style={{ minWidth: 0 }}>
+        <Avatar
+          src={conversation.customer.avatarUrl}
+          alt={t('conversations.customer.avatar')}
+          radius="xl"
+        />
+        <Stack gap={4} style={{ minWidth: 0, flex: 1 }}>
           <Group gap="xs">
             <Anchor component={Link} to={`/conversations/${conversation.id}`} fw={600}>
               {title}

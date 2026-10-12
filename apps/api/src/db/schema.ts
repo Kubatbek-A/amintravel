@@ -1,6 +1,7 @@
 import type { SearchQuery, SearchSupplierStatus } from '@amin/contracts';
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -712,6 +713,19 @@ export const customers = pgTable(
     language: text('language', { enum: ['ru', 'ky'] }),
     /** When the customer agreed to the processing of their data (spec, question 4). */
     consentAt: timestamp('consent_at', { withTimezone: true }),
+    /*
+     * The customer's WhatsApp profile (stage 3, live fixes; the owner's decision of 2026-10-12:
+     * kept, for the numbers of the allow-list only — whatsapp.contacts asks WAHA about them alone,
+     * at most once a day, and never about a number taken off the list).
+     */
+    /** The name the owner's phone has for the contact (its address book), as WhatsApp gives it. */
+    contactName: text('contact_name'),
+    /** The name the customer gave themselves in WhatsApp (the push name). */
+    whatsappName: text('whatsapp_name'),
+    /** The profile picture, a file of our storage; empty when there is none, or it is hidden. */
+    avatarKey: text('avatar_key'),
+    /** When WhatsApp was last asked about the profile (a failed ask: set so it is asked again in an hour); empty until then. */
+    profileCheckedAt: timestamp('profile_checked_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -899,11 +913,22 @@ export const messages = pgTable(
     heldAt: timestamp('held_at', { withTimezone: true }),
     /** When the message was written, by the channel's clock; the order of the conversation. */
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    /**
+     * The message this one answers, quoted (stage 3, live fixes): one of the same conversation;
+     * empty for none, or when the quoted one is not stored (older than the connection).
+     */
+    replyToId: uuid('reply_to_id').references((): AnyPgColumn => messages.id, {
+      onDelete: 'set null',
+    }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex('messages_channel_external_id_key').on(t.channel, t.externalId),
+    // The replies to a message: what its removal clears (`set null`) without reading the table.
+    index('messages_reply_to_id_idx')
+      .on(t.replyToId)
+      .where(sql`${t.replyToId} is not null`),
     // A page of a conversation, by time, without OFFSET (part 6); also the pace of one
     // conversation (part 2: its outgoing messages of the last hour, the latest one sent).
     index('messages_conversation_id_occurred_at_idx').on(t.conversationId, t.occurredAt, t.id),

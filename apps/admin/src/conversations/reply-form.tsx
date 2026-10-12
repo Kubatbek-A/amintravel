@@ -1,30 +1,62 @@
-import { REPLY_MAX_LENGTH } from '@amin/contracts';
-import { Alert, Button, Group, Stack, Text, Textarea } from '@mantine/core';
-import { type FormEvent, useState } from 'react';
+import { type MessageView, REPLY_MAX_LENGTH } from '@amin/contracts';
+import { Alert, Button, CloseButton, Group, Paper, Stack, Text, Textarea } from '@mantine/core';
+import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { sendsOnEnter } from './composer-keys.js';
+import { quoteText } from './conversation-text.js';
 import { conversationsErrorMessage } from './conversations-error.js';
+import { EmojiPicker } from './emoji-picker.js';
 import { useReply } from './use-conversations.js';
 
 /**
  * A manager's reply. It goes through the queue of the number, at its pace (a few seconds of
  * "typing…" first): the message shows at once as queued, then sent. Replying hands the
  * conversation to the manager — the AI stops answering it, its replies not sent yet are cancelled.
- * `blocked`: why no reply can go (the contact is no longer on the allow-list); the form is off.
+ * Enter sends, Shift+Enter is a new line (composer-keys.ts); a smiley goes where the cursor is
+ * (EmojiPicker). `replyTo`: the message the reply quotes (MessageItem's «Ответить»), shown above
+ * the field until it is sent or `onCancelReply`. `blocked`: why no reply can go (the contact is no
+ * longer on the allow-list); the form is off.
  */
 export function ReplyForm({
   conversationId,
   blocked,
+  replyTo,
+  onCancelReply,
 }: {
   conversationId: string;
   blocked: string | undefined;
+  replyTo?: MessageView | undefined;
+  onCancelReply?: () => void;
 }) {
   const { t } = useTranslation();
   const reply = useReply(conversationId);
   const [text, setText] = useState('');
   const [invalid, setInvalid] = useState<string>();
+  const field = useRef<HTMLTextAreaElement>(null);
+  /** Where the cursor goes once a smiley is in the text: right after it. */
+  const caret = useRef<number | null>(null);
 
-  const onSubmit = (event: FormEvent) => {
-    event.preventDefault();
+  useEffect(() => {
+    const element = field.current;
+    const at = caret.current;
+    if (element === null || at === null) return;
+    caret.current = null;
+    element.focus();
+    element.setSelectionRange(at, at);
+  }, [text]);
+
+  /** Puts a smiley where the cursor was (over the selected text, if any), at the end otherwise. */
+  const insert = (emoji: string) => {
+    const start = field.current?.selectionStart ?? text.length;
+    const end = field.current?.selectionEnd ?? start;
+    setText(text.slice(0, start) + emoji + text.slice(end));
+    setInvalid(undefined);
+    caret.current = start + emoji.length;
+  };
+
+  const send = () => {
+    // One reply at a time: an Enter held down, or pressed twice, sends it once.
+    if (reply.isPending) return;
     const trimmed = text.trim();
     if (trimmed === '') {
       setInvalid(t('conversations.reply.empty'));
@@ -34,14 +66,57 @@ export function ReplyForm({
       setInvalid(t('conversations.reply.tooLong', { max: REPLY_MAX_LENGTH }));
       return;
     }
-    reply.mutate(trimmed, { onSuccess: () => setText('') });
+    reply.mutate(
+      { text: trimmed, ...(replyTo === undefined ? {} : { replyToId: replyTo.id }) },
+      {
+        onSuccess: () => {
+          setText('');
+          onCancelReply?.();
+        },
+      },
+    );
+  };
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    send();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!sendsOnEnter(event)) return;
+    event.preventDefault();
+    send();
   };
 
   return (
     <form onSubmit={onSubmit} noValidate>
       <Stack gap="xs">
         {blocked !== undefined && <Alert color="gray">{blocked}</Alert>}
+        {replyTo !== undefined && (
+          <Paper withBorder p="xs" style={{ borderLeft: '3px solid var(--mantine-color-blue-5)' }}>
+            <Group justify="space-between" wrap="nowrap" gap="xs">
+              <Text size="sm" lineClamp={2}>
+                {t('conversations.reply.replyingTo', {
+                  author: t(`conversations.quote.authors.${replyTo.author}`),
+                  text: quoteText(
+                    {
+                      type: replyTo.type,
+                      text: replyTo.text,
+                      deleted: replyTo.deletedAt !== null,
+                    },
+                    t,
+                  ),
+                })}
+              </Text>
+              <CloseButton
+                aria-label={t('conversations.reply.cancelReply')}
+                onClick={() => onCancelReply?.()}
+              />
+            </Group>
+          </Paper>
+        )}
         <Textarea
+          ref={field}
           label={t('conversations.reply.label')}
           placeholder={t('conversations.reply.placeholder')}
           rows={3}
@@ -51,6 +126,7 @@ export function ReplyForm({
             setText(event.currentTarget.value);
             setInvalid(undefined);
           }}
+          onKeyDown={onKeyDown}
           error={invalid}
         />
         {reply.error && (
@@ -58,10 +134,13 @@ export function ReplyForm({
             {conversationsErrorMessage(reply.error, t)}
           </Alert>
         )}
-        <Group justify="space-between" wrap="nowrap">
-          <Text size="xs" c="dimmed">
-            {t('conversations.reply.hint')}
-          </Text>
+        <Group justify="space-between" wrap="nowrap" align="flex-start">
+          <Group gap="xs" wrap="nowrap" align="flex-start">
+            <EmojiPicker onPick={insert} disabled={blocked !== undefined} />
+            <Text size="xs" c="dimmed">
+              {t('conversations.reply.hint')}
+            </Text>
+          </Group>
           <Button type="submit" loading={reply.isPending} disabled={blocked !== undefined}>
             {t('conversations.reply.submit')}
           </Button>

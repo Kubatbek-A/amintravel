@@ -54,14 +54,18 @@ export interface MessageOptions {
   media?: { mimetype: string; filename?: string | null };
 }
 
-/** `WAMessage`: a message either way; `to`/`from` hold the owner's chat for the other side. */
+/**
+ * `WAMessage`: a message either way. `from` is the chat either way, as GOWS gives it (the live
+ * number, 2026-10-12: our own message from the phone is `from` the customer's chat, not the
+ * account); `to` holds the owner's chat for a customer's message.
+ */
 export function wamessage(options: MessageOptions) {
   const fromMe = options.fromMe ?? false;
   const id = options.id ?? messageIdOf();
   return {
     id: `${fromMe}_${options.chat}_${id}`,
     timestamp: options.timestamp ?? Math.floor(Date.now() / 1000),
-    from: fromMe ? ME.id : options.chat,
+    from: options.chat,
     fromMe,
     source: fromMe ? (options.source ?? 'app') : 'app',
     to: fromMe ? options.chat : ME.id,
@@ -89,7 +93,7 @@ export function messageAck(chat: string, id: string, ack: -1 | 0 | 1 | 2 | 3 | 4
   const names = { [-1]: 'ERROR', 0: 'PENDING', 1: 'SERVER', 2: 'DEVICE', 3: 'READ', 4: 'PLAYED' };
   return envelope('message.ack', {
     id: `${fromMe}_${chat}_${id}`,
-    from: fromMe ? ME.id : chat,
+    from: chat,
     to: fromMe ? chat : ME.id,
     participant: null,
     fromMe,

@@ -1,7 +1,18 @@
-import { type ConversationSummary, formatPhoneNumber } from '@amin/contracts';
-import { Alert, Anchor, Button, Center, Group, Loader, Stack, Text, Title } from '@mantine/core';
+import { type ConversationSummary, formatPhoneNumber, type MessageView } from '@amin/contracts';
+import {
+  Alert,
+  Anchor,
+  Avatar,
+  Button,
+  Center,
+  Group,
+  Loader,
+  Stack,
+  Text,
+  Title,
+} from '@mantine/core';
 import { useDocumentVisibility } from '@mantine/hooks';
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
@@ -11,6 +22,7 @@ import { useCurrentManager } from '../auth/session.js';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { conversationsErrorMessage } from '../conversations/conversations-error.js';
 import { MessageItem } from '../conversations/message-item.js';
+import { MessageList } from '../conversations/message-list.js';
 import { ReplyForm } from '../conversations/reply-form.js';
 import {
   useConversation,
@@ -32,8 +44,17 @@ function actionsOf(conversation: ConversationSummary, managerId: string | undefi
   return actions;
 }
 
-/** The messages, oldest at the top, with the way to the earlier ones. */
-function Messages({ conversationId }: { conversationId: string }) {
+/**
+ * The messages, oldest at the top, read as in a messenger (MessageList); `onReply` — «Ответить» on
+ * a message, while the contact takes replies.
+ */
+function Messages({
+  conversationId,
+  onReply,
+}: {
+  conversationId: string;
+  onReply: ((message: MessageView) => void) | undefined;
+}) {
   const { t } = useTranslation();
   const messages = useMessages(conversationId);
   if (messages.data === undefined && !messages.isError) {
@@ -56,29 +77,27 @@ function Messages({ conversationId }: { conversationId: string }) {
   // The pages come newest first; the conversation reads from the top down.
   const ordered = messages.data.pages.flatMap((page) => page.messages).reverse();
   return (
-    <Stack gap="xs">
-      {messages.hasNextPage && (
-        <Group justify="center">
-          <Button
-            variant="subtle"
-            loading={messages.isFetchingNextPage}
-            onClick={() => void messages.fetchNextPage()}
-          >
-            {t('conversations.conversation.earlier')}
-          </Button>
-        </Group>
+    <MessageList
+      messages={ordered}
+      hasEarlier={messages.hasNextPage}
+      loadingEarlier={messages.isFetchingNextPage}
+      onEarlier={() => void messages.fetchNextPage()}
+      notice={
+        messages.isFetchNextPageError && (
+          <Alert color="red" role="alert">
+            {errorMessage(messages.error, t)}
+          </Alert>
+        )
+      }
+      renderMessage={(message) => (
+        <MessageItem
+          key={message.id}
+          conversationId={conversationId}
+          message={message}
+          onReply={onReply}
+        />
       )}
-      {messages.isFetchNextPageError && (
-        <Alert color="red" role="alert">
-          {errorMessage(messages.error, t)}
-        </Alert>
-      )}
-      {ordered.length === 0 ? (
-        <Text c="dimmed">{t('conversations.conversation.empty')}</Text>
-      ) : (
-        ordered.map((message) => <MessageItem key={message.id} message={message} />)
-      )}
-    </Stack>
+    />
   );
 }
 
@@ -95,6 +114,11 @@ export function ConversationPage() {
   const conversation = useConversation(id);
   const action = useConversationAction(id);
   const visibility = useDocumentVisibility();
+  /** The message the reply quotes, chosen with «Ответить» — in this conversation only. */
+  const [quote, setQuote] = useState<{ conversationId: string; message: MessageView }>();
+  const replyTo = quote?.conversationId === id ? quote.message : undefined;
+  const setReplyTo = (message: MessageView | undefined) =>
+    setQuote(message === undefined ? undefined : { conversationId: id, message });
   const unread = conversation.data?.unreadCount ?? 0;
   const { mutate: markRead, isPending: marking } = action;
   // A read that failed is not tried again at once, or it would be tried for ever.
@@ -125,18 +149,31 @@ export function ConversationPage() {
   } else {
     const current = conversation.data;
     const title = customerTitle(current.customer, t);
-    const { phone } = current.customer;
+    const { phone, whatsappName, avatarUrl } = current.customer;
     const actions = actionsOf(current, me.data?.id);
     content = (
       <Stack>
         <Group justify="space-between" align="flex-start">
-          <Stack gap={4}>
-            <Title order={2}>{title}</Title>
-            {phone !== null && title !== formatPhoneNumber(phone) && (
-              <Text c="dimmed">{formatPhoneNumber(phone)}</Text>
-            )}
-            <ConversationBadges conversation={current} />
-          </Stack>
+          <Group align="flex-start" wrap="nowrap">
+            <Avatar
+              src={avatarUrl}
+              alt={t('conversations.customer.avatar')}
+              size="lg"
+              radius="xl"
+            />
+            <Stack gap={4}>
+              <Title order={2}>{title}</Title>
+              {phone !== null && title !== formatPhoneNumber(phone) && (
+                <Text c="dimmed">{formatPhoneNumber(phone)}</Text>
+              )}
+              {whatsappName !== null && whatsappName !== title && (
+                <Text size="sm" c="dimmed">
+                  {t('conversations.customer.whatsappName', { name: whatsappName })}
+                </Text>
+              )}
+              <ConversationBadges conversation={current} />
+            </Stack>
+          </Group>
           <Group gap="xs">
             {actions.map((name) => (
               <Button
@@ -158,10 +195,12 @@ export function ConversationPage() {
         {current.attention !== null && (
           <Alert color="orange">{t('conversations.conversation.attention')}</Alert>
         )}
-        <Messages conversationId={current.id} />
+        <Messages conversationId={current.id} onReply={current.listed ? setReplyTo : undefined} />
         <ReplyForm
           conversationId={current.id}
           blocked={current.listed ? undefined : t('conversations.reply.notListed')}
+          replyTo={current.listed ? replyTo : undefined}
+          onCancelReply={() => setReplyTo(undefined)}
         />
       </Stack>
     );

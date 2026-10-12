@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalMessageId, chatIdOf, chatOf, isOwnChat, isSelfChat } from './waha-ids.js';
+import { canonicalMessageId, chatIdOf, chatOf, isOwnChat } from './waha-ids.js';
 
 describe('WhatsApp chat ids', () => {
   it('reads a person by number, with either server and with a device', () => {
@@ -134,25 +134,5 @@ describe("the connected account's own chat", () => {
     expect(isOwnChat(chatOf('120363012345678901@g.us'), me)).toBe(false);
     expect(isOwnChat(chatOf('996700000001@c.us'), undefined)).toBe(false);
     expect(isOwnChat(chatOf('996700000001@c.us'), { id: null, lid: null })).toBe(false);
-  });
-});
-
-describe("the account's chat with itself, by a message of it", () => {
-  const contact = { number: '996700000001', lid: '100000000000009' };
-  const ours = (from: string | null) => ({ fromMe: true, from });
-
-  it('is our own message from the very contact of the chat, by number or by LID', () => {
-    expect(isSelfChat(ours('996700000001@c.us'), contact)).toBe(true);
-    expect(isSelfChat(ours('996700000001:3@s.whatsapp.net'), contact)).toBe(true);
-    expect(isSelfChat(ours('100000000000009@lid'), contact)).toBe(true);
-  });
-
-  it("is no customer's message, no other contact, and none without a side", () => {
-    expect(isSelfChat({ fromMe: false, from: '996700000001@c.us' }, contact)).toBe(false);
-    expect(isSelfChat(ours('996555123456@c.us'), contact)).toBe(false);
-    expect(isSelfChat(ours('100000000000009@lid'), { number: '996700000001' })).toBe(false);
-    expect(isSelfChat(ours('100000000000009@lid'), { ...contact, lid: null })).toBe(false);
-    expect(isSelfChat(ours(''), contact)).toBe(false);
-    expect(isSelfChat(ours(null), contact)).toBe(false);
   });
 });

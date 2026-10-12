@@ -51,6 +51,11 @@ export const MESSAGES_PAGE_SIZE = 50;
 export const REPLY_MAX_LENGTH = 4096;
 /** The latest message of a conversation is shown in its list cut to this many characters. */
 export const PREVIEW_MAX_LENGTH = 120;
+/**
+ * How long after it went out a manager's message may be edited from the panel, in minutes:
+ * WhatsApp's own limit for its sender.
+ */
+export const EDIT_WINDOW_MINUTES = 15;
 
 const Iso = z.iso.datetime({ offset: true });
 
@@ -71,6 +76,15 @@ export const ConversationSummarySchema = z.object({
     name: z.string().nullable(),
     /** Digits of the international number (`formatPhoneNumber` shows them); null until known. */
     phone: z.string().nullable(),
+    /** The name the owner's phone has for the contact (its address book); null until known. */
+    contactName: z.string().nullable(),
+    /** The name the customer gave themselves in WhatsApp; null until known. */
+    whatsappName: z.string().nullable(),
+    /**
+     * Where the panel gets the profile picture — our own API (`/api/customers/:id/avatar?v=…`),
+     * never WhatsApp's address; null when there is none.
+     */
+    avatarUrl: z.string().nullable(),
   }),
   mode: z.enum(CONVERSATION_MODES),
   status: z.enum(CONVERSATION_STATUSES),
@@ -126,12 +140,25 @@ export const AttachmentViewSchema = z.object({
 });
 export type AttachmentView = z.infer<typeof AttachmentViewSchema>;
 
+/** The message a message answers, as the panel quotes it above it. */
+export const QuotedMessageSchema = z.object({
+  id: z.uuid(),
+  author: z.enum(MESSAGE_AUTHORS),
+  type: z.enum(MESSAGE_TYPES),
+  /** Its text cut to PREVIEW_MAX_LENGTH; null for a file without a caption. */
+  text: z.string().nullable(),
+  deleted: z.boolean(),
+});
+export type QuotedMessage = z.infer<typeof QuotedMessageSchema>;
+
 /** One message of a conversation. */
 export const MessageViewSchema = z.object({
   id: z.uuid(),
   direction: z.enum(MESSAGE_DIRECTIONS),
   author: z.enum(MESSAGE_AUTHORS),
   /** The manager who wrote it in the panel; null for every other message (from the phone too). */
+  managerId: z.uuid().nullable(),
+  /** Their name, as the conversation shows it. */
   managerName: z.string().nullable(),
   type: z.enum(MESSAGE_TYPES),
   /** The current version of the text, or the caption of a file. */
@@ -151,6 +178,8 @@ export const MessageViewSchema = z.object({
   /** When it was written, or when it goes out (an outgoing message). */
   occurredAt: Iso,
   attachments: z.array(AttachmentViewSchema),
+  /** The message it answers (a quote); null for none, or one that is not stored. */
+  replyTo: QuotedMessageSchema.nullable(),
 });
 export type MessageView = z.infer<typeof MessageViewSchema>;
 
@@ -164,6 +193,8 @@ export type MessagesResponse = z.infer<typeof MessagesResponseSchema>;
 /** Body of `POST /api/conversations/:id/messages`: a manager's reply. */
 export const ReplyRequestSchema = z.object({
   text: z.string().trim().min(1).max(REPLY_MAX_LENGTH),
+  /** The message of the conversation it answers, quoted in WhatsApp. */
+  replyToId: z.uuid().optional(),
 });
 export type ReplyRequest = z.infer<typeof ReplyRequestSchema>;
 
@@ -171,10 +202,38 @@ export type ReplyRequest = z.infer<typeof ReplyRequestSchema>;
 export const ReplyResponseSchema = z.object({ messageId: z.uuid() });
 export type ReplyResponse = z.infer<typeof ReplyResponseSchema>;
 
+/**
+ * Body of `PATCH /api/conversations/:id/messages/:messageId`: the new text of a manager's own
+ * message, sent from the panel, within EDIT_WINDOW_MINUTES after it went out.
+ */
+export const EditRequestSchema = z.object({
+  text: z.string().trim().min(1).max(REPLY_MAX_LENGTH),
+});
+export type EditRequest = z.infer<typeof EditRequestSchema>;
+
+/** Response of the edit: WhatsApp took it, and the message shows it. */
+export const EditResponseSchema = z.object({ messageId: z.uuid() });
+export type EditResponse = z.infer<typeof EditResponseSchema>;
+
 /** The codes of the section's refusals, for the panel's messages. */
 export const ConversationsErrorCode = {
   /** 409: the contact is no longer on the allow-list: no reply goes to it. */
   notListed: 'CONVERSATION_NOT_LISTED',
   /** 409: WhatsApp is not configured on the server: no reply can go. */
   channelNotConfigured: 'CONVERSATION_CHANNEL_NOT_CONFIGURED',
+  /**
+   * 409: the message cannot be edited — not the manager's own from the panel, not a text, not gone
+   * out yet, deleted, or older than EDIT_WINDOW_MINUTES.
+   */
+  notEditable: 'MESSAGE_NOT_EDITABLE',
+  /**
+   * 409: WhatsApp (WAHA) did not take the edit; the message is as it was (a 5xx would hide the
+   * code: the API answers every 5xx as INTERNAL_ERROR).
+   */
+  editFailed: 'MESSAGE_EDIT_FAILED',
+  /**
+   * 409: the message a reply quotes is not of the conversation, or WhatsApp does not have it (not
+   * gone out yet, failed, cancelled).
+   */
+  replyTarget: 'REPLY_TARGET_NOT_FOUND',
 } as const;

@@ -4,6 +4,9 @@ import {
   type ConversationsQuery,
   ConversationsQuerySchema,
   type ConversationsResponse,
+  type EditRequest,
+  EditRequestSchema,
+  type EditResponse,
   type MessagesQuery,
   MessagesQuerySchema,
   type MessagesResponse,
@@ -21,12 +24,14 @@ import {
   Inject,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Query,
 } from '@nestjs/common';
 import * as z from 'zod';
 import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth } from '../auth/auth.decorators.js';
+import { MessageEdits } from '../channels/message-edits.js';
 import { OutgoingMessages } from '../channels/outgoing-messages.js';
 import type { AppConfig } from '../config/config.js';
 import { APP_CONFIG } from '../config/config.module.js';
@@ -42,7 +47,8 @@ const missing = () => new NotFoundException('No such conversation');
 
 /**
  * The «Диалоги» section (spec, section 9: `GET /conversations`, `GET /conversations/:id/messages`,
- * `POST /conversations/:id/messages`, `takeover`, `return-to-ai`, `close`; stage 3, part 6): every
+ * `POST /conversations/:id/messages`, `takeover`, `return-to-ai`, `close`; stage 3, part 6; the
+ * edit of a manager's own message, `PATCH /conversations/:id/messages/:messageId`, live fixes): every
  * signed-in manager, of either role. Only what the platform stored is shown — the conversations of
  * the WhatsApp allow-list; a reply goes through the queue of message.send (its pace, its lease, its
  * check of the allow-list) and only to a contact the list has now. Each action answers with the
@@ -54,6 +60,7 @@ export class ConversationsController {
     private readonly reader: ConversationsReader,
     private readonly modes: ConversationModes,
     private readonly outgoing: OutgoingMessages,
+    private readonly edits: MessageEdits,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -104,6 +111,7 @@ export class ConversationsController {
       author: 'manager',
       managerId: auth.manager.id,
       text: body.text,
+      ...(body.replyToId === undefined ? {} : { replyToId: body.replyToId.toLowerCase() }),
     });
     switch (queued.outcome) {
       case 'queued':
@@ -114,9 +122,57 @@ export class ConversationsController {
         throw new HttpException('The contact is not on the allow-list', HttpStatus.CONFLICT, {
           errorCode: ConversationsErrorCode.notListed,
         });
+      case 'no-target':
+        throw new HttpException('The quoted message cannot be quoted', HttpStatus.CONFLICT, {
+          errorCode: ConversationsErrorCode.replyTarget,
+        });
       default:
         // `not-ai` and `late` refuse only the AI's replies.
         throw new Error(`a manager's reply was refused: ${queued.outcome}`);
+    }
+  }
+
+  /**
+   * A manager edits their own message sent from the panel, within WhatsApp's 15 minutes: it goes
+   * to WAHA at once, and the message keeps its earlier text in its history. Refused (409) for a
+   * message that cannot be edited, a contact off the allow-list, WhatsApp not configured, and when
+   * WAHA did not take it (`MESSAGE_EDIT_FAILED`: the message is as it was).
+   */
+  @Patch(':id/messages/:messageId')
+  async edit(
+    @Param('id', idPipe) id: string,
+    @Param('messageId', idPipe) messageId: string,
+    @Body(new ZodValidationPipe(EditRequestSchema)) body: EditRequest,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<EditResponse> {
+    const outcome = await this.edits.edit({
+      conversationId: id,
+      messageId,
+      managerId: auth.manager.id,
+      text: body.text,
+    });
+    switch (outcome) {
+      case 'edited':
+      case 'unchanged':
+        return { messageId };
+      case 'missing':
+        throw new NotFoundException('No such message');
+      case 'not-editable':
+        throw new HttpException('The message cannot be edited', HttpStatus.CONFLICT, {
+          errorCode: ConversationsErrorCode.notEditable,
+        });
+      case 'refused':
+        throw new HttpException('The contact is not on the allow-list', HttpStatus.CONFLICT, {
+          errorCode: ConversationsErrorCode.notListed,
+        });
+      case 'not-configured':
+        throw new HttpException('WhatsApp is not configured', HttpStatus.CONFLICT, {
+          errorCode: ConversationsErrorCode.channelNotConfigured,
+        });
+      case 'failed':
+        throw new HttpException('WhatsApp did not take the edit', HttpStatus.CONFLICT, {
+          errorCode: ConversationsErrorCode.editFailed,
+        });
     }
   }
 

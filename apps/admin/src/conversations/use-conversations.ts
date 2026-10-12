@@ -3,6 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import {
   actOnConversation,
   type ConversationAction,
+  editMessage,
   getConversation,
   listConversations,
   listMessages,
@@ -57,7 +58,21 @@ function useRefresh(id: string) {
 
 export function useReply(id: string) {
   const refresh = useRefresh(id);
-  return useMutation({ mutationFn: (text: string) => sendReply(id, text), onSuccess: refresh });
+  return useMutation({
+    mutationFn: ({ text, replyToId }: { text: string; replyToId?: string }) =>
+      sendReply(id, text, replyToId),
+    onSuccess: refresh,
+  });
+}
+
+/** A manager's edit of their own message: the messages load again once WhatsApp took it. */
+export function useEditMessage(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ messageId, text }: { messageId: string; text: string }) =>
+      editMessage(id, messageId, text),
+    onSuccess: () => void client.invalidateQueries({ queryKey: messagesKey(id) }),
+  });
 }
 
 /**

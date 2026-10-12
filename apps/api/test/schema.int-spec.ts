@@ -163,6 +163,7 @@ describe('schema constraints', () => {
       'messages_out_status_occurred_at_idx',
       'messages_pkey',
       'messages_queued_conversation_id_idx',
+      'messages_reply_to_id_idx',
       'offers_pkey',
       'offers_search_id_rank_key',
       'searches_created_at_idx',

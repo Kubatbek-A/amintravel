@@ -13,15 +13,20 @@ import {
 } from '../channel-gateway.js';
 import { WahaCallError, type WahaClient } from './waha-client.js';
 import type { WahaEventReader } from './waha-events.js';
-import { canonicalMessageId } from './waha-ids.js';
+import { canonicalMessageId, chatIdOf } from './waha-ids.js';
 import type { WhatsAppContacts } from './whatsapp-contacts.js';
 
-/** The message of a stored `message.any` whose file is fetched: its id and its chat. */
+/**
+ * The message of a stored `message.any` whose file is fetched: its id and its sides. GOWS leaves
+ * `to` null either way and names a customer by LID (`<LID>@lid`): the chat is read as the event
+ * reader reads it (chatIdOf), never from `to` alone (the live check of 2026-10-12: every file
+ * failed so).
+ */
 const StoredMessageSchema = z.looseObject({
   payload: z.looseObject({
     id: z.string().min(1).max(300),
-    from: z.string().min(1).max(200),
-    to: z.string().min(1).max(200),
+    from: z.string().max(200).nullish(),
+    to: z.string().max(200).nullish(),
     fromMe: z.boolean(),
   }),
 });
@@ -30,6 +35,8 @@ const StoredMessageSchema = z.looseObject({
 export const WAHA_NO_ANSWER = 'WAHA did not answer';
 /** The start of what a send stores when WAHA did not take the message (5xx, 408; a restart may mend it). */
 export const WAHA_NOT_TAKEN = 'WAHA did not take the message:';
+/** The longest the presence of a session that began to work is waited for. */
+export const PRESENCE_TIMEOUT_MS = 5_000;
 
 /**
  * WhatsApp's gateway: WAHA (spec, section 8), the worker's side of the channel. The webhook is
@@ -39,7 +46,9 @@ export const WAHA_NOT_TAKEN = 'WAHA did not take the message:';
  * chat read (`sendSeen`), then "typing…" (`startTyping`); after the pause of typing (a job of its
  * own, MessageSender), `send` — `stopTyping`, `sendText` with the id given before (`id`: a repeat
  * is the same message), then the presence `offline`, so the owner's phone keeps its notifications.
- * Only to the first listed number of the customer, as `<number>@c.us`. The steps around the text
+ * Only to the first listed number of the customer, as `<number>@c.us`; a reply that answers a
+ * particular message quotes it (`reply_to`: `<fromMe>_<chat>_<id>`, stage 3 live fixes). The steps
+ * around the text
  * are a courtesy: their failures do not stop the text; a failure of the text is a ChannelSendError —
  * a restriction of WhatsApp for 463 and 475, lasting for another refusal (HTTP 4xx but 408 and
  * 429), passing otherwise.
@@ -61,10 +70,19 @@ export class WahaGateway implements ChannelGateway {
     return this.events.read(event);
   }
 
-  /** The session works: its first moment is kept, and the listed numbers are resolved again. */
+  /**
+   * The session works: its first moment is kept, the listed numbers are resolved again, and the
+   * account's presence is set to `offline`. WhatsApp sends no push notifications to the phone while
+   * a linked device is online (WAHA's documentation, «Presence»); until now the platform said
+   * `offline` only after a reply it sent, and the owner's phone stayed silent during the live check
+   * of 2026-10-12. Only a courtesy: a failure of it changes nothing else.
+   */
   async connected(at: Date): Promise<void> {
     await this.contacts.markConnected(at);
     await this.queue.enqueue(whatsappContactsQueue, {}, { singletonKey: WHATSAPP_CONTACTS_KEY });
+    await this.client
+      .presence('offline', AbortSignal.timeout(PRESENCE_TIMEOUT_MS))
+      .catch(() => undefined);
   }
 
   /**
@@ -102,7 +120,17 @@ export class WahaGateway implements ChannelGateway {
     const chatId = chatOf(message);
     await this.client.stopTyping(chatId, signal).catch(() => undefined);
     try {
-      await this.client.sendText({ chatId, text: message.text, id: message.externalId }, signal);
+      await this.client.sendText(
+        {
+          chatId,
+          text: message.text,
+          id: message.externalId,
+          ...(message.replyTo === undefined
+            ? {}
+            : { replyTo: `${message.replyTo.fromMe}_${chatId}_${message.replyTo.externalId}` }),
+        },
+        signal,
+      );
     } catch (error) {
       const status = error instanceof WahaCallError ? error.status : undefined;
       const restriction = status === undefined ? undefined : RESTRICTION_OF_STATUS[status];
@@ -143,8 +171,12 @@ export class WahaGateway implements ChannelGateway {
     if (!parsed.success || position !== 0) {
       throw new MediaUnavailableError('the event names no file of WAHA');
     }
-    const { id, from, to, fromMe } = parsed.data.payload;
-    const url = await this.client.mediaUrlOf(fromMe ? to : from, id, signal);
+    const message = parsed.data.payload;
+    const chatId = chatIdOf(message);
+    if (chatId === undefined) throw new MediaUnavailableError('the event names no file of WAHA');
+    // WAHA wants the chat in the path, and the message by the id the event gave (GOWS keeps the
+    // chat of a customer it names by LID under that LID).
+    const url = await this.client.mediaUrlOf(chatId, message.id, signal);
     if (url === null) throw new MediaUnavailableError('WAHA no longer has the file');
     const file = await this.client.file(url, signal);
     if (file === null) throw new MediaUnavailableError('WAHA no longer has the file');

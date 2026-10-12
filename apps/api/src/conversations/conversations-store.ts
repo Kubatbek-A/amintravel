@@ -48,6 +48,11 @@ export interface InboundMessage {
   occurredAt: Date;
   attachments?: readonly InboundAttachment[];
   /**
+   * The channel's id of the message this one quotes (stage 3, live fixes): linked when that one is
+   * stored, in the same conversation; otherwise the message is stored without the link.
+   */
+  replyTo?: string;
+  /**
    * The message came too late for the AI to answer it (older than `whatsapp.maxReplyAgeMinutes`
    * when it is stored: the reconcile found it after an outage). A conversation the AI answers is
    * marked for a manager (`attention`); the AI answers none of its messages until a manager acts.
@@ -134,6 +139,10 @@ export class ConversationsStore {
       withTransaction(this.pool, async (tx) => {
         const { customerId, otherCustomers } = await this.#customerOf(tx, message);
         const conversation = await this.#conversationOf(tx, message, customerId, from);
+        const replyToId =
+          message.replyTo === undefined
+            ? null
+            : await this.#messageOf(tx, conversation, message.channel, message.replyTo);
         const [inserted] = await tx
           .insert(messages)
           .values({
@@ -146,6 +155,7 @@ export class ConversationsStore {
             externalId: message.externalId,
             status: from === 'customer' ? 'received' : 'sent',
             occurredAt: message.occurredAt,
+            replyToId,
           })
           .onConflictDoNothing({ target: [messages.channel, messages.externalId] })
           .returning({ id: messages.id });
@@ -381,5 +391,25 @@ export class ConversationsStore {
       )
       .for('update');
     return row!.id;
+  }
+
+  /** Our id of the message of the conversation the channel names so; null when none is stored. */
+  async #messageOf(
+    tx: Tx,
+    conversationId: string,
+    channel: Channel,
+    externalId: string,
+  ): Promise<string | null> {
+    const [row] = await tx
+      .select({ id: messages.id })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.channel, channel),
+          eq(messages.externalId, externalId),
+          eq(messages.conversationId, conversationId),
+        ),
+      );
+    return row?.id ?? null;
   }
 }

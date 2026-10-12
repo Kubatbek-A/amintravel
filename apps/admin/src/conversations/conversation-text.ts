@@ -1,12 +1,28 @@
-import { type ConversationSummary, formatPhoneNumber, type MessageView } from '@amin/contracts';
+import {
+  type ConversationSummary,
+  formatPhoneNumber,
+  type MessageView,
+  type QuotedMessage,
+} from '@amin/contracts';
 import type { TFunction } from 'i18next';
 
-/** How a customer is named: the name, else the number, else «Без имени». */
+/**
+ * How a customer is named: as the owner's phone has them (its address book), else the name they
+ * gave, else their name in WhatsApp, else the number, else «Без имени».
+ */
 export function customerTitle(
-  customer: { name: string | null; phone: string | null },
+  customer: {
+    name: string | null;
+    phone: string | null;
+    /** Not known where only the name and the number are (the deliveries tab of «Ошибки»). */
+    contactName?: string | null;
+    whatsappName?: string | null;
+  },
   t: TFunction,
 ): string {
-  if (customer.name !== null && customer.name.trim() !== '') return customer.name;
+  for (const name of [customer.contactName, customer.name, customer.whatsappName]) {
+    if (name !== undefined && name !== null && name.trim() !== '') return name;
+  }
   if (customer.phone !== null) return formatPhoneNumber(customer.phone);
   return t('conversations.noName');
 }
@@ -36,6 +52,16 @@ export function authorLabel(message: MessageView, t: TFunction): string {
     case 'system':
       return t('conversations.authors.system');
   }
+}
+
+/** What a quote shows of the message it quotes: its text, else its kind; or that it is deleted. */
+export function quoteText(
+  quoted: Pick<QuotedMessage, 'type' | 'text' | 'deleted'>,
+  t: TFunction,
+): string {
+  if (quoted.deleted) return t('conversations.quote.deleted');
+  if (quoted.text !== null && quoted.text.trim() !== '') return quoted.text;
+  return t(`conversations.preview.types.${quoted.type}`);
 }
 
 /** Images the panel shows in place (the API serves only these inline). */

@@ -11,6 +11,15 @@ export function conversationsErrorMessage(error: unknown, t: TFunction): string 
   if (isApiRequestError(error, ConversationsErrorCode.channelNotConfigured)) {
     return t('conversations.errors.channelNotConfigured');
   }
+  if (isApiRequestError(error, ConversationsErrorCode.notEditable)) {
+    return t('conversations.errors.notEditable');
+  }
+  if (isApiRequestError(error, ConversationsErrorCode.editFailed)) {
+    return t('conversations.errors.editFailed');
+  }
+  if (isApiRequestError(error, ConversationsErrorCode.replyTarget)) {
+    return t('conversations.errors.replyTarget');
+  }
   if (isApiRequestError(error, 'NOT_FOUND')) return t('conversations.errors.notFound');
   return errorMessage(error, t);
 }

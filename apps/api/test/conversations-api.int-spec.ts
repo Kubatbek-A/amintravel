@@ -199,7 +199,14 @@ describe('the conversations of the admin panel', () => {
     expect(entries.find((entry) => entry.id === listed.id)).toEqual({
       id: listed.id,
       channel: 'whatsapp',
-      customer: { id: listed.customerId, name: 'Клиент 1', phone: listed.phone },
+      customer: {
+        id: listed.customerId,
+        name: 'Клиент 1',
+        phone: listed.phone,
+        contactName: null,
+        whatsappName: null,
+        avatarUrl: null,
+      },
       mode: 'ai',
       status: 'open',
       preexisting: false,
@@ -316,6 +323,7 @@ describe('the conversations of the admin panel', () => {
       id: edited,
       direction: 'in',
       author: 'customer',
+      managerId: null,
       managerName: null,
       type: 'image',
       text: 'Хочу в Анталью',
@@ -339,6 +347,7 @@ describe('the conversations of the admin panel', () => {
           status: 'pending',
         },
       ],
+      replyTo: null,
     });
     expect(first.messages).toHaveLength(50);
     const second = MessagesResponseSchema.parse(
@@ -418,6 +427,42 @@ describe('the conversations of the admin panel', () => {
     expect(notConfigured.json()).toMatchObject({ code: 'CONVERSATION_CHANNEL_NOT_CONFIGURED' });
     const sent = await db.select().from(messages).where(eq(messages.conversationId, id));
     expect(sent).toEqual([]);
+  });
+
+  it('sends a reply that quotes a message, shows the quote, and refuses one it cannot quote', async () => {
+    const { id, phone } = await conversation(1);
+    await listNumbers([phone]);
+    const asked = await message(id, 1, { text: 'Есть тур в Анталью?' });
+    const notSent = await message(id, 2, {
+      direction: 'out',
+      author: 'ai',
+      status: 'queued',
+      externalId: null,
+    });
+
+    const res = await call('POST', `/conversations/${id}/messages`, {
+      body: { text: 'Да, есть', replyToId: asked.toUpperCase() },
+    });
+    const refused = await call('POST', `/conversations/${id}/messages`, {
+      body: { text: 'Да, есть', replyToId: notSent },
+    });
+
+    expect(res.statusCode).toBe(201);
+    const { messageId } = res.json<{ messageId: string }>();
+    const [stored] = await db.select().from(messages).where(eq(messages.id, messageId));
+    expect(stored!.replyToId).toBe(asked);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ code: 'REPLY_TARGET_NOT_FOUND' });
+    const page = MessagesResponseSchema.parse(
+      (await call('GET', `/conversations/${id}/messages`)).json(),
+    );
+    expect(page.messages.find((entry) => entry.id === messageId)?.replyTo).toEqual({
+      id: asked,
+      author: 'customer',
+      type: 'text',
+      text: 'Есть тур в Анталью?',
+      deleted: false,
+    });
   });
 
   it('takes a conversation, gives it back to the AI, closes it and marks it read, each time answering it as it is now', async () => {
