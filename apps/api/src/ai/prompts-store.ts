@@ -48,17 +48,28 @@ export class PromptsStore {
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
   ) {}
 
-  /** The active version of every prompt; from the cache when it is fresh. */
+  /**
+   * The active version of every prompt; from the cache when it is fresh. When the database does not
+   * answer, the versions read before (however old) — a turn goes on with them; with none read yet,
+   * the failure.
+   */
   async active(): Promise<ActivePrompts> {
     if (this.#cached !== undefined && performance.now() - this.#readAt < PROMPTS_CACHE_MS) {
       return this.#cached;
     }
     const generation = this.#generation;
     const startedAt = performance.now();
-    const rows = await this.db
-      .select({ key: prompts.key, version: prompts.version, content: prompts.content })
-      .from(prompts)
-      .where(eq(prompts.active, true));
+    let rows: { key: PromptKey; version: number; content: string }[];
+    try {
+      rows = await this.db
+        .select({ key: prompts.key, version: prompts.version, content: prompts.content })
+        .from(prompts)
+        .where(eq(prompts.active, true));
+    } catch (error) {
+      // The database did not answer: the versions read before stay in force, as the settings do.
+      if (this.#cached !== undefined) return this.#cached;
+      throw error;
+    }
     const read: ActivePrompts = new Map(
       rows.map((row) => [row.key, { version: row.version, content: row.content }]),
     );
@@ -136,10 +147,13 @@ export class PromptsStore {
     return row;
   }
 
-  /** Forgets what was read: the next `active` reads again. */
+  /**
+   * Makes what was read stale: the next `active` reads again. What was read is still given while
+   * the database does not answer.
+   */
   invalidate(): void {
     this.#generation += 1;
-    this.#cached = undefined;
+    this.#readAt = Number.NEGATIVE_INFINITY;
   }
 }
 
