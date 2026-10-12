@@ -13,10 +13,15 @@ import {
   WhatsAppReconciler,
 } from '../src/channels/whatsapp/whatsapp-reconcile.js';
 import { loadConfig } from '../src/config/config.js';
+import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import {
   channelEvents,
   channelWatch,
+  conversations,
+  customers as customersTable,
+  messages,
   whatsappContacts,
   whatsappSession,
 } from '../src/db/schema.js';
@@ -49,7 +54,8 @@ function stored(envelope: Record<string, unknown> & { event: string }) {
 
 /**
  * The documented event as GOWS gave it on the live number (2026-10-11): `to` is null either way —
- * the chat of our own message is only in its id — and our own message is `from` the account itself.
+ * the chat of our own message is only in its id; `from` is the chat either way (2026-10-12: our
+ * own message from the phone is `from` the customer's chat, by LID or by number, not the account).
  */
 function gows<T extends { payload: Record<string, unknown> }>(envelope: T): T {
   return { ...envelope, payload: { ...envelope.payload, to: null } };
@@ -69,6 +75,8 @@ describe('the events of WAHA in the forms GOWS gives (seen on the live number, 2
   let queue: QueueService;
   let watch: ChannelWatch;
   const numbers: string[] = [];
+  /** The customers a test stored. */
+  const customers = new Set<string>();
 
   /** A listed number WAHA resolved, with its LID. */
   const listed = async () => {
@@ -115,6 +123,11 @@ describe('the events of WAHA in the forms GOWS gives (seen on the live number, 2
     if (numbers.length > 0) {
       await db.delete(whatsappContacts).where(inArray(whatsappContacts.number, numbers));
       numbers.length = 0;
+    }
+    if (customers.size > 0) {
+      await db.delete(conversations).where(inArray(conversations.customerId, [...customers]));
+      await db.delete(customersTable).where(inArray(customersTable.id, [...customers]));
+      customers.clear();
     }
     await db.delete(whatsappSession).where(eq(whatsappSession.name, 'default'));
     await db.delete(channelWatch).where(eq(channelWatch.channel, 'whatsapp'));
@@ -301,48 +314,31 @@ describe('the events of WAHA in the forms GOWS gives (seen on the live number, 2
     ]);
   });
 
-  it("keeps nothing of the account's chat with itself, should the owner list their own number", async () => {
+  it("stores a message from the phone whose `from` is the chat itself (seen live, 2026-10-12) as the manager's", async () => {
     const { number, lid } = await listed();
-    const own = `${number}@c.us`;
-
-    for (const chat of [own, `${lid}@lid`]) {
-      const note = stored(gows(messageAny({ chat, fromMe: true, body: 'Заметка себе' })));
-      (note.payload['payload'] as Record<string, unknown>)['from'] = own;
-      expect(await reader.read(note)).toEqual([]);
-    }
-    // A receipt is read as it is, whatever its `from` names (a GOWS receipt's is not seen yet):
-    // the status of a message never stored changes nothing.
-    const receipt = stored(gows(messageAck(own, messageIdOf(), 3)));
-    (receipt.payload['payload'] as Record<string, unknown>)['from'] = own;
-    expect(await reader.read(receipt)).toMatchObject([{ kind: 'status', status: 'read' }]);
-  });
-
-  it("adds nothing of the account's chat with itself from what WAHA lists", async () => {
-    const { number } = await listed();
-    const chat = `${number}@c.us`;
-    const id = messageIdOf();
-    const note = {
-      ...wamessage({ chat, id, fromMe: true, body: 'Заметка себе' }),
-      from: chat,
-      to: null,
-    };
-    const client = {
-      session: () => Promise.resolve({ status: 'WORKING' }),
-      recentMessages: (chatId: string) => Promise.resolve(chatId === chat ? [note] : []),
-    } as unknown as WahaClient;
-    const logger = { info: () => undefined, warn: () => undefined } as unknown as PinoLogger;
-    const settings = new SettingsService(
-      { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: [number] }]) },
-      { warn: () => undefined },
+    const store = new ConversationsStore(
+      pool,
+      new ContactAllowList(
+        new SettingsService(
+          { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: [number] }]) },
+          { warn: () => undefined },
+        ),
+      ),
     );
 
-    await new WhatsAppReconciler(client, db, watch, contacts, settings, queue, logger).run();
+    for (const chat of [`${lid}@lid`, `${number}@c.us`]) {
+      const id = messageIdOf();
+      const event = stored(gows(messageAny({ chat, id, fromMe: true, body: 'Ответ с телефона' })));
+      expect((event.payload['payload'] as Record<string, unknown>)['from']).toBe(chat);
 
-    expect(
-      await db
-        .select()
-        .from(channelEvents)
-        .where(eq(channelEvents.sourceId, `${RECONCILE_SOURCE_PREFIX}${id}`)),
-    ).toEqual([]);
+      const [update] = await reader.read(event);
+      if (update?.kind !== 'from-phone') throw new Error(`read as ${update?.kind}`);
+      const outcome = await store.recordFromPhone(update.message);
+      if (outcome.outcome === 'refused') throw new Error('refused');
+      customers.add(outcome.customerId);
+
+      const [row] = await db.select().from(messages).where(eq(messages.id, outcome.messageId));
+      expect(row).toMatchObject({ direction: 'out', author: 'manager', externalId: id });
+    }
   });
 });

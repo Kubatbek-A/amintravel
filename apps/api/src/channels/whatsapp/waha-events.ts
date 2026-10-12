@@ -10,7 +10,7 @@ import {
   type StoredChannelEvent,
 } from '../channel-gateway.js';
 import { WAHA_SESSION_STATUSES } from './waha-client.js';
-import { canonicalMessageId, chatIdOf, chatOf, isSelfChat, type MessageSides } from './waha-ids.js';
+import { canonicalMessageId, chatIdOf, chatOf, type MessageSides } from './waha-ids.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
 
 /*
@@ -148,13 +148,12 @@ interface Customer {
  * What a stored WAHA event means for the conversations (the `interpret` of WhatsApp's gateway).
  * The chat is the other party: `from`, or `to` for our own message — or, where GOWS leaves `to`
  * empty, the chat its id names (chatIdOf); an event that names no chat is a form this gateway does
- * not read. `from` of our own message is the account itself. A chat by number is that
+ * not read. `from` of our own message is not read: GOWS gives the chat itself there (the live
+ * number, 2026-10-12), so it tells nothing of the account's chat with itself — the webhook drops
+ * that chat by `me` (`own-chat`), the only place that knows the account. A chat by number is that
  * number; a chat by LID is the listed number the LID was resolved for (`whatsapp_contacts`) — or
  * nothing, for a LID nobody resolved (the webhook drops those; a list changed in between ends
- * here). Both ids go to the customer, the number first. A message of the account's chat with
- * itself is no customer's: our own message there is `from` the very contact of the chat
- * (isSelfChat). Only `message.any` is asked so: what `from` is in a receipt, an edit or a deletion
- * of GOWS is not seen yet, and a change of a message never stored changes nothing.
+ * here). Both ids go to the customer, the number first.
  *
  * - `message.any`: a message of the customer, or ours (`fromMe`) — from the phone, or the echo of
  *   one the platform sent, which the conversations layer finds stored. A message older than the
@@ -246,7 +245,7 @@ export class WahaEventReader {
   }
 
   async #message(event: StoredChannelEvent, message: WahaMessage): Promise<ChannelUpdate[]> {
-    const customer = await this.#customerOf(event, message, true);
+    const customer = await this.#customerOf(event, message);
     if (customer === undefined) return [];
     // The form of the id is checked first: a message WhatsApp could not have sent is refused at
     // once, whether or not the moment of the connection is known yet.
@@ -291,16 +290,8 @@ export class WahaEventReader {
     ];
   }
 
-  /**
-   * The listed customer behind the chat of a message, or undefined for any chat that is not one.
-   * `selfChat` — a whole message (`message.any`): the account's chat with itself is none either
-   * (isSelfChat: an owner who listed their own number).
-   */
-  async #customerOf(
-    event: StoredChannelEvent,
-    sides: MessageSides,
-    selfChat = false,
-  ): Promise<Customer | undefined> {
+  /** The listed customer behind the chat of a message, or undefined for any chat that is not one. */
+  async #customerOf(event: StoredChannelEvent, sides: MessageSides): Promise<Customer | undefined> {
     const chat = chatOf(this.#chatOf(event, sides));
     let number: string | undefined;
     if (chat.kind === 'phone') number = chat.number;
@@ -308,7 +299,6 @@ export class WahaEventReader {
     if (number === undefined) return undefined;
     const known = await this.contacts.contactOf(number);
     const lid = chat.kind === 'lid' ? chat.lid : known?.lid;
-    if (selfChat && isSelfChat(sides, { number, lid })) return undefined;
     return {
       number,
       identities: [

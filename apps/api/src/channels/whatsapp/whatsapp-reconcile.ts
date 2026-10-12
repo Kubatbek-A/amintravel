@@ -11,7 +11,7 @@ import { SettingsService } from '../../settings/settings.service.js';
 import { ChannelWatch } from '../channel-watch.js';
 import { RECENT_MESSAGES_MAX, type WahaClient } from './waha-client.js';
 import { type WahaMessage, WahaMessageSchema } from './waha-events.js';
-import { canonicalMessageId, chatIdOf, chatOf, isSelfChat } from './waha-ids.js';
+import { canonicalMessageId, chatIdOf, chatOf } from './waha-ids.js';
 import { WAHA_CLIENT } from './waha.providers.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
 
@@ -136,8 +136,9 @@ export class WhatsAppReconciler {
   /**
    * The message, when WAHA gave one of the form the gateway reads, of this number's chat (by the
    * number, or by its LID): anything else in an answer is not read further. The chat of a message
-   * is read as the webhook reads it (chatIdOf: GOWS leaves `to` null). The account's chat with
-   * itself, should the owner list their own number, is never a customer's (isSelfChat).
+   * is read as the webhook reads it (chatIdOf: GOWS leaves `to` null). Only the chats of the listed
+   * numbers are read; the account's chat with itself is one only if the owner lists their own
+   * number, which the reconcile cannot tell (`from` of our own message is the chat itself in GOWS).
    */
   #ofChat(item: unknown, number: string, lid: string | null): WahaMessage | undefined {
     const parsed = WahaMessageSchema.safeParse(item);
@@ -148,7 +149,7 @@ export class WhatsAppReconciler {
     const ours =
       (chat.kind === 'phone' && chat.number === number) ||
       (chat.kind === 'lid' && lid !== null && chat.lid === lid);
-    return ours && !isSelfChat(parsed.data, { number, lid }) ? parsed.data : undefined;
+    return ours ? parsed.data : undefined;
   }
 
   /** Whether the message is stored, read without a lock. */

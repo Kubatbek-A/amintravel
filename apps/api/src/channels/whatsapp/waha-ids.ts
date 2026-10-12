@@ -68,8 +68,8 @@ export interface MessageSides {
  * The chat of a message: the other party, whichever way it went — `from` of the customer's
  * message, `to` of ours. Where the engine leaves that side empty (GOWS leaves `to` null either
  * way: seen on the live number, 2026-10-11), the chat the serialized id names
- * (`true_<chat>_<id>`). `from` of our own message is the account itself, never the chat. None
- * when neither names it.
+ * (`true_<chat>_<id>`). `from` of our own message is not read: in GOWS it is the chat itself (seen
+ * on the live number, 2026-10-12), in the OpenAPI the account. None when neither names it.
  */
 export function chatIdOf(sides: MessageSides): string | undefined {
   const side = sides.fromMe ? sides.to : sides.from;
@@ -94,27 +94,5 @@ export function isOwnChat(chat: WhatsAppChat, me: OwnAccount | undefined): boole
     if (chat.kind === 'phone' && mine.kind === 'phone' && mine.number === chat.number) return true;
     if (chat.kind === 'lid' && mine.kind === 'lid' && mine.lid === chat.lid) return true;
   }
-  return false;
-}
-
-/** A contact a chat is with: its number, and the LID WAHA gave for it, if any. */
-export interface ChatContact {
-  number: string;
-  lid?: string | null | undefined;
-}
-
-/**
- * Whether a message is in the account's chat with itself: it is ours (`fromMe`), and its `from` —
- * the account itself in GOWS — names the very contact the chat is with, by number or by LID. It is
- * never a customer's. The webhook drops that chat by `me` (`own-chat`); the event reader and the
- * reconcile, which do not know `me`, tell it by this — should the owner list their own number.
- */
-export function isSelfChat(sides: MessageSides, contact: ChatContact): boolean {
-  if (!sides.fromMe || sides.from === undefined || sides.from === null || sides.from === '') {
-    return false;
-  }
-  const from = chatOf(sides.from);
-  if (from.kind === 'phone') return from.number === contact.number;
-  if (from.kind === 'lid') return contact.lid !== undefined && contact.lid === from.lid;
   return false;
 }
