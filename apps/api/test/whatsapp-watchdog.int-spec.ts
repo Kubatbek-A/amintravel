@@ -3,7 +3,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
-import { ChannelWatch, restrictChannel } from '../src/channels/channel-watch.js';
+import { ChannelWatch, RESTART_ROW_MS, restrictChannel } from '../src/channels/channel-watch.js';
 import { NOT_LISTED } from '../src/channels/message-sender.js';
 import type { WahaClient, WahaLimit } from '../src/channels/whatsapp/waha-client.js';
 import { WhatsAppContacts } from '../src/channels/whatsapp/whatsapp-contacts.js';
@@ -360,6 +360,40 @@ describe('the watchdog of WhatsApp (channel.watchdog)', () => {
       await watchdog(fakeWaha({}).client).run(new Date(Date.now() + MINUTE));
 
       expect(await watched()).toMatchObject({ restartsInRow: 0 });
+    });
+
+    it('keeps the count of a send-failures restart through a fall of the session after it', async () => {
+      await contacts.markConnected(new Date(Date.now() - 600 * MINUTE));
+      for (let i = 0; i < 3; i += 1) await outgoing('failed', 1);
+      await watchdog(fakeWaha({}).client).run();
+      const start = Date.now();
+      const later = (n: number) => new Date(start + n * (RESTART_INTERVAL_MS + MINUTE));
+      const fell = fakeWaha({ status: 'FAILED' });
+      await watchdog(fell.client).run(later(1));
+      expect(fell.asked).toContain('restart');
+
+      await watchdog(fakeWaha({}).client).run(later(2));
+
+      expect(await watched()).toMatchObject({
+        session: 'WORKING',
+        restartReason: 'send_failures',
+        restartsInRow: 2,
+      });
+      await outgoing('sent', 0, { occurredAt: later(2) });
+      await watchdog(fakeWaha({}).client).run(later(3));
+      expect(await watched()).toMatchObject({ restartsInRow: 0 });
+    });
+
+    it('starts a row of its own when the session falls long after a send-failures restart', async () => {
+      await contacts.markConnected(new Date(Date.now() - 600 * MINUTE));
+      for (let i = 0; i < 3; i += 1) await outgoing('failed', 1);
+      await watchdog(fakeWaha({}).client).run();
+      const fell = fakeWaha({ status: 'FAILED' });
+
+      await watchdog(fell.client).run(new Date(Date.now() + RESTART_ROW_MS + MINUTE));
+
+      expect(fell.asked).toContain('restart');
+      expect(await watched()).toMatchObject({ restartReason: 'session' });
     });
 
     it('stops restarting for silence at the ceiling, though the session works', async () => {
