@@ -10,6 +10,8 @@ import {
   type MessagesQuery,
   MessagesQuerySchema,
   type MessagesResponse,
+  type RefreshResponse,
+  type RefreshStatus,
   type ReplyRequest,
   ReplyRequestSchema,
   type ReplyResponse,
@@ -37,6 +39,7 @@ import type { AppConfig } from '../config/config.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { ConversationModes, type ModeOutcome } from './conversation-modes.js';
+import { ConversationRefreshes } from './conversation-refreshes.js';
 import { ConversationsReader } from './conversations-reader.js';
 
 /** An id that is not a UUID is a malformed request (400), not a missing conversation. */
@@ -48,7 +51,9 @@ const missing = () => new NotFoundException('No such conversation');
 /**
  * The «Диалоги» section (spec, section 9: `GET /conversations`, `GET /conversations/:id/messages`,
  * `POST /conversations/:id/messages`, `takeover`, `return-to-ai`, `close`; stage 3, part 6; the
- * edit of a manager's own message, `PATCH /conversations/:id/messages/:messageId`, live fixes): every
+ * edit of a manager's own message, `PATCH /conversations/:id/messages/:messageId`, live fixes;
+ * «Обновить», `POST /conversations/:id/refresh`, `POST /conversations/refresh` and
+ * `GET /conversations/refresh/:refreshId`, part 4c): every
  * signed-in manager, of either role. Only what the platform stored is shown — the conversations of
  * the WhatsApp allow-list; a reply goes through the queue of message.send (its pace, its lease, its
  * check of the allow-list) and only to a contact the list has now. Each action answers with the
@@ -61,6 +66,7 @@ export class ConversationsController {
     private readonly modes: ConversationModes,
     private readonly outgoing: OutgoingMessages,
     private readonly edits: MessageEdits,
+    private readonly refreshes: ConversationRefreshes,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -70,6 +76,25 @@ export class ConversationsController {
     @CurrentAuth() auth: AuthContext,
   ): Promise<ConversationsResponse> {
     return this.reader.list(query.filter, auth.manager.id, query.before);
+  }
+
+  /**
+   * «Обновить» for every conversation of the allow-list: the refresh runs in the background (at
+   * most every 2 minutes; a press meanwhile gets the one under way).
+   */
+  @Post('refresh')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async refreshAll(): Promise<RefreshResponse> {
+    this.#whatsAppConfigured();
+    return { refreshId: await this.refreshes.start(undefined) };
+  }
+
+  /** How a refresh went: running, done with its counts, or failed. */
+  @Get('refresh/:refreshId')
+  async refreshStatus(@Param('refreshId', idPipe) refreshId: string): Promise<RefreshStatus> {
+    const status = await this.refreshes.status(refreshId);
+    if (status === undefined) throw new NotFoundException('No such refresh');
+    return status;
   }
 
   @Get(':id')
@@ -90,6 +115,24 @@ export class ConversationsController {
   }
 
   /**
+   * «Обновить» for one conversation: only one whose contact the allow-list has now (as a reply),
+   * at most every 30 s (a press meanwhile gets the refresh under way).
+   */
+  @Post(':id/refresh')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async refresh(@Param('id', idPipe) id: string): Promise<RefreshResponse> {
+    this.#whatsAppConfigured();
+    const conversation = await this.reader.get(id);
+    if (conversation === undefined) throw missing();
+    if (!conversation.listed) {
+      throw new HttpException('The contact is not on the allow-list', HttpStatus.CONFLICT, {
+        errorCode: ConversationsErrorCode.notListed,
+      });
+    }
+    return { refreshId: await this.refreshes.start(id) };
+  }
+
+  /**
    * A manager's reply: queued, it hands the conversation to the manager and cancels the AI's
    * replies not sent yet (spec, section 11). Refused while WhatsApp is not configured on the server
    * (no gateway would ever send it), and for a contact the allow-list no longer has.
@@ -101,11 +144,7 @@ export class ConversationsController {
     @Body(new ZodValidationPipe(ReplyRequestSchema)) body: ReplyRequest,
     @CurrentAuth() auth: AuthContext,
   ): Promise<ReplyResponse> {
-    if (this.config.WAHA_URL === undefined || this.config.WAHA_API_KEY === undefined) {
-      throw new HttpException('WhatsApp is not configured', HttpStatus.CONFLICT, {
-        errorCode: ConversationsErrorCode.channelNotConfigured,
-      });
-    }
+    this.#whatsAppConfigured();
     const queued = await this.outgoing.queueReply({
       conversationId: id,
       author: 'manager',
@@ -206,6 +245,15 @@ export class ConversationsController {
   @HttpCode(HttpStatus.OK)
   async markRead(@Param('id', idPipe) id: string): Promise<ConversationSummary> {
     return this.#after(id, await this.modes.markRead(id));
+  }
+
+  /** Refused (409) while WhatsApp is not configured on the server: nothing could reach it. */
+  #whatsAppConfigured(): void {
+    if (this.config.WAHA_URL === undefined || this.config.WAHA_API_KEY === undefined) {
+      throw new HttpException('WhatsApp is not configured', HttpStatus.CONFLICT, {
+        errorCode: ConversationsErrorCode.channelNotConfigured,
+      });
+    }
   }
 
   async #after(id: string, outcome: ModeOutcome): Promise<ConversationSummary> {
