@@ -206,6 +206,55 @@ describe('the gateway of WhatsApp (WAHA)', () => {
     ]);
   });
 
+  it('fetches the file of a customer GOWS names by LID, with no `to` (seen on the live number)', async () => {
+    const lidChat = '44123456789012@lid';
+    const id = `false_${lidChat}_3EB0CC`;
+    const stream = Readable.from([Buffer.from('voice')]);
+    const { gateway, calls } = gatewayOver({
+      mediaUrlOf: () => 'http://waha:3000/api/files/default/3EB0CC.oga',
+      file: () => ({ stream, mimeType: 'audio/ogg' }),
+    });
+
+    const file = await gateway.fetchMedia(
+      {
+        id: 'e',
+        event: 'message.any',
+        payload: { payload: { id, from: lidChat, to: null, fromMe: false } },
+      },
+      0,
+      signal,
+    );
+
+    expect(file).toEqual({ stream, mimeType: 'audio/ogg' });
+    expect(calls[0]).toEqual(['mediaUrlOf', lidChat, id]);
+  });
+
+  it('fetches the file of our own message by the chat its id names, `to` empty or none', async () => {
+    const id = `true_${CHAT}_3EB0DD`;
+    const { gateway, calls } = gatewayOver({
+      mediaUrlOf: () => 'http://waha:3000/api/files/default/3EB0DD.jpeg',
+      file: () => ({ stream: Readable.from([Buffer.from('photo')]) }),
+    });
+
+    for (const to of [null, '', undefined]) {
+      await gateway.fetchMedia(
+        {
+          id: 'e',
+          event: 'message.any',
+          payload: { payload: { id, from: '996700000001@c.us', to, fromMe: true } },
+        },
+        0,
+        signal,
+      );
+    }
+
+    expect(calls.filter(([name]) => name === 'mediaUrlOf')).toEqual([
+      ['mediaUrlOf', CHAT, id],
+      ['mediaUrlOf', CHAT, id],
+      ['mediaUrlOf', CHAT, id],
+    ]);
+  });
+
   it('says the file is gone when WAHA has it no longer, or the event names none', async () => {
     const { gateway } = gatewayOver({ mediaUrlOf: () => null });
     const event = {
@@ -223,6 +272,18 @@ describe('the gateway of WhatsApp (WAHA)', () => {
     await expect(
       gateway.fetchMedia({ id: 'e', event: 'message.any', payload: {} }, 0, signal),
     ).rejects.toBeInstanceOf(MediaUnavailableError);
+    // Our own message whose `to` is empty and whose id names no chat: no chat to ask about.
+    await expect(
+      gateway.fetchMedia(
+        {
+          id: 'e',
+          event: 'message.any',
+          payload: { payload: { id: '3EB0EE', from: CHAT, to: null, fromMe: true } },
+        },
+        0,
+        signal,
+      ),
+    ).rejects.toThrow('the event names no file of WAHA');
   });
 
   it('keeps the moment the session works and asks for the listed numbers to be resolved', async () => {

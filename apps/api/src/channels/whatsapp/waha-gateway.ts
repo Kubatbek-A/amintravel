@@ -13,15 +13,20 @@ import {
 } from '../channel-gateway.js';
 import { WahaCallError, type WahaClient } from './waha-client.js';
 import type { WahaEventReader } from './waha-events.js';
-import { canonicalMessageId } from './waha-ids.js';
+import { canonicalMessageId, chatIdOf } from './waha-ids.js';
 import type { WhatsAppContacts } from './whatsapp-contacts.js';
 
-/** The message of a stored `message.any` whose file is fetched: its id and its chat. */
+/**
+ * The message of a stored `message.any` whose file is fetched: its id and its sides. GOWS leaves
+ * `to` null either way and names a customer by LID (`<LID>@lid`): the chat is read as the event
+ * reader reads it (chatIdOf), never from `to` alone (the live check of 2026-10-12: every file
+ * failed so).
+ */
 const StoredMessageSchema = z.looseObject({
   payload: z.looseObject({
     id: z.string().min(1).max(300),
-    from: z.string().min(1).max(200),
-    to: z.string().min(1).max(200),
+    from: z.string().max(200).nullish(),
+    to: z.string().max(200).nullish(),
     fromMe: z.boolean(),
   }),
 });
@@ -143,8 +148,12 @@ export class WahaGateway implements ChannelGateway {
     if (!parsed.success || position !== 0) {
       throw new MediaUnavailableError('the event names no file of WAHA');
     }
-    const { id, from, to, fromMe } = parsed.data.payload;
-    const url = await this.client.mediaUrlOf(fromMe ? to : from, id, signal);
+    const message = parsed.data.payload;
+    const chatId = chatIdOf(message);
+    if (chatId === undefined) throw new MediaUnavailableError('the event names no file of WAHA');
+    // WAHA wants the chat in the path, and the message by the id the event gave (GOWS keeps the
+    // chat of a customer it names by LID under that LID).
+    const url = await this.client.mediaUrlOf(chatId, message.id, signal);
     if (url === null) throw new MediaUnavailableError('WAHA no longer has the file');
     const file = await this.client.file(url, signal);
     if (file === null) throw new MediaUnavailableError('WAHA no longer has the file');
