@@ -44,18 +44,44 @@ export class ContactAllowList {
     identities: readonly ContactIdentity[],
     executor?: Db | Tx,
   ): Promise<string[]> {
+    return listedIn(identities, await this.#list(channel, executor));
+  }
+
+  /**
+   * Which of several contacts are on the list, by the rule of listedNumbers, the list read once:
+   * the keys of `contacts` (the ids of customers, say) with a listed number. The «Диалоги» section
+   * tells by it whether a reply can go to a conversation (stage 3, part 7: one rule, one place).
+   */
+  async listedContacts<K>(
+    channel: Channel,
+    contacts: ReadonlyMap<K, readonly ContactIdentity[]>,
+    executor?: Db | Tx,
+  ): Promise<Set<K>> {
+    const list = await this.#list(channel, executor);
+    return new Set(
+      [...contacts]
+        .filter(([, identities]) => listedIn(identities, list).length > 0)
+        .map(([key]) => key),
+    );
+  }
+
+  /** The list of the channel as it is stored now. */
+  #list(channel: Channel, executor?: Db | Tx): Promise<readonly string[]> {
     switch (channel) {
-      case 'whatsapp': {
-        const allowed = await this.settings.current('whatsapp.allowedNumbers', executor);
-        return [
-          ...new Set(
-            identities
-              .filter((identity) => identity.kind === 'phone')
-              .map((identity) => identity.externalId)
-              .filter((number) => allowed.includes(number)),
-          ),
-        ];
-      }
+      case 'whatsapp':
+        return this.settings.current('whatsapp.allowedNumbers', executor);
     }
   }
+}
+
+/** The numbers among the identities that are on the list, in the order given, once each; no LID. */
+function listedIn(identities: readonly ContactIdentity[], list: readonly string[]): string[] {
+  return [
+    ...new Set(
+      identities
+        .filter((identity) => identity.kind === 'phone')
+        .map((identity) => identity.externalId)
+        .filter((number) => list.includes(number)),
+    ),
+  ];
 }

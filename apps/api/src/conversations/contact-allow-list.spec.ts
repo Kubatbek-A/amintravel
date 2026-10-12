@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StoredSetting } from '../settings/settings-store.js';
 import { SettingsService } from '../settings/settings.service.js';
-import { ContactAllowList } from './contact-allow-list.js';
+import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
 
 const LISTED = '996555000001';
 
@@ -76,6 +76,27 @@ describe('the allow-list of contacts', () => {
         { kind: 'phone', externalId: '77012345678' },
       ]),
     ).toEqual(['77012345678']);
+  });
+
+  it('tells which of several contacts are on the list, by the same rule, reading it once', async () => {
+    let reads = 0;
+    const allowList = allowListOver(() => {
+      reads += 1;
+      return Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: [LISTED] }]);
+    });
+
+    const listed = await allowList.listedContacts(
+      'whatsapp',
+      new Map<string, ContactIdentity[]>([
+        ['by number', [{ kind: 'phone', externalId: LISTED }]],
+        ['by a LID alone', [{ kind: 'lid', externalId: LISTED }]],
+        ['not listed', [{ kind: 'phone', externalId: '996555000002' }]],
+        ['nothing known', []],
+      ]),
+    );
+
+    expect([...listed]).toEqual(['by number']);
+    expect(reads).toBe(1);
   });
 
   it('admits nobody when the stored list does not pass its schema', async () => {
