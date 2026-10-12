@@ -1,6 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import type { DestinationStream } from 'pino';
+import { AiAdminModule } from './ai/ai-admin.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
 import { ChannelsWebModule } from './channels/channels-web.module.js';
@@ -53,6 +54,7 @@ export class WebModule {
         ChannelsWebModule,
         ConversationsAdminModule,
         RealtimeModule,
+        AiAdminModule,
       ],
       controllers: [HealthController],
       providers: [ReadinessService, { provide: APP_FILTER, useClass: AllExceptionsFilter }],
