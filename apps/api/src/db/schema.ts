@@ -440,10 +440,10 @@ export const settingsHistory = pgTable('settings_history', {
  * Sales (spec, section 4 «Продажа»): every search and every offer it found. An offer is a snapshot
  * of what a supplier answered at that moment — what the manager or the AI showed the customer — and
  * is never updated; a price is never kept as reference data anywhere else. Both are removed 30 days
- * after the search (the cleanup job), except, from stage 4 on, the offers a lead refers to.
- * Stage 4: `leads.offer_id` must reference `offers` with ON DELETE RESTRICT (not CASCADE or SET
- * NULL). `offers.search_id` cascades from `searches`, so only RESTRICT makes a mistaken delete of a
- * lead's offer fail loudly instead of silently taking the offer away.
+ * after the search (the cleanup job), except the offers a lead refers to (and their searches):
+ * `leads.offer_id` references `offers` with ON DELETE RESTRICT (not CASCADE or SET NULL).
+ * `offers.search_id` cascades from `searches`, so only RESTRICT makes a mistaken delete of a lead's
+ * offer fail loudly instead of silently taking the offer away.
  */
 
 /**
@@ -457,8 +457,16 @@ export const searches = pgTable(
     id: uuid('id')
       .primaryKey()
       .default(sql`uuidv7()`),
-    /** Who searched in the admin panel; empty for a search of the AI (stage 4 adds its conversation). */
+    /** Who searched in the admin panel; empty for a search of the AI. */
     managerId: uuid('manager_id').references(() => managers.id, { onDelete: 'set null' }),
+    /**
+     * The conversation whose AI searched (stage 4); empty for a search in the admin panel. A search
+     * the cache gave back belongs to whoever made it first: which offers a conversation was shown
+     * is in `conversation_offers`, not here.
+     */
+    conversationId: uuid('conversation_id').references(() => conversations.id, {
+      onDelete: 'set null',
+    }),
     query: jsonb('query').$type<SearchQuery>().notNull(),
     /**
      * SHA-256 of the normalized request (hex): the cache finds an earlier search of the same request
@@ -480,6 +488,11 @@ export const searches = pgTable(
     index('searches_query_hash_created_at_idx').on(t.queryHash, t.createdAt),
     // The cleanup: the oldest searches first.
     index('searches_created_at_idx').on(t.createdAt),
+    // The searches of a conversation, newest first (the trace, part 5); also what a conversation's
+    // removal clears (`set null`) without reading the table. Searches of the panel have none.
+    index('searches_conversation_id_idx')
+      .on(t.conversationId, t.createdAt)
+      .where(sql`${t.conversationId} is not null`),
     check('searches_result_count_check', sql`${t.resultCount} >= 0`),
   ],
 );
@@ -812,6 +825,18 @@ export const conversations = pgTable(
     attention: text('attention', { enum: CONVERSATION_ATTENTIONS }),
     /** When it began to wait: set with `attention`, cleared with it. */
     attentionAt: timestamp('attention_at', { withTimezone: true }),
+    /*
+     * The AI's turn (stage 4, part 4). A message of the customer in a conversation of the AI sets
+     * when the turn is due: the message's time plus `pace.silenceSeconds`, but no later than the
+     * first message of the series plus `pace.seriesMaxSeconds`. The job `ai.reply` that comes
+     * earlier puts itself off to that time. Both are cleared when the turn starts.
+     */
+    /** When the AI's turn is due; empty when none is waiting. */
+    aiDueAt: timestamp('ai_due_at', { withTimezone: true }),
+    /** The first message of the series the waiting turn answers. */
+    aiSeriesStartedAt: timestamp('ai_series_started_at', { withTimezone: true }),
+    /** Failed turns in a row: the second hands the conversation to a manager (spec, section 7). */
+    aiFailures: smallint('ai_failures').notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -840,6 +865,11 @@ export const conversations = pgTable(
     check(
       'conversations_attention_at_check',
       sql`(${t.attention} is null) = (${t.attentionAt} is null)`,
+    ),
+    check('conversations_ai_failures_check', sql`${t.aiFailures} >= 0`),
+    check(
+      'conversations_ai_due_at_check',
+      sql`(${t.aiDueAt} is null) = (${t.aiSeriesStartedAt} is null)`,
     ),
   ],
 );
@@ -920,6 +950,12 @@ export const messages = pgTable(
     replyToId: uuid('reply_to_id').references((): AnyPgColumn => messages.id, {
       onDelete: 'set null',
     }),
+    /**
+     * The AI's last reply before the conversation goes to a manager (stage 4: after a lead, or
+     * `handoff_to_human`): queued in the same transaction that switches the mode to `human`, and
+     * still sent in that mode. A manager's reply or «взять» cancels it like any AI reply.
+     */
+    handoffFinal: boolean('handoff_final').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -962,6 +998,7 @@ export const messages = pgTable(
     check('messages_manager_id_check', sql`${t.managerId} is null or ${t.author} = 'manager'`),
     // WAHA's reaction is an emoji, at most 100 characters (waha-events.ts reads it so).
     check('messages_reaction_check', sql`char_length(${t.reaction}) <= 100`),
+    check('messages_handoff_final_check', sql`not ${t.handoffFinal} or ${t.author} = 'ai'`),
   ],
 );
 
@@ -1147,6 +1184,397 @@ export const channelWatch = pgTable(
   ],
 );
 
+/*
+ * The AI (spec, sections 4 «Работа AI», «Продажа», «Управление» and 7; stage 4 plan, part 1): its
+ * prompts, its turns and what each one did, the offers a conversation was shown, and the leads.
+ * The model never sees a supplier's address, token or answer as it came: only what our tools give
+ * it (the owner's decision, stage 4 plan).
+ */
+
+/**
+ * The parts of the system prompt an administrator edits (the «AI» section, part 5): `system.*` go
+ * into every request, in this order; `service.greeting` into the first turn of a conversation;
+ * `service.handoff` is what the customer gets when the AI fails twice; `service.after_lead` tells
+ * the AI what to say once a lead is made. The rules of prices, leads and safety are code, not text
+ * here.
+ */
+export const PROMPT_KEYS = [
+  'system.role',
+  'system.sales',
+  'system.channel.whatsapp',
+  'service.greeting',
+  'service.handoff',
+  'service.after_lead',
+] as const;
+export type PromptKey = (typeof PROMPT_KEYS)[number];
+/** The longest text of one version, in characters. */
+export const PROMPT_CONTENT_MAX = 20_000;
+
+/**
+ * Every version of every prompt. An edit adds a version (the next number) and makes it the active
+ * one; going back makes an earlier one active again. One version of a key is active, and the first
+ * versions come from migration 0023. Rows are never deleted: who wrote what stays.
+ */
+export const prompts = pgTable(
+  'prompts',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    key: text('key', { enum: PROMPT_KEYS }).notNull(),
+    /** From 1, per key. */
+    version: integer('version').notNull(),
+    content: text('content').notNull(),
+    active: boolean('active').notNull().default(false),
+    /** The administrator who wrote it; empty for the first versions (the migration). */
+    createdBy: uuid('created_by').references(() => managers.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('prompts_key_version_key').on(t.key, t.version),
+    // One active version per key; also the read of the active ones (a few rows).
+    uniqueIndex('prompts_key_active_key')
+      .on(t.key)
+      .where(sql`${t.active}`),
+    check('prompts_key_check', sql`${t.key} in ${sqlList(PROMPT_KEYS)}`),
+    check('prompts_version_check', sql`${t.version} >= 1`),
+    check(
+      'prompts_content_check',
+      sql`char_length(${t.content}) between 1 and ${sql.raw(String(PROMPT_CONTENT_MAX))}`,
+    ),
+  ],
+);
+
+/**
+ * `running` — a job holds the turn (its lease); `done` — it ended, with a reply or without one;
+ * `interrupted` — the worker stopped under it (the job runs again); `failed` — it failed.
+ */
+export const AI_TURN_STATUSES = ['running', 'done', 'interrupted', 'failed'] as const;
+export type AiTurnStatus = (typeof AI_TURN_STATUSES)[number];
+
+/**
+ * One turn of the AI in a conversation (spec, section 7): the job `ai.reply` from the silence to the
+ * reply. At most one turn of a conversation runs at a time: its row is `running` (the partial
+ * unique index), and its lease says until when; a job that finds a live lease of another puts
+ * itself off, one that finds a lease run out takes the turn over. A turn may start over when the
+ * customer writes meanwhile: each pass is a row of `ai_runs`.
+ */
+export const aiTurns = pgTable(
+  'ai_turns',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    status: text('status', { enum: AI_TURN_STATUSES }).notNull().default('running'),
+    /** No other job takes this turn before this time; the job renews it while it works. */
+    leaseUntil: timestamp('lease_until', { withTimezone: true }).notNull(),
+    /** Times the turn started over because the customer wrote again (`pace.maxRestarts`). */
+    restarts: smallint('restarts').notNull().default(0),
+    createdAt: createdAt(),
+    /** When it stopped running; empty while it runs. */
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('ai_turns_running_key')
+      .on(t.conversationId)
+      .where(sql`${t.status} = 'running'`),
+    // The turns of a conversation; also what its removal deletes without reading the table.
+    index('ai_turns_conversation_id_idx').on(t.conversationId, t.createdAt),
+    check('ai_turns_status_check', sql`${t.status} in ${sqlList(AI_TURN_STATUSES)}`),
+    check('ai_turns_restarts_check', sql`${t.restarts} >= 0`),
+    check('ai_turns_finished_at_check', sql`(${t.status} = 'running') = (${t.finishedAt} is null)`),
+  ],
+);
+
+/**
+ * `running` — the model is being asked; `replied` — its reply is queued; `superseded` — the
+ * customer wrote meanwhile and the turn started over without this reply; `failed` — the model or
+ * our code failed (`error`); `interrupted` — the worker stopped.
+ */
+export const AI_RUN_STATUSES = [
+  'running',
+  'replied',
+  'superseded',
+  'failed',
+  'interrupted',
+] as const;
+export type AiRunStatus = (typeof AI_RUN_STATUSES)[number];
+
+/**
+ * One pass of a turn: the requests to the model and the tools it called, until one reply (spec,
+ * section 7, step 5). Counts and codes only: no text of the customer or of the model, so a run is
+ * kept for good (the cost by day, the «AI» section); what the tools were given and gave back is in
+ * `tool_calls`, kept 90 days. The cost is in US dollars by the prices of `AI_MODELS` at the time.
+ */
+export const aiRuns = pgTable(
+  'ai_runs',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    turnId: uuid('turn_id')
+      .notNull()
+      .references(() => aiTurns.id, { onDelete: 'cascade' }),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    /**
+     * The customer's latest message the run saw: the one it answers (the trace). Not what tells a
+     * repeated job: an edit after a reply (part 4) starts a turn with the same latest message, so
+     * a repeated job is told by `conversations.ai_due_at` (cleared when a turn is taken) and its
+     * turn's status.
+     */
+    triggerMessageId: uuid('trigger_message_id').references(() => messages.id, {
+      onDelete: 'set null',
+    }),
+    /** The AI's reply it queued; empty until then, or when there is none. */
+    replyMessageId: uuid('reply_message_id').references(() => messages.id, {
+      onDelete: 'set null',
+    }),
+    /** The model's id (`AI_MODELS`), as the request named it. */
+    model: text('model').notNull(),
+    /** The reasoning effort of the requests (`reasoning.effort`). */
+    effort: text('effort').notNull(),
+    /** The version of each prompt the requests were built from. */
+    promptVersions: jsonb('prompt_versions')
+      .$type<Partial<Record<PromptKey, number>>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    status: text('status', { enum: AI_RUN_STATUSES }).notNull().default('running'),
+    /** Requests to the model so far. */
+    steps: smallint('steps').notNull().default(0),
+    /** Tokens of all its requests together: input (the cache's included), then of the cache. */
+    inputTokens: integer('input_tokens').notNull().default(0),
+    cacheReadTokens: integer('cache_read_tokens').notNull().default(0),
+    cacheWriteTokens: integer('cache_write_tokens').notNull().default(0),
+    /** Output, the reasoning's included; then the reasoning alone. */
+    outputTokens: integer('output_tokens').notNull().default(0),
+    reasoningTokens: integer('reasoning_tokens').notNull().default(0),
+    costUsd: numeric('cost_usd', { precision: 12, scale: 8, mode: 'number' }).notNull().default(0),
+    /** From its start to its end; empty while it runs. */
+    durationMs: integer('duration_ms'),
+    /** Why it failed: a code (`model_unavailable`, `incomplete`, …), never a text of the model. */
+    error: text('error'),
+    createdAt: createdAt(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [
+    // The runs of a conversation, newest first.
+    index('ai_runs_conversation_id_created_at_idx').on(t.conversationId, t.createdAt),
+    index('ai_runs_turn_id_idx').on(t.turnId),
+    // The cost by day (the «AI» section) and the daily limit: the runs of a range of time.
+    index('ai_runs_created_at_idx').on(t.createdAt),
+    // The run behind a message: its trace (the reply), or whether it was answered (the trigger);
+    // also what a message's removal clears without reading the table.
+    index('ai_runs_trigger_message_id_idx')
+      .on(t.triggerMessageId)
+      .where(sql`${t.triggerMessageId} is not null`),
+    uniqueIndex('ai_runs_reply_message_id_key')
+      .on(t.replyMessageId)
+      .where(sql`${t.replyMessageId} is not null`),
+    check('ai_runs_status_check', sql`${t.status} in ${sqlList(AI_RUN_STATUSES)}`),
+    check(
+      'ai_runs_tokens_check',
+      sql`${t.steps} >= 0 and ${t.inputTokens} >= 0 and ${t.cacheReadTokens} >= 0 and ${t.cacheWriteTokens} >= 0 and ${t.outputTokens} >= 0 and ${t.reasoningTokens} >= 0`,
+    ),
+    check('ai_runs_cost_usd_check', sql`${t.costUsd} >= 0`),
+    check('ai_runs_duration_ms_check', sql`${t.durationMs} >= 0`),
+    check('ai_runs_error_check', sql`char_length(${t.error}) between 1 and 100`),
+    check('ai_runs_finished_at_check', sql`(${t.status} = 'running') = (${t.finishedAt} is null)`),
+  ],
+);
+
+/** How a call of a tool ended: with its answer, or with an error code. */
+export const TOOL_CALL_STATUSES = ['ok', 'error'] as const;
+export type ToolCallStatus = (typeof TOOL_CALL_STATUSES)[number];
+
+/**
+ * Every call of a tool of a run, with what it was given and what it gave back as the model saw
+ * them. `create_lead` is given the customer's name, so these rows are kept 90 days (the cleanup
+ * job), the run itself for good (the owner's decision, stage 4 plan, question 6).
+ */
+export const toolCalls = pgTable(
+  'tool_calls',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    aiRunId: uuid('ai_run_id')
+      .notNull()
+      .references(() => aiRuns.id, { onDelete: 'cascade' }),
+    /** The request to the model that asked for it, from 1. */
+    step: smallint('step').notNull(),
+    name: text('name').notNull(),
+    input: jsonb('input').$type<Record<string, unknown>>().notNull(),
+    /** Its answer; empty when it failed before it had one. */
+    output: jsonb('output').$type<Record<string, unknown>>(),
+    status: text('status', { enum: TOOL_CALL_STATUSES }).notNull(),
+    /** Why it failed: a code (`supplier_unavailable`, `bad_request: <field>`), no supplier's text. */
+    error: text('error'),
+    durationMs: integer('duration_ms').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // The steps of a run, in order (the trace).
+    index('tool_calls_ai_run_id_idx').on(t.aiRunId, t.step),
+    // The cleanup, oldest first.
+    index('tool_calls_created_at_idx').on(t.createdAt),
+    // The failures, newest first (the «Ошибки» section): few at any time.
+    index('tool_calls_error_created_at_idx')
+      .on(t.createdAt)
+      .where(sql`${t.status} = 'error'`),
+    check('tool_calls_status_check', sql`${t.status} in ${sqlList(TOOL_CALL_STATUSES)}`),
+    check('tool_calls_step_check', sql`${t.step} >= 1`),
+    check('tool_calls_name_check', sql`char_length(${t.name}) between 1 and 64`),
+    check('tool_calls_error_check', sql`char_length(${t.error}) between 1 and 200`),
+    check('tool_calls_duration_ms_check', sql`${t.durationMs} >= 0`),
+  ],
+);
+
+/**
+ * The offers the AI showed a conversation, under short numbers of that conversation (`T1`, `T2`,
+ * … — the model never sees an offer's id). A lead is made only by a number shown to its own
+ * conversation; the search itself may be another's (the cache). Goes with the offer (30 days).
+ */
+export const conversationOffers = pgTable(
+  'conversation_offers',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    /** The number the model sees, from 1, per conversation. */
+    number: integer('number').notNull(),
+    offerId: uuid('offer_id')
+      .notNull()
+      .references(() => offers.id, { onDelete: 'cascade' }),
+    shownAt: timestamp('shown_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('conversation_offers_conversation_id_number_key').on(t.conversationId, t.number),
+    uniqueIndex('conversation_offers_conversation_id_offer_id_key').on(t.conversationId, t.offerId),
+    // What the cleanup of offers removes with them, without reading the table.
+    index('conversation_offers_offer_id_idx').on(t.offerId),
+    check('conversation_offers_number_check', sql`${t.number} >= 1`),
+  ],
+);
+
+/** The way of a lead (spec, section 4 «Продажа»). */
+export const LEAD_STATUSES = ['new', 'in_progress', 'booked', 'paid', 'cancelled'] as const;
+export type LeadStatus = (typeof LEAD_STATUSES)[number];
+/** What the recheck of the price found: `RECHECK_STATUSES` of @amin/contracts (a test checks). */
+export const LEAD_RECHECK_STATUSES = ['same', 'changed', 'unavailable', 'unconfirmed'] as const;
+export type LeadRecheckStatus = (typeof LEAD_RECHECK_STATUSES)[number];
+/** Who made the lead: the AI (`create_lead`), or a manager by hand. */
+export const LEAD_SOURCES = ['ai', 'manager'] as const;
+export type LeadSource = (typeof LEAD_SOURCES)[number];
+
+/**
+ * A lead: a customer chose an offer (spec, section 7 «Заявка»). One per conversation and offer: the
+ * AI asking again gives the same lead. The offer stays as long as the lead does (RESTRICT, and the
+ * cleanup of searches leaves the searches of leads alone). The phone is the channel's, never the
+ * model's.
+ */
+export const leads = pgTable(
+  'leads',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    // No cascade: a conversation and a customer are never deleted while they have leads.
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id),
+    offerId: uuid('offer_id')
+      .notNull()
+      .references(() => offers.id, { onDelete: 'restrict' }),
+    source: text('source', { enum: LEAD_SOURCES }).notNull(),
+    status: text('status', { enum: LEAD_STATUSES }).notNull().default('new'),
+    /** The price of the offer when it was found, in `currency`. */
+    priceAtSearch: numeric('price_at_search', {
+      precision: 12,
+      scale: 2,
+      mode: 'number',
+    }).notNull(),
+    /** The price the recheck found: with `same` and `changed`, empty otherwise. */
+    priceAtRecheck: numeric('price_at_recheck', { precision: 12, scale: 2, mode: 'number' }),
+    recheckStatus: text('recheck_status', { enum: LEAD_RECHECK_STATUSES }).notNull(),
+    currency: text('currency').notNull(),
+    /** As the customer gave it. */
+    customerName: text('customer_name').notNull(),
+    /** Digits of the international number, from the channel; empty when the channel has none. */
+    phone: text('phone'),
+    /** The supplier's number of the booking, once a manager made it. */
+    supplierBookingRef: text('supplier_booking_ref'),
+    /** Our commission on the lead, in `currency`; empty until known. */
+    commissionAmount: numeric('commission_amount', { precision: 12, scale: 2, mode: 'number' }),
+    assignedManagerId: uuid('assigned_manager_id').references(() => managers.id, {
+      onDelete: 'set null',
+    }),
+    note: text('note'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('leads_conversation_id_offer_id_key').on(t.conversationId, t.offerId),
+    // RESTRICT is checked by it when the cleanup removes offers.
+    index('leads_offer_id_idx').on(t.offerId),
+    index('leads_customer_id_idx').on(t.customerId),
+    // The «Заявки» section, newest first: all, or of one status; `id` breaks ties of the paging.
+    index('leads_created_at_idx').on(t.createdAt, t.id),
+    index('leads_status_created_at_idx').on(t.status, t.createdAt, t.id),
+    check('leads_source_check', sql`${t.source} in ${sqlList(LEAD_SOURCES)}`),
+    check('leads_status_check', sql`${t.status} in ${sqlList(LEAD_STATUSES)}`),
+    check(
+      'leads_recheck_status_check',
+      sql`${t.recheckStatus} in ${sqlList(LEAD_RECHECK_STATUSES)}`,
+    ),
+    check(
+      'leads_price_at_recheck_check',
+      sql`(${t.recheckStatus} in ('same', 'changed')) = (${t.priceAtRecheck} is not null)`,
+    ),
+    check(
+      'leads_prices_check',
+      sql`${t.priceAtSearch} >= 0 and ${t.priceAtRecheck} >= 0 and ${t.commissionAmount} >= 0`,
+    ),
+    check('leads_customer_name_check', sql`char_length(${t.customerName}) between 1 and 200`),
+    check('leads_phone_check', sql`${t.phone} ~ ${PHONE_NUMBER_SQL}`),
+  ],
+);
+
+/** Every change of a lead's status, and every comment on it (spec, section 4 «Продажа»). */
+export const leadEvents = pgTable(
+  'lead_events',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    leadId: uuid('lead_id')
+      .notNull()
+      .references(() => leads.id, { onDelete: 'cascade' }),
+    /** The manager; empty for the AI and the system. */
+    managerId: uuid('manager_id').references(() => managers.id, { onDelete: 'set null' }),
+    /** Empty for the lead's creation. */
+    fromStatus: text('from_status', { enum: LEAD_STATUSES }),
+    toStatus: text('to_status', { enum: LEAD_STATUSES }).notNull(),
+    comment: text('comment'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('lead_events_lead_id_idx').on(t.leadId, t.createdAt),
+    check('lead_events_from_status_check', sql`${t.fromStatus} in ${sqlList(LEAD_STATUSES)}`),
+    check('lead_events_to_status_check', sql`${t.toStatus} in ${sqlList(LEAD_STATUSES)}`),
+  ],
+);
+
 export type Manager = typeof managers.$inferSelect;
 export type NewManager = typeof managers.$inferInsert;
 export type ManagerSession = typeof managerSessions.$inferSelect;
@@ -1174,3 +1602,13 @@ export type Attachment = typeof attachments.$inferSelect;
 export type ChannelEvent = typeof channelEvents.$inferSelect;
 export type WhatsappContact = typeof whatsappContacts.$inferSelect;
 export type ChannelWatchRow = typeof channelWatch.$inferSelect;
+export type PromptRow = typeof prompts.$inferSelect;
+export type AiTurn = typeof aiTurns.$inferSelect;
+export type AiRun = typeof aiRuns.$inferSelect;
+export type NewAiRun = typeof aiRuns.$inferInsert;
+export type ToolCall = typeof toolCalls.$inferSelect;
+export type NewToolCall = typeof toolCalls.$inferInsert;
+export type ConversationOffer = typeof conversationOffers.$inferSelect;
+export type Lead = typeof leads.$inferSelect;
+export type NewLead = typeof leads.$inferInsert;
+export type LeadEvent = typeof leadEvents.$inferSelect;

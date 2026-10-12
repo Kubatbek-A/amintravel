@@ -1,0 +1,149 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { and, desc, eq, max, sql } from 'drizzle-orm';
+import type pg from 'pg';
+import { type Db, type Tx, withTransaction } from '../db/client.js';
+import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
+import { PROMPT_CONTENT_MAX, type PromptKey, type PromptRow, prompts } from '../db/schema.js';
+
+/**
+ * How long a process reuses the active prompts it read (like the settings: up to 30 seconds). An
+ * edit in the «AI» section (web) reaches the worker's next turn within this time; the process that
+ * made it forgets what it read at once.
+ */
+export const PROMPTS_CACHE_MS = 30_000;
+
+/** The active version of one prompt: what a turn builds its request from. */
+export interface ActivePrompt {
+  version: number;
+  content: string;
+}
+
+/** The active version of every prompt that has one, by key. */
+export type ActivePrompts = ReadonlyMap<PromptKey, ActivePrompt>;
+
+/** A version too long or empty: the edit is refused before anything is written. */
+export class PromptContentError extends Error {
+  override readonly name = 'PromptContentError';
+}
+
+/**
+ * The versions of the prompts (`prompts`). Reading: the active version of every key, one query,
+ * kept PROMPTS_CACHE_MS. Writing: an edit adds the next version of its key and makes it the active
+ * one; going back makes an earlier version active. Each write is one short transaction under a
+ * transaction-level advisory lock of its key, so two edits of a key at once get versions one after
+ * the other and exactly one active version (the partial unique index `prompts_key_active_key`
+ * would refuse a second one anyway). Who may write (administrators, under their access lock) is
+ * the caller's business (the «AI» section, part 5).
+ */
+@Injectable()
+export class PromptsStore {
+  #cached: ActivePrompts | undefined;
+  /** When #cached was read (performance.now()). */
+  #readAt = 0;
+  /** Bumped by every write of this process: a read that started before it is not kept. */
+  #generation = 0;
+
+  constructor(
+    @InjectDb() private readonly db: Db,
+    @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
+  ) {}
+
+  /** The active version of every prompt; from the cache when it is fresh. */
+  async active(): Promise<ActivePrompts> {
+    if (this.#cached !== undefined && performance.now() - this.#readAt < PROMPTS_CACHE_MS) {
+      return this.#cached;
+    }
+    const generation = this.#generation;
+    const startedAt = performance.now();
+    const rows = await this.db
+      .select({ key: prompts.key, version: prompts.version, content: prompts.content })
+      .from(prompts)
+      .where(eq(prompts.active, true));
+    const read: ActivePrompts = new Map(
+      rows.map((row) => [row.key, { version: row.version, content: row.content }]),
+    );
+    if (generation === this.#generation) {
+      this.#cached = read;
+      this.#readAt = startedAt;
+    }
+    return read;
+  }
+
+  /** Every version of a key, newest first. */
+  async versions(key: PromptKey): Promise<PromptRow[]> {
+    return this.db
+      .select()
+      .from(prompts)
+      .where(eq(prompts.key, key))
+      .orderBy(desc(prompts.version));
+  }
+
+  /**
+   * Adds the next version of `key` with `content` and makes it the active one. `createdBy` — the
+   * administrator who wrote it. Throws PromptContentError for a text that is empty (only spaces)
+   * or longer than PROMPT_CONTENT_MAX.
+   */
+  async addVersion(key: PromptKey, content: string, createdBy: string | null): Promise<PromptRow> {
+    if (content.trim() === '' || content.length > PROMPT_CONTENT_MAX) {
+      throw new PromptContentError(
+        `A prompt is 1 to ${PROMPT_CONTENT_MAX} characters, not only spaces`,
+      );
+    }
+    const row = await withTransaction(this.pool, async (tx) => {
+      await lockKey(tx, key);
+      const [last] = await tx
+        .select({ version: max(prompts.version) })
+        .from(prompts)
+        .where(eq(prompts.key, key));
+      await tx
+        .update(prompts)
+        .set({ active: false })
+        .where(and(eq(prompts.key, key), eq(prompts.active, true)));
+      const [added] = await tx
+        .insert(prompts)
+        .values({ key, version: (last?.version ?? 0) + 1, content, active: true, createdBy })
+        .returning();
+      return added!;
+    });
+    this.invalidate();
+    return row;
+  }
+
+  /**
+   * Makes `version` of `key` the active one (going back to an earlier text). Returns it, or
+   * undefined when the key has no such version (nothing changes then).
+   */
+  async activate(key: PromptKey, version: number): Promise<PromptRow | undefined> {
+    const row = await withTransaction(this.pool, async (tx) => {
+      await lockKey(tx, key);
+      const [wanted] = await tx
+        .select({ id: prompts.id })
+        .from(prompts)
+        .where(and(eq(prompts.key, key), eq(prompts.version, version)));
+      if (wanted === undefined) return undefined;
+      await tx
+        .update(prompts)
+        .set({ active: false })
+        .where(and(eq(prompts.key, key), eq(prompts.active, true)));
+      const [activated] = await tx
+        .update(prompts)
+        .set({ active: true })
+        .where(eq(prompts.id, wanted.id))
+        .returning();
+      return activated;
+    });
+    this.invalidate();
+    return row;
+  }
+
+  /** Forgets what was read: the next `active` reads again. */
+  invalidate(): void {
+    this.#generation += 1;
+    this.#cached = undefined;
+  }
+}
+
+/** Serializes the writes of one key until the end of the transaction. */
+async function lockKey(tx: Tx, key: PromptKey): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('amin.prompts'), hashtext(${key}))`);
+}

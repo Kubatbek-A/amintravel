@@ -58,23 +58,29 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 22 });
+    expect(result).toEqual({ applied: 24 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
     );
     expect(tables.map((row) => row.tablename)).toEqual([
+      'ai_runs',
+      'ai_turns',
       'attachments',
       'channel_events',
       'channel_watch',
+      'conversation_offers',
       'conversations',
       'customer_identities',
       'customers',
+      'lead_events',
+      'leads',
       'login_attempts',
       'manager_sessions',
       'managers',
       'messages',
       'offers',
+      'prompts',
       'searches',
       'settings',
       'settings_history',
@@ -86,6 +92,7 @@ describe('runMigrations', () => {
       'supplier_resorts',
       'supplier_routes',
       'suppliers',
+      'tool_calls',
       'whatsapp_contacts',
       'whatsapp_session',
     ]);
@@ -97,6 +104,7 @@ describe('runMigrations', () => {
       'attachments_set_updated_at',
       'conversations_set_updated_at',
       'customers_set_updated_at',
+      'leads_set_updated_at',
       'managers_set_updated_at',
       'messages_set_updated_at',
       'settings_set_updated_at',
@@ -124,7 +132,20 @@ describe('runMigrations', () => {
       'SELECT code FROM suppliers ORDER BY env_index',
     );
     expect(seeded.map((row) => row.code)).toEqual(['kompas', 'crystalbay']);
-    expect(await appliedRows(url)).toEqual([{ count: '22' }]);
+    // The first version of every prompt, active (stage 4, part 1).
+    const prompts = await query<{ key: string; version: number; active: boolean }>(
+      url,
+      'SELECT key, version, active FROM prompts ORDER BY key',
+    );
+    expect(prompts).toEqual([
+      { key: 'service.after_lead', version: 1, active: true },
+      { key: 'service.greeting', version: 1, active: true },
+      { key: 'service.handoff', version: 1, active: true },
+      { key: 'system.channel.whatsapp', version: 1, active: true },
+      { key: 'system.role', version: 1, active: true },
+      { key: 'system.sales', version: 1, active: true },
+    ]);
+    expect(await appliedRows(url)).toEqual([{ count: '24' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -168,6 +189,10 @@ describe('runMigrations', () => {
     // CREATE TRIGGER needs: the run stops there, before the later migrations.
     await query(url, `DELETE FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE} WHERE id >= 2`);
     await query(url, 'DROP TRIGGER managers_set_updated_at ON managers');
+    await query(
+      url,
+      'DROP TABLE prompts, tool_calls, ai_runs, ai_turns, conversation_offers, lead_events, leads',
+    );
     await query(url, 'DROP TABLE login_attempts');
     await query(url, 'DROP TABLE settings, settings_history');
     await query(url, 'DROP TABLE offers, searches');
@@ -265,7 +290,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '22' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '24' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -296,7 +321,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 22 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '22' }]);
+    expect(results).toEqual([{ applied: 24 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '24' }]);
   });
 });

@@ -103,6 +103,9 @@ services:
     environment:
       <<: [*app-env, *supplier-env, *channel-env]
       WORKER_HEARTBEAT_FILE: /tmp/amin-worker-alive
+      # The key of the OpenAI API (stage 4): the worker alone asks the model, web never gets the key.
+      # Missing from .env, it arrives empty: the worker starts and the AI does not answer.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     volumes:
       - media:/var/lib/amin/media
     healthcheck:
