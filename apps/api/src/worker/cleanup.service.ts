@@ -3,6 +3,7 @@ import { eq, lt, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { LOGIN_WINDOW_MS } from '../auth/login-attempts.service.js';
 import { SESSION_ABSOLUTE_MS } from '../auth/sessions.service.js';
+import { removeOldToolCalls } from '../ai/tool-call-retention.js';
 import { removeOldChannelEvents } from '../conversations/channel-event-retention.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
@@ -21,6 +22,8 @@ export interface CleanupResult {
   supplierErrors: number;
   /** Events of the channels received more than 30 days ago removed. */
   channelEvents: number;
+  /** Calls of the AI's tools made more than 90 days ago removed. */
+  toolCalls: number;
   /** Files of messages left half-written more than a day ago removed. */
   partialFiles: number;
 }
@@ -35,9 +38,10 @@ export const PARTIAL_FILE_MAX_AGE_MS = 24 * 60 * 60_000;
  * every 15 minutes is cheap, so no index is added for these predicates. Then the searches older
  * than 30 days with their offers, in bounded batches (`removeOldSearches`), the failed requests to
  * suppliers older than 30 days (`removeOldSupplierErrors`), the events of the channels received
- * more than 30 days ago (`removeOldChannelEvents`), and the files of messages a killed worker left
- * half-written more than a day ago (FileStorage.sweep; none without a storage; in the first quarter
- * of every hour only).
+ * more than 30 days ago (`removeOldChannelEvents`), the calls of the AI's tools made more than 90
+ * days ago (`removeOldToolCalls`: their input has the customer's name), and the files of messages a
+ * killed worker left half-written more than a day ago (FileStorage.sweep; none without a storage;
+ * in the first quarter of every hour only).
  */
 @Injectable()
 export class CleanupService {
@@ -69,6 +73,7 @@ export class CleanupService {
     const removedSearches = await removeOldSearches(this.db, now);
     const removedSupplierErrors = await removeOldSupplierErrors(this.db, now);
     const removedChannelEvents = await removeOldChannelEvents(this.db, now);
+    const removedToolCalls = await removeOldToolCalls(this.db, now);
     // Once an hour is enough for files a day old: the tree is not walked every 15 minutes.
     const partialFiles =
       now.getUTCMinutes() < 15
@@ -81,6 +86,7 @@ export class CleanupService {
       ...removedSearches,
       supplierErrors: removedSupplierErrors,
       channelEvents: removedChannelEvents,
+      toolCalls: removedToolCalls,
       partialFiles,
     };
     this.logger.info(result, 'cleanup done');

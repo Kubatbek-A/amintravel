@@ -1,6 +1,6 @@
-import { asc, inArray, lt } from 'drizzle-orm';
+import { and, asc, eq, inArray, lt, notExists } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { offers, searches } from '../db/schema.js';
+import { leads, offers, searches } from '../db/schema.js';
 
 /** Searches and their offers are kept this long (stage 2 plan, section 3). */
 export const SEARCH_RETENTION_DAYS = 30;
@@ -30,13 +30,15 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * Removes the searches older than SEARCH_RETENTION_DAYS with their offers, oldest first, in bounded
  * batches. The offers go first, by their search (the index `offers_search_id_rank_key`), then the
- * searches: a run cut short leaves no offer without its search.
+ * searches: a run cut short leaves no offer without its search. The numbers the AI gave the offers
+ * (`conversation_offers`) go with them.
  *
- * Stage 4 (leads): an offer a lead refers to must stay, and its search with it. Then the batch is
- * picked among the searches none of whose offers a lead refers to (`AND NOT EXISTS (SELECT 1 FROM
- * leads JOIN offers ON offers.id = leads.offer_id WHERE offers.search_id = searches.id)`), and the
- * foreign key `leads.offer_id` is `ON DELETE RESTRICT`, so a mistake here fails instead of removing
- * what a lead shows.
+ * An offer a lead refers to stays, and its search with it: the batch is picked among the searches
+ * none of whose offers a lead refers to (the offers of a search by `offers_search_id_rank_key`,
+ * their leads by `leads_offer_id_idx`). The foreign key `leads.offer_id` is `ON DELETE RESTRICT`,
+ * so a mistake here fails instead of removing what a lead shows. A search kept for its lead is
+ * passed over by every later run: there are few leads, and the batch reads past them by
+ * `searches_created_at_idx`.
  */
 export async function removeOldSearches(
   db: Db,
@@ -49,10 +51,15 @@ export async function removeOldSearches(
   const before = new Date(now.getTime() - SEARCH_RETENTION_DAYS * DAY_MS);
   const result: SearchRetentionResult = { searches: 0, offers: 0 };
   for (let batch = 0; batch < limits.maxBatches; batch += 1) {
+    const ofLeads = db
+      .select({ id: leads.id })
+      .from(leads)
+      .innerJoin(offers, eq(offers.id, leads.offerId))
+      .where(eq(offers.searchId, searches.id));
     const old = await db
       .select({ id: searches.id })
       .from(searches)
-      .where(lt(searches.createdAt, before))
+      .where(and(lt(searches.createdAt, before), notExists(ofLeads)))
       .orderBy(asc(searches.createdAt))
       .limit(limits.batch);
     if (old.length === 0) break;
