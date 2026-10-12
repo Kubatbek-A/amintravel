@@ -8,7 +8,7 @@ import type {
 } from 'openai/resources/responses/responses';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { formatMoney } from '../src/ai/ai-format.js';
-import { usageOf } from '../src/ai/ai-run-log.js';
+import { AiRunLog, usageOf } from '../src/ai/ai-run-log.js';
 import { AiTurnModule } from '../src/ai/ai-turn.module.js';
 import { AiTurn, AiTurnError } from '../src/ai/ai-turn.js';
 import { ModelError, type ModelRequest } from '../src/ai/model-client.js';
@@ -105,22 +105,25 @@ describe("the AI's turn", () => {
       .values({ customerId: customer!.id, channel: 'whatsapp', mode: 'ai' })
       .returning();
     const start = Date.now() - 60_000;
-    const rows = await db
-      .insert(messages)
-      .values(
-        texts.map((text, index) => ({
-          conversationId: conversation!.id,
-          channel: 'whatsapp' as const,
-          direction: 'in' as const,
-          author: 'customer' as const,
-          type: 'text' as const,
-          text,
-          status: 'received' as const,
-          externalId: `test-ai-turn-${randomUUID()}`,
-          occurredAt: new Date(start + index * 1_000),
-        })),
-      )
-      .returning({ id: messages.id });
+    const rows =
+      texts.length === 0
+        ? []
+        : await db
+            .insert(messages)
+            .values(
+              texts.map((text, index) => ({
+                conversationId: conversation!.id,
+                channel: 'whatsapp' as const,
+                direction: 'in' as const,
+                author: 'customer' as const,
+                type: 'text' as const,
+                text,
+                status: 'received' as const,
+                externalId: `test-ai-turn-${randomUUID()}`,
+                occurredAt: new Date(start + index * 1_000),
+              })),
+            )
+            .returning({ id: messages.id });
     const [row] = await db
       .insert(aiTurns)
       .values({ conversationId: conversation!.id, leaseUntil: new Date(Date.now() + 60_000) })
@@ -129,7 +132,7 @@ describe("the AI's turn", () => {
       conversationId: conversation!.id,
       customerId: customer!.id,
       turnId: row!.id,
-      lastMessageId: rows.at(-1)!.id,
+      lastMessageId: rows.at(-1)?.id as string,
     };
   };
   const runOf = async (id: string) => (await db.select().from(aiRuns).where(eq(aiRuns.id, id)))[0]!;
@@ -401,6 +404,30 @@ describe("the AI's turn", () => {
       error: 'internal',
       finishedAt: expect.any(Date) as Date,
     });
+  });
+
+  it('fails the pass without a customer message, and as internal when even that record fails', async () => {
+    const none = await conversationWith([]);
+
+    const plain = await failureOf(turn.run(none.conversationId, { turnId: none.turnId }));
+
+    expect(plain).toMatchObject({ code: 'no_customer_message', status: 'failed' });
+    expect(await runOf(plain.runId!)).toMatchObject({
+      status: 'failed',
+      error: 'no_customer_message',
+    });
+    expect(model.requests).toHaveLength(0);
+
+    const again = await conversationWith([]);
+    const fail = vi
+      .spyOn(moduleRef.get(AiRunLog), 'fail')
+      .mockRejectedValueOnce(new Error('the database is gone'));
+
+    const broken = await failureOf(turn.run(again.conversationId, { turnId: again.turnId }));
+    fail.mockRestore();
+
+    expect(broken).toMatchObject({ code: 'internal', status: 'failed' });
+    expect(await runOf(broken.runId!)).toMatchObject({ status: 'failed', error: 'internal' });
   });
 
   it('sends the model no variable of the environment, no id, no phone and no answer of a supplier', async () => {

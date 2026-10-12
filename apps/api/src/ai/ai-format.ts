@@ -47,16 +47,22 @@ export interface OfferView {
   };
 }
 
+/** A supplier's text on one line, at most `max` characters: what the model reads of a supplier. */
+export function plain(text: string, max = 100): string {
+  const line = text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  return line.length > max ? `${line.slice(0, max)}…` : line;
+}
+
 /** What of an offer the model reads, under its number `number`. */
 export function offerView(offer: OfferSummary, number: number): OfferView {
   return {
     offer: offerLabel(number),
-    hotel: offer.hotel,
+    hotel: plain(offer.hotel),
     stars: offer.stars,
-    category: offer.category,
-    resort: offer.resort,
-    room: offer.room,
-    meal: offer.meal,
+    category: offer.category === null ? null : plain(offer.category, 40),
+    resort: plain(offer.resort),
+    room: plain(offer.room),
+    meal: plain(offer.meal, 40),
     check_in: offer.checkIn,
     nights: offer.nights,
     adults: offer.adults,
@@ -69,12 +75,6 @@ export function offerView(offer: OfferSummary, number: number): OfferView {
       flight_back: offer.flightBack,
     },
   };
-}
-
-/** A supplier's text on one line, at most `max` characters: it goes into the turn's message. */
-function plain(text: string, max = 100): string {
-  const line = text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
-  return line.length > max ? `${line.slice(0, max)}…` : line;
 }
 
 /** One line of an offer for the turn's message: `T3 — Kompas Four 4*, Кемер, вылет …, 700 USD`. */

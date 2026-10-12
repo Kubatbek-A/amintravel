@@ -150,11 +150,11 @@ export class AiTurn {
       );
       throw error;
     };
-    if (context.triggerMessageId === null) {
-      return fail(new AiTurnError('no_customer_message', 'failed', runId));
-    }
 
     try {
+      if (context.triggerMessageId === null) {
+        return await fail(new AiTurnError('no_customer_message', 'failed', runId));
+      }
       const input: ResponseInputItem[] = [...context.input];
       for (let step = 1; step <= maxSteps; step += 1) {
         const last = step === maxSteps;
@@ -166,25 +166,26 @@ export class AiTurn {
           );
         } catch (error) {
           if (!(error instanceof ModelError)) throw error;
-          return fail(fromModelError(error, runId));
+          return await fail(fromModelError(error, runId));
         }
         await this.runs.addResponse(runId, model, response.usage);
 
         if (response.status === 'incomplete') {
           const reason = response.incomplete_details?.reason ?? 'unknown';
-          return fail(new AiTurnError(`incomplete:${reason}`, 'failed', runId));
+          return await fail(new AiTurnError(`incomplete:${reason}`, 'failed', runId));
         }
         if (response.status !== undefined && response.status !== 'completed') {
-          return fail(new AiTurnError(`model_status:${response.status}`, 'failed', runId));
+          return await fail(new AiTurnError(`model_status:${response.status}`, 'failed', runId));
         }
-        if (refused(response)) return fail(new AiTurnError('refusal', 'failed', runId));
+        if (refused(response)) return await fail(new AiTurnError('refusal', 'failed', runId));
 
         const calls = response.output.filter(
           (item): item is ResponseFunctionToolCall => item.type === 'function_call',
         );
         if (calls.length === 0) {
           const text = replyText(response);
-          if (text === undefined) return fail(new AiTurnError('empty_reply', 'failed', runId));
+          if (text === undefined)
+            return await fail(new AiTurnError('empty_reply', 'failed', runId));
           const durationMs = performance.now() - started;
           await this.runs.replied(runId, durationMs);
           this.logger.info(
@@ -199,7 +200,7 @@ export class AiTurn {
             steps: step,
           };
         }
-        if (last) return fail(new AiTurnError('step_limit', 'failed', runId));
+        if (last) return await fail(new AiTurnError('step_limit', 'failed', runId));
 
         // Reasoning, message and call items go back as they came: the next request continues them.
         input.push(...(response.output as unknown as ResponseInputItem[]));
@@ -222,7 +223,7 @@ export class AiTurn {
               { runId, conversationId, tool: call.name.slice(0, 64), err: error },
               'AI tool failed on our side',
             );
-            return fail(new AiTurnError('tool_failed', 'failed', runId));
+            return await fail(new AiTurnError('tool_failed', 'failed', runId));
           }
           await this.runs.addToolCall({
             aiRunId: runId,
@@ -241,7 +242,7 @@ export class AiTurn {
         }
       }
       // maxSteps is at least 1, and the last step returns or fails above.
-      return fail(new AiTurnError('step_limit', 'failed', runId));
+      return await fail(new AiTurnError('step_limit', 'failed', runId));
     } catch (error) {
       // A failure of the turn the loop ended itself is recorded already.
       if (error instanceof AiTurnError) throw error;
