@@ -55,6 +55,9 @@ interface Connection {
   alive: boolean;
 }
 
+/** A session as one heartbeat read it; `unknown` — it could not be read (the database is away). */
+type SessionReading = { active: Awaited<ReturnType<SessionsService['findActive']>> } | 'unknown';
+
 /**
  * The WebSocket of the admin panel (spec, section 9 «WebSocket»; stage 3, part 6) at REALTIME_PATH
  * of the web role's own HTTP server: the changes the database announces (ChangeListener), passed
@@ -62,9 +65,10 @@ interface Connection {
  * site (`Origin`, as SameOriginGuard checks it) with the cookie of an active session whose manager
  * need not change the password first; at most MAX_CONNECTIONS_PER_MANAGER per manager. Every
  * HEARTBEAT_MS each connection is pinged (one that did not answer the last ping is dropped) and its
- * session is read again: a session signed out, expired or switched off closes it (4401), and a role
- * changed since applies to what it receives. Nothing a client sends is read: a message closes the
- * connection. Events carry ids only; a panel reads the rows through the API.
+ * session is read again, once for all the tabs of one session: a session signed out, expired or
+ * switched off closes it (4401), and a role changed since applies to what it receives. Nothing a
+ * client sends is read: a message closes the connection. Events carry ids only; a panel reads the
+ * rows through the API.
  */
 @Injectable()
 export class RealtimeServer implements OnApplicationBootstrap, BeforeApplicationShutdown {
@@ -117,9 +121,26 @@ export class RealtimeServer implements OnApplicationBootstrap, BeforeApplication
 
   /**
    * The heartbeat: drops a connection that did not answer the last ping, pings the others, and
-   * reads every session again. Called every HEARTBEAT_MS; a test calls it at once.
+   * reads every session again — once for all the tabs of one session (a manager may have ten).
+   * Called every HEARTBEAT_MS; a test calls it at once.
    */
   async check(): Promise<void> {
+    const readings = new Map<string, Promise<SessionReading>>();
+    const readingOf = (token: string): Promise<SessionReading> => {
+      let reading = readings.get(token);
+      if (reading === undefined) {
+        reading = this.sessions.findActive(token).then(
+          (active): SessionReading => ({ active }),
+          (error: unknown): SessionReading => {
+            // The database is away: the connections stay until the next check can tell.
+            this.logger.warn({ err: error }, 'realtime session not checked');
+            return 'unknown';
+          },
+        );
+        readings.set(token, reading);
+      }
+      return reading;
+    };
     await Promise.all(
       [...this.#connections].map(async ([socket, connection]) => {
         if (!connection.alive) {
@@ -128,14 +149,9 @@ export class RealtimeServer implements OnApplicationBootstrap, BeforeApplication
         }
         connection.alive = false;
         socket.ping();
-        let active: Awaited<ReturnType<SessionsService['findActive']>>;
-        try {
-          active = await this.sessions.findActive(connection.token);
-        } catch (error) {
-          // The database is away: the connection stays until the next check can tell.
-          this.logger.warn({ err: error }, 'realtime session not checked');
-          return;
-        }
+        const reading = await readingOf(connection.token);
+        if (reading === 'unknown') return;
+        const { active } = reading;
         if (active === undefined) {
           socket.close(RealtimeCloseCode.sessionEnded, 'session ended');
         } else if (active.manager.mustChangePassword) {
