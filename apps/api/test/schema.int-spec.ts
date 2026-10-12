@@ -29,11 +29,15 @@ describe('schema constraints', () => {
   });
 
   beforeEach(async () => {
-    // Every table that refers to managers goes too: TRUNCATE refuses to leave a reference dangling.
-    // The conversations go with their messages and attachments; customers stay, unreferenced.
+    // TRUNCATE refuses to leave a reference dangling, so every table that refers to the truncated
+    // ones goes too: the conversations go with their messages, attachments, the AI's turns and
+    // runs, the offers they were shown and the leads. Customers stay, unreferenced. The managers
+    // are deleted, not truncated: the prompts refer to them (`set null`), and their first versions
+    // (migration 0023) are shared by every file of the run.
     await pool.query(
-      'TRUNCATE TABLE manager_sessions, settings, settings_history, offers, searches, attachments, messages, conversations, managers',
+      'TRUNCATE TABLE manager_sessions, settings, settings_history, lead_events, leads, conversation_offers, tool_calls, ai_runs, ai_turns, offers, searches, attachments, messages, conversations',
     );
+    await pool.query('DELETE FROM managers');
   });
 
   afterAll(async () => {
@@ -131,6 +135,15 @@ describe('schema constraints', () => {
     );
 
     expect(indexes.rows.map((row) => row.indexname)).toEqual([
+      'ai_runs_conversation_id_created_at_idx',
+      'ai_runs_created_at_idx',
+      'ai_runs_pkey',
+      'ai_runs_reply_message_id_key',
+      'ai_runs_trigger_message_id_idx',
+      'ai_runs_turn_id_idx',
+      'ai_turns_conversation_id_idx',
+      'ai_turns_pkey',
+      'ai_turns_running_key',
       'attachments_message_id_position_key',
       'attachments_pkey',
       'channel_events_channel_source_id_key',
@@ -138,6 +151,10 @@ describe('schema constraints', () => {
       'channel_events_pkey',
       'channel_events_received_at_idx',
       'channel_watch_pkey',
+      'conversation_offers_conversation_id_number_key',
+      'conversation_offers_conversation_id_offer_id_key',
+      'conversation_offers_offer_id_idx',
+      'conversation_offers_pkey',
       'conversations_assigned_manager_id_idx',
       'conversations_attention_idx',
       'conversations_customer_id_channel_key',
@@ -149,6 +166,14 @@ describe('schema constraints', () => {
       'customer_identities_pkey',
       'customers_phone_idx',
       'customers_pkey',
+      'lead_events_lead_id_idx',
+      'lead_events_pkey',
+      'leads_conversation_id_offer_id_key',
+      'leads_created_at_idx',
+      'leads_customer_id_idx',
+      'leads_offer_id_idx',
+      'leads_pkey',
+      'leads_status_created_at_idx',
       'login_attempts_email_created_at_idx',
       'login_attempts_ip_created_at_idx',
       'login_attempts_pkey',
@@ -167,6 +192,10 @@ describe('schema constraints', () => {
       'messages_reply_to_id_idx',
       'offers_pkey',
       'offers_search_id_rank_key',
+      'prompts_key_active_key',
+      'prompts_key_version_key',
+      'prompts_pkey',
+      'searches_conversation_id_idx',
       'searches_created_at_idx',
       'searches_pkey',
       'searches_query_hash_created_at_idx',
@@ -195,6 +224,10 @@ describe('schema constraints', () => {
       'suppliers_code_key',
       'suppliers_env_index_key',
       'suppliers_pkey',
+      'tool_calls_ai_run_id_idx',
+      'tool_calls_created_at_idx',
+      'tool_calls_error_created_at_idx',
+      'tool_calls_pkey',
       'whatsapp_contacts_lid_key',
       'whatsapp_contacts_pkey',
       'whatsapp_session_pkey',

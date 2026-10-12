@@ -155,6 +155,20 @@
       "when": 1791827316189,
       "tag": "0021_channel_event_chats",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1791839180865,
+      "tag": "0022_ai_data",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1791839185462,
+      "tag": "0023_ai_seed",
+      "breakpoints": true
     }
   ]
 }
