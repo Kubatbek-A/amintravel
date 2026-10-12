@@ -1,0 +1,293 @@
+import { type AiEffort, type AiModel, aiModel, DEFAULT_AI_MODEL, effortFor } from '@amin/contracts';
+import { Inject, Injectable } from '@nestjs/common';
+import { InjectPinoLogger } from 'nestjs-pino';
+import type {
+  ResponseFunctionToolCall,
+  ResponseInputItem,
+  ResponseOutputMessage,
+} from 'openai/resources/responses/responses';
+import { SettingsService } from '../settings/settings.service.js';
+import { type AiContext, AiContextBuilder, type CustomerLanguage } from './ai-context.js';
+import { AiRunLog } from './ai-run-log.js';
+import { AiTools, type ToolCallResult } from './ai-tools.js';
+import {
+  MODEL_CLIENT,
+  type ModelClient,
+  ModelError,
+  type ModelRequest,
+  type ModelResponse,
+} from './model-client.js';
+
+/** The most a response may write, reasoning included (stage 4 plan, section 3). */
+export const AI_MAX_OUTPUT_TOKENS = 2_000;
+/** One key for every request: the prefix of all of them is the same (stage 4 plan, section 8). */
+export const AI_PROMPT_CACHE_KEY = 'amin-ai';
+/** WhatsApp wants short answers. Fixed: a change resets the cache of the prompt. */
+export const AI_TEXT_VERBOSITY = 'low';
+
+/** Where AiTurn writes its lines (ids, counts and codes only). PinoLogger fits it. */
+export interface AiTurnLogger {
+  info(fields: Record<string, unknown>, message: string): void;
+  warn(fields: Record<string, unknown>, message: string): void;
+}
+
+/** What a pass of a turn needs from its job. */
+export interface AiTurnOptions {
+  /** The turn (`ai_turns`) the pass belongs to: the job's (part 4). */
+  turnId: string;
+  /** Aborted when the worker stops: the pass ends `interrupted`. */
+  signal?: AbortSignal;
+}
+
+/** The reply of a pass: queued by the job, with the pass finished in the same transaction. */
+export interface AiTurnReply {
+  runId: string;
+  text: string;
+  /** The customer's latest message the reply answers. */
+  triggerMessageId: string | null;
+  language: CustomerLanguage | null;
+  /** Requests to the model it took. */
+  steps: number;
+}
+
+/**
+ * Why a pass gave no reply. `failed` — a failure of the turn (the job tries once more, the second
+ * one in a row goes to a manager); `interrupted` — not the turn's fault: the worker stops
+ * (`cancelled`) or OpenAI asks to wait (`model_rate_limited`, `retryAfterMs`). `runId` — the
+ * pass's record, when it was started.
+ */
+export class AiTurnError extends Error {
+  override readonly name = 'AiTurnError';
+
+  constructor(
+    readonly code: string,
+    readonly status: 'failed' | 'interrupted',
+    readonly runId: string | undefined,
+    readonly retryAfterMs?: number,
+  ) {
+    super(`the AI's turn gave no reply: ${code}`);
+  }
+}
+
+/** The text of the reply in a response; undefined when it has none. */
+function replyText(response: ModelResponse): string | undefined {
+  const messages = response.output.filter(
+    (item): item is ResponseOutputMessage => item.type === 'message',
+  );
+  // The final answer only: the model's commentary is not for the customer.
+  const final = messages.some((item) => item.phase === 'final_answer')
+    ? messages.filter((item) => item.phase === 'final_answer')
+    : messages.filter((item) => item.phase !== 'commentary');
+  const parts: string[] = [];
+  for (const item of final) {
+    for (const content of item.content)
+      if (content.type === 'output_text') parts.push(content.text);
+  }
+  const text = parts.join('\n').trim();
+  return text === '' ? undefined : text;
+}
+
+const refused = (response: ModelResponse): boolean =>
+  response.output.some(
+    (item) => item.type === 'message' && item.content.some((content) => content.type === 'refusal'),
+  );
+
+/**
+ * One pass of the AI's turn in a conversation (spec, section 7): the context, then the loop «model
+ * → tool → model» of at most `ai.maxToolSteps` requests, then one text for the customer. It sends
+ * nothing and queues nothing: the job `ai.reply` (part 4) does, and finishes the pass with it.
+ *
+ * Every request is the same but for its end (the cache of the prompt): the model, the effort, the
+ * tools, the instructions, `parallel_tool_calls`, `text`, `store: false` and the key of the cache
+ * never change; the input only grows. Within the pass, what a response gave — its reasoning items
+ * (encrypted: `store: false` keeps nothing at OpenAI), its call — goes back into the next request
+ * as it came, then the tool's output. The last request allowed may call no tool (`tool_choice:
+ * "none"`, the tools themselves unchanged). A response `incomplete`, `failed`, refused or without
+ * text fails the pass; so does a failure of the model's API (ModelError), of our tools (`tool_failed`) or of our own code (`internal`). The pass
+ * is recorded as it goes (AiRunLog): every response's tokens and cost, every call of a tool.
+ */
+@Injectable()
+export class AiTurn {
+  constructor(
+    @Inject(MODEL_CLIENT) private readonly model: ModelClient,
+    private readonly context: AiContextBuilder,
+    private readonly tools: AiTools,
+    private readonly runs: AiRunLog,
+    @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
+    @InjectPinoLogger(AiTurn.name) private readonly logger: AiTurnLogger,
+  ) {}
+
+  async run(conversationId: string, options: AiTurnOptions): Promise<AiTurnReply> {
+    const started = performance.now();
+    const [modelId, effortSetting, maxSteps, historyMessages] = await Promise.all([
+      this.settings.get('ai.model'),
+      this.settings.get('ai.effort'),
+      this.settings.get('ai.maxToolSteps'),
+      this.settings.get('ai.contextMessages'),
+    ]);
+    const model: AiModel = aiModel(modelId) ?? aiModel(DEFAULT_AI_MODEL)!;
+    const effort = effortFor(model, effortSetting);
+    const context = await this.context.build(conversationId, { historyMessages });
+    if (context === undefined) throw new AiTurnError('no_conversation', 'failed', undefined);
+    const runId = await this.runs.start({
+      turnId: options.turnId,
+      conversationId,
+      triggerMessageId: context.triggerMessageId,
+      model: model.id,
+      effort,
+      promptVersions: context.promptVersions,
+    });
+    const fail = async (error: AiTurnError): Promise<never> => {
+      await this.runs.fail(
+        runId,
+        error.status,
+        error.code === 'cancelled' ? null : error.code,
+        performance.now() - started,
+      );
+      this.logger.warn(
+        { runId, conversationId, code: error.code, status: error.status },
+        'AI pass gave no reply',
+      );
+      throw error;
+    };
+
+    try {
+      if (context.triggerMessageId === null) {
+        return await fail(new AiTurnError('no_customer_message', 'failed', runId));
+      }
+      const input: ResponseInputItem[] = [...context.input];
+      for (let step = 1; step <= maxSteps; step += 1) {
+        const last = step === maxSteps;
+        let response: ModelResponse;
+        try {
+          response = await this.model.respond(
+            this.#request(model, effort, context, input, last),
+            options.signal,
+          );
+        } catch (error) {
+          if (!(error instanceof ModelError)) throw error;
+          return await fail(fromModelError(error, runId));
+        }
+        await this.runs.addResponse(runId, model, response.usage);
+
+        if (response.status === 'incomplete') {
+          const reason = response.incomplete_details?.reason ?? 'unknown';
+          return await fail(new AiTurnError(`incomplete:${reason}`, 'failed', runId));
+        }
+        if (response.status !== undefined && response.status !== 'completed') {
+          return await fail(new AiTurnError(`model_status:${response.status}`, 'failed', runId));
+        }
+        if (refused(response)) return await fail(new AiTurnError('refusal', 'failed', runId));
+
+        const calls = response.output.filter(
+          (item): item is ResponseFunctionToolCall => item.type === 'function_call',
+        );
+        if (calls.length === 0) {
+          const text = replyText(response);
+          if (text === undefined)
+            return await fail(new AiTurnError('empty_reply', 'failed', runId));
+          const durationMs = performance.now() - started;
+          await this.runs.replied(runId, durationMs);
+          this.logger.info(
+            { runId, conversationId, steps: step, durationMs: Math.round(durationMs) },
+            'AI pass replied',
+          );
+          return {
+            runId,
+            text,
+            triggerMessageId: context.triggerMessageId,
+            language: context.language,
+            steps: step,
+          };
+        }
+        if (last) return await fail(new AiTurnError('step_limit', 'failed', runId));
+
+        // Reasoning, message and call items go back as they came: the next request continues them.
+        input.push(...(response.output as unknown as ResponseInputItem[]));
+        for (const call of calls) {
+          const callStarted = performance.now();
+          let result: ToolCallResult;
+          try {
+            result = await this.tools.call(call.name, call.arguments, { conversationId });
+          } catch (error) {
+            await this.runs.addToolCall({
+              aiRunId: runId,
+              step,
+              name: call.name.slice(0, 64) || 'unnamed',
+              input: {},
+              output: null,
+              error: 'internal',
+              durationMs: performance.now() - callStarted,
+            });
+            this.logger.warn(
+              { runId, conversationId, tool: call.name.slice(0, 64), err: error },
+              'AI tool failed on our side',
+            );
+            return await fail(new AiTurnError('tool_failed', 'failed', runId));
+          }
+          await this.runs.addToolCall({
+            aiRunId: runId,
+            step,
+            name: result.name,
+            input: result.input,
+            output: result.output,
+            ...(result.error === undefined ? {} : { error: result.error }),
+            durationMs: performance.now() - callStarted,
+          });
+          input.push({
+            type: 'function_call_output',
+            call_id: call.call_id,
+            output: JSON.stringify(result.output),
+          });
+        }
+      }
+      // maxSteps is at least 1, and the last step returns or fails above.
+      return await fail(new AiTurnError('step_limit', 'failed', runId));
+    } catch (error) {
+      // A failure of the turn the loop ended itself is recorded already.
+      if (error instanceof AiTurnError) throw error;
+      // Our own failure (the database, a bug, the SDK's own error): the pass must not stay running.
+      await this.runs
+        .fail(runId, 'failed', 'internal', performance.now() - started)
+        .catch(() => undefined);
+      this.logger.warn(
+        { runId, conversationId, code: 'internal', err: error },
+        'AI pass failed on our side',
+      );
+      throw new AiTurnError('internal', 'failed', runId);
+    }
+  }
+
+  /** A request of the pass: the same every time but for the input and, at the last one, `tool_choice`. */
+  #request(
+    model: AiModel,
+    effort: AiEffort,
+    context: AiContext,
+    input: readonly ResponseInputItem[],
+    last: boolean,
+  ): ModelRequest {
+    return {
+      model: model.id,
+      instructions: context.instructions,
+      input: [...input],
+      tools: [...this.tools.definitions],
+      tool_choice: last ? 'none' : 'auto',
+      parallel_tool_calls: false,
+      reasoning: { effort },
+      text: { verbosity: AI_TEXT_VERBOSITY },
+      max_output_tokens: AI_MAX_OUTPUT_TOKENS,
+      store: false,
+      include: ['reasoning.encrypted_content'],
+      prompt_cache_key: AI_PROMPT_CACHE_KEY,
+    };
+  }
+}
+
+/** The pass's error of a failed request to the model. */
+function fromModelError(error: ModelError, runId: string): AiTurnError {
+  if (error.code === 'cancelled') return new AiTurnError('cancelled', 'interrupted', runId);
+  if (error.code === 'rate_limited') {
+    return new AiTurnError('model_rate_limited', 'interrupted', runId, error.retryAfterMs);
+  }
+  return new AiTurnError(`model_${error.code}`, 'failed', runId);
+}

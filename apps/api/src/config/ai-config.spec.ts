@@ -43,6 +43,14 @@ describe('the key of the OpenAI API', () => {
     expect(lines[0]).toContain('[redacted]');
   });
 
+  it('refuses OPENAI_CUSTOM_HEADERS, which the SDK would add to every request, without its value', () => {
+    const env = { DATABASE_URL, OPENAI_CUSTOM_HEADERS: 'OpenAI-Project: proj-TESTONLY' };
+
+    expect(() => loadConfig(env)).toThrow(/OPENAI_CUSTOM_HEADERS/);
+    expect(() => loadConfig(env)).not.toThrow(/proj-TESTONLY/);
+    expect(loadConfig({ DATABASE_URL, OPENAI_CUSTOM_HEADERS: '' }).OPENAI_API_KEY).toBeUndefined();
+  });
+
   it.each([
     ['without its prefix', 'proj-TESTONLY0123456789abcdefLEAKCHECK'],
     ['too short', 'sk-LEAKCHECK'],

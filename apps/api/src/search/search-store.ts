@@ -25,6 +25,8 @@ export type OfferRecord = Omit<NewOffer, 'id' | 'searchId' | 'rank' | 'createdAt
 /** A search to store with its offers, in the order of the results. */
 export interface SearchRecord {
   managerId?: string;
+  /** The conversation whose AI searched (stage 4). */
+  conversationId?: string;
   query: SearchQuery;
   queryHash: string;
   partial: boolean;
@@ -81,6 +83,7 @@ export class SearchStore {
         .insert(searches)
         .values({
           managerId: record.managerId ?? null,
+          conversationId: record.conversationId ?? null,
           query: record.query,
           queryHash: record.queryHash,
           partial: record.partial,

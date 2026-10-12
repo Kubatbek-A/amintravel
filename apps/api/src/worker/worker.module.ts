@@ -1,5 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import type { DestinationStream } from 'pino';
+import { AiTurnModule } from '../ai/ai-turn.module.js';
+import type { ModelClient } from '../ai/model-client.js';
 import { CatalogJobs } from '../catalog/catalog-jobs.js';
 import { CatalogModule } from '../catalog/catalog.module.js';
 import { ChannelEventProcessor } from '../channels/channel-event-processor.js';
@@ -52,6 +54,8 @@ export interface WorkerModuleOptions {
   queuePollSeconds?: number;
   /** The channels' gateways instead of WAHA's (none while it is not configured): tests' own. */
   channelGateways?: readonly ChannelGateway[];
+  /** The model instead of OpenAI's: tests' own (ScriptedModelClient). */
+  modelClient?: ModelClient;
 }
 
 /** The services behind the channels' jobs. */
@@ -113,6 +117,10 @@ export class WorkerModule {
         CatalogModule,
         ConversationsModule,
         ChannelsWorkerModule.forRoot(options.channelGateways),
+        // The AI's turn (stage 4): the job ai.reply that runs it comes in part 4.
+        AiTurnModule.forRoot(
+          options.modelClient === undefined ? {} : { modelClient: options.modelClient },
+        ),
       ],
       providers: [
         HeartbeatService,

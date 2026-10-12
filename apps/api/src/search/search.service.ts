@@ -58,6 +58,11 @@ export interface SearchLogger {
 export interface SearchOptions {
   /** The manager who searches; none for the AI. */
   managerId?: string;
+  /**
+   * The conversation whose AI searches (stage 4); none in the admin panel. Stored with a search
+   * that runs; results the cache gives back stay the earlier search's.
+   */
+  conversationId?: string;
   /** Offers in the answer; the rest are read by page. */
   pageSize?: number;
 }
@@ -184,6 +189,7 @@ export class SearchService {
     );
     const search = await this.store.save({
       ...(options.managerId === undefined ? {} : { managerId: options.managerId }),
+      ...(options.conversationId === undefined ? {} : { conversationId: options.conversationId }),
       query,
       queryHash: hash,
       partial,

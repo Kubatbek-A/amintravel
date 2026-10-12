@@ -35,13 +35,14 @@ export const PARTIAL_FILE_MAX_AGE_MS = 24 * 60 * 60_000;
  * Removes what the sign-in part leaves behind: login attempts older than the window they are
  * counted over, and sessions that are expired, older than the absolute limit, or belong to a
  * deactivated manager. Two statements; at the sizes the sign-in limits allow, scanning both tables
- * every 15 minutes is cheap, so no index is added for these predicates. Then the searches older
- * than 30 days with their offers, in bounded batches (`removeOldSearches`), the failed requests to
- * suppliers older than 30 days (`removeOldSupplierErrors`), the events of the channels received
- * more than 30 days ago (`removeOldChannelEvents`), the calls of the AI's tools made more than 90
- * days ago (`removeOldToolCalls`: their input has the customer's name), and the files of messages a
- * killed worker left half-written more than a day ago (FileStorage.sweep; none without a storage;
- * in the first quarter of every hour only).
+ * every 15 minutes is cheap, so no index is added for these predicates. Then the calls of the AI's
+ * tools made more than 90 days ago (`removeOldToolCalls`: their input has the customer's name —
+ * first, so no later step that fails puts it off), the searches older than 30 days with their
+ * offers, in bounded batches (`removeOldSearches`), the failed requests to suppliers older than 30
+ * days (`removeOldSupplierErrors`), the events of the channels received more than 30 days ago
+ * (`removeOldChannelEvents`), and the files of messages a killed worker left half-written more
+ * than a day ago (FileStorage.sweep; none without a storage; in the first quarter of every hour
+ * only).
  */
 @Injectable()
 export class CleanupService {
@@ -70,10 +71,12 @@ export class CleanupService {
           sql`${managerSessions.managerId} IN ${inactiveManagers}`,
         ),
       );
+    // The customer's data first: a step that fails after it (a lead made on an old offer at that
+    // moment, say) does not put it off.
+    const removedToolCalls = await removeOldToolCalls(this.db, now);
     const removedSearches = await removeOldSearches(this.db, now);
     const removedSupplierErrors = await removeOldSupplierErrors(this.db, now);
     const removedChannelEvents = await removeOldChannelEvents(this.db, now);
-    const removedToolCalls = await removeOldToolCalls(this.db, now);
     // Once an hour is enough for files a day old: the tree is not walked every 15 minutes.
     const partialFiles =
       now.getUTCMinutes() < 15
