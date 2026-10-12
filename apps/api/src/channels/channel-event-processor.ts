@@ -54,6 +54,11 @@ const CHANGES: readonly ChannelUpdate['kind'][] = ['edit', 'revoke', 'status', '
  * (ConversationsStore marks the conversation for a manager). An event of a form the gateway does
  * not read goes to «Ошибки» at once, named by our id. The log names our id of the event, the kind
  * of update and its outcome — nothing of the content.
+ *
+ * `replay` reads an event that was processed already once more, the same way (stage 3, part 4c:
+ * «Обновить» of the «Диалоги» section) — for an event whose message is not stored (a fault of the
+ * code then, a LID not known yet). Every write is idempotent, so a message stored meanwhile is not
+ * stored twice.
  */
 @Injectable()
 export class ChannelEventProcessor {
@@ -73,6 +78,19 @@ export class ChannelEventProcessor {
 
   /** `lastAttempt`: no retry follows, so a change of a message not stored is given up. */
   async process(eventId: string, lastAttempt = false): Promise<void> {
+    await this.#process(eventId, lastAttempt, false);
+  }
+
+  /**
+   * Reads the event again, processed or not, as its last attempt (nothing is retried). True when a
+   * message of it was stored now — not when it was stored before, or the event brings none.
+   */
+  async replay(eventId: string): Promise<boolean> {
+    return (await this.#process(eventId, true, true)).includes('created');
+  }
+
+  /** What the event's updates came to; `again`: an event processed before is read once more. */
+  async #process(eventId: string, lastAttempt: boolean, again: boolean): Promise<string[]> {
     const [event] = await this.db
       .select({
         id: channelEvents.id,
@@ -87,9 +105,9 @@ export class ChannelEventProcessor {
     if (event === undefined) {
       // Removed by the cleanup (30 days) while its job waited: nothing left to read.
       this.logger.warn({ eventId }, 'channel event skipped: not stored');
-      return;
+      return [];
     }
-    if (event.processedAt !== null) return;
+    if (event.processedAt !== null && !again) return [];
     const gateway = this.#gateways.get(event.channel);
     if (gateway === undefined) {
       throw new TerminalJobError(new Error(`the channel ${event.channel} has no gateway`));
@@ -107,9 +125,14 @@ export class ChannelEventProcessor {
       throw new ChannelCallError('read the event', error);
     }
     let notYet = false;
+    const outcomes: string[] = [];
     for (const update of updates) {
       const outcome = await this.#apply(event.id, update, gateway);
-      this.logger.info({ eventId, update: update.kind, outcome }, 'channel event applied');
+      outcomes.push(outcome);
+      this.logger.info(
+        { eventId, update: update.kind, outcome, ...(again ? { again } : {}) },
+        'channel event applied',
+      );
       if (outcome === 'missing' && CHANGES.includes(update.kind)) notYet = true;
     }
     if (
@@ -124,6 +147,7 @@ export class ChannelEventProcessor {
       .update(channelEvents)
       .set({ processedAt: sql`now()` })
       .where(and(eq(channelEvents.id, eventId), isNull(channelEvents.processedAt)));
+    return outcomes;
   }
 
   async #apply(eventId: string, update: ChannelUpdate, gateway: ChannelGateway): Promise<string> {

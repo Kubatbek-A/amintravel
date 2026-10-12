@@ -223,7 +223,7 @@ describe('fetching the files of messages (media.fetch)', () => {
 
     expect(await attachmentOf(job.attachmentId)).toMatchObject({
       status: 'failed',
-      error: 'the channel no longer has the file',
+      error: 'gone: the channel no longer has the file',
     });
   });
 
@@ -237,7 +237,7 @@ describe('fetching the files of messages (media.fetch)', () => {
     expect(await attachmentOf(job.attachmentId)).toMatchObject({
       status: 'failed',
       storageKey: null,
-      error: `the file is larger than ${MEDIA_MAX_BYTES} bytes`,
+      error: `gone: the file is larger than ${MEDIA_MAX_BYTES} bytes`,
     });
     const files = await readdir(join(root, 'whatsapp', await monthOf(job.attachmentId))).catch(
       () => [],

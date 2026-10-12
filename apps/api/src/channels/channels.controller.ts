@@ -1,4 +1,9 @@
-import { ChannelsErrorCode, type WhatsAppChannel, type WhatsAppQr } from '@amin/contracts';
+import {
+  ChannelsErrorCode,
+  type WhatsAppChannel,
+  type WhatsAppLosses,
+  type WhatsAppQr,
+} from '@amin/contracts';
 import {
   Controller,
   ForbiddenException,
@@ -11,6 +16,7 @@ import {
 import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
 import { ActorNotAdminError } from '../managers/manager-accounts.service.js';
+import { LostMessages } from './whatsapp/lost-messages.js';
 import {
   NoQrError,
   type SessionAction,
@@ -46,11 +52,20 @@ function toHttpError(error: unknown): unknown {
 @Controller('channels/whatsapp')
 @Roles('admin')
 export class ChannelsController {
-  constructor(private readonly whatsapp: WhatsAppSessionAdmin) {}
+  constructor(
+    private readonly whatsapp: WhatsAppSessionAdmin,
+    private readonly lost: LostMessages,
+  ) {}
 
   @Get()
   state(): Promise<WhatsAppChannel> {
     return this.whatsapp.state();
+  }
+
+  /** The messages of the listed chats lost within the last day (stage 3, part 4c): a count. */
+  @Get('losses')
+  async losses(): Promise<WhatsAppLosses> {
+    return { lostMessages: await this.lost.countListed() };
   }
 
   @Get('qr')

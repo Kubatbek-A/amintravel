@@ -11,6 +11,8 @@ import { WAHA_CLIENT } from './waha.providers.js';
 
 /** How often WhatsApp is asked about one profile: once a day at most (the owner's decision). */
 export const PROFILE_REFRESH_MS = 24 * 60 * 60_000;
+/** The least time between two forced asks about one profile («Обновить» may be pressed every 30 s). */
+export const PROFILE_FORCE_MIN_MS = 10 * 60_000;
 /** The most profiles one run asks about: the run stays within the worker's 20 s to stop. */
 export const PROFILES_PER_RUN = 3;
 /** What the calls about one profile may take. */
@@ -39,6 +41,10 @@ export const avatarKeyOf = (customerId: string) => `whatsapp/avatars/${customerI
  * profile that keeps failing holds up no other). The name of the address book comes from WAHA's
  * contacts store (on since the owner's decision of 2026-10-12): by the number, else by the LID WAHA
  * gave the listed number.
+ *
+ * `force` (stage 3, part 4c: «Обновить» of the «Диалоги» section, which allows itself once in 30 s
+ * per conversation and once in 2 minutes for all) asks about each of the given numbers now, due or
+ * not, but not one asked about within PROFILE_FORCE_MIN_MS; the rest is the same.
  */
 @Injectable()
 export class WhatsAppProfiles {
@@ -49,10 +55,14 @@ export class WhatsAppProfiles {
     @InjectPinoLogger(WhatsAppProfiles.name) private readonly logger: PinoLogger,
   ) {}
 
-  /** Refreshes the profiles of the listed `numbers` that are due; never throws. */
+  /**
+   * Refreshes the profiles of the listed `numbers` that are due — with `force`, every one of them,
+   * due or not (but not within PROFILE_FORCE_MIN_MS of the last ask); never throws.
+   */
   async refresh(
     numbers: readonly string[],
     now = new Date(),
+    force = false,
   ): Promise<{ checked: number; failed: number }> {
     if (this.client === null || numbers.length === 0) return { checked: 0, failed: 0 };
     let checked = 0;
@@ -76,12 +86,15 @@ export class WhatsAppProfiles {
               inArray(customerIdentities.externalId, [...numbers]),
               or(
                 isNull(customers.profileCheckedAt),
-                lt(customers.profileCheckedAt, new Date(now.getTime() - PROFILE_REFRESH_MS)),
+                lt(
+                  customers.profileCheckedAt,
+                  new Date(now.getTime() - (force ? PROFILE_FORCE_MIN_MS : PROFILE_REFRESH_MS)),
+                ),
               ),
             ),
           )
           .orderBy(sql`${customers.profileCheckedAt} nulls first`, customers.id)
-          .limit(PROFILES_PER_RUN),
+          .limit(force ? numbers.length : PROFILES_PER_RUN),
       );
       for (const profile of due) {
         try {

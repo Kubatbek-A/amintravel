@@ -8,6 +8,10 @@ import {
   EditResponseSchema,
   type MessagesResponse,
   MessagesResponseSchema,
+  type RefreshResponse,
+  RefreshResponseSchema,
+  type RefreshStatus,
+  RefreshStatusSchema,
   type ReplyResponse,
   ReplyResponseSchema,
 } from '@amin/contracts';
@@ -82,6 +86,24 @@ export function actOnConversation(
   return apiRequest(`/conversations/${encodeURIComponent(id)}/${action}`, {
     method: 'POST',
     schema: ConversationSummarySchema,
+  });
+}
+
+/** «Обновить»: of one conversation, or (no id) of all of them; the refresh runs in the background. */
+export function startRefresh(id: string | undefined): Promise<RefreshResponse> {
+  return apiRequest(
+    id === undefined
+      ? '/conversations/refresh'
+      : `/conversations/${encodeURIComponent(id)}/refresh`,
+    { method: 'POST', schema: RefreshResponseSchema },
+  );
+}
+
+/** How a refresh went. */
+export function getRefresh(refreshId: string, signal?: AbortSignal): Promise<RefreshStatus> {
+  return apiRequest(`/conversations/refresh/${encodeURIComponent(refreshId)}`, {
+    schema: RefreshStatusSchema,
+    signal,
   });
 }
 

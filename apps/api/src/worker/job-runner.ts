@@ -9,7 +9,8 @@ import { TerminalJobError } from '../queue/terminal-job-error.js';
 
 /**
  * The code behind one queue: receives one job at a time; throwing fails the attempt (a
- * TerminalJobError fails the job for good and dead-letters it). A job that runs longer than its
+ * TerminalJobError fails the job for good and dead-letters it). What it gives back, an object, is
+ * kept as the output of the completed job (QueueService.findJob): counts, never personal data. A job that runs longer than its
  * queue's `expireInSeconds` is failed and retried while this call may still be running: long work
  * checks `job.signal` (aborted at that moment) and stops. Every handler must be idempotent — a
  * retry, or a job that outlived the worker's shutdown, runs it again.
@@ -18,13 +19,13 @@ export interface JobHandler<TData extends object = object> {
   queue: QueueDefinition<TData>;
   // A method, not a function-typed property: a handler of a specific data type must be
   // assignable to the list of handlers of any data type.
-  handle(job: JobWithMetadata<TData>): Promise<void>;
+  handle(job: JobWithMetadata<TData>): Promise<unknown>;
 }
 
 /** Pairs a queue with its code, keeping the job data typed as the queue declares it. */
 export function jobHandler<TData extends object>(
   queue: QueueDefinition<TData>,
-  handle: (job: JobWithMetadata<TData>) => Promise<void>,
+  handle: (job: JobWithMetadata<TData>) => Promise<unknown>,
 ): JobHandler<TData> {
   return { queue, handle };
 }
@@ -128,9 +129,11 @@ export class JobRunner implements OnApplicationBootstrap {
     const attempt = job.retryCount + 1;
     const fields = { queue: job.name, jobId: job.id, attempt, attempts };
     try {
-      await handler.handle(job);
+      const output = await handler.handle(job);
       this.logger.info({ ...fields, ms: Math.round(performance.now() - started) }, 'job completed');
-      return { id: job.id, status: 'completed' };
+      return typeof output === 'object' && output !== null
+        ? { id: job.id, status: 'completed', output }
+        : { id: job.id, status: 'completed' };
     } catch (error) {
       const ms = Math.round(performance.now() - started);
       if (error instanceof TerminalJobError) {

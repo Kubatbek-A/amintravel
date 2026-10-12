@@ -13,6 +13,8 @@ import { MediaFetcher } from './media-fetcher.js';
 import { MessageSender, PACE_OF_SENDING } from './message-sender.js';
 import { OutgoingMessages } from './outgoing-messages.js';
 import { paceOfSettings } from './send-pace.js';
+import { ConversationRefresher } from './whatsapp/conversation-refresh.js';
+import { LostMessages } from './whatsapp/lost-messages.js';
 import type { WahaClient } from './whatsapp/waha-client.js';
 import { WahaEventReader } from './whatsapp/waha-events.js';
 import { WahaGateway } from './whatsapp/waha-gateway.js';
@@ -25,7 +27,8 @@ import { WhatsAppWatchdog } from './whatsapp/whatsapp-watchdog.js';
 
 /**
  * The channels in the worker: the jobs `webhook.process`, `media.fetch`, `message.send`,
- * `whatsapp.contacts`, `channel.watchdog` and `channel.reconcile`, and OutgoingMessages for the replies of the AI (stage 4). The gateways are
+ * `whatsapp.contacts`, `channel.watchdog`, `channel.reconcile` and `conversation.refresh` (stage 3,
+ * part 4c), and OutgoingMessages for the replies of the AI (stage 4). The gateways are
  * WhatsApp's through WAHA when WAHA is configured (WAHA_URL, WAHA_API_KEY), none otherwise;
  * `gateways` replaces them (the integration tests pass their own channel). The file storage is the
  * directory of `MEDIA_DIR`, or none.
@@ -72,6 +75,8 @@ export class ChannelsWorkerModule {
         ChannelWatch,
         WhatsAppWatchdog,
         WhatsAppReconciler,
+        LostMessages,
+        ConversationRefresher,
       ],
       exports: [
         ChannelEventProcessor,
@@ -81,6 +86,7 @@ export class ChannelsWorkerModule {
         WhatsAppContactsSync,
         WhatsAppWatchdog,
         WhatsAppReconciler,
+        ConversationRefresher,
         FILE_STORAGE,
       ],
     };

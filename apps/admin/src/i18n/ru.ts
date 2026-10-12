@@ -654,6 +654,17 @@ export const ru = {
       closed: 'Закрытых диалогов нет.',
     },
     more: 'Показать ещё',
+    // «Обновить» (stage 3, part 4c): counts only.
+    refresh: {
+      button: 'Обновить',
+      one: 'Обновить диалог',
+      all: 'Обновить все диалоги',
+      done: 'Добавлено сообщений: {{messages}}, файлов загружено: {{files}}',
+      partly: 'Не получилось шагов: {{failed}} — попробуйте позже',
+      failed: 'Обновить не удалось — попробуйте ещё раз',
+      notListed: 'Номера клиента нет в списке разрешённых: обновить нельзя.',
+      notConfigured: 'WhatsApp не настроен на сервере: обновить нельзя.',
+    },
     noName: 'Без имени',
     unread: 'Непрочитанных: {{count}}',
     modes: {
@@ -811,6 +822,8 @@ export const ru = {
       notConfigured:
         'WhatsApp не настроен на сервере: не заданы WAHA_URL, WAHA_API_KEY или WAHA_WEBHOOK_HMAC_KEY.',
       connectedAt: 'Номер подключён {{date}}',
+      lostMessages:
+        'За последние сутки не сохранено сообщений: {{count}}. Откройте «Диалоги» и нажмите «Обновить».',
     },
     // By the state of the session (WHATSAPP_SESSION_STATES, @amin/contracts).
     states: {

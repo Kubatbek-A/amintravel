@@ -1,6 +1,8 @@
 import {
   type WhatsAppChannel,
   WhatsAppChannelSchema,
+  type WhatsAppLosses,
+  WhatsAppLossesSchema,
   type WhatsAppQr,
   WhatsAppQrSchema,
 } from '@amin/contracts';
@@ -22,4 +24,9 @@ export function actOnWhatsApp(action: WhatsAppAction): Promise<WhatsAppChannel> 
     method: 'POST',
     schema: WhatsAppChannelSchema,
   });
+}
+
+/** How many messages of the listed chats were lost within the last day. */
+export function getWhatsAppLosses(signal?: AbortSignal): Promise<WhatsAppLosses> {
+  return apiRequest('/channels/whatsapp/losses', { schema: WhatsAppLossesSchema, signal });
 }

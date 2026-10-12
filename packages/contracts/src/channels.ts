@@ -36,6 +36,14 @@ export const WhatsAppChannelSchema = z.object({
 });
 export type WhatsAppChannel = z.infer<typeof WhatsAppChannelSchema>;
 
+/**
+ * `GET /api/channels/whatsapp/losses` (stage 3, part 4c): how many messages of the listed chats
+ * were lost within the last day — WAHA's event came and was processed, no message came of it. More
+ * than none: «Обновить» in the «Диалоги» section brings them back.
+ */
+export const WhatsAppLossesSchema = z.object({ lostMessages: z.int().min(0) });
+export type WhatsAppLosses = z.infer<typeof WhatsAppLossesSchema>;
+
 /** The largest QR image the panel takes: WAHA's are ~5 KB. */
 export const QR_IMAGE_MAX_LENGTH = 200_000;
 
