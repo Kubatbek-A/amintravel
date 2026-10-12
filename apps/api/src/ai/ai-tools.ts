@@ -1,0 +1,377 @@
+import {
+  BUDGET_CURRENCIES,
+  SEARCH_MAX_ADULTS,
+  SEARCH_MAX_CHILD_AGE,
+  SEARCH_MAX_CHILDREN,
+  SEARCH_MAX_MEALS,
+  SEARCH_MAX_NIGHTS,
+  SEARCH_MAX_RESORTS,
+  SEARCH_NAME_MAX_LENGTH,
+  type SearchQueryInput,
+  SearchQuerySchema,
+  type SearchResponse,
+} from '@amin/contracts';
+import { Inject, Injectable } from '@nestjs/common';
+import type { FunctionTool } from 'openai/resources/responses/responses';
+import * as z from 'zod';
+import { SearchOptionsService } from '../search/search-options.js';
+import { toOfferSummary } from '../search/search-store.js';
+import { SearchQueryError, SearchService } from '../search/search.service.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { offerView } from './ai-format.js';
+import { ConversationOffers } from './conversation-offers.js';
+import { functionTool } from './tool-schema.js';
+
+/** The city a search departs from when the customer named none (the owner's answer 9). */
+export const DEFAULT_DEPARTURE = 'Бишкек';
+/** Names of one list of `get_search_options` the model gets at most. */
+export const OPTIONS_FOR_AI = 100;
+/** Names that would work, given with a name nobody knows, at most. */
+export const UNKNOWN_OPTIONS_FOR_AI = 30;
+/** The longest tool name and error code `tool_calls` keeps (its checks). */
+const TOOL_NAME_MAX = 64;
+const TOOL_ERROR_MAX = 200;
+
+/** What a tool call is about: the conversation of the turn. */
+export interface ToolContext {
+  conversationId: string;
+}
+
+/**
+ * What a tool gave back: `output` — what the model reads (and `tool_calls.output` keeps); `error`
+ * — the code of a failure (`tool_calls.error`), only ever ours: never a supplier's text or what the
+ * model wrote.
+ */
+export interface ToolOutcome {
+  output: Record<string, unknown>;
+  error?: string;
+}
+
+/** A call of a tool as the turn records it. */
+export interface ToolCallResult extends ToolOutcome {
+  /** The name the model called, as far as `tool_calls` keeps it. */
+  name: string;
+  /** What the model gave it, parsed. */
+  input: Record<string, unknown>;
+}
+
+interface ToolSpec<S extends z.ZodType> {
+  name: string;
+  description: string;
+  schema: S;
+  run: (input: z.output<S>, context: ToolContext) => Promise<ToolOutcome>;
+}
+
+/** The spec of one tool, its input type forgotten: the registry checks the input with `schema`. */
+const tool = <S extends z.ZodType>(spec: ToolSpec<S>): ToolSpec<z.ZodType> => spec;
+
+const failed = (error: string, details: Record<string, unknown> = {}): ToolOutcome => ({
+  output: { error, ...details },
+  error,
+});
+
+/** A request the model got wrong: which field, and why (zod's message, which never has the value). */
+const badRequest = (field: string, message: string): ToolOutcome => ({
+  output: { error: 'bad_request', field, message },
+  error: `bad_request: ${field}`,
+});
+
+/** The fields of the common model as the tool `search_tours` names them. */
+const SEARCH_FIELDS: Record<string, string> = {
+  departure: 'departure',
+  country: 'country',
+  resorts: 'resorts',
+  'checkIn.from': 'check_in_from',
+  'checkIn.to': 'check_in_to',
+  checkIn: 'check_in_from',
+  'nights.from': 'nights_from',
+  'nights.to': 'nights_to',
+  nights: 'nights_from',
+  adults: 'adults',
+  childrenAges: 'children_ages',
+  meals: 'meals',
+  stars: 'stars',
+  budget: 'budget_max',
+  'budget.max': 'budget_max',
+  'budget.currency': 'budget_currency',
+};
+
+/** The tool's field of a path of the common model (`checkIn.to` → `check_in_to`). */
+function searchField(path: readonly PropertyKey[]): string {
+  const named = path.filter((part) => typeof part === 'string').join('.');
+  return SEARCH_FIELDS[named] ?? SEARCH_FIELDS[String(path[0])] ?? 'arguments';
+}
+
+const Name = z.string().max(SEARCH_NAME_MAX_LENGTH);
+const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+const SearchOptionsInput = z.object({
+  departure: Name.nullable().describe('Город вылета; null — Бишкек'),
+  country: Name.nullable().describe(
+    'Страна: в ответе будут её курорты и звёзды отелей; null — только города и страны',
+  ),
+});
+
+const SearchToursInput = z.object({
+  departure: Name.nullable().describe('Город вылета; null — Бишкек'),
+  country: Name.describe('Страна, как её называет клиент или get_search_options'),
+  resorts: z
+    .array(Name)
+    .max(SEARCH_MAX_RESORTS)
+    .describe('Курорты страны; пустой список — все курорты'),
+  check_in_from: IsoDate.describe('Первая подходящая дата вылета, ГГГГ-ММ-ДД'),
+  check_in_to: IsoDate.describe(
+    'Последняя подходящая дата вылета, ГГГГ-ММ-ДД; не дальше 30 дней от первой',
+  ),
+  nights_from: z.int().min(1).max(SEARCH_MAX_NIGHTS).describe('Ночей не меньше'),
+  nights_to: z.int().min(1).max(SEARCH_MAX_NIGHTS).describe('Ночей не больше'),
+  adults: z.int().min(1).max(SEARCH_MAX_ADULTS).describe('Взрослых'),
+  children_ages: z
+    .array(z.int().min(0).max(SEARCH_MAX_CHILD_AGE))
+    .max(SEARCH_MAX_CHILDREN)
+    .describe('Возраст каждого ребёнка, полных лет; пустой список — без детей'),
+  meals: z
+    .array(Name)
+    .max(SEARCH_MAX_MEALS)
+    .describe('Питание (AI, UAI, BB, HB, FB, RO); пустой список — любое'),
+  stars: z.array(z.int().min(1).max(5)).max(5).describe('Звёзды отеля; пустой список — любые'),
+  budget_max: z.number().positive().nullable().describe('Бюджет на всех; null — без бюджета'),
+  budget_currency: z
+    .enum(BUDGET_CURRENCIES)
+    .nullable()
+    .describe('Валюта бюджета; null — без бюджета'),
+});
+
+const OfferDetailsInput = z.object({
+  offer: z
+    .string()
+    .max(20)
+    .describe('Номер предложения из search_tours этого диалога, например T3'),
+});
+
+const KnowledgeInput = z.object({
+  question: z.string().max(500).describe('Вопрос клиента своими словами'),
+});
+
+/**
+ * The tools the model may call (spec, section 7 «Инструменты»): methods of our backend over our own
+ * services, never a supplier's API, address or token (the owner's decision). A tool's input is
+ * checked against its schema before it runs; its output is what the model reads — offers by their
+ * numbers in the conversation, prices written out, no id, no supplier's answer (`offers.raw`,
+ * `offers.request`, `external_offer_id`). The list, its order, the descriptions and the schemas
+ * never change between requests (the cache of the prompt). Part 3 adds `create_lead` and
+ * `handoff_to_human`.
+ */
+@Injectable()
+export class AiTools {
+  /** The tools as the Responses API takes them, in their fixed order. */
+  readonly definitions: readonly FunctionTool[];
+  readonly #tools: ReadonlyMap<string, ToolSpec<z.ZodType>>;
+
+  constructor(
+    private readonly search: SearchService,
+    private readonly options: SearchOptionsService,
+    private readonly shown: ConversationOffers,
+    @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
+  ) {
+    const specs = [
+      this.#getSearchOptions(),
+      this.#searchTours(),
+      this.#getOfferDetails(),
+      this.#searchKnowledgeBase(),
+    ];
+    this.#tools = new Map(specs.map((spec) => [spec.name, spec]));
+    this.definitions = Object.freeze(
+      specs.map((spec) => Object.freeze(functionTool(spec.name, spec.description, spec.schema))),
+    );
+  }
+
+  /**
+   * Runs the tool `name` with the arguments the model wrote (a JSON string). Arguments that are not
+   * JSON, an unknown tool and an input its schema refuses are answered to the model as errors;
+   * a failure of our own code throws.
+   */
+  async call(name: string, args: string, context: ToolContext): Promise<ToolCallResult> {
+    const shortName = name.slice(0, TOOL_NAME_MAX) || 'unnamed';
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(args);
+    } catch {
+      return {
+        name: shortName,
+        input: {},
+        ...failed('bad_arguments', { message: 'The arguments are not JSON' }),
+      };
+    }
+    const input =
+      typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : { value: parsed };
+    const spec = this.#tools.get(name);
+    if (spec === undefined) return { name: shortName, input, ...failed('unknown_tool') };
+    const checked = spec.schema.safeParse(parsed);
+    if (!checked.success) {
+      const issue = checked.error.issues[0];
+      const field = issue?.path.map(String).join('.') || 'arguments';
+      return { name: shortName, input, ...badRequest(field, issue?.message ?? 'Invalid input') };
+    }
+    const outcome = await spec.run(checked.data, context);
+    return {
+      name: shortName,
+      input,
+      output: outcome.output,
+      ...(outcome.error === undefined ? {} : { error: outcome.error.slice(0, TOOL_ERROR_MAX) }),
+    };
+  }
+
+  #getSearchOptions() {
+    return tool({
+      name: 'get_search_options',
+      description:
+        'Что можно искать сейчас: города вылета, страны из города вылета, курорты страны, питание и звёзды отелей — из каталога поставщика. Вызывай, когда клиент не знает, куда хочет, или search_tours не нашёл название.',
+      schema: SearchOptionsInput,
+      run: async (input) => {
+        const departure = input.departure?.trim() || DEFAULT_DEPARTURE;
+        const country = input.country?.trim() || undefined;
+        const found = await this.options.options({
+          departure,
+          ...(country === undefined ? {} : { country }),
+        });
+        if (found.unavailable !== null) return failed('search_unavailable');
+        const lists = {
+          departures: found.departures,
+          countries: found.countries,
+          resorts: found.resorts,
+          meals: found.meals,
+        };
+        const truncated = Object.values(lists).some((list) => list.length > OPTIONS_FOR_AI);
+        return {
+          output: {
+            departure,
+            ...(country === undefined ? {} : { country }),
+            departures: lists.departures.slice(0, OPTIONS_FOR_AI),
+            countries: lists.countries.slice(0, OPTIONS_FOR_AI),
+            resorts: lists.resorts.slice(0, OPTIONS_FOR_AI),
+            meals: lists.meals.slice(0, OPTIONS_FOR_AI),
+            stars: found.stars,
+            ...(truncated ? { truncated: true } : {}),
+          },
+        };
+      },
+    });
+  }
+
+  #searchTours() {
+    return tool({
+      name: 'search_tours',
+      description:
+        'Ищет пакетные туры у поставщика. Отдаёт несколько самых дешёвых подходящих предложений с номерами (T1, T2, …): называй их клиенту этими номерами, а цену — как написано в price. partial: true — поставщик ответил не полностью, туров может быть больше.',
+      schema: SearchToursInput,
+      run: async (input, context) => {
+        if (input.budget_max !== null && input.budget_currency === null) {
+          return badRequest('budget_currency', 'A budget needs its currency');
+        }
+        const request: SearchQueryInput = {
+          departure: input.departure?.trim() || DEFAULT_DEPARTURE,
+          country: input.country,
+          resorts: input.resorts,
+          checkIn: { from: input.check_in_from, to: input.check_in_to },
+          nights: { from: input.nights_from, to: input.nights_to },
+          adults: input.adults,
+          childrenAges: input.children_ages,
+          meals: input.meals,
+          stars: input.stars,
+          ...(input.budget_max === null || input.budget_currency === null
+            ? {}
+            : { budget: { max: input.budget_max, currency: input.budget_currency } }),
+        };
+        const query = SearchQuerySchema.safeParse(request);
+        if (!query.success) {
+          const issue = query.error.issues[0]!;
+          return badRequest(searchField(issue.path), issue.message);
+        }
+        const pageSize = await this.settings.get('search.offersForAi');
+        let found: SearchResponse;
+        try {
+          found = await this.search.search(query.data, {
+            conversationId: context.conversationId,
+            pageSize,
+          });
+        } catch (error) {
+          if (!(error instanceof SearchQueryError)) throw error;
+          const issue = error.issues[0];
+          return badRequest(searchField(issue?.path ?? []), issue?.message ?? 'Invalid request');
+        }
+        if (found.kind === 'unavailable') return failed('search_unavailable');
+        if (found.kind === 'unknown') {
+          return {
+            output: {
+              status: 'unknown_name',
+              field: searchField([found.field]),
+              values: found.values,
+              options: found.options.slice(0, UNKNOWN_OPTIONS_FOR_AI),
+              ...(found.options.length > UNKNOWN_OPTIONS_FOR_AI
+                ? { more_options: found.options.length - UNKNOWN_OPTIONS_FOR_AI }
+                : {}),
+            },
+          };
+        }
+        const asked = found.suppliers.filter((supplier) => supplier.outcome !== 'not_searched');
+        if (asked.length > 0 && asked.every((supplier) => supplier.outcome === 'failed')) {
+          return failed('all_suppliers_failed');
+        }
+        const numbers = await this.shown.number(
+          context.conversationId,
+          found.offers.map((offer) => offer.id),
+        );
+        return {
+          output: {
+            status: found.total === 0 ? 'nothing_found' : 'found',
+            found: found.total,
+            partial: found.partial,
+            offers: found.offers.map((offer) => offerView(offer, numbers.get(offer.id)!)),
+          },
+        };
+      },
+    });
+  }
+
+  #getOfferDetails() {
+    return tool({
+      name: 'get_offer_details',
+      description:
+        'Всё, что известно о предложении, показанном этому клиенту, по его номеру (T3): отель, номер, питание, даты, места, цена на момент подбора.',
+      schema: OfferDetailsInput,
+      run: async (input, context) => {
+        const offer = await this.shown.find(context.conversationId, input.offer);
+        if (offer === undefined) {
+          return failed('unknown_offer', {
+            message: 'Этому клиенту не показывали предложение с таким номером',
+          });
+        }
+        return {
+          output: {
+            status: 'found',
+            ...offerView(toOfferSummary(offer), offer.number),
+            instant_confirmation: offer.instantConfirmation,
+            found_on: offer.createdAt.toISOString().slice(0, 10),
+          },
+        };
+      },
+    });
+  }
+
+  #searchKnowledgeBase() {
+    return tool({
+      name: 'search_knowledge_base',
+      description:
+        'Ищет ответ в базе знаний турфирмы: визы, документы, правила, оплата, услуги. Вызывай на такие вопросы клиента.',
+      schema: KnowledgeInput,
+      // Stage 5 fills the knowledge base; until then nothing is found.
+      run: () =>
+        Promise.resolve({
+          output: { status: 'empty', articles: [], message: 'База знаний пока пуста' },
+        }),
+    });
+  }
+}
