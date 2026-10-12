@@ -298,6 +298,26 @@ describe('the gateway of WhatsApp (WAHA)', () => {
     ]);
   });
 
+  it('goes offline once the session works, so the phone of the owner keeps its notifications', async () => {
+    const { gateway, calls } = gatewayOver();
+
+    await gateway.connected(new Date('2026-10-10T08:00:00Z'));
+
+    expect(calls).toEqual([['presence', 'offline']]);
+  });
+
+  it('keeps the moment the session works when the presence cannot be set', async () => {
+    const { gateway, marked, queued } = gatewayOver({
+      presence: rejecting(new WahaCallError('set the presence', 500)),
+    });
+    const at = new Date('2026-10-10T08:00:00Z');
+
+    await expect(gateway.connected(at)).resolves.toBeUndefined();
+
+    expect(marked).toEqual([at]);
+    expect(queued).toHaveLength(1);
+  });
+
   it('forgets what it knew of the number once the session waits for a QR code again', async () => {
     const { gateway, forgotten } = gatewayOver();
     const at = new Date('2026-10-10T09:00:00Z');

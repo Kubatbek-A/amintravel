@@ -35,6 +35,8 @@ const StoredMessageSchema = z.looseObject({
 export const WAHA_NO_ANSWER = 'WAHA did not answer';
 /** The start of what a send stores when WAHA did not take the message (5xx, 408; a restart may mend it). */
 export const WAHA_NOT_TAKEN = 'WAHA did not take the message:';
+/** The longest the presence of a session that began to work is waited for. */
+export const PRESENCE_TIMEOUT_MS = 5_000;
 
 /**
  * WhatsApp's gateway: WAHA (spec, section 8), the worker's side of the channel. The webhook is
@@ -66,10 +68,19 @@ export class WahaGateway implements ChannelGateway {
     return this.events.read(event);
   }
 
-  /** The session works: its first moment is kept, and the listed numbers are resolved again. */
+  /**
+   * The session works: its first moment is kept, the listed numbers are resolved again, and the
+   * account's presence is set to `offline`. WhatsApp sends no push notifications to the phone while
+   * a linked device is online (WAHA's documentation, «Presence»); until now the platform said
+   * `offline` only after a reply it sent, and the owner's phone stayed silent during the live check
+   * of 2026-10-12. Only a courtesy: a failure of it changes nothing else.
+   */
   async connected(at: Date): Promise<void> {
     await this.contacts.markConnected(at);
     await this.queue.enqueue(whatsappContactsQueue, {}, { singletonKey: WHATSAPP_CONTACTS_KEY });
+    await this.client
+      .presence('offline', AbortSignal.timeout(PRESENCE_TIMEOUT_MS))
+      .catch(() => undefined);
   }
 
   /**
