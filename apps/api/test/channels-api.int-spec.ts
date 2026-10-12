@@ -234,9 +234,10 @@ describe('the «Каналы» routes', () => {
     });
   });
 
-  it('restarts a stopped session as it is', async () => {
+  it('restarts a stopped session as «Start» does: the configuration is written, then it starts', async () => {
     waha.on('GET /api/sessions/default', { json: { name: 'default', status: 'STOPPED' } });
-    waha.on('POST /api/sessions/default/restart', {
+    waha.on('PUT /api/sessions/default', { json: { name: 'default', status: 'STOPPED' } });
+    waha.on('POST /api/sessions/default/start', {
       status: 201,
       json: { name: 'default', status: 'STARTING' },
     });
@@ -245,9 +246,14 @@ describe('the «Каналы» routes', () => {
 
     expect(waha.requests.map((request) => `${request.method} ${request.url}`)).toEqual([
       'GET /api/sessions/default',
-      'POST /api/sessions/default/restart',
+      'GET /api/sessions/default',
+      'PUT /api/sessions/default',
+      'POST /api/sessions/default/start',
       'GET /api/sessions/default',
     ]);
+    expect(waha.requests[2]!.body).toMatchObject({
+      config: { gows: { storage: { contacts: true } } },
+    });
   });
 
   it('unlinks the number and forgets the moment of connection and the LIDs', async () => {
@@ -296,15 +302,15 @@ describe('the «Каналы» routes', () => {
   });
 
   it('says WAHA did not take an action, by its operation and status only', async () => {
-    waha.on('GET /api/sessions/default', { json: { name: 'default', status: 'STOPPED' } });
-    waha.on('POST /api/sessions/default/restart', { status: 500, json: { url: `${NUMBER}` } });
+    waha.on('GET /api/sessions/default', { json: { name: 'default', status: 'WORKING' } });
+    waha.on('PUT /api/sessions/default', { status: 500, json: { url: `${NUMBER}` } });
 
     const res = await call('POST', '/restart', admin.cookie);
 
     expect(res.statusCode).toBe(424);
     expect(errorOf(res)).toMatchObject({
       code: ChannelsErrorCode.unavailable,
-      message: 'WAHA could not restart the session: HTTP 500',
+      message: 'WAHA could not update the session: HTTP 500',
     });
   });
 

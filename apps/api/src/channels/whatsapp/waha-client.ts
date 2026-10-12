@@ -87,7 +87,8 @@ export const CONTACT_NAME_MAX_LENGTH = 200;
 /** A name as WhatsApp gives it, without what a name cannot hold; null for none. */
 function nameOf(value: string | null | undefined): string | null {
   const cleaned = (value ?? '')
-    .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+    // The zero-width joiner (U+200D) stays: without it a compound emoji falls apart.
+    .replace(/[\p{Cc}\p{Cf}]/gu, (char) => (char === '\u200D' ? char : ' '))
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, CONTACT_NAME_MAX_LENGTH);

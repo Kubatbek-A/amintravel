@@ -35,7 +35,10 @@ const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 
 const DAY = 24 * 60 * 60_000;
 
 /** WAHA as the profiles see it: the names and picture of each number, and what was asked. */
-function fakeWaha(profiles: Map<string, { name?: string; pushName?: string; picture?: Buffer }>) {
+function fakeWaha(
+  profiles: Map<string, { name?: string; pushName?: string; picture?: Buffer }>,
+  pictureFails: 'throw' | 'null' | null = null,
+) {
   const asked: string[] = [];
   const of = (chatId: string) => profiles.get(chatId.split('@')[0]!);
   const client = {
@@ -53,6 +56,8 @@ function fakeWaha(profiles: Map<string, { name?: string; pushName?: string; pict
       return Promise.resolve(of(chatId)?.picture === undefined ? null : `${PICTURE}?${chatId}`);
     },
     picture: (url: string) => {
+      if (pictureFails === 'throw') return Promise.reject(new Error('cdn down'));
+      if (pictureFails === 'null') return Promise.resolve(null);
       const bytes = of(url.split('?')[1]!)?.picture;
       return Promise.resolve(bytes === undefined ? null : { stream: Readable.from([bytes]) });
     },
@@ -174,6 +179,41 @@ describe('the WhatsApp profiles of the customers', () => {
       avatarKey: null,
     });
     await expect(readFile(join(mediaDir, avatarKeyOf(id)))).rejects.toThrow();
+  });
+
+  it('keeps the names when the picture fails, keeps the picture kept, and asks again in an hour', async () => {
+    const number = numberOf();
+    const id = await customerOf(number);
+    await profilesOver(fakeWaha(new Map([[number, { picture: JPEG }]])).client).refresh([number]);
+    await db.update(customers).set({ profileCheckedAt: null }).where(eq(customers.id, id));
+    const now = new Date();
+
+    const profiles = new Map([[number, { name: 'Айгуль', pushName: 'Aigul', picture: JPEG }]]);
+    expect(await profilesOver(fakeWaha(profiles, 'throw').client).refresh([number], now)).toEqual({
+      checked: 1,
+      failed: 0,
+    });
+
+    expect(await stored(id)).toMatchObject({
+      contactName: 'Айгуль',
+      whatsappName: 'Aigul',
+      avatarKey: avatarKeyOf(id),
+      profileCheckedAt: new Date(now.getTime() - PROFILE_REFRESH_MS + PROFILE_RETRY_MS),
+    });
+    expect(await readFile(join(mediaDir, avatarKeyOf(id)))).toEqual(JPEG);
+  });
+
+  it('keeps the picture kept when WAHA gives a stale address the CDN refuses', async () => {
+    const number = numberOf();
+    const id = await customerOf(number);
+    await profilesOver(fakeWaha(new Map([[number, { picture: JPEG }]])).client).refresh([number]);
+    await db.update(customers).set({ profileCheckedAt: null }).where(eq(customers.id, id));
+
+    const profiles = new Map([[number, { picture: JPEG }]]);
+    await profilesOver(fakeWaha(profiles, 'null').client).refresh([number]);
+
+    expect((await stored(id)).avatarKey).toBe(avatarKeyOf(id));
+    expect(await readFile(join(mediaDir, avatarKeyOf(id)))).toEqual(JPEG);
   });
 
   it('counts a failure without failing, and asks about it again in an hour, not on every run', async () => {

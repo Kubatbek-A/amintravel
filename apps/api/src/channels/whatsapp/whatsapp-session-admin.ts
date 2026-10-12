@@ -154,13 +154,13 @@ export class WhatsAppSessionAdmin {
    * STOPPED and starts it with the configuration written («Update session» of its documentation;
    * the number stays linked — only `logout` removes it), so a change of wahaSessionConfig (the
    * contacts store, the owner's decision of 2026-10-12) takes effect on this one press. A stopped
-   * session, or none, is restarted as before.
+   * session, or none, has nothing to restart: it is started as «Start» does, which writes the
+   * configuration of the code first.
    */
   async #restart(client: WahaClient, signal: AbortSignal): Promise<void> {
     const session = await client.session(signal);
     if (session === null || session.status === 'STOPPED') {
-      await client.sessionAction('restart', signal);
-      return;
+      return this.#start(client, signal);
     }
     await client.updateSession(
       wahaSessionConfig({

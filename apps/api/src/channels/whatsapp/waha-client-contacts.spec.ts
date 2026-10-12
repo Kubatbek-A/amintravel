@@ -54,6 +54,15 @@ describe('the WAHA client and the profile of a contact', () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({ contactId: CHAT, session: 'default' });
   });
 
+  it('keeps the joiner of a compound emoji in a name, and drops the other invisible characters', async () => {
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    const { client } = fakeWaha([
+      json({ id: CHAT, name: `${family}\u200B\u202E Mama`, pushname: null }),
+    ]);
+
+    expect(await client.contact(CHAT, signal)).toEqual({ name: `${family} Mama`, pushName: null });
+  });
+
   it('reads the address of a profile picture from the cache of WAHA, none when hidden', async () => {
     const { client, seen } = fakeWaha([
       json({ profilePictureURL: PICTURE }),

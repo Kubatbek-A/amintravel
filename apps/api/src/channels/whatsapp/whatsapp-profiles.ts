@@ -119,19 +119,30 @@ export class WhatsAppProfiles {
         pushName: contact?.pushName ?? byLid?.pushName ?? null,
       };
     }
-    const url = await client.profilePictureUrl(chatId, signal);
+    // The picture and the names are independent: a failed picture (the CDN, a stale address that
+    // WAHA kept in its cache) leaves the picture kept and is asked about again in an hour.
     let avatarKey: string | null = null;
-    if (url !== null && this.storage !== null) {
-      const picture = await client.picture(url, signal);
-      if (picture !== null) {
-        const key = avatarKeyOf(profile.customerId);
-        try {
-          await this.storage.put(key, picture.stream, { maxBytes: AVATAR_MAX_BYTES, signal });
-          avatarKey = key;
-        } catch (error) {
-          if (!(error instanceof FileTooLargeError)) throw error;
+    let pictureFailed = false;
+    try {
+      const url = await client.profilePictureUrl(chatId, signal);
+      if (url !== null && this.storage !== null) {
+        const picture = await client.picture(url, signal);
+        if (picture === null) {
+          pictureFailed = true;
+          avatarKey = profile.avatarKey;
+        } else {
+          const key = avatarKeyOf(profile.customerId);
+          try {
+            await this.storage.put(key, picture.stream, { maxBytes: AVATAR_MAX_BYTES, signal });
+            avatarKey = key;
+          } catch (error) {
+            if (!(error instanceof FileTooLargeError)) throw error;
+          }
         }
       }
+    } catch {
+      pictureFailed = true;
+      avatarKey = profile.avatarKey;
     }
     if (avatarKey === null && profile.avatarKey !== null) {
       await this.storage?.remove(profile.avatarKey);
@@ -143,7 +154,9 @@ export class WhatsAppProfiles {
           contactName: sql`coalesce(${contact?.name ?? null}, ${customers.contactName})`,
           whatsappName: sql`coalesce(${contact?.pushName ?? null}, ${customers.whatsappName})`,
           avatarKey,
-          profileCheckedAt: now,
+          profileCheckedAt: pictureFailed
+            ? new Date(now.getTime() - PROFILE_REFRESH_MS + PROFILE_RETRY_MS)
+            : now,
         })
         .where(eq(customers.id, profile.customerId)),
     );
