@@ -27,6 +27,20 @@ export const RECONCILE_FIRST_WINDOW_MS = 60 * 60_000;
 export const RECONCILE_MAX_WINDOW_MS = 24 * 60 * 60_000;
 /** The `source_id` of an event the reconcile adds: its prefix, then the id of the message. */
 export const RECONCILE_SOURCE_PREFIX = 'reconcile:';
+/** The window of the reconcile of one number for «Обновить» (stage 3, part 4c): the last day. */
+export const RECONCILE_NUMBER_WINDOW_MS = 24 * 60 * 60_000;
+/**
+ * The job of an event the reconcile of one number adds waits this long, in seconds: «Обновить»
+ * reads the event itself at once; the job is there in case it could not.
+ */
+export const RECONCILE_NUMBER_JOB_DELAY_SECONDS = 60;
+
+/** What one run found: chats asked, messages found, events added. */
+interface Counts {
+  chats: number;
+  found: number;
+  added: number;
+}
 
 /**
  * `channel.reconcile` (spec, section 8 «Сверка»; stage 3, part 5): adds the messages of the listed
@@ -46,6 +60,12 @@ export const RECONCILE_SOURCE_PREFIX = 'reconcile:';
  * Nothing is asked while WAHA is not configured, the session does not work or the moment of the
  * connection is not known. One number failing fails that number only; the run fails at the end so
  * the job is retried, and the window does not move. The log names counts only.
+ *
+ * `reconcileNumber` reads the chats of one listed number over the last day (RECONCILE_NUMBER_WINDOW_MS,
+ * never before the connection) for «Обновить» of the «Диалоги» section (stage 3, part 4c): the same
+ * comparison and the same events, but the window of the reconcile and its mark (`channel_watch`)
+ * stay as they are, and the job of an added event waits (RECONCILE_NUMBER_JOB_DELAY_SECONDS) — the
+ * caller reads the event itself.
  */
 @Injectable()
 export class WhatsAppReconciler {
@@ -90,30 +110,23 @@ export class WhatsAppReconciler {
     const numbers = await this.settings.current('whatsapp.allowedNumbers');
     const known = new Map((await this.contacts.all()).map((row) => [row.number, row.lid]));
     const seen = new Set<string>();
-    const counts = { chats: 0, found: 0, added: 0 };
+    const counts: Counts = { chats: 0, found: 0, added: 0 };
     let failed = 0;
     let full = false;
     for (const number of numbers) {
       try {
         const own = AbortSignal.any([signal, AbortSignal.timeout(RECONCILE_NUMBER_TIMEOUT_MS)]);
-        const lid = known.get(number) ?? null;
-        for (const chatId of [`${number}@c.us`, ...(lid === null ? [] : [`${lid}@lid`])]) {
-          counts.chats += 1;
-          const items = await client.recentMessages(chatId, from, RECENT_MESSAGES_MAX, own);
-          for (const item of items) {
-            const message = this.#ofChat(item, number, lid);
-            if (message === undefined) continue;
-            const externalId = canonicalMessageId(message.id);
-            if (externalId === undefined || seen.has(externalId)) continue;
-            // History the account had before the platform was connected is never added.
-            if (message.timestamp < Math.floor(connectedAt.getTime() / 1000)) continue;
-            seen.add(externalId);
-            counts.found += 1;
-            if (await this.#stored(externalId)) continue;
-            if (await this.#add(message, externalId, now)) counts.added += 1;
-          }
-          if (items.length >= RECENT_MESSAGES_MAX) full = true;
-        }
+        const read = await this.#readChats(client, {
+          number,
+          lid: known.get(number) ?? null,
+          from,
+          connectedAt,
+          signal: own,
+          seen,
+          counts,
+          now,
+        });
+        if (read.full) full = true;
       } catch {
         // Neither the number nor the error (it may carry the address asked) is logged.
         failed += 1;
@@ -131,6 +144,90 @@ export class WhatsAppReconciler {
     else
       this.logger.warn({ numbers: numbers.length, ...counts }, 'whatsapp reconcile hit its limit');
     this.logger.info({ numbers: numbers.length, ...counts }, 'whatsapp reconciled');
+  }
+
+  /**
+   * Reads the chats of one listed number over the last day and adds what is not stored, as `run`
+   * does, without moving the window of the reconcile (stage 3, part 4c). Our ids of the events it
+   * added; none while WAHA is not configured, the session does not work, the moment of the
+   * connection is not known or the number is not on the list. A failure of WAHA is thrown (without
+   * the number).
+   */
+  async reconcileNumber(number: string, now = new Date()): Promise<string[]> {
+    if (this.client === null) return [];
+    const client = this.client;
+    const signal = AbortSignal.timeout(RECONCILE_NUMBER_TIMEOUT_MS);
+    let session: string | undefined;
+    try {
+      session = (await client.session(signal))?.status;
+    } catch {
+      session = undefined;
+    }
+    if (session !== 'WORKING') return [];
+    const connectedAt = await this.contacts.connectedAt();
+    if (connectedAt === undefined) return [];
+    const numbers = await this.settings.current('whatsapp.allowedNumbers');
+    if (!numbers.includes(number)) return [];
+    const from = new Date(
+      Math.max(connectedAt.getTime(), now.getTime() - RECONCILE_NUMBER_WINDOW_MS),
+    );
+    const added: string[] = [];
+    await this.#readChats(client, {
+      number,
+      lid: (await this.contacts.contactOf(number))?.lid ?? null,
+      from,
+      connectedAt,
+      signal,
+      seen: new Set(),
+      counts: { chats: 0, found: 0, added: 0 },
+      now,
+      added,
+    });
+    return added;
+  }
+
+  /**
+   * The chats of one number (`<number>@c.us`, and `<lid>@lid` where WAHA gave it a LID) from
+   * `from`: each message not stored becomes an event of its own. `full`: a chat filled its answer.
+   * `added`: where the ids of the added events go — their jobs then wait (reconcileNumber).
+   */
+  async #readChats(
+    client: WahaClient,
+    chats: {
+      number: string;
+      lid: string | null;
+      from: Date;
+      connectedAt: Date;
+      signal: AbortSignal;
+      seen: Set<string>;
+      counts: Counts;
+      now: Date;
+      added?: string[];
+    },
+  ): Promise<{ full: boolean }> {
+    const { number, lid, from, connectedAt, signal, seen, counts, now, added } = chats;
+    let full = false;
+    for (const chatId of [`${number}@c.us`, ...(lid === null ? [] : [`${lid}@lid`])]) {
+      counts.chats += 1;
+      const items = await client.recentMessages(chatId, from, RECENT_MESSAGES_MAX, signal);
+      for (const item of items) {
+        const message = this.#ofChat(item, number, lid);
+        if (message === undefined) continue;
+        const externalId = canonicalMessageId(message.id);
+        if (externalId === undefined || seen.has(externalId)) continue;
+        // History the account had before the platform was connected is never added.
+        if (message.timestamp < Math.floor(connectedAt.getTime() / 1000)) continue;
+        seen.add(externalId);
+        counts.found += 1;
+        if (await this.#stored(externalId)) continue;
+        const eventId = await this.#add(message, externalId, now, added !== undefined);
+        if (eventId === undefined) continue;
+        counts.added += 1;
+        added?.push(eventId);
+      }
+      if (items.length >= RECENT_MESSAGES_MAX) full = true;
+    }
+    return { full };
   }
 
   /**
@@ -165,10 +262,15 @@ export class WhatsAppReconciler {
 
   /**
    * Stores the message as an event of its own with its job. The payload keeps only what the
-   * gateway reads of a `message.any`: never `_data`. False when the reconcile added it before and
-   * it is still on its way.
+   * gateway reads of a `message.any`: never `_data`. Our id of the event; undefined when the
+   * reconcile added it before. `delayed`: its job waits RECONCILE_NUMBER_JOB_DELAY_SECONDS.
    */
-  async #add(message: WahaMessage, externalId: string, now: Date): Promise<boolean> {
+  async #add(
+    message: WahaMessage,
+    externalId: string,
+    now: Date,
+    delayed: boolean,
+  ): Promise<string | undefined> {
     const payload = {
       id: message.id,
       timestamp: message.timestamp,
@@ -194,9 +296,13 @@ export class WhatsAppReconciler {
           })
           .onConflictDoNothing({ target: [channelEvents.channel, channelEvents.sourceId] })
           .returning({ id: channelEvents.id });
-        if (event === undefined) return false;
-        await this.queue.enqueue(webhookProcessQueue, { eventId: event.id }, { tx });
-        return true;
+        if (event === undefined) return undefined;
+        await this.queue.enqueue(
+          webhookProcessQueue,
+          { eventId: event.id },
+          { tx, ...(delayed ? { startAfter: RECONCILE_NUMBER_JOB_DELAY_SECONDS } : {}) },
+        );
+        return event.id;
       }),
     );
   }
