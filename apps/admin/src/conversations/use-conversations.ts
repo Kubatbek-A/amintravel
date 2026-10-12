@@ -1,13 +1,16 @@
 import type { ConversationFilter } from '@amin/contracts';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import {
   actOnConversation,
   type ConversationAction,
   editMessage,
   getConversation,
+  getRefresh,
   listConversations,
   listMessages,
   sendReply,
+  startRefresh,
 } from '../api/conversations.js';
 
 /**
@@ -18,6 +21,11 @@ export const CONVERSATIONS_KEY = ['conversations'] as const;
 export const conversationListsKey = () => [...CONVERSATIONS_KEY, 'list'] as const;
 export const conversationKey = (id: string) => [...CONVERSATIONS_KEY, 'one', id] as const;
 export const messagesKey = (id: string) => [...CONVERSATIONS_KEY, 'messages', id] as const;
+/** How a refresh went: not under CONVERSATIONS_KEY, so the end of one does not ask it again. */
+export const refreshKey = (refreshId: string) => ['conversation-refresh', refreshId] as const;
+
+/** While a refresh runs, the panel asks how it goes this often. */
+export const REFRESH_POLL_MS = 1_500;
 
 /** A list of conversations, page by page, newest first. */
 export function useConversations(filter: ConversationFilter) {
@@ -90,4 +98,39 @@ export function useConversationAction(id: string) {
       if (action !== 'read') void client.invalidateQueries({ queryKey: messagesKey(id) });
     },
   });
+}
+
+/**
+ * «Обновить» (stage 3, part 4c): of one conversation (`id`), or of all of them. `start` puts the
+ * refresh in the background; while it runs, how it goes is asked every REFRESH_POLL_MS; once it
+ * is done, everything of the section loads again (what the live updates did not bring already).
+ * The refresh is this tab's: another conversation opened starts afresh.
+ */
+export function useConversationsRefresh(id: string | undefined) {
+  const client = useQueryClient();
+  const [refreshId, setRefreshId] = useState<{ of: string | undefined; id: string }>();
+  const current = refreshId !== undefined && refreshId.of === id ? refreshId.id : undefined;
+  const start = useMutation({
+    mutationFn: () => startRefresh(id),
+    onSuccess: (response) => setRefreshId({ of: id, id: response.refreshId }),
+  });
+  const status = useQuery({
+    queryKey: refreshKey(current ?? ''),
+    queryFn: ({ signal }) => getRefresh(current!, signal),
+    enabled: current !== undefined,
+    refetchInterval: (query) => (query.state.data?.state === 'running' ? REFRESH_POLL_MS : false),
+  });
+  const state = current === undefined ? undefined : status.data?.state;
+  useEffect(() => {
+    if (state === 'done') void client.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
+  }, [state, client]);
+  return {
+    start: () => start.mutate(),
+    running:
+      start.isPending ||
+      (current !== undefined && !status.isError && (state === undefined || state === 'running')),
+    result: state === 'done' ? (status.data?.result ?? null) : null,
+    failed: state === 'failed' || (current !== undefined && status.isError),
+    error: start.error,
+  };
 }

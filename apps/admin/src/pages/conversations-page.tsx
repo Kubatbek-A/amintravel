@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { errorMessage } from '../api/error-message.js';
 import { customerTitle, previewText } from '../conversations/conversation-text.js';
+import { RefreshButton } from '../conversations/refresh-button.js';
 import { useConversations } from '../conversations/use-conversations.js';
 import { formatDateTime } from '../format.js';
 import { useNotificationPermission } from '../realtime/notifications.js';
@@ -139,8 +140,9 @@ function NotificationsButton() {
 /**
  * The «Диалоги» section (spec, section 9; stage 3, part 6): the conversations of the WhatsApp
  * allow-list, newest first by their latest message, in four lists — open, mine, waiting for a
- * manager, closed. The list keeps itself up to date (the live updates, realtime/). Every signed-in
- * manager; loaded on first visit (app.tsx).
+ * manager, closed. The list keeps itself up to date (the live updates, realtime/); «Обновить»
+ * reads all of them again (stage 3, part 4c). Every signed-in manager; loaded on first visit
+ * (app.tsx).
  */
 export function ConversationsPage() {
   const { t } = useTranslation();
@@ -202,7 +204,10 @@ export function ConversationsPage() {
           <Title order={2}>{t('conversations.title')}</Title>
           <Text c="dimmed">{t('conversations.intro')}</Text>
         </Stack>
-        <NotificationsButton />
+        <Group align="flex-start">
+          <NotificationsButton />
+          <RefreshButton />
+        </Group>
       </Group>
       <SegmentedControl
         aria-label={t('conversations.filter')}
