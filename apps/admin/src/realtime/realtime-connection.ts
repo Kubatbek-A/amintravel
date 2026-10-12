@@ -12,15 +12,21 @@ export const RECONNECT_LONGEST_MS = 30_000;
 /** `open` — updates come; `offline` — the connection is lost and is being opened again. */
 export type RealtimeStatus = 'connecting' | 'open' | 'offline';
 
-/** Codes after which the server will not take the connection again as it is. */
-const FINAL: readonly number[] = Object.values(RealtimeCloseCode);
+/**
+ * Codes after which the server will not take the connection again as it is: the session ended, a
+ * password to change. Too many tabs (4429) is not one: a tab closed meanwhile frees a place.
+ */
+const FINAL: readonly number[] = [
+  RealtimeCloseCode.sessionEnded,
+  RealtimeCloseCode.passwordChangeRequired,
+];
 
 export interface RealtimeHandlers {
   onEvent: (event: RealtimeEvent) => void;
   /** The connection opened; `again` — it was open before and was lost meanwhile. */
   onOpen: (again: boolean) => void;
   onStatus: (status: RealtimeStatus) => void;
-  /** The server closed it for good (the session ended, a password to change, too many tabs). */
+  /** The server closed it for good (the session ended, a password to change). */
   onEnded: (code: number) => void;
   /** Three attempts in a row ended before the connection opened (a refusal shows as 1006). */
   onRetrying?: () => void;
@@ -29,7 +35,8 @@ export interface RealtimeHandlers {
 /**
  * The WebSocket of the panel (`/api/events`, the panel's own origin: the session cookie goes with
  * it). A connection lost is opened again — after 1 s, then twice as long each time, 30 s at most;
- * one the server ended for good is not. What comes is checked (RealtimeEventSchema): anything else
+ * one the server ended for good is not; one refused for too many tabs of the manager (4429) is
+ * opened again after the longest wait. What comes is checked (RealtimeEventSchema): anything else
  * is ignored. Returns the function that closes it for good.
  */
 export function connectRealtime(handlers: RealtimeHandlers): () => void {
@@ -68,6 +75,14 @@ export function connectRealtime(handlers: RealtimeHandlers): () => void {
       handlers.onStatus('offline');
       if (FINAL.includes(event.code)) {
         handlers.onEnded(event.code);
+        return;
+      }
+      if (event.code === RealtimeCloseCode.tooManyConnections) {
+        // Too many tabs of the manager: this one asks again, rarely, until another one closes.
+        retry = setTimeout(
+          open,
+          RECONNECT_LONGEST_MS + Math.floor(Math.random() * RECONNECT_FIRST_MS),
+        );
         return;
       }
       const wait =
