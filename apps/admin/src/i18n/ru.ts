@@ -670,6 +670,11 @@ export const ru = {
     },
     assigned: 'Ведёт: {{name}}',
     notListed: 'Номер не в списке',
+    // The customer's WhatsApp profile (stage 3, live fixes): kept for the listed numbers only.
+    customer: {
+      avatar: 'Фото профиля',
+      whatsappName: 'Имя в WhatsApp: {{name}}',
+    },
     preview: {
       deleted: 'Сообщение удалено клиентом',
       by: {
@@ -726,12 +731,33 @@ export const ru = {
       version: '{{date}}: {{text}}',
       noText: 'без текста',
       reaction: 'Реакция клиента: {{emoji}}',
+      // A manager's own message, edited from the panel (WhatsApp lets it within 15 minutes).
+      edit: 'Изменить',
+      editLabel: 'Новый текст сообщения',
+      save: 'Сохранить',
+      cancel: 'Отмена',
+      // A reply to this very message, quoted in WhatsApp.
+      reply: 'Ответить',
+    },
+    // The message a message answers, shown above it.
+    quote: {
+      label: 'Ответ на сообщение: {{author}}',
+      deleted: 'сообщение удалено клиентом',
+      // By the author of the quoted message (MESSAGE_AUTHORS, @amin/contracts).
+      authors: {
+        customer: 'клиент',
+        ai: 'AI',
+        manager: 'менеджер',
+        system: 'система',
+      },
     },
     conversation: {
       back: '← Все диалоги',
       notFound: 'Такого диалога нет: возможно, ссылка устарела.',
       earlier: 'Показать ранние сообщения',
       empty: 'Сообщений пока нет.',
+      log: 'Переписка',
+      toLatest: 'К последним сообщениям',
       attention:
         'Сообщение клиента пришло с опозданием (его нашла сверка после сбоя), и AI на него не отвечает. Ответьте сами или верните диалог AI.',
       actions: {
@@ -745,16 +771,25 @@ export const ru = {
       label: 'Ответ клиенту',
       placeholder: 'Текст сообщения',
       submit: 'Отправить',
-      hint: 'Ответ уходит в темпе номера: сначала клиент видит «печатает…». Диалог переходит к вам — AI перестаёт отвечать, его неотправленные ответы отменяются.',
+      hint: 'Enter — отправить, Shift+Enter — новая строка. Ответ уходит в темпе номера: сначала клиент видит «печатает…». Диалог переходит к вам — AI перестаёт отвечать, его неотправленные ответы отменяются.',
       empty: 'Введите текст сообщения',
       tooLong: 'Не длиннее {{max}} символов',
       notListed:
         'Номера клиента больше нет в списке «Разрешённые номера» — ответить из админки нельзя.',
+      emoji: 'Смайлики',
+      emojiList: 'Выберите смайлик',
+      replyingTo: 'Ответ на сообщение ({{author}}): {{text}}',
+      cancelReply: 'Не отвечать на это сообщение',
     },
     errors: {
       notListed: 'Номера клиента нет в списке разрешённых: ответ не отправлен.',
       channelNotConfigured: 'WhatsApp не настроен на сервере: ответ не отправлен.',
       notFound: 'Диалог не найден. Обновите список диалогов.',
+      notEditable:
+        'Это сообщение уже нельзя изменить: WhatsApp разрешает правку своих отправленных сообщений в течение 15 минут.',
+      editFailed: 'WhatsApp не принял правку — попробуйте ещё раз.',
+      replyTarget:
+        'На это сообщение нельзя ответить цитатой: оно ещё не отправлено. Отправьте ответ без цитаты.',
     },
   },
   // The live updates of the panel and the notifications of the browser (stage 3, part 6).

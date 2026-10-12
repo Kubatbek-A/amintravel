@@ -1,78 +1,20 @@
-import type { ConversationSummary, MessageView } from '@amin/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatDateTime } from '../format.js';
-import { type FetchMock, mockFetch } from '../test/fetch-mock.js';
+import {
+  AT,
+  CURSOR,
+  calls,
+  conversation,
+  customer,
+  ID,
+  message,
+  OTHER,
+  STAFF,
+  signedIn,
+  withConversation,
+} from '../test/conversations.js';
 import { MANAGER, renderApp } from '../test/render-app.js';
-
-/** A manager without the admin role: the section is theirs too. */
-const STAFF = { ...MANAGER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d11', role: 'manager' } as const;
-const ID = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f01';
-const OTHER = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02';
-const AT = '2026-10-10T08:00:00.000Z';
-const CURSOR = `1791435600000000_${OTHER}`;
-
-const conversation = (overrides: Partial<ConversationSummary> = {}): ConversationSummary => ({
-  id: ID,
-  channel: 'whatsapp',
-  customer: { id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f11', name: 'Айгуль', phone: '996555123456' },
-  mode: 'ai',
-  status: 'open',
-  preexisting: false,
-  assignedManager: null,
-  unreadCount: 0,
-  attention: null,
-  attentionAt: null,
-  lastMessageAt: AT,
-  lastMessage: { author: 'customer', type: 'text', text: 'Хочу в Турцию', deleted: false },
-  listed: true,
-  ...overrides,
-});
-
-const message = (overrides: Partial<MessageView> = {}): MessageView => ({
-  id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01',
-  direction: 'in',
-  author: 'customer',
-  managerName: null,
-  type: 'text',
-  text: 'Здравствуйте',
-  editHistory: [],
-  editedAt: null,
-  deletedAt: null,
-  status: 'received',
-  error: null,
-  heldAt: null,
-  reaction: null,
-  occurredAt: AT,
-  attachments: [],
-  ...overrides,
-});
-
-function signedIn(manager: typeof MANAGER | typeof STAFF = STAFF): FetchMock {
-  const api = mockFetch();
-  api.on('GET', '/auth/me', { status: 200, body: manager });
-  api.on('GET', '/alerts', { status: 200, body: { alerts: [], heldMessages: 0 } });
-  return api;
-}
-
-/** One conversation open in the section, with its messages. */
-function withConversation(
-  api: FetchMock,
-  current: ConversationSummary,
-  messages: MessageView[],
-): void {
-  api.on('GET', `/conversations/${current.id}`, { status: 200, body: current });
-  api.on('GET', `/conversations/${current.id}/messages`, {
-    status: 200,
-    body: { messages, nextBefore: null },
-  });
-  api.on('POST', `/conversations/${current.id}/read`, {
-    status: 200,
-    body: { ...current, unreadCount: 0 },
-  });
-}
-
-const calls = (api: FetchMock, route: string) => api.calls().filter((call) => call.route === route);
 
 describe('the «Диалоги» section', () => {
   afterEach(() => {
@@ -88,7 +30,7 @@ describe('the «Диалоги» section', () => {
           conversation({ unreadCount: 2 }),
           conversation({
             id: OTHER,
-            customer: { id: OTHER, name: null, phone: '77012345678' },
+            customer: customer({ id: OTHER, name: null, phone: '77012345678' }),
             mode: 'human',
             assignedManager: { id: MANAGER.id, name: 'Анна' },
             attention: 'late_message',
@@ -135,7 +77,10 @@ describe('the «Диалоги» section', () => {
       body: url.searchParams.has('before')
         ? {
             conversations: [
-              conversation({ id: OTHER, customer: { id: OTHER, name: 'Бакыт', phone: null } }),
+              conversation({
+                id: OTHER,
+                customer: customer({ id: OTHER, name: 'Бакыт', phone: null }),
+              }),
             ],
             nextBefore: null,
           }

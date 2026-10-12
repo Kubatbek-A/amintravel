@@ -1,7 +1,8 @@
 import { REPLY_MAX_LENGTH } from '@amin/contracts';
 import { Alert, Button, Group, Stack, Text, Textarea } from '@mantine/core';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { sendsOnEnter } from './composer-keys.js';
 import { conversationsErrorMessage } from './conversations-error.js';
 import { useReply } from './use-conversations.js';
 
@@ -9,7 +10,8 @@ import { useReply } from './use-conversations.js';
  * A manager's reply. It goes through the queue of the number, at its pace (a few seconds of
  * "typing…" first): the message shows at once as queued, then sent. Replying hands the
  * conversation to the manager — the AI stops answering it, its replies not sent yet are cancelled.
- * `blocked`: why no reply can go (the contact is no longer on the allow-list); the form is off.
+ * Enter sends, Shift+Enter is a new line (composer-keys.ts). `blocked`: why no reply can go (the
+ * contact is no longer on the allow-list); the form is off.
  */
 export function ReplyForm({
   conversationId,
@@ -23,8 +25,9 @@ export function ReplyForm({
   const [text, setText] = useState('');
   const [invalid, setInvalid] = useState<string>();
 
-  const onSubmit = (event: FormEvent) => {
-    event.preventDefault();
+  const send = () => {
+    // One reply at a time: an Enter held down, or pressed twice, sends it once.
+    if (reply.isPending) return;
     const trimmed = text.trim();
     if (trimmed === '') {
       setInvalid(t('conversations.reply.empty'));
@@ -35,6 +38,17 @@ export function ReplyForm({
       return;
     }
     reply.mutate(trimmed, { onSuccess: () => setText('') });
+  };
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    send();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!sendsOnEnter(event)) return;
+    event.preventDefault();
+    send();
   };
 
   return (
@@ -51,6 +65,7 @@ export function ReplyForm({
             setText(event.currentTarget.value);
             setInvalid(undefined);
           }}
+          onKeyDown={onKeyDown}
           error={invalid}
         />
         {reply.error && (
