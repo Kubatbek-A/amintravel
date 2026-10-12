@@ -31,8 +31,10 @@ export type QueueOutcome =
  * conversation's row. Only to a contact the allow-list has, and only as an answer — the system
  * never writes first (spec, section 8): a conversation exists only once the customer wrote.
  *
- * A manager's reply hands the conversation to the manager and cancels the AI's replies not sent
- * yet (spec, section 11); an AI reply to a conversation in `human` is refused.
+ * A manager's reply hands the conversation to the manager — to the one who wrote, unless another
+ * holds it — and cancels the AI's replies not sent yet (spec, section 11); an AI reply to a
+ * conversation in `human` is refused. The allow-list is read through the transaction (stage 3,
+ * part 6): not through a second connection of the pool while this one is held.
  */
 @Injectable()
 export class OutgoingMessages {
@@ -65,12 +67,14 @@ export class OutgoingMessages {
               eq(customerIdentities.channel, conversation.channel),
             ),
           );
-        if (!(await this.allowList.admits(conversation.channel, identities))) {
+        if (!(await this.allowList.admits(conversation.channel, identities, tx))) {
           return { outcome: 'refused' };
         }
         if (reply.author === 'ai' && conversation.mode === 'human') return { outcome: 'not-ai' };
         if (reply.author === 'ai' && conversation.attention !== null) return { outcome: 'late' };
-        if (reply.author === 'manager') await this.#handToManager(tx, reply.conversationId);
+        if (reply.author === 'manager') {
+          await this.#handToManager(tx, reply.conversationId, reply.managerId);
+        }
         const [message] = await tx
           .insert(messages)
           .values({
@@ -92,15 +96,17 @@ export class OutgoingMessages {
   }
 
   /**
-   * A manager answers: the conversation is theirs, the AI's replies not sent yet are cancelled, and
-   * it no longer waits for a manager.
+   * A manager answers: the conversation is theirs (assigned to them, unless another manager holds
+   * it: only «Взять себе» takes it from them), the AI's replies not sent yet are cancelled, and it
+   * no longer waits for a manager.
    */
-  async #handToManager(tx: Tx, conversationId: string): Promise<void> {
+  async #handToManager(tx: Tx, conversationId: string, managerId: string): Promise<void> {
     await tx
       .update(conversations)
       .set({
         mode: 'human',
         status: 'open',
+        assignedManagerId: sql`coalesce(${conversations.assignedManagerId}, ${managerId}::uuid)`,
         modeChangedAt: modeChangedAtFor('human'),
         attention: null,
         attentionAt: null,

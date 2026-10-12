@@ -1,10 +1,12 @@
 import type { Alert as ChannelAlert } from '@amin/contracts';
 import { Alert, Anchor, Stack, Text } from '@mantine/core';
 import type { TFunction } from 'i18next';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useCurrentManager } from '../auth/session.js';
 import { formatDateTime } from '../format.js';
+import { showNotification } from '../realtime/notifications.js';
 import { useAlerts } from './use-alerts.js';
 
 const COLOR: Record<ChannelAlert['kind'], string> = {
@@ -29,6 +31,30 @@ function messageOf(alert: ChannelAlert, t: TFunction): string {
 }
 
 /**
+ * A notification of the browser for each alert that appears while the tab is hidden (spec, section
+ * 9: a failure of a channel is told by the browser too). Not for the alerts in force when the
+ * panel opens: the page shows those.
+ */
+function useAlertNotifications(alerts: readonly ChannelAlert[] | undefined) {
+  const { t } = useTranslation();
+  const known = useRef<ReadonlySet<string> | undefined>(undefined);
+  useEffect(() => {
+    if (alerts === undefined) return;
+    const kinds = new Set(alerts.map((alert) => alert.kind));
+    if (known.current !== undefined) {
+      for (const alert of alerts) {
+        if (known.current.has(alert.kind)) continue;
+        showNotification(t(`alerts.titles.${alert.kind}`), {
+          body: t('realtime.alertBody'),
+          tag: `alert-${alert.kind}`,
+        });
+      }
+    }
+    known.current = kinds;
+  }, [alerts, t]);
+}
+
+/**
  * The alerts of the channels above every page (spec, section 8: when WhatsApp does not work, the
  * people answering customers answer from the phone). Nothing while all is well, or while the alerts
  * cannot be read: the page itself is not held up by them. An administrator gets the way to
@@ -41,6 +67,7 @@ export function ChannelAlerts() {
     me.data !== undefined && me.data !== null && !me.data.mustChangePassword,
   );
   const data = alerts.data;
+  useAlertNotifications(data?.alerts);
   if (data === undefined || (data.alerts.length === 0 && data.heldMessages === 0)) return null;
   return (
     <Stack gap="xs" mb="md">

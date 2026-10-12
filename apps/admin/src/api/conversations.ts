@@ -1,0 +1,80 @@
+import {
+  type ConversationFilter,
+  type ConversationSummary,
+  ConversationSummarySchema,
+  type ConversationsResponse,
+  ConversationsResponseSchema,
+  type MessagesResponse,
+  MessagesResponseSchema,
+  type ReplyResponse,
+  ReplyResponseSchema,
+} from '@amin/contracts';
+import { apiRequest } from './client.js';
+
+/** What a manager does to a conversation besides replying. */
+export type ConversationAction = 'takeover' | 'return-to-ai' | 'close' | 'read';
+
+/** `?a=1&b=2` of the values that are set; empty when none is. */
+function queryString(values: Record<string, string | undefined>): string {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(values)) {
+    if (value !== undefined) params.set(name, value);
+  }
+  const text = params.toString();
+  return text === '' ? '' : `?${text}`;
+}
+
+/** A page of a list, newest first; `before`: the `nextBefore` of the previous page. */
+export function listConversations(
+  filter: ConversationFilter,
+  before: string | undefined,
+  signal?: AbortSignal,
+): Promise<ConversationsResponse> {
+  return apiRequest(`/conversations${queryString({ filter, before })}`, {
+    schema: ConversationsResponseSchema,
+    signal,
+  });
+}
+
+export function getConversation(id: string, signal?: AbortSignal): Promise<ConversationSummary> {
+  return apiRequest(`/conversations/${encodeURIComponent(id)}`, {
+    schema: ConversationSummarySchema,
+    signal,
+  });
+}
+
+/** A page of the messages, newest first. */
+export function listMessages(
+  id: string,
+  before: string | undefined,
+  signal?: AbortSignal,
+): Promise<MessagesResponse> {
+  return apiRequest(`/conversations/${encodeURIComponent(id)}/messages${queryString({ before })}`, {
+    schema: MessagesResponseSchema,
+    signal,
+  });
+}
+
+export function sendReply(id: string, text: string): Promise<ReplyResponse> {
+  return apiRequest(`/conversations/${encodeURIComponent(id)}/messages`, {
+    method: 'POST',
+    body: { text },
+    schema: ReplyResponseSchema,
+  });
+}
+
+/** Answers with the conversation as it is after the action. */
+export function actOnConversation(
+  id: string,
+  action: ConversationAction,
+): Promise<ConversationSummary> {
+  return apiRequest(`/conversations/${encodeURIComponent(id)}/${action}`, {
+    method: 'POST',
+    schema: ConversationSummarySchema,
+  });
+}
+
+/** Where the file of an attachment is served (the session cookie goes with it). */
+export function attachmentUrl(id: string): string {
+  return `/api/attachments/${encodeURIComponent(id)}`;
+}

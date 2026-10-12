@@ -7,6 +7,7 @@ import {
 } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger } from 'nestjs-pino';
+import type { Db, Tx } from '../db/client.js';
 import { SettingsStore, type StoredSetting } from './settings-store.js';
 
 /**
@@ -19,7 +20,8 @@ export const SETTINGS_CACHE_MS = 30_000;
 
 /** Where SettingsService reads the stored values: SettingsStore, or a test's stand-in. */
 export interface SettingsSource {
-  load(): Promise<StoredSetting[]>;
+  /** `executor`: the transaction to read in; omitted, the source's own connections. */
+  load(executor?: Db | Tx): Promise<StoredSetting[]>;
 }
 
 /** Where SettingsService writes its lines. PinoLogger fits it. */
@@ -78,9 +80,15 @@ export class SettingsService {
    * setting whose old value must not be used a moment longer than it is stored (the allow-list of
    * WhatsApp: a number taken off it gets nothing more). The cache takes what was read. A database
    * that cannot be read is an error here, not the values read before: the caller fails closed.
+   *
+   * `executor`: a caller inside a transaction reads through it (stage 3, part 6). Otherwise the read
+   * would wait for a second connection of the pool while the transaction holds one — with a small
+   * pool and several such callers at once, for ever. What is read through a transaction is not
+   * kept: the transaction may still roll back.
    */
-  async current<K extends SettingKey>(key: K): Promise<SettingValue<K>> {
-    const values = await this.#load();
+  async current<K extends SettingKey>(key: K, executor?: Db | Tx): Promise<SettingValue<K>> {
+    const values =
+      executor === undefined ? await this.#load() : this.#check(await this.source.load(executor));
     return (values.has(key) ? values.get(key) : SETTINGS[key].default) as SettingValue<K>;
   }
 

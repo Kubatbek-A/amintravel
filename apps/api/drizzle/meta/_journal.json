@@ -120,6 +120,20 @@
       "when": 1791625638983,
       "tag": "0016_channel_watch",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1791736626442,
+      "tag": "0017_conversation_lists",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1791736630569,
+      "tag": "0018_change_notifications",
+      "breakpoints": true
     }
   ]
 }

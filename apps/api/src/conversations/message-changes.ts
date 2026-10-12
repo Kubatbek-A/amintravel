@@ -201,7 +201,10 @@ export class MessageChanges {
       .where(and(eq(messages.channel, ref.channel), eq(messages.externalId, ref.externalId)));
     if (rows.length === 0) return (await this.#exists(ref, executor)) ? 'refused' : 'missing';
     const identities: ContactIdentity[] = rows;
-    return (await this.allowList.admits(ref.channel, identities)) ? 'admitted' : 'refused';
+    // Through the caller's transaction, when it has one: not a second connection of the pool.
+    return (await this.allowList.admits(ref.channel, identities, executor))
+      ? 'admitted'
+      : 'refused';
   }
 
   async #exists(ref: MessageRef, executor: Db | Tx = this.db): Promise<boolean> {

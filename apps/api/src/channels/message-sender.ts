@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { ContactAllowList } from '../conversations/contact-allow-list.js';
@@ -19,7 +19,7 @@ import {
   type OutgoingMessage,
 } from './channel-gateway.js';
 import { type HoldReason, holdOf, restrictChannel } from './channel-watch.js';
-import { nextSendAt, type SendPace, typingTime } from './send-pace.js';
+import { nextSendAt, paceLockName, type SendPace, typingTime } from './send-pace.js';
 
 /**
  * The longest the calls to the channel of one job take, together (a new id, typing, a send): within
@@ -49,14 +49,39 @@ export const CHANNEL_NOT_TAKEN = 'the channel did not take the message';
 /** Why a message to a contact taken off the allow-list is not sent (stored, shown). */
 export const NOT_LISTED = 'the contact is not on the allow-list';
 
-/** The pace message.send keeps (SEND_PACE; settings of the «WhatsApp» group in part 6). */
+/**
+ * The pace message.send keeps: the settings of the «WhatsApp» group, read for each message
+ * (paceOfSettings, stage 3 part 6), or a fixed one (the tests).
+ */
 export const PACE_OF_SENDING = Symbol('PACE_OF_SENDING');
+export type PaceSource = SendPace | (() => Promise<SendPace>);
+
+/**
+ * How long a message waits for an earlier one of its conversation that is still to go: the
+ * messages of a conversation go one by one, in the order they were written (a manager who sends two
+ * replies in a row; part 5 «Переносы»: held messages given back at once).
+ */
+export const ORDER_WAIT_MS = 2_000;
+/**
+ * An earlier message still to go counts only this long after it was written: one that hangs longer
+ * (its job lost) holds back nothing — the conversation is not stuck for ever behind it.
+ */
+const ORDER_WINDOW_MS = 2 * 60 * 60_000;
+/**
+ * A reply cancelled while the customer sees "typing…" (a manager took the conversation): its job
+ * that comes at the end of the typing stops it, if it comes within this time.
+ */
+const ABANDON_WITHIN_MS = 60_000;
 
 /** What the claim decided: type, send, wait, hold for the channel, or nothing (the reason is logged). */
 type Claim =
   | { type: OutgoingMessage }
   | { send: OutgoingMessage; typeFirst: boolean }
-  | { skip: 'not-queued' | 'cancelled' | 'refused' | 'missing' | 'unknown-outcome' }
+  | {
+      skip: 'not-queued' | 'cancelled' | 'refused' | 'missing' | 'unknown-outcome';
+      /** The customer saw "typing…" for it: the channel stops showing it. */
+      abandon?: boolean;
+    }
   | { deferred: Date }
   | { held: HoldReason };
 
@@ -73,10 +98,13 @@ type Claim =
  *    `queued` goes on; an AI reply to a conversation a manager took is cancelled; a contact whose
  *    numbers are all off the allow-list (read as stored now) gets nothing (`failed`), and the
  *    channel gets only the listed numbers.
- * 3. Typing: the first claim keeps the pace (SendPace: a later job if needed), marks the message
- *    typed until a moment (`typing_until`; it counts for the pace from now on) and puts the job of
- *    the send in the queue for that moment; then the channel shows "typing…". The worker never
- *    sleeps: a pause is the start time of a job.
+ * 3. Typing: the first claim waits for an earlier message of the conversation still to go (the
+ *    order of writing), keeps the pace (SendPace, read from the settings: a later job if needed) —
+ *    under a lock of the channel's pace, so two workers count each other's messages — marks the
+ *    message typed until a moment (`typing_until`; it counts for the pace from now on) and puts the
+ *    job of the send in the queue for that moment; then the channel shows "typing…". The worker
+ *    never sleeps: a pause is the start time of a job. A reply cancelled meanwhile (a manager took
+ *    the conversation) has its typing stopped by that job (ChannelGateway.abandon).
  * 4. The send: the claim takes a lease (`sending_until`) — no other attempt sends the message
  *    until it ends, so two attempts that overlap (a job retried while it still runs, a second
  *    worker) send it once — and puts a guard job in the queue for when it ends. Outside the
@@ -105,7 +133,7 @@ export class MessageSender {
     @Inject(CHANNEL_GATEWAYS) gateways: readonly ChannelGateway[],
     private readonly allowList: ContactAllowList,
     private readonly queue: QueueService,
-    @Inject(PACE_OF_SENDING) private readonly pace: SendPace,
+    @Inject(PACE_OF_SENDING) private readonly pace: PaceSource,
     @InjectPinoLogger(MessageSender.name) private readonly logger: PinoLogger,
   ) {
     this.#gateways = new Map(gateways.map((gateway) => [gateway.channel, gateway]));
@@ -121,6 +149,7 @@ export class MessageSender {
         channel: messages.channel,
         status: messages.status,
         externalId: messages.externalId,
+        typingUntil: messages.typingUntil,
       })
       .from(messages)
       .where(and(eq(messages.id, messageId), eq(messages.direction, 'out')));
@@ -128,15 +157,26 @@ export class MessageSender {
       this.logger.warn({ messageId }, 'message not sent: no such outgoing message');
       return;
     }
-    if (message.status !== 'queued') return;
+    const gateway = this.#gateways.get(message.channel);
+    if (message.status !== 'queued') {
+      // A reply cancelled while the customer saw "typing…": this job came at the end of the typing.
+      if (!guard && gateway !== undefined && message.status === 'cancelled') {
+        const typed = message.typingUntil;
+        if (typed !== null && Date.now() - typed.getTime() < ABANDON_WITHIN_MS) {
+          await this.#abandon(messageId, gateway);
+        }
+      }
+      return;
+    }
     if (guard) {
       await this.#checkLease(messageId);
       return;
     }
-    const gateway = this.#gateways.get(message.channel);
     if (gateway === undefined) {
       throw new TerminalJobError(new Error(`the channel ${message.channel} has no gateway`));
     }
+    // Read before the claim, not inside its transaction: the settings come from the cache.
+    const pace = typeof this.pace === 'function' ? await this.pace() : this.pace;
     const deadline = AbortSignal.timeout(CHANNEL_CALL_TIMEOUT_MS);
     if (message.externalId === null) {
       try {
@@ -148,12 +188,13 @@ export class MessageSender {
     }
 
     const claim = await withoutCustomerData('claim a message', () =>
-      withTransaction(this.pool, (tx) => this.#claim(tx, messageId)),
+      withTransaction(this.pool, (tx) => this.#claim(tx, messageId, pace)),
     );
     if ('skip' in claim) {
       // An unknown outcome is a failure the manager must see: it is logged as `#fail` logs one.
       const log = claim.skip === 'unknown-outcome' ? 'warn' : 'info';
       this.logger[log]({ messageId, outcome: claim.skip }, 'message not sent');
+      if (claim.abandon === true) await this.#abandon(messageId, gateway);
       return;
     }
     if ('deferred' in claim) {
@@ -173,6 +214,7 @@ export class MessageSender {
     if (!(await this.#stillToSend(messageId))) {
       await this.#release(messageId);
       this.logger.info({ messageId, outcome: 'cancelled' }, 'message not sent');
+      await this.#abandon(messageId, gateway);
       return;
     }
     try {
@@ -233,7 +275,7 @@ export class MessageSender {
     );
   }
 
-  async #claim(tx: Tx, messageId: string): Promise<Claim> {
+  async #claim(tx: Tx, messageId: string, pace: SendPace): Promise<Claim> {
     const [owner] = await tx
       .select({ conversationId: messages.conversationId })
       .from(messages)
@@ -268,7 +310,12 @@ export class MessageSender {
         .update(messages)
         .set({ status: 'cancelled', sendingUntil: null, heldAt: null })
         .where(eq(messages.id, messageId));
-      return { skip: 'cancelled' };
+      return {
+        skip: 'cancelled',
+        abandon:
+          message.typingUntil !== null &&
+          Date.now() - message.typingUntil.getTime() < ABANDON_WITHIN_MS,
+      };
     }
     const identities = await tx
       .select({ kind: customerIdentities.kind, externalId: customerIdentities.externalId })
@@ -279,7 +326,8 @@ export class MessageSender {
           eq(customerIdentities.channel, conversation.channel),
         ),
       );
-    const numbers = await this.allowList.listedNumbers(conversation.channel, identities);
+    // Through this transaction: not a second connection of the pool while this one is held.
+    const numbers = await this.allowList.listedNumbers(conversation.channel, identities, tx);
     if (numbers.length === 0) {
       await tx
         .update(messages)
@@ -320,10 +368,40 @@ export class MessageSender {
     };
     let typeFirst = false;
     if (message.typingUntil === null) {
-      const deferred = await nextSendAt(tx, owner.conversationId, this.pace, now);
+      // The messages of a conversation go in the order they were written: an earlier one still to
+      // go (not typed yet, not held for the channel) goes first.
+      const [earlier] = await tx
+        .select({ id: messages.id })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.conversationId, owner.conversationId),
+            eq(messages.direction, 'out'),
+            eq(messages.status, 'queued'),
+            isNull(messages.typingUntil),
+            isNull(messages.heldAt),
+            gt(messages.createdAt, new Date(now.getTime() - ORDER_WINDOW_MS)),
+            sql`(${messages.createdAt}, ${messages.id}) < (SELECT m.created_at, m.id FROM messages m WHERE m.id = ${messageId}::uuid)`,
+          ),
+        )
+        .limit(1);
+      if (earlier !== undefined) {
+        // It cannot go before the pace lets the conversation's next message go either: one look
+        // then, not one every 2 s meanwhile (a reply over the hourly limit waits long).
+        const paceAt = await nextSendAt(tx, owner.conversationId, pace, now);
+        const at = Math.max(now.getTime() + ORDER_WAIT_MS, paceAt?.getTime() ?? 0);
+        return this.#deferTo(tx, messageId, new Date(at));
+      }
+      // One claim of the channel reads and takes the pace at a time, whichever worker runs it:
+      // otherwise two would both find the minute free and go out together.
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${paceLockName(conversation.channel)}, 0))`,
+      );
+      const paced = new Date();
+      const deferred = await nextSendAt(tx, owner.conversationId, pace, paced);
       if (deferred !== null) return this.#deferTo(tx, messageId, deferred);
-      const typing = typingTime(outgoing.text, this.pace);
-      const until = new Date(now.getTime() + typing);
+      const typing = typingTime(outgoing.text, pace);
+      const until = new Date(paced.getTime() + typing);
       // From now on the message counts for the pace, at the time it will go.
       await tx
         .update(messages)
@@ -413,6 +491,56 @@ export class MessageSender {
     );
     if (failed.length > 0) {
       this.logger.warn({ messageId, reason: UNKNOWN_OUTCOME }, 'message failed');
+    }
+  }
+
+  /**
+   * Stops the "typing…" the customer sees for a reply that will not go (stage 3, part 6): the
+   * conversation was taken by a manager while it was typed. Only to the contact's listed numbers,
+   * as stored now — none, nothing is called. A courtesy: a failure is logged, nothing more.
+   */
+  async #abandon(messageId: string, gateway: ChannelGateway): Promise<void> {
+    if (gateway.abandon === undefined) return;
+    try {
+      const [owner] = await this.db
+        .select({
+          conversationId: conversations.id,
+          customerId: conversations.customerId,
+          channel: conversations.channel,
+        })
+        .from(messages)
+        .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+        .where(eq(messages.id, messageId));
+      if (owner === undefined) return;
+      // Another reply of the conversation is typed or sent now: its "typing…" stays.
+      const [busy] = await this.db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.conversationId, owner.conversationId),
+            eq(messages.direction, 'out'),
+            eq(messages.status, 'queued'),
+            sql`${messages.typingUntil} is not null and ${messages.id} <> ${messageId}::uuid`,
+          ),
+        )
+        .limit(1);
+      if (busy !== undefined) return;
+      const identities = await this.db
+        .select({ kind: customerIdentities.kind, externalId: customerIdentities.externalId })
+        .from(customerIdentities)
+        .where(
+          and(
+            eq(customerIdentities.customerId, owner.customerId),
+            eq(customerIdentities.channel, owner.channel),
+          ),
+        );
+      const numbers = await this.allowList.listedNumbers(owner.channel, identities);
+      if (numbers.length === 0) return;
+      await gateway.abandon({ messageId, numbers }, AbortSignal.timeout(CHANNEL_CALL_TIMEOUT_MS));
+      this.logger.info({ messageId }, 'message typing stopped');
+    } catch (error) {
+      this.logger.warn({ messageId, reason: describeError(error) }, 'message typing not stopped');
     }
   }
 

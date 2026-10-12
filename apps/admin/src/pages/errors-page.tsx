@@ -3,14 +3,16 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
 import { DeadLetterTab } from '../error-log/dead-letter-tab.js';
+import { DeliveryFailuresTab } from '../error-log/delivery-failures-tab.js';
 import { SupplierErrorsTab } from '../error-log/supplier-errors-tab.js';
 import { useErrorLogSummary } from '../error-log/use-error-log.js';
 
-type Tab = 'suppliers' | 'jobs';
+type Tab = 'suppliers' | 'jobs' | 'deliveries';
+const TABS: readonly Tab[] = ['suppliers', 'jobs', 'deliveries'];
 
 /**
- * The «Ошибки» section: failed requests to suppliers and jobs that failed for good, a tab each.
- * Loaded on first visit (app.tsx): its code is not in the main bundle.
+ * The «Ошибки» section: failed requests to suppliers, jobs that failed for good and messages that
+ * did not go out, a tab each. Loaded on first visit (app.tsx): its code is not in the main bundle.
  */
 export function ErrorsPage() {
   const { t } = useTranslation();
@@ -45,7 +47,7 @@ export function ErrorsPage() {
       </Stack>
       <Tabs
         value={tab}
-        onChange={(value) => setTab(value === 'jobs' ? 'jobs' : 'suppliers')}
+        onChange={(value) => setTab(TABS.find((tab) => tab === value) ?? 'suppliers')}
         // Each list loads when its tab is opened, not both at once.
         keepMounted={false}
       >
@@ -74,12 +76,16 @@ export function ErrorsPage() {
           >
             {t('errorLog.tabs.jobs')}
           </Tabs.Tab>
+          <Tabs.Tab value="deliveries">{t('errorLog.tabs.deliveries')}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="suppliers" pt="md">
           <SupplierErrorsTab suppliers={summary.data.suppliers} />
         </Tabs.Panel>
         <Tabs.Panel value="jobs" pt="md">
           <DeadLetterTab sources={summary.data.jobs.sources} />
+        </Tabs.Panel>
+        <Tabs.Panel value="deliveries" pt="md">
+          <DeliveryFailuresTab />
         </Tabs.Panel>
       </Tabs>
     </Stack>

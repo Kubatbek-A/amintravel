@@ -135,6 +135,15 @@ export function EditSettingDialog({
 
   const setText = (field: string, text: string) => {
     setTexts((current) => ({ ...current, [field]: text }));
+    // A message about the text as it was no longer holds once it changes (stage 3, part 1
+    // «Переносы»): it comes back at the next «Сохранить» if the new text is wrong too.
+    setBadLine(undefined);
+    setRefused((current) => {
+      if (!current.has(field)) return current;
+      const next = new Set(current);
+      next.delete(field);
+      return next;
+    });
   };
 
   return (

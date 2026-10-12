@@ -6,6 +6,7 @@ import { CatalogModule } from './catalog/catalog.module.js';
 import { ChannelsWebModule } from './channels/channels-web.module.js';
 import type { AppConfig } from './config/config.js';
 import { ConfigModule } from './config/config.module.js';
+import { ConversationsAdminModule } from './conversations/conversations-admin.module.js';
 import { ConversationsModule } from './conversations/conversations.module.js';
 import { DatabaseModule } from './db/database.module.js';
 import { ErrorLogModule } from './error-log/error-log.module.js';
@@ -15,6 +16,7 @@ import { AllExceptionsFilter } from './http/all-exceptions.filter.js';
 import { loggerModule } from './logging/logger.js';
 import { ManagersModule } from './managers/managers.module.js';
 import { QueueModule } from './queue/queue.module.js';
+import { RealtimeModule } from './realtime/realtime.module.js';
 import { SearchModule } from './search/search.module.js';
 import { SettingsAdminModule } from './settings/settings-admin.module.js';
 import { SettingsModule } from './settings/settings.module.js';
@@ -26,7 +28,7 @@ export interface WebModuleOptions {
   logDestination?: DestinationStream;
 }
 
-/** Root module of the web role: the HTTP API. */
+/** Root module of the web role: the HTTP API and the WebSocket of the admin panel. */
 @Module({})
 export class WebModule {
   static forRoot(config: AppConfig, options: WebModuleOptions = {}): DynamicModule {
@@ -49,6 +51,8 @@ export class WebModule {
         ErrorLogModule,
         ConversationsModule,
         ChannelsWebModule,
+        ConversationsAdminModule,
+        RealtimeModule,
       ],
       controllers: [HealthController],
       providers: [ReadinessService, { provide: APP_FILTER, useClass: AllExceptionsFilter }],

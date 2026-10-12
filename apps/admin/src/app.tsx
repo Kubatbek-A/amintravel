@@ -40,6 +40,12 @@ const ErrorsPage = lazySection(() =>
 const ChannelsPage = lazySection(() =>
   import('./pages/channels-page.js').then((module) => module.ChannelsPage),
 );
+const ConversationsPage = lazySection(() =>
+  import('./pages/conversations-page.js').then((module) => module.ConversationsPage),
+);
+const ConversationPage = lazySection(() =>
+  import('./pages/conversation-page.js').then((module) => module.ConversationPage),
+);
 
 /**
  * The password form inside the frame when chosen from the menu, alone when it is required. Once a
@@ -76,6 +82,8 @@ export function AppRoutes() {
         }
       >
         <Route index element={<HomePage />} />
+        <Route path="conversations" element={<ConversationsPage />} />
+        <Route path="conversations/:id" element={<ConversationPage />} />
         <Route path="search" element={<SearchPage />} />
         <Route
           path="managers"

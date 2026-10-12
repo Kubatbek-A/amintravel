@@ -437,7 +437,9 @@ describe('the watchdog of WhatsApp (channel.watchdog)', () => {
     await contacts.markConnected(new Date(Date.now() - 60 * MINUTE));
     await contacts.save({ number: '996800000001', lid: null, preexisting: true });
 
-    await watchdog(fakeWaha({ status: 'SCAN_QR_CODE' }).client).run();
+    // The row's time is the database's clock, the run's is Node's: a second ahead, so the row is
+    // older than the run however close the two clocks are.
+    await watchdog(fakeWaha({ status: 'SCAN_QR_CODE' }).client).run(new Date(Date.now() + 1_000));
 
     expect(await contacts.connectedAt()).toBeUndefined();
     expect(

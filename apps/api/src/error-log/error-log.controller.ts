@@ -1,5 +1,8 @@
 import {
   type DeadLetterJobsQuery,
+  type DeliveryFailuresQuery,
+  DeliveryFailuresQuerySchema,
+  type DeliveryFailuresResponse,
   DeadLetterJobsQuerySchema,
   type DeadLetterJobsResponse,
   type DeleteDeadLetterJobResponse,
@@ -16,14 +19,15 @@ import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { DeadLetterJobs } from '../queue/dead-letter-jobs.js';
 import { SupplierErrorStore } from '../suppliers/supplier-error-store.js';
+import { DeliveryFailures } from './delivery-failures.js';
 
 /** An id that is not a UUID is a malformed request (400), not a missing job. */
 const IdSchema = z.uuid().transform((id) => id.toLowerCase());
 
 /**
  * The «Ошибки» section (spec, section 9, `GET /errors`): administrators only. Failed requests to
- * suppliers and the jobs of the dead-letter queue, with their redrive and deletion. Stages 3–4
- * add the failures of message delivery and of the AI's tools as lists of their own here.
+ * suppliers, the jobs of the dead-letter queue, with their redrive and deletion, and the failures
+ * of message delivery (stage 3, part 6). Stage 4 adds the failures of the AI's tools here.
  */
 @Controller('errors')
 @Roles('admin')
@@ -31,6 +35,7 @@ export class ErrorLogController {
   constructor(
     private readonly supplierErrors: SupplierErrorStore,
     private readonly deadLetter: DeadLetterJobs,
+    private readonly deliveries: DeliveryFailures,
   ) {}
 
   /** What the tabs count: each supplier's failures of the last day, the waiting jobs by queue. */
@@ -58,6 +63,14 @@ export class ErrorLogController {
     @Query(new ZodValidationPipe(DeadLetterJobsQuerySchema)) query: DeadLetterJobsQuery,
   ): Promise<DeadLetterJobsResponse> {
     return this.deadLetter.page(query);
+  }
+
+  /** The outgoing messages that did not go out, newest first. */
+  @Get('deliveries')
+  deliveryFailures(
+    @Query(new ZodValidationPipe(DeliveryFailuresQuerySchema)) query: DeliveryFailuresQuery,
+  ): Promise<DeliveryFailuresResponse> {
+    return this.deliveries.page(query);
   }
 
   /** Sends the job back to its queue; repeating it is harmless (`gone`). */

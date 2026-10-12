@@ -63,6 +63,8 @@ export class TestChannel implements ChannelGateway {
   readonly prepared: OutgoingMessage[] = [];
   /** Runs inside `prepare`; what it throws, `prepare` throws. */
   beforePrepare: (message: OutgoingMessage) => Promise<void> = () => Promise.resolve();
+  /** Every reply whose typing it was told to stop, in order. */
+  readonly abandoned: Pick<OutgoingMessage, 'messageId' | 'numbers'>[] = [];
 
   /** When the channel was told its session works, each time. */
   readonly connections: Date[] = [];
@@ -166,6 +168,11 @@ export class TestChannel implements ChannelGateway {
   async prepare(message: OutgoingMessage): Promise<void> {
     await this.beforePrepare(message);
     this.prepared.push(message);
+  }
+
+  abandon(message: Pick<OutgoingMessage, 'messageId' | 'numbers'>): Promise<void> {
+    this.abandoned.push(message);
+    return Promise.resolve();
   }
 
   async send(message: OutgoingMessage): Promise<void> {

@@ -1,0 +1,3 @@
+CREATE INDEX "conversations_status_last_message_at_idx" ON "conversations" USING btree ("status","last_message_at","id");--> statement-breakpoint
+CREATE INDEX "conversations_assigned_manager_id_idx" ON "conversations" USING btree ("assigned_manager_id","last_message_at","id");--> statement-breakpoint
+CREATE INDEX "conversations_attention_idx" ON "conversations" USING btree ("last_message_at","id") WHERE "conversations"."attention" is not null;

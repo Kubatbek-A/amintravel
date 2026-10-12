@@ -1,0 +1,52 @@
+import { type ConversationSummary, formatPhoneNumber, type MessageView } from '@amin/contracts';
+import type { TFunction } from 'i18next';
+
+/** How a customer is named: the name, else the number, else «Без имени». */
+export function customerTitle(
+  customer: { name: string | null; phone: string | null },
+  t: TFunction,
+): string {
+  if (customer.name !== null && customer.name.trim() !== '') return customer.name;
+  if (customer.phone !== null) return formatPhoneNumber(customer.phone);
+  return t('conversations.noName');
+}
+
+/** The line of the list under a conversation: who wrote its latest message, and what. */
+export function previewText(message: ConversationSummary['lastMessage'], t: TFunction): string {
+  if (message === null) return '';
+  if (message.deleted) return t('conversations.preview.deleted');
+  const prefix =
+    message.author === 'customer' ? '' : t(`conversations.preview.by.${message.author}`);
+  const body =
+    message.text !== null && message.text.trim() !== ''
+      ? message.text
+      : t(`conversations.preview.types.${message.type}`);
+  return `${prefix}${body}`;
+}
+
+/** Who wrote a message, as the conversation shows it. */
+export function authorLabel(message: MessageView, t: TFunction): string {
+  switch (message.author) {
+    case 'customer':
+      return t('conversations.authors.customer');
+    case 'ai':
+      return t('conversations.authors.ai');
+    case 'manager':
+      return message.managerName ?? t('conversations.authors.phone');
+    case 'system':
+      return t('conversations.authors.system');
+  }
+}
+
+/** Images the panel shows in place (the API serves only these inline). */
+const INLINE_IMAGES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
+/** True for a file the panel shows as a picture. */
+export function isInlineImage(mimeType: string | null): boolean {
+  return INLINE_IMAGES.includes(mimeType?.split(';')[0]?.trim().toLowerCase() ?? '');
+}
+
+/** True for a voice message or other sound the browser plays in place. */
+export function isAudio(mimeType: string | null): boolean {
+  return mimeType?.toLowerCase().startsWith('audio/') === true;
+}
