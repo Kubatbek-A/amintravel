@@ -32,7 +32,8 @@ const numberText = (value: number): string => String(value).replace('.', ',');
 
 /**
  * The texts of the fields for a value: `value` for a number and for a list of phone numbers (one
- * per line, with the plus sign), one per currency for the som rates (empty: no rate).
+ * per line, with the plus sign), one per currency for the som rates (empty: no rate). The kinds the
+ * section does not change yet (`isEditable`) have none.
  */
 function textsOf(input: SettingInput, value: unknown): Record<string, string> {
   if (input.kind === 'integer') {
@@ -42,6 +43,7 @@ function textsOf(input: SettingInput, value: unknown): Record<string, string> {
     const numbers = Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [];
     return { value: numbers.map(formatPhoneNumber).join('\n') };
   }
+  if (input.kind !== 'rates') return {};
   const rates = (typeof value === 'object' && value !== null ? value : {}) as Record<
     string,
     unknown
@@ -64,6 +66,7 @@ function valueOf(input: SettingInput, texts: Record<string, string>): unknown {
     const read = readPhoneLines(texts['value'] ?? '');
     return 'numbers' in read ? read.numbers : undefined;
   }
+  if (input.kind !== 'rates') return undefined;
   return Object.fromEntries(
     input.currencies.flatMap((currency) => {
       const rate = parseNumber(texts[currency] ?? '');
@@ -88,6 +91,11 @@ function fieldError(input: SettingInput, t: TFunction): string {
       });
     case 'phones':
       return t('settings.edit.phonesTooMany', { max: input.maxItems });
+    case 'switch':
+    case 'choice':
+    case 'workHours':
+    case 'texts':
+      return '';
   }
 }
 

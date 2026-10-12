@@ -4,6 +4,8 @@ import { createI18n } from '../i18n/i18n.js';
 import {
   formatHistoryValue,
   formatSettingValue,
+  formatWeekdays,
+  isEditable,
   readPhoneLines,
   settingLabel,
 } from './setting-text.js';
@@ -53,6 +55,47 @@ describe('the texts of the settings', () => {
     );
     expect(formatSettingValue(input, [], t)).toBe('нет — ни один чат не обрабатывается');
     expect(formatSettingValue(input, [996555123456], t)).toBe('[996555123456]');
+  });
+
+  it('shows the settings of the AI: on or off, the choice, the dollars', () => {
+    expect(formatSettingValue(SETTINGS['ai.enabled'].input, false, t)).toBe('выключено');
+    expect(formatSettingValue(SETTINGS['ai.enabled'].input, true, t)).toBe('включено');
+    expect(formatSettingValue(SETTINGS['ai.model'].input, 'gpt-6-luna', t)).toBe('gpt-6-luna');
+    expect(formatSettingValue(SETTINGS['ai.model'].input, 'claude-haiku-4-5', t)).toBe(
+      '"claude-haiku-4-5"',
+    );
+    expect(formatSettingValue(SETTINGS['ai.dailyBudgetUsd'].input, 5, t)).toBe('5 $');
+  });
+
+  it('shows the days of work, those in a row as a range, and the hours', () => {
+    const { input, default: hours } = SETTINGS['business.workHours'];
+
+    expect(formatSettingValue(input, hours, t)).toBe('пн–сб, 09:00–18:00');
+    expect(formatWeekdays([1, 3, 5])).toBe('пн, ср, пт');
+    expect(formatWeekdays([1, 2, 4, 5, 6, 7])).toBe('пн, вт, чт–вс');
+    expect(formatSettingValue(input, { days: ['пн'], from: '09:00', to: '18:00' }, t)).toBe(
+      '{"days":["пн"],"from":"09:00","to":"18:00"}',
+    );
+  });
+
+  it('shows the texts of the reply promise in the order of their fields', () => {
+    const { input } = SETTINGS['business.replyPromise'];
+
+    expect(formatSettingValue(input, { offHours: 'Утром.', workHours: 'За час.' }, t)).toBe(
+      'За час. · Утром.',
+    );
+    expect(formatSettingValue(input, { workHours: 'За час.' }, t)).toBe('{"workHours":"За час."}');
+  });
+
+  it('changes numbers, rates and phone numbers here, the new kinds of stage 4 not yet', () => {
+    expect(isEditable(SETTINGS['search.cacheMinutes'].input)).toBe(true);
+    expect(isEditable(SETTINGS['business.kgsRates'].input)).toBe(true);
+    expect(isEditable(SETTINGS['whatsapp.allowedNumbers'].input)).toBe(true);
+    expect(isEditable(SETTINGS['pace.silenceSeconds'].input)).toBe(true);
+    expect(isEditable(SETTINGS['ai.enabled'].input)).toBe(false);
+    expect(isEditable(SETTINGS['ai.model'].input)).toBe(false);
+    expect(isEditable(SETTINGS['business.workHours'].input)).toBe(false);
+    expect(isEditable(SETTINGS['business.replyPromise'].input)).toBe(false);
   });
 
   it('reads the numbers typed one per line, each once, skipping empty lines', () => {

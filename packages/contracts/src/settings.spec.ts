@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { AI_EFFORTS, AI_MODEL_IDS } from './ai-models.js';
 import {
   ALLOWED_NUMBERS_MAX,
   isSettingKey,
@@ -14,6 +15,15 @@ describe('the settings registry', () => {
     expect(
       Object.fromEntries(SETTING_KEYS.map((key) => [key, settingDefinition(key).default])),
     ).toEqual({
+      'ai.enabled': false,
+      'ai.model': 'gpt-6-luna',
+      'ai.effort': 'low',
+      'ai.maxToolSteps': 6,
+      'ai.contextMessages': 40,
+      'ai.dailyBudgetUsd': 5,
+      'pace.silenceSeconds': 8,
+      'pace.seriesMaxSeconds': 40,
+      'pace.maxRestarts': 2,
       'search.supplierTimeoutSeconds': 15,
       'search.supplierConcurrency': 2,
       'search.supplierMaxResponseMebibytes': 32,
@@ -21,6 +31,12 @@ describe('the settings registry', () => {
       'search.cacheMinutes': 5,
       'search.offersForAi': 8,
       'business.kgsRates': {},
+      'business.workHours': { days: [1, 2, 3, 4, 5, 6], from: '09:00', to: '18:00' },
+      'business.replyPromise': {
+        workHours: 'Менеджер свяжется с вами в течение часа.',
+        offHours:
+          'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 9:00.',
+      },
       'whatsapp.allowedNumbers': [],
       'whatsapp.maxReplyAgeMinutes': 30,
       'whatsapp.sendsPerMinute': 6,
@@ -47,7 +63,7 @@ describe('the settings registry', () => {
   });
 
   it('has a setting in every group, and lists the groups in the order of the section', () => {
-    expect(SETTING_GROUPS).toEqual(['search', 'business', 'whatsapp', 'watchdog']);
+    expect(SETTING_GROUPS).toEqual(['ai', 'pace', 'search', 'business', 'whatsapp', 'watchdog']);
     for (const group of SETTING_GROUPS) {
       expect(SETTING_KEYS.some((key) => SETTINGS[key].group === group)).toBe(true);
     }
@@ -56,6 +72,18 @@ describe('the settings registry', () => {
   it('pins the input of every setting, and its schema takes exactly that range', () => {
     // The ranges reach the live suppliers: changing one is a decision, not an edit in passing.
     expect(Object.fromEntries(SETTING_KEYS.map((key) => [key, SETTINGS[key].input]))).toEqual({
+      'ai.enabled': { kind: 'switch' },
+      'ai.model': { kind: 'choice', options: ['gpt-6-luna', 'gpt-6.1-sol'] },
+      'ai.effort': {
+        kind: 'choice',
+        options: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+      },
+      'ai.maxToolSteps': { kind: 'integer', min: 1, max: 12, unit: 'count' },
+      'ai.contextMessages': { kind: 'integer', min: 10, max: 100, unit: 'count' },
+      'ai.dailyBudgetUsd': { kind: 'integer', min: 1, max: 100, unit: 'dollars' },
+      'pace.silenceSeconds': { kind: 'integer', min: 0, max: 60, unit: 'seconds' },
+      'pace.seriesMaxSeconds': { kind: 'integer', min: 5, max: 300, unit: 'seconds' },
+      'pace.maxRestarts': { kind: 'integer', min: 0, max: 5, unit: 'count' },
       'search.supplierTimeoutSeconds': { kind: 'integer', min: 3, max: 120, unit: 'seconds' },
       'search.supplierConcurrency': { kind: 'integer', min: 1, max: 10, unit: 'count' },
       'search.supplierMaxResponseMebibytes': {
@@ -74,6 +102,8 @@ describe('the settings registry', () => {
         max: 10_000,
         fractionDigits: 4,
       },
+      'business.workHours': { kind: 'workHours' },
+      'business.replyPromise': { kind: 'texts', fields: ['workHours', 'offHours'], maxLength: 300 },
       'whatsapp.allowedNumbers': { kind: 'phones', maxItems: 20 },
       'whatsapp.maxReplyAgeMinutes': { kind: 'integer', min: 1, max: 1440, unit: 'minutes' },
       'whatsapp.sendsPerMinute': { kind: 'integer', min: 1, max: 30, unit: 'count' },
@@ -89,8 +119,8 @@ describe('the settings registry', () => {
 
     for (const key of SETTING_KEYS) {
       const { schema, input } = settingDefinition(key);
-      // A list of numbers has a length, not a range: its own test is below.
-      if (input.kind === 'phones') continue;
+      // Only numbers have a range: the other kinds have their own tests below.
+      if (input.kind !== 'integer' && input.kind !== 'rates') continue;
       // The value the schema sees: a number, or a map of one rate for every currency.
       const value = (n: number) =>
         input.kind === 'integer'
@@ -192,6 +222,66 @@ describe('the settings registry', () => {
     ['null', null],
   ])('refuses a list of WhatsApp numbers with %s', (_name, value) => {
     expect(SETTINGS['whatsapp.allowedNumbers'].schema.safeParse(value).success).toBe(false);
+  });
+
+  it('switches the AI on and off, and keeps it off until the live check', () => {
+    const { schema, default: off } = SETTINGS['ai.enabled'];
+
+    expect(off).toBe(false);
+    expect(schema.safeParse(true).success).toBe(true);
+    expect(schema.safeParse('true').success).toBe(false);
+    expect(schema.safeParse(1).success).toBe(false);
+  });
+
+  it('takes a model and an effort of the lists of the code only', () => {
+    for (const id of AI_MODEL_IDS) expect(SETTINGS['ai.model'].schema.parse(id)).toBe(id);
+    for (const effort of AI_EFFORTS) {
+      expect(SETTINGS['ai.effort'].schema.parse(effort)).toBe(effort);
+    }
+    expect(SETTINGS['ai.model'].schema.safeParse('claude-haiku-4-5').success).toBe(false);
+    expect(SETTINGS['ai.model'].schema.safeParse('GPT-6-LUNA').success).toBe(false);
+    expect(SETTINGS['ai.effort'].schema.safeParse('minimal').success).toBe(false);
+  });
+
+  it('takes the days and the hours of work, each day once and the end after the start', () => {
+    const { schema, default: hours } = SETTINGS['business.workHours'];
+
+    expect(schema.parse({ days: [1, 2, 3, 4, 5], from: '08:30', to: '17:00' })).toEqual({
+      days: [1, 2, 3, 4, 5],
+      from: '08:30',
+      to: '17:00',
+    });
+    expect(schema.safeParse({ days: [7], from: '00:00', to: '23:59' }).success).toBe(true);
+    expect(Object.isFrozen(hours)).toBe(true);
+    expect(Object.isFrozen(hours.days)).toBe(true);
+  });
+
+  it.each([
+    ['no day', { days: [], from: '09:00', to: '18:00' }],
+    ['a day twice', { days: [1, 1], from: '09:00', to: '18:00' }],
+    ['the days out of their order', { days: [2, 1], from: '09:00', to: '18:00' }],
+    ['day 0', { days: [0, 1], from: '09:00', to: '18:00' }],
+    ['day 8', { days: [1, 8], from: '09:00', to: '18:00' }],
+    ['an hour without its leading zero', { days: [1], from: '9:00', to: '18:00' }],
+    ['24:00', { days: [1], from: '09:00', to: '24:00' }],
+    ['the end before the start', { days: [1], from: '18:00', to: '09:00' }],
+    ['the end at the start', { days: [1], from: '09:00', to: '09:00' }],
+  ])('refuses the hours of work with %s', (_name, value) => {
+    expect(SETTINGS['business.workHours'].schema.safeParse(value).success).toBe(false);
+  });
+
+  it('takes both texts of the reply promise, trimmed, each up to 300 characters', () => {
+    const { schema } = SETTINGS['business.replyPromise'];
+
+    expect(schema.parse({ workHours: '  Ответим за час. ', offHours: 'Ответим утром.' })).toEqual({
+      workHours: 'Ответим за час.',
+      offHours: 'Ответим утром.',
+    });
+    expect(schema.safeParse({ workHours: 'Ответим за час.', offHours: '   ' }).success).toBe(false);
+    expect(schema.safeParse({ workHours: 'Ответим за час.' }).success).toBe(false);
+    expect(
+      schema.safeParse({ workHours: 'я'.repeat(301), offHours: 'Ответим утром.' }).success,
+    ).toBe(false);
   });
 
   it.each([

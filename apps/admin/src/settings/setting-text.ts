@@ -36,9 +36,42 @@ export function settingHint(key: SettingKey, t: TFunction): string {
 }
 
 /**
+ * The kinds of settings the section changes itself. The others (on or off, a choice, the hours of
+ * work, texts — stage 4) get their fields in stage 4, part 5; until then the section shows them.
+ */
+export function isEditable(input: SettingInput): boolean {
+  return input.kind === 'integer' || input.kind === 'rates' || input.kind === 'phones';
+}
+
+// The short names of the days of the week: 2024-01-01 was a Monday, ISO day 1.
+const weekdayFormat = new Intl.DateTimeFormat('ru-RU', { weekday: 'short', timeZone: 'UTC' });
+const weekdayName = (day: number): string => weekdayFormat.format(Date.UTC(2024, 0, day));
+
+/** `[1, 2, 3, 4, 5, 6]` → `пн–сб`, `[1, 3, 5]` → `пн, ср, пт`: three days in a row and more go as a range. */
+export function formatWeekdays(days: readonly number[]): string {
+  const runs: number[][] = [];
+  for (const day of days) {
+    const run = runs.at(-1);
+    if (run !== undefined && run.at(-1) === day - 1) run.push(day);
+    else runs.push([day]);
+  }
+  return runs
+    .map((run) => {
+      const names = run.map(weekdayName);
+      return names.length > 2 ? `${names[0]}–${names.at(-1)}` : names.join(', ');
+    })
+    .join(', ');
+}
+
+/** True for an object (not a list, not null). */
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
  * A value as the section shows it: a number with its unit, the som rates of the currencies that
- * have one, the phone numbers with their plus sign. A value of another shape (stored by an older
- * release) is shown as it is.
+ * have one, the phone numbers with their plus sign, on or off, the choice itself, the days and the
+ * hours of work, the texts in the order of their fields. A value of another shape (stored by an
+ * older release) is shown as it is.
  */
 export function formatSettingValue(input: SettingInput, value: unknown, t: TFunction): string {
   if (input.kind === 'integer' && typeof value === 'number') {
@@ -60,6 +93,27 @@ export function formatSettingValue(input: SettingInput, value: unknown, t: TFunc
     value.every((item) => typeof item === 'string')
   ) {
     return value.length === 0 ? t('settings.noNumbers') : value.map(formatPhoneNumber).join(', ');
+  }
+  if (input.kind === 'switch' && typeof value === 'boolean') {
+    return t(value ? 'settings.switchOn' : 'settings.switchOff');
+  }
+  if (input.kind === 'choice' && typeof value === 'string' && input.options.includes(value)) {
+    return value;
+  }
+  if (input.kind === 'workHours' && isRecord(value)) {
+    const { days, from, to } = value;
+    if (
+      Array.isArray(days) &&
+      days.every((day): day is number => typeof day === 'number') &&
+      typeof from === 'string' &&
+      typeof to === 'string'
+    ) {
+      return `${formatWeekdays(days)}, ${from}–${to}`;
+    }
+  }
+  if (input.kind === 'texts' && isRecord(value)) {
+    const texts = input.fields.map((field) => value[field]);
+    if (texts.every((text): text is string => typeof text === 'string')) return texts.join(' · ');
   }
   return JSON.stringify(value);
 }

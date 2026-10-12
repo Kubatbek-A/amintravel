@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { AI_EFFORTS, AI_MODEL_IDS, DEFAULT_AI_MODEL } from './ai-models.js';
 import { PhoneNumberSchema } from './phone-numbers.js';
 
 /*
@@ -15,12 +16,12 @@ import { PhoneNumberSchema } from './phone-numbers.js';
  * reading ignores keys it does not know.
  */
 
-/** Groups in the order the «Настройки» section shows them. Later stages add theirs (AI, …). */
-export const SETTING_GROUPS = ['search', 'business', 'whatsapp', 'watchdog'] as const;
+/** Groups in the order the «Настройки» section shows them. */
+export const SETTING_GROUPS = ['ai', 'pace', 'search', 'business', 'whatsapp', 'watchdog'] as const;
 export type SettingGroup = (typeof SETTING_GROUPS)[number];
 
 /** What the number of an integer setting counts; the panel names the unit. */
-export const SETTING_UNITS = ['seconds', 'minutes', 'mebibytes', 'count'] as const;
+export const SETTING_UNITS = ['seconds', 'minutes', 'mebibytes', 'count', 'dollars'] as const;
 export type SettingUnit = (typeof SETTING_UNITS)[number];
 
 /**
@@ -44,6 +45,24 @@ export type KgsRates = Partial<Record<KgsRateCurrency, number>>;
  */
 export const ALLOWED_NUMBERS_MAX = 20;
 
+/** Days of the week as ISO numbers: 1 — Monday, …, 7 — Sunday. */
+export const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
+/**
+ * When the managers work, by Bishkek time (spec, section 7 «Заявка»: the time a manager answers
+ * by): the days, and the hours of each of them, `HH:MM`, the start before the end.
+ */
+export interface WorkHours {
+  readonly days: readonly number[];
+  readonly from: string;
+  readonly to: string;
+}
+/** The fields of the reply promise: what the AI says of the manager's answer, by the hours. */
+export const REPLY_PROMISE_FIELDS = ['workHours', 'offHours'] as const;
+export type ReplyPromiseField = (typeof REPLY_PROMISE_FIELDS)[number];
+export type ReplyPromise = Readonly<Record<ReplyPromiseField, string>>;
+/** The longest text of one field of the reply promise. */
+export const REPLY_PROMISE_MAX = 300;
+
 /** What the admin panel needs to draw the input of a setting; built together with its schema. */
 export const SettingInputSchema = z.discriminatedUnion('kind', [
   z.object({
@@ -63,6 +82,14 @@ export const SettingInputSchema = z.discriminatedUnion('kind', [
     kind: z.literal('phones'),
     maxItems: z.int(),
   }),
+  /** On or off. */
+  z.object({ kind: z.literal('switch') }),
+  /** One of `options`. */
+  z.object({ kind: z.literal('choice'), options: z.array(z.string()) }),
+  /** The days and the hours of work (`WorkHours`). */
+  z.object({ kind: z.literal('workHours') }),
+  /** A text for each of `fields`, each up to `maxLength` characters. */
+  z.object({ kind: z.literal('texts'), fields: z.array(z.string()), maxLength: z.int() }),
 ]);
 export type SettingInput = z.infer<typeof SettingInputSchema>;
 
@@ -144,8 +171,81 @@ function phoneListSetting(
   };
 }
 
+/** On or off. */
+function switchSetting(group: SettingGroup, defaultValue: boolean): SettingDefinition<boolean> {
+  return { group, schema: z.boolean(), default: defaultValue, input: { kind: 'switch' } };
+}
+
+/** One value of a list the code has. */
+function choiceSetting<const T extends string>(
+  group: SettingGroup,
+  options: readonly [T, ...T[]],
+  defaultValue: NoInfer<T>,
+): SettingDefinition<T> {
+  return {
+    group,
+    schema: z.enum(options),
+    default: defaultValue,
+    input: { kind: 'choice', options: [...options] },
+  };
+}
+
+/** True when no day is in the list twice and the days go in their order. */
+const ascending = (days: readonly number[]): boolean =>
+  days.every((day, index) => index === 0 || day > (days[index - 1] ?? 0));
+
+/** `HH:MM`, from 00:00 to 23:59. */
+const TimeOfDaySchema = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+
+/** The days and the hours of work; the default — Monday to Saturday, 09:00 to 18:00. */
+function workHoursSetting(group: SettingGroup): SettingDefinition<WorkHours> {
+  return {
+    group,
+    schema: z
+      .object({
+        days: z
+          .array(z.int().min(1).max(7))
+          .min(1)
+          .max(7)
+          .refine(ascending, { message: 'Each day once, in their order' }),
+        from: TimeOfDaySchema,
+        to: TimeOfDaySchema,
+      })
+      // `HH:MM` compares as text in the order of the day.
+      .refine((hours) => hours.from < hours.to, {
+        message: 'The work ends after it begins',
+        path: ['to'],
+      }),
+    // Frozen: every reader gets this same object.
+    default: Object.freeze({ days: Object.freeze([1, 2, 3, 4, 5, 6]), from: '09:00', to: '18:00' }),
+    input: { kind: 'workHours' },
+  };
+}
+
+/** A text of the reply promise: not empty, at most REPLY_PROMISE_MAX characters. */
+const ReplyPromiseTextSchema = z.string().trim().min(1).max(REPLY_PROMISE_MAX);
+
 /**
- * Every setting, by key: `<group>.<name>`, in the order the section shows them. The defaults of
+ * What the AI tells the customer of the manager's answer once a lead is made: in the hours of work,
+ * and outside them (the owner's decision, stage 4 plan, question 2).
+ */
+function replyPromiseSetting(group: SettingGroup): SettingDefinition<ReplyPromise> {
+  return {
+    group,
+    schema: z.object({ workHours: ReplyPromiseTextSchema, offHours: ReplyPromiseTextSchema }),
+    default: Object.freeze({
+      workHours: 'Менеджер свяжется с вами в течение часа.',
+      offHours:
+        'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 9:00.',
+    }),
+    input: { kind: 'texts', fields: [...REPLY_PROMISE_FIELDS], maxLength: REPLY_PROMISE_MAX },
+  };
+}
+
+/**
+ * Every setting, by key: `<group>.<name>`; the section shows the groups in the order of
+ * SETTING_GROUPS and the settings of a group in this order (the API lists them in this one, the
+ * settings of stage 4 last). The defaults of
  * «Поиск» are the starting values of the stage plan (README, section 8) and of the SAMO transport
  * (`SAMO_TRANSPORT_DEFAULTS`): 15 s, 2 requests at a time, 32 MiB, 6 requests per search, 5
  * minutes of cache; the AI gets the 8 best offers (spec, section 6).
@@ -173,6 +273,10 @@ export const SETTINGS = {
   'search.offersForAi': integerSetting('search', { min: 1, max: 20, unit: 'count' }, 8),
   /** Som per unit of a supplier's currency, for the som price shown next to it. */
   'business.kgsRates': kgsRatesSetting('business'),
+  /** When the managers work, by Bishkek time. */
+  'business.workHours': workHoursSetting('business'),
+  /** What the customer is told of the manager's answer after a lead, in and out of those hours. */
+  'business.replyPromise': replyPromiseSetting('business'),
   /**
    * The only WhatsApp numbers the platform deals with (stage 3: the owner's own number is
    * connected for testing). A message from or to any other chat is dropped where it comes in:
@@ -232,6 +336,39 @@ export const SETTINGS = {
     { min: 1, max: 20, unit: 'count' },
     3,
   ),
+  /*
+   * The AI (stage 4; spec, section 4 «Настройки»). Off until the live check of stage 4: the
+   * administrator switches it on once the key of OpenAI is on the server.
+   */
+  /** The AI answers the customers of the allow-list in the conversations of the AI. */
+  'ai.enabled': switchSetting('ai', false),
+  /** The model of every request (`AI_MODELS`). */
+  'ai.model': choiceSetting('ai', AI_MODEL_IDS, DEFAULT_AI_MODEL),
+  /**
+   * The reasoning of every request (`reasoning.effort`); a model that does not take it gets the
+   * nearest larger one (`effortFor`). Low by default: the turns are short, and reasoning tokens
+   * cost as output.
+   */
+  'ai.effort': choiceSetting('ai', AI_EFFORTS, 'low'),
+  /** Requests to the model in one turn (spec, section 7: 6); the last one may call no tool. */
+  'ai.maxToolSteps': integerSetting('ai', { min: 1, max: 12, unit: 'count' }, 6),
+  /** The latest messages of the conversation the model reads. */
+  'ai.contextMessages': integerSetting('ai', { min: 10, max: 100, unit: 'count' }, 40),
+  /**
+   * What the AI may spend in a day, by the prices of `AI_MODELS`; once it is spent, no turn
+   * starts until the next day and the conversations wait for a manager.
+   */
+  'ai.dailyBudgetUsd': integerSetting('ai', { min: 1, max: 100, unit: 'dollars' }, 5),
+  /*
+   * The pace of the AI's answer (spec, section 7, step 1): a turn starts once the customer has been
+   * silent this long, and a series of messages is answered by one turn.
+   */
+  /** The silence after the customer's latest message before the turn starts. */
+  'pace.silenceSeconds': integerSetting('pace', { min: 0, max: 60, unit: 'seconds' }, 8),
+  /** The longest wait from the first message of a series; a longer series is answered anyway. */
+  'pace.seriesMaxSeconds': integerSetting('pace', { min: 5, max: 300, unit: 'seconds' }, 40),
+  /** Times in a row a turn starts over because the customer wrote meanwhile; then it answers. */
+  'pace.maxRestarts': integerSetting('pace', { min: 0, max: 5, unit: 'count' }, 2),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS;
