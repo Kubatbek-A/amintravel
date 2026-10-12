@@ -1,9 +1,18 @@
 import type { WhatsAppSessionState } from '@amin/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { actOnWhatsApp, getWhatsApp, getWhatsAppQr, type WhatsAppAction } from '../api/channels.js';
+import {
+  actOnWhatsApp,
+  getWhatsApp,
+  getWhatsAppLosses,
+  getWhatsAppQr,
+  type WhatsAppAction,
+} from '../api/channels.js';
 
 export const WHATSAPP_KEY = ['channels', 'whatsapp'] as const;
 const QR_KEY = ['channels', 'whatsapp', 'qr'] as const;
+const LOSSES_KEY = ['channels', 'whatsapp', 'losses'] as const;
+/** The count of lost messages is asked again this often while the page is open. */
+export const LOSSES_POLL_MS = 60_000;
 
 /** While the session is on its way (starting, waiting for the QR code), it is asked often. */
 export const WHATSAPP_POLL_MS = 3_000;
@@ -56,5 +65,14 @@ export function useWhatsAppAction() {
     onSuccess: (state) => {
       client.setQueryData(WHATSAPP_KEY, state);
     },
+  });
+}
+
+/** The messages of the listed chats lost within the last day (stage 3, part 4c). */
+export function useWhatsAppLosses() {
+  return useQuery({
+    queryKey: LOSSES_KEY,
+    queryFn: ({ signal }) => getWhatsAppLosses(signal),
+    refetchInterval: LOSSES_POLL_MS,
   });
 }

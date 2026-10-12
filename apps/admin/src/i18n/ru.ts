@@ -822,6 +822,8 @@ export const ru = {
       notConfigured:
         'WhatsApp не настроен на сервере: не заданы WAHA_URL, WAHA_API_KEY или WAHA_WEBHOOK_HMAC_KEY.',
       connectedAt: 'Номер подключён {{date}}',
+      lostMessages:
+        'За последние сутки не сохранено сообщений: {{count}}. Откройте «Диалоги» и нажмите «Обновить».',
     },
     // By the state of the session (WHATSAPP_SESSION_STATES, @amin/contracts).
     states: {

@@ -17,7 +17,12 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
 import { channelsErrorMessage } from '../channels/channels-error.js';
-import { useWhatsApp, useWhatsAppAction, useWhatsAppQr } from '../channels/use-whatsapp.js';
+import {
+  useWhatsApp,
+  useWhatsAppAction,
+  useWhatsAppLosses,
+  useWhatsAppQr,
+} from '../channels/use-whatsapp.js';
 import { formatDateTime } from '../format.js';
 
 const STATE_COLOR: Record<WhatsAppSessionState, string> = {
@@ -98,6 +103,22 @@ function UnlinkDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+/**
+ * Messages of the listed chats lost within the last day (stage 3, part 4c): «Обновить» in the
+ * «Диалоги» section brings them back. Nothing while there are none, or the count did not load.
+ */
+function LostMessagesNotice() {
+  const { t } = useTranslation();
+  const losses = useWhatsAppLosses();
+  const count = losses.data?.lostMessages ?? 0;
+  if (count === 0) return null;
+  return (
+    <Alert color="orange" role="status">
+      {t('channels.whatsapp.lostMessages', { count })}
+    </Alert>
+  );
+}
+
 function WhatsAppCard({ channel }: { channel: WhatsAppChannel }) {
   const { t } = useTranslation();
   const action = useWhatsAppAction();
@@ -124,6 +145,7 @@ function WhatsAppCard({ channel }: { channel: WhatsAppChannel }) {
                 {t('channels.whatsapp.connectedAt', { date: formatDateTime(channel.connectedAt) })}
               </Text>
             )}
+            <LostMessagesNotice />
             {session === 'SCAN_QR_CODE' && <QrCode />}
             {action.error && (
               <Alert color="red" role="alert">

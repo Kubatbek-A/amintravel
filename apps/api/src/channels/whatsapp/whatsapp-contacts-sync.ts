@@ -1,6 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { SettingsService } from '../../settings/settings.service.js';
+import { LostMessages } from './lost-messages.js';
 import type { WahaClient } from './waha-client.js';
 import { WAHA_CLIENT } from './waha.providers.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
@@ -31,6 +32,11 @@ export const CONTACTS_SYNC_NUMBER_TIMEOUT_MS = 8_000;
  * Then, while the session works, the WhatsApp profiles of the listed numbers that are due
  * (WhatsAppProfiles: names and picture, once a day at most; stage 3, live fixes) — a courtesy
  * whose failures never fail the run.
+ *
+ * First of all, from the database alone: how many messages of the listed chats were lost within the
+ * last day (LostMessages: an event processed, no message of it — stage 3, part 4c). More than none
+ * is one line of the log with the count (the «Каналы» section shows it too); never a failure of the
+ * run.
  */
 @Injectable()
 export class WhatsAppContactsSync {
@@ -40,11 +46,13 @@ export class WhatsAppContactsSync {
     private readonly settings: SettingsService,
     @InjectPinoLogger(WhatsAppContactsSync.name) private readonly logger: PinoLogger,
     @Optional() private readonly profiles?: WhatsAppProfiles,
+    @Optional() private readonly lost?: LostMessages,
   ) {}
 
   async run(): Promise<void> {
     const numbers = await this.settings.current('whatsapp.allowedNumbers');
     let removed = await this.contacts.keepOnly(numbers);
+    await this.#reportLost();
     if (this.client === null) {
       this.logger.info({ removed }, 'whatsapp contacts not resolved: WAHA is not configured');
       return;
@@ -108,5 +116,17 @@ export class WhatsAppContactsSync {
       throw new Error(`whatsapp contacts: ${failed} of ${numbers.length} numbers failed`);
     }
     this.logger.info({ numbers: numbers.length, lids, removed }, 'whatsapp contacts resolved');
+  }
+
+  /** One line with the count of the messages lost within the last day, when there are any. */
+  async #reportLost(): Promise<void> {
+    let lost: number;
+    try {
+      lost = (await this.lost?.countListed()) ?? 0;
+    } catch {
+      // The count is a courtesy: the run goes on (the database error says nothing of a number).
+      return;
+    }
+    if (lost > 0) this.logger.warn({ lost }, 'whatsapp messages not stored');
   }
 }
