@@ -274,15 +274,24 @@ export class WahaClient {
     });
   }
 
-  /** Sends a text with the id given before (`id`): a repeat of it is the same message. */
+  /**
+   * Sends a text with the id given before (`id`): a repeat of it is the same message. `replyTo`:
+   * the message of the chat it answers, quoted (`reply_to`, WAHA's serialized form of its id).
+   */
   async sendText(
-    message: { chatId: string; text: string; id: string },
+    message: { chatId: string; text: string; id: string; replyTo?: string },
     signal: AbortSignal,
   ): Promise<void> {
     await this.#do('send the message', {
       method: 'POST',
       path: ['api', 'sendText'],
-      body: { session: WAHA_SESSION, chatId: message.chatId, text: message.text, id: message.id },
+      body: {
+        session: WAHA_SESSION,
+        chatId: message.chatId,
+        text: message.text,
+        id: message.id,
+        ...(message.replyTo === undefined ? {} : { reply_to: message.replyTo }),
+      },
       signal,
     });
   }

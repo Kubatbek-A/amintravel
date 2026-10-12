@@ -57,10 +57,11 @@ export function listMessages(
   });
 }
 
-export function sendReply(id: string, text: string): Promise<ReplyResponse> {
+/** A manager's reply; `replyToId`: the message of the conversation it quotes. */
+export function sendReply(id: string, text: string, replyToId?: string): Promise<ReplyResponse> {
   return apiRequest(`/conversations/${encodeURIComponent(id)}/messages`, {
     method: 'POST',
-    body: { text },
+    body: replyToId === undefined ? { text } : { text, replyToId },
     schema: ReplyResponseSchema,
   });
 }

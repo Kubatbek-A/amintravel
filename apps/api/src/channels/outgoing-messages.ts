@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { ContactAllowList } from '../conversations/contact-allow-list.js';
 import { cancelQueuedAiReplies, modeChangedAtFor } from '../conversations/conversation-modes.js';
@@ -13,17 +13,29 @@ import { messageSendQueue } from '../queue/queues.js';
 /** A reply to put in the queue: the AI's (stage 4) or a manager's from the panel (part 6). */
 export type OutgoingReply =
   | { conversationId: string; author: 'ai'; text: string }
-  | { conversationId: string; author: 'manager'; managerId: string; text: string };
+  | {
+      conversationId: string;
+      author: 'manager';
+      managerId: string;
+      text: string;
+      /** Our id of the message of the conversation it quotes (stage 3, live fixes). */
+      replyToId?: string;
+    };
 
 /**
  * What became of a reply: `queued` — the message and its `message.send` job are stored;
  * `missing` — no such conversation; `refused` — its contact is not on the allow-list; `not-ai` — an
  * AI reply to a conversation a manager answers; `late` — an AI reply to a conversation marked for a
- * manager (a message of the customer came too late for the AI: spec, section 8 «Сверка»). Nothing
- * is written but for `queued`.
+ * manager (a message of the customer came too late for the AI: spec, section 8 «Сверка»);
+ * `no-target` — the message it quotes is not of the conversation, or WhatsApp does not have it
+ * (not gone out: no id to quote it by). Nothing is written but for `queued`.
  */
 export type QueueOutcome =
-  { outcome: 'queued'; messageId: string } | { outcome: 'missing' | 'refused' | 'not-ai' | 'late' };
+  | { outcome: 'queued'; messageId: string }
+  | { outcome: 'missing' | 'refused' | 'not-ai' | 'late' | 'no-target' };
+
+/** The statuses of a message WhatsApp has, so a reply may quote it. */
+const QUOTABLE = ['received', 'sent', 'delivered', 'read'] as const;
 
 /**
  * Puts outgoing messages in the queue (spec, section 8 «Общее»: `queued` → `message.send` → the
@@ -72,6 +84,13 @@ export class OutgoingMessages {
         }
         if (reply.author === 'ai' && conversation.mode === 'human') return { outcome: 'not-ai' };
         if (reply.author === 'ai' && conversation.attention !== null) return { outcome: 'late' };
+        const replyToId = reply.author === 'manager' ? reply.replyToId : undefined;
+        if (
+          replyToId !== undefined &&
+          !(await this.#quotable(tx, reply.conversationId, replyToId))
+        ) {
+          return { outcome: 'no-target' };
+        }
         if (reply.author === 'manager') {
           await this.#handToManager(tx, reply.conversationId, reply.managerId);
         }
@@ -87,12 +106,29 @@ export class OutgoingMessages {
             text: reply.text,
             status: 'queued',
             occurredAt: sql`now()`,
+            replyToId: replyToId ?? null,
           })
           .returning({ id: messages.id });
         await this.queue.enqueue(messageSendQueue, { messageId: message!.id }, { tx });
         return { outcome: 'queued', messageId: message!.id };
       }),
     );
+  }
+
+  /** Whether a reply may quote the message: of the conversation, and WhatsApp has it. */
+  async #quotable(tx: Tx, conversationId: string, messageId: string): Promise<boolean> {
+    const [row] = await tx
+      .select({ id: messages.id })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.id, messageId),
+          eq(messages.conversationId, conversationId),
+          isNotNull(messages.externalId),
+          inArray(messages.status, [...QUOTABLE]),
+        ),
+      );
+    return row !== undefined;
   }
 
   /**

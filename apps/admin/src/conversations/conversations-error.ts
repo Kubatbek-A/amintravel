@@ -17,6 +17,9 @@ export function conversationsErrorMessage(error: unknown, t: TFunction): string 
   if (isApiRequestError(error, ConversationsErrorCode.editFailed)) {
     return t('conversations.errors.editFailed');
   }
+  if (isApiRequestError(error, ConversationsErrorCode.replyTarget)) {
+    return t('conversations.errors.replyTarget');
+  }
   if (isApiRequestError(error, 'NOT_FOUND')) return t('conversations.errors.notFound');
   return errorMessage(error, t);
 }

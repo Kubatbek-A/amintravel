@@ -1,8 +1,9 @@
-import { REPLY_MAX_LENGTH } from '@amin/contracts';
-import { Alert, Button, Group, Stack, Text, Textarea } from '@mantine/core';
+import { type MessageView, REPLY_MAX_LENGTH } from '@amin/contracts';
+import { Alert, Button, CloseButton, Group, Paper, Stack, Text, Textarea } from '@mantine/core';
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { sendsOnEnter } from './composer-keys.js';
+import { quoteText } from './conversation-text.js';
 import { conversationsErrorMessage } from './conversations-error.js';
 import { EmojiPicker } from './emoji-picker.js';
 import { useReply } from './use-conversations.js';
@@ -12,15 +13,20 @@ import { useReply } from './use-conversations.js';
  * "typing…" first): the message shows at once as queued, then sent. Replying hands the
  * conversation to the manager — the AI stops answering it, its replies not sent yet are cancelled.
  * Enter sends, Shift+Enter is a new line (composer-keys.ts); a smiley goes where the cursor is
- * (EmojiPicker). `blocked`: why no reply can go (the contact is no longer on the allow-list); the
- * form is off.
+ * (EmojiPicker). `replyTo`: the message the reply quotes (MessageItem's «Ответить»), shown above
+ * the field until it is sent or `onCancelReply`. `blocked`: why no reply can go (the contact is no
+ * longer on the allow-list); the form is off.
  */
 export function ReplyForm({
   conversationId,
   blocked,
+  replyTo,
+  onCancelReply,
 }: {
   conversationId: string;
   blocked: string | undefined;
+  replyTo?: MessageView | undefined;
+  onCancelReply?: () => void;
 }) {
   const { t } = useTranslation();
   const reply = useReply(conversationId);
@@ -60,7 +66,15 @@ export function ReplyForm({
       setInvalid(t('conversations.reply.tooLong', { max: REPLY_MAX_LENGTH }));
       return;
     }
-    reply.mutate(trimmed, { onSuccess: () => setText('') });
+    reply.mutate(
+      { text: trimmed, ...(replyTo === undefined ? {} : { replyToId: replyTo.id }) },
+      {
+        onSuccess: () => {
+          setText('');
+          onCancelReply?.();
+        },
+      },
+    );
   };
 
   const onSubmit = (event: FormEvent) => {
@@ -78,6 +92,29 @@ export function ReplyForm({
     <form onSubmit={onSubmit} noValidate>
       <Stack gap="xs">
         {blocked !== undefined && <Alert color="gray">{blocked}</Alert>}
+        {replyTo !== undefined && (
+          <Paper withBorder p="xs" style={{ borderLeft: '3px solid var(--mantine-color-blue-5)' }}>
+            <Group justify="space-between" wrap="nowrap" gap="xs">
+              <Text size="sm" lineClamp={2}>
+                {t('conversations.reply.replyingTo', {
+                  author: t(`conversations.quote.authors.${replyTo.author}`),
+                  text: quoteText(
+                    {
+                      type: replyTo.type,
+                      text: replyTo.text,
+                      deleted: replyTo.deletedAt !== null,
+                    },
+                    t,
+                  ),
+                })}
+              </Text>
+              <CloseButton
+                aria-label={t('conversations.reply.cancelReply')}
+                onClick={() => onCancelReply?.()}
+              />
+            </Group>
+          </Paper>
+        )}
         <Textarea
           ref={field}
           label={t('conversations.reply.label')}

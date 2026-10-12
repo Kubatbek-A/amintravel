@@ -54,6 +54,8 @@ export const WahaMessageSchema = z.looseObject({
   body: z.string().max(65_536).nullish(),
   hasMedia: z.boolean(),
   media: MediaSchema,
+  /** The message it quotes: read by replyToOf, never a reason to refuse the message. */
+  replyTo: z.unknown().optional(),
 });
 const MessageSchema = WahaMessageSchema;
 export type WahaMessage = z.infer<typeof WahaMessageSchema>;
@@ -95,6 +97,21 @@ const EnvelopeSchema = z.looseObject({
   timestamp: z.number().nonnegative(),
   payload: z.record(z.string(), z.unknown()),
 });
+
+/**
+ * The message a message quotes, as WAHA gives it (`replyTo` of `WAMessage`, `ReplyToMessage`: the
+ * id of the quoted message, with its sender and text, which are not read).
+ */
+const ReplyToSchema = z.looseObject({ id: MessageIdSchema });
+
+/**
+ * The canonical id of the message a message quotes; none for no quote, or one of a form not read —
+ * a quote is only a link, it never makes the message a form the gateway refuses.
+ */
+function replyToOf(message: WahaMessage): string | undefined {
+  const parsed = ReplyToSchema.safeParse(message.replyTo);
+  return parsed.success ? canonicalMessageId(parsed.data.id) : undefined;
+}
 
 /** What a file's MIME type makes of a message. */
 function typeOf(message: WahaMessage): MessageType {
@@ -269,6 +286,7 @@ export class WahaEventReader {
           },
         ]
       : [];
+    const replyTo = replyToOf(message);
     const common = {
       channel: 'whatsapp' as const,
       identities: customer.identities,
@@ -280,6 +298,7 @@ export class WahaEventReader {
           : message.body,
       occurredAt,
       attachments,
+      ...(replyTo === undefined ? {} : { replyTo }),
     };
     if (message.fromMe) return [{ kind: 'from-phone', message: common }];
     return [

@@ -131,6 +131,17 @@ export const AttachmentViewSchema = z.object({
 });
 export type AttachmentView = z.infer<typeof AttachmentViewSchema>;
 
+/** The message a message answers, as the panel quotes it above it. */
+export const QuotedMessageSchema = z.object({
+  id: z.uuid(),
+  author: z.enum(MESSAGE_AUTHORS),
+  type: z.enum(MESSAGE_TYPES),
+  /** Its text cut to PREVIEW_MAX_LENGTH; null for a file without a caption. */
+  text: z.string().nullable(),
+  deleted: z.boolean(),
+});
+export type QuotedMessage = z.infer<typeof QuotedMessageSchema>;
+
 /** One message of a conversation. */
 export const MessageViewSchema = z.object({
   id: z.uuid(),
@@ -158,6 +169,8 @@ export const MessageViewSchema = z.object({
   /** When it was written, or when it goes out (an outgoing message). */
   occurredAt: Iso,
   attachments: z.array(AttachmentViewSchema),
+  /** The message it answers (a quote); null for none, or one that is not stored. */
+  replyTo: QuotedMessageSchema.nullable(),
 });
 export type MessageView = z.infer<typeof MessageViewSchema>;
 
@@ -171,6 +184,8 @@ export type MessagesResponse = z.infer<typeof MessagesResponseSchema>;
 /** Body of `POST /api/conversations/:id/messages`: a manager's reply. */
 export const ReplyRequestSchema = z.object({
   text: z.string().trim().min(1).max(REPLY_MAX_LENGTH),
+  /** The message of the conversation it answers, quoted in WhatsApp. */
+  replyToId: z.uuid().optional(),
 });
 export type ReplyRequest = z.infer<typeof ReplyRequestSchema>;
 
@@ -207,4 +222,9 @@ export const ConversationsErrorCode = {
    * code: the API answers every 5xx as INTERNAL_ERROR).
    */
   editFailed: 'MESSAGE_EDIT_FAILED',
+  /**
+   * 409: the message a reply quotes is not of the conversation, or WhatsApp does not have it (not
+   * gone out yet, failed, cancelled).
+   */
+  replyTarget: 'REPLY_TARGET_NOT_FOUND',
 } as const;

@@ -111,6 +111,7 @@ export class ConversationsController {
       author: 'manager',
       managerId: auth.manager.id,
       text: body.text,
+      ...(body.replyToId === undefined ? {} : { replyToId: body.replyToId.toLowerCase() }),
     });
     switch (queued.outcome) {
       case 'queued':
@@ -120,6 +121,10 @@ export class ConversationsController {
       case 'refused':
         throw new HttpException('The contact is not on the allow-list', HttpStatus.CONFLICT, {
           errorCode: ConversationsErrorCode.notListed,
+        });
+      case 'no-target':
+        throw new HttpException('The quoted message cannot be quoted', HttpStatus.CONFLICT, {
+          errorCode: ConversationsErrorCode.replyTarget,
         });
       default:
         // `not-ai` and `late` refuse only the AI's replies.

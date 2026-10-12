@@ -10,6 +10,7 @@ import {
 } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNotNull, type SQL, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import {
@@ -23,6 +24,9 @@ import {
 import { microsOf, olderThan, readTimeCursor, writeTimeCursor } from '../db/time-cursor.js';
 import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
 import { withoutCustomerData } from './data-error.js';
+
+/** The message a message answers, read beside it. */
+const quoted = alias(messages, 'quoted');
 
 const iso = (date: Date) => date.toISOString();
 const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
@@ -134,9 +138,15 @@ export class ConversationsReader {
           message: messages,
           managerName: managers.name,
           cursorMicros: microsOf(messages.occurredAt),
+          quotedId: quoted.id,
+          quotedAuthor: quoted.author,
+          quotedType: quoted.type,
+          quotedText: sql<string | null>`left(${quoted.text}, ${PREVIEW_MAX_LENGTH})`,
+          quotedDeletedAt: quoted.deletedAt,
         })
         .from(messages)
         .leftJoin(managers, eq(managers.id, messages.managerId))
+        .leftJoin(quoted, eq(quoted.id, messages.replyToId))
         .where(
           and(
             eq(messages.conversationId, conversationId),
@@ -163,7 +173,7 @@ export class ConversationsReader {
               .orderBy(asc(attachments.messageId), asc(attachments.position));
       const last = page.at(-1);
       return {
-        messages: page.map(({ message, managerName }): MessageView => ({
+        messages: page.map(({ message, managerName, ...quote }): MessageView => ({
           id: message.id,
           direction: message.direction,
           author: message.author,
@@ -192,6 +202,16 @@ export class ConversationsReader {
               duration: file.duration,
               status: file.status,
             })),
+          replyTo:
+            quote.quotedId === null || quote.quotedAuthor === null || quote.quotedType === null
+              ? null
+              : {
+                  id: quote.quotedId,
+                  author: quote.quotedAuthor,
+                  type: quote.quotedType,
+                  text: quote.quotedText,
+                  deleted: quote.quotedDeletedAt !== null,
+                },
         })),
         nextBefore:
           rows.length > MESSAGES_PAGE_SIZE && last !== undefined

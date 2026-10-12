@@ -59,6 +59,7 @@ export const message = (overrides: Partial<MessageView> = {}): MessageView => ({
   reaction: null,
   occurredAt: AT,
   attachments: [],
+  replyTo: null,
   ...overrides,
 });
 

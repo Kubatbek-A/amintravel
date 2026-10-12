@@ -21,7 +21,7 @@ import { useTranslation } from 'react-i18next';
 import { attachmentUrl } from '../api/conversations.js';
 import { useCurrentManager } from '../auth/session.js';
 import { formatDateTime } from '../format.js';
-import { authorLabel, isAudio, isInlineImage } from './conversation-text.js';
+import { authorLabel, isAudio, isInlineImage, quoteText } from './conversation-text.js';
 import { conversationsErrorMessage } from './conversations-error.js';
 import { useEditMessage } from './use-conversations.js';
 
@@ -57,6 +57,35 @@ function Attachment({ file }: { file: AttachmentView }) {
         })}
       </Anchor>
     </Stack>
+  );
+}
+
+/** The message a message answers, quoted above its text. */
+function Quote({ quoted }: { quoted: NonNullable<MessageView['replyTo']> }) {
+  const { t } = useTranslation();
+  return (
+    <Paper
+      p={6}
+      radius="sm"
+      bg="var(--mantine-color-default-hover)"
+      style={{ borderLeft: '3px solid var(--mantine-color-blue-5)' }}
+    >
+      <Text size="xs" c="dimmed">
+        {t('conversations.quote.label', {
+          author: t(`conversations.quote.authors.${quoted.author}`),
+        })}
+      </Text>
+      <Text size="sm" lineClamp={2} fs={quoted.deleted ? 'italic' : undefined}>
+        {quoteText(quoted, t)}
+      </Text>
+    </Paper>
+  );
+}
+
+/** Whether WhatsApp has the message, so a reply may quote it (the API checks the same). */
+export function canQuote(message: MessageView): boolean {
+  return (
+    ['received', 'sent', 'delivered', 'read'].includes(message.status) && message.deletedAt === null
   );
 }
 
@@ -159,9 +188,12 @@ function EditForm({
 export function MessageItem({
   conversationId,
   message,
+  onReply,
 }: {
   conversationId: string;
   message: MessageView;
+  /** «Ответить»: the reply quotes this message; none — the button is not offered. */
+  onReply?: (message: MessageView) => void;
 }) {
   const { t } = useTranslation();
   const me = useCurrentManager();
@@ -204,6 +236,7 @@ export function MessageItem({
             </Badge>
           )}
         </Group>
+        {message.replyTo !== null && <Quote quoted={message.replyTo} />}
         {editing ? (
           <EditForm
             conversationId={conversationId}
@@ -242,11 +275,18 @@ export function MessageItem({
         )}
         <Group justify="space-between" gap="xs">
           <StatusLine message={message} />
-          {editable && !editing && (
-            <Button size="compact-xs" variant="subtle" onClick={() => setEditing(true)}>
-              {t('conversations.message.edit')}
-            </Button>
-          )}
+          <Group gap={4}>
+            {onReply !== undefined && canQuote(message) && (
+              <Button size="compact-xs" variant="subtle" onClick={() => onReply(message)}>
+                {t('conversations.message.reply')}
+              </Button>
+            )}
+            {editable && !editing && (
+              <Button size="compact-xs" variant="subtle" onClick={() => setEditing(true)}>
+                {t('conversations.message.edit')}
+              </Button>
+            )}
+          </Group>
         </Group>
       </Stack>
     </Paper>

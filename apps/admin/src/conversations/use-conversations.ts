@@ -58,7 +58,11 @@ function useRefresh(id: string) {
 
 export function useReply(id: string) {
   const refresh = useRefresh(id);
-  return useMutation({ mutationFn: (text: string) => sendReply(id, text), onSuccess: refresh });
+  return useMutation({
+    mutationFn: ({ text, replyToId }: { text: string; replyToId?: string }) =>
+      sendReply(id, text, replyToId),
+    onSuccess: refresh,
+  });
 }
 
 /** A manager's edit of their own message: the messages load again once WhatsApp took it. */

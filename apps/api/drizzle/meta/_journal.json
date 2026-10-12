@@ -134,6 +134,13 @@
       "when": 1791736630569,
       "tag": "0018_change_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1791815848297,
+      "tag": "0019_message_replies",
+      "breakpoints": true
     }
   ]
 }

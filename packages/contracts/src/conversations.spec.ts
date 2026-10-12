@@ -25,6 +25,12 @@ describe('the requests of the «Диалоги» section', () => {
     );
   });
 
+  it('takes the message a reply quotes by its id, and nothing else for it', () => {
+    const replyToId = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01';
+    expect(ReplyRequestSchema.parse({ text: 'Да', replyToId })).toEqual({ text: 'Да', replyToId });
+    expect(ReplyRequestSchema.safeParse({ text: 'Да', replyToId: '3EB0AA' }).success).toBe(false);
+  });
+
   it('takes the new text of an edit as it takes a reply', () => {
     expect(EditRequestSchema.parse({ text: ' Тур в Анталью \n' })).toEqual({
       text: 'Тур в Анталью',

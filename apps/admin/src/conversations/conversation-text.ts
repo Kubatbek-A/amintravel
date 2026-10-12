@@ -1,4 +1,9 @@
-import { type ConversationSummary, formatPhoneNumber, type MessageView } from '@amin/contracts';
+import {
+  type ConversationSummary,
+  formatPhoneNumber,
+  type MessageView,
+  type QuotedMessage,
+} from '@amin/contracts';
 import type { TFunction } from 'i18next';
 
 /** How a customer is named: the name, else the number, else «Без имени». */
@@ -36,6 +41,16 @@ export function authorLabel(message: MessageView, t: TFunction): string {
     case 'system':
       return t('conversations.authors.system');
   }
+}
+
+/** What a quote shows of the message it quotes: its text, else its kind; or that it is deleted. */
+export function quoteText(
+  quoted: Pick<QuotedMessage, 'type' | 'text' | 'deleted'>,
+  t: TFunction,
+): string {
+  if (quoted.deleted) return t('conversations.quote.deleted');
+  if (quoted.text !== null && quoted.text.trim() !== '') return quoted.text;
+  return t(`conversations.preview.types.${quoted.type}`);
 }
 
 /** Images the panel shows in place (the API serves only these inline). */

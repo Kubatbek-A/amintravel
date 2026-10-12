@@ -46,7 +46,9 @@ export const PRESENCE_TIMEOUT_MS = 5_000;
  * chat read (`sendSeen`), then "typing…" (`startTyping`); after the pause of typing (a job of its
  * own, MessageSender), `send` — `stopTyping`, `sendText` with the id given before (`id`: a repeat
  * is the same message), then the presence `offline`, so the owner's phone keeps its notifications.
- * Only to the first listed number of the customer, as `<number>@c.us`. The steps around the text
+ * Only to the first listed number of the customer, as `<number>@c.us`; a reply that answers a
+ * particular message quotes it (`reply_to`: `<fromMe>_<chat>_<id>`, stage 3 live fixes). The steps
+ * around the text
  * are a courtesy: their failures do not stop the text; a failure of the text is a ChannelSendError —
  * a restriction of WhatsApp for 463 and 475, lasting for another refusal (HTTP 4xx but 408 and
  * 429), passing otherwise.
@@ -118,7 +120,17 @@ export class WahaGateway implements ChannelGateway {
     const chatId = chatOf(message);
     await this.client.stopTyping(chatId, signal).catch(() => undefined);
     try {
-      await this.client.sendText({ chatId, text: message.text, id: message.externalId }, signal);
+      await this.client.sendText(
+        {
+          chatId,
+          text: message.text,
+          id: message.externalId,
+          ...(message.replyTo === undefined
+            ? {}
+            : { replyTo: `${message.replyTo.fromMe}_${chatId}_${message.replyTo.externalId}` }),
+        },
+        signal,
+      );
     } catch (error) {
       const status = error instanceof WahaCallError ? error.status : undefined;
       const restriction = status === undefined ? undefined : RESTRICTION_OF_STATUS[status];

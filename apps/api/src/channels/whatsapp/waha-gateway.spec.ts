@@ -88,6 +88,34 @@ describe('the gateway of WhatsApp (WAHA)', () => {
     ]);
   });
 
+  it("quotes the message a reply answers by its id in the chat, the customer's or ours", async () => {
+    const { gateway, calls } = gatewayOver();
+
+    await gateway.send({ ...MESSAGE, replyTo: { externalId: '3EB0CC', fromMe: false } }, signal);
+    await gateway.send({ ...MESSAGE, replyTo: { externalId: '3EB0DD', fromMe: true } }, signal);
+
+    expect(calls.filter(([name]) => name === 'sendText')).toEqual([
+      [
+        'sendText',
+        {
+          chatId: CHAT,
+          text: MESSAGE.text,
+          id: MESSAGE.externalId,
+          replyTo: `false_${CHAT}_3EB0CC`,
+        },
+      ],
+      [
+        'sendText',
+        {
+          chatId: CHAT,
+          text: MESSAGE.text,
+          id: MESSAGE.externalId,
+          replyTo: `true_${CHAT}_3EB0DD`,
+        },
+      ],
+    ]);
+  });
+
   it('sends the text even when typing could not be stopped nor the presence set', async () => {
     const { gateway, calls } = gatewayOver({
       stopTyping: rejecting(new WahaCallError('stop typing', 500)),

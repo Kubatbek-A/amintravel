@@ -313,6 +313,7 @@ export class MessageSender {
         typingUntil: messages.typingUntil,
         sendingUntil: messages.sendingUntil,
         createdAt: messages.createdAt,
+        replyToId: messages.replyToId,
       })
       .from(messages)
       .where(eq(messages.id, messageId))
@@ -374,11 +375,13 @@ export class MessageSender {
         .where(eq(messages.id, messageId));
       return { skip: 'unknown-outcome' };
     }
+    const replyTo = message.replyToId === null ? undefined : await quotedOf(tx, message.replyToId);
     const outgoing: OutgoingMessage = {
       messageId,
       externalId: message.externalId,
       numbers,
       text: message.text ?? '',
+      ...(replyTo === undefined ? {} : { replyTo }),
     };
     let typeFirst = false;
     if (message.typingUntil === null) {
@@ -589,4 +592,21 @@ export class MessageSender {
     );
     this.logger.warn({ messageId, reason }, 'message failed');
   }
+}
+
+/**
+ * The message a reply quotes, as its channel names it: its id there and whether it is ours; none
+ * when it has no id there (it never went out) or is no longer stored.
+ */
+async function quotedOf(
+  tx: Tx,
+  messageId: string,
+): Promise<{ externalId: string; fromMe: boolean } | undefined> {
+  const [row] = await tx
+    .select({ externalId: messages.externalId, direction: messages.direction })
+    .from(messages)
+    .where(eq(messages.id, messageId));
+  return row === undefined || row.externalId === null
+    ? undefined
+    : { externalId: row.externalId, fromMe: row.direction === 'out' };
 }

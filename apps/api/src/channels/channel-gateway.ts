@@ -48,6 +48,11 @@ export interface OutgoingMessage {
    */
   numbers: readonly string[];
   text: string;
+  /**
+   * The message of the chat it answers, quoted (stage 3, live fixes): the channel's id of it, and
+   * whether it is ours (`fromMe`) or the customer's.
+   */
+  replyTo?: { externalId: string; fromMe: boolean };
 }
 
 /** The file of an attachment, as the channel gives it. */

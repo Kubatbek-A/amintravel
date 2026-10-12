@@ -1,6 +1,7 @@
 import type { SearchQuery, SearchSupplierStatus } from '@amin/contracts';
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -899,11 +900,22 @@ export const messages = pgTable(
     heldAt: timestamp('held_at', { withTimezone: true }),
     /** When the message was written, by the channel's clock; the order of the conversation. */
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    /**
+     * The message this one answers, quoted (stage 3, live fixes): one of the same conversation;
+     * empty for none, or when the quoted one is not stored (older than the connection).
+     */
+    replyToId: uuid('reply_to_id').references((): AnyPgColumn => messages.id, {
+      onDelete: 'set null',
+    }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex('messages_channel_external_id_key').on(t.channel, t.externalId),
+    // The replies to a message: what its removal clears (`set null`) without reading the table.
+    index('messages_reply_to_id_idx')
+      .on(t.replyToId)
+      .where(sql`${t.replyToId} is not null`),
     // A page of a conversation, by time, without OFFSET (part 6); also the pace of one
     // conversation (part 2: its outgoing messages of the last hour, the latest one sent).
     index('messages_conversation_id_occurred_at_idx').on(t.conversationId, t.occurredAt, t.id),

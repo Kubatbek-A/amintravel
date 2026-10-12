@@ -46,6 +46,27 @@ describe('the WAHA client and the messages that went', () => {
     ]);
   });
 
+  it('sends a reply that quotes a message with its serialized id, and none without it', async () => {
+    const { client, seen } = fakeWaha();
+
+    await client.sendText(
+      { chatId: CHAT, text: 'Да, есть', id: '3EB0BB', replyTo: `false_${CHAT}_3EB0AA` },
+      signal,
+    );
+    await client.sendText({ chatId: CHAT, text: 'Ещё', id: '3EB0CC' }, signal);
+
+    expect(seen.map(({ body }) => body)).toEqual([
+      {
+        session: 'default',
+        chatId: CHAT,
+        text: 'Да, есть',
+        id: '3EB0BB',
+        reply_to: `false_${CHAT}_3EB0AA`,
+      },
+      { session: 'default', chatId: CHAT, text: 'Ещё', id: '3EB0CC' },
+    ]);
+  });
+
   it('names the operation and the status of an edit WAHA refused, nothing of the chat', async () => {
     const { client } = fakeWaha(422);
 

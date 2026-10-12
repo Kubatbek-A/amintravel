@@ -1,7 +1,7 @@
-import { type ConversationSummary, formatPhoneNumber } from '@amin/contracts';
+import { type ConversationSummary, formatPhoneNumber, type MessageView } from '@amin/contracts';
 import { Alert, Anchor, Button, Center, Group, Loader, Stack, Text, Title } from '@mantine/core';
 import { useDocumentVisibility } from '@mantine/hooks';
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
@@ -33,8 +33,17 @@ function actionsOf(conversation: ConversationSummary, managerId: string | undefi
   return actions;
 }
 
-/** The messages, oldest at the top, read as in a messenger (MessageList). */
-function Messages({ conversationId }: { conversationId: string }) {
+/**
+ * The messages, oldest at the top, read as in a messenger (MessageList); `onReply` — «Ответить» on
+ * a message, while the contact takes replies.
+ */
+function Messages({
+  conversationId,
+  onReply,
+}: {
+  conversationId: string;
+  onReply: ((message: MessageView) => void) | undefined;
+}) {
   const { t } = useTranslation();
   const messages = useMessages(conversationId);
   if (messages.data === undefined && !messages.isError) {
@@ -70,7 +79,12 @@ function Messages({ conversationId }: { conversationId: string }) {
         )
       }
       renderMessage={(message) => (
-        <MessageItem key={message.id} conversationId={conversationId} message={message} />
+        <MessageItem
+          key={message.id}
+          conversationId={conversationId}
+          message={message}
+          onReply={onReply}
+        />
       )}
     />
   );
@@ -89,6 +103,8 @@ export function ConversationPage() {
   const conversation = useConversation(id);
   const action = useConversationAction(id);
   const visibility = useDocumentVisibility();
+  /** The message the reply quotes, chosen with «Ответить». */
+  const [replyTo, setReplyTo] = useState<MessageView>();
   const unread = conversation.data?.unreadCount ?? 0;
   const { mutate: markRead, isPending: marking } = action;
   // A read that failed is not tried again at once, or it would be tried for ever.
@@ -152,10 +168,12 @@ export function ConversationPage() {
         {current.attention !== null && (
           <Alert color="orange">{t('conversations.conversation.attention')}</Alert>
         )}
-        <Messages conversationId={current.id} />
+        <Messages conversationId={current.id} onReply={current.listed ? setReplyTo : undefined} />
         <ReplyForm
           conversationId={current.id}
           blocked={current.listed ? undefined : t('conversations.reply.notListed')}
+          replyTo={current.listed ? replyTo : undefined}
+          onCancelReply={() => setReplyTo(undefined)}
         />
       </Stack>
     );
