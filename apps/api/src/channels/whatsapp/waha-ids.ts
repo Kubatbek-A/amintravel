@@ -96,3 +96,25 @@ export function isOwnChat(chat: WhatsAppChat, me: OwnAccount | undefined): boole
   }
   return false;
 }
+
+/** A contact a chat is with: its number, and the LID WAHA gave for it, if any. */
+export interface ChatContact {
+  number: string;
+  lid?: string | null | undefined;
+}
+
+/**
+ * Whether a message is in the account's chat with itself: it is ours (`fromMe`), and its `from` —
+ * the account itself in GOWS — names the very contact the chat is with, by number or by LID. It is
+ * never a customer's. The webhook drops that chat by `me` (`own-chat`); the event reader and the
+ * reconcile, which do not know `me`, tell it by this — should the owner list their own number.
+ */
+export function isSelfChat(sides: MessageSides, contact: ChatContact): boolean {
+  if (!sides.fromMe || sides.from === undefined || sides.from === null || sides.from === '') {
+    return false;
+  }
+  const from = chatOf(sides.from);
+  if (from.kind === 'phone') return from.number === contact.number;
+  if (from.kind === 'lid') return contact.lid !== undefined && contact.lid === from.lid;
+  return false;
+}

@@ -283,4 +283,66 @@ describe('the events of WAHA in the forms GOWS gives (seen on the live number, 2
       },
     ]);
   });
+
+  it('reads an empty side as none, as the webhook does: the chat its id names', async () => {
+    const { number } = await listed();
+    const chat = `${number}@c.us`;
+    const id = messageIdOf();
+    const message = stored(messageAny({ chat, id, fromMe: true, body: 'Ответ с телефона' }));
+    (message.payload['payload'] as Record<string, unknown>)['to'] = '';
+    const receipt = stored(messageAck(chat, id, 3));
+    Object.assign(receipt.payload['payload'] as Record<string, unknown>, { from: '', to: '' });
+
+    expect(await reader.read(message)).toMatchObject([
+      { kind: 'from-phone', message: { externalId: id } },
+    ]);
+    expect(await reader.read(receipt)).toEqual([
+      { kind: 'status', ref: { channel: 'whatsapp', externalId: id }, status: 'read' },
+    ]);
+  });
+
+  it("keeps nothing of the account's chat with itself, should the owner list their own number", async () => {
+    const { number, lid } = await listed();
+    const own = `${number}@c.us`;
+
+    for (const chat of [own, `${lid}@lid`]) {
+      const note = stored(gows(messageAny({ chat, fromMe: true, body: 'Заметка себе' })));
+      (note.payload['payload'] as Record<string, unknown>)['from'] = own;
+      expect(await reader.read(note)).toEqual([]);
+    }
+    // A receipt is read as it is, whatever its `from` names (a GOWS receipt's is not seen yet):
+    // the status of a message never stored changes nothing.
+    const receipt = stored(gows(messageAck(own, messageIdOf(), 3)));
+    (receipt.payload['payload'] as Record<string, unknown>)['from'] = own;
+    expect(await reader.read(receipt)).toMatchObject([{ kind: 'status', status: 'read' }]);
+  });
+
+  it("adds nothing of the account's chat with itself from what WAHA lists", async () => {
+    const { number } = await listed();
+    const chat = `${number}@c.us`;
+    const id = messageIdOf();
+    const note = {
+      ...wamessage({ chat, id, fromMe: true, body: 'Заметка себе' }),
+      from: chat,
+      to: null,
+    };
+    const client = {
+      session: () => Promise.resolve({ status: 'WORKING' }),
+      recentMessages: (chatId: string) => Promise.resolve(chatId === chat ? [note] : []),
+    } as unknown as WahaClient;
+    const logger = { info: () => undefined, warn: () => undefined } as unknown as PinoLogger;
+    const settings = new SettingsService(
+      { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: [number] }]) },
+      { warn: () => undefined },
+    );
+
+    await new WhatsAppReconciler(client, db, watch, contacts, settings, queue, logger).run();
+
+    expect(
+      await db
+        .select()
+        .from(channelEvents)
+        .where(eq(channelEvents.sourceId, `${RECONCILE_SOURCE_PREFIX}${id}`)),
+    ).toEqual([]);
+  });
 });
