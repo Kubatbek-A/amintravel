@@ -1,0 +1,138 @@
+import { Injectable } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import { withoutCustomerData } from '../../conversations/data-error.js';
+import type { Db } from '../../db/client.js';
+import { InjectDb } from '../../db/database.module.js';
+import { channelEvents, messages } from '../../db/schema.js';
+import { SettingsService } from '../../settings/settings.service.js';
+import { RECONCILE_SOURCE_PREFIX } from './whatsapp-reconcile.js';
+import { WhatsAppContacts } from './whatsapp-contacts.js';
+
+/** The most events one refresh of a conversation reads again (the oldest first). */
+export const LOST_EVENTS_MAX = 200;
+/**
+ * An event not processed yet is left to its own job while it is younger than this: its job runs
+ * within seconds and retries for about a minute. An older one waits for nothing (its job is gone).
+ */
+export const LOST_SETTLE_MS = 15 * 60_000;
+/** The check of lost messages counts the events of this last stretch of time. */
+export const LOST_COUNT_WINDOW_MS = 24 * 60 * 60_000;
+
+/**
+ * The chats of a customer as the stored events name them (the SQL function `waha_event_chat`,
+ * migration 0021): `<number>@c.us` for each listed number, `<lid>@lid` for each LID, once each.
+ */
+export function chatsOf(numbers: readonly string[], lids: readonly string[]): string[] {
+  return [...new Set([...numbers.map((n) => `${n}@c.us`), ...lids.map((l) => `${l}@lid`)])];
+}
+
+/** The chat of a stored message event, as the index `channel_events_message_chat_idx` has it. */
+const chatOfEvent = sql`waha_event_chat(${channelEvents.payload})`;
+/** WhatsApp's id of the message a stored event brings, as `messages.external_id` keeps it. */
+const messageIdOfEvent = sql`waha_event_message_id(${channelEvents.payload})`;
+/** A stored WhatsApp message event of one of `chats` (by the index). */
+const ofChats = (chats: readonly string[]) =>
+  sql`${channelEvents.channel} = 'whatsapp' and ${channelEvents.event} = 'message.any'
+    and ${chatOfEvent} in ${chats}`;
+/** The message the event brings is not stored (by `messages_channel_external_id_key`). */
+const noMessage = sql`${messageIdOfEvent} is not null and not exists (
+    select 1 from ${messages}
+    where ${messages.channel} = 'whatsapp' and ${messages.externalId} = ${messageIdOfEvent}
+  )`;
+
+/**
+ * The stored WhatsApp message events whose message is not in the conversations (stage 3, part
+ * 4c): the webhook or the reconcile stored the event, it was processed, and no message came of it
+ * (a fault of the code, like the own chat of part 7 on 2026-10-12, or a LID not known yet). Found
+ * by the chat (`waha_event_chat`, an index of migration 0021) and the message's id against
+ * `messages` — one statement, no row read twice, never the whole table. Nothing of an event leaves
+ * here but our ids and counts.
+ */
+@Injectable()
+export class LostMessages {
+  constructor(
+    @InjectDb() private readonly db: Db,
+    private readonly settings: SettingsService,
+    private readonly contacts: WhatsAppContacts,
+  ) {}
+
+  /**
+   * Our ids of the events of `chats` whose message is not stored, one per message (the webhook's
+   * event before the reconcile's), the oldest first, LOST_EVENTS_MAX at most. An event not
+   * processed yet is taken once it is older than LOST_SETTLE_MS.
+   */
+  async events(chats: readonly string[], now = new Date()): Promise<string[]> {
+    if (chats.length === 0) return [];
+    const settled = new Date(now.getTime() - LOST_SETTLE_MS);
+    const { rows } = await withoutCustomerData('find the lost messages', () =>
+      this.db.execute<{ id: string }>(sql`
+        select id from (
+          select distinct on (${messageIdOfEvent}) ${channelEvents.id} as id,
+            ${channelEvents.receivedAt} as received_at
+          from ${channelEvents}
+          where ${ofChats(chats)}
+            and (${channelEvents.processedAt} is not null or ${channelEvents.receivedAt} < ${settled})
+            and ${noMessage}
+          order by ${messageIdOfEvent},
+            ${channelEvents.sourceId} like ${`${RECONCILE_SOURCE_PREFIX}%`},
+            ${channelEvents.receivedAt}
+        ) as lost
+        order by received_at, id
+        limit ${LOST_EVENTS_MAX}`),
+    );
+    return rows.map((row) => row.id);
+  }
+
+  /**
+   * Our id of the event that brought the message `externalId` of `chats` — the webhook's before
+   * the reconcile's (its payload is the whole message) — or undefined when none is stored.
+   */
+  async eventOf(chats: readonly string[], externalId: string): Promise<string | undefined> {
+    if (chats.length === 0) return undefined;
+    const { rows } = await withoutCustomerData('find the event of a message', () =>
+      this.db.execute<{ id: string }>(sql`
+        select ${channelEvents.id} as id from ${channelEvents}
+        where ${ofChats(chats)} and ${messageIdOfEvent} = ${externalId}
+        order by ${channelEvents.sourceId} like ${`${RECONCILE_SOURCE_PREFIX}%`},
+          ${channelEvents.receivedAt}
+        limit 1`),
+    );
+    return rows[0]?.id;
+  }
+
+  /**
+   * How many messages of `chats` written since `connectedAt` were lost within the last
+   * LOST_COUNT_WINDOW_MS: their event was processed and the message is not stored. Only `message.any`
+   * counts — receipts, edits, deletions and reactions never bring a message — and only a message
+   * written after the connection (history is never added, by design).
+   */
+  async count(chats: readonly string[], connectedAt: Date, now = new Date()): Promise<number> {
+    if (chats.length === 0) return 0;
+    const since = new Date(now.getTime() - LOST_COUNT_WINDOW_MS);
+    const seconds = Math.floor(connectedAt.getTime() / 1000);
+    const { rows } = await withoutCustomerData('count the lost messages', () =>
+      this.db.execute<{ count: number }>(sql`
+        select count(distinct ${messageIdOfEvent})::int as count from ${channelEvents}
+        where ${ofChats(chats)}
+          and ${channelEvents.receivedAt} > ${since}
+          and ${channelEvents.processedAt} is not null
+          and ${channelEvents.payload} -> 'payload' -> 'timestamp' >= to_jsonb(${seconds}::bigint)
+          and ${noMessage}`),
+    );
+    return rows[0]?.count ?? 0;
+  }
+
+  /**
+   * The count of lost messages of every number on the allow-list as stored now (by the number and
+   * by the LID WAHA gave it); 0 before the first connection or for an empty list.
+   */
+  async countListed(now = new Date()): Promise<number> {
+    const numbers = await this.settings.current('whatsapp.allowedNumbers');
+    const connectedAt = await this.contacts.connectedAt();
+    if (numbers.length === 0 || connectedAt === undefined) return 0;
+    const lids = (await this.contacts.all())
+      .filter((row) => numbers.includes(row.number) && row.lid !== null)
+      .map((row) => row.lid!);
+    return this.count(chatsOf(numbers, lids), connectedAt, now);
+  }
+}

@@ -134,6 +134,7 @@ describe('schema constraints', () => {
       'attachments_message_id_position_key',
       'attachments_pkey',
       'channel_events_channel_source_id_key',
+      'channel_events_message_chat_idx',
       'channel_events_pkey',
       'channel_events_received_at_idx',
       'channel_watch_pkey',
