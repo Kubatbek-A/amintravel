@@ -121,6 +121,21 @@ export const EnvSchema = z
     MEDIA_DIR: unsetWhenEmpty(
       z.string().refine((value) => isAbsolute(value), { error: 'must be an absolute path' }),
     ),
+    /**
+     * The key of the OpenAI API (stage 4): only the worker asks the model — web never does — so the
+     * server gives it to the worker alone (deploy/compose.yaml, deploy.sh). The key of a project of
+     * its own for this server, with a spending limit. Held as a Secret: the client of the model gets
+     * it explicitly, it never reads the environment itself. Unset: the AI does not answer — the
+     * worker starts and the conversations wait for a manager.
+     */
+    OPENAI_API_KEY: unsetWhenEmpty(
+      z
+        .string()
+        .regex(/^sk-[A-Za-z0-9_-]{20,}$/, {
+          error: 'must be an OpenAI API key: sk- and at least 20 letters, digits, - or _',
+        })
+        .transform((value) => new Secret(value)),
+    ),
   })
   .superRefine((env, ctx) => {
     // WAHA is reached at its address with its key: both, or neither.

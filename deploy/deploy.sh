@@ -257,8 +257,9 @@ candidate_runtime=(--network "$NETWORK" --env-file "$candidate_env" --read-only 
   -e WAHA_URL -e WAHA_API_KEY -e WAHA_WEBHOOK_HMAC_KEY -e MEDIA_DIR=/var/lib/amin/media
   -e AMIN_RELEASE_CHECK=1)
 docker run -d --name "${PROJECT}-candidate-web" "${candidate_runtime[@]}" "$NEW_IMAGE" >/dev/null
+# The key of the OpenAI API goes to the worker alone, as in compose.yaml, by name like the others.
 docker run -d --name "${PROJECT}-candidate-worker" "${candidate_runtime[@]}" \
-  -e WORKER_HEARTBEAT_FILE=/tmp/amin-worker-alive "$NEW_IMAGE" node dist/worker.js >/dev/null
+  -e WORKER_HEARTBEAT_FILE=/tmp/amin-worker-alive -e OPENAI_API_KEY "$NEW_IMAGE" node dist/worker.js >/dev/null
 web_ready() {
   docker exec "${PROJECT}-candidate-web" node -e \
     "fetch('http://127.0.0.1:3000/api/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" \
