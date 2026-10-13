@@ -6,7 +6,7 @@ import {
   type AiTrace,
 } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
-import { asc, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
+import { desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { withoutCustomerData } from '../conversations/data-error.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
@@ -17,8 +17,10 @@ import { TOOL_CALL_RETENTION_DAYS } from './tool-call-retention.js';
  * The trace of the AI's turn behind one of its replies (spec, section 9, `GET /messages/:id/trace`;
  * stage 4, part 5). The reply names its pass (`ai_runs.reply_message_id`, a unique index); the
  * trace is every pass of that turn — the ones the customer's new messages superseded too — the
- * latest AI_TRACE_RUNS_MAX of them, oldest first, each with its calls of tools in order. Three
- * queries by indexes, none of them over the table. A pass the database still calls `running` whose
+ * latest AI_TRACE_RUNS_MAX of them, oldest first, each with its calls of tools in order: the latest
+ * AI_TRACE_CALLS_MAX calls of them all, so a turn of many passes loses the oldest calls, never those
+ * of the pass that replied (stage 4, part 6). Three queries by indexes, none of them over the
+ * table. A pass the database still calls `running` whose
  * turn is over, or whose lease ran out, was left behind by a worker that stopped: it shows as
  * `interrupted` (stage 4 plan, «Переносы из части 4»). Errors carry no customer's data.
  */
@@ -47,17 +49,21 @@ export class AiTraces {
           .orderBy(desc(aiRuns.createdAt), desc(aiRuns.id))
           .limit(AI_TRACE_RUNS_MAX)
       ).reverse();
-      const calls = await this.db
-        .select()
-        .from(toolCalls)
-        .where(
-          inArray(
-            toolCalls.aiRunId,
-            runs.map((run) => run.id),
-          ),
-        )
-        .orderBy(asc(toolCalls.aiRunId), asc(toolCalls.step), asc(toolCalls.createdAt))
-        .limit(AI_TRACE_CALLS_MAX);
+      // The newest calls first (the ids of the passes are uuidv7: they grow with the time they
+      // were written), then back in their order for the trace.
+      const calls = (
+        await this.db
+          .select()
+          .from(toolCalls)
+          .where(
+            inArray(
+              toolCalls.aiRunId,
+              runs.map((run) => run.id),
+            ),
+          )
+          .orderBy(desc(toolCalls.aiRunId), desc(toolCalls.step), desc(toolCalls.createdAt))
+          .limit(AI_TRACE_CALLS_MAX)
+      ).reverse();
       const callsOf = Map.groupBy(calls, (call) => call.aiRunId);
       return {
         messageId,
