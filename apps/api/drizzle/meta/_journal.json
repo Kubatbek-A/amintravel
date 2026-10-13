@@ -183,6 +183,13 @@
       "when": 1791854762558,
       "tag": "0025_ai_turn_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1791912962047,
+      "tag": "0026_after_lead_prompt",
+      "breakpoints": true
     }
   ]
 }

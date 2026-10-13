@@ -12,6 +12,7 @@ export * from './health.js';
 export * from './leads.js';
 export * from './managers.js';
 export * from './phone-numbers.js';
+export * from './prompts.js';
 export * from './realtime.js';
 export * from './search-options.js';
 export * from './search.js';

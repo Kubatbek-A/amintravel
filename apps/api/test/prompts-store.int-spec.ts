@@ -46,11 +46,16 @@ describe('the versions of the prompts', () => {
   const versionsOf = async (key: (typeof PROMPT_KEYS)[number]) =>
     (await store.versions(key)).map((row) => ({ version: row.version, active: row.active }));
 
-  it('reads the first version of every prompt, active', async () => {
+  it('reads the active version of every prompt: the first, the second of the text after a lead', async () => {
     const active = await store.active();
 
     expect([...active.keys()].sort()).toEqual([...PROMPT_KEYS].sort());
-    for (const prompt of active.values()) expect(prompt.version).toBe(1);
+    // Migration 0026 (stage 4, part 5): the manager's time to answer is in `create_lead`'s answer.
+    for (const [key, prompt] of active) {
+      expect(prompt.version).toBe(key === 'service.after_lead' ? 2 : 1);
+    }
+    expect(active.get('service.after_lead')?.content).toContain('reply_promise');
+    expect(active.get('service.after_lead')?.content).not.toContain('из сообщения хода');
     expect(active.get('system.role')?.content).toContain('ассистент турфирмы');
     expect(active.get('service.greeting')?.content).toContain(
       'Ваши сообщения используются только для подбора тура.',

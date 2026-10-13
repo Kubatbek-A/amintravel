@@ -441,14 +441,19 @@ describe('the tables of the AI and the leads', () => {
     ).toEqual({ code: PgErrorCode.checkViolation, constraint: 'conversations_ai_due_at_check' });
   });
 
-  it('has the first version of every prompt, active, and no second active version of a key', async () => {
+  it('has an active version of every prompt, the first or (the text after a lead, migration 0026) the second, and no second active version of a key', async () => {
     const rows = await db
       .select({ key: prompts.key, version: prompts.version, createdBy: prompts.createdBy })
       .from(prompts)
       .where(eq(prompts.active, true));
 
     expect(rows.map((row) => row.key).sort()).toEqual([...PROMPT_KEYS].sort());
-    expect(rows.every((row) => row.version === 1 && row.createdBy === null)).toBe(true);
+    expect(
+      rows.every(
+        (row) =>
+          row.version === (row.key === 'service.after_lead' ? 2 : 1) && row.createdBy === null,
+      ),
+    ).toBe(true);
     expect(
       await violation(
         db
