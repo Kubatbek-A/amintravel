@@ -23,7 +23,7 @@ import { SearchOptionsService } from '../search/search-options.js';
 import { toOfferSummary } from '../search/search-store.js';
 import { SearchQueryError, SearchService } from '../search/search.service.js';
 import { SettingsService } from '../settings/settings.service.js';
-import { formatKgs, formatMoney, offerView } from './ai-format.js';
+import { formatKgs, formatMoney, offerView, plain } from './ai-format.js';
 import { AiLeads, LEAD_NAME_MAX } from './ai-leads.js';
 import { ConversationOffers } from './conversation-offers.js';
 import { PromptsStore } from './prompts-store.js';
@@ -219,6 +219,9 @@ const moneyKey = (price: string): string => price.replace(/\s/g, '').toUpperCase
  * schemas never change between requests (the cache of the prompt). `create_lead` and
  * `handoff_to_human` (part 3) come last, so adding them reset the cache once; neither changes the
  * mode at once: the conversation goes to a manager with the turn's reply (`handoff`).
+ *
+ * Its services come by the little of them it uses: the test dialogues of `ai-eval` (stage 4, part
+ * 6) run these very tools over data of their own, without the database or a supplier.
  */
 @Injectable()
 export class AiTools {
@@ -227,12 +230,12 @@ export class AiTools {
   readonly #tools: ReadonlyMap<string, ToolSpec<z.ZodType>>;
 
   constructor(
-    private readonly search: SearchService,
-    private readonly options: SearchOptionsService,
-    private readonly shown: ConversationOffers,
+    @Inject(SearchService) private readonly search: Pick<SearchService, 'search'>,
+    @Inject(SearchOptionsService) private readonly options: Pick<SearchOptionsService, 'options'>,
+    @Inject(ConversationOffers) private readonly shown: Pick<ConversationOffers, 'number' | 'find'>,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
-    private readonly leads: AiLeads,
-    private readonly prompts: PromptsStore,
+    @Inject(AiLeads) private readonly leads: Pick<AiLeads, 'create'>,
+    @Inject(PromptsStore) private readonly prompts: Pick<PromptsStore, 'active'>,
   ) {
     const specs = [
       this.#getSearchOptions(),
@@ -308,14 +311,17 @@ export class AiTools {
           meals: found.meals,
         };
         const truncated = Object.values(lists).some((list) => list.length > OPTIONS_FOR_AI);
+        // The catalog's names as the offers' names: one line, of a bounded length (stage 4, part 6).
+        const names = (list: readonly string[]) =>
+          list.slice(0, OPTIONS_FOR_AI).map((name) => plain(name, SEARCH_NAME_MAX_LENGTH));
         return {
           output: {
             departure,
             ...(country === undefined ? {} : { country }),
-            departures: lists.departures.slice(0, OPTIONS_FOR_AI),
-            countries: lists.countries.slice(0, OPTIONS_FOR_AI),
-            resorts: lists.resorts.slice(0, OPTIONS_FOR_AI),
-            meals: lists.meals.slice(0, OPTIONS_FOR_AI),
+            departures: names(lists.departures),
+            countries: names(lists.countries),
+            resorts: names(lists.resorts),
+            meals: names(lists.meals),
             stars: found.stars,
             ...(truncated ? { truncated: true } : {}),
           },

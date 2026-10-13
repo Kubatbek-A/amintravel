@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
   AI_RUN_STATUSES as CONTRACT_RUN_STATUSES,
+  AI_TRACE_CALLS_MAX,
   AiTraceSchema,
   TOOL_CALL_STATUSES as CONTRACT_CALL_STATUSES,
   TOOL_CALLS_KEPT_DAYS,
@@ -10,7 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { TOOL_CALL_RETENTION_DAYS } from '../src/ai/tool-call-retention.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
-import { AI_RUN_STATUSES, TOOL_CALL_STATUSES } from '../src/db/schema.js';
+import { AI_RUN_STATUSES, TOOL_CALL_STATUSES, toolCalls } from '../src/db/schema.js';
 import { signIn, type SignedInManager } from './support/auth.js';
 import { AiRunFixtures } from './support/ai-run-fixtures.js';
 import { createTestApp } from './support/create-test-app.js';
@@ -22,6 +23,7 @@ const DAY = 86_400_000;
 /** `GET /api/messages/:id/trace` (stage 4, part 5). */
 describe('the trace of a reply of the AI', () => {
   let app: NestFastifyApplication;
+  let db: Db;
   let fixtures: LeadFixtures;
   let ai: AiRunFixtures;
   let manager: SignedInManager;
@@ -35,7 +37,7 @@ describe('the trace of a reply of the AI', () => {
 
   beforeAll(async () => {
     app = await createTestApp();
-    const db = app.get<Db>(DATABASE);
+    db = app.get<Db>(DATABASE);
     fixtures = new LeadFixtures(db, `test-ai-trace-${runId}-`);
     ai = new AiRunFixtures(db);
     manager = await signIn(app, { role: 'manager' });
@@ -148,6 +150,38 @@ describe('the trace of a reply of the AI', () => {
       ['interrupted', true],
       ['replied', false],
     ]);
+  });
+
+  it('keeps the calls of the pass that replied when the turn made more calls than a trace shows', async () => {
+    const conversation = await fixtures.conversation();
+    const turnId = await ai.turn(conversation.id);
+    const replyId = await ai.reply(conversation.id);
+    const earlier = await ai.run(turnId, conversation.id, {
+      status: 'superseded',
+      createdAt: new Date(Date.now() - 20_000),
+    });
+    const replied = await ai.run(turnId, conversation.id, { replyMessageId: replyId });
+    await db.insert(toolCalls).values(
+      Array.from({ length: AI_TRACE_CALLS_MAX }, (_, index) => ({
+        aiRunId: earlier,
+        step: index + 1,
+        name: 'search_tours',
+        input: {},
+        output: {},
+        status: 'ok' as const,
+        durationMs: 10,
+      })),
+    );
+    await ai.toolCall(replied, { step: 1, name: 'create_lead' });
+
+    const body = AiTraceSchema.parse((await trace(replyId)).json());
+
+    expect(body.runs.map((run) => run.id)).toEqual([earlier, replied]);
+    expect(body.runs[1]!.toolCalls.map((call) => call.name)).toEqual(['create_lead']);
+    // The oldest call of the earlier pass is the one left out; the rest come in their order.
+    expect(body.runs[0]!.toolCalls.map((call) => call.step)).toEqual(
+      Array.from({ length: AI_TRACE_CALLS_MAX - 1 }, (_, index) => index + 2),
+    );
   });
 
   it('has none for a message no pass of the AI queued, and none without a session', async () => {

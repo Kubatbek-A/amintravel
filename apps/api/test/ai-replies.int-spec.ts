@@ -91,7 +91,15 @@ describe('the job ai.reply', () => {
         { warn: () => undefined },
       ),
     );
-  const repliesWith = (model: ModelClient = new ScriptedModelClient()) =>
+  const repliesWith = (
+    model: ModelClient = new ScriptedModelClient(),
+    outgoing: OutgoingMessages = new OutgoingMessages(
+      pool,
+      allowList(),
+      queue,
+      settingsStub(SETTINGS),
+    ),
+  ) =>
     new AiReplies(
       new AiTurns(pool, allowList(), queue, runs),
       {
@@ -100,7 +108,7 @@ describe('the job ai.reply', () => {
           return pass(conversationId, options);
         },
       },
-      new OutgoingMessages(pool, allowList(), queue, settingsStub(SETTINGS)),
+      outgoing,
       runs,
       prompts,
       settingsStub(SETTINGS),
@@ -413,6 +421,35 @@ describe('the job ai.reply', () => {
       'failed',
       'failed',
     ]);
+  });
+
+  it('marks the conversation for a manager when the hand-over after two failures cannot be written', async () => {
+    const { conversationId } = await customerWho('Нужен тур');
+    pass = failing('model_unavailable');
+    expect(await replies.reply(conversationId)).toEqual({ outcome: 'retry' });
+    await dueNow(conversationId);
+    const real = new OutgoingMessages(pool, allowList(), queue, settingsStub(SETTINGS));
+    // The transaction of the hand-over fails (the database is gone at that moment); the rest works.
+    const outgoing = {
+      queueReply: (...args: Parameters<OutgoingMessages['queueReply']>) =>
+        args[0].author === 'ai' && args[0].handoff !== undefined
+          ? Promise.reject(new Error('the database is gone'))
+          : real.queueReply(...args),
+    } as unknown as OutgoingMessages;
+    replies = repliesWith(undefined, outgoing);
+
+    await expect(replies.reply(conversationId)).rejects.toThrow('the database is gone');
+
+    expect(await conversationOf(conversationId)).toMatchObject({
+      mode: 'ai',
+      attention: 'ai_failed',
+      aiDueAt: null,
+    });
+    expect(await aiMessagesOf(conversationId)).toEqual([]);
+    expect(presencesOf(conversationId).at(-1)).toBe('paused');
+    // The repeat of the job finds nothing due: the mark is what keeps the conversation in sight.
+    expect(await repliesWith().reply(conversationId)).toEqual({ outcome: 'none' });
+    expect(await conversationOf(conversationId)).toMatchObject({ attention: 'ai_failed' });
   });
 
   it('hands over at once when the pass failed after it made a lead', async () => {

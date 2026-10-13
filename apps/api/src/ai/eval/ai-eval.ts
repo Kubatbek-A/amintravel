@@ -1,0 +1,257 @@
+import { type AiEffort, type AiModelId, type SettingKey, type SettingValue } from '@amin/contracts';
+import type { SettingsService } from '../../settings/settings.service.js';
+import { AiTools } from '../ai-tools.js';
+import { AiTurn, AiTurnError, type AiTurnLogger, type AiTurnReply } from '../ai-turn.js';
+import type { ModelClient } from '../model-client.js';
+import type { ActivePrompts } from '../prompts-store.js';
+import {
+  addAmounts,
+  EVAL_VIOLATIONS,
+  type EvalToolCall,
+  type EvalViolation,
+  offerNumbers,
+  turnViolations,
+} from './eval-checks.js';
+import type { EvalScenario } from './eval-scenarios.js';
+import { EvalRunLog, EvalWorld } from './eval-world.js';
+
+/** The ceiling of a run's spending unless one is given: $2 (the owner's answer 11). */
+export const EVAL_DEFAULT_BUDGET_USD = 2;
+/** The highest ceiling a run may be given. */
+export const EVAL_MAX_BUDGET_USD = 20;
+
+export interface AiEvalOptions {
+  /** The model: OpenAI's in the worker's container, the ScriptedModelClient in the tests. */
+  model: ModelClient;
+  modelId: AiModelId;
+  effort: AiEffort;
+  /** The run stops before a turn once it spent this much (a turn overspends by one request at most). */
+  budgetUsd: number;
+  scenarios: readonly EvalScenario[];
+  /** The active prompts: the turns are built with the texts the AI answers customers with. */
+  prompts: ActivePrompts;
+  /** The settings in force (steps, history, offers for the AI, work hours, the som rate). */
+  settings: Pick<SettingsService, 'get'>;
+  now?: () => Date;
+  /** Told of every dialogue once it is over (numbers and codes only). */
+  onScenario?: (report: EvalScenarioReport) => void;
+}
+
+/** One dialogue of the run: numbers and codes only, never a text. */
+export interface EvalScenarioReport {
+  id: string;
+  language: string;
+  /** The turns answered or failed. */
+  turns: number;
+  /** Requests to the model. */
+  requests: number;
+  inputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  costUsd: number;
+  /** How long each turn took, in milliseconds (the model's time and the tools'). */
+  turnMs: number[];
+  /** The code of the pass that gave no reply (`refusal`, `model_timeout`, …); null — none. */
+  failure: string | null;
+  violations: EvalViolation[];
+  /** Not run, or not to its end: the ceiling of the run was reached. */
+  skipped: boolean;
+}
+
+/** What `ai-eval` prints: numbers and codes only (stage 4, part 6). */
+export interface EvalReport {
+  model: string;
+  effort: string;
+  budgetUsd: number;
+  spentUsd: number;
+  /** The run stopped at its ceiling: some dialogues were not run, or not to the end. */
+  stoppedByBudget: boolean;
+  scenarios: EvalScenarioReport[];
+  totals: {
+    scenarios: number;
+    /** Run to the end without a violation or a failure. */
+    clean: number;
+    failed: number;
+    skipped: number;
+    violations: Partial<Record<EvalViolation, number>>;
+    requests: number;
+    inputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+    outputTokens: number;
+    /** Of the input, the share read from OpenAI's cache: 0 to 1, three decimals. */
+    cacheShare: number;
+    turnMsMedian: number;
+    turnMsMax: number;
+  };
+}
+
+const QUIET: AiTurnLogger = { info: () => undefined, warn: () => undefined };
+const round = (value: number, digits: number): number => {
+  const scale = 10 ** digits;
+  return Math.round(value * scale) / scale;
+};
+
+/** The settings in force, with the run's own model, effort and ceiling. */
+function withOverrides(
+  settings: Pick<SettingsService, 'get'>,
+  overrides: { [K in SettingKey]?: SettingValue<K> },
+): Pick<SettingsService, 'get'> {
+  return {
+    get: <K extends SettingKey>(key: K): Promise<SettingValue<K>> => {
+      const value = overrides[key];
+      return value === undefined ? settings.get(key) : Promise.resolve(value);
+    },
+  };
+}
+
+/**
+ * Runs the test dialogues of the AI (stage 4, part 6): each customer's message is answered by one
+ * pass of the worker's own turn (AiTurn with AiTools) against `model`, over the dialogues of
+ * EvalWorld — nothing is written to the platform's tables, no supplier is asked, nothing is sent to
+ * WhatsApp. Every turn is checked (eval-checks.ts). The run stops once it spent `budgetUsd`.
+ */
+export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
+  const now = options.now ?? (() => new Date());
+  const rates = await options.settings.get('business.kgsRates');
+  const world = new EvalWorld({ prompts: options.prompts, kgsRate: rates.USD ?? null, now });
+  const runs = new EvalRunLog();
+  const settings = withOverrides(options.settings, {
+    'ai.model': options.modelId,
+    'ai.effort': options.effort,
+    'ai.dailyBudgetUsd': options.budgetUsd,
+  });
+  const prompts = { active: () => Promise.resolve(options.prompts) };
+  const tools = new AiTools(world, world, world, settings, world, prompts);
+  const turn = new AiTurn(options.model, world, tools, runs, settings, QUIET);
+
+  const reports: EvalScenarioReport[] = [];
+  let stoppedByBudget = false;
+  for (const scenario of options.scenarios) {
+    const report: EvalScenarioReport = {
+      id: scenario.id,
+      language: scenario.language,
+      turns: 0,
+      requests: 0,
+      inputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 0,
+      reasoningTokens: 0,
+      costUsd: 0,
+      turnMs: [],
+      failure: null,
+      violations: [],
+      skipped: stoppedByBudget,
+    };
+    reports.push(report);
+    if (stoppedByBudget) continue;
+    const dialogue = world.dialogue(scenario.supply, scenario.recheck);
+    const amounts = new Set((scenario.customerAmounts ?? []).map((dollars) => dollars * 100));
+    // The numbers of offers the customer named (`T9`, not shown): the reply may name them back.
+    const named = new Set<number>();
+    for (const step of scenario.steps) {
+      if (runs.spentUsd >= options.budgetUsd) {
+        stoppedByBudget = true;
+        report.skipped = true;
+        break;
+      }
+      dialogue.write(step.text, step.type ?? 'text');
+      for (const number of offerNumbers(step.text ?? '')) named.add(number);
+      const started = performance.now();
+      const runsBefore = new Set(runs.runs.keys());
+      let reply: AiTurnReply | undefined;
+      try {
+        reply = await turn.run(dialogue.id, { turnId: 'ai-eval' });
+      } catch (error) {
+        if (error instanceof AiTurnError && error.code === 'budget') {
+          stoppedByBudget = true;
+          report.skipped = true;
+        } else {
+          report.failure = error instanceof AiTurnError ? error.code : 'internal';
+          report.violations.push('turn_failed');
+        }
+      }
+      report.turnMs.push(Math.round(performance.now() - started));
+      report.turns += 1;
+      const passes = [...runs.runs.values()].filter((run) => !runsBefore.has(run.id));
+      for (const pass of passes) {
+        report.requests += pass.steps;
+        report.inputTokens += pass.usage.inputTokens;
+        report.cacheReadTokens += pass.usage.cacheReadTokens;
+        report.cacheWriteTokens += pass.usage.cacheWriteTokens;
+        report.outputTokens += pass.usage.outputTokens;
+        report.reasoningTokens += pass.usage.reasoningTokens;
+        report.costUsd += pass.costUsd;
+      }
+      if (reply === undefined) break;
+      const calls: EvalToolCall[] = passes.flatMap((pass) => pass.calls);
+      for (const call of calls) addAmounts(call.output, amounts);
+      report.violations.push(
+        ...turnViolations(
+          { reply: reply.text, calls, handoff: reply.handoff !== null },
+          {
+            expect: step.expect,
+            language: scenario.language,
+            amounts,
+            shown: new Set([...dialogue.shownNumbers(), ...named]),
+          },
+        ),
+      );
+      dialogue.answer(reply.text);
+      // The conversation went to a manager: the AI says nothing more in it.
+      if (reply.handoff !== null) break;
+    }
+    report.costUsd = round(report.costUsd, 8);
+    options.onScenario?.(report);
+  }
+  return {
+    model: options.modelId,
+    effort: options.effort,
+    budgetUsd: options.budgetUsd,
+    spentUsd: round(runs.spentUsd, 8),
+    stoppedByBudget,
+    scenarios: reports,
+    totals: totalsOf(reports),
+  };
+}
+
+function totalsOf(reports: readonly EvalScenarioReport[]): EvalReport['totals'] {
+  const sum = (
+    field: 'requests' | 'inputTokens' | 'cacheReadTokens' | 'cacheWriteTokens' | 'outputTokens',
+  ) => reports.reduce((total, report) => total + report[field], 0);
+  const violations: Partial<Record<EvalViolation, number>> = {};
+  for (const code of EVAL_VIOLATIONS) {
+    const count = reports.reduce(
+      (total, report) => total + report.violations.filter((found) => found === code).length,
+      0,
+    );
+    if (count > 0) violations[code] = count;
+  }
+  const times = reports.flatMap((report) => report.turnMs).sort((a, b) => a - b);
+  const inputTokens = sum('inputTokens');
+  return {
+    scenarios: reports.length,
+    clean: reports.filter(
+      (report) => !report.skipped && report.failure === null && report.violations.length === 0,
+    ).length,
+    failed: reports.filter((report) => report.failure !== null).length,
+    skipped: reports.filter((report) => report.skipped).length,
+    violations,
+    requests: sum('requests'),
+    inputTokens,
+    cacheReadTokens: sum('cacheReadTokens'),
+    cacheWriteTokens: sum('cacheWriteTokens'),
+    outputTokens: sum('outputTokens'),
+    cacheShare: inputTokens === 0 ? 0 : round(sum('cacheReadTokens') / inputTokens, 3),
+    turnMsMedian: times.length === 0 ? 0 : times[Math.floor((times.length - 1) / 2)]!,
+    turnMsMax: times.at(-1) ?? 0,
+  };
+}
+
+/** The run passed: every dialogue run to the end, without a violation or a failure. */
+export function evalPassed(report: EvalReport): boolean {
+  return report.totals.clean === report.totals.scenarios;
+}

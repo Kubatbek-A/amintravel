@@ -1,0 +1,149 @@
+import { aiModel, type SearchQuery } from '@amin/contracts';
+import { describe, expect, it } from 'vitest';
+import { SearchQueryError } from '../../search/search.service.js';
+import { formatMoney } from '../ai-format.js';
+import type { ActivePrompts } from '../prompts-store.js';
+import { scriptedUsage } from '../scripted-model-client.js';
+import { changedPrice, EvalRunLog, EvalWorld } from './eval-world.js';
+
+const NOW = new Date('2026-10-14T06:00:00Z');
+const QUERY: SearchQuery = {
+  departure: 'Бишкек',
+  country: 'Турция',
+  resorts: [],
+  checkIn: { from: '2026-11-02', to: '2026-11-08' },
+  nights: { from: 7, to: 7 },
+  adults: 2,
+  childrenAges: [],
+  meals: [],
+  stars: [],
+  budget: { max: 1_500, currency: 'USD' },
+};
+const worldOf = (prompts: ActivePrompts = new Map()) =>
+  new EvalWorld({ prompts, kgsRate: 87.5, now: () => NOW });
+
+/** What a turn and its tools are given in a test dialogue instead of the database and suppliers. */
+describe('the world of the test dialogues', () => {
+  it('finds the made-up hotels by the request, cheapest first, and numbers them in the dialogue', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same');
+
+    const found = await world.search(QUERY, { conversationId: dialogue.id, pageSize: 2 });
+
+    expect(found).toMatchObject({ kind: 'results', partial: false, total: 3 });
+    if (found.kind !== 'results') throw new Error('no results');
+    expect(found.offers.map((offer) => [offer.hotel, offer.price, offer.priceKgs])).toEqual([
+      ['Olive Coast Hotel', 876, 76_650],
+      ['Sea Breeze Resort', 1_234, 107_975],
+    ]);
+    const numbers = await world.number(
+      dialogue.id,
+      found.offers.map((offer) => offer.id),
+    );
+    expect([...numbers.values()]).toEqual([1, 2]);
+    expect((await world.find(dialogue.id, 't2'))?.hotelName).toBe('Sea Breeze Resort');
+    expect(await world.find(world.dialogue('found', 'same').id, 'T2')).toBeUndefined();
+  });
+
+  it('answers as the real search does to a date gone, a name it does not know, failed suppliers', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('all_failed', 'same');
+    const search = (query: SearchQuery) => world.search(query, { conversationId: dialogue.id });
+
+    await expect(
+      search({ ...QUERY, checkIn: { from: '2026-10-13', to: '2026-10-20' } }),
+    ).rejects.toBeInstanceOf(SearchQueryError);
+    expect(await search({ ...QUERY, country: 'Түркия' })).toEqual({
+      kind: 'unknown',
+      field: 'country',
+      values: ['Түркия'],
+      options: ['Египет', 'ОАЭ', 'Турция'],
+    });
+    expect(await search(QUERY)).toMatchObject({
+      kind: 'results',
+      total: 0,
+      suppliers: [{ outcome: 'failed' }],
+    });
+  });
+
+  it('rechecks a lead as the dialogue says: a new price, then the lead once the customer takes it', async () => {
+    const world = worldOf();
+    const shownTo = async (recheck: 'changed' | 'unavailable') => {
+      const dialogue = world.dialogue('found', recheck);
+      const found = await world.search(QUERY, { conversationId: dialogue.id });
+      if (found.kind !== 'results') throw new Error('no results');
+      await world.number(
+        dialogue.id,
+        found.offers.map((offer) => offer.id),
+      );
+      return (offer: string, acceptedPrice: string | null) =>
+        world.create({ conversationId: dialogue.id, offer, customerName: 'Асель', acceptedPrice });
+    };
+    const ask = await shownTo('changed');
+    const newPrice = changedPrice(876);
+
+    expect(await ask('T9', null)).toEqual({ kind: 'unknown_offer' });
+    expect(await ask('T1', null)).toEqual({
+      kind: 'price_changed',
+      price: 876,
+      currency: 'USD',
+      newPrice,
+      newPriceKgs: newPrice * 87.5,
+    });
+    const created = await ask('T1', formatMoney(newPrice, 'USD'));
+    expect(created).toMatchObject({ kind: 'created', recheck: 'changed', price: newPrice });
+    expect(await ask('t1', null)).toMatchObject({
+      kind: 'exists',
+      leadId: (created as { leadId: string }).leadId,
+    });
+    expect(await (await shownTo('unavailable'))('T1', null)).toEqual({ kind: 'unavailable' });
+  });
+
+  it('keeps the passes in memory and counts what they cost', async () => {
+    const runs = new EvalRunLog();
+    const id = await runs.start();
+
+    await runs.addResponse(
+      id,
+      aiModel('gpt-6-luna')!,
+      scriptedUsage(2_000, 100, { cached: 1_000 }),
+    );
+    await runs.addToolCall({
+      aiRunId: id,
+      step: 1,
+      name: 'search_tours',
+      input: {},
+      output: {},
+      durationMs: 5,
+    });
+
+    expect(runs.spentUsd).toBeCloseTo((1_000 * 0.1 + 1_000 * 0.01 + 100 * 0.5) / 1e6, 10);
+    expect(await runs.spentSince()).toBe(runs.spentUsd);
+    expect(runs.runs.get(id)).toMatchObject({
+      steps: 1,
+      usage: { inputTokens: 2_000, cacheReadTokens: 1_000, outputTokens: 100 },
+      calls: [{ name: 'search_tours' }],
+    });
+  });
+
+  it('builds the context of a turn as the worker does, from the messages in memory', async () => {
+    const world = worldOf(new Map([['service.greeting', { version: 1, content: 'Приветствие' }]]));
+    const dialogue = world.dialogue('found', 'same');
+    dialogue.write('Здравствуйте');
+
+    const first = await world.build(dialogue.id, { historyMessages: 40 });
+    expect(first).toMatchObject({ firstReply: true, language: 'ru' });
+    expect(first?.input.at(-1)?.content).toContain('Приветствие');
+
+    dialogue.answer('Здравствуйте! Куда хотите поехать?');
+    dialogue.write(null, 'audio');
+    const second = await world.build(dialogue.id, { historyMessages: 40 });
+    expect(second?.firstReply).toBe(false);
+    expect(second?.input.slice(0, -1)).toEqual([
+      { role: 'user', content: 'Здравствуйте' },
+      { role: 'assistant', content: 'Здравствуйте! Куда хотите поехать?' },
+      { role: 'user', content: '[голосовое сообщение]' },
+    ]);
+    expect(await world.build('no-such-dialogue', { historyMessages: 40 })).toBeUndefined();
+  });
+});

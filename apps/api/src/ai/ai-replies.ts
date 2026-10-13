@@ -73,7 +73,8 @@ export interface AiReplyOutcome {
  * 4. No reply: the worker stops or OpenAI asks to wait — the turn is due again with its job, not a
  *    failure; any other failure counts — the first in a row is tried again in 10 s, the second hands
  *    the conversation to a manager with the text of `service.handoff`. A pass that failed after it
- *    made a lead, or asked for a manager, hands over at once.
+ *    made a lead, or asked for a manager, hands over at once. A hand-over that cannot be written
+ *    marks the conversation `ai_failed` for the managers (stage 4, part 6).
  *
  * Every step is idempotent: a repeated job finds nothing due, a turn another job took over ends
  * nowhere twice. The log names ids, codes and numbers, never a text or a number of the customer.
@@ -342,7 +343,8 @@ export class AiReplies implements BeforeApplicationShutdown {
   /**
    * The AI's last reply after its failures (spec, section 11 «Сбой OpenAI API»): the text of
    * `service.handoff`, the conversation to a manager with its note, the failures over — one
-   * transaction (OutgoingMessages).
+   * transaction (OutgoingMessages). When that transaction fails, the conversation is marked
+   * `ai_failed` and the error goes on to the job.
    */
   async #handOver(
     turn: TakenTurn,
@@ -351,18 +353,36 @@ export class AiReplies implements BeforeApplicationShutdown {
   ): Promise<AiReplyOutcome> {
     const prompts = await this.prompts.active().catch(() => undefined);
     const text = prompts?.get('service.handoff')?.content ?? HANDOFF_FALLBACK_TEXT;
-    const outcome = await this.outgoing.queueReply(
-      { conversationId: turn.conversationId, author: 'ai', text, handoff },
-      {
-        typingSince: turn.startedAt,
-        inTransaction: (tx) => this.turns.handedOverIn(tx, turn.conversationId),
-      },
-    );
     const fields = {
       conversationId: turn.conversationId,
       turnId: turn.id,
       reason: handoff.reason,
     };
+    let outcome: QueueOutcome;
+    try {
+      outcome = await this.outgoing.queueReply(
+        { conversationId: turn.conversationId, author: 'ai', text, handoff },
+        {
+          typingSince: turn.startedAt,
+          inTransaction: (tx) => this.turns.handedOverIn(tx, turn.conversationId),
+        },
+      );
+    } catch (error) {
+      // The failures are counted and the turn is over (AiTurns.fail): a repeat of the job finds
+      // nothing due, and the conversation would stay with the AI, unseen. The mark keeps it in
+      // front of the managers (stage 4, part 6); the job fails with the error as before.
+      await this.turns
+        .markForManager(turn.conversationId, 'ai_failed')
+        .catch((marking: unknown) => {
+          this.logger.warn(
+            { ...fields, reason: describeError(marking) },
+            'AI turn not marked for a manager',
+          );
+        });
+      await this.#show(gateway, turn, ['paused']);
+      this.logger.warn({ ...fields, reason: describeError(error) }, 'AI turn not handed over');
+      throw error;
+    }
     if (outcome.outcome !== 'queued') {
       await this.#show(gateway, turn, ['paused']);
       this.logger.warn({ ...fields, outcome: outcome.outcome }, 'AI turn not handed over');

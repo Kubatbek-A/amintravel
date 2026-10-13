@@ -190,6 +190,13 @@
       "when": 1791912962047,
       "tag": "0026_after_lead_prompt",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1791925676321,
+      "tag": "0027_ai_failed_attention",
+      "breakpoints": true
     }
   ]
 }
