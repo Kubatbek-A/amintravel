@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
@@ -147,8 +147,12 @@ describe('putting replies in the queue', () => {
     expect(
       await outgoing([phone]).queueReply({ conversationId, author: 'ai', text: REPLY }),
     ).toEqual({ outcome: 'not-ai' });
+    // The customer's message; taking the conversation wrote only a note of the system.
     expect(
-      await db.select().from(messages).where(eq(messages.conversationId, conversationId)),
+      await db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.conversationId, conversationId), ne(messages.author, 'system'))),
     ).toHaveLength(1);
   });
 

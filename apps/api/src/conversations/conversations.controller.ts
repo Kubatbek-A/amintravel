@@ -226,11 +226,14 @@ export class ConversationsController {
     return this.#after(id, outcome);
   }
 
-  /** The AI answers the conversation again; nobody is assigned. */
+  /** The AI answers the conversation again; nobody is assigned. The note names who gave it back. */
   @Post(':id/return-to-ai')
   @HttpCode(HttpStatus.OK)
-  async returnToAi(@Param('id', idPipe) id: string): Promise<ConversationSummary> {
-    return this.#after(id, await this.modes.returnToAi(id));
+  async returnToAi(
+    @Param('id', idPipe) id: string,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<ConversationSummary> {
+    return this.#after(id, await this.modes.returnToAi(id, auth.manager.id));
   }
 
   /** The conversation is done; the customer's next message opens it again. */

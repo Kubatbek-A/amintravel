@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -156,8 +156,12 @@ describe('the refresh of a conversation', () => {
       .where(eq(attachments.messageId, outcome.messageId));
     return outcome.conversationId;
   };
+  /** The messages of the channel: a note of the system (a change of the mode) is not one. */
   const messagesOf = (conversationId: string) =>
-    db.select().from(messages).where(eq(messages.conversationId, conversationId));
+    db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.conversationId, conversationId), ne(messages.author, 'system')));
 
   beforeAll(async () => {
     pool = createPool(

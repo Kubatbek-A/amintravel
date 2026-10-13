@@ -2,8 +2,14 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { ContactAllowList } from '../conversations/contact-allow-list.js';
-import { cancelQueuedAiReplies, modeChangedAtFor } from '../conversations/conversation-modes.js';
+import {
+  assignLeads,
+  cancelQueuedAiReplies,
+  modeBefore,
+  modeChangedAtFor,
+} from '../conversations/conversation-modes.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
+import { addModeNote } from '../conversations/system-notes.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
 import { conversations, customerIdentities, messages } from '../db/schema.js';
@@ -133,11 +139,12 @@ export class OutgoingMessages {
 
   /**
    * A manager answers: the conversation is theirs (assigned to them, unless another manager holds
-   * it: only «Взять себе» takes it from them), the AI's replies not sent yet are cancelled, and it
-   * no longer waits for a manager.
+   * it: only «Взять себе» takes it from them), with its leads nobody holds, the AI's replies not
+   * sent yet are cancelled, and it no longer waits for a manager. Taking it from the AI writes a
+   * note of the system (stage 4, part 3).
    */
   async #handToManager(tx: Tx, conversationId: string, managerId: string): Promise<void> {
-    await tx
+    const [handed] = await tx
       .update(conversations)
       .set({
         mode: 'human',
@@ -147,7 +154,14 @@ export class OutgoingMessages {
         attention: null,
         attentionAt: null,
       })
-      .where(eq(conversations.id, conversationId));
+      .where(eq(conversations.id, conversationId))
+      .returning({ before: modeBefore, assignedManagerId: conversations.assignedManagerId });
+    if (handed?.before === 'ai') {
+      await addModeNote(tx, conversationId, { reason: 'manager_reply', managerId });
+    }
+    if (handed?.assignedManagerId != null) {
+      await assignLeads(tx, conversationId, handed.assignedManagerId);
+    }
     await cancelQueuedAiReplies(tx, conversationId);
   }
 }

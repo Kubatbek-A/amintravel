@@ -13,8 +13,9 @@ import {
   type MessageType,
 } from '../db/schema.js';
 import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
-import { cancelQueuedAiReplies } from './conversation-modes.js';
+import { cancelQueuedAiReplies, modeBefore } from './conversation-modes.js';
 import { withoutCustomerData } from './data-error.js';
+import { addModeNote } from './system-notes.js';
 
 /** A file of an incoming message, as the channel describes it before `media.fetch` copies it. */
 export interface InboundAttachment {
@@ -120,6 +121,8 @@ export class ConversationsStore {
    * section 11). The customer's unread count and time stay as they are. A message older than the
    * conversation's last change of mode (`mode_changed_at`: a manager gave it back to the AI after
    * it; the reconcile brings old messages) is stored and changes neither the mode nor the replies.
+   * Taking the conversation from the AI writes a note of the system at the message's time, right
+   * after it (stage 4, part 3).
    */
   async recordFromPhone(message: PhoneMessage): Promise<InboundOutcome> {
     return this.#record(message, 'phone');
@@ -229,8 +232,11 @@ export class ConversationsStore {
                 sql`(${conversations.modeChangedAt} is null or ${conversations.modeChangedAt} < ${message.occurredAt})`,
               ),
             )
-            .returning({ id: conversations.id });
-          if (handed.length > 0) {
+            .returning({ before: modeBefore });
+          if (handed[0] !== undefined) {
+            if (handed[0].before === 'ai') {
+              await addModeNote(tx, conversation, { reason: 'phone' }, message.occurredAt);
+            }
             await cancelQueuedAiReplies(tx, conversation);
           } else {
             await tx
