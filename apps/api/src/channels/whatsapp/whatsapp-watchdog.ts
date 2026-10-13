@@ -160,7 +160,11 @@ export class WhatsAppWatchdog {
       );
     }
     if (session !== 'WORKING') return;
-    const released = await this.watch.releaseHeld('whatsapp', isRestricted(written, now));
+    const released = await this.watch.releaseHeld(
+      'whatsapp',
+      isRestricted(written, now),
+      await this.settings.get('whatsapp.maxReplyAgeMinutes'),
+    );
     if (released > 0) this.logger.info({ released }, 'held messages given back');
     if (await this.#reconcileDue(before, now)) {
       await this.queue.enqueue(channelReconcileQueue, {}, { singletonKey: CHANNEL_JOB_KEY });
