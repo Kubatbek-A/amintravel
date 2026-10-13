@@ -235,6 +235,11 @@ export class AiTurn {
         // Reasoning, message and call items go back as they came: the next request continues them.
         input.push(...(response.output as unknown as ResponseInputItem[]));
         for (const call of calls) {
+          // The worker stops: no tool is called any more (a search may take half a minute and does
+          // not hear the signal; stage 4, part 4).
+          if (options.signal?.aborted === true) {
+            return await fail(new AiTurnError('cancelled', 'interrupted', runId));
+          }
           const callStarted = performance.now();
           let result: ToolCallResult;
           try {

@@ -1,6 +1,9 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import type { DestinationStream } from 'pino';
+import { AiReplies } from '../ai/ai-replies.js';
 import { AiTurnModule } from '../ai/ai-turn.module.js';
+import { AiTurns } from '../ai/ai-turns.js';
+import { AiModule } from '../ai/ai.module.js';
 import type { ModelClient } from '../ai/model-client.js';
 import { CatalogJobs } from '../catalog/catalog-jobs.js';
 import { CatalogModule } from '../catalog/catalog.module.js';
@@ -21,6 +24,7 @@ import { loggerModule } from '../logging/logger.js';
 import { QUEUE_POLL_SECONDS } from '../queue/pg-boss.js';
 import { QueueModule } from '../queue/queue.module.js';
 import {
+  aiReplyQueue,
   catalogSyncAllQueue,
   catalogSyncQueue,
   channelReconcileQueue,
@@ -58,7 +62,7 @@ export interface WorkerModuleOptions {
   modelClient?: ModelClient;
 }
 
-/** The services behind the channels' jobs. */
+/** The services behind the channels' jobs and the AI's. */
 interface ChannelWork {
   events: ChannelEventProcessor;
   media: MediaFetcher;
@@ -67,6 +71,7 @@ interface ChannelWork {
   watchdog: WhatsAppWatchdog;
   reconcile: WhatsAppReconciler;
   refresher: ConversationRefresher;
+  replies: AiReplies;
 }
 
 /** A time a job carries (ISO 8601); undefined for none, or one that is not a time. */
@@ -109,6 +114,8 @@ function appJobHandlers(
     jobHandler(conversationRefreshQueue, (job) =>
       channels.refresher.refresh(job.data, new Date(), job.signal),
     ),
+    // The AI's turn (stage 4, part 4); its outcome (a code) is the job's output.
+    jobHandler(aiReplyQueue, (job) => channels.replies.reply(job.data.conversationId, job.signal)),
   ];
 }
 
@@ -129,7 +136,8 @@ export class WorkerModule {
         CatalogModule,
         ConversationsModule,
         ChannelsWorkerModule.forRoot(options.channelGateways),
-        // The AI's turn (stage 4): the job ai.reply that runs it comes in part 4.
+        // The AI's turn (stage 4), run by the job ai.reply (part 4).
+        AiModule,
         AiTurnModule.forRoot(
           options.modelClient === undefined ? {} : { modelClient: options.modelClient },
         ),
@@ -137,6 +145,8 @@ export class WorkerModule {
       providers: [
         HeartbeatService,
         CleanupService,
+        AiTurns,
+        AiReplies,
         {
           provide: JOB_HANDLERS,
           inject: [
@@ -149,6 +159,7 @@ export class WorkerModule {
             WhatsAppWatchdog,
             WhatsAppReconciler,
             ConversationRefresher,
+            AiReplies,
           ],
           useFactory: (
             cleanup: CleanupService,
@@ -160,6 +171,7 @@ export class WorkerModule {
             watchdog: WhatsAppWatchdog,
             reconcile: WhatsAppReconciler,
             refresher: ConversationRefresher,
+            replies: AiReplies,
           ): JobHandler[] => [
             ...appJobHandlers(cleanup, catalog, {
               events,
@@ -169,6 +181,7 @@ export class WorkerModule {
               watchdog,
               reconcile,
               refresher,
+              replies,
             }),
             ...(options.extraJobHandlers ?? []),
           ],
