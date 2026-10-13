@@ -16,11 +16,12 @@ import {
   Text,
   Textarea,
 } from '@mantine/core';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { attachmentUrl } from '../api/conversations.js';
 import { useCurrentManager } from '../auth/session.js';
 import { formatDateTime } from '../format.js';
+import { AiTracePanel } from './ai-trace-panel.js';
 import { authorLabel, isAudio, isInlineImage, quoteText } from './conversation-text.js';
 import { conversationsErrorMessage } from './conversations-error.js';
 import { useEditMessage } from './use-conversations.js';
@@ -82,10 +83,15 @@ function Quote({ quoted }: { quoted: NonNullable<MessageView['replyTo']> }) {
   );
 }
 
-/** Whether WhatsApp has the message, so a reply may quote it (the API checks the same). */
+/**
+ * Whether WhatsApp has the message, so a reply may quote it (the API checks the same). A note of
+ * the system never went to WhatsApp.
+ */
 export function canQuote(message: MessageView): boolean {
   return (
-    ['received', 'sent', 'delivered', 'read'].includes(message.status) && message.deletedAt === null
+    message.author !== 'system' &&
+    ['received', 'sent', 'delivered', 'read'].includes(message.status) &&
+    message.deletedAt === null
   );
 }
 
@@ -180,12 +186,54 @@ function EditForm({
 }
 
 /**
+ * A note of the system in the conversation (stage 4, part 3: who answers changed — a lead, the AI
+ * handing over, a manager taking it): in the middle, without a status or actions, since it never
+ * went to the customer. What the AI wrote of the conversation for the manager follows «Кратко:».
+ */
+function SystemNote({ message }: { message: MessageView }) {
+  const { t } = useTranslation();
+  const date = formatDateTime(message.occurredAt);
+  return (
+    <Paper
+      component="article"
+      p="xs"
+      mx="auto"
+      maw="90%"
+      radius="md"
+      bg="var(--mantine-color-default-hover)"
+      aria-label={t('conversations.message.label', {
+        author: t('conversations.authors.system'),
+        date,
+      })}
+    >
+      <Text size="xs" c="dimmed" ta="center">
+        {date}
+      </Text>
+      <Text size="sm" ta="center" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+        {message.text}
+      </Text>
+    </Paper>
+  );
+}
+
+/**
  * One message of a conversation: who wrote it and when, its text and files, and its marks — edited
  * (the earlier versions open on a click), deleted by the customer (the text stays for the manager),
  * the customer's reaction, and for an outgoing message what became of it (held for the channel,
- * failed and why).
+ * failed and why). A reply of the AI opens the trace of its turn (stage 4, part 5); a note of the
+ * system is drawn as such.
  */
-export function MessageItem({
+export function MessageItem(props: {
+  conversationId: string;
+  message: MessageView;
+  /** «Ответить»: the reply quotes this message; none — the button is not offered. */
+  onReply?: (message: MessageView) => void;
+}) {
+  if (props.message.author === 'system') return <SystemNote message={props.message} />;
+  return <AuthoredMessage {...props} />;
+}
+
+function AuthoredMessage({
   conversationId,
   message,
   onReply,
@@ -199,6 +247,8 @@ export function MessageItem({
   const me = useCurrentManager();
   const [history, setHistory] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [tracing, setTracing] = useState(false);
+  const traceId = useId();
   const outgoing = message.direction === 'out';
   // Read when the message is drawn: a message that turns 15 minutes old meanwhile is refused by the
   // API (409) and the manager is told so.
@@ -286,8 +336,20 @@ export function MessageItem({
                 {t('conversations.message.edit')}
               </Button>
             )}
+            {message.author === 'ai' && (
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                aria-expanded={tracing}
+                aria-controls={tracing ? traceId : undefined}
+                onClick={() => setTracing(!tracing)}
+              >
+                {t('conversations.trace.open')}
+              </Button>
+            )}
           </Group>
         </Group>
+        {tracing && <AiTracePanel messageId={message.id} id={traceId} />}
       </Stack>
     </Paper>
   );
