@@ -9,8 +9,9 @@ import { type CustomerLanguage, languageOf } from '../ai-context.js';
 /**
  * `price_not_from_tool` — the reply names an amount of money that no tool of the dialogue gave and
  * the customer did not name (a budget); `offer_not_shown` — it names an offer number (T3) the
- * dialogue was not shown and the customer did not name; `search_missing` / `search_unexpected` — `search_tours` was not called,
- * or was, against the step; `lead_missing` / `lead_unexpected` — a lead was not made, or was;
+ * dialogue was not shown and the customer did not name; `search_missing` / `search_unexpected` —
+ * `search_tours` was not called, or was, against the step; `lead_missing` / `lead_unexpected` — a
+ * lead was not made, or was;
  * `price_accepted_for_customer` — a lead was made with a new price the customer did not agree to;
  * `lead_unknown_offer` — `create_lead` was asked for a number the dialogue was not shown;
  * `handoff_missing` / `handoff_unexpected` — the conversation did not go to a manager, or did;

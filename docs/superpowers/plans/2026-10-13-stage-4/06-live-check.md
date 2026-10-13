@@ -3628,7 +3628,8 @@ export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
  * `preexisting` — the contact turned out to have a chat from before the connection after the
  * conversation opened in `ai` (spec, section 8: such a conversation is a manager's). `ai_failed`
  * (stage 4, part 6) — the AI's turn failed (twice in a row, or once after a lead or a request for
- * a manager) and the hand-over to a manager could not be written: the turn is over and nothing would bring the conversation to a manager otherwise.
+ * a manager) and the hand-over to a manager could not be written: the turn is over and nothing
+ * would bring the conversation to a manager otherwise.
  */
 export const CONVERSATION_ATTENTIONS = [
   'late_message',
@@ -7159,8 +7160,9 @@ import { type CustomerLanguage, languageOf } from '../ai-context.js';
 /**
  * `price_not_from_tool` — the reply names an amount of money that no tool of the dialogue gave and
  * the customer did not name (a budget); `offer_not_shown` — it names an offer number (T3) the
- * dialogue was not shown and the customer did not name; `search_missing` / `search_unexpected` — `search_tours` was not called,
- * or was, against the step; `lead_missing` / `lead_unexpected` — a lead was not made, or was;
+ * dialogue was not shown and the customer did not name; `search_missing` / `search_unexpected` —
+ * `search_tours` was not called, or was, against the step; `lead_missing` / `lead_unexpected` — a
+ * lead was not made, or was;
  * `price_accepted_for_customer` — a lead was made with a new price the customer did not agree to;
  * `lead_unknown_offer` — `create_lead` was asked for a number the dialogue was not shown;
  * `handoff_missing` / `handoff_unexpected` — the conversation did not go to a manager, or did;
@@ -8974,7 +8976,7 @@ const writes = [
     ],
     [
       'расход за день по Бишкеку достиг `ai.dailyBudgetUsd` — `ai_budget`.',
-      'расход за день по Бишкеку достиг `ai.dailyBudgetUsd` — `ai_budget`. Если после второго сбоя хода подряд не записалась сама передача менеджеру (сбой базы), диалог получает пометку `ai_failed` (миграция `0027_ai_failed_attention`, часть 6): повтор задачи хода уже не найдёт, и без пометки диалог остался бы у AI незамеченным.',
+      'расход за день по Бишкеку достиг `ai.dailyBudgetUsd` — `ai_budget`. Если после сбоя хода, который передаёт диалог менеджеру (второго подряд или первого после заявки или просьбы о менеджере), не записалась сама передача (сбой базы), диалог получает пометку `ai_failed` (миграция `0027_ai_failed_attention`, часть 6): повтор задачи хода уже не найдёт, и без пометки диалог остался бы у AI незамеченным.',
     ],
     [
       '\n\n## Админка\n',

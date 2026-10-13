@@ -680,7 +680,8 @@ export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
  * `preexisting` — the contact turned out to have a chat from before the connection after the
  * conversation opened in `ai` (spec, section 8: such a conversation is a manager's). `ai_failed`
  * (stage 4, part 6) — the AI's turn failed (twice in a row, or once after a lead or a request for
- * a manager) and the hand-over to a manager could not be written: the turn is over and nothing would bring the conversation to a manager otherwise.
+ * a manager) and the hand-over to a manager could not be written: the turn is over and nothing
+ * would bring the conversation to a manager otherwise.
  */
 export const CONVERSATION_ATTENTIONS = [
   'late_message',
