@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { createDb, type Db, type Tx, withTransaction } from '../db/client.js';
@@ -12,6 +12,7 @@ import {
   messages,
   type MessageType,
 } from '../db/schema.js';
+import { AiTurnSchedule, type TurnPace } from './ai-turn-schedule.js';
 import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
 import { cancelHandoffReplies, cancelQueuedAiReplies, modeBefore } from './conversation-modes.js';
 import { withoutCustomerData } from './data-error.js';
@@ -90,6 +91,10 @@ export type InboundOutcome =
  *
  * A contact the allow-list does not have (ContactAllowList) is refused before anything is written:
  * the channel's own check where the event comes in (parts 2–3) is the first line, this the last.
+ *
+ * The customer's new message sets when the AI's turn is due and queues it, in the transaction that
+ * stores it (AiTurnSchedule, stage 4 part 4): a store built without the schedule (the tests of
+ * stage 3) starts no turn.
  */
 @Injectable()
 export class ConversationsStore {
@@ -98,6 +103,7 @@ export class ConversationsStore {
   constructor(
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
     private readonly allowList: ContactAllowList,
+    @Optional() private readonly turns?: AiTurnSchedule,
   ) {
     this.#db = createDb(pool);
   }
@@ -108,7 +114,8 @@ export class ConversationsStore {
    * `ai` mode, or `human` for a preexisting contact — and adds the message with its files, once.
    * A new message opens a closed conversation, moves its times forward (never back: events come
    * in any order) and adds one to its unread count. A late message (`late`) marks a conversation
-   * the AI answers for a manager.
+   * the AI answers for a manager; any other new one of a conversation of the AI sets when its turn
+   * is due (AiTurnSchedule).
    */
   async recordInbound(message: InboundMessage): Promise<InboundOutcome> {
     return this.#record(message, 'customer');
@@ -138,6 +145,10 @@ export class ConversationsStore {
     // conversation, which a repeat need not wait for. It stays the fallback for a race.
     const stored = await this.#stored(message);
     if (stored !== undefined) return stored;
+    // Read before the transaction (the settings' cache): the pace of the AI's answer, or null.
+    const late = 'late' in message && message.late === true;
+    const pace: TurnPace | null =
+      from === 'customer' && !late && this.turns !== undefined ? await this.turns.pace() : null;
     return withoutCustomerData('store a message', () =>
       withTransaction(this.pool, async (tx) => {
         const { customerId, otherCustomers } = await this.#customerOf(tx, message);
@@ -204,7 +215,7 @@ export class ConversationsStore {
               unreadCount: sql`${conversations.unreadCount} + 1`,
             })
             .where(eq(conversations.id, conversation));
-          if ('late' in message && message.late === true) {
+          if (late) {
             await tx
               .update(conversations)
               .set({ attention: 'late_message', attentionAt: sql`now()` })
@@ -215,6 +226,9 @@ export class ConversationsStore {
                   isNull(conversations.attention),
                 ),
               );
+          }
+          if (pace !== null && this.turns !== undefined) {
+            await this.turns.schedule(tx, conversation, pace);
           }
         } else {
           // The manager's decision of this moment, unless the mode changed after it.

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
@@ -11,6 +11,7 @@ import {
   type MessageVersion,
   messages,
 } from '../db/schema.js';
+import { AiTurnSchedule } from './ai-turn-schedule.js';
 import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
 import { withoutCustomerData } from './data-error.js';
 
@@ -28,6 +29,12 @@ export type EditOutcome = 'edited' | 'unchanged' | 'stale' | 'missing' | 'refuse
 export type RevokeOutcome = 'revoked' | 'unchanged' | 'missing' | 'refused';
 export type StatusOutcome = 'updated' | 'unchanged' | 'missing' | 'refused';
 export type ReactionOutcome = 'updated' | 'unchanged' | 'missing' | 'refused';
+
+/** A message of the customer that an edit changed: what may start a turn of the AI. */
+interface EditedByCustomer {
+  conversationId: string;
+  messageId: string;
+}
 
 /** The statuses a channel reports of an outgoing message. */
 export type DeliveryStatus = Extract<MessageStatus, 'sent' | 'delivered' | 'read' | 'failed'>;
@@ -54,42 +61,73 @@ export class MessageChanges {
     @InjectDb() private readonly db: Db,
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
     private readonly allowList: ContactAllowList,
+    @Optional() private readonly turns?: AiTurnSchedule,
   ) {}
 
   /**
    * A new version of the message's text, written at `editedAt`: the current text goes to the
    * history, the new one becomes current. The same text again is `unchanged`; an edit older than the
    * one in force (events come in any order) is `stale` and changes nothing, so the newest version
-   * always wins. A deleted message is edited too: the manager sees both marks.
+   * always wins. A deleted message is edited too: the manager sees both marks. The customer's edit
+   * of a message the AI already answered sets a turn due, once the edit is stored (AiTurnSchedule,
+   * stage 4 part 4: spec, section 8).
    */
   async recordEdit(ref: MessageRef, text: string, editedAt: Date): Promise<EditOutcome> {
-    return withoutCustomerData('record an edit', () =>
-      withTransaction(this.pool, async (tx) => {
-        const admitted = await this.#admitted(tx, ref);
-        if (admitted !== 'admitted') return admitted;
-        const [message] = await tx
-          .select({
-            id: messages.id,
-            text: messages.text,
-            editHistory: messages.editHistory,
-            editedAt: messages.editedAt,
-          })
-          .from(messages)
-          .where(and(eq(messages.channel, ref.channel), eq(messages.externalId, ref.externalId)))
-          .for('update');
-        if (message === undefined) return 'missing';
-        if (message.editedAt !== null && editedAt.getTime() <= message.editedAt.getTime()) {
-          return message.text === text ? 'unchanged' : 'stale';
-        }
-        if (message.text === text) return 'unchanged';
-        const previous: MessageVersion = { text: message.text, replacedAt: editedAt.toISOString() };
-        await tx
-          .update(messages)
-          .set({ text, editedAt, editHistory: [...message.editHistory, previous] })
-          .where(eq(messages.id, message.id));
-        return 'edited';
-      }),
+    const { outcome, customers } = await withoutCustomerData('record an edit', () =>
+      withTransaction(
+        this.pool,
+        async (tx): Promise<{ outcome: EditOutcome; customers?: EditedByCustomer }> => {
+          const edited = await this.#edit(tx, ref, text, editedAt);
+          return typeof edited === 'string' ? { outcome: edited } : edited;
+        },
+      ),
     );
+    if (customers !== undefined && this.turns !== undefined) {
+      const turns = this.turns;
+      await withoutCustomerData('start a turn after an edit', () =>
+        turns.afterEdit(customers.conversationId, customers.messageId),
+      );
+    }
+    return outcome;
+  }
+
+  /** The edit in the transaction: its outcome, with the message when the customer edited it. */
+  async #edit(
+    tx: Tx,
+    ref: MessageRef,
+    text: string,
+    editedAt: Date,
+  ): Promise<EditOutcome | { outcome: 'edited'; customers?: EditedByCustomer }> {
+    const admitted = await this.#admitted(tx, ref);
+    if (admitted !== 'admitted') return admitted;
+    const [message] = await tx
+      .select({
+        id: messages.id,
+        conversationId: messages.conversationId,
+        direction: messages.direction,
+        text: messages.text,
+        editHistory: messages.editHistory,
+        editedAt: messages.editedAt,
+      })
+      .from(messages)
+      .where(and(eq(messages.channel, ref.channel), eq(messages.externalId, ref.externalId)))
+      .for('update');
+    if (message === undefined) return 'missing';
+    if (message.editedAt !== null && editedAt.getTime() <= message.editedAt.getTime()) {
+      return message.text === text ? 'unchanged' : 'stale';
+    }
+    if (message.text === text) return 'unchanged';
+    const previous: MessageVersion = { text: message.text, replacedAt: editedAt.toISOString() };
+    await tx
+      .update(messages)
+      .set({ text, editedAt, editHistory: [...message.editHistory, previous] })
+      .where(eq(messages.id, message.id));
+    return message.direction === 'in'
+      ? {
+          outcome: 'edited',
+          customers: { conversationId: message.conversationId, messageId: message.id },
+        }
+      : { outcome: 'edited' };
   }
 
   /** The customer deleted the message at `revokedAt`: it is marked, its text stays. */
