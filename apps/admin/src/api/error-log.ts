@@ -1,4 +1,6 @@
 import {
+  type AiFailuresResponse,
+  AiFailuresResponseSchema,
   type DeadLetterJobsResponse,
   DeadLetterJobsResponseSchema,
   type DeleteDeadLetterJobResponse,
@@ -69,6 +71,17 @@ export function listDeliveryFailures(
 ): Promise<DeliveryFailuresResponse> {
   return apiRequest(`/errors/deliveries${queryString({ before })}`, {
     schema: DeliveryFailuresResponseSchema,
+    signal,
+  });
+}
+
+/** A page of the failures of the AI, newest first. */
+export function listAiFailures(
+  before: string | undefined,
+  signal?: AbortSignal,
+): Promise<AiFailuresResponse> {
+  return apiRequest(`/errors/ai${queryString({ before })}`, {
+    schema: AiFailuresResponseSchema,
     signal,
   });
 }

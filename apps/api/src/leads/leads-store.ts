@@ -17,6 +17,7 @@ import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import { leadEvents, leads, managers, offers, suppliers } from '../db/schema.js';
 import { microsOf, olderThan, readTimeCursor, writeTimeCursor } from '../db/time-cursor.js';
 import { toOfferSummary } from '../search/search-store.js';
+import { fieldChangesText } from './lead-changes.js';
 
 /** What a change did: `missing` — no such lead. */
 export type LeadUpdateOutcome = 'changed' | 'unchanged' | 'missing';
@@ -89,8 +90,9 @@ function summaryOf(row: SummaryRow): LeadSummary {
  * 4, part 3): the queue of leads newest first, page by page by a cursor of the time and the id
  * (`leads_created_at_idx`, `leads_status_created_at_idx`: no OFFSET), the card of one with its offer
  * and history, and a manager's change of one. A change is one short transaction that locks the
- * lead's row: its status and its comment go into the history (`lead_events`) with the manager, and
- * the lead becomes theirs if nobody held it. The open panels learn of it from the database
+ * lead's row: its status and its comment go into the history (`lead_events`) with the manager, so
+ * does what it did to the commission, the booking number and the note (stage 4, part 5: money
+ * leaves a trace), and the lead becomes theirs if nobody held it. The open panels learn of it from the database
  * (`lead.updated`, migration 0024). Errors carry no customer's data (withoutCustomerData).
  */
 @Injectable()
@@ -182,8 +184,9 @@ export class LeadsStore {
 
   /**
    * A manager's change of the lead: what differs is written, a new status and a comment go into
-   * its history, and the lead is the manager's if nobody held it. `unchanged` — everything was as
-   * given and there is no comment.
+   * its history, a changed commission, booking number or note as one more entry after them (the
+   * status as it is then on both sides), and the lead is the manager's if nobody held it.
+   * `unchanged` — everything was as given and there is no comment.
    */
   async update(id: string, managerId: string, change: LeadUpdate): Promise<LeadUpdateOutcome> {
     return withoutCustomerData('change a lead', () =>
@@ -223,13 +226,24 @@ export class LeadsStore {
         if (Object.keys(values).length > 0) {
           await tx.update(leads).set(values).where(eq(leads.id, id));
         }
+        const status = values.status ?? lead.status;
         if (values.status !== undefined || change.comment !== undefined) {
           await tx.insert(leadEvents).values({
             leadId: id,
             managerId,
             fromStatus: lead.status,
-            toStatus: values.status ?? lead.status,
+            toStatus: status,
             comment: change.comment ?? null,
+          });
+        }
+        const fields = fieldChangesText(lead, values);
+        if (fields !== null) {
+          await tx.insert(leadEvents).values({
+            leadId: id,
+            managerId,
+            fromStatus: status,
+            toStatus: status,
+            comment: fields,
           });
         }
         return 'changed';

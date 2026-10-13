@@ -1,4 +1,7 @@
 import {
+  type AiFailuresQuery,
+  AiFailuresQuerySchema,
+  type AiFailuresResponse,
   type DeadLetterJobsQuery,
   type DeliveryFailuresQuery,
   DeliveryFailuresQuerySchema,
@@ -19,6 +22,7 @@ import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { DeadLetterJobs } from '../queue/dead-letter-jobs.js';
 import { SupplierErrorStore } from '../suppliers/supplier-error-store.js';
+import { AiFailures } from './ai-failures.js';
 import { DeliveryFailures } from './delivery-failures.js';
 
 /** An id that is not a UUID is a malformed request (400), not a missing job. */
@@ -26,8 +30,9 @@ const IdSchema = z.uuid().transform((id) => id.toLowerCase());
 
 /**
  * The «Ошибки» section (spec, section 9, `GET /errors`): administrators only. Failed requests to
- * suppliers, the jobs of the dead-letter queue, with their redrive and deletion, and the failures
- * of message delivery (stage 3, part 6). Stage 4 adds the failures of the AI's tools here.
+ * suppliers, the jobs of the dead-letter queue, with their redrive and deletion, the failures of
+ * message delivery (stage 3, part 6) and of the AI — its failed passes and the errors of its
+ * tools (stage 4, part 5).
  */
 @Controller('errors')
 @Roles('admin')
@@ -36,6 +41,7 @@ export class ErrorLogController {
     private readonly supplierErrors: SupplierErrorStore,
     private readonly deadLetter: DeadLetterJobs,
     private readonly deliveries: DeliveryFailures,
+    private readonly aiFailures: AiFailures,
   ) {}
 
   /** What the tabs count: each supplier's failures of the last day, the waiting jobs by queue. */
@@ -71,6 +77,14 @@ export class ErrorLogController {
     @Query(new ZodValidationPipe(DeliveryFailuresQuerySchema)) query: DeliveryFailuresQuery,
   ): Promise<DeliveryFailuresResponse> {
     return this.deliveries.page(query);
+  }
+
+  /** The failed passes of the AI's turns and the errors of its tools, newest first. */
+  @Get('ai')
+  ai(
+    @Query(new ZodValidationPipe(AiFailuresQuerySchema)) query: AiFailuresQuery,
+  ): Promise<AiFailuresResponse> {
+    return this.aiFailures.page(query);
   }
 
   /** Sends the job back to its queue; repeating it is harmless (`gone`). */

@@ -19,7 +19,6 @@ import { EditSettingDialog } from '../settings/edit-setting-dialog.js';
 import {
   formatSettingValue,
   groupLabel,
-  isEditable,
   settingHint,
   settingLabel,
 } from '../settings/setting-text.js';
@@ -132,15 +131,9 @@ export function SettingsPage() {
                       </Table.Td>
                       <Table.Td>
                         <Group gap={4} wrap="nowrap">
-                          {isEditable(setting.input) ? (
-                            <Button size="xs" variant="subtle" onClick={() => setEditing(setting)}>
-                              {t('settings.edit.open')}
-                            </Button>
-                          ) : (
-                            <Text size="xs" c="dimmed">
-                              {t('settings.edit.later')}
-                            </Text>
-                          )}
+                          <Button size="xs" variant="subtle" onClick={() => setEditing(setting)}>
+                            {t('settings.edit.open')}
+                          </Button>
                           {(setting.overridden || setting.storedValueIgnored) && (
                             <Button
                               size="xs"

@@ -58,7 +58,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 26 });
+    expect(result).toEqual({ applied: 27 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -135,20 +135,22 @@ describe('runMigrations', () => {
       'SELECT code FROM suppliers ORDER BY env_index',
     );
     expect(seeded.map((row) => row.code)).toEqual(['kompas', 'crystalbay']);
-    // The first version of every prompt, active (stage 4, part 1).
+    // The first version of every prompt, active (stage 4, part 1); the text after a lead has its
+    // second (migration 0026, stage 4, part 5).
     const prompts = await query<{ key: string; version: number; active: boolean }>(
       url,
-      'SELECT key, version, active FROM prompts ORDER BY key',
+      'SELECT key, version, active FROM prompts ORDER BY key, version',
     );
     expect(prompts).toEqual([
-      { key: 'service.after_lead', version: 1, active: true },
+      { key: 'service.after_lead', version: 1, active: false },
+      { key: 'service.after_lead', version: 2, active: true },
       { key: 'service.greeting', version: 1, active: true },
       { key: 'service.handoff', version: 1, active: true },
       { key: 'system.channel.whatsapp', version: 1, active: true },
       { key: 'system.role', version: 1, active: true },
       { key: 'system.sales', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '26' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '27' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -293,7 +295,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '26' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '27' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -324,7 +326,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 26 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '26' }]);
+    expect(results).toEqual([{ applied: 27 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '27' }]);
   });
 });

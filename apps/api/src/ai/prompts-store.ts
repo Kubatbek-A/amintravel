@@ -32,8 +32,9 @@ export class PromptContentError extends Error {
  * one; going back makes an earlier version active. Each write is one short transaction under a
  * transaction-level advisory lock of its key, so two edits of a key at once get versions one after
  * the other and exactly one active version (the partial unique index `prompts_key_active_key`
- * would refuse a second one anyway). Who may write (administrators, under their access lock) is
- * the caller's business (the «AI» section, part 5).
+ * would refuse a second one anyway). Who may write is the caller's business: the «AI» section
+ * writes in its own transaction under the access lock of the administrators (`addVersionIn`,
+ * `activateIn`; PromptsAdmin, part 5).
  */
 @Injectable()
 export class PromptsStore {
@@ -95,29 +96,42 @@ export class PromptsStore {
    * or longer than PROMPT_CONTENT_MAX.
    */
   async addVersion(key: PromptKey, content: string, createdBy: string | null): Promise<PromptRow> {
+    const row = await withTransaction(this.pool, (tx) =>
+      this.addVersionIn(tx, key, content, createdBy),
+    );
+    this.invalidate();
+    return row;
+  }
+
+  /**
+   * `addVersion` in the caller's transaction (the «AI» section's, under the access lock of the
+   * administrators, part 5). The caller calls `invalidate` once it commits.
+   */
+  async addVersionIn(
+    tx: Tx,
+    key: PromptKey,
+    content: string,
+    createdBy: string | null,
+  ): Promise<PromptRow> {
     if (content.trim() === '' || content.length > PROMPT_CONTENT_MAX) {
       throw new PromptContentError(
         `A prompt is 1 to ${PROMPT_CONTENT_MAX} characters, not only spaces`,
       );
     }
-    const row = await withTransaction(this.pool, async (tx) => {
-      await lockKey(tx, key);
-      const [last] = await tx
-        .select({ version: max(prompts.version) })
-        .from(prompts)
-        .where(eq(prompts.key, key));
-      await tx
-        .update(prompts)
-        .set({ active: false })
-        .where(and(eq(prompts.key, key), eq(prompts.active, true)));
-      const [added] = await tx
-        .insert(prompts)
-        .values({ key, version: (last?.version ?? 0) + 1, content, active: true, createdBy })
-        .returning();
-      return added!;
-    });
-    this.invalidate();
-    return row;
+    await lockKey(tx, key);
+    const [last] = await tx
+      .select({ version: max(prompts.version) })
+      .from(prompts)
+      .where(eq(prompts.key, key));
+    await tx
+      .update(prompts)
+      .set({ active: false })
+      .where(and(eq(prompts.key, key), eq(prompts.active, true)));
+    const [added] = await tx
+      .insert(prompts)
+      .values({ key, version: (last?.version ?? 0) + 1, content, active: true, createdBy })
+      .returning();
+    return added!;
   }
 
   /**
@@ -125,26 +139,29 @@ export class PromptsStore {
    * undefined when the key has no such version (nothing changes then).
    */
   async activate(key: PromptKey, version: number): Promise<PromptRow | undefined> {
-    const row = await withTransaction(this.pool, async (tx) => {
-      await lockKey(tx, key);
-      const [wanted] = await tx
-        .select({ id: prompts.id })
-        .from(prompts)
-        .where(and(eq(prompts.key, key), eq(prompts.version, version)));
-      if (wanted === undefined) return undefined;
-      await tx
-        .update(prompts)
-        .set({ active: false })
-        .where(and(eq(prompts.key, key), eq(prompts.active, true)));
-      const [activated] = await tx
-        .update(prompts)
-        .set({ active: true })
-        .where(eq(prompts.id, wanted.id))
-        .returning();
-      return activated;
-    });
+    const row = await withTransaction(this.pool, (tx) => this.activateIn(tx, key, version));
     this.invalidate();
     return row;
+  }
+
+  /** `activate` in the caller's transaction; the caller calls `invalidate` once it commits. */
+  async activateIn(tx: Tx, key: PromptKey, version: number): Promise<PromptRow | undefined> {
+    await lockKey(tx, key);
+    const [wanted] = await tx
+      .select({ id: prompts.id })
+      .from(prompts)
+      .where(and(eq(prompts.key, key), eq(prompts.version, version)));
+    if (wanted === undefined) return undefined;
+    await tx
+      .update(prompts)
+      .set({ active: false })
+      .where(and(eq(prompts.key, key), eq(prompts.active, true)));
+    const [activated] = await tx
+      .update(prompts)
+      .set({ active: true })
+      .where(eq(prompts.id, wanted.id))
+      .returning();
+    return activated;
   }
 
   /**

@@ -1,4 +1,6 @@
 export * from './ai-models.js';
+export * from './ai-trace.js';
+export * from './ai-usage.js';
 export * from './alerts.js';
 export * from './auth.js';
 export * from './channels.js';
@@ -11,6 +13,7 @@ export * from './health.js';
 export * from './leads.js';
 export * from './managers.js';
 export * from './phone-numbers.js';
+export * from './prompts.js';
 export * from './realtime.js';
 export * from './search-options.js';
 export * from './search.js';

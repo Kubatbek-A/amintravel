@@ -3,6 +3,7 @@ import {
   type DeadLetterJobsFilter,
   deleteJob,
   getErrorLogSummary,
+  listAiFailures,
   listDeadLetterJobs,
   listDeliveryFailures,
   listSupplierErrors,
@@ -45,6 +46,16 @@ export function useDeliveryFailures() {
   return useInfiniteQuery({
     queryKey: [...ERROR_LOG_KEY, 'deliveries'],
     queryFn: ({ pageParam, signal }) => listDeliveryFailures(pageParam, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.nextBefore ?? undefined,
+  });
+}
+
+/** The failed passes of the AI and the errors of its tools, page by page, newest first. */
+export function useAiFailures() {
+  return useInfiniteQuery({
+    queryKey: [...ERROR_LOG_KEY, 'ai'],
+    queryFn: ({ pageParam, signal }) => listAiFailures(pageParam, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextBefore ?? undefined,
   });

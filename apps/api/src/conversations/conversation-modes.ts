@@ -94,7 +94,13 @@ export async function assignLeads(
 type ModeValues = Partial<
   Pick<
     typeof conversations.$inferInsert,
-    'mode' | 'status' | 'assignedManagerId' | 'unreadCount' | 'attention' | 'attentionAt'
+    | 'mode'
+    | 'status'
+    | 'assignedManagerId'
+    | 'unreadCount'
+    | 'attention'
+    | 'attentionAt'
+    | 'aiFailures'
   >
 >;
 
@@ -139,13 +145,15 @@ export class ConversationModes {
     );
   }
 
-  /** The AI answers the conversation again; nobody is assigned. `managerId` — who gave it back. */
+  /** The AI answers the conversation again, its failures in a row forgotten; nobody is assigned. `managerId` — who gave it back. */
   async returnToAi(conversationId: string, managerId: string | null = null): Promise<ModeOutcome> {
     return withoutCustomerData('change a conversation', () =>
       withTransaction(this.pool, async (tx) => {
         const { outcome, before } = await this.#change(tx, conversationId, {
           mode: 'ai',
           assignedManagerId: null,
+          // The AI starts its failures in a row over: a manager gave it the conversation back.
+          aiFailures: 0,
           ...ACTED,
         });
         if (before === 'human') {

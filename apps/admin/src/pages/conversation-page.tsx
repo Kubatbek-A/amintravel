@@ -196,7 +196,9 @@ export function ConversationPage() {
           </Alert>
         )}
         {current.attention !== null && (
-          <Alert color="orange">{t('conversations.conversation.attention')}</Alert>
+          <Alert color="orange">
+            {t(`conversations.conversation.attentionText.${current.attention}`)}
+          </Alert>
         )}
         <Messages conversationId={current.id} onReply={current.listed ? setReplyTo : undefined} />
         <ReplyForm

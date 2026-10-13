@@ -5,17 +5,39 @@ import {
   type SettingKey,
   type SettingView,
   settingDefinition,
+  WEEKDAYS,
 } from '@amin/contracts';
-import { Alert, Button, Group, Modal, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Group,
+  Modal,
+  NativeSelect,
+  Stack,
+  Switch,
+  Text,
+  Textarea,
+  TextInput,
+} from '@mantine/core';
 import type { TFunction } from 'i18next';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatNumber, readPhoneLines, settingHint, settingLabel } from './setting-text.js';
+import {
+  choiceLabel,
+  formatNumber,
+  readPhoneLines,
+  settingHint,
+  settingLabel,
+  weekdayLabel,
+} from './setting-text.js';
 import { settingsErrorMessage } from './settings-error.js';
 import { useUpdateSetting } from './use-settings.js';
 
 type IntegerInput = Extract<SettingInput, { kind: 'integer' }>;
 type PhonesInput = Extract<SettingInput, { kind: 'phones' }>;
+type ChoiceInput = Extract<SettingInput, { kind: 'choice' }>;
+type TextsInput = Extract<SettingInput, { kind: 'texts' }>;
 
 /**
  * A number as typed: digits with an optional fraction after `,` or `.`; NaN for anything else, so
@@ -30,53 +52,113 @@ function parseNumber(text: string): number | undefined {
 /** A number as the field shows it: `87,45`. */
 const numberText = (value: number): string => String(value).replace('.', ',');
 
+/** True for an object (not a list, not null). */
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 /**
- * The texts of the fields for a value: `value` for a number and for a list of phone numbers (one
- * per line, with the plus sign), one per currency for the som rates (empty: no rate). The kinds the
- * section does not change yet (`isEditable`) have none.
+ * The texts of the fields for a value: `value` for a number, a list of phone numbers (one per line,
+ * with the plus sign), a switch (`on` or empty) and a choice; one per currency for the som rates
+ * (empty: no rate); `days` (`1,2,3`), `from` and `to` for the hours of work; one per field for texts.
  */
 function textsOf(input: SettingInput, value: unknown): Record<string, string> {
-  if (input.kind === 'integer') {
-    return { value: typeof value === 'number' ? numberText(value) : '' };
+  switch (input.kind) {
+    case 'integer':
+      return { value: typeof value === 'number' ? numberText(value) : '' };
+    case 'phones': {
+      const numbers = Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [];
+      return { value: numbers.map(formatPhoneNumber).join('\n') };
+    }
+    case 'rates': {
+      const rates = isRecord(value) ? value : {};
+      return Object.fromEntries(
+        input.currencies.map((currency) => {
+          const rate = rates[currency];
+          return [currency, typeof rate === 'number' ? numberText(rate) : ''];
+        }),
+      );
+    }
+    case 'switch':
+      return { value: value === true ? 'on' : '' };
+    case 'choice':
+      return { value: typeof value === 'string' ? value : (input.options[0] ?? '') };
+    case 'workHours': {
+      const hours = isRecord(value) ? value : {};
+      const days = Array.isArray(hours['days']) ? hours['days'] : [];
+      return {
+        days: days.filter((day) => typeof day === 'number').join(','),
+        from: typeof hours['from'] === 'string' ? hours['from'] : '',
+        to: typeof hours['to'] === 'string' ? hours['to'] : '',
+      };
+    }
+    case 'texts': {
+      const texts = isRecord(value) ? value : {};
+      return Object.fromEntries(
+        input.fields.map((field) => {
+          const text = texts[field];
+          return [field, typeof text === 'string' ? text : ''];
+        }),
+      );
+    }
   }
-  if (input.kind === 'phones') {
-    const numbers = Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [];
-    return { value: numbers.map(formatPhoneNumber).join('\n') };
-  }
-  if (input.kind !== 'rates') return {};
-  const rates = (typeof value === 'object' && value !== null ? value : {}) as Record<
-    string,
-    unknown
-  >;
-  return Object.fromEntries(
-    input.currencies.map((currency) => {
-      const rate = rates[currency];
-      return [currency, typeof rate === 'number' ? numberText(rate) : ''];
-    }),
-  );
 }
 
 /**
  * The value the texts of the fields make, for the setting's schema to check. A list of numbers is
- * read by `readPhoneLines` before this, so here its lines are numbers.
+ * read by `readPhoneLines` before this, so here its lines are numbers. The days of work go in
+ * their order, whatever order they were ticked in.
  */
 function valueOf(input: SettingInput, texts: Record<string, string>): unknown {
-  if (input.kind === 'integer') return parseNumber(texts['value'] ?? '');
-  if (input.kind === 'phones') {
-    const read = readPhoneLines(texts['value'] ?? '');
-    return 'numbers' in read ? read.numbers : undefined;
+  switch (input.kind) {
+    case 'integer':
+      return parseNumber(texts['value'] ?? '');
+    case 'phones': {
+      const read = readPhoneLines(texts['value'] ?? '');
+      return 'numbers' in read ? read.numbers : undefined;
+    }
+    case 'rates':
+      return Object.fromEntries(
+        input.currencies.flatMap((currency) => {
+          const rate = parseNumber(texts[currency] ?? '');
+          return rate === undefined ? [] : [[currency, rate]];
+        }),
+      );
+    case 'switch':
+      return texts['value'] === 'on';
+    case 'choice':
+      return texts['value'];
+    case 'workHours':
+      return {
+        days: WEEKDAYS.filter((day) => dayList(texts).includes(day)),
+        from: (texts['from'] ?? '').trim(),
+        to: (texts['to'] ?? '').trim(),
+      };
+    case 'texts':
+      return Object.fromEntries(input.fields.map((field) => [field, texts[field] ?? '']));
   }
-  if (input.kind !== 'rates') return undefined;
-  return Object.fromEntries(
-    input.currencies.flatMap((currency) => {
-      const rate = parseNumber(texts[currency] ?? '');
-      return rate === undefined ? [] : [[currency, rate]];
-    }),
-  );
 }
 
-/** The message of a refused field, by the kind of the setting. */
-function fieldError(input: SettingInput, t: TFunction): string {
+/** The days ticked in the field of the hours of work. */
+function dayList(texts: Record<string, string>): number[] {
+  return (texts['days'] ?? '')
+    .split(',')
+    .filter((day) => day !== '')
+    .map(Number);
+}
+
+/**
+ * The field a refusal of the schema is about: the currency of a rate, `days`, `from` or `to` of the
+ * hours of work, the field of a text; `value` for the settings of one field.
+ */
+function refusedField(input: SettingInput, path: readonly PropertyKey[]): string {
+  if (input.kind === 'rates' || input.kind === 'workHours' || input.kind === 'texts') {
+    return String(path[0] ?? 'value');
+  }
+  return 'value';
+}
+
+/** The message of a refused field, by the kind of the setting and the field. */
+function fieldError(input: SettingInput, field: string, t: TFunction): string {
   switch (input.kind) {
     case 'integer':
       return t('settings.edit.integerInvalid', {
@@ -91,10 +173,12 @@ function fieldError(input: SettingInput, t: TFunction): string {
       });
     case 'phones':
       return t('settings.edit.phonesTooMany', { max: input.maxItems });
+    case 'workHours':
+      return field === 'days' ? t('settings.edit.daysInvalid') : t('settings.edit.timeInvalid');
+    case 'texts':
+      return t('settings.edit.textInvalid', { max: input.maxLength });
     case 'switch':
     case 'choice':
-    case 'workHours':
-    case 'texts':
       return '';
   }
 }
@@ -114,10 +198,12 @@ export function EditSettingDialog({
   const update = useUpdateSetting();
   const { input } = setting;
   const [texts, setTexts] = useState(() => textsOf(input, setting.value));
-  /** Fields whose text the schema refused: `value`, or a currency. */
+  /** Fields whose text the schema refused: `value`, a currency, a part of the hours, a text. */
   const [refused, setRefused] = useState<ReadonlySet<string>>(new Set());
   /** The line of a list of numbers that is not a number, as the message says it. */
   const [badLine, setBadLine] = useState<string>();
+  const label = settingLabel(setting.key, t);
+  const errorOf = (field: string) => (refused.has(field) ? fieldError(input, field, t) : undefined);
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -128,13 +214,7 @@ export function EditSettingDialog({
     }
     const parsed = settingDefinition(setting.key).schema.safeParse(valueOf(input, texts));
     if (!parsed.success) {
-      setRefused(
-        new Set(
-          parsed.error.issues.map((issue) =>
-            input.kind === 'rates' ? String(issue.path[0] ?? '') : 'value',
-          ),
-        ),
-      );
+      setRefused(new Set(parsed.error.issues.map((issue) => refusedField(input, issue.path))));
       return;
     }
     setRefused(new Set());
@@ -155,7 +235,7 @@ export function EditSettingDialog({
   };
 
   return (
-    <Modal opened onClose={onClose} title={settingLabel(setting.key, t)}>
+    <Modal opened onClose={onClose} title={label}>
       <form onSubmit={onSubmit} noValidate>
         <Stack>
           <Text size="sm" c="dimmed">
@@ -164,9 +244,9 @@ export function EditSettingDialog({
           {input.kind === 'integer' && (
             <IntegerField
               input={input}
-              label={settingLabel(setting.key, t)}
+              label={label}
               text={texts['value'] ?? ''}
-              error={refused.has('value') ? fieldError(input, t) : undefined}
+              error={errorOf('value')}
               onChange={(text) => setText('value', text)}
             />
           )}
@@ -174,7 +254,7 @@ export function EditSettingDialog({
             <PhonesField
               input={input}
               text={texts['value'] ?? ''}
-              error={badLine ?? (refused.has('value') ? fieldError(input, t) : undefined)}
+              error={badLine ?? errorOf('value')}
               onChange={(text) => setText('value', text)}
             />
           )}
@@ -186,11 +266,40 @@ export function EditSettingDialog({
                   key={currency}
                   currency={currency}
                   text={texts[currency] ?? ''}
-                  error={refused.has(currency) ? fieldError(input, t) : undefined}
+                  error={errorOf(currency)}
                   onChange={(text) => setText(currency, text)}
                 />
               ))}
             </>
+          )}
+          {input.kind === 'switch' && (
+            <Switch
+              label={label}
+              checked={texts['value'] === 'on'}
+              onChange={(event) => setText('value', event.currentTarget.checked ? 'on' : '')}
+              data-autofocus
+            />
+          )}
+          {input.kind === 'choice' && (
+            <ChoiceField
+              settingKey={setting.key}
+              input={input}
+              label={label}
+              value={texts['value'] ?? ''}
+              onChange={(text) => setText('value', text)}
+            />
+          )}
+          {input.kind === 'workHours' && (
+            <WorkHoursField texts={texts} errorOf={errorOf} onChange={setText} />
+          )}
+          {input.kind === 'texts' && (
+            <TextsField
+              settingKey={setting.key}
+              input={input}
+              texts={texts}
+              errorOf={errorOf}
+              onChange={setText}
+            />
           )}
           {update.error && (
             <Alert color="red" role="alert">
@@ -288,4 +397,114 @@ function PhonesField({
       data-autofocus
     />
   );
+}
+
+/** One of the options the code has: a list of the browser's own, readable by every reader. */
+function ChoiceField({
+  settingKey,
+  input,
+  label,
+  value,
+  onChange,
+}: {
+  settingKey: SettingKey;
+  input: ChoiceInput;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <NativeSelect
+      label={label}
+      data={input.options.map((option) => ({
+        value: option,
+        label: choiceLabel(settingKey, option, t),
+      }))}
+      value={value}
+      onChange={(event) => onChange(event.currentTarget.value)}
+      data-autofocus
+    />
+  );
+}
+
+/** The days of work, a box each, and the hours, `ЧЧ:ММ`, by Bishkek time. */
+function WorkHoursField({
+  texts,
+  errorOf,
+  onChange,
+}: {
+  texts: Record<string, string>;
+  errorOf: (field: string) => string | undefined;
+  onChange: (field: string, text: string) => void;
+}) {
+  const { t } = useTranslation();
+  const days = dayList(texts);
+  return (
+    <>
+      <Checkbox.Group
+        label={t('settings.edit.daysLabel')}
+        value={days.map(String)}
+        onChange={(ticked) => onChange('days', ticked.join(','))}
+        error={errorOf('days')}
+      >
+        <Group gap="sm" mt={4}>
+          {WEEKDAYS.map((day) => (
+            <Checkbox key={day} value={String(day)} label={weekdayLabel(day)} />
+          ))}
+        </Group>
+      </Checkbox.Group>
+      <Group grow align="flex-start">
+        <TextInput
+          label={t('settings.edit.fromLabel')}
+          description={t('settings.edit.timeHint')}
+          inputMode="numeric"
+          value={texts['from'] ?? ''}
+          onChange={(event) => onChange('from', event.currentTarget.value)}
+          error={errorOf('from')}
+        />
+        <TextInput
+          label={t('settings.edit.toLabel')}
+          description={t('settings.edit.timeHint')}
+          inputMode="numeric"
+          value={texts['to'] ?? ''}
+          onChange={(event) => onChange('to', event.currentTarget.value)}
+          error={errorOf('to')}
+        />
+      </Group>
+    </>
+  );
+}
+
+/** A text for each field of the setting, with how many characters it may have. */
+function TextsField({
+  settingKey,
+  input,
+  texts,
+  errorOf,
+  onChange,
+}: {
+  settingKey: SettingKey;
+  input: TextsInput;
+  texts: Record<string, string>;
+  errorOf: (field: string) => string | undefined;
+  onChange: (field: string, text: string) => void;
+}) {
+  const { t } = useTranslation();
+  return input.fields.map((field) => (
+    <Textarea
+      key={field}
+      label={
+        settingKey === 'business.replyPromise' && (field === 'workHours' || field === 'offHours')
+          ? t(`settings.edit.replyPromise.${field}`)
+          : field
+      }
+      description={t('settings.edit.textHint', { max: input.maxLength })}
+      rows={3}
+      maxLength={input.maxLength}
+      value={texts[field] ?? ''}
+      onChange={(event) => onChange(field, event.currentTarget.value)}
+      error={errorOf(field)}
+    />
+  ));
 }

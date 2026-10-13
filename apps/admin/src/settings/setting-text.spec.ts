@@ -1,13 +1,21 @@
-import { SETTING_GROUPS, SETTING_KEYS, SETTING_UNITS, SETTINGS } from '@amin/contracts';
+import {
+  AI_EFFORTS,
+  SETTING_GROUPS,
+  SETTING_KEYS,
+  SETTING_UNITS,
+  SETTINGS,
+  WEEKDAYS,
+} from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import { createI18n } from '../i18n/i18n.js';
 import {
+  choiceLabel,
   formatHistoryValue,
   formatSettingValue,
   formatWeekdays,
-  isEditable,
   readPhoneLines,
   settingLabel,
+  weekdayLabel,
 } from './setting-text.js';
 
 const i18n = createI18n();
@@ -87,15 +95,23 @@ describe('the texts of the settings', () => {
     expect(formatSettingValue(input, { workHours: 'За час.' }, t)).toBe('{"workHours":"За час."}');
   });
 
-  it('changes numbers, rates and phone numbers here, the new kinds of stage 4 not yet', () => {
-    expect(isEditable(SETTINGS['search.cacheMinutes'].input)).toBe(true);
-    expect(isEditable(SETTINGS['business.kgsRates'].input)).toBe(true);
-    expect(isEditable(SETTINGS['whatsapp.allowedNumbers'].input)).toBe(true);
-    expect(isEditable(SETTINGS['pace.silenceSeconds'].input)).toBe(true);
-    expect(isEditable(SETTINGS['ai.enabled'].input)).toBe(false);
-    expect(isEditable(SETTINGS['ai.model'].input)).toBe(false);
-    expect(isEditable(SETTINGS['business.workHours'].input)).toBe(false);
-    expect(isEditable(SETTINGS['business.replyPromise'].input)).toBe(false);
+  it('names the options of a choice: a model by its name, a level of reasoning in words', () => {
+    expect(choiceLabel('ai.model', 'gpt-6-luna', t)).toBe('GPT-6 Luna (gpt-6-luna)');
+    expect(choiceLabel('ai.model', 'gpt-0', t)).toBe('gpt-0');
+    expect(choiceLabel('ai.effort', 'low', t)).toBe('низкий');
+    for (const effort of AI_EFFORTS) expect(i18n.exists(`settings.efforts.${effort}`)).toBe(true);
+  });
+
+  it('names every day of the week in full', () => {
+    expect(WEEKDAYS.map(weekdayLabel)).toEqual([
+      'понедельник',
+      'вторник',
+      'среда',
+      'четверг',
+      'пятница',
+      'суббота',
+      'воскресенье',
+    ]);
   });
 
   it('reads the numbers typed one per line, each once, skipping empty lines', () => {

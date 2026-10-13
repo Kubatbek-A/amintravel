@@ -15,22 +15,25 @@ import { useDisclosure } from '@mantine/hooks';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink as RouterNavLink, Outlet } from 'react-router';
+import { AiAlerts } from '../alerts/ai-alerts.js';
 import { ChannelAlerts } from '../alerts/channel-alerts.js';
 import { useCurrentManager, useLogout } from '../auth/session.js';
+import { useSoundSetting } from '../realtime/sound.js';
 import { useRealtime } from '../realtime/use-realtime.js';
 import { SectionBoundary } from './section-boundary.js';
 
 /**
  * The frame of every signed-in page: name and sign-out on top, the menu on the left, the alerts of
- * the channels and the page — or a loader while a section loaded on demand arrives, or a message if
- * it fails — in the middle. It keeps the live updates of the tab open (useRealtime) for a manager
- * who may use the panel, and says when they are lost.
+ * the channels (and of the AI, for an administrator) and the page — or a loader while a section
+ * loaded on demand arrives, or a message if it fails — in the middle. It keeps the live updates of the tab open (useRealtime) for a manager
+ * who may use the panel, and says when they are lost; the switch of its chime is in the header.
  */
 export function AppLayout() {
   const { t } = useTranslation();
   const me = useCurrentManager();
   const logout = useLogout();
   const [opened, { toggle, close }] = useDisclosure();
+  const sound = useSoundSetting();
   const live = useRealtime(
     me.data !== undefined && me.data !== null && !me.data.mustChangePassword,
   );
@@ -42,9 +45,11 @@ export function AppLayout() {
   const items = [
     { to: '/', label: t('layout.home'), end: true },
     { to: '/conversations', label: t('layout.conversations'), end: false },
+    { to: '/leads', label: t('layout.leads'), end: false },
     { to: '/search', label: t('layout.search'), end: false },
     ...(me.data?.role === 'admin'
       ? [
+          { to: '/ai', label: t('layout.ai'), end: false },
           { to: '/managers', label: t('layout.managers'), end: false },
           { to: '/suppliers', label: t('layout.suppliers'), end: false },
           { to: '/settings', label: t('layout.settings'), end: false },
@@ -79,6 +84,15 @@ export function AppLayout() {
                 {t('realtime.offline')}
               </Badge>
             )}
+            <Button
+              variant="subtle"
+              size="xs"
+              aria-pressed={sound.on}
+              title={t('layout.soundHint')}
+              onClick={sound.toggle}
+            >
+              {sound.on ? t('layout.soundOn') : t('layout.soundOff')}
+            </Button>
             {me.data && (
               <>
                 <Text>{me.data.name}</Text>
@@ -105,6 +119,7 @@ export function AppLayout() {
       </AppShell.Navbar>
       <AppShell.Main>
         <ChannelAlerts />
+        <AiAlerts />
         {logout.isError && (
           <Alert color="red" role="alert" mb="md">
             {t('layout.logoutFailed')}

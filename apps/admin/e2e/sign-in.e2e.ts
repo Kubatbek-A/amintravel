@@ -107,6 +107,42 @@ test('an administrator opens an account; the manager has no managers section and
   }
 });
 
+test('an administrator opens the sections of stage 4: the leads, the AI and its failures', async ({
+  page,
+}) => {
+  test.skip(email === '' || issuedPassword === '', 'E2E_EMAIL and E2E_PASSWORD are not set');
+  // Each section is a file of its own, loaded on first visit under the content security policy.
+  const consoleErrors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (event) => {
+      console.error(`CSP violation: ${event.violatedDirective} ${event.blockedURI}`);
+    });
+  });
+
+  await page.goto('/login');
+  await page.getByLabel(/^Почта/).fill(email);
+  await page.getByLabel(/^Пароль/).fill(chosenPassword);
+  await page.getByRole('button', { name: 'Войти' }).click();
+
+  await page.getByRole('link', { name: 'Заявки' }).click();
+  await expect(page.getByRole('heading', { name: 'Заявки' })).toBeVisible();
+  await expect(page.getByText('Заявок пока нет.')).toBeVisible();
+
+  await page.getByRole('link', { name: 'AI', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Роль и тон' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'После заявки' })).toContainText('reply_promise');
+  await page.getByRole('tab', { name: 'Расход' }).click();
+  await expect(page.getByText('Потрачено $0 из $5')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Ошибки' }).click();
+  await page.getByRole('tab', { name: 'AI' }).click();
+  await expect(page.getByText('Сбоев AI нет.')).toBeVisible();
+  expect(consoleErrors.filter((text) => !text.includes('status of 401'))).toEqual([]);
+});
+
 test('an unknown API path answers JSON, not the page', async ({ request }) => {
   const res = await request.get('/api/no-such-route');
 

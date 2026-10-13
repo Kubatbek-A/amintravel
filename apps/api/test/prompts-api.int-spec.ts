@@ -1,0 +1,231 @@
+import {
+  ApiErrorSchema,
+  PROMPT_CONTENT_MAX as CONTRACT_CONTENT_MAX,
+  PROMPT_KEYS as CONTRACT_KEYS,
+  PROMPT_VERSIONS_PAGE_SIZE,
+  PromptListResponseSchema,
+  PromptVersionSchema,
+  PromptVersionsResponseSchema,
+} from '@amin/contracts';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { and, eq } from 'drizzle-orm';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { PromptsStore } from '../src/ai/prompts-store.js';
+import type { Db } from '../src/db/client.js';
+import { DATABASE } from '../src/db/database.module.js';
+import { MIGRATIONS_SCHEMA, MIGRATIONS_TABLE, runMigrations } from '../src/db/migrate.js';
+import { managers, PROMPT_CONTENT_MAX, PROMPT_KEYS, prompts } from '../src/db/schema.js';
+import { signIn, type SignedInManager } from './support/auth.js';
+import { createTestApp } from './support/create-test-app.js';
+import { createDatabase, dropDatabase } from './support/db-admin.js';
+import { createLogCapture } from './support/log-capture.js';
+
+/**
+ * `GET /api/prompts`, `GET /api/prompts/:key/versions(/:version)`, `POST /api/prompts/:key/versions`,
+ * `POST /api/prompts/:key/activate` (stage 4, part 5). A database of its own, migrated: the prompts
+ * are shared by every file of the run, and these tests change them.
+ */
+describe('the prompts of the «AI» section', () => {
+  const log = createLogCapture();
+  const created: string[] = [];
+  let app: NestFastifyApplication;
+  let db: Db;
+  let admin: SignedInManager;
+
+  beforeAll(async () => {
+    const database = await createDatabase(inject('adminUrl'), 'amin_migrate');
+    created.push(database.name);
+    await runMigrations(database.url);
+    app = await createTestApp({
+      databaseUrl: database.url,
+      logLevel: 'info',
+      logDestination: log.destination,
+    });
+    db = app.get<Db>(DATABASE);
+    admin = await signIn(app, { role: 'admin' });
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await Promise.all(created.map((name) => dropDatabase(inject('adminUrl'), name)));
+  });
+
+  const call = (
+    method: 'GET' | 'POST',
+    url: string,
+    options: { as?: SignedInManager | null; body?: object } = {},
+  ) =>
+    app.inject({
+      method,
+      url: `/api${url}`,
+      headers: options.as === null ? {} : { cookie: (options.as ?? admin).cookie },
+      ...(options.body === undefined ? {} : { payload: options.body }),
+    });
+
+  it('agrees with the table on the keys and the longest text', () => {
+    expect([...CONTRACT_KEYS]).toEqual([...PROMPT_KEYS]);
+    expect(CONTRACT_CONTENT_MAX).toBe(PROMPT_CONTENT_MAX);
+  });
+
+  it('is for administrators only', async () => {
+    const manager = await signIn(app, { role: 'manager' });
+
+    for (const [method, url, body] of [
+      ['GET', '/prompts', undefined],
+      ['GET', '/prompts/system.role/versions', undefined],
+      ['GET', '/prompts/system.role/versions/1', undefined],
+      ['POST', '/prompts/system.role/versions', { content: 'Текст' }],
+      ['POST', '/prompts/system.role/activate', { version: 1 }],
+    ] as const) {
+      const refused = await call(method, url, { as: manager, ...(body && { body }) });
+      expect(refused.statusCode).toBe(403);
+      expect(ApiErrorSchema.parse(refused.json()).code).toBe('FORBIDDEN');
+      expect((await call(method, url, { as: null, ...(body && { body }) })).statusCode).toBe(401);
+    }
+  });
+
+  it('lists every key with its active version: the second of the text after a lead (migration 0026)', async () => {
+    const res = await call('GET', '/prompts');
+
+    expect(res.statusCode).toBe(200);
+    const list = PromptListResponseSchema.parse(res.json());
+    expect(list.prompts.map((prompt) => prompt.key)).toEqual([...PROMPT_KEYS]);
+    const role = list.prompts[0]!;
+    expect(role).toMatchObject({ versions: 1, active: { key: 'system.role', version: 1 } });
+    expect(role.active!.content).toContain('ассистент турфирмы');
+    expect(role.active!.length).toBe(role.active!.content.length);
+    expect(role.active!.createdBy).toBeNull();
+    const afterLead = list.prompts.find((prompt) => prompt.key === 'service.after_lead')!;
+    expect(afterLead).toMatchObject({ versions: 2, active: { version: 2, active: true } });
+    expect(afterLead.active!.content).toContain('reply_promise');
+  });
+
+  it('adds a version written by the administrator and goes back to an earlier one', async () => {
+    const added = await call('POST', '/prompts/service.handoff/versions', {
+      body: { content: 'Передаю ваш вопрос менеджеру.' },
+    });
+
+    expect(added.statusCode).toBe(201);
+    expect(PromptVersionSchema.parse(added.json())).toMatchObject({
+      key: 'service.handoff',
+      version: 2,
+      active: true,
+      content: 'Передаю ваш вопрос менеджеру.',
+      createdBy: admin.manager.name,
+    });
+    expect((await app.get(PromptsStore).active()).get('service.handoff')?.version).toBe(2);
+
+    const back = await call('POST', '/prompts/service.handoff/activate', { body: { version: 1 } });
+
+    expect(back.statusCode).toBe(200);
+    expect(PromptVersionSchema.parse(back.json())).toMatchObject({ version: 1, active: true });
+    expect((await app.get(PromptsStore).active()).get('service.handoff')?.version).toBe(1);
+    const second = PromptVersionSchema.parse(
+      (await call('GET', '/prompts/service.handoff/versions/2')).json(),
+    );
+    expect(second).toMatchObject({ active: false, content: 'Передаю ваш вопрос менеджеру.' });
+    const lines = log.entries().filter((entry) => String(entry['msg']).startsWith('prompt '));
+    expect(lines.map((entry) => [entry['msg'], entry['key'], entry['version']])).toEqual([
+      ['prompt version added', 'service.handoff', 2],
+      ['prompt version activated', 'service.handoff', 1],
+    ]);
+    expect(JSON.stringify(lines)).not.toContain('Передаю');
+  });
+
+  it('pages the history of a key newest first, without the texts', async () => {
+    const store = app.get(PromptsStore);
+    for (let index = 0; index < PROMPT_VERSIONS_PAGE_SIZE; index += 1) {
+      await store.addVersion('system.channel.whatsapp', `Версия ${index + 2}`, admin.manager.id);
+    }
+
+    const first = PromptVersionsResponseSchema.parse(
+      (await call('GET', '/prompts/system.channel.whatsapp/versions')).json(),
+    );
+    const second = PromptVersionsResponseSchema.parse(
+      (
+        await call('GET', `/prompts/system.channel.whatsapp/versions?before=${first.nextBefore}`)
+      ).json(),
+    );
+
+    expect(first.versions.map((version) => version.version)).toEqual(
+      Array.from({ length: PROMPT_VERSIONS_PAGE_SIZE }, (_, index) => 21 - index),
+    );
+    expect(first.versions[0]).toMatchObject({ active: true, length: 'Версия 21'.length });
+    expect(first.versions[0]!.createdBy).toBe(admin.manager.name);
+    expect(first.nextBefore).toBe(2);
+    expect(second).toEqual({
+      versions: [expect.objectContaining({ version: 1, active: false })],
+      nextBefore: null,
+    });
+    expect(JSON.stringify(first)).not.toContain('Версия');
+  });
+
+  it('refuses an unknown key or version, an empty or too long text', async () => {
+    expect((await call('GET', '/prompts/system.secret/versions')).statusCode).toBe(404);
+    expect((await call('GET', '/prompts/system.role/versions/99')).statusCode).toBe(404);
+    expect((await call('GET', '/prompts/system.role/versions/0')).statusCode).toBe(400);
+    expect((await call('GET', '/prompts/system.role/versions/99999999999')).statusCode).toBe(400);
+    expect((await call('GET', '/prompts/system.role/versions?before=99999999999')).statusCode).toBe(
+      400,
+    );
+    expect(
+      (await call('POST', '/prompts/system.role/activate', { body: { version: 99999999999 } }))
+        .statusCode,
+    ).toBe(400);
+    expect(
+      (await call('POST', '/prompts/system.role/activate', { body: { version: 99 } })).statusCode,
+    ).toBe(404);
+    for (const content of ['', '  \n ', 'я'.repeat(PROMPT_CONTENT_MAX + 1)]) {
+      const refused = await call('POST', '/prompts/system.role/versions', { body: { content } });
+      expect(refused.statusCode).toBe(400);
+    }
+    const [role] = await db
+      .select({ version: prompts.version })
+      .from(prompts)
+      .where(and(eq(prompts.key, 'system.role'), eq(prompts.active, true)));
+    expect(role?.version).toBe(1);
+  });
+
+  it('refuses an administrator who lost the role on the way', async () => {
+    const demoted = await signIn(app, { role: 'admin' });
+    await db.update(managers).set({ role: 'manager' }).where(eq(managers.id, demoted.manager.id));
+
+    const refused = await call('POST', '/prompts/system.role/versions', {
+      as: demoted,
+      body: { content: 'Новая роль' },
+    });
+
+    expect(refused.statusCode).toBe(403);
+  });
+
+  it('leaves the text after a lead as an administrator had made it before migration 0026', async () => {
+    const database = await createDatabase(inject('adminUrl'), 'amin_migrate');
+    created.push(database.name);
+    await runMigrations(database.url);
+    const client = new pg.Client({ connectionString: database.url });
+    await client.connect();
+    try {
+      // As if an administrator had written version 2 before 0026 came: 0026 is pending again.
+      await client.query(
+        "UPDATE prompts SET content = 'Свой текст администратора' WHERE key = 'service.after_lead' AND version = 2",
+      );
+      await client.query(
+        `DELETE FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE} WHERE id = (SELECT max(id) FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE})`,
+      );
+
+      expect(await runMigrations(database.url)).toEqual({ applied: 1 });
+
+      const { rows } = await client.query<{ version: number; active: boolean; content: string }>(
+        "SELECT version, active, content FROM prompts WHERE key = 'service.after_lead' ORDER BY version",
+      );
+      expect(rows.map((row) => [row.version, row.active])).toEqual([
+        [1, false],
+        [2, true],
+      ]);
+      expect(rows[1]!.content).toBe('Свой текст администратора');
+    } finally {
+      await client.end();
+    }
+  });
+});
