@@ -40,9 +40,14 @@ export const UNKNOWN_OPTIONS_FOR_AI = 30;
 const TOOL_NAME_MAX = 64;
 const TOOL_ERROR_MAX = 200;
 
-/** What a tool call is about: the conversation of the turn. */
+/**
+ * What a tool call is about: the conversation of the turn; `pricesTold` — the new prices
+ * `create_lead` told the model in this pass (the customer agrees to one in a message of their own,
+ * never in the pass that told it). AiTurn gives one per pass.
+ */
 export interface ToolContext {
   conversationId: string;
+  pricesTold?: Set<string>;
 }
 
 /**
@@ -200,6 +205,10 @@ const LEAD_DONE =
   'Заявка оформлена, диалог переходит к менеджеру. Ответь клиенту по instructions; срок ответа менеджера — reply_promise.';
 const LEAD_CANCELLED =
   'Заявку на это предложение менеджер раньше отменил. Скажи клиенту, что менеджер свяжется с ним здесь и всё уточнит.';
+const PRICE_NOT_ANSWERED =
+  'Клиент ещё не ответил на новую цену. Назови её клиенту и спроси, согласен ли он; create_lead с accepted_price — только после его ответа.';
+/** A price as the customer and the model may write it: no spaces, one case (as AiLeads compares). */
+const moneyKey = (price: string): string => price.replace(/\s/g, '').toUpperCase();
 
 /**
  * The tools the model may call (spec, section 7 «Инструменты»): methods of our backend over our own
@@ -438,11 +447,15 @@ export class AiTools {
       run: async (input, context) => {
         const customerName = input.customer_name.trim();
         if (customerName === '') return badRequest('customer_name', 'The name is empty');
+        const acceptedPrice = input.accepted_price?.trim() || null;
+        if (acceptedPrice !== null && context.pricesTold?.has(moneyKey(acceptedPrice))) {
+          return failed('price_not_answered', { message: PRICE_NOT_ANSWERED });
+        }
         const outcome = await this.leads.create({
           conversationId: context.conversationId,
           offer: input.offer,
           customerName,
-          acceptedPrice: input.accepted_price?.trim() || null,
+          acceptedPrice,
         });
         switch (outcome.kind) {
           case 'unknown_offer':
@@ -457,17 +470,20 @@ export class AiTools {
                   'Предложение больше недоступно у поставщика, заявки нет. Предложи клиенту похожие варианты (search_tours) или менеджера.',
               },
             };
-          case 'price_changed':
+          case 'price_changed': {
+            const newPrice = formatMoney(outcome.newPrice, outcome.currency);
+            context.pricesTold?.add(moneyKey(newPrice));
             return {
               output: {
                 status: 'price_changed',
                 price: formatMoney(outcome.price, outcome.currency),
-                new_price: formatMoney(outcome.newPrice, outcome.currency),
+                new_price: newPrice,
                 new_price_kgs: formatKgs(outcome.newPriceKgs),
                 message:
                   'Цена у поставщика изменилась, заявки нет. Назови клиенту новую цену и спроси, согласен ли он; если согласится — вызови create_lead снова с accepted_price, равным new_price.',
               },
             };
+          }
           case 'created':
           case 'exists': {
             const handoff: AiHandoff = { reason: 'lead', leadId: outcome.leadId };

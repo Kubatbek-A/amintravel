@@ -219,7 +219,10 @@ export class LeadsStore {
         if (change.note !== undefined && change.note !== lead.note) values.note = change.note;
         if (Object.keys(values).length === 0 && change.comment === undefined) return 'unchanged';
         if (lead.assignedManagerId === null) values.assignedManagerId = managerId;
-        await tx.update(leads).set(values).where(eq(leads.id, id));
+        // A comment alone on a lead somebody holds changes no column: only its history.
+        if (Object.keys(values).length > 0) {
+          await tx.update(leads).set(values).where(eq(leads.id, id));
+        }
         if (values.status !== undefined || change.comment !== undefined) {
           await tx.insert(leadEvents).values({
             leadId: id,

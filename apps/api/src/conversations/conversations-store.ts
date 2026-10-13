@@ -13,7 +13,7 @@ import {
   type MessageType,
 } from '../db/schema.js';
 import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
-import { cancelQueuedAiReplies, modeBefore } from './conversation-modes.js';
+import { cancelHandoffReplies, cancelQueuedAiReplies, modeBefore } from './conversation-modes.js';
 import { withoutCustomerData } from './data-error.js';
 import { addModeNote } from './system-notes.js';
 
@@ -243,6 +243,8 @@ export class ConversationsStore {
               .update(conversations)
               .set({ lastMessageAt: latest })
               .where(eq(conversations.id, conversation));
+            // The AI's last reply before a manager does not go after a manager's message.
+            await cancelHandoffReplies(tx, conversation);
           }
         }
         return {

@@ -49,6 +49,25 @@ export async function cancelQueuedAiReplies(tx: Tx, conversationId: string): Pro
 }
 
 /**
+ * Cancels the AI's last reply before a manager (`handoff_final`, stage 4, part 3) not sent yet: a
+ * manager wrote from the phone, though the channel told of it after the handoff. In the caller's
+ * transaction, after the conversation's row is locked.
+ */
+export async function cancelHandoffReplies(tx: Tx, conversationId: string): Promise<void> {
+  await tx
+    .update(messages)
+    .set({ status: 'cancelled', heldAt: null })
+    .where(
+      and(
+        eq(messages.conversationId, conversationId),
+        eq(messages.author, 'ai'),
+        eq(messages.status, 'queued'),
+        eq(messages.handoffFinal, true),
+      ),
+    );
+}
+
+/**
  * The leads of the conversation that nobody holds yet, and are not done, go to the manager who
  * holds the conversation now (the owner's answer 4: every manager sees a new lead, it is nobody's
  * until a manager takes the conversation). In the caller's transaction, after the conversation's

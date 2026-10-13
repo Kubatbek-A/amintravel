@@ -171,6 +171,28 @@ describe('the leads of the admin panel', () => {
     ]);
   });
 
+  it('writes a comment alone in the history of a lead somebody holds', async () => {
+    const { ids } = await newLeads(1);
+    const id = ids[0]!;
+    await call('PATCH', `/leads/${id}`, { body: { status: 'in_progress' } });
+
+    const commented = await call('PATCH', `/leads/${id}`, {
+      body: { comment: 'Позвонил клиенту' },
+    });
+
+    expect(commented.statusCode).toBe(200);
+    expect(
+      LeadDetailsSchema.parse(commented.json()).events.map((event) => [
+        event.fromStatus,
+        event.toStatus,
+        event.comment,
+      ]),
+    ).toEqual([
+      ['new', 'in_progress', null],
+      ['in_progress', 'in_progress', 'Позвонил клиенту'],
+    ]);
+  });
+
   it('refuses an empty or unknown change, and a lead that is not there', async () => {
     const { ids } = await newLeads(1);
 

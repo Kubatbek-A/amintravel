@@ -83,6 +83,16 @@ describe("the AI's last reply before a manager", () => {
     if (outcome.outcome !== 'queued') throw new Error(outcome.outcome);
     return outcome.messageId;
   };
+  /** A manager's message from the phone, written at `occurredAt`. */
+  const fromPhone = (phone: string, occurredAt: Date) =>
+    new ConversationsStore(pool, allowListOf([phone])).recordFromPhone({
+      channel: 'whatsapp',
+      identities: [{ kind: 'phone', externalId: phone }],
+      externalId: `test-handoff-${randomUUID()}`,
+      type: 'text',
+      text: 'Добрый день, это менеджер',
+      occurredAt,
+    });
   const messageOf = async (id: string) =>
     (await db.select().from(messages).where(eq(messages.id, id)))[0]!;
   const conversationOf = async (id: string) =>
@@ -240,6 +250,20 @@ describe("the AI's last reply before a manager", () => {
     // The conversations were the managers' already: no second note.
     expect(await notesOf(replied)).toEqual(['Создана заявка — диалог передан менеджеру.']);
     expect(await notesOf(taken)).toEqual(['Создана заявка — диалог передан менеджеру.']);
+  });
+
+  it('is cancelled by a message from the phone, even one the channel told of after the handoff', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+    const messageId = await lastReply(phone, conversationId);
+    expect((await conversationOf(conversationId)).mode).toBe('human');
+
+    // Written on the phone while the AI made the lead; the channel told of it later.
+    await fromPhone(phone, new Date(Date.now() - 5_000));
+    await sender(phone).send(messageId, false);
+
+    expect((await messageOf(messageId)).status).toBe('cancelled');
+    expect(channel.attempts).toEqual([]);
   });
 
   it('is refused, with nothing written, when a manager took the conversation first', async () => {

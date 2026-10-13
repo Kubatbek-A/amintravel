@@ -10,7 +10,7 @@ import type { AiHandoff } from '../conversations/system-notes.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { type AiContext, AiContextBuilder, type CustomerLanguage } from './ai-context.js';
 import { AiRunLog } from './ai-run-log.js';
-import { AiTools, type ToolCallResult } from './ai-tools.js';
+import { AiTools, type ToolCallResult, type ToolContext } from './ai-tools.js';
 import {
   MODEL_CLIENT,
   type ModelClient,
@@ -151,6 +151,8 @@ export class AiTurn {
     });
     // What the tools asked: a lead outweighs a request for a manager (its note says more).
     let handoff: AiHandoff | null = null;
+    // One per pass: the new prices told in it (create_lead).
+    const toolContext: ToolContext = { conversationId, pricesTold: new Set<string>() };
     const fail = async (error: AiTurnError): Promise<never> => {
       error.handoff = handoff;
       await this.runs.fail(
@@ -236,7 +238,7 @@ export class AiTurn {
           const callStarted = performance.now();
           let result: ToolCallResult;
           try {
-            result = await this.tools.call(call.name, call.arguments, { conversationId });
+            result = await this.tools.call(call.name, call.arguments, toolContext);
           } catch (error) {
             await this.runs.addToolCall({
               aiRunId: runId,

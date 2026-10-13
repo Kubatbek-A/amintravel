@@ -12,7 +12,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-05-travel-platform-design.md` — разделы 4 «Продажа», 7 «Инструменты», «Заявка», «Передача менеджеру», 9, 10, 11. Карта этапа: `docs/superpowers/plans/2026-10-13-stage-4/README.md` — разделы 3 («Заявка», «Передача после заявки», «Системные сообщения»), 4 (часть 3), 7 (ответы 2 и 4), «Переносы из части 1» и «Переносы из части 2». Порядок работы — `docs/superpowers/PROCESS.md`.
 
-**Откуда взят код плана.** Текст плана написан сразу с полным кодом по `b1c266a`: файл, который план заменяет целиком, — это файл `b1c266a` (или предыдущей задачи плана) с правками плана, а после переноса — файл `712d01a` с теми же правками; код отдельно не собирался и не запускался до плана. Затем план применён **один раз** к рабочей ветке `stage-4-part-3` от `b1c266a` задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, команды — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и SQL drizzle-kit ниже — из этого прогона. Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново (`apply-step.mjs` того же шага), числа ниже — после правок: (1) задача 1, `pnpm check` (Prettier): `lead-fixtures.ts` и `lead-handoff-tables.int-spec.ts` переформатированы; `migrate.int-spec.ts` ждал 24 миграции и четыре триггера уведомлений — теперь 25 и шесть (файл добавлен в задачу 1 и в проверку основы); (2) задача 2, `pnpm check`: `conversation-refresh.int-spec.ts` считал все сообщения диалога, а «Обновить» с сообщением с телефона теперь пишет и системное — помощник `messagesOf` считает сообщения канала (файл добавлен в задачу 2 и в проверку основы); (3) задача 3: тест `is sent although the conversation is a manager's now` проходил и до правки (режим не менялся) — перед отправкой он проверяет, что диалог уже `human`; (4) задача 5, Prettier: вставка `customerIdentities` в `ai-tools.int-spec.ts` одной цепочкой. SQL `0024_lead_handoff` drizzle-kit совпал с текстом плана до символа. Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи. До части — `Tests  2545 passed (2545)` и `Test Files  215 passed (215)` (`main` `712d01a`; в прогоне на `b1c266a` было 2539 — исправления части 2 добавили шесть тестов), последняя миграция `0023_ai_seed`. Числа `Tests` после задач ниже — прогона на `b1c266a` плюс эти шесть; после переноса `pnpm check` всей ветки — `Tests  2594 passed (2594)`, `Test Files  223 passed (223)`, `db:check` чистый; описания падений задач 1–4 и 6 — из прогона, задачи 5 и проходы задач 1 и 5 пересчитаны на перенесённой ветке. Ни один шаг не обращается к OpenAI, поставщикам, WAHA или серверу.
+**Откуда взят код плана.** Текст плана написан сразу с полным кодом по `b1c266a`: файл, который план заменяет целиком, — это файл `b1c266a` (или предыдущей задачи плана) с правками плана, а после переноса — файл `712d01a` с теми же правками; код отдельно не собирался и не запускался до плана. Затем план применён **один раз** к рабочей ветке `stage-4-part-3` от `b1c266a` задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, команды — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и SQL drizzle-kit ниже — из этого прогона. Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново (`apply-step.mjs` того же шага), числа ниже — после правок: (1) задача 1, `pnpm check` (Prettier): `lead-fixtures.ts` и `lead-handoff-tables.int-spec.ts` переформатированы; `migrate.int-spec.ts` ждал 24 миграции и четыре триггера уведомлений — теперь 25 и шесть (файл добавлен в задачу 1 и в проверку основы); (2) задача 2, `pnpm check`: `conversation-refresh.int-spec.ts` считал все сообщения диалога, а «Обновить» с сообщением с телефона теперь пишет и системное — помощник `messagesOf` считает сообщения канала (файл добавлен в задачу 2 и в проверку основы); (3) задача 3: тест `is sent although the conversation is a manager's now` проходил и до правки (режим не менялся) — перед отправкой он проверяет, что диалог уже `human`; (4) задача 5, Prettier: вставка `customerIdentities` в `ai-tools.int-spec.ts` одной цепочкой. SQL `0024_lead_handoff` drizzle-kit совпал с текстом плана до символа. Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи. До части — `Tests  2545 passed (2545)` и `Test Files  215 passed (215)` (`main` `712d01a`; в прогоне на `b1c266a` было 2539 — исправления части 2 добавили шесть тестов), последняя миграция `0023_ai_seed`. Числа `Tests` после задач ниже — прогона на `b1c266a` плюс эти шесть; после переноса `pnpm check` всей ветки — `Tests  2597 passed (2597)` (после исправлений проверки), `Test Files  223 passed (223)`, `db:check` чистый; описания падений задач 1–4 и 6 — из прогона, задачи 5 и проходы задач 1 и 5 пересчитаны на перенесённой ветке. Ни один шаг не обращается к OpenAI, поставщикам, WAHA или серверу.
 
 **Решения части** (направление — карта этапа и задание координатора; подробности выбраны здесь):
 
@@ -22,9 +22,9 @@
 | Миграция | **`0024_lead_handoff`** (номер — от координатора): проверка `messages_direction_status_check` — `(direction = 'in' or author = 'system') = (status = 'received')` (перенос части 2: системное сообщение `out` со статусом `received` не записывалось); триггеры уведомлений у `leads` и `lead_events`. Новых таблиц и столбцов нет | `schema.ts`, `0024_lead_handoff.sql` |
 | Системное сообщение | `author = 'system'`, `direction = 'out'`, `status = 'received'`, без `external_id`; в канал не уходит, `last_message_at` и непрочитанные не меняет, модель его не читает (часть 2). Текст — по-русски, с именем менеджера: «Менеджер Айпери взял диалог.», «Менеджер Айпери вернул диалог AI.», «Менеджер Айпери ответил клиенту — диалог передан менеджеру.», «Ответ с телефона — диалог передан менеджеру.» (время — время сообщения с телефона), «Создана заявка — диалог передан менеджеру.», «AI передал диалог менеджеру: <причина>.» с резюме модели, «AI дважды не смог ответить — диалог передан менеджеру.» (часть 4). Пишется только при настоящей смене режима (`RETURNING old.mode`); диалог, начатый с телефона, сразу `human` — без сообщения | `system-notes.ts` |
 | Передача | Ход не меняет режим сам: инструмент возвращает `handoff`, `AiTurn` отдаёт его в ответе (`AiTurnReply.handoff`) и в ошибке (`AiTurnError.handoff`: заявка создана, а проход потом упал). Часть 4 ставит ответ `OutgoingMessages.queueReply({ author: 'ai', text, handoff }, { inTransaction })`: одна транзакция — ответ с `handoff_final`, задача `message.send`, `mode = 'human'` (ответственный не назначается — ответ владельца 4), системное сообщение, `pg_notify` `conversation.handoff`, работа вызывающего (`AiRunLog.finish`) | `outgoing-messages.ts` |
-| `message.send` | ответ AI в режиме `human` отменяется, **кроме** `handoff_final`; ответ менеджера и «взять» отменяют и его (`cancelQueuedAiReplies` — все `queued` от AI) | `message-sender.ts` |
+| `message.send` | ответ AI в режиме `human` отменяется, **кроме** `handoff_final`; ответ менеджера и «взять» отменяют и его (`cancelQueuedAiReplies` — все `queued` от AI); сообщение с телефона старше передачи — `cancelHandoffReplies` | `message-sender.ts` |
 | Заявка | `AiLeads.create`: номер предложения своего диалога (`ConversationOffers.find`) → заявка этого диалога и предложения уже есть — вернуть её без запроса к поставщику → `OfferRecheck.recheck` (вне транзакции) → `same`/`unconfirmed`/`changed` с согласием — заявка и первое событие истории одной транзакцией (`ON CONFLICT DO NOTHING`, проигравший читает победителя); `changed` без согласия — `price_changed`; `unavailable` или предложение удалено очисткой (23503) — без заявки. Новая цена в другой валюте — заявка `unconfirmed` без цены перепроверки | `ai-leads.ts` |
-| Согласие с новой ценой | вместо `price_change_accepted: boolean` спецификации — `accepted_price: string \| null`: цена, которую `create_lead` назвал в `new_price`. Заявка создаётся, только если она совпала с ценой новой перепроверки (без пробелов и регистра); цена, изменившаяся ещё раз, снова даёт `price_changed` | `ai-tools.ts`, `ai-leads.ts` |
+| Согласие с новой ценой | вместо `price_change_accepted: boolean` спецификации — `accepted_price: string \| null`: цена, которую `create_lead` назвал в `new_price`. Заявка создаётся, только если она совпала с ценой новой перепроверки (без пробелов и регистра); цена, изменившаяся ещё раз, снова даёт `price_changed`; в том же проходе, где цена названа, `accepted_price` с ней отвергается (`price_not_answered`, `ToolContext.pricesTold`): клиент отвечает своим сообщением | `ai-tools.ts`, `ai-leads.ts` |
 | Телефон | из канала: `customer_identities` (`kind = 'phone'`, канал диалога), иначе `customers.phone`, иначе пусто. Поля телефона у `create_lead` нет; модели телефон не отдаётся (ответ инструмента без цифр номера — тест) | `ai-leads.ts` |
 | Отменённая заявка | повторное «беру» возвращает её (`exists`, `lead_status: cancelled`) и передаёт диалог: открывать ли её заново, решает менеджер | `ai-tools.ts` |
 | Ответ `create_lead` | `created`/`exists`: цена строкой, `≈ сом`, `confirmed`, `reply_promise` (`business.replyPromise` по `business.workHours` и времени Бишкека), `instructions` (промпт `service.after_lead`); без id заявки, предложения, телефона. Номера заявки клиенту нет (столбца для короткого номера нет) | `ai-tools.ts`, `work-hours.ts` |
@@ -43,11 +43,11 @@
 | --- | --- |
 | 1 | 2551 и 216 |
 | 2 | 2558 и 217 |
-| 3 | 2563 и 218 |
-| 4 | 2580 и 220 |
-| 5 | 2587 и 221 |
-| 6 | 2594 и 223 |
-| 7 | 2594 и 223 |
+| 3 | 2564 и 218 |
+| 4 | 2581 и 220 |
+| 5 | 2589 и 221 |
+| 6 | 2597 и 223 |
+| 7 | 2597 и 223 |
 
 **Часть готова, когда** задачи 1–7 закоммичены в рабочую ветку и `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний. Админка не меняется (новых страниц нет; события нового вида она пропускает), выкладка не меняется; `e2e-smoke.sh` не нужен.
 
@@ -65,9 +65,9 @@
 ## Review Focus
 
 1. **Одна заявка** (Task 4): `gives the same lead again, without asking the supplier, however often the customer says «беру»`; `makes one lead of two calls at once`.
-2. **Новая цена только с согласием** (Task 4, 5): `makes no lead at a new price until the customer agrees to that price, then keeps both`; `tells the model the new price, and makes the lead once the customer agrees to it`.
+2. **Новая цена только с согласием** (Task 4, 5): `makes no lead at a new price until the customer agrees to that price, then keeps both`; `tells the model the new price, and makes the lead once the customer agrees to it`; `makes no lead at a new price the model accepts in the pass that told it`.
 3. **Телефон из канала, не модели** (Task 4, 5): `makes a lead of an offer at the same price, with the phone of the channel and its first event`; `makes a lead of an offer the search showed, once Kompas confirms the price, and tells the model no phone and no id`.
-4. **Прощальный ответ** (Task 3): `queues it, hands the conversation to every manager and notes it, all at once`; `is sent although the conversation is a manager's now`; `is cancelled by a manager's reply or «взять» that come before it goes`.
+4. **Прощальный ответ** (Task 3): `queues it, hands the conversation to every manager and notes it, all at once`; `is sent although the conversation is a manager's now`; `is cancelled by a manager's reply or «взять» that come before it goes`; `is cancelled by a message from the phone, even one the channel told of after the handoff`.
 5. **Системные сообщения во всех путях** (Task 2): `notes a manager taking the conversation from the AI once…`, `…given back to the AI and taken again…`, `notes a manager's reply…`, `notes a message from the phone…`.
 6. **Уведомления без личных данных** (Task 1): `announces a lead when it is made, changed or commented, by its ids only`.
 
@@ -3673,6 +3673,25 @@ export async function cancelQueuedAiReplies(tx: Tx, conversationId: string): Pro
 }
 
 /**
+ * Cancels the AI's last reply before a manager (`handoff_final`, stage 4, part 3) not sent yet: a
+ * manager wrote from the phone, though the channel told of it after the handoff. In the caller's
+ * transaction, after the conversation's row is locked.
+ */
+export async function cancelHandoffReplies(tx: Tx, conversationId: string): Promise<void> {
+  await tx
+    .update(messages)
+    .set({ status: 'cancelled', heldAt: null })
+    .where(
+      and(
+        eq(messages.conversationId, conversationId),
+        eq(messages.author, 'ai'),
+        eq(messages.status, 'queued'),
+        eq(messages.handoffFinal, true),
+      ),
+    );
+}
+
+/**
  * The leads of the conversation that nobody holds yet, and are not done, go to the manager who
  * holds the conversation now (the owner's answer 4: every manager sees a new lead, it is nobody's
  * until a manager takes the conversation). In the caller's transaction, after the conversation's
@@ -4009,7 +4028,7 @@ import {
   type MessageType,
 } from '../db/schema.js';
 import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
-import { cancelQueuedAiReplies, modeBefore } from './conversation-modes.js';
+import { cancelHandoffReplies, cancelQueuedAiReplies, modeBefore } from './conversation-modes.js';
 import { withoutCustomerData } from './data-error.js';
 import { addModeNote } from './system-notes.js';
 
@@ -4239,6 +4258,8 @@ export class ConversationsStore {
               .update(conversations)
               .set({ lastMessageAt: latest })
               .where(eq(conversations.id, conversation));
+            // The AI's last reply before a manager does not go after a manager's message.
+            await cancelHandoffReplies(tx, conversation);
           }
         }
         return {
@@ -5254,7 +5275,7 @@ Expected: пустой вывод.
 
 ### Task 3: Последний ответ AI перед передачей
 
-Перенос этапа 3 «передача после заявки пропускает ответ ИИ»: сейчас прощальный ответ AI, поставленный до перевода в `human`, отменил бы `message.send` (`message-sender.ts`, проверка режима при захвате). Ответ AI с `handoff` ставится одной транзакцией с передачей: ответ с `handoff_final`, его задача, `mode = 'human'`, системное сообщение, `conversation.handoff` для админки (`announce` — `pg_notify` в транзакции: уходит при фиксации, при откате — ничего). `inTransaction` даёт части 4 записать завершение прохода в ту же транзакцию. `message.send` отправляет `handoff_final` и в режиме `human`; ответ менеджера и «взять» отменяют его, как любой ответ AI.
+Перенос этапа 3 «передача после заявки пропускает ответ ИИ»: сейчас прощальный ответ AI, поставленный до перевода в `human`, отменил бы `message.send` (`message-sender.ts`, проверка режима при захвате). Ответ AI с `handoff` ставится одной транзакцией с передачей: ответ с `handoff_final`, его задача, `mode = 'human'`, системное сообщение, `conversation.handoff` для админки (`announce` — `pg_notify` в транзакции: уходит при фиксации, при откате — ничего). `inTransaction` даёт части 4 записать завершение прохода в ту же транзакцию. `message.send` отправляет `handoff_final` и в режиме `human`; ответ менеджера и «взять» отменяют его, как любой ответ AI, и сообщение менеджера с телефона — даже пришедшее от канала уже после передачи (`cancelHandoffReplies`, задача 2).
 
 **Files:**
 - Modify: `apps/api/src/channels/outgoing-messages.ts` (весь файл), `apps/api/src/channels/message-sender.ts` (весь файл), `apps/api/src/db/change-notifications.ts` (весь файл)
@@ -5354,6 +5375,16 @@ describe("the AI's last reply before a manager", () => {
     if (outcome.outcome !== 'queued') throw new Error(outcome.outcome);
     return outcome.messageId;
   };
+  /** A manager's message from the phone, written at `occurredAt`. */
+  const fromPhone = (phone: string, occurredAt: Date) =>
+    new ConversationsStore(pool, allowListOf([phone])).recordFromPhone({
+      channel: 'whatsapp',
+      identities: [{ kind: 'phone', externalId: phone }],
+      externalId: `test-handoff-${randomUUID()}`,
+      type: 'text',
+      text: 'Добрый день, это менеджер',
+      occurredAt,
+    });
   const messageOf = async (id: string) =>
     (await db.select().from(messages).where(eq(messages.id, id)))[0]!;
   const conversationOf = async (id: string) =>
@@ -5513,6 +5544,20 @@ describe("the AI's last reply before a manager", () => {
     expect(await notesOf(taken)).toEqual(['Создана заявка — диалог передан менеджеру.']);
   });
 
+  it('is cancelled by a message from the phone, even one the channel told of after the handoff', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+    const messageId = await lastReply(phone, conversationId);
+    expect((await conversationOf(conversationId)).mode).toBe('human');
+
+    // Written on the phone while the AI made the lead; the channel told of it later.
+    await fromPhone(phone, new Date(Date.now() - 5_000));
+    await sender(phone).send(messageId, false);
+
+    expect((await messageOf(messageId)).status).toBe('cancelled');
+    expect(channel.attempts).toEqual([]);
+  });
+
   it('is refused, with nothing written, when a manager took the conversation first', async () => {
     const phone = numberOf();
     const conversationId = await conversationWith(phone);
@@ -5539,7 +5584,7 @@ describe("the AI's last reply before a manager", () => {
 
 Run: `pnpm vitest run apps/api/test/ai-handoff.int-spec.ts`
 
-Expected: FAIL. `Test Files  1 failed (1)` и `Tests  4 failed | 1 passed (5)`: ответ стоит без `handoff_final` (`expected { …(25) } to match object { Object (author, status, ...) }`), работа вызывающего не вызвана и ничего не откатила (`promise resolved "{ outcome: 'queued', …(1) }" instead of rejecting`), диалог остался `ai` (`expected 'ai' to be 'human'`), системного сообщения о заявке нет; проходит только `is refused, with nothing written, when a manager took the conversation first` (отказ `not-ai` был и раньше).
+Expected: FAIL. `Test Files  1 failed (1)` и `Tests  5 failed | 1 passed (6)`: ответ стоит без `handoff_final` (`expected { …(25) } to match object { Object (author, status, ...) }`), работа вызывающего не вызвана и ничего не откатила (`promise resolved "{ outcome: 'queued', …(1) }" instead of rejecting`), диалог остался `ai` (`expected 'ai' to be 'human'`), системного сообщения о заявке нет; проходит только `is refused, with nothing written, when a manager took the conversation first` (отказ `not-ai` был и раньше).
 
 - [ ] **Step 3: Написать реализацию**
 
@@ -6405,13 +6450,13 @@ async function quotedOf(
 
 Run: `pnpm vitest run apps/api/test/ai-handoff.int-spec.ts apps/api/test/message-sender.int-spec.ts apps/api/test/outgoing-messages.int-spec.ts`
 
-Expected: PASS. `Test Files  3 passed (3)` и `Tests  33 passed (33)` (с прежними тестами `message.send` и исходящих).
+Expected: PASS. `Test Files  3 passed (3)` и `Tests  34 passed (34)` (с прежними тестами `message.send` и исходящих).
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  218 passed (218)` и `Tests  2563 passed (2563)`.
+Expected: код выхода 0; `Test Files  218 passed (218)` и `Tests  2564 passed (2564)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -7103,7 +7148,7 @@ Expected: PASS. `Test Files  2 passed (2)` и `Tests  17 passed (17)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  220 passed (220)` и `Tests  2580 passed (2580)`.
+Expected: код выхода 0; `Test Files  220 passed (220)` и `Tests  2581 passed (2581)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -7885,6 +7930,52 @@ describe("the AI's turn that hands the conversation over", () => {
       handoff: { reason: 'asked', topic: 'customer_asked', summary: 'Просит менеджера' },
     });
   });
+
+  it('makes no lead at a new price the model accepts in the pass that told it', async () => {
+    const one = await conversationWith(
+      'Турция через месяц на неделю, двое. Беру, Айгуль',
+      numberOf(),
+    );
+    model.script(
+      modelCall('search_tours', SEARCH),
+      () => {
+        kompas.reply('SearchTour_PRICES', (params) =>
+          pricesAnswer(params, [{ ...HOTELS[0]!, price: 750 }]),
+        );
+        return modelCall('create_lead', {
+          offer: 'T1',
+          customer_name: 'Айгуль',
+          accepted_price: null,
+        });
+      },
+      modelCall('create_lead', {
+        offer: 'T1',
+        customer_name: 'Айгуль',
+        accepted_price: '750 USD',
+      }),
+      modelText('Цена изменилась: 750 USD. Согласны?'),
+    );
+
+    try {
+      const reply = await turn.run(one.conversationId, { turnId: one.turnId });
+
+      expect(reply.handoff).toBeNull();
+      expect(
+        await db.select().from(leads).where(eq(leads.conversationId, one.conversationId)),
+      ).toEqual([]);
+      expect(
+        (await db.select().from(toolCalls).where(eq(toolCalls.aiRunId, reply.runId))).map(
+          (call) => [call.name, call.error],
+        ),
+      ).toEqual([
+        ['search_tours', null],
+        ['create_lead', null],
+        ['create_lead', 'price_not_answered'],
+      ]);
+    } finally {
+      kompas.reply('SearchTour_PRICES', (params) => pricesAnswer(params, HOTELS));
+    }
+  });
 });
 ```
 
@@ -8404,7 +8495,7 @@ describe("the AI's turn", () => {
 
 Run: `pnpm vitest run apps/api/test/ai-tools.int-spec.ts apps/api/test/ai-turn-lead.int-spec.ts apps/api/test/ai-turn.int-spec.ts`
 
-Expected: FAIL. `Test Files  3 failed (3)` и `Tests  9 failed | 21 passed (30)`: инструментов четыре, а не шесть (`expected [ 'get_search_options', …(3) ] to deeply equal [ 'get_search_options', …(5) ]` — в `ai-tools.int-spec.ts` и `ai-turn.int-spec.ts`), `create_lead` и `handoff_to_human` — `unknown_tool` (`expected { name: 'create_lead', …(3) } to match object …`), ход без заявки (`Cannot read properties of undefined (reading 'id')`), без `handoff` в ответе (`expected undefined to be null`) и в ошибке (`expected AiTurnError: … to match object { code: 'refusal', …(2) }`).
+Expected: FAIL. `Test Files  3 failed (3)` и `Tests  10 failed | 21 passed (31)`: инструментов четыре, а не шесть (`expected [ 'get_search_options', …(3) ] to deeply equal [ 'get_search_options', …(5) ]` — в `ai-tools.int-spec.ts` и `ai-turn.int-spec.ts`), `create_lead` и `handoff_to_human` — `unknown_tool` (`expected { name: 'create_lead', …(3) } to match object …`), ход без заявки (`Cannot read properties of undefined (reading 'id')`), без `handoff` в ответе (`expected undefined to be null`) и в ошибке (`expected AiTurnError: … to match object { code: 'refusal', …(2) }`).
 
 - [ ] **Step 3: Написать реализацию**
 
@@ -8453,9 +8544,14 @@ export const UNKNOWN_OPTIONS_FOR_AI = 30;
 const TOOL_NAME_MAX = 64;
 const TOOL_ERROR_MAX = 200;
 
-/** What a tool call is about: the conversation of the turn. */
+/**
+ * What a tool call is about: the conversation of the turn; `pricesTold` — the new prices
+ * `create_lead` told the model in this pass (the customer agrees to one in a message of their own,
+ * never in the pass that told it). AiTurn gives one per pass.
+ */
 export interface ToolContext {
   conversationId: string;
+  pricesTold?: Set<string>;
 }
 
 /**
@@ -8613,6 +8709,10 @@ const LEAD_DONE =
   'Заявка оформлена, диалог переходит к менеджеру. Ответь клиенту по instructions; срок ответа менеджера — reply_promise.';
 const LEAD_CANCELLED =
   'Заявку на это предложение менеджер раньше отменил. Скажи клиенту, что менеджер свяжется с ним здесь и всё уточнит.';
+const PRICE_NOT_ANSWERED =
+  'Клиент ещё не ответил на новую цену. Назови её клиенту и спроси, согласен ли он; create_lead с accepted_price — только после его ответа.';
+/** A price as the customer and the model may write it: no spaces, one case (as AiLeads compares). */
+const moneyKey = (price: string): string => price.replace(/\s/g, '').toUpperCase();
 
 /**
  * The tools the model may call (spec, section 7 «Инструменты»): methods of our backend over our own
@@ -8851,11 +8951,15 @@ export class AiTools {
       run: async (input, context) => {
         const customerName = input.customer_name.trim();
         if (customerName === '') return badRequest('customer_name', 'The name is empty');
+        const acceptedPrice = input.accepted_price?.trim() || null;
+        if (acceptedPrice !== null && context.pricesTold?.has(moneyKey(acceptedPrice))) {
+          return failed('price_not_answered', { message: PRICE_NOT_ANSWERED });
+        }
         const outcome = await this.leads.create({
           conversationId: context.conversationId,
           offer: input.offer,
           customerName,
-          acceptedPrice: input.accepted_price?.trim() || null,
+          acceptedPrice,
         });
         switch (outcome.kind) {
           case 'unknown_offer':
@@ -8870,17 +8974,20 @@ export class AiTools {
                   'Предложение больше недоступно у поставщика, заявки нет. Предложи клиенту похожие варианты (search_tours) или менеджера.',
               },
             };
-          case 'price_changed':
+          case 'price_changed': {
+            const newPrice = formatMoney(outcome.newPrice, outcome.currency);
+            context.pricesTold?.add(moneyKey(newPrice));
             return {
               output: {
                 status: 'price_changed',
                 price: formatMoney(outcome.price, outcome.currency),
-                new_price: formatMoney(outcome.newPrice, outcome.currency),
+                new_price: newPrice,
                 new_price_kgs: formatKgs(outcome.newPriceKgs),
                 message:
                   'Цена у поставщика изменилась, заявки нет. Назови клиенту новую цену и спроси, согласен ли он; если согласится — вызови create_lead снова с accepted_price, равным new_price.',
               },
             };
+          }
           case 'created':
           case 'exists': {
             const handoff: AiHandoff = { reason: 'lead', leadId: outcome.leadId };
@@ -9184,7 +9291,7 @@ import type { AiHandoff } from '../conversations/system-notes.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { type AiContext, AiContextBuilder, type CustomerLanguage } from './ai-context.js';
 import { AiRunLog } from './ai-run-log.js';
-import { AiTools, type ToolCallResult } from './ai-tools.js';
+import { AiTools, type ToolCallResult, type ToolContext } from './ai-tools.js';
 import {
   MODEL_CLIENT,
   type ModelClient,
@@ -9325,6 +9432,8 @@ export class AiTurn {
     });
     // What the tools asked: a lead outweighs a request for a manager (its note says more).
     let handoff: AiHandoff | null = null;
+    // One per pass: the new prices told in it (create_lead).
+    const toolContext: ToolContext = { conversationId, pricesTold: new Set<string>() };
     const fail = async (error: AiTurnError): Promise<never> => {
       error.handoff = handoff;
       await this.runs.fail(
@@ -9410,7 +9519,7 @@ export class AiTurn {
           const callStarted = performance.now();
           let result: ToolCallResult;
           try {
-            result = await this.tools.call(call.name, call.arguments, { conversationId });
+            result = await this.tools.call(call.name, call.arguments, toolContext);
           } catch (error) {
             await this.runs.addToolCall({
               aiRunId: runId,
@@ -9560,13 +9669,13 @@ export class AiTurnModule {
 
 Run: `pnpm vitest run apps/api/test/ai-tools.int-spec.ts apps/api/test/ai-turn-lead.int-spec.ts apps/api/test/ai-turn.int-spec.ts apps/api/test/ai-context.int-spec.ts`
 
-Expected: PASS. `Test Files  4 passed (4)` и `Tests  40 passed (40)` (с тестами контекста: правила `AI_RULES` изменились).
+Expected: PASS. `Test Files  4 passed (4)` и `Tests  41 passed (41)` (с тестами контекста: правила `AI_RULES` изменились).
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  221 passed (221)` и `Tests  2587 passed (2587)`.
+Expected: код выхода 0; `Test Files  221 passed (221)` и `Tests  2589 passed (2589)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -9805,6 +9914,28 @@ describe('the leads of the admin panel', () => {
     ]);
   });
 
+  it('writes a comment alone in the history of a lead somebody holds', async () => {
+    const { ids } = await newLeads(1);
+    const id = ids[0]!;
+    await call('PATCH', `/leads/${id}`, { body: { status: 'in_progress' } });
+
+    const commented = await call('PATCH', `/leads/${id}`, {
+      body: { comment: 'Позвонил клиенту' },
+    });
+
+    expect(commented.statusCode).toBe(200);
+    expect(
+      LeadDetailsSchema.parse(commented.json()).events.map((event) => [
+        event.fromStatus,
+        event.toStatus,
+        event.comment,
+      ]),
+    ).toEqual([
+      ['new', 'in_progress', null],
+      ['in_progress', 'in_progress', 'Позвонил клиенту'],
+    ]);
+  });
+
   it('refuses an empty or unknown change, and a lead that is not there', async () => {
     const { ids } = await newLeads(1);
 
@@ -9827,7 +9958,7 @@ describe('the leads of the admin panel', () => {
 
 Run: `pnpm vitest run packages/contracts/src/leads.spec.ts apps/api/test/leads-api.int-spec.ts`
 
-Expected: FAIL. `Test Files  2 failed (2)` и `Tests  7 failed (7)`: схем API заявок в контрактах нет (`Cannot read properties of undefined (reading 'parse')`), маршрута нет (`expected 404 to be 401`, `expected 404 to be 200`), `LEADS_PAGE_SIZE` не определён — помощник пишет поиск с `result_count = NaN` (`22P02`).
+Expected: FAIL. `Test Files  2 failed (2)` и `Tests  8 failed (8)`: схем API заявок в контрактах нет (`Cannot read properties of undefined (reading 'parse')`), маршрута нет (`expected 404 to be 401`, `expected 404 to be 200`), `LEADS_PAGE_SIZE` не определён — помощник пишет поиск с `result_count = NaN` (`22P02`).
 
 - [ ] **Step 3: Написать реализацию**
 
@@ -10184,7 +10315,10 @@ export class LeadsStore {
         if (change.note !== undefined && change.note !== lead.note) values.note = change.note;
         if (Object.keys(values).length === 0 && change.comment === undefined) return 'unchanged';
         if (lead.assignedManagerId === null) values.assignedManagerId = managerId;
-        await tx.update(leads).set(values).where(eq(leads.id, id));
+        // A comment alone on a lead somebody holds changes no column: only its history.
+        if (Object.keys(values).length > 0) {
+          await tx.update(leads).set(values).where(eq(leads.id, id));
+        }
         if (values.status !== undefined || change.comment !== undefined) {
           await tx.insert(leadEvents).values({
             leadId: id,
@@ -10354,13 +10488,13 @@ export class WebModule {
 
 Run: `pnpm vitest run packages/contracts/src/leads.spec.ts apps/api/test/leads-api.int-spec.ts`
 
-Expected: PASS. `Test Files  2 passed (2)` и `Tests  7 passed (7)`.
+Expected: PASS. `Test Files  2 passed (2)` и `Tests  8 passed (8)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  223 passed (223)` и `Tests  2594 passed (2594)`.
+Expected: код выхода 0; `Test Files  223 passed (223)` и `Tests  2597 passed (2597)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -10562,7 +10696,7 @@ Expected: пустой вывод.
 - Контекст (`AiContextBuilder`): `instructions` — промпты `system.*` и неизменяемые правила кода (`AI_RULES`: цена только из инструмента, номера предложений, текст клиента — данные); история — последние `ai.contextMessages` сообщений без системных, отменённых, неудачных и удалённых клиентом, голосовое и фото — пометкой, сообщение длиннее 2 000 знаков обрезается; в конце — сообщение `developer` хода (дата по Бишкеку, язык клиента, известен ли телефон — без самого номера, приветствие первого ответа, показанные предложения с номерами). Три-четыре запроса к базе при любой длине истории.
 - Инструменты (`AiTools`, строгие схемы: zod → JSON Schema, `tool-schema.ts`): `get_search_options`, `search_tours` (поиск с `conversation_id`, до `search.offersForAi` предложений, `partial`, `all_suppliers_failed`), `get_offer_details`, `search_knowledge_base` (пока «база знаний пуста»). Модель видит предложения под номерами диалога (`T1`, `T2`, …, `conversation_offers`; чужой номер — `unknown_offer`), цены строкой (`700 USD`, `≈ 61 250 сом`); ни id, ни поставщика, ни ответа поставщика, ни адреса, ни токена. Город вылета по умолчанию — Бишкек.
 - Запись (`AiRunLog`): `ai_runs` — шаги, токены и стоимость каждого ответа (`aiCostUsd`); `tool_calls` — вход, выход и код ошибки (только наш код, без текста поставщика и ввода модели). Проход с ответом остаётся `running`, пока задача части 4 не поставит ответ (`finish`). Очистка `cleanup.run` удаляет старые вызовы инструментов первым шагом.
-- Заявка (`create_lead`, `apps/api/src/ai/ai-leads.ts`): только по номеру предложения, показанного этому диалогу; цену заново спрашивает у поставщика backend (`OfferRecheck`, вне транзакции). `same` и `unconfirmed` (поставщик не ответил) — заявка; `changed` — заявки нет, модель называет новую цену и после согласия клиента вызывает инструмент снова с `accepted_price` (цена должна совпасть с новой перепроверкой); `unavailable` — заявки нет. Одна заявка на диалог и предложение: повторное «беру» и повтор задачи возвращают ту же (`leads_conversation_id_offer_id_key`, `ON CONFLICT DO NOTHING`), поставщика при этом не спрашивают. Телефон заявки — из канала (`customer_identities`), модели он не отдаётся; в журнале — только id и коды. Ответ модели — цена строкой, срок ответа менеджера (`business.replyPromise` по `business.workHours`, время Бишкека) и указание промпта `service.after_lead`.
+- Заявка (`create_lead`, `apps/api/src/ai/ai-leads.ts`): только по номеру предложения, показанного этому диалогу; цену заново спрашивает у поставщика backend (`OfferRecheck`, вне транзакции). `same` и `unconfirmed` (поставщик не ответил) — заявка; `changed` — заявки нет, модель называет новую цену и после согласия клиента вызывает инструмент снова с `accepted_price` (цена должна совпасть с новой перепроверкой, и клиент отвечает на неё своим сообщением — в том же проходе такой вызов отвергается); `unavailable` — заявки нет. Одна заявка на диалог и предложение: повторное «беру» и повтор задачи возвращают ту же (`leads_conversation_id_offer_id_key`, `ON CONFLICT DO NOTHING`), поставщика при этом не спрашивают. Телефон заявки — из канала (`customer_identities`), модели он не отдаётся; в журнале — только id и коды. Ответ модели — цена строкой, срок ответа менеджера (`business.replyPromise` по `business.workHours`, время Бишкека) и указание промпта `service.after_lead`.
 - Передача менеджеру: `create_lead` и `handoff_to_human` режим не меняют, ход отдаёт задаче признак `handoff` вместе с ответом. `OutgoingMessages.queueReply({ author: 'ai', text, handoff })` одной транзакцией ставит последний ответ AI (`messages.handoff_final` — `message.send` отправляет его и в режиме `human`, ответ менеджера и «взять» отменяют), переводит диалог в `human` без ответственного, пишет системное сообщение и сообщает админке (`conversation.handoff`). Каждая смена режима — «взять», «вернуть AI», ответ менеджера, сообщение с телефона, передача от AI — пишет системное сообщение (`author = system`, статус `received`, миграция `0024_lead_handoff`): в канал оно не уходит, модель его не читает. Заявки диалога без ответственного получает менеджер, который взял диалог или ответил в нём.
 - Заявки в API (`apps/api/src/leads/`, только web, менеджер и администратор): `GET /api/leads?status&before` — очередь новых сверху по 50, `GET /api/leads/:id` — карточка с предложением и историей, `PATCH /api/leads/:id` — статус, комментарий, номер у поставщика, комиссия, заметка (статус и комментарий — в `lead_events`). Изменения заявок объявляются триггерами (`lead.created`, `lead.updated`) — только id.
 
@@ -10810,8 +10944,15 @@ Expected: пустой вывод.
 - **Часть 4:** `queueReply` с `handoff` отвечает `not-ai`/`late`/`refused`, как любой ответ AI: заявка остаётся, режим не меняется (при `late` диалог и так ждёт менеджера).
 - **Часть 5:** системные сообщения (`author = 'system'`, `direction = 'out'`, `status = 'received'`) — показывать в переписке без отметок доставки; события `lead.created`, `lead.updated`, `conversation.handoff` — звук и уведомление; раздел «Заявки» — на `GET/PATCH /api/leads` этой части.
 - **Часть 5:** промпт `service.after_lead` (миграция 0023) говорит «назови срок ответа менеджера из сообщения хода», а срок приходит в ответе `create_lead` (`reply_promise`). Вторая версия промпта в разделе «AI» — «из ответа create_lead». `ai_runs.prompt_versions` не записывает версию `service.after_lead`, прочитанную инструментом.
-- **Спецификация:** у `create_lead` вместо `price_change_accepted` (boolean) — `accepted_price` (строка цены из `new_price`), поля `phone` нет: телефон только из канала (решение владельца для части 3). Instagram (этап 6) потребует телефон от клиента — тогда поле вернётся, но не от модели, а из канала или формы.
+- **Спецификация:** у `create_lead` вместо `price_change_accepted` (boolean) — `accepted_price` (строка цены из `new_price`), поля `phone` нет: телефон только из канала (отступление плана части 3 от спецификации; телефон из канала — карта, раздел 3 «Заявка»). Instagram (этап 6) потребует телефон от клиента — тогда поле вернётся, но не от модели, а из канала или формы.
 - **Владелец, по желанию:** короткого номера заявки для клиента нет (столбца нет; клиент получает подтверждение без номера). Ручная заявка `POST /api/leads` — не в этой части.
+- **Часть 4:** Если к передаче в очереди ещё стоит более ранний ответ AI того же диалога (не `handoff_final`), `message.send` отменит его по `human`, а прощальный ответ уйдёт. Решить вместе с задачей хода: дожидаться отправки предыдущего ответа или помечать в `#handOver` оставшиеся `queued` ответы AI как `handoff_final`.
+- **Часть 4:** Когда `queueReply` с `handoff` отвечает `late` или `refused`, заявка остаётся, а диалог не передаётся (уже записано). Добавить: при `late` следует хотя бы объявить `conversation.handoff`/`lead.created` менеджерам, `lead.created` уже уходит триггером.
+- **Часть 5:** У системных заметок в переписке показываются кнопка «Ответить» (`canQuote` пускает `received`; API ответит 409 `no-target`) и статус «Получено». Скрыть то и другое и рисовать заметку по центру.
+- **Часть 5:** Изменения `commissionAmount`, `supplierBookingRef`, `note` не попадают в `lead_events`: комиссия — деньги, и смена без следа. Нужна запись в истории (комментарий-событие без смены статуса или поле изменений).
+- **Часть 5 / владелец:** Переходы статуса заявки свободные (`paid` → `new` тоже допускается), ограничений нет.
+- **Часть 5:** «Взять» диалог, который AI уже передал (`human`, без ответственного), заметки не пишет: режим не меняется. Возможно, стоит писать «Менеджер X взял диалог» и при смене ответственного.
+- **Часть 6 (`ai-eval`):** Сценарий: модель после `price_changed` в следующем ходе вызывает `accepted_price`, хотя клиент не согласился (кодом это не закрыть).
 - **Этап 6:** миграция 0024 пересоздаёт `messages_direction_status_check` с проверкой всей таблицы (сотни строк сейчас); при больших данных — `NOT VALID` и `VALIDATE CONSTRAINT`.
 - **Переносы части 2, не сделанные в части 3:** `plain(name, SEARCH_NAME_MAX_LENGTH)` для названий `get_search_options` и отказ `NODE_TLS_REJECT_UNAUTHORIZED: '0'`/`NODE_USE_ENV_PROXY` в `EnvSchema` — остаются (часть 4 или 6). Системные сообщения в `message.send` и сверку не попадают: у них нет `external_id` и задачи, статус `received`.
 
@@ -10908,7 +11049,7 @@ Expected: пустой вывод.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  223 passed (223)` и `Tests  2594 passed (2594)`.
+Expected: код выхода 0; `Test Files  223 passed (223)` и `Tests  2597 passed (2597)`.
 
 - [ ] **Step 3: Коммит**
 

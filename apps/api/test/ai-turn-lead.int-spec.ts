@@ -207,4 +207,50 @@ describe("the AI's turn that hands the conversation over", () => {
       handoff: { reason: 'asked', topic: 'customer_asked', summary: 'Просит менеджера' },
     });
   });
+
+  it('makes no lead at a new price the model accepts in the pass that told it', async () => {
+    const one = await conversationWith(
+      'Турция через месяц на неделю, двое. Беру, Айгуль',
+      numberOf(),
+    );
+    model.script(
+      modelCall('search_tours', SEARCH),
+      () => {
+        kompas.reply('SearchTour_PRICES', (params) =>
+          pricesAnswer(params, [{ ...HOTELS[0]!, price: 750 }]),
+        );
+        return modelCall('create_lead', {
+          offer: 'T1',
+          customer_name: 'Айгуль',
+          accepted_price: null,
+        });
+      },
+      modelCall('create_lead', {
+        offer: 'T1',
+        customer_name: 'Айгуль',
+        accepted_price: '750 USD',
+      }),
+      modelText('Цена изменилась: 750 USD. Согласны?'),
+    );
+
+    try {
+      const reply = await turn.run(one.conversationId, { turnId: one.turnId });
+
+      expect(reply.handoff).toBeNull();
+      expect(
+        await db.select().from(leads).where(eq(leads.conversationId, one.conversationId)),
+      ).toEqual([]);
+      expect(
+        (await db.select().from(toolCalls).where(eq(toolCalls.aiRunId, reply.runId))).map(
+          (call) => [call.name, call.error],
+        ),
+      ).toEqual([
+        ['search_tours', null],
+        ['create_lead', null],
+        ['create_lead', 'price_not_answered'],
+      ]);
+    } finally {
+      kompas.reply('SearchTour_PRICES', (params) => pricesAnswer(params, HOTELS));
+    }
+  });
 });
