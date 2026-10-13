@@ -144,8 +144,8 @@ export class MediaUnavailableError extends Error {
  * their own (test/support/test-channel.ts).
  *
  * An error of `interpret`, `newMessageId`, `prepare`, `presence`, `send` or `fetchMedia` holds no
- * number, chat, text or address of the channel: the pipeline passes on only ChannelEventShapeError, ChannelSendError and
- * MediaUnavailableError as they are (their texts are the gateway's own sentences) and wraps any
+ * number, chat, text or address of the channel: the pipeline passes on only ChannelEventShapeError,
+ * ChannelSendError and MediaUnavailableError as they are (their texts are the gateway's own sentences) and wraps any
  * other in ChannelCallError.
  */
 export interface ChannelGateway {

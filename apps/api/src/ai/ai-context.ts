@@ -132,10 +132,10 @@ export function bishkekDay(now: Date): string {
  * The history: the last `historyMessages` messages that were or will be seen — without the
  * system's notes, the replies cancelled or failed and the messages the customer deleted; their
  * current text (an edit counts); a voice message or a photo as a mark. A message the customer
- * edited after the AI answered it comes once more at the end, marked EDITED_MARK (stage 4, part 4). Four queries whatever its
- * length, three of them at once: the conversation with its customer, the history (by
- * `messages_conversation_id_occurred_at_idx`), the offers shown (by the conversation's numbers),
- * and the active prompts (cached).
+ * edited after the AI answered it comes once more at the end, marked EDITED_MARK (stage 4,
+ * part 4). Four queries whatever its length, three of them at once: the conversation with its
+ * customer, the history (by `messages_conversation_id_occurred_at_idx`), the offers shown (by the
+ * conversation's numbers), and the active prompts (cached).
  */
 @Injectable()
 export class AiContextBuilder {

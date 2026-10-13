@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ] `) syntax for tracking.
 
-**База — ветка части 3 `stage-4-part-3` на `b9ef46e`** (часть 3 на построчной проверке, в `main` её ещё нет). Рабочая ветка `stage-4-part-4` создана от `b9ef46e`; координатор переносит её на `main` после слияния части 3 (`git rebase`). План применён к ветке один раз, коммит на задачу (`PROCESS.md`, шаг 1); она и сливается.
+**База — `main` 3fccb3c (части 1–3 этапа 4).** План написан и один раз применён по ветке части 3 `b9ef46e`; после слияния части 3 рабочая ветка `stage-4-part-4` перенесена на `main` (`git rebase`), а блоки плана, которые заменяют файлы с исправлениями части 3 (fbedc5a, ccd397c: `conversations-store.ts`, `ai-turn.ts`, `ai-context.ts`, оба README), выровнены по ветке на проверке. План применён к ветке один раз, коммит на задачу (`PROCESS.md`, шаг 1); она и сливается.
 
 **Goal:** AI начинает отвечать сам. Новое сообщение клиента в диалоге `ai` ставит ход после тишины (8 с, серия сообщений — один ход, не дольше 40 с от первого); задача `ai.reply` берёт ход под арендой — один ход на диалог при любом числе задач и worker; пока ход идёт, клиент видит «прочитано» и «печатает…» (обновление раз в 20 с); ответ ставится в очередь вместе с концом хода одной транзакцией, только если клиент не написал за это время (иначе ход повторяется со всеми сообщениями, не больше двух раз подряд), а `message.send` «печатает» только остаток времени. Ход не начинается, когда отвечать не должен AI (режим, закрытый диалог, пометка для менеджера, AI выключен, контакт не в списке, старое сообщение, `preexisting`, ограничение WhatsApp для нового контакта, нет ключа, исчерпан дневной предел). Сбой хода — один повтор, второй — передача менеджеру с текстом `service.handoff`; 429 модели и остановка worker сбоем не считаются. Правка клиентом отвеченного сообщения начинает ход с пометкой; ответ AI, удержанный каналом слишком долго, отменяется для менеджера. Тесты ходят только к поддельной модели (`ScriptedModelClient`, подставной проход) и тестовому каналу; к OpenAI, WAHA и Kompas не обращается ни один шаг.
 
@@ -12,7 +12,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-05-travel-platform-design.md` — разделы 7 «Ход AI», «Правила», «Передача менеджеру»; 8 «Порядок на каждый ответ», правки, сверка; 10 (`ai.reply`: 1 повтор, затем передача); 11 (сбой OpenAI, перезапуск сервера во время хода, менеджер и AI одновременно). Карта этапа: `docs/superpowers/plans/2026-10-13-stage-4/README.md` — разделы 3 («Запуск хода», «Один ход на диалог», «Новое сообщение во время хода», «"Печатает"», «Сбои», «Остановка worker», «Когда ход не начинается», «Расход»), 4 (часть 4), 5 (переносы этапа 3 для части 4), 7, «Переносы из части 1–3». Порядок работы — `docs/superpowers/PROCESS.md`.
 
-**Откуда взят код плана.** Текст плана написан сразу с полным кодом по `b9ef46e`: файл, который план заменяет целиком, — это файл `b9ef46e` (или предыдущей задачи плана) с правками плана; код отдельно не собирался и не запускался до плана. Затем план применён **один раз** к рабочей ветке `stage-4-part-4` от `b9ef46e` задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, команды — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и SQL drizzle-kit ниже — из этого прогона. Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново (`apply-step.mjs` того же шага), числа ниже — после правок: (1) задача 4, `pnpm check` (Prettier): `waha-presence.spec.ts` — `rejects.toBeInstanceOf(WahaCallError)` одной строкой; (2) задача 5: пять тестов «конца хода» падали `not taken: {"kind":"skipped","reason":"not_listed"}` — список разрешённых держит не больше 20 номеров (`ALLOWED_NUMBERS_MAX`), а каждый тест файла добавлял свой номер; `afterEach` теперь очищает список (так же в `ai-replies.int-spec.ts` задачи 6, до её прогона); Prettier — `ai-turns.ts` (одно условие) и `ai-turns.int-spec.ts`; (3) задача 6, Prettier: `ai-replies.ts`, `ai-turn-stop.spec.ts`, `ai-replies.int-spec.ts` (пустая строка в конце); (4) задача 7, Prettier: `ai-context-edits.int-spec.ts`; (5) задача 8: `queuePollSeconds: 0.2` — pg-boss требует не меньше 0,5 с (`pollingIntervalSeconds must be at least every 500ms`), стало `0.5`; Prettier — одна цепочка. SQL `0025_ai_turn_trigger` drizzle-kit совпал с текстом плана до символа. Всё остальное прошло с первого применения. Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи. До части — `Tests  2594 passed (2594)` и `Test Files  223 passed (223)` (`b9ef46e`), последняя миграция `0024_lead_handoff`. Ни один шаг не обращается к OpenAI, поставщикам, WAHA или серверу.
+**Откуда взят код плана.** Текст плана написан сразу с полным кодом по `b9ef46e`: файл, который план заменяет целиком, — это файл `b9ef46e` (или предыдущей задачи плана) с правками плана; код отдельно не собирался и не запускался до плана. Затем план применён **один раз** к рабочей ветке `stage-4-part-4` от `b9ef46e` задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, команды — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и SQL drizzle-kit ниже — из этого прогона. Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново (`apply-step.mjs` того же шага), числа ниже — после правок: (1) задача 4, `pnpm check` (Prettier): `waha-presence.spec.ts` — `rejects.toBeInstanceOf(WahaCallError)` одной строкой; (2) задача 5: пять тестов «конца хода» падали `not taken: {"kind":"skipped","reason":"not_listed"}` — список разрешённых держит не больше 20 номеров (`ALLOWED_NUMBERS_MAX`), а каждый тест файла добавлял свой номер; `afterEach` теперь очищает список (так же в `ai-replies.int-spec.ts` задачи 6, до её прогона); Prettier — `ai-turns.ts` (одно условие) и `ai-turns.int-spec.ts`; (3) задача 6, Prettier: `ai-replies.ts`, `ai-turn-stop.spec.ts`, `ai-replies.int-spec.ts` (пустая строка в конце); (4) задача 7, Prettier: `ai-context-edits.int-spec.ts`; (5) задача 8: `queuePollSeconds: 0.2` — pg-boss требует не меньше 0,5 с (`pollingIntervalSeconds must be at least every 500ms`), стало `0.5`; Prettier — одна цепочка. SQL `0025_ai_turn_trigger` drizzle-kit совпал с текстом плана до символа. Всё остальное прошло с первого применения. Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи. До части — `Tests  2600 passed (2600)` и `Test Files  223 passed (223)` (`main` 3fccb3c), последняя миграция `0024_lead_handoff`. Ни один шаг не обращается к OpenAI, поставщикам, WAHA или серверу.
 
 **Решения части** (направление — карта этапа и задание координатора; подробности выбраны здесь):
 
@@ -39,19 +39,19 @@
 
 **Вопросы владельцу:** нет (решения 1–12 карты действуют; дневной предел $5, голосовые и фото — «пока читаю только текст» — промпт частей 1–2; `ai.enabled` выключен по умолчанию).
 
-**Сколько тестов проходит после каждой задачи.** До части — `Tests  2594 passed (2594)` и `Test Files  223 passed (223)`. Числа — из прогона плана:
+**Сколько тестов проходит после каждой задачи.** До части — `Tests  2600 passed (2600)` и `Test Files  223 passed (223)`. Числа — из прогона плана:
 
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
-| 1 | 2599 и 226 |
-| 2 | 2608 и 227 |
-| 3 | 2616 и 228 |
-| 4 | 2619 и 229 |
-| 5 | 2642 и 230 |
-| 6 | 2654 и 232 |
-| 7 | 2660 и 234 |
-| 8 | 2662 и 235 |
-| 9 | 2662 и 235 |
+| 1 | 2605 и 226 |
+| 2 | 2614 и 227 |
+| 3 | 2624 и 228 |
+| 4 | 2627 и 229 |
+| 5 | 2650 и 230 |
+| 6 | 2663 и 232 |
+| 7 | 2669 и 234 |
+| 8 | 2671 и 235 |
+| 9 | 2671 и 235 |
 
 **Часть готова, когда** задачи 1–9 закоммичены в рабочую ветку и `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний. Админка меняется только текстами пометок (`ru.ts`); `e2e-smoke.sh` по желанию проверяющего. Выкладка не меняется (новых переменных нет).
 
@@ -90,7 +90,7 @@
 
 - [ ] **Step 1: Убедиться, что основа — та, на которой написан план**
 
-Файлы, которые план заменяет целиком, должны быть такими, как в `b9ef46e`: иначе замена потеряет чужие правки.
+Файлы, которые план заменяет целиком, должны быть такими, как в `main` 3fccb3c (после слияния части 3): иначе замена потеряет чужие правки.
 
 Run:
 
@@ -102,7 +102,7 @@ while read -r hash file; do [ "$(git hash-object "$file")" = "$hash" ] || echo "
 fa9bcfff0eb14f87a79920f5243c9acac5fb403a apps/admin/src/i18n/ru.ts
 f4d45128ea9129e749ff037c546fdf41d4b2ba50 apps/api/src/queue/queues.ts
 a3c5c098f4cdb2a9d659c3a725080c9fa29898a7 apps/api/src/worker/job-runner.ts
-c43e3440761337b5952a6e4cce4e32df004a9702 apps/api/src/conversations/conversations-store.ts
+0409317ca91ced7974ff3ef3473ea8f473bf42d9 apps/api/src/conversations/conversations-store.ts
 91cc971e560dd7d0891ed7683d89d2429f70c6f6 apps/api/src/conversations/message-changes.ts
 1d3302fde58cd78707da5d9f85d842f7d1f0ef76 apps/api/src/conversations/conversations.module.ts
 fac19e7be8c5eb708b3a98c19b0f564750f1076d apps/api/src/channels/outgoing-messages.ts
@@ -112,13 +112,15 @@ b98636ab3e9e3e9b5a8f3cedb957dcabada17bf2 apps/api/src/worker/worker.module.ts
 580adefe2c502f33583a4e91a6e0ac355bc090e7 apps/api/src/channels/whatsapp/waha-gateway.ts
 13932df0e69483445c1654f38faf84da49bd57d8 apps/api/test/support/test-channel.ts
 f2e1302f31fa410af32b932430bdc2a8864b54f2 apps/api/test/worker-queue.int-spec.ts
-658f447ad2087d17e63b76757e26c08a0d9145d1 apps/api/src/ai/ai-turn.ts
+3ae612aafbf65741fdf8710fc8c06ac2fa964292 apps/api/src/ai/ai-turn.ts
 04e8387f39f5f72d6d5e138bdca68d63b0d9b62f apps/api/src/channels/channels-worker.module.ts
-b008ab4ccc24f76e7bc861289d1352f5f3a29269 apps/api/src/ai/ai-context.ts
+7679ac46fda34fb394eeead7b758a9d61d079094 apps/api/src/ai/ai-context.ts
 c30152be136c6da39e287be0071d12143123c0b7 apps/api/src/channels/channel-watch.ts
 c70fe9ed3914079d4455f00d0697618aec7e45f6 apps/api/src/channels/whatsapp/whatsapp-watchdog.ts
-54cbdcf82c5eafb1eca1185728a1b5e2b21da0a4 README.md
-17df639dc71d29d26fe2996f7e199261ad01fd0f docs/superpowers/plans/2026-10-13-stage-4/README.md
+56c6b9cd29a086fae6393ec18c78442ffdc0f811 README.md
+73dc061751c029f87307217c2d241f163c678b30 docs/superpowers/plans/2026-10-13-stage-4/README.md
+54b92a0d88d73be0fa50006c5da8832e12aee31e apps/api/src/conversations/conversation-modes.ts
+25f56a31f4ac9c560eb735c7f230c5d6aaa1ef1b apps/api/test/conversation-modes.int-spec.ts
 EOF
 ```
 
@@ -4002,7 +4004,7 @@ Expected: PASS. `Test Files  4 passed (4)` и `Tests  13 passed (13)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  226 passed (226)` и `Tests  2599 passed (2599)`.
+Expected: код выхода 0; `Test Files  226 passed (226)` и `Tests  2605 passed (2605)`.
 
 - [ ] **Step 8: Коммит**
 
@@ -4455,7 +4457,7 @@ import {
 } from '../db/schema.js';
 import { AiTurnSchedule, type TurnPace } from './ai-turn-schedule.js';
 import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
-import { cancelQueuedAiReplies, modeBefore } from './conversation-modes.js';
+import { cancelHandoffReplies, cancelQueuedAiReplies, modeBefore } from './conversation-modes.js';
 import { withoutCustomerData } from './data-error.js';
 import { addModeNote } from './system-notes.js';
 
@@ -4698,6 +4700,8 @@ export class ConversationsStore {
               .update(conversations)
               .set({ lastMessageAt: latest })
               .where(eq(conversations.id, conversation));
+            // The AI's last reply before a manager does not go after a manager's message.
+            await cancelHandoffReplies(tx, conversation);
           }
         }
         return {
@@ -5175,7 +5179,7 @@ Expected: PASS. `Test Files  1 passed (1)` и `Tests  9 passed (9)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  227 passed (227)` и `Tests  2608 passed (2608)`.
+Expected: код выхода 0; `Test Files  227 passed (227)` и `Tests  2614 passed (2614)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -5195,8 +5199,8 @@ Expected: пустой вывод.
 `OutgoingMessages.queueReply` для ответа AI проверяет ещё две вещи под блокировкой строки диалога: диалог закрыт — `closed` (перенос этапа 3, часть 2: «ИИ не отвечает в закрытом диалоге»); ответ отвечает не на последнее сообщение клиента (`answers`) — `superseded`: клиент написал, пока шёл ход, ответ не ставится, ход повторится со всеми сообщениями (спецификация, раздел 7). Сообщения клиента читаются так же, как их читает ход (`AiContextBuilder`): удалённые клиентом не считаются. Ничего не пишется ни в одном из отказов. `typingSince` — начало хода: задача `message.send` ответа несёт его (`MessageSendJob.typingSince`), и первое взятие ответа «печатает» только остаток времени «печати» (спецификация, раздел 8: «минимальное время "печати" … если ход занял меньше»). Остаток не больше секунды — ответ уходит сразу, без второго `sendSeen`/`startTyping` (клиент видел «печатает…» весь ход). Задача, отложенная темпом или порядком, остатка не несёт: после ожидания «печать» показывается целиком.
 
 **Files:**
-- Modify: `apps/api/src/channels/outgoing-messages.ts` (весь файл), `apps/api/src/channels/message-sender.ts` (весь файл), `apps/api/src/worker/worker.module.ts` (весь файл)
-- Test: `apps/api/test/ai-reply-queueing.int-spec.ts` (новый)
+- Modify: `apps/api/src/channels/outgoing-messages.ts` (весь файл), `apps/api/src/channels/message-sender.ts` (весь файл), `apps/api/src/worker/worker.module.ts` (весь файл), `apps/api/src/conversations/conversation-modes.ts` (весь файл)
+- Test: `apps/api/test/ai-reply-queueing.int-spec.ts` (новый), `apps/api/test/conversation-modes.int-spec.ts` (весь файл: ещё один тест)
 
 **Interfaces:**
 - Consumes: `MessageSendJob.typingSince` (задача 1).
@@ -5326,6 +5330,29 @@ describe('the queueing of an AI reply', () => {
     expect(await aiMessagesOf(conversationId)).toEqual([]);
   });
 
+  it("hands the AI's earlier replies not sent yet over with its last one: they go in human too", async () => {
+    const phone = numberOf();
+    const { conversationId } = await write(phone, 'Беру первый');
+    const earlier = queued(
+      await outgoing(phone).queueReply({ conversationId, author: 'ai', text: REPLY }),
+    );
+
+    const last = queued(
+      await outgoing(phone).queueReply({
+        conversationId,
+        author: 'ai',
+        text: REPLY,
+        handoff: { reason: 'asked', topic: 'customer_asked', summary: 'Вопрос о визе' },
+      }),
+    );
+
+    const rows = await db
+      .select({ id: messages.id, handoffFinal: messages.handoffFinal })
+      .from(messages)
+      .where(inArray(messages.id, [earlier, last]));
+    expect(rows.every((row) => row.handoffFinal)).toBe(true);
+  });
+
   it("queues an AI reply to the customer's latest message", async () => {
     const phone = numberOf();
     const { conversationId, messageId } = await write(phone, 'Нужен тур в Анталью');
@@ -5446,11 +5473,318 @@ describe('the queueing of an AI reply', () => {
 });
 ```
 
+Замените содержимое `apps/api/test/conversation-modes.int-spec.ts` целиком (прежний файл плюс один тест — «Закрыть» отменяет ответы AI в очереди, прощальный тоже):
+
+```ts
+import { asc, eq, inArray } from 'drizzle-orm';
+import type pg from 'pg';
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
+import { loadConfig } from '../src/config/config.js';
+import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ConversationModes } from '../src/conversations/conversation-modes.js';
+import {
+  ConversationsStore,
+  type InboundOutcome,
+  type PhoneMessage,
+} from '../src/conversations/conversations-store.js';
+import { createDb, createPool, type Db } from '../src/db/client.js';
+import {
+  conversations,
+  customers,
+  managers,
+  type MessageAuthor,
+  type MessageStatus,
+  messages,
+} from '../src/db/schema.js';
+import { SettingsService } from '../src/settings/settings.service.js';
+
+/** A number of this run: tests of other files never list it. */
+const numberOf = () => `9967${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+const NIL = '00000000-0000-7000-8000-000000000000';
+
+describe('who answers a conversation', () => {
+  let pool: pg.Pool;
+  let db: Db;
+  let modes: ConversationModes;
+  const created = new Set<string>();
+  const managerIds: string[] = [];
+
+  const storeListing = (numbers: string[]) =>
+    new ConversationsStore(
+      pool,
+      new ContactAllowList(
+        new SettingsService(
+          { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]) },
+          { warn: () => undefined },
+        ),
+      ),
+    );
+  const stored = (outcome: InboundOutcome) => {
+    if (outcome.outcome === 'refused') throw new Error('the message was refused');
+    created.add(outcome.customerId);
+    return outcome;
+  };
+  const conversationOf = async (id: string) =>
+    (await db.select().from(conversations).where(eq(conversations.id, id)))[0]!;
+  const newManager = async () => {
+    const [row] = await db
+      .insert(managers)
+      .values({
+        email: `modes-${crypto.randomUUID()}@example.com`,
+        name: 'Aiperi',
+        passwordHash: 'scrypt$placeholder',
+        role: 'manager',
+      })
+      .returning({ id: managers.id });
+    managerIds.push(row!.id);
+    return row!.id;
+  };
+  /** A conversation of a new contact, with one message of the customer; returns its id. */
+  const newConversation = async (phone = numberOf()) => {
+    const outcome = stored(
+      await storeListing([phone]).recordInbound({
+        channel: 'whatsapp',
+        identities: [{ kind: 'phone', externalId: phone }],
+        externalId: `test-modes-${crypto.randomUUID()}`,
+        type: 'text',
+        text: 'Есть туры на 7 ночей?',
+        occurredAt: new Date('2026-10-09T08:00:00Z'),
+      }),
+    );
+    return outcome.conversationId;
+  };
+  /** An outgoing message of the conversation. */
+  const reply = async (conversationId: string, author: MessageAuthor, status: MessageStatus) => {
+    const [row] = await db
+      .insert(messages)
+      .values({
+        conversationId,
+        channel: 'whatsapp',
+        direction: 'out',
+        author,
+        type: 'text',
+        text: 'Ответ',
+        status,
+        occurredAt: new Date('2026-10-09T08:00:30Z'),
+      })
+      .returning({ id: messages.id });
+    return row!.id;
+  };
+  const statusOf = async (id: string) =>
+    (await db.select({ status: messages.status }).from(messages).where(eq(messages.id, id)))[0]!
+      .status;
+
+  beforeAll(() => {
+    pool = createPool(
+      loadConfig({ DATABASE_URL: inject('databaseUrl') }),
+      'amin-test',
+      () => undefined,
+    );
+    db = createDb(pool);
+    modes = new ConversationModes(pool);
+  });
+
+  afterEach(async () => {
+    if (created.size > 0) {
+      await db.delete(conversations).where(inArray(conversations.customerId, [...created]));
+      await db.delete(customers).where(inArray(customers.id, [...created]));
+      created.clear();
+    }
+    if (managerIds.length > 0) {
+      await db.delete(managers).where(inArray(managers.id, managerIds));
+      managerIds.length = 0;
+    }
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  describe('a manager taking it over', () => {
+    it("hands it to the manager and cancels the AI's replies not sent yet, only those", async () => {
+      const conversationId = await newConversation();
+      const manager = await newManager();
+      const queuedAi = await reply(conversationId, 'ai', 'queued');
+      const sentAi = await reply(conversationId, 'ai', 'sent');
+      const queuedManager = await reply(conversationId, 'manager', 'queued');
+
+      expect(await modes.takeOver(conversationId, manager)).toEqual({
+        outcome: 'changed',
+        cancelled: 1,
+      });
+
+      expect(await conversationOf(conversationId)).toMatchObject({
+        mode: 'human',
+        assignedManagerId: manager,
+      });
+      expect(await statusOf(queuedAi)).toBe('cancelled');
+      expect(await statusOf(sentAi)).toBe('sent');
+      expect(await statusOf(queuedManager)).toBe('queued');
+    });
+
+    it('changes nothing the second time, and hands it on when another manager takes it', async () => {
+      const conversationId = await newConversation();
+      const first = await newManager();
+      const second = await newManager();
+      await modes.takeOver(conversationId, first);
+
+      expect(await modes.takeOver(conversationId, first)).toEqual({
+        outcome: 'unchanged',
+        cancelled: 0,
+      });
+      expect(await modes.takeOver(conversationId, second)).toEqual({
+        outcome: 'changed',
+        cancelled: 0,
+      });
+      expect((await conversationOf(conversationId)).assignedManagerId).toBe(second);
+    });
+
+    it('applies two managers taking it at once one after the other', async () => {
+      const conversationId = await newConversation();
+      const [first, second] = [await newManager(), await newManager()];
+
+      const results = await Promise.all([
+        modes.takeOver(conversationId, first),
+        modes.takeOver(conversationId, second),
+      ]);
+
+      expect(results.map((result) => result.outcome)).toEqual(['changed', 'changed']);
+      expect([first, second]).toContain((await conversationOf(conversationId)).assignedManagerId);
+    });
+  });
+
+  it('returns it to the AI, with nobody assigned', async () => {
+    const conversationId = await newConversation();
+    await modes.takeOver(conversationId, await newManager());
+
+    expect(await modes.returnToAi(conversationId)).toBe('changed');
+    expect(await modes.returnToAi(conversationId)).toBe('unchanged');
+    expect(await conversationOf(conversationId)).toMatchObject({
+      mode: 'ai',
+      assignedManagerId: null,
+    });
+  });
+
+  it('closes it as read, and marks it read', async () => {
+    const conversationId = await newConversation();
+
+    expect(await modes.markRead(conversationId)).toBe('changed');
+    expect((await conversationOf(conversationId)).unreadCount).toBe(0);
+    await db
+      .update(conversations)
+      .set({ unreadCount: 3 })
+      .where(eq(conversations.id, conversationId));
+    expect(await modes.close(conversationId)).toBe('changed');
+    expect(await modes.close(conversationId)).toBe('unchanged');
+    expect(await conversationOf(conversationId)).toMatchObject({
+      status: 'closed',
+      unreadCount: 0,
+    });
+  });
+
+  it("cancels the AI's replies not sent yet when it closes, its last before a manager too", async () => {
+    const conversationId = await newConversation();
+    const queuedAi = await reply(conversationId, 'ai', 'queued');
+    const finalAi = await reply(conversationId, 'ai', 'queued');
+    await db.update(messages).set({ handoffFinal: true }).where(eq(messages.id, finalAi));
+    const queuedManager = await reply(conversationId, 'manager', 'queued');
+
+    expect(await modes.close(conversationId)).toBe('changed');
+
+    expect(await statusOf(queuedAi)).toBe('cancelled');
+    expect(await statusOf(finalAi)).toBe('cancelled');
+    expect(await statusOf(queuedManager)).toBe('queued');
+  });
+
+  it('says when there is no such conversation', async () => {
+    expect(await modes.takeOver(NIL, NIL)).toEqual({ outcome: 'missing', cancelled: 0 });
+    expect(await modes.returnToAi(NIL)).toBe('missing');
+    expect(await modes.close(NIL)).toBe('missing');
+    expect(await modes.markRead(NIL)).toBe('missing');
+  });
+
+  describe('a message a manager wrote from the phone', () => {
+    const fromPhone = (phone: string, overrides: Partial<PhoneMessage> = {}): PhoneMessage => ({
+      channel: 'whatsapp',
+      identities: [{ kind: 'phone', externalId: phone }],
+      externalId: `test-modes-${crypto.randomUUID()}`,
+      type: 'text',
+      text: 'Добрый день, это менеджер',
+      occurredAt: new Date('2026-10-09T08:10:00Z'),
+      ...overrides,
+    });
+
+    it("is stored as sent by a manager, hands the conversation to the manager and cancels the AI's reply", async () => {
+      const phone = numberOf();
+      const conversationId = await newConversation(phone);
+      const queuedAi = await reply(conversationId, 'ai', 'queued');
+      const message = fromPhone(phone);
+
+      const outcome = stored(await storeListing([phone]).recordFromPhone(message));
+
+      expect(outcome).toMatchObject({ outcome: 'created', conversationId });
+      expect(
+        (await db.select().from(messages).where(eq(messages.id, outcome.messageId)))[0],
+      ).toMatchObject({
+        direction: 'out',
+        author: 'manager',
+        managerId: null,
+        status: 'sent',
+        text: message.text,
+      });
+      expect(await conversationOf(conversationId)).toMatchObject({
+        mode: 'human',
+        lastMessageAt: message.occurredAt,
+        lastCustomerMessageAt: new Date('2026-10-09T08:00:00Z'),
+        unreadCount: 1,
+      });
+      expect(await statusOf(queuedAi)).toBe('cancelled');
+    });
+
+    it("starts a manager's conversation when the phone writes first", async () => {
+      const phone = numberOf();
+
+      const outcome = stored(await storeListing([phone]).recordFromPhone(fromPhone(phone)));
+
+      expect(await conversationOf(outcome.conversationId)).toMatchObject({
+        mode: 'human',
+        preexisting: false,
+        unreadCount: 0,
+        lastCustomerMessageAt: null,
+      });
+    });
+
+    it('is stored once, and refused for a contact the allow-list does not have', async () => {
+      const phone = numberOf();
+      const store = storeListing([phone]);
+      const message = fromPhone(phone);
+
+      const first = stored(await store.recordFromPhone(message));
+      expect(await store.recordFromPhone(message)).toEqual({ ...first, outcome: 'duplicate' });
+      const stranger = numberOf();
+      expect(await storeListing([]).recordFromPhone(fromPhone(stranger))).toEqual({
+        outcome: 'refused',
+      });
+      expect(
+        await db.select({ id: customers.id }).from(customers).where(eq(customers.phone, stranger)),
+      ).toEqual([]);
+      expect(
+        await db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(eq(messages.conversationId, first.conversationId))
+          .orderBy(asc(messages.occurredAt)),
+      ).toHaveLength(1);
+    });
+  });
+});
+```
+
 - [ ] **Step 2: Убедиться, что тест падает**
 
-Run: `pnpm vitest run apps/api/test/ai-reply-queueing.int-spec.ts`
+Run: `pnpm vitest run apps/api/test/ai-reply-queueing.int-spec.ts apps/api/test/conversation-modes.int-spec.ts`
 
-Expected: FAIL. `Test Files  1 failed (1)`, `Tests  5 failed | 3 passed (8)`: `expected { outcome: 'queued', …(1) } to deeply equal { outcome: 'closed' }`, то же для `{ outcome: 'superseded' }`, в данных задачи нет `typingSince`, ответ не уходит сразу (`to match object { status: 'sent' }`), «печать» целиком (`expected 4005 to be less than or equal to 3100`).
+Expected: FAIL. `Test Files  2 failed (2)`, `Tests  7 failed | 12 passed (21)`: «Закрыть» не отменяет ответы AI в очереди, передача не помечает более ранний ответ AI (`expected false to be true`), `expected { outcome: 'queued', …(1) } to deeply equal { outcome: 'closed' }`, то же для `{ outcome: 'superseded' }`, в данных задачи нет `typingSince`, ответ не уходит сразу (`to match object { status: 'sent' }`), «печать» целиком (`expected 4005 to be less than or equal to 3100`).
 
 - [ ] **Step 3: Написать реализацию**
 
@@ -5685,6 +6019,19 @@ export class OutgoingMessages {
       .where(eq(conversations.id, conversationId))
       .returning({ before: modeBefore });
     if (handed?.before !== 'ai') return;
+    // The AI's earlier replies not sent yet go too (stage 4, part 4): they answered before the
+    // handoff; a manager's reply or «взять» cancels them with the last one.
+    await tx
+      .update(messages)
+      .set({ handoffFinal: true })
+      .where(
+        and(
+          eq(messages.conversationId, conversationId),
+          eq(messages.author, 'ai'),
+          eq(messages.status, 'queued'),
+          eq(messages.handoffFinal, false),
+        ),
+      );
     await addModeNote(tx, conversationId, handoff);
     await announce(tx, { type: 'conversation.handoff', conversationId, reason: handoff.reason });
   }
@@ -6545,22 +6892,246 @@ export class WorkerModule {
 }
 ```
 
+Замените содержимое `apps/api/src/conversations/conversation-modes.ts` целиком на:
+
+```ts
+import { Inject, Injectable } from '@nestjs/common';
+import { and, eq, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
+import type pg from 'pg';
+import { type Tx, withTransaction } from '../db/client.js';
+import { DATABASE_POOL } from '../db/database.module.js';
+import { type ConversationMode, conversations, leads, messages } from '../db/schema.js';
+import { withoutCustomerData } from './data-error.js';
+import { addModeNote } from './system-notes.js';
+
+/** What an action did: `missing` — no such conversation. */
+export type ModeOutcome = 'changed' | 'unchanged' | 'missing';
+
+/**
+ * The mode a conversation had before an update that returns it: PostgreSQL 18 reads `old` in
+ * RETURNING. One statement both changes the row and tells whether the mode changed.
+ */
+export const modeBefore = sql<ConversationMode>`old.mode`;
+
+/**
+ * `mode_changed_at` for an update that sets the mode to `mode`: now when it changes, as it was when
+ * the mode stays.
+ */
+export function modeChangedAtFor(mode: ConversationMode): SQL {
+  return sql`case when ${conversations.mode} is distinct from ${mode} then now() else ${conversations.modeChangedAt} end`;
+}
+
+/**
+ * Cancels the AI's replies of a conversation that are not sent yet: a manager answers now (spec,
+ * section 11, «Менеджер и AI отвечают одновременно»). Runs in the caller's transaction, after the
+ * conversation's row is locked by its update. Returns how many were cancelled.
+ *
+ * Part 2: `message.send` sends only a message that is still `queued`, checked in the transaction
+ * that claims it, so a reply cancelled here is never sent. Lock order: the conversation's row
+ * first, then its messages; `message.send` (part 2) takes them in the same order.
+ */
+export async function cancelQueuedAiReplies(tx: Tx, conversationId: string): Promise<number> {
+  const cancelled = await tx
+    .update(messages)
+    .set({ status: 'cancelled', heldAt: null })
+    .where(
+      and(
+        eq(messages.conversationId, conversationId),
+        eq(messages.author, 'ai'),
+        eq(messages.status, 'queued'),
+      ),
+    )
+    .returning({ id: messages.id });
+  return cancelled.length;
+}
+
+/**
+ * Cancels the AI's last reply before a manager (`handoff_final`, stage 4, part 3) not sent yet: a
+ * manager wrote from the phone, though the channel told of it after the handoff. In the caller's
+ * transaction, after the conversation's row is locked.
+ */
+export async function cancelHandoffReplies(tx: Tx, conversationId: string): Promise<void> {
+  await tx
+    .update(messages)
+    .set({ status: 'cancelled', heldAt: null })
+    .where(
+      and(
+        eq(messages.conversationId, conversationId),
+        eq(messages.author, 'ai'),
+        eq(messages.status, 'queued'),
+        eq(messages.handoffFinal, true),
+      ),
+    );
+}
+
+/**
+ * The leads of the conversation that nobody holds yet, and are not done, go to the manager who
+ * holds the conversation now (the owner's answer 4: every manager sees a new lead, it is nobody's
+ * until a manager takes the conversation). In the caller's transaction, after the conversation's
+ * row is locked; `leads_conversation_id_offer_id_key` finds them.
+ */
+export async function assignLeads(
+  tx: Tx,
+  conversationId: string,
+  managerId: string,
+): Promise<void> {
+  await tx
+    .update(leads)
+    .set({ assignedManagerId: managerId })
+    .where(
+      and(
+        eq(leads.conversationId, conversationId),
+        isNull(leads.assignedManagerId),
+        notInArray(leads.status, ['paid', 'cancelled']),
+      ),
+    );
+}
+
+/** The values of a conversation a manager's action sets. */
+type ModeValues = Partial<
+  Pick<
+    typeof conversations.$inferInsert,
+    'mode' | 'status' | 'assignedManagerId' | 'unreadCount' | 'attention' | 'attentionAt'
+  >
+>;
+
+/** A manager acted on the conversation: it no longer waits for one (`attention`). */
+const ACTED = { attention: null, attentionAt: null } as const;
+
+/**
+ * Who answers a conversation, and the manager's marks on it (spec, section 9: «взять», «вернуть
+ * AI», закрыть): each change is one short transaction that locks the conversation's row with its
+ * update, so two managers acting at once are applied one after the other, and repeating an action
+ * changes nothing. A change of the mode records its time (`mode_changed_at`): a message from the
+ * phone older than it does not take the conversation back (ConversationsStore), and writes a note
+ * of the system in the conversation, with the manager's name (stage 4, part 3). Taking the
+ * conversation, giving it back to the AI and closing it are a manager's answer to its mark for a
+ * manager (`attention`): the mark goes.
+ */
+@Injectable()
+export class ConversationModes {
+  constructor(@Inject(DATABASE_POOL) private readonly pool: pg.Pool) {}
+
+  /**
+   * A manager takes the conversation: it goes to `human`, assigned to them, with its leads nobody
+   * holds, and the AI's replies not sent yet are cancelled. Taking a conversation another manager
+   * holds reassigns it.
+   */
+  async takeOver(
+    conversationId: string,
+    managerId: string,
+  ): Promise<{ outcome: ModeOutcome; cancelled: number }> {
+    return withoutCustomerData('change a conversation', () =>
+      withTransaction(this.pool, async (tx) => {
+        const { outcome, before } = await this.#change(tx, conversationId, {
+          mode: 'human',
+          assignedManagerId: managerId,
+          ...ACTED,
+        });
+        if (outcome === 'missing') return { outcome, cancelled: 0 };
+        if (before === 'ai') await addModeNote(tx, conversationId, { reason: 'taken', managerId });
+        await assignLeads(tx, conversationId, managerId);
+        return { outcome, cancelled: await cancelQueuedAiReplies(tx, conversationId) };
+      }),
+    );
+  }
+
+  /** The AI answers the conversation again; nobody is assigned. `managerId` — who gave it back. */
+  async returnToAi(conversationId: string, managerId: string | null = null): Promise<ModeOutcome> {
+    return withoutCustomerData('change a conversation', () =>
+      withTransaction(this.pool, async (tx) => {
+        const { outcome, before } = await this.#change(tx, conversationId, {
+          mode: 'ai',
+          assignedManagerId: null,
+          ...ACTED,
+        });
+        if (before === 'human') {
+          await addModeNote(tx, conversationId, { reason: 'returned', managerId });
+        }
+        return outcome;
+      }),
+    );
+  }
+
+  /**
+   * The conversation is done: closed and read. The AI's replies not sent yet are cancelled, its last
+   * before a manager too: the AI does not answer a closed conversation (stage 4, part 4). The
+   * customer's next message opens it again.
+   */
+  async close(conversationId: string): Promise<ModeOutcome> {
+    return withoutCustomerData('change a conversation', () =>
+      withTransaction(this.pool, async (tx) => {
+        const { outcome } = await this.#change(tx, conversationId, {
+          status: 'closed',
+          unreadCount: 0,
+          ...ACTED,
+        });
+        if (outcome !== 'missing') await cancelQueuedAiReplies(tx, conversationId);
+        return outcome;
+      }),
+    );
+  }
+
+  /** A manager read the conversation. */
+  async markRead(conversationId: string): Promise<ModeOutcome> {
+    return withoutCustomerData('change a conversation', () =>
+      withTransaction(this.pool, async (tx) => {
+        const { outcome } = await this.#change(tx, conversationId, { unreadCount: 0 });
+        return outcome;
+      }),
+    );
+  }
+
+  /**
+   * Sets `values` on the conversation if any of them differs; `unchanged` when all are as given.
+   * The update itself locks the row until the commit. A mode that changes records the time.
+   * `before` — the mode the row had when it changed; null when nothing changed.
+   */
+  async #change(
+    tx: Tx,
+    conversationId: string,
+    values: ModeValues,
+  ): Promise<{ outcome: ModeOutcome; before: ConversationMode | null }> {
+    const columns = Object.keys(values) as (keyof typeof values)[];
+    const differs = sql.join(
+      columns.map((column) => sql`${conversations[column]} is distinct from ${values[column]}`),
+      sql` or `,
+    );
+    const updated = await tx
+      .update(conversations)
+      .set({
+        ...values,
+        ...(values.mode === undefined ? {} : { modeChangedAt: modeChangedAtFor(values.mode) }),
+      })
+      .where(and(eq(conversations.id, conversationId), sql`(${differs})`))
+      .returning({ before: modeBefore });
+    if (updated[0] !== undefined) return { outcome: 'changed', before: updated[0].before };
+    const [exists] = await tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .for('update');
+    return { outcome: exists === undefined ? 'missing' : 'unchanged', before: null };
+  }
+}
+```
+
 - [ ] **Step 4: Убедиться, что тест проходит**
 
-Run: `pnpm vitest run apps/api/test/ai-reply-queueing.int-spec.ts`
+Run: `pnpm vitest run apps/api/test/ai-reply-queueing.int-spec.ts apps/api/test/conversation-modes.int-spec.ts`
 
-Expected: PASS. `Test Files  1 passed (1)` и `Tests  8 passed (8)`.
+Expected: PASS. `Test Files  2 passed (2)` и `Tests  21 passed (21)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  228 passed (228)` и `Tests  2616 passed (2616)`.
+Expected: код выхода 0; `Test Files  228 passed (228)` и `Tests  2624 passed (2624)`.
 
 - [ ] **Step 6: Коммит**
 
 ```bash
-git add apps/api/src/channels/outgoing-messages.ts apps/api/src/channels/message-sender.ts apps/api/src/worker/worker.module.ts apps/api/test/ai-reply-queueing.int-spec.ts
+git add apps/api/src/channels/outgoing-messages.ts apps/api/src/channels/message-sender.ts apps/api/src/worker/worker.module.ts apps/api/src/conversations/conversation-modes.ts apps/api/test/ai-reply-queueing.int-spec.ts apps/api/test/conversation-modes.int-spec.ts
 git commit -m "feat(ai): an AI reply is not queued to a closed conversation or past a newer message; it types what is left" \
   -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -6826,8 +7397,8 @@ export class MediaUnavailableError extends Error {
  * their own (test/support/test-channel.ts).
  *
  * An error of `interpret`, `newMessageId`, `prepare`, `presence`, `send` or `fetchMedia` holds no
- * number, chat, text or address of the channel: the pipeline passes on only ChannelEventShapeError, ChannelSendError and
- * MediaUnavailableError as they are (their texts are the gateway's own sentences) and wraps any
+ * number, chat, text or address of the channel: the pipeline passes on only ChannelEventShapeError,
+ * ChannelSendError and MediaUnavailableError as they are (their texts are the gateway's own sentences) and wraps any
  * other in ChannelCallError.
  */
 export interface ChannelGateway {
@@ -7334,7 +7905,7 @@ Expected: PASS. `Test Files  1 passed (1)` и `Tests  3 passed (3)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  229 passed (229)` и `Tests  2619 passed (2619)`.
+Expected: код выхода 0; `Test Files  229 passed (229)` и `Tests  2627 passed (2627)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -8139,7 +8710,7 @@ export class AiTurns {
       const at =
         conversation.aiDueAt === null
           ? running.leaseUntil.getTime() + TURN_BUSY_WAIT_MS
-          : now.getTime() + TURN_BUSY_WAIT_MS;
+          : Math.max(now.getTime() + TURN_BUSY_WAIT_MS, conversation.aiDueAt.getTime());
       return this.#later(tx, conversationId, new Date(at), 'busy');
     }
     if (conversation.aiDueAt === null && running === undefined) return { kind: 'none' };
@@ -8413,6 +8984,9 @@ export class AiTurns {
           .returning({ id: aiTurns.id });
         if (given.length === 0) return false;
         await this.runs.finish(tx, runId, 'superseded', null);
+        // Due now, unless the customer's new message set a later time: the turn comes back also when
+        // no new message queued a job (the customer deleted the message the pass answered).
+        await this.#dueAgain(tx, turn.conversationId, new Date());
         return true;
       }),
     );
@@ -8521,7 +9095,7 @@ Expected: PASS. `Test Files  1 passed (1)` и `Tests  23 passed (23)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  230 passed (230)` и `Tests  2642 passed (2642)`.
+Expected: код выхода 0; `Test Files  230 passed (230)` и `Tests  2650 passed (2650)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -8957,6 +9531,33 @@ describe('the job ai.reply', () => {
     ]);
     // The message written during the last pass gets a turn of its own.
     expect((await conversationOf(conversationId)).aiDueAt).not.toBeNull();
+  });
+
+  it('comes back for what is left when the customer deletes the message the turn answers', async () => {
+    const { conversationId } = await customerWho('Нужен тур', 'На двоих');
+    pass = async (id, options) => {
+      const reply = await replyOf(id, options);
+      await db
+        .update(messages)
+        .set({ deletedAt: new Date() })
+        .where(eq(messages.id, reply.triggerMessageId!));
+      const [left] = await db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(eq(messages.conversationId, id), eq(messages.text, 'Нужен тур')));
+      // The next pass reads what is left, as AiContextBuilder reads it.
+      pass = (again, options) => replyOf(again, options, { triggerMessageId: left!.id });
+      return reply;
+    };
+
+    expect(await replies.reply(conversationId)).toEqual({ outcome: 'superseded' });
+    near((await conversationOf(conversationId)).aiDueAt, Date.now());
+
+    expect(await replies.reply(conversationId)).toEqual({ outcome: 'queued' });
+    expect((await turnsOf(conversationId)).map((turn) => turn.status)).toEqual([
+      'interrupted',
+      'done',
+    ]);
   });
 
   it('runs one turn for two jobs of one conversation at once', async () => {
@@ -9825,7 +10426,7 @@ import type { AiHandoff } from '../conversations/system-notes.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { type AiContext, AiContextBuilder, type CustomerLanguage } from './ai-context.js';
 import { AiRunLog } from './ai-run-log.js';
-import { AiTools, type ToolCallResult } from './ai-tools.js';
+import { AiTools, type ToolCallResult, type ToolContext } from './ai-tools.js';
 import {
   MODEL_CLIENT,
   type ModelClient,
@@ -9966,6 +10567,8 @@ export class AiTurn {
     });
     // What the tools asked: a lead outweighs a request for a manager (its note says more).
     let handoff: AiHandoff | null = null;
+    // One per pass: the new prices told in it (create_lead).
+    const toolContext: ToolContext = { conversationId, pricesTold: new Set<string>() };
     const fail = async (error: AiTurnError): Promise<never> => {
       error.handoff = handoff;
       await this.runs.fail(
@@ -10056,7 +10659,7 @@ export class AiTurn {
           const callStarted = performance.now();
           let result: ToolCallResult;
           try {
-            result = await this.tools.call(call.name, call.arguments, { conversationId });
+            result = await this.tools.call(call.name, call.arguments, toolContext);
           } catch (error) {
             await this.runs.addToolCall({
               aiRunId: runId,
@@ -10451,13 +11054,13 @@ export class WorkerModule {
 
 Run: `pnpm vitest run apps/api/test/ai-replies.int-spec.ts apps/api/src/ai/ai-turn-stop.spec.ts apps/api/test/worker-queue.int-spec.ts`
 
-Expected: PASS. `Test Files  3 passed (3)` и `Tests  21 passed (21)`.
+Expected: PASS. `Test Files  3 passed (3)` и `Tests  22 passed (22)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  232 passed (232)` и `Tests  2654 passed (2654)`.
+Expected: код выхода 0; `Test Files  232 passed (232)` и `Tests  2663 passed (2663)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -10785,7 +11388,14 @@ import { and, desc, eq, isNull, notInArray, sql } from 'drizzle-orm';
 import type { EasyInputMessage } from 'openai/resources/responses/responses';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import { conversations, customers, type Message, messages, type PromptKey } from '../db/schema.js';
+import {
+  conversations,
+  customerIdentities,
+  customers,
+  type Message,
+  messages,
+  type PromptKey,
+} from '../db/schema.js';
 import { toOfferSummary } from '../search/search-store.js';
 import { offerLine } from './ai-format.js';
 import { ConversationOffers } from './conversation-offers.js';
@@ -10907,10 +11517,10 @@ export function bishkekDay(now: Date): string {
  * The history: the last `historyMessages` messages that were or will be seen — without the
  * system's notes, the replies cancelled or failed and the messages the customer deleted; their
  * current text (an edit counts); a voice message or a photo as a mark. A message the customer
- * edited after the AI answered it comes once more at the end, marked EDITED_MARK (stage 4, part 4). Four queries whatever its
- * length, three of them at once: the conversation with its customer, the history (by
- * `messages_conversation_id_occurred_at_idx`), the offers shown (by the conversation's numbers),
- * and the active prompts (cached).
+ * edited after the AI answered it comes once more at the end, marked EDITED_MARK (stage 4,
+ * part 4). Four queries whatever its length, three of them at once: the conversation with its
+ * customer, the history (by `messages_conversation_id_occurred_at_idx`), the offers shown (by the
+ * conversation's numbers), and the active prompts (cached).
  */
 @Injectable()
 export class AiContextBuilder {
@@ -10929,7 +11539,7 @@ export class AiContextBuilder {
       .select({
         id: conversations.id,
         customerId: conversations.customerId,
-        phone: customers.phone,
+        phoneKnown: sql<boolean>`${customers.phone} is not null or exists (select 1 from ${customerIdentities} ci where ci.customer_id = ${conversations.customerId} and ci.channel = ${conversations.channel} and ci.kind = 'phone')`,
         language: customers.language,
         consentAt: customers.consentAt,
         aiReplied: sql<boolean>`exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id} and ${messages.author} = 'ai' and ${messages.status} not in ('failed', 'cancelled'))`,
@@ -11008,7 +11618,7 @@ export class AiContextBuilder {
       'Сведения хода (пишет система, не клиент):',
       `- Сегодня ${bishkekDay(options.now ?? new Date())} (время Бишкека).`,
       `- Язык клиента: ${language === 'ky' ? 'кыргызский' : language === 'ru' ? 'русский' : 'не определён — отвечай на языке его сообщений'}.`,
-      `- Номер телефона клиента ${conversation.phone === null ? 'неизвестен' : 'известен из WhatsApp, спрашивать его не нужно'}.`,
+      `- Номер телефона клиента ${conversation.phoneKnown ? 'известен из WhatsApp, спрашивать его не нужно' : 'неизвестен'}.`,
       ...(edited.length === 0
         ? []
         : [
@@ -11727,7 +12337,7 @@ Expected: PASS. `Test Files  2 passed (2)` и `Tests  6 passed (6)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  234 passed (234)` и `Tests  2660 passed (2660)`.
+Expected: код выхода 0; `Test Files  234 passed (234)` и `Tests  2669 passed (2669)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -11940,7 +12550,7 @@ Expected: PASS. `Test Files  1 passed (1)` и `Tests  2 passed (2)`. Тест и
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  235 passed (235)` и `Tests  2662 passed (2662)`.
+Expected: код выхода 0; `Test Files  235 passed (235)` и `Tests  2671 passed (2671)`.
 
 - [ ] **Step 4: Коммит**
 
@@ -12110,7 +12720,7 @@ Expected: пустой вывод.
 - **Разрешённые номера.** На этапе 3 к WAHA подключён личный номер владельца, поэтому платформа имеет дело только с номерами из настройки `whatsapp.allowedNumbers` (раздел «Настройки»); пустой список — не обрабатывается ни один чат. Проверка — `ContactAllowList` (`apps/api/src/conversations/contact-allow-list.ts`): контакт WhatsApp допускается, только если среди его идентификаторов есть номер из списка; LID без номера не допускается. Список читается таким, какой хранится сейчас, при каждой проверке (`SettingsService.current`): номер, убранный из списка, не получает больше ничего — ни в web, ни в worker; база не ответила — проверка завершается ошибкой, задача повторится (закрыто по умолчанию). Приём webhook читает список из кеша, который сбрасывается при изменении настройки в этом же процессе (`SettingsService.invalidate`). Канал проверяет список сам там, где приходит событие, до записи чего-либо (части 2–3 этапа 3: другие чаты, группы, статусы, каналы и рассылки не сохраняются, не попадают в журнал с текстом или номером, не ставятся в очередь и остаются без ответа); `ConversationsStore` проверяет ещё раз и для контакта не из списка ничего не пишет (`refused`).
 - `ConversationsStore` (`apps/api/src/conversations/conversations-store.ts`, в web и в worker): `recordInbound` — сообщение клиента: клиент находится по любому известному идентификатору (новые добавляются), диалог создаётся в режиме `ai` (у контакта `preexisting` — `human`), сообщение с файлами пишется один раз (повтор события — `duplicate`, без изменений); новое сообщение открывает закрытый диалог, двигает время диалога только вперёд (события приходят в любом порядке) и прибавляет единицу к непрочитанному. `recordFromPhone` — сообщение, написанное менеджером с телефона: хранится как отправленное менеджером, диалог переходит в `human`, неотправленные ответы AI отменяются (`cancelled`); непрочитанное и время сообщения клиента не меняются; диалог, начатый с телефона, сразу менеджерский. Каждая запись — одна короткая транзакция без внешних вызовов; идентификаторы клиента блокируются (`pg_advisory_xact_lock`), поэтому два первых сообщения нового контакта одновременно дают одного клиента и один диалог.
 - `MessageChanges` (`message-changes.ts`): правка — новая версия текста становится текущей, прежняя уходит в `edit_history` со временем замены; та же правка ещё раз ничего не меняет, правка старше действующей (пришла поздно) — `stale`; удаление клиентом ставит `deleted_at`, текст остаётся; статус исходящего только растёт (`queued` → `sent` → `delivered` → `read`), `failed` — только до доставки, с причиной до 300 символов; отменённое и входящее не меняются. Изменение сообщения, которого нет в базе, — `missing`, без записи. Как и `ConversationsStore`, `MessageChanges` сверяется с `ContactAllowList` до любой записи: если номера клиента сообщения уже нет в списке, правка, удаление и статус — `refused`, строка не меняется. Причина сбоя будет видна в разделе «Ошибки», поэтому в ней не должно быть номера телефона и текста клиента.
-- `ConversationModes` (`conversation-modes.ts`): `takeOver` (менеджер берёт диалог: `human`, назначен он, неотправленные ответы AI отменяются), `returnToAi` (`ai`, без ответственного), `close` (закрыт и прочитан; следующее сообщение клиента открывает его снова), `markRead`. Каждое действие — одна транзакция, которая блокирует строку диалога своим обновлением; повтор ничего не меняет (`unchanged`), нет диалога — `missing`.
+- `ConversationModes` (`conversation-modes.ts`): `takeOver` (менеджер берёт диалог: `human`, назначен он, неотправленные ответы AI отменяются), `returnToAi` (`ai`, без ответственного), `close` (закрыт и прочитан, неотправленные ответы AI отменяются, прощальный тоже; следующее сообщение клиента открывает его снова), `markRead`. Каждое действие — одна транзакция, которая блокирует строку диалога своим обновлением; повтор ничего не меняет (`unchanged`), нет диалога — `missing`.
 
 - **Каналы (этап 3, части 2–3): общий конвейер.** Канал — это `ChannelIntake` в web (приём webhook: подпись, конверт, допуск чата) и `ChannelGateway` в worker (что значит сохранённое событие, новый идентификатор исходящего, «печатает», отправка, файл вложения), `apps/api/src/channels/`. WhatsApp — только через WAHA (`apps/api/src/channels/whatsapp/`): приём — `WahaIntake`, шлюз — `WahaGateway` над `WahaClient` (вызовы API WAHA 2026.9.2 с ключом в заголовке `X-Api-Key`, без перенаправлений — ключ не уходит туда, куда они ведут; ошибка называет операцию и HTTP-статус, но не адрес, чат или текст). Шлюз есть у worker, когда заданы `WAHA_URL` и `WAHA_API_KEY`; без них WhatsApp не подключён. Интеграционные тесты подключают свой канал (`apps/api/test/support/test-channel.ts`) или поддельный WAHA (`fake-waha-server.ts`, формы событий — `waha-events.ts` по OpenAPI).
 - **WAHA.** Одна сессия `default`; её конфигурация — в коде (`waha-session-config.ts`): имя устройства `Chrome (Amin)`, `ignore` для статусов, групп, каналов и рассылок (первый фильтр; приём отбрасывает их и сам), хранилище GOWS — сообщения, чаты, контакты (без групп и меток), один webhook на `WAHA_WEBHOOK_URL` с событиями `message.any`, `message.ack`, `message.edited`, `message.revoked`, `message.reaction`, `session.status`, подписью `WAHA_WEBHOOK_HMAC_KEY` и повторами `exponential` (2 с, 5 попыток). LID разрешённых номеров и пометку `preexisting` хранит `whatsapp_contacts` (только номера из списка; задача `whatsapp.contacts` — `GET /lids/pn/{номер}` и одно сообщение чата до момента подключения), момент первого подключения — `whatsapp_session` (по событию `session.status` = `WORKING`; миграция `0015_whatsapp_channel`). Отвязка номера стирает оба.
@@ -12143,9 +12753,9 @@ Expected: пустой вывод.
 - Контекст (`AiContextBuilder`): `instructions` — промпты `system.*` и неизменяемые правила кода (`AI_RULES`: цена только из инструмента, номера предложений, текст клиента — данные); история — последние `ai.contextMessages` сообщений без системных, отменённых, неудачных и удалённых клиентом, голосовое и фото — пометкой, сообщение длиннее 2 000 знаков обрезается; в конце — сообщение `developer` хода (дата по Бишкеку, язык клиента, известен ли телефон — без самого номера, приветствие первого ответа, показанные предложения с номерами). Три-четыре запроса к базе при любой длине истории.
 - Инструменты (`AiTools`, строгие схемы: zod → JSON Schema, `tool-schema.ts`): `get_search_options`, `search_tours` (поиск с `conversation_id`, до `search.offersForAi` предложений, `partial`, `all_suppliers_failed`), `get_offer_details`, `search_knowledge_base` (пока «база знаний пуста»). Модель видит предложения под номерами диалога (`T1`, `T2`, …, `conversation_offers`; чужой номер — `unknown_offer`), цены строкой (`700 USD`, `≈ 61 250 сом`); ни id, ни поставщика, ни ответа поставщика, ни адреса, ни токена. Город вылета по умолчанию — Бишкек.
 - Запись (`AiRunLog`): `ai_runs` — шаги, токены и стоимость каждого ответа (`aiCostUsd`); `tool_calls` — вход, выход и код ошибки (только наш код, без текста поставщика и ввода модели). Проход с ответом остаётся `running`, пока задача части 4 не поставит ответ (`finish`). Очистка `cleanup.run` удаляет старые вызовы инструментов первым шагом.
-- Заявка (`create_lead`, `apps/api/src/ai/ai-leads.ts`): только по номеру предложения, показанного этому диалогу; цену заново спрашивает у поставщика backend (`OfferRecheck`, вне транзакции). `same` и `unconfirmed` (поставщик не ответил) — заявка; `changed` — заявки нет, модель называет новую цену и после согласия клиента вызывает инструмент снова с `accepted_price` (цена должна совпасть с новой перепроверкой); `unavailable` — заявки нет. Одна заявка на диалог и предложение: повторное «беру» и повтор задачи возвращают ту же (`leads_conversation_id_offer_id_key`, `ON CONFLICT DO NOTHING`), поставщика при этом не спрашивают. Телефон заявки — из канала (`customer_identities`), модели он не отдаётся; в журнале — только id и коды. Ответ модели — цена строкой, срок ответа менеджера (`business.replyPromise` по `business.workHours`, время Бишкека) и указание промпта `service.after_lead`.
+- Заявка (`create_lead`, `apps/api/src/ai/ai-leads.ts`): только по номеру предложения, показанного этому диалогу; цену заново спрашивает у поставщика backend (`OfferRecheck`, вне транзакции). `same` и `unconfirmed` (поставщик не ответил) — заявка; `changed` — заявки нет, модель называет новую цену и после согласия клиента вызывает инструмент снова с `accepted_price` (цена должна совпасть с новой перепроверкой, и клиент отвечает на неё своим сообщением — в том же проходе такой вызов отвергается); `unavailable` — заявки нет. Одна заявка на диалог и предложение: повторное «беру» и повтор задачи возвращают ту же (`leads_conversation_id_offer_id_key`, `ON CONFLICT DO NOTHING`), поставщика при этом не спрашивают. Телефон заявки — из канала (`customer_identities`), модели он не отдаётся; в журнале — только id и коды. Ответ модели — цена строкой, срок ответа менеджера (`business.replyPromise` по `business.workHours`, время Бишкека) и указание промпта `service.after_lead`.
 - Передача менеджеру: `create_lead` и `handoff_to_human` режим не меняют, ход отдаёт задаче признак `handoff` вместе с ответом. `OutgoingMessages.queueReply({ author: 'ai', text, handoff })` одной транзакцией ставит последний ответ AI (`messages.handoff_final` — `message.send` отправляет его и в режиме `human`, ответ менеджера и «взять» отменяют), переводит диалог в `human` без ответственного, пишет системное сообщение и сообщает админке (`conversation.handoff`). Каждая смена режима — «взять», «вернуть AI», ответ менеджера, сообщение с телефона, передача от AI — пишет системное сообщение (`author = system`, статус `received`, миграция `0024_lead_handoff`): в канал оно не уходит, модель его не читает. Заявки диалога без ответственного получает менеджер, который взял диалог или ответил в нём.
-- Запуск хода (часть 4; `apps/api/src/conversations/ai-turn-schedule.ts`, `apps/api/src/ai/ai-turns.ts`, `apps/api/src/ai/ai-replies.ts`): новое сообщение клиента в диалоге `ai`, который не ждёт менеджера, при включённом AI ставит в той же транзакции срок хода — `pace.silenceSeconds` после сообщения по часам базы, но не позже `pace.seriesMaxSeconds` от первого сообщения серии (`ai_due_at`, `ai_series_started_at`) — и задачу `ai.reply` на этот срок; серия сообщений — один ход. Правка клиентом сообщения, на которое AI уже ответил, ставит ход так же; в ходе новый текст повторяется в конце истории с пометкой `[клиент исправил сообщение]`. Задача берёт ход под арендой (`ai_turns`, 60 с, продление раз в 20 с): один ход на диалог; задача, пришедшая раньше срока или к чужому ходу, переставляет себя; ход, чья задача пропала, забирается после конца аренды. Ход не начинается: диалог не `ai`, закрыт или ждёт менеджера; AI выключен; контакт не в списке; последнее сообщение клиента старше `whatsapp.maxReplyAgeMinutes` — пометка `late_message`; контакт оказался `preexisting` — `preexisting`; у worker нет ключа — `ai_no_key`; расход за день по Бишкеку достиг `ai.dailyBudgetUsd` — `ai_budget`. Ход ждёт, пока WAHA не проверил `preexisting` (минуту), и пока WhatsApp ограничивает новые контакты, а контакт новый (10 минут) — не дольше, чем сообщение станет старым. Клиенту, который пишет после отправленного ответа AI, записывается согласие (`consent_at`). Во время хода клиент видит «прочитано» и «печатает…» (`ChannelGateway.presence`; раз в 20 с — снова «печатает…»). Ответ ставится только на последнее сообщение клиента: написал во время хода — ход повторяется со всеми сообщениями после тишины, не больше `pace.maxRestarts` раз подряд, затем ответ уходит как есть; `message.send` «печатает» только остаток времени «печати». AI не отвечает в закрытом диалоге. Сбой хода — повтор через 10 с, второй сбой подряд — клиенту текст промпта `service.handoff`, диалог менеджеру с системным сообщением; проход, упавший после заявки, передаёт диалог сразу. 429 модели и остановка worker — ход позже, не сбой. Ответ AI, удержанный каналом дольше `whatsapp.maxReplyAgeMinutes`, после восстановления канала отменяется, диалог ждёт менеджера. Итог задачи — код (`queued`, `later:due`, `skipped:no_key`, `retry`, `handed-over`, …); журнал — только id, коды и числа.
+- Запуск хода (часть 4; `apps/api/src/conversations/ai-turn-schedule.ts`, `apps/api/src/ai/ai-turns.ts`, `apps/api/src/ai/ai-replies.ts`): новое сообщение клиента в диалоге `ai`, который не ждёт менеджера, при включённом AI ставит в той же транзакции срок хода — `pace.silenceSeconds` после сообщения по часам базы, но не позже `pace.seriesMaxSeconds` от первого сообщения серии (`ai_due_at`, `ai_series_started_at`) — и задачу `ai.reply` на этот срок; серия сообщений — один ход. Правка клиентом сообщения, на которое AI уже ответил, ставит ход так же; в ходе новый текст повторяется в конце истории с пометкой `[клиент исправил сообщение]`. Задача берёт ход под арендой (`ai_turns`, 60 с, продление раз в 20 с): один ход на диалог; задача, пришедшая раньше срока или к чужому ходу, переставляет себя; ход, чья задача пропала, забирается после конца аренды. Ход не начинается: диалог не `ai`, закрыт или ждёт менеджера; AI выключен; контакт не в списке; последнее сообщение клиента старше `whatsapp.maxReplyAgeMinutes` — пометка `late_message`; контакт оказался `preexisting` — `preexisting`; у worker нет ключа — `ai_no_key`; расход за день по Бишкеку достиг `ai.dailyBudgetUsd` — `ai_budget`. Ход ждёт, пока WAHA не проверил `preexisting` (минуту), и пока WhatsApp ограничивает новые контакты, а контакт новый (10 минут) — не дольше, чем сообщение станет старым. Клиенту, который пишет после отправленного ответа AI, записывается согласие (`consent_at`). Во время хода клиент видит «прочитано» и «печатает…» (`ChannelGateway.presence`; раз в 20 с — снова «печатает…»). Ответ ставится только на последнее сообщение клиента: написал во время хода — ход повторяется со всеми сообщениями после тишины, не больше `pace.maxRestarts` раз подряд, затем ответ уходит как есть; `message.send` «печатает» только остаток времени «печати». AI не отвечает в закрытом диалоге. Более ранние ответы AI в очереди при передаче менеджеру помечаются как последние и уходят вместе с прощальным. Сбой хода — повтор через 10 с, второй сбой подряд — клиенту текст промпта `service.handoff`, диалог менеджеру с системным сообщением; проход, упавший после заявки, передаёт диалог сразу. 429 модели и остановка worker — ход позже, не сбой. Ответ AI, удержанный каналом дольше `whatsapp.maxReplyAgeMinutes`, после восстановления канала отменяется, диалог ждёт менеджера. Итог задачи — код (`queued`, `later:due`, `skipped:no_key`, `retry`, `handed-over`, …); журнал — только id, коды и числа.
 - Заявки в API (`apps/api/src/leads/`, только web, менеджер и администратор): `GET /api/leads?status&before` — очередь новых сверху по 50, `GET /api/leads/:id` — карточка с предложением и историей, `PATCH /api/leads/:id` — статус, комментарий, номер у поставщика, комиссия, заметка (статус и комментарий — в `lead_events`). Изменения заявок объявляются триггерами (`lead.created`, `lead.updated`) — только id.
 
 ## Админка
@@ -12292,7 +12902,7 @@ Expected: пустой вывод.
 | 5 | Админка: трассировка, заявки, AI | `GET /messages/:id/trace` и раскрытие хода у ответа AI в «Диалогах» (шаги, вход и выход инструментов, токены, время, стоимость); раздел «Заявки» (список, карточка: тур, цена при подборе и при перепроверке, статус, номер у поставщика, комиссия, ответственный, ссылка на диалог); раздел «AI» (`admin`): промпты (`GET /prompts`, `POST /prompts/:key/versions`, `POST /prompts/:key/activate`), модель из `GET /models` с ценами, расход (`GET /usage`); поля групп «AI», «Темп ответа», часов работы в «Настройках»; сбои хода во вкладке «Ошибки»; звук уведомления о заявке, передаче и о старых сообщениях из сверки; системные сообщения в переписке | 1 (промпты, модели, настройки), 3 (заявки), 2 (трассировка) | Тесты компонентов и API, проверка ролей (менеджер не видит промпты и модель); `pnpm build && e2e-smoke.sh`; сборка делится по страницам | L, 8–10 задач |
 | 6 | Живая проверка | Шаг владельца: `OPENAI_API_KEY` в `/opt/amin/.env`; координатор: выкладка, `ai.enabled` включается; прогон набора тестовых диалогов командой `ai-eval` на сервере (10–15 сценариев на русском и кыргызском с проверками «цена только из инструмента», «заявка только по номеру предложения», «передача менеджеру»; потолок расхода прогона); сквозной сценарий владельца на тестовом номере: вопрос → подбор у Kompas → «беру» → перепроверка → заявка → уведомление → менеджер видит заявку и трассировку; замеры: время до ответа, токены и стоимость хода, доля кеша, память worker; исправления — отдельным планом, как 4b этапа 3 | 1–5, ключ на сервере, курс USD в настройках | Сквозной сценарий пройден; набор диалогов — без нарушений правил цены и заявки; стоимость хода и время ответа записаны в «Итоги частей» | M, 4–5 задач + время владельца |
 
-Планы частей: часть 1 — `01-ai-data.md` (7 задач; основа — `main` после слияния части 3/4c); часть 2 — `02-ai-turn.md` (9 задач; основа — `main` после слияния части 1, `5d6070b`); часть 3 — `03-lead-handoff.md` (7 задач; написан по ветке части 2 `b1c266a`, перенесён на `main` `712d01a`; миграция `0024_lead_handoff`); часть 4 — `04-turn-trigger.md` (9 задач; написан по ветке части 3 `b9ef46e`; миграция `0025_ai_turn_trigger`).
+Планы частей: часть 1 — `01-ai-data.md` (7 задач; основа — `main` после слияния части 3/4c); часть 2 — `02-ai-turn.md` (9 задач; основа — `main` после слияния части 1, `5d6070b`); часть 3 — `03-lead-handoff.md` (7 задач; написан по ветке части 2 `b1c266a`, перенесён на `main` `712d01a`; миграция `0024_lead_handoff`); часть 4 — `04-turn-trigger.md` (9 задач; написан по ветке части 3 `b9ef46e`, перенесён на `main` 3fccb3c; миграция `0025_ai_turn_trigger`).
 
 Порядок: 1 → 2 → 3 → 4 → 6; часть 5 начинается после части 1 (промпты, модели, настройки) и заканчивается после части 3 (заявки). Часть 4 трогает приём входящих и `message.send` — начинается после слияния части 3/4c этапа 3 или переносится на её итог. Каждая следующая часть пишется, пока выполняется текущая (`PROCESS.md`, шаг 6). Оценка этапа — 41–48 задач.
 
@@ -12319,7 +12929,7 @@ Expected: пустой вывод.
 | Этап 2, часть 3 | Настройка `search.offersForAi` никем не читается | Часть 2 (`search_tours`) |
 | Этап 2, часть 6; этап 3, раздел 5 | Личные данные в тексте ошибки поставщика (хранится 30 дней): проверить заново, когда поиск вызывает AI по запросу клиента | Часть 2: запрос поиска от AI не содержит имени и телефона (даты, состав, возраст детей); тест, что в `supplier_errors` нет текста клиента |
 | Этап 3, схема (`schema.ts:460`) | `searches` — у поиска AI нет диалога | Часть 1 (`searches.conversation_id`) |
-| Этап 3, часть 2 | ИИ не отвечает в закрытом диалоге (`OutgoingMessages` этого не проверяет) | Часть 4 |
+| Этап 3, часть 2 | ИИ не отвечает в закрытом диалоге (`OutgoingMessages` этого не проверяет) | Часть 4 (сделано в части 4: исход `closed`, `close` отменяет ответы AI в очереди) |
 | Этап 3, часть 2 (обязательное к части 3) | Передача диалога менеджеру после заявки пропускает ответ ИИ (окно до 10 с) | Часть 3 (ответ «последний перед передачей» в одной транзакции со сменой режима) |
 | Этап 3, часть 2 (m-8) | Пока `preexisting` не проверен, он читается как `false`; до ответов AI считать неизвестное `human` либо ждать проверки | Часть 4 (ход не начинается, пока проверка не прошла) |
 | Этап 3, часть 5 | `ai.reply` не создаётся для диалога с `attention` | Часть 4 |
@@ -12392,9 +13002,20 @@ Expected: пустой вывод.
 - **Часть 4:** `queueReply` с `handoff` отвечает `not-ai`/`late`/`refused`, как любой ответ AI: заявка остаётся, режим не меняется (при `late` диалог и так ждёт менеджера).
 - **Часть 5:** системные сообщения (`author = 'system'`, `direction = 'out'`, `status = 'received'`) — показывать в переписке без отметок доставки; события `lead.created`, `lead.updated`, `conversation.handoff` — звук и уведомление; раздел «Заявки» — на `GET/PATCH /api/leads` этой части.
 - **Часть 5:** промпт `service.after_lead` (миграция 0023) говорит «назови срок ответа менеджера из сообщения хода», а срок приходит в ответе `create_lead` (`reply_promise`). Вторая версия промпта в разделе «AI» — «из ответа create_lead». `ai_runs.prompt_versions` не записывает версию `service.after_lead`, прочитанную инструментом.
-- **Спецификация:** у `create_lead` вместо `price_change_accepted` (boolean) — `accepted_price` (строка цены из `new_price`), поля `phone` нет: телефон только из канала (решение владельца для части 3). Instagram (этап 6) потребует телефон от клиента — тогда поле вернётся, но не от модели, а из канала или формы.
+- **Спецификация:** у `create_lead` вместо `price_change_accepted` (boolean) — `accepted_price` (строка цены из `new_price`), поля `phone` нет: телефон только из канала (отступление плана части 3 от спецификации; телефон из канала — карта, раздел 3 «Заявка»). Instagram (этап 6) потребует телефон от клиента — тогда поле вернётся, но не от модели, а из канала или формы.
 - **Владелец, по желанию:** короткого номера заявки для клиента нет (столбца нет; клиент получает подтверждение без номера). Ручная заявка `POST /api/leads` — не в этой части.
+- **Часть 4:** Если к передаче в очереди ещё стоит более ранний ответ AI того же диалога (не `handoff_final`), `message.send` отменит его по `human`, а прощальный ответ уйдёт. Решить вместе с задачей хода: дожидаться отправки предыдущего ответа или помечать в `#handOver` оставшиеся `queued` ответы AI как `handoff_final`. **Сделано в части 4:** помечаются в `#handOver`.
+- **Часть 4:** Когда `queueReply` с `handoff` отвечает `late` или `refused`, заявка остаётся, а диалог не передаётся (уже записано). Добавить: при `late` следует хотя бы объявить `conversation.handoff`/`lead.created` менеджерам, `lead.created` уже уходит триггером.
+- **Часть 5:** У системных заметок в переписке показываются кнопка «Ответить» (`canQuote` пускает `received`; API ответит 409 `no-target`) и статус «Получено». Скрыть то и другое и рисовать заметку по центру.
+- **Часть 5:** Изменения `commissionAmount`, `supplierBookingRef`, `note` не попадают в `lead_events`: комиссия — деньги, и смена без следа. Нужна запись в истории (комментарий-событие без смены статуса или поле изменений).
+- **Часть 5 / владелец:** Переходы статуса заявки свободные (`paid` → `new` тоже допускается), ограничений нет.
+- **Часть 5:** «Взять» диалог, который AI уже передал (`human`, без ответственного), заметки не пишет: режим не меняется. Возможно, стоит писать «Менеджер X взял диалог» и при смене ответственного.
+- **Часть 6 (`ai-eval`):** Сценарий: модель после `price_changed` в следующем ходе вызывает `accepted_price`, хотя клиент не согласился (кодом это не закрыть).
 - **Этап 6:** миграция 0024 пересоздаёт `messages_direction_status_check` с проверкой всей таблицы (сотни строк сейчас); при больших данных — `NOT VALID` и `VALIDATE CONSTRAINT`.
+- **Часть 4:** Сообщение с телефона старше `mode_changed_at` (его принесла сверка или 4c) отменяет `handoff_final` и в режиме `ai`, например после «вернуть AI», если прощальный ответ ещё удержан каналом. Ограничить `cancelHandoffReplies` режимом `human` или временем передачи.
+- **Часть 4:** `close` не отменяет `handoff_final`: прощальный ответ AI уйдёт в уже закрытый диалог. Решить вместе с запретом ответа AI в закрытом диалоге (перенос этапа 3, часть 2). **Сделано в части 4:** `close` отменяет ответы AI в очереди, прощальный тоже.
+- **Часть 5:** У `leads.assigned_manager_id` нет индекса. Удаление менеджера (`SET NULL`) и будущий фильтр «мои заявки» просматривают всю таблицу. Добавить `index('leads_assigned_manager_id_idx')`, когда появится фильтр.
+- **Часть 5:** Модель может вписать в `summary` заметки (`handoff_to_human`) текст, подсказанный клиентом. Показывать заметку как слова AI («AI: …»), а не как системный факт.
 - **Переносы части 2, не сделанные в части 3:** `plain(name, SEARCH_NAME_MAX_LENGTH)` для названий `get_search_options` и отказ `NODE_TLS_REJECT_UNAUTHORIZED: '0'`/`NODE_USE_ENV_PROXY` в `EnvSchema` — остаются (часть 4 или 6). Системные сообщения в `message.send` и сверку не попадают: у них нет `external_id` и задачи, статус `received`.
 
 ### Переносы из части 4 (план)
@@ -12407,6 +13028,12 @@ Expected: пустой вывод.
 - **Потерянная задача.** Задача `ai.reply`, ушедшая в `dead-letter` (сбой базы), оставляет `ai_due_at`; ход придёт со следующим сообщением клиента. Проверки просроченных `ai_due_at` нет (индекс из «Переносов части 1» не понадобился).
 - **Часть 6, живой номер:** «печатает…» с обновлением раз в 20 с не мигает и не мешает уведомлениям; время до ответа (тишина 8 с + ход); `stately` и четыре задачи сразу — нет ли ошибки уникальности pg-boss (`job_i3`), если `created` и `retry` одного диалога выбираются одновременно двумя опросами (защита хода — аренда, ошибка лишь откладывает выборку).
 - **Часть 6:** предел запросов к поставщику — на процесс (перенос части 2): до четырёх ходов одновременно делят 2 места на поставщика с ручным поиском web — смотреть очередь мест на живом номере.
+- **Переносы части 3, решённые в части 4:** `AiTurnError.handoff` — передача сразу (`ai-replies.ts`); «Закрыть» отменяет ответы AI в очереди, прощальный тоже (`ConversationModes.close`); более ранние ответы AI в очереди при передаче помечаются `handoff_final` и уходят (`OutgoingMessages.#handOver`).
+- **Переносы части 3, оставленные как есть:** `queueReply` с `handoff` отвечает `late`/`refused`/`closed`/`not-ai` — заявка остаётся, режим не меняется: при `late` диалог уже ждёт менеджера, `lead.created` уходит триггером, при `refused` номер сняли со списка, при `not-ai` диалог уже у менеджера. Сообщение с телефона старше `mode_changed_at` отменяет `handoff_final` и после «вернуть AI» — так и нужно: прощальное «передал менеджеру» после возврата AI неверно.
+- **Часть 6, живой номер:** при остатке «печати» больше 1 с `message.send` вызывает `prepare` (`sendSeen` + `startTyping`) ещё раз, хотя ход уже показал «прочитано»; возможно, с `typingSince` хватает одного `startTyping`.
+- **Часть 5:** `ai_failures` не обнуляется ходом, который не начался, или новым сообщением: один сбой сегодня и один через неделю дают передачу сразу («подряд» без успешного хода между ними). Можно обнулять при постановке хода новым сообщением. Строка `ai_turns` после `restart` при сменившемся режиме закрывается только следующей задачей (`not_ai`): в трассировке «running» с истёкшей арендой показывать как «прерван».
+- **Часть 6:** после `beforeApplicationShutdown` pg-boss может ещё выдать задачу до остановки очереди: ход будет взят, клиент увидит «прочитано/печатает…», и через 5 с ход повторится. Можно не брать ход при `#stopping`, а бросать ошибку, чтобы задача повторилась.
+- **Откат образа:** после появления пометок `ai_no_key`/`ai_budget`/`preexisting` старый образ (`z.enum(CONVERSATION_ATTENTIONS)` в `@amin/contracts`) не разберёт такой диалог. Откатывать только с очисткой этих пометок. Сейчас неактуально, пока AI выключен.
 - **Переносы части 2, не сделанные и в части 4:** `plain(name, SEARCH_NAME_MAX_LENGTH)` для `get_search_options`; отказ `NODE_TLS_REJECT_UNAUTHORIZED: '0'`/`NODE_USE_ENV_PROXY` в `EnvSchema` — часть 6.
 
 ## 6. Учесть из этапов 1–3
@@ -12494,6 +13121,13 @@ Expected: пустой вывод.
 - Построчная проверка: CRITICAL 0, IMPORTANT 4 (проход-сирота при сбое нашего кода → `failed`/`internal`; SDK читает `OPENAI_CUSTOM_HEADERS` — конфигурация её запрещает; текст поставщика в сообщении `developer` — одна строка с пределом; карта после переноса), исправлены в 01cb68e в коде и в плане.
 - Итоговая проверка (полная): CRITICAL 0, IMPORTANT 1 — текст поставщика в ответах `search_tours`/`get_offer_details` без очистки — исправлено в c98bf0d вместе с MINOR (проверка `no_customer_message` внутри `try`, `return await`). Остальное — в «Переносы из части 2».
 - 2545 тестов, 215 файлов. Реальных вызовов OpenAI не было: только поддельный клиент.
+
+### Часть 3 — заявка и передача менеджеру (2026-10-13)
+
+- Семь задач по плану `03-lead-handoff.md`, рабочая ветка `stage-4-part-3` (перенесена на `main` после части 2, конфликт в `ai-turn.ts` разрешён автором). Миграция 0024 (`messages_direction_status_check` для системных сообщений, триггеры уведомлений заявок).
+- Построчная проверка: CRITICAL 0, IMPORTANT 3 (пустой `set({})` в `PATCH /api/leads` → 500; сообщение с телефона, пришедшее после передачи, не отменяло последний ответ AI; модель могла «принять» новую цену за клиента в том же проходе), исправлены в fbedc5a в коде и в плане.
+- Итоговая проверка (полная: деньги, доступ, личные данные): CRITICAL 0, IMPORTANT 1 — новая цена в другой валюте создавала заявку без согласия клиента → исход `other_currency`, заявки нет, передача менеджеру; исправлено в ccd397c вместе с тремя мелочами.
+- 2600 тестов, 223 файла.
 ```
 
 Скопируйте этот план в `docs/superpowers/plans/2026-10-13-stage-4/04-turn-trigger.md`.
@@ -12502,7 +13136,7 @@ Expected: пустой вывод.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  235 passed (235)` и `Tests  2662 passed (2662)`.
+Expected: код выхода 0; `Test Files  235 passed (235)` и `Tests  2671 passed (2671)`.
 
 - [ ] **Step 3: Коммит**
 

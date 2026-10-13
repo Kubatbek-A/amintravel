@@ -156,7 +156,11 @@ export class ConversationModes {
     );
   }
 
-  /** The conversation is done: closed and read. The customer's next message opens it again. */
+  /**
+   * The conversation is done: closed and read. The AI's replies not sent yet are cancelled, its last
+   * before a manager too: the AI does not answer a closed conversation (stage 4, part 4). The
+   * customer's next message opens it again.
+   */
   async close(conversationId: string): Promise<ModeOutcome> {
     return withoutCustomerData('change a conversation', () =>
       withTransaction(this.pool, async (tx) => {
@@ -165,6 +169,7 @@ export class ConversationModes {
           unreadCount: 0,
           ...ACTED,
         });
+        if (outcome !== 'missing') await cancelQueuedAiReplies(tx, conversationId);
         return outcome;
       }),
     );

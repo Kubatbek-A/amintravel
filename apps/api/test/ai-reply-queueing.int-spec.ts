@@ -117,6 +117,29 @@ describe('the queueing of an AI reply', () => {
     expect(await aiMessagesOf(conversationId)).toEqual([]);
   });
 
+  it("hands the AI's earlier replies not sent yet over with its last one: they go in human too", async () => {
+    const phone = numberOf();
+    const { conversationId } = await write(phone, 'Беру первый');
+    const earlier = queued(
+      await outgoing(phone).queueReply({ conversationId, author: 'ai', text: REPLY }),
+    );
+
+    const last = queued(
+      await outgoing(phone).queueReply({
+        conversationId,
+        author: 'ai',
+        text: REPLY,
+        handoff: { reason: 'asked', topic: 'customer_asked', summary: 'Вопрос о визе' },
+      }),
+    );
+
+    const rows = await db
+      .select({ id: messages.id, handoffFinal: messages.handoffFinal })
+      .from(messages)
+      .where(inArray(messages.id, [earlier, last]));
+    expect(rows.every((row) => row.handoffFinal)).toBe(true);
+  });
+
   it("queues an AI reply to the customer's latest message", async () => {
     const phone = numberOf();
     const { conversationId, messageId } = await write(phone, 'Нужен тур в Анталью');

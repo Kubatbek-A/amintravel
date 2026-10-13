@@ -226,6 +226,19 @@ export class OutgoingMessages {
       .where(eq(conversations.id, conversationId))
       .returning({ before: modeBefore });
     if (handed?.before !== 'ai') return;
+    // The AI's earlier replies not sent yet go too (stage 4, part 4): they answered before the
+    // handoff; a manager's reply or «взять» cancels them with the last one.
+    await tx
+      .update(messages)
+      .set({ handoffFinal: true })
+      .where(
+        and(
+          eq(messages.conversationId, conversationId),
+          eq(messages.author, 'ai'),
+          eq(messages.status, 'queued'),
+          eq(messages.handoffFinal, false),
+        ),
+      );
     await addModeNote(tx, conversationId, handoff);
     await announce(tx, { type: 'conversation.handoff', conversationId, reason: handoff.reason });
   }

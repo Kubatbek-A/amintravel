@@ -205,7 +205,7 @@ export class AiTurns {
       const at =
         conversation.aiDueAt === null
           ? running.leaseUntil.getTime() + TURN_BUSY_WAIT_MS
-          : now.getTime() + TURN_BUSY_WAIT_MS;
+          : Math.max(now.getTime() + TURN_BUSY_WAIT_MS, conversation.aiDueAt.getTime());
       return this.#later(tx, conversationId, new Date(at), 'busy');
     }
     if (conversation.aiDueAt === null && running === undefined) return { kind: 'none' };
@@ -479,6 +479,9 @@ export class AiTurns {
           .returning({ id: aiTurns.id });
         if (given.length === 0) return false;
         await this.runs.finish(tx, runId, 'superseded', null);
+        // Due now, unless the customer's new message set a later time: the turn comes back also when
+        // no new message queued a job (the customer deleted the message the pass answered).
+        await this.#dueAgain(tx, turn.conversationId, new Date());
         return true;
       }),
     );

@@ -325,6 +325,33 @@ describe('the job ai.reply', () => {
     expect((await conversationOf(conversationId)).aiDueAt).not.toBeNull();
   });
 
+  it('comes back for what is left when the customer deletes the message the turn answers', async () => {
+    const { conversationId } = await customerWho('Нужен тур', 'На двоих');
+    pass = async (id, options) => {
+      const reply = await replyOf(id, options);
+      await db
+        .update(messages)
+        .set({ deletedAt: new Date() })
+        .where(eq(messages.id, reply.triggerMessageId!));
+      const [left] = await db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(eq(messages.conversationId, id), eq(messages.text, 'Нужен тур')));
+      // The next pass reads what is left, as AiContextBuilder reads it.
+      pass = (again, options) => replyOf(again, options, { triggerMessageId: left!.id });
+      return reply;
+    };
+
+    expect(await replies.reply(conversationId)).toEqual({ outcome: 'superseded' });
+    near((await conversationOf(conversationId)).aiDueAt, Date.now());
+
+    expect(await replies.reply(conversationId)).toEqual({ outcome: 'queued' });
+    expect((await turnsOf(conversationId)).map((turn) => turn.status)).toEqual([
+      'interrupted',
+      'done',
+    ]);
+  });
+
   it('runs one turn for two jobs of one conversation at once', async () => {
     const { conversationId } = await customerWho('Нужен тур');
     const gate = Promise.withResolvers<void>();
