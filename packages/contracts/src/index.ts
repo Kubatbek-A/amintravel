@@ -1,4 +1,5 @@
 export * from './ai-models.js';
+export * from './ai-trace.js';
 export * from './alerts.js';
 export * from './auth.js';
 export * from './channels.js';
