@@ -59,10 +59,13 @@ function changeError(error: unknown, t: TFunction): string {
 function StatusForm({ lead }: { lead: LeadDetails }) {
   const { t } = useTranslation();
   const update = useUpdateLead(lead.id);
+  // What the form started from: a change is measured against it, not against a lead another
+  // manager has changed meanwhile, so that what this manager did not touch is not sent back.
+  const [base, setBase] = useState(lead.status);
   const [status, setStatus] = useState(lead.status);
   const [comment, setComment] = useState('');
   const change: LeadUpdate = {
-    ...(status === lead.status ? {} : { status }),
+    ...(status === base ? {} : { status }),
     ...(comment.trim() === '' ? {} : { comment: comment.trim() }),
   };
   const empty = Object.keys(change).length === 0;
@@ -72,6 +75,7 @@ function StatusForm({ lead }: { lead: LeadDetails }) {
     if (empty) return;
     update.mutate(change, {
       onSuccess: (saved) => {
+        setBase(saved.status);
         setStatus(saved.status);
         setComment('');
       },
@@ -128,14 +132,18 @@ function FieldsForm({ lead }: { lead: LeadDetails }) {
   );
   const [note, setNote] = useState(lead.note ?? '');
   const [invalid, setInvalid] = useState(false);
+  // What the form started from (see StatusForm): the fields another manager changed are not sent back.
+  const [base, setBase] = useState(() => ({
+    bookingRef: lead.supplierBookingRef,
+    commission: lead.commissionAmount,
+    note: lead.note,
+  }));
 
   const amount = parseDecimal(commission);
   const change: LeadUpdate = {
-    ...(orNull(bookingRef) === lead.supplierBookingRef
-      ? {}
-      : { supplierBookingRef: orNull(bookingRef) }),
-    ...((amount ?? null) === lead.commissionAmount ? {} : { commissionAmount: amount ?? null }),
-    ...(orNull(note) === lead.note ? {} : { note: orNull(note) }),
+    ...(orNull(bookingRef) === base.bookingRef ? {} : { supplierBookingRef: orNull(bookingRef) }),
+    ...((amount ?? null) === base.commission ? {} : { commissionAmount: amount ?? null }),
+    ...(orNull(note) === base.note ? {} : { note: orNull(note) }),
   };
   const empty = Object.keys(change).length === 0;
 
@@ -147,7 +155,14 @@ function FieldsForm({ lead }: { lead: LeadDetails }) {
       setInvalid(true);
       return;
     }
-    update.mutate(parsed.data);
+    update.mutate(parsed.data, {
+      onSuccess: (saved) =>
+        setBase({
+          bookingRef: saved.supplierBookingRef,
+          commission: saved.commissionAmount,
+          note: saved.note,
+        }),
+    });
   };
 
   return (

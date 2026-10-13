@@ -1,6 +1,6 @@
 import type { LeadDetails, LeadSummary } from '@amin/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AT, CURSOR, signedIn, STAFF } from '../test/conversations.js';
 import { renderApp } from '../test/render-app.js';
 
@@ -69,8 +69,34 @@ const details = (overrides: Partial<LeadDetails> = {}): LeadDetails => ({
   ...overrides,
 });
 
+/** A WebSocket the test drives: it delivers when told. */
+class FakeSocket {
+  static instances: FakeSocket[] = [];
+  onopen: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+
+  constructor(readonly url: string) {
+    FakeSocket.instances.push(this);
+  }
+
+  close(): void {}
+
+  send(): void {}
+
+  deliver(data: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(data) } as MessageEvent);
+  }
+}
+
 /** The «Заявки» section (stage 4, part 5). */
 describe('the «Заявки» section', () => {
+  beforeEach(() => {
+    FakeSocket.instances = [];
+    vi.stubGlobal('WebSocket', FakeSocket);
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -172,6 +198,41 @@ describe('the «Заявки» section', () => {
           .at(-1)?.body,
       ).toEqual({ supplierBookingRef: 'K-1', commissionAmount: 120.5 }),
     );
+  });
+
+  it('sends only what the manager changed, not the values another manager set meanwhile', async () => {
+    const api = signedIn(STAFF);
+    let current = details();
+    api.on('GET', `/leads/${LEAD}`, () => ({ status: 200, body: current }));
+    api.on('PATCH', `/leads/${LEAD}`, (init) => {
+      const change = JSON.parse(init.body as string) as Partial<LeadDetails>;
+      return { status: 200, body: details({ ...current, ...change, events: details().events }) };
+    });
+    const { user } = renderApp(`/leads/${LEAD}`);
+    await screen.findByRole('button', { name: 'Сохранить статус' });
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
+
+    // Another manager books the lead and sets the commission.
+    current = details({ status: 'booked', commissionAmount: 500 });
+    FakeSocket.instances[0]!.deliver({
+      type: 'lead.updated',
+      leadId: LEAD,
+      conversationId: CONVERSATION,
+    });
+    await screen.findByText(/500/);
+    const patches = () =>
+      api
+        .calls()
+        .filter((call) => call.route === `PATCH /api/leads/${LEAD}`)
+        .map((call) => call.body);
+
+    await user.type(screen.getByRole('textbox', { name: /^Комментарий/ }), 'Звонил');
+    await user.click(screen.getByRole('button', { name: 'Сохранить статус' }));
+    await waitFor(() => expect(patches()).toEqual([{ comment: 'Звонил' }]));
+
+    await user.type(screen.getByRole('textbox', { name: /^Заметка/ }), 'Важный клиент');
+    await user.click(screen.getByRole('button', { name: 'Сохранить поля' }));
+    await waitFor(() => expect(patches().at(-1)).toEqual({ note: 'Важный клиент' }));
   });
 
   it('says when the lead is not there', async () => {

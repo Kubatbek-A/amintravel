@@ -22,6 +22,9 @@ export const PROMPT_KEYS = [
   'service.after_lead',
 ] as const;
 export type PromptKey = (typeof PROMPT_KEYS)[number];
+/** The largest number of a version: the column is an `integer`. */
+export const PROMPT_VERSION_MAX = 2_147_483_647;
+
 /** The longest text of one version, in characters. */
 export const PROMPT_CONTENT_MAX = 20_000;
 /** Versions of a key on a page of its history. */
@@ -63,7 +66,7 @@ export type PromptListResponse = z.infer<typeof PromptListResponseSchema>;
 
 /** Query of `GET /api/prompts/:key/versions`: newest first, the versions below `before`. */
 export const PromptVersionsQuerySchema = z.object({
-  before: z.coerce.number().int().min(2).optional(),
+  before: z.coerce.number().int().min(2).max(PROMPT_VERSION_MAX).optional(),
 });
 export type PromptVersionsQuery = z.infer<typeof PromptVersionsQuerySchema>;
 
@@ -85,5 +88,7 @@ export const NewPromptVersionSchema = z.strictObject({
 export type NewPromptVersion = z.infer<typeof NewPromptVersionSchema>;
 
 /** Body of `POST /api/prompts/:key/activate`: the version to make the active one. */
-export const ActivatePromptSchema = z.strictObject({ version: z.int().min(1) });
+export const ActivatePromptSchema = z.strictObject({
+  version: z.int().min(1).max(PROMPT_VERSION_MAX),
+});
 export type ActivatePrompt = z.infer<typeof ActivatePromptSchema>;

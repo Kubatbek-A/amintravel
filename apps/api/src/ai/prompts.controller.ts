@@ -4,6 +4,7 @@ import {
   type NewPromptVersion,
   NewPromptVersionSchema,
   PROMPT_KEYS,
+  PROMPT_VERSION_MAX,
   type PromptKey,
   type PromptListResponse,
   type PromptVersion,
@@ -39,7 +40,7 @@ function knownKey(key: string): PromptKey {
   return found;
 }
 
-const versionPipe = new ZodValidationPipe(z.coerce.number().int().min(1));
+const versionPipe = new ZodValidationPipe(z.coerce.number().int().min(1).max(PROMPT_VERSION_MAX));
 
 /** The same answer the role guard gives; a text the store refuses is a malformed request. */
 function toHttpError(error: unknown): unknown {

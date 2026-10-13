@@ -53,8 +53,8 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
     case 'conversation.updated':
       add(conversationListsKey());
       add(conversationKey(event.conversationId));
-      // A conversation the AI left waiting (no key, the daily limit): the alert of an administrator.
-      add(AI_TODAY_KEY);
+      // The alert of an administrator about the AI (AI_TODAY_KEY) is not read on every message:
+      // it is read every few minutes and after a gap (`resync`).
       return;
     case 'conversation.handoff':
       add(conversationListsKey());

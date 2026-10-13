@@ -25,7 +25,7 @@
 | Миграция | **`0026_after_lead_prompt`** (номер — от координатора), рукописная: вторая версия `service.after_lead` («срок … из reply_promise в ответе create_lead», перенос части 3), только если текст никто не правил. Таблиц и столбцов нет | `0026_after_lead_prompt.sql` |
 | История заявки | смена комиссии, номера у поставщика, заметки — отдельная запись `lead_events` с текстом изменений (без текста заметки), после записи статуса и комментария; без миграции (перенос части 3) | `lead-changes.ts`, `leads-store.ts` |
 | Расход | по дням Бишкека и моделям за `from`–`to` (по умолчанию 30 дней, не больше 92) по индексу времени; «сегодня» — потрачено против предела, AI включён ли, сколько диалогов ждут менеджера с `ai_no_key`/`ai_budget` | `ai-usage.ts` |
-| Оповещение администратору | перенос части 4: над каждой страницей у `admin` — «нет ключа модели» и «дневной предел исчерпан» с числом ждущих диалогов; `GET /api/usage/today` раз в 5 минут и по `conversation.updated` | `ai-alerts.tsx` |
+| Оповещение администратору | перенос части 4: над каждой страницей у `admin` — «нет ключа модели» и «дневной предел исчерпан» с числом ждущих диалогов; `GET /api/usage/today` раз в 5 минут и после обрыва связи (`resync`), не на каждое сообщение | `ai-alerts.tsx` |
 | Сбои AI | вкладка «AI» в «Ошибках»: проходы `failed` и вызовы инструментов с ошибкой за 30 дней, страницами; клиент — по имени, **не по номеру**; счётчика на вкладке нет (сводка не меняется — старые тесты и кеш админки не ломаются) | `ai-failures.ts`, `ai-failures-tab.tsx` |
 | Звук | Web Audio, две ноты, не чаще раза в 2 с, только после первого щелчка или клавиши в админке (контекст создаётся в обработчике жеста); о новой заявке и о передаче (кроме передачи из-за заявки) — у всех менеджеров, вкладка открыта или нет; уведомление браузера — только вкладке в фоне, без имени и текста; сообщение клиента — без звука (m6 этапа 3: сверка приносит старые сообщения пачкой, их уведомления схлопываются по диалогу); переключатель в шапке, `localStorage` | `sound.ts`, `use-realtime.ts`, `app-layout.tsx` |
 | Настройки | поля `switch`, `choice` (`NativeSelect`), `workHours` (флажки `WEEKDAYS`, `ЧЧ:ММ`), `texts`; проверка — схемой настройки; «Поле для изменения появится позже» убрано; те же настройки групп «AI» и «Темп ответа» — и в разделе «AI» | `edit-setting-dialog.tsx`, `models-tab.tsx` |
@@ -44,10 +44,10 @@
 | 4 | 2697 и 239 |
 | 5 | 2704 и 240 |
 | 6 | 2707 и 241 |
-| 7 | 2711 и 242 |
-| 8 | 2717 и 243 |
-| 9 | 2722 и 245 |
-| 10 | 2722 и 245 |
+| 7 | 2712 и 242 |
+| 8 | 2718 и 243 |
+| 9 | 2723 и 245 |
+| 10 | 2723 и 245 |
 
 **Часть готова, когда** задачи 1–10 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний, `pnpm build && bash scripts/e2e-smoke.sh` — все строки как ожидаются (`e2e exit: 0 4 passed`). Выкладка не меняется: новых переменных и сервисов нет; миграция `0026` применяется при выкладке как обычно.
 
@@ -1557,6 +1557,14 @@ describe('the prompts of the «AI» section', () => {
     expect((await call('GET', '/prompts/system.secret/versions')).statusCode).toBe(404);
     expect((await call('GET', '/prompts/system.role/versions/99')).statusCode).toBe(404);
     expect((await call('GET', '/prompts/system.role/versions/0')).statusCode).toBe(400);
+    expect((await call('GET', '/prompts/system.role/versions/99999999999')).statusCode).toBe(400);
+    expect((await call('GET', '/prompts/system.role/versions?before=99999999999')).statusCode).toBe(
+      400,
+    );
+    expect(
+      (await call('POST', '/prompts/system.role/activate', { body: { version: 99999999999 } }))
+        .statusCode,
+    ).toBe(400);
     expect(
       (await call('POST', '/prompts/system.role/activate', { body: { version: 99 } })).statusCode,
     ).toBe(404);
@@ -2629,6 +2637,9 @@ export const PROMPT_KEYS = [
   'service.after_lead',
 ] as const;
 export type PromptKey = (typeof PROMPT_KEYS)[number];
+/** The largest number of a version: the column is an `integer`. */
+export const PROMPT_VERSION_MAX = 2_147_483_647;
+
 /** The longest text of one version, in characters. */
 export const PROMPT_CONTENT_MAX = 20_000;
 /** Versions of a key on a page of its history. */
@@ -2670,7 +2681,7 @@ export type PromptListResponse = z.infer<typeof PromptListResponseSchema>;
 
 /** Query of `GET /api/prompts/:key/versions`: newest first, the versions below `before`. */
 export const PromptVersionsQuerySchema = z.object({
-  before: z.coerce.number().int().min(2).optional(),
+  before: z.coerce.number().int().min(2).max(PROMPT_VERSION_MAX).optional(),
 });
 export type PromptVersionsQuery = z.infer<typeof PromptVersionsQuerySchema>;
 
@@ -2692,7 +2703,9 @@ export const NewPromptVersionSchema = z.strictObject({
 export type NewPromptVersion = z.infer<typeof NewPromptVersionSchema>;
 
 /** Body of `POST /api/prompts/:key/activate`: the version to make the active one. */
-export const ActivatePromptSchema = z.strictObject({ version: z.int().min(1) });
+export const ActivatePromptSchema = z.strictObject({
+  version: z.int().min(1).max(PROMPT_VERSION_MAX),
+});
 export type ActivatePrompt = z.infer<typeof ActivatePromptSchema>;
 ```
 
@@ -3093,6 +3106,7 @@ import {
   type NewPromptVersion,
   NewPromptVersionSchema,
   PROMPT_KEYS,
+  PROMPT_VERSION_MAX,
   type PromptKey,
   type PromptListResponse,
   type PromptVersion,
@@ -3128,7 +3142,7 @@ function knownKey(key: string): PromptKey {
   return found;
 }
 
-const versionPipe = new ZodValidationPipe(z.coerce.number().int().min(1));
+const versionPipe = new ZodValidationPipe(z.coerce.number().int().min(1).max(PROMPT_VERSION_MAX));
 
 /** The same answer the role guard gives; a text the store refuses is a malformed request. */
 function toHttpError(error: unknown): unknown {
@@ -8212,7 +8226,7 @@ Expected: пустой вывод.
 ```tsx
 import type { LeadDetails, LeadSummary } from '@amin/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AT, CURSOR, signedIn, STAFF } from '../test/conversations.js';
 import { renderApp } from '../test/render-app.js';
 
@@ -8281,8 +8295,34 @@ const details = (overrides: Partial<LeadDetails> = {}): LeadDetails => ({
   ...overrides,
 });
 
+/** A WebSocket the test drives: it delivers when told. */
+class FakeSocket {
+  static instances: FakeSocket[] = [];
+  onopen: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+
+  constructor(readonly url: string) {
+    FakeSocket.instances.push(this);
+  }
+
+  close(): void {}
+
+  send(): void {}
+
+  deliver(data: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(data) } as MessageEvent);
+  }
+}
+
 /** The «Заявки» section (stage 4, part 5). */
 describe('the «Заявки» section', () => {
+  beforeEach(() => {
+    FakeSocket.instances = [];
+    vi.stubGlobal('WebSocket', FakeSocket);
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -8386,6 +8426,41 @@ describe('the «Заявки» section', () => {
     );
   });
 
+  it('sends only what the manager changed, not the values another manager set meanwhile', async () => {
+    const api = signedIn(STAFF);
+    let current = details();
+    api.on('GET', `/leads/${LEAD}`, () => ({ status: 200, body: current }));
+    api.on('PATCH', `/leads/${LEAD}`, (init) => {
+      const change = JSON.parse(init.body as string) as Partial<LeadDetails>;
+      return { status: 200, body: details({ ...current, ...change, events: details().events }) };
+    });
+    const { user } = renderApp(`/leads/${LEAD}`);
+    await screen.findByRole('button', { name: 'Сохранить статус' });
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
+
+    // Another manager books the lead and sets the commission.
+    current = details({ status: 'booked', commissionAmount: 500 });
+    FakeSocket.instances[0]!.deliver({
+      type: 'lead.updated',
+      leadId: LEAD,
+      conversationId: CONVERSATION,
+    });
+    await screen.findByText(/500/);
+    const patches = () =>
+      api
+        .calls()
+        .filter((call) => call.route === `PATCH /api/leads/${LEAD}`)
+        .map((call) => call.body);
+
+    await user.type(screen.getByRole('textbox', { name: /^Комментарий/ }), 'Звонил');
+    await user.click(screen.getByRole('button', { name: 'Сохранить статус' }));
+    await waitFor(() => expect(patches()).toEqual([{ comment: 'Звонил' }]));
+
+    await user.type(screen.getByRole('textbox', { name: /^Заметка/ }), 'Важный клиент');
+    await user.click(screen.getByRole('button', { name: 'Сохранить поля' }));
+    await waitFor(() => expect(patches().at(-1)).toEqual({ note: 'Важный клиент' }));
+  });
+
   it('says when the lead is not there', async () => {
     signedIn(STAFF);
     renderApp(`/leads/${LEAD}`);
@@ -8401,7 +8476,7 @@ describe('the «Заявки» section', () => {
 
 Run: `pnpm vitest run apps/admin/src/pages/leads-page.spec.tsx`
 
-Expected: FAIL. `Unable to find role="link" and name "Заявки"`, `Unable to find role="heading" and name "Заявка: Айгуль"`, `Unable to find role="button" and name "Сохранить статус"`, `Unable to find an element with the text: Заявка не найдена: возможно, ссылка устарела.` (раздела нет); `Test Files  1 failed (1)`, `Tests  4 failed (4)`.
+Expected: FAIL. `Unable to find role="link" and name "Заявки"`, `Unable to find role="heading" and name "Заявка: Айгуль"`, `Unable to find role="button" and name "Сохранить статус"`, `Unable to find an element with the text: Заявка не найдена: возможно, ссылка устарела.` (раздела нет); `Test Files  1 failed (1)`, `Tests  5 failed (5)`.
 
 - [ ] **Step 3: Написать реализацию**
 
@@ -8745,10 +8820,13 @@ function changeError(error: unknown, t: TFunction): string {
 function StatusForm({ lead }: { lead: LeadDetails }) {
   const { t } = useTranslation();
   const update = useUpdateLead(lead.id);
+  // What the form started from: a change is measured against it, not against a lead another
+  // manager has changed meanwhile, so that what this manager did not touch is not sent back.
+  const [base, setBase] = useState(lead.status);
   const [status, setStatus] = useState(lead.status);
   const [comment, setComment] = useState('');
   const change: LeadUpdate = {
-    ...(status === lead.status ? {} : { status }),
+    ...(status === base ? {} : { status }),
     ...(comment.trim() === '' ? {} : { comment: comment.trim() }),
   };
   const empty = Object.keys(change).length === 0;
@@ -8758,6 +8836,7 @@ function StatusForm({ lead }: { lead: LeadDetails }) {
     if (empty) return;
     update.mutate(change, {
       onSuccess: (saved) => {
+        setBase(saved.status);
         setStatus(saved.status);
         setComment('');
       },
@@ -8814,14 +8893,18 @@ function FieldsForm({ lead }: { lead: LeadDetails }) {
   );
   const [note, setNote] = useState(lead.note ?? '');
   const [invalid, setInvalid] = useState(false);
+  // What the form started from (see StatusForm): the fields another manager changed are not sent back.
+  const [base, setBase] = useState(() => ({
+    bookingRef: lead.supplierBookingRef,
+    commission: lead.commissionAmount,
+    note: lead.note,
+  }));
 
   const amount = parseDecimal(commission);
   const change: LeadUpdate = {
-    ...(orNull(bookingRef) === lead.supplierBookingRef
-      ? {}
-      : { supplierBookingRef: orNull(bookingRef) }),
-    ...((amount ?? null) === lead.commissionAmount ? {} : { commissionAmount: amount ?? null }),
-    ...(orNull(note) === lead.note ? {} : { note: orNull(note) }),
+    ...(orNull(bookingRef) === base.bookingRef ? {} : { supplierBookingRef: orNull(bookingRef) }),
+    ...((amount ?? null) === base.commission ? {} : { commissionAmount: amount ?? null }),
+    ...(orNull(note) === base.note ? {} : { note: orNull(note) }),
   };
   const empty = Object.keys(change).length === 0;
 
@@ -8833,7 +8916,14 @@ function FieldsForm({ lead }: { lead: LeadDetails }) {
       setInvalid(true);
       return;
     }
-    update.mutate(parsed.data);
+    update.mutate(parsed.data, {
+      onSuccess: (saved) =>
+        setBase({
+          bookingRef: saved.supplierBookingRef,
+          commission: saved.commissionAmount,
+          note: saved.note,
+        }),
+    });
   };
 
   return (
@@ -9343,13 +9433,13 @@ export function AppLayout() {
 
 Run: `pnpm vitest run apps/admin/src/pages/leads-page.spec.tsx`
 
-Expected: PASS. `Test Files  1 passed (1)` и `Tests  4 passed (4)`.
+Expected: PASS. `Test Files  1 passed (1)` и `Tests  5 passed (5)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  242 passed (242)` и `Tests  2711 passed (2711)`.
+Expected: код выхода 0; `Test Files  242 passed (242)` и `Tests  2712 passed (2712)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -9372,7 +9462,7 @@ Expected: пустой вывод.
 - «Модель и настройки» — модели кода с ценами за 1 млн токенов (вход, из кеша, запись в кеш, выход), уровнями рассуждения, пометками «Используется» и «По умолчанию»; ниже — настройки групп «AI» и «Темп ответа» с тем же окном изменения, что в «Настройках» (задача 5), и тем же журналом.
 - «Расход» — сегодня: включён ли AI, потрачено из предела (полоса), модель, исчерпан ли предел, сколько диалогов ждут менеджера без ключа и из-за предела; затем 30 дней по дням и моделям с итогом.
 
-Оповещение администратору (перенос части 4, карта, раздел 3 «Ключ OpenAI» и «Расход»): над каждой страницей, только `admin` — «AI не отвечает: на сервере нет ключа модели» (есть диалоги `ai_no_key`) и «…дневной предел расхода исчерпан» (с суммами и числом ждущих), со ссылкой на раздел. Читает `GET /api/usage/today` раз в 5 минут и по живым обновлениям (задача 9); пока всё в порядке или ответ не пришёл — ничего. Раздел — отдельный файл сборки; оповещение и его данные — в основном файле, но без кода вкладок (`ai-text.ts` отдельно от `usage-tab.tsx`).
+Оповещение администратору (перенос части 4, карта, раздел 3 «Ключ OpenAI» и «Расход»): над каждой страницей, только `admin` — «AI не отвечает: на сервере нет ключа модели» (есть диалоги `ai_no_key`) и «…дневной предел расхода исчерпан» (с суммами и числом ждущих), со ссылкой на раздел. Читает `GET /api/usage/today` раз в 5 минут и после обрыва связи (`resync`, задача 9); пока всё в порядке или ответ не пришёл — ничего. Раздел — отдельный файл сборки; оповещение и его данные — в основном файле, но без кода вкладок (`ai-text.ts` отдельно от `usage-tab.tsx`).
 
 **Files:**
 - Create: `apps/admin/src/api/ai.ts`, `apps/admin/src/ai/use-ai.ts`, `apps/admin/src/ai/ai-text.ts`, `apps/admin/src/ai/prompts-tab.tsx`, `apps/admin/src/ai/models-tab.tsx`, `apps/admin/src/ai/usage-tab.tsx`, `apps/admin/src/pages/ai-page.tsx`, `apps/admin/src/alerts/ai-alerts.tsx`
@@ -10945,7 +11035,7 @@ Expected: PASS. `Test Files  1 passed (1)` и `Tests  6 passed (6)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  243 passed (243)` и `Tests  2717 passed (2717)`.
+Expected: код выхода 0; `Test Files  243 passed (243)` и `Tests  2718 passed (2718)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -10964,7 +11054,7 @@ Expected: пустой вывод.
 
 Спецификация, раздел 9: «уведомления менеджерам о новой заявке, передаче диалога и сбое канала — звук и уведомление браузера при открытой вкладке»; переносы этапа 3 (часть 6 и m6) и частей 2–4.
 
-- Живые обновления: `lead.created` и `lead.updated` перечитывают списки заявок и карточку; `conversation.handoff` — диалог и списки; `conversation.updated` — ещё и сегодняшний день AI (оповещение администратора); после разрыва и `resync` — всё это тоже.
+- Живые обновления: `lead.created` и `lead.updated` перечитывают списки заявок и карточку; `conversation.handoff` — диалог и списки; `conversation.updated` — диалог и списки (сегодняшний день AI для оповещения читается раз в 5 минут и после `resync`); после разрыва и `resync` — всё это тоже.
 - Звук (`realtime/sound.ts`): две короткие ноты Web Audio (без файла — нечему спорить с политикой содержимого), не чаще раза в 2 с, — о новой заявке и о передаче диалога (кроме передачи из-за заявки: о ней уже сказала заявка), у всех менеджеров (ответ владельца 4), открыта вкладка или нет. Уведомление браузера — как раньше, только пока вкладка в фоне: «Новая заявка» и «Диалог передан менеджеру» с причиной, без имени и текста клиента; щелчок открывает заявку или диалог. Сообщение клиента звука не даёт: сверка может принести много старых сообщений разом (m6 этапа 3), а уведомления о них и так схлопываются по диалогу (`tag`). Переключатель «Звук: вкл./выкл.» в шапке (`aria-pressed`) хранится в этом браузере (`localStorage`); браузер играет звук, когда менеджер уже щёлкнул по админке (его правило): контекст Web Audio создаётся и возобновляется только в первом `pointerdown` или `keydown` (`createChime().unlock`), до этого звука нет, уведомление браузера показывается.
 - «Ошибки» → вкладка «AI» (`GET /api/errors/ai`): когда, что не удалось (ход AI с моделью или инструмент), код, ссылка на диалог — имя клиента или «Открыть диалог», никогда номер.
 - `e2e`: администратор открывает «Заявки», «AI» (промпты, вторая версия текста после заявки, расход) и вкладку «AI» в «Ошибках» под политикой содержимого сервера — без ошибок в консоли; `e2e-smoke.sh` ждёт 4 сценария.
@@ -11390,8 +11480,8 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
     case 'conversation.updated':
       add(conversationListsKey());
       add(conversationKey(event.conversationId));
-      // A conversation the AI left waiting (no key, the daily limit): the alert of an administrator.
-      add(AI_TODAY_KEY);
+      // The alert of an administrator about the AI (AI_TODAY_KEY) is not read on every message:
+      // it is read every few minutes and after a gap (`resync`).
       return;
     case 'conversation.handoff':
       add(conversationListsKey());
@@ -12323,7 +12413,7 @@ Expected: PASS. `Test Files  2 passed (2)` и `Tests  5 passed (5)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  245 passed (245)` и `Tests  2722 passed (2722)`.
+Expected: код выхода 0; `Test Files  245 passed (245)` и `Tests  2723 passed (2723)`.
 
 - [ ] **Step 6: Проверить сборку и браузер**
 
@@ -12831,14 +12921,17 @@ Expected: пустой вывод.
 - **Не сделано в части 5, остаётся:** `ai_failures` не обнуляется ходом, который не начался, и новым сообщением (перенос части 4) — это логика хода, не админки: решить в части 6 по живым диалогам. «Взять» диалог, который AI уже передал, заметки не пишет; переходы статуса заявки свободные (переносы части 3) — оставлены как есть, история заявки показывает каждый переход. Индекса `leads_assigned_manager_id_idx` нет: фильтра «мои заявки» нет.
 - **Заметка «AI передал диалог…»** уже подписывает слова AI («Кратко: …» после «AI передал диалог менеджеру»), текст заметки не менялся (перенос части 3).
 - **Часть 6, живой номер:** звук играет только после щелчка в админке (правило браузеров) — проверить в Chrome и Safari на живой заявке; уведомление о передаче приходит без звука, если в те же 2 с пришла заявка.
-- **Этап 6 (рабочий номер):** админка администратора перечитывает `GET /api/usage/today` на каждый пакет `conversation.updated` — на рабочем потоке реже (отдельным событием пометки). У вкладки «AI» в «Ошибках» нет счётчика (сводка не менялась).
+- **Этап 6 (рабочий номер):** у вкладки «AI» в «Ошибках» нет счётчика (сводка не менялась). `GET /api/usage/today` админка читает раз в 5 минут и после `resync`, не на каждое `conversation.updated` (итоговая проверка части 5); если оповещение понадобится быстрее — флаг `attention` в событии.
 - **Часть 6:** передача менеджеру теряется, если `#handOver` упал после второго сбоя хода (перенос итоговой проверки части 4): пометка `ai_failed` (значение `conversations_attention_check`, миграция — номер от координатора, текст в `ru.ts` `conversations.conversation.attentionText.ai_failed`) в `catch` вокруг `#handOver`. В части 5 не сделано: одна миграция части — `0026`. Сбои хода уже видны во вкладке «AI» раздела «Ошибки». `ai_failures` при «вернуть AI» обнуляется (часть 5).
 - **Часть 6 (трассировка):** `ai-trace.ts` сортирует вызовы `asc(aiRunId)` и режет `limit(200)` — при больше чем 200 вызовах теряются вызовы последнего прохода (того, что дал ответ). Сортировать `desc(aiRunId), desc(step), desc(createdAt)` и `calls.reverse()`.
 - **Этап 6 (сбои AI):** у `ai_runs status = 'failed'` нет частичного индекса — запрос читает все проходы за 30 дней по `ai_runs_created_at_idx`. На рабочем потоке — `index('ai_runs_failed_created_at_idx').on(t.createdAt).where(sql`status = 'failed'`)`.
 - **Часть 6 (промпты):** два администратора, открывшие «Изменить» одновременно: второй молча затирает первого (оба текста остаются в истории). Можно передавать `baseVersion` и отвечать 409. Сохранение без изменения текста создаёт новую версию — отключать «Сохранить», пока текст равен действующему.
-- **Часть 6 (карточка заявки):** формы держат свои значения, пока карточка обновляется вживую: если другой менеджер сменил статус, «Сохранить статус» с комментарием вернёт старый статус. Исправление в двух строках (`lead-page.tsx`, `key` форм): `key={`status-${current.id}-${current.status}`}` и `key={`fields-${current.id}-${current.supplierBookingRef ?? ''}-${current.commissionAmount ?? ''}-${current.note ?? ''}`}` + тест.
+- **Часть 6 (карточка заявки):** формы считают изменение от значений, с которых начали (итоговая проверка части 5), — чужая правка не откатывается. Не сделано: подсказка «Заявку изменили, пока вы её правили» с кнопкой «Взять текущие значения»; поля формы не обновляются сами, пока их не трогали.
 - **Часть 6 (тексты):** «Модель и настройки» показывает уровни рассуждения кодами (`model.efforts.join`), «Расход» — `рассуждение: low`: использовать `choiceLabel('ai.effort', …)`. Вступление «Заявки» говорит «оформил AI», а источник бывает и `manager`.
 - **Часть 6 (сборка):** вынести `AI_TODAY_KEY`, `LEADS_KEY`, `leadKey`, `leadListsKey` в маленький модуль ключей, чтобы `use-ai.ts`, `api/ai.ts`, `use-leads.ts`, `api/leads.ts` ушли в файлы разделов (около 3–4 КБ).
+- **Часть 6 (основной файл):** основной файл вырос с 405,2 до 426,6 kB (+5,7 kB gzip): тексты `ru-ai`/`ru-leads`, `use-ai`/`api/ai`, `sound`. Тексты разделов — отдельными пространствами i18n, которые загружаются вместе с разделом.
+- **Часть 6 (`ChoiceField`):** если сохранённое значение не входит в `options` (например, модель убрали из кода), список показывает первый вариант, а отправляется старое значение. Показывать его отдельной строкой «(нет в списке)».
+- **Часть 6 (`createChime.unlock`):** слушатели с `once: true`; если `new AudioContext()` бросил исключение, повторной попытки нет. Снимать слушатели только после успешного создания.
 - **Мелочь:** длина версии промпта — `char_length` в истории и `content.length` (UTF-16) в версии расходятся на эмодзи.
 
 ## 6. Учесть из этапов 1–3
@@ -12948,7 +13041,7 @@ Expected: пустой вывод.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  245 passed (245)` и `Tests  2722 passed (2722)`.
+Expected: код выхода 0; `Test Files  245 passed (245)` и `Tests  2723 passed (2723)`.
 
 - [ ] **Step 3: Коммит**
 

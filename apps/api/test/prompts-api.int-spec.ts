@@ -165,6 +165,14 @@ describe('the prompts of the «AI» section', () => {
     expect((await call('GET', '/prompts/system.secret/versions')).statusCode).toBe(404);
     expect((await call('GET', '/prompts/system.role/versions/99')).statusCode).toBe(404);
     expect((await call('GET', '/prompts/system.role/versions/0')).statusCode).toBe(400);
+    expect((await call('GET', '/prompts/system.role/versions/99999999999')).statusCode).toBe(400);
+    expect((await call('GET', '/prompts/system.role/versions?before=99999999999')).statusCode).toBe(
+      400,
+    );
+    expect(
+      (await call('POST', '/prompts/system.role/activate', { body: { version: 99999999999 } }))
+        .statusCode,
+    ).toBe(400);
     expect(
       (await call('POST', '/prompts/system.role/activate', { body: { version: 99 } })).statusCode,
     ).toBe(404);
