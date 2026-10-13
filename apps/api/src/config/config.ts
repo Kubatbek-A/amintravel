@@ -144,6 +144,25 @@ export const EnvSchema = z
     OPENAI_CUSTOM_HEADERS: unsetWhenEmpty(
       z.never({ error: 'is not used by amin: remove it from the environment' }),
     ),
+    /**
+     * Read by Node itself for every request it makes — to OpenAI, the suppliers, WAHA: `0` would
+     * take any certificate, so a request and its key could be read on the way. Refused; `1`, Node's
+     * own default, is taken. The message names the variable, never its value (stage 4, part 6).
+     */
+    NODE_TLS_REJECT_UNAUTHORIZED: unsetWhenEmpty(
+      z.literal('1', {
+        error: 'must not switch the check of certificates off: remove it from the environment',
+      }),
+    ),
+    /**
+     * Read by Node 24 itself: with it, fetch sends every request through the proxy of HTTPS_PROXY.
+     * amin's requests go straight to their services, so the variable is refused (stage 4, part 6).
+     */
+    NODE_USE_ENV_PROXY: unsetWhenEmpty(
+      z.never({
+        error: 'is not used by amin: requests go straight to their services; remove it',
+      }),
+    ),
   })
   .superRefine((env, ctx) => {
     // WAHA is reached at its address with its key: both, or neither.
