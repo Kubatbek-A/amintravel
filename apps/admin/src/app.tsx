@@ -52,6 +52,7 @@ const LeadsPage = lazySection(() =>
 const LeadPage = lazySection(() =>
   import('./pages/lead-page.js').then((module) => module.LeadPage),
 );
+const AiPage = lazySection(() => import('./pages/ai-page.js').then((module) => module.AiPage));
 
 /**
  * The password form inside the frame when chosen from the menu, alone when it is required. Once a
@@ -93,6 +94,14 @@ export function AppRoutes() {
         <Route path="leads" element={<LeadsPage />} />
         <Route path="leads/:id" element={<LeadPage />} />
         <Route path="search" element={<SearchPage />} />
+        <Route
+          path="ai"
+          element={
+            <RequireRole role="admin">
+              <AiPage />
+            </RequireRole>
+          }
+        />
         <Route
           path="managers"
           element={

@@ -15,6 +15,7 @@ import { useDisclosure } from '@mantine/hooks';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink as RouterNavLink, Outlet } from 'react-router';
+import { AiAlerts } from '../alerts/ai-alerts.js';
 import { ChannelAlerts } from '../alerts/channel-alerts.js';
 import { useCurrentManager, useLogout } from '../auth/session.js';
 import { useRealtime } from '../realtime/use-realtime.js';
@@ -22,8 +23,8 @@ import { SectionBoundary } from './section-boundary.js';
 
 /**
  * The frame of every signed-in page: name and sign-out on top, the menu on the left, the alerts of
- * the channels and the page — or a loader while a section loaded on demand arrives, or a message if
- * it fails — in the middle. It keeps the live updates of the tab open (useRealtime) for a manager
+ * the channels (and of the AI, for an administrator) and the page — or a loader while a section
+ * loaded on demand arrives, or a message if it fails — in the middle. It keeps the live updates of the tab open (useRealtime) for a manager
  * who may use the panel, and says when they are lost.
  */
 export function AppLayout() {
@@ -46,6 +47,7 @@ export function AppLayout() {
     { to: '/search', label: t('layout.search'), end: false },
     ...(me.data?.role === 'admin'
       ? [
+          { to: '/ai', label: t('layout.ai'), end: false },
           { to: '/managers', label: t('layout.managers'), end: false },
           { to: '/suppliers', label: t('layout.suppliers'), end: false },
           { to: '/settings', label: t('layout.settings'), end: false },
@@ -106,6 +108,7 @@ export function AppLayout() {
       </AppShell.Navbar>
       <AppShell.Main>
         <ChannelAlerts />
+        <AiAlerts />
         {logout.isError && (
           <Alert color="red" role="alert" mb="md">
             {t('layout.logoutFailed')}
