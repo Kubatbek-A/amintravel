@@ -688,9 +688,10 @@ export type MessageAuthor = (typeof MESSAGE_AUTHORS)[number];
 export const MESSAGE_TYPES = ['text', 'image', 'audio', 'video', 'document', 'other'] as const;
 export type MessageType = (typeof MESSAGE_TYPES)[number];
 /**
- * `received` — every incoming message; an outgoing one goes `queued` → `sent` → `delivered` →
- * `read`, or ends `failed` (the channel refused it after the retries) or `cancelled` (an AI reply a
- * manager overtook before it was sent: spec, section 11).
+ * `received` — every incoming message, and every note of the system (stage 4, part 3: a change of
+ * who answers), which is ours and never goes to the channel; an outgoing message goes `queued` →
+ * `sent` → `delivered` → `read`, or ends `failed` (the channel refused it after the retries) or
+ * `cancelled` (an AI reply a manager overtook before it was sent: spec, section 11).
  */
 export const MESSAGE_STATUSES = [
   'received',
@@ -991,9 +992,10 @@ export const messages = pgTable(
       'messages_direction_author_check',
       sql`(${t.direction} = 'in') = (${t.author} = 'customer')`,
     ),
+    // A note of the system is `received` too: it is never sent (stage 4, part 3).
     check(
       'messages_direction_status_check',
-      sql`(${t.direction} = 'in') = (${t.status} = 'received')`,
+      sql`(${t.direction} = 'in' or ${t.author} = 'system') = (${t.status} = 'received')`,
     ),
     check('messages_manager_id_check', sql`${t.managerId} is null or ${t.author} = 'manager'`),
     // WAHA's reaction is an emoji, at most 100 characters (waha-events.ts reads it so).

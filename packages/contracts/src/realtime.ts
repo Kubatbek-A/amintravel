@@ -1,5 +1,6 @@
 import * as z from 'zod';
 import { MESSAGE_AUTHORS } from './conversations.js';
+import { HANDOFF_REASONS } from './leads.js';
 
 /*
  * The live updates of the admin panel (spec, section 9 «WebSocket»; stage 3, part 6): one
@@ -34,11 +35,18 @@ const MessageEvent = <T extends 'message.created' | 'message.updated' | 'message
     author: z.enum(MESSAGE_AUTHORS),
   });
 
+const LeadEvent = <T extends 'lead.created' | 'lead.updated'>(type: T) =>
+  z.object({ type: z.literal(type), leadId: z.uuid(), conversationId: z.uuid() });
+
 /**
  * - `conversation.updated` — the conversation changed (a new message, its mode, status, unread
  *   count, assignment, mark);
  * - `message.created`, `message.updated` (text, deletion, reaction, file, hold), `message.status`;
  * - `channel.status` — what the alerts show changed (the session, a restriction, held messages);
+ * - `lead.created`, `lead.updated` (its status, its fields, a comment) — a lead of the conversation
+ *   (stage 4, part 3);
+ * - `conversation.handoff` — the AI handed the conversation to a manager, and why: the panel tells
+ *   the managers (stage 4, part 5);
  * - `resync` — the server may have missed changes (its connection to the database was lost): the
  *   panel reads everything again, as after a reconnection of its own.
  */
@@ -48,6 +56,13 @@ export const RealtimeEventSchema = z.discriminatedUnion('type', [
   MessageEvent('message.updated'),
   MessageEvent('message.status'),
   z.object({ type: z.literal('channel.status'), channel: z.literal('whatsapp') }),
+  LeadEvent('lead.created'),
+  LeadEvent('lead.updated'),
+  z.object({
+    type: z.literal('conversation.handoff'),
+    conversationId: z.uuid(),
+    reason: z.enum(HANDOFF_REASONS),
+  }),
   z.object({ type: z.literal('resync') }),
 ]);
 export type RealtimeEvent = z.infer<typeof RealtimeEventSchema>;

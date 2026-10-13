@@ -10,6 +10,9 @@ describe('the events of the live updates', () => {
     { type: 'message.updated', conversationId: ID, messageId: ID, author: 'ai' },
     { type: 'message.status', conversationId: ID, messageId: ID, author: 'manager' },
     { type: 'channel.status', channel: 'whatsapp' },
+    { type: 'lead.created', leadId: ID, conversationId: ID },
+    { type: 'lead.updated', leadId: ID, conversationId: ID },
+    { type: 'conversation.handoff', conversationId: ID, reason: 'lead' },
     { type: 'resync' },
   ])('reads $type', (event) => {
     expect(RealtimeEventSchema.parse(event)).toEqual(event);
@@ -23,7 +26,23 @@ describe('the events of the live updates', () => {
         text: 'Привет',
       }),
     ).toEqual({ type: 'conversation.updated', conversationId: ID });
-    expect(RealtimeEventSchema.safeParse({ type: 'lead.created', leadId: ID }).success).toBe(false);
+    expect(RealtimeEventSchema.safeParse({ type: 'lead.deleted', leadId: ID }).success).toBe(false);
+    expect(
+      RealtimeEventSchema.safeParse({
+        type: 'conversation.handoff',
+        conversationId: ID,
+        reason: 'bored',
+      }).success,
+    ).toBe(false);
+    expect(
+      RealtimeEventSchema.parse({
+        type: 'lead.created',
+        leadId: ID,
+        conversationId: ID,
+        customerName: 'Айгуль',
+        phone: '996555123456',
+      }),
+    ).toEqual({ type: 'lead.created', leadId: ID, conversationId: ID });
     expect(
       RealtimeEventSchema.safeParse({ type: 'conversation.updated', conversationId: '996555' })
         .success,

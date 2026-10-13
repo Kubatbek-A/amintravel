@@ -8,6 +8,7 @@ export * from './deliveries.js';
 export * from './error-log.js';
 export * from './errors.js';
 export * from './health.js';
+export * from './leads.js';
 export * from './managers.js';
 export * from './phone-numbers.js';
 export * from './realtime.js';

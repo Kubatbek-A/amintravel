@@ -58,7 +58,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 24 });
+    expect(result).toEqual({ applied: 25 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -116,7 +116,8 @@ describe('runMigrations', () => {
       'supplier_routes_set_updated_at',
       'suppliers_set_updated_at',
     ]);
-    // What the «Диалоги» section and the alerts show is announced when it changes (part 6).
+    // What the «Диалоги» section and the alerts show is announced when it changes (part 6), and
+    // so are the leads (stage 4, part 3).
     const notifying = await query<{ tgname: string }>(
       url,
       "SELECT tgname FROM pg_trigger WHERE tgname LIKE '%_notify_change' ORDER BY tgname",
@@ -125,6 +126,8 @@ describe('runMigrations', () => {
       'attachments_notify_change',
       'channel_watch_notify_change',
       'conversations_notify_change',
+      'lead_events_notify_change',
+      'leads_notify_change',
       'messages_notify_change',
     ]);
     const seeded = await query<{ code: string }>(
@@ -145,7 +148,7 @@ describe('runMigrations', () => {
       { key: 'system.role', version: 1, active: true },
       { key: 'system.sales', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '24' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '25' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -290,7 +293,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '24' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '25' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -321,7 +324,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 24 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '24' }]);
+    expect(results).toEqual([{ applied: 25 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '25' }]);
   });
 });
