@@ -117,7 +117,9 @@ type Claim =
  *    message typed until a moment (`typing_until`; it counts for the pace from now on) and puts the
  *    job of the send in the queue for that moment; then the channel shows "typing…". The worker
  *    never sleeps: a pause is the start time of a job. A reply cancelled meanwhile (a manager took
- *    the conversation) has its typing stopped by that job (ChannelGateway.abandon).
+ *    the conversation) has its typing stopped by that job (ChannelGateway.abandon). An AI reply
+ *    whose turn showed "typing…" (its job's `typingSince`, stage 4 part 4) types only what is left
+ *    of the time, and nothing more when a second at most is left: it goes at once.
  * 4. The send: the claim takes a lease (`sending_until`) — no other attempt sends the message
  *    until it ends, so two attempts that overlap (a job retried while it still runs, a second
  *    worker) send it once — and puts a guard job in the queue for when it ends. Outside the
@@ -155,8 +157,15 @@ export class MessageSender {
   /**
    * `lastAttempt`: no retry follows a failure of this one. `guard`: the job the end of a lease
    * left in the queue — it never sends, it only fails a message whose attempt ended without a word.
+   * `typingSince`: an AI reply whose turn showed "typing…" since then (stage 4, part 4) — the first
+   * claim types only what is left of the typing time.
    */
-  async send(messageId: string, lastAttempt: boolean, guard = false): Promise<void> {
+  async send(
+    messageId: string,
+    lastAttempt: boolean,
+    guard = false,
+    typingSince?: Date,
+  ): Promise<void> {
     const [message] = await this.db
       .select({
         channel: messages.channel,
@@ -201,7 +210,7 @@ export class MessageSender {
     }
 
     const claim = await withoutCustomerData('claim a message', () =>
-      withTransaction(this.pool, (tx) => this.#claim(tx, messageId, pace)),
+      withTransaction(this.pool, (tx) => this.#claim(tx, messageId, pace, typingSince)),
     );
     if ('skip' in claim) {
       // An unknown outcome is a failure the manager must see: it is logged as `#fail` logs one.
@@ -288,7 +297,12 @@ export class MessageSender {
     );
   }
 
-  async #claim(tx: Tx, messageId: string, pace: SendPace): Promise<Claim> {
+  async #claim(
+    tx: Tx,
+    messageId: string,
+    pace: SendPace,
+    typingSince: Date | undefined,
+  ): Promise<Claim> {
     const [owner] = await tx
       .select({ conversationId: messages.conversationId })
       .from(messages)
@@ -421,7 +435,9 @@ export class MessageSender {
       const paced = new Date();
       const deferred = await nextSendAt(tx, owner.conversationId, pace, paced);
       if (deferred !== null) return this.#deferTo(tx, messageId, deferred);
-      const typing = typingTime(outgoing.text, pace);
+      // An AI reply: the customer saw "typing…" while its turn ran (stage 4, part 4) — only the rest.
+      const typed = typingSince === undefined ? 0 : paced.getTime() - typingSince.getTime();
+      const typing = Math.max(0, typingTime(outgoing.text, pace) - Math.max(0, typed));
       const until = new Date(paced.getTime() + typing);
       // From now on the message counts for the pace, at the time it will go.
       await tx
@@ -432,7 +448,8 @@ export class MessageSender {
         await this.queue.enqueue(messageSendQueue, { messageId }, { tx, startAfter: until });
         return { type: outgoing };
       }
-      typeFirst = typing > 0;
+      // Typed for a moment more only when the turn did not show it.
+      typeFirst = typing > 0 && typingSince === undefined;
     } else if (message.typingUntil.getTime() - now.getTime() > WAIT_TOLERANCE_MS) {
       // A job that came before the typing is over (a retry, the guard): it waits for its time.
       return this.#deferTo(tx, messageId, message.typingUntil);

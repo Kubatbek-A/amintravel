@@ -69,6 +69,13 @@ interface ChannelWork {
   refresher: ConversationRefresher;
 }
 
+/** A time a job carries (ISO 8601); undefined for none, or one that is not a time. */
+function dateOf(value: string | undefined): Date | undefined {
+  if (value === undefined) return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
 /** The handlers every worker runs. Later parts add theirs here. */
 function appJobHandlers(
   cleanup: CleanupService,
@@ -88,7 +95,12 @@ function appJobHandlers(
     ),
     jobHandler(mediaFetchQueue, (job) => channels.media.fetch(job.data, isLastAttempt(job))),
     jobHandler(messageSendQueue, (job) =>
-      channels.sender.send(job.data.messageId, isLastAttempt(job), job.data.guard === true),
+      channels.sender.send(
+        job.data.messageId,
+        isLastAttempt(job),
+        job.data.guard === true,
+        dateOf(job.data.typingSince),
+      ),
     ),
     jobHandler(whatsappContactsQueue, () => channels.contacts.run()),
     jobHandler(channelWatchdogQueue, () => channels.watchdog.run()),
