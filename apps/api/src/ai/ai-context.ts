@@ -56,6 +56,12 @@ const CYRILLIC = /[а-яёА-ЯЁ]/;
 /** The time zone of the agency: the dates of the turn. */
 const TIME_ZONE = 'Asia/Bishkek';
 
+/**
+ * What comes before the new text of a message the customer edited after the AI answered it (spec,
+ * section 8): repeated at the end of the history, so the history before it stays as it was.
+ */
+export const EDITED_MARK = '[клиент исправил сообщение]';
+
 /** What a message without text stands for in the history (its file is not given to the model). */
 const ATTACHMENT_MARKS: Record<Message['type'], string> = {
   text: '',
@@ -125,10 +131,11 @@ export function bishkekDay(now: Date): string {
  *
  * The history: the last `historyMessages` messages that were or will be seen — without the
  * system's notes, the replies cancelled or failed and the messages the customer deleted; their
- * current text (an edit counts); a voice message or a photo as a mark. Four queries whatever its
- * length, three of them at once: the conversation with its customer, the history (by
- * `messages_conversation_id_occurred_at_idx`), the offers shown (by the conversation's numbers),
- * and the active prompts (cached).
+ * current text (an edit counts); a voice message or a photo as a mark. A message the customer
+ * edited after the AI answered it comes once more at the end, marked EDITED_MARK (stage 4,
+ * part 4). Four queries whatever its length, three of them at once: the conversation with its
+ * customer, the history (by `messages_conversation_id_occurred_at_idx`), the offers shown (by the
+ * conversation's numbers), and the active prompts (cached).
  */
 @Injectable()
 export class AiContextBuilder {
@@ -165,6 +172,8 @@ export class AiContextBuilder {
           author: messages.author,
           type: messages.type,
           text: messages.text,
+          occurredAt: messages.occurredAt,
+          editedAt: messages.editedAt,
         })
         .from(messages)
         .where(
@@ -196,6 +205,23 @@ export class AiContextBuilder {
       if (text === undefined) continue;
       input.push({ role: message.author === 'customer' ? 'user' : 'assistant', content: text });
     }
+    // The customer edited a message the AI had answered (the edit came after the AI's latest reply):
+    // its new text again at the end, marked (spec, section 8; stage 4, part 4).
+    const answeredAt = history.find((message) => message.author === 'ai')?.occurredAt;
+    const edited =
+      answeredAt === undefined
+        ? []
+        : history.filter(
+            (message) =>
+              message.author === 'customer' &&
+              message.editedAt !== null &&
+              message.occurredAt.getTime() <= answeredAt.getTime() &&
+              message.editedAt.getTime() > answeredAt.getTime(),
+          );
+    for (const message of [...edited].reverse()) {
+      const text = historyText(message);
+      if (text !== undefined) input.push({ role: 'user', content: `${EDITED_MARK} ${text}` });
+    }
     const fromCustomer = history.filter((message) => message.author === 'customer');
     const language =
       languageOf(fromCustomer.map((message) => message.text ?? '')) ?? conversation.language;
@@ -208,6 +234,11 @@ export class AiContextBuilder {
       `- Сегодня ${bishkekDay(options.now ?? new Date())} (время Бишкека).`,
       `- Язык клиента: ${language === 'ky' ? 'кыргызский' : language === 'ru' ? 'русский' : 'не определён — отвечай на языке его сообщений'}.`,
       `- Номер телефона клиента ${conversation.phoneKnown ? 'известен из WhatsApp, спрашивать его не нужно' : 'неизвестен'}.`,
+      ...(edited.length === 0
+        ? []
+        : [
+            `- Клиент исправил сообщение после твоего ответа (сообщения с пометкой ${EDITED_MARK}): ответь с учётом исправления.`,
+          ]),
       ...(offers.length === 0
         ? []
         : [

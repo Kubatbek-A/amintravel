@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { ContactAllowList } from '../conversations/contact-allow-list.js';
 import {
@@ -16,6 +16,7 @@ import { DATABASE_POOL } from '../db/database.module.js';
 import { conversations, customerIdentities, messages } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
 import { messageSendQueue } from '../queue/queues.js';
+import { SettingsService } from '../settings/settings.service.js';
 
 /**
  * A reply to put in the queue: the AI's (stage 4) or a manager's from the panel (part 6). An AI
@@ -37,12 +38,25 @@ export type OutgoingReply =
  * `missing` — no such conversation; `refused` — its contact is not on the allow-list; `not-ai` — an
  * AI reply to a conversation a manager answers; `late` — an AI reply to a conversation marked for a
  * manager (a message of the customer came too late for the AI: spec, section 8 «Сверка»);
- * `no-target` — the message it quotes is not of the conversation, or WhatsApp does not have it
- * (not gone out: no id to quote it by). Nothing is written but for `queued`.
+ * `disabled` — an AI reply (not its handoff) while the AI is switched off (`ai.enabled`, read from
+ * the database, not the cache: the switch is an emergency stop); `closed` — an AI reply to a closed conversation (stage 4, part 4); `superseded` — an AI reply to
+ * a message that is no longer the customer's latest (the customer wrote while the turn ran: spec,
+ * section 7); `no-target` — the message it quotes is not of the conversation, or WhatsApp does not
+ * have it (not gone out: no id to quote it by). Nothing is written but for `queued`.
  */
 export type QueueOutcome =
   | { outcome: 'queued'; messageId: string }
-  | { outcome: 'missing' | 'refused' | 'not-ai' | 'late' | 'no-target' };
+  | {
+      outcome:
+        | 'missing'
+        | 'refused'
+        | 'not-ai'
+        | 'late'
+        | 'closed'
+        | 'disabled'
+        | 'superseded'
+        | 'no-target';
+    };
 
 /** What else is written with the reply. */
 export interface QueueOptions {
@@ -52,6 +66,17 @@ export interface QueueOptions {
    * fails the whole.
    */
   inTransaction?: (tx: Tx, messageId: string) => Promise<void>;
+  /**
+   * An AI reply: the customer's message it answers — the latest the turn read. Another one, later,
+   * stored meanwhile makes the reply `superseded` (spec, section 7: the turn starts over with all the
+   * messages). Read as the turn reads them: the messages the customer deleted do not count.
+   */
+  answers?: string;
+  /**
+   * An AI reply: when its turn began to show the customer "typing…" (stage 4, part 4). Its job of
+   * message.send carries it: the first claim types only what is left of the typing time.
+   */
+  typingSince?: Date;
 }
 
 /** The statuses of a message WhatsApp has, so a reply may quote it. */
@@ -79,6 +104,7 @@ export class OutgoingMessages {
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
     private readonly allowList: ContactAllowList,
     private readonly queue: QueueService,
+    @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'current'>,
   ) {}
 
   async queueReply(reply: OutgoingReply, options: QueueOptions = {}): Promise<QueueOutcome> {
@@ -89,6 +115,7 @@ export class OutgoingMessages {
             channel: conversations.channel,
             customerId: conversations.customerId,
             mode: conversations.mode,
+            status: conversations.status,
             attention: conversations.attention,
           })
           .from(conversations)
@@ -109,6 +136,22 @@ export class OutgoingMessages {
         }
         if (reply.author === 'ai' && conversation.mode === 'human') return { outcome: 'not-ai' };
         if (reply.author === 'ai' && conversation.attention !== null) return { outcome: 'late' };
+        if (reply.author === 'ai' && conversation.status === 'closed') return { outcome: 'closed' };
+        // The AI was switched off while the turn ran: its reply does not go (its handoff does).
+        if (
+          reply.author === 'ai' &&
+          reply.handoff === undefined &&
+          !(await this.settings.current('ai.enabled', tx))
+        ) {
+          return { outcome: 'disabled' };
+        }
+        if (
+          reply.author === 'ai' &&
+          options.answers !== undefined &&
+          (await this.#latestOfCustomer(tx, reply.conversationId)) !== options.answers
+        ) {
+          return { outcome: 'superseded' };
+        }
         const replyToId = reply.author === 'manager' ? reply.replyToId : undefined;
         if (
           replyToId !== undefined &&
@@ -135,7 +178,16 @@ export class OutgoingMessages {
             handoffFinal: reply.author === 'ai' && reply.handoff !== undefined,
           })
           .returning({ id: messages.id });
-        await this.queue.enqueue(messageSendQueue, { messageId: message!.id }, { tx });
+        await this.queue.enqueue(
+          messageSendQueue,
+          {
+            messageId: message!.id,
+            ...(options.typingSince === undefined
+              ? {}
+              : { typingSince: options.typingSince.toISOString() }),
+          },
+          { tx },
+        );
         if (reply.author === 'ai' && reply.handoff !== undefined) {
           await this.#handOver(tx, reply.conversationId, reply.handoff);
         }
@@ -143,6 +195,26 @@ export class OutgoingMessages {
         return { outcome: 'queued', messageId: message!.id };
       }),
     );
+  }
+
+  /**
+   * The id of the customer's latest message of the conversation, as the AI's turn reads them (not
+   * deleted); null when there is none. By `messages_conversation_id_occurred_at_idx`, backwards.
+   */
+  async #latestOfCustomer(tx: Tx, conversationId: string): Promise<string | null> {
+    const [latest] = await tx
+      .select({ id: messages.id })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.conversationId, conversationId),
+          eq(messages.direction, 'in'),
+          isNull(messages.deletedAt),
+        ),
+      )
+      .orderBy(desc(messages.occurredAt), desc(messages.id))
+      .limit(1);
+    return latest?.id ?? null;
   }
 
   /** Whether a reply may quote the message: of the conversation, and WhatsApp has it. */
@@ -173,6 +245,19 @@ export class OutgoingMessages {
       .where(eq(conversations.id, conversationId))
       .returning({ before: modeBefore });
     if (handed?.before !== 'ai') return;
+    // The AI's earlier replies not sent yet go too (stage 4, part 4): they answered before the
+    // handoff; a manager's reply or «взять» cancels them with the last one.
+    await tx
+      .update(messages)
+      .set({ handoffFinal: true })
+      .where(
+        and(
+          eq(messages.conversationId, conversationId),
+          eq(messages.author, 'ai'),
+          eq(messages.status, 'queued'),
+          eq(messages.handoffFinal, false),
+        ),
+      );
     await addModeNote(tx, conversationId, handoff);
     await announce(tx, { type: 'conversation.handoff', conversationId, reason: handoff.reason });
   }

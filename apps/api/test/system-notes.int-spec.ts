@@ -14,6 +14,7 @@ import { createBoss } from '../src/queue/pg-boss.js';
 import { QueueService } from '../src/queue/queue.module.js';
 import { SettingsService } from '../src/settings/settings.service.js';
 import { LeadFixtures } from './support/lead-fixtures.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 /** A number of this file: tests of other files never list it. */
 const numberOf = () => `9969${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
@@ -164,7 +165,12 @@ describe('the notes of the system of a change of who answers', () => {
     const phone = numberOf();
     const conversationId = await conversationWith(phone);
     const aiperi = await newManager('Айпери');
-    const outgoing = new OutgoingMessages(pool, allowListOf([phone]), queue);
+    const outgoing = new OutgoingMessages(
+      pool,
+      allowListOf([phone]),
+      queue,
+      settingsStub({ 'ai.enabled': true }),
+    );
     const reply = (text: string) =>
       outgoing.queueReply({ conversationId, author: 'manager', managerId: aiperi, text });
 

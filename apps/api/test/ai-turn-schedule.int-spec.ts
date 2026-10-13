@@ -1,0 +1,281 @@
+import { randomUUID } from 'node:crypto';
+import { eq, inArray, sql } from 'drizzle-orm';
+import type pg from 'pg';
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
+import { loadConfig } from '../src/config/config.js';
+import { AiTurnSchedule } from '../src/conversations/ai-turn-schedule.js';
+import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import {
+  ConversationsStore,
+  type InboundMessage,
+} from '../src/conversations/conversations-store.js';
+import { MessageChanges } from '../src/conversations/message-changes.js';
+import { createDb, createPool, type Db } from '../src/db/client.js';
+import { conversations, customers, messages } from '../src/db/schema.js';
+import { createBoss } from '../src/queue/pg-boss.js';
+import { QueueService } from '../src/queue/queue.module.js';
+import { AI_REPLY_QUEUE } from '../src/queue/queues.js';
+import { SettingsService } from '../src/settings/settings.service.js';
+import { settingsStub, type TestSettings } from './support/worker-test-module.js';
+
+/** A number of this file: tests of other files never list it. */
+const numberOf = () => `9963${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+const ON: TestSettings = { 'ai.enabled': true };
+
+/**
+ * The start of the AI's turn (spec, section 7, step 1; stage 4, part 4): the customer's new message
+ * sets when the turn is due — after the silence, within the limit of the series — and puts its job
+ * in the queue, in the transaction that stores the message.
+ */
+describe('the due time of the AI turn', () => {
+  let pool: pg.Pool;
+  let db: Db;
+  let queue: QueueService;
+  const created = new Set<string>();
+
+  const allowListOf = (numbers: string[]) =>
+    new ContactAllowList(
+      new SettingsService(
+        { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]) },
+        { warn: () => undefined },
+      ),
+    );
+  const scheduleWith = (values: TestSettings) =>
+    new AiTurnSchedule(settingsStub(values), queue, pool);
+  const storeFor = (phone: string, values: TestSettings = ON) =>
+    new ConversationsStore(pool, allowListOf([phone]), scheduleWith(values));
+  const fromNumber = (phone: string, overrides: Partial<InboundMessage> = {}): InboundMessage => ({
+    channel: 'whatsapp',
+    identities: [{ kind: 'phone', externalId: phone }],
+    externalId: `test-turn-schedule-${randomUUID()}`,
+    type: 'text',
+    text: 'Здравствуйте, нужен тур в Анталью',
+    occurredAt: new Date(),
+    ...overrides,
+  });
+  const record = async (store: ConversationsStore, message: InboundMessage) => {
+    const outcome = await store.recordInbound(message);
+    if (outcome.outcome === 'refused') throw new Error('refused');
+    created.add(outcome.customerId);
+    return outcome;
+  };
+  const conversationOf = async (id: string) =>
+    (await db.select().from(conversations).where(eq(conversations.id, id)))[0]!;
+  const jobsOf = async (conversationId: string) =>
+    (
+      await pool.query<{ state: string; start_after: Date }>(
+        'SELECT state, start_after FROM pgboss.job WHERE name = $1 AND singleton_key = $2',
+        [AI_REPLY_QUEUE, conversationId],
+      )
+    ).rows;
+  /** As a taken turn leaves it: nothing due, no job. */
+  const turnTaken = async (conversationId: string) => {
+    await db
+      .update(conversations)
+      .set({ aiDueAt: null, aiSeriesStartedAt: null })
+      .where(eq(conversations.id, conversationId));
+    await pool.query('DELETE FROM pgboss.job WHERE name = $1 AND singleton_key = $2', [
+      AI_REPLY_QUEUE,
+      conversationId,
+    ]);
+  };
+  /** An AI reply sent a second after `after`. */
+  const aiReply = async (conversationId: string, after: Date) => {
+    await db.insert(messages).values({
+      conversationId,
+      channel: 'whatsapp',
+      direction: 'out',
+      author: 'ai',
+      type: 'text',
+      text: 'Подберу тур, на какие даты?',
+      status: 'sent',
+      externalId: `test-turn-schedule-${randomUUID()}`,
+      occurredAt: new Date(after.getTime() + 1_000),
+    });
+  };
+
+  beforeAll(() => {
+    pool = createPool(
+      loadConfig({ DATABASE_URL: inject('databaseUrl') }),
+      'amin-test',
+      () => undefined,
+    );
+    db = createDb(pool);
+    queue = new QueueService(createBoss({ pool, role: 'web' }));
+  });
+
+  afterEach(async () => {
+    if (created.size === 0) return;
+    await db.execute(
+      sql`DELETE FROM pgboss.job WHERE name = ${AI_REPLY_QUEUE} AND singleton_key IN (SELECT id::text FROM conversations WHERE customer_id IN ${[...created]})`,
+    );
+    await db.delete(conversations).where(inArray(conversations.customerId, [...created]));
+    await db.delete(customers).where(inArray(customers.id, [...created]));
+    created.clear();
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it('waits for the silence after the latest message, and a series of messages makes one job', async () => {
+    const phone = numberOf();
+    const store = storeFor(phone);
+    const before = Date.now();
+
+    const first = await record(store, fromNumber(phone, { text: 'Здравствуйте' }));
+    await record(store, fromNumber(phone, { text: 'Нужен тур в Анталью' }));
+    await record(store, fromNumber(phone, { text: 'На двоих, в ноябре' }));
+    const after = Date.now();
+
+    const conversation = await conversationOf(first.conversationId);
+    expect(conversation.aiSeriesStartedAt!.getTime()).toBeGreaterThanOrEqual(before - 1_000);
+    expect(conversation.aiSeriesStartedAt!.getTime()).toBeLessThanOrEqual(after + 1_000);
+    expect(conversation.aiDueAt!.getTime()).toBeGreaterThanOrEqual(before + 7_000);
+    expect(conversation.aiDueAt!.getTime()).toBeLessThanOrEqual(after + 9_000);
+    const jobs = await jobsOf(first.conversationId);
+    expect(jobs).toEqual([{ state: 'created', start_after: expect.any(Date) as Date }]);
+    // The job of the first message comes first and finds the turn due later: it puts itself off.
+    expect(jobs[0]!.start_after.getTime()).toBeLessThanOrEqual(conversation.aiDueAt!.getTime());
+  });
+
+  it('answers a long series no later than its limit from the first message', async () => {
+    const phone = numberOf();
+    const store = storeFor(phone, {
+      ...ON,
+      'pace.silenceSeconds': 30,
+      'pace.seriesMaxSeconds': 10,
+    });
+
+    const first = await record(store, fromNumber(phone));
+    await record(store, fromNumber(phone, { text: 'И ещё вопрос' }));
+
+    const conversation = await conversationOf(first.conversationId);
+    expect(conversation.aiDueAt!.getTime() - conversation.aiSeriesStartedAt!.getTime()).toBe(
+      10_000,
+    );
+  });
+
+  it('starts no turn while the AI is off: no due time, no job', async () => {
+    const phone = numberOf();
+
+    const outcome = await record(storeFor(phone, {}), fromNumber(phone));
+
+    expect(await conversationOf(outcome.conversationId)).toMatchObject({
+      aiDueAt: null,
+      aiSeriesStartedAt: null,
+    });
+    expect(await jobsOf(outcome.conversationId)).toEqual([]);
+  });
+
+  it("starts no turn in a manager's conversation, one marked for a manager, or for a late message", async () => {
+    const human = numberOf();
+    const marked = numberOf();
+    const late = numberOf();
+
+    const preexisting = await record(storeFor(human), fromNumber(human, { preexisting: true }));
+    const first = await record(storeFor(marked), fromNumber(marked));
+    await turnTaken(first.conversationId);
+    await db
+      .update(conversations)
+      .set({ attention: 'late_message', attentionAt: new Date() })
+      .where(eq(conversations.id, first.conversationId));
+    await record(storeFor(marked), fromNumber(marked, { text: 'Алло?' }));
+    const old = await record(storeFor(late), fromNumber(late, { late: true }));
+
+    for (const conversationId of [
+      preexisting.conversationId,
+      first.conversationId,
+      old.conversationId,
+    ]) {
+      expect(await conversationOf(conversationId)).toMatchObject({ aiDueAt: null });
+      expect(await jobsOf(conversationId)).toEqual([]);
+    }
+    expect(await conversationOf(old.conversationId)).toMatchObject({ attention: 'late_message' });
+  });
+
+  it('starts no second turn for a message the channel repeats', async () => {
+    const phone = numberOf();
+    const store = storeFor(phone);
+    const message = fromNumber(phone);
+    const first = await record(store, message);
+    const due = (await conversationOf(first.conversationId)).aiDueAt;
+    await turnTaken(first.conversationId);
+
+    const again = await record(store, message);
+
+    expect(again.outcome).toBe('duplicate');
+    expect(due).not.toBeNull();
+    expect(await conversationOf(first.conversationId)).toMatchObject({ aiDueAt: null });
+    expect(await jobsOf(first.conversationId)).toEqual([]);
+  });
+
+  it('opens a closed conversation with the new message and starts its turn', async () => {
+    const phone = numberOf();
+    const store = storeFor(phone);
+    const first = await record(store, fromNumber(phone));
+    await turnTaken(first.conversationId);
+    await db
+      .update(conversations)
+      .set({ status: 'closed' })
+      .where(eq(conversations.id, first.conversationId));
+
+    await record(store, fromNumber(phone, { text: 'Ещё актуально?' }));
+
+    const conversation = await conversationOf(first.conversationId);
+    expect(conversation.status).toBe('open');
+    expect(conversation.aiDueAt).not.toBeNull();
+    expect(await jobsOf(first.conversationId)).toHaveLength(1);
+  });
+
+  describe('an edit of the customer', () => {
+    const editOf = async (phone: string, externalId: string) =>
+      new MessageChanges(db, pool, allowListOf([phone]), scheduleWith(ON)).recordEdit(
+        { channel: 'whatsapp', externalId },
+        'Нужен тур в Кемер, не в Анталью',
+        new Date(),
+      );
+
+    it('starts a turn when the AI already answered the message', async () => {
+      const phone = numberOf();
+      const message = fromNumber(phone);
+      const first = await record(storeFor(phone), message);
+      await turnTaken(first.conversationId);
+      await aiReply(first.conversationId, message.occurredAt);
+
+      expect(await editOf(phone, message.externalId)).toBe('edited');
+
+      expect((await conversationOf(first.conversationId)).aiDueAt).not.toBeNull();
+      expect(await jobsOf(first.conversationId)).toHaveLength(1);
+    });
+
+    it('leaves an edit of a message not answered yet to the turn that comes for it', async () => {
+      const phone = numberOf();
+      const message = fromNumber(phone);
+      const first = await record(storeFor(phone), message);
+      await turnTaken(first.conversationId);
+
+      expect(await editOf(phone, message.externalId)).toBe('edited');
+
+      expect((await conversationOf(first.conversationId)).aiDueAt).toBeNull();
+      expect(await jobsOf(first.conversationId)).toEqual([]);
+    });
+
+    it("only shows an edit in a manager's conversation", async () => {
+      const phone = numberOf();
+      const message = fromNumber(phone);
+      const first = await record(storeFor(phone), message);
+      await turnTaken(first.conversationId);
+      await aiReply(first.conversationId, message.occurredAt);
+      await db
+        .update(conversations)
+        .set({ mode: 'human' })
+        .where(eq(conversations.id, first.conversationId));
+
+      expect(await editOf(phone, message.externalId)).toBe('edited');
+
+      expect((await conversationOf(first.conversationId)).aiDueAt).toBeNull();
+      expect(await jobsOf(first.conversationId)).toEqual([]);
+    });
+  });
+});

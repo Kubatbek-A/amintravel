@@ -45,6 +45,11 @@ export interface QueueDefinition<TData extends object = object> {
    * policy changed (ensureQueues): only for a queue whose jobs carry nothing that is lost with them.
    */
   recreateOnPolicyChange?: boolean;
+  /**
+   * How many jobs of the queue one worker runs at once (pg-boss `localConcurrency`); one when
+   * unset. Only for jobs that mostly wait on the network (the AI's turns, stage 4, part 4).
+   */
+  concurrency?: number;
   /** Phantom marker for `TData`; always undefined. */
   readonly data?: TData;
 }
@@ -129,6 +134,11 @@ export interface MessageSendJob {
   messageId: string;
   /** The job left for the end of a lease: it never sends, it only fails a message left hanging. */
   guard?: boolean;
+  /**
+   * An AI reply: when its turn began to show the customer "typing…" (ISO 8601, stage 4, part 4).
+   * The first claim types only what is left of the typing time; a later job types it whole.
+   */
+  typingSince?: string;
 }
 export interface MediaFetchJob {
   /** `attachments.id`. */
@@ -253,6 +263,38 @@ export const conversationRefreshQueue = defineQueue<ConversationRefreshJob>(
 );
 
 /**
+ * `ai.reply` (spec, sections 7 and 10; stage 4, part 4): the AI's turn in one conversation. A
+ * message of the customer puts the job in for when the turn is due (`conversations.ai_due_at`: the
+ * silence after the series), keyed by the conversation: `stately` keeps one job waiting and one
+ * running per conversation, so a series of messages is one job, and a job that comes before its
+ * time puts itself off again. The turn itself is held by its row of `ai_turns` (a lease), not by
+ * the queue: a job retried while the previous attempt still runs finds the lease and waits. A
+ * failure of the turn is not a failure of the job (the job plans the next turn itself); the
+ * retries — the defaults' — are for a failure of the database. Five minutes at most per attempt:
+ * a turn has four (AiReplies).
+ */
+export const AI_REPLY_QUEUE = 'ai.reply';
+/** Turns of different conversations one worker runs at once: they wait on the model and the suppliers. */
+export const AI_REPLY_CONCURRENCY = 4;
+/**
+ * The worker confirms a running job every 30 s (half of this): a job not confirmed for a minute —
+ * its worker killed — is failed and retried, instead of holding the conversation's one place in the
+ * queue (`stately`) for the five minutes of the job, when the turn's lease is free in one.
+ */
+export const AI_REPLY_HEARTBEAT_SECONDS = 60;
+export interface AiReplyJob {
+  /** `conversations.id`. */
+  conversationId: string;
+}
+export const aiReplyQueue: QueueDefinition<AiReplyJob> = {
+  ...defineQueue<AiReplyJob>(AI_REPLY_QUEUE, {
+    policy: 'stately',
+    heartbeatSeconds: AI_REPLY_HEARTBEAT_SECONDS,
+  }),
+  concurrency: AI_REPLY_CONCURRENCY,
+};
+
+/**
  * Every queue the application uses, created by the migration step (`dist/migrate.js`) so that
  * neither role depends on the other having started first. A new queue is added here and nowhere
  * else; the next deployment creates it.
@@ -274,6 +316,7 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   channelWatchdogQueue,
   channelReconcileQueue,
   conversationRefreshQueue,
+  aiReplyQueue,
 ];
 
 export interface ScheduleDefinition {

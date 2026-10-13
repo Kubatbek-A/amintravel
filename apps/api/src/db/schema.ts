@@ -672,11 +672,20 @@ export type ConversationMode = (typeof CONVERSATION_MODES)[number];
 export const CONVERSATION_STATUSES = ['open', 'closed'] as const;
 export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
 /**
- * Why a conversation waits for a manager (stage 3, part 5): `late_message` — a message of the
- * customer came older than `whatsapp.maxReplyAgeMinutes` (the reconcile found it after an outage):
- * the AI does not answer it, a manager does (spec, section 8 «Сверка»).
+ * Why a conversation waits for a manager. `late_message` (stage 3, part 5) — a message of the
+ * customer came older than `whatsapp.maxReplyAgeMinutes` (the reconcile found it after an outage),
+ * or the AI's turn or its reply waited longer than that (stage 4, part 4): the AI does not answer
+ * it, a manager does (spec, section 8 «Сверка»). The AI's turn does not start (stage 4, part 4):
+ * `ai_no_key` — the worker has no key of the model; `ai_budget` — the AI spent its daily limit;
+ * `preexisting` — the contact turned out to have a chat from before the connection after the
+ * conversation opened in `ai` (spec, section 8: such a conversation is a manager's).
  */
-export const CONVERSATION_ATTENTIONS = ['late_message'] as const;
+export const CONVERSATION_ATTENTIONS = [
+  'late_message',
+  'ai_no_key',
+  'ai_budget',
+  'preexisting',
+] as const;
 export type ConversationAttention = (typeof CONVERSATION_ATTENTIONS)[number];
 
 export const MESSAGE_DIRECTIONS = ['in', 'out'] as const;

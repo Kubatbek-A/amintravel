@@ -14,6 +14,7 @@ import { createBoss } from '../src/queue/pg-boss.js';
 import { QueueService } from '../src/queue/queue.module.js';
 import { SettingsService } from '../src/settings/settings.service.js';
 import { SettingsStore } from '../src/settings/settings-store.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 /** A number of this file: tests of other files never list it. */
 const numberOf = () => `9967${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
@@ -143,7 +144,12 @@ describe('settings read inside a transaction', () => {
     const { conversationId } = await conversationWith(phone);
     const managerId = await newManager();
 
-    const outcome = await new OutgoingMessages(single, allowListOf([phone]), queue).queueReply({
+    const outcome = await new OutgoingMessages(
+      single,
+      allowListOf([phone]),
+      queue,
+      settingsStub({ 'ai.enabled': true }),
+    ).queueReply({
       conversationId,
       author: 'manager',
       managerId,
@@ -172,7 +178,12 @@ describe('settings read inside a transaction', () => {
     const first = await conversationWith(phone);
     const writer = await newManager();
     const holder = await newManager();
-    const outgoing = new OutgoingMessages(pool, allowListOf([phone]), queue);
+    const outgoing = new OutgoingMessages(
+      pool,
+      allowListOf([phone]),
+      queue,
+      settingsStub({ 'ai.enabled': true }),
+    );
 
     await outgoing.queueReply({
       conversationId: first.conversationId,

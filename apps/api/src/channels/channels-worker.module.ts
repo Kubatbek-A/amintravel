@@ -79,6 +79,8 @@ export class ChannelsWorkerModule {
         ConversationRefresher,
       ],
       exports: [
+        // The AI's turn shows the customer "typing…" through them (stage 4, part 4).
+        CHANNEL_GATEWAYS,
         ChannelEventProcessor,
         MediaFetcher,
         MessageSender,

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { type AnyColumn, and, eq, inArray, isNotNull, type SQL, sql } from 'drizzle-orm';
+import { type AnyColumn, and, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import { withoutCustomerData } from '../conversations/data-error.js';
 import type { Db, Tx } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
@@ -244,9 +244,16 @@ export class ChannelWatch {
    * `exceptNewContacts`: WhatsApp still restricts messages to new contacts — theirs stay held.
    * Returns how many were given back.
    */
-  async releaseHeld(channel: Channel, exceptNewContacts: boolean): Promise<number> {
+  async releaseHeld(
+    channel: Channel,
+    exceptNewContacts: boolean,
+    maxReplyAgeMinutes?: number,
+  ): Promise<number> {
     return withoutCustomerData('release the held messages', () =>
       this.db.transaction(async (tx) => {
+        if (maxReplyAgeMinutes !== undefined) {
+          await this.#cancelStale(tx, channel, maxReplyAgeMinutes);
+        }
         const released = await tx
           .update(messages)
           .set({ heldAt: null, typingUntil: null, sendingUntil: null })
@@ -276,6 +283,53 @@ export class ChannelWatch {
         return released.length;
       }),
     );
+  }
+
+  /**
+   * The AI's replies held longer than `minutes` (`whatsapp.maxReplyAgeMinutes`) do not go when the
+   * channel is back (stage 3, part 5 «Переносы»; stage 4, part 4): an answer that late would come
+   * out of the blue. They are cancelled, and their conversations wait for a manager
+   * (`late_message`). A manager's reply goes whatever its age: the manager wrote it. The rows of the
+   * conversations are locked first, in one order, then the messages': the order of every writer of
+   * both.
+   */
+  async #cancelStale(tx: Tx, channel: Channel, minutes: number): Promise<void> {
+    const stale = await tx
+      .select({ id: messages.id, conversationId: messages.conversationId })
+      .from(messages)
+      .where(
+        and(
+          isNotNull(messages.heldAt),
+          eq(messages.channel, channel),
+          eq(messages.status, 'queued'),
+          eq(messages.author, 'ai'),
+          sql`${messages.createdAt} < now() - ${minutes}::int * interval '1 minute'`,
+        ),
+      );
+    if (stale.length === 0) return;
+    const conversationIds = [...new Set(stale.map((row) => row.conversationId))].sort();
+    await tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(inArray(conversations.id, conversationIds))
+      .orderBy(conversations.id)
+      .for('update');
+    await tx
+      .update(messages)
+      .set({ status: 'cancelled', heldAt: null })
+      .where(
+        and(
+          inArray(
+            messages.id,
+            stale.map((row) => row.id),
+          ),
+          eq(messages.status, 'queued'),
+        ),
+      );
+    await tx
+      .update(conversations)
+      .set({ attention: 'late_message', attentionAt: sql`now()` })
+      .where(and(inArray(conversations.id, conversationIds), isNull(conversations.attention)));
   }
 
   /** How many messages of the channel are held now. */

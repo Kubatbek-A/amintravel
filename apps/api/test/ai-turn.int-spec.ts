@@ -175,6 +175,7 @@ describe("the AI's turn", () => {
     for (const key of Object.keys(settings)) delete settings[key as keyof TestSettings];
     Object.assign(settings, {
       'search.cacheMinutes': 0,
+      'ai.dailyBudgetUsd': 100,
       'business.kgsRates': { USD: 87.5 },
     } satisfies TestSettings);
     kompas.reset();
@@ -311,6 +312,24 @@ describe("the AI's turn", () => {
       },
     ]);
     expect(await runOf(reply.runId)).toMatchObject({ steps: 2 });
+  });
+
+  it('asks the model no more once the daily limit is spent, and records the pass interrupted', async () => {
+    const one = await conversationWith(['Хотим в Турцию через месяц на неделю, двое взрослых']);
+    settings['ai.dailyBudgetUsd'] = 1;
+    const usage = scriptedUsage(1_000, 2_000_000);
+    expect(aiCostUsd(LUNA, usageOf(usage))).toBeGreaterThan(1);
+    model.script(modelCall('search_tours', SEARCH, { usage }), modelText('Не должно прозвучать'));
+
+    const error = await failureOf(turn.run(one.conversationId, { turnId: one.turnId }));
+
+    expect(error).toMatchObject({ code: 'budget', status: 'interrupted' });
+    expect(model.requests).toHaveLength(1);
+    expect(await runOf(error.runId!)).toMatchObject({
+      status: 'interrupted',
+      error: 'budget',
+      steps: 1,
+    });
   });
 
   it('lets the model hear that a number was not shown to this customer, and go on', async () => {

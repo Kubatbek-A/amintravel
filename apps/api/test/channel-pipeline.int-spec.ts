@@ -7,8 +7,9 @@ import { eq, inArray, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
 import { loadConfig } from '../src/config/config.js';
+import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
 import type { Db } from '../src/db/client.js';
-import { DATABASE } from '../src/db/database.module.js';
+import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
 import {
   attachments,
   channelEvents,
@@ -23,6 +24,7 @@ import { webhookProcessQueue } from '../src/queue/queues.js';
 import { createWorkerApp } from '../src/worker/create-worker-app.js';
 import { createLogCapture } from './support/log-capture.js';
 import { TestChannel } from './support/test-channel.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 /** A number of this file: tests of other files never list it. */
 const PHONE = `9967${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
@@ -129,9 +131,12 @@ describe('the channel pipeline in the worker', () => {
       .innerJoin(customerIdentities, eq(customerIdentities.customerId, conversations.customerId))
       .where(eq(customerIdentities.externalId, PHONE));
 
-    const outcome = await app
-      .get(OutgoingMessages)
-      .queueReply({ conversationId: conversation!.id, author: 'ai', text: REPLY });
+    const outcome = await new OutgoingMessages(
+      app.get(DATABASE_POOL),
+      app.get(ContactAllowList),
+      app.get(QueueService),
+      settingsStub({ 'ai.enabled': true }),
+    ).queueReply({ conversationId: conversation!.id, author: 'ai', text: REPLY });
 
     expect(outcome.outcome).toBe('queued');
     const messageId = (outcome as { messageId: string }).messageId;

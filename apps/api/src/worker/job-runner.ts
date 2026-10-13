@@ -91,7 +91,8 @@ export class JobRunner implements OnApplicationBootstrap {
         handler.queue.name,
         {
           pollingIntervalSeconds: this.options.queuePollSeconds,
-          localConcurrency: 1,
+          // One at a time, unless the queue says more (the AI's turns: QueueDefinition.concurrency).
+          localConcurrency: handler.queue.concurrency ?? 1,
           // The job's own retry limit (copied when it was sent), not the registry's current one.
           includeMetadata: true,
           perJobResults: true,

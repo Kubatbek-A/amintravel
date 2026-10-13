@@ -98,6 +98,7 @@ describe('worker role with the queue', () => {
         'channel.watchdog',
         'channel.reconcile',
         'conversation.refresh',
+        'ai.reply',
         echo.name,
         flaky.name,
         slow.name,

@@ -204,6 +204,20 @@ describe('who answers a conversation', () => {
     });
   });
 
+  it("cancels the AI's replies not sent yet when it closes, its last before a manager too", async () => {
+    const conversationId = await newConversation();
+    const queuedAi = await reply(conversationId, 'ai', 'queued');
+    const finalAi = await reply(conversationId, 'ai', 'queued');
+    await db.update(messages).set({ handoffFinal: true }).where(eq(messages.id, finalAi));
+    const queuedManager = await reply(conversationId, 'manager', 'queued');
+
+    expect(await modes.close(conversationId)).toBe('changed');
+
+    expect(await statusOf(queuedAi)).toBe('cancelled');
+    expect(await statusOf(finalAi)).toBe('cancelled');
+    expect(await statusOf(queuedManager)).toBe('queued');
+  });
+
   it('says when there is no such conversation', async () => {
     expect(await modes.takeOver(NIL, NIL)).toEqual({ outcome: 'missing', cancelled: 0 });
     expect(await modes.returnToAi(NIL)).toBe('missing');

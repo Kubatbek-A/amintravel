@@ -1,0 +1,624 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
+import type pg from 'pg';
+import { holdOf } from '../channels/channel-watch.js';
+import { ContactAllowList } from '../conversations/contact-allow-list.js';
+import { withoutCustomerData } from '../conversations/data-error.js';
+import { type Tx, withTransaction } from '../db/client.js';
+import { DATABASE_POOL } from '../db/database.module.js';
+import {
+  aiRuns,
+  aiTurns,
+  type Channel,
+  type ConversationAttention,
+  conversations,
+  customerIdentities,
+  customers,
+  messages,
+  whatsappContacts,
+} from '../db/schema.js';
+import { QueueService } from '../queue/queue.module.js';
+import { aiReplyQueue } from '../queue/queues.js';
+import type { CustomerLanguage } from './ai-context.js';
+import { AiRunLog, bishkekDayStart } from './ai-run-log.js';
+
+export { bishkekDayStart };
+
+/**
+ * How long a job holds a turn without renewing it. The job renews it with every refresh of
+ * "typing…" (every 20 s, AiReplies): a turn whose job stopped answering — its worker gone — is free
+ * a minute later, not after the job's five minutes.
+ */
+export const TURN_LEASE_MS = 60_000;
+/** A job that finds the turn held while the customer waits looks again this much later (stage 4 plan). */
+export const TURN_BUSY_WAIT_MS = 2_000;
+/** A turn due within this much is taken now: the job came a moment early. */
+const DUE_TOLERANCE_MS = 1_000;
+/** While WAHA has not said whether the contact is preexisting, the turn looks again this much later. */
+export const UNCHECKED_WAIT_MS = 60_000;
+/** While WhatsApp restricts messages to new contacts, the turn of a new contact looks again this much later. */
+export const RESTRICTED_WAIT_MS = 10 * 60_000;
+/** Failed turns in a row after which the conversation goes to a manager (spec, sections 7 and 10). */
+export const AI_FAILURES_BEFORE_HANDOFF = 2;
+
+/**
+ * Why a turn does not start: `missing` — no such conversation; `not_ai` — a manager answers it;
+ * `closed`; `attention` — it waits for a manager already; `disabled` — the AI is off; `not_listed` —
+ * the contact is not on the allow-list; `no_message` — the customer wrote nothing to answer; `late`
+ * — the customer's latest message is older than `whatsapp.maxReplyAgeMinutes`; `preexisting` — the
+ * contact had a chat from before the connection; `no_key` — the worker has no key of the model;
+ * `budget` — the AI spent its daily limit.
+ */
+export type SkipReason =
+  | 'missing'
+  | 'not_ai'
+  | 'closed'
+  | 'attention'
+  | 'disabled'
+  | 'not_listed'
+  | 'no_message'
+  | 'late'
+  | 'preexisting'
+  | 'no_key'
+  | 'budget';
+
+/**
+ * Why a job puts itself off: `due` — the turn is due later (the silence); `busy` — another job holds
+ * the turn; `unchecked` — WAHA has not said whether the contact is preexisting; `restricted` —
+ * WhatsApp restricts messages to new contacts, and this one is new.
+ */
+export type LaterReason = 'due' | 'busy' | 'unchecked' | 'restricted';
+
+/** What the job knows before it takes a turn: the settings of this moment and the worker's key. */
+export interface TakeConditions {
+  /** `ai.enabled`. */
+  enabled: boolean;
+  /** The worker has a key of the model (OPENAI_API_KEY). */
+  keyed: boolean;
+  /** `ai.dailyBudgetUsd`. */
+  dailyBudgetUsd: number;
+  /** `whatsapp.maxReplyAgeMinutes`. */
+  maxReplyAgeMinutes: number;
+}
+
+/** A turn a job holds. */
+export interface TakenTurn {
+  id: string;
+  conversationId: string;
+  channel: Channel;
+  /** The customer's numbers on the allow-list: whom "typing…" is shown to. */
+  numbers: readonly string[];
+  /** Times it started over because the customer wrote meanwhile (`pace.maxRestarts`). */
+  restarts: number;
+  /** When the job took it: "typing…" shows from then (message.send types only the rest). */
+  startedAt: Date;
+  /** Taken over from an earlier job (its lease ran out, or it was given back for a restart). */
+  resumed: boolean;
+}
+
+export type TakeOutcome =
+  | { kind: 'none' }
+  | { kind: 'later'; at: Date; reason: LaterReason }
+  | { kind: 'skipped'; reason: SkipReason }
+  | { kind: 'taken'; turn: TakenTurn };
+
+/** The reasons that leave the conversation waiting for a manager, and the mark of each. */
+const ATTENTION_OF: Partial<Record<SkipReason, ConversationAttention>> = {
+  late: 'late_message',
+  preexisting: 'preexisting',
+  no_key: 'ai_no_key',
+  budget: 'ai_budget',
+};
+
+/** Whether a skip leaves the conversation waiting for a manager. */
+export function marksForManager(reason: SkipReason): boolean {
+  return ATTENTION_OF[reason] !== undefined;
+}
+
+/** The conversation as a turn reads it. */
+interface TurnConversation {
+  channel: Channel;
+  customerId: string;
+  mode: 'ai' | 'human';
+  status: 'open' | 'closed';
+  attention: ConversationAttention | null;
+  preexisting: boolean;
+  modeChangedAt: Date | null;
+  aiDueAt: Date | null;
+}
+
+type Gate =
+  | { kind: 'go'; numbers: string[] }
+  | { kind: 'later'; at: Date; reason: LaterReason }
+  | { kind: 'skip'; reason: SkipReason };
+
+/**
+ * The AI's turns in the database (spec, section 7; stage 4, part 4): at most one turn of a
+ * conversation runs at a time — its row of `ai_turns` is `running` (a partial unique index) under a
+ * lease. Each operation is one short transaction, with no call to the model or a supplier, that
+ * locks the conversation's row first (the order of every writer of it), then the turn's.
+ *
+ * `take` is what the job `ai.reply` does first. A job that comes before the turn is due, or finds
+ * it held, puts itself off (a job of its own, `startAfter`: the worker never sleeps); one that finds
+ * nothing due and no turn running is a repeat and does nothing; a turn whose lease ran out is taken
+ * over (the turn before is `interrupted` with the passes it left running, the restarts go on).
+ * A turn that must not start is not started: nothing is due any more, and where a manager must
+ * answer instead the conversation is marked for one (`attention`). The endings check that the turn
+ * is still `running`: one taken over by another job is never ended twice.
+ */
+@Injectable()
+export class AiTurns {
+  constructor(
+    @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
+    private readonly allowList: ContactAllowList,
+    private readonly queue: QueueService,
+    private readonly runs: AiRunLog,
+  ) {}
+
+  /** The job takes the turn of the conversation, or learns why not now. */
+  async take(
+    conversationId: string,
+    conditions: TakeConditions,
+    now = new Date(),
+  ): Promise<TakeOutcome> {
+    return withoutCustomerData('take a turn of the AI', () =>
+      withTransaction(this.pool, (tx) => this.#take(tx, conversationId, conditions, now)),
+    );
+  }
+
+  async #take(
+    tx: Tx,
+    conversationId: string,
+    conditions: TakeConditions,
+    now: Date,
+  ): Promise<TakeOutcome> {
+    const [conversation] = await tx
+      .select({
+        channel: conversations.channel,
+        customerId: conversations.customerId,
+        mode: conversations.mode,
+        status: conversations.status,
+        attention: conversations.attention,
+        preexisting: conversations.preexisting,
+        modeChangedAt: conversations.modeChangedAt,
+        aiDueAt: conversations.aiDueAt,
+      })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .for('update');
+    if (conversation === undefined) return { kind: 'skipped', reason: 'missing' };
+    const [running] = await tx
+      .select({ id: aiTurns.id, leaseUntil: aiTurns.leaseUntil, restarts: aiTurns.restarts })
+      .from(aiTurns)
+      .where(and(eq(aiTurns.conversationId, conversationId), eq(aiTurns.status, 'running')))
+      .for('update');
+    if (running !== undefined && running.leaseUntil.getTime() > now.getTime()) {
+      // The customer waits for a turn after this one: soon. Nothing waits: the turn answers
+      // itself, and this job looks again only when its lease would have run out.
+      const at =
+        conversation.aiDueAt === null
+          ? running.leaseUntil.getTime() + TURN_BUSY_WAIT_MS
+          : Math.max(now.getTime() + TURN_BUSY_WAIT_MS, conversation.aiDueAt.getTime());
+      return this.#later(tx, conversationId, new Date(at), 'busy');
+    }
+    if (conversation.aiDueAt === null && running === undefined) return { kind: 'none' };
+    if (
+      conversation.aiDueAt !== null &&
+      conversation.aiDueAt.getTime() - now.getTime() > DUE_TOLERANCE_MS
+    ) {
+      return this.#later(tx, conversationId, conversation.aiDueAt, 'due');
+    }
+    const gate = await this.#gate(tx, conversationId, conversation, conditions, now);
+    if (gate.kind === 'later') return this.#later(tx, conversationId, gate.at, gate.reason);
+    if (gate.kind === 'skip') {
+      return this.#skip(tx, conversationId, running?.id, gate.reason);
+    }
+
+    await tx
+      .update(conversations)
+      .set({ aiDueAt: null, aiSeriesStartedAt: null })
+      .where(eq(conversations.id, conversationId));
+    await this.#consent(tx, conversationId, conversation.customerId);
+    if (running !== undefined) await this.#close(tx, running.id, 'interrupted');
+    const restarts = running?.restarts ?? 0;
+    const [turn] = await tx
+      .insert(aiTurns)
+      .values({
+        conversationId,
+        leaseUntil: new Date(now.getTime() + TURN_LEASE_MS),
+        restarts,
+      })
+      .returning({ id: aiTurns.id });
+    return {
+      kind: 'taken',
+      turn: {
+        id: turn!.id,
+        conversationId,
+        channel: conversation.channel,
+        numbers: gate.numbers,
+        restarts,
+        startedAt: now,
+        resumed: running !== undefined,
+      },
+    };
+  }
+
+  /** The conditions under which a turn does not start (stage 4 plan, section 3), cheapest first. */
+  async #gate(
+    tx: Tx,
+    conversationId: string,
+    conversation: TurnConversation,
+    conditions: TakeConditions,
+    now: Date,
+  ): Promise<Gate> {
+    if (conversation.mode !== 'ai') return { kind: 'skip', reason: 'not_ai' };
+    if (conversation.status === 'closed') return { kind: 'skip', reason: 'closed' };
+    if (conversation.attention !== null) return { kind: 'skip', reason: 'attention' };
+    if (!conditions.enabled) return { kind: 'skip', reason: 'disabled' };
+    const identities = await tx
+      .select({ kind: customerIdentities.kind, externalId: customerIdentities.externalId })
+      .from(customerIdentities)
+      .where(
+        and(
+          eq(customerIdentities.customerId, conversation.customerId),
+          eq(customerIdentities.channel, conversation.channel),
+        ),
+      );
+    // Through this transaction: not a second connection of the pool while this one is held.
+    const numbers = await this.allowList.listedNumbers(conversation.channel, identities, tx);
+    if (numbers.length === 0) return { kind: 'skip', reason: 'not_listed' };
+    const [latest] = await tx
+      .select({ occurredAt: messages.occurredAt })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.conversationId, conversationId),
+          eq(messages.direction, 'in'),
+          isNull(messages.deletedAt),
+        ),
+      )
+      .orderBy(desc(messages.occurredAt), desc(messages.id))
+      .limit(1);
+    if (latest === undefined) return { kind: 'skip', reason: 'no_message' };
+    // The moment the customer's latest message gets too old for the AI: a wait ends there at most.
+    const lateAt = latest.occurredAt.getTime() + conditions.maxReplyAgeMinutes * 60_000;
+    if (now.getTime() > lateAt) return { kind: 'skip', reason: 'late' };
+    const until = (wait: number) => new Date(Math.min(now.getTime() + wait, lateAt + 1_000));
+    if (conversation.channel === 'whatsapp') {
+      const contacts = await tx
+        .select({ preexisting: whatsappContacts.preexisting })
+        .from(whatsappContacts)
+        .where(inArray(whatsappContacts.number, numbers));
+      // A manager gave the conversation to the AI (or it began as a manager's): theirs to decide.
+      const handedByManager = conversation.preexisting || conversation.modeChangedAt !== null;
+      if (!handedByManager && contacts.some((contact) => contact.preexisting === true)) {
+        return { kind: 'skip', reason: 'preexisting' };
+      }
+      if (
+        !handedByManager &&
+        (contacts.length < numbers.length ||
+          contacts.some((contact) => contact.preexisting === null))
+      ) {
+        return { kind: 'later', at: until(UNCHECKED_WAIT_MS), reason: 'unchecked' };
+      }
+      // A session that does not work holds the reply, as a manager's: the turn goes on.
+      if ((await holdOf(tx, conversation.channel, conversationId, now)) === 'restriction') {
+        return { kind: 'later', at: until(RESTRICTED_WAIT_MS), reason: 'restricted' };
+      }
+    }
+    if (!conditions.keyed) return { kind: 'skip', reason: 'no_key' };
+    // One take at a time reads the spending: two jobs never both find the last cents free.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('ai.daily-budget', 0))`);
+    if ((await this.#spentToday(tx, now)) >= conditions.dailyBudgetUsd) {
+      return { kind: 'skip', reason: 'budget' };
+    }
+    return { kind: 'go', numbers };
+  }
+
+  /** What the AI cost since midnight in Bishkek, in US dollars (by `ai_runs_created_at_idx`). */
+  async #spentToday(tx: Tx, now: Date): Promise<number> {
+    const [row] = await tx
+      .select({ spent: sql<string>`coalesce(sum(${aiRuns.costUsd}), 0)` })
+      .from(aiRuns)
+      .where(gte(aiRuns.createdAt, bishkekDayStart(now)));
+    return Number(row?.spent ?? 0);
+  }
+
+  /** The job looks again at `at`: its own job of the queue, in this transaction. */
+  async #later(
+    tx: Tx,
+    conversationId: string,
+    at: Date,
+    reason: LaterReason,
+  ): Promise<TakeOutcome> {
+    await this.#queueAt(tx, conversationId, at);
+    return { kind: 'later', at, reason };
+  }
+
+  /** The turn does not start: nothing is due, a turn left running ends, a manager may be called. */
+  async #skip(
+    tx: Tx,
+    conversationId: string,
+    runningId: string | undefined,
+    reason: SkipReason,
+  ): Promise<TakeOutcome> {
+    const attention = ATTENTION_OF[reason];
+    await tx
+      .update(conversations)
+      .set({
+        aiDueAt: null,
+        aiSeriesStartedAt: null,
+        ...(attention === undefined
+          ? {}
+          : {
+              attention: sql`coalesce(${conversations.attention}, ${attention})`,
+              attentionAt: sql`coalesce(${conversations.attentionAt}, now())`,
+            }),
+      })
+      .where(eq(conversations.id, conversationId));
+    if (runningId !== undefined) await this.#close(tx, runningId, 'done');
+    return { kind: 'skipped', reason };
+  }
+
+  /**
+   * The customer agreed to the processing of their data by writing on after a reply of the AI
+   * (spec, section 7 «Правила»: the first reply says what the data is for): noted once.
+   */
+  async #consent(tx: Tx, conversationId: string, customerId: string): Promise<void> {
+    await tx
+      .update(customers)
+      .set({ consentAt: sql`now()` })
+      .where(
+        and(
+          eq(customers.id, customerId),
+          isNull(customers.consentAt),
+          sql`exists (
+            select 1 from ${messages} r
+            where r.conversation_id = ${conversationId}::uuid and r.author = 'ai'
+              and r.status in ('sent', 'delivered', 'read')
+              and r.occurred_at < (
+                select max(c.occurred_at) from ${messages} c
+                where c.conversation_id = ${conversationId}::uuid and c.direction = 'in'
+              )
+          )`,
+        ),
+      );
+  }
+
+  /**
+   * The conversation waits for a manager: marked `attention` unless it is marked already (the
+   * budget ran out in the middle of a turn: AiTurnError `budget`).
+   */
+  async markForManager(conversationId: string, attention: ConversationAttention): Promise<void> {
+    await withoutCustomerData('mark a conversation for a manager', () =>
+      withTransaction(this.pool, async (tx) => {
+        await tx
+          .update(conversations)
+          .set({
+            attention: sql`coalesce(${conversations.attention}, ${attention})`,
+            attentionAt: sql`coalesce(${conversations.attentionAt}, now())`,
+          })
+          .where(eq(conversations.id, conversationId));
+      }),
+    );
+  }
+
+  /** Ends a turn left `running` by another job, with the passes it left running. */
+  async #close(tx: Tx, turnId: string, status: 'done' | 'interrupted'): Promise<void> {
+    await tx
+      .update(aiTurns)
+      .set({ status, finishedAt: sql`now()` })
+      .where(and(eq(aiTurns.id, turnId), eq(aiTurns.status, 'running')));
+    await tx
+      .update(aiRuns)
+      .set({ status: 'interrupted', finishedAt: sql`now()` })
+      .where(and(eq(aiRuns.turnId, turnId), eq(aiRuns.status, 'running')));
+  }
+
+  /** The job `ai.reply` of the conversation at `at` (one waiting per conversation). */
+  async #queueAt(tx: Tx, conversationId: string, at: Date): Promise<void> {
+    await this.queue.enqueue(
+      aiReplyQueue,
+      { conversationId },
+      { tx, singletonKey: conversationId, startAfter: at },
+    );
+  }
+
+  /**
+   * Renews the lease of a turn the job holds; false when the turn is no longer running. A turn
+   * whose conversation a manager took or closed meanwhile ends (`done`) instead of being renewed:
+   * its pass would only spend and show "typing…" on the owner's number.
+   */
+  async renew(turnId: string, now = new Date()): Promise<boolean> {
+    return withoutCustomerData('renew a turn of the AI', () =>
+      withTransaction(this.pool, async (tx) => {
+        const renewed = await tx
+          .update(aiTurns)
+          .set({ leaseUntil: new Date(now.getTime() + TURN_LEASE_MS) })
+          .where(
+            and(
+              eq(aiTurns.id, turnId),
+              eq(aiTurns.status, 'running'),
+              sql`exists (select 1 from ${conversations} c where c.id = ${aiTurns.conversationId} and c.mode = 'ai' and c.status = 'open')`,
+            ),
+          )
+          .returning({ id: aiTurns.id });
+        if (renewed.length > 0) return true;
+        await tx
+          .update(aiTurns)
+          .set({ status: 'done', finishedAt: sql`now()` })
+          .where(and(eq(aiTurns.id, turnId), eq(aiTurns.status, 'running')));
+        return false;
+      }),
+    );
+  }
+
+  /**
+   * The turn replied, in the transaction that queues its reply (OutgoingMessages, which holds the
+   * conversation's row): `done`, the failures in a row are over, the customer's language is kept.
+   * `answered`: the customer's latest message the reply answers, when it does. False when the turn
+   * is no longer running (another job took it over): the caller rolls back.
+   */
+  async finishIn(
+    tx: Tx,
+    turn: Pick<TakenTurn, 'id' | 'conversationId'>,
+    language: CustomerLanguage | null,
+    answered: string | null = null,
+  ): Promise<boolean> {
+    const done = await tx
+      .update(aiTurns)
+      .set({ status: 'done', finishedAt: sql`now()` })
+      .where(and(eq(aiTurns.id, turn.id), eq(aiTurns.status, 'running')))
+      .returning({ id: aiTurns.id });
+    if (done.length === 0) return false;
+    if (answered !== null) {
+      // The reply answers the customer's latest message: a series that began no later than that
+      // message was stored is answered too (it came after the take, before the pass read the
+      // history). A later edit keeps its due time: its series began after the message.
+      await tx
+        .update(conversations)
+        .set({ aiDueAt: null, aiSeriesStartedAt: null })
+        .where(
+          and(
+            eq(conversations.id, turn.conversationId),
+            sql`${conversations.aiSeriesStartedAt} <= (select m.created_at from ${messages} m where m.id = ${answered}::uuid)`,
+          ),
+        );
+    }
+    await tx
+      .update(conversations)
+      .set({ aiFailures: 0 })
+      .where(and(eq(conversations.id, turn.conversationId), sql`${conversations.aiFailures} <> 0`));
+    if (language !== null) {
+      await tx
+        .update(customers)
+        .set({ language })
+        .where(
+          and(
+            sql`${customers.id} = (select c.customer_id from ${conversations} c where c.id = ${turn.conversationId}::uuid)`,
+            sql`${customers.language} is distinct from ${language}`,
+          ),
+        );
+    }
+    return true;
+  }
+
+  /**
+   * The customer wrote while the turn ran (spec, section 7): its pass is `superseded`, the lease is
+   * given back and one restart more is counted; the job of the new message takes the turn over once
+   * it is due. False when the turn is no longer running.
+   */
+  async restart(turn: Pick<TakenTurn, 'id' | 'conversationId'>, runId: string): Promise<boolean> {
+    return withoutCustomerData('restart a turn of the AI', () =>
+      withTransaction(this.pool, async (tx) => {
+        await tx
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(eq(conversations.id, turn.conversationId))
+          .for('update');
+        const given = await tx
+          .update(aiTurns)
+          .set({ leaseUntil: sql`now()`, restarts: sql`${aiTurns.restarts} + 1` })
+          .where(and(eq(aiTurns.id, turn.id), eq(aiTurns.status, 'running')))
+          .returning({ id: aiTurns.id });
+        if (given.length === 0) return false;
+        await this.runs.finish(tx, runId, 'superseded', null);
+        // Due now, unless the customer's new message set a later time: the turn comes back also when
+        // no new message queued a job (the customer deleted the message the pass answered).
+        await this.#dueAgain(tx, turn.conversationId, new Date());
+        return true;
+      }),
+    );
+  }
+
+  /**
+   * The turn ends without a reply: `done` (nothing to answer any more) or `interrupted` (the worker
+   * stops, OpenAI asks to wait). With `retryAt` the turn is due again then — or later, if the
+   * customer's new message set a later time — and its job is queued. False when the turn is no
+   * longer running.
+   */
+  async end(
+    turn: Pick<TakenTurn, 'id' | 'conversationId'>,
+    status: 'done' | 'interrupted',
+    retryAt?: Date,
+  ): Promise<boolean> {
+    return withoutCustomerData('end a turn of the AI', () =>
+      withTransaction(this.pool, async (tx) => {
+        await tx
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(eq(conversations.id, turn.conversationId))
+          .for('update');
+        const ended = await tx
+          .update(aiTurns)
+          .set({ status, finishedAt: sql`now()` })
+          .where(and(eq(aiTurns.id, turn.id), eq(aiTurns.status, 'running')))
+          .returning({ id: aiTurns.id });
+        if (ended.length === 0) return false;
+        if (retryAt !== undefined) await this.#dueAgain(tx, turn.conversationId, retryAt);
+        return true;
+      }),
+    );
+  }
+
+  /**
+   * The turn failed (spec, sections 7, 10 and 11): `failed`, and one failure more in a row. Below
+   * AI_FAILURES_BEFORE_HANDOFF, with `retryAt`, it is due again then, with its job; the caller hands
+   * the conversation to a manager otherwise. The failures in a row now; null when the turn is no
+   * longer running.
+   */
+  async fail(
+    turn: Pick<TakenTurn, 'id' | 'conversationId'>,
+    retryAt: Date | null,
+  ): Promise<number | null> {
+    return withoutCustomerData('fail a turn of the AI', () =>
+      withTransaction(this.pool, async (tx) => {
+        await tx
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(eq(conversations.id, turn.conversationId))
+          .for('update');
+        const failed = await tx
+          .update(aiTurns)
+          .set({ status: 'failed', finishedAt: sql`now()` })
+          .where(and(eq(aiTurns.id, turn.id), eq(aiTurns.status, 'running')))
+          .returning({ id: aiTurns.id });
+        if (failed.length === 0) return null;
+        const [counted] = await tx
+          .update(conversations)
+          .set({ aiFailures: sql`${conversations.aiFailures} + 1` })
+          .where(eq(conversations.id, turn.conversationId))
+          .returning({ failures: conversations.aiFailures });
+        if (counted === undefined) return null;
+        if (retryAt !== null && counted.failures < AI_FAILURES_BEFORE_HANDOFF) {
+          await this.#dueAgain(tx, turn.conversationId, retryAt);
+        }
+        return counted.failures;
+      }),
+    );
+  }
+
+  /**
+   * In the transaction that queues the AI's last reply after its failures (OutgoingMessages, with
+   * `handoff`): the failures in a row are over and nothing is due.
+   */
+  async handedOverIn(tx: Tx, conversationId: string): Promise<void> {
+    await tx
+      .update(conversations)
+      .set({ aiFailures: 0, aiDueAt: null, aiSeriesStartedAt: null })
+      .where(eq(conversations.id, conversationId));
+  }
+
+  /** The turn is due again at `at` at the earliest, with its job; the conversation's row is locked. */
+  async #dueAgain(tx: Tx, conversationId: string, at: Date): Promise<void> {
+    const [row] = await tx
+      .update(conversations)
+      .set({
+        aiDueAt: sql`greatest(${conversations.aiDueAt}, ${at.toISOString()}::timestamptz)`,
+        aiSeriesStartedAt: sql`coalesce(${conversations.aiSeriesStartedAt}, now())`,
+      })
+      .where(eq(conversations.id, conversationId))
+      .returning({ dueAt: conversations.aiDueAt });
+    if (row?.dueAt != null) await this.#queueAt(tx, conversationId, row.dueAt);
+  }
+}

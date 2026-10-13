@@ -55,6 +55,23 @@ export interface OutgoingMessage {
   replyTo?: { externalId: string; fromMe: boolean };
 }
 
+/**
+ * Whom a presence of the chat is shown to (stage 4, part 4): the conversation — the only name an
+ * error or a log line may give — and the customer's numbers that are on the allow-list, at least
+ * one: the gateway shows it to the first, as a reply goes.
+ */
+export interface PresenceTarget {
+  conversationId: string;
+  numbers: readonly string[];
+}
+
+/**
+ * What the customer sees of the AI's turn before its reply (spec, section 8 «Порядок на каждый
+ * ответ»): `read` — the chat read; `typing` — "typing…"; `paused` — "typing…" stops (the turn ends
+ * without a reply) and the account is offline again.
+ */
+export type PresenceState = 'read' | 'typing' | 'paused';
+
 /** The file of an attachment, as the channel gives it. */
 export interface MediaDownload {
   /** The bytes as they come; the caller reads them once. */
@@ -126,9 +143,9 @@ export class MediaUnavailableError extends Error {
  * ChannelIntake, in the web role. WhatsApp's gateway is WAHA's (part 3); tests use a channel of
  * their own (test/support/test-channel.ts).
  *
- * An error of `interpret`, `newMessageId`, `prepare`, `send` or `fetchMedia` holds no number, chat, text or
- * address of the channel: the pipeline passes on only ChannelEventShapeError, ChannelSendError and
- * MediaUnavailableError as they are (their texts are the gateway's own sentences) and wraps any
+ * An error of `interpret`, `newMessageId`, `prepare`, `presence`, `send` or `fetchMedia` holds no
+ * number, chat, text or address of the channel: the pipeline passes on only ChannelEventShapeError,
+ * ChannelSendError and MediaUnavailableError as they are (their texts are the gateway's own sentences) and wraps any
  * other in ChannelCallError.
  */
 export interface ChannelGateway {
@@ -159,6 +176,13 @@ export interface ChannelGateway {
     message: Pick<OutgoingMessage, 'messageId' | 'numbers'>,
     signal: AbortSignal,
   ): Promise<void>;
+  /**
+   * Shows the customer what the AI's turn does while it has no reply yet (stage 4, part 4): the chat
+   * read and "typing…" when the turn starts, "typing…" again while it runs (the channel's indicator
+   * fades by itself), and `paused` when it ends without a reply. Only a courtesy, as `prepare`: the
+   * turn logs a failure and goes on. A channel without "typing…" has none.
+   */
+  presence?(target: PresenceTarget, state: PresenceState, signal: AbortSignal): Promise<void>;
   /** Sends the message once; throws ChannelSendError when the channel did not take it. */
   send(message: OutgoingMessage, signal: AbortSignal): Promise<void>;
   /**

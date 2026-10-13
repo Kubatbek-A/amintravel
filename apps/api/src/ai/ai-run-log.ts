@@ -1,10 +1,20 @@
 import { type AiModel, aiCostUsd, type AiUsage } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, gte, sql } from 'drizzle-orm';
 import type { ResponseUsage } from 'openai/resources/responses/responses';
 import type { Db, Tx } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { aiRuns, type PromptKey, toolCalls } from '../db/schema.js';
+
+/** The daily limit of the AI's spending begins at midnight of this zone (the owner's: Bishkek). */
+const LIMIT_TIME_ZONE = 'Asia/Bishkek';
+const LIMIT_TIME_ZONE_OFFSET = '+06:00';
+
+/** Midnight in Bishkek of the day `now` falls on: the start of the daily limit. */
+export function bishkekDayStart(now: Date): Date {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: LIMIT_TIME_ZONE }).format(now);
+  return new Date(`${day}T00:00:00${LIMIT_TIME_ZONE_OFFSET}`);
+}
 
 /** The longest error code `ai_runs` keeps (its check). */
 const RUN_ERROR_MAX = 100;
@@ -73,6 +83,15 @@ export class AiRunLog {
       })
       .returning({ id: aiRuns.id });
     return row!.id;
+  }
+
+  /** What the AI cost since `since`, in US dollars (by `ai_runs_created_at_idx`). */
+  async spentSince(since: Date): Promise<number> {
+    const [row] = await this.db
+      .select({ spent: sql<string>`coalesce(sum(${aiRuns.costUsd}), 0)` })
+      .from(aiRuns)
+      .where(gte(aiRuns.createdAt, since));
+    return Number(row?.spent ?? 0);
   }
 
   /** Adds one response of `model` to the pass: a step, its tokens and what it cost. */

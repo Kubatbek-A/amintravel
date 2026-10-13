@@ -27,6 +27,7 @@ import { createBoss } from '../src/queue/pg-boss.js';
 import { QueueService } from '../src/queue/queue.module.js';
 import { SettingsService } from '../src/settings/settings.service.js';
 import { TestChannel } from './support/test-channel.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 /** A number of this file: tests of other files never list it. */
 const numberOf = () => `9969${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
@@ -56,7 +57,8 @@ describe("the AI's last reply before a manager", () => {
         { warn: () => undefined },
       ),
     );
-  const outgoing = (phone: string) => new OutgoingMessages(pool, allowListOf([phone]), queue);
+  const outgoing = (phone: string) =>
+    new OutgoingMessages(pool, allowListOf([phone]), queue, settingsStub({ 'ai.enabled': true }));
   const sender = (phone: string) =>
     new MessageSender(db, pool, [channel], allowListOf([phone]), queue, UNLIMITED, logger);
   /** A conversation the customer started, in `ai` mode. */
