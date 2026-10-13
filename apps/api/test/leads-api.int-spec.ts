@@ -167,7 +167,10 @@ describe('the leads of the admin panel', () => {
       ]),
     ).toEqual([
       [manager.manager.id, 'new', 'booked', 'Забронировал у Kompas'],
+      // The booking number and the commission leave their trace too (stage 4, part 5).
+      [manager.manager.id, 'booked', 'booked', 'Номер у поставщика: не задан → K-123'],
       [other.manager.id, 'booked', 'booked', 'Клиент оплатит завтра'],
+      [other.manager.id, 'booked', 'booked', 'Комиссия: не задана → 120,5'],
     ]);
   });
 
@@ -190,6 +193,46 @@ describe('the leads of the admin panel', () => {
     ).toEqual([
       ['new', 'in_progress', null],
       ['in_progress', 'in_progress', 'Позвонил клиенту'],
+    ]);
+  });
+
+  it('writes every change of the commission, the booking number and the note in the history, and nothing for the same values', async () => {
+    const { ids } = await newLeads(1);
+    const id = ids[0]!;
+
+    await call('PATCH', `/leads/${id}`, { body: { commissionAmount: 100, note: 'Перезвонить' } });
+    await call('PATCH', `/leads/${id}`, {
+      body: { commissionAmount: 99.99, supplierBookingRef: 'K-1', note: 'Перезвонить вечером' },
+    });
+    await call('PATCH', `/leads/${id}`, {
+      body: { commissionAmount: 99.99, supplierBookingRef: 'K-1' },
+    });
+    const last = await call('PATCH', `/leads/${id}`, {
+      body: { commissionAmount: null, supplierBookingRef: null, note: null },
+    });
+
+    expect(last.statusCode).toBe(200);
+    expect(
+      LeadDetailsSchema.parse(last.json()).events.map((event) => [
+        event.manager?.id,
+        event.fromStatus,
+        event.toStatus,
+        event.comment,
+      ]),
+    ).toEqual([
+      [manager.manager.id, 'new', 'new', 'Комиссия: не задана → 100\nЗаметка добавлена'],
+      [
+        manager.manager.id,
+        'new',
+        'new',
+        'Комиссия: 100 → 99,99\nНомер у поставщика: не задан → K-1\nЗаметка изменена',
+      ],
+      [
+        manager.manager.id,
+        'new',
+        'new',
+        'Комиссия: 99,99 → не задана\nНомер у поставщика: K-1 → не задан\nЗаметка удалена',
+      ],
     ]);
   });
 
