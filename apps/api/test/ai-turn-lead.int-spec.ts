@@ -17,6 +17,7 @@ import { DATABASE } from '../src/db/database.module.js';
 import {
   aiTurns,
   conversations,
+  customerIdentities,
   customers,
   leads,
   messages,
@@ -174,6 +175,35 @@ describe("the AI's turn that hands the conversation over", () => {
       ['create_lead', 'ok'],
     ]);
     expect(JSON.stringify(model.requests)).not.toContain(phone);
+  });
+
+  it('tells the model the phone is known when only the channel has it', async () => {
+    const phone = numberOf();
+    const one = await conversationWith('Здравствуйте', phone);
+    const [conversation] = await db
+      .select({ customerId: conversations.customerId })
+      .from(conversations)
+      .where(eq(conversations.id, one.conversationId));
+    await db
+      .update(customers)
+      .set({ phone: null })
+      .where(eq(customers.id, conversation!.customerId));
+    await db.insert(customerIdentities).values({
+      customerId: conversation!.customerId,
+      channel: 'whatsapp',
+      kind: 'phone',
+      externalId: phone,
+    });
+    let seen = '';
+    model.script((request) => {
+      seen = JSON.stringify(request.input);
+      return modelText('Здравствуйте!');
+    });
+
+    await turn.run(one.conversationId, { turnId: one.turnId });
+
+    expect(seen).toContain('Номер телефона клиента известен из WhatsApp');
+    expect(seen).not.toContain(phone);
   });
 
   it('gives no handoff when no tool asked for one', async () => {

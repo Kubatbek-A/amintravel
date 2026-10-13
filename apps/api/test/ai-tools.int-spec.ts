@@ -493,6 +493,51 @@ describe('the tools of the AI', () => {
     ).toEqual([{ atSearch: 700, atRecheck: 750 }]);
   });
 
+  it('makes no lead and tells no price when the supplier names the new price in another currency', async () => {
+    const conversationId = await newConversation(numberOf());
+    await searchTours(conversationId);
+    const shown = new ConversationOffers(db, moduleRef.get<pg.Pool>(DATABASE_POOL));
+    const stub = {
+      recheck: (offerId: string) =>
+        Promise.resolve({
+          offerId,
+          status: 'changed' as const,
+          price: 700,
+          currency: 'USD',
+          newPrice: 650,
+          newCurrency: 'EUR',
+          newPriceKgs: null,
+          kgsRate: null,
+          error: null,
+          checkedAt: new Date().toISOString(),
+        }),
+    };
+    const tools = new AiTools(
+      moduleRef.get(SearchService),
+      moduleRef.get(SearchOptionsService),
+      shown,
+      settingsStub({ 'search.offersForAi': 8 }),
+      new AiLeads(db, moduleRef.get<pg.Pool>(DATABASE_POOL), shown, stub, {
+        info: () => undefined,
+      }),
+      moduleRef.get(PromptsStore),
+    );
+
+    const result = await tools.call(
+      'create_lead',
+      JSON.stringify({ offer: 'T1', customer_name: 'Айгуль Асанова', accepted_price: null }),
+      { conversationId },
+    );
+
+    expect(result.output).toMatchObject({ status: 'price_changed' });
+    expect(result.output).not.toHaveProperty('price');
+    expect(result.output).not.toHaveProperty('new_price');
+    expect(result).toMatchObject({ handoff: { reason: 'asked' } });
+    expect(await db.select().from(leads).where(eq(leads.conversationId, conversationId))).toEqual(
+      [],
+    );
+  });
+
   it('asks for a name and refuses an offer this conversation was not shown, with no lead', async () => {
     const mine = await newConversation(numberOf());
     const other = await newConversation(numberOf());

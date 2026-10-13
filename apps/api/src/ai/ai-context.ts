@@ -3,7 +3,14 @@ import { and, desc, eq, isNull, notInArray, sql } from 'drizzle-orm';
 import type { EasyInputMessage } from 'openai/resources/responses/responses';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import { conversations, customers, type Message, messages, type PromptKey } from '../db/schema.js';
+import {
+  conversations,
+  customerIdentities,
+  customers,
+  type Message,
+  messages,
+  type PromptKey,
+} from '../db/schema.js';
 import { toOfferSummary } from '../search/search-store.js';
 import { offerLine } from './ai-format.js';
 import { ConversationOffers } from './conversation-offers.js';
@@ -140,7 +147,7 @@ export class AiContextBuilder {
       .select({
         id: conversations.id,
         customerId: conversations.customerId,
-        phone: customers.phone,
+        phoneKnown: sql<boolean>`${customers.phone} is not null or exists (select 1 from ${customerIdentities} ci where ci.customer_id = ${conversations.customerId} and ci.channel = ${conversations.channel} and ci.kind = 'phone')`,
         language: customers.language,
         consentAt: customers.consentAt,
         aiReplied: sql<boolean>`exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id} and ${messages.author} = 'ai' and ${messages.status} not in ('failed', 'cancelled'))`,
@@ -200,7 +207,7 @@ export class AiContextBuilder {
       'Сведения хода (пишет система, не клиент):',
       `- Сегодня ${bishkekDay(options.now ?? new Date())} (время Бишкека).`,
       `- Язык клиента: ${language === 'ky' ? 'кыргызский' : language === 'ru' ? 'русский' : 'не определён — отвечай на языке его сообщений'}.`,
-      `- Номер телефона клиента ${conversation.phone === null ? 'неизвестен' : 'известен из WhatsApp, спрашивать его не нужно'}.`,
+      `- Номер телефона клиента ${conversation.phoneKnown ? 'известен из WhatsApp, спрашивать его не нужно' : 'неизвестен'}.`,
       ...(offers.length === 0
         ? []
         : [

@@ -209,23 +209,24 @@ describe('the leads of the AI', () => {
   it('makes a lead the supplier did not confirm, without a price of the recheck', async () => {
     recheck = new FakeRecheck();
     recheck.status = 'unconfirmed';
-    const one = await shownOffers();
-    const other = await shownOffers();
+    const { conversation } = await shownOffers();
 
-    const unconfirmed = await take(one.conversation.id);
+    const outcome = await take(conversation.id);
+
+    expect(outcome).toMatchObject({ kind: 'created', recheck: 'unconfirmed', price: 1_000 });
+    expect(await leadsOf(conversation.id)).toEqual([
+      expect.objectContaining({ recheckStatus: 'unconfirmed', priceAtRecheck: null }),
+    ]);
+  });
+
+  it('makes no lead when the supplier names the new price in another currency', async () => {
+    recheck = new FakeRecheck();
     recheck.status = 'changed';
     recheck.newCurrency = 'EUR';
-    const otherCurrency = await take(other.conversation.id);
+    const { conversation } = await shownOffers();
 
-    for (const [outcome, conversationId] of [
-      [unconfirmed, one.conversation.id],
-      [otherCurrency, other.conversation.id],
-    ] as const) {
-      expect(outcome).toMatchObject({ kind: 'created', recheck: 'unconfirmed', price: 1_000 });
-      expect(await leadsOf(conversationId)).toEqual([
-        expect.objectContaining({ recheckStatus: 'unconfirmed', priceAtRecheck: null }),
-      ]);
-    }
+    expect(await take(conversation.id)).toEqual({ kind: 'other_currency' });
+    expect(await leadsOf(conversation.id)).toEqual([]);
   });
 
   it('knows only the numbers shown to this conversation, and asks the supplier nothing else', async () => {

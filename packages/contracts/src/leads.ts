@@ -115,7 +115,13 @@ export const LeadUpdateSchema = z
     status: z.enum(LEAD_STATUSES).optional(),
     comment: z.string().trim().min(1).max(LEAD_COMMENT_MAX).optional(),
     supplierBookingRef: z.string().trim().min(1).max(LEAD_BOOKING_REF_MAX).nullable().optional(),
-    commissionAmount: z.number().min(0).max(LEAD_COMMISSION_MAX).nullable().optional(),
+    commissionAmount: z
+      .number()
+      .min(0)
+      .max(LEAD_COMMISSION_MAX)
+      .multipleOf(0.01)
+      .nullable()
+      .optional(),
     note: z.string().trim().min(1).max(LEAD_NOTE_MAX).nullable().optional(),
   })
   .refine((update) => Object.values(update).some((value) => value !== undefined), {

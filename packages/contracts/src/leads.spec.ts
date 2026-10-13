@@ -10,11 +10,15 @@ describe('the leads of the API', () => {
     expect(
       LeadUpdateSchema.parse({ supplierBookingRef: null, commissionAmount: 120.5, note: null }),
     ).toEqual({ supplierBookingRef: null, commissionAmount: 120.5, note: null });
+    expect(LeadUpdateSchema.parse({ commissionAmount: 12.34 })).toEqual({
+      commissionAmount: 12.34,
+    });
     for (const wrong of [
       {},
       { status: 'won' },
       { comment: '   ' },
       { commissionAmount: -1 },
+      { commissionAmount: 0.005 },
       { phone: '996555123456' },
     ]) {
       expect(LeadUpdateSchema.safeParse(wrong).success).toBe(false);

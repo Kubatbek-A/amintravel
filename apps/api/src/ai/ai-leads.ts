@@ -40,7 +40,8 @@ export interface AiLeadRequest {
  * `changed` with the customer's consent, `unconfirmed`: the supplier did not answer); `exists` — a
  * lead of the conversation and the offer was made before, the same one (nothing is asked again);
  * `price_changed` — the supplier asks another price and the customer has not agreed to it: no
- * lead; `unavailable` — the offer is gone: no lead; `unknown_offer` — the conversation was shown
+ * lead; `unavailable` — the offer is gone: no lead; `other_currency` — the supplier names the
+ * new price in another currency: no lead, a manager tells the price; `unknown_offer` — the conversation was shown
  * no offer by that number.
  */
 export type AiLeadOutcome =
@@ -63,6 +64,7 @@ export type AiLeadOutcome =
       newPriceKgs: number | null;
     }
   | { kind: 'unavailable' }
+  | { kind: 'other_currency' }
   | { kind: 'unknown_offer' };
 
 /** Where AiLeads writes its lines (ids and codes only). PinoLogger fits it. */
@@ -117,6 +119,13 @@ export class AiLeads {
       );
       return { kind: 'unavailable' };
     }
+    if (checked === 'other_currency') {
+      this.logger.info(
+        { conversationId: request.conversationId, offerId: offer.id, recheck: 'changed' },
+        'lead not made: the price came in another currency',
+      );
+      return { kind: 'other_currency' };
+    }
     if ('newPrice' in checked) return checked;
     try {
       const outcome = await this.#store(request, offer, checked);
@@ -144,7 +153,8 @@ export class AiLeads {
     offer: ShownOffer,
     answer: RecheckResponse,
     request: AiLeadRequest,
-  ): Checked | 'unavailable' | Extract<AiLeadOutcome, { kind: 'price_changed' }> {
+  ):
+    Checked | 'unavailable' | 'other_currency' | Extract<AiLeadOutcome, { kind: 'price_changed' }> {
     switch (answer.status) {
       case 'unavailable':
         return 'unavailable';
@@ -157,10 +167,11 @@ export class AiLeads {
       case 'unconfirmed':
         return { recheck: 'unconfirmed', priceAtRecheck: null, priceKgs: offer.priceKgs };
       case 'changed': {
-        // A price in another currency cannot be kept beside the first: a manager confirms it.
-        if (answer.newPrice === null || answer.newCurrency !== offer.currency) {
+        if (answer.newPrice === null) {
           return { recheck: 'unconfirmed', priceAtRecheck: null, priceKgs: offer.priceKgs };
         }
+        // Another currency: the customer cannot agree to it here — a manager tells the price.
+        if (answer.newCurrency !== offer.currency) return 'other_currency';
         const agreed =
           request.acceptedPrice !== null &&
           sameMoney(request.acceptedPrice, formatMoney(answer.newPrice, offer.currency));

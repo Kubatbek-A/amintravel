@@ -20,7 +20,7 @@ export const HANDOFF_SUMMARY_MAX = 500;
  * (`ai_failed`, part 4). Its last reply carries it (OutgoingMessages).
  */
 export type AiHandoff =
-  | { reason: 'lead'; leadId: string }
+  | { reason: 'lead'; leadId: string; again?: boolean }
   | { reason: 'asked'; topic: HandoffTopic; summary: string }
   | { reason: 'ai_failed' };
 
@@ -47,7 +47,9 @@ export function noteText(change: ModeChange, managerName: string | null): string
   const manager = managerName === null ? 'Менеджер' : `Менеджер ${managerName}`;
   switch (change.reason) {
     case 'lead':
-      return 'Создана заявка — диалог передан менеджеру.';
+      return change.again === true
+        ? 'Клиент снова выбрал предложение, по которому уже есть заявка, — диалог передан менеджеру.'
+        : 'Создана заявка — диалог передан менеджеру.';
     case 'asked': {
       const summary = change.summary.trim();
       return `AI передал диалог менеджеру: ${TOPICS[change.topic]}.${summary === '' ? '' : `\nКратко: ${summary}`}`;

@@ -239,6 +239,9 @@ describe('the notes of the system of a change of who answers', () => {
     expect(noteText({ reason: 'lead', leadId: randomUUID() }, null)).toBe(
       'Создана заявка — диалог передан менеджеру.',
     );
+    expect(noteText({ reason: 'lead', leadId: randomUUID(), again: true }, null)).toBe(
+      'Клиент снова выбрал предложение, по которому уже есть заявка, — диалог передан менеджеру.',
+    );
     expect(
       noteText({ reason: 'asked', topic: 'customer_asked', summary: ' Хочет скидку ' }, null),
     ).toBe('AI передал диалог менеджеру: клиент просит менеджера.\nКратко: Хочет скидку');

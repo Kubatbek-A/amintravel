@@ -470,6 +470,19 @@ export class AiTools {
                   'Предложение больше недоступно у поставщика, заявки нет. Предложи клиенту похожие варианты (search_tours) или менеджера.',
               },
             };
+          case 'other_currency':
+            return {
+              output: {
+                status: 'price_changed',
+                message:
+                  'Цена у поставщика изменилась, заявки нет. Скажи клиенту, что менеджер уточнит цену и ответит здесь; цену не называй.',
+              },
+              handoff: {
+                reason: 'asked',
+                topic: 'cannot_help',
+                summary: `Клиент выбрал ${input.offer}; поставщик назвал новую цену в другой валюте — уточнить цену.`,
+              },
+            };
           case 'price_changed': {
             const newPrice = formatMoney(outcome.newPrice, outcome.currency);
             context.pricesTold?.add(moneyKey(newPrice));
@@ -486,7 +499,11 @@ export class AiTools {
           }
           case 'created':
           case 'exists': {
-            const handoff: AiHandoff = { reason: 'lead', leadId: outcome.leadId };
+            const handoff: AiHandoff = {
+              reason: 'lead',
+              leadId: outcome.leadId,
+              ...(outcome.kind === 'exists' ? { again: true } : {}),
+            };
             if (outcome.status === 'cancelled') {
               return {
                 output: { status: outcome.kind, lead_status: 'cancelled', message: LEAD_CANCELLED },
