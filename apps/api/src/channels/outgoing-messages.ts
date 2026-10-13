@@ -9,16 +9,20 @@ import {
   modeChangedAtFor,
 } from '../conversations/conversation-modes.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
-import { addModeNote } from '../conversations/system-notes.js';
+import { type AiHandoff, addModeNote } from '../conversations/system-notes.js';
+import { announce } from '../db/change-notifications.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
 import { conversations, customerIdentities, messages } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
 import { messageSendQueue } from '../queue/queues.js';
 
-/** A reply to put in the queue: the AI's (stage 4) or a manager's from the panel (part 6). */
+/**
+ * A reply to put in the queue: the AI's (stage 4) or a manager's from the panel (part 6). An AI
+ * reply with `handoff` is its last before the conversation goes to a manager (stage 4, part 3).
+ */
 export type OutgoingReply =
-  | { conversationId: string; author: 'ai'; text: string }
+  | { conversationId: string; author: 'ai'; text: string; handoff?: AiHandoff }
   | {
       conversationId: string;
       author: 'manager';
@@ -40,6 +44,16 @@ export type QueueOutcome =
   | { outcome: 'queued'; messageId: string }
   | { outcome: 'missing' | 'refused' | 'not-ai' | 'late' | 'no-target' };
 
+/** What else is written with the reply. */
+export interface QueueOptions {
+  /**
+   * Runs in the transaction that queues the reply, once it is stored: what the caller writes with
+   * it commits with it or not at all (part 4: the AI's pass ends with its reply). Its failure
+   * fails the whole.
+   */
+  inTransaction?: (tx: Tx, messageId: string) => Promise<void>;
+}
+
 /** The statuses of a message WhatsApp has, so a reply may quote it. */
 const QUOTABLE = ['received', 'sent', 'delivered', 'read'] as const;
 
@@ -51,8 +65,13 @@ const QUOTABLE = ['received', 'sent', 'delivered', 'read'] as const;
  *
  * A manager's reply hands the conversation to the manager — to the one who wrote, unless another
  * holds it — and cancels the AI's replies not sent yet (spec, section 11); an AI reply to a
- * conversation in `human` is refused. The allow-list is read through the transaction (stage 3,
- * part 6): not through a second connection of the pool while this one is held.
+ * conversation in `human` is refused. The AI's last reply (`handoff`: a lead, `handoff_to_human`,
+ * a turn failed twice) hands the conversation to a manager in the same transaction: the reply is
+ * queued marked `handoff_final` — message.send sends it although the mode is `human` now, while a
+ * manager's reply or «взять» still cancel it — the mode goes to `human`, the note of the system is
+ * written and the managers are told (`conversation.handoff`). The allow-list is read through the
+ * transaction (stage 3, part 6): not through a second connection of the pool while this one is
+ * held.
  */
 @Injectable()
 export class OutgoingMessages {
@@ -62,7 +81,7 @@ export class OutgoingMessages {
     private readonly queue: QueueService,
   ) {}
 
-  async queueReply(reply: OutgoingReply): Promise<QueueOutcome> {
+  async queueReply(reply: OutgoingReply, options: QueueOptions = {}): Promise<QueueOutcome> {
     return withoutCustomerData('queue a message', () =>
       withTransaction(this.pool, async (tx) => {
         const [conversation] = await tx
@@ -113,9 +132,14 @@ export class OutgoingMessages {
             status: 'queued',
             occurredAt: sql`now()`,
             replyToId: replyToId ?? null,
+            handoffFinal: reply.author === 'ai' && reply.handoff !== undefined,
           })
           .returning({ id: messages.id });
         await this.queue.enqueue(messageSendQueue, { messageId: message!.id }, { tx });
+        if (reply.author === 'ai' && reply.handoff !== undefined) {
+          await this.#handOver(tx, reply.conversationId, reply.handoff);
+        }
+        await options.inTransaction?.(tx, message!.id);
         return { outcome: 'queued', messageId: message!.id };
       }),
     );
@@ -135,6 +159,22 @@ export class OutgoingMessages {
         ),
       );
     return row !== undefined;
+  }
+
+  /**
+   * The AI hands the conversation to a manager (spec, section 7 «Передача менеджеру»): `human`,
+   * nobody assigned — every manager sees it (the owner's answer 4) — with its note, and the
+   * managers are told when the transaction commits.
+   */
+  async #handOver(tx: Tx, conversationId: string, handoff: AiHandoff): Promise<void> {
+    const [handed] = await tx
+      .update(conversations)
+      .set({ mode: 'human', modeChangedAt: modeChangedAtFor('human') })
+      .where(eq(conversations.id, conversationId))
+      .returning({ before: modeBefore });
+    if (handed?.before !== 'ai') return;
+    await addModeNote(tx, conversationId, handoff);
+    await announce(tx, { type: 'conversation.handoff', conversationId, reason: handoff.reason });
   }
 
   /**

@@ -314,13 +314,16 @@ export class MessageSender {
         sendingUntil: messages.sendingUntil,
         createdAt: messages.createdAt,
         replyToId: messages.replyToId,
+        handoffFinal: messages.handoffFinal,
       })
       .from(messages)
       .where(eq(messages.id, messageId))
       .for('update');
     if (conversation === undefined || message === undefined) return { skip: 'missing' };
     if (message.status !== 'queued' || message.externalId === null) return { skip: 'not-queued' };
-    if (message.author === 'ai' && conversation.mode === 'human') {
+    // The AI's last reply before a manager (stage 4, part 3) goes in `human`: it was queued with
+    // the change of the mode. A manager's reply or «взять» cancelled it already if they came first.
+    if (message.author === 'ai' && conversation.mode === 'human' && !message.handoffFinal) {
       await tx
         .update(messages)
         .set({ status: 'cancelled', sendingUntil: null, heldAt: null })
