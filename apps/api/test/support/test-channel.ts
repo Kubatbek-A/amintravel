@@ -7,6 +7,8 @@ import {
   type MediaDownload,
   MediaUnavailableError,
   type OutgoingMessage,
+  type PresenceState,
+  type PresenceTarget,
   type StoredChannelEvent,
 } from '../../src/channels/channel-gateway.js';
 import { canonicalMessageId } from '../../src/channels/whatsapp/waha-ids.js';
@@ -65,6 +67,10 @@ export class TestChannel implements ChannelGateway {
   beforePrepare: (message: OutgoingMessage) => Promise<void> = () => Promise.resolve();
   /** Every reply whose typing it was told to stop, in order. */
   readonly abandoned: Pick<OutgoingMessage, 'messageId' | 'numbers'>[] = [];
+  /** Every presence of an AI's turn it showed, in order (stage 4, part 4). */
+  readonly presences: { conversationId: string; state: PresenceState }[] = [];
+  /** Runs inside `presence`, before it is recorded; what it throws, `presence` throws. */
+  beforePresence: (state: PresenceState) => Promise<void> = () => Promise.resolve();
 
   /** When the channel was told its session works, each time. */
   readonly connections: Date[] = [];
@@ -168,6 +174,11 @@ export class TestChannel implements ChannelGateway {
   async prepare(message: OutgoingMessage): Promise<void> {
     await this.beforePrepare(message);
     this.prepared.push(message);
+  }
+
+  async presence(target: PresenceTarget, state: PresenceState): Promise<void> {
+    await this.beforePresence(state);
+    this.presences.push({ conversationId: target.conversationId, state });
   }
 
   abandon(message: Pick<OutgoingMessage, 'messageId' | 'numbers'>): Promise<void> {

@@ -9,6 +9,8 @@ import {
   type MediaDownload,
   MediaUnavailableError,
   type OutgoingMessage,
+  type PresenceState,
+  type PresenceTarget,
   type StoredChannelEvent,
 } from '../channel-gateway.js';
 import { WahaCallError, type WahaClient } from './waha-client.js';
@@ -104,6 +106,27 @@ export class WahaGateway implements ChannelGateway {
     const chatId = chatOf(message);
     await this.client.sendSeen(chatId, signal);
     await this.client.startTyping(chatId, signal);
+  }
+
+  /**
+   * What the customer sees while the AI's turn runs (stage 4, part 4): `read` — `sendSeen`; `typing`
+   * — `startTyping` alone (the turn repeats it every 20 s: the chat is read once); `paused` —
+   * `stopTyping`, then `offline`, as after a reply. A failure of `offline` changes nothing.
+   */
+  async presence(target: PresenceTarget, state: PresenceState, signal: AbortSignal): Promise<void> {
+    const chatId = chatOf(target);
+    switch (state) {
+      case 'read':
+        await this.client.sendSeen(chatId, signal);
+        return;
+      case 'typing':
+        await this.client.startTyping(chatId, signal);
+        return;
+      case 'paused':
+        await this.client.stopTyping(chatId, signal);
+        await this.client.presence('offline', signal).catch(() => undefined);
+        return;
+    }
   }
 
   /** "Typing…" stops, and the presence goes back to `offline`, for a reply that will not go. */
