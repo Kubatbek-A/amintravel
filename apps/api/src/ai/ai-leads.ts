@@ -1,0 +1,274 @@
+import type { RecheckResponse } from '@amin/contracts';
+import { Inject, Injectable } from '@nestjs/common';
+import { and, asc, eq } from 'drizzle-orm';
+import { InjectPinoLogger } from 'nestjs-pino';
+import type pg from 'pg';
+import { type Db, type Tx, withTransaction } from '../db/client.js';
+import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
+import { findPgError, PgErrorCode } from '../db/errors.js';
+import {
+  conversations,
+  customerIdentities,
+  customers,
+  type LeadRecheckStatus,
+  type LeadStatus,
+  leadEvents,
+  leads,
+} from '../db/schema.js';
+import { OfferRecheck } from '../search/offer-recheck.service.js';
+import { formatMoney } from './ai-format.js';
+import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
+
+/** The longest name a lead keeps (`leads_customer_name_check`). */
+export const LEAD_NAME_MAX = 200;
+
+/** What the AI asks for: a lead of the offer the conversation was shown under `offer` (`T3`). */
+export interface AiLeadRequest {
+  conversationId: string;
+  offer: string;
+  /** As the customer gave it. */
+  customerName: string;
+  /**
+   * The new price the customer agreed to, as `price_changed` wrote it (`1 100 USD`); null when the
+   * customer agreed to none.
+   */
+  acceptedPrice: string | null;
+}
+
+/**
+ * What became of it (spec, section 7 «Заявка»): `created` — a lead now, after the recheck (`same`,
+ * `changed` with the customer's consent, `unconfirmed`: the supplier did not answer); `exists` — a
+ * lead of the conversation and the offer was made before, the same one (nothing is asked again);
+ * `price_changed` — the supplier asks another price and the customer has not agreed to it: no
+ * lead; `unavailable` — the offer is gone: no lead; `unknown_offer` — the conversation was shown
+ * no offer by that number.
+ */
+export type AiLeadOutcome =
+  | {
+      kind: 'created' | 'exists';
+      leadId: string;
+      status: LeadStatus;
+      recheck: LeadRecheckStatus;
+      /** The price of the lead: the recheck's, or the search's when the recheck found none. */
+      price: number;
+      currency: string;
+      /** The same price in som for reference; null without a rate, or for a lead made before. */
+      priceKgs: number | null;
+    }
+  | {
+      kind: 'price_changed';
+      price: number;
+      currency: string;
+      newPrice: number;
+      newPriceKgs: number | null;
+    }
+  | { kind: 'unavailable' }
+  | { kind: 'unknown_offer' };
+
+/** Where AiLeads writes its lines (ids and codes only). PinoLogger fits it. */
+export interface AiLeadsLogger {
+  info(fields: Record<string, unknown>, message: string): void;
+}
+
+/** What the lead stores of the recheck. */
+interface Checked {
+  recheck: LeadRecheckStatus;
+  priceAtRecheck: number | null;
+  priceKgs: number | null;
+}
+
+/** A price as the customer and the model may write it: no spaces, one case. */
+const sameMoney = (a: string, b: string): boolean =>
+  a.replace(/\s/g, '').toUpperCase() === b.replace(/\s/g, '').toUpperCase();
+
+/**
+ * The leads the AI makes (`create_lead`; spec, section 7 «Заявка»). Only of an offer the
+ * conversation was shown, by its number there (ConversationOffers): the model never names an offer
+ * by its id. The supplier is asked for the price again (OfferRecheck, never the cache), outside any
+ * transaction; the lead and the first event of its history are written in one short transaction.
+ * One lead per conversation and offer (`leads_conversation_id_offer_id_key`): a lead made before is
+ * given back without asking the supplier, and two calls at once make one lead (`ON CONFLICT DO
+ * NOTHING`, then the one that won is read) — the customer's «беру» said twice, a job repeated. The
+ * phone is the channel's (the customer's WhatsApp number), never the model's; the model is never
+ * given it either. The log has ids and codes only: no name, no phone.
+ */
+@Injectable()
+export class AiLeads {
+  constructor(
+    @InjectDb() private readonly db: Db,
+    @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
+    private readonly shown: ConversationOffers,
+    @Inject(OfferRecheck) private readonly offers: Pick<OfferRecheck, 'recheck'>,
+    @InjectPinoLogger(AiLeads.name) private readonly logger: AiLeadsLogger,
+  ) {}
+
+  async create(request: AiLeadRequest): Promise<AiLeadOutcome> {
+    const offer = await this.shown.find(request.conversationId, request.offer);
+    if (offer === undefined) return { kind: 'unknown_offer' };
+    const before = await this.#existing(request.conversationId, offer.id);
+    if (before !== undefined) return before;
+
+    const answer = await this.offers.recheck(offer.id);
+    const checked = answer === undefined ? undefined : this.#checked(offer, answer, request);
+    if (checked === undefined || checked === 'unavailable') {
+      this.logger.info(
+        { conversationId: request.conversationId, offerId: offer.id, recheck: 'unavailable' },
+        'lead not made: the offer is gone',
+      );
+      return { kind: 'unavailable' };
+    }
+    if ('newPrice' in checked) return checked;
+    try {
+      const outcome = await this.#store(request, offer, checked);
+      if (outcome.kind === 'created') {
+        this.logger.info(
+          {
+            conversationId: request.conversationId,
+            leadId: outcome.leadId,
+            offerId: offer.id,
+            recheck: outcome.recheck,
+          },
+          'lead created',
+        );
+      }
+      return outcome;
+    } catch (error) {
+      // The offer went with its search (the cleanup of 30 days) since it was found: it is gone.
+      if (findPgError(error)?.code !== PgErrorCode.foreignKeyViolation) throw error;
+      return { kind: 'unavailable' };
+    }
+  }
+
+  /** What the lead keeps of the recheck; `unavailable`, or the new price the customer must agree to. */
+  #checked(
+    offer: ShownOffer,
+    answer: RecheckResponse,
+    request: AiLeadRequest,
+  ): Checked | 'unavailable' | Extract<AiLeadOutcome, { kind: 'price_changed' }> {
+    switch (answer.status) {
+      case 'unavailable':
+        return 'unavailable';
+      case 'same':
+        return {
+          recheck: 'same',
+          priceAtRecheck: answer.newPrice ?? offer.price,
+          priceKgs: answer.newPriceKgs ?? offer.priceKgs,
+        };
+      case 'unconfirmed':
+        return { recheck: 'unconfirmed', priceAtRecheck: null, priceKgs: offer.priceKgs };
+      case 'changed': {
+        // A price in another currency cannot be kept beside the first: a manager confirms it.
+        if (answer.newPrice === null || answer.newCurrency !== offer.currency) {
+          return { recheck: 'unconfirmed', priceAtRecheck: null, priceKgs: offer.priceKgs };
+        }
+        const agreed =
+          request.acceptedPrice !== null &&
+          sameMoney(request.acceptedPrice, formatMoney(answer.newPrice, offer.currency));
+        if (agreed) {
+          return {
+            recheck: 'changed',
+            priceAtRecheck: answer.newPrice,
+            priceKgs: answer.newPriceKgs,
+          };
+        }
+        return {
+          kind: 'price_changed',
+          price: offer.price,
+          currency: offer.currency,
+          newPrice: answer.newPrice,
+          newPriceKgs: answer.newPriceKgs,
+        };
+      }
+    }
+  }
+
+  /** The lead of the conversation and the offer made before; undefined when there is none. */
+  async #existing(
+    conversationId: string,
+    offerId: string,
+    executor: Db | Tx = this.db,
+  ): Promise<AiLeadOutcome | undefined> {
+    const [lead] = await executor
+      .select({
+        id: leads.id,
+        status: leads.status,
+        recheck: leads.recheckStatus,
+        priceAtSearch: leads.priceAtSearch,
+        priceAtRecheck: leads.priceAtRecheck,
+        currency: leads.currency,
+      })
+      .from(leads)
+      .where(and(eq(leads.conversationId, conversationId), eq(leads.offerId, offerId)));
+    if (lead === undefined) return undefined;
+    return {
+      kind: 'exists',
+      leadId: lead.id,
+      status: lead.status,
+      recheck: lead.recheck,
+      price: lead.priceAtRecheck ?? lead.priceAtSearch,
+      currency: lead.currency,
+      priceKgs: null,
+    };
+  }
+
+  /** The lead and its first event, in one transaction; the one made meanwhile, if another won. */
+  async #store(
+    request: AiLeadRequest,
+    offer: ShownOffer,
+    checked: Checked,
+  ): Promise<AiLeadOutcome> {
+    return withTransaction(this.pool, async (tx) => {
+      const [conversation] = await tx
+        .select({
+          customerId: conversations.customerId,
+          channel: conversations.channel,
+          phone: customers.phone,
+        })
+        .from(conversations)
+        .innerJoin(customers, eq(customers.id, conversations.customerId))
+        .where(eq(conversations.id, request.conversationId));
+      if (conversation === undefined) throw new Error('the conversation of a shown offer is gone');
+      const [identity] = await tx
+        .select({ phone: customerIdentities.externalId })
+        .from(customerIdentities)
+        .where(
+          and(
+            eq(customerIdentities.customerId, conversation.customerId),
+            eq(customerIdentities.channel, conversation.channel),
+            eq(customerIdentities.kind, 'phone'),
+          ),
+        )
+        .orderBy(asc(customerIdentities.createdAt))
+        .limit(1);
+      const [lead] = await tx
+        .insert(leads)
+        .values({
+          conversationId: request.conversationId,
+          customerId: conversation.customerId,
+          offerId: offer.id,
+          source: 'ai',
+          priceAtSearch: offer.price,
+          priceAtRecheck: checked.priceAtRecheck,
+          recheckStatus: checked.recheck,
+          currency: offer.currency,
+          customerName: request.customerName.trim().slice(0, LEAD_NAME_MAX),
+          phone: identity?.phone ?? conversation.phone,
+        })
+        .onConflictDoNothing({ target: [leads.conversationId, leads.offerId] })
+        .returning({ id: leads.id, status: leads.status });
+      if (lead === undefined) {
+        return (await this.#existing(request.conversationId, offer.id, tx))!;
+      }
+      await tx.insert(leadEvents).values({ leadId: lead.id, toStatus: lead.status });
+      return {
+        kind: 'created',
+        leadId: lead.id,
+        status: lead.status,
+        recheck: checked.recheck,
+        price: checked.priceAtRecheck ?? offer.price,
+        currency: offer.currency,
+        priceKgs: checked.priceKgs,
+      };
+    });
+  }
+}
