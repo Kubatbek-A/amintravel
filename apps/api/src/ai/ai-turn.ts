@@ -26,6 +26,15 @@ export const AI_PROMPT_CACHE_KEY = 'amin-ai';
 /** WhatsApp wants short answers. Fixed: a change resets the cache of the prompt. */
 export const AI_TEXT_VERBOSITY = 'low';
 
+/**
+ * What a pass writes of itself: AiRunLog in the worker (`ai_runs`, `tool_calls`); the test
+ * dialogues of `ai-eval` keep it in memory (stage 4, part 6).
+ */
+export type AiTurnRunLog = Pick<
+  AiRunLog,
+  'start' | 'spentSince' | 'addResponse' | 'addToolCall' | 'replied' | 'fail'
+>;
+
 /** Where AiTurn writes its lines (ids, counts and codes only). PinoLogger fits it. */
 export interface AiTurnLogger {
   info(fields: Record<string, unknown>, message: string): void;
@@ -117,15 +126,17 @@ const refused = (response: ModelResponse): boolean =>
  * as it came, then the tool's output. The last request allowed may call no tool (`tool_choice:
  * "none"`, the tools themselves unchanged). A response `incomplete`, `failed`, refused or without
  * text fails the pass; so does a failure of the model's API (ModelError), of our tools (`tool_failed`) or of our own code (`internal`). The pass
- * is recorded as it goes (AiRunLog): every response's tokens and cost, every call of a tool.
+ * is recorded as it goes (AiRunLog): every response's tokens and cost, every call of a tool. Its
+ * parts come by the little of them it uses: `ai-eval` runs the same pass over a conversation in
+ * memory (stage 4, part 6).
  */
 @Injectable()
 export class AiTurn {
   constructor(
     @Inject(MODEL_CLIENT) private readonly model: ModelClient,
-    private readonly context: AiContextBuilder,
-    private readonly tools: AiTools,
-    private readonly runs: AiRunLog,
+    @Inject(AiContextBuilder) private readonly context: Pick<AiContextBuilder, 'build'>,
+    @Inject(AiTools) private readonly tools: Pick<AiTools, 'definitions' | 'call'>,
+    @Inject(AiRunLog) private readonly runs: AiTurnRunLog,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     @InjectPinoLogger(AiTurn.name) private readonly logger: AiTurnLogger,
   ) {}
