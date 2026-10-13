@@ -1,0 +1,2 @@
+ALTER TABLE "conversations" DROP CONSTRAINT "conversations_attention_check";--> statement-breakpoint
+ALTER TABLE "conversations" ADD CONSTRAINT "conversations_attention_check" CHECK ("conversations"."attention" in ('late_message', 'ai_no_key', 'ai_budget', 'preexisting', 'ai_failed'));
