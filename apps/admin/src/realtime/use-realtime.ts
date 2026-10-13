@@ -113,8 +113,9 @@ function noticeOf(
  * connection was lost and came back, and on `resync`, everything is read again. A new message of a
  * customer is told by a notification of the browser while the tab is hidden; a new lead and a
  * conversation the AI handed over (stage 4, part 5) by a chime as well, the tab hidden or not —
- * every manager gets them (the owner's answer 4). A message alone makes no sound: the reconcile
- * may bring many old ones at once (stage 3, m6). The server ending the
+ * once the manager has clicked or pressed a key in the panel — every manager gets them (the
+ * owner's answer 4). A message alone makes no sound: the reconcile may bring many old ones at once
+ * (stage 3, m6). The server ending the
  * connection for good (the session is over) makes the panel ask who is signed in. Returns the state
  * of the connection, for the frame to show.
  */
@@ -134,6 +135,9 @@ export function useRealtime(enabled: boolean): RealtimeStatus {
     if (!enabled) return undefined;
     const batch = batcher(client);
     const chime = createChime();
+    // The first click or key press in the panel lets it sound (the browser's rule).
+    window.addEventListener('pointerdown', chime.unlock, { once: true });
+    window.addEventListener('keydown', chime.unlock, { once: true });
     const close = connectRealtime({
       onEvent: (event) => {
         apply(batch.add, event);
@@ -169,6 +173,8 @@ export function useRealtime(enabled: boolean): RealtimeStatus {
     return () => {
       close();
       batch.stop();
+      window.removeEventListener('pointerdown', chime.unlock);
+      window.removeEventListener('keydown', chime.unlock);
     };
   }, [enabled, client]);
 

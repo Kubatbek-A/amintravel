@@ -36,21 +36,32 @@ export function useSoundSetting() {
 /**
  * The chime of the panel (spec, section 9: a sound and a notification of the browser of a new
  * lead and of a conversation handed over; stage 4, part 5): two short notes the browser makes
- * itself — no file to load, nothing the server's content policy would refuse. One per
- * CHIME_GAP_MS at most; nothing while the sound is off or the browser has no Web Audio. A browser
- * plays it once the manager has clicked somewhere in the panel (its rule for sound).
+ * itself — no file to load, nothing the server's content policy would refuse. A browser lets a
+ * page start its sound only from a click or a key press in it: `unlock` is called from one, and
+ * until then `play` is silent. One per CHIME_GAP_MS at most; nothing while the sound is off or the
+ * browser has no Web Audio.
  */
-export function createChime(): { play: () => void } {
+export function createChime(): { play: () => void; unlock: () => void } {
   let context: AudioContext | undefined;
   let lastAt = Number.NEGATIVE_INFINITY;
   return {
+    unlock: () => {
+      if (context !== undefined || typeof AudioContext === 'undefined') return;
+      try {
+        context = new AudioContext();
+        void context.resume().catch(() => undefined);
+      } catch {
+        // A browser without sound right now: the notifications still tell.
+        context = undefined;
+      }
+    },
     play: () => {
       const now = performance.now();
-      if (!soundOn() || typeof AudioContext === 'undefined' || now - lastAt < CHIME_GAP_MS) return;
+      if (!soundOn() || context === undefined || now - lastAt < CHIME_GAP_MS) return;
       lastAt = now;
       try {
-        context ??= new AudioContext();
-        void context.resume().catch(() => undefined);
+        // A browser may suspend it in a tab long in the background; the click came before.
+        if (context.state === 'suspended') void context.resume().catch(() => undefined);
         const start = context.currentTime;
         for (const [index, frequency] of [880, 1320].entries()) {
           const at = start + index * 0.15;

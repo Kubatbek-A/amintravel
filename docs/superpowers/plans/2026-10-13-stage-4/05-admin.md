@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ] `) syntax for tracking.
 
-**База — ветка части 4 `stage-4-part-4`, коммит `dea3029` (части 1–3 в `main` 3fccb3c, часть 4 — на итоговой проверке).** План написан по `dea3029` и один раз применён к рабочей ветке `stage-4-part-5` от `dea3029` (`PROCESS.md`, шаг 1); после слияния части 4 координатор переносит ветку на новый `main` (`git rebase`) — часть 5 меняет базу данных (миграция `0026`), часть 4 — тоже (`0025`), поэтому порядок миграций сохраняется: `0026` идёт после `0025`.
+**Основа после переноса — `main` 4596412** (часть 4 слита, с исправлениями итоговой проверки da46e0d; ветка перенесена `git rebase` без конфликтов, `db:check` — без замечаний). **База написания — ветка части 4 `stage-4-part-4`, коммит `dea3029` (части 1–3 в `main` 3fccb3c, часть 4 — на итоговой проверке).** План написан по `dea3029` и один раз применён к рабочей ветке `stage-4-part-5` от `dea3029` (`PROCESS.md`, шаг 1); после слияния части 4 координатор переносит ветку на новый `main` (`git rebase`) — часть 5 меняет базу данных (миграция `0026`), часть 4 — тоже (`0025`), поэтому порядок миграций сохраняется: `0026` идёт после `0025`.
 
 **Goal:** Менеджеры и администратор видят работу AI в админке. У каждого ответа AI в «Диалогах» открывается его ход — проходы, модель, токены, время, стоимость, вызовы инструментов с входом и выходом; заметки системы о смене режима стоят в переписке по центру, без статуса и «Ответить»; пометка «ждёт менеджера» объясняет свою причину. Новый раздел «Заявки» (у всех менеджеров) — очередь заявок с ценой при подборе и при перепроверке и карточка: статус с комментарием, номер у поставщика, комиссия, заметка, история — где теперь видна и смена комиссии. Новый раздел «AI» (только `admin`) — промпты с версиями и откатом, модели с ценами и настройки AI, расход за сегодня и по дням; администратор видит оповещение, когда AI перестал отвечать сам (нет ключа, исчерпан дневной предел). В «Настройках» меняются все настройки этапа 4 (переключатель, выбор, часы работы, тексты). О новой заявке и о передаче диалога менеджеру админка сообщает звуком и уведомлением браузера. Сбои ходов и инструментов AI — во вкладке «AI» раздела «Ошибки». Ни один шаг не обращается к OpenAI, поставщикам, WAHA или серверу.
 
@@ -27,27 +27,27 @@
 | Расход | по дням Бишкека и моделям за `from`–`to` (по умолчанию 30 дней, не больше 92) по индексу времени; «сегодня» — потрачено против предела, AI включён ли, сколько диалогов ждут менеджера с `ai_no_key`/`ai_budget` | `ai-usage.ts` |
 | Оповещение администратору | перенос части 4: над каждой страницей у `admin` — «нет ключа модели» и «дневной предел исчерпан» с числом ждущих диалогов; `GET /api/usage/today` раз в 5 минут и по `conversation.updated` | `ai-alerts.tsx` |
 | Сбои AI | вкладка «AI» в «Ошибках»: проходы `failed` и вызовы инструментов с ошибкой за 30 дней, страницами; клиент — по имени, **не по номеру**; счётчика на вкладке нет (сводка не меняется — старые тесты и кеш админки не ломаются) | `ai-failures.ts`, `ai-failures-tab.tsx` |
-| Звук | Web Audio, две ноты, не чаще раза в 2 с; о новой заявке и о передаче (кроме передачи из-за заявки) — у всех менеджеров, вкладка открыта или нет; уведомление браузера — только вкладке в фоне, без имени и текста; сообщение клиента — без звука (m6 этапа 3: сверка приносит старые сообщения пачкой, их уведомления схлопываются по диалогу); переключатель в шапке, `localStorage` | `sound.ts`, `use-realtime.ts`, `app-layout.tsx` |
+| Звук | Web Audio, две ноты, не чаще раза в 2 с, только после первого щелчка или клавиши в админке (контекст создаётся в обработчике жеста); о новой заявке и о передаче (кроме передачи из-за заявки) — у всех менеджеров, вкладка открыта или нет; уведомление браузера — только вкладке в фоне, без имени и текста; сообщение клиента — без звука (m6 этапа 3: сверка приносит старые сообщения пачкой, их уведомления схлопываются по диалогу); переключатель в шапке, `localStorage` | `sound.ts`, `use-realtime.ts`, `app-layout.tsx` |
 | Настройки | поля `switch`, `choice` (`NativeSelect`), `workHours` (флажки `WEEKDAYS`, `ЧЧ:ММ`), `texts`; проверка — схемой настройки; «Поле для изменения появится позже» убрано; те же настройки групп «AI» и «Темп ответа» — и в разделе «AI» | `edit-setting-dialog.tsx`, `models-tab.tsx` |
 | Тексты | все тексты части — в задаче 5: `ru.ts` заменяется один раз, новые разделы — в `ru-leads.ts` и `ru-ai.ts` | `apps/admin/src/i18n/` |
 | Сборка | «Заявки», карточка заявки и «AI» — отдельные файлы (`lazySection`); в основном файле — только оповещение администратора, звук и ключи кеша | `app.tsx` |
 
 **Вопросы владельцу:** нет. Решения 1–12 карты действуют (заявки видят и слышат все менеджеры, трассировка 90 дней, дневной предел $5); Crystal Bay включён решением 2026-10-13 — часть 5 его не касается (трассировка и заявки показывают поставщика из предложения).
 
-**Сколько тестов проходит после каждой задачи.** До части — `Tests  2671 passed (2671)` и `Test Files  235 passed (235)`. Числа — из прогона плана:
+**Сколько тестов проходит после каждой задачи.** До части — `Tests  2676 passed (2676)` и `Test Files  235 passed (235)` (`main` 4596412; прогон плана шёл от `dea3029` — 2671, числа ниже пересчитаны на `main`: +5, и +1 за каждый из двух тестов построчной проверки). Числа — из прогона плана:
 
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
-| 1 | 2674 и 236 |
-| 2 | 2678 и 237 |
-| 3 | 2686 и 238 |
-| 4 | 2691 и 239 |
-| 5 | 2698 и 240 |
-| 6 | 2701 и 241 |
-| 7 | 2705 и 242 |
-| 8 | 2711 и 243 |
-| 9 | 2715 и 245 |
-| 10 | 2715 и 245 |
+| 1 | 2679 и 236 |
+| 2 | 2683 и 237 |
+| 3 | 2691 и 238 |
+| 4 | 2697 и 239 |
+| 5 | 2704 и 240 |
+| 6 | 2707 и 241 |
+| 7 | 2711 и 242 |
+| 8 | 2717 и 243 |
+| 9 | 2722 и 245 |
+| 10 | 2722 и 245 |
 
 **Часть готова, когда** задачи 1–10 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний, `pnpm build && bash scripts/e2e-smoke.sh` — все строки как ожидаются (`e2e exit: 0 4 passed`). Выкладка не меняется: новых переменных и сервисов нет; миграция `0026` применяется при выкладке как обычно.
 
@@ -86,7 +86,7 @@
 
 - [ ] **Step 1: Убедиться, что основа — та, на которой написан план**
 
-Файлы, которые план заменяет целиком, должны быть такими, как в ветке части 4 `dea3029` (после её построчной проверки): иначе замена потеряет чужие правки.
+Файлы, которые план заменяет целиком, должны быть такими, как в `main` 4596412 (часть 4 слита): иначе замена потеряет чужие правки.
 
 Run:
 
@@ -118,8 +118,10 @@ b86dfc1c5a84f738acb08fb0e7f9cb57d3d29c27 apps/admin/src/pages/conversation-page.
 5bbdfd642511280754552d0df5240e7cdee02f0f apps/admin/e2e/sign-in.e2e.ts
 adfce4a98573fae1fe908487720d88f7ef756359 scripts/e2e-smoke.sh
 996d2ae18d47b1061bbccef4a36096634e7b351a README.md
-349089980fc84b2864fefd9f41b5203b8e1a7eb5 docs/superpowers/plans/2026-10-13-stage-4/README.md
+b67d488e47a33ffd9e722e32b62c249cbb7eae8d docs/superpowers/plans/2026-10-13-stage-4/README.md
 13e412dfb0531d3c28dbce57f59ada4933b5df33 apps/api/test/ai-tables.int-spec.ts
+3fd5863b3add12d1c4f487f17bd0fb9a47e7cc7c apps/api/src/conversations/conversation-modes.ts
+995e004d98c404366d66abb747b1027c80d0dba7 apps/api/test/conversation-modes.int-spec.ts
 EOF
 ```
 
@@ -748,7 +750,7 @@ Expected: PASS. `Test Files  2 passed (2)` и `Tests  9 passed (9)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  236 passed (236)` и `Tests  2674 passed (2674)`.
+Expected: код выхода 0; `Test Files  236 passed (236)` и `Tests  2679 passed (2679)`.
 
 - [ ] **Step 7: Коммит**
 
@@ -1353,7 +1355,7 @@ Expected: PASS. `Test Files  1 passed (1)` и `Tests  4 passed (4)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  237 passed (237)` и `Tests  2678 passed (2678)`.
+Expected: код выхода 0; `Test Files  237 passed (237)` и `Tests  2683 passed (2683)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -3243,7 +3245,7 @@ Expected: PASS. `Test Files  4 passed (4)` и `Tests  38 passed (38)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  238 passed (238)` и `Tests  2686 passed (2686)`.
+Expected: код выхода 0; `Test Files  238 passed (238)` и `Tests  2691 passed (2691)`.
 
 - [ ] **Step 7: Коммит**
 
@@ -3266,10 +3268,12 @@ Expected: пустой вывод.
 - `GET /api/usage/today` — сегодня по Бишкеку: включён ли AI, модель и уровень рассуждения, потрачено и дневной предел, исчерпан ли он, и сколько диалогов ждут менеджера из-за того, что ход не начался (`ai_no_key`, `ai_budget` — частичный индекс `conversations_attention_idx`). Это оповещение администратору (перенос части 4: «о дневном пределе и об отсутствии ключа») — его показывает админка (задача 8).
 - `GET /api/errors/ai?before&limit` — сбои AI во вкладке «Ошибки» (переносы частей 2 и 4): проходы `failed` с кодом и вызовы инструментов `status = 'error'` за 30 дней, новые сверху, страницами по времени и id. Каждая половина читает свой индекс (`ai_runs_created_at_idx` — диапазон дней, `tool_calls_error_created_at_idx` — частичный) не больше страницы, затем они сливаются. Клиент — по имени, которое он назвал, **никогда по номеру**; код — наш, без текста модели и поставщика. Сводка вкладок (`GET /api/errors/summary`) не меняется: у вкладки AI счётчика нет.
 
+Перенос итоговой проверки части 4: «вернуть AI» (`ConversationModes.returnToAi`) обнуляет `ai_failures` — диалог, возвращённый AI, начинает счёт сбоев подряд заново; пометка `ai_failed` при упавшей передаче — в часть 6 (миграция — номер от координатора).
+
 **Files:**
 - Create: `packages/contracts/src/ai-usage.ts`, `apps/api/src/ai/ai-usage.ts`, `apps/api/src/ai/usage.controller.ts`, `apps/api/src/error-log/ai-failures.ts`
-- Modify: `packages/contracts/src/index.ts` (весь файл), `apps/api/src/ai/ai-admin.module.ts` (весь файл), `apps/api/src/error-log/error-log.controller.ts` (весь файл), `apps/api/src/error-log/error-log.module.ts` (весь файл)
-- Test: `apps/api/test/ai-usage-api.int-spec.ts` (новый)
+- Modify: `apps/api/src/conversations/conversation-modes.ts` (весь файл), `packages/contracts/src/index.ts` (весь файл), `apps/api/src/ai/ai-admin.module.ts` (весь файл), `apps/api/src/error-log/error-log.controller.ts` (весь файл), `apps/api/src/error-log/error-log.module.ts` (весь файл)
+- Test: `apps/api/test/ai-usage-api.int-spec.ts` (новый), `apps/api/test/conversation-modes.int-spec.ts` (весь файл: обнуление сбоев при «вернуть AI», перенос итоговой проверки части 4)
 
 **Interfaces:**
 - Consumes: `bishkekDayStart` (`ai-turns.ts`, часть 4), `AiRunFixtures` (задача 2).
@@ -3484,13 +3488,564 @@ describe('the costs and the failures of the AI', () => {
 });
 ```
 
+Замените содержимое `apps/api/test/conversation-modes.int-spec.ts` целиком на:
+
+```ts
+import { asc, eq, inArray } from 'drizzle-orm';
+import type pg from 'pg';
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
+import { loadConfig } from '../src/config/config.js';
+import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ConversationModes } from '../src/conversations/conversation-modes.js';
+import {
+  ConversationsStore,
+  type InboundOutcome,
+  type PhoneMessage,
+} from '../src/conversations/conversations-store.js';
+import { createDb, createPool, type Db } from '../src/db/client.js';
+import {
+  conversations,
+  customers,
+  managers,
+  type MessageAuthor,
+  type MessageStatus,
+  messages,
+} from '../src/db/schema.js';
+import { SettingsService } from '../src/settings/settings.service.js';
+
+/** A number of this run: tests of other files never list it. */
+const numberOf = () => `9967${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+const NIL = '00000000-0000-7000-8000-000000000000';
+
+describe('who answers a conversation', () => {
+  let pool: pg.Pool;
+  let db: Db;
+  let modes: ConversationModes;
+  const created = new Set<string>();
+  const managerIds: string[] = [];
+
+  const storeListing = (numbers: string[]) =>
+    new ConversationsStore(
+      pool,
+      new ContactAllowList(
+        new SettingsService(
+          { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]) },
+          { warn: () => undefined },
+        ),
+      ),
+    );
+  const stored = (outcome: InboundOutcome) => {
+    if (outcome.outcome === 'refused') throw new Error('the message was refused');
+    created.add(outcome.customerId);
+    return outcome;
+  };
+  const conversationOf = async (id: string) =>
+    (await db.select().from(conversations).where(eq(conversations.id, id)))[0]!;
+  const newManager = async () => {
+    const [row] = await db
+      .insert(managers)
+      .values({
+        email: `modes-${crypto.randomUUID()}@example.com`,
+        name: 'Aiperi',
+        passwordHash: 'scrypt$placeholder',
+        role: 'manager',
+      })
+      .returning({ id: managers.id });
+    managerIds.push(row!.id);
+    return row!.id;
+  };
+  /** A conversation of a new contact, with one message of the customer; returns its id. */
+  const newConversation = async (phone = numberOf()) => {
+    const outcome = stored(
+      await storeListing([phone]).recordInbound({
+        channel: 'whatsapp',
+        identities: [{ kind: 'phone', externalId: phone }],
+        externalId: `test-modes-${crypto.randomUUID()}`,
+        type: 'text',
+        text: 'Есть туры на 7 ночей?',
+        occurredAt: new Date('2026-10-09T08:00:00Z'),
+      }),
+    );
+    return outcome.conversationId;
+  };
+  /** An outgoing message of the conversation. */
+  const reply = async (conversationId: string, author: MessageAuthor, status: MessageStatus) => {
+    const [row] = await db
+      .insert(messages)
+      .values({
+        conversationId,
+        channel: 'whatsapp',
+        direction: 'out',
+        author,
+        type: 'text',
+        text: 'Ответ',
+        status,
+        occurredAt: new Date('2026-10-09T08:00:30Z'),
+      })
+      .returning({ id: messages.id });
+    return row!.id;
+  };
+  const statusOf = async (id: string) =>
+    (await db.select({ status: messages.status }).from(messages).where(eq(messages.id, id)))[0]!
+      .status;
+
+  beforeAll(() => {
+    pool = createPool(
+      loadConfig({ DATABASE_URL: inject('databaseUrl') }),
+      'amin-test',
+      () => undefined,
+    );
+    db = createDb(pool);
+    modes = new ConversationModes(pool);
+  });
+
+  afterEach(async () => {
+    if (created.size > 0) {
+      await db.delete(conversations).where(inArray(conversations.customerId, [...created]));
+      await db.delete(customers).where(inArray(customers.id, [...created]));
+      created.clear();
+    }
+    if (managerIds.length > 0) {
+      await db.delete(managers).where(inArray(managers.id, managerIds));
+      managerIds.length = 0;
+    }
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  describe('a manager taking it over', () => {
+    it("hands it to the manager and cancels the AI's replies not sent yet, only those", async () => {
+      const conversationId = await newConversation();
+      const manager = await newManager();
+      const queuedAi = await reply(conversationId, 'ai', 'queued');
+      const sentAi = await reply(conversationId, 'ai', 'sent');
+      const queuedManager = await reply(conversationId, 'manager', 'queued');
+
+      expect(await modes.takeOver(conversationId, manager)).toEqual({
+        outcome: 'changed',
+        cancelled: 1,
+      });
+
+      expect(await conversationOf(conversationId)).toMatchObject({
+        mode: 'human',
+        assignedManagerId: manager,
+      });
+      expect(await statusOf(queuedAi)).toBe('cancelled');
+      expect(await statusOf(sentAi)).toBe('sent');
+      expect(await statusOf(queuedManager)).toBe('queued');
+    });
+
+    it('changes nothing the second time, and hands it on when another manager takes it', async () => {
+      const conversationId = await newConversation();
+      const first = await newManager();
+      const second = await newManager();
+      await modes.takeOver(conversationId, first);
+
+      expect(await modes.takeOver(conversationId, first)).toEqual({
+        outcome: 'unchanged',
+        cancelled: 0,
+      });
+      expect(await modes.takeOver(conversationId, second)).toEqual({
+        outcome: 'changed',
+        cancelled: 0,
+      });
+      expect((await conversationOf(conversationId)).assignedManagerId).toBe(second);
+    });
+
+    it('applies two managers taking it at once one after the other', async () => {
+      const conversationId = await newConversation();
+      const [first, second] = [await newManager(), await newManager()];
+
+      const results = await Promise.all([
+        modes.takeOver(conversationId, first),
+        modes.takeOver(conversationId, second),
+      ]);
+
+      expect(results.map((result) => result.outcome)).toEqual(['changed', 'changed']);
+      expect([first, second]).toContain((await conversationOf(conversationId)).assignedManagerId);
+    });
+  });
+
+  it('returns it to the AI, with nobody assigned', async () => {
+    const conversationId = await newConversation();
+    await modes.takeOver(conversationId, await newManager());
+
+    expect(await modes.returnToAi(conversationId)).toBe('changed');
+    expect(await modes.returnToAi(conversationId)).toBe('unchanged');
+    expect(await conversationOf(conversationId)).toMatchObject({
+      mode: 'ai',
+      assignedManagerId: null,
+    });
+  });
+
+  it('forgets the failures of the AI in a row when it gets the conversation back', async () => {
+    const conversationId = await newConversation();
+    await modes.takeOver(conversationId, await newManager());
+    await db
+      .update(conversations)
+      .set({ aiFailures: 1 })
+      .where(eq(conversations.id, conversationId));
+
+    expect(await modes.returnToAi(conversationId)).toBe('changed');
+    expect(await conversationOf(conversationId)).toMatchObject({ mode: 'ai', aiFailures: 0 });
+  });
+
+  it('closes it as read, and marks it read', async () => {
+    const conversationId = await newConversation();
+
+    expect(await modes.markRead(conversationId)).toBe('changed');
+    expect((await conversationOf(conversationId)).unreadCount).toBe(0);
+    await db
+      .update(conversations)
+      .set({ unreadCount: 3 })
+      .where(eq(conversations.id, conversationId));
+    expect(await modes.close(conversationId)).toBe('changed');
+    expect(await modes.close(conversationId)).toBe('unchanged');
+    expect(await conversationOf(conversationId)).toMatchObject({
+      status: 'closed',
+      unreadCount: 0,
+    });
+  });
+
+  it("cancels the AI's replies not sent yet when it closes, its last before a manager too", async () => {
+    const conversationId = await newConversation();
+    const queuedAi = await reply(conversationId, 'ai', 'queued');
+    const finalAi = await reply(conversationId, 'ai', 'queued');
+    await db.update(messages).set({ handoffFinal: true }).where(eq(messages.id, finalAi));
+    const queuedManager = await reply(conversationId, 'manager', 'queued');
+
+    expect(await modes.close(conversationId)).toBe('changed');
+
+    expect(await statusOf(queuedAi)).toBe('cancelled');
+    expect(await statusOf(finalAi)).toBe('cancelled');
+    expect(await statusOf(queuedManager)).toBe('queued');
+  });
+
+  it('says when there is no such conversation', async () => {
+    expect(await modes.takeOver(NIL, NIL)).toEqual({ outcome: 'missing', cancelled: 0 });
+    expect(await modes.returnToAi(NIL)).toBe('missing');
+    expect(await modes.close(NIL)).toBe('missing');
+    expect(await modes.markRead(NIL)).toBe('missing');
+  });
+
+  describe('a message a manager wrote from the phone', () => {
+    const fromPhone = (phone: string, overrides: Partial<PhoneMessage> = {}): PhoneMessage => ({
+      channel: 'whatsapp',
+      identities: [{ kind: 'phone', externalId: phone }],
+      externalId: `test-modes-${crypto.randomUUID()}`,
+      type: 'text',
+      text: 'Добрый день, это менеджер',
+      occurredAt: new Date('2026-10-09T08:10:00Z'),
+      ...overrides,
+    });
+
+    it("is stored as sent by a manager, hands the conversation to the manager and cancels the AI's reply", async () => {
+      const phone = numberOf();
+      const conversationId = await newConversation(phone);
+      const queuedAi = await reply(conversationId, 'ai', 'queued');
+      const message = fromPhone(phone);
+
+      const outcome = stored(await storeListing([phone]).recordFromPhone(message));
+
+      expect(outcome).toMatchObject({ outcome: 'created', conversationId });
+      expect(
+        (await db.select().from(messages).where(eq(messages.id, outcome.messageId)))[0],
+      ).toMatchObject({
+        direction: 'out',
+        author: 'manager',
+        managerId: null,
+        status: 'sent',
+        text: message.text,
+      });
+      expect(await conversationOf(conversationId)).toMatchObject({
+        mode: 'human',
+        lastMessageAt: message.occurredAt,
+        lastCustomerMessageAt: new Date('2026-10-09T08:00:00Z'),
+        unreadCount: 1,
+      });
+      expect(await statusOf(queuedAi)).toBe('cancelled');
+    });
+
+    it("starts a manager's conversation when the phone writes first", async () => {
+      const phone = numberOf();
+
+      const outcome = stored(await storeListing([phone]).recordFromPhone(fromPhone(phone)));
+
+      expect(await conversationOf(outcome.conversationId)).toMatchObject({
+        mode: 'human',
+        preexisting: false,
+        unreadCount: 0,
+        lastCustomerMessageAt: null,
+      });
+    });
+
+    it('is stored once, and refused for a contact the allow-list does not have', async () => {
+      const phone = numberOf();
+      const store = storeListing([phone]);
+      const message = fromPhone(phone);
+
+      const first = stored(await store.recordFromPhone(message));
+      expect(await store.recordFromPhone(message)).toEqual({ ...first, outcome: 'duplicate' });
+      const stranger = numberOf();
+      expect(await storeListing([]).recordFromPhone(fromPhone(stranger))).toEqual({
+        outcome: 'refused',
+      });
+      expect(
+        await db.select({ id: customers.id }).from(customers).where(eq(customers.phone, stranger)),
+      ).toEqual([]);
+      expect(
+        await db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(eq(messages.conversationId, first.conversationId))
+          .orderBy(asc(messages.occurredAt)),
+      ).toHaveLength(1);
+    });
+  });
+});
+```
+
 - [ ] **Step 2: Убедиться, что тест падает**
 
-Run: `pnpm vitest run apps/api/test/ai-usage-api.int-spec.ts`
+Run: `pnpm vitest run apps/api/test/ai-usage-api.int-spec.ts apps/api/test/conversation-modes.int-spec.ts`
 
-Expected: FAIL. `AssertionError: expected 404 to be 403`, `AssertionError: expected 404 to be 200` (маршрутов нет) и трижды `TypeError: Cannot read properties of undefined (reading 'parse')` (схем ещё нет); `Test Files  1 failed (1)`, `Tests  5 failed (5)`.
+Expected: FAIL. `AssertionError: expected 404 to be 403`, `AssertionError: expected 404 to be 200` (маршрутов нет) и трижды `TypeError: Cannot read properties of undefined (reading 'parse')` (схем ещё нет); в `conversation-modes.int-spec.ts` — `AssertionError: expected { …(18) } to match object { mode: 'ai', aiFailures: +0 }` (сбои не забыты); `Test Files  2 failed (2)`, `Tests  6 failed | 10 passed (16)`.
 
 - [ ] **Step 3: Написать реализацию**
+
+Замените содержимое `apps/api/src/conversations/conversation-modes.ts` целиком на:
+
+```ts
+import { Inject, Injectable } from '@nestjs/common';
+import { and, eq, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
+import type pg from 'pg';
+import { type Tx, withTransaction } from '../db/client.js';
+import { DATABASE_POOL } from '../db/database.module.js';
+import { type ConversationMode, conversations, leads, messages } from '../db/schema.js';
+import { withoutCustomerData } from './data-error.js';
+import { addModeNote } from './system-notes.js';
+
+/** What an action did: `missing` — no such conversation. */
+export type ModeOutcome = 'changed' | 'unchanged' | 'missing';
+
+/**
+ * The mode a conversation had before an update that returns it: PostgreSQL 18 reads `old` in
+ * RETURNING. One statement both changes the row and tells whether the mode changed.
+ */
+export const modeBefore = sql<ConversationMode>`old.mode`;
+
+/**
+ * `mode_changed_at` for an update that sets the mode to `mode`: now when it changes, as it was when
+ * the mode stays.
+ */
+export function modeChangedAtFor(mode: ConversationMode): SQL {
+  return sql`case when ${conversations.mode} is distinct from ${mode} then now() else ${conversations.modeChangedAt} end`;
+}
+
+/**
+ * Cancels the AI's replies of a conversation that are not sent yet: a manager answers now (spec,
+ * section 11, «Менеджер и AI отвечают одновременно»). Runs in the caller's transaction, after the
+ * conversation's row is locked by its update. Returns how many were cancelled.
+ *
+ * Part 2: `message.send` sends only a message that is still `queued`, checked in the transaction
+ * that claims it, so a reply cancelled here is never sent. Lock order: the conversation's row
+ * first, then its messages; `message.send` (part 2) takes them in the same order.
+ */
+export async function cancelQueuedAiReplies(tx: Tx, conversationId: string): Promise<number> {
+  const cancelled = await tx
+    .update(messages)
+    .set({ status: 'cancelled', heldAt: null })
+    .where(
+      and(
+        eq(messages.conversationId, conversationId),
+        eq(messages.author, 'ai'),
+        eq(messages.status, 'queued'),
+      ),
+    )
+    .returning({ id: messages.id });
+  return cancelled.length;
+}
+
+/**
+ * Cancels the AI's last reply before a manager (`handoff_final`, stage 4, part 3) not sent yet: a
+ * manager wrote from the phone, though the channel told of it after the handoff. In the caller's
+ * transaction, after the conversation's row is locked.
+ */
+export async function cancelHandoffReplies(tx: Tx, conversationId: string): Promise<void> {
+  await tx
+    .update(messages)
+    .set({ status: 'cancelled', heldAt: null })
+    .where(
+      and(
+        eq(messages.conversationId, conversationId),
+        eq(messages.author, 'ai'),
+        eq(messages.status, 'queued'),
+        eq(messages.handoffFinal, true),
+      ),
+    );
+}
+
+/**
+ * The leads of the conversation that nobody holds yet, and are not done, go to the manager who
+ * holds the conversation now (the owner's answer 4: every manager sees a new lead, it is nobody's
+ * until a manager takes the conversation). In the caller's transaction, after the conversation's
+ * row is locked; `leads_conversation_id_offer_id_key` finds them.
+ */
+export async function assignLeads(
+  tx: Tx,
+  conversationId: string,
+  managerId: string,
+): Promise<void> {
+  await tx
+    .update(leads)
+    .set({ assignedManagerId: managerId })
+    .where(
+      and(
+        eq(leads.conversationId, conversationId),
+        isNull(leads.assignedManagerId),
+        notInArray(leads.status, ['paid', 'cancelled']),
+      ),
+    );
+}
+
+/** The values of a conversation a manager's action sets. */
+type ModeValues = Partial<
+  Pick<
+    typeof conversations.$inferInsert,
+    | 'mode'
+    | 'status'
+    | 'assignedManagerId'
+    | 'unreadCount'
+    | 'attention'
+    | 'attentionAt'
+    | 'aiFailures'
+  >
+>;
+
+/** A manager acted on the conversation: it no longer waits for one (`attention`). */
+const ACTED = { attention: null, attentionAt: null } as const;
+
+/**
+ * Who answers a conversation, and the manager's marks on it (spec, section 9: «взять», «вернуть
+ * AI», закрыть): each change is one short transaction that locks the conversation's row with its
+ * update, so two managers acting at once are applied one after the other, and repeating an action
+ * changes nothing. A change of the mode records its time (`mode_changed_at`): a message from the
+ * phone older than it does not take the conversation back (ConversationsStore), and writes a note
+ * of the system in the conversation, with the manager's name (stage 4, part 3). Taking the
+ * conversation, giving it back to the AI and closing it are a manager's answer to its mark for a
+ * manager (`attention`): the mark goes.
+ */
+@Injectable()
+export class ConversationModes {
+  constructor(@Inject(DATABASE_POOL) private readonly pool: pg.Pool) {}
+
+  /**
+   * A manager takes the conversation: it goes to `human`, assigned to them, with its leads nobody
+   * holds, and the AI's replies not sent yet are cancelled. Taking a conversation another manager
+   * holds reassigns it.
+   */
+  async takeOver(
+    conversationId: string,
+    managerId: string,
+  ): Promise<{ outcome: ModeOutcome; cancelled: number }> {
+    return withoutCustomerData('change a conversation', () =>
+      withTransaction(this.pool, async (tx) => {
+        const { outcome, before } = await this.#change(tx, conversationId, {
+          mode: 'human',
+          assignedManagerId: managerId,
+          ...ACTED,
+        });
+        if (outcome === 'missing') return { outcome, cancelled: 0 };
+        if (before === 'ai') await addModeNote(tx, conversationId, { reason: 'taken', managerId });
+        await assignLeads(tx, conversationId, managerId);
+        return { outcome, cancelled: await cancelQueuedAiReplies(tx, conversationId) };
+      }),
+    );
+  }
+
+  /** The AI answers the conversation again, its failures in a row forgotten; nobody is assigned. `managerId` — who gave it back. */
+  async returnToAi(conversationId: string, managerId: string | null = null): Promise<ModeOutcome> {
+    return withoutCustomerData('change a conversation', () =>
+      withTransaction(this.pool, async (tx) => {
+        const { outcome, before } = await this.#change(tx, conversationId, {
+          mode: 'ai',
+          assignedManagerId: null,
+          // The AI starts its failures in a row over: a manager gave it the conversation back.
+          aiFailures: 0,
+          ...ACTED,
+        });
+        if (before === 'human') {
+          await addModeNote(tx, conversationId, { reason: 'returned', managerId });
+        }
+        return outcome;
+      }),
+    );
+  }
+
+  /**
+   * The conversation is done: closed and read. The AI's replies not sent yet are cancelled, its last
+   * before a manager too: the AI does not answer a closed conversation (stage 4, part 4). The
+   * customer's next message opens it again.
+   */
+  async close(conversationId: string): Promise<ModeOutcome> {
+    return withoutCustomerData('change a conversation', () =>
+      withTransaction(this.pool, async (tx) => {
+        const { outcome } = await this.#change(tx, conversationId, {
+          status: 'closed',
+          unreadCount: 0,
+          ...ACTED,
+        });
+        if (outcome !== 'missing') await cancelQueuedAiReplies(tx, conversationId);
+        return outcome;
+      }),
+    );
+  }
+
+  /** A manager read the conversation. */
+  async markRead(conversationId: string): Promise<ModeOutcome> {
+    return withoutCustomerData('change a conversation', () =>
+      withTransaction(this.pool, async (tx) => {
+        const { outcome } = await this.#change(tx, conversationId, { unreadCount: 0 });
+        return outcome;
+      }),
+    );
+  }
+
+  /**
+   * Sets `values` on the conversation if any of them differs; `unchanged` when all are as given.
+   * The update itself locks the row until the commit. A mode that changes records the time.
+   * `before` — the mode the row had when it changed; null when nothing changed.
+   */
+  async #change(
+    tx: Tx,
+    conversationId: string,
+    values: ModeValues,
+  ): Promise<{ outcome: ModeOutcome; before: ConversationMode | null }> {
+    const columns = Object.keys(values) as (keyof typeof values)[];
+    const differs = sql.join(
+      columns.map((column) => sql`${conversations[column]} is distinct from ${values[column]}`),
+      sql` or `,
+    );
+    const updated = await tx
+      .update(conversations)
+      .set({
+        ...values,
+        ...(values.mode === undefined ? {} : { modeChangedAt: modeChangedAtFor(values.mode) }),
+      })
+      .where(and(eq(conversations.id, conversationId), sql`(${differs})`))
+      .returning({ before: modeBefore });
+    if (updated[0] !== undefined) return { outcome: 'changed', before: updated[0].before };
+    const [exists] = await tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .for('update');
+    return { outcome: exists === undefined ? 'missing' : 'unchanged', before: null };
+  }
+}
+```
 
 Создайте `packages/contracts/src/ai-usage.ts`:
 
@@ -4054,20 +4609,20 @@ export class ErrorLogModule {}
 
 - [ ] **Step 4: Убедиться, что тест проходит**
 
-Run: `pnpm vitest run apps/api/test/ai-usage-api.int-spec.ts`
+Run: `pnpm vitest run apps/api/test/ai-usage-api.int-spec.ts apps/api/test/conversation-modes.int-spec.ts`
 
-Expected: PASS. `Test Files  1 passed (1)` и `Tests  5 passed (5)`.
+Expected: PASS. `Test Files  2 passed (2)` и `Tests  16 passed (16)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  239 passed (239)` и `Tests  2691 passed (2691)`.
+Expected: код выхода 0; `Test Files  239 passed (239)` и `Tests  2697 passed (2697)`.
 
 - [ ] **Step 6: Коммит**
 
 ```bash
-git add packages/contracts/src/ai-usage.ts packages/contracts/src/index.ts apps/api/src/ai/ai-usage.ts apps/api/src/ai/usage.controller.ts apps/api/src/ai/ai-admin.module.ts apps/api/src/error-log/ai-failures.ts apps/api/src/error-log/error-log.controller.ts apps/api/src/error-log/error-log.module.ts apps/api/test/ai-usage-api.int-spec.ts
+git add packages/contracts/src/ai-usage.ts packages/contracts/src/index.ts apps/api/src/ai/ai-usage.ts apps/api/src/ai/usage.controller.ts apps/api/src/ai/ai-admin.module.ts apps/api/src/error-log/ai-failures.ts apps/api/src/error-log/error-log.controller.ts apps/api/src/error-log/error-log.module.ts apps/api/test/ai-usage-api.int-spec.ts apps/api/src/conversations/conversation-modes.ts apps/api/test/conversation-modes.int-spec.ts
 git commit -m "feat(ai): the costs of the AI by day and today against its limit; its failures in the error log" \
   -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -6844,7 +7399,7 @@ Expected: PASS. `Test Files  3 passed (3)` и `Tests  50 passed (50)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  240 passed (240)` и `Tests  2698 passed (2698)`.
+Expected: код выхода 0; `Test Files  240 passed (240)` и `Tests  2704 passed (2704)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -7622,7 +8177,7 @@ Expected: PASS. `Test Files  1 passed (1)` и `Tests  3 passed (3)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  241 passed (241)` и `Tests  2701 passed (2701)`.
+Expected: код выхода 0; `Test Files  241 passed (241)` и `Tests  2707 passed (2707)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -8794,7 +9349,7 @@ Expected: PASS. `Test Files  1 passed (1)` и `Tests  4 passed (4)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  242 passed (242)` и `Tests  2705 passed (2705)`.
+Expected: код выхода 0; `Test Files  242 passed (242)` и `Tests  2711 passed (2711)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -10390,7 +10945,7 @@ Expected: PASS. `Test Files  1 passed (1)` и `Tests  6 passed (6)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  243 passed (243)` и `Tests  2711 passed (2711)`.
+Expected: код выхода 0; `Test Files  243 passed (243)` и `Tests  2717 passed (2717)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -10410,7 +10965,7 @@ Expected: пустой вывод.
 Спецификация, раздел 9: «уведомления менеджерам о новой заявке, передаче диалога и сбое канала — звук и уведомление браузера при открытой вкладке»; переносы этапа 3 (часть 6 и m6) и частей 2–4.
 
 - Живые обновления: `lead.created` и `lead.updated` перечитывают списки заявок и карточку; `conversation.handoff` — диалог и списки; `conversation.updated` — ещё и сегодняшний день AI (оповещение администратора); после разрыва и `resync` — всё это тоже.
-- Звук (`realtime/sound.ts`): две короткие ноты Web Audio (без файла — нечему спорить с политикой содержимого), не чаще раза в 2 с, — о новой заявке и о передаче диалога (кроме передачи из-за заявки: о ней уже сказала заявка), у всех менеджеров (ответ владельца 4), открыта вкладка или нет. Уведомление браузера — как раньше, только пока вкладка в фоне: «Новая заявка» и «Диалог передан менеджеру» с причиной, без имени и текста клиента; щелчок открывает заявку или диалог. Сообщение клиента звука не даёт: сверка может принести много старых сообщений разом (m6 этапа 3), а уведомления о них и так схлопываются по диалогу (`tag`). Переключатель «Звук: вкл./выкл.» в шапке (`aria-pressed`) хранится в этом браузере (`localStorage`); браузер играет звук, когда менеджер уже щёлкнул по админке (его правило).
+- Звук (`realtime/sound.ts`): две короткие ноты Web Audio (без файла — нечему спорить с политикой содержимого), не чаще раза в 2 с, — о новой заявке и о передаче диалога (кроме передачи из-за заявки: о ней уже сказала заявка), у всех менеджеров (ответ владельца 4), открыта вкладка или нет. Уведомление браузера — как раньше, только пока вкладка в фоне: «Новая заявка» и «Диалог передан менеджеру» с причиной, без имени и текста клиента; щелчок открывает заявку или диалог. Сообщение клиента звука не даёт: сверка может принести много старых сообщений разом (m6 этапа 3), а уведомления о них и так схлопываются по диалогу (`tag`). Переключатель «Звук: вкл./выкл.» в шапке (`aria-pressed`) хранится в этом браузере (`localStorage`); браузер играет звук, когда менеджер уже щёлкнул по админке (его правило): контекст Web Audio создаётся и возобновляется только в первом `pointerdown` или `keydown` (`createChime().unlock`), до этого звука нет, уведомление браузера показывается.
 - «Ошибки» → вкладка «AI» (`GET /api/errors/ai`): когда, что не удалось (ход AI с моделью или инструмент), код, ссылка на диалог — имя клиента или «Открыть диалог», никогда номер.
 - `e2e`: администратор открывает «Заявки», «AI» (промпты, вторая версия текста после заявки, расход) и вкладку «AI» в «Ошибках» под политикой содержимого сервера — без ошибок в консоли; `e2e-smoke.sh` ждёт 4 сценария.
 
@@ -10428,7 +10983,7 @@ Expected: пустой вывод.
 Создайте `apps/admin/src/realtime/realtime-leads.spec.tsx`:
 
 ```tsx
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ID as CONVERSATION_ID, signedIn, STAFF } from '../test/conversations.js';
 import { renderApp } from '../test/render-app.js';
@@ -10532,6 +11087,8 @@ describe('the live updates of the leads and of the handovers', () => {
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
     latest().open();
     hidden(true);
+    // A browser lets a page sound only after a click or a key press in it.
+    fireEvent.keyDown(document.body, { key: 'Shift' });
 
     latest().deliver({ type: 'lead.created', leadId: LEAD, conversationId: CONVERSATION_ID });
     latest().deliver({
@@ -10553,6 +11110,23 @@ describe('the live updates of the leads and of the handovers', () => {
     );
     // Two notes of one chime: the handover came within the same two seconds.
     expect(FakeAudioContext.notes).toBe(2);
+  });
+
+  it('makes no sound before the manager clicked or pressed a key in the panel', async () => {
+    signedIn(STAFF);
+    renderApp('/');
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
+    latest().open();
+    hidden(true);
+
+    latest().deliver({ type: 'lead.created', leadId: LEAD, conversationId: CONVERSATION_ID });
+
+    await waitFor(() =>
+      expect(FakeNotification.shown).toEqual([
+        { title: 'Новая заявка', body: 'Откройте раздел «Заявки».' },
+      ]),
+    );
+    expect(FakeAudioContext.notes).toBe(0);
   });
 
   it('keeps quiet once the sound is off, and the switch remembers it', async () => {
@@ -10666,7 +11240,7 @@ describe('the failures of the AI in the «Ошибки» section', () => {
 
 Run: `pnpm vitest run apps/admin/src/realtime/realtime-leads.spec.tsx apps/admin/src/pages/errors-ai.spec.tsx`
 
-Expected: FAIL. `realtime-leads.spec.tsx` — `AssertionError: expected [] to deeply equal [ …(2) ]` (уведомлений нет), `Unable to find role="button" and name "Звук: вкл."`, `AssertionError: expected 1 to be 2` (заявки не перечитываются); `errors-ai.spec.tsx` — `Unable to find role="tab" and name "AI"`; `Test Files  2 failed (2)`, `Tests  4 failed (4)`.
+Expected: FAIL. `realtime-leads.spec.tsx` — `AssertionError: expected [] to deeply equal [ …(2) ]` (уведомлений нет), `Unable to find role="button" and name "Звук: вкл."`, `AssertionError: expected 1 to be 2` (заявки не перечитываются); `errors-ai.spec.tsx` — `Unable to find role="tab" and name "AI"`; `Test Files  2 failed (2)`, `Tests  5 failed (5)`; `makes no sound before the manager clicked…` — `AssertionError: expected 2 to be 0` (звук играл без щелчка).
 
 - [ ] **Step 3: Написать реализацию**
 
@@ -10711,21 +11285,32 @@ export function useSoundSetting() {
 /**
  * The chime of the panel (spec, section 9: a sound and a notification of the browser of a new
  * lead and of a conversation handed over; stage 4, part 5): two short notes the browser makes
- * itself — no file to load, nothing the server's content policy would refuse. One per
- * CHIME_GAP_MS at most; nothing while the sound is off or the browser has no Web Audio. A browser
- * plays it once the manager has clicked somewhere in the panel (its rule for sound).
+ * itself — no file to load, nothing the server's content policy would refuse. A browser lets a
+ * page start its sound only from a click or a key press in it: `unlock` is called from one, and
+ * until then `play` is silent. One per CHIME_GAP_MS at most; nothing while the sound is off or the
+ * browser has no Web Audio.
  */
-export function createChime(): { play: () => void } {
+export function createChime(): { play: () => void; unlock: () => void } {
   let context: AudioContext | undefined;
   let lastAt = Number.NEGATIVE_INFINITY;
   return {
+    unlock: () => {
+      if (context !== undefined || typeof AudioContext === 'undefined') return;
+      try {
+        context = new AudioContext();
+        void context.resume().catch(() => undefined);
+      } catch {
+        // A browser without sound right now: the notifications still tell.
+        context = undefined;
+      }
+    },
     play: () => {
       const now = performance.now();
-      if (!soundOn() || typeof AudioContext === 'undefined' || now - lastAt < CHIME_GAP_MS) return;
+      if (!soundOn() || context === undefined || now - lastAt < CHIME_GAP_MS) return;
       lastAt = now;
       try {
-        context ??= new AudioContext();
-        void context.resume().catch(() => undefined);
+        // A browser may suspend it in a tab long in the background; the click came before.
+        if (context.state === 'suspended') void context.resume().catch(() => undefined);
         const start = context.currentTime;
         for (const [index, frequency] of [880, 1320].entries()) {
           const at = start + index * 0.15;
@@ -10865,8 +11450,9 @@ function noticeOf(
  * connection was lost and came back, and on `resync`, everything is read again. A new message of a
  * customer is told by a notification of the browser while the tab is hidden; a new lead and a
  * conversation the AI handed over (stage 4, part 5) by a chime as well, the tab hidden or not —
- * every manager gets them (the owner's answer 4). A message alone makes no sound: the reconcile
- * may bring many old ones at once (stage 3, m6). The server ending the
+ * once the manager has clicked or pressed a key in the panel — every manager gets them (the
+ * owner's answer 4). A message alone makes no sound: the reconcile may bring many old ones at once
+ * (stage 3, m6). The server ending the
  * connection for good (the session is over) makes the panel ask who is signed in. Returns the state
  * of the connection, for the frame to show.
  */
@@ -10886,6 +11472,9 @@ export function useRealtime(enabled: boolean): RealtimeStatus {
     if (!enabled) return undefined;
     const batch = batcher(client);
     const chime = createChime();
+    // The first click or key press in the panel lets it sound (the browser's rule).
+    window.addEventListener('pointerdown', chime.unlock, { once: true });
+    window.addEventListener('keydown', chime.unlock, { once: true });
     const close = connectRealtime({
       onEvent: (event) => {
         apply(batch.add, event);
@@ -10921,6 +11510,8 @@ export function useRealtime(enabled: boolean): RealtimeStatus {
     return () => {
       close();
       batch.stop();
+      window.removeEventListener('pointerdown', chime.unlock);
+      window.removeEventListener('keydown', chime.unlock);
     };
   }, [enabled, client]);
 
@@ -11726,13 +12317,13 @@ rm -f smoke-web.log smoke-e2e.log
 
 Run: `pnpm vitest run apps/admin/src/realtime/realtime-leads.spec.tsx apps/admin/src/pages/errors-ai.spec.tsx`
 
-Expected: PASS. `Test Files  2 passed (2)` и `Tests  4 passed (4)`.
+Expected: PASS. `Test Files  2 passed (2)` и `Tests  5 passed (5)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  245 passed (245)` и `Tests  2715 passed (2715)`.
+Expected: код выхода 0; `Test Files  245 passed (245)` и `Tests  2722 passed (2722)`.
 
 - [ ] **Step 6: Проверить сборку и браузер**
 
@@ -11908,7 +12499,7 @@ Expected: пустой вывод.
 - **Разрешённые номера.** На этапе 3 к WAHA подключён личный номер владельца, поэтому платформа имеет дело только с номерами из настройки `whatsapp.allowedNumbers` (раздел «Настройки»); пустой список — не обрабатывается ни один чат. Проверка — `ContactAllowList` (`apps/api/src/conversations/contact-allow-list.ts`): контакт WhatsApp допускается, только если среди его идентификаторов есть номер из списка; LID без номера не допускается. Список читается таким, какой хранится сейчас, при каждой проверке (`SettingsService.current`): номер, убранный из списка, не получает больше ничего — ни в web, ни в worker; база не ответила — проверка завершается ошибкой, задача повторится (закрыто по умолчанию). Приём webhook читает список из кеша, который сбрасывается при изменении настройки в этом же процессе (`SettingsService.invalidate`). Канал проверяет список сам там, где приходит событие, до записи чего-либо (части 2–3 этапа 3: другие чаты, группы, статусы, каналы и рассылки не сохраняются, не попадают в журнал с текстом или номером, не ставятся в очередь и остаются без ответа); `ConversationsStore` проверяет ещё раз и для контакта не из списка ничего не пишет (`refused`).
 - `ConversationsStore` (`apps/api/src/conversations/conversations-store.ts`, в web и в worker): `recordInbound` — сообщение клиента: клиент находится по любому известному идентификатору (новые добавляются), диалог создаётся в режиме `ai` (у контакта `preexisting` — `human`), сообщение с файлами пишется один раз (повтор события — `duplicate`, без изменений); новое сообщение открывает закрытый диалог, двигает время диалога только вперёд (события приходят в любом порядке) и прибавляет единицу к непрочитанному. `recordFromPhone` — сообщение, написанное менеджером с телефона: хранится как отправленное менеджером, диалог переходит в `human`, неотправленные ответы AI отменяются (`cancelled`); непрочитанное и время сообщения клиента не меняются; диалог, начатый с телефона, сразу менеджерский. Каждая запись — одна короткая транзакция без внешних вызовов; идентификаторы клиента блокируются (`pg_advisory_xact_lock`), поэтому два первых сообщения нового контакта одновременно дают одного клиента и один диалог.
 - `MessageChanges` (`message-changes.ts`): правка — новая версия текста становится текущей, прежняя уходит в `edit_history` со временем замены; та же правка ещё раз ничего не меняет, правка старше действующей (пришла поздно) — `stale`; удаление клиентом ставит `deleted_at`, текст остаётся; статус исходящего только растёт (`queued` → `sent` → `delivered` → `read`), `failed` — только до доставки, с причиной до 300 символов; отменённое и входящее не меняются. Изменение сообщения, которого нет в базе, — `missing`, без записи. Как и `ConversationsStore`, `MessageChanges` сверяется с `ContactAllowList` до любой записи: если номера клиента сообщения уже нет в списке, правка, удаление и статус — `refused`, строка не меняется. Причина сбоя будет видна в разделе «Ошибки», поэтому в ней не должно быть номера телефона и текста клиента.
-- `ConversationModes` (`conversation-modes.ts`): `takeOver` (менеджер берёт диалог: `human`, назначен он, неотправленные ответы AI отменяются), `returnToAi` (`ai`, без ответственного), `close` (закрыт и прочитан, неотправленные ответы AI отменяются, прощальный тоже; следующее сообщение клиента открывает его снова), `markRead`. Каждое действие — одна транзакция, которая блокирует строку диалога своим обновлением; повтор ничего не меняет (`unchanged`), нет диалога — `missing`.
+- `ConversationModes` (`conversation-modes.ts`): `takeOver` (менеджер берёт диалог: `human`, назначен он, неотправленные ответы AI отменяются), `returnToAi` (`ai`, без ответственного, `ai_failures` обнуляется), `close` (закрыт и прочитан, неотправленные ответы AI отменяются, прощальный тоже; следующее сообщение клиента открывает его снова), `markRead`. Каждое действие — одна транзакция, которая блокирует строку диалога своим обновлением; повтор ничего не меняет (`unchanged`), нет диалога — `missing`.
 
 - **Каналы (этап 3, части 2–3): общий конвейер.** Канал — это `ChannelIntake` в web (приём webhook: подпись, конверт, допуск чата) и `ChannelGateway` в worker (что значит сохранённое событие, новый идентификатор исходящего, «печатает», отправка, файл вложения), `apps/api/src/channels/`. WhatsApp — только через WAHA (`apps/api/src/channels/whatsapp/`): приём — `WahaIntake`, шлюз — `WahaGateway` над `WahaClient` (вызовы API WAHA 2026.9.2 с ключом в заголовке `X-Api-Key`, без перенаправлений — ключ не уходит туда, куда они ведут; ошибка называет операцию и HTTP-статус, но не адрес, чат или текст). Шлюз есть у worker, когда заданы `WAHA_URL` и `WAHA_API_KEY`; без них WhatsApp не подключён. Интеграционные тесты подключают свой канал (`apps/api/test/support/test-channel.ts`) или поддельный WAHA (`fake-waha-server.ts`, формы событий — `waha-events.ts` по OpenAPI).
 - **WAHA.** Одна сессия `default`; её конфигурация — в коде (`waha-session-config.ts`): имя устройства `Chrome (Amin)`, `ignore` для статусов, групп, каналов и рассылок (первый фильтр; приём отбрасывает их и сам), хранилище GOWS — сообщения, чаты, контакты (без групп и меток), один webhook на `WAHA_WEBHOOK_URL` с событиями `message.any`, `message.ack`, `message.edited`, `message.revoked`, `message.reaction`, `session.status`, подписью `WAHA_WEBHOOK_HMAC_KEY` и повторами `exponential` (2 с, 5 попыток). LID разрешённых номеров и пометку `preexisting` хранит `whatsapp_contacts` (только номера из списка; задача `whatsapp.contacts` — `GET /lids/pn/{номер}` и одно сообщение чата до момента подключения), момент первого подключения — `whatsapp_session` (по событию `session.status` = `WORKING`; миграция `0015_whatsapp_channel`). Отвязка номера стирает оба.
@@ -11956,7 +12547,7 @@ Expected: пустой вывод.
 - Раздел «Заявки» (`apps/admin/src/pages/leads-page.tsx`, `lead-page.tsx`, `apps/admin/src/leads/`) — у всех менеджеров: очередь заявок по статусам страницами по 50 (клиент с номером, тур, цена при подборе и при перепроверке, статус, кто ведёт); карточка — тур, цены, ссылка на диалог, смена статуса с комментарием, номер у поставщика, комиссия, заметка, история.
 - Раздел «AI» (`apps/admin/src/pages/ai-page.tsx`, `apps/admin/src/ai/`) — только `admin`: промпты (действующий текст, правка — новая версия, история версий с возвратом прежней), модели с ценами и настройки групп «AI» и «Темп ответа», расход за сегодня (против дневного предела) и по дням. Над каждой страницей администратору — оповещение, если AI перестал отвечать сам: на сервере нет ключа модели или исчерпан дневной предел (`apps/admin/src/alerts/ai-alerts.tsx`).
 - «Настройки»: у всех настроек есть поле — число, курсы, номера, переключатель, выбор из списка (модель, уровень рассуждения), дни и часы работы, тексты срока ответа.
-- Живые обновления (`apps/admin/src/realtime/`): одна WebSocket на вкладку (`/api/events`) у вошедшего менеджера; событие заставляет перечитать то, что оно называет, через API; после разрыва — переподключение (1 с, дальше реже, до 30 с) и перечитывание всего; сервер закрыл соединение навсегда (сессия кончилась) — админка заново спрашивает, кто вошёл; вкладка сверх 10 у одного менеджера (код 4429) подключается снова через 30 с. Пока связи нет, в шапке — «Нет связи: обновления придут, когда она вернётся». Уведомления браузера (кнопка «Включить уведомления» в «Диалогах») — о новом сообщении клиента, о новом оповещении канала, о новой заявке и о передаче диалога менеджеру, только пока вкладка в фоне, без имени и текста клиента. О новой заявке и о передаче диалога — ещё и звук (`apps/admin/src/realtime/sound.ts`: Web Audio, не чаще раза в 2 с, у всех менеджеров, вкладка открыта или нет); переключатель «Звук: вкл./выкл.» — в шапке, хранится в браузере; сообщение клиента звука не даёт.
+- Живые обновления (`apps/admin/src/realtime/`): одна WebSocket на вкладку (`/api/events`) у вошедшего менеджера; событие заставляет перечитать то, что оно называет, через API; после разрыва — переподключение (1 с, дальше реже, до 30 с) и перечитывание всего; сервер закрыл соединение навсегда (сессия кончилась) — админка заново спрашивает, кто вошёл; вкладка сверх 10 у одного менеджера (код 4429) подключается снова через 30 с. Пока связи нет, в шапке — «Нет связи: обновления придут, когда она вернётся». Уведомления браузера (кнопка «Включить уведомления» в «Диалогах») — о новом сообщении клиента, о новом оповещении канала, о новой заявке и о передаче диалога менеджеру, только пока вкладка в фоне, без имени и текста клиента. О новой заявке и о передаче диалога — ещё и звук (`apps/admin/src/realtime/sound.ts`: Web Audio, не чаще раза в 2 с, только после первого щелчка или клавиши в админке, у всех менеджеров, вкладка открыта или нет); переключатель «Звук: вкл./выкл.» — в шапке, хранится в браузере; сообщение клиента звука не даёт.
 - В разработке (`pnpm dev`) админку отдаёт Vite на http://127.0.0.1:5173 и передаёт запросы `/api` (и WebSocket `/api/events`) на backend (порт 3000) с исходным заголовком `Host` — для браузера это один сайт, как в production, поэтому cookie и проверка `Origin` работают без исключений. Открывайте админку в разработке только по адресу http://127.0.0.1:5173: backend на порту 3000 может отдавать старую сборку из `apps/admin/dist`, оставшуюся от прежнего `pnpm build`, — на неё не смотрите. Войти можно учётной записью из `pnpm create-admin`.
 - В production админку отдаёт сам web-процесс: собранная `apps/admin/dist` (`pnpm build`) раздаётся рядом с API — файлы из `assets/` с кешем на год (в имени хеш содержимого), `index.html` без кеша, любой другой путь вне `/api` (`/managers`, перезагрузка страницы) получает `index.html`, а неизвестный путь под `/api` и отсутствующий файл — ошибку 404 в формате API. Каталог задаёт `ADMIN_DIST_DIR`; без неё используется `apps/admin/dist`, если она собрана. Файлы сборки web находит при старте: после новой сборки админки перезапустите web. Файлы, чьё имя начинается с точки, не раздаются; карты исходников в сборку не попадают.
 - Тесты админки — `apps/admin/src/**/*.spec.{ts,tsx}` в happy-dom, входят в `pnpm test`. Проверка в настоящем браузере — `pnpm e2e` (Playwright в установленном Google Chrome): нужен запущенный собранный сервер и учётная запись администратора с выданным паролем (сценарий ещё создаёт через раздел «Менеджеры» учётную запись менеджера и отключает её, открывает «Заявки», «AI» и вкладку «AI» в «Ошибках»), адрес и данные передаются через `E2E_BASE_URL`, `E2E_EMAIL`, `E2E_PASSWORD` (всё вместе — свежая база, миграции, администратор, собранный web на порту 3100 и `pnpm e2e` — делает `bash scripts/e2e-smoke.sh`, его же запускает CI). Проверка меняет выданный пароль на новый, поэтому для каждого запуска `pnpm e2e` нужна новая учётная запись из `pnpm create-admin`.
@@ -12094,7 +12685,7 @@ Expected: пустой вывод.
 | 5 | Админка: трассировка, заявки, AI | `GET /messages/:id/trace` и раскрытие хода у ответа AI в «Диалогах» (шаги, вход и выход инструментов, токены, время, стоимость); раздел «Заявки» (список, карточка: тур, цена при подборе и при перепроверке, статус, номер у поставщика, комиссия, ответственный, ссылка на диалог); раздел «AI» (`admin`): промпты (`GET /prompts`, `POST /prompts/:key/versions`, `POST /prompts/:key/activate`), модель из `GET /models` с ценами, расход (`GET /usage`); поля групп «AI», «Темп ответа», часов работы в «Настройках»; сбои хода во вкладке «Ошибки»; звук уведомления о заявке, передаче и о старых сообщениях из сверки; системные сообщения в переписке | 1 (промпты, модели, настройки), 3 (заявки), 2 (трассировка) | Тесты компонентов и API, проверка ролей (менеджер не видит промпты и модель); `pnpm build && e2e-smoke.sh`; сборка делится по страницам | L, 8–10 задач |
 | 6 | Живая проверка | Шаг владельца: `OPENAI_API_KEY` в `/opt/amin/.env`; координатор: выкладка, `ai.enabled` включается; прогон набора тестовых диалогов командой `ai-eval` на сервере (10–15 сценариев на русском и кыргызском с проверками «цена только из инструмента», «заявка только по номеру предложения», «передача менеджеру»; потолок расхода прогона); сквозной сценарий владельца на тестовом номере: вопрос → подбор у Kompas → «беру» → перепроверка → заявка → уведомление → менеджер видит заявку и трассировку; замеры: время до ответа, токены и стоимость хода, доля кеша, память worker; исправления — отдельным планом, как 4b этапа 3 | 1–5, ключ на сервере, курс USD в настройках | Сквозной сценарий пройден; набор диалогов — без нарушений правил цены и заявки; стоимость хода и время ответа записаны в «Итоги частей» | M, 4–5 задач + время владельца |
 
-Планы частей: часть 1 — `01-ai-data.md` (7 задач; основа — `main` после слияния части 3/4c); часть 2 — `02-ai-turn.md` (9 задач; основа — `main` после слияния части 1, `5d6070b`); часть 3 — `03-lead-handoff.md` (7 задач; написан по ветке части 2 `b1c266a`, перенесён на `main` `712d01a`; миграция `0024_lead_handoff`); часть 4 — `04-turn-trigger.md` (9 задач; написан по ветке части 3 `b9ef46e`, перенесён на `main` 3fccb3c; миграция `0025_ai_turn_trigger`); часть 5 — `05-admin.md` (10 задач; написан по ветке части 4 `dea3029` до её слияния; миграция `0026_after_lead_prompt`).
+Планы частей: часть 1 — `01-ai-data.md` (7 задач; основа — `main` после слияния части 3/4c); часть 2 — `02-ai-turn.md` (9 задач; основа — `main` после слияния части 1, `5d6070b`); часть 3 — `03-lead-handoff.md` (7 задач; написан по ветке части 2 `b1c266a`, перенесён на `main` `712d01a`; миграция `0024_lead_handoff`); часть 4 — `04-turn-trigger.md` (9 задач; написан по ветке части 3 `b9ef46e`, перенесён на `main` 3fccb3c; миграция `0025_ai_turn_trigger`); часть 5 — `05-admin.md` (10 задач; написан по ветке части 4 `dea3029` до её слияния, перенесён на `main` 4596412; миграция `0026_after_lead_prompt`).
 
 Порядок: 1 → 2 → 3 → 4 → 6; часть 5 начинается после части 1 (промпты, модели, настройки) и заканчивается после части 3 (заявки). Часть 4 трогает приём входящих и `message.send` — начинается после слияния части 3/4c этапа 3 или переносится на её итог. Каждая следующая часть пишется, пока выполняется текущая (`PROCESS.md`, шаг 6). Оценка этапа — 41–48 задач.
 
@@ -12227,6 +12818,11 @@ Expected: пустой вывод.
 - **Часть 6:** после `beforeApplicationShutdown` pg-boss может ещё выдать задачу до остановки очереди: ход будет взят, клиент увидит «прочитано/печатает…», и через 5 с ход повторится. Можно не брать ход при `#stopping`, а бросать ошибку, чтобы задача повторилась.
 - **Откат образа:** после появления пометок `ai_no_key`/`ai_budget`/`preexisting` старый образ (`z.enum(CONVERSATION_ATTENTIONS)` в `@amin/contracts`) не разберёт такой диалог. Откатывать только с очисткой этих пометок. Сейчас неактуально, пока AI выключен.
 - **Переносы части 2, не сделанные и в части 4:** `plain(name, SEARCH_NAME_MAX_LENGTH)` для `get_search_options`; отказ `NODE_TLS_REJECT_UNAUTHORIZED: '0'`/`NODE_USE_ENV_PROXY` в `EnvSchema` — часть 6.
+- **Итоговая проверка части 4, сделано:** ответ на сообщение, сохранённое между взятием хода и чтением истории, снимает срок серии (`finishIn` с `answers`: второго ответа нет); `ai.enabled` читается из базы без кеша в транзакции ответа AI — выключатель останавливает и ходы, уже идущие (`OutgoingMessages` → `disabled`; прощальный ответ с передачей уходит); дневной предел: взятие хода сверяет расход под `pg_advisory_xact_lock`, проход проверяет предел перед каждым запросом после первого (`AiTurnError('budget')` → ход `done`, пометка `ai_budget`, «пауза»): перерасход не больше одного запроса на ход (на `gpt-6.1-sol` худший запрос ≈ $0,1, четыре хода одновременно — около $0,4); `renew` завершает ход, чей диалог взяли или закрыли, и «печатает…» гаснет; у `ai.reply` heartbeat 60 с (`AI_REPLY_HEARTBEAT_SECONDS`): упавший worker отдаёт диалог за минуту, а не за пять.
+- **Часть 5:** передача менеджеру теряется, если `#handOver` упал после второго сбоя хода (`turns.fail` уже закрыл ход `failed`, срока нет; повтор задачи даёт `none`, диалог остаётся `ai` без пометки). Нужна пометка `ai_failed` (новое значение `conversations_attention_check`, миграция и текст в `ru.ts`) в `catch` вокруг `#handOver` — вместе с показом сбоев хода в «Ошибках». Не сделано в части 4: существующая пометка (`late_message`) назвала бы причину неверно, а новая — миграция части 5. Перенесено в часть 6 (см. «Переносы из части 5»).
+- **Часть 5:** `ai_failures` не обнуляется при «вернуть AI» (`ConversationModes.returnToAi`): добавить `aiFailures: 0`. Сделано в части 5.
+- **Часть 5/6:** ожидание `restricted` (10 мин) не сокращается, когда ограничение снято, и новое сообщение его не сокращает (`stately` отбрасывает задачу с более ранним сроком): клиент ждёт до 10 минут после снятия ограничения.
+- **Часть 6, живой номер:** после `superseded` → `skipped`/`later`, `lost`, `interrupted` и выброшенной ошибки хода `paused` (`stopTyping` + `offline`) не посылается; проверить, переводит ли `startTyping` WAHA аккаунт «в сеть» надолго (push на телефоне владельца). Если да — слать `paused` при `skipped`, закрывшем оставленный ход (номера — из `#gate`). При упавшей сессии (`holdOf` ≠ `restriction`) presence-вызовы WAHA падают по таймауту 5 с каждые 20 с (только строки warn): можно не слать presence, пока сессия не `WORKING`.
 
 ### Переносы из части 5 (план)
 
@@ -12236,6 +12832,14 @@ Expected: пустой вывод.
 - **Заметка «AI передал диалог…»** уже подписывает слова AI («Кратко: …» после «AI передал диалог менеджеру»), текст заметки не менялся (перенос части 3).
 - **Часть 6, живой номер:** звук играет только после щелчка в админке (правило браузеров) — проверить в Chrome и Safari на живой заявке; уведомление о передаче приходит без звука, если в те же 2 с пришла заявка.
 - **Этап 6 (рабочий номер):** админка администратора перечитывает `GET /api/usage/today` на каждый пакет `conversation.updated` — на рабочем потоке реже (отдельным событием пометки). У вкладки «AI» в «Ошибках» нет счётчика (сводка не менялась).
+- **Часть 6:** передача менеджеру теряется, если `#handOver` упал после второго сбоя хода (перенос итоговой проверки части 4): пометка `ai_failed` (значение `conversations_attention_check`, миграция — номер от координатора, текст в `ru.ts` `conversations.conversation.attentionText.ai_failed`) в `catch` вокруг `#handOver`. В части 5 не сделано: одна миграция части — `0026`. Сбои хода уже видны во вкладке «AI» раздела «Ошибки». `ai_failures` при «вернуть AI» обнуляется (часть 5).
+- **Часть 6 (трассировка):** `ai-trace.ts` сортирует вызовы `asc(aiRunId)` и режет `limit(200)` — при больше чем 200 вызовах теряются вызовы последнего прохода (того, что дал ответ). Сортировать `desc(aiRunId), desc(step), desc(createdAt)` и `calls.reverse()`.
+- **Этап 6 (сбои AI):** у `ai_runs status = 'failed'` нет частичного индекса — запрос читает все проходы за 30 дней по `ai_runs_created_at_idx`. На рабочем потоке — `index('ai_runs_failed_created_at_idx').on(t.createdAt).where(sql`status = 'failed'`)`.
+- **Часть 6 (промпты):** два администратора, открывшие «Изменить» одновременно: второй молча затирает первого (оба текста остаются в истории). Можно передавать `baseVersion` и отвечать 409. Сохранение без изменения текста создаёт новую версию — отключать «Сохранить», пока текст равен действующему.
+- **Часть 6 (карточка заявки):** формы держат свои значения, пока карточка обновляется вживую: если другой менеджер сменил статус, «Сохранить статус» с комментарием вернёт старый статус. Исправление в двух строках (`lead-page.tsx`, `key` форм): `key={`status-${current.id}-${current.status}`}` и `key={`fields-${current.id}-${current.supplierBookingRef ?? ''}-${current.commissionAmount ?? ''}-${current.note ?? ''}`}` + тест.
+- **Часть 6 (тексты):** «Модель и настройки» показывает уровни рассуждения кодами (`model.efforts.join`), «Расход» — `рассуждение: low`: использовать `choiceLabel('ai.effort', …)`. Вступление «Заявки» говорит «оформил AI», а источник бывает и `manager`.
+- **Часть 6 (сборка):** вынести `AI_TODAY_KEY`, `LEADS_KEY`, `leadKey`, `leadListsKey` в маленький модуль ключей, чтобы `use-ai.ts`, `api/ai.ts`, `use-leads.ts`, `api/leads.ts` ушли в файлы разделов (около 3–4 КБ).
+- **Мелочь:** длина версии промпта — `char_length` в истории и `content.length` (UTF-16) в версии расходятся на эмодзи.
 
 ## 6. Учесть из этапов 1–3
 
@@ -12329,6 +12933,13 @@ Expected: пустой вывод.
 - Построчная проверка: CRITICAL 0, IMPORTANT 3 (пустой `set({})` в `PATCH /api/leads` → 500; сообщение с телефона, пришедшее после передачи, не отменяло последний ответ AI; модель могла «принять» новую цену за клиента в том же проходе), исправлены в fbedc5a в коде и в плане.
 - Итоговая проверка (полная: деньги, доступ, личные данные): CRITICAL 0, IMPORTANT 1 — новая цена в другой валюте создавала заявку без согласия клиента → исход `other_currency`, заявки нет, передача менеджеру; исправлено в ccd397c вместе с тремя мелочами.
 - 2600 тестов, 223 файла.
+
+### Часть 4 — запуск хода (2026-10-13)
+
+- Девять задач по плану `04-turn-trigger.md`, рабочая ветка `stage-4-part-4` (перенесена на `main` после части 3; отчёт автора потерян при переезде на новый Mac — план и ветка сохранились). Миграция 0025 (пометки «ход не начинается», очередь `ai.reply`).
+- Построчная проверка: CRITICAL 0, IMPORTANT 2 (блоки плана устарели после переноса — код исправлений части 3 не потерял; «Закрыть» не отменял ответ AI в очереди), исправлены в dea3029 вместе с MINOR (ход без нового сообщения, ранний ответ при передаче).
+- Итоговая проверка (полная): CRITICAL 0, IMPORTANT 3 — второй ответ на сообщение между взятием хода и чтением истории; выключатель `ai.enabled` не останавливал идущие ходы и очередь; дневной предел обходился параллельными ходами. Исправлено в da46e0d (`finishIn` с `answers`, `ai.enabled` из базы → `disabled`, `pg_advisory_xact_lock` и предел перед каждым запросом, `renew` гасит ход взятого/закрытого диалога, heartbeat 60 с). Передача при сбое `#handOver` — в «Переносы» части 5.
+- 2676 тестов. ИИ на сервере выключен (`ai.enabled` = false) до живой проверки; `OPENAI_API_KEY` есть в локальном `.env` владельца, на сервер — перед частью 6.
 ```
 
 Скопируйте этот план в `docs/superpowers/plans/2026-10-13-stage-4/05-admin.md`.
@@ -12337,7 +12948,7 @@ Expected: пустой вывод.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  245 passed (245)` и `Tests  2715 passed (2715)`.
+Expected: код выхода 0; `Test Files  245 passed (245)` и `Tests  2722 passed (2722)`.
 
 - [ ] **Step 3: Коммит**
 

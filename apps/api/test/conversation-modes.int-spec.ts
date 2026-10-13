@@ -187,6 +187,18 @@ describe('who answers a conversation', () => {
     });
   });
 
+  it('forgets the failures of the AI in a row when it gets the conversation back', async () => {
+    const conversationId = await newConversation();
+    await modes.takeOver(conversationId, await newManager());
+    await db
+      .update(conversations)
+      .set({ aiFailures: 1 })
+      .where(eq(conversations.id, conversationId));
+
+    expect(await modes.returnToAi(conversationId)).toBe('changed');
+    expect(await conversationOf(conversationId)).toMatchObject({ mode: 'ai', aiFailures: 0 });
+  });
+
   it('closes it as read, and marks it read', async () => {
     const conversationId = await newConversation();
 

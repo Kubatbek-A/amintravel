@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ID as CONVERSATION_ID, signedIn, STAFF } from '../test/conversations.js';
 import { renderApp } from '../test/render-app.js';
@@ -102,6 +102,8 @@ describe('the live updates of the leads and of the handovers', () => {
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
     latest().open();
     hidden(true);
+    // A browser lets a page sound only after a click or a key press in it.
+    fireEvent.keyDown(document.body, { key: 'Shift' });
 
     latest().deliver({ type: 'lead.created', leadId: LEAD, conversationId: CONVERSATION_ID });
     latest().deliver({
@@ -123,6 +125,23 @@ describe('the live updates of the leads and of the handovers', () => {
     );
     // Two notes of one chime: the handover came within the same two seconds.
     expect(FakeAudioContext.notes).toBe(2);
+  });
+
+  it('makes no sound before the manager clicked or pressed a key in the panel', async () => {
+    signedIn(STAFF);
+    renderApp('/');
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
+    latest().open();
+    hidden(true);
+
+    latest().deliver({ type: 'lead.created', leadId: LEAD, conversationId: CONVERSATION_ID });
+
+    await waitFor(() =>
+      expect(FakeNotification.shown).toEqual([
+        { title: 'Новая заявка', body: 'Откройте раздел «Заявки».' },
+      ]),
+    );
+    expect(FakeAudioContext.notes).toBe(0);
   });
 
   it('keeps quiet once the sound is off, and the switch remembers it', async () => {
