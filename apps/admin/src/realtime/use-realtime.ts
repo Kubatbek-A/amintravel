@@ -1,8 +1,10 @@
 import type { RealtimeEvent } from '@amin/contracts';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
+import type { TFunction } from 'i18next';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
+import { AI_TODAY_KEY } from '../ai/use-ai.js';
 import { ALERTS_KEY } from '../alerts/use-alerts.js';
 import { CURRENT_MANAGER_KEY } from '../auth/session.js';
 import {
@@ -11,13 +13,17 @@ import {
   conversationListsKey,
   messagesKey,
 } from '../conversations/use-conversations.js';
+import { LEADS_KEY, leadKey, leadListsKey } from '../leads/use-leads.js';
 import { showNotification } from './notifications.js';
 import { connectRealtime, type RealtimeStatus } from './realtime-connection.js';
+import { createChime } from './sound.js';
 
 /** Everything the live updates keep fresh loads again: after a gap nobody knows what changed. */
 function refreshAll(client: QueryClient): void {
   void client.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
   void client.invalidateQueries({ queryKey: ALERTS_KEY });
+  void client.invalidateQueries({ queryKey: LEADS_KEY });
+  void client.invalidateQueries({ queryKey: AI_TODAY_KEY });
 }
 
 /** Events of one moment are read as one: a burst asks each list once, and cancels nothing. */
@@ -47,6 +53,17 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
     case 'conversation.updated':
       add(conversationListsKey());
       add(conversationKey(event.conversationId));
+      // A conversation the AI left waiting (no key, the daily limit): the alert of an administrator.
+      add(AI_TODAY_KEY);
+      return;
+    case 'conversation.handoff':
+      add(conversationListsKey());
+      add(conversationKey(event.conversationId));
+      return;
+    case 'lead.created':
+    case 'lead.updated':
+      add(leadListsKey());
+      add(leadKey(event.leadId));
       return;
     case 'message.created':
     case 'message.updated':
@@ -59,7 +76,34 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
     case 'resync':
       add(CONVERSATIONS_KEY);
       add(ALERTS_KEY);
+      add(LEADS_KEY);
+      add(AI_TODAY_KEY);
   }
+}
+
+/** What a manager is told of an event, with a sound: a new lead, a conversation handed over. */
+function noticeOf(
+  event: RealtimeEvent,
+  t: TFunction,
+): { title: string; body: string; tag: string; to: string } | undefined {
+  if (event.type === 'lead.created') {
+    return {
+      title: t('realtime.lead.title'),
+      body: t('realtime.lead.body'),
+      tag: `lead-${event.leadId}`,
+      to: `/leads/${event.leadId}`,
+    };
+  }
+  // A lead hands its conversation over too: its own notice says it already.
+  if (event.type === 'conversation.handoff' && event.reason !== 'lead') {
+    return {
+      title: t('realtime.handoff.title'),
+      body: t(`realtime.handoff.bodies.${event.reason}`),
+      tag: `conversation-${event.conversationId}`,
+      to: `/conversations/${event.conversationId}`,
+    };
+  }
+  return undefined;
 }
 
 /**
@@ -67,7 +111,10 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
  * not change the password first): one WebSocket for the tab. An event makes the panel read again
  * what it names — the server sends ids only, the data comes through the API as always. After the
  * connection was lost and came back, and on `resync`, everything is read again. A new message of a
- * customer is told by a notification of the browser while the tab is hidden. The server ending the
+ * customer is told by a notification of the browser while the tab is hidden; a new lead and a
+ * conversation the AI handed over (stage 4, part 5) by a chime as well, the tab hidden or not —
+ * every manager gets them (the owner's answer 4). A message alone makes no sound: the reconcile
+ * may bring many old ones at once (stage 3, m6). The server ending the
  * connection for good (the session is over) makes the panel ask who is signed in. Returns the state
  * of the connection, for the frame to show.
  */
@@ -86,15 +133,25 @@ export function useRealtime(enabled: boolean): RealtimeStatus {
   useEffect(() => {
     if (!enabled) return undefined;
     const batch = batcher(client);
+    const chime = createChime();
     const close = connectRealtime({
       onEvent: (event) => {
         apply(batch.add, event);
+        const { navigate: go, t: text } = latest.current;
         if (event.type === 'message.created' && event.author === 'customer') {
-          const { navigate: go, t: text } = latest.current;
           showNotification(text('realtime.newMessage.title'), {
             body: text('realtime.newMessage.body'),
             tag: `conversation-${event.conversationId}`,
             onClick: () => void go(`/conversations/${event.conversationId}`),
+          });
+        }
+        const notice = noticeOf(event, text);
+        if (notice !== undefined) {
+          chime.play();
+          showNotification(notice.title, {
+            body: notice.body,
+            tag: notice.tag,
+            onClick: () => void go(notice.to),
           });
         }
       },

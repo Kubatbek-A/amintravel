@@ -18,6 +18,7 @@ import { NavLink as RouterNavLink, Outlet } from 'react-router';
 import { AiAlerts } from '../alerts/ai-alerts.js';
 import { ChannelAlerts } from '../alerts/channel-alerts.js';
 import { useCurrentManager, useLogout } from '../auth/session.js';
+import { useSoundSetting } from '../realtime/sound.js';
 import { useRealtime } from '../realtime/use-realtime.js';
 import { SectionBoundary } from './section-boundary.js';
 
@@ -25,13 +26,14 @@ import { SectionBoundary } from './section-boundary.js';
  * The frame of every signed-in page: name and sign-out on top, the menu on the left, the alerts of
  * the channels (and of the AI, for an administrator) and the page — or a loader while a section
  * loaded on demand arrives, or a message if it fails — in the middle. It keeps the live updates of the tab open (useRealtime) for a manager
- * who may use the panel, and says when they are lost.
+ * who may use the panel, and says when they are lost; the switch of its chime is in the header.
  */
 export function AppLayout() {
   const { t } = useTranslation();
   const me = useCurrentManager();
   const logout = useLogout();
   const [opened, { toggle, close }] = useDisclosure();
+  const sound = useSoundSetting();
   const live = useRealtime(
     me.data !== undefined && me.data !== null && !me.data.mustChangePassword,
   );
@@ -82,6 +84,15 @@ export function AppLayout() {
                 {t('realtime.offline')}
               </Badge>
             )}
+            <Button
+              variant="subtle"
+              size="xs"
+              aria-pressed={sound.on}
+              title={t('layout.soundHint')}
+              onClick={sound.toggle}
+            >
+              {sound.on ? t('layout.soundOn') : t('layout.soundOff')}
+            </Button>
             {me.data && (
               <>
                 <Text>{me.data.name}</Text>
