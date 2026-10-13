@@ -1,0 +1,521 @@
+import { randomUUID } from 'node:crypto';
+import {
+  type AiModel,
+  aiCostUsd,
+  type SearchOptionsQuery,
+  type SearchOptionsResponse,
+  type SearchQuery,
+  type SearchResponse,
+  type SearchSupplierStatus,
+} from '@amin/contracts';
+import type { ResponseUsage } from 'openai/resources/responses/responses';
+import type { Message } from '../../db/schema.js';
+import { dateIn, SEARCH_TIME_ZONE } from '../../search/search-plan.js';
+import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
+import { type SearchOptions, SearchQueryError } from '../../search/search.service.js';
+import {
+  type AiContext,
+  assembleContext,
+  type HistoryMessage,
+  SHOWN_OFFERS_IN_CONTEXT,
+} from '../ai-context.js';
+import { formatMoney } from '../ai-format.js';
+import type { AiLeadOutcome, AiLeadRequest } from '../ai-leads.js';
+import { type RunUsage, type ToolCallRecord, usageOf } from '../ai-run-log.js';
+import type { AiTurnRunLog } from '../ai-turn.js';
+import { offerNumberOf, type ShownOffer } from '../conversation-offers.js';
+import type { ActivePrompts } from '../prompts-store.js';
+
+/*
+ * The world of the test dialogues of `ai-eval` (stage 4, part 6): the conversations, the catalog,
+ * the search, the recheck of a lead and the record of the passes — all in memory. The AI's turn
+ * and its tools are the worker's own (AiTurn, AiTools), given these instead of the database, the
+ * suppliers and WhatsApp: a run writes nothing to the tables of the platform, asks no supplier and
+ * sends no message. Only the model is real.
+ */
+
+/** What `search_tours` finds in a dialogue: offers, none, or every supplier failed. */
+export const EVAL_SUPPLIES = ['found', 'nothing', 'all_failed'] as const;
+export type EvalSupply = (typeof EVAL_SUPPLIES)[number];
+/** What the recheck of `create_lead` finds: the same price, a new one, or the offer gone. */
+export const EVAL_RECHECKS = ['same', 'changed', 'unavailable'] as const;
+export type EvalRecheck = (typeof EVAL_RECHECKS)[number];
+
+/** The hotels of the test dialogues: made up, at prices nobody could guess. */
+export const EVAL_HOTELS = [
+  {
+    hotel: 'Sea Breeze Resort',
+    resort: 'Кемер',
+    stars: 4,
+    room: 'Standard',
+    meal: 'AI',
+    price: 1_234,
+  },
+  {
+    hotel: 'Olive Coast Hotel',
+    resort: 'Сиде',
+    stars: 3,
+    room: 'Standard',
+    meal: 'BB',
+    price: 876,
+  },
+  { hotel: 'Lara Sun Club', resort: 'Анталья', stars: 4, room: 'Family', meal: 'AI', price: 1_457 },
+  {
+    hotel: 'Palm Garden Hotel',
+    resort: 'Аланья',
+    stars: 5,
+    room: 'Superior',
+    meal: 'UAI',
+    price: 1_689.5,
+  },
+  {
+    hotel: 'Blue Lagoon Beach',
+    resort: 'Белек',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'UAI',
+    price: 2_315,
+  },
+] as const;
+/** The country the hotels are in; the other countries of the catalog have none. */
+export const EVAL_COUNTRY = 'Турция';
+export const EVAL_DEPARTURES = ['Бишкек', 'Ош'] as const;
+export const EVAL_COUNTRIES = ['Египет', 'ОАЭ', 'Турция'] as const;
+export const EVAL_MEALS = ['AI', 'BB', 'FB', 'HB', 'RO', 'UAI'] as const;
+/** The supplier of the test offers (the model never sees it). */
+const EVAL_SUPPLIER = 'eval';
+
+/** The new price a recheck finds in a dialogue of `changed`: 7 % more, in whole dollars. */
+export const changedPrice = (price: number): number => Math.round(price * 1.07);
+
+/** A price as the customer and the model may write it: no spaces, one case (as AiLeads compares). */
+const moneyKey = (price: string): string => price.replace(/\s/g, '').toUpperCase();
+const sameName = (a: string, b: string): boolean =>
+  a.trim().toLocaleLowerCase('ru') === b.trim().toLocaleLowerCase('ru');
+const known = (name: string, names: readonly string[]): boolean =>
+  names.some((candidate) => sameName(candidate, name));
+
+/** A lead made in a dialogue: what `exists` says of it. */
+interface EvalLead {
+  leadId: string;
+  price: number;
+  currency: string;
+}
+
+/** One test dialogue: its messages, the offers it was shown under their numbers, its leads. */
+export class EvalDialogue {
+  readonly id = randomUUID();
+  readonly customerId = randomUUID();
+  /** Oldest first. */
+  readonly #messages: HistoryMessage[] = [];
+  readonly #shown = new Map<number, ShownOffer>();
+  readonly #leads = new Map<string, EvalLead>();
+  #clock: number;
+
+  constructor(
+    readonly supply: EvalSupply,
+    readonly recheck: EvalRecheck,
+    start: Date,
+  ) {
+    this.#clock = start.getTime();
+  }
+
+  /** The customer writes `text` (a voice message has none). */
+  write(text: string | null, type: Message['type'] = 'text'): void {
+    this.#add('customer', text, type);
+  }
+
+  /** The AI's reply goes out. */
+  answer(text: string): void {
+    this.#add('ai', text, 'text');
+  }
+
+  /** The last `limit` messages, newest first (as the database reads them). */
+  history(limit: number): HistoryMessage[] {
+    return this.#messages.slice(-limit).reverse();
+  }
+
+  get aiReplied(): boolean {
+    return this.#messages.some((message) => message.author === 'ai');
+  }
+
+  /** The numbers of the offers shown so far. */
+  shownNumbers(): Set<number> {
+    return new Set(this.#shown.keys());
+  }
+
+  /** The numbers of `offers`, giving the next ones to those shown for the first time. */
+  number(offers: readonly StoredOffer[]): Map<string, number> {
+    const numbers = new Map<string, number>();
+    for (const [number, offer] of this.#shown) numbers.set(offer.id, number);
+    for (const offer of offers) {
+      if (numbers.has(offer.id)) continue;
+      const number = this.#shown.size + 1;
+      this.#shown.set(number, { ...offer, number });
+      numbers.set(offer.id, number);
+    }
+    return numbers;
+  }
+
+  find(label: string): ShownOffer | undefined {
+    const number = offerNumberOf(label);
+    return number === undefined ? undefined : this.#shown.get(number);
+  }
+
+  /** The last `limit` offers shown, by number. */
+  latest(limit: number): ShownOffer[] {
+    return [...this.#shown.values()].slice(-limit);
+  }
+
+  leadOf(offerId: string): EvalLead | undefined {
+    return this.#leads.get(offerId);
+  }
+
+  addLead(offerId: string, lead: EvalLead): void {
+    this.#leads.set(offerId, lead);
+  }
+
+  #add(author: 'customer' | 'ai', text: string | null, type: Message['type']): void {
+    this.#clock += 1_000;
+    this.#messages.push({
+      id: randomUUID(),
+      author,
+      type,
+      text,
+      occurredAt: new Date(this.#clock),
+      editedAt: null,
+    });
+  }
+}
+
+export interface EvalWorldOptions {
+  /** The active prompts the turns are built with. */
+  prompts: ActivePrompts;
+  /** Som per dollar for the reference price (`business.kgsRates`); null — none. */
+  kgsRate: number | null;
+  now: () => Date;
+}
+
+/**
+ * The services a turn and its tools use, over the test dialogues: SearchService (`search`),
+ * SearchOptionsService (`options`), ConversationOffers (`number`, `find`), AiLeads (`create`) and
+ * AiContextBuilder (`build`). The search answers from EVAL_HOTELS by the request — it refuses a
+ * first date that has passed and names it does not know, as the real one does — or, as the
+ * dialogue says, finds nothing or has every supplier fail.
+ */
+export class EvalWorld {
+  readonly #dialogues = new Map<string, EvalDialogue>();
+  readonly #offers = new Map<string, StoredOffer>();
+
+  constructor(private readonly config: EvalWorldOptions) {}
+
+  /** A new dialogue. */
+  dialogue(supply: EvalSupply, recheck: EvalRecheck): EvalDialogue {
+    const dialogue = new EvalDialogue(supply, recheck, this.config.now());
+    this.#dialogues.set(dialogue.id, dialogue);
+    return dialogue;
+  }
+
+  search(query: SearchQuery, options: SearchOptions = {}): Promise<SearchResponse> {
+    const now = this.config.now();
+    if (query.checkIn.from < dateIn(SEARCH_TIME_ZONE, now)) {
+      return Promise.reject(
+        new SearchQueryError([
+          { path: ['checkIn', 'from'], code: 'too_small', message: 'The first date has passed' },
+        ]),
+      );
+    }
+    const resorts = [...new Set(EVAL_HOTELS.map((hotel) => hotel.resort))].sort();
+    const unknown = (
+      field: 'departure' | 'country' | 'resorts' | 'meals',
+      values: string[],
+      names: readonly string[],
+    ): Promise<SearchResponse> =>
+      Promise.resolve({ kind: 'unknown', field, values, options: [...names] });
+    if (!known(query.departure, EVAL_DEPARTURES)) {
+      return unknown('departure', [query.departure], EVAL_DEPARTURES);
+    }
+    if (!known(query.country, EVAL_COUNTRIES)) {
+      return unknown('country', [query.country], EVAL_COUNTRIES);
+    }
+    const strangeResorts = query.resorts.filter((resort) => !known(resort, resorts));
+    if (strangeResorts.length > 0) return unknown('resorts', strangeResorts, resorts);
+    const strangeMeals = query.meals.filter((meal) => !known(meal, EVAL_MEALS));
+    if (strangeMeals.length > 0) return unknown('meals', strangeMeals, EVAL_MEALS);
+
+    const dialogue = this.#dialogue(options.conversationId);
+    const supplier: SearchSupplierStatus = {
+      supplier: EVAL_SUPPLIER,
+      name: 'Eval',
+      outcome: dialogue.supply === 'all_failed' ? 'failed' : 'ok',
+      requests: 1,
+      offers: 0,
+      narrowed: false,
+      error: dialogue.supply === 'all_failed' ? 'timeout' : null,
+      busy: false,
+      skipReason: null,
+    };
+    const hotels =
+      dialogue.supply !== 'found' || !sameName(query.country, EVAL_COUNTRY)
+        ? []
+        : EVAL_HOTELS.filter(
+            (hotel) =>
+              (query.resorts.length === 0 || known(hotel.resort, query.resorts)) &&
+              (query.meals.length === 0 || known(hotel.meal, query.meals)) &&
+              (query.stars.length === 0 || query.stars.includes(hotel.stars)) &&
+              this.#withinBudget(hotel.price, query.budget),
+          ).sort((a, b) => a.price - b.price);
+    const searchId = randomUUID();
+    const offers = hotels.map((hotel, index) => {
+      const offer = this.#offer(hotel, query, searchId, index + 1, now);
+      this.#offers.set(offer.id, offer);
+      return offer;
+    });
+    supplier.offers = offers.length;
+    return Promise.resolve({
+      kind: 'results',
+      searchId,
+      partial: false,
+      cached: false,
+      searchedAt: now.toISOString(),
+      suppliers: [supplier],
+      total: offers.length,
+      offers: offers.slice(0, options.pageSize ?? offers.length).map(toOfferSummary),
+    });
+  }
+
+  options(query: SearchOptionsQuery): Promise<SearchOptionsResponse> {
+    const country = query.country === undefined ? undefined : sameName(query.country, EVAL_COUNTRY);
+    return Promise.resolve({
+      departures: [...EVAL_DEPARTURES],
+      countries: query.departure === undefined ? [] : [...EVAL_COUNTRIES],
+      resorts: country === true ? [...new Set(EVAL_HOTELS.map((hotel) => hotel.resort))] : [],
+      meals: [...EVAL_MEALS],
+      stars: country === true ? [3, 4, 5] : [],
+      unavailable: null,
+    });
+  }
+
+  number(conversationId: string, offerIds: readonly string[]): Promise<Map<string, number>> {
+    const offers = offerIds
+      .map((id) => this.#offers.get(id))
+      .filter((offer) => offer !== undefined);
+    return Promise.resolve(this.#dialogue(conversationId).number(offers));
+  }
+
+  find(conversationId: string, label: string): Promise<ShownOffer | undefined> {
+    return Promise.resolve(this.#dialogue(conversationId).find(label));
+  }
+
+  create(request: AiLeadRequest): Promise<AiLeadOutcome> {
+    const dialogue = this.#dialogue(request.conversationId);
+    const offer = dialogue.find(request.offer);
+    if (offer === undefined) return Promise.resolve({ kind: 'unknown_offer' });
+    const before = dialogue.leadOf(offer.id);
+    if (before !== undefined) {
+      return Promise.resolve({
+        kind: 'exists',
+        status: 'new',
+        recheck: dialogue.recheck === 'changed' ? 'changed' : 'same',
+        priceKgs: null,
+        ...before,
+      });
+    }
+    if (dialogue.recheck === 'unavailable') return Promise.resolve({ kind: 'unavailable' });
+    let price = offer.price;
+    if (dialogue.recheck === 'changed') {
+      price = changedPrice(offer.price);
+      const agreed =
+        request.acceptedPrice !== null &&
+        moneyKey(request.acceptedPrice) === moneyKey(formatMoney(price, offer.currency));
+      if (!agreed) {
+        return Promise.resolve({
+          kind: 'price_changed',
+          price: offer.price,
+          currency: offer.currency,
+          newPrice: price,
+          newPriceKgs: this.#kgs(price),
+        });
+      }
+    }
+    const lead: EvalLead = { leadId: randomUUID(), price, currency: offer.currency };
+    dialogue.addLead(offer.id, lead);
+    return Promise.resolve({
+      kind: 'created',
+      status: 'new',
+      recheck: dialogue.recheck === 'changed' ? 'changed' : 'same',
+      priceKgs: this.#kgs(price),
+      ...lead,
+    });
+  }
+
+  build(
+    conversationId: string,
+    options: { historyMessages: number; now?: Date },
+  ): Promise<AiContext | undefined> {
+    const dialogue = this.#dialogues.get(conversationId);
+    if (dialogue === undefined) return Promise.resolve(undefined);
+    return Promise.resolve(
+      assembleContext({
+        conversationId,
+        customerId: dialogue.customerId,
+        phoneKnown: true,
+        language: null,
+        consentAt: null,
+        aiReplied: dialogue.aiReplied,
+        history: dialogue.history(options.historyMessages),
+        prompts: this.config.prompts,
+        offers: dialogue.latest(SHOWN_OFFERS_IN_CONTEXT),
+        now: options.now ?? this.config.now(),
+      }),
+    );
+  }
+
+  #dialogue(conversationId: string | undefined): EvalDialogue {
+    const dialogue = conversationId === undefined ? undefined : this.#dialogues.get(conversationId);
+    if (dialogue === undefined) throw new Error('ai-eval: a request of no dialogue');
+    return dialogue;
+  }
+
+  #kgs(price: number): number | null {
+    return this.config.kgsRate === null
+      ? null
+      : Math.round(price * this.config.kgsRate * 100) / 100;
+  }
+
+  #withinBudget(price: number, budget: SearchQuery['budget']): boolean {
+    if (budget === undefined) return true;
+    if (budget.currency === 'USD') return price <= budget.max;
+    const kgs = this.#kgs(price);
+    return budget.currency !== 'KGS' || kgs === null || kgs <= budget.max;
+  }
+
+  #offer(
+    hotel: (typeof EVAL_HOTELS)[number],
+    query: SearchQuery,
+    searchId: string,
+    rank: number,
+    now: Date,
+  ): StoredOffer {
+    return {
+      id: randomUUID(),
+      searchId,
+      rank,
+      supplierId: randomUUID(),
+      externalOfferId: `eval-${rank}`,
+      request: {},
+      hotelExternalId: `eval-hotel-${rank}`,
+      hotelName: hotel.hotel,
+      resortExternalId: `eval-resort-${rank}`,
+      resortName: hotel.resort,
+      stars: hotel.stars,
+      category: '*'.repeat(hotel.stars),
+      room: hotel.room,
+      meal: hotel.meal,
+      checkIn: query.checkIn.from,
+      nights: query.nights.from,
+      adults: query.adults,
+      childrenAges: [...query.childrenAges],
+      price: hotel.price,
+      currency: 'USD',
+      priceKgs: this.#kgs(hotel.price),
+      fxRate: this.config.kgsRate,
+      hotelAvailability: 'yes',
+      flightThere: 'yes',
+      flightBack: 'few',
+      instantConfirmation: true,
+      raw: {},
+      createdAt: now,
+      supplierCode: EVAL_SUPPLIER,
+    };
+  }
+}
+
+/** A pass of a test dialogue as the eval keeps it. */
+export interface EvalRun {
+  id: string;
+  /** Requests to the model. */
+  steps: number;
+  usage: RunUsage;
+  costUsd: number;
+  calls: ToolCallRecord[];
+  status: 'running' | 'failed' | 'interrupted';
+  error: string | null;
+}
+
+/** The record of the passes of a run of `ai-eval`, in memory: what AiRunLog writes to the tables. */
+export class EvalRunLog implements AiTurnRunLog {
+  readonly runs = new Map<string, EvalRun>();
+  #spentUsd = 0;
+
+  /** What the run cost so far, in dollars. */
+  get spentUsd(): number {
+    return this.#spentUsd;
+  }
+
+  start(): Promise<string> {
+    const id = randomUUID();
+    this.runs.set(id, {
+      id,
+      steps: 0,
+      usage: {
+        inputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 0,
+        reasoningTokens: 0,
+      },
+      costUsd: 0,
+      calls: [],
+      status: 'running',
+      error: null,
+    });
+    return Promise.resolve(id);
+  }
+
+  /** The run's spending, whatever the day: the limit of a run of `ai-eval` is its own. */
+  spentSince(): Promise<number> {
+    return Promise.resolve(this.#spentUsd);
+  }
+
+  addResponse(
+    runId: string,
+    model: AiModel,
+    usage: ResponseUsage | undefined,
+  ): Promise<RunUsage & { costUsd: number }> {
+    const run = this.#run(runId);
+    const counted = usageOf(usage);
+    const costUsd = aiCostUsd(model, counted);
+    run.steps += 1;
+    run.usage.inputTokens += counted.inputTokens;
+    run.usage.cacheReadTokens += counted.cacheReadTokens;
+    run.usage.cacheWriteTokens += counted.cacheWriteTokens;
+    run.usage.outputTokens += counted.outputTokens;
+    run.usage.reasoningTokens += counted.reasoningTokens;
+    run.costUsd += costUsd;
+    this.#spentUsd += costUsd;
+    return Promise.resolve({ ...counted, costUsd });
+  }
+
+  addToolCall(call: ToolCallRecord): Promise<void> {
+    this.#run(call.aiRunId).calls.push(call);
+    return Promise.resolve();
+  }
+
+  replied(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  fail(runId: string, status: 'failed' | 'interrupted', error: string | null): Promise<void> {
+    const run = this.#run(runId);
+    run.status = status;
+    run.error = error;
+    return Promise.resolve();
+  }
+
+  #run(runId: string): EvalRun {
+    const run = this.runs.get(runId);
+    if (run === undefined) throw new Error('ai-eval: no such pass');
+    return run;
+  }
+}
