@@ -30,6 +30,7 @@ describe('the checks of a turn of the test dialogues', () => {
     expect(moneyAmounts('около $1,234.50 или 876 долларов, 2 315 $')).toEqual([
       87_600, 231_500, 123_450,
     ]);
+    expect(moneyAmounts('T2 876 USD, T3 1 234 USD')).toEqual([87_600, 123_400]);
     expect(moneyAmounts('7 ночей, вылет 2026-11-02, 2 взрослых, отель 4*, скидка 50%')).toEqual([]);
   });
 

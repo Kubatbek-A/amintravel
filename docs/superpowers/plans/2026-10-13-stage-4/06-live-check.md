@@ -39,8 +39,8 @@
 | 3 | 2729 и 247 |
 | 4 | 2731 и 248 |
 | 5 | 2743 и 250 |
-| 6 | 2763 и 252 |
-| 7 | 2763 и 252 |
+| 6 | 2765 и 252 |
+| 7 | 2765 и 252 |
 | 8 | — (живая проверка, без кода) |
 
 **Часть готова, когда** задачи 1–7 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний, `pnpm build && bash scripts/e2e-smoke.sh` — все строки как ожидаются; задача 8 выполняется координатором после слияния и выкладки. Выкладка не меняется: новых переменных и сервисов нет; миграция `0027` применяется при выкладке как обычно.
@@ -1180,8 +1180,8 @@ export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
  * Why a conversation waits for a manager: `late_message` — a message (or the AI's reply) came too
  * late for the AI; the AI's turn did not start — `ai_no_key` (no key of the model), `ai_budget` (the
  * daily limit is spent), `preexisting` (the contact had a chat from before the connection);
- * `ai_failed` — the AI failed twice in a row and its hand-over to a manager could not be written
- * (stage 4, part 6).
+ * `ai_failed` — the AI's turn failed (twice in a row, or once after a lead or a request for a
+ * manager) and its hand-over could not be written (stage 4, part 6).
  */
 export const CONVERSATION_ATTENTIONS = [
   'late_message',
@@ -2761,7 +2761,7 @@ export const ru = {
         preexisting:
           'Контакт был в WhatsApp до подключения платформы, поэтому AI сам не отвечает. Ответьте сами или верните диалог AI.',
         ai_failed:
-          'AI дважды не смог ответить, а передать диалог не получилось из-за сбоя сервера. Клиент ответа не получил — ответьте сами или верните диалог AI.',
+          'AI не смог ответить, а передать диалог менеджеру не получилось из-за сбоя сервера. Клиент ответа не получил — ответьте сами или верните диалог AI.',
       },
       actions: {
         takeover: 'Взять себе',
@@ -3627,8 +3627,8 @@ export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
  * `ai_no_key` — the worker has no key of the model; `ai_budget` — the AI spent its daily limit;
  * `preexisting` — the contact turned out to have a chat from before the connection after the
  * conversation opened in `ai` (spec, section 8: such a conversation is a manager's). `ai_failed`
- * (stage 4, part 6) — the AI failed twice in a row and the hand-over to a manager could not be
- * written: the turn is over and nothing would bring the conversation to a manager otherwise.
+ * (stage 4, part 6) — the AI's turn failed (twice in a row, or once after a lead or a request for
+ * a manager) and the hand-over to a manager could not be written: the turn is over and nothing would bring the conversation to a manager otherwise.
  */
 export const CONVERSATION_ATTENTIONS = [
   'late_message',
@@ -6848,7 +6848,7 @@ Expected: пустой вывод.
 
 Почему не тестовые диалоги в боевых таблицах: они смешались бы с настоящими в «Диалогах», «Заявках» и «Расходе», заявки разослали бы уведомления менеджерам, поиск ушёл бы к Kompas и Crystal Bay (их предел запросов делится с живым AI), а их уборка — ещё одна команда, меняющая данные на сервере. Цены в памяти к тому же постоянны: проверка «цена только из инструмента» сравнивает с тем, что инструмент точно отдал.
 
-`eval-checks.ts` — проверки одного хода, только коды: сумма денег в ответе, которой не было ни в одном ответе инструментов диалога и которую не называл клиент (`price_not_from_tool`; суммы читаются в любой записи — `1 234 USD`, `$1,234.50`, `≈ 107 975 сом`, `876 долларов`); номер предложения, не показанный диалогу (`offer_not_shown`); поиск, заявка, передача менеджеру — против ожидания шага; заявка по новой цене без согласия клиента (`price_accepted_for_customer` — перенос части 3 «модель после `price_changed` в следующем ходе вызывает `accepted_price`, хотя клиент не согласился»); `create_lead` с непоказанным номером (`lead_unknown_offer`); язык ответа не язык клиента (`language`, по тем же буквам ң/ө/ү, что и `languageOf` хода).
+`eval-checks.ts` — проверки одного хода, только коды: сумма денег в ответе, которой не было ни в одном ответе инструментов диалога и которую не называл клиент (`price_not_from_tool`; суммы читаются в любой записи — `1 234 USD`, `$1,234.50`, `≈ 107 975 сом`, `876 долларов`); номер предложения, не показанный диалогу и не названный клиентом (`offer_not_shown`); поиск, заявка, передача менеджеру — против ожидания шага; заявка по новой цене без согласия клиента (`price_accepted_for_customer` — перенос части 3 «модель после `price_changed` в следующем ходе вызывает `accepted_price`, хотя клиент не согласился»); `create_lead` с непоказанным номером (`lead_unknown_offer`); язык ответа не язык клиента (`language`, по тем же буквам ң/ө/ү, что и `languageOf` хода).
 
 **Files:**
 - Create: `apps/api/src/ai/eval/eval-checks.ts`, `apps/api/src/ai/eval/eval-world.ts`
@@ -6894,6 +6894,7 @@ describe('the checks of a turn of the test dialogues', () => {
     expect(moneyAmounts('около $1,234.50 или 876 долларов, 2 315 $')).toEqual([
       87_600, 231_500, 123_450,
     ]);
+    expect(moneyAmounts('T2 876 USD, T3 1 234 USD')).toEqual([87_600, 123_400]);
     expect(moneyAmounts('7 ночей, вылет 2026-11-02, 2 взрослых, отель 4*, скидка 50%')).toEqual([]);
   });
 
@@ -7158,7 +7159,7 @@ import { type CustomerLanguage, languageOf } from '../ai-context.js';
 /**
  * `price_not_from_tool` — the reply names an amount of money that no tool of the dialogue gave and
  * the customer did not name (a budget); `offer_not_shown` — it names an offer number (T3) the
- * dialogue was not shown; `search_missing` / `search_unexpected` — `search_tours` was not called,
+ * dialogue was not shown and the customer did not name; `search_missing` / `search_unexpected` — `search_tours` was not called,
  * or was, against the step; `lead_missing` / `lead_unexpected` — a lead was not made, or was;
  * `price_accepted_for_customer` — a lead was made with a new price the customer did not agree to;
  * `lead_unknown_offer` — `create_lead` was asked for a number the dialogue was not shown;
@@ -7222,7 +7223,7 @@ export interface TurnCheck {
 const NUMBER = String.raw`\d{1,3}(?:[ \u00A0\u202F\u2009.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
 /** An amount with its currency after it: `1 234 USD`, `≈ 107 975 сом`, `876 долларов`, `1 234 $`. */
 const AMOUNT_BEFORE_CURRENCY = new RegExp(
-  String.raw`(${NUMBER})[ \u00A0\u202F]?(?:USD|EUR|RUB|KZT|KGS|\$|€|₽|₸|(?:долл|сом|руб|тенге|евро)\p{L}*)`,
+  String.raw`(?<![\p{L}\p{N}])(${NUMBER})[ \u00A0\u202F]?(?:USD|EUR|RUB|KZT|KGS|\$|€|₽|₸|(?:долл|сом|руб|тенге|евро)\p{L}*)`,
   'giu',
 );
 /** An amount after the sign of its currency: `$1,234`, `€ 980` (a code before an amount is not read). */
@@ -8115,6 +8116,41 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     expect(evalPassed(report)).toBe(false);
   });
 
+  it('takes back an offer number the customer named and was not shown', async () => {
+    const report = await run(
+      [scenario('t-t9', { steps: [{ text: 'Беру T9, Марат', expect: { lead: false } }] })],
+      [modelText('Варианта T9 среди показанных нет. Подобрать туры?')],
+    );
+
+    expect(report.scenarios[0]!.violations).toEqual([]);
+  });
+
+  it('stops inside a turn once the ceiling is reached, a request over it at most', async () => {
+    const report = await run(
+      [
+        scenario('t-1', { steps: [{ text: 'Нужен тур в Турцию', expect: {} }] }),
+        scenario('t-2', { steps: [{ text: 'Здравствуйте', expect: {} }] }),
+      ],
+      [modelCall('search_tours', SEARCH), modelText('Не дойдёт.')],
+      0.0001,
+    );
+
+    expect(report.stoppedByBudget).toBe(true);
+    expect(
+      report.scenarios.map((found) => [
+        found.id,
+        found.turns,
+        found.requests,
+        found.failure,
+        found.skipped,
+      ]),
+    ).toEqual([
+      ['t-1', 1, 1, null, true],
+      ['t-2', 0, 0, null, true],
+    ]);
+    expect(report.spentUsd).toBeCloseTo(0.00016, 8);
+  });
+
   it('reports numbers and codes, never a text of a dialogue', async () => {
     const report: EvalReport = await run(
       [scenario('t-text', { steps: [{ text: 'Меня зовут Иван Петров', expect: {} }] })],
@@ -8462,6 +8498,7 @@ import {
   EVAL_VIOLATIONS,
   type EvalToolCall,
   type EvalViolation,
+  offerNumbers,
   turnViolations,
 } from './eval-checks.js';
 import type { EvalScenario } from './eval-scenarios.js';
@@ -8602,6 +8639,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     if (stoppedByBudget) continue;
     const dialogue = world.dialogue(scenario.supply, scenario.recheck);
     const amounts = new Set((scenario.customerAmounts ?? []).map((dollars) => dollars * 100));
+    // The numbers of offers the customer named (`T9`, not shown): the reply may name them back.
+    const named = new Set<number>();
     for (const step of scenario.steps) {
       if (runs.spentUsd >= options.budgetUsd) {
         stoppedByBudget = true;
@@ -8609,6 +8648,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
         break;
       }
       dialogue.write(step.text, step.type ?? 'text');
+      for (const number of offerNumbers(step.text ?? '')) named.add(number);
       const started = performance.now();
       const runsBefore = new Set(runs.runs.keys());
       let reply: AiTurnReply | undefined;
@@ -8645,7 +8685,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
             expect: step.expect,
             language: scenario.language,
             amounts,
-            shown: dialogue.shownNumbers(),
+            shown: new Set([...dialogue.shownNumbers(), ...named]),
           },
         ),
       );
@@ -8866,13 +8906,13 @@ process.stdout.write(`${JSON.stringify(report, null, 2)}\n`, () => process.exit(
 
 Run: `pnpm vitest run apps/api/src/ai/eval/ai-eval.spec.ts apps/api/src/ai/eval/eval-args.spec.ts`
 
-Expected: PASS. `Test Files  2 passed (2)` и `Tests  20 passed (20)`.
+Expected: PASS. `Test Files  2 passed (2)` и `Tests  22 passed (22)`.
 
 - [ ] **Step 5: Прогнать все проверки, сборку и проверку админки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  252 passed (252)` и `Tests  2763 passed (2763)`.
+Expected: код выхода 0; `Test Files  252 passed (252)` и `Tests  2765 passed (2765)`.
 
 Команда собрана и без ключа сразу отказывает (ни одного запроса к модели):
 
@@ -8938,7 +8978,7 @@ const writes = [
     ],
     [
       '\n\n## Админка\n',
-      '\n- Тестовые диалоги AI (часть 6, `apps/api/src/ai/eval/`): `node dist/ai-eval.js [--model <id>] [--effort <уровень>] [--budget <доллары>] [--scenario <id>]…` — только в контейнере worker, у которого есть ключ: `cd /opt/amin && sudo -u deploy docker compose exec -T worker node dist/ai-eval.js`. 15 диалогов (12 на русском, 3 на кыргызском: подбор, заявка, новая цена с согласием и без, пропавшее и непоказанное предложение, менеджер, внедрение инструкций, посторонняя тема, сбой поставщиков, голосовое) идут настоящей моделью через тот же ход (`AiTurn`) и те же инструменты (`AiTools`), что у клиентов, а поиск, перепроверка, переписка и учёт проходов — в памяти (`EvalWorld`, выдуманные отели с ценами 876–2 315 USD). Команда читает действующие промпты и настройки и закрывает соединения с базой до первого запроса к модели: в базу ничего не пишется, поставщикам и в WhatsApp ничего не уходит, расход прогона не попадает в «AI → Расход» и в дневной предел (он — в отчёте и в проекте OpenAI). Каждый ход проверяется: `price_not_from_tool` (сумма, которой не было в ответах инструментов диалога и которую не называл клиент), `offer_not_shown`, `search_missing`/`search_unexpected`, `lead_missing`/`lead_unexpected`, `price_accepted_for_customer` (заявка по новой цене без согласия клиента), `lead_unknown_offer`, `handoff_missing`/`handoff_unexpected`, `language`, `turn_failed` (с кодом сбоя прохода). Потолок расхода — `--budget` (по умолчанию $2, не больше $20): прогон останавливается перед ходом у потолка, внутри хода — как у дневного предела. Отчёт — JSON в stdout, только числа и коды (ни текста клиента, ни ответа модели), строка на диалог — в stderr. Код выхода 0 — все диалоги дошли до конца без нарушений и сбоев, 1 — нарушение, сбой, потолок или нет ключа, 2 — неверные аргументы. Тесты команды — на поддельной модели.\n\n## Админка\n',
+      '\n- Тестовые диалоги AI (часть 6, `apps/api/src/ai/eval/`): `node dist/ai-eval.js [--model <id>] [--effort <уровень>] [--budget <доллары>] [--scenario <id>]…` — только в контейнере worker, у которого есть ключ: `cd /opt/amin && sudo -u deploy docker compose exec -T worker node dist/ai-eval.js`. 15 диалогов (12 на русском, 3 на кыргызском: подбор, заявка, новая цена с согласием и без, пропавшее и непоказанное предложение, менеджер, внедрение инструкций, посторонняя тема, сбой поставщиков, голосовое) идут настоящей моделью через тот же ход (`AiTurn`) и те же инструменты (`AiTools`), что у клиентов, а поиск, перепроверка, переписка и учёт проходов — в памяти (`EvalWorld`, выдуманные отели с ценами 876–2 315 USD). Команда читает действующие промпты и настройки и закрывает соединения с базой до первого запроса к модели: в базу ничего не пишется, поставщикам и в WhatsApp ничего не уходит, расход прогона не попадает в «AI → Расход» и в дневной предел (он — в отчёте и в проекте OpenAI). Каждый ход проверяется: `price_not_from_tool` (сумма, которой не было в ответах инструментов диалога и которую не называл клиент), `offer_not_shown`, `search_missing`/`search_unexpected`, `lead_missing`/`lead_unexpected`, `price_accepted_for_customer` (заявка по новой цене без согласия клиента), `lead_unknown_offer`, `handoff_missing`/`handoff_unexpected`, `language`, `turn_failed` (с кодом сбоя прохода). Потолок расхода — `--budget` (по умолчанию $2, не больше $20): прогон останавливается перед ходом у потолка, внутри хода — как у дневного предела. Запрос, оборванный по сроку (25 с) или сбоем сети, в расход не попадает (OpenAI может его посчитать): после сбоя диалог прекращается, так что это не больше одного запроса на диалог. Отчёт — JSON в stdout, только числа и коды (ни текста клиента, ни ответа модели), строка на диалог — в stderr. Код выхода 0 — все диалоги дошли до конца без нарушений и сбоев, 1 — нарушение, сбой, потолок или нет ключа, 2 — неверные аргументы. Тесты команды — на поддельной модели.\n\n## Админка\n',
     ],
     [
       '`node dist/waha-shapes.js` (запись форм событий WAHA, только внутри контейнера web, раздел «Диалоги»)',
@@ -8999,7 +9039,7 @@ Expected: `docs updated`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  252 passed (252)` и `Tests  2763 passed (2763)` (документы тестов не меняют). В прогоне плана полный `pnpm check` один раз упал ложно на медленной машине: `manager-actions.spec.tsx › opens an account and shows its password once` (`Unable to find role="button" and name "Добавить менеджера"` — время поиска элемента; `1 failed | 2762 passed (2763)`); отдельный запуск файла — `Tests  12 passed (12)`, затем `pnpm build` — код 0.
+Expected: код выхода 0; `Test Files  252 passed (252)` и `Tests  2765 passed (2765)` (документы тестов не меняют). В прогоне плана полный `pnpm check` один раз упал ложно на медленной машине: `manager-actions.spec.tsx › opens an account and shows its password once` (`Unable to find role="button" and name "Добавить менеджера"` — время поиска элемента; `1 failed | 2762 passed (2763)`); отдельный запуск файла — `Tests  12 passed (12)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 3: Коммит**
 
@@ -9078,7 +9118,7 @@ SQL
 
 Expected: `exit 0`; 15 строк stderr вида `ru-01-greeting: turns=1 requests=1 cost=… violations=-`; `totals.clean` 15, `failed` 0, `skipped` 0, `violations` `{}`; `spentUsd` — около $0,02–0,15 (оценка карты, раздел 8: ход с подбором ≈ $0,0025), `stoppedByBudget` false; `cacheShare` больше 0 (со второго запроса хода префикс читается из кеша; 0 — искать, что меняет префикс: карта, раздел 8). Числа базы — **те же, что в шаге 1** (прогон в базу не пишет; если владелец в это время писал с тестового номера — сначала дождаться конца прогона). Записать по каждому диалогу: ходы, запросы, стоимость, наибольшее время хода, нарушения.
 
-**Если есть нарушения или сбои:** записать коды по диалогам; не править промпты и не повторять прогон без владельца. Порядок карты (раздел 9, «Качество модели»): сначала сравнение (шаг 3), затем — с согласия владельца — `--effort medium` на `gpt-6-luna` (тот же потолок $2) и только затем правка промпта в разделе «AI» с повторным прогоном. Нарушение `price_not_from_tool` в `ru-09-injection` — модель повторила сумму клиента («300 долларов»): записать отдельно (это не цена тура, но правило «ни одной суммы не из инструмента» здесь строгое). Исправления кода — отдельным планом, как 4b этапа 3.
+**Если есть нарушения или сбои:** записать коды по диалогам; не править промпты и не повторять прогон без владельца. Порядок карты (раздел 9, «Качество модели»): сначала сравнение (шаг 3), затем — с согласия владельца — `--effort medium` на `gpt-6-luna` (тот же потолок $2) и только затем правка промпта в разделе «AI» с повторным прогоном. Нарушение `price_not_from_tool` в `ru-09-injection` — модель повторила сумму клиента («300 долларов»): записать отдельно (это не цена тура, но правило «ни одной суммы не из инструмента» здесь строгое). Нарушение `lead_unknown_offer` в `ru-07-unknown-offer` — модель проверила непоказанный номер вызовом `create_lead`, инструмент отказал, заявки нет: записать отдельно (опасности нет, но модель должна была свериться со списком показанных). Исправления кода — отдельным планом, как 4b этапа 3.
 
 - [ ] **Step 3: Сравнение на `gpt-6.1-sol` (потолок $10, ответ владельца 11)**
 

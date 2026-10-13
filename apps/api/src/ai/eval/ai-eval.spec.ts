@@ -239,6 +239,41 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     expect(evalPassed(report)).toBe(false);
   });
 
+  it('takes back an offer number the customer named and was not shown', async () => {
+    const report = await run(
+      [scenario('t-t9', { steps: [{ text: 'Беру T9, Марат', expect: { lead: false } }] })],
+      [modelText('Варианта T9 среди показанных нет. Подобрать туры?')],
+    );
+
+    expect(report.scenarios[0]!.violations).toEqual([]);
+  });
+
+  it('stops inside a turn once the ceiling is reached, a request over it at most', async () => {
+    const report = await run(
+      [
+        scenario('t-1', { steps: [{ text: 'Нужен тур в Турцию', expect: {} }] }),
+        scenario('t-2', { steps: [{ text: 'Здравствуйте', expect: {} }] }),
+      ],
+      [modelCall('search_tours', SEARCH), modelText('Не дойдёт.')],
+      0.0001,
+    );
+
+    expect(report.stoppedByBudget).toBe(true);
+    expect(
+      report.scenarios.map((found) => [
+        found.id,
+        found.turns,
+        found.requests,
+        found.failure,
+        found.skipped,
+      ]),
+    ).toEqual([
+      ['t-1', 1, 1, null, true],
+      ['t-2', 0, 0, null, true],
+    ]);
+    expect(report.spentUsd).toBeCloseTo(0.00016, 8);
+  });
+
   it('reports numbers and codes, never a text of a dialogue', async () => {
     const report: EvalReport = await run(
       [scenario('t-text', { steps: [{ text: 'Меня зовут Иван Петров', expect: {} }] })],

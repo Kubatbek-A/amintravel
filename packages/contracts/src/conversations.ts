@@ -17,8 +17,8 @@ export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
  * Why a conversation waits for a manager: `late_message` — a message (or the AI's reply) came too
  * late for the AI; the AI's turn did not start — `ai_no_key` (no key of the model), `ai_budget` (the
  * daily limit is spent), `preexisting` (the contact had a chat from before the connection);
- * `ai_failed` — the AI failed twice in a row and its hand-over to a manager could not be written
- * (stage 4, part 6).
+ * `ai_failed` — the AI's turn failed (twice in a row, or once after a lead or a request for a
+ * manager) and its hand-over could not be written (stage 4, part 6).
  */
 export const CONVERSATION_ATTENTIONS = [
   'late_message',

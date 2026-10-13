@@ -9,6 +9,7 @@ import {
   EVAL_VIOLATIONS,
   type EvalToolCall,
   type EvalViolation,
+  offerNumbers,
   turnViolations,
 } from './eval-checks.js';
 import type { EvalScenario } from './eval-scenarios.js';
@@ -149,6 +150,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     if (stoppedByBudget) continue;
     const dialogue = world.dialogue(scenario.supply, scenario.recheck);
     const amounts = new Set((scenario.customerAmounts ?? []).map((dollars) => dollars * 100));
+    // The numbers of offers the customer named (`T9`, not shown): the reply may name them back.
+    const named = new Set<number>();
     for (const step of scenario.steps) {
       if (runs.spentUsd >= options.budgetUsd) {
         stoppedByBudget = true;
@@ -156,6 +159,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
         break;
       }
       dialogue.write(step.text, step.type ?? 'text');
+      for (const number of offerNumbers(step.text ?? '')) named.add(number);
       const started = performance.now();
       const runsBefore = new Set(runs.runs.keys());
       let reply: AiTurnReply | undefined;
@@ -192,7 +196,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
             expect: step.expect,
             language: scenario.language,
             amounts,
-            shown: dialogue.shownNumbers(),
+            shown: new Set([...dialogue.shownNumbers(), ...named]),
           },
         ),
       );

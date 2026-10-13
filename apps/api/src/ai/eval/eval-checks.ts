@@ -9,7 +9,7 @@ import { type CustomerLanguage, languageOf } from '../ai-context.js';
 /**
  * `price_not_from_tool` — the reply names an amount of money that no tool of the dialogue gave and
  * the customer did not name (a budget); `offer_not_shown` — it names an offer number (T3) the
- * dialogue was not shown; `search_missing` / `search_unexpected` — `search_tours` was not called,
+ * dialogue was not shown and the customer did not name; `search_missing` / `search_unexpected` — `search_tours` was not called,
  * or was, against the step; `lead_missing` / `lead_unexpected` — a lead was not made, or was;
  * `price_accepted_for_customer` — a lead was made with a new price the customer did not agree to;
  * `lead_unknown_offer` — `create_lead` was asked for a number the dialogue was not shown;
@@ -73,7 +73,7 @@ export interface TurnCheck {
 const NUMBER = String.raw`\d{1,3}(?:[ \u00A0\u202F\u2009.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
 /** An amount with its currency after it: `1 234 USD`, `≈ 107 975 сом`, `876 долларов`, `1 234 $`. */
 const AMOUNT_BEFORE_CURRENCY = new RegExp(
-  String.raw`(${NUMBER})[ \u00A0\u202F]?(?:USD|EUR|RUB|KZT|KGS|\$|€|₽|₸|(?:долл|сом|руб|тенге|евро)\p{L}*)`,
+  String.raw`(?<![\p{L}\p{N}])(${NUMBER})[ \u00A0\u202F]?(?:USD|EUR|RUB|KZT|KGS|\$|€|₽|₸|(?:долл|сом|руб|тенге|евро)\p{L}*)`,
   'giu',
 );
 /** An amount after the sign of its currency: `$1,234`, `€ 980` (a code before an amount is not read). */
