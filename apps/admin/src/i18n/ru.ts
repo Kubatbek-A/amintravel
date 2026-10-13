@@ -1,6 +1,10 @@
+import { ai } from './ru-ai.js';
+import { leads } from './ru-leads.js';
+
 /**
  * Every text of the interface. A second language is a second file with the same keys
- * (`satisfies Messages` keeps them in step).
+ * (`satisfies Messages` keeps them in step). The sections of stage 4 keep theirs in files of
+ * their own (`ru-leads.ts`, `ru-ai.ts`), joined here.
  */
 export const ru = {
   app: {
@@ -42,6 +46,8 @@ export const ru = {
   layout: {
     home: 'Главная',
     conversations: 'Диалоги',
+    leads: 'Заявки',
+    ai: 'AI',
     search: 'Поиск туров',
     changePassword: 'Сменить пароль',
     managers: 'Менеджеры',
@@ -51,6 +57,11 @@ export const ru = {
     logout: 'Выйти',
     logoutFailed: 'Не удалось выйти: сеанс ещё открыт. Повторите попытку.',
     menu: 'Меню',
+    // The chime of a new lead and of a conversation handed over (stage 4, part 5).
+    soundOn: 'Звук: вкл.',
+    soundOff: 'Звук: выкл.',
+    soundHint:
+      'Звук о новой заявке и о передаче диалога менеджеру. Настройка хранится в этом браузере.',
   },
   roles: {
     manager: 'Менеджер',
@@ -64,11 +75,27 @@ export const ru = {
     menu: 'Ошибки',
     title: 'Ошибки',
     intro:
-      'Сбои запросов к поставщикам за последние 30 дней, задачи, которые не выполнились, и сообщения клиентам, которые не ушли. Сбои инструментов AI появятся здесь вместе с ними.',
+      'Сбои запросов к поставщикам за последние 30 дней, задачи, которые не выполнились, сообщения клиентам, которые не ушли, и сбои AI.',
     tabs: {
       suppliers: 'Поставщики',
       jobs: 'Задачи',
       deliveries: 'Доставка',
+      ai: 'AI',
+    },
+    // The failures of the AI (stage 4, part 5).
+    ai: {
+      intro:
+        'Ходы AI, которые не удались (модель не ответила, ответ оборвался, сбой нашего кода), и вызовы инструментов с ошибкой — за последние 30 дней. Код говорит, что случилось; что увидел клиент — в диалоге. После двух сбоев подряд диалог переходит к менеджеру сам.',
+      empty: 'Сбоев AI нет.',
+      table: 'Сбои AI',
+      when: 'Когда',
+      what: 'Что не удалось',
+      code: 'Код',
+      conversation: 'Диалог',
+      run: 'Ход AI, модель {{model}}',
+      tool: 'Инструмент {{tool}}',
+      openConversation: 'Открыть диалог',
+      more: 'Показать ещё',
     },
     // The failures of message delivery (stage 3, part 6).
     deliveries: {
@@ -334,11 +361,11 @@ export const ru = {
         },
         workHours: {
           label: 'Часы работы менеджеров',
-          hint: 'Дни и часы по времени Бишкека. По ним AI говорит клиенту после заявки, когда ответит менеджер.',
+          hint: 'Дни и часы по времени Бишкека. По ним AI выбирает, какой срок ответа назвать клиенту после заявки. Тексты срока не меняются вместе с часами: поменяв часы, проверьте «Срок ответа после заявки».',
         },
         replyPromise: {
           label: 'Срок ответа после заявки',
-          hint: 'Что AI говорит клиенту о сроке ответа менеджера после заявки: в часы работы и в нерабочее время.',
+          hint: 'Что AI говорит клиенту о сроке ответа менеджера после заявки: в часы работы и в нерабочее время. Время в тексте («после 9:00») пишется вручную — держите его в согласии с часами работы.',
         },
       },
       whatsapp: {
@@ -410,10 +437,18 @@ export const ru = {
     noNumbers: 'нет — ни один чат не обрабатывается',
     switchOn: 'включено',
     switchOff: 'выключено',
+    // The levels of reasoning of a model (AI_EFFORTS, @amin/contracts).
+    efforts: {
+      none: 'без рассуждения',
+      low: 'низкий',
+      medium: 'средний',
+      high: 'высокий',
+      xhigh: 'очень высокий',
+      max: 'наибольший',
+    },
     reset: 'Сбросить',
     edit: {
       open: 'Изменить',
-      later: 'Поле для изменения появится позже',
       submit: 'Сохранить',
       cancel: 'Отмена',
       integerRange: 'Целое число от {{min}} до {{max}}',
@@ -427,6 +462,18 @@ export const ru = {
       phonesInvalid:
         'Строка {{line}}: «{{text}}» — не номер в международном формате (+996 555 123 456)',
       phonesTooMany: 'Не больше {{max}} номеров',
+      daysLabel: 'Рабочие дни',
+      daysInvalid: 'Выберите хотя бы один день',
+      fromLabel: 'С',
+      toLabel: 'До',
+      timeHint: 'ЧЧ:ММ по времени Бишкека',
+      timeInvalid: 'Время в формате ЧЧ:ММ, конец — позже начала',
+      textHint: 'До {{max}} символов',
+      textInvalid: 'От 1 до {{max}} символов',
+      replyPromise: {
+        workHours: 'В рабочее время',
+        offHours: 'В нерабочее время',
+      },
     },
     history: {
       title: 'Журнал изменений',
@@ -687,6 +734,16 @@ export const ru = {
     since: 'С {{date}}',
     held: 'Исходящих ждут канала: {{count}}. Они уйдут, когда WhatsApp снова примет их.',
     openChannels: 'Открыть «Каналы»',
+    // When the AI stopped answering on its own: administrators only (stage 4, part 5).
+    ai: {
+      noKeyTitle: 'AI не отвечает: на сервере нет ключа модели',
+      noKey:
+        'Диалогов ждут менеджера из-за этого: {{count}}. Ключ OPENAI_API_KEY задаётся на сервере; до тех пор отвечайте клиентам сами.',
+      budgetTitle: 'AI не отвечает: дневной предел расхода исчерпан',
+      budget:
+        'Потрачено {{spent}} из {{budget}}. Диалогов ждут менеджера: {{count}}. AI снова ответит после полуночи по Бишкеку; предел меняется в «Настройки» → «AI».',
+      open: 'Открыть раздел «AI»',
+    },
   },
   // The «Диалоги» section (stage 3, part 6).
   conversations: {
@@ -826,8 +883,17 @@ export const ru = {
       empty: 'Сообщений пока нет.',
       log: 'Переписка',
       toLatest: 'К последним сообщениям',
-      attention:
-        'Сообщение клиента пришло с опозданием (его нашла сверка после сбоя), и AI на него не отвечает. Ответьте сами или верните диалог AI.',
+      // Why the conversation waits for a manager (CONVERSATION_ATTENTIONS, @amin/contracts).
+      attentionText: {
+        late_message:
+          'Сообщение клиента пришло с опозданием (его нашла сверка после сбоя), и AI на него не отвечает. Ответьте сами или верните диалог AI.',
+        ai_no_key:
+          'AI не ответил: на сервере не задан ключ модели. Ответьте сами; администратор видит оповещение.',
+        ai_budget:
+          'AI не ответил: дневной предел расхода исчерпан. Ответьте сами — AI снова ответит после полуночи по Бишкеку.',
+        preexisting:
+          'Контакт был в WhatsApp до подключения платформы, поэтому AI сам не отвечает. Ответьте сами или верните диалог AI.',
+      },
       actions: {
         takeover: 'Взять себе',
         'return-to-ai': 'Вернуть AI',
@@ -849,6 +915,46 @@ export const ru = {
       replyingTo: 'Ответ на сообщение ({{author}}): {{text}}',
       cancelReply: 'Не отвечать на это сообщение',
     },
+    // The trace of the AI's turn behind its reply (stage 4, part 5).
+    trace: {
+      open: 'Ход AI',
+      label: 'Ход AI',
+      none: 'У этого сообщения нет записи хода AI: его отправил не ход (например, служебное сообщение о передаче менеджеру).',
+      run: 'Проход {{number}} из {{count}}',
+      // By the status of a pass (AI_RUN_STATUSES, @amin/contracts).
+      statuses: {
+        running: 'идёт',
+        replied: 'ответ поставлен',
+        superseded: 'клиент написал ещё — ход начат заново',
+        failed: 'сбой',
+        interrupted: 'прерван',
+      },
+      thisReply: 'этот ответ',
+      model: 'Модель: {{model}}, рассуждение: {{effort}}',
+      usage:
+        'Запросов к модели: {{steps}}. Токены: вход {{input}} (из кеша {{cacheRead}}, в кеш {{cacheWrite}}), выход {{output}} (рассуждение {{reasoning}})',
+      time: 'Время: {{seconds}} с, стоимость: ${{cost}}',
+      costOnly: 'Стоимость: ${{cost}}',
+      prompts: 'Версии промптов: {{versions}}',
+      error: 'Код сбоя: {{code}}',
+      removed: 'Шаги инструментов удалены: они хранятся 90 дней.',
+      noCalls: 'Инструменты не вызывались.',
+      call: 'Шаг {{step}}: {{name}}, {{seconds}} с',
+      callOk: 'ответил',
+      callError: 'ошибка: {{code}}',
+      input: 'Что получил инструмент',
+      output: 'Что инструмент ответил модели',
+      noOutput: 'Ответа нет: инструмент не дошёл до него.',
+      // The tools of the AI by their names in the code.
+      tools: {
+        get_search_options: 'Справочник направлений',
+        search_tours: 'Поиск туров',
+        get_offer_details: 'Подробности предложения',
+        create_lead: 'Заявка',
+        handoff_to_human: 'Передача менеджеру',
+        search_knowledge_base: 'База знаний',
+      },
+    },
     errors: {
       notListed: 'Номера клиента нет в списке разрешённых: ответ не отправлен.',
       channelNotConfigured: 'WhatsApp не настроен на сервере: ответ не отправлен.',
@@ -866,6 +972,20 @@ export const ru = {
     newMessage: {
       title: 'Новое сообщение клиента',
       body: 'Откройте раздел «Диалоги».',
+    },
+    // With a chime (stage 4, part 5).
+    lead: {
+      title: 'Новая заявка',
+      body: 'Откройте раздел «Заявки».',
+    },
+    handoff: {
+      title: 'Диалог передан менеджеру',
+      // By why the AI handed it over (HANDOFF_REASONS, @amin/contracts).
+      bodies: {
+        lead: 'Создана заявка — ответьте клиенту.',
+        asked: 'AI передал диалог — ответьте клиенту.',
+        ai_failed: 'AI не смог ответить — ответьте клиенту.',
+      },
     },
     alertBody: 'Откройте админку, чтобы узнать, что делать.',
   },
@@ -945,6 +1065,8 @@ export const ru = {
     forbiddenHint: 'Этот раздел доступен только администратору.',
     toHome: 'На главную',
   },
+  leads,
+  ai,
 } as const;
 
 type Widen<T> = { [K in keyof T]: T[K] extends string ? string : Widen<T[K]> };

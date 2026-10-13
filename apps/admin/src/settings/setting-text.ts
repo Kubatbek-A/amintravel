@@ -1,4 +1,6 @@
 import {
+  AI_EFFORTS,
+  aiModel,
   formatPhoneNumber,
   isSettingKey,
   KGS_RATE_FRACTION_DIGITS,
@@ -36,16 +38,28 @@ export function settingHint(key: SettingKey, t: TFunction): string {
 }
 
 /**
- * The kinds of settings the section changes itself. The others (on or off, a choice, the hours of
- * work, texts — stage 4) get their fields in stage 4, part 5; until then the section shows them.
+ * The name of an option of a choice, for its list in the dialog: a model by its name and id, a
+ * level of reasoning in words, anything else as it is.
  */
-export function isEditable(input: SettingInput): boolean {
-  return input.kind === 'integer' || input.kind === 'rates' || input.kind === 'phones';
+export function choiceLabel(key: SettingKey, option: string, t: TFunction): string {
+  if (key === 'ai.model') {
+    const model = aiModel(option);
+    return model === undefined ? option : `${model.name} (${option})`;
+  }
+  const effort = AI_EFFORTS.find((candidate) => candidate === option);
+  if (key === 'ai.effort' && effort !== undefined) return t(`settings.efforts.${effort}`);
+  return option;
 }
 
-// The short names of the days of the week: 2024-01-01 was a Monday, ISO day 1.
+// The names of the days of the week: 2024-01-01 was a Monday, ISO day 1.
 const weekdayFormat = new Intl.DateTimeFormat('ru-RU', { weekday: 'short', timeZone: 'UTC' });
 const weekdayName = (day: number): string => weekdayFormat.format(Date.UTC(2024, 0, day));
+const weekdayLongFormat = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', timeZone: 'UTC' });
+
+/** `1` → `понедельник`: the label of a day in the field of the hours of work. */
+export function weekdayLabel(day: number): string {
+  return weekdayLongFormat.format(Date.UTC(2024, 0, day));
+}
 
 /** `[1, 2, 3, 4, 5, 6]` → `пн–сб`, `[1, 3, 5]` → `пн, ср, пт`: three days in a row and more go as a range. */
 export function formatWeekdays(days: readonly number[]): string {
