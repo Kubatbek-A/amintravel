@@ -126,7 +126,11 @@ describe('the context of a turn', () => {
                 direction: message.author === 'customer' ? ('in' as const) : ('out' as const),
                 type: 'text' as const,
                 text: `сообщение ${index + 1}`,
-                status: message.author === 'customer' ? ('received' as const) : ('sent' as const),
+                // A note of the system is never sent (migration 0024).
+                status:
+                  message.author === 'customer' || message.author === 'system'
+                    ? ('received' as const)
+                    : ('sent' as const),
                 externalId: `test-ai-context-${randomUUID()}`,
                 occurredAt: new Date(start + index * 1_000),
                 ...message,

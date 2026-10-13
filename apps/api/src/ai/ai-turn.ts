@@ -6,10 +6,11 @@ import type {
   ResponseInputItem,
   ResponseOutputMessage,
 } from 'openai/resources/responses/responses';
+import type { AiHandoff } from '../conversations/system-notes.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { type AiContext, AiContextBuilder, type CustomerLanguage } from './ai-context.js';
 import { AiRunLog } from './ai-run-log.js';
-import { AiTools, type ToolCallResult } from './ai-tools.js';
+import { AiTools, type ToolCallResult, type ToolContext } from './ai-tools.js';
 import {
   MODEL_CLIENT,
   type ModelClient,
@@ -48,6 +49,12 @@ export interface AiTurnReply {
   language: CustomerLanguage | null;
   /** Requests to the model it took. */
   steps: number;
+  /**
+   * The conversation goes to a manager with this reply (part 3): a lead was made, or the model
+   * called `handoff_to_human`; null when the AI goes on. The job queues the reply with it
+   * (OutgoingMessages: the last reply, the mode and the note in one transaction).
+   */
+  handoff: AiHandoff | null;
 }
 
 /**
@@ -58,6 +65,11 @@ export interface AiTurnReply {
  */
 export class AiTurnError extends Error {
   override readonly name = 'AiTurnError';
+  /**
+   * What a tool of the pass asked before it failed (a lead was made: it stays, and the job hands
+   * the conversation over without the AI's reply); null when no tool asked (stage 4, part 3).
+   */
+  handoff: AiHandoff | null = null;
 
   constructor(
     readonly code: string,
@@ -137,7 +149,12 @@ export class AiTurn {
       effort,
       promptVersions: context.promptVersions,
     });
+    // What the tools asked: a lead outweighs a request for a manager (its note says more).
+    let handoff: AiHandoff | null = null;
+    // One per pass: the new prices told in it (create_lead).
+    const toolContext: ToolContext = { conversationId, pricesTold: new Set<string>() };
     const fail = async (error: AiTurnError): Promise<never> => {
+      error.handoff = handoff;
       await this.runs.fail(
         runId,
         error.status,
@@ -145,7 +162,13 @@ export class AiTurn {
         performance.now() - started,
       );
       this.logger.warn(
-        { runId, conversationId, code: error.code, status: error.status },
+        {
+          runId,
+          conversationId,
+          code: error.code,
+          status: error.status,
+          handoff: handoff?.reason ?? null,
+        },
         'AI pass gave no reply',
       );
       throw error;
@@ -189,7 +212,13 @@ export class AiTurn {
           const durationMs = performance.now() - started;
           await this.runs.replied(runId, durationMs);
           this.logger.info(
-            { runId, conversationId, steps: step, durationMs: Math.round(durationMs) },
+            {
+              runId,
+              conversationId,
+              steps: step,
+              durationMs: Math.round(durationMs),
+              handoff: handoff?.reason ?? null,
+            },
             'AI pass replied',
           );
           return {
@@ -198,6 +227,7 @@ export class AiTurn {
             triggerMessageId: context.triggerMessageId,
             language: context.language,
             steps: step,
+            handoff,
           };
         }
         if (last) return await fail(new AiTurnError('step_limit', 'failed', runId));
@@ -208,7 +238,7 @@ export class AiTurn {
           const callStarted = performance.now();
           let result: ToolCallResult;
           try {
-            result = await this.tools.call(call.name, call.arguments, { conversationId });
+            result = await this.tools.call(call.name, call.arguments, toolContext);
           } catch (error) {
             await this.runs.addToolCall({
               aiRunId: runId,
@@ -234,6 +264,7 @@ export class AiTurn {
             ...(result.error === undefined ? {} : { error: result.error }),
             durationMs: performance.now() - callStarted,
           });
+          if (result.handoff !== undefined && handoff?.reason !== 'lead') handoff = result.handoff;
           input.push({
             type: 'function_call_output',
             call_id: call.call_id,
@@ -254,7 +285,9 @@ export class AiTurn {
         { runId, conversationId, code: 'internal', err: error },
         'AI pass failed on our side',
       );
-      throw new AiTurnError('internal', 'failed', runId);
+      const internal = new AiTurnError('internal', 'failed', runId);
+      internal.handoff = handoff;
+      throw internal;
     }
   }
 

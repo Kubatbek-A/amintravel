@@ -1,12 +1,25 @@
+import { type SettingValue, settingDefinition } from '@amin/contracts';
 import type { TestingModule } from '@nestjs/testing';
 import { eq, inArray } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { AiLeads } from '../src/ai/ai-leads.js';
 import { AiTools, type ToolCallResult } from '../src/ai/ai-tools.js';
+import { AiModule } from '../src/ai/ai.module.js';
 import { ConversationOffers } from '../src/ai/conversation-offers.js';
+import { PromptsStore } from '../src/ai/prompts-store.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
-import { conversations, customers, offers, searches, suppliers } from '../src/db/schema.js';
+import {
+  conversations,
+  customerIdentities,
+  customers,
+  leads,
+  offers,
+  searches,
+  suppliers,
+} from '../src/db/schema.js';
+import { OfferRecheck } from '../src/search/offer-recheck.service.js';
 import { SearchCoreModule } from '../src/search/search-core.module.js';
 import { SearchOptionsService } from '../src/search/search-options.js';
 import { SearchService } from '../src/search/search.service.js';
@@ -30,6 +43,10 @@ const HOTELS: ScriptedPrice[] = [
   { hotelKey: '1001', hotel: 'Kompas Five', price: 900, star: '*****' },
   { hotelKey: '1002', hotel: 'Kompas Four', price: 700, star: '****' },
 ];
+const PROMISE = settingDefinition('business.replyPromise')
+  .default as SettingValue<'business.replyPromise'>;
+/** A number of this file: tests of other files never use it. */
+const numberOf = () => `9969${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
 
 /** Every object of a JSON Schema, nested ones too. */
 function objectsOf(node: unknown): Record<string, unknown>[] {
@@ -53,22 +70,49 @@ describe('the tools of the AI', () => {
   const customerIds: string[] = [];
 
   /** The tools reading `settings`: no cache, a som rate for dollars, unless the test says otherwise. */
-  const toolsWith = (settings: TestSettings = {}) =>
-    new AiTools(
+  const toolsWith = (settings: TestSettings = {}) => {
+    const pool = moduleRef.get<pg.Pool>(DATABASE_POOL);
+    const shown = new ConversationOffers(db, pool);
+    return new AiTools(
       moduleRef.get(SearchService),
       moduleRef.get(SearchOptionsService),
-      new ConversationOffers(db, moduleRef.get<pg.Pool>(DATABASE_POOL)),
+      shown,
       settingsStub({ 'search.offersForAi': 8, ...settings }),
+      new AiLeads(db, pool, shown, moduleRef.get(OfferRecheck), { info: () => undefined }),
+      moduleRef.get(PromptsStore),
     );
-  const newConversation = async (): Promise<string> => {
-    const [customer] = await db.insert(customers).values({}).returning();
+  };
+  /** A conversation of the AI; its customer writes from `phone` when one is given. */
+  const newConversation = async (phone?: string): Promise<string> => {
+    const [customer] = await db
+      .insert(customers)
+      .values({ phone: phone ?? null })
+      .returning();
     customerIds.push(customer!.id);
+    if (phone !== undefined) {
+      await db.insert(customerIdentities).values({
+        customerId: customer!.id,
+        channel: 'whatsapp',
+        kind: 'phone',
+        externalId: phone,
+      });
+    }
     const [conversation] = await db
       .insert(conversations)
       .values({ customerId: customer!.id, channel: 'whatsapp', mode: 'ai' })
       .returning();
     return conversation!.id;
   };
+  const createLead = (conversationId: string, acceptedPrice: string | null = null) =>
+    toolsWith().call(
+      'create_lead',
+      JSON.stringify({
+        offer: 'T1',
+        customer_name: 'Айгуль Асанова',
+        accepted_price: acceptedPrice,
+      }),
+      { conversationId },
+    );
   const SEARCH = {
     departure: null,
     country: 'Турция',
@@ -96,7 +140,7 @@ describe('the tools of the AI', () => {
   beforeAll(async () => {
     kompas = await FakeSamoServer.start(KOMPAS_TOKEN);
     moduleRef = await createWorkerTestModule({
-      imports: [SearchCoreModule],
+      imports: [SearchCoreModule, AiModule],
       env: { SUPPLIER_1_BASE_URL: kompas.baseUrl, SUPPLIER_1_API_TOKEN: KOMPAS_TOKEN },
       settings: { 'search.cacheMinutes': 0, 'business.kgsRates': { USD: 87.5 } },
     });
@@ -122,6 +166,8 @@ describe('the tools of the AI', () => {
       .select({ id: conversations.id })
       .from(conversations)
       .where(inArray(conversations.customerId, customerIds));
+    // Leads hold their offers (RESTRICT): they go first.
+    await db.delete(leads).where(inArray(leads.customerId, customerIds));
     await db.delete(searches).where(inArray(searches.conversationId, ofTest));
     await db.delete(conversations).where(inArray(conversations.customerId, customerIds));
     await db.delete(customers).where(inArray(customers.id, customerIds));
@@ -134,7 +180,7 @@ describe('the tools of the AI', () => {
     await kompas.close();
   });
 
-  it('declares four strict functions in a fixed order, every object closed and fully required', () => {
+  it('declares six strict functions in a fixed order, every object closed and fully required', () => {
     const tools = toolsWith();
 
     expect(tools.definitions.map((one) => one.name)).toEqual([
@@ -142,6 +188,8 @@ describe('the tools of the AI', () => {
       'search_tours',
       'get_offer_details',
       'search_knowledge_base',
+      'create_lead',
+      'handoff_to_human',
     ]);
     for (const definition of tools.definitions) {
       expect(definition).toMatchObject({ type: 'function', strict: true });
@@ -372,5 +420,163 @@ describe('the tools of the AI', () => {
     });
     expect(wrong).toMatchObject({ error: 'bad_request: offer', output: { field: 'offer' } });
     for (const result of [notJson, unknown, wrong]) expect(result.error).not.toContain('Айгуль');
+  });
+
+  it('makes a lead of an offer the search showed, once Kompas confirms the price, and tells the model no phone and no id', async () => {
+    const phone = numberOf();
+    const conversationId = await newConversation(phone);
+    await searchTours(conversationId);
+    const asked = kompas.requests.length;
+
+    const result = await createLead(conversationId);
+
+    const [lead] = await db.select().from(leads).where(eq(leads.conversationId, conversationId));
+    expect(result).toMatchObject({
+      name: 'create_lead',
+      input: { offer: 'T1', customer_name: 'Айгуль Асанова', accepted_price: null },
+      output: {
+        status: 'created',
+        lead_status: 'new',
+        price: '700 USD',
+        price_kgs: '≈ 61 250 сом',
+        confirmed: true,
+      },
+      handoff: { reason: 'lead', leadId: lead!.id },
+    });
+    expect(result.error).toBeUndefined();
+    expect([PROMISE.workHours, PROMISE.offHours]).toContain(result.output.reply_promise);
+    expect(result.output.instructions).toContain('Заявка создана');
+    expect(lead).toMatchObject({
+      phone,
+      customerName: 'Айгуль Асанова',
+      recheckStatus: 'same',
+      priceAtSearch: 700,
+      priceAtRecheck: 700,
+    });
+    expect(
+      kompas.requests.slice(asked).filter((one) => one.action === 'SearchTour_PRICES'),
+    ).toHaveLength(1);
+    const text = JSON.stringify(result.output);
+    for (const secret of [phone, lead!.id, lead!.offerId, kompas.baseUrl, KOMPAS_TOKEN]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
+  it('tells the model the new price, and makes the lead once the customer agrees to it', async () => {
+    const conversationId = await newConversation(numberOf());
+    await searchTours(conversationId);
+    kompas.reply('SearchTour_PRICES', (params) =>
+      pricesAnswer(params, [HOTELS[0]!, { ...HOTELS[1]!, price: 750 }]),
+    );
+
+    const changed = await createLead(conversationId);
+    const agreed = await createLead(conversationId, '750 USD');
+
+    expect(changed).toMatchObject({
+      output: {
+        status: 'price_changed',
+        price: '700 USD',
+        new_price: '750 USD',
+        new_price_kgs: '≈ 65 625 сом',
+      },
+    });
+    expect(changed).not.toHaveProperty('handoff');
+    expect(agreed).toMatchObject({
+      output: { status: 'created', price: '750 USD' },
+      handoff: { reason: 'lead' },
+    });
+    expect(
+      await db
+        .select({ atSearch: leads.priceAtSearch, atRecheck: leads.priceAtRecheck })
+        .from(leads)
+        .where(eq(leads.conversationId, conversationId)),
+    ).toEqual([{ atSearch: 700, atRecheck: 750 }]);
+  });
+
+  it('makes no lead and tells no price when the supplier names the new price in another currency', async () => {
+    const conversationId = await newConversation(numberOf());
+    await searchTours(conversationId);
+    const shown = new ConversationOffers(db, moduleRef.get<pg.Pool>(DATABASE_POOL));
+    const stub = {
+      recheck: (offerId: string) =>
+        Promise.resolve({
+          offerId,
+          status: 'changed' as const,
+          price: 700,
+          currency: 'USD',
+          newPrice: 650,
+          newCurrency: 'EUR',
+          newPriceKgs: null,
+          kgsRate: null,
+          error: null,
+          checkedAt: new Date().toISOString(),
+        }),
+    };
+    const tools = new AiTools(
+      moduleRef.get(SearchService),
+      moduleRef.get(SearchOptionsService),
+      shown,
+      settingsStub({ 'search.offersForAi': 8 }),
+      new AiLeads(db, moduleRef.get<pg.Pool>(DATABASE_POOL), shown, stub, {
+        info: () => undefined,
+      }),
+      moduleRef.get(PromptsStore),
+    );
+
+    const result = await tools.call(
+      'create_lead',
+      JSON.stringify({ offer: 'T1', customer_name: 'Айгуль Асанова', accepted_price: null }),
+      { conversationId },
+    );
+
+    expect(result.output).toMatchObject({ status: 'price_changed' });
+    expect(result.output).not.toHaveProperty('price');
+    expect(result.output).not.toHaveProperty('new_price');
+    expect(result).toMatchObject({ handoff: { reason: 'asked' } });
+    expect(await db.select().from(leads).where(eq(leads.conversationId, conversationId))).toEqual(
+      [],
+    );
+  });
+
+  it('asks for a name and refuses an offer this conversation was not shown, with no lead', async () => {
+    const mine = await newConversation(numberOf());
+    const other = await newConversation(numberOf());
+    await searchTours(mine);
+
+    const noName = await toolsWith().call(
+      'create_lead',
+      JSON.stringify({ offer: 'T1', customer_name: '  ', accepted_price: null }),
+      { conversationId: mine },
+    );
+    const foreign = await createLead(other);
+
+    expect(noName).toMatchObject({ error: 'bad_request: customer_name' });
+    expect(foreign).toMatchObject({ error: 'unknown_offer', output: { error: 'unknown_offer' } });
+    expect(foreign).not.toHaveProperty('handoff');
+    expect(
+      await db
+        .select()
+        .from(leads)
+        .where(inArray(leads.conversationId, [mine, other])),
+    ).toEqual([]);
+  });
+
+  it('hands the conversation to a manager when the model asks, with its reason and summary', async () => {
+    const result = await toolsWith().call(
+      'handoff_to_human',
+      JSON.stringify({ reason: 'complaint', summary: 'Недоволен ценами, просит человека' }),
+      { conversationId: await newConversation() },
+    );
+
+    expect(result).toMatchObject({
+      name: 'handoff_to_human',
+      output: { status: 'handed_over' },
+      handoff: {
+        reason: 'asked',
+        topic: 'complaint',
+        summary: 'Недоволен ценами, просит человека',
+      },
+    });
+    expect(result.error).toBeUndefined();
   });
 });

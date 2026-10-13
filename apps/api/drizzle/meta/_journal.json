@@ -169,6 +169,13 @@
       "when": 1791839185462,
       "tag": "0023_ai_seed",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1791848999661,
+      "tag": "0024_lead_handoff",
+      "breakpoints": true
     }
   ]
 }

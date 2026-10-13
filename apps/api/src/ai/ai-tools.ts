@@ -14,13 +14,21 @@ import {
 import { Inject, Injectable } from '@nestjs/common';
 import type { FunctionTool } from 'openai/resources/responses/responses';
 import * as z from 'zod';
+import {
+  type AiHandoff,
+  HANDOFF_SUMMARY_MAX,
+  HANDOFF_TOPICS,
+} from '../conversations/system-notes.js';
 import { SearchOptionsService } from '../search/search-options.js';
 import { toOfferSummary } from '../search/search-store.js';
 import { SearchQueryError, SearchService } from '../search/search.service.js';
 import { SettingsService } from '../settings/settings.service.js';
-import { offerView } from './ai-format.js';
+import { formatKgs, formatMoney, offerView } from './ai-format.js';
+import { AiLeads, LEAD_NAME_MAX } from './ai-leads.js';
 import { ConversationOffers } from './conversation-offers.js';
+import { PromptsStore } from './prompts-store.js';
 import { functionTool } from './tool-schema.js';
+import { replyPromiseAt } from './work-hours.js';
 
 /** The city a search departs from when the customer named none (the owner's answer 9). */
 export const DEFAULT_DEPARTURE = 'Бишкек';
@@ -32,19 +40,26 @@ export const UNKNOWN_OPTIONS_FOR_AI = 30;
 const TOOL_NAME_MAX = 64;
 const TOOL_ERROR_MAX = 200;
 
-/** What a tool call is about: the conversation of the turn. */
+/**
+ * What a tool call is about: the conversation of the turn; `pricesTold` — the new prices
+ * `create_lead` told the model in this pass (the customer agrees to one in a message of their own,
+ * never in the pass that told it). AiTurn gives one per pass.
+ */
 export interface ToolContext {
   conversationId: string;
+  pricesTold?: Set<string>;
 }
 
 /**
  * What a tool gave back: `output` — what the model reads (and `tool_calls.output` keeps); `error`
  * — the code of a failure (`tool_calls.error`), only ever ours: never a supplier's text or what the
- * model wrote.
+ * model wrote; `handoff` — the conversation goes to a manager once the turn's reply is queued (a
+ * lead was made, or the model asked for a manager: part 3).
  */
 export interface ToolOutcome {
   output: Record<string, unknown>;
   error?: string;
+  handoff?: AiHandoff;
 }
 
 /** A call of a tool as the turn records it. */
@@ -153,14 +168,57 @@ const KnowledgeInput = z.object({
   question: z.string().max(500).describe('Вопрос клиента своими словами'),
 });
 
+const CreateLeadInput = z.object({
+  offer: z
+    .string()
+    .max(20)
+    .describe(
+      'Номер предложения, которое выбрал клиент, из search_tours этого диалога, например T3',
+    ),
+  customer_name: z
+    .string()
+    .max(LEAD_NAME_MAX)
+    .describe('Имя и фамилия, на которые оформить заявку, как их назвал клиент'),
+  accepted_price: z
+    .string()
+    .max(40)
+    .nullable()
+    .describe(
+      'Новая цена, с которой клиент согласился, ровно как её дал create_lead в new_price; null — цена не менялась или клиент ещё не согласился',
+    ),
+});
+
+const HandoffInput = z.object({
+  reason: z
+    .enum(HANDOFF_TOPICS)
+    .describe(
+      'customer_asked — клиент просит менеджера; cannot_help — ты не можешь помочь (скидка, оплата, документы, особые условия); complaint — клиент недоволен; suppliers_failed — поиск туров не работает; other — другое',
+    ),
+  summary: z
+    .string()
+    .max(HANDOFF_SUMMARY_MAX)
+    .describe('Кратко для менеджера: что хочет клиент и что уже выяснено'),
+});
+
+/** What the model is told of a lead made, or made before. */
+const LEAD_DONE =
+  'Заявка оформлена, диалог переходит к менеджеру. Ответь клиенту по instructions; срок ответа менеджера — reply_promise.';
+const LEAD_CANCELLED =
+  'Заявку на это предложение менеджер раньше отменил. Скажи клиенту, что менеджер свяжется с ним здесь и всё уточнит.';
+const PRICE_NOT_ANSWERED =
+  'Клиент ещё не ответил на новую цену. Назови её клиенту и спроси, согласен ли он; create_lead с accepted_price — только после его ответа.';
+/** A price as the customer and the model may write it: no spaces, one case (as AiLeads compares). */
+const moneyKey = (price: string): string => price.replace(/\s/g, '').toUpperCase();
+
 /**
  * The tools the model may call (spec, section 7 «Инструменты»): methods of our backend over our own
  * services, never a supplier's API, address or token (the owner's decision). A tool's input is
  * checked against its schema before it runs; its output is what the model reads — offers by their
  * numbers in the conversation, prices written out, no id, no supplier's answer (`offers.raw`,
- * `offers.request`, `external_offer_id`). The list, its order, the descriptions and the schemas
- * never change between requests (the cache of the prompt). Part 3 adds `create_lead` and
- * `handoff_to_human`.
+ * `offers.request`, `external_offer_id`), no phone. The list, its order, the descriptions and the
+ * schemas never change between requests (the cache of the prompt). `create_lead` and
+ * `handoff_to_human` (part 3) come last, so adding them reset the cache once; neither changes the
+ * mode at once: the conversation goes to a manager with the turn's reply (`handoff`).
  */
 @Injectable()
 export class AiTools {
@@ -173,12 +231,16 @@ export class AiTools {
     private readonly options: SearchOptionsService,
     private readonly shown: ConversationOffers,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
+    private readonly leads: AiLeads,
+    private readonly prompts: PromptsStore,
   ) {
     const specs = [
       this.#getSearchOptions(),
       this.#searchTours(),
       this.#getOfferDetails(),
       this.#searchKnowledgeBase(),
+      this.#createLead(),
+      this.#handoffToHuman(),
     ];
     this.#tools = new Map(specs.map((spec) => [spec.name, spec]));
     this.definitions = Object.freeze(
@@ -221,6 +283,7 @@ export class AiTools {
       input,
       output: outcome.output,
       ...(outcome.error === undefined ? {} : { error: outcome.error.slice(0, TOOL_ERROR_MAX) }),
+      ...(outcome.handoff === undefined ? {} : { handoff: outcome.handoff }),
     };
   }
 
@@ -371,6 +434,125 @@ export class AiTools {
       run: () =>
         Promise.resolve({
           output: { status: 'empty', articles: [], message: 'База знаний пока пуста' },
+        }),
+    });
+  }
+
+  #createLead() {
+    return tool({
+      name: 'create_lead',
+      description:
+        'Оформляет заявку на предложение, которое клиент выбрал, по его номеру (T3): поставщик перепроверяет цену. created — заявка есть, диалог переходит к менеджеру; price_changed — цена изменилась, заявки нет; unavailable — предложение пропало, заявки нет. Вызывай, когда клиент ясно сказал, что берёт тур, и назвал имя. Телефон не нужен: его знает система.',
+      schema: CreateLeadInput,
+      run: async (input, context) => {
+        const customerName = input.customer_name.trim();
+        if (customerName === '') return badRequest('customer_name', 'The name is empty');
+        const acceptedPrice = input.accepted_price?.trim() || null;
+        if (acceptedPrice !== null && context.pricesTold?.has(moneyKey(acceptedPrice))) {
+          return failed('price_not_answered', { message: PRICE_NOT_ANSWERED });
+        }
+        const outcome = await this.leads.create({
+          conversationId: context.conversationId,
+          offer: input.offer,
+          customerName,
+          acceptedPrice,
+        });
+        switch (outcome.kind) {
+          case 'unknown_offer':
+            return failed('unknown_offer', {
+              message: 'Этому клиенту не показывали предложение с таким номером',
+            });
+          case 'unavailable':
+            return {
+              output: {
+                status: 'unavailable',
+                message:
+                  'Предложение больше недоступно у поставщика, заявки нет. Предложи клиенту похожие варианты (search_tours) или менеджера.',
+              },
+            };
+          case 'other_currency':
+            return {
+              output: {
+                status: 'price_changed',
+                message:
+                  'Цена у поставщика изменилась, заявки нет. Скажи клиенту, что менеджер уточнит цену и ответит здесь; цену не называй.',
+              },
+              handoff: {
+                reason: 'asked',
+                topic: 'cannot_help',
+                summary: `Клиент выбрал ${input.offer}; поставщик назвал новую цену в другой валюте — уточнить цену.`,
+              },
+            };
+          case 'price_changed': {
+            const newPrice = formatMoney(outcome.newPrice, outcome.currency);
+            context.pricesTold?.add(moneyKey(newPrice));
+            return {
+              output: {
+                status: 'price_changed',
+                price: formatMoney(outcome.price, outcome.currency),
+                new_price: newPrice,
+                new_price_kgs: formatKgs(outcome.newPriceKgs),
+                message:
+                  'Цена у поставщика изменилась, заявки нет. Назови клиенту новую цену и спроси, согласен ли он; если согласится — вызови create_lead снова с accepted_price, равным new_price.',
+              },
+            };
+          }
+          case 'created':
+          case 'exists': {
+            const handoff: AiHandoff = {
+              reason: 'lead',
+              leadId: outcome.leadId,
+              ...(outcome.kind === 'exists' ? { again: true } : {}),
+            };
+            if (outcome.status === 'cancelled') {
+              return {
+                output: { status: outcome.kind, lead_status: 'cancelled', message: LEAD_CANCELLED },
+                handoff,
+              };
+            }
+            const [hours, promise, prompts] = await Promise.all([
+              this.settings.get('business.workHours'),
+              this.settings.get('business.replyPromise'),
+              this.prompts.active(),
+            ]);
+            return {
+              output: {
+                status: outcome.kind,
+                lead_status: outcome.status,
+                price: formatMoney(outcome.price, outcome.currency),
+                price_kgs: formatKgs(outcome.priceKgs),
+                confirmed: outcome.recheck !== 'unconfirmed',
+                ...(outcome.recheck === 'unconfirmed'
+                  ? {
+                      note: 'Поставщик не подтвердил цену: менеджер проверит её при бронировании.',
+                    }
+                  : {}),
+                reply_promise: replyPromiseAt(hours, promise, new Date()),
+                instructions: prompts.get('service.after_lead')?.content ?? LEAD_DONE,
+                message: LEAD_DONE,
+              },
+              handoff,
+            };
+          }
+        }
+      },
+    });
+  }
+
+  #handoffToHuman() {
+    return tool({
+      name: 'handoff_to_human',
+      description:
+        'Передаёт диалог менеджеру: после твоего ответа клиенту отвечает человек. Вызывай, когда клиент просит менеджера, недоволен, или ты не можешь помочь.',
+      schema: HandoffInput,
+      run: (input) =>
+        Promise.resolve<ToolOutcome>({
+          output: {
+            status: 'handed_over',
+            message:
+              'Диалог перейдёт к менеджеру после твоего ответа. Коротко скажи клиенту, что менеджер скоро ответит здесь; новых вопросов не задавай.',
+          },
+          handoff: { reason: 'asked', topic: input.reason, summary: input.summary },
         }),
     });
   }

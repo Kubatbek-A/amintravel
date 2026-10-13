@@ -1,13 +1,20 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, type SQL, sql } from 'drizzle-orm';
+import { and, eq, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
-import { type ConversationMode, conversations, messages } from '../db/schema.js';
+import { type ConversationMode, conversations, leads, messages } from '../db/schema.js';
 import { withoutCustomerData } from './data-error.js';
+import { addModeNote } from './system-notes.js';
 
 /** What an action did: `missing` — no such conversation. */
 export type ModeOutcome = 'changed' | 'unchanged' | 'missing';
+
+/**
+ * The mode a conversation had before an update that returns it: PostgreSQL 18 reads `old` in
+ * RETURNING. One statement both changes the row and tells whether the mode changed.
+ */
+export const modeBefore = sql<ConversationMode>`old.mode`;
 
 /**
  * `mode_changed_at` for an update that sets the mode to `mode`: now when it changes, as it was when
@@ -41,6 +48,48 @@ export async function cancelQueuedAiReplies(tx: Tx, conversationId: string): Pro
   return cancelled.length;
 }
 
+/**
+ * Cancels the AI's last reply before a manager (`handoff_final`, stage 4, part 3) not sent yet: a
+ * manager wrote from the phone, though the channel told of it after the handoff. In the caller's
+ * transaction, after the conversation's row is locked.
+ */
+export async function cancelHandoffReplies(tx: Tx, conversationId: string): Promise<void> {
+  await tx
+    .update(messages)
+    .set({ status: 'cancelled', heldAt: null })
+    .where(
+      and(
+        eq(messages.conversationId, conversationId),
+        eq(messages.author, 'ai'),
+        eq(messages.status, 'queued'),
+        eq(messages.handoffFinal, true),
+      ),
+    );
+}
+
+/**
+ * The leads of the conversation that nobody holds yet, and are not done, go to the manager who
+ * holds the conversation now (the owner's answer 4: every manager sees a new lead, it is nobody's
+ * until a manager takes the conversation). In the caller's transaction, after the conversation's
+ * row is locked; `leads_conversation_id_offer_id_key` finds them.
+ */
+export async function assignLeads(
+  tx: Tx,
+  conversationId: string,
+  managerId: string,
+): Promise<void> {
+  await tx
+    .update(leads)
+    .set({ assignedManagerId: managerId })
+    .where(
+      and(
+        eq(leads.conversationId, conversationId),
+        isNull(leads.assignedManagerId),
+        notInArray(leads.status, ['paid', 'cancelled']),
+      ),
+    );
+}
+
 /** The values of a conversation a manager's action sets. */
 type ModeValues = Partial<
   Pick<
@@ -57,7 +106,8 @@ const ACTED = { attention: null, attentionAt: null } as const;
  * AI», закрыть): each change is one short transaction that locks the conversation's row with its
  * update, so two managers acting at once are applied one after the other, and repeating an action
  * changes nothing. A change of the mode records its time (`mode_changed_at`): a message from the
- * phone older than it does not take the conversation back (ConversationsStore). Taking the
+ * phone older than it does not take the conversation back (ConversationsStore), and writes a note
+ * of the system in the conversation, with the manager's name (stage 4, part 3). Taking the
  * conversation, giving it back to the AI and closing it are a manager's answer to its mark for a
  * manager (`attention`): the mark goes.
  */
@@ -66,8 +116,9 @@ export class ConversationModes {
   constructor(@Inject(DATABASE_POOL) private readonly pool: pg.Pool) {}
 
   /**
-   * A manager takes the conversation: it goes to `human`, assigned to them, and the AI's replies
-   * not sent yet are cancelled. Taking a conversation another manager holds reassigns it.
+   * A manager takes the conversation: it goes to `human`, assigned to them, with its leads nobody
+   * holds, and the AI's replies not sent yet are cancelled. Taking a conversation another manager
+   * holds reassigns it.
    */
   async takeOver(
     conversationId: string,
@@ -75,47 +126,70 @@ export class ConversationModes {
   ): Promise<{ outcome: ModeOutcome; cancelled: number }> {
     return withoutCustomerData('change a conversation', () =>
       withTransaction(this.pool, async (tx) => {
-        const outcome = await this.#change(tx, conversationId, {
+        const { outcome, before } = await this.#change(tx, conversationId, {
           mode: 'human',
           assignedManagerId: managerId,
           ...ACTED,
         });
         if (outcome === 'missing') return { outcome, cancelled: 0 };
+        if (before === 'ai') await addModeNote(tx, conversationId, { reason: 'taken', managerId });
+        await assignLeads(tx, conversationId, managerId);
         return { outcome, cancelled: await cancelQueuedAiReplies(tx, conversationId) };
       }),
     );
   }
 
-  /** The AI answers the conversation again; nobody is assigned. */
-  async returnToAi(conversationId: string): Promise<ModeOutcome> {
+  /** The AI answers the conversation again; nobody is assigned. `managerId` — who gave it back. */
+  async returnToAi(conversationId: string, managerId: string | null = null): Promise<ModeOutcome> {
     return withoutCustomerData('change a conversation', () =>
-      withTransaction(this.pool, (tx) =>
-        this.#change(tx, conversationId, { mode: 'ai', assignedManagerId: null, ...ACTED }),
-      ),
+      withTransaction(this.pool, async (tx) => {
+        const { outcome, before } = await this.#change(tx, conversationId, {
+          mode: 'ai',
+          assignedManagerId: null,
+          ...ACTED,
+        });
+        if (before === 'human') {
+          await addModeNote(tx, conversationId, { reason: 'returned', managerId });
+        }
+        return outcome;
+      }),
     );
   }
 
   /** The conversation is done: closed and read. The customer's next message opens it again. */
   async close(conversationId: string): Promise<ModeOutcome> {
     return withoutCustomerData('change a conversation', () =>
-      withTransaction(this.pool, (tx) =>
-        this.#change(tx, conversationId, { status: 'closed', unreadCount: 0, ...ACTED }),
-      ),
+      withTransaction(this.pool, async (tx) => {
+        const { outcome } = await this.#change(tx, conversationId, {
+          status: 'closed',
+          unreadCount: 0,
+          ...ACTED,
+        });
+        return outcome;
+      }),
     );
   }
 
   /** A manager read the conversation. */
   async markRead(conversationId: string): Promise<ModeOutcome> {
     return withoutCustomerData('change a conversation', () =>
-      withTransaction(this.pool, (tx) => this.#change(tx, conversationId, { unreadCount: 0 })),
+      withTransaction(this.pool, async (tx) => {
+        const { outcome } = await this.#change(tx, conversationId, { unreadCount: 0 });
+        return outcome;
+      }),
     );
   }
 
   /**
    * Sets `values` on the conversation if any of them differs; `unchanged` when all are as given.
    * The update itself locks the row until the commit. A mode that changes records the time.
+   * `before` — the mode the row had when it changed; null when nothing changed.
    */
-  async #change(tx: Tx, conversationId: string, values: ModeValues): Promise<ModeOutcome> {
+  async #change(
+    tx: Tx,
+    conversationId: string,
+    values: ModeValues,
+  ): Promise<{ outcome: ModeOutcome; before: ConversationMode | null }> {
     const columns = Object.keys(values) as (keyof typeof values)[];
     const differs = sql.join(
       columns.map((column) => sql`${conversations[column]} is distinct from ${values[column]}`),
@@ -128,13 +202,13 @@ export class ConversationModes {
         ...(values.mode === undefined ? {} : { modeChangedAt: modeChangedAtFor(values.mode) }),
       })
       .where(and(eq(conversations.id, conversationId), sql`(${differs})`))
-      .returning({ id: conversations.id });
-    if (updated.length > 0) return 'changed';
+      .returning({ before: modeBefore });
+    if (updated[0] !== undefined) return { outcome: 'changed', before: updated[0].before };
     const [exists] = await tx
       .select({ id: conversations.id })
       .from(conversations)
       .where(eq(conversations.id, conversationId))
       .for('update');
-    return exists === undefined ? 'missing' : 'unchanged';
+    return { outcome: exists === undefined ? 'missing' : 'unchanged', before: null };
   }
 }

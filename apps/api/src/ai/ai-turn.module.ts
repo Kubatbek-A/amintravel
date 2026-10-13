@@ -3,6 +3,7 @@ import type { AppConfig } from '../config/config.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import { SearchCoreModule } from '../search/search-core.module.js';
 import { AiContextBuilder } from './ai-context.js';
+import { AiLeads } from './ai-leads.js';
 import { AiRunLog } from './ai-run-log.js';
 import { AiTools } from './ai-tools.js';
 import { AiTurn } from './ai-turn.js';
@@ -20,7 +21,8 @@ export interface AiTurnModuleOptions {
  * The AI's turn, for the worker alone: only the worker asks the model, and only it gets the key
  * (stage 4 plan, section 3). The client of the model is built from the configuration's key and
  * nothing else; without a key every request fails with `no_key` (the worker still starts). The
- * search is the worker's own (SearchCoreModule): the same services, cache and limits as the panel's.
+ * search is the worker's own (SearchCoreModule): the same services, cache and limits as the panel's;
+ * so is the recheck of a lead (AiLeads, part 3).
  */
 @Module({})
 export class AiTurnModule {
@@ -39,6 +41,7 @@ export class AiTurnModule {
               : new OpenAiModelClient({ apiKey: config.OPENAI_API_KEY })),
         },
         ConversationOffers,
+        AiLeads,
         AiContextBuilder,
         AiTools,
         AiRunLog,

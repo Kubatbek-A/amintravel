@@ -33,8 +33,9 @@ const CLOSE_WAIT_MS = 1_000;
 
 /**
  * Who receives each kind of event. Every signed-in manager may see the conversations and the
- * alerts of the channels (stage 3, part 6; part 5: the alerts are everyone's): a kind for one role
- * only (a lead of stage 5, say) is listed here with that role.
+ * alerts of the channels (stage 3, part 6; part 5: the alerts are everyone's), the leads and the
+ * conversations the AI hands over (stage 4, part 3: every manager sees every lead, the owner's
+ * answer 4): a kind for one role only is listed here with that role.
  */
 const AUDIENCE: Record<RealtimeEvent['type'], readonly ManagerRole[]> = {
   'conversation.updated': ['manager', 'admin'],
@@ -42,6 +43,9 @@ const AUDIENCE: Record<RealtimeEvent['type'], readonly ManagerRole[]> = {
   'message.updated': ['manager', 'admin'],
   'message.status': ['manager', 'admin'],
   'channel.status': ['manager', 'admin'],
+  'lead.created': ['manager', 'admin'],
+  'lead.updated': ['manager', 'admin'],
+  'conversation.handoff': ['manager', 'admin'],
   resync: ['manager', 'admin'],
 };
 
