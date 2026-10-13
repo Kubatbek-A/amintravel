@@ -58,7 +58,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 25 });
+    expect(result).toEqual({ applied: 26 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -148,7 +148,7 @@ describe('runMigrations', () => {
       { key: 'system.role', version: 1, active: true },
       { key: 'system.sales', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '25' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '26' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -293,7 +293,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '25' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '26' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -324,7 +324,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 25 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '25' }]);
+    expect(results).toEqual([{ applied: 26 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '26' }]);
   });
 });

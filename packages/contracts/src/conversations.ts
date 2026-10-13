@@ -13,8 +13,17 @@ export const CONVERSATION_MODES = ['ai', 'human'] as const;
 export type ConversationMode = (typeof CONVERSATION_MODES)[number];
 export const CONVERSATION_STATUSES = ['open', 'closed'] as const;
 export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
-/** Why a conversation waits for a manager: `late_message` — a message came too late for the AI. */
-export const CONVERSATION_ATTENTIONS = ['late_message'] as const;
+/**
+ * Why a conversation waits for a manager: `late_message` — a message (or the AI's reply) came too
+ * late for the AI; the AI's turn did not start — `ai_no_key` (no key of the model), `ai_budget` (the
+ * daily limit is spent), `preexisting` (the contact had a chat from before the connection).
+ */
+export const CONVERSATION_ATTENTIONS = [
+  'late_message',
+  'ai_no_key',
+  'ai_budget',
+  'preexisting',
+] as const;
 export type ConversationAttention = (typeof CONVERSATION_ATTENTIONS)[number];
 export const MESSAGE_DIRECTIONS = ['in', 'out'] as const;
 export type MessageDirection = (typeof MESSAGE_DIRECTIONS)[number];

@@ -732,6 +732,9 @@ export const ru = {
     // By the mark of a conversation (CONVERSATION_ATTENTIONS, @amin/contracts).
     attention: {
       late_message: 'Ждёт менеджера',
+      ai_no_key: 'Ждёт менеджера: у AI нет ключа',
+      ai_budget: 'Ждёт менеджера: дневной предел AI',
+      preexisting: 'Ждёт менеджера: контакт был до подключения',
     },
     assigned: 'Ведёт: {{name}}',
     notListed: 'Номер не в списке',

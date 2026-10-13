@@ -176,6 +176,13 @@
       "when": 1791848999661,
       "tag": "0024_lead_handoff",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1791854762558,
+      "tag": "0025_ai_turn_trigger",
+      "breakpoints": true
     }
   ]
 }
