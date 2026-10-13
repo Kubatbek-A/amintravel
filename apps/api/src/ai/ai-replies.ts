@@ -218,7 +218,7 @@ export class AiReplies implements BeforeApplicationShutdown {
           typingSince: turn.startedAt,
           inTransaction: async (tx, messageId) => {
             const mine =
-              (await this.turns.finishIn(tx, turn, reply.language)) &&
+              (await this.turns.finishIn(tx, turn, reply.language, answers)) &&
               (await this.runs.finish(tx, reply.runId, 'replied', messageId));
             if (!mine) {
               state.lost = true;
@@ -289,6 +289,14 @@ export class AiReplies implements BeforeApplicationShutdown {
       );
       this.logger.info(fields, 'AI turn interrupted');
       return { outcome: ended ? 'interrupted' : 'lost' };
+    }
+    if (error instanceof AiTurnError && error.code === 'budget' && error.handoff === null) {
+      // The daily limit ran out between two requests: no reply, a manager is called (as at the take).
+      const ended = await this.turns.end(turn, 'done');
+      await this.turns.markForManager(turn.conversationId, 'ai_budget');
+      await this.#show(gateway, turn, ['paused']);
+      this.logger.warn(fields, 'AI turn stopped: the daily limit is spent');
+      return { outcome: ended ? 'skipped:budget' : 'lost' };
     }
     if (error instanceof AiTurnError && error.code === 'model_rate_limited') {
       const wait = Math.min(
@@ -374,6 +382,8 @@ export class AiReplies implements BeforeApplicationShutdown {
     try {
       if (!(await this.turns.renew(turn.id))) {
         lost.abort();
+        // A manager took the conversation or closed it: the customer is not shown "typing…" any more.
+        await this.#show(gateway, turn, ['paused']);
         return;
       }
     } catch (error) {

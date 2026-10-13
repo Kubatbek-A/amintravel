@@ -12,6 +12,7 @@ import { conversations, customers, managers, messages } from '../src/db/schema.j
 import { createBoss } from '../src/queue/pg-boss.js';
 import { QueueService } from '../src/queue/queue.module.js';
 import { SettingsService } from '../src/settings/settings.service.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 /** A number of this file: tests of other files never list it. */
 const numberOf = () => `9967${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
@@ -31,7 +32,8 @@ describe('putting replies in the queue', () => {
         { warn: () => undefined },
       ),
     );
-  const outgoing = (numbers: string[]) => new OutgoingMessages(pool, allowListOf(numbers), queue);
+  const outgoing = (numbers: string[]) =>
+    new OutgoingMessages(pool, allowListOf(numbers), queue, settingsStub({ 'ai.enabled': true }));
   const modes = () => new ConversationModes(pool);
 
   /** A conversation the customer started, in `ai` mode. */

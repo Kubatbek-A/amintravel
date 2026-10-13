@@ -17,6 +17,7 @@ import { conversations, customers, managers, messages } from '../src/db/schema.j
 import { createBoss } from '../src/queue/pg-boss.js';
 import { QueueService } from '../src/queue/queue.module.js';
 import { SettingsService } from '../src/settings/settings.service.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 /** A number of this file: tests of other files never list it. */
 const numberOf = () => `9967${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
@@ -59,7 +60,12 @@ describe('conversations under the reconcile (stage 3, part 5)', () => {
   const conversationOf = async (id: string) =>
     (await db.select().from(conversations).where(eq(conversations.id, id)))[0]!;
   const aiReply = (phone: string, conversationId: string) =>
-    new OutgoingMessages(pool, allowList([phone]), queue).queueReply({
+    new OutgoingMessages(
+      pool,
+      allowList([phone]),
+      queue,
+      settingsStub({ 'ai.enabled': true }),
+    ).queueReply({
       conversationId,
       author: 'ai',
       text: 'Есть, на 7 и на 10 ночей',
@@ -268,7 +274,12 @@ describe('conversations under the reconcile (stage 3, part 5)', () => {
       await new ConversationModes(pool).markRead(conversationId);
       expect((await conversationOf(conversationId)).attention).toBe('late_message');
 
-      const answer = await new OutgoingMessages(pool, allowList([phone]), queue).queueReply({
+      const answer = await new OutgoingMessages(
+        pool,
+        allowList([phone]),
+        queue,
+        settingsStub({ 'ai.enabled': true }),
+      ).queueReply({
         conversationId,
         author: 'manager',
         managerId,

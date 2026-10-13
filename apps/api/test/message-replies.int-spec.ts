@@ -25,6 +25,7 @@ import { QueueService } from '../src/queue/queue.module.js';
 import { SettingsService } from '../src/settings/settings.service.js';
 import { TestChannel } from './support/test-channel.js';
 import { messageAny, messageIdOf } from './support/waha-events.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 /** A number of this file: tests of other files never list it. */
 const numberOf = () => `9967${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
@@ -49,7 +50,8 @@ describe('replies to a message', () => {
       ),
     );
   const store = (phone: string) => new ConversationsStore(pool, allowListOf([phone]));
-  const outgoing = (phone: string) => new OutgoingMessages(pool, allowListOf([phone]), queue);
+  const outgoing = (phone: string) =>
+    new OutgoingMessages(pool, allowListOf([phone]), queue, settingsStub({ 'ai.enabled': true }));
 
   /** A message of the customer, stored as the webhook would. */
   const inbound = async (phone: string, values: { replyTo?: string } = {}) => {

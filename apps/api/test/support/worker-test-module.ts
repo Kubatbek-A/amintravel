@@ -14,15 +14,14 @@ import { SettingsService } from '../../src/settings/settings.service.js';
 export type TestSettings = { [K in SettingKey]?: SettingValue<K> };
 
 /** Settings read from `values`, then the defaults: nothing is read from or written to the database. */
-export function settingsStub(values: TestSettings): Pick<SettingsService, 'get'> {
-  return {
-    get: <K extends SettingKey>(key: K) =>
-      Promise.resolve(
-        (Object.hasOwn(values, key)
-          ? values[key]
-          : settingDefinition(key).default) as SettingValue<K>,
-      ),
-  };
+export function settingsStub(values: TestSettings): Pick<SettingsService, 'get' | 'current'> {
+  const read = <K extends SettingKey>(key: K) =>
+    Promise.resolve(
+      (Object.hasOwn(values, key)
+        ? values[key]
+        : settingDefinition(key).default) as SettingValue<K>,
+    );
+  return { get: read, current: read };
 }
 
 export interface WorkerTestModuleOptions {

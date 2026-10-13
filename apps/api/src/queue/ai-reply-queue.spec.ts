@@ -11,7 +11,11 @@ import {
 describe('the queue of the turns of the AI', () => {
   it('keeps one job waiting and one running per conversation, with the default retries', () => {
     expect(AI_REPLY_QUEUE).toBe('ai.reply');
-    expect(aiReplyQueue.options).toEqual({ ...QUEUE_DEFAULTS, policy: 'stately' });
+    expect(aiReplyQueue.options).toEqual({
+      ...QUEUE_DEFAULTS,
+      policy: 'stately',
+      heartbeatSeconds: 60,
+    });
     expect(queueByName(AI_REPLY_QUEUE)).toBe(aiReplyQueue);
     expect(APP_QUEUES).toContain(aiReplyQueue);
   });

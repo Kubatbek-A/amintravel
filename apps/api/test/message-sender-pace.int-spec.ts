@@ -16,6 +16,7 @@ import { createBoss } from '../src/queue/pg-boss.js';
 import { QueueService } from '../src/queue/queue.module.js';
 import { SettingsService } from '../src/settings/settings.service.js';
 import { TestChannel } from './support/test-channel.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 /** A number of this file: tests of other files never list it. */
 const numberOf = () => `9967${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
@@ -54,7 +55,8 @@ describe('the pace and the order of sending (message.send)', () => {
     );
   const allowListOf = (numbers: string[]) =>
     new ContactAllowList(settingsOf({ 'whatsapp.allowedNumbers': numbers }));
-  const outgoing = (numbers: string[]) => new OutgoingMessages(pool, allowListOf(numbers), queue);
+  const outgoing = (numbers: string[]) =>
+    new OutgoingMessages(pool, allowListOf(numbers), queue, settingsStub({ 'ai.enabled': true }));
   const sender = (numbers: string[], pace: PaceSource) =>
     new MessageSender(db, pool, [channel], allowListOf(numbers), queue, pace, logger);
 

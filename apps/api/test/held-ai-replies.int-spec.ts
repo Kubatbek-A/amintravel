@@ -13,6 +13,7 @@ import { createBoss } from '../src/queue/pg-boss.js';
 import { QueueService } from '../src/queue/queue.module.js';
 import { MESSAGE_SEND_QUEUE } from '../src/queue/queues.js';
 import { SettingsService } from '../src/settings/settings.service.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 /** A number of this file: tests of other files never list it. */
 const numberOf = () => `9959${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
@@ -51,7 +52,12 @@ describe('the held replies of the AI when the channel is back', () => {
     });
     if (stored.outcome === 'refused') throw new Error('refused');
     created.add(stored.customerId);
-    const outcome = await new OutgoingMessages(pool, allowList([phone]), queue).queueReply(
+    const outcome = await new OutgoingMessages(
+      pool,
+      allowList([phone]),
+      queue,
+      settingsStub({ 'ai.enabled': true }),
+    ).queueReply(
       author === 'ai'
         ? { conversationId: stored.conversationId, author, text: 'Есть тур в Анталью' }
         : { conversationId: stored.conversationId, author, managerId, text: 'Здравствуйте!' },

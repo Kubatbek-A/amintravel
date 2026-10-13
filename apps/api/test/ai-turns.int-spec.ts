@@ -465,6 +465,18 @@ describe('the turns of the AI', () => {
       expect(await turns.renew(turn.id)).toBe(false);
     });
 
+    it('ends a turn whose conversation a manager took or closed, instead of renewing it', async () => {
+      const { conversationId } = await due();
+      const turn = await taken(conversationId);
+      await db
+        .update(conversations)
+        .set({ mode: 'human' })
+        .where(eq(conversations.id, conversationId));
+
+      expect(await turns.renew(turn.id)).toBe(false);
+      expect((await turnsOf(conversationId))[0]).toMatchObject({ status: 'done' });
+    });
+
     it("finishes in the reply's transaction: the failures in a row are over, the language is kept", async () => {
       const { conversationId, customerId } = await due();
       const turn = await taken(conversationId);

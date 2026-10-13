@@ -6,8 +6,9 @@ import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
 import { loadConfig } from '../src/config/config.js';
+import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
 import type { Db } from '../src/db/client.js';
-import { DATABASE } from '../src/db/database.module.js';
+import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
 import {
   attachments,
   channelEvents,
@@ -25,6 +26,7 @@ import { createWorkerApp } from '../src/worker/create-worker-app.js';
 import { FakeWahaServer } from './support/fake-waha-server.js';
 import { createLogCapture } from './support/log-capture.js';
 import { messageAny, messageIdOf, sessionStatus } from './support/waha-events.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 const API_KEY = 'test-waha-api-key-0123456789abcdef01234';
 const PHONE = `9968${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
@@ -166,9 +168,12 @@ describe('WhatsApp through WAHA in the worker', () => {
       .where(eq(customerIdentities.externalId, PHONE));
     const before = waha.requests.length;
 
-    const outcome = await app
-      .get(OutgoingMessages)
-      .queueReply({ conversationId: conversation!.id, author: 'ai', text: REPLY });
+    const outcome = await new OutgoingMessages(
+      app.get(DATABASE_POOL),
+      app.get(ContactAllowList),
+      app.get(QueueService),
+      settingsStub({ 'ai.enabled': true }),
+    ).queueReply({ conversationId: conversation!.id, author: 'ai', text: REPLY });
 
     const messageId = (outcome as { messageId: string }).messageId;
     await vi.waitFor(

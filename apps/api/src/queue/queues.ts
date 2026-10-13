@@ -276,12 +276,21 @@ export const conversationRefreshQueue = defineQueue<ConversationRefreshJob>(
 export const AI_REPLY_QUEUE = 'ai.reply';
 /** Turns of different conversations one worker runs at once: they wait on the model and the suppliers. */
 export const AI_REPLY_CONCURRENCY = 4;
+/**
+ * The worker confirms a running job every 30 s (half of this): a job not confirmed for a minute —
+ * its worker killed — is failed and retried, instead of holding the conversation's one place in the
+ * queue (`stately`) for the five minutes of the job, when the turn's lease is free in one.
+ */
+export const AI_REPLY_HEARTBEAT_SECONDS = 60;
 export interface AiReplyJob {
   /** `conversations.id`. */
   conversationId: string;
 }
 export const aiReplyQueue: QueueDefinition<AiReplyJob> = {
-  ...defineQueue<AiReplyJob>(AI_REPLY_QUEUE, { policy: 'stately' }),
+  ...defineQueue<AiReplyJob>(AI_REPLY_QUEUE, {
+    policy: 'stately',
+    heartbeatSeconds: AI_REPLY_HEARTBEAT_SECONDS,
+  }),
   concurrency: AI_REPLY_CONCURRENCY,
 };
 

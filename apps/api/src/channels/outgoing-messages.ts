@@ -16,6 +16,7 @@ import { DATABASE_POOL } from '../db/database.module.js';
 import { conversations, customerIdentities, messages } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
 import { messageSendQueue } from '../queue/queues.js';
+import { SettingsService } from '../settings/settings.service.js';
 
 /**
  * A reply to put in the queue: the AI's (stage 4) or a manager's from the panel (part 6). An AI
@@ -37,7 +38,8 @@ export type OutgoingReply =
  * `missing` — no such conversation; `refused` — its contact is not on the allow-list; `not-ai` — an
  * AI reply to a conversation a manager answers; `late` — an AI reply to a conversation marked for a
  * manager (a message of the customer came too late for the AI: spec, section 8 «Сверка»);
- * `closed` — an AI reply to a closed conversation (stage 4, part 4); `superseded` — an AI reply to
+ * `disabled` — an AI reply (not its handoff) while the AI is switched off (`ai.enabled`, read from
+ * the database, not the cache: the switch is an emergency stop); `closed` — an AI reply to a closed conversation (stage 4, part 4); `superseded` — an AI reply to
  * a message that is no longer the customer's latest (the customer wrote while the turn ran: spec,
  * section 7); `no-target` — the message it quotes is not of the conversation, or WhatsApp does not
  * have it (not gone out: no id to quote it by). Nothing is written but for `queued`.
@@ -45,7 +47,15 @@ export type OutgoingReply =
 export type QueueOutcome =
   | { outcome: 'queued'; messageId: string }
   | {
-      outcome: 'missing' | 'refused' | 'not-ai' | 'late' | 'closed' | 'superseded' | 'no-target';
+      outcome:
+        | 'missing'
+        | 'refused'
+        | 'not-ai'
+        | 'late'
+        | 'closed'
+        | 'disabled'
+        | 'superseded'
+        | 'no-target';
     };
 
 /** What else is written with the reply. */
@@ -94,6 +104,7 @@ export class OutgoingMessages {
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
     private readonly allowList: ContactAllowList,
     private readonly queue: QueueService,
+    @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'current'>,
   ) {}
 
   async queueReply(reply: OutgoingReply, options: QueueOptions = {}): Promise<QueueOutcome> {
@@ -126,6 +137,14 @@ export class OutgoingMessages {
         if (reply.author === 'ai' && conversation.mode === 'human') return { outcome: 'not-ai' };
         if (reply.author === 'ai' && conversation.attention !== null) return { outcome: 'late' };
         if (reply.author === 'ai' && conversation.status === 'closed') return { outcome: 'closed' };
+        // The AI was switched off while the turn ran: its reply does not go (its handoff does).
+        if (
+          reply.author === 'ai' &&
+          reply.handoff === undefined &&
+          !(await this.settings.current('ai.enabled', tx))
+        ) {
+          return { outcome: 'disabled' };
+        }
         if (
           reply.author === 'ai' &&
           options.answers !== undefined &&

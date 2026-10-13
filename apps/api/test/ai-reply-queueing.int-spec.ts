@@ -16,6 +16,7 @@ import { QueueService } from '../src/queue/queue.module.js';
 import { MESSAGE_SEND_QUEUE } from '../src/queue/queues.js';
 import { SettingsService } from '../src/settings/settings.service.js';
 import { TestChannel } from './support/test-channel.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 /** A number of this file: tests of other files never list it. */
 const numberOf = () => `9962${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
@@ -48,7 +49,8 @@ describe('the queueing of an AI reply', () => {
         { warn: () => undefined },
       ),
     );
-  const outgoing = (phone: string) => new OutgoingMessages(pool, allowListOf([phone]), queue);
+  const outgoing = (phone: string) =>
+    new OutgoingMessages(pool, allowListOf([phone]), queue, settingsStub({ 'ai.enabled': true }));
   const sender = (phone: string) =>
     new MessageSender(db, pool, [channel], allowListOf([phone]), queue, PACE, logger);
   /** The customer writes `text` at `at`; the ids of their conversation and message. */
@@ -115,6 +117,30 @@ describe('the queueing of an AI reply', () => {
 
     expect(outcome).toEqual({ outcome: 'closed' });
     expect(await aiMessagesOf(conversationId)).toEqual([]);
+  });
+
+  it('gives an AI reply up while the AI is switched off, but lets its handoff go', async () => {
+    const phone = numberOf();
+    const { conversationId } = await write(phone, 'Нужен тур');
+    const off = new OutgoingMessages(
+      pool,
+      allowListOf([phone]),
+      queue,
+      settingsStub({ 'ai.enabled': false }),
+    );
+
+    expect(await off.queueReply({ conversationId, author: 'ai', text: REPLY })).toEqual({
+      outcome: 'disabled',
+    });
+    expect(await aiMessagesOf(conversationId)).toEqual([]);
+
+    const handed = await off.queueReply({
+      conversationId,
+      author: 'ai',
+      text: REPLY,
+      handoff: { reason: 'asked', topic: 'customer_asked', summary: 'Вопрос о визе' },
+    });
+    expect(handed.outcome).toBe('queued');
   });
 
   it("hands the AI's earlier replies not sent yet over with its last one: they go in human too", async () => {

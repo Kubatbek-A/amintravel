@@ -100,7 +100,7 @@ describe('the job ai.reply', () => {
           return pass(conversationId, options);
         },
       },
-      new OutgoingMessages(pool, allowList(), queue),
+      new OutgoingMessages(pool, allowList(), queue, settingsStub(SETTINGS)),
       runs,
       prompts,
       settingsStub(SETTINGS),
@@ -352,6 +352,18 @@ describe('the job ai.reply', () => {
     ]);
   });
 
+  it('answers once a message stored after the take, before the pass read the history', async () => {
+    const { phone, conversationId } = await customerWho('Нужен тур');
+    pass = async (id, options) => {
+      if (calls === 1) await write(phone, 'На двоих');
+      return replyOf(id, options);
+    };
+
+    expect(await replies.reply(conversationId)).toEqual({ outcome: 'queued' });
+    expect(await replies.reply(conversationId)).toEqual({ outcome: 'none' });
+    expect(await aiMessagesOf(conversationId)).toHaveLength(1);
+  });
+
   it('runs one turn for two jobs of one conversation at once', async () => {
     const { conversationId } = await customerWho('Нужен тур');
     const gate = Promise.withResolvers<void>();
@@ -459,6 +471,25 @@ describe('the job ai.reply', () => {
       [AI_REPLY_QUEUE, conversationId],
     );
     expect(rows).toHaveLength(1);
+  });
+
+  it('stops a turn that ran the daily limit out, and calls a manager', async () => {
+    const { conversationId } = await customerWho('Нужен тур');
+    pass = async (id, options) => {
+      const { runId } = await replyOf(id, options);
+      await runs.fail(runId, 'interrupted', 'budget', 10);
+      throw new AiTurnError('budget', 'interrupted', runId);
+    };
+
+    expect(await replies.reply(conversationId)).toEqual({ outcome: 'skipped:budget' });
+
+    expect(await aiMessagesOf(conversationId)).toEqual([]);
+    expect((await turnsOf(conversationId))[0]).toMatchObject({ status: 'done' });
+    expect(await conversationOf(conversationId)).toMatchObject({
+      attention: 'ai_budget',
+      aiDueAt: null,
+    });
+    expect(presencesOf(conversationId)).toEqual(['read', 'typing', 'paused']);
   });
 
   it('gives the reply up when a manager took the conversation during the turn', async () => {

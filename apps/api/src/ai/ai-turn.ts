@@ -9,7 +9,7 @@ import type {
 import type { AiHandoff } from '../conversations/system-notes.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { type AiContext, AiContextBuilder, type CustomerLanguage } from './ai-context.js';
-import { AiRunLog } from './ai-run-log.js';
+import { AiRunLog, bishkekDayStart } from './ai-run-log.js';
 import { AiTools, type ToolCallResult, type ToolContext } from './ai-tools.js';
 import {
   MODEL_CLIENT,
@@ -60,7 +60,8 @@ export interface AiTurnReply {
 /**
  * Why a pass gave no reply. `failed` — a failure of the turn (the job tries once more, the second
  * one in a row goes to a manager); `interrupted` — not the turn's fault: the worker stops
- * (`cancelled`) or OpenAI asks to wait (`model_rate_limited`, `retryAfterMs`). `runId` — the
+ * (`cancelled`), the daily limit is spent between two requests (`budget`) or OpenAI asks to wait
+ * (`model_rate_limited`, `retryAfterMs`). `runId` — the
  * pass's record, when it was started.
  */
 export class AiTurnError extends Error {
@@ -131,11 +132,12 @@ export class AiTurn {
 
   async run(conversationId: string, options: AiTurnOptions): Promise<AiTurnReply> {
     const started = performance.now();
-    const [modelId, effortSetting, maxSteps, historyMessages] = await Promise.all([
+    const [modelId, effortSetting, maxSteps, historyMessages, dailyBudgetUsd] = await Promise.all([
       this.settings.get('ai.model'),
       this.settings.get('ai.effort'),
       this.settings.get('ai.maxToolSteps'),
       this.settings.get('ai.contextMessages'),
+      this.settings.get('ai.dailyBudgetUsd'),
     ]);
     const model: AiModel = aiModel(modelId) ?? aiModel(DEFAULT_AI_MODEL)!;
     const effort = effortFor(model, effortSetting);
@@ -181,6 +183,14 @@ export class AiTurn {
       const input: ResponseInputItem[] = [...context.input];
       for (let step = 1; step <= maxSteps; step += 1) {
         const last = step === maxSteps;
+        // The limit is checked before every request after the first (the take checked the first):
+        // a turn overspends by one request at most.
+        if (
+          step > 1 &&
+          (await this.runs.spentSince(bishkekDayStart(new Date()))) >= dailyBudgetUsd
+        ) {
+          return await fail(new AiTurnError('budget', 'interrupted', runId));
+        }
         let response: ModelResponse;
         try {
           response = await this.model.respond(

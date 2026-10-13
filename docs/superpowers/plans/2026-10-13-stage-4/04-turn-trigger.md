@@ -12,7 +12,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-05-travel-platform-design.md` — разделы 7 «Ход AI», «Правила», «Передача менеджеру»; 8 «Порядок на каждый ответ», правки, сверка; 10 (`ai.reply`: 1 повтор, затем передача); 11 (сбой OpenAI, перезапуск сервера во время хода, менеджер и AI одновременно). Карта этапа: `docs/superpowers/plans/2026-10-13-stage-4/README.md` — разделы 3 («Запуск хода», «Один ход на диалог», «Новое сообщение во время хода», «"Печатает"», «Сбои», «Остановка worker», «Когда ход не начинается», «Расход»), 4 (часть 4), 5 (переносы этапа 3 для части 4), 7, «Переносы из части 1–3». Порядок работы — `docs/superpowers/PROCESS.md`.
 
-**Откуда взят код плана.** Текст плана написан сразу с полным кодом по `b9ef46e`: файл, который план заменяет целиком, — это файл `b9ef46e` (или предыдущей задачи плана) с правками плана; код отдельно не собирался и не запускался до плана. Затем план применён **один раз** к рабочей ветке `stage-4-part-4` от `b9ef46e` задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, команды — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и SQL drizzle-kit ниже — из этого прогона. Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново (`apply-step.mjs` того же шага), числа ниже — после правок: (1) задача 4, `pnpm check` (Prettier): `waha-presence.spec.ts` — `rejects.toBeInstanceOf(WahaCallError)` одной строкой; (2) задача 5: пять тестов «конца хода» падали `not taken: {"kind":"skipped","reason":"not_listed"}` — список разрешённых держит не больше 20 номеров (`ALLOWED_NUMBERS_MAX`), а каждый тест файла добавлял свой номер; `afterEach` теперь очищает список (так же в `ai-replies.int-spec.ts` задачи 6, до её прогона); Prettier — `ai-turns.ts` (одно условие) и `ai-turns.int-spec.ts`; (3) задача 6, Prettier: `ai-replies.ts`, `ai-turn-stop.spec.ts`, `ai-replies.int-spec.ts` (пустая строка в конце); (4) задача 7, Prettier: `ai-context-edits.int-spec.ts`; (5) задача 8: `queuePollSeconds: 0.2` — pg-boss требует не меньше 0,5 с (`pollingIntervalSeconds must be at least every 500ms`), стало `0.5`; Prettier — одна цепочка. SQL `0025_ai_turn_trigger` drizzle-kit совпал с текстом плана до символа. Всё остальное прошло с первого применения. Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи. До части — `Tests  2600 passed (2600)` и `Test Files  223 passed (223)` (`main` 3fccb3c), последняя миграция `0024_lead_handoff`. Ни один шаг не обращается к OpenAI, поставщикам, WAHA или серверу.
+**Откуда взят код плана.** Текст плана написан сразу с полным кодом по `b9ef46e`: файл, который план заменяет целиком, — это файл `b9ef46e` (или предыдущей задачи плана) с правками плана; код отдельно не собирался и не запускался до плана. Затем план применён **один раз** к рабочей ветке `stage-4-part-4` от `b9ef46e` задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, команды — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и SQL drizzle-kit ниже — из этого прогона. Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново (`apply-step.mjs` того же шага), числа ниже — после правок: (1) задача 4, `pnpm check` (Prettier): `waha-presence.spec.ts` — `rejects.toBeInstanceOf(WahaCallError)` одной строкой; (2) задача 5: пять тестов «конца хода» падали `not taken: {"kind":"skipped","reason":"not_listed"}` — список разрешённых держит не больше 20 номеров (`ALLOWED_NUMBERS_MAX`), а каждый тест файла добавлял свой номер; `afterEach` теперь очищает список (так же в `ai-replies.int-spec.ts` задачи 6, до её прогона); Prettier — `ai-turns.ts` (одно условие) и `ai-turns.int-spec.ts`; (3) задача 6, Prettier: `ai-replies.ts`, `ai-turn-stop.spec.ts`, `ai-replies.int-spec.ts` (пустая строка в конце); (4) задача 7, Prettier: `ai-context-edits.int-spec.ts`; (5) задача 8: `queuePollSeconds: 0.2` — pg-boss требует не меньше 0,5 с (`pollingIntervalSeconds must be at least every 500ms`), стало `0.5`; Prettier — одна цепочка. SQL `0025_ai_turn_trigger` drizzle-kit совпал с текстом плана до символа. Всё остальное прошло с первого применения. Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи. До части — `Tests  2600 passed (2600)` и `Test Files  223 passed (223)` (`main` 3fccb3c), последняя миграция `0024_lead_handoff`. После итоговой проверки (шаг 4 `PROCESS.md`) правки внесены одинаково в код ветки и в текст плана: блоки файлов выровнены по ветке, файлы вне плана (`ai-run-log.ts`, `ai-turn.int-spec.ts`, `worker-test-module.ts`, одиннадцать тестов с `OutgoingMessages`) — правками `git apply` в шагах 3 задач 3, 5, 6; числа тестов — после них. Ни один шаг не обращается к OpenAI, поставщикам, WAHA или серверу.
 
 **Решения части** (направление — карта этапа и задание координатора; подробности выбраны здесь):
 
@@ -24,6 +24,7 @@
 | Очередь | `ai.reply`, `policy: 'stately'` (одна задача ждёт и одна выполняется на диалог), `singletonKey` — id диалога, `startAfter` — срок; повторы по умолчанию — для сбоев базы: сбой хода задача не бросает, а планирует следующий ход сама; срок задачи 5 минут; worker выполняет до 4 задач `ai.reply` сразу (`QueueDefinition.concurrency`, у остальных очередей — 1, как было) | `queues.ts`, `job-runner.ts` |
 | Один ход | строка `ai_turns` `running` (уникальный частичный индекс), аренда 60 с, продление раз в 20 с вместе с «печатает…»; взятие — `SELECT … FOR UPDATE` строки диалога, затем хода. Чужая живая аренда: клиент ждёт ответа — повтор через 2 с, не ждёт — к концу аренды. Аренда истекла — ход забирается: прежний `interrupted` вместе с его проходами `running` (перенос части 2), счётчик повторов переходит. Каждый исход проверяет `status = 'running'`: ход, забранный другой задачей, не завершается дважды | `ai-turns.ts` |
 | Ход не начинается | не `ai`, закрыт, `attention`, AI выключен, не в списке, нет сообщения клиента — срок снимается; сообщение старше `maxReplyAgeMinutes` — `late_message`; `preexisting` (если диалог не возвращал AI менеджер) — `preexisting`; нет ключа — `ai_no_key`; расход за день по Бишкеку (`sum(ai_runs.cost_usd)` с полуночи `Asia/Bishkek`) ≥ `ai.dailyBudgetUsd` — `ai_budget`. WAHA не проверил `preexisting` — ждать 1 минуту; ограничение WhatsApp и новый контакт (`holdOf`) — 10 минут; оба ожидания — не дольше, чем сообщение станет старым | `ai-turns.ts` |
+| Итоговая проверка | (1) `finishIn(…, answers)`: ответ на последнее сообщение снимает срок серии, начавшейся не позже этого сообщения (сообщение, сохранённое между взятием и чтением истории, не даёт второго ответа); (2) `ai.enabled` из базы в транзакции ответа AI (`disabled`); (3) дневной предел: `pg_advisory_xact_lock` при сверке расхода при взятии, `AiRunLog.spentSince` перед каждым запросом прохода после первого (`AiTurnError('budget')` → ход `done`, пометка `ai_budget`, `paused`); (4) `renew` завершает ход диалога, который взяли или закрыли, и гасит «печатает…»; (5) heartbeat 60 с у `ai.reply`. Передача при сбое `#handOver` — в «Переносы» (нужна новая пометка) | `ai-turns.ts`, `ai-replies.ts`, `ai-turn.ts`, `outgoing-messages.ts`, `queues.ts` |
 | Новое сообщение во время хода | `queueReply(…, { answers })`: последнее сообщение клиента (не удалённое) под блокировкой диалога — не то, что видел проход, → `superseded`, ничего не пишется; ход отдаёт аренду (`restart`, +1 повтор), берёт его задача нового сообщения после тишины. После `pace.maxRestarts` повторов и для ответа с передачей `answers` не передаётся — ответ уходит как есть | `outgoing-messages.ts`, `ai-replies.ts` |
 | Ответ, уже поставленный | Ответ AI в очереди не отменяется новым сообщением: пауза темпа и «печать» коротки, а ход уже ответил на всё, что видел; новое сообщение начинает следующий ход (спецификация: «если ответ уже ушёл»). Ответ менеджера и «взять» по-прежнему отменяют ответ AI | — |
 | «Печатает» | `ChannelGateway.presence(target, 'read' \| 'typing' \| 'paused')`: в начале хода `read` + `typing`, раз в 20 с только `typing` (без `sendSeen` — меньше вызовов к личному номеру), `paused` (`stopTyping` + `offline`) — когда ход кончился без ответа. Не ждёт ответа канала; ошибка — строка журнала | `channel-gateway.ts`, `waha-gateway.ts`, `ai-replies.ts` |
@@ -39,19 +40,19 @@
 
 **Вопросы владельцу:** нет (решения 1–12 карты действуют; дневной предел $5, голосовые и фото — «пока читаю только текст» — промпт частей 1–2; `ai.enabled` выключен по умолчанию).
 
-**Сколько тестов проходит после каждой задачи.** До части — `Tests  2600 passed (2600)` и `Test Files  223 passed (223)`. Числа — из прогона плана:
+**Сколько тестов проходит после каждой задачи.** До части — `Tests  2600 passed (2600)` и `Test Files  223 passed (223)`. Числа — из прогона плана, после правок итоговой проверки (+5 тестов: `disabled`, второй ответ, `renew` чужого диалога, предел между запросами, остановка по пределу):
 
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
 | 1 | 2605 и 226 |
 | 2 | 2614 и 227 |
-| 3 | 2624 и 228 |
-| 4 | 2627 и 229 |
-| 5 | 2650 и 230 |
-| 6 | 2663 и 232 |
-| 7 | 2669 и 234 |
-| 8 | 2671 и 235 |
-| 9 | 2671 и 235 |
+| 3 | 2625 и 228 |
+| 4 | 2628 и 229 |
+| 5 | 2652 и 230 |
+| 6 | 2668 и 232 |
+| 7 | 2674 и 234 |
+| 8 | 2676 и 235 |
+| 9 | 2676 и 235 |
 
 **Часть готова, когда** задачи 1–9 закоммичены в рабочую ветку и `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний. Админка меняется только текстами пометок (`ru.ts`); `e2e-smoke.sh` по желанию проверяющего. Выкладка не меняется (новых переменных нет).
 
@@ -78,7 +79,7 @@
 ---
 ### Task 1: Миграция 0025 и очередь `ai.reply`
 
-Диалог получает три новые пометки «ждёт менеджера» — для случаев, когда AI сам не начинает ход: у worker нет ключа модели (`ai_no_key`), дневной предел расхода исчерпан (`ai_budget`), контакт оказался `preexisting` после того, как диалог уже открылся в режиме `ai` (`preexisting`). Миграция `0025_ai_turn_trigger` пересоздаёт проверку `conversations_attention_check` (drizzle-kit по `schema.ts`); новых таблиц и столбцов нет: срок хода (`ai_due_at`, `ai_series_started_at`), счётчик сбоев (`ai_failures`) и таблица ходов (`ai_turns`) есть с части 1. Очередь `ai.reply` — `stately` (по ключу диалога одна задача ждёт и одна выполняется), повторы по умолчанию; `QueueDefinition.concurrency` — сколько задач очереди worker выполняет сразу (`ai.reply` — 4, остальные — 1, как было). `MessageSendJob.typingSince` — начало хода, из которого `message.send` вычтет время «печати» (задача 3).
+Диалог получает три новые пометки «ждёт менеджера» — для случаев, когда AI сам не начинает ход: у worker нет ключа модели (`ai_no_key`), дневной предел расхода исчерпан (`ai_budget`), контакт оказался `preexisting` после того, как диалог уже открылся в режиме `ai` (`preexisting`). Миграция `0025_ai_turn_trigger` пересоздаёт проверку `conversations_attention_check` (drizzle-kit по `schema.ts`); новых таблиц и столбцов нет: срок хода (`ai_due_at`, `ai_series_started_at`), счётчик сбоев (`ai_failures`) и таблица ходов (`ai_turns`) есть с части 1. Очередь `ai.reply` — `stately` (по ключу диалога одна задача ждёт и одна выполняется), повторы по умолчанию; `QueueDefinition.concurrency` — сколько задач очереди worker выполняет сразу (`ai.reply` — 4, остальные — 1, как было); `heartbeatSeconds: 60` (`AI_REPLY_HEARTBEAT_SECONDS`): задача упавшего worker освобождает место диалога за минуту, а не за пять минут срока задачи (`stately` не пускает вторую задачу того же диалога, пока первая `active`). `MessageSendJob.typingSince` — начало хода, из которого `message.send` вычтет время «печати» (задача 3).
 
 **Files:**
 - Create: `apps/api/drizzle/0025_ai_turn_trigger.sql`, `apps/api/drizzle/meta/0025_snapshot.json` (drizzle-kit)
@@ -230,7 +231,11 @@ import {
 describe('the queue of the turns of the AI', () => {
   it('keeps one job waiting and one running per conversation, with the default retries', () => {
     expect(AI_REPLY_QUEUE).toBe('ai.reply');
-    expect(aiReplyQueue.options).toEqual({ ...QUEUE_DEFAULTS, policy: 'stately' });
+    expect(aiReplyQueue.options).toEqual({
+      ...QUEUE_DEFAULTS,
+      policy: 'stately',
+      heartbeatSeconds: 60,
+    });
     expect(queueByName(AI_REPLY_QUEUE)).toBe(aiReplyQueue);
     expect(APP_QUEUES).toContain(aiReplyQueue);
   });
@@ -3757,12 +3762,21 @@ export const conversationRefreshQueue = defineQueue<ConversationRefreshJob>(
 export const AI_REPLY_QUEUE = 'ai.reply';
 /** Turns of different conversations one worker runs at once: they wait on the model and the suppliers. */
 export const AI_REPLY_CONCURRENCY = 4;
+/**
+ * The worker confirms a running job every 30 s (half of this): a job not confirmed for a minute —
+ * its worker killed — is failed and retried, instead of holding the conversation's one place in the
+ * queue (`stately`) for the five minutes of the job, when the turn's lease is free in one.
+ */
+export const AI_REPLY_HEARTBEAT_SECONDS = 60;
 export interface AiReplyJob {
   /** `conversations.id`. */
   conversationId: string;
 }
 export const aiReplyQueue: QueueDefinition<AiReplyJob> = {
-  ...defineQueue<AiReplyJob>(AI_REPLY_QUEUE, { policy: 'stately' }),
+  ...defineQueue<AiReplyJob>(AI_REPLY_QUEUE, {
+    policy: 'stately',
+    heartbeatSeconds: AI_REPLY_HEARTBEAT_SECONDS,
+  }),
   concurrency: AI_REPLY_CONCURRENCY,
 };
 
@@ -5196,15 +5210,15 @@ Expected: пустой вывод.
 
 ### Task 3: Ответ AI в очереди: закрытый диалог, новое сообщение, остаток «печати»
 
-`OutgoingMessages.queueReply` для ответа AI проверяет ещё две вещи под блокировкой строки диалога: диалог закрыт — `closed` (перенос этапа 3, часть 2: «ИИ не отвечает в закрытом диалоге»); ответ отвечает не на последнее сообщение клиента (`answers`) — `superseded`: клиент написал, пока шёл ход, ответ не ставится, ход повторится со всеми сообщениями (спецификация, раздел 7). Сообщения клиента читаются так же, как их читает ход (`AiContextBuilder`): удалённые клиентом не считаются. Ничего не пишется ни в одном из отказов. `typingSince` — начало хода: задача `message.send` ответа несёт его (`MessageSendJob.typingSince`), и первое взятие ответа «печатает» только остаток времени «печати» (спецификация, раздел 8: «минимальное время "печати" … если ход занял меньше»). Остаток не больше секунды — ответ уходит сразу, без второго `sendSeen`/`startTyping` (клиент видел «печатает…» весь ход). Задача, отложенная темпом или порядком, остатка не несёт: после ожидания «печать» показывается целиком.
+`OutgoingMessages.queueReply` для ответа AI проверяет ещё две вещи под блокировкой строки диалога: диалог закрыт — `closed` (перенос этапа 3, часть 2: «ИИ не отвечает в закрытом диалоге»); ответ отвечает не на последнее сообщение клиента (`answers`) — `superseded`: клиент написал, пока шёл ход, ответ не ставится, ход повторится со всеми сообщениями (спецификация, раздел 7). Сообщения клиента читаются так же, как их читает ход (`AiContextBuilder`): удалённые клиентом не считаются. Ещё один отказ ответа AI — `disabled`: AI выключен (`ai.enabled`, читается из базы без кеша через ту же транзакцию: выключатель останавливает и ходы, уже идущие; ответ с передачей менеджеру `handoff` уходит). Ничего не пишется ни в одном из отказов. `typingSince` — начало хода: задача `message.send` ответа несёт его (`MessageSendJob.typingSince`), и первое взятие ответа «печатает» только остаток времени «печати» (спецификация, раздел 8: «минимальное время "печати" … если ход занял меньше»). Остаток не больше секунды — ответ уходит сразу, без второго `sendSeen`/`startTyping` (клиент видел «печатает…» весь ход). Задача, отложенная темпом или порядком, остатка не несёт: после ожидания «печать» показывается целиком.
 
 **Files:**
-- Modify: `apps/api/src/channels/outgoing-messages.ts` (весь файл), `apps/api/src/channels/message-sender.ts` (весь файл), `apps/api/src/worker/worker.module.ts` (весь файл), `apps/api/src/conversations/conversation-modes.ts` (весь файл)
+- Modify: `apps/api/src/channels/outgoing-messages.ts` (весь файл), `apps/api/src/channels/message-sender.ts` (весь файл), `apps/api/src/worker/worker.module.ts` (весь файл), `apps/api/src/conversations/conversation-modes.ts` (весь файл), `apps/api/test/support/worker-test-module.ts` и одиннадцать тестов с `OutgoingMessages` (`ai-handoff`, `conversation-attention`, `message-hold`, `message-replies`, `message-sender-pace`, `message-sender`, `outgoing-messages`, `settings-in-transaction`, `system-notes`, `channel-pipeline`, `waha-pipeline`; правка `git apply` шага 3)
 - Test: `apps/api/test/ai-reply-queueing.int-spec.ts` (новый), `apps/api/test/conversation-modes.int-spec.ts` (весь файл: ещё один тест)
 
 **Interfaces:**
 - Consumes: `MessageSendJob.typingSince` (задача 1).
-- Produces: `QueueOutcome` — ещё `closed` и `superseded`; `QueueOptions.answers`, `QueueOptions.typingSince`; `MessageSender.send(messageId, lastAttempt, guard?, typingSince?)`.
+- Produces: `QueueOutcome` — ещё `closed`, `disabled` и `superseded`; `OutgoingMessages` получает `SettingsService` четвёртым аргументом; `QueueOptions.answers`, `QueueOptions.typingSince`; `MessageSender.send(messageId, lastAttempt, guard?, typingSince?)`.
 
 - [ ] **Step 1: Написать падающий тест**
 
@@ -5229,6 +5243,7 @@ import { QueueService } from '../src/queue/queue.module.js';
 import { MESSAGE_SEND_QUEUE } from '../src/queue/queues.js';
 import { SettingsService } from '../src/settings/settings.service.js';
 import { TestChannel } from './support/test-channel.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 /** A number of this file: tests of other files never list it. */
 const numberOf = () => `9962${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
@@ -5261,7 +5276,8 @@ describe('the queueing of an AI reply', () => {
         { warn: () => undefined },
       ),
     );
-  const outgoing = (phone: string) => new OutgoingMessages(pool, allowListOf([phone]), queue);
+  const outgoing = (phone: string) =>
+    new OutgoingMessages(pool, allowListOf([phone]), queue, settingsStub({ 'ai.enabled': true }));
   const sender = (phone: string) =>
     new MessageSender(db, pool, [channel], allowListOf([phone]), queue, PACE, logger);
   /** The customer writes `text` at `at`; the ids of their conversation and message. */
@@ -5328,6 +5344,30 @@ describe('the queueing of an AI reply', () => {
 
     expect(outcome).toEqual({ outcome: 'closed' });
     expect(await aiMessagesOf(conversationId)).toEqual([]);
+  });
+
+  it('gives an AI reply up while the AI is switched off, but lets its handoff go', async () => {
+    const phone = numberOf();
+    const { conversationId } = await write(phone, 'Нужен тур');
+    const off = new OutgoingMessages(
+      pool,
+      allowListOf([phone]),
+      queue,
+      settingsStub({ 'ai.enabled': false }),
+    );
+
+    expect(await off.queueReply({ conversationId, author: 'ai', text: REPLY })).toEqual({
+      outcome: 'disabled',
+    });
+    expect(await aiMessagesOf(conversationId)).toEqual([]);
+
+    const handed = await off.queueReply({
+      conversationId,
+      author: 'ai',
+      text: REPLY,
+      handoff: { reason: 'asked', topic: 'customer_asked', summary: 'Вопрос о визе' },
+    });
+    expect(handed.outcome).toBe('queued');
   });
 
   it("hands the AI's earlier replies not sent yet over with its last one: they go in human too", async () => {
@@ -5809,6 +5849,7 @@ import { DATABASE_POOL } from '../db/database.module.js';
 import { conversations, customerIdentities, messages } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
 import { messageSendQueue } from '../queue/queues.js';
+import { SettingsService } from '../settings/settings.service.js';
 
 /**
  * A reply to put in the queue: the AI's (stage 4) or a manager's from the panel (part 6). An AI
@@ -5830,7 +5871,8 @@ export type OutgoingReply =
  * `missing` — no such conversation; `refused` — its contact is not on the allow-list; `not-ai` — an
  * AI reply to a conversation a manager answers; `late` — an AI reply to a conversation marked for a
  * manager (a message of the customer came too late for the AI: spec, section 8 «Сверка»);
- * `closed` — an AI reply to a closed conversation (stage 4, part 4); `superseded` — an AI reply to
+ * `disabled` — an AI reply (not its handoff) while the AI is switched off (`ai.enabled`, read from
+ * the database, not the cache: the switch is an emergency stop); `closed` — an AI reply to a closed conversation (stage 4, part 4); `superseded` — an AI reply to
  * a message that is no longer the customer's latest (the customer wrote while the turn ran: spec,
  * section 7); `no-target` — the message it quotes is not of the conversation, or WhatsApp does not
  * have it (not gone out: no id to quote it by). Nothing is written but for `queued`.
@@ -5838,7 +5880,15 @@ export type OutgoingReply =
 export type QueueOutcome =
   | { outcome: 'queued'; messageId: string }
   | {
-      outcome: 'missing' | 'refused' | 'not-ai' | 'late' | 'closed' | 'superseded' | 'no-target';
+      outcome:
+        | 'missing'
+        | 'refused'
+        | 'not-ai'
+        | 'late'
+        | 'closed'
+        | 'disabled'
+        | 'superseded'
+        | 'no-target';
     };
 
 /** What else is written with the reply. */
@@ -5887,6 +5937,7 @@ export class OutgoingMessages {
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
     private readonly allowList: ContactAllowList,
     private readonly queue: QueueService,
+    @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'current'>,
   ) {}
 
   async queueReply(reply: OutgoingReply, options: QueueOptions = {}): Promise<QueueOutcome> {
@@ -5919,6 +5970,14 @@ export class OutgoingMessages {
         if (reply.author === 'ai' && conversation.mode === 'human') return { outcome: 'not-ai' };
         if (reply.author === 'ai' && conversation.attention !== null) return { outcome: 'late' };
         if (reply.author === 'ai' && conversation.status === 'closed') return { outcome: 'closed' };
+        // The AI was switched off while the turn ran: its reply does not go (its handoff does).
+        if (
+          reply.author === 'ai' &&
+          reply.handoff === undefined &&
+          !(await this.settings.current('ai.enabled', tx))
+        ) {
+          return { outcome: 'disabled' };
+        }
         if (
           reply.author === 'ai' &&
           options.answers !== undefined &&
@@ -7116,6 +7175,307 @@ export class ConversationModes {
 }
 ```
 
+Остальные файлы, которым конструктор `OutgoingMessages` теперь нужны настройки (`ai.enabled` читается в транзакции ответа AI; тесты, которые ставят ответ AI, включают его), и заглушка настроек с `current`. Применить правку:
+
+```bash
+git apply <<'EOF'
+diff --git a/apps/api/test/ai-handoff.int-spec.ts b/apps/api/test/ai-handoff.int-spec.ts
+index c963bb9..b968f3c 100644
+--- a/apps/api/test/ai-handoff.int-spec.ts
++++ b/apps/api/test/ai-handoff.int-spec.ts
+@@ -28,4 +28,5 @@ import { QueueService } from '../src/queue/queue.module.js';
+ import { SettingsService } from '../src/settings/settings.service.js';
+ import { TestChannel } from './support/test-channel.js';
++import { settingsStub } from './support/worker-test-module.js';
+ 
+ /** A number of this file: tests of other files never list it. */
+@@ -57,5 +58,6 @@ describe("the AI's last reply before a manager", () => {
+       ),
+     );
+-  const outgoing = (phone: string) => new OutgoingMessages(pool, allowListOf([phone]), queue);
++  const outgoing = (phone: string) =>
++    new OutgoingMessages(pool, allowListOf([phone]), queue, settingsStub({ 'ai.enabled': true }));
+   const sender = (phone: string) =>
+     new MessageSender(db, pool, [channel], allowListOf([phone]), queue, UNLIMITED, logger);
+diff --git a/apps/api/test/channel-pipeline.int-spec.ts b/apps/api/test/channel-pipeline.int-spec.ts
+index 496a811..aeee633 100644
+--- a/apps/api/test/channel-pipeline.int-spec.ts
++++ b/apps/api/test/channel-pipeline.int-spec.ts
+@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
+ import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
+ import { loadConfig } from '../src/config/config.js';
++import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+ import type { Db } from '../src/db/client.js';
+-import { DATABASE } from '../src/db/database.module.js';
++import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
+ import {
+   attachments,
+@@ -24,4 +25,5 @@ import { createWorkerApp } from '../src/worker/create-worker-app.js';
+ import { createLogCapture } from './support/log-capture.js';
+ import { TestChannel } from './support/test-channel.js';
++import { settingsStub } from './support/worker-test-module.js';
+ 
+ /** A number of this file: tests of other files never list it. */
+@@ -130,7 +132,10 @@ describe('the channel pipeline in the worker', () => {
+       .where(eq(customerIdentities.externalId, PHONE));
+ 
+-    const outcome = await app
+-      .get(OutgoingMessages)
+-      .queueReply({ conversationId: conversation!.id, author: 'ai', text: REPLY });
++    const outcome = await new OutgoingMessages(
++      app.get(DATABASE_POOL),
++      app.get(ContactAllowList),
++      app.get(QueueService),
++      settingsStub({ 'ai.enabled': true }),
++    ).queueReply({ conversationId: conversation!.id, author: 'ai', text: REPLY });
+ 
+     expect(outcome.outcome).toBe('queued');
+diff --git a/apps/api/test/conversation-attention.int-spec.ts b/apps/api/test/conversation-attention.int-spec.ts
+index 60b70ee..57bd1ad 100644
+--- a/apps/api/test/conversation-attention.int-spec.ts
++++ b/apps/api/test/conversation-attention.int-spec.ts
+@@ -18,4 +18,5 @@ import { createBoss } from '../src/queue/pg-boss.js';
+ import { QueueService } from '../src/queue/queue.module.js';
+ import { SettingsService } from '../src/settings/settings.service.js';
++import { settingsStub } from './support/worker-test-module.js';
+ 
+ /** A number of this file: tests of other files never list it. */
+@@ -60,5 +61,10 @@ describe('conversations under the reconcile (stage 3, part 5)', () => {
+     (await db.select().from(conversations).where(eq(conversations.id, id)))[0]!;
+   const aiReply = (phone: string, conversationId: string) =>
+-    new OutgoingMessages(pool, allowList([phone]), queue).queueReply({
++    new OutgoingMessages(
++      pool,
++      allowList([phone]),
++      queue,
++      settingsStub({ 'ai.enabled': true }),
++    ).queueReply({
+       conversationId,
+       author: 'ai',
+@@ -269,5 +275,10 @@ describe('conversations under the reconcile (stage 3, part 5)', () => {
+       expect((await conversationOf(conversationId)).attention).toBe('late_message');
+ 
+-      const answer = await new OutgoingMessages(pool, allowList([phone]), queue).queueReply({
++      const answer = await new OutgoingMessages(
++        pool,
++        allowList([phone]),
++        queue,
++        settingsStub({ 'ai.enabled': true }),
++      ).queueReply({
+         conversationId,
+         author: 'manager',
+diff --git a/apps/api/test/message-hold.int-spec.ts b/apps/api/test/message-hold.int-spec.ts
+index dae1389..3d35e25 100644
+--- a/apps/api/test/message-hold.int-spec.ts
++++ b/apps/api/test/message-hold.int-spec.ts
+@@ -18,4 +18,5 @@ import { QueueService } from '../src/queue/queue.module.js';
+ import { SettingsService } from '../src/settings/settings.service.js';
+ import { TestChannel } from './support/test-channel.js';
++import { settingsStub } from './support/worker-test-module.js';
+ 
+ /** A number of this file: tests of other files never list it. */
+@@ -69,5 +70,10 @@ describe('holding messages for the channel', () => {
+   };
+   const reply = async (phone: string, conversationId: string) => {
+-    const outcome = await new OutgoingMessages(pool, allowList([phone]), queue).queueReply({
++    const outcome = await new OutgoingMessages(
++      pool,
++      allowList([phone]),
++      queue,
++      settingsStub({ 'ai.enabled': true }),
++    ).queueReply({
+       conversationId,
+       author: 'ai',
+diff --git a/apps/api/test/message-replies.int-spec.ts b/apps/api/test/message-replies.int-spec.ts
+index 7aa67f3..7cac8dd 100644
+--- a/apps/api/test/message-replies.int-spec.ts
++++ b/apps/api/test/message-replies.int-spec.ts
+@@ -26,4 +26,5 @@ import { SettingsService } from '../src/settings/settings.service.js';
+ import { TestChannel } from './support/test-channel.js';
+ import { messageAny, messageIdOf } from './support/waha-events.js';
++import { settingsStub } from './support/worker-test-module.js';
+ 
+ /** A number of this file: tests of other files never list it. */
+@@ -50,5 +51,6 @@ describe('replies to a message', () => {
+     );
+   const store = (phone: string) => new ConversationsStore(pool, allowListOf([phone]));
+-  const outgoing = (phone: string) => new OutgoingMessages(pool, allowListOf([phone]), queue);
++  const outgoing = (phone: string) =>
++    new OutgoingMessages(pool, allowListOf([phone]), queue, settingsStub({ 'ai.enabled': true }));
+ 
+   /** A message of the customer, stored as the webhook would. */
+diff --git a/apps/api/test/message-sender-pace.int-spec.ts b/apps/api/test/message-sender-pace.int-spec.ts
+index 99ccde6..7b4f4cd 100644
+--- a/apps/api/test/message-sender-pace.int-spec.ts
++++ b/apps/api/test/message-sender-pace.int-spec.ts
+@@ -17,4 +17,5 @@ import { QueueService } from '../src/queue/queue.module.js';
+ import { SettingsService } from '../src/settings/settings.service.js';
+ import { TestChannel } from './support/test-channel.js';
++import { settingsStub } from './support/worker-test-module.js';
+ 
+ /** A number of this file: tests of other files never list it. */
+@@ -55,5 +56,6 @@ describe('the pace and the order of sending (message.send)', () => {
+   const allowListOf = (numbers: string[]) =>
+     new ContactAllowList(settingsOf({ 'whatsapp.allowedNumbers': numbers }));
+-  const outgoing = (numbers: string[]) => new OutgoingMessages(pool, allowListOf(numbers), queue);
++  const outgoing = (numbers: string[]) =>
++    new OutgoingMessages(pool, allowListOf(numbers), queue, settingsStub({ 'ai.enabled': true }));
+   const sender = (numbers: string[], pace: PaceSource) =>
+     new MessageSender(db, pool, [channel], allowListOf(numbers), queue, pace, logger);
+diff --git a/apps/api/test/message-sender.int-spec.ts b/apps/api/test/message-sender.int-spec.ts
+index 8dddd00..9f9db85 100644
+--- a/apps/api/test/message-sender.int-spec.ts
++++ b/apps/api/test/message-sender.int-spec.ts
+@@ -28,4 +28,5 @@ import { TerminalJobError } from '../src/queue/terminal-job-error.js';
+ import { SettingsService } from '../src/settings/settings.service.js';
+ import { TestChannel } from './support/test-channel.js';
++import { settingsStub } from './support/worker-test-module.js';
+ 
+ /** A number of this file: tests of other files never list it. */
+@@ -64,5 +65,6 @@ describe('sending messages (message.send)', () => {
+       ),
+     );
+-  const outgoing = (numbers: string[]) => new OutgoingMessages(pool, allowListOf(numbers), queue);
++  const outgoing = (numbers: string[]) =>
++    new OutgoingMessages(pool, allowListOf(numbers), queue, settingsStub({ 'ai.enabled': true }));
+   const sender = (numbers: string[], pace = UNLIMITED) =>
+     new MessageSender(db, pool, [channel], allowListOf(numbers), queue, pace, logger);
+diff --git a/apps/api/test/outgoing-messages.int-spec.ts b/apps/api/test/outgoing-messages.int-spec.ts
+index 710ad4d..72b3c88 100644
+--- a/apps/api/test/outgoing-messages.int-spec.ts
++++ b/apps/api/test/outgoing-messages.int-spec.ts
+@@ -13,4 +13,5 @@ import { createBoss } from '../src/queue/pg-boss.js';
+ import { QueueService } from '../src/queue/queue.module.js';
+ import { SettingsService } from '../src/settings/settings.service.js';
++import { settingsStub } from './support/worker-test-module.js';
+ 
+ /** A number of this file: tests of other files never list it. */
+@@ -32,5 +33,6 @@ describe('putting replies in the queue', () => {
+       ),
+     );
+-  const outgoing = (numbers: string[]) => new OutgoingMessages(pool, allowListOf(numbers), queue);
++  const outgoing = (numbers: string[]) =>
++    new OutgoingMessages(pool, allowListOf(numbers), queue, settingsStub({ 'ai.enabled': true }));
+   const modes = () => new ConversationModes(pool);
+ 
+diff --git a/apps/api/test/settings-in-transaction.int-spec.ts b/apps/api/test/settings-in-transaction.int-spec.ts
+index 032ad21..a7ba800 100644
+--- a/apps/api/test/settings-in-transaction.int-spec.ts
++++ b/apps/api/test/settings-in-transaction.int-spec.ts
+@@ -15,4 +15,5 @@ import { QueueService } from '../src/queue/queue.module.js';
+ import { SettingsService } from '../src/settings/settings.service.js';
+ import { SettingsStore } from '../src/settings/settings-store.js';
++import { settingsStub } from './support/worker-test-module.js';
+ 
+ /** A number of this file: tests of other files never list it. */
+@@ -144,5 +145,10 @@ describe('settings read inside a transaction', () => {
+     const managerId = await newManager();
+ 
+-    const outcome = await new OutgoingMessages(single, allowListOf([phone]), queue).queueReply({
++    const outcome = await new OutgoingMessages(
++      single,
++      allowListOf([phone]),
++      queue,
++      settingsStub({ 'ai.enabled': true }),
++    ).queueReply({
+       conversationId,
+       author: 'manager',
+@@ -173,5 +179,10 @@ describe('settings read inside a transaction', () => {
+     const writer = await newManager();
+     const holder = await newManager();
+-    const outgoing = new OutgoingMessages(pool, allowListOf([phone]), queue);
++    const outgoing = new OutgoingMessages(
++      pool,
++      allowListOf([phone]),
++      queue,
++      settingsStub({ 'ai.enabled': true }),
++    );
+ 
+     await outgoing.queueReply({
+diff --git a/apps/api/test/support/worker-test-module.ts b/apps/api/test/support/worker-test-module.ts
+index 7f3ce1d..c43e55d 100644
+--- a/apps/api/test/support/worker-test-module.ts
++++ b/apps/api/test/support/worker-test-module.ts
+@@ -15,13 +15,12 @@ export type TestSettings = { [K in SettingKey]?: SettingValue<K> };
+ 
+ /** Settings read from `values`, then the defaults: nothing is read from or written to the database. */
+-export function settingsStub(values: TestSettings): Pick<SettingsService, 'get'> {
+-  return {
+-    get: <K extends SettingKey>(key: K) =>
+-      Promise.resolve(
+-        (Object.hasOwn(values, key)
+-          ? values[key]
+-          : settingDefinition(key).default) as SettingValue<K>,
+-      ),
+-  };
++export function settingsStub(values: TestSettings): Pick<SettingsService, 'get' | 'current'> {
++  const read = <K extends SettingKey>(key: K) =>
++    Promise.resolve(
++      (Object.hasOwn(values, key)
++        ? values[key]
++        : settingDefinition(key).default) as SettingValue<K>,
++    );
++  return { get: read, current: read };
+ }
+ 
+diff --git a/apps/api/test/system-notes.int-spec.ts b/apps/api/test/system-notes.int-spec.ts
+index 7d01357..cebaf76 100644
+--- a/apps/api/test/system-notes.int-spec.ts
++++ b/apps/api/test/system-notes.int-spec.ts
+@@ -15,4 +15,5 @@ import { QueueService } from '../src/queue/queue.module.js';
+ import { SettingsService } from '../src/settings/settings.service.js';
+ import { LeadFixtures } from './support/lead-fixtures.js';
++import { settingsStub } from './support/worker-test-module.js';
+ 
+ /** A number of this file: tests of other files never list it. */
+@@ -165,5 +166,10 @@ describe('the notes of the system of a change of who answers', () => {
+     const conversationId = await conversationWith(phone);
+     const aiperi = await newManager('Айпери');
+-    const outgoing = new OutgoingMessages(pool, allowListOf([phone]), queue);
++    const outgoing = new OutgoingMessages(
++      pool,
++      allowListOf([phone]),
++      queue,
++      settingsStub({ 'ai.enabled': true }),
++    );
+     const reply = (text: string) =>
+       outgoing.queueReply({ conversationId, author: 'manager', managerId: aiperi, text });
+diff --git a/apps/api/test/waha-pipeline.int-spec.ts b/apps/api/test/waha-pipeline.int-spec.ts
+index 3acce03..f802815 100644
+--- a/apps/api/test/waha-pipeline.int-spec.ts
++++ b/apps/api/test/waha-pipeline.int-spec.ts
+@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
+ import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
+ import { loadConfig } from '../src/config/config.js';
++import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+ import type { Db } from '../src/db/client.js';
+-import { DATABASE } from '../src/db/database.module.js';
++import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
+ import {
+   attachments,
+@@ -26,4 +27,5 @@ import { FakeWahaServer } from './support/fake-waha-server.js';
+ import { createLogCapture } from './support/log-capture.js';
+ import { messageAny, messageIdOf, sessionStatus } from './support/waha-events.js';
++import { settingsStub } from './support/worker-test-module.js';
+ 
+ const API_KEY = 'test-waha-api-key-0123456789abcdef01234';
+@@ -167,7 +169,10 @@ describe('WhatsApp through WAHA in the worker', () => {
+     const before = waha.requests.length;
+ 
+-    const outcome = await app
+-      .get(OutgoingMessages)
+-      .queueReply({ conversationId: conversation!.id, author: 'ai', text: REPLY });
++    const outcome = await new OutgoingMessages(
++      app.get(DATABASE_POOL),
++      app.get(ContactAllowList),
++      app.get(QueueService),
++      settingsStub({ 'ai.enabled': true }),
++    ).queueReply({ conversationId: conversation!.id, author: 'ai', text: REPLY });
+ 
+     const messageId = (outcome as { messageId: string }).messageId;
+EOF
+```
+
 - [ ] **Step 4: Убедиться, что тест проходит**
 
 Run: `pnpm vitest run apps/api/test/ai-reply-queueing.int-spec.ts apps/api/test/conversation-modes.int-spec.ts`
@@ -7126,7 +7486,7 @@ Expected: PASS. `Test Files  2 passed (2)` и `Tests  21 passed (21)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  228 passed (228)` и `Tests  2624 passed (2624)`.
+Expected: код выхода 0; `Test Files  228 passed (228)` и `Tests  2625 passed (2625)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -7905,7 +8265,7 @@ Expected: PASS. `Test Files  1 passed (1)` и `Tests  3 passed (3)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  229 passed (229)` и `Tests  2627 passed (2627)`.
+Expected: код выхода 0; `Test Files  229 passed (229)` и `Tests  2628 passed (2628)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -7926,11 +8286,12 @@ Expected: пустой вывод.
 
 **Files:**
 - Create: `apps/api/src/ai/ai-turns.ts`
+- Modify: `apps/api/src/ai/ai-run-log.ts` (`bishkekDayStart`, `spentSince`; правка `git apply` шага 3)
 - Test: `apps/api/test/ai-turns.int-spec.ts` (новый)
 
 **Interfaces:**
 - Consumes: `aiReplyQueue` (задача 1), `AiRunLog.finish` (часть 2), `ContactAllowList.listedNumbers`, `holdOf` (этап 3).
-- Produces: `AiTurns` (`take`, `renew`, `finishIn`, `restart`, `end`, `fail`, `handedOverIn`), `TakeConditions`, `TakeOutcome`, `TakenTurn`, `SkipReason`, `LaterReason`, `TURN_LEASE_MS`, `TURN_BUSY_WAIT_MS`, `UNCHECKED_WAIT_MS`, `RESTRICTED_WAIT_MS`, `AI_FAILURES_BEFORE_HANDOFF`, `bishkekDayStart`.
+- Produces: `AiTurns` (`take`, `renew`, `finishIn`, `restart`, `end`, `fail`, `handedOverIn`, `markForManager`), `AiRunLog.spentSince`, `TakeConditions`, `TakeOutcome`, `TakenTurn`, `SkipReason`, `LaterReason`, `TURN_LEASE_MS`, `TURN_BUSY_WAIT_MS`, `UNCHECKED_WAIT_MS`, `RESTRICTED_WAIT_MS`, `AI_FAILURES_BEFORE_HANDOFF`, `bishkekDayStart`.
 
 - [ ] **Step 1: Написать падающий тест**
 
@@ -8404,6 +8765,18 @@ describe('the turns of the AI', () => {
       expect(await turns.renew(turn.id)).toBe(false);
     });
 
+    it('ends a turn whose conversation a manager took or closed, instead of renewing it', async () => {
+      const { conversationId } = await due();
+      const turn = await taken(conversationId);
+      await db
+        .update(conversations)
+        .set({ mode: 'human' })
+        .where(eq(conversations.id, conversationId));
+
+      expect(await turns.renew(turn.id)).toBe(false);
+      expect((await turnsOf(conversationId))[0]).toMatchObject({ status: 'done' });
+    });
+
     it("finishes in the reply's transaction: the failures in a row are over, the language is kept", async () => {
       const { conversationId, customerId } = await due();
       const turn = await taken(conversationId);
@@ -8525,7 +8898,9 @@ import {
 import { QueueService } from '../queue/queue.module.js';
 import { aiReplyQueue } from '../queue/queues.js';
 import type { CustomerLanguage } from './ai-context.js';
-import { AiRunLog } from './ai-run-log.js';
+import { AiRunLog, bishkekDayStart } from './ai-run-log.js';
+
+export { bishkekDayStart };
 
 /**
  * How long a job holds a turn without renewing it. The job renews it with every refresh of
@@ -8543,9 +8918,6 @@ export const UNCHECKED_WAIT_MS = 60_000;
 export const RESTRICTED_WAIT_MS = 10 * 60_000;
 /** Failed turns in a row after which the conversation goes to a manager (spec, sections 7 and 10). */
 export const AI_FAILURES_BEFORE_HANDOFF = 2;
-/** The day of the daily limit is Bishkek's (UTC+6 all year). */
-const LIMIT_TIME_ZONE = 'Asia/Bishkek';
-const LIMIT_TIME_ZONE_OFFSET = '+06:00';
 
 /**
  * Why a turn does not start: `missing` — no such conversation; `not_ai` — a manager answers it;
@@ -8619,12 +8991,6 @@ const ATTENTION_OF: Partial<Record<SkipReason, ConversationAttention>> = {
 /** Whether a skip leaves the conversation waiting for a manager. */
 export function marksForManager(reason: SkipReason): boolean {
   return ATTENTION_OF[reason] !== undefined;
-}
-
-/** Midnight in Bishkek of the day `now` falls on: the start of the daily limit. */
-export function bishkekDayStart(now: Date): Date {
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: LIMIT_TIME_ZONE }).format(now);
-  return new Date(`${day}T00:00:00${LIMIT_TIME_ZONE_OFFSET}`);
 }
 
 /** The conversation as a turn reads it. */
@@ -8819,6 +9185,8 @@ export class AiTurns {
       }
     }
     if (!conditions.keyed) return { kind: 'skip', reason: 'no_key' };
+    // One take at a time reads the spending: two jobs never both find the last cents free.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('ai.daily-budget', 0))`);
     if ((await this.#spentToday(tx, now)) >= conditions.dailyBudgetUsd) {
       return { kind: 'skip', reason: 'budget' };
     }
@@ -8895,6 +9263,24 @@ export class AiTurns {
       );
   }
 
+  /**
+   * The conversation waits for a manager: marked `attention` unless it is marked already (the
+   * budget ran out in the middle of a turn: AiTurnError `budget`).
+   */
+  async markForManager(conversationId: string, attention: ConversationAttention): Promise<void> {
+    await withoutCustomerData('mark a conversation for a manager', () =>
+      withTransaction(this.pool, async (tx) => {
+        await tx
+          .update(conversations)
+          .set({
+            attention: sql`coalesce(${conversations.attention}, ${attention})`,
+            attentionAt: sql`coalesce(${conversations.attentionAt}, now())`,
+          })
+          .where(eq(conversations.id, conversationId));
+      }),
+    );
+  }
+
   /** Ends a turn left `running` by another job, with the passes it left running. */
   async #close(tx: Tx, turnId: string, status: 'done' | 'interrupted'): Promise<void> {
     await tx
@@ -8916,29 +9302,46 @@ export class AiTurns {
     );
   }
 
-  /** Renews the lease of a turn the job holds; false when the turn is no longer running. */
+  /**
+   * Renews the lease of a turn the job holds; false when the turn is no longer running. A turn
+   * whose conversation a manager took or closed meanwhile ends (`done`) instead of being renewed:
+   * its pass would only spend and show "typing…" on the owner's number.
+   */
   async renew(turnId: string, now = new Date()): Promise<boolean> {
-    const renewed = await withoutCustomerData('renew a turn of the AI', () =>
-      withTransaction(this.pool, (tx) =>
-        tx
+    return withoutCustomerData('renew a turn of the AI', () =>
+      withTransaction(this.pool, async (tx) => {
+        const renewed = await tx
           .update(aiTurns)
           .set({ leaseUntil: new Date(now.getTime() + TURN_LEASE_MS) })
-          .where(and(eq(aiTurns.id, turnId), eq(aiTurns.status, 'running')))
-          .returning({ id: aiTurns.id }),
-      ),
+          .where(
+            and(
+              eq(aiTurns.id, turnId),
+              eq(aiTurns.status, 'running'),
+              sql`exists (select 1 from ${conversations} c where c.id = ${aiTurns.conversationId} and c.mode = 'ai' and c.status = 'open')`,
+            ),
+          )
+          .returning({ id: aiTurns.id });
+        if (renewed.length > 0) return true;
+        await tx
+          .update(aiTurns)
+          .set({ status: 'done', finishedAt: sql`now()` })
+          .where(and(eq(aiTurns.id, turnId), eq(aiTurns.status, 'running')));
+        return false;
+      }),
     );
-    return renewed.length > 0;
   }
 
   /**
    * The turn replied, in the transaction that queues its reply (OutgoingMessages, which holds the
    * conversation's row): `done`, the failures in a row are over, the customer's language is kept.
-   * False when the turn is no longer running (another job took it over): the caller rolls back.
+   * `answered`: the customer's latest message the reply answers, when it does. False when the turn
+   * is no longer running (another job took it over): the caller rolls back.
    */
   async finishIn(
     tx: Tx,
     turn: Pick<TakenTurn, 'id' | 'conversationId'>,
     language: CustomerLanguage | null,
+    answered: string | null = null,
   ): Promise<boolean> {
     const done = await tx
       .update(aiTurns)
@@ -8946,6 +9349,20 @@ export class AiTurns {
       .where(and(eq(aiTurns.id, turn.id), eq(aiTurns.status, 'running')))
       .returning({ id: aiTurns.id });
     if (done.length === 0) return false;
+    if (answered !== null) {
+      // The reply answers the customer's latest message: a series that began no later than that
+      // message was stored is answered too (it came after the take, before the pass read the
+      // history). A later edit keeps its due time: its series began after the message.
+      await tx
+        .update(conversations)
+        .set({ aiDueAt: null, aiSeriesStartedAt: null })
+        .where(
+          and(
+            eq(conversations.id, turn.conversationId),
+            sql`${conversations.aiSeriesStartedAt} <= (select m.created_at from ${messages} m where m.id = ${answered}::uuid)`,
+          ),
+        );
+    }
     await tx
       .update(conversations)
       .set({ aiFailures: 0 })
@@ -9085,6 +9502,53 @@ export class AiTurns {
 }
 ```
 
+`bishkekDayStart` и сумма расхода за день переехали в `AiRunLog` (проход проверяет предел и между запросами, задача 6); `ai-turns.ts` по-прежнему отдаёт `bishkekDayStart`. Применить правку:
+
+```bash
+git apply <<'EOF'
+diff --git a/apps/api/src/ai/ai-run-log.ts b/apps/api/src/ai/ai-run-log.ts
+index 9e84437..9125fcc 100644
+--- a/apps/api/src/ai/ai-run-log.ts
++++ b/apps/api/src/ai/ai-run-log.ts
+@@ -1,5 +1,5 @@
+ import { type AiModel, aiCostUsd, type AiUsage } from '@amin/contracts';
+ import { Injectable } from '@nestjs/common';
+-import { and, eq, sql } from 'drizzle-orm';
++import { and, eq, gte, sql } from 'drizzle-orm';
+ import type { ResponseUsage } from 'openai/resources/responses/responses';
+ import type { Db, Tx } from '../db/client.js';
+@@ -7,4 +7,14 @@ import { InjectDb } from '../db/database.module.js';
+ import { aiRuns, type PromptKey, toolCalls } from '../db/schema.js';
+ 
++/** The daily limit of the AI's spending begins at midnight of this zone (the owner's: Bishkek). */
++const LIMIT_TIME_ZONE = 'Asia/Bishkek';
++const LIMIT_TIME_ZONE_OFFSET = '+06:00';
++
++/** Midnight in Bishkek of the day `now` falls on: the start of the daily limit. */
++export function bishkekDayStart(now: Date): Date {
++  const day = new Intl.DateTimeFormat('en-CA', { timeZone: LIMIT_TIME_ZONE }).format(now);
++  return new Date(`${day}T00:00:00${LIMIT_TIME_ZONE_OFFSET}`);
++}
++
+ /** The longest error code `ai_runs` keeps (its check). */
+ const RUN_ERROR_MAX = 100;
+@@ -76,4 +86,13 @@ export class AiRunLog {
+   }
+ 
++  /** What the AI cost since `since`, in US dollars (by `ai_runs_created_at_idx`). */
++  async spentSince(since: Date): Promise<number> {
++    const [row] = await this.db
++      .select({ spent: sql<string>`coalesce(sum(${aiRuns.costUsd}), 0)` })
++      .from(aiRuns)
++      .where(gte(aiRuns.createdAt, since));
++    return Number(row?.spent ?? 0);
++  }
++
+   /** Adds one response of `model` to the pass: a step, its tokens and what it cost. */
+   async addResponse(
+EOF
+```
+
 - [ ] **Step 4: Убедиться, что тест проходит**
 
 Run: `pnpm vitest run apps/api/test/ai-turns.int-spec.ts`
@@ -9095,7 +9559,7 @@ Expected: PASS. `Test Files  1 passed (1)` и `Tests  23 passed (23)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  230 passed (230)` и `Tests  2650 passed (2650)`.
+Expected: код выхода 0; `Test Files  230 passed (230)` и `Tests  2652 passed (2652)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -9116,7 +9580,7 @@ Expected: пустой вывод.
 
 **Files:**
 - Create: `apps/api/src/ai/ai-replies.ts`
-- Modify: `apps/api/src/ai/ai-turn.ts` (весь файл), `apps/api/src/worker/worker.module.ts` (весь файл), `apps/api/src/channels/channels-worker.module.ts` (весь файл), `apps/api/test/worker-queue.int-spec.ts` (весь файл: обработчик `ai.reply`)
+- Modify: `apps/api/src/ai/ai-turn.ts` (весь файл), `apps/api/src/worker/worker.module.ts` (весь файл), `apps/api/src/channels/channels-worker.module.ts` (весь файл), `apps/api/test/worker-queue.int-spec.ts` (весь файл: обработчик `ai.reply`), `apps/api/test/ai-turn.int-spec.ts` (предел расхода между запросами; правка `git apply` шага 3)
 - Test: `apps/api/test/ai-replies.int-spec.ts` (новый), `apps/api/src/ai/ai-turn-stop.spec.ts` (новый)
 
 **Interfaces:**
@@ -9308,7 +9772,7 @@ describe('the job ai.reply', () => {
           return pass(conversationId, options);
         },
       },
-      new OutgoingMessages(pool, allowList(), queue),
+      new OutgoingMessages(pool, allowList(), queue, settingsStub(SETTINGS)),
       runs,
       prompts,
       settingsStub(SETTINGS),
@@ -9560,6 +10024,18 @@ describe('the job ai.reply', () => {
     ]);
   });
 
+  it('answers once a message stored after the take, before the pass read the history', async () => {
+    const { phone, conversationId } = await customerWho('Нужен тур');
+    pass = async (id, options) => {
+      if (calls === 1) await write(phone, 'На двоих');
+      return replyOf(id, options);
+    };
+
+    expect(await replies.reply(conversationId)).toEqual({ outcome: 'queued' });
+    expect(await replies.reply(conversationId)).toEqual({ outcome: 'none' });
+    expect(await aiMessagesOf(conversationId)).toHaveLength(1);
+  });
+
   it('runs one turn for two jobs of one conversation at once', async () => {
     const { conversationId } = await customerWho('Нужен тур');
     const gate = Promise.withResolvers<void>();
@@ -9667,6 +10143,25 @@ describe('the job ai.reply', () => {
       [AI_REPLY_QUEUE, conversationId],
     );
     expect(rows).toHaveLength(1);
+  });
+
+  it('stops a turn that ran the daily limit out, and calls a manager', async () => {
+    const { conversationId } = await customerWho('Нужен тур');
+    pass = async (id, options) => {
+      const { runId } = await replyOf(id, options);
+      await runs.fail(runId, 'interrupted', 'budget', 10);
+      throw new AiTurnError('budget', 'interrupted', runId);
+    };
+
+    expect(await replies.reply(conversationId)).toEqual({ outcome: 'skipped:budget' });
+
+    expect(await aiMessagesOf(conversationId)).toEqual([]);
+    expect((await turnsOf(conversationId))[0]).toMatchObject({ status: 'done' });
+    expect(await conversationOf(conversationId)).toMatchObject({
+      attention: 'ai_budget',
+      aiDueAt: null,
+    });
+    expect(presencesOf(conversationId)).toEqual(['read', 'typing', 'paused']);
   });
 
   it('gives the reply up when a manager took the conversation during the turn', async () => {
@@ -10217,7 +10712,7 @@ export class AiReplies implements BeforeApplicationShutdown {
           typingSince: turn.startedAt,
           inTransaction: async (tx, messageId) => {
             const mine =
-              (await this.turns.finishIn(tx, turn, reply.language)) &&
+              (await this.turns.finishIn(tx, turn, reply.language, answers)) &&
               (await this.runs.finish(tx, reply.runId, 'replied', messageId));
             if (!mine) {
               state.lost = true;
@@ -10288,6 +10783,14 @@ export class AiReplies implements BeforeApplicationShutdown {
       );
       this.logger.info(fields, 'AI turn interrupted');
       return { outcome: ended ? 'interrupted' : 'lost' };
+    }
+    if (error instanceof AiTurnError && error.code === 'budget' && error.handoff === null) {
+      // The daily limit ran out between two requests: no reply, a manager is called (as at the take).
+      const ended = await this.turns.end(turn, 'done');
+      await this.turns.markForManager(turn.conversationId, 'ai_budget');
+      await this.#show(gateway, turn, ['paused']);
+      this.logger.warn(fields, 'AI turn stopped: the daily limit is spent');
+      return { outcome: ended ? 'skipped:budget' : 'lost' };
     }
     if (error instanceof AiTurnError && error.code === 'model_rate_limited') {
       const wait = Math.min(
@@ -10373,6 +10876,8 @@ export class AiReplies implements BeforeApplicationShutdown {
     try {
       if (!(await this.turns.renew(turn.id))) {
         lost.abort();
+        // A manager took the conversation or closed it: the customer is not shown "typing…" any more.
+        await this.#show(gateway, turn, ['paused']);
         return;
       }
     } catch (error) {
@@ -10425,7 +10930,7 @@ import type {
 import type { AiHandoff } from '../conversations/system-notes.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { type AiContext, AiContextBuilder, type CustomerLanguage } from './ai-context.js';
-import { AiRunLog } from './ai-run-log.js';
+import { AiRunLog, bishkekDayStart } from './ai-run-log.js';
 import { AiTools, type ToolCallResult, type ToolContext } from './ai-tools.js';
 import {
   MODEL_CLIENT,
@@ -10476,7 +10981,8 @@ export interface AiTurnReply {
 /**
  * Why a pass gave no reply. `failed` — a failure of the turn (the job tries once more, the second
  * one in a row goes to a manager); `interrupted` — not the turn's fault: the worker stops
- * (`cancelled`) or OpenAI asks to wait (`model_rate_limited`, `retryAfterMs`). `runId` — the
+ * (`cancelled`), the daily limit is spent between two requests (`budget`) or OpenAI asks to wait
+ * (`model_rate_limited`, `retryAfterMs`). `runId` — the
  * pass's record, when it was started.
  */
 export class AiTurnError extends Error {
@@ -10547,11 +11053,12 @@ export class AiTurn {
 
   async run(conversationId: string, options: AiTurnOptions): Promise<AiTurnReply> {
     const started = performance.now();
-    const [modelId, effortSetting, maxSteps, historyMessages] = await Promise.all([
+    const [modelId, effortSetting, maxSteps, historyMessages, dailyBudgetUsd] = await Promise.all([
       this.settings.get('ai.model'),
       this.settings.get('ai.effort'),
       this.settings.get('ai.maxToolSteps'),
       this.settings.get('ai.contextMessages'),
+      this.settings.get('ai.dailyBudgetUsd'),
     ]);
     const model: AiModel = aiModel(modelId) ?? aiModel(DEFAULT_AI_MODEL)!;
     const effort = effortFor(model, effortSetting);
@@ -10597,6 +11104,14 @@ export class AiTurn {
       const input: ResponseInputItem[] = [...context.input];
       for (let step = 1; step <= maxSteps; step += 1) {
         const last = step === maxSteps;
+        // The limit is checked before every request after the first (the take checked the first):
+        // a turn overspends by one request at most.
+        if (
+          step > 1 &&
+          (await this.runs.spentSince(bishkekDayStart(new Date()))) >= dailyBudgetUsd
+        ) {
+          return await fail(new AiTurnError('budget', 'interrupted', runId));
+        }
         let response: ModelResponse;
         try {
           response = await this.model.respond(
@@ -11050,6 +11565,46 @@ export class WorkerModule {
 }
 ```
 
+В тестах прохода предел расхода достаточный, кроме теста о пределе. Применить правку (тест `asks the model no more once the daily limit is spent…` — в ней же):
+
+```bash
+git apply <<'EOF'
+diff --git a/apps/api/test/ai-turn.int-spec.ts b/apps/api/test/ai-turn.int-spec.ts
+index 28e9553..e4f394e 100644
+--- a/apps/api/test/ai-turn.int-spec.ts
++++ b/apps/api/test/ai-turn.int-spec.ts
+@@ -176,4 +176,5 @@ describe("the AI's turn", () => {
+     Object.assign(settings, {
+       'search.cacheMinutes': 0,
++      'ai.dailyBudgetUsd': 100,
+       'business.kgsRates': { USD: 87.5 },
+     } satisfies TestSettings);
+@@ -314,4 +315,22 @@ describe("the AI's turn", () => {
+   });
+ 
++  it('asks the model no more once the daily limit is spent, and records the pass interrupted', async () => {
++    const one = await conversationWith(['Хотим в Турцию через месяц на неделю, двое взрослых']);
++    settings['ai.dailyBudgetUsd'] = 1;
++    const usage = scriptedUsage(1_000, 2_000_000);
++    expect(aiCostUsd(LUNA, usageOf(usage))).toBeGreaterThan(1);
++    model.script(modelCall('search_tours', SEARCH, { usage }), modelText('Не должно прозвучать'));
++
++    const error = await failureOf(turn.run(one.conversationId, { turnId: one.turnId }));
++
++    expect(error).toMatchObject({ code: 'budget', status: 'interrupted' });
++    expect(model.requests).toHaveLength(1);
++    expect(await runOf(error.runId!)).toMatchObject({
++      status: 'interrupted',
++      error: 'budget',
++      steps: 1,
++    });
++  });
++
+   it('lets the model hear that a number was not shown to this customer, and go on', async () => {
+     const one = await conversationWith(['Беру T1']);
+EOF
+```
+
 - [ ] **Step 4: Убедиться, что тесты проходят**
 
 Run: `pnpm vitest run apps/api/test/ai-replies.int-spec.ts apps/api/src/ai/ai-turn-stop.spec.ts apps/api/test/worker-queue.int-spec.ts`
@@ -11060,7 +11615,7 @@ Expected: PASS. `Test Files  3 passed (3)` и `Tests  22 passed (22)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  232 passed (232)` и `Tests  2663 passed (2663)`.
+Expected: код выхода 0; `Test Files  232 passed (232)` и `Tests  2668 passed (2668)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -11242,6 +11797,7 @@ import { createBoss } from '../src/queue/pg-boss.js';
 import { QueueService } from '../src/queue/queue.module.js';
 import { MESSAGE_SEND_QUEUE } from '../src/queue/queues.js';
 import { SettingsService } from '../src/settings/settings.service.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 /** A number of this file: tests of other files never list it. */
 const numberOf = () => `9959${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
@@ -11280,7 +11836,12 @@ describe('the held replies of the AI when the channel is back', () => {
     });
     if (stored.outcome === 'refused') throw new Error('refused');
     created.add(stored.customerId);
-    const outcome = await new OutgoingMessages(pool, allowList([phone]), queue).queueReply(
+    const outcome = await new OutgoingMessages(
+      pool,
+      allowList([phone]),
+      queue,
+      settingsStub({ 'ai.enabled': true }),
+    ).queueReply(
       author === 'ai'
         ? { conversationId: stored.conversationId, author, text: 'Есть тур в Анталью' }
         : { conversationId: stored.conversationId, author, managerId, text: 'Здравствуйте!' },
@@ -12337,7 +12898,7 @@ Expected: PASS. `Test Files  2 passed (2)` и `Tests  6 passed (6)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  234 passed (234)` и `Tests  2669 passed (2669)`.
+Expected: код выхода 0; `Test Files  234 passed (234)` и `Tests  2674 passed (2674)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -12550,7 +13111,7 @@ Expected: PASS. `Test Files  1 passed (1)` и `Tests  2 passed (2)`. Тест и
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  235 passed (235)` и `Tests  2671 passed (2671)`.
+Expected: код выхода 0; `Test Files  235 passed (235)` и `Tests  2676 passed (2676)`.
 
 - [ ] **Step 4: Коммит**
 
@@ -13035,6 +13596,11 @@ Expected: пустой вывод.
 - **Часть 6:** после `beforeApplicationShutdown` pg-boss может ещё выдать задачу до остановки очереди: ход будет взят, клиент увидит «прочитано/печатает…», и через 5 с ход повторится. Можно не брать ход при `#stopping`, а бросать ошибку, чтобы задача повторилась.
 - **Откат образа:** после появления пометок `ai_no_key`/`ai_budget`/`preexisting` старый образ (`z.enum(CONVERSATION_ATTENTIONS)` в `@amin/contracts`) не разберёт такой диалог. Откатывать только с очисткой этих пометок. Сейчас неактуально, пока AI выключен.
 - **Переносы части 2, не сделанные и в части 4:** `plain(name, SEARCH_NAME_MAX_LENGTH)` для `get_search_options`; отказ `NODE_TLS_REJECT_UNAUTHORIZED: '0'`/`NODE_USE_ENV_PROXY` в `EnvSchema` — часть 6.
+- **Итоговая проверка части 4, сделано:** ответ на сообщение, сохранённое между взятием хода и чтением истории, снимает срок серии (`finishIn` с `answers`: второго ответа нет); `ai.enabled` читается из базы без кеша в транзакции ответа AI — выключатель останавливает и ходы, уже идущие (`OutgoingMessages` → `disabled`; прощальный ответ с передачей уходит); дневной предел: взятие хода сверяет расход под `pg_advisory_xact_lock`, проход проверяет предел перед каждым запросом после первого (`AiTurnError('budget')` → ход `done`, пометка `ai_budget`, «пауза»): перерасход не больше одного запроса на ход (на `gpt-6.1-sol` худший запрос ≈ $0,1, четыре хода одновременно — около $0,4); `renew` завершает ход, чей диалог взяли или закрыли, и «печатает…» гаснет; у `ai.reply` heartbeat 60 с (`AI_REPLY_HEARTBEAT_SECONDS`): упавший worker отдаёт диалог за минуту, а не за пять.
+- **Часть 5:** передача менеджеру теряется, если `#handOver` упал после второго сбоя хода (`turns.fail` уже закрыл ход `failed`, срока нет; повтор задачи даёт `none`, диалог остаётся `ai` без пометки). Нужна пометка `ai_failed` (новое значение `conversations_attention_check`, миграция и текст в `ru.ts`) в `catch` вокруг `#handOver` — вместе с показом сбоев хода в «Ошибках». Не сделано в части 4: существующая пометка (`late_message`) назвала бы причину неверно, а новая — миграция части 5.
+- **Часть 5:** `ai_failures` не обнуляется при «вернуть AI» (`ConversationModes.returnToAi`): добавить `aiFailures: 0`.
+- **Часть 5/6:** ожидание `restricted` (10 мин) не сокращается, когда ограничение снято, и новое сообщение его не сокращает (`stately` отбрасывает задачу с более ранним сроком): клиент ждёт до 10 минут после снятия ограничения.
+- **Часть 6, живой номер:** после `superseded` → `skipped`/`later`, `lost`, `interrupted` и выброшенной ошибки хода `paused` (`stopTyping` + `offline`) не посылается; проверить, переводит ли `startTyping` WAHA аккаунт «в сеть» надолго (push на телефоне владельца). Если да — слать `paused` при `skipped`, закрывшем оставленный ход (номера — из `#gate`). При упавшей сессии (`holdOf` ≠ `restriction`) presence-вызовы WAHA падают по таймауту 5 с каждые 20 с (только строки warn): можно не слать presence, пока сессия не `WORKING`.
 
 ## 6. Учесть из этапов 1–3
 
@@ -13136,7 +13702,7 @@ Expected: пустой вывод.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  235 passed (235)` и `Tests  2671 passed (2671)`.
+Expected: код выхода 0; `Test Files  235 passed (235)` и `Tests  2676 passed (2676)`.
 
 - [ ] **Step 3: Коммит**
 

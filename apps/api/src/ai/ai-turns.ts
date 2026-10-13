@@ -20,7 +20,9 @@ import {
 import { QueueService } from '../queue/queue.module.js';
 import { aiReplyQueue } from '../queue/queues.js';
 import type { CustomerLanguage } from './ai-context.js';
-import { AiRunLog } from './ai-run-log.js';
+import { AiRunLog, bishkekDayStart } from './ai-run-log.js';
+
+export { bishkekDayStart };
 
 /**
  * How long a job holds a turn without renewing it. The job renews it with every refresh of
@@ -38,9 +40,6 @@ export const UNCHECKED_WAIT_MS = 60_000;
 export const RESTRICTED_WAIT_MS = 10 * 60_000;
 /** Failed turns in a row after which the conversation goes to a manager (spec, sections 7 and 10). */
 export const AI_FAILURES_BEFORE_HANDOFF = 2;
-/** The day of the daily limit is Bishkek's (UTC+6 all year). */
-const LIMIT_TIME_ZONE = 'Asia/Bishkek';
-const LIMIT_TIME_ZONE_OFFSET = '+06:00';
 
 /**
  * Why a turn does not start: `missing` — no such conversation; `not_ai` — a manager answers it;
@@ -114,12 +113,6 @@ const ATTENTION_OF: Partial<Record<SkipReason, ConversationAttention>> = {
 /** Whether a skip leaves the conversation waiting for a manager. */
 export function marksForManager(reason: SkipReason): boolean {
   return ATTENTION_OF[reason] !== undefined;
-}
-
-/** Midnight in Bishkek of the day `now` falls on: the start of the daily limit. */
-export function bishkekDayStart(now: Date): Date {
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: LIMIT_TIME_ZONE }).format(now);
-  return new Date(`${day}T00:00:00${LIMIT_TIME_ZONE_OFFSET}`);
 }
 
 /** The conversation as a turn reads it. */
@@ -314,6 +307,8 @@ export class AiTurns {
       }
     }
     if (!conditions.keyed) return { kind: 'skip', reason: 'no_key' };
+    // One take at a time reads the spending: two jobs never both find the last cents free.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('ai.daily-budget', 0))`);
     if ((await this.#spentToday(tx, now)) >= conditions.dailyBudgetUsd) {
       return { kind: 'skip', reason: 'budget' };
     }
@@ -390,6 +385,24 @@ export class AiTurns {
       );
   }
 
+  /**
+   * The conversation waits for a manager: marked `attention` unless it is marked already (the
+   * budget ran out in the middle of a turn: AiTurnError `budget`).
+   */
+  async markForManager(conversationId: string, attention: ConversationAttention): Promise<void> {
+    await withoutCustomerData('mark a conversation for a manager', () =>
+      withTransaction(this.pool, async (tx) => {
+        await tx
+          .update(conversations)
+          .set({
+            attention: sql`coalesce(${conversations.attention}, ${attention})`,
+            attentionAt: sql`coalesce(${conversations.attentionAt}, now())`,
+          })
+          .where(eq(conversations.id, conversationId));
+      }),
+    );
+  }
+
   /** Ends a turn left `running` by another job, with the passes it left running. */
   async #close(tx: Tx, turnId: string, status: 'done' | 'interrupted'): Promise<void> {
     await tx
@@ -411,29 +424,46 @@ export class AiTurns {
     );
   }
 
-  /** Renews the lease of a turn the job holds; false when the turn is no longer running. */
+  /**
+   * Renews the lease of a turn the job holds; false when the turn is no longer running. A turn
+   * whose conversation a manager took or closed meanwhile ends (`done`) instead of being renewed:
+   * its pass would only spend and show "typing…" on the owner's number.
+   */
   async renew(turnId: string, now = new Date()): Promise<boolean> {
-    const renewed = await withoutCustomerData('renew a turn of the AI', () =>
-      withTransaction(this.pool, (tx) =>
-        tx
+    return withoutCustomerData('renew a turn of the AI', () =>
+      withTransaction(this.pool, async (tx) => {
+        const renewed = await tx
           .update(aiTurns)
           .set({ leaseUntil: new Date(now.getTime() + TURN_LEASE_MS) })
-          .where(and(eq(aiTurns.id, turnId), eq(aiTurns.status, 'running')))
-          .returning({ id: aiTurns.id }),
-      ),
+          .where(
+            and(
+              eq(aiTurns.id, turnId),
+              eq(aiTurns.status, 'running'),
+              sql`exists (select 1 from ${conversations} c where c.id = ${aiTurns.conversationId} and c.mode = 'ai' and c.status = 'open')`,
+            ),
+          )
+          .returning({ id: aiTurns.id });
+        if (renewed.length > 0) return true;
+        await tx
+          .update(aiTurns)
+          .set({ status: 'done', finishedAt: sql`now()` })
+          .where(and(eq(aiTurns.id, turnId), eq(aiTurns.status, 'running')));
+        return false;
+      }),
     );
-    return renewed.length > 0;
   }
 
   /**
    * The turn replied, in the transaction that queues its reply (OutgoingMessages, which holds the
    * conversation's row): `done`, the failures in a row are over, the customer's language is kept.
-   * False when the turn is no longer running (another job took it over): the caller rolls back.
+   * `answered`: the customer's latest message the reply answers, when it does. False when the turn
+   * is no longer running (another job took it over): the caller rolls back.
    */
   async finishIn(
     tx: Tx,
     turn: Pick<TakenTurn, 'id' | 'conversationId'>,
     language: CustomerLanguage | null,
+    answered: string | null = null,
   ): Promise<boolean> {
     const done = await tx
       .update(aiTurns)
@@ -441,6 +471,20 @@ export class AiTurns {
       .where(and(eq(aiTurns.id, turn.id), eq(aiTurns.status, 'running')))
       .returning({ id: aiTurns.id });
     if (done.length === 0) return false;
+    if (answered !== null) {
+      // The reply answers the customer's latest message: a series that began no later than that
+      // message was stored is answered too (it came after the take, before the pass read the
+      // history). A later edit keeps its due time: its series began after the message.
+      await tx
+        .update(conversations)
+        .set({ aiDueAt: null, aiSeriesStartedAt: null })
+        .where(
+          and(
+            eq(conversations.id, turn.conversationId),
+            sql`${conversations.aiSeriesStartedAt} <= (select m.created_at from ${messages} m where m.id = ${answered}::uuid)`,
+          ),
+        );
+    }
     await tx
       .update(conversations)
       .set({ aiFailures: 0 })
