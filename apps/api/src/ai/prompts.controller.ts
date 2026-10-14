@@ -11,6 +11,7 @@ import {
   type PromptVersionsQuery,
   PromptVersionsQuerySchema,
   type PromptVersionsResponse,
+  PromptsErrorCode,
 } from '@amin/contracts';
 import {
   BadRequestException,
@@ -19,19 +20,22 @@ import {
   ForbiddenException,
   Get,
   HttpCode,
+  HttpException,
   HttpStatus,
   NotFoundException,
   Param,
   Post,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import * as z from 'zod';
 import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { ActorNotAdminError } from '../managers/manager-accounts.service.js';
 import { PromptsAdmin } from './prompts-admin.js';
-import { PromptContentError } from './prompts-store.js';
+import { PromptConflictError, PromptContentError } from './prompts-store.js';
 
 /** A key the code does not have is a missing prompt (404), like a missing version. */
 function knownKey(key: string): PromptKey {
@@ -42,10 +46,18 @@ function knownKey(key: string): PromptKey {
 
 const versionPipe = new ZodValidationPipe(z.coerce.number().int().min(1).max(PROMPT_VERSION_MAX));
 
-/** The same answer the role guard gives; a text the store refuses is a malformed request. */
+/**
+ * The same answer the role guard gives; a text the store refuses is a malformed request; an edit
+ * of a version that is no longer the active one — a conflict the panel names.
+ */
 function toHttpError(error: unknown): unknown {
   if (error instanceof ActorNotAdminError) return new ForbiddenException(error.message);
   if (error instanceof PromptContentError) return new BadRequestException(error.message);
+  if (error instanceof PromptConflictError) {
+    return new HttpException(error.message, HttpStatus.CONFLICT, {
+      errorCode: PromptsErrorCode.changed,
+    });
+  }
   return error;
 }
 
@@ -83,19 +95,27 @@ export class PromptsController {
     return found;
   }
 
-  /** A new version, made the active one at once: answers with it. */
+  /**
+   * A new version, made the active one at once: answers with it (201). An unchanged text adds none:
+   * answers with the active version (200). An edit of a version that is no longer the active one —
+   * 409 PromptsErrorCode.changed (stage 5, part 1).
+   */
   @Post(':key/versions')
   async add(
     @Param('key') key: string,
     @Body(new ZodValidationPipe(NewPromptVersionSchema)) body: NewPromptVersion,
     @CurrentAuth() auth: AuthContext,
+    @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<PromptVersion> {
     const known = knownKey(key);
+    let edit: { version: PromptVersion; added: boolean };
     try {
-      return await this.prompts.addVersion(auth.manager, known, body.content);
+      edit = await this.prompts.addVersion(auth.manager, known, body.content, body.baseVersion);
     } catch (error) {
       throw toHttpError(error);
     }
+    if (!edit.added) void reply.status(HttpStatus.OK);
+    return edit.version;
   }
 
   /** Going back: an earlier version becomes the active one. Answers with it. */
