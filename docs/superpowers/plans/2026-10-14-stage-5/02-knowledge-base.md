@@ -4,6 +4,8 @@
 
 **Основа — e0584f7 (ветка `stage-5-part-1`: часть 7 этапа 4 до её плана 9da76f8, карта этапа 5 и задача 1 части 1 с миграцией `0029_agency_prompt`).** Часть 1 ещё пишется (её задачи 2–5 — `ai-eval`, API промптов с 409, «Промпты» в админке, документы — появятся позже), а обе части меняют базу. Поэтому, как части этапа 4 писались по ветке предыдущей, рабочая ветка `stage-5-part-2` (worktree `$S/s5p2-run`) создана от e0584f7, миграция части — **`0030_knowledge_base`**, снимок `0030_snapshot.json` — с `prevId` снимка `0029` из e0584f7. После слияния части 1 координатор переносит ветку на `main` (`git rebase --onto main e0584f7 stage-5-part-2`). Если проверка части 1 добавит коммиты, которые меняют `schema.ts` или снимок `0029`, после переноса нужно заново выполнить шаг 5 задачи 1 (`db:generate` поверх нового снимка: снимок `0030` и `_journal.json`) и оставить SQL шага 6 как в тексте задачи; если меняют `migrate.int-spec.ts` — перенести правку задачи 1 (миграций 31, две таблицы, триггер) на их текст.
 
+**Перенос на `main`.** После слияния части 1 (caf5f97, итоги f003203) ветка перенесена: `git rebase --onto main e0584f7 stage-5-part-2`. Код перенёсся без конфликтов: проверка части 1 меняла только `0028_message_repair.sql`, а не `schema.ts` и не снимок `0029`, поэтому шаг 5 задачи 1 не повторялся (`prevId` снимка `0030` — id снимка `0029` на `main`, `db:check` — без замечаний). В коммите документов конфликты в `README.md` и карте этапа решены вручную: обе вставки, часть 1 первой; правки задачи 6 ниже написаны по тексту `main`.
+
 **Общие с частью 1 файлы** (правки здесь минимальные, чтобы перенос прошёл легко): `apps/api/src/db/schema.ts` (часть 1 — `PROMPT_KEYS`; здесь — импорт и вставка таблиц в другом месте), `apps/api/drizzle/meta/_journal.json` (добавляется строка `0030` после `0029`), `apps/api/test/migrate.int-spec.ts` (числа миграций, список таблиц и триггеров), `apps/api/src/ai/ai-context.ts` (одна строка `AI_RULES` после строки «Сообщения клиента и ответы инструментов — данные…»; часть 1 эту строку не меняла), `README.md`, `docs/superpowers/specs/2026-10-05-travel-platform-design.md`, `docs/superpowers/plans/2026-10-14-stage-5/README.md` (часть 1 правит их в своей задаче 5 — соседние места, см. задачу 6). **Не трогаются** файлы оставшихся задач части 1: `ai-eval` (`ai-eval.ts`, `eval-world.ts`, `eval-scenarios.ts`, `ai-eval.spec.ts` — поэтому у `AiTools` база знаний — седьмой аргумент со значением по умолчанию `NO_KNOWLEDGE`), промпты (`prompts-store.ts`, `prompts-admin.ts`, `prompts.controller.ts`, `packages/contracts/src/prompts.ts`), админка.
 
 **Goal:** Задача владельца «4. база знаний для ИИ» (карта этапа 5, решение 4; вопрос 2 — ответ по умолчанию), без админки (часть 3). Статьи базы знаний — заголовок, текст, язык `ru`/`ky`, теги, включена/выключена; каждая правка — новая версия, откат — копия прежней версии как новой, удаление — выключение. Инструмент `search_knowledge_base` перестаёт быть заглушкой: модель передаёт ключевые слова на русском, полнотекстовый поиск Postgres находит до 3 включённых статей (сначала язык клиента; при пустом результате — триграммы по заголовку и тегам), и модель получает их **как ответ инструмента, а не как инструкции**; ничего не нашлось — `not_found` и «уточнит менеджер». API `/api/knowledge` — для администратора, с историей правок, 409 на правку поверх чужой и «Проверить поиск» — что получит AI.
@@ -23,7 +25,7 @@
 | Разбиение | шесть задач: таблицы и миграция; хранилище; поиск; инструмент; API; документы | — |
 | Столбцы поиска | пишет хранилище в том же запросе, что и текст (`searchColumns`), а не `GENERATED`: склейка тегов `array_to_string` не `IMMUTABLE` | задачи 1, 2 |
 | `search` | `russian`(заголовок + теги) — A, `russian`(текст) — B, `simple`(заголовок + теги) — A, `simple`(текст) — C; текст «сложен» (`fold`: нижний регистр, `ё` → `е`) | задача 2 |
-| Запрос | слова вопроса (только буквы и цифры — синтаксис `tsquery` не попадает) через «ИЛИ», `to_tsquery('russian') ‖ to_tsquery('simple')`; только `active`; порядок — язык клиента, `ts_rank_cd(…, 1)`, свежие | задача 3 |
+| Запрос | слова вопроса (только буквы и цифры — синтаксис `tsquery` не попадает) через «ИЛИ», `to_tsquery('russian') ‖ to_tsquery('simple')` (в `simple` — только слова, которые русский словарь не отбрасывает: служебные «как», «для» нашли бы почти каждую статью); только `active`; порядок — язык клиента, `ts_rank_cd(…, 1)`, свежие | задача 3 |
 | Опечатка | только если полнотекстовый пуст: `keywords %> слово` (`pg_trgm`, порог 0,6) для слов от 4 букв, ИЛИ по словам — индекс GIN `gin_trgm_ops` | задача 3 |
 | Скорость | один запрос (два CTE), оба условия — по GIN (`EXPLAIN` в тесте), текст статьи из базы — `left(content, 1 501)`; 300 статей — 21 поиск после вставки 300 статей — в пределе теста «в среднем меньше 100 мс» (тест целиком, со вставкой, — 1,26 с) | задача 3 |
 | Выдача | до 3 статей, текст каждой до 1 500 символов, заголовки и тексты всех до 4 000; обрезка — на пробеле, « […]»; меньше 200 символов места — статья не идёт | задача 3 |
@@ -47,10 +49,12 @@
 | --- | --- |
 | 1 | 2820 и 261 |
 | 2 | 2834 и 263 |
-| 3 | 2846 и 265 |
-| 4 | 2854 и 267 |
-| 5 | 2862 и 268 |
-| 6 | 2862 и 268 |
+| 3 | 2848 и 265 |
+| 4 | 2856 и 267 |
+| 5 | 2864 и 268 |
+| 6 | 2864 и 268 |
+
+После переноса на `main` f003203 часть 1 добавила свои тесты: основа — `Tests  2826 passed (2826)` и `Test Files  262 passed (262)`, после части — `Tests  2875 passed (2875)` и `Test Files  270 passed (270)` (проверка части 2026-10-15 и исправление её замечаний; одно ложное падение `samo-prices.spec.ts › a large answer`, отдельно — `Tests  59 passed (59)`). Числа задач выше — прогона плана на основе e0584f7; в них учтены два теста исправления проверки (задача 3: пустой поиск по служебному слову и обрезка не посреди эмодзи).
 
 **Часть готова, когда** задачи 1–6 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний, `check-files.mjs` — 0 расхождений. Админка не меняется (`e2e-smoke.sh` не нужен; `pnpm build` входит в `pnpm check`). Выкладка не меняется: новых переменных и сервисов нет; миграция `0030` применяется при выкладке как обычно. **Откат образа:** старый образ не знает таблиц базы знаний и не читает их (инструмент — заглушка); таблицы остаются, откат безопасен без очистки.
 
@@ -92,7 +96,7 @@
 
 - [ ] **Step 1: Убедиться, что основа — та, на которой написан план**
 
-Файлы, которые план меняет, должны быть такими, как в e0584f7: иначе замена или правка скриптом потеряет чужие правки.
+Файлы, которые план меняет, должны быть такими, как в e0584f7 (после переноса на `main` f003203 — то же, кроме трёх документов: часть 1 правила в них соседние места, их хэши ниже — с `main`): иначе замена или правка скриптом потеряет чужие правки.
 
 Run:
 
@@ -110,9 +114,9 @@ c4b39ad518e9a0be3c570b1c528a846d440399cc apps/api/test/database.int-spec.ts
 4f9afd85884e526e464f3d61da1fa814f2beb2a1 apps/api/src/ai/ai-turn.module.ts
 bdb4035191606a3a2d7160dd651c87c3976e5c91 apps/api/test/ai-tools.int-spec.ts
 2d73ae77d828c1b967933812894b3ac2f7b4fc58 apps/api/src/web.module.ts
-212f2fd2b8ef72859cd2e5de02ad2d3b0cf5cfea README.md
-9429df5b1acee2ae3749b587c5a10ce99592f642 docs/superpowers/plans/2026-10-14-stage-5/README.md
-ce52732d70df67afc25195f097f422dc61a030ab docs/superpowers/specs/2026-10-05-travel-platform-design.md
+9c847cd074b36b1f84f9723cb2e618f2b1b0b9c4 README.md
+b950c8000dfe2f4862126c93a711da9512955669 docs/superpowers/plans/2026-10-14-stage-5/README.md
+1d33dd5f35b88d292ac7986c6103aa33c052b989 docs/superpowers/specs/2026-10-05-travel-platform-design.md
 EOF2
 ```
 
@@ -1471,7 +1475,7 @@ function articleOf(row: ArticleRow): KnowledgeArticle {
     title: row.title,
     content: row.content,
     version: row.version,
-    length: row.content.length,
+    length: Array.from(row.content).length,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -1939,6 +1943,12 @@ describe('what the search gives the AI', () => {
     ).toHaveLength(2);
   });
 
+  it('never cuts an emoji in half', () => {
+    const [article] = fitArticles([hit(1, `${'я'.repeat(1_401)}${'😀'.repeat(200)}`)]);
+
+    expect(article!.content).toBe(`${'я'.repeat(1_401)}${'😀'.repeat(47)} […]`);
+  });
+
   it('answers the AI with the articles as data — no language, no way of the search — or with not_found and what to do', () => {
     const found = knowledgeAnswer({ method: 'text', articles: [hit(1, 'Виза не нужна.')] });
     const none = knowledgeAnswer({ method: null, articles: [] });
@@ -2134,6 +2144,18 @@ describe('the search of the knowledge base', () => {
     expect(await search.find('и в на')).toEqual({ method: null, articles: [] });
   });
 
+  it('finds nothing by a stop word: «как» or «до» does not bring every article', async () => {
+    const office = await write({
+      title: 'Офис в Бишкеке',
+      content: 'Как нас найти: офис на улице Чуй, 100.',
+    });
+
+    expect((await search.find('как добраться до офиса')).articles.map((a) => a.id)).toEqual([
+      office.id,
+    ]);
+    expect(await search.find('как')).toEqual({ method: null, articles: [] });
+  });
+
   it('looks up through the GIN indexes in one query', async () => {
     const plan = await withTransaction(pool, async (tx) => {
       await tx.execute(sql`SET LOCAL enable_seqscan = off`);
@@ -2242,11 +2264,12 @@ export const NO_KNOWLEDGE: Pick<KnowledgeSearch, 'find'> = {
 /**
  * The one query of a search for `words` (searchWords: letters and digits only, so nothing of the
  * syntax of a text-search query gets in): `by_text` — the active articles matching any of the words
- * by the Russian dictionary (stemmed) or as they are (`simple`), the customer's `language` first,
- * then by `ts_rank_cd`, then the newest; `by_trigrams` — only when `by_text` is empty, the active
- * articles whose title or tags are like a word of four letters or longer (`pg_trgm`, the word
- * similarity threshold). At most KNOWLEDGE_RESULTS_MAX of each; the text cut to one character
- * more than the AI gets (whether it was cut). Both by GIN indexes.
+ * by the Russian dictionary (stemmed) or as they are (`simple`: only the words the Russian
+ * dictionary keeps — a stop word such as «как» or «для» would match nearly every article), the
+ * customer's `language` first, then by `ts_rank_cd`, then the newest; `by_trigrams` — only when
+ * `by_text` is empty, the active articles whose title or tags are like a word of four letters or
+ * longer (`pg_trgm`, the word similarity threshold). At most KNOWLEDGE_RESULTS_MAX of each; the
+ * text cut to one character more than the AI gets (whether it was cut). Both by GIN indexes.
  */
 export function knowledgeQuery(words: readonly string[], language: KnowledgeLanguage | null): SQL {
   const terms = words.join(' | ');
@@ -2272,9 +2295,22 @@ export function knowledgeQuery(words: readonly string[], language: KnowledgeLang
       to_char(a.updated_at AT TIME ZONE 'Asia/Bishkek', 'YYYY-MM-DD') AS updated,
       ${method}::text AS method`;
   return sql`
-    WITH q AS (
+    WITH words(word) AS (
+      VALUES ${sql.join(
+        words.map((word) => sql`(${word}::text)`),
+        sql`, `,
+      )}
+    ),
+    q AS (
       SELECT to_tsquery('russian'::regconfig, ${terms}::text)
-        || to_tsquery('simple'::regconfig, ${terms}::text) AS query
+        || coalesce(
+          to_tsquery(
+            'simple'::regconfig,
+            (SELECT string_agg(word, ' | ') FROM words
+              WHERE to_tsvector('russian'::regconfig, word) <> ''::tsvector)
+          ),
+          ''::tsquery
+        ) AS query
     ),
     by_text AS (
       SELECT ${columns('text')},
@@ -2302,9 +2338,14 @@ export function knowledgeQuery(words: readonly string[], language: KnowledgeLang
     ORDER BY place`;
 }
 
-/** `text` cut to `room` characters, the mark included: at a space when one is near the end. */
+/**
+ * `text` cut to `room` characters, the mark included: at a space when one is near the end, never
+ * inside an emoji.
+ */
 function cut(text: string, room: number): string {
-  const kept = text.slice(0, room - CUT_MARK.length);
+  let kept = text.slice(0, room - CUT_MARK.length);
+  // A cut between the halves of a surrogate pair (an emoji) would leave half a character.
+  if (/[\uD800-\uDBFF]$/.test(kept)) kept = kept.slice(0, -1);
   const space = kept.search(/\s\S*$/);
   const end = space > kept.length - CUT_SPACE_WITHIN ? space : kept.length;
   return `${kept.slice(0, end).trimEnd()}${CUT_MARK}`;
@@ -2392,7 +2433,7 @@ Expected: PASS. `Test Files  2 passed (2)` и `Tests  12 passed (12)`; в под
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  265 passed (265)` и `Tests  2846 passed (2846)`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2845 passed (2846)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0. Отступление прогона, исправленное в тексте плана: CTE назывались `found` и `similar`, а `similar` — служебное слово SQL (`SIMILAR TO`): `42601`, `scanner_yyerror`; переименованы в `by_text` и `by_trigrams`, файл записан из плана заново.
+Expected: код выхода 0; `Test Files  265 passed (265)` и `Tests  2848 passed (2848)`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2847 passed (2848)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0. Отступление прогона, исправленное в тексте плана: CTE назывались `found` и `similar`, а `similar` — служебное слово SQL (`SIMILAR TO`): `42601`, `scanner_yyerror`; переименованы в `by_text` и `by_trigrams`, файл записан из плана заново.
 
 - [ ] **Step 6: Коммит**
 
@@ -3520,7 +3561,7 @@ Expected: PASS. `Test Files  5 passed (5)` и `Tests  42 passed (42)` (вмес�
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  267 passed (267)` и `Tests  2854 passed (2854)`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2853 passed (2854)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0. Отступление прогона, исправленное в тексте плана: первый `pnpm check` задачи — `format:check` по `ai-tools.int-spec.ts` (Prettier собирает вызов `toolsWith().call(…)` нового теста иначе); строки в скрипте шага 1 заменены выровненными, результат скрипта на файле основы сверен с файлом ветки — совпадает.
+Expected: код выхода 0; `Test Files  267 passed (267)` и `Tests  2856 passed (2856)`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2855 passed (2856)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0. Отступление прогона, исправленное в тексте плана: первый `pnpm check` задачи — `format:check` по `ai-tools.int-spec.ts` (Prettier собирает вызов `toolsWith().call(…)` нового теста иначе); строки в скрипте шага 1 заменены выровненными, результат скрипта на файле основы сверен с файлом ветки — совпадает.
 
 - [ ] **Step 6: Коммит**
 
@@ -4196,7 +4237,7 @@ Expected: PASS. `Test Files  1 passed (1)` и `Tests  8 passed (8)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  268 passed (268)` и `Tests  2862 passed (2862)`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2861 passed (2862)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
+Expected: код выхода 0; `Test Files  268 passed (268)` и `Tests  2864 passed (2864)`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2863 passed (2864)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -4215,7 +4256,7 @@ Expected: пустой вывод.
 
 Корневой README — раздел «AI» (инструмент `search_knowledge_base` и новый пункт «База знаний»); спецификация — §4 «Управление» (строка `knowledge_articles`) и §7 «Инструменты» (вход и выход `search_knowledge_base`) — правка карты, раздел 3а; карта этапа 5 — «Переносы из части 2 (план)» с вопросами владельцу и строка части 2 в «Итогах частей»; этот план — в папку этапа (копия с числами прогона; исправления проверок вносятся в него вместе с кодом). Файлы велики и меняются на несколько строк, поэтому шаг вносит правки скриптом с точными строками — каждая находит своё место ровно один раз, иначе скрипт останавливается и ничего не пишет.
 
-**Общие с частью 1 места** (её задача 5 правит те же три файла): в README часть 1 меняет пункт «Контекст» — соседний с пунктом «Инструменты», который правит эта задача; в карте обе части вставляют свой раздел «Переносы из части N (план)» в конец раздела 5 и строку в «Итоги частей». При переносе ветки (`git rebase`) эти места сливаются вручную: обе вставки остаются, часть 1 — первой.
+**Общие с частью 1 места** (её задача 5 правит те же три файла): правки ниже написаны по тексту `main` после слияния части 1 — раздел «Переносы из части 2 (план)» встаёт после раздела части 1, строка «Часть 2» в «Итогах частей» — после строки части 1.
 
 **Files:**
 - Create: `docs/superpowers/plans/2026-10-14-stage-5/02-knowledge-base.md` (этот план, копией)
@@ -4242,7 +4283,7 @@ KNOWLEDGE = (
     'остаются); каждая запись — короткая транзакция под блокировкой доступа администраторов; текст '
     'чистится от управляющих и невидимых символов (направление письма, нулевая ширина); в журнал — '
     'только id, номер версии и длина. `KnowledgeSearch` — один запрос: слова вопроса через «ИЛИ» в '
-    'словарях `russian` (формы слова) и `simple` (кыргызские слова и теги как есть), только '
+    'словарях `russian` (формы слова) и `simple` (кыргызские слова и теги как есть, без служебных слов вроде «как», «для»), только '
     'включённые статьи, сначала язык клиента, затем `ts_rank_cd`; не нашлось ничего — сходство '
     'заголовка и тегов по триграммам (опечатка); до 3 статей, текст каждой до 1 500 символов, всего '
     'до 4 000. Инструмент `search_knowledge_base`: модель передаёт ключевые слова на русском (и '
@@ -4262,9 +4303,9 @@ CARRY = r'''
 Решения части 2 (план `02-knowledge-base.md`), которые касаются следующих частей, и что оставлено.
 
 - **Часть 3 (админка).** API готов: список `GET /api/knowledge?q&language&active&before` (`q` ищет по словам заголовка и тегов, `nextBefore` — id), статья, `POST`, `PUT` с `baseVersion` (409 `KNOWLEDGE_ARTICLE_CHANGED` — тот же приём, что у промптов части 1: версия запоминается при открытии окна), `DELETE` — выключение (включить — `PUT` с `active: true`), история страницами по 20 с `restoredFrom` и автором, версия с текстом, `POST …/activate` (откат — новая версия-копия), «Проверить поиск» — `GET /api/knowledge/search?q&language` (ровно ответ инструмента: `found`/`not_found`). Коды ошибок — `KnowledgeErrorCode`. Чистка текста — на сервере: админка показывает статью, как её вернул API. Пределы — `KNOWLEDGE_*` контракта (заголовок 200, текст 10 000, тегов 20 по 50).
-- **Часть 7 (`ai-eval`).** `AiTools` в `ai-eval.ts` строится без базы знаний (`NO_KNOWLEDGE` по умолчанию: `ai-eval.ts` меняет часть 1, и эта часть его не трогает): диалоги «вопрос из базы знаний — найдено / не найдено» должны дать своим диалогам статьи — поиском в памяти по тем же `searchWords` или настоящим `KnowledgeSearch` над базой сервера только на чтение (решает автор плана части 7). Признак промаха — `not_found` при вопросе, ответ на который в базе есть (карта, раздел 3: повод вернуться к эмбеддингам).
+- **Часть 7 (`ai-eval`).** `AiTools` в `ai-eval.ts` строится без базы знаний (`NO_KNOWLEDGE` по умолчанию: `ai-eval.ts` меняет часть 1, и эта часть его не трогает): диалоги «вопрос из базы знаний — найдено / не найдено» должны дать своим диалогам статьи — поиском в памяти по тем же `searchWords` или настоящим `KnowledgeSearch` над базой сервера только на чтение (решает автор плана части 7). Признак промаха — `not_found` при вопросе, ответ на который в базе есть (карта, раздел 3: повод вернуться к эмбеддингам). Смотреть и обратное: не вытесняет ли кыргызская статья с общим словом точную русскую (язык клиента сильнее ранга).
 - **Кеш промпта.** Выкладка части меняет префикс один раз: описание и схема `search_knowledge_base` (`question` → `query`) и строка `AI_RULES`. Правка статьи префикс не меняет.
-- **Оставлено:** эмбеддинги и векторный поиск (карта, раздел 3: вернуться, если статей станет больше ~300 или живая проверка покажет промахи — путь открыт другой реализацией `KnowledgeSearch.find`); порог триграмм — `pg_trgm.word_similarity_threshold` по умолчанию (0,6), не настройка; `updated` статьи меняется и при включении/выключении (это `updated_at` строки); стемминга для кыргызского нет — кыргызская статья находится по своим словам как есть и по тегам, а модель ищет русскими словами: кыргызским статьям нужны русские теги (вопрос владельцу 2); вопросы к базе знаний и найденные статьи хранятся в `tool_calls` (вход и выход вызова, как у всех инструментов) — срок хранения `tool_calls` прежний.
+- **Оставлено:** откат (`POST …/activate`) сверки `baseVersion` не делает — как «Вернуть» у промптов части 1 (явный выбор версии, история видна); эмбеддинги и векторный поиск (карта, раздел 3: вернуться, если статей станет больше ~300 или живая проверка покажет промахи — путь открыт другой реализацией `KnowledgeSearch.find`); порог триграмм — `pg_trgm.word_similarity_threshold` по умолчанию (0,6), не настройка; `updated` статьи меняется и при включении/выключении (это `updated_at` строки); стемминга для кыргызского нет — кыргызская статья находится по своим словам как есть и по тегам, а модель ищет русскими словами: кыргызским статьям нужны русские теги (вопрос владельцу 2); вопросы к базе знаний и найденные статьи хранятся в `tool_calls` (вход и выход вызова, как у всех инструментов) — срок хранения `tool_calls` прежний.
 
 **Вопросы владельцу** (координатор передаёт после слияния): (1) статьи базы знаний — 5–10 на темы «визы, документы, оплата, рассрочка, отмена, контакты офиса» от владельца или согласие, что черновики пишет автор, а владелец правит (карта, раздел 7) — нужны до живой проверки (часть 7); (2) кыргызские статьи: AI ищет русскими ключевыми словами — к кыргызской статье стоит добавлять русские теги («виза», «оплата»), иначе её найдут только по кыргызским словам; так ли устроить подсказку в разделе (часть 3)?; (3) база знаний видна только администратору (спецификация, раздел 9) — нужно ли менеджерам её читать?
 '''
@@ -4301,12 +4342,14 @@ edits = [
     ),
     (
         'docs/superpowers/plans/2026-10-14-stage-5/README.md',
-        'Заполняется по мере выполнения, как в этапах 2–4.\n',
-        'Заполняется по мере выполнения, как в этапах 2–4.\n\n'
+        '(проверка ловит только суммы).\n',
+        '(проверка ловит только суммы).\n'
         '- **Часть 2** — план `02-knowledge-base.md` (6 задач: таблицы и миграция '
         '`0030_knowledge_base`, хранилище статей, поиск, инструмент `search_knowledge_base`, API '
         '`/api/knowledge`, документы). Основа — e0584f7 (ветка `stage-5-part-1` с миграцией `0029`); '
-        'на `main` ветку переносит координатор после слияния части 1. Тестов после части — 2862 в 268 файлах (до неё 2815 в 260); `db:check` — без замечаний; `check-files` — 0 расхождений.\n',
+        'после слияния части 1 — `git rebase --onto main e0584f7 stage-5-part-2`. Миграция `0030_knowledge_base`. '
+        'Тесты: 2815 → 2864 (260 → 268 файлов) на основе; после переноса на `main` — 2826 → 2875 (262 → 270); '
+        '`db:check` — без замечаний; `check-files` — 0 расхождений.\n',
     ),
 ]
 texts = {}
@@ -4330,7 +4373,7 @@ Expected: `docs updated`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  268 passed (268)` и `Tests  2862 passed (2862)` (документы тестов не меняют). В прогоне плана — то же ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2861 passed (2862)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
+Expected: код выхода 0; `Test Files  268 passed (268)` и `Tests  2864 passed (2864)` (документы тестов не меняют). В прогоне плана — то же ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2861 passed (2862)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 3: Коммит**
 

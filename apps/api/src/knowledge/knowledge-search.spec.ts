@@ -61,6 +61,12 @@ describe('what the search gives the AI', () => {
     ).toHaveLength(2);
   });
 
+  it('never cuts an emoji in half', () => {
+    const [article] = fitArticles([hit(1, `${'я'.repeat(1_401)}${'😀'.repeat(200)}`)]);
+
+    expect(article!.content).toBe(`${'я'.repeat(1_401)}${'😀'.repeat(47)} […]`);
+  });
+
   it('answers the AI with the articles as data — no language, no way of the search — or with not_found and what to do', () => {
     const found = knowledgeAnswer({ method: 'text', articles: [hit(1, 'Виза не нужна.')] });
     const none = knowledgeAnswer({ method: null, articles: [] });

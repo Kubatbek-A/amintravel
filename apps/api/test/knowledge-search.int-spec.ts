@@ -167,6 +167,18 @@ describe('the search of the knowledge base', () => {
     expect(await search.find('и в на')).toEqual({ method: null, articles: [] });
   });
 
+  it('finds nothing by a stop word: «как» or «до» does not bring every article', async () => {
+    const office = await write({
+      title: 'Офис в Бишкеке',
+      content: 'Как нас найти: офис на улице Чуй, 100.',
+    });
+
+    expect((await search.find('как добраться до офиса')).articles.map((a) => a.id)).toEqual([
+      office.id,
+    ]);
+    expect(await search.find('как')).toEqual({ method: null, articles: [] });
+  });
+
   it('looks up through the GIN indexes in one query', async () => {
     const plan = await withTransaction(pool, async (tx) => {
       await tx.execute(sql`SET LOCAL enable_seqscan = off`);

@@ -56,11 +56,12 @@ export const NO_KNOWLEDGE: Pick<KnowledgeSearch, 'find'> = {
 /**
  * The one query of a search for `words` (searchWords: letters and digits only, so nothing of the
  * syntax of a text-search query gets in): `by_text` — the active articles matching any of the words
- * by the Russian dictionary (stemmed) or as they are (`simple`), the customer's `language` first,
- * then by `ts_rank_cd`, then the newest; `by_trigrams` — only when `by_text` is empty, the active
- * articles whose title or tags are like a word of four letters or longer (`pg_trgm`, the word
- * similarity threshold). At most KNOWLEDGE_RESULTS_MAX of each; the text cut to one character
- * more than the AI gets (whether it was cut). Both by GIN indexes.
+ * by the Russian dictionary (stemmed) or as they are (`simple`: only the words the Russian
+ * dictionary keeps — a stop word such as «как» or «для» would match nearly every article), the
+ * customer's `language` first, then by `ts_rank_cd`, then the newest; `by_trigrams` — only when
+ * `by_text` is empty, the active articles whose title or tags are like a word of four letters or
+ * longer (`pg_trgm`, the word similarity threshold). At most KNOWLEDGE_RESULTS_MAX of each; the
+ * text cut to one character more than the AI gets (whether it was cut). Both by GIN indexes.
  */
 export function knowledgeQuery(words: readonly string[], language: KnowledgeLanguage | null): SQL {
   const terms = words.join(' | ');
@@ -86,9 +87,22 @@ export function knowledgeQuery(words: readonly string[], language: KnowledgeLang
       to_char(a.updated_at AT TIME ZONE 'Asia/Bishkek', 'YYYY-MM-DD') AS updated,
       ${method}::text AS method`;
   return sql`
-    WITH q AS (
+    WITH words(word) AS (
+      VALUES ${sql.join(
+        words.map((word) => sql`(${word}::text)`),
+        sql`, `,
+      )}
+    ),
+    q AS (
       SELECT to_tsquery('russian'::regconfig, ${terms}::text)
-        || to_tsquery('simple'::regconfig, ${terms}::text) AS query
+        || coalesce(
+          to_tsquery(
+            'simple'::regconfig,
+            (SELECT string_agg(word, ' | ') FROM words
+              WHERE to_tsvector('russian'::regconfig, word) <> ''::tsvector)
+          ),
+          ''::tsquery
+        ) AS query
     ),
     by_text AS (
       SELECT ${columns('text')},
@@ -116,9 +130,14 @@ export function knowledgeQuery(words: readonly string[], language: KnowledgeLang
     ORDER BY place`;
 }
 
-/** `text` cut to `room` characters, the mark included: at a space when one is near the end. */
+/**
+ * `text` cut to `room` characters, the mark included: at a space when one is near the end, never
+ * inside an emoji.
+ */
 function cut(text: string, room: number): string {
-  const kept = text.slice(0, room - CUT_MARK.length);
+  let kept = text.slice(0, room - CUT_MARK.length);
+  // A cut between the halves of a surrogate pair (an emoji) would leave half a character.
+  if (/[\uD800-\uDBFF]$/.test(kept)) kept = kept.slice(0, -1);
   const space = kept.search(/\s\S*$/);
   const end = space > kept.length - CUT_SPACE_WITHIN ? space : kept.length;
   return `${kept.slice(0, end).trimEnd()}${CUT_MARK}`;

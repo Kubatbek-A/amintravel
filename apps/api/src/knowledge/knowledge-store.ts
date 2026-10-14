@@ -117,7 +117,7 @@ function articleOf(row: ArticleRow): KnowledgeArticle {
     title: row.title,
     content: row.content,
     version: row.version,
-    length: row.content.length,
+    length: Array.from(row.content).length,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
