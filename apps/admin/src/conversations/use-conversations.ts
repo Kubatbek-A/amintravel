@@ -7,6 +7,7 @@ import {
   editMessage,
   getConversation,
   getRefresh,
+  getShownOffers,
   listConversations,
   listMessages,
   sendReply,
@@ -51,6 +52,18 @@ export function useMessages(id: string) {
     queryFn: ({ pageParam, signal }) => listMessages(id, pageParam, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextBefore ?? undefined,
+  });
+}
+
+/**
+ * The offers the AI showed the conversation (stage 4, part 7): read each time the list is opened,
+ * since the AI may show more at any moment.
+ */
+export function useShownOffers(id: string) {
+  return useQuery({
+    queryKey: [...CONVERSATIONS_KEY, 'offers', id],
+    queryFn: ({ signal }) => getShownOffers(id, signal),
+    staleTime: 0,
   });
 }
 

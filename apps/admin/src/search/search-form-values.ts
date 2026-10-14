@@ -119,7 +119,7 @@ export function formErrorsOf(
 export function toSearchQuery(
   values: SearchFormValues,
 ): { query: SearchQuery } | { errors: SearchFormErrors } {
-  const budget = parseDecimal(values.budget);
+  const budget = parseDecimal(budgetText(values.budget));
   const parsed = SearchQuerySchema.safeParse({
     departure: values.departure ?? '',
     country: values.country ?? '',
@@ -133,4 +133,12 @@ export function toSearchQuery(
     ...(budget === undefined ? {} : { budget: { max: budget, currency: values.budgetCurrency } }),
   });
   return parsed.success ? { query: parsed.data } : { errors: formErrorsOf(parsed.error.issues) };
+}
+
+/**
+ * The budget as typed, its thousands apart or not (`130 000`, `1 500 000,50`; stage 4, part 7): a
+ * space between digits before a group of three is dropped, anything else is read as it is.
+ */
+export function budgetText(text: string): string {
+  return text.replace(/(?<=\d)[ \u00A0\u202F](?=\d{3}(?!\d))/g, '');
 }

@@ -1,5 +1,6 @@
 import {
   BUDGET_CURRENCIES,
+  type BudgetCurrency,
   SEARCH_MAX_ADULTS,
   SEARCH_MAX_CHILD_AGE,
   SEARCH_MAX_CHILDREN,
@@ -30,7 +31,7 @@ import {
   type SearchFormValues,
   toSearchQuery,
 } from './search-form-values.js';
-import { useSearchOptions } from './use-search.js';
+import { useBudgetCurrencies, useSearchOptions } from './use-search.js';
 
 /** `0` to `n` as the options of a native select. */
 const numbers = (from: number, to: number): string[] =>
@@ -57,6 +58,9 @@ export function SearchForm({
   const [errors, setErrors] = useState<SearchFormErrors>({});
   const options = useSearchOptions(values.departure, values.country);
   const lists = options.data;
+  // The currencies a budget applies in now (stage 4, part 7); every one until they are known.
+  const applicable = useBudgetCurrencies().data?.currencies;
+  const currencies: readonly BudgetCurrency[] = applicable ?? BUDGET_CURRENCIES;
   // While the lists of a new choice load, the previous ones stay (keepPreviousData): the cities and
   // the meal groups do not depend on the choice, the countries, resorts and stars do — those wait.
   const chosenLists = options.isPlaceholderData ? undefined : lists;
@@ -216,12 +220,17 @@ export function SearchForm({
           />
           <NativeSelect
             label={t('search.form.budgetCurrency')}
-            data={[...BUDGET_CURRENCIES]}
+            description={
+              currencies.length < BUDGET_CURRENCIES.length
+                ? t('search.form.budgetCurrencyHint')
+                : undefined
+            }
+            data={[...currencies]}
             value={values.budgetCurrency}
             onChange={(event) => {
               const chosen = event.currentTarget.value;
               set({
-                budgetCurrency: BUDGET_CURRENCIES.find((currency) => currency === chosen) ?? 'USD',
+                budgetCurrency: currencies.find((currency) => currency === chosen) ?? 'USD',
               });
             }}
           />

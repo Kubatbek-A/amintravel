@@ -75,7 +75,8 @@ describe('toSearchQuery', () => {
     ['nights that are not a number', { nightsTo: 'десять' }, { nights: 'nights' }],
     ['a child without an age', { childrenAges: ['5', ''] }, { children: 'children' }],
     ['a budget of zero', { budget: '0' }, { budget: 'budget' }],
-    ['a budget that is not a number', { budget: '1 000' }, { budget: 'budget' }],
+    // Thousands apart (`1 000`) are a number since stage 4, part 7; digits apart otherwise are not.
+    ['a budget that is not a number', { budget: '10 00' }, { budget: 'budget' }],
   ])('refuses %s', (_name, change, errors) => {
     expect(toSearchQuery({ ...FILLED, ...change })).toEqual({ errors });
   });

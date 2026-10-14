@@ -1,6 +1,13 @@
 import type { SearchQueryInput } from '@amin/contracts';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
-import { getSearchOffers, getSearchOptions, recheckOffer, searchTours } from '../api/search.js';
+import {
+  getBudgetCurrencies,
+  getOfferDetails,
+  getSearchOffers,
+  getSearchOptions,
+  recheckOffer,
+  searchTours,
+} from '../api/search.js';
 
 /** The server keeps the lists a minute; the panel does not ask again sooner. */
 const OPTIONS_STALE_MS = 60_000;
@@ -42,4 +49,26 @@ export function useSearchOffersPage(searchId: string, page: number) {
 /** The recheck of one offer's price. */
 export function useRecheckOffer() {
   return useMutation({ mutationFn: (offerId: string) => recheckOffer(offerId) });
+}
+
+/** The card of a tour, read when it is shown; an offer never changes, so it is not read again. */
+export function useOfferDetails(offerId: string) {
+  return useQuery({
+    queryKey: ['search', 'offer', offerId],
+    queryFn: ({ signal }) => getOfferDetails(offerId, signal),
+    staleTime: Infinity,
+  });
+}
+
+/**
+ * The currencies the budget of the form applies in (stage 4, part 7): read with the form, again
+ * after a minute at most — an administrator may set a rate meanwhile.
+ */
+export function useBudgetCurrencies() {
+  return useQuery({
+    queryKey: ['search', 'budget-currencies'],
+    queryFn: ({ signal }) => getBudgetCurrencies(signal),
+    staleTime: OPTIONS_STALE_MS,
+    retry: false,
+  });
 }

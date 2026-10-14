@@ -514,6 +514,9 @@ export const ru = {
       star: '{{value}}★',
       budget: 'Бюджет, не дороже',
       budgetCurrency: 'Валюта бюджета',
+      // Only som, the dollar and the currencies with a som rate (stage 4, part 7).
+      budgetCurrencyHint:
+        'Другие валюты — когда администратор задаст их курс сома в «Настройки → Бизнес».',
       submit: 'Искать',
       searching: 'Ищем у поставщиков…',
     },
@@ -565,6 +568,57 @@ export const ru = {
       flightThere: 'Туда: {{value}}',
       flightBack: 'Обратно: {{value}}',
       instant: 'Мгновенное подтверждение',
+      more: 'Подробнее',
+      // A budget the results could not apply: a som rate was missing (stage 4, part 7).
+      budgetMissingTitle: 'Бюджет применён не ко всем предложениям',
+      budgetMissing:
+        'Нет курса сома для: {{currencies}}. Предложения в этих валютах показаны без учёта бюджета и могут быть дороже его.',
+      budgetMissingSettings: 'Задать курс: «Настройки → Бизнес»',
+      budgetMissingAsk: 'Курс задаёт администратор в «Настройки → Бизнес».',
+    },
+    // «Подробнее о туре»: everything stored of an offer (stage 4, part 7).
+    card: {
+      title: 'Подробнее о туре',
+      hotel: 'Отель',
+      resort: 'Курорт',
+      dates: 'Вылет — возвращение',
+      nights: 'Ночей',
+      nightsValue: '{{nights}}',
+      hotelNights: '{{nights}}, в отеле — {{hotel}}',
+      room: 'Номер',
+      placement: 'Размещение',
+      meal: 'Питание',
+      party: 'Состав',
+      adults: 'Взрослых: {{adults}}',
+      adultsChildren: 'Взрослых: {{adults}}, дети: {{ages}}',
+      tour: 'Тур',
+      program: 'Программа',
+      flight: 'Перелёт',
+      flightInTour: 'как в названии тура',
+      places: 'Места',
+      placesValue: 'отель: {{hotel}}, туда: {{there}}, обратно: {{back}}',
+      price: 'Цена за всех',
+      priceKgs: '≈ {{value}} сом по курсу {{rate}}',
+      noKgs: 'в сомах — нет курса',
+      foundAt: 'Цена на момент подбора: {{date}}',
+      specialOffer: 'СПО',
+      specialOfferUntil: '{{code}}, до {{date}}',
+      earlyBooking: 'Раннее бронирование',
+      cancel: 'Условия отмены у поставщика',
+      cancelBefore: 'дата: {{date}}',
+      cancelPenalty: 'штраф: {{price}}',
+      notes: 'Примечания поставщика',
+      roomNote: 'К номеру: {{text}}',
+      mealNote: 'К питанию: {{text}}',
+      specialOfferNote: 'К СПО: {{text}}',
+      note: 'К туру: {{text}}',
+      supplier: 'Поставщик',
+      receivingParty: 'Принимающая сторона',
+      bookable: 'Бронирование',
+      bookableYes: 'поставщик принимает бронь',
+      bookableNo: 'поставщик бронь не принимает',
+      hotelPage: 'Страница отеля у поставщика',
+      tourPage: 'Страница тура у поставщика',
     },
     // Places left (OFFER_AVAILABILITY, @amin/contracts).
     availability: {
@@ -867,6 +921,15 @@ export const ru = {
       cancel: 'Отмена',
       // A reply to this very message, quoted in WhatsApp.
       reply: 'Ответить',
+    },
+    // The offers the AI showed the customer, by their numbers (stage 4, part 7).
+    shown: {
+      open: 'Предложения клиенту',
+      title: 'Предложения, которые AI показал клиенту',
+      empty: 'AI ещё не показывал клиенту предложений.',
+      line: '{{resort}}, вылет {{date}}, {{nights}} ноч., {{price}}',
+      more: 'Подробнее',
+      back: '← К списку',
     },
     // The message a message answers, shown above it.
     quote: {

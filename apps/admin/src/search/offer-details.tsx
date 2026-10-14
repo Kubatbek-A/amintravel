@@ -1,0 +1,257 @@
+import { type OfferDetails, SearchErrorCode } from '@amin/contracts';
+import {
+  Alert,
+  Anchor,
+  Badge,
+  Button,
+  Center,
+  Group,
+  Loader,
+  Modal,
+  SimpleGrid,
+  Stack,
+  Text,
+} from '@mantine/core';
+import type { TFunction } from 'i18next';
+import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { isApiRequestError } from '../api/client.js';
+import { errorMessage } from '../api/error-message.js';
+import { formatDateTime, formatDay, formatDecimal } from '../format.js';
+import { priceText } from './search-text.js';
+import { useOfferDetails } from './use-search.js';
+
+/** A line of the card: what, and its value; nothing when the supplier did not say. */
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  if (children === null || children === undefined || children === '') return null;
+  return (
+    <Stack gap={0}>
+      <Text size="xs" c="dimmed">
+        {label}
+      </Text>
+      <Text size="sm" component="div" style={{ overflowWrap: 'anywhere' }}>
+        {children}
+      </Text>
+    </Stack>
+  );
+}
+
+/** The days of the tour: there and back, or only there when the supplier did not say. */
+function datesText(offer: OfferDetails): string {
+  return offer.checkOut === null
+    ? formatDay(offer.checkIn)
+    : `${formatDay(offer.checkIn)} — ${formatDay(offer.checkOut)}`;
+}
+
+/** The nights, and the nights in the hotel when they differ (a night flight). */
+function nightsText(offer: OfferDetails, t: TFunction): string {
+  return offer.hotelNights === null || offer.hotelNights === offer.nights
+    ? t('search.card.nightsValue', { nights: offer.nights })
+    : t('search.card.hotelNights', { nights: offer.nights, hotel: offer.hotelNights });
+}
+
+/** The terms of cancellation the supplier gave: the date and the penalty, as far as said. */
+function cancelText(offer: OfferDetails, t: TFunction): string | null {
+  const parts = [
+    ...(offer.cancelBefore === null
+      ? []
+      : [t('search.card.cancelBefore', { date: formatDay(offer.cancelBefore) })]),
+    ...(offer.cancelPenalty === null
+      ? []
+      : [
+          t('search.card.cancelPenalty', {
+            price: priceText(offer.cancelPenalty, offer.cancelPenaltyCurrency ?? offer.currency),
+          }),
+        ]),
+  ];
+  return parts.length === 0 ? null : parts.join(', ');
+}
+
+/** A link to a page of the supplier, opened in a new tab without telling it where from. */
+function SupplierLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <Anchor href={href} target="_blank" rel="noopener noreferrer" size="sm">
+      {children}
+    </Anchor>
+  );
+}
+
+/**
+ * Everything stored of a tour (stage 4, part 7, the owner's remark 5): the hotel and its features,
+ * the days there and back, the room, the meal, the party, the tour and its flight as the supplier
+ * writes them, the places, the special offer, the price with its som price and when it was found,
+ * the terms of cancellation, the notes, the supplier and its pages. What the supplier did not say
+ * is left out.
+ */
+export function OfferCard({ offer }: { offer: OfferDetails }) {
+  const { t } = useTranslation();
+  const availability = (value: OfferDetails['hotelAvailability']) =>
+    t(`search.availability.${value}`);
+  const notes = [
+    offer.roomNote === null ? null : t('search.card.roomNote', { text: offer.roomNote }),
+    offer.mealNote === null ? null : t('search.card.mealNote', { text: offer.mealNote }),
+    offer.specialOfferNote === null
+      ? null
+      : t('search.card.specialOfferNote', { text: offer.specialOfferNote }),
+    offer.note === null ? null : t('search.card.note', { text: offer.note }),
+  ].filter((note) => note !== null);
+  return (
+    <Stack>
+      <SimpleGrid cols={{ base: 1, sm: 2 }}>
+        <Fact label={t('search.card.hotel')}>
+          {offer.category === null ? offer.hotel : `${offer.hotel} ${offer.category}`}
+        </Fact>
+        <Fact label={t('search.card.resort')}>{offer.resort}</Fact>
+        <Fact label={t('search.card.dates')}>{datesText(offer)}</Fact>
+        <Fact label={t('search.card.nights')}>{nightsText(offer, t)}</Fact>
+        <Fact label={t('search.card.room')}>{offer.room}</Fact>
+        <Fact label={t('search.card.placement')}>{offer.placement}</Fact>
+        <Fact label={t('search.card.meal')}>{offer.meal}</Fact>
+        <Fact label={t('search.card.party')}>
+          {offer.childrenAges.length === 0
+            ? t('search.card.adults', { adults: offer.adults })
+            : t('search.card.adultsChildren', {
+                adults: offer.adults,
+                ages: offer.childrenAges.join(', '),
+              })}
+        </Fact>
+        <Fact label={t('search.card.tour')}>{offer.tour}</Fact>
+        <Fact label={t('search.card.program')}>{offer.programType}</Fact>
+        <Fact label={t('search.card.flight')}>
+          {offer.flight ?? (offer.tour === null ? null : t('search.card.flightInTour'))}
+        </Fact>
+        <Fact label={t('search.card.places')}>
+          {t('search.card.placesValue', {
+            hotel: availability(offer.hotelAvailability),
+            there: availability(offer.flightThere),
+            back: availability(offer.flightBack),
+          })}
+        </Fact>
+        <Fact label={t('search.card.price')}>
+          <Stack gap={0}>
+            <Text size="sm" fw={500}>
+              {priceText(offer.price, offer.currency)}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {offer.priceKgs === null || offer.kgsRate === null
+                ? t('search.card.noKgs')
+                : t('search.card.priceKgs', {
+                    value: formatDecimal(offer.priceKgs, 0),
+                    rate: formatDecimal(offer.kgsRate, 4),
+                  })}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {t('search.card.foundAt', { date: formatDateTime(offer.foundAt) })}
+            </Text>
+          </Stack>
+        </Fact>
+        <Fact label={t('search.card.specialOffer')}>
+          {offer.specialOffer === null
+            ? null
+            : offer.specialOfferUntil === null
+              ? offer.specialOffer
+              : t('search.card.specialOfferUntil', {
+                  code: offer.specialOffer,
+                  date: formatDay(offer.specialOfferUntil),
+                })}
+        </Fact>
+        <Fact label={t('search.card.cancel')}>{cancelText(offer, t)}</Fact>
+        <Fact label={t('search.card.supplier')}>{offer.supplierName}</Fact>
+        <Fact label={t('search.card.receivingParty')}>{offer.receivingParty}</Fact>
+        <Fact label={t('search.card.bookable')}>
+          {offer.bookable === null
+            ? null
+            : t(offer.bookable ? 'search.card.bookableYes' : 'search.card.bookableNo')}
+        </Fact>
+      </SimpleGrid>
+      {(offer.hotelAttributes.length > 0 ||
+        offer.earlyBooking ||
+        offer.instantConfirmation === true) && (
+        <Group gap={6}>
+          {offer.instantConfirmation === true && (
+            <Badge color="green" variant="light">
+              {t('search.results.instant')}
+            </Badge>
+          )}
+          {offer.earlyBooking && (
+            <Badge color="grape" variant="light">
+              {t('search.card.earlyBooking')}
+            </Badge>
+          )}
+          {offer.hotelAttributes.map((name) => (
+            <Badge key={name} color="gray" variant="outline">
+              {name}
+            </Badge>
+          ))}
+        </Group>
+      )}
+      {notes.length > 0 && (
+        <Stack gap={2}>
+          <Text size="xs" c="dimmed">
+            {t('search.card.notes')}
+          </Text>
+          {notes.map((note) => (
+            <Text key={note} size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {note}
+            </Text>
+          ))}
+        </Stack>
+      )}
+      {(offer.hotelUrl !== null || offer.tourUrl !== null) && (
+        <Group gap="md">
+          {offer.hotelUrl !== null && (
+            <SupplierLink href={offer.hotelUrl}>{t('search.card.hotelPage')}</SupplierLink>
+          )}
+          {offer.tourUrl !== null && (
+            <SupplierLink href={offer.tourUrl}>{t('search.card.tourPage')}</SupplierLink>
+          )}
+        </Group>
+      )}
+    </Stack>
+  );
+}
+
+/** The card of the offer `offerId`, read when shown: while it loads, and when it cannot be read. */
+export function OfferDetailsView({ offerId }: { offerId: string }) {
+  const { t } = useTranslation();
+  const details = useOfferDetails(offerId);
+  if (details.data !== undefined) return <OfferCard offer={details.data} />;
+  if (!details.isError) {
+    return (
+      <Center py="md">
+        <Loader aria-label={t('app.loading')} />
+      </Center>
+    );
+  }
+  return (
+    <Stack align="flex-start">
+      <Alert color="red" role="alert">
+        {isApiRequestError(details.error, SearchErrorCode.offerNotFound)
+          ? t('search.errors.offerNotFound')
+          : errorMessage(details.error, t)}
+      </Alert>
+      <Button onClick={() => void details.refetch()}>{t('errors.retry')}</Button>
+    </Stack>
+  );
+}
+
+/** «Подробнее о туре»: the card of `offerId` in a dialog; none — closed. */
+export function OfferDetailsModal({
+  offerId,
+  onClose,
+}: {
+  offerId: string | undefined;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Modal
+      opened={offerId !== undefined}
+      onClose={onClose}
+      title={t('search.card.title')}
+      size="xl"
+    >
+      {offerId !== undefined && <OfferDetailsView offerId={offerId} />}
+    </Modal>
+  );
+}

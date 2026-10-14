@@ -1,4 +1,8 @@
 import {
+  type BudgetCurrenciesResponse,
+  BudgetCurrenciesResponseSchema,
+  type OfferDetails,
+  OfferDetailsSchema,
   type RecheckResponse,
   RecheckResponseSchema,
   type SearchOffersResponse,
@@ -37,6 +41,22 @@ export function getSearchOffers(
 ): Promise<SearchOffersResponse> {
   return apiRequest(`/searches/${encodeURIComponent(searchId)}/offers?page=${page}`, {
     schema: SearchOffersResponseSchema,
+    signal,
+  });
+}
+
+/** The card of a tour: everything stored of the offer (stage 4, part 7). */
+export function getOfferDetails(offerId: string, signal?: AbortSignal): Promise<OfferDetails> {
+  return apiRequest(`/offers/${encodeURIComponent(offerId)}`, {
+    schema: OfferDetailsSchema,
+    signal,
+  });
+}
+
+/** The currencies a budget is applied in now: som, the dollar and those with a som rate. */
+export function getBudgetCurrencies(signal?: AbortSignal): Promise<BudgetCurrenciesResponse> {
+  return apiRequest('/search/budget-currencies', {
+    schema: BudgetCurrenciesResponseSchema,
     signal,
   });
 }
