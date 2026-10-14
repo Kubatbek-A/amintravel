@@ -17,10 +17,13 @@ import { WhatsAppContactsSync } from '../channels/whatsapp/whatsapp-contacts-syn
 import { WhatsAppReconciler } from '../channels/whatsapp/whatsapp-reconcile.js';
 import { WhatsAppWatchdog } from '../channels/whatsapp/whatsapp-watchdog.js';
 import type { AppConfig } from '../config/config.js';
-import { ConfigModule } from '../config/config.module.js';
+import { APP_CONFIG, ConfigModule } from '../config/config.module.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
 import { DatabaseModule } from '../db/database.module.js';
 import { loggerModule } from '../logging/logger.js';
+import { OpenAiSpeechToText } from '../media/openai-speech-to-text.js';
+import { NoKeySpeechToText, SPEECH_TO_TEXT, type SpeechToText } from '../media/speech-to-text.js';
+import { VoiceTranscriber } from '../media/voice-transcriber.js';
 import { QUEUE_POLL_SECONDS } from '../queue/pg-boss.js';
 import { QueueModule } from '../queue/queue.module.js';
 import {
@@ -32,6 +35,7 @@ import {
   cleanupQueue,
   conversationRefreshQueue,
   mediaFetchQueue,
+  mediaTranscribeQueue,
   messageSendQueue,
   webhookProcessQueue,
   whatsappContactsQueue,
@@ -60,6 +64,8 @@ export interface WorkerModuleOptions {
   channelGateways?: readonly ChannelGateway[];
   /** The model instead of OpenAI's: tests' own (ScriptedModelClient). */
   modelClient?: ModelClient;
+  /** The recognition of speech instead of OpenAI's: tests' own (ScriptedSpeechToText). */
+  speechToText?: SpeechToText;
 }
 
 /** The services behind the channels' jobs and the AI's. */
@@ -72,6 +78,7 @@ interface ChannelWork {
   reconcile: WhatsAppReconciler;
   refresher: ConversationRefresher;
   replies: AiReplies;
+  voice: VoiceTranscriber;
 }
 
 /** A time a job carries (ISO 8601); undefined for none, or one that is not a time. */
@@ -99,6 +106,10 @@ function appJobHandlers(
       channels.events.process(job.data.eventId, isLastAttempt(job)),
     ),
     jobHandler(mediaFetchQueue, (job) => channels.media.fetch(job.data, isLastAttempt(job))),
+    // The transcript of a voice message (stage 5, part 4); its outcome (a code) is the job's output.
+    jobHandler(mediaTranscribeQueue, (job) =>
+      channels.voice.transcribe(job.data.attachmentId, isLastAttempt(job), job.signal),
+    ),
     jobHandler(messageSendQueue, (job) =>
       channels.sender.send(
         job.data.messageId,
@@ -148,6 +159,17 @@ export class WorkerModule {
         AiTurns,
         AiReplies,
         {
+          // The recognition of speech (stage 5, part 4): the worker's alone, with the key of OpenAI.
+          provide: SPEECH_TO_TEXT,
+          inject: [APP_CONFIG],
+          useFactory: (config: AppConfig): SpeechToText =>
+            options.speechToText ??
+            (config.OPENAI_API_KEY === undefined
+              ? new NoKeySpeechToText()
+              : new OpenAiSpeechToText({ apiKey: config.OPENAI_API_KEY })),
+        },
+        VoiceTranscriber,
+        {
           provide: JOB_HANDLERS,
           inject: [
             CleanupService,
@@ -160,6 +182,7 @@ export class WorkerModule {
             WhatsAppReconciler,
             ConversationRefresher,
             AiReplies,
+            VoiceTranscriber,
           ],
           useFactory: (
             cleanup: CleanupService,
@@ -172,6 +195,7 @@ export class WorkerModule {
             reconcile: WhatsAppReconciler,
             refresher: ConversationRefresher,
             replies: AiReplies,
+            voice: VoiceTranscriber,
           ): JobHandler[] => [
             ...appJobHandlers(cleanup, catalog, {
               events,
@@ -182,6 +206,7 @@ export class WorkerModule {
               reconcile,
               refresher,
               replies,
+              voice,
             }),
             ...(options.extraJobHandlers ?? []),
           ],

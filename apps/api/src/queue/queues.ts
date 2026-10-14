@@ -119,6 +119,8 @@ export const WEBHOOK_PROCESS_QUEUE = 'webhook.process';
 export const MESSAGE_SEND_QUEUE = 'message.send';
 /** Copies the file of one attachment from the channel to our storage. */
 export const MEDIA_FETCH_QUEUE = 'media.fetch';
+/** Transcribes one voice message of the customer (stage 5, part 4). */
+export const MEDIA_TRANSCRIBE_QUEUE = 'media.transcribe';
 
 /**
  * The data of the channel jobs: ids of our rows only. A job's data is stored by pg-boss and its keys
@@ -145,6 +147,10 @@ export interface MediaFetchJob {
   attachmentId: string;
   /** `channel_events.id` of the event that brought the file: where the channel said it is. */
   eventId: string;
+}
+export interface MediaTranscribeJob {
+  /** `attachments.id` of a stored voice message of the customer. */
+  attachmentId: string;
 }
 
 /**
@@ -179,6 +185,27 @@ export const mediaFetchQueue = defineQueue<MediaFetchJob>(MEDIA_FETCH_QUEUE, {
   policy: 'exclusive',
   expireInSeconds: 60,
 });
+
+/**
+ * Transcriptions one worker runs at once: they wait on OpenAI, and each holds its file in memory
+ * (25 MB at most).
+ */
+export const MEDIA_TRANSCRIBE_CONCURRENCY = 2;
+/**
+ * `media.transcribe` (spec, section 10; stage 5, part 4): the transcript of one voice message of the
+ * customer, queued by media.fetch once its file is stored. One job per attachment at a time
+ * (`exclusive`, its id the `singletonKey`); two retries, 3–6 and 6–12 s apart — a turn waits for the
+ * transcript 20 s at most (`media.waitSeconds`); two minutes per attempt (a request has one).
+ */
+export const mediaTranscribeQueue: QueueDefinition<MediaTranscribeJob> = {
+  ...defineQueue<MediaTranscribeJob>(MEDIA_TRANSCRIBE_QUEUE, {
+    policy: 'exclusive',
+    retryLimit: 2,
+    retryDelay: 3,
+    expireInSeconds: 120,
+  }),
+  concurrency: MEDIA_TRANSCRIBE_CONCURRENCY,
+};
 
 /**
  * Learns from WAHA what the listed WhatsApp numbers need (stage 3, part 3): the LID of each, and
@@ -312,6 +339,7 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   webhookProcessQueue,
   messageSendQueue,
   mediaFetchQueue,
+  mediaTranscribeQueue,
   whatsappContactsQueue,
   channelWatchdogQueue,
   channelReconcileQueue,

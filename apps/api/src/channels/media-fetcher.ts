@@ -1,7 +1,8 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { ContactAllowList } from '../conversations/contact-allow-list.js';
+import { withoutCustomerData } from '../conversations/data-error.js';
 import { MESSAGE_ERROR_MAX_LENGTH } from '../conversations/message-changes.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
@@ -13,6 +14,8 @@ import {
   messages,
 } from '../db/schema.js';
 import { FILE_STORAGE, type FileStorage, FileTooLargeError } from '../files/file-storage.js';
+import { queueTranscription } from '../media/voice-queue.js';
+import { QueueService } from '../queue/queue.module.js';
 import type { MediaFetchJob } from '../queue/queues.js';
 import { TerminalJobError } from '../queue/terminal-job-error.js';
 import {
@@ -44,6 +47,10 @@ export const GONE_PREFIX = 'gone:';
  * (the manager sees it); any other failure is retried, and the last attempt fails the attachment
  * too. Without a file storage the attachment fails and the job goes to «Ошибки». The reasons are
  * about the channel or the file — never the customer's.
+ *
+ * A voice message of the customer, once stored, gets its transcription queued at once
+ * (`media.transcribe`, stage 5, part 4): it runs during the silence before the AI's turn. A repeated
+ * job of a file stored already queues it again if it was not (one per file at a time).
  */
 @Injectable()
 export class MediaFetcher {
@@ -57,6 +64,8 @@ export class MediaFetcher {
     @Inject(FILE_STORAGE) private readonly storage: FileStorage | null,
     private readonly allowList: ContactAllowList,
     @InjectPinoLogger(MediaFetcher.name) private readonly logger: PinoLogger,
+    /** Queues the transcriptions; the tests of the files alone leave it out. */
+    @Optional() @Inject(QueueService) private readonly queue: QueueService | null = null,
   ) {
     this.#gateways = new Map(gateways.map((gateway) => [gateway.channel, gateway]));
   }
@@ -80,7 +89,10 @@ export class MediaFetcher {
       this.logger.warn({ attachmentId }, 'file skipped: no such attachment');
       return;
     }
-    if (file.status !== 'pending') return;
+    if (file.status !== 'pending') {
+      if (file.status === 'stored') await this.#transcribe(attachmentId);
+      return;
+    }
     const identities = await this.db
       .select({ kind: customerIdentities.kind, externalId: customerIdentities.externalId })
       .from(customerIdentities)
@@ -156,6 +168,16 @@ export class MediaFetcher {
       return;
     }
     this.logger.info({ attachmentId, size }, 'file stored');
+    await this.#transcribe(attachmentId);
+  }
+
+  /** A voice message of the customer: its transcription is queued (nothing for any other file). */
+  async #transcribe(attachmentId: string): Promise<void> {
+    const queue = this.queue;
+    if (queue === null) return;
+    await withoutCustomerData('queue a transcription', () =>
+      queueTranscription(this.db, queue, attachmentId),
+    );
   }
 
   async #fail(attachmentId: string, reason: string): Promise<void> {
