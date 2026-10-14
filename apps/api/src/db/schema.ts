@@ -720,6 +720,24 @@ export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
 /** An attachment is `pending` until `media.fetch` stores its file, or `failed`. */
 export const ATTACHMENT_STATUSES = ['pending', 'stored', 'failed'] as const;
 export type AttachmentStatus = (typeof ATTACHMENT_STATUSES)[number];
+/**
+ * What became of the text the AI reads instead of a file (stage 5, part 4: the transcript of a
+ * voice message of the customer): `pending` — its job is queued; `done`; `failed` — the recognition
+ * failed; `skipped` — it was not sent (switched off, too long, the daily limit spent, …). Empty —
+ * nothing to read: a photo (until part 5), a file, a message of the AI or a manager.
+ */
+export const EXTRACT_STATUSES = ['pending', 'done', 'failed', 'skipped'] as const;
+export type ExtractStatus = (typeof EXTRACT_STATUSES)[number];
+/** The longest transcript kept: five minutes of speech are about 5 000 characters. */
+export const EXTRACT_TEXT_MAX = 10_000;
+/** The longest code of a failure kept (`attachments.extract_error`, `media_runs.error`). */
+export const EXTRACT_ERROR_MAX = 100;
+/** `transcribe` — a voice message to text (part 4); `describe` — a photo (part 5). */
+export const MEDIA_RUN_KINDS = ['transcribe', 'describe'] as const;
+export type MediaRunKind = (typeof MEDIA_RUN_KINDS)[number];
+/** `running` — its cost reserved, the answer awaited; `done` — billed; `failed` — with its code. */
+export const MEDIA_RUN_STATUSES = ['running', 'done', 'failed'] as const;
+export type MediaRunStatus = (typeof MEDIA_RUN_STATUSES)[number];
 
 /** A list of allowed values as SQL, for a CHECK: `('a', 'b')`. */
 const sqlList = (values: readonly string[]) =>
@@ -1020,7 +1038,8 @@ export const messages = pgTable(
 
 /**
  * A file of a message. The channel keeps it for minutes only, so `media.fetch` (part 2) copies it
- * to our storage at once: `storage_key` is set exactly when it is `stored`.
+ * to our storage at once: `storage_key` is set exactly when it is `stored`. A voice message of the
+ * customer then gets its transcript (`extract_*`, stage 5, part 4: `media.transcribe`).
  */
 export const attachments = pgTable(
   'attachments',
@@ -1043,6 +1062,16 @@ export const attachments = pgTable(
     status: text('status', { enum: ATTACHMENT_STATUSES }).notNull().default('pending'),
     /** Why the file could not be fetched, without the customer's data. */
     error: text('error'),
+    /**
+     * The text the AI reads instead of the file (stage 5, part 4): the transcript of a voice message
+     * of the customer. Its state; the text (`done` only); the codes of the languages heard (`ru,ky`);
+     * why there is none (a code, never the customer's); when it ended.
+     */
+    extractStatus: text('extract_status', { enum: EXTRACT_STATUSES }),
+    extractedText: text('extracted_text'),
+    extractLanguage: text('extract_language'),
+    extractError: text('extract_error'),
+    extractedAt: timestamp('extracted_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1055,6 +1084,31 @@ export const attachments = pgTable(
     check(
       'attachments_storage_key_check',
       sql`(${t.status} = 'stored') = (${t.storageKey} is not null)`,
+    ),
+    check(
+      'attachments_extract_status_check',
+      sql`${t.extractStatus} in ${sqlList(EXTRACT_STATUSES)}`,
+    ),
+    // The text is there exactly when it is done; a state without one is no state.
+    check(
+      'attachments_extracted_text_check',
+      sql`(${t.extractStatus} is not distinct from 'done') = (${t.extractedText} is not null)`,
+    ),
+    check(
+      'attachments_extracted_text_length_check',
+      sql`char_length(${t.extractedText}) <= ${sql.raw(String(EXTRACT_TEXT_MAX))}`,
+    ),
+    check(
+      'attachments_extract_error_check',
+      sql`char_length(${t.extractError}) between 1 and ${sql.raw(String(EXTRACT_ERROR_MAX))}`,
+    ),
+    check(
+      'attachments_extract_language_check',
+      sql`char_length(${t.extractLanguage}) between 1 and 50`,
+    ),
+    check(
+      'attachments_extracted_at_check',
+      sql`coalesce(${t.extractStatus} in ('done', 'failed', 'skipped'), false) = (${t.extractedAt} is not null)`,
     ),
   ],
 );
@@ -1404,6 +1458,66 @@ export const aiRuns = pgTable(
     check('ai_runs_duration_ms_check', sql`${t.durationMs} >= 0`),
     check('ai_runs_error_check', sql`char_length(${t.error}) between 1 and 100`),
     check('ai_runs_finished_at_check', sql`(${t.status} = 'running') = (${t.finishedAt} is null)`),
+  ],
+);
+
+/**
+ * One request about a file of a customer (stage 5, part 4): a transcription of a voice message, and
+ * (part 5) a description of a photo. Counts and codes only, never a text: a run is kept for good, as
+ * `ai_runs` is, and its cost counts against the daily limit of the AI with theirs. A run is
+ * `running` from the moment its cost is reserved — by the seconds read from the file, before the
+ * request — until the answer: `done` with the cost billed, or `failed` with a code.
+ */
+export const mediaRuns = pgTable(
+  'media_runs',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    attachmentId: uuid('attachment_id')
+      .notNull()
+      .references(() => attachments.id, { onDelete: 'cascade' }),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: MEDIA_RUN_KINDS }).notNull(),
+    /** The model's id (`SPEECH_MODELS`; `AI_MODELS` for a photo). */
+    model: text('model').notNull(),
+    status: text('status', { enum: MEDIA_RUN_STATUSES }).notNull().default('running'),
+    /** Seconds of audio: read from the file while it runs, billed once done. */
+    audioSeconds: numeric('audio_seconds', { precision: 9, scale: 3, mode: 'number' }),
+    /** Tokens of a description (part 5). */
+    inputTokens: integer('input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    /** US dollars: reserved while it runs, billed once done; what a failure may have cost. */
+    costUsd: numeric('cost_usd', { precision: 12, scale: 8, mode: 'number' }).notNull().default(0),
+    /** How long the request took; empty while it runs. */
+    durationMs: integer('duration_ms'),
+    /** Why it failed: a code (`stt_rejected`, `interrupted`, …), never a text. */
+    error: text('error'),
+    createdAt: createdAt(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [
+    // The cost by day (the «AI» section) and the daily limit: the runs of a range of time.
+    index('media_runs_created_at_idx').on(t.createdAt),
+    // What a removal of an attachment or a conversation takes with it, without reading the table.
+    index('media_runs_attachment_id_idx').on(t.attachmentId),
+    index('media_runs_conversation_id_idx').on(t.conversationId),
+    check('media_runs_kind_check', sql`${t.kind} in ${sqlList(MEDIA_RUN_KINDS)}`),
+    check('media_runs_status_check', sql`${t.status} in ${sqlList(MEDIA_RUN_STATUSES)}`),
+    check(
+      'media_runs_counts_check',
+      sql`${t.audioSeconds} >= 0 and ${t.inputTokens} >= 0 and ${t.outputTokens} >= 0 and ${t.costUsd} >= 0 and ${t.durationMs} >= 0`,
+    ),
+    check(
+      'media_runs_error_check',
+      sql`char_length(${t.error}) between 1 and ${sql.raw(String(EXTRACT_ERROR_MAX))}`,
+    ),
+    check(
+      'media_runs_finished_at_check',
+      sql`(${t.status} = 'running') = (${t.finishedAt} is null)`,
+    ),
   ],
 );
 
@@ -1761,3 +1875,4 @@ export type NewLead = typeof leads.$inferInsert;
 export type LeadEvent = typeof leadEvents.$inferSelect;
 export type KnowledgeArticleRow = typeof knowledgeArticles.$inferSelect;
 export type KnowledgeArticleVersionRow = typeof knowledgeArticleVersions.$inferSelect;
+export type MediaRun = typeof mediaRuns.$inferSelect;
