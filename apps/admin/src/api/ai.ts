@@ -48,11 +48,19 @@ export function getPromptVersion(
   });
 }
 
-/** A new version of the prompt, made the active one at once. */
-export function addPromptVersion(key: PromptKey, content: string): Promise<PromptVersion> {
+/**
+ * A new version of the prompt, made the active one at once; `baseVersion` — the active version the
+ * edit started from (null: none). Refused (409, PromptsErrorCode.changed) when another
+ * administrator changed the prompt meanwhile; an unchanged text answers with the active version.
+ */
+export function addPromptVersion(
+  key: PromptKey,
+  content: string,
+  baseVersion: number | null,
+): Promise<PromptVersion> {
   return apiRequest(`/prompts/${encodeURIComponent(key)}/versions`, {
     method: 'POST',
-    body: { content },
+    body: { content, baseVersion },
     schema: PromptVersionSchema,
   });
 }

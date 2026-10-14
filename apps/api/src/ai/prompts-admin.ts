@@ -15,7 +15,7 @@ import type { Db } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import { type Manager, managers, type PromptRow, prompts } from '../db/schema.js';
 import { ActorNotAdminError, underAdminAccessLock } from '../managers/manager-accounts.service.js';
-import { PromptContentError, PromptsStore } from './prompts-store.js';
+import { PromptConflictError, PromptContentError, PromptsStore } from './prompts-store.js';
 
 /** The columns of a version the section lists, with the name of the administrator who wrote it. */
 const SUMMARY = {
@@ -57,9 +57,10 @@ function versionOf(row: PromptRow, createdBy: string | null): PromptVersion {
  * may be 20 000 characters), one version with its text. Writing: a new version, or an earlier one
  * made active again — each in one transaction under the access lock of the administrators
  * (underAdminAccessLock: one who has just lost the role cannot finish), then the cache of the
- * prompts of this process is dropped; the worker reads the new text within PROMPTS_CACHE_MS. The
- * version records who wrote it; every change and every refusal is logged with the ids, the key
- * and the version — never the text.
+ * prompts of this process is dropped; the worker reads the new text within PROMPTS_CACHE_MS. An
+ * edit of an unchanged text adds no version, and one started from a version that is no longer the
+ * active one is refused (stage 5, part 1). The version records who wrote it; every change and
+ * every refusal is logged with the ids, the key and the version — never the text.
  */
 @Injectable()
 export class PromptsAdmin {
@@ -121,23 +122,36 @@ export class PromptsAdmin {
     return found === undefined ? undefined : versionOf(found.row, found.createdBy);
   }
 
-  /** A new version of `key`, written by `actor`, made the active one. */
-  async addVersion(actor: Manager, key: PromptKey, content: string): Promise<PromptVersion> {
-    let row: PromptRow;
+  /**
+   * A new version of `key`, written by `actor`, made the active one; `baseVersion` — the active
+   * version the edit started from (PromptsStore.editIn). For a text the same as the active one's,
+   * the active version itself, `added` false.
+   */
+  async addVersion(
+    actor: Manager,
+    key: PromptKey,
+    content: string,
+    baseVersion?: number | null,
+  ): Promise<{ version: PromptVersion; added: boolean }> {
+    let edit: { row: PromptRow; added: boolean };
     try {
-      row = await underAdminAccessLock(this.pool, actor.id, (tx) =>
-        this.store.addVersionIn(tx, key, content, actor.id),
+      edit = await underAdminAccessLock(this.pool, actor.id, (tx) =>
+        this.store.editIn(tx, key, content, actor.id, baseVersion),
       );
     } catch (error) {
-      this.#refused(actor, key, error);
+      this.#refused(actor, key, error, baseVersion);
       throw error;
+    }
+    if (!edit.added) {
+      this.logger.info({ actorId: actor.id, key, version: edit.row.version }, 'prompt unchanged');
+      return { version: (await this.version(key, edit.row.version))!, added: false };
     }
     this.store.invalidate();
     this.logger.info(
-      { actorId: actor.id, key, version: row.version, length: row.content.length },
+      { actorId: actor.id, key, version: edit.row.version, length: edit.row.content.length },
       'prompt version added',
     );
-    return versionOf(row, actor.name);
+    return { version: versionOf(edit.row, actor.name), added: true };
   }
 
   /** Makes `version` of `key` the active one; undefined when there is no such version. */
@@ -164,9 +178,21 @@ export class PromptsAdmin {
     return this.version(key, version);
   }
 
-  #refused(actor: Manager, key: PromptKey, error: unknown): void {
-    if (error instanceof ActorNotAdminError || error instanceof PromptContentError) {
-      this.logger.warn({ actorId: actor.id, key, reason: error.name }, 'prompt change refused');
+  #refused(actor: Manager, key: PromptKey, error: unknown, baseVersion?: number | null): void {
+    if (
+      error instanceof ActorNotAdminError ||
+      error instanceof PromptContentError ||
+      error instanceof PromptConflictError
+    ) {
+      this.logger.warn(
+        {
+          actorId: actor.id,
+          key,
+          reason: error.name,
+          ...(baseVersion === undefined ? {} : { baseVersion }),
+        },
+        'prompt change refused',
+      );
     }
   }
 }

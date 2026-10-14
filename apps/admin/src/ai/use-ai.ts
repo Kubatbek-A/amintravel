@@ -1,5 +1,6 @@
-import type { PromptKey } from '@amin/contracts';
+import { type PromptKey, PromptsErrorCode } from '@amin/contracts';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { isApiRequestError } from '../api/client.js';
 import {
   activatePromptVersion,
   addPromptVersion,
@@ -49,11 +50,20 @@ function useRefreshPrompts() {
   return () => void client.invalidateQueries({ queryKey: PROMPTS_KEY });
 }
 
+/**
+ * A new version of a prompt from the text an edit started at `baseVersion`. Refused because another
+ * administrator changed the prompt meanwhile — the prompts are read again, so the section shows the
+ * text in force.
+ */
 export function useAddPromptVersion(key: PromptKey) {
   const refresh = useRefreshPrompts();
   return useMutation({
-    mutationFn: (content: string) => addPromptVersion(key, content),
+    mutationFn: ({ content, baseVersion }: { content: string; baseVersion: number | null }) =>
+      addPromptVersion(key, content, baseVersion),
     onSuccess: refresh,
+    onError: (error) => {
+      if (isApiRequestError(error, PromptsErrorCode.changed)) refresh();
+    },
   });
 }
 

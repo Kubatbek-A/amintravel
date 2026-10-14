@@ -27,14 +27,30 @@ export class PromptContentError extends Error {
 }
 
 /**
+ * The active version of the key is not the one an edit started from (another administrator saved
+ * a version or went back to one meanwhile): the edit is refused, nothing is written.
+ */
+export class PromptConflictError extends Error {
+  override readonly name = 'PromptConflictError';
+}
+
+/** What an edit of the «AI» section did: a new active version, or none for an unchanged text. */
+export interface PromptEdit {
+  /** The new version, or the active one when the text was the same. */
+  row: PromptRow;
+  added: boolean;
+}
+
+/**
  * The versions of the prompts (`prompts`). Reading: the active version of every key, one query,
  * kept PROMPTS_CACHE_MS. Writing: an edit adds the next version of its key and makes it the active
  * one; going back makes an earlier version active. Each write is one short transaction under a
  * transaction-level advisory lock of its key, so two edits of a key at once get versions one after
  * the other and exactly one active version (the partial unique index `prompts_key_active_key`
  * would refuse a second one anyway). Who may write is the caller's business: the «AI» section
- * writes in its own transaction under the access lock of the administrators (`addVersionIn`,
- * `activateIn`; PromptsAdmin, part 5).
+ * writes in its own transaction under the access lock of the administrators (`editIn`,
+ * `activateIn`; PromptsAdmin, part 5): its edit adds no version for an unchanged text and is
+ * refused when another one came first (stage 5, part 1).
  */
 @Injectable()
 export class PromptsStore {
@@ -113,12 +129,45 @@ export class PromptsStore {
     content: string,
     createdBy: string | null,
   ): Promise<PromptRow> {
-    if (content.trim() === '' || content.length > PROMPT_CONTENT_MAX) {
-      throw new PromptContentError(
-        `A prompt is 1 to ${PROMPT_CONTENT_MAX} characters, not only spaces`,
-      );
-    }
+    checkContent(content);
     await lockKey(tx, key);
+    return this.#addNext(tx, key, content, createdBy);
+  }
+
+  /**
+   * An administrator's edit, in the caller's transaction (stage 5, part 1): `baseVersion` — the
+   * active version the edit started from (null: the key had none; undefined: not checked). Throws
+   * PromptConflictError when the active version is another one, PromptContentError for a text
+   * `addVersion` refuses. A text the same as the active one's adds no version: the active row comes
+   * back with `added` false. The caller calls `invalidate` once it commits a new version.
+   */
+  async editIn(
+    tx: Tx,
+    key: PromptKey,
+    content: string,
+    createdBy: string | null,
+    baseVersion: number | null | undefined,
+  ): Promise<PromptEdit> {
+    checkContent(content);
+    await lockKey(tx, key);
+    const [active] = await tx
+      .select()
+      .from(prompts)
+      .where(and(eq(prompts.key, key), eq(prompts.active, true)));
+    if (baseVersion !== undefined && (active?.version ?? null) !== baseVersion) {
+      throw new PromptConflictError(`The active version of ${key} is not ${baseVersion}`);
+    }
+    if (active !== undefined && active.content === content) return { row: active, added: false };
+    return { row: await this.#addNext(tx, key, content, createdBy), added: true };
+  }
+
+  /** The next version of `key`, made the active one; the key is locked by the caller. */
+  async #addNext(
+    tx: Tx,
+    key: PromptKey,
+    content: string,
+    createdBy: string | null,
+  ): Promise<PromptRow> {
     const [last] = await tx
       .select({ version: max(prompts.version) })
       .from(prompts)
@@ -171,6 +220,15 @@ export class PromptsStore {
   invalidate(): void {
     this.#generation += 1;
     this.#readAt = Number.NEGATIVE_INFINITY;
+  }
+}
+
+/** Refuses a text that is empty (only spaces) or longer than PROMPT_CONTENT_MAX. */
+function checkContent(content: string): void {
+  if (content.trim() === '' || content.length > PROMPT_CONTENT_MAX) {
+    throw new PromptContentError(
+      `A prompt is 1 to ${PROMPT_CONTENT_MAX} characters, not only spaces`,
+    );
   }
 }
 

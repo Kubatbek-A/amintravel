@@ -9,11 +9,15 @@ import * as z from 'zod';
  */
 
 /**
- * The parts of the prompt: `system.*` go into every request, in this order; `service.greeting`
- * into the first turn of a conversation; `service.handoff` is what the customer gets when the AI
- * fails twice; `service.after_lead` tells the AI what to say once a lead is made.
+ * The parts of the prompt, in the order the «AI» section lists them: `system.*` go into every
+ * request (`system.role`, `system.sales`, `system.channel.whatsapp`, then `system.agency` — the
+ * agency's own rules, a free text of its owner, first in the list so the owner finds it; stage 5,
+ * part 1); `service.greeting` into the first turn of a conversation; `service.handoff` is what the
+ * customer gets when the AI fails twice; `service.after_lead` tells the AI what to say once a lead
+ * is made.
  */
 export const PROMPT_KEYS = [
+  'system.agency',
   'system.role',
   'system.sales',
   'system.channel.whatsapp',
@@ -78,14 +82,29 @@ export const PromptVersionsResponseSchema = z.object({
 });
 export type PromptVersionsResponse = z.infer<typeof PromptVersionsResponseSchema>;
 
-/** Body of `POST /api/prompts/:key/versions`: the text of the new version, kept as typed. */
+/**
+ * Body of `POST /api/prompts/:key/versions`: the text of the new version, kept as typed, and the
+ * version the edit started from (stage 5, part 1). A text the same as the active one adds no
+ * version: the answer is the active version itself (200, not 201). An edit started from a version
+ * that is no longer the active one — another administrator saved or went back meanwhile — is
+ * refused (409 PromptsErrorCode.changed) and writes nothing. `baseVersion` null: the key had no
+ * active version; left out (a tab opened before the release): not checked.
+ */
 export const NewPromptVersionSchema = z.strictObject({
   content: z
     .string()
     .max(PROMPT_CONTENT_MAX)
-    .refine((content) => content.trim() !== '', { message: 'Not only spaces' }),
+    .refine((content) => content.trim() !== '', { message: 'Not only spaces' })
+    .refine((content) => !content.includes('\u0000'), { message: 'No NUL characters' }),
+  baseVersion: z.int().min(1).max(PROMPT_VERSION_MAX).nullable().optional(),
 });
 export type NewPromptVersion = z.infer<typeof NewPromptVersionSchema>;
+
+/** The codes of the section's refusals, for the panel's messages. */
+export const PromptsErrorCode = {
+  /** 409: the active version is not the one the edit started from; nothing was written. */
+  changed: 'PROMPT_CHANGED',
+} as const;
 
 /** Body of `POST /api/prompts/:key/activate`: the version to make the active one. */
 export const ActivatePromptSchema = z.strictObject({

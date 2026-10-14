@@ -1,7 +1,8 @@
 import pg from 'pg';
 import { afterAll, describe, expect, inject, it } from 'vitest';
-import { MIGRATIONS_SCHEMA, MIGRATIONS_TABLE, runMigrations } from '../src/db/migrate.js';
+import { runMigrations } from '../src/db/migrate.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
+import { reopenMigrationsFrom } from './support/migrations.js';
 
 /**
  * Migration 0028 (stage 4, part 7): the messages the old reading of WhatsApp's forms stored, once.
@@ -21,9 +22,8 @@ describe('the repair of the stored messages (migration 0028)', () => {
     const client = new pg.Client({ connectionString: database.url });
     await client.connect();
     try {
-      await client.query(
-        `DELETE FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE} WHERE id = (SELECT max(id) FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE})`,
-      );
+      // 0028 and the migrations after it run again (stage 5, part 1: not only the newest one).
+      const reopened = await reopenMigrationsFrom(client, '0028_message_repair');
       const customer = await client.query<{ id: string }>(
         'INSERT INTO customers DEFAULT VALUES RETURNING id',
       );
@@ -96,7 +96,7 @@ describe('the repair of the stored messages (migration 0028)', () => {
       await ack('3EB0PHONE0004', 2);
       await message('3EB0PHONE0005', 'out', { text: 'Ответ' });
 
-      expect(await runMigrations(database.url)).toEqual({ applied: 1 });
+      expect(await runMigrations(database.url)).toEqual({ applied: reopened });
 
       const { rows } = await client.query<{ external_id: string; type: string; status: string }>(
         'SELECT external_id, type, status FROM messages ORDER BY external_id',

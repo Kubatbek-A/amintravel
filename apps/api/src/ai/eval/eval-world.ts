@@ -116,6 +116,8 @@ export class EvalDialogue {
     readonly supply: EvalSupply,
     readonly recheck: EvalRecheck,
     start: Date,
+    /** The prompts of this dialogue's turns; none — the world's. */
+    readonly prompts?: ActivePrompts,
   ) {
     this.#clock = start.getTime();
   }
@@ -209,9 +211,9 @@ export class EvalWorld {
 
   constructor(private readonly config: EvalWorldOptions) {}
 
-  /** A new dialogue. */
-  dialogue(supply: EvalSupply, recheck: EvalRecheck): EvalDialogue {
-    const dialogue = new EvalDialogue(supply, recheck, this.config.now());
+  /** A new dialogue; `prompts` — its own, in place of the world's (the agency's rules of a test). */
+  dialogue(supply: EvalSupply, recheck: EvalRecheck, prompts?: ActivePrompts): EvalDialogue {
+    const dialogue = new EvalDialogue(supply, recheck, this.config.now(), prompts);
     this.#dialogues.set(dialogue.id, dialogue);
     return dialogue;
   }
@@ -364,7 +366,7 @@ export class EvalWorld {
         consentAt: null,
         aiReplied: dialogue.aiReplied,
         history: dialogue.history(options.historyMessages),
-        prompts: this.config.prompts,
+        prompts: dialogue.prompts ?? this.config.prompts,
         offers: dialogue.latest(SHOWN_OFFERS_IN_CONTEXT),
         now: options.now ?? this.config.now(),
       }),

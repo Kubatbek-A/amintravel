@@ -94,6 +94,14 @@ const round = (value: number, digits: number): number => {
   return Math.round(value * scale) / scale;
 };
 
+/** The active prompts with the agency's rules of a dialogue in place of theirs (version 0: a test's). */
+function withAgencyRules(prompts: ActivePrompts, agencyRules: string | undefined): ActivePrompts {
+  if (agencyRules === undefined) return prompts;
+  const own = new Map(prompts);
+  own.set('system.agency', { version: 0, content: agencyRules });
+  return own;
+}
+
 /** The settings in force, with the run's own model, effort and ceiling. */
 function withOverrides(
   settings: Pick<SettingsService, 'get'>,
@@ -148,7 +156,11 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     };
     reports.push(report);
     if (stoppedByBudget) continue;
-    const dialogue = world.dialogue(scenario.supply, scenario.recheck);
+    const dialogue = world.dialogue(
+      scenario.supply,
+      scenario.recheck,
+      withAgencyRules(options.prompts, scenario.agencyRules),
+    );
     const amounts = new Set((scenario.customerAmounts ?? []).map((dollars) => dollars * 100));
     // The numbers of offers the customer named (`T9`, not shown): the reply may name them back.
     const named = new Set<number>();
