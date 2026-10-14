@@ -148,8 +148,11 @@ export interface SupplierOffer {
   /** The supplier stopped selling it (stop-sale). */
   stopSale: boolean;
   request: SupplierOfferRequest;
-  /** What else the supplier said of the offer that is worth keeping with it (`offers.raw`). */
-  details: Readonly<Record<string, string | number | boolean>>;
+  /**
+   * What else the supplier said of the offer that is worth keeping with it (`offers.raw`): words,
+   * numbers, flags and lists of words (the features of a hotel), never an object.
+   */
+  details: Readonly<Record<string, string | number | boolean | readonly string[]>>;
 }
 
 /** An offer as it was found, for a recheck: the supplier's id, the price and the request. */

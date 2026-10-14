@@ -103,6 +103,10 @@ describe('a SAMO price as an offer', () => {
             hotelAvailability: 'YYFR',
             // `<bron>1</bron>`: kept, not acted on.
             bookable: true,
+            // `hotelUrl` of the example is `http://192.168.0.38/…`: not a link that is kept.
+            hotelAttributes: ['Рекомендуем', 'Семейный', 'Молодежный', 'Активный'],
+            roomNote: 'Прекрасный двухместный номер',
+            receivingParty: 'Travel Profi',
           },
         },
       ],
@@ -170,8 +174,101 @@ describe('a SAMO price as an offer', () => {
         specialOffer: 'DXB_BSZ_578-FZ-G+ GDS',
         // `"bron": true`.
         bookable: true,
+        hotelNights: 7,
+        hotelUrl:
+          'https://kompastour.com/hotel_redirect.php?redirect_url=/uae/sharjah/red_castle_hotel/',
+        hotelAttributes: ['Family', '2-я береговая линия'],
+        // `"spoEarlyBooking": 0`, empty notes and `"externalCancelDate": null` are not kept.
+        specialOfferUntil: '2027-03-31',
+        receivingParty: 'TOUROPERATOR KOMPAS TOO',
       },
     });
+  });
+
+  it('keeps the notes, the special offer, the cancellation and the flights when the supplier gives them', () => {
+    const offer = one({
+      hnights: '6',
+      tourUrl: 'https://kompastour.com/tours/1288',
+      roomNote: '  Вид на море  ',
+      mealNote: 'Завтрак шведский стол',
+      spoNote: 'Только для новых бронирований',
+      note: 'Трансфер включён',
+      spoEarlyBooking: 1,
+      spoDateEnd: '20270331',
+      externalCancelDate: '20261101',
+      externalCancelPenalty: '150.5',
+      externalCancelPenaltyCurr: 'USD',
+      flightData: 'FZ 1660 FRU-DXB 05:40',
+    });
+
+    expect(offer.details).toMatchObject({
+      hotelNights: 6,
+      tourUrl: 'https://kompastour.com/tours/1288',
+      roomNote: 'Вид на море',
+      mealNote: 'Завтрак шведский стол',
+      specialOfferNote: 'Только для новых бронирований',
+      note: 'Трансфер включён',
+      earlyBooking: true,
+      specialOfferUntil: '2027-03-31',
+      cancelBefore: '2026-11-01',
+      cancelPenalty: 150.5,
+      cancelPenaltyCurrency: 'USD',
+      flight: 'FZ 1660 FRU-DXB 05:40',
+    });
+  });
+
+  it('keeps a link to the supplier only when it is https, and nothing of a field of another form', () => {
+    for (const url of [
+      'javascript:alert(1)',
+      'http://192.168.0.38/tour/hotels',
+      'ftp://kompastour.com/a',
+      'kompastour.com/hotel',
+      `https://kompastour.com/${'a'.repeat(500)}`,
+      42,
+    ]) {
+      expect(one({ hotelUrl: url, tourUrl: url }).details).not.toHaveProperty('hotelUrl');
+      expect(one({ hotelUrl: url, tourUrl: url }).details).not.toHaveProperty('tourUrl');
+    }
+    const offer = one({
+      hnights: 'seven',
+      attributes: 'Family',
+      spoEarlyBooking: 'maybe',
+      spoDateEnd: '2027-03-31',
+      externalCancelDate: '01.11.2026',
+      externalCancelPenalty: 'free',
+      flightData: { in: 'FZ 1660' },
+      partnerIncoming: '',
+    });
+    for (const key of [
+      'hotelNights',
+      'hotelAttributes',
+      'earlyBooking',
+      'specialOfferUntil',
+      'cancelBefore',
+      'cancelPenalty',
+      'flight',
+      'receivingParty',
+    ]) {
+      expect(offer.details).not.toHaveProperty(key);
+    }
+  });
+
+  it('keeps each feature of a hotel once, by its name, at most twenty, and cuts a long note', () => {
+    const features = [
+      { id: 1, name: ' Family ' },
+      { id: 2, name: 'Family' },
+      { id: 3, name: '' },
+      { id: 4 },
+      'Wi-Fi',
+      ...Array.from({ length: 30 }, (_, index) => ({ id: 10 + index, name: `Feature ${index}` })),
+    ];
+
+    const offer = one({ attributes: features, note: 'н'.repeat(1_500) });
+
+    const kept = offer.details['hotelAttributes'] as string[];
+    expect(kept).toHaveLength(20);
+    expect(kept.slice(0, 2)).toEqual(['Family', 'Feature 0']);
+    expect(offer.details['note']).toBe('н'.repeat(1_000));
   });
 
   it('keeps an id of up to 1 000 characters', () => {
