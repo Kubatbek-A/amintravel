@@ -1,5 +1,6 @@
 import i18next, { type i18n } from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import type { knowledge } from './ru-knowledge.js';
 import { ru } from './ru.js';
 
 export const DEFAULT_LANGUAGE = 'ru';
@@ -20,6 +21,10 @@ export function createI18n(): i18n {
 
 declare module 'i18next' {
   interface CustomTypeOptions {
-    resources: { translation: typeof ru };
+    /**
+     * `translation` is bundled; `knowledge` (the knowledge base, stage 5, part 3) is added by its
+     * tab when it first opens (knowledge/knowledge-i18n.ts), so its texts stay out of the main file.
+     */
+    resources: { translation: typeof ru; knowledge: typeof knowledge };
   }
 }

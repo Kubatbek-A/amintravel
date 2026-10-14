@@ -1,12 +1,16 @@
-/** The texts of the «AI» section (stage 4, part 5), joined into `ru` as `ai`. */
+/**
+ * The texts of the «AI» section (stage 4, part 5), joined into `ru` as `ai`. The texts of its
+ * knowledge base are a namespace of their own (`ru-knowledge.ts`, stage 5, part 3).
+ */
 export const ai = {
   title: 'AI',
   intro:
-    'Промпты AI с версиями и откатом, модель и её цены, настройки и расход. Правила цены, заявок и безопасности задаются кодом и здесь не меняются.',
+    'Промпты AI с версиями и откатом, база знаний агентства, модель и её цены, настройки и расход. Правила цены, заявок и безопасности задаются кодом и здесь не меняются.',
   cancel: 'Отмена',
   more: 'Показать ещё',
   tabs: {
     prompts: 'Промпты',
+    knowledge: 'База знаний',
     models: 'Модель и настройки',
     usage: 'Расход',
   },
