@@ -137,7 +137,7 @@
 | `settings` | `key`, `value` (jsonb), `updated_by` — текущие значения настроек, см. «Настройки» ниже |
 | `settings_history` | `key`, `old_value`, `new_value`, `manager_id` — журнал изменений |
 | `prompts` | `key`, `content`, `version`, `active`, `created_by` — каждая правка создаёт новую версию; активна одна; откат — активация прежней |
-| `knowledge_articles` | `title`, `content`, `language`, `active` |
+| `knowledge_articles` | `title`, `content`, `language` (`ru`/`ky`), `tags`, `active`, `version` — текущая; каждая правка — новая версия в `knowledge_article_versions` (`created_by`), откат — копия прежней версии как новой, удаление — выключение |
 
 ### Настройки
 
@@ -233,7 +233,7 @@
 | `search_tours` | запрос в общей модели | до 8 предложений: `offer_id`, отель, курорт, звёзды, питание, дата, ночи, цена в USD и KGS, наличие; признак `partial` |
 | `get_offer_details` | `offer_id` | полные данные снимка, описание и фото отеля |
 | `create_lead` | `offer_id`, `customer_name`, `phone` (обязателен в Instagram и в WhatsApp, если номер не определился), `price_change_accepted` | `created` с номером заявки; `price_changed` с новой ценой; `unavailable`; `unconfirmed` |
-| `search_knowledge_base` | вопрос | подходящие статьи |
+| `search_knowledge_base` | ключевые слова вопроса на русском (и кыргызском) | до 3 статей (полнотекстовый поиск Postgres: русский словарь и слова как есть, сначала язык клиента; если пусто — сходство заголовка и тегов по триграммам) или `not_found` |
 | `handoff_to_human` | причина, краткое резюме | подтверждение |
 
 ### Правила
