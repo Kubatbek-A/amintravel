@@ -133,6 +133,21 @@ export class SearchStore {
     return search;
   }
 
+  /**
+   * The currencies of a search's offers, each with whether its offers had a som rate when they were
+   * found (stage 4, part 7): one read by the index of the offers of a search.
+   */
+  async currencies(searchId: string): Promise<{ currency: string; rated: boolean }[]> {
+    return this.db
+      .select({
+        currency: offers.currency,
+        rated: sql<boolean>`bool_and(${offers.fxRate} is not null)`,
+      })
+      .from(offers)
+      .where(eq(offers.searchId, searchId))
+      .groupBy(offers.currency);
+  }
+
   /** Page `page` (from 1) of a search's offers, `size` to a page, cheapest first. */
   async page(searchId: string, page: number, size: number): Promise<StoredOffer[]> {
     if (!(page >= 1 && size >= 1)) {
