@@ -1,4 +1,9 @@
-import { PROMPT_CONTENT_MAX, type PromptSummary, type PromptVersionSummary } from '@amin/contracts';
+import {
+  PROMPT_CONTENT_MAX,
+  PromptsErrorCode,
+  type PromptSummary,
+  type PromptVersionSummary,
+} from '@amin/contracts';
 import {
   Alert,
   Badge,
@@ -14,8 +19,10 @@ import {
   Textarea,
   Title,
 } from '@mantine/core';
+import type { TFunction } from 'i18next';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { formatDateTime, formatDecimal } from '../format.js';
 import {
@@ -49,27 +56,45 @@ function PromptText({ content, label }: { content: string; label: string }) {
   );
 }
 
-/** A new version of the prompt: its text starts as the active one's. */
+/** The text of a refused edit: another administrator's change is named. */
+function editErrorMessage(error: unknown, t: TFunction): string {
+  if (isApiRequestError(error, PromptsErrorCode.changed)) return t('ai.prompts.changed');
+  return errorMessage(error, t);
+}
+
+/**
+ * A new version of the prompt: its text starts as the active one's. The text and the version it
+ * started from are kept as the dialog opened (stage 5, part 1): a change another administrator
+ * makes meanwhile is refused by the API (409), not written over; an unchanged text is not offered
+ * for saving.
+ */
 function EditDialog({ prompt, onClose }: { prompt: PromptSummary; onClose: () => void }) {
   const { t } = useTranslation();
   const add = useAddPromptVersion(prompt.key);
-  const [content, setContent] = useState(prompt.active?.content ?? '');
+  const [start] = useState(() => ({
+    content: prompt.active?.content ?? '',
+    version: prompt.active?.version ?? null,
+  }));
+  const [content, setContent] = useState(start.content);
   const [invalid, setInvalid] = useState(false);
   const label = t(`ai.prompts.keys.${prompt.key}.label`);
+  const unchanged = content === start.content;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (unchanged) return;
     if (content.trim() === '' || content.length > PROMPT_CONTENT_MAX) {
       setInvalid(true);
       return;
     }
-    add.mutate(content, { onSuccess: onClose });
+    add.mutate({ content, baseVersion: start.version }, { onSuccess: onClose });
   };
 
   return (
     <Modal opened onClose={onClose} title={t('ai.prompts.editTitle', { label })} size="xl">
       <form onSubmit={onSubmit} noValidate>
         <Stack>
+          <Text size="sm">{t(`ai.prompts.keys.${prompt.key}.hint`)}</Text>
           <Text size="sm" c="dimmed">
             {t('ai.prompts.editHint')}
           </Text>
@@ -95,14 +120,19 @@ function EditDialog({ prompt, onClose }: { prompt: PromptSummary; onClose: () =>
           />
           {add.error && (
             <Alert color="red" role="alert">
-              {errorMessage(add.error, t)}
+              {editErrorMessage(add.error, t)}
             </Alert>
           )}
           <Group justify="flex-end">
+            {unchanged && (
+              <Text size="sm" c="dimmed">
+                {t('ai.prompts.unchanged')}
+              </Text>
+            )}
             <Button variant="default" onClick={onClose}>
               {t('ai.cancel')}
             </Button>
-            <Button type="submit" loading={add.isPending}>
+            <Button type="submit" loading={add.isPending} disabled={unchanged}>
               {t('ai.prompts.save')}
             </Button>
           </Group>
@@ -293,6 +323,9 @@ function PromptCard({ prompt }: { prompt: PromptSummary }) {
             <Text size="sm" c="dimmed">
               {t(`ai.prompts.keys.${prompt.key}.hint`)}
             </Text>
+            <Text size="xs" c="dimmed" ff="monospace">
+              {t('ai.prompts.key', { key: prompt.key })}
+            </Text>
           </Stack>
           <Group gap="xs">
             <Button size="xs" onClick={() => setDialog('edit')}>
@@ -328,8 +361,9 @@ function PromptCard({ prompt }: { prompt: PromptSummary }) {
 
 /**
  * The prompts of the AI (spec, sections 4 «Управление» and 9; stage 4, part 5): each part with its
- * active text; an edit is a new version made active at once, the history goes back to an earlier
- * one. The rules of prices, leads and safety are code: no text here can drop them.
+ * plain name, what to write in it and its key in small print (stage 5, part 1), and its active
+ * text; an edit is a new version made active at once, the history goes back to an earlier one. The
+ * rules of prices, leads and safety are code: no text here can drop them.
  */
 export function PromptsTab() {
   const { t } = useTranslation();

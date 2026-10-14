@@ -95,7 +95,7 @@ describe('the «AI» section', () => {
     await waitFor(() =>
       expect(
         api.calls().find((call) => call.route === 'POST /api/prompts/system.sales/versions')?.body,
-      ).toEqual({ content: 'Сначала спроси бюджет.' }),
+      ).toEqual({ content: 'Сначала спроси бюджет.', baseVersion: 1 }),
     );
   });
 
