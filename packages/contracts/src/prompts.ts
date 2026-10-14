@@ -94,7 +94,8 @@ export const NewPromptVersionSchema = z.strictObject({
   content: z
     .string()
     .max(PROMPT_CONTENT_MAX)
-    .refine((content) => content.trim() !== '', { message: 'Not only spaces' }),
+    .refine((content) => content.trim() !== '', { message: 'Not only spaces' })
+    .refine((content) => !content.includes('\u0000'), { message: 'No NUL characters' }),
   baseVersion: z.int().min(1).max(PROMPT_VERSION_MAX).nullable().optional(),
 });
 export type NewPromptVersion = z.infer<typeof NewPromptVersionSchema>;

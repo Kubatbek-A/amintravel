@@ -181,7 +181,7 @@ describe('the prompts of the «AI» section', () => {
     expect(
       (await call('POST', '/prompts/system.role/activate', { body: { version: 99 } })).statusCode,
     ).toBe(404);
-    for (const content of ['', '  \n ', 'я'.repeat(PROMPT_CONTENT_MAX + 1)]) {
+    for (const content of ['', '  \n ', 'я'.repeat(PROMPT_CONTENT_MAX + 1), 'a\u0000b']) {
       const refused = await call('POST', '/prompts/system.role/versions', { body: { content } });
       expect(refused.statusCode).toBe(400);
     }

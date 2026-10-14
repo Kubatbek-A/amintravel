@@ -76,6 +76,7 @@ describe('the prompts of the «AI» section', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Изменить: Правила агентства' });
     const save = within(dialog).getByRole('button', { name: 'Сохранить новую версию' });
     expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription('Текст не изменён');
     expect(within(dialog).getByText('Текст не изменён')).toBeInTheDocument();
     expect(within(dialog).getByText(/адрес офиса, часы работы/)).toBeInTheDocument();
 
@@ -114,6 +115,7 @@ describe('the prompts of the «AI» section', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Текст изменили, пока вы его правили',
     );
+    expect(within(dialog).getByRole('button', { name: 'Сохранить новую версию' })).toBeDisabled();
     expect(text).toHaveValue('Текст system.agency Рассрочки нет.');
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });

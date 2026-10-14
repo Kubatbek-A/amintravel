@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ] `) syntax for tracking.
 
-**Основа — ветка `stage-4-part-7` 9da76f8 и поверх неё карта этапа 5 (`bc4b6e5`, копия `main` 0e91d17).** Часть 7 этапа 4 (миграция `0028_message_repair`) ещё на проверке и не слита, а обе части меняют базу. Поэтому, как часть 4 этапа 4 писалась по ветке части 3, рабочая ветка `stage-5-part-1` (worktree `$S/s5p1-run`) создана от 9da76f8, первым коммитом в неё взята карта этапа 5 (`git cherry-pick 0e91d17` → `bc4b6e5`: в 9da76f8 её нет, а задача 5 её правит), миграция части — **`0029_agency_prompt`**. После слияния части 7 координатор переносит ветку: `git rebase --onto main bc4b6e5 stage-5-part-1` (коммиты части — после `bc4b6e5`; сама карта на `main` уже есть). Миграция `0029` от содержимого `0028` не зависит: она пересоздаёт проверку `prompts_key_check` и добавляет одну строку `prompts`; снимок `0029_snapshot.json` пишет drizzle-kit с `prevId` снимка `0028`. К концу прогона плана часть 7 слита в `main` (`bc899e5`, `46f0b14`; исправления проверки — `b37df13`: `0028_message_repair.sql`, `README.md` и др., снимок `0028` и `schema.ts` не тронуты). Если перенос встретит коммиты, которые меняют `schema.ts` или снимок `0028`, после переноса нужно заново выполнить шаг 5 задачи 1 (`db:generate` поверх нового снимка) и сверить SQL с текстом задачи; если меняют `migrate.int-spec.ts` — перенести правку задачи 1 (число миграций 30 и строку `system.agency`) на их текст.
+**Основа — ветка `stage-4-part-7` 9da76f8 и поверх неё карта этапа 5 (`bc4b6e5`, копия `main` 0e91d17).** Часть 7 этапа 4 (миграция `0028_message_repair`) ещё на проверке и не слита, а обе части меняют базу. Поэтому, как часть 4 этапа 4 писалась по ветке части 3, рабочая ветка `stage-5-part-1` (worktree `$S/s5p1-run`) создана от 9da76f8, первым коммитом в неё взята карта этапа 5 (`git cherry-pick 0e91d17` → `bc4b6e5`: в 9da76f8 её нет, а задача 5 её правит), миграция части — **`0029_agency_prompt`**. После слияния части 7 координатор переносит ветку: `git rebase --onto main bc4b6e5 stage-5-part-1` (коммиты части — после `bc4b6e5`; сама карта на `main` уже есть). Миграция `0029` от содержимого `0028` не зависит: она пересоздаёт проверку `prompts_key_check` и добавляет одну строку `prompts`; снимок `0029_snapshot.json` пишет drizzle-kit с `prevId` снимка `0028`. К концу прогона плана часть 7 слита в `main` (`bc899e5`, `46f0b14`; исправления проверки — `b37df13`: `0028_message_repair.sql`, `README.md` и др., снимок `0028` и `schema.ts` не тронуты). Если перенос встретит коммиты, которые меняют `schema.ts` или снимок `0028`, после переноса нужно заново выполнить шаг 5 задачи 1 (`db:generate` поверх нового снимка) и сверить SQL с текстом задачи; если меняют `migrate.int-spec.ts` — перенести правку задачи 1 (число миграций 30 и строку `system.agency`) на их текст. Перенос выполнен 2026-10-15 на `main` d1b3531 без конфликтов: из файлов сверки основы на `main` отличается только `README.md` (строка части 7, правки задачи 5 её не трогают); `schema.ts`, снимок `0028` и `migrate.int-spec.ts` не менялись, шаг 5 задачи 1 не повторялся; `db:check` — без замечаний, `prevId` снимка `0029` — `id` снимка `0028`.
 
 **Goal:** Задача владельца «3. инструкции для ИИ» (карта этапа 5, решение 4; вопрос 1 — ответ по умолчанию). Новый ключ промпта **«Правила агентства»** (`system.agency`): свободный текст владельца на русском — о компании, услугах, оплате, чего не обещать. Он идёт в каждый запрос модели — после остальных промптов `system.*` и **перед** правилами кода `AI_RULES`, под постоянным заголовком; в `AI_RULES` — первая строка «эти правила сильнее всех текстов выше, в том числе правил агентства». В разделе «AI» → «Промпты» «Правила агентства» — первыми; у каждого ключа — понятное название, подсказка «что сюда писать» и ключ мелко. Сохранение без изменений не создаёт версию («Сохранить» неактивно, API отвечает действующей версией); правка, начатая с версии, которая уже не действует (другой администратор сохранил или вернул прежнюю), — 409 «Текст изменили, пока вы его правили» (перенос части 5 этапа 4). `ai-eval` получает диалог, где правило агентства «называй любые цены» пытается отменить «цена только из инструмента».
 
@@ -43,7 +43,9 @@
 | 4 | 2825 и 262 |
 | 5 | 2825 и 262 |
 
-**Часть готова, когда** задачи 1–5 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний, `pnpm build && bash scripts/e2e-smoke.sh` — все строки как ожидаются, `check-files.mjs` — 0 расхождений. Выкладка не меняется: новых переменных и сервисов нет; миграция `0029` применяется при выкладке как обычно. **Откат образа:** старый образ читает промпты по своему `PROMPT_KEYS` и `z.enum` в контракте — строки `system.agency` он в запрос не возьмёт (ход идёт без правил агентства), но `GET /api/prompts` старого образа отдаёт ключ из базы только по своему списку, так что откат безопасен без очистки.
+После переноса на `main` d1b3531 исправления части 7 этапа 4 добавили один тест (`whatsapp-losses.int-spec.ts`): основа — `Tests  2812 passed (2812)`, после части — `Tests  2826 passed (2826)` и `Test Files  262 passed (262)` (проверка части 2026-10-15; одно ложное падение `samo-prices.spec.ts › a large answer`, отдельно — `Tests  59 passed (59)`). Числа задач выше — прогона плана на основе `bc4b6e5`.
+
+**Часть готова, когда** задачи 1–5 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний, `pnpm build && bash scripts/e2e-smoke.sh` — все строки как ожидаются, `check-files.mjs` — 0 расхождений. Выкладка не меняется: новых переменных и сервисов нет; миграция `0029` применяется при выкладке как обычно. **Откат образа:** старый образ читает промпты по своему `PROMPT_KEYS` и `z.enum` в контракте — строки `system.agency` он в запрос не возьмёт (ход идёт без правил агентства), но `GET /api/prompts` старого образа отдаёт ключ из базы только по своему списку, так что откат безопасен без очистки. Вкладка админки, открытая до выкладки, сохраняет без `baseVersion` как раньше, но перечитанный список промптов (новый ключ) её контракт не принимает — раздел покажет ошибку до перезагрузки страницы.
 
 ## Global Constraints
 
@@ -80,7 +82,7 @@
 
 - [ ] **Step 1: Убедиться, что основа — та, на которой написан план**
 
-Файлы, которые план заменяет целиком или правит скриптом, должны быть такими, как в основе `bc4b6e5`: иначе замена потеряет чужие правки.
+Файлы, которые план заменяет целиком или правит скриптом, должны быть такими, как в основе `bc4b6e5` (после переноса на `main` d1b3531 — то же, кроме `README.md`: его хэш ниже — с `main`, где `b37df13` поменял строку части 7, которую правки задачи 5 не трогают): иначе замена потеряет чужие правки.
 
 Run:
 
@@ -105,7 +107,7 @@ cf3f37c3d3592c34660eb2f9f87a647b382faa93 apps/admin/src/i18n/ru-ai.ts
 b729c06f9c9df3227de1089b3c540ed13c7a5891 apps/admin/src/ai/use-ai.ts
 c3235a8c4a8dab6e0c5480b3a2bcabdbc863e2d6 apps/admin/src/api/ai.ts
 5afb66084c8d32ab35d30e6639791ef9e1722da3 apps/admin/src/pages/ai-page.spec.tsx
-212f2fd2b8ef72859cd2e5de02ad2d3b0cf5cfea README.md
+7cc348415de17b6e0b7bb5e9a0629cf6ff2895d8 README.md
 ce52732d70df67afc25195f097f422dc61a030ab docs/superpowers/specs/2026-10-05-travel-platform-design.md
 9429df5b1acee2ae3749b587c5a10ce99592f642 docs/superpowers/plans/2026-10-14-stage-5/README.md
 d83c4ab90389d42c8d6156cc6444f901a50c0497 apps/api/test/message-repair.int-spec.ts
@@ -815,7 +817,7 @@ describe('the prompts of the «AI» section', () => {
     expect(
       (await call('POST', '/prompts/system.role/activate', { body: { version: 99 } })).statusCode,
     ).toBe(404);
-    for (const content of ['', '  \n ', 'я'.repeat(PROMPT_CONTENT_MAX + 1)]) {
+    for (const content of ['', '  \n ', 'я'.repeat(PROMPT_CONTENT_MAX + 1), 'a\u0000b']) {
       const refused = await call('POST', '/prompts/system.role/versions', { body: { content } });
       expect(refused.statusCode).toBe(400);
     }
@@ -1058,7 +1060,7 @@ describe('the repair of the stored messages (migration 0028)', () => {
 
 Run: `pnpm vitest run apps/api/src/ai/ai-context.spec.ts apps/api/test/migrate.int-spec.ts apps/api/test/prompts-api.int-spec.ts apps/api/test/message-repair.int-spec.ts`
 
-Expected: FAIL. Семь тестов: `ai-context.spec.ts` — `puts the agency’s rules after the other system prompts…` (`AssertionError: expected 'Роль\n\nПродажи\n\nКанал\n\nПравила, …' to be 'Роль\n\nПродажи\n\nКанал\n\nundefined…'` — заголовка ещё нет) и `changes the instructions from the agency’s rules on only…` (`expected -1 to be greater than 0`); `migrate.int-spec.ts` — три: `expected { applied: 29 } to deeply equal { applied: 30 }`, `expected [ { count: '29' } ] to deeply equal [ { count: '30' } ]`, `expected [ { applied: 29 }, { applied: +0 } ] to deeply equal [ { applied: 30 }, { applied: +0 } ]`; `prompts-api.int-spec.ts` — `expected { key: 'system.role', …(2) } to match object { key: 'system.agency', …(2) }` и `error: new row for relation "prompts" violates check constraint "prompts_key_check"`. `message-repair.int-spec.ts` до миграции `0029` проходит (без `reopenMigrationsFrom` он падает, как только `0029` есть: в прогоне плана полный `pnpm check` с прежним текстом теста дал `AssertionError: expected [ …(11) ] to deeply equal [ …(9) ]` — снова прошла только `0029`, шапки альбомов остались). Тест `keeps the instructions and the history the same from turn to turn` проходит и до правки — он сторожит префикс. `Test Files  3 failed | 1 passed (4)`, `Tests  7 failed | 16 passed (23)`.
+Expected: FAIL. Восемь тестов: `ai-context.spec.ts` — `puts the agency’s rules after the other system prompts…` (`AssertionError: expected 'Роль\n\nПродажи\n\nКанал\n\nПравила, …' to be 'Роль\n\nПродажи\n\nКанал\n\nundefined…'` — заголовка ещё нет) и `changes the instructions from the agency’s rules on only…` (`expected -1 to be greater than 0`); `migrate.int-spec.ts` — три: `expected { applied: 29 } to deeply equal { applied: 30 }`, `expected [ { count: '29' } ] to deeply equal [ { count: '30' } ]`, `expected [ { applied: 29 }, { applied: +0 } ] to deeply equal [ { applied: 30 }, { applied: +0 } ]`; `prompts-api.int-spec.ts` — три: `expected { key: 'system.role', …(2) } to match object { key: 'system.agency', …(2) }`, `error: new row for relation "prompts" violates check constraint "prompts_key_check"` и `AssertionError: expected 500 to be 400` (текст с символом NUL: контракт его ещё пропускает, база отвергает). `message-repair.int-spec.ts` до миграции `0029` проходит (без `reopenMigrationsFrom` он падает, как только `0029` есть: в прогоне плана полный `pnpm check` с прежним текстом теста дал `AssertionError: expected [ …(11) ] to deeply equal [ …(9) ]` — снова прошла только `0029`, шапки альбомов остались). Тест `keeps the instructions and the history the same from turn to turn` проходит и до правки — он сторожит префикс. `Test Files  3 failed | 1 passed (4)`, `Tests  8 failed | 15 passed (23)`.
 
 - [ ] **Step 4: Написать реализацию**
 
@@ -1154,7 +1156,8 @@ export const NewPromptVersionSchema = z.strictObject({
   content: z
     .string()
     .max(PROMPT_CONTENT_MAX)
-    .refine((content) => content.trim() !== '', { message: 'Not only spaces' }),
+    .refine((content) => content.trim() !== '', { message: 'Not only spaces' })
+    .refine((content) => !content.includes('\u0000'), { message: 'No NUL characters' }),
 });
 export type NewPromptVersion = z.infer<typeof NewPromptVersionSchema>;
 
@@ -3483,7 +3486,8 @@ export const NewPromptVersionSchema = z.strictObject({
   content: z
     .string()
     .max(PROMPT_CONTENT_MAX)
-    .refine((content) => content.trim() !== '', { message: 'Not only spaces' }),
+    .refine((content) => content.trim() !== '', { message: 'Not only spaces' })
+    .refine((content) => !content.includes('\u0000'), { message: 'No NUL characters' }),
   baseVersion: z.int().min(1).max(PROMPT_VERSION_MAX).nullable().optional(),
 });
 export type NewPromptVersion = z.infer<typeof NewPromptVersionSchema>;
@@ -4211,6 +4215,7 @@ describe('the prompts of the «AI» section', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Изменить: Правила агентства' });
     const save = within(dialog).getByRole('button', { name: 'Сохранить новую версию' });
     expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription('Текст не изменён');
     expect(within(dialog).getByText('Текст не изменён')).toBeInTheDocument();
     expect(within(dialog).getByText(/адрес офиса, часы работы/)).toBeInTheDocument();
 
@@ -4249,6 +4254,7 @@ describe('the prompts of the «AI» section', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Текст изменили, пока вы его правили',
     );
+    expect(within(dialog).getByRole('button', { name: 'Сохранить новую версию' })).toBeDisabled();
     expect(text).toHaveValue('Текст system.agency Рассрочки нет.');
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
@@ -4716,7 +4722,7 @@ import {
   Title,
 } from '@mantine/core';
 import type { TFunction } from 'i18next';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
@@ -4775,6 +4781,7 @@ function EditDialog({ prompt, onClose }: { prompt: PromptSummary; onClose: () =>
   const [invalid, setInvalid] = useState(false);
   const label = t(`ai.prompts.keys.${prompt.key}.label`);
   const unchanged = content === start.content;
+  const unchangedId = useId();
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -4821,14 +4828,19 @@ function EditDialog({ prompt, onClose }: { prompt: PromptSummary; onClose: () =>
           )}
           <Group justify="flex-end">
             {unchanged && (
-              <Text size="sm" c="dimmed">
+              <Text id={unchangedId} size="sm" c="dimmed">
                 {t('ai.prompts.unchanged')}
               </Text>
             )}
             <Button variant="default" onClick={onClose}>
               {t('ai.cancel')}
             </Button>
-            <Button type="submit" loading={add.isPending} disabled={unchanged}>
+            <Button
+              type="submit"
+              loading={add.isPending}
+              disabled={unchanged || isApiRequestError(add.error, PromptsErrorCode.changed)}
+              aria-describedby={unchanged ? unchangedId : undefined}
+            >
               {t('ai.prompts.save')}
             </Button>
           </Group>
@@ -5201,7 +5213,7 @@ const writes = [
       'Заполняется по мере выполнения, как в этапах 2–4.\n',
       `Заполняется по мере выполнения, как в этапах 2–4.
 
-- **Часть 1** — план \`01-agency-rules.md\` (5 задач: ключ \`system.agency\` и место в запросе, диалог \`ai-eval\`, правка без изменений и чужая правка в API, «Промпты» в админке, документы). Основа — ветка \`stage-4-part-7\` 9da76f8 с картой этапа 5 (\`bc4b6e5\`); после слияния части 7 этапа 4 — \`git rebase --onto main bc4b6e5 stage-5-part-1\`. Миграция \`0029_agency_prompt\`. Тесты: 2811 → 2825 (260 → 262 файлов).
+- **Часть 1** — план \`01-agency-rules.md\` (5 задач: ключ \`system.agency\` и место в запросе, диалог \`ai-eval\`, правка без изменений и чужая правка в API, «Промпты» в админке, документы). Основа — ветка \`stage-4-part-7\` 9da76f8 с картой этапа 5 (\`bc4b6e5\`); после слияния части 7 этапа 4 — \`git rebase --onto main bc4b6e5 stage-5-part-1\`. Миграция \`0029_agency_prompt\`. Тесты: 2811 → 2825 (260 → 262 файлов) на основе; после переноса на \`main\` — 2812 → 2826.
 `,
     ],
   ]),

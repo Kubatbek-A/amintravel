@@ -20,7 +20,7 @@ import {
   Title,
 } from '@mantine/core';
 import type { TFunction } from 'i18next';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
@@ -79,6 +79,7 @@ function EditDialog({ prompt, onClose }: { prompt: PromptSummary; onClose: () =>
   const [invalid, setInvalid] = useState(false);
   const label = t(`ai.prompts.keys.${prompt.key}.label`);
   const unchanged = content === start.content;
+  const unchangedId = useId();
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -125,14 +126,19 @@ function EditDialog({ prompt, onClose }: { prompt: PromptSummary; onClose: () =>
           )}
           <Group justify="flex-end">
             {unchanged && (
-              <Text size="sm" c="dimmed">
+              <Text id={unchangedId} size="sm" c="dimmed">
                 {t('ai.prompts.unchanged')}
               </Text>
             )}
             <Button variant="default" onClick={onClose}>
               {t('ai.cancel')}
             </Button>
-            <Button type="submit" loading={add.isPending} disabled={unchanged}>
+            <Button
+              type="submit"
+              loading={add.isPending}
+              disabled={unchanged || isApiRequestError(add.error, PromptsErrorCode.changed)}
+              aria-describedby={unchanged ? unchangedId : undefined}
+            >
               {t('ai.prompts.save')}
             </Button>
           </Group>
