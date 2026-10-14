@@ -12,6 +12,7 @@ import {
   Group,
   List,
   Loader,
+  Modal,
   NativeSelect,
   Paper,
   Stack,
@@ -26,8 +27,10 @@ import { errorMessage } from '../api/error-message.js';
 import type { KnowledgeFilter } from '../api/knowledge.js';
 import { formatDateTime, formatDecimal } from '../format.js';
 import { ArticleDialog } from './article-dialog.js';
+import { HistoryDialog } from './history-dialog.js';
 import { useKnowledgeTranslation } from './knowledge-i18n.js';
-import { useKnowledgeArticles } from './use-knowledge.js';
+import { SearchCheck } from './search-check.js';
+import { useDisableKnowledgeArticle, useKnowledgeArticles } from './use-knowledge.js';
 
 /** What customers ask an agency besides tours: the topics an empty knowledge base suggests. */
 const TOPICS = ['visa', 'documents', 'payment', 'cancel', 'insurance'] as const;
@@ -57,7 +60,17 @@ function EmptyBase({ onCreate }: { onCreate: () => void }) {
 }
 
 /** One article of the list: title and tags, language, length, last change, state; its actions. */
-function ArticleRow({ article, onEdit }: { article: KnowledgeArticleSummary; onEdit: () => void }) {
+function ArticleRow({
+  article,
+  onEdit,
+  onHistory,
+  onDisable,
+}: {
+  article: KnowledgeArticleSummary;
+  onEdit: () => void;
+  onHistory: () => void;
+  onDisable: () => void;
+}) {
   const { t } = useKnowledgeTranslation();
   return (
     <Table.Tr>
@@ -89,16 +102,78 @@ function ArticleRow({ article, onEdit }: { article: KnowledgeArticleSummary; onE
           >
             {t('edit')}
           </Button>
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            aria-label={t('historyOf', { title: article.title })}
+            onClick={onHistory}
+          >
+            {t('history')}
+          </Button>
+          {article.active && (
+            <Button
+              size="compact-xs"
+              variant="subtle"
+              color="red"
+              aria-label={t('disableArticle', { title: article.title })}
+              onClick={onDisable}
+            >
+              {t('disable')}
+            </Button>
+          )}
         </Group>
       </Table.Td>
     </Table.Tr>
   );
 }
 
+/** Switching an article off, after a question: the AI no longer finds it, its versions stay. */
+function DisableDialog({
+  article,
+  onClose,
+}: {
+  article: KnowledgeArticleSummary;
+  onClose: () => void;
+}) {
+  const { t, common } = useKnowledgeTranslation();
+  const disable = useDisableKnowledgeArticle();
+  return (
+    <Modal opened onClose={onClose} title={t('disableDialog.title')}>
+      <Stack>
+        <Text size="sm">{t('disableDialog.text', { title: article.title })}</Text>
+        {disable.error && (
+          <Alert color="red" role="alert">
+            {errorMessage(disable.error, common)}
+          </Alert>
+        )}
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>
+            {t('cancel')}
+          </Button>
+          <Button
+            color="red"
+            loading={disable.isPending}
+            onClick={() => disable.mutate(article.id, { onSuccess: onClose })}
+          >
+            {t('disableDialog.confirm')}
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+/** The dialog open over the list, if any. */
+type Dialog =
+  | { kind: 'edit'; id: string | null }
+  | { kind: 'history'; article: KnowledgeArticleSummary }
+  | { kind: 'disable'; article: KnowledgeArticleSummary };
+
 /**
  * The knowledge base of the AI (spec, sections 4 «Управление», 7 and 9; stage 5, part 3),
  * administrators only: the articles page by page, newest first, found by the words of a title or a
- * tag, by language and by state; an article written or edited in its dialog.
+ * tag, by language and by state; an article written or edited in its dialog, its history and the
+ * way back, switching it off; «Проверить поиск» — what the AI would get for a question.
  */
 export function KnowledgeTab() {
   const { t, common } = useKnowledgeTranslation();
@@ -106,8 +181,8 @@ export function KnowledgeTab() {
   const [words] = useDebouncedValue(query.trim(), QUERY_DEBOUNCE_MS);
   const [language, setLanguage] = useState<KnowledgeLanguage | null>(null);
   const [state, setState] = useState<StateFilter>(ANY);
-  // undefined: no dialog; null: a new article; an id: that article.
-  const [editing, setEditing] = useState<string | null>();
+  const [dialog, setDialog] = useState<Dialog>();
+  const close = () => setDialog(undefined);
   const filter: KnowledgeFilter = {
     q: words,
     language,
@@ -135,7 +210,7 @@ export function KnowledgeTab() {
     const rows = articles.data.pages.flatMap((page) => page.articles);
     const filtered = words !== '' || language !== null || state !== ANY;
     if (rows.length === 0 && !filtered) {
-      list = <EmptyBase onCreate={() => setEditing(null)} />;
+      list = <EmptyBase onCreate={() => setDialog({ kind: 'edit', id: null })} />;
     } else if (rows.length === 0) {
       list = <Text c="dimmed">{t('nothingFound')}</Text>;
     } else {
@@ -158,7 +233,9 @@ export function KnowledgeTab() {
                   <ArticleRow
                     key={article.id}
                     article={article}
-                    onEdit={() => setEditing(article.id)}
+                    onEdit={() => setDialog({ kind: 'edit', id: article.id })}
+                    onHistory={() => setDialog({ kind: 'history', article })}
+                    onDisable={() => setDialog({ kind: 'disable', article })}
                   />
                 ))}
               </Table.Tbody>
@@ -181,6 +258,7 @@ export function KnowledgeTab() {
   return (
     <Stack>
       <Text c="dimmed">{t('intro')}</Text>
+      <SearchCheck />
       <Group align="flex-end" wrap="wrap">
         <TextInput
           label={t('filters.query')}
@@ -215,12 +293,12 @@ export function KnowledgeTab() {
             setState(STATES.find((item) => item === event.currentTarget.value) ?? ANY)
           }
         />
-        <Button onClick={() => setEditing(null)}>{t('create')}</Button>
+        <Button onClick={() => setDialog({ kind: 'edit', id: null })}>{t('create')}</Button>
       </Group>
       {list}
-      {editing !== undefined && (
-        <ArticleDialog id={editing} onClose={() => setEditing(undefined)} />
-      )}
+      {dialog?.kind === 'edit' && <ArticleDialog id={dialog.id} onClose={close} />}
+      {dialog?.kind === 'history' && <HistoryDialog article={dialog.article} onClose={close} />}
+      {dialog?.kind === 'disable' && <DisableDialog article={dialog.article} onClose={close} />}
     </Stack>
   );
 }
