@@ -41,6 +41,8 @@ describe('database module', () => {
       'conversations',
       'customer_identities',
       'customers',
+      'knowledge_article_versions',
+      'knowledge_articles',
       'lead_events',
       'leads',
       'login_attempts',
