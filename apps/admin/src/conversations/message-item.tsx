@@ -1,6 +1,7 @@
 import {
   type AttachmentView,
   EDIT_WINDOW_MINUTES,
+  type MessageStatus,
   type MessageView,
   REPLY_MAX_LENGTH,
 } from '@amin/contracts';
@@ -95,7 +96,23 @@ export function canQuote(message: MessageView): boolean {
   );
 }
 
-/** What became of an outgoing message, in words; nothing for an incoming one. */
+/**
+ * The ticks of an outgoing message, as in WhatsApp (stage 4, part 7): a clock while it waits, one
+ * tick sent, two delivered, two blue read. Blue ticks need the customer's and the agency's read
+ * receipts on: WhatsApp sends none otherwise.
+ */
+const TICKS: Partial<Record<MessageStatus, { mark: string; color: string }>> = {
+  queued: { mark: '🕓', color: 'dimmed' },
+  sent: { mark: '✓', color: 'dimmed' },
+  delivered: { mark: '✓✓', color: 'dimmed' },
+  read: { mark: '✓✓', color: 'blue' },
+};
+
+/**
+ * What became of an outgoing message: its ticks, named by the status in words (`aria-label`, the
+ * hint); held for the channel, failed with its reason, or cancelled — in words. Nothing for an
+ * incoming one.
+ */
 function StatusLine({ message }: { message: MessageView }) {
   const { t } = useTranslation();
   if (message.direction === 'in') return null;
@@ -108,16 +125,39 @@ function StatusLine({ message }: { message: MessageView }) {
   }
   if (message.status === 'failed') {
     return (
-      <Text size="xs" c="red">
-        {t('conversations.message.statuses.failed')}
-        {message.error !== null &&
-          ` ${t('conversations.message.reason', { reason: message.error })}`}
+      <Group gap={4} wrap="nowrap">
+        <Text size="xs" c="red" aria-hidden>
+          ⚠
+        </Text>
+        <Text size="xs" c="red">
+          {t('conversations.message.statuses.failed')}
+          {message.error !== null &&
+            ` ${t('conversations.message.reason', { reason: message.error })}`}
+        </Text>
+      </Group>
+    );
+  }
+  const word = t(`conversations.message.statuses.${message.status}`);
+  const ticks = TICKS[message.status];
+  if (ticks === undefined) {
+    return (
+      <Text size="xs" c="dimmed">
+        {word}
       </Text>
     );
   }
   return (
-    <Text size="xs" c="dimmed">
-      {t(`conversations.message.statuses.${message.status}`)}
+    <Text
+      size="xs"
+      fw={700}
+      c={ticks.color}
+      role="img"
+      aria-label={word}
+      title={word}
+      data-status={message.status}
+      style={{ letterSpacing: '-0.2em' }}
+    >
+      {ticks.mark}
     </Text>
   );
 }
@@ -304,6 +344,11 @@ function AuthoredMessage({
         {message.attachments.map((file) => (
           <Attachment key={file.id} file={file} />
         ))}
+        {!editing && (message.text ?? '') === '' && message.attachments.length === 0 && (
+          <Text size="sm" c="dimmed" fs="italic">
+            {t('conversations.message.notShown')}
+          </Text>
+        )}
         {message.editHistory.length > 0 && (
           <Stack gap={2} align="flex-start">
             <Button size="compact-xs" variant="subtle" onClick={() => setHistory(!history)}>

@@ -135,7 +135,7 @@ describe('the «Диалоги» section', () => {
       `Клиент, ${formatDateTime(AT)}`,
       `Анна, ${formatDateTime('2026-10-10T08:05:00.000Z')}`,
     ]);
-    expect(within(articles[1]!).getByText('Прочитано')).toBeInTheDocument();
+    expect(within(articles[1]!).getByRole('img', { name: 'Прочитано' })).toHaveTextContent('✓✓');
     await waitFor(() => expect(calls(api, `POST /api/conversations/${ID}/read`)).toHaveLength(1));
   });
 

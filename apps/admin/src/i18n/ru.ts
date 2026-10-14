@@ -856,6 +856,9 @@ export const ru = {
       history: 'Прежние версии: {{count}}',
       version: '{{date}}: {{text}}',
       noText: 'без текста',
+      // A message without text or file: a location, a contact, a poll (stage 4, part 7).
+      notShown:
+        'Сообщение этого вида (геолокация, контакт, опрос) пока не показывается — откройте его в телефоне.',
       reaction: 'Реакция клиента: {{emoji}}',
       // A manager's own message, edited from the panel (WhatsApp lets it within 15 minutes).
       edit: 'Изменить',
