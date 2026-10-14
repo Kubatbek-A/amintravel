@@ -322,4 +322,18 @@ describe('the knowledge base of the «AI» section', () => {
       expect(text).not.toContain(word);
     }
   });
+
+  it('counts an emoji as one character, as the contract and the table do', async () => {
+    const full = await create({
+      title: '💳'.repeat(KNOWLEDGE_TITLE_MAX),
+      content: '💳'.repeat(KNOWLEDGE_CONTENT_MAX),
+      language: 'ru',
+    });
+
+    expect(full.length).toBe(KNOWLEDGE_CONTENT_MAX);
+    const tooLong = await call('POST', '/knowledge', {
+      body: { ...VISA, content: '💳'.repeat(KNOWLEDGE_CONTENT_MAX + 1) },
+    });
+    expect(tooLong.statusCode).toBe(400);
+  });
 });

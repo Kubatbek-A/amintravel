@@ -1,17 +1,24 @@
-import { Stack, Tabs, Text, Title } from '@mantine/core';
-import { useState } from 'react';
+import { Center, Loader, Stack, Tabs, Text, Title } from '@mantine/core';
+import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ModelsTab } from '../ai/models-tab.js';
 import { PromptsTab } from '../ai/prompts-tab.js';
 import { UsageTab } from '../ai/usage-tab.js';
+import { lazySection } from '../layout/section-boundary.js';
 
-type Tab = 'prompts' | 'models' | 'usage';
-const TABS: readonly Tab[] = ['prompts', 'models', 'usage'];
+/** The knowledge base (stage 5, part 3): its code and its texts load when its tab first opens. */
+const KnowledgeTab = lazySection(() =>
+  import('../knowledge/knowledge-tab.js').then((module) => module.KnowledgeTab),
+);
+
+type Tab = 'prompts' | 'knowledge' | 'models' | 'usage';
+const TABS: readonly Tab[] = ['prompts', 'knowledge', 'models', 'usage'];
 
 /**
  * The «AI» section (spec, section 9; stage 4, part 5), administrators only: the prompts with their
- * versions, the model with its prices and the settings of the AI, and what it costs. Loaded on
- * first visit (app.tsx): its code is not in the main bundle; each tab loads its data when opened.
+ * versions, the knowledge base of the agency (stage 5, part 3), the model with its prices and the
+ * settings of the AI, and what it costs. Loaded on first visit (app.tsx): its code is not in the
+ * main bundle; each tab loads its data when opened.
  */
 export function AiPage() {
   const { t } = useTranslation();
@@ -36,6 +43,17 @@ export function AiPage() {
         </Tabs.List>
         <Tabs.Panel value="prompts" pt="md">
           <PromptsTab />
+        </Tabs.Panel>
+        <Tabs.Panel value="knowledge" pt="md">
+          <Suspense
+            fallback={
+              <Center py="md">
+                <Loader aria-label={t('app.loading')} />
+              </Center>
+            }
+          >
+            <KnowledgeTab />
+          </Suspense>
         </Tabs.Panel>
         <Tabs.Panel value="models" pt="md">
           <ModelsTab />

@@ -149,6 +149,9 @@ function versionSummaryOf(row: {
   return { ...row, createdAt: row.createdAt.toISOString() };
 }
 
+/** Characters as the contract (Zod) and the table (`char_length`) count them: an emoji is one. */
+const chars = (text: string): number => Array.from(text).length;
+
 /** The text of an article cleaned (knowledge-text.ts) and checked against the limits. */
 function cleaned(input: KnowledgeArticleInput): ArticleText {
   const text = {
@@ -159,11 +162,11 @@ function cleaned(input: KnowledgeArticleInput): ArticleText {
   };
   if (
     text.title === '' ||
-    text.title.length > KNOWLEDGE_TITLE_MAX ||
+    chars(text.title) > KNOWLEDGE_TITLE_MAX ||
     text.content === '' ||
-    text.content.length > KNOWLEDGE_CONTENT_MAX ||
+    chars(text.content) > KNOWLEDGE_CONTENT_MAX ||
     text.tags.length > KNOWLEDGE_TAGS_MAX ||
-    text.tags.some((tag) => tag.length > KNOWLEDGE_TAG_MAX)
+    text.tags.some((tag) => chars(tag) > KNOWLEDGE_TAG_MAX)
   ) {
     throw new KnowledgeContentError(
       `An article is a title of 1 to ${KNOWLEDGE_TITLE_MAX} characters, a text of 1 to ${KNOWLEDGE_CONTENT_MAX} and at most ${KNOWLEDGE_TAGS_MAX} tags of ${KNOWLEDGE_TAG_MAX}, once cleaned`,
