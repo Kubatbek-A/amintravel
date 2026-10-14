@@ -34,6 +34,7 @@ import { errorMessage } from '../api/error-message.js';
 import { formatDateTime, formatDay, formatDecimal, parseDecimal } from '../format.js';
 import { priceLine, STATUS_COLOR } from '../leads/lead-text.js';
 import { useLead, useUpdateLead } from '../leads/use-leads.js';
+import { OfferDetailsModal } from '../search/offer-details.js';
 import { priceText } from '../search/search-text.js';
 
 /** A line of the card: what, and its value. */
@@ -256,14 +257,16 @@ function History({ lead }: { lead: LeadDetails }) {
 /**
  * The card of a lead (spec, section 9: the tour with the price as found and as rechecked, the
  * status, the booking number at the supplier, the commission, the manager who holds it; stage 4,
- * part 5): what the AI took from the customer, the offer as it was found, the way to the
- * conversation, a change of status with a comment, the fields a manager fills, and the history.
- * The customer's number is shown here in full: a lead is where a manager calls back.
+ * part 5): what the AI took from the customer, the offer as it was found (all of it in «Подробнее
+ * о туре», part 7), the way to the conversation, a change of status with a comment, the fields a
+ * manager fills, and the history. The customer's number is shown here in full: a lead is where a
+ * manager calls back.
  */
 export function LeadPage() {
   const { t } = useTranslation();
   const { id = '' } = useParams();
   const lead = useLead(id);
+  const [card, setCard] = useState<string>();
 
   let content: ReactNode;
   if (lead.data === undefined && !lead.isError) {
@@ -343,9 +346,15 @@ export function LeadPage() {
             {current.supplierBookingRef ?? t('leads.card.none')}
           </Fact>
         </SimpleGrid>
-        <Text size="xs" c="dimmed">
-          {t('leads.card.priceNote')}
-        </Text>
+        <Group justify="space-between" align="center">
+          <Text size="xs" c="dimmed">
+            {t('leads.card.priceNote')}
+          </Text>
+          <Button variant="light" size="compact-sm" onClick={() => setCard(offer.id)}>
+            {t('search.card.title')}
+          </Button>
+        </Group>
+        <OfferDetailsModal offerId={card} onClose={() => setCard(undefined)} />
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xl">
           <StatusForm key={`status-${current.id}`} lead={current} />
           <FieldsForm key={`fields-${current.id}`} lead={current} />

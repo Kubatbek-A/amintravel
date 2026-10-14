@@ -238,8 +238,24 @@ export const SearchResultsSchema = z.object({
   /** Offers found in all; `offers` is the first page of them. */
   total: z.int(),
   offers: z.array(OfferSummarySchema),
+  /**
+   * The budget was not applied to every offer (stage 4, part 7): the som rate of these currencies
+   * is not set («Настройки → Бизнес»), so the offers they concern are kept whatever their price.
+   * Currency codes, sorted; absent when the budget applied to all, or there is none.
+   */
+  budgetMissingRates: z.array(z.string()).optional(),
 });
 export type SearchResults = z.infer<typeof SearchResultsSchema>;
+
+/**
+ * Response of `GET /api/search/budget-currencies` (stage 4, part 7): the currencies a budget is
+ * applied in now — som, the currency the suppliers price most tours in, and every currency with a
+ * som rate — in the order of BUDGET_CURRENCIES.
+ */
+export const BudgetCurrenciesResponseSchema = z.object({
+  currencies: z.array(z.enum(BUDGET_CURRENCIES)),
+});
+export type BudgetCurrenciesResponse = z.infer<typeof BudgetCurrenciesResponseSchema>;
 
 /** The field of a request whose names no supplier knows. */
 export const SEARCH_UNKNOWN_FIELDS = ['departure', 'country', 'resorts', 'meals'] as const;

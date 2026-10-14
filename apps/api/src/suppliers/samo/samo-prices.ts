@@ -70,6 +70,14 @@ export const SAMO_MAX_NIGHTS = 366;
  */
 export const SAMO_MAX_OFFER_ID_LENGTH = 1_000;
 
+/** The longest link to a page of the supplier kept (`hotelUrl`, `tourUrl`). */
+export const SAMO_LINK_MAX_LENGTH = 500;
+/** A note (of the room, the meal, the special offer, the tour) is cut to this many characters. */
+export const SAMO_NOTE_MAX_LENGTH = 1_000;
+/** The features of a hotel kept (`attributes`), and the longest name of one. */
+export const SAMO_ATTRIBUTES_MAX = 20;
+export const SAMO_ATTRIBUTE_MAX_LENGTH = 100;
+
 /** A SAMO id: a non-negative integer, as a number or a string of digits; kept as text. */
 const samoId = z.union([z.int().nonnegative(), z.string().regex(/^\d+$/)]).transform(String);
 
@@ -81,6 +89,53 @@ const extra = <T extends z.ZodType>(schema: T) => samoOptional(schema).catch(und
 
 /** A flag we keep but do not need: a value of an unexpected form reads as not said. */
 const extraFlag = samoOptionalBoolean.catch(undefined);
+
+/**
+ * A link to a page of the supplier, shown to a manager (stage 4, part 7): only `https://`, so
+ * neither a script (`javascript:`) nor a page of the operator's own network (the example of the
+ * documentation has `http://192.168.0.38/…`) ever becomes a link.
+ */
+const link = extra(
+  z
+    .string()
+    .trim()
+    .max(SAMO_LINK_MAX_LENGTH)
+    // Checked as text first: a link of another scheme is not parsed as a URL at all (a page of
+    // prices has a hundred of them, a large answer thousands).
+    .startsWith('https://')
+    .pipe(z.url({ protocol: /^https$/ })),
+);
+
+/** A note of the supplier: one text, cut to SAMO_NOTE_MAX_LENGTH. */
+const note = extra(
+  z
+    .string()
+    .trim()
+    .transform((text) => text.slice(0, SAMO_NOTE_MAX_LENGTH)),
+);
+
+/** The name of a feature of a hotel, when it is a text; read without a schema (a hot loop). */
+function featureName(item: unknown): string {
+  if (!isRecord(item)) return '';
+  const name = item['name'];
+  return typeof name === 'string' ? name.trim() : '';
+}
+
+/**
+ * The names of a hotel's features (`attributes`: `[{id, name, icon, note}]` — «Family», «2-я
+ * береговая линия»), each once, at most SAMO_ATTRIBUTES_MAX; a feature without a name is left out.
+ */
+const attributes = extra(
+  z.array(z.unknown()).transform((list) => {
+    const names = new Set<string>();
+    for (const item of list) {
+      const text = featureName(item);
+      if (text !== '') names.add(text.slice(0, SAMO_ATTRIBUTE_MAX_LENGTH));
+      if (names.size === SAMO_ATTRIBUTES_MAX) break;
+    }
+    return [...names];
+  }),
+);
 
 /**
  * A stop flag (`stopSale`, `stopSpog`): it decides whether the offer can be sold, so a value of an
@@ -113,6 +168,26 @@ export const PriceSchema = z.object({
   programType: extra(z.string().trim()),
   programTypeKey: extra(samoId),
   checkOut: extra(samoDate),
+  /** Nights in the hotel: may differ from the nights of the tour (a night flight). */
+  hnights: extra(samoInteger.pipe(z.int().min(1).max(SAMO_MAX_NIGHTS))),
+  hotelUrl: link,
+  tourUrl: link,
+  attributes,
+  roomNote: note,
+  mealNote: note,
+  spoNote: note,
+  note,
+  spoEarlyBooking: extraFlag,
+  /** The last day the special offer is sold. */
+  spoDateEnd: extra(samoDate),
+  /** The terms of cancellation, when the supplier gives them. */
+  externalCancelDate: extra(samoDate),
+  externalCancelPenalty: extra(samoDecimal.pipe(z.number().nonnegative().max(SAMO_MAX_PRICE))),
+  externalCancelPenaltyCurr: extra(z.string().trim().min(1).max(10)),
+  /** The operator's partner at the destination. */
+  partnerIncoming: extra(z.string().trim().max(200)),
+  /** The flights, when the supplier writes them as a text. */
+  flightData: extra(z.string().trim().max(500)),
   price: samoDecimal.pipe(z.number().nonnegative().max(SAMO_MAX_PRICE)),
   currency: z.string().trim().min(1).max(10),
   hotelAvailability: extra(z.string().trim()),
@@ -263,7 +338,7 @@ export function toSupplierOffer(price: SamoPrice, context: SamoPriceContext): Su
   if (price.htPlaceKey !== undefined) request.placementKey = price.htPlaceKey;
   if (price.tourKey !== undefined) request.tourKey = price.tourKey;
   if (price.programTypeKey !== undefined) request.programTypeKey = price.programTypeKey;
-  const details: Record<string, string | number | boolean> = {};
+  const details: Record<string, string | number | boolean | readonly string[]> = {};
   if (price.tour) details['tour'] = price.tour;
   if (price.programType) details['programType'] = price.programType;
   if (price.htPlace) details['placement'] = price.htPlace;
@@ -273,6 +348,28 @@ export function toSupplierOffer(price: SamoPrice, context: SamoPriceContext): Su
   // `bron` (can be booked) is kept, not acted on: every price of the live answers of Kompas has
   // `true`, so what an operator's "no" would mean for a price the search shows is still unseen.
   if (price.bron !== undefined) details['bookable'] = price.bron;
+  // What a manager reads in the card of the tour (stage 4, part 7); the AI is not given these.
+  if (price.hnights !== undefined) details['hotelNights'] = price.hnights;
+  if (price.hotelUrl !== undefined) details['hotelUrl'] = price.hotelUrl;
+  if (price.tourUrl !== undefined) details['tourUrl'] = price.tourUrl;
+  if (price.attributes !== undefined && price.attributes.length > 0) {
+    details['hotelAttributes'] = price.attributes;
+  }
+  if (price.roomNote) details['roomNote'] = price.roomNote;
+  if (price.mealNote) details['mealNote'] = price.mealNote;
+  if (price.spoNote) details['specialOfferNote'] = price.spoNote;
+  if (price.note) details['note'] = price.note;
+  if (price.spoEarlyBooking === true) details['earlyBooking'] = true;
+  if (price.spoDateEnd !== undefined) details['specialOfferUntil'] = price.spoDateEnd;
+  if (price.externalCancelDate !== undefined) details['cancelBefore'] = price.externalCancelDate;
+  if (price.externalCancelPenalty !== undefined) {
+    details['cancelPenalty'] = price.externalCancelPenalty;
+  }
+  if (price.externalCancelPenaltyCurr !== undefined) {
+    details['cancelPenaltyCurrency'] = price.externalCancelPenaltyCurr;
+  }
+  if (price.partnerIncoming) details['receivingParty'] = price.partnerIncoming;
+  if (price.flightData) details['flight'] = price.flightData;
   const offer: SupplierOffer = {
     externalId: price.id,
     hotelExternalId: price.hotelKey,

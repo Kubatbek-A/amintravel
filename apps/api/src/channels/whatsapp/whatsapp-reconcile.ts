@@ -10,7 +10,7 @@ import { webhookProcessQueue } from '../../queue/queues.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import { ChannelWatch } from '../channel-watch.js';
 import { RECENT_MESSAGES_MAX, type WahaClient } from './waha-client.js';
-import { type WahaMessage, WahaMessageSchema } from './waha-events.js';
+import { isAlbumHead, type WahaMessage, WahaMessageSchema } from './waha-events.js';
 import { canonicalMessageId, chatIdOf, chatOf } from './waha-ids.js';
 import { WAHA_CLIENT } from './waha.providers.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
@@ -236,6 +236,8 @@ export class WhatsAppReconciler {
    * is read as the webhook reads it (chatIdOf: GOWS leaves `to` null). Only the chats of the listed
    * numbers are read; the account's chat with itself is one only if the owner lists their own
    * number, which the reconcile cannot tell (`from` of our own message is the chat itself in GOWS).
+   * The head of an album is no message (isAlbumHead, stage 4 part 7): the event the reconcile adds
+   * keeps no `_data`, so it is left out here, where the sign is still there.
    */
   #ofChat(item: unknown, number: string, lid: string | null): WahaMessage | undefined {
     const parsed = WahaMessageSchema.safeParse(item);
@@ -246,7 +248,7 @@ export class WhatsAppReconciler {
     const ours =
       (chat.kind === 'phone' && chat.number === number) ||
       (chat.kind === 'lid' && lid !== null && chat.lid === lid);
-    return ours ? parsed.data : undefined;
+    return ours && !isAlbumHead(parsed.data) ? parsed.data : undefined;
   }
 
   /** Whether the message is stored, read without a lock. */
@@ -262,7 +264,8 @@ export class WhatsAppReconciler {
 
   /**
    * Stores the message as an event of its own with its job. The payload keeps only what the
-   * gateway reads of a `message.any`: never `_data`. Our id of the event; undefined when the
+   * gateway reads of a `message.any`: never `_data`; `ack` — a message from the phone starts with
+   * the status WhatsApp gave it (stage 4, part 7). Our id of the event; undefined when the
    * reconcile added it before. `delayed`: its job waits RECONCILE_NUMBER_JOB_DELAY_SECONDS.
    */
   async #add(
@@ -279,6 +282,7 @@ export class WhatsAppReconciler {
       fromMe: message.fromMe,
       body: message.body ?? null,
       hasMedia: message.hasMedia,
+      ack: typeof message.ack === 'number' ? message.ack : null,
       media:
         message.media === undefined || message.media === null
           ? null

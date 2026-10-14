@@ -1,0 +1,255 @@
+import type {
+  LeadDetails,
+  OfferDetails,
+  OfferSummary,
+  SearchOptionsResponse,
+  SearchResults,
+} from '@amin/contracts';
+import { screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { FetchMock } from '../test/fetch-mock.js';
+import { formatDateTime, formatDay } from '../format.js';
+import { bishkekDate } from '../search/search-form-values.js';
+import { AT, calls, conversation, ID, signedIn, withConversation } from '../test/conversations.js';
+import { renderApp } from '../test/render-app.js';
+
+const OFFER_ID = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f01';
+const CHECK_IN = bishkekDate(30);
+const CHECK_OUT = bishkekDate(37);
+const FOUND_AT = '2026-10-14T05:00:00.000Z';
+
+const summary: OfferSummary = {
+  id: OFFER_ID,
+  supplier: 'kompas',
+  hotel: 'Red Castle Hotel',
+  resort: 'Шарджа',
+  stars: 4,
+  category: '4*',
+  room: 'DELUXE SUITE',
+  meal: 'ROOM ONLY',
+  checkIn: CHECK_IN,
+  nights: 7,
+  adults: 2,
+  childrenAges: [5],
+  price: 1524.2,
+  currency: 'USD',
+  priceKgs: 133_291.29,
+  kgsRate: 87.45,
+  hotelAvailability: 'yes',
+  flightThere: 'few',
+  flightBack: 'request',
+  instantConfirmation: null,
+};
+
+/** The card of the live price of Kompas as `GET /api/offers/:id` gives it. */
+const CARD: OfferDetails = {
+  ...summary,
+  supplierName: 'Kompas',
+  foundAt: FOUND_AT,
+  checkOut: CHECK_OUT,
+  hotelNights: 6,
+  tour: 'AE: Дубай из Бишкека (GDS: Flydubai)',
+  programType: 'Стандарт',
+  placement: '2ADL',
+  specialOffer: 'DXB_BSZ_578-FZ-G+ GDS',
+  specialOfferUntil: '2027-03-31',
+  earlyBooking: true,
+  flight: null,
+  hotelAttributes: ['Family', '2-я береговая линия'],
+  roomNote: 'Вид на море',
+  mealNote: null,
+  specialOfferNote: null,
+  note: null,
+  cancelBefore: '2026-11-01',
+  cancelPenalty: 150.5,
+  cancelPenaltyCurrency: 'USD',
+  receivingParty: 'TOUROPERATOR KOMPAS TOO',
+  hotelUrl: 'https://kompastour.com/hotel_redirect.php?redirect_url=/uae/sharjah/red_castle_hotel/',
+  tourUrl: null,
+  bookable: true,
+};
+
+const RESULTS: SearchResults = {
+  kind: 'results',
+  searchId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f00',
+  partial: false,
+  cached: false,
+  searchedAt: FOUND_AT,
+  suppliers: [],
+  total: 1,
+  offers: [summary],
+};
+
+const LISTS: SearchOptionsResponse = {
+  departures: ['Бишкек'],
+  countries: ['ОАЭ'],
+  resorts: [],
+  meals: [],
+  stars: [],
+  unavailable: null,
+};
+
+/** The card in its dialog says everything the supplier said, and nothing it did not. */
+async function expectCard(api: FetchMock) {
+  const dialog = within(await screen.findByRole('dialog', { name: 'Подробнее о туре' }));
+  expect(await dialog.findByText('Red Castle Hotel 4*')).toBeInTheDocument();
+  expect(dialog.getByText(`${formatDay(CHECK_IN)} — ${formatDay(CHECK_OUT)}`)).toBeInTheDocument();
+  expect(dialog.getByText('7, в отеле — 6')).toBeInTheDocument();
+  expect(dialog.getByText('2ADL')).toBeInTheDocument();
+  expect(dialog.getByText('Взрослых: 2, дети: 5')).toBeInTheDocument();
+  expect(dialog.getByText('AE: Дубай из Бишкека (GDS: Flydubai)')).toBeInTheDocument();
+  expect(dialog.getByText('как в названии тура')).toBeInTheDocument();
+  expect(dialog.getByText('отель: есть, туда: мало, обратно: под запрос')).toBeInTheDocument();
+  expect(dialog.getByText('1 524,2 USD')).toBeInTheDocument();
+  expect(dialog.getByText('≈ 133 291 сом по курсу 87,45')).toBeInTheDocument();
+  expect(
+    dialog.getByText(`Цена на момент подбора: ${formatDateTime(FOUND_AT)}`),
+  ).toBeInTheDocument();
+  expect(
+    dialog.getByText(`DXB_BSZ_578-FZ-G+ GDS, до ${formatDay('2027-03-31')}`),
+  ).toBeInTheDocument();
+  expect(
+    dialog.getByText(`дата: ${formatDay('2026-11-01')}, штраф: 150,5 USD`),
+  ).toBeInTheDocument();
+  expect(dialog.getByText('Раннее бронирование')).toBeInTheDocument();
+  expect(dialog.getByText('2-я береговая линия')).toBeInTheDocument();
+  expect(dialog.getByText('К номеру: Вид на море')).toBeInTheDocument();
+  expect(dialog.getByText('TOUROPERATOR KOMPAS TOO')).toBeInTheDocument();
+  expect(dialog.getByText('поставщик принимает бронь')).toBeInTheDocument();
+  const page = dialog.getByRole('link', { name: 'Страница отеля у поставщика' });
+  expect(page).toHaveAttribute('href', CARD.hotelUrl);
+  expect(page).toHaveAttribute('target', '_blank');
+  expect(page).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(dialog.queryByText('Страница тура у поставщика')).toBeNull();
+  expect(dialog.queryByText(/К питанию/)).toBeNull();
+  expect(calls(api, `GET /api/offers/${OFFER_ID}`)).toHaveLength(1);
+}
+
+describe('«Подробнее о туре» (stage 4, part 7)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the card of a tour from a row of the results of the search', async () => {
+    const api = signedIn();
+    api.on('GET', '/search/options', { status: 200, body: LISTS });
+    api.on('POST', '/search', { status: 200, body: RESULTS });
+    api.on('GET', `/offers/${OFFER_ID}`, { status: 200, body: CARD });
+    const { user } = renderApp('/search');
+    await user.click(await screen.findByRole('combobox', { name: /^Город вылета/ }));
+    await user.click(await screen.findByRole('option', { name: 'Бишкек' }));
+    await user.click(screen.getByRole('combobox', { name: /^Страна/ }));
+    await user.click(await screen.findByRole('option', { name: 'ОАЭ' }));
+    await user.click(screen.getByRole('button', { name: 'Искать' }));
+
+    const table = await screen.findByRole('table', { name: 'Предложения' });
+    const row = within(table).getByRole('row', { name: /Red Castle Hotel/ });
+    expect(calls(api, `GET /api/offers/${OFFER_ID}`)).toHaveLength(0);
+    await user.click(within(row).getByRole('button', { name: 'Подробнее' }));
+
+    await expectCard(api);
+  });
+
+  it('says when the offer is gone', async () => {
+    const api = signedIn();
+    api.on('GET', '/search/options', { status: 200, body: LISTS });
+    api.on('POST', '/search', { status: 200, body: RESULTS });
+    api.on('GET', `/offers/${OFFER_ID}`, {
+      status: 404,
+      body: { statusCode: 404, code: 'OFFER_NOT_FOUND', message: 'Offer not found' },
+    });
+    const { user } = renderApp('/search');
+    await user.click(await screen.findByRole('combobox', { name: /^Город вылета/ }));
+    await user.click(await screen.findByRole('option', { name: 'Бишкек' }));
+    await user.click(screen.getByRole('combobox', { name: /^Страна/ }));
+    await user.click(await screen.findByRole('option', { name: 'ОАЭ' }));
+    await user.click(screen.getByRole('button', { name: 'Искать' }));
+    await user.click(await screen.findByRole('button', { name: 'Подробнее' }));
+
+    const dialog = within(await screen.findByRole('dialog', { name: 'Подробнее о туре' }));
+    expect(await dialog.findByRole('alert')).toBeInTheDocument();
+  });
+
+  it('opens the card of the tour of a lead', async () => {
+    const api = signedIn();
+    const LEAD = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7c01';
+    const lead: LeadDetails = {
+      id: LEAD,
+      conversationId: ID,
+      customerId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f11',
+      source: 'ai',
+      status: 'new',
+      customerName: 'Айгуль',
+      phone: '996555123456',
+      hotel: summary.hotel,
+      resort: summary.resort,
+      checkIn: CHECK_IN,
+      nights: 7,
+      priceAtSearch: 1524.2,
+      priceAtRecheck: 1524.2,
+      recheckStatus: 'same',
+      currency: 'USD',
+      assignedManager: null,
+      createdAt: AT,
+      updatedAt: AT,
+      offer: summary,
+      supplierBookingRef: null,
+      commissionAmount: null,
+      note: null,
+      events: [],
+    };
+    api.on('GET', `/leads/${LEAD}`, { status: 200, body: lead });
+    api.on('GET', `/offers/${OFFER_ID}`, { status: 200, body: CARD });
+    const { user } = renderApp(`/leads/${LEAD}`);
+
+    await user.click(await screen.findByRole('button', { name: 'Подробнее о туре' }));
+
+    await expectCard(api);
+  });
+
+  it('lists the offers the AI showed the customer in a conversation, and opens the card of one', async () => {
+    const api = signedIn();
+    withConversation(api, conversation(), []);
+    api.on('GET', `/conversations/${ID}/offers`, {
+      status: 200,
+      body: {
+        offers: [
+          { label: 'T1', offer: summary },
+          {
+            label: 'T2',
+            offer: { ...summary, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', hotel: 'Royal Tulip' },
+          },
+        ],
+      },
+    });
+    api.on('GET', `/offers/${OFFER_ID}`, { status: 200, body: CARD });
+    const { user } = renderApp(`/conversations/${ID}`);
+
+    await user.click(await screen.findByRole('button', { name: 'Предложения клиенту' }));
+
+    const list = within(
+      await screen.findByRole('dialog', { name: 'Предложения, которые AI показал клиенту' }),
+    );
+    const first = within(await list.findByLabelText('T1'));
+    expect(first.getByText('T1 — Red Castle Hotel 4*')).toBeInTheDocument();
+    expect(
+      first.getByText(`Шарджа, вылет ${formatDay(CHECK_IN)}, 7 ноч., 1 524,2 USD`),
+    ).toBeInTheDocument();
+    expect(list.getByText('T2 — Royal Tulip 4*')).toBeInTheDocument();
+    await user.click(first.getByRole('button', { name: 'Подробнее' }));
+    await expectCard(api);
+    await user.click(screen.getByRole('button', { name: '← К списку' }));
+    expect(await screen.findByText('T2 — Royal Tulip 4*')).toBeInTheDocument();
+  });
+
+  it('says when the AI has shown the customer nothing yet', async () => {
+    const api = signedIn();
+    withConversation(api, conversation(), []);
+    api.on('GET', `/conversations/${ID}/offers`, { status: 200, body: { offers: [] } });
+    const { user } = renderApp(`/conversations/${ID}`);
+
+    await user.click(await screen.findByRole('button', { name: 'Предложения клиенту' }));
+
+    expect(await screen.findByText('AI ещё не показывал клиенту предложений.')).toBeInTheDocument();
+  });
+});

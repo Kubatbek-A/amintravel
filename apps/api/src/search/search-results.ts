@@ -1,5 +1,7 @@
 import {
+  BUDGET_CURRENCIES,
   type Budget,
+  type BudgetCurrency,
   KGS_RATE_CURRENCIES,
   type KgsRateCurrency,
   type KgsRates,
@@ -105,6 +107,44 @@ export function priceInBudgetCurrency(
   const budgetRate = kgsRateOf(budget.currency, rates);
   if (offerRate === undefined || budgetRate === undefined || !(budgetRate > 0)) return undefined;
   return convertToCents(offer.price, offerRate, budgetRate);
+}
+
+/**
+ * The currency the suppliers price most tours in (SAMO: `SAMO_SEARCH_CURRENCY`, a test checks): a
+ * budget in it applies to those tours without a rate.
+ */
+export const SUPPLIER_PRICE_CURRENCY = 'USD';
+
+/**
+ * The currencies a budget is applied in now (stage 4, part 7): som, SUPPLIER_PRICE_CURRENCY and
+ * every currency with a som rate, in the order of BUDGET_CURRENCIES.
+ */
+export function budgetCurrenciesOf(rates: KgsRates): BudgetCurrency[] {
+  return BUDGET_CURRENCIES.filter(
+    (currency) =>
+      currency === 'KGS' || currency === SUPPLIER_PRICE_CURRENCY || rates[currency] !== undefined,
+  );
+}
+
+/**
+ * The currencies whose missing som rate kept a budget from applying to some offers (stage 4, part
+ * 7), by the currencies of the offers kept (`rated`: its offers had a rate when they were found):
+ * an offer's currency other than the budget's that had none, and the budget's own when it has none
+ * now (it is needed for any other currency). Codes, sorted; empty when the budget applied to all.
+ */
+export function missingBudgetRates(
+  budget: Budget,
+  currencies: readonly { currency: string; rated: boolean }[],
+  rates: KgsRates,
+): string[] {
+  const missing = new Set<string>();
+  for (const { currency, rated } of currencies) {
+    const code = currencyCode(currency);
+    if (code === budget.currency) continue;
+    if (!rated) missing.add(code);
+    if (kgsRateOf(budget.currency, rates) === undefined) missing.add(budget.currency);
+  }
+  return [...missing].sort();
 }
 
 /**

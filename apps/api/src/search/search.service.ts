@@ -28,7 +28,7 @@ import {
   SEARCH_TIME_ZONE,
   splitDates,
 } from './search-plan.js';
-import { compareOffers, keepsOffer, toOfferRecord } from './search-results.js';
+import { compareOffers, keepsOffer, missingBudgetRates, toOfferRecord } from './search-results.js';
 import { type OfferRecord, SearchStore, toOfferSummary } from './search-store.js';
 
 /**
@@ -308,7 +308,10 @@ export class SearchService {
   }
 
   async #results(search: Search, cached: boolean, pageSize: number): Promise<SearchResults> {
-    const offers = await this.store.page(search.id, 1, pageSize);
+    const [offers, missing] = await Promise.all([
+      this.store.page(search.id, 1, pageSize),
+      this.#missingRates(search),
+    ]);
     return {
       kind: 'results',
       searchId: search.id,
@@ -318,7 +321,23 @@ export class SearchService {
       suppliers: search.supplierResults,
       total: search.resultCount,
       offers: offers.map(toOfferSummary),
+      ...(missing.length > 0 ? { budgetMissingRates: missing } : {}),
     };
+  }
+
+  /**
+   * The som rates whose absence kept the search's budget from applying to some offers (stage 4,
+   * part 7): read with the results, of a search from the cache too; nothing is read for a search
+   * without a budget or without offers.
+   */
+  async #missingRates(search: Search): Promise<string[]> {
+    const budget = search.query.budget;
+    if (budget === undefined || search.resultCount === 0) return [];
+    const [currencies, rates] = await Promise.all([
+      this.store.currencies(search.id),
+      this.settings.get('business.kgsRates'),
+    ]);
+    return missingBudgetRates(budget, currencies, rates);
   }
 }
 

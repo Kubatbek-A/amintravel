@@ -34,8 +34,16 @@ const messageIdOfEvent = sql`waha_event_message_id(${channelEvents.payload})`;
 const ofChats = (chats: readonly string[]) =>
   sql`${channelEvents.channel} = 'whatsapp' and ${channelEvents.event} = 'message.any'
     and ${chatOfEvent} in ${chats}`;
+/**
+ * The event is the head of an album (isAlbumHead, stage 4 part 7): it brings no message by
+ * design, so it is never lost. The same sign isAlbumHead reads, from the stored `_data` of GOWS.
+ */
+const albumHead = sql`(coalesce(${channelEvents.payload} #>> '{payload,hasMedia}', 'false') <> 'true'
+    and coalesce(${channelEvents.payload} #>> '{payload,body}', '') = ''
+    and (coalesce(${channelEvents.payload} #>> '{payload,_data,Info,MediaType}', '') = 'collection'
+      or coalesce(jsonb_typeof(${channelEvents.payload} #> '{payload,_data,Message,albumMessage}'), 'null') <> 'null'))`;
 /** The message the event brings is not stored (by `messages_channel_external_id_key`). */
-const noMessage = sql`${messageIdOfEvent} is not null and not exists (
+const noMessage = sql`${messageIdOfEvent} is not null and not ${albumHead} and not exists (
     select 1 from ${messages}
     where ${messages.channel} = 'whatsapp' and ${messages.externalId} = ${messageIdOfEvent}
   )`;

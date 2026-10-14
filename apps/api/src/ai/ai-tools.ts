@@ -334,7 +334,7 @@ export class AiTools {
     return tool({
       name: 'search_tours',
       description:
-        'Ищет пакетные туры у поставщика. Отдаёт несколько самых дешёвых подходящих предложений с номерами (T1, T2, …): называй их клиенту этими номерами, а цену — как написано в price. partial: true — поставщик ответил не полностью, туров может быть больше.',
+        'Ищет пакетные туры у поставщика. Отдаёт несколько самых дешёвых подходящих предложений с номерами (T1, T2, …): называй их клиенту этими номерами, а цену — как написано в price. partial: true — поставщик ответил не полностью, туров может быть больше. budget_missing_rates — бюджет не применён к ценам в этих валютах (не задан курс): такие туры могут быть дороже бюджета, не называй их подходящими по бюджету и скажи об этом клиенту.',
       schema: SearchToursInput,
       run: async (input, context) => {
         if (input.budget_max !== null && input.budget_currency === null) {
@@ -398,6 +398,9 @@ export class AiTools {
             status: found.total === 0 ? 'nothing_found' : 'found',
             found: found.total,
             partial: found.partial,
+            ...(found.budgetMissingRates === undefined
+              ? {}
+              : { budget_missing_rates: found.budgetMissingRates }),
             offers: found.offers.map((offer) => offerView(offer, numbers.get(offer.id)!)),
           },
         };

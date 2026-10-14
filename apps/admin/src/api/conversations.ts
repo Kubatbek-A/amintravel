@@ -14,6 +14,8 @@ import {
   RefreshStatusSchema,
   type ReplyResponse,
   ReplyResponseSchema,
+  type ShownOffersResponse,
+  ShownOffersResponseSchema,
 } from '@amin/contracts';
 import { apiRequest } from './client.js';
 
@@ -103,6 +105,14 @@ export function startRefresh(id: string | undefined): Promise<RefreshResponse> {
 export function getRefresh(refreshId: string, signal?: AbortSignal): Promise<RefreshStatus> {
   return apiRequest(`/conversations/refresh/${encodeURIComponent(refreshId)}`, {
     schema: RefreshStatusSchema,
+    signal,
+  });
+}
+
+/** The offers the AI showed the conversation, by their numbers (stage 4, part 7). */
+export function getShownOffers(id: string, signal?: AbortSignal): Promise<ShownOffersResponse> {
+  return apiRequest(`/conversations/${encodeURIComponent(id)}/offers`, {
+    schema: ShownOffersResponseSchema,
     signal,
   });
 }

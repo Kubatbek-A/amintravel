@@ -66,7 +66,14 @@ export interface InboundMessage {
  * A message a manager wrote from the phone (WhatsApp: `fromMe` with `source: app`), as the channel
  * read it: it is already sent. The identities name the customer it was written to.
  */
-export type PhoneMessage = Omit<InboundMessage, 'name' | 'preexisting' | 'late'>;
+export type PhoneMessage = Omit<InboundMessage, 'name' | 'preexisting' | 'late'> & {
+  /**
+   * How far WhatsApp had brought it when the channel read it (stage 4, part 7): `delivered` or
+   * `read`; none — `sent`. A receipt that came before the message was stored changed nothing, so
+   * the message starts with what the channel says of it.
+   */
+  status?: 'delivered' | 'read';
+};
 
 export type InboundOutcome =
   /** The allow-list does not have the contact: nothing was written. */
@@ -135,7 +142,10 @@ export class ConversationsStore {
     return this.#record(message, 'phone');
   }
 
-  async #record(message: InboundMessage, from: 'customer' | 'phone'): Promise<InboundOutcome> {
+  async #record(
+    message: InboundMessage | PhoneMessage,
+    from: 'customer' | 'phone',
+  ): Promise<InboundOutcome> {
     if (message.identities.length === 0) throw new Error('a message needs an identity');
     if (!(await this.allowList.admits(message.channel, message.identities))) {
       return { outcome: 'refused' };
@@ -167,7 +177,10 @@ export class ConversationsStore {
             type: message.type,
             text: message.text,
             externalId: message.externalId,
-            status: from === 'customer' ? 'received' : 'sent',
+            status:
+              from === 'customer'
+                ? 'received'
+                : (('status' in message ? message.status : undefined) ?? 'sent'),
             occurredAt: message.occurredAt,
             replyToId,
           })

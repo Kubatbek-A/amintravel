@@ -25,6 +25,7 @@ import { MessageItem } from '../conversations/message-item.js';
 import { MessageList } from '../conversations/message-list.js';
 import { RefreshButton } from '../conversations/refresh-button.js';
 import { ReplyForm } from '../conversations/reply-form.js';
+import { ShownOffersButton } from '../conversations/shown-offers.js';
 import {
   useConversation,
   useConversationAction,
@@ -105,9 +106,10 @@ function Messages({
 /**
  * One conversation of the «Диалоги» section: who the customer is, who answers (the AI or a
  * manager), its marks, the messages page by page, the actions — take it, give it back to the AI,
- * close it — and the reply; «Обновить» reads it again (stage 3, part 4c). Opening it marks it
- * read, and so does every new message of the customer while it is open in a tab in front. It keeps
- * itself up to date (realtime/).
+ * close it — and the reply; «Обновить» reads it again (stage 3, part 4c); «Предложения клиенту» —
+ * what the AI showed the customer, with the card of each tour (stage 4, part 7). Opening it marks
+ * it read, and so does every new message of the customer while it is open in a tab in front. It
+ * keeps itself up to date (realtime/).
  */
 export function ConversationPage() {
   const { t } = useTranslation();
@@ -177,6 +179,7 @@ export function ConversationPage() {
             </Stack>
           </Group>
           <Group gap="xs" align="flex-start">
+            <ShownOffersButton conversationId={current.id} />
             {current.listed && <RefreshButton conversationId={current.id} />}
             {actions.map((name) => (
               <Button

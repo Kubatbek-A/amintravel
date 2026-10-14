@@ -37,6 +37,8 @@ export interface SearchRecord {
 
 /** An offer as read back, with its supplier's code. */
 export type StoredOffer = Offer & { supplierCode: string };
+/** An offer with its supplier's name too: the card of the tour (stage 4, part 7). */
+export type OfferCardRow = StoredOffer & { supplierName: string };
 
 /** The short fields of an offer for a list of results. */
 export function toOfferSummary(offer: StoredOffer): OfferSummary {
@@ -131,6 +133,21 @@ export class SearchStore {
     return search;
   }
 
+  /**
+   * The currencies of a search's offers, each with whether its offers had a som rate when they were
+   * found (stage 4, part 7): one read by the index of the offers of a search.
+   */
+  async currencies(searchId: string): Promise<{ currency: string; rated: boolean }[]> {
+    return this.db
+      .select({
+        currency: offers.currency,
+        rated: sql<boolean>`bool_and(${offers.fxRate} is not null)`,
+      })
+      .from(offers)
+      .where(eq(offers.searchId, searchId))
+      .groupBy(offers.currency);
+  }
+
   /** Page `page` (from 1) of a search's offers, `size` to a page, cheapest first. */
   async page(searchId: string, page: number, size: number): Promise<StoredOffer[]> {
     if (!(page >= 1 && size >= 1)) {
@@ -143,6 +160,21 @@ export class SearchStore {
       .innerJoin(suppliers, eq(suppliers.id, offers.supplierId))
       .where(and(eq(offers.searchId, searchId), between(offers.rank, first, first + size - 1)))
       .orderBy(asc(offers.rank));
+  }
+
+  /** The offer with its supplier's code and name, by its id: the card of the tour. */
+  async findOfferCard(id: string): Promise<OfferCardRow | undefined> {
+    const [offer] = await this.db
+      .select({
+        ...getTableColumns(offers),
+        supplierCode: suppliers.code,
+        supplierName: suppliers.name,
+      })
+      .from(offers)
+      .innerJoin(suppliers, eq(suppliers.id, offers.supplierId))
+      .where(eq(offers.id, id))
+      .limit(1);
+    return offer;
   }
 
   async findOffer(id: string): Promise<StoredOffer | undefined> {

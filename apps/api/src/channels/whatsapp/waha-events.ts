@@ -17,8 +17,10 @@ import { WhatsAppContacts } from './whatsapp-contacts.js';
  * The events of WAHA as the OpenAPI of 2026.9.2 documents them (`WAHAWebhookMessageAny`,
  * `…MessageAck`, `…MessageEdited`, `…MessageRevoked`, `…MessageReaction`, `…SessionStatus`): only
  * the documented fields that are read here, with limits; the rest of an event — `_data` of the
- * engine above all, which "may be changed anytime" — is never read. A field of another type is a
- * form this gateway does not read (ChannelEventShapeError: «Ошибки», by our id of the event).
+ * engine above all, which "may be changed anytime" — is never read, but for one sign: the head of
+ * an album has no documented one, so its kind is read from `_data` by a narrow schema that never
+ * refuses an event (isAlbumHead, stage 4 part 7). A field of another type is a form this gateway
+ * does not read (ChannelEventShapeError: «Ошибки», by our id of the event).
  *
  * GOWS differs from the OpenAPI in one documented field (seen on the live number, 2026-10-11):
  * `to` is null either way, so the chat of our own message is only in its id (chatIdOf). A side
@@ -33,6 +35,8 @@ const ChatIdSchema = z.string().max(200);
 const MessageIdSchema = z.string().min(1).max(300);
 /** Seconds since 1970, as WAHA dates a message. */
 const SecondsSchema = z.number().nonnegative().max(1e11);
+/** `ack` of a message and of a receipt: −1 ERROR, 0 PENDING, 1 SERVER, 2 DEVICE, 3 READ, 4 PLAYED. */
+const AckValueSchema = z.number().int().min(-1).max(4);
 
 const MediaSchema = z
   .looseObject({
@@ -56,17 +60,24 @@ export const WahaMessageSchema = z.looseObject({
   media: MediaSchema,
   /** The message it quotes: read by replyToOf, never a reason to refuse the message. */
   replyTo: z.unknown().optional(),
+  /**
+   * How far WhatsApp had brought the message when WAHA gave it: read by receiptOf, never a reason
+   * to refuse the message.
+   */
+  ack: z.unknown().optional(),
+  /** The engine's own message: only its kind is read (isAlbumHead), never a reason to refuse. */
+  _data: z.unknown().optional(),
 });
 const MessageSchema = WahaMessageSchema;
 export type WahaMessage = z.infer<typeof WahaMessageSchema>;
 
-/** `WAMessageAckBody`: −1 ERROR, 0 PENDING, 1 SERVER, 2 DEVICE, 3 READ, 4 PLAYED. */
+/** `WAMessageAckBody`. */
 const AckSchema = z.looseObject({
   id: MessageIdSchema,
   from: ChatIdSchema.nullish(),
   to: ChatIdSchema.nullish(),
   fromMe: z.boolean(),
-  ack: z.number().int().min(-1).max(4),
+  ack: AckValueSchema,
 });
 
 /** `WAMessageEditedBody`: the message with its new text, and the id of the one it replaces. */
@@ -113,9 +124,44 @@ function replyToOf(message: WahaMessage): string | undefined {
   return parsed.success ? canonicalMessageId(parsed.data.id) : undefined;
 }
 
-/** What a file's MIME type makes of a message. */
+/** The text of a message, or the caption of its file; null for none. */
+function textOf(message: WahaMessage): string | null {
+  return message.body === undefined || message.body === null || message.body === ''
+    ? null
+    : message.body;
+}
+
+/**
+ * What GOWS says of the kind of a message in `_data` (seen on the live number, 2026-10-14): the
+ * head of an album has `Info.MediaType` `collection` and `Message.albumMessage` (how many photos
+ * and videos follow); nothing else of `_data` is read.
+ */
+const GowsKindSchema = z.looseObject({
+  Info: z.looseObject({ MediaType: z.string().max(60).nullish() }).nullish(),
+  Message: z.looseObject({ albumMessage: z.unknown().optional() }).nullish(),
+});
+
+/**
+ * Whether the message is the head of an album — several photos or videos sent at once: no text and
+ * no file of its own, only the announcement of those that follow as messages of their own. It is
+ * never stored (stage 4, part 7: it was an empty message before the photos, counted unread and
+ * answered by the AI). A `_data` of another form is not the head of an album.
+ */
+export function isAlbumHead(message: WahaMessage): boolean {
+  if (message.hasMedia || textOf(message) !== null) return false;
+  const kind = GowsKindSchema.safeParse(message._data);
+  if (!kind.success) return false;
+  const album = kind.data.Message?.albumMessage;
+  return kind.data.Info?.MediaType === 'collection' || (album !== undefined && album !== null);
+}
+
+/**
+ * What a message is: by the MIME type of its file; without a file — a text, or, with no text
+ * either, `other`: a location, a contact, a poll, an event, or a form not known yet (stage 4, part
+ * 7: these were stored as empty texts). The «Диалоги» section says so; the AI reads `[вложение]`.
+ */
 function typeOf(message: WahaMessage): MessageType {
-  if (!message.hasMedia) return 'text';
+  if (!message.hasMedia) return textOf(message) === null ? 'other' : 'text';
   const mimeType = message.media?.mimetype ?? '';
   if (mimeType.startsWith('image/')) return 'image';
   if (mimeType.startsWith('audio/')) return 'audio';
@@ -131,6 +177,18 @@ const STATUS_OF_ACK: Record<number, DeliveryStatus | undefined> = {
   3: 'read',
   4: 'read',
 };
+
+/**
+ * How far WhatsApp had brought our own message when WAHA gave it (`ack`): `delivered` or `read`;
+ * none for less, or for an `ack` of another form. A message from the phone stored after its receipt
+ * (the reconcile, «Обновить»: the receipt was applied to nothing) starts with it.
+ */
+function receiptOf(message: WahaMessage): 'delivered' | 'read' | undefined {
+  const ack = AckValueSchema.safeParse(message.ack);
+  if (!ack.success) return undefined;
+  const status = STATUS_OF_ACK[ack.data];
+  return status === 'delivered' || status === 'read' ? status : undefined;
+}
 
 /**
  * The time of an event WhatsApp dates in `seconds`: that second, with the milliseconds of `ms` (the
@@ -175,6 +233,8 @@ interface Customer {
  * - `message.any`: a message of the customer, or ours (`fromMe`) — from the phone, or the echo of
  *   one the platform sent, which the conversations layer finds stored. A message older than the
  *   first connection of the number is never added (spec, section 8: history is not imported).
+ *   The head of an album is no message (isAlbumHead); a message without text or file is `other`;
+ *   one from the phone starts with the status its `ack` gives (receiptOf).
  * - `message.ack`: the status of our own message (the customer's receipts of theirs are not kept).
  * - `message.edited`, `message.revoked`: the change of the message they name.
  * - `message.reaction`: the customer's; ours from the phone is not kept. WhatsApp dates it in
@@ -267,6 +327,9 @@ export class WahaEventReader {
     // The form of the id is checked first: a message WhatsApp could not have sent is refused at
     // once, whether or not the moment of the connection is known yet.
     const { externalId } = this.#ref(event, message.id);
+    // The head of an album announces the photos that follow as messages of their own: nothing to
+    // store, nothing unread, no turn of the AI.
+    if (isAlbumHead(message)) return [];
     const occurredAt = new Date(message.timestamp * 1000);
     const connectedAt = await this.contacts.connectedAt();
     // History the account had before the platform was connected is never added (spec, 8). Until
@@ -292,15 +355,17 @@ export class WahaEventReader {
       identities: customer.identities,
       externalId,
       type: typeOf(message),
-      text:
-        message.body === undefined || message.body === null || message.body === ''
-          ? null
-          : message.body,
+      text: textOf(message),
       occurredAt,
       attachments,
       ...(replyTo === undefined ? {} : { replyTo }),
     };
-    if (message.fromMe) return [{ kind: 'from-phone', message: common }];
+    if (message.fromMe) {
+      const status = receiptOf(message);
+      return [
+        { kind: 'from-phone', message: { ...common, ...(status === undefined ? {} : { status }) } },
+      ];
+    }
     return [
       {
         kind: 'inbound',

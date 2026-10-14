@@ -4,13 +4,27 @@ import {
   SearchErrorCode,
   type SearchResults,
 } from '@amin/contracts';
-import { Alert, Badge, Button, Group, Loader, Pagination, Stack, Table, Text } from '@mantine/core';
+import {
+  Alert,
+  Anchor,
+  Badge,
+  Button,
+  Group,
+  Loader,
+  Pagination,
+  Stack,
+  Table,
+  Text,
+} from '@mantine/core';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
+import { useCurrentManager } from '../auth/session.js';
 import { formatDateTime, formatDay, formatDecimal } from '../format.js';
+import { OfferDetailsModal } from './offer-details.js';
 import { priceText, recheckText, supplierStatusText } from './search-text.js';
 import { useRecheckOffer, useSearchOffersPage } from './use-search.js';
 
@@ -74,7 +88,16 @@ function RecheckCell({ offer }: { offer: OfferSummary }) {
   );
 }
 
-function OfferRow({ offer, supplierName }: { offer: OfferSummary; supplierName: string }) {
+function OfferRow({
+  offer,
+  supplierName,
+  onOpen,
+}: {
+  offer: OfferSummary;
+  supplierName: string;
+  /** «Подробнее»: the card of the tour. */
+  onOpen: (offerId: string) => void;
+}) {
   const { t } = useTranslation();
   return (
     <Table.Tr>
@@ -83,6 +106,9 @@ function OfferRow({ offer, supplierName }: { offer: OfferSummary; supplierName: 
         <Text size="xs" c="dimmed">
           {offer.category ?? t('search.results.noStars')}
         </Text>
+        <Button size="compact-xs" variant="subtle" px={0} onClick={() => onOpen(offer.id)}>
+          {t('search.results.more')}
+        </Button>
       </Table.Td>
       <Table.Td>{offer.resort}</Table.Td>
       <Table.Td>
@@ -117,13 +143,39 @@ function OfferRow({ offer, supplierName }: { offer: OfferSummary; supplierName: 
 }
 
 /**
- * The results of a search: whether they may be incomplete and how each supplier answered, then
- * the offers by price, a page at a time (the first came with the search, the others are asked
- * for), each with its recheck.
+ * The budget was not applied to every offer (stage 4, part 7): which som rates were missing, and,
+ * for an administrator, where they are set.
+ */
+function BudgetMissingAlert({ currencies }: { currencies: readonly string[] }) {
+  const { t } = useTranslation();
+  const me = useCurrentManager();
+  return (
+    <Alert color="orange" title={t('search.results.budgetMissingTitle')}>
+      <Stack gap={4}>
+        <Text size="sm">
+          {t('search.results.budgetMissing', { currencies: currencies.join(', ') })}
+        </Text>
+        {me.data?.role === 'admin' ? (
+          <Anchor component={Link} to="/settings" size="sm">
+            {t('search.results.budgetMissingSettings')}
+          </Anchor>
+        ) : (
+          <Text size="sm">{t('search.results.budgetMissingAsk')}</Text>
+        )}
+      </Stack>
+    </Alert>
+  );
+}
+
+/**
+ * The results of a search: whether they may be incomplete and how each supplier answered, whether
+ * the budget applied to every offer, then the offers by price, a page at a time (the first came
+ * with the search, the others are asked for), each with its recheck and its card.
  */
 export function SearchResultsView({ results }: { results: SearchResults }) {
   const { t } = useTranslation();
   const [page, setPage] = useState(1);
+  const [opened, setOpened] = useState<string>();
   const later = useSearchOffersPage(results.searchId, page);
   const pages = Math.max(1, Math.ceil(results.total / SEARCH_PAGE_SIZE));
   const changing = page > 1 && (later.isPending || later.isPlaceholderData);
@@ -151,6 +203,9 @@ export function SearchResultsView({ results }: { results: SearchResults }) {
             </Text>
           ))}
         </Stack>
+      )}
+      {results.budgetMissingRates !== undefined && results.budgetMissingRates.length > 0 && (
+        <BudgetMissingAlert currencies={results.budgetMissingRates} />
       )}
       {results.cached && (
         <Text size="sm" c="dimmed">
@@ -192,6 +247,7 @@ export function SearchResultsView({ results }: { results: SearchResults }) {
                       key={offer.id}
                       offer={offer}
                       supplierName={names.get(offer.supplier) ?? offer.supplier}
+                      onOpen={setOpened}
                     />
                   ))}
                 </Table.Tbody>
@@ -205,6 +261,7 @@ export function SearchResultsView({ results }: { results: SearchResults }) {
           )}
         </>
       )}
+      <OfferDetailsModal offerId={opened} onClose={() => setOpened(undefined)} />
     </Stack>
   );
 }

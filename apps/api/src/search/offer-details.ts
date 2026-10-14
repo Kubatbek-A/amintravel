@@ -1,0 +1,74 @@
+import type { OfferDetails } from '@amin/contracts';
+import * as z from 'zod';
+import { type OfferCardRow, toOfferSummary } from './search-store.js';
+
+/** A field of `offers.raw`: absent, or of another form (an older release, a supplier) — not said. */
+const said = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
+/** A text of the supplier, as the adapter keeps it. */
+const text = said(z.string().trim().min(1).max(1_000));
+const day = said(z.iso.date());
+/** A page of the supplier: `https://` only, as the adapter keeps it (read again all the same). */
+const link = said(z.url({ protocol: /^https$/ }).max(500));
+
+/**
+ * What the card of a tour reads of `offers.raw` (the adapter's `details`: samo-prices.ts). Each
+ * field on its own: one of another form is not said, the rest stay.
+ */
+const RawSchema = z.object({
+  checkOut: day,
+  hotelNights: said(z.int().min(1)),
+  tour: text,
+  programType: text,
+  placement: text,
+  specialOffer: text,
+  specialOfferUntil: day,
+  earlyBooking: said(z.boolean()),
+  flight: text,
+  hotelAttributes: said(z.array(z.string().max(100)).max(20)),
+  roomNote: text,
+  mealNote: text,
+  specialOfferNote: text,
+  note: text,
+  cancelBefore: day,
+  cancelPenalty: said(z.number().nonnegative()),
+  cancelPenaltyCurrency: text,
+  receivingParty: text,
+  hotelUrl: link,
+  tourUrl: link,
+  bookable: said(z.boolean()),
+});
+
+/**
+ * The card of a tour (stage 4, part 7): the short fields of the offer, its supplier, when it was
+ * found, and what else the supplier said of it — null for what it did not say.
+ */
+export function toOfferDetails(offer: OfferCardRow): OfferDetails {
+  const parsed = RawSchema.safeParse(offer.raw);
+  const raw: Partial<z.output<typeof RawSchema>> = parsed.success ? parsed.data : {};
+  return {
+    ...toOfferSummary(offer),
+    supplierName: offer.supplierName,
+    foundAt: offer.createdAt.toISOString(),
+    checkOut: raw.checkOut ?? null,
+    hotelNights: raw.hotelNights ?? null,
+    tour: raw.tour ?? null,
+    programType: raw.programType ?? null,
+    placement: raw.placement ?? null,
+    specialOffer: raw.specialOffer ?? null,
+    specialOfferUntil: raw.specialOfferUntil ?? null,
+    earlyBooking: raw.earlyBooking ?? false,
+    flight: raw.flight ?? null,
+    hotelAttributes: raw.hotelAttributes ?? [],
+    roomNote: raw.roomNote ?? null,
+    mealNote: raw.mealNote ?? null,
+    specialOfferNote: raw.specialOfferNote ?? null,
+    note: raw.note ?? null,
+    cancelBefore: raw.cancelBefore ?? null,
+    cancelPenalty: raw.cancelPenalty ?? null,
+    cancelPenaltyCurrency: raw.cancelPenaltyCurrency ?? null,
+    receivingParty: raw.receivingParty ?? null,
+    hotelUrl: raw.hotelUrl ?? null,
+    tourUrl: raw.tourUrl ?? null,
+    bookable: raw.bookable ?? null,
+  };
+}
