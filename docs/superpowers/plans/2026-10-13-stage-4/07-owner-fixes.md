@@ -36,14 +36,14 @@
 
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
-| 1 | 2775 и 253 |
-| 2 | 2776 и 254 |
-| 3 | 2779 и 255 |
-| 4 | 2782 и 255 |
-| 5 | 2786 и 256 |
-| 6 | 2800 и 258 |
-| 7 | 2811 и 260 |
-| 8 | 2811 и 260 |
+| 1 | 2776 и 253 |
+| 2 | 2777 и 254 |
+| 3 | 2780 и 255 |
+| 4 | 2783 и 255 |
+| 5 | 2787 и 256 |
+| 6 | 2801 и 258 |
+| 7 | 2812 и 260 |
+| 8 | 2812 и 260 |
 
 **Часть готова, когда** задачи 1–8 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний, `pnpm build && bash scripts/e2e-smoke.sh` — все строки как ожидаются, `check-files.mjs` — 0 расхождений. Выкладка не меняется: новых переменных и сервисов нет; миграция `0028` применяется при выкладке как обычно.
 
@@ -69,11 +69,11 @@
 ---
 ### Task 1: WhatsApp: шапка альбома не сохраняется, сообщение без текста и файла — `other`, сообщение с телефона — со статусом, который у него уже есть
 
-Замечания владельца 1 и 2 (диагностика 2026-10-14). **Альбом.** Когда клиент отправляет сразу несколько фото, GOWS сначала присылает сообщение-шапку альбома: `hasMedia = false`, пустой `body`, а в `_data` (собственное сообщение движка) — `Info.MediaType = collection` и `Message.albumMessage` (сколько фото и видео придёт следом); сами фото приходят следом отдельными `message.any`. Шлюз читал шапку как пустой `text`: она сохранялась, давала +1 к непрочитанным, запускала ход AI с пустой репликой клиента и в «Диалогах» была пустым пузырём перед фото. Теперь шапка альбома — не сообщение (`isAlbumHead`, единственное место, где читается `_data`, узкой схемой с пределами; документированного признака альбома у WAHA нет): шлюз отдаёт ничего, как для неинтересного события, сверка (`channel.reconcile`) её тоже не добавляет. **Прочие виды без медиа и без текста** — геолокация, контакт, опрос, событие и любая будущая форма — сохраняются как `other` (без текста), а не как пустой `text`: админка покажет заглушку (задача 3), AI уже читает `[вложение]`. **Статус сообщения с телефона.** 21 сообщение менеджера с телефона навсегда осталось «отправлено»: квитанция DEVICE пришла и была применена к ничему раньше, чем сообщение попало в базу (сверка или «Обновить» добавили его после окна повторов `MISSING_RETRY_WINDOW_MS`). Документированное поле `ack` у `WAMessage` есть и в `message.any`, и в списке сообщений WAHA, которым пользуется сверка: сообщение с телефона теперь сохраняется сразу со статусом `delivered` или `read`, если `ack` его уже говорит (`receiptOf`; `ack` другой формы не читается и не делает сообщение формой, которую шлюз отвергает), иначе — `sent`, как раньше. Сверка сохраняет `ack` в своём событии. Квитанции после этого применяются как раньше (статус только растёт).
+Замечания владельца 1 и 2 (диагностика 2026-10-14). **Альбом.** Когда клиент отправляет сразу несколько фото, GOWS сначала присылает сообщение-шапку альбома: `hasMedia = false`, пустой `body`, а в `_data` (собственное сообщение движка) — `Info.MediaType = collection` и `Message.albumMessage` (сколько фото и видео придёт следом); сами фото приходят следом отдельными `message.any`. Шлюз читал шапку как пустой `text`: она сохранялась, давала +1 к непрочитанным, запускала ход AI с пустой репликой клиента и в «Диалогах» была пустым пузырём перед фото. Теперь шапка альбома — не сообщение (`isAlbumHead`, единственное место, где читается `_data`, узкой схемой с пределами; документированного признака альбома у WAHA нет): шлюз отдаёт ничего, как для неинтересного события, сверка (`channel.reconcile`) её тоже не добавляет, и проверка потерянных сообщений (`LostMessages`, «Каналы» и «Обновить») её событие не считает потерянным. **Прочие виды без медиа и без текста** — геолокация, контакт, опрос, событие и любая будущая форма — сохраняются как `other` (без текста), а не как пустой `text`: админка покажет заглушку (задача 3), AI уже читает `[вложение]`. **Статус сообщения с телефона.** 21 сообщение менеджера с телефона навсегда осталось «отправлено»: квитанция DEVICE пришла и была применена к ничему раньше, чем сообщение попало в базу (сверка или «Обновить» добавили его после окна повторов `MISSING_RETRY_WINDOW_MS`). Документированное поле `ack` у `WAMessage` есть и в `message.any`, и в списке сообщений WAHA, которым пользуется сверка: сообщение с телефона теперь сохраняется сразу со статусом `delivered` или `read`, если `ack` его уже говорит (`receiptOf`; `ack` другой формы не читается и не делает сообщение формой, которую шлюз отвергает), иначе — `sent`, как раньше. Сверка сохраняет `ack` в своём событии. Квитанции после этого применяются как раньше (статус только растёт).
 
 **Files:**
-- Modify: `apps/api/src/channels/whatsapp/waha-events.ts` (весь файл), `apps/api/src/channels/whatsapp/whatsapp-reconcile.ts` (весь файл), `apps/api/src/conversations/conversations-store.ts` (весь файл)
-- Test: `apps/api/test/waha-message-forms.int-spec.ts` (новый)
+- Modify: `apps/api/src/channels/whatsapp/waha-events.ts` (весь файл), `apps/api/src/channels/whatsapp/whatsapp-reconcile.ts` (весь файл), `apps/api/src/conversations/conversations-store.ts` (весь файл), `apps/api/src/channels/whatsapp/lost-messages.ts` (весь файл)
+- Test: `apps/api/test/waha-message-forms.int-spec.ts` (новый), `apps/api/test/whatsapp-losses.int-spec.ts` (весь файл)
 
 **Interfaces:**
 - Produces: `isAlbumHead(message: WahaMessage): boolean` (`waha-events.ts`); `PhoneMessage.status?: 'delivered' | 'read'` (`conversations-store.ts`).
@@ -89,6 +89,8 @@ while read -r hash file; do [ "$(git hash-object "$file")" = "$hash" ] || echo "
 87f2b977f1bb8e9b41f1feebd7abce048e2416d1 apps/api/src/channels/whatsapp/waha-events.ts
 a2ed650a37f8dc5aed829ae17322b5196f94e1fa apps/api/src/conversations/conversations-store.ts
 9d2cdc3b5a57de995bb826a47534d53b1100048b apps/api/src/channels/whatsapp/whatsapp-reconcile.ts
+5bf4afc654002345fec3a1cdff789078fc851f13 apps/api/src/channels/whatsapp/lost-messages.ts
+140e4c7ba1e3bb1e7714c5fe16389c9b4542b3e4 apps/api/test/whatsapp-losses.int-spec.ts
 1e37c7fe14e9cf7d21a158e29eb6a22ffc05f2f4 apps/api/test/migrate.int-spec.ts
 8e4be4f1232a598621181ffae1a8f1faaec7120e apps/admin/src/pages/conversations-page.spec.tsx
 99353717f290d07acf69cbe8775289ae508daa47 apps/admin/src/conversations/message-item.tsx
@@ -431,11 +433,175 @@ describe('the forms of a WhatsApp message without text or file, and the status o
 });
 ```
 
+Замените содержимое `apps/api/test/whatsapp-losses.int-spec.ts` целиком на:
+
+```ts
+import { randomUUID } from 'node:crypto';
+import { WhatsAppLossesSchema } from '@amin/contracts';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { eq, inArray } from 'drizzle-orm';
+import type { PinoLogger } from 'nestjs-pino';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { LostMessages } from '../src/channels/whatsapp/lost-messages.js';
+import { WhatsAppContacts } from '../src/channels/whatsapp/whatsapp-contacts.js';
+import { WhatsAppContactsSync } from '../src/channels/whatsapp/whatsapp-contacts-sync.js';
+import type { Db } from '../src/db/client.js';
+import { DATABASE } from '../src/db/database.module.js';
+import { channelEvents, settings, whatsappContacts, whatsappSession } from '../src/db/schema.js';
+import { SettingsService } from '../src/settings/settings.service.js';
+import { signIn, type SignedInManager } from './support/auth.js';
+import { createTestApp } from './support/create-test-app.js';
+import { FakeWahaServer } from './support/fake-waha-server.js';
+import { wamessage } from './support/waha-events.js';
+
+const API_KEY = 'test-waha-api-key-0123456789abcdef01234';
+/** Numbers of this file: tests of other files never list them. */
+const tail = () => String(Math.floor(Math.random() * 1e8)).padStart(8, '0');
+const numberOf = () => `9963${tail()}`;
+const lidOf = () => `22${tail()}${tail()}`.slice(0, 15);
+
+/** The messages of the listed chats lost within the last day (stage 3, part 4c). */
+describe('the lost messages of the listed chats', () => {
+  const waha = new FakeWahaServer();
+  let app: NestFastifyApplication;
+  let db: Db;
+  let admin: SignedInManager;
+  let manager: SignedInManager;
+  let contacts: WhatsAppContacts;
+  const events: string[] = [];
+  const numbers: string[] = [];
+
+  /** A listed number with one message from the phone, by its LID, that came to nothing. */
+  const lostMessage = async () => {
+    const number = numberOf();
+    const lid = lidOf();
+    numbers.push(number);
+    await db
+      .insert(settings)
+      .values({ key: 'whatsapp.allowedNumbers', value: [number] })
+      .onConflictDoUpdate({ target: settings.key, set: { value: [number] } });
+    await contacts.save({ number, lid, preexisting: false });
+    await contacts.markConnected(new Date(Date.now() - 60 * 60_000));
+    const [row] = await db
+      .insert(channelEvents)
+      .values({
+        channel: 'whatsapp',
+        sourceId: `evt_${randomUUID()}`,
+        event: 'message.any',
+        payload: {
+          timestamp: Date.now(),
+          payload: { ...wamessage({ chat: `${lid}@lid`, fromMe: true }), to: null },
+        },
+        processedAt: new Date(),
+      })
+      .returning({ id: channelEvents.id });
+    events.push(row!.id);
+    return { number, lid };
+  };
+
+  beforeAll(async () => {
+    const base = await waha.start();
+    app = await createTestApp({ env: { WAHA_URL: base, WAHA_API_KEY: API_KEY } });
+    db = app.get<Db>(DATABASE);
+    contacts = new WhatsAppContacts(db);
+    admin = await signIn(app, { role: 'admin' });
+    manager = await signIn(app, { role: 'manager' });
+  });
+
+  afterEach(async () => {
+    if (events.length > 0) await db.delete(channelEvents).where(inArray(channelEvents.id, events));
+    if (numbers.length > 0) {
+      await db.delete(whatsappContacts).where(inArray(whatsappContacts.number, numbers));
+    }
+    await db.delete(whatsappSession).where(eq(whatsappSession.name, 'default'));
+    await db.delete(settings).where(eq(settings.key, 'whatsapp.allowedNumbers'));
+    events.length = 0;
+    numbers.length = 0;
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await waha.stop();
+  });
+
+  it('counts them for the «Каналы» section, to administrators only', async () => {
+    const get = (as: SignedInManager) =>
+      app.inject({
+        method: 'GET',
+        url: '/api/channels/whatsapp/losses',
+        headers: { cookie: as.cookie },
+      });
+    expect(WhatsAppLossesSchema.parse((await get(admin)).json())).toEqual({ lostMessages: 0 });
+
+    await lostMessage();
+
+    expect((await get(admin)).json()).toEqual({ lostMessages: 1 });
+    expect((await get(manager)).statusCode).toBe(403);
+  });
+
+  it('never counts the head of an album: it brings no message by design (stage 4, part 7)', async () => {
+    const { lid } = await lostMessage();
+    const head = {
+      ...wamessage({ chat: `${lid}@lid` }),
+      _data: { Info: { MediaType: 'collection' }, Message: { albumMessage: {} } },
+    };
+    const [row] = await db
+      .insert(channelEvents)
+      .values({
+        channel: 'whatsapp',
+        sourceId: `evt_${randomUUID()}`,
+        event: 'message.any',
+        payload: { timestamp: Date.now(), payload: head },
+        processedAt: new Date(),
+      })
+      .returning({ id: channelEvents.id });
+    events.push(row!.id);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/channels/whatsapp/losses',
+      headers: { cookie: admin.cookie },
+    });
+
+    expect(res.json()).toEqual({ lostMessages: 1 });
+  });
+
+  it('writes one line with their count when whatsapp.contacts runs, and nothing of the chat', async () => {
+    const { number, lid } = await lostMessage();
+    const lines: { fields: Record<string, unknown>; message: string }[] = [];
+    const logger = {
+      info: (fields: Record<string, unknown>, message: string) => lines.push({ fields, message }),
+      warn: (fields: Record<string, unknown>, message: string) => lines.push({ fields, message }),
+    } as unknown as PinoLogger;
+    const current = new SettingsService(
+      { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: [number] }]) },
+      { warn: () => undefined },
+    );
+    const sync = new WhatsAppContactsSync(
+      null,
+      contacts,
+      current,
+      logger,
+      undefined,
+      new LostMessages(db, current, contacts),
+    );
+
+    await sync.run();
+
+    expect(lines.filter((line) => line.message === 'whatsapp messages not stored')).toEqual([
+      { message: 'whatsapp messages not stored', fields: { lost: 1 } },
+    ]);
+    expect(JSON.stringify(lines)).not.toContain(number);
+    expect(JSON.stringify(lines)).not.toContain(lid);
+  });
+});
+```
+
 - [ ] **Step 3: Убедиться, что тесты падают**
 
-Run: `pnpm vitest run apps/api/test/waha-message-forms.int-spec.ts`
+Run: `pnpm vitest run apps/api/test/waha-message-forms.int-spec.ts apps/api/test/whatsapp-losses.int-spec.ts`
 
-Expected: FAIL. Все 10 тестов: шапка альбома — `AssertionError: expected [ { kind: 'inbound', …(1) } ] to deeply equal []` (два теста); геолокация, контакт, опрос, событие и неизвестная форма — `expected { kind: 'inbound', … } to match object { … type: 'other' … }`; `ack` — `AssertionError: expected undefined to be 'delivered'`; хранение — `expected [ 'sent', 'sent' ] to deeply equal [ 'delivered', 'sent' ]`; сверка — `expected [ { …(7) } ] to deeply equal []` (событие шапки добавлено); `Test Files  1 failed (1)`, `Tests  10 failed (10)`.
+Expected: FAIL. Все 10 тестов: шапка альбома — `AssertionError: expected [ { kind: 'inbound', …(1) } ] to deeply equal []` (два теста); геолокация, контакт, опрос, событие и неизвестная форма — `expected { kind: 'inbound', … } to match object { … type: 'other' … }`; `ack` — `AssertionError: expected undefined to be 'delivered'`; хранение — `expected [ 'sent', 'sent' ] to deeply equal [ 'delivered', 'sent' ]`; сверка — `expected [ { …(7) } ] to deeply equal []` (событие шапки добавлено); потерянные сообщения — `expected { lostMessages: 2 } to deeply equal { lostMessages: 1 }` (шапка альбома посчитана потерянной; два других теста файла проходят); `Test Files  2 failed (2)`, `Tests  11 failed | 2 passed (13)`.
 
 - [ ] **Step 4: Написать реализацию**
 
@@ -1600,7 +1766,7 @@ export class WhatsAppReconciler {
       fromMe: message.fromMe,
       body: message.body ?? null,
       hasMedia: message.hasMedia,
-      ack: message.ack ?? null,
+      ack: typeof message.ack === 'number' ? message.ack : null,
       media:
         message.media === undefined || message.media === null
           ? null
@@ -1631,22 +1797,173 @@ export class WhatsAppReconciler {
 }
 ```
 
+Замените содержимое `apps/api/src/channels/whatsapp/lost-messages.ts` целиком на:
+
+```ts
+import { Injectable } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import { withoutCustomerData } from '../../conversations/data-error.js';
+import type { Db } from '../../db/client.js';
+import { InjectDb } from '../../db/database.module.js';
+import { channelEvents, messages } from '../../db/schema.js';
+import { SettingsService } from '../../settings/settings.service.js';
+import { RECONCILE_SOURCE_PREFIX } from './whatsapp-reconcile.js';
+import { WhatsAppContacts } from './whatsapp-contacts.js';
+
+/** The most events one refresh of a conversation reads again (the oldest first). */
+export const LOST_EVENTS_MAX = 200;
+/**
+ * An event not processed yet is left to its own job while it is younger than this: its job runs
+ * within seconds and retries for about a minute. An older one waits for nothing (its job is gone).
+ */
+export const LOST_SETTLE_MS = 15 * 60_000;
+/** The check of lost messages counts the events of this last stretch of time. */
+export const LOST_COUNT_WINDOW_MS = 24 * 60 * 60_000;
+
+/**
+ * The chats of a customer as the stored events name them (the SQL function `waha_event_chat`,
+ * migration 0021): `<number>@c.us` for each listed number, `<lid>@lid` for each LID, once each.
+ */
+export function chatsOf(numbers: readonly string[], lids: readonly string[]): string[] {
+  return [...new Set([...numbers.map((n) => `${n}@c.us`), ...lids.map((l) => `${l}@lid`)])];
+}
+
+/** The chat of a stored message event, as the index `channel_events_message_chat_idx` has it. */
+const chatOfEvent = sql`waha_event_chat(${channelEvents.payload})`;
+/** WhatsApp's id of the message a stored event brings, as `messages.external_id` keeps it. */
+const messageIdOfEvent = sql`waha_event_message_id(${channelEvents.payload})`;
+/** A stored WhatsApp message event of one of `chats` (by the index). */
+const ofChats = (chats: readonly string[]) =>
+  sql`${channelEvents.channel} = 'whatsapp' and ${channelEvents.event} = 'message.any'
+    and ${chatOfEvent} in ${chats}`;
+/**
+ * The event is the head of an album (isAlbumHead, stage 4 part 7): it brings no message by
+ * design, so it is never lost. The same sign isAlbumHead reads, from the stored `_data` of GOWS.
+ */
+const albumHead = sql`(coalesce(${channelEvents.payload} #>> '{payload,hasMedia}', 'false') <> 'true'
+    and coalesce(${channelEvents.payload} #>> '{payload,body}', '') = ''
+    and (coalesce(${channelEvents.payload} #>> '{payload,_data,Info,MediaType}', '') = 'collection'
+      or coalesce(jsonb_typeof(${channelEvents.payload} #> '{payload,_data,Message,albumMessage}'), 'null') <> 'null'))`;
+/** The message the event brings is not stored (by `messages_channel_external_id_key`). */
+const noMessage = sql`${messageIdOfEvent} is not null and not ${albumHead} and not exists (
+    select 1 from ${messages}
+    where ${messages.channel} = 'whatsapp' and ${messages.externalId} = ${messageIdOfEvent}
+  )`;
+
+/**
+ * The stored WhatsApp message events whose message is not in the conversations (stage 3, part
+ * 4c): the webhook or the reconcile stored the event, it was processed, and no message came of it
+ * (a fault of the code, like the own chat of part 7 on 2026-10-12, or a LID not known yet). Found
+ * by the chat (`waha_event_chat`, an index of migration 0021) and the message's id against
+ * `messages` — one statement, no row read twice, never the whole table. Nothing of an event leaves
+ * here but our ids and counts.
+ */
+@Injectable()
+export class LostMessages {
+  constructor(
+    @InjectDb() private readonly db: Db,
+    private readonly settings: SettingsService,
+    private readonly contacts: WhatsAppContacts,
+  ) {}
+
+  /**
+   * Our ids of the events of `chats` whose message is not stored, one per message (the webhook's
+   * event before the reconcile's), the oldest first, LOST_EVENTS_MAX at most. An event not
+   * processed yet is taken once it is older than LOST_SETTLE_MS.
+   */
+  async events(chats: readonly string[], now = new Date()): Promise<string[]> {
+    if (chats.length === 0) return [];
+    const settled = new Date(now.getTime() - LOST_SETTLE_MS);
+    const { rows } = await withoutCustomerData('find the lost messages', () =>
+      this.db.execute<{ id: string }>(sql`
+        select id from (
+          select distinct on (${messageIdOfEvent}) ${channelEvents.id} as id,
+            ${channelEvents.receivedAt} as received_at
+          from ${channelEvents}
+          where ${ofChats(chats)}
+            and (${channelEvents.processedAt} is not null or ${channelEvents.receivedAt} < ${settled})
+            and ${noMessage}
+          order by ${messageIdOfEvent},
+            ${channelEvents.sourceId} like ${`${RECONCILE_SOURCE_PREFIX}%`},
+            ${channelEvents.receivedAt}
+        ) as lost
+        order by received_at, id
+        limit ${LOST_EVENTS_MAX}`),
+    );
+    return rows.map((row) => row.id);
+  }
+
+  /**
+   * Our id of the event that brought the message `externalId` of `chats` — the webhook's before
+   * the reconcile's (its payload is the whole message) — or undefined when none is stored.
+   */
+  async eventOf(chats: readonly string[], externalId: string): Promise<string | undefined> {
+    if (chats.length === 0) return undefined;
+    const { rows } = await withoutCustomerData('find the event of a message', () =>
+      this.db.execute<{ id: string }>(sql`
+        select ${channelEvents.id} as id from ${channelEvents}
+        where ${ofChats(chats)} and ${messageIdOfEvent} = ${externalId}
+        order by ${channelEvents.sourceId} like ${`${RECONCILE_SOURCE_PREFIX}%`},
+          ${channelEvents.receivedAt}
+        limit 1`),
+    );
+    return rows[0]?.id;
+  }
+
+  /**
+   * How many messages of `chats` written since `connectedAt` were lost within the last
+   * LOST_COUNT_WINDOW_MS: their event was processed and the message is not stored. Only `message.any`
+   * counts — receipts, edits, deletions and reactions never bring a message — and only a message
+   * written after the connection (history is never added, by design).
+   */
+  async count(chats: readonly string[], connectedAt: Date, now = new Date()): Promise<number> {
+    if (chats.length === 0) return 0;
+    const since = new Date(now.getTime() - LOST_COUNT_WINDOW_MS);
+    const seconds = Math.floor(connectedAt.getTime() / 1000);
+    const { rows } = await withoutCustomerData('count the lost messages', () =>
+      this.db.execute<{ count: number }>(sql`
+        select count(distinct ${messageIdOfEvent})::int as count from ${channelEvents}
+        where ${ofChats(chats)}
+          and ${channelEvents.receivedAt} > ${since}
+          and ${channelEvents.processedAt} is not null
+          and ${channelEvents.payload} -> 'payload' -> 'timestamp' >= to_jsonb(${seconds}::bigint)
+          and ${noMessage}`),
+    );
+    return rows[0]?.count ?? 0;
+  }
+
+  /**
+   * The count of lost messages of every number on the allow-list as stored now (by the number and
+   * by the LID WAHA gave it); 0 before the first connection or for an empty list.
+   */
+  async countListed(now = new Date()): Promise<number> {
+    const numbers = await this.settings.current('whatsapp.allowedNumbers');
+    const connectedAt = await this.contacts.connectedAt();
+    if (numbers.length === 0 || connectedAt === undefined) return 0;
+    const lids = (await this.contacts.all())
+      .filter((row) => numbers.includes(row.number) && row.lid !== null)
+      .map((row) => row.lid!);
+    return this.count(chatsOf(numbers, lids), connectedAt, now);
+  }
+}
+```
+
 - [ ] **Step 5: Убедиться, что тесты проходят**
 
-Run: `pnpm vitest run apps/api/test/waha-message-forms.int-spec.ts`
+Run: `pnpm vitest run apps/api/test/waha-message-forms.int-spec.ts apps/api/test/whatsapp-losses.int-spec.ts`
 
-Expected: PASS. `Test Files  1 passed (1)` и `Tests  10 passed (10)`.
+Expected: PASS. `Test Files  2 passed (2)` и `Tests  13 passed (13)`.
 
 - [ ] **Step 6: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  253 passed (253)` и `Tests  2775 passed (2775)`. Полный прогон на медленной машине: одно ложное падение — `samo-prices.spec.ts › a large answer` (время чтения большого ответа под нагрузкой всего набора); отдельно файл проходит. В прогоне плана: `1 failed | 2774 passed (2775)`, затем `pnpm build` — код 0.
+Expected: код выхода 0; `Test Files  253 passed (253)` и `Tests  2776 passed (2776)`. Полный прогон на медленной машине: одно ложное падение — `samo-prices.spec.ts › a large answer` (время чтения большого ответа под нагрузкой всего набора); отдельно файл проходит. В прогоне плана: `1 failed | 2775 passed (2776)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 7: Коммит**
 
 ```bash
-git add apps/api/src/channels/whatsapp/waha-events.ts apps/api/src/channels/whatsapp/whatsapp-reconcile.ts apps/api/src/conversations/conversations-store.ts apps/api/test/waha-message-forms.int-spec.ts
+git add apps/api/src/channels/whatsapp/waha-events.ts apps/api/src/channels/whatsapp/whatsapp-reconcile.ts apps/api/src/conversations/conversations-store.ts apps/api/src/channels/whatsapp/lost-messages.ts apps/api/test/waha-message-forms.int-spec.ts apps/api/test/whatsapp-losses.int-spec.ts
 git commit -m "fix(whatsapp): the head of an album is no message, a message without text or file is other, a message from the phone starts with the status WhatsApp gave it" \
   -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -1660,9 +1977,9 @@ Expected: пустой вывод.
 
 Решение автора по разовой правке (координатор оставил на усмотрение): **миграция данных `0028_message_repair`**, рукописная (`drizzle-kit generate --custom`), а не скрипт на сервере. Почему: правка нужна одна и та же на каждой базе, где жил старый код (сервер — 5 пустых строк и 21 «застрявшее» сообщение), выполняется выкладкой в той же транзакции миграций, записана в журнале миграций и проверяется тестом; на новой базе и при повторном запуске она ничего не находит. Схема не меняется (`drizzle-kit` пишет пустой файл и копию снимка). Что делает — только то, что подтверждают сохранённые события самих сообщений (`channel_events` хранятся 30 дней; события сервера — 2026-10-12…14):
 
-1. **Шапка альбома** (1 строка на сервере): удаляется сообщение без текста и без файлов, если его событие `message.any` — шапка альбома (`_data.Info.MediaType = collection` или объект `_data.Message.albumMessage`). Сообщение без содержания: на него не ссылается ничего, кроме `reply_to_id`, `ai_runs.trigger_message_id`/`reply_message_id` (`ON DELETE SET NULL`) и файлов (их нет). Удаление, а не `other`: иначе перед фото осталась бы заглушка вместо пустого пузыря — то, на что жаловался владелец.
+1. **Шапка альбома** (1 строка на сервере): удаляется сообщение без текста и без файлов, если его событие `message.any` — шапка альбома (`_data.Info.MediaType = collection` или объект `_data.Message.albumMessage`). Сообщение без содержания: на него ссылаются только `reply_to_id`, `ai_runs.trigger_message_id`/`reply_message_id` (`ON DELETE SET NULL`) и файлы (их нет). На сервере одно исходящее менеджера цитирует шапку — цитата пропадёт (она была на пустой пузырь); ходов AI с этой шапкой — 0. Удаление, а не `other`: иначе перед фото осталась бы заглушка вместо пустого пузыря — то, на что жаловался владелец. Счётчик непрочитанных диалога не пересчитывается: лишняя единица, если была, сбросится при открытии диалога.
 2. **Остальные пустые тексты** (4 строки: геолокация, контакт, опрос, событие): `type = 'other'` — сообщение без текста и без файлов, кроме записок системы (их пишет не канал). Админка покажет заглушку (задача 3).
-3. **Сообщения, оставшиеся «отправлено»** (21 строка менеджера с телефона): исходящее `sent` получает `delivered`, а если была квитанция прочтения — `read`, если на его id есть сохранённая квитанция нашего сообщения (`message.ack`, `fromMe = true`, `ack` 2…4). Id квитанции приводится к форме `messages.external_id` так же, как `canonicalMessageId` (`true_<чат>_<id>` → `<id>`). Статус только растёт: трогаются только строки `sent`.
+3. **Сообщения, оставшиеся «отправлено»** (21 строка менеджера с телефона): исходящее `sent` получает `delivered`, а если была квитанция прочтения — `read`, если на его id есть сохранённая квитанция нашего сообщения (`message.ack`, `fromMe = true`, `ack` 2…4). Id квитанции приводится к форме `messages.external_id` функцией `waha_event_message_id` (миграция 0021: та же форма, что `canonicalMessageId`). Статус только растёт: трогаются только строки `sent`.
 
 **Откат образа:** не нужен — миграция только чинит данные, старый код читает `other` и `delivered`/`read` как раньше.
 
@@ -2160,9 +2477,10 @@ Expected: код выхода 0; `Prepared empty file for your custom SQL migrat
 --
 -- 1. The head of an album (several photos sent at once) was an empty message before the photos:
 --    removed. Its event `message.any` names an album in `_data` of GOWS (`Info.MediaType` or
---    `Message.albumMessage`); its id in the canonical form of `messages.external_id`.
+--    `Message.albumMessage`); its id in the canonical form of `messages.external_id`
+--    (`waha_event_message_id`, migration 0021).
 WITH heads AS (
-  SELECT regexp_replace(payload #>> '{payload,id}', '^(true|false)_[^_]+_', '') AS external_id
+  SELECT waha_event_message_id(payload) AS external_id
   FROM channel_events
   WHERE channel = 'whatsapp' AND event = 'message.any'
     AND (payload #>> '{payload,_data,Info,MediaType}' = 'collection'
@@ -2184,7 +2502,7 @@ WHERE m.type = 'text' AND m.text IS NULL AND m.author IN ('customer', 'manager')
 --    furthest receipt of our own message stored for its id (2 DEVICE — delivered, 3 READ and
 --    4 PLAYED — read). Statuses only move forward: only `sent` changes.
 WITH receipts AS (
-  SELECT regexp_replace(payload #>> '{payload,id}', '^(true|false)_[^_]+_', '') AS external_id,
+  SELECT waha_event_message_id(payload) AS external_id,
     max((payload #>> '{payload,ack}')::int) AS ack
   FROM channel_events
   WHERE channel = 'whatsapp' AND event = 'message.ack'
@@ -2209,7 +2527,7 @@ Expected: PASS. `Test Files  2 passed (2)` и `Tests  9 passed (9)`; `db:check` 
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  254 passed (254)` и `Tests  2776 passed (2776)`. Полный прогон на медленной машине: одно ложное падение — `samo-prices.spec.ts › a large answer` (время чтения большого ответа под нагрузкой всего набора); отдельно файл проходит. В прогоне плана: `1 failed | 2775 passed (2776)`, затем `pnpm build` — код 0.
+Expected: код выхода 0; `Test Files  254 passed (254)` и `Tests  2777 passed (2777)`. Полный прогон на медленной машине: одно ложное падение — `samo-prices.spec.ts › a large answer` (время чтения большого ответа под нагрузкой всего набора); отдельно файл проходит. В прогоне плана: `1 failed | 2776 passed (2777)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 7: Коммит**
 
@@ -4185,7 +4503,7 @@ Expected: PASS. `Test Files  2 passed (2)` и `Tests  14 passed (14)`.
 
 Run: `pnpm check && bash scripts/e2e-smoke.sh`
 
-Expected: код выхода 0; `Test Files  255 passed (255)` и `Tests  2779 passed (2779)`; `e2e-smoke.sh`: `e2e exit: 0 4 passed`, `web exit: 0`, `error lines: 0`.
+Expected: код выхода 0; `Test Files  255 passed (255)` и `Tests  2780 passed (2780)`; `e2e-smoke.sh`: `e2e exit: 0 4 passed`, `web exit: 0`, `error lines: 0`.
 
 - [ ] **Step 6: Коммит**
 
@@ -5599,7 +5917,7 @@ Expected: PASS. `Test Files  1 passed (1)` и `Tests  59 passed (59)`; в выв
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  255 passed (255)` и `Tests  2782 passed (2782)`. Полный прогон на медленной машине: одно ложное падение — `samo-prices.spec.ts › a large answer` (время чтения большого ответа под нагрузкой всего набора); отдельно файл проходит. В прогоне плана: `1 failed | 2781 passed (2782)`, затем `pnpm build` — код 0.
+Expected: код выхода 0; `Test Files  255 passed (255)` и `Tests  2783 passed (2783)`. Полный прогон на медленной машине: одно ложное падение — `samo-prices.spec.ts › a large answer` (время чтения большого ответа под нагрузкой всего набора); отдельно файл проходит. В прогоне плана: `1 failed | 2782 passed (2783)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -6378,7 +6696,7 @@ Expected: PASS. `Test Files  1 passed (1)` и `Tests  4 passed (4)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  256 passed (256)` и `Tests  2786 passed (2786)`. Полный прогон на медленной машине: одно ложное падение — `samo-prices.spec.ts › a large answer` (время чтения большого ответа под нагрузкой всего набора); отдельно файл проходит. В прогоне плана: `1 failed | 2785 passed (2786)`, затем `pnpm build` — код 0.
+Expected: код выхода 0; `Test Files  256 passed (256)` и `Tests  2787 passed (2787)`. Полный прогон на медленной машине: одно ложное падение — `samo-prices.spec.ts › a large answer` (время чтения большого ответа под нагрузкой всего набора); отдельно файл проходит. В прогоне плана: `1 failed | 2786 passed (2787)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -6511,6 +6829,10 @@ describe('the rates a budget missed', () => {
     expect(
       missingBudgetRates(EUR(1_000), [{ currency: 'KGS', rated: true }], { USD: 87.45 }),
     ).toEqual(['EUR']);
+    expect(missingBudgetRates(EUR(1_000), [{ currency: 'USD', rated: false }], {})).toEqual([
+      'EUR',
+      'USD',
+    ]);
   });
 
   it('names nothing when the budget applied to all', () => {
@@ -7410,7 +7732,7 @@ export function missingBudgetRates(
     const code = currencyCode(currency);
     if (code === budget.currency) continue;
     if (!rated) missing.add(code);
-    else if (kgsRateOf(budget.currency, rates) === undefined) missing.add(budget.currency);
+    if (kgsRateOf(budget.currency, rates) === undefined) missing.add(budget.currency);
   }
   return [...missing].sort();
 }
@@ -8666,7 +8988,7 @@ Expected: PASS. `Test Files  3 passed (3)` и `Tests  15 passed (15)`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  258 passed (258)` и `Tests  2800 passed (2800)`. Полный прогон на медленной машине: одно ложное падение — `samo-prices.spec.ts › a large answer` (время чтения большого ответа под нагрузкой всего набора); отдельно файл проходит. В прогоне плана: `1 failed | 2799 passed (2800)`, затем `pnpm build` — код 0.
+Expected: код выхода 0; `Test Files  258 passed (258)` и `Tests  2801 passed (2801)`. Полный прогон на медленной машине: одно ложное падение — `samo-prices.spec.ts › a large answer` (время чтения большого ответа под нагрузкой всего набора); отдельно файл проходит. В прогоне плана: `1 failed | 2800 passed (2801)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -8692,7 +9014,7 @@ Expected: пустой вывод.
 
 **Interfaces:**
 - Consumes: `GET /api/offers/:id`, `GET /api/conversations/:id/offers` (задача 5), `GET /api/search/budget-currencies`, `SearchResults.budgetMissingRates` (задача 6).
-- Produces: `OfferCard`, `OfferDetailsView`, `OfferDetailsModal` (`offer-details.tsx`); `ShownOffersButton` (`shown-offers.tsx`); `getOfferDetails`, `getBudgetCurrencies` (`api/search.ts`); `useOfferDetails`, `useBudgetCurrencies` (`use-search.ts`); `getShownOffers` (`api/conversations.ts`); `useShownOffers` (`use-conversations.ts`); тексты `search.card.*`, `search.results.more`, `search.results.budgetMissing*`, `search.form.budgetCurrencyHint`, `leads.card.details`, `conversations.shown.*` (`ru.ts`).
+- Produces: `OfferCard`, `OfferDetailsView`, `OfferDetailsModal` (`offer-details.tsx`); `ShownOffersButton` (`shown-offers.tsx`); `getOfferDetails`, `getBudgetCurrencies` (`api/search.ts`); `useOfferDetails`, `useBudgetCurrencies` (`use-search.ts`); `getShownOffers` (`api/conversations.ts`); `useShownOffers` (`use-conversations.ts`); тексты `search.card.*`, `search.results.more`, `search.results.budgetMissing*`, `search.form.budgetCurrencyHint`, `conversations.shown.*` (`ru.ts`).
 
 - [ ] **Step 1: Написать падающие тесты**
 
@@ -12499,7 +12821,7 @@ Expected: PASS. `Test Files  3 passed (3)` и `Tests  24 passed (24)`.
 
 Run: `pnpm check && bash scripts/e2e-smoke.sh`
 
-Expected: код выхода 0; `Test Files  260 passed (260)` и `Tests  2811 passed (2811)`; `e2e-smoke.sh`: `e2e exit: 0 4 passed`, `web exit: 0`, `error lines: 0`. В прогоне плана — ложные падения медленной машины: `samo-prices.spec.ts › a large answer` и `search-page.spec.tsx › shows a loader … while another page is read` (тайм-аут 5 с), `2 failed | 2809 passed (2811)`; отдельно оба файла — `Tests  78 passed (78)`, затем `pnpm build` — код 0.
+Expected: код выхода 0; `Test Files  260 passed (260)` и `Tests  2812 passed (2812)`; `e2e-smoke.sh`: `e2e exit: 0 4 passed`, `web exit: 0`, `error lines: 0`. В прогоне плана — ложные падения медленной машины: `samo-prices.spec.ts › a large answer` и `search-page.spec.tsx › shows a loader … while another page is read` (тайм-аут 5 с), `2 failed | 2810 passed (2812)`; отдельно оба файла — `Tests  78 passed (78)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -12551,7 +12873,7 @@ const writes = [
     ],
     [
       '\n\n## AI\n',
-      '\n- **Формы сообщений WhatsApp и галочки** (этап 4, часть 7). Шапка альбома (несколько фото сразу: `hasMedia = false`, пустой текст, в `_data` GOWS — `Info.MediaType = collection` или `Message.albumMessage`) — не сообщение: не сохраняется, не прибавляет непрочитанных, не запускает ход AI; сверка её не добавляет. Это единственное чтение `_data` — узкой схемой, которая никогда не отвергает событие. Сообщение без текста и без файла (геолокация, контакт, опрос, событие, неизвестная форма) — `other`, в «Диалогах» — «Сообщение этого вида … пока не показывается — откройте его в телефоне», AI видит `[вложение]`. Сообщение с телефона сохраняется сразу со статусом `delivered`/`read`, если документированное поле `ack` его уже говорит (сверка тоже сохраняет `ack`): квитанция, пришедшая раньше сообщения, иначе пропадала. Миграция данных `0028_message_repair` один раз удалила сохранённые шапки альбомов, сделала `other` остальные пустые тексты и дала сообщениям с телефона, оставшимся `sent`, их сохранённые квитанции. У исходящих в «Диалогах» — галочки: 🕓 в очереди, ✓ отправлено, ✓✓ доставлено, синие ✓✓ прочитано, ⚠ с причиной — не отправлено; слово статуса — в подсказке и `aria-label`. Синие галочки приходят, только если «Отчёты о прочтении» включены и у клиента, и на номере турфирмы.\n\n## AI\n',
+      '\n- **Формы сообщений WhatsApp и галочки** (этап 4, часть 7). Шапка альбома (несколько фото сразу: `hasMedia = false`, пустой текст, в `_data` GOWS — `Info.MediaType = collection` или `Message.albumMessage`) — не сообщение: не сохраняется, не прибавляет непрочитанных, не запускает ход AI; сверка её не добавляет, потерянной она не считается. Это единственное чтение `_data` — узкой схемой, которая никогда не отвергает событие. Сообщение без текста и без файла (геолокация, контакт, опрос, событие, неизвестная форма) — `other`, в «Диалогах» — «Сообщение этого вида … пока не показывается — откройте его в телефоне», AI видит `[вложение]`. Сообщение с телефона сохраняется сразу со статусом `delivered`/`read`, если документированное поле `ack` его уже говорит (сверка тоже сохраняет `ack`): квитанция, пришедшая раньше сообщения, иначе пропадала. Миграция данных `0028_message_repair` один раз удалила сохранённые шапки альбомов, сделала `other` остальные пустые тексты и дала сообщениям с телефона, оставшимся `sent`, их сохранённые квитанции. У исходящих в «Диалогах» — галочки: 🕓 в очереди, ✓ отправлено, ✓✓ доставлено, синие ✓✓ прочитано, ⚠ с причиной — не отправлено; слово статуса — в подсказке и `aria-label`. Синие галочки приходят, только если «Отчёты о прочтении» включены и у клиента, и на номере турфирмы.\n\n## AI\n',
     ],
   ]),
   edit('docs/superpowers/plans/2026-10-13-stage-4/README.md', [
@@ -12570,7 +12892,7 @@ const writes = [
 
 Замечания владельца после живой проверки (2026-10-14; диагностика — в задании координатора). Сделаны 1, 2, 5, 6; 3 и 4 (инструкции и база знаний AI) — этап 5, ждут ответа владельца.
 
-**Сделано кодом:** шапка альбома не сохраняется, прочие формы без текста и файла — \`other\` (задача 1); статус сообщения с телефона из \`ack\` (задача 1); разовая правка сохранённого — миграция данных \`0028_message_repair\` (задача 2: 1 шапка альбома удалена, 4 пустых текста — \`other\`, 21 сообщение \`sent\` получает квитанцию); галочки и заглушка (задача 3); доп. поля SAMO (задача 4); карточка тура и предложения диалога (задачи 5, 7); бюджет без курса — признак, предупреждение, список валют, проверка конвертации на настоящих числах — ошибки в ней нет (задачи 6, 7).
+**Сделано кодом:** шапка альбома не сохраняется, прочие формы без текста и файла — \`other\` (задача 1); статус сообщения с телефона из \`ack\` (задача 1); разовая правка сохранённого — миграция данных \`0028_message_repair\` (задача 2: 1 шапка альбома удалена (у одного ответа менеджера пропала цитата на неё), 4 пустых текста — \`other\`, 21 сообщение \`sent\` получает квитанцию); галочки и заглушка (задача 3); доп. поля SAMO (задача 4); карточка тура и предложения диалога (задачи 5, 7); бюджет без курса — признак, предупреждение, список валют, проверка конвертации на настоящих числах — ошибки в ней нет (задачи 6, 7).
 
 **Оставлено, с причиной:**
 
@@ -12582,6 +12904,8 @@ const writes = [
 - Номера \`T…\` в трассировке хода не открывают карточку: что за ними — список «Предложения клиенту» диалога.
 - \`budgetMissingRates\` берёт курс валюты бюджета на момент чтения, а цена в сомах результата из кеша — курс на момент поиска: после ввода курса не дольше \`search.cacheMinutes\` (5 мин) старый результат может говорить по-старому.
 - Ссылка поставщика не \`https://\` не сохраняется; формы \`externalCancelDate\`/\`externalCancelPenalty\` в образцах Kompas пустые — проверить на живых предложениях (счётным запросом по ключам \`offers.raw\`).
+- Живая проверка: что \`GET /chats/{id}/messages\` WAHA (GOWS) отдаёт \`_data\` у шапки альбома. Если нет — сверка добавит шапку как \`other\` с заглушкой (и ходом AI). Счётным запросом после первого альбома: событий \`reconcile:\` с пустым \`body\`, \`hasMedia=false\` и без \`_data\`.
+- Живая проверка, что \`message.any\` с телефона действительно несёт \`ack\` ≥ 2 (иначе статус по-прежнему придёт только квитанцией).
 
 **Вопросы владельцу:** (1) включены ли «Настройки → Конфиденциальность → Отчёты о прочтении» на номере турфирмы и на телефоне тестового клиента — без них синих галочек не будет (на сервере не пришло ни одной квитанции прочтения наших сообщений); (2) задать ли курсы USD, EUR, KZT, RUB в «Настройки → Бизнес» (сейчас не задан ни один — бюджет в сомах не применяется, теперь об этом предупреждение); нужен ли автокурс НБКР; (3) что ещё нужно в «полной информации» тура: рейсы и время, трансфер, страховка, фото и описание отеля — в ответе цен SAMO этого нет; (4) показывать ли AI новые поля карточки клиенту.
 
@@ -12603,7 +12927,7 @@ Expected: `docs updated`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  260 passed (260)` и `Tests  2811 passed (2811)` (документы тестов не меняют). В прогоне плана — то же ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2810 passed (2811)`); отдельно — проходит, затем `pnpm build` — код 0.
+Expected: код выхода 0; `Test Files  260 passed (260)` и `Tests  2812 passed (2812)` (документы тестов не меняют). В прогоне плана — то же ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2811 passed (2812)`); отдельно — проходит, затем `pnpm build` — код 0.
 
 - [ ] **Step 3: Коммит**
 

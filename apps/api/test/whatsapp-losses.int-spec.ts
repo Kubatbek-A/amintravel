@@ -101,6 +101,33 @@ describe('the lost messages of the listed chats', () => {
     expect((await get(manager)).statusCode).toBe(403);
   });
 
+  it('never counts the head of an album: it brings no message by design (stage 4, part 7)', async () => {
+    const { lid } = await lostMessage();
+    const head = {
+      ...wamessage({ chat: `${lid}@lid` }),
+      _data: { Info: { MediaType: 'collection' }, Message: { albumMessage: {} } },
+    };
+    const [row] = await db
+      .insert(channelEvents)
+      .values({
+        channel: 'whatsapp',
+        sourceId: `evt_${randomUUID()}`,
+        event: 'message.any',
+        payload: { timestamp: Date.now(), payload: head },
+        processedAt: new Date(),
+      })
+      .returning({ id: channelEvents.id });
+    events.push(row!.id);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/channels/whatsapp/losses',
+      headers: { cookie: admin.cookie },
+    });
+
+    expect(res.json()).toEqual({ lostMessages: 1 });
+  });
+
   it('writes one line with their count when whatsapp.contacts runs, and nothing of the chat', async () => {
     const { number, lid } = await lostMessage();
     const lines: { fields: Record<string, unknown>; message: string }[] = [];

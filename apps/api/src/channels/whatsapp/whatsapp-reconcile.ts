@@ -282,7 +282,7 @@ export class WhatsAppReconciler {
       fromMe: message.fromMe,
       body: message.body ?? null,
       hasMedia: message.hasMedia,
-      ack: message.ack ?? null,
+      ack: typeof message.ack === 'number' ? message.ack : null,
       media:
         message.media === undefined || message.media === null
           ? null

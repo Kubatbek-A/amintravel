@@ -100,6 +100,10 @@ describe('the rates a budget missed', () => {
     expect(
       missingBudgetRates(EUR(1_000), [{ currency: 'KGS', rated: true }], { USD: 87.45 }),
     ).toEqual(['EUR']);
+    expect(missingBudgetRates(EUR(1_000), [{ currency: 'USD', rated: false }], {})).toEqual([
+      'EUR',
+      'USD',
+    ]);
   });
 
   it('names nothing when the budget applied to all', () => {

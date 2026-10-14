@@ -142,7 +142,7 @@ export function missingBudgetRates(
     const code = currencyCode(currency);
     if (code === budget.currency) continue;
     if (!rated) missing.add(code);
-    else if (kgsRateOf(budget.currency, rates) === undefined) missing.add(budget.currency);
+    if (kgsRateOf(budget.currency, rates) === undefined) missing.add(budget.currency);
   }
   return [...missing].sort();
 }

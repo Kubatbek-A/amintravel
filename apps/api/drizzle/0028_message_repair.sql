@@ -5,9 +5,10 @@
 --
 -- 1. The head of an album (several photos sent at once) was an empty message before the photos:
 --    removed. Its event `message.any` names an album in `_data` of GOWS (`Info.MediaType` or
---    `Message.albumMessage`); its id in the canonical form of `messages.external_id`.
+--    `Message.albumMessage`); its id in the canonical form of `messages.external_id`
+--    (`waha_event_message_id`, migration 0021).
 WITH heads AS (
-  SELECT regexp_replace(payload #>> '{payload,id}', '^(true|false)_[^_]+_', '') AS external_id
+  SELECT waha_event_message_id(payload) AS external_id
   FROM channel_events
   WHERE channel = 'whatsapp' AND event = 'message.any'
     AND (payload #>> '{payload,_data,Info,MediaType}' = 'collection'
@@ -29,7 +30,7 @@ WHERE m.type = 'text' AND m.text IS NULL AND m.author IN ('customer', 'manager')
 --    furthest receipt of our own message stored for its id (2 DEVICE — delivered, 3 READ and
 --    4 PLAYED — read). Statuses only move forward: only `sent` changes.
 WITH receipts AS (
-  SELECT regexp_replace(payload #>> '{payload,id}', '^(true|false)_[^_]+_', '') AS external_id,
+  SELECT waha_event_message_id(payload) AS external_id,
     max((payload #>> '{payload,ack}')::int) AS ack
   FROM channel_events
   WHERE channel = 'whatsapp' AND event = 'message.ack'
