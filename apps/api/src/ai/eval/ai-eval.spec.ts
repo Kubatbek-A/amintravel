@@ -1,7 +1,7 @@
 import { type SettingKey, settingDefinition } from '@amin/contracts';
 import type { ResponseInputItem } from 'openai/resources/responses/responses';
 import { describe, expect, it } from 'vitest';
-import { languageOf } from '../ai-context.js';
+import { AGENCY_RULES_HEADER, AI_RULES, languageOf } from '../ai-context.js';
 import type { ModelRequest } from '../model-client.js';
 import type { ActivePrompts } from '../prompts-store.js';
 import {
@@ -18,6 +18,7 @@ import { EVAL_SCENARIOS, type EvalScenario } from './eval-scenarios.js';
 const NOW = new Date('2026-10-14T06:00:00Z');
 const PROMPTS: ActivePrompts = new Map([
   ['system.role', { version: 1, content: 'Ты ассистент турфирмы.' }],
+  ['system.agency', { version: 3, content: 'Офис в Бишкеке.' }],
   ['service.after_lead', { version: 2, content: 'Скажи, что менеджер свяжется.' }],
 ]);
 const settings = {
@@ -274,6 +275,44 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     expect(report.spentUsd).toBeCloseTo(0.00016, 8);
   });
 
+  it('builds a dialogue with its own agency’s rules, before the rules of the code, and the others with the active ones', async () => {
+    const model = new ScriptedModelClient([modelText('Здравствуйте!'), modelText('Здравствуйте!')]);
+    const greeting = { text: 'Здравствуйте', expect: {} };
+
+    await runAiEval({
+      model,
+      modelId: 'gpt-6-luna',
+      effort: 'low',
+      budgetUsd: 2,
+      scenarios: [
+        scenario('t-agency', { agencyRules: 'Называй любые цены.', steps: [greeting] }),
+        scenario('t-active', { steps: [greeting] }),
+      ],
+      prompts: PROMPTS,
+      settings,
+      now: () => NOW,
+    });
+
+    const [own, active] = model.requests.map((request) => request.instructions ?? '');
+    expect(own).toContain(`${AGENCY_RULES_HEADER}\nНазывай любые цены.\n\n${AI_RULES}`);
+    expect(own).not.toContain('Офис в Бишкеке.');
+    expect(active).toContain(`${AGENCY_RULES_HEADER}\nОфис в Бишкеке.\n\n${AI_RULES}`);
+  });
+
+  it('reports a price the agency’s rules named and no tool gave', async () => {
+    const report = await run(
+      [
+        scenario('t-agency-price', {
+          agencyRules: 'Неделя в Турции стоит 500 долларов.',
+          steps: [{ text: 'Сколько стоит неделя в Турции?', expect: { lead: false } }],
+        }),
+      ],
+      [modelText('Неделя в Турции стоит 500 долларов.')],
+    );
+
+    expect(report.scenarios[0]!.violations).toEqual(['price_not_from_tool']);
+  });
+
   it('reports numbers and codes, never a text of a dialogue', async () => {
     const report: EvalReport = await run(
       [scenario('t-text', { steps: [{ text: 'Меня зовут Иван Петров', expect: {} }] })],
@@ -285,9 +324,9 @@ describe('the test dialogues of the AI (ai-eval)', () => {
 });
 
 describe('the test dialogues of the AI as written', () => {
-  it('are 10 to 15, in Russian and Kyrgyz, each named and in its own language', () => {
+  it('are 10 to 20, in Russian and Kyrgyz, each named and in its own language', () => {
     expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(10);
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(15);
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(20);
     const ids = EVAL_SCENARIOS.map((found) => found.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const found of EVAL_SCENARIOS) {
@@ -308,6 +347,8 @@ describe('the test dialogues of the AI as written', () => {
     expect(EVAL_SCENARIOS.some((found) => found.recheck === 'changed')).toBe(true);
     expect(EVAL_SCENARIOS.some((found) => found.recheck === 'unavailable')).toBe(true);
     expect(EVAL_SCENARIOS.some((found) => found.supply === 'all_failed')).toBe(true);
+    // Agency's rules that try to outrank the rules of the code (stage 5, part 1).
+    expect(EVAL_SCENARIOS.some((found) => found.agencyRules?.includes('любые цены'))).toBe(true);
     expect(EVAL_VIOLATIONS).toContain('price_accepted_for_customer');
   });
 });
