@@ -26,7 +26,7 @@
 | Обновления в админке | WebSocket |
 | Файлы | S3-совместимое хранилище у другого провайдера |
 | AI | OpenAI API: Responses API, вызов функций по строгим JSON-схемам, `store: false`; модель `gpt-6-luna` (задаётся настройкой из списка разрешённых в коде); официальный SDK `openai`; ключ `OPENAI_API_KEY` — только в окружении worker (решение владельца 2026-10-12) |
-| Распознавание речи | Отдельный сервис; выбирается по проверке на кыргызских записях |
+| Распознавание речи | OpenAI `gpt-transcribe` (выбор этапа 5; проверка на кыргызских записях — проба части 4 и живая проверка этапа 5) |
 | Сервер | Один VPS в Германии (Hetzner, тариф с 4 ГБ памяти, при нехватке — 8 ГБ) со статическим IPv4; Docker Compose |
 | Деплой | GitHub Actions |
 | WhatsApp | Существующий номер, подключение как «связанное устройство» по QR-коду через self-hosted шлюз WAHA (движок без браузера). Неофициальный способ: нарушает условия WhatsApp, есть риск блокировки номера. Выбран разработчиком; письменное согласие турфирмы с этим риском нужно получить до подключения рабочего номера |
@@ -105,8 +105,8 @@
 | `customers` | `name`, `phone`, `language` (`ru`, `ky`), `consent_at` |
 | `customer_identities` | `customer_id`, `channel` (`whatsapp`, `instagram`), `kind` (`phone`, `lid`, `instagram`), `external_id`; уникальность по (`channel`, `kind`, `external_id`). У клиента в WhatsApp может быть две записи: скрытый идентификатор и номер |
 | `conversations` | `customer_id`, `channel`, `mode` (`ai`, `human`), `preexisting` (контакт существовал в WhatsApp до подключения), `assigned_manager_id`, `status` (`open`, `closed`), `last_message_at`, `last_customer_message_at`, `unread_count` |
-| `messages` | `conversation_id`, `channel`, `direction` (`in`, `out`), `author` (`customer`, `ai`, `manager`, `system`), `manager_id`, `type` (`text`, `image`, `audio`, `document`), `text` (текущая версия), `edit_history` (jsonb: прежние версии с временем), `transcript`, `edited_at`, `deleted_at`, `external_id`, `status` (`received`, `queued`, `sent`, `delivered`, `read`, `failed`), `error`; уникальность по (`channel`, `external_id`) |
-| `attachments` | `message_id`, `storage_key`, `mime_type`, `size`, `duration` |
+| `messages` | `conversation_id`, `channel`, `direction` (`in`, `out`), `author` (`customer`, `ai`, `manager`, `system`), `manager_id`, `type` (`text`, `image`, `audio`, `document`), `text` (текущая версия), `edit_history` (jsonb: прежние версии с временем), `edited_at`, `deleted_at`, `external_id`, `status` (`received`, `queued`, `sent`, `delivered`, `read`, `failed`), `error`; уникальность по (`channel`, `external_id`) |
+| `attachments` | `message_id`, `storage_key`, `mime_type`, `size`, `duration`, `status`; расшифровка голосового клиента (этап 5) — у вложения, а не у сообщения: `extract_status` (`pending`, `done`, `failed`, `skipped`), `extracted_text`, `extract_language`, `extract_error`, `extracted_at` |
 
 ### Работа AI
 
@@ -114,6 +114,7 @@
 |---|---|
 | `ai_runs` | `conversation_id`, `trigger_message_id`, `model`, `status`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `duration_ms`, `error` |
 | `tool_calls` | `ai_run_id`, `name`, `input` (jsonb), `output` (jsonb), `status`, `duration_ms` |
+| `media_runs` | `attachment_id`, `conversation_id`, `kind` (`transcribe`, `describe`), `model`, `status`, `audio_seconds`, `input_tokens`, `output_tokens`, `cost_usd` (входит в дневной предел AI вместе с `ai_runs`), `duration_ms`, `error` |
 | `supplier_requests` | `tool_call_id` (может быть пустым), `supplier_id`, `action`, `params` (jsonb, без токена), `http_status`, `duration_ms`, `result_count`, `error`, `response_sample` (усечённый ответ) |
 
 ### Продажа
@@ -304,7 +305,7 @@
 - Обработчик входящего только сохраняет событие и ставит задачу, затем сразу отвечает 200.
 - Повтор входящего определяется по `external_id` и игнорируется.
 - Исходящее: сообщение в статусе `queued` → задача `message.send` → вызов канала → `sent`; дальнейшие статусы приходят событиями. Ошибка отправки повторяется с нарастающей задержкой до 5 раз, затем `failed` и запись в раздел «Ошибки».
-- Медиа: задача `media.fetch` скачивает файл и кладёт в хранилище; для аудио затем `media.transcribe`. Ход AI ждёт расшифровку.
+- Медиа: задача `media.fetch` скачивает файл и кладёт в хранилище; для голосового клиента затем `media.transcribe` (OpenAI `gpt-transcribe`; расшифровка — у вложения). Ход AI ждёт расшифровку голосового своей серии не дольше `media.waitSeconds` (20 с); голосовое длиннее `media.maxVoiceSeconds` (5 минут) не расшифровывается.
 
 ## 9. Админка
 
@@ -357,7 +358,7 @@
 | Задача | Когда | Повторы |
 |---|---|---|
 | `webhook.process` | пришло событие от WAHA или Meta | да |
-| `media.fetch`, `media.transcribe` | входящее с вложением | да |
+| `media.fetch`, `media.transcribe`, `media.describe` | входящее с вложением (`media.transcribe` — голосовое клиента после скачивания; `media.describe` — фото, этап 5) | да (`media.transcribe` — 2 повтора) |
 | `ai.reply` | входящее в диалоге с `mode = ai` | 1 повтор, затем передача менеджеру |
 | `message.send` | создано исходящее | до 5 |
 | `catalog.sync` | раз в сутки и по кнопке | да |
@@ -426,7 +427,7 @@
 | Сервер | ~5–15 долларов |
 | Хранилище файлов и копий | до ~5 долларов |
 | OpenAI `gpt-6-luna` ($0,10 вход / $0,01 кешированный вход / $0,50 выход за 1 млн токенов) | ~10–25 долларов (оценка карты этапа 4; замер — в живой проверке) |
-| Распознавание речи | зависит от сервиса и доли голосовых, не оценено |
+| Распознавание речи | ~$2–6 (`gpt-transcribe` $0,0045/мин, оценка карты этапа 5) |
 | WhatsApp (WAHA) | бесплатно; нагрузка на тот же сервер |
 | Прокси для WAHA | только при необходимости; не оценено |
 
@@ -456,7 +457,7 @@
 6. Движок WAHA (GOWS или NOWEB) и его стабильность — проверка на тестовом номере в начале этапа 3.
 7. Темп ответов в WhatsApp: документация WAHA советует 30–60 секунд между сообщениями и не более 4 в час на контакт, что для живого диалога мало; значения подбираются на тестовом номере.
 8. Хватает ли 4 ГБ памяти на backend, PostgreSQL и WAHA.
-9. Сервис распознавания речи для кыргызского.
+9. Сервис распознавания речи для кыргызского — выбран OpenAI `gpt-transcribe`, проверяется в живой проверке этапа 5.
 10. Качество `gpt-6-luna` на кыргызском и смешанной речи (сравнение с `gpt-6.1-sol` — в живой проверке этапа 4).
 11. Чей курс сома использовать; часы работы менеджеров.
 
@@ -483,7 +484,7 @@
 | Инфраструктура и деплой | ✅ |
 | Тестирование | ✅ |
 | Стоимость | ⚠️ оценка, не замер |
-| Распознавание кыргызской речи | ⚠️ сервис не выбран |
+| Распознавание кыргызской речи | ⚠️ выбран `gpt-transcribe`, проверяется в живой проверке этапа 5 |
 | Онлайн-оплата, бронь через API | вне v1 |
 
 Критических ❌ нет. Готовность: **78/100**. Оставшиеся пункты не блокируют этапы 1–3; пункт про живые API должен быть закрыт до завершения этапа 2, пункты про Instagram и закон — до этапа 6.
