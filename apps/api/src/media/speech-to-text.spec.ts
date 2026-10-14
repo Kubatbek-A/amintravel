@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import { ModelError } from '../ai/model-client.js';
+import { readOggOpus } from './ogg-opus.js';
+import { oggOpusSample } from './ogg-opus-sample.js';
+import { ScriptedSpeechToText, speechText } from './scripted-speech-to-text.js';
+import {
+  NoKeySpeechToText,
+  STT_LANGUAGES,
+  STT_MAX_BYTES,
+  STT_OGG_UPLOAD,
+  STT_UNREAD_MAX_BYTES,
+  type SpeechRequest,
+  speechUpload,
+} from './speech-to-text.js';
+
+const VOICE = oggOpusSample({ seconds: 4 }).bytes;
+
+describe('a voice message made ready for the recognition of speech', () => {
+  it('sends a voice note of WhatsApp as it is, its duration read from the file', () => {
+    const upload = speechUpload(VOICE, 'audio/ogg; codecs=opus', 'ogg');
+
+    expect(upload).toEqual({
+      audio: VOICE,
+      fileName: 'voice.ogg',
+      mimeType: 'audio/ogg',
+      seconds: 4,
+      known: true,
+    });
+  });
+
+  it('repacks it into WebM when Ogg is not taken, the same duration', () => {
+    const upload = speechUpload(VOICE, 'audio/ogg; codecs=opus', 'webm');
+
+    expect(upload).toMatchObject({
+      fileName: 'voice.webm',
+      mimeType: 'audio/webm',
+      seconds: 4,
+      known: true,
+    });
+    expect('audio' in upload && Array.from(upload.audio.subarray(0, 4))).toEqual([
+      0x1a, 0x45, 0xdf, 0xa3,
+    ]);
+  });
+
+  it('sends another format OpenAI takes as it is, its duration guessed by its size', () => {
+    const mp3 = new Uint8Array(40_000);
+
+    expect(speechUpload(mp3, 'audio/mpeg', 'ogg')).toEqual({
+      audio: mp3,
+      fileName: 'voice.mp3',
+      mimeType: 'audio/mpeg',
+      seconds: 10,
+      known: false,
+    });
+    expect(speechUpload(mp3, 'audio/mp4', 'ogg')).toMatchObject({ fileName: 'voice.m4a' });
+    expect(speechUpload(mp3, 'Audio/WAV', 'ogg')).toMatchObject({ fileName: 'voice.wav' });
+  });
+
+  it('refuses what OpenAI does not take, Ogg that is not Opus, and what is too large', () => {
+    expect(speechUpload(VOICE, 'audio/amr', 'ogg')).toEqual({ refused: 'format' });
+    expect(speechUpload(VOICE, null, 'ogg')).toEqual({ refused: 'format' });
+    expect(speechUpload(VOICE, 'toString', 'ogg')).toEqual({ refused: 'format' });
+    expect(
+      speechUpload(oggOpusSample({ seconds: 1, head: 'vorbis' }).bytes, 'audio/ogg', 'ogg'),
+    ).toEqual({ refused: 'unreadable' });
+    expect(speechUpload(new Uint8Array(STT_MAX_BYTES + 1), 'audio/ogg', 'ogg')).toEqual({
+      refused: 'too_large',
+    });
+    expect(speechUpload(new Uint8Array(STT_UNREAD_MAX_BYTES + 1), 'audio/mpeg', 'ogg')).toEqual({
+      refused: 'too_large',
+    });
+  });
+
+  it('starts with Ogg as it is and Russian with Kyrgyz: the probe may change either', () => {
+    expect(STT_OGG_UPLOAD).toBe('ogg');
+    expect(STT_LANGUAGES).toEqual(['ru', 'ky']);
+    expect(readOggOpus(VOICE)?.seconds).toBe(4);
+  });
+});
+
+describe('the scripted recognition of speech', () => {
+  const request: SpeechRequest = {
+    audio: VOICE,
+    fileName: 'voice.ogg',
+    mimeType: 'audio/ogg',
+    model: 'gpt-transcribe',
+    languages: ['ru', 'ky'],
+    prompt: 'турфирма',
+  };
+
+  it('answers with its script, records each request without its bytes, and fails loudly past it', async () => {
+    const speech = new ScriptedSpeechToText([
+      speechText('Хочу в Турцию', { languages: ['ru'], seconds: 4 }),
+      new ModelError('unavailable', { status: 503 }),
+    ]);
+
+    await expect(speech.transcribe(request)).resolves.toEqual({
+      text: 'Хочу в Турцию',
+      languages: ['ru'],
+      seconds: 4,
+    });
+    await expect(speech.transcribe(request)).rejects.toMatchObject({ code: 'unavailable' });
+    await expect(speech.transcribe(request)).rejects.toThrow('no answer scripted for request 3');
+    expect(speech.requests[0]).toEqual({
+      fileName: 'voice.ogg',
+      mimeType: 'audio/ogg',
+      model: 'gpt-transcribe',
+      languages: ['ru', 'ky'],
+      prompt: 'турфирма',
+      bytes: VOICE.length,
+    });
+  });
+
+  it('is cancelled by an aborted signal, and the server without a key has no recognition', async () => {
+    const aborted = AbortSignal.abort();
+
+    await expect(new ScriptedSpeechToText().transcribe(request, aborted)).rejects.toMatchObject({
+      code: 'cancelled',
+    });
+    await expect(new NoKeySpeechToText().transcribe()).rejects.toMatchObject({ code: 'no_key' });
+  });
+});
