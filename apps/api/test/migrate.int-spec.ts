@@ -58,7 +58,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 30 });
+    expect(result).toEqual({ applied: 31 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -73,6 +73,8 @@ describe('runMigrations', () => {
       'conversations',
       'customer_identities',
       'customers',
+      'knowledge_article_versions',
+      'knowledge_articles',
       'lead_events',
       'leads',
       'login_attempts',
@@ -104,6 +106,7 @@ describe('runMigrations', () => {
       'attachments_set_updated_at',
       'conversations_set_updated_at',
       'customers_set_updated_at',
+      'knowledge_articles_set_updated_at',
       'leads_set_updated_at',
       'managers_set_updated_at',
       'messages_set_updated_at',
@@ -152,7 +155,7 @@ describe('runMigrations', () => {
       { key: 'system.role', version: 1, active: true },
       { key: 'system.sales', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '30' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '31' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -297,7 +300,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '30' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '31' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -328,7 +331,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 30 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '30' }]);
+    expect(results).toEqual([{ applied: 31 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '31' }]);
   });
 });

@@ -5,6 +5,7 @@ import {
   bigint,
   boolean,
   check,
+  customType,
   date,
   doublePrecision,
   index,
@@ -1594,6 +1595,133 @@ export const leadEvents = pgTable(
   ],
 );
 
+/*
+ * The knowledge base of the AI (spec, section 4 «Управление»: `knowledge_articles`; stage 5,
+ * part 2): the agency's own answers an administrator writes — visas, documents, payment,
+ * services. The tool `search_knowledge_base` gives them to the model as data, never as
+ * instructions.
+ */
+
+/** The language of an article: the search gives the customer's first. */
+export const KNOWLEDGE_LANGUAGES = ['ru', 'ky'] as const;
+export type KnowledgeLanguage = (typeof KNOWLEDGE_LANGUAGES)[number];
+/** The longest title and text of an article, in characters, and its tags at most. */
+export const KNOWLEDGE_TITLE_MAX = 200;
+export const KNOWLEDGE_CONTENT_MAX = 10_000;
+export const KNOWLEDGE_TAGS_MAX = 20;
+
+/** PostgreSQL's `tsvector`: the knowledge store writes it with the text, nothing reads it back. */
+const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
+
+/**
+ * An article as it is now: a copy of its current version (`version`), whether the AI finds it
+ * (`active`: removing an article switches it off, its versions stay) and what the search reads,
+ * written by the knowledge store with the text in the same statement. `search` — the words of the
+ * title and the tags (weight A) and of the text (B, and C as they are), stemmed by the Russian
+ * dictionary and as they are (`simple`: Kyrgyz words, names, tags), for the full-text search by
+ * its GIN index; `keywords` — the title and the tags in lower case, for the search by trigrams
+ * (`pg_trgm`: a typo) and the filter of the list, by its GIN index. Not generated columns: the tags
+ * are joined by `array_to_string`, which is not immutable, and a generated column takes only
+ * immutable expressions.
+ */
+export const knowledgeArticles = pgTable(
+  'knowledge_articles',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    active: boolean('active').notNull().default(true),
+    language: text('language', { enum: KNOWLEDGE_LANGUAGES }).notNull(),
+    tags: text('tags')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    title: text('title').notNull(),
+    content: text('content').notNull(),
+    /** The number of the current version, from 1. */
+    version: integer('version').notNull(),
+    search: tsvector('search').notNull(),
+    keywords: text('keywords').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('knowledge_articles_search_idx').using('gin', t.search),
+    index('knowledge_articles_keywords_idx').using('gin', t.keywords.op('gin_trgm_ops')),
+    check(
+      'knowledge_articles_language_check',
+      sql`${t.language} in ${sqlList(KNOWLEDGE_LANGUAGES)}`,
+    ),
+    check(
+      'knowledge_articles_title_check',
+      sql`char_length(${t.title}) between 1 and ${sql.raw(String(KNOWLEDGE_TITLE_MAX))}`,
+    ),
+    check(
+      'knowledge_articles_content_check',
+      sql`char_length(${t.content}) between 1 and ${sql.raw(String(KNOWLEDGE_CONTENT_MAX))}`,
+    ),
+    check(
+      'knowledge_articles_tags_check',
+      sql`cardinality(${t.tags}) <= ${sql.raw(String(KNOWLEDGE_TAGS_MAX))}`,
+    ),
+    check('knowledge_articles_version_check', sql`${t.version} >= 1`),
+  ],
+);
+
+/**
+ * Every version of every article: an edit adds the next one and copies it into the article; going
+ * back copies an earlier one as the next (`restored_from` — which). A version is never changed or
+ * deleted while its article is there: who wrote what stays.
+ */
+export const knowledgeArticleVersions = pgTable(
+  'knowledge_article_versions',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    articleId: uuid('article_id')
+      .notNull()
+      .references(() => knowledgeArticles.id, { onDelete: 'cascade' }),
+    /** From 1, per article. */
+    version: integer('version').notNull(),
+    language: text('language', { enum: KNOWLEDGE_LANGUAGES }).notNull(),
+    tags: text('tags')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    title: text('title').notNull(),
+    content: text('content').notNull(),
+    /** The version this one copies (going back); empty for an edit. */
+    restoredFrom: integer('restored_from'),
+    /** The administrator who wrote it; empty once the account is removed. */
+    createdBy: uuid('created_by').references(() => managers.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('knowledge_article_versions_article_id_version_key').on(t.articleId, t.version),
+    check(
+      'knowledge_article_versions_language_check',
+      sql`${t.language} in ${sqlList(KNOWLEDGE_LANGUAGES)}`,
+    ),
+    check(
+      'knowledge_article_versions_title_check',
+      sql`char_length(${t.title}) between 1 and ${sql.raw(String(KNOWLEDGE_TITLE_MAX))}`,
+    ),
+    check(
+      'knowledge_article_versions_content_check',
+      sql`char_length(${t.content}) between 1 and ${sql.raw(String(KNOWLEDGE_CONTENT_MAX))}`,
+    ),
+    check(
+      'knowledge_article_versions_tags_check',
+      sql`cardinality(${t.tags}) <= ${sql.raw(String(KNOWLEDGE_TAGS_MAX))}`,
+    ),
+    check(
+      'knowledge_article_versions_version_check',
+      sql`${t.version} >= 1 and (${t.restoredFrom} is null or ${t.restoredFrom} between 1 and ${t.version} - 1)`,
+    ),
+  ],
+);
+
 export type Manager = typeof managers.$inferSelect;
 export type NewManager = typeof managers.$inferInsert;
 export type ManagerSession = typeof managerSessions.$inferSelect;
@@ -1631,3 +1759,5 @@ export type ConversationOffer = typeof conversationOffers.$inferSelect;
 export type Lead = typeof leads.$inferSelect;
 export type NewLead = typeof leads.$inferInsert;
 export type LeadEvent = typeof leadEvents.$inferSelect;
+export type KnowledgeArticleRow = typeof knowledgeArticles.$inferSelect;
+export type KnowledgeArticleVersionRow = typeof knowledgeArticleVersions.$inferSelect;

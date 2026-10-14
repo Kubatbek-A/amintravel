@@ -14,6 +14,7 @@ import { ErrorLogModule } from './error-log/error-log.module.js';
 import { HealthController } from './health/health.controller.js';
 import { ReadinessService } from './health/readiness.service.js';
 import { AllExceptionsFilter } from './http/all-exceptions.filter.js';
+import { KnowledgeAdminModule } from './knowledge/knowledge-admin.module.js';
 import { LeadsAdminModule } from './leads/leads-admin.module.js';
 import { loggerModule } from './logging/logger.js';
 import { ManagersModule } from './managers/managers.module.js';
@@ -56,6 +57,7 @@ export class WebModule {
         ConversationsAdminModule,
         RealtimeModule,
         AiAdminModule,
+        KnowledgeAdminModule,
         LeadsAdminModule,
       ],
       controllers: [HealthController],

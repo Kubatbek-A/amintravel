@@ -1,6 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import type { AppConfig } from '../config/config.js';
 import { APP_CONFIG } from '../config/config.module.js';
+import { KnowledgeSearch } from '../knowledge/knowledge-search.js';
 import { SearchCoreModule } from '../search/search-core.module.js';
 import { AiContextBuilder } from './ai-context.js';
 import { AiLeads } from './ai-leads.js';
@@ -22,7 +23,8 @@ export interface AiTurnModuleOptions {
  * (stage 4 plan, section 3). The client of the model is built from the configuration's key and
  * nothing else; without a key every request fails with `no_key` (the worker still starts). The
  * search is the worker's own (SearchCoreModule): the same services, cache and limits as the panel's;
- * so is the recheck of a lead (AiLeads, part 3).
+ * so is the recheck of a lead (AiLeads, part 3) and the search of the knowledge base (stage 5,
+ * part 2: KnowledgeSearch, one query to the database).
  */
 @Module({})
 export class AiTurnModule {
@@ -43,6 +45,7 @@ export class AiTurnModule {
         ConversationOffers,
         AiLeads,
         AiContextBuilder,
+        KnowledgeSearch,
         AiTools,
         AiRunLog,
         AiTurn,

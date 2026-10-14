@@ -23,6 +23,7 @@ import { OfferRecheck } from '../src/search/offer-recheck.service.js';
 import { SearchCoreModule } from '../src/search/search-core.module.js';
 import { SearchOptionsService } from '../src/search/search-options.js';
 import { SearchService } from '../src/search/search.service.js';
+import { KNOWLEDGE_NOT_FOUND } from '../src/knowledge/knowledge-search.js';
 import { FakeSamoServer } from './support/fake-samo-server.js';
 import {
   clearSearchCatalog,
@@ -390,8 +391,11 @@ describe('the tools of the AI', () => {
     expect(resorts.output).toMatchObject({ country: 'Турция', resorts: ['Анталья', 'Кемер'] });
   });
 
-  it('says the knowledge base is empty for now', async () => {
-    const result = await toolsWith().call(
+  it('answers not_found from the knowledge base it was given none of, and asks for keywords', async () => {
+    const result = await toolsWith().call('search_knowledge_base', '{"query":"виза Турция"}', {
+      conversationId: await newConversation(),
+    });
+    const old = await toolsWith().call(
       'search_knowledge_base',
       '{"question":"Нужна ли виза в Турцию?"}',
       { conversationId: await newConversation() },
@@ -399,9 +403,10 @@ describe('the tools of the AI', () => {
 
     expect(result).toEqual({
       name: 'search_knowledge_base',
-      input: { question: 'Нужна ли виза в Турцию?' },
-      output: { status: 'empty', articles: [], message: 'База знаний пока пуста' },
+      input: { query: 'виза Турция' },
+      output: { status: 'not_found', articles: [], message: KNOWLEDGE_NOT_FOUND },
     });
+    expect(old).toMatchObject({ error: 'bad_request: query' });
   });
 
   it('answers arguments that are not JSON, an unknown tool and a wrong field as errors with a code only', async () => {
