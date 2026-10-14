@@ -1,4 +1,5 @@
 import {
+  type OfferDetails,
   type RecheckResponse,
   SearchErrorCode,
   type SearchOffersQuery,
@@ -24,7 +25,9 @@ import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
 import { RequestValidationException } from '../http/request-validation.exception.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
+import { toOfferDetails } from './offer-details.js';
 import { OfferRecheck } from './offer-recheck.service.js';
+import { SearchStore } from './search-store.js';
 import { SearchQueryError, SearchService } from './search.service.js';
 
 /** An id that is not a UUID is a malformed request (400), not a missing search or offer. */
@@ -43,6 +46,7 @@ export class SearchController {
   constructor(
     private readonly searches: SearchService,
     private readonly rechecks: OfferRecheck,
+    private readonly store: SearchStore,
   ) {}
 
   /**
@@ -72,6 +76,17 @@ export class SearchController {
     const page = await this.searches.offersPage(id, query.page);
     if (!page) throw notFound('Search not found', SearchErrorCode.searchNotFound);
     return page;
+  }
+
+  /**
+   * The card of a tour (stage 4, part 7): everything stored of the offer. Nothing is asked of the
+   * supplier.
+   */
+  @Get('offers/:id')
+  async offer(@Param('id', new ZodValidationPipe(IdSchema)) id: string): Promise<OfferDetails> {
+    const offer = await this.store.findOfferCard(id);
+    if (!offer) throw notFound('Offer not found', SearchErrorCode.offerNotFound);
+    return toOfferDetails(offer);
   }
 
   /** Asks the supplier for the offer's price again. */

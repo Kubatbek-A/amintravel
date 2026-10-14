@@ -37,6 +37,8 @@ export interface SearchRecord {
 
 /** An offer as read back, with its supplier's code. */
 export type StoredOffer = Offer & { supplierCode: string };
+/** An offer with its supplier's name too: the card of the tour (stage 4, part 7). */
+export type OfferCardRow = StoredOffer & { supplierName: string };
 
 /** The short fields of an offer for a list of results. */
 export function toOfferSummary(offer: StoredOffer): OfferSummary {
@@ -143,6 +145,21 @@ export class SearchStore {
       .innerJoin(suppliers, eq(suppliers.id, offers.supplierId))
       .where(and(eq(offers.searchId, searchId), between(offers.rank, first, first + size - 1)))
       .orderBy(asc(offers.rank));
+  }
+
+  /** The offer with its supplier's code and name, by its id: the card of the tour. */
+  async findOfferCard(id: string): Promise<OfferCardRow | undefined> {
+    const [offer] = await this.db
+      .select({
+        ...getTableColumns(offers),
+        supplierCode: suppliers.code,
+        supplierName: suppliers.name,
+      })
+      .from(offers)
+      .innerJoin(suppliers, eq(suppliers.id, offers.supplierId))
+      .where(eq(offers.id, id))
+      .limit(1);
+    return offer;
   }
 
   async findOffer(id: string): Promise<StoredOffer | undefined> {
