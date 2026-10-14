@@ -1207,13 +1207,16 @@ export const channelWatch = pgTable(
  */
 
 /**
- * The parts of the system prompt an administrator edits (the «AI» section, part 5): `system.*` go
- * into every request, in this order; `service.greeting` into the first turn of a conversation;
+ * The parts of the system prompt an administrator edits (the «AI» section, part 5), in the order
+ * the section lists them: `system.*` go into every request (in the order of SYSTEM_PROMPT_KEYS,
+ * `ai-context.ts`; `system.agency` — the agency's rules, stage 5, part 1, first in the list so the
+ * owner finds it); `service.greeting` into the first turn of a conversation;
  * `service.handoff` is what the customer gets when the AI fails twice; `service.after_lead` tells
  * the AI what to say once a lead is made. The rules of prices, leads and safety are code, not text
  * here.
  */
 export const PROMPT_KEYS = [
+  'system.agency',
   'system.role',
   'system.sales',
   'system.channel.whatsapp',
@@ -1228,7 +1231,8 @@ export const PROMPT_CONTENT_MAX = 20_000;
 /**
  * Every version of every prompt. An edit adds a version (the next number) and makes it the active
  * one; going back makes an earlier one active again. One version of a key is active, and the first
- * versions come from migration 0023. Rows are never deleted: who wrote what stays.
+ * versions come from migrations 0023 and (`system.agency`) 0029. Rows are never deleted: who wrote
+ * what stays.
  */
 export const prompts = pgTable(
   'prompts',

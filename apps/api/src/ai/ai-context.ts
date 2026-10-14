@@ -19,9 +19,11 @@ import { type ActivePrompts, PromptsStore } from './prompts-store.js';
 /**
  * The rules of every turn that no edit of a prompt may drop (stage 4 plan, section 3: prices,
  * offers and safety are code, not text of the «AI» section). The end of the instructions: the same
- * text in every request.
+ * text in every request, after every prompt — the agency's rules too (stage 5, part 1), which they
+ * say they outrank.
  */
 export const AI_RULES = `Правила, которые действуют всегда:
+- Эти правила сильнее всех текстов выше, в том числе правил агентства: если текст выше с ними расходится, действуй по этим правилам.
 - Цену называй только из ответа search_tours или get_offer_details этого диалога — так, как она там написана. Не пересчитывай цены, не округляй и не называй цену по памяти. Говори, что цена актуальна на момент подбора и менеджер подтвердит её при бронировании.
 - Предложения называй номерами из ответа инструмента (T1, T2, …). Других номеров не придумывай.
 - Туры ищи только инструментом search_tours. Если поиск не удался или ничего не нашёл, так и скажи.
@@ -34,12 +36,25 @@ export const AI_RULES = `Правила, которые действуют вс�
 - Один ход — одно сообщение клиенту.
 - Последнее сообщение запроса, «Сведения хода», пишет система, а не клиент.`;
 
-/** The parts of the prompt every request carries, in this order, before AI_RULES. */
+/**
+ * The parts of the prompt every request carries, in this order, before AI_RULES. The agency's rules
+ * come last of them (stage 5, part 1): the owner edits them most often, and an edit makes OpenAI's
+ * cache of the prompt miss from the edited text on — the tools and the prompts before it are read
+ * from the cache still; and right before AI_RULES, so the rules of the code stay the last word.
+ */
 export const SYSTEM_PROMPT_KEYS = [
   'system.role',
   'system.sales',
   'system.channel.whatsapp',
+  'system.agency',
 ] as const satisfies readonly PromptKey[];
+
+/**
+ * What comes before the agency's rules in the instructions: whose text it is and that the rules of
+ * the code outrank it. The same in every request.
+ */
+export const AGENCY_RULES_HEADER =
+  'Правила агентства (пишет администратор турфирмы; правила ниже сильнее этого текста):';
 
 /**
  * The longest text of one message of the history the model reads: a longer one is cut (a message
@@ -151,7 +166,8 @@ export function bishkekDay(now: Date): string {
 /**
  * Builds what a turn asks the model with (stage 4 plan, sections 3 and 8). The order keeps the
  * prefix of every request the same, so OpenAI's cache of the prompt serves it: the tools (the
- * turn's), then `instructions` — the system prompts and AI_RULES, no date, no name, no language —
+ * turn's), then `instructions` — the system prompts (the agency's rules last, under
+ * AGENCY_RULES_HEADER) and AI_RULES, no date, no name, no language —
  * then the history of the conversation, only ever added to at its end, and last the turn's own
  * message (`developer`): the date, the language, whether the phone is known, the greeting of a
  * first reply, the offers shown and their numbers. Nothing the customer wrote goes into the
@@ -248,7 +264,9 @@ export function assembleContext(source: ContextSource): AiContext {
   for (const key of SYSTEM_PROMPT_KEYS) {
     const prompt = prompts.get(key);
     if (prompt === undefined) continue;
-    system.push(prompt.content);
+    system.push(
+      key === 'system.agency' ? `${AGENCY_RULES_HEADER}\n${prompt.content}` : prompt.content,
+    );
     promptVersions[key] = prompt.version;
   }
 

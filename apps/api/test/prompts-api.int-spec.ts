@@ -14,12 +14,13 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { PromptsStore } from '../src/ai/prompts-store.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
-import { MIGRATIONS_SCHEMA, MIGRATIONS_TABLE, runMigrations } from '../src/db/migrate.js';
+import { runMigrations } from '../src/db/migrate.js';
 import { managers, PROMPT_CONTENT_MAX, PROMPT_KEYS, prompts } from '../src/db/schema.js';
 import { signIn, type SignedInManager } from './support/auth.js';
 import { createTestApp } from './support/create-test-app.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
 import { createLogCapture } from './support/log-capture.js';
+import { reopenMigrationsFrom } from './support/migrations.js';
 
 /**
  * `GET /api/prompts`, `GET /api/prompts/:key/versions(/:version)`, `POST /api/prompts/:key/versions`,
@@ -85,13 +86,17 @@ describe('the prompts of the «AI» section', () => {
     }
   });
 
-  it('lists every key with its active version: the second of the text after a lead (migration 0026)', async () => {
+  it('lists every key with its active version: the second of the text after a lead (migration 0026), the agency’s rules first (migration 0029)', async () => {
     const res = await call('GET', '/prompts');
 
     expect(res.statusCode).toBe(200);
     const list = PromptListResponseSchema.parse(res.json());
     expect(list.prompts.map((prompt) => prompt.key)).toEqual([...PROMPT_KEYS]);
-    const role = list.prompts[0]!;
+    const agency = list.prompts[0]!;
+    expect(agency).toMatchObject({ key: 'system.agency', versions: 1, active: { version: 1 } });
+    expect(agency.active!.content).toContain('ещё не заполнены');
+    expect(agency.active!.createdBy).toBeNull();
+    const role = list.prompts.find((prompt) => prompt.key === 'system.role')!;
     expect(role).toMatchObject({ versions: 1, active: { key: 'system.role', version: 1 } });
     expect(role.active!.content).toContain('ассистент турфирмы');
     expect(role.active!.length).toBe(role.active!.content.length);
@@ -206,15 +211,14 @@ describe('the prompts of the «AI» section', () => {
     const client = new pg.Client({ connectionString: database.url });
     await client.connect();
     try {
-      // As if an administrator had written version 2 before 0026 came: 0026 is pending again.
+      // As if an administrator had written version 2 before 0026 came: 0026 and the migrations
+      // after it are pending again.
       await client.query(
         "UPDATE prompts SET content = 'Свой текст администратора' WHERE key = 'service.after_lead' AND version = 2",
       );
-      await client.query(
-        `DELETE FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE} WHERE id = (SELECT max(id) FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE})`,
-      );
+      const reopened = await reopenMigrationsFrom(client, '0026_after_lead_prompt');
 
-      expect(await runMigrations(database.url)).toEqual({ applied: 1 });
+      expect(await runMigrations(database.url)).toEqual({ applied: reopened });
 
       const { rows } = await client.query<{ version: number; active: boolean; content: string }>(
         "SELECT version, active, content FROM prompts WHERE key = 'service.after_lead' ORDER BY version",
@@ -224,6 +228,38 @@ describe('the prompts of the «AI» section', () => {
         [2, true],
       ]);
       expect(rows[1]!.content).toBe('Свой текст администратора');
+    } finally {
+      await client.end();
+    }
+  });
+
+  it('gives the agency’s rules their first version once: migration 0029 run again changes nothing', async () => {
+    const database = await createDatabase(inject('adminUrl'), 'amin_migrate');
+    created.push(database.name);
+    await runMigrations(database.url);
+    const client = new pg.Client({ connectionString: database.url });
+    await client.connect();
+    try {
+      // As if an administrator had written version 2 before 0029 ran again.
+      await client.query(
+        "INSERT INTO prompts (key, version, content) VALUES ('system.agency', 2, 'Офис в Бишкеке')",
+      );
+      await client.query("UPDATE prompts SET active = false WHERE key = 'system.agency'");
+      await client.query(
+        "UPDATE prompts SET active = true WHERE key = 'system.agency' AND version = 2",
+      );
+      const reopened = await reopenMigrationsFrom(client, '0029_agency_prompt');
+
+      expect(await runMigrations(database.url)).toEqual({ applied: reopened });
+
+      const { rows } = await client.query<{ version: number; active: boolean; content: string }>(
+        "SELECT version, active, content FROM prompts WHERE key = 'system.agency' ORDER BY version",
+      );
+      expect(rows.map((row) => [row.version, row.active])).toEqual([
+        [1, false],
+        [2, true],
+      ]);
+      expect(rows[1]!.content).toBe('Офис в Бишкеке');
     } finally {
       await client.end();
     }
