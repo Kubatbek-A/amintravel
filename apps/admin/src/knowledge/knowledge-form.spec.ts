@@ -9,6 +9,7 @@ import { article } from '../test/knowledge.js';
 import {
   articleInput,
   articleProblems,
+  charCount,
   formOf,
   languageOf,
   NEW_ARTICLE,
@@ -76,6 +77,25 @@ describe('the article form of the knowledge base', () => {
         tags: `виза, ${'т'.repeat(KNOWLEDGE_TAG_MAX + 1)}`,
       }),
     ).toEqual({ tags: 'tooLong' });
+  });
+
+  it('counts an emoji as one character, as the contract and `length` of the API do', () => {
+    expect(charCount('Оплата 💳')).toBe(8);
+    expect(
+      articleProblems({
+        ...NEW_ARTICLE,
+        title: '💳'.repeat(KNOWLEDGE_TITLE_MAX),
+        content: '💳'.repeat(KNOWLEDGE_CONTENT_MAX),
+        tags: '💳'.repeat(KNOWLEDGE_TAG_MAX),
+      }),
+    ).toEqual({});
+    expect(
+      articleProblems({
+        ...NEW_ARTICLE,
+        title: 'т',
+        content: '💳'.repeat(KNOWLEDGE_CONTENT_MAX + 1),
+      }),
+    ).toEqual({ content: 'tooLong' });
   });
 
   it('takes a language of the select, and Russian for anything else', () => {

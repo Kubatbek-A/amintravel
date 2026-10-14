@@ -109,9 +109,12 @@ export function HistoryDialog({
     );
   } else if (versions.data === undefined) {
     list = (
-      <Alert color="red" role="alert">
-        {errorMessage(versions.error, common)}
-      </Alert>
+      <Stack align="flex-start">
+        <Alert color="red" role="alert">
+          {errorMessage(versions.error, common)}
+        </Alert>
+        <Button onClick={() => void versions.refetch()}>{common('errors.retry')}</Button>
+      </Stack>
     );
   } else {
     const all = versions.data.pages.flatMap((page) => page.versions);
@@ -137,7 +140,10 @@ export function HistoryDialog({
                   version={version}
                   current={version.version === current}
                   onShow={() => setShown(version.version)}
-                  onRestore={() => setConfirm(version.version)}
+                  onRestore={() => {
+                    setConfirm(version.version);
+                    setShown(version.version);
+                  }}
                 />
               ))}
             </Table.Tbody>
@@ -167,7 +173,9 @@ export function HistoryDialog({
         {confirm !== undefined && (
           <Alert color="yellow" title={t('versions.confirmTitle', { version: confirm })}>
             <Stack gap="xs">
-              <Text size="sm">{t('versions.confirmText')}</Text>
+              <Text size="sm">
+                {article.active ? t('versions.confirmText') : t('versions.confirmTextOff')}
+              </Text>
               {restore.error && (
                 <Text size="sm" c="red" role="alert">
                   {errorMessage(restore.error, common)}
@@ -176,6 +184,8 @@ export function HistoryDialog({
               <Group gap="xs">
                 <Button
                   size="xs"
+                  // The question is above the list: focus (and the screen) goes to it.
+                  autoFocus
                   loading={restore.isPending}
                   onClick={() =>
                     restore.mutate(confirm, { onSuccess: () => setConfirm(undefined) })

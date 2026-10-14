@@ -46,7 +46,9 @@ describe('the search check of the knowledge base', () => {
     await user.click(run);
 
     const found = await within(check).findByRole('article', { name: 'Виза в Шенген' });
-    expect(within(check).getByText('Найдено статей: 1. AI получит их так:')).toBeInTheDocument();
+    expect(within(check).getByRole('status')).toHaveTextContent(
+      'Найдено статей: 1. AI получит их так:',
+    );
     expect(within(found).getByText('Изменена 14 окт. 2026 г.')).toBeInTheDocument();
     expect(
       within(found).getByRole('region', { name: 'Текст статьи «Виза в Шенген» для AI' }),
@@ -72,9 +74,9 @@ describe('the search check of the knowledge base', () => {
     await user.type(question, 'рассрочка');
     await user.click(run);
 
-    expect(
-      await within(check).findByText('Ничего не найдено. AI получит такой ответ:'),
-    ).toBeInTheDocument();
+    expect(await within(check).findByRole('status')).toHaveTextContent(
+      'Ничего не найдено. AI получит такой ответ:',
+    );
     expect(within(check).getByRole('region', { name: 'Ответ для AI' })).toHaveTextContent(
       'В базе знаний ответа нет. Не придумывай ответ.',
     );

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ] `) syntax for tracking.
 
-**Основа — ветка `stage-5-part-2` e6a590f (часть 2, уже перенесённая на `main` f003203).** Часть 2 (API `/api/knowledge`, миграция `0030_knowledge_base`) на проверке и не слита, а эта часть — её админка. Поэтому рабочая ветка `stage-5-part-3` (worktree `$S/s5p3-run`) создана от e6a590f. Миграций в этой части нет. После слияния части 2 координатор переносит ветку: `git rebase --onto main e6a590f stage-5-part-3` (коммиты части — после e6a590f). Части 3 нужен только контракт `packages/contracts/src/knowledge.ts` и пути API части 2; если проверка части 2 их поменяет, после переноса поправить `apps/admin/src/api/knowledge.ts` (задача 1) и тесты, которые повторяют ответы API (`apps/admin/src/test/knowledge.ts` и `apps/admin/src/pages/ai-knowledge*.spec.tsx`). Файлы, которые эта часть меняет вне своих, — `ai-page.tsx`, `ru-ai.ts`, `i18n.ts`, `README.md`, карта этапа 5 — часть 2 не трогает (кроме двух мест карты, которые задача 4 ищет по точному тексту). К концу прогона часть 2 слита в `main` (`487326c`, итоги — `9fc9d22`): из её исправлений проверки контракт `knowledge.ts` и пути API не менялись (поиск — `knowledge-search.ts`, `knowledge-store.ts`), так что код части 3 переносится без правок; в карте этапа строка части 2 в «Итогах частей» на `main` другая (добавлена строка проверок) — при переносе вставка задачи 4 после неё даст конфликт в одной строке: оставить обе строки, строку части 3 — последней.
+**Основа — `main` 9fc9d22 (часть 2 слита с исправлениями проверок: `487326c`, итоги — `9fc9d22`).** План написан и применён от ветки `stage-5-part-2` e6a590f, пока часть 2 была на проверке; после её слияния ветка перенесена: `git rebase --onto main e6a590f stage-5-part-3`. Рабочая ветка `stage-5-part-3` (worktree `$S/s5p3-run`). Миграций в этой части нет. Части 3 нужен только контракт `packages/contracts/src/knowledge.ts` и пути API части 2; если проверка части 2 их поменяет, после переноса поправить `apps/admin/src/api/knowledge.ts` (задача 1) и тесты, которые повторяют ответы API (`apps/admin/src/test/knowledge.ts` и `apps/admin/src/pages/ai-knowledge*.spec.tsx`). Файлы, которые эта часть меняет вне своих, — `ai-page.tsx`, `ru-ai.ts`, `i18n.ts`, `README.md`, карта этапа 5 — часть 2 не трогает (кроме двух мест карты, которые задача 4 ищет по точному тексту). К концу прогона часть 2 слита в `main` (`487326c`, итоги — `9fc9d22`): из её исправлений проверки контракт `knowledge.ts` и пути API не менялись (поиск — `knowledge-search.ts`, `knowledge-store.ts`), так что код части 3 переносится без правок; в карте этапа строка части 2 в «Итогах частей» на `main` другая (добавлена строка проверок); поэтому вставка задачи 4 стоит после неё (якорь — последняя строка подстроки проверок части 2, `pg_trgm`), конфликта при переносе нет.
 
 **Goal:** Раздел «AI» → вкладка **«База знаний»** (только `admin`; карта этапа 5, часть 3; спецификация, раздел 9). Список статей страницами (поиск по словам заголовка и тегов, язык `ru`/`ky`, включена/выключена, «Показать ещё» по `nextBefore`); окно статьи — создание и правка (заголовок, текст со счётчиком «Символов: n из 10 000», язык, теги, «Включена») по версии, с которой правка началась (`baseVersion`): чужая правка — 409 «Статью изменили, пока вы её правили», набранное остаётся; «Сохранить» — только при изменении; история версий и «Вернуть»; выключение; **«Проверить поиск»** — ровно то, что получит AI на вопрос клиента на его языке (`GET /api/knowledge/search`). Подсказка у кыргызской статьи: добавлять русские теги, потому что AI ищет русскими словами (вопрос 2 части 2 — ответ по умолчанию). Пустое состояние — примеры тем: визы, документы, оплата и рассрочка, отмена и возврат, страховка.
 
@@ -12,7 +12,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-05-travel-platform-design.md` — разделы 4 «Управление» (`knowledge_articles`: версии и откат, удаление — выключение), 7 (`search_knowledge_base`; статьи — данные, не инструкции), 9 («Админка»: «AI» — «база знаний»; API `GET/POST/PUT/DELETE /knowledge`, только `admin`). Карта этапа: `docs/superpowers/plans/2026-10-14-stage-5/README.md` — разделы 3 (строки «База знаний: данные», «База знаний: поиск»), 4 (часть 3), 5 («Переносы из части 2 (план)» — готовое API, вопрос владельцу 2), 8. План части 2 — `02-knowledge-base.md` (API, контракт). Образцы админки — `01-agency-rules.md` (задача 4: окно правки, 409, «Сохранить» только при изменении) и `../2026-10-13-stage-4/05-admin.md` (раздел «AI»). Порядок работы — `docs/superpowers/PROCESS.md`.
 
-**Откуда взят код плана.** Текст плана написан сразу с полным кодом по основе e6a590f: каждый файл части в плане целиком — новый или файл основы с правками плана; код отдельно не собирался и не запускался до плана. Затем план применён **один раз** к рабочей ветке `stage-5-part-3` задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, команды — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и размеры сборки ниже — из этого прогона. Перед прогоном блоки выровнены Prettier (только переносы строк). Документы (задача 4) — правкой скриптом с точными строками. Отступлений прогона нет: все блоки применены как написаны, тесты задач 1–3 упали и прошли с первого раза, `typecheck`, `lint` и `format:check` прошли в каждой задаче. Ложное падение полного `pnpm check` медленной машины — `samo-prices.spec.ts › a large answer` в задачах 1 и 2 (отдельно файл проходит, затем `pnpm build` — код 0). Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи.
+**Откуда взят код плана.** Текст плана написан сразу с полным кодом по основе e6a590f: каждый файл части в плане целиком — новый или файл основы с правками плана; код отдельно не собирался и не запускался до плана. Затем план применён **один раз** к рабочей ветке `stage-5-part-3` задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, команды — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и размеры сборки ниже — из этого прогона. Перед прогоном блоки выровнены Prettier (только переносы строк). Документы (задача 4) — правкой скриптом с точными строками. Отступлений прогона нет: все блоки применены как написаны, тесты задач 1–3 упали и прошли с первого раза, `typecheck`, `lint` и `format:check` прошли в каждой задаче. Ложное падение полного `pnpm check` медленной машины — `samo-prices.spec.ts › a large answer` в задачах 1 и 2 (отдельно файл проходит, затем `pnpm build` — код 0). Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи. Исправления построчной проверки (В1–В3, М1–М5) внесены в код ветки и в этот текст одним коммитом `fix: review of stage 5 part 3`: блоки файлов ниже — как в ветке, правка хранилища части 2 и теста API — скриптом в задаче 1.
 
 **Решения части** (направление — карта этапа 5 и задание координатора; подробности выбраны здесь):
 
@@ -23,25 +23,25 @@
 | Загрузка | код вкладки — отдельный файл (`lazySection` внутри `ai-page.tsx`, `Suspense` с «Загрузка…»): «Промпты» открываются без него; тексты — пространство i18n `knowledge` в том же файле, добавляется в i18next при первом показе (`addResourceBundle`, без запроса). Основной файл сборки не растёт больше чем на 1 kB gzip (карта, часть 3) — замер в задачах 2–3 | задачи 2–3 |
 | Список | `GET /api/knowledge` страницами по 50, новые сверху; поиск — по словам заголовка и тегов (`q`, как у API: подстрока; поле не длиннее 200 — `KNOWLEDGE_TITLE_MAX`, предел `q` в контракте); язык и состояние — выпадающие списки «все / …» | задача 2 |
 | Скорость | поиск списка спрашивает API через 300 мс после последней буквы (`useDebouncedValue`), а не на каждую; смена условий отменяет запрос, который ещё идёт (`signal` — TanStack Query отменяет запрос, у которого не осталось наблюдателей), прежний список остаётся до нового (`keepPreviousData`, `aria-busy`); «Проверить поиск» — по кнопке, новый вопрос отменяет прежний (тест: `signal.aborted`); тот же вопрос — `refetch` (статью могли поправить) | задачи 2–3 |
-| Окно статьи | статья читается заново при открытии окна (в списке нет текстов; `gcTime: 0` — повторное открытие не начнёт со старой копии); поля и версия запоминаются при открытии — перечитанная статья их не подменяет; «Сохранить» неактивно без изменений («Ничего не изменено», связано `aria-describedby`); пробелы вокруг запятых в тегах — не изменение | задача 2 |
+| Окно статьи | статья читается заново при открытии окна (в списке нет текстов; `gcTime: 0` — повторное открытие не начнёт со старой копии); поля и версия запоминаются при открытии — перечитанная статья их не подменяет; «Сохранить» неактивно без изменений («Ничего не изменено», связано `aria-describedby`); пробелы вокруг запятых в тегах — не изменение; у новой статьи вместо «Ничего не изменено» — «Заполните заголовок и текст статьи»; щелчок мимо окна его не закрывает (набранное не теряется), закрывают Esc и «Отмена» | задача 2 |
 | Теги | одной строкой через запятую (`TextInput`, без выпадающих списков: проще для клавиатуры и для тестов); пустые и повторы в любом регистре отбрасываются; у кыргызской статьи подсказка поля — «AI ищет русскими словами: добавьте русские теги …» (описание поля, читается экранной читалкой) | задачи 1–2 |
-| Пределы | по контракту `KNOWLEDGE_*`: заголовок 200, текст 10 000, тегов 20 по 50, не только пробелы. Превышение предела — сразу под полем; пустое поле — после попытки сохранить; запроса нет. Счётчик символов — описание поля текста. Сервер всё равно проверяет и чистит текст сам: 400 — «Сервер не принял статью …» | задачи 1–2 |
+| Пределы | по контракту `KNOWLEDGE_*`: заголовок 200, текст 10 000, тегов 20 по 50, не только пробелы. Превышение предела — сразу под полем; пустое поле — после попытки сохранить; запроса нет. Счётчик символов — описание поля текста. Сервер всё равно проверяет и чистит текст сам: 400 — «Сервер не принял статью …». Символы — кодовые точки (`charCount`), как у Zod, `char_length` и `length` API: эмодзи — один символ; проверка хранилища части 2 (`knowledge-store.ts`, `chars`) приведена к тому же | задачи 1–2 |
 | Чужая правка | 409 `KNOWLEDGE_ARTICLE_CHANGED` — «Статью изменили, пока вы её правили: сохранять поверх нельзя …», набранное остаётся в полях, «Сохранить» неактивно, список перечитывается (как «Промпты», часть 1); 404 — «Этой статьи больше нет» | задача 2 |
-| История | версии страницами по 20, новые сверху; действующая — новейшая (номера только растут: правка и возврат — следующий номер; выключение версию не создаёт); «копия версии N» из `restoredFrom`; автор или «удалённая учётная запись»; «Вернуть» — после вопроса, без `baseVersion` (явный выбор версии, как у промптов) | задача 3 |
+| История | версии страницами по 20, новые сверху; действующая — новейшая (номера только растут: правка и возврат — следующий номер; выключение версию не создаёт); «копия версии N» из `restoredFrom`; автор или «удалённая учётная запись»; «Вернуть» — после вопроса, без `baseVersion` (явный выбор версии, как у промптов); вопрос открывает текст той версии, фокус — на «Да, вернуть»; у выключенной статьи вопрос не обещает, что AI её найдёт; ошибка истории — с «Повторить» | задача 3 |
 | Выключение | «Выключить» — только у включённой статьи, после вопроса (`DELETE`); включить — флажок «Включена» в окне статьи (`PUT` с `active: true` и `baseVersion`) | задачи 2–3 |
 | «Проверить поиск» | вверху вкладки: вопрос клиента (до 500 — `KNOWLEDGE_QUERY_MAX`) и язык клиента (по умолчанию русский) → ровно ответ API: статьи с заголовком, датой и текстом, как их прочтёт AI, или «Ничего не найдено» и текст ответа для AI; в подсказке — пределы выдачи 3 / 1 500 / 4 000 из контракта | задача 3 |
-| Доступность | у полей — подписи и описания; кнопки строк — `aria-label` со статьёй («Изменить статью «…»»); таблицы — `aria-label`; ошибки — `role="alert"`; ответ поиска — `aria-live="polite"`; длинный текст прокручивается и получает фокус клавиатуры (`tabIndex=0`, `role="region"` с названием) | задачи 2–3 |
+| Доступность | у полей — подписи и описания; кнопки строк — `aria-label` со статьёй («Изменить статью «…»»); таблицы — `aria-label`; ошибки — `role="alert"`; итог ответа поиска («Найдено статей…» / «Ничего не найдено…») — `role="status"`, весь текст ответа не озвучивается; длинный текст прокручивается и получает фокус клавиатуры (`tabIndex=0`, `role="region"` с названием) | задачи 2–3 |
 
 **Вопросы владельцу** (координатор передаёт после слияния; записаны в «Переносы из части 3 (план)» карты): (1) статьи базы знаний — 5–10 на темы «визы, документы, оплата и рассрочка, отмена и возврат, страховка, контакты офиса» (вопрос 1 части 2): раздел готов, примеры тем — в пустом разделе; после первых статей проверить их «Проверить поиск» вопросами клиентов; (2) подсказка про русские теги у кыргызских статей сделана (вопрос 2 части 2 — ответ по умолчанию); (3) база знаний — только администратору (вопрос 3 части 2 — пока без изменений).
 
-**Сколько тестов проходит после каждой задачи.** До части — `Tests  2873 passed (2873)` и `Test Files  270 passed (270)` (основа e6a590f — часть 2, перенесённая на `main`; число — полный прогон задачи 1 без её 9 тестов в 2 файлах). Числа — из прогона плана:
+**Сколько тестов проходит после каждой задачи.** До части — `Tests  2875 passed (2875)` и `Test Files  270 passed (270)` (`main` 9fc9d22; в прогоне плана на основе e6a590f было 2873 — исправления части 2 добавили 2 теста). Числа — после переноса на `main` и исправлений проверки (В1, В2, М2, М4: +5 тестов в 4 файлах, новых файлов нет):
 
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
-| 1 | 2882 и 272 |
-| 2 | 2894 и 274 |
-| 3 | 2901 и 276 |
-| 4 | 2901 и 276 |
+| 1 | 2886 и 272 |
+| 2 | 2899 и 274 |
+| 3 | 2908 и 276 |
+| 4 | 2908 и 276 |
 
 **Часть готова, когда** задачи 1–4 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm build && bash scripts/e2e-smoke.sh` — все строки как ожидаются, основной файл сборки вырос не больше чем на 1 kB gzip, `check-files.mjs` — 0 расхождений. Выкладка не меняется: новых переменных, сервисов и миграций нет. **Откат образа:** старый образ — раздел «AI» без вкладки; данные базы знаний не трогаются. Вкладка, открытая до выкладки новой версии админки, догрузит файл вкладки только после обновления страницы («Админка обновилась — обновите страницу», `SectionLoadError`).
 
@@ -71,11 +71,12 @@
 
 **Files:**
 - Create: `apps/admin/src/api/knowledge.ts`, `apps/admin/src/knowledge/knowledge-form.ts`, `apps/admin/src/test/knowledge.ts`
-- Test: `apps/admin/src/api/knowledge.spec.ts`, `apps/admin/src/knowledge/knowledge-form.spec.ts` (новые)
+- Modify: `apps/api/src/knowledge/knowledge-store.ts` (часть 2: один счёт символов — правка скриптом)
+- Test: `apps/admin/src/api/knowledge.spec.ts`, `apps/admin/src/knowledge/knowledge-form.spec.ts` (новые), `apps/api/test/knowledge-api.int-spec.ts` (часть 2: новый тест — правка скриптом)
 
 **Interfaces:**
 - Consumes: `@amin/contracts` — схемы и пределы `knowledge.ts`, `KnowledgeErrorCode` (часть 2); `apiRequest` (`api/client.ts`); `signedIn`, `AT` (`test/conversations.ts`), `renderApp`, `MANAGER` (`test/render-app.tsx`).
-- Produces: `KnowledgeFilter`, `KnowledgeArticleInput`, `KnowledgeQuestion`; `listKnowledgeArticles(filter, before, signal)`, `getKnowledgeArticle`, `createKnowledgeArticle(article)`, `updateKnowledgeArticle(id, article, baseVersion)`, `disableKnowledgeArticle(id)`, `listKnowledgeVersions(id, before, signal)`, `getKnowledgeVersion(id, version, signal)`, `activateKnowledgeVersion(id, version)`, `searchKnowledge(question, signal)`; `ArticleForm`, `NEW_ARTICLE`, `languageOf`, `formOf`, `parseTags`, `articleInput`, `sameArticle`, `ArticleProblems`, `articleProblems`; данные тестов `summary`, `article`, `versionOf`, `knowledgeAdmin`, `openKnowledge`.
+- Produces: `KnowledgeFilter`, `KnowledgeArticleInput`, `KnowledgeQuestion`; `listKnowledgeArticles(filter, before, signal)`, `getKnowledgeArticle`, `createKnowledgeArticle(article)`, `updateKnowledgeArticle(id, article, baseVersion)`, `disableKnowledgeArticle(id)`, `listKnowledgeVersions(id, before, signal)`, `getKnowledgeVersion(id, version, signal)`, `activateKnowledgeVersion(id, version)`, `searchKnowledge(question, signal)`; `ArticleForm`, `NEW_ARTICLE`, `languageOf`, `charCount`, `formOf`, `parseTags`, `articleInput`, `sameArticle`, `ArticleProblems`, `articleProblems`; данные тестов `summary`, `article`, `versionOf`, `knowledgeAdmin`, `openKnowledge`.
 
 - [ ] **Step 1: Написать падающие тесты**
 
@@ -290,6 +291,7 @@ import { article } from '../test/knowledge.js';
 import {
   articleInput,
   articleProblems,
+  charCount,
   formOf,
   languageOf,
   NEW_ARTICLE,
@@ -359,6 +361,25 @@ describe('the article form of the knowledge base', () => {
     ).toEqual({ tags: 'tooLong' });
   });
 
+  it('counts an emoji as one character, as the contract and `length` of the API do', () => {
+    expect(charCount('Оплата 💳')).toBe(8);
+    expect(
+      articleProblems({
+        ...NEW_ARTICLE,
+        title: '💳'.repeat(KNOWLEDGE_TITLE_MAX),
+        content: '💳'.repeat(KNOWLEDGE_CONTENT_MAX),
+        tags: '💳'.repeat(KNOWLEDGE_TAG_MAX),
+      }),
+    ).toEqual({});
+    expect(
+      articleProblems({
+        ...NEW_ARTICLE,
+        title: 'т',
+        content: '💳'.repeat(KNOWLEDGE_CONTENT_MAX + 1),
+      }),
+    ).toEqual({ content: 'tooLong' });
+  });
+
   it('takes a language of the select, and Russian for anything else', () => {
     expect(languageOf('ky')).toBe('ky');
     expect(languageOf('en')).toBe('ru');
@@ -366,11 +387,43 @@ describe('the article form of the knowledge base', () => {
 });
 ```
 
+Добавьте в тесты API части 2 последний тест — окно и API считают символы одинаково (эмодзи — один: так считают Zod, `char_length` и `length` в списке и истории), а хранилище части 2 до этой части считало единицы UTF-16 и отказывало в тексте, который контракт принимает:
+
+```bash
+node --input-type=module - <<'JS'
+import { readFileSync, writeFileSync } from 'node:fs';
+
+const path = 'apps/api/test/knowledge-api.int-spec.ts';
+const text = readFileSync(path, 'utf8');
+const end = '  });\n});\n';
+if (!text.endsWith(end)) throw new Error(`${path}: unexpected end`);
+const added = `
+  it('counts an emoji as one character, as the contract and the table do', async () => {
+    const full = await create({
+      title: '💳'.repeat(KNOWLEDGE_TITLE_MAX),
+      content: '💳'.repeat(KNOWLEDGE_CONTENT_MAX),
+      language: 'ru',
+    });
+
+    expect(full.length).toBe(KNOWLEDGE_CONTENT_MAX);
+    const tooLong = await call('POST', '/knowledge', {
+      body: { ...VISA, content: '💳'.repeat(KNOWLEDGE_CONTENT_MAX + 1) },
+    });
+    expect(tooLong.statusCode).toBe(400);
+  });
+`;
+writeFileSync(path, text.slice(0, -'});\n'.length) + added + '});\n');
+console.log('test added');
+JS
+```
+
+Expected: `test added`.
+
 - [ ] **Step 2: Убедиться, что тесты падают**
 
-Run: `pnpm vitest run apps/admin/src/api/knowledge.spec.ts apps/admin/src/knowledge/knowledge-form.spec.ts`
+Run: `pnpm vitest run apps/admin/src/api/knowledge.spec.ts apps/admin/src/knowledge/knowledge-form.spec.ts apps/api/test/knowledge-api.int-spec.ts`
 
-Expected: FAIL. Оба файла — `Failed to resolve import "./knowledge-form.js" from "apps/admin/src/knowledge/knowledge-form.spec.ts". Does the file exist?` (и `"./knowledge.js"` у `knowledge.spec.ts`): модулей ещё нет; `Test Files  2 failed (2)`, `Tests  no tests`.
+Expected: FAIL. Оба файла админки — `Failed to resolve import "./knowledge-form.js" from "apps/admin/src/knowledge/knowledge-form.spec.ts". Does the file exist?` (и `"./knowledge.js"` у `knowledge.spec.ts`): модулей ещё нет; новый тест API — `expected 400 to be 201` (хранилище считает эмодзи за два символа, а контракт и таблица — за один): `Test Files  3 failed (3)`, `Tests  1 failed | 8 passed (9)`.
 
 - [ ] **Step 3: Написать реализацию**
 
@@ -567,6 +620,12 @@ export const NEW_ARTICLE: ArticleForm = {
 export const languageOf = (value: string): KnowledgeLanguage =>
   KNOWLEDGE_LANGUAGES.find((language) => language === value) ?? 'ru';
 
+/**
+ * Characters as the contract (Zod), the table (`char_length`) and `length` of the API count them:
+ * code points, an emoji is one.
+ */
+export const charCount = (text: string): number => Array.from(text).length;
+
 /** The fields of an article as the dialog opens it. */
 export function formOf(article: KnowledgeArticle): ArticleForm {
   return {
@@ -631,32 +690,70 @@ export interface ArticleProblems {
 export function articleProblems(form: ArticleForm): ArticleProblems {
   const problems: ArticleProblems = {};
   if (form.title.trim() === '') problems.title = 'required';
-  else if (form.title.length > KNOWLEDGE_TITLE_MAX) problems.title = 'tooLong';
+  else if (charCount(form.title) > KNOWLEDGE_TITLE_MAX) problems.title = 'tooLong';
   if (form.content.trim() === '') problems.content = 'required';
-  else if (form.content.length > KNOWLEDGE_CONTENT_MAX) problems.content = 'tooLong';
+  else if (charCount(form.content) > KNOWLEDGE_CONTENT_MAX) problems.content = 'tooLong';
   const tags = parseTags(form.tags);
   if (tags.length > KNOWLEDGE_TAGS_MAX) problems.tags = 'tooMany';
-  else if (tags.some((tag) => tag.length > KNOWLEDGE_TAG_MAX)) problems.tags = 'tooLong';
+  else if (tags.some((tag) => charCount(tag) > KNOWLEDGE_TAG_MAX)) problems.tags = 'tooLong';
   return problems;
 }
 ```
 
+Приведите проверку хранилища части 2 к тому же счёту (до этого она считала единицы UTF-16 и была строже контракта и таблицы):
+
+```bash
+node --input-type=module - <<'JS'
+import { readFileSync, writeFileSync } from 'node:fs';
+
+/** Each edit: the text found exactly once, and what it becomes. Nothing is written on a miss. */
+const edit = (path, edits) => {
+  let text = readFileSync(path, 'utf8');
+  for (const [from, to] of edits) {
+    const count = text.split(from).length - 1;
+    if (count !== 1) throw new Error(`${path}: ${count} places for «${from.slice(0, 60)}»`);
+    text = text.replace(from, () => to);
+  }
+  return () => writeFileSync(path, text);
+};
+
+edit('apps/api/src/knowledge/knowledge-store.ts', [
+  [
+    '/** The text of an article cleaned (knowledge-text.ts) and checked against the limits. */',
+    `/** Characters as the contract (Zod) and the table (\`char_length\`) count them: an emoji is one. */
+const chars = (text: string): number => Array.from(text).length;
+
+/** The text of an article cleaned (knowledge-text.ts) and checked against the limits. */`,
+  ],
+  ['text.title.length > KNOWLEDGE_TITLE_MAX', 'chars(text.title) > KNOWLEDGE_TITLE_MAX'],
+  ['text.content.length > KNOWLEDGE_CONTENT_MAX', 'chars(text.content) > KNOWLEDGE_CONTENT_MAX'],
+  [
+    'text.tags.some((tag) => tag.length > KNOWLEDGE_TAG_MAX)',
+    'text.tags.some((tag) => chars(tag) > KNOWLEDGE_TAG_MAX)',
+  ],
+])();
+console.log('store updated');
+JS
+```
+
+Expected: `store updated`.
+
 - [ ] **Step 4: Убедиться, что тесты проходят**
 
-Run: `pnpm vitest run apps/admin/src/api/knowledge.spec.ts apps/admin/src/knowledge/knowledge-form.spec.ts`
+Run: `pnpm vitest run apps/admin/src/api/knowledge.spec.ts apps/admin/src/knowledge/knowledge-form.spec.ts apps/api/test/knowledge-api.int-spec.ts`
 
-Expected: PASS. `Test Files  2 passed (2)` и `Tests  9 passed (9)`.
+Expected: PASS. `Test Files  3 passed (3)` и `Tests  19 passed (19)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  272 passed (272)` и `Tests  2882 passed (2882)`. В прогоне плана — одно ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2881 passed (2882)`, известно по частям 1–2); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0 (основной файл админки не менялся: `index-….js 431.56 kB │ gzip: 131.37 kB`).
+Expected: код выхода 0; `Test Files  272 passed (272)` и `Tests  2886 passed (2886)`. В прогоне плана (до переноса и исправлений проверки) — одно ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2881 passed (2882)`, известно по частям 1–2); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0 (основной файл админки не менялся: `index-….js 431.56 kB │ gzip: 131.37 kB`).
 
 - [ ] **Step 6: Коммит**
 
 ```bash
-git add apps/admin/src/api/knowledge.ts apps/admin/src/api/knowledge.spec.ts apps/admin/src/knowledge/knowledge-form.ts apps/admin/src/knowledge/knowledge-form.spec.ts apps/admin/src/test/knowledge.ts
+git add apps/admin/src/api/knowledge.ts apps/admin/src/api/knowledge.spec.ts apps/admin/src/knowledge/knowledge-form.ts apps/admin/src/knowledge/knowledge-form.spec.ts apps/admin/src/test/knowledge.ts apps/api/src/knowledge/knowledge-store.ts apps/api/test/knowledge-api.int-spec.ts
 git commit -m "feat(admin): the requests of the knowledge base and the rules of its article dialog — tags in one line, no save without a change, the limits of the contract" \
   -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -879,7 +976,7 @@ describe('the article dialog of the knowledge base', () => {
     const save = within(dialog).getByRole('button', { name: 'Сохранить' });
     const content = within(dialog).getByRole('textbox', { name: 'Текст статьи' });
     expect(save).toBeDisabled();
-    expect(save).toHaveAccessibleDescription('Ничего не изменено');
+    expect(save).toHaveAccessibleDescription('Заполните заголовок и текст статьи');
     expect(content).toHaveAccessibleDescription(/^Символов: 0 из 10\s000$/);
 
     await user.type(within(dialog).getByRole('textbox', { name: 'Заголовок' }), 'Рассрочка');
@@ -978,6 +1075,17 @@ describe('the article dialog of the knowledge base', () => {
     await waitFor(() => expect(lists(api)).toBeGreaterThan(before));
   });
 
+  it('keeps the dialog and what was typed when a click lands beside it', async () => {
+    const api = knowledgeAdmin();
+    const { user, dialog, content } = await openArticle(api);
+    await user.type(content, ' Срочно.');
+
+    await user.click(document.querySelector('.mantine-Modal-overlay')!);
+
+    expect(dialog).toBeInTheDocument();
+    expect(content).toHaveValue('Шенгенскую визу оформляем за 15 дней. Срочно.');
+  });
+
   it('asks for Russian tags on an article in Kyrgyz', async () => {
     knowledgeAdmin([]);
     const { user } = await openKnowledge();
@@ -1017,7 +1125,7 @@ describe('the article dialog of the knowledge base', () => {
 
 Run: `pnpm vitest run apps/admin/src/pages/ai-knowledge.spec.tsx apps/admin/src/pages/ai-knowledge-edit.spec.tsx`
 
-Expected: FAIL. Десять тестов — `Unable to find role="tab" and name "База знаний"` (вкладки ещё нет); проходит только `is not there for a manager…` (раздел и так только для `admin`); `Test Files  2 failed (2)`, `Tests  11 failed | 1 passed (12)`.
+Expected: FAIL. Одиннадцать тестов — `Unable to find role="tab" and name "База знаний"` (вкладки ещё нет); проходит только `is not there for a manager…` (раздел и так только для `admin`); `Test Files  2 failed (2)`, `Tests  12 failed | 1 passed (13)`.
 
 - [ ] **Step 3: Написать реализацию**
 
@@ -1092,6 +1200,7 @@ export const knowledge = {
     length: 'Символов: {{length}} из {{max}}',
     active: 'Включена: AI находит эту статью',
     unchanged: 'Ничего не изменено',
+    empty: 'Заполните заголовок и текст статьи',
     save: 'Сохранить',
     invalid: {
       titleRequired: 'Введите заголовок',
@@ -1127,6 +1236,8 @@ export const knowledge = {
     confirmTitle: 'Вернуть версию {{version}}?',
     confirmText:
       'Её копия станет новой версией статьи, и AI сразу начнёт находить статью по этому тексту. Нынешняя версия останется в истории.',
+    confirmTextOff:
+      'Её копия станет новой версией статьи. Статья выключена: AI найдёт её, когда её включат в окне правки. Нынешняя версия останется в истории.',
     confirm: 'Да, вернуть',
     versionText: 'Версия {{version}}',
     noTags: 'Тегов нет',
@@ -1380,6 +1491,7 @@ import {
   type ArticleForm,
   articleInput,
   articleProblems,
+  charCount,
   formOf,
   languageOf,
   NEW_ARTICLE,
@@ -1494,7 +1606,7 @@ function ArticleFields({
         <Textarea
           label={t('form.content')}
           description={t('form.length', {
-            length: count(form.content.length),
+            length: count(charCount(form.content)),
             max: count(KNOWLEDGE_CONTENT_MAX),
           })}
           // A fixed height: `autosize` measures fonts through `document.fonts`, which tests lack.
@@ -1516,7 +1628,7 @@ function ArticleFields({
         <Group justify="flex-end">
           {unchanged && (
             <Text id={unchangedId} size="sm" c="dimmed">
-              {t('form.unchanged')}
+              {opened.edit === null ? t('form.empty') : t('form.unchanged')}
             </Text>
           )}
           <Button variant="default" onClick={onClose}>
@@ -1576,6 +1688,8 @@ export function ArticleDialog({ id, onClose }: { id: string | null; onClose: () 
       onClose={onClose}
       title={id === null ? t('form.newTitle') : t('form.editTitle')}
       size="xl"
+      // A click beside the dialog must not lose a text typed in it: Esc and «Отмена» close it.
+      closeOnClickOutside={false}
     >
       {body}
     </Modal>
@@ -2024,13 +2138,13 @@ export const ai = {
 
 Run: `pnpm vitest run apps/admin/src/pages/ai-knowledge.spec.tsx apps/admin/src/pages/ai-knowledge-edit.spec.tsx apps/admin/src/pages/ai-page.spec.tsx apps/admin/src/pages/ai-prompts.spec.tsx`
 
-Expected: PASS. `Test Files  4 passed (4)` и `Tests  21 passed (21)` (с прежними `ai-page.spec.tsx` и `ai-prompts.spec.tsx`: вкладка «Промпты» по-прежнему первая).
+Expected: PASS. `Test Files  4 passed (4)` и `Tests  22 passed (22)` (с прежними `ai-page.spec.tsx` и `ai-prompts.spec.tsx`: вкладка «Промпты» по-прежнему первая).
 
 - [ ] **Step 5: Прогнать все проверки, сборку и проверку админки**
 
 Run: `pnpm check && bash scripts/e2e-smoke.sh`
 
-Expected: код выхода 0; `Test Files  274 passed (274)` и `Tests  2894 passed (2894)`; сборка админки: `index-….js 431.68 kB │ gzip: 131.43 kB` (до части — `431.56 kB │ gzip: 131.37 kB`, +0,06 kB gzip), `ai-page-….js 16.82 kB │ gzip: 4.74 kB` (было `15.80 kB │ gzip: 4.37 kB`), отдельный `knowledge-tab-….js 18.58 kB │ gzip: 6.83 kB`; `e2e-smoke.sh`: `migrate: "applied":31`, `e2e exit: 0 4 passed`, `web exit: 0`, `error lines: 0`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2893 passed (2894)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
+Expected: код выхода 0; `Test Files  274 passed (274)` и `Tests  2899 passed (2899)`; сборка админки: `index-….js 431.68 kB │ gzip: 131.43 kB` (до части — `431.56 kB │ gzip: 131.37 kB`, +0,06 kB gzip), `ai-page-….js 16.82 kB │ gzip: 4.74 kB` (было `15.80 kB │ gzip: 4.37 kB`), отдельный `knowledge-tab-….js 18.58 kB │ gzip: 6.83 kB`; `e2e-smoke.sh`: `migrate: "applied":31`, `e2e exit: 0 4 passed`, `web exit: 0`, `error lines: 0`. В прогоне плана (до переноса и исправлений проверки) — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2893 passed (2894)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -2143,6 +2257,10 @@ describe('the history of an article of the knowledge base', () => {
 
   it('goes back to a version after asking, and reads the history again', async () => {
     const api = knowledgeAdmin();
+    api.on('GET', `/knowledge/${ARTICLE_ID}/versions/1`, {
+      status: 200,
+      body: { ...versionOf(1), content: 'Визу оформляем за 20 дней.' },
+    });
     api.on('POST', `/knowledge/${ARTICLE_ID}/activate`, {
       status: 200,
       body: article({ version: 4 }),
@@ -2151,6 +2269,8 @@ describe('the history of an article of the knowledge base', () => {
 
     await user.click(await within(dialog).findByRole('button', { name: 'Вернуть версию 1' }));
     expect(within(dialog).getByText(/Её копия станет новой версией статьи/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Да, вернуть' })).toHaveFocus();
+    expect(await within(dialog).findByRole('heading', { name: 'Версия 1' })).toBeInTheDocument();
     const before = reads(api, VERSIONS);
     await user.click(within(dialog).getByRole('button', { name: 'Да, вернуть' }));
 
@@ -2164,6 +2284,35 @@ describe('the history of an article of the knowledge base', () => {
     await waitFor(() =>
       expect(within(dialog).queryByText(/Её копия станет/)).not.toBeInTheDocument(),
     );
+  });
+
+  it('does not promise that the AI finds a switched-off article after going back', async () => {
+    const api = knowledgeAdmin([summary({ active: false })]);
+    const { user, dialog } = await openHistory(api);
+
+    await user.click(await within(dialog).findByRole('button', { name: 'Вернуть версию 1' }));
+
+    expect(
+      within(dialog).getByText(/Статья выключена: AI найдёт её, когда её включат/),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/AI сразу начнёт находить/)).not.toBeInTheDocument();
+  });
+
+  it('says the history did not load and asks again', async () => {
+    const api = knowledgeAdmin();
+    api.on('GET', `/knowledge/${ARTICLE_ID}/versions`, {
+      status: 503,
+      body: { statusCode: 503, code: 'SERVICE_UNAVAILABLE', message: 'Down' },
+    });
+    const { user } = await openKnowledge();
+    await user.click(await screen.findByRole('button', { name: 'История статьи «Виза в Шенген»' }));
+    const dialog = await screen.findByRole('dialog', { name: 'История: Виза в Шенген' });
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+    withHistory(api);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Повторить' }));
+
+    expect(await within(dialog).findByRole('table', { name: 'Версии статьи' })).toBeInTheDocument();
   });
 
   it('switches a switched-on article off after asking', async () => {
@@ -2248,7 +2397,9 @@ describe('the search check of the knowledge base', () => {
     await user.click(run);
 
     const found = await within(check).findByRole('article', { name: 'Виза в Шенген' });
-    expect(within(check).getByText('Найдено статей: 1. AI получит их так:')).toBeInTheDocument();
+    expect(within(check).getByRole('status')).toHaveTextContent(
+      'Найдено статей: 1. AI получит их так:',
+    );
     expect(within(found).getByText('Изменена 14 окт. 2026 г.')).toBeInTheDocument();
     expect(
       within(found).getByRole('region', { name: 'Текст статьи «Виза в Шенген» для AI' }),
@@ -2274,9 +2425,9 @@ describe('the search check of the knowledge base', () => {
     await user.type(question, 'рассрочка');
     await user.click(run);
 
-    expect(
-      await within(check).findByText('Ничего не найдено. AI получит такой ответ:'),
-    ).toBeInTheDocument();
+    expect(await within(check).findByRole('status')).toHaveTextContent(
+      'Ничего не найдено. AI получит такой ответ:',
+    );
     expect(within(check).getByRole('region', { name: 'Ответ для AI' })).toHaveTextContent(
       'В базе знаний ответа нет. Не придумывай ответ.',
     );
@@ -2321,7 +2472,7 @@ describe('the search check of the knowledge base', () => {
 
 Run: `pnpm vitest run apps/admin/src/pages/ai-knowledge-history.spec.tsx apps/admin/src/pages/ai-knowledge-search.spec.tsx`
 
-Expected: FAIL. `Unable to find role="button" and name "История статьи «Виза в Шенген»"` (два теста), `… "Выключить статью «Виза в Шенген»"` и `Unable to find role="region" and name "Проверить поиск"` (четыре теста); `Test Files  2 failed (2)`, `Tests  7 failed (7)`.
+Expected: FAIL. `Unable to find role="button" and name "История статьи «Виза в Шенген»"` (четыре теста), `… "Выключить статью «Виза в Шенген»"` и `Unable to find role="region" and name "Проверить поиск"` (четыре теста); `Test Files  2 failed (2)`, `Tests  9 failed (9)`.
 
 - [ ] **Step 3: Написать реализацию**
 
@@ -2473,9 +2624,12 @@ export function HistoryDialog({
     );
   } else if (versions.data === undefined) {
     list = (
-      <Alert color="red" role="alert">
-        {errorMessage(versions.error, common)}
-      </Alert>
+      <Stack align="flex-start">
+        <Alert color="red" role="alert">
+          {errorMessage(versions.error, common)}
+        </Alert>
+        <Button onClick={() => void versions.refetch()}>{common('errors.retry')}</Button>
+      </Stack>
     );
   } else {
     const all = versions.data.pages.flatMap((page) => page.versions);
@@ -2501,7 +2655,10 @@ export function HistoryDialog({
                   version={version}
                   current={version.version === current}
                   onShow={() => setShown(version.version)}
-                  onRestore={() => setConfirm(version.version)}
+                  onRestore={() => {
+                    setConfirm(version.version);
+                    setShown(version.version);
+                  }}
                 />
               ))}
             </Table.Tbody>
@@ -2531,7 +2688,9 @@ export function HistoryDialog({
         {confirm !== undefined && (
           <Alert color="yellow" title={t('versions.confirmTitle', { version: confirm })}>
             <Stack gap="xs">
-              <Text size="sm">{t('versions.confirmText')}</Text>
+              <Text size="sm">
+                {article.active ? t('versions.confirmText') : t('versions.confirmTextOff')}
+              </Text>
               {restore.error && (
                 <Text size="sm" c="red" role="alert">
                   {errorMessage(restore.error, common)}
@@ -2540,6 +2699,8 @@ export function HistoryDialog({
               <Group gap="xs">
                 <Button
                   size="xs"
+                  // The question is above the list: focus (and the screen) goes to it.
+                  autoFocus
                   loading={restore.isPending}
                   onClick={() =>
                     restore.mutate(confirm, { onSuccess: () => setConfirm(undefined) })
@@ -2619,7 +2780,7 @@ import { errorMessage } from '../api/error-message.js';
 import type { KnowledgeQuestion } from '../api/knowledge.js';
 import { formatDay, formatDecimal } from '../format.js';
 import { ArticleText } from './article-text.js';
-import { languageOf } from './knowledge-form.js';
+import { charCount, languageOf } from './knowledge-form.js';
 import { useKnowledgeTranslation } from './knowledge-i18n.js';
 import { useKnowledgeSearch } from './use-knowledge.js';
 
@@ -2629,14 +2790,14 @@ function Answer({ answer }: { answer: KnowledgeSearchResponse }) {
   if (answer.status === 'not_found') {
     return (
       <Stack gap={4}>
-        <Text>{t('check.notFound')}</Text>
+        <Text role="status">{t('check.notFound')}</Text>
         <ArticleText content={answer.message ?? ''} label={t('check.answer')} />
       </Stack>
     );
   }
   return (
     <Stack gap="xs">
-      <Text>{t('check.found', { n: answer.articles.length })}</Text>
+      <Text role="status">{t('check.found', { n: answer.articles.length })}</Text>
       {answer.articles.map((article) => (
         <Paper key={article.id} withBorder p="sm" component="article" aria-label={article.title}>
           <Stack gap={4}>
@@ -2677,7 +2838,7 @@ export function SearchCheck() {
       setProblem('required');
       return;
     }
-    if (q.length > KNOWLEDGE_QUERY_MAX) {
+    if (charCount(q) > KNOWLEDGE_QUERY_MAX) {
       setProblem('tooLong');
       return;
     }
@@ -2752,7 +2913,7 @@ export function SearchCheck() {
             </Button>
           </Stack>
         </form>
-        <div aria-live="polite">{answer}</div>
+        <div>{answer}</div>
       </Stack>
     </Paper>
   );
@@ -3072,13 +3233,13 @@ export function KnowledgeTab() {
 
 Run: `pnpm vitest run apps/admin/src/pages/ai-knowledge-history.spec.tsx apps/admin/src/pages/ai-knowledge-search.spec.tsx apps/admin/src/pages/ai-knowledge.spec.tsx apps/admin/src/pages/ai-knowledge-edit.spec.tsx`
 
-Expected: PASS. `Test Files  4 passed (4)` и `Tests  19 passed (19)`.
+Expected: PASS. `Test Files  4 passed (4)` и `Tests  21 passed (21)`.
 
 - [ ] **Step 5: Прогнать все проверки, сборку и проверку админки**
 
 Run: `pnpm check && bash scripts/e2e-smoke.sh`
 
-Expected: код выхода 0; `Test Files  276 passed (276)` и `Tests  2901 passed (2901)` (без ложных падений); сборка админки: `index-….js 431.63 kB │ gzip: 131.40 kB` (+0,03 kB gzip к основе), `ai-page-….js 16.82 kB │ gzip: 4.77 kB`, `knowledge-tab-….js 26.56 kB │ gzip: 8.48 kB`; `e2e-smoke.sh`: `migrate: "applied":31`, `e2e exit: 0 4 passed`, `web exit: 0`, `error lines: 0`.
+Expected: код выхода 0; `Test Files  276 passed (276)` и `Tests  2908 passed (2908)` (без ложных падений); сборка админки: `index-….js 431.63 kB │ gzip: 131.39 kB` (+0,02 kB gzip к основе), `ai-page-….js 16.82 kB │ gzip: 4.78 kB`, `knowledge-tab-….js 27.15 kB │ gzip: 8.61 kB`; `e2e-smoke.sh`: `migrate: "applied":31`, `e2e exit: 0 4 passed`, `web exit: 0`, `error lines: 0`.
 
 - [ ] **Step 6: Коммит**
 
@@ -3140,16 +3301,16 @@ const writes = [
 
 - **Часть 7.** Живая проверка: статьи владельца (или черновики) проверить «Проверить поиск» в «AI» → «База знаний» теми вопросами, что задают клиенты, на \`ru\` и \`ky\` — промахи («Ничего не найдено» при статье на эту тему) записать в «Итоги» как повод для тегов или эмбеддингов (карта, раздел 3).
 - **Тексты разделов.** Тексты базы знаний — своё пространство i18n \`knowledge\`, которое вкладка добавляет при первом открытии (\`knowledge/knowledge-i18n.ts\`); остальные тексты раздела «AI» (\`ru-ai.ts\`) и «Заявок» (\`ru-leads.ts\`) по-прежнему в основном файле (перенос части 6 этапа 4 «тексты разделов — отдельными пространствами») — тем же приёмом, когда понадобится уменьшить основной файл.
-- **Оставлено:** «Вернуть» в истории статьи сверки \`baseVersion\` не делает (как у промптов); включить статью — только из окна статьи (флажок «Включена»), отдельной кнопки в строке нет; поиск списка — подстрока заголовка и тегов, как у API (без форм слов: формы слов — у «Проверить поиск»); в «Проверить поиск» нет показа, какой способ нашёл статью (слова, триграммы) — API его не отдаёт; менеджеры базу знаний не видят (вопрос 3 части 2).
+- **Оставлено:** «Вернуть» в истории статьи сверки \`baseVersion\` не делает (как у промптов); включить статью — только из окна статьи (флажок «Включена»), отдельной кнопки в строке нет; поиск списка — подстрока заголовка и тегов, как у API (без форм слов: формы слов — у «Проверить поиск»); в «Проверить поиск» нет показа, какой способ нашёл статью (слова, триграммы) — API его не отдаёт; менеджеры базу знаний не видят (вопрос 3 части 2); вопрос «Вернуть» у «Промптов» (\`ai/prompts-tab.tsx\`) — без фокуса, приём — \`autoFocus\` на «Да, вернуть», как в истории статьи; поле поиска списка: \`maxLength={KNOWLEDGE_TITLE_MAX}\` браузер считает в UTF-16 — строже контракта на эмодзи (для поиска по заголовку безразлично); окно статьи после 409 — только «скопируйте и откройте снова» (как у промптов), слияния текста нет.
 
 **Вопросы владельцу** (координатор передаёт после слияния): (1) статьи базы знаний — 5–10 на темы «визы, документы, оплата и рассрочка, отмена и возврат, страховка, контакты офиса» (вопрос 1 части 2): раздел готов, примеры тем показаны в пустом разделе; после первых статей — проверить их «Проверить поиск» вопросами клиентов; (2) подсказка «к кыргызской статье добавляйте русские теги» сделана в окне статьи (вопрос 2 части 2 — ответ по умолчанию; если нужно иначе — сказать); (3) база знаний пока только у администратора (вопрос 3 части 2).
 
 ## 6. Учесть из этапов 1–4`,
     ],
     [
-      '`db:check` — без замечаний; `check-files` — 0 расхождений.\n',
-      `\`db:check\` — без замечаний; \`check-files\` — 0 расхождений.
-- **Часть 3** — план \`03-knowledge-admin.md\` (4 задачи: запросы и правила окна статьи; вкладка «База знаний» со списком и окном статьи; история с возвратом, выключение и «Проверить поиск»; документы). Основа — ветка \`stage-5-part-2\` e6a590f; после слияния части 2 — \`git rebase --onto main e6a590f stage-5-part-3\`. Миграций нет. Тесты: 2873 → 2901 (270 → 276 файлов). Основной файл сборки админки: 131,37 → 131,40 kB gzip (+0,03); вкладка — отдельный файл 8,48 kB gzip. \`e2e-smoke.sh\` — 4 passed, \`error lines: 0\`; \`check-files\` — 0 расхождений.
+      '`pg_trgm` 1.6 есть в образе сервера, роль `amin` — владелец базы.\n',
+      `\`pg_trgm\` 1.6 есть в образе сервера, роль \`amin\` — владелец базы.
+- **Часть 3** — план \`03-knowledge-admin.md\` (4 задачи: запросы и правила окна статьи; вкладка «База знаний» со списком и окном статьи; история с возвратом, выключение и «Проверить поиск»; документы). Основа — ветка \`stage-5-part-2\` e6a590f, перенесена на \`main\` 9fc9d22 (\`git rebase --onto main e6a590f stage-5-part-3\`). Миграций нет. Тесты: 2875 → 2908 (270 → 276 файлов) после переноса и исправлений проверки (на основе — 2873 → 2901). Основной файл сборки админки: 131,37 → 131,39 kB gzip (+0,02); вкладка — отдельный файл 8,61 kB gzip. \`e2e-smoke.sh\` — 4 passed, \`error lines: 0\`; \`check-files\` — 0 расхождений.
 `,
     ],
   ]),
@@ -3167,7 +3328,7 @@ Expected: `docs updated`.
 
 Run: `pnpm check`
 
-Expected: код выхода 0; `Test Files  276 passed (276)` и `Tests  2901 passed (2901)` (документы тестов не меняют).
+Expected: код выхода 0; `Test Files  276 passed (276)` и `Tests  2908 passed (2908)` (документы тестов не меняют).
 
 - [ ] **Step 3: Коммит**
 

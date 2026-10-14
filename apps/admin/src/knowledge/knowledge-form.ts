@@ -37,6 +37,12 @@ export const NEW_ARTICLE: ArticleForm = {
 export const languageOf = (value: string): KnowledgeLanguage =>
   KNOWLEDGE_LANGUAGES.find((language) => language === value) ?? 'ru';
 
+/**
+ * Characters as the contract (Zod), the table (`char_length`) and `length` of the API count them:
+ * code points, an emoji is one.
+ */
+export const charCount = (text: string): number => Array.from(text).length;
+
 /** The fields of an article as the dialog opens it. */
 export function formOf(article: KnowledgeArticle): ArticleForm {
   return {
@@ -101,11 +107,11 @@ export interface ArticleProblems {
 export function articleProblems(form: ArticleForm): ArticleProblems {
   const problems: ArticleProblems = {};
   if (form.title.trim() === '') problems.title = 'required';
-  else if (form.title.length > KNOWLEDGE_TITLE_MAX) problems.title = 'tooLong';
+  else if (charCount(form.title) > KNOWLEDGE_TITLE_MAX) problems.title = 'tooLong';
   if (form.content.trim() === '') problems.content = 'required';
-  else if (form.content.length > KNOWLEDGE_CONTENT_MAX) problems.content = 'tooLong';
+  else if (charCount(form.content) > KNOWLEDGE_CONTENT_MAX) problems.content = 'tooLong';
   const tags = parseTags(form.tags);
   if (tags.length > KNOWLEDGE_TAGS_MAX) problems.tags = 'tooMany';
-  else if (tags.some((tag) => tag.length > KNOWLEDGE_TAG_MAX)) problems.tags = 'tooLong';
+  else if (tags.some((tag) => charCount(tag) > KNOWLEDGE_TAG_MAX)) problems.tags = 'tooLong';
   return problems;
 }

@@ -42,7 +42,7 @@ describe('the article dialog of the knowledge base', () => {
     const save = within(dialog).getByRole('button', { name: 'Сохранить' });
     const content = within(dialog).getByRole('textbox', { name: 'Текст статьи' });
     expect(save).toBeDisabled();
-    expect(save).toHaveAccessibleDescription('Ничего не изменено');
+    expect(save).toHaveAccessibleDescription('Заполните заголовок и текст статьи');
     expect(content).toHaveAccessibleDescription(/^Символов: 0 из 10\s000$/);
 
     await user.type(within(dialog).getByRole('textbox', { name: 'Заголовок' }), 'Рассрочка');
@@ -139,6 +139,17 @@ describe('the article dialog of the knowledge base', () => {
     expect(save).toBeDisabled();
     expect(content).toHaveValue('Шенгенскую визу оформляем за 15 дней. Срочно.');
     await waitFor(() => expect(lists(api)).toBeGreaterThan(before));
+  });
+
+  it('keeps the dialog and what was typed when a click lands beside it', async () => {
+    const api = knowledgeAdmin();
+    const { user, dialog, content } = await openArticle(api);
+    await user.type(content, ' Срочно.');
+
+    await user.click(document.querySelector('.mantine-Modal-overlay')!);
+
+    expect(dialog).toBeInTheDocument();
+    expect(content).toHaveValue('Шенгенскую визу оформляем за 15 дней. Срочно.');
   });
 
   it('asks for Russian tags on an article in Kyrgyz', async () => {

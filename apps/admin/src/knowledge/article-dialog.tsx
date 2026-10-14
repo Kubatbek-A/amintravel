@@ -29,6 +29,7 @@ import {
   type ArticleForm,
   articleInput,
   articleProblems,
+  charCount,
   formOf,
   languageOf,
   NEW_ARTICLE,
@@ -143,7 +144,7 @@ function ArticleFields({
         <Textarea
           label={t('form.content')}
           description={t('form.length', {
-            length: count(form.content.length),
+            length: count(charCount(form.content)),
             max: count(KNOWLEDGE_CONTENT_MAX),
           })}
           // A fixed height: `autosize` measures fonts through `document.fonts`, which tests lack.
@@ -165,7 +166,7 @@ function ArticleFields({
         <Group justify="flex-end">
           {unchanged && (
             <Text id={unchangedId} size="sm" c="dimmed">
-              {t('form.unchanged')}
+              {opened.edit === null ? t('form.empty') : t('form.unchanged')}
             </Text>
           )}
           <Button variant="default" onClick={onClose}>
@@ -225,6 +226,8 @@ export function ArticleDialog({ id, onClose }: { id: string | null; onClose: () 
       onClose={onClose}
       title={id === null ? t('form.newTitle') : t('form.editTitle')}
       size="xl"
+      // A click beside the dialog must not lose a text typed in it: Esc and «Отмена» close it.
+      closeOnClickOutside={false}
     >
       {body}
     </Modal>

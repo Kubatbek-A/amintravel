@@ -24,7 +24,7 @@ import { errorMessage } from '../api/error-message.js';
 import type { KnowledgeQuestion } from '../api/knowledge.js';
 import { formatDay, formatDecimal } from '../format.js';
 import { ArticleText } from './article-text.js';
-import { languageOf } from './knowledge-form.js';
+import { charCount, languageOf } from './knowledge-form.js';
 import { useKnowledgeTranslation } from './knowledge-i18n.js';
 import { useKnowledgeSearch } from './use-knowledge.js';
 
@@ -34,14 +34,14 @@ function Answer({ answer }: { answer: KnowledgeSearchResponse }) {
   if (answer.status === 'not_found') {
     return (
       <Stack gap={4}>
-        <Text>{t('check.notFound')}</Text>
+        <Text role="status">{t('check.notFound')}</Text>
         <ArticleText content={answer.message ?? ''} label={t('check.answer')} />
       </Stack>
     );
   }
   return (
     <Stack gap="xs">
-      <Text>{t('check.found', { n: answer.articles.length })}</Text>
+      <Text role="status">{t('check.found', { n: answer.articles.length })}</Text>
       {answer.articles.map((article) => (
         <Paper key={article.id} withBorder p="sm" component="article" aria-label={article.title}>
           <Stack gap={4}>
@@ -82,7 +82,7 @@ export function SearchCheck() {
       setProblem('required');
       return;
     }
-    if (q.length > KNOWLEDGE_QUERY_MAX) {
+    if (charCount(q) > KNOWLEDGE_QUERY_MAX) {
       setProblem('tooLong');
       return;
     }
@@ -157,7 +157,7 @@ export function SearchCheck() {
             </Button>
           </Stack>
         </form>
-        <div aria-live="polite">{answer}</div>
+        <div>{answer}</div>
       </Stack>
     </Paper>
   );

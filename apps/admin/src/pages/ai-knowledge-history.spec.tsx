@@ -78,6 +78,10 @@ describe('the history of an article of the knowledge base', () => {
 
   it('goes back to a version after asking, and reads the history again', async () => {
     const api = knowledgeAdmin();
+    api.on('GET', `/knowledge/${ARTICLE_ID}/versions/1`, {
+      status: 200,
+      body: { ...versionOf(1), content: 'Визу оформляем за 20 дней.' },
+    });
     api.on('POST', `/knowledge/${ARTICLE_ID}/activate`, {
       status: 200,
       body: article({ version: 4 }),
@@ -86,6 +90,8 @@ describe('the history of an article of the knowledge base', () => {
 
     await user.click(await within(dialog).findByRole('button', { name: 'Вернуть версию 1' }));
     expect(within(dialog).getByText(/Её копия станет новой версией статьи/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Да, вернуть' })).toHaveFocus();
+    expect(await within(dialog).findByRole('heading', { name: 'Версия 1' })).toBeInTheDocument();
     const before = reads(api, VERSIONS);
     await user.click(within(dialog).getByRole('button', { name: 'Да, вернуть' }));
 
@@ -99,6 +105,35 @@ describe('the history of an article of the knowledge base', () => {
     await waitFor(() =>
       expect(within(dialog).queryByText(/Её копия станет/)).not.toBeInTheDocument(),
     );
+  });
+
+  it('does not promise that the AI finds a switched-off article after going back', async () => {
+    const api = knowledgeAdmin([summary({ active: false })]);
+    const { user, dialog } = await openHistory(api);
+
+    await user.click(await within(dialog).findByRole('button', { name: 'Вернуть версию 1' }));
+
+    expect(
+      within(dialog).getByText(/Статья выключена: AI найдёт её, когда её включат/),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/AI сразу начнёт находить/)).not.toBeInTheDocument();
+  });
+
+  it('says the history did not load and asks again', async () => {
+    const api = knowledgeAdmin();
+    api.on('GET', `/knowledge/${ARTICLE_ID}/versions`, {
+      status: 503,
+      body: { statusCode: 503, code: 'SERVICE_UNAVAILABLE', message: 'Down' },
+    });
+    const { user } = await openKnowledge();
+    await user.click(await screen.findByRole('button', { name: 'История статьи «Виза в Шенген»' }));
+    const dialog = await screen.findByRole('dialog', { name: 'История: Виза в Шенген' });
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+    withHistory(api);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Повторить' }));
+
+    expect(await within(dialog).findByRole('table', { name: 'Версии статьи' })).toBeInTheDocument();
   });
 
   it('switches a switched-on article off after asking', async () => {
