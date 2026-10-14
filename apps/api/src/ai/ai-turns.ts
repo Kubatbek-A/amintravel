@@ -22,6 +22,7 @@ import { QueueService } from '../queue/queue.module.js';
 import { aiReplyQueue } from '../queue/queues.js';
 import type { CustomerLanguage } from './ai-context.js';
 import { AiRunLog, bishkekDayStart } from './ai-run-log.js';
+import { lockDailyBudget, spentSince } from './daily-spend.js';
 
 export { bishkekDayStart };
 
@@ -323,9 +324,10 @@ export class AiTurns {
       }
     }
     if (!conditions.keyed) return { kind: 'skip', reason: 'no_key' };
-    // One take at a time reads the spending: two jobs never both find the last cents free.
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('ai.daily-budget', 0))`);
-    if ((await this.#spentToday(tx, now)) >= conditions.dailyBudgetUsd) {
+    // One reader of the spending at a time — the takes and the transcriptions (stage 5, part 4): two
+    // never both find the last cents free. The turns and the transcriptions spend one limit.
+    await lockDailyBudget(tx);
+    if ((await spentSince(tx, bishkekDayStart(now))) >= conditions.dailyBudgetUsd) {
       return { kind: 'skip', reason: 'budget' };
     }
     return { kind: 'go', numbers };
@@ -372,15 +374,6 @@ export class AiTurns {
       .limit(1);
     if (waiting === undefined) return null;
     return new Date(Math.min(now.getTime() + MEDIA_WAIT_STEP_MS, until));
-  }
-
-  /** What the AI cost since midnight in Bishkek, in US dollars (by `ai_runs_created_at_idx`). */
-  async #spentToday(tx: Tx, now: Date): Promise<number> {
-    const [row] = await tx
-      .select({ spent: sql<string>`coalesce(sum(${aiRuns.costUsd}), 0)` })
-      .from(aiRuns)
-      .where(gte(aiRuns.createdAt, bishkekDayStart(now)));
-    return Number(row?.spent ?? 0);
   }
 
   /** The job looks again at `at`: its own job of the queue, in this transaction. */

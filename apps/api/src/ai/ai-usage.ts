@@ -1,6 +1,7 @@
 import {
   type AiToday,
   USAGE_DEFAULT_DAYS,
+  type UsageMediaDay,
   type UsageQuery,
   type UsageResponse,
 } from '@amin/contracts';
@@ -8,9 +9,10 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, count, desc, gte, inArray, lt, sql, sum } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import { aiRuns, conversations } from '../db/schema.js';
+import { aiRuns, conversations, mediaRuns } from '../db/schema.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { bishkekDayStart } from './ai-turns.js';
+import { spentSince } from './daily-spend.js';
 
 /** Bishkek is UTC+6 all year (the daily limit's day, ai-turns.ts). */
 const OFFSET = '+06:00';
@@ -28,13 +30,15 @@ function addDays(date: string, days: number): string {
 
 // A literal, not a parameter: the same expression is selected and grouped by.
 const runDay = sql<string>`to_char(${aiRuns.createdAt} at time zone 'Asia/Bishkek', 'YYYY-MM-DD')`;
+const mediaDay = sql<string>`to_char(${mediaRuns.createdAt} at time zone 'Asia/Bishkek', 'YYYY-MM-DD')`;
 
 /**
  * What the AI costs (spec, sections 9 «AI» and 15; stage 4, part 5): the passes of the turns by
  * Bishkek day and model, from `ai_runs` by their time (`ai_runs_created_at_idx`: a range, never the
  * whole table), and what today stands at against the daily limit. The cost of each pass was counted
  * when it was made, by the prices of AI_MODELS at the time; a later change of prices does not
- * change it.
+ * change it. The transcriptions of voice messages (stage 5, part 4: `media_runs`, by day, kind and
+ * model) are apart, in `media`, and in the total and the limit with the passes.
  */
 @Injectable()
 export class AiUsage {
@@ -47,7 +51,23 @@ export class AiUsage {
   async byDay(query: UsageQuery, now = new Date()): Promise<UsageResponse> {
     const to = query.to ?? bishkekDate(now);
     const from = query.from ?? addDays(to, -(USAGE_DEFAULT_DAYS - 1));
-    const rows = await this.db
+    const since = new Date(`${from}T00:00:00${OFFSET}`);
+    const until = new Date(`${addDays(to, 1)}T00:00:00${OFFSET}`);
+    const [rows, media] = await Promise.all([this.#runs(since, until), this.#media(since, until)]);
+    const totalUsd = [...rows, ...media].reduce((total, row) => total + row.costUsd, 0);
+    return {
+      from,
+      to,
+      days: rows,
+      media,
+      // Dollars are kept to 8 decimals (`ai_runs.cost_usd`): the sum of the days is rounded so.
+      totalUsd: Math.round(totalUsd * 1e8) / 1e8,
+    };
+  }
+
+  /** The passes of the turns from `since` to `until`, by day and model. */
+  #runs(since: Date, until: Date) {
+    return this.db
       .select({
         date: runDay,
         model: aiRuns.model,
@@ -59,31 +79,37 @@ export class AiUsage {
         costUsd: sum(aiRuns.costUsd).mapWith(Number),
       })
       .from(aiRuns)
-      .where(
-        and(
-          gte(aiRuns.createdAt, new Date(`${from}T00:00:00${OFFSET}`)),
-          lt(aiRuns.createdAt, new Date(`${addDays(to, 1)}T00:00:00${OFFSET}`)),
-        ),
-      )
+      .where(and(gte(aiRuns.createdAt, since), lt(aiRuns.createdAt, until)))
       .groupBy(runDay, aiRuns.model)
       .orderBy(desc(runDay), asc(aiRuns.model));
-    const totalUsd = rows.reduce((total, row) => total + row.costUsd, 0);
-    return {
-      from,
-      to,
-      days: rows,
-      // Dollars are kept to 8 decimals (`ai_runs.cost_usd`): the sum of the days is rounded so.
-      totalUsd: Math.round(totalUsd * 1e8) / 1e8,
-    };
   }
 
-  /** Today by Bishkek time: what the AI spent against its limit, and who waits because of it. */
+  /** The requests about the customers' files from `since` to `until`, by day, kind and model. */
+  #media(since: Date, until: Date): Promise<UsageMediaDay[]> {
+    return this.db
+      .select({
+        date: mediaDay,
+        kind: mediaRuns.kind,
+        model: mediaRuns.model,
+        runs: count(),
+        audioSeconds: sql<number>`coalesce(sum(${mediaRuns.audioSeconds}), 0)`.mapWith(Number),
+        inputTokens: sum(mediaRuns.inputTokens).mapWith(Number),
+        outputTokens: sum(mediaRuns.outputTokens).mapWith(Number),
+        costUsd: sum(mediaRuns.costUsd).mapWith(Number),
+      })
+      .from(mediaRuns)
+      .where(and(gte(mediaRuns.createdAt, since), lt(mediaRuns.createdAt, until)))
+      .groupBy(mediaDay, mediaRuns.kind, mediaRuns.model)
+      .orderBy(desc(mediaDay), asc(mediaRuns.kind), asc(mediaRuns.model));
+  }
+
+  /**
+   * Today by Bishkek time: what the AI spent against its limit — its turns and the transcriptions —
+   * and who waits because of it.
+   */
   async today(now = new Date()): Promise<AiToday> {
-    const [[spent], waiting, enabled, model, effort, dailyBudgetUsd] = await Promise.all([
-      this.db
-        .select({ costUsd: sql<string>`coalesce(sum(${aiRuns.costUsd}), 0)`.mapWith(Number) })
-        .from(aiRuns)
-        .where(gte(aiRuns.createdAt, bishkekDayStart(now))),
+    const [spentUsd, waiting, enabled, model, effort, dailyBudgetUsd] = await Promise.all([
+      spentSince(this.db, bishkekDayStart(now)),
       this.db
         .select({ attention: conversations.attention, conversations: count() })
         .from(conversations)
@@ -94,7 +120,6 @@ export class AiUsage {
       this.settings.get('ai.effort'),
       this.settings.get('ai.dailyBudgetUsd'),
     ]);
-    const spentUsd = spent!.costUsd;
     const waitingFor = (attention: 'ai_no_key' | 'ai_budget') =>
       waiting.find((row) => row.attention === attention)?.conversations ?? 0;
     return {
