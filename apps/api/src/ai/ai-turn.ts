@@ -165,7 +165,11 @@ export class AiTurn {
     // What the tools asked: a lead outweighs a request for a manager (its note says more).
     let handoff: AiHandoff | null = null;
     // One per pass: the new prices told in it (create_lead).
-    const toolContext: ToolContext = { conversationId, pricesTold: new Set<string>() };
+    const toolContext: ToolContext = {
+      conversationId,
+      language: context.language,
+      pricesTold: new Set<string>(),
+    };
     const fail = async (error: AiTurnError): Promise<never> => {
       error.handoff = handoff;
       await this.runs.fail(

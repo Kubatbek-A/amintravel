@@ -1,5 +1,7 @@
 import {
   BUDGET_CURRENCIES,
+  KNOWLEDGE_QUERY_MAX,
+  type KnowledgeLanguage,
   SEARCH_MAX_ADULTS,
   SEARCH_MAX_CHILD_AGE,
   SEARCH_MAX_CHILDREN,
@@ -19,6 +21,7 @@ import {
   HANDOFF_SUMMARY_MAX,
   HANDOFF_TOPICS,
 } from '../conversations/system-notes.js';
+import { KnowledgeSearch, knowledgeAnswer, NO_KNOWLEDGE } from '../knowledge/knowledge-search.js';
 import { SearchOptionsService } from '../search/search-options.js';
 import { toOfferSummary } from '../search/search-store.js';
 import { SearchQueryError, SearchService } from '../search/search.service.js';
@@ -41,12 +44,14 @@ const TOOL_NAME_MAX = 64;
 const TOOL_ERROR_MAX = 200;
 
 /**
- * What a tool call is about: the conversation of the turn; `pricesTold` — the new prices
+ * What a tool call is about: the conversation of the turn; `language` — the customer's, as the turn
+ * read it (the knowledge base gives articles in it first); `pricesTold` — the new prices
  * `create_lead` told the model in this pass (the customer agrees to one in a message of their own,
  * never in the pass that told it). AiTurn gives one per pass.
  */
 export interface ToolContext {
   conversationId: string;
+  language?: KnowledgeLanguage | null;
   pricesTold?: Set<string>;
 }
 
@@ -165,7 +170,12 @@ const OfferDetailsInput = z.object({
 });
 
 const KnowledgeInput = z.object({
-  question: z.string().max(500).describe('Вопрос клиента своими словами'),
+  query: z
+    .string()
+    .max(KNOWLEDGE_QUERY_MAX)
+    .describe(
+      'Ключевые слова вопроса клиента на русском через пробел (и на кыргызском, если клиент пишет по-кыргызски), например: виза Турция документы',
+    ),
 });
 
 const CreateLeadInput = z.object({
@@ -221,7 +231,9 @@ const moneyKey = (price: string): string => price.replace(/\s/g, '').toUpperCase
  * mode at once: the conversation goes to a manager with the turn's reply (`handoff`).
  *
  * Its services come by the little of them it uses: the test dialogues of `ai-eval` (stage 4, part
- * 6) run these very tools over data of their own, without the database or a supplier.
+ * 6) run these very tools over data of their own, without the database or a supplier — and, until
+ * part 7 of stage 5 gives them articles, without a knowledge base (NO_KNOWLEDGE, the default of
+ * the last argument; the worker always gets KnowledgeSearch).
  */
 @Injectable()
 export class AiTools {
@@ -236,6 +248,8 @@ export class AiTools {
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     @Inject(AiLeads) private readonly leads: Pick<AiLeads, 'create'>,
     @Inject(PromptsStore) private readonly prompts: Pick<PromptsStore, 'active'>,
+    @Inject(KnowledgeSearch)
+    private readonly knowledge: Pick<KnowledgeSearch, 'find'> = NO_KNOWLEDGE,
   ) {
     const specs = [
       this.#getSearchOptions(),
@@ -433,17 +447,24 @@ export class AiTools {
     });
   }
 
+  /**
+   * The knowledge base (stage 5, part 2): the model gives keywords in Russian (it translates the
+   * customer's question itself — what the full-text search needs most), the turn gives the
+   * customer's language. The articles come back as the output of the function — data, like a
+   * customer's message: the rules of the code (AI_RULES) say so and outrank them; nothing of them
+   * goes into the instructions, so an edit of an article never touches the cache of the prompt.
+   */
   #searchKnowledgeBase() {
     return tool({
       name: 'search_knowledge_base',
       description:
-        'Ищет ответ в базе знаний турфирмы: визы, документы, правила, оплата, услуги. Вызывай на такие вопросы клиента.',
+        'Ищет ответ в базе знаний турфирмы: визы, документы, оплата, рассрочка, услуги, офис. Вызывай на такие вопросы клиента. found — статьи турфирмы: отвечай по ним; not_found — ответа в базе нет.',
       schema: KnowledgeInput,
-      // Stage 5 fills the knowledge base; until then nothing is found.
-      run: () =>
-        Promise.resolve({
-          output: { status: 'empty', articles: [], message: 'База знаний пока пуста' },
-        }),
+      run: async (input, context) => ({
+        output: knowledgeAnswer(
+          await this.knowledge.find(input.query, { language: context.language ?? null }),
+        ),
+      }),
     });
   }
 
