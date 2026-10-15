@@ -91,7 +91,7 @@
 | `supplier_countries` | `supplier_id`, `external_id`, `name` |
 | `supplier_resorts` | `supplier_id`, `external_id`, `country_external_id`, `name` |
 | `supplier_hotels` | `supplier_id`, `external_id`, `resort_external_id`, `name`, `stars`, `latitude`, `longitude` |
-| `supplier_hotel_details` | `supplier_id`, `external_id`, `status` (`found` / `none`), `description`, `location`, `transfer` (текст без разметки), `photos` (jsonb: ссылки `https://` и подписи), `fetched_at` — описание отеля от поставщика, по требованию, на неделю (этап 5, часть 6) |
+| `supplier_hotel_details` | `supplier_id`, `external_id`, `status` (`found` / `none`), `description`, `location`, `transfer` (текст без разметки), `photos` (jsonb: ссылки `https://` и подписи), `address`, `amenities` (jsonb: группа, название, значение; этап 5, часть 6b), `fetched_at` — описание отеля от поставщика, по требованию, на неделю (этап 5, часть 6) |
 | `supplier_meals` | `supplier_id`, `external_id`, `name` |
 | `supplier_routes` | `supplier_id`, `departure_external_id`, `country_external_id` — какие направления доступны из какого города |
 
@@ -171,7 +171,7 @@
 |---|---|---|
 | `reference` | `listDepartures()`, `listCountries(departure)`, `listResorts(country)`, `listMeals()` | да |
 | `hotels` | `listHotels(country)` | да |
-| `hotelDetails` | `getHotelDetails(id)` → описание (текст без разметки) и фото (ссылки `https://`) отеля | нет; у SAMO — `Hotels_DETAILS` (этап 5, часть 6) |
+| `hotelDetails` | `getHotelDetails(id)` → описание (текст без разметки), адрес, удобства и фото (ссылки `https://`) отеля | нет; у SAMO — `Hotels_DETAILS` (этап 5, часть 6) |
 | `search` | `searchOffers(query, page)` → предложения в общей модели | да |
 | `recheck` | `recheckOffer(offerSnapshot)` → `same` / `changed` с новой ценой / `unavailable` | да |
 | `booking` | `createBooking`, `getBooking`, `cancelBooking` | нет; в v1 не реализуется ни одним адаптером, оставлена как точка расширения |
@@ -234,7 +234,7 @@
 |---|---|---|
 | `get_search_options` | страна или город вылета (необязательно) | доступные города вылета, страны, курорты |
 | `search_tours` | запрос в общей модели | до 8 предложений: `offer_id`, отель, курорт, звёзды, питание, дата, ночи, цена в USD и KGS, наличие; признак `partial` |
-| `get_offer_details` | `offer_id` | данные снимка (с датой возвращения, ночами в отеле, перелётом и особенностями отеля; без условий отмены, примечаний и кодов поставщика) и описание отеля от поставщика — до 1 000 символов, данными; фото отеля — только в админке |
+| `get_offer_details` | `offer_id` | данные снимка (с датой возвращения, ночами в отеле, перелётом и особенностями отеля; без условий отмены, примечаний и кодов поставщика) и описание отеля от поставщика — до 1 000 символов, адрес и удобства (без служебных отметок поставщика), данными; фото отеля — только в админке |
 | `create_lead` | `offer_id`, `customer_name`, `phone` (обязателен в Instagram и в WhatsApp, если номер не определился), `price_change_accepted` | `created` с номером заявки; `price_changed` с новой ценой; `unavailable`; `unconfirmed` |
 | `search_knowledge_base` | ключевые слова вопроса на русском (и кыргызском) | до 3 статей (полнотекстовый поиск Postgres: русский словарь и слова как есть, сначала язык клиента; если пусто — сходство заголовка и тегов по триграммам) или `not_found` |
 | `handoff_to_human` | причина, краткое резюме | подтверждение |
