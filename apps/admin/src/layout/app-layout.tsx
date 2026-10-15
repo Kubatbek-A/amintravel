@@ -18,6 +18,7 @@ import { NavLink as RouterNavLink, Outlet } from 'react-router';
 import { AiAlerts } from '../alerts/ai-alerts.js';
 import { ChannelAlerts } from '../alerts/channel-alerts.js';
 import { useCurrentManager, useLogout } from '../auth/session.js';
+import { useUnreadConversations } from '../conversations/use-conversations.js';
 import { useSoundSetting } from '../realtime/sound.js';
 import { useRealtime } from '../realtime/use-realtime.js';
 import { SectionBoundary } from './section-boundary.js';
@@ -27,6 +28,7 @@ import { SectionBoundary } from './section-boundary.js';
  * the channels (and of the AI, for an administrator) and the page — or a loader while a section
  * loaded on demand arrives, or a message if it fails — in the middle. It keeps the live updates of the tab open (useRealtime) for a manager
  * who may use the panel, and says when they are lost; the switch of its chime is in the header.
+ * «Диалоги» in the menu carries how many conversations are unread (stage 5, part 6c).
  */
 export function AppLayout() {
   const { t } = useTranslation();
@@ -34,9 +36,10 @@ export function AppLayout() {
   const logout = useLogout();
   const [opened, { toggle, close }] = useDisclosure();
   const sound = useSoundSetting();
-  const live = useRealtime(
-    me.data !== undefined && me.data !== null && !me.data.mustChangePassword,
-  );
+  // A manager who may use the panel: the live updates, and the count of the unread conversations.
+  const active = me.data !== undefined && me.data !== null && !me.data.mustChangePassword;
+  const live = useRealtime(active);
+  const unread = useUnreadConversations(active);
 
   const onLogout = () => {
     logout.mutate();
@@ -113,6 +116,18 @@ export function AppLayout() {
             to={item.to}
             end={item.end}
             label={item.label}
+            rightSection={
+              item.to === '/conversations' && unread > 0 ? (
+                <Badge
+                  size="sm"
+                  circle={unread < 10}
+                  color="red"
+                  aria-label={t('layout.unread', { count: unread })}
+                >
+                  {unread > 99 ? '99+' : unread}
+                </Badge>
+              ) : undefined
+            }
             onClick={close}
           />
         ))}

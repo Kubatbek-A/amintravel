@@ -7,20 +7,27 @@ import {
 import type { TFunction } from 'i18next';
 
 /**
- * How a customer is named: as the owner's phone has them (its address book), else the name they
- * gave, else their name in WhatsApp, else the number, else «Без имени».
+ * How a customer is named: as a manager named them (stage 5, part 6c), else as the owner's phone
+ * has them (its address book), else the name they gave, else their name in WhatsApp, else the
+ * number, else «Без имени».
  */
 export function customerTitle(
   customer: {
     name: string | null;
     phone: string | null;
     /** Not known where only the name and the number are (the deliveries tab of «Ошибки»). */
+    manualName?: string | null;
     contactName?: string | null;
     whatsappName?: string | null;
   },
   t: TFunction,
 ): string {
-  for (const name of [customer.contactName, customer.name, customer.whatsappName]) {
+  for (const name of [
+    customer.manualName,
+    customer.contactName,
+    customer.name,
+    customer.whatsappName,
+  ]) {
     if (name !== undefined && name !== null && name.trim() !== '') return name;
   }
   if (customer.phone !== null) return formatPhoneNumber(customer.phone);
