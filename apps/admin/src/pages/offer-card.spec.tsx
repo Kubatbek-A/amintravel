@@ -361,6 +361,39 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     expect(calls(api, `GET /api/offers/${OFFER_ID}/hotel`)).toHaveLength(2);
   });
 
+  it('shows the address and the features of the hotel by the groups of the supplier (stage 5, part 6b)', async () => {
+    const { dialog } = await openFromConversation((api) => {
+      api.on('GET', `/offers/${OFFER_ID}/hotel`, { status: 200, body: HOTEL });
+    });
+
+    expect(await dialog.findByText('Адрес')).toBeInTheDocument();
+    expect(dialog.getByText('Шарджа, Аль-Мамзар')).toBeInTheDocument();
+    expect(dialog.getByText('Удобства')).toBeInTheDocument();
+    expect(dialog.getByText('Бассейн: Открытый бассейн, Детский бассейн')).toBeInTheDocument();
+    expect(dialog.getByText('Вид: Гарантия')).toBeInTheDocument();
+    expect(dialog.getByText('Расстояния: до аэропорта (км) — 35')).toBeInTheDocument();
+  });
+
+  it('shows the address and the features of a hotel the supplier gave no description of (stage 5, part 6b)', async () => {
+    const { dialog } = await openFromConversation((api) => {
+      api.on('GET', `/offers/${OFFER_ID}/hotel`, {
+        status: 200,
+        body: {
+          ...NO_HOTEL,
+          status: 'found',
+          address: 'Bai Dai Area, Phu Quoc',
+          amenities: [{ group: 'Вид', name: 'Гарантия', value: null }],
+          fetchedAt: FOUND_AT,
+        },
+      });
+    });
+
+    expect(await dialog.findByText('Bai Dai Area, Phu Quoc')).toBeInTheDocument();
+    expect(dialog.getByText('Вид: Гарантия')).toBeInTheDocument();
+    expect(dialog.queryByText('Поставщик не дал описания этого отеля.')).toBeNull();
+    expect(dialog.getByText('Адрес')).toBeInTheDocument();
+  });
+
   it('says when the AI has shown the customer nothing yet', async () => {
     const api = signedIn();
     withConversation(api, conversation(), []);
