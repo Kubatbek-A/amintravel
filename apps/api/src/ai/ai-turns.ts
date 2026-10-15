@@ -72,8 +72,8 @@ export type SkipReason =
 /**
  * Why a job puts itself off: `due` — the turn is due later (the silence); `busy` — another job holds
  * the turn; `unchecked` — WAHA has not said whether the contact is preexisting; `restricted` —
- * WhatsApp restricts messages to new contacts, and this one is new; `media` — a voice message of the
- * series is still fetched or transcribed (stage 5, part 4).
+ * WhatsApp restricts messages to new contacts, and this one is new; `media` — a voice message or a
+ * photo of the series is still fetched, transcribed or described (stage 5, parts 4 and 5).
  */
 export type LaterReason = 'due' | 'busy' | 'unchecked' | 'restricted' | 'media';
 
@@ -92,6 +92,11 @@ export interface TakeConditions {
    * `media.waitSeconds` while `media.voiceEnabled` (stage 5, part 4); none or 0 — it never waits.
    */
   mediaWaitSeconds?: number;
+  /**
+   * The files it waits for: `audio` while `media.voiceEnabled`, `image` while `media.photoEnabled`
+   * (stage 5, part 5); none — voice messages only.
+   */
+  mediaWaitTypes?: readonly ('audio' | 'image')[];
 }
 
 /** A turn a job holds. */
@@ -334,11 +339,12 @@ export class AiTurns {
   }
 
   /**
-   * A voice message of the series still fetched or transcribed (stage 5, part 4): the turn waits for
-   * its transcript — it looks again every MEDIA_WAIT_STEP_MS, never past `mediaWaitSeconds` after it
-   * was due; then it answers without it. A message before the series, or whose transcription ended
-   * (done, or without a text and its reason), is not waited for. One read by the conversation's
-   * index, in the take's transaction. The time to look again; null — the turn goes now.
+   * A voice message of the series still fetched or transcribed (stage 5, part 4), or a photo still
+   * fetched or described (part 5; `mediaWaitTypes`): the turn waits for its text — it looks again
+   * every MEDIA_WAIT_STEP_MS, never past `mediaWaitSeconds` after it was due; then it answers
+   * without it. A message before the series, or whose transcription or description ended (done, or
+   * without a text and its reason), is not waited for. One read by the conversation's index, in the
+   * take's transaction. The time to look again; null — the turn goes now.
    */
   async #voiceWait(
     tx: Tx,
@@ -348,7 +354,13 @@ export class AiTurns {
     now: Date,
   ): Promise<Date | null> {
     const seconds = conditions.mediaWaitSeconds ?? 0;
-    if (seconds <= 0 || conversation.aiDueAt === null || conversation.aiSeriesStartedAt === null) {
+    const types = conditions.mediaWaitTypes ?? ['audio'];
+    if (
+      seconds <= 0 ||
+      types.length === 0 ||
+      conversation.aiDueAt === null ||
+      conversation.aiSeriesStartedAt === null
+    ) {
       return null;
     }
     const until = conversation.aiDueAt.getTime() + seconds * 1_000;
@@ -361,7 +373,7 @@ export class AiTurns {
         and(
           eq(messages.conversationId, conversationId),
           eq(messages.direction, 'in'),
-          eq(messages.type, 'audio'),
+          inArray(messages.type, [...types]),
           isNull(messages.deletedAt),
           gte(messages.createdAt, conversation.aiSeriesStartedAt),
           or(
