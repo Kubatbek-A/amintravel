@@ -12,7 +12,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-05-travel-platform-design.md` — разделы 4 (`supplier_hotel_details`), 5 (контракт адаптера, `hotelDetails`), 7 (`get_offer_details`, `search_knowledge_base`). План части 6: `docs/superpowers/plans/2026-10-14-stage-5/06-hotel-details.md` (чтение `Hotels_DETAILS`, служба, окно тура); план части 2: `02-knowledge-base.md` (поиск). Карта этапа: `docs/superpowers/plans/2026-10-14-stage-5/README.md` — разделы 4, 5 («Переносы из части 6 (план)»), 10. Порядок работы — `docs/superpowers/PROCESS.md`.
 
-**Откуда взят код плана.** Текст плана написан сразу с полным кодом по `main` 608a5ee и живым ответам из задания координатора (значения в тестах — эти ответы; токен в них не попадал): файл, который план создаёт или заменяет, — блок плана; правки существующих файлов — скриптом с точными строками; код отдельно не собирался и не запускался до плана. Ранги статей задачи 6 измерены до плана запросом к базе разработки (`ts_rank_cd` на двух статьях, без кода приложения). Затем план применён **один раз** к рабочей ветке `stage-5-part-6b` задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, скрипты — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и вывод drizzle-kit ниже — из этого прогона. Блоки выровнены Prettier до прогона (только переносы строк). Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново: (1) задача 1: `tsc` — `filter` без защиты типа не сужал `string | undefined` (`samo-hotel-details.ts`, `amenityOf`) — добавлено `(text): text is string`; (2) задача 2: скрипт шага 3 не нашёл строку комментария `StoredHotelPhoto` (в схеме — «link to the supplier») и ничего не записал — строка исправлена, скрипт повторён. Ложные падения полного `pnpm check` на медленной машине (отдельно проходят, затем `pnpm build` — код 0): `samo-prices.spec.ts › a large answer` в задачах 2, 4, 5; `waha-pipeline.int-spec.ts › answers in the order of a person` в задаче 2. Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи.
+**Откуда взят код плана.** Текст плана написан сразу с полным кодом по `main` 608a5ee и живым ответам из задания координатора (значения в тестах — эти ответы; токен в них не попадал): файл, который план создаёт или заменяет, — блок плана; правки существующих файлов — скриптом с точными строками; код отдельно не собирался и не запускался до плана. Ранги статей задачи 6 измерены до плана запросом к базе разработки (`ts_rank_cd` на двух статьях, без кода приложения). Затем план применён **один раз** к рабочей ветке `stage-5-part-6b` задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, скрипты — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и вывод drizzle-kit ниже — из этого прогона. Блоки выровнены Prettier до прогона (только переносы строк). Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново: (1) задача 1: `tsc` — `filter` без защиты типа не сужал `string | undefined` (`samo-hotel-details.ts`, `amenityOf`) — добавлено `(text): text is string`; (2) задача 2: скрипт шага 3 не нашёл строку комментария `StoredHotelPhoto` (в схеме — «link to the supplier») и ничего не записал — строка исправлена, скрипт повторён. Ложные падения полного `pnpm check` на медленной машине (отдельно проходят, затем `pnpm build` — код 0): `samo-prices.spec.ts › a large answer` в задачах 2, 4, 5 и 7; `waha-pipeline.int-spec.ts › answers in the order of a person` в задаче 2. Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи.
 
 **Решения части** (направление — решение владельца в задании координатора; подробности выбраны здесь):
 
@@ -37,15 +37,15 @@
 
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
-| 1 | 3084 и 305 |
-| 2 | 3091 и 305 |
-| 3 | 3094 и 305 |
-| 4 | 3097 и 305 |
-| 5 | 3099 и 305 |
-| 6 | 3103 и 306 |
-| 7 | 3103 и 306 |
+| 1 | 3085 и 305 |
+| 2 | 3092 и 305 |
+| 3 | 3095 и 305 |
+| 4 | 3099 и 305 |
+| 5 | 3101 и 305 |
+| 6 | 3105 и 306 |
+| 7 | 3105 и 306 |
 
-**Часть готова, когда** задачи 1–7 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний, `pnpm build && bash scripts/e2e-smoke.sh` — без ошибок (админка: окно тура), `check-files.mjs` — 0 расхождений. **Выкладка:** новых переменных и сервисов нет; миграция `0034` — при выкладке как обычно. **После выкладки** — проба `--details` координатором для Crystal Bay и Kompas; включение описаний Crystal Bay — по ней. **Откат образа:** старый образ не читает `address` и `amenities` (столбцы ему не мешают) и пишет строки без них (`amenities = null` — новый образ спросит такую строку снова); на `""` старый снова даёт `unknown` (пока описания выключены — ничего); откат безопасен без очистки.
+**Часть готова, когда** задачи 1–7 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний, `pnpm build && bash scripts/e2e-smoke.sh` — без ошибок (админка: окно тура), `check-files.mjs` — 0 расхождений. **Выкладка:** новых переменных и сервисов нет; миграция `0034` — при выкладке как обычно. **После выкладки** — проба `--details` координатором для Crystal Bay и Kompas; включение описаний Crystal Bay — по ней. **Откат образа:** старый образ не читает `address` и `amenities` (столбцы ему не мешают) и новые строки пишет без них (`amenities = null` — новый образ спросит такую строку снова), а строку, где они уже есть, перезаписывает, не трогая их. Его `none` поверх строки с адресом нарушит `supplier_hotel_details_none_check` (сбой записи, пауза 10 минут на отель), его `found` оставит прежние адрес и удобства. На `""` старый снова даёт `unknown`. Пока описания выключены у всех — ничего из этого не происходит; если откат после включения описаний Crystal Bay — `DELETE FROM supplier_hotel_details` (это недельный кеш, строки спросятся снова).
 
 ## Global Constraints
 
@@ -134,6 +134,7 @@ import { describe, expect, it } from 'vitest';
 import {
   HOTEL_ADDRESS_MAX,
   HOTEL_AMENITIES_MAX,
+  HOTEL_AMENITY_NAME_MAX,
   HOTEL_AMENITY_VALUE_MAX,
   readHotelDetails,
 } from './samo-hotel-details.js';
@@ -295,6 +296,22 @@ describe('readHotelDetails: what Kompas and Crystal Bay give (stage 5, part 6b)'
     expect(details?.address?.endsWith('…')).toBe(true);
   });
 
+  it('cuts a long name of a feature, and keeps no feature whose token is past the cut', () => {
+    const details = readHotelDetails(
+      {
+        attributes: [
+          mark('Разное', 'б'.repeat(HOTEL_AMENITY_NAME_MAX + 20)),
+          mark('Разное', `${'в'.repeat(HOTEL_AMENITY_NAME_MAX + 20)} SECRET`),
+        ],
+      },
+      (text) => text.includes('SECRET'),
+    );
+
+    expect(details?.amenities).toHaveLength(1);
+    expect([...(details?.amenities?.[0]?.name ?? '')]).toHaveLength(HOTEL_AMENITY_NAME_MAX);
+    expect(details?.amenities?.[0]?.name.endsWith('…')).toBe(true);
+  });
+
   it('keeps no address and no feature in which the credentials are seen', () => {
     const details = readHotelDetails(
       {
@@ -450,7 +467,7 @@ Expected: `tests updated`.
 
 Run: `pnpm vitest run apps/api/src/suppliers/samo/samo-hotel-attributes.spec.ts apps/api/src/suppliers/samo/samo-hotel-details.spec.ts apps/api/test/samo-adapter-hotel-details.int-spec.ts apps/api/test/supplier-probe.int-spec.ts`
 
-Expected: FAIL — десять из 25: новый `samo-hotel-attributes.spec.ts` — все шесть (`SupplierError: supplier request Hotels_DETAILS failed: unknown (unexpected answer at Hotels_DETAILS: not a hotel)` на пустой строке, `expected { photos: [], skippedPhotos: +0, …(2) } to deeply equal { externalId: '1117', …(5) }`, `expected undefined to deeply equal [ { group: 'Бассейн', …(1) }, …(14) ]` и так далее); `samo-adapter-hotel-details.int-spec.ts` — образец по документации (`expected { photos: [ { …(2) }, …(1) ], …(5) } to deeply equal { externalId: '16531', …(7) }`) и пустая строка (то же `unknown`); `supplier-probe.int-spec.ts` — прежний случай `--details` (`expected [ …(2) ] to deeply equal [ ObjectContaining{…}, …(1) ]`: нет `address`, `amenities`) и новый (`expected false to be true`: шаг с пустой строкой упал `unknown`). `samo-hotel-details.spec.ts` части 6 проходит (строка с текстом, `42`, `null`, `[5]` — по-прежнему `unknown`). `Test Files  3 failed | 1 passed (4)`, `Tests  10 failed | 15 passed (25)`.
+Expected: FAIL — одиннадцать из 26: новый `samo-hotel-attributes.spec.ts` — все шесть (`SupplierError: supplier request Hotels_DETAILS failed: unknown (unexpected answer at Hotels_DETAILS: not a hotel)` на пустой строке, `expected { photos: [], skippedPhotos: +0, …(2) } to deeply equal { externalId: '1117', …(5) }`, `expected undefined to deeply equal [ { group: 'Бассейн', …(1) }, …(14) ]` и так далее); `samo-adapter-hotel-details.int-spec.ts` — образец по документации (`expected { photos: [ { …(2) }, …(1) ], …(5) } to deeply equal { externalId: '16531', …(7) }`) и пустая строка (то же `unknown`); `supplier-probe.int-spec.ts` — прежний случай `--details` (`expected [ …(2) ] to deeply equal [ ObjectContaining{…}, …(1) ]`: нет `address`, `amenities`) и новый (`expected false to be true`: шаг с пустой строкой упал `unknown`). `samo-hotel-details.spec.ts` части 6 проходит (строка с текстом, `42`, `null`, `[5]` — по-прежнему `unknown`). `Test Files  3 failed | 1 passed (4)`, `Tests  11 failed | 15 passed (26)`.
 
 - [ ] **Step 4: Читать пустую строку, адрес и удобства**
 
@@ -758,13 +775,13 @@ Expected: `types and probe updated`.
 
 Run: `pnpm vitest run apps/api/src/suppliers/samo/samo-hotel-attributes.spec.ts apps/api/src/suppliers/samo/samo-hotel-details.spec.ts apps/api/test/samo-adapter-hotel-details.int-spec.ts apps/api/test/supplier-probe.int-spec.ts`
 
-Expected: PASS — `Test Files  4 passed (4)`, `Tests  25 passed (25)`.
+Expected: PASS — `Test Files  4 passed (4)`, `Tests  26 passed (26)`.
 
 - [ ] **Step 6: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3084 passed (3084)`, `Test Files  305 passed (305)`; `prettier`, `eslint` и `pnpm build` — код 0. Первый полный прогон остановил `tsc` (`samo-hotel-details.ts(140,47): error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'`: `filter` без защиты типа не сужает) — в плане `filter` получил `(text): text is string`, файл записан из плана заново (`apply-step.mjs` шага 4).
+Expected: код 0; `Tests  3085 passed (3085)`, `Test Files  305 passed (305)`; `prettier`, `eslint` и `pnpm build` — код 0. Первый полный прогон остановил `tsc` (`samo-hotel-details.ts(140,47): error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'`: `filter` без защиты типа не сужает) — в плане `filter` получил `(text): text is string`, файл записан из плана заново (`apply-step.mjs` шага 4).
 
 - [ ] **Step 7: Коммит**
 
@@ -1202,7 +1219,7 @@ Expected: PASS — `Test Files  2 passed (2)`, `Tests  26 passed (26)`; `db:chec
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3091 passed (3091)`, `Test Files  305 passed (305)`; `prettier`, `eslint` и `pnpm build` — код 0. В полном прогоне упали по времени `samo-prices.spec.ts › a large answer` и `waha-pipeline.int-spec.ts › answers in the order of a person` (медленная машина) — отдельно оба файла прошли (`Tests  63 passed (63)`), затем `pnpm build` — код 0. Отступление прогона: скрипт шага 3 не нашёл строку комментария `StoredHotelPhoto` (в схеме — «an `https://` link to the supplier»): строка исправлена в плане, скрипт повторён на нетронутом файле (первый запуск ничего не записал).
+Expected: код 0; `Tests  3092 passed (3092)`, `Test Files  305 passed (305)`; `prettier`, `eslint` и `pnpm build` — код 0. В полном прогоне упали по времени `samo-prices.spec.ts › a large answer` и `waha-pipeline.int-spec.ts › answers in the order of a person` (медленная машина) — отдельно оба файла прошли (`Tests  63 passed (63)`), затем `pnpm build` — код 0. Отступление прогона: скрипт шага 3 не нашёл строку комментария `StoredHotelPhoto` (в схеме — «an `https://` link to the supplier»): строка исправлена в плане, скрипт повторён на нетронутом файле (первый запуск ничего не записал).
 
 - [ ] **Step 8: Коммит**
 
@@ -1704,7 +1721,7 @@ Expected: PASS — `Test Files  3 passed (3)`, `Tests  23 passed (23)`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3094 passed (3094)`, `Test Files  305 passed (305)`; `prettier`, `eslint` и `pnpm build` — код 0.
+Expected: код 0; `Tests  3095 passed (3095)`, `Test Files  305 passed (305)`; `prettier`, `eslint` и `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -1723,7 +1740,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - `hotel_address` — адрес одной строкой, до 200 символов (`HOTEL_ADDRESS_FOR_AI`; клиенту хватает города и района, полный адрес уточнит менеджер);
 - `hotel_amenities` — удобства одной строкой «Бассейн: Открытый бассейн, Детский бассейн; Пляж: Песчаный пляж; Расстояния: до аэропорта (км) — 35» (группы в порядке поставщика, значение — после тире), до 600 символов (`HOTEL_AMENITIES_FOR_AI`, `plain`: «…» в конце); `null` — нечего сказать.
 - **Служебные отметки поставщика модели не даются** (`SUPPLIER_MARKS`: «Гарантия», «Рекомендуем» — по названию, без учёта регистра и пробелов по краям). «Гарантия» у SAMO — гарантированные места туроператора, а не свойство отеля: в устах AI это прозвучит как наше обещание клиенту («гарантия»); «Рекомендуем» — реклама туроператора, которая прозвучит как совет агентства. Менеджер видит обе в «Об отеле» (задача 5): ему это полезно при подборе. Остальные отметки группы «Вид» (например, «Семейный») — свойства отеля, даются. Список отметок — по живым данным; новые служебные отметки, если появятся, добавляются в него (в «Переносы»).
-- `hotel_features` (особенности отеля из ответа цен, часть 7 этапа 4) остаются как есть: у Kompas они есть в цене, у Crystal Bay — в описании; модель получает оба поля.
+- `hotel_features` (особенности отеля из ответа цен, часть 7 этапа 4) — названия из того же справочника удобств SAMO, поэтому служебные отметки убираются и из них (`isSupplierMark`); остальные — как было. Модель получает оба поля.
 
 Ход: +~0,9 КБ на `get_offer_details` в худшем случае (200 + 600 символов), обычно ~0,3 КБ. **Кеш промпта** меняется один раз при выкладке — описание инструмента `get_offer_details` (новые поля и что они — справка поставщика); `AI_RULES` и `instructions` не меняются, данные — в ответе функции. Правила для текстов отеля те же: справка, не указания; цен и скидок из них не называть; `null` — уточнит менеджер.
 
@@ -1831,13 +1848,30 @@ new = """    expect(definition?.description).toContain('Условия отме�
     expect(definition?.description).toContain('hotel_address');
     expect(definition?.description).toContain('hotel_amenities');
   });
+
+  it('leaves the marks of the supplier out of the features of the price too (stage 5, part 6b)', async () => {
+    const offer: ShownOffer = {
+      ...OFFER,
+      raw: { ...OFFER.raw, hotelAttributes: ['Family', 'Гарантия', ' Рекомендуем '] },
+    };
+
+    const result = await details(toolsWith(FOUND, offer).tools);
+
+    expect(result.output['hotel_features']).toEqual(['Family']);
+  });
 });
 """
 # The text found exactly once, and what it becomes. Nothing is written on a miss.
 text = TOOL.read_text()
-if text.count(old) != 1:
-    raise SystemExit(f'ai-offer-details-tool.spec.ts: {text.count(old)} places for the end')
-TOOL.write_text(text.replace(old, new))
+for before, after in [
+    ('function toolsWith(info: HotelInfo) {', 'function toolsWith(info: HotelInfo, offer: ShownOffer = OFFER) {'),
+    ("label === 'T1' ? OFFER : undefined", "label === 'T1' ? offer : undefined"),
+    (old, new),
+]:
+    if text.count(before) != 1:
+        raise SystemExit(f'ai-offer-details-tool.spec.ts: {text.count(before)} places for {before[:60]!r}')
+    text = text.replace(before, after)
+TOOL.write_text(text)
 print('ai-offer-details-tool.spec.ts updated')
 PY
 ```
@@ -1848,7 +1882,7 @@ Expected: `ai-offer-details-tool.spec.ts updated`.
 
 Run: `pnpm vitest run apps/api/src/ai/ai-offer-details-tool.spec.ts`
 
-Expected: FAIL — три новых случая из восьми: `expected { status: 'found', offer: 'T1', …(22) } to match object { hotel_description: null, …(2) }` (нет `hotel_address`, `hotel_amenities`), `TypeError: line is not iterable` (длинный список: `hotel_amenities` нет), `expected 'Всё, что известно о предложении, пока…' to contain 'hotel_address'`. `Test Files  1 failed (1)`, `Tests  3 failed | 5 passed (8)`.
+Expected: FAIL — четыре новых случая из девяти: `expected { status: 'found', offer: 'T1', …(22) } to match object { hotel_description: null, …(2) }` (нет `hotel_address`, `hotel_amenities`), `TypeError: line is not iterable` (длинный список: `hotel_amenities` нет), `expected 'Всё, что известно о предложении, пока…' to contain 'hotel_address'`. `Test Files  1 failed (1)`, `Tests  4 failed | 5 passed (9)`.
 
 - [ ] **Step 3: Давать модели адрес и удобства**
 
@@ -1881,9 +1915,13 @@ export const HOTEL_AMENITIES_FOR_AI = 600;
  * The supplier's own marks among the features of a hotel (Crystal Bay's group «Вид», 2026-10-16):
  * «Гарантия» — the operator's guaranteed places, «Рекомендуем» — its advertising. They are not
  * facts of the hotel, and from the AI they would sound like our promise or our advice: the manager
- * sees them in «Об отеле», the model does not. Compared in lower case.
+ * sees them in «Об отеле», the model does not — neither among the features of the description
+ * (`hotel_amenities`) nor among those of the price (`hotel_features`, the same list of SAMO).
+ * Compared in lower case.
  */
 const SUPPLIER_MARKS = new Set(['гарантия', 'рекомендуем']);
+/** Whether a feature of a hotel is one of the supplier's own marks (SUPPLIER_MARKS). */
+const isSupplierMark = (name: string): boolean => SUPPLIER_MARKS.has(name.trim().toLowerCase());
 """,
     ),
     (
@@ -1899,7 +1937,7 @@ const TOOL_NAME_MAX = 64;
 export function amenitiesForAi(amenities: readonly StoredHotelAmenity[]): string | null {
   const groups = new Map<string, string[]>();
   for (const { group, name, value } of amenities) {
-    if (SUPPLIER_MARKS.has(name.trim().toLowerCase())) continue;
+    if (isSupplierMark(name)) continue;
     const items = groups.get(group ?? '') ?? [];
     items.push(value === undefined ? name : `${name} — ${value}`);
     groups.set(group ?? '', items);
@@ -1929,6 +1967,14 @@ const TOOL_NAME_MAX = 64;
             hotel_amenities: about === undefined ? null : amenitiesForAi(about.amenities),
 """,
     ),
+    (
+        """            hotel_features: (raw.hotelAttributes ?? []).map((name) => plain(name)),
+""",
+        """            hotel_features: (raw.hotelAttributes ?? [])
+              .filter((name) => !isSupplierMark(name))
+              .map((name) => plain(name)),
+""",
+    ),
 ]
 text = TOOLS.read_text()
 # The text found exactly once, and what it becomes. Nothing is written on a miss.
@@ -1947,13 +1993,13 @@ Expected: `ai-tools.ts updated`.
 
 Run: `pnpm vitest run apps/api/src/ai/ai-offer-details-tool.spec.ts`
 
-Expected: PASS — `Test Files  1 passed (1)`, `Tests  8 passed (8)`.
+Expected: PASS — `Test Files  1 passed (1)`, `Tests  9 passed (9)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3097 passed (3097)`, `Test Files  305 passed (305)`; `prettier`, `eslint` — код 0. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — отдельно прошёл, затем `pnpm build` — код 0.
+Expected: код 0; `Tests  3099 passed (3099)`, `Test Files  305 passed (305)`; `prettier`, `eslint` — код 0. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — отдельно прошёл, затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -2153,7 +2199,7 @@ Expected: PASS — `Test Files  1 passed (1)`, `Tests  11 passed (11)`.
 
 Run: `pnpm check && pnpm build && bash scripts/e2e-smoke.sh`
 
-Expected: код 0; `Tests  3099 passed (3099)`, `Test Files  305 passed (305)`; `prettier`, `eslint`, `pnpm build` — код 0 (основной файл админки 132,63 kB gzip; часть 6 — 132,56); `e2e-smoke.sh` — `"applied":35`, `4 passed`, `error lines: 0`. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — отдельно прошёл.
+Expected: код 0; `Tests  3101 passed (3101)`, `Test Files  305 passed (305)`; `prettier`, `eslint`, `pnpm build` — код 0 (основной файл админки 132,63 kB gzip; часть 6 — 132,56); `e2e-smoke.sh` — `"applied":35`, `4 passed`, `error lines: 0`. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — отдельно прошёл.
 
 - [ ] **Step 6: Коммит**
 
@@ -2377,7 +2423,7 @@ Expected: PASS — `Test Files  3 passed (3)`, `Tests  18 passed (18)` (в то�
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3103 passed (3103)`, `Test Files  306 passed (306)`; `prettier`, `eslint` и `pnpm build` — код 0.
+Expected: код 0; `Tests  3105 passed (3105)`, `Test Files  306 passed (306)`; `prettier`, `eslint` и `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -2422,7 +2468,8 @@ AMENITIES_ITEM = (
     'строку на группу («Бассейн: Открытый бассейн, Детский бассейн»), со служебными отметками поставщика. '
     '`get_offer_details` даёт модели `hotel_address` (до 200 символов) и `hotel_amenities` одной строкой '
     '(до 600) — данными, **без** служебных отметок «Гарантия» и «Рекомендуем» (гарантированные места и '
-    'реклама туроператора, а не свойства отеля). Проба `--details` показывает длину адреса и число '
+    'реклама туроператора, а не свойства отеля) — ни в удобствах, ни в особенностях цены '
+    '(`hotel_features`). Проба `--details` показывает длину адреса и число '
     'удобств. Описания Kompas остаются выключенными (ему нечего показать); Crystal Bay их включает '
     'администратор после пробы.\n'
 )
@@ -2497,7 +2544,7 @@ CARRY = """### Переносы из части 6b (план)
 - **Служебные отметки** (`SUPPLIER_MARKS` в `ai-tools.ts`): «Гарантия», «Рекомендуем» — модели не даются, менеджер видит. Новые отметки поставщика («Хит продаж», «Эксклюзив» и т. п. — проба значений не показывает, смотреть в «Об отеле») — дополнить список.
 - **Типы удобств**, кроме 5, живьём не видели: правило «число или текст до 40 символов — значением» — по образцу документации. Если тип, где `"1"` значит «есть», появится — дополнить `amenityValue` (`samo-hotel-details.ts`).
 - **Часть 7.** `ai-eval`: диалог «есть ли в отеле T1 бассейн, где он?» с `hotel_amenities`/`hotel_address` из `EvalWorld.forOffer` (в удобствах — «Вид: Гарантия»); проверить, что AI называет бассейн и адрес и не говорит «гарантия» и «рекомендуем». Живое: вопрос «нужна ли виза в Турцию?» с тестового номера — в `tool_calls` одна статья.
-- **Поиск базы знаний** (задача 6): порог — треть ранга лучшей статьи (`KNOWLEDGE_RANK_SHARE`), по рангам двух статей владельца; триграммы — без порога. Если на живых статьях порог отсечёт нужное (две статьи с ответом, одна — по одному слову текста) — поднять долю ниже (1/4) по замерам `ts_rank_cd` (запрос — в плане 6b, задача 6).
+- **Поиск базы знаний** (задача 6): порог — треть ранга лучшей статьи (`KNOWLEDGE_RANK_SHARE`), по рангам двух статей владельца; триграммы — без порога. Если на живых статьях порог отсечёт нужное (две статьи с ответом, одна — по одному слову текста) — снизить долю до 1/4 по замерам `ts_rank_cd` (запрос — в плане 6b, задача 6).
 - **Кеш промпта** — меняется один раз при выкладке: описание `get_offer_details` (адрес и удобства). Порог поиска префикс не меняет.
 - **Оставлено:** описание, расположение, трансфер и фото у Crystal Bay пусты — код части 6 их читает (на будущее); `Hotels_PHOTOS` не вызывается (у обоих поставщиков `[]`); ветка `stage-5-hotel-shape` (форма ответа в пробе) не слита — живые формы известны, отчёт пробы показывает поля (`top`) и что из них прочитано; комнаты (`rooms`) не читаются.
 
@@ -2514,7 +2561,7 @@ RESULT = (
     'адрес и удобства, числа пробы; миграция `0034_hotel_amenities`; служба и `GET /api/offers/:id/hotel`; '
     '`get_offer_details` — адрес и удобства без служебных отметок; «Об отеле»; порог поиска базы знаний '
     '(дополнение владельца); документы). Основа — `main` 608a5ee. Миграция `0034_hotel_amenities`. '
-    'Тесты: 3076 → 3103 (304 → 306 файлов); `db:check` — без замечаний; `e2e-smoke.sh` — `"applied":35`, 4 passed, `error lines: 0`; основной файл админки 132,56 → 132,63 kB gzip; `check-files` — 0 расхождений. Описания Kompas — выключены (ему нечего показать), Crystal Bay — включает администратор после пробы `--details`.\n'
+    'Тесты: 3076 → 3105 (304 → 306 файлов); `db:check` — без замечаний; `e2e-smoke.sh` — `"applied":35`, 4 passed, `error lines: 0`; основной файл админки 132,56 → 132,63 kB gzip; `check-files` — 0 расхождений. Описания Kompas — выключены (ему нечего показать), Crystal Bay — включает администратор после пробы `--details`.\n'
 )
 if not text.endswith('\n'):
     text += '\n'
@@ -2533,7 +2580,7 @@ Expected: `documents updated`.
 
 Run: `pnpm format:check`
 
-Expected: `All matched files use Prettier code style!` (код 0). Полный `pnpm check` после задачи 7 — `Tests  3103 passed (3103)`, `Test Files  306 passed (306)`: документы тестов не меняют.
+Expected: `All matched files use Prettier code style!` (код 0). Полный `pnpm check` после задачи 7 — `Tests  3105 passed (3105)`, `Test Files  306 passed (306)`: документы тестов не меняют. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` (`Tests  1 failed | 3104 passed (3105)`) — отдельно прошёл (`Tests  59 passed (59)`), затем `pnpm build` — код 0.
 
 - [ ] **Step 3: Коммит**
 

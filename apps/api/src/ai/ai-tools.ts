@@ -63,9 +63,13 @@ export const HOTEL_AMENITIES_FOR_AI = 600;
  * The supplier's own marks among the features of a hotel (Crystal Bay's group «Вид», 2026-10-16):
  * «Гарантия» — the operator's guaranteed places, «Рекомендуем» — its advertising. They are not
  * facts of the hotel, and from the AI they would sound like our promise or our advice: the manager
- * sees them in «Об отеле», the model does not. Compared in lower case.
+ * sees them in «Об отеле», the model does not — neither among the features of the description
+ * (`hotel_amenities`) nor among those of the price (`hotel_features`, the same list of SAMO).
+ * Compared in lower case.
  */
 const SUPPLIER_MARKS = new Set(['гарантия', 'рекомендуем']);
+/** Whether a feature of a hotel is one of the supplier's own marks (SUPPLIER_MARKS). */
+const isSupplierMark = (name: string): boolean => SUPPLIER_MARKS.has(name.trim().toLowerCase());
 /** Characters of the flights of an offer the model gets. */
 const FLIGHT_FOR_AI = 200;
 /**
@@ -77,7 +81,7 @@ const FLIGHT_FOR_AI = 200;
 export function amenitiesForAi(amenities: readonly StoredHotelAmenity[]): string | null {
   const groups = new Map<string, string[]>();
   for (const { group, name, value } of amenities) {
-    if (SUPPLIER_MARKS.has(name.trim().toLowerCase())) continue;
+    if (isSupplierMark(name)) continue;
     const items = groups.get(group ?? '') ?? [];
     items.push(value === undefined ? name : `${name} — ${value}`);
     groups.set(group ?? '', items);
@@ -509,7 +513,9 @@ export class AiTools {
             check_out: raw.checkOut ?? null,
             hotel_nights: raw.hotelNights ?? null,
             flight: text(raw.flight, FLIGHT_FOR_AI),
-            hotel_features: (raw.hotelAttributes ?? []).map((name) => plain(name)),
+            hotel_features: (raw.hotelAttributes ?? [])
+              .filter((name) => !isSupplierMark(name))
+              .map((name) => plain(name)),
             instant_confirmation: offer.instantConfirmation,
             found_on: offer.createdAt.toISOString().slice(0, 10),
             hotel_description: text(about?.description, HOTEL_DESCRIPTION_FOR_AI),

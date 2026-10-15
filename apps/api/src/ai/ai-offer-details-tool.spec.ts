@@ -62,7 +62,7 @@ const OFFER: ShownOffer = {
 };
 
 /** The tools with the offer T1 and the descriptions of hotels the test gives. */
-function toolsWith(info: HotelInfo) {
+function toolsWith(info: HotelInfo, offer: ShownOffer = OFFER) {
   const asked: [HotelRef, number][] = [];
   const hotels: Pick<HotelDetails, 'forOffer'> = {
     forOffer: (hotel, waitMs) => {
@@ -75,7 +75,7 @@ function toolsWith(info: HotelInfo) {
     { options: unused },
     {
       number: unused,
-      find: (_conversation, label) => Promise.resolve(label === 'T1' ? OFFER : undefined),
+      find: (_conversation, label) => Promise.resolve(label === 'T1' ? offer : undefined),
     },
     settings,
     { create: unused },
@@ -264,5 +264,16 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
 
     expect(definition?.description).toContain('hotel_address');
     expect(definition?.description).toContain('hotel_amenities');
+  });
+
+  it('leaves the marks of the supplier out of the features of the price too (stage 5, part 6b)', async () => {
+    const offer: ShownOffer = {
+      ...OFFER,
+      raw: { ...OFFER.raw, hotelAttributes: ['Family', 'Гарантия', ' Рекомендуем '] },
+    };
+
+    const result = await details(toolsWith(FOUND, offer).tools);
+
+    expect(result.output['hotel_features']).toEqual(['Family']);
   });
 });

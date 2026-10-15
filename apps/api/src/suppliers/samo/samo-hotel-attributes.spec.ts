@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   HOTEL_ADDRESS_MAX,
   HOTEL_AMENITIES_MAX,
+  HOTEL_AMENITY_NAME_MAX,
   HOTEL_AMENITY_VALUE_MAX,
   readHotelDetails,
 } from './samo-hotel-details.js';
@@ -161,6 +162,22 @@ describe('readHotelDetails: what Kompas and Crystal Bay give (stage 5, part 6b)'
     expect(details?.amenities).toHaveLength(HOTEL_AMENITIES_MAX);
     expect([...(details?.address ?? '')]).toHaveLength(HOTEL_ADDRESS_MAX);
     expect(details?.address?.endsWith('…')).toBe(true);
+  });
+
+  it('cuts a long name of a feature, and keeps no feature whose token is past the cut', () => {
+    const details = readHotelDetails(
+      {
+        attributes: [
+          mark('Разное', 'б'.repeat(HOTEL_AMENITY_NAME_MAX + 20)),
+          mark('Разное', `${'в'.repeat(HOTEL_AMENITY_NAME_MAX + 20)} SECRET`),
+        ],
+      },
+      (text) => text.includes('SECRET'),
+    );
+
+    expect(details?.amenities).toHaveLength(1);
+    expect([...(details?.amenities?.[0]?.name ?? '')]).toHaveLength(HOTEL_AMENITY_NAME_MAX);
+    expect(details?.amenities?.[0]?.name.endsWith('…')).toBe(true);
   });
 
   it('keeps no address and no feature in which the credentials are seen', () => {
