@@ -642,6 +642,21 @@ export const ru = {
       bookableNo: 'поставщик бронь не принимает',
       hotelPage: 'Страница отеля у поставщика',
       tourPage: 'Страница тура у поставщика',
+      // The supplier's description of the hotel (stage 5, part 6).
+      hotelInfo: {
+        title: 'Об отеле',
+        loading: 'Описание отеля загружается…',
+        failed: 'Описание отеля не загрузилось.',
+        none: 'Поставщик не дал описания этого отеля.',
+        unavailable: 'Описание отеля сейчас не получено — поставщик не ответил вовремя.',
+        more: 'Показать полностью',
+        less: 'Свернуть',
+        location: 'Расположение',
+        transfer: 'Трансфер',
+        photo: 'Фото {{number}}',
+        photoNote: 'Фото {{number}}: {{note}}',
+        fetchedAt: 'Описание поставщика от {{date}}',
+      },
     },
     // Places left (OFFER_AVAILABILITY, @amin/contracts).
     availability: {

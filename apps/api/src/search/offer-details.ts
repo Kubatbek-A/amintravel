@@ -1,5 +1,6 @@
-import type { OfferDetails } from '@amin/contracts';
+import type { OfferDetails, OfferHotelResponse } from '@amin/contracts';
 import * as z from 'zod';
+import type { HotelInfo } from './hotel-details.js';
 import { type OfferCardRow, toOfferSummary } from './search-store.js';
 
 /** A field of `offers.raw`: absent, or of another form (an older release, a supplier) — not said. */
@@ -37,6 +38,28 @@ const RawSchema = z.object({
   tourUrl: link,
   bookable: said(z.boolean()),
 });
+
+/** The description of a hotel as `GET /api/offers/:id/hotel` answers it (stage 5, part 6). */
+export function toOfferHotel(info: HotelInfo): OfferHotelResponse {
+  if (info.status !== 'found') {
+    return {
+      status: info.status,
+      description: null,
+      location: null,
+      transfer: null,
+      photos: [],
+      fetchedAt: null,
+    };
+  }
+  return {
+    status: 'found',
+    description: info.description,
+    location: info.location,
+    transfer: info.transfer,
+    photos: info.photos.map(({ url, note }) => ({ url, note: note ?? null })),
+    fetchedAt: info.fetchedAt.toISOString(),
+  };
+}
 
 /**
  * What the card of a tour reads of `offers.raw`: each field as RawSchema reads it, absent when it is

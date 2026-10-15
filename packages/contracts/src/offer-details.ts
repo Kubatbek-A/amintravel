@@ -5,7 +5,8 @@ import { OfferSummarySchema } from './search.js';
  * The card of a tour (stage 4, part 7, the owner's remark 5): everything stored of an offer — the
  * short fields of the results, and what else the supplier said of it when it was found
  * (`offers.raw`). Nothing is asked of the supplier for it; what the supplier did not say is null.
- * The description and the photos of the hotel are not stored yet (a later part).
+ * The description and the photos of the hotel come apart (`GET /api/offers/:id/hotel`, stage 5,
+ * part 6): they may have to be asked of the supplier, and the card does not wait for them.
  */
 
 /** Response of `GET /api/offers/:id`. */
@@ -51,6 +52,40 @@ export const OfferDetailsSchema = OfferSummarySchema.extend({
   bookable: z.boolean().nullable(),
 });
 export type OfferDetails = z.infer<typeof OfferDetailsSchema>;
+
+/**
+ * What is known of the hotel of an offer (stage 5, part 6): `found` — the supplier's description;
+ * `none` — the supplier has none; `off` — the descriptions of this supplier are switched off;
+ * `unavailable` — not read now (the supplier did not answer in time, failed or refused).
+ */
+export const OFFER_HOTEL_STATUSES = ['found', 'none', 'off', 'unavailable'] as const;
+export type OfferHotelStatus = (typeof OFFER_HOTEL_STATUSES)[number];
+
+/** Photos of a hotel at most, as the supplier's adapter keeps them. */
+export const OFFER_HOTEL_PHOTOS_MAX = 30;
+
+/** A photo of a hotel: a link to the supplier's site, `https://` only, and what it shows. */
+export const OfferHotelPhotoSchema = z.object({
+  url: z.url({ protocol: /^https$/ }),
+  note: z.string().nullable(),
+});
+export type OfferHotelPhoto = z.infer<typeof OfferHotelPhotoSchema>;
+
+/**
+ * Response of `GET /api/offers/:id/hotel`: the description of the hotel as plain text (no markup),
+ * the photos as links; texts null and no photos unless `found`.
+ */
+export const OfferHotelResponseSchema = z.object({
+  status: z.enum(OFFER_HOTEL_STATUSES),
+  description: z.string().nullable(),
+  /** Where it is: the beach, the airport, the centre. */
+  location: z.string().nullable(),
+  transfer: z.string().nullable(),
+  photos: z.array(OfferHotelPhotoSchema).max(OFFER_HOTEL_PHOTOS_MAX),
+  /** When the supplier gave the description. ISO 8601 with time zone; null unless `found`. */
+  fetchedAt: z.iso.datetime({ offset: true }).nullable(),
+});
+export type OfferHotelResponse = z.infer<typeof OfferHotelResponseSchema>;
 
 /** The offers the AI showed a conversation one list holds: the latest by number. */
 export const SHOWN_OFFERS_MAX = 50;

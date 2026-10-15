@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import {
   getBudgetCurrencies,
   getOfferDetails,
+  getOfferHotel,
   getSearchOffers,
   getSearchOptions,
   recheckOffer,
@@ -57,6 +58,19 @@ export function useOfferDetails(offerId: string) {
     queryKey: ['search', 'offer', offerId],
     queryFn: ({ signal }) => getOfferDetails(offerId, signal),
     staleTime: Infinity,
+  });
+}
+
+/**
+ * The description of the hotel of an offer (stage 5, part 6), read when the card is shown: kept
+ * for an hour within the page (the server keeps it a week); not asked again on a failure by itself.
+ */
+export function useOfferHotel(offerId: string) {
+  return useQuery({
+    queryKey: ['search', 'offer-hotel', offerId],
+    queryFn: ({ signal }) => getOfferHotel(offerId, signal),
+    staleTime: 60 * 60 * 1_000,
+    retry: false,
   });
 }
 
