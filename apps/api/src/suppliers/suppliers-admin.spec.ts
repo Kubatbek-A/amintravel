@@ -44,6 +44,7 @@ describe('toSupplierView', () => {
       configured: false,
       enabled: true,
       commissionPercent: null,
+      hotelDetails: false,
       catalog: {
         lastSuccessAt: null,
         lastAttemptAt: null,
@@ -61,6 +62,7 @@ describe('toSupplierView', () => {
       {
         ...ROW,
         commissionPercent: '7.50',
+        hotelDetails: true,
         lastSyncAt: new Date('2026-10-07T22:01:00Z'),
         lastSyncAttemptAt: new Date('2026-10-08T04:00:00Z'),
         lastSyncOutcome: 'unavailable',
@@ -78,6 +80,7 @@ describe('toSupplierView', () => {
     expect(view).toMatchObject({
       configured: true,
       commissionPercent: 7.5,
+      hotelDetails: true,
       catalog: {
         lastSuccessAt: '2026-10-07T22:01:00.000Z',
         lastAttemptAt: '2026-10-08T04:00:00.000Z',

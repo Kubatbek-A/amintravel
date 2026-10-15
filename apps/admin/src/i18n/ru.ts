@@ -712,6 +712,14 @@ export const ru = {
     disabled: 'Отключён',
     switchOff: 'Отключить',
     switchOn: 'Включить',
+    // The descriptions of hotels (stage 5, part 6): asked of the supplier when switched on.
+    hotelDetails: {
+      on: 'Описания отелей: включены',
+      off: 'Описания отелей: выключены',
+      switchOn: 'Включить описания отелей',
+      switchOff: 'Выключить описания отелей',
+      hint: 'Описание и фото отеля у поставщика — для AI и окна «Подробнее о туре». Включайте, когда проверка поставщика (supplier-probe --details) показала, что он их отдаёт.',
+    },
     noCommission: 'не задана',
     percent: '{{value}} %',
     state: {

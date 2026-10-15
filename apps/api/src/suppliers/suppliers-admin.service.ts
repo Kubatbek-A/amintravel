@@ -42,6 +42,7 @@ export function toSupplierView(
     enabled: row.enabled,
     // `numeric` comes back as text; two decimals at most, so a number holds it exactly.
     commissionPercent: row.commissionPercent === null ? null : Number(row.commissionPercent),
+    hotelDetails: row.hotelDetails,
     catalog: {
       lastSuccessAt: row.lastSyncAt?.toISOString() ?? null,
       lastAttemptAt: row.lastSyncAttemptAt?.toISOString() ?? null,
@@ -93,7 +94,10 @@ export class SuppliersAdmin {
     };
   }
 
-  /** Switches the supplier on or off and sets or clears its commission. */
+  /**
+   * Switches the supplier on or off, sets or clears its commission, switches the descriptions of
+   * its hotels on or off (stage 5, part 6).
+   */
   async update(
     actor: Manager,
     supplierId: string,
@@ -107,6 +111,7 @@ export class SuppliersAdmin {
             commissionPercent:
               change.commissionPercent === null ? null : String(change.commissionPercent),
           }),
+      ...(change.hotelDetails === undefined ? {} : { hotelDetails: change.hotelDetails }),
     };
     let row: Supplier;
     try {

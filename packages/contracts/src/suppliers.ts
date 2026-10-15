@@ -124,6 +124,11 @@ export const SupplierViewSchema = z.object({
   enabled: z.boolean(),
   /** Null until an administrator sets it. */
   commissionPercent: z.number().nullable(),
+  /**
+   * The descriptions of hotels are asked of it (stage 5, part 6): switched on by an administrator
+   * once the probe has shown that the supplier gives them; off by default.
+   */
+  hotelDetails: z.boolean(),
   catalog: SupplierCatalogStateSchema,
 });
 export type SupplierView = z.infer<typeof SupplierViewSchema>;
@@ -145,10 +150,17 @@ export const UpdateSupplierRequestSchema = z
   .object({
     enabled: z.boolean().optional(),
     commissionPercent: CommissionPercentSchema.nullable().optional(),
+    hotelDetails: z.boolean().optional(),
   })
-  .refine((body) => body.enabled !== undefined || body.commissionPercent !== undefined, {
-    message: 'Nothing to change',
-  });
+  .refine(
+    (body) =>
+      body.enabled !== undefined ||
+      body.commissionPercent !== undefined ||
+      body.hotelDetails !== undefined,
+    {
+      message: 'Nothing to change',
+    },
+  );
 export type UpdateSupplierRequest = z.infer<typeof UpdateSupplierRequestSchema>;
 
 /** Response of `PATCH /api/suppliers/:id`. */
