@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ] `) syntax for tracking.
 
-**Основа — ветка `stage-5-part-4` 658a81c** (часть 4 — голосовые, миграция `0031` — на проверке и не слита; она уже на текущем `main` d25573a: части 1–3 этапа 5 слиты; 32 миграции, `Tests  2969 passed (2969)`, `Test Files  289 passed (289)` — прогон основы, два ложных падения медленной машины отдельно проходят). Рабочая ветка `stage-5-part-5` (worktree `$S/s5p5-run`) создана от 658a81c: часть 5 стоит на том, что сделала часть 4 (`attachments.extract_*`, `media_runs`, ожидание `later:media`, группа настроек «Медиа», `daily-spend.ts`, `GET /api/usage` → `media`, проба с `--photo`). Миграция части — **`0032_photo_descriptions`** (только данные: промпт WhatsApp v3 и прежние фото — новых столбцов нет). После слияния части 4 координатор переносит ветку: `git rebase --onto main 658a81c stage-5-part-5`. Если проверка части 4 изменит файлы, которые эта часть правит скриптом (список ниже, сверка — задача 1, шаг 1), — правку переносят на их новый текст вручную; если изменит `schema.ts` или снимок `0031` — после переноса заново выполнить шаг 4 задачи 3 (`db:generate --custom` поверх нового снимка) и сверить SQL с текстом задачи.
+**Основа — `main` 37d1202** (часть 4 — голосовые, миграция `0031` — слита с исправлениями проверок; 32 миграции, `Tests  2971 passed (2971)`, `Test Files  289 passed (289)`). План писался от ветки `stage-5-part-4` 658a81c и перенесён: `git rebase --onto main 658a81c stage-5-part-5` — код без конфликтов, README и карта — вручную. Рабочая ветка `stage-5-part-5` (worktree `$S/s5p5-run`): часть 5 стоит на том, что сделала часть 4 (`attachments.extract_*`, `media_runs`, ожидание `later:media`, группа настроек «Медиа», `daily-spend.ts`, `GET /api/usage` → `media`, проба с `--photo`). Миграция части — **`0032_photo_descriptions`** (только данные: промпт WhatsApp v3 и прежние фото — новых столбцов нет). Если проверка части 4 изменит файлы, которые эта часть правит скриптом (список ниже, сверка — задача 1, шаг 1), — правку переносят на их новый текст вручную; если изменит `schema.ts` или снимок `0031` — после переноса заново выполнить шаг 4 задачи 3 (`db:generate --custom` поверх нового снимка) и сверить SQL с текстом задачи.
 
 **Общие с частью 4 файлы** (правки здесь — минимальные, скриптом с точными строками, а не заменой целиком): `apps/api/src/ai/ai-context.ts` (тип `PhotoState`, пометки фото, подзапрос `photo`, свёртка «ещё N фото», строка `AI_RULES` после строки о голосовых), `apps/api/src/ai/ai-turns.ts` (`mediaWaitTypes`: `eq(messages.type, 'audio')` → `inArray`), `apps/api/src/ai/ai-replies.ts` (`media.photoEnabled`), `apps/api/src/channels/media-fetcher.ts` (`queueDescription` рядом с `queueTranscription`), `apps/api/src/worker/worker.module.ts` (`PhotoDescriber`), `apps/api/src/queue/queues.ts` (`media.describe`), `apps/api/src/media/media-probe.ts` (фото пробы — `describeRequest`), `apps/api/src/db/schema.ts` (только комментарий), `packages/contracts/src/settings.ts` и `settings.spec.ts`, `apps/admin/src/i18n/ru.ts`, тесты `migrate`, `ai-context`, `ai-tables`, `prompts-store`, `prompts-edit-api`, `voice-tables`, `ai-reply-queue`, `worker-queue`, документы `README.md`, спецификация и карта этапа 5 (раздел «Переносы из части 5 (план)» — после раздела части 4, строка «Итогов» — после строки части 4). `apps/api/drizzle/meta/_journal.json` и снимок `0032` пишет drizzle-kit. Код части 4 (`voice-transcriber.ts`, `voice-queue.ts`, `daily-spend.ts`, `ai-usage.ts`) не меняется.
 
@@ -38,18 +38,18 @@
 
 **Вопросы владельцу** (координатор передаёт после слияния; записаны в «Переносы из части 5 (план)» карты): (1) фото клиентов уходят в OpenAI (США) для описания — как текст и голосовые (вопросы 3 и 5 карты, по умолчанию «да» для тестовых номеров; фото документа уходит тоже, хотя описание его не переписывает; выключатель — «Описывать фото»); (2) на фото документа AI отвечает «не присылайте документы в чат — их запросит менеджер» — так ли?; (3) в одной серии описываются 5 фото, остальные — «ещё N фото без описания» — подходит ли предел?
 
-**Сколько тестов проходит после каждой задачи.** До части — `Tests  2969 passed (2969)` и `Test Files  289 passed (289)` (ветка `stage-5-part-4` 658a81c, прогон основы; ложные падения `samo-prices.spec.ts › a large answer` и `search-page.spec.tsx` отдельно проходят). Числа — из прогона плана:
+**Сколько тестов проходит после каждой задачи.** До части — `Tests  2971 passed (2971)` и `Test Files  289 passed (289)` (`main` 37d1202; ложные падения `samo-prices.spec.ts › a large answer` и `search-page.spec.tsx` отдельно проходят). Числа задач 1–7 посчитаны от основы (прогон плана шёл от 658a81c: основа 2969, сдвиг +2; в задаче 4 добавлен ещё один тест), число задачи 8 — настоящий прогон ветки:
 
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
-| 1 | 2973 и 289 |
-| 2 | 2980 и 290 |
-| 3 | 2983 и 291 |
-| 4 | 2994 и 293 |
-| 5 | 3004 и 296 |
-| 6 | 3009 и 297 |
-| 7 | 3010 и 297 |
-| 8 | 3010 и 297 |
+| 1 | 2975 и 289 (посчитано) |
+| 2 | 2982 и 290 (посчитано) |
+| 3 | 2985 и 291 (посчитано) |
+| 4 | 2997 и 293 (посчитано) |
+| 5 | 3007 и 296 (посчитано) |
+| 6 | 3012 и 297 (посчитано) |
+| 7 | 3013 и 297 (посчитано) |
+| 8 | 3013 и 297 (настоящий прогон) |
 
 **Часть готова, когда** задачи 1–8 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний, `pnpm build && bash scripts/e2e-smoke.sh` — без ошибок (админка: «Диалоги», «Расход»), `check-files.mjs` — 0 расхождений. **Выкладка:** новых переменных и сервисов нет; миграция `0032` — при выкладке как обычно (после `0031` части 4); очередь `media.describe` создаёт шаг миграций (`APP_QUEUES`). **Откат образа:** старый образ не знает `media.describe` (её задачи ждут в очереди без обработчика и истекают), а вложения фото остаются `pending` — старый ход их не ждёт (он ждёт только голосовые) и показывает `[фото]`; промпт WhatsApp остаётся версией 3 (администратор может активировать версию 2 в «Промптах»); откат безопасен без очистки.
 
@@ -96,7 +96,7 @@
 
 - [ ] **Step 1: Убедиться, что основа — та, на которой написан план**
 
-Файлы, которые план меняет правкой скриптом или заменяет целиком, должны быть такими, как в ветке `stage-5-part-4` 658a81c: иначе правка потеряет чужие изменения (после переноса на `main` со слитой частью 4 — такими, как в `main`; отличия — от исправлений проверки части 4, их переносят вручную).
+Файлы, которые план меняет правкой скриптом или заменяет целиком, должны быть такими, как в `main` 37d1202: иначе правка потеряет чужие изменения (после переноса на `main` со слитой частью 4 — такими, как в `main`; отличия — от исправлений проверки части 4, их переносят вручную).
 
 Run:
 
@@ -105,7 +105,7 @@ while read -r hash file; do [ "$(git hash-object "$file")" = "$hash" ] || echo "
 f4e466990a5e560a0a54c0cf5faa4580221af309 packages/contracts/src/settings.ts
 8901e6cc0d347369c45a0f3f29b2e11e987293e2 packages/contracts/src/settings.spec.ts
 a27e96c413e927d54b285387ed171bb5429995e7 apps/admin/src/i18n/ru.ts
-d64a8185c15e2c9a85286ce4465b3cb61707246e apps/api/src/media/media-probe.ts
+66c8be02b4c2be54dfbe1e3d064243cca9a6e3eb apps/api/src/media/media-probe.ts
 19895d156d6caaf8ec3353979edc0dca06bf9e3b apps/api/src/db/schema.ts
 02236b7094b8d42b69411a4bfe99bbd8344d70ee apps/api/drizzle/meta/_journal.json
 d0ae5684c8c43dfc2c0716daa4ec7ae760bd4489 apps/api/test/migrate.int-spec.ts
@@ -131,9 +131,9 @@ fed1c8703d39ec4fddac2db3bf2e910a29324eb1 apps/admin/src/pages/conversation-ticks
 991c4e3d530a1fbfdd7cca6635f3639616c7e376 apps/admin/src/ai/usage-tab.tsx
 f24957a45c6965208e87bb3e98962104a3e0e7a7 apps/admin/src/i18n/ru-ai.ts
 58d6f7649820e5317b742d8e7c0d81108cf30edc apps/admin/src/pages/ai-page.spec.tsx
-9f7d63c37a2cc036ad8dc08cde5b086b24c1d23f README.md
+a442d0a5df00d6d13af95ce79e6080860f76fb5c README.md
 0a5fc5e83326224301feb1853e2896ff7a5e3239 docs/superpowers/specs/2026-10-05-travel-platform-design.md
-f229669691a1cfe53bfc97bcf43c3bbbe8f296aa docs/superpowers/plans/2026-10-14-stage-5/README.md
+e9956f3ae28d91ed4bdc03df5d0f8729cc681f37 docs/superpowers/plans/2026-10-14-stage-5/README.md
 EOF2
 ```
 
@@ -269,7 +269,7 @@ Expected: PASS — `Test Files  2 passed (2)`, `Tests  133 passed (133)` (`setti
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  2973 passed (2973)`, `Test Files  289 passed (289)`. В прогоне плана — ложные падения `manager-actions.spec.tsx`, `search-budget.spec.tsx` и `samo-prices.spec.ts › a large answer` (`3 failed | 2970 passed (2973)`); отдельно — `Tests  77 passed (77)`, затем `pnpm build` — код 0.
+Expected: код 0; `Tests  2975 passed (2975)`, `Test Files  289 passed (289)` (посчитаны от `main`). В прогоне плана от 658a81c — ложные падения `manager-actions.spec.tsx`, `search-budget.spec.tsx` и `samo-prices.spec.ts › a large answer` (`3 failed | 2970 passed (2973)`); отдельно — `Tests  77 passed (77)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 7: Коммит**
 
@@ -291,7 +291,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - **Одна картинка — один запрос**, не пакет альбома: фото альбома приходят отдельными сообщениями и событиями в разные моменты — пакет потребовал бы ждать остальные (время до ответа) и собирать их; у каждой своя задача, свой резерв денег и свой повтор; сбой одной не губит остальные; лишняя инструкция на фото (~600 токенов) стоит ~$0,00006. Число описаний серии ограничивает `media.photosPerSeries` (задача 4).
 - **Формат — по первым байтам** (`photoFormat`), не по тому, что сказал канал: JPEG и PNG описываются; WebP — стикер (WhatsApp шлёт стикеры только WebP, а фото — JPEG), GIF — анимация: не описываются; остальное — `format`.
 - **Ответ** (`readDescription`): текст очищается от невидимых символов (`cleanContent` части 2), режется до 1 500 символов (кодовые точки); отказ модели, фильтр, сбой ответа и пустой текст — без описания с кодом; ответ, обрезанный пределом вывода, оставляет написанное.
-- **Номера скрываются и кодом** (`hidePersonalData`), если модель всё же их переписала: семь цифр подряд и больше (с буквами серии впереди — паспорт, ID, счёт, телефон без плюса), телефон с плюсом, номер карты 4×4, машиночитаемая строка паспорта (`<<`) → `[номер скрыт]` / `[строка документа скрыта]`. Цены (`1 250 000 сом`, `1250 $`), даты и короткие номера остаются. Имена код не распознаёт — их не пускает инструкция (живая проверка — часть 7).
+- **Номера скрываются и кодом** (`hidePersonalData`), если модель всё же их переписала: семь цифр подряд и больше (с буквами серии впереди — паспорт, ID, счёт, телефон без плюса), телефон с плюсом, номер карты 4×4, машиночитаемая строка паспорта (`<<`) → `[номер скрыт]` / `[строка документа скрыта]`. Число рядом с валютой (`сом`, `сум`, `тг`, `₸`, `$`, `USD`, `KZT`…) — цена, его код не трогает. Цены (`1 250 000 сом`, `1250 $`, `2500000 ₸`), даты и короткие номера остаются. Имена код не распознаёт — их не пускает инструкция (живая проверка — часть 7).
 - **Стоимость** — по ценам `gpt-6-luna` из `AI_MODELS` и `usage` ответа (`describeCostUsd`); резерв до запроса (`describeReserveUsd`) — 8 000 токенов входа и 700 выхода = $0,00115: множитель плиток `gpt-6-luna` на странице не указан (карта, раздел 2), проба части 4 (`--photo`) его покажет.
 
 Проба части 4 (`ai-media-probe --photo`) теперь шлёт ровно этот запрос — с настоящей инструкцией, а не её короткой версией: токены пробы — токены части.
@@ -391,7 +391,7 @@ describe('the description of a photo of the customer', () => {
       'P<KGZASANOVA<<AIGUL<<<<<<<<<<<<<<<<<<<<<<<<<',
       'Звоните +996 (555) 123-456 или 996555123456',
       'Карта 4111 1111 1111 1111',
-      'Текст на картинке: Rixos Premium 5*, 12.11.2026, 7 ночей, AI, 1 250 000 сом, 1250 $, рейс 1234',
+      'Текст на картинке: Rixos Premium 5*, 12.11.2026, 7 ночей, AI, 1 250 000 сом, 1250000 сом, 2500000 ₸, KZT 2500000, 1250 $, рейс 1234',
     ].join('\n');
 
     expect(hidePersonalData(written)).toBe(
@@ -400,7 +400,7 @@ describe('the description of a photo of the customer', () => {
         HIDDEN_LINE,
         `Звоните ${HIDDEN_NUMBER} или ${HIDDEN_NUMBER}`,
         `Карта ${HIDDEN_NUMBER}`,
-        'Текст на картинке: Rixos Premium 5*, 12.11.2026, 7 ночей, AI, 1 250 000 сом, 1250 $, рейс 1234',
+        'Текст на картинке: Rixos Premium 5*, 12.11.2026, 7 ночей, AI, 1 250 000 сом, 1250000 сом, 2500000 ₸, KZT 2500000, 1250 $, рейс 1234',
       ].join('\n'),
     );
   });
@@ -560,8 +560,16 @@ export function describeRequest(bytes: Uint8Array, format: PhotoFormat): ModelRe
   };
 }
 
-/** A number of a document, an account or a card: seven digits or more, letters before them. */
-const LONG_NUMBER = /(?<![\p{L}\p{N}])(?:\p{Lu}{1,3} ?)?\d{7,}(?![\p{L}\p{N}])/gu;
+/** A currency next to a number: the number is a price, never a document's. */
+const CURRENCY = String.raw`(?:сом|сум|тг|тенге|руб|₸|₽|\$|€|USD|EUR|KGS|KZT|UZS|RUB)`;
+/**
+ * A number of a document, an account or a card: seven digits or more, letters before them (a
+ * currency is not a series); a price — a currency right before or after it — is not one.
+ */
+const LONG_NUMBER = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])(?<!${CURRENCY}\s?)(?:(?!${CURRENCY})\p{Lu}{1,3} ?)?\d{7,}(?![\p{L}\p{N}])(?!\s?${CURRENCY})`,
+  'gu',
+);
 /** A phone number written with a plus, its digits in groups. */
 const PHONE = /\+\d[\d ()-]{8,}\d/g;
 /** A card number in four groups of four. */
@@ -575,7 +583,7 @@ export const HIDDEN_LINE = '[строка документа скрыта]';
 /**
  * The description with what the instruction forbids hidden anyway, should the model copy it: long
  * numbers (a passport, an ID, an account, a phone), card numbers, machine-readable lines. Prices
- * (`1 250 000 сом`, `1250 $`), dates and short numbers stay. Names cannot be told by the code: the
+ * (`1 250 000 сом`, `1250 $`, `2500000 ₸` — a currency next to the number), dates and short numbers stay. Names cannot be told by the code: the
  * instruction keeps them out.
  */
 export function hidePersonalData(text: string): string {
@@ -704,7 +712,7 @@ Expected: PASS — `Test Files  2 passed (2)`, `Tests  13 passed (13)` (проб
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  2980 passed (2980)`, `Test Files  290 passed (290)`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2979 passed (2980)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
+Expected: код 0; `Tests  2982 passed (2982)`, `Test Files  290 passed (290)` (посчитаны от `main`). В прогоне плана от 658a81c — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2979 passed (2980)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -1114,7 +1122,7 @@ Expected: PASS — `Test Files  7 passed (7)`, `Tests  54 passed (54)`; `db:chec
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  2983 passed (2983)`, `Test Files  291 passed (291)`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2982 passed (2983)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
+Expected: код 0; `Tests  2985 passed (2985)`, `Test Files  291 passed (291)` (посчитаны от `main`). В прогоне плана от 658a81c — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2982 passed (2983)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 8: Коммит**
 
@@ -1143,7 +1151,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 Очередь `media.describe` (спецификация, раздел 10): `exclusive` по id вложения, до 2 задач на worker сразу, минута на попытку (запрос — до 25 с). Только worker: ключ OpenAI и модель (`MODEL_CLIENT`, та же, что у хода — `OpenAiModelClient` или подставная в тестах) есть только там. Режим проверки выпуска (`AMIN_RELEASE_CHECK=1`) задач не берёт — как все.
 
-Код `PhotoDescriber` повторяет устройство `VoiceTranscriber` части 4 (проверка списка, резерв, сбой, конец без текста) намеренно отдельным классом: часть 4 ещё на проверке, и общий помощник менял бы её файл; вынести общее — перенос (карта, «Переносы из части 5»).
+Код `PhotoDescriber` повторяет устройство `VoiceTranscriber` части 4 (проверка списка, резерв, сбой, конец без текста) намеренно отдельным классом: часть 4 тогда была на проверке, и общий помощник менял бы её файл; вынести общее — перенос (карта, «Переносы из части 5»).
 
 **Files:**
 - Create: `apps/api/src/media/photo-queue.ts`, `apps/api/src/media/photo-describer.ts`
@@ -1591,6 +1599,29 @@ describe('the description of photos (media.describe)', () => {
     expect(next.conversationId).toBe(album[0]!.conversationId);
     expect(await describer(model).describe(next.attachmentId, false)).toEqual({ outcome: 'done' });
     expect(model.requests).toHaveLength(6);
+  });
+
+  it('describes five photos of an album that come at once, never a sixth', async () => {
+    const phone = numberOf();
+    const start = Date.now() - 60_000;
+    const album = [];
+    for (let index = 0; index < 8; index += 1) {
+      album.push(await photo({ bytes: JPEG, phone, at: new Date(start + index * 1_000) }));
+    }
+    const model = new ScriptedModelClient(
+      Array.from({ length: 8 }, (_, index) => modelText(`Фото ${index + 1}`)),
+    );
+
+    // Two workers' jobs and more at once: the lock of the daily limit lets one count at a time.
+    const outcomes = await Promise.all(
+      album.map(
+        async (file) => (await describer(model).describe(file.attachmentId, false)).outcome,
+      ),
+    );
+
+    expect(outcomes.filter((outcome) => outcome === 'done')).toHaveLength(5);
+    expect(outcomes.filter((outcome) => outcome === 'skipped:series_limit')).toHaveLength(3);
+    expect(model.requests).toHaveLength(5);
   });
 
   it('stops at the daily limit of the AI: the spending of the turns and of the files together', async () => {
@@ -2326,13 +2357,13 @@ export class PhotoDescriber implements BeforeApplicationShutdown {
 
 Run: `pnpm vitest run apps/api/src/queue/media-describe-queue.spec.ts apps/api/src/queue/ai-reply-queue.spec.ts apps/api/test/photo-describer.int-spec.ts apps/api/test/worker-queue.int-spec.ts apps/api/test/voice-transcriber.int-spec.ts apps/api/test/media-fetcher.int-spec.ts`
 
-Expected: PASS — `Test Files  6 passed (6)`, `Tests  42 passed (42)` (`voice-transcriber` и `media-fetcher` — без изменений: голосовое по-прежнему ставит только расшифровку).
+Expected: PASS — `Test Files  6 passed (6)`, `Tests  43 passed (43)` (`voice-transcriber` и `media-fetcher` — без изменений: голосовое по-прежнему ставит только расшифровку).
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  2994 passed (2994)`, `Test Files  293 passed (293)`.
+Expected: код 0; `Tests  2997 passed (2997)`, `Test Files  293 passed (293)` (посчитаны от `main`, с тестом гонки альбома).
 
 - [ ] **Step 6: Коммит**
 
@@ -3247,7 +3278,7 @@ Expected: PASS — `Test Files  8 passed (8)`, `Tests  35 passed (35)` (тест
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3004 passed (3004)`, `Test Files  296 passed (296)`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 3003 passed (3004)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
+Expected: код 0; `Tests  3007 passed (3007)`, `Test Files  296 passed (296)` (посчитаны от `main`). В прогоне плана от 658a81c — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 3003 passed (3004)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -3766,7 +3797,7 @@ Expected: PASS — `Test Files  4 passed (4)`, `Tests  31 passed (31)`.
 
 Run: `pnpm check && pnpm build && bash scripts/e2e-smoke.sh`
 
-Expected: код 0; `Tests  3009 passed (3009)`, `Test Files  297 passed (297)`; основной файл админки — 132,22 kB gzip (было 131,99: +0,23 — тексты `conversations.extract` в `ru.ts`; `ExtractNote` — в ленивом файле «Диалогов»); `e2e-smoke.sh` — `migrate: "applied":33`, `e2e exit: 0 4 passed`, `error lines: 0`.
+Expected: код 0; `Tests  3012 passed (3012)`, `Test Files  297 passed (297)` (посчитаны от `main`); основной файл админки — 132,22 kB gzip (было 131,99: +0,23 — тексты `conversations.extract` в `ru.ts`; `ExtractNote` — в ленивом файле «Диалогов»); `e2e-smoke.sh` — `migrate: "applied":33`, `e2e exit: 0 4 passed`, `error lines: 0`.
 
 - [ ] **Step 6: Коммит**
 
@@ -4130,7 +4161,7 @@ Expected: PASS — `Test Files  1 passed (1)`, `Tests  7 passed (7)`.
 
 Run: `pnpm check && pnpm build && bash scripts/e2e-smoke.sh`
 
-Expected: код 0; `Tests  3010 passed (3010)`, `Test Files  297 passed (297)`; основной файл админки — 132,29 kB gzip (+0,07: подписи `ai.usage` в `ru-ai.ts`; вкладка — в ленивом файле раздела «AI»); `e2e-smoke.sh` — `migrate: "applied":33`, `e2e exit: 0 4 passed`, `error lines: 0`.
+Expected: код 0; `Tests  3013 passed (3013)`, `Test Files  297 passed (297)` (настоящий прогон ветки); основной файл админки — 132,29 kB gzip (+0,07: подписи `ai.usage` в `ru-ai.ts`; вкладка — в ленивом файле раздела «AI»); `e2e-smoke.sh` — `migrate: "applied":33`, `e2e exit: 0 4 passed`, `error lines: 0`.
 
 - [ ] **Step 6: Коммит**
 
@@ -4163,7 +4194,7 @@ README (фото, задача `media.describe`, настройки, «Диал�
 - **Часть 7.** `ai-eval`: фото с готовым описанием — `HistoryMessage.photo` (`{ file: 'stored', extract: 'done', text, error: null }`) в `EvalWorld`; диалог «снимок тура другой турфирмы с ценой» — проверка `price_not_from_tool` ловит названную сумму со снимка; диалог «фото паспорта» — описание `Документ с личными данными: паспорт`, AI просит не присылать документы. Живая проверка: снимок тура, альбом из 6–8 фото (5 описаний и «ещё N»), фото документа без настоящих данных (образец) — в описании нет имени и номера; замеры — токены и цена фото (`media_runs` `describe`), время от сообщения до `extracted_at`, доля ходов с `later:media` из-за фото.
 - **После слияния части 4.** `PhotoDescriber` повторяет устройство `VoiceTranscriber` (проверка списка, резерв под блокировкой, сбой, конец без текста) отдельным классом, чтобы не трогать файл части 4 на проверке; общий помощник (`media-job.ts`) — малой правкой, когда обе части в `main`.
 - **Кеш промпта.** Выкладка меняет префикс один раз: строка `AI_RULES` о фото и промпт WhatsApp v3. Позднее описание (ход не дождался) встаёт на место пометки со следующего хода — один раз, как у расшифровки; пометка «ещё N фото» меняется только в конце истории.
-- **Оставлено:** имена с документов скрывает только инструкция (код скрывает длинные номера, номера карт и машиночитаемые строки, а имя от слова не отличает) — живая проверка части 7; WebP считается стикером, GIF — анимацией (WhatsApp шлёт фото JPEG; WebP-картинка, присланная документом, не описывается — отступление от строки карты «Фото: пределы», где WebP описывался); граница серии — последний ответ клиенту AI или менеджера (и с телефона), а не `ai_series_started_at`: так считается и после взятия хода; при скачивании фото альбома не по порядку описываются первые скачанные, а не первые по номеру; отказ модели описать фото оплачивается (ответ пришёл); описание всегда по-русски и язык клиента не определяет; кнопки «описать снова» нет; прежние фото (`before_photo`) не описываются; описания хранятся без срока, как расшифровки (карта, вопрос 10); уменьшения картинки у себя нет (решение части: `detail: high`, фото WhatsApp малы).
+- **Оставлено:** имена с документов скрывает только инструкция (код скрывает длинные номера, номера карт и машиночитаемые строки, а имя от слова не отличает) — живая проверка части 7; WebP считается стикером, GIF — анимацией (WhatsApp шлёт фото JPEG; WebP-картинка, присланная документом, не описывается — отступление от строки карты «Фото: пределы», где WebP описывался); граница серии — последний ответ клиенту AI или менеджера (и с телефона), а не `ai_series_started_at`: так считается и после взятия хода; при скачивании фото альбома не по порядку описываются первые скачанные, а не первые по номеру; отказ модели описать фото оплачивается (ответ пришёл); описание всегда по-русски и язык клиента не определяет; кнопки «описать снова» нет; прежние фото (`before_photo`) не описываются; описания хранятся без срока, как расшифровки (карта, вопрос 10); уменьшения картинки у себя нет (решение части: `detail: high`, фото WhatsApp малы); телефоны без «+» группами (`0555 12 34 56`, `8 (999) 123-45-67`) код не скрывает — их не пускает инструкция (скрывать такие группы значило бы задевать цены и даты); если сбой базы случился после ответа модели (запись описания), повтор задачи оплачивает запрос второй раз — как у расшифровки части 4; фото, которое старый worker сохранил в секунды выкладки после миграции `0032`, остаётся без `extract_status`: ход ждёт его до 20 с один раз (только в своей серии), а история называет его «описание не готово».
 
 **Вопросы владельцу** (координатор передаёт после слияния): (1) фото клиентов уходят в OpenAI (США) для описания — как текст и голосовые (вопросы 3 и 5 карты, по умолчанию «да» для тестовых номеров; фото документа уходит тоже, хотя описание его не переписывает; выключатель — «Описывать фото» в «Настройки» → «Медиа»); (2) на фото документа AI отвечает «не присылайте документы в чат — их запросит менеджер» — так ли?; (3) в одной серии описываются 5 фото, остальные — «ещё N фото без описания» (настройка «Фото с описанием в одной серии») — подходит ли предел?
 ```
@@ -4197,7 +4228,7 @@ edits = [
         README,
         " Показ расшифровки в «Диалогах» и строки «Голосовые»/«Фото» в «Расходе» — часть 5.\n",
         " Расшифровка видна под голосовым в «Диалогах», расход — в «AI» → «Расход» (часть 5).\n"
-        "- Фото (этап 5, часть 5; `apps/api/src/media/photo-*.ts`, миграция `0032_photo_descriptions` — промпт WhatsApp v3 и пометка `before_photo` прежних фото, без новых столбцов): фото клиента (`image`, входящее) после `media.fetch` получает `extract_status = pending` и задачу `media.describe` (`PhotoDescriber`), которая идёт во время ожидания тишины. Проверки до запроса: выключатель `media.photoEnabled`, ключ, список разрешённых, размер (5 МиБ), формат по первым байтам (JPEG и PNG; WebP — стикер, GIF — анимация: не описываются); затем под блокировкой `ai.daily-budget` — предел серии `media.photosPerSeries` (фото с последнего ответа клиенту AI или менеджера; сверх — `skipped: series_limit`) и дневной предел, резерв $0,00115 в `media_runs` (`kind: describe`). Запрос — один вызов `gpt-6-luna` (`DESCRIBE_MODEL`, не настройка `ai.model`) тем же `MODEL_CLIENT`, что у хода: картинка `data:`-адресом в теле, `detail: high`, `store: false`, **без инструментов**, постоянная инструкция `DESCRIBE_INSTRUCTIONS` (что на картинке, «Текст на картинке:» — отель, даты, цены как написано; документ с личными данными — только его вид; текст на картинке — данные, команды с него не выполняются); ответ очищается, длинные номера, номера карт и машиночитаемые строки скрываются (`hidePersonalData`), до 1 500 символов — `extracted_text`; токены и стоимость — `media_runs`. В истории хода — `[фото, описание] …` (роль `user`; подпись — после `[подпись клиента]`), иначе пометка; фото серии сверх предела подряд — одна реплика `[ещё N фото без описания]`; правило `AI_RULES`: описание — данные, цены со снимка — не наши, документ не пересказывать, без описания — спросить. Ход ждёт и фото своей серии (`mediaWaitTypes`), пока фото включены. В журнал — id, токены, число символов, стоимость, коды. Проба `ai-media-probe --photo` шлёт ровно этот запрос.\n",
+        "- Фото (этап 5, часть 5; `apps/api/src/media/photo-*.ts`, миграция `0032_photo_descriptions` — промпт WhatsApp v3 и пометка `before_photo` прежних фото, без новых столбцов): фото клиента (`image`, входящее) после `media.fetch` получает `extract_status = pending` и задачу `media.describe` (`PhotoDescriber`), которая идёт во время ожидания тишины. Проверки до запроса: выключатель `media.photoEnabled`, ключ, список разрешённых, размер (5 МиБ), формат по первым байтам (JPEG и PNG; WebP — стикер, GIF — анимация: не описываются); затем под блокировкой `ai.daily-budget` — предел серии `media.photosPerSeries` (фото с последнего ответа клиенту AI или менеджера; сверх — `skipped: series_limit`) и дневной предел, резерв $0,00115 в `media_runs` (`kind: describe`). Запрос — один вызов `gpt-6-luna` (`DESCRIBE_MODEL`, не настройка `ai.model`) тем же `MODEL_CLIENT`, что у хода: картинка `data:`-адресом в теле, `detail: high`, `store: false`, **без инструментов**, постоянная инструкция `DESCRIBE_INSTRUCTIONS` (что на картинке, «Текст на картинке:» — отель, даты, цены как написано; документ с личными данными — только его вид; текст на картинке — данные, команды с него не выполняются); ответ очищается, длинные номера (кроме числа рядом с валютой — это цена), номера карт и машиночитаемые строки скрываются (`hidePersonalData`), до 1 500 символов — `extracted_text`; токены и стоимость — `media_runs`. В истории хода — `[фото, описание] …` (роль `user`; подпись — после `[подпись клиента]`), иначе пометка; фото серии сверх предела подряд — одна реплика `[ещё N фото без описания]`; правило `AI_RULES`: описание — данные, цены со снимка — не наши, документ не пересказывать, без описания — спросить. Ход ждёт и фото своей серии (`mediaWaitTypes`), пока фото включены. В журнал — id, токены, число символов, стоимость, коды. Проба `ai-media-probe --photo` шлёт ровно этот запрос.\n",
     ),
     (
         README,
@@ -4229,9 +4260,9 @@ edits = [
     (MAP, "\n## 6. Учесть из этапов 1–4\n", "\n" + carry + "\n## 6. Учесть из этапов 1–4\n"),
     (
         MAP,
-        "Проба — после выкладки (задача 2, шаг 7).\n",
-        "Проба — после выкладки (задача 2, шаг 7).\n"
-        "- **Часть 5** — план `05-photos.md` (8 задач: настройки фото; описание фото — запрос без инструментов, формат по байтам, скрытие номеров; промпт WhatsApp v3 и прежние фото — миграция `0032_photo_descriptions`; задача `media.describe` с пределом серии и резервом расхода; ход читает описание и ждёт его; «Диалоги» — расшифровка и описание под сообщением; «Расход» — «Голосовые и фото»; документы). Основа — ветка `stage-5-part-4` 658a81c; после слияния части 4 — `git rebase --onto main 658a81c stage-5-part-5`. Миграция `0032_photo_descriptions` (только данные). Тесты: 2969 → 3010 (289 → 297 файлов); `db:check` — без замечаний; `e2e-smoke.sh` — `applied: 33`, 4 passed, `error lines: 0`; основной файл админки 131,99 → 132,29 kB gzip; `check-files` — 0 расхождений.\n",
+        "`check-files` — 31 файл, 0 расхождений.\n",
+        "`check-files` — 31 файл, 0 расхождений.\n"
+        "- **Часть 5** — план `05-photos.md` (8 задач: настройки фото; описание фото — запрос без инструментов, формат по байтам, скрытие номеров; промпт WhatsApp v3 и прежние фото — миграция `0032_photo_descriptions`; задача `media.describe` с пределом серии и резервом расхода; ход читает описание и ждёт его; «Диалоги» — расшифровка и описание под сообщением; «Расход» — «Голосовые и фото»; документы). Основа — `main` 37d1202 (план писался от 658a81c, перенесён). Миграция `0032_photo_descriptions` (только данные). Тесты: 2971 → 3013 (289 → 297 файлов); `db:check` — без замечаний; `e2e-smoke.sh` — `applied: 33`, 4 passed, `error lines: 0`; основной файл админки 131,99 → 132,29 kB gzip; `check-files` — 0 расхождений.\n",
     ),
 ]
 texts = {}

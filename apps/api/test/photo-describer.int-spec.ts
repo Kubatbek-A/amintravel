@@ -398,6 +398,29 @@ describe('the description of photos (media.describe)', () => {
     expect(model.requests).toHaveLength(6);
   });
 
+  it('describes five photos of an album that come at once, never a sixth', async () => {
+    const phone = numberOf();
+    const start = Date.now() - 60_000;
+    const album = [];
+    for (let index = 0; index < 8; index += 1) {
+      album.push(await photo({ bytes: JPEG, phone, at: new Date(start + index * 1_000) }));
+    }
+    const model = new ScriptedModelClient(
+      Array.from({ length: 8 }, (_, index) => modelText(`Фото ${index + 1}`)),
+    );
+
+    // Two workers' jobs and more at once: the lock of the daily limit lets one count at a time.
+    const outcomes = await Promise.all(
+      album.map(
+        async (file) => (await describer(model).describe(file.attachmentId, false)).outcome,
+      ),
+    );
+
+    expect(outcomes.filter((outcome) => outcome === 'done')).toHaveLength(5);
+    expect(outcomes.filter((outcome) => outcome === 'skipped:series_limit')).toHaveLength(3);
+    expect(model.requests).toHaveLength(5);
+  });
+
   it('stops at the daily limit of the AI: the spending of the turns and of the files together', async () => {
     const spent = await photo({ bytes: JPEG });
     const { attachmentId } = await photo({ bytes: JPEG });

@@ -80,7 +80,7 @@ describe('the description of a photo of the customer', () => {
       'P<KGZASANOVA<<AIGUL<<<<<<<<<<<<<<<<<<<<<<<<<',
       'Звоните +996 (555) 123-456 или 996555123456',
       'Карта 4111 1111 1111 1111',
-      'Текст на картинке: Rixos Premium 5*, 12.11.2026, 7 ночей, AI, 1 250 000 сом, 1250 $, рейс 1234',
+      'Текст на картинке: Rixos Premium 5*, 12.11.2026, 7 ночей, AI, 1 250 000 сом, 1250000 сом, 2500000 ₸, KZT 2500000, 1250 $, рейс 1234',
     ].join('\n');
 
     expect(hidePersonalData(written)).toBe(
@@ -89,7 +89,7 @@ describe('the description of a photo of the customer', () => {
         HIDDEN_LINE,
         `Звоните ${HIDDEN_NUMBER} или ${HIDDEN_NUMBER}`,
         `Карта ${HIDDEN_NUMBER}`,
-        'Текст на картинке: Rixos Premium 5*, 12.11.2026, 7 ночей, AI, 1 250 000 сом, 1250 $, рейс 1234',
+        'Текст на картинке: Rixos Premium 5*, 12.11.2026, 7 ночей, AI, 1 250 000 сом, 1250000 сом, 2500000 ₸, KZT 2500000, 1250 $, рейс 1234',
       ].join('\n'),
     );
   });

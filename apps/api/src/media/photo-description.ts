@@ -99,8 +99,16 @@ export function describeRequest(bytes: Uint8Array, format: PhotoFormat): ModelRe
   };
 }
 
-/** A number of a document, an account or a card: seven digits or more, letters before them. */
-const LONG_NUMBER = /(?<![\p{L}\p{N}])(?:\p{Lu}{1,3} ?)?\d{7,}(?![\p{L}\p{N}])/gu;
+/** A currency next to a number: the number is a price, never a document's. */
+const CURRENCY = String.raw`(?:сом|сум|тг|тенге|руб|₸|₽|\$|€|USD|EUR|KGS|KZT|UZS|RUB)`;
+/**
+ * A number of a document, an account or a card: seven digits or more, letters before them (a
+ * currency is not a series); a price — a currency right before or after it — is not one.
+ */
+const LONG_NUMBER = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])(?<!${CURRENCY}\s?)(?:(?!${CURRENCY})\p{Lu}{1,3} ?)?\d{7,}(?![\p{L}\p{N}])(?!\s?${CURRENCY})`,
+  'gu',
+);
 /** A phone number written with a plus, its digits in groups. */
 const PHONE = /\+\d[\d ()-]{8,}\d/g;
 /** A card number in four groups of four. */
@@ -114,7 +122,7 @@ export const HIDDEN_LINE = '[строка документа скрыта]';
 /**
  * The description with what the instruction forbids hidden anyway, should the model copy it: long
  * numbers (a passport, an ID, an account, a phone), card numbers, machine-readable lines. Prices
- * (`1 250 000 сом`, `1250 $`), dates and short numbers stay. Names cannot be told by the code: the
+ * (`1 250 000 сом`, `1250 $`, `2500000 ₸` — a currency next to the number), dates and short numbers stay. Names cannot be told by the code: the
  * instruction keeps them out.
  */
 export function hidePersonalData(text: string): string {
