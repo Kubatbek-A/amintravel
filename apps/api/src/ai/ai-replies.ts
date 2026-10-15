@@ -108,22 +108,35 @@ export class AiReplies implements BeforeApplicationShutdown {
   }
 
   async reply(conversationId: string, jobSignal?: AbortSignal): Promise<AiReplyOutcome> {
-    const [enabled, dailyBudgetUsd, maxReplyAgeMinutes, maxRestarts, voiceEnabled, waitSeconds] =
-      await Promise.all([
-        this.settings.get('ai.enabled'),
-        this.settings.get('ai.dailyBudgetUsd'),
-        this.settings.get('whatsapp.maxReplyAgeMinutes'),
-        this.settings.get('pace.maxRestarts'),
-        this.settings.get('media.voiceEnabled'),
-        this.settings.get('media.waitSeconds'),
-      ]);
+    const [
+      enabled,
+      dailyBudgetUsd,
+      maxReplyAgeMinutes,
+      maxRestarts,
+      voiceEnabled,
+      waitSeconds,
+      photoEnabled,
+    ] = await Promise.all([
+      this.settings.get('ai.enabled'),
+      this.settings.get('ai.dailyBudgetUsd'),
+      this.settings.get('whatsapp.maxReplyAgeMinutes'),
+      this.settings.get('pace.maxRestarts'),
+      this.settings.get('media.voiceEnabled'),
+      this.settings.get('media.waitSeconds'),
+      this.settings.get('media.photoEnabled'),
+    ]);
     const taken = await this.turns.take(conversationId, {
       enabled,
       keyed: this.#keyed,
       dailyBudgetUsd,
       maxReplyAgeMinutes,
-      // A transcript is waited for only while voice messages are transcribed (stage 5, part 4).
-      mediaWaitSeconds: voiceEnabled === true ? waitSeconds : 0,
+      // A transcript is waited for only while voice messages are transcribed (stage 5, part 4), a
+      // description only while photos are described (part 5).
+      mediaWaitSeconds: voiceEnabled === true || photoEnabled === true ? waitSeconds : 0,
+      mediaWaitTypes: [
+        ...(voiceEnabled === true ? (['audio'] as const) : []),
+        ...(photoEnabled === true ? (['image'] as const) : []),
+      ],
     });
     switch (taken.kind) {
       case 'none':

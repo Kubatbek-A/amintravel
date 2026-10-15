@@ -1,16 +1,10 @@
-import {
-  aiCostUsd,
-  aiModel,
-  DEFAULT_AI_MODEL,
-  SPEECH_MODEL,
-  speechCostUsd,
-  speechModel,
-} from '@amin/contracts';
+import { SPEECH_MODEL, speechCostUsd, speechModel } from '@amin/contracts';
 import { and, desc, eq } from 'drizzle-orm';
 import { usageOf } from '../ai/ai-run-log.js';
-import { type ModelClient, ModelError, type ModelRequest } from '../ai/model-client.js';
+import { type ModelClient, ModelError } from '../ai/model-client.js';
 import type { Db } from '../db/client.js';
 import { attachments, messages } from '../db/schema.js';
+import { describeCostUsd, describeRequest, photoFormat } from './photo-description.js';
 import { type SpeechToText, STT_PROMPT, speechUpload } from './speech-to-text.js';
 
 /*
@@ -29,9 +23,6 @@ const PROBE_USD_DEFAULT = 0.25;
 const PROBE_USD_MAX = 1;
 /** The photo the probe sends is at most this large (the map: photos up to 5 MB). */
 export const PROBE_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
-/** What the model is asked of the photo: the instruction of part 5, in short. */
-const PHOTO_INSTRUCTIONS =
-  'Опиши коротко, что на фото, и перепиши видимый текст. Не переписывай паспортные и другие личные данные — напиши «документ с личными данными».';
 
 export interface ProbeArgs {
   voices: number;
@@ -275,9 +266,11 @@ function per30s(lines: readonly VoiceProbeLine[]): number | null {
   return Math.round(total / answered.length);
 }
 
-/** One photo to the model, as part 5 will send it: its tokens and cost, never its description. */
+/**
+ * One photo to the model, exactly as part 5 sends it (`describeRequest`): its tokens and cost, never
+ * its description.
+ */
 async function probePhoto(deps: ProbeDeps, file: ProbeFile): Promise<PhotoProbeLine> {
-  const luna = aiModel(DEFAULT_AI_MODEL)!;
   const bytes = await deps.read(file);
   const line: PhotoProbeLine = {
     attachmentId: file.id,
@@ -288,25 +281,9 @@ async function probePhoto(deps: ProbeDeps, file: ProbeFile): Promise<PhotoProbeL
     costUsd: 0,
     ms: 0,
   };
-  const request: ModelRequest = {
-    model: luna.id,
-    store: false,
-    max_output_tokens: 400,
-    reasoning: { effort: 'none' },
-    instructions: PHOTO_INSTRUCTIONS,
-    input: [
-      {
-        role: 'user',
-        content: [
-          {
-            type: 'input_image',
-            image_url: `data:${(file.mimeType ?? 'image/jpeg').split(';')[0]};base64,${Buffer.from(bytes).toString('base64')}`,
-            detail: 'high',
-          },
-        ],
-      },
-    ],
-  };
+  const checked = photoFormat(bytes);
+  // A picture of another format goes as JPEG: the probe measures what OpenAI says of it.
+  const request = describeRequest(bytes, 'format' in checked ? checked.format : 'image/jpeg');
   const started = performance.now();
   try {
     const response = await deps.model.respond(request);
@@ -314,7 +291,7 @@ async function probePhoto(deps: ProbeDeps, file: ProbeFile): Promise<PhotoProbeL
     line.ok = true;
     line.inputTokens = usage.inputTokens;
     line.outputTokens = usage.outputTokens;
-    line.costUsd = aiCostUsd(luna, usage);
+    line.costUsd = describeCostUsd(usage);
   } catch (error) {
     if (!(error instanceof ModelError)) throw error;
     line.code = error.code;

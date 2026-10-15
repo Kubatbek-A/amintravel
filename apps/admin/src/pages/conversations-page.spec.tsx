@@ -175,6 +175,7 @@ describe('the «Диалоги» section', () => {
             size: 2048,
             duration: null,
             status: 'stored',
+            extract: null,
           },
           {
             id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7a02',
@@ -183,6 +184,7 @@ describe('the «Диалоги» section', () => {
             size: 4096,
             duration: null,
             status: 'stored',
+            extract: null,
           },
           {
             id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7a03',
@@ -191,6 +193,7 @@ describe('the «Диалоги» section', () => {
             size: null,
             duration: 7,
             status: 'pending',
+            extract: null,
           },
         ],
       }),

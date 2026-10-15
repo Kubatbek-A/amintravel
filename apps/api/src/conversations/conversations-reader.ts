@@ -218,6 +218,15 @@ export class ConversationsReader {
               size: file.size,
               duration: file.duration,
               status: file.status,
+              // The transcript or the description (stage 5, parts 4 and 5): a manager reads it too.
+              extract:
+                file.extractStatus === null
+                  ? null
+                  : {
+                      status: file.extractStatus,
+                      text: file.extractedText,
+                      error: file.extractError,
+                    },
             })),
           replyTo:
             quote.quotedId === null || quote.quotedAuthor === null || quote.quotedType === null

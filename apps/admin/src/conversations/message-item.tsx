@@ -27,7 +27,107 @@ import { authorLabel, isAudio, isInlineImage, quoteText } from './conversation-t
 import { conversationsErrorMessage } from './conversations-error.js';
 import { useEditMessage } from './use-conversations.js';
 
-/** A file of a message: a picture in place, a voice message to play, anything else to download. */
+/** At least this long, or this many lines, a transcript or a description is folded to three lines. */
+const FOLDED_CHARS = 240;
+const FOLDED_LINES = 3;
+
+/** Why a file has no transcript or description, as the manager is told it. */
+type ExtractReason = 'tooLong' | 'disabled' | 'budget' | 'noKey' | 'seriesLimit' | 'failed';
+
+/**
+ * Why a file has no transcript or description, as the manager reads it: a key of
+ * `conversations.extract`; null when there is nothing for them to know (a sticker, a file from before
+ * stage 5, a contact off the list).
+ */
+function extractReason(error: string | null): ExtractReason | null {
+  switch (error) {
+    case 'too_long':
+    case 'too_large':
+      return 'tooLong';
+    case 'disabled':
+      return 'disabled';
+    case 'budget':
+      return 'budget';
+    case 'no_key':
+      return 'noKey';
+    case 'series_limit':
+      return 'seriesLimit';
+    case 'before_voice':
+    case 'before_photo':
+    case 'not_voice':
+    case 'not_photo':
+    case 'not_listed':
+    case 'sticker':
+    case 'animation':
+      return null;
+    default:
+      return 'failed';
+  }
+}
+
+/**
+ * What the AI read of a file of the customer (stage 5, parts 4 and 5): the transcript of a voice
+ * message or the description of a photo — folded after three lines — while it is made, or why there
+ * is none. The manager reads it faster than they listen, and sees what the AI answered to.
+ */
+function ExtractNote({ file }: { file: AttachmentView }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const textId = useId();
+  const { extract } = file;
+  if (extract === null) return null;
+  const kind = isAudio(file.mimeType) ? 'voice' : 'photo';
+  if (extract.status === 'pending') {
+    return (
+      <Text size="xs" c="dimmed">
+        {t(`conversations.extract.${kind}.pending`)}
+      </Text>
+    );
+  }
+  if (extract.status !== 'done') {
+    const reason = extractReason(extract.error);
+    return reason === null ? null : (
+      <Text size="xs" c="dimmed">
+        {t(`conversations.extract.${kind}.${reason}`)}
+      </Text>
+    );
+  }
+  const text = extract.text ?? '';
+  const long = text.length > FOLDED_CHARS || text.split('\n').length > FOLDED_LINES;
+  return (
+    <Paper p={6} radius="sm" bg="var(--mantine-color-default-hover)">
+      <Stack gap={2} align="flex-start">
+        <Text size="xs" c="dimmed">
+          {t(`conversations.extract.${kind}.label`)}
+        </Text>
+        <Text
+          id={textId}
+          size="sm"
+          lineClamp={long && !open ? FOLDED_LINES : undefined}
+          style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+        >
+          {text}
+        </Text>
+        {long && (
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            aria-expanded={open}
+            aria-controls={textId}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? t('conversations.extract.less') : t('conversations.extract.more')}
+          </Button>
+        )}
+      </Stack>
+    </Paper>
+  );
+}
+
+/**
+ * A file of a message: a picture in place, a voice message to play, anything else to download; under
+ * it, what the AI read of it.
+ */
 function Attachment({ file }: { file: AttachmentView }) {
   const { t } = useTranslation();
   if (file.status === 'pending') {
@@ -46,7 +146,12 @@ function Attachment({ file }: { file: AttachmentView }) {
   }
   const url = attachmentUrl(file.id);
   if (isInlineImage(file.mimeType)) {
-    return <Image src={url} alt={t('conversations.files.image')} maw={320} radius="sm" />;
+    return (
+      <Stack gap={4}>
+        <Image src={url} alt={t('conversations.files.image')} maw={320} radius="sm" />
+        <ExtractNote file={file} />
+      </Stack>
+    );
   }
   return (
     <Stack gap={4}>
@@ -58,6 +163,7 @@ function Attachment({ file }: { file: AttachmentView }) {
           name: file.fileName ?? t('conversations.files.file'),
         })}
       </Anchor>
+      <ExtractNote file={file} />
     </Stack>
   );
 }

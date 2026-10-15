@@ -209,6 +209,56 @@ describe('the «AI» section', () => {
     expect(within(row).getByText('$0,0435')).toBeInTheDocument();
   });
 
+  it('shows the voice messages and the photos of a day apart, in the total', async () => {
+    const api = admin();
+    api.on('GET', '/usage', {
+      status: 200,
+      body: {
+        from: '2026-09-11',
+        to: '2026-10-10',
+        totalUsd: 0.0081,
+        days: [],
+        media: [
+          {
+            date: '2026-10-10',
+            kind: 'transcribe',
+            model: 'gpt-transcribe',
+            runs: 4,
+            audioSeconds: 90,
+            inputTokens: 0,
+            outputTokens: 0,
+            costUsd: 0.0068,
+          },
+          {
+            date: '2026-10-10',
+            kind: 'describe',
+            model: 'gpt-6-luna',
+            runs: 3,
+            audioSeconds: 0,
+            inputTokens: 9_000,
+            outputTokens: 900,
+            costUsd: 0.0013,
+          },
+        ],
+      },
+    });
+    const { user } = renderApp('/ai');
+
+    await user.click(await screen.findByRole('tab', { name: 'Расход' }));
+
+    const media = await screen.findByRole('table', { name: 'Голосовые и фото по дням' });
+    const voice = within(media).getByRole('row', { name: /Голосовые/ });
+    expect(within(voice).getByText('gpt-transcribe')).toBeInTheDocument();
+    expect(within(voice).getByText('1,5')).toBeInTheDocument();
+    expect(within(voice).getByText('$0,0068')).toBeInTheDocument();
+    const photos = within(media).getByRole('row', { name: /Фото/ });
+    expect(within(photos).getByText('9 000')).toBeInTheDocument();
+    expect(within(photos).getByText('$0,0013')).toBeInTheDocument();
+    expect(screen.getByText(/: \$0,0081$/)).toBeInTheDocument();
+    expect(screen.queryByText('За эти дни AI ничего не потратил.')).toBeNull();
+    expect(screen.queryByRole('table', { name: 'Расход по дням' })).toBeNull();
+  });
+
   it('tells an administrator on every page when the AI stopped answering', async () => {
     admin({ ...TODAY, spentUsd: 5.01, budgetSpent: true, waiting: { noKey: 0, budget: 3 } });
     renderApp('/');

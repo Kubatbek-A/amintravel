@@ -22,6 +22,7 @@ import { ConversationsModule } from '../conversations/conversations.module.js';
 import { DatabaseModule } from '../db/database.module.js';
 import { loggerModule } from '../logging/logger.js';
 import { OpenAiSpeechToText } from '../media/openai-speech-to-text.js';
+import { PhotoDescriber } from '../media/photo-describer.js';
 import { NoKeySpeechToText, SPEECH_TO_TEXT, type SpeechToText } from '../media/speech-to-text.js';
 import { VoiceTranscriber } from '../media/voice-transcriber.js';
 import { QUEUE_POLL_SECONDS } from '../queue/pg-boss.js';
@@ -34,6 +35,7 @@ import {
   channelWatchdogQueue,
   cleanupQueue,
   conversationRefreshQueue,
+  mediaDescribeQueue,
   mediaFetchQueue,
   mediaTranscribeQueue,
   messageSendQueue,
@@ -79,6 +81,7 @@ interface ChannelWork {
   refresher: ConversationRefresher;
   replies: AiReplies;
   voice: VoiceTranscriber;
+  photos: PhotoDescriber;
 }
 
 /** A time a job carries (ISO 8601); undefined for none, or one that is not a time. */
@@ -109,6 +112,10 @@ function appJobHandlers(
     // The transcript of a voice message (stage 5, part 4); its outcome (a code) is the job's output.
     jobHandler(mediaTranscribeQueue, (job) =>
       channels.voice.transcribe(job.data.attachmentId, isLastAttempt(job), job.signal),
+    ),
+    // The description of a photo (stage 5, part 5); its outcome is the job's output too.
+    jobHandler(mediaDescribeQueue, (job) =>
+      channels.photos.describe(job.data.attachmentId, isLastAttempt(job), job.signal),
     ),
     jobHandler(messageSendQueue, (job) =>
       channels.sender.send(
@@ -169,6 +176,8 @@ export class WorkerModule {
               : new OpenAiSpeechToText({ apiKey: config.OPENAI_API_KEY })),
         },
         VoiceTranscriber,
+        // The description of photos (stage 5, part 5): the worker's model, with the key of OpenAI.
+        PhotoDescriber,
         {
           provide: JOB_HANDLERS,
           inject: [
@@ -183,6 +192,7 @@ export class WorkerModule {
             ConversationRefresher,
             AiReplies,
             VoiceTranscriber,
+            PhotoDescriber,
           ],
           useFactory: (
             cleanup: CleanupService,
@@ -196,6 +206,7 @@ export class WorkerModule {
             refresher: ConversationRefresher,
             replies: AiReplies,
             voice: VoiceTranscriber,
+            photos: PhotoDescriber,
           ): JobHandler[] => [
             ...appJobHandlers(cleanup, catalog, {
               events,
@@ -207,6 +218,7 @@ export class WorkerModule {
               refresher,
               replies,
               voice,
+              photos,
             }),
             ...(options.extraJobHandlers ?? []),
           ],

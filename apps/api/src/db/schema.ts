@@ -1064,8 +1064,9 @@ export const attachments = pgTable(
     error: text('error'),
     /**
      * The text the AI reads instead of the file (stage 5, part 4): the transcript of a voice message
-     * of the customer. Its state; the text (`done` only); the codes of the languages heard (`ru,ky`);
-     * why there is none (a code, never the customer's); when it ended.
+     * of the customer, or the description of a photo (part 5). Its state; the text (`done` only); the
+     * codes of the languages heard (`ru,ky`; none for a photo); why there is none (a code, never the
+     * customer's); when it ended.
      */
     extractStatus: text('extract_status', { enum: EXTRACT_STATUSES }),
     extractedText: text('extracted_text'),

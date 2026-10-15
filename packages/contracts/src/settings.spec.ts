@@ -27,6 +27,8 @@ describe('the settings registry', () => {
       'media.voiceEnabled': true,
       'media.maxVoiceSeconds': 300,
       'media.waitSeconds': 20,
+      'media.photoEnabled': true,
+      'media.photosPerSeries': 5,
       'search.supplierTimeoutSeconds': 15,
       'search.supplierConcurrency': 2,
       'search.supplierMaxResponseMebibytes': 32,
@@ -98,6 +100,8 @@ describe('the settings registry', () => {
       'media.voiceEnabled': { kind: 'switch' },
       'media.maxVoiceSeconds': { kind: 'integer', min: 10, max: 600, unit: 'seconds' },
       'media.waitSeconds': { kind: 'integer', min: 0, max: 60, unit: 'seconds' },
+      'media.photoEnabled': { kind: 'switch' },
+      'media.photosPerSeries': { kind: 'integer', min: 1, max: 20, unit: 'count' },
       'search.supplierTimeoutSeconds': { kind: 'integer', min: 3, max: 120, unit: 'seconds' },
       'search.supplierConcurrency': { kind: 'integer', min: 1, max: 10, unit: 'count' },
       'search.supplierMaxResponseMebibytes': {

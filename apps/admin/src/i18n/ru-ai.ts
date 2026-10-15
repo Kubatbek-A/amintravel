@@ -125,5 +125,16 @@ export const ai = {
     cacheWrite: 'В кеш',
     output: 'Выход',
     cost: 'Стоимость',
+    // The voice messages and the photos (stage 5, parts 4 and 5).
+    mediaTitle: 'Голосовые и фото',
+    mediaTable: 'Голосовые и фото по дням',
+    kind: 'Что',
+    requests: 'Запросов',
+    minutes: 'Минут записи',
+    // By the kind of a request about a file (MEDIA_USAGE_KINDS, @amin/contracts).
+    kinds: {
+      transcribe: 'Голосовые',
+      describe: 'Фото',
+    },
   },
 } as const;

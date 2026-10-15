@@ -121,6 +121,8 @@ export const MESSAGE_SEND_QUEUE = 'message.send';
 export const MEDIA_FETCH_QUEUE = 'media.fetch';
 /** Transcribes one voice message of the customer (stage 5, part 4). */
 export const MEDIA_TRANSCRIBE_QUEUE = 'media.transcribe';
+/** Describes one photo of the customer (stage 5, part 5). */
+export const MEDIA_DESCRIBE_QUEUE = 'media.describe';
 
 /**
  * The data of the channel jobs: ids of our rows only. A job's data is stored by pg-boss and its keys
@@ -150,6 +152,10 @@ export interface MediaFetchJob {
 }
 export interface MediaTranscribeJob {
   /** `attachments.id` of a stored voice message of the customer. */
+  attachmentId: string;
+}
+export interface MediaDescribeJob {
+  /** `attachments.id` of a stored photo of the customer. */
   attachmentId: string;
 }
 
@@ -205,6 +211,27 @@ export const mediaTranscribeQueue: QueueDefinition<MediaTranscribeJob> = {
     expireInSeconds: 120,
   }),
   concurrency: MEDIA_TRANSCRIBE_CONCURRENCY,
+};
+
+/**
+ * Descriptions one worker runs at once: they wait on OpenAI, and each holds its photo in memory
+ * (5 MiB at most, a third more in base64).
+ */
+export const MEDIA_DESCRIBE_CONCURRENCY = 2;
+/**
+ * `media.describe` (spec, section 10; stage 5, part 5): the description of one photo of the
+ * customer, queued by media.fetch once its file is stored. One job per attachment at a time
+ * (`exclusive`, its id the `singletonKey`); two retries, 3–6 and 6–12 s apart — a turn waits for
+ * the description 20 s at most (`media.waitSeconds`); a minute per attempt (a request has 25 s).
+ */
+export const mediaDescribeQueue: QueueDefinition<MediaDescribeJob> = {
+  ...defineQueue<MediaDescribeJob>(MEDIA_DESCRIBE_QUEUE, {
+    policy: 'exclusive',
+    retryLimit: 2,
+    retryDelay: 3,
+    expireInSeconds: 60,
+  }),
+  concurrency: MEDIA_DESCRIBE_CONCURRENCY,
 };
 
 /**
@@ -340,6 +367,7 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   messageSendQueue,
   mediaFetchQueue,
   mediaTranscribeQueue,
+  mediaDescribeQueue,
   whatsappContactsQueue,
   channelWatchdogQueue,
   channelReconcileQueue,

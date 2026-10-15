@@ -14,6 +14,7 @@ import {
   messages,
 } from '../db/schema.js';
 import { FILE_STORAGE, type FileStorage, FileTooLargeError } from '../files/file-storage.js';
+import { queueDescription } from '../media/photo-queue.js';
 import { queueTranscription } from '../media/voice-queue.js';
 import { QueueService } from '../queue/queue.module.js';
 import type { MediaFetchJob } from '../queue/queues.js';
@@ -50,7 +51,8 @@ export const GONE_PREFIX = 'gone:';
  *
  * A voice message of the customer, once stored, gets its transcription queued at once
  * (`media.transcribe`, stage 5, part 4): it runs during the silence before the AI's turn. A repeated
- * job of a file stored already queues it again if it was not (one per file at a time).
+ * job of a file stored already queues it again if it was not (one per file at a time). A photo of
+ * the customer gets its description queued the same way (`media.describe`, part 5).
  */
 @Injectable()
 export class MediaFetcher {
@@ -171,12 +173,18 @@ export class MediaFetcher {
     await this.#transcribe(attachmentId);
   }
 
-  /** A voice message of the customer: its transcription is queued (nothing for any other file). */
+  /**
+   * A voice message of the customer: its transcription is queued; a photo of the customer: its
+   * description (stage 5, part 5). Nothing for any other file.
+   */
   async #transcribe(attachmentId: string): Promise<void> {
     const queue = this.queue;
     if (queue === null) return;
     await withoutCustomerData('queue a transcription', () =>
       queueTranscription(this.db, queue, attachmentId),
+    );
+    await withoutCustomerData('queue a description', () =>
+      queueDescription(this.db, queue, attachmentId),
     );
   }
 
