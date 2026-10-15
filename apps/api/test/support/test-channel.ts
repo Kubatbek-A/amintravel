@@ -99,7 +99,12 @@ export class TestChannel implements ChannelGateway {
           channel: this.channel,
           identities,
           externalId: canonical(test.id),
-          type: test.files === undefined ? ('text' as const) : ('image' as const),
+          type:
+            test.files === undefined
+              ? ('text' as const)
+              : test.files[0]?.mimeType.startsWith('audio/') === true
+                ? ('audio' as const)
+                : ('image' as const),
           text: test.text,
           occurredAt: new Date(test.at),
           attachments: test.files?.map((file) => ({ mimeType: file.mimeType })),

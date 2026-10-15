@@ -52,7 +52,10 @@ describe('the versions of the prompts', () => {
     expect([...active.keys()].sort()).toEqual([...PROMPT_KEYS].sort());
     // Migration 0026 (stage 4, part 5): the manager's time to answer is in `create_lead`'s answer.
     for (const [key, prompt] of active) {
-      expect(prompt.version).toBe(key === 'service.after_lead' ? 2 : 1);
+      // Migration 0031 (stage 5, part 4): WhatsApp's knows voice messages.
+      expect(prompt.version).toBe(
+        key === 'service.after_lead' || key === 'system.channel.whatsapp' ? 2 : 1,
+      );
     }
     expect(active.get('service.after_lead')?.content).toContain('reply_promise');
     expect(active.get('service.after_lead')?.content).not.toContain('из сообщения хода');

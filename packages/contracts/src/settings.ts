@@ -17,7 +17,15 @@ import { PhoneNumberSchema } from './phone-numbers.js';
  */
 
 /** Groups in the order the «Настройки» section shows them. */
-export const SETTING_GROUPS = ['ai', 'pace', 'search', 'business', 'whatsapp', 'watchdog'] as const;
+export const SETTING_GROUPS = [
+  'ai',
+  'media',
+  'pace',
+  'search',
+  'business',
+  'whatsapp',
+  'watchdog',
+] as const;
 export type SettingGroup = (typeof SETTING_GROUPS)[number];
 
 /** What the number of an integer setting counts; the panel names the unit. */
@@ -369,6 +377,19 @@ export const SETTINGS = {
   'pace.seriesMaxSeconds': integerSetting('pace', { min: 5, max: 300, unit: 'seconds' }, 40),
   /** Times in a row a turn starts over because the customer wrote meanwhile; then it answers. */
   'pace.maxRestarts': integerSetting('pace', { min: 0, max: 5, unit: 'count' }, 2),
+  /*
+   * The customers' voice messages (stage 5, part 4): the AI reads their transcripts. The recognition
+   * of speech costs against the daily limit of the AI (`ai.dailyBudgetUsd`).
+   */
+  /** Voice messages of the allow-list go to the recognition of speech; off — none is sent. */
+  'media.voiceEnabled': switchSetting('media', true),
+  /** A longer voice message is not transcribed: the AI asks the customer to write. */
+  'media.maxVoiceSeconds': integerSetting('media', { min: 10, max: 600, unit: 'seconds' }, 300),
+  /**
+   * How long a due turn waits for a voice message of its series still fetched or transcribed;
+   * then it answers without it. 0 — it never waits.
+   */
+  'media.waitSeconds': integerSetting('media', { min: 0, max: 60, unit: 'seconds' }, 20),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS;

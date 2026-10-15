@@ -46,11 +46,36 @@ export const UsageDaySchema = z.object({
 });
 export type UsageDay = z.infer<typeof UsageDaySchema>;
 
-/** Response of `GET /api/usage`: newest day first, the models of a day in the order of their ids. */
+/** What the AI read of the customers' files: voice messages (stage 5, part 4); photos (part 5). */
+export const MEDIA_USAGE_KINDS = ['transcribe', 'describe'] as const;
+export type MediaUsageKind = (typeof MEDIA_USAGE_KINDS)[number];
+
+/** The requests of one kind and one model about the customers' files on one day, and their cost. */
+export const UsageMediaDaySchema = z.object({
+  /** The day by Bishkek time, `YYYY-MM-DD`. */
+  date: z.iso.date(),
+  kind: z.enum(MEDIA_USAGE_KINDS),
+  model: z.string(),
+  runs: z.int().min(0),
+  /** Seconds of audio billed (reserved, for a request under way). */
+  audioSeconds: z.number().min(0),
+  inputTokens: z.int().min(0),
+  outputTokens: z.int().min(0),
+  /** US dollars. */
+  costUsd: z.number().min(0),
+});
+export type UsageMediaDay = z.infer<typeof UsageMediaDaySchema>;
+
+/**
+ * Response of `GET /api/usage`: newest day first, the models of a day in the order of their ids; the
+ * requests about the customers' files apart (stage 5, part 4), the same order; the total — both.
+ */
 export const UsageResponseSchema = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
   days: z.array(UsageDaySchema),
+  /** None in an answer of a server from before stage 5. */
+  media: z.array(UsageMediaDaySchema).default([]),
   totalUsd: z.number().min(0),
 });
 export type UsageResponse = z.infer<typeof UsageResponseSchema>;

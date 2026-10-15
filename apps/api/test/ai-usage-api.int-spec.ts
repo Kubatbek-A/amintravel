@@ -113,6 +113,7 @@ describe('the costs and the failures of the AI', () => {
           costUsd: 0.001,
         }),
       ],
+      media: [],
       totalUsd: 0.0435,
     });
   });

@@ -60,7 +60,9 @@ export interface AiReplyOutcome {
  * conversation, from the silence to the reply in the queue.
  *
  * 1. The turn is taken (AiTurns.take: one per conversation, under a lease), or the job puts itself
- *    off, or does nothing, or the turn does not start (the conversation may wait for a manager).
+ *    off — also for a voice message of the series still transcribed, 20 s at most (stage 5,
+ *    part 4) — or does nothing, or the turn does not start (the conversation may wait for a
+ *    manager).
  * 2. While the pass runs (AiTurn, part 2) the customer sees the chat read and "typing…" (the
  *    channel's presence, not awaited by the turn); every 20 s the lease is renewed and "typing…"
  *    shown again. A lease another job took stops the pass. So do the worker's stop, the job's own
@@ -106,17 +108,22 @@ export class AiReplies implements BeforeApplicationShutdown {
   }
 
   async reply(conversationId: string, jobSignal?: AbortSignal): Promise<AiReplyOutcome> {
-    const [enabled, dailyBudgetUsd, maxReplyAgeMinutes, maxRestarts] = await Promise.all([
-      this.settings.get('ai.enabled'),
-      this.settings.get('ai.dailyBudgetUsd'),
-      this.settings.get('whatsapp.maxReplyAgeMinutes'),
-      this.settings.get('pace.maxRestarts'),
-    ]);
+    const [enabled, dailyBudgetUsd, maxReplyAgeMinutes, maxRestarts, voiceEnabled, waitSeconds] =
+      await Promise.all([
+        this.settings.get('ai.enabled'),
+        this.settings.get('ai.dailyBudgetUsd'),
+        this.settings.get('whatsapp.maxReplyAgeMinutes'),
+        this.settings.get('pace.maxRestarts'),
+        this.settings.get('media.voiceEnabled'),
+        this.settings.get('media.waitSeconds'),
+      ]);
     const taken = await this.turns.take(conversationId, {
       enabled,
       keyed: this.#keyed,
       dailyBudgetUsd,
       maxReplyAgeMinutes,
+      // A transcript is waited for only while voice messages are transcribed (stage 5, part 4).
+      mediaWaitSeconds: voiceEnabled === true ? waitSeconds : 0,
     });
     switch (taken.kind) {
       case 'none':

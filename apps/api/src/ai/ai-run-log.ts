@@ -1,10 +1,11 @@
 import { type AiModel, aiCostUsd, type AiUsage } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
-import { and, eq, gte, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { ResponseUsage } from 'openai/resources/responses/responses';
 import type { Db, Tx } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { aiRuns, type PromptKey, toolCalls } from '../db/schema.js';
+import { spentSince as spendingSince } from './daily-spend.js';
 
 /** The daily limit of the AI's spending begins at midnight of this zone (the owner's: Bishkek). */
 const LIMIT_TIME_ZONE = 'Asia/Bishkek';
@@ -85,13 +86,12 @@ export class AiRunLog {
     return row!.id;
   }
 
-  /** What the AI cost since `since`, in US dollars (by `ai_runs_created_at_idx`). */
-  async spentSince(since: Date): Promise<number> {
-    const [row] = await this.db
-      .select({ spent: sql<string>`coalesce(sum(${aiRuns.costUsd}), 0)` })
-      .from(aiRuns)
-      .where(gte(aiRuns.createdAt, since));
-    return Number(row?.spent ?? 0);
+  /**
+   * What the AI cost since `since`, in US dollars: the passes of the turns and the transcriptions of
+   * voice messages (stage 5, part 4) — the daily limit counts both.
+   */
+  spentSince(since: Date): Promise<number> {
+    return spendingSince(this.db, since);
   }
 
   /** Adds one response of `model` to the pass: a step, its tokens and what it cost. */

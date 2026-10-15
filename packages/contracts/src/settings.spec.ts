@@ -24,6 +24,9 @@ describe('the settings registry', () => {
       'pace.silenceSeconds': 8,
       'pace.seriesMaxSeconds': 40,
       'pace.maxRestarts': 2,
+      'media.voiceEnabled': true,
+      'media.maxVoiceSeconds': 300,
+      'media.waitSeconds': 20,
       'search.supplierTimeoutSeconds': 15,
       'search.supplierConcurrency': 2,
       'search.supplierMaxResponseMebibytes': 32,
@@ -63,7 +66,15 @@ describe('the settings registry', () => {
   });
 
   it('has a setting in every group, and lists the groups in the order of the section', () => {
-    expect(SETTING_GROUPS).toEqual(['ai', 'pace', 'search', 'business', 'whatsapp', 'watchdog']);
+    expect(SETTING_GROUPS).toEqual([
+      'ai',
+      'media',
+      'pace',
+      'search',
+      'business',
+      'whatsapp',
+      'watchdog',
+    ]);
     for (const group of SETTING_GROUPS) {
       expect(SETTING_KEYS.some((key) => SETTINGS[key].group === group)).toBe(true);
     }
@@ -84,6 +95,9 @@ describe('the settings registry', () => {
       'pace.silenceSeconds': { kind: 'integer', min: 0, max: 60, unit: 'seconds' },
       'pace.seriesMaxSeconds': { kind: 'integer', min: 5, max: 300, unit: 'seconds' },
       'pace.maxRestarts': { kind: 'integer', min: 0, max: 5, unit: 'count' },
+      'media.voiceEnabled': { kind: 'switch' },
+      'media.maxVoiceSeconds': { kind: 'integer', min: 10, max: 600, unit: 'seconds' },
+      'media.waitSeconds': { kind: 'integer', min: 0, max: 60, unit: 'seconds' },
       'search.supplierTimeoutSeconds': { kind: 'integer', min: 3, max: 120, unit: 'seconds' },
       'search.supplierConcurrency': { kind: 'integer', min: 1, max: 10, unit: 'count' },
       'search.supplierMaxResponseMebibytes': {

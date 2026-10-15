@@ -141,16 +141,14 @@ describe('the prompts of the «AI» section', () => {
   it('pages the history of a key newest first, without the texts', async () => {
     const store = app.get(PromptsStore);
     for (let index = 0; index < PROMPT_VERSIONS_PAGE_SIZE; index += 1) {
-      await store.addVersion('system.channel.whatsapp', `Версия ${index + 2}`, admin.manager.id);
+      await store.addVersion('system.sales', `Версия ${index + 2}`, admin.manager.id);
     }
 
     const first = PromptVersionsResponseSchema.parse(
-      (await call('GET', '/prompts/system.channel.whatsapp/versions')).json(),
+      (await call('GET', '/prompts/system.sales/versions')).json(),
     );
     const second = PromptVersionsResponseSchema.parse(
-      (
-        await call('GET', `/prompts/system.channel.whatsapp/versions?before=${first.nextBefore}`)
-      ).json(),
+      (await call('GET', `/prompts/system.sales/versions?before=${first.nextBefore}`)).json(),
     );
 
     expect(first.versions.map((version) => version.version)).toEqual(

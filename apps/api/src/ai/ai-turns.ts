@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { holdOf } from '../channels/channel-watch.js';
 import { ContactAllowList } from '../conversations/contact-allow-list.js';
@@ -9,6 +9,7 @@ import { DATABASE_POOL } from '../db/database.module.js';
 import {
   aiRuns,
   aiTurns,
+  attachments,
   type Channel,
   type ConversationAttention,
   conversations,
@@ -21,6 +22,7 @@ import { QueueService } from '../queue/queue.module.js';
 import { aiReplyQueue } from '../queue/queues.js';
 import type { CustomerLanguage } from './ai-context.js';
 import { AiRunLog, bishkekDayStart } from './ai-run-log.js';
+import { lockDailyBudget, spentSince } from './daily-spend.js';
 
 export { bishkekDayStart };
 
@@ -38,6 +40,11 @@ const DUE_TOLERANCE_MS = 1_000;
 export const UNCHECKED_WAIT_MS = 60_000;
 /** While WhatsApp restricts messages to new contacts, the turn of a new contact looks again this much later. */
 export const RESTRICTED_WAIT_MS = 10 * 60_000;
+/**
+ * While a voice message of the series is fetched or transcribed, the turn looks again this much
+ * later (stage 5, part 4), until `media.waitSeconds` after it was due.
+ */
+export const MEDIA_WAIT_STEP_MS = 2_000;
 /** Failed turns in a row after which the conversation goes to a manager (spec, sections 7 and 10). */
 export const AI_FAILURES_BEFORE_HANDOFF = 2;
 
@@ -65,9 +72,10 @@ export type SkipReason =
 /**
  * Why a job puts itself off: `due` — the turn is due later (the silence); `busy` — another job holds
  * the turn; `unchecked` — WAHA has not said whether the contact is preexisting; `restricted` —
- * WhatsApp restricts messages to new contacts, and this one is new.
+ * WhatsApp restricts messages to new contacts, and this one is new; `media` — a voice message of the
+ * series is still fetched or transcribed (stage 5, part 4).
  */
-export type LaterReason = 'due' | 'busy' | 'unchecked' | 'restricted';
+export type LaterReason = 'due' | 'busy' | 'unchecked' | 'restricted' | 'media';
 
 /** What the job knows before it takes a turn: the settings of this moment and the worker's key. */
 export interface TakeConditions {
@@ -79,6 +87,11 @@ export interface TakeConditions {
   dailyBudgetUsd: number;
   /** `whatsapp.maxReplyAgeMinutes`. */
   maxReplyAgeMinutes: number;
+  /**
+   * How long a due turn waits for a voice message of its series still fetched or transcribed:
+   * `media.waitSeconds` while `media.voiceEnabled` (stage 5, part 4); none or 0 — it never waits.
+   */
+  mediaWaitSeconds?: number;
 }
 
 /** A turn a job holds. */
@@ -125,6 +138,7 @@ interface TurnConversation {
   preexisting: boolean;
   modeChangedAt: Date | null;
   aiDueAt: Date | null;
+  aiSeriesStartedAt: Date | null;
 }
 
 type Gate =
@@ -182,6 +196,7 @@ export class AiTurns {
         preexisting: conversations.preexisting,
         modeChangedAt: conversations.modeChangedAt,
         aiDueAt: conversations.aiDueAt,
+        aiSeriesStartedAt: conversations.aiSeriesStartedAt,
       })
       .from(conversations)
       .where(eq(conversations.id, conversationId))
@@ -213,6 +228,8 @@ export class AiTurns {
     if (gate.kind === 'skip') {
       return this.#skip(tx, conversationId, running?.id, gate.reason);
     }
+    const voiceAt = await this.#voiceWait(tx, conversationId, conversation, conditions, now);
+    if (voiceAt !== null) return this.#later(tx, conversationId, voiceAt, 'media');
 
     await tx
       .update(conversations)
@@ -307,21 +324,56 @@ export class AiTurns {
       }
     }
     if (!conditions.keyed) return { kind: 'skip', reason: 'no_key' };
-    // One take at a time reads the spending: two jobs never both find the last cents free.
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('ai.daily-budget', 0))`);
-    if ((await this.#spentToday(tx, now)) >= conditions.dailyBudgetUsd) {
+    // One reader of the spending at a time — the takes and the transcriptions (stage 5, part 4): two
+    // never both find the last cents free. The turns and the transcriptions spend one limit.
+    await lockDailyBudget(tx);
+    if ((await spentSince(tx, bishkekDayStart(now))) >= conditions.dailyBudgetUsd) {
       return { kind: 'skip', reason: 'budget' };
     }
     return { kind: 'go', numbers };
   }
 
-  /** What the AI cost since midnight in Bishkek, in US dollars (by `ai_runs_created_at_idx`). */
-  async #spentToday(tx: Tx, now: Date): Promise<number> {
-    const [row] = await tx
-      .select({ spent: sql<string>`coalesce(sum(${aiRuns.costUsd}), 0)` })
-      .from(aiRuns)
-      .where(gte(aiRuns.createdAt, bishkekDayStart(now)));
-    return Number(row?.spent ?? 0);
+  /**
+   * A voice message of the series still fetched or transcribed (stage 5, part 4): the turn waits for
+   * its transcript — it looks again every MEDIA_WAIT_STEP_MS, never past `mediaWaitSeconds` after it
+   * was due; then it answers without it. A message before the series, or whose transcription ended
+   * (done, or without a text and its reason), is not waited for. One read by the conversation's
+   * index, in the take's transaction. The time to look again; null — the turn goes now.
+   */
+  async #voiceWait(
+    tx: Tx,
+    conversationId: string,
+    conversation: TurnConversation,
+    conditions: TakeConditions,
+    now: Date,
+  ): Promise<Date | null> {
+    const seconds = conditions.mediaWaitSeconds ?? 0;
+    if (seconds <= 0 || conversation.aiDueAt === null || conversation.aiSeriesStartedAt === null) {
+      return null;
+    }
+    const until = conversation.aiDueAt.getTime() + seconds * 1_000;
+    if (until - now.getTime() <= DUE_TOLERANCE_MS) return null;
+    const [waiting] = await tx
+      .select({ id: attachments.id })
+      .from(attachments)
+      .innerJoin(messages, eq(messages.id, attachments.messageId))
+      .where(
+        and(
+          eq(messages.conversationId, conversationId),
+          eq(messages.direction, 'in'),
+          eq(messages.type, 'audio'),
+          isNull(messages.deletedAt),
+          gte(messages.createdAt, conversation.aiSeriesStartedAt),
+          or(
+            eq(attachments.status, 'pending'),
+            eq(attachments.extractStatus, 'pending'),
+            and(eq(attachments.status, 'stored'), isNull(attachments.extractStatus)),
+          ),
+        ),
+      )
+      .limit(1);
+    if (waiting === undefined) return null;
+    return new Date(Math.min(now.getTime() + MEDIA_WAIT_STEP_MS, until));
   }
 
   /** The job looks again at `at`: its own job of the queue, in this transaction. */

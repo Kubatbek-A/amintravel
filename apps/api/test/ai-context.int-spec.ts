@@ -203,7 +203,7 @@ describe('the context of a turn', () => {
     expect(first!.promptVersions).toMatchObject({
       'system.role': 1,
       'system.sales': 1,
-      'system.channel.whatsapp': 1,
+      'system.channel.whatsapp': 2,
     });
   });
 
