@@ -16,8 +16,9 @@ async function brokenConstraint(work: Promise<unknown>): Promise<string | undefi
 }
 
 /**
- * The descriptions of hotels and the switch of a supplier (migration 0033, stage 5, part 6). A
- * database of its own, migrated: no row of these tests reaches another file.
+ * The descriptions of hotels and the switch of a supplier (migration 0033, stage 5, part 6), with
+ * the address and the features of a hotel (migration 0034, part 6b). A database of its own,
+ * migrated: no row of these tests reaches another file.
  */
 describe('the table of the descriptions of hotels', () => {
   const created: string[] = [];
@@ -45,15 +46,34 @@ describe('the table of the descriptions of hotels', () => {
     await Promise.all(created.map((name) => dropDatabase(inject('adminUrl'), name)));
   });
 
-  /** A row written straight into the table: a description of hotel `externalId` by default. */
+  /**
+   * A row written straight into the table: a description of hotel `externalId` by default, without
+   * an address and with null features (as a row written before migration 0034).
+   */
   const insert = (externalId: string, columns: Record<string, unknown> = {}) => {
-    const row = { status: 'found', description: 'У моря.', photos: '[]', ...columns };
+    const row = {
+      status: 'found',
+      description: 'У моря.',
+      photos: '[]',
+      address: null,
+      amenities: null,
+      ...columns,
+    };
     return client.query(
-      `INSERT INTO supplier_hotel_details (supplier_id, external_id, status, description, photos)
-       VALUES ($1, $2, $3, $4, $5::jsonb)`,
-      [kompas, externalId, row.status, row.description, row.photos],
+      `INSERT INTO supplier_hotel_details
+         (supplier_id, external_id, status, description, photos, address, amenities)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb)`,
+      [kompas, externalId, row.status, row.description, row.photos, row.address, row.amenities],
     );
   };
+  /** The address and the features of hotel `externalId`. */
+  const extras = async (externalId: string) =>
+    (
+      await client.query<{ address: string | null; amenities: unknown }>(
+        'SELECT address, amenities FROM supplier_hotel_details WHERE external_id = $1',
+        [externalId],
+      )
+    ).rows;
 
   it('has the descriptions switched off for every supplier until an administrator switches them on', async () => {
     const { rows } = await client.query<{ code: string; hotel_details: boolean }>(
@@ -78,6 +98,22 @@ describe('the table of the descriptions of hotels', () => {
     expect(rows).toEqual([
       { photos: [{ url: 'https://img.example/1.jpg', note: 'Корпус' }], fresh: true },
     ]);
+  });
+
+  it('keeps the address and the features of a hotel, and null features for a row written without them', async () => {
+    const amenities = [
+      { group: 'Вид', name: 'Гарантия' },
+      { name: 'до пляжа (м)', value: '0' },
+    ];
+    await insert('1005', {
+      description: null,
+      address: 'Bai Dai Area, Phu Quoc',
+      amenities: JSON.stringify(amenities),
+    });
+    await insert('1006');
+
+    expect(await extras('1005')).toEqual([{ address: 'Bai Dai Area, Phu Quoc', amenities }]);
+    expect(await extras('1006')).toEqual([{ address: null, amenities: null }]);
   });
 
   it('holds one row per hotel of a supplier', async () => {
@@ -112,18 +148,49 @@ describe('the table of the descriptions of hotels', () => {
       { status: 'none', description: 'текст' },
       'supplier_hotel_details_none_check',
     ],
+    [
+      'an address longer than 300 characters',
+      { address: 'а'.repeat(301) },
+      'supplier_hotel_details_address_check',
+    ],
+    [
+      'more than 60 features',
+      {
+        amenities: JSON.stringify(
+          Array.from({ length: 61 }, (_, index) => ({ name: `Удобство ${index}` })),
+        ),
+      },
+      'supplier_hotel_details_amenities_check',
+    ],
+    ['features that are not a list', { amenities: '{}' }, 'supplier_hotel_details_amenities_check'],
+    [
+      '«none» with an address',
+      { status: 'none', description: null, address: 'ул. Морская' },
+      'supplier_hotel_details_none_check',
+    ],
+    [
+      '«none» with a feature',
+      { status: 'none', description: null, amenities: '[{"name":"Бар"}]' },
+      'supplier_hotel_details_none_check',
+    ],
   ])('refuses %s', async (_case, columns, constraint) => {
     next += 1;
     expect(await brokenConstraint(insert(String(next), columns))).toBe(constraint);
   });
 
-  it('takes «none» without texts and photos, and 3 000 characters of a text', async () => {
+  it('takes «none» without texts, photos, address and features, and the longest text and address', async () => {
     expect(await brokenConstraint(insert('1003', { status: 'none', description: null }))).toBe(
       undefined,
     );
     expect(await brokenConstraint(insert('1004', { description: 'а'.repeat(3_000) }))).toBe(
       undefined,
     );
+    expect(
+      await brokenConstraint(
+        insert('1009', { status: 'none', description: null, amenities: '[]' }),
+      ),
+    ).toBe(undefined);
+    expect(await brokenConstraint(insert('1010', { address: 'а'.repeat(300) }))).toBe(undefined);
   });
 
   it('goes with its supplier', async () => {
@@ -149,5 +216,25 @@ describe('the table of the descriptions of hotels', () => {
       "SELECT hotel_details FROM suppliers WHERE code = 'kompas'",
     );
     expect(rows).toEqual([{ hotel_details: true }]);
+  });
+
+  it('runs 0034 again over itself, keeping the address, the features and the checks', async () => {
+    await insert('1007', { address: 'ул. Морская', amenities: '[{"name":"Бар"}]' });
+
+    const reopened = await reopenMigrationsFrom(client, '0034_hotel_amenities');
+
+    expect(reopened).toBeGreaterThanOrEqual(1);
+    expect(await runMigrations(url)).toEqual({ applied: reopened });
+    expect(await extras('1007')).toEqual([
+      { address: 'ул. Морская', amenities: [{ name: 'Бар' }] },
+    ]);
+    expect(await brokenConstraint(insert('1008', { address: 'а'.repeat(301) }))).toBe(
+      'supplier_hotel_details_address_check',
+    );
+    expect(
+      await brokenConstraint(
+        insert('1011', { status: 'none', description: null, address: 'ул. Морская' }),
+      ),
+    ).toBe('supplier_hotel_details_none_check');
   });
 });
