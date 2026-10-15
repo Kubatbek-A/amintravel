@@ -99,16 +99,23 @@ export function describeRequest(bytes: Uint8Array, format: PhotoFormat): ModelRe
   };
 }
 
-/** A currency next to a number: the number is a price, never a document's. */
-const CURRENCY = String.raw`(?:сом|сум|тг|тенге|руб|₸|₽|\$|€|USD|EUR|KGS|KZT|UZS|RUB)`;
 /**
- * A number of a document, an account or a card: seven digits or more, letters before them (a
- * currency is not a series); a price — a currency right before or after it — is not one.
+ * A currency written next to a number: the number is a price. Only one space between them, never
+ * a line break — a price at the end of one line says nothing of a number that starts the next.
+ */
+const CURRENCY = String.raw`(?:[Сс]ом|СОМ|[Сс]ум|СУМ|тг|[Тт]енге|[Рр]уб|р\.|[Ее]вро|[Дд]олл|у\.е\.|₸|₽|\$|€|USD|EUR|KGS|KZT|UZS|RUB)`;
+/**
+ * A number of a document, an account, a card or a phone: letters of a series before seven digits
+ * or more (a currency is not a series), or eleven digits or more — too long for a price —, or seven
+ * to ten digits with no currency right before or after them. A price (`1250000 сом`, `KZT 2500000`,
+ * `2500000₸`) stays; a number with a series (`AN1234567 сом`) is hidden next to a currency too.
  */
 const LONG_NUMBER = new RegExp(
-  String.raw`(?<![\p{L}\p{N}])(?<!${CURRENCY}\s?)(?:(?!${CURRENCY})\p{Lu}{1,3} ?)?\d{7,}(?![\p{L}\p{N}])(?!\s?${CURRENCY})`,
+  String.raw`(?<![\p{L}\p{N}])(?:(?!${CURRENCY})\p{Lu}{1,3} ?\d{7,}|\d{11,}|(?<!${CURRENCY}[^\S\n]?)\d{7,10}(?!(?:[.,]\d{1,2})?[^\S\n]?${CURRENCY}))(?![\p{L}\p{N}])`,
   'gu',
 );
+/** A passport of Russia: its series of four digits, then six (`4512 345678`, `45 12 345678`). */
+const PASSPORT_RU = /(?<!\d[.,]?)\d{2} ?\d{2} \d{6}(?![.,]?\d)/g;
 /** A phone number written with a plus, its digits in groups. */
 const PHONE = /\+\d[\d ()-]{8,}\d/g;
 /** A card number in four groups of four. */
@@ -121,8 +128,9 @@ export const HIDDEN_LINE = '[строка документа скрыта]';
 
 /**
  * The description with what the instruction forbids hidden anyway, should the model copy it: long
- * numbers (a passport, an ID, an account, a phone), card numbers, machine-readable lines. Prices
- * (`1 250 000 сом`, `1250 $`, `2500000 ₸` — a currency next to the number), dates and short numbers stay. Names cannot be told by the code: the
+ * numbers (a passport, an ID, an account, a card, a phone), card numbers in groups, a passport of
+ * Russia, machine-readable lines. Prices (`1 250 000 сом`, `1250 $`, `2500000 ₸` — up to ten digits
+ * with a currency next to them), dates and short numbers stay. Names cannot be told by the code: the
  * instruction keeps them out.
  */
 export function hidePersonalData(text: string): string {
@@ -130,6 +138,7 @@ export function hidePersonalData(text: string): string {
     .replace(MACHINE_LINE, HIDDEN_LINE)
     .replace(CARD, HIDDEN_NUMBER)
     .replace(PHONE, HIDDEN_NUMBER)
+    .replace(PASSPORT_RU, HIDDEN_NUMBER)
     .replace(LONG_NUMBER, HIDDEN_NUMBER);
 }
 
