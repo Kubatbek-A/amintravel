@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { SuppliersModule } from '../suppliers/suppliers.module.js';
+import { HotelDetails } from './hotel-details.js';
 import { OfferRecheck } from './offer-recheck.service.js';
 import { SearchCatalog } from './search-catalog.js';
 import { SearchOptionsService } from './search-options.js';
@@ -9,7 +10,9 @@ import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.ser
 /**
  * The search of tours, the recheck of a price and the lists of the search form, without routes:
  * the web role gets them with their routes (SearchModule), the worker for the AI's tools (stage 4,
- * AiTurnModule) — one search, one cache and one limit of requests per supplier and process.
+ * AiTurnModule) — one search, one cache and one limit of requests per supplier and process. The
+ * descriptions of hotels (stage 5, part 6: HotelDetails) too: the card of a tour reads them in the
+ * web role, `get_offer_details` in the worker.
  */
 @Module({
   imports: [SuppliersModule],
@@ -19,8 +22,9 @@ import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.ser
     SearchService,
     OfferRecheck,
     SearchOptionsService,
+    HotelDetails,
     { provide: SEARCH_DEADLINE, useValue: SEARCH_DEADLINE_MS },
   ],
-  exports: [SearchService, SearchStore, OfferRecheck, SearchOptionsService],
+  exports: [SearchService, SearchStore, OfferRecheck, SearchOptionsService, HotelDetails],
 })
 export class SearchCoreModule {}
