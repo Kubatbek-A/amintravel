@@ -58,6 +58,7 @@ describe('database module', () => {
       'supplier_countries',
       'supplier_departures',
       'supplier_errors',
+      'supplier_hotel_details',
       'supplier_hotels',
       'supplier_meals',
       'supplier_resorts',

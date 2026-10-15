@@ -1,5 +1,6 @@
 import {
   type OfferDetails,
+  type OfferHotelResponse,
   type RecheckResponse,
   SearchErrorCode,
   type SearchOffersQuery,
@@ -25,7 +26,8 @@ import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
 import { RequestValidationException } from '../http/request-validation.exception.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
-import { toOfferDetails } from './offer-details.js';
+import { HOTEL_DETAILS_CARD_WAIT_MS, HotelDetails } from './hotel-details.js';
+import { toOfferDetails, toOfferHotel } from './offer-details.js';
 import { OfferRecheck } from './offer-recheck.service.js';
 import { SearchStore } from './search-store.js';
 import { SearchQueryError, SearchService } from './search.service.js';
@@ -47,6 +49,7 @@ export class SearchController {
     private readonly searches: SearchService,
     private readonly rechecks: OfferRecheck,
     private readonly store: SearchStore,
+    private readonly hotels: HotelDetails,
   ) {}
 
   /**
@@ -87,6 +90,23 @@ export class SearchController {
     const offer = await this.store.findOfferCard(id);
     if (!offer) throw notFound('Offer not found', SearchErrorCode.offerNotFound);
     return toOfferDetails(offer);
+  }
+
+  /**
+   * The description and the photos of the hotel of an offer (stage 5, part 6): from the table, or
+   * asked of the supplier when its descriptions are switched on, waiting 12 s at most.
+   */
+  @Get('offers/:id/hotel')
+  async offerHotel(
+    @Param('id', new ZodValidationPipe(IdSchema)) id: string,
+  ): Promise<OfferHotelResponse> {
+    const offer = await this.store.findOffer(id);
+    if (!offer) throw notFound('Offer not found', SearchErrorCode.offerNotFound);
+    const info = await this.hotels.forOffer(
+      { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId },
+      HOTEL_DETAILS_CARD_WAIT_MS,
+    );
+    return toOfferHotel(info);
   }
 
   /** Asks the supplier for the offer's price again. */

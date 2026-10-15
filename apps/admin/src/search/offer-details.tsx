@@ -9,6 +9,7 @@ import {
   Loader,
   Modal,
   SimpleGrid,
+  Spoiler,
   Stack,
   Text,
 } from '@mantine/core';
@@ -19,7 +20,7 @@ import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { formatDateTime, formatDay, formatDecimal } from '../format.js';
 import { priceText } from './search-text.js';
-import { useOfferDetails } from './use-search.js';
+import { useOfferDetails, useOfferHotel } from './use-search.js';
 
 /** A line of the card: what, and its value; nothing when the supplier did not say. */
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -73,6 +74,83 @@ function SupplierLink({ href, children }: { href: string; children: ReactNode })
     <Anchor href={href} target="_blank" rel="noopener noreferrer" size="sm">
       {children}
     </Anchor>
+  );
+}
+
+/**
+ * «Об отеле» (stage 5, part 6): the supplier's description of the hotel, read apart from the card
+ * (it may have to be asked of the supplier); the photos as links to the supplier's site, never
+ * shown in the page. Nothing when the descriptions of the supplier are off.
+ */
+function HotelInfo({ offerId }: { offerId: string }) {
+  const { t } = useTranslation();
+  const hotel = useOfferHotel(offerId);
+  if (hotel.data === undefined) {
+    return (
+      <Text size="sm" c="dimmed">
+        {hotel.isError ? t('search.card.hotelInfo.failed') : t('search.card.hotelInfo.loading')}
+      </Text>
+    );
+  }
+  const info = hotel.data;
+  if (info.status === 'off') return null;
+  return (
+    <Stack gap={6}>
+      <Text size="xs" c="dimmed">
+        {t('search.card.hotelInfo.title')}
+      </Text>
+      {info.status === 'none' && (
+        <Text size="sm" c="dimmed">
+          {t('search.card.hotelInfo.none')}
+        </Text>
+      )}
+      {info.status === 'unavailable' && (
+        <Group gap="xs">
+          <Text size="sm" c="dimmed">
+            {t('search.card.hotelInfo.unavailable')}
+          </Text>
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            loading={hotel.isFetching}
+            onClick={() => void hotel.refetch()}
+          >
+            {t('errors.retry')}
+          </Button>
+        </Group>
+      )}
+      {info.description !== null && (
+        <Spoiler
+          maxHeight={130}
+          showLabel={t('search.card.hotelInfo.more')}
+          hideLabel={t('search.card.hotelInfo.less')}
+        >
+          <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {info.description}
+          </Text>
+        </Spoiler>
+      )}
+      <SimpleGrid cols={{ base: 1, sm: 2 }}>
+        <Fact label={t('search.card.hotelInfo.location')}>{info.location}</Fact>
+        <Fact label={t('search.card.hotelInfo.transfer')}>{info.transfer}</Fact>
+      </SimpleGrid>
+      {info.photos.length > 0 && (
+        <Group gap="md">
+          {info.photos.map((photo, index) => (
+            <SupplierLink key={photo.url} href={photo.url}>
+              {photo.note === null
+                ? t('search.card.hotelInfo.photo', { number: index + 1 })
+                : t('search.card.hotelInfo.photoNote', { number: index + 1, note: photo.note })}
+            </SupplierLink>
+          ))}
+        </Group>
+      )}
+      {info.fetchedAt !== null && (
+        <Text size="xs" c="dimmed">
+          {t('search.card.hotelInfo.fetchedAt', { date: formatDateTime(info.fetchedAt) })}
+        </Text>
+      )}
+    </Stack>
   );
 }
 
@@ -197,6 +275,7 @@ export function OfferCard({ offer }: { offer: OfferDetails }) {
           ))}
         </Stack>
       )}
+      <HotelInfo offerId={offer.id} />
       {(offer.hotelUrl !== null || offer.tourUrl !== null) && (
         <Group gap="md">
           {offer.hotelUrl !== null && (

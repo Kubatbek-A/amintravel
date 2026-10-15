@@ -90,7 +90,13 @@ describe('SamoAdapter: search and recheck', () => {
   });
 
   it('declares search and recheck', () => {
-    expect([...adapter.capabilities]).toEqual(['reference', 'hotels', 'search', 'recheck']);
+    expect([...adapter.capabilities]).toEqual([
+      'reference',
+      'hotels',
+      'search',
+      'recheck',
+      'hotelDetails',
+    ]);
   });
 
   it('asks for the currency of the direction once, then for prices in it, and reads the offers', async () => {

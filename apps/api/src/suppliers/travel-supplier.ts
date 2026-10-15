@@ -14,6 +14,8 @@ export const SUPPLIER_CAPABILITIES = [
   'hotels',
   'search',
   'recheck',
+  /** The description and the photos of a hotel (stage 5, part 6): optional, `getHotelDetails`. */
+  'hotelDetails',
   'booking',
 ] as const;
 export type SupplierCapability = (typeof SUPPLIER_CAPABILITIES)[number];
@@ -73,6 +75,30 @@ export interface SupplierHotel extends SupplierNames {
   /** Both or neither, within the ranges of the globe. */
   latitude?: number;
   longitude?: number;
+}
+
+/** A photo of a hotel at the supplier: an `https://` link, and what it shows when it is said. */
+export interface SupplierHotelPhoto {
+  url: string;
+  note?: string;
+}
+
+/**
+ * What a supplier says of a hotel (`hotelDetails`, stage 5, part 6): its texts as plain text (no
+ * markup), its photos as links; what it did not say is absent. Nothing of our credentials is in it.
+ */
+export interface SupplierHotelDetails {
+  /** The hotel's id as the answer gives it: the one asked for, if the supplier answered right. */
+  externalId?: string;
+  /** Its name as the answer gives it (the probe compares it with the offer's). */
+  name?: string;
+  description?: string;
+  /** Where it is: the beach, the airport, the centre. */
+  location?: string;
+  transfer?: string;
+  photos: SupplierHotelPhoto[];
+  /** Photos left out: not `https://`, not a link, too long, or showing our credentials. */
+  skippedPhotos: number;
 }
 
 /**
@@ -250,4 +276,14 @@ export interface TravelSupplier {
     snapshot: SupplierOfferSnapshot,
     options?: SupplierCallOptions,
   ): Promise<SupplierRecheck>;
+
+  /**
+   * `hotelDetails`, present only on an adapter that declares it: the description and the photos of
+   * a hotel by the supplier's id (`hotelExternalId` of an offer); undefined when the supplier has
+   * nothing for it.
+   */
+  getHotelDetails?(
+    hotelId: string,
+    options?: SupplierCallOptions,
+  ): Promise<SupplierHotelDetails | undefined>;
 }

@@ -58,7 +58,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 33 });
+    expect(result).toEqual({ applied: 34 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -90,6 +90,7 @@ describe('runMigrations', () => {
       'supplier_countries',
       'supplier_departures',
       'supplier_errors',
+      'supplier_hotel_details',
       'supplier_hotels',
       'supplier_meals',
       'supplier_resorts',
@@ -158,7 +159,7 @@ describe('runMigrations', () => {
       { key: 'system.role', version: 1, active: true },
       { key: 'system.sales', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '33' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '34' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -217,7 +218,7 @@ describe('runMigrations', () => {
     await query(url, 'DROP SCHEMA pgboss CASCADE');
     await query(
       url,
-      'DROP TABLE supplier_departures, supplier_countries, supplier_routes, supplier_resorts, supplier_meals, supplier_hotels, suppliers',
+      'DROP TABLE supplier_departures, supplier_countries, supplier_routes, supplier_resorts, supplier_meals, supplier_hotels, supplier_hotel_details, suppliers',
     );
     const holder = new pg.Client({ connectionString: url });
     await holder.connect();
@@ -303,7 +304,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '33' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '34' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -334,7 +335,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 33 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '33' }]);
+    expect(results).toEqual([{ applied: 34 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '34' }]);
   });
 });

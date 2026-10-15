@@ -218,6 +218,8 @@ describe('schema constraints', () => {
       'supplier_errors_occurred_at_idx',
       'supplier_errors_pkey',
       'supplier_errors_supplier_id_occurred_at_idx',
+      'supplier_hotel_details_pkey',
+      'supplier_hotel_details_supplier_id_external_id_key',
       'supplier_hotels_pkey',
       'supplier_hotels_supplier_id_country_idx',
       'supplier_hotels_supplier_id_external_id_key',

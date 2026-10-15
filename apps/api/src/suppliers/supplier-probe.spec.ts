@@ -11,6 +11,18 @@ describe('parseProbeArgs', () => {
     });
   });
 
+  it('takes how many hotels of the search get their details read (stage 5, part 6)', () => {
+    expect(parseProbeArgs(['--supplier', '1', '--details', '3'], TODAY)).toEqual({
+      ok: true,
+      args: {
+        supplier: 1,
+        checkIn: { from: '2026-10-22', to: '2026-10-28' },
+        nights: 7,
+        details: 3,
+      },
+    });
+  });
+
   it('takes the departure city, the country, the dates and the nights', () => {
     expect(
       parseProbeArgs(
@@ -48,6 +60,8 @@ describe('parseProbeArgs', () => {
     ['a date out of the calendar', ['--supplier', '1', '--from', '2026-02-30'], 'from'],
     ['too many days', ['--supplier', '1', '--days', '32'], 'days'],
     ['no nights', ['--supplier', '1', '--nights', '0'], 'nights'],
+    ['too many hotels for their details', ['--supplier', '1', '--details', '6'], 'details'],
+    ['no hotel for their details', ['--supplier', '1', '--details', '0'], 'details'],
     ['an unknown option', ['--supplier', '1', '--token', 'x'], "Unknown option '--token'"],
     ['a positional argument', ['1'], 'Unexpected argument'],
   ])('refuses %s, with the usage', (_case, argv, says) => {

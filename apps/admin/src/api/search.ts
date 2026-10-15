@@ -3,6 +3,8 @@ import {
   BudgetCurrenciesResponseSchema,
   type OfferDetails,
   OfferDetailsSchema,
+  type OfferHotelResponse,
+  OfferHotelResponseSchema,
   type RecheckResponse,
   RecheckResponseSchema,
   type SearchOffersResponse,
@@ -49,6 +51,17 @@ export function getSearchOffers(
 export function getOfferDetails(offerId: string, signal?: AbortSignal): Promise<OfferDetails> {
   return apiRequest(`/offers/${encodeURIComponent(offerId)}`, {
     schema: OfferDetailsSchema,
+    signal,
+  });
+}
+
+/**
+ * The description of the hotel of an offer (stage 5, part 6): may ask the supplier, up to about
+ * 12 seconds.
+ */
+export function getOfferHotel(offerId: string, signal?: AbortSignal): Promise<OfferHotelResponse> {
+  return apiRequest(`/offers/${encodeURIComponent(offerId)}/hotel`, {
+    schema: OfferHotelResponseSchema,
     signal,
   });
 }

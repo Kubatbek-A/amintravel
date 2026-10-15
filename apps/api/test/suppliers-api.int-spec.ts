@@ -63,6 +63,7 @@ describe('the «Поставщики» routes', () => {
       .set({
         enabled: true,
         commissionPercent: null,
+        hotelDetails: false,
         lastSyncAt: null,
         lastSyncAttemptAt: null,
         lastSyncOutcome: null,
@@ -152,6 +153,7 @@ describe('the «Поставщики» routes', () => {
             configured: true,
             enabled: true,
             commissionPercent: null,
+            hotelDetails: false,
             catalog: never,
           },
           {
@@ -162,6 +164,7 @@ describe('the «Поставщики» routes', () => {
             configured: false,
             enabled: true,
             commissionPercent: null,
+            hotelDetails: false,
             catalog: never,
           },
         ],
@@ -223,6 +226,33 @@ describe('the «Поставщики» routes', () => {
         supplier: 'kompas',
         enabled: false,
         commissionPercent: 7.5,
+      });
+    });
+
+    it('switches the descriptions of hotels on and off, and logs who did it (stage 5, part 6)', async () => {
+      const on = await call('PATCH', `/suppliers/${crystalBayId}`, admin.cookie, {
+        hotelDetails: true,
+      });
+      const listed = (await list()).suppliers.map((one) => [one.code, one.hotelDetails]);
+      const off = await call('PATCH', `/suppliers/${crystalBayId}`, admin.cookie, {
+        hotelDetails: false,
+      });
+
+      expect(on.statusCode).toBe(200);
+      expect(UpdateSupplierResponseSchema.parse(on.json()).supplier).toMatchObject({
+        id: crystalBayId,
+        enabled: true,
+        hotelDetails: true,
+      });
+      expect(listed).toEqual([
+        ['kompas', false],
+        ['crystalbay', true],
+      ]);
+      expect(UpdateSupplierResponseSchema.parse(off.json()).supplier.hotelDetails).toBe(false);
+      expect(log.entries().findLast((e) => e.msg === 'supplier updated')).toMatchObject({
+        actorId: admin.manager.id,
+        supplierId: crystalBayId,
+        hotelDetails: false,
       });
     });
 

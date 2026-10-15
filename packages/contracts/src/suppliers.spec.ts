@@ -17,6 +17,7 @@ const SUPPLIER: SupplierView = {
   configured: true,
   enabled: true,
   commissionPercent: 7.5,
+  hotelDetails: false,
   catalog: {
     lastSuccessAt: '2026-10-07T22:01:00.000Z',
     lastAttemptAt: '2026-10-07T22:00:00.000Z',
@@ -62,6 +63,7 @@ describe('UpdateSupplierRequestSchema', () => {
     [{ commissionPercent: 10 }],
     [{ commissionPercent: null }],
     [{ enabled: true, commissionPercent: 0 }],
+    [{ hotelDetails: true }],
   ])('accepts %j', (body) => {
     expect(UpdateSupplierRequestSchema.safeParse(body).success).toBe(true);
   });
@@ -70,6 +72,7 @@ describe('UpdateSupplierRequestSchema', () => {
     ['an empty body', {}],
     ['only fields it does not change', { code: 'other', envIndex: 3 }],
     ['enabled as a string', { enabled: 'false' }],
+    ['the descriptions of hotels as a string', { hotelDetails: 'true' }],
     ['a commission out of range', { commissionPercent: 101 }],
   ])('refuses %s', (_name, body) => {
     expect(UpdateSupplierRequestSchema.safeParse(body).success).toBe(false);

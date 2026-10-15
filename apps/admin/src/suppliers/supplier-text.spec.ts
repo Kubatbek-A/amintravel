@@ -24,6 +24,7 @@ const SUPPLIER: SupplierView = {
   configured: true,
   enabled: true,
   commissionPercent: null,
+  hotelDetails: false,
   catalog: {
     lastSuccessAt: AT,
     lastAttemptAt: AT,

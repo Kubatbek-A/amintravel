@@ -20,6 +20,7 @@ const KOMPAS: SupplierView = {
   configured: true,
   enabled: true,
   commissionPercent: 7.5,
+  hotelDetails: false,
   catalog: {
     lastSuccessAt: SYNCED_AT,
     lastAttemptAt: SYNCED_AT,
@@ -47,6 +48,7 @@ const CRYSTAL: SupplierView = {
   configured: false,
   enabled: true,
   commissionPercent: null,
+  hotelDetails: false,
   catalog: {
     lastSuccessAt: null,
     lastAttemptAt: null,
@@ -198,6 +200,29 @@ describe('the «Поставщики» section', () => {
     // The list is asked for again: the server decides what is stored.
     await waitFor(() => {
       expect(requests(api, 'GET /api/suppliers')).toHaveLength(2);
+    });
+  });
+
+  it('switches the descriptions of hotels of a supplier on, and shows whose are on (stage 5, part 6)', async () => {
+    const api = signedInAdmin([{ ...KOMPAS, hotelDetails: true }, CRYSTAL]);
+    api.on('PATCH', `/suppliers/${CRYSTAL.id}`, {
+      status: 200,
+      body: { supplier: { ...CRYSTAL, hotelDetails: true } },
+    });
+    const { user } = renderApp('/suppliers');
+
+    const kompas = within(await waitFor(() => supplierRow('Kompas')));
+    const crystal = within(supplierRow('Crystal Bay'));
+    expect(kompas.getByText('Описания отелей: включены')).toBeInTheDocument();
+    expect(kompas.getByRole('button', { name: 'Выключить описания отелей' })).toBeEnabled();
+    expect(crystal.getByText('Описания отелей: выключены')).toBeInTheDocument();
+    await user.click(crystal.getByRole('button', { name: 'Включить описания отелей' }));
+
+    await waitFor(() => {
+      expect(requests(api, `PATCH /api/suppliers/${CRYSTAL.id}`)).toHaveLength(1);
+    });
+    expect(requests(api, `PATCH /api/suppliers/${CRYSTAL.id}`)[0]?.body).toEqual({
+      hotelDetails: true,
     });
   });
 

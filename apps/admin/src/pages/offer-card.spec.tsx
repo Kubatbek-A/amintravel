@@ -1,11 +1,12 @@
 import type {
   LeadDetails,
   OfferDetails,
+  OfferHotelResponse,
   OfferSummary,
   SearchOptionsResponse,
   SearchResults,
 } from '@amin/contracts';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FetchMock } from '../test/fetch-mock.js';
 import { formatDateTime, formatDay } from '../format.js';
@@ -67,6 +68,28 @@ const CARD: OfferDetails = {
   hotelUrl: 'https://kompastour.com/hotel_redirect.php?redirect_url=/uae/sharjah/red_castle_hotel/',
   tourUrl: null,
   bookable: true,
+};
+
+/** The description of the hotel as `GET /api/offers/:id/hotel` gives it (stage 5, part 6). */
+const HOTEL: OfferHotelResponse = {
+  status: 'found',
+  description: 'Отель на первой линии.\n\n• Открытый бассейн\n• Аквапарк',
+  location: 'В 15 км от аэропорта Шарджи.',
+  transfer: null,
+  photos: [
+    { url: 'https://img.example/1.jpg', note: 'Главный корпус' },
+    { url: 'https://img.example/2.jpg', note: null },
+  ],
+  fetchedAt: FOUND_AT,
+};
+
+const NO_HOTEL: OfferHotelResponse = {
+  status: 'none',
+  description: null,
+  location: null,
+  transfer: null,
+  photos: [],
+  fetchedAt: null,
 };
 
 const RESULTS: SearchResults = {
@@ -240,6 +263,93 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     await expectCard(api);
     await user.click(screen.getByRole('button', { name: '← К списку' }));
     expect(await screen.findByText('T2 — Royal Tulip 4*')).toBeInTheDocument();
+  });
+
+  /** The card of T1 opened from the offers the AI showed the conversation. */
+  async function openFromConversation(hotel: (api: FetchMock) => void) {
+    const api = signedIn();
+    withConversation(api, conversation(), []);
+    api.on('GET', `/conversations/${ID}/offers`, {
+      status: 200,
+      body: { offers: [{ label: 'T1', offer: summary }] },
+    });
+    api.on('GET', `/offers/${OFFER_ID}`, { status: 200, body: CARD });
+    hotel(api);
+    const { user } = renderApp(`/conversations/${ID}`);
+    await user.click(await screen.findByRole('button', { name: 'Предложения клиенту' }));
+    const list = within(
+      await screen.findByRole('dialog', { name: 'Предложения, которые AI показал клиенту' }),
+    );
+    await user.click(
+      within(await list.findByLabelText('T1')).getByRole('button', { name: 'Подробнее' }),
+    );
+    const dialog = within(await screen.findByRole('dialog', { name: 'Подробнее о туре' }));
+    await dialog.findByText('Red Castle Hotel 4*');
+    return { api, user, dialog };
+  }
+
+  it('shows the description of the hotel and its photos as links to the supplier (stage 5, part 6)', async () => {
+    const { api, dialog } = await openFromConversation((api) => {
+      api.on('GET', `/offers/${OFFER_ID}/hotel`, { status: 200, body: HOTEL });
+    });
+
+    expect(await dialog.findByText('Об отеле')).toBeInTheDocument();
+    expect(dialog.getByText(/^Отель на первой линии\./)).toBeInTheDocument();
+    expect(dialog.getByText('В 15 км от аэропорта Шарджи.')).toBeInTheDocument();
+    const first = dialog.getByRole('link', { name: 'Фото 1: Главный корпус' });
+    expect(first).toHaveAttribute('href', 'https://img.example/1.jpg');
+    expect(first).toHaveAttribute('target', '_blank');
+    expect(first).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(dialog.getByRole('link', { name: 'Фото 2' })).toHaveAttribute(
+      'href',
+      'https://img.example/2.jpg',
+    );
+    expect(dialog.queryByRole('img')).toBeNull();
+    expect(
+      dialog.getByText(`Описание поставщика от ${formatDateTime(FOUND_AT)}`),
+    ).toBeInTheDocument();
+    expect(calls(api, `GET /api/offers/${OFFER_ID}/hotel`)).toHaveLength(1);
+  });
+
+  it('says when the supplier has no description of the hotel', async () => {
+    const { dialog } = await openFromConversation((api) => {
+      api.on('GET', `/offers/${OFFER_ID}/hotel`, { status: 200, body: NO_HOTEL });
+    });
+
+    expect(await dialog.findByText('Поставщик не дал описания этого отеля.')).toBeInTheDocument();
+  });
+
+  it('shows nothing of the hotel when the descriptions of the supplier are off', async () => {
+    const { api, dialog } = await openFromConversation((api) => {
+      api.on('GET', `/offers/${OFFER_ID}/hotel`, {
+        status: 200,
+        body: { ...NO_HOTEL, status: 'off' },
+      });
+    });
+
+    await waitFor(() => {
+      expect(dialog.queryByText('Описание отеля загружается…')).toBeNull();
+    });
+    expect(dialog.queryByText('Об отеле')).toBeNull();
+    expect(calls(api, `GET /api/offers/${OFFER_ID}/hotel`)).toHaveLength(1);
+  });
+
+  it('offers to ask again when the description did not come in time', async () => {
+    let answer: OfferHotelResponse = { ...NO_HOTEL, status: 'unavailable' };
+    const { api, user, dialog } = await openFromConversation((api) => {
+      api.on('GET', `/offers/${OFFER_ID}/hotel`, () => ({ status: 200, body: answer }));
+    });
+
+    expect(
+      await dialog.findByText(
+        'Описание отеля сейчас не получено — поставщик не ответил или отказал; можно повторить позже.',
+      ),
+    ).toBeInTheDocument();
+    answer = HOTEL;
+    await user.click(dialog.getByRole('button', { name: 'Повторить' }));
+
+    expect(await dialog.findByText('В 15 км от аэропорта Шарджи.')).toBeInTheDocument();
+    expect(calls(api, `GET /api/offers/${OFFER_ID}/hotel`)).toHaveLength(2);
   });
 
   it('says when the AI has shown the customer nothing yet', async () => {

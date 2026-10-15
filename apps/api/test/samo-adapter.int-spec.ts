@@ -43,8 +43,21 @@ describe('SamoAdapter', () => {
   });
 
   it('knows the capabilities of the spec and declares every one but booking', () => {
-    expect(SUPPLIER_CAPABILITIES).toEqual(['reference', 'hotels', 'search', 'recheck', 'booking']);
-    expect([...adapter.capabilities]).toEqual(['reference', 'hotels', 'search', 'recheck']);
+    expect(SUPPLIER_CAPABILITIES).toEqual([
+      'reference',
+      'hotels',
+      'search',
+      'recheck',
+      'hotelDetails',
+      'booking',
+    ]);
+    expect([...adapter.capabilities]).toEqual([
+      'reference',
+      'hotels',
+      'search',
+      'recheck',
+      'hotelDetails',
+    ]);
   });
 
   it('lists the departure cities from SearchTour_TOWNFROMS by their Russian nameAlt, keeping the Latin name', async () => {

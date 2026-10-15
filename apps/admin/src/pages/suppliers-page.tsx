@@ -55,6 +55,13 @@ function ConnectionCell({ supplier }: { supplier: SupplierView }) {
       <Badge color={supplier.enabled ? 'blue' : 'gray'} variant="outline">
         {supplier.enabled ? t('suppliers.enabled') : t('suppliers.disabled')}
       </Badge>
+      <Text
+        size="xs"
+        c={supplier.hotelDetails ? undefined : 'dimmed'}
+        title={t('suppliers.hotelDetails.hint')}
+      >
+        {supplier.hotelDetails ? t('suppliers.hotelDetails.on') : t('suppliers.hotelDetails.off')}
+      </Text>
     </Stack>
   );
 }
@@ -192,7 +199,11 @@ export function SuppliersPage() {
                         color={supplier.enabled ? 'red' : undefined}
                         // One change at a time: a second click elsewhere waits for the first.
                         disabled={update.isPending && update.variables.id !== supplier.id}
-                        loading={update.isPending && update.variables.id === supplier.id}
+                        loading={
+                          update.isPending &&
+                          update.variables.id === supplier.id &&
+                          update.variables.body.enabled !== undefined
+                        }
                         onClick={() =>
                           update.mutate({ id: supplier.id, body: { enabled: !supplier.enabled } })
                         }
@@ -203,6 +214,26 @@ export function SuppliersPage() {
                         {t('suppliers.edit.open')}
                       </Button>
                     </Group>
+                    <Button
+                      size="xs"
+                      variant="subtle"
+                      disabled={update.isPending && update.variables.id !== supplier.id}
+                      loading={
+                        update.isPending &&
+                        update.variables.id === supplier.id &&
+                        update.variables.body.hotelDetails !== undefined
+                      }
+                      onClick={() =>
+                        update.mutate({
+                          id: supplier.id,
+                          body: { hotelDetails: !supplier.hotelDetails },
+                        })
+                      }
+                    >
+                      {supplier.hotelDetails
+                        ? t('suppliers.hotelDetails.switchOff')
+                        : t('suppliers.hotelDetails.switchOn')}
+                    </Button>
                   </Stack>
                 </Table.Td>
               </Table.Tr>

@@ -76,6 +76,16 @@ export function sanitizeDetail(text: string, secrets: readonly string[] = []): s
   return safe.length > MAX_DETAIL_LENGTH ? `${safe.slice(0, MAX_DETAIL_LENGTH)}…` : safe;
 }
 
+/**
+ * Whether `text` holds one of `secrets` in any form of `characterForms` (ignoring case) or an
+ * `oauth_token` parameter: what `sanitizeDetail` would redact. For a text that is kept whole or
+ * not at all — a link to a photo of a supplier (stage 5, part 6).
+ */
+export function revealsSecret(text: string, secrets: readonly string[]): boolean {
+  if (text.search(OAUTH_TOKEN_VALUE) !== -1) return true;
+  return secrets.some((secret) => secret !== '' && text.search(secretPattern(secret)) !== -1);
+}
+
 export interface SupplierErrorOptions {
   code: SupplierErrorCode;
   /** The supplier's method the request called (`SearchTour_TOWNFROMS`). */
