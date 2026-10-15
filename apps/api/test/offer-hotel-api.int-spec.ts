@@ -78,6 +78,8 @@ describe('the description of the hotel of an offer', () => {
       description: null,
       location: null,
       transfer: null,
+      address: null,
+      amenities: [],
       photos: [],
       fetchedAt: null,
     });
@@ -99,6 +101,11 @@ describe('the description of the hotel of an offer', () => {
         'Отель расположен на первой линии песчаного пляжа.\n\n• Открытый бассейн\n• Аквапарк',
       location: 'В 35 км от аэропорта Анталии.',
       transfer: null,
+      address: 'Belek Turizm Merkezi',
+      amenities: [
+        { group: 'Общее', name: 'Wi-Fi', value: null },
+        { group: 'Общее', name: 'до аэропорта (км)', value: '35' },
+      ],
       photos: [
         { url: 'https://samo.example/photos/16531/1.jpg', note: 'Главный корпус' },
         { url: 'https://samo.example/photos/16531/3.jpg', note: null },
@@ -146,6 +153,46 @@ describe('the description of the hotel of an offer', () => {
       expect(res.body.toLowerCase()).not.toContain(TOKEN.toLowerCase());
       expect(res.body).not.toContain(fake.baseUrl);
     }
+  });
+
+  it('gives the address and the features of a hotel Crystal Bay has no description of, and «none» for its empty answer (stage 5, part 6b)', async () => {
+    await switchDetails(true);
+    const sheraton = await offer('1117');
+    const empty = await offer('1118');
+    fake.reply('Hotels_DETAILS', (params) =>
+      params['HOTELINC'] === '1117'
+        ? {
+            json: {
+              Hotels_DETAILS: {
+                id: 1117,
+                name: 'Sheraton Phu Quoc Long Beach Resort',
+                address: 'Bai Dai Area, Ganh Dau commune, Phu Quoc city, Kien Giang Province1',
+                description: '',
+                location: '',
+                transfer: '',
+                note: '',
+                attributes: [{ group: 'Вид', name: 'Гарантия', type: 5, value: '1' }],
+                rooms: [],
+                photos: [],
+              },
+            },
+          }
+        : { json: { Hotels_DETAILS: '' } },
+    );
+
+    const found = await get(`/offers/${sheraton}/hotel`);
+    const none = await get(`/offers/${empty}/hotel`);
+
+    expect(OfferHotelResponseSchema.parse(found.json())).toMatchObject({
+      status: 'found',
+      description: null,
+      location: null,
+      transfer: null,
+      address: 'Bai Dai Area, Ganh Dau commune, Phu Quoc city, Kien Giang Province1',
+      amenities: [{ group: 'Вид', name: 'Гарантия', value: null }],
+      photos: [],
+    });
+    expect(none.json()).toMatchObject({ status: 'none', address: null, amenities: [] });
   });
 
   it('answers 404 for an offer not stored, 400 for an id that is not one, 401 without a session', async () => {

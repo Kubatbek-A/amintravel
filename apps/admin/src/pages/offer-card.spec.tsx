@@ -76,6 +76,13 @@ const HOTEL: OfferHotelResponse = {
   description: 'Отель на первой линии.\n\n• Открытый бассейн\n• Аквапарк',
   location: 'В 15 км от аэропорта Шарджи.',
   transfer: null,
+  address: 'Шарджа, Аль-Мамзар',
+  amenities: [
+    { group: 'Бассейн', name: 'Открытый бассейн', value: null },
+    { group: 'Бассейн', name: 'Детский бассейн', value: null },
+    { group: 'Вид', name: 'Гарантия', value: null },
+    { group: 'Расстояния', name: 'до аэропорта (км)', value: '35' },
+  ],
   photos: [
     { url: 'https://img.example/1.jpg', note: 'Главный корпус' },
     { url: 'https://img.example/2.jpg', note: null },
@@ -88,6 +95,8 @@ const NO_HOTEL: OfferHotelResponse = {
   description: null,
   location: null,
   transfer: null,
+  address: null,
+  amenities: [],
   photos: [],
   fetchedAt: null,
 };

@@ -47,6 +47,8 @@ export function toOfferHotel(info: HotelInfo): OfferHotelResponse {
       description: null,
       location: null,
       transfer: null,
+      address: null,
+      amenities: [],
       photos: [],
       fetchedAt: null,
     };
@@ -56,6 +58,12 @@ export function toOfferHotel(info: HotelInfo): OfferHotelResponse {
     description: info.description,
     location: info.location,
     transfer: info.transfer,
+    address: info.address,
+    amenities: info.amenities.map(({ group, name, value }) => ({
+      group: group ?? null,
+      name,
+      value: value ?? null,
+    })),
     photos: info.photos.map(({ url, note }) => ({ url, note: note ?? null })),
     fetchedAt: info.fetchedAt.toISOString(),
   };

@@ -3,7 +3,12 @@ import { and, eq, sql } from 'drizzle-orm';
 import { InjectPinoLogger } from 'nestjs-pino';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import { type StoredHotelPhoto, supplierHotelDetails, suppliers } from '../db/schema.js';
+import {
+  type StoredHotelAmenity,
+  type StoredHotelPhoto,
+  supplierHotelDetails,
+  suppliers,
+} from '../db/schema.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import type { SupplierHotelDetails } from '../suppliers/travel-supplier.js';
@@ -38,8 +43,8 @@ export interface HotelRef {
 }
 
 /**
- * What is known of a hotel: `found` — the supplier's texts (plain text) and photos (`https://`
- * links); `none` — the supplier has nothing; `off` — not asked of this supplier (it or its descriptions switched off, not
+ * What is known of a hotel: `found` — the supplier's texts (plain text), its address and features
+ * (stage 5, part 6b) and photos (`https://` links); `none` — the supplier has nothing; `off` — not asked of this supplier (it or its descriptions switched off, not
  * configured, or its adapter has no descriptions); `unavailable` — not read now (the supplier
  * failed, refused, or did not answer in time): maybe later.
  */
@@ -49,6 +54,10 @@ export type HotelInfo =
       description: string | null;
       location: string | null;
       transfer: string | null;
+      /** Its address, one line. */
+      address: string | null;
+      /** What it has, as the supplier lists it: «Бассейн: Открытый бассейн». */
+      amenities: StoredHotelAmenity[];
       photos: StoredHotelPhoto[];
       /** When the supplier gave it. */
       fetchedAt: Date;
@@ -81,19 +90,39 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T | typeof LATE> {
   });
 }
 
-/** What the supplier's answer says: `found` when it has a text or a photo, `none` otherwise. */
+/**
+ * What the supplier's answer says: `found` when it has a text, the address, a feature or a photo
+ * (Crystal Bay gives the address and the features of hotels it has no description of); `none`
+ * otherwise.
+ */
 function infoOf(details: SupplierHotelDetails | undefined, fetchedAt: Date): HotelInfo {
   if (details === undefined) return NONE;
   const description = details.description ?? null;
   const location = details.location ?? null;
   const transfer = details.transfer ?? null;
+  const address = details.address ?? null;
+  const amenities = (details.amenities ?? []).map(({ group, name, value }) => ({
+    ...(group === undefined ? {} : { group }),
+    name,
+    ...(value === undefined ? {} : { value }),
+  }));
   const photos = details.photos.map(({ url, note }) =>
     note === undefined ? { url } : { url, note },
   );
-  if (description === null && location === null && transfer === null && photos.length === 0) {
+  const texts = [description, location, transfer, address];
+  if (texts.every((text) => text === null) && amenities.length === 0 && photos.length === 0) {
     return NONE;
   }
-  return { status: 'found', description, location, transfer, photos, fetchedAt };
+  return {
+    status: 'found',
+    description,
+    location,
+    transfer,
+    address,
+    amenities,
+    photos,
+    fetchedAt,
+  };
 }
 
 @Injectable()
@@ -126,6 +155,8 @@ export class HotelDetails {
         description: supplierHotelDetails.description,
         location: supplierHotelDetails.location,
         transfer: supplierHotelDetails.transfer,
+        address: supplierHotelDetails.address,
+        amenities: supplierHotelDetails.amenities,
         photos: supplierHotelDetails.photos,
         fetchedAt: supplierHotelDetails.fetchedAt,
       })
@@ -150,11 +181,18 @@ export class HotelDetails {
               description: row.description,
               location: row.location,
               transfer: row.transfer,
+              address: row.address,
+              amenities: row.amenities ?? [],
               photos: row.photos ?? [],
               fetchedAt: row.fetchedAt,
             };
     const now = Date.now();
-    const fresh = row.fetchedAt !== null && row.fetchedAt.getTime() > now - HOTEL_DETAILS_TTL_MS;
+    // A row without features (null) was written before migration 0034 kept them: it is asked
+    // again as an old one, and given as it is meanwhile.
+    const fresh =
+      row.fetchedAt !== null &&
+      row.amenities !== null &&
+      row.fetchedAt.getTime() > now - HOTEL_DETAILS_TTL_MS;
     if (kept !== undefined && fresh) return kept;
     if (this.#pausing(hotel, now)) return kept ?? UNAVAILABLE;
     const loaded = await within(this.#load(hotel), waitMs);
@@ -215,6 +253,8 @@ export class HotelDetails {
       description: found?.description ?? null,
       location: found?.location ?? null,
       transfer: found?.transfer ?? null,
+      address: found?.address ?? null,
+      amenities: found?.amenities ?? [],
       photos: found?.photos ?? [],
       fetchedAt: found?.fetchedAt ?? new Date(),
     };
@@ -228,6 +268,8 @@ export class HotelDetails {
           description: sql`excluded.description`,
           location: sql`excluded.location`,
           transfer: sql`excluded.transfer`,
+          address: sql`excluded.address`,
+          amenities: sql`excluded.amenities`,
           photos: sql`excluded.photos`,
           fetchedAt: sql`excluded.fetched_at`,
         },
