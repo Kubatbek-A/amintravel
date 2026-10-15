@@ -86,11 +86,12 @@
 
 | Таблица | Ключевые поля |
 |---|---|
-| `suppliers` | `code` (`kompas`, `crystalbay`), `adapter` (`samo`), `base_url`, `enabled`, `commission_percent`, `capabilities` (jsonb), `last_sync_at` |
+| `suppliers` | `code` (`kompas`, `crystalbay`), `adapter` (`samo`), `base_url`, `enabled`, `commission_percent`, `capabilities` (jsonb), `last_sync_at`, `hotel_details` (описания отелей включены администратором) |
 | `supplier_departures` | `supplier_id`, `external_id`, `name` |
 | `supplier_countries` | `supplier_id`, `external_id`, `name` |
 | `supplier_resorts` | `supplier_id`, `external_id`, `country_external_id`, `name` |
-| `supplier_hotels` | `supplier_id`, `external_id`, `resort_external_id`, `name`, `stars`, `description`, `latitude`, `longitude`, `attributes` (jsonb), `photos` (jsonb) |
+| `supplier_hotels` | `supplier_id`, `external_id`, `resort_external_id`, `name`, `stars`, `latitude`, `longitude` |
+| `supplier_hotel_details` | `supplier_id`, `external_id`, `status` (`found` / `none`), `description`, `location`, `transfer` (текст без разметки), `photos` (jsonb: ссылки `https://` и подписи), `fetched_at` — описание отеля от поставщика, по требованию, на неделю (этап 5, часть 6) |
 | `supplier_meals` | `supplier_id`, `external_id`, `name` |
 | `supplier_routes` | `supplier_id`, `departure_external_id`, `country_external_id` — какие направления доступны из какого города |
 
@@ -169,7 +170,8 @@
 | Возможность | Метод | Обязательна |
 |---|---|---|
 | `reference` | `listDepartures()`, `listCountries(departure)`, `listResorts(country)`, `listMeals()` | да |
-| `hotels` | `listHotels(country)`, `getHotel(id)` | да |
+| `hotels` | `listHotels(country)` | да |
+| `hotelDetails` | `getHotelDetails(id)` → описание (текст без разметки) и фото (ссылки `https://`) отеля | нет; у SAMO — `Hotels_DETAILS` (этап 5, часть 6) |
 | `search` | `searchOffers(query, page)` → предложения в общей модели | да |
 | `recheck` | `recheckOffer(offerSnapshot)` → `same` / `changed` с новой ценой / `unavailable` | да |
 | `booking` | `createBooking`, `getBooking`, `cancelBooking` | нет; в v1 не реализуется ни одним адаптером, оставлена как точка расширения |
@@ -182,7 +184,7 @@
 
 - Запросы: `GET {base}/export/default.php?samo_action=api&version=1.0&oauth_token=…&type=json&action=…`.
 - Справочники: `SearchTour_TOWNFROMS`, `SearchTour_STATES`, `SearchTour_TOWNS`, `SearchTour_MEALS`; ограничения дат и ночей — `SearchTour_ALL`.
-- Отели: `Hotels_RESULT`, `Hotels_DETAILS`.
+- Отели: `SearchTour_HOTELS` (каталог); описание отеля — `Hotels_DETAILS` по `HOTELINC` = `hotelKey` цены (этап 5, часть 6; `Hotels_RESULT` не используется).
 - Поиск и перепроверка: `SearchTour_PRICES`. Перепроверка — тот же запрос, суженный до отеля, даты, ночей и состава, с поиском исходного предложения в ответе.
 - Курсы: `Currency_RATES` — только если для справочной цены в сомах будет выбран курс поставщика.
 - XML Gate в v1 не используется: каталог синхронизируется методами основного API.
@@ -193,7 +195,7 @@
 
 ### Синхронизация каталога
 
-Фоновая задача раз в сутки по каждому поставщику: города вылета, страны, курорты, питание, направления, отели. Описания и фото отелей подгружаются по требованию и обновляются не чаще раза в неделю. Сбой синхронизации не останавливает поиск: используется последняя успешная версия, ошибка видна в админке.
+Фоновая задача раз в сутки по каждому поставщику: города вылета, страны, курорты, питание, направления, отели. Описания и фото отелей подгружаются по требованию (вопрос AI или окно тура) и обновляются не чаще раза в неделю (`supplier_hotel_details`); ночная синхронизация их не трогает. Описания запрашиваются только у поставщика, которому администратор их включил (после пробы `supplier-probe --details`). Сбой синхронизации не останавливает поиск: используется последняя успешная версия, ошибка видна в админке.
 
 ## 6. Поиск
 
@@ -232,7 +234,7 @@
 |---|---|---|
 | `get_search_options` | страна или город вылета (необязательно) | доступные города вылета, страны, курорты |
 | `search_tours` | запрос в общей модели | до 8 предложений: `offer_id`, отель, курорт, звёзды, питание, дата, ночи, цена в USD и KGS, наличие; признак `partial` |
-| `get_offer_details` | `offer_id` | полные данные снимка, описание и фото отеля |
+| `get_offer_details` | `offer_id` | данные снимка (с датой возвращения, ночами в отеле, перелётом и особенностями отеля; без условий отмены, примечаний и кодов поставщика) и описание отеля от поставщика — до 1 000 символов, данными; фото отеля — только в админке |
 | `create_lead` | `offer_id`, `customer_name`, `phone` (обязателен в Instagram и в WhatsApp, если номер не определился), `price_change_accepted` | `created` с номером заявки; `price_changed` с новой ценой; `unavailable`; `unconfirmed` |
 | `search_knowledge_base` | ключевые слова вопроса на русском (и кыргызском) | до 3 статей (полнотекстовый поиск Postgres: русский словарь и слова как есть, сначала язык клиента; если пусто — сходство заголовка и тегов по триграммам) или `not_found` |
 | `handoff_to_human` | причина, краткое резюме | подтверждение |
@@ -317,7 +319,7 @@
 | Заявки | Очередь заявок, выбранный тур с ценой при подборе и при перепроверке, статусы, номер заявки у поставщика, комиссия, ответственный менеджер; создание заявки вручную |
 | Клиенты | Профиль, история диалогов, поисков и заявок; объединение дублей |
 | Поиск туров | Ручной поиск по поставщикам для менеджера |
-| Поставщики | Состояние подключения, время последней синхронизации, ошибки запросов, включение и отключение |
+| Поставщики | Состояние подключения, время последней синхронизации, ошибки запросов, включение и отключение, описания отелей (вкл./выкл.) |
 | Каналы | Состояние WhatsApp и Instagram, QR-код для подключения WhatsApp, перезапуск сессии |
 | AI | Промпты с версиями и откатом, база знаний, выбор модели, расход токенов |
 | Настройки | Все параметры из раздела 4 «Настройки», журнал изменений |
