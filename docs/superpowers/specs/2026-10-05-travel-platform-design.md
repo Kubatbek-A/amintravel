@@ -106,7 +106,7 @@
 | `customer_identities` | `customer_id`, `channel` (`whatsapp`, `instagram`), `kind` (`phone`, `lid`, `instagram`), `external_id`; уникальность по (`channel`, `kind`, `external_id`). У клиента в WhatsApp может быть две записи: скрытый идентификатор и номер |
 | `conversations` | `customer_id`, `channel`, `mode` (`ai`, `human`), `preexisting` (контакт существовал в WhatsApp до подключения), `assigned_manager_id`, `status` (`open`, `closed`), `last_message_at`, `last_customer_message_at`, `unread_count` |
 | `messages` | `conversation_id`, `channel`, `direction` (`in`, `out`), `author` (`customer`, `ai`, `manager`, `system`), `manager_id`, `type` (`text`, `image`, `audio`, `document`), `text` (текущая версия), `edit_history` (jsonb: прежние версии с временем), `edited_at`, `deleted_at`, `external_id`, `status` (`received`, `queued`, `sent`, `delivered`, `read`, `failed`), `error`; уникальность по (`channel`, `external_id`) |
-| `attachments` | `message_id`, `storage_key`, `mime_type`, `size`, `duration`, `status`; расшифровка голосового клиента (этап 5) — у вложения, а не у сообщения: `extract_status` (`pending`, `done`, `failed`, `skipped`), `extracted_text`, `extract_language`, `extract_error`, `extracted_at` |
+| `attachments` | `message_id`, `storage_key`, `mime_type`, `size`, `duration`, `status`; расшифровка голосового и описание фото клиента (этап 5) — у вложения, а не у сообщения: `extract_status` (`pending`, `done`, `failed`, `skipped`), `extracted_text`, `extract_language`, `extract_error`, `extracted_at` |
 
 ### Работа AI
 
@@ -305,7 +305,7 @@
 - Обработчик входящего только сохраняет событие и ставит задачу, затем сразу отвечает 200.
 - Повтор входящего определяется по `external_id` и игнорируется.
 - Исходящее: сообщение в статусе `queued` → задача `message.send` → вызов канала → `sent`; дальнейшие статусы приходят событиями. Ошибка отправки повторяется с нарастающей задержкой до 5 раз, затем `failed` и запись в раздел «Ошибки».
-- Медиа: задача `media.fetch` скачивает файл и кладёт в хранилище; для голосового клиента затем `media.transcribe` (OpenAI `gpt-transcribe`; расшифровка — у вложения). Ход AI ждёт расшифровку голосового своей серии не дольше `media.waitSeconds` (20 с); голосовое длиннее `media.maxVoiceSeconds` (5 минут) не расшифровывается.
+- Медиа: задача `media.fetch` скачивает файл и кладёт в хранилище; для голосового клиента затем `media.transcribe` (OpenAI `gpt-transcribe`; расшифровка — у вложения). Ход AI ждёт расшифровку голосового своей серии не дольше `media.waitSeconds` (20 с); голосовое длиннее `media.maxVoiceSeconds` (5 минут) не расшифровывается. Для фото клиента — `media.describe` (`gpt-6-luna`, без инструментов; описание — у вложения, номера документов не переписываются); ход ждёт и его; в серии описывается не больше `media.photosPerSeries` (5) фото.
 
 ## 9. Админка
 
@@ -358,7 +358,7 @@
 | Задача | Когда | Повторы |
 |---|---|---|
 | `webhook.process` | пришло событие от WAHA или Meta | да |
-| `media.fetch`, `media.transcribe`, `media.describe` | входящее с вложением (`media.transcribe` — голосовое клиента после скачивания; `media.describe` — фото, этап 5) | да (`media.transcribe` — 2 повтора) |
+| `media.fetch`, `media.transcribe`, `media.describe` | входящее с вложением (`media.transcribe` — голосовое клиента после скачивания; `media.describe` — фото, этап 5) | да (`media.transcribe`, `media.describe` — 2 повтора) |
 | `ai.reply` | входящее в диалоге с `mode = ai` | 1 повтор, затем передача менеджеру |
 | `message.send` | создано исходящее | до 5 |
 | `catalog.sync` | раз в сутки и по кнопке | да |
@@ -428,6 +428,7 @@
 | Хранилище файлов и копий | до ~5 долларов |
 | OpenAI `gpt-6-luna` ($0,10 вход / $0,01 кешированный вход / $0,50 выход за 1 млн токенов) | ~10–25 долларов (оценка карты этапа 4; замер — в живой проверке) |
 | Распознавание речи | ~$2–6 (`gpt-transcribe` $0,0045/мин, оценка карты этапа 5) |
+| Описание фото | ~$0,4–0,8 (`gpt-6-luna`, ~$0,0005 за фото, оценка карты этапа 5) |
 | WhatsApp (WAHA) | бесплатно; нагрузка на тот же сервер |
 | Прокси для WAHA | только при необходимости; не оценено |
 
