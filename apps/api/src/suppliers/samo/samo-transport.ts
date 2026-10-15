@@ -3,7 +3,12 @@ import { SETTINGS } from '@amin/contracts';
 import type * as z from 'zod';
 import type { SupplierCredentials } from '../../config/config.js';
 import { ConcurrencyLimit } from '../concurrency-limit.js';
-import { sanitizeDetail, SupplierError, type SupplierErrorCode } from '../supplier-error.js';
+import {
+  revealsSecret,
+  sanitizeDetail,
+  SupplierError,
+  type SupplierErrorCode,
+} from '../supplier-error.js';
 import { markHandled, type SupplierFailureListener } from '../supplier-error-log.js';
 import {
   httpStatusKind,
@@ -212,6 +217,15 @@ export class SamoTransport {
       markHandled(failure);
       throw failure;
     }
+  }
+
+  /**
+   * Whether `text` — a link or a text of an answer that is going to be kept or shown — holds our
+   * token in any form a supplier could echo it in, or an `oauth_token` parameter: such a text is
+   * never kept (stage 5, part 6: the photos of a hotel are links to the supplier).
+   */
+  revealsCredentials(text: string): boolean {
+    return revealsSecret(text, [this.#credentials.token.reveal()]);
   }
 
   /** Tells the listener of failures, if there is one; nothing it does reaches the caller. */

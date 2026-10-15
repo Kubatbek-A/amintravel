@@ -1,0 +1,48 @@
+{
+  "Hotels_DETAILS": {
+    "id": 16531,
+    "name": "Adora Golf Resort",
+    "url": "http://www.adora.com.tr",
+    "starKey": 5,
+    "star": "*****",
+    "groupStarKey": 484,
+    "groupStar": "5*",
+    "regionKey": "",
+    "region": "",
+    "townKey": 4302,
+    "town": "Белек",
+    "stateKey": 6,
+    "state": "Турция",
+    "address": "Belek Turizm Merkezi",
+    "phone": "",
+    "phprefix": "",
+    "fax": "",
+    "email": "",
+    "latitude": 36.574455,
+    "longitude": 30.582117,
+    "description": "<p>Отель расположен на <b>первой линии</b>&nbsp;песчаного пляжа.</p><ul><li>Открытый бассейн</li><li>Аквапарк</li></ul><script>track()</script>",
+    "location": "В 35 км от аэропорта Анталии.",
+    "transfer": "",
+    "note": "",
+    "attributes": [
+      { "groupKey": 1, "group": "Общее", "id": 10, "name": "Wi-Fi", "type": 5, "value": 1 },
+      {
+        "groupKey": 1,
+        "group": "Общее",
+        "id": 11,
+        "name": "до аэропорта (км)",
+        "type": 3,
+        "value": 35
+      }
+    ],
+    "rooms": [],
+    "photos": [
+      { "url": "https://samo.example/photos/16531/1.jpg", "note": "Главный корпус" },
+      { "url": "http://samo.example/photos/16531/2.jpg", "note": "" },
+      { "url": "https://samo.example/photos/16531/3.jpg", "note": null }
+    ],
+    "registry_code": "",
+    "registry_url": "",
+    "registry_date": null
+  }
+}

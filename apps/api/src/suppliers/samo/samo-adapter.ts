@@ -8,6 +8,7 @@ import {
   type SupplierCountry,
   type SupplierDeparture,
   type SupplierHotel,
+  type SupplierHotelDetails,
   type SupplierListing,
   type SupplierMeal,
   type SupplierOffer,
@@ -18,6 +19,7 @@ import {
   type TravelSupplier,
 } from '../travel-supplier.js';
 import { samoDecimal, samoList, samoOptional, samoOptionalBoolean } from './samo-codecs.js';
+import { readHotelDetails } from './samo-hotel-details.js';
 import {
   findRechecked,
   PriceSchema,
@@ -237,6 +239,7 @@ export class SamoAdapter implements TravelSupplier {
     'hotels',
     'search',
     'recheck',
+    'hotelDetails',
   ]);
   /** The currency id of each direction (`<TOWNFROMINC>:<STATEINC>`) and until when it is reused. */
   readonly #currencies = new Map<string, { id: string; until: number }>();
@@ -382,6 +385,28 @@ export class SamoAdapter implements TravelSupplier {
     const same =
       offer.currency === snapshot.currency && centsOf(offer.price) === centsOf(snapshot.price);
     return { status: same ? 'same' : 'changed', offer };
+  }
+
+  /**
+   * `Hotels_DETAILS` (stage 5, part 6): the description and the photos of the hotel `hotelId` (the
+   * `hotelKey` of a price, which SAMO takes as `HOTELINC`: reference, question 23 — the probe checks
+   * it), read by `readHotelDetails`; "nothing found" (`no_results`) is no details. A refusal of the
+   * method (`auth`, `bad_request`) fails like any call: the caller decides to leave it alone.
+   */
+  async getHotelDetails(
+    hotelId: string,
+    options: SupplierCallOptions = {},
+  ): Promise<SupplierHotelDetails | undefined> {
+    const action = 'Hotels_DETAILS';
+    const params = this.#params(action, { HOTELINC: hotelId });
+    let answer: unknown;
+    try {
+      answer = await this.transport.call(action, z.unknown(), params, options);
+    } catch (error) {
+      if (error instanceof SupplierError && error.code === 'no_results') return undefined;
+      throw error;
+    }
+    return readHotelDetails(answer, (text) => this.transport.revealsCredentials(text));
   }
 
   /**
