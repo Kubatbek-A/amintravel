@@ -345,6 +345,7 @@ describe('the conversations of the admin panel', () => {
           size: 2048,
           duration: null,
           status: 'pending',
+          extract: null,
         },
       ],
       replyTo: null,
@@ -355,6 +356,56 @@ describe('the conversations of the admin panel', () => {
     );
     expect(second.messages.map((entry) => entry.id)).toEqual(ids.slice(0, 4).reverse());
     expect(second.nextBefore).toBeNull();
+  });
+
+  it('shows what the AI read of a file — a transcript, a description, why there is none — to a manager', async () => {
+    const { id } = await conversation(90);
+    const voice = await message(id, 91, { type: 'audio', text: null });
+    const photo = await message(id, 92, { type: 'image', text: null });
+    const fetching = await message(id, 93, { type: 'image', text: null });
+    const [heard, seen, waiting] = await db
+      .insert(attachments)
+      .values([
+        {
+          messageId: voice,
+          position: 0,
+          mimeType: 'audio/ogg; codecs=opus',
+          status: 'stored',
+          storageKey: 'whatsapp/2099/01/voice',
+          extractStatus: 'done',
+          extractedText: 'Хочу в Турцию',
+          extractLanguage: 'ru',
+          extractedAt: new Date(),
+        },
+        {
+          messageId: photo,
+          position: 0,
+          mimeType: 'image/jpeg',
+          status: 'stored',
+          storageKey: 'whatsapp/2099/01/photo',
+          extractStatus: 'skipped',
+          extractError: 'series_limit',
+          extractedAt: new Date(),
+        },
+        { messageId: fetching, position: 0, mimeType: 'image/jpeg', status: 'pending' },
+      ])
+      .returning({ id: attachments.id });
+
+    const res = await call('GET', `/conversations/${id}/messages`);
+
+    expect(res.statusCode).toBe(200);
+    const page = MessagesResponseSchema.parse(res.json());
+    const fileOf = (messageId: string) =>
+      page.messages.find((entry) => entry.id === messageId)?.attachments[0];
+    expect(fileOf(voice)).toMatchObject({
+      id: heard!.id,
+      extract: { status: 'done', text: 'Хочу в Турцию', error: null },
+    });
+    expect(fileOf(photo)).toMatchObject({
+      id: seen!.id,
+      extract: { status: 'skipped', text: null, error: 'series_limit' },
+    });
+    expect(fileOf(fetching)).toMatchObject({ id: waiting!.id, extract: null });
   });
 
   it('queues a reply of the manager: the conversation becomes theirs, the AI replies not sent are cancelled', async () => {

@@ -81,6 +81,7 @@ describe('the ticks and the marks of a message in a conversation (stage 4, part 
             size: 2048,
             duration: null,
             status: 'stored',
+            extract: null,
           },
         ],
       }),

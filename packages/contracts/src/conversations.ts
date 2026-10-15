@@ -47,6 +47,12 @@ export const MESSAGE_STATUSES = [
 export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
 export const ATTACHMENT_STATUSES = ['pending', 'stored', 'failed'] as const;
 export type AttachmentStatus = (typeof ATTACHMENT_STATUSES)[number];
+/**
+ * What became of the text the AI reads instead of a file (stage 5, parts 4 and 5): being made,
+ * made, failed, not asked for.
+ */
+export const ATTACHMENT_EXTRACT_STATUSES = ['pending', 'done', 'failed', 'skipped'] as const;
+export type AttachmentExtractStatus = (typeof ATTACHMENT_EXTRACT_STATUSES)[number];
 
 /**
  * The lists of the section: `open` — every open conversation; `mine` — the open ones assigned to
@@ -139,6 +145,18 @@ export const MessagesQuerySchema = z.object({
 });
 export type MessagesQuery = z.infer<typeof MessagesQuerySchema>;
 
+/**
+ * What the AI read of a file of the customer (stage 5, parts 4 and 5): the transcript of a voice
+ * message or the description of a photo (`done` only), and why there is none — a code, never the
+ * customer's data (`too_long`, `series_limit`, `stt_rejected`, …).
+ */
+export const AttachmentExtractSchema = z.object({
+  status: z.enum(ATTACHMENT_EXTRACT_STATUSES),
+  text: z.string().nullable(),
+  error: z.string().nullable(),
+});
+export type AttachmentExtract = z.infer<typeof AttachmentExtractSchema>;
+
 /** A file of a message: what the panel shows of it; the file itself is `GET /api/attachments/:id`. */
 export const AttachmentViewSchema = z.object({
   id: z.uuid(),
@@ -149,6 +167,8 @@ export const AttachmentViewSchema = z.object({
   /** Seconds of a voice message or a video. */
   duration: z.int().min(0).nullable(),
   status: z.enum(ATTACHMENT_STATUSES),
+  /** What the AI read of it; null — nothing is read of this file (a file of ours, a document). */
+  extract: AttachmentExtractSchema.nullable(),
 });
 export type AttachmentView = z.infer<typeof AttachmentViewSchema>;
 
