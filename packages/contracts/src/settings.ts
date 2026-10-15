@@ -386,10 +386,22 @@ export const SETTINGS = {
   /** A longer voice message is not transcribed: the AI asks the customer to write. */
   'media.maxVoiceSeconds': integerSetting('media', { min: 10, max: 600, unit: 'seconds' }, 300),
   /**
-   * How long a due turn waits for a voice message of its series still fetched or transcribed;
-   * then it answers without it. 0 — it never waits.
+   * How long a due turn waits for a voice message or a photo of its series still fetched,
+   * transcribed or described (stage 5, parts 4 and 5); then it answers without it. 0 — it never
+   * waits.
    */
   'media.waitSeconds': integerSetting('media', { min: 0, max: 60, unit: 'seconds' }, 20),
+  /*
+   * The customers' photos (stage 5, part 5): the AI reads a short description of each, made by the
+   * model from the picture. It costs against the daily limit of the AI too.
+   */
+  /** Photos of the allow-list go to the model to be described; off — none is sent. */
+  'media.photoEnabled': switchSetting('media', true),
+  /**
+   * Photos of one series of the customer (since the latest reply to them) that get a description;
+   * the rest are marked, not sent: an album of twenty costs and waits as this many.
+   */
+  'media.photosPerSeries': integerSetting('media', { min: 1, max: 20, unit: 'count' }, 5),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS;
