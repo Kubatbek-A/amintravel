@@ -94,6 +94,7 @@ describe('worker role with the queue', () => {
         'webhook.process',
         'media.fetch',
         'media.transcribe',
+        'media.describe',
         'message.send',
         'whatsapp.contacts',
         'channel.watchdog',

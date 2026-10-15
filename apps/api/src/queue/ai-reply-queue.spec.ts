@@ -4,6 +4,7 @@ import {
   AI_REPLY_QUEUE,
   aiReplyQueue,
   APP_QUEUES,
+  mediaDescribeQueue,
   mediaTranscribeQueue,
   QUEUE_DEFAULTS,
   queueByName,
@@ -21,11 +22,15 @@ describe('the queue of the turns of the AI', () => {
     expect(APP_QUEUES).toContain(aiReplyQueue);
   });
 
-  it('runs a few turns of different conversations at once in one worker, every other queue but the transcriptions one job', () => {
+  it('runs a few turns of different conversations at once in one worker, every other queue but the transcriptions and the descriptions one job', () => {
     expect(AI_REPLY_CONCURRENCY).toBe(4);
     expect(aiReplyQueue.concurrency).toBe(AI_REPLY_CONCURRENCY);
     for (const queue of APP_QUEUES) {
-      if (queue !== aiReplyQueue && queue !== mediaTranscribeQueue) {
+      if (
+        queue !== aiReplyQueue &&
+        queue !== mediaTranscribeQueue &&
+        queue !== mediaDescribeQueue
+      ) {
         expect(queue.concurrency).toBeUndefined();
       }
     }
