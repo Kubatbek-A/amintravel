@@ -26,12 +26,20 @@ const tail = () => String(Math.floor(Math.random() * 1e8)).padStart(8, '0');
 const numberOf = () => `9968${tail()}`;
 const lidOf = () => `55${tail()}${tail()}`.slice(0, 15);
 
-/** An event as the webhook stored it: the envelope without `me` and `environment`. */
-function stored(envelope: Record<string, unknown> & { event: string }) {
+/**
+ * An event as the webhook stored it: the envelope without `me` and `environment`; `receivedAt` —
+ * when it was stored (unset: now).
+ */
+function stored(envelope: Record<string, unknown> & { event: string }, receivedAt?: Date) {
   const kept: Record<string, unknown> = { ...envelope };
   delete kept['me'];
   delete kept['environment'];
-  return { id: randomUUID(), event: envelope.event, payload: kept };
+  return {
+    id: randomUUID(),
+    event: envelope.event,
+    payload: kept,
+    ...(receivedAt === undefined ? {} : { receivedAt }),
+  };
 }
 
 describe('the events of WAHA', () => {
@@ -130,14 +138,16 @@ describe('the events of WAHA', () => {
       });
     });
 
-    it('means nothing for a LID nobody resolved, a group, the statuses or a channel', async () => {
+    it('drops, saying why, a message of a LID nobody resolved, a group, the statuses or a channel', async () => {
       for (const chat of [
         `${lidOf()}@lid`,
         '120363000000000000@g.us',
         'status@broadcast',
         '120363000000000001@newsletter',
       ]) {
-        expect(await reader.read(stored(messageAny({ chat, body: 'текст' })))).toEqual([]);
+        expect(await reader.read(stored(messageAny({ chat, body: 'текст' })))).toEqual([
+          { kind: 'dropped', reason: 'unknown-chat' },
+        ]);
       }
     });
 
@@ -218,7 +228,7 @@ describe('the events of WAHA', () => {
         ),
       );
 
-      expect(before).toEqual([]);
+      expect(before).toEqual([{ kind: 'dropped', reason: 'before-connection' }]);
       expect(after).toHaveLength(1);
       expect(sameSecond).toHaveLength(1);
     });
@@ -230,6 +240,32 @@ describe('the events of WAHA', () => {
       await expect(
         reader.read(stored(messageAny({ chat: `${number}@c.us`, body: 'Здравствуйте' }))),
       ).rejects.toBeInstanceOf(WhatsAppNotConnectedYetError);
+    });
+
+    it('keeps a message the queue read only after the number was linked again, when it came while the earlier link worked', async () => {
+      const { number } = await listed();
+      await db.delete(whatsappSession).where(eq(whatsappSession.name, 'default'));
+      // 2026-10-15: linked again at 19:40:31; written at 19:35:13, stored by the webhook a second later.
+      await contacts.markConnected(new Date('2026-10-15T19:40:31.059Z'));
+      const written = Date.parse('2026-10-15T19:35:13Z') / 1000;
+      const message = (timestamp: number) =>
+        messageAny({ chat: `${number}@c.us`, body: 'Да', timestamp });
+
+      const live = await reader.read(
+        stored(message(written), new Date('2026-10-15T19:35:14.022Z')),
+      );
+      // What WhatsApp brings to the new link: stored after the moment of the link.
+      const brought = await reader.read(stored(message(written), new Date('2026-10-15T19:40:40Z')));
+      // Stored before the moment was recorded, but written an hour before: history all the same.
+      const old = await reader.read(
+        stored(message(written - 3_600), new Date('2026-10-15T19:40:00Z')),
+      );
+
+      expect(live).toMatchObject([
+        { kind: 'inbound', message: { text: 'Да', occurredAt: new Date(written * 1000) } },
+      ]);
+      expect(brought).toEqual([{ kind: 'dropped', reason: 'before-connection' }]);
+      expect(old).toEqual([{ kind: 'dropped', reason: 'before-connection' }]);
     });
 
     it('marks the message of a contact the account talked to before as preexisting', async () => {

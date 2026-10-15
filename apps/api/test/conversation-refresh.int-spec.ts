@@ -118,8 +118,11 @@ describe('the refresh of a conversation', () => {
     await contacts.save({ number: created, lid, preexisting: false });
     return { number: created, lid };
   };
-  /** A `message.any` the webhook stored and processed. */
-  const processedEvent = async (message: Record<string, unknown> & { id: string }) => {
+  /** A `message.any` the webhook stored (at `receivedAt`; unset — now) and processed. */
+  const processedEvent = async (
+    message: Record<string, unknown> & { id: string },
+    receivedAt?: Date,
+  ) => {
     const [row] = await db
       .insert(channelEvents)
       .values({
@@ -128,6 +131,7 @@ describe('the refresh of a conversation', () => {
         event: 'message.any',
         payload: { timestamp: Date.now(), payload: message },
         processedAt: new Date(),
+        ...(receivedAt === undefined ? {} : { receivedAt }),
       })
       .returning({ id: channelEvents.id });
     events.push(row!.id);
@@ -350,5 +354,36 @@ describe('the refresh of a conversation', () => {
     expect(await refresher().refresh({ conversationId: randomUUID() })).toMatchObject({
       conversations: 0,
     });
+  });
+
+  it('brings back a message the queue read only after the number was linked again (2026-10-15), and logs what it drops', async () => {
+    const linked = new Date();
+    await contacts.markConnected(linked);
+    const { number: phone, lid } = await number();
+    const conversationId = await conversationWithFailedPhoto(phone, lid);
+    const written = Math.floor(linked.getTime() / 1000) - 5 * 60;
+    const lost = messageIdOf();
+    await processedEvent(
+      wamessage({ chat: `${phone}@c.us`, id: lost, body: 'Да', timestamp: written }),
+      new Date(written * 1000 + 1_000),
+    );
+    // History of the chat WhatsApp brings to the new link: never added.
+    const history = messageIdOf();
+    await processedEvent(
+      wamessage({ chat: `${phone}@c.us`, id: history, body: 'Старое', timestamp: written - 3_600 }),
+    );
+
+    const counts = await refresher().refresh({ conversationId });
+
+    expect(counts).toMatchObject({ events: 2, messages: 1, failed: 0 });
+    const stored = (await messagesOf(conversationId)).map((m) => m.externalId);
+    expect(stored).toContain(lost);
+    expect(stored).not.toContain(history);
+    const applied = lines
+      .filter((line) => line.message === 'channel event applied')
+      .map((line) => `${String(line.fields['update'])}: ${String(line.fields['outcome'])}`);
+    expect(applied.sort()).toEqual(['dropped: before-connection', 'inbound: created']);
+    expect(JSON.stringify(lines)).not.toContain(phone);
+    expect(JSON.stringify(lines)).not.toContain('Старое');
   });
 });

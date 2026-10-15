@@ -242,7 +242,7 @@ describe('the events of WAHA in the forms GOWS gives (seen on the live number, 2
   });
 
   // A number not on the list is the data layer's to refuse (ContactAllowList), as in part 3.
-  it('means nothing for a group, the statuses or a channel, either way', async () => {
+  it('drops, saying why, a message of a group, the statuses or a channel, either way', async () => {
     for (const chat of [
       '120363000000000000@g.us',
       'status@broadcast',
@@ -251,7 +251,7 @@ describe('the events of WAHA in the forms GOWS gives (seen on the live number, 2
       for (const fromMe of [false, true]) {
         expect(
           await reader.read(stored(gows(messageAny({ chat, fromMe, body: 'текст' })))),
-        ).toEqual([]);
+        ).toEqual([{ kind: 'dropped', reason: 'unknown-chat' }]);
       }
     }
   });
