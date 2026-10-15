@@ -240,7 +240,7 @@ describe('the transcription of voice messages (media.transcribe)', () => {
         fileName: 'voice.ogg',
         mimeType: 'audio/ogg',
         model: 'gpt-transcribe',
-        languages: ['ru', 'ky'],
+        languages: [],
         prompt: STT_PROMPT,
         bytes: sample.bytes.length,
       },
