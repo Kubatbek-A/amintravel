@@ -71,9 +71,9 @@ describe('a voice message made ready for the recognition of speech', () => {
     });
   });
 
-  it('starts with Ogg as it is and Russian with Kyrgyz: the probe may change either', () => {
+  it('sends Ogg as it is and no hint of the language: the probe found `ky` refused', () => {
     expect(STT_OGG_UPLOAD).toBe('ogg');
-    expect(STT_LANGUAGES).toEqual(['ru', 'ky']);
+    expect(STT_LANGUAGES).toEqual([]);
     expect(readOggOpus(VOICE)?.seconds).toBe(4);
   });
 });

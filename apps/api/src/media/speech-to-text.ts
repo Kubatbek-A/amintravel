@@ -10,11 +10,12 @@ import { oggOpusToWebm, readOggOpus } from './ogg-opus.js';
  */
 
 /**
- * The languages the speech may be in (`languages` of `gpt-transcribe`, ISO 639-1): Russian and
- * Kyrgyz, mixed too. The probe of part 4 tells whether OpenAI takes `ky`; if it does not, this is
- * `['ru']` — one line, nothing else changes.
+ * The languages the speech may be in (`languages` of `gpt-transcribe`, ISO 639-1); none — no hint,
+ * the model tells the language itself. The probe of 2026-10-15 on the server: any request with `ky`
+ * among the languages is refused (400), Ogg as it is and `ru` alone are taken, and so is no hint —
+ * which hears every note and, unlike `['ru']`, does not force Kyrgyz speech into Russian.
  */
-export const STT_LANGUAGES: readonly string[] = ['ru', 'ky'];
+export const STT_LANGUAGES: readonly string[] = [];
 /**
  * How a voice note of WhatsApp (Ogg Opus) goes to OpenAI: `ogg` — as it is; `webm` — the same packets
  * repacked into WebM (oggOpusToWebm), if the probe of part 4 shows that Ogg is refused.
