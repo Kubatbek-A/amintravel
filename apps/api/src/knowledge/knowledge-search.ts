@@ -13,6 +13,13 @@ import { searchWords } from './knowledge-text.js';
 
 /** Words shorter than this are not compared by trigrams: too many short words look alike. */
 export const SIMILAR_WORD_MIN = 4;
+/**
+ * The least share of the best rank an article found by the words keeps (stage 5, part 6b): with
+ * «нужна ли виза в турцию?» the article on the visa ranks 2.17 and the one on payment, found by
+ * «нужно оплатить», 0.20 (0.09 of it) — two articles that both answer rank within twice of each
+ * other («оплата визы»: 0.59 and 1.19). Not for the trigrams: their likeness is 0.6–1 anyway.
+ */
+export const KNOWLEDGE_RANK_SHARE = 1 / 3;
 /** The least room worth giving one more article: with less left, the answer ends. */
 const ARTICLE_MIN_CHARS = 200;
 /** What ends a text cut short. */
@@ -58,7 +65,8 @@ export const NO_KNOWLEDGE: Pick<KnowledgeSearch, 'find'> = {
  * syntax of a text-search query gets in): `by_text` — the active articles matching any of the words
  * by the Russian dictionary (stemmed) or as they are (`simple`: only the words the Russian
  * dictionary keeps — a stop word such as «как» or «для» would match nearly every article), the
- * customer's `language` first, then by `ts_rank_cd`, then the newest; `by_trigrams` — only when
+ * customer's `language` first, then by `ts_rank_cd`, then the newest, none ranked below
+ * KNOWLEDGE_RANK_SHARE of the best of them (`ranked`: the rank counted once); `by_trigrams` — only when
  * `by_text` is empty, the active articles whose title or tags are like a word of four letters or
  * longer (`pg_trgm`, the word similarity threshold). At most KNOWLEDGE_RESULTS_MAX of each; the
  * text cut to one character more than the AI gets (whether it was cut). Both by GIN indexes.
@@ -104,13 +112,19 @@ export function knowledgeQuery(words: readonly string[], language: KnowledgeLang
           ''::tsquery
         ) AS query
     ),
+    ranked AS (
+      SELECT a.id, a.title, a.content, a.language, a.updated_at,
+        ts_rank_cd(a.search, q.query, 1) AS rank
+      FROM knowledge_articles a CROSS JOIN q
+      WHERE a.active AND a.search @@ q.query
+    ),
     by_text AS (
       SELECT ${columns('text')},
         row_number() OVER (
-          ORDER BY ${preferred} DESC, ts_rank_cd(a.search, q.query, 1) DESC, a.updated_at DESC, a.id
+          ORDER BY ${preferred} DESC, a.rank DESC, a.updated_at DESC, a.id
         ) AS place
-      FROM knowledge_articles a CROSS JOIN q
-      WHERE a.active AND a.search @@ q.query
+      FROM ranked a
+      WHERE a.rank >= (SELECT max(rank) FROM ranked) * ${KNOWLEDGE_RANK_SHARE}::real
       ORDER BY place
       LIMIT ${KNOWLEDGE_RESULTS_MAX}
     ),
