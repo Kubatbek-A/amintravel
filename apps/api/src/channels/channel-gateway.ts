@@ -138,9 +138,16 @@ export class ChannelSendError extends Error {
  */
 export class ChannelCallError extends Error {
   override readonly name = 'ChannelCallError';
+  /**
+   * The HTTP status the channel answered with, when it did (WahaCallError): for the log of a step
+   * that failed (stage 5, part 6c); never in the message.
+   */
+  readonly status: number | undefined;
 
   constructor(operation: string, error: unknown) {
     super(`could not ${operation}: ${describeError(error)}`);
+    const status = (error as { status?: unknown } | null | undefined)?.status;
+    this.status = typeof status === 'number' ? status : undefined;
   }
 }
 

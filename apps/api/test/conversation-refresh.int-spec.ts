@@ -12,7 +12,7 @@ import { ChannelWatch } from '../src/channels/channel-watch.js';
 import { MediaFetcher } from '../src/channels/media-fetcher.js';
 import { ConversationRefresher } from '../src/channels/whatsapp/conversation-refresh.js';
 import { LostMessages } from '../src/channels/whatsapp/lost-messages.js';
-import type { WahaClient } from '../src/channels/whatsapp/waha-client.js';
+import { WahaCallError, type WahaClient } from '../src/channels/whatsapp/waha-client.js';
 import { WahaEventReader } from '../src/channels/whatsapp/waha-events.js';
 import { WahaGateway } from '../src/channels/whatsapp/waha-gateway.js';
 import { WhatsAppContacts } from '../src/channels/whatsapp/whatsapp-contacts.js';
@@ -385,5 +385,45 @@ describe('the refresh of a conversation', () => {
     expect(applied.sort()).toEqual(['dropped: before-connection', 'inbound: created']);
     expect(JSON.stringify(lines)).not.toContain(phone);
     expect(JSON.stringify(lines)).not.toContain('Старое');
+  });
+
+  it('fetches no file of a message the customer deleted, and logs how a step failed', async () => {
+    await contacts.markConnected(new Date(Date.now() - 24 * 60 * 60_000));
+    const { number: phone, lid } = await number();
+    const conversationId = await conversationWithFailedPhoto(phone, lid);
+    // WAHA answers for the file with HTTP 500 (as for the deleted photo of 2026-10-12).
+    const refusing = {
+      ...(fakeWaha() as unknown as Record<string, unknown>),
+      file: () => Promise.reject(new WahaCallError('download a file', 500)),
+    } as unknown as WahaClient;
+
+    expect(await refresher(refusing).refresh({ conversationId })).toMatchObject({
+      files: 0,
+      failed: 1,
+    });
+    expect(lines.filter((line) => line.message === 'refresh step failed')).toEqual([
+      {
+        message: 'refresh step failed',
+        fields: {
+          conversationId,
+          step: 'file',
+          error: 'could not fetch the file: WahaCallError',
+          status: 500,
+        },
+      },
+    ]);
+
+    // The customer deleted the message, its file never stored: nothing asks for it any more.
+    await db
+      .update(messages)
+      .set({ deletedAt: new Date() })
+      .where(eq(messages.conversationId, conversationId));
+    lines.length = 0;
+
+    expect(await refresher(refusing).refresh({ conversationId })).toMatchObject({
+      files: 0,
+      failed: 0,
+    });
+    expect(lines.some((line) => line.message === 'refresh step failed')).toBe(false);
   });
 });

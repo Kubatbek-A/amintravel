@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { ContactAllowList } from '../../conversations/contact-allow-list.js';
-import { withoutCustomerData } from '../../conversations/data-error.js';
+import { describeError, withoutCustomerData } from '../../conversations/data-error.js';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
 import { attachments, conversations, customerIdentities, messages } from '../../db/schema.js';
@@ -10,6 +10,7 @@ import type { ConversationRefreshJob } from '../../queue/queues.js';
 import { TerminalJobError } from '../../queue/terminal-job-error.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import { ChannelEventProcessor } from '../channel-event-processor.js';
+import { ChannelCallError } from '../channel-gateway.js';
 import { MediaFetcher } from '../media-fetcher.js';
 import { chatsOf, LostMessages } from './lost-messages.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
@@ -52,15 +53,33 @@ export interface RefreshCounts {
  *    already);
  * 3. its failed files, REFRESH_FILES_MAX at most, are fetched again from the event that brought them
  *    (MediaFetcher, as the file's last attempt) — not those the channel no longer has or that are
- *    too large (their error begins with `gone:`), and those waiting for over REFRESH_PENDING_STALE_MS
+ *    too large (their error begins with `gone:`), nor those of a message the customer deleted
+ *    (stage 5, part 6c: WhatsApp gives them no more), and those waiting for over REFRESH_PENDING_STALE_MS
  *    with them (a worker that fell between the two steps left them waiting);
  * 4. the customer's WhatsApp profile — asked about now for one conversation (WhatsAppProfiles,
  *    `force`); for all of them only where it is due (once a day), as whatsapp.contacts does.
  *
- * A failing step is counted and the next goes on: the job fails only when the database does. A refresh
- * of all stops between conversations when its job is aborted (`signal`). The
+ * A failing step is counted and logged — `refresh step failed`: its kind, the error's name and code,
+ * the channel's HTTP status (stage 5, part 6c) — and the next goes on: the job fails only when the
+ * database does. A refresh of all stops between conversations when its job is aborted (`signal`). The
  * result and the log are counts only — never a number, a LID, a text or anything of WAHA.
  */
+/** The steps of a refresh that may fail on their own (RefreshCounts.failed). */
+type RefreshStep = 'reconcile' | 'event' | 'file';
+
+/**
+ * How a step failed, for the log (stage 5, part 6c): for a call of the channel, what could not be
+ * done and the error's name (ChannelCallError); else the error's name and code; and the HTTP status
+ * the channel answered with, when it did. Never an address, a number or a text.
+ */
+function failureOf(error: unknown): { error: string; status?: number } {
+  const status = (error as { status?: unknown } | null | undefined)?.status;
+  return {
+    error: error instanceof ChannelCallError ? error.message : describeError(error),
+    ...(typeof status === 'number' ? { status } : {}),
+  };
+}
+
 @Injectable()
 export class ConversationRefresher {
   constructor(
@@ -161,8 +180,9 @@ export class ConversationRefresher {
     for (const number of numbers) {
       try {
         added.push(...(await this.reconciler.reconcileNumber(number, now)));
-      } catch {
+      } catch (error) {
         counts.failed += 1;
+        this.#stepFailed(conversationId, 'reconcile', error);
       }
     }
     // 2. The events that brought no message, read again.
@@ -173,7 +193,10 @@ export class ConversationRefresher {
         if (await this.events.replay(eventId)) counts.messages += 1;
       } catch (error) {
         // An event of a form the gateway does not read is in «Ошибки» already; no press mends it.
-        if (!(error instanceof TerminalJobError)) counts.failed += 1;
+        if (!(error instanceof TerminalJobError)) {
+          counts.failed += 1;
+          this.#stepFailed(conversationId, 'event', error);
+        }
       }
     }
     // 3. The failed files, fetched again.
@@ -181,6 +204,11 @@ export class ConversationRefresher {
     // 4. The profile (a courtesy: it never throws) — now for one conversation; for all of them only
     // where it is due, so «Обновить все» never asks WhatsApp about 50 profiles at once.
     await this.profiles.refresh(numbers, now, one);
+  }
+
+  /** A step that failed: a line of the log — the conversation, the kind of step, how it failed. */
+  #stepFailed(conversationId: string, step: RefreshStep, error: unknown): void {
+    this.logger.warn({ conversationId, step, ...failureOf(error) }, 'refresh step failed');
   }
 
   /** Fetches the failed files of the conversation again; how many are stored now. */
@@ -198,6 +226,7 @@ export class ConversationRefresher {
         .where(
           and(
             eq(messages.conversationId, conversationId),
+            isNull(messages.deletedAt),
             or(
               and(
                 eq(attachments.status, 'failed'),
@@ -230,8 +259,9 @@ export class ConversationRefresher {
       if (waiting === undefined) continue;
       try {
         await this.media.fetch({ attachmentId: file.id, eventId }, true);
-      } catch {
+      } catch (error) {
         counts.failed += 1;
+        this.#stepFailed(conversationId, 'file', error);
       }
       const [after] = await this.db
         .select({ stored: sql<boolean>`${attachments.status} = 'stored'` })
