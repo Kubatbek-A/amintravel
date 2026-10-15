@@ -39,12 +39,21 @@ const RawSchema = z.object({
 });
 
 /**
+ * What the card of a tour reads of `offers.raw`: each field as RawSchema reads it, absent when it is
+ * not said; the whole of it absent when `raw` is not an object. The AI's `get_offer_details` reads
+ * some of the same fields (stage 5, part 6).
+ */
+export function readOfferRaw(raw: unknown): Partial<z.output<typeof RawSchema>> {
+  const parsed = RawSchema.safeParse(raw);
+  return parsed.success ? parsed.data : {};
+}
+
+/**
  * The card of a tour (stage 4, part 7): the short fields of the offer, its supplier, when it was
  * found, and what else the supplier said of it — null for what it did not say.
  */
 export function toOfferDetails(offer: OfferCardRow): OfferDetails {
-  const parsed = RawSchema.safeParse(offer.raw);
-  const raw: Partial<z.output<typeof RawSchema>> = parsed.success ? parsed.data : {};
+  const raw = readOfferRaw(offer.raw);
   return {
     ...toOfferSummary(offer),
     supplierName: offer.supplierName,
