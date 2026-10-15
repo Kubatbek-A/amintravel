@@ -140,6 +140,18 @@ describe('HotelDetails (stage 5, part 6)', () => {
     expect(script.asked).toEqual([]);
   });
 
+  it('is off for a supplier that is switched off, its descriptions on or not', async () => {
+    await db.update(suppliers).set({ enabled: false }).where(eq(suppliers.id, kompas));
+    try {
+      script.answer(DETAILS);
+
+      expect(await service.forOffer(hotel(), 1_000)).toEqual({ status: 'off' });
+      expect(script.asked).toEqual([]);
+    } finally {
+      await db.update(suppliers).set({ enabled: true }).where(eq(suppliers.id, kompas));
+    }
+  });
+
   it('is off when the supplier is not configured', async () => {
     configured = false;
 

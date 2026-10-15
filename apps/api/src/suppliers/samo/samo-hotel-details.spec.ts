@@ -98,6 +98,11 @@ describe('readHotelDetails', () => {
       photos: [{ url: 'https://img.example/c.jpg' }],
       skippedPhotos: 1,
     });
+    expect(
+      readHotelDetails({ description: `${'а'.repeat(HOTEL_TEXT_MAX - 5)}SECRET` }, (text) =>
+        text.includes('SECRET'),
+      )?.description,
+    ).toBeUndefined();
   });
 
   it('answers undefined for an empty list, and fails with unknown on what is not a hotel', () => {

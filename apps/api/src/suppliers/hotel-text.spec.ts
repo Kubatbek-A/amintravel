@@ -52,9 +52,11 @@ describe('hotelText', () => {
     }
   });
 
-  it('reads a large answer of tags in one pass', () => {
+  it('reads a large answer of tags or of spaces in one pass', () => {
     const started = performance.now();
 
+    expect(hotelText(`${' '.repeat(99_990)}x`, 100)).toBe('x');
+    expect(hotelText(`${' ​'.repeat(49_990)}x`, 100)).toBe('x');
     expect(hotelText('<a '.repeat(40_000), 100)).toBeUndefined();
     expect(hotelText('<script>'.repeat(12_000), 100)).toBeUndefined();
     expect(hotelText('<p>x</p>'.repeat(12_000), 100)).toMatch(/^x\n\nx\n\n/);

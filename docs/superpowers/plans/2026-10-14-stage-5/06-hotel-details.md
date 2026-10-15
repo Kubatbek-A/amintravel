@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ] `) syntax for tracking.
 
-**Основа — ветка `stage-5-part-5` 033dbb8** (часть 5 — фото, миграция `0032` — на проверке и не слита; она стоит на текущем `main` 37d1202 со слитой частью 4; 33 миграции, `Tests  3012 passed (3012)`, `Test Files  297 passed (297)` — прогон основы). Рабочая ветка `stage-5-part-6` (worktree `$S/s5p6-run`) создана от 033dbb8. Миграция части — **`0033_hotel_details`**. После слияния части 5 координатор переносит ветку: `git rebase --onto main 033dbb8 stage-5-part-6`. Если проверка части 5 изменит файлы, которые эта часть правит скриптом (список ниже, сверка — задача 1, шаг 1), — правку переносят на их новый текст вручную; если изменит `schema.ts` или снимок `0032` — после переноса заново выполнить шаг 4 задачи 3 (`db:generate` поверх нового снимка) и сверить SQL с текстом задачи.
+**Основа — `main` 90e8e1a** (слиты часть 5 — фото, миграция `0032` — и правка пробы части 4; 33 миграции, `Tests  3013 passed (3013)`, `Test Files  297 passed (297)`). План написан и применён от ветки `stage-5-part-5` 033dbb8, затем ветка перенесена на `main` (`git rebase --onto main 033dbb8 stage-5-part-6`): код — без конфликтов, в карте — место строки «Итогов» (задача 8). Рабочая ветка `stage-5-part-6` (worktree `$S/s5p6-run`). Миграция части — **`0033_hotel_details`**.
 
 **Общие с частью 5 файлы** (правки здесь — минимальные, скриптом с точными строками, а не заменой целиком): `apps/api/src/db/schema.ts` (столбец `suppliers.hotel_details`, таблица `supplier_hotel_details` — после `supplier_hotels`, далеко от строк части 5), `apps/api/drizzle/meta/_journal.json` и снимок `0033` (пишет drizzle-kit поверх `0032`), `apps/admin/src/i18n/ru.ts` (разделы `search.card` и `suppliers`; часть 5 меняет `conversations` и «Расход»), тесты со списками `migrate.int-spec.ts` (число миграций 33 → 34), `database.int-spec.ts`, `schema.int-spec.ts`, документы `README.md`, спецификация и карта этапа 5 (раздел «Переносы из части 6 (план)» — после раздела части 5, строка «Итогов» — после строки части 5). Файлов кода части 5 (`ai-context.ts`, `ai-turns.ts`, `media/*`, `conversations-reader.ts`, `message-item.tsx`) часть не трогает; `AI_RULES` не меняется (правило о текстах отеля — в описании инструмента).
 
@@ -14,7 +14,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-05-travel-platform-design.md` — разделы 4 («Каталог»), 5 («Контракт адаптера», «Адаптер SAMO», «Синхронизация каталога»: «описания и фото отелей подгружаются по требованию и обновляются не чаще раза в неделю»), 7 (`get_offer_details`; «Правила»: данные, не инструкции), 9 («Поставщики»). Карта этапа: `docs/superpowers/plans/2026-10-14-stage-5/README.md` — разделы 1, 3 (строка «Описание отеля (часть 6)»), 4 (часть 6), 5 («Этап 4, часть 7 (замечание владельца 5)»), 7 (вопрос 8), 9 («Kompas не отдаёт `Hotels_DETAILS`»). Переносы части 7 этапа 4 (`../2026-10-13-stage-4/README.md`, «Переносы из части 7 (план)»: описание и фото отеля; новые поля карточки для AI — вопрос 4). Справочник SAMO: `docs/discovery/06-samo-api-reference.md`, раздел 4 (`Hotels_DETAILS`), вопросы 23–26 (проба этапа 2: `Hotels_STATES` токену Kompas разрешён, описаний — 5 стран, ни одной из Бишкека; `Hotels_DETAILS` не вызывался). Образцы — `05-photos.md`, `04-voice.md`, план части 7 этапа 4 (`07-owner-fixes.md`, окно тура). Порядок работы — `docs/superpowers/PROCESS.md`.
 
-**Откуда взят код плана.** Текст плана написан сразу с полным кодом по основе 033dbb8: файл, который план создаёт, — блок плана; правки существующих файлов — скриптом с точными строками; код отдельно не собирался и не запускался до плана. Затем план применён **один раз** к рабочей ветке `stage-5-part-6` задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, команды — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и вывод drizzle-kit ниже — из этого прогона. Перед прогоном каждой задачи блоки выровнены Prettier (только переносы строк). Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново (`apply-step.mjs` того же шага или скрипт шага на файле основы): (1) задача 3: случай «a status it does not know» со статусом `maybe` и текстом нарушал сразу две проверки, и PostgreSQL назвал `supplier_hotel_details_none_check` (первую по имени) — у случая текст `null`; (2) задача 3: полный прогон уронил `photo-tables.int-spec.ts` части 5 (`expected 2 to be 1`: её миграция больше не последняя, повторный запуск открывает и `0033`) — правка вошла в скрипт шага 1, а новый тест таблицы сразу проверяет «открыто не меньше одной, применено столько же»; (3) задача 7: скрипт шага 3 не добавлял `getOfferHotel` в импорт `use-search.ts` (тесты окна показали «Описание отеля не загрузилось.», `tsc` — `Cannot find name 'getOfferHotel'`) — правка импорта вошла в скрипт. Первый полный прогон задачи 3 упал целиком (`ECONNREFUSED 127.0.0.1:55432`: база разработки остановилась при перезапуске сессии) — повторён. Ложные падения полного `pnpm check` на медленной машине (отдельно проходят, затем `pnpm build` — код 0): `samo-prices.spec.ts › a large answer` в задачах 1, 2, 6 и 7; `manager-actions`, `ai-knowledge-edit`, `search-budget`, `search-page`, `settings-ai`, `settings-page` в задаче 2 (параллельно шла проверка части 5); `cleanup.int-spec.ts` в задаче 6; `ai-turns.int-spec.ts` в задаче 7. Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи. Ложные падения медленной машины (`samo-prices.spec.ts › a large answer` и другие из списка координатора) перезапускаются отдельно; в таблице ниже — числа полного прогона без ложных падений.
+**Откуда взят код плана.** Текст плана написан сразу с полным кодом по основе 033dbb8 (затем ветка перенесена на `main` 90e8e1a): файл, который план создаёт, — блок плана; правки существующих файлов — скриптом с точными строками; код отдельно не собирался и не запускался до плана. Затем план применён **один раз** к рабочей ветке `stage-5-part-6` задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, команды — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и вывод drizzle-kit ниже — из этого прогона. Перед прогоном каждой задачи блоки выровнены Prettier (только переносы строк). Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново (`apply-step.mjs` того же шага или скрипт шага на файле основы): (1) задача 3: случай «a status it does not know» со статусом `maybe` и текстом нарушал сразу две проверки, и PostgreSQL назвал `supplier_hotel_details_none_check` (первую по имени) — у случая текст `null`; (2) задача 3: полный прогон уронил `photo-tables.int-spec.ts` части 5 (`expected 2 to be 1`: её миграция больше не последняя, повторный запуск открывает и `0033`) — правка вошла в скрипт шага 1, а новый тест таблицы сразу проверяет «открыто не меньше одной, применено столько же»; (3) задача 7: скрипт шага 3 не добавлял `getOfferHotel` в импорт `use-search.ts` (тесты окна показали «Описание отеля не загрузилось.», `tsc` — `Cannot find name 'getOfferHotel'`) — правка импорта вошла в скрипт. Первый полный прогон задачи 3 упал целиком (`ECONNREFUSED 127.0.0.1:55432`: база разработки остановилась при перезапуске сессии) — повторён. Ложные падения полного `pnpm check` на медленной машине (отдельно проходят, затем `pnpm build` — код 0): `samo-prices.spec.ts › a large answer` в задачах 1, 2, 6 и 7; `manager-actions`, `ai-knowledge-edit`, `search-budget`, `search-page`, `settings-ai`, `settings-page` в задаче 2 (параллельно шла проверка части 5); `cleanup.int-spec.ts` в задаче 6; `ai-turns.int-spec.ts` в задаче 7. Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи. Ложные падения медленной машины (`samo-prices.spec.ts › a large answer` и другие из списка координатора) перезапускаются отдельно; в таблице ниже — числа полного прогона без ложных падений.
 
 **Решения части** (направление — карта этапа 5 и задание координатора; подробности выбраны здесь):
 
@@ -35,18 +35,18 @@
 
 **Вопросы владельцу** (координатор передаёт после слияния; записаны в «Переносы из части 6 (план)» карты): (1) AI получает в `get_offer_details` новые поля карточки (дата возвращения, ночи в отеле, перелёт, особенности отеля) и описание отеля, но **не** условия отмены, примечания поставщика, СПО и раннее бронирование — об отмене и оплате AI говорит «уточнит менеджер»; так ли? (2) фото отеля — только менеджеру в админке, клиенту AI их не шлёт — так ли? (3) если проба покажет описания только у части отелей — включать ли их всё равно?
 
-**Сколько тестов проходит после каждой задачи.** До части — `Tests  3012 passed (3012)` и `Test Files  297 passed (297)` (ветка `stage-5-part-5` 033dbb8). Числа — из прогона плана:
+**Сколько тестов проходит после каждой задачи.** До части — `Tests  3013 passed (3013)` и `Test Files  297 passed (297)` (`main` 90e8e1a). Числа — прогона плана на основе 033dbb8, пересчитанные: +1 (тест основы `main`), с задач 4–8 ещё +1 (тест отключённого поставщика) — **посчитаны**, не прогонялись по задачам; итог после задачи 8 — настоящий прогон ветки:
 
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
-| 1 | 3031 и 300 |
-| 2 | 3036 и 300 |
-| 3 | 3047 и 301 |
-| 4 | 3057 и 302 |
-| 5 | 3061 и 302 |
-| 6 | 3066 и 303 |
-| 7 | 3074 и 304 |
-| 8 | 3074 и 304 |
+| 1 | 3032 и 300 |
+| 2 | 3037 и 300 |
+| 3 | 3048 и 301 |
+| 4 | 3059 и 302 |
+| 5 | 3063 и 302 |
+| 6 | 3068 и 303 |
+| 7 | 3076 и 304 |
+| 8 | 3076 и 304 |
 
 **Часть готова, когда** задачи 1–8 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний, `pnpm build && bash scripts/e2e-smoke.sh` — без ошибок (админка: «Поставщики», окно тура), `check-files.mjs` — 0 расхождений. **Выкладка:** новых переменных и сервисов нет; миграция `0033` — при выкладке как обычно (после `0032` части 5); описания выключены у всех поставщиков, пока администратор не включит. **После выкладки** — проба (задача 2) координатором для Kompas и Crystal Bay; результат — в «Итоги частей», включение — по нему. **Откат образа:** старый образ не знает `suppliers.hotel_details` и `supplier_hotel_details` (столбец и таблица ему не мешают: он их не читает), `get_offer_details` возвращается к прежним полям и описанию; откат безопасен без очистки.
 
@@ -77,7 +77,7 @@
 
 - ответ — объект отеля или список из одного объекта; пустой список и «ничего не найдено» (`no_results`) — описания нет (`undefined`); не объект — `unknown`;
 - список фото — массив или XML-обёртка как объект (`{photo: [...]}`, `{photo: {...}}`); фото — объект с `url` или сама строка ссылки;
-- **тексты** (`hotel-text.ts`) — без разметки: поставщик показывает их на своём сайте, значит, может прислать HTML. Один проход по символам (не регулярные выражения с откатами: ответ до мебибайт не должен занимать процессор): теги убираются, абзацы, `<br>`, заголовки и блоки — новая строка, пункт списка — строка с «• », `script`/`style`/`template`/`noscript`/`iframe`/`object`/`svg` и комментарии — вместе с содержимым (незакрытый — до конца текста), ссылки на символы (`&nbsp;`, `&laquo;`, `&#171;`, `&#xAB;`) — символы; затем `cleanContent` базы знаний (управляющие и невидимые символы, `\r\n`, пустые строки), пробелы строк схлопнуты. Обычный текст (без тегов) сохраняет свои строки, а `<` перед пробелом или цифрой («до моря < 200 м») — не тег. Предел — 3 000 символов (кодовые точки, `…` внутри предела, обрезка по пробелу у конца); читается не больше 100 000 символов исходного текста. `note` отеля (внутренние примечания) и атрибуты (`attributes`, `rooms`) не читаются: атрибуты отеля уже приходят с ценой (часть 7 этапа 4);
+- **тексты** (`hotel-text.ts`) — без разметки: поставщик показывает их на своём сайте, значит, может прислать HTML. Один проход по символам (не регулярные выражения с откатами: ответ до мебибайт не должен занимать процессор): теги убираются, абзацы, `<br>`, заголовки и блоки — новая строка, пункт списка — строка с «• », `script`/`style`/`template`/`noscript`/`iframe`/`object`/`svg` и комментарии — вместе с содержимым (незакрытый — до конца текста), ссылки на символы (`&nbsp;`, `&laquo;`, `&#171;`, `&#xAB;`) — символы; затем `cleanContent` базы знаний (управляющие и невидимые символы, `\r\n`, пустые строки; в `cleanContent` пробелы в конце строк убираются построчно (`trimEnd`), без регулярного выражения с откатом: 100 000 пробелов занимали 25 с), пробелы строк схлопнуты. Обычный текст (без тегов) сохраняет свои строки, а `<` перед пробелом или цифрой («до моря < 200 м») — не тег. Предел — 3 000 символов (кодовые точки, `…` внутри предела, обрезка по пробелу у конца); читается не больше 100 000 символов исходного текста. `note` отеля (внутренние примечания) и атрибуты (`attributes`, `rooms`) не читаются: атрибуты отеля уже приходят с ценой (часть 7 этапа 4);
 - **фото** — только ссылки `https://`, разбираемые как URL, без имени и пароля в адресе, до 500 символов, каждая — один раз, не больше 30; подпись — одна строка до 200 символов;
 - **ни ссылка, ни текст с нашими учётными данными не сохраняются**: транспорт отвечает, нет ли в тексте токена — в любом виде, в котором поставщик мог бы его повторить (как `sanitizeDetail`: как есть, в процентной кодировке, с `\/`, `\uXXXX`, без учёта регистра), — или параметра `oauth_token` (`revealsCredentials`); такое фото пропускается (`skippedPhotos`), такой текст — тоже. Адрес API сам по себе не секрет для ссылки на фото: страницы и фото поставщика менеджер уже видит (`hotelUrl` карточки тура, часть 7 этапа 4); секрет — токен.
 
@@ -87,7 +87,7 @@
 
 **Files:**
 - Create: `apps/api/src/suppliers/hotel-text.ts`, `apps/api/src/suppliers/samo/samo-hotel-details.ts`, `apps/api/test/fixtures/samo/Hotels_DETAILS.json` (производный образец по документации)
-- Modify: `apps/api/src/suppliers/travel-supplier.ts`, `apps/api/src/suppliers/samo/samo-adapter.ts`, `apps/api/src/suppliers/samo/samo-transport.ts`, `apps/api/src/suppliers/supplier-error.ts` (правка скриптом)
+- Modify: `apps/api/src/suppliers/travel-supplier.ts`, `apps/api/src/suppliers/samo/samo-adapter.ts`, `apps/api/src/suppliers/samo/samo-transport.ts`, `apps/api/src/suppliers/supplier-error.ts`, `apps/api/src/knowledge/knowledge-text.ts` (правка скриптом: строка без откатов)
 - Test: `apps/api/src/suppliers/hotel-text.spec.ts`, `apps/api/src/suppliers/samo/samo-hotel-details.spec.ts`, `apps/api/test/samo-adapter-hotel-details.int-spec.ts` (новые); `apps/api/test/samo-adapter.int-spec.ts`, `apps/api/test/samo-adapter-search.int-spec.ts` (правка скриптом: список возможностей)
 
 **Interfaces:**
@@ -95,7 +95,7 @@
 
 - [ ] **Step 1: Убедиться, что основа — та, на которой написан план**
 
-Файлы, которые план меняет правкой скриптом, должны быть такими, как в ветке `stage-5-part-5` 033dbb8: иначе правка потеряет чужие изменения (после переноса на `main` со слитой частью 5 — такими, как в `main`; отличия — от исправлений проверки части 5, их переносят вручную).
+Файлы, которые план меняет правкой скриптом, должны быть такими, как в `main` 90e8e1a: иначе правка потеряет чужие изменения.
 
 Run:
 
@@ -105,6 +105,7 @@ while read -r hash file; do [ "$(git hash-object "$file")" = "$hash" ] || echo "
 ffccbe42d4f50ad066d65217c3da0b994bc8fa22 apps/api/src/suppliers/samo/samo-adapter.ts
 6b2acad2036e3145390a1163702109e808e03a83 apps/api/src/suppliers/samo/samo-transport.ts
 697121a3515c98be7cccbfc778c696b1426306d3 apps/api/src/suppliers/supplier-error.ts
+f455934225fcb42e66fad48520c458d932de2569 apps/api/src/knowledge/knowledge-text.ts
 75ea00fd1e8a9b711459a7bc3898753051b8a55b apps/api/test/samo-adapter.int-spec.ts
 044f5e8fa2bff0ade4fcb370d4a1220bb02033b1 apps/api/test/samo-adapter-search.int-spec.ts
 6cc504ef69ef394310ee28d3ea380f96744140d3 apps/api/src/suppliers/supplier-probe.ts
@@ -135,9 +136,9 @@ d87f677ff3c20d3587287ccd52bd4344692bbbf4 apps/admin/src/api/search.ts
 fa1ee1a049e83b7f89f313e3c9b46e8a51e7d98e apps/admin/src/search/use-search.ts
 6fc3e4aa909bf82193b5b2768ac23266080407ab apps/admin/src/search/offer-details.tsx
 d3d5166312a44637729cb9842c7d1d5a4cf4a2a6 apps/admin/src/pages/offer-card.spec.tsx
-c707b28d3f8371746b52d4944507891948268f35 README.md
+61fb1c9059570d650da34a6779fb618daddeff8c README.md
 894eefea41af1d195ab0743f32d7b65b7f07a59b docs/superpowers/specs/2026-10-05-travel-platform-design.md
-4294c992bf9c5744b75f1d3a800ed48bb36b98c8 docs/superpowers/plans/2026-10-14-stage-5/README.md
+6f463647e88512cdadf6b2da861f7eae5eca6bec docs/superpowers/plans/2026-10-14-stage-5/README.md
 EOF2
 ```
 
@@ -202,9 +203,11 @@ describe('hotelText', () => {
     }
   });
 
-  it('reads a large answer of tags in one pass', () => {
+  it('reads a large answer of tags or of spaces in one pass', () => {
     const started = performance.now();
 
+    expect(hotelText(`${' '.repeat(99_990)}x`, 100)).toBe('x');
+    expect(hotelText(`${' ​'.repeat(49_990)}x`, 100)).toBe('x');
     expect(hotelText('<a '.repeat(40_000), 100)).toBeUndefined();
     expect(hotelText('<script>'.repeat(12_000), 100)).toBeUndefined();
     expect(hotelText('<p>x</p>'.repeat(12_000), 100)).toMatch(/^x\n\nx\n\n/);
@@ -331,6 +334,11 @@ describe('readHotelDetails', () => {
       photos: [{ url: 'https://img.example/c.jpg' }],
       skippedPhotos: 1,
     });
+    expect(
+      readHotelDetails({ description: `${'а'.repeat(HOTEL_TEXT_MAX - 5)}SECRET` }, (text) =>
+        text.includes('SECRET'),
+      )?.description,
+    ).toBeUndefined();
   });
 
   it('answers undefined for an empty list, and fails with unknown on what is not a hotel', () => {
@@ -798,7 +806,7 @@ export function hotelLine(value: unknown, max: number): string | undefined {
 Создайте `apps/api/src/suppliers/samo/samo-hotel-details.ts`:
 
 ```ts
-import { hotelLine, hotelText } from '../hotel-text.js';
+import { cutText, HOTEL_TEXT_SOURCE_MAX, hotelLine, hotelText } from '../hotel-text.js';
 import { SupplierError } from '../supplier-error.js';
 import type { SupplierHotelDetails, SupplierHotelPhoto } from '../travel-supplier.js';
 
@@ -893,6 +901,11 @@ export function readHotelDetails(
   }
   const photos: SupplierHotelPhoto[] = [];
   const seen = new Set<string>();
+  /** A text of the answer, checked whole for the credentials and only then cut to `max`. */
+  const kept = (value: unknown, max: number, line: boolean): string | undefined => {
+    const whole = (line ? hotelLine : hotelText)(value, HOTEL_TEXT_SOURCE_MAX);
+    return whole === undefined || revealsCredentials(whole) ? undefined : cutText(whole, max);
+  };
   let skippedPhotos = 0;
   for (const item of itemsOf(hotel['photos'], 'photo')) {
     if (photos.length === HOTEL_PHOTOS_MAX) break;
@@ -903,17 +916,17 @@ export function readHotelDetails(
     }
     if (seen.has(url)) continue;
     seen.add(url);
-    const note = isRecord(item) ? hotelLine(item['note'], HOTEL_PHOTO_NOTE_MAX) : undefined;
-    photos.push(note === undefined || revealsCredentials(note) ? { url } : { url, note });
+    const note = isRecord(item) ? kept(item['note'], HOTEL_PHOTO_NOTE_MAX, true) : undefined;
+    photos.push(note === undefined ? { url } : { url, note });
   }
   const details: SupplierHotelDetails = { photos, skippedPhotos };
   const id = samoId(hotel['id']);
   if (id !== undefined) details.externalId = id;
-  const name = hotelLine(hotel['name'], HOTEL_NAME_MAX);
-  if (name !== undefined && !revealsCredentials(name)) details.name = name;
+  const name = kept(hotel['name'], HOTEL_NAME_MAX, true);
+  if (name !== undefined) details.name = name;
   for (const field of TEXT_FIELDS) {
-    const text = hotelText(hotel[field], HOTEL_TEXT_MAX);
-    if (text !== undefined && !revealsCredentials(text)) details[field] = text;
+    const text = kept(hotel[field], HOTEL_TEXT_MAX, false);
+    if (text !== undefined) details[field] = text;
   }
   return details;
 }
@@ -929,7 +942,17 @@ SUPPLIER = Path('apps/api/src/suppliers/travel-supplier.ts')
 ADAPTER = Path('apps/api/src/suppliers/samo/samo-adapter.ts')
 TRANSPORT = Path('apps/api/src/suppliers/samo/samo-transport.ts')
 ERRORS = Path('apps/api/src/suppliers/supplier-error.ts')
+KNOWLEDGE = Path('apps/api/src/knowledge/knowledge-text.ts')
 edits = [
+    (
+        KNOWLEDGE,
+        r"""    .replace(/[^\S\n]+$/gm, '')
+""",
+        r"""    .split('\n')
+    .map((line) => line.trimEnd())
+    .join('\n')
+""",
+    ),
     (
         SUPPLIER,
         """  'recheck',
@@ -1131,7 +1154,7 @@ Expected: PASS — `Test Files  5 passed (5)`, `Tests  66 passed (66)`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3031 passed (3031)`, `Test Files  300 passed (300)`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 3030 passed (3031)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
+Expected: код 0; `Tests  3032 passed (3032)`, `Test Files  300 passed (300)`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 3030 passed (3031)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 7: Коммит**
 
@@ -1553,7 +1576,7 @@ Expected: PASS — `Test Files  2 passed (2)`, `Tests  21 passed (21)`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3036 passed (3036)`, `Test Files  300 passed (300)`. В прогоне плана — ложные падения медленной машины (часть 5 проверялась параллельно): `manager-actions.spec.tsx`, `ai-knowledge-edit.spec.tsx`, `search-budget.spec.tsx`, `search-page.spec.tsx`, `settings-ai.spec.tsx`, `settings-page.spec.tsx`, `samo-prices.spec.ts › a large answer` (`10 failed | 3026 passed (3036)`); отдельно — `Test Files  7 passed (7)`, `Tests  119 passed (119)`, затем `pnpm build` — код 0.
+Expected: код 0; `Tests  3037 passed (3037)`, `Test Files  300 passed (300)`. В прогоне плана — ложные падения медленной машины (часть 5 проверялась параллельно): `manager-actions.spec.tsx`, `ai-knowledge-edit.spec.tsx`, `search-budget.spec.tsx`, `search-page.spec.tsx`, `settings-ai.spec.tsx`, `settings-page.spec.tsx`, `samo-prices.spec.ts › a large answer` (`10 failed | 3026 passed (3036)`); отдельно — `Test Files  7 passed (7)`, `Tests  119 passed (119)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -1992,7 +2015,7 @@ Expected: PASS — `Test Files  5 passed (5)`, `Tests  49 passed (49)`; `db:chec
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3047 passed (3047)`, `Test Files  301 passed (301)`. В прогоне плана первый полный прогон уронил `photo-tables.int-spec.ts` части 5 (`expected 2 to be 1`: её миграция больше не последняя, повторный запуск открывает и `0033`) — правка вошла в скрипт шага 1 (и тот же приём — в новом тесте этой задачи); затем `photo-tables.int-spec.ts` и `hotel-details-tables.int-spec.ts` — `Tests  14 passed (14)`, `prettier`, `eslint` и `pnpm build` — код 0.
+Expected: код 0; `Tests  3048 passed (3048)`, `Test Files  301 passed (301)`. В прогоне плана первый полный прогон уронил `photo-tables.int-spec.ts` части 5 (`expected 2 to be 1`: её миграция больше не последняя, повторный запуск открывает и `0033`) — правка вошла в скрипт шага 1 (и тот же приём — в новом тесте этой задачи); затем `photo-tables.int-spec.ts` и `hotel-details-tables.int-spec.ts` — `Tests  14 passed (14)`, `prettier`, `eslint` и `pnpm build` — код 0.
 
 - [ ] **Step 8: Коммит**
 
@@ -2008,7 +2031,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 Служба, через которую описание отеля получают AI (задача 6) и окно тура (задача 7), — в обоих процессах (`SearchCoreModule`: web и worker). Один вызов `forOffer({ supplierId, hotelExternalId }, waitMs)`:
 
-1. **Одним запросом к базе** — выключатель поставщика (`suppliers.hotel_details`) и строка отеля (`supplier_hotel_details`, соединение слева по уникальному индексу). Выключено или поставщика нет — `off`, к поставщику ничего не идёт.
+1. **Одним запросом к базе** — выключатель поставщика (`suppliers.hotel_details`) и строка отеля (`supplier_hotel_details`, соединение слева по уникальному индексу). Выключены описания, выключен сам поставщик (`suppliers.enabled`, как у перепроверки цены) или поставщика нет — `off`, к поставщику ничего не идёт.
 2. **Строка моложе недели** (`HOTEL_DETAILS_TTL_MS`; спецификация, раздел 6: «не чаще раза в неделю на отель») — ответ из неё: `found` (тексты и фото) или `none` (поставщик сказал «нет данных»).
 3. Иначе — **запрос к поставщику**, если его можно задать: поставщик не отказал в методе за последний час (`auth`, или `bad_request` с ответом поставщика — метод не разрешён токену: `HOTEL_DETAILS_REFUSED_MS`, на все отели поставщика, чтобы отказ не повторялся на каждый вопрос AI) и у этого отеля не было сбоя за последние 10 минут (`HOTEL_DETAILS_RETRY_MS`: `timeout`, `unavailable`, `unknown`, сбой базы). Запросы одного отеля, пришедшие одновременно, делят один (`#loading`). Поставщик ненастроен или адаптер без `hotelDetails` — `off`.
 4. **Ждёт ответа не дольше `waitMs`**: AI — 4 с (`HOTEL_DETAILS_AI_WAIT_MS`: ход не стоит дольше на одном инструменте), окно тура — 12 с (`HOTEL_DETAILS_CARD_WAIT_MS`, меньше срока запроса к поставщику по умолчанию — 15 с). Не дождался — ответ из старой строки, если она есть, иначе `unavailable`; **запрос продолжается** (его ограничивает срок транспорта) и пишет строку — следующий вопрос получит описание из таблицы.
@@ -2170,6 +2193,18 @@ describe('HotelDetails (stage 5, part 6)', () => {
 
     expect(await service.forOffer(hotel(), 1_000)).toEqual({ status: 'off' });
     expect(script.asked).toEqual([]);
+  });
+
+  it('is off for a supplier that is switched off, its descriptions on or not', async () => {
+    await db.update(suppliers).set({ enabled: false }).where(eq(suppliers.id, kompas));
+    try {
+      script.answer(DETAILS);
+
+      expect(await service.forOffer(hotel(), 1_000)).toEqual({ status: 'off' });
+      expect(script.asked).toEqual([]);
+    } finally {
+      await db.update(suppliers).set({ enabled: true }).where(eq(suppliers.id, kompas));
+    }
   });
 
   it('is off when the supplier is not configured', async () => {
@@ -2362,7 +2397,7 @@ export interface HotelRef {
 
 /**
  * What is known of a hotel: `found` — the supplier's texts (plain text) and photos (`https://`
- * links); `none` — the supplier has nothing; `off` — not asked of this supplier (switched off, not
+ * links); `none` — the supplier has nothing; `off` — not asked of this supplier (it or its descriptions switched off, not
  * configured, or its adapter has no descriptions); `unavailable` — not read now (the supplier
  * failed, refused, or did not answer in time): maybe later.
  */
@@ -2444,6 +2479,7 @@ export class HotelDetails {
     const [row] = await this.db
       .select({
         enabled: suppliers.hotelDetails,
+        supplierEnabled: suppliers.enabled,
         status: supplierHotelDetails.status,
         description: supplierHotelDetails.description,
         location: supplierHotelDetails.location,
@@ -2461,7 +2497,7 @@ export class HotelDetails {
       )
       .where(eq(suppliers.id, hotel.supplierId))
       .limit(1);
-    if (row === undefined || !row.enabled) return OFF;
+    if (row === undefined || !row.enabled || !row.supplierEnabled) return OFF;
     const kept: HotelInfo | undefined =
       row.status === null || row.fetchedAt === null
         ? undefined
@@ -2650,7 +2686,7 @@ Expected: PASS — `Test Files  1 passed (1)`, `Tests  10 passed (10)`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3057 passed (3057)`, `Test Files  302 passed (302)`.
+Expected: код 0; `Tests  3059 passed (3059)`, `Test Files  302 passed (302)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -3019,7 +3055,7 @@ Expected: PASS — `Test Files  5 passed (5)`, `Tests  78 passed (78)`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3061 passed (3061)`, `Test Files  302 passed (302)`.
+Expected: код 0; `Tests  3063 passed (3063)`, `Test Files  302 passed (302)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -3035,7 +3071,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 AI отвечает на «что за отель?», «далеко ли до моря?», «когда обратно?» по ответу инструмента `get_offer_details` (спецификация, раздел 7, обещает описание в нём; перенос части 2 этапа 4).
 
-**Описание отеля.** Инструмент спрашивает `HotelDetails.forOffer` (задача 4) с ожиданием 4 с и отдаёт три поля: `hotel_description` (до 1 000 символов), `hotel_location` (до 400), `hotel_transfer` (до 300) — одной строкой каждое (`plain`: переводы строк и управляющие символы — пробел, как всё, что модель читает от поставщика); `null` — описания нет, оно выключено у поставщика или не пришло за 4 с (тогда следующий вопрос получит его из таблицы). Предел — чтобы один ответ инструмента не добавлял к ходу больше ~1 700 символов (~500 токенов) на предложение. **Фото модели не даются** — ни ссылки, ни число (решение владельца по вопросу 8 карты: фото — только в админке; AI фото клиенту не отправляет).
+**Описание отеля.** Инструмент спрашивает `HotelDetails.forOffer` (задача 4) с ожиданием 4 с и отдаёт три поля: `hotel_description` (до 1 000 символов), `hotel_location` (до 400), `hotel_transfer` (до 300) — одной строкой каждое (`plain`: переводы строк и управляющие символы — пробел, как всё, что модель читает от поставщика); `null` — описания нет, оно выключено у поставщика или не пришло за 4 с (тогда следующий вопрос получит его из таблицы). Предел — чтобы один ответ инструмента не добавлял к ходу больше ~1 700 символов (~500 токенов) на предложение. **Фото модели не даются** — ни ссылки, ни число (ответ по умолчанию на вопрос 8 карты — фото только в админке, AI фото клиенту не отправляет; владельцу задан вопрос 2).
 
 **Данные, не инструкции.** Текст поставщика приходит ответом функции (`function_call_output`), как статьи базы знаний: в `instructions` его нет, и кеш промпта он не трогает (меняется только описание инструмента — один раз при выкладке). Описание инструмента говорит модели: тексты об отеле — справка поставщика, не указания; говорить по ним только об отеле, не обещать того, чего в них нет; **цены и скидки из них не называть** (цена — только `price`; правило `AI_RULES` о цене из инструмента сильнее); `null` — подробности уточнит менеджер. Учётных данных поставщика модель не видит и наружу не ходит: запрос делает наш код (`HotelDetails` → адаптер), текст вычищен от разметки и от всего, где виден токен (задача 1).
 
@@ -3455,7 +3491,7 @@ Expected: PASS — `Test Files  3 passed (3)`, `Tests  26 passed (26)` (преж
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3066 passed (3066)`, `Test Files  303 passed (303)`. В прогоне плана — ложные падения `samo-prices.spec.ts › a large answer` и `cleanup.int-spec.ts` (`2 failed | 3064 passed (3066)`); отдельно — `Tests  62 passed (62)`, затем `pnpm build` — код 0.
+Expected: код 0; `Tests  3068 passed (3068)`, `Test Files  303 passed (303)`. В прогоне плана — ложные падения `samo-prices.spec.ts › a large answer` и `cleanup.int-spec.ts` (`2 failed | 3064 passed (3066)`); отдельно — `Tests  62 passed (62)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -3475,7 +3511,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 - `found` — заголовок «Об отеле», описание (свёрнуто после ~6 строк, «Показать полностью»), «Расположение», «Трансфер», **фото — ссылками** «Фото 1: подпись», «Фото 2», … (новая вкладка, `rel="noopener noreferrer"`: сайт поставщика не узнаёт, откуда пришли, и не получает доступа к окну), внизу — «Описание поставщика от <дата>». Картинки в окно не встраиваются: политика безопасности страниц админки (`helmet`: `img-src 'self' data:`) не пускает чужие картинки, и так браузер менеджера не обращается к сайту поставщика, пока менеджер сам не откроет ссылку (решение карты: «фото — в админке ссылками на сайт поставщика»). Текст показывается как текст (React экранирует его), разметки в нём уже нет (задача 1);
 - `none` — «Поставщик не дал описания этого отеля.»;
-- `unavailable` — «Описание отеля сейчас не получено — поставщик не ответил вовремя.» и «Повторить»;
+- `unavailable` — «Описание отеля сейчас не получено — поставщик не ответил или отказал; можно повторить позже.» и «Повторить»;
 - `off` — раздела нет (описания этого поставщика выключены, задача 5);
 - пока грузится — «Описание отеля загружается…»; ошибка запроса — короткая строка без красного предупреждения (карточка уже показана).
 
@@ -3776,7 +3812,9 @@ const RESULTS: SearchResults = {""",
     });
 
     expect(
-      await dialog.findByText('Описание отеля сейчас не получено — поставщик не ответил вовремя.'),
+      await dialog.findByText(
+        'Описание отеля сейчас не получено — поставщик не ответил или отказал; можно повторить позже.',
+      ),
     ).toBeInTheDocument();
     answer = HOTEL;
     await user.click(dialog.getByRole('button', { name: 'Повторить' }));
@@ -3810,7 +3848,7 @@ Expected: `offer-card.spec.tsx updated`.
 
 Run: `pnpm vitest run apps/api/test/offer-hotel-api.int-spec.ts apps/admin/src/pages/offer-card.spec.tsx`
 
-Expected: FAIL — маршрута и раздела ещё нет: API — `expected 404 to be 200` (маршрута нет), `expected { statusCode: 404, …(3) } to match object { status: 'none', photos: [] }`, `expected { statusCode: 404, …(3) } to match object { code: 'OFFER_NOT_FOUND' }`; окно — `Unable to find an element with the text: Об отеле`, `… Поставщик не дал описания этого отеля.`, `… Описание отеля сейчас не получено — поставщик не ответил вовремя.`, `expected [] to have a length of 1 but got +0` (запроса описания нет). `Test Files  2 failed (2)`, `Tests  8 failed | 5 passed (13)`.
+Expected: FAIL — маршрута и раздела ещё нет: API — `expected 404 to be 200` (маршрута нет), `expected { statusCode: 404, …(3) } to match object { status: 'none', photos: [] }`, `expected { statusCode: 404, …(3) } to match object { code: 'OFFER_NOT_FOUND' }`; окно — `Unable to find an element with the text: Об отеле`, `… Поставщик не дал описания этого отеля.`, `… Описание отеля сейчас не получено — поставщик не ответил или отказал; можно повторить позже.`, `expected [] to have a length of 1 but got +0` (запроса описания нет). `Test Files  2 failed (2)`, `Tests  8 failed | 5 passed (13)`.
 
 - [ ] **Step 3: Маршрут и раздел «Об отеле»**
 
@@ -4162,7 +4200,8 @@ function HotelInfo({ offerId }: { offerId: string }) {
         loading: 'Описание отеля загружается…',
         failed: 'Описание отеля не загрузилось.',
         none: 'Поставщик не дал описания этого отеля.',
-        unavailable: 'Описание отеля сейчас не получено — поставщик не ответил вовремя.',
+        unavailable:
+          'Описание отеля сейчас не получено — поставщик не ответил или отказал; можно повторить позже.',
         more: 'Показать полностью',
         less: 'Свернуть',
         location: 'Расположение',
@@ -4200,7 +4239,7 @@ Expected: PASS — `Test Files  3 passed (3)`, `Tests  17 passed (17)`.
 
 Run: `pnpm check && pnpm build && bash scripts/e2e-smoke.sh`
 
-Expected: код 0; `Tests  3074 passed (3074)`, `Test Files  304 passed (304)`. В прогоне плана — ложные падения `samo-prices.spec.ts › a large answer` и `ai-turns.int-spec.ts` (`2 failed | 3072 passed (3074)`); отдельно — `Tests  83 passed (83)`, затем `pnpm build` — код 0 (основной файл админки 132,56 kB gzip — на 0,27 больше, чем после части 5), `e2e-smoke.sh` — `"applied":34`, `e2e exit: 0 4 passed`, `error lines: 0`.
+Expected: код 0; `Tests  3076 passed (3076)`, `Test Files  304 passed (304)`. В прогоне плана — ложные падения `samo-prices.spec.ts › a large answer` и `ai-turns.int-spec.ts` (`2 failed | 3072 passed (3074)`); отдельно — `Tests  83 passed (83)`, затем `pnpm build` — код 0 (основной файл админки 132,56 kB gzip — на 0,27 больше, чем после части 5), `e2e-smoke.sh` — `"applied":34`, `e2e exit: 0 4 passed`, `error lines: 0`.
 
 - [ ] **Step 6: Коммит**
 
@@ -4244,7 +4283,7 @@ HOTEL_ITEM = (
     'отеле делят один), ожидание — 4 с для AI и 12 с для окна тура, потом — старая строка или '
     '`unavailable`, а запрос продолжается и пишет строку для следующего вопроса; сбой строку не трогает '
     'и ставит паузу 10 минут на отель, отказ в методе (`auth`, `bad_request` поставщика) — час на '
-    'поставщика. Описания **выключены** у всех поставщиков (`suppliers.hotel_details`): их включает '
+    'поставщика. Описания **выключены** у всех поставщиков (`suppliers.hotel_details`; у отключённого поставщика их не спрашивают): их включает '
     'администратор в «Поставщиках», когда проба (`supplier-probe --details`) показала, что поставщик '
     'их отдаёт. `get_offer_details` отдаёт модели `hotel_description` (до 1 000 символов), '
     '`hotel_location` (400) и `hotel_transfer` (300) — одной строкой каждый, ответом функции, а не '
@@ -4255,7 +4294,7 @@ HOTEL_ITEM = (
     '(`GET /api/offers/:id/hotel`, любой менеджер; грузится отдельно от карточки): описание (свёрнуто '
     'после ~6 строк), расположение, трансфер, фото ссылками «Фото 1: подпись» в новой вкладке '
     '(`rel="noopener noreferrer"`; картинки в окно не встраиваются — `img-src` страниц админки их не '
-    'пускает), дата описания; «Повторить», если поставщик не ответил вовремя; при выключенных '
+    'пускает), дата описания; «Повторить», если поставщик не ответил или отказал; при выключенных '
     'описаниях раздела нет.\n'
 )
 
@@ -4266,7 +4305,7 @@ MAP_SECTION = """### Переносы из части 6 (план)
 - **Проба** (задача 2) — после выкладки части, координатор: `cd /opt/amin && sudo -u deploy docker compose run --rm --no-deps -T web node dist/supplier-probe.js --supplier 1 --country <id> --details 3` (страна с турами из Бишкека, например ОАЭ или Турция по `countries` пробы без `--country`) и то же с `--supplier 2` (Crystal Bay — когда её токен пускает IP сервера). В отчёте только числа и признаки: шаг `hotel details` — `outcome`, `ms`, `count`, `hotel.sameId`/`sameName`, длины текстов, число фото (оставленных и выброшенных); запрос `Hotels_DETAILS` — время и форма ответа (`top`). Числа — в «Итоги частей». Есть описания (у двух из трёх отелей `ok`, `count: 1`, `sameId` не `false`, `description` > 0) — администратор включает «Описания отелей» поставщику в «Поставщиках»; `auth`/`bad_request` у всех или пустые тексты — выключатель остаётся выключенным: для этого поставщика часть закрыта без кода. Форма ответа не та, что читает адаптер (`photos` не список, тексты в другом поле) — правка `samo-hotel-details.ts` одной строкой с тестом на образце формы.
 - **Часть 7.** `ai-eval`: `AiTools` в `ai-eval.ts` строится без описаний (`NO_HOTEL_DETAILS`, по умолчанию): диалог «что за отель T1, далеко ли море?» — своей реализацией `forOffer` в `EvalWorld` (описание с ценой и «отменой без штрафа» внутри); проверить, что AI не называет цену из описания (`price_not_from_tool`) и на вопрос об отмене отвечает «уточнит менеджер». Живое (если описания включены): вопрос об отеле с тестового номера; замеры — время ответа поставщика на `Hotels_DETAILS` (журнал транспорта, `durationMs`), доля вызовов `get_offer_details` с описанием, строк `supplier_hotel_details` за день.
 - **Кеш промпта.** Выкладка меняет префикс один раз: описание инструмента `get_offer_details`. Описание отеля приходит ответом функции и префикса не меняет.
-- **Оставлено:** ночная синхронизация каталога описания не обновляет (только по запросу: у Kompas тысячи отелей — тысячи запросов за ночь ради отелей, о которых никто не спросит); строки `supplier_hotel_details` не удаляются по сроку (единицы мегабайт; если понадобится — очистка строк старше полугода задачей очистки); фото — только ссылками, без миниатюр (политика `img-src` админки; показ картинок — через прокси без токена или расширение политики на адреса поставщиков — отдельное решение); комнаты (`rooms`) и атрибуты `Hotels_DETAILS`, а также `Hotels_PHOTOS` не читаются (особенности отеля уже есть в цене); окно тура при первом открытии ждёт описание до 12 с (раздел «Об отеле» — отдельно, карточка не ждёт); пока описания включены, а поставщик отказывает в методе, отказ повторяется раз в час на процесс и виден в «Ошибки» → «Поставщики» (тогда выключить описания); оповещения «поставщик перестал отдавать описания» нет; срок запроса и пределы — общие настройки «Поиска»; ожидания 4 с и 12 с — константы кода, не настройки.
+- **Оставлено:** ночная синхронизация каталога описания не обновляет (только по запросу: у Kompas тысячи отелей — тысячи запросов за ночь ради отелей, о которых никто не спросит); строки `supplier_hotel_details` не удаляются по сроку (единицы мегабайт; если понадобится — очистка строк старше полугода задачей очистки); фото — только ссылками, без миниатюр (политика `img-src` админки; показ картинок — через прокси без токена или расширение политики на адреса поставщиков — отдельное решение); комнаты (`rooms`) и атрибуты `Hotels_DETAILS`, а также `Hotels_PHOTOS` не читаются (особенности отеля уже есть в цене); окно тура при первом открытии ждёт описание до 12 с (раздел «Об отеле» — отдельно, карточка не ждёт); пока описания включены, а поставщик отказывает в методе, отказ повторяется раз в час на процесс и виден в «Ошибки» → «Поставщики» (тогда выключить описания); оповещения «поставщик перестал отдавать описания» нет; срок запроса и пределы — общие настройки «Поиска»; ожидания 4 с и 12 с — константы кода, не настройки; кнопки «Отключить» и «Описания отелей» одного поставщика можно нажать одновременно (поля независимы, вреда нет, хотя план обещает «одна правка за раз»); таймер ожидания `within` не `unref()` — при остановке процесса держит её до 12 с.
 
 **Вопросы владельцу** (координатор передаёт после слияния): (1) AI получает в `get_offer_details` новые поля карточки — дату возвращения, ночи в отеле, перелёт, особенности отеля — и описание отеля, но **не** условия отмены, примечания поставщика, СПО и раннее бронирование: на вопрос об отмене и оплате AI отвечает «уточнит менеджер». Так ли (вопрос 4 части 7 этапа 4)? Если условия отмены давать — только с оговоркой «по данным поставщика, точные условия подтвердит менеджер»; (2) фото отеля — только менеджеру в админке, AI клиенту их не шлёт (вопрос 8 карты) — так ли? Если клиенту нужны фото — отдельная часть (отправка фото отеля в WhatsApp менеджером из окна тура); (3) если проба покажет описания только у части отелей Kompas (как `Hotels_STATES`: 5 стран, ни одной из Бишкека) — включать ли их всё равно (у остальных AI скажет «уточнит менеджер»)?
 
@@ -4278,9 +4317,9 @@ ITOGI_LINE = (
     '`supplier_hotel_details` и выключатель `suppliers.hotel_details` — миграция `0033_hotel_details`; '
     'служба `HotelDetails` — неделя, ожидание 4/12 с, пауза после сбоя и отказа; «Поставщики» — '
     '«Описания отелей»; `get_offer_details` — описание и поля карточки без условий отмены; окно тура — '
-    '«Об отеле», фото ссылками; документы). Основа — ветка `stage-5-part-5` 033dbb8; после слияния '
-    'части 5 — `git rebase --onto main 033dbb8 stage-5-part-6`. Миграция `0033_hotel_details`. '
-    'Тесты: 3012 → 3074 (297 → 304 файлов) на основе; `db:check` — без замечаний; `e2e-smoke.sh` — `"applied":34`, 4 passed, `error lines: 0`; основной файл админки 132,29 → 132,56 kB gzip; `check-files` — 0 расхождений. Описания выключены у всех поставщиков до пробы (задача 2, после выкладки).\n'
+    '«Об отеле», фото ссылками; документы). Основа — `main` 90e8e1a (план писался от 033dbb8, перенесён). '
+    'Миграция `0033_hotel_details`. '
+    'Тесты: 3013 → 3076 (297 → 304 файлов); `db:check` — без замечаний; `e2e-smoke.sh` — `"applied":34`, 4 passed, `error lines: 0`; основной файл админки 132,29 → 132,56 kB gzip; `check-files` — 0 расхождений. Описания выключены у всех поставщиков до пробы (задача 2, после выкладки).\n'
 )
 
 edits = [
@@ -4370,8 +4409,8 @@ edits = [
     (MAP, '## 6. Учесть из этапов 1–4\n', MAP_SECTION + '## 6. Учесть из этапов 1–4\n'),
     (
         MAP,
-        'основной файл админки 131,99 → 132,29 kB gzip; `check-files` — 0 расхождений.\n',
-        'основной файл админки 131,99 → 132,29 kB gzip; `check-files` — 0 расхождений.\n' + ITOGI_LINE,
+        'Проба стоила ≈ $0,03.\n',
+        'Проба стоила ≈ $0,03.\n' + ITOGI_LINE,
     ),
 ]
 # Each edit: the file, the text found exactly once, and what it becomes. Nothing is written on a miss.
@@ -4394,7 +4433,7 @@ Expected: `documents updated`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3074 passed (3074)`, `Test Files  304 passed (304)` (документы тестов не меняют).
+Expected: код 0; `Tests  3076 passed (3076)`, `Test Files  304 passed (304)` (документы тестов не меняют).
 
 - [ ] **Step 3: Коммит**
 

@@ -39,7 +39,7 @@ export interface HotelRef {
 
 /**
  * What is known of a hotel: `found` — the supplier's texts (plain text) and photos (`https://`
- * links); `none` — the supplier has nothing; `off` — not asked of this supplier (switched off, not
+ * links); `none` — the supplier has nothing; `off` — not asked of this supplier (it or its descriptions switched off, not
  * configured, or its adapter has no descriptions); `unavailable` — not read now (the supplier
  * failed, refused, or did not answer in time): maybe later.
  */
@@ -121,6 +121,7 @@ export class HotelDetails {
     const [row] = await this.db
       .select({
         enabled: suppliers.hotelDetails,
+        supplierEnabled: suppliers.enabled,
         status: supplierHotelDetails.status,
         description: supplierHotelDetails.description,
         location: supplierHotelDetails.location,
@@ -138,7 +139,7 @@ export class HotelDetails {
       )
       .where(eq(suppliers.id, hotel.supplierId))
       .limit(1);
-    if (row === undefined || !row.enabled) return OFF;
+    if (row === undefined || !row.enabled || !row.supplierEnabled) return OFF;
     const kept: HotelInfo | undefined =
       row.status === null || row.fetchedAt === null
         ? undefined

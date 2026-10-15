@@ -1,4 +1,4 @@
-import { hotelLine, hotelText } from '../hotel-text.js';
+import { cutText, HOTEL_TEXT_SOURCE_MAX, hotelLine, hotelText } from '../hotel-text.js';
 import { SupplierError } from '../supplier-error.js';
 import type { SupplierHotelDetails, SupplierHotelPhoto } from '../travel-supplier.js';
 
@@ -93,6 +93,11 @@ export function readHotelDetails(
   }
   const photos: SupplierHotelPhoto[] = [];
   const seen = new Set<string>();
+  /** A text of the answer, checked whole for the credentials and only then cut to `max`. */
+  const kept = (value: unknown, max: number, line: boolean): string | undefined => {
+    const whole = (line ? hotelLine : hotelText)(value, HOTEL_TEXT_SOURCE_MAX);
+    return whole === undefined || revealsCredentials(whole) ? undefined : cutText(whole, max);
+  };
   let skippedPhotos = 0;
   for (const item of itemsOf(hotel['photos'], 'photo')) {
     if (photos.length === HOTEL_PHOTOS_MAX) break;
@@ -103,17 +108,17 @@ export function readHotelDetails(
     }
     if (seen.has(url)) continue;
     seen.add(url);
-    const note = isRecord(item) ? hotelLine(item['note'], HOTEL_PHOTO_NOTE_MAX) : undefined;
-    photos.push(note === undefined || revealsCredentials(note) ? { url } : { url, note });
+    const note = isRecord(item) ? kept(item['note'], HOTEL_PHOTO_NOTE_MAX, true) : undefined;
+    photos.push(note === undefined ? { url } : { url, note });
   }
   const details: SupplierHotelDetails = { photos, skippedPhotos };
   const id = samoId(hotel['id']);
   if (id !== undefined) details.externalId = id;
-  const name = hotelLine(hotel['name'], HOTEL_NAME_MAX);
-  if (name !== undefined && !revealsCredentials(name)) details.name = name;
+  const name = kept(hotel['name'], HOTEL_NAME_MAX, true);
+  if (name !== undefined) details.name = name;
   for (const field of TEXT_FIELDS) {
-    const text = hotelText(hotel[field], HOTEL_TEXT_MAX);
-    if (text !== undefined && !revealsCredentials(text)) details[field] = text;
+    const text = kept(hotel[field], HOTEL_TEXT_MAX, false);
+    if (text !== undefined) details[field] = text;
   }
   return details;
 }

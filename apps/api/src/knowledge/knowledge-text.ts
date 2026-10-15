@@ -24,7 +24,9 @@ export function cleanContent(text: string): string {
     .normalize('NFC')
     .replace(/\r\n?/g, '\n')
     .replace(HIDDEN, (char) => (char === '\n' || char === '\t' || char === ZWJ ? char : ''))
-    .replace(/[^\S\n]+$/gm, '')
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }

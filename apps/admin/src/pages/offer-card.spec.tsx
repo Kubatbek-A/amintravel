@@ -341,7 +341,9 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     });
 
     expect(
-      await dialog.findByText('Описание отеля сейчас не получено — поставщик не ответил вовремя.'),
+      await dialog.findByText(
+        'Описание отеля сейчас не получено — поставщик не ответил или отказал; можно повторить позже.',
+      ),
     ).toBeInTheDocument();
     answer = HOTEL;
     await user.click(dialog.getByRole('button', { name: 'Повторить' }));
