@@ -12,6 +12,7 @@ import {
 import { sanitizeDetail, SupplierError, type SupplierErrorCode } from './supplier-error.js';
 import {
   isSellable,
+  type SupplierHotelDetails,
   type SupplierListing,
   type SupplierOffer,
   type SupplierSearchQuery,
@@ -31,9 +32,9 @@ import {
  * its host (with and without the port). No value of an answer is ever copied into it.
  */
 
-/** `--supplier N --departure ID --country ID --from YYYY-MM-DD --days N --nights N`. */
+/** `--supplier N --departure ID --country ID --from YYYY-MM-DD --days N --nights N --details N`. */
 export const SUPPLIER_PROBE_USAGE =
-  'usage: supplier-probe --supplier <N> [--departure <id>] [--country <id>] [--from <YYYY-MM-DD>] [--days <1-31>] [--nights <1-30>]';
+  'usage: supplier-probe --supplier <N> [--departure <id>] [--country <id>] [--from <YYYY-MM-DD>] [--days <1-31>] [--nights <1-30>] [--details <1-5>]';
 
 /** The default first departure date: two weeks ahead, when tours are on sale everywhere. */
 export const PROBE_DAYS_AHEAD = 14;
@@ -52,6 +53,7 @@ const ProbeArgsSchema = z.object({
   from: z.iso.date().optional(),
   days: z.coerce.number().int().min(1).max(31).default(7),
   nights: z.coerce.number().int().min(1).max(30).default(7),
+  details: z.coerce.number().int().min(1).max(5).optional(),
 });
 
 export interface ProbeArgs {
@@ -64,6 +66,11 @@ export interface ProbeArgs {
   /** The window of departure dates of the search, ISO, both ends included. */
   checkIn: { from: string; to: string };
   nights: number;
+  /**
+   * Hotels whose description is read (`Hotels_DETAILS`, stage 5, part 6): the first ones, each
+   * once, of the offers the search found; absent — none is read.
+   */
+  details?: number;
 }
 
 export type ParsedProbeArgs = { ok: true; args: ProbeArgs } | { ok: false; message: string };
@@ -81,6 +88,7 @@ export function parseProbeArgs(argv: string[], today: string): ParsedProbeArgs {
         from: { type: 'string' },
         days: { type: 'string' },
         nights: { type: 'string' },
+        details: { type: 'string' },
       },
       strict: true,
       allowPositionals: false,
@@ -92,7 +100,7 @@ export function parseProbeArgs(argv: string[], today: string): ParsedProbeArgs {
   if (!result.success) {
     return { ok: false, message: `${z.prettifyError(result.error)}\n${SUPPLIER_PROBE_USAGE}` };
   }
-  const { supplier, departure, country, from, days, nights } = result.data;
+  const { supplier, departure, country, from, days, nights, details } = result.data;
   const first = from ?? addDays(today, PROBE_DAYS_AHEAD);
   const args: ProbeArgs = {
     supplier,
@@ -101,6 +109,7 @@ export function parseProbeArgs(argv: string[], today: string): ParsedProbeArgs {
   };
   if (departure !== undefined) args.departureId = departure;
   if (country !== undefined) args.countryId = country;
+  if (details !== undefined) args.details = details;
   return { ok: true, args };
 }
 
@@ -146,7 +155,26 @@ export type ProbeStepName =
   | 'hotels'
   | 'search'
   | 'search page 2'
-  | 'recheck';
+  | 'recheck'
+  | 'hotel details';
+
+/**
+ * What the description of one hotel came to (`--details`): numbers and yes/no only — no text, no
+ * link, no name of the answer is ever in the report.
+ */
+export interface ProbeHotelDetails {
+  /** The answer named the hotel asked for (`HOTELINC` is the price's `hotelKey`); null: no id. */
+  sameId: boolean | null;
+  /** The answer's name is the offer's, compared by letters and digits; null: no name. */
+  sameName: boolean | null;
+  /** Characters of each text as the adapter keeps it (no markup); 0 — none. */
+  description: number;
+  location: number;
+  transfer: number;
+  /** Photos the adapter keeps (`https://`, nothing of the token), and the ones it left out. */
+  photos: number;
+  skippedPhotos: number;
+}
 
 /** One method of the adapter: what it made of the answers. */
 export interface ProbeStep {
@@ -163,6 +191,8 @@ export interface ProbeStep {
   pages?: { current: number; total: number };
   /** What the recheck of the first offer found. */
   status?: 'same' | 'changed' | 'unavailable';
+  /** What the description of the hotel came to (`hotel details`, when the supplier had one). */
+  hotel?: ProbeHotelDetails;
   error?: ProbeError;
 }
 
@@ -320,6 +350,27 @@ class ProbeTransport extends SamoTransport {
   }
 }
 
+/** Letters and digits of a name, in lower case: `Red Castle Hotel*` and `RED CASTLE HOTEL` agree. */
+const nameKey = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/** The description of the hotel `hotelId` (the offer's `hotelName`) as numbers and yes/no. */
+function hotelForm(
+  details: SupplierHotelDetails,
+  hotelId: string,
+  hotelName: string,
+): ProbeHotelDetails {
+  const length = (text: string | undefined): number => (text === undefined ? 0 : [...text].length);
+  return {
+    sameId: details.externalId === undefined ? null : details.externalId === hotelId,
+    sameName: details.name === undefined ? null : nameKey(details.name) === nameKey(hotelName),
+    description: length(details.description),
+    location: length(details.location),
+    transfer: length(details.transfer),
+    photos: details.photos.length,
+    skippedPhotos: details.skippedPhotos,
+  };
+}
+
 /** Bishkek, by either name: the city our customers fly from. */
 const BISHKEK = /^(бишкек|bishkek)$/i;
 
@@ -385,6 +436,29 @@ export async function probeSupplier(
     sellable: result.items.filter(isSellable).length,
     ...(result.pages ? { pages: result.pages } : {}),
   });
+
+  /** `Hotels_DETAILS` of the first `count` hotels of `offers`, each once (`--details`). */
+  async function hotelDetails(offers: readonly SupplierOffer[], count: number): Promise<void> {
+    const hotels = new Map<string, string>();
+    for (const offer of offers) {
+      if (hotels.size === count) break;
+      if (!hotels.has(offer.hotelExternalId)) hotels.set(offer.hotelExternalId, offer.hotelName);
+    }
+    if (hotels.size === 0) {
+      skip('hotel details');
+      return;
+    }
+    for (const [hotelId, hotelName] of hotels) {
+      await step(
+        'hotel details',
+        () => adapter.getHotelDetails(hotelId),
+        (details) =>
+          details === undefined
+            ? { count: 0 }
+            : { count: 1, hotel: hotelForm(details, hotelId, hotelName) },
+      );
+    }
+  }
 
   const report: ProbeReport = {
     supplier: supplierCode,
@@ -461,6 +535,7 @@ export async function probeSupplier(
           (result) => ({ status: result.status }),
         );
       }
+      if (args.details !== undefined) await hotelDetails(found?.items ?? [], args.details);
     }
   }
   report.ms = Math.round(performance.now() - started);

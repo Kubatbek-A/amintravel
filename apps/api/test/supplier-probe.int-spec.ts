@@ -168,6 +168,90 @@ describe('probeSupplier', () => {
     expect(report).not.toHaveProperty('departureId');
   });
 
+  it('reads the details of the first hotels of the search with --details, telling only lengths and counts', async () => {
+    fake.reply('Hotels_DETAILS', (params) =>
+      params['HOTELINC'] === '33820'
+        ? {
+            json: {
+              Hotels_DETAILS: {
+                id: 33820,
+                name: 'RED CASTLE HOTEL',
+                description: '<p>Отель Red Castle у моря.</p>',
+                photos: [{ url: 'https://img.example/1.jpg' }, { url: 'http://img.example/2.jpg' }],
+              },
+            },
+          }
+        : { json: { Hotels_DETAILS: { error: 2, message: 'no data' } } },
+    );
+
+    const report = await probeSupplier('supplier1', credentials(), {
+      ...ARGS,
+      countryId: '23',
+      details: 2,
+    });
+
+    expect(report.ok).toBe(true);
+    expect(report.steps.filter((one) => one.step === 'hotel details')).toEqual([
+      expect.objectContaining({
+        outcome: 'ok',
+        count: 1,
+        hotel: {
+          sameId: true,
+          sameName: true,
+          description: 24,
+          location: 0,
+          transfer: 0,
+          photos: 1,
+          skippedPhotos: 1,
+        },
+      }),
+      expect.objectContaining({ outcome: 'ok', count: 0 }),
+    ]);
+    expect(
+      fake.requests
+        .filter((one) => one.action === 'Hotels_DETAILS')
+        .map((one) => one.params['HOTELINC']),
+    ).toEqual(['33820', '43496']);
+    const request = report.requests.find((one) => one.action === 'Hotels_DETAILS')!;
+    expect(request.top).toMatchObject({
+      id: 'number',
+      name: 'string',
+      description: 'string',
+      photos: 'array',
+    });
+    const text = JSON.stringify(report);
+    expect(text).not.toContain('Red Castle');
+    expect(text).not.toContain('RED CASTLE');
+    expect(text).not.toContain('img.example');
+  });
+
+  it('tells a refusal of Hotels_DETAILS as a failed step, and skips it when the search found nothing', async () => {
+    fake.reply('Hotels_DETAILS', { status: 403, json: { error: 'apiKey provided, but invalid' } });
+
+    const refused = await probeSupplier('supplier1', credentials(), {
+      ...ARGS,
+      countryId: '23',
+      details: 1,
+    });
+    fake.reply('SearchTour_PRICES', {
+      json: { SearchTour_PRICES: { error: 2, message: 'no prices' } },
+    });
+    const nothing = await probeSupplier('supplier1', credentials(), {
+      ...ARGS,
+      countryId: '23',
+      details: 1,
+    });
+
+    expect(refused.ok).toBe(false);
+    expect(refused.steps.at(-1)).toMatchObject({
+      step: 'hotel details',
+      outcome: 'auth',
+      error: { httpStatus: 403 },
+    });
+    expect(nothing.ok).toBe(true);
+    expect(nothing.steps.at(-1)).toEqual({ step: 'hotel details', ms: 0, outcome: 'skipped' });
+  });
+
   it('takes nothing found as no failure', async () => {
     fake.reply('SearchTour_PRICES', {
       json: { SearchTour_PRICES: { error: 2, message: 'no prices' } },
