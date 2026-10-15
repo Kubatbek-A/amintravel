@@ -837,6 +837,12 @@ const sqlList = (values: readonly string[]) =>
 /** The stored form of a phone number (`PhoneNumberSchema` of @amin/contracts), for a CHECK. */
 const PHONE_NUMBER_SQL = sql.raw(`'^[1-9][0-9]{7,14}$'`);
 
+/**
+ * The longest name a manager gives a customer (`customers.manual_name`; CUSTOMER_NAME_MAX of
+ * @amin/contracts).
+ */
+export const CUSTOMER_MANUAL_NAME_MAX = 100;
+
 /** A customer: one person, whatever channels they wrote through. */
 export const customers = pgTable(
   'customers',
@@ -846,6 +852,11 @@ export const customers = pgTable(
       .default(sql`uuidv7()`),
     /** As the customer gave it, or as the channel showed it; empty until known. */
     name: text('name'),
+    /**
+     * The name a manager gave the customer in the panel (stage 5, part 6c: WhatsApp gives no names
+     * of the phone's address book); shown before every other; empty — none.
+     */
+    manualName: text('manual_name'),
     /** Digits of the international number; empty until known (a WhatsApp LID, Instagram). */
     phone: text('phone'),
     language: text('language', { enum: ['ru', 'ky'] }),
@@ -874,6 +885,10 @@ export const customers = pgTable(
       .where(sql`${t.phone} is not null`),
     check('customers_phone_check', sql`${t.phone} ~ ${PHONE_NUMBER_SQL}`),
     check('customers_language_check', sql`${t.language} in ('ru', 'ky')`),
+    check(
+      'customers_manual_name_check',
+      sql`char_length(${t.manualName}) between 1 and ${sql.raw(String(CUSTOMER_MANUAL_NAME_MAX))}`,
+    ),
   ],
 );
 
@@ -979,6 +994,11 @@ export const conversations = pgTable(
     index('conversations_attention_idx')
       .on(t.lastMessageAt, t.id)
       .where(sql`${t.attention} is not null`),
+    // The badge of «Диалоги» in the menu (stage 5, part 6c): the conversations with messages no
+    // manager read — a count reads as many rows as there are such conversations.
+    index('conversations_unread_idx')
+      .on(t.lastMessageAt)
+      .where(sql`${t.unreadCount} > 0`),
     check('conversations_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
     check('conversations_mode_check', sql`${t.mode} in ${sqlList(CONVERSATION_MODES)}`),
     check('conversations_status_check', sql`${t.status} in ${sqlList(CONVERSATION_STATUSES)}`),
