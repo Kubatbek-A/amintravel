@@ -18,6 +18,7 @@ const ROW: Supplier = {
   lastSyncOutcome: null,
   lastSyncError: null,
   lastSyncCounts: null,
+  hotelDetails: false,
 };
 
 const SUMMARY = {

@@ -99,6 +99,7 @@ describe('suppliers table', () => {
       'last_sync_outcome',
       'last_sync_error',
       'last_sync_counts',
+      'hotel_details',
     ]);
   });
 

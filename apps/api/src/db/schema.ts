@@ -186,6 +186,12 @@ export const suppliers = pgTable(
     enabled: boolean('enabled').notNull().default(true),
     /** Our commission on this supplier's prices, percent; unset until an administrator sets it. */
     commissionPercent: numeric('commission_percent', { precision: 5, scale: 2 }),
+    /**
+     * The descriptions of hotels (SAMO `Hotels_DETAILS`, stage 5, part 6) are asked of this supplier.
+     * Off until an administrator switches them on: whether a supplier gives them to our token is
+     * known only from the probe (`supplier-probe --details`).
+     */
+    hotelDetails: boolean('hotel_details').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     // The state of the catalog sync, for the «Поставщики» section (part 5). All empty until the
@@ -352,7 +358,7 @@ export const supplierMeals = pgTable(
 
 /**
  * Hotels, from SAMO `SearchTour_HOTELS`: what search and the AI need to name, place and filter a
- * hotel. Its description, photos and attributes come later, with hotel details.
+ * hotel. Its description and photos are in `supplier_hotel_details`, read when asked for.
  */
 export const supplierHotels = pgTable(
   'supplier_hotels',
@@ -401,6 +407,70 @@ export const supplierHotels = pgTable(
     check(
       'supplier_hotels_coordinates_check',
       sql`(${t.latitude} is null) = (${t.longitude} is null)`,
+    ),
+  ],
+);
+
+/**
+ * Whether the supplier had something to say of a hotel when it was last asked
+ * (`supplier_hotel_details.status`): `found` — a text or a photo; `none` — nothing (also an answer:
+ * not asked again before the row is old).
+ */
+export const HOTEL_DETAILS_STATUSES = ['found', 'none'] as const;
+export type HotelDetailsStatus = (typeof HOTEL_DETAILS_STATUSES)[number];
+
+/** A photo of a hotel as kept: an `https://` link to the supplier, and what it shows. */
+export interface StoredHotelPhoto {
+  url: string;
+  note?: string;
+}
+
+/**
+ * The description of a hotel as a supplier gave it (SAMO `Hotels_DETAILS`, stage 5, part 6): its
+ * texts without markup and the links to its photos, one row per hotel of a supplier. Written when
+ * the AI or a manager asks about the hotel and the row is missing or older than a week
+ * (`HotelDetails`); a failed request leaves the row as it was. Keyed by the supplier's id of the
+ * hotel, not by `supplier_hotels`: the hotel of an offer need not be in the catalog yet.
+ */
+export const supplierHotelDetails = pgTable(
+  'supplier_hotel_details',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    supplierId: catalogSupplierId(),
+    /** The supplier's id of the hotel: `hotel_external_id` of an offer. */
+    externalId: text('external_id').notNull(),
+    status: text('status', { enum: HOTEL_DETAILS_STATUSES }).notNull(),
+    /** Plain text, at most 3 000 characters each (HOTEL_TEXT_MAX of the adapter). */
+    description: text('description'),
+    location: text('location'),
+    transfer: text('transfer'),
+    /** At most 30 (HOTEL_PHOTOS_MAX of the adapter); `https://` only, nothing of the token. */
+    photos: jsonb('photos')
+      .$type<StoredHotelPhoto[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    /** When the supplier answered: the row is asked again a week after it. */
+    fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('supplier_hotel_details_supplier_id_external_id_key').on(
+      t.supplierId,
+      t.externalId,
+    ),
+    check('supplier_hotel_details_status_check', sql`${t.status} in ('found', 'none')`),
+    check(
+      'supplier_hotel_details_texts_check',
+      sql`char_length(${t.description}) <= 3000 and char_length(${t.location}) <= 3000 and char_length(${t.transfer}) <= 3000`,
+    ),
+    check(
+      'supplier_hotel_details_photos_check',
+      sql`jsonb_typeof(${t.photos}) = 'array' and jsonb_array_length(${t.photos}) <= 30`,
+    ),
+    check(
+      'supplier_hotel_details_none_check',
+      sql`${t.status} = 'found' or (${t.description} is null and ${t.location} is null and ${t.transfer} is null and ${t.photos} = '[]'::jsonb)`,
     ),
   ],
 );
@@ -1849,6 +1919,7 @@ export type SupplierRouteRow = typeof supplierRoutes.$inferSelect;
 export type SupplierResortRow = typeof supplierResorts.$inferSelect;
 export type SupplierMealRow = typeof supplierMeals.$inferSelect;
 export type SupplierHotelRow = typeof supplierHotels.$inferSelect;
+export type SupplierHotelDetailsRow = typeof supplierHotelDetails.$inferSelect;
 export type Search = typeof searches.$inferSelect;
 export type NewSearch = typeof searches.$inferInsert;
 export type Offer = typeof offers.$inferSelect;

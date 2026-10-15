@@ -232,6 +232,13 @@
       "when": 1792024691482,
       "tag": "0032_photo_descriptions",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1792030943966,
+      "tag": "0033_hotel_details",
+      "breakpoints": true
     }
   ]
 }

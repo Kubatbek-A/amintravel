@@ -112,8 +112,8 @@ describe('the migration of the descriptions of photos', () => {
 
     const reopened = await reopenMigrationsFrom(client, TAG);
 
-    expect(reopened).toBe(1);
-    expect(await runMigrations(url)).toEqual({ applied: 1 });
+    expect(reopened).toBeGreaterThanOrEqual(1);
+    expect(await runMigrations(url)).toEqual({ applied: reopened });
     for (const marked of [before, failed]) {
       expect(await extractOf(marked)).toEqual({
         extract_status: 'skipped',
