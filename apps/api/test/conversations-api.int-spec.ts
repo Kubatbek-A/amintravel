@@ -11,6 +11,7 @@ import {
   MESSAGE_STATUSES,
   MESSAGE_TYPES,
   MessagesResponseSchema,
+  UnreadConversationsSchema,
 } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { eq, inArray, sql } from 'drizzle-orm';
@@ -202,6 +203,7 @@ describe('the conversations of the admin panel', () => {
       customer: {
         id: listed.customerId,
         name: 'Клиент 1',
+        manualName: null,
         phone: listed.phone,
         contactName: null,
         whatsappName: null,
@@ -249,6 +251,30 @@ describe('the conversations of the admin panel', () => {
     expect(await idsOf('?filter=attention')).toEqual([waiting.id]);
     expect(await idsOf('?filter=closed')).toEqual([closed.id]);
     expect((await call('GET', '/conversations?filter=all')).statusCode).toBe(400);
+  });
+
+  it('counts the conversations with unread messages for the menu, through its index', async () => {
+    const count = async () => {
+      const res = await call('GET', '/conversations/unread');
+      expect(res.statusCode).toBe(200);
+      return UnreadConversationsSchema.parse(res.json()).conversations;
+    };
+    const before = await count();
+    await conversation(1, { unreadCount: 2 });
+    await conversation(2, { unreadCount: 1, status: 'closed' });
+    await conversation(3);
+    await conversation(4, { unreadCount: 5, lastMessageAt: null });
+
+    expect(await count()).toBe(before + 2);
+    const signedOut = await app.inject({ method: 'GET', url: '/api/conversations/unread' });
+    expect(signedOut.statusCode).toBe(401);
+    const plan = await db.transaction(async (tx) => {
+      await tx.execute(sql`set local enable_seqscan = off`);
+      return tx.execute(
+        sql`explain select count(*)::int from conversations where unread_count > 0 and last_message_at is not null`,
+      );
+    });
+    expect(JSON.stringify(plan.rows)).toContain('conversations_unread_idx');
   });
 
   it('shows one conversation, 404 for one that is not there and 400 for an id that is not one', async () => {

@@ -7,6 +7,7 @@ import {
   type MessagesResponse,
   type MessageView,
   PREVIEW_MAX_LENGTH,
+  type UnreadConversations,
 } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNotNull, type SQL, sql } from 'drizzle-orm';
@@ -50,6 +51,7 @@ const SUMMARY = {
   channel: conversations.channel,
   customerId: customers.id,
   customerName: customers.name,
+  manualName: customers.manualName,
   customerPhone: customers.phone,
   contactName: customers.contactName,
   whatsappName: customers.whatsappName,
@@ -140,6 +142,22 @@ export class ConversationsReader {
     );
     const [view] = await this.#views(rows);
     return view;
+  }
+
+  /**
+   * How many conversations have messages of the customer no manager read (stage 5, part 6c): the
+   * badge of «Диалоги» in the menu. One count over the partial index `conversations_unread_idx`
+   * (migration 0035) — as many rows as there are such conversations, however many there are in all.
+   * The condition is a literal, never a parameter: the planner then always sees the index fits.
+   */
+  async unread(): Promise<UnreadConversations> {
+    const [row] = await withoutCustomerData('count the unread conversations', () =>
+      this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(conversations)
+        .where(and(sql`${conversations.unreadCount} > 0`, isNotNull(conversations.lastMessageAt))),
+    );
+    return { conversations: row?.count ?? 0 };
   }
 
   /** A page of the messages of a conversation, newest first; undefined when there is none. */
@@ -299,6 +317,7 @@ export class ConversationsReader {
         customer: {
           id: row.customerId,
           name: row.customerName,
+          manualName: row.manualName,
           phone: row.customerPhone,
           contactName: row.contactName,
           whatsappName: row.whatsappName,

@@ -1,0 +1,62 @@
+import {
+  type CustomerNameRequest,
+  CustomerNameRequestSchema,
+  type CustomerNameResponse,
+} from '@amin/contracts';
+import { Body, Controller, NotFoundException, Param, Put } from '@nestjs/common';
+import { eq, sql } from 'drizzle-orm';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import * as z from 'zod';
+import type { AuthContext } from '../auth/auth-context.js';
+import { CurrentAuth } from '../auth/auth.decorators.js';
+import type { Db } from '../db/client.js';
+import { InjectDb } from '../db/database.module.js';
+import { conversations, customers } from '../db/schema.js';
+import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
+import { withoutCustomerData } from './data-error.js';
+
+/**
+ * `PUT /api/customers/:id/name` (stage 5, part 6c; the owner's decision of 2026-10-16: WhatsApp gives
+ * no names of the phone's address book): the name a manager or an administrator gives a customer,
+ * shown before every other — the name of the phone's book, the one the customer gave, the one of
+ * WhatsApp; an empty one takes it away, and the automatic name is shown again. The conversations of
+ * the customer change with it (`updated_at`), so the other open panels read them again (the trigger
+ * of migration 0018). The log names who did it and whether the name was taken away — never the name.
+ */
+@Controller('customers')
+export class CustomerNameController {
+  constructor(
+    @InjectDb() private readonly db: Db,
+    @InjectPinoLogger(CustomerNameController.name) private readonly logger: PinoLogger,
+  ) {}
+
+  @Put(':id/name')
+  async name(
+    @Param('id', new ZodValidationPipe(z.uuid().transform((id) => id.toLowerCase()))) id: string,
+    @Body(new ZodValidationPipe(CustomerNameRequestSchema)) body: CustomerNameRequest,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<CustomerNameResponse> {
+    const manualName = body.name === '' ? null : body.name;
+    const found = await withoutCustomerData('name a customer', () =>
+      this.db.transaction(async (tx) => {
+        const named = await tx
+          .update(customers)
+          .set({ manualName, updatedAt: sql`now()` })
+          .where(eq(customers.id, id))
+          .returning({ id: customers.id });
+        if (named.length === 0) return false;
+        await tx
+          .update(conversations)
+          .set({ updatedAt: sql`now()` })
+          .where(eq(conversations.customerId, id));
+        return true;
+      }),
+    );
+    if (!found) throw new NotFoundException('No such customer');
+    this.logger.info(
+      { customerId: id, managerId: auth.manager.id, cleared: manualName === null },
+      'customer named',
+    );
+    return { manualName };
+  }
+}

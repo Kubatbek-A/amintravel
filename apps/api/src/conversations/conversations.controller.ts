@@ -15,6 +15,7 @@ import {
   type ReplyRequest,
   ReplyRequestSchema,
   type ReplyResponse,
+  type UnreadConversations,
 } from '@amin/contracts';
 import {
   Body,
@@ -76,6 +77,12 @@ export class ConversationsController {
     @CurrentAuth() auth: AuthContext,
   ): Promise<ConversationsResponse> {
     return this.reader.list(query.filter, auth.manager.id, query.before);
+  }
+
+  /** The badge of «Диалоги» in the menu: how many conversations have unread messages (part 6c). */
+  @Get('unread')
+  unread(): Promise<UnreadConversations> {
+    return this.reader.unread();
   }
 
   /**
