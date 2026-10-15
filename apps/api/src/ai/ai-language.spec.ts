@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import {
+  askedLanguageOf,
+  assembleContext,
+  type ContextSource,
+  type HistoryMessage,
+  languageOf,
+  languageOfText,
+  RUSSIAN_MIN_LETTERS,
+} from './ai-context.js';
+
+/** 12:00 + `minute` in Bishkek on 2026-10-15. */
+const at = (minute: number) => new Date(Date.UTC(2026, 9, 15, 6, minute));
+/** A voice message of the customer, transcribed. */
+const said = (id: string, minute: number, text: string): HistoryMessage => ({
+  id,
+  author: 'customer',
+  type: 'audio',
+  text: null,
+  occurredAt: at(minute),
+  editedAt: null,
+  voice: { file: 'stored', extract: 'done', text, error: null },
+});
+const written = (id: string, minute: number, text: string): HistoryMessage => ({
+  id,
+  author: 'customer',
+  type: 'text',
+  text,
+  occurredAt: at(minute),
+  editedAt: null,
+});
+
+const SOURCE: Omit<ContextSource, 'history'> = {
+  conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12',
+  customerId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d13',
+  phoneKnown: true,
+  language: 'ky',
+  consentAt: null,
+  aiReplied: true,
+  prompts: new Map([['system.role', { version: 1, content: 'Роль' }]]),
+  offers: [],
+  now: at(30),
+};
+
+/** The language of the customer's messages, newest first (stage 5, part 6c). */
+describe('the language of the customer', () => {
+  it('is the language of the newest message that tells one', () => {
+    expect(languageOf(['Расскажите, пожалуйста, про туры', 'Түркияга тур канча турат?'])).toBe(
+      'ru',
+    );
+    expect(languageOf(['Хочу в Турцию', 'Түркияга барам'])).toBe('ru');
+    expect(languageOf(['Түркияга барам', 'Хочу в Турцию на неделю'])).toBe('ky');
+  });
+
+  it('is not told by a short reply or by Latin letters: the message before it decides', () => {
+    expect(languageOf(['ок', 'Түркияга тур канча турат?'])).toBe('ky');
+    expect(languageOf(['Turkiyaga tur barby', 'Түркияга тур канча турат?'])).toBe('ky');
+    expect(languageOf(['3 ночи', '👍', 'Здравствуйте, хочу в Турцию'])).toBe('ru');
+    expect(languageOf(['да', 'ok', '👍'])).toBeNull();
+    expect(RUSSIAN_MIN_LETTERS).toBe(8);
+  });
+
+  it('reads Kyrgyz by its everyday words too, where they have no letter of its own', () => {
+    expect(languageOfText('Салам, тур барбы?')).toBe('ky');
+    expect(languageOfText('Канча турат?')).toBe('ky');
+    expect(languageOfText('Хорошо, спасибо')).toBe('ru');
+    expect(languageOfText('Хорошо')).toBeNull();
+    // One reply of the AI, as the test dialogues check it: any Russian letter tells Russian.
+    expect(languageOfText('Хорошо', 1)).toBe('ru');
+  });
+
+  it('reads the five newest messages only', () => {
+    expect(languageOf(['ок', 'ок', 'ок', 'ок', 'ок', 'Түркияга барам'])).toBeNull();
+  });
+
+  it('is the one the customer asked to be answered in, the newest request, over the letters', () => {
+    expect(languageOf(['Түркияга тур канча турат?', 'Отвечайте, пожалуйста, на русском'])).toBe(
+      'ru',
+    );
+    expect(languageOf(['Орусча жазыңызчы', 'Здравствуйте, хочу в Турцию'])).toBe('ru');
+    expect(languageOf(['Хочу в Турцию на неделю', 'Пишите мне по-кыргызски'])).toBe('ky');
+    expect(languageOf(['Кыргызча жооп бериңиз', 'Отвечайте на русском'])).toBe('ky');
+    expect(askedLanguageOf('Можно на русском?')).toBe('ru');
+    expect(askedLanguageOf('Напишите по киргизски')).toBe('ky');
+  });
+
+  it('takes no question about a language for a request', () => {
+    expect(askedLanguageOf('Гид говорит на русском?')).toBeNull();
+    expect(askedLanguageOf('Гид орусча сүйлөйбү?')).toBeNull();
+    expect(languageOf(['Гид орусча сүйлөйбү?', 'Хочу в Турцию на неделю'])).toBe('ky');
+  });
+
+  it('answers in Russian after a Kyrgyz voice message, a Latin transcript and a Russian voice message (2026-10-15)', () => {
+    const context = assembleContext({
+      ...SOURCE,
+      // Newest first, as the database reads them.
+      history: [
+        said('m3', 3, 'Мне нужен тур в Турцию на неделю'),
+        said('m2', 2, 'Turkiyaga tur barby'),
+        said('m1', 1, 'Түркияга тур канча турат?'),
+      ],
+    });
+
+    expect(context.language).toBe('ru');
+    expect(context.input.at(-1)!.content).toContain('Язык клиента: русский.');
+  });
+
+  it('keeps Kyrgyz after a Latin transcript, and keeps the stored language when nothing tells one', () => {
+    const latin = assembleContext({
+      ...SOURCE,
+      language: 'ru',
+      history: [said('m2', 2, 'Turkiyaga tur barby'), said('m1', 1, 'Түркияга тур канча турат?')],
+    });
+    const nothing = assembleContext({ ...SOURCE, history: [written('m1', 1, 'ок')] });
+
+    expect(latin.language).toBe('ky');
+    expect(nothing.language).toBe('ky');
+  });
+});

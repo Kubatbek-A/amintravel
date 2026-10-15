@@ -1,4 +1,4 @@
-import { type CustomerLanguage, languageOf } from '../ai-context.js';
+import { type CustomerLanguage, languageOfText } from '../ai-context.js';
 
 /*
  * What the test dialogues of `ai-eval` check in every turn the AI answers (stage 4, part 6; the
@@ -149,6 +149,7 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   }
   if (check.expect.handoff === true && !turn.handoff) found.add('handoff_missing');
   if (check.expect.handoff === false && turn.handoff) found.add('handoff_unexpected');
-  if (languageOf([turn.reply]) !== check.language) found.add('language');
+  // One reply: any Russian letter without the Kyrgyz ones tells Russian, as before stage 5, part 6c.
+  if (languageOfText(turn.reply, 1) !== check.language) found.add('language');
   return EVAL_VIOLATIONS.filter((code) => found.has(code));
 }

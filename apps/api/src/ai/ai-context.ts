@@ -78,7 +78,30 @@ export const SHOWN_OFFERS_IN_CONTEXT = 10;
 const LANGUAGE_MESSAGES = 5;
 /** Kyrgyz letters Russian has not. */
 const KYRGYZ_LETTERS = /[ңөүҢӨҮ]/;
-const CYRILLIC = /[а-яёА-ЯЁ]/;
+/**
+ * Everyday Kyrgyz words without those letters («Салам, тур барбы?»): without them such a message
+ * would read as Russian.
+ */
+const KYRGYZ_WORDS =
+  /(?<!\p{L})(?:барбы|канча|керек|жакшы|рахмат|кандай|эмне|качан|кайда|ооба|жок|менен|болобу|барам|турат|саламатсызбы|сураныч|сиз|биз)(?!\p{L})/iu;
+const CYRILLIC_LETTERS = /[а-яё]/giu;
+/**
+ * The Russian letters a message needs to tell Russian (stage 5, part 6c): a shorter one — «ок»,
+ * «да», «3 ночи» — tells nothing, and the message before it decides.
+ */
+export const RUSSIAN_MIN_LETTERS = 8;
+/** The verbs of a request to be answered in a language: «отвечайте», «пишите», «можно» … */
+const ASK = String.raw`(?<!\p{L})(?:отвеча\p{L}*|ответь\p{L}*|пиши\p{L}*|напиши\p{L}*|давай\p{L}*|можно)[\s,]+(?:(?:мне|нам|пожалуйста|лучше)[\s,]+)*`;
+/** The customer asks, in Russian or in Kyrgyz, to be answered in Russian. */
+const ASKS_RUSSIAN = new RegExp(
+  String.raw`${ASK}(?:на\s+русском|по-?\s?русски)|(?<!\p{L})(?:орусча|орус\s+тилинде)[\s,]+(?:жаз|жооп)`,
+  'iu',
+);
+/** The customer asks, in Russian or in Kyrgyz, to be answered in Kyrgyz. */
+const ASKS_KYRGYZ = new RegExp(
+  String.raw`${ASK}(?:на\s+к[ыи]рг[ыи]зском|по-?\s?к[ыи]рг[ыи]зски)|(?<!\p{L})(?:кыргызча|кыргыз\s+тилинде)[\s,]+(?:жаз|жооп)`,
+  'iu',
+);
 /** The time zone of the agency: the dates of the turn. */
 const TIME_ZONE = 'Asia/Bishkek';
 
@@ -272,11 +295,41 @@ export interface ContextSource {
   now: Date;
 }
 
-/** The language of the customer's messages, latest first: Kyrgyz letters say `ky`. */
+/** The language the customer asked to be answered in, in so many words; null — none asked. */
+export function askedLanguageOf(text: string): CustomerLanguage | null {
+  if (ASKS_RUSSIAN.test(text)) return 'ru';
+  if (ASKS_KYRGYZ.test(text)) return 'ky';
+  return null;
+}
+
+/**
+ * The language one text tells: Kyrgyz letters or words — `ky`; else at least `russianLetters`
+ * Russian letters — `ru`; else none (a short reply, Latin letters — a transcript the recognition
+ * wrote in them —, emoji).
+ */
+export function languageOfText(
+  text: string,
+  russianLetters = RUSSIAN_MIN_LETTERS,
+): CustomerLanguage | null {
+  if (KYRGYZ_LETTERS.test(text) || KYRGYZ_WORDS.test(text)) return 'ky';
+  return (text.match(CYRILLIC_LETTERS)?.length ?? 0) >= russianLetters ? 'ru' : null;
+}
+
+/**
+ * The language of the customer's messages, latest first (stage 5, part 6c): the one they asked to
+ * be answered in — the latest request of them all (askedLanguageOf); else that of the latest of the
+ * last LANGUAGE_MESSAGES that tells one (languageOfText). Not «any of the five»: one Kyrgyz voice
+ * message held the answers in Kyrgyz for four Russian ones after it (2026-10-15).
+ */
 export function languageOf(texts: readonly string[]): CustomerLanguage | null {
-  const latest = texts.slice(0, LANGUAGE_MESSAGES);
-  if (latest.some((text) => KYRGYZ_LETTERS.test(text))) return 'ky';
-  if (latest.some((text) => CYRILLIC.test(text))) return 'ru';
+  for (const text of texts) {
+    const asked = askedLanguageOf(text);
+    if (asked !== null) return asked;
+  }
+  for (const text of texts.slice(0, LANGUAGE_MESSAGES)) {
+    const told = languageOfText(text);
+    if (told !== null) return told;
+  }
   return null;
 }
 

@@ -333,7 +333,8 @@ describe('the test dialogues of the AI as written', () => {
       expect(found.id).toMatch(new RegExp(`^${found.language}-\\d{2}-[a-z-]+$`));
       expect(found.steps.length).toBeGreaterThan(0);
       const texts = found.steps.flatMap((step) => (step.text === null ? [] : [step.text]));
-      expect(languageOf(texts)).toBe(found.language);
+      // Newest first, as a turn reads them.
+      expect(languageOf([...texts].reverse())).toBe(found.language);
     }
     expect(new Set(EVAL_SCENARIOS.map((found) => found.language))).toEqual(new Set(['ru', 'ky']));
   });
