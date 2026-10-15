@@ -171,9 +171,11 @@ describe('the tables of the transcripts', () => {
       "SELECT version, active, content FROM prompts WHERE key = 'system.channel.whatsapp' ORDER BY version",
     );
 
+    // The third version is the one of photos (migration 0032, stage 5, part 5).
     expect(rows.map((row) => [row.version, row.active])).toEqual([
       [1, false],
-      [2, true],
+      [2, false],
+      [3, true],
     ]);
     expect(rows[1]!.content).toContain('Голосовые сообщения клиента приходят тебе расшифровкой');
     expect(rows[1]!.content).not.toContain('Голосовые сообщения, фото и файлы ты пока не видишь');
@@ -200,7 +202,9 @@ describe('the tables of the transcripts', () => {
       extract_error: 'before_voice',
       done_at: true,
     });
-    for (const untouched of [fetching, photo, manager]) {
+    // Migration 0032 runs again with 0031: the photo from before is marked as such (stage 5, part 5).
+    expect(await extractOf(photo.attachmentId)).toMatchObject({ extract_error: 'before_photo' });
+    for (const untouched of [fetching, manager]) {
       expect(await extractOf(untouched.attachmentId)).toEqual({
         extract_status: null,
         extract_error: null,
@@ -215,10 +219,10 @@ describe('the tables of the transcripts', () => {
 
   it('leaves the prompt of WhatsApp as an administrator wrote it when it runs again', async () => {
     await client.query(
-      "INSERT INTO prompts (key, version, content) VALUES ('system.channel.whatsapp', 3, 'Свой текст')",
+      "INSERT INTO prompts (key, version, content) VALUES ('system.channel.whatsapp', 4, 'Свой текст')",
     );
     await client.query(
-      "UPDATE prompts SET active = (version = 3) WHERE key = 'system.channel.whatsapp'",
+      "UPDATE prompts SET active = (version = 4) WHERE key = 'system.channel.whatsapp'",
     );
 
     const reopened = await reopenMigrationsFrom(client, '0031_voice_transcripts');
@@ -230,7 +234,8 @@ describe('the tables of the transcripts', () => {
     expect(rows.map((row) => [row.version, row.active])).toEqual([
       [1, false],
       [2, false],
-      [3, true],
+      [3, false],
+      [4, true],
     ]);
   });
 });

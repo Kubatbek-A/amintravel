@@ -137,15 +137,16 @@ describe('an edit of a prompt that changes nothing or comes second', () => {
 
   it('lets exactly one of two edits of the same version at once through', async () => {
     const results = await Promise.all([
-      edit('system.channel.whatsapp', { content: 'Пиши коротко.', baseVersion: 2 }),
-      edit('system.channel.whatsapp', { content: 'Пиши подробно.', baseVersion: 2 }, other),
+      edit('system.channel.whatsapp', { content: 'Пиши коротко.', baseVersion: 3 }),
+      edit('system.channel.whatsapp', { content: 'Пиши подробно.', baseVersion: 3 }, other),
     ]);
 
     expect(results.map((res) => res.statusCode).sort()).toEqual([201, 409]);
     expect(await versionsOf('system.channel.whatsapp')).toEqual([
       [1, false],
       [2, false],
-      [3, true],
+      [3, false],
+      [4, true],
     ]);
   });
 
