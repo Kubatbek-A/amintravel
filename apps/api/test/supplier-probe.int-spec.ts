@@ -201,6 +201,8 @@ describe('probeSupplier', () => {
           description: 24,
           location: 0,
           transfer: 0,
+          address: 0,
+          amenities: 0,
           photos: 1,
           skippedPhotos: 1,
         },
@@ -223,6 +225,61 @@ describe('probeSupplier', () => {
     expect(text).not.toContain('Red Castle');
     expect(text).not.toContain('RED CASTLE');
     expect(text).not.toContain('img.example');
+  });
+
+  it('tells the address and the features of a hotel by numbers, and an empty answer as nothing (stage 5, part 6b)', async () => {
+    fake.reply('Hotels_DETAILS', (params) =>
+      params['HOTELINC'] === '33820'
+        ? {
+            json: {
+              Hotels_DETAILS: {
+                id: 33820,
+                name: 'RED CASTLE HOTEL',
+                address: 'Al Majaz, Sharjah',
+                description: '',
+                location: '',
+                transfer: '',
+                attributes: [
+                  { group: 'Вид', name: 'Гарантия', type: 5, value: '1' },
+                  { group: 'Пляж', name: 'Песчаный пляж', type: 5, value: '1' },
+                ],
+                rooms: [],
+                photos: [],
+              },
+            },
+          }
+        : { json: { Hotels_DETAILS: '' } },
+    );
+
+    const report = await probeSupplier('supplier1', credentials(), {
+      ...ARGS,
+      countryId: '23',
+      details: 2,
+    });
+
+    expect(report.ok).toBe(true);
+    expect(report.steps.filter((one) => one.step === 'hotel details')).toEqual([
+      expect.objectContaining({
+        outcome: 'ok',
+        count: 1,
+        hotel: {
+          sameId: true,
+          sameName: true,
+          description: 0,
+          location: 0,
+          transfer: 0,
+          address: 17,
+          amenities: 2,
+          photos: 0,
+          skippedPhotos: 0,
+        },
+      }),
+      expect.objectContaining({ outcome: 'ok', count: 0 }),
+    ]);
+    const text = JSON.stringify(report);
+    expect(text).not.toContain('Al Majaz');
+    expect(text).not.toContain('Песчаный');
+    expect(text).not.toContain('Гарантия');
   });
 
   it('tells a refusal of Hotels_DETAILS as a failed step, and skips it when the search found nothing', async () => {

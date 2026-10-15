@@ -54,6 +54,11 @@ describe('SamoAdapter: the details of a hotel (Hotels_DETAILS, stage 5, part 6)'
       description:
         'Отель расположен на первой линии песчаного пляжа.\n\n• Открытый бассейн\n• Аквапарк',
       location: 'В 35 км от аэропорта Анталии.',
+      address: 'Belek Turizm Merkezi',
+      amenities: [
+        { group: 'Общее', name: 'Wi-Fi' },
+        { group: 'Общее', name: 'до аэропорта (км)', value: '35' },
+      ],
       photos: [
         { url: 'https://samo.example/photos/16531/1.jpg', note: 'Главный корпус' },
         { url: 'https://samo.example/photos/16531/3.jpg' },
@@ -64,6 +69,12 @@ describe('SamoAdapter: the details of a hotel (Hotels_DETAILS, stage 5, part 6)'
 
   it('answers undefined when the supplier has nothing for the hotel', async () => {
     fake.reply('Hotels_DETAILS', { json: { Hotels_DETAILS: { error: 2, message: 'no data' } } });
+
+    expect(await adapter.getHotelDetails('16531')).toBeUndefined();
+  });
+
+  it('answers undefined for the empty string Kompas and Crystal Bay give for a hotel they say nothing of (stage 5, part 6b)', async () => {
+    fake.reply('Hotels_DETAILS', { json: { Hotels_DETAILS: '' } });
 
     expect(await adapter.getHotelDetails('16531')).toBeUndefined();
   });
