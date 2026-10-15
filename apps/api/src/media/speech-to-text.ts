@@ -28,8 +28,9 @@ export const STT_TIMEOUT_MS = 60_000;
 /** The largest file OpenAI takes (25 MB). */
 export const STT_MAX_BYTES = 25_000_000;
 /**
- * A file whose duration is not read without decoding (not Ogg Opus) is sent only up to this size:
- * about three minutes of MP3 at 128 kbit/s, six at 64.
+ * A file whose duration is not read without decoding (not Ogg Opus) is sent only up to this size.
+ * Its duration is guessed at UNREAD_BYTES_PER_SECOND, so `media.maxVoiceSeconds` (300 s) passes
+ * such a file up to about 1.2 MB: an MP3 of 128 kbit/s up to some 75 s.
  */
 export const STT_UNREAD_MAX_BYTES = 3 * 1024 * 1024;
 /**

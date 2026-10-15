@@ -19,6 +19,11 @@ const OPUS_HEAD_MIN = 19;
 const CLUSTER_MS = 5_000;
 /** What the decoder of Opus needs before a seek (the Matroska codec mapping: 80 ms). */
 const SEEK_PRE_ROLL_NS = 80_000_000;
+/**
+ * More packets than this is no voice note: ten minutes (`media.maxVoiceSeconds` at most) of the
+ * shortest frames of Opus (2.5 ms). A file of empty packets would otherwise hold millions of them.
+ */
+export const OGG_MAX_PACKETS = 250_000;
 
 /** One stream of Opus in Ogg, as read. */
 export interface OggOpus {
@@ -29,7 +34,10 @@ export interface OggOpus {
   preSkip: number;
   /** The packets of audio, in order (the two headers left out). */
   packets: Uint8Array[];
-  /** The duration, in seconds: the granule of the last page, less the pre-skip. */
+  /**
+   * The duration, in seconds: the granule of the last page or the samples of the packets, whichever
+   * is more, less the pre-skip.
+   */
   seconds: number;
 }
 
@@ -79,6 +87,8 @@ export function readOggOpus(bytes: Uint8Array): OggOpus | undefined {
       if (lacing < 255) {
         packets.push(concat(pieces));
         pieces = [];
+        // The two headers come before the packets of audio.
+        if (packets.length > OGG_MAX_PACKETS + 2) return undefined;
       }
     }
     const pageGranule = view.getBigInt64(offset + 6, true);
@@ -98,12 +108,15 @@ export function readOggOpus(bytes: Uint8Array): OggOpus | undefined {
     return undefined;
   }
   const preSkip = head[10]! | (head[11]! << 8);
+  // The granule of the last page is what the file says; the packets are what the recognition hears
+  // and bills: the longer of the two, so that a file never passes for shorter than it is.
+  const samples = audio.reduce((total, packet) => total + opusPacketSamples(packet), 0);
   return {
     head,
     channels: head[9]!,
     preSkip,
     packets: audio,
-    seconds: Math.max(0, Number(granule) - preSkip) / OPUS_RATE,
+    seconds: Math.max(0, Math.max(Number(granule), samples) - preSkip) / OPUS_RATE,
   };
 }
 

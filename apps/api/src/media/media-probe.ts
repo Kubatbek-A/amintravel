@@ -243,7 +243,11 @@ export async function runMediaProbe(deps: ProbeDeps, args: ProbeArgs): Promise<P
       }
     }
   }
-  const photo = args.photo && deps.photo !== undefined ? await probePhoto(deps, deps.photo) : null;
+  // The photo's cost is known only from its answer: it is sent while the limit is not reached.
+  const photo =
+    args.photo && deps.photo !== undefined && !stoppedByBudget && totalUsd < args.maxUsd
+      ? await probePhoto(deps, deps.photo)
+      : null;
   if (photo !== null) totalUsd = round(totalUsd + photo.costUsd, 8);
   return {
     voices: lines,

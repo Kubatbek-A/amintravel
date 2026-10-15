@@ -175,21 +175,35 @@ describe('the probe of the recognition of speech', () => {
   it('stops before a request that would pass the limit of dollars', async () => {
     const files = [voice('c1', 60), voice('c2', 60)];
     const speech = new ScriptedSpeechToText([speechText('Привет', { seconds: 60 })]);
+    const model = new ScriptedModelClient();
+    const photo: ProbeFile = {
+      id: 'p1',
+      storageKey: 'whatsapp/2026/10/p1',
+      mimeType: 'image/jpeg',
+      size: 4,
+    };
 
     const report = await runMediaProbe(
       {
         voices: files,
-        photo: undefined,
-        read: (file) => Promise.resolve(files.find((one) => one.id === file.id)!.bytes),
+        photo,
+        read: (file) =>
+          Promise.resolve(
+            file.id === 'p1'
+              ? Uint8Array.of(0xff, 0xd8, 0xff, 0xd9)
+              : files.find((one) => one.id === file.id)!.bytes,
+          ),
         speech,
-        model: new ScriptedModelClient(),
+        model,
         onLine: () => undefined,
       },
-      { voices: 5, formats: ['ogg'], languageSets: [['ru']], photo: false, maxUsd: 0.005 },
+      { voices: 5, formats: ['ogg'], languageSets: [['ru']], photo: true, maxUsd: 0.005 },
     );
 
     expect(speech.requests).toHaveLength(1);
-    expect(report).toMatchObject({ stoppedByBudget: true, totalUsd: 0.0045 });
+    expect(report).toMatchObject({ stoppedByBudget: true, totalUsd: 0.0045, photo: null });
+    // The photo is sent only while the limit is not reached.
+    expect(model.requests).toHaveLength(0);
   });
 
   it('measures one photo: its tokens and cost, never its description', async () => {

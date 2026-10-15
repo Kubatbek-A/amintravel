@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { oggOpusToWebm, opusPacketSamples, readOggOpus } from './ogg-opus.js';
+import { OGG_MAX_PACKETS, oggOpusToWebm, opusPacketSamples, readOggOpus } from './ogg-opus.js';
 import { oggOpusSample } from './ogg-opus-sample.js';
 
 /** One element of EBML as the test reads it: its id (marker bits kept) and its body. */
@@ -41,6 +41,19 @@ const uintOf = (body: Uint8Array): number => body.reduce((value, byte) => value 
 const textOf = (body: Uint8Array): string => new TextDecoder().decode(body);
 const floatOf = (body: Uint8Array): number =>
   new DataView(body.buffer, body.byteOffset, body.byteLength).getFloat64(0);
+
+/** The offset of the last page of a file of Ogg. */
+function lastPage(bytes: Uint8Array): number {
+  let offset = 0;
+  let last = 0;
+  while (offset < bytes.length) {
+    last = offset;
+    const segments = bytes[offset + 26]!;
+    offset += 27 + segments;
+    for (let index = 0; index < segments; index += 1) offset += bytes[last + 27 + index]!;
+  }
+  return last;
+}
 
 describe('Ogg Opus, read without decoding', () => {
   it('tells how long a voice note is by the granule of its last page, less the pre-skip', () => {
@@ -88,6 +101,21 @@ describe('Ogg Opus, read without decoding', () => {
     expect(readOggOpus(new Uint8Array())).toBeUndefined();
     expect(readOggOpus(sample.bytes.subarray(0, sample.bytes.length - 10))).toBeUndefined();
     expect(readOggOpus(vorbis.bytes)).toBeUndefined();
+  });
+
+  it('reads a note no shorter than its packets, whatever the granule of its last page says', () => {
+    const sample = oggOpusSample({ seconds: 60 });
+    const bytes = Uint8Array.from(sample.bytes);
+    // The last page claims five seconds; its packets hold sixty.
+    new DataView(bytes.buffer).setBigInt64(lastPage(bytes) + 6, BigInt(312 + 5 * 48_000), true);
+
+    expect(readOggOpus(bytes)!.seconds).toBeGreaterThan(59.9);
+  });
+
+  it('reads nothing of a file of more packets than a voice note has', () => {
+    const empty = oggOpusSample({ seconds: (OGG_MAX_PACKETS + 50) / 50, packetBytes: 0 });
+
+    expect(readOggOpus(empty.bytes)).toBeUndefined();
   });
 
   it('counts the samples of a packet by its first byte, as RFC 6716 says', () => {

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ] `) syntax for tracking.
 
-**Основа — `main` 9fc9d22** (части 1 и 2 этапа 5 слиты, 31 миграция, `Tests  2875 passed (2875)`, `Test Files  270 passed (270)`). Рабочая ветка `stage-5-part-4` (worktree `$S/s5p4-run`), миграция части — **`0031_voice_transcripts`** (номер — от координатора). Часть 3 (админка базы знаний, ветка `stage-5-part-3`, без миграций) идёт параллельно; если она сольётся первой, ветку переносят на новый `main` (`git rebase main stage-5-part-4`): код частей не пересекается, конфликты возможны только в трёх документах (ниже).
+**Основа — `main` d25573a** (части 1–3 этапа 5 слиты, 31 миграция, `Tests  2908 passed (2908)`, `Test Files  276 passed (276)`; план писался от 9fc9d22 и перенесён `git rebase --onto main 9fc9d22`). Рабочая ветка `stage-5-part-4` (worktree `$S/s5p4-run`), миграция части — **`0031_voice_transcripts`** (номер — от координатора). Часть 3 (админка базы знаний, без миграций) слита в `main`; ветка перенесена на него: код частей не пересекается, конфликты были только в трёх документах (ниже).
 
 **Общие с частью 3 файлы** (правки здесь минимальные и в других местах): `README.md` (часть 3 меняет строку «Раздел «AI»» в «Админке»; здесь — строка очередей, строка «Группа «AI»» в «Настройках», новый пункт «Голосовые» после «Базы знаний», строка образа в «Сервере»), `docs/superpowers/plans/2026-10-14-stage-5/README.md` (обе части вставляют свой раздел «Переносы из части N (план)» перед «## 6.» и строку в конец «Итогов частей» — при переносе конфликт решается вручную: обе вставки, часть 3 первой), `apps/admin/src/i18n/ru.ts` (здесь — только `settings.groups` и `settings.items`; часть 3 пишет в своё пространство `ru-knowledge.ts` и в `ru-ai.ts`, которых эта часть не трогает). Часть 3 меняет `apps/api/src/knowledge/knowledge-search.ts` и `knowledge-store.ts`; эта часть берёт из `knowledge/` только `cleanContent` (`knowledge-text.ts`, часть 3 его не меняет).
 
@@ -14,7 +14,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-05-travel-platform-design.md` — разделы 2 («Распознавание речи»), 4 (`attachments`), 7 («Правила»: расшифровки — данные), 8 («Медиа»: «Ход AI ждёт расшифровку»), 10 (`media.transcribe`), 11 («Не расшифровалось голосовое»), 15 (стоимость), 17 (вопрос 9). Карта этапа: `docs/superpowers/plans/2026-10-14-stage-5/README.md` — разделы 1, 2 («Распознавание речи OpenAI»), 3 (строки «Голос: провайдер», «Голос: формат», «Голос: пределы», «Хранение результата», «Очередь», «Ход ждёт расшифровку», «Время до ответа», «Пока читаю только текст», «Учёт расхода», «Настройки», «Безопасность»), 3а (часть 4), 4 (часть 4), 5 («Переносы из части 1»: промпт WhatsApp), 6, 7 (вопросы 3, 4, 6, 11), 8, 9. Образцы — `01-agency-rules.md`, `02-knowledge-base.md`, `../2026-10-13-stage-4/06-live-check.md`. Порядок работы — `docs/superpowers/PROCESS.md`.
 
-**Откуда взят код плана.** Текст плана написан сразу с полным кодом по основе 9fc9d22: файл, который план заменяет целиком, — это файл основы с правками плана; код отдельно не собирался и не запускался до плана. Затем план применён **один раз** к рабочей ветке `stage-5-part-4` задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, команды — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и вывод drizzle-kit ниже — из этого прогона. Перед прогоном блоки выровнены Prettier (только переносы строк). `schema.ts`, `queues.ts`, `ai-turns.ts`, `ai-replies.ts`, `ai-run-log.ts`, контракты `settings.ts` и `ai-usage.ts`, `ru.ts` админки, тесты со списками (`migrate`, `database`, `schema`, `worker-queue`, `ai-reply-queue`, `ai-usage-api`, `settings.spec`, `test-channel`) и документы меняются правкой скриптом с точными строками (`python3`), а не заменой целиком; их хэши — в сверке основы (задача 1, шаг 1). Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново (`apply-step.mjs` того же шага или скрипт шага на файле основы): (1) задача 1: `lint` — `no-unsafe-assignment` у `new Array(40).fill(0)` в тесте → `new Array<number>(40)`; (2) задача 3: первый прогон тестов задачи после реализации уронил `migrate.int-spec.ts` (список промптов после миграций; удаление таблиц перед проверкой блокировки — `media_runs` ссылается на `attachments`) и `schema.int-spec.ts` (очистка таблиц перед каждым тестом), полный `pnpm check` — ещё `ai-context`, `ai-tables`, `prompts-store`, `prompts-api` и `prompts-edit-api` (действующая версия промпта WhatsApp — 2); их правка вошла в скрипт шага 1, тест отказа `media_runs_status_check` получил `finished_at` (PostgreSQL называет первую по имени нарушенную проверку), а падения шага 2 измерены заново на основе (реализация задачи на время убрана); (3) задача 5: в тесте стоял невидимый символ (`no-irregular-whitespace`) — записан экраном `\u200B`; (4) задача 6: подзапрос расшифровки ссылался на `${messages.id}`, а Drizzle в запросе одной таблицы пишет столбец без её имени — `id` в подзапросе оказывался id вложения, и история показывала простую пометку (тесты `voice-context` и `voice-pipeline`); теперь `messages.id`; `lint` — `require-await` у `beforeAll` без `await`. Ложные падения полного `pnpm check` на медленной машине (отдельно проходят, затем `pnpm build` — код 0): `samo-prices.spec.ts › a large answer` в задачах 3, 4 и 6. Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи. Ложные падения медленной машины (`samo-prices.spec.ts › a large answer` и другие из списка координатора) перезапускаются отдельно; в таблице ниже — числа полного прогона без ложных падений.
+**Откуда взят код плана.** Текст плана написан сразу с полным кодом по основе 9fc9d22 (ветка затем перенесена на `main` d25573a после слияния части 3: `git rebase --onto main 9fc9d22`): файл, который план заменяет целиком, — это файл основы с правками плана; код отдельно не собирался и не запускался до плана. Затем план применён **один раз** к рабочей ветке `stage-5-part-4` задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, команды — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и вывод drizzle-kit ниже — из этого прогона. Перед прогоном блоки выровнены Prettier (только переносы строк). `schema.ts`, `queues.ts`, `ai-turns.ts`, `ai-replies.ts`, `ai-run-log.ts`, контракты `settings.ts` и `ai-usage.ts`, `ru.ts` админки, тесты со списками (`migrate`, `database`, `schema`, `worker-queue`, `ai-reply-queue`, `ai-usage-api`, `settings.spec`, `test-channel`) и документы меняются правкой скриптом с точными строками (`python3`), а не заменой целиком; их хэши — в сверке основы (задача 1, шаг 1). Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново (`apply-step.mjs` того же шага или скрипт шага на файле основы): (1) задача 1: `lint` — `no-unsafe-assignment` у `new Array(40).fill(0)` в тесте → `new Array<number>(40)`; (2) задача 3: первый прогон тестов задачи после реализации уронил `migrate.int-spec.ts` (список промптов после миграций; удаление таблиц перед проверкой блокировки — `media_runs` ссылается на `attachments`) и `schema.int-spec.ts` (очистка таблиц перед каждым тестом), полный `pnpm check` — ещё `ai-context`, `ai-tables`, `prompts-store`, `prompts-api` и `prompts-edit-api` (действующая версия промпта WhatsApp — 2); их правка вошла в скрипт шага 1, тест отказа `media_runs_status_check` получил `finished_at` (PostgreSQL называет первую по имени нарушенную проверку), а падения шага 2 измерены заново на основе (реализация задачи на время убрана); (3) задача 5: в тесте стоял невидимый символ (`no-irregular-whitespace`) — записан экраном `\u200B`; (4) задача 6: подзапрос расшифровки ссылался на `${messages.id}`, а Drizzle в запросе одной таблицы пишет столбец без её имени — `id` в подзапросе оказывался id вложения, и история показывала простую пометку (тесты `voice-context` и `voice-pipeline`); теперь `messages.id`; `lint` — `require-await` у `beforeAll` без `await`. Ложные падения полного `pnpm check` на медленной машине (отдельно проходят, затем `pnpm build` — код 0): `samo-prices.spec.ts › a large answer` в задачах 3, 4 и 6. Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи. Ложные падения медленной машины (`samo-prices.spec.ts › a large answer` и другие из списка координатора) перезапускаются отдельно; в таблице ниже — числа полного прогона без ложных падений.
 
 **Решения части** (направление — карта этапа 5 и задание координатора; подробности выбраны здесь):
 
@@ -24,7 +24,7 @@
 | Проба | `node dist/ai-media-probe.js` в контейнере worker после выкладки (координатор с владельцем); печатает коды, длительности, число символов, стоимость; ни текста, ни имён файлов; в базу не пишет; предел $0,25 | задача 2 |
 | Исход пробы | `STT_OGG_UPLOAD` (`ogg`/`webm`) и `STT_LANGUAGES` (`['ru','ky']`/`['ru']`) — константы; отказ до правки = голосовое не расшифровано, AI просит написать (как до этапа 5), отказ не оплачивается | задача 2 |
 | Формат | `ogg/opus` как есть; запасной — WebM той же записи без перекодирования, своим кодом (`ffmpeg` в образе — +80 МБ ради редкой ветки); MP3/M4A/WAV/WebM/FLAC — как есть, до 3 МиБ | задачи 1, 2 |
-| Длительность до запроса | из файла Ogg Opus (`granule` − `pre-skip`), миллисекунды; WAHA длительность не документирует; файл всё равно скачивается для менеджера, а в OpenAI не уходит длиннее `media.maxVoiceSeconds` | задачи 1, 5 |
+| Длительность до запроса | из файла Ogg Opus: наибольшее из `granule` и длительности пакетов, − `pre-skip`; больше 250 000 пакетов — отказ; миллисекунды; WAHA длительность не документирует; файл всё равно скачивается для менеджера, а в OpenAI не уходит длиннее `media.maxVoiceSeconds` | задачи 1, 5 |
 | Цена | `SPEECH_MODELS` в контракте: `gpt-transcribe` $0,0045/мин; стоимость — по оплаченным секундам ответа (`usage.seconds`), **проверить** шаг оплаты в пробе | задача 2 |
 | Деньги | резерв `media_runs` `running` по длительности **до** запроса под блокировкой `ai.daily-budget` (той же, что у взятия хода); предел исчерпан — `skipped: budget`; ход, проверка между запросами хода и «Расход» считают `ai_runs` + `media_runs` | задачи 5, 7 |
 | Повтор задачи | не `pending` — ничего не делает и не платит; проходящий сбой — повтор очереди (2), отказ или последняя попытка — `failed: stt_<код>` | задача 5 |
@@ -39,20 +39,20 @@
 
 **Вопросы владельцу** (координатор передаёт после слияния; записаны в «Переносы из части 4 (план)» карты): (1) 2 голосовых на кыргызском и 1 смешанное с тестового номера для пробы (карта, раздел 7); (2) голосовые уходят в OpenAI (США) — как решение по тексту этапа 4 (вопрос 3 карты, ответ по умолчанию «да» для тестовых номеров); (3) предел 5 минут на голосовое и общий дневной предел $5 с ходами — оставить ли (вопросы 6 и 11).
 
-**Сколько тестов проходит после каждой задачи.** До части — `Tests  2875 passed (2875)` и `Test Files  270 passed (270)` (`main` 9fc9d22, прогон основы; одно ложное падение `samo-prices.spec.ts › a large answer`). Числа — из прогона плана:
+**Сколько тестов проходит после каждой задачи.** До части — `Tests  2908 passed (2908)` и `Test Files  276 passed (276)` (`main` d25573a). Средний столбец — прогон автора на основе 9fc9d22 (одно ложное падение `samo-prices.spec.ts › a large answer`); числа задач 1–7 в последнем столбце **посчитаны**: прогон автора + 33 теста и 6 файлов части 3 + 2 теста исправления проверки (К1 и К2 в задаче 1); для задачи 8 число — настоящий прогон `pnpm check` после переноса и исправлений.
 
-| После задачи | `Tests` и `Test Files` |
-| --- | --- |
-| 1 | 2880 и 271 |
-| 2 | 2900 и 275 |
-| 3 | 2906 и 276 |
-| 4 | 2912 и 276 |
-| 5 | 2922 и 278 |
-| 6 | 2934 и 282 |
-| 7 | 2936 и 283 |
-| 8 | 2936 и 283 |
+| После задачи | прогон автора (основа 9fc9d22) | `Tests` и `Test Files` (посчитаны; 8 — прогон) |
+| --- | --- | --- |
+| 1 | 2880 и 271 | 2915 и 277 |
+| 2 | 2900 и 275 | 2935 и 281 |
+| 3 | 2906 и 276 | 2941 и 282 |
+| 4 | 2912 и 276 | 2947 и 282 |
+| 5 | 2922 и 278 | 2957 и 284 |
+| 6 | 2934 и 282 | 2969 и 288 |
+| 7 | 2936 и 283 | 2971 и 289 |
+| 8 | 2936 и 283 | 2971 и 289 |
 
-**Часть готова, когда** задачи 1–8 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний, `pnpm build && bash scripts/e2e-smoke.sh` — без ошибок (админка: подписи настроек, контракт `GET /api/usage`), `check-files.mjs` — 0 расхождений. **Выкладка:** новых переменных и сервисов нет; миграция `0031` — при выкладке как обычно; очередь `media.transcribe` создаёт шаг миграций (`APP_QUEUES`). Проба (задача 2, шаг 7) — после выкладки. **Откат образа:** старый образ не знает `media.transcribe` (её задачи ждут в очереди без обработчика и истекают), не читает новые столбцы и `media_runs`; промпт WhatsApp остаётся версией 2 (администратор может активировать версию 1 в «Промптах»); откат безопасен без очистки.
+**Часть готова, когда** задачи 1–8 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний, `pnpm build && bash scripts/e2e-smoke.sh` — без ошибок (админка: подписи настроек, контракт `GET /api/usage`), `check-files.mjs` — 0 расхождений. **Выкладка:** новых переменных и сервисов нет; миграция `0031` — при выкладке как обычно; очередь `media.transcribe` создаёт шаг миграций (`APP_QUEUES`). Проба (задача 2, шаг 7) — после выкладки. **Откат образа:** старый образ не знает `media.transcribe` (её задачи лежат в очереди без обработчика, пока их не удалит срок хранения pg-boss; после возврата новой версии worker их выполнит), не читает новые столбцы и `media_runs`; промпт WhatsApp остаётся версией 2 (администратор может активировать версию 1 в «Промптах»); голосовые, скачанные старым образом, остаются без расшифровки: в истории — «расшифровка не готова», ход их серии ждёт до `media.waitSeconds`; при долгом откате их помечают, как в миграции 0031 (`skipped`, `before_voice`); откат безопасен без очистки.
 
 ## Global Constraints
 
@@ -79,7 +79,7 @@
 ---
 ### Task 1: Ogg Opus без декодирования: длительность голосового и перепаковка в WebM
 
-Голосовое WhatsApp — `audio/ogg; codecs=opus`. Чтобы не платить за длинную запись и не держать ход, длительность нужна **до** отправки в OpenAI: её даёт сам файл — позиция (`granule`) последней страницы Ogg минус `pre-skip` заголовка `OpusHead`, делённые на 48 000 (RFC 7845). Это чтение байтов без декодирования — миллисекунды на файл в сотни килобайт. Второе: страница OpenAI не перечисляет `ogg` (карта, раздел 2), SDK 7.23 — перечисляет; если проба (задача 2) покажет отказ, голосовое уходит в **WebM** — те же пакеты Opus в другом контейнере, без перекодирования (карта, раздел 3, «Голос: формат»). Перепаковщик — здесь, на чистом TypeScript: `ffmpeg` в образе worker прибавил бы ~80 МБ и процесс на каждый файл ради одной редкой ветки. Какой формат уходит — константа `STT_OGG_UPLOAD` задачи 2.
+Голосовое WhatsApp — `audio/ogg; codecs=opus`. Чтобы не платить за длинную запись и не держать ход, длительность нужна **до** отправки в OpenAI: её даёт сам файл — позиция (`granule`) последней страницы Ogg минус `pre-skip` заголовка `OpusHead`, делённые на 48 000 (RFC 7845); если пакеты длиннее, чем говорит `granule` (его пишет отправитель), — длительность по пакетам (файл не выдаёт себя за короткий); пакетов больше 250 000 — не голосовое. Это чтение байтов без декодирования — миллисекунды на файл в сотни килобайт. Второе: страница OpenAI не перечисляет `ogg` (карта, раздел 2), SDK 7.23 — перечисляет; если проба (задача 2) покажет отказ, голосовое уходит в **WebM** — те же пакеты Opus в другом контейнере, без перекодирования (карта, раздел 3, «Голос: формат»). Перепаковщик — здесь, на чистом TypeScript: `ffmpeg` в образе worker прибавил бы ~80 МБ и процесс на каждый файл ради одной редкой ветки. Какой формат уходит — константа `STT_OGG_UPLOAD` задачи 2.
 
 - `readOggOpus(bytes)` — страницы одного потока Ogg, пакеты (пакет, разрезанный между страницами, собирается), `OpusHead` и `OpusTags` первыми; иначе `undefined` (другой контейнер, другой кодек, обрезанный файл). Контрольные суммы страниц не проверяются: файл пришёл целиком от канала, а испорченный пакет только ухудшит распознавание.
 - `opusPacketSamples(packet)` — длительность пакета Opus по его первому байту (RFC 6716, 3.1): нужна для отметок времени WebM.
@@ -95,7 +95,7 @@
 
 - [ ] **Step 1: Убедиться, что основа — та, на которой написан план**
 
-Файлы, которые план меняет правкой скриптом или заменяет целиком, должны быть такими, как в `main` 9fc9d22: иначе правка потеряет чужие изменения.
+Файлы, которые план меняет правкой скриптом или заменяет целиком, должны быть такими, как в `main` d25573a (часть 3 слита; план писался от 9fc9d22): иначе правка потеряет чужие изменения.
 
 Run:
 
@@ -123,9 +123,9 @@ c23f9b1b79cdbaf1dcefbebb356e4d8822810ee5 apps/api/src/ai/ai-context.ts
 bad210036eb53456ebf322b65eeef7066567e417 apps/api/src/ai/ai-usage.ts
 e6741af340a4dc08d6e6844b4a52dce425c80683 apps/api/test/ai-usage-api.int-spec.ts
 440044a76b51583ef31b46ee49af6794aa91eaa8 apps/api/test/support/test-channel.ts
-fbd1e67caeab872dc9c45d841b2eea88a924a335 README.md
+81874dab23c7575d8798f9e0553418e6d139e9f5 README.md
 136a5595878287ba3ab96da5a1e4fce42d7c0219 docs/superpowers/specs/2026-10-05-travel-platform-design.md
-fbb2077ceed87e1d348a682a0528c06e4180e7ae docs/superpowers/plans/2026-10-14-stage-5/README.md
+c192b035656f9243926e393a19500f7dd316ad24 docs/superpowers/plans/2026-10-14-stage-5/README.md
 05127330038d5275e8c686051f05e210d12fcbcb apps/api/test/ai-context.int-spec.ts
 865024615d1a6a49900ed2805f59f1304e4a349e apps/api/test/ai-tables.int-spec.ts
 40769b4cced4a88730a6606bc0af60c5f1be614e apps/api/test/prompts-store.int-spec.ts
@@ -142,7 +142,7 @@ Expected: пустой вывод. Иначе остановитесь и соо
 
 ```ts
 import { describe, expect, it } from 'vitest';
-import { oggOpusToWebm, opusPacketSamples, readOggOpus } from './ogg-opus.js';
+import { OGG_MAX_PACKETS, oggOpusToWebm, opusPacketSamples, readOggOpus } from './ogg-opus.js';
 import { oggOpusSample } from './ogg-opus-sample.js';
 
 /** One element of EBML as the test reads it: its id (marker bits kept) and its body. */
@@ -184,6 +184,19 @@ const uintOf = (body: Uint8Array): number => body.reduce((value, byte) => value 
 const textOf = (body: Uint8Array): string => new TextDecoder().decode(body);
 const floatOf = (body: Uint8Array): number =>
   new DataView(body.buffer, body.byteOffset, body.byteLength).getFloat64(0);
+
+/** The offset of the last page of a file of Ogg. */
+function lastPage(bytes: Uint8Array): number {
+  let offset = 0;
+  let last = 0;
+  while (offset < bytes.length) {
+    last = offset;
+    const segments = bytes[offset + 26]!;
+    offset += 27 + segments;
+    for (let index = 0; index < segments; index += 1) offset += bytes[last + 27 + index]!;
+  }
+  return last;
+}
 
 describe('Ogg Opus, read without decoding', () => {
   it('tells how long a voice note is by the granule of its last page, less the pre-skip', () => {
@@ -231,6 +244,21 @@ describe('Ogg Opus, read without decoding', () => {
     expect(readOggOpus(new Uint8Array())).toBeUndefined();
     expect(readOggOpus(sample.bytes.subarray(0, sample.bytes.length - 10))).toBeUndefined();
     expect(readOggOpus(vorbis.bytes)).toBeUndefined();
+  });
+
+  it('reads a note no shorter than its packets, whatever the granule of its last page says', () => {
+    const sample = oggOpusSample({ seconds: 60 });
+    const bytes = Uint8Array.from(sample.bytes);
+    // The last page claims five seconds; its packets hold sixty.
+    new DataView(bytes.buffer).setBigInt64(lastPage(bytes) + 6, BigInt(312 + 5 * 48_000), true);
+
+    expect(readOggOpus(bytes)!.seconds).toBeGreaterThan(59.9);
+  });
+
+  it('reads nothing of a file of more packets than a voice note has', () => {
+    const empty = oggOpusSample({ seconds: (OGG_MAX_PACKETS + 50) / 50, packetBytes: 0 });
+
+    expect(readOggOpus(empty.bytes)).toBeUndefined();
   });
 
   it('counts the samples of a packet by its first byte, as RFC 6716 says', () => {
@@ -320,6 +348,11 @@ const OPUS_HEAD_MIN = 19;
 const CLUSTER_MS = 5_000;
 /** What the decoder of Opus needs before a seek (the Matroska codec mapping: 80 ms). */
 const SEEK_PRE_ROLL_NS = 80_000_000;
+/**
+ * More packets than this is no voice note: ten minutes (`media.maxVoiceSeconds` at most) of the
+ * shortest frames of Opus (2.5 ms). A file of empty packets would otherwise hold millions of them.
+ */
+export const OGG_MAX_PACKETS = 250_000;
 
 /** One stream of Opus in Ogg, as read. */
 export interface OggOpus {
@@ -330,7 +363,10 @@ export interface OggOpus {
   preSkip: number;
   /** The packets of audio, in order (the two headers left out). */
   packets: Uint8Array[];
-  /** The duration, in seconds: the granule of the last page, less the pre-skip. */
+  /**
+   * The duration, in seconds: the granule of the last page or the samples of the packets, whichever
+   * is more, less the pre-skip.
+   */
   seconds: number;
 }
 
@@ -380,6 +416,8 @@ export function readOggOpus(bytes: Uint8Array): OggOpus | undefined {
       if (lacing < 255) {
         packets.push(concat(pieces));
         pieces = [];
+        // The two headers come before the packets of audio.
+        if (packets.length > OGG_MAX_PACKETS + 2) return undefined;
       }
     }
     const pageGranule = view.getBigInt64(offset + 6, true);
@@ -399,12 +437,15 @@ export function readOggOpus(bytes: Uint8Array): OggOpus | undefined {
     return undefined;
   }
   const preSkip = head[10]! | (head[11]! << 8);
+  // The granule of the last page is what the file says; the packets are what the recognition hears
+  // and bills: the longer of the two, so that a file never passes for shorter than it is.
+  const samples = audio.reduce((total, packet) => total + opusPacketSamples(packet), 0);
   return {
     head,
     channels: head[9]!,
     preSkip,
     packets: audio,
-    seconds: Math.max(0, Number(granule) - preSkip) / OPUS_RATE,
+    seconds: Math.max(0, Math.max(Number(granule), samples) - preSkip) / OPUS_RATE,
   };
 }
 
@@ -719,7 +760,7 @@ export function oggOpusSample(options: OggOpusSampleOptions): OggOpusSample {
 
 Run: `pnpm vitest run apps/api/src/media/ogg-opus.spec.ts`
 
-Expected: PASS — `Test Files  1 passed (1)`, `Tests  5 passed (5)`.
+Expected: PASS — `Test Files  1 passed (1)`, `Tests  7 passed (7)`.
 
 - [ ] **Step 6: Проверить перепаковку на настоящей записи (`ffmpeg`)**
 
@@ -737,10 +778,10 @@ writeFileSync(process.argv[1] + '/voice.webm', oggOpusToWebm(ogg));
 " "$T" && ffprobe -v error -show_entries format=format_name,duration:stream=codec_name,channels,sample_rate -of compact=p=0 "$T/voice.webm" && ffmpeg -v error -i "$T/voice.webm" -f null - && echo "webm decoded without errors"; rm -rf "$T"
 ```
 
-Expected (прогон плана; `ffmpeg` 7.1.1): длительность Ogg — ровно запись; у WebM `duration` — конец последнего пакета вместе с `pre-skip` и добивкой кодировщика (их отбрасывает декодер по `CodecDelay`):
+Expected (прогон плана; `ffmpeg` 7.1.1): длительность Ogg — по пакетам, на добивку кодировщика (меньше одного пакета) длиннее записи; у WebM `duration` — конец последнего пакета вместе с `pre-skip` и добивкой кодировщика (их отбрасывает декодер по `CodecDelay`):
 
 ```
-ogg seconds 7.000 packets 351 pre-skip 312
+ogg seconds 7.013 packets 351 pre-skip 312
 codec_name=opus|sample_rate=48000|channels=1
 format_name=matroska,webm|duration=7.020000
 webm decoded without errors
@@ -750,7 +791,7 @@ webm decoded without errors
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  2880 passed (2880)`, `Test Files  271 passed (271)`.
+Expected: код 0; `Tests  2915 passed (2915)`, `Test Files  277 passed (277)`.
 
 - [ ] **Step 8: Коммит**
 
@@ -1308,21 +1349,35 @@ describe('the probe of the recognition of speech', () => {
   it('stops before a request that would pass the limit of dollars', async () => {
     const files = [voice('c1', 60), voice('c2', 60)];
     const speech = new ScriptedSpeechToText([speechText('Привет', { seconds: 60 })]);
+    const model = new ScriptedModelClient();
+    const photo: ProbeFile = {
+      id: 'p1',
+      storageKey: 'whatsapp/2026/10/p1',
+      mimeType: 'image/jpeg',
+      size: 4,
+    };
 
     const report = await runMediaProbe(
       {
         voices: files,
-        photo: undefined,
-        read: (file) => Promise.resolve(files.find((one) => one.id === file.id)!.bytes),
+        photo,
+        read: (file) =>
+          Promise.resolve(
+            file.id === 'p1'
+              ? Uint8Array.of(0xff, 0xd8, 0xff, 0xd9)
+              : files.find((one) => one.id === file.id)!.bytes,
+          ),
         speech,
-        model: new ScriptedModelClient(),
+        model,
         onLine: () => undefined,
       },
-      { voices: 5, formats: ['ogg'], languageSets: [['ru']], photo: false, maxUsd: 0.005 },
+      { voices: 5, formats: ['ogg'], languageSets: [['ru']], photo: true, maxUsd: 0.005 },
     );
 
     expect(speech.requests).toHaveLength(1);
-    expect(report).toMatchObject({ stoppedByBudget: true, totalUsd: 0.0045 });
+    expect(report).toMatchObject({ stoppedByBudget: true, totalUsd: 0.0045, photo: null });
+    // The photo is sent only while the limit is not reached.
+    expect(model.requests).toHaveLength(0);
   });
 
   it('measures one photo: its tokens and cost, never its description', async () => {
@@ -1485,8 +1540,9 @@ export const STT_TIMEOUT_MS = 60_000;
 /** The largest file OpenAI takes (25 MB). */
 export const STT_MAX_BYTES = 25_000_000;
 /**
- * A file whose duration is not read without decoding (not Ogg Opus) is sent only up to this size:
- * about three minutes of MP3 at 128 kbit/s, six at 64.
+ * A file whose duration is not read without decoding (not Ogg Opus) is sent only up to this size.
+ * Its duration is guessed at UNREAD_BYTES_PER_SECOND, so `media.maxVoiceSeconds` (300 s) passes
+ * such a file up to about 1.2 MB: an MP3 of 128 kbit/s up to some 75 s.
  */
 export const STT_UNREAD_MAX_BYTES = 3 * 1024 * 1024;
 /**
@@ -2028,7 +2084,11 @@ export async function runMediaProbe(deps: ProbeDeps, args: ProbeArgs): Promise<P
       }
     }
   }
-  const photo = args.photo && deps.photo !== undefined ? await probePhoto(deps, deps.photo) : null;
+  // The photo's cost is known only from its answer: it is sent while the limit is not reached.
+  const photo =
+    args.photo && deps.photo !== undefined && !stoppedByBudget && totalUsd < args.maxUsd
+      ? await probePhoto(deps, deps.photo)
+      : null;
   if (photo !== null) totalUsd = round(totalUsd + photo.costUsd, 8);
   return {
     voices: lines,
@@ -2196,7 +2256,7 @@ Expected: PASS — `Test Files  4 passed (4)`, `Tests  20 passed (20)`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  2900 passed (2900)`, `Test Files  275 passed (275)`.
+Expected: код 0; `Tests  2935 passed (2935)`, `Test Files  281 passed (281)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -2885,7 +2945,7 @@ Expected: PASS — `Test Files  9 passed (9)`, `Tests  77 passed (77)`; `db:chec
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  2906 passed (2906)`, `Test Files  276 passed (276)`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2905 passed (2906)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
+Expected: код 0; `Tests  2941 passed (2941)`, `Test Files  282 passed (282)`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2940 passed (2941)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 8: Коммит**
 
@@ -3063,7 +3123,7 @@ Expected: PASS — `Test Files  2 passed (2)`, `Tests  129 passed (129)` (`setti
 
 Run: `pnpm check && pnpm build && bash scripts/e2e-smoke.sh`
 
-Expected: код 0; `Tests  2912 passed (2912)`, `Test Files  276 passed (276)`; `e2e-smoke.sh` — `migrate: "applied":32`, `e2e exit: 0 4 passed`, `error lines: 0`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2911 passed (2912)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` и `e2e-smoke.sh` — код 0.
+Expected: код 0; `Tests  2947 passed (2947)`, `Test Files  282 passed (282)`; `e2e-smoke.sh` — `migrate: "applied":32`, `e2e exit: 0 4 passed`, `error lines: 0`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2946 passed (2947)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` и `e2e-smoke.sh` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -4556,7 +4616,7 @@ Expected: PASS — `Test Files  4 passed (4)`, `Tests  21 passed (21)`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  2922 passed (2922)`, `Test Files  278 passed (278)`.
+Expected: код 0; `Tests  2957 passed (2957)`, `Test Files  284 passed (284)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -5919,7 +5979,7 @@ Expected: PASS — `Test Files  4 passed (4)`, `Tests  12 passed (12)`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  2934 passed (2934)`, `Test Files  282 passed (282)`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2933 passed (2934)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
+Expected: код 0; `Tests  2969 passed (2969)`, `Test Files  288 passed (288)`. В прогоне плана — ложное падение `samo-prices.spec.ts › a large answer` (`1 failed | 2968 passed (2969)`); отдельно — `Tests  59 passed (59)`, затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -6476,7 +6536,7 @@ Expected: PASS — `Test Files  2 passed (2)`, `Tests  7 passed (7)`.
 
 Run: `pnpm check && pnpm build && bash scripts/e2e-smoke.sh`
 
-Expected: код 0; `Tests  2936 passed (2936)`, `Test Files  283 passed (283)`; `e2e-smoke.sh` — `migrate: "applied":32`, `e2e exit: 0 4 passed`, `error lines: 0`.
+Expected: код 0; `Tests  2971 passed (2971)`, `Test Files  289 passed (289)`; `e2e-smoke.sh` — `migrate: "applied":32`, `e2e exit: 0 4 passed`, `error lines: 0`.
 
 - [ ] **Step 6: Коммит**
 
@@ -6513,7 +6573,7 @@ VOICE = (
     'клиента (`audio`, входящее) после `media.fetch` получает `attachments.extract_status = pending` и '
     'задачу `media.transcribe` (`VoiceTranscriber`): она идёт во время ожидания тишины. Проверки до '
     'запроса, от дешёвых: выключатель `media.voiceEnabled`, ключ (`no_key` — без исключения), список '
-    'разрешённых, размер (25 МБ), длительность из самого файла Ogg Opus (`granule` − `pre-skip`, без '
+    'разрешённых, размер (25 МБ), длительность из самого файла Ogg Opus (наибольшее из `granule` и длительности пакетов, − `pre-skip`, без '
     'декодирования, `ogg-opus.ts`) не больше `media.maxVoiceSeconds`; затем резерв стоимости в '
     '`media_runs` (`running`) под той же блокировкой `ai.daily-budget`, что у взятия хода, — дневной '
     'предел `ai.dailyBudgetUsd` общий для ходов и расшифровки (`daily-spend.ts`: `ai_runs` + '
@@ -6542,7 +6602,7 @@ CARRY = r'''
 
 Решения части 4 (план `04-voice.md`), которые касаются следующих частей, и что оставлено.
 
-- **Проба** (задача 2, шаг 7) — после выкладки части, координатор с владельцем: `oggTaken`, `kyTaken`, время на 30 с речи, оплаченные секунды против длительности файла (шаг оплаты — **проверить**), токены одного фото у `gpt-6-luna`; исход — константы `STT_OGG_UPLOAD` и `STT_LANGUAGES` (одна строка и её тест); числа — в «Итоги частей». До пробы голосовые уже расшифровываются; отказ OpenAI (400) не оплачивается и даёт пометку «не расшифровано».
+- **Проба** (задача 2, шаг 7) — после выкладки части, координатор с владельцем: `oggTaken`, `kyTaken`, время на 30 с речи, оплаченные секунды против длительности файла (шаг оплаты — **проверить**), токены одного фото у `gpt-6-luna`; исход — константы `STT_OGG_UPLOAD` и `STT_LANGUAGES` (одна строка и её тест); числа — в «Итоги частей». До пробы голосовые уже расшифровываются; отказ OpenAI (400) не оплачивается и даёт пометку «не расшифровано». Если `billedSeconds` у всех `null` — `gpt-transcribe` платится токенами: цену и `speechCostUsd` пересчитать до следующей части.
 - **Часть 5 (фото).** Готово для неё: `attachments.extract_*` (у фото — описание), `media_runs` (`kind: 'describe'`, `input_tokens`, `output_tokens`), `GET /api/usage` → `media` по дню, виду и модели и в `totalUsd`, дневной предел (`spentSince`, `lockDailyBudget`), `LaterReason` `media`. Часть 5 добавляет: `media.photoEnabled` и `media.photosPerSeries` в группу «Медиа»; ожидание хода (`#voiceWait`) — и для фото серии (сейчас только `audio`); пометки фото в истории; третью версию промпта `system.channel.whatsapp` (фото) тем же условием миграции; строки «Голосовые»/«Фото» в «AI» → «Расход» и расшифровку под голосовым в «Диалогах» (менеджер и администратор; событие `message.updated` уже приходит — обновление вложения вызывает `attachments_notify_change`).
 - **Часть 7.** `ai-eval`: голосовое с готовой расшифровкой — `HistoryMessage.voice` (`{ file: 'stored', extract: 'done', text, error: null }`) в `EvalWorld`; диалог `ru-12-voice` сейчас — голосовое без файла (`[голосовое сообщение]`). Замеры живой проверки: время от сообщения до `extracted_at`, доля ходов с `later:media` (журнал `AI turn put off`, `reason: media`), `media_runs` за день, память worker при двух расшифровках сразу; качество ru/ky — ≥ 8 из 10.
 - **Кеш промпта.** Выкладка меняет префикс один раз: строка `AI_RULES` о голосовых и промпт WhatsApp v2. Расшифровка, пришедшая после хода, который её не дождался, со следующего хода встаёт на место пометки — префикс с этого сообщения меняется один раз (как при правке сообщения).
@@ -6636,13 +6696,13 @@ edits = [
     (MAP, '\n## 6. Учесть из этапов 1–4\n', CARRY + '\n## 6. Учесть из этапов 1–4\n'),
     (
         MAP,
-        'роль `amin` — владелец базы.\n',
-        'роль `amin` — владелец базы.\n'
+        '`restore.reset()` при «Отмена» (ошибка прежней попытки) в `history-dialog.tsx`.\n',
+        '`restore.reset()` при «Отмена» (ошибка прежней попытки) в `history-dialog.tsx`.\n'
         '- **Часть 4** — план `04-voice.md` (8 задач: Ogg Opus без декодирования; распознавание речи '
         '`SpeechToText` и проба; столбцы `attachments.extract_*`, `media_runs` и промпт WhatsApp v2 — '
         'миграция `0031_voice_transcripts`; настройки «Медиа»; задача `media.transcribe`; ход читает '
         'расшифровку и ждёт её; расход в дневном пределе и `GET /api/usage`; документы). Основа — `main` '
-        '9fc9d22. Миграция `0031_voice_transcripts`. Тесты: 2875 → 2936 (270 → 283 файлов); `db:check` — без замечаний; `e2e-smoke.sh` — `applied: 32`, 4 passed; `check-files` — 0 расхождений. Проба — после выкладки (задача 2, шаг 7).\n',
+        'd25573a (план писался от 9fc9d22, перенесён). Миграция `0031_voice_transcripts`. Тесты: 2908 → 2971 (276 → 289 файлов); `db:check` — без замечаний; `e2e-smoke.sh` — `applied: 32`, 4 passed; `check-files` — 0 расхождений. Проба — после выкладки (задача 2, шаг 7).\n',
     ),
 ]
 texts = {}
@@ -6666,7 +6726,7 @@ Expected: `docs updated`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  2936 passed (2936)`, `Test Files  283 passed (283)` (документы тестов не меняют).
+Expected: код 0; `Tests  2971 passed (2971)`, `Test Files  289 passed (289)` (документы тестов не меняют).
 
 - [ ] **Step 3: Коммит**
 
