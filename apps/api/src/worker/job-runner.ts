@@ -38,17 +38,34 @@ export function isLastAttempt(job: { retryCount: number; retryLimit: number }): 
   return job.retryCount >= job.retryLimit;
 }
 
+/**
+ * The jobs of a batch in the order pg-boss picks them — higher priority first, then the older one
+ * first (`created_on`): it picks the oldest, but hands a batch over in the order its UPDATE returns
+ * the rows, which is none in particular (stage 5, part 6c: twelve jobs came 0, 2, 3, 1, 4, 9, …). A
+ * retried job is older than the rest and comes first, as pg-boss would fetch it.
+ */
+export function inSentOrder<T extends { priority: number; createdOn: Date }>(
+  jobs: readonly T[],
+): T[] {
+  return [...jobs].sort(
+    (a, b) => b.priority - a.priority || a.createdOn.getTime() - b.createdOn.getTime(),
+  );
+}
+
 /** The handlers this worker process runs: the application's, plus a test's own. */
 export const JOB_HANDLERS = Symbol('JOB_HANDLERS');
 export const JOB_RUNNER_OPTIONS = Symbol('JOB_RUNNER_OPTIONS');
 
 /**
  * What `work()` gets. The literal `true`s give the handler `JobWithMetadata` and make it answer one
- * `JobResult` per job, which is how a job goes to the dead-letter queue without its retries.
+ * `JobResult` per job, which is how a job goes to the dead-letter queue without its retries — and
+ * how one job of a batch fails alone.
  */
 interface JobRunnerWorkOptions {
   pollingIntervalSeconds: number;
   localConcurrency: number;
+  batchSize: number;
+  burstWhenBatchFull: boolean;
   includeMetadata: true;
   perJobResults: true;
 }
@@ -63,6 +80,12 @@ export interface JobRunnerOptions {
  * NestJS bootstraps global modules before the others, in their `imports` order), then the
  * recurring schedules. Logs each job's outcome with its id, queue and attempt — never its data,
  * which may hold personal information.
+ *
+ * A queue that says so (`QueueDefinition.batchSize`, stage 5, part 6c) is fetched in batches: the
+ * jobs of a batch run one after another, in the order they were sent (inSentOrder), and while
+ * batches come full the next is fetched at once (`burstWhenBatchFull`), not after the pause of an
+ * idle queue. A job that fails fails alone: the others of its batch complete, and only it is
+ * retried.
  *
  * In a release check (`AMIN_RELEASE_CHECK=1`, the candidate worker of `deploy.sh`) it does
  * neither: the running release keeps doing the work and keeps its schedules, and the candidate
@@ -87,19 +110,25 @@ export class JobRunner implements OnApplicationBootstrap {
       return;
     }
     for (const handler of this.handlers) {
+      const batchSize = handler.queue.batchSize ?? 1;
       await this.boss.work<object, void, JobRunnerWorkOptions>(
         handler.queue.name,
         {
           pollingIntervalSeconds: this.options.queuePollSeconds,
           // One at a time, unless the queue says more (the AI's turns: QueueDefinition.concurrency).
           localConcurrency: handler.queue.concurrency ?? 1,
+          // One job a fetch, unless the queue says more (the channel's events): a full batch means
+          // more are waiting, and the next is fetched at once.
+          batchSize,
+          burstWhenBatchFull: batchSize > 1,
           // The job's own retry limit (copied when it was sent), not the registry's current one.
           includeMetadata: true,
           perJobResults: true,
         },
         async (jobs: JobWithMetadata[]) => {
+          // In the order they were sent, one after another: the next waits for the one before.
           const results: JobResult[] = [];
-          for (const job of jobs) results.push(await this.run(handler, job));
+          for (const job of inSentOrder(jobs)) results.push(await this.run(handler, job));
           return results;
         },
       );
@@ -120,8 +149,9 @@ export class JobRunner implements OnApplicationBootstrap {
   }
 
   /**
-   * Runs one job and says how it ended: completed, or (TerminalJobError) dead-lettered at once.
-   * Any other error is thrown on, and pg-boss fails the attempt and retries it while it can.
+   * Runs one job and says how it ended: completed; dead-lettered at once (TerminalJobError); or
+   * failed — pg-boss keeps the error as the job's output, as for a thrown one, and retries the job
+   * while it can. A failure is answered, not thrown: a throw would fail every job of the batch.
    */
   private async run(handler: JobHandler, job: JobWithMetadata): Promise<JobResult> {
     const started = performance.now();
@@ -151,7 +181,7 @@ export class JobRunner implements OnApplicationBootstrap {
       const line = { ...fields, err: error, ms };
       if (attempt >= attempts) this.logger.error(line, 'job failed');
       else this.logger.warn(line, 'job failed');
-      throw error;
+      return { id: job.id, status: 'failed', output: error };
     }
   }
 }
