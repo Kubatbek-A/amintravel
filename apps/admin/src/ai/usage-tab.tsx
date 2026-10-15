@@ -1,3 +1,4 @@
+import type { UsageMediaDay } from '@amin/contracts';
 import {
   Alert,
   Badge,
@@ -73,9 +74,57 @@ function Today() {
 }
 
 /**
+ * The requests about the customers' files by day (stage 5, parts 4 and 5): «Голосовые» — the
+ * recognition of speech, by minutes of audio; «Фото» — the descriptions, by tokens. They count
+ * against the same daily limit as the turns.
+ */
+function MediaDays({ media }: { media: readonly UsageMediaDay[] }) {
+  const { t } = useTranslation();
+  return (
+    <Table.ScrollContainer minWidth={760}>
+      <Table striped aria-label={t('ai.usage.mediaTable')}>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>{t('ai.usage.date')}</Table.Th>
+            <Table.Th>{t('ai.usage.kind')}</Table.Th>
+            <Table.Th>{t('ai.usage.modelColumn')}</Table.Th>
+            <Table.Th>{t('ai.usage.requests')}</Table.Th>
+            <Table.Th>{t('ai.usage.minutes')}</Table.Th>
+            <Table.Th>{t('ai.usage.input')}</Table.Th>
+            <Table.Th>{t('ai.usage.output')}</Table.Th>
+            <Table.Th>{t('ai.usage.cost')}</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {media.map((day) => (
+            <Table.Tr key={`${day.date}-${day.kind}-${day.model}`}>
+              <Table.Td>{formatDay(day.date)}</Table.Td>
+              <Table.Td>{t(`ai.usage.kinds.${day.kind}`)}</Table.Td>
+              <Table.Td>{day.model}</Table.Td>
+              <Table.Td>{formatDecimal(day.runs, 0)}</Table.Td>
+              <Table.Td>
+                {day.kind === 'transcribe' ? formatDecimal(day.audioSeconds / 60, 1) : '—'}
+              </Table.Td>
+              <Table.Td>
+                {day.kind === 'describe' ? formatDecimal(day.inputTokens, 0) : '—'}
+              </Table.Td>
+              <Table.Td>
+                {day.kind === 'describe' ? formatDecimal(day.outputTokens, 0) : '—'}
+              </Table.Td>
+              <Table.Td>{dollars(day.costUsd)}</Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Table.ScrollContainer>
+  );
+}
+
+/**
  * What the AI costs (spec, sections 9 «AI» and 15; stage 4, part 5): today against the daily
  * limit, then the last 30 days by day and model — passes, tokens and dollars, by the prices of the
- * models at the time of each pass.
+ * models at the time of each pass; then the voice messages and the photos (stage 5, parts 4 and 5),
+ * in the total too.
  */
 export function UsageTab() {
   const { t } = useTranslation();
@@ -107,9 +156,10 @@ export function UsageTab() {
             total: dollars(totalUsd),
           })}
         </Text>
-        {usage.data.days.length === 0 ? (
+        {usage.data.days.length === 0 && usage.data.media.length === 0 && (
           <Text c="dimmed">{t('ai.usage.empty')}</Text>
-        ) : (
+        )}
+        {usage.data.days.length > 0 && (
           <Table.ScrollContainer minWidth={760}>
             <Table striped aria-label={t('ai.usage.table')}>
               <Table.Thead>
@@ -140,6 +190,12 @@ export function UsageTab() {
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
+        )}
+        {usage.data.media.length > 0 && (
+          <>
+            <Title order={4}>{t('ai.usage.mediaTitle')}</Title>
+            <MediaDays media={usage.data.media} />
+          </>
         )}
       </Stack>
     );
