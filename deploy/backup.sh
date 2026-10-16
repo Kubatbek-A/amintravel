@@ -13,7 +13,8 @@
 #      BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY) or off;
 #   3. the encryption password BACKUP_PASSWORD: made here once into .env when it is missing, never
 #      shown (without it the backups cannot be read: the owner keeps a copy);
-#   4. refuses when the disk cannot hold the dumps with 1 GB to spare;
+#   4. refuses when the disk cannot hold the dumps with 1 GB to spare (and, for local, what the
+#      repository does not hold yet of the dumps and the volume);
 #   5. pg_dump (custom format) of the database `amin` and of every database of the role `waha`
 #      (the session and store of WhatsApp), with the counts the restore check compares against;
 #   6. restic backs up the dumps and the files of the volume `media` (read-only; files being
@@ -86,9 +87,9 @@ case ${1:-} in
       echo "usage: backup.sh restore DIRECTORY [SNAPSHOT]" >&2
       exit 2
     }
-    backup_begin restore 1800
-    # A restore by hand leaves the status of the nightly backup as it is.
+    # A restore by hand leaves the status of the nightly backup as it is and pings nothing.
     STATUS_WRITTEN=1
+    backup_begin restore 1800
     STEP=restore
     restore_snapshot "$2" "${3:-}"
     exit 0
@@ -116,6 +117,10 @@ if [ -z "${BACKUP_PASSWORD:-}" ]; then
   if [ -n "$(tail -c 1 .env)" ]; then printf '\n' >>.env; fi
   printf 'BACKUP_PASSWORD=%s\n' "$BACKUP_PASSWORD" >>.env
   chmod 600 .env
+  # The repository is made with this password only once .env holds it in full, on the disk.
+  [ "$(sed -n 's/^BACKUP_PASSWORD=//p' .env | tail -n 1)" = "$BACKUP_PASSWORD" ] ||
+    fail config "the encryption password could not be written to .env"
+  sync
   export BACKUP_PASSWORD
   log "made the encryption password of the backups: BACKUP_PASSWORD in .env (never shown)"
 fi
@@ -126,12 +131,29 @@ ensure_restic_image
 STEP=repository
 open_repository init
 
+STEP=media
+docker volume inspect "$MEDIA_VOLUME" >/dev/null 2>&1 || fail media_volume "the volume $MEDIA_VOLUME does not exist"
+# The files of the volume (*.part, being written, left out) and its KB.
+media=$(docker run --rm --user "$(id -u):$(id -g)" --network none -v "$MEDIA_VOLUME:/data/media:ro" \
+  --entrypoint sh "$RESTIC_IMAGE" -c "find /data/media -type f ! -name '*.part' | wc -l; du -sk /data/media | cut -f 1" 2>"$WORK/media.err") ||
+  { log_output "$WORK/media.err"; fail media_count "the files of the volume could not be counted"; }
+media_files=$(printf '%s\n' "$media" | sed -n 1p | tr -d ' ')
+media_kb=$(printf '%s\n' "$media" | sed -n 2p | tr -d ' ')
+if ! is_num "$media_files" || ! is_num "$media_kb"; then fail media_count "the files of the volume could not be counted"; fi
+
 STEP=disk_space
 databases_kb=$(live_sql "$DATABASES_KB_SQL")
 is_num "$databases_kb" || fail disk_space "the size of the databases is not known"
 free=$(free_kb backups)
+# The dumps with 1 GB to spare; a local repository, on this disk too, grows by at most what it does
+# not hold yet: the dumps and the volume, less the repository as it is.
 needed=$((databases_kb + 1048576))
-is_num "$free" && [ "$free" -ge "$needed" ] || fail disk_space "free ${free} KB, needed ${needed} KB"
+if [ "$TARGET" = local ]; then
+  repo_kb=$(du -sk backup-repo | cut -f 1)
+  growth=$((databases_kb + media_kb - repo_kb))
+  if [ "$growth" -gt 0 ]; then needed=$((needed + growth)); fi
+fi
+if ! is_num "$free" || [ "$free" -lt "$needed" ]; then fail disk_space "free ${free} KB, needed ${needed} KB"; fi
 
 STEP=db_dump
 rm -rf backups/staging
@@ -153,13 +175,6 @@ for name in $waha_databases; do
   waha_count=$((waha_count + 1))
 done
 
-STEP=media
-docker volume inspect "$MEDIA_VOLUME" >/dev/null 2>&1 || fail media_volume "the volume $MEDIA_VOLUME does not exist"
-media_files=$(docker run --rm --user "$(id -u):$(id -g)" --network none -v "$MEDIA_VOLUME:/data/media:ro" \
-  --entrypoint sh "$RESTIC_IMAGE" -c "find /data/media -type f ! -name '*.part' | wc -l" 2>"$WORK/media.err") ||
-  { log_output "$WORK/media.err"; fail media_count "the files of the volume could not be counted"; }
-media_files=$(printf '%s' "$media_files" | tr -d ' \n')
-is_num "$media_files" || fail media_count "the files of the volume could not be counted"
 printf 'messages=%s\nattachments=%s\nmedia_files=%s\nwaha_databases=%s\n' \
   "$messages" "$attachments" "$media_files" "$waha_count" >backups/staging/counts
 

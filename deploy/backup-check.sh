@@ -8,7 +8,7 @@
 #   2. `restic check`, reading 5 % of the data of the repository;
 #   3. restores the latest snapshot's dumps and 20 random files of `media` (avatars left out: they
 #      are replaced in place) into a temporary directory under backups/;
-#   4. starts a PostgreSQL of its own (postgres:18.6, 512 MB, a network of its own with no way out,
+#   4. starts a PostgreSQL of its own (the image of the running database, 512 MB, a network of its own with no way out,
 #      a random password) and restores the dumps into it: `amin` and the databases of WAHA;
 #   5. runs the migrations of the running image (APP_IMAGE) on the restored database;
 #   6. compares: tables and migrations as in the running database; at least the rows of messages
@@ -42,6 +42,8 @@ cleanup_kind() {
   if [ -n "$RESTORE_DIR" ]; then rm -rf "$RESTORE_DIR"; fi
 }
 backup_begin check 3600
+# Left over by a check that was killed (its dumps): removed under the lock. Not check.log.
+find backups -maxdepth 1 -type d -name 'check.??????' -exec rm -rf {} +
 
 if [ "$TARGET" = off ]; then
   log "BACKUP_TARGET=off: nothing to check"
@@ -123,8 +125,11 @@ export CHECK_DB_PASSWORD
   printf 'POSTGRES_USER=amin\nPOSTGRES_PASSWORD=%s\nPOSTGRES_DB=amin\n' "$CHECK_DB_PASSWORD" >"$WORK/db.env"
   printf 'DATABASE_URL=postgres://amin:%s@%s-db:5432/amin\nLOG_LEVEL=warn\n' "$CHECK_DB_PASSWORD" "$CHECK_NAME" >"$WORK/migrate.env"
 )
+# The image of the running database, by its ID: the same version as the one backed up.
+db_image=$(docker inspect --format '{{.Image}}' "$(compose ps -q db)") ||
+  fail database "the image of the running database is not known"
 docker run -d --name "$CHECK_NAME-db" --network "$CHECK_NAME" --env-file "$WORK/db.env" \
-  --memory 512m --memory-swap 512m --shm-size 128m --cpu-shares 256 postgres:18.6 >/dev/null 2>"$WORK/db.err" ||
+  --memory 512m --memory-swap 512m --shm-size 128m --cpu-shares 256 "$db_image" >/dev/null 2>"$WORK/db.err" ||
   { log_output "$WORK/db.err"; fail database "the database of the check did not start"; }
 ready=0
 for _ in $(seq 1 90); do

@@ -54,7 +54,7 @@ describe('backup-check.sh', () => {
 
     expect(calls).toContain('network create --internal amin-backup-check');
     expect(calls.find((call) => call.startsWith('run -d '))).toMatch(
-      /^run -d --name amin-backup-check-db --network amin-backup-check --env-file \S+ --memory 512m --memory-swap 512m --shm-size 128m --cpu-shares 256 postgres:18\.6$/,
+      /^run -d --name amin-backup-check-db --network amin-backup-check --env-file \S+ --memory 512m --memory-swap 512m --shm-size 128m --cpu-shares 256 sha256:[0-9a-f]{64}$/,
     );
     expect(calls.filter((call) => call.includes('pg_restore'))).toEqual([
       'exec -i amin-backup-check-db pg_restore -U amin -d amin --exit-on-error',
@@ -72,7 +72,9 @@ describe('backup-check.sh', () => {
     );
 
     // The running database is only read.
-    const running = calls.filter((call) => call.startsWith('compose '));
+    const running = calls.filter(
+      (call) => call.startsWith('compose ') && !call.endsWith(' ps -q db'),
+    );
     expect(running.length).toBeGreaterThan(0);
     for (const call of running) expect(call).toMatch(/exec -T db psql .* -c SELECT /);
 
@@ -194,6 +196,25 @@ describe('backup-check.sh', () => {
 
     expect(server.run('backup.sh').status).toBe(0);
     expect(checks()).toHaveLength(1);
+  });
+
+  it('removes the directory a killed check left, and keeps its log', () => {
+    server = backedUp();
+    server.write('backups/check.Ab12Cd/data/db/amin.dump', 'old');
+    server.write('backups/check.log', 'earlier\n');
+    expect(server.run('backup-check.sh').status).toBe(0);
+    expect(server.has('backups/check.Ab12Cd')).toBe(false);
+    expect(server.read('backups/check.log')).toContain('earlier');
+  });
+
+  it('a pg_restore error: its line of the log without the client text', () => {
+    server = backedUp();
+    server.set('pg-restore-rc', '1');
+    expect(server.run('backup-check.sh').status).toBe(1);
+    expect(server.status().check).toMatchObject({ outcome: 'failed', error: 'restore_db' });
+    const log = server.read('backups/check.log');
+    expect(log).toContain('COPY messages, line 3');
+    expect(log).not.toContain('secret text of a client');
   });
 
   it('does nothing with BACKUP_TARGET=off', () => {

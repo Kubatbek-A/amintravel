@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 
 const DEPLOY = join(import.meta.dirname, '..');
 const SCRIPTS = ['backup-lib.sh', 'backup.sh', 'backup-check.sh'];
-const FAKES = ['docker', 'flock', 'curl', 'crontab', 'df'];
+const FAKES = ['docker', 'flock', 'curl', 'crontab', 'df', 'timeout'];
 
 /** What the server's .env holds before a backup script runs (no backup values yet). */
 export const BASE_ENV = [

@@ -21,6 +21,7 @@ STATUS_FILE=backups/status.json
 KEEP_DAILY=14
 # restic needs 100–200 MB for a repository of this size; the server has 4 GB in all.
 RESTIC_MEMORY=512m
+RESTIC_TIMEOUT=10800
 
 KIND=''
 PING_SLUG=''
@@ -66,8 +67,8 @@ redact() {
   }'
 }
 
-log_output() { # log_output FILE: its last 5 lines, redacted
-  redact <"$1" | tail -n 5 | while IFS= read -r line; do log "  $line"; done
+log_output() { # log_output FILE: its last 5 lines, redacted, quoted values and paths left out
+  redact <"$1" | tail -n 5 | sed 's/"[^"]*"/"…"/g' | cut -c 1-300 | while IFS= read -r line; do log "  $line"; done
 }
 
 json_str() { if [[ ${1:-} =~ ^[A-Za-z0-9:._+-]+$ ]]; then printf '"%s"' "$1"; else printf null; fi; }
@@ -209,7 +210,8 @@ restic_setup() {
 
 # restic_run NAME [docker run options …] -- restic arguments …: restic in its container, its
 # output in $WORK/NAME.out and $WORK/NAME.err; returns restic's exit code. Lower CPU weight than
-# the application, memory limited, as this user (the files it restores are this user's).
+# the application, memory limited, as this user (the files it restores are this user's). A run
+# that hangs (a stuck connection to S3) is stopped after RESTIC_TIMEOUT s, so it does not hold the lock.
 restic_run() {
   local name=$1
   local -a opts
@@ -220,7 +222,7 @@ restic_run() {
     shift
   done
   shift
-  docker run --rm --user "$(id -u):$(id -g)" --memory "$RESTIC_MEMORY" --memory-swap "$RESTIC_MEMORY" \
+  timeout -k 60 "$RESTIC_TIMEOUT" docker run --rm --user "$(id -u):$(id -g)" --memory "$RESTIC_MEMORY" --memory-swap "$RESTIC_MEMORY" \
     --cpu-shares 256 --env-file "$RESTIC_ENV" -v "$PWD/backup-cache:/cache" \
     ${TARGET_OPTS[@]+"${TARGET_OPTS[@]}"} ${opts[@]+"${opts[@]}"} "$RESTIC_IMAGE" "$@" \
     >"$WORK/$name.out" 2>"$WORK/$name.err"

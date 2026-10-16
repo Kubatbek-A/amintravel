@@ -22,6 +22,7 @@ case $1 in
   image) [ -f "$f/image-pulled" ] ;;
   pull) touch "$f/image-pulled" ;;
   tag | network | rm) exit 0 ;;
+  inspect) echo sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef ;;
   volume) [ ! -f "$f/no-media-volume" ] ;;
   compose | exec)
     # `compose …` is the running database, `exec` the one of the restore check.
@@ -37,9 +38,11 @@ case $1 in
         ;;
       *pg_restore*)
         cat >/dev/null
+        if [ -f "$f/pg-restore-rc" ]; then echo 'pg_restore: error: COPY failed for table "messages": CONTEXT:  COPY messages, line 3, column text: "secret text of a client"' >&2; fi
         exit "$(setting pg-restore-rc 0)"
         ;;
       *pg_isready*) exit 0 ;;
+      *"ps -q db"*) echo cid ;;
       *"rolname = 'waha' ORDER BY"*) setting waha-databases '' && echo ;;
       *pg_database_size*) setting database-kb 2048 && echo ;;
       *"FROM messages"*) setting "$where-rows" '12 3' && echo ;;
@@ -73,7 +76,7 @@ case $1 in
     image=$1
     shift
     case $image in
-      postgres:*)
+      postgres:* | sha256:*)
         echo 0123456789ab
         exit 0
         ;;
@@ -86,7 +89,7 @@ case $1 in
     esac
     if [ "$entry" = sh ]; then
       case "$*" in
-        *"wc -l"*) setting media-files '       5' && echo ;;
+        *"wc -l"*) setting media-files '       5' && echo && setting media-kb 100 && echo ;;
         *sha256sum*) setting hashes "$(($# - 3)) 0 0" && echo ;;
       esac
       exit 0

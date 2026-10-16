@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { chmodSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BASE_ENV, FakeServer } from './server.js';
@@ -189,12 +189,57 @@ describe('backup.sh', () => {
   });
 
   it('refuses before any dump when the disk cannot hold the databases with 1 GB to spare', () => {
-    server = new FakeServer([...BASE_ENV, `BACKUP_PASSWORD=${PASSWORD}`]);
+    server = new FakeServer([...S3_ENV, `BACKUP_PASSWORD=${PASSWORD}`]);
     server.set('database-kb', '2048');
     server.set('free-kb', String(2048 + 1048576 - 1));
     expect(server.run('backup.sh').status).toBe(1);
     expect(server.status().backup).toMatchObject({ outcome: 'failed', error: 'disk_space' });
     expect(server.calls().some((call) => call.includes('pg_dump'))).toBe(false);
+  });
+
+  it('local: refuses when the disk cannot also hold what the repository does not hold yet of the volume', () => {
+    server = new FakeServer([...BASE_ENV, `BACKUP_PASSWORD=${PASSWORD}`]);
+    server.set('database-kb', '2048');
+    server.set('media-kb', '5000000');
+    server.set('free-kb', String(2048 + 1048576 + 2048 + 5000000 - 1000));
+    expect(server.run('backup.sh').status).toBe(1);
+    expect(server.status().backup).toMatchObject({ outcome: 'failed', error: 'disk_space' });
+    expect(server.calls().some((call) => call.includes('pg_dump'))).toBe(false);
+
+    // The same disk is enough for S3: the repository is not on it.
+    server.writeEnv([...S3_ENV, `BACKUP_PASSWORD=${PASSWORD}`]);
+    expect(server.run('backup.sh').status).toBe(0);
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    'makes no repository when .env does not take the password',
+    () => {
+      server = new FakeServer();
+      chmodSync(join(server.app, '.env'), 0o400);
+      expect(server.run('backup.sh').status).toBe(1);
+      expect(server.status().backup).toMatchObject({ outcome: 'failed', error: 'config' });
+      expect(server.calls().some((call) => / init$/.test(call))).toBe(false);
+    },
+  );
+
+  it('an empty BACKUP_PASSWORD line in .env: the made password is the one restic gets and the last line', () => {
+    server = new FakeServer([...BASE_ENV, 'BACKUP_PASSWORD=']);
+    expect(server.run('backup.sh').status).toBe(0);
+    const made = server.read('.env').match(/^BACKUP_PASSWORD=([0-9a-f]{64})$/m)?.[1] ?? '';
+    expect(made).toHaveLength(64);
+    expect(server.envFiles()[0]).toContain(`RESTIC_PASSWORD=${made}\n`);
+  });
+
+  it('restore: a held lock records no status and pings nothing', () => {
+    server = new FakeServer([
+      ...BASE_ENV,
+      `BACKUP_PASSWORD=${PASSWORD}`,
+      `MONITOR_PING_KEY=${PING_KEY}`,
+    ]);
+    server.set('lock-busy');
+    expect(server.run('backup.sh', ['restore', 'backups/restore-1']).status).toBe(75);
+    expect(server.has('backups/status.json')).toBe(false);
+    expect(server.seen('curl.config')).toBe('');
   });
 
   it('a password that does not open the repository: repo_password, the repository not made again', () => {

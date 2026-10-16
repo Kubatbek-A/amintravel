@@ -145,6 +145,12 @@ refuse() {
   restore_files
   exit 1
 }
+# A nightly backup or restore check and this deploy never run together: the migrations would wait
+# for the backup's pg_dump and give up after 10 s. Held until the deploy ends,
+# and no line of .env is rewritten while a backup appends its password.
+exec 7>.backup.lock
+flock -w 900 7 || refuse "a backup or restore check is still running after 15 minutes"
+
 if [ "$WHATSAPP" = 1 ]; then
   [ -n "${WAHA_API_KEY:-}" ] && [ -n "${WAHA_WEBHOOK_HMAC_KEY:-}" ] && [ -n "${WAHA_DB_PASSWORD:-}" ] ||
     refuse "WAHA_API_KEY, WAHA_WEBHOOK_HMAC_KEY and WAHA_DB_PASSWORD go together in .env"
@@ -212,11 +218,6 @@ SELECT format('ALTER ROLE waha LOGIN CREATEDB NOSUPERUSER CONNECTION LIMIT 40 PA
     compose "$NEW_IMAGE" exec -T db psql -q -U amin -d amin -v ON_ERROR_STOP=1 >/dev/null ||
     refuse "the database role of WAHA could not be ensured"
 fi
-
-# A nightly backup or restore check and this deploy never run together: the migrations would wait
-# for the backup's pg_dump and give up after 10 s. Held until the deploy ends.
-exec 7>.backup.lock
-flock -w 900 7 || refuse "a backup or restore check is still running after 15 minutes"
 
 if [ -n "$PREVIOUS_IMAGE" ]; then
   mkdir -p backups

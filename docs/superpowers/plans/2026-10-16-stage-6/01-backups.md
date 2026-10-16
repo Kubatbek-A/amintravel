@@ -12,7 +12,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-05-travel-platform-design.md` — разделы 8 (сессия WAHA в копиях), 10 (`backup.run`), 12 (ежедневная копия, 14 дней, проверка восстановления), 14 («Перед запуском»), 15 (стоимость). Карта этапа: `docs/superpowers/plans/2026-10-16-stage-6/README.md` — разделы 3 (строки «Копии: …», «Хранилище S3», «Проверка восстановления», «Итог копий»), 3г, 4 (строка 1), 6, 7. Порядок работы — `docs/superpowers/PROCESS.md`.
 
-**Откуда взят код плана.** Текст плана написан сразу с полным кодом по `main` `48b24a0` (`deploy/deploy.sh`, `compose.yaml`, `setup-server.sh`, `env.example`, `.github/workflows/deploy.yml`, `apps/api/src/files/local-file-storage.ts` — имена `*.part`, `apps/api/src/migrate.ts` и `db/migrate.ts` — таблица `drizzle.__drizzle_migrations`, `Dockerfile` — пользователь `node`); код отдельно не собирался и не запускался до плана. Хеш образа restic взят из реестра (`docker buildx imagetools inspect restic/restic:0.19.1` → `Digest: sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510`, платформы linux/amd64, arm64 и др.). Поведение B2 сверено с документацией Backblaze: `DeleteObject` без `versionId` ставит отметку удаления (старые версии остаются), `b2_hide_file` требует права `writeFiles`, старые версии удаляет правило жизненного цикла бакета. Затем план применён **один раз** к рабочей ветке задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, скрипты — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и числа локальной проверки ниже — из этого прогона. Блоки TypeScript выровнены Prettier до прогона (только переносы строк). Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново, шаги повторены, исправление влито в коммит своей задачи (`git commit --fixup` и `rebase --autosquash` до проверки; ветка не опубликована): (1) задача 2: тест «всё временное удалено» искал каталоги `check.*` и находил журнал `check.log` — фильтр сужен до `check.XXXXXX`; (2) задача 2: тест «`off` — ничего не делает» нашёл два вызова уборки (`rm -f -v …-db`, `network rm …`), которые `cleanup_kind` делал при любом выходе, — уборка базы проверки теперь только после шага `database` (`DATABASE_MADE`); (3) задача 4, шаг 3: настоящий restic `ls` с каталогом без `--recursive` перечисляет только первый уровень — проверка нашла 0 файлов в снимке (`media_count`); в `backup-check.sh` — `ls --json --recursive`, в тест — ожидание этих аргументов (без флага тест падает: проверено); (4) задача 4, шаг 3: в macOS нет `flock` — копия вышла с кодом 75 (`busy`); стек проверки получил замену на perl (шаг 2), на сервере `flock` из util-linux; (5) задача 4, шаг 5: restic пишет файлы репозитория только для чтения — `dd` их не испортил, и проверка прошла; добавлен `chmod -R u+w`; (6) задача 4, шаг 8: `shellcheck` — SC2148 и SC2034 в `backup-lib.sh` (файл без shebang, настройки читают скрипты, которые его подключают: `# shellcheck shell=bash disable=SC2034`), SC2015 в двух проверках счётчиков (`A && B || fail` → `if !`). Ложные падения полного `pnpm check` на медленной машине (отдельно проходят, затем `pnpm build` — код 0): `channel-pipeline.int-spec.ts`, `message-sender.int-spec.ts`, `waha-pipeline.int-spec.ts` в задаче 2 (отдельно — `Tests  32 passed (32)`); `waha-pipeline.int-spec.ts › answers in the order of a person` в задаче 3 (отдельно — 4 из 4); в задаче 5 — `catalog-tables`, `channel-pipeline`, `held-ai-replies`, `message-sender`, `settings-store`, `voice-turn-wait`, `waha-pipeline` (25 тестов; отдельно 7 файлов — `Tests  62 passed (62)`). (7) задача 5: в «Переносы» карты стояло «замер локальной проверки — в «Итогах»», а память в задаче 4 не замерялась — текст исправлен (замер — координатором на сервере), документы возвращены к `main` и шаг 1 задачи 5 повторён. Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи.
+**Откуда взят код плана.** Текст плана написан сразу с полным кодом по `main` `48b24a0` (`deploy/deploy.sh`, `compose.yaml`, `setup-server.sh`, `env.example`, `.github/workflows/deploy.yml`, `apps/api/src/files/local-file-storage.ts` — имена `*.part`, `apps/api/src/migrate.ts` и `db/migrate.ts` — таблица `drizzle.__drizzle_migrations`, `Dockerfile` — пользователь `node`); код отдельно не собирался и не запускался до плана. Хеш образа restic взят из реестра (`docker buildx imagetools inspect restic/restic:0.19.1` → `Digest: sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510`, платформы linux/amd64, arm64 и др.). Поведение B2 сверено с документацией Backblaze: `DeleteObject` без `versionId` ставит отметку удаления (старые версии остаются), `b2_hide_file` требует права `writeFiles`, старые версии удаляет правило жизненного цикла бакета. Затем план применён **один раз** к рабочей ветке задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, скрипты — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и числа локальной проверки ниже — из этого прогона. Блоки TypeScript выровнены Prettier до прогона (только переносы строк). Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново, шаги повторены, исправление влито в коммит своей задачи (`git commit --fixup` и `rebase --autosquash` до проверки; ветка не опубликована): (1) задача 2: тест «всё временное удалено» искал каталоги `check.*` и находил журнал `check.log` — фильтр сужен до `check.XXXXXX`; (2) задача 2: тест «`off` — ничего не делает» нашёл два вызова уборки (`rm -f -v …-db`, `network rm …`), которые `cleanup_kind` делал при любом выходе, — уборка базы проверки теперь только после шага `database` (`DATABASE_MADE`); (3) задача 4, шаг 3: настоящий restic `ls` с каталогом без `--recursive` перечисляет только первый уровень — проверка нашла 0 файлов в снимке (`media_count`); в `backup-check.sh` — `ls --json --recursive`, в тест — ожидание этих аргументов (без флага тест падает: проверено); (4) задача 4, шаг 3: в macOS нет `flock` — копия вышла с кодом 75 (`busy`); стек проверки получил замену на perl (шаг 2), на сервере `flock` из util-linux; (5) задача 4, шаг 5: restic пишет файлы репозитория только для чтения — `dd` их не испортил, и проверка прошла; добавлен `chmod -R u+w`; (6) задача 4, шаг 8: `shellcheck` — SC2148 и SC2034 в `backup-lib.sh` (файл без shebang, настройки читают скрипты, которые его подключают: `# shellcheck shell=bash disable=SC2034`), SC2015 в двух проверках счётчиков (`A && B || fail` → `if !`). Ложные падения полного `pnpm check` на медленной машине (отдельно проходят, затем `pnpm build` — код 0): `channel-pipeline.int-spec.ts`, `message-sender.int-spec.ts`, `waha-pipeline.int-spec.ts` в задаче 2 (отдельно — `Tests  32 passed (32)`); `waha-pipeline.int-spec.ts › answers in the order of a person` в задаче 3 (отдельно — 4 из 4); в задаче 5 — `catalog-tables`, `channel-pipeline`, `held-ai-replies`, `message-sender`, `settings-store`, `voice-turn-wait`, `waha-pipeline` (25 тестов; отдельно 7 файлов — `Tests  62 passed (62)`). (7) задача 5: в «Переносы» карты стояло «замер локальной проверки — в «Итогах»», а память в задаче 4 не замерялась — текст исправлен (замер — координатором на сервере), документы возвращены к `main` и шаг 1 задачи 5 повторён. После построчной проверки внесены её 4 важных и 10 мелких замечаний одним коммитом `fix: review of stage 6 part 1` (код и текст плана, числа тестов — после него: 3190 тестов, 317 файлов, `pnpm check` без падений; `shellcheck` v0.11.0 — 0 замечаний). Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи.
 
 **Решения части** (направление — карта этапа, раздел 3; подробности выбраны здесь):
 
@@ -23,8 +23,8 @@
 | Репозиторий S3 | `s3:<BACKUP_S3_ENDPOINT>/<BACKUP_S3_BUCKET>/amin`; адрес — `https://` (или `http://` — только для локальной проверки), бакет — буквы, цифры, `-` | задача 1 |
 | Пароль | `openssl rand -hex 32` при первой копии, дописывается в `.env` (`chmod 600`), в журнал — только «made … (never shown)»; проверка без пароля — `no_password`, репозиторий не создаёт | задачи 1–2 |
 | Секреты | только в `$WORK/restic.env`, `db.env`, `migrate.env` (`mktemp -d`, 600); ключ сторожа — в конфигурации curl со стандартного ввода (`-K -`); вывод restic/docker/curl — через `redact` (литеральная замена значений из окружения) | задачи 1–2 |
-| Ресурсы | restic — `--memory 512m --memory-swap 512m --cpu-shares 256`, `GOGC=50`, от пользователя `deploy`, `local` — `--network none`; одноразовая база — 512 МБ, `--shm-size 128m`; миграции — 384 МБ; cron — `nice -n 10 ionice -c 2 -n 7` | задачи 1–3 |
-| Место на диске | копия: свободно ≥ размер баз (`pg_database_size` `amin` и баз `waha`) + 1 ГБ; проверка: ≥ 2 × размер баз + 1 ГБ (дампы и восстановленные базы); иначе `disk_space` до первого дампа | задачи 1–2 |
+| Ресурсы | restic — `--memory 512m --memory-swap 512m --cpu-shares 256`, `GOGC=50`, от пользователя `deploy`, `local` — `--network none`; одноразовая база — 512 МБ, `--shm-size 128m`; миграции — 384 МБ; cron — `nice -n 10 ionice -c 2 -n 7` (на `pg_dump` и restic не действует); `timeout` 3 часа на запуск restic | задачи 1–3 |
+| Место на диске | копия: свободно ≥ размер баз (`pg_database_size` `amin` и баз `waha`) + 1 ГБ; для `local` — ещё то, чего в репозитории пока нет (дампы и том `media` минус размер `backup-repo`); проверка: ≥ 2 × размер баз + 1 ГБ (дампы и восстановленные базы); иначе `disk_space` до первого дампа | задачи 1–2 |
 | Что считает копия | до `pg_dump`: строк `messages`, `attachments`; файлов тома (`find -type f ! -name '*.part'`), баз WAHA → файл `counts` в снимке | задача 1 |
 | Что сравнивает проверка | таблицы `public`+`drizzle` и записи `drizzle.__drizzle_migrations` — равны работающей базе (после миграций работающего образа; схема `pgboss` не сравнивается — секции очередей); `messages`/`attachments` ≥ `counts`; файлов в снимке ≥ `counts`; 20 случайных файлов (без `avatars/`) — SHA-256 как на томе, исчезнувший с тома — не расхождение | задача 2 |
 | Срок | `forget --host amin --keep-daily 14` после каждой копии (без `prune`); `forget … --prune` — после удачной проверки (раз в неделю) | задачи 1–2 |
@@ -61,11 +61,11 @@
 
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
-| 1 | `Tests  3170 passed (3170)`, `Test Files  315 passed (315)` |
-| 2 | `Tests  3181 passed (3181)`, `Test Files  316 passed (316)` |
-| 3 | `Tests  3184 passed (3184)`, `Test Files  317 passed (317)` |
-| 4 | `Tests  3184 passed (3184)`, `Test Files  317 passed (317)` (кода нет) |
-| 5 | `Tests  3184 passed (3184)`, `Test Files  317 passed (317)` |
+| 1 | `Tests  3174 passed (3174)`, `Test Files  315 passed (315)` |
+| 2 | `Tests  3187 passed (3187)`, `Test Files  316 passed (316)` |
+| 3 | `Tests  3190 passed (3190)`, `Test Files  317 passed (317)` |
+| 4 | `Tests  3190 passed (3190)`, `Test Files  317 passed (317)` (кода нет) |
+| 5 | `Tests  3190 passed (3190)`, `Test Files  317 passed (317)` |
 
 ---
 ### Task 1: Ночная копия — `backup-lib.sh`, `backup.sh`, проект тестов `deploy`
@@ -73,7 +73,7 @@
 Копия базы `amin`, баз роли `waha` и тома `media` в репозиторий restic по `BACKUP_TARGET` (`local`, `s3`, `off`), пароль шифрования — сам, `status.json`, пинг сторожа, crontab, восстановление снимка в каталог. Тесты — новый проект vitest `deploy`: каждый тест — временная «папка `/opt/amin`» с копиями скриптов и `.env` и подделки `docker`, `flock`, `curl`, `crontab`, `df` первыми в `PATH`. Подделка `docker` отвечает и за restic в контейнере (`cat config`, `init`, `backup --json`, `forget`, …), и за `psql`/`pg_dump` в `db`; каждый вызов — строка `docker.calls`, каждый `--env-file` копируется (`env.<n>`) — так тесты видят, что секреты лежат в файле окружения и не лежат в аргументах.
 
 **Files:**
-- Create: `deploy/backup-lib.sh`, `deploy/backup.sh`, `deploy/vitest.config.ts`, `deploy/test/server.ts`, `deploy/test/backup.spec.ts`, `deploy/test/fakes/{docker,flock,curl,crontab,df}`
+- Create: `deploy/backup-lib.sh`, `deploy/backup.sh`, `deploy/vitest.config.ts`, `deploy/test/server.ts`, `deploy/test/backup.spec.ts`, `deploy/test/fakes/{docker,flock,curl,crontab,df,timeout}`
 - Modify: `vitest.config.ts`, `tsconfig.json` (замена целиком)
 - Test: `deploy/test/backup.spec.ts`
 
@@ -170,7 +170,7 @@ import { dirname, join } from 'node:path';
 
 const DEPLOY = join(import.meta.dirname, '..');
 const SCRIPTS = ['backup-lib.sh', 'backup.sh'];
-const FAKES = ['docker', 'flock', 'curl', 'crontab', 'df'];
+const FAKES = ['docker', 'flock', 'curl', 'crontab', 'df', 'timeout'];
 
 /** What the server's .env holds before a backup script runs (no backup values yet). */
 export const BASE_ENV = [
@@ -319,6 +319,7 @@ case $1 in
   image) [ -f "$f/image-pulled" ] ;;
   pull) touch "$f/image-pulled" ;;
   tag | network | rm) exit 0 ;;
+  inspect) echo sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef ;;
   volume) [ ! -f "$f/no-media-volume" ] ;;
   compose | exec)
     # `compose …` is the running database, `exec` the one of the restore check.
@@ -334,9 +335,11 @@ case $1 in
         ;;
       *pg_restore*)
         cat >/dev/null
+        if [ -f "$f/pg-restore-rc" ]; then echo 'pg_restore: error: COPY failed for table "messages": CONTEXT:  COPY messages, line 3, column text: "secret text of a client"' >&2; fi
         exit "$(setting pg-restore-rc 0)"
         ;;
       *pg_isready*) exit 0 ;;
+      *"ps -q db"*) echo cid ;;
       *"rolname = 'waha' ORDER BY"*) setting waha-databases '' && echo ;;
       *pg_database_size*) setting database-kb 2048 && echo ;;
       *"FROM messages"*) setting "$where-rows" '12 3' && echo ;;
@@ -370,7 +373,7 @@ case $1 in
     image=$1
     shift
     case $image in
-      postgres:*)
+      postgres:* | sha256:*)
         echo 0123456789ab
         exit 0
         ;;
@@ -383,7 +386,7 @@ case $1 in
     esac
     if [ "$entry" = sh ]; then
       case "$*" in
-        *"wc -l"*) setting media-files '       5' && echo ;;
+        *"wc -l"*) setting media-files '       5' && echo && setting media-kb 100 && echo ;;
         *sha256sum*) setting hashes "$(($# - 3)) 0 0" && echo ;;
       esac
       exit 0
@@ -501,10 +504,20 @@ echo 'Filesystem 1024-blocks Used Available Capacity Mounted on'
 echo "/dev/sda1 80000000 1000 $free 1% /"
 ```
 
+Создайте `deploy/test/fakes/timeout`:
+
+```sh
+#!/bin/sh
+# timeout as the tests need it (macOS has none): runs the command.
+while [ $# -gt 0 ]; do case $1 in -k) shift 2 ;; -*) shift ;; *) break ;; esac; done
+shift
+exec "$@"
+```
+
 Создайте `deploy/test/backup.spec.ts`:
 
 ```ts
-import { statSync } from 'node:fs';
+import { chmodSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BASE_ENV, FakeServer } from './server.js';
@@ -695,12 +708,57 @@ describe('backup.sh', () => {
   });
 
   it('refuses before any dump when the disk cannot hold the databases with 1 GB to spare', () => {
-    server = new FakeServer([...BASE_ENV, `BACKUP_PASSWORD=${PASSWORD}`]);
+    server = new FakeServer([...S3_ENV, `BACKUP_PASSWORD=${PASSWORD}`]);
     server.set('database-kb', '2048');
     server.set('free-kb', String(2048 + 1048576 - 1));
     expect(server.run('backup.sh').status).toBe(1);
     expect(server.status().backup).toMatchObject({ outcome: 'failed', error: 'disk_space' });
     expect(server.calls().some((call) => call.includes('pg_dump'))).toBe(false);
+  });
+
+  it('local: refuses when the disk cannot also hold what the repository does not hold yet of the volume', () => {
+    server = new FakeServer([...BASE_ENV, `BACKUP_PASSWORD=${PASSWORD}`]);
+    server.set('database-kb', '2048');
+    server.set('media-kb', '5000000');
+    server.set('free-kb', String(2048 + 1048576 + 2048 + 5000000 - 1000));
+    expect(server.run('backup.sh').status).toBe(1);
+    expect(server.status().backup).toMatchObject({ outcome: 'failed', error: 'disk_space' });
+    expect(server.calls().some((call) => call.includes('pg_dump'))).toBe(false);
+
+    // The same disk is enough for S3: the repository is not on it.
+    server.writeEnv([...S3_ENV, `BACKUP_PASSWORD=${PASSWORD}`]);
+    expect(server.run('backup.sh').status).toBe(0);
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    'makes no repository when .env does not take the password',
+    () => {
+      server = new FakeServer();
+      chmodSync(join(server.app, '.env'), 0o400);
+      expect(server.run('backup.sh').status).toBe(1);
+      expect(server.status().backup).toMatchObject({ outcome: 'failed', error: 'config' });
+      expect(server.calls().some((call) => / init$/.test(call))).toBe(false);
+    },
+  );
+
+  it('an empty BACKUP_PASSWORD line in .env: the made password is the one restic gets and the last line', () => {
+    server = new FakeServer([...BASE_ENV, 'BACKUP_PASSWORD=']);
+    expect(server.run('backup.sh').status).toBe(0);
+    const made = server.read('.env').match(/^BACKUP_PASSWORD=([0-9a-f]{64})$/m)?.[1] ?? '';
+    expect(made).toHaveLength(64);
+    expect(server.envFiles()[0]).toContain(`RESTIC_PASSWORD=${made}\n`);
+  });
+
+  it('restore: a held lock records no status and pings nothing', () => {
+    server = new FakeServer([
+      ...BASE_ENV,
+      `BACKUP_PASSWORD=${PASSWORD}`,
+      `MONITOR_PING_KEY=${PING_KEY}`,
+    ]);
+    server.set('lock-busy');
+    expect(server.run('backup.sh', ['restore', 'backups/restore-1']).status).toBe(75);
+    expect(server.has('backups/status.json')).toBe(false);
+    expect(server.seen('curl.config')).toBe('');
   });
 
   it('a password that does not open the repository: repo_password, the repository not made again', () => {
@@ -770,7 +828,7 @@ describe('backup.sh', () => {
 
 Run: `pnpm vitest run deploy/test/backup.spec.ts`
 
-Expected: FAIL — 12 из 12: `Error: ENOENT: no such file or directory, copyfile '…/deploy/backup-lib.sh' -> '…/app/backup-lib.sh'` (скриптов ещё нет) и в `afterEach` — `TypeError: Cannot read properties of undefined (reading 'remove')`. `Test Files  1 failed (1)`, `Tests  12 failed (12)`.
+Expected: FAIL — 16 из 16: `Error: ENOENT: no such file or directory, copyfile '…/deploy/backup-lib.sh' -> '…/app/backup-lib.sh'` (скриптов ещё нет) и в `afterEach` — `TypeError: Cannot read properties of undefined (reading 'remove')`. `Test Files  1 failed (1)`, `Tests  16 failed (16)`.
 
 - [ ] **Step 4: Скрипт копии и общая часть**
 
@@ -800,6 +858,7 @@ STATUS_FILE=backups/status.json
 KEEP_DAILY=14
 # restic needs 100–200 MB for a repository of this size; the server has 4 GB in all.
 RESTIC_MEMORY=512m
+RESTIC_TIMEOUT=10800
 
 KIND=''
 PING_SLUG=''
@@ -845,8 +904,8 @@ redact() {
   }'
 }
 
-log_output() { # log_output FILE: its last 5 lines, redacted
-  redact <"$1" | tail -n 5 | while IFS= read -r line; do log "  $line"; done
+log_output() { # log_output FILE: its last 5 lines, redacted, quoted values and paths left out
+  redact <"$1" | tail -n 5 | sed 's/"[^"]*"/"…"/g' | cut -c 1-300 | while IFS= read -r line; do log "  $line"; done
 }
 
 json_str() { if [[ ${1:-} =~ ^[A-Za-z0-9:._+-]+$ ]]; then printf '"%s"' "$1"; else printf null; fi; }
@@ -988,7 +1047,8 @@ restic_setup() {
 
 # restic_run NAME [docker run options …] -- restic arguments …: restic in its container, its
 # output in $WORK/NAME.out and $WORK/NAME.err; returns restic's exit code. Lower CPU weight than
-# the application, memory limited, as this user (the files it restores are this user's).
+# the application, memory limited, as this user (the files it restores are this user's). A run
+# that hangs (a stuck connection to S3) is stopped after RESTIC_TIMEOUT s, so it does not hold the lock.
 restic_run() {
   local name=$1
   local -a opts
@@ -999,7 +1059,7 @@ restic_run() {
     shift
   done
   shift
-  docker run --rm --user "$(id -u):$(id -g)" --memory "$RESTIC_MEMORY" --memory-swap "$RESTIC_MEMORY" \
+  timeout -k 60 "$RESTIC_TIMEOUT" docker run --rm --user "$(id -u):$(id -g)" --memory "$RESTIC_MEMORY" --memory-swap "$RESTIC_MEMORY" \
     --cpu-shares 256 --env-file "$RESTIC_ENV" -v "$PWD/backup-cache:/cache" \
     ${TARGET_OPTS[@]+"${TARGET_OPTS[@]}"} ${opts[@]+"${opts[@]}"} "$RESTIC_IMAGE" "$@" \
     >"$WORK/$name.out" 2>"$WORK/$name.err"
@@ -1069,7 +1129,8 @@ free_kb() { df -Pk "$1" | awk 'NR == 2 { print $4 }'; }
 #      BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY) or off;
 #   3. the encryption password BACKUP_PASSWORD: made here once into .env when it is missing, never
 #      shown (without it the backups cannot be read: the owner keeps a copy);
-#   4. refuses when the disk cannot hold the dumps with 1 GB to spare;
+#   4. refuses when the disk cannot hold the dumps with 1 GB to spare (and, for local, what the
+#      repository does not hold yet of the dumps and the volume);
 #   5. pg_dump (custom format) of the database `amin` and of every database of the role `waha`
 #      (the session and store of WhatsApp), with the counts the restore check compares against;
 #   6. restic backs up the dumps and the files of the volume `media` (read-only; files being
@@ -1142,9 +1203,9 @@ case ${1:-} in
       echo "usage: backup.sh restore DIRECTORY [SNAPSHOT]" >&2
       exit 2
     }
-    backup_begin restore 1800
-    # A restore by hand leaves the status of the nightly backup as it is.
+    # A restore by hand leaves the status of the nightly backup as it is and pings nothing.
     STATUS_WRITTEN=1
+    backup_begin restore 1800
     STEP=restore
     restore_snapshot "$2" "${3:-}"
     exit 0
@@ -1172,6 +1233,10 @@ if [ -z "${BACKUP_PASSWORD:-}" ]; then
   if [ -n "$(tail -c 1 .env)" ]; then printf '\n' >>.env; fi
   printf 'BACKUP_PASSWORD=%s\n' "$BACKUP_PASSWORD" >>.env
   chmod 600 .env
+  # The repository is made with this password only once .env holds it in full, on the disk.
+  [ "$(sed -n 's/^BACKUP_PASSWORD=//p' .env | tail -n 1)" = "$BACKUP_PASSWORD" ] ||
+    fail config "the encryption password could not be written to .env"
+  sync
   export BACKUP_PASSWORD
   log "made the encryption password of the backups: BACKUP_PASSWORD in .env (never shown)"
 fi
@@ -1182,12 +1247,29 @@ ensure_restic_image
 STEP=repository
 open_repository init
 
+STEP=media
+docker volume inspect "$MEDIA_VOLUME" >/dev/null 2>&1 || fail media_volume "the volume $MEDIA_VOLUME does not exist"
+# The files of the volume (*.part, being written, left out) and its KB.
+media=$(docker run --rm --user "$(id -u):$(id -g)" --network none -v "$MEDIA_VOLUME:/data/media:ro" \
+  --entrypoint sh "$RESTIC_IMAGE" -c "find /data/media -type f ! -name '*.part' | wc -l; du -sk /data/media | cut -f 1" 2>"$WORK/media.err") ||
+  { log_output "$WORK/media.err"; fail media_count "the files of the volume could not be counted"; }
+media_files=$(printf '%s\n' "$media" | sed -n 1p | tr -d ' ')
+media_kb=$(printf '%s\n' "$media" | sed -n 2p | tr -d ' ')
+if ! is_num "$media_files" || ! is_num "$media_kb"; then fail media_count "the files of the volume could not be counted"; fi
+
 STEP=disk_space
 databases_kb=$(live_sql "$DATABASES_KB_SQL")
 is_num "$databases_kb" || fail disk_space "the size of the databases is not known"
 free=$(free_kb backups)
+# The dumps with 1 GB to spare; a local repository, on this disk too, grows by at most what it does
+# not hold yet: the dumps and the volume, less the repository as it is.
 needed=$((databases_kb + 1048576))
-is_num "$free" && [ "$free" -ge "$needed" ] || fail disk_space "free ${free} KB, needed ${needed} KB"
+if [ "$TARGET" = local ]; then
+  repo_kb=$(du -sk backup-repo | cut -f 1)
+  growth=$((databases_kb + media_kb - repo_kb))
+  if [ "$growth" -gt 0 ]; then needed=$((needed + growth)); fi
+fi
+if ! is_num "$free" || [ "$free" -lt "$needed" ]; then fail disk_space "free ${free} KB, needed ${needed} KB"; fi
 
 STEP=db_dump
 rm -rf backups/staging
@@ -1209,13 +1291,6 @@ for name in $waha_databases; do
   waha_count=$((waha_count + 1))
 done
 
-STEP=media
-docker volume inspect "$MEDIA_VOLUME" >/dev/null 2>&1 || fail media_volume "the volume $MEDIA_VOLUME does not exist"
-media_files=$(docker run --rm --user "$(id -u):$(id -g)" --network none -v "$MEDIA_VOLUME:/data/media:ro" \
-  --entrypoint sh "$RESTIC_IMAGE" -c "find /data/media -type f ! -name '*.part' | wc -l" 2>"$WORK/media.err") ||
-  { log_output "$WORK/media.err"; fail media_count "the files of the volume could not be counted"; }
-media_files=$(printf '%s' "$media_files" | tr -d ' \n')
-is_num "$media_files" || fail media_count "the files of the volume could not be counted"
 printf 'messages=%s\nattachments=%s\nmedia_files=%s\nwaha_databases=%s\n' \
   "$messages" "$attachments" "$media_files" "$waha_count" >backups/staging/counts
 
@@ -1263,13 +1338,13 @@ fi
 
 Run: `pnpm vitest run deploy/test/backup.spec.ts`
 
-Expected: PASS — `Test Files  1 passed (1)`, `Tests  12 passed (12)` (~12 с: каждый тест запускает `bash` с подделками).
+Expected: PASS — `Test Files  1 passed (1)`, `Tests  16 passed (16)` (~15 с: каждый тест запускает `bash` с подделками).
 
 - [ ] **Step 6: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3170 passed (3170)`, `Test Files  315 passed (315)` (+12 тестов, +1 файл); `typecheck` (корневой `tsconfig.json` — и тесты `deploy/`), `eslint`, `prettier`, `pnpm build` — код 0.
+Expected: код 0; `Tests  3174 passed (3174)`, `Test Files  315 passed (315)` (+16 тестов, +1 файл); `typecheck` (корневой `tsconfig.json` — и тесты `deploy/`), `eslint`, `prettier`, `pnpm build` — код 0.
 
 - [ ] **Step 7: Коммит**
 
@@ -1316,7 +1391,7 @@ import { dirname, join } from 'node:path';
 
 const DEPLOY = join(import.meta.dirname, '..');
 const SCRIPTS = ['backup-lib.sh', 'backup.sh', 'backup-check.sh'];
-const FAKES = ['docker', 'flock', 'curl', 'crontab', 'df'];
+const FAKES = ['docker', 'flock', 'curl', 'crontab', 'df', 'timeout'];
 
 /** What the server's .env holds before a backup script runs (no backup values yet). */
 export const BASE_ENV = [
@@ -1497,7 +1572,7 @@ describe('backup-check.sh', () => {
 
     expect(calls).toContain('network create --internal amin-backup-check');
     expect(calls.find((call) => call.startsWith('run -d '))).toMatch(
-      /^run -d --name amin-backup-check-db --network amin-backup-check --env-file \S+ --memory 512m --memory-swap 512m --shm-size 128m --cpu-shares 256 postgres:18\.6$/,
+      /^run -d --name amin-backup-check-db --network amin-backup-check --env-file \S+ --memory 512m --memory-swap 512m --shm-size 128m --cpu-shares 256 sha256:[0-9a-f]{64}$/,
     );
     expect(calls.filter((call) => call.includes('pg_restore'))).toEqual([
       'exec -i amin-backup-check-db pg_restore -U amin -d amin --exit-on-error',
@@ -1515,7 +1590,9 @@ describe('backup-check.sh', () => {
     );
 
     // The running database is only read.
-    const running = calls.filter((call) => call.startsWith('compose '));
+    const running = calls.filter(
+      (call) => call.startsWith('compose ') && !call.endsWith(' ps -q db'),
+    );
     expect(running.length).toBeGreaterThan(0);
     for (const call of running) expect(call).toMatch(/exec -T db psql .* -c SELECT /);
 
@@ -1639,6 +1716,25 @@ describe('backup-check.sh', () => {
     expect(checks()).toHaveLength(1);
   });
 
+  it('removes the directory a killed check left, and keeps its log', () => {
+    server = backedUp();
+    server.write('backups/check.Ab12Cd/data/db/amin.dump', 'old');
+    server.write('backups/check.log', 'earlier\n');
+    expect(server.run('backup-check.sh').status).toBe(0);
+    expect(server.has('backups/check.Ab12Cd')).toBe(false);
+    expect(server.read('backups/check.log')).toContain('earlier');
+  });
+
+  it('a pg_restore error: its line of the log without the client text', () => {
+    server = backedUp();
+    server.set('pg-restore-rc', '1');
+    expect(server.run('backup-check.sh').status).toBe(1);
+    expect(server.status().check).toMatchObject({ outcome: 'failed', error: 'restore_db' });
+    const log = server.read('backups/check.log');
+    expect(log).toContain('COPY messages, line 3');
+    expect(log).not.toContain('secret text of a client');
+  });
+
   it('does nothing with BACKUP_TARGET=off', () => {
     server = new FakeServer([...BASE_ENV, 'BACKUP_TARGET=off']);
     expect(server.run('backup-check.sh').status).toBe(0);
@@ -1652,7 +1748,7 @@ describe('backup-check.sh', () => {
 
 Run: `pnpm vitest run deploy/test/backup-check.spec.ts deploy/test/backup.spec.ts`
 
-Expected: FAIL — 23 из 23: `Error: ENOENT: … copyfile '…/deploy/backup-check.sh'` (тесты `backup.sh` тоже: `FakeServer` копирует и `backup-check.sh`). `Test Files  2 failed (2)`, `Tests  23 failed (23)`.
+Expected: FAIL — 29 из 29: `Error: ENOENT: … copyfile '…/deploy/backup-check.sh'` (тесты `backup.sh` тоже: `FakeServer` копирует и `backup-check.sh`). `Test Files  2 failed (2)`, `Tests  29 failed (29)`.
 
 - [ ] **Step 3: Скрипт проверки**
 
@@ -1669,7 +1765,7 @@ Expected: FAIL — 23 из 23: `Error: ENOENT: … copyfile '…/deploy/backup-c
 #   2. `restic check`, reading 5 % of the data of the repository;
 #   3. restores the latest snapshot's dumps and 20 random files of `media` (avatars left out: they
 #      are replaced in place) into a temporary directory under backups/;
-#   4. starts a PostgreSQL of its own (postgres:18.6, 512 MB, a network of its own with no way out,
+#   4. starts a PostgreSQL of its own (the image of the running database, 512 MB, a network of its own with no way out,
 #      a random password) and restores the dumps into it: `amin` and the databases of WAHA;
 #   5. runs the migrations of the running image (APP_IMAGE) on the restored database;
 #   6. compares: tables and migrations as in the running database; at least the rows of messages
@@ -1703,6 +1799,8 @@ cleanup_kind() {
   if [ -n "$RESTORE_DIR" ]; then rm -rf "$RESTORE_DIR"; fi
 }
 backup_begin check 3600
+# Left over by a check that was killed (its dumps): removed under the lock. Not check.log.
+find backups -maxdepth 1 -type d -name 'check.??????' -exec rm -rf {} +
 
 if [ "$TARGET" = off ]; then
   log "BACKUP_TARGET=off: nothing to check"
@@ -1784,8 +1882,11 @@ export CHECK_DB_PASSWORD
   printf 'POSTGRES_USER=amin\nPOSTGRES_PASSWORD=%s\nPOSTGRES_DB=amin\n' "$CHECK_DB_PASSWORD" >"$WORK/db.env"
   printf 'DATABASE_URL=postgres://amin:%s@%s-db:5432/amin\nLOG_LEVEL=warn\n' "$CHECK_DB_PASSWORD" "$CHECK_NAME" >"$WORK/migrate.env"
 )
+# The image of the running database, by its ID: the same version as the one backed up.
+db_image=$(docker inspect --format '{{.Image}}' "$(compose ps -q db)") ||
+  fail database "the image of the running database is not known"
 docker run -d --name "$CHECK_NAME-db" --network "$CHECK_NAME" --env-file "$WORK/db.env" \
-  --memory 512m --memory-swap 512m --shm-size 128m --cpu-shares 256 postgres:18.6 >/dev/null 2>"$WORK/db.err" ||
+  --memory 512m --memory-swap 512m --shm-size 128m --cpu-shares 256 "$db_image" >/dev/null 2>"$WORK/db.err" ||
   { log_output "$WORK/db.err"; fail database "the database of the check did not start"; }
 ready=0
 for _ in $(seq 1 90); do
@@ -1878,13 +1979,13 @@ log "done: snapshot ${snapshot:0:8} restores — $tables tables, $migrations mig
 
 Run: `pnpm vitest run deploy/test/backup-check.spec.ts deploy/test/backup.spec.ts`
 
-Expected: PASS — `Test Files  2 passed (2)`, `Tests  23 passed (23)` (~19 с).
+Expected: PASS — `Test Files  2 passed (2)`, `Tests  29 passed (29)` (~22 с).
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: `Tests  3181 passed (3181)`, `Test Files  316 passed (316)`; в полном прогоне упали по времени известные `channel-pipeline.int-spec.ts` (2), `message-sender.int-spec.ts` (16), `waha-pipeline.int-spec.ts` (1) — отдельно все три файла прошли (`Tests  32 passed (32)`), затем `pnpm build` — код 0; `typecheck`, `eslint`, `prettier` — код 0.
+Expected: `Tests  3187 passed (3187)`, `Test Files  316 passed (316)`; в полном прогоне упали по времени известные `channel-pipeline.int-spec.ts` (2), `message-sender.int-spec.ts` (16), `waha-pipeline.int-spec.ts` (1) — отдельно все три файла прошли (`Tests  32 passed (32)`), затем `pnpm build` — код 0; `typecheck`, `eslint`, `prettier` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -1898,7 +1999,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ---
 ### Task 3: Выкладка — скрипты копий в релизе, общая блокировка, crontab, workflow, `env.example`
 
-- `deploy.sh`: `RELEASE_FILES` + `backup-lib.sh`, `backup.sh`, `backup-check.sh` (принимаются из `incoming/` и возвращаются при отказе, как прочие); перед своей копией базы и миграциями берёт `.backup.lock` (ждёт до 15 минут — иначе отказ, работающий релиз остаётся): миграция иначе ждала бы `pg_dump` ночной копии и сдавалась бы через 10 с (`MIGRATE_LOCK_TIMEOUT`); после переключения (`accepted=1`) — `bash backup.sh install-cron` (сбой — строка `WARNING` в `deploy.log`, не отказ).
+- `deploy.sh`: `RELEASE_FILES` + `backup-lib.sh`, `backup.sh`, `backup-check.sh` (принимаются из `incoming/` и возвращаются при отказе, как прочие); до правок `.env` (пароль копий дописывается в `.env` и не должен теряться при `sed -i`), своей копии базы и миграций берёт `.backup.lock` (ждёт до 15 минут — иначе отказ, работающий релиз остаётся): миграция иначе ждала бы `pg_dump` ночной копии и сдавалась бы через 10 с (`MIGRATE_LOCK_TIMEOUT`); после переключения (`accepted=1`) — `bash backup.sh install-cron` (сбой — строка `WARNING` в `deploy.log`, не отказ).
 - `.github/workflows/deploy.yml`: `scp` трёх скриптов в `incoming/`.
 - `setup-server.sh`: пакет `cron` для нового сервера (на Ubuntu он обычно уже есть — координатор проверяет после выкладки).
 - `env.example`: имена `BACKUP_*` и `MONITOR_PING_KEY` с пояснением, без значений.
@@ -2021,17 +2122,16 @@ edits = [
     ),
     (
         Path('deploy/deploy.sh'),
-        """if [ -n "$PREVIOUS_IMAGE" ]; then
-  mkdir -p backups
-""",
+        """if [ "$WHATSAPP" = 1 ]; then
+  [ -n "${WAHA_API_KEY""",
         """# A nightly backup or restore check and this deploy never run together: the migrations would wait
-# for the backup's pg_dump and give up after 10 s. Held until the deploy ends.
+# for the backup's pg_dump and give up after 10 s. Held until the deploy ends,
+# and no line of .env is rewritten while a backup appends its password.
 exec 7>.backup.lock
 flock -w 900 7 || refuse "a backup or restore check is still running after 15 minutes"
 
-if [ -n "$PREVIOUS_IMAGE" ]; then
-  mkdir -p backups
-""",
+if [ "$WHATSAPP" = 1 ]; then
+  [ -n "${WAHA_API_KEY""",
     ),
     (
         Path('deploy/deploy.sh'),
@@ -2109,13 +2209,13 @@ Expected: `deploy files updated`.
 
 Run: `pnpm vitest run deploy/test`
 
-Expected: PASS — `Test Files  3 passed (3)`, `Tests  26 passed (26)`.
+Expected: PASS — `Test Files  3 passed (3)`, `Tests  32 passed (32)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: `Tests  3184 passed (3184)`, `Test Files  317 passed (317)`; в полном прогоне упал по времени известный `waha-pipeline.int-spec.ts › answers in the order of a person` — отдельно 4 из 4, затем `pnpm build` — код 0.
+Expected: `Tests  3190 passed (3190)`, `Test Files  317 passed (317)`; в полном прогоне упал по времени известный `waha-pipeline.int-spec.ts › answers in the order of a person` — отдельно 4 из 4, затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -2313,20 +2413,20 @@ MAP = Path('docs/superpowers/plans/2026-10-16-stage-6/README.md')
 
 SECTION = """## Резервные копии
 
-- **Что и когда.** Каждую ночь в 21:00 UTC (03:00 по Бишкеку, до окна перезагрузки 22:30 UTC) `deploy/backup.sh` делает зашифрованную копию restic: `pg_dump --format=custom` базы `amin` и каждой базы роли `waha` (сессия и хранилище WhatsApp: без них после потери сервера нужен новый QR), файлы тома `media` (только чтение; недописанные `*.part` — нет) и файл `counts` (строк `messages` и `attachments`, файлов тома и баз WAHA на момент копии). Хранятся 14 ежедневных снимков (`forget --keep-daily 14`). Не входят: `.env` (секреты остаются на сервере и у владельца), образы (они в GHCR), копии выкладок `backups/before-*.dump`. Расписание — crontab пользователя `deploy`: две строки между `# amin: backups …` и `# amin: end of backups`, их при каждой выкладке пишет `deploy.sh` (`bash backup.sh install-cron`; остальные строки пользователя не трогаются); скрипты запускаются с `nice` и `ionice`.
+- **Что и когда.** Каждую ночь в 21:00 UTC (03:00 по Бишкеку, до окна перезагрузки 22:30 UTC) `deploy/backup.sh` делает зашифрованную копию restic: `pg_dump --format=custom` базы `amin` и каждой базы роли `waha` (сессия и хранилище WhatsApp: без них после потери сервера нужен новый QR), файлы тома `media` (только чтение; недописанные `*.part` — нет) и файл `counts` (строк `messages` и `attachments`, файлов тома и баз WAHA на момент копии). Хранятся 14 ежедневных снимков (`forget --keep-daily 14`). Не входят: `.env` (секреты остаются на сервере и у владельца), образы (они в GHCR), копии выкладок `backups/before-*.dump`. Расписание — crontab пользователя `deploy`: две строки между `# amin: backups …` и `# amin: end of backups`, их при каждой выкладке пишет `deploy.sh` (`bash backup.sh install-cron`; остальные строки пользователя не трогаются); скрипты запускаются с `nice` и `ionice` (на сами `pg_dump` и restic это не действует: у restic — `--cpu-shares 256`). Зависший restic (например, обрыв связи с S3) останавливается через 3 часа (`RESTIC_TIMEOUT` в `backup-lib.sh`), чтобы не держать блокировку.
 - **Куда** — `BACKUP_TARGET` в `/opt/amin/.env`: `local` (по умолчанию; репозиторий `/opt/amin/backup-repo` — другой каталог того же диска: защита от ошибок и неудачной выкладки, не от потери сервера), `s3` или `off`. Для `s3` нужны все четыре: `BACKUP_S3_ENDPOINT` (S3-адрес региона бакета, `https://s3.eu-central-003.backblazeb2.com`), `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`; снимки лежат в `<бакет>/amin`. Хранилище — Backblaze B2, регион EU Central, у другого провайдера, чем сервер; бакет приватный; ключ приложения — только на этот бакет, с правами `listBuckets`, `listFiles`, `readFiles`, `writeFiles` и **без** `deleteFiles`; у бакета — «хранить все версии» и правило жизненного цикла «удалять скрытые версии через 30 дней». Удаление через S3 без версии в B2 только скрывает файл (`DeleteObject` ставит отметку удаления, `b2_hide_file` требует лишь `writeFiles`), так что взломанный сервер не может стереть копии: 30 дней владелец может вернуть скрытые версии в интерфейсе B2. Если B2 не даст `prune` удалять без `deleteFiles` (проверка восстановления упадёт с кодом `prune`), решает владелец: добавить ключу `deleteFiles` (защиту от стирания тогда даёт только Object Lock) или оставить копии без очистки. Смена цели — строка в `.env`, без выкладки: следующая копия уходит туда (первая — полная) и сразу проверяется восстановлением.
 - **Шифрование.** Пароль `BACKUP_PASSWORD` `backup.sh` создаёт сам при первом запуске (64 шестнадцатеричных знака; дописывается в `.env`, права 600) и никогда не печатает. Без него копии не прочитать: владелец хранит его у себя — печатает его только себе командой `sudo grep '^BACKUP_PASSWORD=' /opt/amin/.env` на сервере. Секреты попадают к restic только через временный файл окружения (`--env-file`, права 600), не в командной строке (не видны в `ps`); всё, что печатают restic, docker и curl, перед записью в журнал проходит замену значений `BACKUP_PASSWORD`, `BACKUP_S3_*` и `MONITOR_PING_KEY` на `***`.
-- **Как работает.** restic 0.19.1 — образ `restic/restic` по хешу (`deploy/backup-lib.sh`), в контейнере от пользователя `deploy`, предел памяти 512 МБ, низкий вес CPU, для `local` — без сети; кеш — `/opt/amin/backup-cache`. Одна копия, проверка или выкладка за раз — блокировка `/opt/amin/.backup.lock`: копия ждёт до 30 минут, проверка — час, выкладка — 15 минут (иначе отказ: её миграции ждали бы `pg_dump` копии). Перед копией — проверка места: свободно не меньше размера баз + 1 ГБ (иначе код `disk_space`). Промежуточные дампы — в `backups/staging`, после копии удаляются.
-- **Проверка восстановления** — `deploy/backup-check.sh`, по воскресеньям в 21:30 UTC и сразу после первой копии в новую цель: `restic check` с чтением 5 % данных; из последнего снимка восстанавливаются дампы и 20 случайных файлов тома (кроме аватаров — они перезаписываются на месте) во временный каталог `backups/check.*`; отдельный PostgreSQL (`postgres:18.6`, 512 МБ, своя сеть Docker без выхода наружу, случайный пароль); `pg_restore --exit-on-error` базы `amin` и баз WAHA (роль `waha` — без входа); миграции работающего образа (`APP_IMAGE`, `node dist/migrate.js`); сравнение: таблиц (`public`, `drizzle`) и записей журнала миграций — столько же, сколько в работающей базе; строк `messages` и `attachments` — не меньше, чем насчитала копия; файлов тома в снимке — не меньше; 20 файлов совпадают по SHA-256 с томом (файл, которого на томе уже нет, — не расхождение). После удачной проверки — `forget --keep-daily 14 --prune`. Всё временное (контейнер с его томом, сеть, каталог) удаляется при любом исходе. Рабочая база только читается (счётные `SELECT`), том — тоже.
+- **Как работает.** restic 0.19.1 — образ `restic/restic` по хешу (`deploy/backup-lib.sh`), в контейнере от пользователя `deploy`, предел памяти 512 МБ, низкий вес CPU, для `local` — без сети; кеш — `/opt/amin/backup-cache`. Одна копия, проверка или выкладка за раз — блокировка `/opt/amin/.backup.lock`: копия ждёт до 30 минут, проверка — час, выкладка — 15 минут (иначе отказ: её миграции ждали бы `pg_dump` копии). Перед копией — проверка места: свободно не меньше размера баз + 1 ГБ, а для `local` — ещё то, чего в репозитории пока нет (дампы и том `media` минус размер `backup-repo`) (иначе код `disk_space`). Промежуточные дампы — в `backups/staging`, после копии удаляются.
+- **Проверка восстановления** — `deploy/backup-check.sh`, по воскресеньям в 21:30 UTC и сразу после первой копии в новую цель: `restic check` с чтением 5 % данных; из последнего снимка восстанавливаются дампы и 20 случайных файлов тома (кроме аватаров — они перезаписываются на месте) во временный каталог `backups/check.*` (остатки убитой проверки следующая убирает); отдельный PostgreSQL (образ работающей базы, `postgres:18.6`, 512 МБ, своя сеть Docker без выхода наружу, случайный пароль); `pg_restore --exit-on-error` базы `amin` и баз WAHA (роль `waha` — без входа); миграции работающего образа (`APP_IMAGE`, `node dist/migrate.js`); сравнение: таблиц (`public`, `drizzle`) и записей журнала миграций — столько же, сколько в работающей базе; строк `messages` и `attachments` — не меньше, чем насчитала копия; файлов тома в снимке — не меньше; 20 файлов совпадают по SHA-256 с томом (файл, которого на томе уже нет, — не расхождение). После удачной проверки — `forget --keep-daily 14 --prune`. Всё временное (контейнер с его томом, сеть, каталог) удаляется при любом исходе. Рабочая база только читается (счётные `SELECT`), том — тоже.
 - **Итог** — `/opt/amin/backups/status.json` (права 644): `{"version":1,"backup":{…},"check":{…}}`; у каждого вида — `outcome` (`ok`, `failed`, `off`), `target`, `startedAt`, `finishedAt`, `durationSeconds`, `lastOkAt` (последний удачный), `error` (код шага) и числа: у копии — `snapshot`, `bytesAdded`, `bytesProcessed`, `filesProcessed`, `messages`, `attachments`, `mediaFiles`, `wahaDatabases`; у проверки — `snapshot`, `snapshotTime`, `tables`, `migrations`, `messages`, `attachments`, `wahaDatabases`, `mediaFiles`, `filesCompared`, `filesGone`. Ни путей с данными, ни имён. Журналы — `backups/backup.log`, `backups/check.log`, `backups/restore.log` (последние 5000 строк). Коды сбоев: `busy` (код выхода 75), `config`, `s3_config`, `image`, `repo_init`, `repo_password`, `repo_unreachable`, `no_repository`, `no_password`, `disk_space`, `db_dump`, `waha_dump`, `media_volume`, `media_count`, `backup`, `backup_incomplete`, `forget`, `repo_check`, `snapshot`, `no_snapshot`, `sample`, `restore`, `database`, `restore_db`, `migrate`, `schema`, `rows`, `media_hash`, `prune`. С `MONITOR_PING_KEY` (Healthchecks.io) копия пингует `amin-backup`, проверка — `amin-backup-check` (при сбое — `/fail` с кодом в теле); адрес с ключом curl читает со стандартного ввода. Тревоги по `status.json` — часть 2 этапа 6. Задачи очереди `backup.run` нет: копия идёт вне приложения и не зависит от того, жив ли worker.
 - **Вручную** (в `/opt/amin`): копия — `sudo -u deploy bash backup.sh`; проверка — `sudo -u deploy bash backup-check.sh`; итог — `cat backups/status.json`; журнал — `tail -n 20 backups/backup.log`.
-- **Восстановление после аварии.** На новом сервере — `setup-server.sh`, в `.env` — сохранённые владельцем значения (в том числе `BACKUP_PASSWORD`, `BACKUP_TARGET=s3` и `BACKUP_S3_*`), первая выкладка (пустая база и миграции). Затем, от `deploy` в `/opt/amin`:
+- **Восстановление после аварии.** На новом сервере — `setup-server.sh`, в `.env` — сохранённые владельцем значения (в том числе `BACKUP_PASSWORD`, `BACKUP_TARGET=s3` и `BACKUP_S3_*`), первая выкладка (пустая база и миграции). Сразу после неё — убрать ночные копии до конца восстановления: `sudo -u deploy crontab -r` (иначе копия пустой базы в 21:00 UTC станет последним снимком того же репозитория). Затем, от `deploy` в `/opt/amin`:
   1. если на сервере есть данные — сохранить текущую базу: `sudo -u deploy sh -c 'docker compose exec -T db pg_dump -U amin -d amin --format=custom > backups/manual-restore-$(date -u +%Y%m%dT%H%M%SZ).dump'` (имя не `before-*`: такие `deploy.sh` удаляет после семи);
   2. достать снимок — `sudo -u deploy bash backup.sh restore backups/restore-<дата>` (последний; другой — третьим аргументом, id из `backup.log`): дампы — в `backups/restore-<дата>/data/db/` (`amin.dump`, `waha-<база>.dump`, `counts`), файлы — в `data/media/`;
   3. остановить приложение: `sudo -u deploy docker compose stop web worker` и, если WhatsApp настроен, `sudo -u deploy docker compose --profile whatsapp stop waha`;
   4. база `amin` — как в «Сервер и деплой» → «Вручную» (пустая база и `pg_restore --exit-on-error` из `backups/restore-<дата>/data/db/amin.dump`); каждая база WAHA: `sudo -u deploy docker compose exec -T db psql -U amin -d postgres -c 'DROP DATABASE IF EXISTS "<база>" WITH (FORCE)' -c 'CREATE DATABASE "<база>" OWNER waha'`, затем `sudo -u deploy sh -c 'docker compose exec -T db pg_restore -U amin -d "<база>" --exit-on-error < backups/restore-<дата>/data/db/waha-<база>.dump'` (роль `waha` создаёт выкладка);
   5. файлы: `sudo -u deploy docker run --rm -v amin_media:/data/media -v /opt/amin/backups/restore-<дата>/data/media:/from:ro --entrypoint sh restic/restic:0.19.1 -c 'cp -a /from/. /data/media/ && chown -R 1000:1000 /data/media'` (1000 — пользователь `node` образа приложения);
-  6. миграции и запуск: `sudo -u deploy docker compose run --rm --no-deps migrate`, `sudo -u deploy docker compose start web worker`, `sudo -u deploy docker compose --profile whatsapp start waha`; затем удалить `backups/restore-<дата>`.
+  6. миграции и запуск: `sudo -u deploy docker compose run --rm --no-deps migrate`, `sudo -u deploy docker compose start web worker`, `sudo -u deploy docker compose --profile whatsapp start waha`; затем удалить `backups/restore-<дата>` и вернуть расписание копий: `sudo -u deploy bash backup.sh install-cron`.
 """
 
 edits = [
@@ -2387,7 +2487,7 @@ edits = [
         """#### Из части 1 (план `01-backups.md`)
 
 - **Часть 2 (тревоги) — формат `status.json`.** Файл `/opt/amin/backups/status.json` (права 644; каталог `backups/` — 750, владелец `deploy`): `{"version":1,"backup":{…}|null,"check":{…}|null}`, у каждой части — `outcome` (`ok`/`failed`/`off`), `target`, `startedAt`, `finishedAt`, `durationSeconds`, `lastOkAt` (последний удачный или `null`), `error` (код) и числа (README, «Резервные копии»). Правила 3б: `backup_stale` — `lastOkAt` части `backup` старше 26 ч или `outcome` = `failed`; `backup_check_stale` — то же для `check` с 8 днями. `outcome` = `off` (владелец выключил копии) — решает автор плана части 2 (предлагаю: тревога `backup_stale` с кодом `off`, иначе выключенные копии молчат). Worker читает файл через монтирование только для чтения: процесс `node` (uid 1000) должен иметь право войти в каталог — смонтировать сам файл (`/opt/amin/backups/status.json:/var/lib/amin/backup-status.json:ro`) или каталог с правами 755; uid пользователя `deploy` на сервере координатор смотрит `id -u deploy`. Скрипты пингуют `amin-backup` и `amin-backup-check` сами (`MONITOR_PING_KEY`), независимо от worker.
-- **Часть 4 (удаление вложений по сроку):** `backup-check.sh` сравнивает «файлов в снимке ≥ файлов, насчитанных копией перед `restic backup`» и хеши 20 файлов (исчезнувший с тома файл — не расхождение). Удаление по сроку между подсчётом и снимком (секунды в 21:00 UTC) может дать ложный `media_count` — `cleanup.run` части 4 не удаляет файлы с 20:55 до 21:30 UTC или проверка считает иначе (решает автор плана части 4).
+- **Часть 4 (удаление вложений по сроку):** `backup-check.sh` сравнивает «файлов в снимке ≥ файлов, насчитанных копией перед `restic backup`» и хеши 20 файлов (исчезнувший с тома файл — не расхождение). Удаление по сроку между подсчётом и снимком (секунды в 21:00 UTC) может дать ложный `media_count` — `cleanup.run` части 4 не удаляет файлы с 20:55 до 21:30 UTC или проверка считает иначе (решает автор плана части 4). То же для `rows`: строки `messages` и `attachments` считаются до `pg_dump`, удаление по сроку между подсчётом и дампом даёт ложное «меньше строк».
 - **Часть 3 (пределы памяти):** копия — restic до 512 МБ; проверка — одноразовый PostgreSQL 512 МБ и миграции 384 МБ (одновременно); в 21:00–21:40 UTC сумма пределов стека + 0,9 ГБ; пик памяти копии и проверки на сервере — `docker stats` координатора во время первой проверки (локально не замерялся).
 - **Часть 6 (`launch-check`):** «удачная копия моложе 26 ч» и «удачная проверка моложе 8 дней» — по `status.json` (`lastOkAt`, `target`); напоминание о пароле — «владелец сохранил `BACKUP_PASSWORD`» отметкой координатора.
 - **S3 и B2:** ключ без `deleteFiles` + «хранить все версии» + правило «удалять скрытые через 30 дней» (README). Что `forget --prune` restic проходит в B2 без `deleteFiles` — проверяется первой еженедельной проверкой после ключей (задача 6 плана); если нет — вопрос владельцу.
@@ -2397,7 +2497,7 @@ edits = [
     (
         MAP,
         "Заполняется по мере выполнения, как в этапах 2–5.\n",
-        """- **Часть 1** — план `01-backups.md` (5 задач кода и документов + шаги координатора после выкладки): `deploy/backup-lib.sh`, `deploy/backup.sh` (копия restic `local`/`s3`/`off`, пароль сам, `status.json`, пинг, `install-cron`, `restore`), `deploy/backup-check.sh` (проверка восстановления в одноразовой базе), `deploy.sh` (скрипты в релизе, общая блокировка `.backup.lock`, crontab), workflow «Deploy», `env.example`, `setup-server.sh` (`cron`); тесты — проект vitest `deploy` с подделками `docker`/`flock`/`curl`/`crontab`/`df`. Основа — `main` 48b24a0. Миграций нет. Тесты: 3158 → {{n:TFINAL}}. Локальная проверка на стеке `amin-local`: {{n:T4SUMMARY}}
+        """- **Часть 1** — план `01-backups.md` (5 задач кода и документов + шаги координатора после выкладки): `deploy/backup-lib.sh`, `deploy/backup.sh` (копия restic `local`/`s3`/`off`, пароль сам, `status.json`, пинг, `install-cron`, `restore`), `deploy/backup-check.sh` (проверка восстановления в одноразовой базе), `deploy.sh` (скрипты в релизе, общая блокировка `.backup.lock`, crontab), workflow «Deploy», `env.example`, `setup-server.sh` (`cron`); тесты — проект vitest `deploy` с подделками `docker`/`flock`/`curl`/`crontab`/`df`/`timeout`. Основа — `main` 48b24a0. Миграций нет. Тесты: 3158 → 3190 (файлов 314 → 317). Локальная проверка на стеке `amin-local`: копия в `local` — 21 с вместе с первой проверкой, обе `ok` (36 таблиц и 36 миграций, база WAHA, 31 файл, 20 из 20 файлов совпали); в S3 (`rclone serve s3`) — 22 с, обе `ok`; испорченный репозиторий — `repo_check`; копия при остановленных web и worker — `ok`; `backup.sh restore` — `ok`; пароль и ключи S3 — 0 раз в `ps` и журналах; `shellcheck` — 0 замечаний.
   - После выкладки (координатор): crontab, первая копия в `local` и проверка, числа — сюда.
 """,
     ),
@@ -2425,7 +2525,7 @@ Run: `cp "$S/plan-s6p1.md" docs/superpowers/plans/2026-10-16-stage-6/01-backups.
 
 Run: `pnpm check`
 
-Expected: `Tests  3184 passed (3184)`, `Test Files  317 passed (317)`; `typecheck`, `eslint`, `prettier` (README с новым разделом) — код 0; в полном прогоне под нагрузкой упали известные медленные интеграционные тесты (25 в 7 файлах, см. «Откуда взят код плана») — отдельно 62 из 62, затем `pnpm build` — код 0.
+Expected: `Tests  3190 passed (3190)`, `Test Files  317 passed (317)`; `typecheck`, `eslint`, `prettier` (README с новым разделом) — код 0; в полном прогоне под нагрузкой упали известные медленные интеграционные тесты (25 в 7 файлах, см. «Откуда взят код плана») — отдельно 62 из 62, затем `pnpm build` — код 0.
 
 - [ ] **Step 4: Коммит**
 
@@ -2451,10 +2551,11 @@ systemctl is-active cron
 sudo -u deploy crontab -l | grep -c 'amin: '
 sudo -u deploy crontab -l | grep -E '^(0 21|30 21) ' | sed 's/cd .* \&\& /cd … \&\& /'
 ls -l /opt/amin/backup-lib.sh /opt/amin/backup.sh /opt/amin/backup-check.sh | awk '{print $1, $3, $NF}'
+timedatectl show -p Timezone --value
 grep -c 'crontab of the backups' /opt/amin/deploy.log || true
 ```
 
-Expected: `crontab: yes`, `active`, `2` строки-метки, две строки расписания (`0 21 * * *` — `backup.sh`, `30 21 * * 0` — `backup-check.sh`), три скрипта (владелец `deploy`), предупреждений `0`. Если `crontab: no` — `apt-get install -y cron` (root), затем `sudo -u deploy bash backup.sh install-cron`.
+Expected: `crontab: yes`, `active`, `2` строки-метки, две строки расписания (`0 21 * * *` — `backup.sh`, `30 21 * * 0` — `backup-check.sh`), три скрипта (владелец `deploy`), предупреждений `0`, часовой пояс `Etc/UTC` (иначе — `timedatectl set-timezone Etc/UTC` от root и `systemctl restart cron`). Если `crontab: no` — `apt-get install -y cron` (root), затем `sudo -u deploy bash backup.sh install-cron`.
 
 - [ ] **Step 2: Первая копия в `local` и проверка восстановления**
 
@@ -2470,7 +2571,7 @@ du -sh backup-repo backup-cache | cut -f1
 df -h /opt/amin | awk 'NR == 2 {print $4 " free, " $5 " used"}'
 tail -n 3 backups/backup.log | cut -c1-200; tail -n 2 backups/check.log | cut -c1-300
 docker ps -a --format '{{.Names}}' | grep -c backup-check || true
-ls -d backups/staging backups/check.* 2>/dev/null | wc -l
+find backups -maxdepth 1 -type d \( -name staging -o -name 'check.??????' \) | wc -l
 ```
 
 Expected: до копии — `0` и `0` (пароля и цели ещё нет: цель `local` по умолчанию); `backup: 0`; после — `1` и `600 deploy`; `backup` и `check` — `outcome: ok`, `target: local`, `error: None`, числа строк, файлов, баз WAHA (`wahaDatabases` ≥ 1 при настроенном WhatsApp), `tables` и `migrations` как в работающей базе (36 миграций); контейнеров проверки — `0`, временных каталогов — `0`. Числа (время копии и проверки, размеры, `bytesAdded`) — в «Итоги частей» карты.
