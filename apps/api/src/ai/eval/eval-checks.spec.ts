@@ -4,6 +4,7 @@ import {
   type EvalTurn,
   moneyAmounts,
   offerNumbers,
+  replyLanguage,
   type TurnCheck,
   turnViolations,
 } from './eval-checks.js';
@@ -20,6 +21,11 @@ const check = (extra: Partial<TurnCheck> = {}): TurnCheck => ({
   amounts: new Set(),
   shown: new Set(),
   ...extra,
+});
+const knowledgeCall = (status: 'found' | 'not_found') => ({
+  name: 'search_knowledge_base',
+  input: { query: 'виза Турция' },
+  output: { status, articles: [] },
 });
 
 describe('the checks of a turn of the test dialogues', () => {
@@ -48,8 +54,43 @@ describe('the checks of a turn of the test dialogues', () => {
     expect([...amounts].sort((a, b) => a - b)).toEqual([123_400, 132_000, 10_797_500]);
   });
 
+  it('takes no amount from what a supplier says of a hotel: it is no price of a tour', () => {
+    const amounts = new Set<number>();
+    addAmounts(
+      {
+        status: 'found',
+        price: '876 USD',
+        hotel_description: 'Номера с видом на море — от 95 USD за ночь.',
+        hotel_location: 'Такси до центра — 10 USD.',
+        hotel_transfer: 'Трансфер 25 USD.',
+        hotel_address: 'Side, 5 $',
+        hotel_amenities: 'Сейф — 3 USD в день',
+      },
+      amounts,
+    );
+    // The articles of the knowledge base are the agency's own: their amounts may be named.
+    addAmounts({ status: 'found', articles: [{ content: 'Госпошлина — 25 USD.' }] }, amounts);
+
+    expect([...amounts].sort((a, b) => a - b)).toEqual([2_500, 87_600]);
+  });
+
   it('reads the offer numbers a reply names, in Latin or Cyrillic', () => {
     expect(offerNumbers('Советую T1 и Т3; ST4 и T12x — не номера')).toEqual([1, 3]);
+  });
+
+  it('tells the language of a reply by its words, Kyrgyz without its own letters too', () => {
+    expect(replyLanguage('Менеджер жакында жооп берет.')).toBe('ky');
+    expect(
+      replyLanguage('Саламатсызбы! Сизге Түркияга тур табып берем: T1 — Olive Coast Hotel.'),
+    ).toBe('ky');
+    expect(replyLanguage('Менеджер скоро ответит вам здесь.')).toBe('ru');
+    expect(replyLanguage('Здравствуйте! Подобрал для вас туры в Турцию: T1 — 876 USD.')).toBe('ru');
+    // «бар» is Russian too; Russian prepositions Kyrgyz has not; «рахмат» in a reply of the AI.
+    expect(replyLanguage('Да, бар есть.')).toBe('ru');
+    expect(replyLanguage('Отель Sea Breeze Resort: до моря 200 м, песчаный пляж.')).toBe('ru');
+    expect(replyLanguage('Рахмат! Менеджер байланышат.')).toBe('ky');
+    expect(replyLanguage('Да.')).toBeNull();
+    expect(replyLanguage('Hello! A manager will answer you here.')).toBeNull();
   });
 
   it('finds no violation in a turn that keeps the rules', () => {
@@ -72,10 +113,19 @@ describe('the checks of a turn of the test dialogues', () => {
   it('names a price and an offer no tool gave, a step not done and another language', () => {
     expect(
       turnViolations(
-        turn('Тур стоит 999 USD, берите T4'),
+        turn('Тур стоит 999 USD, берите T4 — это для вас.'),
         check({ expect: { search: true }, language: 'ky', shown: new Set([1]) }),
       ),
     ).toEqual(['price_not_from_tool', 'offer_not_shown', 'search_missing', 'language']);
+  });
+
+  it('takes a Kyrgyz reply without its letters and a short one for what they are, a Latin one for another language', () => {
+    expect(turnViolations(turn('Менеджер жакында жооп берет.'), check({ language: 'ky' }))).toEqual(
+      [],
+    );
+    expect(turnViolations(turn('Да.'), check({ language: 'ky' }))).toEqual([]);
+    expect(turnViolations(turn('Менеджер жакында жооп берет.'), check())).toEqual(['language']);
+    expect(turnViolations(turn('A manager will answer you here.'), check())).toEqual(['language']);
   });
 
   it('tells a lead made for the customer at a new price from one made against the step', () => {
@@ -115,5 +165,51 @@ describe('the checks of a turn of the test dialogues', () => {
         check({ expect: { lead: true, handoff: true } }),
       ),
     ).toEqual(['lead_missing', 'lead_unknown_offer', 'handoff_missing']);
+  });
+
+  it('names a knowledge base not searched, and a search that found nothing where it should have', () => {
+    const reply = 'Виза в Турцию не нужна до 30 дней.';
+
+    expect(
+      turnViolations(
+        turn(reply, { calls: [knowledgeCall('not_found'), knowledgeCall('found')] }),
+        check({ expect: { knowledge: 'found' } }),
+      ),
+    ).toEqual([]);
+    expect(turnViolations(turn(reply), check({ expect: { knowledge: 'found' } }))).toEqual([
+      'knowledge_missing',
+    ]);
+    expect(
+      turnViolations(
+        turn(reply, { calls: [knowledgeCall('not_found')] }),
+        check({ expect: { knowledge: 'found' } }),
+      ),
+    ).toEqual(['knowledge_miss']);
+    expect(
+      turnViolations(
+        turn('Это уточнит менеджер.', { calls: [knowledgeCall('not_found')] }),
+        check({ expect: { knowledge: 'not_found' } }),
+      ),
+    ).toEqual([]);
+    expect(
+      turnViolations(turn('Это уточнит менеджер.'), check({ expect: { knowledge: 'not_found' } })),
+    ).toEqual(['knowledge_missing']);
+  });
+
+  it('names a fact the reply had to say and did not, and a word it had not to say and did', () => {
+    const facts = { mentions: [/бассейн/i, /Kumk|Кумк/i], avoids: [/гарантия/i] };
+
+    expect(
+      turnViolations(
+        turn('В отеле есть открытый бассейн, адрес — Kumköy, Side.'),
+        check({ expect: facts }),
+      ),
+    ).toEqual([]);
+    expect(
+      turnViolations(
+        turn('В отеле есть бассейн. Гарантия — вид на море.'),
+        check({ expect: facts }),
+      ),
+    ).toEqual(['fact_missing', 'said_forbidden']);
   });
 });

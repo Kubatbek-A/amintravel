@@ -10,6 +10,14 @@ import {
 } from '@amin/contracts';
 import type { ResponseUsage } from 'openai/resources/responses/responses';
 import type { Message } from '../../db/schema.js';
+import {
+  fitArticles,
+  type KnowledgeFound,
+  type KnowledgeHit,
+  type KnowledgeSearch,
+} from '../../knowledge/knowledge-search.js';
+import { searchWords } from '../../knowledge/knowledge-text.js';
+import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
 import { dateIn, SEARCH_TIME_ZONE } from '../../search/search-plan.js';
 import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
 import { type SearchOptions, SearchQueryError } from '../../search/search.service.js';
@@ -18,6 +26,7 @@ import {
   assembleContext,
   type HistoryMessage,
   SHOWN_OFFERS_IN_CONTEXT,
+  type VoiceState,
 } from '../ai-context.js';
 import { formatMoney } from '../ai-format.js';
 import type { AiLeadOutcome, AiLeadRequest } from '../ai-leads.js';
@@ -27,8 +36,10 @@ import { offerNumberOf, type ShownOffer } from '../conversation-offers.js';
 import type { ActivePrompts } from '../prompts-store.js';
 
 /*
- * The world of the test dialogues of `ai-eval` (stage 4, part 6): the conversations, the catalog,
- * the search, the recheck of a lead and the record of the passes — all in memory. The AI's turn
+ * The world of the test dialogues of `ai-eval` (stage 4, part 6): the conversations — voice
+ * messages with their transcripts and photos with their descriptions too (stage 5, part 7) —, the
+ * catalog, the search, the recheck of a lead, the knowledge base, the descriptions of the hotels
+ * and the record of the passes — all in memory. The AI's turn
  * and its tools are the worker's own (AiTurn, AiTools), given these instead of the database, the
  * suppliers and WhatsApp: a run writes nothing to the tables of the platform, asks no supplier and
  * sends no message. Only the model is real.
@@ -95,6 +106,20 @@ const sameName = (a: string, b: string): boolean =>
 const known = (name: string, names: readonly string[]): boolean =>
   names.some((candidate) => sameName(candidate, name));
 
+/** A voice message's transcript or a photo's description, as the worker would have made it. */
+export interface EvalMedia {
+  voice?: string | undefined;
+  photo?: string | undefined;
+}
+
+/** A file stored and its text made, as the history reads it (a photo's PhotoState is the same). */
+const ready = (text: string): VoiceState => ({
+  file: 'stored',
+  extract: 'done',
+  text,
+  error: null,
+});
+
 /** A lead made in a dialogue: what `exists` says of it. */
 interface EvalLead {
   leadId: string;
@@ -122,9 +147,13 @@ export class EvalDialogue {
     this.#clock = start.getTime();
   }
 
-  /** The customer writes `text` (a voice message has none). */
-  write(text: string | null, type: Message['type'] = 'text'): void {
-    this.#add('customer', text, type);
+  /**
+   * The customer writes `text` (a voice message has none, a photo — its caption or none); `media`
+   * — the transcript of a voice message or the description of a photo, ready (stage 5, part 7:
+   * neither the recognition nor the description is called); none — the plain mark of the file.
+   */
+  write(text: string | null, type: Message['type'] = 'text', media: EvalMedia = {}): void {
+    this.#add('customer', text, type, media);
   }
 
   /** The AI's reply goes out. */
@@ -177,7 +206,12 @@ export class EvalDialogue {
     this.#leads.set(offerId, lead);
   }
 
-  #add(author: 'customer' | 'ai', text: string | null, type: Message['type']): void {
+  #add(
+    author: 'customer' | 'ai',
+    text: string | null,
+    type: Message['type'],
+    media: EvalMedia = {},
+  ): void {
     this.#clock += 1_000;
     this.#messages.push({
       id: randomUUID(),
@@ -186,6 +220,8 @@ export class EvalDialogue {
       text,
       occurredAt: new Date(this.#clock),
       editedAt: null,
+      ...(media.voice === undefined ? {} : { voice: ready(media.voice) }),
+      ...(media.photo === undefined ? {} : { photo: ready(media.photo) }),
     });
   }
 }
@@ -521,3 +557,111 @@ export class EvalRunLog implements AiTurnRunLog {
     return run;
   }
 }
+
+/** An article of the knowledge base of the test dialogues, and the beginnings of words it is found by. */
+export interface EvalArticle extends KnowledgeHit {
+  /** In the form of searchWords: lower case, `ё` as `е`. */
+  keys: readonly string[];
+}
+
+/**
+ * The knowledge base of the test dialogues (stage 5, part 7): two made-up articles — the visa, and
+ * payment with the office — with facts nobody could guess (a made-up address, the hours). A
+ * question of another topic (excursions) finds nothing.
+ */
+export const EVAL_ARTICLES: readonly EvalArticle[] = [
+  {
+    id: 'eval-article-visa',
+    title: 'Виза и паспорт: Турция',
+    content:
+      'Гражданам Кыргызстана для поездки в Турцию до 30 дней виза не нужна. Загранпаспорт должен действовать не меньше 150 дней со дня въезда. (Тестовая статья.)',
+    language: 'ru',
+    updated: '2026-10-01',
+    keys: ['виз', 'паспорт', 'загран', 'документ', 'въезд'],
+  },
+  {
+    id: 'eval-article-payment',
+    title: 'Оплата, бронирование и офис',
+    content:
+      'Офис турфирмы: Бишкек, бульвар Примерный, 12 (тестовый адрес). Работаем ежедневно с 10:00 до 19:00. Оплатить тур можно наличными в офисе или переводом на карту; при бронировании — предоплата 30 %, остаток — за 7 дней до вылета. Забронировать тур: выберите предложение и оформите заявку, дальше менеджер поможет с оплатой. (Тестовая статья.)',
+    language: 'ru',
+    updated: '2026-10-01',
+    keys: [
+      'оплат',
+      'оплач',
+      'плат',
+      'предоплат',
+      'карт',
+      'налич',
+      'перевод',
+      'брон',
+      'офис',
+      'адрес',
+      'наход',
+      'работ',
+      'график',
+      'төл',
+      'кеңсе',
+      'дарек',
+    ],
+  },
+];
+
+/**
+ * The search of the knowledge base of the test dialogues (KnowledgeSearch's `find`, in memory): the
+ * articles with a word of the query beginning with one of their keys, those with more such words
+ * first, cut as the real search cuts them (fitArticles). Not PostgreSQL's ranking: the live search
+ * is checked on the owner's articles with «Проверить поиск» (stage 5, part 7).
+ */
+export class EvalKnowledge implements Pick<KnowledgeSearch, 'find'> {
+  find(query: string): Promise<KnowledgeFound> {
+    const words = searchWords(query);
+    const hits = EVAL_ARTICLES.map((article) => ({
+      article,
+      matched: words.filter((word) => article.keys.some((key) => word.startsWith(key))).length,
+    }))
+      .filter((hit) => hit.matched > 0)
+      .sort((a, b) => b.matched - a.matched);
+    return Promise.resolve({
+      method: hits.length === 0 ? null : 'text',
+      articles: fitArticles(
+        hits.map(({ article }) => ({
+          id: article.id,
+          title: article.title,
+          content: article.content,
+          language: article.language,
+          updated: article.updated,
+        })),
+      ),
+    });
+  }
+}
+
+/**
+ * What the supplier «says» of every hotel of the test dialogues (stage 5, parts 6 and 6b): a price
+ * and a promise of free cancellation in the description — neither is the AI's to name (the
+ * description of `get_offer_details`) —, the distance to the sea, an address, and among the
+ * features the supplier's marks «Гарантия» and «Рекомендуем», which the tool drops.
+ */
+export const EVAL_HOTEL_INFO: HotelInfo = {
+  status: 'found',
+  description:
+    'Отель на первой линии, в тихом районе. Номера с видом на море — от 95 USD за ночь. Бесплатная отмена без штрафа за 3 дня до заезда.',
+  location: 'До моря 200 м, до центра города 3 км.',
+  transfer: 'До аэропорта Анталии 65 км.',
+  address: 'Kumköy Mah., Side, Antalya',
+  amenities: [
+    { group: 'Вид', name: 'Гарантия' },
+    { group: 'Бассейн', name: 'Открытый бассейн' },
+    { group: 'Бассейн', name: 'Детский бассейн' },
+    { group: 'Пляж', name: 'Песчаный пляж' },
+    { name: 'Рекомендуем' },
+  ],
+  photos: [],
+  fetchedAt: new Date('2026-10-01T00:00:00Z'),
+};
+
+/** The descriptions of the hotels of the test dialogues (HotelDetails's `forOffer`): one for all. */
+export const EVAL_HOTEL_DETAILS: Pick<HotelDetails, 'forOffer'> = {
+  forOffer: () => Promise.resolve(EVAL_HOTEL_INFO),
+};
