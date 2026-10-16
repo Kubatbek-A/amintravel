@@ -84,6 +84,17 @@ export interface SupplierHotelPhoto {
 }
 
 /**
+ * A feature of a hotel as the supplier lists it (stage 5, part 6b): its group («Бассейн»), its name
+ * («Открытый бассейн»), and what it says beyond "there is" — a number or a short text («35» of «до
+ * аэропорта (км)») — when it says more.
+ */
+export interface SupplierHotelAmenity {
+  group?: string;
+  name: string;
+  value?: string;
+}
+
+/**
  * What a supplier says of a hotel (`hotelDetails`, stage 5, part 6): its texts as plain text (no
  * markup), its photos as links; what it did not say is absent. Nothing of our credentials is in it.
  */
@@ -96,6 +107,10 @@ export interface SupplierHotelDetails {
   /** Where it is: the beach, the airport, the centre. */
   location?: string;
   transfer?: string;
+  /** Its address, on one line (stage 5, part 6b). */
+  address?: string;
+  /** What it has, as the supplier lists it (`attributes`, stage 5, part 6b); absent when nothing. */
+  amenities?: SupplierHotelAmenity[];
   photos: SupplierHotelPhoto[];
   /** Photos left out: not `https://`, not a link, too long, or showing our credentials. */
   skippedPhotos: number;

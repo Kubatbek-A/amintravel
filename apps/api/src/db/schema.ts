@@ -426,6 +426,16 @@ export interface StoredHotelPhoto {
 }
 
 /**
+ * A feature of a hotel as kept (stage 5, part 6b): the supplier's group of it, its name, and what
+ * it says beyond "there is" — a number or a short text — when it says more.
+ */
+export interface StoredHotelAmenity {
+  group?: string;
+  name: string;
+  value?: string;
+}
+
+/**
  * The description of a hotel as a supplier gave it (SAMO `Hotels_DETAILS`, stage 5, part 6): its
  * texts without markup and the links to its photos, one row per hotel of a supplier. Written when
  * the AI or a manager asks about the hotel and the row is missing or older than a week
@@ -451,6 +461,13 @@ export const supplierHotelDetails = pgTable(
       .$type<StoredHotelPhoto[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
+    /** Its address, one line of at most 300 characters (HOTEL_ADDRESS_MAX of the adapter). */
+    address: text('address'),
+    /**
+     * Its features, at most 60 (HOTEL_AMENITIES_MAX of the adapter). Null: the row was written
+     * before migration 0034 kept them — `HotelDetails` takes it as old and asks the supplier again.
+     */
+    amenities: jsonb('amenities').$type<StoredHotelAmenity[]>(),
     /** When the supplier answered: the row is asked again a week after it. */
     fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -468,9 +485,14 @@ export const supplierHotelDetails = pgTable(
       'supplier_hotel_details_photos_check',
       sql`jsonb_typeof(${t.photos}) = 'array' and jsonb_array_length(${t.photos}) <= 30`,
     ),
+    check('supplier_hotel_details_address_check', sql`char_length(${t.address}) <= 300`),
+    check(
+      'supplier_hotel_details_amenities_check',
+      sql`jsonb_typeof(${t.amenities}) = 'array' and jsonb_array_length(${t.amenities}) <= 60`,
+    ),
     check(
       'supplier_hotel_details_none_check',
-      sql`${t.status} = 'found' or (${t.description} is null and ${t.location} is null and ${t.transfer} is null and ${t.photos} = '[]'::jsonb)`,
+      sql`${t.status} = 'found' or (${t.description} is null and ${t.location} is null and ${t.transfer} is null and ${t.photos} = '[]'::jsonb and ${t.address} is null and (${t.amenities} is null or ${t.amenities} = '[]'::jsonb))`,
     ),
   ],
 );

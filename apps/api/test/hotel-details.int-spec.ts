@@ -172,6 +172,8 @@ describe('HotelDetails (stage 5, part 6)', () => {
       description: 'Первая линия, песчаный пляж.',
       location: 'В 20 км от аэропорта.',
       transfer: null,
+      address: null,
+      amenities: [],
       photos: [
         { url: 'https://img.example/1.jpg', note: 'Корпус' },
         { url: 'https://img.example/2.jpg' },
@@ -286,5 +288,58 @@ describe('HotelDetails (stage 5, part 6)', () => {
 
     expect(await service.forOffer(hotel('x1'), 1_000)).toEqual({ status: 'unavailable' });
     expect(await service.forOffer(hotel('1002'), 1_000)).toMatchObject({ status: 'found' });
+  });
+
+  it('keeps the address and the features of a hotel without a description, and gives them from the table (stage 5, part 6b)', async () => {
+    const amenities = [
+      { group: 'Вид', name: 'Гарантия' },
+      { name: 'до пляжа (м)', value: '0' },
+    ];
+    script.answer({
+      externalId: '1117',
+      address: 'Bai Dai Area, Phu Quoc',
+      amenities,
+      photos: [],
+      skippedPhotos: 0,
+    });
+
+    const first = await service.forOffer(hotel(), 1_000);
+    const second = await service.forOffer(hotel(), 1_000);
+
+    expect(first).toEqual({
+      status: 'found',
+      description: null,
+      location: null,
+      transfer: null,
+      address: 'Bai Dai Area, Phu Quoc',
+      amenities,
+      photos: [],
+      fetchedAt: expect.any(Date) as Date,
+    });
+    expect(second).toEqual(first);
+    expect(script.asked).toEqual(['1001']);
+  });
+
+  it('asks again for a row written before the features were kept (migration 0034)', async () => {
+    await db
+      .insert(supplierHotelDetails)
+      .values({ supplierId: kompas, externalId: '1001', status: 'none' });
+    script.answer({
+      address: 'ул. Морская',
+      amenities: [{ name: 'Бар' }],
+      photos: [],
+      skippedPhotos: 0,
+    });
+
+    const asked = await service.forOffer(hotel(), 1_000);
+    const kept = await service.forOffer(hotel(), 1_000);
+
+    expect(asked).toMatchObject({
+      status: 'found',
+      address: 'ул. Морская',
+      amenities: [{ name: 'Бар' }],
+    });
+    expect(kept).toEqual(asked);
+    expect(script.asked).toEqual(['1001']);
   });
 });

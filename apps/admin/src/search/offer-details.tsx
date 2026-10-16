@@ -1,4 +1,4 @@
-import { type OfferDetails, SearchErrorCode } from '@amin/contracts';
+import { type OfferDetails, type OfferHotelResponse, SearchErrorCode } from '@amin/contracts';
 import {
   Alert,
   Anchor,
@@ -78,6 +78,26 @@ function SupplierLink({ href, children }: { href: string; children: ReactNode })
 }
 
 /**
+ * The features of a hotel a line per group of the supplier, in its order (stage 5, part 6b):
+ * «Бассейн: Открытый бассейн, Детский бассейн», a value after a dash («до аэропорта (км) — 35»),
+ * features without a group on a line of their own. The supplier's own marks («Вид: Гарантия») are
+ * shown too: a manager knows them.
+ */
+function amenityLines(amenities: OfferHotelResponse['amenities'], t: TFunction): string[] {
+  const groups = new Map<string, string[]>();
+  for (const { group, name, value } of amenities) {
+    const items = groups.get(group ?? '') ?? [];
+    items.push(value === null ? name : t('search.card.hotelInfo.amenityValue', { name, value }));
+    groups.set(group ?? '', items);
+  }
+  return [...groups].map(([group, items]) =>
+    group === ''
+      ? items.join(', ')
+      : t('search.card.hotelInfo.amenityGroup', { group, items: items.join(', ') }),
+  );
+}
+
+/**
  * «Об отеле» (stage 5, part 6): the supplier's description of the hotel, read apart from the card
  * (it may have to be asked of the supplier); the photos as links to the supplier's site, never
  * shown in the page. Nothing when the descriptions of the supplier are off.
@@ -131,9 +151,21 @@ function HotelInfo({ offerId }: { offerId: string }) {
         </Spoiler>
       )}
       <SimpleGrid cols={{ base: 1, sm: 2 }}>
+        <Fact label={t('search.card.hotelInfo.address')}>{info.address}</Fact>
         <Fact label={t('search.card.hotelInfo.location')}>{info.location}</Fact>
         <Fact label={t('search.card.hotelInfo.transfer')}>{info.transfer}</Fact>
       </SimpleGrid>
+      {info.amenities.length > 0 && (
+        <Fact label={t('search.card.hotelInfo.amenities')}>
+          <Stack gap={2}>
+            {amenityLines(info.amenities, t).map((line, index) => (
+              <Text key={index} size="sm" style={{ overflowWrap: 'anywhere' }}>
+                {line}
+              </Text>
+            ))}
+          </Stack>
+        </Fact>
+      )}
       {info.photos.length > 0 && (
         <Group gap="md">
           {info.photos.map((photo, index) => (

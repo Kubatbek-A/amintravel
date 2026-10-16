@@ -171,6 +171,9 @@ export interface ProbeHotelDetails {
   description: number;
   location: number;
   transfer: number;
+  /** Characters of the address, and the features the adapter keeps (stage 5, part 6b). */
+  address: number;
+  amenities: number;
   /** Photos the adapter keeps (`https://`, nothing of the token), and the ones it left out. */
   photos: number;
   skippedPhotos: number;
@@ -366,6 +369,8 @@ function hotelForm(
     description: length(details.description),
     location: length(details.location),
     transfer: length(details.transfer),
+    address: length(details.address),
+    amenities: details.amenities?.length ?? 0,
     photos: details.photos.length,
     skippedPhotos: details.skippedPhotos,
   };

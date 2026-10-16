@@ -71,6 +71,20 @@ export const OfferHotelPhotoSchema = z.object({
 });
 export type OfferHotelPhoto = z.infer<typeof OfferHotelPhotoSchema>;
 
+/** Features of a hotel at most, as the supplier's adapter keeps them (stage 5, part 6b). */
+export const OFFER_HOTEL_AMENITIES_MAX = 60;
+
+/**
+ * A feature of a hotel as the supplier lists it (stage 5, part 6b): its group («Бассейн»), its name
+ * («Открытый бассейн») and what it says beyond "there is" — a number or a short text — or null.
+ */
+export const OfferHotelAmenitySchema = z.object({
+  group: z.string().nullable(),
+  name: z.string(),
+  value: z.string().nullable(),
+});
+export type OfferHotelAmenity = z.infer<typeof OfferHotelAmenitySchema>;
+
 /**
  * Response of `GET /api/offers/:id/hotel`: the description of the hotel as plain text (no markup),
  * the photos as links; texts null and no photos unless `found`.
@@ -81,6 +95,10 @@ export const OfferHotelResponseSchema = z.object({
   /** Where it is: the beach, the airport, the centre. */
   location: z.string().nullable(),
   transfer: z.string().nullable(),
+  /** Its address, one line (stage 5, part 6b). */
+  address: z.string().nullable(),
+  /** What it has, as the supplier lists it; none unless `found`. */
+  amenities: z.array(OfferHotelAmenitySchema).max(OFFER_HOTEL_AMENITIES_MAX),
   photos: z.array(OfferHotelPhotoSchema).max(OFFER_HOTEL_PHOTOS_MAX),
   /** When the supplier gave the description. ISO 8601 with time zone; null unless `found`. */
   fetchedAt: z.iso.datetime({ offset: true }).nullable(),
