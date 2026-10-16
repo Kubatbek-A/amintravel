@@ -467,7 +467,7 @@ Expected: `tests updated`.
 
 Run: `pnpm vitest run apps/api/src/suppliers/samo/samo-hotel-attributes.spec.ts apps/api/src/suppliers/samo/samo-hotel-details.spec.ts apps/api/test/samo-adapter-hotel-details.int-spec.ts apps/api/test/supplier-probe.int-spec.ts`
 
-Expected: FAIL — одиннадцать из 26: новый `samo-hotel-attributes.spec.ts` — все шесть (`SupplierError: supplier request Hotels_DETAILS failed: unknown (unexpected answer at Hotels_DETAILS: not a hotel)` на пустой строке, `expected { photos: [], skippedPhotos: +0, …(2) } to deeply equal { externalId: '1117', …(5) }`, `expected undefined to deeply equal [ { group: 'Бассейн', …(1) }, …(14) ]` и так далее); `samo-adapter-hotel-details.int-spec.ts` — образец по документации (`expected { photos: [ { …(2) }, …(1) ], …(5) } to deeply equal { externalId: '16531', …(7) }`) и пустая строка (то же `unknown`); `supplier-probe.int-spec.ts` — прежний случай `--details` (`expected [ …(2) ] to deeply equal [ ObjectContaining{…}, …(1) ]`: нет `address`, `amenities`) и новый (`expected false to be true`: шаг с пустой строкой упал `unknown`). `samo-hotel-details.spec.ts` части 6 проходит (строка с текстом, `42`, `null`, `[5]` — по-прежнему `unknown`). `Test Files  3 failed | 1 passed (4)`, `Tests  11 failed | 15 passed (26)`.
+Expected: FAIL — одиннадцать из 26: новый `samo-hotel-attributes.spec.ts` — все семь (`SupplierError: supplier request Hotels_DETAILS failed: unknown (unexpected answer at Hotels_DETAILS: not a hotel)` на пустой строке, `expected { photos: [], skippedPhotos: +0, …(2) } to deeply equal { externalId: '1117', …(5) }`, `expected undefined to deeply equal [ { group: 'Бассейн', …(1) }, …(14) ]` и так далее); `samo-adapter-hotel-details.int-spec.ts` — образец по документации (`expected { photos: [ { …(2) }, …(1) ], …(5) } to deeply equal { externalId: '16531', …(7) }`) и пустая строка (то же `unknown`); `supplier-probe.int-spec.ts` — прежний случай `--details` (`expected [ …(2) ] to deeply equal [ ObjectContaining{…}, …(1) ]`: нет `address`, `amenities`) и новый (`expected false to be true`: шаг с пустой строкой упал `unknown`). `samo-hotel-details.spec.ts` части 6 проходит (строка с текстом, `42`, `null`, `[5]` — по-прежнему `unknown`). `Test Files  3 failed | 1 passed (4)`, `Tests  11 failed | 15 passed (26)`.
 
 - [ ] **Step 4: Читать пустую строку, адрес и удобства**
 
@@ -1882,7 +1882,7 @@ Expected: `ai-offer-details-tool.spec.ts updated`.
 
 Run: `pnpm vitest run apps/api/src/ai/ai-offer-details-tool.spec.ts`
 
-Expected: FAIL — четыре новых случая из девяти: `expected { status: 'found', offer: 'T1', …(22) } to match object { hotel_description: null, …(2) }` (нет `hotel_address`, `hotel_amenities`), `TypeError: line is not iterable` (длинный список: `hotel_amenities` нет), `expected 'Всё, что известно о предложении, пока…' to contain 'hotel_address'`. `Test Files  1 failed (1)`, `Tests  4 failed | 5 passed (9)`.
+Expected: FAIL — четыре новых случая из девяти: `expected { status: 'found', offer: 'T1', …(22) } to match object { hotel_description: null, …(2) }` (нет `hotel_address`, `hotel_amenities`), `TypeError: line is not iterable` (длинный список: `hotel_amenities` нет), `expected 'Всё, что известно о предложении, пока…' to contain 'hotel_address'`, `expected [ 'Family', 'Гарантия', 'Рекомендуем' ] to deeply equal [ 'Family' ]` (отметки в `hotel_features`). `Test Files  1 failed (1)`, `Tests  4 failed | 5 passed (9)`.
 
 - [ ] **Step 3: Давать модели адрес и удобства**
 
