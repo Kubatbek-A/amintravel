@@ -12,7 +12,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-05-travel-platform-design.md` — разделы 8 (сессия WAHA в копиях), 10 (`backup.run`), 12 (ежедневная копия, 14 дней, проверка восстановления), 14 («Перед запуском»), 15 (стоимость). Карта этапа: `docs/superpowers/plans/2026-10-16-stage-6/README.md` — разделы 3 (строки «Копии: …», «Хранилище S3», «Проверка восстановления», «Итог копий»), 3г, 4 (строка 1), 6, 7. Порядок работы — `docs/superpowers/PROCESS.md`.
 
-**Откуда взят код плана.** Текст плана написан сразу с полным кодом по `main` `48b24a0` (`deploy/deploy.sh`, `compose.yaml`, `setup-server.sh`, `env.example`, `.github/workflows/deploy.yml`, `apps/api/src/files/local-file-storage.ts` — имена `*.part`, `apps/api/src/migrate.ts` и `db/migrate.ts` — таблица `drizzle.__drizzle_migrations`, `Dockerfile` — пользователь `node`); код отдельно не собирался и не запускался до плана. Хеш образа restic взят из реестра (`docker buildx imagetools inspect restic/restic:0.19.1` → `Digest: sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510`, платформы linux/amd64, arm64 и др.). Поведение B2 сверено с документацией Backblaze: `DeleteObject` без `versionId` ставит отметку удаления (старые версии остаются), `b2_hide_file` требует права `writeFiles`, старые версии удаляет правило жизненного цикла бакета. Затем план применён **один раз** к рабочей ветке задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, скрипты — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и числа локальной проверки ниже — из этого прогона. Блоки TypeScript выровнены Prettier до прогона (только переносы строк). Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново, шаги повторены, исправление влито в коммит своей задачи (`git commit --fixup` и `rebase --autosquash` до проверки; ветка не опубликована): (1) задача 2: тест «всё временное удалено» искал каталоги `check.*` и находил журнал `check.log` — фильтр сужен до `check.XXXXXX`; (2) задача 2: тест «`off` — ничего не делает» нашёл два вызова уборки (`rm -f -v …-db`, `network rm …`), которые `cleanup_kind` делал при любом выходе, — уборка базы проверки теперь только после шага `database` (`DATABASE_MADE`); (3) задача 4, шаг 3: настоящий restic `ls` с каталогом без `--recursive` перечисляет только первый уровень — проверка нашла 0 файлов в снимке (`media_count`); в `backup-check.sh` — `ls --json --recursive`, в тест — ожидание этих аргументов (без флага тест падает: проверено); (4) задача 4, шаг 3: в macOS нет `flock` — копия вышла с кодом 75 (`busy`); стек проверки получил замену на perl (шаг 2), на сервере `flock` из util-linux; (5) задача 4, шаг 5: restic пишет файлы репозитория только для чтения — `dd` их не испортил, и проверка прошла; добавлен `chmod -R u+w`; (6) задача 4, шаг 8: `shellcheck` — SC2148 и SC2034 в `backup-lib.sh` (файл без shebang, настройки читают скрипты, которые его подключают: `# shellcheck shell=bash disable=SC2034`), SC2015 в двух проверках счётчиков (`A && B || fail` → `if !`). Ложные падения полного `pnpm check` на медленной машине (отдельно проходят, затем `pnpm build` — код 0): `channel-pipeline.int-spec.ts`, `message-sender.int-spec.ts`, `waha-pipeline.int-spec.ts` в задаче 2 (отдельно — `Tests  32 passed (32)`); `waha-pipeline.int-spec.ts › answers in the order of a person` в задаче 3 (отдельно — 4 из 4); в задаче 5 — `catalog-tables`, `channel-pipeline`, `held-ai-replies`, `message-sender`, `settings-store`, `voice-turn-wait`, `waha-pipeline` (25 тестов; отдельно 7 файлов — `Tests  62 passed (62)`). (7) задача 5: в «Переносы» карты стояло «замер локальной проверки — в «Итогах»», а память в задаче 4 не замерялась — текст исправлен (замер — координатором на сервере), документы возвращены к `main` и шаг 1 задачи 5 повторён. После построчной проверки внесены её 4 важных и 10 мелких замечаний одним коммитом `fix: review of stage 6 part 1` (код и текст плана, числа тестов — после него: 3190 тестов, 317 файлов, `pnpm check` без падений; `shellcheck` v0.11.0 — 0 замечаний). Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи.
+**Откуда взят код плана.** Текст плана написан сразу с полным кодом по `main` `48b24a0` (`deploy/deploy.sh`, `compose.yaml`, `setup-server.sh`, `env.example`, `.github/workflows/deploy.yml`, `apps/api/src/files/local-file-storage.ts` — имена `*.part`, `apps/api/src/migrate.ts` и `db/migrate.ts` — таблица `drizzle.__drizzle_migrations`, `Dockerfile` — пользователь `node`); код отдельно не собирался и не запускался до плана. Хеш образа restic взят из реестра (`docker buildx imagetools inspect restic/restic:0.19.1` → `Digest: sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510`, платформы linux/amd64, arm64 и др.). Поведение B2 сверено с документацией Backblaze: `DeleteObject` без `versionId` ставит отметку удаления (старые версии остаются), `b2_hide_file` требует права `writeFiles`, старые версии удаляет правило жизненного цикла бакета. Затем план применён **один раз** к рабочей ветке задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, скрипты — как написаны), коммит на задачу; строки `Tests`, `Test Files`, описания падений и числа локальной проверки ниже — из этого прогона. Блоки TypeScript выровнены Prettier до прогона (только переносы строк). Отступления прогона — исправлены в тексте плана, файлы записаны из плана заново, шаги повторены, исправление влито в коммит своей задачи (`git commit --fixup` и `rebase --autosquash` до проверки; ветка не опубликована): (1) задача 2: тест «всё временное удалено» искал каталоги `check.*` и находил журнал `check.log` — фильтр сужен до `check.XXXXXX`; (2) задача 2: тест «`off` — ничего не делает» нашёл два вызова уборки (`rm -f -v …-db`, `network rm …`), которые `cleanup_kind` делал при любом выходе, — уборка базы проверки теперь только после шага `database` (`DATABASE_MADE`); (3) задача 4, шаг 3: настоящий restic `ls` с каталогом без `--recursive` перечисляет только первый уровень — проверка нашла 0 файлов в снимке (`media_count`); в `backup-check.sh` — `ls --json --recursive`, в тест — ожидание этих аргументов (без флага тест падает: проверено); (4) задача 4, шаг 3: в macOS нет `flock` — копия вышла с кодом 75 (`busy`); стек проверки получил замену на perl (шаг 2), на сервере `flock` из util-linux; (5) задача 4, шаг 5: restic пишет файлы репозитория только для чтения — `dd` их не испортил, и проверка прошла; добавлен `chmod -R u+w`; (6) задача 4, шаг 8: `shellcheck` — SC2148 и SC2034 в `backup-lib.sh` (файл без shebang, настройки читают скрипты, которые его подключают: `# shellcheck shell=bash disable=SC2034`), SC2015 в двух проверках счётчиков (`A && B || fail` → `if !`). Ложные падения полного `pnpm check` на медленной машине (отдельно проходят, затем `pnpm build` — код 0): `channel-pipeline.int-spec.ts`, `message-sender.int-spec.ts`, `waha-pipeline.int-spec.ts` в задаче 2 (отдельно — `Tests  32 passed (32)`); `waha-pipeline.int-spec.ts › answers in the order of a person` в задаче 3 (отдельно — 4 из 4); в задаче 5 — `catalog-tables`, `channel-pipeline`, `held-ai-replies`, `message-sender`, `settings-store`, `voice-turn-wait`, `waha-pipeline` (25 тестов; отдельно 7 файлов — `Tests  62 passed (62)`). (7) задача 5: в «Переносы» карты стояло «замер локальной проверки — в «Итогах»», а память в задаче 4 не замерялась — текст исправлен (замер — координатором на сервере), документы возвращены к `main` и шаг 1 задачи 5 повторён. После построчной проверки внесены её 4 важных и 10 мелких замечаний одним коммитом `fix: review of stage 6 part 1` (код и текст плана, числа тестов — после него: 3190 тестов, 317 файлов, `pnpm check` без падений; `shellcheck` v0.11.0 — 0 замечаний). Итоговая проверка — одним коммитом `fix: final review of stage 6 part 1`: для `local` место считает дампы этой ночи целиком при любом размере репозитория; `log_output` убирает и `DETAIL` ошибки PostgreSQL (значения строки); `deploy.sh` возвращает файлы при отказе копией и переименованием (+3 теста: 3192 теста, 317 файлов). Шаги «тесты падают» и «тесты проходят» запускают только файлы задачи, весь набор — в `pnpm check` каждой задачи.
 
 **Решения части** (направление — карта этапа, раздел 3; подробности выбраны здесь):
 
@@ -24,7 +24,7 @@
 | Пароль | `openssl rand -hex 32` при первой копии, дописывается в `.env` (`chmod 600`), в журнал — только «made … (never shown)»; проверка без пароля — `no_password`, репозиторий не создаёт | задачи 1–2 |
 | Секреты | только в `$WORK/restic.env`, `db.env`, `migrate.env` (`mktemp -d`, 600); ключ сторожа — в конфигурации curl со стандартного ввода (`-K -`); вывод restic/docker/curl — через `redact` (литеральная замена значений из окружения) | задачи 1–2 |
 | Ресурсы | restic — `--memory 512m --memory-swap 512m --cpu-shares 256`, `GOGC=50`, от пользователя `deploy`, `local` — `--network none`; одноразовая база — 512 МБ, `--shm-size 128m`; миграции — 384 МБ; cron — `nice -n 10 ionice -c 2 -n 7` (на `pg_dump` и restic не действует); `timeout` 3 часа на запуск restic | задачи 1–3 |
-| Место на диске | копия: свободно ≥ размер баз (`pg_database_size` `amin` и баз `waha`) + 1 ГБ; для `local` — ещё то, чего в репозитории пока нет (дампы и том `media` минус размер `backup-repo`); проверка: ≥ 2 × размер баз + 1 ГБ (дампы и восстановленные базы); иначе `disk_space` до первого дампа | задачи 1–2 |
+| Место на диске | копия: свободно ≥ размер баз (`pg_database_size` `amin` и баз `waha`) + 1 ГБ; для `local` — ещё размер баз (дампы этой ночи в репозитории: сжатые, они почти не совпадают с прежними) и то, чего из тома `media` в нём пока нет (том минус размер `backup-repo`); проверка: ≥ 2 × размер баз + 1 ГБ (дампы и восстановленные базы); иначе `disk_space` до первого дампа | задачи 1–2 |
 | Что считает копия | до `pg_dump`: строк `messages`, `attachments`; файлов тома (`find -type f ! -name '*.part'`), баз WAHA → файл `counts` в снимке | задача 1 |
 | Что сравнивает проверка | таблицы `public`+`drizzle` и записи `drizzle.__drizzle_migrations` — равны работающей базе (после миграций работающего образа; схема `pgboss` не сравнивается — секции очередей); `messages`/`attachments` ≥ `counts`; файлов в снимке ≥ `counts`; 20 случайных файлов (без `avatars/`) — SHA-256 как на томе, исчезнувший с тома — не расхождение | задача 2 |
 | Срок | `forget --host amin --keep-daily 14` после каждой копии (без `prune`); `forget … --prune` — после удачной проверки (раз в неделю) | задачи 1–2 |
@@ -57,15 +57,15 @@
 4. **Выкладка** (задача 3): `.backup.lock` в `deploy.sh` (дедлок с копией, `refuse` до/после приёма файлов), `RELEASE_FILES` и workflow, crontab после `accepted=1`.
 5. **Память и диск**: пределы контейнеров, счёт свободного места, удаление `staging` и `check.*`.
 
-**Сколько тестов проходит после каждой задачи** (полный `pnpm check` этого прогона). До части — `Tests  3158 passed (3158)`, `Test Files  314 passed (314)`:
+**Сколько тестов проходит после каждой задачи** (полный `pnpm check` этого прогона; после правок проверок строки пересчитаны арифметикой — к прогону автора прибавлены новые тесты задач: задача 1 — +5, задача 2 — +2, задача 3 — +1; полным прогоном подтверждён только итог 3192 / 317, так же — числа «тесты падают / проходят» шагов задач 1–3). До части — `Tests  3158 passed (3158)`, `Test Files  314 passed (314)`:
 
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
-| 1 | `Tests  3174 passed (3174)`, `Test Files  315 passed (315)` |
-| 2 | `Tests  3187 passed (3187)`, `Test Files  316 passed (316)` |
-| 3 | `Tests  3190 passed (3190)`, `Test Files  317 passed (317)` |
-| 4 | `Tests  3190 passed (3190)`, `Test Files  317 passed (317)` (кода нет) |
-| 5 | `Tests  3190 passed (3190)`, `Test Files  317 passed (317)` |
+| 1 | `Tests  3175 passed (3175)`, `Test Files  315 passed (315)` |
+| 2 | `Tests  3188 passed (3188)`, `Test Files  316 passed (316)` |
+| 3 | `Tests  3192 passed (3192)`, `Test Files  317 passed (317)` |
+| 4 | `Tests  3192 passed (3192)`, `Test Files  317 passed (317)` (кода нет) |
+| 5 | `Tests  3192 passed (3192)`, `Test Files  317 passed (317)` |
 
 ---
 ### Task 1: Ночная копия — `backup-lib.sh`, `backup.sh`, проект тестов `deploy`
@@ -335,7 +335,10 @@ case $1 in
         ;;
       *pg_restore*)
         cat >/dev/null
-        if [ -f "$f/pg-restore-rc" ]; then echo 'pg_restore: error: COPY failed for table "messages": CONTEXT:  COPY messages, line 3, column text: "secret text of a client"' >&2; fi
+        if [ -f "$f/pg-restore-rc" ]; then
+          echo 'pg_restore: error: COPY failed for table "messages": CONTEXT:  COPY messages, line 3, column text: "secret text of a client"' >&2
+          echo 'DETAIL:  Failing row contains (7, secret row of a client).' >&2
+        fi
         exit "$(setting pg-restore-rc 0)"
         ;;
       *pg_isready*) exit 0 ;;
@@ -730,6 +733,17 @@ describe('backup.sh', () => {
     expect(server.run('backup.sh').status).toBe(0);
   });
 
+  it("local: counts tonight's dumps in full however large the repository already is", () => {
+    server = new FakeServer([...BASE_ENV, `BACKUP_PASSWORD=${PASSWORD}`]);
+    // A repository with earlier snapshots: their dumps do not stand for tonight's.
+    server.write('backup-repo/data/pack', 'x'.repeat(3 * 1024 * 1024));
+    server.set('database-kb', '2048');
+    server.set('free-kb', String(2048 + 1048576 + 2048 - 1));
+    expect(server.run('backup.sh').status).toBe(1);
+    expect(server.status().backup).toMatchObject({ outcome: 'failed', error: 'disk_space' });
+    expect(server.calls().some((call) => call.includes('pg_dump'))).toBe(false);
+  });
+
   it.skipIf(process.getuid?.() === 0)(
     'makes no repository when .env does not take the password',
     () => {
@@ -828,7 +842,7 @@ describe('backup.sh', () => {
 
 Run: `pnpm vitest run deploy/test/backup.spec.ts`
 
-Expected: FAIL — 16 из 16: `Error: ENOENT: no such file or directory, copyfile '…/deploy/backup-lib.sh' -> '…/app/backup-lib.sh'` (скриптов ещё нет) и в `afterEach` — `TypeError: Cannot read properties of undefined (reading 'remove')`. `Test Files  1 failed (1)`, `Tests  16 failed (16)`.
+Expected: FAIL — 17 из 17: `Error: ENOENT: no such file or directory, copyfile '…/deploy/backup-lib.sh' -> '…/app/backup-lib.sh'` (скриптов ещё нет) и в `afterEach` — `TypeError: Cannot read properties of undefined (reading 'remove')`. `Test Files  1 failed (1)`, `Tests  17 failed (17)`.
 
 - [ ] **Step 4: Скрипт копии и общая часть**
 
@@ -904,8 +918,11 @@ redact() {
   }'
 }
 
-log_output() { # log_output FILE: its last 5 lines, redacted, quoted values and paths left out
-  redact <"$1" | tail -n 5 | sed 's/"[^"]*"/"…"/g' | cut -c 1-300 | while IFS= read -r line; do log "  $line"; done
+# log_output FILE: its last 5 lines, redacted; quoted values and paths left out, and the DETAIL of
+# a PostgreSQL error (it can hold the values of a row).
+log_output() {
+  redact <"$1" | tail -n 5 | sed -e 's/"[^"]*"/"…"/g' -e 's/DETAIL: .*/DETAIL: …/' | cut -c 1-300 |
+    while IFS= read -r line; do log "  $line"; done
 }
 
 json_str() { if [[ ${1:-} =~ ^[A-Za-z0-9:._+-]+$ ]]; then printf '"%s"' "$1"; else printf null; fi; }
@@ -1129,8 +1146,8 @@ free_kb() { df -Pk "$1" | awk 'NR == 2 { print $4 }'; }
 #      BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY) or off;
 #   3. the encryption password BACKUP_PASSWORD: made here once into .env when it is missing, never
 #      shown (without it the backups cannot be read: the owner keeps a copy);
-#   4. refuses when the disk cannot hold the dumps with 1 GB to spare (and, for local, what the
-#      repository does not hold yet of the dumps and the volume);
+#   4. refuses when the disk cannot hold the dumps with 1 GB to spare (and, for local, the dumps
+#      once more and what the repository does not hold yet of the volume);
 #   5. pg_dump (custom format) of the database `amin` and of every database of the role `waha`
 #      (the session and store of WhatsApp), with the counts the restore check compares against;
 #   6. restic backs up the dumps and the files of the volume `media` (read-only; files being
@@ -1261,13 +1278,16 @@ STEP=disk_space
 databases_kb=$(live_sql "$DATABASES_KB_SQL")
 is_num "$databases_kb" || fail disk_space "the size of the databases is not known"
 free=$(free_kb backups)
-# The dumps with 1 GB to spare; a local repository, on this disk too, grows by at most what it does
-# not hold yet: the dumps and the volume, less the repository as it is.
+# The dumps with 1 GB to spare. A local repository, on this disk too, grows by tonight's dumps
+# (compressed, they share little with the earlier ones, however large the repository is) and by
+# the files of the volume it does not hold yet: the volume less the repository as it is (the new
+# files of a day are small next to the 1 GB to spare).
 needed=$((databases_kb + 1048576))
 if [ "$TARGET" = local ]; then
   repo_kb=$(du -sk backup-repo | cut -f 1)
-  growth=$((databases_kb + media_kb - repo_kb))
-  if [ "$growth" -gt 0 ]; then needed=$((needed + growth)); fi
+  is_num "$repo_kb" || fail disk_space "the size of the repository is not known"
+  needed=$((needed + databases_kb))
+  if [ "$media_kb" -gt "$repo_kb" ]; then needed=$((needed + media_kb - repo_kb)); fi
 fi
 if ! is_num "$free" || [ "$free" -lt "$needed" ]; then fail disk_space "free ${free} KB, needed ${needed} KB"; fi
 
@@ -1338,13 +1358,13 @@ fi
 
 Run: `pnpm vitest run deploy/test/backup.spec.ts`
 
-Expected: PASS — `Test Files  1 passed (1)`, `Tests  16 passed (16)` (~15 с: каждый тест запускает `bash` с подделками).
+Expected: PASS — `Test Files  1 passed (1)`, `Tests  17 passed (17)` (~15 с: каждый тест запускает `bash` с подделками).
 
 - [ ] **Step 6: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3174 passed (3174)`, `Test Files  315 passed (315)` (+16 тестов, +1 файл); `typecheck` (корневой `tsconfig.json` — и тесты `deploy/`), `eslint`, `prettier`, `pnpm build` — код 0.
+Expected: код 0; `Tests  3175 passed (3175)`, `Test Files  315 passed (315)` (+17 тестов, +1 файл); `typecheck` (корневой `tsconfig.json` — и тесты `deploy/`), `eslint`, `prettier`, `pnpm build` — код 0.
 
 - [ ] **Step 7: Коммит**
 
@@ -1733,6 +1753,8 @@ describe('backup-check.sh', () => {
     const log = server.read('backups/check.log');
     expect(log).toContain('COPY messages, line 3');
     expect(log).not.toContain('secret text of a client');
+    expect(log).toContain('DETAIL: …');
+    expect(log).not.toContain('secret row of a client');
   });
 
   it('does nothing with BACKUP_TARGET=off', () => {
@@ -1748,7 +1770,7 @@ describe('backup-check.sh', () => {
 
 Run: `pnpm vitest run deploy/test/backup-check.spec.ts deploy/test/backup.spec.ts`
 
-Expected: FAIL — 29 из 29: `Error: ENOENT: … copyfile '…/deploy/backup-check.sh'` (тесты `backup.sh` тоже: `FakeServer` копирует и `backup-check.sh`). `Test Files  2 failed (2)`, `Tests  29 failed (29)`.
+Expected: FAIL — 30 из 30: `Error: ENOENT: … copyfile '…/deploy/backup-check.sh'` (тесты `backup.sh` тоже: `FakeServer` копирует и `backup-check.sh`). `Test Files  2 failed (2)`, `Tests  30 failed (30)`.
 
 - [ ] **Step 3: Скрипт проверки**
 
@@ -1979,13 +2001,13 @@ log "done: snapshot ${snapshot:0:8} restores — $tables tables, $migrations mig
 
 Run: `pnpm vitest run deploy/test/backup-check.spec.ts deploy/test/backup.spec.ts`
 
-Expected: PASS — `Test Files  2 passed (2)`, `Tests  29 passed (29)` (~22 с).
+Expected: PASS — `Test Files  2 passed (2)`, `Tests  30 passed (30)` (~22 с).
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: `Tests  3187 passed (3187)`, `Test Files  316 passed (316)`; в полном прогоне упали по времени известные `channel-pipeline.int-spec.ts` (2), `message-sender.int-spec.ts` (16), `waha-pipeline.int-spec.ts` (1) — отдельно все три файла прошли (`Tests  32 passed (32)`), затем `pnpm build` — код 0; `typecheck`, `eslint`, `prettier` — код 0.
+Expected: `Tests  3188 passed (3188)`, `Test Files  316 passed (316)`; в полном прогоне упали по времени известные `channel-pipeline.int-spec.ts` (2), `message-sender.int-spec.ts` (16), `waha-pipeline.int-spec.ts` (1) — отдельно все три файла прошли (`Tests  32 passed (32)`), затем `pnpm build` — код 0; `typecheck`, `eslint`, `prettier` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -1999,7 +2021,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ---
 ### Task 3: Выкладка — скрипты копий в релизе, общая блокировка, crontab, workflow, `env.example`
 
-- `deploy.sh`: `RELEASE_FILES` + `backup-lib.sh`, `backup.sh`, `backup-check.sh` (принимаются из `incoming/` и возвращаются при отказе, как прочие); до правок `.env` (пароль копий дописывается в `.env` и не должен теряться при `sed -i`), своей копии базы и миграций берёт `.backup.lock` (ждёт до 15 минут — иначе отказ, работающий релиз остаётся): миграция иначе ждала бы `pg_dump` ночной копии и сдавалась бы через 10 с (`MIGRATE_LOCK_TIMEOUT`); после переключения (`accepted=1`) — `bash backup.sh install-cron` (сбой — строка `WARNING` в `deploy.log`, не отказ).
+- `deploy.sh`: `RELEASE_FILES` + `backup-lib.sh`, `backup.sh`, `backup-check.sh` (принимаются из `incoming/` и возвращаются при отказе, как прочие; возврат — копией и переименованием, как приём: `backup.sh`, ждущий `.backup.lock`, дочитывает открытый им файл, а не переписанный на месте); до правок `.env` (пароль копий дописывается в `.env` и не должен теряться при `sed -i`), своей копии базы и миграций берёт `.backup.lock` (ждёт до 15 минут — иначе отказ, работающий релиз остаётся): миграция иначе ждала бы `pg_dump` ночной копии и сдавалась бы через 10 с (`MIGRATE_LOCK_TIMEOUT`); после переключения (`accepted=1`) — `bash backup.sh install-cron` (сбой — строка `WARNING` в `deploy.log`, не отказ).
 - `.github/workflows/deploy.yml`: `scp` трёх скриптов в `incoming/`.
 - `setup-server.sh`: пакет `cron` для нового сервера (на Ubuntu он обычно уже есть — координатор проверяет после выкладки).
 - `env.example`: имена `BACKUP_*` и `MONITOR_PING_KEY` с пояснением, без значений.
@@ -2062,6 +2084,12 @@ describe('the release files', () => {
     for (const file of releaseFiles()) expect(existsSync(join(DEPLOY, file))).toBe(true);
   });
 
+  it('a refused deploy puts its files back by a rename: a backup.sh waiting for the lock reads on in the file it opened', () => {
+    const body = /^restore_files\(\) \{\n([\s\S]*?)\n\}$/m.exec(deploySh)?.[1] ?? '';
+    expect(body).toMatch(/cp -p "previous\/[^"]+" "\$file\.new"/);
+    expect(body).toMatch(/mv -f "\$file\.new" "\$file"/);
+  });
+
   it('every script of deploy/ is valid bash', () => {
     const scripts = readdirSync(DEPLOY).filter((name) => name.endsWith('.sh'));
     expect(scripts.length).toBeGreaterThanOrEqual(5);
@@ -2081,7 +2109,7 @@ describe('the release files', () => {
 
 Run: `pnpm vitest run deploy/test/release-files.spec.ts`
 
-Expected: FAIL — 1 из 3: `deploy.sh takes in the backup scripts` — `AssertionError: expected [ 'compose.yaml', …(2) ] to deeply equal [ 'compose.yaml', …(5) ]`. Два других (workflow загружает всё, что берёт `deploy.sh`; `bash -n` каждого скрипта) проходят и до правки — они сторожат согласованность дальше. `Test Files  1 failed (1)`, `Tests  1 failed | 2 passed (3)`.
+Expected: FAIL — 2 из 4: `deploy.sh takes in the backup scripts` — `AssertionError: expected [ 'compose.yaml', …(2) ] to deeply equal [ 'compose.yaml', …(5) ]`; `a refused deploy puts its files back by a rename…` — `AssertionError: expected '  for file in "${RELEASE_FILES[@]}"; …' to match /cp -p "previous\/[^"]+" "\$file\.new"/`. Два других (workflow загружает всё, что берёт `deploy.sh`; `bash -n` каждого скрипта) проходят и до правки — они сторожат согласованность дальше. `Test Files  1 failed (1)`, `Tests  2 failed | 2 passed (4)`.
 
 - [ ] **Step 3: Скрипты копий — в релиз, блокировка, crontab, workflow**
 
@@ -2119,6 +2147,24 @@ edits = [
         Path('deploy/deploy.sh'),
         """RELEASE_FILES=(compose.yaml caddy/Caddyfile deploy.sh)""",
         """RELEASE_FILES=(compose.yaml caddy/Caddyfile deploy.sh backup-lib.sh backup.sh backup-check.sh)""",
+    ),
+    (
+        Path('deploy/deploy.sh'),
+        """restore_files() {
+  for file in "${RELEASE_FILES[@]}"; do
+    if [ -f "previous/${file//\\//_}" ]; then cp -p "previous/${file//\\//_}" "$file"; fi
+  done
+}""",
+        """restore_files() {
+  # Copy, then rename, as when they were taken in: a backup.sh that waits for .backup.lock reads on
+  # in the file it opened, not in one rewritten under it.
+  for file in "${RELEASE_FILES[@]}"; do
+    if [ -f "previous/${file//\\//_}" ]; then
+      cp -p "previous/${file//\\//_}" "$file.new"
+      mv -f "$file.new" "$file"
+    fi
+  done
+}""",
     ),
     (
         Path('deploy/deploy.sh'),
@@ -2209,13 +2255,13 @@ Expected: `deploy files updated`.
 
 Run: `pnpm vitest run deploy/test`
 
-Expected: PASS — `Test Files  3 passed (3)`, `Tests  32 passed (32)`.
+Expected: PASS — `Test Files  3 passed (3)`, `Tests  34 passed (34)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: `Tests  3190 passed (3190)`, `Test Files  317 passed (317)`; в полном прогоне упал по времени известный `waha-pipeline.int-spec.ts › answers in the order of a person` — отдельно 4 из 4, затем `pnpm build` — код 0.
+Expected: `Tests  3192 passed (3192)`, `Test Files  317 passed (317)`; в полном прогоне упал по времени известный `waha-pipeline.int-spec.ts › answers in the order of a person` — отдельно 4 из 4, затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -2416,7 +2462,7 @@ SECTION = """## Резервные копии
 - **Что и когда.** Каждую ночь в 21:00 UTC (03:00 по Бишкеку, до окна перезагрузки 22:30 UTC) `deploy/backup.sh` делает зашифрованную копию restic: `pg_dump --format=custom` базы `amin` и каждой базы роли `waha` (сессия и хранилище WhatsApp: без них после потери сервера нужен новый QR), файлы тома `media` (только чтение; недописанные `*.part` — нет) и файл `counts` (строк `messages` и `attachments`, файлов тома и баз WAHA на момент копии). Хранятся 14 ежедневных снимков (`forget --keep-daily 14`). Не входят: `.env` (секреты остаются на сервере и у владельца), образы (они в GHCR), копии выкладок `backups/before-*.dump`. Расписание — crontab пользователя `deploy`: две строки между `# amin: backups …` и `# amin: end of backups`, их при каждой выкладке пишет `deploy.sh` (`bash backup.sh install-cron`; остальные строки пользователя не трогаются); скрипты запускаются с `nice` и `ionice` (на сами `pg_dump` и restic это не действует: у restic — `--cpu-shares 256`). Зависший restic (например, обрыв связи с S3) останавливается через 3 часа (`RESTIC_TIMEOUT` в `backup-lib.sh`), чтобы не держать блокировку.
 - **Куда** — `BACKUP_TARGET` в `/opt/amin/.env`: `local` (по умолчанию; репозиторий `/opt/amin/backup-repo` — другой каталог того же диска: защита от ошибок и неудачной выкладки, не от потери сервера), `s3` или `off`. Для `s3` нужны все четыре: `BACKUP_S3_ENDPOINT` (S3-адрес региона бакета, `https://s3.eu-central-003.backblazeb2.com`), `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`; снимки лежат в `<бакет>/amin`. Хранилище — Backblaze B2, регион EU Central, у другого провайдера, чем сервер; бакет приватный; ключ приложения — только на этот бакет, с правами `listBuckets`, `listFiles`, `readFiles`, `writeFiles` и **без** `deleteFiles`; у бакета — «хранить все версии» и правило жизненного цикла «удалять скрытые версии через 30 дней». Удаление через S3 без версии в B2 только скрывает файл (`DeleteObject` ставит отметку удаления, `b2_hide_file` требует лишь `writeFiles`), так что взломанный сервер не может стереть копии: 30 дней владелец может вернуть скрытые версии в интерфейсе B2. Если B2 не даст `prune` удалять без `deleteFiles` (проверка восстановления упадёт с кодом `prune`), решает владелец: добавить ключу `deleteFiles` (защиту от стирания тогда даёт только Object Lock) или оставить копии без очистки. Смена цели — строка в `.env`, без выкладки: следующая копия уходит туда (первая — полная) и сразу проверяется восстановлением.
 - **Шифрование.** Пароль `BACKUP_PASSWORD` `backup.sh` создаёт сам при первом запуске (64 шестнадцатеричных знака; дописывается в `.env`, права 600) и никогда не печатает. Без него копии не прочитать: владелец хранит его у себя — печатает его только себе командой `sudo grep '^BACKUP_PASSWORD=' /opt/amin/.env` на сервере. Секреты попадают к restic только через временный файл окружения (`--env-file`, права 600), не в командной строке (не видны в `ps`); всё, что печатают restic, docker и curl, перед записью в журнал проходит замену значений `BACKUP_PASSWORD`, `BACKUP_S3_*` и `MONITOR_PING_KEY` на `***`.
-- **Как работает.** restic 0.19.1 — образ `restic/restic` по хешу (`deploy/backup-lib.sh`), в контейнере от пользователя `deploy`, предел памяти 512 МБ, низкий вес CPU, для `local` — без сети; кеш — `/opt/amin/backup-cache`. Одна копия, проверка или выкладка за раз — блокировка `/opt/amin/.backup.lock`: копия ждёт до 30 минут, проверка — час, выкладка — 15 минут (иначе отказ: её миграции ждали бы `pg_dump` копии). Перед копией — проверка места: свободно не меньше размера баз + 1 ГБ, а для `local` — ещё то, чего в репозитории пока нет (дампы и том `media` минус размер `backup-repo`) (иначе код `disk_space`). Промежуточные дампы — в `backups/staging`, после копии удаляются.
+- **Как работает.** restic 0.19.1 — образ `restic/restic` по хешу (`deploy/backup-lib.sh`), в контейнере от пользователя `deploy`, предел памяти 512 МБ, низкий вес CPU, для `local` — без сети; кеш — `/opt/amin/backup-cache`. Одна копия, проверка или выкладка за раз — блокировка `/opt/amin/.backup.lock`: копия ждёт до 30 минут, проверка — час, выкладка — 15 минут (иначе отказ: её миграции ждали бы `pg_dump` копии). Перед копией — проверка места: свободно не меньше размера баз + 1 ГБ, а для `local` — ещё размер баз (дампы этой ночи в репозитории: сжатые, они почти не совпадают с прежними) и то, чего из тома `media` в нём пока нет (том минус размер `backup-repo`) (иначе код `disk_space`). Промежуточные дампы — в `backups/staging`, после копии удаляются.
 - **Проверка восстановления** — `deploy/backup-check.sh`, по воскресеньям в 21:30 UTC и сразу после первой копии в новую цель: `restic check` с чтением 5 % данных; из последнего снимка восстанавливаются дампы и 20 случайных файлов тома (кроме аватаров — они перезаписываются на месте) во временный каталог `backups/check.*` (остатки убитой проверки следующая убирает); отдельный PostgreSQL (образ работающей базы, `postgres:18.6`, 512 МБ, своя сеть Docker без выхода наружу, случайный пароль); `pg_restore --exit-on-error` базы `amin` и баз WAHA (роль `waha` — без входа); миграции работающего образа (`APP_IMAGE`, `node dist/migrate.js`); сравнение: таблиц (`public`, `drizzle`) и записей журнала миграций — столько же, сколько в работающей базе; строк `messages` и `attachments` — не меньше, чем насчитала копия; файлов тома в снимке — не меньше; 20 файлов совпадают по SHA-256 с томом (файл, которого на томе уже нет, — не расхождение). После удачной проверки — `forget --keep-daily 14 --prune`. Всё временное (контейнер с его томом, сеть, каталог) удаляется при любом исходе. Рабочая база только читается (счётные `SELECT`), том — тоже.
 - **Итог** — `/opt/amin/backups/status.json` (права 644): `{"version":1,"backup":{…},"check":{…}}`; у каждого вида — `outcome` (`ok`, `failed`, `off`), `target`, `startedAt`, `finishedAt`, `durationSeconds`, `lastOkAt` (последний удачный), `error` (код шага) и числа: у копии — `snapshot`, `bytesAdded`, `bytesProcessed`, `filesProcessed`, `messages`, `attachments`, `mediaFiles`, `wahaDatabases`; у проверки — `snapshot`, `snapshotTime`, `tables`, `migrations`, `messages`, `attachments`, `wahaDatabases`, `mediaFiles`, `filesCompared`, `filesGone`. Ни путей с данными, ни имён. Журналы — `backups/backup.log`, `backups/check.log`, `backups/restore.log` (последние 5000 строк). Коды сбоев: `busy` (код выхода 75), `config`, `s3_config`, `image`, `repo_init`, `repo_password`, `repo_unreachable`, `no_repository`, `no_password`, `disk_space`, `db_dump`, `waha_dump`, `media_volume`, `media_count`, `backup`, `backup_incomplete`, `forget`, `repo_check`, `snapshot`, `no_snapshot`, `sample`, `restore`, `database`, `restore_db`, `migrate`, `schema`, `rows`, `media_hash`, `prune`. С `MONITOR_PING_KEY` (Healthchecks.io) копия пингует `amin-backup`, проверка — `amin-backup-check` (при сбое — `/fail` с кодом в теле); адрес с ключом curl читает со стандартного ввода. Тревоги по `status.json` — часть 2 этапа 6. Задачи очереди `backup.run` нет: копия идёт вне приложения и не зависит от того, жив ли worker.
 - **Вручную** (в `/opt/amin`): копия — `sudo -u deploy bash backup.sh`; проверка — `sudo -u deploy bash backup-check.sh`; итог — `cat backups/status.json`; журнал — `tail -n 20 backups/backup.log`.
@@ -2478,6 +2524,11 @@ edits = [
     ),
     (
         MAP,
+        "одноразовый контейнер `postgres:18.6` в своей временной сети Docker",
+        "одноразовый контейнер с образом работающей базы (`postgres:18.6`) в своей временной сети Docker",
+    ),
+    (
+        MAP,
         "| 1 | Резервные копии и проверка восстановления | ",
         "| 1 | Резервные копии и проверка восстановления (план `01-backups.md`) | ",
     ),
@@ -2497,7 +2548,7 @@ edits = [
     (
         MAP,
         "Заполняется по мере выполнения, как в этапах 2–5.\n",
-        """- **Часть 1** — план `01-backups.md` (5 задач кода и документов + шаги координатора после выкладки): `deploy/backup-lib.sh`, `deploy/backup.sh` (копия restic `local`/`s3`/`off`, пароль сам, `status.json`, пинг, `install-cron`, `restore`), `deploy/backup-check.sh` (проверка восстановления в одноразовой базе), `deploy.sh` (скрипты в релизе, общая блокировка `.backup.lock`, crontab), workflow «Deploy», `env.example`, `setup-server.sh` (`cron`); тесты — проект vitest `deploy` с подделками `docker`/`flock`/`curl`/`crontab`/`df`/`timeout`. Основа — `main` 48b24a0. Миграций нет. Тесты: 3158 → 3190 (файлов 314 → 317). Локальная проверка на стеке `amin-local`: копия в `local` — 21 с вместе с первой проверкой, обе `ok` (36 таблиц и 36 миграций, база WAHA, 31 файл, 20 из 20 файлов совпали); в S3 (`rclone serve s3`) — 22 с, обе `ok`; испорченный репозиторий — `repo_check`; копия при остановленных web и worker — `ok`; `backup.sh restore` — `ok`; пароль и ключи S3 — 0 раз в `ps` и журналах; `shellcheck` — 0 замечаний.
+        """- **Часть 1** — план `01-backups.md` (5 задач кода и документов + шаги координатора после выкладки): `deploy/backup-lib.sh`, `deploy/backup.sh` (копия restic `local`/`s3`/`off`, пароль сам, `status.json`, пинг, `install-cron`, `restore`), `deploy/backup-check.sh` (проверка восстановления в одноразовой базе), `deploy.sh` (скрипты в релизе, общая блокировка `.backup.lock`, crontab), workflow «Deploy», `env.example`, `setup-server.sh` (`cron`); тесты — проект vitest `deploy` с подделками `docker`/`flock`/`curl`/`crontab`/`df`/`timeout`. Основа — `main` 48b24a0. Миграций нет. Тесты: 3158 → 3192 (файлов 314 → 317). Построчная проверка (opus): CRITICAL 0, IMPORTANT 4 (заготовки чисел в карте; место для `local` без роста репозитория; восстановление на новом сервере — ночная копия пустой базы; пароль в `.env` до `init`), MINOR 10 — внесены коммитом d0afabe. Итоговая проверка (opus): 3 правки одним коммитом (место для `local` — дампы этой ночи целиком и при большом репозитории; `DETAIL` PostgreSQL не в журнал; возврат файлов выкладкой — переименованием), `shellcheck` — 0, `check-files` — 0. Локальная проверка на стеке `amin-local` (до правок проверок): копия в `local` — 21 с вместе с первой проверкой, обе `ok` (36 таблиц и 36 миграций, база WAHA, 31 файл, 20 из 20 файлов совпали); в S3 (`rclone serve s3`) — 22 с, обе `ok`; испорченный репозиторий — `repo_check`; копия при остановленных web и worker — `ok`; `backup.sh restore` — `ok`; пароль и ключи S3 — 0 раз в `ps` и журналах; `shellcheck` — 0 замечаний.
   - После выкладки (координатор): crontab, первая копия в `local` и проверка, числа — сюда.
 """,
     ),
@@ -2525,7 +2576,7 @@ Run: `cp "$S/plan-s6p1.md" docs/superpowers/plans/2026-10-16-stage-6/01-backups.
 
 Run: `pnpm check`
 
-Expected: `Tests  3190 passed (3190)`, `Test Files  317 passed (317)`; `typecheck`, `eslint`, `prettier` (README с новым разделом) — код 0; в полном прогоне под нагрузкой упали известные медленные интеграционные тесты (25 в 7 файлах, см. «Откуда взят код плана») — отдельно 62 из 62, затем `pnpm build` — код 0.
+Expected: `Tests  3192 passed (3192)`, `Test Files  317 passed (317)`; `typecheck`, `eslint`, `prettier` (README с новым разделом) — код 0; в полном прогоне под нагрузкой упали известные медленные интеграционные тесты (25 в 7 файлах, см. «Откуда взят код плана») — отдельно 62 из 62, затем `pnpm build` — код 0.
 
 - [ ] **Step 4: Коммит**
 

@@ -13,8 +13,8 @@
 #      BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY) or off;
 #   3. the encryption password BACKUP_PASSWORD: made here once into .env when it is missing, never
 #      shown (without it the backups cannot be read: the owner keeps a copy);
-#   4. refuses when the disk cannot hold the dumps with 1 GB to spare (and, for local, what the
-#      repository does not hold yet of the dumps and the volume);
+#   4. refuses when the disk cannot hold the dumps with 1 GB to spare (and, for local, the dumps
+#      once more and what the repository does not hold yet of the volume);
 #   5. pg_dump (custom format) of the database `amin` and of every database of the role `waha`
 #      (the session and store of WhatsApp), with the counts the restore check compares against;
 #   6. restic backs up the dumps and the files of the volume `media` (read-only; files being
@@ -145,13 +145,16 @@ STEP=disk_space
 databases_kb=$(live_sql "$DATABASES_KB_SQL")
 is_num "$databases_kb" || fail disk_space "the size of the databases is not known"
 free=$(free_kb backups)
-# The dumps with 1 GB to spare; a local repository, on this disk too, grows by at most what it does
-# not hold yet: the dumps and the volume, less the repository as it is.
+# The dumps with 1 GB to spare. A local repository, on this disk too, grows by tonight's dumps
+# (compressed, they share little with the earlier ones, however large the repository is) and by
+# the files of the volume it does not hold yet: the volume less the repository as it is (the new
+# files of a day are small next to the 1 GB to spare).
 needed=$((databases_kb + 1048576))
 if [ "$TARGET" = local ]; then
   repo_kb=$(du -sk backup-repo | cut -f 1)
-  growth=$((databases_kb + media_kb - repo_kb))
-  if [ "$growth" -gt 0 ]; then needed=$((needed + growth)); fi
+  is_num "$repo_kb" || fail disk_space "the size of the repository is not known"
+  needed=$((needed + databases_kb))
+  if [ "$media_kb" -gt "$repo_kb" ]; then needed=$((needed + media_kb - repo_kb)); fi
 fi
 if ! is_num "$free" || [ "$free" -lt "$needed" ]; then fail disk_space "free ${free} KB, needed ${needed} KB"; fi
 

@@ -67,8 +67,11 @@ redact() {
   }'
 }
 
-log_output() { # log_output FILE: its last 5 lines, redacted, quoted values and paths left out
-  redact <"$1" | tail -n 5 | sed 's/"[^"]*"/"…"/g' | cut -c 1-300 | while IFS= read -r line; do log "  $line"; done
+# log_output FILE: its last 5 lines, redacted; quoted values and paths left out, and the DETAIL of
+# a PostgreSQL error (it can hold the values of a row).
+log_output() {
+  redact <"$1" | tail -n 5 | sed -e 's/"[^"]*"/"…"/g' -e 's/DETAIL: .*/DETAIL: …/' | cut -c 1-300 |
+    while IFS= read -r line; do log "  $line"; done
 }
 
 json_str() { if [[ ${1:-} =~ ^[A-Za-z0-9:._+-]+$ ]]; then printf '"%s"' "$1"; else printf null; fi; }

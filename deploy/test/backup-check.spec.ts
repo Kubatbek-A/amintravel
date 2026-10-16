@@ -215,6 +215,8 @@ describe('backup-check.sh', () => {
     const log = server.read('backups/check.log');
     expect(log).toContain('COPY messages, line 3');
     expect(log).not.toContain('secret text of a client');
+    expect(log).toContain('DETAIL: …');
+    expect(log).not.toContain('secret row of a client');
   });
 
   it('does nothing with BACKUP_TARGET=off', () => {

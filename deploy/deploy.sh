@@ -127,8 +127,13 @@ for file in "${RELEASE_FILES[@]}"; do
 done
 files_saved=1
 restore_files() {
+  # Copy, then rename, as when they were taken in: a backup.sh that waits for .backup.lock reads on
+  # in the file it opened, not in one rewritten under it.
   for file in "${RELEASE_FILES[@]}"; do
-    if [ -f "previous/${file//\//_}" ]; then cp -p "previous/${file//\//_}" "$file"; fi
+    if [ -f "previous/${file//\//_}" ]; then
+      cp -p "previous/${file//\//_}" "$file.new"
+      mv -f "$file.new" "$file"
+    fi
   done
 }
 if [ "$FROM_INCOMING" = 1 ]; then

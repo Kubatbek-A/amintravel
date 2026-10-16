@@ -44,6 +44,12 @@ describe('the release files', () => {
     for (const file of releaseFiles()) expect(existsSync(join(DEPLOY, file))).toBe(true);
   });
 
+  it('a refused deploy puts its files back by a rename: a backup.sh waiting for the lock reads on in the file it opened', () => {
+    const body = /^restore_files\(\) \{\n([\s\S]*?)\n\}$/m.exec(deploySh)?.[1] ?? '';
+    expect(body).toMatch(/cp -p "previous\/[^"]+" "\$file\.new"/);
+    expect(body).toMatch(/mv -f "\$file\.new" "\$file"/);
+  });
+
   it('every script of deploy/ is valid bash', () => {
     const scripts = readdirSync(DEPLOY).filter((name) => name.endsWith('.sh'));
     expect(scripts.length).toBeGreaterThanOrEqual(5);

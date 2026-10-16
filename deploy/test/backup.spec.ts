@@ -211,6 +211,17 @@ describe('backup.sh', () => {
     expect(server.run('backup.sh').status).toBe(0);
   });
 
+  it("local: counts tonight's dumps in full however large the repository already is", () => {
+    server = new FakeServer([...BASE_ENV, `BACKUP_PASSWORD=${PASSWORD}`]);
+    // A repository with earlier snapshots: their dumps do not stand for tonight's.
+    server.write('backup-repo/data/pack', 'x'.repeat(3 * 1024 * 1024));
+    server.set('database-kb', '2048');
+    server.set('free-kb', String(2048 + 1048576 + 2048 - 1));
+    expect(server.run('backup.sh').status).toBe(1);
+    expect(server.status().backup).toMatchObject({ outcome: 'failed', error: 'disk_space' });
+    expect(server.calls().some((call) => call.includes('pg_dump'))).toBe(false);
+  });
+
   it.skipIf(process.getuid?.() === 0)(
     'makes no repository when .env does not take the password',
     () => {
