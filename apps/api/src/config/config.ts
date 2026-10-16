@@ -163,6 +163,46 @@ export const EnvSchema = z
         error: 'is not used by amin: requests go straight to their services; remove it',
       }),
     ),
+    /**
+     * The host name of the panel (`admin.example.com`), the one Caddy has its certificate for: the
+     * worker asks `https://<DOMAIN>/api/health/ready` once a minute, from outside, as a visitor
+     * would (stage 6, part 2: the alert `public_down`). Unset, or `localhost` (the local stack): not
+     * asked.
+     */
+    DOMAIN: unsetWhenEmpty(
+      z
+        .string()
+        .refine(
+          (value) =>
+            /^[A-Za-z0-9.-]{1,253}$/.test(value) &&
+            URL.canParse(`https://${value}/`) &&
+            new URL(`https://${value}/`).hostname === value.toLowerCase(),
+          { error: 'must be a host name: letters, digits, dots and hyphens' },
+        )
+        .transform((value) => value.toLowerCase()),
+    ),
+    /**
+     * The ping key of the project of the external monitor (Healthchecks.io): the worker pings its
+     * checks with it (`https://hc-ping.com/<key>/<slug>`, stage 6, part 2), and the alerts reach the
+     * owner by mail or Telegram. Held as a Secret: the address of a ping holds it. Unset: nothing
+     * is pinged, the alerts stay in the admin panel.
+     */
+    MONITOR_PING_KEY: unsetWhenEmpty(
+      z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{8,64}$/, {
+          error: 'must be a ping key: 8 to 64 letters, digits, - or _',
+        })
+        .transform((value) => new Secret(value)),
+    ),
+    /**
+     * The status of the nightly backups (`deploy/backup.sh`, stage 6, part 1) as the worker reads
+     * it: the copy the scripts keep in `/opt/amin/status/`, mounted read-only (stage 6, part 2). An
+     * absolute path. Unset: the backups are not watched.
+     */
+    BACKUP_STATUS_FILE: unsetWhenEmpty(
+      z.string().refine((value) => isAbsolute(value), { error: 'must be an absolute path' }),
+    ),
   })
   .superRefine((env, ctx) => {
     // WAHA is reached at its address with its key: both, or neither.
