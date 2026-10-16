@@ -117,13 +117,14 @@ export const REFERENCE_FIELDS: ReadonlySet<string> = new Set([
 const KYRGYZ_LETTER_WORDS = /\p{L}*[ңөүҢӨҮ]\p{L}*/gu;
 /**
  * Everyday Kyrgyz words without those letters, as the AI's replies have them (stage 5, part 7):
- * «Менеджер жакында жооп берет.» has none of ң/ө/ү and read as Russian before.
+ * «Менеджер жакында жооп берет.» has none of ң/ө/ү and read as Russian before. Not «бар»: it is
+ * Russian too («бар есть»), as «барам» in the customer's words (part 6c).
  */
 const KYRGYZ_REPLY_WORDS =
-  /(?<!\p{L})(?:саламатсызбы|сиз|сизге|сиздин|сизди|биз|бизге|биздин|менен|жана|бул|азыр|дагы|бар|жок|ооба|жооп\p{L}*|берет|беребиз|жакында|канча|керек|кандай|эмне|качан|кайда|турат|болот|болобу|барбы|сураныч)(?!\p{L})/giu;
+  /(?<!\p{L})(?:саламатсызбы|сиз|сизге|сиздин|сизди|биз|бизге|биздин|менен|жана|бул|азыр|дагы|жок|ооба|рахмат|жооп\p{L}*|берет|беребиз|жакында|канча|керек|кандай|эмне|качан|кайда|турат|болот|болобу|барбы|сураныч)(?!\p{L})/giu;
 /** Russian words no Kyrgyz reply has: prepositions, conjunctions, pronouns, a greeting. */
 const RUSSIAN_REPLY_WORDS =
-  /(?<!\p{L})(?:и|в|во|на|не|что|вы|вам|вас|ваш\p{L}*|для|по|это|мы|нам|нас|с|со|к|как|но|или|если|уже|ещё|еще|есть|будет|можно|пожалуйста|здравствуйте|спасибо)(?!\p{L})/giu;
+  /(?<!\p{L})(?:и|в|во|на|не|до|от|из|за|у|о|об|при|без|что|вы|вам|вас|ваш\p{L}*|для|по|это|мы|нам|нас|с|со|к|как|но|или|если|уже|ещё|еще|есть|будет|можно|пожалуйста|здравствуйте|спасибо)(?!\p{L})/giu;
 /** A letter of Russian or Kyrgyz. */
 const CYRILLIC = /[а-яёңөү]/iu;
 

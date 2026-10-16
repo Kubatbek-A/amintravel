@@ -85,6 +85,10 @@ describe('the checks of a turn of the test dialogues', () => {
     ).toBe('ky');
     expect(replyLanguage('Менеджер скоро ответит вам здесь.')).toBe('ru');
     expect(replyLanguage('Здравствуйте! Подобрал для вас туры в Турцию: T1 — 876 USD.')).toBe('ru');
+    // «бар» is Russian too; Russian prepositions Kyrgyz has not; «рахмат» in a reply of the AI.
+    expect(replyLanguage('Да, бар есть.')).toBe('ru');
+    expect(replyLanguage('Отель Sea Breeze Resort: до моря 200 м, песчаный пляж.')).toBe('ru');
+    expect(replyLanguage('Рахмат! Менеджер байланышат.')).toBe('ky');
     expect(replyLanguage('Да.')).toBeNull();
     expect(replyLanguage('Hello! A manager will answer you here.')).toBeNull();
   });
