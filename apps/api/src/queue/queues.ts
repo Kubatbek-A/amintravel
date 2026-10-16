@@ -367,6 +367,23 @@ export const aiReplyQueue: QueueDefinition<AiReplyJob> = {
 };
 
 /**
+ * `system.watch` (stage 6, part 2): the alerts of the platform, once a minute — the rules of the
+ * map of stage 6 (section 3б) over counts of the database, the disk, the status of the backups and
+ * the panel from outside — and the pings of the external monitor. One waits or runs at a time
+ * (`exclusive`, SYSTEM_WATCH_KEY); no retry — the next minute is the retry; a minute at most (the
+ * reads take milliseconds, the requests out 10 s at most each, side by side).
+ */
+export const SYSTEM_WATCH_QUEUE = 'system.watch';
+export const SYSTEM_WATCH_CRON = '* * * * *';
+/** The `singletonKey` of every job of the queue. */
+export const SYSTEM_WATCH_KEY = 'system';
+export const systemWatchQueue = defineQueue<Record<string, never>>(SYSTEM_WATCH_QUEUE, {
+  policy: 'exclusive',
+  retryLimit: 0,
+  expireInSeconds: 60,
+});
+
+/**
  * Every queue the application uses, created by the migration step (`dist/migrate.js`) so that
  * neither role depends on the other having started first. A new queue is added here and nowhere
  * else; the next deployment creates it.
@@ -391,6 +408,7 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   channelReconcileQueue,
   conversationRefreshQueue,
   aiReplyQueue,
+  systemWatchQueue,
 ];
 
 export interface ScheduleDefinition {
@@ -413,6 +431,7 @@ export const APP_SCHEDULES: readonly ScheduleDefinition[] = [
   { queue: CATALOG_SYNC_ALL_QUEUE, cron: CATALOG_SYNC_CRON },
   { queue: WHATSAPP_CONTACTS_QUEUE, cron: WHATSAPP_CONTACTS_CRON, key: WHATSAPP_CONTACTS_KEY },
   { queue: CHANNEL_WATCHDOG_QUEUE, cron: CHANNEL_WATCHDOG_CRON, key: CHANNEL_JOB_KEY },
+  { queue: SYSTEM_WATCH_QUEUE, cron: SYSTEM_WATCH_CRON, key: SYSTEM_WATCH_KEY },
 ];
 
 export function queueByName(name: string): QueueDefinition | undefined {

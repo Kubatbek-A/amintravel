@@ -90,6 +90,8 @@ export class ChannelsWorkerModule {
         WhatsAppReconciler,
         ConversationRefresher,
         FILE_STORAGE,
+        // The alerts of the platform count the lost messages too (stage 6, part 2).
+        LostMessages,
       ],
     };
   }
