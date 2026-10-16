@@ -3527,7 +3527,7 @@ Expected: PASS — `Test Files  5 passed (5)`, `Tests  42 passed (42)`.
 
 Run: `pnpm check && bash scripts/e2e-smoke.sh`
 
-Expected: код 0; `Tests  3146 passed (3146)`, `Test Files  314 passed (314)`; `prettier`, `eslint` и `pnpm build` — код 0 (основной файл админки 132,88 kB gzip); `e2e-smoke.sh` — `"applied":36`, `e2e exit: 0 4 passed`, `error lines: 0`. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — отдельно прошёл (`Tests  59 passed (59)`), затем `pnpm build` — код 0.
+Expected: код 0; `Tests  3146 passed (3146)`, `Test Files  314 passed (314)`; `prettier`, `eslint` и `pnpm build` — код 0 (основной файл админки 132,90 kB gzip); `e2e-smoke.sh` — `"applied":36`, `e2e exit: 0 4 passed`, `error lines: 0`. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — отдельно прошёл (`Tests  59 passed (59)`), затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -3679,7 +3679,7 @@ RESULT = (
     'имени; админка — бейдж и имя; документы). Основа — вершина части 6b `ad5a221` (после слияния 6b: '
     '`git rebase --onto main ad5a221 stage-5-part-6c`). Миграция `0035_customer_name`. '
     'Тесты: 3103 → 3146 (306 → 314 файлов; из 43 — 2 теста исправлений 6b в `main`); `db:check` — без замечаний; `e2e-smoke.sh` — '
-    '`"applied":36`, 4 passed, `error lines: 0`; основной файл админки 132,63 → 132,88 kB gzip; '
+    '`"applied":36`, 4 passed, `error lines: 0`; основной файл админки 132,63 → 132,90 kB gzip; '
     '`check-files` — 0 расхождений. После выкладки — «Обновить» в диалоге владельца (сообщение '
     '2026-10-15 19:35) и две правки промптов владельцем (см. «Переносы из части 6c»).\n'
 )
