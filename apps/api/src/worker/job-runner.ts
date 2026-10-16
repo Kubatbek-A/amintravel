@@ -128,7 +128,12 @@ export class JobRunner implements OnApplicationBootstrap {
         async (jobs: JobWithMetadata[]) => {
           // In the order they were sent, one after another: the next waits for the one before.
           const results: JobResult[] = [];
-          for (const job of inSentOrder(jobs)) results.push(await this.run(handler, job));
+          for (const job of inSentOrder(jobs)) {
+            // The batch outlived its time: pg-boss failed it already and retries its jobs — the rest
+            // must not run beside those retries.
+            if (job.signal?.aborted === true) break;
+            results.push(await this.run(handler, job));
+          }
           return results;
         },
       );

@@ -81,10 +81,11 @@ const LANGUAGE_MESSAGES = 5;
 const KYRGYZ_LETTERS = /[ңөүҢӨҮ]/;
 /**
  * Everyday Kyrgyz words without those letters («Салам, тур барбы?»): without them such a message
- * would read as Russian.
+ * would read as Russian. «рахмат» and «барам» are not here: Russian speakers say «рахмат», and
+ * «барам» is Russian too («к барам»).
  */
 const KYRGYZ_WORDS =
-  /(?<!\p{L})(?:барбы|канча|керек|жакшы|рахмат|кандай|эмне|качан|кайда|ооба|жок|менен|болобу|барам|турат|саламатсызбы|сураныч|сиз|биз)(?!\p{L})/iu;
+  /(?<!\p{L})(?:барбы|канча|керек|жакшы|кандай|эмне|качан|кайда|ооба|жок|менен|болобу|турат|саламатсызбы|сураныч|сиз|биз)(?!\p{L})/iu;
 const CYRILLIC_LETTERS = /[а-яё]/giu;
 /**
  * The Russian letters a message needs to tell Russian (stage 5, part 6c): a shorter one — «ок»,

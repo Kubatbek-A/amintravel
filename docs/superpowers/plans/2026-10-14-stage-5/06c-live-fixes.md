@@ -22,7 +22,7 @@
 | История до привязки | отброс, только если написано до привязки **и** не «живое сообщение прежней привязки» (пришло до привязки, не позже 10 минут после написания) | задача 2 |
 | Журнал отбросов | `channel event applied` с `update: dropped`, `outcome`: `before-connection` / `unknown-chat`; только для `message.any` | задача 2 |
 | Язык хода | просьба клиента (самая новая) → самое новое из 5 сообщений, где язык понятен (ң/ө/ү или кыргызское слово — `ky`, 8+ русских букв — `ru`) → сохранённый язык; `extract_language` не используется | задача 3 |
-| Подсказка STT | «на русском или кыргызском языке… кириллицей… без перевода» + кыргызская фраза; `languages` не передаётся | задача 4 |
+| Подсказка STT | «на русском или кыргызском языке… кириллицей… без перевода» + кыргызские слова; `languages` не передаётся | задача 4 |
 | Оплата и бронирование | `AI_RULES`: отвечать по правилам агентства и базе знаний, передавать — если ответа нет; `cannot_help` — принять оплату, скидка, документы; кеш промпта меняется один раз | задача 5 |
 | Промпты администратора | `system.sales` п. 6 и первый абзац `system.agency` — правит владелец (точные тексты — в карте этапа); миграцией не меняются | задача 10 |
 | «Обновить» | файлы удалённых сообщений не запрашиваются; удаление помечает несохранённые файлы `gone: the message was deleted`; шаг — `refresh step failed` с видом, ошибкой и HTTP-статусом | задача 6 |
@@ -46,6 +46,8 @@
 | 8 | 3137 и 312 |
 | 9 | 3143 и 314 |
 | 10 | 3143 и 314 |
+
+Числа таблицы — прогон автора на основе 6b `ad5a221`. На ветке после `rebase` на `main` `8f7e3e1` и исправлений проверки на 3 теста больше: 2 теста исправлений 6b (уже в `main`) и 1 тест пачки с истёкшим сроком (задача 1). Итог ветки — `Tests  3146 passed (3146)`, `Test Files  314 passed (314)` (в полном прогоне упали два известных ложных, `samo-prices.spec.ts › a large answer` и `manager-actions.spec.tsx`; отдельно проходят — 71 тест).
 
 **Часть готова, когда** задачи 1–10 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm --filter @amin/api db:check` — без замечаний, `pnpm build && bash scripts/e2e-smoke.sh` — без ошибок (админка: бейдж, имя), `check-files.mjs` — 0 расхождений. **Выкладка:** новых переменных и сервисов нет; миграция `0035` — при выкладке как обычно (столбец без умолчания и частичный индекс на `conversations` — доли секунды). **После выкладки** — координатор: «Обновить» в диалоге владельца возвращает сообщение 2026-10-15 19:35 (см. «Переносы из части 6c»); владелец правит два промпта. **Откат образа:** старый образ не читает `manual_name` (столбец и индекс ему не мешают), берёт задания `webhook.process` по одному, снова отбрасывает сообщение прежней привязки; данные откат не портит.
 
@@ -280,6 +282,27 @@ describe('the job runner', () => {
       { id: 'b', status: 'failed', output: failure },
       { id: 'c', status: 'completed', output: { done: 'c' } },
     ]);
+  });
+
+  it('stops a batch whose time is over: the rest are retried, and must not run beside the retries', async () => {
+    const { boss, batches } = recordingBoss();
+    const batched: QueueDefinition<object> = {
+      ...defineQueue<object>('test.batched', {}),
+      batchSize: 2,
+    };
+    const ran: string[] = [];
+    await started(boss, [
+      jobHandler(batched, (job) => {
+        ran.push(job.id);
+        return Promise.resolve({ done: job.id });
+      }),
+    ]);
+    const expired = { ...jobOf('test.batched', 'b', 2), signal: AbortSignal.abort() };
+
+    const results = await batches.get('test.batched')!([jobOf('test.batched', 'a', 1), expired]);
+
+    expect(ran).toEqual(['a']);
+    expect(results).toEqual([{ id: 'a', status: 'completed', output: { done: 'a' } }]);
   });
 
   it('orders a batch by priority, then by the time each job was sent', () => {
@@ -554,7 +577,12 @@ export class JobRunner implements OnApplicationBootstrap {
         async (jobs: JobWithMetadata[]) => {
           // In the order they were sent, one after another: the next waits for the one before.
           const results: JobResult[] = [];
-          for (const job of inSentOrder(jobs)) results.push(await this.run(handler, job));
+          for (const job of inSentOrder(jobs)) {
+            // The batch outlived its time: pg-boss failed it already and retries its jobs — the rest
+            // must not run beside those retries.
+            if (job.signal?.aborted === true) break;
+            results.push(await this.run(handler, job));
+          }
           return results;
         },
       );
@@ -685,7 +713,7 @@ Expected: `queues.ts updated`.
 
 Run: `pnpm vitest run apps/api/src/worker/job-runner.spec.ts apps/api/src/queue/queues.spec.ts apps/api/test/worker-queue.int-spec.ts`
 
-Expected: PASS — `Test Files  3 passed (3)`, `Tests  27 passed (27)`.
+Expected: PASS — `Test Files  3 passed (3)`, `Tests  28 passed (28)`.
 
 - [ ] **Step 6: Прогнать все проверки**
 
@@ -1184,7 +1212,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 Диагноз (2026-10-15): `languageOf` (`ai-context.ts`) давал `ky`, если ң/ө/ү есть **хоть в одном** из пяти последних сообщений клиента. Одно кыргызское голосовое держало «Язык клиента: кыргызский» ещё четыре русских сообщения; расшифровка латиницей (`en`) тоже ничего не меняла.
 
-- **Правило** (`languageOf`, от новых к старым): (1) язык, на котором клиент **попросил** отвечать, — самая новая такая просьба во всей истории хода (`askedLanguageOf`): «отвечайте/пишите/напишите/давайте/можно … на русском / по-русски», «орусча жазыңыз / жооп …», «орус тилинде жаз…» — и то же для кыргызского; вопрос о языке («гид говорит на русском?», «гид орусча сүйлөйбү?») — не просьба (нужен глагол «отвечать/писать»); (2) иначе — самое новое из пяти последних сообщений, где язык понятен (`languageOfText`): ң/ө/ү или обиходное кыргызское слово без них («барбы», «канча», «керек», «рахмат», «саламатсызбы», …) — `ky`; не меньше `RUSSIAN_MIN_LETTERS` (8) кириллических букв — `ru`; короче («ок», «да», «3 ночи»), латиница (расшифровка `en`), эмодзи — язык не ясен, решает предыдущее; (3) иначе — язык, сохранённый у клиента, как раньше.
+- **Правило** (`languageOf`, от новых к старым): (1) язык, на котором клиент **попросил** отвечать, — самая новая такая просьба во всей истории хода (`askedLanguageOf`): «отвечайте/пишите/напишите/давайте/можно … на русском / по-русски», «орусча жазыңыз / жооп …», «орус тилинде жаз…» — и то же для кыргызского; вопрос о языке («гид говорит на русском?», «гид орусча сүйлөйбү?») — не просьба (нужен глагол «отвечать/писать»); (2) иначе — самое новое из пяти последних сообщений, где язык понятен (`languageOfText`): ң/ө/ү или обиходное кыргызское слово без них («барбы», «канча», «керек», «саламатсызбы», …; не «рахмат» — его говорят и по-русски — и не «барам» — «к барам») — `ky`; не меньше `RUSSIAN_MIN_LETTERS` (8) кириллических букв — `ru`; короче («ок», «да», «3 ночи»), латиница (расшифровка `en`), эмодзи — язык не ясен, решает предыдущее; (3) иначе — язык, сохранённый у клиента, как раньше.
 - **Просьба — в коде, не в `AI_RULES`:** язык хода уже приходит модели строкой «Язык клиента: …» в «Сведениях хода»; правило в `AI_RULES` спорило бы с ней. Просьба меняет эту строку и `customers.language`, кеш промпта не трогает.
 - **`extract_language` не используется:** для кыргызского голосового распознавание вернуло пусто, для другого — `en` вместе с латиницей; надёжнее буквы самой расшифровки.
 - **Ответ AI в проверках `ai-eval`** (`eval-checks.ts`): один текст ответа — `languageOfText(reply, 1)`: как раньше, любая русская буква без кыргызских — `ru` (короткий русский ответ не становится «язык не ясен»).
@@ -1270,6 +1298,10 @@ describe('the language of the customer', () => {
     expect(languageOfText('Салам, тур барбы?')).toBe('ky');
     expect(languageOfText('Канча турат?')).toBe('ky');
     expect(languageOfText('Хорошо, спасибо')).toBe('ru');
+    // Russian speakers say «рахмат»; «барам» is Russian too.
+    expect(languageOfText('Хорошо, рахмат, жду предложений')).toBe('ru');
+    expect(languageOfText('Рахмат!')).toBeNull();
+    expect(languageOfText('Отель близко к барам?')).toBe('ru');
     expect(languageOfText('Хорошо')).toBeNull();
     // One reply of the AI, as the test dialogues check it: any Russian letter tells Russian.
     expect(languageOfText('Хорошо', 1)).toBe('ru');
@@ -1373,10 +1405,11 @@ const CYRILLIC = /[а-яёА-ЯЁ]/;
 const KYRGYZ_LETTERS = /[ңөүҢӨҮ]/;
 /**
  * Everyday Kyrgyz words without those letters («Салам, тур барбы?»): without them such a message
- * would read as Russian.
+ * would read as Russian. «рахмат» and «барам» are not here: Russian speakers say «рахмат», and
+ * «барам» is Russian too («к барам»).
  */
 const KYRGYZ_WORDS =
-  /(?<!\\p{L})(?:барбы|канча|керек|жакшы|рахмат|кандай|эмне|качан|кайда|ооба|жок|менен|болобу|барам|турат|саламатсызбы|сураныч|сиз|биз)(?!\\p{L})/iu;
+  /(?<!\\p{L})(?:барбы|канча|керек|жакшы|кандай|эмне|качан|кайда|ооба|жок|менен|болобу|турат|саламатсызбы|сураныч|сиз|биз)(?!\\p{L})/iu;
 const CYRILLIC_LETTERS = /[а-яё]/giu;
 /**
  * The Russian letters a message needs to tell Russian (stage 5, part 6c): a shorter one — «ок»,
@@ -1498,7 +1531,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ---
 ### Task 4: Подсказка распознаванию речи — русский или кыргызский, кириллицей
 
-Диагноз (2026-10-15): кыргызское голосовое `gpt-transcribe` вернул латиницей с языком `en` (0 кириллических и 46 латинских букв). Язык речи модели не называется (`STT_LANGUAGES` пуст: `ky` OpenAI отклоняет, `['ru']` переводит кыргызскую речь на русский). Остаётся постоянная подсказка `prompt`: в неё добавлено, что речь — на русском или кыргызском и записывается кириллицей, без перевода, и одна кыргызская фраза с ң, ө, ү — образец букв. Подсказка одна для всех и не содержит ничего от клиента; длина — 207 символов (цена распознавания считается по секундам звука, подсказка её не меняет). `languages` по-прежнему не передаётся. Действие подсказки на живых голосовых проверяется после выкладки (`ai-media-probe`, координатор, с «да» владельца — голосовые владельца).
+Диагноз (2026-10-15): кыргызское голосовое `gpt-transcribe` вернул латиницей с языком `en` (0 кириллических и 46 латинских букв). Язык речи модели не называется (`STT_LANGUAGES` пуст: `ky` OpenAI отклоняет, `['ru']` переводит кыргызскую речь на русский). Остаётся постоянная подсказка `prompt`: в неё добавлено, что речь — на русском или кыргызском и записывается кириллицей, без перевода, и несколько кыргызских слов с ө, ү — образец букв (не фраза клиента: на беззвучном голосовом модель может вернуть подсказку, и вопрос из неё AI принял бы за вопрос клиента). Подсказка одна для всех и не содержит ничего от клиента; длина — 207 символов (цена распознавания считается по секундам звука, подсказка её не меняет). `languages` по-прежнему не передаётся. Действие подсказки на живых голосовых проверяется после выкладки (`ai-media-probe`, координатор, с «да» владельца — голосовые владельца).
 
 **Files:**
 - Modify: `apps/api/src/media/speech-to-text.ts` (правка скриптом)
@@ -1531,6 +1564,8 @@ edits = [
     expect(STT_PROMPT).toContain('кириллицей');
     expect(STT_PROMPT).toContain('без перевода');
     expect(STT_PROMPT).toMatch(/[ңөү]/);
+    // Words, not a question of a customer: the model may give its hint back for a silent note.
+    expect(STT_PROMPT).not.toContain('?');
     expect(STT_PROMPT).not.toMatch(/[a-z]/i);
     expect(STT_LANGUAGES).toEqual([]);
   });
@@ -1574,10 +1609,11 @@ new = """/**
  * A fixed hint (`prompt`): the same for everyone, never anything of the customer. The topic, and
  * that the speech is Russian or Kyrgyz, written in Cyrillic as said (stage 5, part 6c: a Kyrgyz note
  * came back in Latin letters, marked `en`); the language itself is not named (STT_LANGUAGES). The
- * Kyrgyz sentence shows the model the letters ң, ө, ү.
+ * Kyrgyz words show the model the letters ө, ү — words, not a question of a customer: a model may
+ * give its hint back for a silent note, and a question there would be answered.
  */
 export const STT_PROMPT =
-  'Голосовое сообщение клиента турфирме на русском или кыргызском языке. Записывай кириллицей, как сказано, без перевода. Туры, курорты, отели, перелёт, даты, ночи, цены. Саламатсызбы, Түркияга тур канча турат?';
+  'Голосовое сообщение клиента турфирме на русском или кыргызском языке. Записывай кириллицей, как сказано, без перевода. Туры, курорты, отели, перелёт, даты, ночи, цены; Түркия, Ысык-Көл, мейманкана, түн, баа.';
 """
 text = STT.read_text()
 if text.count(old) != 1:
@@ -3457,7 +3493,7 @@ import { CustomerNameEditor } from '../conversations/customer-name.js';
       name: {
         edit: 'Изменить имя',
         label: 'Имя клиента',
-        hint: 'Его видят только менеджеры. Пустое — имя из WhatsApp.',
+        hint: 'Его видят только менеджеры. Пустое — имя, которое показывалось до этого.',
         save: 'Сохранить',
         clear: 'Убрать имя',
         cancel: 'Отмена',
@@ -3491,7 +3527,7 @@ Expected: PASS — `Test Files  5 passed (5)`, `Tests  42 passed (42)`.
 
 Run: `pnpm check && bash scripts/e2e-smoke.sh`
 
-Expected: код 0; `Tests  3143 passed (3143)`, `Test Files  314 passed (314)`; `prettier`, `eslint` и `pnpm build` — код 0 (основной файл админки 132,88 kB gzip); `e2e-smoke.sh` — `"applied":36`, `e2e exit: 0 4 passed`, `error lines: 0`. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — отдельно прошёл (`Tests  59 passed (59)`), затем `pnpm build` — код 0.
+Expected: код 0; `Tests  3146 passed (3146)`, `Test Files  314 passed (314)`; `prettier`, `eslint` и `pnpm build` — код 0 (основной файл админки 132,88 kB gzip); `e2e-smoke.sh` — `"applied":36`, `e2e exit: 0 4 passed`, `error lines: 0`. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — отдельно прошёл (`Tests  59 passed (59)`), затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -3626,6 +3662,7 @@ CARRY = """### Переносы из части 6c (план)
 - **После выкладки** (координатор): «Обновить» в диалоге тестового номера владельца — сообщение клиента 2026-10-15 19:35 UTC (событие сохранено, получено через 1 с после написания, `connected_at` 19:40:31) возвращается (`messages: 1`), «Не получилось шагов» больше нет; счётный SQL — событий `message.any` без сообщения в чатах из списка (кроме шапок альбомов) — 0; в журнале worker нет `refresh step failed`. При следующем перезапуске сессии (только с «да» владельца) — `job completed` у `webhook.process` идут пачками, задержка событий — секунды.
 - **Часть 7.** `ai-eval`: (1) «как оплатить и где ваш офис?» — ответ по статье базы знаний без `handoff_to_human` (нужна статья в мире `ai-eval`); (2) кыргызское голосовое, затем русское — ответ на русском; (3) «орусча жазыңызчы» — ответ на русском. Живое: кыргызское голосовое — расшифровка кириллицей (`extract_language` не `en`); если латиница останется — второй сервис распознавания отдельным решением владельца (вопрос 4 карты).
 - **Список кыргызских слов** (`KYRGYZ_WORDS`, `ai-context.ts`) — дополнять по живым диалогам, если короткие кыргызские фразы без ң/ө/ү будут читаться как русские.
+- **Просьба о языке с отрицанием** («не пишите на русском») читается как просьба отвечать по-русски (`askedLanguageOf` → `ru`) — редкий случай, язык по умолчанию от этого не меняется; дополнить, если встретится в живых диалогах.
 - **Имя клиента** показывается в «Диалогах» (заголовок, список); в «Заявках» — имя из заявки, как было. Понадобится там — отдельная правка.
 - **Оставлено:** звук и уведомления на новые сообщения (п. 8 владельца), `sendSeen` при открытии диалога (п. 10) — по решению владельца; повторная привязка номера ради имён из книги — не нужна. Тревога потерянных сообщений («Каналы», `LostMessages.count`) по-прежнему считает только написанное после привязки.
 
@@ -3641,7 +3678,7 @@ RESULT = (
     '«Обновить» и файлы удалённых сообщений; миграция `0035_customer_name`; API непрочитанных и '
     'имени; админка — бейдж и имя; документы). Основа — вершина части 6b `ad5a221` (после слияния 6b: '
     '`git rebase --onto main ad5a221 stage-5-part-6c`). Миграция `0035_customer_name`. '
-    'Тесты: 3103 → 3143 (306 → 314 файлов); `db:check` — без замечаний; `e2e-smoke.sh` — '
+    'Тесты: 3103 → 3146 (306 → 314 файлов; из 43 — 2 теста исправлений 6b в `main`); `db:check` — без замечаний; `e2e-smoke.sh` — '
     '`"applied":36`, 4 passed, `error lines: 0`; основной файл админки 132,63 → 132,88 kB gzip; '
     '`check-files` — 0 расхождений. После выкладки — «Обновить» в диалоге владельца (сообщение '
     '2026-10-15 19:35) и две правки промптов владельцем (см. «Переносы из части 6c»).\n'
@@ -3663,7 +3700,7 @@ Expected: `documents updated`.
 
 Run: `pnpm format:check`
 
-Expected: `All matched files use Prettier code style!` (код 0). Полный `pnpm check` после задачи 10 — `Tests  3143 passed (3143)`, `Test Files  314 passed (314)`: документы тестов не меняют.
+Expected: `All matched files use Prettier code style!` (код 0). Полный `pnpm check` после задачи 10 — `Tests  3146 passed (3146)`, `Test Files  314 passed (314)`: документы тестов не меняют.
 
 - [ ] **Step 3: Коммит**
 

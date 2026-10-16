@@ -83,6 +83,8 @@ describe('a voice message made ready for the recognition of speech', () => {
     expect(STT_PROMPT).toContain('кириллицей');
     expect(STT_PROMPT).toContain('без перевода');
     expect(STT_PROMPT).toMatch(/[ңөү]/);
+    // Words, not a question of a customer: the model may give its hint back for a silent note.
+    expect(STT_PROMPT).not.toContain('?');
     expect(STT_PROMPT).not.toMatch(/[a-z]/i);
     expect(STT_LANGUAGES).toEqual([]);
   });

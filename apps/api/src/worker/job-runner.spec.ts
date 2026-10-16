@@ -134,6 +134,27 @@ describe('the job runner', () => {
     ]);
   });
 
+  it('stops a batch whose time is over: the rest are retried, and must not run beside the retries', async () => {
+    const { boss, batches } = recordingBoss();
+    const batched: QueueDefinition<object> = {
+      ...defineQueue<object>('test.batched', {}),
+      batchSize: 2,
+    };
+    const ran: string[] = [];
+    await started(boss, [
+      jobHandler(batched, (job) => {
+        ran.push(job.id);
+        return Promise.resolve({ done: job.id });
+      }),
+    ]);
+    const expired = { ...jobOf('test.batched', 'b', 2), signal: AbortSignal.abort() };
+
+    const results = await batches.get('test.batched')!([jobOf('test.batched', 'a', 1), expired]);
+
+    expect(ran).toEqual(['a']);
+    expect(results).toEqual([{ id: 'a', status: 'completed', output: { done: 'a' } }]);
+  });
+
   it('orders a batch by priority, then by the time each job was sent', () => {
     const job = (id: string, priority: number, second: number) => ({
       id,

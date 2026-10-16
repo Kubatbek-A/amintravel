@@ -64,6 +64,10 @@ describe('the language of the customer', () => {
     expect(languageOfText('Салам, тур барбы?')).toBe('ky');
     expect(languageOfText('Канча турат?')).toBe('ky');
     expect(languageOfText('Хорошо, спасибо')).toBe('ru');
+    // Russian speakers say «рахмат»; «барам» is Russian too.
+    expect(languageOfText('Хорошо, рахмат, жду предложений')).toBe('ru');
+    expect(languageOfText('Рахмат!')).toBeNull();
+    expect(languageOfText('Отель близко к барам?')).toBe('ru');
     expect(languageOfText('Хорошо')).toBeNull();
     // One reply of the AI, as the test dialogues check it: any Russian letter tells Russian.
     expect(languageOfText('Хорошо', 1)).toBe('ru');

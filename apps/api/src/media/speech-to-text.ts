@@ -25,10 +25,11 @@ export const STT_OGG_UPLOAD: 'ogg' | 'webm' = 'ogg';
  * A fixed hint (`prompt`): the same for everyone, never anything of the customer. The topic, and
  * that the speech is Russian or Kyrgyz, written in Cyrillic as said (stage 5, part 6c: a Kyrgyz note
  * came back in Latin letters, marked `en`); the language itself is not named (STT_LANGUAGES). The
- * Kyrgyz sentence shows the model the letters ң, ө, ү.
+ * Kyrgyz words show the model the letters ө, ү — words, not a question of a customer: a model may
+ * give its hint back for a silent note, and a question there would be answered.
  */
 export const STT_PROMPT =
-  'Голосовое сообщение клиента турфирме на русском или кыргызском языке. Записывай кириллицей, как сказано, без перевода. Туры, курорты, отели, перелёт, даты, ночи, цены. Саламатсызбы, Түркияга тур канча турат?';
+  'Голосовое сообщение клиента турфирме на русском или кыргызском языке. Записывай кириллицей, как сказано, без перевода. Туры, курорты, отели, перелёт, даты, ночи, цены; Түркия, Ысык-Көл, мейманкана, түн, баа.';
 /** The longest one request may take: a note of five minutes takes seconds. */
 export const STT_TIMEOUT_MS = 60_000;
 /** The largest file OpenAI takes (25 MB). */
