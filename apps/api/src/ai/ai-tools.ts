@@ -285,10 +285,10 @@ const moneyKey = (price: string): string => price.replace(/\s/g, '').toUpperCase
  * mode at once: the conversation goes to a manager with the turn's reply (`handoff`).
  *
  * Its services come by the little of them it uses: the test dialogues of `ai-eval` (stage 4, part
- * 6) run these very tools over data of their own, without the database or a supplier — and, until
- * part 7 of stage 5 gives them articles, without a knowledge base (NO_KNOWLEDGE, the default of
- * the seventh argument; the worker always gets KnowledgeSearch) and without the descriptions of
- * hotels (NO_HOTEL_DETAILS, the default of the last one; the worker gets HotelDetails).
+ * 6) run these very tools over data of their own, without the database or a supplier — with a
+ * knowledge base and descriptions of hotels of their own too (stage 5, part 7: EvalKnowledge and
+ * EVAL_HOTEL_DETAILS for the seventh and the last argument; the worker gets KnowledgeSearch and
+ * HotelDetails). A test that gives neither has none (NO_KNOWLEDGE, NO_HOTEL_DETAILS).
  */
 @Injectable()
 export class AiTools {

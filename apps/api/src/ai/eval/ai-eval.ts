@@ -13,7 +13,7 @@ import {
   turnViolations,
 } from './eval-checks.js';
 import type { EvalScenario } from './eval-scenarios.js';
-import { EvalRunLog, EvalWorld } from './eval-world.js';
+import { EVAL_HOTEL_DETAILS, EvalKnowledge, EvalRunLog, EvalWorld } from './eval-world.js';
 
 /** The ceiling of a run's spending unless one is given: $2 (the owner's answer 11). */
 export const EVAL_DEFAULT_BUDGET_USD = 2;
@@ -118,8 +118,10 @@ function withOverrides(
 /**
  * Runs the test dialogues of the AI (stage 4, part 6): each customer's message is answered by one
  * pass of the worker's own turn (AiTurn with AiTools) against `model`, over the dialogues of
- * EvalWorld — nothing is written to the platform's tables, no supplier is asked, nothing is sent to
- * WhatsApp. Every turn is checked (eval-checks.ts). The run stops once it spent `budgetUsd`.
+ * EvalWorld — its knowledge base and descriptions of hotels too (stage 5, part 7) — nothing is
+ * written to the platform's tables, no supplier is asked, nothing is sent to WhatsApp, neither
+ * recognition nor a description of a photo is called (their texts are the dialogue's). Every
+ * turn is checked (eval-checks.ts). The run stops once it spent `budgetUsd`.
  */
 export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
   const now = options.now ?? (() => new Date());
@@ -132,7 +134,17 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     'ai.dailyBudgetUsd': options.budgetUsd,
   });
   const prompts = { active: () => Promise.resolve(options.prompts) };
-  const tools = new AiTools(world, world, world, settings, world, prompts);
+  // The knowledge base and the descriptions of the hotels are the world's too (stage 5, part 7).
+  const tools = new AiTools(
+    world,
+    world,
+    world,
+    settings,
+    world,
+    prompts,
+    new EvalKnowledge(),
+    EVAL_HOTEL_DETAILS,
+  );
   const turn = new AiTurn(options.model, world, tools, runs, settings, QUIET);
 
   const reports: EvalScenarioReport[] = [];
@@ -170,8 +182,10 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
         report.skipped = true;
         break;
       }
-      dialogue.write(step.text, step.type ?? 'text');
-      for (const number of offerNumbers(step.text ?? '')) named.add(number);
+      dialogue.write(step.text, step.type ?? 'text', { voice: step.voice, photo: step.photo });
+      for (const number of offerNumbers(`${step.text ?? ''} ${step.voice ?? ''}`)) {
+        named.add(number);
+      }
       const started = performance.now();
       const runsBefore = new Set(runs.runs.keys());
       let reply: AiTurnReply | undefined;
@@ -206,7 +220,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
           { reply: reply.text, calls, handoff: reply.handoff !== null },
           {
             expect: step.expect,
-            language: scenario.language,
+            language: step.language ?? scenario.language,
             amounts,
             shown: new Set([...dialogue.shownNumbers(), ...named]),
           },

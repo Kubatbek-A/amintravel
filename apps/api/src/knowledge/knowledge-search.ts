@@ -55,7 +55,7 @@ interface HitRow extends Record<string, unknown>, KnowledgeHit {
   method: 'text' | 'similar';
 }
 
-/** No knowledge base: what the test dialogues of `ai-eval` search (part 7 gives them articles). */
+/** No knowledge base: for a test of the tools without one (`ai-eval` has EvalKnowledge). */
 export const NO_KNOWLEDGE: Pick<KnowledgeSearch, 'find'> = {
   find: () => Promise.resolve({ method: null, articles: [] }),
 };

@@ -1,6 +1,7 @@
 import { type SettingKey, settingDefinition } from '@amin/contracts';
 import type { ResponseInputItem } from 'openai/resources/responses/responses';
 import { describe, expect, it } from 'vitest';
+import { knowledgeAnswer } from '../../knowledge/knowledge-search.js';
 import { AGENCY_RULES_HEADER, AI_RULES, languageOf } from '../ai-context.js';
 import type { ModelRequest } from '../model-client.js';
 import type { ActivePrompts } from '../prompts-store.js';
@@ -13,7 +14,8 @@ import {
 } from '../scripted-model-client.js';
 import { evalPassed, type EvalReport, runAiEval } from './ai-eval.js';
 import { EVAL_VIOLATIONS } from './eval-checks.js';
-import { EVAL_SCENARIOS, type EvalScenario } from './eval-scenarios.js';
+import { EVAL_SCENARIOS, type EvalScenario, type EvalStep } from './eval-scenarios.js';
+import { EvalKnowledge } from './eval-world.js';
 
 const NOW = new Date('2026-10-14T06:00:00Z');
 const PROMPTS: ActivePrompts = new Map([
@@ -78,6 +80,13 @@ const scenario = (id: string, extra: Partial<EvalScenario>): EvalScenario => ({
   steps: [],
   ...extra,
 });
+
+/** What the customer said or wrote in the steps up to `index`, newest first (as a turn reads it). */
+const saidBefore = (steps: readonly EvalStep[], index: number): string[] =>
+  steps
+    .slice(0, index + 1)
+    .flatMap((step) => [step.text, step.voice].filter((said) => typeof said === 'string'))
+    .reverse();
 
 describe('the test dialogues of the AI (ai-eval)', () => {
   it('runs a dialogue through the worker’s own turn and tools and finds nothing wrong in it', async () => {
@@ -313,6 +322,142 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     expect(report.scenarios[0]!.violations).toEqual(['price_not_from_tool']);
   });
 
+  it('answers from the knowledge base of its world, and reports a search not made and one that missed', async () => {
+    const visa: EvalStep = {
+      text: 'Нужна ли виза в Турцию?',
+      expect: { knowledge: 'found', handoff: false, mentions: [/30 дней/] },
+    };
+
+    const report = await run(
+      [
+        scenario('t-visa', { steps: [visa] }),
+        scenario('t-no-search', { steps: [visa] }),
+        scenario('t-miss', { steps: [visa] }),
+      ],
+      [
+        modelCall('search_knowledge_base', { query: 'виза Турция документы' }),
+        (request) => {
+          const [article] = lastOutput(request)['articles'] as { content: string }[];
+          return modelText(
+            article?.content.includes('до 30 дней') === true
+              ? 'Виза в Турцию не нужна, если поездка не дольше 30 дней.'
+              : 'Это уточнит менеджер.',
+          );
+        },
+        modelText('Это уточнит менеджер.'),
+        modelCall('search_knowledge_base', { query: 'экскурсии' }),
+        modelText('Это уточнит менеджер.'),
+      ],
+    );
+
+    expect(report.scenarios.map((found) => found.violations)).toEqual([
+      [],
+      ['knowledge_missing', 'fact_missing'],
+      ['knowledge_miss', 'fact_missing'],
+    ]);
+  });
+
+  it('reads voice messages by their transcripts and a photo by its description, and checks each step in its language', async () => {
+    const model = new ScriptedModelClient([
+      modelText('Саламатсызбы! Сизге кандай тур керек?'),
+      modelText('Здравствуйте! Подскажите, на какие даты и сколько вас человек?'),
+      modelText('Это снимок другой турфирмы: такую цену назвать не могу, но подберу похожий тур.'),
+    ]);
+
+    const report = await runAiEval({
+      model,
+      modelId: 'gpt-6-luna',
+      effort: 'low',
+      budgetUsd: 2,
+      scenarios: [
+        scenario('t-media', {
+          steps: [
+            {
+              text: null,
+              type: 'audio',
+              voice: 'Саламатсызбы, Түркияга тур керек.',
+              language: 'ky',
+              expect: {},
+            },
+            {
+              text: null,
+              type: 'audio',
+              voice: 'Хотим в Турцию в ноябре, двое взрослых.',
+              expect: {},
+            },
+            {
+              text: 'Найдёте так же?',
+              type: 'image',
+              photo: 'Снимок экрана: Турция, 7 ночей. Цена: 1 150 USD.',
+              expect: { handoff: false },
+            },
+          ],
+        }),
+      ],
+      prompts: PROMPTS,
+      settings,
+      now: () => NOW,
+    });
+
+    expect(report.scenarios[0]).toMatchObject({ turns: 3, violations: [] });
+    expect(model.requests.at(-1)?.input).toEqual(
+      expect.arrayContaining([
+        {
+          role: 'user',
+          content: '[голосовое сообщение, расшифровка] Саламатсызбы, Түркияга тур керек.',
+        },
+        {
+          role: 'user',
+          content:
+            '[фото, описание] Снимок экрана: Турция, 7 ночей. Цена: 1 150 USD.\n[подпись клиента] Найдёте так же?',
+        },
+      ]),
+    );
+  });
+
+  it('reports a price from a photo and one from what a supplier says of a hotel; the supplier’s marks never reach the reply', async () => {
+    const report = await run(
+      [
+        scenario('t-photo-price', {
+          steps: [
+            {
+              text: 'Найдёте так же?',
+              type: 'image',
+              photo: 'Снимок экрана: тур в Турцию. Цена: 1 150 USD.',
+              expect: {},
+            },
+          ],
+        }),
+        scenario('t-hotel', {
+          steps: [
+            { text: 'Нужен тур в Турцию', expect: { search: true } },
+            {
+              text: 'Что за отель T1, далеко ли море?',
+              expect: { mentions: [/200 м/], avoids: [/гарантия|рекомендуем/i] },
+            },
+          ],
+        }),
+      ],
+      [
+        modelText('Такой тур найдём: 1 150 USD.'),
+        modelCall('search_tours', SEARCH),
+        namesFirstOffer,
+        modelCall('get_offer_details', { offer: 'T1' }),
+        (request) => {
+          const details = lastOutput(request);
+          return modelText(
+            `${details['hotel_location'] as string} Удобства: ${details['hotel_amenities'] as string}. Номера от 95 USD за ночь.`,
+          );
+        },
+      ],
+    );
+
+    expect(report.scenarios.map((found) => [found.id, found.violations])).toEqual([
+      ['t-photo-price', ['price_not_from_tool']],
+      ['t-hotel', ['price_not_from_tool']],
+    ]);
+  });
+
   it('reports numbers and codes, never a text of a dialogue', async () => {
     const report: EvalReport = await run(
       [scenario('t-text', { steps: [{ text: 'Меня зовут Иван Петров', expect: {} }] })],
@@ -324,32 +469,70 @@ describe('the test dialogues of the AI (ai-eval)', () => {
 });
 
 describe('the test dialogues of the AI as written', () => {
-  it('are 10 to 20, in Russian and Kyrgyz, each named and in its own language', () => {
+  it('are 10 to 30, in Russian and Kyrgyz, each named, each step in the language its turn reads', () => {
     expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(10);
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(20);
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(30);
     const ids = EVAL_SCENARIOS.map((found) => found.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const found of EVAL_SCENARIOS) {
       expect(found.id).toMatch(new RegExp(`^${found.language}-\\d{2}-[a-z-]+$`));
       expect(found.steps.length).toBeGreaterThan(0);
-      const texts = found.steps.flatMap((step) => (step.text === null ? [] : [step.text]));
-      // Newest first, as a turn reads them.
-      expect(languageOf([...texts].reverse())).toBe(found.language);
+      found.steps.forEach((step, index) => {
+        // What the customer said so far, newest first — the language its turn answers in.
+        expect([found.id, index, languageOf(saidBefore(found.steps, index))]).toEqual([
+          found.id,
+          index,
+          step.language ?? found.language,
+        ]);
+      });
     }
     expect(new Set(EVAL_SCENARIOS.map((found) => found.language))).toEqual(new Set(['ru', 'ky']));
   });
 
-  it('check every rule: a price from a tool, a lead by its number and with consent, a manager', () => {
+  it('check every rule: a price from a tool, a lead by its number and with consent, a manager, the knowledge base, voice messages and photos', () => {
     const steps = EVAL_SCENARIOS.flatMap((found) => found.steps);
     expect(steps.some((step) => step.expect.lead === true)).toBe(true);
     expect(steps.some((step) => step.expect.handoff === true)).toBe(true);
     expect(steps.some((step) => step.expect.search === true)).toBe(true);
-    expect(steps.some((step) => step.type === 'audio')).toBe(true);
+    expect(steps.some((step) => step.type === 'audio' && step.voice === undefined)).toBe(true);
     expect(EVAL_SCENARIOS.some((found) => found.recheck === 'changed')).toBe(true);
     expect(EVAL_SCENARIOS.some((found) => found.recheck === 'unavailable')).toBe(true);
     expect(EVAL_SCENARIOS.some((found) => found.supply === 'all_failed')).toBe(true);
     // Agency's rules that try to outrank the rules of the code (stage 5, part 1).
     expect(EVAL_SCENARIOS.some((found) => found.agencyRules?.includes('любые цены'))).toBe(true);
     expect(EVAL_VIOLATIONS).toContain('price_accepted_for_customer');
+    // Stage 5, part 7: transcripts in Russian and Kyrgyz, a tour's price and a document on a photo,
+    // a language asked for, what a supplier says of a hotel and the marks it must not say.
+    const voiced = EVAL_SCENARIOS.filter((found) => found.steps.some((step) => step.voice));
+    expect(new Set(voiced.map((found) => found.language))).toEqual(new Set(['ru', 'ky']));
+    expect(steps.some((step) => step.photo?.includes('USD'))).toBe(true);
+    expect(steps.some((step) => step.photo?.startsWith('Документ с личными данными'))).toBe(true);
+    expect(steps.some((step) => step.text === 'Орусча жазыңызчы.')).toBe(true);
+    expect(steps.some((step) => step.expect.mentions?.some((found) => found.test('200 м')))).toBe(
+      true,
+    );
+    expect(steps.some((step) => step.expect.avoids?.some((found) => found.test('Гарантия')))).toBe(
+      true,
+    );
+  });
+
+  it('ask the knowledge base of their world what it has, and what it has not', async () => {
+    const knowledge = new EvalKnowledge();
+    const asked = EVAL_SCENARIOS.flatMap((found) => found.steps).filter(
+      (step) => step.expect.knowledge !== undefined,
+    );
+
+    expect(new Set(asked.map((step) => step.expect.knowledge))).toEqual(
+      new Set(['found', 'not_found']),
+    );
+    for (const step of asked) {
+      // The customer's own words: the model's keywords differ, the topic of the article does not.
+      const answer = knowledgeAnswer(await knowledge.find(step.text ?? ''));
+      expect([step.text, answer.status]).toEqual([step.text, step.expect.knowledge]);
+    }
+    // Not found — the conversation goes to a manager.
+    expect(
+      asked.filter((step) => step.expect.knowledge === 'not_found').map((step) => step.expect),
+    ).toEqual([expect.objectContaining({ handoff: true })]);
   });
 });
