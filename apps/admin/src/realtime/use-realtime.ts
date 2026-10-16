@@ -70,7 +70,9 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
     case 'message.status':
       add(messagesKey(event.conversationId));
       return;
+    // The alerts of the platform come in the same answer (stage 6, part 2; administrators only).
     case 'channel.status':
+    case 'system.alerts':
       add(ALERTS_KEY);
       return;
     case 'resync':

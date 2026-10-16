@@ -1,0 +1,60 @@
+/**
+ * The texts of the alerts of the platform (stage 6, part 2): an i18n namespace of its own,
+ * `alertsSystem`, added by the list of the alerts when it first shows (alerts/system-alert-list.tsx),
+ * so these texts come with its file, not with the main one. By the kind of the alert
+ * (SYSTEM_ALERT_KINDS, @amin/contracts): what happened, and what to do.
+ */
+export const alertsSystem = {
+  since: 'Открыта {{date}}',
+  sinceWithCode: 'Открыта {{date}} · код {{code}}',
+  titles: {
+    whatsapp_down: 'WhatsApp не работает',
+    whatsapp_unpaired: 'Номер WhatsApp отвязан',
+    whatsapp_restricted: 'WhatsApp ограничил номер',
+    openai_quota: 'OpenAI: закончились деньги или предел проекта',
+    openai_key: 'OpenAI не принимает ключ',
+    ai_budget: 'AI: дневной предел расхода исчерпан',
+    ai_failing: 'Ходы AI не удаются',
+    supplier_auth: 'Поставщик отказал в доступе',
+    catalog_stale: 'Каталог поставщика устарел',
+    queue_stuck: 'Очередь задач стоит',
+    dead_letter: 'Задачи не выполнились',
+    delivery_failed: 'Сообщения клиентам не уходят',
+    lost_messages: 'Есть потерянные сообщения',
+    disk_low: 'Диск почти заполнен',
+    backup_stale: 'Нет свежей резервной копии',
+    backup_check_stale: 'Восстановление из копии не проверено',
+    public_down: 'Админка не открывается из интернета',
+    probe: 'Проверка тревог',
+  },
+  actions: {
+    whatsapp_down:
+      'Шлюз или сессия WhatsApp не работают дольше 5 минут. Сторож перезапускает сессию сам; если не помогло — раздел «Каналы». Менеджеры отвечают с телефона.',
+    whatsapp_unpaired:
+      'Нужен новый QR-код: «Каналы» → «Подключить», отсканировать телефоном номера.',
+    whatsapp_restricted:
+      'Ответы новым контактам ждут снятия ограничения. Если повторяется — вдвое уменьшите число отправок в минуту в «Настройки» → «WhatsApp».',
+    openai_quota:
+      'AI не отвечает, диалоги ждут менеджеров. Пополните счёт или поднимите предел проекта в OpenAI.',
+    openai_key:
+      'AI не отвечает, диалоги ждут менеджеров. Проверьте ключ OPENAI_API_KEY на сервере: не отозван ли он в OpenAI.',
+    ai_budget:
+      'AI молчит до полуночи по Бишкеку, диалоги ждут менеджеров. Предел — «Настройки» → «AI».',
+    ai_failing: 'Ходы AI подряд заканчиваются сбоем: раздел «Ошибки», вкладка «AI».',
+    supplier_auth:
+      'Поставщик не принимает токен или адрес сервера: раздел «Ошибки», затем напишите поставщику.',
+    catalog_stale:
+      'Ночная синхронизация каталога не проходит двое суток: раздел «Поставщики» и «Ошибки».',
+    queue_stuck: 'Задачи ждут дольше 5 минут: worker остановлен или перегружен. Проверьте сервер.',
+    dead_letter: 'Задачи исчерпали повторы: раздел «Ошибки».',
+    delivery_failed: 'Исходящие не доставлены: раздел «Ошибки» и «Каналы».',
+    lost_messages:
+      'Сообщения клиентов не попали в диалоги: «Каналы» — сколько потеряно; «Обновить» в диалоге.',
+    disk_low: 'Свободно {{value}} %. Освободите место на сервере или увеличьте диск.',
+    backup_stale: 'Ночная копия не сделана или не удалась. Журнал — backups/backup.log на сервере.',
+    backup_check_stale:
+      'Еженедельная проверка восстановления не прошла. Журнал — backups/check.log на сервере.',
+    public_down: 'Сайт админки не отвечает из интернета. Проверьте сервер и Caddy.',
+    probe: 'Проверка пути тревог до владельца (alert-probe): закроется сама.',
+  },
+};

@@ -1,5 +1,6 @@
 import i18next, { type i18n } from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import type { alertsSystem } from './ru-alerts-system.js';
 import type { knowledge } from './ru-knowledge.js';
 import { ru } from './ru.js';
 
@@ -25,6 +26,11 @@ declare module 'i18next' {
      * `translation` is bundled; `knowledge` (the knowledge base, stage 5, part 3) is added by its
      * tab when it first opens (knowledge/knowledge-i18n.ts), so its texts stay out of the main file.
      */
-    resources: { translation: typeof ru; knowledge: typeof knowledge };
+    resources: {
+      translation: typeof ru;
+      knowledge: typeof knowledge;
+      /** The alerts of the platform (stage 6, part 2): added by their list (alerts/system-alert-list.tsx). */
+      alertsSystem: typeof alertsSystem;
+    };
   }
 }

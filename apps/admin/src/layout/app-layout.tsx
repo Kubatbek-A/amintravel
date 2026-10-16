@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { NavLink as RouterNavLink, Outlet } from 'react-router';
 import { AiAlerts } from '../alerts/ai-alerts.js';
 import { ChannelAlerts } from '../alerts/channel-alerts.js';
+import { SystemAlerts } from '../alerts/system-alerts.js';
 import { useCurrentManager, useLogout } from '../auth/session.js';
 import { useUnreadConversations } from '../conversations/use-conversations.js';
 import { useSoundSetting } from '../realtime/sound.js';
@@ -134,6 +135,7 @@ export function AppLayout() {
       </AppShell.Navbar>
       <AppShell.Main>
         <ChannelAlerts />
+        <SystemAlerts />
         <AiAlerts />
         {logout.isError && (
           <Alert color="red" role="alert" mb="md">

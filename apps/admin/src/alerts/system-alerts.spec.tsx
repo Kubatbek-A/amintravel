@@ -1,0 +1,60 @@
+import type { AlertsResponse } from '@amin/contracts';
+import { screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatDateTime } from '../format.js';
+import { type FetchMock, mockFetch } from '../test/fetch-mock.js';
+import { MANAGER, renderApp } from '../test/render-app.js';
+
+/** A manager without the admin role. */
+const STAFF = { ...MANAGER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d11', role: 'manager' } as const;
+const SINCE = '2026-10-17T08:00:00.000Z';
+const SYSTEM: NonNullable<AlertsResponse['system']> = [
+  { kind: 'disk_low', code: null, value: 12, since: SINCE, lastSeen: SINCE },
+  { kind: 'queue_stuck', code: 'ai.reply', value: 3, since: SINCE, lastSeen: SINCE },
+];
+
+function signedIn(manager: typeof MANAGER | typeof STAFF, alerts: AlertsResponse): FetchMock {
+  const api = mockFetch();
+  api.on('GET', '/auth/me', { status: 200, body: manager });
+  api.on('GET', '/alerts', { status: 200, body: alerts });
+  return api;
+}
+
+/** The alerts of the platform above every page (stage 6, part 2): an administrator's. */
+describe('the alerts of the platform', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('tells an administrator what is wrong, what to do, and since when', async () => {
+    signedIn(MANAGER, { alerts: [], heldMessages: 0, system: SYSTEM });
+    renderApp('/');
+
+    expect(await screen.findByText('Диск почти заполнен')).toBeInTheDocument();
+    expect(screen.getByText(/Свободно 12 %/)).toBeInTheDocument();
+    expect(screen.getByText('Очередь задач стоит')).toBeInTheDocument();
+    expect(screen.getByText(`Открыта ${formatDateTime(SINCE)}`)).toBeInTheDocument();
+    expect(screen.getByText(`Открыта ${formatDateTime(SINCE)} · код ai.reply`)).toBeInTheDocument();
+  });
+
+  it('shows a manager none of them, even if they came', async () => {
+    const api = signedIn(STAFF, { alerts: [], heldMessages: 0, system: SYSTEM });
+    renderApp('/');
+
+    await waitFor(() =>
+      expect(api.calls().some((call) => call.route === 'GET /api/alerts')).toBe(true),
+    );
+    expect(await screen.findAllByText(/Анна/)).not.toHaveLength(0);
+    expect(screen.queryByText('Диск почти заполнен')).not.toBeInTheDocument();
+  });
+
+  it('shows nothing while none is open', async () => {
+    const api = signedIn(MANAGER, { alerts: [], heldMessages: 0, system: [] });
+    renderApp('/');
+
+    await waitFor(() =>
+      expect(api.calls().some((call) => call.route === 'GET /api/alerts')).toBe(true),
+    );
+    expect(screen.queryByText('Диск почти заполнен')).not.toBeInTheDocument();
+  });
+});
