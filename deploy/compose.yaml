@@ -130,7 +130,8 @@ services:
   # application image); updated by hand, first on the test number. No published port: web and
   # worker call it at http://waha:3000, and it delivers its webhooks to http://web:3000. The session
   # (the keys of the linked device) is kept in PostgreSQL, in databases of the role `waha` of its
-  # own (deploy.sh creates it), never in the backups of deploy.sh (they copy the database `amin`).
+  # own (deploy.sh creates it): in the nightly backups (backup.sh), not in those deploy.sh makes
+  # before a release (they copy the database `amin`).
   waha:
     image: devlikeapro/waha:gows-2026.9.2@sha256:1ae3c6a994ee97e5039bf41103193d7bf9175f1a31db73ba89bdeed6277901bc
     profiles: [whatsapp]
@@ -212,7 +213,7 @@ services:
 
 volumes:
   db:
-  # The files of messages (media.fetch), until the S3 storage replaces it.
+  # The files of messages (media.fetch); in the nightly backups (backup.sh).
   media:
   caddy-data:
   caddy-config:

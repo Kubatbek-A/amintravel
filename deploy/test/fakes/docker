@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# docker (and restic and PostgreSQL inside it) as the tests of the backup scripts need it. Every
+# call is one line of $FAKE_DIR/docker.calls; every --env-file is copied to $FAKE_DIR/env.<n>; the
+# answers follow the files a test writes into $FAKE_DIR (setting NAME DEFAULT).
+set -u
+f=$FAKE_DIR
+printf '%s\n' "$*" >>"$f/docker.calls"
+setting() { if [ -f "$f/$1" ]; then cat "$f/$1"; else printf '%s' "$2"; fi; }
+env_file=''
+prev=''
+for arg in "$@"; do
+  if [ "$prev" = --env-file ]; then
+    env_file=$arg
+    n=$(find "$f" -maxdepth 1 -name 'env.*' | wc -l | tr -d ' ')
+    cp "$arg" "$f/env.$n"
+  fi
+  prev=$arg
+done
+SNAPSHOT=8f0e1d2c3b4a59687766554433221100ffeeddccbbaa99887766554433221100
+
+case $1 in
+  image) [ -f "$f/image-pulled" ] ;;
+  pull) touch "$f/image-pulled" ;;
+  tag | network | rm) exit 0 ;;
+  inspect) echo sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef ;;
+  volume) [ ! -f "$f/no-media-volume" ] ;;
+  compose | exec)
+    # `compose …` is the running database, `exec` the one of the restore check.
+    where=running
+    if [ "$1" = exec ]; then where=restored; fi
+    case "$*" in
+      *pg_dump*)
+        if [ -f "$f/fail-pg-dump" ]; then
+          echo 'pg_dump: error: connection to server failed' >&2
+          exit 1
+        fi
+        echo 'a dump'
+        ;;
+      *pg_restore*)
+        cat >/dev/null
+        if [ -f "$f/pg-restore-rc" ]; then
+          echo 'pg_restore: error: COPY failed for table "messages": CONTEXT:  COPY messages, line 3, column text: "secret text of a client"' >&2
+          echo 'DETAIL:  Failing row contains (7, secret row of a client).' >&2
+        fi
+        exit "$(setting pg-restore-rc 0)"
+        ;;
+      *pg_isready*) exit 0 ;;
+      *"ps -q db"*) echo cid ;;
+      *"rolname = 'waha' ORDER BY"*) setting waha-databases '' && echo ;;
+      *pg_database_size*) setting database-kb 2048 && echo ;;
+      *"FROM messages"*) setting "$where-rows" '12 3' && echo ;;
+      *information_schema.tables*) setting "$where-schema" '41 36' && echo ;;
+      *) exit 0 ;;
+    esac
+    ;;
+  run)
+    shift
+    restore_to=''
+    db_dir=''
+    entry=''
+    while [ $# -gt 0 ]; do
+      case $1 in
+        -v)
+          case $2 in
+            *:/restore) restore_to=${2%:/restore} ;;
+            *:/data/db:ro) db_dir=${2%:/data/db:ro} ;;
+          esac
+          shift 2
+          ;;
+        --entrypoint)
+          entry=$2
+          shift 2
+          ;;
+        --name | --network | --user | --memory | --memory-swap | --cpu-shares | --env-file | --shm-size | --tmpfs | --security-opt | --cap-drop | -e) shift 2 ;;
+        -*) shift ;;
+        *) break ;;
+      esac
+    done
+    image=$1
+    shift
+    case $image in
+      postgres:* | sha256:*)
+        echo 0123456789ab
+        exit 0
+        ;;
+      restic/*) ;;
+      *)
+        # The application image: node dist/migrate.js.
+        echo '{"level":30,"msg":"migrations applied"}'
+        exit "$(setting migrate-rc 0)"
+        ;;
+    esac
+    if [ "$entry" = sh ]; then
+      case "$*" in
+        *"wc -l"*) setting media-files '       5' && echo && setting media-kb 100 && echo ;;
+        *sha256sum*) setting hashes "$(($# - 3)) 0 0" && echo ;;
+      esac
+      exit 0
+    fi
+    case $1 in
+      cat)
+        if [ -f "$f/config-rc" ]; then exit "$(cat "$f/config-rc")"; fi
+        if [ -f "$f/repository" ]; then exit 0; fi
+        echo 'Fatal: repository does not exist: unable to open config file' >&2
+        exit 10
+        ;;
+      init)
+        touch "$f/repository"
+        echo 'created restic repository 0123456789 at /repo'
+        ;;
+      backup)
+        if [ -f "$f/fail-backup" ]; then
+          # A restic that fails printing what it was given: the log must not show the secrets.
+          echo "Fatal: unable to save snapshot: $(tr '\n' ' ' <"$env_file")" >&2
+          exit "$(cat "$f/fail-backup")"
+        fi
+        cp "$db_dir/counts" "$f/counts.seen"
+        ls "$db_dir" >"$f/staging.seen"
+        printf '{"message_type":"summary","files_new":8,"files_changed":0,"files_unmodified":0,"data_added":123456,"data_added_packed":100000,"total_files_processed":8,"total_bytes_processed":654321,"snapshot_id":"%s"}\n' "$SNAPSHOT"
+        ;;
+      forget) exit "$(setting forget-rc 0)" ;;
+      check)
+        if [ -f "$f/fail-check" ]; then
+          echo 'Fatal: repository contains errors' >&2
+          exit 1
+        fi
+        ;;
+      snapshots)
+        setting snapshots "[{\"time\":\"2026-10-16T21:00:05.123456789Z\",\"tree\":\"aa11\",\"paths\":[\"/data/db\",\"/data/media\"],\"hostname\":\"amin\",\"id\":\"$SNAPSHOT\",\"short_id\":\"8f0e1d2c\"}]"
+        echo
+        ;;
+      ls)
+        printf '{"time":"2026-10-16T21:00:05Z","paths":["/data/media"],"id":"%s","struct_type":"snapshot","message_type":"snapshot"}\n' "$SNAPSHOT"
+        printf '{"name":"10","type":"dir","path":"/data/media/whatsapp/2026/10","struct_type":"node","message_type":"node"}\n'
+        n=1
+        while [ "$n" -le "$(setting snapshot-files 5)" ]; do
+          printf '{"name":"f%s","type":"file","path":"/data/media/whatsapp/2026/10/f%s","size":1,"struct_type":"node","message_type":"node"}\n' "$n" "$n"
+          n=$((n + 1))
+        done
+        printf '{"name":"c1","type":"file","path":"/data/media/whatsapp/avatars/c1","size":1,"struct_type":"node","message_type":"node"}\n'
+        ;;
+      restore)
+        mkdir -p "$restore_to/data/db"
+        if [ ! -f "$f/restore-without-dump" ]; then echo 'a dump' >"$restore_to/data/db/amin.dump"; fi
+        setting counts "$(printf 'messages=12\nattachments=3\nmedia_files=5\nwaha_databases=0')" >"$restore_to/data/db/counts"
+        for name in $(setting waha-databases ''); do echo 'a dump' >"$restore_to/data/db/waha-$name.dump"; done
+        prev=''
+        for arg in "$@"; do
+          if [ "$prev" = --include ]; then
+            case $arg in
+              /data/media/*)
+                mkdir -p "$restore_to$(dirname "$arg")"
+                echo 'a file' >"$restore_to$arg"
+                echo "$arg" >>"$f/restored.files"
+                ;;
+            esac
+          fi
+          prev=$arg
+        done
+        ;;
+    esac
+    ;;
+esac

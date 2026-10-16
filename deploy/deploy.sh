@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Deploys one release on the server:  deploy.sh <application image> [<caddy image>]
 #
-# The workflow uploads the release's compose.yaml, caddy/Caddyfile and deploy.sh into
+# The workflow uploads the release's compose.yaml, caddy/Caddyfile, deploy.sh and the backup
+# scripts (backup-lib.sh, backup.sh, backup-check.sh) into
 # /opt/amin/incoming/ and runs incoming/deploy.sh with both images by digest
 # (name:tag@sha256:…): the exact images it built, whatever the tag in the registry points to now.
 # Such an image is pulled by its digest and tagged name:tag here; from then on the script, .env,
@@ -14,7 +15,9 @@
 #   2. takes the uploaded files in, keeping the current ones (put back however the deploy fails);
 #      checks the Caddyfile;
 #   3. pulls the images it does not have yet (by digest when given one);
-#   4. backs up the database (custom-format pg_dump; the last 7 are kept; refused when the disk
+#   4. waits up to 15 minutes for a nightly backup or restore check that runs (backup.sh and
+#      backup-check.sh share .backup.lock with it: the migrations never wait for their pg_dump);
+#      backs up the database (custom-format pg_dump; the last 7 are kept; refused when the disk
 #      cannot hold two more);
 #   5. runs the migrations with the new image;
 #   6. starts the new web and worker next to the running ones, under the same runtime as the stack
@@ -23,7 +26,8 @@
 #      serving (the candidate's worker took no jobs and wrote no schedules: AMIN_RELEASE_CHECK);
 #   7. switches web and worker to the new image and waits for their health checks; if that fails,
 #      switches back to the previous image and files;
-#   8. records the images (and the Caddyfile's hash) in .env, recreates Caddy when its
+#   8. records the images (and the Caddyfile's hash) in .env, writes the crontab of the nightly
+#      backup and the weekly restore check (backup.sh install-cron), recreates Caddy when its
 #      configuration changed, removes old images (the new and the previous one stay, for a manual
 #      rollback);
 #   9. once WAHA's keys are in .env (WAHA_API_KEY, WAHA_WEBHOOK_HMAC_KEY, WAHA_DB_PASSWORD): the
@@ -57,7 +61,7 @@ NETWORK="${PROJECT}_default"
 CANDIDATE_TIMEOUT=${CANDIDATE_TIMEOUT:-90}
 SWITCH_TIMEOUT=${SWITCH_TIMEOUT:-120}
 BACKUPS_KEPT=7
-RELEASE_FILES=(compose.yaml caddy/Caddyfile deploy.sh)
+RELEASE_FILES=(compose.yaml caddy/Caddyfile deploy.sh backup-lib.sh backup.sh backup-check.sh)
 
 exec 9>.deploy.lock
 flock -n 9 || { echo "deploy: another deploy is running" >&2; exit 75; }
@@ -123,8 +127,13 @@ for file in "${RELEASE_FILES[@]}"; do
 done
 files_saved=1
 restore_files() {
+  # Copy, then rename, as when they were taken in: a backup.sh that waits for .backup.lock reads on
+  # in the file it opened, not in one rewritten under it.
   for file in "${RELEASE_FILES[@]}"; do
-    if [ -f "previous/${file//\//_}" ]; then cp -p "previous/${file//\//_}" "$file"; fi
+    if [ -f "previous/${file//\//_}" ]; then
+      cp -p "previous/${file//\//_}" "$file.new"
+      mv -f "$file.new" "$file"
+    fi
   done
 }
 if [ "$FROM_INCOMING" = 1 ]; then
@@ -141,6 +150,12 @@ refuse() {
   restore_files
   exit 1
 }
+# A nightly backup or restore check and this deploy never run together: the migrations would wait
+# for the backup's pg_dump and give up after 10 s. Held until the deploy ends,
+# and no line of .env is rewritten while a backup appends its password.
+exec 7>.backup.lock
+flock -w 900 7 || refuse "a backup or restore check is still running after 15 minutes"
+
 if [ "$WHATSAPP" = 1 ]; then
   [ -n "${WAHA_API_KEY:-}" ] && [ -n "${WAHA_WEBHOOK_HMAC_KEY:-}" ] && [ -n "${WAHA_DB_PASSWORD:-}" ] ||
     refuse "WAHA_API_KEY, WAHA_WEBHOOK_HMAC_KEY and WAHA_DB_PASSWORD go together in .env"
@@ -310,6 +325,9 @@ set_env CADDY_IMAGE "$CADDY_IMAGE"
 # Recorded too: a `docker compose up` by hand then leaves Caddy as it is.
 set_env CADDY_CONFIG_SHA "$CADDY_CONFIG_SHA"
 accepted=1
+# The nightly backup and the weekly restore check of this release: the crontab of this user, its
+# lines written anew. Without cron the release still serves — without backups.
+bash backup.sh install-cron || log "WARNING: the crontab of the backups was not written: no nightly backups"
 # Recreated only when its image or the Caddyfile changed (CADDY_CONFIG_SHA); the configuration was
 # checked above.
 if ! compose "$NEW_IMAGE" up -d --no-deps --wait caddy; then

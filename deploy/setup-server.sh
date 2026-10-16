@@ -23,7 +23,8 @@ log() { printf '\n== %s\n' "$*"; }
 log "packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -yq docker.io docker-compose-v2 ufw unattended-upgrades openssl curl
+# cron runs the nightly backups (backup.sh).
+apt-get install -yq docker.io docker-compose-v2 ufw unattended-upgrades openssl curl cron
 # live-restore: an update of Docker itself (unattended upgrades) does not stop the containers.
 systemctl enable --now docker
 if [ ! -f /etc/docker/daemon.json ]; then

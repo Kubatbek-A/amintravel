@@ -1,0 +1,6 @@
+#!/bin/sh
+# df -Pk as the tests need it: the free KB are $FAKE_DIR/free-kb (50 GB by default).
+free=50000000
+if [ -f "$FAKE_DIR/free-kb" ]; then free=$(cat "$FAKE_DIR/free-kb"); fi
+echo 'Filesystem 1024-blocks Used Available Capacity Mounted on'
+echo "/dev/sda1 80000000 1000 $free 1% /"

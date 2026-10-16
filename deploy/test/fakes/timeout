@@ -1,0 +1,5 @@
+#!/bin/sh
+# timeout as the tests need it (macOS has none): runs the command.
+while [ $# -gt 0 ]; do case $1 in -k) shift 2 ;; -*) shift ;; *) break ;; esac; done
+shift
+exec "$@"

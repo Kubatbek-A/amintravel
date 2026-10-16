@@ -1,0 +1,13 @@
+#!/bin/sh
+# crontab as the tests need it: the table of the user is $FAKE_DIR/crontab.
+case $1 in
+  -l)
+    if [ ! -f "$FAKE_DIR/crontab" ]; then
+      echo 'no crontab for deploy' >&2
+      exit 1
+    fi
+    cat "$FAKE_DIR/crontab"
+    ;;
+  -) cat >"$FAKE_DIR/crontab" ;;
+  *) exit 2 ;;
+esac
