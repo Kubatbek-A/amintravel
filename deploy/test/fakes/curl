@@ -1,0 +1,5 @@
+#!/bin/sh
+# curl as the tests need it: the arguments go to $FAKE_DIR/curl.calls, the configuration read from
+# the standard input (-K -) to $FAKE_DIR/curl.config.
+printf '%s\n' "$*" >>"$FAKE_DIR/curl.calls"
+cat >>"$FAKE_DIR/curl.config"
