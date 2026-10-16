@@ -58,7 +58,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 36 });
+    expect(result).toEqual({ applied: 37 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -96,6 +96,7 @@ describe('runMigrations', () => {
       'supplier_resorts',
       'supplier_routes',
       'suppliers',
+      'system_alerts',
       'tool_calls',
       'whatsapp_contacts',
       'whatsapp_session',
@@ -134,6 +135,7 @@ describe('runMigrations', () => {
       'lead_events_notify_change',
       'leads_notify_change',
       'messages_notify_change',
+      'system_alerts_notify_change',
     ]);
     const seeded = await query<{ code: string }>(
       url,
@@ -159,7 +161,7 @@ describe('runMigrations', () => {
       { key: 'system.role', version: 1, active: true },
       { key: 'system.sales', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '36' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '37' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -304,7 +306,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '36' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '37' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -335,7 +337,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 36 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '36' }]);
+    expect(results).toEqual([{ applied: 37 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '37' }]);
   });
 });

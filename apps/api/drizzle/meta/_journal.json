@@ -253,6 +253,13 @@
       "when": 1792103481078,
       "tag": "0035_customer_name",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1792188705791,
+      "tag": "0036_system_alerts",
+      "breakpoints": true
     }
   ]
 }

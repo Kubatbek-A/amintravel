@@ -42,9 +42,81 @@ export const AlertSchema = z.object({
 });
 export type Alert = z.infer<typeof AlertSchema>;
 
-/** `GET /api/alerts`: the alerts in force, and how many outgoing messages wait for the channel. */
+/*
+ * The alerts of the platform itself (stage 6, part 2): what the job `system.watch` of the worker
+ * found, once a minute — WhatsApp, OpenAI, the suppliers, the queue, the disk, the backups, the
+ * panel from outside. An administrator's only: the managers see the alerts of the channels above.
+ * A kind, a code and a number — never a number of a customer, a name or a text.
+ */
+
+/**
+ * - `whatsapp_down` — WAHA does not answer or the session does not work for 5 minutes, or the
+ *   watchdog of the channel is silent;
+ * - `whatsapp_unpaired` — the number was unlinked;
+ * - `whatsapp_restricted` — WhatsApp restricts messages to new contacts;
+ * - `openai_quota` — OpenAI refused for the money or the limit of the project;
+ * - `openai_key` — OpenAI refused the key;
+ * - `ai_budget` — the daily limit of the AI is spent;
+ * - `ai_failing` — the passes of the AI's turns fail (3 within 15 minutes);
+ * - `supplier_auth` — a supplier refused our token or address (`auth`) within the hour;
+ * - `catalog_stale` — a supplier's catalog was not synced for 48 hours;
+ * - `queue_stuck` — a job of the messages, the AI or the files has waited for more than 5 minutes;
+ * - `dead_letter` — jobs failed for good within the hour;
+ * - `delivery_failed` — 3 outgoing messages failed within the hour;
+ * - `lost_messages` — messages of the listed chats were lost within the day;
+ * - `disk_low` — the disk of the files is almost full;
+ * - `backup_stale` — no successful backup for 26 hours, or the last one failed, or none is made;
+ * - `backup_check_stale` — no successful restore check for 8 days, or the last one failed;
+ * - `public_down` — the panel does not answer from outside;
+ * - `probe` — the check of the way to the external monitor (`alert-probe`): opened and closed at once.
+ */
+export const SYSTEM_ALERT_KINDS = [
+  'whatsapp_down',
+  'whatsapp_unpaired',
+  'whatsapp_restricted',
+  'openai_quota',
+  'openai_key',
+  'ai_budget',
+  'ai_failing',
+  'supplier_auth',
+  'catalog_stale',
+  'queue_stuck',
+  'dead_letter',
+  'delivery_failed',
+  'lost_messages',
+  'disk_low',
+  'backup_stale',
+  'backup_check_stale',
+  'public_down',
+  'probe',
+] as const;
+export type SystemAlertKind = (typeof SYSTEM_ALERT_KINDS)[number];
+
+/** A code of an alert: a word of the rules (`quota_exceeded`, `ai.reply`, `http_503`). */
+export const SYSTEM_ALERT_CODE_PATTERN = /^[a-z0-9_.:+-]{1,64}$/;
+
+/** One open alert of the platform. Times are ISO 8601. */
+export const SystemAlertSchema = z.object({
+  kind: z.enum(SYSTEM_ALERT_KINDS),
+  /** What exactly: the state of the session, the code of a failure, a queue; null — nothing more. */
+  code: z.string().regex(SYSTEM_ALERT_CODE_PATTERN).nullable(),
+  /** The number of the rule at the last check (jobs, failures, percent of the disk free). */
+  value: z.int().nullable(),
+  /** Since when it is open. */
+  since: z.iso.datetime({ offset: true }),
+  /** When `system.watch` found it last. */
+  lastSeen: z.iso.datetime({ offset: true }),
+});
+export type SystemAlert = z.infer<typeof SystemAlertSchema>;
+
+/**
+ * `GET /api/alerts`: the alerts in force, and how many outgoing messages wait for the channel;
+ * `system` — the open alerts of the platform, for an administrator only (a manager's answer has
+ * no such field).
+ */
 export const AlertsResponseSchema = z.object({
   alerts: z.array(AlertSchema).max(20),
   heldMessages: z.int().min(0),
+  system: z.array(SystemAlertSchema).max(SYSTEM_ALERT_KINDS.length).optional(),
 });
 export type AlertsResponse = z.infer<typeof AlertsResponseSchema>;
