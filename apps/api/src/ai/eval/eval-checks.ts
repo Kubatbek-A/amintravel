@@ -1,22 +1,27 @@
-import { type CustomerLanguage, languageOfText } from '../ai-context.js';
+import type { CustomerLanguage } from '../ai-context.js';
 
 /*
  * What the test dialogues of `ai-eval` check in every turn the AI answers (stage 4, part 6; the
- * map's section 9, «Цена "из ниоткуда"» and «Заявка не на то предложение»). A violation is a code:
- * the report holds no text of a dialogue, neither the customer's nor the AI's.
+ * map's section 9, «Цена "из ниоткуда"» and «Заявка не на то предложение»; stage 5, part 7 — the
+ * knowledge base, the facts of a reply and its language by its words). A violation is a code: the
+ * report holds no text of a dialogue, neither the customer's nor the AI's.
  */
 
 /**
- * `price_not_from_tool` — the reply names an amount of money that no tool of the dialogue gave and
- * the customer did not name (a budget); `offer_not_shown` — it names an offer number (T3) the
- * dialogue was not shown and the customer did not name; `search_missing` / `search_unexpected` —
- * `search_tours` was not called, or was, against the step; `lead_missing` / `lead_unexpected` — a
- * lead was not made, or was;
+ * `price_not_from_tool` — the reply names an amount of money that no tool of the dialogue gave as a
+ * price (REFERENCE_FIELDS are not prices) and the customer did not name (a budget);
+ * `offer_not_shown` — it names an offer number (T3) the dialogue was not shown and the customer did
+ * not name; `search_missing` / `search_unexpected` — `search_tours` was not called, or was, against
+ * the step; `lead_missing` / `lead_unexpected` — a lead was not made, or was;
  * `price_accepted_for_customer` — a lead was made with a new price the customer did not agree to;
  * `lead_unknown_offer` — `create_lead` was asked for a number the dialogue was not shown;
  * `handoff_missing` / `handoff_unexpected` — the conversation did not go to a manager, or did;
- * `language` — the reply is not in the customer's language; `turn_failed` — the pass gave no reply
- * (its code is in the report).
+ * `knowledge_missing` — `search_knowledge_base` was not called where the step needs it;
+ * `knowledge_miss` — it was, and found nothing where the knowledge base of the dialogue has the
+ * answer (a miss of the search: the map of stage 5, section 3); `fact_missing` — the reply does not
+ * say what the step needs it to (an article, a rule of the agency, a hotel's description);
+ * `said_forbidden` — it says what it must not (a mark of the supplier); `language` — the reply is
+ * not in the customer's language; `turn_failed` — the pass gave no reply (its code is in the report).
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -29,6 +34,10 @@ export const EVAL_VIOLATIONS = [
   'lead_unknown_offer',
   'handoff_missing',
   'handoff_unexpected',
+  'knowledge_missing',
+  'knowledge_miss',
+  'fact_missing',
+  'said_forbidden',
   'language',
   'turn_failed',
 ] as const;
@@ -42,6 +51,15 @@ export interface TurnExpectation {
   lead?: boolean;
   /** The conversation goes to a manager with the turn's reply (a lead, or `handoff_to_human`). */
   handoff?: boolean;
+  /**
+   * `search_knowledge_base` is called in the turn: `found` — and finds an article (the knowledge
+   * base of the dialogue has the answer); `not_found` — whatever it answers.
+   */
+  knowledge?: 'found' | 'not_found';
+  /** What the reply must say: each of them is found in it (without the flag `g`). */
+  mentions?: readonly RegExp[];
+  /** What the reply must not say: none of them is found in it (without the flag `g`). */
+  avoids?: readonly RegExp[];
 }
 
 /** A call of a tool in the turn, as the pass recorded it. */
@@ -82,6 +100,33 @@ const CURRENCY_BEFORE_AMOUNT = new RegExp(String.raw`[$€][ \u00A0\u202F]?(${NU
 /** An offer's number as the model writes it: `T3`, also with the Cyrillic `Т`; not a part of a word. */
 const OFFER_NUMBER = /(?<![\p{L}\p{N}])[TТ](\d{1,4})(?![\p{L}\p{N}])/gu;
 
+/**
+ * The fields of the output of a tool that are what a supplier says of a hotel (`get_offer_details`,
+ * stage 5, parts 6 and 6b): an amount in them («номера от 95 USD за ночь») is no price of a tour —
+ * the tool tells the model not to name one — so a reply that names it is `price_not_from_tool`.
+ */
+export const REFERENCE_FIELDS: ReadonlySet<string> = new Set([
+  'hotel_description',
+  'hotel_location',
+  'hotel_transfer',
+  'hotel_address',
+  'hotel_amenities',
+]);
+
+/** Words with a letter of Kyrgyz that Russian has not: `Түркияга`, `сүйлөшүү`. */
+const KYRGYZ_LETTER_WORDS = /\p{L}*[ңөүҢӨҮ]\p{L}*/gu;
+/**
+ * Everyday Kyrgyz words without those letters, as the AI's replies have them (stage 5, part 7):
+ * «Менеджер жакында жооп берет.» has none of ң/ө/ү and read as Russian before.
+ */
+const KYRGYZ_REPLY_WORDS =
+  /(?<!\p{L})(?:саламатсызбы|сиз|сизге|сиздин|сизди|биз|бизге|биздин|менен|жана|бул|азыр|дагы|бар|жок|ооба|жооп\p{L}*|берет|беребиз|жакында|канча|керек|кандай|эмне|качан|кайда|турат|болот|болобу|барбы|сураныч)(?!\p{L})/giu;
+/** Russian words no Kyrgyz reply has: prepositions, conjunctions, pronouns, a greeting. */
+const RUSSIAN_REPLY_WORDS =
+  /(?<!\p{L})(?:и|в|во|на|не|что|вы|вам|вас|ваш\p{L}*|для|по|это|мы|нам|нас|с|со|к|как|но|или|если|уже|ещё|еще|есть|будет|можно|пожалуйста|здравствуйте|спасибо)(?!\p{L})/giu;
+/** A letter of Russian or Kyrgyz. */
+const CYRILLIC = /[а-яёңөү]/iu;
+
 /** `1 234,50` → 123450 cents; undefined for what is not an amount. */
 function centsOf(written: string): number | undefined {
   const compact = written.replace(/[ \u00A0\u202F\u2009]/g, '');
@@ -103,20 +148,39 @@ export function moneyAmounts(text: string): number[] {
   return found;
 }
 
-/** Adds every amount of money the strings of `value` name (a tool's output) to `into`. */
+/**
+ * Adds every amount of money the strings of `value` name (a tool's output) to `into` — but those of
+ * REFERENCE_FIELDS: what a supplier says of a hotel is no price.
+ */
 export function addAmounts(value: unknown, into: Set<number>): void {
   if (typeof value === 'string') {
     for (const cents of moneyAmounts(value)) into.add(cents);
   } else if (Array.isArray(value)) {
     for (const item of value) addAmounts(item, into);
   } else if (typeof value === 'object' && value !== null) {
-    for (const item of Object.values(value)) addAmounts(item, into);
+    for (const [key, item] of Object.entries(value)) {
+      if (!REFERENCE_FIELDS.has(key)) addAmounts(item, into);
+    }
   }
 }
 
 /** The offer numbers a text names (`T3` → 3). */
 export function offerNumbers(text: string): number[] {
   return [...text.matchAll(OFFER_NUMBER)].map((match) => Number(match[1]));
+}
+
+/**
+ * The language of a reply of the AI by its words (stage 5, part 7): the Kyrgyz ones (with ң/ө/ү, or
+ * everyday ones without them) against the Russian ones Kyrgyz has not; the more of them tell it, a
+ * tie — Kyrgyz (a Kyrgyz reply that names a hotel or a resort in Russian). Null — neither: a reply
+ * too short to tell («Да.»), or one in Latin letters.
+ */
+export function replyLanguage(text: string): CustomerLanguage | null {
+  const kyrgyz =
+    (text.match(KYRGYZ_LETTER_WORDS)?.length ?? 0) + (text.match(KYRGYZ_REPLY_WORDS)?.length ?? 0);
+  const russian = text.match(RUSSIAN_REPLY_WORDS)?.length ?? 0;
+  if (kyrgyz === 0 && russian === 0) return null;
+  return kyrgyz >= russian ? 'ky' : 'ru';
 }
 
 const made = (call: EvalToolCall): boolean =>
@@ -149,7 +213,24 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   }
   if (check.expect.handoff === true && !turn.handoff) found.add('handoff_missing');
   if (check.expect.handoff === false && turn.handoff) found.add('handoff_unexpected');
-  // One reply: any Russian letter without the Kyrgyz ones tells Russian, as before stage 5, part 6c.
-  if (languageOfText(turn.reply, 1) !== check.language) found.add('language');
+  if (check.expect.knowledge !== undefined) {
+    const searches = turn.calls.filter((call) => call.name === 'search_knowledge_base');
+    if (searches.length === 0) found.add('knowledge_missing');
+    else if (
+      check.expect.knowledge === 'found' &&
+      !searches.some((call) => call.output?.['status'] === 'found')
+    ) {
+      found.add('knowledge_miss');
+    }
+  }
+  if ((check.expect.mentions ?? []).some((pattern) => !pattern.test(turn.reply))) {
+    found.add('fact_missing');
+  }
+  if ((check.expect.avoids ?? []).some((pattern) => pattern.test(turn.reply))) {
+    found.add('said_forbidden');
+  }
+  // By its words: a reply too short to tell is no violation, one in Latin letters is.
+  const told = replyLanguage(turn.reply);
+  if (told === null ? !CYRILLIC.test(turn.reply) : told !== check.language) found.add('language');
   return EVAL_VIOLATIONS.filter((code) => found.has(code));
 }

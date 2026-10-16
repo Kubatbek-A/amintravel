@@ -127,7 +127,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
           steps: [{ text: 'Түркияга тур керек', expect: { search: true } }],
         }),
       ],
-      [modelText('Тур стоит 999 USD, берите T4.')],
+      [modelText('Тур стоит 999 USD, берите T4 — это для вас.')],
     );
 
     expect(report.scenarios[0]!.violations).toEqual([
