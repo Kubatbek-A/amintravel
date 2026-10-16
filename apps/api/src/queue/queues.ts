@@ -50,6 +50,13 @@ export interface QueueDefinition<TData extends object = object> {
    * unset. Only for jobs that mostly wait on the network (the AI's turns, stage 4, part 4).
    */
   concurrency?: number;
+  /**
+   * How many jobs one fetch takes (pg-boss `batchSize`); one when unset (stage 5, part 6c). The
+   * jobs of a batch run one after another in the order they were sent, a failed one is retried
+   * alone, and while batches come full the next is fetched at once (JobRunner). Only for a queue
+   * of many short jobs that run one at a time (`concurrency` unset).
+   */
+  batchSize?: number;
   /** Phantom marker for `TData`; always undefined. */
   readonly data?: TData;
 }
@@ -160,13 +167,24 @@ export interface MediaDescribeJob {
 }
 
 /**
+ * The events one fetch of `webhook.process` takes (stage 5, part 6c): a restart of the session of
+ * WhatsApp brings hundreds of receipts at once (351 on 2026-10-15), and one event every 2 s held
+ * the messages behind them for 12 minutes. An event takes 3–12 ms: a batch is far within the minute
+ * pg-boss gives it (the longest `expireInSeconds` of its jobs).
+ */
+export const WEBHOOK_PROCESS_BATCH = 25;
+
+/**
  * An event is read once the web role stored it, a minute at most per attempt (no call outside the
  * database). Three retries, 5–10, 10–20 and 20–40 s apart (the defaults): an event whose message
  * is in a transaction of another event waits it out; one that keeps failing goes to «Ошибки».
+ * WEBHOOK_PROCESS_BATCH at a time, one after another in the order they came (one worker, one
+ * batch at a time): two events of a chat never overtake each other; a failed one is retried alone.
  */
-export const webhookProcessQueue = defineQueue<WebhookProcessJob>(WEBHOOK_PROCESS_QUEUE, {
-  expireInSeconds: 60,
-});
+export const webhookProcessQueue: QueueDefinition<WebhookProcessJob> = {
+  ...defineQueue<WebhookProcessJob>(WEBHOOK_PROCESS_QUEUE, { expireInSeconds: 60 }),
+  batchSize: WEBHOOK_PROCESS_BATCH,
+};
 
 /**
  * Up to five retries (spec, section 8), 10–20 s to 160–320 s apart, then the message is `failed`

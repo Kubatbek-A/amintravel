@@ -212,6 +212,34 @@ export class WhatsAppNotConnectedYetError extends Error {
   }
 }
 
+/**
+ * How long after it was written a message may reach the webhook and still be live (stage 5, part
+ * 6c). WhatsApp brings a live message within seconds; the history it brings to a new link is hours
+ * or days old. Ten minutes leave room for a session that was down a while.
+ */
+export const LIVE_MESSAGE_LAG_MS = 10 * 60_000;
+
+/**
+ * Whether a message written at `occurredAt` is history the account had before the number was linked
+ * at `connectedAt` (spec, section 8: never added). WAHA dates a message in whole seconds: they are
+ * compared in seconds, so a message of the very second of the link is no history. Nor is a message
+ * that reached the webhook (`receivedAt`) before the link, within LIVE_MESSAGE_LAG_MS of being
+ * written: a live message of the earlier link that the queue read only after the number was linked
+ * again (2026-10-15: written at 19:35:13, stored a second later, read at 19:45:48 — after the link
+ * of 19:40:31 — and lost). The moment of the link may be recorded minutes late (whatsapp.contacts,
+ * when the queue is behind): history brought meanwhile came long after it was written, and stays
+ * history.
+ */
+export function isHistory(occurredAt: Date, connectedAt: Date, receivedAt: Date): boolean {
+  if (Math.floor(occurredAt.getTime() / 1000) >= Math.floor(connectedAt.getTime() / 1000)) {
+    return false;
+  }
+  const live =
+    receivedAt.getTime() < connectedAt.getTime() &&
+    receivedAt.getTime() - occurredAt.getTime() <= LIVE_MESSAGE_LAG_MS;
+  return !live;
+}
+
 /** The customer behind a chat: the listed number and the LID WAHA gave for it, if any. */
 interface Customer {
   number: string;
@@ -232,7 +260,9 @@ interface Customer {
  *
  * - `message.any`: a message of the customer, or ours (`fromMe`) — from the phone, or the echo of
  *   one the platform sent, which the conversations layer finds stored. A message older than the
- *   first connection of the number is never added (spec, section 8: history is not imported).
+ *   connection of the number is never added (spec, section 8: history is not imported), unless it
+ *   came while an earlier link of the number worked (isHistory). A message not added is `dropped`,
+ *   with why.
  *   The head of an album is no message (isAlbumHead); a message without text or file is `other`;
  *   one from the phone starts with the status its `ack` gives (receiptOf).
  * - `message.ack`: the status of our own message (the customer's receipts of theirs are not kept).
@@ -323,7 +353,7 @@ export class WahaEventReader {
 
   async #message(event: StoredChannelEvent, message: WahaMessage): Promise<ChannelUpdate[]> {
     const customer = await this.#customerOf(event, message);
-    if (customer === undefined) return [];
+    if (customer === undefined) return [{ kind: 'dropped', reason: 'unknown-chat' }];
     // The form of the id is checked first: a message WhatsApp could not have sent is refused at
     // once, whether or not the moment of the connection is known yet.
     const { externalId } = this.#ref(event, message.id);
@@ -336,10 +366,8 @@ export class WahaEventReader {
     // the moment is known, nothing is added either: the job is retried (the session's WORKING, or
     // whatsapp.contacts, records the moment within minutes).
     if (connectedAt === undefined) throw new WhatsAppNotConnectedYetError();
-    // WAHA dates a message in whole seconds: compare in seconds, so a message of the very second
-    // of the connection is kept.
-    if (Math.floor(occurredAt.getTime() / 1000) < Math.floor(connectedAt.getTime() / 1000)) {
-      return [];
+    if (isHistory(occurredAt, connectedAt, event.receivedAt ?? new Date())) {
+      return [{ kind: 'dropped', reason: 'before-connection' }];
     }
     const attachments: InboundAttachment[] = message.hasMedia
       ? [

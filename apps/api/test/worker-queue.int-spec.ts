@@ -7,7 +7,7 @@ import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { loadConfig } from '../src/config/config.js';
 import { QUEUE, QueueService } from '../src/queue/queue.module.js';
-import { DEAD_LETTER_QUEUE, defineQueue } from '../src/queue/queues.js';
+import { DEAD_LETTER_QUEUE, defineQueue, type QueueDefinition } from '../src/queue/queues.js';
 import { TerminalJobError } from '../src/queue/terminal-job-error.js';
 import { createWorkerApp } from '../src/worker/create-worker-app.js';
 import { type JobHandler, jobHandler } from '../src/worker/job-runner.js';
@@ -22,11 +22,18 @@ const flaky = defineQueue<{ attempt: string }>('test.flaky', { retryLimit: 1, re
 const slow = defineQueue<{ ms: number }>('test.slow', { retryLimit: 0 });
 const lasting = defineQueue<{ attempt: string }>('test.lasting', { retryLimit: 3, retryDelay: 0 });
 const counting = defineQueue<{ n: number }>('test.counting', { retryLimit: 0 });
+/** Taken five at a time (stage 5, part 6c); a job that fails is retried at once. */
+const batched: QueueDefinition<{ n: number }> = {
+  ...defineQueue<{ n: number }>('test.batched', { retryLimit: 1, retryDelay: 0 }),
+  batchSize: 5,
+};
 
 describe('worker role with the queue', () => {
   const capture = createLogCapture();
   const seen: string[] = [];
   let slowFinished = false;
+  /** Each run of a batched job: its number and its attempt (0 — the first). */
+  const batchedRuns: { n: number; retry: number }[] = [];
   let app: INestApplicationContext;
   let boss: PgBoss;
   let queue: QueueService;
@@ -43,6 +50,12 @@ describe('worker role with the queue', () => {
       Promise.reject(new TerminalJobError(new Error('the token was refused'))),
     ),
     jobHandler(counting, (job) => Promise.resolve({ counted: job.data.n })),
+    jobHandler(batched, (job) => {
+      batchedRuns.push({ n: job.data.n, retry: job.retryCount });
+      return job.data.n === 3 && job.retryCount === 0
+        ? Promise.reject(new Error('the fourth fails once'))
+        : Promise.resolve();
+    }),
     jobHandler(slow, async (job) => {
       await sleep(job.data.ms);
       slowFinished = true;
@@ -67,7 +80,7 @@ describe('worker role with the queue', () => {
     });
     boss = app.get<PgBoss>(QUEUE);
     queue = app.get(QueueService);
-    for (const definition of [echo, flaky, slow, lasting, counting]) {
+    for (const definition of [echo, flaky, slow, lasting, counting, batched]) {
       await boss.createQueue(definition.name, definition.options);
     }
   });
@@ -106,6 +119,7 @@ describe('worker role with the queue', () => {
         slow.name,
         lasting.name,
         counting.name,
+        batched.name,
       ].sort(),
     );
   });
@@ -197,6 +211,28 @@ describe('worker role with the queue', () => {
     expect(failures).toHaveLength(1);
     expect(failures[0]).toMatchObject({ level: 50, terminal: true, attempt: 1, attempts: 4 });
     expect(failures[0]!['err']).toMatchObject({ message: 'the token was refused' });
+  });
+
+  it('takes a batched queue in batches, in the order sent; a failing job is retried alone', async () => {
+    const ids: string[] = [];
+    for (let n = 0; n < 12; n += 1) ids.push((await queue.enqueue(batched, { n }))!);
+
+    await vi.waitFor(
+      async () => {
+        const jobs = await boss.findJobs(batched.name);
+        expect(jobs.filter((job) => job.state === 'completed')).toHaveLength(12);
+      },
+      { timeout: 10_000, interval: 200 },
+    );
+
+    // Each job ran once in the order sent; the one that failed, once more.
+    const first = batchedRuns.filter((run) => run.retry === 0).map((run) => run.n);
+    expect(first).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(batchedRuns.filter((run) => run.retry > 0)).toEqual([{ n: 3, retry: 1 }]);
+    const ours = (entry: Record<string, unknown>) => ids.includes(entry['jobId'] as string);
+    const failures = entries('job failed').filter(ours);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({ level: 40, jobId: ids[3], attempt: 1, attempts: 2 });
   });
 
   it('writes the heartbeat file on every beat', async () => {

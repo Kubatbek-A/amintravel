@@ -1,15 +1,18 @@
 import { eq, inArray } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
+import { GONE_PREFIX } from '../src/channels/media-fetcher.js';
 import { loadConfig } from '../src/config/config.js';
 import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
 import {
+  DELETED_FILE_ERROR,
   MESSAGE_ERROR_MAX_LENGTH,
   MessageChanges,
   type MessageRef,
 } from '../src/conversations/message-changes.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import {
+  attachments,
   conversations,
   customerIdentities,
   customers,
@@ -174,6 +177,34 @@ describe('the changes of a stored message', () => {
 
     it('says when the message is not stored', async () => {
       expect(await changes.recordRevoke(unknown, new Date())).toBe('missing');
+    });
+
+    it('marks its files not stored yet as gone, and keeps a stored one', async () => {
+      const ref = await seed({ type: 'image', text: null });
+      const { id } = await messageOf(ref);
+      await db.insert(attachments).values([
+        { messageId: id, position: 0, status: 'pending' },
+        { messageId: id, position: 1, status: 'failed', error: 'the file could not be fetched' },
+        { messageId: id, position: 2, status: 'stored', storageKey: 'whatsapp/2026/10/kept' },
+      ]);
+
+      expect(await changes.recordRevoke(ref, new Date('2026-10-09T08:05:00Z'))).toBe('revoked');
+
+      const files = await db
+        .select({
+          position: attachments.position,
+          status: attachments.status,
+          error: attachments.error,
+        })
+        .from(attachments)
+        .where(eq(attachments.messageId, id))
+        .orderBy(attachments.position);
+      expect(files).toEqual([
+        { position: 0, status: 'failed', error: DELETED_FILE_ERROR },
+        { position: 1, status: 'failed', error: DELETED_FILE_ERROR },
+        { position: 2, status: 'stored', error: null },
+      ]);
+      expect(DELETED_FILE_ERROR.startsWith(GONE_PREFIX)).toBe(true);
     });
   });
 

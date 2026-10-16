@@ -12,7 +12,20 @@ export interface StoredChannelEvent {
   event: string;
   /** The event as it was stored. */
   payload: Record<string, unknown>;
+  /**
+   * When the webhook stored it (`channel_events.received_at`); unset — now. A message written before
+   * the number was linked again is still the customer's when it came while the earlier link worked
+   * (WahaEventReader, stage 5, part 6c).
+   */
+  receivedAt?: Date;
 }
+
+/**
+ * Why a message of the channel is not added (stage 5, part 6c: each is a line of the log, with our
+ * id of the event and nothing of the message): `before-connection` — history the account had before
+ * the number was linked (spec, section 8); `unknown-chat` — a chat that is no listed customer's.
+ */
+export type DropReason = 'before-connection' | 'unknown-chat';
 
 /**
  * What an event means for the conversations, in the words of the conversations layer: a message
@@ -20,7 +33,8 @@ export interface StoredChannelEvent {
  * outgoing message, the customer's reaction to a message (an emoji; null — taken back). Every id of
  * a message is in its canonical form (`messages.external_id`). `connected`: the channel's session
  * works (again) — the gateway's own business (ChannelGateway.connected); `unpaired`: the session
- * waits to be paired again — the number was unlinked, from the phone too (ChannelGateway.unpaired).
+ * waits to be paired again — the number was unlinked, from the phone too (ChannelGateway.unpaired);
+ * `dropped`: a message that is not added, and why.
  */
 export type ChannelUpdate =
   | { kind: 'inbound'; message: InboundMessage }
@@ -30,7 +44,8 @@ export type ChannelUpdate =
   | { kind: 'status'; ref: MessageRef; status: DeliveryStatus; error?: string }
   | { kind: 'reaction'; ref: MessageRef; emoji: string | null; reactedAt: Date }
   | { kind: 'connected'; at: Date }
-  | { kind: 'unpaired'; at: Date };
+  | { kind: 'unpaired'; at: Date }
+  | { kind: 'dropped'; reason: DropReason };
 
 /** An outgoing message as its gateway sends it. */
 export interface OutgoingMessage {
@@ -123,9 +138,16 @@ export class ChannelSendError extends Error {
  */
 export class ChannelCallError extends Error {
   override readonly name = 'ChannelCallError';
+  /**
+   * The HTTP status the channel answered with, when it did (WahaCallError): for the log of a step
+   * that failed (stage 5, part 6c); never in the message.
+   */
+  readonly status: number | undefined;
 
   constructor(operation: string, error: unknown) {
     super(`could not ${operation}: ${describeError(error)}`);
+    const status = (error as { status?: unknown } | null | undefined)?.status;
+    this.status = typeof status === 'number' ? status : undefined;
   }
 }
 

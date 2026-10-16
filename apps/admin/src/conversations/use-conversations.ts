@@ -8,9 +8,11 @@ import {
   getConversation,
   getRefresh,
   getShownOffers,
+  getUnreadConversations,
   listConversations,
   listMessages,
   sendReply,
+  setCustomerName,
   startRefresh,
 } from '../api/conversations.js';
 
@@ -22,6 +24,12 @@ export const CONVERSATIONS_KEY = ['conversations'] as const;
 export const conversationListsKey = () => [...CONVERSATIONS_KEY, 'list'] as const;
 export const conversationKey = (id: string) => [...CONVERSATIONS_KEY, 'one', id] as const;
 export const messagesKey = (id: string) => [...CONVERSATIONS_KEY, 'messages', id] as const;
+/**
+ * The count of the unread conversations (the badge of the menu, stage 5, part 6c): under the lists,
+ * so whatever reads them again — a change of a conversation (realtime/), an action, a refresh, a
+ * gap in the updates — reads it too. Nothing asks for it on a timer.
+ */
+export const unreadKey = () => [...conversationListsKey(), 'unread'] as const;
 /** How a refresh went: not under CONVERSATIONS_KEY, so the end of one does not ask it again. */
 export const refreshKey = (refreshId: string) => ['conversation-refresh', refreshId] as const;
 
@@ -64,6 +72,35 @@ export function useShownOffers(id: string) {
     queryKey: [...CONVERSATIONS_KEY, 'offers', id],
     queryFn: ({ signal }) => getShownOffers(id, signal),
     staleTime: 0,
+  });
+}
+
+/**
+ * How many conversations have unread messages; 0 until known, after a failure, and while `enabled`
+ * is false (no manager who may use the panel: nothing is asked).
+ */
+export function useUnreadConversations(enabled: boolean): number {
+  const unread = useQuery({
+    queryKey: unreadKey(),
+    queryFn: ({ signal }) => getUnreadConversations(signal),
+    enabled,
+  });
+  return enabled ? (unread.data?.conversations ?? 0) : 0;
+}
+
+/**
+ * The name a manager gives the customer of the conversation (stage 5, part 6c); empty — none. The
+ * conversation and the lists load again with it.
+ */
+export function useCustomerName(conversationId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ customerId, name }: { customerId: string; name: string }) =>
+      setCustomerName(customerId, name),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: conversationKey(conversationId) });
+      void client.invalidateQueries({ queryKey: conversationListsKey() });
+    },
   });
 }
 

@@ -21,6 +21,7 @@ import { errorMessage } from '../api/error-message.js';
 import { useCurrentManager } from '../auth/session.js';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { conversationsErrorMessage } from '../conversations/conversations-error.js';
+import { CustomerNameEditor } from '../conversations/customer-name.js';
 import { MessageItem } from '../conversations/message-item.js';
 import { MessageList } from '../conversations/message-list.js';
 import { RefreshButton } from '../conversations/refresh-button.js';
@@ -176,6 +177,7 @@ export function ConversationPage() {
                 </Text>
               )}
               <ConversationBadges conversation={current} />
+              <CustomerNameEditor conversationId={current.id} customer={current.customer} />
             </Stack>
           </Group>
           <Group gap="xs" align="flex-start">

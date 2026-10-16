@@ -53,7 +53,9 @@ const CHANGES: readonly ChannelUpdate['kind'][] = ['edit', 'revoke', 'status', '
  * older than `whatsapp.maxReplyAgeMinutes` when it is stored is `late`: the AI does not answer it
  * (ConversationsStore marks the conversation for a manager). An event of a form the gateway does
  * not read goes to «Ошибки» at once, named by our id. The log names our id of the event, the kind
- * of update and its outcome — nothing of the content.
+ * of update and its outcome — nothing of the content. A message the gateway does not add
+ * (`dropped`) is such a line too, with why (stage 5, part 6c: a message lost after the number was
+ * linked again had been dropped without a word).
  *
  * `replay` reads an event that was processed already once more, the same way (stage 3, part 4c:
  * «Обновить» of the «Диалоги» section) — for an event whose message is not stored (a fault of the
@@ -118,6 +120,7 @@ export class ChannelEventProcessor {
         id: event.id,
         event: event.event,
         payload: event.payload,
+        receivedAt: event.receivedAt,
       });
     } catch (error) {
       if (error instanceof ChannelEventShapeError) throw new TerminalJobError(error);
@@ -186,6 +189,9 @@ export class ChannelEventProcessor {
       case 'unpaired':
         await gateway.unpaired?.(update.at);
         return 'noted';
+      case 'dropped':
+        // Nothing is written: the line of the log says why.
+        return update.reason;
     }
   }
 

@@ -27,6 +27,7 @@ export const conversation = (
     id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f11',
     name: 'Айгуль',
     phone: '996555123456',
+    manualName: null,
     contactName: null,
     whatsappName: null,
     avatarUrl: null,

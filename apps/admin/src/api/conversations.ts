@@ -4,6 +4,8 @@ import {
   ConversationSummarySchema,
   type ConversationsResponse,
   ConversationsResponseSchema,
+  type CustomerNameResponse,
+  CustomerNameResponseSchema,
   type EditResponse,
   EditResponseSchema,
   type MessagesResponse,
@@ -16,6 +18,8 @@ import {
   ReplyResponseSchema,
   type ShownOffersResponse,
   ShownOffersResponseSchema,
+  type UnreadConversations,
+  UnreadConversationsSchema,
 } from '@amin/contracts';
 import { apiRequest } from './client.js';
 
@@ -114,6 +118,20 @@ export function getShownOffers(id: string, signal?: AbortSignal): Promise<ShownO
   return apiRequest(`/conversations/${encodeURIComponent(id)}/offers`, {
     schema: ShownOffersResponseSchema,
     signal,
+  });
+}
+
+/** How many conversations have unread messages: the badge of «Диалоги» (stage 5, part 6c). */
+export function getUnreadConversations(signal?: AbortSignal): Promise<UnreadConversations> {
+  return apiRequest('/conversations/unread', { schema: UnreadConversationsSchema, signal });
+}
+
+/** The name a manager gives the customer; empty — none, the automatic one is shown again. */
+export function setCustomerName(customerId: string, name: string): Promise<CustomerNameResponse> {
+  return apiRequest(`/customers/${encodeURIComponent(customerId)}/name`, {
+    method: 'PUT',
+    body: { name },
+    schema: CustomerNameResponseSchema,
   });
 }
 

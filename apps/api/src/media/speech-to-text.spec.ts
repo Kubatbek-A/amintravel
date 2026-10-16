@@ -8,6 +8,7 @@ import {
   STT_LANGUAGES,
   STT_MAX_BYTES,
   STT_OGG_UPLOAD,
+  STT_PROMPT,
   STT_UNREAD_MAX_BYTES,
   type SpeechRequest,
   speechUpload,
@@ -75,6 +76,17 @@ describe('a voice message made ready for the recognition of speech', () => {
     expect(STT_OGG_UPLOAD).toBe('ogg');
     expect(STT_LANGUAGES).toEqual([]);
     expect(readOggOpus(VOICE)?.seconds).toBe(4);
+  });
+
+  it('hints at Russian or Kyrgyz speech written in Cyrillic, naming no language (stage 5, part 6c)', () => {
+    expect(STT_PROMPT).toContain('на русском или кыргызском языке');
+    expect(STT_PROMPT).toContain('кириллицей');
+    expect(STT_PROMPT).toContain('без перевода');
+    expect(STT_PROMPT).toMatch(/[ңөү]/);
+    // Words, not a question of a customer: the model may give its hint back for a silent note.
+    expect(STT_PROMPT).not.toContain('?');
+    expect(STT_PROMPT).not.toMatch(/[a-z]/i);
+    expect(STT_LANGUAGES).toEqual([]);
   });
 });
 

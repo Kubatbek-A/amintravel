@@ -92,6 +92,10 @@ export const ConversationSummarySchema = z.object({
     id: z.uuid(),
     /** As the customer gave it, or as the channel showed it; null until known. */
     name: z.string().nullable(),
+    /**
+     * The name a manager gave the customer (stage 5, part 6c): shown before every other; null — none.
+     */
+    manualName: z.string().nullable(),
     /** Digits of the international number (`formatPhoneNumber` shows them); null until known. */
     phone: z.string().nullable(),
     /** The name the owner's phone has for the contact (its address book); null until known. */
@@ -246,6 +250,34 @@ export type EditRequest = z.infer<typeof EditRequestSchema>;
 /** Response of the edit: WhatsApp took it, and the message shows it. */
 export const EditResponseSchema = z.object({ messageId: z.uuid() });
 export type EditResponse = z.infer<typeof EditResponseSchema>;
+
+/** Response of `GET /api/conversations/unread`: the badge of «Диалоги» in the menu (stage 5, part 6c). */
+export const UnreadConversationsSchema = z.object({
+  /** The conversations with messages of the customer no manager read yet. */
+  conversations: z.int().min(0),
+});
+export type UnreadConversations = z.infer<typeof UnreadConversationsSchema>;
+
+/** The longest name a manager gives a customer. */
+export const CUSTOMER_NAME_MAX = 100;
+
+/**
+ * Body of `PUT /api/customers/:id/name` (stage 5, part 6c: WhatsApp gives no names of the phone's
+ * address book): the name a manager gives the customer, one line, trimmed; an empty one takes it
+ * away, and the automatic name is shown again.
+ */
+export const CustomerNameRequestSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .max(CUSTOMER_NAME_MAX)
+    .regex(/^\P{Cc}*$/u),
+});
+export type CustomerNameRequest = z.infer<typeof CustomerNameRequestSchema>;
+
+/** Response of the name: as it is kept now; null — none. */
+export const CustomerNameResponseSchema = z.object({ manualName: z.string().nullable() });
+export type CustomerNameResponse = z.infer<typeof CustomerNameResponseSchema>;
 
 /** The codes of the section's refusals, for the panel's messages. */
 export const ConversationsErrorCode = {

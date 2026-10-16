@@ -46,6 +46,8 @@ export const ru = {
   layout: {
     home: 'Главная',
     conversations: 'Диалоги',
+    // The badge of «Диалоги» (stage 5, part 6c): how many conversations are unread.
+    unread: 'Непрочитанных диалогов: {{count}}',
     leads: 'Заявки',
     ai: 'AI',
     search: 'Поиск туров',
@@ -905,6 +907,15 @@ export const ru = {
     customer: {
       avatar: 'Фото профиля',
       whatsappName: 'Имя в WhatsApp: {{name}}',
+      // The name a manager gives the customer (stage 5, part 6c).
+      name: {
+        edit: 'Изменить имя',
+        label: 'Имя клиента',
+        hint: 'Его видят только менеджеры. Пустое — имя, которое показывалось до этого.',
+        save: 'Сохранить',
+        clear: 'Убрать имя',
+        cancel: 'Отмена',
+      },
     },
     preview: {
       deleted: 'Сообщение удалено клиентом',

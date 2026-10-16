@@ -21,6 +21,7 @@ import {
   messageSendQueue,
   QUEUE_DEFAULTS,
   queueByName,
+  WEBHOOK_PROCESS_BATCH,
   WEBHOOK_PROCESS_QUEUE,
   webhookProcessQueue,
   WHATSAPP_CONTACTS_CRON,
@@ -93,6 +94,14 @@ describe('queue registry', () => {
 
   it('reads a channel event within a minute, retrying with the defaults', () => {
     expect(webhookProcessQueue.options).toEqual({ ...QUEUE_DEFAULTS, expireInSeconds: 60 });
+  });
+
+  it('reads the channel events 25 at a time, and takes every other queue one job at a time', () => {
+    expect(webhookProcessQueue.batchSize).toBe(WEBHOOK_PROCESS_BATCH);
+    expect(WEBHOOK_PROCESS_BATCH).toBe(25);
+    expect(
+      APP_QUEUES.filter((queue) => queue.batchSize !== undefined).map((queue) => queue.name),
+    ).toEqual([WEBHOOK_PROCESS_QUEUE]);
   });
 
   it('sends a message with up to five retries, the longest about five minutes apart', () => {

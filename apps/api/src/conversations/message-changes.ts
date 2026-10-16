@@ -1,9 +1,10 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import {
+  attachments,
   type Channel,
   conversations,
   customerIdentities,
@@ -45,6 +46,13 @@ const PROGRESS_SQL = sql.raw(`ARRAY[${PROGRESS.map((status) => `'${status}'`).jo
 
 /** The longest reason of a failure kept with a message: a sentence, not a dump. */
 export const MESSAGE_ERROR_MAX_LENGTH = 300;
+
+/**
+ * What a file of a message the customer deleted is marked with, unless it was stored (stage 5, part
+ * 6c): it begins with `gone:` (GONE_PREFIX of MediaFetcher), so the refresh of the conversations
+ * never asks the channel for it again.
+ */
+export const DELETED_FILE_ERROR = 'gone: the message was deleted';
 
 /**
  * What happens to a stored message after it is stored, as the channel reports it (spec, section 8):
@@ -130,23 +138,40 @@ export class MessageChanges {
       : { outcome: 'edited' };
   }
 
-  /** The customer deleted the message at `revokedAt`: it is marked, its text stays. */
+  /**
+   * The customer deleted the message at `revokedAt`: it is marked, its text stays. Its files not
+   * stored yet are marked gone in the same transaction (DELETED_FILE_ERROR): WhatsApp gives them no
+   * more (stage 5, part 6c: «Обновить» asked for the photo of a deleted message at every press).
+   */
   async recordRevoke(ref: MessageRef, revokedAt: Date): Promise<RevokeOutcome> {
     return withoutCustomerData('record a deletion', async () => {
       const admitted = await this.#admitted(this.db, ref);
       if (admitted !== 'admitted') return admitted;
-      const updated = await this.db
-        .update(messages)
-        .set({ deletedAt: revokedAt })
-        .where(
-          and(
-            eq(messages.channel, ref.channel),
-            eq(messages.externalId, ref.externalId),
-            sql`${messages.deletedAt} is null`,
-          ),
-        )
-        .returning({ id: messages.id });
-      if (updated.length > 0) return 'revoked';
+      const revoked = await withTransaction(this.pool, async (tx) => {
+        const [updated] = await tx
+          .update(messages)
+          .set({ deletedAt: revokedAt })
+          .where(
+            and(
+              eq(messages.channel, ref.channel),
+              eq(messages.externalId, ref.externalId),
+              sql`${messages.deletedAt} is null`,
+            ),
+          )
+          .returning({ id: messages.id });
+        if (updated === undefined) return false;
+        await tx
+          .update(attachments)
+          .set({ status: 'failed', error: DELETED_FILE_ERROR })
+          .where(
+            and(
+              eq(attachments.messageId, updated.id),
+              inArray(attachments.status, ['pending', 'failed']),
+            ),
+          );
+        return true;
+      });
+      if (revoked) return 'revoked';
       return (await this.#exists(ref)) ? 'unchanged' : 'missing';
     });
   }
