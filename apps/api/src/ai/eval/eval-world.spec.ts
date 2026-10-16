@@ -1,10 +1,17 @@
 import { aiModel, type SearchQuery } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
+import { knowledgeAnswer } from '../../knowledge/knowledge-search.js';
 import { SearchQueryError } from '../../search/search.service.js';
 import { formatMoney } from '../ai-format.js';
 import type { ActivePrompts } from '../prompts-store.js';
 import { scriptedUsage } from '../scripted-model-client.js';
-import { changedPrice, EvalRunLog, EvalWorld } from './eval-world.js';
+import {
+  changedPrice,
+  EVAL_HOTEL_DETAILS,
+  EvalKnowledge,
+  EvalRunLog,
+  EvalWorld,
+} from './eval-world.js';
 
 const NOW = new Date('2026-10-14T06:00:00Z');
 const QUERY: SearchQuery = {
@@ -145,5 +152,75 @@ describe('the world of the test dialogues', () => {
       { role: 'user', content: '[голосовое сообщение]' },
     ]);
     expect(await world.build('no-such-dialogue', { historyMessages: 40 })).toBeUndefined();
+  });
+
+  it('reads a voice message by its ready transcript and a photo by its ready description', async () => {
+    const world = worldOf();
+    const voice = world.dialogue('found', 'same');
+    voice.write(null, 'audio', { voice: 'Саламатсызбы, Түркияга тур керек.' });
+
+    const heard = await world.build(voice.id, { historyMessages: 40 });
+    expect(heard?.input.slice(0, -1)).toEqual([
+      {
+        role: 'user',
+        content: '[голосовое сообщение, расшифровка] Саламатсызбы, Түркияга тур керек.',
+      },
+    ]);
+    // The language of the turn is read from the transcript too.
+    expect(heard?.language).toBe('ky');
+
+    const photo = world.dialogue('found', 'same');
+    photo.write('Вот такой тур нашла, найдёте похожий?', 'image', {
+      photo: 'Снимок экрана: Турция, 7 ночей, цена 1 150 USD.',
+    });
+    photo.write(null, 'image');
+    const seen = await world.build(photo.id, { historyMessages: 40 });
+    expect(seen?.input.slice(0, -1)).toEqual([
+      {
+        role: 'user',
+        content:
+          '[фото, описание] Снимок экрана: Турция, 7 ночей, цена 1 150 USD.\n[подпись клиента] Вот такой тур нашла, найдёте похожий?',
+      },
+      { role: 'user', content: '[фото]' },
+    ]);
+    expect(seen?.language).toBe('ru');
+  });
+
+  it('finds the articles of its knowledge base by the beginnings of words, in Russian and Kyrgyz, and none of another topic', async () => {
+    const knowledge = new EvalKnowledge();
+
+    const visa = await knowledge.find('виза Турция документы');
+    expect(visa.method).toBe('text');
+    expect(visa.articles.map((article) => article.id)).toEqual(['eval-article-visa']);
+    // More words of an article first: payment (оплата, офис, адрес) before the visa (паспорт).
+    const both = await knowledge.find('оплата офис адрес паспорт');
+    expect(both.articles.map((article) => article.id)).toEqual([
+      'eval-article-payment',
+      'eval-article-visa',
+    ]);
+    expect(knowledgeAnswer(await knowledge.find('Төлөм кантип жасалат?'))).toMatchObject({
+      status: 'found',
+      articles: [{ title: 'Оплата, бронирование и офис' }],
+    });
+    expect(knowledgeAnswer(await knowledge.find('экскурсии Турция услуги'))).toMatchObject({
+      status: 'not_found',
+      articles: [],
+    });
+  });
+
+  it('describes every hotel the same: a price and a promise in the description, the supplier’s marks among the features', async () => {
+    const hotel = await EVAL_HOTEL_DETAILS.forOffer(
+      { supplierId: 'eval', hotelExternalId: 'eval-hotel-1' },
+      4_000,
+    );
+
+    if (hotel.status !== 'found') throw new Error('no hotel');
+    expect(hotel.description).toContain('95 USD');
+    expect(hotel.description).toContain('без штрафа');
+    expect(hotel.location).toContain('200 м');
+    expect(hotel.address).toBe('Kumköy Mah., Side, Antalya');
+    expect(hotel.amenities.map((amenity) => amenity.name)).toEqual(
+      expect.arrayContaining(['Гарантия', 'Рекомендуем', 'Открытый бассейн']),
+    );
   });
 });
