@@ -22,7 +22,8 @@ import { TOOL_CALL_RETENTION_DAYS } from './tool-call-retention.js';
  * of the pass that replied (stage 4, part 6). Three queries by indexes, none of them over the
  * table. A pass the database still calls `running` whose
  * turn is over, or whose lease ran out, was left behind by a worker that stopped: it shows as
- * `interrupted` (stage 4 plan, «Переносы из части 4»). Errors carry no customer's data.
+ * `interrupted` (stage 4 plan, «Переносы из части 4»). A reply whose turn the cleanup removed
+ * (older than 180 days, stage 6, part 3) shows its own pass alone. Errors carry no customer's data.
  */
 @Injectable()
 export class AiTraces {
@@ -36,16 +37,18 @@ export class AiTraces {
         .from(aiRuns)
         .where(eq(aiRuns.replyMessageId, messageId));
       if (replied === undefined) return undefined;
+      const ofTurn =
+        replied.turnId === null ? eq(aiRuns.id, replied.id) : eq(aiRuns.turnId, replied.turnId);
       const runs = (
         await this.db
           .select({
             ...getTableColumns(aiRuns),
-            leftBehind: sql<boolean>`(${aiTurns.status} <> 'running' or ${aiTurns.leaseUntil} < now())`,
+            leftBehind: sql<boolean>`(${aiTurns.id} is null or ${aiTurns.status} <> 'running' or ${aiTurns.leaseUntil} < now())`,
             toolCallsRemoved: sql<boolean>`(${aiRuns.createdAt} < now() - make_interval(days => ${sql.raw(String(TOOL_CALL_RETENTION_DAYS))}))`,
           })
           .from(aiRuns)
-          .innerJoin(aiTurns, eq(aiTurns.id, aiRuns.turnId))
-          .where(eq(aiRuns.turnId, replied.turnId))
+          .leftJoin(aiTurns, eq(aiTurns.id, aiRuns.turnId))
+          .where(ofTurn)
           .orderBy(desc(aiRuns.createdAt), desc(aiRuns.id))
           .limit(AI_TRACE_RUNS_MAX)
       ).reverse();

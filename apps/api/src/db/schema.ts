@@ -1546,6 +1546,8 @@ export const aiTurns = pgTable(
       .where(sql`${t.status} = 'running'`),
     // The turns of a conversation; also what its removal deletes without reading the table.
     index('ai_turns_conversation_id_idx').on(t.conversationId, t.createdAt),
+    // The turns by their age: the cleanup removes those older than 180 days (stage 6, part 3).
+    index('ai_turns_created_at_idx').on(t.createdAt),
     check('ai_turns_status_check', sql`${t.status} in ${sqlList(AI_TURN_STATUSES)}`),
     check('ai_turns_restarts_check', sql`${t.restarts} >= 0`),
     check('ai_turns_finished_at_check', sql`(${t.status} = 'running') = (${t.finishedAt} is null)`),
@@ -1578,9 +1580,11 @@ export const aiRuns = pgTable(
     id: uuid('id')
       .primaryKey()
       .default(sql`uuidv7()`),
-    turnId: uuid('turn_id')
-      .notNull()
-      .references(() => aiTurns.id, { onDelete: 'cascade' }),
+    /**
+     * The turn of the pass; empty once the cleanup removed the turn (older than 180 days, stage 6,
+     * part 3): the pass itself — counts, cost, codes — stays for good.
+     */
+    turnId: uuid('turn_id').references(() => aiTurns.id, { onDelete: 'set null' }),
     conversationId: uuid('conversation_id')
       .notNull()
       .references(() => conversations.id, { onDelete: 'cascade' }),
@@ -1630,6 +1634,11 @@ export const aiRuns = pgTable(
     index('ai_runs_turn_id_idx').on(t.turnId),
     // The cost by day (the «AI» section) and the daily limit: the runs of a range of time.
     index('ai_runs_created_at_idx').on(t.createdAt),
+    // The failed passes by their time (stage 6, part 3): the «AI» tab of «Ошибки» (a page by the
+    // time and the id) and the alert ai_failing read them without the passes that did not fail.
+    index('ai_runs_failed_created_at_idx')
+      .on(t.createdAt, t.id)
+      .where(sql`${t.status} = 'failed'`),
     // The run behind a message: its trace (the reply), or whether it was answered (the trigger);
     // also what a message's removal clears without reading the table.
     index('ai_runs_trigger_message_id_idx')
