@@ -23,7 +23,7 @@ import {
 } from '../src/db/schema.js';
 import { ensureQueuesAt } from '../src/queue/pg-boss.js';
 import { SystemAlertsStore } from '../src/system/system-alerts-store.js';
-import { SystemReadings } from '../src/system/system-readings.js';
+import { SystemReadings, TLS_FAILURE } from '../src/system/system-readings.js';
 import type { SystemWatchOptions } from '../src/system/system-watch-options.js';
 import { AiRunFixtures } from './support/ai-run-fixtures.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
@@ -343,6 +343,28 @@ describe('what system.watch reads', () => {
       ok: false,
       code: 'tls',
     });
+    // The codes of node's TLS and of OpenSSL alone: not a socket's EPROTONOSUPPORT, nor a refusal.
+    for (const code of [
+      'CERT_HAS_EXPIRED',
+      'ERR_TLS_CERT_ALTNAME_INVALID',
+      'ERR_SSL_PACKET_LENGTH_TOO_LONG',
+      'EPROTO',
+      'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+      'DEPTH_ZERO_SELF_SIGNED_CERT',
+      'SELF_SIGNED_CERT_IN_CHAIN',
+    ]) {
+      expect(TLS_FAILURE.test(code)).toBe(true);
+    }
+    for (const code of [
+      'EPROTONOSUPPORT',
+      'EPROTOTYPE',
+      'ECONNREFUSED',
+      'ECONNRESET',
+      'ENOTFOUND',
+      'UND_ERR_CONNECT_TIMEOUT',
+    ]) {
+      expect(TLS_FAILURE.test(code)).toBe(false);
+    }
   });
 
   it('leaves out a group it cannot read, naming the group and the error alone', async () => {

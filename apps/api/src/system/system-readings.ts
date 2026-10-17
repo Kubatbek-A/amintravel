@@ -67,6 +67,12 @@ export const LOST_MESSAGES_EVERY_MS = 10 * MINUTE;
 export const PUBLIC_TIMEOUT_MS = 10_000;
 /** The status of the backups is a few hundred bytes; a larger file is not read. */
 export const BACKUP_STATUS_MAX_BYTES = 64 * 1024;
+/**
+ * The codes of a failed handshake or a bad certificate (node's TLS, OpenSSL's): `public_down` says
+ * `tls`. `EPROTO` whole — not a socket's EPROTONOSUPPORT or EPROTOTYPE.
+ */
+export const TLS_FAILURE =
+  /^(?:CERT_|ERR_TLS_|ERR_SSL_|UNABLE_TO_|DEPTH_ZERO_|SELF_SIGNED_|EPROTO$)/;
 
 /** pg-boss's job table (migration 0003); the schema name is a constant of ours. */
 const JOB_TABLE = sql.raw(`${PGBOSS_SCHEMA}.job`);
@@ -319,9 +325,7 @@ export class SystemReadings {
       }
       // A failed handshake or a bad certificate is not silence: look at Caddy and its certificate.
       const cause = (error as { cause?: { code?: unknown } }).cause?.code;
-      const tls =
-        typeof cause === 'string' &&
-        /^(CERT_|ERR_TLS|ERR_SSL|EPROTO|UNABLE_TO_|DEPTH_ZERO|SELF_SIGNED)/.test(cause);
+      const tls = typeof cause === 'string' && TLS_FAILURE.test(cause);
       return { ok: false, code: tls ? 'tls' : 'no_answer' };
     }
   }

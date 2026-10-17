@@ -2088,7 +2088,7 @@ import {
 } from '../src/db/schema.js';
 import { ensureQueuesAt } from '../src/queue/pg-boss.js';
 import { SystemAlertsStore } from '../src/system/system-alerts-store.js';
-import { SystemReadings } from '../src/system/system-readings.js';
+import { SystemReadings, TLS_FAILURE } from '../src/system/system-readings.js';
 import type { SystemWatchOptions } from '../src/system/system-watch-options.js';
 import { AiRunFixtures } from './support/ai-run-fixtures.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
@@ -2408,6 +2408,28 @@ describe('what system.watch reads', () => {
       ok: false,
       code: 'tls',
     });
+    // The codes of node's TLS and of OpenSSL alone: not a socket's EPROTONOSUPPORT, nor a refusal.
+    for (const code of [
+      'CERT_HAS_EXPIRED',
+      'ERR_TLS_CERT_ALTNAME_INVALID',
+      'ERR_SSL_PACKET_LENGTH_TOO_LONG',
+      'EPROTO',
+      'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+      'DEPTH_ZERO_SELF_SIGNED_CERT',
+      'SELF_SIGNED_CERT_IN_CHAIN',
+    ]) {
+      expect(TLS_FAILURE.test(code)).toBe(true);
+    }
+    for (const code of [
+      'EPROTONOSUPPORT',
+      'EPROTOTYPE',
+      'ECONNREFUSED',
+      'ECONNRESET',
+      'ENOTFOUND',
+      'UND_ERR_CONNECT_TIMEOUT',
+    ]) {
+      expect(TLS_FAILURE.test(code)).toBe(false);
+    }
   });
 
   it('leaves out a group it cannot read, naming the group and the error alone', async () => {
@@ -2566,6 +2588,12 @@ export const LOST_MESSAGES_EVERY_MS = 10 * MINUTE;
 export const PUBLIC_TIMEOUT_MS = 10_000;
 /** The status of the backups is a few hundred bytes; a larger file is not read. */
 export const BACKUP_STATUS_MAX_BYTES = 64 * 1024;
+/**
+ * The codes of a failed handshake or a bad certificate (node's TLS, OpenSSL's): `public_down` says
+ * `tls`. `EPROTO` whole — not a socket's EPROTONOSUPPORT or EPROTOTYPE.
+ */
+export const TLS_FAILURE =
+  /^(?:CERT_|ERR_TLS_|ERR_SSL_|UNABLE_TO_|DEPTH_ZERO_|SELF_SIGNED_|EPROTO$)/;
 
 /** pg-boss's job table (migration 0003); the schema name is a constant of ours. */
 const JOB_TABLE = sql.raw(`${PGBOSS_SCHEMA}.job`);
@@ -2818,9 +2846,7 @@ export class SystemReadings {
       }
       // A failed handshake or a bad certificate is not silence: look at Caddy and its certificate.
       const cause = (error as { cause?: { code?: unknown } }).cause?.code;
-      const tls =
-        typeof cause === 'string' &&
-        /^(CERT_|ERR_TLS|ERR_SSL|EPROTO|UNABLE_TO_|DEPTH_ZERO|SELF_SIGNED)/.test(cause);
+      const tls = typeof cause === 'string' && TLS_FAILURE.test(cause);
       return { ok: false, code: tls ? 'tls' : 'no_answer' };
     }
   }
@@ -5091,6 +5117,12 @@ edit(SPEC, [
 MAP = 'docs/superpowers/plans/2026-10-16-stage-6/README.md'
 edit(MAP, [
     (
+        """| `whatsapp_unpaired` | номер отвязан (`SCAN_QR_CODE` при известном моменте подключения) | номер привязан | `amin-whatsapp` |
+""",
+        """| `whatsapp_unpaired` | номер отвязан (`SCAN_QR_CODE`, `PASSKEY_*` или сессии нет, а номер здесь был привязан: известен момент подключения или в базе есть сообщения WhatsApp) | номер привязан | `amin-whatsapp` |
+""",
+    ),
+    (
         """| 2 | Тревоги и внешний сторож | `system_alerts`,""",
         """| 2 | Тревоги и внешний сторож (план `02-alerts.md`) | `system_alerts`,""",
     ),
@@ -5114,7 +5146,7 @@ edit(MAP, [
         """ Следующие шаги: ночная копия приростом, недельная проверка в воскресенье, `docker stats` во время проверки; копия в `s3` — после ключей владельца.
 """,
         """ Следующие шаги: ночная копия приростом, недельная проверка в воскресенье, `docker stats` во время проверки; копия в `s3` — после ключей владельца.
-- **Часть 2** — план `02-alerts.md` (8 задач кода и документов + шаги координатора после выкладки): таблица `system_alerts` (миграция `0036_system_alerts`, одна открытая на вид, триггер `system.alerts` только `admin`), правила 3б и гистерезис 2/3 (`public_down` 3/2) в `apps/api/src/system/`, задача `system.watch` раз в минуту, пинги Healthchecks.io (`MONITOR_PING_KEY`; области копий — только скрипты), полоса тревог администратора (`GET /api/alerts` → `system`), `alert-probe`, `deploy/monitor-setup.sh`, `status/backups.json` для worker, `DOMAIN` и `MONITOR_PING_KEY` у worker и в пробном запуске. Основа — `main` 5d7b0cb. Тесты: 3192 → 3261 (файлов 317 → 330). Основной файл админки: 131 301 → 131 488 байт gzip (+187 Б), список и тексты тревог — отдельный файл. Отступления прогона (каждое — в плане у своего шага): списки таблиц, индексов, триггеров и очередей в прежних тестах (`migrate`, `schema`, `database`, `customer-name-tables`, `worker-queue`), образец вложения без `storage_key`, `expect.any` под `eslint`, комментарий между `case` под `no-fallthrough`, `shellcheck` из образа; ложное падение `samo-prices.spec.ts › a large answer` — в задачах 4–6, отдельно проходит.
+- **Часть 2** — план `02-alerts.md` (8 задач кода и документов + шаги координатора после выкладки): таблица `system_alerts` (миграция `0036_system_alerts`, одна открытая на вид, триггер `system.alerts` только `admin`), правила 3б и гистерезис 2/3 (`public_down` 3/2) в `apps/api/src/system/`, задача `system.watch` раз в минуту, пинги Healthchecks.io (`MONITOR_PING_KEY`; области копий — только скрипты), полоса тревог администратора (`GET /api/alerts` → `system`), `alert-probe`, `deploy/monitor-setup.sh`, `status/backups.json` для worker, `DOMAIN` и `MONITOR_PING_KEY` у worker и в пробном запуске. Основа — `main` 5d7b0cb. Тесты: 3192 → 3261 (файлов 317 → 330). Основной файл админки: 131 301 → 131 488 байт gzip (+187 Б), список и тексты тревог — отдельный файл. Отступления прогона (каждое — в плане у своего шага): списки таблиц, индексов, триггеров и очередей в прежних тестах (`migrate`, `schema`, `database`, `customer-name-tables`, `worker-queue`), образец вложения без `storage_key`, `expect.any` под `eslint`, комментарий между `case` под `no-fallthrough`, `shellcheck` из образа; ложное падение `samo-prices.spec.ts › a large answer` — в задачах 4–6, отдельно проходит. Построчная проверка (opus): CRITICAL 1 (`whatsapp_unpaired` не открывалась: сторож стирает `whatsapp_session`, как только номер отвязан), IMPORTANT 2 (правка карты в плане после переноса на `main` 7023c85; разбор `public_down` в задаче 9), MINOR 6 (`catalog_stale` у нового поставщика, отказ OpenAI внутри удачного прохода, повторный `monitor-setup.sh`, проверка `DOMAIN`, код `tls`, комментарий Dockerfile) — внесены коммитом 0ef623a. Итоговая проверка (opus): 2 правки одним коммитом (код `tls` — только коды TLS и OpenSSL, `EPROTO` целиком; строка `whatsapp_unpaired` в разделе 3б карты), `Tests  3261` (одно ложное падение `samo-prices.spec.ts`, отдельно проходит), `Test Files  330`, `e2e-smoke.sh` — `4 passed`, `db:check`, `check-files` и `shellcheck` — 0.
   - После выкладки (координатор): тревог 0, `system.watch` идёт, `alert-probe` — числа сюда.
 """,
     ),
