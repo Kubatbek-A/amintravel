@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ] `) syntax for tracking.
 
-**Основа — `main` `5d7b0cb`** (часть 1 слита: копии restic, `status.json`; `Tests  3192 passed (3192)`, `Test Files  317 passed (317)`; 36 миграций, последняя `0035_customer_name`). Рабочая ветка `stage-6-part-2` (worktree `$S/s6p2-run`, `S=/private/tmp/claude-501/-Users-gulbadam-Desktop-Own-untitled-folder/05ff7293-c1d9-4aba-9f40-ed3079fc8e8c/scratchpad`). **Миграция `0036_system_alerts`.**
+**Основа — `main` `5d7b0cb`**; перед проверкой ветка перенесена на `main` 7023c85 (запись координатора о первой копии в «Итогах» части 1; конфликт в «Итогах» — обе строки) (часть 1 слита: копии restic, `status.json`; `Tests  3192 passed (3192)`, `Test Files  317 passed (317)`; 36 миграций, последняя `0035_customer_name`). Рабочая ветка `stage-6-part-2` (worktree `$S/s6p2-run`, `S=/private/tmp/claude-501/-Users-gulbadam-Desktop-Own-untitled-folder/05ff7293-c1d9-4aba-9f40-ed3079fc8e8c/scratchpad`). **Миграция `0036_system_alerts`.**
 
 **Goal:** Раз в минуту worker сам проверяет то, без чего платформа молча перестаёт работать — WhatsApp, OpenAI (деньги и ключ), дневной предел AI, сбои ходов AI, поставщиков, очередь, доставку, потерянные сообщения, диск, свежесть копий и доступность админки снаружи; найденное дважды подряд становится тревогой (одна запись на вид), трижды подряд чистое — закрывает её. Открытые тревоги администратор видит полосой над каждой страницей админки; если владелец задал ключ Healthchecks.io, тревоги уходят ему письмом или в Telegram (вид и код — без номеров, имён и текстов), а молчание сервера целиком даёт тревогу «пульс пропал».
 
@@ -26,7 +26,7 @@
 | `ai_failing`, `delivery_failed` | открыть — ≥ 3 за окно (15 минут, час); открытая закрывается, когда за окно их 0 | задача 3 |
 | `disk_low` | открыть — < 15 % или < 5 ГБ свободно; открытая закрывается при > 20 % и > 6 ГБ (`statfs` тома `media`); `value` — процент свободного | задача 3 |
 | Копии | `status/backups.json`: `backup` нет или файла нет — `backup_stale` `missing`; `off` — `backup_stale` `off` (выключенные копии не молчат); `failed` — код ошибки скрипта; `lastOkAt` старше 26 ч — `stale`; то же для `check` с 8 днями (при `off` у копии проверку не ждём); файл не читается или не по форме — `unreadable` | задачи 3, 4, 7 |
-| `public_down` | `https://<DOMAIN>/api/health/ready`, 10 с, без перехода по редиректу; код — `http_<статус>`, `timeout`, `no_answer`; при `DOMAIN` пустом или `localhost` (локальный стек) не проверяется | задачи 4, 5 |
+| `public_down` | `https://<DOMAIN>/api/health/ready`, 10 с, без перехода по редиректу; код — `http_<статус>`, `timeout`, `tls`, `no_answer`; при `DOMAIN` пустом или `localhost` (локальный стек) не проверяется | задачи 4, 5 |
 | Пинги | `MONITOR_PING_KEY` есть: `amin-heartbeat` — каждую минуту (`open N`); области worker (`amin-whatsapp`, `amin-openai`, `amin-suppliers`, `amin-queue`, `amin-disk`, `amin-public`) — `/fail` с телом «вид код» на строку, пока в области открыта тревога, иначе обычный пинг; при смене и раз в 10 минут. `amin-backup` и `amin-backup-check` пингуют **только скрипты копий** (часть 1): пинг worker «всё хорошо» каждую минуту перебивал бы `/fail` скрипта. Адрес с ключом не попадает в журнал | задачи 2, 5 |
 | Итог копий для worker | `backup-lib.sh` пишет копию `status/backups.json` (каталог 755, файл 644, замена переименованием) — монтируется в worker каталогом `./status:/var/lib/amin/status:ro`: файл, смонтированный сам по себе, после переименования остался бы старым, а `backups/` (750, дампы) worker не открыт. `deploy.sh` создаёт `status/` до запуска стека (Docker создал бы его от root) и заполняет из `backups/status.json` | задача 7 |
 | Показ | `GET /api/alerts` — поле `system` только у `admin` (менеджеру его нет вовсе); полоса — `SystemAlerts` в общем файле, список и тексты (`alertsSystem`) — отдельным файлом, который грузится, только когда тревога есть; у каждой — что делать | задача 6 |
@@ -49,7 +49,7 @@
 ## Review Focus
 
 1. **Правила и гистерезис** (задачи 3, 5): каждое правило раздела 3б, пороги открытия и закрытия, «не прочитано» ≠ «чисто», одна запись на вид при гонке (`ON CONFLICT DO NOTHING`).
-2. **Нагрузка** (задача 4): каждый запрос попадает в индекс (`EXPLAIN` в задаче 4), окна времени, `LostMessages` раз в 10 минут.
+2. **Нагрузка** (задача 4): каждый запрос попадает в индекс (`EXPLAIN` тех же условий, что у запросов, в задаче 4), окна времени, `LostMessages` раз в 10 минут.
 3. **Пинги и данные** (задачи 2, 5, 7): без ключа — ничего; адрес с ключом не в журнале; тело — вид и код; области копий пингуют только скрипты.
 4. **Доступ** (задача 6): `system` только у `admin`; событие `system.alerts` — только `admin`.
 5. **Выкладка** (задача 7): `status/` до запуска стека, права, монтирование каталогом, `-e DOMAIN -e MONITOR_PING_KEY` в пробном запуске, `RELEASE_FILES` и workflow.
@@ -61,11 +61,13 @@
 | 1 | `Tests  3201 passed (3201)`, `Test Files  319 passed (319)` |
 | 2 | `Tests  3210 passed (3210)`, `Test Files  321 passed (321)` |
 | 3 | `Tests  3228 passed (3228)`, `Test Files  322 passed (322)` |
-| 4 | `Tests  3235 passed (3235)`, `Test Files  323 passed (323)` |
-| 5 | `Tests  3244 passed (3244)`, `Test Files  326 passed (326)` |
-| 6 | `Tests  3250 passed (3250)`, `Test Files  328 passed (328)` |
-| 7 | `Tests  3258 passed (3258)`, `Test Files  330 passed (330)` |
-| 8 | `Tests  3258 passed (3258)`, `Test Files  330 passed (330)` (документы) |
+| 4 | `Tests  3238 passed (3238)`, `Test Files  323 passed (323)` |
+| 5 | `Tests  3247 passed (3247)`, `Test Files  326 passed (326)` |
+| 6 | `Tests  3253 passed (3253)`, `Test Files  328 passed (328)` |
+| 7 | `Tests  3261 passed (3261)`, `Test Files  330 passed (330)` |
+| 8 | `Tests  3261 passed (3261)`, `Test Files  330 passed (330)` (документы) |
+
+После исправлений проверки (+3 теста в `system-readings.int-spec.ts`: C1, M1, M5) измерен только итог полного прогона: `Tests  3260 passed | 1 failed (3261)` (ложное падение `samo-prices.spec.ts`, отдельно `59 passed (59)`), `Test Files  330`; числа задач 4–7 в таблице — арифметика (+3 к прежним).
 
 ---
 ### Task 1: Миграция 0036 — `system_alerts`, событие `system.alerts`, контракты тревог
@@ -1634,7 +1636,10 @@ export interface ChannelReading {
   checkedAt: Date;
   restriction: ChannelRestriction | null;
   restrictedUntil: Date | null;
-  /** The moment of the connection is known (`whatsapp_session`): a number was linked. */
+  /**
+   * A number was linked here: the moment of its connection is known (`whatsapp_session`), or
+   * messages of WhatsApp are stored — the watchdog forgets the moment as soon as it is unlinked.
+   */
   connected: boolean;
 }
 
@@ -1681,7 +1686,7 @@ export type BackupReading = BackupStatus | 'missing' | 'unreadable';
 
 export interface PublicReading {
   ok: boolean;
-  /** `http_<status>`, `timeout` or `no_answer` when not ok. */
+  /** `http_<status>`, `timeout`, `tls` (handshake or certificate) or `no_answer` when not ok. */
   code: string | null;
 }
 
@@ -2166,6 +2171,14 @@ describe('what system.watch reads', () => {
       fixtures.run(turn, conversation!.id, values);
     await run({ status: 'replied', costUsd: 0.0004, createdAt: ago(60 * MINUTE) });
     await run({ status: 'failed', error: 'model_quota_exceeded', createdAt: ago(3 * MINUTE) });
+    // A pass whose first step was paid for and whose second step the model refused for the money:
+    // one row, both a call that went through and a refusal, with the same moment.
+    await run({
+      status: 'failed',
+      error: 'model_quota_exceeded',
+      costUsd: 0.0002,
+      createdAt: ago(2 * MINUTE),
+    });
     for (const minutes of [2, 4, 6, 8]) {
       await run({ status: 'failed', error: 'model_timeout', createdAt: ago(minutes * MINUTE) });
     }
@@ -2271,7 +2284,7 @@ describe('what system.watch reads', () => {
     expect(read.channel).toMatchObject({ session: 'STOPPED', connected: true });
     expect(read.channel?.sessionSince.getTime()).toBe(ago(7 * MINUTE).getTime());
     expect(read.openai).toEqual({
-      lastQuotaAt: ago(3 * MINUTE),
+      lastQuotaAt: ago(2 * MINUTE),
       lastKeyAt: ago(4 * MINUTE),
       lastOkAt: ago(60 * MINUTE),
       failedRuns: 4,
@@ -2292,6 +2305,34 @@ describe('what system.watch reads', () => {
       failedDeliveries: 3,
     });
     expect(warnings).toEqual([]);
+  });
+
+  it('knows a number was linked here after the watchdog forgot its session: its messages stay', async () => {
+    await db.delete(whatsappSession);
+    try {
+      expect((await readings().read(NOW)).channel).toMatchObject({ connected: true });
+    } finally {
+      await db.insert(whatsappSession).values({ name: 'default', connectedAt: ago(60 * MINUTE) });
+    }
+  });
+
+  it('does not call a supplier that never synced stale until it is 48 hours old', async () => {
+    const set = (createdAt: Date) =>
+      db
+        .update(suppliers)
+        .set({ lastSyncAt: null, createdAt })
+        .where(sql`${suppliers.code} = 'kompas'`);
+    try {
+      await set(NOW);
+      expect((await readings().read(NOW)).suppliers).toMatchObject({ staleCatalogs: 1 });
+      await set(ago(3 * 24 * 60 * MINUTE));
+      expect((await readings().read(NOW)).suppliers).toMatchObject({ staleCatalogs: 2 });
+    } finally {
+      await db
+        .update(suppliers)
+        .set({ lastSyncAt: ago(60 * MINUTE) })
+        .where(sql`${suppliers.code} = 'kompas'`);
+    }
   });
 
   it('watches only what is configured here: no WAHA, no supplier, no disk, no status, no domain', async () => {
@@ -2359,6 +2400,14 @@ describe('what system.watch reads', () => {
     expect(read.backup).toMatchObject({ version: 1, backup: { outcome: 'ok' }, check: null });
     expect(read.public).toEqual({ ok: false, code: 'no_answer' });
     answer = 200;
+  });
+
+  it('names a failed handshake of TLS apart from silence', async () => {
+    const secure = publicUrl.replace('http://', 'https://');
+    expect((await readings({ publicUrl: secure }).read(NOW)).public).toEqual({
+      ok: false,
+      code: 'tls',
+    });
   });
 
   it('leaves out a group it cannot read, naming the group and the error alone', async () => {
@@ -2592,7 +2641,11 @@ export class SystemReadings {
           checkedAt: channelWatch.checkedAt,
           restriction: channelWatch.restriction,
           restrictedUntil: channelWatch.restrictedUntil,
-          connected: sql<boolean>`exists (select 1 from ${whatsappSession})`,
+          // The watchdog forgets the session the moment the number is unlinked (forgetBefore):
+          // the stored messages of WhatsApp say a number was linked here (by the index
+          // messages_channel_external_id_key).
+          connected: sql<boolean>`exists (select 1 from ${whatsappSession})
+            or exists (select 1 from ${messages} where ${messages.channel} = 'whatsapp')`,
         })
         .from(channelWatch)
         .where(eq(channelWatch.channel, 'whatsapp')),
@@ -2626,7 +2679,11 @@ export class SystemReadings {
           sql`${aiRuns.error} = 'model_unauthorized'`,
           sql`${mediaRuns.error} in ('stt_unauthorized', 'describe_unauthorized')`,
         )} as last_key,
-        ${last(sql`${aiRuns.costUsd} > 0`, sql`${mediaRuns.status} = 'done'`)} as last_ok,
+        ${last(
+          sql`${aiRuns.costUsd} > 0
+            and coalesce(${aiRuns.error}, '') not in ('model_quota_exceeded', 'model_unauthorized')`,
+          sql`${mediaRuns.status} = 'done'`,
+        )} as last_ok,
         (select count(*)::int from ${aiRuns}
           where ${aiRuns.createdAt} > ${window}::timestamptz and ${aiRuns.status} = 'failed'
             and coalesce(${aiRuns.error}, '') not in ('model_quota_exceeded', 'model_unauthorized')
@@ -2656,7 +2713,7 @@ export class SystemReadings {
       configured.length === 0
         ? sql`false`
         : sql`${suppliers.enabled} and ${suppliers.envIndex} in ${configured}
-            and (${suppliers.lastSyncAt} is null or ${suppliers.lastSyncAt} < ${stale}::timestamptz)`;
+            and coalesce(${suppliers.lastSyncAt}, ${suppliers.createdAt}) < ${stale}::timestamptz`;
     const auth = sql`${supplierErrors.code} = 'auth' and ${supplierErrors.occurredAt} > ${hour}::timestamptz`;
     const { rows } = await withoutCustomerData('read the state of the suppliers', () =>
       this.db.execute<{
@@ -2756,8 +2813,15 @@ export class SystemReadings {
         ? { ok: true, code: null }
         : { ok: false, code: `http_${response.status}` };
     } catch (error) {
-      const timedOut = error instanceof Error && error.name === 'TimeoutError';
-      return { ok: false, code: timedOut ? 'timeout' : 'no_answer' };
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        return { ok: false, code: 'timeout' };
+      }
+      // A failed handshake or a bad certificate is not silence: look at Caddy and its certificate.
+      const cause = (error as { cause?: { code?: unknown } }).cause?.code;
+      const tls =
+        typeof cause === 'string' &&
+        /^(CERT_|ERR_TLS|ERR_SSL|EPROTO|UNABLE_TO_|DEPTH_ZERO|SELF_SIGNED)/.test(cause);
+      return { ok: false, code: tls ? 'tls' : 'no_answer' };
     }
   }
 }
@@ -2872,13 +2936,13 @@ export class SystemAlertsStore {
 
 Run: `pnpm vitest run apps/api/test/system-readings.int-spec.ts`
 
-Expected: PASS — `Test Files  1 passed (1)`, `Tests  7 passed (7)`.
+Expected: PASS — `Test Files  1 passed (1)`, `Tests  10 passed (10)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3235 passed (3235)`, `Test Files  323 passed (323)`; `prettier`, `eslint` и `pnpm build` — код 0. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — известное ложное падение; отдельно прошёл (`Tests  59 passed (59)`), затем `pnpm build` — код 0. Отступления прогона (план исправлен, тест записан из плана заново): (1) вложение `stored` без `storage_key` нарушало `attachments_storage_key_check` — у образца есть ключ; (2) `eslint` (`no-unsafe-assignment`) — `expect.any(Number)` в ожидании расхода заменён двумя проверками полей (расход дня считается по Бишкеку: ход часом раньше может оказаться вчерашним).
+Expected: код 0; `Tests  3238 passed (3238)`, `Test Files  323 passed (323)`; `prettier`, `eslint` и `pnpm build` — код 0. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — известное ложное падение; отдельно прошёл (`Tests  59 passed (59)`), затем `pnpm build` — код 0. Отступления прогона (план исправлен, тест записан из плана заново): (1) вложение `stored` без `storage_key` нарушало `attachments_storage_key_check` — у образца есть ключ; (2) `eslint` (`no-unsafe-assignment`) — `expect.any(Number)` в ожидании расхода заменён двумя проверками полей (расход дня считается по Бишкеку: ход часом раньше может оказаться вчерашним).
 
 - [ ] **Step 6: Коммит**
 
@@ -3838,7 +3902,7 @@ Expected: PASS — `Test Files  6 passed (6)`, `Tests  34 passed (34)`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3244 passed (3244)`, `Test Files  326 passed (326)`; `prettier`, `eslint` и `pnpm build` — код 0. Отступление прогона: первый полный прогон нашёл `worker-queue.int-spec.ts` — список зарегистрированных очередей (`expected [ …(18) ] to deeply equal [ …(17) ]`) — правка списка и тест расписания `system.watch` с ключом `system` добавлены в скрипт шага 1 (`worker-release-check.int-spec.ts` взят из коммита заново, скрипт повторён); в том же прогоне — известное ложное падение `samo-prices.spec.ts › a large answer`; второй полный прогон — без падений.
+Expected: код 0; `Tests  3247 passed (3247)`, `Test Files  326 passed (326)`; `prettier`, `eslint` и `pnpm build` — код 0. Отступление прогона: первый полный прогон нашёл `worker-queue.int-spec.ts` — список зарегистрированных очередей (`expected [ …(18) ] to deeply equal [ …(17) ]`) — правка списка и тест расписания `system.watch` с ключом `system` добавлены в скрипт шага 1 (`worker-release-check.int-spec.ts` взят из коммита заново, скрипт повторён); в том же прогоне — известное ложное падение `samo-prices.spec.ts › a large answer`; второй полный прогон — без падений.
 
 - [ ] **Step 6: Коммит**
 
@@ -4377,7 +4441,7 @@ Expected: PASS — `Test Files  6 passed (6)`, `Tests  41 passed (41)`.
 
 Run: `pnpm check && pnpm build && bash scripts/e2e-smoke.sh`
 
-Expected: код 0; `Tests  3250 passed (3250)`, `Test Files  328 passed (328)`; `prettier`, `eslint` и `pnpm build` — код 0; `e2e-smoke.sh` — `migrate: "applied":37`, `e2e exit: 0 4 passed`, `error lines: 0`. Основной файл админки: 131 301 → 131 488 байт gzip (+187 Б); список тревог и тексты — отдельный файл `system-alert-list-*.js`. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — отдельно прошёл (`Tests  59 passed (59)`). Отступление прогона: `eslint` (`no-fallthrough`) — комментарий между `case 'channel.status':` и `case 'system.alerts':` считался телом первого; комментарий поставлен над обоими, файлы правки скриптом взяты из коммита заново и скрипт шага 3 повторён.
+Expected: код 0; `Tests  3253 passed (3253)`, `Test Files  328 passed (328)`; `prettier`, `eslint` и `pnpm build` — код 0; `e2e-smoke.sh` — `migrate: "applied":37`, `e2e exit: 0 4 passed`, `error lines: 0`. Основной файл админки: 131 301 → 131 488 байт gzip (+187 Б); список тревог и тексты — отдельный файл `system-alert-list-*.js`. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — отдельно прошёл (`Tests  59 passed (59)`). Отступление прогона: `eslint` (`no-fallthrough`) — комментарий между `case 'channel.status':` и `case 'system.alerts':` считался телом первого; комментарий поставлен над обоими, файлы правки скриптом взяты из коммита заново и скрипт шага 3 повторён.
 
 - [ ] **Step 6: Коммит**
 
@@ -4395,7 +4459,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 **Files:**
 - Create: `apps/api/src/system/alert-probe.ts`, `apps/api/src/alert-probe.ts`, `deploy/monitor-setup.sh`
-- Modify: `deploy/test/fakes/curl` (замена целиком); `deploy/backup-lib.sh`, `deploy/compose.yaml`, `deploy/deploy.sh`, `deploy/env.example`, `.github/workflows/deploy.yml`, `.gitignore`, `deploy/test/server.ts`, `deploy/test/release-files.spec.ts`, `deploy/test/backup.spec.ts` (правка скриптом)
+- Modify: `deploy/test/fakes/curl` (замена целиком); `deploy/backup-lib.sh`, `deploy/compose.yaml`, `deploy/deploy.sh`, `deploy/env.example`, `.github/workflows/deploy.yml`, `.gitignore`, `Dockerfile` (комментарий со списком ролей — после проверки), `deploy/test/server.ts`, `deploy/test/release-files.spec.ts`, `deploy/test/backup.spec.ts` (правка скриптом)
 - Test: `apps/api/test/alert-probe.int-spec.ts`, `deploy/test/monitor-setup.spec.ts` (новые); `deploy/test/backup.spec.ts`, `deploy/test/release-files.spec.ts` (правка скриптом)
 
 **Interfaces:**
@@ -4919,6 +4983,12 @@ edit('.gitignore', [(
 deploy/status/
 """,
 )])
+edit('Dockerfile', [(
+    """| dist/supplier-probe.js
+""",
+    """| dist/supplier-probe.js | dist/alert-probe.js
+""",
+)])
 print('deploy files updated')
 PY
 ```
@@ -4935,12 +5005,12 @@ Expected: PASS — `Test Files  5 passed (5)`, `Tests  42 passed (42)`; `shellch
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3258 passed (3258)`, `Test Files  330 passed (330)`; `prettier`, `eslint` и `pnpm build` — код 0. Отступление прогона: `shellcheck` на этой машине — образ `koalaman/shellcheck` 0.11.0 (как в части 1), команда шага 4 исправлена; 0 замечаний.
+Expected: код 0; `Tests  3261 passed (3261)`, `Test Files  330 passed (330)`; `prettier`, `eslint` и `pnpm build` — код 0. Отступление прогона: `shellcheck` на этой машине — образ `koalaman/shellcheck` 0.11.0 (как в части 1), команда шага 4 исправлена; 0 замечаний.
 
 - [ ] **Step 6: Коммит**
 
 ```bash
-git add apps/api/src/system/alert-probe.ts apps/api/src/alert-probe.ts apps/api/test/alert-probe.int-spec.ts deploy/monitor-setup.sh deploy/test/monitor-setup.spec.ts deploy/test/fakes/curl deploy/test/server.ts deploy/test/release-files.spec.ts deploy/test/backup.spec.ts deploy/backup-lib.sh deploy/compose.yaml deploy/deploy.sh deploy/env.example .github/workflows/deploy.yml .gitignore
+git add apps/api/src/system/alert-probe.ts apps/api/src/alert-probe.ts apps/api/test/alert-probe.int-spec.ts deploy/monitor-setup.sh deploy/test/monitor-setup.spec.ts deploy/test/fakes/curl deploy/test/server.ts deploy/test/release-files.spec.ts deploy/test/backup.spec.ts deploy/backup-lib.sh deploy/compose.yaml deploy/deploy.sh deploy/env.example .github/workflows/deploy.yml .gitignore Dockerfile
 git commit -m "feat(deploy): alert-probe checks the way of the alerts; monitor-setup.sh makes the nine checks of Healthchecks.io; the worker gets DOMAIN, MONITOR_PING_KEY and the status of the backups in status/
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
@@ -4979,7 +5049,7 @@ edit('README.md', [
 - **Что.** Задача `system.watch` (worker, раз в минуту, `apps/api/src/system/`) проверяет правила раздела 3б карты этапа 6: WhatsApp (`whatsapp_down` — сессия или WAHA не работают 5 минут или сторож канала молчит, `whatsapp_unpaired`, `whatsapp_restricted`), OpenAI (`openai_quota`, `openai_key` — отказ за 10 минут без удачного вызова после него; открытая держится до удачного), `ai_budget`, `ai_failing` (3 сбоя проходов за 15 минут), поставщиков (`supplier_auth` за час, `catalog_stale` — 48 часов), очередь (`queue_stuck` — задание `webhook.process`, `ai.reply`, `message.send`, `media.*` ждёт дольше 5 минут; `dead_letter` за час; `delivery_failed` — 3 за час; `lost_messages` — раз в 10 минут), `disk_low` (том `media`: < 15 % или < 5 ГБ; закрывается при > 20 % и > 6 ГБ), копии (`backup_stale` — нет удачной 26 часов, сбой, копии выключены или итога нет; `backup_check_stale` — 8 дней) и `public_down` (`https://<DOMAIN>/api/health/ready` снаружи, 10 с; при `DOMAIN=localhost` не проверяется). Каждое правило — счётный запрос по индексу с окном времени.
 - **Когда открывается.** Тревога открывается, когда правило сработало 2 проверки подряд (`public_down` — 3), и закрывается после 3 чистых подряд (`public_down` — 2); группа, которую не удалось прочитать, счёт не меняет. Таблица `system_alerts` (миграция `0036`): одна открытая запись на вид, закрытые — история; в записи — вид, код (`quota_exceeded`, `ai.reply`, `http_503`, код сбоя копии), число и времена, без данных клиентов. В журнал worker — `system alert opened` (вид, код, число) и `system alert resolved`.
 - **Где видно.** Администратору — полоса над каждой страницей админки (`GET /api/alerts`, поле `system`; живые обновления `system.alerts`) с тем, что делать; менеджер системных тревог не видит. Вне админки — через Healthchecks.io, если в `/opt/amin/.env` есть `MONITOR_PING_KEY` (ключ пинга проекта): worker пингует `amin-heartbeat` каждую минуту (молчание — сервер, Docker, база или worker не работают) и области `amin-whatsapp`, `amin-openai`, `amin-suppliers`, `amin-queue`, `amin-disk`, `amin-public` — `/fail` с «вид код», пока в области открыта тревога, при смене и раз в 10 минут; `amin-backup` и `amin-backup-check` пингуют сами скрипты копий. Healthchecks.io пишет владельцу письмом или в Telegram (интеграции проекта). Адрес пинга с ключом в журнал не попадает; без ключа наружу не уходит ничего.
-- **Проверки сторожа** — один раз, после того как владелец вписал `MONITOR_API_KEY` (API-ключ проекта): `cd /opt/amin && sudo -u deploy bash monitor-setup.sh` — 9 проверок (создаёт или обновляет), сроки: пульс 1 минута + 5 минут запаса, области — сутки + час, `amin-backup` — сутки + 2 часа, `amin-backup-check` — 7 суток + 4 часа. После `MONITOR_PING_KEY` worker пересоздаётся: `sudo -u deploy docker compose up -d --no-deps worker`.
+- **Проверки сторожа** — один раз, после того как владелец вписал `MONITOR_API_KEY` (API-ключ проекта): `cd /opt/amin && sudo -u deploy bash monitor-setup.sh` — 9 проверок (создаёт или обновляет), сроки: пульс 1 минута + 5 минут запаса, области — сутки + час, `amin-backup` — сутки + 2 часа, `amin-backup-check` — 7 суток + 4 часа. Интеграцию (почта, Telegram), добавленную в проект позже, проверки не получают сами — `monitor-setup.sh` запускается ещё раз (повтор обновляет). После `MONITOR_PING_KEY` worker пересоздаётся: `sudo -u deploy docker compose up -d --no-deps worker`.
 - **Проверка пути целиком** — `sudo -u deploy docker compose exec -T worker node dist/alert-probe.js`: открывает и через 5 секунд закрывает тревогу `probe` (полоса у администратора), пингует `amin-heartbeat` с `/fail`, затем без; печатает `probe opened`, `probe resolved` и `monitor: yes / no_key / failed`.
 - **Итог копий для worker** — `/opt/amin/status/backups.json` (каталог 755, файл 644): копию `backups/status.json` пишет `backup-lib.sh`, `deploy.sh` создаёт каталог до запуска стека; в worker он смонтирован только для чтения (`BACKUP_STATUS_FILE`).
 - **Вручную:** открытые тревоги — `sudo -u deploy docker compose exec -T db psql -U amin -d amin -Atc "select kind, code, value, opened_at from system_alerts where status = 'open'"`; история за сутки — `… "select kind, count(*) from system_alerts where opened_at > now() - interval '1 day' group by kind"`.
@@ -5035,15 +5105,16 @@ edit(MAP, [
 - **Часть 4 (хранение):** удаление вложений по сроку не трогает `system_alerts`; история тревог — без срока (вид, код, число — данных клиентов нет). Если понадобится срок — `cleanup.run`, закрытые старше года.
 - **Часть 5 («Отвечать всем»):** `lost_messages` считает `LostMessages.countListed` (номера списка) раз в 10 минут; при «Отвечать всем» счёт должен идти по диалогам за сутки (как сверка части 5), иначе тревога будет смотреть только на номера списка.
 - **Часть 6 (`launch-check`):** «открытых тревог 0» и «пульс сторожа идёт» — `select count(*) from system_alerts where status = 'open'` и последний `system.watch` `completed` за 2 минуты; итог копий — тот же `status/backups.json`.
+- **Часть 6 (переход на рабочий номер):** «Отвязать» личного номера откроет `whatsapp_unpaired` (сообщения WhatsApp в базе есть) — так и задумано; тревога закроется после трёх чистых проверок, когда рабочий номер привяжут по QR.
 - **Владелец:** ключи `MONITOR_PING_KEY` и `MONITOR_API_KEY` (раздел 7), затем координатор — `monitor-setup.sh`, пересоздание worker и `alert-probe` (план, задача 9).
 - **Карта, раздел 3 «Тревоги: данные»:** столбец `count` назван `value` — это число правила (заданий, сбоев, процент свободного места), а не счётчик срабатываний.
 """,
     ),
     (
-        """  - После выкладки (координатор): crontab, первая копия в `local` и проверка, числа — сюда.
+        """ Следующие шаги: ночная копия приростом, недельная проверка в воскресенье, `docker stats` во время проверки; копия в `s3` — после ключей владельца.
 """,
-        """  - После выкладки (координатор): crontab, первая копия в `local` и проверка, числа — сюда.
-- **Часть 2** — план `02-alerts.md` (8 задач кода и документов + шаги координатора после выкладки): таблица `system_alerts` (миграция `0036_system_alerts`, одна открытая на вид, триггер `system.alerts` только `admin`), правила 3б и гистерезис 2/3 (`public_down` 3/2) в `apps/api/src/system/`, задача `system.watch` раз в минуту, пинги Healthchecks.io (`MONITOR_PING_KEY`; области копий — только скрипты), полоса тревог администратора (`GET /api/alerts` → `system`), `alert-probe`, `deploy/monitor-setup.sh`, `status/backups.json` для worker, `DOMAIN` и `MONITOR_PING_KEY` у worker и в пробном запуске. Основа — `main` 5d7b0cb. Тесты: 3192 → 3258 (файлов 317 → 330). Основной файл админки: 131 301 → 131 488 байт gzip (+187 Б), список и тексты тревог — отдельный файл. Отступления прогона (каждое — в плане у своего шага): списки таблиц, индексов, триггеров и очередей в прежних тестах (`migrate`, `schema`, `database`, `customer-name-tables`, `worker-queue`), образец вложения без `storage_key`, `expect.any` под `eslint`, комментарий между `case` под `no-fallthrough`, `shellcheck` из образа; ложное падение `samo-prices.spec.ts › a large answer` — в задачах 4–6, отдельно проходит.
+        """ Следующие шаги: ночная копия приростом, недельная проверка в воскресенье, `docker stats` во время проверки; копия в `s3` — после ключей владельца.
+- **Часть 2** — план `02-alerts.md` (8 задач кода и документов + шаги координатора после выкладки): таблица `system_alerts` (миграция `0036_system_alerts`, одна открытая на вид, триггер `system.alerts` только `admin`), правила 3б и гистерезис 2/3 (`public_down` 3/2) в `apps/api/src/system/`, задача `system.watch` раз в минуту, пинги Healthchecks.io (`MONITOR_PING_KEY`; области копий — только скрипты), полоса тревог администратора (`GET /api/alerts` → `system`), `alert-probe`, `deploy/monitor-setup.sh`, `status/backups.json` для worker, `DOMAIN` и `MONITOR_PING_KEY` у worker и в пробном запуске. Основа — `main` 5d7b0cb. Тесты: 3192 → 3261 (файлов 317 → 330). Основной файл админки: 131 301 → 131 488 байт gzip (+187 Б), список и тексты тревог — отдельный файл. Отступления прогона (каждое — в плане у своего шага): списки таблиц, индексов, триггеров и очередей в прежних тестах (`migrate`, `schema`, `database`, `customer-name-tables`, `worker-queue`), образец вложения без `storage_key`, `expect.any` под `eslint`, комментарий между `case` под `no-fallthrough`, `shellcheck` из образа; ложное падение `samo-prices.spec.ts › a large answer` — в задачах 4–6, отдельно проходит.
   - После выкладки (координатор): тревог 0, `system.watch` идёт, `alert-probe` — числа сюда.
 """,
     ),
@@ -5059,7 +5130,7 @@ Expected: `documents updated`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3258 passed (3258)`, `Test Files  330 passed (330)`; `prettier`, `eslint` и `pnpm build` — код 0. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — отдельно прошёл (`Tests  59 passed (59)`), затем `pnpm build` — код 0.
+Expected: код 0; `Tests  3261 passed (3261)`, `Test Files  330 passed (330)`; `prettier`, `eslint` и `pnpm build` — код 0. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — отдельно прошёл (`Tests  59 passed (59)`), затем `pnpm build` — код 0.
 
 - [ ] **Step 3: Коммит**
 
@@ -5074,6 +5145,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ### Task 9: После выкладки — координатор (на сервере, только числа и коды)
 
 Выполняет координатор после слияния, push и выкладки workflow «Deploy». Числа — в «Итоги частей» карты этапа (часть 2). Ни номеров, ни имён, ни текстов в выводе нет: только виды, коды и числа.
+
+- [ ] **Step 0: До слияния — форма `DOMAIN`** (на сервере): `grep -cE '^DOMAIN=[A-Za-z0-9.-]+$' /opt/amin/.env` → `1`. Иначе — вопрос владельцу до выкладки: worker берёт `DOMAIN` как одно имя хоста.
 
 - [ ] **Step 1: Каталог итога копий и worker**
 
@@ -5099,7 +5172,7 @@ sudo -u deploy docker compose exec -T db psql -U amin -d amin -Atc "select kind,
 sudo -u deploy docker compose logs --since 10m worker | grep -c '"msg":"system watch could not read"'
 ```
 
-Expected: `completed|<3–10>`; ни одной открытой тревоги (если есть — вид и код в «Итоги» и разбор: например `public_down` `no_answer` значит, что контейнер не достаёт свой домен снаружи — тогда проверка доступности переносится на сторож Healthchecks.io); `0` строк «could not read».
+Expected: `completed|<3–10>`; ни одной открытой тревоги (если есть — вид и код в «Итоги» и разбор). `public_down` с `no_answer` или `timeout` — контейнер не достаёт свой домен: `sudo -u deploy docker compose exec -T worker node -e "fetch('https://'+process.env.DOMAIN+'/api/health/ready',{signal:AbortSignal.timeout(10000)}).then(r=>console.log(r.status),e=>console.log(e.name,e.cause?.code??''))"` — код или имя ошибки в «Итоги». Healthchecks.io сам адресов не проверяет: если причина в сети сервера (hairpin, DNS), снять проверку можно только пустым `DOMAIN` у worker — это решение владельца, с записью в «Итоги»; `0` строк «could not read».
 
 - [ ] **Step 3: Проба пути тревог**
 

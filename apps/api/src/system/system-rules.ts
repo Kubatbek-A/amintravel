@@ -33,7 +33,10 @@ export interface ChannelReading {
   checkedAt: Date;
   restriction: ChannelRestriction | null;
   restrictedUntil: Date | null;
-  /** The moment of the connection is known (`whatsapp_session`): a number was linked. */
+  /**
+   * A number was linked here: the moment of its connection is known (`whatsapp_session`), or
+   * messages of WhatsApp are stored — the watchdog forgets the moment as soon as it is unlinked.
+   */
   connected: boolean;
 }
 
@@ -80,7 +83,7 @@ export type BackupReading = BackupStatus | 'missing' | 'unreadable';
 
 export interface PublicReading {
   ok: boolean;
-  /** `http_<status>`, `timeout` or `no_answer` when not ok. */
+  /** `http_<status>`, `timeout`, `tls` (handshake or certificate) or `no_answer` when not ok. */
   code: string | null;
 }
 

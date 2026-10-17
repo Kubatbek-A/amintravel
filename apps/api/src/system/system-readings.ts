@@ -142,7 +142,11 @@ export class SystemReadings {
           checkedAt: channelWatch.checkedAt,
           restriction: channelWatch.restriction,
           restrictedUntil: channelWatch.restrictedUntil,
-          connected: sql<boolean>`exists (select 1 from ${whatsappSession})`,
+          // The watchdog forgets the session the moment the number is unlinked (forgetBefore):
+          // the stored messages of WhatsApp say a number was linked here (by the index
+          // messages_channel_external_id_key).
+          connected: sql<boolean>`exists (select 1 from ${whatsappSession})
+            or exists (select 1 from ${messages} where ${messages.channel} = 'whatsapp')`,
         })
         .from(channelWatch)
         .where(eq(channelWatch.channel, 'whatsapp')),
@@ -176,7 +180,11 @@ export class SystemReadings {
           sql`${aiRuns.error} = 'model_unauthorized'`,
           sql`${mediaRuns.error} in ('stt_unauthorized', 'describe_unauthorized')`,
         )} as last_key,
-        ${last(sql`${aiRuns.costUsd} > 0`, sql`${mediaRuns.status} = 'done'`)} as last_ok,
+        ${last(
+          sql`${aiRuns.costUsd} > 0
+            and coalesce(${aiRuns.error}, '') not in ('model_quota_exceeded', 'model_unauthorized')`,
+          sql`${mediaRuns.status} = 'done'`,
+        )} as last_ok,
         (select count(*)::int from ${aiRuns}
           where ${aiRuns.createdAt} > ${window}::timestamptz and ${aiRuns.status} = 'failed'
             and coalesce(${aiRuns.error}, '') not in ('model_quota_exceeded', 'model_unauthorized')
@@ -206,7 +214,7 @@ export class SystemReadings {
       configured.length === 0
         ? sql`false`
         : sql`${suppliers.enabled} and ${suppliers.envIndex} in ${configured}
-            and (${suppliers.lastSyncAt} is null or ${suppliers.lastSyncAt} < ${stale}::timestamptz)`;
+            and coalesce(${suppliers.lastSyncAt}, ${suppliers.createdAt}) < ${stale}::timestamptz`;
     const auth = sql`${supplierErrors.code} = 'auth' and ${supplierErrors.occurredAt} > ${hour}::timestamptz`;
     const { rows } = await withoutCustomerData('read the state of the suppliers', () =>
       this.db.execute<{
@@ -306,8 +314,15 @@ export class SystemReadings {
         ? { ok: true, code: null }
         : { ok: false, code: `http_${response.status}` };
     } catch (error) {
-      const timedOut = error instanceof Error && error.name === 'TimeoutError';
-      return { ok: false, code: timedOut ? 'timeout' : 'no_answer' };
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        return { ok: false, code: 'timeout' };
+      }
+      // A failed handshake or a bad certificate is not silence: look at Caddy and its certificate.
+      const cause = (error as { cause?: { code?: unknown } }).cause?.code;
+      const tls =
+        typeof cause === 'string' &&
+        /^(CERT_|ERR_TLS|ERR_SSL|EPROTO|UNABLE_TO_|DEPTH_ZERO|SELF_SIGNED)/.test(cause);
+      return { ok: false, code: tls ? 'tls' : 'no_answer' };
     }
   }
 }

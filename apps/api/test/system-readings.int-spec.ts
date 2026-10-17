@@ -106,6 +106,14 @@ describe('what system.watch reads', () => {
       fixtures.run(turn, conversation!.id, values);
     await run({ status: 'replied', costUsd: 0.0004, createdAt: ago(60 * MINUTE) });
     await run({ status: 'failed', error: 'model_quota_exceeded', createdAt: ago(3 * MINUTE) });
+    // A pass whose first step was paid for and whose second step the model refused for the money:
+    // one row, both a call that went through and a refusal, with the same moment.
+    await run({
+      status: 'failed',
+      error: 'model_quota_exceeded',
+      costUsd: 0.0002,
+      createdAt: ago(2 * MINUTE),
+    });
     for (const minutes of [2, 4, 6, 8]) {
       await run({ status: 'failed', error: 'model_timeout', createdAt: ago(minutes * MINUTE) });
     }
@@ -211,7 +219,7 @@ describe('what system.watch reads', () => {
     expect(read.channel).toMatchObject({ session: 'STOPPED', connected: true });
     expect(read.channel?.sessionSince.getTime()).toBe(ago(7 * MINUTE).getTime());
     expect(read.openai).toEqual({
-      lastQuotaAt: ago(3 * MINUTE),
+      lastQuotaAt: ago(2 * MINUTE),
       lastKeyAt: ago(4 * MINUTE),
       lastOkAt: ago(60 * MINUTE),
       failedRuns: 4,
@@ -232,6 +240,34 @@ describe('what system.watch reads', () => {
       failedDeliveries: 3,
     });
     expect(warnings).toEqual([]);
+  });
+
+  it('knows a number was linked here after the watchdog forgot its session: its messages stay', async () => {
+    await db.delete(whatsappSession);
+    try {
+      expect((await readings().read(NOW)).channel).toMatchObject({ connected: true });
+    } finally {
+      await db.insert(whatsappSession).values({ name: 'default', connectedAt: ago(60 * MINUTE) });
+    }
+  });
+
+  it('does not call a supplier that never synced stale until it is 48 hours old', async () => {
+    const set = (createdAt: Date) =>
+      db
+        .update(suppliers)
+        .set({ lastSyncAt: null, createdAt })
+        .where(sql`${suppliers.code} = 'kompas'`);
+    try {
+      await set(NOW);
+      expect((await readings().read(NOW)).suppliers).toMatchObject({ staleCatalogs: 1 });
+      await set(ago(3 * 24 * 60 * MINUTE));
+      expect((await readings().read(NOW)).suppliers).toMatchObject({ staleCatalogs: 2 });
+    } finally {
+      await db
+        .update(suppliers)
+        .set({ lastSyncAt: ago(60 * MINUTE) })
+        .where(sql`${suppliers.code} = 'kompas'`);
+    }
   });
 
   it('watches only what is configured here: no WAHA, no supplier, no disk, no status, no domain', async () => {
@@ -299,6 +335,14 @@ describe('what system.watch reads', () => {
     expect(read.backup).toMatchObject({ version: 1, backup: { outcome: 'ok' }, check: null });
     expect(read.public).toEqual({ ok: false, code: 'no_answer' });
     answer = 200;
+  });
+
+  it('names a failed handshake of TLS apart from silence', async () => {
+    const secure = publicUrl.replace('http://', 'https://');
+    expect((await readings({ publicUrl: secure }).read(NOW)).public).toEqual({
+      ok: false,
+      code: 'tls',
+    });
   });
 
   it('leaves out a group it cannot read, naming the group and the error alone', async () => {
