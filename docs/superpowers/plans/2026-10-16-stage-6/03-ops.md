@@ -1645,13 +1645,17 @@ vi.mock('node:crypto', async (importOriginal) => {
   return {
     ...actual,
     // A derivation that takes 20 ms and counts how many run at once.
+    // A password `throws` throws at once (as scrypt does for parameters it refuses), `fails` fails
+    // in its callback.
     scrypt: (...args: unknown[]) => {
-      const callback = args.at(-1) as (error: Error | null, key: Buffer) => void;
+      const callback = args.at(-1) as (error: Error | null, key?: Buffer) => void;
+      if (args[0] === 'throws') throw new RangeError('refused');
       calls.running += 1;
       calls.peak = Math.max(calls.peak, calls.running);
       setTimeout(() => {
         calls.running -= 1;
-        callback(null, Buffer.alloc(32, 1));
+        if (args[0] === 'fails') callback(new Error('failed'));
+        else callback(null, Buffer.alloc(32, 1));
       }, 20);
     },
   };
@@ -1677,13 +1681,31 @@ describe('the derivations of passwords at once', () => {
     expect(results.slice(6)).toEqual([true, true, true, true]);
   });
 
-  it('frees the slot of a derivation that fails', async () => {
+  it('frees the slot of a derivation that fails or throws, waiting or not', async () => {
+    const stored = await hashPassword('first');
     calls.peak = 0;
-    // A hash scrypt refuses (N not a power of two) is false, not a crash, and holds no slot.
-    expect(await verifyPassword('x', 'scrypt$3$8$2$AAAAAAAAAAAAAAAAAAAAAA$AAAA')).toBe(false);
-    const after = await Promise.all(Array.from({ length: 5 }, () => hashPassword('y')));
-    expect(after).toHaveLength(5);
-    expect(calls.peak).toBeLessThanOrEqual(SCRYPT_CONCURRENCY);
+
+    // Twelve at once: eight of them fail, four of those while waiting their turn.
+    const results = await Promise.allSettled([
+      ...Array.from({ length: 4 }, () => verifyPassword('fails', stored)),
+      ...Array.from({ length: 4 }, () => hashPassword('throws')),
+      ...Array.from({ length: 4 }, () => hashPassword('second')),
+    ]);
+    expect(results.map((result) => result.status)).toEqual([
+      ...Array<string>(4).fill('fulfilled'),
+      ...Array<string>(4).fill('rejected'),
+      ...Array<string>(4).fill('fulfilled'),
+    ]);
+    expect(
+      results.slice(0, 4).map((result) => (result as PromiseFulfilledResult<unknown>).value),
+    ).toEqual([false, false, false, false]);
+    expect(calls.peak).toBe(SCRYPT_CONCURRENCY);
+    expect(calls.running).toBe(0);
+
+    // Every slot is free again: four more run at once, none waits for good.
+    calls.peak = 0;
+    await Promise.all(Array.from({ length: 4 }, () => hashPassword('third')));
+    expect(calls.peak).toBe(SCRYPT_CONCURRENCY);
   });
 });
 ```
@@ -1692,7 +1714,7 @@ describe('the derivations of passwords at once', () => {
 
 Run: `pnpm vitest run deploy/test/runtime.spec.ts apps/api/src/auth/password-concurrency.spec.ts`
 
-Expected: FAIL — `Test Files  2 failed (2)`, `Tests  7 failed (7)`: у очереди — `AssertionError: expected undefined to be 4` и `TypeError: expected value must be number or bigint, received "undefined"` (константы `SCRYPT_CONCURRENCY` ещё нет; с одной константой без очереди первый тест дал бы `expected 10 to be 4`); у `runtime.spec.ts`: `Error: db has no mem_limit`; `expected undefined to be 256` (кучи в команде нет); `Error: deploy.sh sets no WEB_MEMORY`; у `waha` — `expected '  waha:\n    image: devlikeapro/waha:…' to match /healthcheck:/`; `deploy.sh` — `expected '#!/usr/bin/env bash…' to match /timeout --foreground -k 30 "\$PULL_TI…/`.
+Expected: FAIL — `Test Files  2 failed (2)`, `Tests  7 failed (7)`: у очереди — `AssertionError: expected undefined to be 4` и `AssertionError: expected 8 to be undefined` (константы `SCRYPT_CONCURRENCY` ещё нет; с одной константой без очереди первый тест дал бы `expected 10 to be 4`); у `runtime.spec.ts`: `Error: db has no mem_limit`; `expected undefined to be 256` (кучи в команде нет); `Error: deploy.sh sets no WEB_MEMORY`; у `waha` — `expected '  waha:\n    image: devlikeapro/waha:…' to match /healthcheck:/`; `deploy.sh` — `expected '#!/usr/bin/env bash…' to match /timeout --foreground -k 30 "\$PULL_TI…/`.
 
 - [ ] **Step 3: Пределы, WAHA и сроки**
 
@@ -3583,7 +3605,7 @@ edit(MAP, [
         """ (ключей Healthchecks.io нет — тревоги видны только в админке).
 """,
         """ (ключей Healthchecks.io нет — тревоги видны только в админке).
-- **Часть 3** — план `03-ops.md` (6 задач кода и проверки, задача документов и шаги координатора после выкладки): миграция `0037_ops_indexes` (индексы `ai_runs_failed_created_at_idx` и `ai_turns_created_at_idx` обычным `CREATE INDEX`, `ai_runs.turn_id` → `SET NULL`, `REVOKE CONNECT` от `PUBLIC`); `removeOldAiTurns` (180 дней) и 23001 в `removeOldSearches`; отказ `NODE_OPTIONS`/`NODE_EXTRA_CA_CERTS`; пределы памяти и куча в `compose.yaml` и пробном релизе, `healthcheck`/`read_only`/`cap_drop` у WAHA, сроки шагов `deploy.sh`; очистка GHCR (`deploy/ghcr-cleanup.ts`, задача `cleanup`). Основа — `main` cfe4c08. Тесты: 3261 → 3289 (файлов 330 → 336). Локальная проверка (задача 6): настоящий `deploy.sh` (в контейнере с Docker CLI) на стеке `amin-s6p3` — первая выкладка с WAHA `code 0` (WAHA здоров через 10 с после старта), пределы `docker inspect` — 1073741824 / 536870912 / 805306368 / 1073741824 / 134217728, кучи 256 и 512 в командах; сессия GOWS под `read_only` и `cap_drop: ALL` — `SCAN_QR_CODE`; вторая выкладка — `code 0` за 16 с (копия, миграции, пробный релиз с пределами), откат — `code 0` за 15 с; зависший `pg_dump` (`BACKUP_TIMEOUT=20`) — отказ `code 1` за 22 с, сеансов `amin-deploy-backup` 0, блокировки свободны, прежний релиз служит; память после всего — db 95, web 67, worker 97, waha 368, caddy 25 МиБ, перезапусков и `OOMKilled` — 0; `e2e-smoke.sh` — `4 passed`.
+- **Часть 3** — план `03-ops.md` (6 задач кода и проверки, задача документов и шаги координатора после выкладки): миграция `0037_ops_indexes` (индексы `ai_runs_failed_created_at_idx` и `ai_turns_created_at_idx` обычным `CREATE INDEX`, `ai_runs.turn_id` → `SET NULL`, `REVOKE CONNECT` от `PUBLIC`); `removeOldAiTurns` (180 дней) и 23001 в `removeOldSearches`; отказ `NODE_OPTIONS`/`NODE_EXTRA_CA_CERTS`; пределы памяти и куча в `compose.yaml` и пробном релизе, `healthcheck`/`read_only`/`cap_drop` у WAHA, сроки шагов `deploy.sh`; очистка GHCR (`deploy/ghcr-cleanup.ts`, задача `cleanup`). Основа — `main` cfe4c08 (перенесена на e88c337 — итоги части 2 в карте). Тесты: 3261 → 3289 (файлов 330 → 336). Локальная проверка (задача 6): настоящий `deploy.sh` (в контейнере с Docker CLI) на стеке `amin-s6p3` — первая выкладка с WAHA `code 0` (WAHA здоров через 10 с после старта), пределы `docker inspect` — 1073741824 / 536870912 / 805306368 / 1073741824 / 134217728, кучи 256 и 512 в командах; сессия GOWS под `read_only` и `cap_drop: ALL` — `SCAN_QR_CODE`; вторая выкладка — `code 0` за 16 с (копия, миграции, пробный релиз с пределами), откат — `code 0` за 15 с; зависший `pg_dump` (`BACKUP_TIMEOUT=20`) — отказ `code 1` за 22 с, сеансов `amin-deploy-backup` 0, блокировки свободны, прежний релиз служит; память после всего — db 95, web 67, worker 97, waha 368, caddy 25 МиБ, перезапусков и `OOMKilled` — 0; `e2e-smoke.sh` — `4 passed`. Построчная проверка (opus): CRITICAL 0, IMPORTANT 3 (восемь `scrypt` сразу — 69 + 8 × 64 МиБ больше 512 МБ web, их набирают с двух адресов без пароля — очередь `SCRYPT_CONCURRENCY` 4 в `password.ts`; правка карты задачи 7 после переноса на `main` e88c337; проверки WAHA под `read_only` на живой сессии и откат только `waha`), MINOR 5 (`REVOKE` и восстановленная копия, красная `cleanup` в README, 3 или 4 образа сервера, «started» в комментариях очистки, Docker 25+ для `start_interval`) — внесены коммитом a79065c. Итоговая проверка (opus): 1 правка одним коммитом — тест очереди проверял отказ, который до `scrypt` не доходил (`parse` отклонял хеш раньше): теперь отказ в обратном вызове и исключение `scrypt`, в том числе у ждущих очереди, и после них все 4 места снова свободны (с утечкой места тест зависает); в задаче 8 — `--profile whatsapp` у журнала WAHA шага 1 и `cd /opt/amin` шага 3. Итог ветки: `pnpm check` — `Tests  3289 passed (3289)`, `Test Files  336 passed (336)`; `pnpm build` и `e2e-smoke.sh` — `4 passed`; `db:check` — `Everything's fine`; `check-files` — `19 files, 0 problem(s)`; `shellcheck` 0.11.0 и `actionlint` 1.7.7 — 0.
   - После выкладки (координатор): пределы и перезапуски (`docker inspect`), `docker stats`, `REVOKE` и индексы, задача `cleanup` — числа сюда.
 """,
     ),
@@ -3627,7 +3649,7 @@ grep -E 'deploy: (done|REFUSED|ROLLING)|WAHA did not' deploy.log | tail -n 2 | s
 sudo -u deploy docker update --memory 1g --memory-swap 2g amin-db-1 >/dev/null && echo db-limited
 ```
 
-Expected: последняя строка — `deploy: done: ghcr.io/kubatbek-a/amintravel:<коммит слияния> serves` (код 4 «WAHA did not start or did not become healthy» — разбор: `sudo -u deploy docker compose logs --since 10m waha | grep -ciE 'EROFS|read-only|EACCES|not permitted'`; при ненулевом — откат ниже, шаг 3); `db-limited`.
+Expected: последняя строка — `deploy: done: ghcr.io/kubatbek-a/amintravel:<коммит слияния> serves` (код 4 «WAHA did not start or did not become healthy» — разбор: `sudo -u deploy docker compose --profile whatsapp logs --since 10m waha 2>&1 | grep -ciE 'EROFS|read-only file system|EACCES|operation not permitted' || true`; при ненулевом — откат ниже, шаг 3); `db-limited`.
 
 - [ ] **Step 2: Пределы, здоровье, команды**
 
@@ -3651,6 +3673,7 @@ Expected: `db 1073741824`, `web 536870912 … healthy`, `worker 805306368 … he
 Run:
 
 ```bash
+cd /opt/amin
 q() { sudo -u deploy docker compose exec -T db psql -U amin -d amin -Atc "$1"; }
 q "select count(*) from pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a where d.datname = 'amin' and a.grantee = 0 and a.privilege_type = 'CONNECT'"
 q "select count(*) from pg_indexes where indexname in ('ai_runs_failed_created_at_idx', 'ai_turns_created_at_idx')"

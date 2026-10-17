@@ -7,13 +7,17 @@ vi.mock('node:crypto', async (importOriginal) => {
   return {
     ...actual,
     // A derivation that takes 20 ms and counts how many run at once.
+    // A password `throws` throws at once (as scrypt does for parameters it refuses), `fails` fails
+    // in its callback.
     scrypt: (...args: unknown[]) => {
-      const callback = args.at(-1) as (error: Error | null, key: Buffer) => void;
+      const callback = args.at(-1) as (error: Error | null, key?: Buffer) => void;
+      if (args[0] === 'throws') throw new RangeError('refused');
       calls.running += 1;
       calls.peak = Math.max(calls.peak, calls.running);
       setTimeout(() => {
         calls.running -= 1;
-        callback(null, Buffer.alloc(32, 1));
+        if (args[0] === 'fails') callback(new Error('failed'));
+        else callback(null, Buffer.alloc(32, 1));
       }, 20);
     },
   };
@@ -39,12 +43,30 @@ describe('the derivations of passwords at once', () => {
     expect(results.slice(6)).toEqual([true, true, true, true]);
   });
 
-  it('frees the slot of a derivation that fails', async () => {
+  it('frees the slot of a derivation that fails or throws, waiting or not', async () => {
+    const stored = await hashPassword('first');
     calls.peak = 0;
-    // A hash scrypt refuses (N not a power of two) is false, not a crash, and holds no slot.
-    expect(await verifyPassword('x', 'scrypt$3$8$2$AAAAAAAAAAAAAAAAAAAAAA$AAAA')).toBe(false);
-    const after = await Promise.all(Array.from({ length: 5 }, () => hashPassword('y')));
-    expect(after).toHaveLength(5);
-    expect(calls.peak).toBeLessThanOrEqual(SCRYPT_CONCURRENCY);
+
+    // Twelve at once: eight of them fail, four of those while waiting their turn.
+    const results = await Promise.allSettled([
+      ...Array.from({ length: 4 }, () => verifyPassword('fails', stored)),
+      ...Array.from({ length: 4 }, () => hashPassword('throws')),
+      ...Array.from({ length: 4 }, () => hashPassword('second')),
+    ]);
+    expect(results.map((result) => result.status)).toEqual([
+      ...Array<string>(4).fill('fulfilled'),
+      ...Array<string>(4).fill('rejected'),
+      ...Array<string>(4).fill('fulfilled'),
+    ]);
+    expect(
+      results.slice(0, 4).map((result) => (result as PromiseFulfilledResult<unknown>).value),
+    ).toEqual([false, false, false, false]);
+    expect(calls.peak).toBe(SCRYPT_CONCURRENCY);
+    expect(calls.running).toBe(0);
+
+    // Every slot is free again: four more run at once, none waits for good.
+    calls.peak = 0;
+    await Promise.all(Array.from({ length: 4 }, () => hashPassword('third')));
+    expect(calls.peak).toBe(SCRYPT_CONCURRENCY);
   });
 });
