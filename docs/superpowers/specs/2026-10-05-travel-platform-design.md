@@ -114,6 +114,7 @@
 | Таблица | Ключевые поля |
 |---|---|
 | `ai_runs` | `conversation_id`, `trigger_message_id`, `model`, `status`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `duration_ms`, `error` |
+| `ai_turns` | `conversation_id`, `status`, `lease_until`, `restarts` — ход AI (одна аренда на диалог); законченные хранятся 180 дней (этап 6), их проходы `ai_runs` остаются (`turn_id` пустеет) |
 | `tool_calls` | `ai_run_id`, `name`, `input` (jsonb), `output` (jsonb), `status`, `duration_ms` |
 | `media_runs` | `attachment_id`, `conversation_id`, `kind` (`transcribe`, `describe`), `model`, `status`, `audio_seconds`, `input_tokens`, `output_tokens`, `cost_usd` (входит в дневной предел AI вместе с `ai_runs`), `duration_ms`, `error` |
 | `supplier_requests` | `tool_call_id` (может быть пустым), `supplier_id`, `action`, `params` (jsonb, без токена), `http_status`, `duration_ms`, `result_count`, `error`, `response_sample` (усечённый ответ) |
@@ -407,9 +408,9 @@
 ## 13. Инфраструктура и деплой
 
 - VPS в Германии (Hetzner), от 4 ГБ памяти, статический IPv4. Аккаунт на турфирму. Прокси рядом с Кыргызстаном подключается только для WAHA и только при признаках проблем с сессией.
-- Docker Compose: `proxy` (HTTPS), `web`, `worker`, `postgres`, `waha`.
+- Docker Compose: `proxy` (HTTPS), `web`, `worker`, `postgres`, `waha`; у каждого контейнера предел памяти (этап 6: web 512 МБ, worker 768 МБ, PostgreSQL 1 ГБ, WAHA 1 ГБ, Caddy 128 МБ), у WAHA — проверка живости по HTTP (`/ping`), не по сессии WhatsApp.
 - Домен: `admin.<домен>` — админка и API; тот же домен — webhook, страница политики конфиденциальности и страница о компании.
-- GitHub Actions: проверка типов, тесты, сборка образа, выкладка на сервер, миграции базы перед запуском новой версии. Откат — запуск предыдущего образа.
+- GitHub Actions: проверка типов, тесты, сборка образа, выкладка на сервер, миграции базы перед запуском новой версии. Откат — запуск предыдущего образа. В реестре образов хранятся 20 последних версий и образы сервера (очистка после каждой выкладки, этап 6); у шагов выкладки — сроки: зависший шаг завершает её отказом.
 - Наблюдаемость: структурные журналы, раздел «Ошибки» админки, тревоги платформы (`system.watch`, этап 6) и внешний сторож Healthchecks.io — пульс сервера и тревоги по областям (WhatsApp, OpenAI, поставщики, очередь, диск, доступность снаружи, копии) владельцу письмом или в Telegram; Sentry не подключается (тексты ошибок и стеки ушли бы третьей стороне).
 - Локальная разработка: тот же Compose без `proxy`, WAHA подключён к отдельному тестовому номеру; webhook Meta для Instagram доставляется через туннель; запросы к поставщикам недоступны с чужого IP, поэтому локально адаптер работает на сохранённых образцах.
 
