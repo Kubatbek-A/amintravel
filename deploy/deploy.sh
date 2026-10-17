@@ -220,7 +220,7 @@ pull_if_missing() {
   if ! docker image inspect "$1" >/dev/null 2>&1; then
     log "pulling $1"
     timeout --foreground -k 30 "$PULL_TIMEOUT" docker pull --quiet "$1" >/dev/null ||
-      refuse "$1 could not be pulled within ${PULL_TIMEOUT}s"
+      refuse "$1 could not be pulled: an error, or longer than ${PULL_TIMEOUT}s"
   fi
 }
 # use_image REF: name:tag@sha256:… is pulled by that digest (a tag in the registry can be moved,
