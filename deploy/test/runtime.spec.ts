@@ -66,7 +66,7 @@ describe('the runtime of the stack', () => {
   });
 
   it('leaves web and worker room outside their heap', () => {
-    // web: a sign-in takes 64 MiB outside the heap (scrypt), eight may run at once.
+    // web: a sign-in takes 64 MiB outside the heap (scrypt), four at most run at once (password.ts).
     expect(heapOf('web')).toBe(256);
     expect(heapOf('web')! + 4 * 64).toBeLessThanOrEqual(memoryOf('web'));
     // worker: the files of two transcriptions and two photos are buffers outside the heap.

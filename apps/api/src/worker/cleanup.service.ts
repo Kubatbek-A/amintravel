@@ -25,7 +25,7 @@ export interface CleanupResult {
   channelEvents: number;
   /** Calls of the AI's tools made more than 90 days ago removed. */
   toolCalls: number;
-  /** Turns of the AI over more than 180 days ago removed (their passes stay). */
+  /** Turns of the AI started more than 180 days ago (and over) removed (their passes stay). */
   aiTurns: number;
   /** Files of messages left half-written more than a day ago removed. */
   partialFiles: number;
@@ -44,7 +44,7 @@ export const PARTIAL_FILE_MAX_AGE_MS = 24 * 60 * 60_000;
  * offers, in bounded batches (`removeOldSearches`; a lead made meanwhile on one of their offers
  * puts its search off, not the cleanup), the failed requests to suppliers older than 30 days
  * (`removeOldSupplierErrors`), the events of the channels received more than 30 days ago
- * (`removeOldChannelEvents`), the turns of the AI over more than 180 days ago (`removeOldAiTurns`;
+ * (`removeOldChannelEvents`), the turns of the AI started more than 180 days ago and over (`removeOldAiTurns`;
  * their passes stay), and the files of messages a killed worker left half-written more than a day
  * ago (FileStorage.sweep; none without a storage; in the first quarter of every hour only).
  */

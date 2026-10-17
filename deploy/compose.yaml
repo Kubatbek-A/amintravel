@@ -88,7 +88,7 @@ services:
   web:
     <<: *app
     # The heap of V8: half the limit — a sign-in hashes its password with scrypt outside the heap
-    # (64 MiB each, up to 8 at once: UV_THREADPOOL_SIZE).
+    # (64 MiB each, at most 4 at once: SCRYPT_CONCURRENCY in auth/password.ts).
     command: ['node', '--max-old-space-size=256', 'dist/main.js']
     mem_limit: 512m
     environment:
@@ -219,6 +219,7 @@ services:
       # session that reconnects is the channel watchdog's business (it restarts the session through
       # the API). Docker never restarts a container for being unhealthy: the state lets deploy.sh
       # wait for a WAHA that started (`up --wait`) and shows in `docker ps`.
+      # start_interval needs Docker Engine 25 or newer (the server has 29).
       test:
         - CMD
         - node

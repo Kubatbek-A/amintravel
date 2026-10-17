@@ -59,17 +59,42 @@ export function generatePassword(): string {
   return encode(randomBytes(15));
 }
 
+/**
+ * At most this many derivations run at once (stage 6, part 3): each takes 64 MiB outside the heap,
+ * and web has 512 MiB (compose.yaml) — the eight the thread pool would run at once
+ * (UV_THREADPOOL_SIZE) are more than that. The others wait their turn, in order.
+ */
+export const SCRYPT_CONCURRENCY = 4;
+let scryptRunning = 0;
+const scryptWaiting: (() => void)[] = [];
+
+async function oneAtATurn<T>(task: () => Promise<T>): Promise<T> {
+  if (scryptRunning < SCRYPT_CONCURRENCY) scryptRunning += 1;
+  else await new Promise<void>((resolve) => scryptWaiting.push(resolve));
+  try {
+    return await task();
+  } finally {
+    // The slot passes to the next one waiting, or is freed.
+    const next = scryptWaiting.shift();
+    if (next === undefined) scryptRunning -= 1;
+    else next();
+  }
+}
+
 function derive(password: string, salt: Buffer, params: ScryptParams): Promise<Buffer> {
   // Runs on the libuv thread pool, so a login does not block the event loop for a quarter second.
-  return new Promise((resolve, reject) => {
-    scrypt(
-      password.normalize('NFC'),
-      salt,
-      KEY_BYTES,
-      { ...params, maxmem: MAX_MEMORY_BYTES },
-      (error, key) => (error ? reject(error) : resolve(key)),
-    );
-  });
+  return oneAtATurn(
+    () =>
+      new Promise((resolve, reject) => {
+        scrypt(
+          password.normalize('NFC'),
+          salt,
+          KEY_BYTES,
+          { ...params, maxmem: MAX_MEMORY_BYTES },
+          (error, key) => (error ? reject(error) : resolve(key)),
+        );
+      }),
+  );
 }
 
 function parse(stored: string): { params: ScryptParams; salt: Buffer; key: Buffer } | undefined {

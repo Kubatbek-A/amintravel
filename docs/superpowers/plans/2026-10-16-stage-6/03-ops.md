@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ] `) syntax for tracking.
 
-**Основа — `main` `cfe4c08`** (часть 2 слита: тревоги `system.watch`, миграция `0036_system_alerts`; до части — `Tests  3261`, `Test Files  330`, в полном прогоне одно ложное падение `samo-prices.spec.ts › a large answer`; 37 миграций, последняя `0036_system_alerts`). Рабочая ветка `stage-6-part-3` (worktree `$S/s6p3-run`, `S=/private/tmp/claude-501/-Users-gulbadam-Desktop-Own-untitled-folder/05ff7293-c1d9-4aba-9f40-ed3079fc8e8c/scratchpad`). **Миграция `0037_ops_indexes`.**
+**Основа — `main` `cfe4c08`** (ветка перенесена координатором на `main` e88c337 — только итоги части 2 в карте; правка карты задачи 7 написана по e88c337) (часть 2 слита: тревоги `system.watch`, миграция `0036_system_alerts`; до части — `Tests  3261`, `Test Files  330`, в полном прогоне одно ложное падение `samo-prices.spec.ts › a large answer`; 37 миграций, последняя `0036_system_alerts`). Рабочая ветка `stage-6-part-3` (worktree `$S/s6p3-run`, `S=/private/tmp/claude-501/-Users-gulbadam-Desktop-Own-untitled-folder/05ff7293-c1d9-4aba-9f40-ed3079fc8e8c/scratchpad`). **Миграция `0037_ops_indexes`.**
 
 **Goal:** До подключения рабочего номера платформа выдерживает рабочий поток и сама не зависает: у каждого контейнера свой предел памяти (утёкший процесс убивает только себя), WAHA считается живым по своему HTTP-серверу, а не по сессии WhatsApp, каждый шаг выкладки ограничен сроком и не держит блокировки вечно, индексы под сбои AI и срок хода построены, пока таблицы малы, очистка не падает из-за заявки, сделанной в ту же секунду, ходы AI не копятся без срока (проходы — расход по дням — остаются), Node не принимает флагов и сертификатов из окружения, а реестр образов не растёт бесконечно.
 
@@ -22,9 +22,9 @@
 | `CREATE INDEX` без `CONCURRENTLY` | мигратор drizzle применяет все новые миграции **одной транзакцией** (`migrate.ts`), а `CREATE INDEX CONCURRENTLY` в транзакции невозможен. Обычный `CREATE INDEX` держит запись в таблицу, пока строит индекс, — на сотнях строк `ai_runs`/`ai_turns` это миллисекунды; ожидание чужой блокировки — не дольше 10 с (`MIGRATE_LOCK_TIMEOUT`), иначе выкладка отказывается, ничего не изменив. После запуска — `CONCURRENTLY` отдельной миграцией вне транзакции (раздел 6 карты) | задача 1 |
 | Срок `ai_turns` | 180 дней после начала, только законченные (`running` остаётся), пачками по 1 000, не больше 20 пачек за запуск `cleanup.run`. Удаление хода **каскадом удаляло бы его проходы** `ai_runs` — а они хранятся всегда (расход по дням и вкладка «AI» — решение владельца, этап 4, вопрос 6): внешний ключ `ai_runs.turn_id` меняется на `ON DELETE SET NULL`, столбец — допускает пустое. Трасса старого ответа показывает один его проход | задачи 1, 2 |
 | 23001 в `removeOldSearches` | удаление предложений пачки — одна команда: при `RESTRICT` (заявка пришла между выбором и удалением) не удалено ничего; пачка выбирается заново (поиск заявки в неё уже не попадает), выбор считается в пределе пачек запуска — запуск конечен | задача 2 |
-| `REVOKE CONNECT` | миграцией, а не в `deploy.sh`: по имени текущей базы (`current_database()`), так что базы тестов и проверки восстановления получают то же; владелец `amin` (и суперпользователь) подключается как раньше, роль `waha` — только к своим базам и к `postgres`. Тест — настоящим входом роли без прав (`42501`) | задача 1 |
+| `REVOKE CONNECT` | миграцией, а не в `deploy.sh`: по имени текущей базы (`current_database()`), так что базы тестов получают то же (восстановленная копия — нет: `pg_dump` без `--create` не переносит права базы; после `backup.sh restore` — одна команда из README); владелец `amin` (и суперпользователь) подключается как раньше, роль `waha` — только к своим базам и к `postgres`. Тест — настоящим входом роли без прав (`42501`) | задача 1 |
 | `NODE_OPTIONS`, `NODE_EXTRA_CA_CERTS` | отказ всегда (как `NODE_USE_ENV_PROXY`), не только в `production`: флаги процессов amin — в командной строке (`compose.yaml`), отладка — `node --inspect …` | задача 3 |
-| Пределы памяти | web 512m/куча 256, worker 768m/куча 512, db 1g, `migrate` 384m, waha 1g, caddy 128m + `GOMEMLIMIT=100MiB` (расчёт — в задаче 4). Отступление от ориентира карты: web 512 МБ вместо 384 — вход хеширует пароль `scrypt` вне кучи (64 МиБ на вход, до 8 одновременно). Сумма долгоживущих 3 456 МиБ — больше 3,2 ГБ карты на 0,2 ГиБ: это потолки, а не занятая память (~0,75 ГиБ); копия и проверка восстановления ночью (512 + 384 МБ) упираются не в сумму пределов, а в занятую память | задача 4 |
+| Пределы памяти | web 512m/куча 256, worker 768m/куча 512, db 1g, `migrate` 384m, waha 1g, caddy 128m + `GOMEMLIMIT=100MiB` (расчёт — в задаче 4). Отступление от ориентира карты: web 512 МБ вместо 384 — вход хеширует пароль `scrypt` вне кучи (64 МиБ на вход, не больше 4 одновременно — очередь `SCRYPT_CONCURRENCY` в `password.ts`: 8 сразу, как позволяет пул libuv, не помещаются в 512 МБ). Сумма долгоживущих 3 456 МиБ — больше 3,2 ГБ карты на 0,2 ГиБ: это потолки, а не занятая память (~0,75 ГиБ); копия и проверка восстановления ночью (512 + 384 МБ) упираются не в сумму пределов, а в занятую память | задача 4 |
 | Куча в команде | `command: ['node', '--max-old-space-size=…', 'dist/…']` у web и worker в `compose.yaml` и у пробного релиза в `deploy.sh` (`WEB_HEAP_MB`, `WORKER_HEAP_MB`); `NODE_OPTIONS` отказан (задача 3). Откат на образ до части 3 — те же флаги, им понятные (Node 24) | задача 4 |
 | `healthcheck` WAHA | `node -e fetch('http://127.0.0.1:3000/ping')` (в образе есть `node`; `/ping` открыт без ключа; `curl` тоже есть, `wget` — нет), раз в 30 с, срок 10 с, 3 промаха, `start_period` 60 с с проверкой раз в 5 с. Сессия WhatsApp на это не влияет: короткий сбой WhatsApp — дело сторожа канала (перезапуск сессии через API); Docker нездоровый контейнер **не перезапускает** (только упавший) — состояние нужно `deploy.sh` (`up --wait`, код 4) и видно в `docker ps` | задача 4 |
 | `read_only`, `cap_drop` WAHA | включены: `docker diff` WAHA пуст после живых проверок этапа 3 (пишет только в PostgreSQL и `/tmp` — `tmpfs`), привилегии Linux ему не нужны — проверено в задаче 6 на локальном стеке с GOWS (сессия до `SCAN_QR_CODE`) | задачи 4, 6 |
@@ -59,10 +59,10 @@
 | 1 | `Tests  3266 passed (3266)`, `Test Files  331 passed (331)` |
 | 2 | `Tests  3273` (`3272 passed`, `1 failed` — ложное `samo-prices.spec.ts`, отдельно `59 passed`), `Test Files  333` |
 | 3 | `Tests  3276` (`3275 passed`, `1 failed` — то же ложное), `Test Files  333` |
-| 4 | `Tests  3281` (`3280 passed`, `1 failed` — то же ложное), `Test Files  334` |
-| 5 | `Tests  3287 passed (3287)`, `Test Files  335 passed (335)` |
+| 4 | `Tests  3283` (`3282 passed`, `1 failed` — то же ложное), `Test Files  335` (арифметика: +2 теста и +1 файл очереди `scrypt`; измерен только итог задачи 7) |
+| 5 | `Tests  3289 passed (3289)`, `Test Files  336 passed (336)` (арифметика, как в задаче 4) |
 | 6 | кода нет (уточнение сообщения в `deploy.sh` — тесты `deploy` `49 passed`); `pnpm build && e2e-smoke.sh` — `4 passed` |
-| 7 | `Tests  3287` (документы; 20 ложных падений под нагрузкой — `message-sender`, `channel-pipeline`, `waha-pipeline`, `samo-prices`, отдельно проходят), `Test Files  335` |
+| 7 | `Tests  3289` (`3288 passed`, `1 failed` — ложное `samo-prices.spec.ts`, отдельно `59 passed`; измерено после исправлений проверки; документы; 20 ложных падений под нагрузкой — `message-sender`, `channel-pipeline`, `waha-pipeline`, `samo-prices`, отдельно проходят), `Test Files  335` |
 
 ---
 ### Task 1: Миграция 0037 — индексы рабочего потока, проход без хода, `CONNECT` к базе только у владельца
@@ -565,7 +565,8 @@ ALTER TABLE "ai_runs" DROP CONSTRAINT IF EXISTS "ai_runs_turn_id_ai_turns_id_fk"
 ALTER TABLE "ai_runs" ADD CONSTRAINT "ai_runs_turn_id_ai_turns_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."ai_turns"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 -- Only the owner (and a superuser) connects to the database of the platform: WAHA's role `waha`
 -- (deploy.sh) keeps the databases it makes itself and has no business here (stage 3, part 7). By
--- its own name, so the databases of the tests and of the restore check get the same.
+-- its own name, so the databases of the tests get the same. A restored copy does not: pg_dump
+-- leaves the privileges of the database out, and its journal says 0037 is applied (README).
 DO $$
 BEGIN
   EXECUTE format('REVOKE CONNECT ON DATABASE %I FROM PUBLIC', current_database());
@@ -1224,7 +1225,7 @@ export interface CleanupResult {
   channelEvents: number;
   /** Calls of the AI's tools made more than 90 days ago removed. */
   toolCalls: number;
-  /** Turns of the AI over more than 180 days ago removed (their passes stay). */
+  /** Turns of the AI started more than 180 days ago (and over) removed (their passes stay). */
   aiTurns: number;
   /** Files of messages left half-written more than a day ago removed. */
   partialFiles: number;
@@ -1243,7 +1244,7 @@ export const PARTIAL_FILE_MAX_AGE_MS = 24 * 60 * 60_000;
  * offers, in bounded batches (`removeOldSearches`; a lead made meanwhile on one of their offers
  * puts its search off, not the cleanup), the failed requests to suppliers older than 30 days
  * (`removeOldSupplierErrors`), the events of the channels received more than 30 days ago
- * (`removeOldChannelEvents`), the turns of the AI over more than 180 days ago (`removeOldAiTurns`;
+ * (`removeOldChannelEvents`), the turns of the AI started more than 180 days ago and over (`removeOldAiTurns`;
  * their passes stay), and the files of messages a killed worker left half-written more than a day
  * ago (FileStorage.sweep; none without a storage; in the first quarter of every hour only).
  */
@@ -1473,7 +1474,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 | Контейнер | `mem_limit` | Куча V8 | Почему столько |
 | --- | --- | --- | --- |
-| web | 512m | 256 МиБ | вход — `scrypt` 64 МиБ вне кучи на каждый, до 8 одновременно (`UV_THREADPOOL_SIZE=8`): 69 + 8 × 64 ≈ 580 МиБ — только при 8 входах в одну секунду; обычный пик (2–3 входа, живые обновления, ответы API) ≈ 70 + 192 + куча < 300 МиБ. Карта предлагала 384m — меньше 6 одновременных входов |
+| web | 512m | 256 МиБ | вход — `scrypt` 64 МиБ вне кучи на каждый, не больше 4 одновременно (`SCRYPT_CONCURRENCY` в `auth/password.ts`, остальные ждут очереди): 69 + 4 × 64 ≈ 325 МиБ. Без очереди пул libuv (`UV_THREADPOOL_SIZE=8`) дал бы 8 хешей сразу — 69 + 8 × 64 ≈ 580 МиБ, а такие 8 входов набираются с двух адресов без пароля (5 попыток на адрес) и убивали бы web; обычный пик (2–3 входа, живые обновления, ответы API) ≈ 70 + 192 + куча < 300 МиБ. Карта предлагала 384m — меньше 6 одновременных входов |
 | worker | 768m | 512 МиБ | обычный пик — две расшифровки (2 × 25 МБ файла + копия для запроса), два описания фото (2 × 5 МБ + base64 в куче), поиск по двум поставщикам (ответ до 4 МиБ на каждого, разбор в куче), 4 хода AI: ~250–350 МиБ; вне кучи (буферы файлов) ≤ ~150 МиБ — 512 + 150 + код ≈ 700 < 768 |
 | db | 1g | — | 172 МиБ сейчас; `shared_buffers` 128 МБ, `shm_size` 256m, рост данных на рабочем номере |
 | migrate | 384m | — | одноразовый шаг выкладки; столько же у миграций проверки восстановления (часть 1) |
@@ -1485,8 +1486,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Сроки шагов `deploy.sh`** (секунды; тесты и координатор могут сократить переменной): скачать образ — 900 (`PULL_TIMEOUT`), база здорова — 120 (`DB_TIMEOUT`, и роль WAHA), копия базы — 900 (`BACKUP_TIMEOUT`; `pg_dump --lock-wait-timeout=60s` — не ждать чужой блокировки дольше минуты), миграции — 600 (`MIGRATE_TIMEOUT`; каждая их команда и так ждёт блокировку не дольше 10 с), проверка нового релиза — 90 и переключение — 120 (были), Caddy — 120, WAHA — 180 (`WAHA_TIMEOUT`). Ожидание ночной копии (`flock -w 900`) — как было.
 
 **Files:**
-- Modify: `deploy/compose.yaml`, `deploy/deploy.sh` (замена целиком)
-- Test: `deploy/test/runtime.spec.ts` (новый)
+- Modify: `deploy/compose.yaml`, `deploy/deploy.sh`, `apps/api/src/auth/password.ts` (очередь `derive`: не больше 4 `scrypt` сразу) (замена целиком)
+- Test: `deploy/test/runtime.spec.ts` (новый), `apps/api/src/auth/password-concurrency.spec.ts` (новый)
 
 **Interfaces:**
 - Produces: `WEB_MEMORY`, `WEB_HEAP_MB`, `WORKER_MEMORY`, `WORKER_HEAP_MB`, `PULL_TIMEOUT`, `DB_TIMEOUT`, `BACKUP_TIMEOUT`, `MIGRATE_TIMEOUT`, `WAHA_TIMEOUT` (`deploy.sh`); `healthcheck` сервиса `waha`.
@@ -1564,7 +1565,7 @@ describe('the runtime of the stack', () => {
   });
 
   it('leaves web and worker room outside their heap', () => {
-    // web: a sign-in takes 64 MiB outside the heap (scrypt), eight may run at once.
+    // web: a sign-in takes 64 MiB outside the heap (scrypt), four at most run at once (password.ts).
     expect(heapOf('web')).toBe(256);
     expect(heapOf('web')! + 4 * 64).toBeLessThanOrEqual(memoryOf('web'));
     // worker: the files of two transcriptions and two photos are buffers outside the heap.
@@ -1632,11 +1633,66 @@ describe('the runtime of the stack', () => {
 });
 ```
 
+Создайте `apps/api/src/auth/password-concurrency.spec.ts` (отдельно от `password.spec.ts`, который подвержен ложным падениям по времени):
+
+```ts
+import { describe, expect, it, vi } from 'vitest';
+
+const calls = vi.hoisted(() => ({ running: 0, peak: 0 }));
+
+vi.mock('node:crypto', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:crypto')>();
+  return {
+    ...actual,
+    // A derivation that takes 20 ms and counts how many run at once.
+    scrypt: (...args: unknown[]) => {
+      const callback = args.at(-1) as (error: Error | null, key: Buffer) => void;
+      calls.running += 1;
+      calls.peak = Math.max(calls.peak, calls.running);
+      setTimeout(() => {
+        calls.running -= 1;
+        callback(null, Buffer.alloc(32, 1));
+      }, 20);
+    },
+  };
+});
+
+const { hashPassword, verifyPassword, SCRYPT_CONCURRENCY } = await import('./password.js');
+
+/** 64 MiB outside the heap each: web (512 MiB) runs at most four at once (stage 6, part 3). */
+describe('the derivations of passwords at once', () => {
+  it('runs at most SCRYPT_CONCURRENCY of them, the others in turn, and every one ends', async () => {
+    const stored = await hashPassword('first');
+    calls.peak = 0;
+
+    const results = await Promise.all([
+      ...Array.from({ length: 6 }, (_, n) => hashPassword(`password ${n}`)),
+      ...Array.from({ length: 4 }, () => verifyPassword('first', stored)),
+    ]);
+
+    expect(SCRYPT_CONCURRENCY).toBe(4);
+    expect(calls.peak).toBe(SCRYPT_CONCURRENCY);
+    expect(calls.running).toBe(0);
+    expect(results).toHaveLength(10);
+    expect(results.slice(6)).toEqual([true, true, true, true]);
+  });
+
+  it('frees the slot of a derivation that fails', async () => {
+    calls.peak = 0;
+    // A hash scrypt refuses (N not a power of two) is false, not a crash, and holds no slot.
+    expect(await verifyPassword('x', 'scrypt$3$8$2$AAAAAAAAAAAAAAAAAAAAAA$AAAA')).toBe(false);
+    const after = await Promise.all(Array.from({ length: 5 }, () => hashPassword('y')));
+    expect(after).toHaveLength(5);
+    expect(calls.peak).toBeLessThanOrEqual(SCRYPT_CONCURRENCY);
+  });
+});
+```
+
 - [ ] **Step 2: Убедиться, что тесты падают**
 
-Run: `pnpm vitest run deploy/test/runtime.spec.ts`
+Run: `pnpm vitest run deploy/test/runtime.spec.ts apps/api/src/auth/password-concurrency.spec.ts`
 
-Expected: FAIL — `Test Files  1 failed (1)`, `Tests  5 failed (5)`: `Error: db has no mem_limit`; `expected undefined to be 256` (кучи в команде нет); `Error: deploy.sh sets no WEB_MEMORY`; у `waha` — `expected '  waha:\n    image: devlikeapro/waha:…' to match /healthcheck:/`; `deploy.sh` — `expected '#!/usr/bin/env bash…' to match /timeout --foreground -k 30 "\$PULL_TI…/`.
+Expected: FAIL — `Test Files  2 failed (2)`, `Tests  7 failed (7)`: у очереди — `AssertionError: expected undefined to be 4` и `TypeError: expected value must be number or bigint, received "undefined"` (константы `SCRYPT_CONCURRENCY` ещё нет; с одной константой без очереди первый тест дал бы `expected 10 to be 4`); у `runtime.spec.ts`: `Error: db has no mem_limit`; `expected undefined to be 256` (кучи в команде нет); `Error: deploy.sh sets no WEB_MEMORY`; у `waha` — `expected '  waha:\n    image: devlikeapro/waha:…' to match /healthcheck:/`; `deploy.sh` — `expected '#!/usr/bin/env bash…' to match /timeout --foreground -k 30 "\$PULL_TI…/`.
 
 - [ ] **Step 3: Пределы, WAHA и сроки**
 
@@ -1733,7 +1789,7 @@ services:
   web:
     <<: *app
     # The heap of V8: half the limit — a sign-in hashes its password with scrypt outside the heap
-    # (64 MiB each, up to 8 at once: UV_THREADPOOL_SIZE).
+    # (64 MiB each, at most 4 at once: SCRYPT_CONCURRENCY in auth/password.ts).
     command: ['node', '--max-old-space-size=256', 'dist/main.js']
     mem_limit: 512m
     environment:
@@ -1864,6 +1920,7 @@ services:
       # session that reconnects is the channel watchdog's business (it restarts the session through
       # the API). Docker never restarts a container for being unhealthy: the state lets deploy.sh
       # wait for a WAHA that started (`up --wait`) and shows in `docker ps`.
+      # start_interval needs Docker Engine 25 or newer (the server has 29).
       test:
         - CMD
         - node
@@ -2329,24 +2386,150 @@ docker image prune -f >/dev/null 2>&1 || true
 log "done: $NEW_IMAGE serves"
 ```
 
+Замените содержимое `apps/api/src/auth/password.ts` целиком на (очередь не больше `SCRYPT_CONCURRENCY` хешей сразу, остальные ждут; web с пределом 512 МБ не вместит 8 по 64 МиБ, см. таблицу «Пределы»):
+
+```ts
+import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+
+export interface ScryptParams {
+  readonly N: number;
+  readonly r: number;
+  readonly p: number;
+}
+
+/**
+ * OWASP's recommendation for scrypt (N=2^16, r=8, p=2): about 64 MiB of memory and a quarter
+ * of a second of CPU per verification on this project's hardware. Slow on purpose: it is what
+ * makes a stolen table of hashes expensive to crack.
+ */
+export const PASSWORD_HASH_PARAMS: ScryptParams = { N: 65_536, r: 8, p: 2 };
+const ALGORITHM = 'scrypt';
+const SALT_BYTES = 16;
+const KEY_BYTES = 32;
+/**
+ * scrypt needs 128 · N · r bytes; with the parameters above that is 64 MiB. Node's default
+ * limit is 32 MiB, so the limit is raised to twice what the current parameters need.
+ * A stored hash that asks for more is refused rather than run.
+ */
+const MAX_MEMORY_BYTES = 128 * 1024 * 1024;
+
+/**
+ * Hashes a password for storage as `scrypt$N$r$p$<salt>$<key>` (salt and key in base64url).
+ * The parameters travel with the hash, so they can be raised later without resetting
+ * anyone's password: an old hash still verifies with its own parameters, and the next
+ * password change writes the new ones.
+ */
+export async function hashPassword(
+  password: string,
+  params: ScryptParams = PASSWORD_HASH_PARAMS,
+): Promise<string> {
+  const salt = randomBytes(SALT_BYTES);
+  const key = await derive(password, salt, params);
+  return [ALGORITHM, params.N, params.r, params.p, encode(salt), encode(key)].join('$');
+}
+
+/**
+ * True when `password` is the one `stored` was made from. False for a wrong password and for
+ * a stored value this code cannot read or run (another algorithm, a damaged row, parameters
+ * scrypt refuses): a hash that cannot be checked is a hash that does not match, never a crash.
+ */
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const parsed = parse(stored);
+  if (parsed === undefined) return false;
+  let key: Buffer;
+  try {
+    key = await derive(password, parsed.salt, parsed.params);
+  } catch {
+    return false;
+  }
+  return key.length === parsed.key.length && timingSafeEqual(key, parsed.key);
+}
+
+/** A random password for an account an administrator creates: 20 URL-safe characters (120 bits). */
+export function generatePassword(): string {
+  return encode(randomBytes(15));
+}
+
+/**
+ * At most this many derivations run at once (stage 6, part 3): each takes 64 MiB outside the heap,
+ * and web has 512 MiB (compose.yaml) — the eight the thread pool would run at once
+ * (UV_THREADPOOL_SIZE) are more than that. The others wait their turn, in order.
+ */
+export const SCRYPT_CONCURRENCY = 4;
+let scryptRunning = 0;
+const scryptWaiting: (() => void)[] = [];
+
+async function oneAtATurn<T>(task: () => Promise<T>): Promise<T> {
+  if (scryptRunning < SCRYPT_CONCURRENCY) scryptRunning += 1;
+  else await new Promise<void>((resolve) => scryptWaiting.push(resolve));
+  try {
+    return await task();
+  } finally {
+    // The slot passes to the next one waiting, or is freed.
+    const next = scryptWaiting.shift();
+    if (next === undefined) scryptRunning -= 1;
+    else next();
+  }
+}
+
+function derive(password: string, salt: Buffer, params: ScryptParams): Promise<Buffer> {
+  // Runs on the libuv thread pool, so a login does not block the event loop for a quarter second.
+  return oneAtATurn(
+    () =>
+      new Promise((resolve, reject) => {
+        scrypt(
+          password.normalize('NFC'),
+          salt,
+          KEY_BYTES,
+          { ...params, maxmem: MAX_MEMORY_BYTES },
+          (error, key) => (error ? reject(error) : resolve(key)),
+        );
+      }),
+  );
+}
+
+function parse(stored: string): { params: ScryptParams; salt: Buffer; key: Buffer } | undefined {
+  const parts = stored.split('$');
+  if (parts.length !== 6 || parts[0] !== ALGORITHM) return undefined;
+  const [, n, r, p, salt, key] = parts as [string, string, string, string, string, string];
+  const params = { N: Number(n), r: Number(r), p: Number(p) };
+  // What scrypt accepts (N a power of two above 1) and what this process is willing to spend
+  // (memory strictly below the limit, r and p within sane bounds).
+  const wellFormed =
+    Number.isInteger(params.N) &&
+    params.N > 1 &&
+    (params.N & (params.N - 1)) === 0 &&
+    Number.isInteger(params.r) &&
+    params.r >= 1 &&
+    params.r <= 32 &&
+    Number.isInteger(params.p) &&
+    params.p >= 1 &&
+    params.p <= 16;
+  if (!wellFormed || 128 * params.N * params.r >= MAX_MEMORY_BYTES) return undefined;
+  return { params, salt: Buffer.from(salt, 'base64url'), key: Buffer.from(key, 'base64url') };
+}
+
+const encode = (bytes: Buffer): string => bytes.toString('base64url');
+```
+
 - [ ] **Step 4: Убедиться, что тесты проходят**
 
-Run: `pnpm vitest run deploy/test/ && docker run --rm --network none -v "$PWD/deploy:/mnt:ro" -w /mnt koalaman/shellcheck:v0.11.0 deploy.sh backup-lib.sh backup.sh backup-check.sh monitor-setup.sh && echo shellcheck-clean`
+Run: `pnpm vitest run apps/api/src/auth/password-concurrency.spec.ts apps/api/src/auth/password.spec.ts && pnpm vitest run deploy/test/ && docker run --rm --network none -v "$PWD/deploy:/mnt:ro" -w /mnt koalaman/shellcheck:v0.11.0 deploy.sh backup-lib.sh backup.sh backup-check.sh monitor-setup.sh && echo shellcheck-clean`
 
 Сам стек с этими пределами поднимается и выкладывается в задаче 6 (локальная проверка).
 
-Expected: PASS — `Test Files  5 passed (5)`, `Tests  43 passed (43)`; `shellcheck-clean`
+Expected: PASS — `Test Files  2 passed (2)`, `Tests  18 passed (18)` (16 прежних в `password.spec.ts` и 2 новых); затем `Test Files  5 passed (5)`, `Tests  43 passed (43)`; `shellcheck-clean`
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3281` (`3280 passed | 1 failed`), `Test Files  334`; `prettier` (и `compose.yaml`), `eslint` — код 0. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — отдельно `Tests  59 passed (59)`; затем `pnpm build` — код 0.
+Expected: код 0; `Tests  3283` (`3282 passed | 1 failed`), `Test Files  335` (арифметика: +2 теста и +1 файл очереди `scrypt`); `prettier` (и `compose.yaml`), `eslint` — код 0. В полном прогоне упал по времени `samo-prices.spec.ts › a large answer` — отдельно `Tests  59 passed (59)`; затем `pnpm build` — код 0.
 
 - [ ] **Step 6: Коммит**
 
 ```bash
-git add deploy/compose.yaml deploy/deploy.sh deploy/test/runtime.spec.ts
+git add deploy/compose.yaml deploy/deploy.sh deploy/test/runtime.spec.ts apps/api/src/auth/password.ts apps/api/src/auth/password-concurrency.spec.ts
 git commit -m "feat(deploy): a limit of memory for every container and the heap of web and worker, the release check under the same; WAHA alive by its HTTP server, read-only, without privileges; every step of a deploy that could hang has a time limit
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
@@ -3063,7 +3246,7 @@ Expected: PASS — `Test Files  6 passed (6)`, `Tests  49 passed (49)`; `tsc-ok`
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3287 passed (3287)`, `Test Files  335 passed (335)`; `prettier`, `eslint` и `pnpm build` — код 0. Сверх плана проверено `actionlint` 1.7.7 (образ `rhysd/actionlint:1.7.7`, с `shellcheck` шагов) по `deploy.yml` и `ci.yml` — 0 замечаний.
+Expected: код 0; `Tests  3289 passed (3289)`, `Test Files  336 passed (336)` (арифметика, как в задаче 4); `prettier`, `eslint` и `pnpm build` — код 0. Сверх плана проверено `actionlint` 1.7.7 (образ `rhysd/actionlint:1.7.7`, с `shellcheck` шагов) по `deploy.yml` и `ci.yml` — 0 замечаний.
 
 - [ ] **Step 6: Коммит**
 
@@ -3305,7 +3488,7 @@ edit('README.md', [
     ),
     (
         """журналы контейнеров ограничены 5 файлами по 10 МБ.""",
-        """журналы контейнеров ограничены 5 файлами по 10 МБ. **Пределы памяти** (этап 6, часть 3; замер 2026-10-16: web 69, worker 88, db 172, waha 408, caddy 11 МиБ): web 512 МБ и куча V8 256 МиБ (вход хеширует пароль `scrypt` вне кучи — 64 МиБ на вход, до 8 одновременно), worker 768 МБ и куча 512 МиБ (файлы двух расшифровок и двух фото — буферы вне кучи), PostgreSQL 1 ГБ, `migrate` 384 МБ, WAHA 1 ГБ, Caddy 128 МБ (`GOMEMLIMIT=100MiB`); сумма долгоживущих — 3,4 ГиБ потолков при ~0,75 ГиБ занятых. Куча задаётся в команде сервиса (`node --max-old-space-size=… dist/main.js`): `NODE_OPTIONS` и `NODE_EXTRA_CA_CERTS` процессы amin отказываются принимать (как `NODE_USE_ENV_PROXY`) — флаги для отладки пишутся в команду. Контейнер, превысивший предел, убивается ядром и перезапускается Docker (`OOMKilled` и `RestartCount` в `docker inspect`). Предел `db` выкладка не применяет (`db` не пересоздаётся): на работающем сервере — `docker update --memory 1g --memory-swap 2g amin-db-1`, при следующем пересоздании его берёт `compose.yaml`.""",
+        """журналы контейнеров ограничены 5 файлами по 10 МБ. **Пределы памяти** (этап 6, часть 3; замер 2026-10-16: web 69, worker 88, db 172, waha 408, caddy 11 МиБ): web 512 МБ и куча V8 256 МиБ (вход хеширует пароль `scrypt` вне кучи — 64 МиБ на вход, не больше 4 одновременно — `SCRYPT_CONCURRENCY`), worker 768 МБ и куча 512 МиБ (файлы двух расшифровок и двух фото — буферы вне кучи), PostgreSQL 1 ГБ, `migrate` 384 МБ, WAHA 1 ГБ, Caddy 128 МБ (`GOMEMLIMIT=100MiB`); сумма долгоживущих — 3,4 ГиБ потолков при ~0,75 ГиБ занятых. Куча задаётся в команде сервиса (`node --max-old-space-size=… dist/main.js`): `NODE_OPTIONS` и `NODE_EXTRA_CA_CERTS` процессы amin отказываются принимать (как `NODE_USE_ENV_PROXY`) — флаги для отладки пишутся в команду. Контейнер, превысивший предел, убивается ядром и перезапускается Docker (`OOMKilled` и `RestartCount` в `docker inspect`). Предел `db` выкладка не применяет (`db` не пересоздаётся): на работающем сервере — `docker update --memory 1g --memory-swap 2g amin-db-1`, при следующем пересоздании его берёт `compose.yaml`.""",
     ),
     (
         """(файловая система только для чтения, без привилегий Linux, с `AMIN_RELEASE_CHECK=1`)""",
@@ -3321,7 +3504,7 @@ edit('README.md', [
     ),
     (
         """Пока `DEPLOY_HOST` не задан, «Deploy» только публикует образы.""",
-        """Пока `DEPLOY_HOST` не задан, «Deploy» только публикует образы. **Очистка реестра** (этап 6, часть 3): после удачной выкладки «Deploy» спрашивает сервер, какие образы у него есть (работающий и прежний — только имена и хеши), и задача `cleanup` (токен `contents: read`, `packages: write`; без окружения и SSH) удаляет из обоих пакетов всё, кроме 20 последних версий с тегом, образов сервера, манифестов, из которых они состоят (индекс образа и его аттестация), и версий без тега моложе часа — `node deploy/ghcr-cleanup.ts`, в журнале задачи — только числа по пакетам; `DRY_RUN=1` — только посчитать. Если у токена нет права удалять, в журнале запуска — предупреждение, выкладка зелёная: в настройках каждого пакета (Package settings → Manage Actions access) репозиторию нужна роль Admin. Сервер не ответил — реестр не трогается.""",
+        """Пока `DEPLOY_HOST` не задан, «Deploy» только публикует образы. **Очистка реестра** (этап 6, часть 3): после удачной выкладки «Deploy» спрашивает сервер, какие образы у него есть (работающий и прежний — только имена и хеши), и задача `cleanup` (токен `contents: read`, `packages: write`; без окружения и SSH) удаляет из обоих пакетов всё, кроме 20 последних версий с тегом, образов сервера, манифестов, из которых они состоят (индекс образа и его аттестация), и версий без тега моложе часа — `node deploy/ghcr-cleanup.ts`, в журнале задачи — только числа по пакетам; `DRY_RUN=1` — только посчитать. Если у токена нет права удалять, в журнале запуска — предупреждение, выкладка зелёная: в настройках каждого пакета (Package settings → Manage Actions access) репозиторию нужна роль Admin. Сервер не ответил — реестр не трогается. Другой сбой очистки (ответ API, манифест) — задача `cleanup` красная, а выкладка уже прошла и ничего не удалено сверх уже удалённого: смотреть журнал задачи, следующая выкладка повторит.""",
     ),
     (
         """к более старой версии — `git revert` в `main`""",
@@ -3357,13 +3540,13 @@ text = Path(MAP).read_text()
 rows = [line for line in text.split('\n') if line.startswith('| 3 | Подготовка к рабочему потоку |')]
 if len(rows) != 1:
     raise SystemExit(f'{MAP}: {len(rows)} rows of part 3')
-ROW3 = """| 3 | Подготовка к рабочему потоку (план `03-ops.md`) | Пределы памяти всех контейнеров (web 512 МБ — вход `scrypt` 64 МиБ вне кучи до 8 одновременно, worker 768 МБ, db 1 ГБ, `migrate` 384 МБ, WAHA 1 ГБ, Caddy 128 МБ + `GOMEMLIMIT`) и куча V8 в команде web (256 МиБ) и worker (512 МиБ), пробный релиз `deploy.sh` — под теми же; `healthcheck` у `waha` по `/ping` (HTTP-сервер, не сессия), `read_only` и `cap_drop: ALL` (проверено на локальном стеке с GOWS), `up --wait` — код 4 значит «WAHA не поднялся»; `REVOKE CONNECT ON DATABASE amin FROM PUBLIC` (миграция); сроки шагов `deploy.sh` (скачивание 900, база 120, `pg_dump` 900 и `--lock-wait-timeout=60s`, миграции 600, Caddy 120, WAHA 180 с) — зависший шаг отпускает блокировки, оставленный сеанс завершается; индексы `ai_runs_failed_created_at_idx`, `ai_turns_created_at_idx` обычным `CREATE INDEX` (миграции идут одной транзакцией — `CONCURRENTLY` в ней нельзя; таблицы малы); 23001 в `removeOldSearches` — пачка выбирается заново; `ai_turns` — 180 дней, `ai_runs.turn_id` → `SET NULL` (проходы остаются: расход по дням — навсегда); `NODE_OPTIONS`/`NODE_EXTRA_CA_CERTS` — отказ в `EnvSchema`; очистка GHCR задачей `cleanup` workflow «Deploy» (20 версий с тегом, образы сервера и их манифесты, `packages: write`) | — | Тесты: 23001 не роняет `cleanup.run`; удаление `ai_turns` по сроку, проходы целы; отказ `NODE_OPTIONS`; `EXPLAIN` — индексы используются; пределы `compose.yaml` и пробного релиза совпадают; очистка GHCR на поддельном API; `shellcheck`; локально — выкладка, откат, зависший `pg_dump`, WAHA с GOWS; `e2e-smoke.sh`. После выкладки: `docker inspect` — пределы, 0 перезапусков и `OOMKilled` за сутки, `docker stats`; задача `cleanup` — числа | да (`0037_ops_indexes`) | M, 7 задач |"""
+ROW3 = """| 3 | Подготовка к рабочему потоку (план `03-ops.md`) | Пределы памяти всех контейнеров (web 512 МБ — вход `scrypt` 64 МиБ вне кучи, не больше 4 одновременно, worker 768 МБ, db 1 ГБ, `migrate` 384 МБ, WAHA 1 ГБ, Caddy 128 МБ + `GOMEMLIMIT`) и куча V8 в команде web (256 МиБ) и worker (512 МиБ), пробный релиз `deploy.sh` — под теми же; `healthcheck` у `waha` по `/ping` (HTTP-сервер, не сессия), `read_only` и `cap_drop: ALL` (проверено на локальном стеке с GOWS), `up --wait` — код 4 значит «WAHA не поднялся»; `REVOKE CONNECT ON DATABASE amin FROM PUBLIC` (миграция); сроки шагов `deploy.sh` (скачивание 900, база 120, `pg_dump` 900 и `--lock-wait-timeout=60s`, миграции 600, Caddy 120, WAHA 180 с) — зависший шаг отпускает блокировки, оставленный сеанс завершается; индексы `ai_runs_failed_created_at_idx`, `ai_turns_created_at_idx` обычным `CREATE INDEX` (миграции идут одной транзакцией — `CONCURRENTLY` в ней нельзя; таблицы малы); 23001 в `removeOldSearches` — пачка выбирается заново; `ai_turns` — 180 дней, `ai_runs.turn_id` → `SET NULL` (проходы остаются: расход по дням — навсегда); `NODE_OPTIONS`/`NODE_EXTRA_CA_CERTS` — отказ в `EnvSchema`; очистка GHCR задачей `cleanup` workflow «Deploy» (20 версий с тегом, образы сервера и их манифесты, `packages: write`) | — | Тесты: 23001 не роняет `cleanup.run`; удаление `ai_turns` по сроку, проходы целы; отказ `NODE_OPTIONS`; `EXPLAIN` — индексы используются; пределы `compose.yaml` и пробного релиза совпадают; очистка GHCR на поддельном API; `shellcheck`; локально — выкладка, откат, зависший `pg_dump`, WAHA с GOWS; `e2e-smoke.sh`. После выкладки: `docker inspect` — пределы, 0 перезапусков и `OOMKilled` за сутки, `docker stats`; задача `cleanup` — числа | да (`0037_ops_indexes`) | M, 7 задач |"""
 text = text.replace(rows[0], ROW3)
 Path(MAP).write_text(text)
 edit(MAP, [
     (
         """Ориентир: web 384 МБ, worker 768 МБ, db 1 ГБ, Caddy 128 МБ, WAHA 1 ГБ (есть)""",
-        """Ориентир: web 384 МБ, worker 768 МБ, db 1 ГБ, Caddy 128 МБ, WAHA 1 ГБ (есть). Часть 3: web 512 МБ (вход — `scrypt` 64 МиБ вне кучи, до 8 одновременно), куча web 256 и worker 512 МиБ — в команде (`NODE_OPTIONS` отказан), `migrate` 384 МБ; сумма долгоживущих 3,4 ГиБ""",
+        """Ориентир: web 384 МБ, worker 768 МБ, db 1 ГБ, Caddy 128 МБ, WAHA 1 ГБ (есть). Часть 3: web 512 МБ (вход — `scrypt` 64 МиБ вне кучи, не больше 4 одновременно), куча web 256 и worker 512 МиБ — в команде (`NODE_OPTIONS` отказан), `migrate` 384 МБ; сумма долгоживущих 3,4 ГиБ""",
     ),
     (
         """| web | 69 МиБ | 384 МБ |""",
@@ -3391,15 +3574,16 @@ edit(MAP, [
 - **Выкладка:** первый запуск очистки GHCR удалит накопленные версии (сотни) — числа в журнале задачи `cleanup`; если в журнале предупреждение о праве — владелец даёт репозиторию роль Admin в настройках обоих пакетов (раздел 7), до тех пор реестр не чистится.
 - **WAHA:** `read_only` и `cap_drop: ALL` проверены на локальном стеке без номера (сессия до `SCAN_QR_CODE`); первое пересоздание WAHA выкладкой части 3 переподключает сессию личного номера (секунды) — сообщения за это время WhatsApp доставляет после переподключения; при признаках записи в файловую систему в журнале WAHA — убрать `read_only` строкой `compose.yaml`.
 - **Оставлено:** перезапуск нездорового WAHA по `healthcheck` (Docker этого не делает; сессию и так перезапускает сторож канала); `memswap_limit` (сейчас контейнер может взять в swap столько же, сколько его предел) — по замеру первой недели.
+- **Восстановление:** после `backup.sh restore` на новом сервере — `REVOKE CONNECT ON DATABASE amin FROM PUBLIC` вручную (`docker compose exec -T db psql -U amin -d postgres -c …`): права базы копия не переносит, а миграция 0037 уже записана в её журнале; при следующей правке `backup.sh restore` — сделать это шагом самой команды.
 
 ## 6. Учесть из этапов 1–5
 """,
     ),
     (
-        """  - После выкладки (координатор): тревог 0, `system.watch` идёт, `alert-probe` — числа сюда.
+        """ (ключей Healthchecks.io нет — тревоги видны только в админке).
 """,
-        """  - После выкладки (координатор): тревог 0, `system.watch` идёт, `alert-probe` — числа сюда.
-- **Часть 3** — план `03-ops.md` (6 задач кода и проверки, задача документов и шаги координатора после выкладки): миграция `0037_ops_indexes` (индексы `ai_runs_failed_created_at_idx` и `ai_turns_created_at_idx` обычным `CREATE INDEX`, `ai_runs.turn_id` → `SET NULL`, `REVOKE CONNECT` от `PUBLIC`); `removeOldAiTurns` (180 дней) и 23001 в `removeOldSearches`; отказ `NODE_OPTIONS`/`NODE_EXTRA_CA_CERTS`; пределы памяти и куча в `compose.yaml` и пробном релизе, `healthcheck`/`read_only`/`cap_drop` у WAHA, сроки шагов `deploy.sh`; очистка GHCR (`deploy/ghcr-cleanup.ts`, задача `cleanup`). Основа — `main` cfe4c08. Тесты: 3261 → 3287 (файлов 330 → 335). Локальная проверка (задача 6): настоящий `deploy.sh` (в контейнере с Docker CLI) на стеке `amin-s6p3` — первая выкладка с WAHA `code 0` (WAHA здоров через 10 с после старта), пределы `docker inspect` — 1073741824 / 536870912 / 805306368 / 1073741824 / 134217728, кучи 256 и 512 в командах; сессия GOWS под `read_only` и `cap_drop: ALL` — `SCAN_QR_CODE`; вторая выкладка — `code 0` за 16 с (копия, миграции, пробный релиз с пределами), откат — `code 0` за 15 с; зависший `pg_dump` (`BACKUP_TIMEOUT=20`) — отказ `code 1` за 22 с, сеансов `amin-deploy-backup` 0, блокировки свободны, прежний релиз служит; память после всего — db 95, web 67, worker 97, waha 368, caddy 25 МиБ, перезапусков и `OOMKilled` — 0; `e2e-smoke.sh` — `4 passed`.
+        """ (ключей Healthchecks.io нет — тревоги видны только в админке).
+- **Часть 3** — план `03-ops.md` (6 задач кода и проверки, задача документов и шаги координатора после выкладки): миграция `0037_ops_indexes` (индексы `ai_runs_failed_created_at_idx` и `ai_turns_created_at_idx` обычным `CREATE INDEX`, `ai_runs.turn_id` → `SET NULL`, `REVOKE CONNECT` от `PUBLIC`); `removeOldAiTurns` (180 дней) и 23001 в `removeOldSearches`; отказ `NODE_OPTIONS`/`NODE_EXTRA_CA_CERTS`; пределы памяти и куча в `compose.yaml` и пробном релизе, `healthcheck`/`read_only`/`cap_drop` у WAHA, сроки шагов `deploy.sh`; очистка GHCR (`deploy/ghcr-cleanup.ts`, задача `cleanup`). Основа — `main` cfe4c08. Тесты: 3261 → 3289 (файлов 330 → 336). Локальная проверка (задача 6): настоящий `deploy.sh` (в контейнере с Docker CLI) на стеке `amin-s6p3` — первая выкладка с WAHA `code 0` (WAHA здоров через 10 с после старта), пределы `docker inspect` — 1073741824 / 536870912 / 805306368 / 1073741824 / 134217728, кучи 256 и 512 в командах; сессия GOWS под `read_only` и `cap_drop: ALL` — `SCAN_QR_CODE`; вторая выкладка — `code 0` за 16 с (копия, миграции, пробный релиз с пределами), откат — `code 0` за 15 с; зависший `pg_dump` (`BACKUP_TIMEOUT=20`) — отказ `code 1` за 22 с, сеансов `amin-deploy-backup` 0, блокировки свободны, прежний релиз служит; память после всего — db 95, web 67, worker 97, waha 368, caddy 25 МиБ, перезапусков и `OOMKilled` — 0; `e2e-smoke.sh` — `4 passed`.
   - После выкладки (координатор): пределы и перезапуски (`docker inspect`), `docker stats`, `REVOKE` и индексы, задача `cleanup` — числа сюда.
 """,
     ),
@@ -3415,7 +3599,7 @@ Expected: `documents updated`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3287` (`3267 passed`, `20 failed`), `Test Files  335`; `prettier`, `eslint` — код 0. Правка — только документы; упали под нагрузкой файлы из списка ложных падений — `message-sender.int-spec.ts` (16), `channel-pipeline.int-spec.ts` (2), `waha-pipeline.int-spec.ts` (1), `samo-prices.spec.ts › a large answer` (1); отдельно: первые три и `samo-prices` — `Tests  87 passed (87)`, `waha-pipeline` — `Tests  4 passed (4)`; затем `pnpm build` — код 0.
+Expected: код 0; `Tests  3289` (`3288 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `Tests  59 passed (59)`; измерено после исправлений проверки), `Test Files  336`; `prettier`, `eslint` — код 0. В первом прогоне задачи (до исправлений: `Tests  3287`, `Test Files  335`) правка была только документами; тогда упали под нагрузкой файлы из списка ложных падений — `message-sender.int-spec.ts` (16), `channel-pipeline.int-spec.ts` (2), `waha-pipeline.int-spec.ts` (1), `samo-prices.spec.ts › a large answer` (1); отдельно: первые три и `samo-prices` — `Tests  87 passed (87)`, `waha-pipeline` — `Tests  4 passed (4)`; затем `pnpm build` — код 0.
 
 - [ ] **Step 3: Коммит**
 
@@ -3443,7 +3627,7 @@ grep -E 'deploy: (done|REFUSED|ROLLING)|WAHA did not' deploy.log | tail -n 2 | s
 sudo -u deploy docker update --memory 1g --memory-swap 2g amin-db-1 >/dev/null && echo db-limited
 ```
 
-Expected: последняя строка — `deploy: done: ghcr.io/kubatbek-a/amintravel:<коммит слияния> serves` (код 4 «WAHA did not start or did not become healthy» — разбор: `sudo -u deploy docker compose logs --since 10m waha | grep -ciE 'EROFS|read-only|EACCES|not permitted'`; при ненулевом — убрать `read_only`/`cap_drop` у `waha` отдельным коммитом); `db-limited`.
+Expected: последняя строка — `deploy: done: ghcr.io/kubatbek-a/amintravel:<коммит слияния> serves` (код 4 «WAHA did not start or did not become healthy» — разбор: `sudo -u deploy docker compose logs --since 10m waha | grep -ciE 'EROFS|read-only|EACCES|not permitted'`; при ненулевом — откат ниже, шаг 3); `db-limited`.
 
 - [ ] **Step 2: Пределы, здоровье, команды**
 
@@ -3473,9 +3657,23 @@ q "select count(*) from pg_indexes where indexname in ('ai_runs_failed_created_a
 q "select session from channel_watch where channel = 'whatsapp'"
 q "select kind, code from system_alerts where status = 'open'"
 q "select count(*) from ai_turns where created_at < now() - interval '180 days'"
+sudo -u deploy docker compose --profile whatsapp logs --since 10m waha 2>&1 | grep -ciE 'EROFS|read-only file system|EACCES|operation not permitted' || true
+sudo -u deploy docker diff amin-waha-1 | wc -l
 ```
 
-Expected: `0`; `2`; `WORKING`; ни одной открытой тревоги (если есть — вид и код в «Итоги» и разбор); `0`.
+Expected: `0`; `2`; `WORKING`; ни одной открытой тревоги (если есть — вид и код в «Итоги» и разбор); `0`; отказов записи в журнале WAHA — `0`; `docker diff` — `0` строк (`/tmp` — `tmpfs`, в `diff` не попадает). Ненулевое — откат: убрать `read_only` и `cap_drop` у `waha` и пересоздать только его (сессия в PostgreSQL от этого не страдает; следующая выкладка вернёт файл релиза — поэтому ещё и отдельный коммит, убирающий их из `deploy/compose.yaml`):
+
+```bash
+cd /opt/amin
+sudo -u deploy cp compose.yaml compose.yaml.part3
+sudo -u deploy awk '/^  waha:/{w=1} w&&/^  [a-z]/&&!/^  waha:/{w=0} !(w&&(/^    read_only: true$/||/^    cap_drop:$/||/^      - ALL$/)){print}' compose.yaml.part3 | sudo -u deploy tee compose.yaml >/dev/null
+sudo -u deploy docker compose --profile whatsapp config -q && echo config-ok
+app=$(sudo -u deploy docker inspect -f '{{.Config.Image}}' amin-web-1)
+sudo -u deploy env APP_IMAGE="$app" docker compose --profile whatsapp up -d --no-deps --wait --wait-timeout 180 waha
+sudo -u deploy docker inspect -f 'waha read_only={{.HostConfig.ReadonlyRootfs}} cap_drop={{.HostConfig.CapDrop}}' amin-waha-1
+```
+
+Expected при откате: `config-ok`; WAHA `healthy`; `waha read_only=false cap_drop=[]`.
 
 - [ ] **Step 4: Очистка реестра**
 
@@ -3488,10 +3686,17 @@ gh run view "$run" --log | grep -E 'server images:|versions, [0-9]+ kept|::warni
 
 Или в интерфейсе Actions: запуск «Deploy» этого слияния → задачи `deploy` (шаг «The images of the server»: `server images: 3`) и `cleanup` (две строки `amintravel: N versions, K kept, D deleted`, `amintravel-caddy: …`).
 
-Expected: `server images: 3` (два образа приложения и один Caddy) и по строке на пакет; числа — в «Итоги». Строка `::warning::the old images were not cleaned` — вопрос владельцу (раздел 7 карты: роль Admin репозиторию в настройках пакетов), реестр до тех пор не чистится.
+Expected: `server images: 3` (два образа приложения и один Caddy; 4 — если на сервере остался и прежний Caddy, это тоже верно: очистка его сохранит) и по строке на пакет; числа — в «Итоги». Строка `::warning::the old images were not cleaned` — вопрос владельцу (раздел 7 карты: роль Admin репозиторию в настройках пакетов), реестр до тех пор не чистится.
 
 - [ ] **Step 5: Через сутки**
 
-Run: тот же цикл `docker inspect` шага 2 и `sudo -u deploy docker stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.MemPerc}}'`.
+Run: тот же цикл `docker inspect` шага 2 и `sudo -u deploy docker stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.MemPerc}}'`, затем (схема очередей — `pgboss`, `PGBOSS_SCHEMA` в `apps/api/src/queue/pgboss-sql.ts`):
 
-Expected: `restarts=0 oom=false` у всех пяти; пиковые числа — в «Итоги» (переносы части 6 — каждый день первой недели).
+```bash
+cd /opt/amin
+sudo -u deploy docker compose --profile whatsapp logs --since 24h waha 2>&1 | grep -ciE 'EROFS|read-only file system|EACCES|operation not permitted' || true
+sudo -u deploy docker compose exec -T db psql -U amin -d amin -Atc "select state, count(*) from pgboss.job where name = 'media.fetch' and created_on > now() - interval '24 hours' group by state order by state"
+sudo -u deploy docker compose exec -T db psql -U amin -d amin -Atc "select state, count(*) from pgboss.job where name = 'media.fetch' and created_on between now() - interval '48 hours' and now() - interval '24 hours' group by state order by state"
+```
+
+Expected: `restarts=0 oom=false` у всех пяти; пиковые числа — в «Итоги» (переносы части 6 — каждый день первой недели); отказов записи WAHA — `0`; у `media.fetch` за сутки нет `failed` (или их не больше, чем в той же строке за предыдущие сутки — вторая команда). Первое фото или голосовое от клиента после выкладки — открыть в админке; при отказах записи — откат шага 3.

@@ -21,7 +21,8 @@ ALTER TABLE "ai_runs" DROP CONSTRAINT IF EXISTS "ai_runs_turn_id_ai_turns_id_fk"
 ALTER TABLE "ai_runs" ADD CONSTRAINT "ai_runs_turn_id_ai_turns_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."ai_turns"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 -- Only the owner (and a superuser) connects to the database of the platform: WAHA's role `waha`
 -- (deploy.sh) keeps the databases it makes itself and has no business here (stage 3, part 7). By
--- its own name, so the databases of the tests and of the restore check get the same.
+-- its own name, so the databases of the tests get the same. A restored copy does not: pg_dump
+-- leaves the privileges of the database out, and its journal says 0037 is applied (README).
 DO $$
 BEGIN
   EXECUTE format('REVOKE CONNECT ON DATABASE %I FROM PUBLIC', current_database());
