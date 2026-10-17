@@ -123,6 +123,16 @@ describe('backup.sh', () => {
     expect(server.status().backup).toMatchObject({ outcome: 'ok', target: 's3' });
   });
 
+  it('copies the status for the worker into status/: open to its user, replaced by a rename (stage 6, part 2)', () => {
+    server = new FakeServer([...BASE_ENV, 'BACKUP_TARGET=off']);
+    expect(server.run('backup.sh').status).toBe(0);
+
+    expect(server.read('status/backups.json')).toBe(server.read('backups/status.json'));
+    expect(statSync(join(server.app, 'status')).mode & 0o777).toBe(0o755);
+    expect(statSync(join(server.app, 'status/backups.json')).mode & 0o777).toBe(0o644);
+    expect(server.has('status/backups.json.new')).toBe(false);
+  });
+
   it('does nothing with BACKUP_TARGET=off, and says so in the status', () => {
     server = new FakeServer([...BASE_ENV, 'BACKUP_TARGET=off']);
     expect(server.run('backup.sh').status).toBe(0);

@@ -1367,6 +1367,82 @@ export const channelWatch = pgTable(
   ],
 );
 
+/**
+ * The kinds of the alerts of the platform (stage 6, part 2): what `system.watch` checks once a
+ * minute, and `probe` — the check of the way to the external monitor (`alert-probe`). The same list
+ * as SYSTEM_ALERT_KINDS of @amin/contracts (a test checks that they agree).
+ */
+export const SYSTEM_ALERT_KINDS = [
+  'whatsapp_down',
+  'whatsapp_unpaired',
+  'whatsapp_restricted',
+  'openai_quota',
+  'openai_key',
+  'ai_budget',
+  'ai_failing',
+  'supplier_auth',
+  'catalog_stale',
+  'queue_stuck',
+  'dead_letter',
+  'delivery_failed',
+  'lost_messages',
+  'disk_low',
+  'backup_stale',
+  'backup_check_stale',
+  'public_down',
+  'probe',
+] as const;
+export type SystemAlertKind = (typeof SYSTEM_ALERT_KINDS)[number];
+/** `open` — in force; `resolved` — over, kept as the history of the alerts. */
+export const SYSTEM_ALERT_STATUSES = ['open', 'resolved'] as const;
+export type SystemAlertStatus = (typeof SYSTEM_ALERT_STATUSES)[number];
+/** The form of a code (SYSTEM_ALERT_CODE_PATTERN of @amin/contracts), for a CHECK. */
+const SYSTEM_ALERT_CODE_SQL = sql.raw(`'^[a-z0-9_.:+-]{1,64}$'`);
+
+/**
+ * The alerts of the platform (stage 6, part 2): a row per alert from its opening to its end, one
+ * open row of a kind at most (the partial unique index); the closed ones are the history.
+ * `system.watch` opens a row after two checks in a row found the problem and closes it after three
+ * that did not (`public_down`: three and two); the administrators see the open ones above every
+ * page, and the external monitor (Healthchecks.io) gets the kind and the code. A kind, a code, a
+ * number and times — nothing of a customer.
+ */
+export const systemAlerts = pgTable(
+  'system_alerts',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    kind: text('kind', { enum: SYSTEM_ALERT_KINDS }).notNull(),
+    status: text('status', { enum: SYSTEM_ALERT_STATUSES }).notNull().default('open'),
+    /** What exactly (`quota_exceeded`, `ai.reply`, the code of a failed backup); empty — nothing. */
+    code: text('code'),
+    /** The number of the rule at the last check: jobs, failures, percent of the disk free. */
+    value: integer('value'),
+    openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+    /** The last check that found it. */
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    /** When it was closed; empty while it is open. */
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  },
+  (t) => [
+    // One open alert of a kind: a second opening finds it (ON CONFLICT DO NOTHING); also the read
+    // of the open ones every minute — a few rows, whatever the history.
+    uniqueIndex('system_alerts_kind_open_key')
+      .on(t.kind)
+      .where(sql`${t.status} = 'open'`),
+    // The history, newest first.
+    index('system_alerts_opened_at_idx').on(t.openedAt),
+    check('system_alerts_kind_check', sql`${t.kind} in ${sqlList(SYSTEM_ALERT_KINDS)}`),
+    check('system_alerts_status_check', sql`${t.status} in ${sqlList(SYSTEM_ALERT_STATUSES)}`),
+    check('system_alerts_code_check', sql`${t.code} ~ ${SYSTEM_ALERT_CODE_SQL}`),
+    check(
+      'system_alerts_resolved_at_check',
+      sql`(${t.status} = 'open') = (${t.resolvedAt} is null)`,
+    ),
+  ],
+);
+
 /*
  * The AI (spec, sections 4 «Работа AI», «Продажа», «Управление» and 7; stage 4 plan, part 1): its
  * prompts, its turns and what each one did, the offers a conversation was shown, and the leads.
@@ -1990,3 +2066,4 @@ export type LeadEvent = typeof leadEvents.$inferSelect;
 export type KnowledgeArticleRow = typeof knowledgeArticles.$inferSelect;
 export type KnowledgeArticleVersionRow = typeof knowledgeArticleVersions.$inferSelect;
 export type MediaRun = typeof mediaRuns.$inferSelect;
+export type SystemAlertRow = typeof systemAlerts.$inferSelect;

@@ -47,6 +47,8 @@ const LeadEvent = <T extends 'lead.created' | 'lead.updated'>(type: T) =>
  *   (stage 4, part 3);
  * - `conversation.handoff` — the AI handed the conversation to a manager, and why: the panel tells
  *   the managers (stage 4, part 5);
+ * - `system.alerts` — an alert of the platform opened, closed or changed its code (stage 6, part
+ *   2): administrators only;
  * - `resync` — the server may have missed changes (its connection to the database was lost): the
  *   panel reads everything again, as after a reconnection of its own.
  */
@@ -63,6 +65,7 @@ export const RealtimeEventSchema = z.discriminatedUnion('type', [
     conversationId: z.uuid(),
     reason: z.enum(HANDOFF_REASONS),
   }),
+  z.object({ type: z.literal('system.alerts') }),
   z.object({ type: z.literal('resync') }),
 ]);
 export type RealtimeEvent = z.infer<typeof RealtimeEventSchema>;

@@ -106,8 +106,16 @@ services:
       # The key of the OpenAI API (stage 4): the worker alone asks the model, web never gets the key.
       # Missing from .env, it arrives empty: the worker starts and the AI does not answer.
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # The alerts of the platform (stage 6, part 2): the panel asked from outside at its domain;
+      # the ping key of the external monitor (unset: the alerts stay in the admin panel); the
+      # status of the backups, in status/ (deploy.sh makes it, backup.sh writes it).
+      DOMAIN: ${DOMAIN:-}
+      MONITOR_PING_KEY: ${MONITOR_PING_KEY:-}
+      BACKUP_STATUS_FILE: /var/lib/amin/status/backups.json
     volumes:
       - media:/var/lib/amin/media
+      # A directory, not the file: a file replaced by rename would stay the old one inside.
+      - ./status:/var/lib/amin/status:ro
     healthcheck:
       # Alive = the heartbeat file was rewritten within the last minute (every 15 s by default).
       test:

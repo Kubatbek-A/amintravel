@@ -64,6 +64,7 @@ describe('database module', () => {
       'supplier_resorts',
       'supplier_routes',
       'suppliers',
+      'system_alerts',
       'tool_calls',
       'whatsapp_contacts',
       'whatsapp_session',

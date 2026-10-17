@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AlertsController } from './alerts.controller.js';
+import { SystemAlertsStore } from '../system/system-alerts-store.js';
 import { ChannelAlerts } from './channel-alerts.js';
 import type { ChannelIntake } from './channel-intake.js';
 import { ChannelsController } from './channels.controller.js';
@@ -27,6 +28,8 @@ import { CHANNEL_INTAKES, WebhookReceiver } from './webhook-receiver.js';
   controllers: [WebhookController, ChannelsController, AlertsController, EventShapesController],
   providers: [
     ChannelAlerts,
+    // The open alerts of the platform for an administrator (stage 6, part 2).
+    SystemAlertsStore,
     wahaClientProvider,
     WhatsAppSessionAdmin,
     WhatsAppContacts,

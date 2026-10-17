@@ -114,6 +114,7 @@ describe('worker role with the queue', () => {
         'channel.reconcile',
         'conversation.refresh',
         'ai.reply',
+        'system.watch',
         echo.name,
         flaky.name,
         slow.name,
@@ -135,6 +136,17 @@ describe('worker role with the queue', () => {
       cron,
       timezone: 'UTC',
       options: { singletonKey: 'whatsapp' },
+    });
+  });
+
+  it('writes the schedule of system.watch with the key of its jobs', async () => {
+    const [schedule] = await boss.getSchedules('system.watch');
+
+    expect(schedule).toMatchObject({
+      name: 'system.watch',
+      cron: '* * * * *',
+      timezone: 'UTC',
+      options: { singletonKey: 'system' },
     });
   });
 

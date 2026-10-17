@@ -39,11 +39,21 @@ import {
   mediaFetchQueue,
   mediaTranscribeQueue,
   messageSendQueue,
+  systemWatchQueue,
   webhookProcessQueue,
   whatsappContactsQueue,
 } from '../queue/queues.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { SuppliersModule } from '../suppliers/suppliers.module.js';
+import { MonitorPinger } from '../system/monitor-pinger.js';
+import { SystemAlertsStore } from '../system/system-alerts-store.js';
+import { SystemReadings } from '../system/system-readings.js';
+import { SystemWatch } from '../system/system-watch.js';
+import {
+  SYSTEM_WATCH_OPTIONS,
+  type SystemWatchOptions,
+  systemWatchOptions,
+} from '../system/system-watch-options.js';
 import { CleanupService } from './cleanup.service.js';
 import { HeartbeatService } from './heartbeat.service.js';
 import {
@@ -68,6 +78,8 @@ export interface WorkerModuleOptions {
   modelClient?: ModelClient;
   /** The recognition of speech instead of OpenAI's: tests' own (ScriptedSpeechToText). */
   speechToText?: SpeechToText;
+  /** What the alerts of the platform watch, over the configuration's: tests' own addresses. */
+  systemWatch?: Partial<SystemWatchOptions>;
 }
 
 /** The services behind the channels' jobs and the AI's. */
@@ -96,6 +108,7 @@ function appJobHandlers(
   cleanup: CleanupService,
   catalog: CatalogJobs,
   channels: ChannelWork,
+  system: SystemWatch,
 ): JobHandler[] {
   return [
     jobHandler(cleanupQueue, async () => {
@@ -134,6 +147,8 @@ function appJobHandlers(
     ),
     // The AI's turn (stage 4, part 4); its outcome (a code) is the job's output.
     jobHandler(aiReplyQueue, (job) => channels.replies.reply(job.data.conversationId, job.signal)),
+    // The alerts of the platform (stage 6, part 2); the counts of the run are the job's output.
+    jobHandler(systemWatchQueue, () => system.run()),
   ];
 }
 
@@ -179,6 +194,19 @@ export class WorkerModule {
         // The description of photos (stage 5, part 5): the worker's model, with the key of OpenAI.
         PhotoDescriber,
         {
+          // The alerts of the platform (stage 6, part 2): what is watched here, by the configuration.
+          provide: SYSTEM_WATCH_OPTIONS,
+          inject: [APP_CONFIG],
+          useFactory: (config: AppConfig): SystemWatchOptions => ({
+            ...systemWatchOptions(config),
+            ...options.systemWatch,
+          }),
+        },
+        SystemReadings,
+        SystemAlertsStore,
+        MonitorPinger,
+        SystemWatch,
+        {
           provide: JOB_HANDLERS,
           inject: [
             CleanupService,
@@ -193,6 +221,7 @@ export class WorkerModule {
             AiReplies,
             VoiceTranscriber,
             PhotoDescriber,
+            SystemWatch,
           ],
           useFactory: (
             cleanup: CleanupService,
@@ -207,19 +236,25 @@ export class WorkerModule {
             replies: AiReplies,
             voice: VoiceTranscriber,
             photos: PhotoDescriber,
+            system: SystemWatch,
           ): JobHandler[] => [
-            ...appJobHandlers(cleanup, catalog, {
-              events,
-              media,
-              sender,
-              contacts,
-              watchdog,
-              reconcile,
-              refresher,
-              replies,
-              voice,
-              photos,
-            }),
+            ...appJobHandlers(
+              cleanup,
+              catalog,
+              {
+                events,
+                media,
+                sender,
+                contacts,
+                watchdog,
+                reconcile,
+                refresher,
+                replies,
+                voice,
+                photos,
+              },
+              system,
+            ),
             ...(options.extraJobHandlers ?? []),
           ],
         },

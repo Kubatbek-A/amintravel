@@ -95,9 +95,15 @@ write_status() {
   backup=$(cat backups/.status-backup.json 2>/dev/null || echo null)
   check=$(cat backups/.status-check.json 2>/dev/null || echo null)
   printf '{"version":1,"backup":%s,"check":%s}\n' "$backup" "$check" >"$STATUS_FILE.new"
-  # Read by the worker (stage 6, part 2) through a read-only mount.
   chmod 644 "$STATUS_FILE.new"
   mv -f "$STATUS_FILE.new" "$STATUS_FILE"
+  # The worker reads a copy (stage 6, part 2): status/ is mounted into it read-only — a directory,
+  # so a rename reaches it, open to its user (755); backups/, with the dumps, stays closed to it.
+  mkdir -p status
+  chmod 755 status
+  cp "$STATUS_FILE" status/backups.json.new
+  chmod 644 status/backups.json.new
+  mv -f status/backups.json.new status/backups.json
   STATUS_WRITTEN=1
 }
 
