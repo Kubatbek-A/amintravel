@@ -3,6 +3,7 @@ import { eq, lt, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { LOGIN_WINDOW_MS } from '../auth/login-attempts.service.js';
 import { SESSION_ABSOLUTE_MS } from '../auth/sessions.service.js';
+import { removeOldAiTurns } from '../ai/ai-turn-retention.js';
 import { removeOldToolCalls } from '../ai/tool-call-retention.js';
 import { removeOldChannelEvents } from '../conversations/channel-event-retention.js';
 import type { Db } from '../db/client.js';
@@ -24,6 +25,8 @@ export interface CleanupResult {
   channelEvents: number;
   /** Calls of the AI's tools made more than 90 days ago removed. */
   toolCalls: number;
+  /** Turns of the AI started more than 180 days ago (and over) removed (their passes stay). */
+  aiTurns: number;
   /** Files of messages left half-written more than a day ago removed. */
   partialFiles: number;
 }
@@ -38,11 +41,12 @@ export const PARTIAL_FILE_MAX_AGE_MS = 24 * 60 * 60_000;
  * every 15 minutes is cheap, so no index is added for these predicates. Then the calls of the AI's
  * tools made more than 90 days ago (`removeOldToolCalls`: their input has the customer's name —
  * first, so no later step that fails puts it off), the searches older than 30 days with their
- * offers, in bounded batches (`removeOldSearches`), the failed requests to suppliers older than 30
- * days (`removeOldSupplierErrors`), the events of the channels received more than 30 days ago
- * (`removeOldChannelEvents`), and the files of messages a killed worker left half-written more
- * than a day ago (FileStorage.sweep; none without a storage; in the first quarter of every hour
- * only).
+ * offers, in bounded batches (`removeOldSearches`; a lead made meanwhile on one of their offers
+ * puts its search off, not the cleanup), the failed requests to suppliers older than 30 days
+ * (`removeOldSupplierErrors`), the events of the channels received more than 30 days ago
+ * (`removeOldChannelEvents`), the turns of the AI started more than 180 days ago and over (`removeOldAiTurns`;
+ * their passes stay), and the files of messages a killed worker left half-written more than a day
+ * ago (FileStorage.sweep; none without a storage; in the first quarter of every hour only).
  */
 @Injectable()
 export class CleanupService {
@@ -71,12 +75,12 @@ export class CleanupService {
           sql`${managerSessions.managerId} IN ${inactiveManagers}`,
         ),
       );
-    // The customer's data first: a step that fails after it (a lead made on an old offer at that
-    // moment, say) does not put it off.
+    // The customer's data first: a step that fails after it does not put it off.
     const removedToolCalls = await removeOldToolCalls(this.db, now);
     const removedSearches = await removeOldSearches(this.db, now);
     const removedSupplierErrors = await removeOldSupplierErrors(this.db, now);
     const removedChannelEvents = await removeOldChannelEvents(this.db, now);
+    const removedAiTurns = await removeOldAiTurns(this.db, now);
     // Once an hour is enough for files a day old: the tree is not walked every 15 minutes.
     const partialFiles =
       now.getUTCMinutes() < 15
@@ -90,6 +94,7 @@ export class CleanupService {
       supplierErrors: removedSupplierErrors,
       channelEvents: removedChannelEvents,
       toolCalls: removedToolCalls,
+      aiTurns: removedAiTurns,
       partialFiles,
     };
     this.logger.info(result, 'cleanup done');

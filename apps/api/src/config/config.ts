@@ -164,6 +164,28 @@ export const EnvSchema = z
       }),
     ),
     /**
+     * Read by Node itself before amin's code runs: flags for the process. `--use-env-proxy` and
+     * `--use-openssl-ca` would bring in what NODE_USE_ENV_PROXY and other root certificates do,
+     * `--require` and `--import` other code. amin's processes take their flags on their command
+     * line (compose.yaml: the heap of web and worker), so the variable is refused (stage 4, part 6
+     * carry; stage 6, part 3). The message names it, never its value.
+     */
+    NODE_OPTIONS: unsetWhenEmpty(
+      z.never({
+        error: 'is not used by amin: the flags of a process go on its command line; remove it',
+      }),
+    ),
+    /**
+     * Read by Node itself: one more root certificate trusted by every request it makes — to OpenAI,
+     * the suppliers, WAHA —, so whoever holds its key could read a request and its key on the way.
+     * Refused (stage 4, part 6 carry; stage 6, part 3).
+     */
+    NODE_EXTRA_CA_CERTS: unsetWhenEmpty(
+      z.never({
+        error: 'is not used by amin: requests trust the usual root certificates only; remove it',
+      }),
+    ),
+    /**
      * The host name of the panel (`admin.example.com`), the one Caddy has its certificate for: the
      * worker asks `https://<DOMAIN>/api/health/ready` once a minute, from outside, as a visitor
      * would (stage 6, part 2: the alert `public_down`). Unset, or `localhost` (the local stack): not

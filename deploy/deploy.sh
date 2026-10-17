@@ -21,9 +21,10 @@
 #      cannot hold two more);
 #   5. runs the migrations with the new image;
 #   6. starts the new web and worker next to the running ones, under the same runtime as the stack
-#      (read-only, no capabilities), and waits until both are healthy — a release that cannot start
-#      or exits is refused here at once: its files are put back and the running release keeps
-#      serving (the candidate's worker took no jobs and wrote no schedules: AMIN_RELEASE_CHECK);
+#      (read-only, no capabilities, the same limits of memory), and waits until both are healthy —
+#      a release that cannot start or exits is refused here at once: its files are put back and the
+#      running release keeps serving (the candidate's worker took no jobs and wrote no schedules:
+#      AMIN_RELEASE_CHECK);
 #   7. switches web and worker to the new image and waits for their health checks; if that fails,
 #      switches back to the previous image and files;
 #   8. records the images (and the Caddyfile's hash) in .env, writes the crontab of the nightly
@@ -34,15 +35,22 @@
 #      passwords of WAHA's disabled dashboard and Swagger, made once into .env (unset, WAHA makes
 #      up its own and prints them in its log); the PostgreSQL role `waha` (step 4, before the
 #      backup) and the `waha` service (profile `whatsapp`) — started or recreated when its
-#      configuration changed; a WAHA that does not start does not undo the release (code 4).
+#      configuration changed, and waited for until its HTTP server answers (its health check); a
+#      WAHA that does not start does not undo the release (code 4).
+#
+# Every step that could hang has a time limit (stage 6, part 3; PULL_TIMEOUT, DB_TIMEOUT,
+# BACKUP_TIMEOUT, MIGRATE_TIMEOUT, CANDIDATE_TIMEOUT, SWITCH_TIMEOUT, WAHA_TIMEOUT): a hung step
+# ends the deploy like any other failure, and with it .deploy.lock and .backup.lock — the next
+# deploy and the nightly backup are not kept waiting for good. A pg_dump or migrations stopped so
+# are ended inside the database too (stop_backends).
 #
 # Migrations only ever add (README, «Сервер и деплой»): the previous release keeps working on the
 # new schema, so a refused or rolled-back release needs no database rollback.
 #
 # Exit code 0: the new release serves; 75: another deploy is running; 3: the new release serves
 # but Caddy did not start with the new configuration (see deploy.log); 4: the new release serves but
-# WAHA did not start; anything else: the previous release still serves with its own files (or, on
-# the very first deploy, nothing was started).
+# WAHA did not start or did not become healthy; anything else: the previous release still serves
+# with its own files (or, on the very first deploy, nothing was started).
 set -euo pipefail
 cd "$(dirname "$0")"
 # The workflow runs the uploaded script from incoming/; the application directory is its parent.
@@ -57,9 +65,20 @@ NEW_IMAGE=${1:?usage: deploy.sh <app image name:tag[@sha256:digest]> [<caddy ima
 NEW_CADDY_IMAGE=${2:-}
 PROJECT=${COMPOSE_PROJECT_NAME:-amin}
 NETWORK="${PROJECT}_default"
-# Tests shorten these; on the server the defaults apply.
+# Tests shorten these; on the server the defaults apply. Seconds.
 CANDIDATE_TIMEOUT=${CANDIDATE_TIMEOUT:-90}
 SWITCH_TIMEOUT=${SWITCH_TIMEOUT:-120}
+PULL_TIMEOUT=${PULL_TIMEOUT:-900}
+DB_TIMEOUT=${DB_TIMEOUT:-120}
+BACKUP_TIMEOUT=${BACKUP_TIMEOUT:-900}
+MIGRATE_TIMEOUT=${MIGRATE_TIMEOUT:-600}
+WAHA_TIMEOUT=${WAHA_TIMEOUT:-180}
+# The new web and worker are checked under the memory compose.yaml gives the running ones: its
+# mem_limit and the heap of V8 of its command (a test keeps the two in step).
+WEB_MEMORY=512m
+WEB_HEAP_MB=256
+WORKER_MEMORY=768m
+WORKER_HEAP_MB=512
 BACKUPS_KEPT=7
 RELEASE_FILES=(compose.yaml caddy/Caddyfile deploy.sh backup-lib.sh backup.sh backup-check.sh monitor-setup.sh)
 
@@ -92,6 +111,18 @@ CADDY_IMAGE=${NEW_CADDY_IMAGE:-${CADDY_IMAGE:?CADDY_IMAGE is not set in .env and
 export CADDY_IMAGE
 
 compose() { APP_IMAGE=$1 docker compose -p "$PROJECT" --env-file .env "${@:2}"; }
+# bounded SECONDS IMAGE ARGS…: `compose IMAGE ARGS…`, stopped after SECONDS and killed 30 s later.
+# --foreground: a run by hand from a terminal is not stopped by the terminal. A command stopped
+# this way (exec, run) may go on inside its container: stop_backends ends what it left in the
+# database.
+bounded() { APP_IMAGE=$2 timeout --foreground -k 30 "$1" docker compose -p "$PROJECT" --env-file .env "${@:3}"; }
+# stop_backends NAME: ends the sessions of the database whose application_name is NAME — what a
+# pg_dump or the migrations stopped by their time limit left running, with their locks.
+stop_backends() {
+  bounded 30 "$NEW_IMAGE" exec -T db psql -q -U amin -d postgres -v ON_ERROR_STOP=1 -c \
+    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = '$1'" \
+    >/dev/null 2>&1 || true
+}
 
 # WhatsApp (WAHA) runs once its three values are in .env, and then all three must be: WAHA without
 # its database role would not keep the linked number, web without the webhook key refuses every
@@ -188,7 +219,8 @@ fi
 pull_if_missing() {
   if ! docker image inspect "$1" >/dev/null 2>&1; then
     log "pulling $1"
-    docker pull --quiet "$1" >/dev/null
+    timeout --foreground -k 30 "$PULL_TIMEOUT" docker pull --quiet "$1" >/dev/null ||
+      refuse "$1 could not be pulled: an error, or longer than ${PULL_TIMEOUT}s"
   fi
 }
 # use_image REF: name:tag@sha256:… is pulled by that digest (a tag in the registry can be moved,
@@ -215,7 +247,8 @@ export CADDY_CONFIG_SHA
 # --- database -----------------------------------------------------------------------------------
 log "starting the database"
 # Never recreated by a deploy: a change to the db service is applied by hand (README).
-compose "$NEW_IMAGE" up -d --no-recreate --wait db
+compose "$NEW_IMAGE" up -d --no-recreate --wait --wait-timeout "$DB_TIMEOUT" db ||
+  refuse "the database did not become healthy within ${DB_TIMEOUT}s"
 
 if [ "$WHATSAPP" = 1 ]; then
   # WAHA keeps its session in databases it creates itself (one per session): a role of its own that
@@ -230,7 +263,7 @@ SET log_min_error_statement = panic;
 SELECT format('CREATE ROLE waha LOGIN CREATEDB NOSUPERUSER CONNECTION LIMIT 40 PASSWORD %L', :'pw')
   WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'waha') \\gexec
 SELECT format('ALTER ROLE waha LOGIN CREATEDB NOSUPERUSER CONNECTION LIMIT 40 PASSWORD %L', :'pw') \\gexec" |
-    compose "$NEW_IMAGE" exec -T db psql -q -U amin -d amin -v ON_ERROR_STOP=1 >/dev/null ||
+    bounded "$DB_TIMEOUT" "$NEW_IMAGE" exec -T db psql -q -U amin -d amin -v ON_ERROR_STOP=1 >/dev/null ||
     refuse "the database role of WAHA could not be ensured"
 fi
 
@@ -248,9 +281,13 @@ if [ -n "$PREVIOUS_IMAGE" ]; then
   fi
   backup="backups/before-$(date -u +%Y%m%dT%H%M%SZ).dump"
   log "backing up the database to $backup"
-  if ! compose "$NEW_IMAGE" exec -T db pg_dump -U amin -d amin --format=custom >"$backup.partial"; then
+  # A lock somebody holds is waited for a minute at most; the dump as a whole, BACKUP_TIMEOUT. Its
+  # session is named, so one left running by the time limit can be ended.
+  if ! bounded "$BACKUP_TIMEOUT" "$NEW_IMAGE" exec -T db pg_dump -U amin --format=custom --lock-wait-timeout=60s \
+    -d 'dbname=amin application_name=amin-deploy-backup' >"$backup.partial"; then
+    stop_backends amin-deploy-backup
     rm -f "$backup.partial"
-    refuse "the database backup failed"
+    refuse "the database backup failed or took longer than ${BACKUP_TIMEOUT}s"
   fi
   mv "$backup.partial" "$backup"
   # The names are ours (no spaces); everything after the newest $BACKUPS_KEPT goes.
@@ -259,7 +296,14 @@ if [ -n "$PREVIOUS_IMAGE" ]; then
 fi
 
 log "migrating with $NEW_IMAGE"
-compose "$NEW_IMAGE" run --rm --no-deps migrate || refuse "the migrations failed"
+# A container of its own name, so one the time limit leaves behind is removed; the migrations run
+# in one transaction, which a session ended midway rolls back.
+docker rm -f "${PROJECT}-migrate-run" >/dev/null 2>&1 || true
+if ! bounded "$MIGRATE_TIMEOUT" "$NEW_IMAGE" run -T --rm --no-deps --name "${PROJECT}-migrate-run" migrate; then
+  docker rm -f "${PROJECT}-migrate-run" >/dev/null 2>&1 || true
+  stop_backends amin-migrate
+  refuse "the migrations failed or took longer than ${MIGRATE_TIMEOUT}s"
+fi
 
 # --- the new release next to the running one ----------------------------------------------------
 log "checking the new release before it serves"
@@ -281,11 +325,12 @@ candidate_runtime=(--network "$NETWORK" --env-file "$candidate_env" --read-only 
   -e SUPPLIER_1_BASE_URL -e SUPPLIER_1_API_TOKEN -e SUPPLIER_2_BASE_URL -e SUPPLIER_2_API_TOKEN
   -e WAHA_URL -e WAHA_API_KEY -e WAHA_WEBHOOK_HMAC_KEY -e MEDIA_DIR=/var/lib/amin/media
   -e AMIN_RELEASE_CHECK=1)
-docker run -d --name "${PROJECT}-candidate-web" "${candidate_runtime[@]}" "$NEW_IMAGE" >/dev/null
+docker run -d --name "${PROJECT}-candidate-web" "${candidate_runtime[@]}" --memory "$WEB_MEMORY" \
+  "$NEW_IMAGE" node --max-old-space-size="$WEB_HEAP_MB" dist/main.js >/dev/null
 # The key of the OpenAI API goes to the worker alone, as in compose.yaml, by name like the others.
-docker run -d --name "${PROJECT}-candidate-worker" "${candidate_runtime[@]}" \
+docker run -d --name "${PROJECT}-candidate-worker" "${candidate_runtime[@]}" --memory "$WORKER_MEMORY" \
   -e WORKER_HEARTBEAT_FILE=/tmp/amin-worker-alive -e OPENAI_API_KEY -e DOMAIN -e MONITOR_PING_KEY \
-  "$NEW_IMAGE" node dist/worker.js >/dev/null
+  "$NEW_IMAGE" node --max-old-space-size="$WORKER_HEAP_MB" dist/worker.js >/dev/null
 web_ready() {
   docker exec "${PROJECT}-candidate-web" node -e \
     "fetch('http://127.0.0.1:3000/api/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" \
@@ -341,17 +386,18 @@ accepted=1
 bash backup.sh install-cron || log "WARNING: the crontab of the backups was not written: no nightly backups"
 # Recreated only when its image or the Caddyfile changed (CADDY_CONFIG_SHA); the configuration was
 # checked above.
-if ! compose "$NEW_IMAGE" up -d --no-deps --wait caddy; then
+if ! compose "$NEW_IMAGE" up -d --no-deps --wait --wait-timeout 120 caddy; then
   log "the new release serves, but Caddy did not start with the new configuration: see above"
   exit 3
 fi
 
 if [ "$WHATSAPP" = 1 ]; then
   # Recreated only when its image or configuration changed: the linked number stays linked (its
-  # session is in PostgreSQL and starts again on its own).
+  # session is in PostgreSQL and starts again on its own). Waited for until its HTTP server answers
+  # (the health check of compose.yaml), not until WhatsApp does.
   log "starting WAHA"
-  if ! COMPOSE_PROFILES=whatsapp compose "$NEW_IMAGE" up -d --no-deps waha; then
-    log "the new release serves, but WAHA did not start: see docker compose logs waha"
+  if ! COMPOSE_PROFILES=whatsapp compose "$NEW_IMAGE" up -d --no-deps --wait --wait-timeout "$WAHA_TIMEOUT" waha; then
+    log "the new release serves, but WAHA did not start or did not become healthy within ${WAHA_TIMEOUT}s: see docker compose logs waha"
     exit 4
   fi
 fi
