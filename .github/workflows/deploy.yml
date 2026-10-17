@@ -134,7 +134,7 @@ jobs:
             { echo "::error::a deploy is still running on the server"; exit 1; }
           # The release files go to incoming/; deploy.sh takes them in under its lock.
           ssh "${ssh_opts[@]}" "$target" 'rm -rf /opt/amin/incoming && mkdir -p /opt/amin/incoming/caddy'
-          scp "${ssh_opts[@]}" deploy/compose.yaml deploy/deploy.sh deploy/backup-lib.sh deploy/backup.sh deploy/backup-check.sh "$target:/opt/amin/incoming/"
+          scp "${ssh_opts[@]}" deploy/compose.yaml deploy/deploy.sh deploy/backup-lib.sh deploy/backup.sh deploy/backup-check.sh deploy/monitor-setup.sh "$target:/opt/amin/incoming/"
           scp "${ssh_opts[@]}" deploy/caddy/Caddyfile "$target:/opt/amin/incoming/caddy/"
           # The job's read-only token lets the server pull this release. The login lives in a
           # temporary Docker configuration that is removed however the deploy ends.

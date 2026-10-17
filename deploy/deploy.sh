@@ -61,7 +61,7 @@ NETWORK="${PROJECT}_default"
 CANDIDATE_TIMEOUT=${CANDIDATE_TIMEOUT:-90}
 SWITCH_TIMEOUT=${SWITCH_TIMEOUT:-120}
 BACKUPS_KEPT=7
-RELEASE_FILES=(compose.yaml caddy/Caddyfile deploy.sh backup-lib.sh backup.sh backup-check.sh)
+RELEASE_FILES=(compose.yaml caddy/Caddyfile deploy.sh backup-lib.sh backup.sh backup-check.sh monitor-setup.sh)
 
 exec 9>.deploy.lock
 flock -n 9 || { echo "deploy: another deploy is running" >&2; exit 75; }
@@ -155,6 +155,16 @@ refuse() {
 # and no line of .env is rewritten while a backup appends its password.
 exec 7>.backup.lock
 flock -w 900 7 || refuse "a backup or restore check is still running after 15 minutes"
+# The status of the backups the worker reads (stage 6, part 2): status/ is mounted into it
+# read-only. Made here, before the stack starts — Docker would make a missing one as root, and
+# backup.sh could not write it — and filled from backups/status.json until the next backup.
+mkdir -p status
+chmod 755 status
+if [ ! -f status/backups.json ] && [ -f backups/status.json ]; then
+  cp backups/status.json status/backups.json.new
+  chmod 644 status/backups.json.new
+  mv -f status/backups.json.new status/backups.json
+fi
 
 if [ "$WHATSAPP" = 1 ]; then
   [ -n "${WAHA_API_KEY:-}" ] && [ -n "${WAHA_WEBHOOK_HMAC_KEY:-}" ] && [ -n "${WAHA_DB_PASSWORD:-}" ] ||
@@ -274,7 +284,8 @@ candidate_runtime=(--network "$NETWORK" --env-file "$candidate_env" --read-only 
 docker run -d --name "${PROJECT}-candidate-web" "${candidate_runtime[@]}" "$NEW_IMAGE" >/dev/null
 # The key of the OpenAI API goes to the worker alone, as in compose.yaml, by name like the others.
 docker run -d --name "${PROJECT}-candidate-worker" "${candidate_runtime[@]}" \
-  -e WORKER_HEARTBEAT_FILE=/tmp/amin-worker-alive -e OPENAI_API_KEY "$NEW_IMAGE" node dist/worker.js >/dev/null
+  -e WORKER_HEARTBEAT_FILE=/tmp/amin-worker-alive -e OPENAI_API_KEY -e DOMAIN -e MONITOR_PING_KEY \
+  "$NEW_IMAGE" node dist/worker.js >/dev/null
 web_ready() {
   docker exec "${PROJECT}-candidate-web" node -e \
     "fetch('http://127.0.0.1:3000/api/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" \

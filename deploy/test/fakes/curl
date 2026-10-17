@@ -1,5 +1,7 @@
 #!/bin/sh
 # curl as the tests need it: the arguments go to $FAKE_DIR/curl.calls, the configuration read from
-# the standard input (-K -) to $FAKE_DIR/curl.config.
+# the standard input (-K -) to $FAKE_DIR/curl.config; what $FAKE_DIR/curl.http holds (the HTTP
+# status of -w '%{http_code}') goes to the standard output.
 printf '%s\n' "$*" >>"$FAKE_DIR/curl.calls"
 cat >>"$FAKE_DIR/curl.config"
+if [ -f "$FAKE_DIR/curl.http" ]; then cat "$FAKE_DIR/curl.http"; fi

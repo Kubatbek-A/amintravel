@@ -36,6 +36,7 @@ describe('the release files', () => {
       'backup-lib.sh',
       'backup.sh',
       'backup-check.sh',
+      'monitor-setup.sh',
     ]);
   });
 

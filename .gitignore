@@ -16,6 +16,8 @@ coverage/
 *.tsbuildinfo
 
 # Local tooling
+# The status of the backups the local stack mounts into the worker (deploy/compose.yaml)
+deploy/status/
 # Playwright's run output (pnpm e2e)
 test-results/
 playwright-report/
