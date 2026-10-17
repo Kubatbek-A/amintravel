@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, lt, notExists } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
+import { findPgError, PgErrorCode } from '../db/errors.js';
 import { leads, offers, searches } from '../db/schema.js';
 
 /** Searches and their offers are kept this long (stage 2 plan, section 3). */
@@ -39,6 +40,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * so a mistake here fails instead of removing what a lead shows. A search kept for its lead is
  * passed over by every later run: there are few leads, and the batch reads past them by
  * `searches_created_at_idx`.
+ *
+ * A lead made on an offer of the batch between its pick and the removal of its offers (the AI
+ * makes leads at any time) makes that removal fail with 23001, as one statement: nothing of the
+ * batch went. The batch is picked again — the search of the lead is no longer among it — instead
+ * of the whole cleanup failing (stage 4, part 1 carry; stage 6, part 3). Each pick counts against
+ * the batches of the run, so a run stays bounded however often it happens.
  */
 export async function removeOldSearches(
   db: Db,
@@ -65,7 +72,18 @@ export async function removeOldSearches(
     if (old.length === 0) break;
     const ids = old.map((row) => row.id);
     // Counted from the command tags: RETURNING would ship every deleted id back just to count them.
-    const removedOffers = await db.delete(offers).where(inArray(offers.searchId, ids));
+    const removedOffers = await db
+      .delete(offers)
+      .where(inArray(offers.searchId, ids))
+      .then(
+        (removed) => removed,
+        (error: unknown) => {
+          // A lead came meanwhile: nothing of the batch went; pick it again without its search.
+          if (findPgError(error)?.code === PgErrorCode.restrictViolation) return undefined;
+          throw error;
+        },
+      );
+    if (removedOffers === undefined) continue;
     const removedSearches = await db.delete(searches).where(inArray(searches.id, ids));
     result.offers += removedOffers.rowCount ?? 0;
     result.searches += removedSearches.rowCount ?? 0;

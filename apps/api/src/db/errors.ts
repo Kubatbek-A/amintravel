@@ -2,6 +2,8 @@ import pg from 'pg';
 
 /** SQLSTATE codes the application branches on (PostgreSQL appendix A). */
 export const PgErrorCode = {
+  /** A row a foreign key `ON DELETE RESTRICT` refers to was to be removed. */
+  restrictViolation: '23001',
   uniqueViolation: '23505',
   foreignKeyViolation: '23503',
   checkViolation: '23514',
