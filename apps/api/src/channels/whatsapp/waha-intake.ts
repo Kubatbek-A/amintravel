@@ -2,6 +2,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import * as z from 'zod';
 import type { AppConfig } from '../../config/config.js';
 import { InjectConfig } from '../../config/config.module.js';
+import { ContactPolicy, ruleAdmitsNumber } from '../../conversations/contact-policy.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import type { ChannelIntake, DropReason, Reception, WebhookDelivery } from '../channel-intake.js';
 import { EventShapes, NOT_JSON } from './event-shapes.js';
@@ -71,11 +72,14 @@ const NOT_KEPT = ['me', 'environment'];
 
 /**
  * The WhatsApp webhook as WAHA delivers it: the signature over the body as it came, the envelope,
- * and the chat — which must be a person whose number is on the allow-list (`whatsapp.allowedNumbers`)
- * for anything of the event to be kept. Everything else — the owner's other chats, groups,
- * statuses, channels, broadcast lists, and their receipts, edits, deletions and reactions — is
- * dropped here and only counted (stage 3, the owner's decision 3). The session's own configuration
- * filters statuses, groups, channels and broadcasts too (part 3); this check does not rely on it.
+ * and the chat — which must be a person the rule of the contacts admits (ContactPolicy, from the
+ * settings' cache) for anything of the event to be kept: while «Отвечать всем» is off, a number on
+ * the allow-list (`whatsapp.allowedNumbers`); while it is on (stage 6, part 5), any number but the
+ * exceptions (`whatsapp.excludedNumbers`, dropped as `excluded`). Everything else — the owner's
+ * other chats while the list is in force, groups, statuses, channels, broadcast lists, and their
+ * receipts, edits, deletions and reactions — is dropped here and only counted (stage 3, the owner's
+ * decision 3; groups never, 2026-10-12). The session's own configuration filters statuses, groups,
+ * channels and broadcasts too (part 3); this check does not rely on it.
  *
  * The chat is the other party: `from` of the customer's message, `to` of ours — or, where the
  * engine leaves `to` empty (GOWS), the chat the message's id names (chatIdOf). The chat with the
@@ -84,7 +88,11 @@ const NOT_KEPT = ['me', 'environment'];
  *
  * A chat by LID is admitted when it is the LID WAHA gave for a listed number (LidDirectory: the
  * worker resolves them, `whatsapp.contacts`) and that number is still on the list; a LID nobody
- * resolved is never admitted (closed by default). The session's status has no chat: it is kept
+ * resolved is never admitted while the list is in force (closed by default). While «Отвечать всем»
+ * is on, the LID of an exception is dropped (the worker resolves the exceptions' LIDs the same
+ * way), and a LID nobody resolved is admitted: the worker asks WAHA for its number when it reads
+ * the event and drops the chat of an exception then (WahaEventReader). The session's status has no
+ * chat: it is kept
  * for the worker (the moment of connection, the LIDs to resolve). A delivery older than
  * STALE_EVENT_MS is dropped.
  *
@@ -94,13 +102,16 @@ const NOT_KEPT = ['me', 'environment'];
 @Injectable()
 export class WahaIntake implements ChannelIntake {
   readonly channel = 'whatsapp' as const;
+  readonly #policy: ContactPolicy;
 
   constructor(
     @InjectConfig() private readonly config: AppConfig,
-    private readonly settings: SettingsService,
+    settings: SettingsService,
     private readonly lids: LidDirectory,
     @Optional() @Inject(EventShapes) private readonly shapes?: EventShapes,
-  ) {}
+  ) {
+    this.#policy = new ContactPolicy(settings);
+  }
 
   async receive(delivery: WebhookDelivery): Promise<Reception> {
     const key = this.config.WAHA_WEBHOOK_HMAC_KEY;
@@ -154,7 +165,13 @@ export class WahaIntake implements ChannelIntake {
         break;
       case 'lid': {
         const resolved = await this.lids.numberOf(chat.lid);
-        if (resolved === undefined) return dropped(label, 'unknown-lid');
+        if (resolved === undefined) {
+          // «Отвечать всем»: a LID nobody resolved yet may be anyone's — the worker asks WAHA.
+          if ((await this.#policy.cachedRule('whatsapp')).kind === 'all') {
+            return admitted({ ...envelope.data, id, event });
+          }
+          return dropped(label, 'unknown-lid');
+        }
         number = resolved;
         break;
       }
@@ -163,8 +180,10 @@ export class WahaIntake implements ChannelIntake {
       default:
         return dropped(label, chat.kind);
     }
-    const allowed = await this.settings.get('whatsapp.allowedNumbers');
-    if (!allowed.includes(number)) return dropped(label, 'not-listed');
+    const rule = await this.#policy.cachedRule('whatsapp');
+    if (!ruleAdmitsNumber(rule, number)) {
+      return dropped(label, rule.kind === 'all' ? 'excluded' : 'not-listed');
+    }
     return admitted({ ...envelope.data, id, event });
   }
 }
