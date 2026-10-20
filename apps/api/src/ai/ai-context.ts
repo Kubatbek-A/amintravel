@@ -136,6 +136,8 @@ export const VOICE_MARKS = {
   notReady: '[голосовое сообщение, расшифровка не готова]',
   tooLong: '[голосовое сообщение, не расшифровано: слишком длинное]',
   failed: '[голосовое сообщение, не расшифровано]',
+  /** The file went past the days files are kept, with its transcript (stage 6, part 4). */
+  expired: '[голосовое сообщение, файл удалён по сроку хранения]',
 } as const;
 
 /** The reasons of a voice message that was not sent for being too long or too large. */
@@ -153,6 +155,7 @@ function cutChars(text: string, max: number): string {
  */
 function voiceText(voice: VoiceState | null | undefined): string | undefined {
   if (voice === null || voice === undefined) return undefined;
+  if (voice.file === 'expired') return VOICE_MARKS.expired;
   if (voice.extract === 'done') {
     const said = voice.text?.trim() ?? '';
     return said === ''
@@ -189,6 +192,8 @@ export const PHOTO_MARKS = {
   notReady: '[фото, описание не готово]',
   failed: '[фото, не описано]',
   sticker: '[стикер]',
+  /** The file went past the days files are kept, with its description (stage 6, part 4). */
+  expired: '[фото, файл удалён по сроку хранения]',
 } as const;
 
 /** The longest description of a photo the model reads (the description is kept no longer). */
@@ -206,6 +211,7 @@ export function morePhotosMark(count: number): string {
  */
 function photoText(photo: PhotoState | null | undefined): string | undefined {
   if (photo === null || photo === undefined) return undefined;
+  if (photo.file === 'expired') return PHOTO_MARKS.expired;
   if (photo.extract === 'done') {
     const seen = photo.text?.trim() ?? '';
     return seen === ''
