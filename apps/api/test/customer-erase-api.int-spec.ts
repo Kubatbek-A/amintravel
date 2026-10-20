@@ -9,12 +9,15 @@ import { eq, inArray } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AiLeads } from '../src/ai/ai-leads.js';
+import { AiRunLog } from '../src/ai/ai-run-log.js';
 import { AiTurns } from '../src/ai/ai-turns.js';
+import { ConversationOffers } from '../src/ai/conversation-offers.js';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
 import type { WahaClient } from '../src/channels/whatsapp/waha-client.js';
 import { avatarKeyOf, WhatsAppProfiles } from '../src/channels/whatsapp/whatsapp-profiles.js';
 import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
-import { ERASED_LEAD_NAME } from '../src/conversations/customer-erasure.js';
+import { CustomerErasure, ERASED_LEAD_NAME } from '../src/conversations/customer-erasure.js';
 import { MessageChanges } from '../src/conversations/message-changes.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
@@ -99,6 +102,8 @@ describe('the erasure of a customer', () => {
   const customerWithEverything = async () => {
     const phone = numberOf();
     const lid = lidOf();
+    // The LID that only the list of the allowed numbers knows (the messages came by the number).
+    const listedLid = lidOf();
     const conversation = await fixtures.conversation({ phone, name: 'Асель Маматова' });
     const customerId = conversation.customerId;
     const avatarKey = avatarKeyOf(customerId);
@@ -118,7 +123,7 @@ describe('the erasure of a customer', () => {
       { customerId, channel: 'whatsapp', kind: 'phone', externalId: phone },
       { customerId, channel: 'whatsapp', kind: 'lid', externalId: lid },
     ]);
-    await db.insert(whatsappContacts).values({ number: phone, lid, preexisting: false });
+    await db.insert(whatsappContacts).values({ number: phone, lid: listedLid, preexisting: false });
     await db
       .update(conversations)
       .set({
@@ -240,6 +245,7 @@ describe('the erasure of a customer', () => {
       .values({ leadId, toStatus: 'in_progress', fromStatus: 'new', comment: 'позвонить Асель' });
     const byNumber = await eventOf({ payload: { from: `${phone}@c.us`, body: 'Хочу в Анталью' } });
     const byLid = await eventOf({ payload: { from: `${lid}@lid`, pushName: 'Asel' } });
+    const byListedLid = await eventOf({ payload: { from: `${listedLid}@lid`, pushName: 'Asel' } });
     // Another customer whose number ends with this one's digits is not touched.
     const other = await eventOf({ payload: { from: `7${phone}@c.us`, body: 'Другой' } });
     return {
@@ -256,6 +262,7 @@ describe('the erasure of a customer', () => {
       leadId,
       byNumber,
       byLid,
+      byListedLid,
       other,
     };
   };
@@ -324,9 +331,10 @@ describe('the erasure of a customer', () => {
         .from(customerIdentities)
         .where(eq(customerIdentities.customerId, seeded.customerId)),
     ).toEqual([]);
+    // The row of the list of the allowed numbers is the administrator's data: it stays.
     expect(
       await db.select().from(whatsappContacts).where(eq(whatsappContacts.number, seeded.phone)),
-    ).toEqual([]);
+    ).toHaveLength(1);
 
     const rows = await db
       .select()
@@ -383,7 +391,14 @@ describe('the erasure of a customer', () => {
     const left = await db
       .select({ id: channelEvents.id })
       .from(channelEvents)
-      .where(inArray(channelEvents.id, [seeded.byNumber, seeded.byLid, seeded.other]));
+      .where(
+        inArray(channelEvents.id, [
+          seeded.byNumber,
+          seeded.byLid,
+          seeded.byListedLid,
+          seeded.other,
+        ]),
+      );
     expect(left).toEqual([{ id: seeded.other }]);
 
     const [conversation] = await db
@@ -422,7 +437,7 @@ describe('the erasure of a customer', () => {
       messages: 2,
       attachments: 1,
       leads: 1,
-      channelEvents: 2,
+      channelEvents: 3,
       toolCalls: 1,
       filesRemoved: 2,
       filesFailed: 0,
@@ -515,5 +530,102 @@ describe('the erasure of a customer', () => {
     expect(customer).toMatchObject({ contactName: null, whatsappName: null, avatarKey: null });
     expect(customer!.erasedAt).not.toBeNull();
     expect(await exists(seeded.avatarKey)).toBe(false);
+  });
+
+  it('lets the AI turn under way write neither a lead with the name nor a call of a tool', async () => {
+    const seeded = await customerWithEverything();
+    const [offerId] = await fixtures.offers(supplierId);
+    await new ConversationOffers(db, pool).number(seeded.conversationId, [offerId!]);
+    await db.delete(leads).where(eq(leads.id, seeded.leadId));
+    expect((await erase(seeded.customerId, { confirm: 'удалить' })).statusCode).toBe(200);
+
+    await new AiRunLog(db).addToolCall({
+      aiRunId: seeded.runId,
+      step: 2,
+      name: 'create_lead',
+      input: { customerName: 'Асель' },
+      output: null,
+      durationMs: 1,
+    });
+    const recheck = {
+      recheck: (id: string) =>
+        Promise.resolve({
+          offerId: id,
+          status: 'same',
+          price: 1_000,
+          currency: 'USD',
+          newPrice: 1_000,
+          newCurrency: 'USD',
+          newPriceKgs: null,
+          kgsRate: null,
+          error: null,
+          checkedAt: new Date().toISOString(),
+        }),
+    };
+    const outcome = await new AiLeads(
+      db,
+      pool,
+      new ConversationOffers(db, pool),
+      recheck as never,
+      {
+        info: () => undefined,
+      },
+    ).create({
+      conversationId: seeded.conversationId,
+      offer: 'T1',
+      customerName: 'Асель',
+      acceptedPrice: null,
+    });
+
+    expect(await db.select().from(toolCalls).where(eq(toolCalls.aiRunId, seeded.runId))).toEqual(
+      [],
+    );
+    expect(outcome).toEqual({ kind: 'unavailable' });
+    expect(await db.select().from(leads).where(eq(leads.customerId, seeded.customerId))).toEqual(
+      [],
+    );
+  });
+
+  it('does not give a name to an erased customer again', async () => {
+    const seeded = await customerWithEverything();
+    expect((await erase(seeded.customerId, { confirm: 'удалить' })).statusCode).toBe(200);
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/api/customers/${seeded.customerId}/name`,
+      headers: { cookie: admin.cookie },
+      payload: { name: 'Асель' },
+    });
+
+    expect(res.statusCode).toBe(404);
+    const [customer] = await db
+      .select({ manualName: customers.manualName })
+      .from(customers)
+      .where(eq(customers.id, seeded.customerId));
+    expect(customer).toEqual({ manualName: null });
+  });
+
+  it('leaves the files in the queue in the window of the nightly backup', async () => {
+    const seeded = await customerWithEverything();
+
+    const done = await app
+      .get(CustomerErasure)
+      .erase(admin.manager.id, seeded.customerId, new Date('2026-10-20T21:00:00Z'));
+
+    expect(done?.erasedAt).toBeInstanceOf(Date);
+    const [file] = await db.select().from(attachments).where(eq(attachments.id, seeded.fileId));
+    expect(file).toMatchObject({ status: 'expired', storageKey: null });
+    expect(await exists(seeded.fileKey)).toBe(true);
+    expect(await exists(seeded.avatarKey)).toBe(true);
+    expect(
+      (
+        await db
+          .select({ key: fileRemovals.storageKey })
+          .from(fileRemovals)
+          .where(inArray(fileRemovals.storageKey, [seeded.fileKey, seeded.avatarKey]))
+      )
+        .map((row) => row.key)
+        .sort(),
+    ).toEqual([seeded.avatarKey, seeded.fileKey].sort());
   });
 });

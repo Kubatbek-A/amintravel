@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ] `) syntax for tracking.
 
-**Основа — `main` `fe87d2c`** (часть 3 слита и выложена: миграция `0037_ops_indexes`, пределы памяти, очистка GHCR; до части — `Tests  3289`, `Test Files  336`; 38 миграций, последняя `0037_ops_indexes`). Рабочая ветка `stage-6-part-4` (worktree `$S/s6p4-run`, `S=/private/tmp/claude-501/-Users-gulbadam-Desktop-Own-untitled-folder/05ff7293-c1d9-4aba-9f40-ed3079fc8e8c/scratchpad`). **Миграция `0038_storage_privacy`.**
+**Основа — `main` `fe87d2c`, ветка перенесена на `0c6df90`** (там только итоги части 3 в карте) (часть 3 слита и выложена: миграция `0037_ops_indexes`, пределы памяти, очистка GHCR; до части — `Tests  3289`, `Test Files  336`; 38 миграций, последняя `0037_ops_indexes`). Рабочая ветка `stage-6-part-4` (worktree `$S/s6p4-run`, `S=/private/tmp/claude-501/-Users-gulbadam-Desktop-Own-untitled-folder/05ff7293-c1d9-4aba-9f40-ed3079fc8e8c/scratchpad`). **Миграция `0038_storage_privacy`.**
 
 **Goal:** До подключения рабочего номера у платформы есть всё, что нужно для личных данных клиентов: администратор может включить срок хранения файлов (по умолчанию выключен — ничего не удаляется), может по просьбе клиента одним действием стереть его данные (необратимо, только `admin`, с подтверждением, повтор безопасен), а клиент получает в первом ответе AI ссылку на публичную страницу политики конфиденциальности на русском и кыргызском, где написано, какие данные, зачем, кому они передаются, сколько хранятся и как их удалить.
 
-**Architecture:** База — миграция `0038` (`attachments.status` получает `expired`, `customers.erased_at`, таблица `file_removals` — очередь файлов к удалению, частичный индекс `attachments_stored_created_at_idx`). Файлы удаляются **после** фиксации строк: путь, который отпускает файл (срок хранения, стирание клиента), в той же команде или транзакции записывает его ключ в `file_removals`; после фиксации файл удаляется, строка очереди — следом; что осталось после сбоя, доделывает `cleanup.run` (`removeQueuedFiles`). Срок хранения — `expireOldAttachments` в `cleanup.run` (worker): пачками по индексу, только при `storage.attachmentDays > 0`, не в окно ночной копии 20:55–21:30 UTC; вложение становится `expired` (файл, имя файла, расшифровка и описание уходят, сообщение остаётся), фото профиля — у клиентов без сообщений за срок. Стирание клиента — `CustomerErasure` (web, `POST /api/customers/:id/erase`): одна транзакция под блокировкой доступа администратора и блокировками идентификаторов клиента (те же, что у приёма сообщения): сообщения очищаются (строки остаются — с идентификатором WhatsApp, по которому сверка не вернёт их снова), вложения — `expired`, вызовы инструментов AI и события канала с номером или LID клиента удаляются, заявки — без имени, телефона, заметки и комментариев, идентификаторы клиента и его строки `whatsapp_contacts` удаляются, клиент — «Удалённый клиент» (`erased_at`), диалоги — `human` и закрыты; клиент без идентификаторов не допускается правилом списка ни к приёму правок, ни к ответу, ни к ходу AI. Страница — `GET /privacy` (web, вне префикса `/api`, без входа, CSP `default-src 'none'`), текст собирается из фактов системы и полей настройки `storage.privacyOperator`. Ссылка — правило кода в `AiTurn`: первый ответ диалога (`firstReply`) получает в конце строку со ссылкой `https://<DOMAIN>/privacy` на языке клиента. Админка — группа настроек «Хранение и приватность», кнопка «Удалить данные клиента» в карточке диалога (только `admin`, ввод слова «удалить»), вид стёртого клиента и файла, удалённого по сроку.
+**Architecture:** База — миграция `0038` (`attachments.status` получает `expired`, `customers.erased_at`, таблица `file_removals` — очередь файлов к удалению, частичный индекс `attachments_stored_created_at_idx`). Файлы удаляются **после** фиксации строк: путь, который отпускает файл (срок хранения, стирание клиента), в той же команде или транзакции записывает его ключ в `file_removals`; после фиксации файл удаляется, строка очереди — следом; что осталось после сбоя, доделывает `cleanup.run` (`removeQueuedFiles`). Срок хранения — `expireOldAttachments` в `cleanup.run` (worker): пачками по индексу, только при `storage.attachmentDays > 0`, не в окно ночной копии 20:55–21:30 UTC; вложение становится `expired` (файл, имя файла, расшифровка и описание уходят, сообщение остаётся), фото профиля — у клиентов без сообщений за срок. Стирание клиента — `CustomerErasure` (web, `POST /api/customers/:id/erase`): одна транзакция под блокировкой доступа администратора и блокировками идентификаторов клиента (те же, что у приёма сообщения): сообщения очищаются (строки остаются — с идентификатором WhatsApp, по которому сверка не вернёт их снова), вложения — `expired`, вызовы инструментов AI и события канала с номером или LID клиента удаляются, заявки — без имени, телефона, заметки и комментариев, идентификаторы клиента удаляются, клиент — «Удалённый клиент» (`erased_at`), диалоги — `human` и закрыты; клиент без идентификаторов не допускается правилом списка ни к приёму правок, ни к ответу, ни к ходу AI. Страница — `GET /privacy` (web, вне префикса `/api`, без входа, CSP `default-src 'none'`), текст собирается из фактов системы и полей настройки `storage.privacyOperator`. Ссылка — правило кода в `AiTurn`: первый ответ диалога (`firstReply`) получает в конце строку со ссылкой `https://<DOMAIN>/privacy` на языке клиента. Админка — группа настроек «Хранение и приватность», кнопка «Удалить данные клиента» в карточке диалога (только `admin`, ввод слова «удалить»), вид стёртого клиента и файла, удалённого по сроку.
 
 **Tech Stack:** TypeScript 6, NestJS 12 (Fastify), Drizzle ORM 0.45, PostgreSQL 18 (CTE с изменением данных, `FOR UPDATE SKIP LOCKED`, `pg_advisory_xact_lock`), React 19 + Mantine (админка), Vitest 5, Playwright (`e2e-smoke.sh`). Новых зависимостей и переменных окружения нет (`DOMAIN` у worker — с части 2).
 
@@ -20,14 +20,14 @@
 | --- | --- | --- |
 | Срок хранения | `storage.attachmentDays`, 0–3650 дней, **по умолчанию 0 — не удалять** (вопрос 5 раздела 7: рекомендуется 365, включает координатор по слову владельца). Включённый: вложения `stored` старше срока (по `attachments.created_at`, индекс `attachments_stored_created_at_idx`) — пачками по 200, не больше 10 пачек за запуск `cleanup.run` (раз в 15 минут); вложение — `expired`: ключ файла, имя файла, расшифровка или описание и их состояние — пусто; сообщение и его текст остаются; фото профиля — у клиентов, у которых нет диалога с сообщением за срок (одна пачка за запуск) | задачи 1, 3 |
 | Файл после строки | ключ уходит в `file_removals` той же командой (CTE), что меняет строку; файл удаляется после фиксации, строка очереди — после файла. Сбой между ними оставляет строку очереди: следующий `cleanup.run` удаляет файл (удаление отсутствующего — не ошибка) и строку. Ключ, на который снова ссылается клиент (`customers.avatar_key` — профиль успел записать фото заново), не удаляется: строка очереди уходит без файла | задачи 1, 3 |
-| Окно ночной копии | `backup.sh` считает строки `messages`/`attachments` и файлы тома перед `pg_dump` и `restic backup` (21:00 UTC), а `backup-check.sh` сверяет «не меньше» (перенос части 1). Строк эта часть не удаляет никогда (вложение `expired` и очищенное сообщение остаются строками) — счёт строк не меняется; файлы срок хранения и очередь удаления не трогают с 20:55 до 21:30 UTC. Стирание клиента администратором в эти минуты может дать ложный `media_count` недельной проверки — записано в README | задача 3 |
-| Стирание: что уходит | тексты сообщений, история правок, расшифровки (`messages.transcript`), реакции, коды ошибок; файлы тома и фото профиля; имена файлов, расшифровки и описания вложений; имя, имя от менеджера, номер, язык, имена WhatsApp; идентификаторы клиента (`customer_identities`), его строки `whatsapp_contacts`, события канала (`channel_events`), где встречается его номер или LID с `@` (за 30 дней их хранения); вызовы инструментов AI его диалогов (`tool_calls` — в них имя заявки); в заявках — имя (`—`), телефон, заметка и комментарии событий | задача 4 |
-| Стирание: что остаётся | строки сообщений (направление, автор, тип, время, статус, идентификатор WhatsApp — случайный, без номера: по нему приём и сверка узнают старое сообщение и не создают его заново), строки вложений (`expired`), диалоги (`human`, закрыты), клиент «Удалённый клиент» (`erased_at`), заявки (тур, цены, статус, комиссия — учёт), проходы AI и расшифровок (`ai_runs`, `media_runs` — только числа: расход по дням не меняется), `ai_turns`. Новое сообщение того же человека создаёт **нового** клиента (идентификаторов нет) | задача 4 |
+| Окно ночной копии | `backup.sh` считает строки `messages`/`attachments` и файлы тома перед `pg_dump` и `restic backup` (21:00 UTC), а `backup-check.sh` сверяет «не меньше» (перенос части 1). Строк эта часть не удаляет никогда (вложение `expired` и очищенное сообщение остаются строками) — счёт строк не меняется; файлы срок хранения и очередь удаления не трогают с 20:55 до 21:30 UTC. Стирание клиента администратором в эти минуты оставляет файлы в очереди (`CustomerErasure.erase` не вызывает `removeQueuedFiles` в окне, `inBackupWindow(now)`): их удалит первая очистка после 21:30 UTC — число файлов копии не меньше насчитанного; записано в README | задачи 3, 4 |
+| Стирание: что уходит | тексты сообщений, история правок, расшифровки (`messages.transcript`), реакции, коды ошибок; файлы тома и фото профиля; имена файлов, расшифровки и описания вложений; имя, имя от менеджера, номер, язык, имена WhatsApp; идентификаторы клиента (`customer_identities`), события канала (`channel_events`), где встречается его номер или LID с `@` (за 30 дней их хранения; LID номера берётся и из `whatsapp_contacts`, но сама строка — данные списка разрешённых номеров, `whatsapp.allowedNumbers` — остаётся: задача `whatsapp.contacts` создаёт её снова, пока номер в списке); вызовы инструментов AI его диалогов (`tool_calls` — в них имя заявки); в заявках — имя (`—`), телефон, заметка и комментарии событий | задача 4 |
+| Стирание: что остаётся | строки сообщений (направление, автор, тип, время, статус, идентификатор WhatsApp — случайный, без номера: по нему приём и сверка узнают старое сообщение и не создают его заново), строки вложений (`expired`), диалоги (`human`, закрыты), клиент «Удалённый клиент» (`erased_at`), заявки (тур, цены, статус, комиссия — учёт), проходы AI и расшифровок (`ai_runs`, `media_runs` — только числа: расход по дням не меняется), `ai_turns`; номер в списке разрешённых номеров (настройка `whatsapp.allowedNumbers`) и в `settings_history` — данные администратора, стирание их не трогает (в README; вопрос владельцу — чистить ли историю настроек). Новое сообщение того же человека создаёт **нового** клиента (идентификаторов нет) | задача 4 |
 | Сообщения очищаются, а не удаляются | удалённая строка сообщения вернулась бы: сверка (`channel.reconcile`, окно до суток) и «Обновить» добавляют сообщение WhatsApp, которого нет в базе, а WAHA хранит переписку как связанное устройство. Удаление строки ещё каскадом унесло бы `media_runs` (расход по дням) | задача 4 |
 | Стирание: одна транзакция | под `underAdminAccessLock` (только активный `admin`), затем блокировки идентификаторов клиента в порядке приёма (`lockIdentities`, общий для `ConversationsStore` и стирания) — приём сообщения этого клиента ждёт стирания или стирание ждёт приёма, затем строки диалогов `FOR UPDATE` (ответ AI или менеджера ждёт и находит закрытый диалог без идентификаторов). Файлы — после фиксации. Повтор: клиент уже стёрт — то же действие с нулями, `erased_at` первого раза | задача 4 |
-| После стирания | ход AI не начинается (`ai_due_at` пусто, режим `human`; продление аренды идущего хода не проходит), ответ не уходит (`refused`), правка и реакция старого сообщения не принимаются (`refused`: у клиента нет идентификаторов), профиль WhatsApp не пишется в стёртого клиента (условие `erased_at is null`, записанное фото удаляется) | задача 4 |
+| После стирания | ход AI не начинается (`ai_due_at` пусто, режим `human`; продление аренды идущего хода не проходит), ответ не уходит (`refused`), правка и реакция старого сообщения не принимаются (`refused`: у клиента нет идентификаторов), профиль WhatsApp не пишется в стёртого клиента (условие `erased_at is null`, записанное фото удаляется), имя вручную не записывается (`PUT /api/customers/:id/name` — 404); идущий ход AI не создаёт заявку и не пишет вызовы инструментов стёртому клиенту (`AiLeads` и `AiRunLog` читают строку клиента `FOR SHARE` — стирание держит её `FOR UPDATE`, поэтому они ждут его и видят `erased_at`) | задача 4 |
 | Журнал | `customer erased`: `actorId`, `customerId` и числа (диалоги, сообщения, вложения, файлы, заявки, события, вызовы инструментов); отказ не-администратора — `customer erase refused` с кодом. Ни номера, ни имени, ни текста | задача 4 |
-| Хранилище WAHA | **не трогается**: WAHA — связанное устройство телефона турфирмы; удалить чат в WAHA (`DELETE /chats`) значит удалить его и на телефоне. Страница политики пишет, что переписка остаётся в WhatsApp у клиента и на телефоне турфирмы; копия в хранилище WAHA на сервере — в «Переносах из части 4» (решение I-1 этапа 3 пересматривается в части 5) | задачи 5, 7 |
+| Хранилище WAHA | **не трогается**: WAHA — связанное устройство телефона турфирмы; удалить чат в WAHA (`DELETE /chats`) значит удалить его и на телефоне. Страница политики пишет, что переписка остаётся в WhatsApp у клиента, на телефоне турфирмы и в копии WhatsApp на сервере платформы (подключённое устройство); сама копия в хранилище WAHA — в «Переносах из части 4» (решение I-1 этапа 3 пересматривается в части 5) | задачи 5, 7 |
 | `/privacy` | `GET /privacy` (вне `/api`, без входа, `@Public`), HTML собирается кодом из фактов системы и настроек: `storage.privacyOperator` (название, адрес, контакт — пустое: «турфирма», адрес не пишется, контакт — этот номер WhatsApp) и `storage.attachmentDays` (срок файлов). Русский и кыргызский разделы на одной странице (ссылки-якоря `#ru`, `#ky`). CSP `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, без скриптов, картинок и внешних ресурсов; `cache-control: no-cache`. Текст — черновик автора по фактам системы, без выдуманных юридических фактов; реквизиты и проверку юристом даёт владелец (раздел 7) | задача 5 |
 | Ссылка в первом ответе | правило кода, не текст администратора: `AiTurn` дописывает к первому ответу диалога (`context.firstReply`: AI ещё не отвечал и согласия нет) строку «Как мы храним и используем ваши данные: https://<DOMAIN>/privacy» (кыргызский — «Маалыматтарыңыз кантип сакталат жана колдонулат: …»), если `DOMAIN` задан и ссылки в ответе ещё нет. Инструкции и префикс запроса не меняются — кеш промпта не сбрасывается. `ai-eval` — без ссылки (нет `DOMAIN`) | задача 5 |
 | OpenAI ZDR | не запрашивается (вопрос 8): страница честно пишет, что OpenAI получает переписку, голосовые и фото, не обучает на них модели и хранит запросы до 30 дней для контроля злоупотреблений | задача 5 |
@@ -59,10 +59,10 @@
 | 1 | `Tests  3293` (`3292 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  337` |
 | 2 | `Tests  3300 passed (3300)`, `Test Files  338 passed (338)` |
 | 3 | `Tests  3307` (`3306 passed`, `1 failed` — то же ложное, отдельно `59 passed`), `Test Files  340` |
-| 4 | `Tests  3313 passed (3313)`, `Test Files  342 passed (342)` |
-| 5 | `Tests  3323 passed (3323)`, `Test Files  345 passed (345)` |
-| 6 | `Tests  3327 passed (3327)`, `Test Files  346 passed (346)`; `e2e-smoke.sh` — `4 passed`; основной файл админки 131 488 → 132 118 байт gzip (+630 Б) |
-| 7 | `Tests  3327` (`3326 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  346`; документы; `pnpm build` отдельно — код 0; `check-files.mjs` — `26 files, 0 problem(s)` |
+| 4 | `Tests  3316 passed (3316)`, `Test Files  342 passed (342)` (3313 + 3 теста исправлений проверки — арифметика) |
+| 5 | `Tests  3326 passed (3326)`, `Test Files  345 passed (345)` (3323 + 3 — арифметика) |
+| 6 | `Tests  3330 passed (3330)`, `Test Files  346 passed (346)` (3327 + 3 — арифметика); `e2e-smoke.sh` — `4 passed`; основной файл админки 131 488 → 132 118 байт gzip (+630 Б) |
+| 7 | `Tests  3330 passed (3330)` (прогон исправлений проверки, все пройдены), `Test Files  346`; документы; `pnpm build` отдельно — код 0; `check-files.mjs` — `26 files, 0 problem(s)` |
 
 ---
 ### Task 1: Миграция 0038 — вложение «удалено по сроку», отметка стирания клиента, очередь файлов к удалению
@@ -79,7 +79,7 @@
 
 - [ ] **Step 1: Убедиться, что основа — та, на которой написан план**
 
-Файлы, которые план меняет правкой скриптом или заменяет, должны быть такими, как в `fe87d2c`: иначе правка потеряет чужие изменения.
+Файлы, которые план меняет правкой скриптом или заменяет, должны быть такими, как в `0c6df90`: иначе правка потеряет чужие изменения.
 
 Run:
 
@@ -115,9 +115,12 @@ f867224f00ddfcf6e90ff5320aa98311c1b582fa apps/admin/src/conversations/message-it
 2810752720ce5c6ed62a5fdfd05a8fef211d659d apps/admin/src/api/conversations.ts
 eab3a250c460a622a1494fa6ebcb60b9ac93e1c0 apps/admin/src/conversations/use-conversations.ts
 3e894cc1133f6d1217a429af817d9bf562ae7aba apps/admin/src/test/conversations.ts
+751a39ba1a3ef022d56bc6ed59a85c712f94f090 apps/api/src/ai/ai-leads.ts
+fc6cce9a570d40b86adff38b7ce2bbb7dd7e0a09 apps/api/src/ai/ai-run-log.ts
+020045acc14c65f7582b99c47425afe52aa5265c apps/api/src/conversations/customer-name.controller.ts
 d973c0645e8b526f4daed45725232bd47603445d README.md
 b1ea371ed53f2980f57363f60e69c99a4d6698a9 docs/superpowers/specs/2026-10-05-travel-platform-design.md
-1762674ce8d9b542c202b286a9866d52f1320f7e docs/superpowers/plans/2026-10-16-stage-6/README.md
+a0d43e4e069403e842f405400b1169c2fde4c6f0 docs/superpowers/plans/2026-10-16-stage-6/README.md
 EOF2
 echo checked
 ```
@@ -1625,16 +1628,16 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ---
 ### Task 4: «Удалить данные клиента» — `POST /api/customers/:id/erase`
 
-Право клиента на удаление (карта, раздел 3; закон КР — вопрос 7 раздела 7). Одна транзакция под блокировкой доступа администратора: идентификаторы клиента блокируются так же, как при приёме его сообщения (`lockIdentities` — общий для `ConversationsStore` и стирания), затем строки клиента и его диалогов; тексты, правки, расшифровки, реакции и ошибки сообщений — пусто (строки остаются: по их идентификатору WhatsApp сверка и приём узнают сообщение и не создают его заново), вложения — `expired` без файла, имени и текста (ключи файлов и фото профиля — в `file_removals`), вызовы инструментов AI его диалогов, события канала с его номером или LID, его строки `whatsapp_contacts` и идентификаторы — удаляются; заявки — имя `—`, без телефона, заметки и комментариев; клиент — без имён, номера и языка, `erased_at`; диалоги — `human`, закрыты, без ожидания хода AI. После фиксации — файлы (`removeQueuedFiles`); не удалённые доделывает `cleanup.run`. Профиль WhatsApp, прочитанный во время стирания, в стёртого клиента не пишется. Сводка диалога получает `customer.erasedAt`.
+Право клиента на удаление (карта, раздел 3; закон КР — вопрос 7 раздела 7). Одна транзакция под блокировкой доступа администратора: идентификаторы клиента блокируются так же, как при приёме его сообщения (`lockIdentities` — общий для `ConversationsStore` и стирания), затем строки клиента и его диалогов; тексты, правки, расшифровки, реакции и ошибки сообщений — пусто (строки остаются: по их идентификатору WhatsApp сверка и приём узнают сообщение и не создают его заново), вложения — `expired` без файла, имени и текста (ключи файлов и фото профиля — в `file_removals`), вызовы инструментов AI его диалогов, события канала с его номером или LID (в том числе LID номера из `whatsapp_contacts`; сама строка — данные списка разрешённых номеров, остаётся) и идентификаторы — удаляются; заявки — имя `—`, без телефона, заметки и комментариев; клиент — без имён, номера и языка, `erased_at`; диалоги — `human`, закрыты, без ожидания хода AI. После фиксации — файлы (`removeQueuedFiles`); не удалённые доделывает `cleanup.run`. Профиль WhatsApp, прочитанный во время стирания, в стёртого клиента не пишется. Сводка диалога получает `customer.erasedAt`.
 
 **Files:**
 - Create: `packages/contracts/src/customer-erase.ts`, `apps/api/src/conversations/identity-locks.ts`, `apps/api/src/conversations/customer-erasure.ts`, `apps/api/src/conversations/customer-erase.controller.ts`
-- Modify: `packages/contracts/src/index.ts`, `apps/api/src/conversations/conversations-admin.module.ts` (замена целиком); `packages/contracts/src/conversations.ts`, `apps/api/src/conversations/conversations-store.ts`, `apps/api/src/conversations/conversations-reader.ts`, `apps/api/src/channels/whatsapp/whatsapp-profiles.ts`, `apps/admin/src/test/conversations.ts` — правка скриптом
+- Modify: `packages/contracts/src/index.ts`, `apps/api/src/conversations/conversations-admin.module.ts` (замена целиком); `packages/contracts/src/conversations.ts`, `apps/api/src/conversations/conversations-store.ts`, `apps/api/src/conversations/conversations-reader.ts`, `apps/api/src/channels/whatsapp/whatsapp-profiles.ts`, `apps/admin/src/test/conversations.ts`, `apps/api/src/ai/ai-leads.ts`, `apps/api/src/ai/ai-run-log.ts`, `apps/api/src/conversations/customer-name.controller.ts` — правка скриптом
 - Test: `apps/api/test/customer-erase-api.int-spec.ts`, `packages/contracts/src/customer-erase.spec.ts` (новые); `apps/api/test/conversations-api.int-spec.ts` (правка скриптом)
 
 **Interfaces:**
 - Consumes: `customers.erasedAt`, `ATTACHMENT_STATUSES` с `expired`, `fileRemovals` (задача 1); `queueFileRemovals`, `removeQueuedFiles` (задача 3).
-- Produces: `CUSTOMER_ERASE_WORD` (`удалить`), `CustomerEraseRequestSchema` (`{ confirm }` — слово без учёта регистра и пробелов по краям), `CustomerEraseResponseSchema` (`{ erasedAt }`), `ERASED_LEAD_NAME` (`—`); `ConversationSummary.customer.erasedAt: string | null`; `lockIdentities(tx, identities)`; `CustomerErasure.erase(actorId, customerId) → { erasedAt } | undefined`.
+- Produces: `CUSTOMER_ERASE_WORD` (`удалить`), `CustomerEraseRequestSchema` (`{ confirm }` — слово без учёта регистра и пробелов по краям), `CustomerEraseResponseSchema` (`{ erasedAt }`), `ERASED_LEAD_NAME` (`—`); `ConversationSummary.customer.erasedAt: string | null`; `lockIdentities(tx, identities)`; `CustomerErasure.erase(actorId, customerId, now = new Date()) → { erasedAt } | undefined` (в окне ночной копии файлы остаются в очереди); `AiLeads` и `AiRunLog.addToolCall` не пишут стёртому клиенту; `PUT /api/customers/:id/name` стёртому — 404.
 
 - [ ] **Step 1: Написать падающие тесты**
 
@@ -1682,12 +1685,15 @@ import { eq, inArray } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AiLeads } from '../src/ai/ai-leads.js';
+import { AiRunLog } from '../src/ai/ai-run-log.js';
 import { AiTurns } from '../src/ai/ai-turns.js';
+import { ConversationOffers } from '../src/ai/conversation-offers.js';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
 import type { WahaClient } from '../src/channels/whatsapp/waha-client.js';
 import { avatarKeyOf, WhatsAppProfiles } from '../src/channels/whatsapp/whatsapp-profiles.js';
 import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
-import { ERASED_LEAD_NAME } from '../src/conversations/customer-erasure.js';
+import { CustomerErasure, ERASED_LEAD_NAME } from '../src/conversations/customer-erasure.js';
 import { MessageChanges } from '../src/conversations/message-changes.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
@@ -1772,6 +1778,8 @@ describe('the erasure of a customer', () => {
   const customerWithEverything = async () => {
     const phone = numberOf();
     const lid = lidOf();
+    // The LID that only the list of the allowed numbers knows (the messages came by the number).
+    const listedLid = lidOf();
     const conversation = await fixtures.conversation({ phone, name: 'Асель Маматова' });
     const customerId = conversation.customerId;
     const avatarKey = avatarKeyOf(customerId);
@@ -1791,7 +1799,7 @@ describe('the erasure of a customer', () => {
       { customerId, channel: 'whatsapp', kind: 'phone', externalId: phone },
       { customerId, channel: 'whatsapp', kind: 'lid', externalId: lid },
     ]);
-    await db.insert(whatsappContacts).values({ number: phone, lid, preexisting: false });
+    await db.insert(whatsappContacts).values({ number: phone, lid: listedLid, preexisting: false });
     await db
       .update(conversations)
       .set({
@@ -1913,6 +1921,7 @@ describe('the erasure of a customer', () => {
       .values({ leadId, toStatus: 'in_progress', fromStatus: 'new', comment: 'позвонить Асель' });
     const byNumber = await eventOf({ payload: { from: `${phone}@c.us`, body: 'Хочу в Анталью' } });
     const byLid = await eventOf({ payload: { from: `${lid}@lid`, pushName: 'Asel' } });
+    const byListedLid = await eventOf({ payload: { from: `${listedLid}@lid`, pushName: 'Asel' } });
     // Another customer whose number ends with this one's digits is not touched.
     const other = await eventOf({ payload: { from: `7${phone}@c.us`, body: 'Другой' } });
     return {
@@ -1929,6 +1938,7 @@ describe('the erasure of a customer', () => {
       leadId,
       byNumber,
       byLid,
+      byListedLid,
       other,
     };
   };
@@ -1997,9 +2007,10 @@ describe('the erasure of a customer', () => {
         .from(customerIdentities)
         .where(eq(customerIdentities.customerId, seeded.customerId)),
     ).toEqual([]);
+    // The row of the list of the allowed numbers is the administrator's data: it stays.
     expect(
       await db.select().from(whatsappContacts).where(eq(whatsappContacts.number, seeded.phone)),
-    ).toEqual([]);
+    ).toHaveLength(1);
 
     const rows = await db
       .select()
@@ -2056,7 +2067,14 @@ describe('the erasure of a customer', () => {
     const left = await db
       .select({ id: channelEvents.id })
       .from(channelEvents)
-      .where(inArray(channelEvents.id, [seeded.byNumber, seeded.byLid, seeded.other]));
+      .where(
+        inArray(channelEvents.id, [
+          seeded.byNumber,
+          seeded.byLid,
+          seeded.byListedLid,
+          seeded.other,
+        ]),
+      );
     expect(left).toEqual([{ id: seeded.other }]);
 
     const [conversation] = await db
@@ -2095,7 +2113,7 @@ describe('the erasure of a customer', () => {
       messages: 2,
       attachments: 1,
       leads: 1,
-      channelEvents: 2,
+      channelEvents: 3,
       toolCalls: 1,
       filesRemoved: 2,
       filesFailed: 0,
@@ -2189,6 +2207,103 @@ describe('the erasure of a customer', () => {
     expect(customer!.erasedAt).not.toBeNull();
     expect(await exists(seeded.avatarKey)).toBe(false);
   });
+
+  it('lets the AI turn under way write neither a lead with the name nor a call of a tool', async () => {
+    const seeded = await customerWithEverything();
+    const [offerId] = await fixtures.offers(supplierId);
+    await new ConversationOffers(db, pool).number(seeded.conversationId, [offerId!]);
+    await db.delete(leads).where(eq(leads.id, seeded.leadId));
+    expect((await erase(seeded.customerId, { confirm: 'удалить' })).statusCode).toBe(200);
+
+    await new AiRunLog(db).addToolCall({
+      aiRunId: seeded.runId,
+      step: 2,
+      name: 'create_lead',
+      input: { customerName: 'Асель' },
+      output: null,
+      durationMs: 1,
+    });
+    const recheck = {
+      recheck: (id: string) =>
+        Promise.resolve({
+          offerId: id,
+          status: 'same',
+          price: 1_000,
+          currency: 'USD',
+          newPrice: 1_000,
+          newCurrency: 'USD',
+          newPriceKgs: null,
+          kgsRate: null,
+          error: null,
+          checkedAt: new Date().toISOString(),
+        }),
+    };
+    const outcome = await new AiLeads(
+      db,
+      pool,
+      new ConversationOffers(db, pool),
+      recheck as never,
+      {
+        info: () => undefined,
+      },
+    ).create({
+      conversationId: seeded.conversationId,
+      offer: 'T1',
+      customerName: 'Асель',
+      acceptedPrice: null,
+    });
+
+    expect(await db.select().from(toolCalls).where(eq(toolCalls.aiRunId, seeded.runId))).toEqual(
+      [],
+    );
+    expect(outcome).toEqual({ kind: 'unavailable' });
+    expect(await db.select().from(leads).where(eq(leads.customerId, seeded.customerId))).toEqual(
+      [],
+    );
+  });
+
+  it('does not give a name to an erased customer again', async () => {
+    const seeded = await customerWithEverything();
+    expect((await erase(seeded.customerId, { confirm: 'удалить' })).statusCode).toBe(200);
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/api/customers/${seeded.customerId}/name`,
+      headers: { cookie: admin.cookie },
+      payload: { name: 'Асель' },
+    });
+
+    expect(res.statusCode).toBe(404);
+    const [customer] = await db
+      .select({ manualName: customers.manualName })
+      .from(customers)
+      .where(eq(customers.id, seeded.customerId));
+    expect(customer).toEqual({ manualName: null });
+  });
+
+  it('leaves the files in the queue in the window of the nightly backup', async () => {
+    const seeded = await customerWithEverything();
+
+    const done = await app
+      .get(CustomerErasure)
+      .erase(admin.manager.id, seeded.customerId, new Date('2026-10-20T21:00:00Z'));
+
+    expect(done?.erasedAt).toBeInstanceOf(Date);
+    const [file] = await db.select().from(attachments).where(eq(attachments.id, seeded.fileId));
+    expect(file).toMatchObject({ status: 'expired', storageKey: null });
+    expect(await exists(seeded.fileKey)).toBe(true);
+    expect(await exists(seeded.avatarKey)).toBe(true);
+    expect(
+      (
+        await db
+          .select({ key: fileRemovals.storageKey })
+          .from(fileRemovals)
+          .where(inArray(fileRemovals.storageKey, [seeded.fileKey, seeded.avatarKey]))
+      )
+        .map((row) => row.key)
+        .sort(),
+    ).toEqual([seeded.avatarKey, seeded.fileKey].sort());
+  });
 });
 ```
 
@@ -2233,6 +2348,8 @@ Expected: `conversations-api.int-spec.ts updated`.
 Run: `pnpm vitest run packages/contracts/src/customer-erase.spec.ts apps/api/test/customer-erase-api.int-spec.ts apps/api/test/conversations-api.int-spec.ts`
 
 Expected: FAIL — `Test Files  3 failed (3)`, `Tests  1 failed | 13 passed (14)`: `customer-erase.spec.ts` — `Cannot find module './customer-erase.js'`; `customer-erase-api.int-spec.ts` — `Cannot find module '../src/conversations/customer-erasure.js'`; `conversations-api.int-spec.ts` — `expected { …(13) } to deeply equal { …(13) }` (нет `erasedAt`).
+
+Тесты исправлений проверки (`customer-erase-api.int-spec.ts`: ход AI после стирания, имя стёртому, файлы в окне копии; LID из `whatsapp_contacts` в событиях) против кода без исправлений падали: `Tests  4 failed | 3 passed (7)` (в прогоне исправлений; запись вызова инструмента и заявка создавались, `PUT …/name` отвечал 200, файлы уходили).
 
 - [ ] **Step 3: Контракт, блокировки идентификаторов, стирание, маршрут**
 
@@ -2330,7 +2447,7 @@ export async function lockIdentities(tx: Tx, identities: readonly LockedIdentity
 
 ```ts
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { and, eq, inArray, isNotNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { avatarKeyOf } from '../channels/whatsapp/whatsapp-profiles.js';
@@ -2352,6 +2469,7 @@ import {
 import { queueFileRemovals, removeQueuedFiles } from '../files/file-removals.js';
 import { FILE_STORAGE, type FileStorage } from '../files/file-storage.js';
 import { ActorNotAdminError, underAdminAccessLock } from '../managers/manager-accounts.service.js';
+import { inBackupWindow } from './attachment-retention.js';
 import { withoutCustomerData } from './data-error.js';
 import { lockIdentities } from './identity-locks.js';
 
@@ -2391,11 +2509,13 @@ const DIGITS = /^[0-9]{1,20}$/;
  *   add it again) — without their text, the versions of it, the transcript, the reaction, the code
  *   of a failure; a reply still queued is cancelled;
  * - the attachments become `expired`: without the file, its name, the transcript or description;
- *   the files of the volume and the profile picture go after the commit (file_removals);
+ *   the files of the volume and the profile picture go after the commit (file_removals), not in
+ *   the window of the nightly backup (they wait in the queue for the cleanup after it);
  * - the calls of the AI's tools of the conversations go (the name of a lead is in them), the passes
  *   stay (`ai_runs`, `media_runs`: counts and cost, by day);
  * - the events of the channel whose payload names the customer's number or LID (`<digits>@…`) go,
- *   and so do the rows of `whatsapp_contacts` of them and the customer's identities;
+ *   and so do the customer's identities (the LIDs the list of the allowed numbers knows for the
+ *   customer's number are searched too; its rows are the administrator's data and stay);
  * - the leads stay for the accounts of the agency, named ERASED_LEAD_NAME, without the phone, the
  *   note and the comments of their history;
  * - the customer stays as «Удалённый клиент» (`erased_at`, the first one on a repeat), without the
@@ -2415,7 +2535,11 @@ export class CustomerErasure {
   ) {}
 
   /** Erases the customer's data; undefined when there is no such customer. */
-  async erase(actorId: string, customerId: string): Promise<{ erasedAt: Date } | undefined> {
+  async erase(
+    actorId: string,
+    customerId: string,
+    now: Date = new Date(),
+  ): Promise<{ erasedAt: Date } | undefined> {
     let erased: Erased | undefined;
     try {
       erased = await underAdminAccessLock(this.pool, actorId, (tx) =>
@@ -2428,8 +2552,12 @@ export class CustomerErasure {
       throw error;
     }
     if (erased === undefined) return undefined;
-    // After the commit: no file goes while its row could still be rolled back.
-    const files = await removeQueuedFiles(this.db, this.storage, { keys: erased.keys });
+    // After the commit: no file goes while its row could still be rolled back. In the window of the
+    // nightly backup they wait in the queue: the cleanup after it removes them (BACKUP_WINDOW_UTC),
+    // so the restore check never counts fewer files than the backup did.
+    const files = inBackupWindow(now)
+      ? { removed: 0, failed: 0 }
+      : await removeQueuedFiles(this.db, this.storage, { keys: erased.keys });
     this.logger.info(
       {
         actorId,
@@ -2478,10 +2606,23 @@ export class CustomerErasure {
         ...(customer.phone === null ? [] : [customer.phone]),
       ]),
     ].filter((digits) => DIGITS.test(digits));
-    const lids = whatsapp
-      .filter((identity) => identity.kind === 'lid')
-      .map((identity) => identity.externalId)
-      .filter((digits) => DIGITS.test(digits));
+    // The LIDs of the number the list of the allowed numbers knows, too: the events may name the
+    // chat by a LID the customer's identities do not have (the messages came by the number).
+    const listed =
+      phones.length === 0
+        ? []
+        : await tx
+            .select({ lid: whatsappContacts.lid })
+            .from(whatsappContacts)
+            .where(inArray(whatsappContacts.number, phones));
+    const lids = [
+      ...new Set([
+        ...whatsapp
+          .filter((identity) => identity.kind === 'lid')
+          .map((identity) => identity.externalId),
+        ...listed.flatMap((row) => (row.lid === null ? [] : [row.lid])),
+      ]),
+    ].filter((digits) => DIGITS.test(digits));
 
     const ofConversations = tx
       .select({ id: messages.id })
@@ -2602,10 +2743,6 @@ export class CustomerErasure {
               ),
             )
         ).rowCount ?? 0;
-      const contacts: SQL[] = [];
-      if (phones.length > 0) contacts.push(inArray(whatsappContacts.number, phones));
-      if (lids.length > 0) contacts.push(inArray(whatsappContacts.lid, lids));
-      await tx.delete(whatsappContacts).where(or(...contacts));
     }
     const erasedLeads = await tx
       .update(leads)
@@ -2901,28 +3038,106 @@ edit('apps/admin/src/test/conversations.ts', [
 """,
     ),
 ])
-print('store, reader, contracts, profiles and the admin sample updated')
+edit('apps/api/src/ai/ai-leads.ts', [
+    (
+        """          phone: customers.phone,
+        })
+        .from(conversations)
+        .innerJoin(customers, eq(customers.id, conversations.customerId))
+        .where(eq(conversations.id, request.conversationId));
+      if (conversation === undefined) throw new Error('the conversation of a shown offer is gone');
+""",
+        """          phone: customers.phone,
+          erasedAt: customers.erasedAt,
+        })
+        .from(conversations)
+        .innerJoin(customers, eq(customers.id, conversations.customerId))
+        .where(eq(conversations.id, request.conversationId))
+        .for('share', { of: customers });
+      if (conversation === undefined) throw new Error('the conversation of a shown offer is gone');
+      // An administrator erased the customer's data while the offer was rechecked (stage 6,
+      // part 4; the erasure holds the customer's row `FOR UPDATE`, so this waited for it): no
+      // lead keeps a name of theirs again.
+      if (conversation.erasedAt !== null) return { kind: 'unavailable' };
+""",
+    ),
+])
+edit('apps/api/src/ai/ai-run-log.ts', [
+    (
+        "import { aiRuns, type PromptKey, toolCalls } from '../db/schema.js';",
+        "import { aiRuns, type PromptKey } from '../db/schema.js';",
+    ),
+    (
+        """  async addToolCall(call: ToolCallRecord): Promise<void> {
+    await this.db.insert(toolCalls).values({
+      aiRunId: call.aiRunId,
+      step: call.step,
+      name: call.name,
+      input: call.input,
+      output: call.output,
+      status: call.error === undefined ? 'ok' : 'error',
+      error: call.error === undefined ? null : call.error.slice(0, TOOL_ERROR_MAX),
+      durationMs: Math.max(0, Math.round(call.durationMs)),
+    });
+""",
+        """  /**
+   * Records a call of a tool; nothing for a customer whose data an administrator erased (stage 6,
+   * part 4: a turn under way when it happened goes on calling tools until its lease is renewed).
+   * One statement: the customer's row is read `FOR SHARE`, so an erasure under way (it holds the
+   * row `FOR UPDATE`) is waited for and its `erased_at` seen.
+   */
+  async addToolCall(call: ToolCallRecord): Promise<void> {
+    const status = call.error === undefined ? 'ok' : 'error';
+    const error = call.error === undefined ? null : call.error.slice(0, TOOL_ERROR_MAX);
+    const output = call.output === null ? null : JSON.stringify(call.output);
+    await this.db.execute(sql`
+      insert into tool_calls (ai_run_id, step, name, input, output, status, error, duration_ms)
+      select r.id, ${call.step}::smallint, ${call.name}, ${JSON.stringify(call.input)}::jsonb,
+        ${output}::jsonb, ${status}, ${error}, ${Math.max(0, Math.round(call.durationMs))}::integer
+      from ai_runs r
+      join conversations c on c.id = r.conversation_id
+      join customers u on u.id = c.customer_id
+      where r.id = ${call.aiRunId} and u.erased_at is null
+      for share of u`);
+""",
+    ),
+])
+edit('apps/api/src/conversations/customer-name.controller.ts', [
+    (
+        "import { eq, sql } from 'drizzle-orm';",
+        "import { and, eq, isNull, sql } from 'drizzle-orm';",
+    ),
+    (
+        " * of migration 0018). The log names who did it and whether the name was taken away — never the name.",
+        " * of migration 0018). A customer an administrator erased (stage 6, part 4) is given no name again: 404,\n * as for one that is not there. The log names who did it and whether the name was taken away — never the name.",
+    ),
+    (
+        "          .where(eq(customers.id, id))",
+        "          .where(and(eq(customers.id, id), isNull(customers.erasedAt)))",
+    ),
+])
+print('store, reader, contracts, profiles, the admin sample, the AI leads and run log and the name route updated')
 PY
 ```
 
-Expected: `store, reader, contracts, profiles and the admin sample updated`.
+Expected: `store, reader, contracts, profiles, the admin sample, the AI leads and run log and the name route updated`.
 
 - [ ] **Step 4: Убедиться, что тесты проходят**
 
 Run: `pnpm vitest run packages/contracts/src/customer-erase.spec.ts apps/api/test/customer-erase-api.int-spec.ts apps/api/test/conversations-api.int-spec.ts apps/api/test/whatsapp-profiles.int-spec.ts apps/api/test/conversations-store.int-spec.ts`
 
-Expected: PASS — `Test Files  5 passed (5)`, `Tests  42 passed (42)`
+Expected: PASS — `Test Files  5 passed (5)`, `Tests  45 passed (45)` (42 + 3 теста исправлений проверки: ход AI после стирания, имя стёртому, файлы в окне копии)
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3313 passed (3313)`, `Test Files  342 passed (342)`.
+Expected: код 0; `Tests  3316 passed (3316)` (3313 + 3, арифметика), `Test Files  342 passed (342)`.
 
 - [ ] **Step 6: Коммит**
 
 ```bash
-git add packages/contracts/src/customer-erase.ts packages/contracts/src/customer-erase.spec.ts packages/contracts/src/index.ts packages/contracts/src/conversations.ts apps/api/src/conversations/identity-locks.ts apps/api/src/conversations/customer-erasure.ts apps/api/src/conversations/customer-erase.controller.ts apps/api/src/conversations/conversations-admin.module.ts apps/api/src/conversations/conversations-store.ts apps/api/src/conversations/conversations-reader.ts apps/api/src/channels/whatsapp/whatsapp-profiles.ts apps/admin/src/test/conversations.ts apps/api/test/customer-erase-api.int-spec.ts apps/api/test/conversations-api.int-spec.ts
+git add packages/contracts/src/customer-erase.ts packages/contracts/src/customer-erase.spec.ts packages/contracts/src/index.ts packages/contracts/src/conversations.ts apps/api/src/conversations/identity-locks.ts apps/api/src/conversations/customer-erasure.ts apps/api/src/conversations/customer-erase.controller.ts apps/api/src/conversations/conversations-admin.module.ts apps/api/src/conversations/conversations-store.ts apps/api/src/conversations/conversations-reader.ts apps/api/src/channels/whatsapp/whatsapp-profiles.ts apps/admin/src/test/conversations.ts apps/api/src/ai/ai-leads.ts apps/api/src/ai/ai-run-log.ts apps/api/src/conversations/customer-name.controller.ts apps/api/test/customer-erase-api.int-spec.ts apps/api/test/conversations-api.int-spec.ts
 git commit -m "feat(customers): an administrator erases a customer's data in one transaction (texts, files, names, number, identities, events, tool calls; the leads and the costs stay), the files after the commit
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
@@ -2931,7 +3146,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ---
 ### Task 5: Страница `/privacy` на русском и кыргызском и ссылка на неё в первом ответе AI
 
-Публичная страница политики конфиденциальности (спецификация §13; карта, раздел 3): `GET /privacy` — вне префикса `/api`, без входа, без скриптов, картинок и внешних ресурсов (CSP `default-src 'none'`), раньше запасного маршрута админки (`/*` отдал бы её страницу). Текст собирается кодом из фактов системы — какие данные, зачем, кому (OpenAI, туроператоры, WhatsApp), где сервер, сроки (переписка, файлы — по `storage.attachmentDays`, копии — 14 дней), как удалить, согласие — и реквизитов турфирмы из `storage.privacyOperator` (экранируются); юридических фактов, которых нет в системе, страница не пишет. Ссылка — правило кода: первый ответ AI в диалоге получает в конце строку со ссылкой `https://<DOMAIN>/privacy` на языке клиента; инструкции модели не меняются.
+Публичная страница политики конфиденциальности (спецификация §13; карта, раздел 3): `GET /privacy` — вне префикса `/api`, без входа, без скриптов, картинок и внешних ресурсов (CSP `default-src 'none'`), раньше запасного маршрута админки (`/*` отдал бы её страницу). Текст собирается кодом из фактов системы — какие данные, зачем, кому (OpenAI, туроператоры, WhatsApp), где сервер, сроки (переписка, файлы — по `storage.attachmentDays`, копии — до 60 дней), как удалить, согласие — и реквизитов турфирмы из `storage.privacyOperator` (экранируются); юридических фактов, которых нет в системе, страница не пишет. Ссылка — правило кода: первый ответ AI в диалоге получает в конце строку со ссылкой `https://<DOMAIN>/privacy` на языке клиента; инструкции модели не меняются.
 
 **Files:**
 - Create: `apps/api/src/privacy/privacy-link.ts`, `apps/api/src/privacy/privacy-page.ts`, `apps/api/src/privacy/privacy.controller.ts`, `apps/api/src/privacy/privacy.module.ts`
@@ -2976,8 +3191,13 @@ describe('the page of the privacy policy', () => {
     expect(page).toContain('OpenAI (США)');
     expect(page).toContain('OpenAI (АКШ)');
     expect(page).toContain('до 30 дней');
-    expect(page).toContain('хранятся 14 дней');
-    expect(page).toContain('14 күн сакталат');
+    // The copies: 14 daily snapshots, the weekly prune, the hidden versions of the outside storage.
+    expect(page).toContain('не позже чем через 60 дней');
+    expect(page).toContain('60 күндөн кечиктирилбей');
+    // The copy of WhatsApp on the server of the platform stays after an erasure.
+    expect(page).toContain('Администратор турфирмы удалит');
+    expect(page).toContain('подключённое устройство');
+    expect(page).toContain('туташкан түзмөгү');
     expect(page).toContain('Германии');
     expect(page).toContain('Германияда');
     // The files are kept as the conversation while the days are 0.
@@ -3327,11 +3547,11 @@ function russian({ operator, attachmentDays }: PrivacyFacts): string {
 <ul>
 <li>переписка и данные клиента — пока вы не попросите их удалить;</li>
 <li>файлы (голосовые, фото, документы) с расшифровками и описаниями — ${files};</li>
-<li>резервные копии зашифрованы и хранятся 14 дней: удалённые данные исчезают из копий не позже чем через 14 дней;</li>
+<li>резервные копии зашифрованы и хранятся на сервере и во внешнем хранилище в ЕС: удалённые данные исчезают из копий не позже чем через 60 дней;</li>
 <li>учёт заявок (тур, цена, статус) остаётся и после удаления данных — без имени и телефона.</li>
 </ul>
 <h2>Как удалить данные</h2>
-<p>Напишите в этот чат «удалите мои данные»${operator.contact === '' ? '' : ' или обратитесь по контакту выше'}. Менеджер удалит переписку, файлы, расшифровки, описания, ваше имя и номер. Переписка остаётся в самом WhatsApp — у вас и на телефоне турфирмы, как в любом чате WhatsApp.</p>
+<p>Напишите в этот чат «удалите мои данные»${operator.contact === '' ? '' : ' или обратитесь по контакту выше'}. Администратор турфирмы удалит переписку, файлы, расшифровки, описания, ваше имя и номер. Переписка остаётся в самом WhatsApp — у вас и на телефоне турфирмы, как в любом чате WhatsApp, а также в копии WhatsApp на сервере платформы, которая работает как подключённое устройство этого телефона.</p>
 <h2>Согласие</h2>
 <p>В первом ответе ассистент сообщает, что данные используются для подбора тура, и даёт ссылку на эту страницу. Продолжая переписку, вы соглашаетесь на обработку данных по этой политике. Если вы не согласны, не продолжайте переписку и попросите удалить данные.</p>
 <p class="edition">Редакция от 20 октября 2026 года.</p>
@@ -3372,11 +3592,11 @@ function kyrgyz({ operator, attachmentDays }: PrivacyFacts): string {
 <ul>
 <li>кат алышуу жана кардардын маалыматтары — сиз өчүрүүнү сурамайынча;</li>
 <li>файлдар (үн билдирүүлөр, сүрөттөр, документтер) тексти жана сүрөттөмөсү менен — ${files};</li>
-<li>камдык көчүрмөлөр шифрленген жана 14 күн сакталат: өчүрүлгөн маалыматтар көчүрмөлөрдөн 14 күндөн кечиктирилбей жоголот;</li>
+<li>камдык көчүрмөлөр шифрленген жана серверде жана ЕБдеги тышкы сактагычта сакталат: өчүрүлгөн маалыматтар көчүрмөлөрдөн 60 күндөн кечиктирилбей жоголот;</li>
 <li>өтүнмөлөрдүн эсеби (тур, баа, абалы) маалыматтар өчүрүлгөндөн кийин да калат — атыңыз жана телефонуңуз жок.</li>
 </ul>
 <h2>Маалыматтарды кантип өчүрүү керек</h2>
-<p>Ушул чатка «маалыматтарымды өчүрүңүз» деп жазыңыз${operator.contact === '' ? '' : ' же жогорудагы байланыш аркылуу кайрылыңыз'}. Менеджер кат алышууну, файлдарды, тексттерди, сүрөттөмөлөрдү, атыңызды жана номериңизди өчүрөт. Кат алышуу WhatsApp'тын өзүндө — сизде жана турфирманын телефонунда — каалаган WhatsApp чаты сыяктуу калат.</p>
+<p>Ушул чатка «маалыматтарымды өчүрүңүз» деп жазыңыз${operator.contact === '' ? '' : ' же жогорудагы байланыш аркылуу кайрылыңыз'}. Турфирманын администратору кат алышууну, файлдарды, тексттерди, сүрөттөмөлөрдү, атыңызды жана номериңизди өчүрөт. Кат алышуу WhatsApp'тын өзүндө — сизде жана турфирманын телефонунда — каалаган WhatsApp чаты сыяктуу калат, ошондой эле ушул телефондун туташкан түзмөгү катары иштеген платформанын сервериндеги WhatsApp көчүрмөсүндө калат.</p>
 <h2>Макулдук</h2>
 <p>Биринчи жоопто жардамчы маалыматтар тур тандоо үчүн колдонуларын айтып, ушул баракчага шилтеме берет. Кат алышууну улантуу менен сиз маалыматтарыңыздын ушул саясат боюнча иштетилишине макулдук бересиз. Макул болбосоңуз, кат алышууну улантпаңыз жана маалыматтарыңызды өчүрүүнү сураныңыз.</p>
 <p class="edition">2026-жылдын 20-октябрындагы редакция.</p>
@@ -3387,7 +3607,7 @@ function kyrgyz({ operator, attachmentDays }: PrivacyFacts): string {
  * The page of the privacy policy (spec, section 13; the map of stage 6, section 3), Russian then
  * Kyrgyz: who processes the data, which, what for, who gets them (OpenAI, the tour operators,
  * WhatsApp), where the server is, how long they are kept (the files by `storage.attachmentDays`,
- * the backups 14 days), how to have them erased, the consent. Everything it says is a fact of the
+ * the backups up to 60 days: 14 daily snapshots, the weekly prune, the hidden versions of the outside storage), how to have them erased, the consent. Everything it says is a fact of the
  * system; the agency's details come from the settings, escaped. A draft for the owner's lawyer (the
  * map, question 7): no legal fact the system does not know is written here.
  */
@@ -3630,7 +3850,7 @@ Expected: PASS — `Test Files  5 passed (5)`, `Tests  35 passed (35)`
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3323 passed (3323)`, `Test Files  345 passed (345)`. Отступление прогона (план исправлен, файл записан из плана заново, шаг повторён): первый полный прогон упал на `eslint` — `ai-turn-privacy.spec.ts` 49:5 и 50:5 `@typescript-eslint/no-unnecessary-type-assertion` (`as unknown as AiContextBuilder`/`AiTools`: конструктор `AiTurn` принимает `Pick`) — приведения и их импорты убраны.
+Expected: код 0; `Tests  3326 passed (3326)` (3323 + 3, арифметика), `Test Files  345 passed (345)`. Отступление прогона (план исправлен, файл записан из плана заново, шаг повторён): первый полный прогон упал на `eslint` — `ai-turn-privacy.spec.ts` 49:5 и 50:5 `@typescript-eslint/no-unnecessary-type-assertion` (`as unknown as AiContextBuilder`/`AiTools`: конструктор `AiTurn` принимает `Pick`) — приведения и их импорты убраны.
 
 - [ ] **Step 6: Коммит**
 
@@ -4057,7 +4277,7 @@ edit('apps/admin/src/i18n/ru.ts', [
         open: 'Удалить данные клиента',
         title: 'Удалить данные клиента',
         message:
-          'Удаляются тексты сообщений, файлы, расшифровки и описания, имя и номер клиента. Заявки остаются без имени и телефона, расход AI — как был. Отменить нельзя; из резервных копий данные уйдут в течение 14 дней.',
+          'Удаляются тексты сообщений, файлы, расшифровки и описания, имя и номер клиента. Заявки остаются без имени и телефона, расход AI — как был. Отменить нельзя; из резервных копий данные уйдут не позже чем через 60 дней, копия переписки в WhatsApp (телефон турфирмы и WAHA на сервере) остаётся.',
         label: 'Введите слово «удалить»',
         submit: 'Удалить данные',
         cancel: 'Отмена',
@@ -4091,7 +4311,7 @@ Expected: PASS — `Test Files  4 passed (4)`, `Tests  20 passed (20)`
 
 Run: `pnpm check && bash scripts/e2e-smoke.sh`
 
-Expected: код 0; `Tests  3327 passed (3327)`, `Test Files  346 passed (346)`; сборка админки — основной файл `index-*.js` 133,70 kB gzip (до части — 133,07 kB; `gzip -9` — 131 488 → 132 118 байт, +630 Б); `e2e-smoke.sh` — `page: 200`, `api 404: 404`, `e2e exit: 0 4 passed`, `error lines: 0`.
+Expected: код 0; `Tests  3330 passed (3330)` (3327 + 3, арифметика; полный прогон исправлений — `3330 passed`, `346 files`), `Test Files  346 passed (346)`; сборка админки — основной файл `index-*.js` 133,70 kB gzip (до части — 133,07 kB; `gzip -9` — 131 488 → 132 118 байт, +630 Б); `e2e-smoke.sh` — `page: 200`, `api 404: 404`, `e2e exit: 0 4 passed`, `error lines: 0`.
 
 - [ ] **Step 6: Коммит**
 
@@ -4142,8 +4362,8 @@ edit('README.md', [
 Этап 6, часть 4 (план `docs/superpowers/plans/2026-10-16-stage-6/04-storage-privacy.md`; миграция `0038_storage_privacy`).
 
 - **Файлы после строк.** Путь, который отпускает файл тома (срок хранения, стирание клиента), в той же команде или транзакции пишет его ключ в `file_removals`; файл удаляется после фиксации (`removeQueuedFiles`), строка очереди — после файла. Сбой между ними оставляет строку: следующий `cleanup.run` доделывает (удаление отсутствующего файла — не ошибка). Ключ, на который снова ссылается клиент (`customers.avatar_key` — профиль записал фото заново), уходит из очереди без файла.
-- **Срок хранения** (`storage.attachmentDays` > 0): `cleanup.run` переводит вложения `stored` старше срока (по `attachments.created_at`, индекс `attachments_stored_created_at_idx`) в `expired` — пачками по 200, не больше 10 пачек за запуск; уходят файл, имя файла, расшифровка или описание; сообщение и его текст остаются; в истории хода AI — «[голосовое сообщение, файл удалён по сроку хранения]» / «[фото, файл удалён по сроку хранения]», в админке — «Файл удалён по сроку хранения». Фото профиля — у клиентов без сообщений за срок (на личном номере сторож профилей вернёт фото номера из списка разрешённых через сутки). При 0 ничего не меняется. С 20:55 до 21:30 UTC (ночная копия считает и копирует файлы) — ни срока, ни удаления файлов из очереди.
-- **«Удалить данные клиента»** — `POST /api/customers/:id/erase`, только `admin`, тело `{"confirm":"удалить"}` (кнопка в карточке диалога, ввод слова). Одна транзакция под блокировкой доступа администраторов, затем блокировки идентификаторов клиента (`lockIdentities`, те же, что у приёма сообщения), затем строки клиента и диалогов: тексты, правки, расшифровки, реакции и ошибки сообщений — пусто (строки остаются с идентификатором WhatsApp — по нему сверка и приём не создают сообщение снова), вложения — `expired`, удаляются вызовы инструментов AI его диалогов, события канала с его номером или LID (`<цифры>@`), его строки `whatsapp_contacts` и идентификаторы; заявки — имя `—`, без телефона, заметки и комментариев; клиент — «Удалённый клиент» (`customers.erased_at`), без имён, номера и языка; диалоги — `human`, закрыты. Остаются: проходы AI и расшифровок (расход по дням), учёт заявок, ходы. Файлы — после фиксации. Повтор — без изменений, `erased_at` первого раза. Новое сообщение этого человека создаёт нового клиента. В журнале — `customer erased` с `actorId`, `customerId` и числами. Хранилище WAHA (связанное устройство) не трогается — копия переписки остаётся в WhatsApp на телефоне турфирмы и в сессии WAHA; копии — до 14 дней.
+- **Срок хранения** (`storage.attachmentDays` > 0): `cleanup.run` переводит вложения `stored` старше срока (по `attachments.created_at`, индекс `attachments_stored_created_at_idx`) в `expired` — пачками по 200, не больше 10 пачек за запуск; уходят файл, имя файла, расшифровка или описание; сообщение и его текст остаются; у вложений `failed` (файл не скачался) имя файла остаётся; в истории хода AI — «[голосовое сообщение, файл удалён по сроку хранения]» / «[фото, файл удалён по сроку хранения]», в админке — «Файл удалён по сроку хранения». Фото профиля — у клиентов без сообщений за срок (на личном номере сторож профилей вернёт фото номера из списка разрешённых через сутки). При 0 ничего не меняется. С 20:55 до 21:30 UTC (ночная копия считает и копирует файлы) — ни срока, ни удаления файлов из очереди.
+- **«Удалить данные клиента»** — `POST /api/customers/:id/erase`, только `admin`, тело `{"confirm":"удалить"}` (кнопка в карточке диалога, ввод слова). Одна транзакция под блокировкой доступа администраторов, затем блокировки идентификаторов клиента (`lockIdentities`, те же, что у приёма сообщения), затем строки клиента и диалогов: тексты, правки, расшифровки, реакции и ошибки сообщений — пусто (строки остаются с идентификатором WhatsApp — по нему сверка и приём не создают сообщение снова), вложения — `expired`, удаляются вызовы инструментов AI его диалогов, события канала с его номером или LID (`<цифры>@`), события с LID из `whatsapp_contacts` (сама строка — данные списка разрешённых номеров, остаётся) и идентификаторы; заявки — имя `—`, без телефона, заметки и комментариев; клиент — «Удалённый клиент» (`customers.erased_at`), без имён, номера и языка; диалоги — `human`, закрыты. Остаются: проходы AI и расшифровок (расход по дням), учёт заявок, ходы. Файлы — после фиксации. Повтор — без изменений, `erased_at` первого раза. Новое сообщение этого человека создаёт нового клиента. В журнале — `customer erased` с `actorId`, `customerId` и числами. Хранилище WAHA (связанное устройство) не трогается — копия переписки остаётся в WhatsApp на телефоне турфирмы и в сессии WAHA; в копиях — до 60 дней (14 снимков, `prune` раз в неделю, скрытые версии B2 — 30 дней). Номер остаётся в списке разрешённых номеров («Настройки» → WhatsApp) и в его истории — убрать его из списка администратор решает сам. Ход AI, который шёл во время стирания, не создаёт заявку и не пишет вызовы инструментов стёртому клиенту (`AiLeads`, `AiRunLog`: строка клиента `FOR SHARE`); имя стёртому клиенту не записывается (`PUT /api/customers/:id/name` — 404). Стирание в окне ночной копии оставляет файлы в очереди до первой очистки после 21:30 UTC.
 - **`/privacy`** — публичная страница (web, вне `/api`, без входа, CSP `default-src 'none'`), русский и кыргызский разделы; текст — из фактов системы (`apps/api/src/privacy/privacy-page.ts`, редакция `PRIVACY_EDITION`) и `storage.privacyOperator`. Черновик для юриста владельца. Первый ответ AI в диалоге заканчивается строкой со ссылкой `https://<DOMAIN>/privacy` на языке клиента (`AiTurn`, правило кода; без `DOMAIN` — без ссылки).
 - **Откат** на релиз до части 4: прежний контракт не знает вложения `expired` — список сообщений с таким вложением админка прежнего релиза не покажет. Перед откатом — `storage.attachmentDays` в 0; вложения, которые уже стали `expired`, остаются.
 
@@ -4152,7 +4372,7 @@ edit('README.md', [
     ),
     (
         "\n## Тревоги\n",
-        "\n- Срок хранения файлов (`storage.attachmentDays`, раздел «Хранение и приватность») не удаляет строк — счёт `messages` и `attachments` копии не меняется; файлов он не трогает с 20:55 до 21:30 UTC. «Удалить данные клиента» в эти минуты может дать ложный `media_count` недельной проверки (файлов в снимке меньше, чем насчитала копия) — следующая копия и проверка проходят.\n\n## Тревоги\n",
+        "\n- Срок хранения файлов (`storage.attachmentDays`, раздел «Хранение и приватность») не удаляет строк — счёт `messages` и `attachments` копии не меняется; файлов он не трогает с 20:55 до 21:30 UTC. «Удалить данные клиента» в эти минуты оставляет файлы в очереди до первой очистки после 21:30 UTC — число файлов в копии не меньше насчитанного.\n\n## Тревоги\n",
     ),
 ])
 
@@ -4203,9 +4423,10 @@ edit(MAP, [
 #### Из части 4 (план `04-storage-privacy.md`)
 
 - **Часть 5 («Отвечать всем»):** стёртый клиент обезврежен тем, что у него нет идентификаторов: правило списка не допускает контакт без идентификаторов ни к ответу (`OutgoingMessages`), ни к правке и реакции (`MessageChanges`), ни к загрузке файла (`MediaFetcher`). `ContactPolicy` в режиме «Отвечать всем» должна сохранить это: `admits(channel, [])` — `false`. Приём сообщения стёртого клиента создаёт нового клиента (идентификаторов нет) — так и задумано. Сверка по диалогам за сутки: диалоги стёртого клиента закрыты, `human`, без идентификаторов — сверке их чатов не найти. Блокировки идентификаторов — `lockIdentities` (`conversations/identity-locks.ts`), общий для приёма и стирания: новый путь приёма (LID без номера) — через него же.
-- **Часть 5 (хранилище WAHA, решение I-1):** «Удалить данные клиента» не трогает хранилище WAHA — WAHA связанное устройство телефона турфирмы, удалить чат там (`DELETE /chats`) значит удалить его на телефоне. Копия переписки стёртого клиента остаётся в сессии WAHA на сервере (и в её ночной копии 14 дней); страница `/privacy` пишет, что переписка остаётся в WhatsApp. Если юрист владельца потребует — отдельное решение владельца.
+- **Часть 5 (хранилище WAHA, решение I-1):** «Удалить данные клиента» не трогает хранилище WAHA — WAHA связанное устройство телефона турфирмы, удалить чат там (`DELETE /chats`) значит удалить его на телефоне. Копия переписки стёртого клиента остаётся в сессии WAHA на сервере (и в её ночной копии — до 60 дней); страница `/privacy` пишет, что переписка остаётся в WhatsApp. Если юрист владельца потребует — отдельное решение владельца.
+- **Часть 5 (список разрешённых номеров):** при «Отвечать всем» список разрешённых номеров не хранит номеров клиентов — проверить, что после стирания номер не остаётся нигде, кроме WAHA. Пока работает личный номер, номер стёртого клиента остаётся в `whatsapp.allowedNumbers` и в `settings_history` (настройка администратора, стирание её не трогает; README). Вопрос владельцу: нужно ли чистить `settings_history`.
 - **Часть 6 (владелец, раздел 7):** реквизиты для `/privacy` — `storage.privacyOperator` (вписывает администратор в «Настройки» → «Хранение и приватность»; до того страница пишет «Турфирма» и «напишите в этот чат WhatsApp»); проверка текста юристом, особенно кыргызского раздела (черновик автора плана); срок хранения файлов — `storage.attachmentDays` 0 до слова владельца (рекомендовано 365).
-- **Копии (перенос части 1):** часть 4 не удаляет ни одной строки `messages` и `attachments` (срок и стирание только очищают их), поэтому счёт строк копии не меняется; файлы срок и очередь удаления не трогают с 20:55 до 21:30 UTC; стирание администратором в эти минуты может дать ложный `media_count` недельной проверки (README).
+- **Копии (перенос части 1):** часть 4 не удаляет ни одной строки `messages` и `attachments` (срок и стирание только очищают их), поэтому счёт строк копии не меняется; файлы срок и очередь удаления не трогают с 20:55 до 21:30 UTC; стирание администратором в эти минуты оставляет файлы в очереди до первой очистки после 21:30 UTC (README).
 - **Профили на личном номере:** срок хранения убирает фото профиля клиента без сообщений за срок, а сторож профилей обновляет номера списка разрешённых раз в сутки — фото номера из списка вернётся. На рабочем номере (часть 5: профили только недавних клиентов) — не вернётся.
 - **Стирание и события канала:** события ищутся по `payload::text ~ '(^|[^0-9])(<цифры>)@'` по всей `channel_events` (30 дней) — на рабочем объёме это сотни тысяч строк, одно действие администратора; если стирание станет дольше `statement_timeout` (15 с) — индекс или пачки.
 - **Восстановление (перенос части 3):** `backup.sh` часть 4 не меняла — `REVOKE CONNECT` после восстановления остаётся ручным шагом README.
@@ -4214,8 +4435,8 @@ edit(MAP, [
 """,
     ),
     (
-        "Через сутки — шаг 5 (перезапуски, OOM, журнал WAHA, `media.fetch`).",
-        "Через сутки — шаг 5 (перезапуски, OOM, журнал WAHA, `media.fetch`).\n- **Часть 4** — план `04-storage-privacy.md` (6 задач кода, задача документов и шаги координатора после выкладки): миграция `0038_storage_privacy` (`attachments.status` — `expired`, `customers.erased_at`, очередь `file_removals`, индекс `attachments_stored_created_at_idx`); группа настроек «Хранение и приватность» (`storage.attachmentDays` — 0, `storage.privacyOperator`); срок хранения файлов в `cleanup.run` (`expireOldFiles`, `removeQueuedFiles`, окно копии 20:55–21:30 UTC); «Удалить данные клиента» (`POST /api/customers/:id/erase`, `CustomerErasure`, `lockIdentities`); страница `/privacy` (ru, ky) и ссылка в первом ответе AI; админка — кнопка стирания, стёртый клиент, файл по сроку. Основа — `main` fe87d2c. Тесты: 3289 → 3327 (файлов 336 → 346). Основной файл админки: 131 488 → 132 118 байт gzip (+630 Б), окно стирания — в отдельном файле страницы диалога. `e2e-smoke.sh` — `4 passed`. Отступления прогона (каждое — в плане у своего шага): подпись поля реквизитов в окне настройки — только для `name`, `address`, `contact` (`typecheck`); лишние приведения типов в тесте ссылки (`eslint`); ложное падение `samo-prices.spec.ts › a large answer` — в задачах 1 и 3, отдельно проходит. Ничего не включено и ничего не стёрто: `storage.attachmentDays` — 0, стирание — только кнопкой администратора по слову владельца.",
+        "репозиторий 45 МБ, свободно 27 ГБ.",
+        "репозиторий 45 МБ, свободно 27 ГБ.\n- **Часть 4** — план `04-storage-privacy.md` (6 задач кода, задача документов и шаги координатора после выкладки): миграция `0038_storage_privacy` (`attachments.status` — `expired`, `customers.erased_at`, очередь `file_removals`, индекс `attachments_stored_created_at_idx`); группа настроек «Хранение и приватность» (`storage.attachmentDays` — 0, `storage.privacyOperator`); срок хранения файлов в `cleanup.run` (`expireOldFiles`, `removeQueuedFiles`, окно копии 20:55–21:30 UTC); «Удалить данные клиента» (`POST /api/customers/:id/erase`, `CustomerErasure`, `lockIdentities`); страница `/privacy` (ru, ky) и ссылка в первом ответе AI; админка — кнопка стирания, стёртый клиент, файл по сроку. Основа — `main` fe87d2c (перенесена на 0c6df90 — итоги части 3 в карте). Тесты: 3289 → 3330 (файлов 336 → 346). Основной файл админки: 131 488 → 132 118 байт gzip (+630 Б), окно стирания — в отдельном файле страницы диалога. `e2e-smoke.sh` — `4 passed`. Отступления прогона (каждое — в плане у своего шага): подпись поля реквизитов в окне настройки — только для `name`, `address`, `contact` (`typecheck`); лишние приведения типов в тесте ссылки (`eslint`); ложное падение `samo-prices.spec.ts › a large answer` — в задачах 1 и 3, отдельно проходит. Ничего не включено и ничего не стёрто: `storage.attachmentDays` — 0, стирание — только кнопкой администратора по слову владельца.",
     ),
 ])
 print('documents updated')
@@ -4228,7 +4449,7 @@ Expected: `documents updated`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3327` (`3326 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  346`; документы; `pnpm build` отдельно — код 0; `check-files.mjs` — `26 files, 0 problem(s)`.
+Expected: код 0; `Tests  3330 passed (3330)`, `Test Files  346 passed (346)`; документы; `pnpm build` отдельно — код 0; `check-files.mjs` — `26 files, 0 problem(s)`.
 
 - [ ] **Step 3: Коммит**
 

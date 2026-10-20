@@ -4,7 +4,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { ResponseUsage } from 'openai/resources/responses/responses';
 import type { Db, Tx } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import { aiRuns, type PromptKey, toolCalls } from '../db/schema.js';
+import { aiRuns, type PromptKey } from '../db/schema.js';
 import { spentSince as spendingSince } from './daily-spend.js';
 
 /** The daily limit of the AI's spending begins at midnight of this zone (the owner's: Bishkek). */
@@ -117,17 +117,25 @@ export class AiRunLog {
     return { ...counted, costUsd };
   }
 
+  /**
+   * Records a call of a tool; nothing for a customer whose data an administrator erased (stage 6,
+   * part 4: a turn under way when it happened goes on calling tools until its lease is renewed).
+   * One statement: the customer's row is read `FOR SHARE`, so an erasure under way (it holds the
+   * row `FOR UPDATE`) is waited for and its `erased_at` seen.
+   */
   async addToolCall(call: ToolCallRecord): Promise<void> {
-    await this.db.insert(toolCalls).values({
-      aiRunId: call.aiRunId,
-      step: call.step,
-      name: call.name,
-      input: call.input,
-      output: call.output,
-      status: call.error === undefined ? 'ok' : 'error',
-      error: call.error === undefined ? null : call.error.slice(0, TOOL_ERROR_MAX),
-      durationMs: Math.max(0, Math.round(call.durationMs)),
-    });
+    const status = call.error === undefined ? 'ok' : 'error';
+    const error = call.error === undefined ? null : call.error.slice(0, TOOL_ERROR_MAX);
+    const output = call.output === null ? null : JSON.stringify(call.output);
+    await this.db.execute(sql`
+      insert into tool_calls (ai_run_id, step, name, input, output, status, error, duration_ms)
+      select r.id, ${call.step}::smallint, ${call.name}, ${JSON.stringify(call.input)}::jsonb,
+        ${output}::jsonb, ${status}, ${error}, ${Math.max(0, Math.round(call.durationMs))}::integer
+      from ai_runs r
+      join conversations c on c.id = r.conversation_id
+      join customers u on u.id = c.customer_id
+      where r.id = ${call.aiRunId} and u.erased_at is null
+      for share of u`);
   }
 
   /** The pass has its reply after `durationMs`; it stays `running` until `finish`. */

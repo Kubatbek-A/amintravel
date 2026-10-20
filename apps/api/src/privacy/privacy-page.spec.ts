@@ -27,8 +27,13 @@ describe('the page of the privacy policy', () => {
     expect(page).toContain('OpenAI (США)');
     expect(page).toContain('OpenAI (АКШ)');
     expect(page).toContain('до 30 дней');
-    expect(page).toContain('хранятся 14 дней');
-    expect(page).toContain('14 күн сакталат');
+    // The copies: 14 daily snapshots, the weekly prune, the hidden versions of the outside storage.
+    expect(page).toContain('не позже чем через 60 дней');
+    expect(page).toContain('60 күндөн кечиктирилбей');
+    // The copy of WhatsApp on the server of the platform stays after an erasure.
+    expect(page).toContain('Администратор турфирмы удалит');
+    expect(page).toContain('подключённое устройство');
+    expect(page).toContain('туташкан түзмөгү');
     expect(page).toContain('Германии');
     expect(page).toContain('Германияда');
     // The files are kept as the conversation while the days are 0.

@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { and, eq, inArray, isNotNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { avatarKeyOf } from '../channels/whatsapp/whatsapp-profiles.js';
@@ -21,6 +21,7 @@ import {
 import { queueFileRemovals, removeQueuedFiles } from '../files/file-removals.js';
 import { FILE_STORAGE, type FileStorage } from '../files/file-storage.js';
 import { ActorNotAdminError, underAdminAccessLock } from '../managers/manager-accounts.service.js';
+import { inBackupWindow } from './attachment-retention.js';
 import { withoutCustomerData } from './data-error.js';
 import { lockIdentities } from './identity-locks.js';
 
@@ -60,11 +61,13 @@ const DIGITS = /^[0-9]{1,20}$/;
  *   add it again) — without their text, the versions of it, the transcript, the reaction, the code
  *   of a failure; a reply still queued is cancelled;
  * - the attachments become `expired`: without the file, its name, the transcript or description;
- *   the files of the volume and the profile picture go after the commit (file_removals);
+ *   the files of the volume and the profile picture go after the commit (file_removals), not in
+ *   the window of the nightly backup (they wait in the queue for the cleanup after it);
  * - the calls of the AI's tools of the conversations go (the name of a lead is in them), the passes
  *   stay (`ai_runs`, `media_runs`: counts and cost, by day);
  * - the events of the channel whose payload names the customer's number or LID (`<digits>@…`) go,
- *   and so do the rows of `whatsapp_contacts` of them and the customer's identities;
+ *   and so do the customer's identities (the LIDs the list of the allowed numbers knows for the
+ *   customer's number are searched too; its rows are the administrator's data and stay);
  * - the leads stay for the accounts of the agency, named ERASED_LEAD_NAME, without the phone, the
  *   note and the comments of their history;
  * - the customer stays as «Удалённый клиент» (`erased_at`, the first one on a repeat), without the
@@ -84,7 +87,11 @@ export class CustomerErasure {
   ) {}
 
   /** Erases the customer's data; undefined when there is no such customer. */
-  async erase(actorId: string, customerId: string): Promise<{ erasedAt: Date } | undefined> {
+  async erase(
+    actorId: string,
+    customerId: string,
+    now: Date = new Date(),
+  ): Promise<{ erasedAt: Date } | undefined> {
     let erased: Erased | undefined;
     try {
       erased = await underAdminAccessLock(this.pool, actorId, (tx) =>
@@ -97,8 +104,12 @@ export class CustomerErasure {
       throw error;
     }
     if (erased === undefined) return undefined;
-    // After the commit: no file goes while its row could still be rolled back.
-    const files = await removeQueuedFiles(this.db, this.storage, { keys: erased.keys });
+    // After the commit: no file goes while its row could still be rolled back. In the window of the
+    // nightly backup they wait in the queue: the cleanup after it removes them (BACKUP_WINDOW_UTC),
+    // so the restore check never counts fewer files than the backup did.
+    const files = inBackupWindow(now)
+      ? { removed: 0, failed: 0 }
+      : await removeQueuedFiles(this.db, this.storage, { keys: erased.keys });
     this.logger.info(
       {
         actorId,
@@ -147,10 +158,23 @@ export class CustomerErasure {
         ...(customer.phone === null ? [] : [customer.phone]),
       ]),
     ].filter((digits) => DIGITS.test(digits));
-    const lids = whatsapp
-      .filter((identity) => identity.kind === 'lid')
-      .map((identity) => identity.externalId)
-      .filter((digits) => DIGITS.test(digits));
+    // The LIDs of the number the list of the allowed numbers knows, too: the events may name the
+    // chat by a LID the customer's identities do not have (the messages came by the number).
+    const listed =
+      phones.length === 0
+        ? []
+        : await tx
+            .select({ lid: whatsappContacts.lid })
+            .from(whatsappContacts)
+            .where(inArray(whatsappContacts.number, phones));
+    const lids = [
+      ...new Set([
+        ...whatsapp
+          .filter((identity) => identity.kind === 'lid')
+          .map((identity) => identity.externalId),
+        ...listed.flatMap((row) => (row.lid === null ? [] : [row.lid])),
+      ]),
+    ].filter((digits) => DIGITS.test(digits));
 
     const ofConversations = tx
       .select({ id: messages.id })
@@ -271,10 +295,6 @@ export class CustomerErasure {
               ),
             )
         ).rowCount ?? 0;
-      const contacts: SQL[] = [];
-      if (phones.length > 0) contacts.push(inArray(whatsappContacts.number, phones));
-      if (lids.length > 0) contacts.push(inArray(whatsappContacts.lid, lids));
-      await tx.delete(whatsappContacts).where(or(...contacts));
     }
     const erasedLeads = await tx
       .update(leads)
