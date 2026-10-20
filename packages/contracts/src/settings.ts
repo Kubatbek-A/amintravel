@@ -60,6 +60,11 @@ export type KgsRates = Partial<Record<KgsRateCurrency, number>>;
  * book (stage 3 plan, section 3).
  */
 export const ALLOWED_NUMBERS_MAX = 20;
+/**
+ * The most numbers the exceptions of «Отвечать всем» take (stage 6, part 5): the agency's staff,
+ * partners and family — not an address book.
+ */
+export const EXCLUDED_NUMBERS_MAX = 200;
 
 /** Days of the week as ISO numbers: 1 — Monday, …, 7 — Sunday. */
 export const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
@@ -326,10 +331,23 @@ export const SETTINGS = {
   'business.replyPromise': replyPromiseSetting('business'),
   /**
    * The only WhatsApp numbers the platform deals with (stage 3: the owner's own number is
-   * connected for testing). A message from or to any other chat is dropped where it comes in:
-   * never stored, never queued, never answered. Empty — no chat at all.
+   * connected for testing) while «Отвечать всем» is off. A message from or to any other chat is
+   * dropped where it comes in: never stored, never queued, never answered. Empty — no chat at all.
    */
   'whatsapp.allowedNumbers': phoneListSetting('whatsapp', ALLOWED_NUMBERS_MAX),
+  /**
+   * «Отвечать всем» (stage 6, part 5; spec, section 8): on — every person's chat of the number is
+   * the platform's but those of `whatsapp.excludedNumbers`, and the allowed numbers are not read;
+   * off — only the allowed numbers. Off until the working number is connected (part 6): an
+   * administrator switches it on, confirming it in the panel.
+   */
+  'whatsapp.answerAll': switchSetting('whatsapp', false),
+  /**
+   * The numbers «Отвечать всем» leaves out (the agency's staff, partners, family): their chats are
+   * dropped where they come in, as a chat off the allowed numbers is — never stored, never
+   * answered. Read only while «Отвечать всем» is on.
+   */
+  'whatsapp.excludedNumbers': phoneListSetting('whatsapp', EXCLUDED_NUMBERS_MAX),
   /**
    * A message of the customer older than this when it is stored — the reconcile found it after an
    * outage, or WAHA delivered it late — is not the AI's to answer: the conversation is marked for a

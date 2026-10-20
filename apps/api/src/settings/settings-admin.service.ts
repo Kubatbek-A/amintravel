@@ -14,6 +14,16 @@ import { WHATSAPP_CONTACTS_KEY, whatsappContactsQueue } from '../queue/queues.js
 import { SettingsStore, type StoredSettingDetail } from './settings-store.js';
 import { SettingsService } from './settings.service.js';
 
+/**
+ * The settings of the rule of WhatsApp's contacts (ContactPolicy, stage 6, part 5): a change of any
+ * of them has `whatsapp.contacts` learn the LIDs of the numbers the rule now names at once.
+ */
+export const CONTACT_RULE_KEYS: readonly SettingKey[] = [
+  'whatsapp.allowedNumbers',
+  'whatsapp.answerAll',
+  'whatsapp.excludedNumbers',
+];
+
 /** The setting as the section shows it, from its description and what is stored for it. */
 export function toSettingView(
   key: SettingKey,
@@ -87,9 +97,10 @@ export class SettingsAdmin {
   }
 
   /**
-   * The LIDs of a new number are learnt at once, not at the next run of `whatsapp.contacts`: its
-   * chat by LID is dropped until then. The change is stored either way; a job that cannot be queued
-   * now waits for the schedule (ten minutes).
+   * The LIDs of a new number — allowed, or excluded while «Отвечать всем» is on — are learnt at
+   * once, not at the next run of `whatsapp.contacts`: until then a chat by LID of an allowed number
+   * is dropped, and one of an excluded number is told only when the worker reads it. The change is
+   * stored either way; a job that cannot be queued now waits for the schedule (ten minutes).
    */
   async #resolveContacts(): Promise<void> {
     try {
@@ -124,7 +135,7 @@ export class SettingsAdmin {
     if (changed) {
       this.settings.invalidate();
       this.logger.info({ actorId: actor.id, key, action }, 'setting changed');
-      if (key === 'whatsapp.allowedNumbers') await this.#resolveContacts();
+      if (CONTACT_RULE_KEYS.includes(key)) await this.#resolveContacts();
     }
     return { setting: toSettingView(key, await this.store.findDetailed(key)), changed };
   }

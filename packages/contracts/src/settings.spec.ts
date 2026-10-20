@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AI_EFFORTS, AI_MODEL_IDS } from './ai-models.js';
 import {
   ALLOWED_NUMBERS_MAX,
+  EXCLUDED_NUMBERS_MAX,
   isSettingKey,
   KGS_RATE_CURRENCIES,
   PRIVACY_OPERATOR_MAX,
@@ -44,6 +45,8 @@ describe('the settings registry', () => {
           'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 9:00.',
       },
       'whatsapp.allowedNumbers': [],
+      'whatsapp.answerAll': false,
+      'whatsapp.excludedNumbers': [],
       'whatsapp.maxReplyAgeMinutes': 30,
       'whatsapp.sendsPerMinute': 6,
       'whatsapp.sendsPerContactHour': 20,
@@ -127,6 +130,8 @@ describe('the settings registry', () => {
       'business.workHours': { kind: 'workHours' },
       'business.replyPromise': { kind: 'texts', fields: ['workHours', 'offHours'], maxLength: 300 },
       'whatsapp.allowedNumbers': { kind: 'phones', maxItems: 20 },
+      'whatsapp.answerAll': { kind: 'switch' },
+      'whatsapp.excludedNumbers': { kind: 'phones', maxItems: 200 },
       'whatsapp.maxReplyAgeMinutes': { kind: 'integer', min: 1, max: 1440, unit: 'minutes' },
       'whatsapp.sendsPerMinute': { kind: 'integer', min: 1, max: 30, unit: 'count' },
       'whatsapp.sendsPerContactHour': { kind: 'integer', min: 1, max: 120, unit: 'count' },
@@ -252,6 +257,21 @@ describe('the settings registry', () => {
     expect(schema.safeParse(numbers(ALLOWED_NUMBERS_MAX)).success).toBe(true);
     expect(schema.safeParse(numbers(ALLOWED_NUMBERS_MAX + 1)).success).toBe(false);
     expect(Object.isFrozen(SETTINGS['whatsapp.allowedNumbers'].default)).toBe(true);
+  });
+
+  it('takes the exceptions of «Отвечать всем» in the same form, up to two hundred', () => {
+    const { schema, input } = SETTINGS['whatsapp.excludedNumbers'];
+    const numbers = (count: number) =>
+      Array.from({ length: count }, (_, i) => `99655500${String(i).padStart(4, '0')}`);
+
+    expect(input).toEqual({ kind: 'phones', maxItems: EXCLUDED_NUMBERS_MAX });
+    expect(EXCLUDED_NUMBERS_MAX).toBe(200);
+    expect(schema.safeParse(numbers(EXCLUDED_NUMBERS_MAX)).success).toBe(true);
+    expect(schema.safeParse(numbers(EXCLUDED_NUMBERS_MAX + 1)).success).toBe(false);
+    expect(schema.safeParse(['+996555123456']).success).toBe(false);
+    expect(schema.safeParse(['996555123456', '996555123456']).success).toBe(false);
+    expect(Object.isFrozen(SETTINGS['whatsapp.excludedNumbers'].default)).toBe(true);
+    expect(SETTINGS['whatsapp.answerAll'].schema.safeParse('on').success).toBe(false);
   });
 
   it.each([
