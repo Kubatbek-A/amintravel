@@ -8,7 +8,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { eq, inArray } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AiLeads } from '../src/ai/ai-leads.js';
 import { AiRunLog } from '../src/ai/ai-run-log.js';
 import { AiTurns } from '../src/ai/ai-turns.js';
@@ -49,6 +49,8 @@ import { createLogCapture } from './support/log-capture.js';
 const numberOf = () => `9969${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
 const lidOf = () => String(Math.floor(Math.random() * 1e14) + 1e14);
 const PAST = new Date('2026-01-10T06:00:00Z');
+/** An erasure outside the window of the nightly backup (20:55–21:30 UTC), whatever the clock says. */
+const NOON = new Date('2026-10-20T06:00:00Z');
 
 /**
  * «Удалить данные клиента» (stage 6, part 4): an administrator erases a customer's data at the
@@ -276,6 +278,13 @@ describe('the erasure of a customer', () => {
     });
     db = app.get<Db>(DATABASE);
     pool = app.get<pg.Pool>(DATABASE_POOL);
+    // The erasures through HTTP happen at NOON: in the window of the nightly backup the files would
+    // wait in the queue, and the tests would depend on the time of day. An explicit time is kept.
+    const erasure = app.get(CustomerErasure);
+    const eraseAt = erasure.erase.bind(erasure);
+    vi.spyOn(erasure, 'erase').mockImplementation((actorId, customerId, now = NOON) =>
+      eraseAt(actorId, customerId, now),
+    );
     admin = await signIn(app, { role: 'admin' });
     manager = await signIn(app, { role: 'manager' });
     fixtures = new LeadFixtures(db, `test-erase-${runId}-`);

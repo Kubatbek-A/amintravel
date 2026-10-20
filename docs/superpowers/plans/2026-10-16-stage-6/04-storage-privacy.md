@@ -1684,7 +1684,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { eq, inArray } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AiLeads } from '../src/ai/ai-leads.js';
 import { AiRunLog } from '../src/ai/ai-run-log.js';
 import { AiTurns } from '../src/ai/ai-turns.js';
@@ -1725,6 +1725,8 @@ import { createLogCapture } from './support/log-capture.js';
 const numberOf = () => `9969${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
 const lidOf = () => String(Math.floor(Math.random() * 1e14) + 1e14);
 const PAST = new Date('2026-01-10T06:00:00Z');
+/** An erasure outside the window of the nightly backup (20:55–21:30 UTC), whatever the clock says. */
+const NOON = new Date('2026-10-20T06:00:00Z');
 
 /**
  * «Удалить данные клиента» (stage 6, part 4): an administrator erases a customer's data at the
@@ -1952,6 +1954,13 @@ describe('the erasure of a customer', () => {
     });
     db = app.get<Db>(DATABASE);
     pool = app.get<pg.Pool>(DATABASE_POOL);
+    // The erasures through HTTP happen at NOON: in the window of the nightly backup the files would
+    // wait in the queue, and the tests would depend on the time of day. An explicit time is kept.
+    const erasure = app.get(CustomerErasure);
+    const eraseAt = erasure.erase.bind(erasure);
+    vi.spyOn(erasure, 'erase').mockImplementation((actorId, customerId, now = NOON) =>
+      eraseAt(actorId, customerId, now),
+    );
     admin = await signIn(app, { role: 'admin' });
     manager = await signIn(app, { role: 'manager' });
     fixtures = new LeadFixtures(db, `test-erase-${runId}-`);
@@ -2350,6 +2359,8 @@ Run: `pnpm vitest run packages/contracts/src/customer-erase.spec.ts apps/api/tes
 Expected: FAIL — `Test Files  3 failed (3)`, `Tests  1 failed | 13 passed (14)`: `customer-erase.spec.ts` — `Cannot find module './customer-erase.js'`; `customer-erase-api.int-spec.ts` — `Cannot find module '../src/conversations/customer-erasure.js'`; `conversations-api.int-spec.ts` — `expected { …(13) } to deeply equal { …(13) }` (нет `erasedAt`).
 
 Тесты исправлений проверки (`customer-erase-api.int-spec.ts`: ход AI после стирания, имя стёртому, файлы в окне копии; LID из `whatsapp_contacts` в событиях) против кода без исправлений падали: `Tests  4 failed | 3 passed (7)` (в прогоне исправлений; запись вызова инструмента и заявка создавались, `PUT …/name` отвечал 200, файлы уходили).
+
+Итоговая проверка: стирания через HTTP в этом файле идут со временем `NOON` (`vi.spyOn` на `CustomerErasure.erase`, явное время третьего аргумента сохраняется) — иначе в окне ночной копии (20:55–21:30 UTC) файлы остаются в очереди и тест зависит от времени суток. Без этого с часами стирания 21:00 UTC падало: `Tests  1 failed | 6 passed (7)` (`expected true to be false` — файл на месте); с ним — `Tests  7 passed (7)` и при 21:00, и при настоящем времени.
 
 - [ ] **Step 3: Контракт, блокировки идентификаторов, стирание, маршрут**
 
@@ -4436,7 +4447,7 @@ edit(MAP, [
     ),
     (
         "репозиторий 45 МБ, свободно 27 ГБ.",
-        "репозиторий 45 МБ, свободно 27 ГБ.\n- **Часть 4** — план `04-storage-privacy.md` (6 задач кода, задача документов и шаги координатора после выкладки): миграция `0038_storage_privacy` (`attachments.status` — `expired`, `customers.erased_at`, очередь `file_removals`, индекс `attachments_stored_created_at_idx`); группа настроек «Хранение и приватность» (`storage.attachmentDays` — 0, `storage.privacyOperator`); срок хранения файлов в `cleanup.run` (`expireOldFiles`, `removeQueuedFiles`, окно копии 20:55–21:30 UTC); «Удалить данные клиента» (`POST /api/customers/:id/erase`, `CustomerErasure`, `lockIdentities`); страница `/privacy` (ru, ky) и ссылка в первом ответе AI; админка — кнопка стирания, стёртый клиент, файл по сроку. Основа — `main` fe87d2c (перенесена на 0c6df90 — итоги части 3 в карте). Тесты: 3289 → 3330 (файлов 336 → 346). Основной файл админки: 131 488 → 132 118 байт gzip (+630 Б), окно стирания — в отдельном файле страницы диалога. `e2e-smoke.sh` — `4 passed`. Отступления прогона (каждое — в плане у своего шага): подпись поля реквизитов в окне настройки — только для `name`, `address`, `contact` (`typecheck`); лишние приведения типов в тесте ссылки (`eslint`); ложное падение `samo-prices.spec.ts › a large answer` — в задачах 1 и 3, отдельно проходит. Ничего не включено и ничего не стёрто: `storage.attachmentDays` — 0, стирание — только кнопкой администратора по слову владельца.",
+        "репозиторий 45 МБ, свободно 27 ГБ.\n- **Часть 4** — план `04-storage-privacy.md` (6 задач кода, задача документов и шаги координатора после выкладки): миграция `0038_storage_privacy` (`attachments.status` — `expired`, `customers.erased_at`, очередь `file_removals`, индекс `attachments_stored_created_at_idx`); группа настроек «Хранение и приватность» (`storage.attachmentDays` — 0, `storage.privacyOperator`); срок хранения файлов в `cleanup.run` (`expireOldFiles`, `removeQueuedFiles`, окно копии 20:55–21:30 UTC); «Удалить данные клиента» (`POST /api/customers/:id/erase`, `CustomerErasure`, `lockIdentities`); страница `/privacy` (ru, ky) и ссылка в первом ответе AI; админка — кнопка стирания, стёртый клиент, файл по сроку. Основа — `main` fe87d2c (перенесена на 0c6df90 — итоги части 3 в карте). Тесты: 3289 → 3330 (файлов 336 → 346). Основной файл админки: 131 488 → 132 118 байт gzip (+630 Б), окно стирания — в отдельном файле страницы диалога. `e2e-smoke.sh` — `4 passed`. Отступления прогона (каждое — в плане у своего шага): подпись поля реквизитов в окне настройки — только для `name`, `address`, `contact` (`typecheck`); лишние приведения типов в тесте ссылки (`eslint`); ложное падение `samo-prices.spec.ts › a large answer` — в задачах 1 и 3, отдельно проходит. Ничего не включено и ничего не стёрто: `storage.attachmentDays` — 0, стирание — только кнопкой администратора по слову владельца. Построчная проверка (opus): CRITICAL 0, IMPORTANT 3 (правка карты в плане после переноса на `main` 0c6df90; ход AI, который шёл во время стирания, создавал заявку с именем и писал `tool_calls` — теперь строка клиента `FOR SHARE` в `AiLeads` и `AiRunLog.addToolCall`; `/privacy` и окно стирания обещали 14 дней в копиях — теперь «не позже чем через 60 дней» и копия WhatsApp на сервере), MEDIUM 2 (LID из `whatsapp_contacts` в поиске событий, строка списка остаётся; номер в списке разрешённых номеров — в README), MINOR 4 (имя стёртому через `PUT …/name` — 404; файлы стирания в окне копии ждут в очереди; имя файла у `failed`; без правки) — внесены коммитом e43217d. Итоговая проверка (opus): 1 правка одним коммитом — тест стирания через HTTP зависел от времени суток (в окне копии 20:55–21:30 UTC файлы остаются в очереди): стирания теста идут со временем `NOON` (`vi.spyOn` на `CustomerErasure.erase`); с часами 21:00 UTC падало `Tests  1 failed | 6 passed (7)`, теперь `7 passed`. Итог ветки: `pnpm check` — `Tests  3330 passed (3330)`, `Test Files  346 passed (346)`; `pnpm build` и `e2e-smoke.sh` — `4 passed`; `db:check` — `Everything's fine`; `check-files` — `26 files, 0 problem(s)`.",
     ),
 ])
 print('documents updated')
