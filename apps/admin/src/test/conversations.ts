@@ -31,6 +31,7 @@ export const conversation = (
     contactName: null,
     whatsappName: null,
     avatarUrl: null,
+    erasedAt: null,
   },
   mode: 'ai',
   status: 'open',

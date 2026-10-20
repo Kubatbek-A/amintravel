@@ -208,6 +208,7 @@ describe('the conversations of the admin panel', () => {
         contactName: null,
         whatsappName: null,
         avatarUrl: null,
+        erasedAt: null,
       },
       mode: 'ai',
       status: 'open',

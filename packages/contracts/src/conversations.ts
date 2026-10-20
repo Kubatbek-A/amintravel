@@ -111,6 +111,11 @@ export const ConversationSummarySchema = z.object({
      * never WhatsApp's address; null when there is none.
      */
     avatarUrl: z.string().nullable(),
+    /**
+     * When an administrator erased the customer's data (stage 6, part 4): the conversation keeps
+     * its messages without texts and files, the customer without names and number; null — never.
+     */
+    erasedAt: Iso.nullable(),
   }),
   mode: z.enum(CONVERSATION_MODES),
   status: z.enum(CONVERSATION_STATUSES),

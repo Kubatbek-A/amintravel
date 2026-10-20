@@ -160,7 +160,7 @@ export class WhatsAppProfiles {
     if (avatarKey === null && profile.avatarKey !== null) {
       await this.storage?.remove(profile.avatarKey);
     }
-    await withoutCustomerData('store a WhatsApp profile', () =>
+    const kept = await withoutCustomerData('store a WhatsApp profile', () =>
       this.db
         .update(customers)
         .set({
@@ -171,8 +171,12 @@ export class WhatsAppProfiles {
             ? new Date(now.getTime() - PROFILE_REFRESH_MS + PROFILE_RETRY_MS)
             : now,
         })
-        .where(eq(customers.id, profile.customerId)),
+        .where(and(eq(customers.id, profile.customerId), isNull(customers.erasedAt)))
+        .returning({ id: customers.id }),
     );
+    // An administrator erased the customer while WhatsApp was asked (stage 6, part 4): nothing of
+    // the profile is kept, the picture just written goes too.
+    if (kept.length === 0 && avatarKey !== null) await this.storage?.remove(avatarKey);
   }
 
   /** A failed profile is asked about again in PROFILE_RETRY_MS: nothing else of it changes. */
