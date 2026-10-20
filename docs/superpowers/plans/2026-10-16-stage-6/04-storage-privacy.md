@@ -503,19 +503,17 @@ const i18n = createI18n();
 const t = i18n.t;
 
 const LIST = {
-  settings: SETTING_KEYS.map(
-    (key): SettingView => ({
-      key,
-      group: SETTINGS[key].group,
-      value: SETTINGS[key].default,
-      default: SETTINGS[key].default,
-      overridden: false,
-      storedValueIgnored: false,
-      input: SETTINGS[key].input,
-      updatedAt: null,
-      updatedBy: null,
-    }),
-  ),
+  settings: SETTING_KEYS.map((key): SettingView => ({
+    key,
+    group: SETTINGS[key].group,
+    value: SETTINGS[key].default,
+    default: SETTINGS[key].default,
+    overridden: false,
+    storedValueIgnored: false,
+    input: SETTINGS[key].input,
+    updatedAt: null,
+    updatedBy: null,
+  })),
 };
 
 /** The group «Хранение и приватность» (stage 6, part 4): the days files are kept, the agency's details. */
@@ -530,7 +528,11 @@ describe('the settings of the storage and the privacy', () => {
     const { input } = SETTINGS['storage.privacyOperator'];
     expect(formatSettingValue(input, { name: '', address: '', contact: '' }, t)).toBe('— · — · —');
     expect(
-      formatSettingValue(input, { name: 'ОсОО «Тур»', address: '', contact: '+996 555 000 111' }, t),
+      formatSettingValue(
+        input,
+        { name: 'ОсОО «Тур»', address: '', contact: '+996 555 000 111' },
+        t,
+      ),
     ).toBe('ОсОО «Тур» · — · +996 555 000 111');
   });
 
@@ -560,9 +562,9 @@ describe('the settings of the storage and the privacy', () => {
     const dialog = await screen.findByRole('dialog', { name: label });
     await user.type(within(dialog).getByRole('textbox', { name: 'Название турфирмы' }), 'Тур');
     expect(within(dialog).getByRole('textbox', { name: 'Адрес' })).toHaveValue('');
-    expect(
-      within(dialog).getByRole('textbox', { name: 'Контакт по вопросам данных' }),
-    ).toHaveValue('');
+    expect(within(dialog).getByRole('textbox', { name: 'Контакт по вопросам данных' })).toHaveValue(
+      '',
+    );
     await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
 
     await waitFor(() => {
@@ -928,13 +930,7 @@ import {
 } from '../src/conversations/attachment-retention.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrate.js';
-import {
-  attachments,
-  conversations,
-  customers,
-  fileRemovals,
-  messages,
-} from '../src/db/schema.js';
+import { attachments, conversations, customers, fileRemovals, messages } from '../src/db/schema.js';
 import type { FileStorage } from '../src/files/file-storage.js';
 import { LocalFileStorage } from '../src/files/local-file-storage.js';
 import type { SettingsService } from '../src/settings/settings.service.js';
@@ -1146,7 +1142,10 @@ describe('the retention of the files of messages', () => {
     const activeKey = `whatsapp/avatars/${active.customerId}`;
     await fileOf(quietKey);
     await fileOf(activeKey);
-    await db.update(customers).set({ avatarKey: quietKey }).where(eq(customers.id, quiet.customerId));
+    await db
+      .update(customers)
+      .set({ avatarKey: quietKey })
+      .where(eq(customers.id, quiet.customerId));
     await db
       .update(customers)
       .set({ avatarKey: activeKey })
@@ -1272,7 +1271,9 @@ export async function removeQueuedFiles(
       inUse: sql<boolean>`exists (select 1 from ${customers} c where c.avatar_key = ${fileRemovals.storageKey})`,
     })
     .from(fileRemovals)
-    .where(options.keys === undefined ? undefined : inArray(fileRemovals.storageKey, [...options.keys]))
+    .where(
+      options.keys === undefined ? undefined : inArray(fileRemovals.storageKey, [...options.keys]),
+    )
     .orderBy(asc(fileRemovals.createdAt), asc(fileRemovals.storageKey))
     .limit(options.limit ?? FILE_REMOVALS_PER_RUN);
   for (const row of rows) {
@@ -1658,9 +1659,9 @@ describe('the erasure of a customer', () => {
   });
 
   it('answers when the data was erased', () => {
-    expect(
-      CustomerEraseResponseSchema.parse({ erasedAt: '2026-10-20T06:00:00.000Z' }),
-    ).toEqual({ erasedAt: '2026-10-20T06:00:00.000Z' });
+    expect(CustomerEraseResponseSchema.parse({ erasedAt: '2026-10-20T06:00:00.000Z' })).toEqual({
+      erasedAt: '2026-10-20T06:00:00.000Z',
+    });
     expect(CustomerEraseResponseSchema.safeParse({ erasedAt: 'вчера' }).success).toBe(false);
   });
 });
@@ -1755,7 +1756,12 @@ describe('the erasure of a customer', () => {
   const eventOf = async (payload: Record<string, unknown>) => {
     const [event] = await db
       .insert(channelEvents)
-      .values({ channel: 'whatsapp', sourceId: `evt_erase_${randomUUID()}`, event: 'message.any', payload })
+      .values({
+        channel: 'whatsapp',
+        sourceId: `evt_erase_${randomUUID()}`,
+        event: 'message.any',
+        payload,
+      })
       .returning({ id: channelEvents.id });
     events.push(event!.id);
     return event!.id;
@@ -1787,7 +1793,12 @@ describe('the erasure of a customer', () => {
     await db.insert(whatsappContacts).values({ number: phone, lid, preexisting: false });
     await db
       .update(conversations)
-      .set({ aiDueAt: new Date(), aiSeriesStartedAt: new Date(), unreadCount: 2, lastMessageAt: new Date() })
+      .set({
+        aiDueAt: new Date(),
+        aiSeriesStartedAt: new Date(),
+        unreadCount: 2,
+        lastMessageAt: new Date(),
+      })
       .where(eq(conversations.id, conversation.id));
     const externalId = `ERASE${randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase()}`;
     const [text] = await db
@@ -2073,7 +2084,9 @@ describe('the erasure of a customer', () => {
 
     const line = capture
       .entries()
-      .find((entry) => entry['msg'] === 'customer erased' && entry['customerId'] === seeded.customerId);
+      .find(
+        (entry) => entry['msg'] === 'customer erased' && entry['customerId'] === seeded.customerId,
+      );
     expect(line).toMatchObject({
       actorId: admin.manager.id,
       conversations: 1,
@@ -2099,12 +2112,7 @@ describe('the erasure of a customer', () => {
       (await erase(seeded.customerId, { confirm: 'удалить' })).json(),
     );
 
-    const turns = new AiTurns(
-      pool,
-      app.get(ContactAllowList),
-      app.get(QueueService),
-      {} as never,
-    );
+    const turns = new AiTurns(pool, app.get(ContactAllowList), app.get(QueueService), {} as never);
     expect(
       await turns.take(seeded.conversationId, {
         enabled: true,
@@ -2124,7 +2132,11 @@ describe('the erasure of a customer', () => {
     expect(
       await app
         .get(MessageChanges)
-        .recordEdit({ channel: 'whatsapp', externalId: seeded.externalId }, 'Новый текст', new Date()),
+        .recordEdit(
+          { channel: 'whatsapp', externalId: seeded.externalId },
+          'Новый текст',
+          new Date(),
+        ),
     ).toBe('refused');
     const [text] = await db
       .select({ text: messages.text })
@@ -2142,7 +2154,13 @@ describe('the erasure of a customer', () => {
         (entry) => entry['msg'] === 'customer erased' && entry['customerId'] === seeded.customerId,
       )
       .at(-1);
-    expect(line).toMatchObject({ messages: 0, attachments: 0, leads: 0, channelEvents: 0, toolCalls: 0 });
+    expect(line).toMatchObject({
+      messages: 0,
+      attachments: 0,
+      leads: 0,
+      channelEvents: 0,
+      toolCalls: 0,
+    });
   });
 
   it('writes no profile of WhatsApp into a customer erased while it was read', async () => {
@@ -2230,11 +2248,9 @@ export const CUSTOMER_ERASE_WORD = 'удалить';
 
 /** Body of `POST /api/customers/:id/erase`: the word, in any case, spaces around it allowed. */
 export const CustomerEraseRequestSchema = z.object({
-  confirm: z
-    .string()
-    .refine((typed) => typed.trim().toLowerCase() === CUSTOMER_ERASE_WORD, {
-      message: `Type «${CUSTOMER_ERASE_WORD}» to confirm`,
-    }),
+  confirm: z.string().refine((typed) => typed.trim().toLowerCase() === CUSTOMER_ERASE_WORD, {
+    message: `Type «${CUSTOMER_ERASE_WORD}» to confirm`,
+  }),
 });
 export type CustomerEraseRequest = z.infer<typeof CustomerEraseRequestSchema>;
 
@@ -2297,10 +2313,7 @@ export interface LockedIdentity {
  * messages of a new contact make one customer, and a message of a customer being erased is stored
  * either before the erasure (and erased with the rest) or after it (and finds no customer).
  */
-export async function lockIdentities(
-  tx: Tx,
-  identities: readonly LockedIdentity[],
-): Promise<void> {
+export async function lockIdentities(tx: Tx, identities: readonly LockedIdentity[]): Promise<void> {
   const keys = [
     ...new Set(
       identities.map((identity) => `${identity.channel}:${identity.kind}:${identity.externalId}`),
@@ -2337,10 +2350,7 @@ import {
 } from '../db/schema.js';
 import { queueFileRemovals, removeQueuedFiles } from '../files/file-removals.js';
 import { FILE_STORAGE, type FileStorage } from '../files/file-storage.js';
-import {
-  ActorNotAdminError,
-  underAdminAccessLock,
-} from '../managers/manager-accounts.service.js';
+import { ActorNotAdminError, underAdminAccessLock } from '../managers/manager-accounts.service.js';
 import { withoutCustomerData } from './data-error.js';
 import { lockIdentities } from './identity-locks.js';
 
@@ -2461,7 +2471,9 @@ export class CustomerErasure {
     const whatsapp = identities.filter((identity) => identity.channel === 'whatsapp');
     const phones = [
       ...new Set([
-        ...whatsapp.filter((identity) => identity.kind === 'phone').map((identity) => identity.externalId),
+        ...whatsapp
+          .filter((identity) => identity.kind === 'phone')
+          .map((identity) => identity.externalId),
         ...(customer.phone === null ? [] : [customer.phone]),
       ]),
     ].filter((digits) => DIGITS.test(digits));
@@ -2480,7 +2492,12 @@ export class CustomerErasure {
         : await tx
             .select({ key: attachments.storageKey })
             .from(attachments)
-            .where(and(inArray(attachments.messageId, ofConversations), isNotNull(attachments.storageKey)));
+            .where(
+              and(
+                inArray(attachments.messageId, ofConversations),
+                isNotNull(attachments.storageKey),
+              ),
+            );
     const keys = [
       ...stored.flatMap((row) => (row.key === null ? [] : [row.key])),
       ...(customer.avatarKey === null ? [] : [customer.avatarKey]),
@@ -2911,3 +2928,1350 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
+### Task 5: Страница `/privacy` на русском и кыргызском и ссылка на неё в первом ответе AI
+
+Публичная страница политики конфиденциальности (спецификация §13; карта, раздел 3): `GET /privacy` — вне префикса `/api`, без входа, без скриптов, картинок и внешних ресурсов (CSP `default-src 'none'`), раньше запасного маршрута админки (`/*` отдал бы её страницу). Текст собирается кодом из фактов системы — какие данные, зачем, кому (OpenAI, туроператоры, WhatsApp), где сервер, сроки (переписка, файлы — по `storage.attachmentDays`, копии — 14 дней), как удалить, согласие — и реквизитов турфирмы из `storage.privacyOperator` (экранируются); юридических фактов, которых нет в системе, страница не пишет. Ссылка — правило кода: первый ответ AI в диалоге получает в конце строку со ссылкой `https://<DOMAIN>/privacy` на языке клиента; инструкции модели не меняются.
+
+**Files:**
+- Create: `apps/api/src/privacy/privacy-link.ts`, `apps/api/src/privacy/privacy-page.ts`, `apps/api/src/privacy/privacy.controller.ts`, `apps/api/src/privacy/privacy.module.ts`
+- Modify: `apps/api/src/ai/ai-turn.module.ts` (замена целиком); `apps/api/src/web.module.ts`, `apps/api/src/http/create-http-app.ts`, `apps/api/src/ai/ai-turn.ts` — правка скриптом
+- Test: `apps/api/src/privacy/privacy-page.spec.ts`, `apps/api/src/ai/ai-turn-privacy.spec.ts`, `apps/api/test/privacy-page.int-spec.ts` (новые)
+
+**Interfaces:**
+- Consumes: `storage.attachmentDays`, `storage.privacyOperator` (задача 2); `DOMAIN` у worker (часть 2 этапа 6).
+- Produces: `PRIVACY_PATH` (`/privacy`), `PRIVACY_PAGE_URL` (токен Nest; `https://<DOMAIN>/privacy` или null), `privacyPageUrl(domain)`, `PRIVACY_LINK_LEADS`, `withPrivacyLink(text, url, language)`; `renderPrivacyPage({ operator, attachmentDays })`, `PRIVACY_CSP`, `PRIVACY_EDITION`; `AiTurn` — седьмой необязательный параметр `privacyUrl`.
+
+- [ ] **Step 1: Написать падающие тесты**
+
+Создайте `apps/api/src/privacy/privacy-page.spec.ts`:
+
+```ts
+import { describe, expect, it } from 'vitest';
+import { PRIVACY_CSP, renderPrivacyPage } from './privacy-page.js';
+
+const NOBODY = { name: '', address: '', contact: '' };
+
+/** The page of the privacy policy (stage 6, part 4): the facts of the system and the agency's details. */
+describe('the page of the privacy policy', () => {
+  it('has a Russian and a Kyrgyz part, and loads nothing from anywhere', () => {
+    const page = renderPrivacyPage({ operator: NOBODY, attachmentDays: 0 });
+
+    expect(page.startsWith('<!doctype html>')).toBe(true);
+    expect(page).toContain('<section id="ru" lang="ru">');
+    expect(page).toContain('<section id="ky" lang="ky">');
+    expect(page).toContain('Политика конфиденциальности');
+    expect(page).toContain('Купуялуулук саясаты');
+    for (const outside of ['<script', '<img', '<link', '<iframe', 'src=', 'http://', 'https://']) {
+      expect(page).not.toContain(outside);
+    }
+    expect(PRIVACY_CSP).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    );
+  });
+
+  it('names who gets the data and for how long, as the system keeps it', () => {
+    const page = renderPrivacyPage({ operator: NOBODY, attachmentDays: 0 });
+
+    expect(page).toContain('OpenAI (США)');
+    expect(page).toContain('OpenAI (АКШ)');
+    expect(page).toContain('до 30 дней');
+    expect(page).toContain('хранятся 14 дней');
+    expect(page).toContain('14 күн сакталат');
+    expect(page).toContain('Германии');
+    expect(page).toContain('Германияда');
+    // The files are kept as the conversation while the days are 0.
+    expect(page).toContain('так же, как переписка');
+    expect(page).toContain('кат алышуу сыяктуу эле');
+  });
+
+  it('says how many days the files are kept once a term is set', () => {
+    expect(renderPrivacyPage({ operator: NOBODY, attachmentDays: 365 })).toContain(
+      '365 дней после получения',
+    );
+    expect(renderPrivacyPage({ operator: NOBODY, attachmentDays: 365 })).toContain(
+      'алынгандан кийин 365 күн',
+    );
+    expect(renderPrivacyPage({ operator: NOBODY, attachmentDays: 1 })).toContain(
+      '1 день после получения',
+    );
+    expect(renderPrivacyPage({ operator: NOBODY, attachmentDays: 3 })).toContain(
+      '3 дня после получения',
+    );
+    expect(renderPrivacyPage({ operator: NOBODY, attachmentDays: 11 })).toContain(
+      '11 дней после получения',
+    );
+  });
+
+  it('names the agency by its details, or by the defaults while there are none', () => {
+    const empty = renderPrivacyPage({ operator: NOBODY, attachmentDays: 0 });
+    expect(empty).toContain('<strong>Турфирма</strong>.');
+    expect(empty).toContain('Вопросы о данных: напишите в этот чат WhatsApp.');
+    expect(empty).toContain('ушул WhatsApp чатына жазыңыз');
+
+    const given = renderPrivacyPage({
+      operator: { name: 'ОсОО «Тур»', address: 'Бишкек, Чуй 1', contact: '+996 555 000 111' },
+      attachmentDays: 0,
+    });
+    expect(given).toContain('<strong>ОсОО «Тур»</strong>, Бишкек, Чуй 1.');
+    expect(given).toContain('Вопросы о данных: +996 555 000 111.');
+  });
+
+  it('escapes the details an administrator typed', () => {
+    const page = renderPrivacyPage({
+      operator: { name: '<script>alert(1)</script>', address: 'a & "b"', contact: "c'd" },
+      attachmentDays: 0,
+    });
+
+    expect(page).not.toContain('<script');
+    expect(page).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(page).toContain('a &amp; &quot;b&quot;');
+    expect(page).toContain('c&#39;d');
+  });
+});
+```
+
+Создайте `apps/api/src/ai/ai-turn-privacy.spec.ts`:
+
+```ts
+import { describe, expect, it } from 'vitest';
+import { PRIVACY_LINK_LEADS, privacyPageUrl, withPrivacyLink } from '../privacy/privacy-link.js';
+import type { AiContext, AiContextBuilder } from './ai-context.js';
+import type { AiRunLog } from './ai-run-log.js';
+import type { AiTools } from './ai-tools.js';
+import { AiTurn, type AiTurnLogger } from './ai-turn.js';
+import { modelText, ScriptedModelClient } from './scripted-model-client.js';
+
+const PAGE = 'https://amin.example.com/privacy';
+const CONTEXT: AiContext = {
+  conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12',
+  customerId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d13',
+  instructions: 'Правила',
+  input: [{ role: 'user', content: 'Салам' }],
+  promptVersions: {},
+  triggerMessageId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d14',
+  language: 'ky',
+  firstReply: true,
+};
+
+/** A pass of the AI that answers at once with `said`, over `context`. */
+async function replyOf(context: AiContext, privacyUrl: string | null, said = 'Саламатсызбы!') {
+  const model = new ScriptedModelClient([modelText(said)]);
+  const runs = {
+    start: () => Promise.resolve('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d15'),
+    spentSince: () => Promise.resolve(0),
+    addResponse: () => Promise.resolve(),
+    addToolCall: () => Promise.resolve(),
+    replied: () => Promise.resolve(),
+    fail: () => Promise.resolve(),
+  } as unknown as AiRunLog;
+  const settings = {
+    get: (key: string) =>
+      Promise.resolve(
+        (
+          {
+            'ai.model': 'gpt-6-luna',
+            'ai.effort': 'low',
+            'ai.maxToolSteps': 6,
+            'ai.contextMessages': 40,
+            'ai.dailyBudgetUsd': 5,
+          } as Record<string, unknown>
+        )[key],
+      ),
+  };
+  const logger: AiTurnLogger = { info: () => undefined, warn: () => undefined };
+  const turn = new AiTurn(
+    model,
+    { build: () => Promise.resolve(context) } as unknown as AiContextBuilder,
+    { definitions: [], call: () => Promise.reject(new Error('no tool')) } as unknown as AiTools,
+    runs,
+    settings as never,
+    logger,
+    privacyUrl,
+  );
+  const reply = await turn.run(context.conversationId, { turnId: 'turn' });
+  return { text: reply.text, instructions: model.requests[0]?.instructions };
+}
+
+/** The link to the privacy policy in the first reply of a conversation (stage 6, part 4). */
+describe('the privacy policy in the first reply', () => {
+  it('is the address of the page at the domain of the panel, or none without one', () => {
+    expect(privacyPageUrl('amin.example.com')).toBe(PAGE);
+    expect(privacyPageUrl(undefined)).toBeNull();
+  });
+
+  it('ends the first reply, in the language of the customer, once', async () => {
+    const first = await replyOf(CONTEXT, PAGE);
+
+    expect(first.text).toBe(`Саламатсызбы!\n\n${PRIVACY_LINK_LEADS.ky} ${PAGE}`);
+    expect(PRIVACY_LINK_LEADS).toEqual({
+      ru: 'Как мы храним и используем ваши данные:',
+      ky: 'Маалыматтарыңыз кантип сакталат жана колдонулат:',
+    });
+    // The instructions of the model stay as they were: the cache of the prompt is not reset.
+    expect(first.instructions).toBe('Правила');
+    expect((await replyOf({ ...CONTEXT, language: null }, PAGE)).text).toBe(
+      `Саламатсызбы!\n\n${PRIVACY_LINK_LEADS.ru} ${PAGE}`,
+    );
+  });
+
+  it('is not added to a later reply, without the domain, or where the reply has it already', async () => {
+    expect((await replyOf({ ...CONTEXT, firstReply: false }, PAGE)).text).toBe('Саламатсызбы!');
+    expect((await replyOf(CONTEXT, null)).text).toBe('Саламатсызбы!');
+    expect((await replyOf(CONTEXT, PAGE, `Политика: ${PAGE}`)).text).toBe(`Политика: ${PAGE}`);
+    expect(withPrivacyLink('Здравствуйте!', PAGE, 'ru')).toBe(
+      `Здравствуйте!\n\n${PRIVACY_LINK_LEADS.ru} ${PAGE}`,
+    );
+  });
+});
+```
+
+Создайте `apps/api/test/privacy-page.int-spec.ts`:
+
+```ts
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Db } from '../src/db/client.js';
+import { DATABASE } from '../src/db/database.module.js';
+import { settings } from '../src/db/schema.js';
+import { PRIVACY_CSP } from '../src/privacy/privacy-page.js';
+import { SettingsService } from '../src/settings/settings.service.js';
+import { createTestApp } from './support/create-test-app.js';
+
+/**
+ * `GET /privacy` (stage 6, part 4): the page of the privacy policy, public, outside `/api`, before
+ * the pages of the admin panel, with the agency's details of the settings.
+ */
+describe('the page of the privacy policy over HTTP', () => {
+  let app: NestFastifyApplication;
+  let db: Db;
+  let adminDir: string;
+
+  beforeAll(async () => {
+    adminDir = await mkdtemp(join(tmpdir(), 'amin-privacy-admin-'));
+    await writeFile(join(adminDir, 'index.html'), '<!doctype html><title>admin</title>');
+    app = await createTestApp({ adminDistDir: adminDir });
+    db = app.get<Db>(DATABASE);
+  });
+
+  afterAll(async () => {
+    await db.delete(settings).where(eq(settings.key, 'storage.privacyOperator'));
+    await app.close();
+    await rm(adminDir, { recursive: true, force: true });
+  });
+
+  it('is open without a session, as HTML that loads nothing from anywhere', async () => {
+    const res = await app.inject({ method: 'GET', url: '/privacy' });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('text/html; charset=utf-8');
+    expect(res.headers['content-security-policy']).toBe(PRIVACY_CSP);
+    expect(res.headers['cache-control']).toBe('no-cache');
+    expect(res.body).toContain('Политика конфиденциальности');
+    expect(res.body).toContain('Купуялуулук саясаты');
+    expect(res.body).not.toContain('<title>admin</title>');
+    expect((await app.inject({ method: 'GET', url: '/api/privacy' })).statusCode).toBe(404);
+  });
+
+  it('names the agency by the details an administrator gave', async () => {
+    await db
+      .insert(settings)
+      .values({
+        key: 'storage.privacyOperator',
+        value: { name: 'ОсОО «Тур»', address: 'Бишкек', contact: 'tur@example.com' },
+      })
+      .onConflictDoUpdate({
+        target: settings.key,
+        set: { value: { name: 'ОсОО «Тур»', address: 'Бишкек', contact: 'tur@example.com' } },
+      });
+    app.get(SettingsService).invalidate();
+
+    const res = await app.inject({ method: 'GET', url: '/privacy' });
+
+    expect(res.body).toContain('<strong>ОсОО «Тур»</strong>, Бишкек.');
+    expect(res.body).toContain('Вопросы о данных: tur@example.com.');
+  });
+});
+```
+
+- [ ] **Step 2: Убедиться, что тесты падают**
+
+Run: `pnpm vitest run apps/api/src/privacy/privacy-page.spec.ts apps/api/src/ai/ai-turn-privacy.spec.ts apps/api/test/privacy-page.int-spec.ts`
+
+Expected: FAIL — TASK5_FAIL
+
+- [ ] **Step 3: Страница, маршрут и ссылка**
+
+Создайте `apps/api/src/privacy/privacy-link.ts`:
+
+```ts
+/** Where the page of the privacy policy is served (web, outside `/api`; stage 6, part 4). */
+export const PRIVACY_PATH = '/privacy';
+
+/** The address of the page the first reply of the AI links: `https://<DOMAIN>/privacy`, or null. */
+export const PRIVACY_PAGE_URL = Symbol('PRIVACY_PAGE_URL');
+
+/** The page at the domain of the panel (`DOMAIN`); none without it (the tests, `ai-eval`). */
+export function privacyPageUrl(domain: string | undefined): string | null {
+  return domain === undefined ? null : `https://${domain}${PRIVACY_PATH}`;
+}
+
+/** What comes before the link, in the customer's language. */
+export const PRIVACY_LINK_LEADS = {
+  ru: 'Как мы храним и используем ваши данные:',
+  ky: 'Маалыматтарыңыз кантип сакталат жана колдонулат:',
+} as const;
+
+/**
+ * The reply with the link to the privacy policy at its end (the map of stage 6: the greeting of
+ * the AI links the policy; a rule of the code, not a text an administrator edits). Russian unless
+ * the customer writes Kyrgyz; a reply that has the link already is left as it is.
+ */
+export function withPrivacyLink(text: string, url: string, language: 'ru' | 'ky' | null): string {
+  if (text.includes(url)) return text;
+  return `${text}\n\n${PRIVACY_LINK_LEADS[language ?? 'ru']} ${url}`;
+}
+```
+
+Создайте `apps/api/src/privacy/privacy-page.ts`:
+
+```ts
+import type { PrivacyOperator } from '@amin/contracts';
+
+/**
+ * What the page may load: nothing but its own inline style — no script, no picture, no font, no
+ * frame, no form, nothing from another address.
+ */
+export const PRIVACY_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/** The edition of the text: changed with the text. */
+export const PRIVACY_EDITION = '2026-10-20';
+
+/** What the page says that is not fixed: the agency's details, the days files are kept. */
+export interface PrivacyFacts {
+  operator: PrivacyOperator;
+  /** `storage.attachmentDays`: 0 — the files are kept as the conversation is. */
+  attachmentDays: number;
+}
+
+const ESCAPED: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+/** A text an administrator typed, safe inside HTML. */
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (char) => ESCAPED[char] ?? char);
+}
+
+/** `1 день`, `3 дня`, `11 дней`, `365 дней`. */
+function russianDays(days: number): string {
+  const tens = days % 100;
+  const ones = days % 10;
+  if (ones === 1 && tens !== 11) return `${days} день`;
+  if (ones >= 2 && ones <= 4 && (tens < 12 || tens > 14)) return `${days} дня`;
+  return `${days} дней`;
+}
+
+const STYLE = `
+:root { color-scheme: light dark; }
+body { margin: 0; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+nav { font-size: 15px; }
+h1 { font-size: 26px; line-height: 1.25; margin: 32px 0 12px; }
+h2 { font-size: 19px; margin: 24px 0 8px; }
+ul { padding-left: 22px; }
+li { margin: 4px 0; }
+section + section { border-top: 1px solid #8884; margin-top: 40px; }
+.edition { color: #888; font-size: 14px; }
+`;
+
+function russian({ operator, attachmentDays }: PrivacyFacts): string {
+  const name = operator.name === '' ? 'Турфирма' : escapeHtml(operator.name);
+  const address = operator.address === '' ? '' : `, ${escapeHtml(operator.address)}`;
+  const contact =
+    operator.contact === '' ? 'напишите в этот чат WhatsApp' : escapeHtml(operator.contact);
+  const files =
+    attachmentDays > 0
+      ? `${russianDays(attachmentDays)} после получения, затем удаляются; сами сообщения остаются`
+      : 'так же, как переписка';
+  return `<section id="ru" lang="ru">
+<h1>Политика конфиденциальности</h1>
+<p>${name} отвечает клиентам в WhatsApp вместе с ассистентом на основе искусственного интеллекта (AI) — он подбирает туры и отвечает на вопросы, а менеджеры турфирмы ведут заявки. Здесь написано, какие ваши данные мы получаем, зачем, кому их передаём, сколько храним и как их удалить.</p>
+<h2>Кто обрабатывает данные</h2>
+<p><strong>${name}</strong>${address}. Вопросы о данных: ${contact}.</p>
+<h2>Какие данные</h2>
+<ul>
+<li>номер телефона WhatsApp, имя и фото профиля WhatsApp;</li>
+<li>имя, которое вы назвали, или имя, под которым вас записал менеджер;</li>
+<li>переписка: сообщения, голосовые, фото, документы и другие файлы, которые вы прислали, а также расшифровки голосовых и описания фото, которые делает система;</li>
+<li>условия подбора тура (направление, даты, число туристов) и данные заявки: имя, телефон, выбранный тур и его цена.</li>
+</ul>
+<h2>Зачем</h2>
+<p>Чтобы подобрать тур, ответить на ваши вопросы, оформить заявку и связаться с вами по ней. Данные не продаются и не используются для рекламы.</p>
+<h2>Кому передаются</h2>
+<ul>
+<li>OpenAI (США) — сервис AI, который пишет ответы, расшифровывает голосовые и описывает фото. Он получает текст переписки, голосовые и фото. По условиям OpenAI для API эти данные не используются для обучения моделей и хранятся у OpenAI до 30 дней для контроля злоупотреблений.</li>
+<li>Туроператоры — при поиске тура получают только условия подбора, без вашего имени и номера. При бронировании менеджер передаёт туроператору данные туристов, нужные для брони.</li>
+<li>WhatsApp доставляет сообщения по своим правилам.</li>
+</ul>
+<p>Сервер платформы находится в Германии.</p>
+<h2>Сколько хранятся</h2>
+<ul>
+<li>переписка и данные клиента — пока вы не попросите их удалить;</li>
+<li>файлы (голосовые, фото, документы) с расшифровками и описаниями — ${files};</li>
+<li>резервные копии зашифрованы и хранятся 14 дней: удалённые данные исчезают из копий не позже чем через 14 дней;</li>
+<li>учёт заявок (тур, цена, статус) остаётся и после удаления данных — без имени и телефона.</li>
+</ul>
+<h2>Как удалить данные</h2>
+<p>Напишите в этот чат «удалите мои данные»${operator.contact === '' ? '' : ' или обратитесь по контакту выше'}. Менеджер удалит переписку, файлы, расшифровки, описания, ваше имя и номер. Переписка остаётся в самом WhatsApp — у вас и на телефоне турфирмы, как в любом чате WhatsApp.</p>
+<h2>Согласие</h2>
+<p>В первом ответе ассистент сообщает, что данные используются для подбора тура, и даёт ссылку на эту страницу. Продолжая переписку, вы соглашаетесь на обработку данных по этой политике. Если вы не согласны, не продолжайте переписку и попросите удалить данные.</p>
+<p class="edition">Редакция от 20 октября 2026 года.</p>
+</section>`;
+}
+
+function kyrgyz({ operator, attachmentDays }: PrivacyFacts): string {
+  const name = operator.name === '' ? 'Турфирма' : escapeHtml(operator.name);
+  const address = operator.address === '' ? '' : `, ${escapeHtml(operator.address)}`;
+  const contact =
+    operator.contact === '' ? 'ушул WhatsApp чатына жазыңыз' : escapeHtml(operator.contact);
+  const files =
+    attachmentDays > 0
+      ? `алынгандан кийин ${attachmentDays} күн сакталат, андан соң өчүрүлөт; билдирүүлөрдүн өзү калат`
+      : 'кат алышуу сыяктуу эле';
+  return `<section id="ky" lang="ky">
+<h1>Купуялуулук саясаты</h1>
+<p>${name} WhatsApp'та кардарларга жасалма интеллектке (AI) негизделген жардамчы менен бирге жооп берет — ал тур тандап, суроолорго жооп берет, ал эми турфирманын менеджерлери өтүнмөлөрдү жүргүзөт. Бул жерде сиздин кандай маалыматтарыңызды алабыз, эмне үчүн, кимге беребиз, канча убакыт сактайбыз жана аларды кантип өчүрүүгө болору жазылган.</p>
+<h2>Маалыматтарды ким иштетет</h2>
+<p><strong>${name}</strong>${address}. Маалыматтар боюнча суроолор: ${contact}.</p>
+<h2>Кандай маалыматтар</h2>
+<ul>
+<li>WhatsApp телефон номери, WhatsApp профилиндеги аты жана сүрөтү;</li>
+<li>сиз айткан атыңыз же менеджер сизди жазып алган ат;</li>
+<li>кат алышуу: сиз жөнөткөн билдирүүлөр, үн билдирүүлөр, сүрөттөр, документтер жана башка файлдар, ошондой эле система жасаган үн билдирүүлөрдүн тексти жана сүрөттөрдүн сүрөттөмөсү;</li>
+<li>тур тандоонун шарттары (багыт, даталар, туристтердин саны) жана өтүнмөнүн маалыматтары: аты, телефону, тандалган тур жана анын баасы.</li>
+</ul>
+<h2>Эмне үчүн</h2>
+<p>Тур тандап берүү, суроолоруңузга жооп берүү, өтүнмө тариздөө жана ал боюнча сиз менен байланышуу үчүн. Маалыматтар сатылбайт жана жарнама үчүн колдонулбайт.</p>
+<h2>Кимге берилет</h2>
+<ul>
+<li>OpenAI (АКШ) — жоопторду жазган, үн билдирүүлөрдү текстке которгон жана сүрөттөрдү сүрөттөгөн AI кызматы. Ал кат алышуунун текстин, үн билдирүүлөрдү жана сүрөттөрдү алат. OpenAI'дын API шарттары боюнча бул маалыматтар моделдерди үйрөтүүгө колдонулбайт жана кыянаттыктарды көзөмөлдөө үчүн OpenAI'да 30 күнгө чейин сакталат.</li>
+<li>Туроператорлор — тур издөөдө тандоонун шарттарын гана алышат, атыңыз жана номериңиз берилбейт. Брондоодо менеджер туроператорго брондоо үчүн керектүү туристтердин маалыматтарын берет.</li>
+<li>WhatsApp билдирүүлөрдү өз эрежелери боюнча жеткирет.</li>
+</ul>
+<p>Платформанын сервери Германияда жайгашкан.</p>
+<h2>Канча убакыт сакталат</h2>
+<ul>
+<li>кат алышуу жана кардардын маалыматтары — сиз өчүрүүнү сурамайынча;</li>
+<li>файлдар (үн билдирүүлөр, сүрөттөр, документтер) тексти жана сүрөттөмөсү менен — ${files};</li>
+<li>камдык көчүрмөлөр шифрленген жана 14 күн сакталат: өчүрүлгөн маалыматтар көчүрмөлөрдөн 14 күндөн кечиктирилбей жоголот;</li>
+<li>өтүнмөлөрдүн эсеби (тур, баа, абалы) маалыматтар өчүрүлгөндөн кийин да калат — атыңыз жана телефонуңуз жок.</li>
+</ul>
+<h2>Маалыматтарды кантип өчүрүү керек</h2>
+<p>Ушул чатка «маалыматтарымды өчүрүңүз» деп жазыңыз${operator.contact === '' ? '' : ' же жогорудагы байланыш аркылуу кайрылыңыз'}. Менеджер кат алышууну, файлдарды, тексттерди, сүрөттөмөлөрдү, атыңызды жана номериңизди өчүрөт. Кат алышуу WhatsApp'тын өзүндө — сизде жана турфирманын телефонунда — каалаган WhatsApp чаты сыяктуу калат.</p>
+<h2>Макулдук</h2>
+<p>Биринчи жоопто жардамчы маалыматтар тур тандоо үчүн колдонуларын айтып, ушул баракчага шилтеме берет. Кат алышууну улантуу менен сиз маалыматтарыңыздын ушул саясат боюнча иштетилишине макулдук бересиз. Макул болбосоңуз, кат алышууну улантпаңыз жана маалыматтарыңызды өчүрүүнү сураныңыз.</p>
+<p class="edition">2026-жылдын 20-октябрындагы редакция.</p>
+</section>`;
+}
+
+/**
+ * The page of the privacy policy (spec, section 13; the map of stage 6, section 3), Russian then
+ * Kyrgyz: who processes the data, which, what for, who gets them (OpenAI, the tour operators,
+ * WhatsApp), where the server is, how long they are kept (the files by `storage.attachmentDays`,
+ * the backups 14 days), how to have them erased, the consent. Everything it says is a fact of the
+ * system; the agency's details come from the settings, escaped. A draft for the owner's lawyer (the
+ * map, question 7): no legal fact the system does not know is written here.
+ */
+export function renderPrivacyPage(facts: PrivacyFacts): string {
+  return `<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Политика конфиденциальности · Купуялуулук саясаты</title>
+<style>${STYLE}</style>
+</head>
+<body>
+<main>
+<nav><a href="#ru">Русский</a> · <a href="#ky">Кыргызча</a></nav>
+${russian(facts)}
+${kyrgyz(facts)}
+</main>
+</body>
+</html>
+`;
+}
+```
+
+Создайте `apps/api/src/privacy/privacy.controller.ts`:
+
+```ts
+import { Controller, Get, Inject, Res } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
+import { Public } from '../auth/auth.decorators.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { PRIVACY_CSP, renderPrivacyPage } from './privacy-page.js';
+
+/**
+ * `GET /privacy` (stage 6, part 4): the page of the privacy policy the first reply of the AI links.
+ * Public, outside the prefix `/api` (create-http-app.ts), before the pages of the admin panel. The
+ * settings are read through their cache (30 s): a change of the details shows within a minute.
+ */
+@Controller('privacy')
+@Public()
+export class PrivacyController {
+  constructor(@Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>) {}
+
+  @Get()
+  async page(@Res({ passthrough: true }) reply: FastifyReply): Promise<string> {
+    const [operator, attachmentDays] = await Promise.all([
+      this.settings.get('storage.privacyOperator'),
+      this.settings.get('storage.attachmentDays'),
+    ]);
+    reply
+      .header('content-type', 'text/html; charset=utf-8')
+      .header('content-security-policy', PRIVACY_CSP)
+      .header('cache-control', 'no-cache');
+    return renderPrivacyPage({ operator, attachmentDays });
+  }
+}
+```
+
+Создайте `apps/api/src/privacy/privacy.module.ts`:
+
+```ts
+import { Module } from '@nestjs/common';
+import { PrivacyController } from './privacy.controller.js';
+
+/** The page of the privacy policy, in the web role (stage 6, part 4); the settings are global. */
+@Module({ controllers: [PrivacyController] })
+export class PrivacyModule {}
+```
+
+Замените содержимое `apps/api/src/ai/ai-turn.module.ts` целиком на:
+
+```ts
+import { type DynamicModule, Module } from '@nestjs/common';
+import type { AppConfig } from '../config/config.js';
+import { APP_CONFIG } from '../config/config.module.js';
+import { KnowledgeSearch } from '../knowledge/knowledge-search.js';
+import { PRIVACY_PAGE_URL, privacyPageUrl } from '../privacy/privacy-link.js';
+import { SearchCoreModule } from '../search/search-core.module.js';
+import { AiContextBuilder } from './ai-context.js';
+import { AiLeads } from './ai-leads.js';
+import { AiRunLog } from './ai-run-log.js';
+import { AiTools } from './ai-tools.js';
+import { AiTurn } from './ai-turn.js';
+import { AiModule } from './ai.module.js';
+import { ConversationOffers } from './conversation-offers.js';
+import { MODEL_CLIENT, type ModelClient, NoKeyModelClient } from './model-client.js';
+import { OpenAiModelClient } from './openai-model-client.js';
+
+export interface AiTurnModuleOptions {
+  /** The model instead of OpenAI's: the tests' ScriptedModelClient. */
+  modelClient?: ModelClient;
+}
+
+/**
+ * The AI's turn, for the worker alone: only the worker asks the model, and only it gets the key
+ * (stage 4 plan, section 3). The client of the model is built from the configuration's key and
+ * nothing else; without a key every request fails with `no_key` (the worker still starts). The
+ * search is the worker's own (SearchCoreModule): the same services, cache and limits as the panel's;
+ * so is the recheck of a lead (AiLeads, part 3) and the search of the knowledge base (stage 5,
+ * part 2: KnowledgeSearch, one query to the database). The first reply of a conversation links the
+ * privacy policy at the domain of the panel (stage 6, part 4: PRIVACY_PAGE_URL; none without
+ * `DOMAIN`).
+ */
+@Module({})
+export class AiTurnModule {
+  static forRoot(options: AiTurnModuleOptions = {}): DynamicModule {
+    return {
+      module: AiTurnModule,
+      imports: [AiModule, SearchCoreModule],
+      providers: [
+        {
+          provide: MODEL_CLIENT,
+          inject: [APP_CONFIG],
+          useFactory: (config: AppConfig): ModelClient =>
+            options.modelClient ??
+            (config.OPENAI_API_KEY === undefined
+              ? new NoKeyModelClient()
+              : new OpenAiModelClient({ apiKey: config.OPENAI_API_KEY })),
+        },
+        {
+          provide: PRIVACY_PAGE_URL,
+          inject: [APP_CONFIG],
+          useFactory: (config: AppConfig): string | null => privacyPageUrl(config.DOMAIN),
+        },
+        ConversationOffers,
+        AiLeads,
+        AiContextBuilder,
+        KnowledgeSearch,
+        AiTools,
+        AiRunLog,
+        AiTurn,
+      ],
+      exports: [AiTurn, AiRunLog, MODEL_CLIENT],
+    };
+  }
+}
+```
+
+Затем маршрут вне `/api`, модуль в web и ссылка в `AiTurn` (скрипт):
+
+Run:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    p = Path(path)
+    text = p.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: {text.count(old)} places for {old[:60]!r}')
+        text = text.replace(old, new)
+    p.write_text(text)
+
+edit('apps/api/src/http/create-http-app.ts', [
+    (
+        "import { NestFactory } from '@nestjs/core';\n",
+        "import { RequestMethod } from '@nestjs/common';\nimport { NestFactory } from '@nestjs/core';\n",
+    ),
+    (
+        """  app.setGlobalPrefix(API_PREFIX);
+""",
+        """  // Every route is under `/api` but the page of the privacy policy (stage 6, part 4): its address
+  // is the one the AI gives the customers, `/privacy`.
+  app.setGlobalPrefix(API_PREFIX, {
+    exclude: [{ path: 'privacy', method: RequestMethod.GET }],
+  });
+""",
+    ),
+])
+edit('apps/api/src/web.module.ts', [
+    (
+        "import { ManagersModule } from './managers/managers.module.js';\n",
+        "import { ManagersModule } from './managers/managers.module.js';\nimport { PrivacyModule } from './privacy/privacy.module.js';\n",
+    ),
+    (
+        """        LeadsAdminModule,
+      ],
+""",
+        """        LeadsAdminModule,
+        // The page of the privacy policy (stage 6, part 4): public, outside `/api`.
+        PrivacyModule,
+      ],
+""",
+    ),
+])
+edit('apps/api/src/ai/ai-turn.ts', [
+    (
+        "import { Inject, Injectable } from '@nestjs/common';\n",
+        "import { Inject, Injectable, Optional } from '@nestjs/common';\n",
+    ),
+    (
+        "import { SettingsService } from '../settings/settings.service.js';\n",
+        "import { PRIVACY_PAGE_URL, withPrivacyLink } from '../privacy/privacy-link.js';\nimport { SettingsService } from '../settings/settings.service.js';\n",
+    ),
+    (
+        """    @InjectPinoLogger(AiTurn.name) private readonly logger: AiTurnLogger,
+  ) {}
+""",
+        """    @InjectPinoLogger(AiTurn.name) private readonly logger: AiTurnLogger,
+    /** The page of the privacy policy the first reply links (stage 6, part 4); none — no link. */
+    @Optional()
+    @Inject(PRIVACY_PAGE_URL)
+    private readonly privacyUrl: string | null = null,
+  ) {}
+""",
+    ),
+    (
+        """          return {
+            runId,
+            text,
+            triggerMessageId: context.triggerMessageId,
+""",
+        """          return {
+            runId,
+            // The first reply of the conversation links the privacy policy (stage 6, part 4): a
+            // rule of the code, once, in the customer's language; the instructions stay the same.
+            text:
+              context.firstReply && this.privacyUrl !== null
+                ? withPrivacyLink(text, this.privacyUrl, context.language)
+                : text,
+            triggerMessageId: context.triggerMessageId,
+""",
+    ),
+])
+print('route, module and link updated')
+PY
+```
+
+Expected: `route, module and link updated`.
+
+- [ ] **Step 4: Убедиться, что тесты проходят**
+
+Run: `pnpm vitest run apps/api/src/privacy/privacy-page.spec.ts apps/api/src/ai/ai-turn-privacy.spec.ts apps/api/test/privacy-page.int-spec.ts apps/api/test/admin-static.int-spec.ts apps/api/src/ai/ai-turn-stop.spec.ts`
+
+Expected: PASS — TASK5_PASS
+
+- [ ] **Step 5: Прогнать все проверки**
+
+Run: `pnpm check`
+
+Expected: код 0; TASK5_CHECK
+
+- [ ] **Step 6: Коммит**
+
+```bash
+git add apps/api/src/privacy/privacy-link.ts apps/api/src/privacy/privacy-page.ts apps/api/src/privacy/privacy.controller.ts apps/api/src/privacy/privacy.module.ts apps/api/src/ai/ai-turn.module.ts apps/api/src/web.module.ts apps/api/src/http/create-http-app.ts apps/api/src/ai/ai-turn.ts apps/api/src/privacy/privacy-page.spec.ts apps/api/src/ai/ai-turn-privacy.spec.ts apps/api/test/privacy-page.int-spec.ts
+git commit -m "feat(privacy): the public page of the privacy policy in Russian and Kyrgyz (/privacy, no outside resources) and its link at the end of the first reply of the AI
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+---
+### Task 6: Админка — «Удалить данные клиента», стёртый клиент, файл, удалённый по сроку
+
+В карточке диалога администратор видит «Удалить данные клиента» (менеджер — нет): окно объясняет, что уходит и что остаётся, кнопка удаления доступна только после ввода слова «удалить». После стирания диалог называет клиента «Удалённый клиент» (и в списках), вместо переписки и поля ответа — пояснение; «Изменить имя» и кнопка стирания не показываются. Вложение `expired` — «Файл удалён по сроку хранения».
+
+**Files:**
+- Create: `apps/admin/src/conversations/erase-customer.tsx`
+- Modify: `apps/admin/src/api/conversations.ts`, `apps/admin/src/conversations/use-conversations.ts`, `apps/admin/src/pages/conversation-page.tsx`, `apps/admin/src/conversations/message-item.tsx`, `apps/admin/src/conversations/conversation-text.ts`, `apps/admin/src/i18n/ru.ts` — правка скриптом
+- Test: `apps/admin/src/pages/conversation-erase.spec.tsx` (новый)
+
+**Interfaces:**
+- Consumes: `POST /api/customers/:id/erase`, `CUSTOMER_ERASE_WORD`, `CustomerEraseResponseSchema`, `ConversationSummary.customer.erasedAt` (задача 4); `ATTACHMENT_STATUSES` с `expired` (задача 1).
+- Produces: `eraseCustomer(customerId)`, `useEraseCustomer(conversationId)`, `EraseCustomerButton`; `customerTitle` — `erasedAt` даёт «Удалённый клиент».
+
+- [ ] **Step 1: Написать падающие тесты**
+
+Создайте `apps/admin/src/pages/conversation-erase.spec.tsx`:
+
+```tsx
+import { screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  AT,
+  calls,
+  conversation,
+  customer,
+  ID,
+  message,
+  signedIn,
+  STAFF,
+  withConversation,
+} from '../test/conversations.js';
+import { MANAGER, renderApp } from '../test/render-app.js';
+
+const CUSTOMER = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f11';
+const ERASE_ROUTE = `POST /api/customers/${CUSTOMER}/erase`;
+
+/** «Удалить данные клиента» and the files that went by the time they are kept (stage 6, part 4). */
+describe('the erasure of a customer in the panel', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('is offered to an administrator only', async () => {
+    const api = signedIn(STAFF);
+    withConversation(api, conversation(), [message()]);
+    renderApp(`/conversations/${ID}`);
+
+    expect(await screen.findByRole('heading', { name: 'Айгуль' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Удалить данные клиента' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('erases once the word is typed, then names the customer as erased and shows no messages', async () => {
+    const api = signedIn(MANAGER);
+    let current = conversation();
+    withConversation(api, current, [message({ text: 'Хочу в Турцию' })]);
+    api.on('GET', `/conversations/${ID}`, () => ({ status: 200, body: current }));
+    api.on('POST', `/customers/${CUSTOMER}/erase`, () => {
+      current = conversation({
+        status: 'closed',
+        mode: 'human',
+        customer: customer({ name: null, phone: null, erasedAt: AT }),
+        listed: false,
+      });
+      return { status: 200, body: { erasedAt: AT } };
+    });
+    const { user } = renderApp(`/conversations/${ID}`);
+    expect(await screen.findByText('Хочу в Турцию')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Удалить данные клиента' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Удалить данные клиента' });
+    const submit = within(dialog).getByRole('button', { name: 'Удалить данные' });
+    expect(submit).toBeDisabled();
+    await user.type(within(dialog).getByLabelText('Введите слово «удалить»'), ' Удалить ');
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+
+    expect(await screen.findByRole('heading', { name: 'Удалённый клиент' })).toBeInTheDocument();
+    expect(calls(api, ERASE_ROUTE).map((call) => call.body)).toEqual([{ confirm: 'удалить' }]);
+    expect(screen.getByText(/Данные клиента удалены по его просьбе/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText('Хочу в Турцию')).not.toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole('button', { name: 'Удалить данные клиента' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Изменить имя' })).not.toBeInTheDocument();
+  });
+
+  it('says why the erasure did not go, and keeps the dialog open', async () => {
+    const api = signedIn(MANAGER);
+    withConversation(api, conversation(), [message()]);
+    api.on('POST', `/customers/${CUSTOMER}/erase`, {
+      status: 403,
+      body: { statusCode: 403, code: 'FORBIDDEN', message: 'This action needs another role' },
+    });
+    const { user } = renderApp(`/conversations/${ID}`);
+
+    await user.click(await screen.findByRole('button', { name: 'Удалить данные клиента' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Удалить данные клиента' });
+    await user.type(within(dialog).getByLabelText('Введите слово «удалить»'), 'удалить');
+    await user.click(within(dialog).getByRole('button', { name: 'Удалить данные' }));
+
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Айгуль' })).toBeInTheDocument();
+  });
+
+  it('shows a file that went by the time files are kept', async () => {
+    const api = signedIn();
+    withConversation(api, conversation(), [
+      message({
+        type: 'audio',
+        text: null,
+        attachments: [
+          {
+            id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7a01',
+            mimeType: 'audio/ogg',
+            fileName: null,
+            size: null,
+            duration: 5,
+            status: 'expired',
+            extract: null,
+          },
+        ],
+      }),
+    ]);
+    renderApp(`/conversations/${ID}`);
+
+    expect(await screen.findByText('Файл удалён по сроку хранения')).toBeInTheDocument();
+  });
+});
+```
+
+- [ ] **Step 2: Убедиться, что тесты падают**
+
+Run: `pnpm vitest run apps/admin/src/pages/conversation-erase.spec.tsx`
+
+Expected: FAIL — TASK6_FAIL
+
+- [ ] **Step 3: Кнопка, окно, вид стёртого клиента и файла**
+
+Создайте `apps/admin/src/conversations/erase-customer.tsx`:
+
+```tsx
+import { CUSTOMER_ERASE_WORD } from '@amin/contracts';
+import { Alert, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { errorMessage } from '../api/error-message.js';
+import { useEraseCustomer } from './use-conversations.js';
+
+/**
+ * «Удалить данные клиента» (stage 6, part 4): an administrator's, at the customer's request. It
+ * cannot be undone, so the dialog says what goes and what stays, and the button erases only once
+ * the word CUSTOMER_ERASE_WORD is typed (the server asks for it too). Once erased, the conversation
+ * loads again and shows the customer as erased.
+ */
+export function EraseCustomerButton({
+  conversationId,
+  customerId,
+}: {
+  conversationId: string;
+  customerId: string;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState('');
+  const erase = useEraseCustomer(conversationId);
+  const confirmed = typed.trim().toLowerCase() === CUSTOMER_ERASE_WORD;
+  const close = () => {
+    setOpen(false);
+    setTyped('');
+    erase.reset();
+  };
+  return (
+    <>
+      <Group>
+        <Button variant="subtle" color="red" size="compact-sm" onClick={() => setOpen(true)}>
+          {t('conversations.customer.erase.open')}
+        </Button>
+      </Group>
+      {open && (
+        <Modal opened onClose={close} title={t('conversations.customer.erase.title')}>
+          <Stack
+            component="form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (confirmed) erase.mutate(customerId, { onSuccess: close });
+            }}
+          >
+            <Text>{t('conversations.customer.erase.message')}</Text>
+            <TextInput
+              label={t('conversations.customer.erase.label')}
+              value={typed}
+              onChange={(event) => setTyped(event.currentTarget.value)}
+              data-autofocus
+            />
+            {erase.error && (
+              <Alert color="red" role="alert">
+                {errorMessage(erase.error, t)}
+              </Alert>
+            )}
+            <Group justify="flex-end">
+              <Button variant="default" disabled={erase.isPending} onClick={close}>
+                {t('conversations.customer.erase.cancel')}
+              </Button>
+              <Button type="submit" color="red" disabled={!confirmed} loading={erase.isPending}>
+                {t('conversations.customer.erase.submit')}
+              </Button>
+            </Group>
+          </Stack>
+        </Modal>
+      )}
+    </>
+  );
+}
+```
+
+Затем запрос, хук, страница диалога, вложение, имя и тексты (скрипт):
+
+Run:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    p = Path(path)
+    text = p.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: {text.count(old)} places for {old[:60]!r}')
+        text = text.replace(old, new)
+    p.write_text(text)
+
+edit('apps/admin/src/api/conversations.ts', [
+    (
+        """  type CustomerNameResponse,
+  CustomerNameResponseSchema,
+""",
+        """  CUSTOMER_ERASE_WORD,
+  type CustomerEraseResponse,
+  CustomerEraseResponseSchema,
+  type CustomerNameResponse,
+  CustomerNameResponseSchema,
+""",
+    ),
+    (
+        """/** Where the file of an attachment is served (the session cookie goes with it). */
+""",
+        """/**
+ * «Удалить данные клиента» (stage 6, part 4): an administrator's, confirmed by the word the
+ * dialog asked to type; cannot be undone.
+ */
+export function eraseCustomer(customerId: string): Promise<CustomerEraseResponse> {
+  return apiRequest(`/customers/${encodeURIComponent(customerId)}/erase`, {
+    method: 'POST',
+    body: { confirm: CUSTOMER_ERASE_WORD },
+    schema: CustomerEraseResponseSchema,
+  });
+}
+
+/** Where the file of an attachment is served (the session cookie goes with it). */
+""",
+    ),
+])
+edit('apps/admin/src/conversations/use-conversations.ts', [
+    (
+        """  editMessage,
+  getConversation,
+""",
+        """  editMessage,
+  eraseCustomer,
+  getConversation,
+""",
+    ),
+    (
+        """/** After a reply or an action: the conversation, its messages and the lists load again. */
+""",
+        """/** «Удалить данные клиента» (stage 6, part 4): then the conversation shows the customer erased. */
+export function useEraseCustomer(conversationId: string) {
+  const refresh = useRefresh(conversationId);
+  return useMutation({
+    mutationFn: (customerId: string) => eraseCustomer(customerId),
+    onSuccess: refresh,
+  });
+}
+
+/** After a reply or an action: the conversation, its messages and the lists load again. */
+""",
+    ),
+])
+edit('apps/admin/src/pages/conversation-page.tsx', [
+    (
+        """import { CustomerNameEditor } from '../conversations/customer-name.js';
+""",
+        """import { CustomerNameEditor } from '../conversations/customer-name.js';
+import { EraseCustomerButton } from '../conversations/erase-customer.js';
+""",
+    ),
+    (
+        """    const actions = actionsOf(current, me.data?.id);
+""",
+        """    const actions = actionsOf(current, me.data?.id);
+    // The customer's data was erased (stage 6, part 4): nothing of them is left to show or edit.
+    const erased = current.customer.erasedAt !== null;
+""",
+    ),
+    (
+        """              <CustomerNameEditor conversationId={current.id} customer={current.customer} />
+""",
+        """              {!erased && (
+                <CustomerNameEditor conversationId={current.id} customer={current.customer} />
+              )}
+              {!erased && me.data?.role === 'admin' && (
+                <EraseCustomerButton conversationId={current.id} customerId={current.customer.id} />
+              )}
+""",
+    ),
+    (
+        """        <Messages conversationId={current.id} onReply={current.listed ? setReplyTo : undefined} />
+        <ReplyForm
+          conversationId={current.id}
+          blocked={current.listed ? undefined : t('conversations.reply.notListed')}
+          replyTo={current.listed ? replyTo : undefined}
+          onCancelReply={() => setReplyTo(undefined)}
+        />
+""",
+        """        {erased ? (
+          <Alert color="gray">{t('conversations.customer.erase.done')}</Alert>
+        ) : (
+          <>
+            <Messages
+              conversationId={current.id}
+              onReply={current.listed ? setReplyTo : undefined}
+            />
+            <ReplyForm
+              conversationId={current.id}
+              blocked={current.listed ? undefined : t('conversations.reply.notListed')}
+              replyTo={current.listed ? replyTo : undefined}
+              onCancelReply={() => setReplyTo(undefined)}
+            />
+          </>
+        )}
+""",
+    ),
+])
+edit('apps/admin/src/conversations/message-item.tsx', [
+    (
+        """  if (file.status === 'failed') {
+    return (
+      <Text size="sm" c="red">
+        {t('conversations.files.failed')}
+      </Text>
+    );
+  }
+""",
+        """  if (file.status === 'failed') {
+    return (
+      <Text size="sm" c="red">
+        {t('conversations.files.failed')}
+      </Text>
+    );
+  }
+  if (file.status === 'expired') {
+    return (
+      <Text size="sm" c="dimmed">
+        {t('conversations.files.expired')}
+      </Text>
+    );
+  }
+""",
+    ),
+])
+edit('apps/admin/src/conversations/conversation-text.ts', [
+    (
+        """    whatsappName?: string | null;
+  },
+  t: TFunction,
+): string {
+""",
+        """    whatsappName?: string | null;
+    /** When the customer's data was erased (stage 6, part 4): named as erased, nothing else. */
+    erasedAt?: string | null;
+  },
+  t: TFunction,
+): string {
+  if (customer.erasedAt !== undefined && customer.erasedAt !== null) {
+    return t('conversations.erasedName');
+  }
+""",
+    ),
+])
+edit('apps/admin/src/i18n/ru.ts', [
+    (
+        """    noName: 'Без имени',
+""",
+        """    noName: 'Без имени',
+    erasedName: 'Удалённый клиент',
+""",
+    ),
+    (
+        """        cancel: 'Отмена',
+      },
+    },
+    preview: {
+""",
+        """        cancel: 'Отмена',
+      },
+      // «Удалить данные клиента» (stage 6, part 4): an administrator's, cannot be undone.
+      erase: {
+        open: 'Удалить данные клиента',
+        title: 'Удалить данные клиента',
+        message:
+          'Удаляются тексты сообщений, файлы, расшифровки и описания, имя и номер клиента. Заявки остаются без имени и телефона, расход AI — как был. Отменить нельзя; из резервных копий данные уйдут в течение 14 дней.',
+        label: 'Введите слово «удалить»',
+        submit: 'Удалить данные',
+        cancel: 'Отмена',
+        done: 'Данные клиента удалены по его просьбе: тексты, файлы, имя и номер стёрты, заявки сохранены без имени и телефона.',
+      },
+    },
+    preview: {
+""",
+    ),
+    (
+        """      failed: 'Файл не получен',
+""",
+        """      failed: 'Файл не получен',
+      expired: 'Файл удалён по сроку хранения',
+""",
+    ),
+])
+print('admin updated')
+PY
+```
+
+Expected: `admin updated`.
+
+- [ ] **Step 4: Убедиться, что тесты проходят**
+
+Run: `pnpm vitest run apps/admin/src/pages/conversation-erase.spec.tsx apps/admin/src/pages/conversation-name.spec.tsx apps/admin/src/pages/conversation-profile.spec.tsx apps/admin/src/pages/conversations-page.spec.tsx`
+
+Expected: PASS — TASK6_PASS
+
+- [ ] **Step 5: Прогнать все проверки, сборку и проверку в браузере**
+
+Run: `pnpm check && bash scripts/e2e-smoke.sh`
+
+Expected: код 0; TASK6_CHECK
+
+- [ ] **Step 6: Коммит**
+
+```bash
+git add apps/admin/src/conversations/erase-customer.tsx apps/admin/src/api/conversations.ts apps/admin/src/conversations/use-conversations.ts apps/admin/src/pages/conversation-page.tsx apps/admin/src/conversations/message-item.tsx apps/admin/src/conversations/conversation-text.ts apps/admin/src/i18n/ru.ts apps/admin/src/pages/conversation-erase.spec.tsx
+git commit -m "feat(admin): «Удалить данные клиента» for an administrator, confirmed by the word; the erased customer and the file gone by the time files are kept
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+---
+### Task 7: Документы — README («Хранение и приватность», очистка, копии), спецификация (§2, §4, §7, §9, §12, §17), карта этапа (строка 4, «Переносы из части 4», «Итоги»), план
+
+**Files:**
+- Modify: `README.md`, `docs/superpowers/specs/2026-10-05-travel-platform-design.md`, `docs/superpowers/plans/2026-10-16-stage-6/README.md` — правка скриптом; `docs/superpowers/plans/2026-10-16-stage-6/04-storage-privacy.md` (этот план, с числами прогона)
+
+- [ ] **Step 1: Обновить документы**
+
+Run:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    p = Path(path)
+    text = p.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: {text.count(old)} places for {old[:60]!r}')
+        text = text.replace(old, new)
+    p.write_text(text)
+
+edit('README.md', [
+    (
+        "ходы AI старше 180 дней (их проходы остаются, раздел «AI»), и недописанные файлы сообщений",
+        "ходы AI старше 180 дней (их проходы остаются, раздел «AI»), файлы сообщений старше `storage.attachmentDays` и файлы очереди удаления (раздел «Хранение и приватность»; не с 20:55 до 21:30 UTC), и недописанные файлы сообщений",
+    ),
+    (
+        "\n- В базе — только изменённые значения",
+        "\n- Группа «Хранение и приватность» (этап 6, часть 4): срок хранения файлов (`storage.attachmentDays`, 0–3650 дней, по умолчанию 0 — не удалять; удаление необратимо — включается по слову владельца, рекомендовано 365) и реквизиты турфирмы для страницы `/privacy` (`storage.privacyOperator`: название, адрес, контакт; пустое поле — «турфирма», адрес не пишется, контакт — этот номер WhatsApp).\n- В базе — только изменённые значения",
+    ),
+    (
+        "\n## Админка\n",
+        """
+## Хранение и приватность
+
+Этап 6, часть 4 (план `docs/superpowers/plans/2026-10-16-stage-6/04-storage-privacy.md`; миграция `0038_storage_privacy`).
+
+- **Файлы после строк.** Путь, который отпускает файл тома (срок хранения, стирание клиента), в той же команде или транзакции пишет его ключ в `file_removals`; файл удаляется после фиксации (`removeQueuedFiles`), строка очереди — после файла. Сбой между ними оставляет строку: следующий `cleanup.run` доделывает (удаление отсутствующего файла — не ошибка). Ключ, на который снова ссылается клиент (`customers.avatar_key` — профиль записал фото заново), уходит из очереди без файла.
+- **Срок хранения** (`storage.attachmentDays` > 0): `cleanup.run` переводит вложения `stored` старше срока (по `attachments.created_at`, индекс `attachments_stored_created_at_idx`) в `expired` — пачками по 200, не больше 10 пачек за запуск; уходят файл, имя файла, расшифровка или описание; сообщение и его текст остаются; в истории хода AI — «[голосовое сообщение, файл удалён по сроку хранения]» / «[фото, файл удалён по сроку хранения]», в админке — «Файл удалён по сроку хранения». Фото профиля — у клиентов без сообщений за срок (на личном номере сторож профилей вернёт фото номера из списка разрешённых через сутки). При 0 ничего не меняется. С 20:55 до 21:30 UTC (ночная копия считает и копирует файлы) — ни срока, ни удаления файлов из очереди.
+- **«Удалить данные клиента»** — `POST /api/customers/:id/erase`, только `admin`, тело `{"confirm":"удалить"}` (кнопка в карточке диалога, ввод слова). Одна транзакция под блокировкой доступа администраторов, затем блокировки идентификаторов клиента (`lockIdentities`, те же, что у приёма сообщения), затем строки клиента и диалогов: тексты, правки, расшифровки, реакции и ошибки сообщений — пусто (строки остаются с идентификатором WhatsApp — по нему сверка и приём не создают сообщение снова), вложения — `expired`, удаляются вызовы инструментов AI его диалогов, события канала с его номером или LID (`<цифры>@`), его строки `whatsapp_contacts` и идентификаторы; заявки — имя `—`, без телефона, заметки и комментариев; клиент — «Удалённый клиент» (`customers.erased_at`), без имён, номера и языка; диалоги — `human`, закрыты. Остаются: проходы AI и расшифровок (расход по дням), учёт заявок, ходы. Файлы — после фиксации. Повтор — без изменений, `erased_at` первого раза. Новое сообщение этого человека создаёт нового клиента. В журнале — `customer erased` с `actorId`, `customerId` и числами. Хранилище WAHA (связанное устройство) не трогается — копия переписки остаётся в WhatsApp на телефоне турфирмы и в сессии WAHA; копии — до 14 дней.
+- **`/privacy`** — публичная страница (web, вне `/api`, без входа, CSP `default-src 'none'`), русский и кыргызский разделы; текст — из фактов системы (`apps/api/src/privacy/privacy-page.ts`, редакция `PRIVACY_EDITION`) и `storage.privacyOperator`. Черновик для юриста владельца. Первый ответ AI в диалоге заканчивается строкой со ссылкой `https://<DOMAIN>/privacy` на языке клиента (`AiTurn`, правило кода; без `DOMAIN` — без ссылки).
+- **Откат** на релиз до части 4: прежний контракт не знает вложения `expired` — список сообщений с таким вложением админка прежнего релиза не покажет. Перед откатом — `storage.attachmentDays` в 0; вложения, которые уже стали `expired`, остаются.
+
+## Админка
+""",
+    ),
+    (
+        "\n## Тревоги\n",
+        "\n- Срок хранения файлов (`storage.attachmentDays`, раздел «Хранение и приватность») не удаляет строк — счёт `messages` и `attachments` копии не меняется; файлов он не трогает с 20:55 до 21:30 UTC. «Удалить данные клиента» в эти минуты может дать ложный `media_count` недельной проверки (файлов в снимке меньше, чем насчитала копия) — следующая копия и проверка проходят.\n\n## Тревоги\n",
+    ),
+])
+
+edit('docs/superpowers/specs/2026-10-05-travel-platform-design.md', [
+    (
+        "| Файлы | S3-совместимое хранилище у другого провайдера |",
+        "| Файлы | Том на сервере; ежедневная зашифрованная копия во внешнее S3-хранилище у другого провайдера (этап 6) |",
+    ),
+    (
+        "| `customers` | `name`, `phone`, `language` (`ru`, `ky`), `consent_at`, `manual_name` (имя, которое дал менеджер в админке; показывается первым — этап 5, часть 6c) |",
+        "| `customers` | `name`, `phone`, `language` (`ru`, `ky`), `consent_at`, `manual_name` (имя, которое дал менеджер в админке; показывается первым — этап 5, часть 6c), `erased_at` (администратор удалил данные клиента — этап 6, часть 4) |",
+    ),
+    (
+        "| `attachments` | `message_id`, `storage_key`, `mime_type`, `size`, `duration`, `status`; расшифровка",
+        "| `attachments` | `message_id`, `storage_key`, `mime_type`, `size`, `duration`, `status` (`pending`, `stored`, `failed`, `expired` — файл удалён по сроку хранения или при удалении данных клиента, этап 6); расшифровка",
+    ),
+    (
+        "| Хранение | срок хранения вложений |",
+        "| Хранение и приватность | срок хранения вложений (`storage.attachmentDays`, 0 — не удалять; файлы удаляются после строк через очередь `file_removals`), реквизиты турфирмы для страницы политики конфиденциальности |",
+    ),
+    (
+        "- При первом контакте AI сообщает, что он ассистент, и что данные используются для подбора тура; `consent_at` фиксируется по продолжению диалога.",
+        "- При первом контакте AI сообщает, что он ассистент, и что данные используются для подбора тура; `consent_at` фиксируется по продолжению диалога. Первый ответ AI в диалоге заканчивается ссылкой на страницу политики `https://<домен>/privacy` на языке клиента — правило кода (этап 6, часть 4).",
+    ),
+    (
+        "| `GET /customers`, `GET /customers/:id`, `POST /customers/:id/merge` | Клиенты, объединение дублей |",
+        "| `GET /customers`, `GET /customers/:id`, `POST /customers/:id/merge` | Клиенты, объединение дублей |\n| `POST /customers/:id/erase` | «Удалить данные клиента» по его просьбе: только `admin`, подтверждение словом «удалить», необратимо (этап 6, часть 4) |\n| `GET /privacy` (вне префикса `/api`) | Страница политики конфиденциальности на русском и кыргызском, без входа (этап 6, часть 4) |",
+    ),
+    (
+        "- Персональные данные: имя, телефон, переписка, вложения. Паспортов нет.",
+        "- Персональные данные: имя, телефон, переписка, вложения. Паспортов нет. Страница политики конфиденциальности `/privacy` (ru, ky) называет данные, цели, получателей (OpenAI, туроператоры, WhatsApp), сроки и порядок удаления; «Удалить данные клиента» — действие администратора по просьбе клиента; срок хранения вложений — настройка, по умолчанию без удаления. OpenAI ZDR не запрашивается: данные API не используются для обучения и хранятся у OpenAI до 30 дней для контроля злоупотреблений (этап 6, часть 4).",
+    ),
+    (
+        "4. Закон КР о персональных данных: согласие, место хранения, срок хранения переписки и вложений.",
+        "4. Закон КР о персональных данных: согласие, место хранения, срок хранения переписки и вложений. Принято по умолчанию этапа 6: согласие — приветствие AI со ссылкой на `/privacy` и продолжение диалога; сервер в Германии; переписка — без срока до просьбы клиента; вложения — по настройке (рекомендовано 365 дней). Проверяет юрист владельца.",
+    ),
+])
+
+MAP = 'docs/superpowers/plans/2026-10-16-stage-6/README.md'
+edit(MAP, [
+    (
+        "| 4 | Хранение и приватность | Группа «Хранение» (`storage.attachmentDays`, по умолчанию 0);",
+        "| 4 | Хранение и приватность (план `04-storage-privacy.md`) | Группа «Хранение и приватность» (`storage.attachmentDays`, по умолчанию 0; реквизиты для `/privacy` — `storage.privacyOperator`);",
+    ),
+    (
+        "\n## 6. Учесть из этапов 1–5\n",
+        """
+#### Из части 4 (план `04-storage-privacy.md`)
+
+- **Часть 5 («Отвечать всем»):** стёртый клиент обезврежен тем, что у него нет идентификаторов: правило списка не допускает контакт без идентификаторов ни к ответу (`OutgoingMessages`), ни к правке и реакции (`MessageChanges`), ни к загрузке файла (`MediaFetcher`). `ContactPolicy` в режиме «Отвечать всем» должна сохранить это: `admits(channel, [])` — `false`. Приём сообщения стёртого клиента создаёт нового клиента (идентификаторов нет) — так и задумано. Сверка по диалогам за сутки: диалоги стёртого клиента закрыты, `human`, без идентификаторов — сверке их чатов не найти. Блокировки идентификаторов — `lockIdentities` (`conversations/identity-locks.ts`), общий для приёма и стирания: новый путь приёма (LID без номера) — через него же.
+- **Часть 5 (хранилище WAHA, решение I-1):** «Удалить данные клиента» не трогает хранилище WAHA — WAHA связанное устройство телефона турфирмы, удалить чат там (`DELETE /chats`) значит удалить его на телефоне. Копия переписки стёртого клиента остаётся в сессии WAHA на сервере (и в её ночной копии 14 дней); страница `/privacy` пишет, что переписка остаётся в WhatsApp. Если юрист владельца потребует — отдельное решение владельца.
+- **Часть 6 (владелец, раздел 7):** реквизиты для `/privacy` — `storage.privacyOperator` (вписывает администратор в «Настройки» → «Хранение и приватность»; до того страница пишет «Турфирма» и «напишите в этот чат WhatsApp»); проверка текста юристом, особенно кыргызского раздела (черновик автора плана); срок хранения файлов — `storage.attachmentDays` 0 до слова владельца (рекомендовано 365).
+- **Копии (перенос части 1):** часть 4 не удаляет ни одной строки `messages` и `attachments` (срок и стирание только очищают их), поэтому счёт строк копии не меняется; файлы срок и очередь удаления не трогают с 20:55 до 21:30 UTC; стирание администратором в эти минуты может дать ложный `media_count` недельной проверки (README).
+- **Профили на личном номере:** срок хранения убирает фото профиля клиента без сообщений за срок, а сторож профилей обновляет номера списка разрешённых раз в сутки — фото номера из списка вернётся. На рабочем номере (часть 5: профили только недавних клиентов) — не вернётся.
+- **Стирание и события канала:** события ищутся по `payload::text ~ '(^|[^0-9])(<цифры>)@'` по всей `channel_events` (30 дней) — на рабочем объёме это сотни тысяч строк, одно действие администратора; если стирание станет дольше `statement_timeout` (15 с) — индекс или пачки.
+- **Восстановление (перенос части 3):** `backup.sh` часть 4 не меняла — `REVOKE CONNECT` после восстановления остаётся ручным шагом README.
+
+## 6. Учесть из этапов 1–5
+""",
+    ),
+    (
+        "Через сутки — шаг 5 (перезапуски, OOM, журнал WAHA, `media.fetch`).",
+        "Через сутки — шаг 5 (перезапуски, OOM, журнал WAHA, `media.fetch`).\n- **Часть 4** — план `04-storage-privacy.md` (6 задач кода, задача документов и шаги координатора после выкладки): миграция `0038_storage_privacy` (`attachments.status` — `expired`, `customers.erased_at`, очередь `file_removals`, индекс `attachments_stored_created_at_idx`); группа настроек «Хранение и приватность» (`storage.attachmentDays` — 0, `storage.privacyOperator`); срок хранения файлов в `cleanup.run` (`expireOldFiles`, `removeQueuedFiles`, окно копии 20:55–21:30 UTC); «Удалить данные клиента» (`POST /api/customers/:id/erase`, `CustomerErasure`, `lockIdentities`); страница `/privacy` (ru, ky) и ссылка в первом ответе AI; админка — кнопка стирания, стёртый клиент, файл по сроку. Основа — `main` fe87d2c. ITOGI_NUMBERS",
+    ),
+])
+print('documents updated')
+PY
+```
+
+Expected: `documents updated`.
+
+- [ ] **Step 2: Прогнать все проверки**
+
+Run: `pnpm check`
+
+Expected: код 0; TASK7_CHECK
+
+- [ ] **Step 3: Коммит**
+
+```bash
+git add README.md docs/superpowers/specs/2026-10-05-travel-platform-design.md docs/superpowers/plans/2026-10-16-stage-6/README.md docs/superpowers/plans/2026-10-16-stage-6/04-storage-privacy.md
+git commit -m "docs(stage-6): storage and privacy — README, spec (sections 2, 4, 7, 9, 12, 17), the map of stage 6 (row 4, carry-overs of part 4, outcomes), the plan of part 4
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+---
+### Task 8: После выкладки — координатор (на сервере, только числа и коды)
+
+Ничего не включается и ничего не стирается: срок хранения остаётся 0, кнопку стирания координатор не нажимает (необратимо — только по слову владельца). Только счётные запросы, коды HTTP и строки журнала без данных.
+
+- [ ] **Step 1: Выкладка и миграция**
+
+Run (на сервере, `cd /opt/amin`):
+
+```bash
+docker compose exec -T db psql -U amin -d amin -Atc "select count(*) from drizzle.__drizzle_migrations"
+docker compose exec -T db psql -U amin -d amin -Atc "select (select count(*) from file_removals), (select count(*) from attachments where status = 'expired'), (select count(*) from customers where erased_at is not null), (select count(*) from settings where key like 'storage.%')"
+```
+
+Expected: `39`; `0|0|0|0` (очередь пуста, ничего не удалено, настройки — по умолчанию).
+
+- [ ] **Step 2: Страница политики**
+
+Run (на сервере, `cd /opt/amin`; адрес — переменная `DOMAIN` контейнера worker, `.env` не читается):
+
+```bash
+docker compose exec -T worker node -e "fetch('https://' + process.env.DOMAIN + '/privacy').then(async (r) => console.log(r.status, r.headers.get('content-type'), String(r.headers.get('content-security-policy')).startsWith(\"default-src 'none'\"), (await r.text()).includes('id=\"ky\" lang=\"ky\"')))"
+```
+
+Expected: `200 text/html; charset=utf-8 true true`.
+
+- [ ] **Step 3: Очистка и ссылка**
+
+Run (через 20 минут после выкладки):
+
+```bash
+docker compose logs worker --since 20m 2>&1 | grep '"msg":"cleanup done"' | grep -c '"expiredAttachments":0,"expiredAvatars":0,"removedFiles":0,"failedFiles":0'
+docker compose exec -T db psql -U amin -d amin -Atc "select count(*) from messages m where m.author = 'ai' and m.created_at > now() - interval '1 day' and m.text like '%/privacy' and not exists (select 1 from messages p where p.conversation_id = m.conversation_id and p.author = 'ai' and p.created_at < m.created_at)"
+```
+
+Expected: первая команда — не меньше `1`; вторая — число первых ответов AI за сутки со ссылкой (на личном номере обычно `0`: новых диалогов нет; записать число в «Итоги»).
