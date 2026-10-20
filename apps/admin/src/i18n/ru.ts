@@ -287,6 +287,7 @@ export const ru = {
       business: 'Бизнес',
       whatsapp: 'WhatsApp',
       watchdog: 'Сторож и сверка',
+      storage: 'Хранение и приватность',
     },
     // One entry per setting of SETTINGS (@amin/contracts), by its key: `search.cacheMinutes` is
     // `items.search.cacheMinutes`. A test checks that every setting has its label and hint.
@@ -441,6 +442,16 @@ export const ru = {
           hint: 'Сколько отправок подряд должны не пройти, чтобы сторож перезапустил сессию. При ограничениях WhatsApp (463, 475) сессия не перезапускается.',
         },
       },
+      storage: {
+        attachmentDays: {
+          label: 'Срок хранения файлов',
+          hint: 'Через сколько дней после получения удаляются файлы сообщений — голосовые, фото, документы — с их расшифровками и описаниями, а также фото профиля клиентов без сообщений за этот срок. Сами сообщения остаются. Удаление необратимо. 0 — не удалять.',
+        },
+        privacyOperator: {
+          label: 'Реквизиты для страницы политики',
+          hint: 'Что страница /privacy пишет о турфирме. Пустое название — «турфирма», пустой адрес не пишется, пустой контакт — этот номер WhatsApp.',
+        },
+      },
     },
     units: {
       seconds: '{{value}} с',
@@ -448,6 +459,7 @@ export const ru = {
       mebibytes: '{{value}} МиБ',
       count: '{{value}}',
       dollars: '{{value}} $',
+      days: '{{value}} дн.',
     },
     setting: 'Настройка',
     value: 'Значение',
@@ -498,6 +510,11 @@ export const ru = {
       replyPromise: {
         workHours: 'В рабочее время',
         offHours: 'В нерабочее время',
+      },
+      privacyOperator: {
+        name: 'Название турфирмы',
+        address: 'Адрес',
+        contact: 'Контакт по вопросам данных',
       },
     },
     history: {

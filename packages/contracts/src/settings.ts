@@ -25,11 +25,19 @@ export const SETTING_GROUPS = [
   'business',
   'whatsapp',
   'watchdog',
+  'storage',
 ] as const;
 export type SettingGroup = (typeof SETTING_GROUPS)[number];
 
 /** What the number of an integer setting counts; the panel names the unit. */
-export const SETTING_UNITS = ['seconds', 'minutes', 'mebibytes', 'count', 'dollars'] as const;
+export const SETTING_UNITS = [
+  'seconds',
+  'minutes',
+  'mebibytes',
+  'count',
+  'dollars',
+  'days',
+] as const;
 export type SettingUnit = (typeof SETTING_UNITS)[number];
 
 /**
@@ -251,6 +259,37 @@ function replyPromiseSetting(group: SettingGroup): SettingDefinition<ReplyPromis
 }
 
 /**
+ * The fields of what the page of the privacy policy (`/privacy`, stage 6, part 4) says of the
+ * agency: its name, its address, a contact for questions about the data.
+ */
+export const PRIVACY_OPERATOR_FIELDS = ['name', 'address', 'contact'] as const;
+export type PrivacyOperatorField = (typeof PRIVACY_OPERATOR_FIELDS)[number];
+export type PrivacyOperator = Readonly<Record<PrivacyOperatorField, string>>;
+/** The longest text of one field of the agency's details. */
+export const PRIVACY_OPERATOR_MAX = 300;
+
+/** A field of the agency's details: trimmed, at most PRIVACY_OPERATOR_MAX characters, empty allowed. */
+const PrivacyOperatorTextSchema = z.string().trim().max(PRIVACY_OPERATOR_MAX);
+
+/**
+ * The agency's details on the page of the privacy policy, as the owner gives them (the map of
+ * stage 6, section 7). Empty fields until then: the page names «турфирма», gives no address, and
+ * names this WhatsApp number as the contact — no legal fact is made up.
+ */
+function privacyOperatorSetting(group: SettingGroup): SettingDefinition<PrivacyOperator> {
+  return {
+    group,
+    schema: z.object({
+      name: PrivacyOperatorTextSchema,
+      address: PrivacyOperatorTextSchema,
+      contact: PrivacyOperatorTextSchema,
+    }),
+    default: Object.freeze({ name: '', address: '', contact: '' }),
+    input: { kind: 'texts', fields: [...PRIVACY_OPERATOR_FIELDS], maxLength: PRIVACY_OPERATOR_MAX },
+  };
+}
+
+/**
  * Every setting, by key: `<group>.<name>`; the section shows the groups in the order of
  * SETTING_GROUPS and the settings of a group in this order (the API lists them in this one, the
  * settings of stage 4 last). The defaults of
@@ -402,6 +441,19 @@ export const SETTINGS = {
    * the rest are marked, not sent: an album of twenty costs and waits as this many.
    */
   'media.photosPerSeries': integerSetting('media', { min: 1, max: 20, unit: 'count' }, 5),
+  /*
+   * The storage and the privacy of the customers' data (stage 6, part 4; spec, section 4
+   * «Хранение»).
+   */
+  /**
+   * Days a file of a message (a voice message, a photo, a document) is kept after it came, with its
+   * transcript or description; then the file goes and the message stays. The profile pictures of
+   * the customers without a message in that time go too. 0 — kept for good: the default until the
+   * owner's word (the removal cannot be undone; the map of stage 6, question 5).
+   */
+  'storage.attachmentDays': integerSetting('storage', { min: 0, max: 3650, unit: 'days' }, 0),
+  /** What the page of the privacy policy says of the agency; an empty field — the page's default. */
+  'storage.privacyOperator': privacyOperatorSetting('storage'),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS;

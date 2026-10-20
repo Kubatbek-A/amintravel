@@ -127,7 +127,10 @@ export function formatSettingValue(input: SettingInput, value: unknown, t: TFunc
   }
   if (input.kind === 'texts' && isRecord(value)) {
     const texts = input.fields.map((field) => value[field]);
-    if (texts.every((text): text is string => typeof text === 'string')) return texts.join(' · ');
+    // An empty field (the agency's details not given yet) shows as a dash.
+    if (texts.every((text): text is string => typeof text === 'string')) {
+      return texts.map((text) => (text.trim() === '' ? '—' : text)).join(' · ');
+    }
   }
   return JSON.stringify(value);
 }

@@ -497,7 +497,10 @@ function TextsField({
       label={
         settingKey === 'business.replyPromise' && (field === 'workHours' || field === 'offHours')
           ? t(`settings.edit.replyPromise.${field}`)
-          : field
+          : settingKey === 'storage.privacyOperator' &&
+              (field === 'name' || field === 'address' || field === 'contact')
+            ? t(`settings.edit.privacyOperator.${field}`)
+            : field
       }
       description={t('settings.edit.textHint', { max: input.maxLength })}
       rows={3}
