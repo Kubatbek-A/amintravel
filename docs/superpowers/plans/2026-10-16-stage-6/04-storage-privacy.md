@@ -56,13 +56,13 @@
 
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
-| 1 | TASK1_COUNTS |
-| 2 | TASK2_COUNTS |
-| 3 | TASK3_COUNTS |
-| 4 | TASK4_COUNTS |
-| 5 | TASK5_COUNTS |
-| 6 | TASK6_COUNTS |
-| 7 | TASK7_COUNTS |
+| 1 | `Tests  3293` (`3292 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  337` |
+| 2 | `Tests  3300 passed (3300)`, `Test Files  338 passed (338)` |
+| 3 | `Tests  3307` (`3306 passed`, `1 failed` — то же ложное, отдельно `59 passed`), `Test Files  340` |
+| 4 | `Tests  3313 passed (3313)`, `Test Files  342 passed (342)` |
+| 5 | `Tests  3323 passed (3323)`, `Test Files  345 passed (345)` |
+| 6 | `Tests  3327 passed (3327)`, `Test Files  346 passed (346)`; `e2e-smoke.sh` — `4 passed`; основной файл админки 131 488 → 132 118 байт gzip (+630 Б) |
+| 7 | `Tests  3327` (`3326 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  346`; документы; `pnpm build` отдельно — код 0; `check-files.mjs` — `26 files, 0 problem(s)` |
 
 ---
 ### Task 1: Миграция 0038 — вложение «удалено по сроку», отметка стирания клиента, очередь файлов к удалению
@@ -318,7 +318,7 @@ Expected: `tests updated`.
 
 Run: `pnpm vitest run apps/api/test/storage-privacy-tables.int-spec.ts apps/api/test/migrate.int-spec.ts apps/api/test/schema.int-spec.ts apps/api/test/database.int-spec.ts apps/api/test/customer-name-tables.int-spec.ts apps/api/test/ops-tables.int-spec.ts`
 
-Expected: FAIL — TASK1_FAIL
+Expected: FAIL — `Test Files  6 failed (6)`, `Tests  11 failed | 26 passed (37)`: `migrate.int-spec.ts` — `expected { applied: 38 } to deeply equal { applied: 39 }` (и `count: '38'`, два раннера); `database.int-spec.ts` — `expected [ 'ai_runs', 'ai_turns', …(34) ] to deeply equal [ … …(35) ]`; `schema.int-spec.ts` — `expected [ …(113) ] to deeply equal [ …(115) ]`; `customer-name-tables.int-spec.ts` — `expected 3 to be 4`; `ops-tables.int-spec.ts` — `expected 1 to be 2`; `storage-privacy-tables.int-spec.ts` — `expected [ 'pending', 'stored', 'failed' ] to deeply equal [ …, 'expired' ]`, индекса нет (`expected [] to have a length of 1 but got +0`), `column "erased_at" of relation "customers" does not exist`, `violates check constraint "attachments_status_check"`.
 
 - [ ] **Step 4: Схема и контракты**
 
@@ -457,13 +457,13 @@ ALTER TABLE "attachments" ADD CONSTRAINT "attachments_status_check" CHECK ("atta
 
 Run: `pnpm vitest run apps/api/test/storage-privacy-tables.int-spec.ts apps/api/test/migrate.int-spec.ts apps/api/test/schema.int-spec.ts apps/api/test/database.int-spec.ts apps/api/test/customer-name-tables.int-spec.ts apps/api/test/ops-tables.int-spec.ts && pnpm --filter @amin/api db:check`
 
-Expected: PASS — TASK1_PASS; `db:check` — `Everything's fine 🐶🔥`.
+Expected: PASS — `Test Files  6 passed (6)`, `Tests  37 passed (37)`; `db:check` — `Everything's fine 🐶🔥`.
 
 - [ ] **Step 8: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; TASK1_CHECK
+Expected: код 0; `Tests  3293` (`3292 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  337`; `typecheck`, `eslint`, `prettier` — код 0, `pnpm build` (отдельно, после ложного падения) — код 0.
 
 - [ ] **Step 9: Коммит**
 
@@ -677,7 +677,7 @@ Expected: `settings.spec.ts updated`.
 
 Run: `pnpm vitest run packages/contracts/src/settings.spec.ts apps/admin/src/settings/setting-storage.spec.tsx apps/admin/src/settings/setting-text.spec.ts`
 
-Expected: FAIL — TASK2_FAIL
+Expected: FAIL — `Test Files  2 failed | 1 passed (3)`, `Tests  6 failed | 130 passed (136)`: `settings.spec.ts` — `expected { …(34) } to deeply equal { 'ai.enabled': false, …(35) }`, `expected [ 'ai', 'media', 'pace', …(4) ] to deeply equal [ …(5) ]`, `expected { …(34) } to deeply equal { …(36) }`, `TypeError: Cannot read properties of undefined (reading 'default')`; `setting-storage.spec.tsx` — `Cannot read properties of undefined (reading 'input')`, `Unable to find role="table" and name "Хранение и приватность"`.
 
 - [ ] **Step 3: Настройки в контрактах и в админке**
 
@@ -850,7 +850,8 @@ edit('apps/admin/src/settings/edit-setting-dialog.tsx', [
 """,
         """        settingKey === 'business.replyPromise' && (field === 'workHours' || field === 'offHours')
           ? t(`settings.edit.replyPromise.${field}`)
-          : settingKey === 'storage.privacyOperator'
+          : settingKey === 'storage.privacyOperator' &&
+              (field === 'name' || field === 'address' || field === 'contact')
             ? t(`settings.edit.privacyOperator.${field}`)
             : field
 """,
@@ -878,13 +879,13 @@ Expected: `settings updated`.
 
 Run: `pnpm vitest run packages/contracts/src/settings.spec.ts apps/admin/src/settings/setting-storage.spec.tsx apps/admin/src/settings/setting-text.spec.ts`
 
-Expected: PASS — TASK2_PASS
+Expected: PASS — `Test Files  3 passed (3)`, `Tests  140 passed (140)`
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; TASK2_CHECK
+Expected: код 0; `Tests  3300 passed (3300)`, `Test Files  338 passed (338)`. Отступление прогона (план исправлен, правка внесена тем же текстом, шаг повторён): первый полный прогон упал на `typecheck` админки — `edit-setting-dialog.tsx(501,17): error TS2345` (ключ ``settings.edit.privacyOperator.${string}`` не из словаря): подпись поля реквизитов — только для `name`, `address`, `contact` (условие в правке шага 3).
 
 - [ ] **Step 6: Коммит**
 
@@ -1214,7 +1215,7 @@ describe('a file of the customer that went in the history of a turn', () => {
 
 Run: `pnpm vitest run apps/api/test/attachment-retention.int-spec.ts apps/api/src/ai/ai-context-expired.spec.ts`
 
-Expected: FAIL — TASK3_FAIL
+Expected: FAIL — `Test Files  2 failed (2)`, `Tests  1 failed (1)`: `attachment-retention.int-spec.ts` — `Cannot find module '../src/conversations/attachment-retention.js'`; `ai-context-expired.spec.ts` — `expected undefined to be '[голосовое сообщение, файл удалён по …'`.
 
 - [ ] **Step 3: Очередь удаления, срок хранения, очистка, пометка для AI**
 
@@ -1604,13 +1605,13 @@ Expected: `ai-context.ts updated`.
 
 Run: `pnpm vitest run apps/api/test/attachment-retention.int-spec.ts apps/api/src/ai/ai-context-expired.spec.ts apps/api/test/cleanup.int-spec.ts apps/api/test/media-cleanup.int-spec.ts`
 
-Expected: PASS — TASK3_PASS
+Expected: PASS — `Test Files  4 passed (4)`, `Tests  11 passed (11)`
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; TASK3_CHECK
+Expected: код 0; `Tests  3307` (`3306 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  340`; `pnpm build` отдельно — код 0.
 
 - [ ] **Step 6: Коммит**
 
@@ -2231,7 +2232,7 @@ Expected: `conversations-api.int-spec.ts updated`.
 
 Run: `pnpm vitest run packages/contracts/src/customer-erase.spec.ts apps/api/test/customer-erase-api.int-spec.ts apps/api/test/conversations-api.int-spec.ts`
 
-Expected: FAIL — TASK4_FAIL
+Expected: FAIL — `Test Files  3 failed (3)`, `Tests  1 failed | 13 passed (14)`: `customer-erase.spec.ts` — `Cannot find module './customer-erase.js'`; `customer-erase-api.int-spec.ts` — `Cannot find module '../src/conversations/customer-erasure.js'`; `conversations-api.int-spec.ts` — `expected { …(13) } to deeply equal { …(13) }` (нет `erasedAt`).
 
 - [ ] **Step 3: Контракт, блокировки идентификаторов, стирание, маршрут**
 
@@ -2910,13 +2911,13 @@ Expected: `store, reader, contracts, profiles and the admin sample updated`.
 
 Run: `pnpm vitest run packages/contracts/src/customer-erase.spec.ts apps/api/test/customer-erase-api.int-spec.ts apps/api/test/conversations-api.int-spec.ts apps/api/test/whatsapp-profiles.int-spec.ts apps/api/test/conversations-store.int-spec.ts`
 
-Expected: PASS — TASK4_PASS
+Expected: PASS — `Test Files  5 passed (5)`, `Tests  42 passed (42)`
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; TASK4_CHECK
+Expected: код 0; `Tests  3313 passed (3313)`, `Test Files  342 passed (342)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -3035,9 +3036,8 @@ describe('the page of the privacy policy', () => {
 ```ts
 import { describe, expect, it } from 'vitest';
 import { PRIVACY_LINK_LEADS, privacyPageUrl, withPrivacyLink } from '../privacy/privacy-link.js';
-import type { AiContext, AiContextBuilder } from './ai-context.js';
+import type { AiContext } from './ai-context.js';
 import type { AiRunLog } from './ai-run-log.js';
-import type { AiTools } from './ai-tools.js';
 import { AiTurn, type AiTurnLogger } from './ai-turn.js';
 import { modelText, ScriptedModelClient } from './scripted-model-client.js';
 
@@ -3081,8 +3081,8 @@ async function replyOf(context: AiContext, privacyUrl: string | null, said = 'С
   const logger: AiTurnLogger = { info: () => undefined, warn: () => undefined };
   const turn = new AiTurn(
     model,
-    { build: () => Promise.resolve(context) } as unknown as AiContextBuilder,
-    { definitions: [], call: () => Promise.reject(new Error('no tool')) } as unknown as AiTools,
+    { build: () => Promise.resolve(context) },
+    { definitions: [], call: () => Promise.reject(new Error('no tool')) },
     runs,
     settings as never,
     logger,
@@ -3201,7 +3201,7 @@ describe('the page of the privacy policy over HTTP', () => {
 
 Run: `pnpm vitest run apps/api/src/privacy/privacy-page.spec.ts apps/api/src/ai/ai-turn-privacy.spec.ts apps/api/test/privacy-page.int-spec.ts`
 
-Expected: FAIL — TASK5_FAIL
+Expected: FAIL — `Test Files  3 failed (3)`, `Tests  no tests`: `Cannot find module '../privacy/privacy-link.js'`, `Cannot find module './privacy-page.js'`, `Cannot find module '../src/privacy/privacy-page.js'`.
 
 - [ ] **Step 3: Страница, маршрут и ссылка**
 
@@ -3624,13 +3624,13 @@ Expected: `route, module and link updated`.
 
 Run: `pnpm vitest run apps/api/src/privacy/privacy-page.spec.ts apps/api/src/ai/ai-turn-privacy.spec.ts apps/api/test/privacy-page.int-spec.ts apps/api/test/admin-static.int-spec.ts apps/api/src/ai/ai-turn-stop.spec.ts`
 
-Expected: PASS — TASK5_PASS
+Expected: PASS — `Test Files  5 passed (5)`, `Tests  35 passed (35)`
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; TASK5_CHECK
+Expected: код 0; `Tests  3323 passed (3323)`, `Test Files  345 passed (345)`. Отступление прогона (план исправлен, файл записан из плана заново, шаг повторён): первый полный прогон упал на `eslint` — `ai-turn-privacy.spec.ts` 49:5 и 50:5 `@typescript-eslint/no-unnecessary-type-assertion` (`as unknown as AiContextBuilder`/`AiTools`: конструктор `AiTurn` принимает `Pick`) — приведения и их импорты убраны.
 
 - [ ] **Step 6: Коммит**
 
@@ -3780,7 +3780,7 @@ describe('the erasure of a customer in the panel', () => {
 
 Run: `pnpm vitest run apps/admin/src/pages/conversation-erase.spec.tsx`
 
-Expected: FAIL — TASK6_FAIL
+Expected: FAIL — `Test Files  1 failed (1)`, `Tests  3 failed | 1 passed (4)`: `Unable to find … role "button" and name "Удалить данные клиента"` (дважды), `Unable to find an element with the text: Файл удалён по сроку хранения`.
 
 - [ ] **Step 3: Кнопка, окно, вид стёртого клиента и файла**
 
@@ -4085,13 +4085,13 @@ Expected: `admin updated`.
 
 Run: `pnpm vitest run apps/admin/src/pages/conversation-erase.spec.tsx apps/admin/src/pages/conversation-name.spec.tsx apps/admin/src/pages/conversation-profile.spec.tsx apps/admin/src/pages/conversations-page.spec.tsx`
 
-Expected: PASS — TASK6_PASS
+Expected: PASS — `Test Files  4 passed (4)`, `Tests  20 passed (20)`
 
 - [ ] **Step 5: Прогнать все проверки, сборку и проверку в браузере**
 
 Run: `pnpm check && bash scripts/e2e-smoke.sh`
 
-Expected: код 0; TASK6_CHECK
+Expected: код 0; `Tests  3327 passed (3327)`, `Test Files  346 passed (346)`; сборка админки — основной файл `index-*.js` 133,70 kB gzip (до части — 133,07 kB; `gzip -9` — 131 488 → 132 118 байт, +630 Б); `e2e-smoke.sh` — `page: 200`, `api 404: 404`, `e2e exit: 0 4 passed`, `error lines: 0`.
 
 - [ ] **Step 6: Коммит**
 
@@ -4215,7 +4215,7 @@ edit(MAP, [
     ),
     (
         "Через сутки — шаг 5 (перезапуски, OOM, журнал WAHA, `media.fetch`).",
-        "Через сутки — шаг 5 (перезапуски, OOM, журнал WAHA, `media.fetch`).\n- **Часть 4** — план `04-storage-privacy.md` (6 задач кода, задача документов и шаги координатора после выкладки): миграция `0038_storage_privacy` (`attachments.status` — `expired`, `customers.erased_at`, очередь `file_removals`, индекс `attachments_stored_created_at_idx`); группа настроек «Хранение и приватность» (`storage.attachmentDays` — 0, `storage.privacyOperator`); срок хранения файлов в `cleanup.run` (`expireOldFiles`, `removeQueuedFiles`, окно копии 20:55–21:30 UTC); «Удалить данные клиента» (`POST /api/customers/:id/erase`, `CustomerErasure`, `lockIdentities`); страница `/privacy` (ru, ky) и ссылка в первом ответе AI; админка — кнопка стирания, стёртый клиент, файл по сроку. Основа — `main` fe87d2c. ITOGI_NUMBERS",
+        "Через сутки — шаг 5 (перезапуски, OOM, журнал WAHA, `media.fetch`).\n- **Часть 4** — план `04-storage-privacy.md` (6 задач кода, задача документов и шаги координатора после выкладки): миграция `0038_storage_privacy` (`attachments.status` — `expired`, `customers.erased_at`, очередь `file_removals`, индекс `attachments_stored_created_at_idx`); группа настроек «Хранение и приватность» (`storage.attachmentDays` — 0, `storage.privacyOperator`); срок хранения файлов в `cleanup.run` (`expireOldFiles`, `removeQueuedFiles`, окно копии 20:55–21:30 UTC); «Удалить данные клиента» (`POST /api/customers/:id/erase`, `CustomerErasure`, `lockIdentities`); страница `/privacy` (ru, ky) и ссылка в первом ответе AI; админка — кнопка стирания, стёртый клиент, файл по сроку. Основа — `main` fe87d2c. Тесты: 3289 → 3327 (файлов 336 → 346). Основной файл админки: 131 488 → 132 118 байт gzip (+630 Б), окно стирания — в отдельном файле страницы диалога. `e2e-smoke.sh` — `4 passed`. Отступления прогона (каждое — в плане у своего шага): подпись поля реквизитов в окне настройки — только для `name`, `address`, `contact` (`typecheck`); лишние приведения типов в тесте ссылки (`eslint`); ложное падение `samo-prices.spec.ts › a large answer` — в задачах 1 и 3, отдельно проходит. Ничего не включено и ничего не стёрто: `storage.attachmentDays` — 0, стирание — только кнопкой администратора по слову владельца.",
     ),
 ])
 print('documents updated')
@@ -4228,7 +4228,7 @@ Expected: `documents updated`.
 
 Run: `pnpm check`
 
-Expected: код 0; TASK7_CHECK
+Expected: код 0; `Tests  3327` (`3326 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  346`; документы; `pnpm build` отдельно — код 0; `check-files.mjs` — `26 files, 0 problem(s)`.
 
 - [ ] **Step 3: Коммит**
 
