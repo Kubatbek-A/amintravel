@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
+import { ContactPolicy } from '../../conversations/contact-policy.js';
 import { withoutCustomerData } from '../../conversations/data-error.js';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
@@ -58,11 +59,15 @@ const noMessage = sql`${messageIdOfEvent} is not null and not ${albumHead} and n
  */
 @Injectable()
 export class LostMessages {
+  readonly #policy: ContactPolicy;
+
   constructor(
     @InjectDb() private readonly db: Db,
-    private readonly settings: SettingsService,
+    settings: SettingsService,
     private readonly contacts: WhatsAppContacts,
-  ) {}
+  ) {
+    this.#policy = new ContactPolicy(settings);
+  }
 
   /**
    * Our ids of the events of `chats` whose message is not stored, one per message (the webhook's
@@ -109,19 +114,27 @@ export class LostMessages {
   }
 
   /**
-   * How many messages of `chats` written since `connectedAt` were lost within the last
-   * LOST_COUNT_WINDOW_MS: their event was processed and the message is not stored. Only `message.any`
-   * counts — receipts, edits, deletions and reactions never bring a message — and only a message
-   * written after the connection (history is never added, by design).
+   * How many messages of `chats` (null: of every chat) written since `connectedAt` were lost within
+   * the last LOST_COUNT_WINDOW_MS: their event was processed and the message is not stored. Only
+   * `message.any` counts — receipts, edits, deletions and reactions never bring a message — and only
+   * a message written after the connection (history is never added, by design).
    */
-  async count(chats: readonly string[], connectedAt: Date, now = new Date()): Promise<number> {
-    if (chats.length === 0) return 0;
+  async count(
+    chats: readonly string[] | null,
+    connectedAt: Date,
+    now = new Date(),
+  ): Promise<number> {
+    if (chats !== null && chats.length === 0) return 0;
     const since = new Date(now.getTime() - LOST_COUNT_WINDOW_MS);
     const seconds = Math.floor(connectedAt.getTime() / 1000);
     const { rows } = await withoutCustomerData('count the lost messages', () =>
       this.db.execute<{ count: number }>(sql`
         select count(distinct ${messageIdOfEvent})::int as count from ${channelEvents}
-        where ${ofChats(chats)}
+        where ${
+          chats === null
+            ? sql`${channelEvents.channel} = 'whatsapp' and ${channelEvents.event} = 'message.any'`
+            : ofChats(chats)
+        }
           and ${channelEvents.receivedAt} > ${since}
           and ${channelEvents.processedAt} is not null
           and ${channelEvents.payload} -> 'payload' -> 'timestamp' >= to_jsonb(${seconds}::bigint)
@@ -132,12 +145,17 @@ export class LostMessages {
 
   /**
    * The count of lost messages of every number on the allow-list as stored now (by the number and
-   * by the LID WAHA gave it); 0 before the first connection or for an empty list.
+   * by the LID WAHA gave it); 0 before the first connection or for an empty list. While «Отвечать
+   * всем» is on (stage 6, part 5), of every chat: the stored events of messages are those of the
+   * chats the platform admits (an exception's are never kept).
    */
   async countListed(now = new Date()): Promise<number> {
-    const numbers = await this.settings.current('whatsapp.allowedNumbers');
+    const rule = await this.#policy.rule('whatsapp');
     const connectedAt = await this.contacts.connectedAt();
-    if (numbers.length === 0 || connectedAt === undefined) return 0;
+    if (connectedAt === undefined) return 0;
+    if (rule.kind === 'all') return this.count(null, connectedAt, now);
+    const numbers = rule.numbers;
+    if (numbers.length === 0) return 0;
     const lids = (await this.contacts.all())
       .filter((row) => numbers.includes(row.number) && row.lid !== null)
       .map((row) => row.lid!);

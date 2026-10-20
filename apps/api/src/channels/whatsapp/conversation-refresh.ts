@@ -1,12 +1,13 @@
-import { Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';
+import { Injectable, Optional } from '@nestjs/common';
+import { and, desc, eq, gte, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import { ContactPolicy } from '../../conversations/contact-policy.js';
+import { ContactPolicy, ruleAddresses } from '../../conversations/contact-policy.js';
 import { describeError, withoutCustomerData } from '../../conversations/data-error.js';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
 import { attachments, conversations, customerIdentities, messages } from '../../db/schema.js';
-import type { ConversationRefreshJob } from '../../queue/queues.js';
+import { QueueService } from '../../queue/queue.module.js';
+import { type ConversationRefreshJob, conversationRefreshQueue } from '../../queue/queues.js';
 import { TerminalJobError } from '../../queue/terminal-job-error.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import { ChannelEventProcessor } from '../channel-event-processor.js';
@@ -21,6 +22,8 @@ import { WhatsAppReconciler } from './whatsapp-reconcile.js';
 export const REFRESH_FILES_MAX = 5;
 /** The most conversations a refresh of all goes through (the latest first). */
 export const REFRESH_ALL_MAX = 50;
+/** «Отвечать всем»: «Обновить все» refreshes the conversations with a message within this. */
+export const REFRESH_RECENT_MS = 24 * 60 * 60_000;
 /** A file waiting longer than this has lost its job (a worker fell meanwhile): fetched again. */
 export const REFRESH_PENDING_STALE_MS = 5 * 60_000;
 
@@ -63,6 +66,12 @@ export interface RefreshCounts {
  * the channel's HTTP status (stage 5, part 6c) — and the next goes on: the job fails only when the
  * database does. A refresh of all stops between conversations when its job is aborted (`signal`). The
  * result and the log are counts only — never a number, a LID, a text or anything of WAHA.
+ *
+ * While «Отвечать всем» is on (stage 6, part 5) a conversation is refreshed when the rule of the
+ * contacts admits its customer — one known by its LID alone too (its chat is its LID's) — and a
+ * refresh of all is a job of its own for each conversation with a message within REFRESH_RECENT_MS
+ * (REFRESH_ALL_MAX, the latest first; keyed by the conversation, as «Обновить» of one): its result
+ * counts the jobs queued. Without the queue (the tests of stage 3) they are refreshed in turn.
  */
 /** The steps of a refresh that may fail on their own (RefreshCounts.failed). */
 type RefreshStep = 'reconcile' | 'event' | 'file';
@@ -93,6 +102,7 @@ export class ConversationRefresher {
     private readonly reconciler: WhatsAppReconciler,
     private readonly profiles: WhatsAppProfiles,
     @InjectPinoLogger(ConversationRefresher.name) private readonly logger: PinoLogger,
+    @Optional() private readonly queue?: QueueService,
   ) {}
 
   async refresh(
@@ -101,7 +111,12 @@ export class ConversationRefresher {
     signal?: AbortSignal,
   ): Promise<RefreshCounts> {
     const counts: RefreshCounts = { conversations: 0, events: 0, messages: 0, files: 0, failed: 0 };
-    const ids = job.conversationId === undefined ? await this.#listed() : [job.conversationId];
+    if (job.conversationId === undefined && this.queue !== undefined) {
+      if ((await this.policy.rule('whatsapp')).kind === 'all') {
+        return this.#queueEach(this.queue, now, counts);
+      }
+    }
+    const ids = job.conversationId === undefined ? await this.#listed(now) : [job.conversationId];
     for (const id of ids) {
       if (signal?.aborted === true) break;
       await this.#refreshOne(id, now, counts, job.conversationId !== undefined);
@@ -113,9 +128,49 @@ export class ConversationRefresher {
     return counts;
   }
 
-  /** The WhatsApp conversations of the customers with a number on the list, the latest first. */
-  async #listed(): Promise<string[]> {
-    const numbers = await this.settings.current('whatsapp.allowedNumbers');
+  /**
+   * «Обновить все» while «Отвечать всем» is on: a job for each conversation of the last day, keyed
+   * by it — a conversation whose refresh waits already gets no second one and is not counted.
+   */
+  async #queueEach(queue: QueueService, now: Date, counts: RefreshCounts): Promise<RefreshCounts> {
+    for (const id of await this.#recent(now)) {
+      const queued = await queue.enqueue(
+        conversationRefreshQueue,
+        { conversationId: id },
+        { singletonKey: id },
+      );
+      if (queued !== null) counts.conversations += 1;
+    }
+    this.logger.info({ queued: counts.conversations, all: true }, 'conversation refreshes queued');
+    return counts;
+  }
+
+  /** The WhatsApp conversations with a message within REFRESH_RECENT_MS, the latest first. */
+  async #recent(now: Date): Promise<string[]> {
+    const rows = await withoutCustomerData('read the recent conversations', () =>
+      this.db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(
+          and(
+            eq(conversations.channel, 'whatsapp'),
+            gte(conversations.lastMessageAt, new Date(now.getTime() - REFRESH_RECENT_MS)),
+          ),
+        )
+        .orderBy(desc(conversations.lastMessageAt), conversations.id)
+        .limit(REFRESH_ALL_MAX),
+    );
+    return rows.map((row) => row.id);
+  }
+
+  /**
+   * The WhatsApp conversations of the customers with a number on the list, the latest first; while
+   * «Отвечать всем» is on, those of the last day (#recent).
+   */
+  async #listed(now: Date): Promise<string[]> {
+    const rule = await this.policy.rule('whatsapp');
+    if (rule.kind === 'all') return this.#recent(now);
+    const numbers = rule.numbers;
     if (numbers.length === 0) return [];
     const rows = await withoutCustomerData('read the listed conversations', () =>
       this.db
@@ -161,9 +216,12 @@ export class ConversationRefresher {
           ),
         ),
     );
-    const numbers = await this.policy.listedNumbers('whatsapp', identities);
-    if (numbers.length === 0) return;
+    const rule = await this.policy.rule('whatsapp');
+    const addresses = ruleAddresses(rule, identities);
+    if (addresses.length === 0) return;
     counts.conversations += 1;
+    // A customer known by its LID alone («Отвечать всем») has no number: its chat is its LID's.
+    const numbers = addresses.filter((address) => !address.endsWith('@lid'));
     const lids = new Set(
       identities
         .filter((identity) => identity.kind === 'lid')
@@ -177,9 +235,17 @@ export class ConversationRefresher {
 
     // 1. What WhatsApp has of the last day that is not stored becomes events (read just below).
     const added: string[] = [];
-    for (const number of numbers) {
+    const [firstLid] = [...lids];
+    const targets =
+      numbers.length > 0
+        ? numbers.map((number) => ({
+            number,
+            lid: rule.kind === 'all' ? (firstLid ?? null) : null,
+          }))
+        : [...lids].map((lid) => ({ number: null, lid }));
+    for (const target of targets) {
       try {
-        added.push(...(await this.reconciler.reconcileNumber(number, now)));
+        added.push(...(await this.reconciler.reconcileContact(target, now)));
       } catch (error) {
         counts.failed += 1;
         this.#stepFailed(conversationId, 'reconcile', error);

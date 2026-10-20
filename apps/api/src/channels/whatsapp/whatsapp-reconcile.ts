@@ -1,10 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gte } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import {
+  type ContactIdentity,
+  ContactPolicy,
+  type ContactRule,
+  ruleAdmits,
+} from '../../conversations/contact-policy.js';
 import { withoutCustomerData } from '../../conversations/data-error.js';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
-import { channelEvents, messages } from '../../db/schema.js';
+import { channelEvents, conversations, customerIdentities, messages } from '../../db/schema.js';
 import { QueueService } from '../../queue/queue.module.js';
 import { webhookProcessQueue } from '../../queue/queues.js';
 import { SettingsService } from '../../settings/settings.service.js';
@@ -34,6 +40,15 @@ export const RECONCILE_NUMBER_WINDOW_MS = 24 * 60 * 60_000;
  * reads the event itself at once; the job is there in case it could not.
  */
 export const RECONCILE_NUMBER_JOB_DELAY_SECONDS = 60;
+
+/** «Отвечать всем»: the most customers one run reads the chats of (the latest first). */
+export const RECONCILE_CONTACTS_MAX = 100;
+
+/** The chats of one contact: its number and its LID, either of them none. */
+interface ReconcileTarget {
+  number: string | null;
+  lid: string | null;
+}
 
 /** What one run found: chats asked, messages found, events added. */
 interface Counts {
@@ -66,18 +81,28 @@ interface Counts {
  * comparison and the same events, but the window of the reconcile and its mark (`channel_watch`)
  * stay as they are, and the job of an added event waits (RECONCILE_NUMBER_JOB_DELAY_SECONDS) — the
  * caller reads the event itself.
+ *
+ * While «Отвечать всем» is on (stage 6, part 5) the chats read are those of the conversations with
+ * a message within the last day (RECONCILE_MAX_WINDOW_MS; RECONCILE_CONTACTS_MAX customers, the
+ * latest first): a customer's first number and LID — a LID alone for a customer known by it — but
+ * an exception's; never the list of the account's chats (a message lost of a contact with no
+ * conversation yet is not found). `reconcileContact` reads one contact so (a LID alone too).
  */
 @Injectable()
 export class WhatsAppReconciler {
+  readonly #policy: ContactPolicy;
+
   constructor(
     @Inject(WAHA_CLIENT) private readonly client: WahaClient | null,
     @InjectDb() private readonly db: Db,
     private readonly watch: ChannelWatch,
     private readonly contacts: WhatsAppContacts,
-    private readonly settings: SettingsService,
+    settings: SettingsService,
     private readonly queue: QueueService,
     @InjectPinoLogger(WhatsAppReconciler.name) private readonly logger: PinoLogger,
-  ) {}
+  ) {
+    this.#policy = new ContactPolicy(settings);
+  }
 
   async run(now = new Date()): Promise<void> {
     if (this.client === null) return;
@@ -107,18 +132,19 @@ export class WhatsAppReconciler {
         now.getTime() - RECONCILE_MAX_WINDOW_MS,
       ),
     );
-    const numbers = await this.settings.current('whatsapp.allowedNumbers');
-    const known = new Map((await this.contacts.all()).map((row) => [row.number, row.lid]));
+    const rule = await this.#policy.rule('whatsapp');
+    const numbers =
+      rule.kind === 'list' ? await this.#listed(rule.numbers) : await this.#recent(rule, now);
     const seen = new Set<string>();
     const counts: Counts = { chats: 0, found: 0, added: 0 };
     let failed = 0;
     let full = false;
-    for (const number of numbers) {
+    for (const { number, lid } of numbers) {
       try {
         const own = AbortSignal.any([signal, AbortSignal.timeout(RECONCILE_NUMBER_TIMEOUT_MS)]);
         const read = await this.#readChats(client, {
           number,
-          lid: known.get(number) ?? null,
+          lid,
           from,
           connectedAt,
           signal: own,
@@ -146,14 +172,74 @@ export class WhatsAppReconciler {
     this.logger.info({ numbers: numbers.length, ...counts }, 'whatsapp reconciled');
   }
 
+  /** The listed numbers, each with the LID WAHA gave it. */
+  async #listed(numbers: readonly string[]): Promise<ReconcileTarget[]> {
+    const known = new Map((await this.contacts.all()).map((row) => [row.number, row.lid]));
+    return numbers.map((number) => ({ number, lid: known.get(number) ?? null }));
+  }
+
   /**
-   * Reads the chats of one listed number over the last day and adds what is not stored, as `run`
-   * does, without moving the window of the reconcile (stage 3, part 4c). Our ids of the events it
-   * added; none while WAHA is not configured, the session does not work, the moment of the
-   * connection is not known or the number is not on the list. A failure of WAHA is thrown (without
-   * the number).
+   * «Отвечать всем»: the customers of the conversations with a message within the last day, the
+   * latest first — each by its first number and its first LID — but those the rule refuses.
    */
-  async reconcileNumber(number: string, now = new Date()): Promise<string[]> {
+  async #recent(rule: ContactRule, now: Date): Promise<ReconcileTarget[]> {
+    const rows = await withoutCustomerData('read the recent conversations', () =>
+      this.db
+        .select({
+          customerId: conversations.customerId,
+          kind: customerIdentities.kind,
+          externalId: customerIdentities.externalId,
+        })
+        .from(conversations)
+        .innerJoin(
+          customerIdentities,
+          and(
+            eq(customerIdentities.customerId, conversations.customerId),
+            eq(customerIdentities.channel, 'whatsapp'),
+          ),
+        )
+        .where(
+          and(
+            eq(conversations.channel, 'whatsapp'),
+            gte(conversations.lastMessageAt, new Date(now.getTime() - RECONCILE_MAX_WINDOW_MS)),
+          ),
+        )
+        .orderBy(
+          desc(conversations.lastMessageAt),
+          conversations.id,
+          asc(customerIdentities.createdAt),
+        )
+        .limit(RECONCILE_CONTACTS_MAX * 4),
+    );
+    const byCustomer = new Map<string, ContactIdentity[]>();
+    for (const row of rows) {
+      const identities = byCustomer.get(row.customerId) ?? [];
+      identities.push({ kind: row.kind, externalId: row.externalId });
+      byCustomer.set(row.customerId, identities);
+    }
+    return [...byCustomer.values()]
+      .filter((identities) => ruleAdmits(rule, identities))
+      .map((identities) => ({
+        number: identities.find((identity) => identity.kind === 'phone')?.externalId ?? null,
+        lid: identities.find((identity) => identity.kind === 'lid')?.externalId ?? null,
+      }))
+      .slice(0, RECONCILE_CONTACTS_MAX);
+  }
+
+  /** reconcileContact of a number, with the LID WAHA gave it (stage 3, part 4c). */
+  reconcileNumber(number: string, now = new Date()): Promise<string[]> {
+    return this.reconcileContact({ number, lid: null }, now);
+  }
+
+  /**
+   * Reads the chats of one contact over the last day — its number, and its LID (given, or the one
+   * WAHA gave the number) — and adds what is not stored, as `run` does, without moving the window
+   * of the reconcile (stage 3, part 4c; a LID alone, stage 6, part 5). Our ids of the events it
+   * added; none while WAHA is not configured, the session does not work, the moment of the
+   * connection is not known or the rule of the contacts refuses the contact. A failure of WAHA is
+   * thrown (without the number).
+   */
+  async reconcileContact(contact: ReconcileTarget, now = new Date()): Promise<string[]> {
     if (this.client === null) return [];
     const client = this.client;
     const signal = AbortSignal.timeout(RECONCILE_NUMBER_TIMEOUT_MS);
@@ -166,15 +252,22 @@ export class WhatsAppReconciler {
     if (session !== 'WORKING') return [];
     const connectedAt = await this.contacts.connectedAt();
     if (connectedAt === undefined) return [];
-    const numbers = await this.settings.current('whatsapp.allowedNumbers');
-    if (!numbers.includes(number)) return [];
+    const identities: ContactIdentity[] = [
+      ...(contact.number === null ? [] : [{ kind: 'phone' as const, externalId: contact.number }]),
+      ...(contact.lid === null ? [] : [{ kind: 'lid' as const, externalId: contact.lid }]),
+    ];
+    if (!(await this.#policy.admits('whatsapp', identities))) return [];
     const from = new Date(
       Math.max(connectedAt.getTime(), now.getTime() - RECONCILE_NUMBER_WINDOW_MS),
     );
     const added: string[] = [];
     await this.#readChats(client, {
-      number,
-      lid: (await this.contacts.contactOf(number))?.lid ?? null,
+      number: contact.number,
+      lid:
+        contact.lid ??
+        (contact.number === null
+          ? null
+          : ((await this.contacts.contactOf(contact.number))?.lid ?? null)),
       from,
       connectedAt,
       signal,
@@ -194,7 +287,7 @@ export class WhatsAppReconciler {
   async #readChats(
     client: WahaClient,
     chats: {
-      number: string;
+      number: string | null;
       lid: string | null;
       from: Date;
       connectedAt: Date;
@@ -207,7 +300,11 @@ export class WhatsAppReconciler {
   ): Promise<{ full: boolean }> {
     const { number, lid, from, connectedAt, signal, seen, counts, now, added } = chats;
     let full = false;
-    for (const chatId of [`${number}@c.us`, ...(lid === null ? [] : [`${lid}@lid`])]) {
+    const chatIds = [
+      ...(number === null ? [] : [`${number}@c.us`]),
+      ...(lid === null ? [] : [`${lid}@lid`]),
+    ];
+    for (const chatId of chatIds) {
       counts.chats += 1;
       const items = await client.recentMessages(chatId, from, RECENT_MESSAGES_MAX, signal);
       for (const item of items) {
@@ -239,14 +336,14 @@ export class WhatsAppReconciler {
    * The head of an album is no message (isAlbumHead, stage 4 part 7): the event the reconcile adds
    * keeps no `_data`, so it is left out here, where the sign is still there.
    */
-  #ofChat(item: unknown, number: string, lid: string | null): WahaMessage | undefined {
+  #ofChat(item: unknown, number: string | null, lid: string | null): WahaMessage | undefined {
     const parsed = WahaMessageSchema.safeParse(item);
     if (!parsed.success) return undefined;
     const chatId = chatIdOf(parsed.data);
     if (chatId === undefined) return undefined;
     const chat = chatOf(chatId);
     const ours =
-      (chat.kind === 'phone' && chat.number === number) ||
+      (chat.kind === 'phone' && number !== null && chat.number === number) ||
       (chat.kind === 'lid' && lid !== null && chat.lid === lid);
     return ours && !isAlbumHead(parsed.data) ? parsed.data : undefined;
   }
