@@ -1,5 +1,5 @@
 import { type AiEffort, type AiModel, aiModel, DEFAULT_AI_MODEL, effortFor } from '@amin/contracts';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectPinoLogger } from 'nestjs-pino';
 import type {
   ResponseFunctionToolCall,
@@ -7,6 +7,7 @@ import type {
   ResponseOutputMessage,
 } from 'openai/resources/responses/responses';
 import type { AiHandoff } from '../conversations/system-notes.js';
+import { PRIVACY_PAGE_URL, withPrivacyLink } from '../privacy/privacy-link.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { type AiContext, AiContextBuilder, type CustomerLanguage } from './ai-context.js';
 import { AiRunLog, bishkekDayStart } from './ai-run-log.js';
@@ -139,6 +140,10 @@ export class AiTurn {
     @Inject(AiRunLog) private readonly runs: AiTurnRunLog,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     @InjectPinoLogger(AiTurn.name) private readonly logger: AiTurnLogger,
+    /** The page of the privacy policy the first reply links (stage 6, part 4); none — no link. */
+    @Optional()
+    @Inject(PRIVACY_PAGE_URL)
+    private readonly privacyUrl: string | null = null,
   ) {}
 
   async run(conversationId: string, options: AiTurnOptions): Promise<AiTurnReply> {
@@ -248,7 +253,12 @@ export class AiTurn {
           );
           return {
             runId,
-            text,
+            // The first reply of the conversation links the privacy policy (stage 6, part 4): a
+            // rule of the code, once, in the customer's language; the instructions stay the same.
+            text:
+              context.firstReply && this.privacyUrl !== null
+                ? withPrivacyLink(text, this.privacyUrl, context.language)
+                : text,
             triggerMessageId: context.triggerMessageId,
             language: context.language,
             steps: step,
