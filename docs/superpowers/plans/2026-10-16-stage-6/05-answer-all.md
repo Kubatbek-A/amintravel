@@ -1595,9 +1595,9 @@ const signal = AbortSignal.timeout(5_000);
 /** WAHA as a function of the order of its answers, recording the addresses asked. */
 function fakeWaha(answers: Response[]) {
   const urls: string[] = [];
-  const fetchStub = (async (input: string | URL | Request) => {
+  const fetchStub = ((input: string | URL | Request) => {
     urls.push(input instanceof Request ? input.url : input.toString());
-    return answers.shift()!;
+    return Promise.resolve(answers.shift()!);
   }) as typeof fetch;
   const client = new WahaClient({
     baseUrl: BASE,
@@ -1641,7 +1641,7 @@ describe('the number of a LID', () => {
 
 Run: `pnpm vitest run apps/api/src/channels/whatsapp/waha-intake-answer-all.spec.ts apps/api/src/channels/whatsapp/waha-client-lid-number.spec.ts`
 
-Expected: FAIL — @@T3_FAIL@@
+Expected: FAIL — `Test Files  2 failed (2)`, `Tests  8 failed | 9 passed (17)`: `client.numberOfLid is not a function` (два теста); исключение — `expected { outcome: 'admitted', …(3) } to deeply equal { outcome: 'dropped', …(2) }` (четыре события); любой номер и LID без сопоставления — `expected 'dropped' to be 'admitted'`.
 
 - [ ] **Step 3: Причина `excluded`, приём по правилу, номер LID у WAHA**
 
@@ -1820,13 +1820,13 @@ Expected: `intake follows the rule`.
 
 Run: `pnpm vitest run apps/api/src/channels/whatsapp/waha-intake-answer-all.spec.ts apps/api/src/channels/whatsapp/waha-client-lid-number.spec.ts apps/api/src/channels/whatsapp/waha-intake.spec.ts apps/api/src/channels/whatsapp/waha-client.spec.ts`
 
-Expected: PASS — @@T3_PASS@@
+Expected: PASS — `Test Files  4 passed (4)`, `Tests  81 passed (81)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; @@T3_CHECK@@
+Expected: код 0; `Tests  3371 passed (3371)`, `Test Files  352 passed (352)`; `typecheck`, `eslint`, `prettier`, `pnpm build` — код 0. Отступление прогона: `eslint` (`require-await`) — подделка `fetch` в `waha-client-lid-number.spec.ts` без `async` (`Promise.resolve`); то же исправлено в `waha-client-delete.spec.ts` задачи 7 до её применения. План исправлен, тест записан из плана заново.
 
 - [ ] **Step 6: Коммит**
 
@@ -4188,12 +4188,12 @@ const signal = AbortSignal.timeout(5_000);
 
 function fakeWaha(answers: Response[]) {
   const seen: { method: string; url: string }[] = [];
-  const fetchStub = (async (input: string | URL | Request, init: RequestInit = {}) => {
+  const fetchStub = ((input: string | URL | Request, init: RequestInit = {}) => {
     seen.push({
       method: init.method ?? 'GET',
       url: input instanceof Request ? input.url : input.toString(),
     });
-    return answers.shift()!;
+    return Promise.resolve(answers.shift()!);
   }) as typeof fetch;
   const client = new WahaClient({
     baseUrl: BASE,
