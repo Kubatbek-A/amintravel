@@ -343,7 +343,7 @@ Expected: `tests updated`.
 
 Run: `pnpm vitest run apps/admin/src/settings/setting-answer-all.spec.tsx packages/contracts/src/settings.spec.ts apps/api/test/settings-api.int-spec.ts`
 
-Expected: FAIL — @@T1_FAIL@@
+Expected: FAIL — `Test Files  3 failed (3)`, `Tests  7 failed | 118 passed (125)`: `settings.spec.ts` — `expected { …(36) } to deeply equal { …(38) }` (два теста) и `Cannot destructure property 'schema' of 'SETTINGS.whatsapp.excludedNumbers' as it is undefined`; `setting-answer-all.spec.tsx` — `Cannot read properties of undefined (reading 'default')` и `Unable to find an accessible element with the role "row" and name /^Отвечать всем/` (два теста); `settings-api.int-spec.ts` — `expected +0 to be 1`.
 
 - [ ] **Step 4: Настройки, тексты, подтверждение, задача `whatsapp.contacts`**
 
@@ -502,11 +502,7 @@ edit('apps/admin/src/settings/edit-setting-dialog.tsx', [
               {t('settings.edit.submit')}
             </Button>
 """,
-        """            <Button
-              type="submit"
-              loading={update.isPending}
-              disabled={confirming && !confirmed}
-            >
+        """            <Button type="submit" loading={update.isPending} disabled={confirming && !confirmed}>
               {t('settings.edit.submit')}
             </Button>
 """,
@@ -561,13 +557,13 @@ Expected: `settings updated`.
 
 Run: `pnpm vitest run apps/admin/src/settings/setting-answer-all.spec.tsx packages/contracts/src/settings.spec.ts apps/api/test/settings-api.int-spec.ts`
 
-Expected: PASS — @@T1_PASS@@
+Expected: PASS — `Test Files  3 passed (3)`, `Tests  127 passed (127)` (два новых ключа добавляют по тесту в `it.each(SETTING_KEYS)`).
 
 - [ ] **Step 6: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; @@T1_CHECK@@
+Expected: код 0; `Tests  3339 passed (3339)`, `Test Files  347 passed (347)`; `typecheck`, `eslint`, `prettier`, `pnpm build` — код 0. Отступление прогона: `prettier` уложил кнопку «Сохранить» с `disabled` в одну строку — план исправлен, правка шага 4 применена заново.
 
 - [ ] **Step 7: Коммит**
 
