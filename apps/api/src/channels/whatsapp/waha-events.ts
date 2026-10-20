@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import * as z from 'zod';
-import type { ContactIdentity } from '../../conversations/contact-allow-list.js';
+import type { ContactIdentity } from '../../conversations/contact-policy.js';
 import type { InboundAttachment } from '../../conversations/conversations-store.js';
 import type { DeliveryStatus, MessageRef } from '../../conversations/message-changes.js';
 import type { MessageType } from '../../db/schema.js';

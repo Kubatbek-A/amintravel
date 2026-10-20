@@ -3,7 +3,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { and, eq, inArray, like, sql } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import {
   ChannelEventNotReadyError,
   ChannelEventProcessor,
@@ -373,7 +373,7 @@ describe('reading channel events (webhook.process)', () => {
 
   it('refuses every kind of event for a number removed from the list after its customer and message exist', async () => {
     let listed = [LISTED];
-    const allowList = new ContactAllowList({
+    const allowList = new ContactPolicy({
       current: () => Promise.resolve(listed),
     } as never);
     const pool = app.get<pg.Pool>(DATABASE_POOL);

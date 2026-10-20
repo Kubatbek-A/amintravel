@@ -12,7 +12,7 @@ import {
   type StoredChannelEvent,
 } from '../../src/channels/channel-gateway.js';
 import { canonicalMessageId } from '../../src/channels/whatsapp/waha-ids.js';
-import type { ContactIdentity } from '../../src/conversations/contact-allow-list.js';
+import type { ContactIdentity } from '../../src/conversations/contact-policy.js';
 import type { DeliveryStatus } from '../../src/conversations/message-changes.js';
 
 /**

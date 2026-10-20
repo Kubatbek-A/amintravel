@@ -1,7 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import { ContactAllowList } from '../conversations/contact-allow-list.js';
+import { ContactPolicy } from '../conversations/contact-policy.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
 import { MESSAGE_ERROR_MAX_LENGTH } from '../conversations/message-changes.js';
 import type { Db } from '../db/client.js';
@@ -64,7 +64,7 @@ export class MediaFetcher {
     @InjectDb() private readonly db: Db,
     @Inject(CHANNEL_GATEWAYS) gateways: readonly ChannelGateway[],
     @Inject(FILE_STORAGE) private readonly storage: FileStorage | null,
-    private readonly allowList: ContactAllowList,
+    private readonly policy: ContactPolicy,
     @InjectPinoLogger(MediaFetcher.name) private readonly logger: PinoLogger,
     /** Queues the transcriptions; the tests of the files alone leave it out. */
     @Optional() @Inject(QueueService) private readonly queue: QueueService | null = null,
@@ -104,7 +104,7 @@ export class MediaFetcher {
           eq(customerIdentities.channel, file.channel),
         ),
       );
-    if (!(await this.allowList.admits(file.channel, identities))) {
+    if (!(await this.policy.admits(file.channel, identities))) {
       await this.#fail(attachmentId, 'the contact is not on the allow-list');
       return;
     }

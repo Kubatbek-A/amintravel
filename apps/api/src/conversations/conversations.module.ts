@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AiTurnSchedule } from './ai-turn-schedule.js';
-import { ContactAllowList } from './contact-allow-list.js';
+import { ContactPolicy } from './contact-policy.js';
 import { ConversationModes } from './conversation-modes.js';
 import { ConversationsStore } from './conversations-store.js';
 import { MessageChanges } from './message-changes.js';
@@ -12,13 +12,7 @@ import { MessageChanges } from './message-changes.js';
  * when the AI's turn is due (AiTurnSchedule, stage 4 part 4).
  */
 @Module({
-  providers: [
-    ContactAllowList,
-    AiTurnSchedule,
-    ConversationsStore,
-    MessageChanges,
-    ConversationModes,
-  ],
-  exports: [ContactAllowList, ConversationsStore, MessageChanges, ConversationModes],
+  providers: [ContactPolicy, AiTurnSchedule, ConversationsStore, MessageChanges, ConversationModes],
+  exports: [ContactPolicy, ConversationsStore, MessageChanges, ConversationModes],
 })
 export class ConversationsModule {}

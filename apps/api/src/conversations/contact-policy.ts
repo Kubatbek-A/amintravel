@@ -1,0 +1,148 @@
+import { Injectable } from '@nestjs/common';
+import type { Db, Tx } from '../db/client.js';
+import type { Channel, IdentityKind } from '../db/schema.js';
+import { SettingsService } from '../settings/settings.service.js';
+
+/** How a channel names a contact: `{ kind: 'phone', externalId: '996555123456' }`. */
+export interface ContactIdentity {
+  kind: IdentityKind;
+  externalId: string;
+}
+
+/**
+ * The rule of a channel's contacts, as the settings give it (stage 6, part 5): `list` — only the
+ * numbers of `whatsapp.allowedNumbers` («Отвечать всем» off: the owner's personal number, stages
+ * 3–6); `all` — every person's chat but the numbers of `whatsapp.excludedNumbers` («Отвечать всем»
+ * on: the agency's working number).
+ */
+export type ContactRule =
+  { kind: 'list'; numbers: readonly string[] } | { kind: 'all'; excluded: readonly string[] };
+
+/** Whether the rule has any chat at all: a list with a number in it, or «Отвечать всем». */
+export function ruleHasChats(rule: ContactRule): boolean {
+  return rule.kind === 'all' || rule.numbers.length > 0;
+}
+
+/** Whether a person's chat by this number is the platform's: listed, or not excluded. */
+export function ruleAdmitsNumber(rule: ContactRule, number: string): boolean {
+  return rule.kind === 'list' ? rule.numbers.includes(number) : !rule.excluded.includes(number);
+}
+
+/**
+ * Where a message to the contact may go, in the order given, once each; none — the contact is
+ * refused. The list: its numbers that are listed — never a LID (the channel resolves the LIDs of
+ * the listed numbers itself and names both). «Отвечать всем»: its numbers, none of them excluded
+ * (one excluded number refuses the contact), or — for a contact known by its LID alone (spec,
+ * section 8: a customer without a number) — the chat of its LID as WhatsApp names it (`<lid>@lid`).
+ * A contact without any identity has nowhere to go under either rule: an erased customer has none
+ * (stage 6, part 4).
+ */
+export function ruleAddresses(rule: ContactRule, identities: readonly ContactIdentity[]): string[] {
+  const numbers = [
+    ...new Set(
+      identities
+        .filter((identity) => identity.kind === 'phone')
+        .map((identity) => identity.externalId),
+    ),
+  ];
+  if (rule.kind === 'list') return numbers.filter((number) => rule.numbers.includes(number));
+  if (numbers.some((number) => rule.excluded.includes(number))) return [];
+  if (numbers.length > 0) return numbers;
+  return [
+    ...new Set(
+      identities
+        .filter((identity) => identity.kind === 'lid')
+        .map((identity) => `${identity.externalId}@lid`),
+    ),
+  ];
+}
+
+/** Whether the platform deals with the contact at all: it has somewhere to go (ruleAddresses). */
+export function ruleAdmits(rule: ContactRule, identities: readonly ContactIdentity[]): boolean {
+  return ruleAddresses(rule, identities).length > 0;
+}
+
+/**
+ * Which contacts the platform deals with at all — one rule in one place (stage 6, part 5; before,
+ * the allow-list of stage 3, `ContactAllowList`): ContactRule. Every place that stores, queues,
+ * fetches, transcribes, describes, answers or sends anything of a contact asks it.
+ *
+ * The rule is the one stored now (SettingsService.current), read for every check: a number taken
+ * off the list, an exception added or «Отвечать всем» switched off gets nothing more from the next
+ * check on, in every process (stage 3, part 3). A database that cannot be read is an error, never
+ * the rule read before: the caller writes and sends nothing, and its job is retried. A caller inside
+ * a transaction passes it (`executor`): the rule is read through it, not through a second
+ * connection of the pool. «Отвечать всем» is on only when it is stored as `true`.
+ *
+ * The webhook alone reads the rule from the cache of the settings (`cachedRule`, within the cache
+ * period of SettingsService): it answers WAHA at once and must not ask the database per event; the
+ * worker checks every event it stores again by the rule stored now.
+ */
+@Injectable()
+export class ContactPolicy {
+  constructor(private readonly settings: SettingsService) {}
+
+  /** The rule of the channel as it is stored now. */
+  async rule(channel: Channel, executor?: Db | Tx): Promise<ContactRule> {
+    switch (channel) {
+      case 'whatsapp':
+        return (await this.settings.current('whatsapp.answerAll', executor)) === true
+          ? {
+              kind: 'all',
+              excluded: await this.settings.current('whatsapp.excludedNumbers', executor),
+            }
+          : {
+              kind: 'list',
+              numbers: await this.settings.current('whatsapp.allowedNumbers', executor),
+            };
+    }
+  }
+
+  /** The rule of the channel as the cache of the settings has it: for the webhook only. */
+  async cachedRule(channel: Channel): Promise<ContactRule> {
+    switch (channel) {
+      case 'whatsapp':
+        return (await this.settings.get('whatsapp.answerAll')) === true
+          ? { kind: 'all', excluded: await this.settings.get('whatsapp.excludedNumbers') }
+          : { kind: 'list', numbers: await this.settings.get('whatsapp.allowedNumbers') };
+    }
+  }
+
+  /** True when the channel may store, queue and answer anything of this contact. */
+  async admits(
+    channel: Channel,
+    identities: readonly ContactIdentity[],
+    executor?: Db | Tx,
+  ): Promise<boolean> {
+    return ruleAdmits(await this.rule(channel, executor), identities);
+  }
+
+  /**
+   * Where a message to the contact may go (ruleAddresses): its numbers the rule admits — a
+   * customer may have another number, not listed — or the chat of its LID for a contact known by
+   * its LID alone while «Отвечать всем» is on. None: the contact is refused.
+   */
+  async listedNumbers(
+    channel: Channel,
+    identities: readonly ContactIdentity[],
+    executor?: Db | Tx,
+  ): Promise<string[]> {
+    return ruleAddresses(await this.rule(channel, executor), identities);
+  }
+
+  /**
+   * Which of several contacts the platform deals with, the rule read once: the keys of `contacts`
+   * (the ids of customers, say) it admits. The «Диалоги» section tells by it whether a reply can go
+   * to a conversation (stage 3, part 7: one rule, one place).
+   */
+  async listedContacts<K>(
+    channel: Channel,
+    contacts: ReadonlyMap<K, readonly ContactIdentity[]>,
+    executor?: Db | Tx,
+  ): Promise<Set<K>> {
+    const rule = await this.rule(channel, executor);
+    return new Set(
+      [...contacts].filter(([, identities]) => ruleAdmits(rule, identities)).map(([key]) => key),
+    );
+  }
+}

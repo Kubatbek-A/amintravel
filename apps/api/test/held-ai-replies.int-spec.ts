@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vi
 import { ChannelWatch } from '../src/channels/channel-watch.js';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
 import { loadConfig } from '../src/config/config.js';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import { conversations, customers, managers, messages } from '../src/db/schema.js';
@@ -33,7 +33,7 @@ describe('the held replies of the AI when the channel is back', () => {
   const created = new Set<string>();
 
   const allowList = (numbers: string[]) =>
-    new ContactAllowList(
+    new ContactPolicy(
       new SettingsService(
         { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]) },
         { warn: () => undefined },

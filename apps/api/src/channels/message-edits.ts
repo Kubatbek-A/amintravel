@@ -2,13 +2,14 @@ import { EDIT_WINDOW_MINUTES } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import { ContactAllowList } from '../conversations/contact-allow-list.js';
+import { ContactPolicy } from '../conversations/contact-policy.js';
 import { describeError, withoutCustomerData } from '../conversations/data-error.js';
 import { MessageChanges } from '../conversations/message-changes.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { conversations, customerIdentities, type MessageStatus, messages } from '../db/schema.js';
 import type { WahaClient } from './whatsapp/waha-client.js';
+import { chatIdOfAddress } from './whatsapp/waha-ids.js';
 import { WAHA_CLIENT } from './whatsapp/waha.providers.js';
 
 /** The longest the edit waits for WAHA: a manager waits for the answer. */
@@ -52,7 +53,7 @@ export class MessageEdits {
   constructor(
     @InjectDb() private readonly db: Db,
     @Inject(WAHA_CLIENT) private readonly client: WahaClient | null,
-    private readonly allowList: ContactAllowList,
+    private readonly policy: ContactPolicy,
     private readonly changes: MessageChanges,
     @InjectPinoLogger(MessageEdits.name) private readonly logger: PinoLogger,
   ) {}
@@ -101,11 +102,11 @@ export class MessageEdits {
           ),
         ),
     );
-    const [number] = await this.allowList.listedNumbers(message.channel, identities);
+    const [number] = await this.policy.listedNumbers(message.channel, identities);
     if (number === undefined) return 'refused';
     if (this.client === null) return 'not-configured';
     try {
-      const chatId = `${number}@c.us`;
+      const chatId = chatIdOfAddress(number);
       await this.client.editMessage(
         chatId,
         `true_${chatId}_${message.externalId}`,

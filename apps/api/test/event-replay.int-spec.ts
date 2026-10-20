@@ -18,7 +18,7 @@ import {
   WhatsAppReconciler,
 } from '../src/channels/whatsapp/whatsapp-reconcile.js';
 import { loadConfig } from '../src/config/config.js';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { MessageChanges } from '../src/conversations/message-changes.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
@@ -131,7 +131,7 @@ describe('reading again what a chat brought', () => {
       },
       { warn: () => undefined },
     );
-    const allowList = new ContactAllowList(settings);
+    const allowList = new ContactPolicy(settings);
     const reader = new WahaEventReader(contacts);
     processor = new ChannelEventProcessor(
       db,

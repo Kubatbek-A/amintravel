@@ -15,7 +15,7 @@ import {
 } from '../channel-gateway.js';
 import { WahaCallError, type WahaClient } from './waha-client.js';
 import type { WahaEventReader } from './waha-events.js';
-import { canonicalMessageId, chatIdOf } from './waha-ids.js';
+import { canonicalMessageId, chatIdOf, chatIdOfAddress } from './waha-ids.js';
 import type { WhatsAppContacts } from './whatsapp-contacts.js';
 
 /**
@@ -48,7 +48,8 @@ export const PRESENCE_TIMEOUT_MS = 5_000;
  * chat read (`sendSeen`), then "typing…" (`startTyping`); after the pause of typing (a job of its
  * own, MessageSender), `send` — `stopTyping`, `sendText` with the id given before (`id`: a repeat
  * is the same message), then the presence `offline`, so the owner's phone keeps its notifications.
- * Only to the first listed number of the customer, as `<number>@c.us`; a reply that answers a
+ * Only to the first address the contact's rule gives (ContactPolicy.listedNumbers): a number as
+ * `<number>@c.us`, or the chat of a LID as it is (chatIdOfAddress); a reply that answers a
  * particular message quotes it (`reply_to`: `<fromMe>_<chat>_<id>`, stage 3 live fixes). The steps
  * around the text
  * are a courtesy: their failures do not stop the text; a failure of the text is a ChannelSendError —
@@ -216,9 +217,9 @@ const RESTRICTION_OF_STATUS: Record<number, ChannelRestriction | undefined> = {
   475: 'capping',
 };
 
-/** The chat a reply goes to: the first listed number of the customer. */
+/** The chat a reply goes to: the first address of the customer (chatIdOfAddress). */
 function chatOf(message: Pick<OutgoingMessage, 'numbers'>): string {
   const [number] = message.numbers;
   if (number === undefined) throw new ChannelSendError('the message has no number to go to', false);
-  return `${number}@c.us`;
+  return chatIdOfAddress(number);
 }

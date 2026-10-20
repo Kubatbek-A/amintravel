@@ -13,7 +13,7 @@ import {
   type MessageType,
 } from '../db/schema.js';
 import { AiTurnSchedule, type TurnPace } from './ai-turn-schedule.js';
-import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
+import { ContactPolicy, type ContactIdentity } from './contact-policy.js';
 import { cancelHandoffReplies, cancelQueuedAiReplies, modeBefore } from './conversation-modes.js';
 import { withoutCustomerData } from './data-error.js';
 import { lockIdentities } from './identity-locks.js';
@@ -97,7 +97,7 @@ export type InboundOutcome =
  * section 3, module `conversations`). Every write is one short transaction without calls outside
  * the database; every one is safe to repeat (a job retried, an event delivered twice).
  *
- * A contact the allow-list does not have (ContactAllowList) is refused before anything is written:
+ * A contact the allow-list does not have (ContactPolicy) is refused before anything is written:
  * the channel's own check where the event comes in (parts 2–3) is the first line, this the last.
  *
  * The customer's new message sets when the AI's turn is due and queues it, in the transaction that
@@ -110,7 +110,7 @@ export class ConversationsStore {
 
   constructor(
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
-    private readonly allowList: ContactAllowList,
+    private readonly policy: ContactPolicy,
     @Optional() private readonly turns?: AiTurnSchedule,
   ) {
     this.#db = createDb(pool);
@@ -148,7 +148,7 @@ export class ConversationsStore {
     from: 'customer' | 'phone',
   ): Promise<InboundOutcome> {
     if (message.identities.length === 0) throw new Error('a message needs an identity');
-    if (!(await this.allowList.admits(message.channel, message.identities))) {
+    if (!(await this.policy.admits(message.channel, message.identities))) {
       return { outcome: 'refused' };
     }
     // A repeat — the channel's retry, the echo of our own message, the reconcile finding what the

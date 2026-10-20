@@ -4,7 +4,7 @@ import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
 import { loadConfig } from '../src/config/config.js';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import { ConversationModes } from '../src/conversations/conversation-modes.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { noteText } from '../src/conversations/system-notes.js';
@@ -31,7 +31,7 @@ describe('the notes of the system of a change of who answers', () => {
   const managerIds: string[] = [];
 
   const allowListOf = (numbers: string[]) =>
-    new ContactAllowList(
+    new ContactPolicy(
       new SettingsService(
         { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]) },
         { warn: () => undefined },

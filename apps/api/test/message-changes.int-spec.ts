@@ -3,7 +3,7 @@ import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 import { GONE_PREFIX } from '../src/channels/media-fetcher.js';
 import { loadConfig } from '../src/config/config.js';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import {
   DELETED_FILE_ERROR,
   MESSAGE_ERROR_MAX_LENGTH,
@@ -35,7 +35,7 @@ describe('the changes of a stored message', () => {
     new MessageChanges(
       db,
       pool,
-      new ContactAllowList(
+      new ContactPolicy(
         new SettingsService(
           { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]) },
           { warn: () => undefined },
@@ -97,7 +97,7 @@ describe('the changes of a stored message', () => {
     changes = new MessageChanges(db, pool, {
       admits: (_channel, identities) =>
         Promise.resolve(identities.some((identity) => listed.has(identity.externalId))),
-    } as ContactAllowList);
+    } as ContactPolicy);
   });
 
   afterEach(async () => {

@@ -9,7 +9,7 @@ import type { SendPace } from '../src/channels/send-pace.js';
 import { WahaEventReader } from '../src/channels/whatsapp/waha-events.js';
 import { WhatsAppContacts } from '../src/channels/whatsapp/whatsapp-contacts.js';
 import { loadConfig } from '../src/config/config.js';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import {
@@ -43,7 +43,7 @@ describe('replies to a message', () => {
   const logger = { info: () => undefined, warn: () => undefined } as unknown as PinoLogger;
 
   const allowListOf = (listed: string[]) =>
-    new ContactAllowList(
+    new ContactPolicy(
       new SettingsService(
         { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: listed }]) },
         { warn: () => undefined },

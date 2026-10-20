@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
-import { ContactAllowList } from '../conversations/contact-allow-list.js';
+import { ContactPolicy } from '../conversations/contact-policy.js';
 import { describeError, withoutCustomerData } from '../conversations/data-error.js';
 import { MESSAGE_ERROR_MAX_LENGTH } from '../conversations/message-changes.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
@@ -146,7 +146,7 @@ export class MessageSender {
     @InjectDb() private readonly db: Db,
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
     @Inject(CHANNEL_GATEWAYS) gateways: readonly ChannelGateway[],
-    private readonly allowList: ContactAllowList,
+    private readonly policy: ContactPolicy,
     private readonly queue: QueueService,
     @Inject(PACE_OF_SENDING) private readonly pace: PaceSource,
     @InjectPinoLogger(MessageSender.name) private readonly logger: PinoLogger,
@@ -359,7 +359,7 @@ export class MessageSender {
         ),
       );
     // Through this transaction: not a second connection of the pool while this one is held.
-    const numbers = await this.allowList.listedNumbers(conversation.channel, identities, tx);
+    const numbers = await this.policy.listedNumbers(conversation.channel, identities, tx);
     if (numbers.length === 0) {
       await tx
         .update(messages)
@@ -573,7 +573,7 @@ export class MessageSender {
             eq(customerIdentities.channel, owner.channel),
           ),
         );
-      const numbers = await this.allowList.listedNumbers(owner.channel, identities);
+      const numbers = await this.policy.listedNumbers(owner.channel, identities);
       if (numbers.length === 0) return;
       await gateway.abandon({ messageId, numbers }, AbortSignal.timeout(CHANNEL_CALL_TIMEOUT_MS));
       this.logger.info({ messageId }, 'message typing stopped');

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import { ContactAllowList } from '../../conversations/contact-allow-list.js';
+import { ContactPolicy } from '../../conversations/contact-policy.js';
 import { describeError, withoutCustomerData } from '../../conversations/data-error.js';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
@@ -84,7 +84,7 @@ function failureOf(error: unknown): { error: string; status?: number } {
 export class ConversationRefresher {
   constructor(
     @InjectDb() private readonly db: Db,
-    private readonly allowList: ContactAllowList,
+    private readonly policy: ContactPolicy,
     private readonly settings: SettingsService,
     private readonly contacts: WhatsAppContacts,
     private readonly lost: LostMessages,
@@ -161,7 +161,7 @@ export class ConversationRefresher {
           ),
         ),
     );
-    const numbers = await this.allowList.listedNumbers('whatsapp', identities);
+    const numbers = await this.policy.listedNumbers('whatsapp', identities);
     if (numbers.length === 0) return;
     counts.conversations += 1;
     const lids = new Set(

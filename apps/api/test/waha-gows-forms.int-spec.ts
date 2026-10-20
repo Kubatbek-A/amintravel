@@ -13,7 +13,7 @@ import {
   WhatsAppReconciler,
 } from '../src/channels/whatsapp/whatsapp-reconcile.js';
 import { loadConfig } from '../src/config/config.js';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import {
@@ -241,7 +241,7 @@ describe('the events of WAHA in the forms GOWS gives (seen on the live number, 2
     );
   });
 
-  // A number not on the list is the data layer's to refuse (ContactAllowList), as in part 3.
+  // A number not on the list is the data layer's to refuse (ContactPolicy), as in part 3.
   it('drops, saying why, a message of a group, the statuses or a channel, either way', async () => {
     for (const chat of [
       '120363000000000000@g.us',
@@ -318,7 +318,7 @@ describe('the events of WAHA in the forms GOWS gives (seen on the live number, 2
     const { number, lid } = await listed();
     const store = new ConversationsStore(
       pool,
-      new ContactAllowList(
+      new ContactPolicy(
         new SettingsService(
           { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: [number] }]) },
           { warn: () => undefined },

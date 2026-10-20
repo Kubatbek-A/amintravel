@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { holdOf } from '../channels/channel-watch.js';
-import { ContactAllowList } from '../conversations/contact-allow-list.js';
+import { ContactPolicy, ruleAddresses } from '../conversations/contact-policy.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
@@ -104,7 +104,7 @@ export interface TakenTurn {
   id: string;
   conversationId: string;
   channel: Channel;
-  /** The customer's numbers on the allow-list: whom "typing…" is shown to. */
+  /** Where the reply may go (ContactPolicy.listedNumbers): whom "typing…" is shown to. */
   numbers: readonly string[];
   /** Times it started over because the customer wrote meanwhile (`pace.maxRestarts`). */
   restarts: number;
@@ -169,7 +169,7 @@ type Gate =
 export class AiTurns {
   constructor(
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
-    private readonly allowList: ContactAllowList,
+    private readonly policy: ContactPolicy,
     private readonly queue: QueueService,
     private readonly runs: AiRunLog,
   ) {}
@@ -287,7 +287,8 @@ export class AiTurns {
         ),
       );
     // Through this transaction: not a second connection of the pool while this one is held.
-    const numbers = await this.allowList.listedNumbers(conversation.channel, identities, tx);
+    const rule = await this.policy.rule(conversation.channel, tx);
+    const numbers = ruleAddresses(rule, identities);
     if (numbers.length === 0) return { kind: 'skip', reason: 'not_listed' };
     const [latest] = await tx
       .select({ occurredAt: messages.occurredAt })
@@ -306,7 +307,10 @@ export class AiTurns {
     const lateAt = latest.occurredAt.getTime() + conditions.maxReplyAgeMinutes * 60_000;
     if (now.getTime() > lateAt) return { kind: 'skip', reason: 'late' };
     const until = (wait: number) => new Date(Math.min(now.getTime() + wait, lateAt + 1_000));
-    if (conversation.channel === 'whatsapp') {
+    // While «Отвечать всем» is on (stage 6, part 5) whether the contact is preexisting was asked
+    // when its first message came, before its conversation was made: a preexisting one began as a
+    // manager's. The marks of `whatsapp_contacts` are those of the allowed numbers only.
+    if (conversation.channel === 'whatsapp' && rule.kind === 'list') {
       const contacts = await tx
         .select({ preexisting: whatsappContacts.preexisting })
         .from(whatsappContacts)
@@ -323,6 +327,8 @@ export class AiTurns {
       ) {
         return { kind: 'later', at: until(UNCHECKED_WAIT_MS), reason: 'unchecked' };
       }
+    }
+    if (conversation.channel === 'whatsapp') {
       // A session that does not work holds the reply, as a manager's: the turn goes on.
       if ((await holdOf(tx, conversation.channel, conversationId, now)) === 'restriction') {
         return { kind: 'later', at: until(RESTRICTED_WAIT_MS), reason: 'restricted' };

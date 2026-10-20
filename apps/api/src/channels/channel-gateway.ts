@@ -58,8 +58,10 @@ export interface OutgoingMessage {
    */
   externalId: string;
   /**
-   * The customer's numbers that are on the allow-list, at least one — never another of the
-   * customer's ids (stage 3, part 3): the gateway sends to the first.
+   * Where the message may go, by the contact's rule (ContactPolicy.listedNumbers), at least one:
+   * the customer's numbers the rule admits — never another of the customer's ids (stage 3, part 3)
+   * — or, for a customer known by its LID alone while «Отвечать всем» is on, the chat of that LID
+   * (`<lid>@lid`, stage 6, part 5). The gateway sends to the first.
    */
   numbers: readonly string[];
   text: string;
@@ -72,7 +74,7 @@ export interface OutgoingMessage {
 
 /**
  * Whom a presence of the chat is shown to (stage 4, part 4): the conversation — the only name an
- * error or a log line may give — and the customer's numbers that are on the allow-list, at least
+ * error or a log line may give — and where a reply may go (OutgoingMessage.numbers), at least
  * one: the gateway shows it to the first, as a reply goes.
  */
 export interface PresenceTarget {

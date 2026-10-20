@@ -12,7 +12,7 @@ import {
   WhatsAppReconciler,
 } from '../src/channels/whatsapp/whatsapp-reconcile.js';
 import { loadConfig } from '../src/config/config.js';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import {
@@ -235,7 +235,7 @@ describe('the forms of a WhatsApp message without text or file, and the status o
   it('stores a message from the phone with the status WhatsApp gave it, and `sent` without one', async () => {
     const number = await listed();
     const chat = `${number}@c.us`;
-    const store = new ConversationsStore(pool, new ContactAllowList(settingsOf(number)));
+    const store = new ConversationsStore(pool, new ContactPolicy(settingsOf(number)));
 
     const statuses = [];
     for (const ack of [2, 1]) {

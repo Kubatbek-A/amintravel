@@ -16,7 +16,7 @@ import { ConversationOffers } from '../src/ai/conversation-offers.js';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
 import type { WahaClient } from '../src/channels/whatsapp/waha-client.js';
 import { avatarKeyOf, WhatsAppProfiles } from '../src/channels/whatsapp/whatsapp-profiles.js';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import { CustomerErasure, ERASED_LEAD_NAME } from '../src/conversations/customer-erasure.js';
 import { MessageChanges } from '../src/conversations/message-changes.js';
 import type { Db } from '../src/db/client.js';
@@ -464,7 +464,7 @@ describe('the erasure of a customer', () => {
       (await erase(seeded.customerId, { confirm: 'удалить' })).json(),
     );
 
-    const turns = new AiTurns(pool, app.get(ContactAllowList), app.get(QueueService), {} as never);
+    const turns = new AiTurns(pool, app.get(ContactPolicy), app.get(QueueService), {} as never);
     expect(
       await turns.take(seeded.conversationId, {
         enabled: true,
