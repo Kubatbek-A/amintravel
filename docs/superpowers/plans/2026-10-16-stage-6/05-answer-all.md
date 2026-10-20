@@ -3082,7 +3082,7 @@ describe('the jobs of WhatsApp answering all', () => {
 
 Run: `pnpm vitest run apps/api/test/answer-all-jobs.int-spec.ts`
 
-Expected: FAIL — @@T5_FAIL@@
+Expected: FAIL — `Test Files  1 failed (1)`, `Tests  6 failed (6)`: `Error: the allow-list is not read` (синхронизация читала список); `profiles.refreshRecent is not a function`; `reconciler(...).reconcileContact is not a function`; сверка — `expected [] to deeply equal ArrayContaining{…}` (чаты диалогов не читались); «Обновить все» — `expected [] to deeply equal ArrayContaining{…}`; потери — `expected +0 to be 1`.
 
 - [ ] **Step 3: Задачи по правилу**
 
@@ -3200,7 +3200,7 @@ edit('apps/api/src/channels/whatsapp/whatsapp-profiles.ts', [
     ),
     (
         "import { customerIdentities, customers, whatsappContacts } from '../../db/schema.js';\n",
-        "import {\n  conversations,\n  customerIdentities,\n  customers,\n  whatsappContacts,\n} from '../../db/schema.js';\n",
+        "import { conversations, customerIdentities, customers, whatsappContacts } from '../../db/schema.js';\n",
     ),
     (
         """/** A profile whose refresh failed is asked about again after this, not on every run. */
@@ -3761,13 +3761,13 @@ Expected: `jobs follow the rule`.
 
 Run: `pnpm vitest run apps/api/test/answer-all-jobs.int-spec.ts apps/api/test/whatsapp-contacts-sync.int-spec.ts apps/api/test/whatsapp-profiles.int-spec.ts apps/api/test/whatsapp-reconcile.int-spec.ts apps/api/test/whatsapp-losses.int-spec.ts apps/api/test/conversation-refresh.int-spec.ts apps/api/test/event-replay.int-spec.ts apps/api/test/channel-event-chats.int-spec.ts`
 
-Expected: PASS — @@T5_PASS@@
+Expected: PASS — `Test Files  8 passed (8)`, `Tests  59 passed (59)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; @@T5_CHECK@@
+Expected: код 0; `Tests  3387` (`3386 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  354`; `pnpm build` (отдельно) — код 0. Отступление прогона: `prettier` — импорт схемы в `whatsapp-profiles.ts` в одну строку. План исправлен, правка шага 3 применена заново.
 
 - [ ] **Step 6: Коммит**
 
