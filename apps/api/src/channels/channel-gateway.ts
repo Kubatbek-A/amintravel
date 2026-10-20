@@ -23,9 +23,10 @@ export interface StoredChannelEvent {
 /**
  * Why a message of the channel is not added (stage 5, part 6c: each is a line of the log, with our
  * id of the event and nothing of the message): `before-connection` — history the account had before
- * the number was linked (spec, section 8); `unknown-chat` — a chat that is no listed customer's.
+ * the number was linked (spec, section 8); `unknown-chat` — a chat that is no listed customer's;
+ * `excluded` — the chat of an exception of «Отвечать всем» (stage 6, part 5): its event is deleted.
  */
-export type DropReason = 'before-connection' | 'unknown-chat';
+export type DropReason = 'before-connection' | 'unknown-chat' | 'excluded';
 
 /**
  * What an event means for the conversations, in the words of the conversations layer: a message
@@ -177,7 +178,10 @@ export interface ChannelGateway {
   /**
    * What the event means; none for an event that changes nothing. Reads the payload and what the
    * platform knows of the channel's contacts (WhatsApp: the LIDs of the listed numbers) — no call
-   * outside the process and the database. Throws ChannelEventShapeError for a form it does not read.
+   * outside the process and the database, but WhatsApp's about the first message of a new contact
+   * while «Отвечать всем» is on (stage 6, part 5: its number, whether it is preexisting; ≤ 3 s
+   * each, a failure is an answer, never an error). Throws ChannelEventShapeError for a form it does
+   * not read.
    */
   interpret(event: StoredChannelEvent): Promise<readonly ChannelUpdate[]>;
   /** The session works (an update `connected`): what the gateway does then, if anything. */

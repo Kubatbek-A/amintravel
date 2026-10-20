@@ -190,7 +190,11 @@ export class ChannelEventProcessor {
         await gateway.unpaired?.(update.at);
         return 'noted';
       case 'dropped':
-        // Nothing is written: the line of the log says why.
+        // Nothing is written: the line of the log says why. The chat of an exception of «Отвечать
+        // всем» is kept nowhere (stage 6, part 5): its event goes too.
+        if (update.reason === 'excluded') {
+          await this.db.delete(channelEvents).where(eq(channelEvents.id, eventId));
+        }
         return update.reason;
     }
   }

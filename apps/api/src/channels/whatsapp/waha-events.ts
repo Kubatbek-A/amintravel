@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import * as z from 'zod';
 import type { ContactIdentity } from '../../conversations/contact-policy.js';
 import type { InboundAttachment } from '../../conversations/conversations-store.js';
@@ -12,6 +12,7 @@ import {
 import { WAHA_SESSION_STATUSES } from './waha-client.js';
 import { canonicalMessageId, chatIdOf, chatOf, type MessageSides } from './waha-ids.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
+import { WhatsAppNewContacts } from './whatsapp-new-contacts.js';
 
 /*
  * The events of WAHA as the OpenAPI of 2026.9.2 documents them (`WAHAWebhookMessageAny`,
@@ -240,11 +241,15 @@ export function isHistory(occurredAt: Date, connectedAt: Date, receivedAt: Date)
   return !live;
 }
 
-/** The customer behind a chat: the listed number and the LID WAHA gave for it, if any. */
+/**
+ * The customer behind a chat: its identities (the number first, then the LID), whether it is known
+ * to be preexisting, and — while «Отвечать всем» is on — whether none of its identities is a
+ * customer's yet (a new contact: WAHA is asked whether it is preexisting).
+ */
 interface Customer {
-  number: string;
   identities: ContactIdentity[];
   preexisting: boolean;
+  isNew?: boolean;
 }
 
 /**
@@ -256,7 +261,11 @@ interface Customer {
  * that chat by `me` (`own-chat`), the only place that knows the account. A chat by number is that
  * number; a chat by LID is the listed number the LID was resolved for (`whatsapp_contacts`) — or
  * nothing, for a LID nobody resolved (the webhook drops those; a list changed in between ends
- * here). Both ids go to the customer, the number first.
+ * here). Both ids go to the customer, the number first. While «Отвечать всем» is on (stage 6, part
+ * 5; WhatsAppNewContacts) any person's chat is a customer's but an exception's — every event of an
+ * exception is `dropped` as `excluded`, and its stored event goes (ChannelEventProcessor); a LID no
+ * row names is asked of WAHA for a message (≤ 3 s), and a new contact's first message, once it is
+ * no history, makes WAHA say whether it is preexisting (≤ 3 s; no answer — preexisting).
  *
  * - `message.any`: a message of the customer, or ours (`fromMe`) — from the phone, or the echo of
  *   one the platform sent, which the conversations layer finds stored. A message older than the
@@ -274,7 +283,11 @@ interface Customer {
  */
 @Injectable()
 export class WahaEventReader {
-  constructor(private readonly contacts: WhatsAppContacts) {}
+  constructor(
+    private readonly contacts: WhatsAppContacts,
+    /** «Отвечать всем»; none — the allow-list only (the tests of stages 3–5). */
+    @Optional() private readonly answering?: WhatsAppNewContacts,
+  ) {}
 
   async read(event: StoredChannelEvent): Promise<ChannelUpdate[]> {
     const envelope = this.#parse(event, EnvelopeSchema, event.payload);
@@ -286,7 +299,9 @@ export class WahaEventReader {
         const ack = this.#parse(event, AckSchema, payload);
         const status = STATUS_OF_ACK[ack.ack];
         if (!ack.fromMe || status === undefined) return [];
-        if ((await this.#customerOf(event, ack)) === undefined) return [];
+        const known = await this.#customerOf(event, ack);
+        if (known === undefined) return [];
+        if (known === 'excluded') return [{ kind: 'dropped', reason: 'excluded' }];
         return [
           {
             kind: 'status',
@@ -298,7 +313,9 @@ export class WahaEventReader {
       }
       case 'message.edited': {
         const edited = this.#parse(event, EditedSchema, payload);
-        if ((await this.#customerOf(event, edited)) === undefined) return [];
+        const known = await this.#customerOf(event, edited);
+        if (known === undefined) return [];
+        if (known === 'excluded') return [{ kind: 'dropped', reason: 'excluded' }];
         return [
           {
             kind: 'edit',
@@ -316,7 +333,9 @@ export class WahaEventReader {
           throw new ChannelEventShapeError(event.id);
         }
         const sides = { ...message, fromMe: message.fromMe ?? false };
-        if ((await this.#customerOf(event, sides)) === undefined) return [];
+        const known = await this.#customerOf(event, sides);
+        if (known === undefined) return [];
+        if (known === 'excluded') return [{ kind: 'dropped', reason: 'excluded' }];
         const at = revoked.after?.timestamp;
         return [
           {
@@ -329,7 +348,9 @@ export class WahaEventReader {
       case 'message.reaction': {
         const reaction = this.#parse(event, ReactionSchema, payload);
         if (reaction.fromMe) return [];
-        if ((await this.#customerOf(event, reaction)) === undefined) return [];
+        const known = await this.#customerOf(event, reaction);
+        if (known === undefined) return [];
+        if (known === 'excluded') return [{ kind: 'dropped', reason: 'excluded' }];
         return [
           {
             kind: 'reaction',
@@ -352,8 +373,9 @@ export class WahaEventReader {
   }
 
   async #message(event: StoredChannelEvent, message: WahaMessage): Promise<ChannelUpdate[]> {
-    const customer = await this.#customerOf(event, message);
+    const customer = await this.#customerOf(event, message, true);
     if (customer === undefined) return [{ kind: 'dropped', reason: 'unknown-chat' }];
+    if (customer === 'excluded') return [{ kind: 'dropped', reason: 'excluded' }];
     // The form of the id is checked first: a message WhatsApp could not have sent is refused at
     // once, whether or not the moment of the connection is known yet.
     const { externalId } = this.#ref(event, message.id);
@@ -369,6 +391,14 @@ export class WahaEventReader {
     if (isHistory(occurredAt, connectedAt, event.receivedAt ?? new Date())) {
       return [{ kind: 'dropped', reason: 'before-connection' }];
     }
+    // «Отвечать всем»: the customer's first message of a new contact — did the account talk to it
+    // before it was connected? Asked once, now, before its conversation is made.
+    const preexisting =
+      customer.preexisting ||
+      (customer.isNew === true &&
+        !message.fromMe &&
+        this.answering !== undefined &&
+        (await this.answering.preexisting(customer.identities, connectedAt, event.id)));
     const attachments: InboundAttachment[] = message.hasMedia
       ? [
           {
@@ -397,14 +427,30 @@ export class WahaEventReader {
     return [
       {
         kind: 'inbound',
-        message: { ...common, ...(customer.preexisting ? { preexisting: true } : {}) },
+        message: { ...common, ...(preexisting ? { preexisting: true } : {}) },
       },
     ];
   }
 
-  /** The listed customer behind the chat of a message, or undefined for any chat that is not one. */
-  async #customerOf(event: StoredChannelEvent, sides: MessageSides): Promise<Customer | undefined> {
+  /**
+   * The customer behind the chat of a message. By the allow-list: the listed customer, or undefined
+   * for any chat that is not one. While «Отвечать всем» is on: any person (WhatsAppNewContacts) —
+   * `excluded` for an exception; `resolve` — a LID no row names is asked of WAHA (a message).
+   */
+  async #customerOf(
+    event: StoredChannelEvent,
+    sides: MessageSides,
+    resolve = false,
+  ): Promise<Customer | 'excluded' | undefined> {
     const chat = chatOf(this.#chatOf(event, sides));
+    if (this.answering !== undefined && (chat.kind === 'phone' || chat.kind === 'lid')) {
+      const rule = await this.answering.rule();
+      if (rule.kind === 'all') {
+        const contact = await this.answering.contactOf(chat, rule.excluded, resolve);
+        if (contact === 'excluded') return 'excluded';
+        return { identities: contact.identities, preexisting: false, isNew: !contact.known };
+      }
+    }
     let number: string | undefined;
     if (chat.kind === 'phone') number = chat.number;
     else if (chat.kind === 'lid') number = await this.contacts.numberOfLid(chat.lid);
@@ -412,7 +458,6 @@ export class WahaEventReader {
     const known = await this.contacts.contactOf(number);
     const lid = chat.kind === 'lid' ? chat.lid : known?.lid;
     return {
-      number,
       identities: [
         { kind: 'phone', externalId: number },
         ...(lid === undefined ? [] : [{ kind: 'lid' as const, externalId: lid }]),
