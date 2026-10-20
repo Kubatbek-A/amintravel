@@ -3980,7 +3980,7 @@ describe('the silence of WhatsApp within the hours of work', () => {
 
 Run: `pnpm vitest run apps/api/src/ai/work-time.spec.ts apps/api/test/whatsapp-watchdog-hours.int-spec.ts`
 
-Expected: FAIL — @@T6_FAIL@@
+Expected: FAIL — `Test Files  2 failed (2)`, `Tests  6 failed | 1 passed (7)`: `workTimeBetween is not a function` (пять тестов); сторож — `expected [ 'restart' ] to deeply equal []` (ночью воскресенья тишина считалась подряд); тест выключенного режима проходит и до правки.
 
 - [ ] **Step 3: Время работы и тишина сторожа**
 
@@ -4145,13 +4145,13 @@ Expected: `silence within the hours of work`.
 
 Run: `pnpm vitest run apps/api/src/ai/work-time.spec.ts apps/api/src/ai/work-hours.spec.ts apps/api/test/whatsapp-watchdog-hours.int-spec.ts apps/api/test/whatsapp-watchdog.int-spec.ts`
 
-Expected: PASS — @@T6_PASS@@
+Expected: PASS — `Test Files  4 passed (4)`, `Tests  45 passed (45)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; @@T6_CHECK@@
+Expected: код 0; `Tests  3394` (`3393 passed`, `1 failed` — ложное `waha-pipeline.int-spec.ts › answers in the order of a person`, отдельно `4 passed`), `Test Files  356`; `pnpm build` (отдельно) — код 0. Отступлений нет.
 
 - [ ] **Step 6: Коммит**
 
