@@ -1960,7 +1960,7 @@ describe('reading the events of WhatsApp answering all', () => {
     return updates[0]!;
   };
 
-  beforeAll(async () => {
+  beforeAll(() => {
     pool = createPool(
       loadConfig({ DATABASE_URL: inject('databaseUrl') }),
       'amin-test',
@@ -2030,7 +2030,7 @@ describe('reading the events of WhatsApp answering all', () => {
     expect(waha.asked).toEqual([`history ${phone}@c.us`]);
     expect(lines).toContainEqual({
       message: 'whatsapp new contact checked',
-      fields: { eventId: expect.any(String), preexisting: false },
+      fields: { eventId: expect.any(String) as unknown, preexisting: false },
     });
     expect(
       await db.select().from(whatsappContacts).where(eq(whatsappContacts.number, phone)),
@@ -2064,7 +2064,7 @@ describe('reading the events of WhatsApp answering all', () => {
     expect(update).toMatchObject({ kind: 'inbound', message: { preexisting: true } });
     expect(lines).toContainEqual({
       message: 'whatsapp new contact not checked: WAHA did not answer',
-      fields: { eventId: expect.any(String) },
+      fields: { eventId: expect.any(String) as unknown },
     });
     expect(JSON.stringify(lines)).not.toContain(phone);
   });
@@ -2226,7 +2226,7 @@ describe('reading the events of WhatsApp answering all', () => {
 
 Run: `pnpm vitest run apps/api/test/answer-all-reading.int-spec.ts`
 
-Expected: FAIL — @@T4_FAIL@@
+Expected: FAIL — `Test Files  1 failed (1)`, `Tests  no tests`: `Cannot find module '../src/channels/whatsapp/whatsapp-new-contacts.js'`.
 
 - [ ] **Step 3: Новые контакты, чтение события, удаление события исключения**
 
@@ -2664,13 +2664,13 @@ Expected: `reading answers all`.
 
 Run: `pnpm vitest run apps/api/test/answer-all-reading.int-spec.ts apps/api/test/waha-events.int-spec.ts apps/api/test/waha-pipeline.int-spec.ts apps/api/test/channel-event-processor.int-spec.ts`
 
-Expected: PASS — @@T4_PASS@@
+Expected: PASS — `Test Files  4 passed (4)`, `Tests  53 passed (53)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; @@T4_CHECK@@
+Expected: код 0; `Tests  3381 passed (3381)`, `Test Files  353 passed (353)`; `typecheck`, `eslint`, `prettier`, `pnpm build` — код 0. Отступление прогона: `eslint` — `beforeAll` без `await` не `async`, `expect.any(String) as unknown` в ожидаемых строках журнала (`no-unsafe-assignment`). План исправлен, тест записан из плана заново.
 
 - [ ] **Step 6: Коммит**
 
