@@ -234,11 +234,17 @@ export class AiLeads {
           customerId: conversations.customerId,
           channel: conversations.channel,
           phone: customers.phone,
+          erasedAt: customers.erasedAt,
         })
         .from(conversations)
         .innerJoin(customers, eq(customers.id, conversations.customerId))
-        .where(eq(conversations.id, request.conversationId));
+        .where(eq(conversations.id, request.conversationId))
+        .for('share', { of: customers });
       if (conversation === undefined) throw new Error('the conversation of a shown offer is gone');
+      // An administrator erased the customer's data while the offer was rechecked (stage 6,
+      // part 4; the erasure holds the customer's row `FOR UPDATE`, so this waited for it): no
+      // lead keeps a name of theirs again.
+      if (conversation.erasedAt !== null) return { kind: 'unavailable' };
       const [identity] = await tx
         .select({ phone: customerIdentities.externalId })
         .from(customerIdentities)

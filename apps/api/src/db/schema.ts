@@ -809,8 +809,12 @@ export const MESSAGE_STATUSES = [
   'cancelled',
 ] as const;
 export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
-/** An attachment is `pending` until `media.fetch` stores its file, or `failed`. */
-export const ATTACHMENT_STATUSES = ['pending', 'stored', 'failed'] as const;
+/**
+ * An attachment is `pending` until `media.fetch` stores its file, or `failed`; `expired` — its file
+ * went (stage 6, part 4): past `storage.attachmentDays`, or with the customer's data erased. The
+ * row stays (the message, the cost of its transcription), without the file, its name and its text.
+ */
+export const ATTACHMENT_STATUSES = ['pending', 'stored', 'failed', 'expired'] as const;
 export type AttachmentStatus = (typeof ATTACHMENT_STATUSES)[number];
 /**
  * What became of the text the AI reads instead of a file (stage 5, part 4: the transcript of a
@@ -875,6 +879,12 @@ export const customers = pgTable(
     avatarKey: text('avatar_key'),
     /** When WhatsApp was last asked about the profile (a failed ask: set so it is asked again in an hour); empty until then. */
     profileCheckedAt: timestamp('profile_checked_at', { withTimezone: true }),
+    /**
+     * When an administrator erased the customer's data («Удалить данные клиента», stage 6, part 4):
+     * the names, the number, the identities, the texts and the files went, the row stays for the
+     * conversations and the leads it holds. Empty — never erased.
+     */
+    erasedAt: timestamp('erased_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1190,6 +1200,11 @@ export const attachments = pgTable(
   },
   (t) => [
     uniqueIndex('attachments_message_id_position_key').on(t.messageId, t.position),
+    // The stored files by their age (stage 6, part 4): the cleanup expires those older than
+    // `storage.attachmentDays`; the expired ones and those never stored are not in it.
+    index('attachments_stored_created_at_idx')
+      .on(t.createdAt)
+      .where(sql`${t.status} = 'stored'`),
     check('attachments_status_check', sql`${t.status} in ${sqlList(ATTACHMENT_STATUSES)}`),
     check('attachments_position_check', sql`${t.position} >= 0`),
     check('attachments_size_check', sql`${t.size} >= 0`),
@@ -1225,6 +1240,18 @@ export const attachments = pgTable(
     ),
   ],
 );
+
+/**
+ * The files of our storage that no row refers to any more and that are still to remove (stage 6,
+ * part 4): what lets a file go (the retention of the attachments, the erasure of a customer) writes
+ * its key here in the transaction that changes the row; the file is removed after the commit, then
+ * the key. What a failure left between them, the cleanup removes (removeQueuedFiles).
+ */
+export const fileRemovals = pgTable('file_removals', {
+  /** The key of the file (`whatsapp/2026/10/<attachment id>`, `whatsapp/avatars/<customer id>`). */
+  storageKey: text('storage_key').primaryKey(),
+  createdAt: createdAt(),
+});
 
 /**
  * Every event a channel sent us, as it came, of the chats the allow-list has (part 2 writes it

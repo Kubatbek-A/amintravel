@@ -16,6 +16,7 @@ import { AiTurnSchedule, type TurnPace } from './ai-turn-schedule.js';
 import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
 import { cancelHandoffReplies, cancelQueuedAiReplies, modeBefore } from './conversation-modes.js';
 import { withoutCustomerData } from './data-error.js';
+import { lockIdentities } from './identity-locks.js';
 import { addModeNote } from './system-notes.js';
 
 /** A file of an incoming message, as the channel describes it before `media.fetch` copies it. */
@@ -316,16 +317,11 @@ export class ConversationsStore {
     tx: Tx,
     message: InboundMessage | PhoneMessage,
   ): Promise<{ customerId: string; otherCustomers: string[] }> {
-    const keys = [
-      ...new Set(
-        message.identities.map(
-          (identity) => `${message.channel}:${identity.kind}:${identity.externalId}`,
-        ),
-      ),
-    ].sort();
-    for (const key of keys) {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
-    }
+    // The same locks as the erasure of a customer (stage 6, part 4): lockIdentities.
+    await lockIdentities(
+      tx,
+      message.identities.map((identity) => ({ channel: message.channel, ...identity })),
+    );
     const known = await tx
       .select({
         customerId: customerIdentities.customerId,

@@ -18,6 +18,7 @@ import { KnowledgeAdminModule } from './knowledge/knowledge-admin.module.js';
 import { LeadsAdminModule } from './leads/leads-admin.module.js';
 import { loggerModule } from './logging/logger.js';
 import { ManagersModule } from './managers/managers.module.js';
+import { PrivacyModule } from './privacy/privacy.module.js';
 import { QueueModule } from './queue/queue.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
 import { SearchModule } from './search/search.module.js';
@@ -59,6 +60,8 @@ export class WebModule {
         AiAdminModule,
         KnowledgeAdminModule,
         LeadsAdminModule,
+        // The page of the privacy policy (stage 6, part 4): public, outside `/api`.
+        PrivacyModule,
       ],
       controllers: [HealthController],
       providers: [ReadinessService, { provide: APP_FILTER, useClass: AllExceptionsFilter }],

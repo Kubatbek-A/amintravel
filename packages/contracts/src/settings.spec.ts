@@ -4,6 +4,7 @@ import {
   ALLOWED_NUMBERS_MAX,
   isSettingKey,
   KGS_RATE_CURRENCIES,
+  PRIVACY_OPERATOR_MAX,
   SETTING_GROUPS,
   SETTING_KEYS,
   SETTINGS,
@@ -53,6 +54,8 @@ describe('the settings registry', () => {
       'watchdog.silenceMinutes': 0,
       'watchdog.reconcileMinutes': 5,
       'watchdog.sendFailuresBeforeRestart': 3,
+      'storage.attachmentDays': 0,
+      'storage.privacyOperator': { name: '', address: '', contact: '' },
     });
     expect(Object.isFrozen(SETTING_KEYS)).toBe(true);
   });
@@ -76,6 +79,7 @@ describe('the settings registry', () => {
       'business',
       'whatsapp',
       'watchdog',
+      'storage',
     ]);
     for (const group of SETTING_GROUPS) {
       expect(SETTING_KEYS.some((key) => SETTINGS[key].group === group)).toBe(true);
@@ -133,6 +137,12 @@ describe('the settings registry', () => {
       'watchdog.silenceMinutes': { kind: 'integer', min: 0, max: 1440, unit: 'minutes' },
       'watchdog.reconcileMinutes': { kind: 'integer', min: 1, max: 60, unit: 'minutes' },
       'watchdog.sendFailuresBeforeRestart': { kind: 'integer', min: 1, max: 20, unit: 'count' },
+      'storage.attachmentDays': { kind: 'integer', min: 0, max: 3650, unit: 'days' },
+      'storage.privacyOperator': {
+        kind: 'texts',
+        fields: ['name', 'address', 'contact'],
+        maxLength: 300,
+      },
     });
 
     for (const key of SETTING_KEYS) {
@@ -172,6 +182,21 @@ describe('the settings registry', () => {
     ['nothing', undefined],
   ])('refuses %s for an integer setting', (_name, value) => {
     expect(SETTINGS['search.supplierTimeoutSeconds'].schema.safeParse(value).success).toBe(false);
+  });
+
+  it('keeps files for good by default, and takes the details of the agency trimmed, empty or not', () => {
+    expect(SETTINGS['storage.attachmentDays'].default).toBe(0);
+    const { schema } = SETTINGS['storage.privacyOperator'];
+
+    expect(
+      schema.parse({ name: '  ОсОО «Тур»  ', address: '', contact: ' +996 555 000 111 ' }),
+    ).toEqual({ name: 'ОсОО «Тур»', address: '', contact: '+996 555 000 111' });
+    expect(
+      schema.safeParse({ name: 'а'.repeat(PRIVACY_OPERATOR_MAX + 1), address: '', contact: '' })
+        .success,
+    ).toBe(false);
+    expect(schema.safeParse({ name: 'Тур', address: '' }).success).toBe(false);
+    expect(PRIVACY_OPERATOR_MAX).toBe(300);
   });
 
   it('allows switching the search cache off, and nothing below that', () => {

@@ -5,12 +5,15 @@ import { LOGIN_WINDOW_MS } from '../auth/login-attempts.service.js';
 import { SESSION_ABSOLUTE_MS } from '../auth/sessions.service.js';
 import { removeOldAiTurns } from '../ai/ai-turn-retention.js';
 import { removeOldToolCalls } from '../ai/tool-call-retention.js';
+import { expireOldFiles, inBackupWindow } from '../conversations/attachment-retention.js';
 import { removeOldChannelEvents } from '../conversations/channel-event-retention.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
+import { removeQueuedFiles } from '../files/file-removals.js';
 import { FILE_STORAGE, type FileStorage } from '../files/file-storage.js';
 import { loginAttempts, managers, managerSessions } from '../db/schema.js';
 import { removeOldSearches } from '../search/search-retention.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { removeOldSupplierErrors } from '../suppliers/supplier-error-retention.js';
 
 export interface CleanupResult {
@@ -27,6 +30,15 @@ export interface CleanupResult {
   toolCalls: number;
   /** Turns of the AI started more than 180 days ago (and over) removed (their passes stay). */
   aiTurns: number;
+  /**
+   * Files of messages stored more than `storage.attachmentDays` ago expired, and profile pictures
+   * of customers without a message in those days (stage 6, part 4); none while the days are 0.
+   */
+  expiredAttachments: number;
+  expiredAvatars: number;
+  /** Queued files removed after their rows let them go; those that failed stay queued. */
+  removedFiles: number;
+  failedFiles: number;
   /** Files of messages left half-written more than a day ago removed. */
   partialFiles: number;
 }
@@ -38,15 +50,19 @@ export const PARTIAL_FILE_MAX_AGE_MS = 24 * 60 * 60_000;
  * Removes what the sign-in part leaves behind: login attempts older than the window they are
  * counted over, and sessions that are expired, older than the absolute limit, or belong to a
  * deactivated manager. Two statements; at the sizes the sign-in limits allow, scanning both tables
- * every 15 minutes is cheap, so no index is added for these predicates. Then the calls of the AI's
- * tools made more than 90 days ago (`removeOldToolCalls`: their input has the customer's name —
- * first, so no later step that fails puts it off), the searches older than 30 days with their
- * offers, in bounded batches (`removeOldSearches`; a lead made meanwhile on one of their offers
- * puts its search off, not the cleanup), the failed requests to suppliers older than 30 days
- * (`removeOldSupplierErrors`), the events of the channels received more than 30 days ago
- * (`removeOldChannelEvents`), the turns of the AI started more than 180 days ago and over (`removeOldAiTurns`;
- * their passes stay), and the files of messages a killed worker left half-written more than a day
- * ago (FileStorage.sweep; none without a storage; in the first quarter of every hour only).
+ * every 15 minutes is cheap, so no index is added for these predicates. Then the customer's data
+ * first, so no later step that fails puts it off: the calls of the AI's tools made more than 90 days
+ * ago (`removeOldToolCalls`: their input has the customer's name), the files of messages older than
+ * `storage.attachmentDays` (`expireOldFiles`, stage 6, part 4: none while the days are 0) and the
+ * queued files of the storage (`removeQueuedFiles`: after their rows, what this run expired and
+ * what a failure or the erasure of a customer left) — neither in the window of the nightly backup
+ * nor without a storage. Then the searches older than 30 days with their offers, in bounded batches
+ * (`removeOldSearches`; a lead made meanwhile on one of their offers puts its search off, not the
+ * cleanup), the failed requests to suppliers older than 30 days (`removeOldSupplierErrors`), the
+ * events of the channels received more than 30 days ago (`removeOldChannelEvents`), the turns of
+ * the AI started more than 180 days ago and over (`removeOldAiTurns`; their passes stay), and the
+ * files of messages a killed worker left half-written more than a day ago (FileStorage.sweep; none
+ * without a storage; in the first quarter of every hour only).
  */
 @Injectable()
 export class CleanupService {
@@ -54,6 +70,9 @@ export class CleanupService {
     @InjectDb() private readonly db: Db,
     @InjectPinoLogger(CleanupService.name) private readonly logger: PinoLogger,
     @Optional() @Inject(FILE_STORAGE) private readonly storage: FileStorage | null = null,
+    @Optional()
+    @Inject(SettingsService)
+    private readonly settings: Pick<SettingsService, 'current'> | null = null,
   ) {}
 
   async run(now = new Date()): Promise<CleanupResult> {
@@ -77,6 +96,16 @@ export class CleanupService {
       );
     // The customer's data first: a step that fails after it does not put it off.
     const removedToolCalls = await removeOldToolCalls(this.db, now);
+    // Files go neither while the nightly backup counts and copies them nor without a storage.
+    const filesStill = this.storage === null || inBackupWindow(now);
+    const days =
+      filesStill || this.settings === null
+        ? 0
+        : await this.settings.current('storage.attachmentDays');
+    const expired = await expireOldFiles(this.db, now, days);
+    const files = filesStill
+      ? { removed: 0, failed: 0 }
+      : await removeQueuedFiles(this.db, this.storage);
     const removedSearches = await removeOldSearches(this.db, now);
     const removedSupplierErrors = await removeOldSupplierErrors(this.db, now);
     const removedChannelEvents = await removeOldChannelEvents(this.db, now);
@@ -95,6 +124,10 @@ export class CleanupService {
       channelEvents: removedChannelEvents,
       toolCalls: removedToolCalls,
       aiTurns: removedAiTurns,
+      expiredAttachments: expired.attachments,
+      expiredAvatars: expired.avatars,
+      removedFiles: files.removed,
+      failedFiles: files.failed,
       partialFiles,
     };
     this.logger.info(result, 'cleanup done');

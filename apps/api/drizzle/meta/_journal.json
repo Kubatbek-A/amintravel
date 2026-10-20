@@ -267,6 +267,13 @@
       "when": 1792201204309,
       "tag": "0037_ops_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1792491982227,
+      "tag": "0038_storage_privacy",
+      "breakpoints": true
     }
   ]
 }

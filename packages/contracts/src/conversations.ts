@@ -45,7 +45,11 @@ export const MESSAGE_STATUSES = [
   'cancelled',
 ] as const;
 export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
-export const ATTACHMENT_STATUSES = ['pending', 'stored', 'failed'] as const;
+/**
+ * `expired` — the file went (stage 6, part 4): past the time files are kept, or with the customer's
+ * data erased; the message stays.
+ */
+export const ATTACHMENT_STATUSES = ['pending', 'stored', 'failed', 'expired'] as const;
 export type AttachmentStatus = (typeof ATTACHMENT_STATUSES)[number];
 /**
  * What became of the text the AI reads instead of a file (stage 5, parts 4 and 5): being made,
@@ -107,6 +111,11 @@ export const ConversationSummarySchema = z.object({
      * never WhatsApp's address; null when there is none.
      */
     avatarUrl: z.string().nullable(),
+    /**
+     * When an administrator erased the customer's data (stage 6, part 4): the conversation keeps
+     * its messages without texts and files, the customer without names and number; null — never.
+     */
+    erasedAt: Iso.nullable(),
   }),
   mode: z.enum(CONVERSATION_MODES),
   status: z.enum(CONVERSATION_STATUSES),

@@ -22,6 +22,7 @@ import { useCurrentManager } from '../auth/session.js';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { conversationsErrorMessage } from '../conversations/conversations-error.js';
 import { CustomerNameEditor } from '../conversations/customer-name.js';
+import { EraseCustomerButton } from '../conversations/erase-customer.js';
 import { MessageItem } from '../conversations/message-item.js';
 import { MessageList } from '../conversations/message-list.js';
 import { RefreshButton } from '../conversations/refresh-button.js';
@@ -156,6 +157,8 @@ export function ConversationPage() {
     const title = customerTitle(current.customer, t);
     const { phone, whatsappName, avatarUrl } = current.customer;
     const actions = actionsOf(current, me.data?.id);
+    // The customer's data was erased (stage 6, part 4): nothing of them is left to show or edit.
+    const erased = current.customer.erasedAt !== null;
     content = (
       <Stack>
         <Group justify="space-between" align="flex-start">
@@ -177,7 +180,12 @@ export function ConversationPage() {
                 </Text>
               )}
               <ConversationBadges conversation={current} />
-              <CustomerNameEditor conversationId={current.id} customer={current.customer} />
+              {!erased && (
+                <CustomerNameEditor conversationId={current.id} customer={current.customer} />
+              )}
+              {!erased && me.data?.role === 'admin' && (
+                <EraseCustomerButton conversationId={current.id} customerId={current.customer.id} />
+              )}
             </Stack>
           </Group>
           <Group gap="xs" align="flex-start">
@@ -205,13 +213,22 @@ export function ConversationPage() {
             {t(`conversations.conversation.attentionText.${current.attention}`)}
           </Alert>
         )}
-        <Messages conversationId={current.id} onReply={current.listed ? setReplyTo : undefined} />
-        <ReplyForm
-          conversationId={current.id}
-          blocked={current.listed ? undefined : t('conversations.reply.notListed')}
-          replyTo={current.listed ? replyTo : undefined}
-          onCancelReply={() => setReplyTo(undefined)}
-        />
+        {erased ? (
+          <Alert color="gray">{t('conversations.customer.erase.done')}</Alert>
+        ) : (
+          <>
+            <Messages
+              conversationId={current.id}
+              onReply={current.listed ? setReplyTo : undefined}
+            />
+            <ReplyForm
+              conversationId={current.id}
+              blocked={current.listed ? undefined : t('conversations.reply.notListed')}
+              replyTo={current.listed ? replyTo : undefined}
+              onCancelReply={() => setReplyTo(undefined)}
+            />
+          </>
+        )}
       </Stack>
     );
   }

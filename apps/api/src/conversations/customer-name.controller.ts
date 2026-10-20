@@ -4,7 +4,7 @@ import {
   type CustomerNameResponse,
 } from '@amin/contracts';
 import { Body, Controller, NotFoundException, Param, Put } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import * as z from 'zod';
 import type { AuthContext } from '../auth/auth-context.js';
@@ -21,7 +21,8 @@ import { withoutCustomerData } from './data-error.js';
  * shown before every other — the name of the phone's book, the one the customer gave, the one of
  * WhatsApp; an empty one takes it away, and the automatic name is shown again. The conversations of
  * the customer change with it (`updated_at`), so the other open panels read them again (the trigger
- * of migration 0018). The log names who did it and whether the name was taken away — never the name.
+ * of migration 0018). A customer an administrator erased (stage 6, part 4) is given no name again: 404,
+ * as for one that is not there. The log names who did it and whether the name was taken away — never the name.
  */
 @Controller('customers')
 export class CustomerNameController {
@@ -42,7 +43,7 @@ export class CustomerNameController {
         const named = await tx
           .update(customers)
           .set({ manualName, updatedAt: sql`now()` })
-          .where(eq(customers.id, id))
+          .where(and(eq(customers.id, id), isNull(customers.erasedAt)))
           .returning({ id: customers.id });
         if (named.length === 0) return false;
         await tx

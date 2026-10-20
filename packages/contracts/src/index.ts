@@ -6,6 +6,7 @@ export * from './auth.js';
 export * from './channels.js';
 export * from './conversation-refresh.js';
 export * from './conversations.js';
+export * from './customer-erase.js';
 export * from './deliveries.js';
 export * from './error-log.js';
 export * from './errors.js';
