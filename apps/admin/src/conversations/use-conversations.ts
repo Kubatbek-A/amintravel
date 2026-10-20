@@ -5,6 +5,7 @@ import {
   actOnConversation,
   type ConversationAction,
   editMessage,
+  eraseCustomer,
   getConversation,
   getRefresh,
   getShownOffers,
@@ -101,6 +102,15 @@ export function useCustomerName(conversationId: string) {
       void client.invalidateQueries({ queryKey: conversationKey(conversationId) });
       void client.invalidateQueries({ queryKey: conversationListsKey() });
     },
+  });
+}
+
+/** «Удалить данные клиента» (stage 6, part 4): then the conversation shows the customer erased. */
+export function useEraseCustomer(conversationId: string) {
+  const refresh = useRefresh(conversationId);
+  return useMutation({
+    mutationFn: (customerId: string) => eraseCustomer(customerId),
+    onSuccess: refresh,
   });
 }
 

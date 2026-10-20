@@ -144,6 +144,13 @@ function Attachment({ file }: { file: AttachmentView }) {
       </Text>
     );
   }
+  if (file.status === 'expired') {
+    return (
+      <Text size="sm" c="dimmed">
+        {t('conversations.files.expired')}
+      </Text>
+    );
+  }
   const url = attachmentUrl(file.id);
   if (isInlineImage(file.mimeType)) {
     return (

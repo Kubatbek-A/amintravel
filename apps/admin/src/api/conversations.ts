@@ -4,6 +4,9 @@ import {
   ConversationSummarySchema,
   type ConversationsResponse,
   ConversationsResponseSchema,
+  CUSTOMER_ERASE_WORD,
+  type CustomerEraseResponse,
+  CustomerEraseResponseSchema,
   type CustomerNameResponse,
   CustomerNameResponseSchema,
   type EditResponse,
@@ -132,6 +135,18 @@ export function setCustomerName(customerId: string, name: string): Promise<Custo
     method: 'PUT',
     body: { name },
     schema: CustomerNameResponseSchema,
+  });
+}
+
+/**
+ * «Удалить данные клиента» (stage 6, part 4): an administrator's, confirmed by the word the
+ * dialog asked to type; cannot be undone.
+ */
+export function eraseCustomer(customerId: string): Promise<CustomerEraseResponse> {
+  return apiRequest(`/customers/${encodeURIComponent(customerId)}/erase`, {
+    method: 'POST',
+    body: { confirm: CUSTOMER_ERASE_WORD },
+    schema: CustomerEraseResponseSchema,
   });
 }
 

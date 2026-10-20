@@ -19,9 +19,14 @@ export function customerTitle(
     manualName?: string | null;
     contactName?: string | null;
     whatsappName?: string | null;
+    /** When the customer's data was erased (stage 6, part 4): named as erased, nothing else. */
+    erasedAt?: string | null;
   },
   t: TFunction,
 ): string {
+  if (customer.erasedAt !== undefined && customer.erasedAt !== null) {
+    return t('conversations.erasedName');
+  }
   for (const name of [
     customer.manualName,
     customer.contactName,
