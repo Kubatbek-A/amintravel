@@ -387,7 +387,8 @@ export const SETTINGS = {
   /**
    * How long the channel may stay without an event of a listed chat before the watchdog restarts
    * the session; 0 — never (stage 3: the owner's personal number with a few test numbers is quiet
-   * for hours; spec, section 8 «Сторож канала»).
+   * for hours; spec, section 8 «Сторож канала»). While «Отвечать всем» is on, only the time within
+   * `business.workHours` counts (stage 6, part 5; 120 on the working number).
    */
   'watchdog.silenceMinutes': integerSetting('watchdog', { min: 0, max: 1440, unit: 'minutes' }, 0),
   /** How often the reconcile reads the latest messages of the listed chats. */
