@@ -980,7 +980,7 @@ describe('the turns of the AI answering all', () => {
 
 Run: `pnpm vitest run apps/api/src/conversations/contact-policy-answer-all.spec.ts apps/api/src/channels/whatsapp/waha-lid-address.spec.ts apps/api/test/ai-turns-answer-all.int-spec.ts`
 
-Expected: FAIL — @@T2_FAIL@@
+Expected: FAIL — `Test Files  3 failed (3)`, `Tests  2 failed (2)`: `contact-policy-answer-all.spec.ts` и `ai-turns-answer-all.int-spec.ts` — `Cannot find module './contact-policy.js'`; `waha-lid-address.spec.ts` — `chatIdOfAddress is not a function` и `expected [ [ 'sendSeen', …(1) ], …(4) ] to deeply equal [ … ]` (шлюз шлёт в `<lid>@lid@c.us`).
 
 - [ ] **Step 3: Переименовать `ContactAllowList` в `ContactPolicy` во всех местах**
 
@@ -1006,6 +1006,8 @@ for name in files:
         text = text.replace('private readonly allowList: ContactPolicy', 'private readonly policy: ContactPolicy')
         text = text.replace('this.allowList.', 'this.policy.')
     p.write_text(text)
+# The shorter name makes some lines fit on one: formatted as the check wants them.
+subprocess.run(['pnpm', 'exec', 'prettier', '--log-level', 'warn', '--write', *files], check=True)
 left = subprocess.run(
     ['git', 'grep', '-n', '-e', 'ContactAllowList', '-e', 'contact-allow-list', '-e', 'this.allowList', '--', 'apps/api'],
     capture_output=True, text=True,
@@ -1016,7 +1018,7 @@ print(f'{len(files)} files renamed')
 PY
 ```
 
-Expected: `@@T2_RENAMED@@ files renamed`.
+Expected: `47 files renamed`.
 
 - [ ] **Step 4: Правило контактов, адрес LID, ход AI**
 
@@ -1041,8 +1043,7 @@ export interface ContactIdentity {
  * on: the agency's working number).
  */
 export type ContactRule =
-  | { kind: 'list'; numbers: readonly string[] }
-  | { kind: 'all'; excluded: readonly string[] };
+  { kind: 'list'; numbers: readonly string[] } | { kind: 'all'; excluded: readonly string[] };
 
 /** Whether the rule has any chat at all: a list with a number in it, or «Отвечать всем». */
 export function ruleHasChats(rule: ContactRule): boolean {
@@ -1189,6 +1190,17 @@ def edit(path, pairs):
         text = text.replace(old, new)
     p.write_text(text)
 
+edit('apps/api/src/conversations/contact-policy.spec.ts', [
+    (
+        """    expect([...listed]).toEqual(['by number']);
+    expect(reads).toBe(1);
+""",
+        """    expect([...listed]).toEqual(['by number']);
+    // Once for all the contacts: the switch «Отвечать всем», then the list (stage 6, part 5).
+    expect(reads).toBe(2);
+""",
+    ),
+])
 edit('apps/api/src/channels/whatsapp/waha-ids.ts', [
     (
         """/** WhatsApp's own id of a message: letters and digits (`3EB0C431C2E4D5F6A7B8`). */
@@ -1351,13 +1363,13 @@ Expected: `policy wired`.
 
 Run: `pnpm vitest run apps/api/src/conversations/contact-policy-answer-all.spec.ts apps/api/src/conversations/contact-policy.spec.ts apps/api/src/channels/whatsapp/waha-lid-address.spec.ts apps/api/src/channels/whatsapp/waha-gateway.spec.ts apps/api/test/ai-turns-answer-all.int-spec.ts apps/api/test/ai-turns.int-spec.ts`
 
-Expected: PASS — @@T2_PASS@@
+Expected: PASS — `Test Files  6 passed (6)`, `Tests  71 passed (71)`.
 
 - [ ] **Step 6: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; @@T2_CHECK@@
+Expected: код 0; `Tests  3354` (`3353 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  350`; `pnpm build` (отдельно) — код 0. Отступления прогона: (1) прежний тест `contact-policy.spec.ts` «reading it once» насчитал 2 чтения настроек (выключатель и список — один раз на все контакты, смысл тот же): ожидание 1 → 2 с комментарием — правкой шага 4; (2) `prettier`: тип `ContactRule` — в одну строку, а после переименования в `conversations.module.ts` и `message-changes.ts` строки поместились в одну — шаг 3 форматирует переименованные файлы (`prettier --write`). План исправлен, задача применена заново с чистого `HEAD`.
 
 - [ ] **Step 7: Коммит**
 
@@ -1504,7 +1516,11 @@ describe('the WAHA intake answering all', () => {
     async (name) => {
       const { intake } = intakeAnsweringAll([EXCLUDED]);
 
-      for (const chat of [`${EXCLUDED}@c.us`, `${EXCLUDED}@s.whatsapp.net`, `${EXCLUDED_LID}@lid`]) {
+      for (const chat of [
+        `${EXCLUDED}@c.us`,
+        `${EXCLUDED}@s.whatsapp.net`,
+        `${EXCLUDED_LID}@lid`,
+      ]) {
         expect(await intake.receive(delivery(event(name, incoming(chat))))).toEqual(
           droppedAs(name, 'excluded'),
         );
@@ -2016,9 +2032,9 @@ describe('reading the events of WhatsApp answering all', () => {
       message: 'whatsapp new contact checked',
       fields: { eventId: expect.any(String), preexisting: false },
     });
-    expect(await db.select().from(whatsappContacts).where(eq(whatsappContacts.number, phone))).toEqual(
-      [],
-    );
+    expect(
+      await db.select().from(whatsappContacts).where(eq(whatsappContacts.number, phone)),
+    ).toEqual([]);
   });
 
   it('gives a contact that wrote before the connection to a manager', async () => {
@@ -2132,7 +2148,12 @@ describe('reading the events of WhatsApp answering all', () => {
     );
     const [row] = await db
       .insert(channelEvents)
-      .values({ channel: 'whatsapp', sourceId: `evt_${randomUUID()}`, event: 'message.any', payload })
+      .values({
+        channel: 'whatsapp',
+        sourceId: `evt_${randomUUID()}`,
+        event: 'message.any',
+        payload,
+      })
       .returning({ id: channelEvents.id });
     events.push(row!.id);
 
@@ -2143,7 +2164,9 @@ describe('reading the events of WhatsApp answering all', () => {
       await db
         .select()
         .from(customerIdentities)
-        .where(or(eq(customerIdentities.externalId, phone), eq(customerIdentities.externalId, hidden))),
+        .where(
+          or(eq(customerIdentities.externalId, phone), eq(customerIdentities.externalId, hidden)),
+        ),
     ).toEqual([]);
     expect(lines).toContainEqual({
       message: 'channel event applied',
@@ -2361,7 +2384,10 @@ export class WhatsAppNewContacts {
   async #askNumber(lid: string): Promise<string | undefined> {
     if (this.client === null) return undefined;
     try {
-      const number = await this.client.numberOfLid(lid, AbortSignal.timeout(NEW_CONTACT_TIMEOUT_MS));
+      const number = await this.client.numberOfLid(
+        lid,
+        AbortSignal.timeout(NEW_CONTACT_TIMEOUT_MS),
+      );
       return number ?? undefined;
     } catch {
       this.logger.warn({}, 'whatsapp lid not resolved: WAHA did not answer');
@@ -2795,7 +2821,15 @@ describe('the jobs of WhatsApp answering all', () => {
     return { client: client as unknown as WahaClient, asked };
   };
   const reconciler = (client: WahaClient) =>
-    new WhatsAppReconciler(client, db, new ChannelWatch(db, queue), contacts, settings, queue, logger);
+    new WhatsAppReconciler(
+      client,
+      db,
+      new ChannelWatch(db, queue),
+      contacts,
+      settings,
+      queue,
+      logger,
+    );
 
   beforeAll(async () => {
     pool = createPool(
@@ -4233,8 +4267,8 @@ describe('the erasure of the data of WAHA', () => {
   const forgotten = async () =>
     (await db.select().from(whatsappSession).where(eq(whatsappSession.name, 'default'))).length ===
       0 &&
-    (await db.select().from(whatsappContacts).where(eq(whatsappContacts.number, NUMBER)))
-      .length === 0;
+    (await db.select().from(whatsappContacts).where(eq(whatsappContacts.number, NUMBER))).length ===
+      0;
 
   beforeAll(async () => {
     const base = await waha.start();
@@ -4256,7 +4290,9 @@ describe('the erasure of the data of WAHA', () => {
     await db
       .insert(whatsappSession)
       .values({ name: 'default', connectedAt: new Date('2026-10-10T08:00:00Z') });
-    await db.insert(whatsappContacts).values({ number: NUMBER, lid: '123456789', preexisting: true });
+    await db
+      .insert(whatsappContacts)
+      .values({ number: NUMBER, lid: '123456789', preexisting: true });
     waha.on('POST /api/sessions/default/logout', {
       status: 201,
       json: { name: 'default', status: 'STOPPED' },
@@ -4918,7 +4954,10 @@ function removeOldImages(
   const run = spawnSync(
     'bash',
     ['-c', `set -euo pipefail\n${definition}remove_old_images "$@"`, 'bash', ...args],
-    { env: { ...process.env, PATH: `${bin}:${process.env['PATH']}`, FAKE: root }, encoding: 'utf8' },
+    {
+      env: { ...process.env, PATH: `${bin}:${process.env['PATH']}`, FAKE: root },
+      encoding: 'utf8',
+    },
   );
   const removed = readFileSync(join(root, 'removed'), 'utf8').split('\n').filter(Boolean);
   return { status: run.status, removed };
