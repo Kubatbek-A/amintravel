@@ -1,5 +1,67 @@
-# Этап 6, часть 5. «Отвечать всем» — черновик
+# Этап 6, часть 5. «Отвечать всем»: правило контактов вместо списка разрешённых номеров, исключения, `preexisting` нового контакта, LID без номера, сверка и «Обновить все» по диалогам, тишина сторожа в рабочие часы, «Отвязать и стереть данные WAHA», образы Caddy — Implementation Plan
 
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ] `) syntax for tracking.
+
+**Основа — `main` `6489997`** (часть 4 слита и выложена: миграция `0038_storage_privacy`, «Удалить данные клиента», `/privacy`; до части — `Tests  3330` (`3329 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`), `Test Files  346`; 39 миграций, последняя `0038_storage_privacy`). Рабочая ветка `stage-6-part-5` (worktree `$S/s6p5-run`, `S=/private/tmp/claude-501/-Users-gulbadam-Desktop-Own-untitled-folder/05ff7293-c1d9-4aba-9f40-ed3079fc8e8c/scratchpad`). **Миграции нет** (номер `0039` не занимается).
+
+**Goal:** К подключению рабочего номера (часть 6) у платформы есть режим «Отвечать всем»: все личные чаты номера, кроме списка исключений, принимаются, хранятся и получают ответ AI; клиент, писавший на номер до подключения, уходит менеджеру; клиент, известный только по скрытому идентификатору WhatsApp (LID), тоже получает ответ; сверка, профили, счёт потерь и «Обновить все» работают на рабочем объёме; сторож не перезапускает сессию из-за ночной тишины; администратор может отвязать номер и стереть копию его данных в WAHA на сервере. **Режим выключен по умолчанию, и на сервере до части 6 ничего не меняется:** при выключенном всё идёт по списку разрешённых номеров ровно как до части — прежние тесты списка проходят без правок смысла. Заодно выкладка перестаёт копить образы Caddy на диске сервера.
+
+**Architecture:** Одно правило контактов — `ContactPolicy` (было `ContactAllowList`, `apps/api/src/conversations/contact-policy.ts`): `ContactRule` = `list` (номера `whatsapp.allowedNumbers`, «Отвечать всем» выключено) или `all` (любой личный контакт, кроме `whatsapp.excludedNumbers`; контакт только с LID — тоже). Прежний интерфейс (`admits`, `listedNumbers`, `listedContacts`) остаётся у всех мест, что его спрашивали (хранение, правки и реакции, ответ, отправка, правка из админки, файлы, расшифровка, описание фото, ход AI, «Диалоги»); места, читавшие список напрямую (webhook, сверка, `whatsapp.contacts`, профили, сторож, потери, «Обновить»), получают правило через `ContactPolicy`, построенный из `SettingsService` (конструкторы и их тесты не меняются). `listedNumbers` — куда может уйти сообщение: номера по правилу или, у клиента только с LID, его чат `<lid>@lid` (шлюз и правка — `chatIdOfAddress`). Webhook (web) читает правило из кеша настроек: исключение — `excluded` (только счётчик), LID, который никто ещё не сопоставил, при «Отвечать всем» принимается. Worker при «Отвечать всем» читает событие через `WhatsAppNewContacts`: номер LID — из `whatsapp_contacts` (LID исключений), из идентификаторов известного клиента или у WAHA (`GET /api/default/lids/<lid>@lid`, ≤ 3 с); исключение — событие удаляется; первое сообщение нового контакта (ни у одного клиента нет его идентификаторов) — один вопрос WAHA о сообщениях до подключения (≤ 3 с; было или WAHA не ответил — диалог создаётся `human`). Ход AI при «Отвечать всем» не ждёт пометок `whatsapp_contacts`: `preexisting` решён до создания диалога. `whatsapp.contacts` при «Отвечать всем» держит в `whatsapp_contacts` только исключения с их LID, профили — клиентов недели; сверка — чаты диалогов за сутки; потери — по всем событиям сообщений за сутки; «Обновить все» — задача `conversation.refresh` на каждый диалог за сутки; тишина сторожа — только в рабочие часы (`workTimeBetween`). «Каналы»: «Отвязать и стереть данные WAHA» — `logout`, забыть момент подключения и LID, `DELETE /api/sessions/default` (слово «стереть», только `admin`). `deploy.sh` удаляет старые образы приложения и Caddy по id (`remove_old_images`), оставляя новый и прежний каждого.
+
+**Tech Stack:** TypeScript 6, NestJS 12 (Fastify), Drizzle ORM 0.45, PostgreSQL 18, pg-boss, React 19 + Mantine (админка), Vitest 5, Playwright (`e2e-smoke.sh`), bash + `shellcheck` (`koalaman/shellcheck:v0.11.0`). Новых зависимостей, переменных окружения и миграций нет.
+
+**Spec:** `docs/superpowers/specs/2026-10-05-travel-platform-design.md` — разделы 4 («Настройки», WhatsApp), 8 («WhatsApp — шлюз WAHA»: `preexisting`, LID, исключения, сторож, сверка, сессия в копиях), 17 (вопрос 7). Карта этапа: `docs/superpowers/plans/2026-10-16-stage-6/README.md` — раздел 1, 2 («Список разрешённых номеров», «Хранилище WAHA»), 3 («“Отвечать всем”», «Новый контакт: `preexisting`», «LID без номера», «Сверка, профили, “Обновить все”», «Сторож и рабочие часы», «Переход на рабочий номер»), 3г (часть 5), 4 (строка 5), 5 («Переносы из части 2» — `lost_messages`, `whatsapp_unpaired` при отвязке; «из части 3» — «Образы Caddy на сервере»; «из части 4» — стёртый клиент без идентификаторов, хранилище WAHA, номер в списке и `settings_history`), 6, 7 (вопросы 10, 11, 13, 17), 9. Порядок работы — `docs/superpowers/PROCESS.md`.
+
+**Откуда взят код плана.** Текст плана написан сразу с полным кодом по `main` `6489997` (`contact-allow-list.ts` и 16 мест, что читают список; `waha-intake.ts`, `lid-directory.ts`, `waha-events.ts`, `channel-event-processor.ts`, `channel-gateway.ts`, `waha-gateway.ts`, `waha-client.ts`, `waha-ids.ts`, `whatsapp-contacts.ts`, `whatsapp-contacts-sync.ts`, `whatsapp-profiles.ts`, `whatsapp-reconcile.ts`, `lost-messages.ts`, `conversation-refresh.ts`, `whatsapp-watchdog.ts`, `whatsapp-session-admin.ts`, `channels.controller.ts`, `conversations-store.ts` — `preexisting` у нового диалога, один диалог на клиента и канал; `ai-turns.ts` — пометки `whatsapp_contacts`; `ai-leads.ts` — телефон заявки из идентификаторов; `work-hours.ts`, `ai-run-log.ts` — время Бишкека; `settings.ts` контрактов, `edit-setting-dialog.tsx`, `channels-page.tsx`; `deploy/deploy.sh` — удаление старых образов; тесты этих мест — как образцы); код отдельно не собирался и не запускался до плана. Затем план применён **один раз** к рабочей ветке задача за задачей (`apply-step.mjs`: файлы — ровно как в блоках, скрипты — как написаны), коммит на задачу; строки `Tests`, `Test Files` и описания падений ниже — из этого прогона. Отступления прогона — в описании шага «Прогнать все проверки» своей задачи: план исправлен, файлы записаны из плана заново, шаг повторён.
+
+**Решения части** (направление — карта этапа, разделы 3, 5 и 7; подробности выбраны здесь):
+
+| Что | Значение | Где |
+| --- | --- | --- |
+| Выключатель | `whatsapp.answerAll` — **выключен по умолчанию**; включает администратор в «Настройки» → WhatsApp после галочки «Понимаю, включить» (выключение — без вопросов: это откат); как любая настройка — только `admin`, в `settings_history` с `actorId`. Изменение `answerAll`, `excludedNumbers` или `allowedNumbers` ставит `whatsapp.contacts` (LID исключений — сразу) | задача 1 |
+| Исключения | `whatsapp.excludedNumbers` — до 200 номеров формата `allowedNumbers`; при включении пусты (вопрос 10 раздела 7). Чат исключения **не хранится вовсе**: webhook отбрасывает его по номеру и по LID, который `whatsapp.contacts` узнал заранее (`excluded` — только счётчик); если LID узнан только worker при чтении (номер внесён в исключения минуту назад), событие удаляется из `channel_events`, ничего не пишется. Группы, статусы, каналы, рассылки и свой чат — отбрасываются всегда | задачи 1, 3, 4 |
+| Одно правило | `ContactPolicy.rule` — `list` или `all`; `answerAll` действует, только когда сохранён как `true` (заглушки настроек прежних тестов отвечают на любой ключ списком — для них это список, как раньше). Контакт без идентификаторов не допускается ни одним правилом: стёртый клиент части 4 обезврежен и при «Отвечать всем» (перенос части 4) | задача 2 |
+| `preexisting` | Ленивая проверка вместо загрузки списка чатов (правка §8): по первому сообщению нового контакта — ни у одного клиента нет его номера или LID — WAHA спрашивается один раз, было ли сообщение в его чатах (`<номер>@c.us`, `<lid>@lid`) до момента подключения (`hasMessageBefore`, ≤ 3 с на все вопросы). Было — диалог создаётся `human` (`conversations.preexisting`); **WAHA не ответил или не настроен — тоже `human`** (вопрос 11; менеджер может включить AI вручную). История до подключения отбрасывается раньше вопроса. Пометка — у диалога: он один на клиента и канал, поэтому миграция не нужна, и `whatsapp_contacts` не получает номеров клиентов | задача 4 |
+| LID без номера | webhook при «Отвечать всем» принимает LID, которого никто не сопоставил; worker берёт номер из `whatsapp_contacts`, из идентификаторов известного клиента, иначе (для сообщения) у WAHA — `GET /api/default/lids/<lid>@lid` (≤ 3 с). Не определился (или WAHA не ответил) — клиент только с LID: сообщение хранится, AI отвечает и «печатает» в чат `<lid>@lid`. **Заявка такого клиента — без телефона** (`create_lead` не меняется: телефон — канала, никогда не модели; менеджер отвечает в том же чате WhatsApp из «Диалогов» или с телефона) — решение автора по карте; AI не спрашивает телефон отдельно | задачи 2, 3, 4 |
+| Ход AI | при «Отвечать всем» не ждёт пометок `whatsapp_contacts` (`unchecked`): `preexisting` решён до создания диалога; адрес «печатает…» — по правилу (номер или чат LID); номер, внесённый в исключения после начала диалога, — `not_listed` | задача 2 |
+| `whatsapp.contacts` | при «Отвечать всем» в `whatsapp_contacts` — только исключения и их LID (`preexisting` не спрашивается: исключению не отвечают), номера списка забываются; профили — клиентов с сообщением за 7 дней (`refreshRecent`, по номеру, не исключений, не больше 3 за запуск, как раньше). Номер клиента в `whatsapp_contacts` не попадает — после «Удалить данные клиента» он остаётся только в WAHA (перенос части 4) | задача 5 |
+| Сверка | при «Отвечать всем» — чаты диалогов с сообщением за последние сутки (номер и LID клиента; только LID — его LID), до 100 клиентов за запуск, не исключений; не список чатов аккаунта: потерянное сообщение контакта без диалога сверка не найдёт (карта: так и задумано). «Обновить» одного диалога — `reconcileContact` (в том числе только LID) | задача 5 |
+| Потери | при «Отвечать всем» — по всем сохранённым событиям сообщений за сутки (все они — чаты, которые платформа принимает; исключения не хранятся). Отступление от карты («по диалогам за сутки»): счёт по всем событиям видит и потерю первого сообщения нового контакта; запрос — по индексу `channel_events_received_at_idx` | задача 5 |
+| «Обновить все» | при «Отвечать всем» — задача `conversation.refresh` на каждый диалог с сообщением за сутки (до 50, ключ — id диалога, как у «Обновить» одного; идут друг за другом), итог — число поставленных задач | задача 5 |
+| Тишина сторожа | при «Отвечать всем» `watchdog.silenceMinutes` считает только время внутри `business.workHours` (`workTimeBetween`, Бишкек UTC+6); при выключенном — подряд, как раньше. Значение (120 на рабочем номере) ставит координатор в части 6; сейчас 0 | задача 6 |
+| «Отвязать и стереть данные WAHA» | `POST /api/channels/whatsapp/erase` `{ "confirm": "стереть" }`, только `admin` (`underAdminAccessLock`): `logout` (отказ 4xx не мешает), платформа забывает момент подключения и LID, затем `DELETE /api/sessions/default` — сессия с хранилищем WAHA на сервере (сообщения, чаты, контакты номера). WAHA не ответил на отвязку — ничего не стирается. Тревога `whatsapp_unpaired` открывается (в базе есть сообщения WhatsApp) и закрывается после привязки по QR — так и задумано (перенос части 2). На телефоне всё остаётся, диалоги админки не трогаются. Решение I-1 этапа 3 — пересмотрено: на рабочем номере хранилище WAHA остаётся как есть (нужно для файлов, `preexisting`, сверки и имён), стирание — кнопкой по слову владельца (вопрос 13) | задача 7 |
+| Образы Caddy | `deploy.sh` запоминает id образа Caddy, служившего до выкладки (тег один на все сборки — новый образ забирает его), и после переключения удаляет образы приложения и Caddy по одному списку id (`remove_old_images`), оставляя новый и прежний каждого; не `prune`. Первая выкладка уберёт ~45 накопленных образов Caddy | задача 8 |
+| Номер в списке и `settings_history` | при «Отвечать всем» список разрешённых номеров не читается и номеров клиентов не хранит. Номера, внесённые в него на личном номере, остаются в настройке и её истории (данные администратора) — **вопрос владельцу** (раздел 7 карты, по умолчанию — список очищает координатор в части 6 перед «Отвечать всем», историю настроек не трогает) | задача 9 |
+
+**Часть готова, когда** задачи 1–9 закоммичены в рабочую ветку, `pnpm check` из корня завершается с кодом 0, `pnpm build && bash scripts/e2e-smoke.sh` — код 0, `check-files.mjs` — 0 расхождений. **Выкладка:** миграций нет; web и worker пересоздаются выкладкой; «Отвечать всем» выключено — на личном номере всё идёт по списку разрешённых номеров, как до части. **После выкладки** — координатор (задача 10, только числа).
+
+## Global Constraints
+
+Правила этапов 1–5 и частей 1–4 действуют полностью. К ним добавляются:
+
+1. **Безопасность, дословно от владельца:** «AI не должен напрямую получать supplier credentials. AI не должен напрямую обращаться к внешним API. AI работает только через наши backend tools.» Часть не даёт модели ни новых инструментов, ни данных: телефон заявки — по-прежнему только канала.
+2. **Личные данные:** в журнал процесса, в счётчики отбросов, в ответы ошибок и в выводы шагов координатора — только id, коды, «да/нет» и числа; ни номеров, ни LID, ни имён, ни текстов. Тесты журнала нового контакта, стирания данных WAHA и отбросов проверяют отсутствие номера.
+3. **Поведение до части 6 не меняется:** `whatsapp.answerAll` — `false`; при нём каждое место идёт по списку разрешённых номеров ровно как до части (прежние тесты списка не меняются по смыслу: в них переименован только класс `ContactAllowList` → `ContactPolicy` и путь файла).
+4. **Необратимое — только по слову владельца:** включение «Отвечать всем» на рабочем номере и стирание данных WAHA — решения части 6; код здесь выключен или за подтверждением словом.
+5. **Тесты** не ходят во внешний мир: WAHA — подделка (функции клиента или `FakeWahaServer`), реестр образов — одноразовый контейнер только в локальной проверке задачи 8.
+
+## Review Focus
+
+1. **Выключено — как раньше** (задачи 2–6): каждое из 16 мест при `answerAll = false` даёт то же, что `ContactAllowList`; заглушки настроек прежних тестов; число чтений настроек в webhook не растёт (кеш).
+2. **Исключения** (задачи 3, 4): чат исключения не хранится ни при каком пути (номер, известный LID, LID, узнанный worker, квитанция, правка, реакция, сверка); группы — никогда.
+3. **Новый контакт** (задача 4): WAHA спрашивается один раз и только о новом контакте, не дольше 3 с; нет ответа — `human`; история — до вопроса; в журнале нет номера.
+4. **LID без номера** (задачи 2, 4): сообщение хранится, ответ и «печатает» — в чат LID, правка из админки — туда же, заявка без телефона.
+5. **Рабочий объём** (задача 5): сверка, профили, «Обновить все» — пачками с пределами; `whatsapp_contacts` — только исключения.
+6. **Стирание данных WAHA** (задача 7): только `admin` и слово на сервере; порядок отвязка → забыть → удалить; отказ 4xx и 5xx.
+7. **Выкладка** (задача 8): у приложения остаются те же образы, что раньше; у Caddy — новый и служивший; образ, который использует контейнер, не роняет выкладку; `shellcheck`.
+
+**Сколько тестов проходит после каждой задачи** (полный `pnpm check` этого прогона). До части — `Tests  3330` (`3329 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`), `Test Files  346`:
+
+| После задачи | `Tests` и `Test Files` |
+| --- | --- |
+@@COUNTS_TABLE@@
+
+---
 ### Task 1: Настройки «Отвечать всем» и «Исключения» — выключено по умолчанию, включение с подтверждением
 
 Две настройки группы «WhatsApp»: `whatsapp.answerAll` (выключатель, по умолчанию выключен) и `whatsapp.excludedNumbers` (список номеров формата `allowedNumbers`, до 200, по умолчанию пуст). Пока выключатель выключен, исключения не читаются и всё работает по списку разрешённых номеров — как до части. Включение в админке просит подтверждения галочкой (предупреждение о том, что AI начнёт отвечать всем); выключение — без вопросов (это откат). Изменение любой из трёх настроек правила (`allowedNumbers`, `answerAll`, `excludedNumbers`) ставит задачу `whatsapp.contacts`, как сейчас изменение списка: LID номеров-исключений узнаются сразу (задача 5).
@@ -19,7 +81,42 @@ Run:
 
 ```bash
 while read -r hash file; do [ "$(git hash-object "$file")" = "$hash" ] || echo "ОТЛИЧАЕТСЯ: $file"; done <<'EOF2'
-@@BASE_HASHES@@
+cfe01ac9591b6c13cd34ccbd72ff79e0ad4abb3e packages/contracts/src/settings.ts
+78f25680f7ee35ec75ea43b6cc1349dc5361eb21 packages/contracts/src/settings.spec.ts
+bb83ff54c486ca48029046139763f6ef0507629d apps/admin/src/i18n/ru.ts
+2d2b45799c53bc9c87065c0d9e32cf0d5f92efa9 apps/admin/src/settings/edit-setting-dialog.tsx
+bc7c01fe36769598936a3d8c5c75c550e9d0c795 apps/api/src/settings/settings-admin.service.ts
+3ae7776e0ca95482823d7ea6a2e5ac809b0f5319 apps/api/test/settings-api.int-spec.ts
+432fc40cdc2902633bc582a89cf49c2df00c263f apps/api/src/conversations/contact-allow-list.ts
+b2ec34eba3148643165050adde84eeff96a5a96d apps/api/src/conversations/contact-allow-list.spec.ts
+36d51a7a127a27c0cf49221dbcba1c6bbdfd023f apps/api/src/ai/ai-turns.ts
+13eb62919e65ef90efa9f1e4a31e136c27be7631 apps/api/src/channels/whatsapp/waha-ids.ts
+158a9749c4e8211dfbbb0e1b03cb76dfdd54ba7b apps/api/src/channels/whatsapp/waha-gateway.ts
+80003d5bfc211ed7f936c1dbc7c3493d86c6b0d7 apps/api/src/channels/message-edits.ts
+5764b39dcd8f1fc97cfedbce4642f6292c112962 apps/api/src/channels/channel-gateway.ts
+23b33562730d0a57f64562b82bdfb2960cd9244f apps/api/src/channels/channel-intake.ts
+804fc9bfcc01de696fd146d73450699fb0c800cb apps/api/src/channels/whatsapp/waha-intake.ts
+d3c312e9b61a9b16c4296672fb57aadfdc5295d3 apps/api/src/channels/whatsapp/waha-client.ts
+7519f559cf82b8205a5994524bd7da13cdb35507 apps/api/src/channels/whatsapp/waha-events.ts
+a949a70e534417891482103fae21837212487647 apps/api/src/channels/channel-event-processor.ts
+42b0b04843a2fb1684fb9344ec133e731ff851a3 apps/api/src/channels/channels-worker.module.ts
+c021a14f724547565c5eb7912bf2573ce6cde5f2 apps/api/src/channels/whatsapp/whatsapp-contacts-sync.ts
+9e746f7990e26533ed79909a5554998bedaa3a47 apps/api/src/channels/whatsapp/whatsapp-profiles.ts
+bed35ad2592160d8a2d629515083288077ee0734 apps/api/src/channels/whatsapp/whatsapp-reconcile.ts
+c0c7278517dde8affc3ba0bf2d4648eb2b9c6396 apps/api/src/channels/whatsapp/lost-messages.ts
+adcbbef7b57276cd0c7aaaafc460333205603a0e apps/api/src/channels/whatsapp/conversation-refresh.ts
+cbb6d209dbf6ef68eb57a7e65a7e9f34be908ec6 apps/api/src/ai/work-hours.ts
+f199550060e237dd92ee06aaeb46b1ca04cdac2a apps/api/src/channels/whatsapp/whatsapp-watchdog.ts
+7b7634109d409b975a5b83fb7bae707722c38859 packages/contracts/src/channels.ts
+aef2c3e4a94b8ba2e9d412babf6efb3ddc6c29d3 apps/api/src/channels/whatsapp/whatsapp-session-admin.ts
+9427fe148826e0c617dd3e5b994d9ef80039b634 apps/api/src/channels/channels.controller.ts
+42fce7d4abe907c03cff81287b407c4b9d3bc2c7 apps/admin/src/api/channels.ts
+050f0546c85d96065d223cb487f052bddc76c2a7 apps/admin/src/channels/use-whatsapp.ts
+71a40c1b07aec7014a0ce8b9850d0e30139411ef apps/admin/src/pages/channels-page.tsx
+f60d26b320d6dcdbb0c1952c229160b888b2f54a deploy/deploy.sh
+7503112ff3590951d01219bb9fcfed969f3c11cc README.md
+ce1a5a665867101b8e1ea325734beee8c8b6ed8b docs/superpowers/specs/2026-10-05-travel-platform-design.md
+57caf426399ba903fd8e857d4e4c45b7d08fab41 docs/superpowers/plans/2026-10-16-stage-6/README.md
 EOF2
 echo checked
 ```
@@ -2558,6 +2655,2517 @@ Expected: код 0; @@T4_CHECK@@
 ```bash
 git add apps/api/src/channels/whatsapp/whatsapp-new-contacts.ts apps/api/src/channels/whatsapp/waha-events.ts apps/api/src/channels/channel-event-processor.ts apps/api/src/channels/channel-gateway.ts apps/api/src/channels/channels-worker.module.ts apps/api/test/answer-all-reading.int-spec.ts
 git commit -m "feat(whatsapp): while «Отвечать всем» is on the worker asks WAHA once about a new contact (preexisting, else a manager's; the number of a LID), keeps a customer by its LID alone and deletes the event of an exception
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+---
+### Task 5: Задачи worker по правилу — LID исключений, профили недавних клиентов, сверка по диалогам за сутки, потери, «Обновить все» задачей на диалог
+
+Места worker, читавшие `whatsapp.allowedNumbers` напрямую, переходят на правило (`ContactPolicy`), при выключенном «Отвечать всем» — ровно как до части:
+
+- `whatsapp.contacts`: при включённом — в `whatsapp_contacts` только исключения и их LID (по ним webhook отбрасывает чат исключения по LID); `preexisting` для них не спрашивается; профили — клиентов с сообщением за 7 дней (`refreshRecent`, не больше 3 за запуск, как раньше), не исключений, только по номеру;
+- сверка (`channel.reconcile`): при включённом — чаты диалогов с сообщением за последние сутки (номер и LID клиента; клиент только с LID — его LID), до 100 клиентов за запуск, кроме исключений; «Обновить» одного диалога сверяет его контакт (`reconcileContact`, в том числе клиента только с LID);
+- счёт потерянных сообщений (полоса «Каналов», тревога `lost_messages`): при включённом — по всем событиям сообщений за сутки (все они — чаты, которые платформа принимает: исключения не хранятся);
+- «Обновить все»: при включённом — по задаче `conversation.refresh` на каждый диалог с сообщением за сутки (ключ — id диалога, до 50; они идут друг за другом, как «Обновить» одного), результат — сколько задач поставлено.
+
+**Files:**
+- Create: `apps/api/test/answer-all-jobs.int-spec.ts`
+- Modify (скриптом): `apps/api/src/channels/whatsapp/whatsapp-contacts-sync.ts`, `apps/api/src/channels/whatsapp/whatsapp-profiles.ts`, `apps/api/src/channels/whatsapp/whatsapp-reconcile.ts`, `apps/api/src/channels/whatsapp/lost-messages.ts`, `apps/api/src/channels/whatsapp/conversation-refresh.ts`
+
+**Interfaces:**
+- Produces: `WhatsAppProfiles.refreshRecent(excluded, now?)`, `PROFILE_RECENT_DAYS = 7`, `PROFILE_RECENT_MAX = 500`; `WhatsAppReconciler.reconcileContact({ number, lid }, now?)` (`reconcileNumber(number)` — то же для номера), `RECONCILE_CONTACTS_MAX = 100`; `LostMessages.count(chats | null, …)` (`null` — все чаты); `REFRESH_RECENT_MS` (сутки); `ConversationRefresher` принимает `QueueService` необязательным последним аргументом.
+- Consumes: `ContactPolicy`, `ruleAdmits`, `ruleAddresses` (задача 2).
+
+- [ ] **Step 1: Написать падающие тесты**
+
+Создайте `apps/api/test/answer-all-jobs.int-spec.ts`:
+
+```ts
+import { randomUUID } from 'node:crypto';
+import { and, eq, gte, inArray, sql } from 'drizzle-orm';
+import type { PinoLogger } from 'nestjs-pino';
+import type pg from 'pg';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { ChannelWatch } from '../src/channels/channel-watch.js';
+import { ConversationRefresher } from '../src/channels/whatsapp/conversation-refresh.js';
+import { LostMessages } from '../src/channels/whatsapp/lost-messages.js';
+import type { WahaClient } from '../src/channels/whatsapp/waha-client.js';
+import { WhatsAppContacts } from '../src/channels/whatsapp/whatsapp-contacts.js';
+import { WhatsAppContactsSync } from '../src/channels/whatsapp/whatsapp-contacts-sync.js';
+import { WhatsAppProfiles } from '../src/channels/whatsapp/whatsapp-profiles.js';
+import {
+  RECONCILE_SOURCE_PREFIX,
+  WhatsAppReconciler,
+} from '../src/channels/whatsapp/whatsapp-reconcile.js';
+import { loadConfig } from '../src/config/config.js';
+import { type ContactIdentity, ContactPolicy } from '../src/conversations/contact-policy.js';
+import { ConversationsStore } from '../src/conversations/conversations-store.js';
+import { createDb, createPool, type Db } from '../src/db/client.js';
+import {
+  type ChannelWatchRow,
+  channelEvents,
+  channelWatch,
+  conversations,
+  customerIdentities,
+  customers,
+  whatsappContacts,
+  whatsappSession,
+} from '../src/db/schema.js';
+import { createBoss } from '../src/queue/pg-boss.js';
+import { QueueService } from '../src/queue/queue.module.js';
+import { CONVERSATION_REFRESH_QUEUE } from '../src/queue/queues.js';
+import { SettingsService } from '../src/settings/settings.service.js';
+import { messageIdOf, wamessage } from './support/waha-events.js';
+
+/** Numbers and LIDs of this file: tests of other files never use them. */
+const tail = () => String(Math.floor(Math.random() * 1e8)).padStart(8, '0');
+const numberOf = () => `9964${tail()}`;
+const lidOf = () => `55${tail()}${tail()}`.slice(0, 15);
+const DAY = 24 * 60 * 60_000;
+
+/**
+ * The jobs of the worker while «Отвечать всем» is on (stage 6, part 5): the LIDs of the exceptions,
+ * the profiles of recent customers, the reconcile of the conversations of the last day, the lost
+ * messages of every chat, «Обновить все» as a job per conversation.
+ */
+describe('the jobs of WhatsApp answering all', () => {
+  let pool: pg.Pool;
+  let db: Db;
+  let queue: QueueService;
+  let contacts: WhatsAppContacts;
+  let settings: SettingsService;
+  let store: ConversationsStore;
+  let answerAll = true;
+  let excluded: string[] = [];
+  let watch: ChannelWatchRow | undefined;
+  let startedAt: Date;
+  /** The numbers and the LIDs a test used: their customers and contacts go after it. */
+  const used: string[] = [];
+  const lines: { fields: Record<string, unknown>; message: string }[] = [];
+  const logger = {
+    info: (fields: Record<string, unknown>, message: string) => lines.push({ fields, message }),
+    warn: (fields: Record<string, unknown>, message: string) => lines.push({ fields, message }),
+  } as unknown as PinoLogger;
+
+  const number = () => {
+    const created = numberOf();
+    used.push(created);
+    return created;
+  };
+  const lid = () => {
+    const created = lidOf();
+    used.push(created);
+    return created;
+  };
+  /** A customer named so who wrote `daysAgo` ago: its conversation. */
+  const customer = async (identities: ContactIdentity[], daysAgo = 0) => {
+    const outcome = await store.recordInbound({
+      channel: 'whatsapp',
+      identities,
+      externalId: messageIdOf(),
+      type: 'text',
+      text: 'Здравствуйте',
+      occurredAt: new Date(Date.now() - daysAgo * DAY),
+    });
+    if (outcome.outcome === 'refused') throw new Error('refused');
+    if (daysAgo > 0) {
+      const at = new Date(Date.now() - daysAgo * DAY);
+      await db
+        .update(conversations)
+        .set({ lastMessageAt: at, lastCustomerMessageAt: at })
+        .where(eq(conversations.id, outcome.conversationId));
+    }
+    return outcome.conversationId;
+  };
+  /** WAHA as the jobs ask it: a working session, the LIDs of numbers, the messages of chats. */
+  const fakeWaha = (options: { lids?: Map<string, string>; chats?: Record<string, unknown[]> }) => {
+    const asked: string[] = [];
+    const client = {
+      session: () => Promise.resolve({ status: 'WORKING' }),
+      lidOf: (phone: string) => {
+        asked.push(`lid ${phone}`);
+        return Promise.resolve(options.lids?.get(phone) ?? null);
+      },
+      hasMessageBefore: (chatId: string) => {
+        asked.push(`history ${chatId}`);
+        return Promise.resolve(false);
+      },
+      recentMessages: (chatId: string) => {
+        asked.push(`messages ${chatId}`);
+        return Promise.resolve(options.chats?.[chatId] ?? []);
+      },
+    };
+    return { client: client as unknown as WahaClient, asked };
+  };
+  const reconciler = (client: WahaClient) =>
+    new WhatsAppReconciler(client, db, new ChannelWatch(db, queue), contacts, settings, queue, logger);
+
+  beforeAll(async () => {
+    pool = createPool(
+      loadConfig({ DATABASE_URL: inject('databaseUrl') }),
+      'amin-test',
+      () => undefined,
+    );
+    db = createDb(pool);
+    queue = new QueueService(createBoss({ pool, role: 'web' }));
+    contacts = new WhatsAppContacts(db);
+    settings = new SettingsService(
+      {
+        load: () =>
+          Promise.resolve([
+            { key: 'whatsapp.answerAll', value: answerAll },
+            { key: 'whatsapp.excludedNumbers', value: excluded },
+            { key: 'whatsapp.allowedNumbers', value: [] },
+          ]),
+      },
+      { warn: () => undefined },
+    );
+    store = new ConversationsStore(pool, new ContactPolicy(settings));
+    // The window of the reconcile is this file's: what another file recorded is put back after.
+    [watch] = await db.select().from(channelWatch).where(eq(channelWatch.channel, 'whatsapp'));
+  });
+
+  beforeEach(async () => {
+    startedAt = new Date();
+    await db.delete(channelWatch).where(eq(channelWatch.channel, 'whatsapp'));
+    await contacts.markConnected(new Date('2020-01-01T00:00:00Z'));
+  });
+
+  afterEach(async () => {
+    await db.execute(
+      sql`DELETE FROM pgboss.job WHERE name IN (${CONVERSATION_REFRESH_QUEUE}, 'webhook.process') AND created_on >= ${startedAt}`,
+    );
+    await db
+      .delete(channelEvents)
+      .where(
+        and(
+          sql`${channelEvents.sourceId} like ${`${RECONCILE_SOURCE_PREFIX}%`}`,
+          gte(channelEvents.receivedAt, startedAt),
+        ),
+      );
+    if (used.length > 0) {
+      const owners = (
+        await db
+          .select({ id: customerIdentities.customerId })
+          .from(customerIdentities)
+          .where(inArray(customerIdentities.externalId, used))
+      ).map((row) => row.id);
+      if (owners.length > 0) {
+        await db.delete(conversations).where(inArray(conversations.customerId, owners));
+        await db.delete(customers).where(inArray(customers.id, owners));
+      }
+      await db.delete(whatsappContacts).where(inArray(whatsappContacts.number, used));
+      used.length = 0;
+    }
+    await db.delete(whatsappSession).where(eq(whatsappSession.name, 'default'));
+    await db.delete(channelWatch).where(eq(channelWatch.channel, 'whatsapp'));
+    answerAll = true;
+    excluded = [];
+    lines.length = 0;
+  });
+
+  afterAll(async () => {
+    if (watch !== undefined) await db.insert(channelWatch).values(watch);
+    await pool.end();
+  });
+
+  it('keeps the exceptions and their LIDs in whatsapp_contacts, asks nothing of their history, and refreshes the recent profiles', async () => {
+    const [allowed, first, second] = [number(), number(), number()];
+    const firstLid = lid();
+    await contacts.save({ number: allowed, lid: null, preexisting: false });
+    excluded = [first, second];
+    const waha = fakeWaha({ lids: new Map([[first, firstLid]]) });
+    const recent: (readonly string[])[] = [];
+    const profiles = {
+      refresh: () => Promise.reject(new Error('the allow-list is not read')),
+      refreshRecent: (numbers: readonly string[]) => {
+        recent.push(numbers);
+        return Promise.resolve({ checked: 0, failed: 0 });
+      },
+    } as unknown as WhatsAppProfiles;
+
+    await new WhatsAppContactsSync(waha.client, contacts, settings, logger, profiles).run();
+
+    expect(await contacts.contactOf(first)).toEqual({ lid: firstLid, preexisting: false });
+    expect(await contacts.contactOf(second)).toEqual({ lid: undefined, preexisting: false });
+    expect(
+      (await db.select().from(whatsappContacts).where(inArray(whatsappContacts.number, used))).map(
+        (row) => [row.number, row.preexisting],
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        [first, null],
+        [second, null],
+      ]),
+    );
+    expect(await contacts.contactOf(allowed)).toBeUndefined();
+    expect(waha.asked.filter((call) => call.startsWith('history'))).toEqual([]);
+    expect(recent).toEqual([[first, second]]);
+  });
+
+  it('asks about the profiles of the customers who wrote within a week, by number, never of an exception', async () => {
+    const [fresh, old, out] = [number(), number(), number()];
+    const hidden = lid();
+    await customer([{ kind: 'phone', externalId: fresh }], 1);
+    await customer([{ kind: 'phone', externalId: old }], 10);
+    await customer([{ kind: 'phone', externalId: out }]);
+    await customer([{ kind: 'lid', externalId: hidden }]);
+    const profiles = new WhatsAppProfiles(db, fakeWaha({}).client, null, logger);
+    const asked: (readonly string[])[] = [];
+    profiles.refresh = (numbers: readonly string[]) => {
+      asked.push(numbers);
+      return Promise.resolve({ checked: 0, failed: 0 });
+    };
+
+    await profiles.refreshRecent([out]);
+
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain(fresh);
+    expect(asked[0]).not.toContain(old);
+    expect(asked[0]).not.toContain(out);
+    expect(asked[0]).not.toContain(hidden);
+  });
+
+  it('reconciles the chats of the conversations of the last day — by number and LID, a LID alone too — but no exception', async () => {
+    const [both, stale, out] = [number(), number(), number()];
+    const [bothLid, alone] = [lid(), lid()];
+    await customer([
+      { kind: 'phone', externalId: both },
+      { kind: 'lid', externalId: bothLid },
+    ]);
+    await customer([{ kind: 'lid', externalId: alone }]);
+    await customer([{ kind: 'phone', externalId: stale }], 2);
+    await customer([{ kind: 'phone', externalId: out }]);
+    excluded = [out];
+    const lost = messageIdOf();
+    const waha = fakeWaha({
+      chats: {
+        [`${alone}@lid`]: [
+          {
+            ...wamessage({
+              chat: `${alone}@lid`,
+              id: lost,
+              body: 'Потерянное',
+              timestamp: Math.floor(Date.now() / 1000) - 300,
+            }),
+            to: null,
+          },
+        ],
+      },
+    });
+
+    await reconciler(waha.client).run();
+
+    expect(waha.asked).toEqual(
+      expect.arrayContaining([
+        `messages ${both}@c.us`,
+        `messages ${bothLid}@lid`,
+        `messages ${alone}@lid`,
+      ]),
+    );
+    expect(waha.asked).not.toContain(`messages ${stale}@c.us`);
+    expect(waha.asked).not.toContain(`messages ${out}@c.us`);
+    expect(
+      await db
+        .select({ id: channelEvents.id })
+        .from(channelEvents)
+        .where(eq(channelEvents.sourceId, `${RECONCILE_SOURCE_PREFIX}${lost}`)),
+    ).toHaveLength(1);
+  });
+
+  it('reconciles one contact known by its LID alone for «Обновить», and never an exception', async () => {
+    const out = number();
+    const alone = lid();
+    excluded = [out];
+    const waha = fakeWaha({});
+
+    expect(await reconciler(waha.client).reconcileContact({ number: null, lid: alone })).toEqual(
+      [],
+    );
+    expect(await reconciler(waha.client).reconcileContact({ number: out, lid: null })).toEqual([]);
+
+    expect(waha.asked).toEqual([`messages ${alone}@lid`]);
+  });
+
+  it('queues «Обновить все» as a job per conversation of the last day, keyed by the conversation', async () => {
+    const recent = await customer([{ kind: 'phone', externalId: number() }]);
+    const alone = await customer([{ kind: 'lid', externalId: lid() }]);
+    const stale = await customer([{ kind: 'phone', externalId: number() }], 2);
+    const refresher = new ConversationRefresher(
+      db,
+      new ContactPolicy(settings),
+      settings,
+      contacts,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      logger,
+      queue,
+    );
+
+    const counts = await refresher.refresh({});
+
+    const keys = (
+      await db.execute<{ key: string }>(
+        sql`SELECT singleton_key AS key FROM pgboss.job WHERE name = ${CONVERSATION_REFRESH_QUEUE} AND created_on >= ${startedAt}`,
+      )
+    ).rows.map((row) => row.key);
+    expect(keys).toEqual(expect.arrayContaining([recent, alone]));
+    expect(keys).not.toContain(stale);
+    expect(counts).toMatchObject({ events: 0, messages: 0, files: 0, failed: 0 });
+    expect(counts.conversations).toBe(keys.length);
+    expect(lines).toContainEqual({
+      message: 'conversation refreshes queued',
+      fields: { queued: keys.length, all: true },
+    });
+  });
+
+  it('counts the lost messages of every chat, and of none by an empty allow-list', async () => {
+    const lost = new LostMessages(db, settings, contacts);
+    const before = await lost.countListed();
+    const [row] = await db
+      .insert(channelEvents)
+      .values({
+        channel: 'whatsapp',
+        sourceId: `${RECONCILE_SOURCE_PREFIX}${randomUUID()}`,
+        event: 'message.any',
+        payload: {
+          timestamp: Date.now(),
+          payload: wamessage({ chat: `${number()}@c.us`, body: 'Не сохранено' }),
+        },
+        processedAt: new Date(),
+      })
+      .returning({ id: channelEvents.id });
+
+    expect(await lost.countListed()).toBe(before + 1);
+    answerAll = false;
+    expect(await lost.countListed()).toBe(0);
+    await db.delete(channelEvents).where(eq(channelEvents.id, row!.id));
+  });
+});
+```
+
+- [ ] **Step 2: Убедиться, что тесты падают**
+
+Run: `pnpm vitest run apps/api/test/answer-all-jobs.int-spec.ts`
+
+Expected: FAIL — @@T5_FAIL@@
+
+- [ ] **Step 3: Задачи по правилу**
+
+Run:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    p = Path(path)
+    text = p.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: {text.count(old)} places for {old[:60]!r}')
+        text = text.replace(old, new)
+    p.write_text(text)
+
+edit('apps/api/src/channels/whatsapp/whatsapp-contacts-sync.ts', [
+    (
+        "import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';\n",
+        "import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';\nimport { ContactPolicy, type ContactRule } from '../../conversations/contact-policy.js';\n",
+    ),
+    (
+        """/**
+ * `whatsapp.contacts` (stage 3, part 3): learns from WAHA what the listed numbers need, and only
+""",
+        """/**
+ * The numbers `whatsapp_contacts` holds by the rule of the contacts: the allowed ones, or — while
+ * «Отвечать всем» is on — the exceptions, whose chats the webhook drops by their LIDs too.
+ */
+function numbersOf(rule: ContactRule): readonly string[] {
+  return rule.kind === 'list' ? rule.numbers : rule.excluded;
+}
+
+/**
+ * `whatsapp.contacts` (stage 3, part 3): learns from WAHA what the listed numbers need, and only
+""",
+    ),
+    (
+        """ * is one line of the log with the count (the «Каналы» section shows it too); never a failure of the
+ * run.
+ */
+""",
+        """ * is one line of the log with the count (the «Каналы» section shows it too); never a failure of the
+ * run.
+ *
+ * While «Отвечать всем» is on (stage 6, part 5) the numbers are the exceptions: their LIDs only —
+ * never whether they are preexisting (no exception is answered); the allowed numbers are forgotten.
+ * The profiles then are those of the customers who wrote within a week (WhatsAppProfiles
+ * .refreshRecent): a new contact is asked about when its first message comes (WhatsAppNewContacts).
+ */
+""",
+    ),
+    (
+        """export class WhatsAppContactsSync {
+  constructor(
+    @Inject(WAHA_CLIENT) private readonly client: WahaClient | null,
+    private readonly contacts: WhatsAppContacts,
+    private readonly settings: SettingsService,
+    @InjectPinoLogger(WhatsAppContactsSync.name) private readonly logger: PinoLogger,
+    @Optional() private readonly profiles?: WhatsAppProfiles,
+    @Optional() private readonly lost?: LostMessages,
+  ) {}
+
+  async run(): Promise<void> {
+    const numbers = await this.settings.current('whatsapp.allowedNumbers');
+    let removed = await this.contacts.keepOnly(numbers);
+""",
+        """export class WhatsAppContactsSync {
+  readonly #policy: ContactPolicy;
+
+  constructor(
+    @Inject(WAHA_CLIENT) private readonly client: WahaClient | null,
+    private readonly contacts: WhatsAppContacts,
+    settings: SettingsService,
+    @InjectPinoLogger(WhatsAppContactsSync.name) private readonly logger: PinoLogger,
+    @Optional() private readonly profiles?: WhatsAppProfiles,
+    @Optional() private readonly lost?: LostMessages,
+  ) {
+    this.#policy = new ContactPolicy(settings);
+  }
+
+  async run(): Promise<void> {
+    const rule = await this.#policy.rule('whatsapp');
+    const numbers = numbersOf(rule);
+    let removed = await this.contacts.keepOnly(numbers);
+""",
+    ),
+    (
+        """        let preexisting = known.get(number)?.preexisting ?? null;
+        if (preexisting === null && connectedAt !== undefined) {
+""",
+        """        let preexisting = known.get(number)?.preexisting ?? null;
+        // An exception of «Отвечать всем» is never answered: whether it is preexisting is not asked.
+        if (rule.kind === 'list' && preexisting === null && connectedAt !== undefined) {
+""",
+    ),
+    (
+        """    const current = await this.settings.current('whatsapp.allowedNumbers');
+    removed += await this.contacts.keepOnly(current);
+    await this.profiles?.refresh(current);
+""",
+        """    const current = await this.#policy.rule('whatsapp');
+    removed += await this.contacts.keepOnly(numbersOf(current));
+    if (current.kind === 'list') await this.profiles?.refresh(current.numbers);
+    else await this.profiles?.refreshRecent(current.excluded);
+""",
+    ),
+])
+edit('apps/api/src/channels/whatsapp/whatsapp-profiles.ts', [
+    (
+        "import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';\n",
+        "import { and, desc, eq, gte, inArray, isNull, lt, max, or, sql } from 'drizzle-orm';\n",
+    ),
+    (
+        "import { customerIdentities, customers, whatsappContacts } from '../../db/schema.js';\n",
+        "import {\n  conversations,\n  customerIdentities,\n  customers,\n  whatsappContacts,\n} from '../../db/schema.js';\n",
+    ),
+    (
+        """/** A profile whose refresh failed is asked about again after this, not on every run. */
+""",
+        """/** «Отвечать всем»: the profiles kept fresh are those of the customers who wrote within this many days. */
+export const PROFILE_RECENT_DAYS = 7;
+/** The most numbers of recent customers one run looks through (those who wrote last first). */
+export const PROFILE_RECENT_MAX = 500;
+
+/** A profile whose refresh failed is asked about again after this, not on every run. */
+""",
+    ),
+    (
+        """  async #refreshOne(
+    client: WahaClient,
+""",
+        """  /**
+   * While «Отвечать всем» is on (stage 6, part 5; the numbers of the allow-list are not read then):
+   * refreshes, as `refresh` does, the due profiles of the customers who wrote within
+   * PROFILE_RECENT_DAYS — by their numbers (PROFILE_RECENT_MAX, those who wrote last first), never
+   * an exception's (`excluded`); a customer known by its LID alone has no profile asked about.
+   * Never throws.
+   */
+  async refreshRecent(
+    excluded: readonly string[],
+    now = new Date(),
+  ): Promise<{ checked: number; failed: number }> {
+    let numbers: string[];
+    try {
+      const rows = await withoutCustomerData('read the recent customers', () =>
+        this.db
+          .select({ number: customerIdentities.externalId })
+          .from(conversations)
+          .innerJoin(
+            customerIdentities,
+            and(
+              eq(customerIdentities.customerId, conversations.customerId),
+              eq(customerIdentities.channel, 'whatsapp'),
+              eq(customerIdentities.kind, 'phone'),
+            ),
+          )
+          .where(
+            and(
+              eq(conversations.channel, 'whatsapp'),
+              gte(
+                conversations.lastCustomerMessageAt,
+                new Date(now.getTime() - PROFILE_RECENT_DAYS * 24 * 60 * 60_000),
+              ),
+            ),
+          )
+          .groupBy(customerIdentities.externalId)
+          .orderBy(desc(max(conversations.lastCustomerMessageAt)))
+          .limit(PROFILE_RECENT_MAX),
+      );
+      numbers = rows.map((row) => row.number).filter((number) => !excluded.includes(number));
+    } catch {
+      this.logger.warn({ checked: 0, failed: 1 }, 'whatsapp profiles refreshed');
+      return { checked: 0, failed: 1 };
+    }
+    return this.refresh(numbers, now);
+  }
+
+  async #refreshOne(
+    client: WahaClient,
+""",
+    ),
+])
+edit('apps/api/src/channels/whatsapp/whatsapp-reconcile.ts', [
+    (
+        "import { and, eq } from 'drizzle-orm';\n",
+        "import { and, asc, desc, eq, gte } from 'drizzle-orm';\n",
+    ),
+    (
+        "import { withoutCustomerData } from '../../conversations/data-error.js';\n",
+        "import {\n  type ContactIdentity,\n  ContactPolicy,\n  type ContactRule,\n  ruleAdmits,\n} from '../../conversations/contact-policy.js';\nimport { withoutCustomerData } from '../../conversations/data-error.js';\n",
+    ),
+    (
+        "import { channelEvents, messages } from '../../db/schema.js';\n",
+        "import { channelEvents, conversations, customerIdentities, messages } from '../../db/schema.js';\n",
+    ),
+    (
+        """/** What one run found: chats asked, messages found, events added. */
+""",
+        """/** «Отвечать всем»: the most customers one run reads the chats of (the latest first). */
+export const RECONCILE_CONTACTS_MAX = 100;
+
+/** The chats of one contact: its number and its LID, either of them none. */
+interface ReconcileTarget {
+  number: string | null;
+  lid: string | null;
+}
+
+/** What one run found: chats asked, messages found, events added. */
+""",
+    ),
+    (
+        """ * caller reads the event itself.
+ */
+@Injectable()
+export class WhatsAppReconciler {
+  constructor(
+    @Inject(WAHA_CLIENT) private readonly client: WahaClient | null,
+    @InjectDb() private readonly db: Db,
+    private readonly watch: ChannelWatch,
+    private readonly contacts: WhatsAppContacts,
+    private readonly settings: SettingsService,
+    private readonly queue: QueueService,
+    @InjectPinoLogger(WhatsAppReconciler.name) private readonly logger: PinoLogger,
+  ) {}
+""",
+        """ * caller reads the event itself.
+ *
+ * While «Отвечать всем» is on (stage 6, part 5) the chats read are those of the conversations with
+ * a message within the last day (RECONCILE_MAX_WINDOW_MS; RECONCILE_CONTACTS_MAX customers, the
+ * latest first): a customer's first number and LID — a LID alone for a customer known by it — but
+ * an exception's; never the list of the account's chats (a message lost of a contact with no
+ * conversation yet is not found). `reconcileContact` reads one contact so (a LID alone too).
+ */
+@Injectable()
+export class WhatsAppReconciler {
+  readonly #policy: ContactPolicy;
+
+  constructor(
+    @Inject(WAHA_CLIENT) private readonly client: WahaClient | null,
+    @InjectDb() private readonly db: Db,
+    private readonly watch: ChannelWatch,
+    private readonly contacts: WhatsAppContacts,
+    settings: SettingsService,
+    private readonly queue: QueueService,
+    @InjectPinoLogger(WhatsAppReconciler.name) private readonly logger: PinoLogger,
+  ) {
+    this.#policy = new ContactPolicy(settings);
+  }
+""",
+    ),
+    (
+        """    const numbers = await this.settings.current('whatsapp.allowedNumbers');
+    const known = new Map((await this.contacts.all()).map((row) => [row.number, row.lid]));
+    const seen = new Set<string>();
+    const counts: Counts = { chats: 0, found: 0, added: 0 };
+    let failed = 0;
+    let full = false;
+    for (const number of numbers) {
+      try {
+        const own = AbortSignal.any([signal, AbortSignal.timeout(RECONCILE_NUMBER_TIMEOUT_MS)]);
+        const read = await this.#readChats(client, {
+          number,
+          lid: known.get(number) ?? null,
+          from,
+""",
+        """    const rule = await this.#policy.rule('whatsapp');
+    const numbers =
+      rule.kind === 'list' ? await this.#listed(rule.numbers) : await this.#recent(rule, now);
+    const seen = new Set<string>();
+    const counts: Counts = { chats: 0, found: 0, added: 0 };
+    let failed = 0;
+    let full = false;
+    for (const { number, lid } of numbers) {
+      try {
+        const own = AbortSignal.any([signal, AbortSignal.timeout(RECONCILE_NUMBER_TIMEOUT_MS)]);
+        const read = await this.#readChats(client, {
+          number,
+          lid,
+          from,
+""",
+    ),
+    (
+        """  /**
+   * Reads the chats of one listed number over the last day and adds what is not stored, as `run`
+   * does, without moving the window of the reconcile (stage 3, part 4c). Our ids of the events it
+   * added; none while WAHA is not configured, the session does not work, the moment of the
+   * connection is not known or the number is not on the list. A failure of WAHA is thrown (without
+   * the number).
+   */
+  async reconcileNumber(number: string, now = new Date()): Promise<string[]> {
+    if (this.client === null) return [];
+""",
+        """  /** The listed numbers, each with the LID WAHA gave it. */
+  async #listed(numbers: readonly string[]): Promise<ReconcileTarget[]> {
+    const known = new Map((await this.contacts.all()).map((row) => [row.number, row.lid]));
+    return numbers.map((number) => ({ number, lid: known.get(number) ?? null }));
+  }
+
+  /**
+   * «Отвечать всем»: the customers of the conversations with a message within the last day, the
+   * latest first — each by its first number and its first LID — but those the rule refuses.
+   */
+  async #recent(rule: ContactRule, now: Date): Promise<ReconcileTarget[]> {
+    const rows = await withoutCustomerData('read the recent conversations', () =>
+      this.db
+        .select({
+          customerId: conversations.customerId,
+          kind: customerIdentities.kind,
+          externalId: customerIdentities.externalId,
+        })
+        .from(conversations)
+        .innerJoin(
+          customerIdentities,
+          and(
+            eq(customerIdentities.customerId, conversations.customerId),
+            eq(customerIdentities.channel, 'whatsapp'),
+          ),
+        )
+        .where(
+          and(
+            eq(conversations.channel, 'whatsapp'),
+            gte(conversations.lastMessageAt, new Date(now.getTime() - RECONCILE_MAX_WINDOW_MS)),
+          ),
+        )
+        .orderBy(
+          desc(conversations.lastMessageAt),
+          conversations.id,
+          asc(customerIdentities.createdAt),
+        )
+        .limit(RECONCILE_CONTACTS_MAX * 4),
+    );
+    const byCustomer = new Map<string, ContactIdentity[]>();
+    for (const row of rows) {
+      const identities = byCustomer.get(row.customerId) ?? [];
+      identities.push({ kind: row.kind, externalId: row.externalId });
+      byCustomer.set(row.customerId, identities);
+    }
+    return [...byCustomer.values()]
+      .filter((identities) => ruleAdmits(rule, identities))
+      .map((identities) => ({
+        number: identities.find((identity) => identity.kind === 'phone')?.externalId ?? null,
+        lid: identities.find((identity) => identity.kind === 'lid')?.externalId ?? null,
+      }))
+      .slice(0, RECONCILE_CONTACTS_MAX);
+  }
+
+  /** reconcileContact of a number, with the LID WAHA gave it (stage 3, part 4c). */
+  reconcileNumber(number: string, now = new Date()): Promise<string[]> {
+    return this.reconcileContact({ number, lid: null }, now);
+  }
+
+  /**
+   * Reads the chats of one contact over the last day — its number, and its LID (given, or the one
+   * WAHA gave the number) — and adds what is not stored, as `run` does, without moving the window
+   * of the reconcile (stage 3, part 4c; a LID alone, stage 6, part 5). Our ids of the events it
+   * added; none while WAHA is not configured, the session does not work, the moment of the
+   * connection is not known or the rule of the contacts refuses the contact. A failure of WAHA is
+   * thrown (without the number).
+   */
+  async reconcileContact(contact: ReconcileTarget, now = new Date()): Promise<string[]> {
+    if (this.client === null) return [];
+""",
+    ),
+    (
+        """    const numbers = await this.settings.current('whatsapp.allowedNumbers');
+    if (!numbers.includes(number)) return [];
+    const from = new Date(
+      Math.max(connectedAt.getTime(), now.getTime() - RECONCILE_NUMBER_WINDOW_MS),
+    );
+    const added: string[] = [];
+    await this.#readChats(client, {
+      number,
+      lid: (await this.contacts.contactOf(number))?.lid ?? null,
+      from,
+""",
+        """    const identities: ContactIdentity[] = [
+      ...(contact.number === null ? [] : [{ kind: 'phone' as const, externalId: contact.number }]),
+      ...(contact.lid === null ? [] : [{ kind: 'lid' as const, externalId: contact.lid }]),
+    ];
+    if (!(await this.#policy.admits('whatsapp', identities))) return [];
+    const from = new Date(
+      Math.max(connectedAt.getTime(), now.getTime() - RECONCILE_NUMBER_WINDOW_MS),
+    );
+    const added: string[] = [];
+    await this.#readChats(client, {
+      number: contact.number,
+      lid:
+        contact.lid ??
+        (contact.number === null
+          ? null
+          : ((await this.contacts.contactOf(contact.number))?.lid ?? null)),
+      from,
+""",
+    ),
+    (
+        """    chats: {
+      number: string;
+      lid: string | null;
+      from: Date;
+""",
+        """    chats: {
+      number: string | null;
+      lid: string | null;
+      from: Date;
+""",
+    ),
+    (
+        """    for (const chatId of [`${number}@c.us`, ...(lid === null ? [] : [`${lid}@lid`])]) {
+""",
+        """    const chatIds = [
+      ...(number === null ? [] : [`${number}@c.us`]),
+      ...(lid === null ? [] : [`${lid}@lid`]),
+    ];
+    for (const chatId of chatIds) {
+""",
+    ),
+    (
+        """  #ofChat(item: unknown, number: string, lid: string | null): WahaMessage | undefined {
+""",
+        """  #ofChat(item: unknown, number: string | null, lid: string | null): WahaMessage | undefined {
+""",
+    ),
+    (
+        """      (chat.kind === 'phone' && chat.number === number) ||
+""",
+        """      (chat.kind === 'phone' && number !== null && chat.number === number) ||
+""",
+    ),
+])
+edit('apps/api/src/channels/whatsapp/lost-messages.ts', [
+    (
+        "import { withoutCustomerData } from '../../conversations/data-error.js';\n",
+        "import { ContactPolicy } from '../../conversations/contact-policy.js';\nimport { withoutCustomerData } from '../../conversations/data-error.js';\n",
+    ),
+    (
+        """export class LostMessages {
+  constructor(
+    @InjectDb() private readonly db: Db,
+    private readonly settings: SettingsService,
+    private readonly contacts: WhatsAppContacts,
+  ) {}
+""",
+        """export class LostMessages {
+  readonly #policy: ContactPolicy;
+
+  constructor(
+    @InjectDb() private readonly db: Db,
+    settings: SettingsService,
+    private readonly contacts: WhatsAppContacts,
+  ) {
+    this.#policy = new ContactPolicy(settings);
+  }
+""",
+    ),
+    (
+        """  /**
+   * How many messages of `chats` written since `connectedAt` were lost within the last
+   * LOST_COUNT_WINDOW_MS: their event was processed and the message is not stored. Only `message.any`
+   * counts — receipts, edits, deletions and reactions never bring a message — and only a message
+   * written after the connection (history is never added, by design).
+   */
+  async count(chats: readonly string[], connectedAt: Date, now = new Date()): Promise<number> {
+    if (chats.length === 0) return 0;
+""",
+        """  /**
+   * How many messages of `chats` (null: of every chat) written since `connectedAt` were lost within
+   * the last LOST_COUNT_WINDOW_MS: their event was processed and the message is not stored. Only
+   * `message.any` counts — receipts, edits, deletions and reactions never bring a message — and only
+   * a message written after the connection (history is never added, by design).
+   */
+  async count(
+    chats: readonly string[] | null,
+    connectedAt: Date,
+    now = new Date(),
+  ): Promise<number> {
+    if (chats !== null && chats.length === 0) return 0;
+""",
+    ),
+    (
+        """        where ${ofChats(chats)}
+          and ${channelEvents.receivedAt} > ${since}
+""",
+        """        where ${
+          chats === null
+            ? sql`${channelEvents.channel} = 'whatsapp' and ${channelEvents.event} = 'message.any'`
+            : ofChats(chats)
+        }
+          and ${channelEvents.receivedAt} > ${since}
+""",
+    ),
+    (
+        """  /**
+   * The count of lost messages of every number on the allow-list as stored now (by the number and
+   * by the LID WAHA gave it); 0 before the first connection or for an empty list.
+   */
+  async countListed(now = new Date()): Promise<number> {
+    const numbers = await this.settings.current('whatsapp.allowedNumbers');
+    const connectedAt = await this.contacts.connectedAt();
+    if (numbers.length === 0 || connectedAt === undefined) return 0;
+""",
+        """  /**
+   * The count of lost messages of every number on the allow-list as stored now (by the number and
+   * by the LID WAHA gave it); 0 before the first connection or for an empty list. While «Отвечать
+   * всем» is on (stage 6, part 5), of every chat: the stored events of messages are those of the
+   * chats the platform admits (an exception's are never kept).
+   */
+  async countListed(now = new Date()): Promise<number> {
+    const rule = await this.#policy.rule('whatsapp');
+    const connectedAt = await this.contacts.connectedAt();
+    if (connectedAt === undefined) return 0;
+    if (rule.kind === 'all') return this.count(null, connectedAt, now);
+    const numbers = rule.numbers;
+    if (numbers.length === 0) return 0;
+""",
+    ),
+])
+edit('apps/api/src/channels/whatsapp/conversation-refresh.ts', [
+    (
+        "import { Injectable } from '@nestjs/common';\nimport { and, desc, eq, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';\n",
+        "import { Injectable, Optional } from '@nestjs/common';\nimport { and, desc, eq, gte, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';\n",
+    ),
+    (
+        "import { ContactPolicy } from '../../conversations/contact-policy.js';\n",
+        "import { ContactPolicy, ruleAddresses } from '../../conversations/contact-policy.js';\n",
+    ),
+    (
+        "import type { ConversationRefreshJob } from '../../queue/queues.js';\n",
+        "import { QueueService } from '../../queue/queue.module.js';\nimport { type ConversationRefreshJob, conversationRefreshQueue } from '../../queue/queues.js';\n",
+    ),
+    (
+        """/** A file waiting longer than this has lost its job (a worker fell meanwhile): fetched again. */
+""",
+        """/** «Отвечать всем»: «Обновить все» refreshes the conversations with a message within this. */
+export const REFRESH_RECENT_MS = 24 * 60 * 60_000;
+/** A file waiting longer than this has lost its job (a worker fell meanwhile): fetched again. */
+""",
+    ),
+    (
+        """ * database does. A refresh of all stops between conversations when its job is aborted (`signal`). The
+ * result and the log are counts only — never a number, a LID, a text or anything of WAHA.
+ */
+""",
+        """ * database does. A refresh of all stops between conversations when its job is aborted (`signal`). The
+ * result and the log are counts only — never a number, a LID, a text or anything of WAHA.
+ *
+ * While «Отвечать всем» is on (stage 6, part 5) a conversation is refreshed when the rule of the
+ * contacts admits its customer — one known by its LID alone too (its chat is its LID's) — and a
+ * refresh of all is a job of its own for each conversation with a message within REFRESH_RECENT_MS
+ * (REFRESH_ALL_MAX, the latest first; keyed by the conversation, as «Обновить» of one): its result
+ * counts the jobs queued. Without the queue (the tests of stage 3) they are refreshed in turn.
+ */
+""",
+    ),
+    (
+        """    private readonly profiles: WhatsAppProfiles,
+    @InjectPinoLogger(ConversationRefresher.name) private readonly logger: PinoLogger,
+  ) {}
+""",
+        """    private readonly profiles: WhatsAppProfiles,
+    @InjectPinoLogger(ConversationRefresher.name) private readonly logger: PinoLogger,
+    @Optional() private readonly queue?: QueueService,
+  ) {}
+""",
+    ),
+    (
+        """    const counts: RefreshCounts = { conversations: 0, events: 0, messages: 0, files: 0, failed: 0 };
+    const ids = job.conversationId === undefined ? await this.#listed() : [job.conversationId];
+""",
+        """    const counts: RefreshCounts = { conversations: 0, events: 0, messages: 0, files: 0, failed: 0 };
+    if (job.conversationId === undefined && this.queue !== undefined) {
+      if ((await this.policy.rule('whatsapp')).kind === 'all') {
+        return this.#queueEach(this.queue, now, counts);
+      }
+    }
+    const ids = job.conversationId === undefined ? await this.#listed(now) : [job.conversationId];
+""",
+    ),
+    (
+        """  /** The WhatsApp conversations of the customers with a number on the list, the latest first. */
+  async #listed(): Promise<string[]> {
+    const numbers = await this.settings.current('whatsapp.allowedNumbers');
+    if (numbers.length === 0) return [];
+""",
+        """  /**
+   * «Обновить все» while «Отвечать всем» is on: a job for each conversation of the last day, keyed
+   * by it — a conversation whose refresh waits already gets no second one and is not counted.
+   */
+  async #queueEach(queue: QueueService, now: Date, counts: RefreshCounts): Promise<RefreshCounts> {
+    for (const id of await this.#recent(now)) {
+      const queued = await queue.enqueue(
+        conversationRefreshQueue,
+        { conversationId: id },
+        { singletonKey: id },
+      );
+      if (queued !== null) counts.conversations += 1;
+    }
+    this.logger.info({ queued: counts.conversations, all: true }, 'conversation refreshes queued');
+    return counts;
+  }
+
+  /** The WhatsApp conversations with a message within REFRESH_RECENT_MS, the latest first. */
+  async #recent(now: Date): Promise<string[]> {
+    const rows = await withoutCustomerData('read the recent conversations', () =>
+      this.db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(
+          and(
+            eq(conversations.channel, 'whatsapp'),
+            gte(conversations.lastMessageAt, new Date(now.getTime() - REFRESH_RECENT_MS)),
+          ),
+        )
+        .orderBy(desc(conversations.lastMessageAt), conversations.id)
+        .limit(REFRESH_ALL_MAX),
+    );
+    return rows.map((row) => row.id);
+  }
+
+  /**
+   * The WhatsApp conversations of the customers with a number on the list, the latest first; while
+   * «Отвечать всем» is on, those of the last day (#recent).
+   */
+  async #listed(now: Date): Promise<string[]> {
+    const rule = await this.policy.rule('whatsapp');
+    if (rule.kind === 'all') return this.#recent(now);
+    const numbers = rule.numbers;
+    if (numbers.length === 0) return [];
+""",
+    ),
+    (
+        """    const numbers = await this.policy.listedNumbers('whatsapp', identities);
+    if (numbers.length === 0) return;
+    counts.conversations += 1;
+""",
+        """    const rule = await this.policy.rule('whatsapp');
+    const addresses = ruleAddresses(rule, identities);
+    if (addresses.length === 0) return;
+    counts.conversations += 1;
+    // A customer known by its LID alone («Отвечать всем») has no number: its chat is its LID's.
+    const numbers = addresses.filter((address) => !address.endsWith('@lid'));
+""",
+    ),
+    (
+        """    // 1. What WhatsApp has of the last day that is not stored becomes events (read just below).
+    const added: string[] = [];
+    for (const number of numbers) {
+      try {
+        added.push(...(await this.reconciler.reconcileNumber(number, now)));
+""",
+        """    // 1. What WhatsApp has of the last day that is not stored becomes events (read just below).
+    const added: string[] = [];
+    const [firstLid] = [...lids];
+    const targets =
+      numbers.length > 0
+        ? numbers.map((number) => ({
+            number,
+            lid: rule.kind === 'all' ? (firstLid ?? null) : null,
+          }))
+        : [...lids].map((lid) => ({ number: null, lid }));
+    for (const target of targets) {
+      try {
+        added.push(...(await this.reconciler.reconcileContact(target, now)));
+""",
+    ),
+])
+print('jobs follow the rule')
+PY
+```
+
+Expected: `jobs follow the rule`.
+
+- [ ] **Step 4: Убедиться, что тесты проходят**
+
+Run: `pnpm vitest run apps/api/test/answer-all-jobs.int-spec.ts apps/api/test/whatsapp-contacts-sync.int-spec.ts apps/api/test/whatsapp-profiles.int-spec.ts apps/api/test/whatsapp-reconcile.int-spec.ts apps/api/test/whatsapp-losses.int-spec.ts apps/api/test/conversation-refresh.int-spec.ts apps/api/test/event-replay.int-spec.ts apps/api/test/channel-event-chats.int-spec.ts`
+
+Expected: PASS — @@T5_PASS@@
+
+- [ ] **Step 5: Прогнать все проверки**
+
+Run: `pnpm check`
+
+Expected: код 0; @@T5_CHECK@@
+
+- [ ] **Step 6: Коммит**
+
+```bash
+git add apps/api/src/channels/whatsapp/whatsapp-contacts-sync.ts apps/api/src/channels/whatsapp/whatsapp-profiles.ts apps/api/src/channels/whatsapp/whatsapp-reconcile.ts apps/api/src/channels/whatsapp/lost-messages.ts apps/api/src/channels/whatsapp/conversation-refresh.ts apps/api/test/answer-all-jobs.int-spec.ts
+git commit -m "feat(whatsapp): the jobs follow the rule of the contacts — the LIDs of the exceptions, the profiles of the customers of the week, the reconcile of the conversations of the last day, the lost messages of every chat, «Обновить все» as a job per conversation
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+---
+### Task 6: Тишина сторожа — только в рабочие часы при «Отвечать всем»
+
+Порог тишины (`watchdog.silenceMinutes`, по умолчанию 0 — не считается) при включённом «Отвечать всем» считает только время внутри `business.workHours` (пн–сб 09:00–18:00 по Бишкеку): ночью и в выходной клиенты молчат, перезапуск сессии из-за этого вреден. При выключенном — ровно как до части (подряд, по часам, только если в списке есть номер). Время рабочих часов между двумя моментами — `workTimeBetween` (Бишкек — UTC+6 без перехода на летнее время, как у дневного предела расходов).
+
+**Files:**
+- Create: `apps/api/src/ai/work-time.spec.ts`, `apps/api/test/whatsapp-watchdog-hours.int-spec.ts`
+- Modify (скриптом): `apps/api/src/ai/work-hours.ts`, `apps/api/src/channels/whatsapp/whatsapp-watchdog.ts`, `packages/contracts/src/settings.ts`, `apps/admin/src/i18n/ru.ts`
+
+**Interfaces:**
+- Produces: `workTimeBetween(hours, from, to): number` (миллисекунды рабочего времени между `from` и `to`).
+- Consumes: `ContactPolicy`, `ruleHasChats` (задача 2).
+
+- [ ] **Step 1: Написать падающие тесты**
+
+Создайте `apps/api/src/ai/work-time.spec.ts`:
+
+```ts
+import { type SettingValue, settingDefinition } from '@amin/contracts';
+import { describe, expect, it } from 'vitest';
+import { workTimeBetween } from './work-hours.js';
+
+const HOURS = settingDefinition('business.workHours').default as SettingValue<'business.workHours'>;
+const HOUR = 60 * 60_000;
+/** A moment in Bishkek (UTC+6): `2026-10-19T10:00` is Monday 10:00 there. */
+const bishkek = (local: string) => new Date(`${local}:00+06:00`);
+
+/** The time of work between two moments (stage 6, part 5: the silence of the watchdog). */
+describe('the time of work between two moments', () => {
+  it('counts the hours of work of one day only', () => {
+    expect(workTimeBetween(HOURS, bishkek('2026-10-19T08:00'), bishkek('2026-10-19T12:00'))).toBe(
+      3 * HOUR,
+    );
+    expect(workTimeBetween(HOURS, bishkek('2026-10-19T19:00'), bishkek('2026-10-19T23:00'))).toBe(
+      0,
+    );
+  });
+
+  it('leaves out the night and the days off', () => {
+    // Saturday 17:00 to Monday 10:00: an hour on Saturday, none on Sunday, an hour on Monday.
+    expect(workTimeBetween(HOURS, bishkek('2026-10-17T17:00'), bishkek('2026-10-19T10:00'))).toBe(
+      2 * HOUR,
+    );
+    expect(workTimeBetween(HOURS, bishkek('2026-10-18T00:00'), bishkek('2026-10-18T23:59'))).toBe(
+      0,
+    );
+  });
+
+  it('counts a whole week as six days of nine hours', () => {
+    expect(workTimeBetween(HOURS, bishkek('2026-10-19T00:00'), bishkek('2026-10-26T00:00'))).toBe(
+      54 * HOUR,
+    );
+  });
+
+  it('is nothing for a moment that is not later', () => {
+    const at = bishkek('2026-10-19T12:00');
+
+    expect(workTimeBetween(HOURS, at, at)).toBe(0);
+    expect(workTimeBetween(HOURS, at, bishkek('2026-10-19T11:00'))).toBe(0);
+  });
+
+  it('reads the days in Bishkek, not in UTC', () => {
+    const night = { days: [1], from: '00:00', to: '01:00' };
+
+    // Sunday 18:00 UTC is Monday 00:00 in Bishkek.
+    expect(
+      workTimeBetween(night, new Date('2026-10-18T17:00:00Z'), new Date('2026-10-18T20:00:00Z')),
+    ).toBe(HOUR);
+  });
+});
+```
+
+Создайте `apps/api/test/whatsapp-watchdog-hours.int-spec.ts`:
+
+```ts
+import { eq, sql } from 'drizzle-orm';
+import type { PinoLogger } from 'nestjs-pino';
+import type pg from 'pg';
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
+import { ChannelWatch } from '../src/channels/channel-watch.js';
+import type { WahaClient, WahaLimit } from '../src/channels/whatsapp/waha-client.js';
+import { WhatsAppContacts } from '../src/channels/whatsapp/whatsapp-contacts.js';
+import { WhatsAppWatchdog } from '../src/channels/whatsapp/whatsapp-watchdog.js';
+import { loadConfig } from '../src/config/config.js';
+import { createDb, createPool, type Db } from '../src/db/client.js';
+import { type ChannelWatchRow, channelWatch, whatsappSession } from '../src/db/schema.js';
+import { createBoss } from '../src/queue/pg-boss.js';
+import { QueueService } from '../src/queue/queue.module.js';
+import { SettingsService } from '../src/settings/settings.service.js';
+
+const NONE: WahaLimit = { active: false, until: null };
+/** Moments in Bishkek (UTC+6), in a week no event of any test reaches. */
+const bishkek = (local: string) => new Date(`${local}:00+06:00`);
+/** Saturday 18:00: the hours of work of the week end; the number was linked then. */
+const LINKED = bishkek('2027-01-02T18:00');
+
+/** WAHA whose session works, without limits: what the watchdog asked of it. */
+function fakeWaha() {
+  const asked: string[] = [];
+  const client = {
+    session: () => Promise.resolve({ status: 'WORKING' }),
+    timelock: () => Promise.resolve(NONE),
+    capping: () => Promise.resolve(NONE),
+    sessionAction: (action: string) => {
+      asked.push(action);
+      return Promise.resolve();
+    },
+  };
+  return { client: client as unknown as WahaClient, asked };
+}
+
+/**
+ * The silence of the channel while «Отвечать всем» is on (stage 6, part 5; spec, section 8
+ * «Сторож канала»): only the hours of work count — Monday to Saturday 09:00–18:00 in Bishkek.
+ */
+describe('the silence of WhatsApp within the hours of work', () => {
+  let pool: pg.Pool;
+  let db: Db;
+  let queue: QueueService;
+  let watch: ChannelWatch;
+  let contacts: WhatsAppContacts;
+  let before: ChannelWatchRow | undefined;
+  const logger = { info: () => undefined, warn: () => undefined } as unknown as PinoLogger;
+
+  /** A watchdog over these stored settings: a silence of 120 minutes. */
+  const watchdog = (client: WahaClient, answerAll: boolean) =>
+    new WhatsAppWatchdog(
+      client,
+      db,
+      watch,
+      contacts,
+      new SettingsService(
+        {
+          load: () =>
+            Promise.resolve([
+              { key: 'watchdog.silenceMinutes', value: 120 },
+              { key: 'whatsapp.answerAll', value: answerAll },
+              { key: 'whatsapp.allowedNumbers', value: ['996700000001'] },
+            ]),
+        },
+        { warn: () => undefined },
+      ),
+      queue,
+      logger,
+    );
+
+  beforeAll(async () => {
+    pool = createPool(
+      loadConfig({ DATABASE_URL: inject('databaseUrl') }),
+      'amin-test',
+      () => undefined,
+    );
+    db = createDb(pool);
+    queue = new QueueService(createBoss({ pool, role: 'web' }));
+    watch = new ChannelWatch(db, queue);
+    contacts = new WhatsAppContacts(db);
+    [before] = await db.select().from(channelWatch).where(eq(channelWatch.channel, 'whatsapp'));
+    await db.delete(channelWatch).where(eq(channelWatch.channel, 'whatsapp'));
+  });
+
+  afterEach(async () => {
+    await db.delete(channelWatch).where(eq(channelWatch.channel, 'whatsapp'));
+    await db.delete(whatsappSession).where(eq(whatsappSession.name, 'default'));
+    await db.execute(sql`DELETE FROM pgboss.job WHERE name = 'channel.reconcile'`);
+  });
+
+  afterAll(async () => {
+    if (before !== undefined) await db.insert(channelWatch).values(before);
+    await pool.end();
+  });
+
+  it('keeps a session quiet through the night and the day off, and restarts it two hours into Monday', async () => {
+    await contacts.markConnected(LINKED);
+
+    for (const at of ['2027-01-03T23:00', '2027-01-04T10:00', '2027-01-04T10:59']) {
+      const waha = fakeWaha();
+      await watchdog(waha.client, true).run(bishkek(at));
+      expect(waha.asked).toEqual([]);
+    }
+    const waha = fakeWaha();
+    await watchdog(waha.client, true).run(bishkek('2027-01-04T11:01'));
+
+    expect(waha.asked).toEqual(['restart']);
+    expect(await watch.read('whatsapp')).toMatchObject({ restartReason: 'silence' });
+  });
+
+  it('counts every minute while «Отвечать всем» is off, as before', async () => {
+    await contacts.markConnected(LINKED);
+    const waha = fakeWaha();
+
+    await watchdog(waha.client, false).run(bishkek('2027-01-03T23:00'));
+
+    expect(waha.asked).toEqual(['restart']);
+    expect(await watch.read('whatsapp')).toMatchObject({ restartReason: 'silence' });
+  });
+});
+```
+
+- [ ] **Step 2: Убедиться, что тесты падают**
+
+Run: `pnpm vitest run apps/api/src/ai/work-time.spec.ts apps/api/test/whatsapp-watchdog-hours.int-spec.ts`
+
+Expected: FAIL — @@T6_FAIL@@
+
+- [ ] **Step 3: Время работы и тишина сторожа**
+
+Run:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    p = Path(path)
+    text = p.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: {text.count(old)} places for {old[:60]!r}')
+        text = text.replace(old, new)
+    p.write_text(text)
+
+edit('apps/api/src/ai/work-hours.ts', [
+    (
+        """/**
+ * What the AI tells a customer of the manager's answer once a lead is made (spec, section 7
+""",
+        """/** Bishkek's offset from UTC: +06:00 all year (no summer time since 2005), as bishkekDayStart. */
+const BISHKEK_OFFSET_MS = 6 * 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+/** Minutes since midnight of `HH:MM`. */
+const minutesOf = (time: string): number =>
+  Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
+/**
+ * How much of the time from `from` to `to` lies within the hours of work (`business.workHours`,
+ * by Bishkek time), in milliseconds; 0 when `to` is not later. Day by day in Bishkek: a day of work
+ * gives the part of `from`–`to` within its hours (stage 6, part 5: the silence of the watchdog on
+ * the working number counts only the hours of work).
+ */
+export function workTimeBetween(hours: WorkHours, from: Date, to: Date): number {
+  const start = minutesOf(hours.from) * 60_000;
+  const end = minutesOf(hours.to) * 60_000;
+  let total = 0;
+  // The days in Bishkek since 1970, from the day of `from`; `midnight` — when each begins.
+  const first = Math.floor((from.getTime() + BISHKEK_OFFSET_MS) / DAY_MS);
+  for (let day = first; day * DAY_MS - BISHKEK_OFFSET_MS < to.getTime(); day += 1) {
+    const midnight = day * DAY_MS - BISHKEK_OFFSET_MS;
+    // 1970-01-01 was a Thursday (4).
+    const weekday = ((day + 3) % 7) + 1;
+    if (!hours.days.includes(weekday)) continue;
+    const begins = Math.max(midnight + start, from.getTime());
+    const ends = Math.min(midnight + end, to.getTime());
+    if (ends > begins) total += ends - begins;
+  }
+  return total;
+}
+
+/**
+ * What the AI tells a customer of the manager's answer once a lead is made (spec, section 7
+""",
+    ),
+])
+edit('apps/api/src/channels/whatsapp/whatsapp-watchdog.ts', [
+    (
+        "import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';\n",
+        "import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';\nimport { workTimeBetween } from '../../ai/work-hours.js';\nimport { ContactPolicy, ruleHasChats } from '../../conversations/contact-policy.js';\n",
+    ),
+    (
+        """ *   took; no event of a listed chat for `watchdog.silenceMinutes` (0 — never). Never a session
+""",
+        """ *   took; no event of a listed chat for `watchdog.silenceMinutes` (0 — never; while «Отвечать
+ *   всем» is on, only the time within `business.workHours` counts — stage 6, part 5). Never a session
+""",
+    ),
+    (
+        """export class WhatsAppWatchdog {
+  constructor(
+    @Inject(WAHA_CLIENT) private readonly client: WahaClient | null,
+    @InjectDb() private readonly db: Db,
+    private readonly watch: ChannelWatch,
+    private readonly contacts: WhatsAppContacts,
+    private readonly settings: SettingsService,
+    private readonly queue: QueueService,
+    @InjectPinoLogger(WhatsAppWatchdog.name) private readonly logger: PinoLogger,
+  ) {}
+""",
+        """export class WhatsAppWatchdog {
+  readonly #policy: ContactPolicy;
+
+  constructor(
+    @Inject(WAHA_CLIENT) private readonly client: WahaClient | null,
+    @InjectDb() private readonly db: Db,
+    private readonly watch: ChannelWatch,
+    private readonly contacts: WhatsAppContacts,
+    private readonly settings: SettingsService,
+    private readonly queue: QueueService,
+    @InjectPinoLogger(WhatsAppWatchdog.name) private readonly logger: PinoLogger,
+  ) {
+    this.#policy = new ContactPolicy(settings);
+  }
+""",
+    ),
+    (
+        """    if (silence > 0) {
+      const quietSince = new Date(now.getTime() - silence * 60_000);
+      const last = Math.max(
+        (await this.#lastEventAt())?.getTime() ?? 0,
+        connectedAt.getTime(),
+        restartedAt?.getTime() ?? 0,
+      );
+      const listed = await this.settings.current('whatsapp.allowedNumbers');
+      if (listed.length > 0 && last < quietSince.getTime()) return 'silence';
+    }
+""",
+        """    if (silence > 0) {
+      const last = Math.max(
+        (await this.#lastEventAt())?.getTime() ?? 0,
+        connectedAt.getTime(),
+        restartedAt?.getTime() ?? 0,
+      );
+      const rule = await this.#policy.rule('whatsapp');
+      // «Отвечать всем» (the agency's working number, stage 6, part 5): only the hours of work
+      // count — at night and on a day off the customers are quiet, and a restart for it does harm.
+      const quiet =
+        rule.kind === 'all'
+          ? workTimeBetween(await this.settings.get('business.workHours'), new Date(last), now)
+          : now.getTime() - last;
+      if (ruleHasChats(rule) && quiet > silence * 60_000) return 'silence';
+    }
+""",
+    ),
+])
+edit('packages/contracts/src/settings.ts', [
+    (
+        """  /**
+   * How long the channel may stay without an event of a listed chat before the watchdog restarts
+   * the session; 0 — never (stage 3: the owner's personal number with a few test numbers is quiet
+   * for hours; spec, section 8 «Сторож канала»).
+   */
+""",
+        """  /**
+   * How long the channel may stay without an event of a listed chat before the watchdog restarts
+   * the session; 0 — never (stage 3: the owner's personal number with a few test numbers is quiet
+   * for hours; spec, section 8 «Сторож канала»). While «Отвечать всем» is on, only the time within
+   * `business.workHours` counts (stage 6, part 5; 120 on the working number).
+   */
+""",
+    ),
+])
+edit('apps/admin/src/i18n/ru.ts', [
+    (
+        """          hint: 'Если столько минут не приходит ни одного события разрешённых чатов, сторож перезапускает сессию WhatsApp. 0 — не перезапускать из-за тишины (с тестовыми номерами тишина — обычное дело). Меньше 60 минут не ставьте: перезапуск — лишний риск для номера.',
+""",
+        """          hint: 'Если столько минут не приходит ни одного события разрешённых чатов, сторож перезапускает сессию WhatsApp. При включённом «Отвечать всем» считаются только рабочие часы (Бизнес → «Часы работы»): ночью и в выходной тишина — обычное дело. 0 — не перезапускать из-за тишины. Меньше 60 минут не ставьте: перезапуск — лишний риск для номера.',
+""",
+    ),
+])
+print('silence within the hours of work')
+PY
+```
+
+Expected: `silence within the hours of work`.
+
+- [ ] **Step 4: Убедиться, что тесты проходят**
+
+Run: `pnpm vitest run apps/api/src/ai/work-time.spec.ts apps/api/src/ai/work-hours.spec.ts apps/api/test/whatsapp-watchdog-hours.int-spec.ts apps/api/test/whatsapp-watchdog.int-spec.ts`
+
+Expected: PASS — @@T6_PASS@@
+
+- [ ] **Step 5: Прогнать все проверки**
+
+Run: `pnpm check`
+
+Expected: код 0; @@T6_CHECK@@
+
+- [ ] **Step 6: Коммит**
+
+```bash
+git add apps/api/src/ai/work-hours.ts apps/api/src/ai/work-time.spec.ts apps/api/src/channels/whatsapp/whatsapp-watchdog.ts apps/api/test/whatsapp-watchdog-hours.int-spec.ts packages/contracts/src/settings.ts apps/admin/src/i18n/ru.ts
+git commit -m "feat(watchdog): while «Отвечать всем» is on the silence of the channel counts only the hours of work
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+---
+### Task 7: «Отвязать и стереть данные WAHA» в «Каналах»
+
+Действие администратора (решение I-1 этапа 3 пересмотрено): номер отвязывается (`logout`; отказ 4xx — номер уже отвязан или сессии нет — не мешает), платформа забывает момент подключения и LID (как «Отвязать»), затем сессия удаляется вместе с хранилищем WAHA на сервере — сообщениями, чатами и контактами номера (`DELETE /api/sessions/default`; сессии уже нет — тоже удачно). На телефоне всё остаётся; диалоги админки не трогаются. Подтверждение — словом «стереть» и в окне, и на сервере (`confirm`); только `admin` под `underAdminAccessLock`, в журнал — `actorId` и `action: 'erase'`. После действия сессии нет: «Подключить» создаёт новую; тревога `whatsapp_unpaired` открывается, если в базе есть сообщения WhatsApp (так и задумано, часть 2), и закрывается после привязки по QR. Тексты «Каналов» говорят и о режиме «Отвечать всем».
+
+**Files:**
+- Create: `apps/api/test/channels-erase-api.int-spec.ts`, `apps/admin/src/pages/channels-erase.spec.tsx`, `apps/api/src/channels/whatsapp/waha-client-delete.spec.ts`
+- Modify (скриптом): `packages/contracts/src/channels.ts`, `apps/api/src/channels/whatsapp/waha-client.ts`, `apps/api/src/channels/whatsapp/whatsapp-session-admin.ts`, `apps/api/src/channels/channels.controller.ts`, `apps/admin/src/api/channels.ts`, `apps/admin/src/channels/use-whatsapp.ts`, `apps/admin/src/pages/channels-page.tsx`, `apps/admin/src/i18n/ru.ts`
+
+**Interfaces:**
+- Produces: `WHATSAPP_ERASE_WORD = 'стереть'`, `WhatsAppEraseRequestSchema` (контракты); `POST /api/channels/whatsapp/erase` (`{ confirm }` → `WhatsAppChannel`); `WahaClient.deleteSession(signal)`; `SessionAction` — ещё `'erase'`; админка — `eraseWhatsApp(confirm)`, `useWhatsAppErase()`.
+
+- [ ] **Step 1: Написать падающие тесты**
+
+Создайте `apps/api/src/channels/whatsapp/waha-client-delete.spec.ts`:
+
+```ts
+import { describe, expect, it } from 'vitest';
+import { Secret } from '../../config/secret.js';
+import { WahaClient } from './waha-client.js';
+
+const BASE = 'http://waha:3000';
+const signal = AbortSignal.timeout(5_000);
+
+function fakeWaha(answers: Response[]) {
+  const seen: { method: string; url: string }[] = [];
+  const fetchStub = (async (input: string | URL | Request, init: RequestInit = {}) => {
+    seen.push({
+      method: init.method ?? 'GET',
+      url: input instanceof Request ? input.url : input.toString(),
+    });
+    return answers.shift()!;
+  }) as typeof fetch;
+  const client = new WahaClient({
+    baseUrl: BASE,
+    apiKey: new Secret('test-waha-api-key-0123456789abcdef01234'),
+    fetch: fetchStub,
+  });
+  return { client, seen };
+}
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+/** The deletion of the session with WAHA's data of the number (stage 6, part 5). */
+describe('the deletion of the session', () => {
+  it('deletes the session, and takes one WAHA does not have for deleted', async () => {
+    const { client, seen } = fakeWaha([json({}), json({ message: 'not found' }, 404)]);
+
+    await client.deleteSession(signal);
+    await client.deleteSession(signal);
+
+    expect(seen).toEqual([
+      { method: 'DELETE', url: `${BASE}/api/sessions/default` },
+      { method: 'DELETE', url: `${BASE}/api/sessions/default` },
+    ]);
+  });
+
+  it('fails by its operation and status when WAHA refuses', async () => {
+    const { client } = fakeWaha([json({}, 500)]);
+
+    await expect(client.deleteSession(signal)).rejects.toThrow(
+      'WAHA could not delete the session: HTTP 500',
+    );
+  });
+});
+```
+
+Создайте `apps/api/test/channels-erase-api.int-spec.ts`:
+
+```ts
+import { ApiErrorSchema, ChannelsErrorCode, WhatsAppChannelSchema } from '@amin/contracts';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { eq } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { Db } from '../src/db/client.js';
+import { DATABASE } from '../src/db/database.module.js';
+import { whatsappContacts, whatsappSession } from '../src/db/schema.js';
+import { signIn, type SignedInManager } from './support/auth.js';
+import { createTestApp } from './support/create-test-app.js';
+import { FakeWahaServer } from './support/fake-waha-server.js';
+import { createLogCapture } from './support/log-capture.js';
+
+const API_KEY = 'test-waha-api-key-0123456789abcdef01234';
+const HMAC_KEY = 'test-webhook-key-0123456789abcdef0123';
+const NUMBER = `9965${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+
+/** «Отвязать и стереть данные WAHA» (stage 6, part 5): `POST /api/channels/whatsapp/erase`. */
+describe('the erasure of the data of WAHA', () => {
+  const capture = createLogCapture();
+  const waha = new FakeWahaServer();
+  let app: NestFastifyApplication;
+  let db: Db;
+  let admin: SignedInManager;
+
+  const erase = (cookie: string | undefined, confirm: unknown = 'стереть') =>
+    app.inject({
+      method: 'POST',
+      url: '/api/channels/whatsapp/erase',
+      headers: cookie === undefined ? {} : { cookie },
+      payload: { confirm },
+    });
+  const requests = () => waha.requests.map((request) => `${request.method} ${request.url}`);
+  const forgotten = async () =>
+    (await db.select().from(whatsappSession).where(eq(whatsappSession.name, 'default'))).length ===
+      0 &&
+    (await db.select().from(whatsappContacts).where(eq(whatsappContacts.number, NUMBER)))
+      .length === 0;
+
+  beforeAll(async () => {
+    const base = await waha.start();
+    app = await createTestApp({
+      env: {
+        WAHA_URL: base,
+        WAHA_API_KEY: API_KEY,
+        WAHA_WEBHOOK_HMAC_KEY: HMAC_KEY,
+        WAHA_WEBHOOK_URL: 'http://web:3000/api/webhooks/whatsapp',
+      },
+      logLevel: 'info',
+      logDestination: capture.destination,
+    });
+    db = app.get<Db>(DATABASE);
+    admin = await signIn(app, { role: 'admin' });
+  });
+
+  beforeEach(async () => {
+    await db
+      .insert(whatsappSession)
+      .values({ name: 'default', connectedAt: new Date('2026-10-10T08:00:00Z') });
+    await db.insert(whatsappContacts).values({ number: NUMBER, lid: '123456789', preexisting: true });
+    waha.on('POST /api/sessions/default/logout', {
+      status: 201,
+      json: { name: 'default', status: 'STOPPED' },
+    });
+    waha.on('DELETE /api/sessions/default', { json: {} });
+  });
+
+  afterEach(async () => {
+    waha.requests.length = 0;
+    await db.delete(whatsappSession).where(eq(whatsappSession.name, 'default'));
+    await db.delete(whatsappContacts).where(eq(whatsappContacts.number, NUMBER));
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await waha.stop();
+  });
+
+  it('unlinks the number, forgets it and deletes the session with its data, once confirmed by the word', async () => {
+    const res = await erase(admin.cookie, ' Стереть ');
+
+    expect(res.statusCode).toBe(200);
+    expect(WhatsAppChannelSchema.parse(res.json())).toEqual({
+      configured: true,
+      session: 'none',
+      connectedAt: null,
+    });
+    expect(requests()).toEqual([
+      'POST /api/sessions/default/logout',
+      'DELETE /api/sessions/default',
+      'GET /api/sessions/default',
+    ]);
+    expect(await forgotten()).toBe(true);
+    expect(
+      capture
+        .entries()
+        .filter((entry) => entry['msg'] === 'whatsapp session changed')
+        .at(-1),
+    ).toMatchObject({ actorId: admin.manager.id, action: 'erase' });
+    const written = capture.text();
+    for (const secret of [API_KEY, HMAC_KEY, NUMBER]) expect(written).not.toContain(secret);
+  });
+
+  it.each([['удалить'], [''], [undefined]])(
+    'erases nothing without the word (%s)',
+    async (confirm) => {
+      const res = await erase(admin.cookie, confirm);
+
+      expect(res.statusCode).toBe(400);
+      expect(requests()).toEqual([]);
+      expect(await forgotten()).toBe(false);
+    },
+  );
+
+  it('is refused to a manager and to nobody signed in', async () => {
+    const manager = await signIn(app, { role: 'manager' });
+
+    expect((await erase(manager.cookie)).statusCode).toBe(403);
+    expect((await erase(undefined)).statusCode).toBe(401);
+    expect(requests()).toEqual([]);
+    expect(await forgotten()).toBe(false);
+  });
+
+  it('deletes the session of a number WAHA refuses to unlink — it was unlinked already', async () => {
+    waha.on('POST /api/sessions/default/logout', { status: 422, json: { message: 'no session' } });
+
+    const res = await erase(admin.cookie);
+
+    expect(res.statusCode).toBe(200);
+    expect(requests()).toContain('DELETE /api/sessions/default');
+    expect(await forgotten()).toBe(true);
+  });
+
+  it('says WAHA did not delete the session, by its operation and status, the number forgotten all the same', async () => {
+    waha.on('DELETE /api/sessions/default', { status: 500, json: { url: NUMBER } });
+
+    const res = await erase(admin.cookie);
+
+    expect(res.statusCode).toBe(424);
+    expect(ApiErrorSchema.parse(res.json())).toMatchObject({
+      code: ChannelsErrorCode.unavailable,
+      message: 'WAHA could not delete the session: HTTP 500',
+    });
+    expect(await forgotten()).toBe(true);
+  });
+
+  it('deletes nothing when WAHA does not answer the unlinking', async () => {
+    waha.on('POST /api/sessions/default/logout', { status: 502, json: {} });
+
+    expect((await erase(admin.cookie)).statusCode).toBe(424);
+
+    expect(requests()).toEqual(['POST /api/sessions/default/logout']);
+    expect(await forgotten()).toBe(false);
+  });
+});
+```
+
+Создайте `apps/admin/src/pages/channels-erase.spec.tsx`:
+
+```tsx
+import type { WhatsAppChannel } from '@amin/contracts';
+import { screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type FetchMock, mockFetch } from '../test/fetch-mock.js';
+import { MANAGER, renderApp } from '../test/render-app.js';
+
+const state = (overrides: Partial<WhatsAppChannel> = {}): WhatsAppChannel => ({
+  configured: true,
+  session: 'WORKING',
+  connectedAt: '2026-10-10T08:00:00.000Z',
+  ...overrides,
+});
+
+function signedInAdmin(channel: WhatsAppChannel): FetchMock {
+  const api = mockFetch();
+  api.on('GET', '/auth/me', { status: 200, body: MANAGER });
+  api.on('GET', '/channels/whatsapp', { status: 200, body: channel });
+  return api;
+}
+
+const erasures = (api: FetchMock) =>
+  api.calls().filter((call) => call.route === 'POST /api/channels/whatsapp/erase');
+
+/** «Отвязать и стереть данные WAHA» (stage 6, part 5): confirmed by typing «стереть». */
+describe('the erasure of the data of WAHA in «Каналы»', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('erases only once the word is typed, and shows the session gone', async () => {
+    const api = signedInAdmin(state());
+    api.on('POST', '/channels/whatsapp/erase', {
+      status: 200,
+      body: state({ session: 'none', connectedAt: null }),
+    });
+    const { user } = renderApp('/channels');
+
+    await user.click(await screen.findByRole('button', { name: 'Отвязать и стереть данные WAHA' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Стереть данные WAHA?' });
+    expect(within(dialog).getByText(/На телефоне переписка остаётся/)).toBeInTheDocument();
+    const submit = within(dialog).getByRole('button', { name: 'Стереть' });
+    expect(submit).toBeDisabled();
+    await user.type(within(dialog).getByRole('textbox'), 'удалить');
+    expect(submit).toBeDisabled();
+    await user.clear(within(dialog).getByRole('textbox'));
+    await user.type(within(dialog).getByRole('textbox'), 'Стереть');
+    await user.click(submit);
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(erasures(api).map((call) => call.body)).toEqual([{ confirm: 'Стереть' }]);
+    expect(await screen.findByText('Не подключён')).toBeInTheDocument();
+  });
+
+  it('says WAHA did not erase, and keeps the dialog open', async () => {
+    const api = signedInAdmin(state());
+    api.on('POST', '/channels/whatsapp/erase', {
+      status: 424,
+      body: {
+        statusCode: 424,
+        code: 'CHANNEL_UNAVAILABLE',
+        message: 'WAHA could not delete the session: HTTP 500',
+      },
+    });
+    const { user } = renderApp('/channels');
+
+    await user.click(await screen.findByRole('button', { name: 'Отвязать и стереть данные WAHA' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Стереть данные WAHA?' });
+    await user.type(within(dialog).getByRole('textbox'), 'стереть');
+    await user.click(within(dialog).getByRole('button', { name: 'Стереть' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Шлюз WAHA не выполнил действие',
+    );
+    expect(erasures(api)).toHaveLength(1);
+  });
+
+  it('offers no erasure while WhatsApp has no session', async () => {
+    signedInAdmin(state({ session: 'none', connectedAt: null }));
+    renderApp('/channels');
+
+    expect(await screen.findByText('Не подключён')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Отвязать и стереть данные WAHA' }),
+    ).not.toBeInTheDocument();
+  });
+});
+```
+
+- [ ] **Step 2: Убедиться, что тесты падают**
+
+Run: `pnpm vitest run apps/api/src/channels/whatsapp/waha-client-delete.spec.ts apps/api/test/channels-erase-api.int-spec.ts apps/admin/src/pages/channels-erase.spec.tsx`
+
+Expected: FAIL — @@T7_FAIL@@
+
+- [ ] **Step 3: Контракт, клиент WAHA, действие, маршрут, админка**
+
+Run:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    p = Path(path)
+    text = p.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: {text.count(old)} places for {old[:60]!r}')
+        text = text.replace(old, new)
+    p.write_text(text)
+
+edit('packages/contracts/src/channels.ts', [
+    (
+        """/** The codes of the section's refusals, for the panel's messages. */
+""",
+        """/**
+ * The word an administrator types to confirm «Отвязать и стереть данные WAHA» (stage 6, part 5):
+ * WAHA's copy of the number's messages, chats and contacts on the server cannot be brought back, so
+ * the server asks for it too, not only the panel.
+ */
+export const WHATSAPP_ERASE_WORD = 'стереть';
+
+/** Body of `POST /api/channels/whatsapp/erase`: the word, in any case, spaces around it allowed. */
+export const WhatsAppEraseRequestSchema = z.object({
+  confirm: z.string().refine((typed) => typed.trim().toLowerCase() === WHATSAPP_ERASE_WORD, {
+    message: `Type «${WHATSAPP_ERASE_WORD}» to confirm`,
+  }),
+});
+export type WhatsAppEraseRequest = z.infer<typeof WhatsAppEraseRequestSchema>;
+
+/** The codes of the section's refusals, for the panel's messages. */
+""",
+    ),
+])
+edit('apps/api/src/channels/whatsapp/waha-client.ts', [
+    (
+        """  /** The QR code to pair the number, as a PNG in base64. */
+""",
+        """  /**
+   * Deletes the session with what WAHA keeps of its number — the messages, the chats, the contacts
+   * (`DELETE /api/sessions/{session}`; stage 6, part 5). A session WAHA does not have is deleted.
+   */
+  async deleteSession(signal: AbortSignal): Promise<void> {
+    await this.#do('delete the session', {
+      method: 'DELETE',
+      path: ['api', 'sessions', WAHA_SESSION],
+      signal,
+      notFound: 'null',
+    });
+  }
+
+  /** The QR code to pair the number, as a PNG in base64. */
+""",
+    ),
+])
+edit('apps/api/src/channels/whatsapp/whatsapp-session-admin.ts', [
+    (
+        "export type SessionAction = 'start' | 'restart' | 'logout';\n",
+        "export type SessionAction = 'start' | 'restart' | 'logout' | 'erase';\n",
+    ),
+    (
+        """ * the number is unlinked and what the platform knew of it is forgotten — the moment of connection
+ * and the LIDs, also when WAHA refuses the unlinking; a next number starts afresh).
+""",
+        """ * the number is unlinked and what the platform knew of it is forgotten — the moment of connection
+ * and the LIDs, also when WAHA refuses the unlinking; a next number starts afresh), and erase
+ * («Отвязать и стереть данные WAHA», stage 6, part 5: unlinked, forgotten, and the session deleted
+ * with WAHA's copy of the number's messages, chats and contacts on the server; the phone keeps
+ * them, the conversations of the panel stay).
+""",
+    ),
+    (
+        """        case 'restart':
+          return this.#restart(client, signal);
+        case 'logout':
+""",
+        """        case 'restart':
+          return this.#restart(client, signal);
+        case 'erase':
+          return this.#erase(client, signal);
+        case 'logout':
+""",
+    ),
+    (
+        """  /** Creates the session, or writes its configuration again, and has it start. */
+""",
+        """  /**
+   * Unlinks the number — WAHA's refusal (4xx: unlinked already, no session) does not stop it —
+   * forgets what the platform knew of it, and deletes the session with WAHA's data of the number.
+   * WAHA that does not answer the unlinking deletes nothing and forgets nothing.
+   */
+  async #erase(client: WahaClient, signal: AbortSignal): Promise<void> {
+    try {
+      await client.sessionAction('logout', signal);
+    } catch (error) {
+      const status = error instanceof WahaCallError ? error.status : undefined;
+      if (status === undefined || status < 400 || status >= 500) throw error;
+    }
+    await this.contacts.forget();
+    await client.deleteSession(signal);
+  }
+
+  /** Creates the session, or writes its configuration again, and has it start. */
+""",
+    ),
+])
+edit('apps/api/src/channels/channels.controller.ts', [
+    (
+        """import {
+  ChannelsErrorCode,
+  type WhatsAppChannel,
+  type WhatsAppLosses,
+  type WhatsAppQr,
+} from '@amin/contracts';
+import {
+  Controller,
+""",
+        """import {
+  ChannelsErrorCode,
+  type WhatsAppChannel,
+  type WhatsAppEraseRequest,
+  WhatsAppEraseRequestSchema,
+  type WhatsAppLosses,
+  type WhatsAppQr,
+} from '@amin/contracts';
+import {
+  Body,
+  Controller,
+""",
+    ),
+    (
+        "import { CurrentAuth, Roles } from '../auth/auth.decorators.js';\n",
+        "import { CurrentAuth, Roles } from '../auth/auth.decorators.js';\nimport { ZodValidationPipe } from '../http/zod-validation.pipe.js';\n",
+    ),
+    (
+        """  @Post('logout')
+  @HttpCode(HttpStatus.OK)
+  logout(@CurrentAuth() auth: AuthContext): Promise<WhatsAppChannel> {
+    return this.#act(auth, 'logout');
+  }
+""",
+        """  @Post('logout')
+  @HttpCode(HttpStatus.OK)
+  logout(@CurrentAuth() auth: AuthContext): Promise<WhatsAppChannel> {
+    return this.#act(auth, 'logout');
+  }
+
+  /**
+   * «Отвязать и стереть данные WAHA» (stage 6, part 5): confirmed by the word WHATSAPP_ERASE_WORD in
+   * the body — WAHA's copy of the number's data on the server cannot be brought back.
+   */
+  @Post('erase')
+  @HttpCode(HttpStatus.OK)
+  erase(
+    @Body(new ZodValidationPipe(WhatsAppEraseRequestSchema)) _confirmed: WhatsAppEraseRequest,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<WhatsAppChannel> {
+    return this.#act(auth, 'erase');
+  }
+""",
+    ),
+])
+edit('apps/admin/src/api/channels.ts', [
+    (
+        """/** How many messages of the listed chats were lost within the last day. */
+""",
+        """/**
+ * Unlinks the number and erases WAHA's data of it on the server (stage 6, part 5), confirmed by the
+ * word typed.
+ */
+export function eraseWhatsApp(confirm: string): Promise<WhatsAppChannel> {
+  return apiRequest('/channels/whatsapp/erase', {
+    method: 'POST',
+    body: { confirm },
+    schema: WhatsAppChannelSchema,
+  });
+}
+
+/** How many messages of the listed chats were lost within the last day. */
+""",
+    ),
+])
+edit('apps/admin/src/channels/use-whatsapp.ts', [
+    (
+        """import {
+  actOnWhatsApp,
+""",
+        """import {
+  actOnWhatsApp,
+  eraseWhatsApp,
+""",
+    ),
+    (
+        """/** The messages of the listed chats lost within the last day (stage 3, part 4c). */
+""",
+        """/** «Отвязать и стереть данные WAHA» (stage 6, part 5), with the word typed. */
+export function useWhatsAppErase() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (confirm: string) => eraseWhatsApp(confirm),
+    onSuccess: (state) => {
+      client.setQueryData(WHATSAPP_KEY, state);
+    },
+  });
+}
+
+/** The messages of the listed chats lost within the last day (stage 3, part 4c). */
+""",
+    ),
+])
+edit('apps/admin/src/pages/channels-page.tsx', [
+    (
+        "import type { WhatsAppChannel, WhatsAppSessionState } from '@amin/contracts';\n",
+        "import {\n  WHATSAPP_ERASE_WORD,\n  type WhatsAppChannel,\n  type WhatsAppSessionState,\n} from '@amin/contracts';\n",
+    ),
+    (
+        """  Text,
+  Title,
+} from '@mantine/core';
+""",
+        """  Text,
+  TextInput,
+  Title,
+} from '@mantine/core';
+""",
+    ),
+    (
+        """  useWhatsAppAction,
+  useWhatsAppLosses,
+""",
+        """  useWhatsAppAction,
+  useWhatsAppErase,
+  useWhatsAppLosses,
+""",
+    ),
+    (
+        """/**
+ * Messages of the listed chats lost within the last day (stage 3, part 4c): «Обновить» in the
+""",
+        """/**
+ * «Отвязать и стереть данные WAHA» (stage 6, part 5) is confirmed by typing the word: WAHA's copy of
+ * the number's messages, chats and contacts on the server cannot be brought back. The server checks
+ * the word too.
+ */
+function EraseDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const erase = useWhatsAppErase();
+  const [typed, setTyped] = useState('');
+  const confirmed = typed.trim().toLowerCase() === WHATSAPP_ERASE_WORD;
+  return (
+    <Modal opened onClose={onClose} title={t('channels.erase.title')}>
+      <Stack>
+        <Text>{t('channels.erase.message')}</Text>
+        <TextInput
+          label={t('channels.erase.confirmLabel', { word: WHATSAPP_ERASE_WORD })}
+          value={typed}
+          onChange={(event) => setTyped(event.currentTarget.value)}
+          data-autofocus
+        />
+        {erase.error && (
+          <Alert color="red" role="alert">
+            {channelsErrorMessage(erase.error, t)}
+          </Alert>
+        )}
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>
+            {t('channels.erase.cancel')}
+          </Button>
+          <Button
+            color="red"
+            disabled={!confirmed}
+            loading={erase.isPending}
+            onClick={() => erase.mutate(typed, { onSuccess: onClose })}
+          >
+            {t('channels.erase.submit')}
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+/**
+ * Messages of the listed chats lost within the last day (stage 3, part 4c): «Обновить» in the
+""",
+    ),
+    (
+        """  const [unlinking, setUnlinking] = useState(false);
+""",
+        """  const [unlinking, setUnlinking] = useState(false);
+  const [erasing, setErasing] = useState(false);
+""",
+    ),
+    (
+        """              {EXISTING.includes(session) && (
+                <Button color="red" variant="light" onClick={() => setUnlinking(true)}>
+                  {t('channels.actions.unlink')}
+                </Button>
+              )}
+""",
+        """              {EXISTING.includes(session) && (
+                <Button color="red" variant="light" onClick={() => setUnlinking(true)}>
+                  {t('channels.actions.unlink')}
+                </Button>
+              )}
+              {EXISTING.includes(session) && (
+                <Button color="red" variant="outline" onClick={() => setErasing(true)}>
+                  {t('channels.actions.erase')}
+                </Button>
+              )}
+""",
+    ),
+    (
+        """      {unlinking && <UnlinkDialog onClose={() => setUnlinking(false)} />}
+""",
+        """      {unlinking && <UnlinkDialog onClose={() => setUnlinking(false)} />}
+      {erasing && <EraseDialog onClose={() => setErasing(false)} />}
+""",
+    ),
+])
+edit('apps/admin/src/i18n/ru.ts', [
+    (
+        """    intro:
+      'Платформа обрабатывает только чаты номеров из списка «Разрешённые номера» (Настройки → WhatsApp). Остальные чаты аккаунта отбрасываются при получении.',
+""",
+        """    intro:
+      'Пока «Отвечать всем» выключено (Настройки → WhatsApp), платформа обрабатывает только чаты номеров из списка «Разрешённые номера»; включено — все личные чаты номера, кроме «Исключений». Остальные чаты, группы, статусы и каналы отбрасываются при получении.',
+""",
+    ),
+    (
+        """      WORKING: 'Номер привязан, сообщения разрешённых номеров принимаются.',
+""",
+        """      WORKING: 'Номер привязан, сообщения принимаются.',
+""",
+    ),
+    (
+        """      unlink: 'Отвязать номер',
+    },
+""",
+        """      unlink: 'Отвязать номер',
+      erase: 'Отвязать и стереть данные WAHA',
+    },
+    erase: {
+      title: 'Стереть данные WAHA?',
+      message:
+        'Номер отвяжется, а шлюз WAHA удалит с сервера свою копию переписки, чатов и контактов этого номера — вернуть её нельзя. На телефоне переписка остаётся; диалоги в админке не удаляются. Чтобы подключить номер снова, понадобится новый QR-код.',
+      confirmLabel: 'Чтобы подтвердить, введите «{{word}}»',
+      submit: 'Стереть',
+      cancel: 'Отмена',
+    },
+""",
+    ),
+])
+print('erase wired')
+PY
+```
+
+Expected: `erase wired`.
+
+- [ ] **Step 4: Убедиться, что тесты проходят**
+
+Run: `pnpm vitest run apps/api/src/channels/whatsapp/waha-client-delete.spec.ts apps/api/test/channels-erase-api.int-spec.ts apps/api/test/channels-api.int-spec.ts apps/admin/src/pages/channels-erase.spec.tsx apps/admin/src/pages/channels-page.spec.tsx`
+
+Expected: PASS — @@T7_PASS@@
+
+- [ ] **Step 5: Прогнать все проверки, сборку и проверку в браузере**
+
+Run: `pnpm check && bash scripts/e2e-smoke.sh`
+
+Expected: код 0; @@T7_CHECK@@
+
+- [ ] **Step 6: Коммит**
+
+```bash
+git add packages/contracts/src/channels.ts apps/api/src/channels/whatsapp/waha-client.ts apps/api/src/channels/whatsapp/whatsapp-session-admin.ts apps/api/src/channels/channels.controller.ts apps/api/src/channels/whatsapp/waha-client-delete.spec.ts apps/api/test/channels-erase-api.int-spec.ts apps/admin/src/api/channels.ts apps/admin/src/channels/use-whatsapp.ts apps/admin/src/pages/channels-page.tsx apps/admin/src/pages/channels-erase.spec.tsx apps/admin/src/i18n/ru.ts
+git commit -m "feat(channels): «Отвязать и стереть данные WAHA» for an administrator, confirmed by the word — the number unlinked and the session deleted with WAHA's copy of its data on the server
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+---
+### Task 8: Выкладка оставляет у Caddy, как у приложения, только текущий и прежний образ
+
+Перенос «Образы Caddy на сервере» (из части 3): тег образа Caddy не меняется от сборки к сборке (`amintravel-caddy:2.11.7-ratelimit-0.1.0`), каждая выкладка привязывает тег к новому образу, а прежний остаётся без тега, но с хешем реестра — его не удаляют ни список тегов (только образы приложения), ни `prune` (на сервере 47 таких образов, 3,3 ГБ). Теперь `deploy.sh` до перепривязки тега запоминает id образа Caddy, который был текущим, и после переключения удаляет образы обоих репозиториев по одному списку id (`remove_old_images`): у приложения остаются новый и прежний (как раньше), у Caddy — новый и тот, что служил до выкладки. Не `prune`: ничего другого на сервере не трогается; образ, который ещё использует контейнер, Docker удалить не даёт — выкладку это не роняет. Первая выкладка с этой правкой уберёт накопленные образы Caddy (координатор считает до и после, задача 10).
+
+**Files:**
+- Create: `deploy/test/old-images.spec.ts`
+- Modify (скриптом): `deploy/deploy.sh`
+
+**Interfaces:**
+- Produces: функция `remove_old_images REPOSITORY KEEP…` в `deploy.sh`; `PREVIOUS_CADDY_IMAGE`, `PREVIOUS_CADDY_ID`.
+
+- [ ] **Step 1: Написать падающие тесты**
+
+Создайте `deploy/test/old-images.spec.ts`:
+
+```ts
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+
+const DEPLOY = join(import.meta.dirname, '..');
+const deploySh = readFileSync(join(DEPLOY, 'deploy.sh'), 'utf8');
+const APP = 'ghcr.io/kubatbek-a/amintravel';
+const CADDY = 'ghcr.io/kubatbek-a/amintravel-caddy';
+
+/**
+ * docker as remove_old_images needs it: `image inspect` answers by the lines `<ref> <id>` of
+ * $FAKE/refs, `image ls` by the lines `<repository> <id>` of $FAKE/images, `image rm` writes each
+ * id it removes to $FAKE/removed — but refuses those of $FAKE/in-use, as Docker does.
+ */
+const FAKE_DOCKER = `#!/usr/bin/env bash
+set -u
+case "$1 $2" in
+  'image inspect')
+    id=$(awk -v r="\${!#}" '$1 == r { print $2 }' "$FAKE/refs")
+    [ -n "$id" ] || exit 1
+    echo "$id"
+    ;;
+  'image ls')
+    awk -v r="\${!#}" '$1 == r { print $2 }' "$FAKE/images"
+    ;;
+  'image rm')
+    shift 2
+    status=0
+    for id in "$@"; do
+      if grep -qx "$id" "$FAKE/in-use"; then
+        echo "conflict: $id is used by a container" >&2
+        status=1
+        continue
+      fi
+      echo "$id" >>"$FAKE/removed"
+    done
+    exit "$status"
+    ;;
+  *) exit 1 ;;
+esac
+`;
+
+/** remove_old_images as deploy.sh defines it, run against the fake docker. */
+function removeOldImages(
+  options: { refs: string[]; images: string[]; inUse?: string[] },
+  ...args: string[]
+) {
+  const root = mkdtempSync(join(tmpdir(), 'amin-images-'));
+  roots.push(root);
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'docker'), FAKE_DOCKER);
+  chmodSync(join(bin, 'docker'), 0o755);
+  writeFileSync(join(root, 'refs'), options.refs.map((line) => `${line}\n`).join(''));
+  writeFileSync(join(root, 'images'), options.images.map((line) => `${line}\n`).join(''));
+  writeFileSync(join(root, 'in-use'), (options.inUse ?? []).map((id) => `${id}\n`).join(''));
+  writeFileSync(join(root, 'removed'), '');
+  const definition = /^remove_old_images\(\) \{\n[\s\S]*?^\}\n/m.exec(deploySh)?.[0];
+  if (definition === undefined) throw new Error('deploy.sh defines no remove_old_images');
+  const run = spawnSync(
+    'bash',
+    ['-c', `set -euo pipefail\n${definition}remove_old_images "$@"`, 'bash', ...args],
+    { env: { ...process.env, PATH: `${bin}:${process.env['PATH']}`, FAKE: root }, encoding: 'utf8' },
+  );
+  const removed = readFileSync(join(root, 'removed'), 'utf8').split('\n').filter(Boolean);
+  return { status: run.status, removed };
+}
+const roots: string[] = [];
+
+/** The old images on the server (stage 6, part 5: the images of Caddy piled up — 47 of them). */
+describe('the old images a deploy removes', () => {
+  afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  });
+
+  it('keeps of Caddy the new image and the one that served, though they share one tag', () => {
+    const { status, removed } = removeOldImages(
+      {
+        refs: [`${CADDY}:2.11.7-ratelimit-0.1.0 sha256:new`, 'sha256:served sha256:served'],
+        images: [
+          `${CADDY} sha256:new`,
+          `${CADDY} sha256:served`,
+          `${CADDY} sha256:old1`,
+          `${CADDY} sha256:old2`,
+          `${CADDY} sha256:old1`,
+          `${APP} sha256:app`,
+        ],
+      },
+      CADDY,
+      `${CADDY}:2.11.7-ratelimit-0.1.0`,
+      'sha256:served',
+    );
+
+    expect(status).toBe(0);
+    expect(removed.sort()).toEqual(['sha256:old1', 'sha256:old2']);
+  });
+
+  it('keeps of the application its new and its previous image, as before', () => {
+    const { removed } = removeOldImages(
+      {
+        refs: [`${APP}:new sha256:n`, `${APP}:previous sha256:p`],
+        images: [`${APP} sha256:n`, `${APP} sha256:p`, `${APP} sha256:o`, `${CADDY} sha256:c`],
+      },
+      APP,
+      `${APP}:new`,
+      `${APP}:previous`,
+    );
+
+    expect(removed).toEqual(['sha256:o']);
+  });
+
+  it('keeps only what exists of what it is told to keep: the first deploy has no previous image', () => {
+    const { removed } = removeOldImages(
+      { refs: [`${APP}:new sha256:n`], images: [`${APP} sha256:n`, `${APP} sha256:o`] },
+      APP,
+      `${APP}:new`,
+      '',
+    );
+
+    expect(removed).toEqual(['sha256:o']);
+  });
+
+  it('never fails the deploy for an image a container still uses', () => {
+    const { status, removed } = removeOldImages(
+      {
+        refs: [`${CADDY}:tag sha256:new`],
+        images: [`${CADDY} sha256:new`, `${CADDY} sha256:running`, `${CADDY} sha256:old`],
+        inUse: ['sha256:running'],
+      },
+      CADDY,
+      `${CADDY}:tag`,
+    );
+
+    expect(status).toBe(0);
+    expect(removed).toEqual(['sha256:old']);
+  });
+
+  it('is what deploy.sh does after the switch, with the Caddy image that served taken before its tag moves', () => {
+    const taken = deploySh.indexOf('PREVIOUS_CADDY_ID=$(');
+    const retagged = deploySh.indexOf('use_image "$CADDY_IMAGE"');
+
+    expect(deploySh).toMatch(/^PREVIOUS_CADDY_IMAGE=\$\{CADDY_IMAGE:-\}$/m);
+    expect(taken).toBeGreaterThan(0);
+    expect(taken).toBeLessThan(retagged);
+    expect(deploySh).toContain(
+      'remove_old_images "${NEW_IMAGE%:*}" "$NEW_IMAGE" "${PREVIOUS_IMAGE:-}"',
+    );
+    expect(deploySh).toContain(
+      'remove_old_images "${CADDY_IMAGE%:*}" "$CADDY_IMAGE" "$PREVIOUS_CADDY_ID"',
+    );
+    expect(deploySh).not.toMatch(/image prune\b[^\n]*(-a\b|--all\b)/);
+  });
+});
+```
+
+- [ ] **Step 2: Убедиться, что тесты падают**
+
+Run: `pnpm vitest run deploy/test/old-images.spec.ts`
+
+Expected: FAIL — @@T8_FAIL@@
+
+- [ ] **Step 3: Список образов к удалению по id**
+
+Run:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    p = Path(path)
+    text = p.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: {text.count(old)} places for {old[:60]!r}')
+        text = text.replace(old, new)
+    p.write_text(text)
+
+edit('deploy/deploy.sh', [
+    (
+        """#      configuration changed, removes old images (the new and the previous one stay, for a manual
+#      rollback);
+""",
+        """#      configuration changed, removes old images of the application and of Caddy (the new and the
+#      previous one of each stay, for a manual rollback; by id, never `prune`);
+""",
+    ),
+    (
+        """PREVIOUS_IMAGE=${APP_IMAGE:-}
+CADDY_IMAGE=${NEW_CADDY_IMAGE:-${CADDY_IMAGE:?CADDY_IMAGE is not set in .env and not given}}
+""",
+        """PREVIOUS_IMAGE=${APP_IMAGE:-}
+PREVIOUS_CADDY_IMAGE=${CADDY_IMAGE:-}
+CADDY_IMAGE=${NEW_CADDY_IMAGE:-${CADDY_IMAGE:?CADDY_IMAGE is not set in .env and not given}}
+""",
+    ),
+    (
+        """use_image "$NEW_IMAGE"
+NEW_IMAGE=${NEW_IMAGE%@*}
+use_image "$CADDY_IMAGE"
+CADDY_IMAGE=${CADDY_IMAGE%@*}
+""",
+        """# remove_old_images REPOSITORY KEEP…: removes every image of REPOSITORY — tagged or not: the tag
+# of Caddy stays the same from build to build, so the image it replaced loses it — but those KEEP
+# names (a name:tag or an id each; one that names no image keeps nothing). By id, in one list,
+# never `prune`: nothing else on the server is touched, and an image a container still uses stays
+# (Docker refuses to remove it; the deploy goes on).
+remove_old_images() {
+  local repository=$1 keep=() ref id
+  shift
+  for ref in "$@"; do
+    if [ -n "$ref" ] && id=$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null); then
+      keep+=("$id")
+    fi
+  done
+  docker image ls --no-trunc --format '{{.ID}}' "$repository" | sort -u |
+    while read -r id; do
+      case " ${keep[*]} " in
+        *" $id "*) ;;
+        *) printf '%s\\n' "$id" ;;
+      esac
+    done | xargs -r docker image rm >/dev/null 2>&1 || true
+}
+
+use_image "$NEW_IMAGE"
+NEW_IMAGE=${NEW_IMAGE%@*}
+# The Caddy image that serves now, by its id: the new one takes its tag over just below (stage 6,
+# part 5: it stays as the previous one, as the application's does).
+PREVIOUS_CADDY_ID=$(docker image inspect --format '{{.Id}}' "${PREVIOUS_CADDY_IMAGE%@*}" 2>/dev/null || true)
+use_image "$CADDY_IMAGE"
+CADDY_IMAGE=${CADDY_IMAGE%@*}
+""",
+    ),
+    (
+        """repository=${NEW_IMAGE%:*}
+docker image ls "$repository" --format '{{.Repository}}:{{.Tag}}' |
+  grep -v -x -F -e "$NEW_IMAGE" -e "${PREVIOUS_IMAGE:-none}" | xargs -r docker image rm >/dev/null 2>&1 || true
+# Untagged leftovers (a Caddy image replaced by a newer build of the same tag).
+docker image prune -f >/dev/null 2>&1 || true
+""",
+        """remove_old_images "${NEW_IMAGE%:*}" "$NEW_IMAGE" "${PREVIOUS_IMAGE:-}"
+remove_old_images "${CADDY_IMAGE%:*}" "$CADDY_IMAGE" "$PREVIOUS_CADDY_ID"
+# Untagged leftovers of other images (no tag and no digest).
+docker image prune -f >/dev/null 2>&1 || true
+""",
+    ),
+])
+print('old images by id')
+PY
+bash -n deploy/deploy.sh && docker run --rm -v "$PWD/deploy:/mnt:ro" koalaman/shellcheck:v0.11.0 /mnt/deploy.sh && echo shellcheck ok
+```
+
+Expected: `old images by id`, затем `shellcheck ok`.
+
+- [ ] **Step 4: Убедиться, что тесты проходят**
+
+Run: `pnpm vitest run deploy/test/old-images.spec.ts deploy/test/runtime.spec.ts deploy/test/release-files.spec.ts`
+
+Expected: PASS — @@T8_PASS@@
+
+- [ ] **Step 5: Проверить на настоящем Docker (локально)**
+
+Функция из `deploy.sh` против настоящего Docker — так, как копятся образы Caddy на сервере: три сборки одного тега, каждая отправлена в реестр (у образа появляется хеш реестра), следующая забирает тег, прежняя остаётся без тега, но с хешем — `docker image ls <репозиторий>` её показывает. Реестр — одноразовый контейнер `registry:2.8.3` на `127.0.0.1:5099`; ничего, кроме репозитория `127.0.0.1:5099/amin-images-check`, не трогается.
+
+Run:
+
+```bash
+set -euo pipefail
+dir=$(mktemp -d)
+repo=127.0.0.1:5099/amin-images-check
+docker run -d --rm --name amin-images-registry -p 127.0.0.1:5099:5000 registry:2.8.3 >/dev/null
+trap 'docker stop amin-images-registry >/dev/null; rm -rf "$dir"' EXIT
+until curl -sf http://127.0.0.1:5099/v2/ >/dev/null; do :; done
+ids=()
+for n in 1 2 3; do
+  echo "$n" >"$dir/n"
+  printf 'FROM scratch\nCOPY n /n\n' >"$dir/Dockerfile"
+  docker build -q -t "$repo:tag" "$dir" >/dev/null
+  docker push -q "$repo:tag" >/dev/null
+  ids+=("$(docker image inspect --format '{{.Id}}' "$repo:tag")")
+done
+listed() { docker image ls --no-trunc --format '{{.ID}}' "$repo" | sort -u; }
+before=$(listed | wc -l | tr -d ' ')
+bash -c "set -euo pipefail
+$(sed -n '/^remove_old_images() {$/,/^}$/p' deploy/deploy.sh)
+remove_old_images $repo $repo:tag ${ids[1]}"
+after=$(listed | wc -l | tr -d ' ')
+kept=$(listed | tr '\n' ' ')
+[ "$kept" = "$(printf '%s\n' "${ids[1]}" "${ids[2]}" | sort | tr '\n' ' ')" ] && same=yes || same=no
+echo "images before: $before, after: $after, the served and the new kept: $same"
+listed | xargs -r docker image rm -f >/dev/null
+```
+
+Expected: `images before: 3, after: 2, the served and the new kept: yes`.
+
+- [ ] **Step 6: Прогнать все проверки**
+
+Run: `pnpm check`
+
+Expected: код 0; @@T8_CHECK@@
+
+- [ ] **Step 7: Коммит**
+
+```bash
+git add deploy/deploy.sh deploy/test/old-images.spec.ts
+git commit -m "fix(deploy): keep of Caddy, as of the application, only the new and the previous image — removed by id after the switch, never prune
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
