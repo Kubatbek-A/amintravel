@@ -1,4 +1,8 @@
-import type { WhatsAppChannel, WhatsAppSessionState } from '@amin/contracts';
+import {
+  WHATSAPP_ERASE_WORD,
+  type WhatsAppChannel,
+  type WhatsAppSessionState,
+} from '@amin/contracts';
 import {
   Alert,
   Badge,
@@ -11,6 +15,7 @@ import {
   Modal,
   Stack,
   Text,
+  TextInput,
   Title,
 } from '@mantine/core';
 import { useState } from 'react';
@@ -20,6 +25,7 @@ import { channelsErrorMessage } from '../channels/channels-error.js';
 import {
   useWhatsApp,
   useWhatsAppAction,
+  useWhatsAppErase,
   useWhatsAppLosses,
   useWhatsAppQr,
 } from '../channels/use-whatsapp.js';
@@ -104,6 +110,49 @@ function UnlinkDialog({ onClose }: { onClose: () => void }) {
 }
 
 /**
+ * «Отвязать и стереть данные WAHA» (stage 6, part 5) is confirmed by typing the word: WAHA's copy of
+ * the number's messages, chats and contacts on the server cannot be brought back. The server checks
+ * the word too.
+ */
+function EraseDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const erase = useWhatsAppErase();
+  const [typed, setTyped] = useState('');
+  const confirmed = typed.trim().toLowerCase() === WHATSAPP_ERASE_WORD;
+  return (
+    <Modal opened onClose={onClose} title={t('channels.erase.title')}>
+      <Stack>
+        <Text>{t('channels.erase.message')}</Text>
+        <TextInput
+          label={t('channels.erase.confirmLabel', { word: WHATSAPP_ERASE_WORD })}
+          value={typed}
+          onChange={(event) => setTyped(event.currentTarget.value)}
+          data-autofocus
+        />
+        {erase.error && (
+          <Alert color="red" role="alert">
+            {channelsErrorMessage(erase.error, t)}
+          </Alert>
+        )}
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>
+            {t('channels.erase.cancel')}
+          </Button>
+          <Button
+            color="red"
+            disabled={!confirmed}
+            loading={erase.isPending}
+            onClick={() => erase.mutate(typed, { onSuccess: onClose })}
+          >
+            {t('channels.erase.submit')}
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+/**
  * Messages of the listed chats lost within the last day (stage 3, part 4c): «Обновить» in the
  * «Диалоги» section brings them back. Nothing while there are none, or the count did not load.
  */
@@ -123,6 +172,7 @@ function WhatsAppCard({ channel }: { channel: WhatsAppChannel }) {
   const { t } = useTranslation();
   const action = useWhatsAppAction();
   const [unlinking, setUnlinking] = useState(false);
+  const [erasing, setErasing] = useState(false);
   const { session } = channel;
   return (
     <Card withBorder padding="lg">
@@ -172,11 +222,17 @@ function WhatsAppCard({ channel }: { channel: WhatsAppChannel }) {
                   {t('channels.actions.unlink')}
                 </Button>
               )}
+              {EXISTING.includes(session) && (
+                <Button color="red" variant="outline" onClick={() => setErasing(true)}>
+                  {t('channels.actions.erase')}
+                </Button>
+              )}
             </Group>
           </>
         )}
       </Stack>
       {unlinking && <UnlinkDialog onClose={() => setUnlinking(false)} />}
+      {erasing && <EraseDialog onClose={() => setErasing(false)} />}
     </Card>
   );
 }

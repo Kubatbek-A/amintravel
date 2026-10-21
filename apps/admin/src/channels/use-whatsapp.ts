@@ -2,6 +2,7 @@ import type { WhatsAppSessionState } from '@amin/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   actOnWhatsApp,
+  eraseWhatsApp,
   getWhatsApp,
   getWhatsAppLosses,
   getWhatsAppQr,
@@ -62,6 +63,17 @@ export function useWhatsAppAction() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (action: WhatsAppAction) => actOnWhatsApp(action),
+    onSuccess: (state) => {
+      client.setQueryData(WHATSAPP_KEY, state);
+    },
+  });
+}
+
+/** «Отвязать и стереть данные WAHA» (stage 6, part 5), with the word typed. */
+export function useWhatsAppErase() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (confirm: string) => eraseWhatsApp(confirm),
     onSuccess: (state) => {
       client.setQueryData(WHATSAPP_KEY, state);
     },

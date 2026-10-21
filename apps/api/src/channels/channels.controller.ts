@@ -1,10 +1,13 @@
 import {
   ChannelsErrorCode,
   type WhatsAppChannel,
+  type WhatsAppEraseRequest,
+  WhatsAppEraseRequestSchema,
   type WhatsAppLosses,
   type WhatsAppQr,
 } from '@amin/contracts';
 import {
+  Body,
   Controller,
   ForbiddenException,
   Get,
@@ -15,6 +18,7 @@ import {
 } from '@nestjs/common';
 import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
+import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { ActorNotAdminError } from '../managers/manager-accounts.service.js';
 import { LostMessages } from './whatsapp/lost-messages.js';
 import {
@@ -93,6 +97,19 @@ export class ChannelsController {
   @HttpCode(HttpStatus.OK)
   logout(@CurrentAuth() auth: AuthContext): Promise<WhatsAppChannel> {
     return this.#act(auth, 'logout');
+  }
+
+  /**
+   * «Отвязать и стереть данные WAHA» (stage 6, part 5): confirmed by the word WHATSAPP_ERASE_WORD in
+   * the body — WAHA's copy of the number's data on the server cannot be brought back.
+   */
+  @Post('erase')
+  @HttpCode(HttpStatus.OK)
+  erase(
+    @Body(new ZodValidationPipe(WhatsAppEraseRequestSchema)) _confirmed: WhatsAppEraseRequest,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<WhatsAppChannel> {
+    return this.#act(auth, 'erase');
   }
 
   async #act(auth: AuthContext, action: SessionAction): Promise<WhatsAppChannel> {

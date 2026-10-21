@@ -211,6 +211,19 @@ export class WahaClient {
     });
   }
 
+  /**
+   * Deletes the session with what WAHA keeps of its number — the messages, the chats, the contacts
+   * (`DELETE /api/sessions/{session}`; stage 6, part 5). A session WAHA does not have is deleted.
+   */
+  async deleteSession(signal: AbortSignal): Promise<void> {
+    await this.#do('delete the session', {
+      method: 'DELETE',
+      path: ['api', 'sessions', WAHA_SESSION],
+      signal,
+      notFound: 'null',
+    });
+  }
+
   /** The QR code to pair the number, as a PNG in base64. */
   async qr(signal: AbortSignal): Promise<{ mimeType: string; data: string }> {
     const answer = await this.#json('give the QR code', Base64FileSchema, {

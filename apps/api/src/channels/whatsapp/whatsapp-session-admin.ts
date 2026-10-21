@@ -39,14 +39,17 @@ export class NoQrError extends Error {
   }
 }
 
-export type SessionAction = 'start' | 'restart' | 'logout';
+export type SessionAction = 'start' | 'restart' | 'logout' | 'erase';
 
 /**
  * The «Каналы» section's WhatsApp (spec, section 9): the state of the WAHA session, the QR code
  * while it waits for one, and the administrator's actions — start (the session is created, or its
  * configuration written again, from the code: wahaSessionConfig), restart (the configuration written again, from the code), and unlink (`logout`:
  * the number is unlinked and what the platform knew of it is forgotten — the moment of connection
- * and the LIDs, also when WAHA refuses the unlinking; a next number starts afresh).
+ * and the LIDs, also when WAHA refuses the unlinking; a next number starts afresh), and erase
+ * («Отвязать и стереть данные WAHA», stage 6, part 5: unlinked, forgotten, and the session deleted
+ * with WAHA's copy of the number's messages, chats and contacts on the server; the phone keeps
+ * them, the conversations of the panel stay).
  *
  * Every action is an administrator's change of access to the channel (stage 2, part 3): the actor
  * is checked under the access lock first (underAdminAccessLock), then WAHA is called — outside
@@ -113,6 +116,8 @@ export class WhatsAppSessionAdmin {
           return this.#start(client, signal);
         case 'restart':
           return this.#restart(client, signal);
+        case 'erase':
+          return this.#erase(client, signal);
         case 'logout':
           try {
             await client.sessionAction('logout', signal);
@@ -130,6 +135,22 @@ export class WhatsAppSessionAdmin {
     });
     this.logger.info({ actorId: actor.id, action }, 'whatsapp session changed');
     return this.state();
+  }
+
+  /**
+   * Unlinks the number — WAHA's refusal (4xx: unlinked already, no session) does not stop it —
+   * forgets what the platform knew of it, and deletes the session with WAHA's data of the number.
+   * WAHA that does not answer the unlinking deletes nothing and forgets nothing.
+   */
+  async #erase(client: WahaClient, signal: AbortSignal): Promise<void> {
+    try {
+      await client.sessionAction('logout', signal);
+    } catch (error) {
+      const status = error instanceof WahaCallError ? error.status : undefined;
+      if (status === undefined || status < 400 || status >= 500) throw error;
+    }
+    await this.contacts.forget();
+    await client.deleteSession(signal);
   }
 
   /** Creates the session, or writes its configuration again, and has it start. */
