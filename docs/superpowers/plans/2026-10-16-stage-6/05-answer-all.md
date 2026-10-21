@@ -5051,7 +5051,7 @@ describe('the old images a deploy removes', () => {
 
 Run: `pnpm vitest run deploy/test/old-images.spec.ts`
 
-Expected: FAIL — @@T8_FAIL@@
+Expected: FAIL — `Test Files  1 failed (1)`, `Tests  5 failed (5)`: `deploy.sh defines no remove_old_images` (четыре теста) и `expected '#!/usr/bin/env bash\n# Deploys one re…' to match /^PREVIOUS_CADDY_IMAGE=…/m`.
 
 - [ ] **Step 3: Список образов к удалению по id**
 
@@ -5150,7 +5150,7 @@ Expected: `old images by id`, затем `shellcheck ok`.
 
 Run: `pnpm vitest run deploy/test/old-images.spec.ts deploy/test/runtime.spec.ts deploy/test/release-files.spec.ts`
 
-Expected: PASS — @@T8_PASS@@
+Expected: PASS — `Test Files  3 passed (3)`, `Tests  14 passed (14)`; локальная проверка шага 5 — `images before: 3, after: 2, the served and the new kept: yes`.
 
 - [ ] **Step 5: Проверить на настоящем Docker (локально)**
 
@@ -5191,7 +5191,7 @@ Expected: `images before: 3, after: 2, the served and the new kept: yes`.
 
 Run: `pnpm check`
 
-Expected: код 0; @@T8_CHECK@@
+Expected: код 0; `Tests  3412 passed (3412)`, `Test Files  360 passed (360)`; `typecheck`, `eslint`, `prettier`, `pnpm build` — код 0; `shellcheck` (шаг 3) — без замечаний. Отступлений нет.
 
 - [ ] **Step 7: Коммит**
 
