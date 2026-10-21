@@ -24,6 +24,8 @@ export const DROP_REASONS = [
   'not-listed',
   /** A person's chat by a LID that is not one of a listed number. */
   'unknown-lid',
+  /** A person's chat whose number is an exception of «Отвечать всем» (stage 6, part 5). */
+  'excluded',
   'group',
   'status',
   'newsletter',
@@ -61,9 +63,9 @@ export type Reception =
 /**
  * Where a channel's webhook comes in (spec, section 8: «приём входящего»; the web role). It checks
  * the signature over the bytes as they came, reads the envelope and decides whether the chat may be
- * kept at all — before anything is written, and without a call outside the process: the allow-list
- * comes from the settings' cache. The rest of the channel (what an event means, sending, files) is
- * its ChannelGateway, in the worker.
+ * kept at all — before anything is written, and without a call outside the process: the rule of
+ * the contacts (ContactPolicy.cachedRule) comes from the settings' cache. The rest of the channel
+ * (what an event means, sending, files) is its ChannelGateway, in the worker.
  */
 export interface ChannelIntake {
   readonly channel: Channel;

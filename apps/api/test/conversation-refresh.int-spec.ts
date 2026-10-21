@@ -19,7 +19,7 @@ import { WhatsAppContacts } from '../src/channels/whatsapp/whatsapp-contacts.js'
 import { WhatsAppProfiles } from '../src/channels/whatsapp/whatsapp-profiles.js';
 import { WhatsAppReconciler } from '../src/channels/whatsapp/whatsapp-reconcile.js';
 import { loadConfig } from '../src/config/config.js';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { MessageChanges } from '../src/conversations/message-changes.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
@@ -78,7 +78,7 @@ describe('the refresh of a conversation', () => {
   } as unknown as PinoLogger;
 
   const refresher = (client: WahaClient = fakeWaha()) => {
-    const allowList = new ContactAllowList(settings);
+    const allowList = new ContactPolicy(settings);
     const gateway = new WahaGateway(client, new WahaEventReader(contacts), contacts, queue);
     return new ConversationRefresher(
       db,
@@ -183,7 +183,7 @@ describe('the refresh of a conversation', () => {
       },
       { warn: () => undefined },
     );
-    store = new ConversationsStore(pool, new ContactAllowList(settings));
+    store = new ConversationsStore(pool, new ContactPolicy(settings));
     await db.delete(channelWatch).where(eq(channelWatch.channel, 'whatsapp'));
   });
 

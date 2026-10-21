@@ -56,6 +56,21 @@ export const WhatsAppQrSchema = z.object({
 });
 export type WhatsAppQr = z.infer<typeof WhatsAppQrSchema>;
 
+/**
+ * The word an administrator types to confirm «Отвязать и стереть данные WAHA» (stage 6, part 5):
+ * WAHA's copy of the number's messages, chats and contacts on the server cannot be brought back, so
+ * the server asks for it too, not only the panel.
+ */
+export const WHATSAPP_ERASE_WORD = 'стереть';
+
+/** Body of `POST /api/channels/whatsapp/erase`: the word, in any case, spaces around it allowed. */
+export const WhatsAppEraseRequestSchema = z.object({
+  confirm: z.string().refine((typed) => typed.trim().toLowerCase() === WHATSAPP_ERASE_WORD, {
+    message: `Type «${WHATSAPP_ERASE_WORD}» to confirm`,
+  }),
+});
+export type WhatsAppEraseRequest = z.infer<typeof WhatsAppEraseRequestSchema>;
+
 /** The codes of the section's refusals, for the panel's messages. */
 export const ChannelsErrorCode = {
   /** 409: WAHA is not configured on the server. */

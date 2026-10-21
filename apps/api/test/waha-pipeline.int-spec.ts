@@ -6,7 +6,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
 import { loadConfig } from '../src/config/config.js';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
 import {
@@ -170,7 +170,7 @@ describe('WhatsApp through WAHA in the worker', () => {
 
     const outcome = await new OutgoingMessages(
       app.get(DATABASE_POOL),
-      app.get(ContactAllowList),
+      app.get(ContactPolicy),
       app.get(QueueService),
       settingsStub({ 'ai.enabled': true }),
     ).queueReply({ conversationId: conversation!.id, author: 'ai', text: REPLY });
@@ -186,11 +186,13 @@ describe('WhatsApp through WAHA in the worker', () => {
       },
       { timeout: 14_000, interval: 200 },
     );
-    // The scheduled whatsapp.contacts job may ask WAHA about the session and LIDs meanwhile: only
-    // the calls of the reply are compared here.
+    // The scheduled whatsapp.contacts job may ask WAHA about the session, the LIDs and the profile
+    // meanwhile: only the calls of the reply are compared here.
     const calls = waha.requests
       .slice(before)
-      .filter((call) => !/^\/api\/(sessions\/|default\/lids\/|default\/chats\/)/.test(call.url));
+      .filter(
+        (call) => !/^\/api\/(sessions\/|default\/lids\/|default\/chats\/|contacts)/.test(call.url),
+      );
     expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
       'GET /api/default/new-message-id',
       'POST /api/sendSeen',

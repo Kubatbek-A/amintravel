@@ -23,7 +23,7 @@ import {
   messages,
 } from '../db/schema.js';
 import { microsOf, olderThan, readTimeCursor, writeTimeCursor } from '../db/time-cursor.js';
-import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
+import { ContactPolicy, type ContactIdentity } from './contact-policy.js';
 import { withoutCustomerData } from './data-error.js';
 
 /** The message a message answers, read beside it. */
@@ -96,7 +96,7 @@ type SummaryRow = Awaited<ReturnType<typeof summariesOf>>[number];
 export class ConversationsReader {
   constructor(
     @InjectDb() private readonly db: Db,
-    private readonly allowList: ContactAllowList,
+    private readonly policy: ContactPolicy,
   ) {}
 
   /** A page of a list; `mine` is the open conversations assigned to `managerId`. */
@@ -269,7 +269,7 @@ export class ConversationsReader {
   /**
    * The rows as the section shows them: with the latest message of each (one query, by the index
    * of a conversation's messages) and whether its contact is on the allow-list as stored now — by
-   * the rule of the allow-list itself (ContactAllowList.listedContacts).
+   * the rule of the allow-list itself (ContactPolicy.listedContacts).
    */
   async #views(rows: readonly SummaryRow[]): Promise<ConversationSummary[]> {
     if (rows.length === 0) return [];
@@ -309,7 +309,7 @@ export class ConversationsReader {
     for (const { customerId, kind, externalId } of identities) {
       contacts.set(customerId, [...(contacts.get(customerId) ?? []), { kind, externalId }]);
     }
-    const listed = await this.allowList.listedContacts('whatsapp', contacts);
+    const listed = await this.policy.listedContacts('whatsapp', contacts);
     return rows.map((row) => {
       const message = latest.find((entry) => entry.conversationId === row.id);
       return {

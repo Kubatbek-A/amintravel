@@ -185,7 +185,9 @@ function fieldError(input: SettingInput, field: string, t: TFunction): string {
 
 /**
  * Changes one setting. The value is checked with the setting's own schema (the same the server
- * applies) before anything is sent; the server checks it again.
+ * applies) before anything is sent; the server checks it again. Switching «Отвечать всем» on asks
+ * the administrator to confirm it first (stage 6, part 5): the AI then answers every chat of the
+ * number; switching it off asks nothing — that is the way back.
  */
 export function EditSettingDialog({
   setting,
@@ -202,11 +204,16 @@ export function EditSettingDialog({
   const [refused, setRefused] = useState<ReadonlySet<string>>(new Set());
   /** The line of a list of numbers that is not a number, as the message says it. */
   const [badLine, setBadLine] = useState<string>();
+  /** «Отвечать всем» is being switched on: the administrator ticked that they understand. */
+  const [confirmed, setConfirmed] = useState(false);
+  const confirming =
+    setting.key === 'whatsapp.answerAll' && setting.value !== true && texts['value'] === 'on';
   const label = settingLabel(setting.key, t);
   const errorOf = (field: string) => (refused.has(field) ? fieldError(input, field, t) : undefined);
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (confirming && !confirmed) return;
     if (input.kind === 'phones') {
       const read = readPhoneLines(texts['value'] ?? '');
       setBadLine('line' in read ? t('settings.edit.phonesInvalid', read) : undefined);
@@ -280,6 +287,16 @@ export function EditSettingDialog({
               data-autofocus
             />
           )}
+          {confirming && (
+            <>
+              <Alert color="orange">{t('settings.edit.answerAllWarning')}</Alert>
+              <Checkbox
+                label={t('settings.edit.answerAllConfirm')}
+                checked={confirmed}
+                onChange={(event) => setConfirmed(event.currentTarget.checked)}
+              />
+            </>
+          )}
           {input.kind === 'choice' && (
             <ChoiceField
               settingKey={setting.key}
@@ -310,7 +327,7 @@ export function EditSettingDialog({
             <Button variant="default" onClick={onClose}>
               {t('settings.edit.cancel')}
             </Button>
-            <Button type="submit" loading={update.isPending}>
+            <Button type="submit" loading={update.isPending} disabled={confirming && !confirmed}>
               {t('settings.edit.submit')}
             </Button>
           </Group>

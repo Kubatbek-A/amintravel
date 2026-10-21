@@ -6,7 +6,7 @@ import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { AiRunLog, bishkekDayStart } from '../src/ai/ai-run-log.js';
 import { AiTurns } from '../src/ai/ai-turns.js';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
 import {
@@ -163,7 +163,7 @@ describe('what the transcriptions cost, with the turns', () => {
     const before = AiTodaySchema.parse((await get('/usage/today')).json());
     const runs = new AiRunLog(db);
     const spentBefore = await runs.spentSince(bishkekDayStart(new Date()));
-    const allowList = new ContactAllowList(
+    const allowList = new ContactPolicy(
       new SettingsService(
         { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: [PHONE] }]) },
         { warn: () => undefined },

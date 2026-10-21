@@ -11,7 +11,7 @@ import {
   type ModelResponse,
   NoKeyModelClient,
 } from '../ai/model-client.js';
-import { ContactAllowList } from '../conversations/contact-allow-list.js';
+import { ContactPolicy } from '../conversations/contact-policy.js';
 import { describeError, withoutCustomerData } from '../conversations/data-error.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
@@ -98,7 +98,7 @@ export class PhotoDescriber implements BeforeApplicationShutdown {
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
     @Inject(MODEL_CLIENT) private readonly model: ModelClient,
     @Inject(FILE_STORAGE) private readonly storage: FileStorage | null,
-    private readonly allowList: ContactAllowList,
+    private readonly policy: ContactPolicy,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     @InjectPinoLogger(PhotoDescriber.name) private readonly logger: PhotoLogger,
   ) {
@@ -260,7 +260,7 @@ export class PhotoDescriber implements BeforeApplicationShutdown {
       .where(
         and(eq(customerIdentities.customerId, customerId), eq(customerIdentities.channel, channel)),
       );
-    return this.allowList.admits(channel, identities);
+    return this.policy.admits(channel, identities);
   }
 
   /**

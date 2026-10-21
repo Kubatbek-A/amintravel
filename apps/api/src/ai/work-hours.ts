@@ -30,6 +30,37 @@ export function isWorkTime(hours: WorkHours, now: Date): boolean {
   return day !== undefined && hours.days.includes(day) && time >= hours.from && time < hours.to;
 }
 
+/** Bishkek's offset from UTC: +06:00 all year (no summer time since 2005), as bishkekDayStart. */
+const BISHKEK_OFFSET_MS = 6 * 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+/** Minutes since midnight of `HH:MM`. */
+const minutesOf = (time: string): number =>
+  Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
+/**
+ * How much of the time from `from` to `to` lies within the hours of work (`business.workHours`,
+ * by Bishkek time), in milliseconds; 0 when `to` is not later. Day by day in Bishkek: a day of work
+ * gives the part of `from`–`to` within its hours (stage 6, part 5: the silence of the watchdog on
+ * the working number counts only the hours of work).
+ */
+export function workTimeBetween(hours: WorkHours, from: Date, to: Date): number {
+  const start = minutesOf(hours.from) * 60_000;
+  const end = minutesOf(hours.to) * 60_000;
+  let total = 0;
+  // The days in Bishkek since 1970, from the day of `from`; `midnight` — when each begins.
+  const first = Math.floor((from.getTime() + BISHKEK_OFFSET_MS) / DAY_MS);
+  for (let day = first; day * DAY_MS - BISHKEK_OFFSET_MS < to.getTime(); day += 1) {
+    const midnight = day * DAY_MS - BISHKEK_OFFSET_MS;
+    // 1970-01-01 was a Thursday (4).
+    const weekday = ((day + 3) % 7) + 1;
+    if (!hours.days.includes(weekday)) continue;
+    const begins = Math.max(midnight + start, from.getTime());
+    const ends = Math.min(midnight + end, to.getTime());
+    if (ends > begins) total += ends - begins;
+  }
+  return total;
+}
+
 /**
  * What the AI tells a customer of the manager's answer once a lead is made (spec, section 7
  * «Заявка»: «срок ответа по часам работы»): the text for the hours of work or the one for outside

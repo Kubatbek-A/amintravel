@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type pg from 'pg';
-import { ContactAllowList } from '../conversations/contact-allow-list.js';
+import { ContactPolicy } from '../conversations/contact-policy.js';
 import {
   assignLeads,
   cancelQueuedAiReplies,
@@ -102,7 +102,7 @@ const QUOTABLE = ['received', 'sent', 'delivered', 'read'] as const;
 export class OutgoingMessages {
   constructor(
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
-    private readonly allowList: ContactAllowList,
+    private readonly policy: ContactPolicy,
     private readonly queue: QueueService,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'current'>,
   ) {}
@@ -131,7 +131,7 @@ export class OutgoingMessages {
               eq(customerIdentities.channel, conversation.channel),
             ),
           );
-        if (!(await this.allowList.admits(conversation.channel, identities, tx))) {
+        if (!(await this.policy.admits(conversation.channel, identities, tx))) {
           return { outcome: 'refused' };
         }
         if (reply.author === 'ai' && conversation.mode === 'human') return { outcome: 'not-ai' };

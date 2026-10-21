@@ -21,6 +21,7 @@ import { WahaGateway } from './whatsapp/waha-gateway.js';
 import { WAHA_CLIENT, wahaClientProvider } from './whatsapp/waha.providers.js';
 import { WhatsAppContacts } from './whatsapp/whatsapp-contacts.js';
 import { WhatsAppContactsSync } from './whatsapp/whatsapp-contacts-sync.js';
+import { WhatsAppNewContacts } from './whatsapp/whatsapp-new-contacts.js';
 import { WhatsAppProfiles } from './whatsapp/whatsapp-profiles.js';
 import { WhatsAppReconciler } from './whatsapp/whatsapp-reconcile.js';
 import { WhatsAppWatchdog } from './whatsapp/whatsapp-watchdog.js';
@@ -42,6 +43,8 @@ export class ChannelsWorkerModule {
       providers: [
         wahaClientProvider,
         WhatsAppContacts,
+        // «Отвечать всем» (stage 6, part 5): who a new contact is, as the reader asks it.
+        WhatsAppNewContacts,
         WahaEventReader,
         {
           provide: CHANNEL_GATEWAYS,

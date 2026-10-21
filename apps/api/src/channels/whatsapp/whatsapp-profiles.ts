@@ -1,10 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lt, max, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { withoutCustomerData } from '../../conversations/data-error.js';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
-import { customerIdentities, customers, whatsappContacts } from '../../db/schema.js';
+import { conversations, customerIdentities, customers, whatsappContacts } from '../../db/schema.js';
 import { FILE_STORAGE, type FileStorage, FileTooLargeError } from '../../files/file-storage.js';
 import type { WahaClient } from './waha-client.js';
 import { WAHA_CLIENT } from './waha.providers.js';
@@ -17,6 +17,11 @@ export const PROFILE_FORCE_MIN_MS = 10 * 60_000;
 export const PROFILES_PER_RUN = 3;
 /** What the calls about one profile may take. */
 export const PROFILE_TIMEOUT_MS = 8_000;
+
+/** «Отвечать всем»: the profiles kept fresh are those of the customers who wrote within this many days. */
+export const PROFILE_RECENT_DAYS = 7;
+/** The most numbers of recent customers one run looks through (those who wrote last first). */
+export const PROFILE_RECENT_MAX = 500;
 
 /** A profile whose refresh failed is asked about again after this, not on every run. */
 export const PROFILE_RETRY_MS = 60 * 60_000;
@@ -113,6 +118,52 @@ export class WhatsAppProfiles {
       this.logger[failed > 0 ? 'warn' : 'info']({ checked, failed }, 'whatsapp profiles refreshed');
     }
     return { checked, failed };
+  }
+
+  /**
+   * While «Отвечать всем» is on (stage 6, part 5; the numbers of the allow-list are not read then):
+   * refreshes, as `refresh` does, the due profiles of the customers who wrote within
+   * PROFILE_RECENT_DAYS — by their numbers (PROFILE_RECENT_MAX, those who wrote last first), never
+   * an exception's (`excluded`); a customer known by its LID alone has no profile asked about.
+   * Never throws.
+   */
+  async refreshRecent(
+    excluded: readonly string[],
+    now = new Date(),
+  ): Promise<{ checked: number; failed: number }> {
+    let numbers: string[];
+    try {
+      const rows = await withoutCustomerData('read the recent customers', () =>
+        this.db
+          .select({ number: customerIdentities.externalId })
+          .from(conversations)
+          .innerJoin(
+            customerIdentities,
+            and(
+              eq(customerIdentities.customerId, conversations.customerId),
+              eq(customerIdentities.channel, 'whatsapp'),
+              eq(customerIdentities.kind, 'phone'),
+            ),
+          )
+          .where(
+            and(
+              eq(conversations.channel, 'whatsapp'),
+              gte(
+                conversations.lastCustomerMessageAt,
+                new Date(now.getTime() - PROFILE_RECENT_DAYS * 24 * 60 * 60_000),
+              ),
+            ),
+          )
+          .groupBy(customerIdentities.externalId)
+          .orderBy(desc(max(conversations.lastCustomerMessageAt)))
+          .limit(PROFILE_RECENT_MAX),
+      );
+      numbers = rows.map((row) => row.number).filter((number) => !excluded.includes(number));
+    } catch {
+      this.logger.warn({ checked: 0, failed: 1 }, 'whatsapp profiles refreshed');
+      return { checked: 0, failed: 1 };
+    }
+    return this.refresh(numbers, now);
   }
 
   async #refreshOne(

@@ -256,6 +256,25 @@ describe('the «Настройки» routes', () => {
       await db.execute(sql`DELETE FROM pgboss.job WHERE name = 'whatsapp.contacts'`);
     });
 
+    it('asks it too when «Отвечать всем» or its exceptions change (stage 6, part 5)', async () => {
+      const contactJobs = async () =>
+        (
+          await db.execute<{ count: number }>(
+            sql`SELECT count(*)::int AS count FROM pgboss.job WHERE name = 'whatsapp.contacts' AND state = 'created'`,
+          )
+        ).rows[0]!.count;
+      await db.execute(sql`DELETE FROM pgboss.job WHERE name = 'whatsapp.contacts'`);
+
+      await put('whatsapp.excludedNumbers', ['996555000003']);
+      expect(await contactJobs()).toBe(1);
+      await db.execute(sql`DELETE FROM pgboss.job WHERE name = 'whatsapp.contacts'`);
+      await put('whatsapp.answerAll', true);
+      expect(await contactJobs()).toBe(1);
+      await put('whatsapp.answerAll', false);
+      await put('whatsapp.excludedNumbers', []);
+      await db.execute(sql`DELETE FROM pgboss.job WHERE name = 'whatsapp.contacts'`);
+    });
+
     it('records nothing when the value in force stays the same', async () => {
       const unchanged = await put('search.cacheMinutes', 5);
       await put('search.cacheMinutes', 10);

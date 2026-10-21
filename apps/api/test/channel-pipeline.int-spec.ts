@@ -7,7 +7,7 @@ import { eq, inArray, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
 import { loadConfig } from '../src/config/config.js';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
 import {
@@ -133,7 +133,7 @@ describe('the channel pipeline in the worker', () => {
 
     const outcome = await new OutgoingMessages(
       app.get(DATABASE_POOL),
-      app.get(ContactAllowList),
+      app.get(ContactPolicy),
       app.get(QueueService),
       settingsStub({ 'ai.enabled': true }),
     ).queueReply({ conversationId: conversation!.id, author: 'ai', text: REPLY });

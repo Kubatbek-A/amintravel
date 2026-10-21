@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vi
 import { AiRunLog } from '../src/ai/ai-run-log.js';
 import { AiTurns, MEDIA_WAIT_STEP_MS, type TakeConditions } from '../src/ai/ai-turns.js';
 import { loadConfig } from '../src/config/config.js';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import {
@@ -52,7 +52,7 @@ describe('the turn of the AI and the photos of its series', () => {
   const photoDue = async () => {
     const phone = numberOf();
     listed.push(phone);
-    const allowList = new ContactAllowList(
+    const allowList = new ContactPolicy(
       new SettingsService(
         { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: [phone] }]) },
         { warn: () => undefined },
@@ -100,7 +100,7 @@ describe('the turn of the AI and the photos of its series', () => {
       () => undefined,
     );
     db = createDb(pool);
-    const allowList = new ContactAllowList(
+    const allowList = new ContactPolicy(
       new SettingsService(
         { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: listed }]) },
         { warn: () => undefined },

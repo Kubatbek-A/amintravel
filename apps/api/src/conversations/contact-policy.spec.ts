@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { StoredSetting } from '../settings/settings-store.js';
 import { SettingsService } from '../settings/settings.service.js';
-import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
+import { ContactPolicy, type ContactIdentity } from './contact-policy.js';
 
 const LISTED = '996555000001';
 
 /** The allow-list over settings read from `load` (the database, in the application). */
-function allowListOver(load: () => Promise<StoredSetting[]>): ContactAllowList {
-  return new ContactAllowList(new SettingsService({ load }, { warn: () => undefined }));
+function allowListOver(load: () => Promise<StoredSetting[]>): ContactPolicy {
+  return new ContactPolicy(new SettingsService({ load }, { warn: () => undefined }));
 }
 const listing = (numbers: unknown) =>
   allowListOver(() => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]));
@@ -96,7 +96,8 @@ describe('the allow-list of contacts', () => {
     );
 
     expect([...listed]).toEqual(['by number']);
-    expect(reads).toBe(1);
+    // Once for all the contacts: the switch «Отвечать всем», then the list (stage 6, part 5).
+    expect(reads).toBe(2);
   });
 
   it('admits nobody when the stored list does not pass its schema', async () => {

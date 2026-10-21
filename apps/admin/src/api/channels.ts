@@ -26,6 +26,18 @@ export function actOnWhatsApp(action: WhatsAppAction): Promise<WhatsAppChannel> 
   });
 }
 
+/**
+ * Unlinks the number and erases WAHA's data of it on the server (stage 6, part 5), confirmed by the
+ * word typed.
+ */
+export function eraseWhatsApp(confirm: string): Promise<WhatsAppChannel> {
+  return apiRequest('/channels/whatsapp/erase', {
+    method: 'POST',
+    body: { confirm },
+    schema: WhatsAppChannelSchema,
+  });
+}
+
 /** How many messages of the listed chats were lost within the last day. */
 export function getWhatsAppLosses(signal?: AbortSignal): Promise<WhatsAppLosses> {
   return apiRequest('/channels/whatsapp/losses', { schema: WhatsAppLossesSchema, signal });

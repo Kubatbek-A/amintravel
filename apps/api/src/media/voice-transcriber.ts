@@ -6,7 +6,7 @@ import type pg from 'pg';
 import { bishkekDayStart } from '../ai/ai-run-log.js';
 import { lockDailyBudget, spentSince } from '../ai/daily-spend.js';
 import { ModelError } from '../ai/model-client.js';
-import { ContactAllowList } from '../conversations/contact-allow-list.js';
+import { ContactPolicy } from '../conversations/contact-policy.js';
 import { describeError, withoutCustomerData } from '../conversations/data-error.js';
 import { type Db, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
@@ -88,7 +88,7 @@ export class VoiceTranscriber implements BeforeApplicationShutdown {
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
     @Inject(SPEECH_TO_TEXT) private readonly speech: SpeechToText,
     @Inject(FILE_STORAGE) private readonly storage: FileStorage | null,
-    private readonly allowList: ContactAllowList,
+    private readonly policy: ContactPolicy,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     @InjectPinoLogger(VoiceTranscriber.name) private readonly logger: VoiceLogger,
   ) {
@@ -242,7 +242,7 @@ export class VoiceTranscriber implements BeforeApplicationShutdown {
       .where(
         and(eq(customerIdentities.customerId, customerId), eq(customerIdentities.channel, channel)),
       );
-    return this.allowList.admits(channel, identities);
+    return this.policy.admits(channel, identities);
   }
 
   /**

@@ -32,6 +32,15 @@ export function chatOf(chatId: string): WhatsAppChat {
   return { kind: 'unknown' };
 }
 
+/**
+ * The chat a message goes to, by where the contact's rule sends it (ContactPolicy.listedNumbers):
+ * a number's chat is `<number>@c.us`; the chat of a LID (`<lid>@lid`: a customer known by its LID
+ * alone while «Отвечать всем» is on, stage 6 part 5) is itself.
+ */
+export function chatIdOfAddress(address: string): string {
+  return /^\d{1,20}@lid$/.test(address) ? address : `${address}@c.us`;
+}
+
 /** WhatsApp's own id of a message: letters and digits (`3EB0C431C2E4D5F6A7B8`). */
 const BARE_ID = /^[0-9A-Za-z]{1,128}$/;
 /**

@@ -1,5 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import { ContactPolicy, type ContactRule } from '../../conversations/contact-policy.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import { LostMessages } from './lost-messages.js';
 import type { WahaClient } from './waha-client.js';
@@ -11,6 +12,14 @@ import { WhatsAppProfiles } from './whatsapp-profiles.js';
 export const CONTACTS_SYNC_TIMEOUT_MS = 15_000;
 /** What the WAHA calls of one listed number may take: a slow number does not eat the others' time. */
 export const CONTACTS_SYNC_NUMBER_TIMEOUT_MS = 8_000;
+
+/**
+ * The numbers `whatsapp_contacts` holds by the rule of the contacts: the allowed ones, or — while
+ * «Отвечать всем» is on — the exceptions, whose chats the webhook drops by their LIDs too.
+ */
+function numbersOf(rule: ContactRule): readonly string[] {
+  return rule.kind === 'list' ? rule.numbers : rule.excluded;
+}
 
 /**
  * `whatsapp.contacts` (stage 3, part 3): learns from WAHA what the listed numbers need, and only
@@ -37,20 +46,30 @@ export const CONTACTS_SYNC_NUMBER_TIMEOUT_MS = 8_000;
  * last day (LostMessages: an event processed, no message of it — stage 3, part 4c). More than none
  * is one line of the log with the count (the «Каналы» section shows it too); never a failure of the
  * run.
+ *
+ * While «Отвечать всем» is on (stage 6, part 5) the numbers are the exceptions: their LIDs only —
+ * never whether they are preexisting (no exception is answered); the allowed numbers are forgotten.
+ * The profiles then are those of the customers who wrote within a week (WhatsAppProfiles
+ * .refreshRecent): a new contact is asked about when its first message comes (WhatsAppNewContacts).
  */
 @Injectable()
 export class WhatsAppContactsSync {
+  readonly #policy: ContactPolicy;
+
   constructor(
     @Inject(WAHA_CLIENT) private readonly client: WahaClient | null,
     private readonly contacts: WhatsAppContacts,
-    private readonly settings: SettingsService,
+    settings: SettingsService,
     @InjectPinoLogger(WhatsAppContactsSync.name) private readonly logger: PinoLogger,
     @Optional() private readonly profiles?: WhatsAppProfiles,
     @Optional() private readonly lost?: LostMessages,
-  ) {}
+  ) {
+    this.#policy = new ContactPolicy(settings);
+  }
 
   async run(): Promise<void> {
-    const numbers = await this.settings.current('whatsapp.allowedNumbers');
+    const rule = await this.#policy.rule('whatsapp');
+    const numbers = numbersOf(rule);
     let removed = await this.contacts.keepOnly(numbers);
     await this.#reportLost();
     if (this.client === null) {
@@ -87,7 +106,8 @@ export class WhatsAppContactsSync {
         const own = AbortSignal.timeout(CONTACTS_SYNC_NUMBER_TIMEOUT_MS);
         const lid = await this.client.lidOf(number, own);
         let preexisting = known.get(number)?.preexisting ?? null;
-        if (preexisting === null && connectedAt !== undefined) {
+        // An exception of «Отвечать всем» is never answered: whether it is preexisting is not asked.
+        if (rule.kind === 'list' && preexisting === null && connectedAt !== undefined) {
           // GOWS may keep a 1:1 chat under the LID: both names of the chat are asked. A chat WAHA
           // does not know has no history (the client answers false for a 404).
           preexisting = await this.client.hasMessageBefore(`${number}@c.us`, connectedAt, own);
@@ -105,9 +125,10 @@ export class WhatsAppContactsSync {
     }
     // The list as stored now: a number taken off while WAHA was asked goes now, and its profile is
     // not asked about.
-    const current = await this.settings.current('whatsapp.allowedNumbers');
-    removed += await this.contacts.keepOnly(current);
-    await this.profiles?.refresh(current);
+    const current = await this.#policy.rule('whatsapp');
+    removed += await this.contacts.keepOnly(numbersOf(current));
+    if (current.kind === 'list') await this.profiles?.refresh(current.numbers);
+    else await this.profiles?.refreshRecent(current.excluded);
     if (failed > 0) {
       this.logger.warn(
         { numbers: numbers.length, lids, removed, failed },

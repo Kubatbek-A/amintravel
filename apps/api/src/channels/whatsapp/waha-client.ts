@@ -3,6 +3,7 @@ import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import * as z from 'zod';
 import type { Secret } from '../../config/secret.js';
 import { describeError } from '../../conversations/data-error.js';
+import { chatOf } from './waha-ids.js';
 import { WAHA_SESSION } from './waha-intake.js';
 
 /**
@@ -207,6 +208,19 @@ export class WahaClient {
       method: 'POST',
       path: ['api', 'sessions', WAHA_SESSION, action],
       signal,
+    });
+  }
+
+  /**
+   * Deletes the session with what WAHA keeps of its number — the messages, the chats, the contacts
+   * (`DELETE /api/sessions/{session}`; stage 6, part 5). A session WAHA does not have is deleted.
+   */
+  async deleteSession(signal: AbortSignal): Promise<void> {
+    await this.#do('delete the session', {
+      method: 'DELETE',
+      path: ['api', 'sessions', WAHA_SESSION],
+      signal,
+      notFound: 'null',
     });
   }
 
@@ -449,6 +463,22 @@ export class WahaClient {
     const lid = answer?.lid ?? undefined;
     const digits = lid === undefined ? undefined : /^(\d{1,20})@lid$/.exec(lid)?.[1];
     return digits ?? null;
+  }
+
+  /**
+   * The number WAHA knows for a LID (`GET /api/{session}/lids/{lid}@lid`), or null when it knows
+   * none, or gives anything but a person's number (stage 6, part 5: a customer «Отвечать всем»
+   * admits by a LID nobody resolved yet).
+   */
+  async numberOfLid(lid: string, signal: AbortSignal): Promise<string | null> {
+    const answer = await this.#json('find the number of a LID', LidSchema, {
+      path: ['api', WAHA_SESSION, 'lids', `${lid}@lid`],
+      signal,
+      notFound: 'null',
+    });
+    const pn = answer?.pn ?? undefined;
+    const chat = pn === undefined ? undefined : chatOf(pn);
+    return chat?.kind === 'phone' ? chat.number : null;
   }
 
   /**

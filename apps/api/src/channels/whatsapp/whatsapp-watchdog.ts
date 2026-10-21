@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, gt, inArray, isNull, like, max, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import { workTimeBetween } from '../../ai/work-hours.js';
+import { ContactPolicy, ruleHasChats } from '../../conversations/contact-policy.js';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
 import {
@@ -65,7 +67,8 @@ interface Limits {
  *   restricts the number (errors 463, 475 — a restart or a new QR code does not lift them and may
  *   make them worse): a linked session STOPPED or FAILED, or STARTING for STARTING_TOO_LONG_MS;
  *   `watchdog.sendFailuresBeforeRestart` failures of the channel in a row since the last message it
- *   took; no event of a listed chat for `watchdog.silenceMinutes` (0 — never). Never a session
+ *   took; no event of a listed chat for `watchdog.silenceMinutes` (0 — never; while «Отвечать
+ *   всем» is on, only the time within `business.workHours` counts — stage 6, part 5). Never a session
  *   that waits to be paired: that needs a person and the phone. After RESTARTS_MAX restarts in a
  *   row that did not bring the session back, it only alerts, until the session works again.
  * - While the session works: the messages held for it are given back (those to new contacts only
@@ -77,6 +80,8 @@ interface Limits {
  */
 @Injectable()
 export class WhatsAppWatchdog {
+  readonly #policy: ContactPolicy;
+
   constructor(
     @Inject(WAHA_CLIENT) private readonly client: WahaClient | null,
     @InjectDb() private readonly db: Db,
@@ -85,7 +90,9 @@ export class WhatsAppWatchdog {
     private readonly settings: SettingsService,
     private readonly queue: QueueService,
     @InjectPinoLogger(WhatsAppWatchdog.name) private readonly logger: PinoLogger,
-  ) {}
+  ) {
+    this.#policy = new ContactPolicy(settings);
+  }
 
   async run(now = new Date()): Promise<void> {
     // Nothing to watch while WAHA is not configured: no session, no alert.
@@ -226,14 +233,19 @@ export class WhatsAppWatchdog {
     if ((await this.#sendFailures(since)) >= threshold) return 'send_failures';
     const silence = await this.settings.get('watchdog.silenceMinutes');
     if (silence > 0) {
-      const quietSince = new Date(now.getTime() - silence * 60_000);
       const last = Math.max(
         (await this.#lastEventAt())?.getTime() ?? 0,
         connectedAt.getTime(),
         restartedAt?.getTime() ?? 0,
       );
-      const listed = await this.settings.current('whatsapp.allowedNumbers');
-      if (listed.length > 0 && last < quietSince.getTime()) return 'silence';
+      const rule = await this.#policy.rule('whatsapp');
+      // «Отвечать всем» (the agency's working number, stage 6, part 5): only the hours of work
+      // count — at night and on a day off the customers are quiet, and a restart for it does harm.
+      const quiet =
+        rule.kind === 'all'
+          ? workTimeBetween(await this.settings.get('business.workHours'), new Date(last), now)
+          : now.getTime() - last;
+      if (ruleHasChats(rule) && quiet > silence * 60_000) return 'silence';
     }
     return undefined;
   }

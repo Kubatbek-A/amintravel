@@ -7,7 +7,7 @@ import { MessageSender, ORDER_WAIT_MS, type PaceSource } from '../src/channels/m
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
 import { paceOfSettings, SEND_PACE, type SendPace } from '../src/channels/send-pace.js';
 import { loadConfig } from '../src/config/config.js';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import { ConversationModes } from '../src/conversations/conversation-modes.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
@@ -54,7 +54,7 @@ describe('the pace and the order of sending (message.send)', () => {
       { warn: () => undefined },
     );
   const allowListOf = (numbers: string[]) =>
-    new ContactAllowList(settingsOf({ 'whatsapp.allowedNumbers': numbers }));
+    new ContactPolicy(settingsOf({ 'whatsapp.allowedNumbers': numbers }));
   const outgoing = (numbers: string[]) =>
     new OutgoingMessages(pool, allowListOf(numbers), queue, settingsStub({ 'ai.enabled': true }));
   const sender = (numbers: string[], pace: PaceSource) =>

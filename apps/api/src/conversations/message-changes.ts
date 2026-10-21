@@ -13,7 +13,7 @@ import {
   messages,
 } from '../db/schema.js';
 import { AiTurnSchedule } from './ai-turn-schedule.js';
-import { ContactAllowList, type ContactIdentity } from './contact-allow-list.js';
+import { ContactPolicy, type ContactIdentity } from './contact-policy.js';
 import { withoutCustomerData } from './data-error.js';
 
 /** Names a stored message the way its channel does. */
@@ -61,14 +61,14 @@ export const DELETED_FILE_ERROR = 'gone: the message was deleted';
  * Every change names the message by the channel's id and is safe to repeat; a change of a message
  * that is not stored changes nothing — it was never admitted (the allow-list), or its own event has
  * not come yet, which the caller may retry. A message of a contact the allow-list no longer has
- * (ContactAllowList) is not changed either: the last line of defence, as in ConversationsStore.
+ * (ContactPolicy) is not changed either: the last line of defence, as in ConversationsStore.
  */
 @Injectable()
 export class MessageChanges {
   constructor(
     @InjectDb() private readonly db: Db,
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
-    private readonly allowList: ContactAllowList,
+    private readonly policy: ContactPolicy,
     @Optional() private readonly turns?: AiTurnSchedule,
   ) {}
 
@@ -265,9 +265,7 @@ export class MessageChanges {
     if (rows.length === 0) return (await this.#exists(ref, executor)) ? 'refused' : 'missing';
     const identities: ContactIdentity[] = rows;
     // Through the caller's transaction, when it has one: not a second connection of the pool.
-    return (await this.allowList.admits(ref.channel, identities, executor))
-      ? 'admitted'
-      : 'refused';
+    return (await this.policy.admits(ref.channel, identities, executor)) ? 'admitted' : 'refused';
   }
 
   async #exists(ref: MessageRef, executor: Db | Tx = this.db): Promise<boolean> {

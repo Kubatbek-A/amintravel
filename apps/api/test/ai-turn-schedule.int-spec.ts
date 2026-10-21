@@ -4,7 +4,7 @@ import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 import { loadConfig } from '../src/config/config.js';
 import { AiTurnSchedule } from '../src/conversations/ai-turn-schedule.js';
-import { ContactAllowList } from '../src/conversations/contact-allow-list.js';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import {
   ConversationsStore,
   type InboundMessage,
@@ -34,7 +34,7 @@ describe('the due time of the AI turn', () => {
   const created = new Set<string>();
 
   const allowListOf = (numbers: string[]) =>
-    new ContactAllowList(
+    new ContactPolicy(
       new SettingsService(
         { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]) },
         { warn: () => undefined },
