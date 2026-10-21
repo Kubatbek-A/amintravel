@@ -298,6 +298,28 @@ describe('the jobs of WhatsApp answering all', () => {
     ).toHaveLength(1);
   });
 
+  it('stops reading when the time of its run is spent, without failing, and the window stays', async () => {
+    await customer([{ kind: 'phone', externalId: number() }]);
+    await customer([{ kind: 'phone', externalId: number() }]);
+    const asked: string[] = [];
+    const slow = {
+      session: () => Promise.resolve({ status: 'WORKING' }),
+      recentMessages: (chatId: string, _from: Date, _limit: number, signal: AbortSignal) => {
+        asked.push(chatId);
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        });
+      },
+    } as unknown as WahaClient;
+
+    await expect(reconciler(slow).run(new Date(), 300)).resolves.toBeUndefined();
+
+    expect(asked).toHaveLength(1);
+    const [row] = await db.select().from(channelWatch).where(eq(channelWatch.channel, 'whatsapp'));
+    expect(row?.reconciledAt ?? null).toBeNull();
+    expect(lines.map((line) => line.message)).toContain('whatsapp reconcile ran out of time');
+  });
+
   it('reconciles one contact known by its LID alone for «Обновить», and never an exception', async () => {
     const out = number();
     const alone = lid();

@@ -41,8 +41,11 @@ export const RECONCILE_NUMBER_WINDOW_MS = 24 * 60 * 60_000;
  */
 export const RECONCILE_NUMBER_JOB_DELAY_SECONDS = 60;
 
-/** «Отвечать всем»: the most customers one run reads the chats of (the latest first). */
-export const RECONCILE_CONTACTS_MAX = 100;
+/**
+ * «Отвечать всем»: the most customers one run reads the chats of (the latest first) — two chats
+ * each, one by one, within RECONCILE_TIMEOUT_MS: ≈ 250 ms a call.
+ */
+export const RECONCILE_CONTACTS_MAX = 30;
 
 /** The chats of one contact: its number and its LID, either of them none. */
 interface ReconcileTarget {
@@ -84,9 +87,10 @@ interface Counts {
  *
  * While «Отвечать всем» is on (stage 6, part 5) the chats read are those of the conversations with
  * a message within the last day (RECONCILE_MAX_WINDOW_MS; RECONCILE_CONTACTS_MAX customers, the
- * latest first): a customer's first number and LID — a LID alone for a customer known by it — but
- * an exception's; never the list of the account's chats (a message lost of a contact with no
- * conversation yet is not found). `reconcileContact` reads one contact so (a LID alone too).
+ * latest first; a run whose time is spent leaves the rest for the next one, and its window stays): a
+ * customer's first number and LID — a LID alone for a customer known by it — but an exception's;
+ * never the list of the account's chats (a message lost of a contact with no conversation yet is
+ * not found). `reconcileContact` reads one contact so (a LID alone too).
  */
 @Injectable()
 export class WhatsAppReconciler {
@@ -104,10 +108,10 @@ export class WhatsAppReconciler {
     this.#policy = new ContactPolicy(settings);
   }
 
-  async run(now = new Date()): Promise<void> {
+  async run(now = new Date(), timeoutMs = RECONCILE_TIMEOUT_MS): Promise<void> {
     if (this.client === null) return;
     const client = this.client;
-    const signal = AbortSignal.timeout(RECONCILE_TIMEOUT_MS);
+    const signal = AbortSignal.timeout(timeoutMs);
     let session: string;
     try {
       session = (await client.session(signal))?.status ?? 'none';
@@ -139,7 +143,13 @@ export class WhatsAppReconciler {
     const counts: Counts = { chats: 0, found: 0, added: 0 };
     let failed = 0;
     let full = false;
+    /** «Отвечать всем»: the customers left for the next run when the time of this one is spent. */
+    let skipped = 0;
     for (const { number, lid } of numbers) {
+      if (rule.kind === 'all' && signal.aborted) {
+        skipped += 1;
+        continue;
+      }
       try {
         const own = AbortSignal.any([signal, AbortSignal.timeout(RECONCILE_NUMBER_TIMEOUT_MS)]);
         const read = await this.#readChats(client, {
@@ -155,7 +165,8 @@ export class WhatsAppReconciler {
         if (read.full) full = true;
       } catch {
         // Neither the number nor the error (it may carry the address asked) is logged.
-        failed += 1;
+        if (rule.kind === 'all' && signal.aborted) skipped += 1;
+        else failed += 1;
       }
     }
     if (failed > 0) {
@@ -164,6 +175,15 @@ export class WhatsAppReconciler {
         'whatsapp partly reconciled',
       );
       throw new Error(`whatsapp reconcile: ${failed} of ${numbers.length} numbers failed`);
+    }
+    // «Отвечать всем»: the time of the run is spent — the window does not move, the next run reads
+    // the latest conversations again; not a failure of WAHA.
+    if (skipped > 0) {
+      this.logger.warn(
+        { numbers: numbers.length, ...counts, skipped },
+        'whatsapp reconcile ran out of time',
+      );
+      return;
     }
     // A chat that filled its answer has more: the window does not move, the next run reads on.
     if (!full) await this.watch.markReconciled('whatsapp', now);

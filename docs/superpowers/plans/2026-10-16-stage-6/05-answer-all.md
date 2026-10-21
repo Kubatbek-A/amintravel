@@ -25,7 +25,7 @@
 | LID без номера | webhook при «Отвечать всем» принимает LID, которого никто не сопоставил; worker берёт номер из `whatsapp_contacts`, из идентификаторов известного клиента, иначе (для сообщения) у WAHA — `GET /api/default/lids/<lid>@lid` (≤ 3 с). Не определился (или WAHA не ответил) — клиент только с LID: сообщение хранится, AI отвечает и «печатает» в чат `<lid>@lid`. **Заявка такого клиента — без телефона** (`create_lead` не меняется: телефон — канала, никогда не модели; менеджер отвечает в том же чате WhatsApp из «Диалогов» или с телефона) — решение автора по карте; AI не спрашивает телефон отдельно | задачи 2, 3, 4 |
 | Ход AI | при «Отвечать всем» не ждёт пометок `whatsapp_contacts` (`unchecked`): `preexisting` решён до создания диалога; адрес «печатает…» — по правилу (номер или чат LID); номер, внесённый в исключения после начала диалога, — `not_listed` | задача 2 |
 | `whatsapp.contacts` | при «Отвечать всем» в `whatsapp_contacts` — только исключения и их LID (`preexisting` не спрашивается: исключению не отвечают), номера списка забываются; профили — клиентов с сообщением за 7 дней (`refreshRecent`, по номеру, не исключений, не больше 3 за запуск, как раньше). Номер клиента в `whatsapp_contacts` не попадает — после «Удалить данные клиента» он остаётся только в WAHA (перенос части 4) | задача 5 |
-| Сверка | при «Отвечать всем» — чаты диалогов с сообщением за последние сутки (номер и LID клиента; только LID — его LID), до 100 клиентов за запуск, не исключений; не список чатов аккаунта: потерянное сообщение контакта без диалога сверка не найдёт (карта: так и задумано). «Обновить» одного диалога — `reconcileContact` (в том числе только LID) | задача 5 |
+| Сверка | при «Отвечать всем» — чаты диалогов с сообщением за последние сутки (номер и LID клиента; только LID — его LID), до 30 клиентов за запуск (время вышло — остальные в следующий прогон, окно не двигается), не исключений; не список чатов аккаунта: потерянное сообщение контакта без диалога сверка не найдёт (карта: так и задумано). «Обновить» одного диалога — `reconcileContact` (в том числе только LID) | задача 5 |
 | Потери | при «Отвечать всем» — по всем сохранённым событиям сообщений за сутки (все они — чаты, которые платформа принимает; исключения не хранятся). Отступление от карты («по диалогам за сутки»): счёт по всем событиям видит и потерю первого сообщения нового контакта; запрос — по индексу `channel_events_received_at_idx` | задача 5 |
 | «Обновить все» | при «Отвечать всем» — задача `conversation.refresh` на каждый диалог с сообщением за сутки (до 50, ключ — id диалога, как у «Обновить» одного; идут друг за другом), итог — число поставленных задач | задача 5 |
 | Тишина сторожа | при «Отвечать всем» `watchdog.silenceMinutes` считает только время внутри `business.workHours` (`workTimeBetween`, Бишкек UTC+6); при выключенном — подряд, как раньше. Значение (120 на рабочем номере) ставит координатор в части 6; сейчас 0 | задача 6 |
@@ -2741,7 +2741,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 Места worker, читавшие `whatsapp.allowedNumbers` напрямую, переходят на правило (`ContactPolicy`), при выключенном «Отвечать всем» — ровно как до части:
 
 - `whatsapp.contacts`: при включённом — в `whatsapp_contacts` только исключения и их LID (по ним webhook отбрасывает чат исключения по LID); `preexisting` для них не спрашивается; профили — клиентов с сообщением за 7 дней (`refreshRecent`, не больше 3 за запуск, как раньше), не исключений, только по номеру;
-- сверка (`channel.reconcile`): при включённом — чаты диалогов с сообщением за последние сутки (номер и LID клиента; клиент только с LID — его LID), до 100 клиентов за запуск, кроме исключений; «Обновить» одного диалога сверяет его контакт (`reconcileContact`, в том числе клиента только с LID);
+- сверка (`channel.reconcile`): при включённом — чаты диалогов с сообщением за последние сутки (номер и LID клиента; клиент только с LID — его LID), до 30 клиентов за запуск (время вышло — остальные в следующий прогон, окно не двигается), кроме исключений; «Обновить» одного диалога сверяет его контакт (`reconcileContact`, в том числе клиента только с LID);
 - счёт потерянных сообщений (полоса «Каналов», тревога `lost_messages`): при включённом — по всем событиям сообщений за сутки (все они — чаты, которые платформа принимает: исключения не хранятся);
 - «Обновить все»: при включённом — по задаче `conversation.refresh` на каждый диалог с сообщением за сутки (ключ — id диалога, до 50; они идут друг за другом, как «Обновить» одного), результат — сколько задач поставлено.
 
@@ -2750,7 +2750,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Modify (скриптом): `apps/api/src/channels/whatsapp/whatsapp-contacts-sync.ts`, `apps/api/src/channels/whatsapp/whatsapp-profiles.ts`, `apps/api/src/channels/whatsapp/whatsapp-reconcile.ts`, `apps/api/src/channels/whatsapp/lost-messages.ts`, `apps/api/src/channels/whatsapp/conversation-refresh.ts`
 
 **Interfaces:**
-- Produces: `WhatsAppProfiles.refreshRecent(excluded, now?)`, `PROFILE_RECENT_DAYS = 7`, `PROFILE_RECENT_MAX = 500`; `WhatsAppReconciler.reconcileContact({ number, lid }, now?)` (`reconcileNumber(number)` — то же для номера), `RECONCILE_CONTACTS_MAX = 100`; `LostMessages.count(chats | null, …)` (`null` — все чаты); `REFRESH_RECENT_MS` (сутки); `ConversationRefresher` принимает `QueueService` необязательным последним аргументом.
+- Produces: `WhatsAppProfiles.refreshRecent(excluded, now?)`, `PROFILE_RECENT_DAYS = 7`, `PROFILE_RECENT_MAX = 500`; `WhatsAppReconciler.reconcileContact({ number, lid }, now?)` (`reconcileNumber(number)` — то же для номера), `RECONCILE_CONTACTS_MAX = 30`; `LostMessages.count(chats | null, …)` (`null` — все чаты); `REFRESH_RECENT_MS` (сутки); `ConversationRefresher` принимает `QueueService` необязательным последним аргументом.
 - Consumes: `ContactPolicy`, `ruleAdmits`, `ruleAddresses` (задача 2).
 
 - [ ] **Step 1: Написать падающие тесты**
@@ -3058,6 +3058,28 @@ describe('the jobs of WhatsApp answering all', () => {
     ).toHaveLength(1);
   });
 
+  it('stops reading when the time of its run is spent, without failing, and the window stays', async () => {
+    await customer([{ kind: 'phone', externalId: number() }]);
+    await customer([{ kind: 'phone', externalId: number() }]);
+    const asked: string[] = [];
+    const slow = {
+      session: () => Promise.resolve({ status: 'WORKING' }),
+      recentMessages: (chatId: string, _from: Date, _limit: number, signal: AbortSignal) => {
+        asked.push(chatId);
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        });
+      },
+    } as unknown as WahaClient;
+
+    await expect(reconciler(slow).run(new Date(), 300)).resolves.toBeUndefined();
+
+    expect(asked).toHaveLength(1);
+    const [row] = await db.select().from(channelWatch).where(eq(channelWatch.channel, 'whatsapp'));
+    expect(row?.reconciledAt ?? null).toBeNull();
+    expect(lines.map((line) => line.message)).toContain('whatsapp reconcile ran out of time');
+  });
+
   it('reconciles one contact known by its LID alone for «Обновить», and never an exception', async () => {
     const out = number();
     const alone = lid();
@@ -3338,8 +3360,11 @@ edit('apps/api/src/channels/whatsapp/whatsapp-reconcile.ts', [
     (
         """/** What one run found: chats asked, messages found, events added. */
 """,
-        """/** «Отвечать всем»: the most customers one run reads the chats of (the latest first). */
-export const RECONCILE_CONTACTS_MAX = 100;
+        """/**
+ * «Отвечать всем»: the most customers one run reads the chats of (the latest first) — two chats
+ * each, one by one, within RECONCILE_TIMEOUT_MS: ≈ 250 ms a call.
+ */
+export const RECONCILE_CONTACTS_MAX = 30;
 
 /** The chats of one contact: its number and its LID, either of them none. */
 interface ReconcileTarget {
@@ -3369,9 +3394,10 @@ export class WhatsAppReconciler {
  *
  * While «Отвечать всем» is on (stage 6, part 5) the chats read are those of the conversations with
  * a message within the last day (RECONCILE_MAX_WINDOW_MS; RECONCILE_CONTACTS_MAX customers, the
- * latest first): a customer's first number and LID — a LID alone for a customer known by it — but
- * an exception's; never the list of the account's chats (a message lost of a contact with no
- * conversation yet is not found). `reconcileContact` reads one contact so (a LID alone too).
+ * latest first; a run whose time is spent leaves the rest for the next one, and its window stays): a
+ * customer's first number and LID — a LID alone for a customer known by it — but an exception's;
+ * never the list of the account's chats (a message lost of a contact with no conversation yet is
+ * not found). `reconcileContact` reads one contact so (a LID alone too).
  */
 @Injectable()
 export class WhatsAppReconciler {
@@ -3412,7 +3438,13 @@ export class WhatsAppReconciler {
     const counts: Counts = { chats: 0, found: 0, added: 0 };
     let failed = 0;
     let full = false;
+    /** «Отвечать всем»: the customers left for the next run when the time of this one is spent. */
+    let skipped = 0;
     for (const { number, lid } of numbers) {
+      if (rule.kind === 'all' && signal.aborted) {
+        skipped += 1;
+        continue;
+      }
       try {
         const own = AbortSignal.any([signal, AbortSignal.timeout(RECONCILE_NUMBER_TIMEOUT_MS)]);
         const read = await this.#readChats(client, {
@@ -3566,6 +3598,48 @@ export class WhatsAppReconciler {
         """      (chat.kind === 'phone' && chat.number === number) ||
 """,
         """      (chat.kind === 'phone' && number !== null && chat.number === number) ||
+""",
+    ),
+    (
+        """  async run(now = new Date()): Promise<void> {
+    if (this.client === null) return;
+    const client = this.client;
+    const signal = AbortSignal.timeout(RECONCILE_TIMEOUT_MS);
+""",
+        """  async run(now = new Date(), timeoutMs = RECONCILE_TIMEOUT_MS): Promise<void> {
+    if (this.client === null) return;
+    const client = this.client;
+    const signal = AbortSignal.timeout(timeoutMs);
+""",
+    ),
+    (
+        """        // Neither the number nor the error (it may carry the address asked) is logged.
+        failed += 1;
+      }
+    }
+""",
+        """        // Neither the number nor the error (it may carry the address asked) is logged.
+        if (rule.kind === 'all' && signal.aborted) skipped += 1;
+        else failed += 1;
+      }
+    }
+""",
+    ),
+    (
+        """      throw new Error(`whatsapp reconcile: ${failed} of ${numbers.length} numbers failed`);
+    }
+""",
+        """      throw new Error(`whatsapp reconcile: ${failed} of ${numbers.length} numbers failed`);
+    }
+    // «Отвечать всем»: the time of the run is spent — the window does not move, the next run reads
+    // the latest conversations again; not a failure of WAHA.
+    if (skipped > 0) {
+      this.logger.warn(
+        { numbers: numbers.length, ...counts, skipped },
+        'whatsapp reconcile ran out of time',
+      );
+      return;
+    }
 """,
     ),
 ])
@@ -5262,6 +5336,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 **Files:**
 - Modify (скриптом): `README.md`, `docs/superpowers/specs/2026-10-05-travel-platform-design.md`, `docs/superpowers/plans/2026-10-16-stage-6/README.md`
+- Modify: `apps/api/test/waha-pipeline.int-spec.ts` (фильтр запросов расписания; шаг 1a)
 - Create: `docs/superpowers/plans/2026-10-16-stage-6/05-answer-all.md` (этот план)
 
 - [ ] **Step 1: Обновить документы**
@@ -5287,7 +5362,7 @@ edit('README.md', [
         """- **Разрешённые номера.** На этапе 3 к WAHA подключён личный номер владельца, поэтому платформа имеет дело только с номерами из настройки `whatsapp.allowedNumbers` (раздел «Настройки»); пустой список — не обрабатывается ни один чат. Проверка — `ContactAllowList` (`apps/api/src/conversations/contact-allow-list.ts`): контакт WhatsApp допускается, только если среди его идентификаторов есть номер из списка; LID без номера не допускается. Список читается таким, какой хранится сейчас, при каждой проверке (`SettingsService.current`): номер, убранный из списка, не получает больше ничего — ни в web, ни в worker; база не ответила — проверка завершается ошибкой, задача повторится (закрыто по умолчанию). Приём webhook читает список из кеша, который сбрасывается при изменении настройки в этом же процессе (`SettingsService.invalidate`). Канал проверяет список сам там, где приходит событие, до записи чего-либо (части 2–3 этапа 3: другие чаты, группы, статусы, каналы и рассылки не сохраняются, не попадают в журнал с текстом или номером, не ставятся в очередь и остаются без ответа); `ConversationsStore` проверяет ещё раз и для контакта не из списка ничего не пишет (`refused`).
 """,
         """- **Правило контактов** (`ContactPolicy`, `apps/api/src/conversations/contact-policy.ts`; до этапа 6 — `ContactAllowList`). Пока «Отвечать всем» выключено (`whatsapp.answerAll`, по умолчанию; на этапах 3–6 к WAHA подключён личный номер владельца), платформа имеет дело только с номерами из настройки `whatsapp.allowedNumbers` (раздел «Настройки»); пустой список — не обрабатывается ни один чат; контакт WhatsApp допускается, только если среди его идентификаторов есть номер из списка; LID без номера не допускается. Включено (этап 6, часть 5; рабочий номер турфирмы) — допускается любой личный чат номера, кроме номеров `whatsapp.excludedNumbers` (до 200: сотрудники, партнёры, родные), в том числе клиент, известный только по LID; список разрешённых номеров не читается. Контакт без идентификаторов (стёртый клиент) не допускается ни в каком режиме. Правило читается таким, каким хранится сейчас, при каждой проверке (`SettingsService.current`): номер, убранный из списка или внесённый в исключения, и выключенный режим действуют сразу — ни web, ни worker не пишут и не отправляют больше ничего; база не ответила — проверка завершается ошибкой, задача повторится (закрыто по умолчанию). Приём webhook читает правило из кеша, который сбрасывается при изменении настройки в этом же процессе (`SettingsService.invalidate`). Канал проверяет правило сам там, где приходит событие, до записи чего-либо (части 2–3 этапа 3: другие чаты, группы, статусы, каналы и рассылки не сохраняются, не попадают в журнал с текстом или номером, не ставятся в очередь и остаются без ответа; номер-исключение — счётчик `excluded`); `ConversationsStore` проверяет ещё раз и для контакта, которого правило не допускает, ничего не пишет (`refused`).
-- **«Отвечать всем»** (этап 6, часть 5; включает администратор в «Настройки» → WhatsApp, подтвердив галочкой; изменение `answerAll`, `excludedNumbers` или `allowedNumbers` ставит `whatsapp.contacts`). Webhook принимает личный чат любого номера, кроме исключений (по номеру и по LID исключения, который заранее узнаёт `whatsapp.contacts`), и чат по LID, который никто ещё не сопоставил с номером. Worker (`WhatsAppNewContacts`) берёт номер LID из `whatsapp_contacts`, из идентификаторов известного клиента или, для сообщения, у WAHA (`GET /api/default/lids/<lid>@lid`, до 3 с); номер-исключение — событие удаляется из `channel_events`. Первое сообщение нового контакта (ни у одного клиента нет его номера или LID), если оно не история до подключения, — один вопрос WAHA, было ли в его чатах сообщение до момента подключения (до 3 с): было или WAHA не ответил — диалог создаётся `human` (`preexisting`), менеджер может включить AI вручную; список чатов при подключении не загружается. Клиент, номер которого не определился, хранится только с LID: AI отвечает и «печатает» в чат `<lid>@lid`, правка из админки идёт туда же, заявка — без телефона (менеджер отвечает в том же чате WhatsApp). Ход AI не ждёт пометок `whatsapp_contacts`. `whatsapp.contacts` держит в `whatsapp_contacts` только исключения с их LID (без `preexisting`); профили — клиентов с сообщением за 7 дней (по номеру, не больше 3 за запуск); сверка — чаты диалогов с сообщением за сутки (до 100 клиентов за запуск, кроме исключений); счёт потерянных сообщений («Каналы», тревога `lost_messages`) — по всем событиям сообщений за сутки; «Обновить все» — задача `conversation.refresh` на каждый диалог за сутки (до 50, ключ — id диалога; итог — число поставленных задач); тишина сторожа — только в рабочие часы. В журнале — id события и «да/нет» (`whatsapp new contact checked`, `whatsapp new contact not checked: WAHA did not answer`), без номера. Номер клиента в `whatsapp_contacts` не попадает: после «Удалить данные клиента» он остаётся только в хранилище WAHA.
+- **«Отвечать всем»** (этап 6, часть 5; включает администратор в «Настройки» → WhatsApp, подтвердив галочкой; изменение `answerAll`, `excludedNumbers` или `allowedNumbers` ставит `whatsapp.contacts`). Webhook принимает личный чат любого номера, кроме исключений (по номеру и по LID исключения, который заранее узнаёт `whatsapp.contacts`), и чат по LID, который никто ещё не сопоставил с номером. Worker (`WhatsAppNewContacts`) берёт номер LID из `whatsapp_contacts`, из идентификаторов известного клиента или, для сообщения, у WAHA (`GET /api/default/lids/<lid>@lid`, до 3 с); номер-исключение — событие удаляется из `channel_events`. Первое сообщение нового контакта (ни у одного клиента нет его номера или LID), если оно не история до подключения, — один вопрос WAHA, было ли в его чатах сообщение до момента подключения (до 3 с): было или WAHA не ответил — диалог создаётся `human` (`preexisting`), менеджер может включить AI вручную; список чатов при подключении не загружается. Клиент, номер которого не определился, хранится только с LID: AI отвечает и «печатает» в чат `<lid>@lid`, правка из админки идёт туда же, заявка — без телефона (менеджер отвечает в том же чате WhatsApp). Ход AI не ждёт пометок `whatsapp_contacts`. `whatsapp.contacts` держит в `whatsapp_contacts` только исключения с их LID (без `preexisting`); профили — клиентов с сообщением за 7 дней (по номеру, не больше 3 за запуск); сверка — чаты диалогов с сообщением за сутки (до 30 клиентов за запуск (время вышло — остальные в следующий прогон, окно не двигается), кроме исключений); счёт потерянных сообщений («Каналы», тревога `lost_messages`) — по всем событиям сообщений за сутки; «Обновить все» — задача `conversation.refresh` на каждый диалог за сутки (до 50, ключ — id диалога; итог — число поставленных задач); тишина сторожа — только в рабочие часы. В журнале — id события и «да/нет» (`whatsapp new contact checked`, `whatsapp new contact not checked: WAHA did not answer`), без номера. Номер клиента в `whatsapp_contacts` не попадает: после «Удалить данные клиента» он остаётся только в хранилище WAHA.
 """,
     ),
     (
@@ -5366,7 +5441,7 @@ row = re.compile(r'^\| 5 \| «Отвечать всем» \|.*$', re.M)
 if len(row.findall(text)) != 1:
     raise SystemExit('the row of part 5 is not there once')
 text = row.sub(
-    lambda _: """| 5 | «Отвечать всем» (план `05-answer-all.md`) | `whatsapp.answerAll` (выкл.; включение — с подтверждением) и `whatsapp.excludedNumbers` (до 200); `ContactPolicy` вместо `ContactAllowList` во всех местах, что читали список (выключено — ровно как раньше); webhook: исключение — `excluded`, LID без сопоставления принимается; worker (`WhatsAppNewContacts`): номер LID у WAHA при приёме (≤ 3 с), исключение — событие удаляется, `preexisting` нового контакта по первому сообщению (WAHA не ответил — `human`), клиент только с LID — ответ в чат LID, заявка без телефона; `whatsapp_contacts` — только исключения; сверка — диалоги за сутки (≤ 100), профили — клиенты недели (≤ 3), потери — все чаты, «Обновить все» — задача на диалог; тишина сторожа — рабочие часы; «Отвязать и стереть данные WAHA» (`logout` + `DELETE` сессии, слово «стереть», только `admin`); `deploy.sh` — старые образы Caddy по id (перенос части 3); шаг документации (3г) | 4 | Тесты: выключено — прежние тесты списка проходят (переименован только класс); включено — чат не из исключений принят и получает ход, исключение не хранится (и по LID, узнанному worker), группа отброшена всегда; старый контакт и WAHA без ответа — `human`; LID без номера принят и получает ответ; сверка, профили и «Обновить все» — по диалогам с пределами; стирание WAHA — порядок и отказы; `remove_old_images` на подделке и настоящем Docker; `pnpm build && e2e-smoke.sh`. После выкладки (личный номер, режим выключен): поведение не изменилось — `whatsapp_contacts`, отбросы, журнал нового режима — как до выкладки; образов Caddy — 1–2 | нет (номер `0039` не занят: пометка `preexisting` — у диалога) | L, 8 задач кода + документы |""",
+    lambda _: """| 5 | «Отвечать всем» (план `05-answer-all.md`) | `whatsapp.answerAll` (выкл.; включение — с подтверждением) и `whatsapp.excludedNumbers` (до 200); `ContactPolicy` вместо `ContactAllowList` во всех местах, что читали список (выключено — ровно как раньше); webhook: исключение — `excluded`, LID без сопоставления принимается; worker (`WhatsAppNewContacts`): номер LID у WAHA при приёме (≤ 3 с), исключение — событие удаляется, `preexisting` нового контакта по первому сообщению (WAHA не ответил — `human`), клиент только с LID — ответ в чат LID, заявка без телефона; `whatsapp_contacts` — только исключения; сверка — диалоги за сутки (≤ 30; время вышло — остальные в следующий прогон), профили — клиенты недели (≤ 3), потери — все чаты, «Обновить все» — задача на диалог; тишина сторожа — рабочие часы; «Отвязать и стереть данные WAHA» (`logout` + `DELETE` сессии, слово «стереть», только `admin`); `deploy.sh` — старые образы Caddy по id (перенос части 3); шаг документации (3г) | 4 | Тесты: выключено — прежние тесты списка проходят (переименован только класс); включено — чат не из исключений принят и получает ход, исключение не хранится (и по LID, узнанному worker), группа отброшена всегда; старый контакт и WAHA без ответа — `human`; LID без номера принят и получает ответ; сверка, профили и «Обновить все» — по диалогам с пределами; стирание WAHA — порядок и отказы; `remove_old_images` на подделке и настоящем Docker; `pnpm build && e2e-smoke.sh`. После выкладки (личный номер, режим выключен): поведение не изменилось — `whatsapp_contacts`, отбросы, журнал нового режима — как до выкладки; образов Caddy — 1–2 | нет (номер `0039` не занят: пометка `preexisting` — у диалога) | L, 8 задач кода + документы |""",
     text,
 )
 p.write_text(text)
@@ -5383,7 +5458,10 @@ edit(MAP, [
 - **Первая неделя (3в), счётный SQL нового режима:** новых диалогов за сутки и из них `preexisting` (`select preexisting, count(*) from conversations where created_at > now() - interval '1 day' group by 1`); клиентов только с LID (`select count(*) from customers c where not exists (select 1 from customer_identities i where i.customer_id = c.id and i.kind = 'phone') and c.erased_at is null`); строки журнала worker `whatsapp new contact not checked` и `whatsapp lid not resolved` (WAHA не ответил — диалог ушёл менеджеру); отбросы `excluded`. Живьём не проверено: форма ответа `GET /api/default/lids/<lid>@lid` (поле `pn`) — первый клиент только с LID покажет, сопоставляет ли WAHA; если нет — все такие клиенты остаются по LID (ответ идёт, телефона у заявки нет).
 - **Два клиента на одного человека:** клиент, которого WAHA не сопоставил (только LID), напишет позже с чата по номеру — получится второй клиент (идентификаторы не связаны); менеджер объединяет вручную (спецификация §4). Счёт — в первую неделю.
 - **Потери при «Отвечать всем»** считаются по всем событиям сообщений за сутки (отступление от карты «по диалогам за сутки», план части 5): видна и потеря первого сообщения нового контакта; сверка её не вернёт (контакта без диалога она не читает) — «Обновить» его диалога тоже, пока диалога нет.
-- **Нагрузка на WAHA:** новый контакт — до 3 вопросов (номер LID, история по номеру и по LID) в пределах 3 с каждый; сверка — до 100 клиентов × 2 чата раз в `watchdog.reconcileMinutes` (5 мин); «Обновить все» — до 50 задач подряд. Время сверки и ошибки `whatsapp partly reconciled` — замер первой недели; если сверка не успевает за 15 с — поднять `watchdog.reconcileMinutes` или уменьшить `RECONCILE_CONTACTS_MAX`.
+- **Нагрузка на WAHA:** новый контакт — до 3 вопросов (номер LID, история по номеру и по LID) в пределах 3 с каждый; сверка — до 30 клиентов × 2 чата раз в `watchdog.reconcileMinutes` (5 мин), не уложилась в 15 с — строка `whatsapp reconcile ran out of time`, окно не двигается; «Обновить все» — до 50 задач подряд. Время сверки и строки `whatsapp reconcile ran out of time` — замер первой недели; часто — уменьшить `RECONCILE_CONTACTS_MAX`.
+- **Клиент только с LID и исключения:** правило контактов не видит LID исключений (`whatsapp_contacts`) — если номер клиента, известного только по LID, позже внесут в исключения, новые события его чата отбрасываются, а уже поставленные ответы и ответы менеджера уходят. Если в первую неделю появятся такие клиенты — передавать в `ContactRule` при `all` и LID исключений.
+- **Чтения настроек в worker:** читатель событий берёт правило контактов из базы на каждое событие человека (2 запроса); если на рабочем объёме это заметно в `pg_stat_statements` — кеш с инвалидацией при изменении настроек.
+- **«Обновить все» при «Отвечать всем»** показывает число поставленных задач, не найденных сообщений.
 - **Номер стёртого клиента (перенос части 4):** при «Отвечать всем» номера клиентов не попадают в `whatsapp_contacts` и в настройки — после стирания номер остаётся только в хранилище WAHA (и в его ночной копии). На личном номере — в `whatsapp.allowedNumbers` и `settings_history`, пока координатор не очистит список (вопрос 20); историю настроек стирание не трогает.
 - **Образы Caddy (перенос части 3):** сделано (`remove_old_images`); первая выкладка части 5 уберёт накопленные — числа в «Итоги» (задача 10 плана).
 
@@ -5410,6 +5488,32 @@ Expected: `documents updated`.
 
 Затем скопировать план в репозиторий (он уже лежит в `docs/superpowers/plans/2026-10-16-stage-6/05-answer-all.md` рабочей ветки).
 
+- [ ] **Step 1a: Фильтр профилей в `waha-pipeline.int-spec.ts`** (построчная проверка M3: задача по расписанию `whatsapp.contacts` кончает обновлением профилей, и под нагрузкой полного прогона запросы `/api/contacts…` попадали между `startTyping` и `stopTyping`)
+
+Заменить в `apps/api/test/waha-pipeline.int-spec.ts`
+
+```ts
+    // The scheduled whatsapp.contacts job may ask WAHA about the session and LIDs meanwhile: only
+    // the calls of the reply are compared here.
+    const calls = waha.requests
+      .slice(before)
+      .filter((call) => !/^\/api\/(sessions\/|default\/lids\/|default\/chats\/)/.test(call.url));
+```
+
+на
+
+```ts
+    // The scheduled whatsapp.contacts job may ask WAHA about the session, the LIDs and the profile
+    // meanwhile: only the calls of the reply are compared here.
+    const calls = waha.requests
+      .slice(before)
+      .filter(
+        (call) => !/^\/api\/(sessions\/|default\/lids\/|default\/chats\/|contacts)/.test(call.url),
+      );
+```
+
+Expected: `pnpm vitest run apps/api/test/waha-pipeline.int-spec.ts` — `4 passed`. Падение было гонкой с расписанием (отдельно файл проходил), поэтому «тест падает» не воспроизводится.
+
 - [ ] **Step 2: Прогнать все проверки**
 
 Run: `pnpm check`
@@ -5419,7 +5523,7 @@ Expected: код 0; `Tests  3412` (`3411 passed`, `1 failed` — ложное `w
 - [ ] **Step 3: Коммит**
 
 ```bash
-git add README.md docs/superpowers/specs/2026-10-05-travel-platform-design.md docs/superpowers/plans/2026-10-16-stage-6/README.md docs/superpowers/plans/2026-10-16-stage-6/05-answer-all.md
+git add README.md apps/api/test/waha-pipeline.int-spec.ts docs/superpowers/specs/2026-10-05-travel-platform-design.md docs/superpowers/plans/2026-10-16-stage-6/README.md docs/superpowers/plans/2026-10-16-stage-6/05-answer-all.md
 git commit -m "docs(stage-6): «Отвечать всем» — README, spec (sections 4, 8, 17), the map of stage 6 (row 5, question 20, carry-overs of part 5, outcomes), the plan of part 5
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
