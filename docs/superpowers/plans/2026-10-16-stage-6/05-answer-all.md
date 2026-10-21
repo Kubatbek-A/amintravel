@@ -4336,16 +4336,13 @@ describe('the erasure of the data of WAHA', () => {
     for (const secret of [API_KEY, HMAC_KEY, NUMBER]) expect(written).not.toContain(secret);
   });
 
-  it.each([['удалить'], [''], [undefined]])(
-    'erases nothing without the word (%s)',
-    async (confirm) => {
-      const res = await erase(admin.cookie, confirm);
+  it.each([['удалить'], [''], [null]])('erases nothing without the word (%s)', async (confirm) => {
+    const res = await erase(admin.cookie, confirm);
 
-      expect(res.statusCode).toBe(400);
-      expect(requests()).toEqual([]);
-      expect(await forgotten()).toBe(false);
-    },
-  );
+    expect(res.statusCode).toBe(400);
+    expect(requests()).toEqual([]);
+    expect(await forgotten()).toBe(false);
+  });
 
   it('is refused to a manager and to nobody signed in', async () => {
     const manager = await signIn(app, { role: 'manager' });
@@ -4485,7 +4482,7 @@ describe('the erasure of the data of WAHA in «Каналы»', () => {
 
 Run: `pnpm vitest run apps/api/src/channels/whatsapp/waha-client-delete.spec.ts apps/api/test/channels-erase-api.int-spec.ts apps/admin/src/pages/channels-erase.spec.tsx`
 
-Expected: FAIL — @@T7_FAIL@@
+Expected: FAIL — `Test Files  3 failed (3)`, `Tests  12 failed | 1 passed (13)`: `deleteSession is not a function` (два теста); маршрута нет — `expected 404 to be 200` / `400` / `403` / `424`; админка — `Unable to find role="button" and name "Отвязать и стереть данные WAHA"`.
 
 - [ ] **Step 3: Контракт, клиент WAHA, действие, маршрут, админка**
 
@@ -4856,13 +4853,13 @@ Expected: `erase wired`.
 
 Run: `pnpm vitest run apps/api/src/channels/whatsapp/waha-client-delete.spec.ts apps/api/test/channels-erase-api.int-spec.ts apps/api/test/channels-api.int-spec.ts apps/admin/src/pages/channels-erase.spec.tsx apps/admin/src/pages/channels-page.spec.tsx`
 
-Expected: PASS — @@T7_PASS@@
+Expected: PASS — `Test Files  5 passed (5)`, `Tests  46 passed (46)`.
 
 - [ ] **Step 5: Прогнать все проверки, сборку и проверку в браузере**
 
 Run: `pnpm check && bash scripts/e2e-smoke.sh`
 
-Expected: код 0; @@T7_CHECK@@
+Expected: код 0; `Tests  3407` (`3406 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  359`; `pnpm build` (отдельно) — код 0; `e2e-smoke.sh` — `4 passed`. Отступления прогона: (1) в тесте без слова `undefined` подставлял значение по умолчанию («стереть») — `null` вместо `undefined`; (2) `prettier` уложил `it.each(...)` этого теста в одну строку. План исправлен, тест записан из плана заново.
 
 - [ ] **Step 6: Коммит**
 
