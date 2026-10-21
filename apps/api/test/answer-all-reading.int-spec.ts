@@ -42,13 +42,20 @@ function stored(event: Record<string, unknown> & { event: string }) {
 
 /** WAHA as a new contact makes the worker ask it: the number of a LID, and the history of a chat. */
 function fakeWaha(
-  options: { numbers?: Map<string, string>; history?: Set<string>; down?: boolean } = {},
+  options: {
+    numbers?: Map<string, string>;
+    history?: Set<string>;
+    down?: boolean;
+    lidDown?: boolean;
+  } = {},
 ) {
   const asked: string[] = [];
   const client = {
     numberOfLid: (lid: string) => {
       asked.push(`number ${lid}`);
-      if (options.down === true) return Promise.reject(new Error(`fetch failed ${lid}`));
+      if (options.down === true || options.lidDown === true) {
+        return Promise.reject(new Error(`fetch failed ${lid}`));
+      }
       return Promise.resolve(options.numbers?.get(lid) ?? null);
     },
     hasMessageBefore: (chatId: string) => {
@@ -270,6 +277,24 @@ describe('reading the events of WhatsApp answering all', () => {
         .from(customers)
         .where(eq(customers.id, outcome.customerId)),
     ).toEqual([{ phone: null }]);
+  });
+
+  it('gives a new contact to a manager when WAHA does not tell the number of its LID: it may be an exception', async () => {
+    const hidden = lid();
+    const waha = fakeWaha({ lidDown: true });
+
+    const update = await readMessage(readerOf(waha.client), `${hidden}@lid`);
+
+    expect(update).toMatchObject({
+      kind: 'inbound',
+      message: { identities: [{ kind: 'lid', externalId: hidden }], preexisting: true },
+    });
+    expect(waha.asked).toEqual([`number ${hidden}`]);
+    expect(lines).toContainEqual({
+      message: 'whatsapp lid not resolved: WAHA did not answer',
+      fields: {},
+    });
+    expect(JSON.stringify(lines)).not.toContain(hidden);
   });
 
   it('keeps nothing of an exception the webhook could not tell by its LID: the event goes too', async () => {

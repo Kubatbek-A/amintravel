@@ -448,7 +448,12 @@ export class WahaEventReader {
       if (rule.kind === 'all') {
         const contact = await this.answering.contactOf(chat, rule.excluded, resolve);
         if (contact === 'excluded') return 'excluded';
-        return { identities: contact.identities, preexisting: false, isNew: !contact.known };
+        // A new contact whose LID WAHA did not resolve may be an exception's: a manager's.
+        return {
+          identities: contact.identities,
+          preexisting: contact.unresolved === true && !contact.known,
+          isNew: !contact.known,
+        };
       }
     }
     let number: string | undefined;

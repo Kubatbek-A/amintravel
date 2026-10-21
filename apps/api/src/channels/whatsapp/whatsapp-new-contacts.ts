@@ -28,6 +28,11 @@ export interface AnsweredContact {
   identities: ContactIdentity[];
   /** A customer has one of these identities already: not a new contact. */
   known: boolean;
+  /**
+   * WAHA was asked the number of its LID and did not answer: whose chat it is — an exception's
+   * too — is not known; a new contact then begins as a manager's (WahaEventReader).
+   */
+  unresolved?: true;
 }
 
 /**
@@ -39,7 +44,8 @@ export interface AnsweredContact {
  *   exceptions, which `whatsapp.contacts` resolves), else that of the customer the LID is known
  *   for, else — for a message, not a receipt — WAHA's (`numberOfLid`, NEW_CONTACT_TIMEOUT_MS). A
  *   LID WAHA has no number for, or WAHA that does not answer: the customer is known by its LID
- *   alone; the AI answers it at its LID (ContactPolicy), its lead has no phone.
+ *   alone; the AI answers it at its LID (ContactPolicy), its lead has no phone — but a new contact
+ *   WAHA did not answer about begins as a manager's (`unresolved`: it may be an exception).
  * - An exception (`whatsapp.excludedNumbers`): `excluded` — the reader drops the event and the
  *   pipeline deletes it (the chat of an exception is kept nowhere).
  * - Whether a new contact — none of its identities is a customer's — talked to the account before
@@ -81,18 +87,25 @@ export class WhatsAppNewContacts {
   ): Promise<AnsweredContact | 'excluded'> {
     const lid = chat.kind === 'lid' ? chat.lid : undefined;
     let number = chat.kind === 'phone' ? chat.number : undefined;
+    let unresolved = false;
     if (lid !== undefined) {
-      number =
-        (await this.contacts.numberOfLid(lid)) ??
-        (await this.#numberOfCustomerLid(lid)) ??
-        (resolve ? await this.#askNumber(lid) : undefined);
+      number = (await this.contacts.numberOfLid(lid)) ?? (await this.#numberOfCustomerLid(lid));
+      if (number === undefined && resolve) {
+        const asked = await this.#askNumber(lid);
+        number = asked.number;
+        unresolved = asked.failed;
+      }
     }
     if (number !== undefined && excluded.includes(number)) return 'excluded';
     const identities: ContactIdentity[] = [
       ...(number === undefined ? [] : [{ kind: 'phone' as const, externalId: number }]),
       ...(lid === undefined ? [] : [{ kind: 'lid' as const, externalId: lid }]),
     ];
-    return { identities, known: await this.#known(identities) };
+    return {
+      identities,
+      known: await this.#known(identities),
+      ...(unresolved ? { unresolved: true as const } : {}),
+    };
   }
 
   /** Whether a new contact talked to the account before `connectedAt`; true when WAHA cannot say. */
@@ -145,18 +158,21 @@ export class WhatsAppNewContacts {
     return row?.number;
   }
 
-  /** The number WAHA knows for a LID; undefined when it knows none or does not answer. */
-  async #askNumber(lid: string): Promise<string | undefined> {
-    if (this.client === null) return undefined;
+  /**
+   * The number WAHA knows for a LID — none when it knows none; `failed` when WAHA did not answer or
+   * is not configured (who the contact is is not known then).
+   */
+  async #askNumber(lid: string): Promise<{ number?: string; failed: boolean }> {
+    if (this.client === null) return { failed: true };
     try {
       const number = await this.client.numberOfLid(
         lid,
         AbortSignal.timeout(NEW_CONTACT_TIMEOUT_MS),
       );
-      return number ?? undefined;
+      return number === null ? { failed: false } : { number, failed: false };
     } catch {
       this.logger.warn({}, 'whatsapp lid not resolved: WAHA did not answer');
-      return undefined;
+      return { failed: true };
     }
   }
 
