@@ -29,8 +29,8 @@
 #      switches back to the previous image and files;
 #   8. records the images (and the Caddyfile's hash) in .env, writes the crontab of the nightly
 #      backup and the weekly restore check (backup.sh install-cron), recreates Caddy when its
-#      configuration changed, removes old images (the new and the previous one stay, for a manual
-#      rollback);
+#      configuration changed, removes old images of the application and of Caddy (the new and the
+#      previous one of each stay, for a manual rollback; by id, never `prune`);
 #   9. once WAHA's keys are in .env (WAHA_API_KEY, WAHA_WEBHOOK_HMAC_KEY, WAHA_DB_PASSWORD): the
 #      passwords of WAHA's disabled dashboard and Swagger, made once into .env (unset, WAHA makes
 #      up its own and prints them in its log); the PostgreSQL role `waha` (step 4, before the
@@ -107,6 +107,7 @@ set -a
 . ./.env
 set +a
 PREVIOUS_IMAGE=${APP_IMAGE:-}
+PREVIOUS_CADDY_IMAGE=${CADDY_IMAGE:-}
 CADDY_IMAGE=${NEW_CADDY_IMAGE:-${CADDY_IMAGE:?CADDY_IMAGE is not set in .env and not given}}
 export CADDY_IMAGE
 
@@ -230,8 +231,33 @@ use_image() {
   pull_if_missing "$1"
   if [[ $1 == *@* ]]; then docker tag "$1" "${1%@*}"; fi
 }
+# remove_old_images REPOSITORY KEEP…: removes every image of REPOSITORY — tagged or not: the tag
+# of Caddy stays the same from build to build, so the image it replaced loses it — but those KEEP
+# names (a name:tag or an id each; one that names no image keeps nothing). By id, in one list,
+# never `prune`: nothing else on the server is touched, and an image a container still uses stays
+# (Docker refuses to remove it; the deploy goes on).
+remove_old_images() {
+  local repository=$1 keep=() ref id
+  shift
+  for ref in "$@"; do
+    if [ -n "$ref" ] && id=$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null); then
+      keep+=("$id")
+    fi
+  done
+  docker image ls --no-trunc --format '{{.ID}}' "$repository" | sort -u |
+    while read -r id; do
+      case " ${keep[*]} " in
+        *" $id "*) ;;
+        *) printf '%s\n' "$id" ;;
+      esac
+    done | xargs -r docker image rm >/dev/null 2>&1 || true
+}
+
 use_image "$NEW_IMAGE"
 NEW_IMAGE=${NEW_IMAGE%@*}
+# The Caddy image that serves now, by its id: the new one takes its tag over just below (stage 6,
+# part 5: it stays as the previous one, as the application's does).
+PREVIOUS_CADDY_ID=$(docker image inspect --format '{{.Id}}' "${PREVIOUS_CADDY_IMAGE%@*}" 2>/dev/null || true)
 use_image "$CADDY_IMAGE"
 CADDY_IMAGE=${CADDY_IMAGE%@*}
 
@@ -402,9 +428,8 @@ if [ "$WHATSAPP" = 1 ]; then
   fi
 fi
 
-repository=${NEW_IMAGE%:*}
-docker image ls "$repository" --format '{{.Repository}}:{{.Tag}}' |
-  grep -v -x -F -e "$NEW_IMAGE" -e "${PREVIOUS_IMAGE:-none}" | xargs -r docker image rm >/dev/null 2>&1 || true
-# Untagged leftovers (a Caddy image replaced by a newer build of the same tag).
+remove_old_images "${NEW_IMAGE%:*}" "$NEW_IMAGE" "${PREVIOUS_IMAGE:-}"
+remove_old_images "${CADDY_IMAGE%:*}" "$CADDY_IMAGE" "$PREVIOUS_CADDY_ID"
+# Untagged leftovers of other images (no tag and no digest).
 docker image prune -f >/dev/null 2>&1 || true
 log "done: $NEW_IMAGE serves"
