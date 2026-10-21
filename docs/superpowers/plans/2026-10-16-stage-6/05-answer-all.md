@@ -62,12 +62,12 @@
 | 1 | `Tests  3339 passed (3339)`, `Test Files  347 passed (347)` |
 | 2 | `Tests  3354` (`3353 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  350` |
 | 3 | `Tests  3371 passed (3371)`, `Test Files  352 passed (352)` |
-| 4 | `Tests  3381 passed (3381)`, `Test Files  353 passed (353)` |
-| 5 | `Tests  3387` (`3386 passed`, `1 failed` — то же ложное, отдельно `59 passed`), `Test Files  354` |
-| 6 | `Tests  3394` (`3393 passed`, `1 failed` — ложное `waha-pipeline.int-spec.ts`, отдельно `4 passed`), `Test Files  356` |
-| 7 | `Tests  3407` (`3406 passed`, `1 failed` — ложное `samo-prices.spec.ts`, отдельно `59 passed`), `Test Files  359`; `e2e-smoke.sh` — `4 passed`; основной файл админки 132 155 → 132 750 байт (`gzip -9`, +595 Б) |
-| 8 | `Tests  3412 passed (3412)`, `Test Files  360 passed (360)`; `shellcheck` — без замечаний; локально на Docker — `images before: 3, after: 2` |
-| 9 | `Tests  3412` (`3411 passed`, `1 failed` — ложное `waha-pipeline.int-spec.ts`, отдельно `4 passed`), `Test Files  360`; документы; `pnpm build` отдельно — код 0; `check-files.mjs` — `16 files, 0 problem(s)` |
+| 4 | `Tests  3382 passed (3382)`, `Test Files  353 passed (353)` |
+| 5 | `Tests  3389` (`3388 passed`, `1 failed` — то же ложное, отдельно `59 passed`), `Test Files  354` |
+| 6 | `Tests  3396` (`3395 passed`, `1 failed` — ложное `waha-pipeline.int-spec.ts`, отдельно `4 passed`; после проверки фильтр теста дополнен запросами профилей — шаг 1a задачи 9), `Test Files  356` |
+| 7 | `Tests  3409` (`3408 passed`, `1 failed` — ложное `samo-prices.spec.ts`, отдельно `59 passed`), `Test Files  359`; `e2e-smoke.sh` — `4 passed`; основной файл админки 132 155 → 132 750 байт (`gzip -9`, +595 Б) |
+| 8 | `Tests  3414 passed (3414)`, `Test Files  360 passed (360)`; `shellcheck` — без замечаний; локально на Docker — `images before: 3, after: 2` |
+| 9 | `Tests  3414 passed (3414)`, `Test Files  360`; документы; `pnpm build` отдельно — код 0; `check-files.mjs` — `16 files, 0 problem(s)` |
 
 ---
 ### Task 1: Настройки «Отвечать всем» и «Исключения» — выключено по умолчанию, включение с подтверждением
@@ -2724,7 +2724,7 @@ Expected: PASS — `Test Files  4 passed (4)`, `Tests  53 passed (53)`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3381 passed (3381)`, `Test Files  353 passed (353)`; `typecheck`, `eslint`, `prettier`, `pnpm build` — код 0. Отступление прогона: `eslint` — `beforeAll` без `await` не `async`, `expect.any(String) as unknown` в ожидаемых строках журнала (`no-unsafe-assignment`). План исправлен, тест записан из плана заново.
+Expected: код 0; `Tests  3382 passed (3382)`, `Test Files  353 passed (353)`; `typecheck`, `eslint`, `prettier`, `pnpm build` — код 0. Отступление прогона: `eslint` — `beforeAll` без `await` не `async`, `expect.any(String) as unknown` в ожидаемых строках журнала (`no-unsafe-assignment`). План исправлен, тест записан из плана заново.
 
 - [ ] **Step 6: Коммит**
 
@@ -3895,7 +3895,7 @@ Expected: PASS — `Test Files  8 passed (8)`, `Tests  59 passed (59)`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3387` (`3386 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  354`; `pnpm build` (отдельно) — код 0. Отступление прогона: `prettier` — импорт схемы в `whatsapp-profiles.ts` в одну строку. План исправлен, правка шага 3 применена заново.
+Expected: код 0; `Tests  3389` (`3388 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  354`; `pnpm build` (отдельно) — код 0. Отступление прогона: `prettier` — импорт схемы в `whatsapp-profiles.ts` в одну строку. План исправлен, правка шага 3 применена заново.
 
 - [ ] **Step 6: Коммит**
 
@@ -4279,7 +4279,7 @@ Expected: PASS — `Test Files  4 passed (4)`, `Tests  45 passed (45)`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3394` (`3393 passed`, `1 failed` — ложное `waha-pipeline.int-spec.ts › answers in the order of a person`, отдельно `4 passed`), `Test Files  356`; `pnpm build` (отдельно) — код 0. Отступлений нет.
+Expected: код 0; `Tests  3396` (`3395 passed`, `1 failed` — ложное `waha-pipeline.int-spec.ts › answers in the order of a person`, отдельно `4 passed`; после проверки фильтр теста дополнен запросами профилей — шаг 1a задачи 9), `Test Files  356`; `pnpm build` (отдельно) — код 0. Отступлений нет.
 
 - [ ] **Step 6: Коммит**
 
@@ -4987,7 +4987,7 @@ Expected: PASS — `Test Files  5 passed (5)`, `Tests  46 passed (46)`.
 
 Run: `pnpm check && bash scripts/e2e-smoke.sh`
 
-Expected: код 0; `Tests  3407` (`3406 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  359`; `pnpm build` (отдельно) — код 0; `e2e-smoke.sh` — `4 passed`. Отступления прогона: (1) в тесте без слова `undefined` подставлял значение по умолчанию («стереть») — `null` вместо `undefined`; (2) `prettier` уложил `it.each(...)` этого теста в одну строку. План исправлен, тест записан из плана заново.
+Expected: код 0; `Tests  3409` (`3408 passed`, `1 failed` — ложное `samo-prices.spec.ts › a large answer`, отдельно `59 passed`), `Test Files  359`; `pnpm build` (отдельно) — код 0; `e2e-smoke.sh` — `4 passed`. Отступления прогона: (1) в тесте без слова `undefined` подставлял значение по умолчанию («стереть») — `null` вместо `undefined`; (2) `prettier` уложил `it.each(...)` этого теста в одну строку. План исправлен, тест записан из плана заново.
 
 - [ ] **Step 6: Коммит**
 
@@ -5319,7 +5319,7 @@ Expected: `images before: 3, after: 2, the served and the new kept: yes`.
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3412 passed (3412)`, `Test Files  360 passed (360)`; `typecheck`, `eslint`, `prettier`, `pnpm build` — код 0; `shellcheck` (шаг 3) — без замечаний. Отступлений нет.
+Expected: код 0; `Tests  3414 passed (3414)`, `Test Files  360 passed (360)`; `typecheck`, `eslint`, `prettier`, `pnpm build` — код 0; `shellcheck` (шаг 3) — без замечаний. Отступлений нет.
 
 - [ ] **Step 7: Коммит**
 
@@ -5478,7 +5478,7 @@ edit(MAP, [
 ])
 p = Path(MAP)
 text = p.read_text().rstrip('\n')
-text += '\n' + '''- **Часть 5** — план `05-answer-all.md` (8 задач кода, задача документов и шаги координатора после выкладки): настройки `whatsapp.answerAll` (выкл.; включение — с подтверждением) и `whatsapp.excludedNumbers` (до 200); `ContactPolicy` вместо `ContactAllowList` во всех местах (правило `list`/`all`; выключено — как раньше); webhook — исключение `excluded`, LID без сопоставления — worker; `WhatsAppNewContacts` — номер LID у WAHA, `preexisting` нового контакта по первому сообщению (WAHA не ответил — `human`), событие исключения удаляется; клиент только с LID — ответ в чат LID, заявка без телефона; `whatsapp.contacts`, профили, сверка, потери и «Обновить все» — по правилу; тишина сторожа — рабочие часы (`workTimeBetween`); «Отвязать и стереть данные WAHA» (`POST /api/channels/whatsapp/erase`); `deploy.sh` — старые образы Caddy по id (`remove_old_images`). Основа — `main` 6489997. Миграций нет. Тесты: 3330 → 3412 (файлов 346 → 360). Основной файл админки: 132 155 → 132 750 байт (`gzip -9`, +595 Б). `e2e-smoke.sh` — `4 passed`. Отступления прогона (каждое — в плане у своего шага): прежний тест `contact-policy.spec.ts` — 2 чтения настроек вместо 1 (выключатель и список, один раз на все контакты); `prettier` (тип правила, импорты, кнопка; переименованные файлы форматирует шаг 3 задачи 2; блоки тестов задач 3–8 отформатированы до их применения); `eslint` (`require-await`, `expect.any(String) as unknown`); `null` вместо `undefined` в тесте слова стирания; ложные падения `samo-prices.spec.ts › a large answer` и `waha-pipeline.int-spec.ts` — отдельно проходят. Ничего не включено: «Отвечать всем» выключено, исключений нет, данные WAHA не стёрты.''' + '\n'
+text += '\n' + '''- **Часть 5** — план `05-answer-all.md` (8 задач кода, задача документов и шаги координатора после выкладки): настройки `whatsapp.answerAll` (выкл.; включение — с подтверждением) и `whatsapp.excludedNumbers` (до 200); `ContactPolicy` вместо `ContactAllowList` во всех местах (правило `list`/`all`; выключено — как раньше); webhook — исключение `excluded`, LID без сопоставления — worker; `WhatsAppNewContacts` — номер LID у WAHA, `preexisting` нового контакта по первому сообщению (WAHA не ответил — `human`), событие исключения удаляется; клиент только с LID — ответ в чат LID, заявка без телефона; `whatsapp.contacts`, профили, сверка, потери и «Обновить все» — по правилу; тишина сторожа — рабочие часы (`workTimeBetween`); «Отвязать и стереть данные WAHA» (`POST /api/channels/whatsapp/erase`); `deploy.sh` — старые образы Caddy по id (`remove_old_images`). Основа — `main` 6489997. Миграций нет. Тесты: 3330 → 3414 (файлов 346 → 360). Основной файл админки: 132 155 → 132 750 байт (`gzip -9`, +595 Б). `e2e-smoke.sh` — `4 passed`. Отступления прогона (каждое — в плане у своего шага): прежний тест `contact-policy.spec.ts` — 2 чтения настроек вместо 1 (выключатель и список, один раз на все контакты); `prettier` (тип правила, импорты, кнопка; переименованные файлы форматирует шаг 3 задачи 2; блоки тестов задач 3–8 отформатированы до их применения); `eslint` (`require-await`, `expect.any(String) as unknown`); `null` вместо `undefined` в тесте слова стирания; ложное падение `samo-prices.spec.ts › a large answer` — отдельно проходит; `waha-pipeline.int-spec.ts` — ложное падение (задача по расписанию `whatsapp.contacts` кончает профилями, и их запросы попадали между `startTyping` и `stopTyping`): после проверки фильтр теста дополнен запросами `/api/contacts…`. Ничего не включено: «Отвечать всем» выключено, исключений нет, данные WAHA не стёрты. Построчная проверка (opus): CRITICAL 0, IMPORTANT 2 (новый контакт, чей LID WAHA не назвал из-за сбоя, мог оказаться исключением и получить ответ AI — теперь `unresolved` и диалог у менеджера; сверка при «Отвечать всем» не успевала за 15 с на рабочем объёме и падала каждый раз — теперь ≤ 30 клиентов, истёкшее время не сбой и окно не двигается), MEDIUM 3 (клиент только с LID и LID исключений; чтение правила из базы на каждое событие worker; фильтр `waha-pipeline.int-spec.ts` дополнен запросами профилей), MINOR 3 (скрипт карты после переноса на `main` 0c2f9e3; «Обновить все» показывает число поставленных задач; повторное чтение LID у клиента с двумя номерами — без правки) — внесены коммитом SHA.''' + '\n'
 p.write_text(text)
 print('documents updated')
 PY
@@ -5518,7 +5518,7 @@ Expected: `pnpm vitest run apps/api/test/waha-pipeline.int-spec.ts` — `4 passe
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  3412` (`3411 passed`, `1 failed` — ложное `waha-pipeline.int-spec.ts › answers in the order of a person`, отдельно `4 passed`), `Test Files  360`; `pnpm build` (отдельно) — код 0. Отступлений нет.
+Expected: код 0; `Tests  3414 passed (3414)`, `Test Files  360`; `pnpm build` (отдельно) — код 0. Отступлений нет.
 
 - [ ] **Step 3: Коммит**
 
