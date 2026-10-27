@@ -13,6 +13,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger } from 'nestjs-pino';
 import type { Search } from '../db/schema.js';
 import { HOTEL_PAGES_SUPPLIER, HotelMatches } from '../hotels/hotel-matches.js';
+import { HotelLinks } from '../hotels/hotel-links.js';
 import { KompasPages } from '../hotels/kompas-pages.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
@@ -76,7 +77,8 @@ export interface SearchOptions {
   pageSize?: number;
   /**
    * The AI's search (stage 6, part 5c): one offer per hotel in the answer (the best of each by
-   * `hotel_key`); the panel's search gets every offer.
+   * `hotel_key`), and the links of the hotels for the customer with the searches of the missing
+   * ones queued; the panel's search gets every offer, with the links known, queueing nothing.
    */
   forAi?: boolean;
 }
@@ -120,6 +122,7 @@ export class SearchService {
     @Inject(SEARCH_DEADLINE) private readonly deadlineMs: number,
     @Inject(HotelMatches) private readonly hotels: Pick<HotelMatches, 'canonicalMany'>,
     @Inject(KompasPages) private readonly pages: Pick<KompasPages, 'rememberPages'>,
+    @Inject(HotelLinks) private readonly links: Pick<HotelLinks, 'linksFor'>,
   ) {}
 
   async search(query: SearchQuery, options: SearchOptions = {}): Promise<SearchResponse> {
@@ -262,12 +265,19 @@ export class SearchService {
     const search = await this.store.findSearch(searchId);
     if (!search) return undefined;
     const offers = await this.store.page(search.id, page, SEARCH_PAGE_SIZE);
+    const links = await this.links.linksFor(offers);
     return {
       searchId: search.id,
       page,
       pageSize: SEARCH_PAGE_SIZE,
       total: search.resultCount,
-      offers: offers.map((offer) => toOfferSummary(offer)),
+      offers: offers.map((offer) =>
+        toOfferSummary(
+          offer,
+          links.get(offer.id)?.hotel ?? null,
+          links.get(offer.id)?.tour ?? null,
+        ),
+      ),
     };
   }
 
@@ -358,6 +368,7 @@ export class SearchService {
       this.store.page(search.id, 1, pageSize, { distinctHotels: options.forAi === true }),
       this.#missingRates(search),
     ]);
+    const links = await this.links.linksFor(offers, { ensure: options.forAi === true });
     return {
       kind: 'results',
       searchId: search.id,
@@ -366,7 +377,13 @@ export class SearchService {
       searchedAt: search.createdAt.toISOString(),
       suppliers: search.supplierResults,
       total: search.resultCount,
-      offers: offers.map((offer) => toOfferSummary(offer)),
+      offers: offers.map((offer) =>
+        toOfferSummary(
+          offer,
+          links.get(offer.id)?.hotel ?? null,
+          links.get(offer.id)?.tour ?? null,
+        ),
+      ),
       ...(missing.length > 0 ? { budgetMissingRates: missing } : {}),
     };
   }

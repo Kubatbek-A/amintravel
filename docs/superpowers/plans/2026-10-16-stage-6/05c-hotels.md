@@ -5906,7 +5906,7 @@ Run: `pnpm vitest run apps/api/src/hotels/booking-url.spec.ts apps/api/src/hotel
 
 Expected: все три падают — модулей нет.
 
-Вывод прогона: __
+Вывод прогона: `Test Files 3 failed (3)`, `Tests no tests` — `Cannot find module './booking-url.js'`, `Cannot find module './tour-link.js'`, `Cannot find module '../src/hotels/booking-link-finder.js'`.
 
 - [ ] **Step 2: Проверка адреса Booking и ссылка на тур — чистые функции**
 
@@ -7045,9 +7045,47 @@ Run: `pnpm vitest run apps/api/src/hotels apps/api/test/hotel-links.int-spec.ts 
 
 Expected: все файлы проходят.
 
-Вывод прогона: __
+Вывод прогона: первый прогон — `Test Files 1 failed | 10 passed (11)`, `Tests 4 failed | 107 passed (111)` (отступление 1), второй — одно падение (отступление 2); после правок — `Test Files 11 passed (11)`, `Tests 111 passed (111)`.
 
-**Отступления прогона (задача 4):** __
+**Отступления прогона (задача 4):** 
+
+1. `hotel-links.int-spec.ts` брал `moduleRef.get(AiRunLog)`, а модуль теста (`HotelsModule`, `SearchCoreModule`) его не даёт (`AiRunLog` — у `AiTurnModule`): `Nest could not find AiRunLog element`. Тест строит его сам на своей базе:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+p = Path('apps/api/test/hotel-links.int-spec.ts')
+t = p.read_text()
+# The module under test has no AiTurnModule: the record of the passes is built on the database.
+old = "      moduleRef.get(AiRunLog),\n"
+assert t.count(old) == 1
+p.write_text(t.replace(old, "      new AiRunLog(db),\n"))
+print('AiRunLog built in the test')
+PY
+```
+
+2. Тот же тест ждал `no_row` при выключенном `hotels.bookingLinks`, а `HotelLinkSearch.run` сначала отвечает `off` (так и задумано: выключенный поиск ничего не читает). Тест включает поиск перед проверкой `no_row`:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+p = Path('apps/api/test/hotel-links.int-spec.ts')
+t = p.read_text()
+# «off» comes first: a hotel without a row is «no_row» only with the search switched on.
+old = """    expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'off' });
+    expect(await search().run(job(ids.kompas, '9999'))).toEqual({ outcome: 'no_row' });
+"""
+new = """    expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'off' });
+    settings['hotels.bookingLinks'] = true;
+    expect(await search().run(job(ids.kompas, '9999'))).toEqual({ outcome: 'no_row' });
+"""
+assert t.count(old) == 1
+p.write_text(t.replace(old, new))
+print('no_row with the search switched on')
+PY
+```
+
+3. Якорь шага 5 для `search.int-spec.ts`/`search-budget.int-spec.ts` уже учитывает `app.get(KompasPages)` из задачи 3 (отступление 6 задачи 3).
 
 - [ ] **Step 7: Прогнать все проверки**
 
@@ -7055,7 +7093,7 @@ Run: `pnpm exec prettier --write $( (git diff --name-only HEAD; git ls-files --o
 
 Expected: код 0.
 
-Вывод прогона: __
+Вывод прогона: `Test Files 1 failed | 375 passed (376)`, `Tests 1 failed | 3501 passed (3502)` — упал только `samo-prices.spec.ts › a large answer` (известный нестабильный); отдельно — `Tests 59 passed (59)`; `build` — код 0. Итого после задачи: `Test Files 376 passed (376)`, `Tests 3502 passed (3502)`.
 
 - [ ] **Step 8: Коммит**
 

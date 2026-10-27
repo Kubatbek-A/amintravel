@@ -20,7 +20,9 @@ import { WhatsAppWatchdog } from '../channels/whatsapp/whatsapp-watchdog.js';
 import type { AppConfig } from '../config/config.js';
 import { APP_CONFIG, ConfigModule } from '../config/config.module.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
+import { BookingLinkFinder } from '../hotels/booking-link-finder.js';
 import { HotelJobs } from '../hotels/hotel-jobs.js';
+import { HotelLinkSearch } from '../hotels/hotel-link-search.js';
 import { HotelsModule } from '../hotels/hotels.module.js';
 import { DatabaseModule } from '../db/database.module.js';
 import { loggerModule } from '../logging/logger.js';
@@ -40,6 +42,7 @@ import {
   channelWatchdogQueue,
   cleanupQueue,
   conversationRefreshQueue,
+  hotelLinkQueue,
   hotelPageQueue,
   mediaDescribeQueue,
   mediaFetchQueue,
@@ -161,6 +164,8 @@ function appJobHandlers(
     jobHandler(aiTestTurnQueue, (job) => testChat.run(job.data.turnId, job.signal)),
     // The page of a hotel at Kompas (stage 6, part 5c); its status is the job's output.
     jobHandler(hotelPageQueue, (job) => hotels.readPage(job.data)),
+    // The search of the link of a hotel at Booking.com (stage 6, part 5c); its outcome is the output.
+    jobHandler(hotelLinkQueue, (job) => hotels.searchLink(job.data, job.signal)),
   ];
 }
 
@@ -221,6 +226,9 @@ export class WorkerModule {
         SystemAlertsStore,
         MonitorPinger,
         SystemWatch,
+        // The search of links at Booking.com (stage 6, part 5c): the worker's model, the worker's key.
+        BookingLinkFinder,
+        HotelLinkSearch,
         HotelJobs,
         {
           provide: JOB_HANDLERS,

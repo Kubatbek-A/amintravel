@@ -1,19 +1,27 @@
 import { Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import type { HotelPageJob } from '../queue/queues.js';
+import type { HotelLinkJob, HotelPageJob } from '../queue/queues.js';
 import { HOTEL_DETAILS_JOB_WAIT_MS, HotelDetails } from '../search/hotel-details.js';
+import { HotelLinkSearch } from './hotel-link-search.js';
 
 /**
  * The jobs of the hotels across the suppliers in the worker (stage 6, part 5c). `hotel.page` —
  * the page of one hotel at Kompas, read now (HotelDetails, mode `read`), asked by the web role
  * when the card of a tour has no description; its outcome (a status) is the job's output.
+ * `hotel.link` — the search of the page of one hotel at Booking.com (HotelLinkSearch); its
+ * outcome is the job's output too.
  */
 @Injectable()
 export class HotelJobs {
   constructor(
     private readonly details: HotelDetails,
+    private readonly links: HotelLinkSearch,
     @InjectPinoLogger(HotelJobs.name) private readonly logger: PinoLogger,
   ) {}
+
+  searchLink(job: HotelLinkJob, signal?: AbortSignal): Promise<{ outcome: string }> {
+    return this.links.run(job, signal);
+  }
 
   async readPage(job: HotelPageJob): Promise<{ status: string }> {
     const info = await this.details.forOffer(

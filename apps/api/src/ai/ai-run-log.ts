@@ -124,6 +124,17 @@ export class AiRunLog {
   }
 
   /**
+   * Adds what a pass cost beyond the tokens (stage 6, part 5c: the web searches of the search of a
+   * link at Booking.com, WEB_SEARCH_CALL_USD each), in US dollars.
+   */
+  async addCost(runId: string, usd: number): Promise<void> {
+    await this.db
+      .update(aiRuns)
+      .set({ costUsd: sql`${aiRuns.costUsd} + ${usd}` })
+      .where(eq(aiRuns.id, runId));
+  }
+
+  /**
    * Records a call of a tool; nothing for a customer whose data an administrator erased (stage 6,
    * part 4: a turn under way when it happened goes on calling tools until its lease is renewed).
    * One statement: the customer's row is read `FOR SHARE`, so an erasure under way (it holds the

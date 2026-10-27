@@ -117,6 +117,7 @@ describe('worker role with the queue', () => {
         'ai.test-turn',
         'system.watch',
         'hotel.page',
+        'hotel.link',
         echo.name,
         flaky.name,
         slow.name,
