@@ -23,6 +23,7 @@ import {
 import { SupplierError } from '../src/suppliers/supplier-error.js';
 import type { SupplierState, SuppliersService } from '../src/suppliers/suppliers.service.js';
 import type { SupplierHotelDetails, TravelSupplier } from '../src/suppliers/travel-supplier.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 const DETAILS: SupplierHotelDetails = {
   externalId: '1001',
@@ -115,11 +116,23 @@ describe('HotelDetails (stage 5, part 6)', () => {
         Promise.resolve(id === kompas ? ({ id, code: 'kompas' } as SupplierState) : undefined),
       adapterFor: () => (configured ? script.adapter : undefined),
     } as unknown as SuppliersService;
-    service = new HotelDetails(db, supplierService, {
-      warn: (fields: Record<string, unknown>, message: string) => {
-        warnings.push({ fields, message });
+    service = new HotelDetails(
+      db,
+      supplierService,
+      {
+        warn: (fields: Record<string, unknown>, message: string) => {
+          warnings.push({ fields, message });
+        },
       },
-    });
+      // No pairs and no pages here (stage 6, part 5c): the supplier's API alone, as in stage 5.
+      { canonical: (ref) => Promise.resolve(ref) },
+      {
+        pageUrl: () => Promise.resolve(null),
+        read: () => Promise.reject(new Error('not used by this test')),
+        queueRead: () => Promise.reject(new Error('not used by this test')),
+      },
+      settingsStub({}),
+    );
   });
 
   afterEach(() => {
@@ -179,6 +192,9 @@ describe('HotelDetails (stage 5, part 6)', () => {
         { url: 'https://img.example/2.jpg' },
       ],
       fetchedAt: expect.any(Date) as Date,
+      source: 'supplier',
+      rooms: [],
+      notes: null,
     });
     expect(second).toEqual(first);
     expect(third).toMatchObject({ status: 'found', description: 'Обновлено.' });
@@ -315,6 +331,9 @@ describe('HotelDetails (stage 5, part 6)', () => {
       amenities,
       photos: [],
       fetchedAt: expect.any(Date) as Date,
+      source: 'supplier',
+      rooms: [],
+      notes: null,
     });
     expect(second).toEqual(first);
     expect(script.asked).toEqual(['1001']);

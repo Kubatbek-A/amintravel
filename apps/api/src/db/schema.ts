@@ -2323,7 +2323,7 @@ export const hotelLinks = pgTable(
     check('hotel_links_stars_check', sql`${t.stars} between 1 and 5`),
     check(
       'hotel_links_page_url_check',
-      sql`${t.pageUrl} like 'https://%' and char_length(${t.pageUrl}) <= 500`,
+      sql`(${t.pageUrl} like 'https://%' or ${t.pageUrl} like 'http://127.0.0.1:%') and char_length(${t.pageUrl}) <= 500`,
     ),
     check('hotel_links_page_source_check', sql`${t.pageSource} in ('offer', 'sitemap')`),
     check('hotel_links_page_check', sql`(${t.pageUrl} is null) = (${t.pageSource} is null)`),

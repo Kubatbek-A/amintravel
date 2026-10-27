@@ -12,7 +12,8 @@ import {
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger } from 'nestjs-pino';
 import type { Search } from '../db/schema.js';
-import { HotelMatches } from '../hotels/hotel-matches.js';
+import { HOTEL_PAGES_SUPPLIER, HotelMatches } from '../hotels/hotel-matches.js';
+import { KompasPages } from '../hotels/kompas-pages.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
@@ -118,6 +119,7 @@ export class SearchService {
     @InjectPinoLogger(SearchService.name) private readonly logger: SearchLogger,
     @Inject(SEARCH_DEADLINE) private readonly deadlineMs: number,
     @Inject(HotelMatches) private readonly hotels: Pick<HotelMatches, 'canonicalMany'>,
+    @Inject(KompasPages) private readonly pages: Pick<KompasPages, 'rememberPages'>,
   ) {}
 
   async search(query: SearchQuery, options: SearchOptions = {}): Promise<SearchResponse> {
@@ -191,6 +193,15 @@ export class SearchService {
         twin === undefined ? own : hotelKeyOf(twin.supplierId, twin.hotelExternalId);
     }
     const { kept: offersKept, dropped: twins } = dropTwinOffers(records);
+    // The pages of the hotels at Kompas, from its prices (stage 6, part 5c); nothing stops a search.
+    const pagesSupplier = asked.find((plan) => plan.supplier.code === HOTEL_PAGES_SUPPLIER);
+    if (pagesSupplier !== undefined) {
+      try {
+        await this.pages.rememberPages(offersKept, pagesSupplier.supplier.id);
+      } catch (error) {
+        this.logger.warn({ err: error }, 'the pages of the hotels were not remembered');
+      }
+    }
     const withoutRate = [
       ...new Set(
         records.filter((record) => record.fxRate === null).map((record) => record.currency),

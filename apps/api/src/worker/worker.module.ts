@@ -20,6 +20,8 @@ import { WhatsAppWatchdog } from '../channels/whatsapp/whatsapp-watchdog.js';
 import type { AppConfig } from '../config/config.js';
 import { APP_CONFIG, ConfigModule } from '../config/config.module.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
+import { HotelJobs } from '../hotels/hotel-jobs.js';
+import { HotelsModule } from '../hotels/hotels.module.js';
 import { DatabaseModule } from '../db/database.module.js';
 import { loggerModule } from '../logging/logger.js';
 import { OpenAiSpeechToText } from '../media/openai-speech-to-text.js';
@@ -28,6 +30,7 @@ import { NoKeySpeechToText, SPEECH_TO_TEXT, type SpeechToText } from '../media/s
 import { VoiceTranscriber } from '../media/voice-transcriber.js';
 import { QUEUE_POLL_SECONDS } from '../queue/pg-boss.js';
 import { QueueModule } from '../queue/queue.module.js';
+import { SearchCoreModule } from '../search/search-core.module.js';
 import {
   aiReplyQueue,
   aiTestTurnQueue,
@@ -37,6 +40,7 @@ import {
   channelWatchdogQueue,
   cleanupQueue,
   conversationRefreshQueue,
+  hotelPageQueue,
   mediaDescribeQueue,
   mediaFetchQueue,
   mediaTranscribeQueue,
@@ -112,6 +116,7 @@ function appJobHandlers(
   channels: ChannelWork,
   system: SystemWatch,
   testChat: TestChatRunner,
+  hotels: HotelJobs,
 ): JobHandler[] {
   return [
     jobHandler(cleanupQueue, async () => {
@@ -154,6 +159,8 @@ function appJobHandlers(
     jobHandler(systemWatchQueue, () => system.run()),
     // A turn of the test chat of the «AI» section (stage 6, part 5b); its outcome is the job's output.
     jobHandler(aiTestTurnQueue, (job) => testChat.run(job.data.turnId, job.signal)),
+    // The page of a hotel at Kompas (stage 6, part 5c); its status is the job's output.
+    jobHandler(hotelPageQueue, (job) => hotels.readPage(job.data)),
   ];
 }
 
@@ -179,6 +186,9 @@ export class WorkerModule {
         AiTurnModule.forRoot(
           options.modelClient === undefined ? {} : { modelClient: options.modelClient },
         ),
+        // The hotels across the suppliers (stage 6, part 5c): the pages, the pairs, the links.
+        SearchCoreModule,
+        HotelsModule,
       ],
       providers: [
         HeartbeatService,
@@ -211,6 +221,7 @@ export class WorkerModule {
         SystemAlertsStore,
         MonitorPinger,
         SystemWatch,
+        HotelJobs,
         {
           provide: JOB_HANDLERS,
           inject: [
@@ -228,6 +239,7 @@ export class WorkerModule {
             PhotoDescriber,
             SystemWatch,
             TestChatRunner,
+            HotelJobs,
           ],
           useFactory: (
             cleanup: CleanupService,
@@ -244,6 +256,7 @@ export class WorkerModule {
             photos: PhotoDescriber,
             system: SystemWatch,
             testChat: TestChatRunner,
+            hotels: HotelJobs,
           ): JobHandler[] => [
             ...appJobHandlers(
               cleanup,
@@ -262,6 +275,7 @@ export class WorkerModule {
               },
               system,
               testChat,
+              hotels,
             ),
             ...(options.extraJobHandlers ?? []),
           ],

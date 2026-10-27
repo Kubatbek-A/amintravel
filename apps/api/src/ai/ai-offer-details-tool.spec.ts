@@ -96,6 +96,9 @@ const FOUND: HotelInfo = {
   amenities: [{ group: 'Пляж', name: 'Песчаный пляж' }],
   photos: [{ url: 'https://img.example/1.jpg', note: 'Корпус' }],
   fetchedAt: new Date('2026-10-14T05:00:00.000Z'),
+  source: 'supplier',
+  rooms: [],
+  notes: null,
 };
 
 const details = (tools: AiTools) => tools.call('get_offer_details', '{"offer":"T1"}', CONTEXT);

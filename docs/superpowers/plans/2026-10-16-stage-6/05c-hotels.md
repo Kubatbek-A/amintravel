@@ -3602,7 +3602,7 @@ Run: `pnpm vitest run apps/api/src/hotels/kompas-page.spec.ts apps/api/test/komp
 
 Expected: оба падают — модулей `kompas-page.js`, `kompas-pages.js` нет.
 
-Вывод прогона: __
+Вывод прогона: `Test Files 2 failed (2)`, `Tests no tests` — `Cannot find module './kompas-page.js'`, `Cannot find module '../src/hotels/kompas-pages.js'`.
 
 - [ ] **Step 2: Разбор страницы и карты сайта**
 
@@ -5018,9 +5018,203 @@ Run: `pnpm vitest run apps/api/src/hotels apps/api/test/kompas-pages.int-spec.ts
 
 Expected: все файлы проходят.
 
-Вывод прогона: __
+Вывод прогона: первый прогон — `Test Files 4 failed | 6 passed (10)`, `Tests 7 failed | 75 passed | 32 skipped (114)` (отступления 1, 2); второй — `kompas-pages.int-spec.ts` 1 падение (отступления 3, 4); после правок (с `hotel-tables.int-spec.ts`) — `Test Files 11 passed (11)`, `Tests 121 passed (121)`.
 
-**Отступления прогона (задача 3):** __
+**Отступления прогона (задача 3):** 
+
+1. `HotelsModule` даёт `KompasPages`, которому нужен `QueueService` (глобальный `QueueModule` приложения); тестовые модули `createWorkerTestModule` (`hotel-matches.int-spec.ts`, `ai-tools.int-spec.ts`, `test-chat-runner.int-spec.ts`) его не имели — `Nest can't resolve dependencies of the KompasPages`. В `test/support/worker-test-module.ts` добавлен глобальный модуль-заглушка очереди (по умолчанию ничего не хранит; параметр `queue` — своя):
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    p = Path(path)
+    text = p.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: {text.count(old)} places for {old[:60]!r}')
+        text = text.replace(old, new)
+    p.write_text(text)
+
+edit('apps/api/test/support/worker-test-module.ts', [
+    (
+        "import type { ModuleMetadata } from '@nestjs/common';\n",
+        "import { type DynamicModule, Global, type ModuleMetadata, Module } from '@nestjs/common';\n",
+    ),
+    (
+        "import { loggerModule } from '../../src/logging/logger.js';\n",
+        "import { loggerModule } from '../../src/logging/logger.js';\nimport { QueueService } from '../../src/queue/queue.module.js';\n",
+    ),
+    (
+        "  logDestination?: DestinationStream;\n  logLevel?: AppConfig['LOG_LEVEL'];\n}\n",
+        """  logDestination?: DestinationStream;
+  logLevel?: AppConfig['LOG_LEVEL'];
+  /**
+   * What stands for the queue (stage 6, part 5c: the pages and the links of hotels put jobs in
+   * it): by default a stub that keeps nothing — these tests run no pg-boss.
+   */
+  queue?: Pick<QueueService, 'enqueue'>;
+}
+
+/** The queue of a test module: global, as QueueModule is in the application. */
+@Global()
+@Module({})
+class QueueStubModule {
+  static with(queue: Pick<QueueService, 'enqueue'>): DynamicModule {
+    return {
+      module: QueueStubModule,
+      providers: [{ provide: QueueService, useValue: queue }],
+      exports: [QueueService],
+    };
+  }
+}
+""",
+    ),
+    (
+        "      SettingsModule,\n      ...options.imports,\n",
+        "      SettingsModule,\n      QueueStubModule.with(options.queue ?? { enqueue: () => Promise.resolve(null) }),\n      ...options.imports,\n",
+    ),
+])
+print('worker test module has a queue')
+PY
+```
+
+2. Тест `kompas-pages.int-spec.ts` поднимает свой сервер `http://127.0.0.1:<порт>` вместо kompastour.com и пишет его адреса в `hotel_links.page_url`, а проверка `hotel_links_page_url_check` (задача 1) принимала только `https://` — `23514`. Проверка теперь принимает `https://…` или тестовый `http://127.0.0.1:…` (ни один настоящий адрес не начинается так; `http://kompastour.com/…` по-прежнему отклоняется — тест таблиц задачи 1 не менялся); правка в схеме, в `0040_hotels.sql` и в `0040_snapshot.json` (`db:check` и `db:generate` — без изменений):
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    p = Path(path)
+    text = p.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: {text.count(old)} places for {old[:60]!r}')
+        text = text.replace(old, new)
+    p.write_text(text)
+
+# The tests stand for kompastour.com with a server of their own at http://127.0.0.1:<port>:
+# the address of a page is https, or that loopback server, nothing else.
+edit('apps/api/src/db/schema.ts', [
+    (
+        "      sql`${t.pageUrl} like 'https://%' and char_length(${t.pageUrl}) <= 500`,",
+        "      sql`(${t.pageUrl} like 'https://%' or ${t.pageUrl} like 'http://127.0.0.1:%') and char_length(${t.pageUrl}) <= 500`,",
+    ),
+])
+edit('apps/api/drizzle/0040_hotels.sql', [
+    (
+        """CHECK ("hotel_links"."page_url" like 'https://%' and char_length("hotel_links"."page_url") <= 500)""",
+        """CHECK (("hotel_links"."page_url" like 'https://%' or "hotel_links"."page_url" like 'http://127.0.0.1:%') and char_length("hotel_links"."page_url") <= 500)""",
+    ),
+])
+edit('apps/api/drizzle/meta/0040_snapshot.json', [
+    (
+        """"value": "\\"hotel_links\\".\\"page_url\\" like 'https://%' and char_length(\\"hotel_links\\".\\"page_url\\") <= 500\"""",
+        """"value": "(\\"hotel_links\\".\\"page_url\\" like 'https://%' or \\"hotel_links\\".\\"page_url\\" like 'http://127.0.0.1:%') and char_length(\\"hotel_links\\".\\"page_url\\") <= 500\"""",
+    ),
+])
+print('page_url takes the loopback server of the tests')
+PY
+```
+
+3. Тест паузы после сбоя страницы создавал `HotelDetails` заново на каждый вызов, а пауза живёт в службе (одна на процесс, как у SAMO) — второй запрос `broken_hotel` уходил на сайт. Тест берёт одну службу:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+p = Path('apps/api/test/kompas-pages.int-spec.ts')
+t = p.read_text()
+# The pause after a failure lives in the service (one per process, as for SAMO): one service here.
+old = """    const gone = await service().forOffer(kompasRef('9001'), 5_000, 'read');
+    const goneAgain = await service().forOffer(kompasRef('9001'), 5_000, 'read');
+    const broken = await service().forOffer(kompasRef('9009'), 5_000, 'read');
+    const brokenAgain = await service().forOffer(kompasRef('9009'), 5_000, 'read');
+"""
+new = """    const details = service();
+    const gone = await details.forOffer(kompasRef('9001'), 5_000, 'read');
+    const goneAgain = await details.forOffer(kompasRef('9001'), 5_000, 'read');
+    const broken = await details.forOffer(kompasRef('9009'), 5_000, 'read');
+    const brokenAgain = await details.forOffer(kompasRef('9009'), 5_000, 'read');
+"""
+assert t.count(old) == 1
+p.write_text(t.replace(old, new))
+print('one service for the pause')
+PY
+```
+
+4. В `HotelDetails.forOffer` отель на паузе после сбоя страницы шёл дальше к SAMO `Hotels_DETAILS`, а он выключен — ответ `off` вместо `unavailable`. Теперь, когда адрес страницы есть, пауза даёт `kept ?? UNAVAILABLE`:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+p = Path('apps/api/src/search/hotel-details.ts')
+t = p.read_text()
+# A hotel whose page failed a moment ago is `unavailable` during the pause, not handed on to the
+# supplier's API (switched off at both suppliers: it would answer `off`).
+old = """      const url = await this.pages.pageUrl(target);
+      if (url !== null && !this.#pausing(target, now)) {
+        if (mode === 'queue') {"""
+new = """      const url = await this.pages.pageUrl(target);
+      if (url !== null) {
+        if (this.#pausing(target, now)) return kept ?? UNAVAILABLE;
+        if (mode === 'queue') {"""
+assert t.count(old) == 1
+p.write_text(t.replace(old, new))
+print('a paused page is unavailable')
+PY
+```
+
+5. `apps/api/test/fixtures/kompas/hotel-page.html` — разметка страницы сайта, `prettier --check .` её переформатировал бы (а разбор страницы опирается на неё как есть); файл добавлен в `.prettierignore`:
+
+```bash
+printf '%s\n' '# A stand-in for a page of kompastour.com: its markup kept as the site writes it' 'apps/api/test/fixtures/kompas/hotel-page.html' >> .prettierignore
+```
+
+6. Полный `pnpm check`: `TS2322`/`TS2345` в `ai-offer-details-tool.spec.ts` (`FOUND` без `source`, `rooms`, `notes`) и `TS2554` в `search.int-spec.ts`, `search-budget.int-spec.ts` (у `SearchService` восьмой аргумент — `KompasPages`, как и предупреждает задача 4). Исправлено скриптом; якоря задачи 4 (шаг 5: тесты поиска) и задачи 5 (`FOUND`) записаны уже под эту форму:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    p = Path(path)
+    text = p.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: {text.count(old)} places for {old[:60]!r}')
+        text = text.replace(old, new)
+    p.write_text(text)
+
+# HotelInfo `found` names its source, rooms and notes now.
+edit('apps/api/src/ai/ai-offer-details-tool.spec.ts', [
+    (
+        """  photos: [{ url: 'https://img.example/1.jpg', note: 'Корпус' }],
+  fetchedAt: new Date('2026-10-14T05:00:00.000Z'),
+};""",
+        """  photos: [{ url: 'https://img.example/1.jpg', note: 'Корпус' }],
+  fetchedAt: new Date('2026-10-14T05:00:00.000Z'),
+  source: 'supplier',
+  rooms: [],
+  notes: null,
+};""",
+    ),
+])
+# SearchService takes KompasPages (the pages learnt from the offers of Kompas).
+for path in ('apps/api/test/search.int-spec.ts', 'apps/api/test/search-budget.int-spec.ts'):
+    edit(path, [
+        ("      app.get(HotelMatches),\n", "      app.get(HotelMatches),\n      app.get(KompasPages),\n"),
+        (
+            "import { HotelMatches } from '../src/hotels/hotel-matches.js';\n",
+            "import { HotelMatches } from '../src/hotels/hotel-matches.js';\nimport { KompasPages } from '../src/hotels/kompas-pages.js';\n",
+        ),
+    ])
+print('tests take the pages')
+PY
+```
+
+7. В список `git add` шага 8 добавлены `.prettierignore`, `apps/api/test/support/worker-test-module.ts`, `apps/api/src/db/schema.ts`, `apps/api/drizzle/0040_hotels.sql`, `apps/api/drizzle/meta/0040_snapshot.json`, `apps/api/src/ai/ai-offer-details-tool.spec.ts`, `apps/api/test/search.int-spec.ts`, `apps/api/test/search-budget.int-spec.ts` и план.
 
 - [ ] **Step 7: Прогнать все проверки**
 
@@ -5028,12 +5222,12 @@ Run: `pnpm exec prettier --write $( (git diff --name-only HEAD; git ls-files --o
 
 Expected: код 0.
 
-Вывод прогона: __
+Вывод прогона: первый полный прогон — `TS2322`/`TS2345`/`TS2554` (отступление 6); второй — код 0: `Test Files 373 passed (373)`, `Tests 3491 passed (3491)`, `build` — код 0.
 
 - [ ] **Step 8: Коммит**
 
 ```bash
-git add apps/api/src/hotels/kompas-page.ts apps/api/src/hotels/kompas-page.spec.ts apps/api/src/hotels/kompas-pages.ts apps/api/src/hotels/hotel-jobs.ts apps/api/src/hotels/hotels.module.ts apps/api/src/search/hotel-details.ts apps/api/src/search/search.service.ts apps/api/src/ai/ai-tools.ts apps/api/src/ai/eval/eval-world.ts apps/api/src/worker/worker.module.ts apps/api/test/fixtures/kompas apps/api/test/kompas-pages.int-spec.ts apps/api/test/hotel-details.int-spec.ts apps/api/test/worker-queue.int-spec.ts
+git add .prettierignore apps/api/test/support/worker-test-module.ts apps/api/src/db/schema.ts apps/api/drizzle/0040_hotels.sql apps/api/drizzle/meta/0040_snapshot.json apps/api/src/ai/ai-offer-details-tool.spec.ts apps/api/test/search.int-spec.ts apps/api/test/search-budget.int-spec.ts docs/superpowers/plans/2026-10-16-stage-6/05c-hotels.md apps/api/src/hotels/kompas-page.ts apps/api/src/hotels/kompas-page.spec.ts apps/api/src/hotels/kompas-pages.ts apps/api/src/hotels/hotel-jobs.ts apps/api/src/hotels/hotels.module.ts apps/api/src/search/hotel-details.ts apps/api/src/search/search.service.ts apps/api/src/ai/ai-tools.ts apps/api/src/ai/eval/eval-world.ts apps/api/src/worker/worker.module.ts apps/api/test/fixtures/kompas apps/api/test/kompas-pages.int-spec.ts apps/api/test/hotel-details.int-spec.ts apps/api/test/worker-queue.int-spec.ts
 git commit -m "feat(hotels): the pages of the hotels at kompastour.com — parsed into the descriptions (rooms, notes, features, photos), read by the worker rarely and politely, for the hotel that stands for the offer (also of Crystal Bay); the job hotel.page
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
@@ -6830,13 +7024,13 @@ edit('apps/api/src/search/search.service.ts', [
 for path in ('apps/api/test/search.int-spec.ts', 'apps/api/test/search-budget.int-spec.ts'):
     p = Path(path)
     t = p.read_text()
-    old = "      app.get(HotelMatches),\n"
+    old = "      app.get(HotelMatches),\n      app.get(KompasPages),\n"
     if t.count(old) != 1:
         raise SystemExit(f'{path}: HotelMatches argument not found once')
     t = t.replace(old, "      app.get(HotelMatches),\n      app.get(KompasPages),\n      app.get(HotelLinks),\n")
     t = t.replace(
         "import { HotelMatches } from '../src/hotels/hotel-matches.js';\n",
-        "import { HotelLinks } from '../src/hotels/hotel-links.js';\nimport { HotelMatches } from '../src/hotels/hotel-matches.js';\nimport { KompasPages } from '../src/hotels/kompas-pages.js';\n",
+        "import { HotelLinks } from '../src/hotels/hotel-links.js';\nimport { HotelMatches } from '../src/hotels/hotel-matches.js';\n",
     )
     p.write_text(t)
 print('links wired')
@@ -7160,6 +7354,9 @@ function toolsWith(
     (
         """  photos: [{ url: 'https://img.example/1.jpg', note: 'Корпус' }],
   fetchedAt: new Date('2026-10-14T05:00:00.000Z'),
+  source: 'supplier',
+  rooms: [],
+  notes: null,
 };""",
         """  photos: [{ url: 'https://img.example/1.jpg', note: 'Корпус' }],
   fetchedAt: new Date('2026-10-14T05:00:00.000Z'),

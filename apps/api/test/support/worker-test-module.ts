@@ -1,5 +1,5 @@
 import { type SettingKey, type SettingValue, settingDefinition } from '@amin/contracts';
-import type { ModuleMetadata } from '@nestjs/common';
+import { type DynamicModule, Global, type ModuleMetadata, Module } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import type { DestinationStream } from 'pino';
 import { inject } from 'vitest';
@@ -7,6 +7,7 @@ import { type AppConfig, loadConfig } from '../../src/config/config.js';
 import { ConfigModule } from '../../src/config/config.module.js';
 import { DatabaseModule } from '../../src/db/database.module.js';
 import { loggerModule } from '../../src/logging/logger.js';
+import { QueueService } from '../../src/queue/queue.module.js';
 import { SettingsModule } from '../../src/settings/settings.module.js';
 import { SettingsService } from '../../src/settings/settings.service.js';
 
@@ -33,6 +34,24 @@ export interface WorkerTestModuleOptions {
   settings?: TestSettings;
   logDestination?: DestinationStream;
   logLevel?: AppConfig['LOG_LEVEL'];
+  /**
+   * What stands for the queue (stage 6, part 5c: the pages and the links of hotels put jobs in
+   * it): by default a stub that keeps nothing — these tests run no pg-boss.
+   */
+  queue?: Pick<QueueService, 'enqueue'>;
+}
+
+/** The queue of a test module: global, as QueueModule is in the application. */
+@Global()
+@Module({})
+class QueueStubModule {
+  static with(queue: Pick<QueueService, 'enqueue'>): DynamicModule {
+    return {
+      module: QueueStubModule,
+      providers: [{ provide: QueueService, useValue: queue }],
+      exports: [QueueService],
+    };
+  }
 }
 
 /**
@@ -55,6 +74,7 @@ export async function createWorkerTestModule(
       loggerModule(config, options.logDestination),
       DatabaseModule.forRoot('amin-test'),
       SettingsModule,
+      QueueStubModule.with(options.queue ?? { enqueue: () => Promise.resolve(null) }),
       ...options.imports,
     ],
   })

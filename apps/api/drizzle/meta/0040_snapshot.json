@@ -1966,7 +1966,7 @@
         },
         "hotel_links_page_url_check": {
           "name": "hotel_links_page_url_check",
-          "value": "\"hotel_links\".\"page_url\" like 'https://%' and char_length(\"hotel_links\".\"page_url\") <= 500"
+          "value": "(\"hotel_links\".\"page_url\" like 'https://%' or \"hotel_links\".\"page_url\" like 'http://127.0.0.1:%') and char_length(\"hotel_links\".\"page_url\") <= 500"
         },
         "hotel_links_page_source_check": {
           "name": "hotel_links_page_source_check",

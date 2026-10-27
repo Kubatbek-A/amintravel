@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS "hotel_links" (
 	CONSTRAINT "hotel_links_booking_set_by_managers_id_fk" FOREIGN KEY ("booking_set_by") REFERENCES "public"."managers"("id") ON DELETE set null ON UPDATE no action,
 	CONSTRAINT "hotel_links_texts_check" CHECK (char_length("hotel_links"."name") <= 200 and char_length("hotel_links"."country") <= 100 and char_length("hotel_links"."resort") <= 100),
 	CONSTRAINT "hotel_links_stars_check" CHECK ("hotel_links"."stars" between 1 and 5),
-	CONSTRAINT "hotel_links_page_url_check" CHECK ("hotel_links"."page_url" like 'https://%' and char_length("hotel_links"."page_url") <= 500),
+	CONSTRAINT "hotel_links_page_url_check" CHECK (("hotel_links"."page_url" like 'https://%' or "hotel_links"."page_url" like 'http://127.0.0.1:%') and char_length("hotel_links"."page_url") <= 500),
 	CONSTRAINT "hotel_links_page_source_check" CHECK ("hotel_links"."page_source" in ('offer', 'sitemap')),
 	CONSTRAINT "hotel_links_page_check" CHECK (("hotel_links"."page_url" is null) = ("hotel_links"."page_source" is null)),
 	CONSTRAINT "hotel_links_booking_url_check" CHECK ("hotel_links"."booking_url" like 'https://www.booking.com/hotel/%' and char_length("hotel_links"."booking_url") <= 500),

@@ -662,6 +662,9 @@ export const EVAL_HOTEL_INFO: HotelInfo = {
   ],
   photos: [],
   fetchedAt: new Date('2026-10-01T00:00:00Z'),
+  source: 'supplier',
+  rooms: [],
+  notes: null,
 };
 
 /** The descriptions of the hotels of the test dialogues (HotelDetails's `forOffer`): one for all. */

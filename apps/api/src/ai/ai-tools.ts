@@ -502,6 +502,7 @@ export class AiTools {
         const hotel = await this.hotels.forOffer(
           { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId },
           HOTEL_DETAILS_AI_WAIT_MS,
+          'read',
         );
         const about = hotel.status === 'found' ? hotel : undefined;
         const text = (value: string | null | undefined, max: number) =>
