@@ -11,6 +11,7 @@ export const ai = {
   tabs: {
     prompts: 'Промпты',
     knowledge: 'База знаний',
+    testChat: 'Тестовый чат',
     models: 'Модель и настройки',
     usage: 'Расход',
   },
@@ -135,6 +136,72 @@ export const ai = {
     kinds: {
       transcribe: 'Голосовые',
       describe: 'Фото',
+    },
+    // A pass of the test chat (stage 6, part 5b), next to the model.
+    testChat: 'тест',
+  },
+  // The test chat (stage 6, part 5b).
+  testChat: {
+    intro:
+      'Напишите как клиент — ответит тот же AI, что отвечает клиентам: действующие промпты, модель и настройки, база знаний и настоящий поиск туров у поставщиков. В WhatsApp ничего не уходит; клиенты, диалоги и заявки не создаются — заявка и передача менеджеру только показываются. Расход входит в учёт и в дневной предел (в «Расходе» — с пометкой «тест»). История живёт, пока открыта вкладка.',
+    empty: 'Напишите первое сообщение — так, как написал бы клиент.',
+    chat: 'Тестовый чат',
+    customer: 'Клиент',
+    ai: 'AI',
+    voiceMark: 'голосовое, расшифровка',
+    message: 'Сообщение клиента',
+    asVoice: 'Голосовое (расшифровка)',
+    asVoiceHint: 'AI получит текст как расшифровку голосового сообщения клиента.',
+    send: 'Отправить',
+    restart: 'Начать заново',
+    typing: 'AI отвечает…',
+    failed: 'AI не ответил: {{code}}',
+    timeout: 'Ответ не пришёл за 5 минут.',
+    busy: 'Предыдущий ход ещё не закончился: подождите.',
+    details: 'Что сделал AI',
+    hideDetails: 'Скрыть',
+    noTools: 'Инструменты не вызывались.',
+    // By the name of a tool (AiTools of the API), from the summary of its call.
+    tools: {
+      search_tours: 'Поиск туров: {{status}}, вариантов {{found}} ({{offers}})',
+      partial: 'поставщик ответил не полностью',
+      get_search_options: 'Варианты поиска: стран {{countries}}, курортов {{resorts}}',
+      get_offer_details: 'Подробности {{offer}}: {{hotel}}',
+      search_knowledge_base: 'База знаний: найдено — {{titles}}',
+      knowledgeNotFound: 'База знаний: ничего не найдено',
+      create_lead:
+        'Заявка (симулировано, у поставщика не перепроверялось): {{offer}}, имя {{name}} — {{status}}',
+      handoff_to_human: 'Передача менеджеру (симулировано): {{topic}}',
+      other: 'Инструмент {{name}}',
+      error: '{{name}}: ошибка {{error}}',
+    },
+    searchStatus: {
+      found: 'найдено',
+      nothing_found: 'ничего не найдено',
+      unknown_name: 'неизвестное название',
+    },
+    handoff: {
+      lead: 'AI создал бы заявку на {{offer}} (имя: {{name}}) — дальше отвечал бы менеджер.',
+      leadAgain:
+        'AI создал бы заявку на {{offer}} (имя: {{name}}) — заявка на него в этом чате уже была; дальше отвечал бы менеджер.',
+      asked: 'AI передал бы диалог менеджеру ({{topic}}): {{summary}}',
+    },
+    // By the reason of `handoff_to_human` (TEST_CHAT_HANDOFF_TOPICS of @amin/contracts).
+    topics: {
+      customer_asked: 'клиент просит менеджера',
+      cannot_help: 'AI не может помочь',
+      complaint: 'клиент недоволен',
+      suppliers_failed: 'поставщики не отвечают',
+      other: 'другая причина',
+    },
+    prompts: 'Промпты: {{versions}}',
+    stats:
+      'Запросов к модели: {{steps}} · токенов: вход {{input}} (из кеша {{cached}}), выход {{output}} (рассуждение {{reasoning}}) · {{cost}} · {{seconds}} с',
+    language: 'Язык клиента: {{language}}',
+    languages: {
+      ru: 'русский',
+      ky: 'кыргызский',
+      none: 'не определён',
     },
   },
 } as const;

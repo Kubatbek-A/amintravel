@@ -10,14 +10,18 @@ import { lazySection } from '../layout/section-boundary.js';
 const KnowledgeTab = lazySection(() =>
   import('../knowledge/knowledge-tab.js').then((module) => module.KnowledgeTab),
 );
+/** The test chat (stage 6, part 5b): the same, a file of its own. */
+const TestChatTab = lazySection(() =>
+  import('../ai/test-chat-tab.js').then((module) => module.TestChatTab),
+);
 
-type Tab = 'prompts' | 'knowledge' | 'models' | 'usage';
-const TABS: readonly Tab[] = ['prompts', 'knowledge', 'models', 'usage'];
+type Tab = 'prompts' | 'knowledge' | 'testChat' | 'models' | 'usage';
+const TABS: readonly Tab[] = ['prompts', 'knowledge', 'testChat', 'models', 'usage'];
 
 /**
  * The «AI» section (spec, section 9; stage 4, part 5), administrators only: the prompts with their
- * versions, the knowledge base of the agency (stage 5, part 3), the model with its prices and the
- * settings of the AI, and what it costs. Loaded on first visit (app.tsx): its code is not in the
+ * versions, the knowledge base of the agency (stage 5, part 3), the test chat (stage 6, part 5b),
+ * the model with its prices and the settings of the AI, and what it costs. Loaded on first visit (app.tsx): its code is not in the
  * main bundle; each tab loads its data when opened.
  */
 export function AiPage() {
@@ -53,6 +57,17 @@ export function AiPage() {
             }
           >
             <KnowledgeTab />
+          </Suspense>
+        </Tabs.Panel>
+        <Tabs.Panel value="testChat" pt="md">
+          <Suspense
+            fallback={
+              <Center py="md">
+                <Loader aria-label={t('app.loading')} />
+              </Center>
+            }
+          >
+            <TestChatTab />
           </Suspense>
         </Tabs.Panel>
         <Tabs.Panel value="models" pt="md">

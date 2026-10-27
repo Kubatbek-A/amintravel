@@ -274,6 +274,13 @@
       "when": 1792491982227,
       "tag": "0038_storage_privacy",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1793106826480,
+      "tag": "0039_test_chat",
+      "breakpoints": true
     }
   ]
 }

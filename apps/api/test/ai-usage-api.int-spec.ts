@@ -99,6 +99,7 @@ describe('the costs and the failures of the AI', () => {
         {
           date: '2099-01-02',
           model: 'gpt-6-luna',
+          source: 'chat',
           runs: 2,
           inputTokens: 2_000,
           cacheReadTokens: 1_200,

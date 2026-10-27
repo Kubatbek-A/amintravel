@@ -4,6 +4,7 @@ import { AiReplies } from '../ai/ai-replies.js';
 import { AiTurnModule } from '../ai/ai-turn.module.js';
 import { AiTurns } from '../ai/ai-turns.js';
 import { AiModule } from '../ai/ai.module.js';
+import { TestChatRunner } from '../ai/test-chat/test-chat-runner.js';
 import type { ModelClient } from '../ai/model-client.js';
 import { CatalogJobs } from '../catalog/catalog-jobs.js';
 import { CatalogModule } from '../catalog/catalog.module.js';
@@ -29,6 +30,7 @@ import { QUEUE_POLL_SECONDS } from '../queue/pg-boss.js';
 import { QueueModule } from '../queue/queue.module.js';
 import {
   aiReplyQueue,
+  aiTestTurnQueue,
   catalogSyncAllQueue,
   catalogSyncQueue,
   channelReconcileQueue,
@@ -109,6 +111,7 @@ function appJobHandlers(
   catalog: CatalogJobs,
   channels: ChannelWork,
   system: SystemWatch,
+  testChat: TestChatRunner,
 ): JobHandler[] {
   return [
     jobHandler(cleanupQueue, async () => {
@@ -149,6 +152,8 @@ function appJobHandlers(
     jobHandler(aiReplyQueue, (job) => channels.replies.reply(job.data.conversationId, job.signal)),
     // The alerts of the platform (stage 6, part 2); the counts of the run are the job's output.
     jobHandler(systemWatchQueue, () => system.run()),
+    // A turn of the test chat of the «AI» section (stage 6, part 5b); its outcome is the job's output.
+    jobHandler(aiTestTurnQueue, (job) => testChat.run(job.data.turnId, job.signal)),
   ];
 }
 
@@ -222,6 +227,7 @@ export class WorkerModule {
             VoiceTranscriber,
             PhotoDescriber,
             SystemWatch,
+            TestChatRunner,
           ],
           useFactory: (
             cleanup: CleanupService,
@@ -237,6 +243,7 @@ export class WorkerModule {
             voice: VoiceTranscriber,
             photos: PhotoDescriber,
             system: SystemWatch,
+            testChat: TestChatRunner,
           ): JobHandler[] => [
             ...appJobHandlers(
               cleanup,
@@ -254,6 +261,7 @@ export class WorkerModule {
                 photos,
               },
               system,
+              testChat,
             ),
             ...(options.extraJobHandlers ?? []),
           ],

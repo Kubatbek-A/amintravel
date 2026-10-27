@@ -193,6 +193,7 @@ export class SystemReadings {
         )} as last_ok,
         (select count(*)::int from ${aiRuns}
           where ${aiRuns.createdAt} > ${window}::timestamptz and ${aiRuns.status} = 'failed'
+            and ${aiRuns.conversationId} is not null
             and coalesce(${aiRuns.error}, '') not in ('model_quota_exceeded', 'model_unauthorized')
         ) as failed_runs`),
     );

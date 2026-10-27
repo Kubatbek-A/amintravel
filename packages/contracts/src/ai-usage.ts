@@ -30,11 +30,21 @@ export const UsageQuerySchema = z
   );
 export type UsageQuery = z.infer<typeof UsageQuerySchema>;
 
-/** The passes of one model on one day, and what they cost. */
+/**
+ * Where a pass came from: a conversation of a customer (`chat`), or the test chat of the «AI»
+ * section (`test_chat`, stage 6, part 5b: no conversation). The API's table has the same list (a
+ * test checks the two agree).
+ */
+export const AI_RUN_SOURCES = ['chat', 'test_chat'] as const;
+export type AiRunSource = (typeof AI_RUN_SOURCES)[number];
+
+/** The passes of one model from one source on one day, and what they cost. */
 export const UsageDaySchema = z.object({
   /** The day by Bishkek time, `YYYY-MM-DD`. */
   date: z.iso.date(),
   model: z.string(),
+  /** None in an answer of a server from before stage 6, part 5b. */
+  source: z.enum(AI_RUN_SOURCES).default('chat'),
   runs: z.int().min(0),
   /** All the input, what the cache gave and took included. */
   inputTokens: z.int().min(0),
@@ -67,7 +77,8 @@ export const UsageMediaDaySchema = z.object({
 export type UsageMediaDay = z.infer<typeof UsageMediaDaySchema>;
 
 /**
- * Response of `GET /api/usage`: newest day first, the models of a day in the order of their ids; the
+ * Response of `GET /api/usage`: newest day first, the models of a day in the order of their ids,
+ * the sources of a model in theirs (`chat` before `test_chat`); the
  * requests about the customers' files apart (stage 5, part 4), the same order; the total — both.
  */
 export const UsageResponseSchema = z.object({

@@ -4,7 +4,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { ResponseUsage } from 'openai/resources/responses/responses';
 import type { Db, Tx } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import { aiRuns, type PromptKey } from '../db/schema.js';
+import { aiRuns, type AiRunSource, type PromptKey } from '../db/schema.js';
 import { spentSince as spendingSince } from './daily-spend.js';
 
 /** The daily limit of the AI's spending begins at midnight of this zone (the owner's: Bishkek). */
@@ -37,14 +37,19 @@ export function usageOf(usage: ResponseUsage | undefined): RunUsage {
   };
 }
 
-/** A pass that begins. */
+/**
+ * A pass that begins: of a turn in a conversation, or — without either (null) — of the test chat of
+ * the «AI» section (stage 6, part 5b; `source` `test_chat`).
+ */
 export interface RunStart {
-  turnId: string;
-  conversationId: string;
+  turnId: string | null;
+  conversationId: string | null;
   triggerMessageId: string | null;
   model: string;
   effort: string;
   promptVersions: Partial<Record<PromptKey, number>>;
+  /** Where the pass comes from; `chat` unless said. */
+  source?: AiRunSource;
 }
 
 /** One call of a tool, as the model saw it. */
@@ -81,6 +86,7 @@ export class AiRunLog {
         model: run.model,
         effort: run.effort,
         promptVersions: run.promptVersions,
+        source: run.source ?? 'chat',
       })
       .returning({ id: aiRuns.id });
     return row!.id;

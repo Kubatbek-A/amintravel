@@ -367,6 +367,24 @@ export const aiReplyQueue: QueueDefinition<AiReplyJob> = {
 };
 
 /**
+ * `ai.test-turn` (stage 6, part 5b): one turn of the test chat of the «AI» section, in the worker
+ * (the only role with the key of the model). The job carries the id of its row of `ai_test_turns`
+ * and nothing else: the texts are in the row, and so is the outcome. No retry — a failure of the
+ * turn is written into the row (the administrator sends the message again), a failure of the
+ * database goes to the dead-letter queue with the id; five minutes at most (the turn stops itself
+ * after four); a finished job goes in an hour.
+ */
+export const AI_TEST_TURN_QUEUE = 'ai.test-turn';
+export interface AiTestTurnJob {
+  /** `ai_test_turns.id`. */
+  turnId: string;
+}
+export const aiTestTurnQueue = defineQueue<AiTestTurnJob>(AI_TEST_TURN_QUEUE, {
+  retryLimit: 0,
+  deleteAfterSeconds: 60 * 60,
+});
+
+/**
  * `system.watch` (stage 6, part 2): the alerts of the platform, once a minute — the rules of the
  * map of stage 6 (section 3б) over counts of the database, the disk, the status of the backups and
  * the panel from outside — and the pings of the external monitor. One waits or runs at a time
@@ -408,6 +426,7 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   channelReconcileQueue,
   conversationRefreshQueue,
   aiReplyQueue,
+  aiTestTurnQueue,
   systemWatchQueue,
 ];
 
