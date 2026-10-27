@@ -57,7 +57,7 @@
 | --- | --- |
 | 1 | `Tests  3423 passed (3423)`, `Test Files  363 passed (363)` (контракты +4, очередь +1, таблицы +4) |
 | 2 | `Tests  3439 passed (3439)`, `Test Files  365 passed (365)` (отчёт +4, ход теста +12) |
-| 3 | ≈ `Tests  3447`, `Test Files  366` (API +5) |
+| 3 | `Tests  3444 passed (3444)`, `Test Files  366 passed (366)` (API +5) |
 | 4 | ≈ `Tests  3452`, `Test Files  367` (админка +5); `e2e-smoke.sh` — `4 passed`; основной файл админки — рост ≤ 1,5 КБ `gzip` |
 | 5 | те же числа; документы; `pnpm build` — код 0 |
 
@@ -2920,7 +2920,7 @@ describe('the test chat of the «AI» section (API)', () => {
       method: 'POST',
       url: '/api/test-chat/turns',
       headers: as === null ? {} : { cookie: as.cookie },
-      payload: body,
+      payload: body as object,
     });
   const get = (id: string, as: SignedInManager | null = admin) =>
     app.inject({
@@ -2977,7 +2977,12 @@ describe('the test chat of the «AI» section (API)', () => {
   it('refuses a history that is empty, ends with the AI, is too long or repeats a number', async () => {
     for (const body of [
       { messages: [] },
-      { messages: [{ author: 'customer', text: 'Привет' }, { author: 'ai', text: 'Да' }] },
+      {
+        messages: [
+          { author: 'customer', text: 'Привет' },
+          { author: 'ai', text: 'Да' },
+        ],
+      },
       { messages: [{ author: 'customer', text: 'x'.repeat(TEST_CHAT_TEXT_MAX + 1) }] },
       {
         messages: [{ author: 'customer', text: 'x' }],
@@ -3073,7 +3078,10 @@ describe('the test chat of the «AI» section (API)', () => {
       .where(eq(aiTestTurns.id, TestChatStartedSchema.parse(again.json()).id));
 
     // A turn left `queued` by a worker killed under it: read as a failure, and not in the way.
-    const stale = await inserted({ status: 'queued', createdAt: new Date(Date.now() - 6 * 60_000) });
+    const stale = await inserted({
+      status: 'queued',
+      createdAt: new Date(Date.now() - 6 * 60_000),
+    });
     expect(TestChatTurnSchema.parse((await get(stale)).json())).toMatchObject({
       status: 'failed',
       error: 'timeout',
@@ -3093,7 +3101,9 @@ describe('the test chat of the «AI» section (API)', () => {
 
 Run: `pnpm vitest run apps/api/test/test-chat-api.int-spec.ts`
 
-Expected: FAIL — `5 failed`: `POST /api/test-chat/turns` отвечает 404 (`NOT_FOUND`), не 403/400/202/409. (Исполнитель вписывает настоящий вывод.)
+Expected: FAIL — `5 failed`: `POST /api/test-chat/turns` отвечает 404 (`NOT_FOUND`), не 403/400/202/409.
+
+Вывод прогона: `Test Files  1 failed (1)`, `Tests  5 failed (5)` — `expected 404 to be 403`, `expected 404 to be 400`, `expected 404 to be 202`, `expected 404 to be 200`, `expected 404 to be 409`.
 
 - [ ] **Step 3: Служба и контроллер**
 
@@ -3185,11 +3195,7 @@ export class TestChatTurns {
         .insert(aiTestTurns)
         .values({ managerId, request })
         .returning({ id: aiTestTurns.id });
-      await this.queue.enqueue(
-        aiTestTurnQueue,
-        { turnId: row!.id },
-        { tx, singletonKey: row!.id },
-      );
+      await this.queue.enqueue(aiTestTurnQueue, { turnId: row!.id }, { tx, singletonKey: row!.id });
       return { id: row!.id, status: 'queued' };
     });
   }
@@ -3232,8 +3238,6 @@ import { CurrentAuth, Roles } from '../../auth/auth.decorators.js';
 import { ZodValidationPipe } from '../../http/zod-validation.pipe.js';
 import { TestChatBusyError, TestChatTurns } from './test-chat-turns.js';
 
-const idPipe = new ZodValidationPipe(z.uuid());
-
 /**
  * The test chat of the «AI» section (stage 6, part 5b): administrators only, like the prompts and
  * the costs. A turn is queued (202) and read back by its id until it is over; a second turn while
@@ -3264,7 +3268,7 @@ export class TestChatController {
 
   @Get('turns/:id')
   async get(
-    @Param('id', idPipe) id: string,
+    @Param('id', new ZodValidationPipe(z.uuid())) id: string,
     @CurrentAuth() auth: AuthContext,
   ): Promise<TestChatTurn> {
     const found = await this.turns.get(auth.manager.id, id);
@@ -3324,13 +3328,19 @@ Expected: `module updated`.
 
 Run: `pnpm vitest run apps/api/test/test-chat-api.int-spec.ts apps/api/test/admin-access.int-spec.ts apps/api/test/auth-guard.int-spec.ts`
 
-Expected: все проходят (исполнитель вписывает `Tests … passed`).
+Expected: все проходят.
+
+Вывод прогона: `Test Files  3 passed (3)`, `Tests  32 passed (32)`.
+
+**Отступления прогона (задача 3):** (1) в тесте `payload: body as object` (`typecheck`: `Type 'unknown' is not assignable to type 'InjectPayload | undefined'`), как в других тестах API; (2) `eslint` (`no-useless-assignment`) отказал константе `idPipe`, использованной один раз в декораторе — пайп записан прямо в `@Param`; (3) `prettier` переформатировал `test-chat-turns.ts` и тест — файлы в плане записаны заново.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  ≈ 3447 passed`, `Test Files  366` (исполнитель вписывает настоящие числа и отступления).
+Expected: код 0.
+
+Вывод прогона: код 0; `Test Files  366 passed (366)`, `Tests  3444 passed (3444)`.
 
 - [ ] **Step 6: Коммит**
 
