@@ -55,7 +55,7 @@
 
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
-| 1 | ≈ `Tests  3426`, `Test Files  363` (контракты +4, очередь +2, таблицы +4, правки существующих — без новых) |
+| 1 | `Tests  3423 passed (3423)`, `Test Files  363 passed (363)` (контракты +4, очередь +1, таблицы +4) |
 | 2 | ≈ `Tests  3442`, `Test Files  365` (отчёт +4, ход теста +12) |
 | 3 | ≈ `Tests  3447`, `Test Files  366` (API +5) |
 | 4 | ≈ `Tests  3452`, `Test Files  367` (админка +5); `e2e-smoke.sh` — `4 passed`; основной файл админки — рост ≤ 1,5 КБ `gzip` |
@@ -165,7 +165,9 @@ describe('the contracts of the test chat', () => {
     expect(refused({ messages: [customer('x'.repeat(TEST_CHAT_TEXT_MAX + 1))] })).toBe(false);
     expect(refused({ messages: [customer('')] })).toBe(false);
     expect(
-      refused({ messages: Array.from({ length: TEST_CHAT_MESSAGES_MAX + 1 }, () => customer('x')) }),
+      refused({
+        messages: Array.from({ length: TEST_CHAT_MESSAGES_MAX + 1 }, () => customer('x')),
+      }),
     ).toBe(false);
     expect(
       refused({
@@ -371,7 +373,7 @@ describe('the tables of the test chat', () => {
     expect(await brokenConstraint(turn('queued', false))).toBeUndefined();
     expect(await brokenConstraint(turn('done', true))).toBeUndefined();
     expect(await brokenConstraint(turn('failed', true, 'budget'))).toBeUndefined();
-    expect(await brokenConstraint(turn('odd', false))).toBe('ai_test_turns_status_check');
+    expect(await brokenConstraint(turn('odd', true))).toBe('ai_test_turns_status_check');
     expect(await brokenConstraint(turn('queued', true))).toBe('ai_test_turns_finished_at_check');
     expect(await brokenConstraint(turn('done', false))).toBe('ai_test_turns_finished_at_check');
     expect(await brokenConstraint(turn('failed', true, ''))).toBe('ai_test_turns_error_check');
@@ -458,7 +460,21 @@ edit('apps/api/test/migrate.int-spec.ts', [
     TABLES,
 ])
 edit('apps/api/test/database.int-spec.ts', [TABLES])
+# The turns of the test refer to ai_runs and managers: TRUNCATE and DROP take them too (a deviation
+# of the run: without it every test of schema.int-spec.ts and the lock timeout of migrate fail).
+edit('apps/api/test/migrate.int-spec.ts', [
+    (
+        "'DROP TABLE prompts, tool_calls, ai_runs, ai_turns, conversation_offers, lead_events, leads',",
+        "'DROP TABLE prompts, ai_test_turns, tool_calls, ai_runs, ai_turns, conversation_offers, lead_events, leads',",
+        1,
+    ),
+])
 edit('apps/api/test/schema.int-spec.ts', [
+    (
+        "lead_events, leads, conversation_offers, tool_calls, ai_runs, ai_turns,",
+        "lead_events, leads, conversation_offers, ai_test_turns, tool_calls, ai_runs, ai_turns,",
+        1,
+    ),
     (
         """      'ai_runs_turn_id_idx',
 """,
@@ -504,7 +520,9 @@ Expected: `tests updated`.
 
 Run: `pnpm vitest run packages/contracts/src/ai-test-chat.spec.ts apps/api/src/queue/test-chat-queue.spec.ts apps/api/test/test-chat-tables.int-spec.ts apps/api/test/migrate.int-spec.ts apps/api/test/schema.int-spec.ts apps/api/test/database.int-spec.ts apps/api/test/ops-tables.int-spec.ts apps/api/test/customer-name-tables.int-spec.ts apps/api/test/ai-usage-api.int-spec.ts`
 
-Expected: FAIL — `ai-test-chat.spec.ts` и `test-chat-queue.spec.ts` не собираются (нет `./ai-test-chat.js`, нет `AI_TEST_TURN_QUEUE`); `test-chat-tables.int-spec.ts` — нет `AI_RUN_SOURCES` в контрактах; `migrate.int-spec.ts` — `expected { applied: 39 } to deeply equal { applied: 40 }`; `database.int-spec.ts` и `schema.int-spec.ts` — списки без `ai_test_turns`; `ops-tables.int-spec.ts` — `expected 2 to be 3`; `customer-name-tables.int-spec.ts` — `expected 4 to be 5`; `ai-usage-api.int-spec.ts` — в строке дня нет `source`. (Исполнитель вписывает настоящий вывод.)
+Expected: FAIL — `ai-test-chat.spec.ts` и `test-chat-queue.spec.ts` не собираются (нет `./ai-test-chat.js`, нет `AI_TEST_TURN_QUEUE`); `test-chat-tables.int-spec.ts` — нет `AI_RUN_SOURCES` в контрактах; `migrate.int-spec.ts` — `expected { applied: 39 } to deeply equal { applied: 40 }`; `database.int-spec.ts` и `schema.int-spec.ts` — списки без `ai_test_turns`; `ops-tables.int-spec.ts` — `expected 2 to be 3`; `customer-name-tables.int-spec.ts` — `expected 4 to be 5`; `ai-usage-api.int-spec.ts` — в строке дня нет `source`.
+
+Вывод прогона: `Test Files  9 failed (9)`, `Tests  13 failed | 30 passed (43)` — `Cannot find module './ai-test-chat.js'`; `expected undefined to be 'ai.test-turn'`; `TypeError: AI_RUN_SOURCES is not iterable`; `Error: No migration 0039_test_chat`; `expected { applied: 39 } to deeply equal { applied: 40 }`; `expected [ { count: '39' } ] to deeply equal [ { count: '40' } ]`; `expected 4 to be 5`; `expected 2 to be 3`; списки таблиц и индексов без `ai_test_turns`; строка «Расхода» без `source`.
 
 - [ ] **Step 4: Контракты**
 
@@ -1126,13 +1144,19 @@ Expected: `readers updated`.
 
 Run: `pnpm vitest run packages/contracts/src/ai-test-chat.spec.ts apps/api/src/queue/test-chat-queue.spec.ts apps/api/test/test-chat-tables.int-spec.ts apps/api/test/migrate.int-spec.ts apps/api/test/schema.int-spec.ts apps/api/test/database.int-spec.ts apps/api/test/ops-tables.int-spec.ts apps/api/test/customer-name-tables.int-spec.ts apps/api/test/ai-usage-api.int-spec.ts apps/api/test/queue-schema.int-spec.ts apps/api/src/queue/queues.spec.ts && pnpm --filter @amin/api db:check`
 
-Expected: все файлы проходят (исполнитель вписывает `Tests … passed`); `db:check` — `Everything's fine 🐶🔥`.
+Expected: все файлы проходят; `db:check` — `Everything's fine 🐶🔥`.
+
+Вывод прогона: `Test Files  11 passed (11)`, `Tests  69 passed (69)`; `Everything's fine 🐶🔥`. drizzle-kit назвал внешние ключи так же, как в SQL выше (`ai_test_turns_manager_id_managers_id_fk`, `ai_test_turns_ai_run_id_ai_runs_id_fk`), но вынес их в отдельные `ALTER TABLE … ADD CONSTRAINT`; в замене они внутри `CREATE TABLE IF NOT EXISTS`, `db:check` сходится.
+
+**Отступления прогона (задача 1):** (1) `test-chat-tables.int-spec.ts`: строка со статусом `odd` вставляется с `finished_at` (`turn('odd', true)`): без него ломается и `ai_test_turns_finished_at_check`, и Postgres называет её первой; (2) `schema.int-spec.ts` (TRUNCATE в `beforeEach`) и `migrate.int-spec.ts` (DROP TABLE в «lock timeout») — добавлена `ai_test_turns` (ссылается на `ai_runs` и `managers`): без этого падали все 11 тестов `schema.int-spec.ts` и один `migrate.int-spec.ts`; обе правки — в скрипте шага 2; (3) `prettier` перенёс длинный `refused({ messages: Array.from(…) })` в `ai-test-chat.spec.ts` — файл в плане записан заново.
 
 - [ ] **Step 9: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  ≈ 3426 passed`, `Test Files  363` (исполнитель вписывает настоящие числа и отступления: `prettier`/`eslint`, если что-то переформатировано, — план правится и файл записывается заново).
+Expected: код 0.
+
+Вывод прогона: `typecheck`, `lint`, `format:check`, `build` — код 0; `Test Files  363 passed (363)`, `Tests  3423 passed (3423)` (в общем прогоне `ai-knowledge-edit.spec.tsx` дважды упал по `Test timed out in 5000ms` под нагрузкой — отдельно `7 passed`, админку задача 1 не трогает).
 
 - [ ] **Step 10: Коммит**
 

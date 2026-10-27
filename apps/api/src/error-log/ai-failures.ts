@@ -25,7 +25,8 @@ interface FailureRow extends Record<string, unknown> {
 
 /**
  * The failures of the AI in the «Ошибки» section (stage 4, part 5; the carries of parts 2 and 4):
- * the passes of turns that failed (`ai_runs.status = 'failed'`, its code) and the calls of tools
+ * the passes of turns that failed (`ai_runs.status = 'failed'`, its code; the passes of the test
+ * chat — without a conversation, stage 6, part 5b — are not failures of the AI with customers) and the calls of tools
  * that ended with an error, within the last AI_FAILURES_DAYS days, newest first, page by page by
  * the time and the id. Each half reads its own index — the time of the runs
  * (`ai_runs_created_at_idx`, a range of days), the failed calls (`tool_calls_error_created_at_idx`,
@@ -50,7 +51,7 @@ export class AiFailures {
             SELECT r.id, 'run' AS kind, r.conversation_id, r.model, NULL::text AS tool,
               r.error AS code, r.created_at AS occurred_at
             FROM ai_runs r
-            WHERE r.status = 'failed'
+            WHERE r.status = 'failed' AND r.conversation_id IS NOT NULL
               AND r.created_at > now() - make_interval(days => ${sql.raw(String(AI_FAILURES_DAYS))})
               AND ${older(sql`r.created_at`, sql`r.id`)}
             ORDER BY r.created_at DESC, r.id DESC
@@ -62,7 +63,7 @@ export class AiFailures {
               t.error AS code, t.created_at AS occurred_at
             FROM tool_calls t
             JOIN ai_runs r ON r.id = t.ai_run_id
-            WHERE t.status = 'error'
+            WHERE t.status = 'error' AND r.conversation_id IS NOT NULL
               AND t.created_at > now() - make_interval(days => ${sql.raw(String(AI_FAILURES_DAYS))})
               AND ${older(sql`t.created_at`, sql`t.id`)}
             ORDER BY t.created_at DESC, t.id DESC

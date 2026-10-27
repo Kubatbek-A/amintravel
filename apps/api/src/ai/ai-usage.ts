@@ -37,7 +37,9 @@ const mediaDay = sql<string>`to_char(${mediaRuns.createdAt} at time zone 'Asia/B
  * Bishkek day and model, from `ai_runs` by their time (`ai_runs_created_at_idx`: a range, never the
  * whole table), and what today stands at against the daily limit. The cost of each pass was counted
  * when it was made, by the prices of AI_MODELS at the time; a later change of prices does not
- * change it. The transcriptions of voice messages (stage 5, part 4: `media_runs`, by day, kind and
+ * change it. The passes of the test chat of the «AI» section (stage 6, part 5b: `source`
+ * `test_chat`) are rows of their own, by source, in the total and the limit with the customers'.
+ * The transcriptions of voice messages (stage 5, part 4: `media_runs`, by day, kind and
  * model) are apart, in `media`, and in the total and the limit with the passes.
  */
 @Injectable()
@@ -65,12 +67,13 @@ export class AiUsage {
     };
   }
 
-  /** The passes of the turns from `since` to `until`, by day and model. */
+  /** The passes of the turns from `since` to `until`, by day, model and source. */
   #runs(since: Date, until: Date) {
     return this.db
       .select({
         date: runDay,
         model: aiRuns.model,
+        source: aiRuns.source,
         runs: count(),
         inputTokens: sum(aiRuns.inputTokens).mapWith(Number),
         cacheReadTokens: sum(aiRuns.cacheReadTokens).mapWith(Number),
@@ -80,8 +83,8 @@ export class AiUsage {
       })
       .from(aiRuns)
       .where(and(gte(aiRuns.createdAt, since), lt(aiRuns.createdAt, until)))
-      .groupBy(runDay, aiRuns.model)
-      .orderBy(desc(runDay), asc(aiRuns.model));
+      .groupBy(runDay, aiRuns.model, aiRuns.source)
+      .orderBy(desc(runDay), asc(aiRuns.model), asc(aiRuns.source));
   }
 
   /** The requests about the customers' files from `since` to `until`, by day, kind and model. */

@@ -33,6 +33,7 @@ describe('database module', () => {
     );
     expect(tables.rows.map((row) => row.tablename)).toEqual([
       'ai_runs',
+      'ai_test_turns',
       'ai_turns',
       'attachments',
       'channel_events',

@@ -58,13 +58,14 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 39 });
+    expect(result).toEqual({ applied: 40 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
     );
     expect(tables.map((row) => row.tablename)).toEqual([
       'ai_runs',
+      'ai_test_turns',
       'ai_turns',
       'attachments',
       'channel_events',
@@ -162,7 +163,7 @@ describe('runMigrations', () => {
       { key: 'system.role', version: 1, active: true },
       { key: 'system.sales', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '39' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '40' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -208,7 +209,7 @@ describe('runMigrations', () => {
     await query(url, 'DROP TRIGGER managers_set_updated_at ON managers');
     await query(
       url,
-      'DROP TABLE prompts, tool_calls, ai_runs, ai_turns, conversation_offers, lead_events, leads',
+      'DROP TABLE prompts, ai_test_turns, tool_calls, ai_runs, ai_turns, conversation_offers, lead_events, leads',
     );
     await query(url, 'DROP TABLE login_attempts');
     await query(url, 'DROP TABLE settings, settings_history');
@@ -307,7 +308,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '39' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '40' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -338,7 +339,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 39 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '39' }]);
+    expect(results).toEqual([{ applied: 40 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '40' }]);
   });
 });

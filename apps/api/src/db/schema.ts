@@ -1,4 +1,10 @@
-import type { SearchQuery, SearchSupplierStatus } from '@amin/contracts';
+import type {
+  SearchQuery,
+  SearchSupplierStatus,
+  TestChatReport,
+  TestChatRequest,
+  TestChatShown,
+} from '@amin/contracts';
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -1582,6 +1588,14 @@ export const aiTurns = pgTable(
 );
 
 /**
+ * Where a pass came from: a conversation of a customer (`chat`), or the test chat of the «AI»
+ * section (`test_chat`, stage 6, part 5b) — a pass without a conversation. `AI_RUN_SOURCES` of
+ * @amin/contracts has the same list (a test checks).
+ */
+export const AI_RUN_SOURCES = ['chat', 'test_chat'] as const;
+export type AiRunSource = (typeof AI_RUN_SOURCES)[number];
+
+/**
  * `running` — the model is being asked; `replied` — its reply is queued; `superseded` — the
  * customer wrote meanwhile and the turn started over without this reply; `failed` — the model or
  * our code failed (`error`); `interrupted` — the worker stopped.
@@ -1612,9 +1626,13 @@ export const aiRuns = pgTable(
      * part 3): the pass itself — counts, cost, codes — stays for good.
      */
     turnId: uuid('turn_id').references(() => aiTurns.id, { onDelete: 'set null' }),
-    conversationId: uuid('conversation_id')
-      .notNull()
-      .references(() => conversations.id, { onDelete: 'cascade' }),
+    /**
+     * The conversation of the pass; empty for a pass of the test chat (`source` `test_chat`, stage
+     * 6, part 5b): nothing of such a pass is a customer's.
+     */
+    conversationId: uuid('conversation_id').references(() => conversations.id, {
+      onDelete: 'cascade',
+    }),
     /**
      * The customer's latest message the run saw: the one it answers (the trace). Not what tells a
      * repeated job: an edit after a reply (part 4) starts a turn with the same latest message, so
@@ -1632,6 +1650,8 @@ export const aiRuns = pgTable(
     model: text('model').notNull(),
     /** The reasoning effort of the requests (`reasoning.effort`). */
     effort: text('effort').notNull(),
+    /** Where the pass came from (AI_RUN_SOURCES): `test_chat` has no conversation. */
+    source: text('source', { enum: AI_RUN_SOURCES }).notNull().default('chat'),
     /** The version of each prompt the requests were built from. */
     promptVersions: jsonb('prompt_versions')
       .$type<Partial<Record<PromptKey, number>>>()
@@ -1683,6 +1703,11 @@ export const aiRuns = pgTable(
     check('ai_runs_duration_ms_check', sql`${t.durationMs} >= 0`),
     check('ai_runs_error_check', sql`char_length(${t.error}) between 1 and 100`),
     check('ai_runs_finished_at_check', sql`(${t.status} = 'running') = (${t.finishedAt} is null)`),
+    check('ai_runs_source_check', sql`${t.source} in ${sqlList(AI_RUN_SOURCES)}`),
+    check(
+      'ai_runs_source_conversation_check',
+      sql`(${t.source} = 'test_chat') = (${t.conversationId} is null)`,
+    ),
   ],
 );
 
@@ -1790,6 +1815,60 @@ export const toolCalls = pgTable(
     check('tool_calls_name_check', sql`char_length(${t.name}) between 1 and 64`),
     check('tool_calls_error_check', sql`char_length(${t.error}) between 1 and 200`),
     check('tool_calls_duration_ms_check', sql`${t.durationMs} >= 0`),
+  ],
+);
+
+/** The way of a turn of the test chat: TEST_CHAT_TURN_STATUSES of @amin/contracts (a test checks). */
+export const TEST_CHAT_TURN_STATUSES = ['queued', 'running', 'done', 'failed'] as const;
+export type TestChatTurnStatus = (typeof TEST_CHAT_TURN_STATUSES)[number];
+
+/**
+ * One turn of the test chat of the «AI» section (stage 6, part 5b): what the administrator sent (the
+ * whole history of the test and the offers it was shown), then the reply, the report and the offers
+ * shown after it, or the code of a failure. The pass of the turn is a row of `ai_runs` (`source`
+ * `test_chat`), kept for good with its cost; this row holds the texts of the administrator's test
+ * and goes in a day (the cleanup). `queued` → `running` (the worker took it) → `done` or `failed`.
+ */
+export const aiTestTurns = pgTable(
+  'ai_test_turns',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    managerId: uuid('manager_id')
+      .notNull()
+      .references(() => managers.id, { onDelete: 'cascade' }),
+    status: text('status', { enum: TEST_CHAT_TURN_STATUSES }).notNull().default('queued'),
+    /** The history of the test and the offers it was shown, as the panel sent them. */
+    request: jsonb('request').$type<TestChatRequest>().notNull(),
+    /** The pass of the turn; empty until it started, or once the pass was removed. */
+    aiRunId: uuid('ai_run_id').references(() => aiRuns.id, { onDelete: 'set null' }),
+    reply: text('reply'),
+    report: jsonb('report').$type<TestChatReport>(),
+    /** Why it failed: the code of the pass (`model_unavailable`, `budget`), never a text. */
+    error: text('error'),
+    /** The offers shown after the turn, under their numbers: what the panel sends back next. */
+    shown: jsonb('shown')
+      .$type<TestChatShown[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    createdAt: createdAt(),
+    /** When it ended; empty while it is queued or runs. */
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [
+    // The cleanup, oldest first.
+    index('ai_test_turns_created_at_idx').on(t.createdAt),
+    // The one unfinished turn of an administrator (a few rows at any time).
+    index('ai_test_turns_pending_idx')
+      .on(t.managerId)
+      .where(sql`${t.status} in ('queued', 'running')`),
+    check('ai_test_turns_status_check', sql`${t.status} in ${sqlList(TEST_CHAT_TURN_STATUSES)}`),
+    check('ai_test_turns_error_check', sql`char_length(${t.error}) between 1 and 100`),
+    check(
+      'ai_test_turns_finished_at_check',
+      sql`(${t.status} in ('queued', 'running')) = (${t.finishedAt} is null)`,
+    ),
   ],
 );
 
@@ -2093,6 +2172,8 @@ export type PromptRow = typeof prompts.$inferSelect;
 export type AiTurn = typeof aiTurns.$inferSelect;
 export type AiRun = typeof aiRuns.$inferSelect;
 export type NewAiRun = typeof aiRuns.$inferInsert;
+export type AiTestTurn = typeof aiTestTurns.$inferSelect;
+export type NewAiTestTurn = typeof aiTestTurns.$inferInsert;
 export type ToolCall = typeof toolCalls.$inferSelect;
 export type NewToolCall = typeof toolCalls.$inferInsert;
 export type ConversationOffer = typeof conversationOffers.$inferSelect;

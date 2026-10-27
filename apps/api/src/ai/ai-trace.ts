@@ -36,7 +36,8 @@ export class AiTraces {
         .select({ id: aiRuns.id, turnId: aiRuns.turnId, conversationId: aiRuns.conversationId })
         .from(aiRuns)
         .where(eq(aiRuns.replyMessageId, messageId));
-      if (replied === undefined) return undefined;
+      // A pass of the test chat (stage 6, part 5b) has no conversation and never a reply.
+      if (replied === undefined || replied.conversationId === null) return undefined;
       const ofTurn =
         replied.turnId === null ? eq(aiRuns.id, replied.id) : eq(aiRuns.turnId, replied.turnId);
       const runs = (

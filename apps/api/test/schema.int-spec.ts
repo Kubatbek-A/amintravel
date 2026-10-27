@@ -35,7 +35,7 @@ describe('schema constraints', () => {
     // are deleted, not truncated: the prompts refer to them (`set null`), and their first versions
     // (migration 0023) are shared by every file of the run.
     await pool.query(
-      'TRUNCATE TABLE manager_sessions, settings, settings_history, lead_events, leads, conversation_offers, tool_calls, ai_runs, ai_turns, offers, searches, media_runs, attachments, messages, conversations',
+      'TRUNCATE TABLE manager_sessions, settings, settings_history, lead_events, leads, conversation_offers, ai_test_turns, tool_calls, ai_runs, ai_turns, offers, searches, media_runs, attachments, messages, conversations',
     );
     await pool.query('DELETE FROM managers');
   });
@@ -142,6 +142,9 @@ describe('schema constraints', () => {
       'ai_runs_reply_message_id_key',
       'ai_runs_trigger_message_id_idx',
       'ai_runs_turn_id_idx',
+      'ai_test_turns_created_at_idx',
+      'ai_test_turns_pending_idx',
+      'ai_test_turns_pkey',
       'ai_turns_conversation_id_idx',
       'ai_turns_created_at_idx',
       'ai_turns_pkey',
