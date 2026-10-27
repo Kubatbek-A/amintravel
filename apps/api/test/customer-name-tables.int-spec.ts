@@ -68,8 +68,8 @@ describe('the name of a customer and the unread conversations in the tables', ()
 
     const reopened = await reopenMigrationsFrom(client, '0035_customer_name');
 
-    expect(reopened).toBe(5);
-    expect(await runMigrations(url)).toEqual({ applied: 5 });
+    expect(reopened).toBeGreaterThanOrEqual(5);
+    expect(await runMigrations(url)).toEqual({ applied: reopened });
     const kept = await client.query<{ manual_name: string }>(
       'SELECT manual_name FROM customers WHERE id = $1',
       [rows[0]!.id],

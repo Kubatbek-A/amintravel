@@ -142,6 +142,8 @@ describe('SearchStore', () => {
       flightThere: 'few',
       flightBack: 'request',
       instantConfirmation: null,
+      hotelLink: null,
+      tourLink: null,
     });
     expect(await store.findSearch(search.id)).toEqual(search);
   });

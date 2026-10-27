@@ -169,6 +169,13 @@ export const OfferSummarySchema = z.object({
   flightBack: z.enum(OFFER_AVAILABILITY),
   /** Confirmed at once on booking; null when the supplier did not say. */
   instantConfirmation: z.boolean().nullable(),
+  /**
+   * The link of the hotel for the customer (stage 6, part 5c): its page at Booking.com when the
+   * worker found or a manager set one, else its page at Kompas; null when neither is known.
+   */
+  hotelLink: z.url({ protocol: /^https$/ }).nullable(),
+  /** The link to this tour at Kompas with the search filled in; null when it cannot be built. */
+  tourLink: z.url({ protocol: /^https$/ }).nullable(),
 });
 export type OfferSummary = z.infer<typeof OfferSummarySchema>;
 

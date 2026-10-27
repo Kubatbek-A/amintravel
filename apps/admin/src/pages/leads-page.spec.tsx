@@ -52,6 +52,8 @@ const details = (overrides: Partial<LeadDetails> = {}): LeadDetails => ({
     flightThere: 'yes',
     flightBack: 'yes',
     instantConfirmation: null,
+    hotelLink: null,
+    tourLink: null,
   },
   supplierBookingRef: null,
   commissionAmount: null,

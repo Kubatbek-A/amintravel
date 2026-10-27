@@ -82,6 +82,10 @@ describe('the description of the hotel of an offer', () => {
       amenities: [],
       photos: [],
       fetchedAt: null,
+      source: null,
+      rooms: [],
+      notes: null,
+      links: { customer: null, booking: null, bookingStatus: null, page: null, tour: null },
     });
     expect(details()).toHaveLength(0);
   });

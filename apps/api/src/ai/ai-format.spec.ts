@@ -23,6 +23,8 @@ const OFFER: OfferSummary = {
   flightThere: 'yes',
   flightBack: 'request',
   instantConfirmation: true,
+  hotelLink: null,
+  tourLink: null,
 };
 
 describe('the prices the model reads', () => {
@@ -58,6 +60,7 @@ describe('offerView', () => {
       price: '1 234,50 USD',
       price_kgs: '≈ 108 019 сом',
       places: { hotel: 'few', flight_there: 'yes', flight_back: 'request' },
+      link: null,
     });
     expect(JSON.stringify(view)).not.toContain(OFFER.id);
     expect(JSON.stringify(view)).not.toContain('kompas');

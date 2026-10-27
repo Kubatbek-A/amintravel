@@ -49,7 +49,7 @@ export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
  * `expired` — the file went (stage 6, part 4): past the time files are kept, or with the customer's
  * data erased; the message stays.
  */
-export const ATTACHMENT_STATUSES = ['pending', 'stored', 'failed', 'expired'] as const;
+export const ATTACHMENT_STATUSES = ['pending', 'stored', 'failed', 'expired', 'linked'] as const;
 export type AttachmentStatus = (typeof ATTACHMENT_STATUSES)[number];
 /**
  * What became of the text the AI reads instead of a file (stage 5, parts 4 and 5): being made,
@@ -182,6 +182,14 @@ export const AttachmentViewSchema = z.object({
   status: z.enum(ATTACHMENT_STATUSES),
   /** What the AI read of it; null — nothing is read of this file (a file of ours, a document). */
   extract: AttachmentExtractSchema.nullable(),
+  /**
+   * A photo of a hotel sent to the customer (stage 6, part 5c, status `linked`): its public
+   * address at kompastour.com, no file of ours. Absent for every other file.
+   */
+  sourceUrl: z
+    .url({ protocol: /^https$/ })
+    .nullable()
+    .optional(),
 });
 export type AttachmentView = z.infer<typeof AttachmentViewSchema>;
 

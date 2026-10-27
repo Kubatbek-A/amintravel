@@ -46,6 +46,8 @@ const OFFER: OfferSummary = {
   flightThere: 'yes',
   flightBack: 'yes',
   instantConfirmation: null,
+  hotelLink: null,
+  tourLink: null,
 };
 
 /** The tools with the results of a search given by the test. */

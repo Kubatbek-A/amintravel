@@ -40,6 +40,8 @@ const offer = (n: number, fields: Partial<OfferSummary> = {}): OfferSummary => (
   flightThere: 'few',
   flightBack: 'request',
   instantConfirmation: true,
+  hotelLink: null,
+  tourLink: null,
   ...fields,
 });
 

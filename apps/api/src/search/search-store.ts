@@ -40,8 +40,16 @@ export type StoredOffer = Offer & { supplierCode: string };
 /** An offer with its supplier's name too: the card of the tour (stage 4, part 7). */
 export type OfferCardRow = StoredOffer & { supplierName: string };
 
-/** The short fields of an offer for a list of results. */
-export function toOfferSummary(offer: StoredOffer): OfferSummary {
+/**
+ * The short fields of an offer for a list of results; `hotelLink` and `tourLink` — the links of the
+ * hotel and the tour for the customer (stage 6, part 5c: HotelLinks gives them to the results of a
+ * search), none unless given.
+ */
+export function toOfferSummary(
+  offer: StoredOffer,
+  hotelLink: string | null = null,
+  tourLink: string | null = null,
+): OfferSummary {
   return {
     id: offer.id,
     supplier: offer.supplierCode,
@@ -63,6 +71,8 @@ export function toOfferSummary(offer: StoredOffer): OfferSummary {
     flightThere: offer.flightThere,
     flightBack: offer.flightBack,
     instantConfirmation: offer.instantConfirmation,
+    hotelLink,
+    tourLink,
   };
 }
 

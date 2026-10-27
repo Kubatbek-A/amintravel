@@ -116,7 +116,7 @@ describe('the turn of the test chat', () => {
           },
         ],
         total: shownOffers.length,
-        offers: shownOffers.map(toOfferSummary),
+        offers: shownOffers.map((offer) => toOfferSummary(offer)),
       });
     },
   };

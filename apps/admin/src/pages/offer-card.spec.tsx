@@ -40,6 +40,8 @@ const summary: OfferSummary = {
   flightThere: 'few',
   flightBack: 'request',
   instantConfirmation: null,
+  hotelLink: null,
+  tourLink: null,
 };
 
 /** The card of the live price of Kompas as `GET /api/offers/:id` gives it. */
@@ -88,6 +90,10 @@ const HOTEL: OfferHotelResponse = {
     { url: 'https://img.example/2.jpg', note: null },
   ],
   fetchedAt: FOUND_AT,
+  source: 'supplier',
+  rooms: [],
+  notes: null,
+  links: { customer: null, booking: null, bookingStatus: null, page: null, tour: null },
 };
 
 const NO_HOTEL: OfferHotelResponse = {
@@ -99,6 +105,10 @@ const NO_HOTEL: OfferHotelResponse = {
   amenities: [],
   photos: [],
   fetchedAt: null,
+  source: null,
+  rooms: [],
+  notes: null,
+  links: { customer: null, booking: null, bookingStatus: null, page: null, tour: null },
 };
 
 const RESULTS: SearchResults = {

@@ -136,6 +136,8 @@ describe('the search responses', () => {
     flightThere: 'yes',
     flightBack: 'request',
     instantConfirmation: null,
+    hotelLink: null,
+    tourLink: null,
   };
 
   it('tells results, an unknown name and a search that cannot be made by their kind', () => {

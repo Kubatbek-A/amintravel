@@ -281,6 +281,13 @@
       "when": 1793106826480,
       "tag": "0039_test_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1793137882172,
+      "tag": "0040_hotels",
+      "breakpoints": true
     }
   ]
 }

@@ -64,7 +64,13 @@ describe('the tables of the storage and the privacy', () => {
     );
 
   it('keeps an attachment whose file went, without a file, and the same list in the contracts', async () => {
-    expect([...schema.ATTACHMENT_STATUSES]).toEqual(['pending', 'stored', 'failed', 'expired']);
+    expect([...schema.ATTACHMENT_STATUSES]).toEqual([
+      'pending',
+      'stored',
+      'failed',
+      'expired',
+      'linked',
+    ]);
     expect([...ATTACHMENT_STATUSES]).toEqual([...schema.ATTACHMENT_STATUSES]);
     expect(await brokenConstraint(attachment('expired', null))).toBeUndefined();
     expect(await brokenConstraint(attachment('expired', 'whatsapp/2026/10/a'))).toBe(

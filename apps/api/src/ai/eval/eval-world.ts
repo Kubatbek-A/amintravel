@@ -318,7 +318,9 @@ export class EvalWorld {
       searchedAt: now.toISOString(),
       suppliers: [supplier],
       total: offers.length,
-      offers: offers.slice(0, options.pageSize ?? offers.length).map(toOfferSummary),
+      offers: offers
+        .slice(0, options.pageSize ?? offers.length)
+        .map((offer) => toOfferSummary(offer)),
     });
   }
 
@@ -463,6 +465,7 @@ export class EvalWorld {
       flightBack: 'few',
       instantConfirmation: true,
       raw: {},
+      hotelKey: null,
       createdAt: now,
       supplierCode: EVAL_SUPPLIER,
     };

@@ -226,7 +226,7 @@ export class SearchService {
       page,
       pageSize: SEARCH_PAGE_SIZE,
       total: search.resultCount,
-      offers: offers.map(toOfferSummary),
+      offers: offers.map((offer) => toOfferSummary(offer)),
     };
   }
 
@@ -320,7 +320,7 @@ export class SearchService {
       searchedAt: search.createdAt.toISOString(),
       suppliers: search.supplierResults,
       total: search.resultCount,
-      offers: offers.map(toOfferSummary),
+      offers: offers.map((offer) => toOfferSummary(offer)),
       ...(missing.length > 0 ? { budgetMissingRates: missing } : {}),
     };
   }

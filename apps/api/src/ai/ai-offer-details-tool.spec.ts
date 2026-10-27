@@ -40,6 +40,7 @@ const OFFER: ShownOffer = {
   flightThere: 'few',
   flightBack: 'request',
   instantConfirmation: null,
+  hotelKey: null,
   raw: {
     checkOut: '2026-11-10',
     hotelNights: 6,

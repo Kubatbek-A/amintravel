@@ -425,6 +425,23 @@ export const supplierHotels = pgTable(
 export const HOTEL_DETAILS_STATUSES = ['found', 'none'] as const;
 export type HotelDetailsStatus = (typeof HOTEL_DETAILS_STATUSES)[number];
 
+/**
+ * Where a description came from (`supplier_hotel_details.source`, stage 6, part 5c): the
+ * supplier's API (`Hotels_DETAILS`), or the page of the hotel at Kompas (kompastour.com).
+ * `HOTEL_DETAILS_SOURCES` of @amin/contracts has the same list.
+ */
+export const HOTEL_DETAILS_SOURCES = ['supplier', 'page'] as const;
+export type HotelDetailsSource = (typeof HOTEL_DETAILS_SOURCES)[number];
+
+/** A room of a hotel as its page at Kompas describes it (stage 6, part 5c). */
+export interface StoredHotelRoom {
+  name: string;
+  /** The size, the view, the beds; absent when the page says nothing. */
+  text?: string;
+  /** «В номере»; a paid item ends with «(платно)». */
+  inRoom: string[];
+}
+
 /** A photo of a hotel as kept: an `https://` link to the supplier, and what it shows. */
 export interface StoredHotelPhoto {
   url: string;
@@ -474,8 +491,17 @@ export const supplierHotelDetails = pgTable(
      * before migration 0034 kept them — `HotelDetails` takes it as old and asks the supplier again.
      */
     amenities: jsonb('amenities').$type<StoredHotelAmenity[]>(),
-    /** When the supplier answered: the row is asked again a week after it. */
+    /** When the supplier answered: the row is asked again a week after it (a page: 30 days). */
     fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Where the row came from (HOTEL_DETAILS_SOURCES, stage 6, part 5c). */
+    source: text('source', { enum: HOTEL_DETAILS_SOURCES }).notNull().default('supplier'),
+    /** The rooms as the page describes them, at most 30; empty for a row of the supplier's API. */
+    rooms: jsonb('rooms')
+      .$type<StoredHotelRoom[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    /** What the page notes apart (check-in, check-out, a deposit), at most 1 000 characters. */
+    notes: text('notes'),
   },
   (t) => [
     uniqueIndex('supplier_hotel_details_supplier_id_external_id_key').on(
@@ -496,9 +522,15 @@ export const supplierHotelDetails = pgTable(
       'supplier_hotel_details_amenities_check',
       sql`jsonb_typeof(${t.amenities}) = 'array' and jsonb_array_length(${t.amenities}) <= 60`,
     ),
+    check('supplier_hotel_details_source_check', sql`${t.source} in ('supplier', 'page')`),
+    check(
+      'supplier_hotel_details_rooms_check',
+      sql`jsonb_typeof(${t.rooms}) = 'array' and jsonb_array_length(${t.rooms}) <= 30`,
+    ),
+    check('supplier_hotel_details_notes_check', sql`char_length(${t.notes}) <= 1000`),
     check(
       'supplier_hotel_details_none_check',
-      sql`${t.status} = 'found' or (${t.description} is null and ${t.location} is null and ${t.transfer} is null and ${t.photos} = '[]'::jsonb and ${t.address} is null and (${t.amenities} is null or ${t.amenities} = '[]'::jsonb))`,
+      sql`${t.status} = 'found' or (${t.description} is null and ${t.location} is null and ${t.transfer} is null and ${t.photos} = '[]'::jsonb and ${t.address} is null and (${t.amenities} is null or ${t.amenities} = '[]'::jsonb) and ${t.rooms} = '[]'::jsonb and ${t.notes} is null)`,
     ),
   ],
 );
@@ -668,6 +700,12 @@ export const offers = pgTable(
     /** Confirmed at once on booking; empty when the supplier did not say. */
     instantConfirmation: boolean('instant_confirmation'),
     raw: jsonb('raw').$type<Record<string, unknown>>().notNull(),
+    /**
+     * The hotel the offer stands for (stage 6, part 5c): `<supplier_id>:<external_id>` of the
+     * hotel itself, or of its twin at Kompas when `hotel_matches` pairs them — the AI gets one
+     * offer per key. Empty for an offer stored before the part (its own hotel then).
+     */
+    hotelKey: text('hotel_key'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -820,7 +858,7 @@ export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
  * went (stage 6, part 4): past `storage.attachmentDays`, or with the customer's data erased. The
  * row stays (the message, the cost of its transcription), without the file, its name and its text.
  */
-export const ATTACHMENT_STATUSES = ['pending', 'stored', 'failed', 'expired'] as const;
+export const ATTACHMENT_STATUSES = ['pending', 'stored', 'failed', 'expired', 'linked'] as const;
 export type AttachmentStatus = (typeof ATTACHMENT_STATUSES)[number];
 /**
  * What became of the text the AI reads instead of a file (stage 5, part 4: the transcript of a
@@ -1201,6 +1239,12 @@ export const attachments = pgTable(
     extractLanguage: text('extract_language'),
     extractError: text('extract_error'),
     extractedAt: timestamp('extracted_at', { withTimezone: true }),
+    /**
+     * A photo of a hotel sent to the customer (stage 6, part 5c): its public address at
+     * kompastour.com, `https://` only; the file is not ours (status `linked`, no `storage_key`):
+     * the channel fetches it. Null for every other file.
+     */
+    sourceUrl: text('source_url'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1218,6 +1262,14 @@ export const attachments = pgTable(
     check(
       'attachments_storage_key_check',
       sql`(${t.status} = 'stored') = (${t.storageKey} is not null)`,
+    ),
+    check(
+      'attachments_source_url_check',
+      sql`(${t.status} = 'linked') = (${t.sourceUrl} is not null)`,
+    ),
+    check(
+      'attachments_source_url_form_check',
+      sql`${t.sourceUrl} like 'https://%' and char_length(${t.sourceUrl}) <= 500`,
     ),
     check(
       'attachments_extract_status_check',
@@ -1588,11 +1640,12 @@ export const aiTurns = pgTable(
 );
 
 /**
- * Where a pass came from: a conversation of a customer (`chat`), or the test chat of the «AI»
- * section (`test_chat`, stage 6, part 5b) — a pass without a conversation. `AI_RUN_SOURCES` of
+ * Where a pass came from: a conversation of a customer (`chat`), the test chat of the «AI»
+ * section (`test_chat`, stage 6, part 5b) or the search of the link of a hotel at Booking.com
+ * (`hotel_link`, stage 6, part 5c) — the latter two without a conversation. `AI_RUN_SOURCES` of
  * @amin/contracts has the same list (a test checks).
  */
-export const AI_RUN_SOURCES = ['chat', 'test_chat'] as const;
+export const AI_RUN_SOURCES = ['chat', 'test_chat', 'hotel_link'] as const;
 export type AiRunSource = (typeof AI_RUN_SOURCES)[number];
 
 /**
@@ -1650,7 +1703,7 @@ export const aiRuns = pgTable(
     model: text('model').notNull(),
     /** The reasoning effort of the requests (`reasoning.effort`). */
     effort: text('effort').notNull(),
-    /** Where the pass came from (AI_RUN_SOURCES): `test_chat` has no conversation. */
+    /** Where the pass came from (AI_RUN_SOURCES): only `chat` has a conversation. */
     source: text('source', { enum: AI_RUN_SOURCES }).notNull().default('chat'),
     /** The version of each prompt the requests were built from. */
     promptVersions: jsonb('prompt_versions')
@@ -1706,7 +1759,7 @@ export const aiRuns = pgTable(
     check('ai_runs_source_check', sql`${t.source} in ${sqlList(AI_RUN_SOURCES)}`),
     check(
       'ai_runs_source_conversation_check',
-      sql`(${t.source} = 'test_chat') = (${t.conversationId} is null)`,
+      sql`(${t.source} = 'chat') = (${t.conversationId} is not null)`,
     ),
   ],
 );
@@ -2184,3 +2237,109 @@ export type KnowledgeArticleRow = typeof knowledgeArticles.$inferSelect;
 export type KnowledgeArticleVersionRow = typeof knowledgeArticleVersions.$inferSelect;
 export type MediaRun = typeof mediaRuns.$inferSelect;
 export type SystemAlertRow = typeof systemAlerts.$inferSelect;
+
+/*
+ * The hotels across the suppliers (stage 6, part 5c; the owner's decisions of 2026-10-27). Nearly
+ * every hotel is sold by both suppliers: `hotel_matches` pairs a hotel of one supplier with the
+ * same hotel at the supplier whose site has the pages of the hotels (Kompas: `HOTEL_PAGES_SUPPLIER`
+ * of hotels/kompas-pages.ts), once, by the names, the stars, the country, the resort and the
+ * coordinates of the catalogs (`hotel.sync`); `hotel_links` keeps, by the hotel that stands for
+ * the pair (the twin at Kompas, else the hotel itself), the page of the hotel at Kompas and its
+ * page at Booking.com — found once by the worker or set by a manager. Reference data: nothing of a
+ * customer is here.
+ */
+
+/** The statuses of the link of a hotel at Booking.com; `BOOKING_LINK_STATUSES` of @amin/contracts has the same list. */
+export const BOOKING_LINK_STATUSES = ['pending', 'found', 'rejected', 'none', 'manual'] as const;
+export type BookingLinkStatus = (typeof BOOKING_LINK_STATUSES)[number];
+/** Where the page of a hotel at Kompas was learnt. */
+export const HOTEL_PAGE_SOURCES = ['offer', 'sitemap'] as const;
+export type HotelPageSource = (typeof HOTEL_PAGE_SOURCES)[number];
+
+export const hotelMatches = pgTable(
+  'hotel_matches',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    /** The hotel of a supplier without pages (Crystal Bay), by the supplier's id of it. */
+    supplierId: catalogSupplierId(),
+    externalId: text('external_id').notNull(),
+    /** The same hotel at the supplier with the pages (Kompas). */
+    twinSupplierId: uuid('twin_supplier_id')
+      .notNull()
+      .references(() => suppliers.id, { onDelete: 'cascade' }),
+    twinExternalId: text('twin_external_id').notNull(),
+    /** How sure the match is, 0 to 1 (`matchHotels` of hotels/hotel-matching.ts). */
+    score: numeric('score', { precision: 3, scale: 2, mode: 'number' }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('hotel_matches_supplier_id_external_id_key').on(t.supplierId, t.externalId),
+    // The hotels paired with a twin: which hotels share its description and its links.
+    index('hotel_matches_twin_idx').on(t.twinSupplierId, t.twinExternalId),
+    check('hotel_matches_suppliers_check', sql`${t.supplierId} <> ${t.twinSupplierId}`),
+    check('hotel_matches_score_check', sql`${t.score} between 0 and 1`),
+  ],
+);
+export type HotelMatch = typeof hotelMatches.$inferSelect;
+export type NewHotelMatch = typeof hotelMatches.$inferInsert;
+
+export const hotelLinks = pgTable(
+  'hotel_links',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    /** The hotel that stands for the pair (the twin at Kompas, else the hotel itself). */
+    supplierId: catalogSupplierId(),
+    externalId: text('external_id').notNull(),
+    /** The hotel as it was seen in an offer: what the search of the link goes by when the catalog has no row. */
+    name: text('name'),
+    country: text('country'),
+    resort: text('resort'),
+    stars: smallint('stars'),
+    /** The page of the hotel at Kompas, `https://` only, and where it was learnt; both or neither. */
+    pageUrl: text('page_url'),
+    pageSource: text('page_source', { enum: HOTEL_PAGE_SOURCES }),
+    /** The page at Booking.com, normalized (`BOOKING_HOTEL_URL_PREFIX`); with `found` and `manual` only. */
+    bookingUrl: text('booking_url'),
+    bookingStatus: text('booking_status', { enum: BOOKING_LINK_STATUSES })
+      .notNull()
+      .default('pending'),
+    /** When the worker searched, or a manager set the link. */
+    bookingCheckedAt: timestamp('booking_checked_at', { withTimezone: true }),
+    /** The manager who set or cleared the link; empty for the worker's. */
+    bookingSetBy: uuid('booking_set_by').references(() => managers.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('hotel_links_supplier_id_external_id_key').on(t.supplierId, t.externalId),
+    check(
+      'hotel_links_texts_check',
+      sql`char_length(${t.name}) <= 200 and char_length(${t.country}) <= 100 and char_length(${t.resort}) <= 100`,
+    ),
+    check('hotel_links_stars_check', sql`${t.stars} between 1 and 5`),
+    check(
+      'hotel_links_page_url_check',
+      sql`${t.pageUrl} like 'https://%' and char_length(${t.pageUrl}) <= 500`,
+    ),
+    check('hotel_links_page_source_check', sql`${t.pageSource} in ('offer', 'sitemap')`),
+    check('hotel_links_page_check', sql`(${t.pageUrl} is null) = (${t.pageSource} is null)`),
+    check(
+      'hotel_links_booking_url_check',
+      sql`${t.bookingUrl} like 'https://www.booking.com/hotel/%' and char_length(${t.bookingUrl}) <= 500`,
+    ),
+    check(
+      'hotel_links_booking_status_check',
+      sql`${t.bookingStatus} in ('pending', 'found', 'rejected', 'none', 'manual')`,
+    ),
+    check(
+      'hotel_links_booking_check',
+      sql`(${t.bookingStatus} in ('found', 'manual')) = (${t.bookingUrl} is not null)`,
+    ),
+  ],
+);
+export type HotelLink = typeof hotelLinks.$inferSelect;
+export type NewHotelLink = typeof hotelLinks.$inferInsert;
