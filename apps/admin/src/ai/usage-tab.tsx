@@ -122,9 +122,9 @@ function MediaDays({ media }: { media: readonly UsageMediaDay[] }) {
 
 /**
  * What the AI costs (spec, sections 9 «AI» and 15; stage 4, part 5): today against the daily
- * limit, then the last 30 days by day and model — passes, tokens and dollars, by the prices of the
- * models at the time of each pass; then the voice messages and the photos (stage 5, parts 4 and 5),
- * in the total too.
+ * limit, then the last 30 days by day, model and source (the passes of the test chat, stage 6,
+ * part 5b, marked «тест») — passes, tokens and dollars, by the prices of the models at the time of
+ * each pass; then the voice messages and the photos (stage 5, parts 4 and 5), in the total too.
  */
 export function UsageTab() {
   const { t } = useTranslation();
@@ -176,9 +176,16 @@ export function UsageTab() {
               </Table.Thead>
               <Table.Tbody>
                 {usage.data.days.map((day) => (
-                  <Table.Tr key={`${day.date}-${day.model}`}>
+                  <Table.Tr key={`${day.date}-${day.model}-${day.source}`}>
                     <Table.Td>{formatDay(day.date)}</Table.Td>
-                    <Table.Td>{day.model}</Table.Td>
+                    <Table.Td>
+                      {day.model}
+                      {day.source === 'test_chat' && (
+                        <Badge ml="xs" size="xs" variant="light">
+                          {t('ai.usage.testChat')}
+                        </Badge>
+                      )}
+                    </Table.Td>
                     <Table.Td>{formatDecimal(day.runs, 0)}</Table.Td>
                     <Table.Td>{formatDecimal(day.inputTokens, 0)}</Table.Td>
                     <Table.Td>{formatDecimal(day.cacheReadTokens, 0)}</Table.Td>

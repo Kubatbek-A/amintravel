@@ -58,7 +58,7 @@
 | 1 | `Tests  3423 passed (3423)`, `Test Files  363 passed (363)` (контракты +4, очередь +1, таблицы +4) |
 | 2 | `Tests  3439 passed (3439)`, `Test Files  365 passed (365)` (отчёт +4, ход теста +12) |
 | 3 | `Tests  3444 passed (3444)`, `Test Files  366 passed (366)` (API +5) |
-| 4 | ≈ `Tests  3452`, `Test Files  367` (админка +5); `e2e-smoke.sh` — `4 passed`; основной файл админки — рост ≤ 1,5 КБ `gzip` |
+| 4 | `Tests  3449`, `Test Files  367` (админка +5); `e2e-smoke.sh` — `4 passed`; основной файл админки 132 754 → 133 767 байт `gzip -9` (+1 013) |
 | 5 | те же числа; документы; `pnpm build` — код 0 |
 
 ---
@@ -3452,7 +3452,10 @@ const done = (id: string, reply: string, overrides: Partial<TestChatTurn> = {}):
 });
 
 /** An administrator in the «AI» section, on the tab of the test chat. */
-async function openTestChat(): Promise<{ api: FetchMock; user: ReturnType<typeof renderApp>['user'] }> {
+async function openTestChat(): Promise<{
+  api: FetchMock;
+  user: ReturnType<typeof renderApp>['user'];
+}> {
   const api = signedIn(MANAGER);
   api.on('GET', '/prompts', { status: 200, body: { prompts: PROMPT_KEYS.map(prompt) } });
   api.on('GET', '/usage/today', { status: 200, body: TODAY });
@@ -3513,9 +3516,7 @@ describe('the test chat of the «AI» section', () => {
     expect(screen.getByRole('textbox', { name: 'Сообщение клиента' })).toHaveValue('');
 
     await user.click(screen.getByRole('button', { name: 'Что сделал AI' }));
-    expect(
-      screen.getByText('Поиск туров: найдено, вариантов 2 (T1, T2)'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Поиск туров: найдено, вариантов 2 (T1, T2)')).toBeInTheDocument();
     expect(screen.getByText('Промпты: system.role v2, system.agency v3')).toBeInTheDocument();
     expect(screen.getByText(/^Запросов к модели: 2 ·/)).toBeInTheDocument();
     expect(screen.getByText(/\$0,0006 · 4,2 с$/)).toBeInTheDocument();
@@ -3533,7 +3534,8 @@ describe('the test chat of the «AI» section', () => {
       ],
       shown: SHOWN,
     });
-    await user.click(screen.getAllByRole('button', { name: 'Что сделал AI' })[1]!);
+    // The first report stays open («Скрыть»): the last «Что сделал AI» is the second reply's.
+    await user.click(screen.getAllByRole('button', { name: 'Что сделал AI' }).at(-1)!);
     expect(
       screen.getByText(
         'Заявка (симулировано, у поставщика не перепроверялось): T1, имя Асан — created',
@@ -3566,7 +3568,9 @@ describe('the test chat of the «AI» section', () => {
       messages: [{ author: 'customer', text: 'Тур в Турцию', voice: true }],
       shown: [],
     });
-    expect(await screen.findByText('Понял, голосовое.', {}, { timeout: 3_000 })).toBeInTheDocument();
+    expect(
+      await screen.findByText('Понял, голосовое.', {}, { timeout: 3_000 }),
+    ).toBeInTheDocument();
     expect(polls).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('голосовое, расшифровка')).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Голосовое (расшифровка)' })).not.toBeChecked();
@@ -3681,7 +3685,9 @@ describe('the test chat of the «AI» section', () => {
 
 Run: `pnpm vitest run apps/admin/src/ai/test-chat-tab.spec.tsx`
 
-Expected: FAIL — четыре теста не находят `tab` «Тестовый чат» (`Unable to find role="tab" and name "Тестовый чат"`); последний — в строке теста нет текста «тест». (Исполнитель вписывает настоящий вывод.)
+Expected: FAIL — четыре теста не находят `tab` «Тестовый чат» (`Unable to find role="tab" and name "Тестовый чат"`); последний — в строке теста нет текста «тест».
+
+Вывод прогона: `Test Files  1 failed (1)`, `Tests  5 failed (5)` — четыре `Unable to find role="tab" and name "Тестовый чат"`, последний `Unable to find an element with the text: тест`.
 
 - [ ] **Step 3: Клиент API и вкладка**
 
@@ -3938,7 +3944,7 @@ function TurnOutcome({ turn, error }: { turn: TestChatTurn | undefined; error: u
       </Alert>
     );
   }
-  if (!isOver(turn)) {
+  if (turn === undefined || !isOver(turn)) {
     return (
       <Group gap="xs">
         <Loader size="sm" />
@@ -4265,7 +4271,11 @@ Expected: `admin updated`.
 
 Run: `pnpm vitest run apps/admin/src/ai/test-chat-tab.spec.tsx apps/admin/src/pages/ai-page.spec.tsx apps/admin/src/pages/pages.spec.tsx`
 
-Expected: все проходят (исполнитель вписывает `Tests … passed`). Если `prettier` переформатирует `test-chat-tab.tsx` или тест — перенести форматирование в план.
+Expected: все проходят. Если `prettier` переформатирует `test-chat-tab.tsx` или тест — перенести форматирование в план.
+
+Вывод прогона: `Test Files  3 passed (3)`, `Tests  39 passed (39)`.
+
+**Отступления прогона (задача 4):** (1) `TurnOutcome`: `if (turn === undefined || !isOver(turn))` — `isOver` не сужает тип, `typecheck` отказывал (`'turn' is possibly 'undefined'`, 8 мест); (2) в тесте второй «Что сделал AI» — `.at(-1)!`, не `[1]!`: первый отчёт остаётся открытым (кнопка «Скрыть»), и кнопка «Что сделал AI» на странице одна; (3) `prettier` переформатировал тест — файл в плане записан заново. Типизация `useQueries`/`queryOptions` и типизированные ключи i18n (`ai.testChat.topics.${topic}`, `ai.testChat.languages.${…}`) приняты `typecheck` без правок.
 
 - [ ] **Step 6: Сборка, размер основного файла, `e2e-smoke.sh`**
 
@@ -4277,11 +4287,15 @@ pnpm build && ls apps/admin/dist/assets | grep -c . && for f in apps/admin/dist/
 
 Expected: код 0; основной файл (`index-*.js`) — не больше чем на 1 500 байт `gzip -9` больше 132 750 (часть 5); есть отдельный файл `test-chat-tab-*.js`; `e2e-smoke.sh` — `e2e exit: 0 4 passed`, `error lines: 0`. Числа — в план и в «Итоги» карты (задача 5).
 
+Вывод прогона: код 0; файлов в `assets` — 43 (до задачи 40); основной файл `index-DlSvAB5L.js` — 133 767 байт `gzip -9` (до задачи, сборка задачи 3, — 132 754: +1 013); `test-chat-tab-B-lpv8-6.js` (9,87 кБ, `gzip` 3,77 кБ); `e2e exit: 0 4 passed`, `error lines: 0`.
+
 - [ ] **Step 7: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  ≈ 3452 passed`, `Test Files  367` (исполнитель вписывает настоящие числа и отступления).
+Expected: код 0.
+
+Вывод прогона: `typecheck`, `lint`, `format:check` — код 0; `Test Files  3 failed | 364 passed (367)`, `Tests  19 failed | 3430 passed (3449)` — упали только известные ложные (`message-sender.int-spec.ts` 16, `channel-pipeline.int-spec.ts` 2, `waha-pipeline.int-spec.ts` 1; часть их не трогает): отдельно `28 passed` и `4 passed`; `pnpm build` отдельно — код 0. Итого после задачи 4: `Tests  3449`, `Test Files  367`.
 
 - [ ] **Step 8: Коммит**
 
