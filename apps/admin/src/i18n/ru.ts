@@ -1010,6 +1010,7 @@ export const ru = {
       failed: 'Файл не получен',
       expired: 'Файл удалён по сроку хранения',
       image: 'Фото клиента',
+      hotelPhoto: 'Фото отеля',
       audio: 'Голосовое сообщение',
       download: 'Скачать: {{name}}',
       file: 'файл',

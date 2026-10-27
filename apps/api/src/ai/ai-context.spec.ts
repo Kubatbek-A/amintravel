@@ -175,3 +175,10 @@ describe('the rule of the links (stage 6, part 5c)', () => {
     expect(AI_RULES).toContain('Сам ссылок не придумывай');
   });
 });
+
+describe('the rule of the photos (stage 6, part 5c)', () => {
+  it('tells the model to send photos only with send_hotel_photos and never to paste their links', () => {
+    expect(AI_RULES).toContain('send_hotel_photos');
+    expect(AI_RULES).toContain('ссылки на них не вставляй');
+  });
+});

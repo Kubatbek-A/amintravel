@@ -233,6 +233,7 @@ export class AiReplies implements BeforeApplicationShutdown {
           author: 'ai',
           text: reply.text,
           ...(reply.handoff === null ? {} : { handoff: reply.handoff }),
+          ...(reply.photos ? { photos: reply.photos } : {}),
         },
         {
           ...(answers === null ? {} : { answers }),
@@ -262,6 +263,7 @@ export class AiReplies implements BeforeApplicationShutdown {
             messageId: outcome.messageId,
             steps: reply.steps,
             handoff: reply.handoff?.reason ?? null,
+            photos: reply.photos?.urls.length ?? 0,
             ms: Math.round(performance.now() - started),
           },
           'AI reply queued',

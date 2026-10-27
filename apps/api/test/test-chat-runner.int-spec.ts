@@ -296,6 +296,7 @@ describe('the turn of the test chat', () => {
       'search_knowledge_base',
       'create_lead',
       'handoff_to_human',
+      'send_hotel_photos',
     ]);
     expect(request).toMatchObject({ model: 'gpt-6-luna', store: false, tool_choice: 'auto' });
     const input = request!.input as { role: string; content: string }[];

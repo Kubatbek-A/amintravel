@@ -237,6 +237,8 @@ export class ConversationsReader {
               size: file.size,
               duration: file.duration,
               status: file.status,
+              // A photo of a hotel sent to the customer (stage 6, part 5c): at its address.
+              ...(file.sourceUrl === null ? {} : { sourceUrl: file.sourceUrl }),
               // The transcript or the description (stage 5, parts 4 and 5): a manager reads it too.
               extract:
                 file.extractStatus === null

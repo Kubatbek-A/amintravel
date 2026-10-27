@@ -8311,7 +8311,7 @@ Run: `pnpm vitest run apps/api/src/ai/ai-hotel-photos-tool.spec.ts apps/api/test
 
 Expected: падают — инструмента `send_hotel_photos` нет, `photos` в `OutgoingReply` нет, `sendImage` нет, правила нет.
 
-Вывод прогона: __
+Вывод прогона: `Test Files 5 failed (5)`, `Tests 8 failed | 33 passed (41)` — `unknown_tool` для `send_hotel_photos`, правила о фото нет, `sendImage` нет, фото после ответа не ставятся, сообщение-изображение без адреса уходит.
 
 - [ ] **Step 2: Канал — `image` у исходящего, `sendImage` WAHA, отправка**
 
@@ -8897,9 +8897,27 @@ Run: `pnpm vitest run apps/api/src/ai apps/api/src/channels apps/api/test/hotel-
 
 Expected: все файлы проходят.
 
-Вывод прогона: __
+Вывод прогона: первый прогон — `Test Files 1 failed | 49 passed (50)`, `Tests 1 failed | 413 passed (414)` (список инструментов, отступление 1); после правки (три файла) — `Tests 41 passed (41)`; `typecheck`, `lint` — код 0.
 
-**Отступления прогона (задача 6):** __
+**Отступления прогона (задача 6):** 
+
+1. Списки инструментов модели целиком (`toEqual`) в `test-chat-runner.int-spec.ts`, `ai-tools.int-spec.ts`, `ai-turn.int-spec.ts` кончались на `handoff_to_human`; `send_hotel_photos` — теперь последний. Исправлено скриптом:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+# send_hotel_photos is the last tool of the model (after handoff_to_human).
+old = "      'create_lead',\n      'handoff_to_human',\n    ]);\n"
+new = "      'create_lead',\n      'handoff_to_human',\n      'send_hotel_photos',\n    ]);\n"
+for path in ('apps/api/test/test-chat-runner.int-spec.ts', 'apps/api/test/ai-tools.int-spec.ts', 'apps/api/test/ai-turn.int-spec.ts'):
+    p = Path(path)
+    t = p.read_text()
+    if t.count(old) != 1:
+        raise SystemExit(f'{path}: {t.count(old)} lists of the tools')
+    p.write_text(t.replace(old, new))
+print('the tool lists name send_hotel_photos')
+PY
+```
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -8907,7 +8925,7 @@ Run: `pnpm exec prettier --write $( (git diff --name-only HEAD; git ls-files --o
 
 Expected: код 0.
 
-Вывод прогона: __
+Вывод прогона: `Test Files 3 failed | 376 passed (379)`, `Tests 19 failed | 3496 passed (3515)` — только известные нестабильные под нагрузкой `message-sender.int-spec.ts` (16), `channel-pipeline.int-spec.ts` (2), `waha-pipeline.int-spec.ts` (1); отдельно — `Test Files 3 passed (3)`, `Tests 32 passed (32)`; `build` — код 0. Итого после задачи: `Test Files 379 passed (379)`, `Tests 3515 passed (3515)`.
 
 - [ ] **Step 6: Коммит**
 

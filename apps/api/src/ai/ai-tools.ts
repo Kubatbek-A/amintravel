@@ -1,5 +1,6 @@
 import {
   BUDGET_CURRENCIES,
+  HOTEL_PHOTOS_TO_SEND,
   KNOWLEDGE_QUERY_MAX,
   type KnowledgeLanguage,
   SEARCH_MAX_ADULTS,
@@ -16,6 +17,7 @@ import {
 import { Inject, Injectable } from '@nestjs/common';
 import type { FunctionTool } from 'openai/resources/responses/responses';
 import * as z from 'zod';
+import type { ReplyPhotos } from '../conversations/reply-photos.js';
 import {
   type AiHandoff,
   HANDOFF_SUMMARY_MAX,
@@ -143,6 +145,8 @@ export interface ToolOutcome {
   output: Record<string, unknown>;
   error?: string;
   handoff?: AiHandoff;
+  /** The photos of a hotel to send after the reply (stage 6, part 5c: `send_hotel_photos`). */
+  photos?: ReplyPhotos;
 }
 
 /** A call of a tool as the turn records it. */
@@ -276,6 +280,13 @@ const CreateLeadInput = z.object({
     ),
 });
 
+const HotelPhotosInput = z.object({
+  offer: z
+    .string()
+    .max(20)
+    .describe('Номер предложения из search_tours этого диалога, например T3'),
+});
+
 const HandoffInput = z.object({
   reason: z
     .enum(HANDOFF_TOPICS)
@@ -341,6 +352,8 @@ export class AiTools {
       this.#searchKnowledgeBase(),
       this.#createLead(),
       this.#handoffToHuman(),
+      // Last (stage 6, part 5c): adding it reset the cache of the prompt once.
+      this.#sendHotelPhotos(),
     ];
     this.#tools = new Map(specs.map((spec) => [spec.name, spec]));
     this.definitions = Object.freeze(
@@ -384,6 +397,7 @@ export class AiTools {
       output: outcome.output,
       ...(outcome.error === undefined ? {} : { error: outcome.error.slice(0, TOOL_ERROR_MAX) }),
       ...(outcome.handoff === undefined ? {} : { handoff: outcome.handoff }),
+      ...(outcome.photos === undefined ? {} : { photos: outcome.photos }),
     };
   }
 
@@ -681,6 +695,70 @@ export class AiTools {
             };
           }
         }
+      },
+    });
+  }
+
+  /**
+   * The photos of the hotel of an offer to the customer (stage 6, part 5c): the addresses of the
+   * photos of the page at Kompas, at most HOTEL_PHOTOS_TO_SEND, sent as messages of images after
+   * the reply (ToolOutcome.photos → AiTurnReply → OutgoingMessages). While `hotels.sendPhotos` is
+   * off — the links as data, for the model to give one or two as text.
+   */
+  #sendHotelPhotos() {
+    return tool({
+      name: 'send_hotel_photos',
+      description:
+        'Отправляет клиенту до 3 фото отеля предложения по его номеру (T3) отдельными сообщениями сразу после твоего ответа. Вызывай, когда клиент просит фото или ты советуешь конкретный отель; один отель за ход. queued — фото уйдут сами: скажи, что отправляешь фото, ссылки на них не пиши; links — отправка фото выключена, можно дать одну-две ссылки из photos простым адресом; none — фото нет.',
+      schema: HotelPhotosInput,
+      run: async (input, context) => {
+        const offer = await this.shown.find(context.conversationId, input.offer);
+        if (offer === undefined) {
+          return failed('unknown_offer', {
+            message: 'Этому клиенту не показывали предложение с таким номером',
+          });
+        }
+        const hotel = await this.hotels.forOffer(
+          { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId },
+          HOTEL_DETAILS_AI_WAIT_MS,
+          'read',
+        );
+        const urls =
+          hotel.status === 'found'
+            ? hotel.photos.map((photo) => photo.url).slice(0, HOTEL_PHOTOS_TO_SEND)
+            : [];
+        if (urls.length === 0) {
+          return {
+            output: {
+              status: 'none',
+              message:
+                'Фото этого отеля нет. Предложи клиенту ссылку на отель (hotel_link из get_offer_details).',
+            },
+          };
+        }
+        if (!(await this.settings.get('hotels.sendPhotos'))) {
+          return {
+            output: {
+              status: 'links',
+              photos: urls,
+              message:
+                'Отправка фото выключена: можно дать клиенту одну-две ссылки из photos простым адресом.',
+            },
+          };
+        }
+        const caption = plain(
+          `${offer.hotelName}${offer.stars === null ? '' : ` ${offer.stars}*`}`,
+          120,
+        );
+        return {
+          output: {
+            status: 'queued',
+            photos: urls.length,
+            message:
+              'Фото уйдут клиенту отдельными сообщениями сразу после твоего ответа. Скажи, что отправляешь фото; ссылки на фото не пиши.',
+          },
+          photos: { caption, urls },
+        };
       },
     });
   }
