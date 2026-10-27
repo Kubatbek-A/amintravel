@@ -139,6 +139,8 @@ export const ai = {
     },
     // A pass of the test chat (stage 6, part 5b), next to the model.
     testChat: 'тест',
+    // A pass of the search of a link at Booking.com (stage 6, part 5c).
+    hotelLinks: 'ссылки отелей',
   },
   // The test chat (stage 6, part 5b).
   testChat: {

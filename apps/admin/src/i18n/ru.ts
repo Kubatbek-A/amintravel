@@ -711,6 +711,28 @@ export const ru = {
         photo: 'Фото {{number}}',
         photoNote: 'Фото {{number}}: {{note}}',
         fetchedAt: 'Описание поставщика от {{date}}',
+        // The page of the hotel at Kompas and the links for the customer (stage 6, part 5c).
+        fetchedAtPage: 'Описание со страницы Kompas от {{date}}',
+        rooms: 'Номера',
+        roomInRoom: '(в номере: {{items}})',
+        notes: 'Примечания отеля',
+        links: {
+          title: 'Ссылки для клиента',
+          none: 'Ссылки пока нет',
+          customerBooking: 'Отель: Booking.com',
+          customerPage: 'Отель: страница Kompas',
+          tour: 'Тур на сайте Kompas с параметрами',
+          booking: {
+            pending: 'Booking.com: ещё не искали',
+            found: 'Booking.com: найдена автоматически',
+            rejected: 'Booking.com: найденная ссылка не прошла проверку',
+            none: 'Booking.com: нет',
+            manual: 'Booking.com: задана менеджером',
+          },
+          input: 'Ссылка на Booking.com',
+          save: 'Сохранить ссылку',
+          clear: 'Убрать ссылку',
+        },
       },
     },
     // Places left (OFFER_AVAILABILITY, @amin/contracts).

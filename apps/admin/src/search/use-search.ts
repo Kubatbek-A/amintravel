@@ -1,5 +1,5 @@
-import type { SearchQueryInput } from '@amin/contracts';
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import type { OfferHotelLinks, OfferHotelResponse, SearchQueryInput } from '@amin/contracts';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getBudgetCurrencies,
   getOfferDetails,
@@ -8,6 +8,7 @@ import {
   getSearchOptions,
   recheckOffer,
   searchTours,
+  setBookingLink,
 } from '../api/search.js';
 
 /** The server keeps the lists a minute; the panel does not ask again sooner. */
@@ -71,6 +72,22 @@ export function useOfferHotel(offerId: string) {
     queryFn: ({ signal }) => getOfferHotel(offerId, signal),
     staleTime: 60 * 60 * 1_000,
     retry: false,
+  });
+}
+
+/**
+ * A manager's link of the hotel at Booking.com (stage 6, part 5c): the links in the description of
+ * the hotel on screen change at once.
+ */
+export function useSetBookingLink(offerId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (url: string | null) => setBookingLink(offerId, { url }),
+    onSuccess: (links: OfferHotelLinks) => {
+      client.setQueryData<OfferHotelResponse>(['search', 'offer-hotel', offerId], (hotel) =>
+        hotel === undefined ? hotel : { ...hotel, links },
+      );
+    },
   });
 }
 

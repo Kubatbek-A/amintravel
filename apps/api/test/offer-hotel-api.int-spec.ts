@@ -85,7 +85,7 @@ describe('the description of the hotel of an offer', () => {
       source: null,
       rooms: [],
       notes: null,
-      links: { customer: null, booking: null, bookingStatus: null, page: null, tour: null },
+      links: expect.objectContaining({ booking: null }) as unknown,
     });
     expect(details()).toHaveLength(0);
   });

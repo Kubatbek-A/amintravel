@@ -185,6 +185,11 @@ export function UsageTab() {
                           {t('ai.usage.testChat')}
                         </Badge>
                       )}
+                      {day.source === 'hotel_link' && (
+                        <Badge ml="xs" size="xs" variant="light" color="teal">
+                          {t('ai.usage.hotelLinks')}
+                        </Badge>
+                      )}
                     </Table.Td>
                     <Table.Td>{formatDecimal(day.runs, 0)}</Table.Td>
                     <Table.Td>{formatDecimal(day.inputTokens, 0)}</Table.Td>

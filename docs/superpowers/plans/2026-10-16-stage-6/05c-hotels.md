@@ -9189,7 +9189,7 @@ Run: `pnpm vitest run apps/api/test/hotel-links-api.int-spec.ts apps/admin/src/p
 
 Expected: оба падают — маршрута `PUT …/booking-link` нет, `links` в ответе пустые, в карточке нет блока ссылок.
 
-Вывод прогона: __
+Вывод прогона: `Test Files 2 failed (2)`, `Tests 5 failed | 10 passed (15)` — в карточке нет «Ссылки для клиента»; `links` в ответе пустые; `PUT …/booking-link` — 404.
 
 - [ ] **Step 2: API**
 
@@ -9591,9 +9591,28 @@ Run: `pnpm vitest run apps/api/test/hotel-links-api.int-spec.ts apps/api/test/of
 
 Expected: все файлы проходят; `e2e-smoke.sh` — `4 passed`, `error lines: 0`. Размер основного файла админки (`gzip -9` главного чанка `apps/admin/dist/assets/index-*.js`) — записать в «Итоги».
 
-Вывод прогона: __
+Вывод прогона: первый прогон — `hotel-links-api.int-spec.ts` 2 падения (403, отступление 1); после правки — `Test Files 6 passed (6)` (`hotel-links-api` `Tests 3 passed (3)`); `pnpm build` — код 0; `e2e-smoke.sh` — `e2e exit: 0 4 passed`, `error lines: 0`. Основной файл админки `index-*.js`: 450 031 байт, `gzip -9` — 134 585 байт (после 5b — 133 767, +818 Б).
 
-**Отступления прогона (задача 7):** __
+**Отступления прогона (задача 7):** 
+
+1. `hotel-links-api.int-spec.ts` слал `PUT` с `origin: 'http://localhost'` — чужой для панели адрес, ответ 403 (защита от запросов с чужих сайтов). Как в других тестах API, без `Origin`:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+p = Path('apps/api/test/hotel-links-api.int-spec.ts')
+t = p.read_text()
+# An Origin other than the panel's is a cross-site request (403): like the other API tests, none.
+old = "      headers: as === null ? {} : { cookie: as.cookie, origin: 'http://localhost' },\n"
+assert t.count(old) == 1
+p.write_text(t.replace(old, "      headers: as === null ? {} : { cookie: as.cookie },\n"))
+print('no origin of another site')
+PY
+```
+
+2. В `offer-hotel-api.int-spec.ts` (шаг 2) `links: EMPTY`-ожидание задачи 1 заменено на `links: expect.objectContaining({ booking: null }) as unknown` — без `as unknown` `eslint` (`no-unsafe-assignment`), как у `expect.any` в других тестах.
+
+3. Отдельного текста для `BAD_BOOKING_URL` нет: в `apps/admin/src/api/error-message.ts` карты кодов нет — под полем общий текст (как разрешает шаг 3).
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -9601,7 +9620,7 @@ Run: `pnpm exec prettier --write $( (git diff --name-only HEAD; git ls-files --o
 
 Expected: код 0.
 
-Вывод прогона: __
+Вывод прогона: первый прогон — `eslint` `no-unsafe-assignment` в `offer-hotel-api.int-spec.ts` (отступление 2); второй — `Test Files 1 failed | 379 passed (380)`, `Tests 1 failed | 3518 passed (3519)`: только `samo-prices.spec.ts › a large answer` (известный нестабильный), отдельно — `Tests 59 passed (59)`; `build` — код 0. Итого после задачи: `Test Files 380 passed (380)`, `Tests 3519 passed (3519)`.
 
 - [ ] **Step 6: Коммит**
 

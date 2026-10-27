@@ -1,5 +1,9 @@
 import {
+  type BookingLinkChange,
+  BookingLinkChangeSchema,
+  HotelErrorCode,
   type OfferDetails,
+  type OfferHotelLinks,
   type OfferHotelResponse,
   type RecheckResponse,
   SearchErrorCode,
@@ -19,11 +23,14 @@ import {
   HttpStatus,
   Param,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import * as z from 'zod';
 import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
+import { BadBookingUrlError } from '../hotels/booking-url.js';
+import { HotelLinks } from '../hotels/hotel-links.js';
 import { RequestValidationException } from '../http/request-validation.exception.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { HOTEL_DETAILS_CARD_WAIT_MS, HotelDetails } from './hotel-details.js';
@@ -50,6 +57,7 @@ export class SearchController {
     private readonly rechecks: OfferRecheck,
     private readonly store: SearchStore,
     private readonly hotels: HotelDetails,
+    private readonly links: HotelLinks,
   ) {}
 
   /**
@@ -94,7 +102,9 @@ export class SearchController {
 
   /**
    * The description and the photos of the hotel of an offer (stage 5, part 6): from the table, or
-   * asked of the supplier when its descriptions are switched on, waiting 12 s at most.
+   * the page of the hotel at Kompas queued for the worker (stage 6, part 5c), or asked of the
+   * supplier when its descriptions are switched on, waiting 12 s at most. With the links of the
+   * hotel (stage 6, part 5c): the search of a missing one at Booking.com is queued.
    */
   @Get('offers/:id/hotel')
   async offerHotel(
@@ -102,11 +112,39 @@ export class SearchController {
   ): Promise<OfferHotelResponse> {
     const offer = await this.store.findOffer(id);
     if (!offer) throw notFound('Offer not found', SearchErrorCode.offerNotFound);
-    const info = await this.hotels.forOffer(
-      { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId },
-      HOTEL_DETAILS_CARD_WAIT_MS,
-    );
-    return toOfferHotel(info);
+    const [info, links] = await Promise.all([
+      this.hotels.forOffer(
+        { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId },
+        HOTEL_DETAILS_CARD_WAIT_MS,
+        'queue',
+      ),
+      this.links.linksOf(offer),
+    ]);
+    return toOfferHotel(info, links);
+  }
+
+  /**
+   * A manager's link of the hotel at Booking.com (stage 6, part 5c): set (`manual`), or none
+   * (`none`: the worker searches no more). The link must be a page of a hotel at Booking.com.
+   */
+  @Put('offers/:id/booking-link')
+  async setBookingLink(
+    @Param('id', new ZodValidationPipe(IdSchema)) id: string,
+    @Body(new ZodValidationPipe(BookingLinkChangeSchema)) body: BookingLinkChange,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<OfferHotelLinks> {
+    const offer = await this.store.findOffer(id);
+    if (!offer) throw notFound('Offer not found', SearchErrorCode.offerNotFound);
+    try {
+      return await this.links.setBookingUrl(offer, body.url, auth.manager.id);
+    } catch (error) {
+      if (!(error instanceof BadBookingUrlError)) throw error;
+      throw new HttpException(
+        'The link is not a page of a hotel at Booking.com',
+        HttpStatus.BAD_REQUEST,
+        { errorCode: HotelErrorCode.badBookingUrl },
+      );
+    }
   }
 
   /** Asks the supplier for the offer's price again. */
