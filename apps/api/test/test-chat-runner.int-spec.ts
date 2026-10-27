@@ -32,6 +32,7 @@ import {
   toolCalls,
 } from '../src/db/schema.js';
 import type { KnowledgeSearch } from '../src/knowledge/knowledge-search.js';
+import { NO_HOTEL_LINKS } from '../src/hotels/hotel-links.js';
 import { NO_HOTEL_DETAILS } from '../src/search/hotel-details.js';
 import type { SearchOptionsService } from '../src/search/search-options.js';
 import { type StoredOffer, toOfferSummary } from '../src/search/search-store.js';
@@ -199,6 +200,7 @@ describe('the turn of the test chat', () => {
       moduleRef.get(PromptsStore),
       fakeKnowledge,
       NO_HOTEL_DETAILS,
+      NO_HOTEL_LINKS,
       model,
       moduleRef.get(AiRunLog),
       QUIET,
@@ -349,7 +351,7 @@ describe('the turn of the test chat', () => {
       `Нашёл 2: T1 и T2\n\nКак мы храним и используем ваши данные: ${PRIVACY_URL}`,
     );
     expect(row.shown).toEqual(shownTwo());
-    expect(searchCalls).toEqual([{ pageSize: 8 }]);
+    expect(searchCalls).toEqual([{ pageSize: 8, forAi: true }]);
     expect(row.report?.steps).toBe(2);
     expect(row.report?.tools).toEqual([
       {

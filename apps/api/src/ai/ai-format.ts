@@ -47,6 +47,8 @@ export interface OfferView {
   };
   /** The link of the hotel for the customer (stage 6, part 5c): Booking.com, else the page at Kompas; null — none yet. */
   link: string | null;
+  /** The link to this tour at Kompas with the search filled in; null when it cannot be built. */
+  tour_link: string | null;
 }
 
 /** A supplier's text on one line, at most `max` characters: what the model reads of a supplier. */
@@ -77,6 +79,7 @@ export function offerView(offer: OfferSummary, number: number): OfferView {
       flight_back: offer.flightBack,
     },
     link: offer.hotelLink,
+    tour_link: offer.tourLink,
   };
 }
 

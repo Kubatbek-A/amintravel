@@ -61,6 +61,20 @@ describe('offerView', () => {
       price_kgs: '≈ 108 019 сом',
       places: { hotel: 'few', flight_there: 'yes', flight_back: 'request' },
       link: null,
+      tour_link: null,
+    });
+    expect(
+      offerView(
+        {
+          ...OFFER,
+          hotelLink: 'https://www.booking.com/hotel/tr/kompas-four.html',
+          tourLink: 'https://kompastour.com/kg/rus/tours/turkey/kompas_four/?tours_from_id=1',
+        },
+        1,
+      ),
+    ).toMatchObject({
+      link: 'https://www.booking.com/hotel/tr/kompas-four.html',
+      tour_link: 'https://kompastour.com/kg/rus/tours/turkey/kompas_four/?tours_from_id=1',
     });
     expect(JSON.stringify(view)).not.toContain(OFFER.id);
     expect(JSON.stringify(view)).not.toContain('kompas');

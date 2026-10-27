@@ -118,6 +118,7 @@ describe('worker role with the queue', () => {
         'system.watch',
         'hotel.page',
         'hotel.link',
+        'hotel.sync',
         echo.name,
         flaky.name,
         slow.name,

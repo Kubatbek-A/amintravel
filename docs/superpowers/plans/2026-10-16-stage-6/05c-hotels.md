@@ -7472,7 +7472,7 @@ Run: `pnpm vitest run apps/api/test/hotel-sync.int-spec.ts apps/api/src/ai/ai-fo
 
 Expected: падают — `hotel-sync.js` нет, `tour_link`/`hotel_link`/`hotel_rooms` в выводе нет, `AiTools` не принимает девятый аргумент, правила о ссылках нет.
 
-Вывод прогона: __
+Вывод прогона: `Test Files 5 failed (5)`, `Tests 5 failed | 21 passed (26)` — `Cannot find module '../src/hotels/hotel-sync.js'`; правила о ссылках (`link, tour_link, hotel_link`) нет; у `offerView` нет `tour_link`; `get_offer_details` без `hotel_link`/`hotel_rooms`; поиск не ставит задачу ссылки.
 
 - [ ] **Step 2: `HotelSync` и задача `hotel.sync`**
 
@@ -7858,9 +7858,26 @@ Run: `pnpm vitest run apps/api/test/hotel-sync.int-spec.ts apps/api/src/ai apps/
 
 Expected: все файлы проходят.
 
-Вывод прогона: __
+Вывод прогона: первый прогон — `Test Files 1 failed | 27 passed (28)`, `Tests 1 failed | 199 passed (200)` (отступление 1); после правки `test-chat-runner.int-spec.ts` — `Tests 12 passed (12)`; `typecheck`, `lint` — код 0.
 
-**Отступления прогона (задача 5):** __
+**Отступления прогона (задача 5):** 
+
+1. `test-chat-runner.int-spec.ts` (часть 5b) ждал у поиска ровно `{ pageSize: 8 }`; `search_tours` ищет теперь с `forAi: true` (один вариант на отель) — и в тестовом чате так же. Исправлено скриптом:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+p = Path('apps/api/test/test-chat-runner.int-spec.ts')
+t = p.read_text()
+# search_tours asks for one offer per hotel (`forAi`), the test chat as the real chat.
+old = "    expect(searchCalls).toEqual([{ pageSize: 8 }]);\n"
+assert t.count(old) == 1
+p.write_text(t.replace(old, "    expect(searchCalls).toEqual([{ pageSize: 8, forAi: true }]);\n"))
+print('the test chat searches for the AI')
+PY
+```
+
+2. Якорь `FOUND` в `ai-offer-details-tool.spec.ts` (скрипт шага 1) уже учитывает `source`, `rooms`, `notes` из задачи 3 (отступление 6 задачи 3).
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -7868,7 +7885,7 @@ Run: `pnpm exec prettier --write $( (git diff --name-only HEAD; git ls-files --o
 
 Expected: код 0.
 
-Вывод прогона: __
+Вывод прогона: код 0: `Test Files 377 passed (377)`, `Tests 3507 passed (3507)`, `build` — код 0.
 
 - [ ] **Step 6: Коммит**
 

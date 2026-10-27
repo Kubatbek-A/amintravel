@@ -167,3 +167,11 @@ describe('the context of a turn, assembled', () => {
     expect(after.promptVersions['system.agency']).toBe(5);
   });
 });
+
+describe('the rule of the links (stage 6, part 5c)', () => {
+  it('tells the model to send the links of the tools as they are, plain, and never to invent one', () => {
+    expect(AI_RULES).toContain('link, tour_link, hotel_link');
+    expect(AI_RULES).toContain('простым адресом');
+    expect(AI_RULES).toContain('Сам ссылок не придумывай');
+  });
+});

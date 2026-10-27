@@ -23,6 +23,7 @@ import { ConversationsModule } from '../conversations/conversations.module.js';
 import { BookingLinkFinder } from '../hotels/booking-link-finder.js';
 import { HotelJobs } from '../hotels/hotel-jobs.js';
 import { HotelLinkSearch } from '../hotels/hotel-link-search.js';
+import { HotelSync } from '../hotels/hotel-sync.js';
 import { HotelsModule } from '../hotels/hotels.module.js';
 import { DatabaseModule } from '../db/database.module.js';
 import { loggerModule } from '../logging/logger.js';
@@ -44,6 +45,7 @@ import {
   conversationRefreshQueue,
   hotelLinkQueue,
   hotelPageQueue,
+  hotelSyncQueue,
   mediaDescribeQueue,
   mediaFetchQueue,
   mediaTranscribeQueue,
@@ -166,6 +168,8 @@ function appJobHandlers(
     jobHandler(hotelPageQueue, (job) => hotels.readPage(job.data)),
     // The search of the link of a hotel at Booking.com (stage 6, part 5c); its outcome is the output.
     jobHandler(hotelLinkQueue, (job) => hotels.searchLink(job.data, job.signal)),
+    // The daily sync of the hotels (stage 6, part 5c); its counts are the job's output.
+    jobHandler(hotelSyncQueue, (job) => hotels.sync(job.signal)),
   ];
 }
 
@@ -229,6 +233,7 @@ export class WorkerModule {
         // The search of links at Booking.com (stage 6, part 5c): the worker's model, the worker's key.
         BookingLinkFinder,
         HotelLinkSearch,
+        HotelSync,
         HotelJobs,
         {
           provide: JOB_HANDLERS,
