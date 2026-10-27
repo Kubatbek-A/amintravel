@@ -56,7 +56,7 @@
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
 | 1 | `Tests  3423 passed (3423)`, `Test Files  363 passed (363)` (контракты +4, очередь +1, таблицы +4) |
-| 2 | ≈ `Tests  3442`, `Test Files  365` (отчёт +4, ход теста +12) |
+| 2 | `Tests  3439 passed (3439)`, `Test Files  365 passed (365)` (отчёт +4, ход теста +12) |
 | 3 | ≈ `Tests  3447`, `Test Files  366` (API +5) |
 | 4 | ≈ `Tests  3452`, `Test Files  367` (админка +5); `e2e-smoke.sh` — `4 passed`; основной файл админки — рост ≤ 1,5 КБ `gzip` |
 | 5 | те же числа; документы; `pnpm build` — код 0 |
@@ -1174,7 +1174,7 @@ Worker берёт строку `ai_test_turns` (`queued` → `running`), соб�
 
 **Files:**
 - Create: `apps/api/src/ai/test-chat/test-chat-world.ts`, `apps/api/src/ai/test-chat/test-chat-run-log.ts`, `apps/api/src/ai/test-chat/test-chat-report.ts`, `apps/api/src/ai/test-chat/test-chat-report.spec.ts`, `apps/api/src/ai/test-chat/test-chat-retention.ts`, `apps/api/src/ai/test-chat/test-chat-runner.ts`, `apps/api/test/test-chat-runner.int-spec.ts`
-- Modify (скриптом): `apps/api/src/ai/ai-turn.module.ts`, `apps/api/src/worker/worker.module.ts`, `apps/api/src/worker/cleanup.service.ts`
+- Modify (скриптом): `apps/api/src/ai/ai-turn.module.ts`, `apps/api/src/worker/worker.module.ts`, `apps/api/src/worker/cleanup.service.ts`, `apps/api/test/worker-queue.int-spec.ts` (отступление прогона)
 
 **Interfaces:**
 - Produces: `TestChatWorld.load(db, turnId, request, { prompts, now })` → `build`, `number`, `find`, `create`, `leadOf`, `shownState`; `TestChatRunLog` (`AiTurnRunLog`: `runId`, `started`, `calls`, `usage`, `steps`, `costUsd`); `toolSummary`, `toolView`, `handoffView`, `reportOf`; `removeOldTestChatTurns(db, now)`, `TEST_CHAT_RETENTION_HOURS = 24`; `TestChatRunner.run(turnId, signal?, now?)` → `{ outcome: 'done' | 'skipped' | 'failed:<code>' }`, `TEST_CHAT_DEADLINE_MS = 240_000`; `CleanupResult.testChatTurns`.
@@ -1231,9 +1231,9 @@ describe('the report of the test chat', () => {
         { status: 'found', articles: [{ title: 'Виза' }, { title: 'Паспорт' }] },
       ),
     ).toEqual({ status: 'found', titles: ['Виза', 'Паспорт'] });
-    expect(
-      toolSummary('search_knowledge_base', {}, { status: 'not_found', articles: [] }),
-    ).toEqual({ status: 'not_found', titles: [] });
+    expect(toolSummary('search_knowledge_base', {}, { status: 'not_found', articles: [] })).toEqual(
+      { status: 'not_found', titles: [] },
+    );
     expect(
       toolSummary(
         'create_lead',
@@ -1255,7 +1255,11 @@ describe('the report of the test chat', () => {
       newPrice: '963 USD',
     });
     expect(
-      toolSummary('handoff_to_human', { reason: 'complaint', summary: 'x' }, { status: 'handed_over' }),
+      toolSummary(
+        'handoff_to_human',
+        { reason: 'complaint', summary: 'x' },
+        { status: 'handed_over' },
+      ),
     ).toEqual({ simulated: true, topic: 'complaint' });
     expect(toolSummary('get_offer_details', { offer: 'T9' }, { error: 'unknown_offer' })).toEqual({
       error: 'unknown_offer',
@@ -1313,7 +1317,10 @@ describe('the report of the test chat', () => {
     });
     expect(handoffView({ reason: 'lead', leadId: 'nope' }, leadOf)).toBeNull();
     expect(
-      handoffView({ reason: 'asked', topic: 'customer_asked', summary: 'Просит менеджера' }, leadOf),
+      handoffView(
+        { reason: 'asked', topic: 'customer_asked', summary: 'Просит менеджера' },
+        leadOf,
+      ),
     ).toEqual({ reason: 'asked', topic: 'customer_asked', summary: 'Просит менеджера' });
     expect(handoffView({ reason: 'ai_failed' }, leadOf)).toBeNull();
   });
@@ -1729,7 +1736,10 @@ describe('the turn of the test chat', () => {
 
     const row = await turnRow(id);
     expect(row.status).toBe('done');
-    expect(row.reply).toBe('Нашёл 2: T1 и T2');
+    // The first reply of a test links the privacy policy, as a customer's first reply.
+    expect(row.reply).toBe(
+      `Нашёл 2: T1 и T2\n\nКак мы храним и используем ваши данные: ${PRIVACY_URL}`,
+    );
     expect(row.shown).toEqual(shownTwo());
     expect(searchCalls).toEqual([{ pageSize: 8 }]);
     expect(row.report?.steps).toBe(2);
@@ -1824,7 +1834,10 @@ describe('the turn of the test chat', () => {
 
   it('hands over nowhere: handoff_to_human only shows what the AI would do', async () => {
     model.script(
-      modelCall('handoff_to_human', { reason: 'customer_asked', summary: 'Клиент просит менеджера' }),
+      modelCall('handoff_to_human', {
+        reason: 'customer_asked',
+        summary: 'Клиент просит менеджера',
+      }),
       modelText('Менеджер скоро ответит.'),
     );
     const id = await turnWith({ messages: [customer('Позовите менеджера')], shown: [] });
@@ -1874,7 +1887,11 @@ describe('the turn of the test chat', () => {
     expect(row.finishedAt).not.toBeNull();
     expect(row.report).toMatchObject({ steps: 0, costUsd: 0, tools: [], handoff: null });
     const [run] = await db.select().from(aiRuns).where(eq(aiRuns.id, row.aiRunId!));
-    expect(run).toMatchObject({ source: 'test_chat', status: 'failed', error: 'model_unavailable' });
+    expect(run).toMatchObject({
+      source: 'test_chat',
+      status: 'failed',
+      error: 'model_unavailable',
+    });
   });
 
   it('does not start when the daily limit is spent, and asks the model nothing', async () => {
@@ -1990,7 +2007,9 @@ describe('the turn of the test chat', () => {
 
 Run: `pnpm vitest run apps/api/src/ai/test-chat/test-chat-report.spec.ts apps/api/test/test-chat-runner.int-spec.ts`
 
-Expected: FAIL — оба файла не собираются: нет `./test-chat-report.js`, `../src/ai/test-chat/test-chat-runner.js`, `../src/ai/test-chat/test-chat-retention.js`. (Исполнитель вписывает настоящий вывод.)
+Expected: FAIL — оба файла не собираются: нет `./test-chat-report.js`, `../src/ai/test-chat/test-chat-runner.js`, `../src/ai/test-chat/test-chat-retention.js`.
+
+Вывод прогона: `Test Files  2 failed (2)`, `Tests  no tests` — `Cannot find module './test-chat-report.js'`, `Cannot find module '../src/ai/test-chat/test-chat-retention.js'`.
 
 - [ ] **Step 3: Мир теста**
 
@@ -2247,6 +2266,8 @@ export class TestChatRunLog implements AiTurnRunLog {
       ...run,
       turnId: null,
       conversationId: null,
+      // The messages of the test are not rows of `messages` (their ids are made in memory).
+      triggerMessageId: null,
       source: 'test_chat',
     });
     return this.runId;
@@ -2320,7 +2341,8 @@ import type { SimulatedLead } from './test-chat-world.js';
  * name the administrator gave for the lead: nothing of a supplier as it is.
  */
 
-const text = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
+const text = (value: unknown): string | undefined =>
+  typeof value === 'string' ? value : undefined;
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const field = (item: unknown, name: string): unknown =>
   typeof item === 'object' && item !== null ? (item as Record<string, unknown>)[name] : undefined;
@@ -2807,6 +2829,13 @@ edit('apps/api/src/worker/cleanup.service.ts', [
         "      aiTurns: removedAiTurns,\n      testChatTurns: removedTestChatTurns,\n",
     ),
 ])
+# The worker announces the handler of ai.test-turn (a deviation of the run: the list of the test).
+edit('apps/api/test/worker-queue.int-spec.ts', [
+    (
+        "        'ai.reply',\n        'system.watch',\n",
+        "        'ai.reply',\n        'ai.test-turn',\n        'system.watch',\n",
+    ),
+])
 print('worker updated')
 PY
 ```
@@ -2817,18 +2846,24 @@ Expected: `worker updated`.
 
 Run: `pnpm vitest run apps/api/src/ai/test-chat/test-chat-report.spec.ts apps/api/test/test-chat-runner.int-spec.ts apps/api/test/cleanup.int-spec.ts apps/api/test/worker.int-spec.ts apps/api/test/ai-turn.int-spec.ts`
 
-Expected: все проходят (исполнитель вписывает `Tests … passed`). Если `prettier` переформатирует новые файлы — перенести форматирование в план (файл записывается заново).
+Expected: все проходят. Если `prettier` переформатирует новые файлы — перенести форматирование в план (файл записывается заново).
+
+Вывод прогона: `Test Files  5 passed (5)`, `Tests  34 passed (34)`.
+
+**Отступления прогона (задача 2):** (1) `TestChatRunLog.start` пишет `triggerMessageId: null`: `AiTurn` даёт id последнего сообщения истории, а у теста это id в памяти — `ai_runs_trigger_message_id_messages_id_fk` отказывал (8 тестов падали с `23503`); (2) в тесте «searches for real…» ответ — с ссылкой на `/privacy`: это первый ответ теста, как у клиента (ожидание плана её не учитывало); (3) `worker-queue.int-spec.ts` — в списке обработчиков worker добавлен `ai.test-turn` (правка в скрипте шага 8); (4) `prettier` переформатировал `test-chat-report.ts`, `test-chat-report.spec.ts`, `test-chat-runner.int-spec.ts` — файлы в плане записаны заново.
 
 - [ ] **Step 10: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0; `Tests  ≈ 3442 passed`, `Test Files  365` (исполнитель вписывает настоящие числа и отступления).
+Expected: код 0.
+
+Вывод прогона: `Test Files  1 failed | 364 passed (365)`, `Tests  1 failed | 3438 passed (3439)` — упал `worker-queue.int-spec.ts` (список обработчиков без `ai.test-turn`, отступление 3 выше); после правки он отдельно — `11 passed`; `format:check`, `lint`, `build` — код 0. Итого после задачи 2: `Tests  3439 passed (3439)`, `Test Files  365 passed (365)`.
 
 - [ ] **Step 11: Коммит**
 
 ```bash
-git add apps/api/src/ai/test-chat apps/api/src/ai/ai-turn.module.ts apps/api/src/worker/worker.module.ts apps/api/src/worker/cleanup.service.ts apps/api/test/test-chat-runner.int-spec.ts
+git add apps/api/src/ai/test-chat apps/api/src/ai/ai-turn.module.ts apps/api/src/worker/worker.module.ts apps/api/src/worker/cleanup.service.ts apps/api/test/test-chat-runner.int-spec.ts apps/api/test/worker-queue.int-spec.ts docs/superpowers/plans/2026-10-16-stage-6/05b-test-chat.md
 git commit -m "feat(ai): the turn of the test chat in the worker — TestChatWorld over the real search and knowledge base, the pass recorded as test_chat, the report, the job ai.test-turn, the cleanup of the turns
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"

@@ -1,0 +1,201 @@
+import { TEST_CHAT_HANDOFF_TOPICS } from '@amin/contracts';
+import { describe, expect, it } from 'vitest';
+import { HANDOFF_TOPICS } from '../../conversations/system-notes.js';
+import { handoffView, reportOf, toolSummary, toolView } from './test-chat-report.js';
+
+/** The report of a turn of the test chat (stage 6, part 5b): what the panel shows under a reply. */
+describe('the report of the test chat', () => {
+  it('sums up every tool by what it answered the model', () => {
+    expect(
+      toolSummary(
+        'search_tours',
+        {},
+        {
+          status: 'found',
+          found: 3,
+          partial: true,
+          offers: [{ offer: 'T1' }, { offer: 'T2' }, { offer: 'T3' }],
+        },
+      ),
+    ).toEqual({ status: 'found', found: 3, partial: true, offers: ['T1', 'T2', 'T3'] });
+    expect(toolSummary('search_tours', {}, { status: 'nothing_found', found: 0 })).toEqual({
+      status: 'nothing_found',
+      found: 0,
+      partial: false,
+      offers: [],
+    });
+    expect(
+      toolSummary(
+        'get_search_options',
+        {},
+        { departures: ['Бишкек'], countries: ['Турция', 'Египет'], resorts: [], meals: ['AI'] },
+      ),
+    ).toEqual({ departures: 1, countries: 2, resorts: 0, meals: 1 });
+    expect(
+      toolSummary(
+        'get_offer_details',
+        { offer: 'T2' },
+        { status: 'found', offer: 'T2', hotel: 'Hotel 2', hotel_description: 'На первой линии.' },
+      ),
+    ).toEqual({ offer: 'T2', hotel: 'Hotel 2', described: true });
+    expect(
+      toolSummary(
+        'search_knowledge_base',
+        { query: 'виза' },
+        { status: 'found', articles: [{ title: 'Виза' }, { title: 'Паспорт' }] },
+      ),
+    ).toEqual({ status: 'found', titles: ['Виза', 'Паспорт'] });
+    expect(toolSummary('search_knowledge_base', {}, { status: 'not_found', articles: [] })).toEqual(
+      { status: 'not_found', titles: [] },
+    );
+    expect(
+      toolSummary(
+        'create_lead',
+        { offer: 'T1', customer_name: 'Асан', accepted_price: null },
+        { status: 'created', lead_status: 'new', price: '900 USD' },
+      ),
+    ).toEqual({ simulated: true, status: 'created', offer: 'T1', customerName: 'Асан' });
+    expect(
+      toolSummary(
+        'create_lead',
+        { offer: 'T1', customer_name: 'Асан', accepted_price: null },
+        { status: 'price_changed', new_price: '963 USD' },
+      ),
+    ).toEqual({
+      simulated: true,
+      status: 'price_changed',
+      offer: 'T1',
+      customerName: 'Асан',
+      newPrice: '963 USD',
+    });
+    expect(
+      toolSummary(
+        'handoff_to_human',
+        { reason: 'complaint', summary: 'x' },
+        { status: 'handed_over' },
+      ),
+    ).toEqual({ simulated: true, topic: 'complaint' });
+    expect(toolSummary('get_offer_details', { offer: 'T9' }, { error: 'unknown_offer' })).toEqual({
+      error: 'unknown_offer',
+    });
+    expect(
+      toolSummary('search_tours', {}, { error: 'bad_request', field: 'check_in_to', message: 'x' }),
+    ).toEqual({ error: 'bad_request', field: 'check_in_to' });
+    expect(toolSummary('search_tours', {}, null)).toEqual({
+      status: 'found',
+      found: 0,
+      partial: false,
+      offers: [],
+    });
+    expect(toolSummary('unknown_tool', {}, {})).toEqual({});
+  });
+
+  it('shows a call as the panel reads it', () => {
+    expect(
+      toolView({
+        aiRunId: 'run',
+        step: 2,
+        name: 'get_offer_details',
+        input: { offer: 'T9' },
+        output: { error: 'unknown_offer', message: 'x' },
+        error: 'unknown_offer',
+        durationMs: 12.6,
+      }),
+    ).toEqual({
+      step: 2,
+      name: 'get_offer_details',
+      status: 'error',
+      error: 'unknown_offer',
+      durationMs: 13,
+      summary: { error: 'unknown_offer' },
+    });
+  });
+
+  it('tells what the AI would have done with the conversation, and names the same reasons as the API', () => {
+    expect([...TEST_CHAT_HANDOFF_TOPICS]).toEqual([...HANDOFF_TOPICS]);
+    const leads = new Map([['lead-1', { offer: 'T2', customerName: 'Асан' }]]);
+    const leadOf = (id: string) => leads.get(id);
+
+    expect(handoffView(null, leadOf)).toBeNull();
+    expect(handoffView({ reason: 'lead', leadId: 'lead-1' }, leadOf)).toEqual({
+      reason: 'lead',
+      offer: 'T2',
+      customerName: 'Асан',
+      again: false,
+    });
+    expect(handoffView({ reason: 'lead', leadId: 'lead-1', again: true }, leadOf)).toEqual({
+      reason: 'lead',
+      offer: 'T2',
+      customerName: 'Асан',
+      again: true,
+    });
+    expect(handoffView({ reason: 'lead', leadId: 'nope' }, leadOf)).toBeNull();
+    expect(
+      handoffView(
+        { reason: 'asked', topic: 'customer_asked', summary: 'Просит менеджера' },
+        leadOf,
+      ),
+    ).toEqual({ reason: 'asked', topic: 'customer_asked', summary: 'Просит менеджера' });
+    expect(handoffView({ reason: 'ai_failed' }, leadOf)).toBeNull();
+  });
+
+  it('builds the report from the record of the pass, the cost rounded to cents of cents', () => {
+    const report = reportOf(
+      {
+        steps: 2,
+        usage: {
+          inputTokens: 5_200,
+          cacheReadTokens: 4_000,
+          cacheWriteTokens: 0,
+          outputTokens: 140,
+          reasoningTokens: 60,
+        },
+        costUsd: 0.000589999999,
+        calls: [
+          {
+            aiRunId: 'run',
+            step: 1,
+            name: 'handoff_to_human',
+            input: { reason: 'other', summary: 'x' },
+            output: { status: 'handed_over' },
+            durationMs: 1,
+          },
+        ],
+      },
+      {
+        model: 'gpt-6-luna',
+        effort: 'low',
+        promptVersions: { 'system.role': 2 },
+        durationMs: 4_199.6,
+        language: 'ky',
+        handoff: { reason: 'asked', topic: 'other', summary: 'x' },
+      },
+    );
+
+    expect(report).toEqual({
+      model: 'gpt-6-luna',
+      effort: 'low',
+      promptVersions: { 'system.role': 2 },
+      steps: 2,
+      inputTokens: 5_200,
+      cacheReadTokens: 4_000,
+      cacheWriteTokens: 0,
+      outputTokens: 140,
+      reasoningTokens: 60,
+      costUsd: 0.00059,
+      durationMs: 4_200,
+      language: 'ky',
+      tools: [
+        {
+          step: 1,
+          name: 'handoff_to_human',
+          status: 'ok',
+          error: null,
+          durationMs: 1,
+          summary: { simulated: true, topic: 'other' },
+        },
+      ],
+      handoff: { reason: 'asked', topic: 'other', summary: 'x' },
+    });
+  });
+});

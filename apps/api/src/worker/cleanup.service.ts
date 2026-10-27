@@ -4,6 +4,7 @@ import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { LOGIN_WINDOW_MS } from '../auth/login-attempts.service.js';
 import { SESSION_ABSOLUTE_MS } from '../auth/sessions.service.js';
 import { removeOldAiTurns } from '../ai/ai-turn-retention.js';
+import { removeOldTestChatTurns } from '../ai/test-chat/test-chat-retention.js';
 import { removeOldToolCalls } from '../ai/tool-call-retention.js';
 import { expireOldFiles, inBackupWindow } from '../conversations/attachment-retention.js';
 import { removeOldChannelEvents } from '../conversations/channel-event-retention.js';
@@ -30,6 +31,8 @@ export interface CleanupResult {
   toolCalls: number;
   /** Turns of the AI started more than 180 days ago (and over) removed (their passes stay). */
   aiTurns: number;
+  /** Turns of the test chat of the «AI» section older than a day removed (stage 6, part 5b). */
+  testChatTurns: number;
   /**
    * Files of messages stored more than `storage.attachmentDays` ago expired, and profile pictures
    * of customers without a message in those days (stage 6, part 4); none while the days are 0.
@@ -60,7 +63,8 @@ export const PARTIAL_FILE_MAX_AGE_MS = 24 * 60 * 60_000;
  * (`removeOldSearches`; a lead made meanwhile on one of their offers puts its search off, not the
  * cleanup), the failed requests to suppliers older than 30 days (`removeOldSupplierErrors`), the
  * events of the channels received more than 30 days ago (`removeOldChannelEvents`), the turns of
- * the AI started more than 180 days ago and over (`removeOldAiTurns`; their passes stay), and the
+ * the AI started more than 180 days ago and over (`removeOldAiTurns`; their passes stay), the
+ * turns of the test chat older than a day (`removeOldTestChatTurns`, stage 6, part 5b), and the
  * files of messages a killed worker left half-written more than a day ago (FileStorage.sweep; none
  * without a storage; in the first quarter of every hour only).
  */
@@ -110,6 +114,7 @@ export class CleanupService {
     const removedSupplierErrors = await removeOldSupplierErrors(this.db, now);
     const removedChannelEvents = await removeOldChannelEvents(this.db, now);
     const removedAiTurns = await removeOldAiTurns(this.db, now);
+    const removedTestChatTurns = await removeOldTestChatTurns(this.db, now);
     // Once an hour is enough for files a day old: the tree is not walked every 15 minutes.
     const partialFiles =
       now.getUTCMinutes() < 15
@@ -124,6 +129,7 @@ export class CleanupService {
       channelEvents: removedChannelEvents,
       toolCalls: removedToolCalls,
       aiTurns: removedAiTurns,
+      testChatTurns: removedTestChatTurns,
       expiredAttachments: expired.attachments,
       expiredAvatars: expired.avatars,
       removedFiles: files.removed,

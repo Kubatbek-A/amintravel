@@ -13,6 +13,7 @@ import { AiModule } from './ai.module.js';
 import { ConversationOffers } from './conversation-offers.js';
 import { MODEL_CLIENT, type ModelClient, NoKeyModelClient } from './model-client.js';
 import { OpenAiModelClient } from './openai-model-client.js';
+import { TestChatRunner } from './test-chat/test-chat-runner.js';
 
 export interface AiTurnModuleOptions {
   /** The model instead of OpenAI's: the tests' ScriptedModelClient. */
@@ -27,7 +28,8 @@ export interface AiTurnModuleOptions {
  * so is the recheck of a lead (AiLeads, part 3) and the search of the knowledge base (stage 5,
  * part 2: KnowledgeSearch, one query to the database). The first reply of a conversation links the
  * privacy policy at the domain of the panel (stage 6, part 4: PRIVACY_PAGE_URL; none without
- * `DOMAIN`).
+ * `DOMAIN`). The turn of the test chat of the «AI» section (stage 6, part 5b: TestChatRunner) runs
+ * over the same model, search, knowledge base and prompts.
  */
 @Module({})
 export class AiTurnModule {
@@ -57,8 +59,9 @@ export class AiTurnModule {
         AiTools,
         AiRunLog,
         AiTurn,
+        TestChatRunner,
       ],
-      exports: [AiTurn, AiRunLog, MODEL_CLIENT],
+      exports: [AiTurn, AiRunLog, MODEL_CLIENT, TestChatRunner],
     };
   }
 }

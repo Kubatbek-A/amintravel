@@ -114,6 +114,7 @@ describe('worker role with the queue', () => {
         'channel.reconcile',
         'conversation.refresh',
         'ai.reply',
+        'ai.test-turn',
         'system.watch',
         echo.name,
         flaky.name,
