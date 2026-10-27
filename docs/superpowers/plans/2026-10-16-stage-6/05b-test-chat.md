@@ -4369,7 +4369,7 @@ edit(MAP, [
 ])
 p = Path(MAP)
 text = p.read_text().rstrip('\n')
-text += '\n' + '''- **Часть 5b** — план `05b-test-chat.md` (4 задачи кода, задача документов и шаги координатора после выкладки; по слову владельца 2026-10-27 — план fable, выполнение opus, без построчной проверки, исправлений и итоговой проверки): контракты `ai-test-chat.ts`; миграция `0039_test_chat` (`ai_test_turns`, `ai_runs.source` `chat`/`test_chat`, `ai_runs.conversation_id` без `NOT NULL`); очередь `ai.test-turn`; `TestChatWorld`, `TestChatRunLog`, отчёт, `TestChatRunner` в `AiTurnModule` и worker; `cleanup.run` — `removeOldTestChatTurns` (сутки); API `POST /api/test-chat/turns`, `GET /api/test-chat/turns/:id` (только `admin`; 409 `TEST_CHAT_BUSY`; `timeout` через 5 минут); вкладка «AI → Тестовый чат» (отдельный чанк), «тест» в «Расходе»; «Ошибки → AI» и `ai_failing` — только проходы с диалогом. Основа — `main` 0e17330. Тесты: 3414 → __ (файлов 360 → __). Основной файл админки: 132 750 → __ байт (`gzip -9`). `e2e-smoke.sh` — `4 passed`. Отступления прогона (каждое — в плане у своего шага): __ (исполнитель).
+text += '\n' + '''- **Часть 5b** — план `05b-test-chat.md` (4 задачи кода, задача документов и шаги координатора после выкладки; по слову владельца 2026-10-27 — план fable, выполнение opus, без построчной проверки, исправлений и итоговой проверки): контракты `ai-test-chat.ts`; миграция `0039_test_chat` (`ai_test_turns`, `ai_runs.source` `chat`/`test_chat`, `ai_runs.conversation_id` без `NOT NULL`); очередь `ai.test-turn`; `TestChatWorld`, `TestChatRunLog`, отчёт, `TestChatRunner` в `AiTurnModule` и worker; `cleanup.run` — `removeOldTestChatTurns` (сутки); API `POST /api/test-chat/turns`, `GET /api/test-chat/turns/:id` (только `admin`; 409 `TEST_CHAT_BUSY`; `timeout` через 5 минут); вкладка «AI → Тестовый чат» (отдельный чанк), «тест» в «Расходе»; «Ошибки → AI» и `ai_failing` — только проходы с диалогом. Основа — `main` 0e17330. Тесты: 3414 → 3449 (файлов 360 → 367; по задачам 3423/363, 3439/365, 3444/366, 3449/367). Основной файл админки: 132 754 → 133 767 байт (`gzip -9`, +1 013), вкладка — свой файл `test-chat-tab-*.js` (`gzip` 3,77 кБ). `e2e-smoke.sh` — `4 passed`, `error lines: 0`. Отступления прогона (каждое — в плане у своего шага): задача 1 — статус `odd` в тесте таблиц вставляется с `finished_at`; `ai_test_turns` добавлена в TRUNCATE `schema.int-spec.ts` и DROP `migrate.int-spec.ts`; drizzle-kit назвал внешние ключи как в плане; задача 2 — `TestChatRunLog.start` пишет `triggerMessageId: null` (id сообщений теста — в памяти, внешний ключ на `messages` отказывал); первый ответ теста с ссылкой на `/privacy` (ожидание теста поиска); `ai.test-turn` в списке обработчиков `worker-queue.int-spec.ts`; задача 3 — `payload: body as object` в тесте API; пайп id прямо в `@Param` (`no-useless-assignment`); задача 4 — `turn === undefined ||` в `TurnOutcome` (тип); второй «Что сделал AI» в тесте — `.at(-1)`; во всех задачах — форматирование `prettier` перенесено в план. Ложные падения общего прогона (отдельно проходят): `ai-knowledge-edit.spec.tsx` (задача 1), `message-sender`, `channel-pipeline`, `waha-pipeline` (задача 4).
   - После выкладки __ (координатор, 2026-__): __ (числа задачи 6 плана: миграций, строк `ai_test_turns`, страница, ход через API, ничего клиентского, расход).''' + '\n'
 p.write_text(text)
 print('documents updated')
@@ -4377,6 +4377,8 @@ PY
 ```
 
 Expected: `documents updated`. Прочерки `__` в «Итогах» исполнитель заменяет своими числами (тесты, файлы, размер основного файла, отступления) в этом же шаге; строку «После выкладки» заполняет координатор после задачи 6.
+
+Вывод прогона: `documents updated`; числа исполнителя вписаны прямо в текст скрипта выше (строка «Часть 5b» «Итогов»), так что скрипт плана и карта совпадают.
 
 - [ ] **Step 2: Вписать числа в план**
 
@@ -4387,6 +4389,8 @@ Expected: `documents updated`. Прочерки `__` в «Итогах» исп�
 Run: `pnpm check`
 
 Expected: код 0; числа — как после задачи 4; `pnpm build` (отдельно) — код 0.
+
+Вывод прогона: `Test Files  1 failed | 366 passed (367)`, `Tests  1 failed | 3448 passed (3449)` — упал только известный ложный `samo-prices.spec.ts › a large answer` (отдельно `59 passed`); `typecheck`, `lint`, `format:check` — код 0; `pnpm build` отдельно — код 0.
 
 - [ ] **Step 4: Коммит**
 
