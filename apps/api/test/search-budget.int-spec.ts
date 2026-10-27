@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
 import { offers, searches, suppliers } from '../src/db/schema.js';
+import { HotelMatches } from '../src/hotels/hotel-matches.js';
 import { SearchCatalog } from '../src/search/search-catalog.js';
 import { queryHash } from '../src/search/search-plan.js';
 import { budgetCurrenciesOf } from '../src/search/search-results.js';
@@ -115,6 +116,7 @@ describe('a budget the results could not apply', () => {
       settings,
       quiet,
       1_000,
+      app.get(HotelMatches),
     ).search(query);
   };
 

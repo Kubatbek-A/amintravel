@@ -12,6 +12,7 @@ import {
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger } from 'nestjs-pino';
 import type { Search } from '../db/schema.js';
+import { HotelMatches } from '../hotels/hotel-matches.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
@@ -28,7 +29,14 @@ import {
   SEARCH_TIME_ZONE,
   splitDates,
 } from './search-plan.js';
-import { compareOffers, keepsOffer, missingBudgetRates, toOfferRecord } from './search-results.js';
+import {
+  compareOffers,
+  dropTwinOffers,
+  hotelKeyOf,
+  keepsOffer,
+  missingBudgetRates,
+  toOfferRecord,
+} from './search-results.js';
 import { type OfferRecord, SearchStore, toOfferSummary } from './search-store.js';
 
 /**
@@ -65,6 +73,11 @@ export interface SearchOptions {
   conversationId?: string;
   /** Offers in the answer; the rest are read by page. */
   pageSize?: number;
+  /**
+   * The AI's search (stage 6, part 5c): one offer per hotel in the answer (the best of each by
+   * `hotel_key`); the panel's search gets every offer.
+   */
+  forAi?: boolean;
 }
 
 /** What one request to a supplier ended with. */
@@ -104,6 +117,7 @@ export class SearchService {
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     @InjectPinoLogger(SearchService.name) private readonly logger: SearchLogger,
     @Inject(SEARCH_DEADLINE) private readonly deadlineMs: number,
+    @Inject(HotelMatches) private readonly hotels: Pick<HotelMatches, 'canonicalMany'>,
   ) {}
 
   async search(query: SearchQuery, options: SearchOptions = {}): Promise<SearchResponse> {
@@ -128,7 +142,7 @@ export class SearchService {
     const cacheMinutes = await this.settings.get('search.cacheMinutes');
     if (cacheMinutes > 0) {
       const earlier = await this.store.findReusable(hash, cacheMinutes * 60_000);
-      if (earlier) return this.#results(earlier, true, pageSize);
+      if (earlier) return this.#results(earlier, true, pageSize, options);
     }
 
     const match = await this.catalog.match(query, await this.suppliers.searchable());
@@ -162,6 +176,21 @@ export class SearchService {
       }
     }
     records.sort(compareOffers);
+    // The hotel each offer stands for (stage 6, part 5c): its twin at Kompas, or itself; then the
+    // twins of the same tour at the other supplier go — the cheapest of each stays.
+    const canonical = await this.hotels.canonicalMany(
+      records.map((record) => ({
+        supplierId: record.supplierId,
+        hotelExternalId: record.hotelExternalId,
+      })),
+    );
+    for (const record of records) {
+      const own = hotelKeyOf(record.supplierId, record.hotelExternalId);
+      const twin = canonical.get(own);
+      record.hotelKey =
+        twin === undefined ? own : hotelKeyOf(twin.supplierId, twin.hotelExternalId);
+    }
+    const { kept: offersKept, dropped: twins } = dropTwinOffers(records);
     const withoutRate = [
       ...new Set(
         records.filter((record) => record.fxRate === null).map((record) => record.currency),
@@ -195,14 +224,15 @@ export class SearchService {
       partial,
       supplierResults: statuses,
       durationMs: Math.round(performance.now() - started),
-      offers: records,
+      offers: offersKept,
     });
     this.logger.info(
       {
         searchId: search.id,
         durationMs: search.durationMs,
         partial,
-        offers: records.length,
+        offers: offersKept.length,
+        twins,
         suppliers: statuses.map((status) => ({
           supplier: status.supplier,
           outcome: status.outcome,
@@ -213,7 +243,7 @@ export class SearchService {
       },
       'search done',
     );
-    return this.#results(search, false, pageSize);
+    return this.#results(search, false, pageSize, options);
   }
 
   /** Page `page` of a search's offers; undefined when there is no such search. */
@@ -307,9 +337,14 @@ export class SearchService {
     }
   }
 
-  async #results(search: Search, cached: boolean, pageSize: number): Promise<SearchResults> {
+  async #results(
+    search: Search,
+    cached: boolean,
+    pageSize: number,
+    options: SearchOptions,
+  ): Promise<SearchResults> {
     const [offers, missing] = await Promise.all([
-      this.store.page(search.id, 1, pageSize),
+      this.store.page(search.id, 1, pageSize, { distinctHotels: options.forAi === true }),
       this.#missingRates(search),
     ]);
     return {

@@ -2068,7 +2068,7 @@ Run: `pnpm vitest run apps/api/src/hotels/hotel-matching.spec.ts apps/api/src/se
 
 Expected: все три падают — модулей `hotel-matching.js`, `hotel-matches.js`, `hotels.module.js` нет; `dropTwinOffers` не экспортируется.
 
-Вывод прогона: __
+Вывод прогона: `Test Files 3 failed (3)`, `Tests 2 failed | 37 passed (39)` — `Cannot find module './hotel-matching.js'`, `Cannot find module '../src/hotels/hotel-matches.js'`, `TypeError: hotelKeyOf is not a function` (два новых теста `search-results.spec.ts`).
 
 - [ ] **Step 2: Сопоставление — чистые функции**
 
@@ -2845,9 +2845,9 @@ Run: `pnpm vitest run apps/api/src/hotels apps/api/src/search/search-results.spe
 
 Expected: все файлы проходят.
 
-Вывод прогона: __
+Вывод прогона: `Test Files 8 passed (8)`, `Tests 135 passed (135)`.
 
-**Отступления прогона (задача 2):** __
+**Отступления прогона (задача 2):** нет.
 
 - [ ] **Step 6: Прогнать все проверки**
 
@@ -2855,7 +2855,7 @@ Run: `pnpm exec prettier --write $( (git diff --name-only HEAD; git ls-files --o
 
 Expected: код 0.
 
-Вывод прогона: __
+Вывод прогона: `Test Files 1 failed | 370 passed (371)`, `Tests 1 failed | 3478 passed (3479)` — упал только `samo-prices.spec.ts › a large answer` (известный нестабильный под нагрузкой); отдельно — `Tests 59 passed (59)`; `build` — код 0. Итого после задачи: `Test Files 371 passed (371)`, `Tests 3479 passed (3479)`.
 
 - [ ] **Step 7: Коммит**
 

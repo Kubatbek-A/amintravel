@@ -9,6 +9,8 @@ import {
   starsOf,
   toCents,
   toOfferRecord,
+  dropTwinOffers,
+  hotelKeyOf,
 } from './search-results.js';
 import type { OfferRecord } from './search-store.js';
 
@@ -282,5 +284,57 @@ describe('the order of the results', () => {
 
     expect(sorted(offers)).toEqual(['a1', 'a2', 'b']);
     expect(sorted([...offers].reverse())).toEqual(['a1', 'a2', 'b']);
+  });
+});
+
+describe('the twins of an offer at the other supplier (stage 6, part 5c)', () => {
+  const record = (supplierId: string, hotel: string, price: number, changes = {}) =>
+    ({
+      supplierId,
+      externalOfferId: `${supplierId}-${hotel}-${price}`,
+      request: {},
+      hotelExternalId: hotel,
+      hotelName: `Hotel ${hotel}`,
+      resortExternalId: '1',
+      resortName: 'Анталья',
+      stars: 4,
+      category: '4*',
+      room: 'Standard Room',
+      meal: 'AI',
+      checkIn: '2026-12-01',
+      nights: 7,
+      adults: 2,
+      childrenAges: [],
+      price,
+      currency: 'USD',
+      priceKgs: null,
+      fxRate: null,
+      hotelAvailability: 'yes',
+      flightThere: 'yes',
+      flightBack: 'yes',
+      instantConfirmation: null,
+      raw: {},
+      hotelKey: hotelKeyOf('k', '1'),
+      ...changes,
+    }) as OfferRecord;
+
+  it('drops the dearer offer of the same hotel, date, nights, room and meal, whatever the spelling', () => {
+    const kept = record('k', '1', 700);
+    const twin = record('c', '71', 720, { room: 'STANDARD  room', meal: 'ai' });
+    const other = record('c', '71', 730, { room: 'Deluxe Room' });
+    const later = record('k', '1', 800, { checkIn: '2026-12-02' });
+
+    const outcome = dropTwinOffers([kept, twin, other, later]);
+
+    expect(outcome.kept).toEqual([kept, other, later]);
+    expect(outcome.dropped).toBe(1);
+  });
+
+  it('keeps an offer whose hotel has no key as its own hotel', () => {
+    const one = record('k', '1', 700, { hotelKey: null });
+    const two = record('k', '1', 710, { hotelKey: null });
+    const three = record('c', '1', 720, { hotelKey: null });
+
+    expect(dropTwinOffers([one, two, three])).toEqual({ kept: [one, three], dropped: 1 });
   });
 });

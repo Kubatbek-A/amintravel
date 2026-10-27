@@ -158,12 +158,37 @@ export class SearchStore {
       .groupBy(offers.currency);
   }
 
-  /** Page `page` (from 1) of a search's offers, `size` to a page, cheapest first. */
-  async page(searchId: string, page: number, size: number): Promise<StoredOffer[]> {
+  /**
+   * Page `page` (from 1) of a search's offers, `size` to a page, cheapest first. With
+   * `distinctHotels` (stage 6, part 5c: the AI's page) — the best offer of each hotel only, by
+   * `hotel_key` (an offer without one is its own hotel): the ranks of the best offers come from one
+   * grouped read of the search's offers (by the index of the search), then the page of them.
+   */
+  async page(
+    searchId: string,
+    page: number,
+    size: number,
+    options: { distinctHotels?: boolean } = {},
+  ): Promise<StoredOffer[]> {
     if (!(page >= 1 && size >= 1)) {
       throw new RangeError(`a page and its size start at 1 (page ${page}, size ${size})`);
     }
     const first = (page - 1) * size + 1;
+    if (options.distinctHotels === true) {
+      return this.db
+        .select({ ...getTableColumns(offers), supplierCode: suppliers.code })
+        .from(offers)
+        .innerJoin(suppliers, eq(suppliers.id, offers.supplierId))
+        .where(
+          and(
+            eq(offers.searchId, searchId),
+            sql`${offers.rank} in (select min(o.rank) from offers o where o.search_id = ${searchId} group by coalesce(o.hotel_key, o.supplier_id::text || ':' || o.hotel_external_id))`,
+          ),
+        )
+        .orderBy(asc(offers.rank))
+        .limit(size)
+        .offset(first - 1);
+    }
     return this.db
       .select({ ...getTableColumns(offers), supplierCode: suppliers.code })
       .from(offers)
