@@ -10,6 +10,7 @@ import {
 } from '@amin/contracts';
 import type { ResponseUsage } from 'openai/resources/responses/responses';
 import type { Message } from '../../db/schema.js';
+import type { HotelLinks } from '../../hotels/hotel-links.js';
 import {
   fitArticles,
   type KnowledgeFound,
@@ -111,6 +112,18 @@ export const EVAL_COUNTRIES = ['Египет', 'ОАЭ', 'Турция'] as cons
 export const EVAL_MEALS = ['AI', 'BB', 'FB', 'HB', 'RO', 'UAI'] as const;
 /** The supplier of the test offers (the model never sees it). */
 const EVAL_SUPPLIER = 'eval';
+
+/** The page of a test hotel at Booking.com, made up (stage 6, part 5g: the checks of the list). */
+export const evalHotelLink = (hotel: string): string =>
+  `https://www.booking.com/hotel/tr/${hotel.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.html`;
+/** A link of a tour as long as the ones of Kompas, made up: it must never reach the customer. */
+const evalTourLink = (offer: StoredOffer): string =>
+  `https://kompastour.com/kg/rus/tours/turkey/${offer.hotelExternalId}/?tours_from_id=1&tour_id=0x${'0'.repeat(300)}`;
+/** The links of the hotels of the test dialogues (HotelLinks's `linkFor`): made up. */
+export const EVAL_HOTEL_LINKS: Pick<HotelLinks, 'linkFor'> = {
+  linkFor: (offer) =>
+    Promise.resolve({ hotel: evalHotelLink(offer.hotelName), tour: evalTourLink(offer) }),
+};
 
 /** The new price a recheck finds in a dialogue of `changed`: 7 % more, in whole dollars. */
 export const changedPrice = (price: number): number => Math.round(price * 1.07);
@@ -278,6 +291,8 @@ export interface EvalWorldOptions {
 export class EvalWorld {
   readonly #dialogues = new Map<string, EvalDialogue>();
   readonly #offers = new Map<string, StoredOffer>();
+  /** The city of the departure of each search, by its id (the head of a list of variants). */
+  readonly #departures = new Map<string, string>();
 
   constructor(private readonly config: EvalWorldOptions) {}
 
@@ -338,6 +353,7 @@ export class EvalWorld {
               this.#withinBudget(hotel.price, query.budget),
           ).sort((a, b) => a.price - b.price);
     const searchId = randomUUID();
+    this.#departures.set(searchId, query.departure);
     const offers = hotels.map((hotel, index) => {
       const offer = this.#offer(hotel, query, searchId, index + 1, now);
       this.#offers.set(offer.id, offer);
@@ -354,7 +370,7 @@ export class EvalWorld {
       total: offers.length,
       offers: offers
         .slice(0, options.pageSize ?? offers.length)
-        .map((offer) => toOfferSummary(offer)),
+        .map((offer) => toOfferSummary(offer, evalHotelLink(offer.hotelName), evalTourLink(offer))),
     });
   }
 
@@ -402,6 +418,8 @@ export class EvalWorld {
       return Promise.resolve({ kind: 'failed', error: 'timeout' });
     }
     const searchId = randomUUID();
+    const departure = this.#departures.get(offer.searchId);
+    if (departure !== undefined) this.#departures.set(searchId, departure);
     const rooms = [{ room: offer.room, extra: 0 }, ...EVAL_VARIANT_ROOMS];
     const variants = rooms.map((variant, index): StoredOffer => {
       const price = offer.price + variant.extra;
@@ -423,7 +441,10 @@ export class EvalWorld {
       searchId,
       cached: false,
       total: variants.length,
-      offers: variants.map((row) => toOfferSummary(row)),
+      offers: variants.map((row) =>
+        toOfferSummary(row, evalHotelLink(row.hotelName), evalTourLink(row)),
+      ),
+      ...(departure === undefined ? {} : { departure }),
     });
   }
 

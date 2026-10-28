@@ -2162,9 +2162,17 @@ edit('apps/api/src/ai/eval/eval-checks.spec.ts', [
     const search = {
       name: 'search_tours',
       input: {},
-      output: { status: 'found', offers: [{ offer: '№1' }, { offer: '№2' }], customer_gets_list: true },
+      output: {
+        status: 'found',
+        offers: [{ offer: '№1' }, { offer: '№2' }],
+        customer_gets_list: true,
+      },
     };
-    const list = (text: string, kind: 'hotels' | 'variants' = 'hotels') => ({ kind, text, count: 2 });
+    const list = (text: string, kind: 'hotels' | 'variants' = 'hotels') => ({
+      kind,
+      text,
+      count: 2,
+    });
     const good = list(
       'Шапка\\n\\n№1 Sea Breeze Resort 4* (Кемер)\\nhttps://www.booking.com/hotel/tr/a.html\\n\\n№2 Olive Coast Hotel 3* (Сиде)',
     );
@@ -2187,7 +2195,10 @@ edit('apps/api/src/ai/eval/eval-checks.spec.ts', [
     expect(
       violations(
         'Вот:',
-        list('x\\nhttps://www.booking.com/a.html\\nhttps://www.booking.com/b.html\\n№1 A\\n№2 B', 'variants'),
+        list(
+          'x\\nhttps://www.booking.com/a.html\\nhttps://www.booking.com/b.html\\n№1 A\\n№2 B',
+          'variants',
+        ),
       ),
     ).toEqual(['list_links']);
     expect(violations('Ссылка: https://www.booking.com/hotel/tr/a.html', good)).toEqual([
@@ -2303,7 +2314,7 @@ pnpm vitest run apps/api/src/ai/eval
 
 Expected: скрипт — без ошибок; падают новые тесты `eval-checks.spec.ts` (нет кодов списка), `ai-eval.spec.ts` (список не в истории — `price_not_from_tool`; нет `link_in_reply`; нет сценария с `/tours/`), `eval-world.spec.ts` (нет ссылок и `departure`).
 
-**Применение:** _вписать при применении_
+**Применение:** скрипт — без ошибок; `Test Files 3 failed | 1 passed (4)`, `Tests 5 failed | 48 passed (53)`: `ai-eval.spec.ts` — новый прогон даёт `t-list` `["fact_missing", "price_not_from_tool"]` (списка нет ни в проверке, ни в истории — ход 2 назвал 999 USD), сценарий с `/tours/` не найден; `eval-checks.spec.ts` — `expected [] to deeply equal [ 'list_missing' ]`; `eval-world.spec.ts` — `hotelLink` `null`, `departure` `undefined`.
 
 - [ ] **Step 2: Код**
 
@@ -2539,7 +2550,7 @@ PY
 
 Expected: без ошибок.
 
-**Применение:** _вписать при применении_
+**Применение:** скрипт — без ошибок с первого раза.
 
 - [ ] **Step 3: Проверить**
 
@@ -2555,7 +2566,7 @@ pnpm check
 
 Expected: prettier — чисто; `tsc` — 0; `eslint` — 0; тесты `apps/api/src/ai` — все `passed`; `pnpm check` — код 0, `Tests` +2 против задачи 1.
 
-**Применение:** _вписать при применении_
+**Применение:** prettier — сначала `Code style issues found` в `eval-checks.spec.ts` (три переноса строк — внесены в текст шага 1 выше), затем чисто; `tsc` — 0; `eslint` — 0; `apps/api/src/ai` — `Test Files 26 passed (26)`, `Tests 181 passed (181)`. `pnpm check` — `Test Files 1 failed | 383 passed (384)`, `Tests 1 failed | 3571 passed (3572)`: упал только `samo-prices.spec.ts` › a large answer (известный нестабильный под нагрузкой; отдельно — `Tests 60 passed (60)`), `pnpm build` после — код 0. Итого 3572 = 3570 + 2, как ожидалось.
 
 - [ ] **Step 4: Коммит**
 

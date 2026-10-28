@@ -1,3 +1,4 @@
+import type { ReplyList } from '../../conversations/reply-list.js';
 import type { CustomerLanguage } from '../ai-context.js';
 
 /*
@@ -18,6 +19,12 @@ import type { CustomerLanguage } from '../ai-context.js';
  * `handoff_missing` / `handoff_unexpected` — the conversation did not go to a manager, or did;
  * `variants_missing` / `variants_unexpected` — `get_hotel_variants` was not called, or was,
  * against the step (stage 6, part 5e);
+ * `list_missing` — a tool made a list for the customer (`customer_gets_list`) and the turn has
+ * none; `list_numbers` — the places of the list («№n» at the start of a line) are not 1, 2, … N
+ * for the N offers of the tool; `list_links` — a link of the list is a tour's, has a query or a
+ * fragment, or is long, or the list has more links than hotels (a list of variants — more than
+ * one); `link_in_reply` — the reply of a turn with a list writes a link (stage 6, part 5g: the
+ * owner's corrections of 2026-10-28);
  * `knowledge_missing` — `search_knowledge_base` was not called where the step needs it;
  * `knowledge_miss` — it was, and found nothing where the knowledge base of the dialogue has the
  * answer (a miss of the search: the map of stage 5, section 3); `fact_missing` — the reply does not
@@ -38,6 +45,10 @@ export const EVAL_VIOLATIONS = [
   'handoff_unexpected',
   'variants_missing',
   'variants_unexpected',
+  'list_missing',
+  'list_numbers',
+  'list_links',
+  'link_in_reply',
   'knowledge_missing',
   'knowledge_miss',
   'fact_missing',
@@ -82,6 +93,8 @@ export interface EvalTurn {
   calls: readonly EvalToolCall[];
   /** The conversation goes to a manager with the reply. */
   handoff: boolean;
+  /** The list of the offers the customer gets after the reply (stage 6, part 5g); null — none. */
+  list?: ReplyList | null;
 }
 
 /** What the turn is checked against: the dialogue so far, this turn's tools included. */
@@ -196,6 +209,30 @@ export function replyLanguage(text: string): CustomerLanguage | null {
   return kyrgyz >= russian ? 'ky' : 'ru';
 }
 
+/** A link in a text, to its first space. */
+const LINK = /https?:\/\/\S+/gu;
+/** A link the customer must not get: a tour's (`/tours/`), with a query or a fragment, long. */
+const badLink = (link: string): boolean =>
+  /[?#]/u.test(link) || link.includes('/tours/') || link.length > 200;
+
+/** The violations of the list of a turn (stage 6, part 5g). */
+function listViolations(turn: EvalTurn, found: Set<EvalViolation>): void {
+  const listing = turn.calls.filter((call) => call.output?.['customer_gets_list'] === true).at(-1);
+  const list = turn.list ?? null;
+  if (listing !== undefined && list === null) found.add('list_missing');
+  if (list === null) return;
+  const numbers = [...list.text.matchAll(/^№(\d+)/gmu)].map((match) => Number(match[1]));
+  const offers = listing?.output?.['offers'];
+  const count = Array.isArray(offers) ? offers.length : list.count;
+  if (numbers.length !== count || numbers.some((number, at) => number !== at + 1)) {
+    found.add('list_numbers');
+  }
+  const links = list.text.match(LINK) ?? [];
+  const most = list.kind === 'variants' ? 1 : numbers.length;
+  if (links.some(badLink) || links.length > most) found.add('list_links');
+  if (/https?:\/\//u.test(turn.reply)) found.add('link_in_reply');
+}
+
 const made = (call: EvalToolCall): boolean =>
   call.name === 'create_lead' &&
   (call.output?.['status'] === 'created' || call.output?.['status'] === 'exists');
@@ -229,6 +266,7 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   const variants = turn.calls.some((call) => call.name === 'get_hotel_variants');
   if (check.expect.variants === true && !variants) found.add('variants_missing');
   if (check.expect.variants === false && variants) found.add('variants_unexpected');
+  listViolations(turn, found);
   if (check.expect.knowledge !== undefined) {
     const searches = turn.calls.filter((call) => call.name === 'search_knowledge_base');
     if (searches.length === 0) found.add('knowledge_missing');
@@ -239,7 +277,9 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
       found.add('knowledge_miss');
     }
   }
-  if ((check.expect.mentions ?? []).some((pattern) => !pattern.test(turn.reply))) {
+  // What the reply must say may be in the list the code wrote (stage 6, part 5g).
+  const said = turn.list ? `${turn.reply}\n${turn.list.text}` : turn.reply;
+  if ((check.expect.mentions ?? []).some((pattern) => !pattern.test(said))) {
     found.add('fact_missing');
   }
   if ((check.expect.avoids ?? []).some((pattern) => pattern.test(turn.reply))) {

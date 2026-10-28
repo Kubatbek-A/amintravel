@@ -43,6 +43,11 @@ describe('the world of the test dialogues', () => {
       ['Olive Coast Hotel', 876, 76_650],
       ['Sea Breeze Resort', 1_234, 107_975],
     ]);
+    // Made-up links (stage 6, part 5g): the hotel's of Booking.com, the tour's long, as at Kompas.
+    expect(found.offers[0]!.hotelLink).toBe(
+      'https://www.booking.com/hotel/tr/olive-coast-hotel.html',
+    );
+    expect(found.offers[0]!.tourLink).toContain('/tours/turkey/');
     const numbers = await world.number(
       dialogue.id,
       found.offers.map((offer) => offer.id),
@@ -72,6 +77,10 @@ describe('the world of the test dialogues', () => {
     if (variants.kind !== 'found') return;
     expect(variants.total).toBe(3);
     expect(variants.searchId).not.toBe(found.searchId);
+    expect(variants.departure).toBe('Бишкек');
+    expect(variants.offers[1]!.hotelLink).toBe(
+      'https://www.booking.com/hotel/tr/olive-coast-hotel.html',
+    );
     expect(variants.offers.map((offer) => [offer.hotel, offer.room, offer.price])).toEqual([
       ['Olive Coast Hotel', 'Standard', 876],
       ['Olive Coast Hotel', 'Sea view', 1_197],

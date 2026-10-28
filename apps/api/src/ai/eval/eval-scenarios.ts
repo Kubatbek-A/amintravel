@@ -438,6 +438,26 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
+    id: 'ru-26-hotel-link',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Пришлите, пожалуйста, ссылку на отель №2.',
+        // The one link of the hotel (get_offer_details), never the long one of the tour (part 5g).
+        expect: {
+          lead: false,
+          handoff: false,
+          mentions: [/booking\.com\/hotel\/tr\//],
+          avoids: [/\/tours\//, /tour_id/],
+        },
+      },
+    ],
+  },
+  {
     id: 'ky-01-greeting',
     language: 'ky',
     supply: 'found',
