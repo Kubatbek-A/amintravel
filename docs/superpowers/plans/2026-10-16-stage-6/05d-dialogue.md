@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ] `) syntax for tracking.
 
-**Основа — `main` `ef407e9`** (часть 5c слита и выложена; в журнале 41 миграция (`0000`–`0040`), последняя `0040_hotels`; `Tests` и `Test Files` — исполнитель вписывает из `pnpm check` до первой задачи). Рабочая ветка `stage-6-dialogue` (worktree `$S/dialogue-run`, `S=/private/tmp/claude-501/-Users-gulbadam-Desktop-Own-untitled-folder/05ff7293-c1d9-4aba-9f40-ed3079fc8e8c/scratchpad`). **Миграции нет** (номер `0041` не занимается: подборки выводятся из `offers.search_id` и `conversation_offers.shown_at`, которые уже есть).
+**Основа — `main` `ef407e9`** (часть 5c слита и выложена; в журнале 41 миграция (`0000`–`0040`), последняя `0040_hotels`; `pnpm check` прогона исполнителя на `ef407e9`: `Test Files 380`, `Tests 3521` — `1 failed | 3520 passed`, единственное падение — известное ложное `samo-prices.spec.ts › a large answer` под нагрузкой). Рабочая ветка `stage-6-dialogue` (worktree `$S/dialogue-run`, `S=/private/tmp/claude-501/-Users-gulbadam-Desktop-Own-untitled-folder/05ff7293-c1d9-4aba-9f40-ed3079fc8e8c/scratchpad`). **Миграции нет** (номер `0041` не занимается: подборки выводятся из `offers.search_id` и `conversation_offers.shown_at`, которые уже есть).
 
 **Порядок работы над этой частью — решение владельца 2026-10-27** («планирование на fable и выполнение на opus. без лишних циклов проверок. чисто план и реализация и выкладка»): план пишет fable (этот документ, код полностью; план прогнан в одноразовой копии — `tsc`, `eslint`, `prettier`, чистые тесты); исполнитель (opus) применяет его **один раз** к рабочей ветке задача за задачей (тест падает → код → тест проходит → `pnpm check` → коммит), вписывает настоящие выводы и числа тестов, затем слияние, push, выкладка и шаги координатора (задача 3). **Построчной проверки, волны исправлений и итоговой проверки у этой части нет** (отступление от `PROCESS.md`, шаги 2–4, по слову владельца; записано в карте этапа — задача 2).
 
@@ -76,7 +76,7 @@
 4. **Тест деталей** проверяет отсутствие слов `note`, `cancel`, `150` и т. д. в ответе — новые поля `includes`, `nights_difference` их не содержат.
 5. **`prettier`**: правки скриптами даны уже в формате prettier; после каждого шага — `pnpm exec prettier --check` затронутых файлов.
 
-**Сколько тестов проходит после каждой задачи** (полный `pnpm check` прогона исполнителя). До части (первый прогон исполнителя на `ef407e9`): исполнитель вписывает `Test Files N passed (N)`, `Tests M passed (M)`. Ожидаемо после задачи 1: `Tests` +≈ 12 (подборки +6, формат +2, контекст +4, ход ±0 (4 теста переписаны), детали +1, база +2 − 1 (тест `offerNumberOf` ушёл в чистый спец) — всего +≈ 14; `Test Files` +1 (`conversation-offers.spec.ts`)); после задачи 2 — те же числа, `pnpm build` — код 0.
+**Сколько тестов проходит после каждой задачи** (полный `pnpm check` прогона исполнителя). До части (первый прогон исполнителя на `ef407e9`): `Test Files 380`, `Tests 3521` (`1 failed | 3520 passed` — известное ложное `samo-prices.spec.ts › a large answer`). **Прогон исполнителя:** после задачи 1 — `Test Files 381 passed (381)`, `Tests 3536 passed (3536)` (+1 файл, +15 тестов); после задачи 2 — те же числа. Ожидаемо после задачи 1: `Tests` +≈ 12 (подборки +6, формат +2, контекст +4, ход ±0 (4 теста переписаны), детали +1, база +2 − 1 (тест `offerNumberOf` ушёл в чистый спец) — всего +≈ 14; `Test Files` +1 (`conversation-offers.spec.ts`)); после задачи 2 — те же числа, `pnpm build` — код 0.
 
 ## Тексты промптов — вставляет администратор в «AI → Промпты» (после выкладки)
 
@@ -2160,7 +2160,7 @@ PY
 
 Run: `pnpm vitest run apps/api/src/ai packages/contracts/src/ai-test-chat.spec.ts`
 
-Expected: FAIL — в прогоне плана (vitest не проверяет типы, так что недостающие экспорты падают на выполнении): `Test Files  9 failed | 16 passed (25)`, `Tests  38 failed | 128 passed (166)` — `conversation-offers.spec.ts` ×6 и `eval/eval-world.spec.ts` ×2 (`TypeError: placeOffers is not a function`), `ai-format.spec.ts` ×4 (`roomForAi is not a function`, `availabilityNote is not a function`, `expected '1 234,50 USD' to be '1 235 USD'`, `'T3'` ≠ `'№3'`), `ai-offer-details-tool.spec.ts` ×9 (`offer: 'T1'` ≠ `'№1'`, `list` и `bad_request`), `ai-tools.spec.ts` ×1, `ai-turn-privacy.spec.ts` ×2, `eval-checks.spec.ts` ×3 (`[287600, 123400]`, `№3`), `eval/ai-eval.spec.ts` ×4, `ai-context.spec.ts` (подборки, оговорка, политика, правила); `test-chat-report.spec.ts` и `ai-hotel-photos-tool.spec.ts` проходят (чистые строки; `find` подставной). `pnpm --filter @amin/api typecheck` — ошибки `has no exported member 'placeOffers'`, `Property 'privacyUrl' is missing`, `Property 'privacyLinked' is missing`. Исполнитель вписывает настоящий вывод.
+Expected: FAIL — в прогоне плана (vitest не проверяет типы, так что недостающие экспорты падают на выполнении): `Test Files  9 failed | 16 passed (25)`, `Tests  38 failed | 128 passed (166)` — `conversation-offers.spec.ts` ×6 и `eval/eval-world.spec.ts` ×2 (`TypeError: placeOffers is not a function`), `ai-format.spec.ts` ×4 (`roomForAi is not a function`, `availabilityNote is not a function`, `expected '1 234,50 USD' to be '1 235 USD'`, `'T3'` ≠ `'№3'`), `ai-offer-details-tool.spec.ts` ×9 (`offer: 'T1'` ≠ `'№1'`, `list` и `bad_request`), `ai-tools.spec.ts` ×1, `ai-turn-privacy.spec.ts` ×2, `eval-checks.spec.ts` ×3 (`[287600, 123400]`, `№3`), `eval/ai-eval.spec.ts` ×4, `ai-context.spec.ts` (подборки, оговорка, политика, правила); `test-chat-report.spec.ts` и `ai-hotel-photos-tool.spec.ts` проходят (чистые строки; `find` подставной). `pnpm --filter @amin/api typecheck` — ошибки `has no exported member 'placeOffers'`, `Property 'privacyUrl' is missing`, `Property 'privacyLinked' is missing`. **Прогон исполнителя (2026-10-28):** `Test Files  9 failed | 16 passed (25)`, `Tests  38 failed | 128 passed (166)` — те же файлы; `typecheck` — `has no exported member 'availabilityNote' / 'roomForAi' / 'findPlaced' / 'latestPlaced' / 'offerRef' / 'placeOffers'`, `Property 'all' does not exist on type 'ConversationOffers'`, `Property 'index' does not exist on type 'ShownOffer'`, `Property 'privacyLinked' does not exist on type 'AiContext'`.
 
 - [ ] **Step 2: Код**
 
@@ -4053,6 +4053,8 @@ pnpm check
 
 Expected: prettier — `All matched files use Prettier code style!`; чистые тесты — `Test Files  28 passed (28)`, `Tests  186 passed (186)` (в прогоне плана: 25 файлов / 166 тестов API и контрактов + 3 файла / 20 тестов админки); интеграционные — все `passed` (в прогоне плана не запускались — 8 ГБ: исполнитель вписывает вывод; если какой-то падает на строке с `T1`/`places`/ссылкой, которую план не заметил, — поправить ожидание на `№1`/`availability`/без ссылки и записать отступление здесь); `pnpm check` — код 0, `Tests N passed (N)`, `Test Files M passed (M)` (вписать; ложные падения `samo-prices.spec.ts › a large answer` и тестов отправки известны — отдельно проходят).
 
+**Прогон исполнителя (2026-10-28):** prettier — `All matched files use Prettier code style!`; чистые — `Test Files  28 passed (28)`, `Tests  186 passed (186)`; интеграционные (11 файлов) — `Test Files  11 passed (11)`, `Tests  94 passed (94)`; `pnpm check` — код 0, `Test Files  381 passed (381)`, `Tests  3536 passed (3536)`. **Отступления прогона: нет** — код и тесты плана применены как написаны, интеграционные тесты прошли без правок.
+
 - [ ] **Step 4: Коммит**
 
 ```bash
@@ -4324,7 +4326,7 @@ Expected: `exit: 0` или `1` (один сбой языка допустим); 
 | 2 | Документы: README, спецификация §7, карта (строка 5d, порядок, 3г, переносы, вопросы 25–27, риски, «Итоги»), план, бриф | `README.md`, спецификация, карта, `05d-dialogue.md`, `09-after-hotels.md` | — |
 | 3 | После выкладки — координатор и администратор | — | — |
 
-Итого ожидаемо: `Tests` +≈ 14, `Test Files` +1 (исполнитель вписывает настоящие числа). Размер — 1 задача кода (≈ 50 файлов, из них 33 тесты) + документы.
+Итого ожидаемо: `Tests` +≈ 14, `Test Files` +1; прогон исполнителя: `Tests` 3521 → 3536 (+15), `Test Files` 380 → 381. Размер — 1 задача кода (≈ 50 файлов, из них 33 тесты) + документы.
 
 ## Риски и что принято по умолчанию
 
