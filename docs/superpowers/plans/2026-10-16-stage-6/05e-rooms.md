@@ -59,7 +59,7 @@
 4. **Строгие схемы**: `list` обязателен (`nullable`), как у трёх инструментов части 5d; инструмент — последний в `definitions`.
 5. **`prettier`**: правки скриптами даны уже в формате prettier; после каждого шага — `pnpm exec prettier --check` затронутых файлов.
 
-**Сколько тестов проходит после каждой задачи** (полный `pnpm check` прогона исполнителя). До части (`pnpm check` на `3a04d69`): _вписать `Test Files` / `Tests`_ (после 5d было `381` / `3536`). Ожидаемо после задачи 1: `Test Files` +2 (`search/hotel-variants.spec.ts`, `ai/ai-hotel-variants-tool.spec.ts`), `Tests` +≈ 12 (варианты +3, инструмент +3, проверки `ai-eval` +1, мир +1, отчёт +1, `ai-eval` +1, адаптер +1, инструменты интеграционные +1); после задачи 2 — те же числа. В прогоне плана (одноразовая копия, без интеграционных): чистые тесты `apps/api/src/ai apps/api/src/search/hotel-variants.spec.ts` — `Test Files 26 passed (26)`, `Tests 172 passed (172)` (+2 файла: `ai-hotel-variants-tool.spec.ts`, `hotel-variants.spec.ts`; +10 тестов: варианты 3, инструмент 3, проверки `ai-eval` 1, мир 1, отчёт 1, прогон `ai-eval` 1). **Прогон исполнителя:** _вписать_.
+**Сколько тестов проходит после каждой задачи** (полный `pnpm check` прогона исполнителя). До части (`pnpm check` на `eea03fd` — основа после перебазирования, код как у `3a04d69`): `Test Files 381`, `Tests 3536` (`1 failed | 3535 passed` — `samo-prices.spec.ts` › a large answer, известный нестабильный под нагрузкой). Ожидаемо после задачи 1: `Test Files` +2 (`search/hotel-variants.spec.ts`, `ai/ai-hotel-variants-tool.spec.ts`), `Tests` +≈ 12 (варианты +3, инструмент +3, проверки `ai-eval` +1, мир +1, отчёт +1, `ai-eval` +1, адаптер +1, инструменты интеграционные +1); после задачи 2 — те же числа. В прогоне плана (одноразовая копия, без интеграционных): чистые тесты `apps/api/src/ai apps/api/src/search/hotel-variants.spec.ts` — `Test Files 26 passed (26)`, `Tests 172 passed (172)` (+2 файла: `ai-hotel-variants-tool.spec.ts`, `hotel-variants.spec.ts`; +10 тестов: варианты 3, инструмент 3, проверки `ai-eval` 1, мир 1, отчёт 1, прогон `ai-eval` 1). **Прогон исполнителя:** после задачи 1 — `Test Files 383`, `Tests 3548` (+2 файла, +12 тестов, как ожидалось); в полном прогоне упали только по таймауту под нагрузкой `samo-prices.spec.ts` › a large answer и `apps/admin/src/pages/settings-page.spec.tsx` › allowed WhatsApp numbers (5000 мс; файл не правился) — оба отдельно `Test Files 2 passed (2)`, `Tests 70 passed (70)`. После задачи 2 — те же числа (только документы). `pnpm build` — код 0; `e2e-smoke.sh` — `4 passed`, `error lines: 0`.
 
 ---
 ### Task 1: Способность `hotelVariants` у поставщика, сервис `HotelVariants`, инструмент `get_hotel_variants`, номер в «Сведениях хода», правила кода, миры тестового чата и `ai-eval`
@@ -766,12 +766,28 @@ import { SuppliersService } from '../src/suppliers/suppliers.service.js';
   it('hands the conversation to a manager when the model asks, with its reason and summary', async () => {
 """),
 ])
+
+# Отступление прогона (исполнитель, 2026-10-28): списки имён инструментов в трёх интеграционных
+# тестах — новый инструмент последним (в тексте плана их не было: тесты ждали 7 имён, а их 8).
+for path in ['apps/api/test/ai-tools.int-spec.ts', 'apps/api/test/ai-turn.int-spec.ts',
+             'apps/api/test/test-chat-runner.int-spec.ts']:
+    edit(path, [
+        ("""      'handoff_to_human',
+      'send_hotel_photos',
+    ]);
+""",
+         """      'handoff_to_human',
+      'send_hotel_photos',
+      'get_hotel_variants',
+    ]);
+"""),
+    ])
 PY
 ```
 
 Run: `pnpm vitest run apps/api/src/search/hotel-variants.spec.ts apps/api/src/ai/ai-hotel-variants-tool.spec.ts apps/api/src/ai/ai-format.spec.ts apps/api/src/ai/ai-context.spec.ts apps/api/src/ai/ai-hotel-photos-tool.spec.ts apps/api/src/ai/eval apps/api/src/ai/test-chat/test-chat-report.spec.ts`
 
-Expected: падают — `hotel-variants.spec.ts` и `ai-hotel-variants-tool.spec.ts` не находят модуль `./hotel-variants.js`; `ai-format.spec.ts` — строки без `Standard`; `ai-context.spec.ts` — `16` вместо `24`; `ai-hotel-photos-tool.spec.ts` — три последних инструмента; `eval-checks.spec.ts` — `variants` не в `TurnExpectation` (тип) и `[]` вместо `['variants_missing']`; `eval-world.spec.ts`, `ai-eval.spec.ts` — `variantsOf` не функция / `unknown_tool`; `test-chat-report.spec.ts` — `{}` вместо сводки. _Вписать вывод._
+Expected: падают — `hotel-variants.spec.ts` и `ai-hotel-variants-tool.spec.ts` не находят модуль `./hotel-variants.js`; `ai-format.spec.ts` — строки без `Standard`; `ai-context.spec.ts` — `16` вместо `24`; `ai-hotel-photos-tool.spec.ts` — три последних инструмента; `eval-checks.spec.ts` — `variants` не в `TurnExpectation` (тип) и `[]` вместо `['variants_missing']`; `eval-world.spec.ts`, `ai-eval.spec.ts` — `variantsOf` не функция / `unknown_tool`; `test-chat-report.spec.ts` — `{}` вместо сводки. **Вывод прогона исполнителя:** `Test Files  9 failed | 1 passed (10)`, `Tests  10 failed | 72 passed (82)` — ровно ожидаемые причины (модуль не найден, строки без `Standard`, `16`, три последних инструмента, `unknown_tool`, `[]` вместо `['variants_missing']`, `world.variantsOf is not a function`, `{}` вместо сводки).
 
 - [ ] **Step 2: Код**
 
@@ -1730,7 +1746,7 @@ pnpm check
 
 Expected: prettier — `All matched files use Prettier code style!`; чистые тесты `apps/api/src/ai` + `hotel-variants.spec.ts` — `Test Files  26 passed (26)`, `Tests  172 passed (172)` (так в прогоне плана); интеграционные — все `passed` (в прогоне плана не запускались — 8 ГБ: исполнитель вписывает вывод; если `ai-tools.int-spec.ts` падает на `link` или на порядке строк ответа подделки, поправить ожидание и записать отступление здесь); `pnpm check` — код 0, `Tests N passed (N)`, `Test Files M passed (M)` (вписать).
 
-**Прогон исполнителя:** _вписать._ **Отступления прогона:** _вписать или «нет»._
+**Прогон исполнителя:** prettier — `All matched files use Prettier code style!`; `tsc` — 0 ошибок; чистые `apps/api/src/ai` + `hotel-variants.spec.ts` — `Test Files  26 passed (26)`, `Tests  172 passed (172)`; интеграционные шести файлов — сначала `Test Files  3 failed | 3 passed (6)`, `Tests  3 failed | 97 passed (100)` (списки имён инструментов, см. ниже), после правки три упавших — `Test Files  3 passed (3)`, `Tests  42 passed (42)`; новый тест `ai-tools.int-spec.ts` (варианты над настоящим `HotelVariants`) прошёл с первого раза, `ai-context.int-spec.ts` и адаптерные — тоже; `pnpm check` — `Test Files 383`, `Tests 3548`, упали только два файла по таймауту под нагрузкой (отдельно проходят). **Отступления прогона:** (1) три интеграционных теста со списком имён инструментов (`ai-tools.int-spec.ts` «declares six strict functions…», `ai-turn.int-spec.ts`, `test-chat-runner.int-spec.ts`) ждали 7 имён — добавлен `get_hotel_variants` последним (правка в скрипте шага 1); (2) задача 2: якорь «Итогов» карты — конец итогов части 5d (после перебазирования на eea03fd заполнитель «После выкладки» 5d заменён итогами), `grep -c "5e"` — 9 вместо 8; остальной код плана — как написан (три новых файла побайтно совпадают, `check-files.mjs` — 0 расхождений).
 
 - [ ] **Step 4: Коммит**
 
@@ -1826,9 +1842,11 @@ edit('docs/superpowers/plans/2026-10-16-stage-6/README.md', [
      """- **Модель и новые правила** (часть 5d). Правила кода и промпты велят искать сразу, нумеровать по подборкам, не повторять оговорку и не передавать менеджеру из-за пустого описания — но ведёт диалог модель; гарантии кода: номера подборок (`placeOffers`), ссылка при заявке (`AiTurn`), целые цены (`formatMoney`), слова вместо флагов (`availability`). Что модель всё же сделает не так, покажут тестовый чат и `ai-eval` после выкладки (задача 3 плана); поправка — текст промпта (администратор) или строка `AI_RULES` (релиз).
 - **Запросы вариантов к поставщику** (часть 5e). Каждый вопрос о другом номере отеля — один суженный запрос `SearchTour_PRICES` (0,3–0,7 с у Kompas), под теми же пределами транспорта (два одновременно, 15 с) и кешем `search.cacheMinutes`; лишних запросов модель не сделает — вопрос без показанного номера даёт `unknown_offer` без запроса. Остаточный риск — Crystal Bay (живой API не проверен, IP сервера ещё не добавлен): если суженный запрос там отдаст одну строку `grouped`, вариантов будет один; перенос в карте.
 """),
-    ("""`ai-eval --budget 2` — clean N/28 против 27/28, расход)._
+    # Отступление прогона (исполнитель): после перебазирования на eea03fd заполнитель «После
+    # выкладки» части 5d заменён итогами — якорь: конец итогов части 5d (последняя строка карты).
+    ("""`rejected:name_differs` часто.
 """,
-     """`ai-eval --budget 2` — clean N/28 против 27/28, расход)._
+     """`rejected:name_differs` часто.
 - **Часть 5e** — план `05e-rooms.md` (1 задача кода, задача документов и шаги координатора после выкладки; короткая схема — план fable, выполнение opus; случай владельца 2026-10-28 — Milana Beach Resort & Spa): способность `hotelVariants` и `listHotelVariants` у `TravelSupplier`/`SamoAdapter` (общий разбор `request` с перепроверкой), сервис `HotelVariants` (`variantsOf`: кеш по `variantsHash`, один запрос в `SEARCH_DEADLINE_MS`, строки отеля через `keepsOffer`/`compareOffers`, `uniqueVariants` по номеру, питанию и размещению, поиск диалога с `variantsQuery`), инструмент `get_hotel_variants` последним (новая подборка `№1…`, `nothing_found`, `supplier_failed`), `offerLine` с номером, `SHOWN_OFFERS_IN_CONTEXT` 24, две строки `AI_RULES`, миры тестового чата (обёртка без `conversation_id`, сводка отчёта) и `ai-eval` (`variantsOf`, `EVAL_VARIANT_ROOMS`, `ru-25-sea-view`, `variants_missing`/`variants_unexpected`). Основа — `main` 3a04d69. Тесты: _вписать_ (файлов +2). Отступления прогона: _вписать_.
   - После выкладки (координатор): _заполняется после выкладки — задача 3 плана: шаг 1 (выкладка, миграций 41, `healthy` 4), шаг 2 (тестовый чат по случаю владельца: `get_hotel_variants:ok:{…found…}`, цена варианта с видом на море в ответе — из инструмента, подробности/заявка по номеру подборки вариантов; `searches` диалога без `conversation_id` — +1 на вопрос; ошибок 0), шаг 3 (`ai-eval --budget 2` — 29 диалогов, clean N/29, `ru-25-sea-view` без нарушений, расход)._
 """),
@@ -1836,7 +1854,7 @@ edit('docs/superpowers/plans/2026-10-16-stage-6/README.md', [
 PY
 ```
 
-Expected: `pnpm exec prettier --check README.md` — чисто (`docs/` prettier не проверяет); `grep -c "5e" docs/superpowers/plans/2026-10-16-stage-6/README.md` — `8`.
+Expected: `pnpm exec prettier --check README.md` — чисто (`docs/` prettier не проверяет); `grep -c "5e" docs/superpowers/plans/2026-10-16-stage-6/README.md` — `8` (в прогоне исполнителя `9`: итоги части 5d после перебазирования уже упоминают часть 5e).
 
 - [ ] **Step 2: Вписать числа в план и закоммитить**
 
