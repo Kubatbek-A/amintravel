@@ -110,9 +110,7 @@ describe('the tool search_tours and a budget it could not apply (stage 4, part 7
     expect(result.output).toMatchObject({
       status: 'found',
       budget_missing_rates: ['USD'],
-      offers: [
-        { offer: 'T1', price: '1 524,20 USD', price_kgs: null, link: null, tour_link: null },
-      ],
+      offers: [{ offer: 'T1', price: '1 524,20 USD', price_kgs: null, link: null }],
     });
     // The AI's search: one offer per hotel, the links with the searches of the missing ones.
     expect(searched.at(-1)?.options).toMatchObject({ forAi: true });

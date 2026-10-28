@@ -61,7 +61,6 @@ describe('offerView', () => {
       price_kgs: '≈ 108 019 сом',
       places: { hotel: 'few', flight_there: 'yes', flight_back: 'request' },
       link: null,
-      tour_link: null,
     });
     expect(
       offerView(
@@ -72,10 +71,19 @@ describe('offerView', () => {
         },
         1,
       ),
-    ).toMatchObject({
-      link: 'https://www.booking.com/hotel/tr/kompas-four.html',
-      tour_link: 'https://kompastour.com/kg/rus/tours/turkey/kompas_four/?tours_from_id=1',
-    });
+    ).toMatchObject({ link: 'https://www.booking.com/hotel/tr/kompas-four.html' });
+    // The link of the tour is long (the id of the price alone is some 300 characters): eight of
+    // them in a list overran the answer's tokens, so the list carries the hotel's link only and
+    // the tour's comes with the details of one offer (get_offer_details).
+    expect(
+      offerView(
+        {
+          ...OFFER,
+          tourLink: 'https://kompastour.com/kg/rus/tours/turkey/kompas_four/?tours_from_id=1',
+        },
+        1,
+      ),
+    ).not.toHaveProperty('tour_link');
     expect(JSON.stringify(view)).not.toContain(OFFER.id);
     expect(JSON.stringify(view)).not.toContain('kompas');
   });

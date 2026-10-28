@@ -225,7 +225,7 @@ describe("the AI's turn", () => {
       tool_choice: 'auto',
       reasoning: { effort: 'low' },
       text: { verbosity: 'low' },
-      max_output_tokens: 2_000,
+      max_output_tokens: 4_000,
       prompt_cache_key: 'amin-ai',
     });
     expect(request!.tools!.map((tool) => (tool as { name: string }).name)).toEqual([

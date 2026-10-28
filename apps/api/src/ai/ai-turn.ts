@@ -21,8 +21,11 @@ import {
   type ModelResponse,
 } from './model-client.js';
 
-/** The most a response may write, reasoning included (stage 4 plan, section 3). */
-export const AI_MAX_OUTPUT_TOKENS = 2_000;
+/**
+ * The most a response may write, reasoning included (stage 4 plan, section 3; 2 000 until the
+ * links of the hotels, stage 6, part 5c — a list of eight offers with their links overran it).
+ */
+export const AI_MAX_OUTPUT_TOKENS = 4_000;
 /** One key for every request: the prefix of all of them is the same (stage 4 plan, section 8). */
 export const AI_PROMPT_CACHE_KEY = 'amin-ai';
 /** WhatsApp wants short answers. Fixed: a change resets the cache of the prompt. */
