@@ -12,6 +12,7 @@ import {
 } from '../ai-context.js';
 import type { AiLeadOutcome, AiLeadRequest } from '../ai-leads.js';
 import {
+  currentPlaced,
   findPlaced,
   latestPlaced,
   offerLabel,
@@ -43,8 +44,11 @@ export interface TestChatWorldOptions {
   now: () => Date;
 }
 
-/** An offer of the test under its number; its place in its list is computed (placeOffers). */
-type Numbered = StoredOffer & { number: number };
+/**
+ * An offer of the test under its number; its place in its list is computed (placeOffers). Shown in
+ * this turn — the order of the showings (stage 6, part 5g: the list shown last is the current one).
+ */
+type Numbered = StoredOffer & { number: number; shownAt?: Date };
 
 /** The offers by their ids, with their suppliers' codes; those gone (30 days) are left out. */
 async function readOffers(db: Db, ids: readonly string[]): Promise<StoredOffer[]> {
@@ -71,6 +75,8 @@ export class TestChatWorld {
   readonly #history: HistoryMessage[];
   readonly #shown = new Map<number, Numbered>();
   readonly #leads = new Map<string, SimulatedLead & { offerId: string }>();
+  /** The showings of this turn: the latest marks its offers' list the current one. */
+  #showings = 0;
 
   private constructor(
     private readonly db: Db,
@@ -144,8 +150,8 @@ export class TestChatWorld {
   async number(_conversationId: string, offerIds: readonly string[]): Promise<Map<string, number>> {
     const numbers = new Map<string, number>();
     for (const [number, offer] of this.#shown) numbers.set(offer.id, number);
+    const shownAt = new Date((this.#showings += 1));
     const fresh = [...new Set(offerIds)].filter((id) => !numbers.has(id));
-    if (fresh.length === 0) return numbers;
     const rows = await readOffers(this.db, fresh);
     const byId = new Map(rows.map((row) => [row.id, row]));
     let next = Math.max(0, ...this.#shown.keys()) + 1;
@@ -156,7 +162,19 @@ export class TestChatWorld {
       numbers.set(id, next);
       next += 1;
     }
+    for (const id of offerIds) {
+      const number = numbers.get(id);
+      const offer = number === undefined ? undefined : this.#shown.get(number);
+      if (number !== undefined && offer !== undefined) {
+        this.#shown.set(number, { ...offer, shownAt });
+      }
+    }
     return numbers;
+  }
+
+  /** The current list of the test (ConversationOffers.current). */
+  current(): Promise<ShownOffer[]> {
+    return Promise.resolve(currentPlaced(this.#placed()));
   }
 
   /** The offer of the test under `label` (in `list`, or the current one); undefined for one never shown. */

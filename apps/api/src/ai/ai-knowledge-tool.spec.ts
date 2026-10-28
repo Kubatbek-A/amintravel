@@ -34,7 +34,7 @@ function toolsFinding(found: KnowledgeFound) {
   const tools = new AiTools(
     { search: unused },
     { options: unused },
-    { number: unused, find: unused },
+    { number: unused, find: unused, current: unused },
     settings,
     { create: unused },
     { active: unused },
@@ -124,7 +124,7 @@ describe('the tool search_knowledge_base', () => {
     const tools = new AiTools(
       { search: unused },
       { options: unused },
-      { number: unused, find: unused },
+      { number: unused, find: unused, current: unused },
       settings,
       { create: unused },
       { active: unused },

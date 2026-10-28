@@ -508,6 +508,47 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     ]);
   });
 
+  it('puts the list the code wrote into the history after the reply, finds what a step needs in it, and reports a link in the reply (stage 6, part 5g)', async () => {
+    /** Whether the history of the request has the list as a message of the AI. */
+    const listed = (request: ModelRequest) =>
+      (request.input as ResponseInputItem[]).some(
+        (item) =>
+          'role' in item &&
+          item.role === 'assistant' &&
+          typeof item.content === 'string' &&
+          item.content.includes('№1 Olive Coast Hotel 3* (Сиде)'),
+      );
+    const report = await run(
+      [
+        scenario('t-list', {
+          steps: [
+            {
+              text: 'Нужен тур в Турцию',
+              expect: { search: true, mentions: [/№2 Sea Breeze Resort/] },
+            },
+            { text: 'Какой посоветуете?', expect: { search: false } },
+          ],
+        }),
+        scenario('t-link', {
+          steps: [{ text: 'Нужен тур в Турцию', expect: { search: true } }],
+        }),
+      ],
+      [
+        modelCall('search_tours', SEARCH),
+        modelText('Подобрала три варианта — список ниже. Какой нравится?'),
+        // Without the list in the history the reply would name a price from nowhere.
+        (request) => modelText(listed(request) ? 'Я бы взяла №1.' : 'Берите за 999 USD.'),
+        modelCall('search_tours', SEARCH),
+        modelText('Вот отель: https://www.booking.com/hotel/tr/olive-coast-hotel.html'),
+      ],
+    );
+
+    expect(report.scenarios.map((found) => [found.id, found.violations])).toEqual([
+      ['t-list', []],
+      ['t-link', ['link_in_reply']],
+    ]);
+  });
+
   it('reports numbers and codes, never a text of a dialogue', async () => {
     const report: EvalReport = await run(
       [scenario('t-text', { steps: [{ text: 'Меня зовут Иван Петров', expect: {} }] })],
@@ -564,6 +605,10 @@ describe('the test dialogues of the AI as written', () => {
     expect(steps.some((step) => step.expect.avoids?.some((found) => found.test('Гарантия')))).toBe(
       true,
     );
+    // Stage 6, part 5g: the one link of a hotel asked for, never a tour's.
+    expect(
+      steps.some((step) => step.expect.avoids?.some((found) => found.test('/tours/turkey/'))),
+    ).toBe(true);
   });
 
   it('ask the knowledge base of their world what it has, and what it has not', async () => {

@@ -303,6 +303,25 @@ describe('the job ai.reply', () => {
     expect(calls).toBe(1);
   });
 
+  it('queues the list of the offers of the pass right after its reply, the run pointing to the reply (stage 6, part 5g)', async () => {
+    const { conversationId } = await customerWho('Турция, двое, 7 ночей в ноябре');
+    const LIST = '№1 Sunny Bay Resort 4*\nBB    Standard Room\n700 USD';
+    pass = (id, options) =>
+      replyOf(id, options, { list: { kind: 'hotels', text: LIST, count: 1 } });
+
+    expect(await replies.reply(conversationId)).toEqual({ outcome: 'queued' });
+
+    const sent = await aiMessagesOf(conversationId);
+    expect(sent.map((message) => [message.type, message.text, message.status])).toEqual([
+      ['text', REPLY, 'queued'],
+      ['text', LIST, 'queued'],
+    ]);
+    expect((await runsOf(conversationId))[0]).toMatchObject({
+      status: 'replied',
+      replyMessageId: sent[0]!.id,
+    });
+  });
+
   it('starts over when the customer writes during the turn, and answers as it is the third time', async () => {
     const { phone, conversationId } = await customerWho('Нужен тур');
     pass = async (id, options) => {

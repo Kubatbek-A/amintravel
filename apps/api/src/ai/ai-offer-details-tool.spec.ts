@@ -91,6 +91,7 @@ function toolsWith(
     { options: unused },
     {
       number: unused,
+      current: unused,
       find: (_conversation, label, list) =>
         Promise.resolve(label === '№1' && list === null ? offer : undefined),
     },
@@ -146,7 +147,7 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
       offer: '№1',
       hotel: 'Red Castle Hotel',
       price: '1 524 USD',
-      room: 'Deluxe suite',
+      room: 'Deluxe Suite',
       hotel_location: 'В 15 км от аэропорта Шарджи.',
       hotel_transfer: null,
     });
@@ -161,7 +162,7 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
       nights_difference:
         'ночей в отеле 6 при 7 ночах тура: перелёт ночной, одна ночь проходит в дороге — объясни так, если клиент спросит',
       includes:
-        'авиаперелёт, трансфер аэропорт – отель – аэропорт, медицинская страховка, проживание, питание ROOM ONLY',
+        'авиаперелёт, трансфер аэропорт – отель – аэропорт, медицинская страховка, проживание, питание Room Only',
       flight: null,
       hotel_features: ['Family', '2-я береговая линия'],
       hotel_description: null,
@@ -231,6 +232,7 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
       { options: unused },
       {
         number: unused,
+        current: unused,
         find: (_conversation, label, list) => {
           names.push([label, list ?? null]);
           return Promise.resolve(label === 'T1' || list === 2 ? OFFER : undefined);
@@ -356,7 +358,7 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
 });
 
 describe('the links, the rooms and the notes of the hotel (stage 6, part 5c)', () => {
-  it('gives the links of the hotel and the tour, asking for the search of a missing one, and the rooms and the notes on one line each', async () => {
+  it('gives the one link of the hotel, never the tour’s (stage 6, part 5g), asking for the search of a missing one, and the rooms and the notes on one line each', async () => {
     const { tools, linksAsked } = toolsWith(FOUND, OFFER, {
       hotel: 'https://www.booking.com/hotel/ae/red-castle.html',
       tour: 'https://kompastour.com/kg/rus/tours/uae/red_castle_hotel/?tours_from_id=1',
@@ -367,7 +369,6 @@ describe('the links, the rooms and the notes of the hotel (stage 6, part 5c)', (
     expect(linksAsked).toEqual([{ offerId: OFFER.id, ensure: true }]);
     expect(result.output).toMatchObject({
       hotel_link: 'https://www.booking.com/hotel/ae/red-castle.html',
-      tour_link: 'https://kompastour.com/kg/rus/tours/uae/red_castle_hotel/?tours_from_id=1',
       hotel_rooms:
         'Standard Room — 30 м², вид на сад (в номере: Кондиционер, Мини-бар (платно)); Sea View',
       hotel_stay_rules: 'check in: 15:00 | check out: 12:00 Есть депозит',
@@ -375,8 +376,10 @@ describe('the links, the rooms and the notes of the hotel (stage 6, part 5c)', (
     const description = tools.definitions.find(
       (definition) => definition.name === 'get_offer_details',
     )!.description;
+    expect(result.output).not.toHaveProperty('tour_link');
+    expect(JSON.stringify(result.output)).not.toContain('/tours/');
     expect(description).toContain('hotel_link');
-    expect(description).toContain('tour_link');
+    expect(description).not.toContain('tour_link');
     expect(description).toContain('hotel_rooms');
   });
 
@@ -385,7 +388,6 @@ describe('the links, the rooms and the notes of the hotel (stage 6, part 5c)', (
 
     expect(result.output).toMatchObject({
       hotel_link: null,
-      tour_link: null,
       hotel_rooms: null,
       hotel_stay_rules: null,
     });

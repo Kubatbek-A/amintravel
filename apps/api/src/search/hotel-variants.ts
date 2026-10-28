@@ -65,7 +65,15 @@ export interface HotelVariantsKey {
  * (switched off, not configured, without the capability: `unavailable`) or failed (its error).
  */
 export type HotelVariantsResult =
-  | { kind: 'found'; searchId: string; cached: boolean; total: number; offers: OfferSummary[] }
+  | {
+      kind: 'found';
+      searchId: string;
+      cached: boolean;
+      total: number;
+      offers: OfferSummary[];
+      /** The city of the departure of the search (stage 6, part 5g: the head of the list). */
+      departure?: string;
+    }
   | { kind: 'unknown_offer' }
   | { kind: 'failed'; error: SupplierErrorKind };
 
@@ -274,6 +282,7 @@ export class HotelVariants {
       searchId: search.id,
       cached,
       total: search.resultCount,
+      departure: search.query.departure,
       offers: offers.map((offer) =>
         toOfferSummary(
           offer,

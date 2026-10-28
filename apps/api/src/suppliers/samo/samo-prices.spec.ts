@@ -8,6 +8,7 @@ import {
   availabilityOf,
   findRechecked,
   flightAvailabilityOf,
+  flightClassOf,
   hotelAvailabilityOf,
   PricesAnswerSchema,
   PricesPageSchema,
@@ -436,6 +437,16 @@ describe('places', () => {
     expect(flightAvailabilityOf(freights, 'out')).toBe('no');
     expect(flightAvailabilityOf({ busines: { in: 'Y' } }, 'in')).toBe('unknown');
     expect(flightAvailabilityOf(undefined, 'in')).toBe('unknown');
+  });
+
+  it('keeps the class of the economy flight when the supplier names it (stage 6, part 5g)', () => {
+    expect(flightClassOf({ econom: { in: 'Y', out: 'Y', class: 'ECONOM' } })).toBe('ECONOM');
+    // The live answers of Kompas: empty — not said.
+    expect(flightClassOf({ econom: { in: 'Y', out: 'Y', class: '' } })).toBeUndefined();
+    expect(flightClassOf(undefined)).toBeUndefined();
+    expect(
+      one({ freights: { econom: { in: 'Y', out: 'Y', class: 'ECONOM' } } }).details,
+    ).toMatchObject({ flightClass: 'ECONOM' });
   });
 });
 

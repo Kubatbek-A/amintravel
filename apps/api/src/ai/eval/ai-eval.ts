@@ -1,5 +1,4 @@
 import { type AiEffort, type AiModelId, type SettingKey, type SettingValue } from '@amin/contracts';
-import { NO_HOTEL_LINKS } from '../../hotels/hotel-links.js';
 import type { SettingsService } from '../../settings/settings.service.js';
 import { AiTools } from '../ai-tools.js';
 import { AiTurn, AiTurnError, type AiTurnLogger, type AiTurnReply } from '../ai-turn.js';
@@ -14,7 +13,13 @@ import {
   turnViolations,
 } from './eval-checks.js';
 import type { EvalScenario } from './eval-scenarios.js';
-import { EVAL_HOTEL_DETAILS, EvalKnowledge, EvalRunLog, EvalWorld } from './eval-world.js';
+import {
+  EVAL_HOTEL_DETAILS,
+  EVAL_HOTEL_LINKS,
+  EvalKnowledge,
+  EvalRunLog,
+  EvalWorld,
+} from './eval-world.js';
 
 /** The ceiling of a run's spending unless one is given: $2 (the owner's answer 11). */
 export const EVAL_DEFAULT_BUDGET_USD = 2;
@@ -136,7 +141,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
   });
   const prompts = { active: () => Promise.resolve(options.prompts) };
   // The knowledge base and the descriptions of the hotels are the world's too (stage 5, part 7),
-  // and so are the variants of a hotel (stage 6, part 5e); no links of hotels (no domain, no jobs).
+  // and so are the variants of a hotel (stage 6, part 5e) and the links of the hotels and the
+  // tours, made up (part 5g: the checks of the list and of the one link of a hotel).
   const tools = new AiTools(
     world,
     world,
@@ -146,7 +152,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     prompts,
     new EvalKnowledge(),
     EVAL_HOTEL_DETAILS,
-    NO_HOTEL_LINKS,
+    EVAL_HOTEL_LINKS,
     world,
   );
   const turn = new AiTurn(options.model, world, tools, runs, settings, QUIET);
@@ -221,7 +227,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
       for (const call of calls) addAmounts(call.output, amounts);
       report.violations.push(
         ...turnViolations(
-          { reply: reply.text, calls, handoff: reply.handoff !== null },
+          { reply: reply.text, calls, handoff: reply.handoff !== null, list: reply.list ?? null },
           {
             expect: step.expect,
             language: step.language ?? scenario.language,
@@ -231,6 +237,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
         ),
       );
       dialogue.answer(reply.text);
+      // The list goes to the customer as a message of its own, after the reply (stage 6, part 5g).
+      if (reply.list) dialogue.answer(reply.list.text);
       // The conversation went to a manager: the AI says nothing more in it.
       if (reply.handoff !== null) break;
     }

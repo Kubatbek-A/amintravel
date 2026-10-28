@@ -6,8 +6,10 @@ import { offerLabel } from './conversation-offers.js';
  * model never counts or converts a price (spec, section 7 «Правила»: the conversion to som is the
  * backend's). Since stage 6, part 5d, a price comes rounded to a whole unit of its currency (the
  * owner, 2026-10-28: «2 231,75 USD» is not for a customer; the exact sum stays in the offer and the
- * lead, and a manager confirms it) — and nothing of a supplier's wording reaches the customer: the
- * availability as a note in words, a room's name in sentence case.
+ * lead, and a manager confirms it) — and nothing of a supplier's flags reaches the customer: the
+ * availability as a note in words. Since part 5g the supplier's words of a hotel, a room, a
+ * placement and a meal stay its own, only its capitals in normal case (supplierCase): the model
+ * names them as the customer's list writes them (offer-list.ts).
  */
 
 /** 1234567 → `1 234 567`. */
@@ -38,18 +40,75 @@ export function availabilityNote(offer: OfferSummary): string | null {
 }
 
 /**
- * A room's name as the model reads it: the supplier's «TWIN ROOM NO VIEW» in sentence case («Twin
- * room no view»), on one line; a name with lower-case letters stays as it is. The model translates
- * it briefly for the customer (AI_RULES).
+ * The codes of the suppliers that stay in capitals in a text of capitals (supplierCase): the meals,
+ * the placements, the views, the kinds of rooms — «DBL+EXB», «2 ADL + 1 CHD», «STD», «BB».
  */
-export function roomForAi(room: string): string {
-  const line = plain(room);
-  return /\p{Lu}/u.test(line) && !/\p{Ll}/u.test(line)
-    ? `${line.charAt(0)}${line.slice(1).toLowerCase()}`
-    : line;
+const KEEP_CAPS: ReadonlySet<string> = new Set([
+  'AI',
+  'BB',
+  'FB',
+  'HB',
+  'OB',
+  'RO',
+  'SC',
+  'UAI',
+  'ADL',
+  'CHD',
+  'INF',
+  'ADT',
+  'DBL',
+  'SGL',
+  'SNGL',
+  'TWN',
+  'TRPL',
+  'TPL',
+  'QDPL',
+  'QUAD',
+  'EXB',
+  'STD',
+  'ROH',
+  'BV',
+  'CV',
+  'DV',
+  'GV',
+  'LV',
+  'MV',
+  'OV',
+  'PV',
+  'SV',
+  'VIP',
+  'SPA',
+]);
+
+/**
+ * A text of a supplier in the case a customer reads (stage 6, part 5g; the owner: «как пишет
+ * поставщик, только капс — к обычному регистру»): a text all in capitals gets each word with a
+ * capital first — «SUN SEA SAND PATONG PHUKET» → «Sun Sea Sand Patong Phuket», «TWIN ROOM NO VIEW»
+ * → «Twin Room No View» — but the codes of KEEP_CAPS and Roman numerals («DBL+EXB», «STD 2+1»,
+ * «RESORT II»); a text with lower-case letters stays as it is («Deluxe Twin bed Room»).
+ */
+export function supplierCase(text: string): string {
+  if (!/\p{Lu}/u.test(text) || /\p{Ll}/u.test(text)) return text;
+  return text.replace(/\p{L}+/gu, (word) =>
+    KEEP_CAPS.has(word) || /^[IVX]+$/u.test(word)
+      ? word
+      : `${word.charAt(0)}${word.slice(1).toLowerCase()}`,
+  );
 }
 
-/** An offer as the model sees it: its place in its list, never its id or supplier. */
+/** A room's name as the model and the customer read it: the supplier's words (supplierCase), on one line. */
+export function roomForAi(room: string): string {
+  return supplierCase(plain(room));
+}
+
+/** The placement of an offer (`offers.raw.placement`, SAMO `htPlace`: «DBL+EXB»); null without one. */
+export function placementForAi(placement: string | null | undefined): string | null {
+  if (placement === null || placement === undefined) return null;
+  const line = supplierCase(plain(placement, 60));
+  return line === '' ? null : line;
+}
+
+/** An offer as the model sees it: its place in its list, never its id, supplier or a link. */
 export interface OfferView {
   offer: string;
   hotel: string;
@@ -57,6 +116,8 @@ export interface OfferView {
   category: string | null;
   resort: string;
   room: string;
+  /** The placement, as the supplier writes it (stage 6, part 5g); null — not said. */
+  placement: string | null;
   meal: string;
   check_in: string;
   nights: number;
@@ -66,8 +127,6 @@ export interface OfferView {
   price_kgs: string | null;
   /** The places, in words (availabilityNote); null — nothing to say. */
   availability: string | null;
-  /** The link of the hotel for the customer (stage 6, part 5c): Booking.com, else the page at Kompas; null — none yet. */
-  link: string | null;
 }
 
 /** A supplier's text on one line, at most `max` characters: what the model reads of a supplier. */
@@ -76,16 +135,25 @@ export function plain(text: string, max = 100): string {
   return line.length > max ? `${line.slice(0, max)}…` : line;
 }
 
-/** What of an offer the model reads, under its place `index` in its list (`№3`). */
-export function offerView(offer: OfferSummary, index: number): OfferView {
+/**
+ * What of an offer the model reads, under its place `index` in its list (`№3`), with its placement
+ * (`offers.raw.placement`). No link (stage 6, part 5g): the customer's list carries the link of
+ * each hotel, `get_offer_details` the one link of the hotel asked about.
+ */
+export function offerView(
+  offer: OfferSummary,
+  index: number,
+  placement: string | null = null,
+): OfferView {
   return {
     offer: offerLabel(index),
-    hotel: plain(offer.hotel),
+    hotel: supplierCase(plain(offer.hotel)),
     stars: offer.stars,
     category: offer.category === null ? null : plain(offer.category, 40),
-    resort: plain(offer.resort),
+    resort: supplierCase(plain(offer.resort)),
     room: roomForAi(offer.room),
-    meal: plain(offer.meal, 40),
+    placement: placementForAi(placement),
+    meal: supplierCase(plain(offer.meal, 40)),
     check_in: offer.checkIn,
     nights: offer.nights,
     adults: offer.adults,
@@ -93,17 +161,22 @@ export function offerView(offer: OfferSummary, index: number): OfferView {
     price: formatMoney(offer.price, offer.currency),
     price_kgs: formatKgs(offer.priceKgs),
     availability: availabilityNote(offer),
-    link: offer.hotelLink,
   };
 }
 
 /**
  * One line of an offer for the turn's message: `№3 — Kompas Four 4*, Кемер, вылет …, 7 ноч.,
- * Standard, AI, 700 USD`. With the room (stage 6, part 5e): in a list of the variants of one hotel
- * the rooms are what tells the numbers apart.
+ * Standard / DBL+EXB, AI, 700 USD`. With the room (stage 6, part 5e) and its placement (part 5g):
+ * in a list of the variants of one hotel the rooms and the placements tell the numbers apart.
  */
-export function offerLine(offer: OfferSummary, index: number): string {
+export function offerLine(
+  offer: OfferSummary,
+  index: number,
+  placement: string | null = null,
+): string {
   const stars = offer.stars === null ? '' : ` ${offer.stars}*`;
   const kgs = formatKgs(offer.priceKgs);
-  return `${offerLabel(index)} — ${plain(offer.hotel)}${stars}, ${plain(offer.resort)}, вылет ${offer.checkIn}, ${offer.nights} ноч., ${plain(roomForAi(offer.room), 30)}, ${plain(offer.meal, 20)}, ${formatMoney(offer.price, offer.currency)}${kgs === null ? '' : ` (${kgs})`}`;
+  const placed = placementForAi(placement);
+  const room = `${plain(roomForAi(offer.room), 30)}${placed === null ? '' : ` / ${plain(placed, 30)}`}`;
+  return `${offerLabel(index)} — ${supplierCase(plain(offer.hotel))}${stars}, ${plain(offer.resort)}, вылет ${offer.checkIn}, ${offer.nights} ноч., ${room}, ${plain(offer.meal, 20)}, ${formatMoney(offer.price, offer.currency)}${kgs === null ? '' : ` (${kgs})`}`;
 }

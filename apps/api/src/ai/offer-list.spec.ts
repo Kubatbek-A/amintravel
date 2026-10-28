@@ -1,0 +1,232 @@
+import { describe, expect, it } from 'vitest';
+import {
+  airlineOf,
+  customerLink,
+  flightClassWords,
+  fromCity,
+  type ListedOffer,
+  mealWords,
+  nightsWords,
+  offerList,
+  offerListText,
+  partyWords,
+  PRICE_LINE,
+} from './offer-list.js';
+
+/** An offer of a list: the owner's case of 2026-10-28 (Хайнань from Алматы) unless changed. */
+const offer = (extra: Partial<ListedOffer> = {}): ListedOffer => ({
+  id: 'ssaw',
+  index: 1,
+  hotelName: 'SSAW Boutique Hotel',
+  stars: 4,
+  resortName: 'Дадунхай',
+  room: 'Deluxe Twin bed Room',
+  meal: 'BB',
+  checkIn: '2026-12-28',
+  nights: 8,
+  adults: 2,
+  childrenAges: [7],
+  price: 4_212,
+  currency: 'USD',
+  raw: {
+    tour: 'HN: Санья из Алматы (BLOCK: Air Astana)',
+    placement: 'DBL+EXB',
+    checkOut: '2027-01-05',
+    hotelNights: 8,
+    flightClass: 'ECONOM',
+  },
+  ...extra,
+});
+const TIANZE = offer({
+  id: 'tianze',
+  index: 2,
+  hotelName: 'TIANZE BEACH RESORT*',
+  resortName: 'Санья бэй',
+  room: 'POOL VIEW GARDEN ROOM',
+  price: 4_209.4,
+});
+const LINKS = new Map([
+  ['ssaw', 'https://www.booking.com/hotel/cn/ssaw-boutique-sanya.html?aid=304142&label=share'],
+  ['tianze', 'https://kompastour.com/kg/rus/country/china/hainan/tianze_beach_resort/#photos'],
+]);
+
+describe('the list of the offers a customer gets (stage 6, part 5g)', () => {
+  it('writes the hotels in the agency’s style: the head, then «№n», the supplier’s words, the price and one short link', () => {
+    const text = offerListText({
+      kind: 'hotels',
+      offers: [offer(), TIANZE],
+      links: LINKS,
+      place: 'хайнань',
+      departure: 'Алматы',
+    });
+
+    expect(text).toBe(
+      [
+        '28.12.2026-05.01.2027',
+        'Хайнань из Алматы',
+        'В стоимость входит:',
+        '✈️ авиаперелёт (Air Astana, эконом)',
+        '🚗 групповой трансфер аэропорт–отель–аэропорт',
+        '➕ медицинская страховка',
+        '🍽️ питание на базе завтрака',
+        '📆 9 дней / 8 ночей',
+        '👫 2 взрослых, 1 ребёнок (7 лет)',
+        PRICE_LINE,
+        '',
+        '№1 SSAW Boutique Hotel 4* (Дадунхай)',
+        'BB    Deluxe Twin bed Room / DBL+EXB',
+        '4 212 USD',
+        'https://www.booking.com/hotel/cn/ssaw-boutique-sanya.html',
+        '',
+        '№2 Tianze Beach Resort 4* (Санья бэй)',
+        'BB    Pool View Garden Room / DBL+EXB',
+        '4 209 USD',
+        'https://kompastour.com/kg/rus/country/china/hainan/tianze_beach_resort/',
+      ].join('\n'),
+    );
+    expect(PRICE_LINE).toBe('💰 цены актуальны на момент просчёта');
+  });
+
+  it('numbers the offers by their places in the current list, in order, whatever order they come in', () => {
+    const list = offerList({
+      kind: 'hotels',
+      offers: [TIANZE, offer()],
+      links: new Map(),
+      place: 'Китай',
+      departure: null,
+    });
+
+    expect(list).toMatchObject({ kind: 'hotels', count: 2 });
+    const numbers = [...list!.text.matchAll(/^№(\d+) /gmu)].map((match) => Number(match[1]));
+    expect(numbers).toEqual([1, 2]);
+    expect(list!.text).toContain('\nКитай\n');
+    // No link of a hotel — no line of a link; never a link of a tour.
+    expect(list!.text).not.toContain('http');
+    expect(
+      offerList({ kind: 'hotels', offers: [], links: new Map(), place: null, departure: null }),
+    ).toBeNull();
+  });
+
+  it('moves the dates and the nights to the lines of the offers when they differ, and says the meals differ', () => {
+    const text = offerListText({
+      kind: 'hotels',
+      offers: [
+        offer({
+          checkIn: '2026-11-15',
+          nights: 6,
+          meal: 'AI',
+          raw: { tour: 'TR: Анталья из Бишкека', hotelNights: 5 },
+        }),
+        offer({ id: 'b', index: 2, checkIn: '2026-11-20', nights: 7, meal: 'HB', raw: {} }),
+      ],
+      links: new Map(),
+      place: 'Турция',
+      departure: 'Бишкек',
+    });
+
+    const lines = text.split('\n');
+    expect(lines.slice(0, 2)).toEqual(['Вылет с 15.11.2026 по 20.11.2026', 'Турция из Бишкека']);
+    expect(lines).toContain('✈️ авиаперелёт');
+    expect(lines).toContain('🍽️ питание — у каждого варианта своё, указано в его строке');
+    expect(text).not.toContain('📆');
+    expect(lines).toContain(
+      '📅 15.11.2026-21.11.2026, 7 дней / 6 ночей (в отеле 5 ночей — перелёт ночной)',
+    );
+    expect(lines).toContain('📅 20.11.2026-27.11.2026, 8 дней / 7 ночей');
+    expect(lines).toContain('AI    Deluxe Twin bed Room');
+    expect(lines).toContain('HB    Deluxe Twin bed Room');
+  });
+
+  it('writes the variants of one hotel with the hotel and its link once, and each variant by its room', () => {
+    const milana = (id: string, index: number, room: string, meal: string, placement: string) =>
+      offer({
+        id,
+        index,
+        hotelName: 'Milana Beach Resort & Spa',
+        resortName: 'Фукуок',
+        room,
+        meal,
+        checkIn: '2026-12-17',
+        nights: 7,
+        childrenAges: [4],
+        price: index === 1 ? 2_296 : 2_355,
+        raw: { tour: 'VN: Фукуок из Бишкека (BLOCK: Vietjet Air)', placement },
+      });
+    const link = 'https://www.booking.com/hotel/vn/milana.html';
+
+    const list = offerList({
+      kind: 'variants',
+      offers: [
+        milana('v1', 1, 'GARDEN BUNGALOW', 'BB', '2 ADL + 1 CHD'),
+        milana('v2', 2, 'SEA VIEW BUNGALOW', 'HB', '2 ADL + 1 CHD EXB'),
+      ],
+      links: new Map([
+        ['v1', link],
+        ['v2', link],
+      ]),
+      place: null,
+      departure: 'Бишкек',
+    });
+
+    expect(list).toEqual({
+      kind: 'variants',
+      count: 2,
+      text: [
+        '17.12.2026-24.12.2026',
+        'Milana Beach Resort & Spa 4* (Фукуок), вылет из Бишкека',
+        link,
+        'В стоимость входит:',
+        '✈️ авиаперелёт (Vietjet Air)',
+        '🚗 групповой трансфер аэропорт–отель–аэропорт',
+        '➕ медицинская страховка',
+        '🍽️ питание — у каждого варианта своё, указано в его строке',
+        '📆 8 дней / 7 ночей',
+        '👫 2 взрослых, 1 ребёнок (4 года)',
+        PRICE_LINE,
+        '',
+        '№1 BB    Garden Bungalow / 2 ADL + 1 CHD',
+        '2 296 USD',
+        '',
+        '№2 HB    Sea View Bungalow / 2 ADL + 1 CHD EXB',
+        '2 355 USD',
+      ].join('\n'),
+    });
+  });
+
+  it('gives a link short: https only, without the query and the fragment', () => {
+    expect(customerLink('https://www.booking.com/hotel/tr/a.html?aid=1&label=x#map')).toBe(
+      'https://www.booking.com/hotel/tr/a.html',
+    );
+    expect(customerLink('http://kompastour.com/kg/rus/country/a/b/c/')).toBeNull();
+    expect(customerLink('kompastour.com')).toBeNull();
+    expect(customerLink(null)).toBeNull();
+  });
+
+  it('reads the airline of a tour only from its tagged brackets, and the class of the flight', () => {
+    expect(airlineOf('HN: Санья из Алматы (BLOCK: Air Astana)')).toBe('Air Astana');
+    expect(airlineOf('AE: Дубай из Бишкека (GDS: Flydubai)')).toBe('Flydubai');
+    expect(airlineOf('TR: Анталья из Бишкека (BLOCK: AIR MANAS)')).toBe('Air Manas');
+    expect(airlineOf('CN: Хайнань (Санья) из Алматы')).toBeUndefined();
+    expect(airlineOf('TR: Анталья из Бишкека')).toBeUndefined();
+    expect(airlineOf(undefined)).toBeUndefined();
+    expect(flightClassWords('ECONOM')).toBe('эконом');
+    expect(flightClassWords('')).toBeUndefined();
+  });
+
+  it('writes the meal, the party, the nights and the city of the departure in words', () => {
+    expect(mealWords('BB')).toBe('питание на базе завтрака');
+    expect(mealWords('ROOM ONLY')).toBe('без питания');
+    expect(mealWords('UAI')).toBe('ультра всё включено');
+    expect(mealWords('HB+')).toBe('полупансион (завтрак и ужин)');
+    expect(mealWords('SOFT ALL')).toBe('питание Soft All');
+    expect(partyWords(2, [])).toBe('2 взрослых');
+    expect(partyWords(1, [0, 4])).toBe('1 взрослый, 2 ребёнка (до 1 и 4 года)');
+    expect(partyWords(2, [3, 5, 11])).toBe('2 взрослых, 3 ребёнка (3, 5 и 11 лет)');
+    expect(nightsWords(1)).toBe('2 дня / 1 ночь');
+    expect(nightsWords(21, 20)).toBe('22 дня / 21 ночь (в отеле 20 ночей — перелёт ночной)');
+    expect(fromCity('Бишкек')).toBe('из Бишкека');
+    expect(fromCity('ош')).toBe('из Оша');
+    expect(fromCity('Алматы')).toBe('из Алматы');
+    expect(fromCity('Астана')).toBe('из Астаны');
+  });
+});

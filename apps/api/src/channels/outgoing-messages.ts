@@ -10,6 +10,7 @@ import {
   modeChangedAtFor,
 } from '../conversations/conversation-modes.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
+import type { ReplyList } from '../conversations/reply-list.js';
 import type { ReplyPhotos } from '../conversations/reply-photos.js';
 import { type AiHandoff, addModeNote } from '../conversations/system-notes.js';
 import { announce } from '../db/change-notifications.js';
@@ -38,6 +39,8 @@ export type OutgoingReply =
       handoff?: AiHandoff;
       /** The photos of a hotel to send after the reply (stage 6, part 5c). */
       photos?: ReplyPhotos;
+      /** The list of the offers to send right after the reply, before the photos (part 5g). */
+      list?: ReplyList;
     }
   | {
       conversationId: string;
@@ -203,6 +206,16 @@ export class OutgoingMessages {
           },
           { tx },
         );
+        if (reply.author === 'ai' && reply.list !== undefined) {
+          await this.#queueList(
+            tx,
+            reply.conversationId,
+            conversation.channel,
+            reply.list,
+            reply.handoff !== undefined,
+            options.typingSince,
+          );
+        }
         if (reply.author === 'ai' && reply.photos !== undefined) {
           await this.#queuePhotos(
             tx,
@@ -218,6 +231,47 @@ export class OutgoingMessages {
         await options.inTransaction?.(tx, message!.id);
         return { outcome: 'queued', messageId: message!.id };
       }),
+    );
+  }
+
+  /**
+   * The list of the offers after the AI's reply (stage 6, part 5g): a message of text of the AI of
+   * its own, with its own job of `message.send` — after the reply, before the photos (MessageSender
+   * keeps the order of the messages written). Its job carries the turn's `typingSince` as the
+   * reply's does: the customer saw "typing…" all the turn long, the list goes right after the
+   * reply. With the reply's `handoff_final`, as the photos.
+   */
+  async #queueList(
+    tx: Tx,
+    conversationId: string,
+    channel: Channel,
+    list: ReplyList,
+    handoffFinal: boolean,
+    typingSince: Date | undefined,
+  ): Promise<void> {
+    const [message] = await tx
+      .insert(messages)
+      .values({
+        conversationId,
+        channel,
+        direction: 'out',
+        author: 'ai',
+        managerId: null,
+        type: 'text',
+        text: list.text,
+        status: 'queued',
+        occurredAt: sql`now()`,
+        replyToId: null,
+        handoffFinal,
+      })
+      .returning({ id: messages.id });
+    await this.queue.enqueue(
+      messageSendQueue,
+      {
+        messageId: message!.id,
+        ...(typingSince === undefined ? {} : { typingSince: typingSince.toISOString() }),
+      },
+      { tx },
     );
   }
 

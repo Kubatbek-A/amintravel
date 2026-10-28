@@ -289,6 +289,18 @@ export function flightAvailabilityOf(
 }
 
 /**
+ * The class of the flight of the price, economy (stage 6, part 5g): `freights.econom.class` —
+ * `ECONOM` in the reference of 2025.11, empty in the live answers of Kompas (then not said).
+ */
+export function flightClassOf(freights: unknown): string | undefined {
+  if (!isRecord(freights)) return undefined;
+  const econom = freights['econom'];
+  if (!isRecord(econom) || typeof econom['class'] !== 'string') return undefined;
+  const value = econom['class'].trim();
+  return value === '' || value.length > 20 ? undefined : value;
+}
+
+/**
  * The request of an offer kept for its recheck (`SupplierOffer.request`): the search's party and
  * currency, the offer's hotel, date and nights, and the keys that tell it from the other variants
  * of the hotel. Read back with this schema, so a request stored by an older release that lacks a
@@ -370,6 +382,8 @@ export function toSupplierOffer(price: SamoPrice, context: SamoPriceContext): Su
   }
   if (price.partnerIncoming) details['receivingParty'] = price.partnerIncoming;
   if (price.flightData) details['flight'] = price.flightData;
+  const flightClass = flightClassOf(price.freights);
+  if (flightClass !== undefined) details['flightClass'] = flightClass;
   const offer: SupplierOffer = {
     externalId: price.id,
     hotelExternalId: price.hotelKey,

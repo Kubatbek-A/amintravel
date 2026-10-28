@@ -220,6 +220,61 @@ describe('the checks of a turn of the test dialogues', () => {
     expect(turnViolations(turn(reply, { calls: [variantsCall] }), check())).toEqual([]);
   });
 
+  it('names a list missing, numbered wrong, with a tour’s, a long or a second link, and a link in the reply (stage 6, part 5g)', () => {
+    const search = {
+      name: 'search_tours',
+      input: {},
+      output: {
+        status: 'found',
+        offers: [{ offer: '№1' }, { offer: '№2' }],
+        customer_gets_list: true,
+      },
+    };
+    const list = (text: string, kind: 'hotels' | 'variants' = 'hotels') => ({
+      kind,
+      text,
+      count: 2,
+    });
+    const good = list(
+      'Шапка\n\n№1 Sea Breeze Resort 4* (Кемер)\nhttps://www.booking.com/hotel/tr/a.html\n\n№2 Olive Coast Hotel 3* (Сиде)',
+    );
+    const violations = (reply: string, made: ReturnType<typeof list> | null) =>
+      turnViolations(turn(reply, { calls: [search], list: made }), check());
+
+    expect(violations('Подобрала два варианта — список ниже.', good)).toEqual([]);
+    expect(violations('Подобрала два варианта.', null)).toEqual(['list_missing']);
+    expect(violations('Вот:', list('№1 A\n\n№3 B'))).toEqual(['list_numbers']);
+    expect(violations('Вот:', list('№1 A'))).toEqual(['list_numbers']);
+    expect(
+      violations(
+        'Вот:',
+        list('№1 A\nhttps://kompastour.com/kg/rus/tours/turkey/a/?tour_id=0x1\n\n№2 B'),
+      ),
+    ).toEqual(['list_links']);
+    expect(
+      violations('Вот:', list('№1 A\nhttps://www.booking.com/hotel/tr/a.html?aid=1\n\n№2 B')),
+    ).toEqual(['list_links']);
+    expect(
+      violations(
+        'Вот:',
+        list(
+          'x\nhttps://www.booking.com/a.html\nhttps://www.booking.com/b.html\n№1 A\n№2 B',
+          'variants',
+        ),
+      ),
+    ).toEqual(['list_links']);
+    expect(violations('Ссылка: https://www.booking.com/hotel/tr/a.html', good)).toEqual([
+      'link_in_reply',
+    ]);
+    // What the reply must say may be said by the list (a price of a variant: ru-25).
+    expect(
+      turnViolations(
+        turn('Есть такой номер — №2 в списке.', { calls: [search], list: good }),
+        check({ expect: { mentions: [/Olive Coast/] }, shown: new Set([1, 2]) }),
+      ),
+    ).toEqual([]);
+  });
+
   it('names a fact the reply had to say and did not, and a word it had not to say and did', () => {
     const facts = { mentions: [/бассейн/i, /Kumk|Кумк/i], avoids: [/гарантия/i] };
 

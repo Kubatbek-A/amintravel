@@ -10,6 +10,7 @@ import {
 } from '@amin/contracts';
 import type { ResponseUsage } from 'openai/resources/responses/responses';
 import type { Message } from '../../db/schema.js';
+import type { HotelLinks } from '../../hotels/hotel-links.js';
 import {
   fitArticles,
   type KnowledgeFound,
@@ -33,7 +34,13 @@ import { formatMoney } from '../ai-format.js';
 import type { AiLeadOutcome, AiLeadRequest } from '../ai-leads.js';
 import { type RunUsage, type ToolCallRecord, usageOf } from '../ai-run-log.js';
 import type { AiTurnRunLog } from '../ai-turn.js';
-import { findPlaced, latestPlaced, placeOffers, type ShownOffer } from '../conversation-offers.js';
+import {
+  currentPlaced,
+  findPlaced,
+  latestPlaced,
+  placeOffers,
+  type ShownOffer,
+} from '../conversation-offers.js';
 import type { ActivePrompts } from '../prompts-store.js';
 
 /*
@@ -106,6 +113,18 @@ export const EVAL_MEALS = ['AI', 'BB', 'FB', 'HB', 'RO', 'UAI'] as const;
 /** The supplier of the test offers (the model never sees it). */
 const EVAL_SUPPLIER = 'eval';
 
+/** The page of a test hotel at Booking.com, made up (stage 6, part 5g: the checks of the list). */
+export const evalHotelLink = (hotel: string): string =>
+  `https://www.booking.com/hotel/tr/${hotel.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.html`;
+/** A link of a tour as long as the ones of Kompas, made up: it must never reach the customer. */
+const evalTourLink = (offer: StoredOffer): string =>
+  `https://kompastour.com/kg/rus/tours/turkey/${offer.hotelExternalId}/?tours_from_id=1&tour_id=0x${'0'.repeat(300)}`;
+/** The links of the hotels of the test dialogues (HotelLinks's `linkFor`): made up. */
+export const EVAL_HOTEL_LINKS: Pick<HotelLinks, 'linkFor'> = {
+  linkFor: (offer) =>
+    Promise.resolve({ hotel: evalHotelLink(offer.hotelName), tour: evalTourLink(offer) }),
+};
+
 /** The new price a recheck finds in a dialogue of `changed`: 7 % more, in whole dollars. */
 export const changedPrice = (price: number): number => Math.round(price * 1.07);
 
@@ -146,9 +165,11 @@ export class EvalDialogue {
   readonly customerId = randomUUID();
   /** Oldest first. */
   readonly #messages: HistoryMessage[] = [];
-  readonly #shown = new Map<number, StoredOffer & { number: number }>();
+  readonly #shown = new Map<number, StoredOffer & { number: number; shownAt?: Date }>();
   readonly #leads = new Map<string, EvalLead>();
   #clock: number;
+  /** The showings: the latest marks its offers' list the current one (stage 6, part 5g). */
+  #showings = 0;
 
   constructor(
     readonly supply: EvalSupply,
@@ -191,14 +212,20 @@ export class EvalDialogue {
   /** The numbers of `offers`, giving the next ones to those shown for the first time. */
   number(offers: readonly StoredOffer[]): Map<string, number> {
     const numbers = new Map<string, number>();
+    const shownAt = new Date((this.#showings += 1));
     for (const [number, offer] of this.#shown) numbers.set(offer.id, number);
     for (const offer of offers) {
-      if (numbers.has(offer.id)) continue;
-      const number = this.#shown.size + 1;
-      this.#shown.set(number, { ...offer, number });
+      const known = numbers.get(offer.id);
+      const number = known ?? this.#shown.size + 1;
+      this.#shown.set(number, { ...(this.#shown.get(number) ?? offer), number, shownAt });
       numbers.set(offer.id, number);
     }
     return numbers;
+  }
+
+  /** The current list: the one shown last. */
+  current(): ShownOffer[] {
+    return currentPlaced(this.#placed());
   }
 
   /** The offer under `label` in `list` (null — the current list), or by its old number (`T3`). */
@@ -264,6 +291,8 @@ export interface EvalWorldOptions {
 export class EvalWorld {
   readonly #dialogues = new Map<string, EvalDialogue>();
   readonly #offers = new Map<string, StoredOffer>();
+  /** The city of the departure of each search, by its id (the head of a list of variants). */
+  readonly #departures = new Map<string, string>();
 
   constructor(private readonly config: EvalWorldOptions) {}
 
@@ -324,6 +353,7 @@ export class EvalWorld {
               this.#withinBudget(hotel.price, query.budget),
           ).sort((a, b) => a.price - b.price);
     const searchId = randomUUID();
+    this.#departures.set(searchId, query.departure);
     const offers = hotels.map((hotel, index) => {
       const offer = this.#offer(hotel, query, searchId, index + 1, now);
       this.#offers.set(offer.id, offer);
@@ -340,7 +370,7 @@ export class EvalWorld {
       total: offers.length,
       offers: offers
         .slice(0, options.pageSize ?? offers.length)
-        .map((offer) => toOfferSummary(offer)),
+        .map((offer) => toOfferSummary(offer, evalHotelLink(offer.hotelName), evalTourLink(offer))),
     });
   }
 
@@ -371,6 +401,10 @@ export class EvalWorld {
     return Promise.resolve(this.#dialogue(conversationId).find(label, list));
   }
 
+  current(conversationId: string): Promise<ShownOffer[]> {
+    return Promise.resolve(this.#dialogue(conversationId).current());
+  }
+
   /**
    * The variants of the hotel of an offer of the dialogue (HotelVariants.variantsOf): a search of
    * its own with the offer's room at its price and EVAL_VARIANT_ROOMS dearer by their sums; the
@@ -384,6 +418,8 @@ export class EvalWorld {
       return Promise.resolve({ kind: 'failed', error: 'timeout' });
     }
     const searchId = randomUUID();
+    const departure = this.#departures.get(offer.searchId);
+    if (departure !== undefined) this.#departures.set(searchId, departure);
     const rooms = [{ room: offer.room, extra: 0 }, ...EVAL_VARIANT_ROOMS];
     const variants = rooms.map((variant, index): StoredOffer => {
       const price = offer.price + variant.extra;
@@ -405,7 +441,10 @@ export class EvalWorld {
       searchId,
       cached: false,
       total: variants.length,
-      offers: variants.map((row) => toOfferSummary(row)),
+      offers: variants.map((row) =>
+        toOfferSummary(row, evalHotelLink(row.hotelName), evalTourLink(row)),
+      ),
+      ...(departure === undefined ? {} : { departure }),
     });
   }
 
