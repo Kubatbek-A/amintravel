@@ -228,6 +228,35 @@ describe('what the pairs and the copies teach (MatchingKnowledge, part 5f)', () 
     expect([...vietnam.placeWords('Вьетнам')]).toEqual(['phu', 'quoc', 'nha', 'trang']);
   });
 
+  it('learns the place words of a country from its catalog: the words of a quarter of the names of a resort of 20 hotels or more', () => {
+    const phuQuoc = [
+      ...Array.from({ length: 6 }, (_, index) =>
+        vn(`p${index}`, `Hotel ${'abcdef'[index]}lpha Phu Quoc`, '4*', 'Фукуок'),
+      ),
+      ...Array.from({ length: 4 }, (_, index) =>
+        vn(`v${index}`, `Vinpearl ${'abcd'[index]}mber`, '5*', 'Фукуок'),
+      ),
+      ...Array.from({ length: 10 }, (_, index) =>
+        vn(`o${index}`, `${'abcdefghij'[index]}tar`, '3*', 'Фукуок'),
+      ),
+    ];
+    // A resort of fewer than 20 hotels teaches nothing, however often a word comes.
+    const muiNe = Array.from({ length: 10 }, (_, index) =>
+      vn(`m${index}`, `Mui Ne ${'abcdefghij'[index]}ay`, '3*', 'Муйне'),
+    );
+    const knowledge = MatchingKnowledge.learn([], [], [...phuQuoc, ...muiNe]);
+
+    expect([...knowledge.placeWords('Вьетнам')].sort()).toEqual(['phu', 'quoc']);
+    expect(knowledge.summary()).toEqual({ placeWords: 2, areas: 0 });
+    expect(
+      matchHotels(
+        [cb('1', 'Casepia Hotel', '3*', 'Фукуок')],
+        [vn('2', 'CASEPIA Hotel Phu Quoc', '3*', 'Фукуок')],
+        knowledge,
+      ).matched.map((found) => found.twin.externalId),
+    ).toEqual(['2']);
+  });
+
   it('joins the resorts seen together twice into one area — the copies of a hotel, the pairs — and keeps the rest apart', () => {
     const knowledge = MatchingKnowledge.learn(
       [
