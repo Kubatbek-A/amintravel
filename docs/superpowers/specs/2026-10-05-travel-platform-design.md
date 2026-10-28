@@ -91,7 +91,9 @@
 | `supplier_countries` | `supplier_id`, `external_id`, `name` |
 | `supplier_resorts` | `supplier_id`, `external_id`, `country_external_id`, `name` |
 | `supplier_hotels` | `supplier_id`, `external_id`, `resort_external_id`, `name`, `stars`, `latitude`, `longitude` |
-| `supplier_hotel_details` | `supplier_id`, `external_id`, `status` (`found` / `none`), `description`, `location`, `transfer` (текст без разметки), `photos` (jsonb: ссылки `https://` и подписи), `address`, `amenities` (jsonb: группа, название, значение; этап 5, часть 6b), `fetched_at` — описание отеля от поставщика, по требованию, на неделю (этап 5, часть 6) |
+| `supplier_hotel_details` | `supplier_id`, `external_id`, `status` (`found` / `none`), `description`, `location`, `transfer` (текст без разметки), `photos` (jsonb: ссылки `https://` и подписи), `address`, `amenities` (jsonb: группа, название, значение; этап 5, часть 6b), `fetched_at` — описание отеля от поставщика, по требованию, на неделю (этап 5, часть 6); `source` (`supplier`/`page`), `rooms` (jsonb: номера), `notes` — описание со страницы отеля на kompastour.com, на 30 дней (этап 6, часть 5c) |
+| `hotel_matches` | `supplier_id`, `external_id`, `twin_supplier_id`, `twin_external_id`, `score` — пара «отель поставщика без страниц ↔ тот же отель у Kompas», сопоставляется раз в сутки по названиям, звёздам, стране, курорту и координатам (этап 6, часть 5c) |
+| `hotel_links` | `supplier_id`, `external_id` (канонический отель — двойник Kompas, иначе сам), `name`, `country`, `resort`, `stars`, `page_url`, `page_source` (`offer`/`sitemap`), `booking_url`, `booking_status` (`pending`/`found`/`rejected`/`none`/`manual`), `booking_checked_at`, `booking_set_by` — страница отеля на kompastour.com и ссылка Booking.com, найденная worker или заданная менеджером (этап 6, часть 5c) |
 | `supplier_meals` | `supplier_id`, `external_id`, `name` |
 | `supplier_routes` | `supplier_id`, `departure_external_id`, `country_external_id` — какие направления доступны из какого города |
 
@@ -209,7 +211,7 @@
 5. `narrow_range` → одно автоматическое сужение и повтор. Остальные ошибки → поставщик пропускается, результат помечается `partial`.
 6. Нормализация в `offers`, пересчёт справочной цены в сомах по курсу из настроек.
 7. Сортировка по цене; отбрасываются предложения без мест и со stop-sale.
-8. В базу сохраняются все предложения, AI получает до 8 лучших с краткими полями.
+8. В базу сохраняются все предложения без дублей того же тура у второго поставщика (тот же отель по парам `hotel_matches`, дата, ночи, номер, питание — остаётся дешевле); AI получает до 8 лучших с краткими полями, по одному предложению на отель, со ссылками на отель и тур (этап 6, часть 5c).
 
 Кеш результатов поиска — 5 минут по хешу запроса, только для повторов того же запроса; перепроверка цены кеш не использует.
 
@@ -239,6 +241,7 @@
 | `create_lead` | `offer_id`, `customer_name`, `phone` (обязателен в Instagram и в WhatsApp, если номер не определился), `price_change_accepted` | `created` с номером заявки; `price_changed` с новой ценой; `unavailable`; `unconfirmed` |
 | `search_knowledge_base` | ключевые слова вопроса на русском (и кыргызском) | до 3 статей (полнотекстовый поиск Postgres: русский словарь и слова как есть, сначала язык клиента; если пусто — сходство заголовка и тегов по триграммам) или `not_found` |
 | `handoff_to_human` | причина, краткое резюме | подтверждение |
+| `send_hotel_photos` | `offer_id` | `queued` (до 3 фото со страницы отеля уходят клиенту после ответа), `links` (отправка выключена: ссылки на фото) или `none` (этап 6, часть 5c) |
 
 ### Правила
 
@@ -354,6 +357,7 @@
 | `GET/POST/PATCH /managers` | Учётные записи (только `admin`) |
 | `GET /errors`, `GET /usage` | Ошибки и расход AI |
 | `POST /test-chat/turns`, `GET /test-chat/turns/:id` | Тестовый чат администратора: ход AI без клиента и без WhatsApp, итог по id (только `admin`; этап 6, часть 5b) |
+| `PUT /offers/:id/booking-link` | Ссылка отеля на Booking.com от менеджера, или её снятие; `GET /offers/:id/hotel` несёт ссылки отеля (`links`), номера и примечания страницы (этап 6, часть 5c) |
 
 ### WebSocket
 
@@ -371,6 +375,9 @@
 | `channel.watchdog` | раз в минуту | — |
 | `channel.reconcile` | раз в несколько минут и после восстановления сессии | да |
 | `system.watch` | раз в минуту (этап 6): тревоги платформы и пинги внешнего сторожа | — |
+| `hotel.sync` | раз в сутки (этап 6, часть 5c): карта сайта Kompas → страницы отелей; сопоставление отелей поставщиков | — |
+| `hotel.page` | карточка тура без описания (web ставит, worker читает страницу отеля на kompastour.com) | — |
+| `hotel.link` | отель показан клиенту без решения о ссылке Booking.com (поиск `web_search` OpenAI, проверка кодом) | — (отель остаётся `pending`, задача ставится при следующем показе) |
 | копия вне приложения (не задача очереди, этап 6): `deploy/backup.sh` по расписанию на сервере (cron, restic) | ежедневно в 21:00 UTC; проверка восстановления — еженедельно (`backup-check.sh`, воскресенье 21:30 UTC) | следующая — через сутки; сбой — в `status.json` и пинг внешнего сторожа |
 
 Задачи идемпотентны: повтор не создаёт второе сообщение, вторую заявку или вторую отправку.
@@ -438,6 +445,7 @@
 | OpenAI `gpt-6-luna` ($0,10 вход / $0,01 кешированный вход / $0,50 выход за 1 млн токенов) | ~10–25 долларов (оценка карты этапа 4; замер — в живой проверке) |
 | Распознавание речи | ~$2–6 (`gpt-transcribe` $0,0045/мин, оценка карты этапа 5) |
 | Описание фото | ~$0,4–0,8 (`gpt-6-luna`, ~$0,0005 за фото, оценка карты этапа 5) |
+| Ссылки отелей на Booking.com | один поиск на отель: $0,01 за вызов `web_search` + токены (~$0,001); предел 50 поисков в сутки — до $0,55 в день, на деле ~$5–15 в первый месяц, потом центы (этап 6, часть 5c) |
 | WhatsApp (WAHA) | бесплатно; нагрузка на тот же сервер |
 | Прокси для WAHA | только при необходимости; не оценено |
 
