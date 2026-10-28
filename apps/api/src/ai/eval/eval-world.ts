@@ -33,7 +33,13 @@ import { formatMoney } from '../ai-format.js';
 import type { AiLeadOutcome, AiLeadRequest } from '../ai-leads.js';
 import { type RunUsage, type ToolCallRecord, usageOf } from '../ai-run-log.js';
 import type { AiTurnRunLog } from '../ai-turn.js';
-import { findPlaced, latestPlaced, placeOffers, type ShownOffer } from '../conversation-offers.js';
+import {
+  currentPlaced,
+  findPlaced,
+  latestPlaced,
+  placeOffers,
+  type ShownOffer,
+} from '../conversation-offers.js';
 import type { ActivePrompts } from '../prompts-store.js';
 
 /*
@@ -146,9 +152,11 @@ export class EvalDialogue {
   readonly customerId = randomUUID();
   /** Oldest first. */
   readonly #messages: HistoryMessage[] = [];
-  readonly #shown = new Map<number, StoredOffer & { number: number }>();
+  readonly #shown = new Map<number, StoredOffer & { number: number; shownAt?: Date }>();
   readonly #leads = new Map<string, EvalLead>();
   #clock: number;
+  /** The showings: the latest marks its offers' list the current one (stage 6, part 5g). */
+  #showings = 0;
 
   constructor(
     readonly supply: EvalSupply,
@@ -191,14 +199,20 @@ export class EvalDialogue {
   /** The numbers of `offers`, giving the next ones to those shown for the first time. */
   number(offers: readonly StoredOffer[]): Map<string, number> {
     const numbers = new Map<string, number>();
+    const shownAt = new Date((this.#showings += 1));
     for (const [number, offer] of this.#shown) numbers.set(offer.id, number);
     for (const offer of offers) {
-      if (numbers.has(offer.id)) continue;
-      const number = this.#shown.size + 1;
-      this.#shown.set(number, { ...offer, number });
+      const known = numbers.get(offer.id);
+      const number = known ?? this.#shown.size + 1;
+      this.#shown.set(number, { ...(this.#shown.get(number) ?? offer), number, shownAt });
       numbers.set(offer.id, number);
     }
     return numbers;
+  }
+
+  /** The current list: the one shown last. */
+  current(): ShownOffer[] {
+    return currentPlaced(this.#placed());
   }
 
   /** The offer under `label` in `list` (null — the current list), or by its old number (`T3`). */
@@ -369,6 +383,10 @@ export class EvalWorld {
     list: number | null = null,
   ): Promise<ShownOffer | undefined> {
     return Promise.resolve(this.#dialogue(conversationId).find(label, list));
+  }
+
+  current(conversationId: string): Promise<ShownOffer[]> {
+    return Promise.resolve(this.#dialogue(conversationId).current());
   }
 
   /**

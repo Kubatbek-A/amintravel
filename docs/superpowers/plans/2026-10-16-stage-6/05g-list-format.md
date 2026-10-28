@@ -59,12 +59,12 @@
 Проверки по `PROCESS.md` у части нет (решение владельца); исполнитель сам держит в поле зрения:
 
 1. **Номера списка = места подборки**: `offerListText` сортирует по `index` и пишет `offerLabel(index)`; список строится из `shown.current(...)` **после** `shown.number(...)`; пустой ответ поиска — ни `current`, ни списка.
-2. **Ссылка на тур нигде у модели**: `grep -n "tour_link\|links.tour\|tourLink" apps/api/src/ai/` — только комментарий у `hotel_link` и выдуманные ссылки мира `ai-eval`; `offerView` без `link`.
+2. **Ссылка на тур нигде у модели**: `grep -n "tour_link\|links.tour\|tourLink" apps/api/src/ai/` — пусто вне тестов (мир `ai-eval` строит свою выдуманную ссылку тура `evalTourLink`, чтобы проверки её ловили); `offerView` без `link`.
 3. **Порядок сообщений**: текст → список → фото в одной транзакции (`outgoing-messages.ts`); `hotel-photos.int-spec.ts` это проверяет, с `typingSince` у задачи списка.
 4. **`supplierCase` не трогает смешанный регистр** и коды (`DBL+EXB`); прежние тесты `roomForAi` переписаны на новый регистр (`Twin Room No View`, `STD 2+1`).
 5. **`prettier`**: код плана дан в формате prettier (`printWidth` 100, одинарные кавычки); после каждого шага — `pnpm exec prettier --check` затронутых файлов.
 
-**Сколько тестов проходит после каждой задачи** (полный `pnpm check` применения). До части (`pnpm check` на `c28be01`): `Test Files 383`, `Tests 3557` (`3556 passed`, 1 failed — `samo-prices.spec.ts` › a large answer, известный нестабильный под нагрузкой). Ожидаемо после задачи 1: `Test Files` +1 (`ai/offer-list.spec.ts`), `Tests` +13 (формат списка 7, `supplierCase` 1, `search_tours` 2, класс перелёта 1, очередь — список перед фото 1, задача `ai.reply` 1; подборка `current`, инструменты над базой, варианты, подробности, тестовый чат — новые проверки в прежних тестах); после задачи 2: `Tests` +2 (проверки списка 1, прогон 1); после задачи 3 — те же числа. **Применение (opus):** _вписать при применении_.
+**Сколько тестов проходит после каждой задачи** (полный `pnpm check` применения). До части (`pnpm check` на `c28be01`): `Test Files 383`, `Tests 3557` (`3556 passed`, 1 failed — `samo-prices.spec.ts` › a large answer, известный нестабильный под нагрузкой). Ожидаемо после задачи 1: `Test Files` +1 (`ai/offer-list.spec.ts`), `Tests` +13 (формат списка 7, `supplierCase` 1, `search_tours` 2, класс перелёта 1, очередь — список перед фото 1, задача `ai.reply` 1; подборка `current`, инструменты над базой, варианты, подробности, тестовый чат — новые проверки в прежних тестах); после задачи 2: `Tests` +2 (проверки списка 1, прогон 1); после задачи 3 — те же числа. **Применение (opus):** _вписать при применении_
 
 ## Тексты промптов — вставляет администратор в «AI → Промпты» (после выкладки)
 
@@ -464,43 +464,42 @@ import type { ShownOffer } from './conversation-offers.js';
 const searched: { query: unknown; options: unknown }[] = [];
 """,
      """/** An offer of the results as the conversation's current list holds it, at the place `at` + 1. */
-const shownOf = (offer: OfferSummary, at: number): ShownOffer =>
-  ({
-    id: offer.id,
-    searchId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f00',
-    rank: at + 1,
-    supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01',
-    supplierCode: offer.supplier,
-    externalOfferId: `0x${at}`,
-    request: {},
-    hotelExternalId: String(at + 1),
-    hotelName: offer.hotel,
-    resortExternalId: '121',
-    resortName: offer.resort,
-    stars: offer.stars,
-    category: offer.category,
-    room: offer.room,
-    meal: offer.meal,
-    checkIn: offer.checkIn,
-    nights: offer.nights,
-    adults: offer.adults,
-    childrenAges: offer.childrenAges,
-    price: offer.price,
-    currency: offer.currency,
-    priceKgs: offer.priceKgs,
-    fxRate: offer.kgsRate,
-    hotelAvailability: offer.hotelAvailability,
-    flightThere: offer.flightThere,
-    flightBack: offer.flightBack,
-    instantConfirmation: offer.instantConfirmation,
-    raw: { tour: 'AE: Шарджа из Бишкека (GDS: Flydubai)', placement: '2ADL' },
-    hotelKey: null,
-    createdAt: new Date('2026-10-14T05:00:00.000Z'),
-    number: at + 1,
-    list: 1,
-    index: at + 1,
-    current: true,
-  }) as ShownOffer;
+const shownOf = (offer: OfferSummary, at: number): ShownOffer => ({
+  id: offer.id,
+  searchId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f00',
+  rank: at + 1,
+  supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01',
+  supplierCode: offer.supplier,
+  externalOfferId: `0x${at}`,
+  request: {},
+  hotelExternalId: String(at + 1),
+  hotelName: offer.hotel,
+  resortExternalId: '121',
+  resortName: offer.resort,
+  stars: offer.stars,
+  category: offer.category,
+  room: offer.room,
+  meal: offer.meal,
+  checkIn: offer.checkIn,
+  nights: offer.nights,
+  adults: offer.adults,
+  childrenAges: offer.childrenAges,
+  price: offer.price,
+  currency: offer.currency,
+  priceKgs: offer.priceKgs,
+  fxRate: offer.kgsRate,
+  hotelAvailability: offer.hotelAvailability,
+  flightThere: offer.flightThere,
+  flightBack: offer.flightBack,
+  instantConfirmation: offer.instantConfirmation,
+  raw: { tour: 'AE: Шарджа из Бишкека (GDS: Flydubai)', placement: '2ADL' },
+  hotelKey: null,
+  createdAt: new Date('2026-10-14T05:00:00.000Z'),
+  number: at + 1,
+  list: 1,
+  index: at + 1,
+  current: true,
+});
 
 /** Every search the tools asked for: its request and its options. */
 const searched: { query: unknown; options: unknown }[] = [];
@@ -512,14 +511,19 @@ const searched: { query: unknown; options: unknown }[] = [];
      """      number: (_id, ids) => Promise.resolve(new Map(ids.map((id, index) => [id, index + 1]))),
       find: unused,
       // The current list: the offers of the results, as ConversationOffers places them.
-      current: () =>
-        Promise.resolve(results.kind === 'results' ? results.offers.map(shownOf) : []),
+      current: () => Promise.resolve(results.kind === 'results' ? results.offers.map(shownOf) : []),
     },
 """, 1),
     ("""      offers: [{ offer: '№1', price: '1 524 USD', price_kgs: null, link: null }],
 """,
      """      offers: [
-        { offer: '№1', price: '1 524 USD', price_kgs: null, room: 'Deluxe Suite', placement: '2ADL' },
+        {
+          offer: '№1',
+          price: '1 524 USD',
+          price_kgs: null,
+          room: 'Deluxe Suite',
+          placement: '2ADL',
+        },
       ],
 """, 1),
     ("""describe('the tool get_search_options', () => {
@@ -558,7 +562,11 @@ const searched: { query: unknown; options: unknown }[] = [];
       tourLink: 'https://kompastour.com/kg/rus/tours/uae/royal_tulip/?tour_id=0x2',
     };
 
-    const result = await toolsFinding(resultsOf([red, tulip])).call('search_tours', search, context);
+    const result = await toolsFinding(resultsOf([red, tulip])).call(
+      'search_tours',
+      search,
+      context,
+    );
 
     expect(result.list).toMatchObject({ kind: 'hotels', count: 2 });
     const lines = result.list!.text.split('\\n');
@@ -654,7 +662,8 @@ const FOUND: HotelVariantsResult = {
       current: () =>
         Promise.resolve(
           latest.map((id, at) => {
-            const found = result.kind === 'found' ? result.offers.find((one) => one.id === id) : undefined;
+            const found =
+              result.kind === 'found' ? result.offers.find((one) => one.id === id) : undefined;
             return {
               ...OFFER,
               id,
@@ -666,7 +675,7 @@ const FOUND: HotelVariantsResult = {
               list: 2,
               index: at + 1,
               current: true,
-            } as ShownOffer;
+            };
           }),
         ),
 """, 1),
@@ -870,7 +879,9 @@ edit('apps/api/test/ai-tools.int-spec.ts', [
       ['№3', 'Garden Bungalow', '790 USD'],
     ]);
     expect(first.list).toMatchObject({ kind: 'variants', count: 3 });
-    expect(first.list!.text).toContain('№3 BB    Garden Bungalow / EXB');
+    // The meal of the fake price is UAI; its placement SNGL — a code of the supplier, in capitals.
+    expect(first.list!.text).toContain('№1 UAI    Garden Bungalow / SNGL');
+    expect(first.list!.text).toContain('№3 UAI    Garden Bungalow / EXB');
 """, 1),
     ("""      room: 'Sea view bungalow',
 """,
@@ -977,7 +988,7 @@ pnpm vitest run apps/api/src/ai/offer-list.spec.ts apps/api/src/ai/ai-format.spe
 
 Expected: скрипт — без ошибок; тесты падают: `offer-list.spec.ts` — нет модуля `./offer-list.js`; `ai-format.spec.ts` — нет `supplierCase`/`placementForAi`, регистр и `link`; `ai-tools.spec.ts`, `ai-hotel-variants-tool.spec.ts` — нет `list`, регистр; `ai-offer-details-tool.spec.ts` — `tour_link`, регистр; `ai-context.spec.ts` — правила; `samo-prices.spec.ts` — нет `flightClassOf`.
 
-**Применение:** _вписать при применении_
+**Применение:** скрипт — без ошибок (все якоря по одному месту); `apply-step.mjs` — `wrote apps/api/src/ai/offer-list.spec.ts (232 lines)`; тесты падают: `Test Files 7 failed (7)`, `Tests 13 failed | 87 passed (100)` — `offer-list.spec.ts` не загружается (нет `./offer-list.js`), падают правила `ai-context.spec.ts` (2), регистр, `supplierCase` и `offerView`/`offerLine` в `ai-format.spec.ts` (4), список и регистр `get_hotel_variants` (1), регистр, `includes` и `tour_link` `get_offer_details` (3), `search_tours` — `placement` и список (2), `flightClassOf` (1); `gives no list when nothing was found` проходит и до кода (списка ещё нет нигде)..
 
 - [ ] **Step 2: Код**
 
@@ -1353,12 +1364,15 @@ const KEEP_CAPS: ReadonlySet<string> = new Set([
   'ADL',
   'CHD',
   'INF',
+  'ADT',
   'DBL',
   'SGL',
+  'SNGL',
   'TWN',
   'TRPL',
   'TPL',
   'QDPL',
+  'QUAD',
   'EXB',
   'STD',
   'ROH',
@@ -1977,13 +1991,15 @@ type Numbered = StoredOffer & { number: number; shownAt?: Date };
     for (const id of offerIds) {
       const number = numbers.get(id);
       const offer = number === undefined ? undefined : this.#shown.get(number);
-      if (number !== undefined && offer !== undefined) this.#shown.set(number, { ...offer, shownAt });
+      if (number !== undefined && offer !== undefined) {
+        this.#shown.set(number, { ...offer, shownAt });
+      }
     }
     return numbers;
   }
 
   /** The current list of the test (ConversationOffers.current). */
-  current(_conversationId: string): Promise<ShownOffer[]> {
+  current(): Promise<ShownOffer[]> {
     return Promise.resolve(currentPlaced(this.#placed()));
   }
 """, 1),
@@ -2080,7 +2096,7 @@ PY
 
 Expected: без ошибок (`SystemExit` печатает путь и число мест, если якорь не найден).
 
-**Применение:** _вписать при применении_
+**Применение:** `apply-step.mjs` — `wrote apps/api/src/conversations/reply-list.ts (13 lines)`, `wrote apps/api/src/ai/offer-list.ts (289 lines)`, `wrote apps/api/src/ai/ai-format.ts (179 lines)`; скрипт — без ошибок с первого раза.
 
 - [ ] **Step 3: Проверить**
 
@@ -2097,7 +2113,7 @@ pnpm check
 
 Expected: prettier — `All matched files use Prettier code style!`; `tsc` — 0 ошибок; `eslint` — 0; чистые тесты — все `passed`; интеграционные семи файлов — все `passed`; `pnpm check` — код 0, `Test Files` +1, `Tests` +13 против «до части».
 
-**Применение:** _вписать при применении_
+**Применение:** `tsc` — 0 ошибок с первого раза. prettier — сначала `Code style issues found in 3 files` (`ai-hotel-variants-tool.spec.ts`, `ai-tools.spec.ts`, `test-chat-world.ts` — переносы строк), eslint — 3 ошибки (`no-unnecessary-type-assertion` у двух `as ShownOffer` в тестах, `no-unused-vars` у `_conversationId` в `TestChatWorld.current`): всё исправлено и в ветке, и в тексте плана выше (`current()` мира без параметра, `if … { … }` в `number` мира), после чего prettier — `All matched files use Prettier code style!`, eslint — 0. Чистые тесты — `Test Files 38 passed (38)`, `Tests 483 passed (483)`. Интеграционные семи файлов — сначала `Tests 1 failed | 77 passed (78)`: в `ai-tools.int-spec.ts` (варианты) питание поддельной цены — `UAI`, а не `BB`, и размещение `SNGL` пришло как «Sngl» — ожидание поправлено на `№3 UAI    Garden Bungalow / EXB`, добавлено `№1 UAI    Garden Bungalow / SNGL` (упало: `expected … to contain '№1 UAI    Garden Bungalow / SNGL'`), в `KEEP_CAPS` добавлены `SNGL`, `QUAD`, `ADT` (текст `ai-format.ts` выше — уже с ними, 182 строки) — затем `Test Files 7 passed (7)`, `Tests 78 passed (78)`. `check-files.mjs` по плану — 0 расхождений. `pnpm check` — код 0, `Test Files 384 passed (384)`, `Tests 3570 passed (3570)` (+1 файл, +13 тестов — как ожидалось).
 
 - [ ] **Step 4: Коммит**
 

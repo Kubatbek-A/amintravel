@@ -6,7 +6,9 @@ import {
   formatMoney,
   offerLine,
   offerView,
+  placementForAi,
   roomForAi,
+  supplierCase,
 } from './ai-format.js';
 
 const OFFER: OfferSummary = {
@@ -69,12 +71,25 @@ describe('the words of the places and the rooms (stage 6, part 5d)', () => {
     }
   });
 
-  it('writes a room of capitals in sentence case, on one line, and leaves the rest alone', () => {
-    expect(roomForAi('TWIN ROOM NO VIEW')).toBe('Twin room no view');
-    expect(roomForAi('SUPERIOR DOUBLE/TWIN - BLOCK')).toBe('Superior double/twin - block');
+  it('writes a room of capitals word by word in normal case, keeps the codes, and leaves the rest alone (stage 6, part 5g)', () => {
+    expect(roomForAi('TWIN ROOM NO VIEW')).toBe('Twin Room No View');
+    expect(roomForAi('SUPERIOR DOUBLE/TWIN - BLOCK')).toBe('Superior Double/Twin - Block');
     expect(roomForAi('Deluxe Sea View')).toBe('Deluxe Sea View');
-    expect(roomForAi('STD\n2+1')).toBe('Std 2+1');
+    expect(roomForAi('STD\n2+1')).toBe('STD 2+1');
     expect(roomForAi('2+1')).toBe('2+1');
+  });
+
+  it('keeps the supplier’s words but its capitals: names, the codes of placements and meals (stage 6, part 5g)', () => {
+    expect(supplierCase('SUN SEA SAND PATONG PHUKET')).toBe('Sun Sea Sand Patong Phuket');
+    expect(supplierCase('Deluxe Twin bed Room')).toBe('Deluxe Twin bed Room');
+    expect(supplierCase('DBL+EXB')).toBe('DBL+EXB');
+    expect(supplierCase('2 ADL + 1 CHD (2-11,99)')).toBe('2 ADL + 1 CHD (2-11,99)');
+    expect(supplierCase('ROOM ONLY')).toBe('Room Only');
+    expect(supplierCase('GRAND RESORT II')).toBe('Grand Resort II');
+    expect(supplierCase('СТАНДАРТ С ВИДОМ')).toBe('Стандарт С Видом');
+    expect(placementForAi(' 2ADL ')).toBe('2ADL');
+    expect(placementForAi(undefined)).toBeNull();
+    expect(placementForAi('')).toBeNull();
   });
 });
 
@@ -97,30 +112,21 @@ describe('offerView', () => {
       price: '1 235 USD',
       price_kgs: '≈ 108 019 сом',
       availability: 'мест мало — если вариант нравится, стоит бронировать быстрее',
-      link: null,
+      placement: null,
     });
-    expect(
-      offerView(
-        {
-          ...OFFER,
-          hotelLink: 'https://www.booking.com/hotel/tr/kompas-four.html',
-          tourLink: 'https://kompastour.com/kg/rus/tours/turkey/kompas_four/?tours_from_id=1',
-        },
-        1,
-      ),
-    ).toMatchObject({ link: 'https://www.booking.com/hotel/tr/kompas-four.html' });
-    // The link of the tour is long (the id of the price alone is some 300 characters): eight of
-    // them in a list overran the answer's tokens, so the list carries the hotel's link only and
-    // the tour's comes with the details of one offer (get_offer_details).
-    expect(
-      offerView(
-        {
-          ...OFFER,
-          tourLink: 'https://kompastour.com/kg/rus/tours/turkey/kompas_four/?tours_from_id=1',
-        },
-        1,
-      ),
-    ).not.toHaveProperty('tour_link');
+    // No link of the hotel, none of the tour (stage 6, part 5g): the customer's list carries the
+    // hotel's, get_offer_details the one link of the hotel asked about.
+    const linked = offerView(
+      {
+        ...OFFER,
+        hotelLink: 'https://www.booking.com/hotel/tr/kompas-four.html',
+        tourLink: 'https://kompastour.com/kg/rus/tours/turkey/kompas_four/?tours_from_id=1',
+      },
+      1,
+      'DBL+EXB',
+    );
+    expect(linked).toMatchObject({ placement: 'DBL+EXB' });
+    expect(JSON.stringify(linked)).not.toContain('http');
     expect(JSON.stringify(view)).not.toContain(OFFER.id);
     expect(JSON.stringify(view)).not.toContain('kompas');
   });
@@ -131,6 +137,10 @@ describe('offerView', () => {
     );
     expect(offerLine({ ...OFFER, stars: null, priceKgs: null }, 1)).toBe(
       '№1 — Kompas Four, Кемер, вылет 2026-11-12, 7 ноч., Standard, AI, 1 235 USD',
+    );
+    // The supplier's capitals in normal case, the placement after the room (stage 6, part 5g).
+    expect(offerLine({ ...OFFER, hotel: 'KOMPAS FOUR', room: 'STD ROOM' }, 2, '2ADL')).toBe(
+      '№2 — Kompas Four 4*, Кемер, вылет 2026-11-12, 7 ноч., STD Room / 2ADL, AI, 1 235 USD (≈ 108 019 сом)',
     );
   });
 

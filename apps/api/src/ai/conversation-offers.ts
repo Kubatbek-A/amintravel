@@ -103,6 +103,11 @@ export function findPlaced<T extends { number: number } & Placed>(
   );
 }
 
+/** The offers of the current list, by their places (stage 6, part 5g). */
+export function currentPlaced<T extends Placed>(placed: readonly T[]): T[] {
+  return placed.filter((offer) => offer.current);
+}
+
 /**
  * The offers of the turn's message, at most `limit`: the current list first (cut to `limit`), then
  * the earlier lists, the latest first, each whole while it fits — a list cut in the middle would
@@ -209,6 +214,14 @@ export class ConversationOffers {
   ): Promise<ShownOffer | undefined> {
     if (offerRef(label) === undefined) return undefined;
     return findPlaced(await this.all(conversationId), label, list);
+  }
+
+  /**
+   * The current list of the conversation — the one shown last — by its places, №1 first (stage 6,
+   * part 5g): the list a tool gives the model and the customer right after numbering its offers.
+   */
+  async current(conversationId: string): Promise<ShownOffer[]> {
+    return currentPlaced(await this.all(conversationId));
   }
 
   /** The offers of the turn's message: the current list first, then the earlier ones (latestPlaced). */

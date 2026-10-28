@@ -6,7 +6,7 @@ const unused = () => Promise.reject(new Error('not used by this test'));
 const tools = new AiTools(
   { search: unused },
   { options: unused },
-  { number: unused, find: unused },
+  { number: unused, find: unused, current: unused },
   {} as never,
   { create: unused },
   { active: unused },

@@ -352,7 +352,13 @@ describe('the turn of the test chat', () => {
 
     const row = await turnRow(id);
     expect(row.status).toBe('done');
-    expect(row.reply).toBe('Нашёл 2: №1 и №2');
+    // The reply, then the list of the offers as the customer would get it (stage 6, part 5g).
+    const [said, list] = row.reply!.split('\n\n', 2);
+    expect(said).toBe('Нашёл 2: №1 и №2');
+    expect(list).toMatch(/^\d{2}\.\d{2}\.\d{4}-/u);
+    expect(row.reply).toMatch(/^№1 Hotel 1 \(Кемер\)$/mu);
+    expect(row.reply).toMatch(/^№2 Hotel 2 \(Кемер\)$/mu);
+    expect(row.reply).toContain('AI    STD');
     expect(row.shown).toEqual(shownTwo());
     expect(searchCalls).toEqual([{ pageSize: 8, forAi: true }]);
     expect(row.report?.steps).toBe(2);

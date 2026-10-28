@@ -49,19 +49,24 @@ const OFFER = {
 
 /** A variant of the hotel as the service gives it back: an offer of the search of the variants. */
 const variant = (last: string, room: string, price: number) =>
-  toOfferSummary({
-    ...OFFER,
-    id: `019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f${last}`,
-    searchId: VARIANTS_SEARCH,
-    externalOfferId: `0x${last}`,
-    room,
-    price,
-  });
+  toOfferSummary(
+    {
+      ...OFFER,
+      id: `019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f${last}`,
+      searchId: VARIANTS_SEARCH,
+      externalOfferId: `0x${last}`,
+      room,
+      price,
+    },
+    'https://www.booking.com/hotel/vn/milana.html?aid=7',
+    'https://kompastour.com/kg/rus/tours/vietnam/milana/?tour_id=0x99',
+  );
 const FOUND: HotelVariantsResult = {
   kind: 'found',
   searchId: VARIANTS_SEARCH,
   cached: false,
   total: 3,
+  departure: 'Бишкек',
   offers: [
     variant('21', 'GARDEN BUNGALOW', 2296),
     variant('22', 'SEA VIEW BUNGALOW', 2355),
@@ -82,15 +87,37 @@ function toolsWith(result: HotelVariantsResult, asked: Record<string, unknown>[]
   };
   // The numbers of the conversation go on after the two offers it was shown (1 and 2).
   const numbers = new Map<string, number>();
+  // The offers numbered last: the current list (as ConversationOffers places them).
+  let latest: readonly string[] = [];
   return new AiTools(
     { search: unused },
     { options: unused },
     {
       number: (_c, ids) => {
+        latest = ids;
         for (const id of ids) if (!numbers.has(id)) numbers.set(id, numbers.size + 3);
         return Promise.resolve(new Map(ids.map((id) => [id, numbers.get(id)!])));
       },
       find: (_c, label) => Promise.resolve(label === '№1' ? OFFER : undefined),
+      current: () =>
+        Promise.resolve(
+          latest.map((id, at) => {
+            const found =
+              result.kind === 'found' ? result.offers.find((one) => one.id === id) : undefined;
+            return {
+              ...OFFER,
+              id,
+              searchId: VARIANTS_SEARCH,
+              room: found!.room,
+              price: found!.price,
+              raw: { placement: '2 ADL + 1 CHD' },
+              number: numbers.get(id)!,
+              list: 2,
+              index: at + 1,
+              current: true,
+            };
+          }),
+        ),
     },
     settings,
     { create: unused },
@@ -124,10 +151,21 @@ describe('the tool get_hotel_variants (stage 6, part 5e)', () => {
     });
     const offers = result.output['offers'] as { offer: string; room: string; price: string }[];
     expect(offers.map((offer) => [offer.offer, offer.room, offer.price])).toEqual([
-      ['№1', 'Garden bungalow', '2 296 USD'],
-      ['№2', 'Sea view bungalow', '2 355 USD'],
-      ['№3', 'Garden bungalow', '2 583 USD'],
+      ['№1', 'Garden Bungalow', '2 296 USD'],
+      ['№2', 'Sea View Bungalow', '2 355 USD'],
+      ['№3', 'Garden Bungalow', '2 583 USD'],
     ]);
+    // The customer's list (stage 6, part 5g): the hotel and its short link once, the variants by
+    // their rooms and placements; the model is told not to write it.
+    expect(result.list).toMatchObject({ kind: 'variants', count: 3 });
+    const lines = result.list!.text.split('\n');
+    expect(lines[1]).toBe('Milana Beach Resort & Spa 4* (Фукуок), вылет из Бишкека');
+    expect(lines[2]).toBe('https://www.booking.com/hotel/vn/milana.html');
+    expect(lines).toContain('№2 BB    Sea View Bungalow / 2 ADL + 1 CHD');
+    expect(result.list!.text.match(/https:/g)).toHaveLength(1);
+    expect(result.output).toMatchObject({ customer_gets_list: true });
+    expect(result.output['message']).toContain('новая подборка');
+    expect(result.output['message']).toContain('система отправит клиенту');
     const text = JSON.stringify(result.output);
     expect(text).not.toContain('6d6a5e2c7f');
     expect(text).not.toContain('0x');

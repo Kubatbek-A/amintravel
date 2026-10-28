@@ -69,7 +69,11 @@ function toolsWith(info: HotelInfo, sendPhotos = true) {
   return new AiTools(
     { search: unused },
     { options: unused },
-    { number: unused, find: (_c, label) => Promise.resolve(label === '№1' ? OFFER : undefined) },
+    {
+      number: unused,
+      find: (_c, label) => Promise.resolve(label === '№1' ? OFFER : undefined),
+      current: unused,
+    },
     settings,
     { create: unused },
     { active: unused },

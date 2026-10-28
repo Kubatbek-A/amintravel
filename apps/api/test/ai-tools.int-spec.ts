@@ -242,6 +242,13 @@ describe('the tools of the AI', () => {
       }),
       expect.objectContaining({ offer: '№2', hotel: 'Kompas Five', price: '900 USD' }),
     ]);
+    // The customer's list (stage 6, part 5g): the current list, from №1, no link of a tour.
+    expect(result.list).toMatchObject({ kind: 'hotels', count: 2 });
+    expect(result.list!.text.split('\n')[1]).toBe('Турция из Бишкека');
+    expect(result.list!.text).toMatch(/^№1 Kompas Four/mu);
+    expect(result.list!.text).toMatch(/^№2 Kompas Five/mu);
+    expect(result.list!.text).not.toContain('/tours/');
+    expect(result.output).toMatchObject({ customer_gets_list: true });
   });
 
   it('gives the model no id, no supplier answer, no address and no token', async () => {
@@ -654,10 +661,14 @@ describe('the tools of the AI', () => {
         offer.price,
       ]);
     expect(offersOf(first)).toEqual([
-      ['№1', 'Garden bungalow', '700 USD'],
-      ['№2', 'Sea view bungalow', '760 USD'],
-      ['№3', 'Garden bungalow', '790 USD'],
+      ['№1', 'Garden Bungalow', '700 USD'],
+      ['№2', 'Sea View Bungalow', '760 USD'],
+      ['№3', 'Garden Bungalow', '790 USD'],
     ]);
+    expect(first.list).toMatchObject({ kind: 'variants', count: 3 });
+    // The meal of the fake price is UAI; its placement SNGL — a code of the supplier, in capitals.
+    expect(first.list!.text).toContain('№1 UAI    Garden Bungalow / SNGL');
+    expect(first.list!.text).toContain('№3 UAI    Garden Bungalow / EXB');
     expect(JSON.stringify(first.output)).not.toContain('0x1002');
     // The variants are the current list; the hotels are list 1.
     const details = await call('get_offer_details', { offer: '№2', list: null });
@@ -665,7 +676,7 @@ describe('the tools of the AI', () => {
       status: 'found',
       offer: '№2',
       hotel: 'Kompas Four',
-      room: 'Sea view bungalow',
+      room: 'Sea View Bungalow',
       price: '760 USD',
     });
     const earlier = await call('get_offer_details', { offer: '№2', list: 1 });

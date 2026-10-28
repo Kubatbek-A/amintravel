@@ -180,6 +180,11 @@ describe('the numbers of the offers a conversation was shown', () => {
     expect((await store.latest(conversationId, 16)).map((offer) => offer.number)).toEqual([
       1, 2, 3, 4,
     ]);
+    // The current list by its places (stage 6, part 5g): the list a tool sends the customer.
+    expect((await store.current(conversationId)).map((offer) => [offer.id, offer.index])).toEqual([
+      [first.offerIds[0], 1],
+      [first.offerIds[1], 2],
+    ]);
   });
 
   it('means an offer by a number only in the conversation that was shown it', async () => {

@@ -170,6 +170,47 @@ describe('the photos of a hotel to the customer', () => {
     ]);
   });
 
+  it('queues the list of the offers right after the reply, before the photos, as a text of the AI with its own job (stage 6, part 5g)', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+    const typingSince = new Date(Date.now() - 30_000);
+
+    const outcome = await outgoing([phone]).queueReply(
+      {
+        conversationId,
+        author: 'ai',
+        text: 'Подобрала 2 варианта — список ниже.',
+        list: { kind: 'hotels', text: '№1 Sunny Bay Resort 4*\n№2 Blue Sea Hotel 3*', count: 2 },
+        photos: { caption: 'Sunny Bay Resort 4*', urls: [PHOTO_1] },
+      },
+      { typingSince },
+    );
+
+    expect(outcome.outcome).toBe('queued');
+    const rows = await rowsOf(conversationId);
+    expect(rows.slice(1).map((row) => [row.type, row.text, row.status, row.author])).toEqual([
+      ['text', 'Подобрала 2 варианта — список ниже.', 'queued', 'ai'],
+      ['text', '№1 Sunny Bay Resort 4*\n№2 Blue Sea Hotel 3*', 'queued', 'ai'],
+      ['image', 'Sunny Bay Resort 4*', 'queued', 'ai'],
+    ]);
+    const jobs = await db.execute<{ id: string; since: string | null }>(
+      sql`SELECT data ->> 'messageId' AS id, data ->> 'typingSince' AS since FROM pgboss.job WHERE name = 'message.send' AND data ->> 'messageId' IN ${rows.slice(1).map((row) => row.id)}`,
+    );
+    const since = new Map(jobs.rows.map((job) => [job.id, job.since]));
+    expect(since.size).toBe(3);
+    // The list goes right after the reply: the customer saw "typing…" all the turn long.
+    expect(since.get(rows[2]!.id)).toBe(typingSince.toISOString());
+
+    await sender([phone]).send(rows[1]!.id, true);
+    await sender([phone]).send(rows[2]!.id, true);
+    await sender([phone]).send(rows[3]!.id, true);
+    expect(channel.sent.map((message) => message.text)).toEqual([
+      'Подобрала 2 варианта — список ниже.',
+      '№1 Sunny Bay Resort 4*\n№2 Blue Sea Hotel 3*',
+      'Sunny Bay Resort 4*',
+    ]);
+  });
+
   it('fails a message of an image that has no address instead of sending it', async () => {
     const phone = numberOf();
     const conversationId = await conversationWith(phone);

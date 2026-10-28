@@ -6,6 +6,7 @@ import type {
   ResponseInputItem,
   ResponseOutputMessage,
 } from 'openai/resources/responses/responses';
+import type { ReplyList } from '../conversations/reply-list.js';
 import type { ReplyPhotos } from '../conversations/reply-photos.js';
 import type { AiHandoff } from '../conversations/system-notes.js';
 import { PRIVACY_PAGE_URL, withPrivacyLink } from '../privacy/privacy-link.js';
@@ -71,6 +72,11 @@ export interface AiTurnReply {
   handoff: AiHandoff | null;
   /** The photos of a hotel to send after the reply (stage 6, part 5c); none or null when none. */
   photos?: ReplyPhotos | null;
+  /**
+   * The list of the offers to send right after the reply, before the photos (stage 6, part 5g):
+   * the last one a tool of the pass made; none or null when none.
+   */
+  list?: ReplyList | null;
 }
 
 /**
@@ -180,6 +186,8 @@ export class AiTurn {
     let handoff: AiHandoff | null = null;
     // The photos of a hotel to send after the reply (stage 6, part 5c): the last call's.
     let photos: ReplyPhotos | null = null;
+    // The list of the offers to send after the reply (stage 6, part 5g): the last call's.
+    let list: ReplyList | null = null;
     // One per pass: the new prices told in it (create_lead).
     const toolContext: ToolContext = {
       conversationId,
@@ -275,6 +283,7 @@ export class AiTurn {
             steps: step,
             handoff,
             photos,
+            list,
           };
         }
         if (last) return await fail(new AiTurnError('step_limit', 'failed', runId));
@@ -318,6 +327,7 @@ export class AiTurn {
           });
           if (result.handoff !== undefined && handoff?.reason !== 'lead') handoff = result.handoff;
           if (result.photos !== undefined) photos = result.photos;
+          if (result.list !== undefined) list = result.list;
           input.push({
             type: 'function_call_output',
             call_id: call.call_id,

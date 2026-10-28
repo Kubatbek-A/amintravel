@@ -7,6 +7,7 @@ import {
 } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import { AiTools } from './ai-tools.js';
+import type { ShownOffer } from './conversation-offers.js';
 
 const unused = () => Promise.reject(new Error('not used by this test'));
 const settings = {
@@ -18,7 +19,7 @@ const toolsWith = (options: SearchOptionsResponse) =>
   new AiTools(
     { search: unused },
     { options: () => Promise.resolve(options) },
-    { number: unused, find: unused },
+    { number: unused, find: unused, current: unused },
     settings,
     { create: unused },
     { active: unused },
@@ -50,6 +51,44 @@ const OFFER: OfferSummary = {
   tourLink: null,
 };
 
+/** An offer of the results as the conversation's current list holds it, at the place `at` + 1. */
+const shownOf = (offer: OfferSummary, at: number): ShownOffer => ({
+  id: offer.id,
+  searchId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f00',
+  rank: at + 1,
+  supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01',
+  supplierCode: offer.supplier,
+  externalOfferId: `0x${at}`,
+  request: {},
+  hotelExternalId: String(at + 1),
+  hotelName: offer.hotel,
+  resortExternalId: '121',
+  resortName: offer.resort,
+  stars: offer.stars,
+  category: offer.category,
+  room: offer.room,
+  meal: offer.meal,
+  checkIn: offer.checkIn,
+  nights: offer.nights,
+  adults: offer.adults,
+  childrenAges: offer.childrenAges,
+  price: offer.price,
+  currency: offer.currency,
+  priceKgs: offer.priceKgs,
+  fxRate: offer.kgsRate,
+  hotelAvailability: offer.hotelAvailability,
+  flightThere: offer.flightThere,
+  flightBack: offer.flightBack,
+  instantConfirmation: offer.instantConfirmation,
+  raw: { tour: 'AE: Шарджа из Бишкека (GDS: Flydubai)', placement: '2ADL' },
+  hotelKey: null,
+  createdAt: new Date('2026-10-14T05:00:00.000Z'),
+  number: at + 1,
+  list: 1,
+  index: at + 1,
+  current: true,
+});
+
 /** Every search the tools asked for: its request and its options. */
 const searched: { query: unknown; options: unknown }[] = [];
 
@@ -66,6 +105,8 @@ const toolsFinding = (results: SearchResults) =>
     {
       number: (_id, ids) => Promise.resolve(new Map(ids.map((id, index) => [id, index + 1]))),
       find: unused,
+      // The current list: the offers of the results, as ConversationOffers places them.
+      current: () => Promise.resolve(results.kind === 'results' ? results.offers.map(shownOf) : []),
     },
     settings,
     { create: unused },
@@ -110,7 +151,15 @@ describe('the tool search_tours and a budget it could not apply (stage 4, part 7
     expect(result.output).toMatchObject({
       status: 'found',
       budget_missing_rates: ['USD'],
-      offers: [{ offer: '№1', price: '1 524 USD', price_kgs: null, link: null }],
+      offers: [
+        {
+          offer: '№1',
+          price: '1 524 USD',
+          price_kgs: null,
+          room: 'Deluxe Suite',
+          placement: '2ADL',
+        },
+      ],
     });
     // The AI's search: one offer per hotel, the links with the searches of the missing ones.
     expect(searched.at(-1)?.options).toMatchObject({ forAi: true });
@@ -126,6 +175,76 @@ describe('the tool search_tours and a budget it could not apply (stage 4, part 7
     );
 
     expect(result.output).not.toHaveProperty('budget_missing_rates');
+  });
+});
+
+describe('the list of the offers the customer gets after search_tours (stage 6, part 5g)', () => {
+  const context = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12' };
+  const resultsOf = (offers: OfferSummary[]): SearchResults => ({
+    kind: 'results',
+    searchId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f00',
+    partial: false,
+    cached: false,
+    searchedAt: '2026-10-14T05:00:00.000Z',
+    suppliers: [],
+    total: offers.length,
+    offers,
+  });
+  const search = JSON.stringify({
+    ...SEARCH,
+    departure: 'Бишкек',
+    resorts: ['Шарджа'],
+    budget_max: null,
+    budget_currency: null,
+  });
+
+  it('gives the turn the list of the current list, from №1, with one short link of each hotel and none of a tour, and tells the model not to write it', async () => {
+    const red = {
+      ...OFFER,
+      hotelLink: 'https://www.booking.com/hotel/ae/red-castle.html?aid=304142',
+      tourLink: 'https://kompastour.com/kg/rus/tours/uae/red_castle_hotel/?tours_from_id=1',
+    };
+    const tulip = {
+      ...OFFER,
+      id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02',
+      hotel: 'ROYAL TULIP HOTEL',
+      price: 1_610,
+      tourLink: 'https://kompastour.com/kg/rus/tours/uae/royal_tulip/?tour_id=0x2',
+    };
+
+    const result = await toolsFinding(resultsOf([red, tulip])).call(
+      'search_tours',
+      search,
+      context,
+    );
+
+    expect(result.list).toMatchObject({ kind: 'hotels', count: 2 });
+    const lines = result.list!.text.split('\n');
+    expect(lines[1]).toBe('Шарджа из Бишкека');
+    expect(lines).toContain('✈️ авиаперелёт (Flydubai)');
+    expect(lines).toContain('№1 Red Castle Hotel 4* (Шарджа)');
+    expect(lines).toContain('RO    Deluxe Suite / 2ADL');
+    expect(lines).toContain('№2 Royal Tulip Hotel 4* (Шарджа)');
+    expect(lines).toContain('https://www.booking.com/hotel/ae/red-castle.html');
+    expect(result.list!.text.match(/https:/g)).toHaveLength(1);
+    expect(result.list!.text).not.toContain('/tours/');
+    expect(result.output).toMatchObject({ customer_gets_list: true });
+    expect(result.output['message']).toContain('система отправит клиенту');
+    expect(JSON.stringify(result.output)).not.toContain('http');
+    const description = toolsFinding(resultsOf([])).definitions.find(
+      (definition) => definition.name === 'search_tours',
+    )!.description;
+    expect(description).toContain('customer_gets_list');
+    expect(description).not.toContain('tour_link');
+    expect(description).not.toContain('по-русски');
+  });
+
+  it('gives no list when nothing was found: the earlier list is not sent again', async () => {
+    const result = await toolsFinding(resultsOf([])).call('search_tours', search, context);
+
+    expect(result.output).toMatchObject({ status: 'nothing_found', offers: [] });
+    expect(result.list).toBeUndefined();
+    expect(result.output).not.toHaveProperty('customer_gets_list');
   });
 });
 

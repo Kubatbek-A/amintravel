@@ -30,6 +30,8 @@ const RawSchema = z.object({
   specialOfferUntil: day,
   earlyBooking: said(z.boolean()),
   flight: text,
+  /** The class of the flight (stage 6, part 5g: `freights.econom.class`). */
+  flightClass: text,
   hotelAttributes: said(z.array(z.string().max(100)).max(20)),
   roomNote: text,
   mealNote: text,
