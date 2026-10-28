@@ -11,7 +11,7 @@ import { hotelJobKey, hotelPageQueue } from '../queue/queues.js';
 import type { HotelInfo, HotelRef } from '../search/hotel-details.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import type { OfferRecord } from '../search/search-store.js';
-import { hotelNameKeys } from './hotel-matching.js';
+import { pageIsOfHotel } from './hotel-matching.js';
 import {
   KOMPAS_SITE,
   KOMPAS_SITEMAP_PATH,
@@ -219,7 +219,7 @@ export class KompasPages {
       );
       return NONE;
     }
-    if (!(await this.#sameHotel(hotel, page.name))) {
+    if (!(await this.#sameHotel(hotel, page))) {
       await this.forgetPage(hotel);
       throw new KompasPageError('mismatch', answer.status);
     }
@@ -297,9 +297,13 @@ export class KompasPages {
   }
 
   /** Whether the page named `pageName` is the hotel's: by the keys of the names of the catalog; true for a hotel the catalog has no row of. */
-  async #sameHotel(hotel: HotelRef, pageName: string): Promise<boolean> {
+  async #sameHotel(hotel: HotelRef, page: KompasHotelPage): Promise<boolean> {
     const [row] = await this.db
-      .select({ name: supplierHotels.name, latinName: supplierHotels.latinName })
+      .select({
+        name: supplierHotels.name,
+        latinName: supplierHotels.latinName,
+        stars: supplierHotels.stars,
+      })
       .from(supplierHotels)
       .where(
         and(
@@ -308,13 +312,7 @@ export class KompasPages {
         ),
       )
       .limit(1);
-    if (row === undefined) return true;
-    const ours = hotelNameKeys(row.name, row.latinName);
-    const theirs = hotelNameKeys(pageName);
-    return (
-      [...theirs.strict].some((key) => ours.strict.has(key)) ||
-      [...theirs.loose].some((key) => ours.loose.has(key))
-    );
+    return row === undefined || pageIsOfHotel(row, page);
   }
 
   /** Writes what the page said over the hotel's row of descriptions. */

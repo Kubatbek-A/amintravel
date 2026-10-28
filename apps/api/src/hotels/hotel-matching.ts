@@ -123,6 +123,28 @@ export function hotelNameKeys(name: string, latinName?: string | null): NameKeys
   return keys;
 }
 
+/**
+ * Whether the page of a hotel at Kompas (its heading's name and stars) is of the hotel of the
+ * catalog: a key of the names the same, or one loose key the other's beginning — the site adds
+ * the town to the name («Milana Beach Resort & Spa Phu Quoc» for «Milana Beach Resort & Spa»,
+ * live on 2026-10-28) — when the stars do not differ (unknown on either side agrees).
+ */
+export function pageIsOfHotel(
+  ours: { name: string; latinName: string | null; stars: string | null },
+  page: { name: string; stars: number | null },
+): boolean {
+  const mine = hotelNameKeys(ours.name, ours.latinName);
+  const theirs = hotelNameKeys(page.name);
+  if ([...theirs.strict].some((key) => mine.strict.has(key))) return true;
+  if ([...theirs.loose].some((key) => mine.loose.has(key))) return true;
+  const ourStars = /[1-5]/.exec(ours.stars ?? '')?.[0];
+  if (ourStars !== undefined && page.stars !== null && Number(ourStars) !== page.stars)
+    return false;
+  return [...theirs.loose].some((key) =>
+    [...mine.loose].some((other) => key.startsWith(other) || other.startsWith(key)),
+  );
+}
+
 interface Place {
   latitude: number;
   longitude: number;

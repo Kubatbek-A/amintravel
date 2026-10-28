@@ -6,6 +6,7 @@ import {
   looseKey,
   matchHotels,
   nameVariants,
+  pageIsOfHotel,
   strictKey,
 } from './hotel-matching.js';
 
@@ -150,5 +151,32 @@ describe('the matching of the hotels of two suppliers', () => {
       ['71', '1'],
     ]);
     expect(outcome).toMatchObject({ unmatched: 1, countriesWithoutTwin: 1 });
+  });
+});
+
+describe('pageIsOfHotel', () => {
+  const ours = { name: 'Milana Beach Resort & Spa,', latinName: null, stars: '4*' };
+
+  it('takes the page whose heading adds the town to the name, with the same stars', () => {
+    expect(pageIsOfHotel(ours, { name: 'Milana Beach Resort & Spa Phu Quoc', stars: 4 })).toBe(
+      true,
+    );
+    expect(pageIsOfHotel(ours, { name: 'Milana Beach Resort & Spa Phu Quoc', stars: null })).toBe(
+      true,
+    );
+    expect(pageIsOfHotel(ours, { name: 'Milana Beach Resort & Spa', stars: 5 })).toBe(true);
+  });
+
+  it('refuses another hotel, and a longer name with other stars', () => {
+    expect(pageIsOfHotel(ours, { name: 'Sunny Bay Resort', stars: 4 })).toBe(false);
+    expect(pageIsOfHotel(ours, { name: 'Milana Beach Resort & Spa Phu Quoc', stars: 5 })).toBe(
+      false,
+    );
+    expect(
+      pageIsOfHotel(
+        { name: 'Rixos', latinName: null, stars: '5*' },
+        { name: 'Rixos Premium Belek', stars: 5 },
+      ),
+    ).toBe(false);
   });
 });

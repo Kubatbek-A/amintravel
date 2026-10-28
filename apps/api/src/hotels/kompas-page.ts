@@ -231,7 +231,11 @@ function amenitiesOf(descr: string): { group: string; name: string }[] {
   return amenities;
 }
 
-/** The photos of the slider (`sp-image`), absolute, `https://` at the site's host, each once. */
+/**
+ * The photos of the slider (`sp-image`), absolute, `https://` at the site's host, each once. The
+ * site loads them lazily: `data-src` holds the photo and `src` a blank placeholder
+ * (`/slider-pro-master/css/images/blank.gif`), so `data-src` is read first.
+ */
 function photosOf(info: string): string[] {
   const photos: string[] = [];
   const IMG = /<img\b[^>]*>/gi;
@@ -241,7 +245,7 @@ function photosOf(info: string): string[] {
     tag = IMG.exec(info)
   ) {
     if (!tag[0].includes('class="sp-image"')) continue;
-    const src = /\ssrc="([^"]+)"/i.exec(tag[0])?.[1];
+    const src = (/\sdata-src="([^"]+)"/i.exec(tag[0]) ?? /\ssrc="([^"]+)"/i.exec(tag[0]))?.[1];
     if (src === undefined || !URL.canParse(src, KOMPAS_SITE)) continue;
     const url = new URL(src, KOMPAS_SITE);
     if (url.protocol !== 'https:' || !KOMPAS_HOSTS.has(url.hostname)) continue;
