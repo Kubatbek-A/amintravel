@@ -2,12 +2,14 @@ import { type SettingKey, type SettingValue, settingDefinition } from '@amin/con
 import { type DynamicModule, Global, type ModuleMetadata, Module } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import type { DestinationStream } from 'pino';
+import pg from 'pg';
 import { inject } from 'vitest';
 import { type AppConfig, loadConfig } from '../../src/config/config.js';
 import { ConfigModule } from '../../src/config/config.module.js';
 import { DatabaseModule } from '../../src/db/database.module.js';
 import { loggerModule } from '../../src/logging/logger.js';
 import { QueueService } from '../../src/queue/queue.module.js';
+import { HOTEL_LINK_QUEUE, HOTEL_PAGE_QUEUE, HOTEL_SYNC_QUEUE } from '../../src/queue/queues.js';
 import { SettingsModule } from '../../src/settings/settings.module.js';
 import { SettingsService } from '../../src/settings/settings.service.js';
 
@@ -83,4 +85,23 @@ export async function createWorkerTestModule(
     .compile();
   await moduleRef.init();
   return moduleRef;
+}
+
+/**
+ * Deletes the waiting jobs of the hotels (stage 6, part 5c) that earlier files left: the card of a
+ * tour and the tools of the AI ask for them, and the worker of a test with a scripted model would
+ * take a `hotel.link` job and spend the model's scripted answer on it. Called before such a worker
+ * starts.
+ */
+export async function clearHotelJobs(): Promise<void> {
+  const client = new pg.Client({ connectionString: inject('databaseUrl') });
+  await client.connect();
+  try {
+    await client.query(
+      "DELETE FROM pgboss.job WHERE name = ANY($1) AND state IN ('created', 'retry')",
+      [[HOTEL_PAGE_QUEUE, HOTEL_LINK_QUEUE, HOTEL_SYNC_QUEUE]],
+    );
+  } finally {
+    await client.end();
+  }
 }

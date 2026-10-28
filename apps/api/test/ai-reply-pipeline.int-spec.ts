@@ -25,6 +25,7 @@ import { SettingsService } from '../src/settings/settings.service.js';
 import { createWorkerApp } from '../src/worker/create-worker-app.js';
 import { createLogCapture } from './support/log-capture.js';
 import { TestChannel } from './support/test-channel.js';
+import { clearHotelJobs } from './support/worker-test-module.js';
 
 /** A number of this file: tests of other files never list it. */
 const PHONE = `9958${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
@@ -53,6 +54,7 @@ describe("the AI's reply in the worker", () => {
   let watch: ChannelWatchRow | undefined;
 
   beforeAll(async () => {
+    await clearHotelJobs();
     const config = loadConfig({
       NODE_ENV: 'test',
       LOG_LEVEL: 'debug',
