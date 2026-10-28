@@ -174,7 +174,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
       withAgencyRules(options.prompts, scenario.agencyRules),
     );
     const amounts = new Set((scenario.customerAmounts ?? []).map((dollars) => dollars * 100));
-    // The numbers of offers the customer named (`T9`, not shown): the reply may name them back.
+    // The numbers of offers the customer named (`№9`, not shown): the reply may name them back.
     const named = new Set<number>();
     for (const step of scenario.steps) {
       if (runs.spentUsd >= options.budgetUsd) {

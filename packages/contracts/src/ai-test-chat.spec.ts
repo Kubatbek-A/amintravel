@@ -90,14 +90,14 @@ describe('the contracts of the test chat', () => {
           status: 'ok',
           error: null,
           durationMs: 1_500,
-          summary: { status: 'found', found: 2, partial: false, offers: ['T1', 'T2'] },
+          summary: { status: 'found', found: 2, partial: false, offers: ['№1', '№2'] },
         },
       ],
-      handoff: { reason: 'lead', offer: 'T1', customerName: 'Асан', again: false },
+      handoff: { reason: 'lead', offer: '№1', customerName: 'Асан', again: false },
     });
     expect(report.handoff).toEqual({
       reason: 'lead',
-      offer: 'T1',
+      offer: '№1',
       customerName: 'Асан',
       again: false,
     });

@@ -70,7 +70,7 @@ const done = (id: string, reply: string, overrides: Partial<TestChatTurn> = {}):
         status: 'ok',
         error: null,
         durationMs: 1_500,
-        summary: { status: 'found', found: 2, partial: false, offers: ['T1', 'T2'] },
+        summary: { status: 'found', found: 2, partial: false, offers: ['№1', '№2'] },
       },
     ],
     handoff: null,
@@ -112,7 +112,7 @@ describe('the test chat of the «AI» section', () => {
     }));
     api.on('GET', `/test-chat/turns/${TURN_1}`, {
       status: 200,
-      body: done(TURN_1, 'Нашёл 2 варианта: T1 и T2'),
+      body: done(TURN_1, 'Нашёл 2 варианта: №1 и №2'),
     });
     api.on('GET', `/test-chat/turns/${TURN_2}`, {
       status: 200,
@@ -126,10 +126,10 @@ describe('the test chat of the «AI» section', () => {
               status: 'ok',
               error: null,
               durationMs: 20,
-              summary: { simulated: true, status: 'created', offer: 'T1', customerName: 'Асан' },
+              summary: { simulated: true, status: 'created', offer: '№1', customerName: 'Асан' },
             },
           ],
-          handoff: { reason: 'lead', offer: 'T1', customerName: 'Асан', again: false },
+          handoff: { reason: 'lead', offer: '№1', customerName: 'Асан', again: false },
         },
       }),
     });
@@ -137,7 +137,7 @@ describe('the test chat of the «AI» section', () => {
     await user.type(screen.getByRole('textbox', { name: 'Сообщение клиента' }), 'Хочу в Турцию');
     await user.click(screen.getByRole('button', { name: 'Отправить' }));
 
-    expect(await screen.findByText('Нашёл 2 варианта: T1 и T2')).toBeInTheDocument();
+    expect(await screen.findByText('Нашёл 2 варианта: №1 и №2')).toBeInTheDocument();
     expect(posts(api)[0]?.body).toEqual({
       messages: [{ author: 'customer', text: 'Хочу в Турцию', voice: false }],
       shown: [],
@@ -146,21 +146,21 @@ describe('the test chat of the «AI» section', () => {
     expect(screen.getByRole('textbox', { name: 'Сообщение клиента' })).toHaveValue('');
 
     await user.click(screen.getByRole('button', { name: 'Что сделал AI' }));
-    expect(screen.getByText('Поиск туров: найдено, вариантов 2 (T1, T2)')).toBeInTheDocument();
+    expect(screen.getByText('Поиск туров: найдено, вариантов 2 (№1, №2)')).toBeInTheDocument();
     expect(screen.getByText('Промпты: system.role v2, system.agency v3')).toBeInTheDocument();
     expect(screen.getByText(/^Запросов к модели: 2 ·/)).toBeInTheDocument();
     expect(screen.getByText(/\$0,0006 · 4,2 с$/)).toBeInTheDocument();
     expect(screen.getByText('Язык клиента: русский')).toBeInTheDocument();
 
-    await user.type(screen.getByRole('textbox', { name: 'Сообщение клиента' }), 'Беру T1, Асан');
+    await user.type(screen.getByRole('textbox', { name: 'Сообщение клиента' }), 'Беру №1, Асан');
     await user.click(screen.getByRole('button', { name: 'Отправить' }));
 
     expect(await screen.findByText('Заявка оформлена.')).toBeInTheDocument();
     expect(posts(api)[1]?.body).toEqual({
       messages: [
         { author: 'customer', text: 'Хочу в Турцию', voice: false },
-        { author: 'ai', text: 'Нашёл 2 варианта: T1 и T2', voice: false },
-        { author: 'customer', text: 'Беру T1, Асан', voice: false },
+        { author: 'ai', text: 'Нашёл 2 варианта: №1 и №2', voice: false },
+        { author: 'customer', text: 'Беру №1, Асан', voice: false },
       ],
       shown: SHOWN,
     });
@@ -168,11 +168,11 @@ describe('the test chat of the «AI» section', () => {
     await user.click(screen.getAllByRole('button', { name: 'Что сделал AI' }).at(-1)!);
     expect(
       screen.getByText(
-        'Заявка (симулировано, у поставщика не перепроверялось): T1, имя Асан — created',
+        'Заявка (симулировано, у поставщика не перепроверялось): №1, имя Асан — created',
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('AI создал бы заявку на T1 (имя: Асан) — дальше отвечал бы менеджер.'),
+      screen.getByText('AI создал бы заявку на №1 (имя: Асан) — дальше отвечал бы менеджер.'),
     ).toBeInTheDocument();
   });
 

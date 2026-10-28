@@ -63,7 +63,7 @@ export class TestChatRunner {
     @Inject(AiRunLog)
     private readonly runs: Pick<AiRunLog, 'start' | 'addResponse' | 'replied' | 'fail' | 'finish'>,
     @InjectPinoLogger(TestChatRunner.name) private readonly logger: AiTurnLogger,
-    /** The page of the privacy policy the first reply links (stage 6, part 4); none — no link. */
+    /** The page of the privacy policy the lead's reply links (stage 6, parts 4 and 5d); none — no link. */
     @Optional()
     @Inject(PRIVACY_PAGE_URL)
     private readonly privacyUrl: string | null = null,
@@ -87,6 +87,7 @@ export class TestChatRunner {
     const log = new TestChatRunLog(this.db, this.runs);
     const world = await TestChatWorld.load(this.db, turnId, taken.request, {
       prompts: this.prompts,
+      privacyUrl: this.privacyUrl,
       now: () => now,
     });
     const report = (language: CustomerLanguage | null, reply: AiTurnReply | AiTurnError) =>

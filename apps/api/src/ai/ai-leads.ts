@@ -22,10 +22,12 @@ import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
 /** The longest name a lead keeps (`leads_customer_name_check`). */
 export const LEAD_NAME_MAX = 200;
 
-/** What the AI asks for: a lead of the offer the conversation was shown under `offer` (`T3`). */
+/** What the AI asks for: a lead of the offer the conversation was shown under `offer` (`№3`). */
 export interface AiLeadRequest {
   conversationId: string;
   offer: string;
+  /** The list the number is of (stage 6, part 5d); null or none — the current one. */
+  list?: number | null;
   /** As the customer gave it. */
   customerName: string;
   /**
@@ -105,7 +107,11 @@ export class AiLeads {
   ) {}
 
   async create(request: AiLeadRequest): Promise<AiLeadOutcome> {
-    const offer = await this.shown.find(request.conversationId, request.offer);
+    const offer = await this.shown.find(
+      request.conversationId,
+      request.offer,
+      request.list ?? null,
+    );
     if (offer === undefined) return { kind: 'unknown_offer' };
     const before = await this.#existing(request.conversationId, offer.id);
     if (before !== undefined) return before;

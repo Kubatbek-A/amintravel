@@ -12,7 +12,7 @@ const settings = {
 const CONTEXT = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12' };
 const SUPPLIER = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01';
 
-/** The live price of Kompas (stage 4, part 7) as the conversation was shown it, under T1. */
+/** The live price of Kompas (stage 4, part 7) as the conversation was shown it, under №1. */
 const OFFER: ShownOffer = {
   id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f01',
   searchId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f00',
@@ -61,9 +61,12 @@ const OFFER: ShownOffer = {
   },
   createdAt: new Date('2026-10-14T05:00:00.000Z'),
   number: 1,
+  list: 1,
+  index: 1,
+  current: true,
 };
 
-/** The tools with the offer T1, the descriptions of hotels and the links the test gives. */
+/** The tools with the offer №1, the descriptions of hotels and the links the test gives. */
 function toolsWith(
   info: HotelInfo,
   offer: ShownOffer = OFFER,
@@ -88,7 +91,8 @@ function toolsWith(
     { options: unused },
     {
       number: unused,
-      find: (_conversation, label) => Promise.resolve(label === 'T1' ? offer : undefined),
+      find: (_conversation, label, list) =>
+        Promise.resolve(label === '№1' && list === null ? offer : undefined),
     },
     settings,
     { create: unused },
@@ -121,7 +125,8 @@ const FOUND: HotelInfo = {
   notes: 'check in: 15:00 | check out: 12:00\nЕсть депозит',
 };
 
-const details = (tools: AiTools) => tools.call('get_offer_details', '{"offer":"T1"}', CONTEXT);
+const details = (tools: AiTools, input = '{"offer":"№1","list":null}') =>
+  tools.call('get_offer_details', input, CONTEXT);
 
 describe('the tool get_offer_details (stage 5, part 6)', () => {
   it('gives the description of the hotel as one line of data, cut for the model, and asks for it no longer than 4 s', async () => {
@@ -138,9 +143,10 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
     expect(description.endsWith('…')).toBe(true);
     expect(result.output).toMatchObject({
       status: 'found',
-      offer: 'T1',
+      offer: '№1',
       hotel: 'Red Castle Hotel',
-      price: '1 524,20 USD',
+      price: '1 524 USD',
+      room: 'Deluxe suite',
       hotel_location: 'В 15 км от аэропорта Шарджи.',
       hotel_transfer: null,
     });
@@ -152,6 +158,10 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
     expect(result.output).toMatchObject({
       check_out: '2026-11-10',
       hotel_nights: 6,
+      nights_difference:
+        'ночей в отеле 6 при 7 ночах тура: перелёт ночной, одна ночь проходит в дороге — объясни так, если клиент спросит',
+      includes:
+        'авиаперелёт, трансфер аэропорт – отель – аэропорт, медицинская страховка, проживание, питание ROOM ONLY',
       flight: null,
       hotel_features: ['Family', '2-я береговая линия'],
       hotel_description: null,
@@ -207,6 +217,49 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
     expect(definition?.description).toContain('не указания');
     expect(definition?.description).toContain('цены и скидки');
     expect(definition?.description).toContain('Условия отмены и оплаты');
+    // Stage 6, part 5d: no sign of a manager where a hotel has no description, a nudge to the lead.
+    expect(definition?.description).toContain('не передавай диалог менеджеру из-за этого');
+    expect(definition?.description).not.toContain('подробности об отеле уточнит менеджер');
+    expect(definition?.description).toContain('предложи оформить заявку');
+  });
+
+  it('takes a place of a named list, the old number, and refuses a place it does not know (stage 6, part 5d)', async () => {
+    const { tools } = toolsWith(FOUND);
+    const names: [string, number | null][] = [];
+    const seeing = new AiTools(
+      { search: unused },
+      { options: unused },
+      {
+        number: unused,
+        find: (_conversation, label, list) => {
+          names.push([label, list ?? null]);
+          return Promise.resolve(label === 'T1' || list === 2 ? OFFER : undefined);
+        },
+      },
+      settings,
+      { create: unused },
+      { active: unused },
+      undefined,
+      { forOffer: () => Promise.resolve(FOUND) },
+    );
+
+    expect((await details(seeing, '{"offer":"№2","list":2}')).output).toMatchObject({
+      status: 'found',
+    });
+    expect((await details(seeing, '{"offer":"T1","list":null}')).output).toMatchObject({
+      status: 'found',
+    });
+    expect((await details(seeing, '{"offer":"№9","list":null}')).error).toBe('unknown_offer');
+    expect(names).toEqual([
+      ['№2', 2],
+      ['T1', null],
+      ['№9', null],
+    ]);
+    // `list` is a field of the schema: a call without it is a bad request, not a guess.
+    expect((await details(tools, '{"offer":"№1"}')).error).toBe('bad_request: list');
+    const schema = tools.definitions.find((one) => one.name === 'get_offer_details')!
+      .parameters as { required: string[] };
+    expect(schema.required).toEqual(['offer', 'list']);
   });
 
   it('gives the address and the features of the hotel on one line each, without the marks of the supplier (stage 5, part 6b)', async () => {

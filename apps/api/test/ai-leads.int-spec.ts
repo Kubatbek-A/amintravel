@@ -57,7 +57,7 @@ describe('the leads of the AI', () => {
     });
   /**
    * A conversation of a customer WhatsApp names by a number (or only by a LID), shown `count`
-   * offers as T1, T2, …
+   * offers as №1, №2, …
    */
   const shownOffers = async (count = 1, identity: 'phone' | 'lid' = 'phone') => {
     const phone = numberOf();
@@ -74,7 +74,7 @@ describe('the leads of the AI', () => {
   };
   const leadsOf = (conversationId: string) =>
     db.select().from(leads).where(eq(leads.conversationId, conversationId));
-  const take = (conversationId: string, offer = 'T1', acceptedPrice: string | null = null) =>
+  const take = (conversationId: string, offer = '№1', acceptedPrice: string | null = null) =>
     aiLeads().create({ conversationId, offer, customerName: ' Айгуль ', acceptedPrice });
 
   beforeAll(async () => {
@@ -175,7 +175,7 @@ describe('the leads of the AI', () => {
     const { conversation } = await shownOffers();
 
     const asked = await take(conversation.id);
-    const wrongPrice = await take(conversation.id, 'T1', '1 050 USD');
+    const wrongPrice = await take(conversation.id, '№1', '1 050 USD');
     const agreed = await take(conversation.id, 'T1', '1100 usd');
 
     const changed = {
@@ -235,7 +235,7 @@ describe('the leads of the AI', () => {
     const stranger = await fixtures.conversation();
 
     expect(await take(stranger.id)).toEqual({ kind: 'unknown_offer' });
-    expect(await take(conversation.id, 'T7')).toEqual({ kind: 'unknown_offer' });
+    expect(await take(conversation.id, '№7')).toEqual({ kind: 'unknown_offer' });
     expect(await take(conversation.id, 'Kompas Four')).toEqual({ kind: 'unknown_offer' });
     expect(recheck.asked).toEqual([]);
     expect(await leadsOf(stranger.id)).toEqual([]);

@@ -11,7 +11,13 @@ import {
   SHOWN_OFFERS_IN_CONTEXT,
 } from '../ai-context.js';
 import type { AiLeadOutcome, AiLeadRequest } from '../ai-leads.js';
-import { offerLabel, offerNumberOf, type ShownOffer } from '../conversation-offers.js';
+import {
+  findPlaced,
+  latestPlaced,
+  offerLabel,
+  placeOffers,
+  type ShownOffer,
+} from '../conversation-offers.js';
 import type { ActivePrompts } from '../prompts-store.js';
 
 /*
@@ -24,7 +30,7 @@ import type { ActivePrompts } from '../prompts-store.js';
 
 /** A lead the test «made»: what the report says of it. */
 export interface SimulatedLead {
-  /** The number of the offer in the test (`T2`). */
+  /** The number of the offer in the test (`№2`). */
   offer: string;
   customerName: string;
 }
@@ -32,8 +38,13 @@ export interface SimulatedLead {
 export interface TestChatWorldOptions {
   /** The active prompts: the same the AI answers customers with. */
   prompts: { active(): Promise<ActivePrompts> };
+  /** The page of the privacy policy the turn's message names (stage 6, part 5d); null — none. */
+  privacyUrl: string | null;
   now: () => Date;
 }
+
+/** An offer of the test under its number; its place in its list is computed (placeOffers). */
+type Numbered = StoredOffer & { number: number };
 
 /** The offers by their ids, with their suppliers' codes; those gone (30 days) are left out. */
 async function readOffers(db: Db, ids: readonly string[]): Promise<StoredOffer[]> {
@@ -50,20 +61,22 @@ async function readOffers(db: Db, ids: readonly string[]): Promise<StoredOffer[]
  * ConversationOffers (`number`, `find`) and AiLeads (`create`). The "conversation" is the turn's
  * id. The history comes from the request, a message a second apart, a voice message with its
  * transcript ready; the greeting goes while the history has no reply of the AI; the phone is
- * "known" (the AI never asks a customer of WhatsApp for it). `create` makes no lead: `created` at
- * the price of the search, the recheck of the supplier is not made (`same`); the same offer asked
- * again in the turn — `exists`.
+ * "known" (the AI never asks a customer of WhatsApp for it). The offers keep the numbers of the
+ * test and stand in lists by their searches, as a customer's do (stage 6, part 5d: the list of the
+ * highest numbers is the current one — the test has no time of a showing). `create` makes no lead:
+ * `created` at the price of the search, the recheck of the supplier is not made (`same`); the same
+ * offer asked again in the turn — `exists`.
  */
 export class TestChatWorld {
   readonly #history: HistoryMessage[];
-  readonly #shown = new Map<number, ShownOffer>();
+  readonly #shown = new Map<number, Numbered>();
   readonly #leads = new Map<string, SimulatedLead & { offerId: string }>();
 
   private constructor(
     private readonly db: Db,
     readonly turnId: string,
     request: TestChatRequest,
-    shown: readonly ShownOffer[],
+    shown: readonly Numbered[],
     private readonly options: TestChatWorldOptions,
   ) {
     for (const offer of [...shown].sort((a, b) => a.number - b.number)) {
@@ -98,7 +111,7 @@ export class TestChatWorld {
       request.shown.map((shown) => shown.offerId),
     );
     const byId = new Map(rows.map((row) => [row.id, row]));
-    const shown = request.shown.flatMap((item): ShownOffer[] => {
+    const shown = request.shown.flatMap((item): Numbered[] => {
       const offer = byId.get(item.offerId);
       return offer === undefined ? [] : [{ ...offer, number: item.number }];
     });
@@ -121,7 +134,8 @@ export class TestChatWorld {
       aiReplied: this.#history.some((message) => message.author === 'ai'),
       history: this.#history.slice(-options.historyMessages).reverse(),
       prompts,
-      offers: this.#latest(SHOWN_OFFERS_IN_CONTEXT),
+      offers: latestPlaced(this.#placed(), SHOWN_OFFERS_IN_CONTEXT),
+      privacyUrl: this.options.privacyUrl,
       now: options.now ?? this.options.now(),
     });
   }
@@ -145,14 +159,18 @@ export class TestChatWorld {
     return numbers;
   }
 
-  /** The offer of the test under `label`; undefined for a label it was never shown. */
-  find(_conversationId: string, label: string): Promise<ShownOffer | undefined> {
-    return Promise.resolve(this.#find(label));
+  /** The offer of the test under `label` (in `list`, or the current one); undefined for one never shown. */
+  find(
+    _conversationId: string,
+    label: string,
+    list: number | null = null,
+  ): Promise<ShownOffer | undefined> {
+    return Promise.resolve(findPlaced(this.#placed(), label, list));
   }
 
   /** A lead «made» on an offer of the test (AiLeads.create): nothing is written anywhere. */
   create(request: AiLeadRequest): Promise<AiLeadOutcome> {
-    const offer = this.#find(request.offer);
+    const offer = findPlaced(this.#placed(), request.offer, request.list ?? null);
     if (offer === undefined) return Promise.resolve({ kind: 'unknown_offer' });
     const made = {
       status: 'new' as const,
@@ -167,7 +185,7 @@ export class TestChatWorld {
     const leadId = randomUUID();
     this.#leads.set(leadId, {
       offerId: offer.id,
-      offer: offerLabel(offer.number),
+      offer: offerLabel(offer.index),
       customerName: request.customerName,
     });
     return Promise.resolve({ kind: 'created', leadId, ...made });
@@ -184,13 +202,8 @@ export class TestChatWorld {
     return [...this.#shown.values()].map((offer) => ({ number: offer.number, offerId: offer.id }));
   }
 
-  #find(label: string): ShownOffer | undefined {
-    const number = offerNumberOf(label);
-    return number === undefined ? undefined : this.#shown.get(number);
-  }
-
-  /** The last `limit` offers shown, by number. */
-  #latest(limit: number): ShownOffer[] {
-    return [...this.#shown.values()].slice(-limit);
+  /** The offers shown, placed in their lists by their searches. */
+  #placed(): ShownOffer[] {
+    return placeOffers([...this.#shown.values()]);
   }
 }

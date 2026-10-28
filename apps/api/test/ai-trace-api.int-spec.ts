@@ -81,12 +81,12 @@ describe('the trace of a reply of the AI', () => {
       step: 1,
       name: 'search_tours',
       input: { country: 'Турция', nights: 7 },
-      output: { status: 'found', offers: [{ number: 'T1', price: '1 000 USD' }] },
+      output: { status: 'found', offers: [{ number: '№1', price: '1 000 USD' }] },
     });
     await ai.toolCall(replied, {
       step: 2,
       name: 'get_offer_details',
-      input: { offer: 'T9' },
+      input: { offer: '№9' },
       output: null,
       status: 'error',
       error: 'unknown_offer',
@@ -124,7 +124,7 @@ describe('the trace of a reply of the AI', () => {
     ]);
     expect(body.runs[1]!.toolCalls[0]).toMatchObject({
       input: { country: 'Турция', nights: 7 },
-      output: { status: 'found', offers: [{ number: 'T1', price: '1 000 USD' }] },
+      output: { status: 'found', offers: [{ number: '№1', price: '1 000 USD' }] },
     });
     expect(body.runs[0]!.toolCalls).toEqual([]);
     // The trace never holds the customer's number.

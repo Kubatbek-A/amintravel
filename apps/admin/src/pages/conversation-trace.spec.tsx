@@ -44,7 +44,7 @@ const TRACE: AiTrace = {
           step: 1,
           name: 'search_tours',
           input: { country: 'Турция' },
-          output: { status: 'found', offers: [{ number: 'T1', price: '1 000 USD' }] },
+          output: { status: 'found', offers: [{ number: '№1', price: '1 000 USD' }] },
           status: 'ok',
           error: null,
           durationMs: 2_100,

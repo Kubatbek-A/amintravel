@@ -1,32 +1,147 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, getTableColumns, inArray, max, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray, max, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { type Db, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import { conversationOffers, offers, suppliers } from '../db/schema.js';
 import type { StoredOffer } from '../search/search-store.js';
 
-/** The short number of an offer as the model sees it: `T1`, `T2`, … */
-export const offerLabel = (number: number): string => `T${number}`;
-
-/** The number of a label the model wrote (`T3`, `t3`, ` T3 `); undefined for anything else. */
-export function offerNumberOf(label: string): number | undefined {
-  const match = /^\s*[Tt](\d{1,9})\s*$/.exec(label);
-  if (!match) return undefined;
-  const number = Number(match[1]);
-  return number >= 1 ? number : undefined;
-}
-
-/** An offer a conversation was shown, under its number. */
-export type ShownOffer = StoredOffer & { number: number };
+/**
+ * The short number of an offer as the customer and the model see it (stage 6, part 5d): `№1`,
+ * `№2`, … — its place in its list, from 1 in every list.
+ */
+export const offerLabel = (index: number): string => `№${index}`;
 
 /**
- * The short numbers of the offers the AI showed a conversation (`conversation_offers`): the model
- * names an offer by them, never by its id, and a number means an offer only in its own
- * conversation. Numbers are given in the order of the results, after the conversation's highest one
- * still kept, under a lock of the conversation; an offer shown again keeps its number. The rows go
- * with their offers (30 days): a conversation silent that long may get a number again, for a new
- * offer — the turn's message lists what every number of the conversation means now.
+ * What the model names an offer by: `index` — a place in a list (`№3`, `3`, `#3`), of the current
+ * list unless the call names another; `number` — the number of the conversation as the labels of
+ * stage 4 wrote it (`T3`, also with the Cyrillic Т): the history of a conversation older than this
+ * part still says «T3», and the number underneath is the same one.
+ */
+export type OfferRef = { kind: 'index'; index: number } | { kind: 'number'; number: number };
+
+/** The reference a label the model wrote means (`№3`, ` 3 `, `T3`, `т3`); undefined for anything else. */
+export function offerRef(label: string): OfferRef | undefined {
+  const legacy = /^\s*[TtТт](\d{1,9})\s*$/u.exec(label);
+  if (legacy) {
+    const number = Number(legacy[1]);
+    return number >= 1 ? { kind: 'number', number } : undefined;
+  }
+  const place = /^\s*(?:№|#)?\s?(\d{1,9})\s*$/u.exec(label);
+  if (!place) return undefined;
+  const index = Number(place[1]);
+  return index >= 1 ? { kind: 'index', index } : undefined;
+}
+
+/** What a row of `conversation_offers` brings to the placing: its number, its search, when shown. */
+export interface Numbered {
+  number: number;
+  searchId: string;
+  /** When the offer was shown last; none in the worlds of the tests (the numbers order the lists). */
+  shownAt?: Date;
+}
+
+/** Where an offer stands among the lists a conversation was shown (placeOffers). */
+export interface Placed {
+  /** The list — one call of `search_tours`: 1 — the first shown to the conversation, 2 — the next, … */
+  list: number;
+  /** The place in the list, from 1: what the customer and the model name the offer by (`№3`). */
+  index: number;
+  /** The list shown last: a number without a list means an offer of it. */
+  current: boolean;
+}
+
+/**
+ * Places the offers a conversation was shown into their lists (stage 6, part 5d): a list is the
+ * offers of one search — the numbers of one call of `search_tours` — in the order of their numbers;
+ * the lists are counted from the first shown (by their lowest number); the current list is the one
+ * shown last (`shownAt`; without it, or at a tie — the one of the highest number). The customer
+ * sees «№1, №2, …» in every list, while the number of the conversation (`conversation_offers.number`,
+ * unique) stays underneath: the code never confuses the №2 of one list with the №2 of another.
+ */
+export function placeOffers<T extends Numbered>(rows: readonly T[]): (T & Placed)[] {
+  const lists: { rows: T[]; shownAt: number }[] = [];
+  const bySearch = new Map<string, (typeof lists)[number]>();
+  for (const row of [...rows].sort((a, b) => a.number - b.number)) {
+    let list = bySearch.get(row.searchId);
+    if (list === undefined) {
+      list = { rows: [], shownAt: 0 };
+      bySearch.set(row.searchId, list);
+      lists.push(list);
+    }
+    list.rows.push(row);
+    list.shownAt = Math.max(list.shownAt, row.shownAt?.getTime() ?? 0);
+  }
+  let current = lists.length - 1;
+  for (let at = 0; at < lists.length; at += 1) {
+    if (lists[at]!.shownAt > lists[current]!.shownAt) current = at;
+  }
+  return lists.flatMap((list, at) =>
+    list.rows.map((row, index) => ({
+      ...row,
+      list: at + 1,
+      index: index + 1,
+      current: at === current,
+    })),
+  );
+}
+
+/**
+ * The offer `label` means among `placed`: by its place in the current list — or in `list`, when
+ * the model names one — or by its number of the conversation (`T3`); undefined when there is none.
+ */
+export function findPlaced<T extends { number: number } & Placed>(
+  placed: readonly T[],
+  label: string,
+  list: number | null = null,
+): T | undefined {
+  const ref = offerRef(label);
+  if (ref === undefined) return undefined;
+  if (ref.kind === 'number') return placed.find((offer) => offer.number === ref.number);
+  return placed.find(
+    (offer) => offer.index === ref.index && (list === null ? offer.current : offer.list === list),
+  );
+}
+
+/**
+ * The offers of the turn's message, at most `limit`: the current list first (cut to `limit`), then
+ * the earlier lists, the latest first, each whole while it fits — a list cut in the middle would
+ * tell the model wrong numbers.
+ */
+export function latestPlaced<T extends Placed>(placed: readonly T[], limit: number): T[] {
+  const lists = new Map<number, T[]>();
+  for (const offer of placed) {
+    const rows = lists.get(offer.list) ?? [];
+    rows.push(offer);
+    lists.set(offer.list, rows);
+  }
+  const order = [...lists.keys()].sort((a, b) => b - a);
+  const current = placed.find((offer) => offer.current)?.list;
+  if (current !== undefined) {
+    order.splice(order.indexOf(current), 1);
+    order.unshift(current);
+  }
+  const out: T[] = [];
+  for (const list of order) {
+    const rows = lists.get(list)!;
+    if (out.length === 0) out.push(...rows.slice(0, limit));
+    else if (out.length + rows.length <= limit) out.push(...rows);
+    else break;
+  }
+  return out;
+}
+
+/** An offer a conversation was shown, under its number and its place in its list. */
+export type ShownOffer = StoredOffer & { number: number } & Placed;
+
+/**
+ * The numbers of the offers the AI showed a conversation (`conversation_offers`): the model names an
+ * offer by its place in a list (№3; the number of the conversation underneath is unique), never by
+ * its id, and a number means an offer only in its own conversation. Numbers are given in the order
+ * of the results, after the conversation's highest one still kept, under a lock of the
+ * conversation; an offer shown again keeps its number and is marked shown now (its list becomes the
+ * current one). The rows go with their offers (30 days): a conversation silent that long may get a
+ * number again, for a new offer — the turn's message lists what every number means now.
  */
 @Injectable()
 export class ConversationOffers {
@@ -52,6 +167,21 @@ export class ConversationOffers {
           ),
         );
       const numbers = new Map(known.map((row) => [row.offerId, row.number]));
+      if (known.length > 0) {
+        // Shown again: the list of these offers is the current one from now on.
+        await tx
+          .update(conversationOffers)
+          .set({ shownAt: sql`now()` })
+          .where(
+            and(
+              eq(conversationOffers.conversationId, conversationId),
+              inArray(
+                conversationOffers.offerId,
+                known.map((row) => row.offerId),
+              ),
+            ),
+          );
+      }
       const fresh = [...new Set(offerIds)].filter((id) => !numbers.has(id));
       if (fresh.length === 0) return numbers;
       const [last] = await tx
@@ -68,41 +198,38 @@ export class ConversationOffers {
     });
   }
 
-  /** The offer of the conversation under `label`; undefined for a label it was never shown. */
-  async find(conversationId: string, label: string): Promise<ShownOffer | undefined> {
-    const number = offerNumberOf(label);
-    if (number === undefined) return undefined;
-    const [row] = await this.#shown()
-      .where(
-        and(
-          eq(conversationOffers.conversationId, conversationId),
-          eq(conversationOffers.number, number),
-        ),
-      )
-      .limit(1);
-    return row;
+  /**
+   * The offer of the conversation under `label`: a place in the current list (`№3`), in `list`, or
+   * a number of the conversation (`T3`); undefined for one it was never shown.
+   */
+  async find(
+    conversationId: string,
+    label: string,
+    list: number | null = null,
+  ): Promise<ShownOffer | undefined> {
+    if (offerRef(label) === undefined) return undefined;
+    return findPlaced(await this.all(conversationId), label, list);
   }
 
-  /** The last `limit` offers shown to the conversation, by number. */
+  /** The offers of the turn's message: the current list first, then the earlier ones (latestPlaced). */
   async latest(conversationId: string, limit: number): Promise<ShownOffer[]> {
-    const rows = await this.#shown()
-      .where(eq(conversationOffers.conversationId, conversationId))
-      .orderBy(desc(conversationOffers.number))
-      .limit(limit);
-    return rows.reverse();
+    return latestPlaced(await this.all(conversationId), limit);
   }
 
-  /** The offers shown, with their numbers and their suppliers' codes: one query, by the indexes. */
-  #shown() {
-    return this.db
+  /** Every offer the conversation was shown, placed in its lists: one query, by the index. */
+  async all(conversationId: string): Promise<ShownOffer[]> {
+    const rows = await this.db
       .select({
         ...getTableColumns(offers),
         supplierCode: suppliers.code,
         number: conversationOffers.number,
+        shownAt: conversationOffers.shownAt,
       })
       .from(conversationOffers)
       .innerJoin(offers, eq(offers.id, conversationOffers.offerId))
       .innerJoin(suppliers, eq(suppliers.id, offers.supplierId))
-      .$dynamic();
+      .where(eq(conversationOffers.conversationId, conversationId))
+      .orderBy(asc(conversationOffers.number));
+    return placeOffers(rows);
   }
 }

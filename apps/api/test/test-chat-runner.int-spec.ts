@@ -241,7 +241,7 @@ describe('the turn of the test chat', () => {
     await moduleRef.close();
   });
 
-  it('answers a first message with the greeting and the privacy link, records the pass as a test, and writes no message', async () => {
+  it('answers a first message with the greeting and without the privacy link, records the pass as a test, and writes no message', async () => {
     const text = `Здравствуйте! Куда и когда хотите поехать? ${runId}`;
     const usage = scriptedUsage(5_200, 140, { cacheWrite: 4_800, reasoning: 60 });
     model.script(modelText(text, { usage }));
@@ -251,7 +251,11 @@ describe('the turn of the test chat', () => {
 
     const row = await turnRow(id);
     expect(row.status).toBe('done');
-    expect(row.reply).toBe(`${text}\n\nКак мы храним и используем ваши данные: ${PRIVACY_URL}`);
+    // The link of the privacy policy goes with a lead, not with the first reply (stage 6, part 5d).
+    expect(row.reply).toBe(text);
+    expect((model.requests[0]!.input as { content: string }[]).at(-1)!.content).toContain(
+      `Политика данных: когда будешь просить имя для заявки, добавь в конце ответа строку «Как мы храним и используем ваши данные: ${PRIVACY_URL}»`,
+    );
     expect(row.error).toBeNull();
     expect(row.finishedAt).not.toBeNull();
     expect(row.shown).toEqual([]);
@@ -336,7 +340,7 @@ describe('the turn of the test chat', () => {
 
   it('searches for real without a conversation, numbers the offers for the test and gives them back with the reply', async () => {
     model.script(modelCall('search_tours', SEARCH), (request) =>
-      modelText(`Нашёл ${String(lastOutput(request)['found'])}: T1 и T2`),
+      modelText(`Нашёл ${String(lastOutput(request)['found'])}: №1 и №2`),
     );
     const id = await turnWith({
       messages: [customer('Турция, 2 взрослых, 7 ночей, в начале марта')],
@@ -347,10 +351,7 @@ describe('the turn of the test chat', () => {
 
     const row = await turnRow(id);
     expect(row.status).toBe('done');
-    // The first reply of a test links the privacy policy, as a customer's first reply.
-    expect(row.reply).toBe(
-      `Нашёл 2: T1 и T2\n\nКак мы храним и используем ваши данные: ${PRIVACY_URL}`,
-    );
+    expect(row.reply).toBe('Нашёл 2: №1 и №2');
     expect(row.shown).toEqual(shownTwo());
     expect(searchCalls).toEqual([{ pageSize: 8, forAi: true }]);
     expect(row.report?.steps).toBe(2);
@@ -361,24 +362,24 @@ describe('the turn of the test chat', () => {
         status: 'ok',
         error: null,
         durationMs: expect.any(Number) as number,
-        summary: { status: 'found', found: 2, partial: false, offers: ['T1', 'T2'] },
+        summary: { status: 'found', found: 2, partial: false, offers: ['№1', '№2'] },
       },
     ]);
     const calls = await db.select().from(toolCalls).where(eq(toolCalls.aiRunId, row.aiRunId!));
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ step: 1, name: 'search_tours', status: 'ok', error: null });
     const [first] = lastOutput(model.requests[1]!)['offers'] as { offer: string; hotel: string }[];
-    expect(first).toMatchObject({ offer: 'T1', hotel: 'Hotel 1' });
+    expect(first).toMatchObject({ offer: '№1', hotel: 'Hotel 1' });
   });
 
   it('tells the details of an offer shown earlier in the test by its number, and refuses a number it never showed', async () => {
     model.script(
-      modelCall('get_offer_details', { offer: 'T2' }),
-      modelCall('get_offer_details', { offer: 'T9' }),
-      modelText('T2 — Hotel 2.'),
+      modelCall('get_offer_details', { offer: '№2', list: null }),
+      modelCall('get_offer_details', { offer: '№9', list: null }),
+      modelText('№2 — Hotel 2.'),
     );
     const id = await turnWith({
-      messages: [customer('Турция'), ai('T1, T2'), customer('Расскажи про T2')],
+      messages: [customer('Турция'), ai('№1, №2'), customer('Расскажи про №2')],
       shown: shownTwo(),
     });
 
@@ -388,7 +389,7 @@ describe('the turn of the test chat', () => {
     expect(row.shown).toEqual(shownTwo());
     expect(lastOutput(model.requests[1]!)).toMatchObject({
       status: 'found',
-      offer: 'T2',
+      offer: '№2',
       hotel: 'Hotel 2',
       price: '901 USD',
     });
@@ -397,21 +398,27 @@ describe('the turn of the test chat', () => {
       {
         name: 'get_offer_details',
         status: 'ok',
-        summary: { offer: 'T2', hotel: 'Hotel 2', described: false },
+        summary: { offer: '№2', hotel: 'Hotel 2', described: false },
       },
       { name: 'get_offer_details', status: 'error', error: 'unknown_offer' },
     ]);
     const input = model.requests[0]!.input as { role: string; content: string }[];
-    expect(input.at(-1)!.content).toContain('T2 — Hotel 2');
+    expect(input.at(-1)!.content).toContain('Подборка 1 — текущая');
+    expect(input.at(-1)!.content).toContain('№2 — Hotel 2');
   });
 
   it('makes no lead: create_lead is simulated, and the report says the AI would hand over', async () => {
     model.script(
-      modelCall('create_lead', { offer: 'T1', customer_name: 'Асан Асанов', accepted_price: null }),
+      modelCall('create_lead', {
+        offer: '№1',
+        list: null,
+        customer_name: 'Асан Асанов',
+        accepted_price: null,
+      }),
       modelText('Заявка оформлена, менеджер ответит.'),
     );
     const id = await turnWith({
-      messages: [customer('Турция'), ai('T1, T2'), customer('Беру T1, Асан Асанов')],
+      messages: [customer('Турция'), ai('№1, №2'), customer('Беру №1, Асан Асанов')],
       shown: shownTwo(),
     });
 
@@ -419,16 +426,20 @@ describe('the turn of the test chat', () => {
 
     const row = await turnRow(id);
     expect(row.status).toBe('done');
+    // The reply that makes the lead links the privacy policy (stage 6, part 5d).
+    expect(row.reply).toBe(
+      `Заявка оформлена, менеджер ответит.\n\nКак мы храним и используем ваши данные: ${PRIVACY_URL}`,
+    );
     expect(row.report?.handoff).toEqual({
       reason: 'lead',
-      offer: 'T1',
+      offer: '№1',
       customerName: 'Асан Асанов',
       again: false,
     });
     expect(row.report?.tools[0]).toMatchObject({
       name: 'create_lead',
       status: 'ok',
-      summary: { simulated: true, status: 'created', offer: 'T1', customerName: 'Асан Асанов' },
+      summary: { simulated: true, status: 'created', offer: '№1', customerName: 'Асан Асанов' },
     });
     expect(lastOutput(model.requests[1]!)).toMatchObject({
       status: 'created',

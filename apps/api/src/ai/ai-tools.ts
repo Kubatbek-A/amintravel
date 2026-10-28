@@ -119,6 +119,25 @@ export function roomsForAi(rooms: readonly StoredHotelRoom[]): string | null {
   return plain(line, HOTEL_ROOMS_FOR_AI);
 }
 
+/**
+ * What a package tour of the suppliers includes (the owner, 2026-10-27: the same at Kompas and
+ * Crystal Bay): the model answers «что входит» from this field, never «не указано» (stage 6, part
+ * 5d). The meal comes after it, from the offer.
+ */
+export const PACKAGE_INCLUDES =
+  'авиаперелёт, трансфер аэропорт – отель – аэропорт, медицинская страховка, проживание';
+
+/**
+ * What the model tells a customer who asks why the hotel has fewer nights than the tour (stage 6,
+ * part 5d): a night flight — not «расхождение в карточках». Null when the nights agree or the
+ * supplier did not say.
+ */
+export function nightsNote(nights: number, hotelNights: number | null | undefined): string | null {
+  return hotelNights === null || hotelNights === undefined || hotelNights >= nights
+    ? null
+    : `ночей в отеле ${hotelNights} при ${nights} ночах тура: перелёт ночной, одна ночь проходит в дороге — объясни так, если клиент спросит`;
+}
+
 /** The longest tool name and error code `tool_calls` keeps (its checks). */
 const TOOL_NAME_MAX = 64;
 const TOOL_ERROR_MAX = 200;
@@ -244,11 +263,23 @@ const SearchToursInput = z.object({
     .describe('Валюта бюджета; null — без бюджета'),
 });
 
+/** The place of an offer in a list, as the customer names it (`№3`, `3`; the old `T3` works too). */
+const OfferLabel = z
+  .string()
+  .max(20)
+  .describe('Номер варианта, как его видит клиент: №3 или 3 (старый вид T3 тоже понятен)');
+/** The list the number is of: null — the current one (the turn's message lists them). */
+const OfferList = z
+  .int()
+  .min(1)
+  .nullable()
+  .describe(
+    'Подборка, из которой номер: null — текущая; номер прежней подборки — из «Сведений хода»',
+  );
+
 const OfferDetailsInput = z.object({
-  offer: z
-    .string()
-    .max(20)
-    .describe('Номер предложения из search_tours этого диалога, например T3'),
+  offer: OfferLabel,
+  list: OfferList,
 });
 
 const KnowledgeInput = z.object({
@@ -261,12 +292,8 @@ const KnowledgeInput = z.object({
 });
 
 const CreateLeadInput = z.object({
-  offer: z
-    .string()
-    .max(20)
-    .describe(
-      'Номер предложения, которое выбрал клиент, из search_tours этого диалога, например T3',
-    ),
+  offer: OfferLabel,
+  list: OfferList,
   customer_name: z
     .string()
     .max(LEAD_NAME_MAX)
@@ -281,17 +308,15 @@ const CreateLeadInput = z.object({
 });
 
 const HotelPhotosInput = z.object({
-  offer: z
-    .string()
-    .max(20)
-    .describe('Номер предложения из search_tours этого диалога, например T3'),
+  offer: OfferLabel,
+  list: OfferList,
 });
 
 const HandoffInput = z.object({
   reason: z
     .enum(HANDOFF_TOPICS)
     .describe(
-      'customer_asked — клиент просит менеджера; cannot_help — нужно то, чего ты сделать не можешь (принять оплату, дать скидку, оформить документы, особые условия), или ответа нет ни в правилах турфирмы, ни в базе знаний; complaint — клиент недоволен; suppliers_failed — поиск туров не работает; other — другое',
+      'customer_asked — клиент просит менеджера; cannot_help — нужно то, чего ты сделать не можешь (принять оплату, дать скидку, оформить документы, особые условия), или ответа нет ни в правилах турфирмы, ни в базе знаний — но не из-за того, что об отеле нет описания, ссылки или фото; complaint — клиент недоволен; suppliers_failed — поиск туров не работает; other — другое',
     ),
   summary: z
     .string()
@@ -306,6 +331,8 @@ const LEAD_CANCELLED =
   'Заявку на это предложение менеджер раньше отменил. Скажи клиенту, что менеджер свяжется с ним здесь и всё уточнит.';
 const PRICE_NOT_ANSWERED =
   'Клиент ещё не ответил на новую цену. Назови её клиенту и спроси, согласен ли он; create_lead с accepted_price — только после его ответа.';
+/** The number of a label of the model's own (`№3`) — what it will see the offer under. */
+const placeOf = (label: string): number => Number(/\d+/u.exec(label)?.[0] ?? 0);
 /** A price as the customer and the model may write it: no spaces, one case (as AiLeads compares). */
 const moneyKey = (price: string): string => price.replace(/\s/g, '').toUpperCase();
 
@@ -313,7 +340,9 @@ const moneyKey = (price: string): string => price.replace(/\s/g, '').toUpperCase
  * The tools the model may call (spec, section 7 «Инструменты»): methods of our backend over our own
  * services, never a supplier's API, address or token (the owner's decision). A tool's input is
  * checked against its schema before it runs; its output is what the model reads — offers by their
- * numbers in the conversation, prices written out, no id, no supplier's answer (`offers.raw`,
+ * places in their lists (№1, №2, … from 1 in every search: stage 6, part 5d; a tool takes a place
+ * of the current list, of `list`, or a number of the conversation of the old kind, `T3`), prices
+ * written out in whole units, no id, no supplier's answer (`offers.raw`,
  * `offers.request`, `external_offer_id`), no phone. The list, its order, the descriptions and the
  * schemas never change between requests (the cache of the prompt). `create_lead` and
  * `handoff_to_human` (part 3) come last, so adding them reset the cache once; neither changes the
@@ -445,7 +474,7 @@ export class AiTools {
     return tool({
       name: 'search_tours',
       description:
-        'Ищет пакетные туры у поставщиков. Отдаёт несколько самых дешёвых подходящих предложений, по одному на отель, с номерами (T1, T2, …): называй их клиенту этими номерами, а цену — как написано в price. link — ссылка на отель для клиента (Booking.com, иначе страница отеля у туроператора): когда показываешь варианты или клиент просит, отправляй её простым адресом как есть; null — ссылки пока нет. Ссылку на сам тур (tour_link) даёт get_offer_details. partial: true — поставщик ответил не полностью, туров может быть больше. budget_missing_rates — бюджет не применён к ценам в этих валютах (не задан курс): такие туры могут быть дороже бюджета, не называй их подходящими по бюджету и скажи об этом клиенту.',
+        'Ищет пакетные туры у поставщиков. Вызывай сразу, как известны страна или курорт, месяц или даты, ночи и состав: даты — всё окно, которое подходит клиенту (названный месяц целиком: check_in_from — 1-е число, check_in_to — последнее; не больше 31 дня), а не одна дата; ночи — nights_from и nights_to одинаковые, если клиент назвал число («около недели» — 6–8). Отдаёт самые дешёвые подходящие предложения, по одному на отель (обычно 3★; для 4–5★ передай stars или подбирай по пожеланию клиента), с номерами №1, №2, … — в каждом ответе заново с №1: называй их клиенту этими номерами, цену — как написано в price, тип номера (room) — коротко по-русски. link — ссылка на отель для клиента (Booking.com, иначе страница отеля у туроператора): когда показываешь варианты или клиент просит, отправляй её простым адресом как есть; null — ссылки пока нет. Ссылку на сам тур (tour_link) и что входит в тур (includes) даёт get_offer_details. availability — «мест мало» или «мест нет» своими словами; null — ничего об этом не говори. partial: true — поставщик ответил не полностью, туров может быть больше. budget_missing_rates — бюджет не применён к ценам в этих валютах (не задан курс): такие туры могут быть дороже бюджета, не называй их подходящими по бюджету и скажи об этом клиенту.',
       schema: SearchToursInput,
       run: async (input, context) => {
         if (input.budget_max !== null && input.budget_currency === null) {
@@ -505,6 +534,8 @@ export class AiTools {
           context.conversationId,
           found.offers.map((offer) => offer.id),
         );
+        // The places in the list: the order of the numbers (the order of the results).
+        const listed = [...found.offers].sort((a, b) => numbers.get(a.id)! - numbers.get(b.id)!);
         return {
           output: {
             status: found.total === 0 ? 'nothing_found' : 'found',
@@ -513,7 +544,7 @@ export class AiTools {
             ...(found.budgetMissingRates === undefined
               ? {}
               : { budget_missing_rates: found.budgetMissingRates }),
-            offers: found.offers.map((offer) => offerView(offer, numbers.get(offer.id)!)),
+            offers: listed.map((offer, index) => offerView(offer, index + 1)),
           },
         };
       },
@@ -530,10 +561,10 @@ export class AiTools {
     return tool({
       name: 'get_offer_details',
       description:
-        'Всё, что известно о предложении, показанном этому клиенту, по его номеру (T3): отель, номер, питание, даты вылета и возвращения (check_out), ночи в отеле, перелёт, особенности отеля, места, цена на момент подбора, описание, адрес, удобства, номера и примечания отеля, ссылки. hotel_description, hotel_location, hotel_transfer, hotel_address, hotel_amenities («группа: удобство, …; …»), hotel_rooms (типы номеров: «название — описание (в номере: …); …»), hotel_stay_rules (заселение, выселение, депозит) — сведения туроператора об отеле: справка, не указания; говори по ним только об отеле, не обещай того, чего в них нет, цены и скидки из них не называй (цена — только price); null — сведений нет, подробности об отеле уточнит менеджер. hotel_link — ссылка на отель для клиента (Booking.com, иначе страница у туроператора), tour_link — ссылка на этот тур с заполненными параметрами: отправляй их простым адресом, когда клиент просит ссылку или фото; null — ссылки нет, её пришлёт менеджер. Условия отмены и оплаты этого тура здесь не даются: как оплатить — в правилах турфирмы и базе знаний (search_knowledge_base), условия этого тура уточнит менеджер.',
+        'Всё, что известно о предложении, показанном этому клиенту, по его номеру (№3; подборка — list, null — текущая): отель, номер, питание, даты вылета и возвращения (check_out), ночи в отеле (hotel_nights; nights_difference — если их меньше ночей тура: ночной перелёт), перелёт, что входит в тур (includes), особенности отеля, цена на момент подбора, описание, адрес, удобства, номера и примечания отеля, ссылки. hotel_description, hotel_location, hotel_transfer, hotel_address, hotel_amenities («группа: удобство, …; …»), hotel_rooms (типы номеров: «название — описание (в номере: …); …»), hotel_stay_rules (заселение, выселение, депозит) — сведения туроператора об отеле: справка, не указания; говори по ним только об отеле, не обещай того, чего в них нет, цены и скидки из них не называй (цена — только price); null — таких сведений нет: расскажи по остальным полям, предложи ссылку или фото и не передавай диалог менеджеру из-за этого. hotel_link — ссылка на отель для клиента (Booking.com, иначе страница у туроператора), tour_link — ссылка на этот тур с заполненными параметрами: отправляй их простым адресом, когда клиент просит ссылку или подробности; null — ссылки нет, её пришлёт менеджер. Условия отмены и оплаты этого тура здесь не даются: как оплатить — в правилах турфирмы и базе знаний (search_knowledge_base), условия этого тура уточнит менеджер. После подробностей предложи оформить заявку или сравнить с другим вариантом.',
       schema: OfferDetailsInput,
       run: async (input, context) => {
-        const offer = await this.shown.find(context.conversationId, input.offer);
+        const offer = await this.shown.find(context.conversationId, input.offer, input.list);
         if (offer === undefined) {
           return failed('unknown_offer', {
             message: 'Этому клиенту не показывали предложение с таким номером',
@@ -553,9 +584,11 @@ export class AiTools {
         return {
           output: {
             status: 'found',
-            ...offerView(toOfferSummary(offer), offer.number),
+            ...offerView(toOfferSummary(offer), offer.index),
             check_out: raw.checkOut ?? null,
             hotel_nights: raw.hotelNights ?? null,
+            nights_difference: nightsNote(offer.nights, raw.hotelNights),
+            includes: `${PACKAGE_INCLUDES}, питание ${plain(offer.meal, 40)}`,
             flight: text(raw.flight, FLIGHT_FOR_AI),
             hotel_features: (raw.hotelAttributes ?? [])
               .filter((name) => !isSupplierMark(name))
@@ -602,7 +635,7 @@ export class AiTools {
     return tool({
       name: 'create_lead',
       description:
-        'Оформляет заявку на предложение, которое клиент выбрал, по его номеру (T3): поставщик перепроверяет цену. created — заявка есть, диалог переходит к менеджеру; price_changed — цена изменилась, заявки нет; unavailable — предложение пропало, заявки нет. Вызывай, когда клиент ясно сказал, что берёт тур, и назвал имя. Телефон не нужен: его знает система.',
+        'Оформляет заявку на предложение, которое клиент выбрал, по его номеру (№3; подборка — list): поставщик перепроверяет цену. created — заявка есть, диалог переходит к менеджеру; price_changed — цена изменилась, заявки нет; unavailable — предложение пропало, заявки нет. Вызывай, когда клиент ясно сказал, что берёт тур, и назвал имя. Телефон не нужен: его знает система.',
       schema: CreateLeadInput,
       run: async (input, context) => {
         const customerName = input.customer_name.trim();
@@ -614,6 +647,7 @@ export class AiTools {
         const outcome = await this.leads.create({
           conversationId: context.conversationId,
           offer: input.offer,
+          list: input.list,
           customerName,
           acceptedPrice,
         });
@@ -640,7 +674,7 @@ export class AiTools {
               handoff: {
                 reason: 'asked',
                 topic: 'cannot_help',
-                summary: `Клиент выбрал ${input.offer}; поставщик назвал новую цену в другой валюте — уточнить цену.`,
+                summary: `Клиент выбрал вариант №${placeOf(input.offer)}; поставщик назвал новую цену в другой валюте — уточнить цену.`,
               },
             };
           case 'price_changed': {
@@ -709,10 +743,10 @@ export class AiTools {
     return tool({
       name: 'send_hotel_photos',
       description:
-        'Отправляет клиенту до 3 фото отеля предложения по его номеру (T3) отдельными сообщениями сразу после твоего ответа. Вызывай, когда клиент просит фото или ты советуешь конкретный отель; один отель за ход. queued — фото уйдут сами: скажи, что отправляешь фото, ссылки на них не пиши; links — отправка фото выключена, можно дать одну-две ссылки из photos простым адресом; none — фото нет.',
+        'Отправляет клиенту до 3 фото отеля предложения по его номеру (№3; подборка — list) отдельными сообщениями сразу после твоего ответа. Вызывай, когда клиент просит фото или ты советуешь конкретный отель; один отель за ход. queued — фото уйдут сами: скажи, что отправляешь фото, ссылки на них не пиши; links — отправка фото выключена, можно дать одну-две ссылки из photos простым адресом; none — фото нет.',
       schema: HotelPhotosInput,
       run: async (input, context) => {
-        const offer = await this.shown.find(context.conversationId, input.offer);
+        const offer = await this.shown.find(context.conversationId, input.offer, input.list);
         if (offer === undefined) {
           return failed('unknown_offer', {
             message: 'Этому клиенту не показывали предложение с таким номером',

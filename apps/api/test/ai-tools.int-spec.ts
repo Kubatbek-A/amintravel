@@ -108,7 +108,8 @@ describe('the tools of the AI', () => {
     toolsWith().call(
       'create_lead',
       JSON.stringify({
-        offer: 'T1',
+        offer: '№1',
+        list: null,
         customer_name: 'Айгуль Асанова',
         accepted_price: acceptedPrice,
       }),
@@ -227,14 +228,14 @@ describe('the tools of the AI', () => {
     ]);
     expect(result.output.offers).toEqual([
       expect.objectContaining({
-        offer: 'T1',
+        offer: '№1',
         hotel: 'Kompas Four',
         price: '700 USD',
         price_kgs: '≈ 61 250 сом',
         check_in: SEARCH.check_in_from,
         nights: 7,
       }),
-      expect.objectContaining({ offer: 'T2', hotel: 'Kompas Five', price: '900 USD' }),
+      expect.objectContaining({ offer: '№2', hotel: 'Kompas Five', price: '900 USD' }),
     ]);
   });
 
@@ -346,19 +347,21 @@ describe('the tools of the AI', () => {
       .orderBy(offers.rank)
       .limit(1);
 
-    const details = await toolsWith().call('get_offer_details', '{"offer":"T1"}', {
+    const details = await toolsWith().call('get_offer_details', '{"offer":"№1","list":null}', {
       conversationId: mine,
     });
-    const foreign = await toolsWith().call('get_offer_details', '{"offer":"T1"}', {
+    const foreign = await toolsWith().call('get_offer_details', '{"offer":"№1","list":null}', {
       conversationId: other,
     });
-    const byId = await toolsWith().call('get_offer_details', JSON.stringify({ offer: shown!.id }), {
-      conversationId: mine,
-    });
+    const byId = await toolsWith().call(
+      'get_offer_details',
+      JSON.stringify({ offer: shown!.id, list: null }),
+      { conversationId: mine },
+    );
 
     expect(details.output).toMatchObject({
       status: 'found',
-      offer: 'T1',
+      offer: '№1',
       hotel: 'Kompas Four',
       price: '700 USD',
     });
@@ -439,7 +442,7 @@ describe('the tools of the AI', () => {
     const [lead] = await db.select().from(leads).where(eq(leads.conversationId, conversationId));
     expect(result).toMatchObject({
       name: 'create_lead',
-      input: { offer: 'T1', customer_name: 'Айгуль Асанова', accepted_price: null },
+      input: { offer: '№1', list: null, customer_name: 'Айгуль Асанова', accepted_price: null },
       output: {
         status: 'created',
         lead_status: 'new',
@@ -531,7 +534,12 @@ describe('the tools of the AI', () => {
 
     const result = await tools.call(
       'create_lead',
-      JSON.stringify({ offer: 'T1', customer_name: 'Айгуль Асанова', accepted_price: null }),
+      JSON.stringify({
+        offer: '№1',
+        list: null,
+        customer_name: 'Айгуль Асанова',
+        accepted_price: null,
+      }),
       { conversationId },
     );
 
@@ -551,7 +559,7 @@ describe('the tools of the AI', () => {
 
     const noName = await toolsWith().call(
       'create_lead',
-      JSON.stringify({ offer: 'T1', customer_name: '  ', accepted_price: null }),
+      JSON.stringify({ offer: '№1', list: null, customer_name: '  ', accepted_price: null }),
       { conversationId: mine },
     );
     const foreign = await createLead(other);

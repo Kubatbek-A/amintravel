@@ -3,7 +3,7 @@ import type { SearchQuery } from '@amin/contracts';
 import { eq, inArray, like } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
-import { ConversationOffers, offerLabel, offerNumberOf } from '../src/ai/conversation-offers.js';
+import { ConversationOffers } from '../src/ai/conversation-offers.js';
 import { loadConfig } from '../src/config/config.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import { conversations, customers, offers, searches, suppliers } from '../src/db/schema.js';
@@ -22,23 +22,6 @@ const QUERY: SearchQuery = {
   meals: [],
   stars: [],
 };
-
-describe('offerNumberOf', () => {
-  it('reads T and a number from 1, in either case and with spaces around; nothing else', () => {
-    expect(offerLabel(12)).toBe('T12');
-    expect(['T1', 't7', ' T12 ', 'T0', 'X1', '1', 'T1.5', 'T-1', ''].map(offerNumberOf)).toEqual([
-      1,
-      7,
-      12,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-    ]);
-  });
-});
 
 describe('the numbers of the offers a conversation was shown', () => {
   let pool: pg.Pool;
@@ -135,6 +118,7 @@ describe('the numbers of the offers a conversation was shown', () => {
 
     expect(first.offerIds.map((id) => shown.get(id))).toEqual([1, 2, 3]);
     expect([first.offerIds[1]!, ...second.offerIds].map((id) => again.get(id))).toEqual([2, 4, 5]);
+    // The number of the conversation under the old label: the same offer as always.
     expect((await store.find(conversationId, ' t4 '))?.id).toBe(second.offerIds[0]);
     expect(await store.find(conversationId, 'T4')).toMatchObject({
       number: 4,
@@ -144,15 +128,69 @@ describe('the numbers of the offers a conversation was shown', () => {
     });
   });
 
+  it('places the offers in lists by their searches, from №1 in each, the list shown last the current one (stage 6, part 5d)', async () => {
+    const conversationId = await newConversation();
+    const first = await newOffers(3);
+    const second = await newOffers(2);
+    await store.number(conversationId, first.offerIds);
+    await store.number(conversationId, second.offerIds);
+
+    const placed = await store.all(conversationId);
+
+    expect(placed.map((offer) => [offer.number, offer.list, offer.index, offer.current])).toEqual([
+      [1, 1, 1, false],
+      [2, 1, 2, false],
+      [3, 1, 3, false],
+      [4, 2, 1, true],
+      [5, 2, 2, true],
+    ]);
+    // «№2» is of the current list; «№2» of the first list by its list; «T2» by its number.
+    expect((await store.find(conversationId, '№2'))?.id).toBe(second.offerIds[1]);
+    expect((await store.find(conversationId, '2', null))?.id).toBe(second.offerIds[1]);
+    expect((await store.find(conversationId, '№2', 1))?.id).toBe(first.offerIds[1]);
+    expect((await store.find(conversationId, 'T2'))?.id).toBe(first.offerIds[1]);
+    expect(await store.find(conversationId, '№3')).toBeUndefined();
+    expect(await store.find(conversationId, '№1', 3)).toBeUndefined();
+    // The turn's message: the current list first, then the earlier one.
+    expect((await store.latest(conversationId, 16)).map((offer) => offer.number)).toEqual([
+      4, 5, 1, 2, 3,
+    ]);
+    expect((await store.latest(conversationId, 4)).map((offer) => offer.number)).toEqual([4, 5]);
+  });
+
+  it('makes the list of the offers shown again the current one', async () => {
+    const conversationId = await newConversation();
+    const first = await newOffers(2);
+    const second = await newOffers(2);
+    await store.number(conversationId, first.offerIds);
+    await store.number(conversationId, second.offerIds);
+    // Postgres keeps the time of a transaction: the showing again must come later.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    await store.number(conversationId, first.offerIds);
+
+    const placed = await store.all(conversationId);
+    expect(placed.map((offer) => [offer.list, offer.current])).toEqual([
+      [1, true],
+      [1, true],
+      [2, false],
+      [2, false],
+    ]);
+    expect((await store.find(conversationId, '№1'))?.id).toBe(first.offerIds[0]);
+    expect((await store.latest(conversationId, 16)).map((offer) => offer.number)).toEqual([
+      1, 2, 3, 4,
+    ]);
+  });
+
   it('means an offer by a number only in the conversation that was shown it', async () => {
     const mine = await newConversation();
     const other = await newConversation();
     const { offerIds } = await newOffers(2);
     await store.number(mine, offerIds);
 
-    expect((await store.find(mine, 'T2'))?.id).toBe(offerIds[1]);
-    expect(await store.find(other, 'T2')).toBeUndefined();
-    expect(await store.find(mine, 'T3')).toBeUndefined();
+    expect((await store.find(mine, '№2'))?.id).toBe(offerIds[1]);
+    expect(await store.find(other, '№2')).toBeUndefined();
+    expect(await store.find(mine, '№3')).toBeUndefined();
     expect(await store.find(mine, offerIds[0]!)).toBeUndefined();
   });
 
@@ -169,17 +207,17 @@ describe('the numbers of the offers a conversation was shown', () => {
     expect([...a.values(), ...b.values()].sort((x, y) => x - y)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
-  it('lists the last offers shown, in the order of their numbers', async () => {
+  it('lists the offers of one search in the order of their numbers, cut to the limit', async () => {
     const conversationId = await newConversation();
     const { offerIds } = await newOffers(5);
     await store.number(conversationId, offerIds);
 
     const latest = await store.latest(conversationId, 3);
 
-    expect(latest.map((offer) => [offer.number, offer.hotelName])).toEqual([
+    expect(latest.map((offer) => [offer.index, offer.hotelName])).toEqual([
+      [1, 'Hotel 1'],
+      [2, 'Hotel 2'],
       [3, 'Hotel 3'],
-      [4, 'Hotel 4'],
-      [5, 'Hotel 5'],
     ]);
   });
 

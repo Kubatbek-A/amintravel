@@ -256,9 +256,9 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
       status: 200,
       body: {
         offers: [
-          { label: 'T1', offer: summary },
+          { label: '№1', offer: summary },
           {
-            label: 'T2',
+            label: '№2',
             offer: { ...summary, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', hotel: 'Royal Tulip' },
           },
         ],
@@ -272,25 +272,25 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     const list = within(
       await screen.findByRole('dialog', { name: 'Предложения, которые AI показал клиенту' }),
     );
-    const first = within(await list.findByLabelText('T1'));
-    expect(first.getByText('T1 — Red Castle Hotel 4*')).toBeInTheDocument();
+    const first = within(await list.findByLabelText('№1'));
+    expect(first.getByText('№1 — Red Castle Hotel 4*')).toBeInTheDocument();
     expect(
       first.getByText(`Шарджа, вылет ${formatDay(CHECK_IN)}, 7 ноч., 1 524,2 USD`),
     ).toBeInTheDocument();
-    expect(list.getByText('T2 — Royal Tulip 4*')).toBeInTheDocument();
+    expect(list.getByText('№2 — Royal Tulip 4*')).toBeInTheDocument();
     await user.click(first.getByRole('button', { name: 'Подробнее' }));
     await expectCard(api);
     await user.click(screen.getByRole('button', { name: '← К списку' }));
-    expect(await screen.findByText('T2 — Royal Tulip 4*')).toBeInTheDocument();
+    expect(await screen.findByText('№2 — Royal Tulip 4*')).toBeInTheDocument();
   });
 
-  /** The card of T1 opened from the offers the AI showed the conversation. */
+  /** The card of №1 opened from the offers the AI showed the conversation. */
   async function openFromConversation(hotel: (api: FetchMock) => void) {
     const api = signedIn();
     withConversation(api, conversation(), []);
     api.on('GET', `/conversations/${ID}/offers`, {
       status: 200,
-      body: { offers: [{ label: 'T1', offer: summary }] },
+      body: { offers: [{ label: '№1', offer: summary }] },
     });
     api.on('GET', `/offers/${OFFER_ID}`, { status: 200, body: CARD });
     hotel(api);
@@ -300,7 +300,7 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
       await screen.findByRole('dialog', { name: 'Предложения, которые AI показал клиенту' }),
     );
     await user.click(
-      within(await list.findByLabelText('T1')).getByRole('button', { name: 'Подробнее' }),
+      within(await list.findByLabelText('№1')).getByRole('button', { name: 'Подробнее' }),
     );
     const dialog = within(await screen.findByRole('dialog', { name: 'Подробнее о туре' }));
     await dialog.findByText('Red Castle Hotel 4*');

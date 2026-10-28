@@ -14,10 +14,10 @@ describe('the report of the test chat', () => {
           status: 'found',
           found: 3,
           partial: true,
-          offers: [{ offer: 'T1' }, { offer: 'T2' }, { offer: 'T3' }],
+          offers: [{ offer: '№1' }, { offer: '№2' }, { offer: '№3' }],
         },
       ),
-    ).toEqual({ status: 'found', found: 3, partial: true, offers: ['T1', 'T2', 'T3'] });
+    ).toEqual({ status: 'found', found: 3, partial: true, offers: ['№1', '№2', '№3'] });
     expect(toolSummary('search_tours', {}, { status: 'nothing_found', found: 0 })).toEqual({
       status: 'nothing_found',
       found: 0,
@@ -34,10 +34,10 @@ describe('the report of the test chat', () => {
     expect(
       toolSummary(
         'get_offer_details',
-        { offer: 'T2' },
-        { status: 'found', offer: 'T2', hotel: 'Hotel 2', hotel_description: 'На первой линии.' },
+        { offer: '№2', list: null },
+        { status: 'found', offer: '№2', hotel: 'Hotel 2', hotel_description: 'На первой линии.' },
       ),
-    ).toEqual({ offer: 'T2', hotel: 'Hotel 2', described: true });
+    ).toEqual({ offer: '№2', hotel: 'Hotel 2', described: true });
     expect(
       toolSummary(
         'search_knowledge_base',
@@ -51,20 +51,20 @@ describe('the report of the test chat', () => {
     expect(
       toolSummary(
         'create_lead',
-        { offer: 'T1', customer_name: 'Асан', accepted_price: null },
+        { offer: '№1', customer_name: 'Асан', accepted_price: null },
         { status: 'created', lead_status: 'new', price: '900 USD' },
       ),
-    ).toEqual({ simulated: true, status: 'created', offer: 'T1', customerName: 'Асан' });
+    ).toEqual({ simulated: true, status: 'created', offer: '№1', customerName: 'Асан' });
     expect(
       toolSummary(
         'create_lead',
-        { offer: 'T1', customer_name: 'Асан', accepted_price: null },
+        { offer: '№1', customer_name: 'Асан', accepted_price: null },
         { status: 'price_changed', new_price: '963 USD' },
       ),
     ).toEqual({
       simulated: true,
       status: 'price_changed',
-      offer: 'T1',
+      offer: '№1',
       customerName: 'Асан',
       newPrice: '963 USD',
     });
@@ -75,7 +75,7 @@ describe('the report of the test chat', () => {
         { status: 'handed_over' },
       ),
     ).toEqual({ simulated: true, topic: 'complaint' });
-    expect(toolSummary('get_offer_details', { offer: 'T9' }, { error: 'unknown_offer' })).toEqual({
+    expect(toolSummary('get_offer_details', { offer: '№9' }, { error: 'unknown_offer' })).toEqual({
       error: 'unknown_offer',
     });
     expect(
@@ -96,7 +96,7 @@ describe('the report of the test chat', () => {
         aiRunId: 'run',
         step: 2,
         name: 'get_offer_details',
-        input: { offer: 'T9' },
+        input: { offer: '№9' },
         output: { error: 'unknown_offer', message: 'x' },
         error: 'unknown_offer',
         durationMs: 12.6,
@@ -113,19 +113,19 @@ describe('the report of the test chat', () => {
 
   it('tells what the AI would have done with the conversation, and names the same reasons as the API', () => {
     expect([...TEST_CHAT_HANDOFF_TOPICS]).toEqual([...HANDOFF_TOPICS]);
-    const leads = new Map([['lead-1', { offer: 'T2', customerName: 'Асан' }]]);
+    const leads = new Map([['lead-1', { offer: '№2', customerName: 'Асан' }]]);
     const leadOf = (id: string) => leads.get(id);
 
     expect(handoffView(null, leadOf)).toBeNull();
     expect(handoffView({ reason: 'lead', leadId: 'lead-1' }, leadOf)).toEqual({
       reason: 'lead',
-      offer: 'T2',
+      offer: '№2',
       customerName: 'Асан',
       again: false,
     });
     expect(handoffView({ reason: 'lead', leadId: 'lead-1', again: true }, leadOf)).toEqual({
       reason: 'lead',
-      offer: 'T2',
+      offer: '№2',
       customerName: 'Асан',
       again: true,
     });
@@ -203,20 +203,20 @@ describe('the report of the test chat', () => {
 describe('the photos of a hotel in the report (stage 6, part 5c)', () => {
   it('says how many photos were queued, or that the links were given', () => {
     expect(
-      toolSummary('send_hotel_photos', { offer: 'T1' }, { status: 'queued', photos: 3 }),
+      toolSummary('send_hotel_photos', { offer: '№1' }, { status: 'queued', photos: 3 }),
     ).toEqual({
-      offer: 'T1',
+      offer: '№1',
       status: 'queued',
       photos: 3,
     });
     expect(
       toolSummary(
         'send_hotel_photos',
-        { offer: 'T2' },
+        { offer: '№2' },
         { status: 'links', photos: ['https://x.example/a.jpg'] },
       ),
     ).toEqual({
-      offer: 'T2',
+      offer: '№2',
       status: 'links',
       photos: 1,
     });

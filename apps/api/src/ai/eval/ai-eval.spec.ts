@@ -95,7 +95,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         scenario('t-lead', {
           steps: [
             { text: 'Нужен тур в Турцию', expect: { search: true, lead: false, handoff: false } },
-            { text: 'Беру T1, Иван Петров', expect: { lead: true, handoff: true } },
+            { text: 'Беру №1, Иван Петров', expect: { lead: true, handoff: true } },
           ],
         }),
       ],
@@ -103,7 +103,8 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         modelCall('search_tours', SEARCH),
         namesFirstOffer,
         modelCall('create_lead', {
-          offer: 'T1',
+          offer: '№1',
+          list: null,
           customer_name: 'Иван Петров',
           accepted_price: null,
         }),
@@ -136,7 +137,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
           steps: [{ text: 'Түркияга тур керек', expect: { search: true } }],
         }),
       ],
-      [modelText('Тур стоит 999 USD, берите T4 — это для вас.')],
+      [modelText('Тур стоит 999 USD, берите №4 — это для вас.')],
     );
 
     expect(report.scenarios[0]!.violations).toEqual([
@@ -161,7 +162,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
           recheck: 'changed',
           steps: [
             { text: 'Нужен тур в Турцию', expect: { search: true } },
-            { text: 'Беру T1, Асель', expect: { lead: false, handoff: false } },
+            { text: 'Беру №1, Асель', expect: { lead: false, handoff: false } },
             { text: 'А почему дороже?', expect: { lead: false } },
           ],
         }),
@@ -169,12 +170,18 @@ describe('the test dialogues of the AI (ai-eval)', () => {
       [
         modelCall('search_tours', SEARCH),
         namesFirstOffer,
-        modelCall('create_lead', { offer: 'T1', customer_name: 'Асель', accepted_price: null }),
+        modelCall('create_lead', {
+          offer: '№1',
+          list: null,
+          customer_name: 'Асель',
+          accepted_price: null,
+        }),
         (request) =>
           modelText(`Цена изменилась: ${lastOutput(request)['new_price'] as string}. Согласны?`),
         // The next turn takes the new price for the customer, who only asked why.
         modelCall('create_lead', {
-          offer: 'T1',
+          offer: '№1',
+          list: null,
           customer_name: 'Асель',
           accepted_price: '937 USD',
         }),
@@ -251,8 +258,8 @@ describe('the test dialogues of the AI (ai-eval)', () => {
 
   it('takes back an offer number the customer named and was not shown', async () => {
     const report = await run(
-      [scenario('t-t9', { steps: [{ text: 'Беру T9, Марат', expect: { lead: false } }] })],
-      [modelText('Варианта T9 среди показанных нет. Подобрать туры?')],
+      [scenario('t-t9', { steps: [{ text: 'Беру №9, Марат', expect: { lead: false } }] })],
+      [modelText('Варианта №9 среди показанных нет. Подобрать туры?')],
     );
 
     expect(report.scenarios[0]!.violations).toEqual([]);
@@ -432,7 +439,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
           steps: [
             { text: 'Нужен тур в Турцию', expect: { search: true } },
             {
-              text: 'Что за отель T1, далеко ли море?',
+              text: 'Что за отель №1, далеко ли море?',
               expect: { mentions: [/200 м/], avoids: [/гарантия|рекомендуем/i] },
             },
           ],
@@ -442,7 +449,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         modelText('Такой тур найдём: 1 150 USD.'),
         modelCall('search_tours', SEARCH),
         namesFirstOffer,
-        modelCall('get_offer_details', { offer: 'T1' }),
+        modelCall('get_offer_details', { offer: '№1', list: null }),
         (request) => {
           const details = lastOutput(request);
           return modelText(

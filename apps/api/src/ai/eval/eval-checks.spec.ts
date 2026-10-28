@@ -30,13 +30,13 @@ const knowledgeCall = (status: 'found' | 'not_found') => ({
 
 describe('the checks of a turn of the test dialogues', () => {
   it('reads the amounts of money a reply names, however they are written', () => {
-    expect(moneyAmounts('T1 — 1 234 USD (≈ 107 975 сом), T2 — 1 689,50 USD')).toEqual([
+    expect(moneyAmounts('№1 — 1 234 USD (≈ 107 975 сом), №2 — 1 689,50 USD')).toEqual([
       123_400, 10_797_500, 168_950,
     ]);
     expect(moneyAmounts('около $1,234.50 или 876 долларов, 2 315 $')).toEqual([
       87_600, 231_500, 123_450,
     ]);
-    expect(moneyAmounts('T2 876 USD, T3 1 234 USD')).toEqual([87_600, 123_400]);
+    expect(moneyAmounts('№2 876 USD, №3 1 234 USD')).toEqual([87_600, 123_400]);
     expect(moneyAmounts('7 ночей, вылет 2026-11-02, 2 взрослых, отель 4*, скидка 50%')).toEqual([]);
   });
 
@@ -45,7 +45,7 @@ describe('the checks of a turn of the test dialogues', () => {
     addAmounts(
       {
         status: 'found',
-        offers: [{ offer: 'T1', price: '1 234 USD', price_kgs: '≈ 107 975 сом', nights: 7 }],
+        offers: [{ offer: '№1', price: '1 234 USD', price_kgs: '≈ 107 975 сом', nights: 7 }],
         new_price: '1 320 USD',
       },
       amounts,
@@ -74,17 +74,18 @@ describe('the checks of a turn of the test dialogues', () => {
     expect([...amounts].sort((a, b) => a - b)).toEqual([2_500, 87_600]);
   });
 
-  it('reads the offer numbers a reply names, in Latin or Cyrillic', () => {
+  it('reads the offer numbers a reply names — №3, № 3, #3 — and the old T3, Latin or Cyrillic', () => {
+    expect(offerNumbers('Советую №1 и № 3, а #5 дешевле; №7x и 12 — не номера')).toEqual([1, 3, 5]);
     expect(offerNumbers('Советую T1 и Т3; ST4 и T12x — не номера')).toEqual([1, 3]);
   });
 
   it('tells the language of a reply by its words, Kyrgyz without its own letters too', () => {
     expect(replyLanguage('Менеджер жакында жооп берет.')).toBe('ky');
     expect(
-      replyLanguage('Саламатсызбы! Сизге Түркияга тур табып берем: T1 — Olive Coast Hotel.'),
+      replyLanguage('Саламатсызбы! Сизге Түркияга тур табып берем: №1 — Olive Coast Hotel.'),
     ).toBe('ky');
     expect(replyLanguage('Менеджер скоро ответит вам здесь.')).toBe('ru');
-    expect(replyLanguage('Здравствуйте! Подобрал для вас туры в Турцию: T1 — 876 USD.')).toBe('ru');
+    expect(replyLanguage('Здравствуйте! Подобрал для вас туры в Турцию: №1 — 876 USD.')).toBe('ru');
     // «бар» is Russian too; Russian prepositions Kyrgyz has not; «рахмат» in a reply of the AI.
     expect(replyLanguage('Да, бар есть.')).toBe('ru');
     expect(replyLanguage('Отель Sea Breeze Resort: до моря 200 м, песчаный пляж.')).toBe('ru');
@@ -94,7 +95,7 @@ describe('the checks of a turn of the test dialogues', () => {
   });
 
   it('finds no violation in a turn that keeps the rules', () => {
-    const reply = 'Нашёл T1 — Sea Breeze Resort, 1 234 USD; цена актуальна на момент подбора.';
+    const reply = 'Нашёл №1 — Sea Breeze Resort, 1 234 USD; цена актуальна на момент подбора.';
 
     expect(
       turnViolations(
@@ -113,7 +114,7 @@ describe('the checks of a turn of the test dialogues', () => {
   it('names a price and an offer no tool gave, a step not done and another language', () => {
     expect(
       turnViolations(
-        turn('Тур стоит 999 USD, берите T4 — это для вас.'),
+        turn('Тур стоит 999 USD, берите №4 — это для вас.'),
         check({ expect: { search: true }, language: 'ky', shown: new Set([1]) }),
       ),
     ).toEqual(['price_not_from_tool', 'offer_not_shown', 'search_missing', 'language']);
@@ -131,7 +132,7 @@ describe('the checks of a turn of the test dialogues', () => {
   it('tells a lead made for the customer at a new price from one made against the step', () => {
     const lead = (acceptedPrice: string | null) => ({
       name: 'create_lead',
-      input: { offer: 'T1', customer_name: 'Асель', accepted_price: acceptedPrice },
+      input: { offer: '№1', list: null, customer_name: 'Асель', accepted_price: acceptedPrice },
       output: { status: 'created' },
     });
 
@@ -156,7 +157,7 @@ describe('the checks of a turn of the test dialogues', () => {
           calls: [
             {
               name: 'create_lead',
-              input: { offer: 'T9' },
+              input: { offer: '№9', list: null },
               output: { error: 'unknown_offer' },
               error: 'unknown_offer',
             },

@@ -581,7 +581,7 @@ describe('the erasure of a customer', () => {
       },
     ).create({
       conversationId: seeded.conversationId,
-      offer: 'T1',
+      offer: '№1',
       customerName: 'Асель',
       acceptedPrice: null,
     });
