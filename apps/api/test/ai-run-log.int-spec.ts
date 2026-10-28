@@ -149,7 +149,7 @@ describe('the record of a pass of the AI', () => {
       aiRunId: runId,
       step: 2,
       name: 'get_offer_details',
-      input: { offer: 'T9' },
+      input: { offer: '№9' },
       output: { error: 'unknown_offer' },
       error: 'unknown_offer',
       durationMs: 3,
@@ -174,7 +174,7 @@ describe('the record of a pass of the AI', () => {
         name: 'get_offer_details',
         status: 'error',
         error: 'unknown_offer',
-        input: { offer: 'T9' },
+        input: { offer: '№9' },
       },
     ]);
   });

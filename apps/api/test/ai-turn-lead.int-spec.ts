@@ -149,7 +149,12 @@ describe("the AI's turn that hands the conversation over", () => {
     const one = await conversationWith('Турция через месяц на неделю, двое. Беру, Айгуль', phone);
     model.script(
       modelCall('search_tours', SEARCH),
-      modelCall('create_lead', { offer: 'T1', customer_name: 'Айгуль', accepted_price: null }),
+      modelCall('create_lead', {
+        offer: '№1',
+        list: null,
+        customer_name: 'Айгуль',
+        accepted_price: null,
+      }),
       (request) => {
         const made = outputsOf(request).at(-1)!;
         return modelText(`Заявка оформлена: ${String(made.price)}. ${String(made.reply_promise)}`);
@@ -250,13 +255,15 @@ describe("the AI's turn that hands the conversation over", () => {
           pricesAnswer(params, [{ ...HOTELS[0]!, price: 750 }]),
         );
         return modelCall('create_lead', {
-          offer: 'T1',
+          offer: '№1',
+          list: null,
           customer_name: 'Айгуль',
           accepted_price: null,
         });
       },
       modelCall('create_lead', {
-        offer: 'T1',
+        offer: '№1',
+        list: null,
         customer_name: 'Айгуль',
         accepted_price: '750 USD',
       }),

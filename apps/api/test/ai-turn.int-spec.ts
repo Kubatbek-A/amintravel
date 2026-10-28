@@ -281,7 +281,7 @@ describe("the AI's turn", () => {
 
     const reply = await turn.run(one.conversationId, { turnId: one.turnId });
 
-    expect(reply.text).toBe('T1: Kompas Four, 700 USD.');
+    expect(reply.text).toBe('№1: Kompas Four, 700 USD.');
     const [first, second] = model.requests as [ModelRequest, ModelRequest];
     const before = first.input as ResponseInputItem[];
     const after = second.input as ResponseInputItem[];
@@ -334,9 +334,9 @@ describe("the AI's turn", () => {
   });
 
   it('lets the model hear that a number was not shown to this customer, and go on', async () => {
-    const one = await conversationWith(['Беру T1']);
+    const one = await conversationWith(['Беру №1']);
     model.script(
-      modelCall('get_offer_details', { offer: 'T1' }),
+      modelCall('get_offer_details', { offer: '№1', list: null }),
       modelText('Уточните, пожалуйста, какой тур вы выбрали.'),
     );
 
@@ -459,8 +459,8 @@ describe("the AI's turn", () => {
       const one = await conversationWith(['Хотим в Турцию'], '996555123456');
       model.script(
         modelCall('search_tours', SEARCH),
-        modelCall('get_offer_details', { offer: 'T1' }),
-        modelText('T1 — Kompas Four, 700 USD.'),
+        modelCall('get_offer_details', { offer: '№1', list: null }),
+        modelText('№1 — Kompas Four, 700 USD.'),
       );
 
       await turn.run(one.conversationId, { turnId: one.turnId });

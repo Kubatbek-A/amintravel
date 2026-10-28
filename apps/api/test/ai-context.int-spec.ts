@@ -245,7 +245,7 @@ describe('the context of a turn', () => {
     }
   });
 
-  it('lists the offers the conversation was shown under their numbers, the latest ten', async () => {
+  it('lists the offers the conversation was shown by list, under their places from №1', async () => {
     const { conversationId } = await conversationWith([
       { author: 'customer', text: 'Покажите ещё' },
     ]);
@@ -298,11 +298,13 @@ describe('the context of a turn', () => {
     const context = await builder.build(conversationId, { historyMessages: 40, now: NOW });
 
     const turn = turnOf(context);
-    expect(turn).not.toContain('T2 —');
+    // One search: one list, the current one, all twelve offers (SHOWN_OFFERS_IN_CONTEXT is 16).
+    expect(turn).toContain('  Подборка 1 — текущая: номер без уточнения значит её вариант.');
     expect(turn).toContain(
-      '  T3 — Hotel 3 4*, Кемер, вылет 2026-11-12, 7 ноч., AI, 702 USD (≈ 61 425 сом)',
+      '  №3 — Hotel 3 4*, Кемер, вылет 2026-11-12, 7 ноч., AI, 702 USD (≈ 61 425 сом)',
     );
-    expect(turn).toContain('  T12 — Hotel 12 4*');
+    expect(turn).toContain('  №12 — Hotel 12 4*');
+    expect(turn).not.toMatch(/T\d/);
     expect(turn).not.toContain(rows[2]!.id);
   });
 

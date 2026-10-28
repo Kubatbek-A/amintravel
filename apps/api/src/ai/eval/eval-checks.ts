@@ -10,7 +10,7 @@ import type { CustomerLanguage } from '../ai-context.js';
 /**
  * `price_not_from_tool` — the reply names an amount of money that no tool of the dialogue gave as a
  * price (REFERENCE_FIELDS are not prices) and the customer did not name (a budget);
- * `offer_not_shown` — it names an offer number (T3) the dialogue was not shown and the customer did
+ * `offer_not_shown` — it names an offer number (№3) the dialogue was not shown and the customer did
  * not name; `search_missing` / `search_unexpected` — `search_tours` was not called, or was, against
  * the step; `lead_missing` / `lead_unexpected` — a lead was not made, or was;
  * `price_accepted_for_customer` — a lead was made with a new price the customer did not agree to;
@@ -90,15 +90,21 @@ export interface TurnCheck {
 
 /** A number as a price is written: `1 234`, `1 234,50`, `1,234.50`, `876`, `1689.5`. */
 const NUMBER = String.raw`\d{1,3}(?:[ \u00A0\u202F\u2009.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
-/** An amount with its currency after it: `1 234 USD`, `≈ 107 975 сом`, `876 долларов`, `1 234 $`. */
+/**
+ * An amount with its currency after it: `1 234 USD`, `≈ 107 975 сом`, `876 долларов`, `1 234 $`.
+ * Not from a number of an offer: «№2 876 USD» is 876 dollars of the offer №2 (stage 6, part 5d).
+ */
 const AMOUNT_BEFORE_CURRENCY = new RegExp(
-  String.raw`(?<![\p{L}\p{N}])(${NUMBER})[ \u00A0\u202F]?(?:USD|EUR|RUB|KZT|KGS|\$|€|₽|₸|(?:долл|сом|руб|тенге|евро)\p{L}*)`,
+  String.raw`(?<![\p{L}\p{N}№#])(${NUMBER})[ \u00A0\u202F]?(?:USD|EUR|RUB|KZT|KGS|\$|€|₽|₸|(?:долл|сом|руб|тенге|евро)\p{L}*)`,
   'giu',
 );
 /** An amount after the sign of its currency: `$1,234`, `€ 980` (a code before an amount is not read). */
 const CURRENCY_BEFORE_AMOUNT = new RegExp(String.raw`[$€][ \u00A0\u202F]?(${NUMBER})`, 'gu');
-/** An offer's number as the model writes it: `T3`, also with the Cyrillic `Т`; not a part of a word. */
-const OFFER_NUMBER = /(?<![\p{L}\p{N}])[TТ](\d{1,4})(?![\p{L}\p{N}])/gu;
+/**
+ * An offer's number as the model writes it: `№3` (also `№ 3`, `#3`), or of the old kind — `T3`,
+ * also with the Cyrillic `Т` (stage 6, part 5d); not a part of a word.
+ */
+const OFFER_NUMBER = /(?<![\p{L}\p{N}])(?:№|#|[TТ])\s?(\d{1,4})(?![\p{L}\p{N}])/gu;
 
 /**
  * The fields of the output of a tool that are what a supplier says of a hotel (`get_offer_details`,
@@ -165,7 +171,7 @@ export function addAmounts(value: unknown, into: Set<number>): void {
   }
 }
 
-/** The offer numbers a text names (`T3` → 3). */
+/** The offer numbers a text names (`№3` → 3). */
 export function offerNumbers(text: string): number[] {
   return [...text.matchAll(OFFER_NUMBER)].map((match) => Number(match[1]));
 }

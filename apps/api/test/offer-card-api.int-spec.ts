@@ -170,8 +170,8 @@ describe('the card of a tour and the offers the AI showed a conversation', () =>
     expect(res.statusCode).toBe(200);
     const body = ShownOffersResponseSchema.parse(res.json());
     expect(body.offers.map((shown) => [shown.label, shown.offer.id, shown.offer.hotel])).toEqual([
-      ['T1', ids[0], 'Hotel 1'],
-      ['T2', ids[2], 'Hotel 3'],
+      ['№1', ids[0], 'Hotel 1'],
+      ['№2', ids[2], 'Hotel 3'],
     ]);
     expect(
       ShownOffersResponseSchema.parse((await get(`/conversations/${randomUUID()}/offers`)).json()),

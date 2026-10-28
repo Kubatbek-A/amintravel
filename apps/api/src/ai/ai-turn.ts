@@ -146,7 +146,10 @@ export class AiTurn {
     @Inject(AiRunLog) private readonly runs: AiTurnRunLog,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     @InjectPinoLogger(AiTurn.name) private readonly logger: AiTurnLogger,
-    /** The page of the privacy policy the first reply links (stage 6, part 4); none — no link. */
+    /**
+     * The page of the privacy policy (stage 6, part 4): linked with the reply that makes a lead,
+     * unless a reply of the conversation linked it before (part 5d); none — no link.
+     */
     @Optional()
     @Inject(PRIVACY_PAGE_URL)
     private readonly privacyUrl: string | null = null,
@@ -259,14 +262,14 @@ export class AiTurn {
             },
             'AI pass replied',
           );
+          // The link of the privacy policy (stage 6, parts 4 and 5d): the model gives it when it
+          // asks the name for a lead (the turn's message); the code makes sure the reply that
+          // makes the lead carries it, once, in the customer's language — the instructions stay.
+          const linkNow =
+            this.privacyUrl !== null && !context.privacyLinked && handoff?.reason === 'lead';
           return {
             runId,
-            // The first reply of the conversation links the privacy policy (stage 6, part 4): a
-            // rule of the code, once, in the customer's language; the instructions stay the same.
-            text:
-              context.firstReply && this.privacyUrl !== null
-                ? withPrivacyLink(text, this.privacyUrl, context.language)
-                : text,
+            text: linkNow ? withPrivacyLink(text, this.privacyUrl, context.language) : text,
             triggerMessageId: context.triggerMessageId,
             language: context.language,
             steps: step,

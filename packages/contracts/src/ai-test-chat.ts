@@ -33,7 +33,7 @@ export const TestChatMessageSchema = z.strictObject({
 });
 export type TestChatMessage = z.infer<typeof TestChatMessageSchema>;
 
-/** An offer the test was shown, under its number (`T2` → 2): the offer's id of `offers`. */
+/** An offer the test was shown, under its number of the test (the customer sees its place in its list, `№2`): the offer's id of `offers`. */
 export const TestChatShownSchema = z.strictObject({
   number: z.int().min(1),
   offerId: z.uuid(),
@@ -76,7 +76,7 @@ export type TestChatHandoffTopic = (typeof TEST_CHAT_HANDOFF_TOPICS)[number];
 
 /**
  * One call of a tool in the turn, in short: its name, how it ended, and `summary` by the tool —
- * `search_tours`: `status`, `found`, `partial`, `offers` (`T1`, …); `get_search_options`: the
+ * `search_tours`: `status`, `found`, `partial`, `offers` (`№1`, …); `get_search_options`: the
  * counts of the lists; `get_offer_details`: `offer`, `hotel`, `described`; `search_knowledge_base`:
  * `status`, `titles`; `create_lead`: `simulated`, `status`, `offer`, `customerName`, `newPrice`;
  * `handoff_to_human`: `simulated`, `topic`; a failed call: `error` (and `field`).

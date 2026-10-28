@@ -125,7 +125,7 @@ export type OfferHotelResponse = z.infer<typeof OfferHotelResponseSchema>;
 /** The offers the AI showed a conversation one list holds: the latest by number. */
 export const SHOWN_OFFERS_MAX = 50;
 
-/** An offer the AI showed a conversation, under the number the customer knows it by (`T3`). */
+/** An offer the AI showed a conversation, under the number the customer knows it by (`№3`; an earlier list — `№3 (подборка 1)`). */
 export const ShownOfferSchema = z.object({
   label: z.string(),
   offer: OfferSummarySchema,

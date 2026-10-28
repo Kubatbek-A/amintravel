@@ -48,8 +48,12 @@ describe('the world of the test dialogues', () => {
       found.offers.map((offer) => offer.id),
     );
     expect([...numbers.values()]).toEqual([1, 2]);
+    expect((await world.find(dialogue.id, '№2'))?.hotelName).toBe('Sea Breeze Resort');
+    expect((await world.find(dialogue.id, '2', 1))?.hotelName).toBe('Sea Breeze Resort');
+    // The old kind of a number (T2) means the same offer; a list never shown — nothing.
     expect((await world.find(dialogue.id, 't2'))?.hotelName).toBe('Sea Breeze Resort');
-    expect(await world.find(world.dialogue('found', 'same').id, 'T2')).toBeUndefined();
+    expect(await world.find(dialogue.id, '№2', 2)).toBeUndefined();
+    expect(await world.find(world.dialogue('found', 'same').id, '№2')).toBeUndefined();
   });
 
   it('answers as the real search does to a date gone, a name it does not know, failed suppliers', async () => {
@@ -89,21 +93,21 @@ describe('the world of the test dialogues', () => {
     const ask = await shownTo('changed');
     const newPrice = changedPrice(876);
 
-    expect(await ask('T9', null)).toEqual({ kind: 'unknown_offer' });
-    expect(await ask('T1', null)).toEqual({
+    expect(await ask('№9', null)).toEqual({ kind: 'unknown_offer' });
+    expect(await ask('№1', null)).toEqual({
       kind: 'price_changed',
       price: 876,
       currency: 'USD',
       newPrice,
       newPriceKgs: newPrice * 87.5,
     });
-    const created = await ask('T1', formatMoney(newPrice, 'USD'));
+    const created = await ask('№1', formatMoney(newPrice, 'USD'));
     expect(created).toMatchObject({ kind: 'created', recheck: 'changed', price: newPrice });
-    expect(await ask('t1', null)).toMatchObject({
+    expect(await ask('1', null)).toMatchObject({
       kind: 'exists',
       leadId: (created as { leadId: string }).leadId,
     });
-    expect(await (await shownTo('unavailable'))('T1', null)).toEqual({ kind: 'unavailable' });
+    expect(await (await shownTo('unavailable'))('№1', null)).toEqual({ kind: 'unavailable' });
   });
 
   it('keeps the passes in memory and counts what they cost', async () => {

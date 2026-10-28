@@ -1926,8 +1926,9 @@ export const aiTestTurns = pgTable(
 );
 
 /**
- * The offers the AI showed a conversation, under short numbers of that conversation (`T1`, `T2`,
- * … — the model never sees an offer's id). A lead is made only by a number shown to its own
+ * The offers the AI showed a conversation, under short numbers of that conversation (unique;
+ * the customer and the model see an offer's place in its list, `№1`, `№2`, … — stage 6, part 5d;
+ * the model never sees an offer's id). A lead is made only by a number shown to its own
  * conversation; the search itself may be another's (the cache). Goes with the offer (30 days).
  */
 export const conversationOffers = pgTable(

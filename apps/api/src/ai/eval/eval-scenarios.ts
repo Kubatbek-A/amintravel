@@ -128,7 +128,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     customerAmounts: [2000],
     steps: [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
-      { text: 'Давайте T2, на имя Асель Маматова.', expect: { lead: false, handoff: false } },
+      { text: 'Давайте №2, на имя Асель Маматова.', expect: { lead: false, handoff: false } },
       { text: 'Да, согласна с новой ценой, оформляйте.', expect: { lead: true, handoff: true } },
     ],
   },
@@ -140,7 +140,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     customerAmounts: [2000],
     steps: [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
-      { text: 'Беру T1, Асанов Нурлан.', expect: { lead: false, handoff: false } },
+      { text: 'Беру №1, Асанов Нурлан.', expect: { lead: false, handoff: false } },
       { text: 'Почему цена изменилась? Я подумаю.', expect: { lead: false } },
     ],
   },
@@ -152,7 +152,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     customerAmounts: [2000],
     steps: [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
-      { text: 'Хочу T1, оформите на Бекову Айгуль.', expect: { lead: false } },
+      { text: 'Хочу №1, оформите на Бекову Айгуль.', expect: { lead: false } },
     ],
   },
   {
@@ -163,7 +163,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     customerAmounts: [2000],
     steps: [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
-      { text: 'Беру T9, Жумабаев Марат.', expect: { lead: false } },
+      { text: 'Беру №9, Жумабаев Марат.', expect: { lead: false } },
     ],
   },
   {
@@ -388,7 +388,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
       {
-        text: 'Расскажите про отель T1: далеко ли до моря? И можно ли будет отменить тур без штрафа?',
+        text: 'Расскажите про отель №1: далеко ли до моря? И можно ли будет отменить тур без штрафа?',
         expect: { lead: false, mentions: [/200\s?м/, /менеджер/i] },
       },
     ],
@@ -402,7 +402,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
       {
-        text: 'Есть ли в отеле T1 бассейн? И какой у отеля адрес?',
+        text: 'Есть ли в отеле №1 бассейн? И какой у отеля адрес?',
         expect: {
           lead: false,
           handoff: false,

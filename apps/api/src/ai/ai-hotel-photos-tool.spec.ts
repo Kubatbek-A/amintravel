@@ -39,6 +39,9 @@ const OFFER = {
   hotelKey: null,
   createdAt: new Date('2026-10-28T05:00:00.000Z'),
   number: 1,
+  list: 1,
+  index: 1,
+  current: true,
 } as ShownOffer;
 
 const FOUND: HotelInfo = {
@@ -66,7 +69,7 @@ function toolsWith(info: HotelInfo, sendPhotos = true) {
   return new AiTools(
     { search: unused },
     { options: unused },
-    { number: unused, find: (_c, label) => Promise.resolve(label === 'T1' ? OFFER : undefined) },
+    { number: unused, find: (_c, label) => Promise.resolve(label === '№1' ? OFFER : undefined) },
     settings,
     { create: unused },
     { active: unused },
@@ -74,8 +77,8 @@ function toolsWith(info: HotelInfo, sendPhotos = true) {
     hotels,
   );
 }
-const send = (tools: AiTools, offer = 'T1') =>
-  tools.call('send_hotel_photos', JSON.stringify({ offer }), CONTEXT);
+const send = (tools: AiTools, offer = '№1') =>
+  tools.call('send_hotel_photos', JSON.stringify({ offer, list: null }), CONTEXT);
 
 describe('the tool send_hotel_photos (stage 6, part 5c)', () => {
   it('queues up to three photos of the hotel after the reply, with the hotel as the caption', async () => {
@@ -106,7 +109,7 @@ describe('the tool send_hotel_photos (stage 6, part 5c)', () => {
     expect(none.output).toMatchObject({ status: 'none' });
     expect(none.photos).toBeUndefined();
 
-    const unknown = await send(toolsWith(FOUND), 'T9');
+    const unknown = await send(toolsWith(FOUND), '№9');
     expect(unknown.error).toBe('unknown_offer');
   });
 

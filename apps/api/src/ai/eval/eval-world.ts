@@ -32,7 +32,7 @@ import { formatMoney } from '../ai-format.js';
 import type { AiLeadOutcome, AiLeadRequest } from '../ai-leads.js';
 import { type RunUsage, type ToolCallRecord, usageOf } from '../ai-run-log.js';
 import type { AiTurnRunLog } from '../ai-turn.js';
-import { offerNumberOf, type ShownOffer } from '../conversation-offers.js';
+import { findPlaced, latestPlaced, placeOffers, type ShownOffer } from '../conversation-offers.js';
 import type { ActivePrompts } from '../prompts-store.js';
 
 /*
@@ -127,13 +127,16 @@ interface EvalLead {
   currency: string;
 }
 
-/** One test dialogue: its messages, the offers it was shown under their numbers, its leads. */
+/**
+ * One test dialogue: its messages, the offers it was shown under their numbers — placed in lists
+ * by their searches, as a customer's are (stage 6, part 5d) —, its leads.
+ */
 export class EvalDialogue {
   readonly id = randomUUID();
   readonly customerId = randomUUID();
   /** Oldest first. */
   readonly #messages: HistoryMessage[] = [];
-  readonly #shown = new Map<number, ShownOffer>();
+  readonly #shown = new Map<number, StoredOffer & { number: number }>();
   readonly #leads = new Map<string, EvalLead>();
   #clock: number;
 
@@ -170,9 +173,9 @@ export class EvalDialogue {
     return this.#messages.some((message) => message.author === 'ai');
   }
 
-  /** The numbers of the offers shown so far. */
+  /** The numbers the reply may name: the places in the lists shown, and the numbers underneath. */
   shownNumbers(): Set<number> {
-    return new Set(this.#shown.keys());
+    return new Set(this.#placed().flatMap((offer) => [offer.index, offer.number]));
   }
 
   /** The numbers of `offers`, giving the next ones to those shown for the first time. */
@@ -188,14 +191,19 @@ export class EvalDialogue {
     return numbers;
   }
 
-  find(label: string): ShownOffer | undefined {
-    const number = offerNumberOf(label);
-    return number === undefined ? undefined : this.#shown.get(number);
+  /** The offer under `label` in `list` (null — the current list), or by its old number (`T3`). */
+  find(label: string, list: number | null = null): ShownOffer | undefined {
+    return findPlaced(this.#placed(), label, list);
   }
 
-  /** The last `limit` offers shown, by number. */
+  /** The offers of the turn's message: the current list first (latestPlaced). */
   latest(limit: number): ShownOffer[] {
-    return [...this.#shown.values()].slice(-limit);
+    return latestPlaced(this.#placed(), limit);
+  }
+
+  /** The offers shown, placed in their lists by their searches. */
+  #placed(): ShownOffer[] {
+    return placeOffers([...this.#shown.values()]);
   }
 
   leadOf(offerId: string): EvalLead | undefined {
@@ -343,13 +351,17 @@ export class EvalWorld {
     return Promise.resolve(this.#dialogue(conversationId).number(offers));
   }
 
-  find(conversationId: string, label: string): Promise<ShownOffer | undefined> {
-    return Promise.resolve(this.#dialogue(conversationId).find(label));
+  find(
+    conversationId: string,
+    label: string,
+    list: number | null = null,
+  ): Promise<ShownOffer | undefined> {
+    return Promise.resolve(this.#dialogue(conversationId).find(label, list));
   }
 
   create(request: AiLeadRequest): Promise<AiLeadOutcome> {
     const dialogue = this.#dialogue(request.conversationId);
-    const offer = dialogue.find(request.offer);
+    const offer = dialogue.find(request.offer, request.list ?? null);
     if (offer === undefined) return Promise.resolve({ kind: 'unknown_offer' });
     const before = dialogue.leadOf(offer.id);
     if (before !== undefined) {
@@ -406,6 +418,8 @@ export class EvalWorld {
         history: dialogue.history(options.historyMessages),
         prompts: dialogue.prompts ?? this.config.prompts,
         offers: dialogue.latest(SHOWN_OFFERS_IN_CONTEXT),
+        // `ai-eval` runs without a domain: no link of the privacy policy (stage 6, part 5d).
+        privacyUrl: null,
         now: options.now ?? this.config.now(),
       }),
     );
