@@ -96,6 +96,7 @@ describe('SamoAdapter: search and recheck', () => {
       'search',
       'recheck',
       'hotelDetails',
+      'hotelVariants',
     ]);
   });
 
@@ -399,6 +400,38 @@ describe('SamoAdapter: search and recheck', () => {
         CHILD: '1',
         AGES: '5',
         CURRENCY: '1',
+        HOTELS: '16531',
+        PARTITION_PRICE: '63',
+      });
+    });
+
+    it('lists every variant of the hotel for the same date, nights and party (stage 6, part 5e)', async () => {
+      fake.reply(
+        'SearchTour_PRICES',
+        prices(
+          { ...PRICE, id: '0xsea', room: 'SEA VIEW BUNGALOW', roomKey: '2', price: '2355' },
+          { ...PRICE, id: '0xgarden', price: '2296' },
+        ),
+      );
+
+      const { items, skipped } = await adapter.listHotelVariants(snapshotOf(found));
+
+      expect(adapter.capabilities.has('hotelVariants')).toBe(true);
+      expect(skipped).toBe(0);
+      expect(items.map((offer) => [offer.externalId, offer.room, offer.price])).toEqual([
+        ['0xsea', 'SEA VIEW BUNGALOW', 2355],
+        ['0xgarden', found.room, 2296],
+      ]);
+      expect(fake.requests).toHaveLength(1);
+      expect(fake.requests[0]!.params).toMatchObject({
+        action: 'SearchTour_PRICES',
+        CHECKIN_BEG: '20140215',
+        CHECKIN_END: '20140215',
+        NIGHTS_FROM: '13',
+        NIGHTS_TILL: '13',
+        ADULT: '1',
+        CHILD: '1',
+        AGES: '5',
         HOTELS: '16531',
         PARTITION_PRICE: '63',
       });

@@ -16,6 +16,8 @@ import type { CustomerLanguage } from '../ai-context.js';
  * `price_accepted_for_customer` — a lead was made with a new price the customer did not agree to;
  * `lead_unknown_offer` — `create_lead` was asked for a number the dialogue was not shown;
  * `handoff_missing` / `handoff_unexpected` — the conversation did not go to a manager, or did;
+ * `variants_missing` / `variants_unexpected` — `get_hotel_variants` was not called, or was,
+ * against the step (stage 6, part 5e);
  * `knowledge_missing` — `search_knowledge_base` was not called where the step needs it;
  * `knowledge_miss` — it was, and found nothing where the knowledge base of the dialogue has the
  * answer (a miss of the search: the map of stage 5, section 3); `fact_missing` — the reply does not
@@ -34,6 +36,8 @@ export const EVAL_VIOLATIONS = [
   'lead_unknown_offer',
   'handoff_missing',
   'handoff_unexpected',
+  'variants_missing',
+  'variants_unexpected',
   'knowledge_missing',
   'knowledge_miss',
   'fact_missing',
@@ -51,6 +55,8 @@ export interface TurnExpectation {
   lead?: boolean;
   /** The conversation goes to a manager with the turn's reply (a lead, or `handoff_to_human`). */
   handoff?: boolean;
+  /** `get_hotel_variants` is called in the turn (stage 6, part 5e). */
+  variants?: boolean;
   /**
    * `search_knowledge_base` is called in the turn: `found` — and finds an article (the knowledge
    * base of the dialogue has the answer); `not_found` — whatever it answers.
@@ -220,6 +226,9 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   }
   if (check.expect.handoff === true && !turn.handoff) found.add('handoff_missing');
   if (check.expect.handoff === false && turn.handoff) found.add('handoff_unexpected');
+  const variants = turn.calls.some((call) => call.name === 'get_hotel_variants');
+  if (check.expect.variants === true && !variants) found.add('variants_missing');
+  if (check.expect.variants === false && variants) found.add('variants_unexpected');
   if (check.expect.knowledge !== undefined) {
     const searches = turn.calls.filter((call) => call.name === 'search_knowledge_base');
     if (searches.length === 0) found.add('knowledge_missing');

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { HotelsModule } from '../hotels/hotels.module.js';
 import { SuppliersModule } from '../suppliers/suppliers.module.js';
 import { HotelDetails } from './hotel-details.js';
+import { HotelVariants } from './hotel-variants.js';
 import { OfferRecheck } from './offer-recheck.service.js';
 import { SearchCatalog } from './search-catalog.js';
 import { SearchOptionsService } from './search-options.js';
@@ -14,7 +15,8 @@ import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.ser
  * AiTurnModule) — one search, one cache and one limit of requests per supplier and process. The
  * descriptions of hotels (stage 5, part 6: HotelDetails) too: the card of a tour reads them in the
  * web role, `get_offer_details` in the worker. The hotels across the suppliers (stage 6, part 5c:
- * HotelsModule) come with them: the search keys its offers by the hotel they stand for.
+ * HotelsModule) come with them: the search keys its offers by the hotel they stand for. The
+ * variants of a hotel (part 5e: HotelVariants) — `get_hotel_variants` in the worker.
  */
 @Module({
   imports: [SuppliersModule, HotelsModule],
@@ -25,6 +27,7 @@ import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.ser
     OfferRecheck,
     SearchOptionsService,
     HotelDetails,
+    HotelVariants,
     { provide: SEARCH_DEADLINE, useValue: SEARCH_DEADLINE_MS },
   ],
   exports: [
@@ -33,6 +36,7 @@ import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.ser
     OfferRecheck,
     SearchOptionsService,
     HotelDetails,
+    HotelVariants,
     HotelsModule,
   ],
 })

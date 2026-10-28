@@ -19,7 +19,11 @@ import {
   searches,
   suppliers,
 } from '../src/db/schema.js';
+import { HotelLinks } from '../src/hotels/hotel-links.js';
+import { HotelVariants } from '../src/search/hotel-variants.js';
 import { OfferRecheck } from '../src/search/offer-recheck.service.js';
+import { SearchStore } from '../src/search/search-store.js';
+import { SuppliersService } from '../src/suppliers/suppliers.service.js';
 import { SearchCoreModule } from '../src/search/search-core.module.js';
 import { SearchOptionsService } from '../src/search/search-options.js';
 import { SearchService } from '../src/search/search.service.js';
@@ -193,6 +197,7 @@ describe('the tools of the AI', () => {
       'create_lead',
       'handoff_to_human',
       'send_hotel_photos',
+      'get_hotel_variants',
     ]);
     for (const definition of tools.definitions) {
       expect(definition).toMatchObject({ type: 'function', strict: true });
@@ -573,6 +578,114 @@ describe('the tools of the AI', () => {
         .from(leads)
         .where(inArray(leads.conversationId, [mine, other])),
     ).toEqual([]);
+  });
+
+  it('lists the variants of the hotel of an offer shown as a new list and reuses them from the cache (stage 6, part 5e)', async () => {
+    const conversationId = await newConversation();
+    const pool = moduleRef.get<pg.Pool>(DATABASE_POOL);
+    const shown = new ConversationOffers(db, pool);
+    const settings = settingsStub({
+      'search.offersForAi': 8,
+      'search.cacheMinutes': 5,
+      'business.kgsRates': { USD: 87.5 },
+    });
+    const variants = new HotelVariants(
+      moduleRef.get(SearchStore),
+      moduleRef.get(SuppliersService),
+      settings,
+      { info: () => undefined },
+      5_000,
+      moduleRef.get(HotelLinks),
+    );
+    const tools = new AiTools(
+      moduleRef.get(SearchService),
+      moduleRef.get(SearchOptionsService),
+      shown,
+      settings,
+      new AiLeads(db, pool, shown, moduleRef.get(OfferRecheck), { info: () => undefined }),
+      moduleRef.get(PromptsStore),
+      undefined,
+      undefined,
+      undefined,
+      variants,
+    );
+    const call = (name: string, args: Record<string, unknown>) =>
+      tools.call(name, JSON.stringify(args), { conversationId });
+    // The narrowed request of the hotel (HOTELS) answers its rooms and placements, unsorted.
+    const garden: ScriptedPrice = {
+      hotelKey: '1002',
+      hotel: 'Kompas Four',
+      price: 700,
+      fields: { id: '0x1002-garden', room: 'GARDEN BUNGALOW', roomKey: '1' },
+    };
+    kompas.reply('SearchTour_PRICES', (params) =>
+      params['HOTELS'] === '1002'
+        ? pricesAnswer(params, [
+            {
+              ...garden,
+              price: 760,
+              fields: { id: '0x1002-sea', room: 'SEA VIEW BUNGALOW', roomKey: '2' },
+            },
+            {
+              ...garden,
+              price: 790,
+              fields: { ...garden.fields, id: '0x1002-exb', htPlace: 'EXB', htPlaceKey: '9' },
+            },
+            garden,
+          ])
+        : pricesAnswer(params, HOTELS),
+    );
+    await call('search_tours', SEARCH);
+
+    const first = await call('get_hotel_variants', { offer: '№1', list: null });
+
+    expect(first.error).toBeUndefined();
+    expect(first.output).toMatchObject({
+      status: 'found',
+      hotel: 'Kompas Four',
+      check_in: SEARCH.check_in_from,
+      nights: 7,
+      found: 3,
+    });
+    const offersOf = (result: ToolCallResult) =>
+      (result.output['offers'] as { offer: string; room: string; price: string }[]).map((offer) => [
+        offer.offer,
+        offer.room,
+        offer.price,
+      ]);
+    expect(offersOf(first)).toEqual([
+      ['№1', 'Garden bungalow', '700 USD'],
+      ['№2', 'Sea view bungalow', '760 USD'],
+      ['№3', 'Garden bungalow', '790 USD'],
+    ]);
+    expect(JSON.stringify(first.output)).not.toContain('0x1002');
+    // The variants are the current list; the hotels are list 1.
+    const details = await call('get_offer_details', { offer: '№2', list: null });
+    expect(details.output).toMatchObject({
+      status: 'found',
+      offer: '№2',
+      hotel: 'Kompas Four',
+      room: 'Sea view bungalow',
+      price: '760 USD',
+    });
+    const earlier = await call('get_offer_details', { offer: '№2', list: 1 });
+    expect(earlier.output).toMatchObject({ status: 'found', offer: '№2', hotel: 'Kompas Five' });
+    // Asked again within the cache: the same search, the same numbers, no request to the supplier.
+    const again = await call('get_hotel_variants', { offer: '№1', list: 1 });
+    expect(again.output).toMatchObject({ status: 'found', found: 3 });
+    expect(offersOf(again)).toEqual(offersOf(first));
+    expect(kompas.requests.filter((request) => request.params['HOTELS'] === '1002')).toHaveLength(
+      1,
+    );
+    const stored = await db
+      .select({ query: searches.query, resultCount: searches.resultCount })
+      .from(searches)
+      .where(eq(searches.conversationId, conversationId))
+      .orderBy(searches.createdAt);
+    expect(stored.map((row) => [row.query.checkIn, row.query.nights, row.resultCount])).toEqual([
+      [{ from: SEARCH.check_in_from, to: SEARCH.check_in_to }, { from: 7, to: 7 }, 2],
+      [{ from: SEARCH.check_in_from, to: SEARCH.check_in_from }, { from: 7, to: 7 }, 3],
+    ]);
   });
 
   it('hands the conversation to a manager when the model asks, with its reason and summary', async () => {

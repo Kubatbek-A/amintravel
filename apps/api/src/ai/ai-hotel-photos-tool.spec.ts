@@ -113,8 +113,12 @@ describe('the tool send_hotel_photos (stage 6, part 5c)', () => {
     expect(unknown.error).toBe('unknown_offer');
   });
 
-  it('is the last tool, after handoff_to_human (the cache of the prompt resets once)', () => {
+  it('comes after handoff_to_human, before get_hotel_variants (the cache of the prompt reset once each)', () => {
     const names = toolsWith(FOUND).definitions.map((definition) => definition.name);
-    expect(names.slice(-2)).toEqual(['handoff_to_human', 'send_hotel_photos']);
+    expect(names.slice(-3)).toEqual([
+      'handoff_to_human',
+      'send_hotel_photos',
+      'get_hotel_variants',
+    ]);
   });
 });

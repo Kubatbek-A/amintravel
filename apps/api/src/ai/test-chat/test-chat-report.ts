@@ -78,6 +78,13 @@ export function toolSummary(
         photos: typeof photos === 'number' ? photos : list(photos).length,
       };
     }
+    case 'get_hotel_variants':
+      return {
+        offer: text(input['offer']) ?? '',
+        status: text(out['status']) ?? '',
+        found: typeof out['found'] === 'number' ? out['found'] : 0,
+        offers: texts(list(out['offers']), 'offer'),
+      };
     default:
       return {};
   }

@@ -56,6 +56,46 @@ describe('the world of the test dialogues', () => {
     expect(await world.find(world.dialogue('found', 'same').id, '№2')).toBeUndefined();
   });
 
+  it('gives the other rooms of a hotel shown as a list of their own, dearer by the sums of the script (stage 6, part 5e)', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same');
+    const found = await world.search(QUERY, { conversationId: dialogue.id, pageSize: 2 });
+    if (found.kind !== 'results') throw new Error('no results');
+    await world.number(
+      dialogue.id,
+      found.offers.map((offer) => offer.id),
+    );
+
+    const variants = await world.variantsOf(found.offers[0]!.id, { conversationId: dialogue.id });
+
+    expect(variants.kind).toBe('found');
+    if (variants.kind !== 'found') return;
+    expect(variants.total).toBe(3);
+    expect(variants.searchId).not.toBe(found.searchId);
+    expect(variants.offers.map((offer) => [offer.hotel, offer.room, offer.price])).toEqual([
+      ['Olive Coast Hotel', 'Standard', 876],
+      ['Olive Coast Hotel', 'Sea view', 1_197],
+      ['Olive Coast Hotel', 'Family suite', 1_520],
+    ]);
+    expect(new Set(variants.offers.map((offer) => offer.id)).size).toBe(3);
+    // A list of its own: its numbers go on, its places start at №1, and it is the current one.
+    const numbers = await world.number(
+      dialogue.id,
+      variants.offers.map((offer) => offer.id),
+    );
+    expect(variants.offers.map((offer) => numbers.get(offer.id))).toEqual([3, 4, 5]);
+    expect((await world.find(dialogue.id, '№2'))?.room).toBe('Sea view');
+    expect((await world.find(dialogue.id, '№2', 1))?.hotelName).toBe('Sea Breeze Resort');
+    expect(await world.variantsOf('no-such-offer', { conversationId: dialogue.id })).toEqual({
+      kind: 'unknown_offer',
+    });
+    const failing = world.dialogue('all_failed', 'same');
+    expect(await world.variantsOf(found.offers[0]!.id, { conversationId: failing.id })).toEqual({
+      kind: 'failed',
+      error: 'timeout',
+    });
+  });
+
   it('answers as the real search does to a date gone, a name it does not know, failed suppliers', async () => {
     const world = worldOf();
     const dialogue = world.dialogue('all_failed', 'same');

@@ -298,10 +298,10 @@ describe('the context of a turn', () => {
     const context = await builder.build(conversationId, { historyMessages: 40, now: NOW });
 
     const turn = turnOf(context);
-    // One search: one list, the current one, all twelve offers (SHOWN_OFFERS_IN_CONTEXT is 16).
+    // One search: one list, the current one, all twelve offers (SHOWN_OFFERS_IN_CONTEXT is 24).
     expect(turn).toContain('  Подборка 1 — текущая: номер без уточнения значит её вариант.');
     expect(turn).toContain(
-      '  №3 — Hotel 3 4*, Кемер, вылет 2026-11-12, 7 ноч., AI, 702 USD (≈ 61 425 сом)',
+      '  №3 — Hotel 3 4*, Кемер, вылет 2026-11-12, 7 ноч., Standard, AI, 702 USD (≈ 61 425 сом)',
     );
     expect(turn).toContain('  №12 — Hotel 12 4*');
     expect(turn).not.toMatch(/T\d/);

@@ -97,9 +97,13 @@ export function offerView(offer: OfferSummary, index: number): OfferView {
   };
 }
 
-/** One line of an offer for the turn's message: `№3 — Kompas Four 4*, Кемер, вылет …, 700 USD`. */
+/**
+ * One line of an offer for the turn's message: `№3 — Kompas Four 4*, Кемер, вылет …, 7 ноч.,
+ * Standard, AI, 700 USD`. With the room (stage 6, part 5e): in a list of the variants of one hotel
+ * the rooms are what tells the numbers apart.
+ */
 export function offerLine(offer: OfferSummary, index: number): string {
   const stars = offer.stars === null ? '' : ` ${offer.stars}*`;
   const kgs = formatKgs(offer.priceKgs);
-  return `${offerLabel(index)} — ${plain(offer.hotel)}${stars}, ${plain(offer.resort)}, вылет ${offer.checkIn}, ${offer.nights} ноч., ${plain(offer.meal, 20)}, ${formatMoney(offer.price, offer.currency)}${kgs === null ? '' : ` (${kgs})`}`;
+  return `${offerLabel(index)} — ${plain(offer.hotel)}${stars}, ${plain(offer.resort)}, вылет ${offer.checkIn}, ${offer.nights} ноч., ${plain(roomForAi(offer.room), 30)}, ${plain(offer.meal, 20)}, ${formatMoney(offer.price, offer.currency)}${kgs === null ? '' : ` (${kgs})`}`;
 }

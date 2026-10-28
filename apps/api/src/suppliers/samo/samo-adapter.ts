@@ -27,6 +27,7 @@ import {
   recheckParams,
   type SamoPriceContext,
   type SamoPricesPage,
+  type SamoOfferRequest,
   SamoOfferRequestSchema,
   searchParams,
   toSupplierOffer,
@@ -240,6 +241,7 @@ export class SamoAdapter implements TravelSupplier {
     'search',
     'recheck',
     'hotelDetails',
+    'hotelVariants',
   ]);
   /** The currency id of each direction (`<TOWNFROMINC>:<STATEINC>`) and until when it is reused. */
   readonly #currencies = new Map<string, { id: string; until: number }>();
@@ -368,16 +370,7 @@ export class SamoAdapter implements TravelSupplier {
   ): Promise<SupplierRecheck> {
     // A caller that has already given up asks nothing, and starts no lookup others would share.
     options.signal?.throwIfAborted();
-    const action = 'SearchTour_PRICES';
-    const parsed = SamoOfferRequestSchema.safeParse(snapshot.request);
-    if (!parsed.success) {
-      throw new SupplierError({
-        code: 'bad_request',
-        action,
-        detail: 'the offer was not found by a SAMO search: nothing to ask again',
-      });
-    }
-    const request = parsed.data;
+    const request = this.#offerRequest(snapshot);
     const answer = await this.#prices(recheckParams(request), options);
     const { items } = readPrices(answer.prices, { ...request });
     const offer = findRechecked(items, snapshot.externalId, request);
@@ -385,6 +378,24 @@ export class SamoAdapter implements TravelSupplier {
     const same =
       offer.currency === snapshot.currency && centsOf(offer.price) === centsOf(snapshot.price);
     return { status: same ? 'same' : 'changed', offer };
+  }
+
+  /**
+   * Every variant of the offer's hotel for the same date, nights and party (stage 6, part 5e): the
+   * request of a recheck — narrowed to the hotel, `PARTITION_PRICE=63` — read row by row, as the
+   * supplier sorts it (cheapest first). At Kompas: a row per room, meal, placement and tour where
+   * the search (32) kept one; the offer of the search is among them, usually under another id
+   * (reference, section 8, questions 10 and 13). `no_results` is no variants. Each row comes as
+   * the supplier gave it: one without places or stopped is the caller's to drop (`isSellable`).
+   */
+  async listHotelVariants(
+    snapshot: SupplierOfferSnapshot,
+    options: SupplierCallOptions = {},
+  ): Promise<SupplierListing<SupplierOffer>> {
+    options.signal?.throwIfAborted();
+    const request = this.#offerRequest(snapshot);
+    const answer = await this.#prices(recheckParams(request), options);
+    return readPrices(answer.prices, { ...request });
   }
 
   /**
@@ -492,6 +503,23 @@ export class SamoAdapter implements TravelSupplier {
       if (error instanceof SupplierError && error.code === 'no_results') return [] as z.output<S>;
       throw error;
     }
+  }
+
+  /**
+   * The request an offer was found by (`SupplierOffer.request`), read back; an offer of another
+   * kind — not of a SAMO search, or stored by a release that lacked a field — is refused before
+   * any request.
+   */
+  #offerRequest(snapshot: SupplierOfferSnapshot): SamoOfferRequest {
+    const parsed = SamoOfferRequestSchema.safeParse(snapshot.request);
+    if (!parsed.success) {
+      throw new SupplierError({
+        code: 'bad_request',
+        action: 'SearchTour_PRICES',
+        detail: 'the offer was not found by a SAMO search: nothing to ask again',
+      });
+    }
+    return parsed.data;
   }
 
   /** A page of `SearchTour_PRICES`; "nothing matches" (`no_results`) is a page without prices. */

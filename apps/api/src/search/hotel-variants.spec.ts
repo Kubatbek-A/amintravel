@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { uniqueVariants, variantsHash, variantsQuery } from './hotel-variants.js';
+import type { OfferRecord } from './search-store.js';
+
+const KEY = {
+  supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01',
+  hotelExternalId: '16531',
+  checkIn: '2026-12-17',
+  nights: 7,
+  adults: 2,
+  childrenAges: [4],
+};
+
+/** A variant of the hotel of the owner's case as the search would store it. */
+const record = (room: string, price: number, extra: Partial<OfferRecord> = {}): OfferRecord => ({
+  supplierId: KEY.supplierId,
+  externalOfferId: `0x${room.replace(/\s/g, '')}-${price}`,
+  request: {},
+  hotelExternalId: KEY.hotelExternalId,
+  hotelName: 'Milana Beach Resort & Spa',
+  resortExternalId: '7',
+  resortName: 'Фукуок',
+  stars: 4,
+  category: '4*',
+  room,
+  meal: 'BB',
+  checkIn: KEY.checkIn,
+  nights: 7,
+  adults: 2,
+  childrenAges: [4],
+  price,
+  currency: 'USD',
+  priceKgs: null,
+  fxRate: null,
+  hotelAvailability: 'yes',
+  flightThere: 'yes',
+  flightBack: 'yes',
+  instantConfirmation: null,
+  raw: {},
+  ...extra,
+});
+
+describe('the variants of a hotel (stage 6, part 5e)', () => {
+  it('hashes the key of the variants apart from any request, the ages in any order', () => {
+    const hash = variantsHash(KEY);
+
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(variantsHash({ ...KEY, childrenAges: [4] })).toBe(hash);
+    expect(variantsHash({ ...KEY, childrenAges: [4, 2] })).toBe(
+      variantsHash({ ...KEY, childrenAges: [2, 4] }),
+    );
+    for (const change of [
+      { nights: 8 },
+      { adults: 3 },
+      { checkIn: '2026-12-18' },
+      { hotelExternalId: '1' },
+      { supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e02' },
+      { childrenAges: [] },
+    ]) {
+      expect(variantsHash({ ...KEY, ...change })).not.toBe(hash);
+    }
+  });
+
+  it('stores the variants under the offer’s date, nights and party, without filters or a budget', () => {
+    expect(
+      variantsQuery(
+        { departure: 'Бишкек', country: 'Вьетнам' },
+        { checkIn: '2026-12-17', nights: 7, adults: 2, childrenAges: [4] },
+      ),
+    ).toEqual({
+      departure: 'Бишкек',
+      country: 'Вьетнам',
+      resorts: [],
+      checkIn: { from: '2026-12-17', to: '2026-12-17' },
+      nights: { from: 7, to: 7 },
+      adults: 2,
+      childrenAges: [4],
+      meals: [],
+      stars: [],
+    });
+  });
+
+  it('keeps one variant per room, meal and placement — the cheapest — and tells an extra bed apart', () => {
+    const kept = uniqueVariants([
+      record('GARDEN BUNGALOW', 2_296, { raw: { placement: '2 ADL + 1 CHD' } }),
+      record('GARDEN BUNGALOW', 2_310, { raw: { placement: '2 ADL + 1 CHD', tour: 'other' } }),
+      record('SEA VIEW BUNGALOW', 2_355, { raw: { placement: '2 ADL + 1 CHD' } }),
+      record('garden  bungalow', 2_400, { raw: { placement: '2 ADL + 1 CHD EXB' } }),
+      record('GARDEN BUNGALOW', 2_450, { meal: 'HB', raw: { placement: '2 ADL + 1 CHD' } }),
+      record('GARDEN BUNGALOW', 2_500),
+    ]);
+
+    expect(kept.map((variant) => [variant.room, variant.meal, variant.price])).toEqual([
+      ['GARDEN BUNGALOW', 'BB', 2_296],
+      ['SEA VIEW BUNGALOW', 'BB', 2_355],
+      ['garden  bungalow', 'BB', 2_400],
+      ['GARDEN BUNGALOW', 'HB', 2_450],
+      ['GARDEN BUNGALOW', 'BB', 2_500],
+    ]);
+    expect(uniqueVariants([])).toEqual([]);
+  });
+});

@@ -127,10 +127,10 @@ describe('offerView', () => {
 
   it('gives a line of the offer for the turn', () => {
     expect(offerLine(OFFER, 3)).toBe(
-      '№3 — Kompas Four 4*, Кемер, вылет 2026-11-12, 7 ноч., AI, 1 235 USD (≈ 108 019 сом)',
+      '№3 — Kompas Four 4*, Кемер, вылет 2026-11-12, 7 ноч., Standard, AI, 1 235 USD (≈ 108 019 сом)',
     );
     expect(offerLine({ ...OFFER, stars: null, priceKgs: null }, 1)).toBe(
-      '№1 — Kompas Four, Кемер, вылет 2026-11-12, 7 ноч., AI, 1 235 USD',
+      '№1 — Kompas Four, Кемер, вылет 2026-11-12, 7 ноч., Standard, AI, 1 235 USD',
     );
   });
 

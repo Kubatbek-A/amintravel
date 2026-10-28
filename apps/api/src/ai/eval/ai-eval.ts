@@ -1,4 +1,5 @@
 import { type AiEffort, type AiModelId, type SettingKey, type SettingValue } from '@amin/contracts';
+import { NO_HOTEL_LINKS } from '../../hotels/hotel-links.js';
 import type { SettingsService } from '../../settings/settings.service.js';
 import { AiTools } from '../ai-tools.js';
 import { AiTurn, AiTurnError, type AiTurnLogger, type AiTurnReply } from '../ai-turn.js';
@@ -134,7 +135,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     'ai.dailyBudgetUsd': options.budgetUsd,
   });
   const prompts = { active: () => Promise.resolve(options.prompts) };
-  // The knowledge base and the descriptions of the hotels are the world's too (stage 5, part 7).
+  // The knowledge base and the descriptions of the hotels are the world's too (stage 5, part 7),
+  // and so are the variants of a hotel (stage 6, part 5e); no links of hotels (no domain, no jobs).
   const tools = new AiTools(
     world,
     world,
@@ -144,6 +146,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     prompts,
     new EvalKnowledge(),
     EVAL_HOTEL_DETAILS,
+    NO_HOTEL_LINKS,
+    world,
   );
   const turn = new AiTurn(options.model, world, tools, runs, settings, QUIET);
 
