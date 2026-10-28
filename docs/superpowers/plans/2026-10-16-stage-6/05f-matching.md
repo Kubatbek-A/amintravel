@@ -57,7 +57,7 @@
 4. **Повтор без изменений**: второй `run` подряд — `matched 0`, `repointed 0`, число строк то же (интеграционный тест).
 5. **`prettier`**: код плана дан в формате prettier (`printWidth` 100, одинарные кавычки); после каждого шага — `pnpm exec prettier --check` затронутых файлов.
 
-**Сколько тестов проходит после каждой задачи** (полный `pnpm check` прогона исполнителя). До части (`pnpm check` на `167a6cb`, прогон части 5e): `Test Files 383`, `Tests 3548`. Ожидаемо после задачи 1: те же файлы, `Tests` +0 (тест проверки переписан, не добавлен); после задачи 2: `Test Files` +0, `Tests` +8 (`hotel-matching.spec.ts` 9 → 16: +1 ключ `core`, +1 звёзды, +1 копии, +2 знания, +2 список 2026-10-28; `hotel-matches.int-spec.ts` 3 → 4: перевод старой пары); после задачи 3 — те же числа. В прогоне плана (одноразовая копия): чистые `apps/api/src/hotels` — `Tests 27 passed (27)` (было 20), интеграционные — см. шаги. **Прогон исполнителя:** _вписать `Test Files` / `Tests` после задач 1, 2, 3._
+**Сколько тестов проходит после каждой задачи** (полный `pnpm check` прогона исполнителя). До части (`pnpm check` на `167a6cb`, прогон части 5e): `Test Files 383`, `Tests 3548`. Ожидаемо после задачи 1: те же файлы, `Tests` +0 (тест проверки переписан, не добавлен); после задачи 2: `Test Files` +0, `Tests` +8 (`hotel-matching.spec.ts` 9 → 16: +1 ключ `core`, +1 звёзды, +1 копии, +2 знания, +2 список 2026-10-28; `hotel-matches.int-spec.ts` 3 → 4: перевод старой пары); после задачи 3 — те же числа. В прогоне плана (одноразовая копия): чистые `apps/api/src/hotels` — `Tests 27 passed (27)` (было 20), интеграционные — см. шаги. **Прогон исполнителя (opus, рабочая ветка `stage-6-matching`, 2026-10-28):** после задачи 1 — `Test Files 383`, `Tests 3548` (`1 failed | 3547 passed` — `samo-prices.spec.ts` › a large answer, известный нестабильный под нагрузкой; отдельно — `Tests 59 passed (59)`; `pnpm build` — 0); после задачи 2 — `Test Files 383 passed (383)`, `Tests 3556 passed (3556)` (+8, как ожидалось), `pnpm check` — код 0; после задачи 3 — `Test Files 383 passed (383)`, `Tests 3556 passed (3556)`, `pnpm check` — код 0.
 
 ---
 ### Task 1: Миграция `0041_hotel_copies` — проверка `hotel_matches_self_check` вместо `hotel_matches_suppliers_check`
@@ -161,6 +161,8 @@ Expected: prettier — чисто; тесты падают: `hotel-tables` — �
 
 **Прогон плана (fable, одноразовая копия):** prettier — `All matched files use Prettier code style!`; `Test Files 2 failed (2)`, `Tests 5 failed | 10 passed (15)` — два теста `hotel-tables` (пара копии и повтор миграций: `expected 1 to be 2`), три `migrate` (`expected { applied: 41 } to deeply equal { applied: 42 }`, `expected [ { count: '41' } ] to deeply equal [ { count: '42' } ]`, два бегуна).
 
+**Прогон исполнителя:** prettier — `All matched files use Prettier code style!`; `Test Files 2 failed (2)`, `Tests 5 failed | 10 passed (15)` — те же пять: `hotel-tables` (пара копии; повтор миграций — `expected 1 to be 2`), `migrate` (`expected { applied: 41 } to deeply equal { applied: 42 }`, `expected [ { count: '41' } ] to deeply equal [ { count: '42' } ]`, `expected [ { applied: 41 }, { applied: +0 } ] to deeply equal [ { applied: 42 }, { applied: +0 } ]`).
+
 - [ ] **Step 2: Схема и миграция**
 
 Run (схема):
@@ -237,6 +239,8 @@ pnpm check
 Expected: `db:check` — `Everything's fine 🐶🔥`; шесть файлов — все `passed` (`hotel-tables`: вставка копии прошла, самопара — `hotel_matches_self_check`, повтор миграций `applied: 2`; `migrate`: 42; `test-chat-tables`: `reopenMigrationsFrom('0039_test_chat')` открывает три — тест ждёт `>= 1`); `pnpm check` — код 0, `Test Files 383`, `Tests 3548` (вписать настоящие).
 
 **Прогон плана (fable, одноразовая копия):** `db:generate` — `[✓] Your SQL migration file ➜ drizzle/0041_hotel_copies.sql`, файл из двух строк (`DROP CONSTRAINT "hotel_matches_suppliers_check"`, `ADD CONSTRAINT "hotel_matches_self_check" CHECK (not (…))`), снимок с `hotel_matches_self_check`, запись `idx 41` в журнале; после замены файла — `db:check` `Everything's fine 🐶🔥`; prettier схемы — чисто; шесть файлов — `Test Files 6 passed (6)`, `Tests 39 passed (39)`; `pnpm check` не запускался (исполнитель вписывает).
+
+**Прогон исполнителя:** `db:generate` — `[✓] Your SQL migration file ➜ drizzle/0041_hotel_copies.sql 🚀`, две строки, как ожидалось; после замены файла — `db:check` `Everything's fine 🐶🔥`; шесть файлов — `Test Files 6 passed (6)`, `Tests 39 passed (39)`; `pnpm check` — `Test Files 1 failed | 382 passed (383)`, `Tests 1 failed | 3547 passed (3548)` (`samo-prices.spec.ts` › a large answer › is read within a few tens of milliseconds — известный нестабильный под нагрузкой; отдельно — `Tests 59 passed (59)`), затем `pnpm build` (не дошедший в `check`) — код 0.
 
 - [ ] **Step 4: Коммит**
 
@@ -1041,6 +1045,8 @@ pnpm vitest run apps/api/src/hotels/hotel-matching.spec.ts
 Expected: prettier — чисто; `hotel-matching.spec.ts` падает при загрузке (`MatchingKnowledge.learn` для `vietnam` вызывается на уровне модуля: `TypeError: Cannot read properties of undefined (reading 'learn')`) — `Test Files 1 failed (1)`, `Tests no tests`. (Интеграционный тест запускается в шаге 3: без кода он падает на `copyGroups` и строке копии.)
 
 **Прогон плана (fable, одноразовая копия):** prettier — `All matched files use Prettier code style!`; `TypeError: Cannot read properties of undefined (reading 'learn')`, `Test Files 1 failed (1)`, `Tests no tests`.
+
+**Прогон исполнителя:** prettier — `All matched files use Prettier code style!`; `TypeError: Cannot read properties of undefined (reading 'learn')`, `Test Files 1 failed (1)`, `Tests no tests`.
 
 - [ ] **Step 2: Код**
 
@@ -2025,6 +2031,8 @@ Expected: prettier — `All matched files use Prettier code style!`; `tsc` — 0
 
 **Прогон плана (fable, одноразовая копия):** prettier — сначала `Code style issues found in 2 files` (перенос сигнатуры `coreKey` и `inArray` в `#writeCopies` — внесены в текст выше, после чего `All matched files use Prettier code style!`); `tsc` — 0 ошибок; `eslint` — 0; чистые `apps/api/src/hotels` — `Test Files 4 passed (4)`, `Tests 27 passed (27)`; интеграционные пяти файлов — `Test Files 5 passed (5)`, `Tests 54 passed (54)`; `check-files.mjs` по плану — `5 files, 0 problem(s)`; `pnpm check` не запускался (исполнитель вписывает).
 
+**Прогон исполнителя:** скрипт `hotel-sync.ts` — без ошибок; prettier — `All matched files use Prettier code style!` с первого раза; `tsc` — 0 ошибок; `eslint` — 0; чистые `apps/api/src/hotels` — `Test Files 4 passed (4)`, `Tests 27 passed (27)`; интеграционные пяти файлов — `Test Files 5 passed (5)`, `Tests 54 passed (54)`; `check-files.mjs` — `5 files, 0 problem(s)`; `pnpm check` — код 0, `Test Files 383 passed (383)`, `Tests 3556 passed (3556)`.
+
 - [ ] **Step 4: Коммит**
 
 ```bash
@@ -2130,6 +2138,8 @@ PY
 Expected: без ошибок (`SystemExit` печатает путь и число мест, если якорь не найден — тогда поправить якорь по тексту файла и записать отступление здесь); `pnpm exec prettier --check README.md` — чисто (`docs/` prettier не проверяет); `grep -c "5f" docs/superpowers/plans/2026-10-16-stage-6/README.md` — `8`.
 
 **Прогон плана (fable, одноразовая копия):** скрипт — без ошибок (все якоря по одному месту, на `main` `167a6cb`); prettier `README.md` — чисто; `grep -c "5f"` — `8`.
+
+**Прогон исполнителя:** скрипт — без ошибок (все якоря по одному месту); prettier `README.md` — чисто; `grep -c "5f"` — `8`; `pnpm check` — код 0, `Test Files 383 passed (383)`, `Tests 3556 passed (3556)`.
 
 - [ ] **Step 2: Вписать числа в план и закоммитить**
 

@@ -92,7 +92,7 @@
 | `supplier_resorts` | `supplier_id`, `external_id`, `country_external_id`, `name` |
 | `supplier_hotels` | `supplier_id`, `external_id`, `resort_external_id`, `name`, `stars`, `latitude`, `longitude` |
 | `supplier_hotel_details` | `supplier_id`, `external_id`, `status` (`found` / `none`), `description`, `location`, `transfer` (текст без разметки), `photos` (jsonb: ссылки `https://` и подписи), `address`, `amenities` (jsonb: группа, название, значение; этап 5, часть 6b), `fetched_at` — описание отеля от поставщика, по требованию, на неделю (этап 5, часть 6); `source` (`supplier`/`page`), `rooms` (jsonb: номера), `notes` — описание со страницы отеля на kompastour.com, на 30 дней (этап 6, часть 5c) |
-| `hotel_matches` | `supplier_id`, `external_id`, `twin_supplier_id`, `twin_external_id`, `score` — пара «отель поставщика без страниц ↔ тот же отель у Kompas», сопоставляется раз в сутки по названиям, звёздам, стране, курорту и координатам (этап 6, часть 5c) |
+| `hotel_matches` | `supplier_id`, `external_id`, `twin_supplier_id`, `twin_external_id`, `score` — пара «отель поставщика без страниц ↔ тот же отель у Kompas», сопоставляется раз в сутки по названиям, звёздам, стране, курорту и координатам (этап 6, часть 5c); копия отеля у Kompas (один отель под несколькими id) — строка того же поставщика под представителем группы, `score` 1 (часть 5f) |
 | `hotel_links` | `supplier_id`, `external_id` (канонический отель — двойник Kompas, иначе сам), `name`, `country`, `resort`, `stars`, `page_url`, `page_source` (`offer`/`sitemap`), `booking_url`, `booking_status` (`pending`/`found`/`rejected`/`none`/`manual`), `booking_checked_at`, `booking_set_by` — страница отеля на kompastour.com и ссылка Booking.com, найденная worker или заданная менеджером (этап 6, часть 5c) |
 | `supplier_meals` | `supplier_id`, `external_id`, `name` |
 | `supplier_routes` | `supplier_id`, `departure_external_id`, `country_external_id` — какие направления доступны из какого города |
@@ -377,7 +377,7 @@
 | `channel.watchdog` | раз в минуту | — |
 | `channel.reconcile` | раз в несколько минут и после восстановления сессии | да |
 | `system.watch` | раз в минуту (этап 6): тревоги платформы и пинги внешнего сторожа | — |
-| `hotel.sync` | раз в сутки (этап 6, часть 5c): карта сайта Kompas → страницы отелей; сопоставление отелей поставщиков | — |
+| `hotel.sync` | раз в сутки (этап 6, часть 5c): карта сайта Kompas → страницы отелей; копии отелей Kompas под одним представителем, сопоставление отелей поставщиков с выученными словами-местами и областями курортов (часть 5f) | — |
 | `hotel.page` | карточка тура без описания (web ставит, worker читает страницу отеля на kompastour.com) | — |
 | `hotel.link` | отель показан клиенту без решения о ссылке Booking.com (поиск `web_search` OpenAI, проверка кодом) | — (отель остаётся `pending`, задача ставится при следующем показе) |
 | копия вне приложения (не задача очереди, этап 6): `deploy/backup.sh` по расписанию на сервере (cron, restic) | ежедневно в 21:00 UTC; проверка восстановления — еженедельно (`backup-check.sh`, воскресенье 21:30 UTC) | следующая — через сутки; сбой — в `status.json` и пинг внешнего сторожа |
