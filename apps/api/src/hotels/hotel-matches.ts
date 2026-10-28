@@ -199,7 +199,7 @@ export class HotelMatches {
           : undefined;
       if (hotel !== undefined && twin !== undefined) pairs.push({ hotel, twin });
     }
-    const knowledge = MatchingKnowledge.learn(pairs, groups);
+    const knowledge = MatchingKnowledge.learn(pairs, groups, [...twins, ...hotels]);
     const learnt = knowledge.summary();
     result.placeWords = learnt.placeWords;
     result.areas = learnt.areas;

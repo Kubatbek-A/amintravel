@@ -72,6 +72,14 @@ export const CORE_KEY_MIN = 5;
 const STRICT_KEY_MIN = 3;
 /** A word two paired names differ by, seen in this many pairs of a country, is a place word there. */
 export const PLACE_WORD_MIN_PAIRS = 2;
+/**
+ * A word in PLACE_WORD_SHARE of the names of a resort of PLACE_WORD_RESORT_MIN hotels or more
+ * (both catalogs) is a place word of its country: the town a supplier appends («phu», «quoc» on
+ * Phu Quoc, «nha», «trang» in Nha Trang — measured on 2026-10-28; a chain, «vinpearl», stays under
+ * the share). The pairs alone teach none: a pair is made only when the names agree.
+ */
+export const PLACE_WORD_RESORT_MIN = 20;
+export const PLACE_WORD_SHARE = 0.25;
 /** Two resorts seen together (the copies of a hotel, a pair) this many times are one area. */
 export const AREA_EDGE_MIN = 2;
 /** The copies of a hotel in one catalog may differ in stars by this much («3*» and «4*»). */
@@ -316,6 +324,41 @@ const currentWords = (hotel: CatalogHotel): Set<string> => {
   return words;
 };
 
+/** The place words of the countries of `catalog` by their resorts (PLACE_WORD_SHARE), by country. */
+function placeWordsOfCatalog(catalog: readonly CatalogHotel[]): Map<string, Set<string>> {
+  const resorts = new Map<
+    string,
+    { country: string; hotels: number; words: Map<string, number> }
+  >();
+  for (const hotel of catalog) {
+    if (hotel.resort === null) continue;
+    const country = normalizeName(hotel.country);
+    const key = `${country}\n${normalizeName(hotel.resort)}`;
+    let resort = resorts.get(key);
+    if (resort === undefined) {
+      resort = { country, hotels: 0, words: new Map() };
+      resorts.set(key, resort);
+    }
+    resort.hotels += 1;
+    for (const word of currentWords(hotel))
+      resort.words.set(word, (resort.words.get(word) ?? 0) + 1);
+  }
+  const found = new Map<string, Set<string>>();
+  for (const { country, hotels, words } of resorts.values()) {
+    if (hotels < PLACE_WORD_RESORT_MIN) continue;
+    for (const [word, count] of words) {
+      if (count / hotels < PLACE_WORD_SHARE) continue;
+      let known = found.get(country);
+      if (known === undefined) {
+        known = new Set();
+        found.set(country, known);
+      }
+      known.add(word);
+    }
+  }
+  return found;
+}
+
 /**
  * What the pairs made so far and the copies teach the matching, by country. Place words: the
  * words two paired names differ by («Milana Beach Resort & Spa» and «Milana Beach Resort & Spa
@@ -330,7 +373,11 @@ export class MatchingKnowledge {
   /** The parent of a resort (`country\nresort`) in the forest of the areas; a root is its own. */
   readonly #parent = new Map<string, string>();
 
-  static learn(pairs: readonly HotelPair[], copies: readonly CopyGroup[]): MatchingKnowledge {
+  static learn(
+    pairs: readonly HotelPair[],
+    copies: readonly CopyGroup[],
+    catalog: readonly CatalogHotel[] = [],
+  ): MatchingKnowledge {
     const knowledge = new MatchingKnowledge();
     const wordCounts = new Map<string, Map<string, number>>();
     const edgeCounts = new Map<string, number>();
@@ -371,6 +418,11 @@ export class MatchingKnowledge {
         [...counts].filter(([, count]) => count >= PLACE_WORD_MIN_PAIRS).map(([word]) => word),
       );
       if (words.size > 0) knowledge.#placeWords.set(country, words);
+    }
+    for (const [country, words] of placeWordsOfCatalog(catalog)) {
+      const known = knowledge.#placeWords.get(country);
+      if (known === undefined) knowledge.#placeWords.set(country, words);
+      else for (const word of words) known.add(word);
     }
     for (const [edge, count] of edgeCounts) {
       if (count < AREA_EDGE_MIN) continue;
