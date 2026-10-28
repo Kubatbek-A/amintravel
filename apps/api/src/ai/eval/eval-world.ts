@@ -18,6 +18,7 @@ import {
 } from '../../knowledge/knowledge-search.js';
 import { searchWords } from '../../knowledge/knowledge-text.js';
 import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
+import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hotel-variants.js';
 import { dateIn, SEARCH_TIME_ZONE } from '../../search/search-plan.js';
 import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
 import { type SearchOptions, SearchQueryError } from '../../search/search.service.js';
@@ -87,6 +88,15 @@ export const EVAL_HOTELS = [
     meal: 'UAI',
     price: 2_315,
   },
+] as const;
+/**
+ * The other rooms every hotel of the test dialogues has (stage 6, part 5e): the same hotel, dates
+ * and party, dearer by a sum nobody could guess; the room of the offer itself comes first, at its
+ * price.
+ */
+export const EVAL_VARIANT_ROOMS = [
+  { room: 'Sea view', extra: 321 },
+  { room: 'Family suite', extra: 644 },
 ] as const;
 /** The country the hotels are in; the other countries of the catalog have none. */
 export const EVAL_COUNTRY = 'Турция';
@@ -244,10 +254,12 @@ export interface EvalWorldOptions {
 
 /**
  * The services a turn and its tools use, over the test dialogues: SearchService (`search`),
- * SearchOptionsService (`options`), ConversationOffers (`number`, `find`), AiLeads (`create`) and
- * AiContextBuilder (`build`). The search answers from EVAL_HOTELS by the request — it refuses a
- * first date that has passed and names it does not know, as the real one does — or, as the
- * dialogue says, finds nothing or has every supplier fail.
+ * SearchOptionsService (`options`), ConversationOffers (`number`, `find`), AiLeads (`create`),
+ * HotelVariants (`variantsOf`, stage 6, part 5e) and AiContextBuilder (`build`). The search
+ * answers from EVAL_HOTELS by the request — it refuses a first date that has passed and names it
+ * does not know, as the real one does — or, as the dialogue says, finds nothing or has every
+ * supplier fail; the variants of a hotel are its room and EVAL_VARIANT_ROOMS as a search of their
+ * own, or the failure of the supplier.
  */
 export class EvalWorld {
   readonly #dialogues = new Map<string, EvalDialogue>();
@@ -357,6 +369,44 @@ export class EvalWorld {
     list: number | null = null,
   ): Promise<ShownOffer | undefined> {
     return Promise.resolve(this.#dialogue(conversationId).find(label, list));
+  }
+
+  /**
+   * The variants of the hotel of an offer of the dialogue (HotelVariants.variantsOf): a search of
+   * its own with the offer's room at its price and EVAL_VARIANT_ROOMS dearer by their sums; the
+   * supplier's failure in a dialogue of `all_failed`; `unknown_offer` for an offer of no search.
+   */
+  variantsOf(offerId: string, options: HotelVariantsOptions = {}): Promise<HotelVariantsResult> {
+    const dialogue = this.#dialogue(options.conversationId);
+    const offer = this.#offers.get(offerId);
+    if (offer === undefined) return Promise.resolve({ kind: 'unknown_offer' });
+    if (dialogue.supply === 'all_failed') {
+      return Promise.resolve({ kind: 'failed', error: 'timeout' });
+    }
+    const searchId = randomUUID();
+    const rooms = [{ room: offer.room, extra: 0 }, ...EVAL_VARIANT_ROOMS];
+    const variants = rooms.map((variant, index): StoredOffer => {
+      const price = offer.price + variant.extra;
+      const row: StoredOffer = {
+        ...offer,
+        id: randomUUID(),
+        searchId,
+        rank: index + 1,
+        externalOfferId: `${offer.externalOfferId}-v${index + 1}`,
+        room: variant.room,
+        price,
+        priceKgs: this.#kgs(price),
+      };
+      this.#offers.set(row.id, row);
+      return row;
+    });
+    return Promise.resolve({
+      kind: 'found',
+      searchId,
+      cached: false,
+      total: variants.length,
+      offers: variants.map((row) => toOfferSummary(row)),
+    });
   }
 
   create(request: AiLeadRequest): Promise<AiLeadOutcome> {

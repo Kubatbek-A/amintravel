@@ -16,6 +16,8 @@ export const SUPPLIER_CAPABILITIES = [
   'recheck',
   /** The description and the photos of a hotel (stage 5, part 6): optional, `getHotelDetails`. */
   'hotelDetails',
+  /** Every variant of a hotel for an offer's date, nights and party (stage 6, part 5e): optional, `listHotelVariants`. */
+  'hotelVariants',
   'booking',
 ] as const;
 export type SupplierCapability = (typeof SUPPLIER_CAPABILITIES)[number];
@@ -301,4 +303,15 @@ export interface TravelSupplier {
     hotelId: string,
     options?: SupplierCallOptions,
   ): Promise<SupplierHotelDetails | undefined>;
+
+  /**
+   * `hotelVariants`, present only on an adapter that declares it (stage 6, part 5e): every variant
+   * of the offer's hotel — rooms, meals, placements — for the offer's date, nights and party, as
+   * the supplier gives them (one without places or stopped is the caller's to drop), read row by
+   * row; nothing matches — an empty listing.
+   */
+  listHotelVariants?(
+    snapshot: SupplierOfferSnapshot,
+    options?: SupplierCallOptions,
+  ): Promise<SupplierListing<SupplierOffer>>;
 }

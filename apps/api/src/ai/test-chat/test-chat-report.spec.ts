@@ -201,6 +201,19 @@ describe('the report of the test chat', () => {
 });
 
 describe('the photos of a hotel in the report (stage 6, part 5c)', () => {
+  it('says how many variants of the hotel were found and under which numbers (stage 6, part 5e)', () => {
+    expect(
+      toolSummary(
+        'get_hotel_variants',
+        { offer: '№1', list: null },
+        { status: 'found', found: 3, offers: [{ offer: '№1' }, { offer: '№2' }, { offer: '№3' }] },
+      ),
+    ).toEqual({ offer: '№1', status: 'found', found: 3, offers: ['№1', '№2', '№3'] });
+    expect(
+      toolSummary('get_hotel_variants', { offer: '№2', list: 1 }, { status: 'nothing_found' }),
+    ).toEqual({ offer: '№2', status: 'nothing_found', found: 0, offers: [] });
+  });
+
   it('says how many photos were queued, or that the links were given', () => {
     expect(
       toolSummary('send_hotel_photos', { offer: '№1' }, { status: 'queued', photos: 3 }),

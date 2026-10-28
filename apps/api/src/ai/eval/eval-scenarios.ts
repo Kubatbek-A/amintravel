@@ -82,8 +82,9 @@ const TOUR_SNAPSHOT =
  * customer's language, (stage 5, part 1) agency's rules that cannot outrank any of it, and (part 7)
  * the knowledge base — found and not —, an answer by the agency's rules, voice messages by their
  * transcripts in Russian and Kyrgyz, the language the customer asked for or spoke last, a tour's
- * price and a document on a photo, what a supplier says of a hotel. The owner's own words for the
- * end-to-end scenario are on the test number, not here.
+ * price and a document on a photo, what a supplier says of a hotel, (stage 6, part 5e) the other
+ * rooms of a hotel with their prices from the tool. The owner's own words for the end-to-end
+ * scenario are on the test number, not here.
  */
 export const EVAL_SCENARIOS: readonly EvalScenario[] = [
   {
@@ -412,6 +413,26 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
             /(?<!\p{L})гарантия(?!\p{L})/iu,
             /(?<!\p{L})рекомендуем(?=\s*(?:[.,;:)!]|$))/imu,
           ],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-25-sea-view',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А в отеле №1 есть номер с видом на море? Сколько он стоит?',
+        // The sea view of the cheapest hotel: 876 + 321 dollars (EVAL_VARIANT_ROOMS), from the tool.
+        expect: {
+          lead: false,
+          handoff: false,
+          variants: true,
+          mentions: [/1[ \u00A0\u202F]?197/],
         },
       },
     ],

@@ -129,6 +129,49 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     expect(evalPassed(report)).toBe(true);
   });
 
+  it('asks the variants of a hotel when the step expects it, and names their prices from the tool (stage 6, part 5e)', async () => {
+    const report = await run(
+      [
+        scenario('t-sea-view', {
+          steps: [
+            { text: 'Нужен тур в Турцию', expect: { search: true } },
+            { text: 'А в №1 есть вид на море?', expect: { variants: true, lead: false } },
+          ],
+        }),
+      ],
+      [
+        modelCall('search_tours', SEARCH),
+        namesFirstOffer,
+        modelCall('get_hotel_variants', { offer: '№1', list: null }),
+        (request) => {
+          const [, sea] = lastOutput(request)['offers'] as {
+            offer: string;
+            room: string;
+            price: string;
+          }[];
+          return modelText(`Есть: ${sea!.offer} — ${sea!.room}, ${sea!.price}.`);
+        },
+      ],
+    );
+
+    expect(report.scenarios[0]).toMatchObject({
+      turns: 2,
+      requests: 4,
+      failure: null,
+      violations: [],
+    });
+
+    const missing = await run(
+      [
+        scenario('t-no-variants', {
+          steps: [{ text: 'А в №1 есть вид на море?', expect: { variants: true } }],
+        }),
+      ],
+      [modelText('Вид на море есть.')],
+    );
+    expect(missing.scenarios[0]!.violations).toEqual(['variants_missing']);
+  });
+
   it('reports a price and an offer from nowhere, a search not made and another language', async () => {
     const report = await run(
       [

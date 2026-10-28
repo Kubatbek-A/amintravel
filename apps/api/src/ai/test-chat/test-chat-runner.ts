@@ -9,6 +9,7 @@ import { KnowledgeSearch } from '../../knowledge/knowledge-search.js';
 import { PRIVACY_PAGE_URL } from '../../privacy/privacy-link.js';
 import { HotelLinks } from '../../hotels/hotel-links.js';
 import { HotelDetails } from '../../search/hotel-details.js';
+import { HotelVariants, NO_HOTEL_VARIANTS } from '../../search/hotel-variants.js';
 import { SearchOptionsService } from '../../search/search-options.js';
 import { type SearchOptions, SearchService } from '../../search/search.service.js';
 import { SettingsService } from '../../settings/settings.service.js';
@@ -67,6 +68,9 @@ export class TestChatRunner {
     @Optional()
     @Inject(PRIVACY_PAGE_URL)
     private readonly privacyUrl: string | null = null,
+    /** The variants of a hotel for `get_hotel_variants` (stage 6, part 5e): the worker's own. */
+    @Inject(HotelVariants)
+    private readonly variants: Pick<HotelVariants, 'variantsOf'> = NO_HOTEL_VARIANTS,
   ) {}
 
   async run(turnId: string, jobSignal?: AbortSignal, now = new Date()): Promise<TestChatOutcome> {
@@ -132,6 +136,10 @@ export class TestChatRunner {
           forAi: true,
         }),
     };
+    // The real variants of a hotel, without a conversation too (stage 6, part 5e).
+    const variants: Pick<HotelVariants, 'variantsOf'> = {
+      variantsOf: (offerId) => this.variants.variantsOf(offerId, {}),
+    };
     const tools = new AiTools(
       search,
       this.options,
@@ -142,6 +150,7 @@ export class TestChatRunner {
       this.knowledge,
       this.hotels,
       this.links,
+      variants,
     );
     const turn = new AiTurn(
       this.model,

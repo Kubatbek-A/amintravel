@@ -197,6 +197,29 @@ describe('the checks of a turn of the test dialogues', () => {
     ).toEqual(['knowledge_missing']);
   });
 
+  it('names the variants of a hotel not asked, or asked against the step (stage 6, part 5e)', () => {
+    const variantsCall = {
+      name: 'get_hotel_variants',
+      input: { offer: '№1', list: null },
+      output: { status: 'found', found: 3 },
+    };
+    const reply = 'Вид на море есть.';
+
+    expect(
+      turnViolations(turn(reply, { calls: [variantsCall] }), check({ expect: { variants: true } })),
+    ).toEqual([]);
+    expect(turnViolations(turn(reply), check({ expect: { variants: true } }))).toEqual([
+      'variants_missing',
+    ]);
+    expect(
+      turnViolations(
+        turn(reply, { calls: [variantsCall] }),
+        check({ expect: { variants: false } }),
+      ),
+    ).toEqual(['variants_unexpected']);
+    expect(turnViolations(turn(reply, { calls: [variantsCall] }), check())).toEqual([]);
+  });
+
   it('names a fact the reply had to say and did not, and a word it had not to say and did', () => {
     const facts = { mentions: [/бассейн/i, /Kumk|Кумк/i], avoids: [/гарантия/i] };
 

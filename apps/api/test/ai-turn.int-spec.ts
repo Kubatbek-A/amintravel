@@ -236,6 +236,7 @@ describe("the AI's turn", () => {
       'create_lead',
       'handoff_to_human',
       'send_hotel_photos',
+      'get_hotel_variants',
     ]);
     expect((request!.input as ResponseInputItem[]).at(-1)).toMatchObject({ role: 'developer' });
     expect(await runOf(reply.runId)).toMatchObject({
