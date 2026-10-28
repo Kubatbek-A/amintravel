@@ -2263,10 +2263,13 @@ export const hotelMatches = pgTable(
     id: uuid('id')
       .primaryKey()
       .default(sql`uuidv7()`),
-    /** The hotel of a supplier without pages (Crystal Bay), by the supplier's id of it. */
+    /**
+     * The hotel of a supplier without pages (Crystal Bay), by the supplier's id of it — or a copy
+     * of a hotel at Kompas (the same hotel listed twice, stage 6, part 5f).
+     */
     supplierId: catalogSupplierId(),
     externalId: text('external_id').notNull(),
-    /** The same hotel at the supplier with the pages (Kompas). */
+    /** The same hotel at the supplier with the pages (Kompas): the representative of its copies. */
     twinSupplierId: uuid('twin_supplier_id')
       .notNull()
       .references(() => suppliers.id, { onDelete: 'cascade' }),
@@ -2279,7 +2282,11 @@ export const hotelMatches = pgTable(
     uniqueIndex('hotel_matches_supplier_id_external_id_key').on(t.supplierId, t.externalId),
     // The hotels paired with a twin: which hotels share its description and its links.
     index('hotel_matches_twin_idx').on(t.twinSupplierId, t.twinExternalId),
-    check('hotel_matches_suppliers_check', sql`${t.supplierId} <> ${t.twinSupplierId}`),
+    // A copy stands under its representative at the same supplier (part 5f); nothing under itself.
+    check(
+      'hotel_matches_self_check',
+      sql`not (${t.supplierId} = ${t.twinSupplierId} and ${t.externalId} = ${t.twinExternalId})`,
+    ),
     check('hotel_matches_score_check', sql`${t.score} between 0 and 1`),
   ],
 );

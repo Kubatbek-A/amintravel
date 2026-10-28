@@ -1,9 +1,16 @@
 import type { TestingModule } from '@nestjs/testing';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DATABASE } from '../src/db/database.module.js';
 import type { Db } from '../src/db/client.js';
-import { hotelMatches, offers, searches, supplierHotels, suppliers } from '../src/db/schema.js';
+import {
+  hotelLinks,
+  hotelMatches,
+  offers,
+  searches,
+  supplierHotels,
+  suppliers,
+} from '../src/db/schema.js';
 import { HotelMatches } from '../src/hotels/hotel-matches.js';
 import { HotelsModule } from '../src/hotels/hotels.module.js';
 import { SearchStore } from '../src/search/search-store.js';
@@ -12,8 +19,9 @@ import { seedSearchCatalog, type SearchSuppliers } from './support/search-catalo
 import { createWorkerTestModule } from './support/worker-test-module.js';
 
 /**
- * The pairs of hotels across the suppliers (stage 6, part 5c): the daily matching over the
- * catalogs, the canonical hotel of a reading, and the page of results with one offer per hotel.
+ * The pairs of hotels across the suppliers (stage 6, parts 5c and 5f): the daily matching over
+ * the catalogs with the copies of a hotel at Kompas under one representative, the canonical hotel
+ * of a reading, and the page of results with one offer per hotel.
  */
 describe('HotelMatches', () => {
   let moduleRef: TestingModule;
@@ -21,6 +29,8 @@ describe('HotelMatches', () => {
   let ids: SearchSuppliers;
   let service: HotelMatches;
   let store: SearchStore;
+
+  const PAGE = 'https://kompastour.com/kg/rus/country/turkey/antalya/sunny_bay_resort/';
 
   beforeAll(async () => {
     moduleRef = await createWorkerTestModule({ imports: [HotelsModule, SearchCoreModule] });
@@ -35,13 +45,21 @@ describe('HotelMatches', () => {
   });
 
   afterAll(async () => {
+    await db.delete(hotelMatches);
+    await db
+      .delete(hotelLinks)
+      .where(and(eq(hotelLinks.supplierId, ids.kompas), eq(hotelLinks.externalId, '9003')));
     await moduleRef.close();
   });
 
   beforeEach(async () => {
     await db.delete(hotelMatches);
+    await db
+      .delete(hotelLinks)
+      .where(and(eq(hotelLinks.supplierId, ids.kompas), eq(hotelLinks.externalId, '9003')));
     await seedSearchCatalog(db, ids);
-    // The hotels of the test over the seed: Turkey at both suppliers (`6` at Kompas, `60` at Crystal Bay).
+    // The hotels of the test over the seed: Turkey at both suppliers (`6` at Kompas, `60` at
+    // Crystal Bay). Kompas lists Sunny Bay twice (part 5f); the copy with the page stands for both.
     await db.insert(supplierHotels).values([
       {
         supplierId: ids.kompas,
@@ -50,6 +68,15 @@ describe('HotelMatches', () => {
         resortExternalId: '50',
         name: 'Sunny Bay Resort',
         latinName: 'Sunny Bay Resort',
+        stars: '****',
+        starGroupKeys: [],
+      },
+      {
+        supplierId: ids.kompas,
+        externalId: '9003',
+        countryExternalId: '6',
+        resortExternalId: '50',
+        name: 'Sunny Bay Resort,',
         stars: '****',
         starGroupKeys: [],
       },
@@ -91,40 +118,100 @@ describe('HotelMatches', () => {
         starGroupKeys: [],
       },
     ]);
+    await db.insert(hotelLinks).values({
+      supplierId: ids.kompas,
+      externalId: '9003',
+      pageUrl: PAGE,
+      pageSource: 'sitemap',
+    });
   });
 
   const crystal = (hotelExternalId: string) => ({ supplierId: ids.crystalbay, hotelExternalId });
   const kompas = (hotelExternalId: string) => ({ supplierId: ids.kompas, hotelExternalId });
-
-  it('matches the hotels of the other suppliers with the hotels of Kompas, once, and counts the rest', async () => {
-    const first = await service.run();
-
-    expect(first).toMatchObject({ matched: 1, ambiguous: 0, countriesWithoutTwin: 1 });
-    expect(first.unmatched).toBeGreaterThanOrEqual(1);
-    const rows = await db
+  const pairs = () =>
+    db
       .select({
+        supplierId: hotelMatches.supplierId,
         externalId: hotelMatches.externalId,
+        twinSupplierId: hotelMatches.twinSupplierId,
         twin: hotelMatches.twinExternalId,
         score: hotelMatches.score,
       })
       .from(hotelMatches)
-      .where(eq(hotelMatches.supplierId, ids.crystalbay));
-    expect(rows).toEqual([{ externalId: '9501', twin: '9001', score: 0.95 }]);
+      .orderBy(hotelMatches.externalId);
+
+  it('matches the hotels of the other suppliers with the representative of the copies at Kompas, writes the copies under it, once', async () => {
+    const first = await service.run();
+
+    expect(first).toMatchObject({
+      matched: 1,
+      ambiguous: 0,
+      countriesWithoutTwin: 1,
+      copyGroups: 1,
+      copies: 1,
+      repointed: 0,
+    });
+    expect(first.unmatched).toBeGreaterThanOrEqual(1);
+    expect(await pairs()).toEqual([
+      {
+        supplierId: ids.kompas,
+        externalId: '9001',
+        twinSupplierId: ids.kompas,
+        twin: '9003',
+        score: 1,
+      },
+      {
+        supplierId: ids.crystalbay,
+        externalId: '9501',
+        twinSupplierId: ids.kompas,
+        twin: '9003',
+        score: 0.9,
+      },
+    ]);
 
     const second = await service.run();
 
-    expect(second.matched).toBe(0);
-    expect(await db.select().from(hotelMatches)).toHaveLength(1);
+    expect(second).toMatchObject({ matched: 0, copyGroups: 1, copies: 1, repointed: 0 });
+    expect(await pairs()).toHaveLength(2);
   });
 
-  it('gives the twin at Kompas as the canonical hotel of a matched hotel, and a hotel itself otherwise', async () => {
+  it('moves a pair of an earlier night from a copy to the representative', async () => {
+    await db.insert(hotelMatches).values({
+      supplierId: ids.crystalbay,
+      externalId: '9501',
+      twinSupplierId: ids.kompas,
+      twinExternalId: '9001',
+      score: 0.95,
+    });
+
+    const run = await service.run();
+
+    expect(run).toMatchObject({ matched: 0, repointed: 1, copies: 1 });
+    expect((await pairs()).map((row) => [row.externalId, row.twin, row.score])).toEqual([
+      ['9001', '9003', 1],
+      ['9501', '9003', 0.95],
+    ]);
+  });
+
+  it('gives the representative at Kompas as the canonical hotel of a matched hotel and of a copy, and a hotel itself otherwise', async () => {
     await service.run();
 
-    expect(await service.canonical(crystal('9501'))).toEqual(kompas('9001'));
+    expect(await service.canonical(crystal('9501'))).toEqual(kompas('9003'));
+    expect(await service.canonical(kompas('9001'))).toEqual(kompas('9003'));
+    expect(await service.canonical(kompas('9003'))).toEqual(kompas('9003'));
     expect(await service.canonical(crystal('9502'))).toEqual(crystal('9502'));
-    expect(await service.canonical(kompas('9001'))).toEqual(kompas('9001'));
-    const many = await service.canonicalMany([crystal('9501'), crystal('9502'), kompas('9001')]);
-    expect([...many]).toEqual([[`${ids.crystalbay}:9501`, kompas('9001')]]);
+    const many = await service.canonicalMany([
+      crystal('9501'),
+      crystal('9502'),
+      kompas('9001'),
+      kompas('9003'),
+    ]);
+    expect(many).toEqual(
+      new Map([
+        [`${ids.kompas}:9001`, kompas('9003')],
+        [`${ids.crystalbay}:9501`, kompas('9003')],
+      ]),
+    );
     expect(await service.canonicalMany([])).toEqual(new Map());
   });
 
