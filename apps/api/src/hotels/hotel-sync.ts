@@ -5,7 +5,12 @@ import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { hotelLinks, supplierHotels } from '../db/schema.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
-import { HOTEL_PAGES_SUPPLIER, type HotelMatchRun, HotelMatches } from './hotel-matches.js';
+import {
+  HOTEL_PAGES_SUPPLIER,
+  type HotelMatchRun,
+  HotelMatches,
+  NO_MATCH_RUN,
+} from './hotel-matches.js';
 import { hotelNameKeys, strictKey } from './hotel-matching.js';
 import { type SitemapHotelPage } from './kompas-page.js';
 import { KompasPageError, KompasPages } from './kompas-pages.js';
@@ -58,7 +63,7 @@ export class HotelSync {
       hotelsWithoutPage: 0,
       pagesSet: 0,
       pagesAmbiguous: 0,
-      matching: { considered: 0, matched: 0, ambiguous: 0, unmatched: 0, countriesWithoutTwin: 0 },
+      matching: { ...NO_MATCH_RUN },
     };
     const kompas = await this.suppliers.findByCode(HOTEL_PAGES_SUPPLIER);
     if (kompas !== undefined) {
