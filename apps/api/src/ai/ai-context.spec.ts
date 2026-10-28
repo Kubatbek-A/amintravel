@@ -300,6 +300,11 @@ describe('the offers of the turn’s message (stage 6, part 5d)', () => {
     expect(AI_RULES).toContain('целая сумма');
     expect(AI_RULES).toContain('Один раз за диалог, при первой подборке');
     expect(AI_RULES).toContain('названный месяц ищи целиком');
+    // The server's ai-eval of 2026-10-28: «спроси о классе отеля» of the prompt «Продажи» held a
+    // search back, and a reply named the customer's 300 dollars and a difference of two prices.
+    expect(AI_RULES).toContain('до поиска не спрашивай о звёздах и бюджете');
+    expect(AI_RULES).toContain('Разницу между ценами не вычисляй');
+    expect(AI_RULES).toContain('не повторяй числом');
     expect(AI_RULES).toContain('Служебные поля инструментов клиенту не пересказывай');
     expect(AI_RULES).toContain('nights_difference');
     expect(AI_RULES).toContain('Тип номера переводи коротко по-русски');
