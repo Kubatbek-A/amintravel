@@ -199,3 +199,26 @@ describe('the report of the test chat', () => {
     });
   });
 });
+
+describe('the photos of a hotel in the report (stage 6, part 5c)', () => {
+  it('says how many photos were queued, or that the links were given', () => {
+    expect(
+      toolSummary('send_hotel_photos', { offer: 'T1' }, { status: 'queued', photos: 3 }),
+    ).toEqual({
+      offer: 'T1',
+      status: 'queued',
+      photos: 3,
+    });
+    expect(
+      toolSummary(
+        'send_hotel_photos',
+        { offer: 'T2' },
+        { status: 'links', photos: ['https://x.example/a.jpg'] },
+      ),
+    ).toEqual({
+      offer: 'T2',
+      status: 'links',
+      photos: 1,
+    });
+  });
+});

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { ContactPolicy } from '../conversations/contact-policy.js';
@@ -7,7 +7,7 @@ import { describeError, withoutCustomerData } from '../conversations/data-error.
 import { MESSAGE_ERROR_MAX_LENGTH } from '../conversations/message-changes.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
-import { conversations, customerIdentities, messages } from '../db/schema.js';
+import { attachments, conversations, customerIdentities, messages } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
 import { messageSendQueue } from '../queue/queues.js';
 import { TerminalJobError } from '../queue/terminal-job-error.js';
@@ -40,6 +40,8 @@ export const SEND_LEASE_MS = 60_000;
 const WAIT_TOLERANCE_MS = 1_000;
 
 /** Why a message whose attempt ended without a word is not sent again (stored, shown). */
+/** A message of an image whose attachment has no address (stage 6, part 5c): nothing to send. */
+export const NO_PHOTO_ADDRESS = 'the photo of the message has no address';
 export const UNKNOWN_OUTCOME =
   'an attempt to send it ended without an answer; it is not sent again';
 
@@ -329,6 +331,7 @@ export class MessageSender {
         createdAt: messages.createdAt,
         replyToId: messages.replyToId,
         handoffFinal: messages.handoffFinal,
+        type: messages.type,
       })
       .from(messages)
       .where(eq(messages.id, messageId))
@@ -400,6 +403,23 @@ export class MessageSender {
       text: message.text ?? '',
       ...(replyTo === undefined ? {} : { replyTo }),
     };
+    if (message.type === 'image') {
+      // A photo of a hotel (stage 6, part 5c): the address of its attachment goes to the channel.
+      const [file] = await tx
+        .select({ sourceUrl: attachments.sourceUrl, mimeType: attachments.mimeType })
+        .from(attachments)
+        .where(and(eq(attachments.messageId, messageId), eq(attachments.status, 'linked')))
+        .orderBy(asc(attachments.position))
+        .limit(1);
+      if (file?.sourceUrl === undefined || file.sourceUrl === null) {
+        await tx
+          .update(messages)
+          .set({ status: 'failed', error: NO_PHOTO_ADDRESS, sendingUntil: null })
+          .where(eq(messages.id, messageId));
+        return { skip: 'refused' };
+      }
+      outgoing.image = { url: file.sourceUrl, mimeType: file.mimeType ?? 'image/jpeg' };
+    }
     let typeFirst = false;
     if (message.typingUntil === null) {
       // The messages of a conversation go in the order they were written: an earlier one still to

@@ -1,0 +1,487 @@
+import type { TestingModule } from '@nestjs/testing';
+import { and, eq } from 'drizzle-orm';
+import type { ResponseOutputItem } from 'openai/resources/responses/responses';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { aiCostUsd, aiModel, WEB_SEARCH_CALL_USD } from '@amin/contracts';
+import { AiRunLog } from '../src/ai/ai-run-log.js';
+import { ModelError } from '../src/ai/model-client.js';
+import type { ModelResponse } from '../src/ai/model-client.js';
+import { ScriptedModelClient, scriptedUsage } from '../src/ai/scripted-model-client.js';
+import { DATABASE } from '../src/db/database.module.js';
+import type { Db } from '../src/db/client.js';
+import {
+  aiRuns,
+  hotelLinks,
+  hotelMatches,
+  offers,
+  searches,
+  supplierHotels,
+  suppliers,
+} from '../src/db/schema.js';
+import { BookingLinkFinder, BOOKING_SEARCH_MODEL } from '../src/hotels/booking-link-finder.js';
+import { BadBookingUrlError } from '../src/hotels/booking-url.js';
+import { HotelLinkSearch } from '../src/hotels/hotel-link-search.js';
+import { HotelLinks } from '../src/hotels/hotel-links.js';
+import { HotelMatches } from '../src/hotels/hotel-matches.js';
+import { HotelsModule } from '../src/hotels/hotels.module.js';
+import type { QueueService } from '../src/queue/queue.module.js';
+import { SearchStore, type StoredOffer } from '../src/search/search-store.js';
+import { SearchCoreModule } from '../src/search/search-core.module.js';
+import { SuppliersService } from '../src/suppliers/suppliers.service.js';
+import { seedSearchCatalog, type SearchSuppliers } from './support/search-catalog.js';
+import {
+  createWorkerTestModule,
+  settingsStub,
+  type TestSettings,
+} from './support/worker-test-module.js';
+
+const QUERY = {
+  departure: 'Бишкек',
+  country: 'Турция',
+  resorts: [],
+  checkIn: { from: '2026-12-01', to: '2026-12-01' },
+  nights: { from: 7, to: 7 },
+  adults: 2,
+  childrenAges: [4],
+  meals: [],
+  stars: [],
+};
+let counter = 0;
+
+/** The model's answer to the search: `calls` searches of the web, then the JSON of the link. */
+function searchAnswer(
+  answer: { url: string | null; hotel_name: string | null },
+  calls = 1,
+): ModelResponse {
+  counter += 1;
+  const output: ResponseOutputItem[] = [
+    ...Array.from({ length: calls }, (_, index) => ({
+      id: `ws_${counter}_${index}`,
+      type: 'web_search_call' as const,
+      status: 'completed' as const,
+      action: { type: 'search' as const, query: 'hotel booking' },
+    })),
+    {
+      id: `msg_${counter}`,
+      type: 'message' as const,
+      role: 'assistant' as const,
+      status: 'completed' as const,
+      content: [{ type: 'output_text' as const, text: JSON.stringify(answer), annotations: [] }],
+    },
+  ];
+  return {
+    id: `resp_${counter}`,
+    status: 'completed',
+    error: null,
+    incomplete_details: null,
+    output,
+    usage: scriptedUsage(900, 40),
+  };
+}
+
+describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
+  let moduleRef: TestingModule;
+  let db: Db;
+  let ids: SearchSuppliers;
+  let store: SearchStore;
+  let matches: HotelMatches;
+  let model: ScriptedModelClient;
+  let queued: { queue: string; data: unknown; key: string | undefined }[];
+  let settings: TestSettings;
+  let logs: { fields: Record<string, unknown>; message: string }[];
+
+  const queue = {
+    enqueue: (
+      definition: { name: string },
+      data: unknown,
+      options: { singletonKey?: string } = {},
+    ) => {
+      queued.push({ queue: definition.name, data, key: options.singletonKey });
+      return Promise.resolve('job');
+    },
+  } as unknown as Pick<QueueService, 'enqueue'>;
+  const logger = {
+    info: (fields: Record<string, unknown>, message: string) => logs.push({ fields, message }),
+    warn: (fields: Record<string, unknown>, message: string) => logs.push({ fields, message }),
+  };
+  const links = () =>
+    new HotelLinks(
+      db,
+      matches,
+      queue,
+      settingsStub(settings),
+      moduleRef.get(SuppliersService),
+      logger,
+    );
+  const search = () =>
+    new HotelLinkSearch(
+      db,
+      new BookingLinkFinder(model),
+      new AiRunLog(db),
+      settingsStub(settings),
+      logger,
+    );
+  const job = (supplierId: string, externalId: string) => ({ supplierId, externalId });
+  const row = (externalId: string, supplierId = ids.kompas) =>
+    db
+      .select({
+        status: hotelLinks.bookingStatus,
+        url: hotelLinks.bookingUrl,
+        checked: hotelLinks.bookingCheckedAt,
+        setBy: hotelLinks.bookingSetBy,
+      })
+      .from(hotelLinks)
+      .where(and(eq(hotelLinks.supplierId, supplierId), eq(hotelLinks.externalId, externalId)))
+      .then((rows) => rows[0]);
+  const runs = () =>
+    db
+      .select({
+        source: aiRuns.source,
+        status: aiRuns.status,
+        error: aiRuns.error,
+        cost: aiRuns.costUsd,
+        steps: aiRuns.steps,
+      })
+      .from(aiRuns)
+      .where(eq(aiRuns.source, 'hotel_link'))
+      .orderBy(aiRuns.createdAt);
+
+  /** A search of the test with an offer of Kompas (the hotel `9001`, its page known) and one of Crystal Bay (`9501`, the twin). */
+  async function storeOffers(): Promise<{ kompas: StoredOffer; crystal: StoredOffer }> {
+    const offer = (
+      supplierId: string,
+      hotelExternalId: string,
+      hotelKey: string,
+      extra: Record<string, unknown>,
+    ) => ({
+      supplierId,
+      externalOfferId: `0x${hotelExternalId}`,
+      request: {
+        departureId: supplierId === ids.kompas ? '1' : '7',
+        countryId: supplierId === ids.kompas ? '6' : '60',
+        hotelId: hotelExternalId,
+        checkIn: '2026-12-01',
+        nights: 7,
+        adults: 2,
+        childrenAges: [4],
+        currencyId: '11',
+      },
+      hotelExternalId,
+      hotelName: 'Sunny Bay Resort',
+      resortExternalId: '50',
+      resortName: 'Анталья',
+      stars: 4,
+      category: '****',
+      room: 'STD',
+      meal: 'AI',
+      checkIn: '2026-12-01',
+      nights: 7,
+      adults: 2,
+      childrenAges: [4],
+      price: 700,
+      currency: 'USD',
+      priceKgs: null,
+      fxRate: null,
+      hotelAvailability: 'yes' as const,
+      flightThere: 'yes' as const,
+      flightBack: 'yes' as const,
+      instantConfirmation: null,
+      raw: extra,
+      hotelKey,
+    });
+    const saved = await store.save({
+      query: QUERY,
+      queryHash: `links-${(counter += 1)}`,
+      partial: false,
+      supplierResults: [],
+      durationMs: 1,
+      offers: [
+        offer(ids.kompas, '9001', `${ids.kompas}:9001`, {
+          hotelUrl:
+            'https://kompastour.com/hotel_redirect.php?redirect_url=/turkey/antalya/sunny_bay_resort/',
+        }),
+        offer(ids.crystalbay, '9501', `${ids.kompas}:9001`, {}),
+      ],
+    });
+    const [kompas, crystal] = await store.page(saved.id, 1, 10);
+    return { kompas: kompas!, crystal: crystal! };
+  }
+
+  beforeAll(async () => {
+    moduleRef = await createWorkerTestModule({ imports: [HotelsModule, SearchCoreModule] });
+    db = moduleRef.get<Db>(DATABASE);
+    store = moduleRef.get(SearchStore);
+    matches = moduleRef.get(HotelMatches);
+    const rows = await db.select({ id: suppliers.id, code: suppliers.code }).from(suppliers);
+    ids = {
+      kompas: rows.find((r) => r.code === 'kompas')!.id,
+      crystalbay: rows.find((r) => r.code === 'crystalbay')!.id,
+    };
+    await seedSearchCatalog(db, ids);
+    await db.insert(supplierHotels).values([
+      {
+        supplierId: ids.kompas,
+        externalId: '9001',
+        countryExternalId: '6',
+        resortExternalId: '50',
+        name: 'Sunny Bay Resort',
+        latinName: 'Sunny Bay Resort',
+        stars: '****',
+        starGroupKeys: [],
+      },
+      {
+        supplierId: ids.crystalbay,
+        externalId: '9501',
+        countryExternalId: '60',
+        resortExternalId: '500',
+        name: 'Sunny Bay Hotel & Resort 4*',
+        stars: '4*',
+        starGroupKeys: [],
+      },
+    ]);
+    await db.insert(hotelMatches).values({
+      supplierId: ids.crystalbay,
+      externalId: '9501',
+      twinSupplierId: ids.kompas,
+      twinExternalId: '9001',
+      score: 0.95,
+    });
+  });
+
+  afterAll(async () => {
+    await db.delete(hotelMatches);
+    await db.delete(hotelLinks);
+    await db.delete(aiRuns).where(eq(aiRuns.source, 'hotel_link'));
+    await db.delete(offers);
+    await db.delete(searches);
+    await db
+      .delete(supplierHotels)
+      .where(and(eq(supplierHotels.supplierId, ids.kompas), eq(supplierHotels.externalId, '9001')));
+    await db
+      .delete(supplierHotels)
+      .where(
+        and(eq(supplierHotels.supplierId, ids.crystalbay), eq(supplierHotels.externalId, '9501')),
+      );
+    await moduleRef.close();
+  });
+
+  beforeEach(async () => {
+    await db.delete(hotelLinks);
+    await db.delete(aiRuns).where(eq(aiRuns.source, 'hotel_link'));
+    model = new ScriptedModelClient();
+    queued = [];
+    logs = [];
+    settings = {
+      'hotels.bookingLinks': true,
+      'hotels.bookingDailyLimit': 50,
+      'ai.dailyBudgetUsd': 100,
+    };
+  });
+
+  it('gives the results of a search their links — the page at Kompas for a hotel not searched yet, the tour from the offer — and queues one search per hotel', async () => {
+    const { kompas, crystal } = await storeOffers();
+
+    const found = await links().linksFor([kompas, crystal], { ensure: true });
+
+    const page = 'https://kompastour.com/kg/rus/country/turkey/antalya/sunny_bay_resort/';
+    expect(found.get(kompas.id)).toEqual({
+      hotel: page,
+      tour: expect.stringContaining(
+        'https://kompastour.com/kg/rus/tours/turkey/sunny_bay_resort/?tours_from_id=1&tours_to_id=6&',
+      ) as string,
+    });
+    expect(found.get(kompas.id)!.tour).toContain(
+      'hotel%5B0%5D=9001&currency=11&price_from=&price_to=&tour_id=0x9001&town_from_name=',
+    );
+    // The twin: the same page, the tour at Kompas without the currency and the tour of Kompas.
+    expect(found.get(crystal.id)!.hotel).toBe(page);
+    expect(found.get(crystal.id)!.tour).toContain(
+      '/kg/rus/tours/turkey/sunny_bay_resort/?tours_from_id=1&tours_to_id=6&',
+    );
+    expect(found.get(crystal.id)!.tour).not.toContain('tour_id=');
+    expect(found.get(crystal.id)!.tour).not.toContain('currency=');
+    expect(queued).toEqual([
+      {
+        queue: 'hotel.link',
+        data: { supplierId: ids.kompas, externalId: '9001' },
+        key: `${ids.kompas}:9001`,
+      },
+    ]);
+    expect((await row('9001'))?.status).toBe('pending');
+
+    queued = [];
+    await links().linksFor([kompas]);
+    expect(queued).toEqual([]);
+    settings['hotels.bookingLinks'] = false;
+    await links().linksFor([kompas], { ensure: true });
+    expect(queued).toEqual([]);
+  });
+
+  it('finds the link at Booking.com, checks it, keeps it for the pair, and records the pass with the cost of the search', async () => {
+    const { kompas, crystal } = await storeOffers();
+    await links().linksFor([kompas], { ensure: true });
+    model.script(
+      searchAnswer(
+        {
+          url: 'https://www.booking.com/hotel/tr/sunny-bay-resort-antalya.ru.html?aid=1',
+          hotel_name: 'Sunny Bay Resort',
+        },
+        2,
+      ),
+    );
+
+    const outcome = await search().run(job(ids.kompas, '9001'));
+
+    expect(outcome).toEqual({ outcome: 'found' });
+    expect(await row('9001')).toMatchObject({
+      status: 'found',
+      url: 'https://www.booking.com/hotel/tr/sunny-bay-resort-antalya.html',
+      setBy: null,
+    });
+    const [run] = await runs();
+    const model6 = aiModel(BOOKING_SEARCH_MODEL)!;
+    expect(run).toMatchObject({ source: 'hotel_link', status: 'replied', error: null, steps: 1 });
+    expect(run!.cost).toBeCloseTo(
+      aiCostUsd(model6, {
+        inputTokens: 900,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 40,
+      }) +
+        2 * WEB_SEARCH_CALL_USD,
+      8,
+    );
+    const [request] = model.requests;
+    expect(request).toMatchObject({
+      model: BOOKING_SEARCH_MODEL,
+      store: false,
+      tools: [{ type: 'web_search', filters: { allowed_domains: ['booking.com'] } }],
+    });
+    expect(JSON.stringify(request)).toContain('Sunny Bay Resort');
+    expect(JSON.stringify(request)).toContain('Турция');
+    const found = await links().linksFor([kompas, crystal]);
+    expect(found.get(kompas.id)!.hotel).toBe(
+      'https://www.booking.com/hotel/tr/sunny-bay-resort-antalya.html',
+    );
+    expect(found.get(crystal.id)!.hotel).toBe(
+      'https://www.booking.com/hotel/tr/sunny-bay-resort-antalya.html',
+    );
+    expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'done_before' });
+    expect(model.requests).toHaveLength(1);
+    for (const log of logs) {
+      expect(JSON.stringify(log)).not.toContain('booking.com/hotel');
+      expect(JSON.stringify(log)).not.toContain('Sunny Bay');
+    }
+  });
+
+  it('refuses a link of another country or another hotel, keeps «none» for no link, and leaves a pass cut short pending', async () => {
+    const { kompas } = await storeOffers();
+    await links().linksFor([kompas], { ensure: true });
+
+    model.script(
+      searchAnswer({
+        url: 'https://www.booking.com/hotel/th/sunny-bay-resort.html',
+        hotel_name: null,
+      }),
+    );
+    expect(await search().run(job(ids.kompas, '9001'))).toEqual({
+      outcome: 'rejected:country_differs',
+    });
+    expect((await row('9001'))?.status).toBe('rejected');
+
+    await db.update(hotelLinks).set({ bookingStatus: 'pending', bookingCheckedAt: null });
+    model.script(
+      searchAnswer({
+        url: 'https://www.booking.com/hotel/tr/blue-lagoon-hotel.html',
+        hotel_name: 'Blue Lagoon',
+      }),
+    );
+    expect(await search().run(job(ids.kompas, '9001'))).toEqual({
+      outcome: 'rejected:name_differs',
+    });
+
+    await db.update(hotelLinks).set({ bookingStatus: 'pending', bookingCheckedAt: null });
+    model.script(searchAnswer({ url: null, hotel_name: null }, 0));
+    expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'none' });
+    expect((await row('9001'))?.status).toBe('none');
+
+    await db.update(hotelLinks).set({ bookingStatus: 'pending', bookingCheckedAt: null });
+    model.script({
+      ...searchAnswer({ url: null, hotel_name: null }),
+      status: 'incomplete',
+      incomplete_details: { reason: 'max_output_tokens' },
+    });
+    expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'failed:incomplete' });
+    expect((await row('9001'))?.status).toBe('pending');
+    model.script(new ModelError('unauthorized', { status: 401 }));
+    expect(await search().run(job(ids.kompas, '9001'))).toEqual({
+      outcome: 'failed:model_unauthorized',
+    });
+    expect((await runs()).map((run) => [run.status, run.error])).toEqual([
+      ['replied', null],
+      ['replied', null],
+      ['replied', null],
+      ['failed', 'incomplete'],
+      ['failed', 'model_unauthorized'],
+    ]);
+  });
+
+  it('searches nothing past the daily limit of searches, past the daily limit of the AI, or when switched off', async () => {
+    const { kompas } = await storeOffers();
+    await links().linksFor([kompas], { ensure: true });
+    model.script(searchAnswer({ url: null, hotel_name: null }));
+
+    settings['hotels.bookingDailyLimit'] = 0;
+    expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'limit' });
+    settings['hotels.bookingDailyLimit'] = 50;
+    settings['ai.dailyBudgetUsd'] = 1;
+    await db.insert(aiRuns).values({
+      conversationId: null,
+      source: 'test_chat',
+      model: 'gpt-6-luna',
+      effort: 'low',
+      costUsd: 1.5,
+      status: 'failed',
+      error: 'budget',
+      finishedAt: new Date(),
+    });
+    expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'budget' });
+    settings['ai.dailyBudgetUsd'] = 100;
+    settings['hotels.bookingLinks'] = false;
+    expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'off' });
+    settings['hotels.bookingLinks'] = true;
+    expect(await search().run(job(ids.kompas, '9999'))).toEqual({ outcome: 'no_row' });
+    expect(model.requests).toHaveLength(0);
+    expect((await row('9001'))?.status).toBe('pending');
+    await db.delete(aiRuns).where(eq(aiRuns.source, 'test_chat'));
+  });
+
+  it('takes a manager’s link, normalized, or none — and then the worker searches no more', async () => {
+    const { kompas, crystal } = await storeOffers();
+
+    const set = await links().setBookingUrl(
+      crystal,
+      'https://booking.com/hotel/tr/anything-at-all.en-gb.html?x=1',
+      null,
+    );
+
+    expect(set).toEqual({
+      customer: 'https://www.booking.com/hotel/tr/anything-at-all.html',
+      booking: 'https://www.booking.com/hotel/tr/anything-at-all.html',
+      bookingStatus: 'manual',
+      page: null,
+      tour: null,
+    });
+    expect((await row('9001'))?.status).toBe('manual');
+    queued = [];
+    await links().linksFor([kompas], { ensure: true });
+    expect(queued).toEqual([]);
+    await expect(
+      links().setBookingUrl(kompas, 'https://www.booking.com/searchresults.html', null),
+    ).rejects.toBeInstanceOf(BadBookingUrlError);
+    const cleared = await links().setBookingUrl(kompas, null, null);
+    const page = 'https://kompastour.com/kg/rus/country/turkey/antalya/sunny_bay_resort/';
+    expect(cleared).toMatchObject({ customer: page, booking: null, bookingStatus: 'none', page });
+    expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'done_before' });
+  });
+});

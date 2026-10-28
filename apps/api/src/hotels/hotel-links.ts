@@ -1,0 +1,374 @@
+import type { BookingLinkStatus, OfferHotelLinks, SearchQuery } from '@amin/contracts';
+import { Inject, Injectable } from '@nestjs/common';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { InjectPinoLogger } from 'nestjs-pino';
+import * as z from 'zod';
+import type { Db } from '../db/client.js';
+import { InjectDb } from '../db/database.module.js';
+import { hotelLinks, searches, supplierCountries, supplierDepartures } from '../db/schema.js';
+import { QueueService } from '../queue/queue.module.js';
+import { hotelJobKey, hotelLinkQueue } from '../queue/queues.js';
+import type { HotelRef } from '../search/hotel-details.js';
+import { readOfferRaw } from '../search/offer-details.js';
+import { normalizeName } from '../search/search-plan.js';
+import type { StoredOffer } from '../search/search-store.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { SuppliersService } from '../suppliers/suppliers.service.js';
+import { BadBookingUrlError, normalizeBookingUrl } from './booking-url.js';
+import { HOTEL_PAGES_SUPPLIER, HotelMatches, hotelRefKey } from './hotel-matches.js';
+import { KOMPAS_SITE, kompasPageUrlOf } from './kompas-page.js';
+import { kompasPageSlugs, kompasTourUrl } from './tour-link.js';
+
+/*
+ * The links of a hotel for the customer (stage 6, part 5c): the page at Booking.com found by the
+ * worker or set by a manager, else the page of the hotel at Kompas; and the link to the tour at
+ * Kompas with the search filled in (the owner's addition of 2026-10-28). By the hotel that stands
+ * for the offer's (HotelMatches): a pair shares one row of `hotel_links` and one search. Nothing
+ * here is a customer's.
+ */
+
+/** The links of one offer, as the results carry them (`OfferSummary.hotelLink`, `.tourLink`). */
+export interface OfferLinks {
+  hotel: string | null;
+  tour: string | null;
+}
+
+export interface LinksOptions {
+  /**
+   * The hotels are shown to a customer: a hotel without a row gets one, and a hotel not searched
+   * yet gets a job `hotel.link` (while `hotels.bookingLinks` is on). The panel's search gives
+   * nothing of this: fifty hotels a page would cost a search each.
+   */
+  ensure?: boolean;
+}
+
+/** The links as nobody has them: what the tools get where there is no service (tests). */
+export const NO_HOTEL_LINKS: Pick<HotelLinks, 'linkFor' | 'linksFor'> = {
+  linkFor: () => Promise.resolve({ hotel: null, tour: null }),
+  linksFor: () => Promise.resolve(new Map()),
+};
+
+/** Where the service writes its lines. PinoLogger fits it. */
+export interface HotelLinksLogger {
+  info(fields: Record<string, unknown>, message: string): void;
+  warn(fields: Record<string, unknown>, message: string): void;
+}
+
+/** The ids of SAMO an offer of Kompas keeps (samo-prices.ts, `SamoOfferRequest`), read leniently. */
+const KompasRequestSchema = z.object({
+  departureId: z.string().regex(/^\d+$/),
+  countryId: z.string().regex(/^\d+$/),
+  hotelId: z.string().regex(/^\d+$/),
+  currencyId: z.string().regex(/^\d+$/).optional().catch(undefined),
+});
+
+type HotelLinkRow = typeof hotelLinks.$inferSelect;
+/** The links of an offer with the page and the row they came from. */
+type ResolvedLinks = OfferLinks & { page: string | null; row: HotelLinkRow | undefined };
+
+const refOf = (offer: StoredOffer): HotelRef => ({
+  supplierId: offer.supplierId,
+  hotelExternalId: offer.hotelExternalId,
+});
+
+@Injectable()
+export class HotelLinks {
+  constructor(
+    @InjectDb() private readonly db: Db,
+    @Inject(HotelMatches) private readonly matches: Pick<HotelMatches, 'canonicalMany'>,
+    @Inject(QueueService) private readonly queue: Pick<QueueService, 'enqueue'>,
+    @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
+    @Inject(SuppliersService) private readonly suppliers: Pick<SuppliersService, 'findByCode'>,
+    @InjectPinoLogger(HotelLinks.name) private readonly logger: HotelLinksLogger,
+  ) {}
+
+  /** The links of one offer. */
+  async linkFor(offer: StoredOffer, options: LinksOptions = {}): Promise<OfferLinks> {
+    const found = await this.linksFor([offer], options);
+    return found.get(offer.id) ?? { hotel: null, tour: null };
+  }
+
+  /**
+   * The links of the offers, by the id of the offer: the hotel's (Booking.com, else the page at
+   * Kompas — from the row, or straight from the offer of Kompas) and the tour's (for an offer of
+   * Kompas from its own ids; for another supplier's offer with a twin, the twin's page with the
+   * ids of Kompas for the same city and country, without the currency and the tour — the city and
+   * the country as the search named them: `searches.query` of the offer). Four queries at most for
+   * a page of results.
+   */
+  async linksFor(
+    offers: readonly StoredOffer[],
+    options: LinksOptions = {},
+  ): Promise<Map<string, OfferLinks>> {
+    const result = new Map<string, OfferLinks>();
+    for (const [id, links] of await this.#resolve(offers, options)) {
+      result.set(id, { hotel: links.hotel, tour: links.tour });
+    }
+    return result;
+  }
+
+  /** The links of the hotel of an offer as the card of a tour shows them. */
+  async linksOf(offer: StoredOffer): Promise<OfferHotelLinks> {
+    const resolved = await this.#resolve([offer], { ensure: true });
+    const links = resolved.get(offer.id);
+    return {
+      customer: links?.hotel ?? null,
+      booking: links?.row?.bookingUrl ?? null,
+      bookingStatus: links?.row?.bookingStatus ?? null,
+      page: links?.page ?? null,
+      tour: links?.tour ?? null,
+    };
+  }
+
+  /**
+   * A manager's link at Booking.com for the hotel of the offer (`manual`), or none (`none`: the
+   * worker searches no more). A link that is not a page of a hotel at Booking.com is refused
+   * (BadBookingUrlError). Returns the links as the card shows them.
+   */
+  async setBookingUrl(
+    offer: StoredOffer,
+    url: string | null,
+    managerId: string | null,
+  ): Promise<OfferHotelLinks> {
+    const normalized = url === null ? undefined : normalizeBookingUrl(url);
+    if (url !== null && normalized === undefined) throw new BadBookingUrlError();
+    const twins = await this.matches.canonicalMany([refOf(offer)]);
+    const canonical = twins.get(hotelRefKey(refOf(offer))) ?? refOf(offer);
+    const status: BookingLinkStatus = normalized === undefined ? 'none' : 'manual';
+    await this.db
+      .insert(hotelLinks)
+      .values({
+        supplierId: canonical.supplierId,
+        externalId: canonical.hotelExternalId,
+        name: offer.hotelName.slice(0, 200),
+        resort: offer.resortName.slice(0, 100),
+        stars: offer.stars,
+        bookingStatus: status,
+        bookingUrl: normalized?.url ?? null,
+        bookingCheckedAt: new Date(),
+        bookingSetBy: managerId,
+      })
+      .onConflictDoUpdate({
+        target: [hotelLinks.supplierId, hotelLinks.externalId],
+        set: {
+          bookingStatus: status,
+          bookingUrl: normalized?.url ?? null,
+          bookingCheckedAt: new Date(),
+          bookingSetBy: managerId,
+        },
+      });
+    this.logger.info(
+      { supplierId: canonical.supplierId, hotel: canonical.hotelExternalId, status, managerId },
+      'hotel booking link set by a manager',
+    );
+    return this.linksOf(offer);
+  }
+
+  /** The links of every offer with the page and the row behind them. */
+  async #resolve(
+    offers: readonly StoredOffer[],
+    options: LinksOptions,
+  ): Promise<Map<string, ResolvedLinks>> {
+    const result = new Map<string, ResolvedLinks>();
+    if (offers.length === 0) return result;
+    const pages = await this.suppliers.findByCode(HOTEL_PAGES_SUPPLIER);
+    const twins = await this.matches.canonicalMany(offers.map(refOf));
+    const canonicalOf = (offer: StoredOffer): HotelRef =>
+      twins.get(hotelRefKey(refOf(offer))) ?? refOf(offer);
+    const ownPage = (offer: StoredOffer): string | undefined =>
+      offer.supplierId === pages?.id
+        ? kompasPageUrlOf(readOfferRaw(offer.raw).hotelUrl)
+        : undefined;
+    const rows = await this.#rows(
+      [...new Set(offers.map((offer) => canonicalOf(offer)).map(hotelRefKey))].map(keyToRef),
+    );
+    const queries = await this.#queries(offers);
+    if (options.ensure === true) {
+      await this.#ensure(offers, canonicalOf, ownPage, rows, queries);
+    }
+    const kompasIds = new Map<string, { departureId: string; countryId: string } | undefined>();
+    for (const offer of offers) {
+      const canonical = canonicalOf(offer);
+      const row = rows.get(hotelRefKey(canonical));
+      const query = queries.get(offer.searchId);
+      const page = row?.pageUrl ?? ownPage(offer) ?? null;
+      const hotel = row?.bookingUrl ?? page;
+      let tour: string | null = null;
+      const slugs = page === null ? undefined : kompasPageSlugs(page);
+      if (slugs !== undefined && pages !== undefined && canonical.supplierId === pages.id) {
+        if (offer.supplierId === pages.id) {
+          const request = KompasRequestSchema.safeParse(offer.request);
+          if (request.success) {
+            tour = kompasTourUrl({
+              site: KOMPAS_SITE,
+              countrySlug: slugs.countrySlug,
+              hotelSlug: slugs.hotelSlug,
+              departureId: request.data.departureId,
+              countryId: request.data.countryId,
+              hotelId: request.data.hotelId,
+              ...(request.data.currencyId === undefined
+                ? {}
+                : { currencyId: request.data.currencyId }),
+              tourId: offer.externalOfferId,
+              checkIn: offer.checkIn,
+              nights: offer.nights,
+              adults: offer.adults,
+              childrenAges: offer.childrenAges,
+              departureName: query?.departure ?? '',
+            });
+          }
+        } else if (query !== undefined) {
+          const key = `${query.departure}|${query.country}`;
+          if (!kompasIds.has(key)) kompasIds.set(key, await this.#kompasIds(pages.id, query));
+          const ids = kompasIds.get(key);
+          if (ids !== undefined) {
+            tour = kompasTourUrl({
+              site: KOMPAS_SITE,
+              countrySlug: slugs.countrySlug,
+              hotelSlug: slugs.hotelSlug,
+              departureId: ids.departureId,
+              countryId: ids.countryId,
+              hotelId: canonical.hotelExternalId,
+              checkIn: offer.checkIn,
+              nights: offer.nights,
+              adults: offer.adults,
+              childrenAges: offer.childrenAges,
+              departureName: query.departure,
+            });
+          }
+        }
+      }
+      result.set(offer.id, { hotel, tour, page, row });
+    }
+    return result;
+  }
+
+  /** The rows of the hotels, by `hotelRefKey`. */
+  async #rows(refs: readonly HotelRef[]): Promise<Map<string, HotelLinkRow>> {
+    const found = new Map<string, HotelLinkRow>();
+    if (refs.length === 0) return found;
+    const rows = await this.db
+      .select()
+      .from(hotelLinks)
+      .where(inArray(hotelLinks.externalId, [...new Set(refs.map((ref) => ref.hotelExternalId))]));
+    const wanted = new Set(refs.map(hotelRefKey));
+    for (const row of rows) {
+      const key = `${row.supplierId}:${row.externalId}`;
+      if (wanted.has(key)) found.set(key, row);
+    }
+    return found;
+  }
+
+  /**
+   * Rows for the hotels shown without one — with the page of the hotel when an offer of Kompas
+   * among them has it — and a job for each hotel whose search is still to come.
+   */
+  async #ensure(
+    offers: readonly StoredOffer[],
+    canonicalOf: (offer: StoredOffer) => HotelRef,
+    ownPage: (offer: StoredOffer) => string | undefined,
+    rows: Map<string, HotelLinkRow>,
+    queries: Map<string, SearchQuery>,
+  ): Promise<void> {
+    const missing = new Map<string, { offer: StoredOffer; page: string | undefined }>();
+    for (const offer of offers) {
+      const key = hotelRefKey(canonicalOf(offer));
+      if (rows.has(key)) continue;
+      const page = ownPage(offer);
+      const known = missing.get(key);
+      if (known === undefined || (known.page === undefined && page !== undefined)) {
+        missing.set(key, { offer, page });
+      }
+    }
+    if (missing.size > 0) {
+      const inserted = await this.db
+        .insert(hotelLinks)
+        .values(
+          [...missing].map(([key, { offer, page }]) => {
+            const ref = keyToRef(key);
+            const country = queries.get(offer.searchId)?.country;
+            return {
+              supplierId: ref.supplierId,
+              externalId: ref.hotelExternalId,
+              name: offer.hotelName.slice(0, 200),
+              country: country === undefined ? null : country.slice(0, 100),
+              resort: offer.resortName.slice(0, 100),
+              stars: offer.stars,
+              pageUrl: page ?? null,
+              pageSource: page === undefined ? null : ('offer' as const),
+            };
+          }),
+        )
+        .onConflictDoNothing()
+        .returning();
+      for (const row of inserted) rows.set(`${row.supplierId}:${row.externalId}`, row);
+      // A row written by another search meanwhile: read it as it is.
+      const still = [...missing.keys()].filter((key) => !rows.has(key)).map(keyToRef);
+      for (const [key, row] of await this.#rows(still)) rows.set(key, row);
+    }
+    if (!(await this.settings.get('hotels.bookingLinks'))) return;
+    const pending = [...rows.values()].filter((row) => row.bookingStatus === 'pending');
+    for (const row of pending) {
+      const job = { supplierId: row.supplierId, externalId: row.externalId };
+      await this.queue.enqueue(hotelLinkQueue, job, { singletonKey: hotelJobKey(job) });
+    }
+    if (pending.length > 0)
+      this.logger.info({ hotels: pending.length }, 'hotel link searches queued');
+  }
+
+  /** The searches the offers came from, by id: the names of the city and the country. */
+  async #queries(offers: readonly StoredOffer[]): Promise<Map<string, SearchQuery>> {
+    const ids = [...new Set(offers.map((offer) => offer.searchId))];
+    const rows = await this.db
+      .select({ id: searches.id, query: searches.query })
+      .from(searches)
+      .where(inArray(searches.id, ids));
+    return new Map(rows.map((row) => [row.id, row.query]));
+  }
+
+  /** The ids of Kompas for the city and the country of a search, by their names; undefined when it does not sell them. */
+  async #kompasIds(
+    supplierId: string,
+    query: Pick<SearchQuery, 'departure' | 'country'>,
+  ): Promise<{ departureId: string; countryId: string } | undefined> {
+    const departures = await this.db
+      .select({
+        externalId: supplierDepartures.externalId,
+        name: supplierDepartures.name,
+        latinName: supplierDepartures.latinName,
+      })
+      .from(supplierDepartures)
+      .where(and(eq(supplierDepartures.supplierId, supplierId), sql`${supplierDepartures.active}`));
+    const countries = await this.db
+      .select({
+        externalId: supplierCountries.externalId,
+        name: supplierCountries.name,
+        latinName: supplierCountries.latinName,
+      })
+      .from(supplierCountries)
+      .where(and(eq(supplierCountries.supplierId, supplierId), sql`${supplierCountries.active}`));
+    const named = (
+      rows: { externalId: string; name: string; latinName: string | null }[],
+      wanted: string,
+    ) => {
+      const key = normalizeName(wanted);
+      return rows
+        .filter(
+          (row) =>
+            normalizeName(row.name) === key ||
+            (row.latinName !== null && normalizeName(row.latinName) === key),
+        )
+        .sort((one, other) => Number(one.externalId) - Number(other.externalId))[0]?.externalId;
+    };
+    const departureId = named(departures, query.departure);
+    const countryId = named(countries, query.country);
+    return departureId === undefined || countryId === undefined
+      ? undefined
+      : { departureId, countryId };
+  }
+}
+
+const keyToRef = (key: string): HotelRef => {
+  const at = key.indexOf(':');
+  return { supplierId: key.slice(0, at), hotelExternalId: key.slice(at + 1) };
+};

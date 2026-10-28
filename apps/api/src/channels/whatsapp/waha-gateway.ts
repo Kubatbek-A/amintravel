@@ -144,17 +144,31 @@ export class WahaGateway implements ChannelGateway {
     const chatId = chatOf(message);
     await this.client.stopTyping(chatId, signal).catch(() => undefined);
     try {
-      await this.client.sendText(
-        {
-          chatId,
-          text: message.text,
-          id: message.externalId,
-          ...(message.replyTo === undefined
-            ? {}
-            : { replyTo: `${message.replyTo.fromMe}_${chatId}_${message.replyTo.externalId}` }),
-        },
-        signal,
-      );
+      if (message.image !== undefined) {
+        // A photo of a hotel (stage 6, part 5c): by its address, the text as the caption.
+        await this.client.sendImage(
+          {
+            chatId,
+            id: message.externalId,
+            url: message.image.url,
+            mimeType: message.image.mimeType,
+            caption: message.text,
+          },
+          signal,
+        );
+      } else {
+        await this.client.sendText(
+          {
+            chatId,
+            text: message.text,
+            id: message.externalId,
+            ...(message.replyTo === undefined
+              ? {}
+              : { replyTo: `${message.replyTo.fromMe}_${chatId}_${message.replyTo.externalId}` }),
+          },
+          signal,
+        );
+      }
     } catch (error) {
       const status = error instanceof WahaCallError ? error.status : undefined;
       const restriction = status === undefined ? undefined : RESTRICTION_OF_STATUS[status];

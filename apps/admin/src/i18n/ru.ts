@@ -284,6 +284,7 @@ export const ru = {
       media: 'Медиа',
       pace: 'Темп ответа',
       search: 'Поиск',
+      hotels: 'Отели',
       business: 'Бизнес',
       whatsapp: 'WhatsApp',
       watchdog: 'Сторож и сверка',
@@ -378,6 +379,25 @@ export const ru = {
         offersForAi: {
           label: 'Предложений для AI',
           hint: 'Сколько лучших предложений поиска получает AI.',
+        },
+      },
+      // The hotels across the suppliers (stage 6, part 5c).
+      hotels: {
+        kompasPages: {
+          label: 'Описания со страниц Kompas',
+          hint: 'Описание, расположение, номера, фото и примечания отеля читаются с публичной страницы отеля на kompastour.com — и для предложений Crystal Bay, если отель сопоставлен. Читает worker по запросу, не чаще раза в 30 дней на отель. Выключено — остаются только описания из API поставщиков (сейчас выключены).',
+        },
+        bookingLinks: {
+          label: 'Искать ссылки на Booking.com',
+          hint: 'Worker один раз на отель ищет страницу отеля на Booking.com веб-поиском OpenAI (около $0,01 за поиск плюс токены) и проверяет адрес, страну и название. Найденная ссылка сразу идёт клиентам; иначе клиент получает страницу отеля на Kompas. Менеджер может задать или очистить ссылку в карточке тура.',
+        },
+        bookingDailyLimit: {
+          label: 'Поисков ссылок в сутки',
+          hint: 'Сколько поисков на Booking.com worker делает за сутки (по Бишкеку), включая неудачные. 0 — не искать. Расход входит в дневной предел AI.',
+        },
+        sendPhotos: {
+          label: 'Отправлять фото отеля клиенту',
+          hint: 'AI по просьбе клиента или при совете отеля отправляет до 3 фото со страницы отеля на kompastour.com отдельными сообщениями в WhatsApp (WAHA забирает их по адресу). Выключено — AI даёт ссылки на фото текстом.',
         },
       },
       business: {
@@ -691,6 +711,28 @@ export const ru = {
         photo: 'Фото {{number}}',
         photoNote: 'Фото {{number}}: {{note}}',
         fetchedAt: 'Описание поставщика от {{date}}',
+        // The page of the hotel at Kompas and the links for the customer (stage 6, part 5c).
+        fetchedAtPage: 'Описание со страницы Kompas от {{date}}',
+        rooms: 'Номера',
+        roomInRoom: '(в номере: {{items}})',
+        notes: 'Примечания отеля',
+        links: {
+          title: 'Ссылки для клиента',
+          none: 'Ссылки пока нет',
+          customerBooking: 'Отель: Booking.com',
+          customerPage: 'Отель: страница Kompas',
+          tour: 'Тур на сайте Kompas с параметрами',
+          booking: {
+            pending: 'Booking.com: ещё не искали',
+            found: 'Booking.com: найдена автоматически',
+            rejected: 'Booking.com: найденная ссылка не прошла проверку',
+            none: 'Booking.com: нет',
+            manual: 'Booking.com: задана менеджером',
+          },
+          input: 'Ссылка на Booking.com',
+          save: 'Сохранить ссылку',
+          clear: 'Убрать ссылку',
+        },
       },
     },
     // Places left (OFFER_AVAILABILITY, @amin/contracts).
@@ -990,6 +1032,7 @@ export const ru = {
       failed: 'Файл не получен',
       expired: 'Файл удалён по сроку хранения',
       image: 'Фото клиента',
+      hotelPhoto: 'Фото отеля',
       audio: 'Голосовое сообщение',
       download: 'Скачать: {{name}}',
       file: 'файл',

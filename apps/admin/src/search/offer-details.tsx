@@ -12,15 +12,16 @@ import {
   Spoiler,
   Stack,
   Text,
+  TextInput,
 } from '@mantine/core';
 import type { TFunction } from 'i18next';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { formatDateTime, formatDay, formatDecimal } from '../format.js';
 import { priceText } from './search-text.js';
-import { useOfferDetails, useOfferHotel } from './use-search.js';
+import { useOfferDetails, useOfferHotel, useSetBookingLink } from './use-search.js';
 
 /** A line of the card: what, and its value; nothing when the supplier did not say. */
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -97,6 +98,90 @@ function amenityLines(amenities: OfferHotelResponse['amenities'], t: TFunction):
   );
 }
 
+/** A room of the page of the hotel on one line: «name — text (в номере: …)». */
+function roomLine(room: OfferHotelResponse['rooms'][number], t: TFunction): string {
+  const text = room.text === null ? '' : ` — ${room.text}`;
+  const inRoom =
+    room.inRoom.length === 0
+      ? ''
+      : ` ${t('search.card.hotelInfo.roomInRoom', { items: room.inRoom.join(', ') })}`;
+  return `${room.name}${text}${inRoom}`;
+}
+
+/**
+ * The links of the hotel for the customer (stage 6, part 5c): what the AI sends (Booking.com,
+ * else the page at Kompas), the tour at Kompas with the search filled in, and a manager's link at
+ * Booking.com — set or cleared here, shown to the customers at once.
+ */
+function HotelLinksBlock({
+  offerId,
+  links,
+}: {
+  offerId: string;
+  links: OfferHotelResponse['links'];
+}) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState('');
+  const change = useSetBookingLink(offerId);
+  const status = links.bookingStatus ?? 'pending';
+  const customerName =
+    links.customer === null
+      ? null
+      : links.booking !== null && links.customer === links.booking
+        ? t('search.card.hotelInfo.links.customerBooking')
+        : t('search.card.hotelInfo.links.customerPage');
+  return (
+    <Stack gap={6}>
+      <Text size="xs" c="dimmed">
+        {t('search.card.hotelInfo.links.title')}
+      </Text>
+      {links.customer === null ? (
+        <Text size="sm" c="dimmed">
+          {t('search.card.hotelInfo.links.none')}
+        </Text>
+      ) : (
+        <SupplierLink href={links.customer}>{customerName}</SupplierLink>
+      )}
+      {links.tour !== null && (
+        <SupplierLink href={links.tour}>{t('search.card.hotelInfo.links.tour')}</SupplierLink>
+      )}
+      <Text size="sm" c="dimmed">
+        {t(`search.card.hotelInfo.links.booking.${status}`)}
+      </Text>
+      <Group gap="xs" align="flex-end">
+        <TextInput
+          label={t('search.card.hotelInfo.links.input')}
+          placeholder="https://www.booking.com/hotel/…/….html"
+          value={draft}
+          onChange={(event) => setDraft(event.currentTarget.value)}
+          error={change.isError ? errorMessage(change.error, t) : undefined}
+          style={{ flex: 1, minWidth: 240 }}
+        />
+        <Button
+          size="compact-sm"
+          loading={change.isPending}
+          disabled={draft.trim() === ''}
+          onClick={() => {
+            change.mutate(draft.trim(), { onSuccess: () => setDraft('') });
+          }}
+        >
+          {t('search.card.hotelInfo.links.save')}
+        </Button>
+        {links.booking !== null && (
+          <Button
+            size="compact-sm"
+            variant="subtle"
+            loading={change.isPending}
+            onClick={() => change.mutate(null)}
+          >
+            {t('search.card.hotelInfo.links.clear')}
+          </Button>
+        )}
+      </Group>
+    </Stack>
+  );
+}
+
 /**
  * «Об отеле» (stage 5, part 6): the supplier's description of the hotel, read apart from the card
  * (it may have to be asked of the supplier); the photos as links to the supplier's site, never
@@ -113,7 +198,8 @@ function HotelInfo({ offerId }: { offerId: string }) {
     );
   }
   const info = hotel.data;
-  if (info.status === 'off') return null;
+  // The links are the hotel's whatever the description (stage 6, part 5c).
+  if (info.status === 'off') return <HotelLinksBlock offerId={offerId} links={info.links} />;
   return (
     <Stack gap={6}>
       <Text size="xs" c="dimmed">
@@ -166,6 +252,18 @@ function HotelInfo({ offerId }: { offerId: string }) {
           </Stack>
         </Fact>
       )}
+      {info.rooms.length > 0 && (
+        <Fact label={t('search.card.hotelInfo.rooms')}>
+          <Stack gap={2}>
+            {info.rooms.map((room) => (
+              <Text key={room.name} size="sm" style={{ overflowWrap: 'anywhere' }}>
+                {roomLine(room, t)}
+              </Text>
+            ))}
+          </Stack>
+        </Fact>
+      )}
+      <Fact label={t('search.card.hotelInfo.notes')}>{info.notes}</Fact>
       {info.photos.length > 0 && (
         <Group gap="md">
           {info.photos.map((photo, index) => (
@@ -179,9 +277,15 @@ function HotelInfo({ offerId }: { offerId: string }) {
       )}
       {info.fetchedAt !== null && (
         <Text size="xs" c="dimmed">
-          {t('search.card.hotelInfo.fetchedAt', { date: formatDateTime(info.fetchedAt) })}
+          {t(
+            info.source === 'page'
+              ? 'search.card.hotelInfo.fetchedAtPage'
+              : 'search.card.hotelInfo.fetchedAt',
+            { date: formatDateTime(info.fetchedAt) },
+          )}
         </Text>
       )}
+      <HotelLinksBlock offerId={offerId} links={info.links} />
     </Stack>
   );
 }

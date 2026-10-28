@@ -70,6 +70,14 @@ export function toolSummary(
     }
     case 'handoff_to_human':
       return { simulated: true, topic: text(input['reason']) ?? '' };
+    case 'send_hotel_photos': {
+      const photos = out['photos'];
+      return {
+        offer: text(input['offer']) ?? '',
+        status: text(out['status']) ?? '',
+        photos: typeof photos === 'number' ? photos : list(photos).length,
+      };
+    }
     default:
       return {};
   }

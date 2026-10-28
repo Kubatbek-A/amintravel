@@ -339,6 +339,29 @@ export class WahaClient {
   }
 
   /**
+   * Sends an image at a public address with the id given before (stage 6, part 5c: a photo of a
+   * hotel; WAHA fetches the file itself — `file.url`, the engines table of WAHA 2026.9.2 lists
+   * `POST /api/sendImage` for GOWS). `caption` — the text under it, when there is one.
+   */
+  async sendImage(
+    message: { chatId: string; id: string; url: string; mimeType: string; caption: string },
+    signal: AbortSignal,
+  ): Promise<void> {
+    await this.#do('send the image', {
+      method: 'POST',
+      path: ['api', 'sendImage'],
+      body: {
+        session: WAHA_SESSION,
+        chatId: message.chatId,
+        id: message.id,
+        file: { mimetype: message.mimeType, url: message.url, filename: 'photo.jpg' },
+        ...(message.caption === '' ? {} : { caption: message.caption }),
+      },
+      signal,
+    });
+  }
+
+  /**
    * Gives our own message a new text (`PUT /api/{session}/chats/{chatId}/messages/{messageId}`;
    * WhatsApp lets its sender edit it within 15 minutes). `messageId` in WAHA's serialized form,
    * `true_<chat>_<id>`.

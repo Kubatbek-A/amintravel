@@ -40,6 +40,8 @@ const summary: OfferSummary = {
   flightThere: 'few',
   flightBack: 'request',
   instantConfirmation: null,
+  hotelLink: null,
+  tourLink: null,
 };
 
 /** The card of the live price of Kompas as `GET /api/offers/:id` gives it. */
@@ -88,6 +90,10 @@ const HOTEL: OfferHotelResponse = {
     { url: 'https://img.example/2.jpg', note: null },
   ],
   fetchedAt: FOUND_AT,
+  source: 'supplier',
+  rooms: [],
+  notes: null,
+  links: { customer: null, booking: null, bookingStatus: null, page: null, tour: null },
 };
 
 const NO_HOTEL: OfferHotelResponse = {
@@ -99,6 +105,10 @@ const NO_HOTEL: OfferHotelResponse = {
   amenities: [],
   photos: [],
   fetchedAt: null,
+  source: null,
+  rooms: [],
+  notes: null,
+  links: { customer: null, booking: null, bookingStatus: null, page: null, tour: null },
 };
 
 const RESULTS: SearchResults = {
@@ -320,6 +330,83 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     expect(calls(api, `GET /api/offers/${OFFER_ID}/hotel`)).toHaveLength(1);
   });
 
+  it('shows the links of the hotel for the customer and the rooms of the page, and lets a manager set the link at Booking.com (stage 6, part 5c)', async () => {
+    const WITH_PAGE: OfferHotelResponse = {
+      ...HOTEL,
+      source: 'page',
+      rooms: [
+        {
+          name: 'Pool View Garden Room',
+          text: '45 м², вид на бассейн',
+          inRoom: ['Кондиционер', 'Мини-бар (платно)'],
+        },
+        { name: 'Luxury Sea View Room', text: null, inRoom: [] },
+      ],
+      notes: 'check in: 15:00 | check out: 12:00',
+      links: {
+        customer: 'https://kompastour.com/kg/rus/country/uae/sharjah/red_castle_hotel/',
+        booking: null,
+        bookingStatus: 'pending',
+        page: 'https://kompastour.com/kg/rus/country/uae/sharjah/red_castle_hotel/',
+        tour: 'https://kompastour.com/kg/rus/tours/uae/red_castle_hotel/?tours_from_id=1',
+      },
+    };
+    const { api, user, dialog } = await openFromConversation((api) => {
+      api.on('GET', `/offers/${OFFER_ID}/hotel`, { status: 200, body: WITH_PAGE });
+      api.on('PUT', `/offers/${OFFER_ID}/booking-link`, (init) => {
+        const body = JSON.parse(init.body as string) as { url: string | null };
+        return {
+          status: 200,
+          body: {
+            ...WITH_PAGE.links,
+            customer: body.url ?? WITH_PAGE.links.page,
+            booking: body.url,
+            bookingStatus: body.url === null ? 'none' : 'manual',
+          },
+        };
+      });
+    });
+
+    expect(await dialog.findByText('Ссылки для клиента')).toBeInTheDocument();
+    const customer = dialog.getByRole('link', { name: 'Отель: страница Kompas' });
+    expect(customer).toHaveAttribute('href', WITH_PAGE.links.customer);
+    expect(dialog.getByRole('link', { name: 'Тур на сайте Kompas с параметрами' })).toHaveAttribute(
+      'href',
+      WITH_PAGE.links.tour,
+    );
+    expect(dialog.getByText('Booking.com: ещё не искали')).toBeInTheDocument();
+    expect(
+      dialog.getByText(
+        'Pool View Garden Room — 45 м², вид на бассейн (в номере: Кондиционер, Мини-бар (платно))',
+      ),
+    ).toBeInTheDocument();
+    expect(dialog.getByText('Luxury Sea View Room')).toBeInTheDocument();
+    expect(dialog.getByText('check in: 15:00 | check out: 12:00')).toBeInTheDocument();
+    expect(
+      dialog.getByText(`Описание со страницы Kompas от ${formatDateTime(FOUND_AT)}`),
+    ).toBeInTheDocument();
+
+    await user.type(
+      dialog.getByRole('textbox', { name: 'Ссылка на Booking.com' }),
+      'https://www.booking.com/hotel/ae/red-castle.html',
+    );
+    await user.click(dialog.getByRole('button', { name: 'Сохранить ссылку' }));
+
+    expect(await dialog.findByRole('link', { name: 'Отель: Booking.com' })).toHaveAttribute(
+      'href',
+      'https://www.booking.com/hotel/ae/red-castle.html',
+    );
+    expect(dialog.getByText('Booking.com: задана менеджером')).toBeInTheDocument();
+    expect(calls(api, `PUT /api/offers/${OFFER_ID}/booking-link`).map((call) => call.body)).toEqual(
+      [{ url: 'https://www.booking.com/hotel/ae/red-castle.html' }],
+    );
+
+    await user.click(dialog.getByRole('button', { name: 'Убрать ссылку' }));
+
+    expect(await dialog.findByText('Booking.com: нет')).toBeInTheDocument();
+    expect(calls(api, `PUT /api/offers/${OFFER_ID}/booking-link`)).toHaveLength(2);
+  });
+
   it('says when the supplier has no description of the hotel', async () => {
     const { dialog } = await openFromConversation((api) => {
       api.on('GET', `/offers/${OFFER_ID}/hotel`, { status: 200, body: NO_HOTEL });
@@ -340,6 +427,8 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
       expect(dialog.queryByText('Описание отеля загружается…')).toBeNull();
     });
     expect(dialog.queryByText('Об отеле')).toBeNull();
+    expect(dialog.getByText('Ссылки для клиента')).toBeInTheDocument();
+    expect(dialog.getByText('Ссылки пока нет')).toBeInTheDocument();
     expect(calls(api, `GET /api/offers/${OFFER_ID}/hotel`)).toHaveLength(1);
   });
 

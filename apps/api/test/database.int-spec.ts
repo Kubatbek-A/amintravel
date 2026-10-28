@@ -43,6 +43,8 @@ describe('database module', () => {
       'customer_identities',
       'customers',
       'file_removals',
+      'hotel_links',
+      'hotel_matches',
       'knowledge_article_versions',
       'knowledge_articles',
       'lead_events',

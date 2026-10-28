@@ -1,4 +1,10 @@
 import * as z from 'zod';
+import {
+  HOTEL_DETAILS_SOURCES,
+  OFFER_HOTEL_ROOMS_MAX,
+  OfferHotelLinksSchema,
+  OfferHotelRoomSchema,
+} from './hotels.js';
 import { OfferSummarySchema } from './search.js';
 
 /*
@@ -102,6 +108,17 @@ export const OfferHotelResponseSchema = z.object({
   photos: z.array(OfferHotelPhotoSchema).max(OFFER_HOTEL_PHOTOS_MAX),
   /** When the supplier gave the description. ISO 8601 with time zone; null unless `found`. */
   fetchedAt: z.iso.datetime({ offset: true }).nullable(),
+  /**
+   * Where the description came from (stage 6, part 5c): the supplier's API, or the page of the
+   * hotel at Kompas — also for a hotel of another supplier matched to it; null unless `found`.
+   */
+  source: z.enum(HOTEL_DETAILS_SOURCES).nullable(),
+  /** The rooms as the page describes them; none unless from a page. */
+  rooms: z.array(OfferHotelRoomSchema).max(OFFER_HOTEL_ROOMS_MAX),
+  /** What the page notes apart (check-in, check-out, a deposit); null unless from a page. */
+  notes: z.string().nullable(),
+  /** The links of the hotel, whatever the status of the description. */
+  links: OfferHotelLinksSchema,
 });
 export type OfferHotelResponse = z.infer<typeof OfferHotelResponseSchema>;
 

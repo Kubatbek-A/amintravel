@@ -318,7 +318,9 @@ export class EvalWorld {
       searchedAt: now.toISOString(),
       suppliers: [supplier],
       total: offers.length,
-      offers: offers.slice(0, options.pageSize ?? offers.length).map(toOfferSummary),
+      offers: offers
+        .slice(0, options.pageSize ?? offers.length)
+        .map((offer) => toOfferSummary(offer)),
     });
   }
 
@@ -463,6 +465,7 @@ export class EvalWorld {
       flightBack: 'few',
       instantConfirmation: true,
       raw: {},
+      hotelKey: null,
       createdAt: now,
       supplierCode: EVAL_SUPPLIER,
     };
@@ -659,6 +662,9 @@ export const EVAL_HOTEL_INFO: HotelInfo = {
   ],
   photos: [],
   fetchedAt: new Date('2026-10-01T00:00:00Z'),
+  source: 'supplier',
+  rooms: [],
+  notes: null,
 };
 
 /** The descriptions of the hotels of the test dialogues (HotelDetails's `forOffer`): one for all. */

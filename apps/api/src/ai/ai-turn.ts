@@ -6,6 +6,7 @@ import type {
   ResponseInputItem,
   ResponseOutputMessage,
 } from 'openai/resources/responses/responses';
+import type { ReplyPhotos } from '../conversations/reply-photos.js';
 import type { AiHandoff } from '../conversations/system-notes.js';
 import { PRIVACY_PAGE_URL, withPrivacyLink } from '../privacy/privacy-link.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -65,6 +66,8 @@ export interface AiTurnReply {
    * (OutgoingMessages: the last reply, the mode and the note in one transaction).
    */
   handoff: AiHandoff | null;
+  /** The photos of a hotel to send after the reply (stage 6, part 5c); none or null when none. */
+  photos?: ReplyPhotos | null;
 }
 
 /**
@@ -169,6 +172,8 @@ export class AiTurn {
     });
     // What the tools asked: a lead outweighs a request for a manager (its note says more).
     let handoff: AiHandoff | null = null;
+    // The photos of a hotel to send after the reply (stage 6, part 5c): the last call's.
+    let photos: ReplyPhotos | null = null;
     // One per pass: the new prices told in it (create_lead).
     const toolContext: ToolContext = {
       conversationId,
@@ -263,6 +268,7 @@ export class AiTurn {
             language: context.language,
             steps: step,
             handoff,
+            photos,
           };
         }
         if (last) return await fail(new AiTurnError('step_limit', 'failed', runId));
@@ -305,6 +311,7 @@ export class AiTurn {
             durationMs: performance.now() - callStarted,
           });
           if (result.handoff !== undefined && handoff?.reason !== 'lead') handoff = result.handoff;
+          if (result.photos !== undefined) photos = result.photos;
           input.push({
             type: 'function_call_output',
             call_id: call.call_id,

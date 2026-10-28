@@ -71,6 +71,11 @@ export interface OutgoingMessage {
    * whether it is ours (`fromMe`) or the customer's.
    */
   replyTo?: { externalId: string; fromMe: boolean };
+  /**
+   * A photo (stage 6, part 5c): the message is an image at a public address the channel fetches
+   * itself (a photo of a hotel at kompastour.com); `text` is its caption, maybe empty.
+   */
+  image?: { url: string; mimeType: string };
 }
 
 /**

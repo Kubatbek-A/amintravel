@@ -384,6 +384,67 @@ export const aiTestTurnQueue = defineQueue<AiTestTurnJob>(AI_TEST_TURN_QUEUE, {
   deleteAfterSeconds: 60 * 60,
 });
 
+/*
+ * The hotels across the suppliers (stage 6, part 5c): the jobs of the worker that read the site of
+ * Kompas and OpenAI's web search. Each job carries ids only (a supplier's id and the supplier's id
+ * of a hotel): nothing of a customer is near.
+ */
+/**
+ * `hotel.sync`: once a day, 23:30 UTC (05:30 in Bishkek, after the catalog syncs of 22:00) —
+ * the site map of Kompas gives the pages of the hotels of its catalog that have none yet, then the
+ * hotels of the other suppliers are matched with the hotels of Kompas (HotelSync). One waits or
+ * runs at a time (`exclusive`, HOTEL_SYNC_KEY); no retry — the next day is the retry; half an hour
+ * at most (the site map is 3 MB, the catalogs some ten thousand rows).
+ */
+export const HOTEL_SYNC_QUEUE = 'hotel.sync';
+export const HOTEL_SYNC_CRON = '30 23 * * *';
+/** The `singletonKey` of every job of the queue. */
+export const HOTEL_SYNC_KEY = 'hotels';
+export const hotelSyncQueue = defineQueue<Record<string, never>>(HOTEL_SYNC_QUEUE, {
+  policy: 'exclusive',
+  retryLimit: 0,
+  expireInSeconds: 30 * 60,
+});
+
+/** A hotel a job is about: the supplier and the supplier's id of it. */
+export interface HotelJob {
+  supplierId: string;
+  externalId: string;
+}
+/** The `singletonKey` of a job about a hotel: one job per hotel at a time. */
+export const hotelJobKey = (hotel: HotelJob): string => `${hotel.supplierId}:${hotel.externalId}`;
+
+/**
+ * `hotel.page`: the page of one hotel at Kompas, read into `supplier_hotel_details` (KompasPages),
+ * asked by the web role when the card of a tour needs a description it does not have. One job per
+ * hotel at a time (`exclusive`, `hotelJobKey`); no retry (the next card asks again); a minute at
+ * most (a request has 15 s); a finished job goes in an hour.
+ */
+export const HOTEL_PAGE_QUEUE = 'hotel.page';
+export type HotelPageJob = HotelJob;
+export const hotelPageQueue = defineQueue<HotelPageJob>(HOTEL_PAGE_QUEUE, {
+  policy: 'exclusive',
+  retryLimit: 0,
+  expireInSeconds: 60,
+  deleteAfterSeconds: 60 * 60,
+});
+
+/**
+ * `hotel.link`: the search of the page of one hotel at Booking.com (HotelLinkSearch: a web search
+ * of OpenAI, the answer checked by the code), asked when the hotel is shown to a customer. One
+ * job per hotel at a time (`exclusive`, `hotelJobKey`); no retry — a hotel left `pending` is asked
+ * for again when it is shown again; two minutes at most (a request has 25 s); a finished job goes
+ * in an hour.
+ */
+export const HOTEL_LINK_QUEUE = 'hotel.link';
+export type HotelLinkJob = HotelJob;
+export const hotelLinkQueue = defineQueue<HotelLinkJob>(HOTEL_LINK_QUEUE, {
+  policy: 'exclusive',
+  retryLimit: 0,
+  expireInSeconds: 120,
+  deleteAfterSeconds: 60 * 60,
+});
+
 /**
  * `system.watch` (stage 6, part 2): the alerts of the platform, once a minute — the rules of the
  * map of stage 6 (section 3б) over counts of the database, the disk, the status of the backups and
@@ -428,6 +489,9 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   aiReplyQueue,
   aiTestTurnQueue,
   systemWatchQueue,
+  hotelSyncQueue,
+  hotelPageQueue,
+  hotelLinkQueue,
 ];
 
 export interface ScheduleDefinition {
@@ -451,6 +515,7 @@ export const APP_SCHEDULES: readonly ScheduleDefinition[] = [
   { queue: WHATSAPP_CONTACTS_QUEUE, cron: WHATSAPP_CONTACTS_CRON, key: WHATSAPP_CONTACTS_KEY },
   { queue: CHANNEL_WATCHDOG_QUEUE, cron: CHANNEL_WATCHDOG_CRON, key: CHANNEL_JOB_KEY },
   { queue: SYSTEM_WATCH_QUEUE, cron: SYSTEM_WATCH_CRON, key: SYSTEM_WATCH_KEY },
+  { queue: HOTEL_SYNC_QUEUE, cron: HOTEL_SYNC_CRON, key: HOTEL_SYNC_KEY },
 ];
 
 export function queueByName(name: string): QueueDefinition | undefined {

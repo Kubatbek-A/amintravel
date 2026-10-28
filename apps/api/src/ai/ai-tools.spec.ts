@@ -46,12 +46,22 @@ const OFFER: OfferSummary = {
   flightThere: 'yes',
   flightBack: 'yes',
   instantConfirmation: null,
+  hotelLink: null,
+  tourLink: null,
 };
+
+/** Every search the tools asked for: its request and its options. */
+const searched: { query: unknown; options: unknown }[] = [];
 
 /** The tools with the results of a search given by the test. */
 const toolsFinding = (results: SearchResults) =>
   new AiTools(
-    { search: () => Promise.resolve(results) },
+    {
+      search: (query, options) => {
+        searched.push({ query, options });
+        return Promise.resolve(results);
+      },
+    },
     { options: unused },
     {
       number: (_id, ids) => Promise.resolve(new Map(ids.map((id, index) => [id, index + 1]))),
@@ -100,8 +110,12 @@ describe('the tool search_tours and a budget it could not apply (stage 4, part 7
     expect(result.output).toMatchObject({
       status: 'found',
       budget_missing_rates: ['USD'],
-      offers: [{ offer: 'T1', price: '1 524,20 USD', price_kgs: null }],
+      offers: [
+        { offer: 'T1', price: '1 524,20 USD', price_kgs: null, link: null, tour_link: null },
+      ],
     });
+    // The AI's search: one offer per hotel, the links with the searches of the missing ones.
+    expect(searched.at(-1)?.options).toMatchObject({ forAi: true });
     const search = tools.definitions.find((definition) => definition.name === 'search_tours');
     expect(search?.description).toContain('budget_missing_rates');
   });

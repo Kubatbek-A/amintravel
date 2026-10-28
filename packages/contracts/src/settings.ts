@@ -22,6 +22,7 @@ export const SETTING_GROUPS = [
   'media',
   'pace',
   'search',
+  'hotels',
   'business',
   'whatsapp',
   'watchdog',
@@ -323,6 +324,18 @@ export const SETTINGS = {
   'search.cacheMinutes': integerSetting('search', { min: 0, max: 60, unit: 'minutes' }, 5),
   /** How many of the best offers of a search the AI gets. */
   'search.offersForAi': integerSetting('search', { min: 1, max: 20, unit: 'count' }, 8),
+  /*
+   * The hotels across the suppliers (stage 6, part 5c): the pages of the hotels at Kompas and the
+   * links at Booking.com. On by default: the owner asked for exactly this behaviour.
+   */
+  /** The description of a hotel is read from its page at kompastour.com (also for Crystal Bay). */
+  'hotels.kompasPages': switchSetting('hotels', true),
+  /** The worker looks for the page of a hotel at Booking.com (a web search of OpenAI, once a hotel). */
+  'hotels.bookingLinks': switchSetting('hotels', true),
+  /** Searches of links at Booking.com a day, at most (about $0.01 each over the tokens). */
+  'hotels.bookingDailyLimit': integerSetting('hotels', { min: 0, max: 500, unit: 'count' }, 50),
+  /** The AI sends the customer photos of a hotel (up to three, from its page at Kompas) through WhatsApp. */
+  'hotels.sendPhotos': switchSetting('hotels', true),
   /** Som per unit of a supplier's currency, for the som price shown next to it. */
   'business.kgsRates': kgsRatesSetting('business'),
   /** When the managers work, by Bishkek time. */

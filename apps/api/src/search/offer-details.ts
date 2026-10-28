@@ -1,4 +1,9 @@
-import type { OfferDetails, OfferHotelResponse } from '@amin/contracts';
+import {
+  EMPTY_HOTEL_LINKS,
+  type OfferDetails,
+  type OfferHotelLinks,
+  type OfferHotelResponse,
+} from '@amin/contracts';
 import * as z from 'zod';
 import type { HotelInfo } from './hotel-details.js';
 import { type OfferCardRow, toOfferSummary } from './search-store.js';
@@ -39,8 +44,14 @@ const RawSchema = z.object({
   bookable: said(z.boolean()),
 });
 
-/** The description of a hotel as `GET /api/offers/:id/hotel` answers it (stage 5, part 6). */
-export function toOfferHotel(info: HotelInfo): OfferHotelResponse {
+/**
+ * The description of a hotel as `GET /api/offers/:id/hotel` answers it (stage 5, part 6), with the
+ * links of the hotel (stage 6, part 5c: whatever the status of the description).
+ */
+export function toOfferHotel(
+  info: HotelInfo,
+  links: OfferHotelLinks = EMPTY_HOTEL_LINKS,
+): OfferHotelResponse {
   if (info.status !== 'found') {
     return {
       status: info.status,
@@ -51,6 +62,10 @@ export function toOfferHotel(info: HotelInfo): OfferHotelResponse {
       amenities: [],
       photos: [],
       fetchedAt: null,
+      source: null,
+      rooms: [],
+      notes: null,
+      links,
     };
   }
   return {
@@ -66,6 +81,10 @@ export function toOfferHotel(info: HotelInfo): OfferHotelResponse {
     })),
     photos: info.photos.map(({ url, note }) => ({ url, note: note ?? null })),
     fetchedAt: info.fetchedAt.toISOString(),
+    source: 'supplier',
+    rooms: [],
+    notes: null,
+    links,
   };
 }
 

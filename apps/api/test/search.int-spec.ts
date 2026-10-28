@@ -6,6 +6,9 @@ import { Secret } from '../src/config/secret.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
 import { offers, searches, supplierDepartures, suppliers } from '../src/db/schema.js';
+import { HotelLinks } from '../src/hotels/hotel-links.js';
+import { HotelMatches } from '../src/hotels/hotel-matches.js';
+import { KompasPages } from '../src/hotels/kompas-pages.js';
 import { SearchCatalog } from '../src/search/search-catalog.js';
 import { addDays } from '../src/search/search-plan.js';
 import { SearchStore } from '../src/search/search-store.js';
@@ -94,6 +97,9 @@ describe('SearchService', () => {
       stub,
       logger,
       deadlineMs,
+      app.get(HotelMatches),
+      app.get(KompasPages),
+      app.get(HotelLinks),
     );
   };
 

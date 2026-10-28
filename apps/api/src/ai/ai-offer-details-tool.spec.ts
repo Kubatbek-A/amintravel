@@ -1,5 +1,6 @@
 import { type SettingKey, settingDefinition } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
+import type { HotelLinks } from '../hotels/hotel-links.js';
 import type { HotelDetails, HotelInfo, HotelRef } from '../search/hotel-details.js';
 import { AiTools } from './ai-tools.js';
 import type { ShownOffer } from './conversation-offers.js';
@@ -40,6 +41,7 @@ const OFFER: ShownOffer = {
   flightThere: 'few',
   flightBack: 'request',
   instantConfirmation: null,
+  hotelKey: null,
   raw: {
     checkOut: '2026-11-10',
     hotelNights: 6,
@@ -61,13 +63,24 @@ const OFFER: ShownOffer = {
   number: 1,
 };
 
-/** The tools with the offer T1 and the descriptions of hotels the test gives. */
-function toolsWith(info: HotelInfo, offer: ShownOffer = OFFER) {
+/** The tools with the offer T1, the descriptions of hotels and the links the test gives. */
+function toolsWith(
+  info: HotelInfo,
+  offer: ShownOffer = OFFER,
+  links: { hotel: string | null; tour: string | null } = { hotel: null, tour: null },
+) {
   const asked: [HotelRef, number][] = [];
   const hotels: Pick<HotelDetails, 'forOffer'> = {
     forOffer: (hotel, waitMs) => {
       asked.push([hotel, waitMs]);
       return Promise.resolve(info);
+    },
+  };
+  const linksAsked: { offerId: string; ensure: boolean | undefined }[] = [];
+  const hotelLinks: Pick<HotelLinks, 'linkFor'> = {
+    linkFor: (shown, options) => {
+      linksAsked.push({ offerId: shown.id, ensure: options?.ensure });
+      return Promise.resolve(links);
     },
   };
   const tools = new AiTools(
@@ -82,8 +95,9 @@ function toolsWith(info: HotelInfo, offer: ShownOffer = OFFER) {
     { active: unused },
     undefined,
     hotels,
+    hotelLinks,
   );
-  return { tools, asked };
+  return { tools, asked, linksAsked };
 }
 
 const FOUND: HotelInfo = {
@@ -95,6 +109,16 @@ const FOUND: HotelInfo = {
   amenities: [{ group: 'Пляж', name: 'Песчаный пляж' }],
   photos: [{ url: 'https://img.example/1.jpg', note: 'Корпус' }],
   fetchedAt: new Date('2026-10-14T05:00:00.000Z'),
+  source: 'page',
+  rooms: [
+    {
+      name: 'Standard Room',
+      text: '30 м², вид на сад',
+      inRoom: ['Кондиционер', 'Мини-бар (платно)'],
+    },
+    { name: 'Sea View', inRoom: [] },
+  ],
+  notes: 'check in: 15:00 | check out: 12:00\nЕсть депозит',
 };
 
 const details = (tools: AiTools) => tools.call('get_offer_details', '{"offer":"T1"}', CONTEXT);
@@ -147,9 +171,9 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
       'early',
       'receiving',
       'bookable',
-      'url',
-      'tour',
-      'https://',
+      'hotelUrl',
+      'tourUrl',
+      'redirect',
       'комиссия',
       'без штрафа',
       'Корпус',
@@ -275,5 +299,42 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
     const result = await details(toolsWith(FOUND, offer).tools);
 
     expect(result.output['hotel_features']).toEqual(['Family']);
+  });
+});
+
+describe('the links, the rooms and the notes of the hotel (stage 6, part 5c)', () => {
+  it('gives the links of the hotel and the tour, asking for the search of a missing one, and the rooms and the notes on one line each', async () => {
+    const { tools, linksAsked } = toolsWith(FOUND, OFFER, {
+      hotel: 'https://www.booking.com/hotel/ae/red-castle.html',
+      tour: 'https://kompastour.com/kg/rus/tours/uae/red_castle_hotel/?tours_from_id=1',
+    });
+
+    const result = await details(tools);
+
+    expect(linksAsked).toEqual([{ offerId: OFFER.id, ensure: true }]);
+    expect(result.output).toMatchObject({
+      hotel_link: 'https://www.booking.com/hotel/ae/red-castle.html',
+      tour_link: 'https://kompastour.com/kg/rus/tours/uae/red_castle_hotel/?tours_from_id=1',
+      hotel_rooms:
+        'Standard Room — 30 м², вид на сад (в номере: Кондиционер, Мини-бар (платно)); Sea View',
+      hotel_stay_rules: 'check in: 15:00 | check out: 12:00 Есть депозит',
+    });
+    const description = tools.definitions.find(
+      (definition) => definition.name === 'get_offer_details',
+    )!.description;
+    expect(description).toContain('hotel_link');
+    expect(description).toContain('tour_link');
+    expect(description).toContain('hotel_rooms');
+  });
+
+  it('gives null links, rooms and notes for a hotel without them', async () => {
+    const result = await details(toolsWith({ status: 'none' }).tools);
+
+    expect(result.output).toMatchObject({
+      hotel_link: null,
+      tour_link: null,
+      hotel_rooms: null,
+      hotel_stay_rules: null,
+    });
   });
 });

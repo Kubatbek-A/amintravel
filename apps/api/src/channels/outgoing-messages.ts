@@ -1,3 +1,4 @@
+import { HOTEL_PHOTOS_TO_SEND } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type pg from 'pg';
@@ -9,11 +10,18 @@ import {
   modeChangedAtFor,
 } from '../conversations/conversation-modes.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
+import type { ReplyPhotos } from '../conversations/reply-photos.js';
 import { type AiHandoff, addModeNote } from '../conversations/system-notes.js';
 import { announce } from '../db/change-notifications.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
-import { conversations, customerIdentities, messages } from '../db/schema.js';
+import {
+  attachments,
+  type Channel,
+  conversations,
+  customerIdentities,
+  messages,
+} from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
 import { messageSendQueue } from '../queue/queues.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -23,7 +31,14 @@ import { SettingsService } from '../settings/settings.service.js';
  * reply with `handoff` is its last before the conversation goes to a manager (stage 4, part 3).
  */
 export type OutgoingReply =
-  | { conversationId: string; author: 'ai'; text: string; handoff?: AiHandoff }
+  | {
+      conversationId: string;
+      author: 'ai';
+      text: string;
+      handoff?: AiHandoff;
+      /** The photos of a hotel to send after the reply (stage 6, part 5c). */
+      photos?: ReplyPhotos;
+    }
   | {
       conversationId: string;
       author: 'manager';
@@ -188,6 +203,15 @@ export class OutgoingMessages {
           },
           { tx },
         );
+        if (reply.author === 'ai' && reply.photos !== undefined) {
+          await this.#queuePhotos(
+            tx,
+            reply.conversationId,
+            conversation.channel,
+            reply.photos,
+            reply.handoff !== undefined,
+          );
+        }
         if (reply.author === 'ai' && reply.handoff !== undefined) {
           await this.#handOver(tx, reply.conversationId, reply.handoff);
         }
@@ -195,6 +219,50 @@ export class OutgoingMessages {
         return { outcome: 'queued', messageId: message!.id };
       }),
     );
+  }
+
+  /**
+   * The photos of a hotel after the AI's reply (stage 6, part 5c): a message of an image for each
+   * address, at most HOTEL_PHOTOS_TO_SEND, the caption on the first, each with an attachment that
+   * has the address and no file of ours (`linked`) and its own job of `message.send` — they go in
+   * the order written, after the reply (MessageSender keeps the order). With the reply's
+   * `handoff_final`: the AI's last messages go although the mode is `human` then.
+   */
+  async #queuePhotos(
+    tx: Tx,
+    conversationId: string,
+    channel: Channel,
+    photos: ReplyPhotos,
+    handoffFinal: boolean,
+  ): Promise<void> {
+    const urls = photos.urls.slice(0, HOTEL_PHOTOS_TO_SEND);
+    for (const [index, url] of urls.entries()) {
+      const [message] = await tx
+        .insert(messages)
+        .values({
+          conversationId,
+          channel,
+          direction: 'out',
+          author: 'ai',
+          managerId: null,
+          type: 'image',
+          text: index === 0 ? photos.caption : null,
+          status: 'queued',
+          occurredAt: sql`now()`,
+          replyToId: null,
+          handoffFinal,
+        })
+        .returning({ id: messages.id });
+      await tx.insert(attachments).values({
+        messageId: message!.id,
+        position: 0,
+        mimeType: 'image/jpeg',
+        fileName: `photo-${index + 1}.jpg`,
+        status: 'linked',
+        sourceUrl: url,
+      });
+      await this.queue.enqueue(messageSendQueue, { messageId: message!.id }, { tx });
+    }
   }
 
   /**

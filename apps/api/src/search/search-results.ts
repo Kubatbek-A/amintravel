@@ -9,6 +9,7 @@ import {
 } from '@amin/contracts';
 import { convertToCents, multiplyToCents, toCents } from '../money/money.js';
 import { isSellable, type SupplierOffer } from '../suppliers/travel-supplier.js';
+import { normalizeName } from './search-plan.js';
 import type { OfferRecord } from './search-store.js';
 
 /*
@@ -193,3 +194,39 @@ export function compareOffers(one: OfferRecord, other: OfferRecord): number {
 
 const compareText = (one: string, other: string): number =>
   one < other ? -1 : one > other ? 1 : 0;
+
+/** The key of the hotel an offer stands for (`offers.hotel_key`, stage 6, part 5c). */
+export const hotelKeyOf = (supplierId: string, hotelExternalId: string): string =>
+  `${supplierId}:${hotelExternalId}`;
+
+/**
+ * The offers without the twins of the same tour (stage 6, part 5c; the owner's decision 1): of
+ * two offers of the same hotel (`hotelKey`; an offer without one is its own hotel), departure,
+ * nights, room and meal (compared by `normalizeName`) the first stays — the cheapest, as `records`
+ * are sorted by price. How many went is counted for the log.
+ */
+export function dropTwinOffers(records: readonly OfferRecord[]): {
+  kept: OfferRecord[];
+  dropped: number;
+} {
+  const seen = new Set<string>();
+  const kept: OfferRecord[] = [];
+  let dropped = 0;
+  for (const record of records) {
+    const hotel = record.hotelKey ?? hotelKeyOf(record.supplierId, record.hotelExternalId);
+    const key = [
+      hotel,
+      record.checkIn,
+      record.nights,
+      normalizeName(record.room),
+      normalizeName(record.meal),
+    ].join('|');
+    if (seen.has(key)) {
+      dropped += 1;
+      continue;
+    }
+    seen.add(key);
+    kept.push(record);
+  }
+  return { kept, dropped };
+}

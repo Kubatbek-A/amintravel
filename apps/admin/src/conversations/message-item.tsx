@@ -130,6 +130,13 @@ function ExtractNote({ file }: { file: AttachmentView }) {
  */
 function Attachment({ file }: { file: AttachmentView }) {
   const { t } = useTranslation();
+  if (file.status === 'linked') {
+    // A photo of a hotel sent to the customer (stage 6, part 5c): at its address, no file of ours.
+    if (file.sourceUrl === undefined || file.sourceUrl === null) return null;
+    return (
+      <Image src={file.sourceUrl} alt={t('conversations.files.hotelPhoto')} maw={320} radius="sm" />
+    );
+  }
   if (file.status === 'pending') {
     return (
       <Text size="sm" c="dimmed">

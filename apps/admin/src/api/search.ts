@@ -1,6 +1,9 @@
 import {
+  type BookingLinkChange,
   type BudgetCurrenciesResponse,
   BudgetCurrenciesResponseSchema,
+  type OfferHotelLinks,
+  OfferHotelLinksSchema,
   type OfferDetails,
   OfferDetailsSchema,
   type OfferHotelResponse,
@@ -63,6 +66,15 @@ export function getOfferHotel(offerId: string, signal?: AbortSignal): Promise<Of
   return apiRequest(`/offers/${encodeURIComponent(offerId)}/hotel`, {
     schema: OfferHotelResponseSchema,
     signal,
+  });
+}
+
+/** A manager's link of the hotel at Booking.com, or none (stage 6, part 5c). */
+export function setBookingLink(offerId: string, body: BookingLinkChange): Promise<OfferHotelLinks> {
+  return apiRequest(`/offers/${encodeURIComponent(offerId)}/booking-link`, {
+    method: 'PUT',
+    body,
+    schema: OfferHotelLinksSchema,
   });
 }
 

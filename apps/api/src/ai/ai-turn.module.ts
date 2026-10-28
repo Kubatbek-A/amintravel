@@ -1,6 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import type { AppConfig } from '../config/config.js';
 import { APP_CONFIG } from '../config/config.module.js';
+import { HotelsModule } from '../hotels/hotels.module.js';
 import { KnowledgeSearch } from '../knowledge/knowledge-search.js';
 import { PRIVACY_PAGE_URL, privacyPageUrl } from '../privacy/privacy-link.js';
 import { SearchCoreModule } from '../search/search-core.module.js';
@@ -36,7 +37,7 @@ export class AiTurnModule {
   static forRoot(options: AiTurnModuleOptions = {}): DynamicModule {
     return {
       module: AiTurnModule,
-      imports: [AiModule, SearchCoreModule],
+      imports: [AiModule, SearchCoreModule, HotelsModule],
       providers: [
         {
           provide: MODEL_CLIENT,

@@ -355,3 +355,33 @@ describe('the gateway of WhatsApp (WAHA)', () => {
     expect(forgotten).toEqual([at]);
   });
 });
+
+describe('a photo of a hotel (stage 6, part 5c)', () => {
+  it('sends an image by its address with the caption and the id given before, after stopping typing', async () => {
+    const { gateway, calls } = gatewayOver();
+
+    await gateway.send(
+      {
+        ...MESSAGE,
+        text: 'Sunny Bay Resort 4*',
+        image: { url: 'https://kompastour.com/useruploads/hotels/h1.jpg', mimeType: 'image/jpeg' },
+      },
+      signal,
+    );
+
+    expect(calls).toEqual([
+      ['stopTyping', CHAT],
+      [
+        'sendImage',
+        {
+          chatId: CHAT,
+          id: MESSAGE.externalId,
+          url: 'https://kompastour.com/useruploads/hotels/h1.jpg',
+          mimeType: 'image/jpeg',
+          caption: 'Sunny Bay Resort 4*',
+        },
+      ],
+      ['presence', 'offline'],
+    ]);
+  });
+});

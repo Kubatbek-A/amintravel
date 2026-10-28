@@ -191,6 +191,7 @@ describe('the tools of the AI', () => {
       'search_knowledge_base',
       'create_lead',
       'handoff_to_human',
+      'send_hotel_photos',
     ]);
     for (const definition of tools.definitions) {
       expect(definition).toMatchObject({ type: 'function', strict: true });

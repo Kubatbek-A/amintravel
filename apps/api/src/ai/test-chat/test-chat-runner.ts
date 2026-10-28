@@ -7,6 +7,7 @@ import { InjectDb } from '../../db/database.module.js';
 import { aiTestTurns } from '../../db/schema.js';
 import { KnowledgeSearch } from '../../knowledge/knowledge-search.js';
 import { PRIVACY_PAGE_URL } from '../../privacy/privacy-link.js';
+import { HotelLinks } from '../../hotels/hotel-links.js';
 import { HotelDetails } from '../../search/hotel-details.js';
 import { SearchOptionsService } from '../../search/search-options.js';
 import { type SearchOptions, SearchService } from '../../search/search.service.js';
@@ -57,6 +58,7 @@ export class TestChatRunner {
     @Inject(PromptsStore) private readonly prompts: Pick<PromptsStore, 'active'>,
     @Inject(KnowledgeSearch) private readonly knowledge: Pick<KnowledgeSearch, 'find'>,
     @Inject(HotelDetails) private readonly hotels: Pick<HotelDetails, 'forOffer'>,
+    @Inject(HotelLinks) private readonly links: Pick<HotelLinks, 'linkFor'>,
     @Inject(MODEL_CLIENT) private readonly model: ModelClient,
     @Inject(AiRunLog)
     private readonly runs: Pick<AiRunLog, 'start' | 'addResponse' | 'replied' | 'fail' | 'finish'>,
@@ -124,10 +126,10 @@ export class TestChatRunner {
     // The real search, without a conversation (`searches.conversation_id` is a conversation's).
     const search: Pick<SearchService, 'search'> = {
       search: (query, options?: SearchOptions) =>
-        this.search.search(
-          query,
-          options?.pageSize === undefined ? {} : { pageSize: options.pageSize },
-        ),
+        this.search.search(query, {
+          ...(options?.pageSize === undefined ? {} : { pageSize: options.pageSize }),
+          forAi: true,
+        }),
     };
     const tools = new AiTools(
       search,
@@ -138,6 +140,7 @@ export class TestChatRunner {
       this.prompts,
       this.knowledge,
       this.hotels,
+      this.links,
     );
     const turn = new AiTurn(
       this.model,

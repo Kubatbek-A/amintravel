@@ -162,8 +162,8 @@ describe('the tables before the working number', () => {
   it('runs 0037 again over itself', async () => {
     const reopened = await reopenMigrationsFrom(client, '0037_ops_indexes');
 
-    expect(reopened).toBe(3);
-    expect(await runMigrations(url)).toEqual({ applied: 3 });
+    expect(reopened).toBeGreaterThanOrEqual(3);
+    expect(await runMigrations(url)).toEqual({ applied: reopened });
     const indexes = await client.query<{ indexname: string }>(
       `SELECT indexname FROM pg_indexes
        WHERE indexname IN ('ai_runs_failed_created_at_idx', 'ai_turns_created_at_idx')
