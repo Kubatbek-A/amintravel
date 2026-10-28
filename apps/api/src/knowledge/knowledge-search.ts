@@ -29,7 +29,7 @@ const CUT_SPACE_WITHIN = 100;
 
 /** What the model is told when the knowledge base has no answer. */
 export const KNOWLEDGE_NOT_FOUND =
-  'В базе знаний ответа нет. Не придумывай ответ: скажи клиенту, что это уточнит менеджер.';
+  'В базе знаний ответа нет. Не придумывай ответ: вызови handoff_to_human и скажи клиенту, что это уточнит менеджер.';
 
 /** An article the search found: its text cut to what the AI gets. */
 export interface KnowledgeHit {
