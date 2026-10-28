@@ -48,7 +48,7 @@ describe('the tables of the hotels', () => {
     await Promise.all(created.map((name) => dropDatabase(inject('adminUrl'), name)));
   });
 
-  it('keeps a pair of hotels of two suppliers once, never of one supplier with itself', async () => {
+  it('keeps a pair of hotels once — of two suppliers, or a copy under its representative at one — never a hotel under itself', async () => {
     await client.query(
       `INSERT INTO hotel_matches (supplier_id, external_id, twin_supplier_id, twin_external_id, score)
        VALUES ($1, '70001', $2, '1001', 0.95)`,
@@ -63,15 +63,22 @@ describe('the tables of the hotels', () => {
         ),
       ),
     ).toBe('hotel_matches_supplier_id_external_id_key');
+    // A copy of a hotel at Kompas under its representative (stage 6, part 5f) is a pair of the
+    // same supplier; a hotel under itself is no pair.
+    await client.query(
+      `INSERT INTO hotel_matches (supplier_id, external_id, twin_supplier_id, twin_external_id, score)
+       VALUES ($1, '1002', $1, '1001', 1)`,
+      [kompas],
+    );
     expect(
       await brokenConstraint(
         client.query(
           `INSERT INTO hotel_matches (supplier_id, external_id, twin_supplier_id, twin_external_id, score)
-           VALUES ($1, '70002', $1, '1002', 0.9)`,
+           VALUES ($1, '70002', $1, '70002', 0.9)`,
           [crystal],
         ),
       ),
-    ).toBe('hotel_matches_suppliers_check');
+    ).toBe('hotel_matches_self_check');
     expect(
       await brokenConstraint(
         client.query(
@@ -221,11 +228,11 @@ describe('the tables of the hotels', () => {
 
   it('runs again over a migrated database without changing it', async () => {
     const reopened = await reopenMigrationsFrom(client, '0040_hotels');
-    expect(reopened).toBe(1);
+    expect(reopened).toBe(2);
 
     const again = await runMigrations(url);
 
-    expect(again).toEqual({ applied: 1 });
+    expect(again).toEqual({ applied: 2 });
     const { rows } = await client.query<{ count: string }>(
       'SELECT count(*) FROM hotel_links WHERE booking_status = $1',
       ['manual'],
@@ -234,6 +241,6 @@ describe('the tables of the hotels', () => {
     const { rows: pairs } = await client.query<{ count: string }>(
       'SELECT count(*) FROM hotel_matches',
     );
-    expect(pairs[0]!.count).toBe('1');
+    expect(pairs[0]!.count).toBe('2');
   });
 });

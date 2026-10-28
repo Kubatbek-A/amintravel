@@ -288,6 +288,13 @@
       "when": 1793137882172,
       "tag": "0040_hotels",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1793182362803,
+      "tag": "0041_hotel_copies",
+      "breakpoints": true
     }
   ]
 }
