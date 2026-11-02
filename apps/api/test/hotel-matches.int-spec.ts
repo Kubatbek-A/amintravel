@@ -286,7 +286,7 @@ describe('HotelMatches', () => {
       .insert(hotelLinks)
       .values([
         { supplierId: ids.kompas, externalId: '9003', reviewScore: 91, reviewCount: 500 },
-        { supplierId: ids.kompas, externalId: '9002', reviewScore: 79 },
+        { supplierId: ids.kompas, externalId: '9002', reviewScore: 79, reviewCount: 40 },
       ])
       .onConflictDoUpdate({
         target: [hotelLinks.supplierId, hotelLinks.externalId],
@@ -297,6 +297,10 @@ describe('HotelMatches', () => {
     await db.update(hotelLinks).set({ reviewScore: 85 }).where(eq(hotelLinks.externalId, '9002'));
     const both = await store.page(search.id, 1, 2, { distinctHotels: true, preferScore: 80 });
     expect(both.map((row) => row.rank)).toEqual([3, 5]);
+    // A rating of fewer than 20 guests does not count (the owner, 2026-11-02).
+    await db.update(hotelLinks).set({ reviewCount: 2 }).where(eq(hotelLinks.externalId, '9002'));
+    const few = await store.page(search.id, 1, 10, { distinctHotels: true, preferScore: 80 });
+    expect(few.map((row) => row.rank)).toEqual([5, 1, 3]);
     await db.delete(hotelLinks).where(inArray(hotelLinks.externalId, ['9002', '9003']));
     await db.delete(offers).where(eq(offers.searchId, search.id));
     await db.delete(searches).where(eq(searches.id, search.id));

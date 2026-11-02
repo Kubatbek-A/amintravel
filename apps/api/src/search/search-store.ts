@@ -82,11 +82,18 @@ export function toOfferSummary(
  * never changed; reads are by the indexes of the tables.
  */
 /**
- * Whether the hotel of an offer is rated `score` tenths at least on its page with reviews: the row
+ * The reviews a rating needs to count (the owner, 2026-11-02): 9.0 of two guests says nothing; a
+ * hotel with fewer is neither shown with its rating nor put first.
+ */
+export const MIN_RATING_REVIEWS = 20;
+
+/**
+ * Whether the hotel of an offer is rated `score` tenths at least on its page with reviews, by
+ * MIN_RATING_REVIEWS guests at least: the row
  * of `hotel_links` of its key (`<supplier_id>:<external_id>`, the hotel's or its twin's).
  */
 const preferredFirst = (score: number) => sql`coalesce((
-  select l.review_score >= ${score} from hotel_links l
+  select l.review_score >= ${score} and coalesce(l.review_count, 0) >= ${MIN_RATING_REVIEWS} from hotel_links l
   where l.supplier_id::text = split_part(coalesce(${offers.hotelKey}, ${offers.supplierId}::text || ':' || ${offers.hotelExternalId}), ':', 1)
     and l.external_id = split_part(coalesce(${offers.hotelKey}, ${offers.supplierId}::text || ':' || ${offers.hotelExternalId}), ':', 2)
 ), false)`;
