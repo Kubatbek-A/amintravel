@@ -109,9 +109,10 @@ function roomLine(room: OfferHotelResponse['rooms'][number], t: TFunction): stri
 }
 
 /**
- * The links of the hotel for the customer (stage 6, part 5c): what the AI sends (Booking.com,
- * else the page at Kompas), the tour at Kompas with the search filled in, and a manager's link at
- * Booking.com — set or cleared here, shown to the customers at once.
+ * The links of the hotel for the customer (stage 6, part 5c; part 5h): what the AI sends
+ * (Booking.com or Trip.com, else the page at Kompas), the tour at Kompas with the search filled
+ * in, and a manager's link at Booking.com or Trip.com — set or cleared here, shown to the
+ * customers at once.
  */
 function HotelLinksBlock({
   offerId,
@@ -128,7 +129,9 @@ function HotelLinksBlock({
     links.customer === null
       ? null
       : links.booking !== null && links.customer === links.booking
-        ? t('search.card.hotelInfo.links.customerBooking')
+        ? links.booking.startsWith('https://www.trip.com/')
+          ? t('search.card.hotelInfo.links.customerTrip')
+          : t('search.card.hotelInfo.links.customerBooking')
         : t('search.card.hotelInfo.links.customerPage');
   return (
     <Stack gap={6}>
@@ -151,7 +154,7 @@ function HotelLinksBlock({
       <Group gap="xs" align="flex-end">
         <TextInput
           label={t('search.card.hotelInfo.links.input')}
-          placeholder="https://www.booking.com/hotel/…/….html"
+          placeholder="https://www.booking.com/hotel/…/….html, https://www.trip.com/hotels/…"
           value={draft}
           onChange={(event) => setDraft(event.currentTarget.value)}
           error={change.isError ? errorMessage(change.error, t) : undefined}

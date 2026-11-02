@@ -6,7 +6,12 @@ import type {
   ResponseInputItem,
   ResponseOutputMessage,
 } from 'openai/resources/responses/responses';
-import { addReplyList, joinReplyLists, type ReplyList } from '../conversations/reply-list.js';
+import {
+  addReplyList,
+  joinReplyLists,
+  refreshReplyLists,
+  type ReplyList,
+} from '../conversations/reply-list.js';
 import type { ReplyPhotos } from '../conversations/reply-photos.js';
 import type { AiHandoff } from '../conversations/system-notes.js';
 import { PRIVACY_PAGE_URL, withPrivacyLink } from '../privacy/privacy-link.js';
@@ -284,7 +289,7 @@ export class AiTurn {
             steps: step,
             handoff,
             photos,
-            list: joinReplyLists(lists),
+            list: joinReplyLists(await refreshReplyLists(lists)),
           };
         }
         if (last) return await fail(new AiTurnError('step_limit', 'failed', runId));

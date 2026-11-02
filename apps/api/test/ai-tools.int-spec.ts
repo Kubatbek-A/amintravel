@@ -133,6 +133,7 @@ describe('the tools of the AI', () => {
     stars: [],
     budget_max: null,
     budget_currency: null,
+    destination: null,
   };
   const searchTours = (
     conversationId: string,

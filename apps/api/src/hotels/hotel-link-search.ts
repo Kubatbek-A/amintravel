@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, count, eq, gte } from 'drizzle-orm';
 import { InjectPinoLogger } from 'nestjs-pino';
 import { AiRunLog, bishkekDayStart } from '../ai/ai-run-log.js';
+import { formerHotelNames, hotelNameForAi } from '../ai/ai-format.js';
 import { spentSince } from '../ai/daily-spend.js';
 import { ModelError } from '../ai/model-client.js';
 import type { Db } from '../db/client.js';
@@ -14,16 +15,23 @@ import {
   supplierHotels,
   supplierResorts,
 } from '../db/schema.js';
-import type { HotelLinkJob } from '../queue/queues.js';
+import { hotelJobKey, type HotelLinkJob } from '../queue/queues.js';
 import { starsOf } from '../search/search-results.js';
 import { SettingsService } from '../settings/settings.service.js';
 import {
   BOOKING_SEARCH_EFFORT,
   BOOKING_SEARCH_MODEL,
   BookingLinkFinder,
+  type BookingSearchHotel,
   type BookingSearchOutcome,
 } from './booking-link-finder.js';
-import { checkBookingUrl } from './booking-url.js';
+import { countryCodeOf } from './booking-url.js';
+import { pickReviewPage, type ReviewHotel, type ReviewSite } from './review-page.js';
+
+/** The search as nobody has it: what the tools get where there is no service (tests). */
+export const NO_LINK_SEARCH: Pick<HotelLinkSearch, 'run'> = {
+  run: () => Promise.resolve({ outcome: 'off' }),
+};
 
 /** Where the service writes its lines. PinoLogger fits it. */
 export interface HotelLinkSearchLogger {
@@ -32,14 +40,16 @@ export interface HotelLinkSearchLogger {
 }
 
 /**
- * The job `hotel.link` (stage 6, part 5c): the search of the page of one hotel at Booking.com,
- * once a hotel — a row of `hotel_links` left `pending`, within the daily limit of searches
- * (`hotels.bookingDailyLimit`: passes of `ai_runs` with `source` 'hotel_link' today, failed ones
- * included) and the daily limit of the AI (`ai.dailyBudgetUsd`). The pass is a row of `ai_runs`:
- * the tokens at the prices of the model, plus WEB_SEARCH_CALL_USD per web search. The answer is
- * checked by the code (`checkBookingUrl`): `found` goes to the customers at once, `rejected` and
- * `none` end the search for good (a manager may set a link); a pass cut short, a failure of the
- * model, a limit leave the row `pending` — it is asked for again when the hotel is shown again.
+ * The job `hotel.link` (stage 6, part 5c; part 5h): the search of the page of one hotel with the
+ * reviews of its guests — at Booking.com, else at Trip.com — once a hotel: a row of `hotel_links`
+ * left `pending`, within the daily limit of searches (`hotels.bookingDailyLimit`: passes of
+ * `ai_runs` with `source` 'hotel_link' today, failed ones included) and the daily limit of the AI
+ * (`ai.dailyBudgetUsd`). The pass is a row of `ai_runs`: the tokens at the prices of the model,
+ * plus WEB_SEARCH_CALL_USD per web search, of both sites. The page is chosen by the code from the
+ * results the search saw (pickReviewPage): `found` goes to the customers at once (`booking_url`
+ * keeps the page of either site), `rejected` and `none` end the search for good (a manager may set
+ * a link); a pass cut short, a failure of the model, a limit leave the row `pending` — it is asked
+ * for again when the hotel is shown again.
  */
 @Injectable()
 export class HotelLinkSearch {
@@ -51,7 +61,19 @@ export class HotelLinkSearch {
     @InjectPinoLogger(HotelLinkSearch.name) private readonly logger: HotelLinkSearchLogger,
   ) {}
 
-  async run(job: HotelLinkJob, signal?: AbortSignal): Promise<{ outcome: string }> {
+  /** The passes running in this process, by `hotelJobKey`: a hotel is searched once at a time. */
+  readonly #running = new Map<string, Promise<{ outcome: string }>>();
+
+  run(job: HotelLinkJob, signal?: AbortSignal): Promise<{ outcome: string }> {
+    const key = hotelJobKey(job);
+    const running = this.#running.get(key);
+    if (running !== undefined) return running;
+    const pass = this.#run(job, signal).finally(() => this.#running.delete(key));
+    this.#running.set(key, pass);
+    return pass;
+  }
+
+  async #run(job: HotelLinkJob, signal?: AbortSignal): Promise<{ outcome: string }> {
     const done = (outcome: string, fields: Record<string, unknown> = {}) => {
       this.logger.info(
         { supplierId: job.supplierId, hotel: job.externalId, outcome, ...fields },
@@ -119,18 +141,28 @@ export class HotelLinkSearch {
     const name = catalog?.name ?? row.name;
     const country = catalog?.country ?? row.country;
     if (name === null || name === undefined) return done('no_name');
-    const hotel = {
-      name,
-      latinName: catalog?.latinName ?? null,
+    const latinName = catalog?.latinName ?? null;
+    const hotel: BookingSearchHotel = {
+      names: [
+        ...new Set(
+          [hotelNameForAi(name), latinName, ...formerHotelNames(name)].filter(
+            (other): other is string => other !== null && other.trim() !== '',
+          ),
+        ),
+      ],
       country: country ?? '',
       resort: catalog?.resort ?? row.resort ?? null,
       stars: catalog === undefined ? row.stars : starsOf(catalog.stars ?? undefined),
     };
     const checkedAt = new Date();
-    if (hotel.country === '') {
-      await this.#settle(job, 'rejected', null, checkedAt);
-      return done('rejected:country_unknown');
-    }
+    const countryCode = countryCodeOf(hotel.country);
+    // A country without its code cannot be checked at Booking.com: Trip.com only.
+    const sites: ReviewSite[] = countryCode === undefined ? ['trip'] : ['booking', 'trip'];
+    const check: ReviewHotel = {
+      names: [...new Set([name, ...hotel.names])],
+      country: hotel.country,
+      countryCode,
+    };
 
     const model = aiModel(BOOKING_SEARCH_MODEL)!;
     const started = performance.now();
@@ -143,34 +175,53 @@ export class HotelLinkSearch {
       promptVersions: {},
       source: 'hotel_link',
     });
-    let answer: BookingSearchOutcome;
-    try {
-      answer = await this.finder.find(hotel, signal);
-    } catch (error) {
-      const code = error instanceof ModelError ? `model_${error.code}` : 'internal';
-      await this.runs.fail(runId, 'failed', code, performance.now() - started);
-      if (!(error instanceof ModelError)) throw error;
-      return done(`failed:${code}`);
+    let searches = 0;
+    let cutShort = false;
+    const refused: string[] = [];
+    for (const site of sites) {
+      let answer: BookingSearchOutcome;
+      try {
+        answer = await this.finder.find(hotel, site, signal);
+      } catch (error) {
+        const code = error instanceof ModelError ? `model_${error.code}` : 'internal';
+        await this.runs.fail(runId, 'failed', code, performance.now() - started);
+        if (!(error instanceof ModelError)) throw error;
+        return done(`failed:${code}`, { searches });
+      }
+      await this.runs.addResponse(runId, model, answer.usage);
+      if (answer.searches > 0)
+        await this.runs.addCost(runId, answer.searches * WEB_SEARCH_CALL_USD);
+      searches += answer.searches;
+      if (answer.status === 'incomplete') {
+        cutShort = true;
+        continue;
+      }
+      const pick = pickReviewPage({
+        site,
+        results: answer.results,
+        picked: answer.picked,
+        hotel: check,
+      });
+      if (pick.ok) {
+        await this.runs.replied(runId, performance.now() - started);
+        await this.runs.finish(this.db, runId, 'replied', null);
+        await this.#settle(job, 'found', pick.url, checkedAt);
+        return done(`found:${site}`, { searches });
+      }
+      if (pick.reason !== 'no_page') refused.push(`${site}_${pick.reason}`);
     }
-    await this.runs.addResponse(runId, model, answer.usage);
-    if (answer.searches > 0) await this.runs.addCost(runId, answer.searches * WEB_SEARCH_CALL_USD);
-    if (answer.status === 'incomplete') {
+    if (cutShort) {
       await this.runs.fail(runId, 'failed', 'incomplete', performance.now() - started);
-      return done('failed:incomplete', { searches: answer.searches });
+      return done('failed:incomplete', { searches });
     }
     await this.runs.replied(runId, performance.now() - started);
     await this.runs.finish(this.db, runId, 'replied', null);
-    if (answer.url === null) {
+    if (refused.length === 0) {
       await this.#settle(job, 'none', null, checkedAt);
-      return done('none', { searches: answer.searches });
+      return done('none', { searches });
     }
-    const check = checkBookingUrl(answer.url, hotel);
-    if (!check.ok) {
-      await this.#settle(job, 'rejected', null, checkedAt);
-      return done(`rejected:${check.reason}`, { searches: answer.searches });
-    }
-    await this.#settle(job, 'found', check.url, checkedAt);
-    return done('found', { searches: answer.searches });
+    await this.#settle(job, 'rejected', null, checkedAt);
+    return done(`rejected:${refused.join(',')}`, { searches });
   }
 
   async #settle(

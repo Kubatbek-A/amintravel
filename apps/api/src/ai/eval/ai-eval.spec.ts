@@ -40,6 +40,7 @@ const SEARCH = {
   stars: [],
   budget_max: null,
   budget_currency: null,
+  destination: null,
 };
 
 /** What the last tool answered in the request (its output, parsed). */

@@ -15,6 +15,52 @@ export interface ReplyList {
   key?: string;
   text: string;
   count: number;
+  /**
+   * The list again once the pages with reviews of its hotels, searched meanwhile, are in (stage 6,
+   * part 5h): `done` — the searches the tool started; `list` — the list with the links as they are
+   * then. Of the turn only: never sent nor kept (refreshReplyLists drops it).
+   */
+  refresh?: { done: Promise<unknown>; list: () => Promise<ReplyList | null> };
+}
+
+/** How long a turn waits for the searches of the links of its lists after its reply (part 5h). */
+export const LIST_LINKS_WAIT_MS = 10_000;
+
+/**
+ * The lists of a turn with the links found meanwhile (stage 6, part 5h — the owner: «нужно
+ * находить отели в букинге обязательно»): the turn waits for the searches its tools started,
+ * `waitMs` at most, then writes each list again with the links as they are; a list that cannot be
+ * written again stays as it was. Without `refresh` every one.
+ */
+export async function refreshReplyLists(
+  lists: readonly ReplyList[],
+  waitMs: number = LIST_LINKS_WAIT_MS,
+): Promise<ReplyList[]> {
+  const bare = (list: ReplyList): ReplyList => {
+    const sent = { ...list };
+    delete sent.refresh;
+    return sent;
+  };
+  const waiting = lists.flatMap((list) => (list.refresh === undefined ? [] : [list.refresh.done]));
+  if (waiting.length === 0) return lists.map(bare);
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([
+    Promise.allSettled(waiting),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, waitMs);
+    }),
+  ]);
+  clearTimeout(timer);
+  return Promise.all(
+    lists.map(async (list) => {
+      if (list.refresh === undefined) return list;
+      try {
+        return bare((await list.refresh.list()) ?? list);
+      } catch {
+        return bare(list);
+      }
+    }),
+  );
 }
 
 /**

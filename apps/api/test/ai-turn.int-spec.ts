@@ -70,6 +70,7 @@ const SEARCH = {
   stars: [],
   budget_max: null,
   budget_currency: null,
+  destination: null,
 };
 
 /** The outputs of the functions in a request, parsed. */

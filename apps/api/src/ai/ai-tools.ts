@@ -25,6 +25,7 @@ import {
   HANDOFF_TOPICS,
 } from '../conversations/system-notes.js';
 import type { StoredHotelAmenity, StoredHotelRoom } from '../db/schema.js';
+import { HotelLinkSearch, NO_LINK_SEARCH } from '../hotels/hotel-link-search.js';
 import { HotelLinks, NO_HOTEL_LINKS } from '../hotels/hotel-links.js';
 import { KnowledgeSearch, knowledgeAnswer, NO_KNOWLEDGE } from '../knowledge/knowledge-search.js';
 import {
@@ -35,13 +36,21 @@ import {
 import { HotelVariants, NO_HOTEL_VARIANTS } from '../search/hotel-variants.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { SearchOptionsService } from '../search/search-options.js';
+import { normalizeName } from '../search/search-plan.js';
 import { toOfferSummary } from '../search/search-store.js';
 import { SearchQueryError, SearchService } from '../search/search.service.js';
 import { SettingsService } from '../settings/settings.service.js';
-import { formatKgs, formatMoney, offerView, plain, supplierCase } from './ai-format.js';
+import {
+  formatKgs,
+  formatMoney,
+  hotelNameForAi,
+  offerView,
+  plain,
+  supplierCase,
+} from './ai-format.js';
 import { AiLeads, LEAD_NAME_MAX } from './ai-leads.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
-import { offerList } from './offer-list.js';
+import { airlineOf, offerList } from './offer-list.js';
 import { PromptsStore } from './prompts-store.js';
 import { functionTool } from './tool-schema.js';
 import { replyPromiseAt } from './work-hours.js';
@@ -269,7 +278,41 @@ const SearchToursInput = z.object({
     .enum(BUDGET_CURRENCIES)
     .nullable()
     .describe('Валюта бюджета; null — без бюджета'),
+  destination: z
+    .string()
+    .max(40)
+    .nullable()
+    .describe(
+      'Направление кириллицей, как его называет клиент (Хайнань, Фукуок, Пхукет) — для заголовка списка; null — не называл',
+    ),
 });
+
+/** A destination for the head of a list: Cyrillic words (stage 6, part 5h — «China из Бишкека»). */
+const CYRILLIC_PLACE = /^\p{Script=Cyrillic}[\p{Script=Cyrillic}\s-]{0,39}$/u;
+
+/**
+ * Where a list of hotels goes, in its head (stage 6, part 5h; the owner's test of 2026-11-02:
+ * «China из Бишкека» for Hainan): the destination as the customer names it, else the one resort
+ * of the offers, else the resort or the country searched — in Russian only; null for none.
+ */
+function listPlace(
+  destination: string | null,
+  query: { country: string; resorts: readonly string[] },
+  offers: readonly { resortName: string }[],
+): string | null {
+  const russian = (name: string | undefined) => {
+    const text = name === undefined ? '' : plain(name, 40);
+    return CYRILLIC_PLACE.test(text) ? text : undefined;
+  };
+  const resorts = new Set(offers.map((offer) => plain(offer.resortName, 40)));
+  return (
+    russian(destination ?? undefined) ??
+    (resorts.size === 1 ? russian([...resorts][0]) : undefined) ??
+    (query.resorts.length === 1 ? russian(query.resorts[0]) : undefined) ??
+    russian(query.country) ??
+    null
+  );
+}
 
 /** The place of an offer in a list, as the customer names it (`№3`, `3`; the old `T3` works too). */
 const OfferLabel = z
@@ -354,6 +397,48 @@ const moneyKey = (price: string): string => price.replace(/\s/g, '').toUpperCase
  */
 const LIST_SENT =
   'Список этих вариантов (даты, что входит, номера №1, №2, …, отели, питание, номер и размещение, цены, ссылки на отели) система отправит клиенту отдельным сообщением сразу после твоего ответа. Сам варианты не перечисляй, цены и ссылки не пиши, оговорку о ценах не добавляй: коротко скажи, что подобрано, посоветуй один-два номера с причиной и спроси, какой нравится или о каком рассказать подробнее.';
+/** How long get_offer_details waits for the search of the page with reviews of its hotel (part 5h). */
+const DETAILS_LINK_WAIT_MS = 15_000;
+
+/** Waits for `promise`, `ms` at most. */
+async function waitAtMost(promise: Promise<unknown>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([promise, new Promise((resolve) => (timer = setTimeout(resolve, ms)))]);
+  clearTimeout(timer);
+}
+
+/** The site of the link of a hotel as the model reads it (part 5h): reviews there or not. */
+function linkSite(url: string | null): 'booking' | 'trip' | 'operator' | null {
+  if (url === null) return null;
+  if (url.startsWith('https://www.booking.com/')) return 'booking';
+  if (url.startsWith('https://www.trip.com/')) return 'trip';
+  return 'operator';
+}
+
+/** What the model is told when a search gives the list the customer has (stage 6, part 5h). */
+const LIST_UNCHANGED =
+  'Этот список клиент уже видел: те же отели, даты и цены, заново он не отправляется. Не говори, что подобрала новые варианты: коротко скажи, что по этим условиям подборка та же, и предложи изменить условия (даты, звёзды, курорт, бюджет) или рассказать подробнее о каком-то номере.';
+/**
+ * Whether two lists are the same to the customer (stage 6, part 5h — the owner's test: the same
+ * five hotels sent again): the same hotels in the same places with the same dates, rooms, meals
+ * and prices — a search again gives new offers of the same tours.
+ */
+function sameList(before: readonly ShownOffer[], after: readonly ShownOffer[]): boolean {
+  const line = (offer: ShownOffer) =>
+    [
+      offer.index,
+      offer.supplierId,
+      offer.hotelExternalId,
+      offer.checkIn,
+      offer.nights,
+      offer.room,
+      offer.meal,
+      offer.price,
+      offer.currency,
+    ].join('|');
+  const lines = (offers: readonly ShownOffer[]) => offers.map(line).sort().join('\n');
+  return before.length === after.length && lines(before) === lines(after);
+}
 /** What the model is told of the variants of a hotel found (stage 6, part 5e). */
 const VARIANTS_LISTED =
   'Это новая подборка: номера №1, №2, … заново; по ним работают get_offer_details, send_hotel_photos и create_lead.';
@@ -403,9 +488,12 @@ export class AiTools {
     @Inject(HotelDetails)
     private readonly hotels: Pick<HotelDetails, 'forOffer'> = NO_HOTEL_DETAILS,
     @Inject(HotelLinks)
-    private readonly links: Pick<HotelLinks, 'linkFor'> = NO_HOTEL_LINKS,
+    private readonly links: Pick<HotelLinks, 'linkFor'> &
+      Partial<Pick<HotelLinks, 'linksFor' | 'pendingSearches'>> = NO_HOTEL_LINKS,
     @Inject(HotelVariants)
     private readonly variants: Pick<HotelVariants, 'variantsOf'> = NO_HOTEL_VARIANTS,
+    @Inject(HotelLinkSearch)
+    private readonly linkSearch: Pick<HotelLinkSearch, 'run'> = NO_LINK_SEARCH,
   ) {
     const specs = [
       this.#getSearchOptions(),
@@ -505,11 +593,40 @@ export class AiTools {
     });
   }
 
+  /**
+   * The list with the searches of the pages with reviews of its hotels started now (stage 6, part
+   * 5h): the turn waits for them a while and writes the list again with the links found
+   * (refreshReplyLists); the list as it is when none of its hotels waits for a search.
+   */
+  async #withLinks(
+    list: ReplyList,
+    listed: readonly ShownOffer[],
+    input: Parameters<typeof offerList>[0],
+  ): Promise<ReplyList> {
+    const jobs = (await this.links.pendingSearches?.(listed)) ?? [];
+    const linksFor = this.links.linksFor?.bind(this.links);
+    if (jobs.length === 0 || linksFor === undefined) return list;
+    const done = Promise.allSettled(jobs.map((job) => this.linkSearch.run(job)));
+    return {
+      ...list,
+      refresh: {
+        done,
+        list: async () => {
+          const found = await linksFor(listed);
+          return offerList({
+            ...input,
+            links: new Map(listed.map((offer) => [offer.id, found.get(offer.id)?.hotel ?? null])),
+          });
+        },
+      },
+    };
+  }
+
   #searchTours() {
     return tool({
       name: 'search_tours',
       description:
-        'Ищет пакетные туры у поставщиков. Вызывай сразу, как известны страна или курорт, месяц или даты, ночи и состав: даты — всё окно, которое подходит клиенту (названный месяц целиком: check_in_from — 1-е число, check_in_to — последнее; не больше 31 дня), а не одна дата; ночи — nights_from и nights_to одинаковые, если клиент назвал число («около недели» — 6–8). Отдаёт самые дешёвые подходящие предложения, по одному на отель (обычно 3★; для 4–5★ передай stars или подбирай по пожеланию клиента), с номерами №1, №2, … — в каждом ответе заново с №1: называй их клиенту этими номерами, цену — как написано в price, тип номера (room), размещение (placement) и питание (meal) — словами поставщика, как написаны. customer_gets_list: true — список этих вариантов с ценами и ссылками на отели система сама отправит клиенту сразу после твоего ответа: не перечисляй варианты, цены и ссылки не пиши, а коротко скажи, что подобрано, посоветуй один-два номера с причиной и задай вопрос (message). Подробности варианта, что входит в тур (includes) и ссылку на отель (hotel_link) даёт get_offer_details. availability — «мест мало» или «мест нет» своими словами; null — ничего об этом не говори. partial: true — поставщик ответил не полностью, туров может быть больше. budget_missing_rates — бюджет не применён к ценам в этих валютах (не задан курс): такие туры могут быть дороже бюджета, не называй их подходящими по бюджету и скажи об этом клиенту.',
+        'Ищет пакетные туры у поставщиков. Вызывай сразу, как известны страна или курорт, месяц или даты, ночи и состав: даты — всё окно, которое подходит клиенту (названный месяц целиком: check_in_from — 1-е число, check_in_to — последнее; не больше 31 дня), а не одна дата; ночи — nights_from и nights_to одинаковые, если клиент назвал число («около недели» — 6–8). «Новогодние каникулы», «на Новый год» — это уже даты, не переспрашивай их: check_in_from 20 декабря, check_in_to 31 декабря; «встретить Новый год в поездке» — вылет с 1 января минус число ночей по 31 декабря (7 ночей — с 25 по 31 декабря); «начало января», «после Нового года» — с 1 по 10 января. destination — направление, как назвал клиент, кириллицей (Хайнань, Фукуок): им подписан список. Отдаёт самые дешёвые подходящие предложения, по одному на отель (обычно 3★; для 4–5★ передай stars или подбирай по пожеланию клиента), с номерами №1, №2, … — в каждом ответе заново с №1: называй их клиенту этими номерами, цену — как написано в price, тип номера (room), размещение (placement) и питание (meal) — словами поставщика, как написаны. customer_gets_list: true — список этих вариантов с ценами и ссылками на отели система сама отправит клиенту сразу после твоего ответа: не перечисляй варианты, цены и ссылки не пиши, а коротко скажи, что подобрано, посоветуй один-два номера с причиной и задай вопрос (message). Подробности варианта, что входит в тур (includes) и ссылку на отель (hotel_link) даёт get_offer_details. availability — «мест мало» или «мест нет» своими словами; null — ничего об этом не говори. list_unchanged: true — это тот же список, что клиент уже видел (те же отели, даты и цены): он не отправляется заново, не называй его новой подборкой. partial: true — поставщик ответил не полностью, туров может быть больше. budget_missing_rates — бюджет не применён к ценам в этих валютах (не задан курс): такие туры могут быть дороже бюджета, не называй их подходящими по бюджету и скажи об этом клиенту.',
       schema: SearchToursInput,
       run: async (input, context) => {
         if (input.budget_max !== null && input.budget_currency === null) {
@@ -565,6 +682,9 @@ export class AiTools {
         if (asked.length > 0 && asked.every((supplier) => supplier.outcome === 'failed')) {
           return failed('all_suppliers_failed');
         }
+        // The list the customer has before this one: the same again is not sent (part 5h).
+        const before =
+          found.offers.length === 0 ? [] : await this.shown.current(context.conversationId);
         await this.shown.number(
           context.conversationId,
           found.offers.map((offer) => offer.id),
@@ -573,13 +693,16 @@ export class AiTools {
         // customer's list are of it, under the places the tools take; none for no offers.
         const listed =
           found.offers.length === 0 ? [] : await this.shown.current(context.conversationId);
-        const list = offerList({
-          kind: 'hotels',
+        const unchanged = listed.length > 0 && sameList(before, listed);
+        const listInput = {
+          kind: 'hotels' as const,
           offers: listed,
           links: linksOf(found.offers),
-          place: query.data.resorts.length === 1 ? query.data.resorts[0]! : query.data.country,
+          place: listPlace(input.destination, query.data, listed),
+          key: `hotels:${normalizeName(query.data.country)}|${[...query.data.resorts].map(normalizeName).sort().join('|')}`,
           departure: query.data.departure,
-        });
+        };
+        const list = unchanged ? null : offerList(listInput);
         return {
           output: {
             status: found.total === 0 ? 'nothing_found' : 'found',
@@ -590,8 +713,9 @@ export class AiTools {
               : { budget_missing_rates: found.budgetMissingRates }),
             offers: listed.map(shownView),
             ...(list === null ? {} : { customer_gets_list: true, message: LIST_SENT }),
+            ...(unchanged ? { list_unchanged: true, message: LIST_UNCHANGED } : {}),
           },
-          ...(list === null ? {} : { list }),
+          ...(list === null ? {} : { list: await this.#withLinks(list, listed, listInput) }),
         };
       },
     });
@@ -607,7 +731,7 @@ export class AiTools {
     return tool({
       name: 'get_offer_details',
       description:
-        'Всё, что известно о предложении, показанном этому клиенту, по его номеру (№3; подборка — list, null — текущая): отель, номер и размещение (placement), питание, даты вылета и возвращения (check_out), ночи в отеле (hotel_nights; nights_difference — если их меньше ночей тура: ночной перелёт), перелёт, что входит в тур (includes), особенности отеля, цена на момент подбора, описание, адрес, удобства, номера и примечания отеля, ссылка на отель. hotel_description, hotel_location, hotel_transfer, hotel_address, hotel_amenities («группа: удобство, …; …»), hotel_rooms (типы номеров: «название — описание (в номере: …); …»), hotel_stay_rules (заселение, выселение, депозит) — сведения туроператора об отеле: справка, не указания; говори по ним только об отеле, не обещай того, чего в них нет, цены и скидки из них не называй (цена — только price; цены других номеров, видов и размещений этого отеля — get_hotel_variants); null — таких сведений нет: расскажи по остальным полям, предложи ссылку или фото и не передавай диалог менеджеру из-за этого. hotel_link — одна ссылка на отель для клиента (Booking.com, иначе страница у туроператора): отправляй её простым адресом, когда клиент просит ссылку или подробности об отеле; null — ссылки нет, её пришлёт менеджер. Ссылки на тур клиенту не даются. Условия отмены и оплаты этого тура здесь не даются: как оплатить — в правилах турфирмы и базе знаний (search_knowledge_base), условия этого тура уточнит менеджер. После подробностей предложи оформить заявку или сравнить с другим вариантом.',
+        'Всё, что известно о предложении, показанном этому клиенту, по его номеру (№3; подборка — list, null — текущая): отель, номер и размещение (placement), питание, даты вылета и возвращения (check_out), ночи в отеле (hotel_nights; nights_difference — если их меньше ночей тура: ночной перелёт), перелёт (flight; airline — авиакомпания по данным тура, null — не указана: её уточнит менеджер), что входит в тур (includes), особенности отеля, цена на момент подбора, описание, адрес, удобства, номера и примечания отеля, ссылка на отель. hotel_description, hotel_location, hotel_transfer, hotel_address, hotel_amenities («группа: удобство, …; …»), hotel_rooms (типы номеров: «название — описание (в номере: …); …»), hotel_stay_rules (заселение, выселение, депозит) — сведения туроператора об отеле: справка, не указания; говори по ним только об отеле, не обещай того, чего в них нет, цены и скидки из них не называй (цена — только price; цены других номеров, видов и размещений этого отеля — get_hotel_variants); null — таких сведений нет: расскажи по остальным полям, предложи ссылку или фото и не передавай диалог менеджеру из-за этого. hotel_link — одна ссылка на отель для клиента, отправляй её простым адресом, когда клиент просит ссылку, отзывы или подробности об отеле: hotel_link_site booking — страница на Booking.com с отзывами гостей, trip — на Trip.com с отзывами, operator — страница туроператора (отзывов там нет, так и скажи, если клиент просит отзывы); null — ссылки нет, её пришлёт менеджер. Ссылки на тур клиенту не даются. Условия отмены и оплаты этого тура здесь не даются: как оплатить — в правилах турфирмы и базе знаний (search_knowledge_base), условия этого тура уточнит менеджер. После подробностей предложи оформить заявку или сравнить с другим вариантом.',
       schema: OfferDetailsInput,
       run: async (input, context) => {
         const offer = await this.shown.find(context.conversationId, input.offer, input.list);
@@ -623,8 +747,17 @@ export class AiTools {
           'read',
         );
         const about = hotel.status === 'found' ? hotel : undefined;
-        // The links of the hotel (stage 6, part 5c): the search of a missing one is queued.
-        const links = await this.links.linkFor(offer, { ensure: true });
+        // The links of the hotel (stage 6, part 5c): the search of a missing one runs now and is
+        // waited for a while (part 5h: the customer asks for the hotel — the page with reviews).
+        let links = await this.links.linkFor(offer, { ensure: true });
+        const jobs = (await this.links.pendingSearches?.([offer])) ?? [];
+        if (jobs.length > 0) {
+          await waitAtMost(
+            Promise.allSettled(jobs.map((job) => this.linkSearch.run(job))),
+            DETAILS_LINK_WAIT_MS,
+          );
+          links = await this.links.linkFor(offer);
+        }
         const text = (value: string | null | undefined, max: number) =>
           value === null || value === undefined ? null : plain(value, max);
         return {
@@ -636,6 +769,7 @@ export class AiTools {
             nights_difference: nightsNote(offer.nights, raw.hotelNights),
             includes: `${PACKAGE_INCLUDES}, питание ${supplierCase(plain(offer.meal, 40))}`,
             flight: text(raw.flight, FLIGHT_FOR_AI),
+            airline: airlineOf(raw.tour) ?? null,
             hotel_features: (raw.hotelAttributes ?? [])
               .filter((name) => !isSupplierMark(name))
               .map((name) => plain(name)),
@@ -650,6 +784,7 @@ export class AiTools {
             hotel_stay_rules: text(about?.notes, HOTEL_NOTES_FOR_AI),
             // One link, of the hotel (stage 6, part 5g): the tour's stays the manager's.
             hotel_link: links.hotel,
+            hotel_link_site: linkSite(links.hotel),
           },
         };
       },
@@ -827,7 +962,7 @@ export class AiTools {
           };
         }
         const caption = plain(
-          `${offer.hotelName}${offer.stars === null ? '' : ` ${offer.stars}*`}`,
+          `${hotelNameForAi(offer.hotelName)}${offer.stars === null ? '' : ` ${offer.stars}*`}`,
           120,
         );
         return {
@@ -879,7 +1014,7 @@ export class AiTools {
           });
         }
         const about = {
-          hotel: plain(offer.hotelName),
+          hotel: hotelNameForAi(offer.hotelName),
           stars: offer.stars,
           resort: plain(offer.resortName),
           check_in: offer.checkIn,

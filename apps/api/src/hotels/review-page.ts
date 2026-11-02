@@ -1,0 +1,204 @@
+import { checkBookingUrl, normalizeBookingUrl } from './booking-url.js';
+
+/*
+ * The page of a hotel with the reviews of its guests (stage 6, part 5h; the owner's test of
+ * 2026-11-02 — «нужно находить отели в букинге обязательно… чтобы это был корректный отель»):
+ * Booking.com, else Trip.com. The web search of OpenAI gives the results it saw — the address and
+ * the title of each page, the data of the search engine, not the model's words — and the page the
+ * model picked. The code takes a page only when its address is among the results and the name of
+ * its title is the hotel's: Booking.com names its pages by its own slugs («Milana Beach Resort» is
+ * `chez-carole-beach-resort-phu-quoc`), so the title, not the address, says the hotel. Nothing of
+ * the sites is read by us. Pure functions.
+ */
+
+export type ReviewSite = 'booking' | 'trip';
+
+/** A page of one hotel at a site of reviews in its canonical form. */
+export interface ReviewPage {
+  site: ReviewSite;
+  url: string;
+  /** The country of a page of Booking.com (`/hotel/<country>/`). */
+  countryCode?: string;
+}
+
+/** `us.trip.com`, `www.trip.com`, `trip.com`. */
+const TRIP_HOST = /^(?:[a-z]{2,3}\.)?trip\.com$/;
+/** `/hotels/sanya-hotel-detail-344912/hyton-hotel-sanya/` (or `…/review.html`): the city, the id, the name. */
+const TRIP_PATH = /^\/hotels\/([a-z0-9-]+)-hotel-detail-(\d+)\/([a-z0-9-]+)\/?(?:review\.html)?$/;
+
+/**
+ * A page of a hotel at Booking.com (`normalizeBookingUrl`) or at Trip.com
+ * (`https://www.trip.com/hotels/<city>-hotel-detail-<id>/<name>/`, no language, no query) in its
+ * canonical form; undefined for anything else.
+ */
+export function parseReviewPage(input: string): ReviewPage | undefined {
+  const booking = normalizeBookingUrl(input);
+  if (booking !== undefined) {
+    return { site: 'booking', url: booking.url, countryCode: booking.countryCode };
+  }
+  if (!URL.canParse(input)) return undefined;
+  const url = new URL(input);
+  if (url.protocol !== 'https:' || !TRIP_HOST.test(url.hostname)) return undefined;
+  const match = TRIP_PATH.exec(url.pathname);
+  if (match === null) return undefined;
+  const [, city, id, name] = match;
+  return { site: 'trip', url: `https://www.trip.com/hotels/${city}-hotel-detail-${id}/${name}/` };
+}
+
+/**
+ * The name and the town of a hotel in the title of its page: Booking.com — «Milana Beach Resort &
+ * Spa Phú Quốc, Phú Quốc (updated prices 2026)»; Trip.com — «Hyton Hotel Sanya (Sanya) - 2026
+ * Prices, Reviews & Deals | Trip.com». The whole title is the name when it has no such parts.
+ */
+export function titleParts(site: ReviewSite, title: string): { name: string; town: string } {
+  const text = title.replace(/\s+/gu, ' ').trim();
+  if (site === 'booking') {
+    const match = /^(.+),\s*([^,()]+?)\s*(?:\([^()]*\))?\s*$/u.exec(text);
+    if (match !== null) return { name: match[1]!.trim(), town: match[2]!.trim() };
+  } else {
+    const match = /^(.+?)\s*\(([^()]+)\)\s*(?:[-–|].*)?$/u.exec(text);
+    if (match !== null) return { name: match[1]!.trim(), town: match[2]!.trim() };
+  }
+  return { name: text.replace(/\s*[|–-]\s*Trip\.com.*$/iu, ''), town: '' };
+}
+
+/** The words of a name that say nothing of which hotel it is. */
+const GENERIC_WORDS = new Set([
+  'hotel',
+  'hotels',
+  'resort',
+  'resorts',
+  'spa',
+  'and',
+  'the',
+  'by',
+  'a',
+  'an',
+  'of',
+]);
+
+/** The words of a name in Latin letters, lower case, the marks of the letters dropped («Phú Quốc» → phu, quoc). */
+export function nameWords(text: string): string[] {
+  return text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[đĐ]/gu, 'd')
+    .toLowerCase()
+    .replace(/&/gu, ' and ')
+    .replace(/['’`]/gu, '')
+    .split(/[^a-z0-9]+/u)
+    .filter((word) => word !== '');
+}
+
+/**
+ * How the name of a page agrees with a name of the hotel, without the generic words and the words
+ * of the page's town (Booking.com adds the town, the catalog often has it): `same` — the same
+ * words, written together or apart («Gentl Grown» — «Gentlgrown»); `within` — every word of ours
+ * on the page, two at least, and at most two more there, none a number (another branch: «TH
+ * Luxury 2»); undefined — another hotel. `words` — how many words of ours count.
+ */
+export function nameAgreement(
+  ours: string,
+  page: string,
+  town: string,
+): { level: 'same' | 'within'; words: number } | undefined {
+  const skip = new Set([...GENERIC_WORDS, ...nameWords(town)]);
+  const mine = nameWords(ours).filter((word) => !skip.has(word));
+  const theirs = nameWords(page).filter((word) => !skip.has(word));
+  if (mine.length === 0 || theirs.length === 0) return undefined;
+  if (mine.join('') === theirs.join('')) return { level: 'same', words: mine.length };
+  const own = new Set(mine);
+  const onPage = new Set(theirs);
+  const more = theirs.filter((word) => !own.has(word));
+  if (
+    mine.length >= 2 &&
+    mine.every((word) => onPage.has(word)) &&
+    more.length <= 2 &&
+    more.every((word) => !/^\d+$/u.test(word))
+  ) {
+    return { level: 'within', words: mine.length };
+  }
+  return undefined;
+}
+
+/** A result of the web search: the address and the title of a page (the title may be missing). */
+export interface SearchResultPage {
+  url: string;
+  title: string | null;
+}
+
+/** The hotel the page must be of: its names (the catalog's, its Latin one, its former ones), its country. */
+export interface ReviewHotel {
+  names: readonly string[];
+  /** The country as the catalog names it (Russian) — Booking.com puts its code in the address. */
+  country: string;
+  /** The ISO code of the country; undefined when the agency's list has none (COUNTRY_CODES). */
+  countryCode: string | undefined;
+}
+
+export type ReviewPick =
+  | { ok: true; url: string }
+  | { ok: false; reason: 'no_page' | 'country_differs' | 'name_differs' | 'ambiguous' };
+
+/**
+ * The page of the hotel at `site` among the results of a search, or why there is none. A page
+ * counts when its address is among the results (the model's own address is never taken) and of
+ * the hotel's country (Booking.com) and either its name is the same as the hotel's in two words at
+ * least, or the model picked it and its name agrees (`same`, `within`, or — Booking.com — the
+ * words of its address: `checkBookingUrl`). Two different pages that count: the model's pick of
+ * them, else none (`ambiguous`).
+ */
+export function pickReviewPage(input: {
+  site: ReviewSite;
+  results: readonly SearchResultPage[];
+  picked: string | null;
+  hotel: ReviewHotel;
+}): ReviewPick {
+  const pages = new Map<string, { page: ReviewPage; titles: string[] }>();
+  for (const result of input.results) {
+    const page = parseReviewPage(result.url);
+    if (page === undefined || page.site !== input.site) continue;
+    const known = pages.get(page.url) ?? { page, titles: [] };
+    if (result.title !== null && result.title.trim() !== '') known.titles.push(result.title);
+    pages.set(page.url, known);
+  }
+  if (pages.size === 0) return { ok: false, reason: 'no_page' };
+  const picked = input.picked === null ? undefined : parseReviewPage(input.picked)?.url;
+  const inCountry = [...pages.values()].filter(
+    ({ page }) => page.site !== 'booking' || page.countryCode === input.hotel.countryCode,
+  );
+  if (inCountry.length === 0) return { ok: false, reason: 'country_differs' };
+  const counted = inCountry.filter(({ page, titles }) => {
+    let best: { level: 'same' | 'within'; words: number } | undefined;
+    for (const title of titles) {
+      const parts = titleParts(input.site, title);
+      for (const name of input.hotel.names) {
+        const agreement = nameAgreement(name, parts.name, parts.town);
+        if (agreement === undefined) continue;
+        if (
+          best === undefined ||
+          (agreement.level === 'same' && (best.level !== 'same' || agreement.words > best.words))
+        ) {
+          best = agreement;
+        }
+      }
+    }
+    if (best?.level === 'same' && best.words >= 2) return true;
+    if (page.url !== picked) return false;
+    if (best !== undefined) return true;
+    return (
+      page.site === 'booking' &&
+      input.hotel.names.some(
+        (name) => checkBookingUrl(page.url, { name, country: input.hotel.country }).ok,
+      )
+    );
+  });
+  if (counted.length === 1) return { ok: true, url: counted[0]!.page.url };
+  if (counted.length > 1) {
+    const chosen = counted.find(({ page }) => page.url === picked);
+    return chosen === undefined
+      ? { ok: false, reason: 'ambiguous' }
+      : { ok: true, url: chosen.page.url };
+  }
+  return { ok: false, reason: 'name_differs' };
+}

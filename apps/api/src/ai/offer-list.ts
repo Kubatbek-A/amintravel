@@ -1,7 +1,14 @@
 import type { ReplyList } from '../conversations/reply-list.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { addDays } from '../search/search-plan.js';
-import { formatMoney, placementForAi, plain, roomForAi, supplierCase } from './ai-format.js';
+import {
+  formatMoney,
+  hotelNameForAi,
+  placementForAi,
+  plain,
+  roomForAi,
+  supplierCase,
+} from './ai-format.js';
 import { offerLabel, type ShownOffer } from './conversation-offers.js';
 
 /*
@@ -41,8 +48,10 @@ export interface OfferListInput {
   offers: readonly ListedOffer[];
   /** The link of the hotel of each offer, by its id: Booking.com, else the page at Kompas. */
   links: ReadonlyMap<string, string | null>;
-  /** Where to, as the search named it: its one resort, else its country; null — not said. */
+  /** Where to, in the head of the list (`Хайнань из Бишкека`); null — not said. */
   place: string | null;
+  /** What the list is of (`ReplyList.key`) when not its kind and place: the destination searched. */
+  key?: string;
   /** The city of the departure; null — not said. */
   departure: string | null;
 }
@@ -94,13 +103,18 @@ export function customerLink(url: string | null | undefined): string | null {
 /**
  * The airline of a tour of SAMO (`price.tour`, kept as `offers.raw.tour`): the name in its last
  * brackets after a tag of capitals — «HN: Санья из Алматы (BLOCK: Air Astana)», «AE: Дубай из
- * Бишкека (GDS: Flydubai)»; undefined when the tour has no such brackets (a resort in brackets is
+ * Бишкека (GDS: Flydubai)», «HN: Санья из Бишкека (BLOCK: SCAT) - раннее заселение» (a note after
+ * the brackets: part 5h); undefined when the tour has no such brackets (a resort in brackets is
  * not an airline).
  */
 export function airlineOf(tour: string | null | undefined): string | undefined {
   if (tour === null || tour === undefined) return undefined;
-  const name = /\(\s*[A-Z]{2,12}\s*:\s*([^()]{2,40}?)\s*\)\s*$/u.exec(plain(tour, 200))?.[1];
-  return name !== undefined && /[A-Za-z]/.test(name) ? supplierCase(name) : undefined;
+  const name = /\(\s*[A-Z]{2,12}\s*:\s*([^()]{2,40}?)\s*\)(?:\s*[-–,].*)?$/u.exec(
+    plain(tour, 200),
+  )?.[1];
+  if (name === undefined || !/[A-Za-z]/.test(name)) return undefined;
+  // A short name of capitals is the airline's own («SCAT»), not the supplier's capitals.
+  return /^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name);
 }
 
 /** The class of a flight of SAMO (`freights.econom.class`) in words; undefined for another. */
@@ -167,15 +181,11 @@ export function fromCity(city: string): string {
   return `из ${name}`;
 }
 
-/** The marks of the stars a supplier writes at the end of a name («Hotel*», «Hotel 4*», «Hotel,»). */
-const NAME_TAIL = /(?:\s*\d\s*\*+\+?|[\s,.*]+)+$/u;
-
 /** «Tianze Beach Resort 4* (Санья бэй)»: the name in normal case, the stars, the resort. */
 function hotelTitle(offer: ListedOffer): string {
-  const name = plain(offer.hotelName).replace(NAME_TAIL, '') || plain(offer.hotelName);
   const stars = offer.stars === null ? '' : ` ${offer.stars}*`;
   const resort = plain(offer.resortName);
-  return `${supplierCase(name)}${stars}${resort === '' ? '' : ` (${supplierCase(resort)})`}`;
+  return `${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` (${supplierCase(resort)})`}`;
 }
 
 /** «BB    Deluxe Twin bed Room / DBL+EXB»: the meal, the room and the placement of the supplier. */
@@ -287,9 +297,10 @@ export function offerList(input: OfferListInput): ReplyList | null {
   const text = offerListText(input);
   if (text === '') return null;
   const place = input.place?.trim().toLowerCase();
+  const key = input.key ?? (place ? `${input.kind}:${place}` : undefined);
   return {
     kind: input.kind,
-    ...(place ? { key: `${input.kind}:${place}` } : {}),
+    ...(key === undefined ? {} : { key }),
     text,
     count: input.offers.length,
   };
