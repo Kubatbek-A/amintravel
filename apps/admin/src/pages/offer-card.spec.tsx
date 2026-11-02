@@ -374,7 +374,7 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
       'href',
       WITH_PAGE.links.tour,
     );
-    expect(dialog.getByText('Booking.com / Trip.com: ещё не искали')).toBeInTheDocument();
+    expect(dialog.getByText('Booking.com: ещё не искали')).toBeInTheDocument();
     expect(
       dialog.getByText(
         'Pool View Garden Room — 45 м², вид на бассейн (в номере: Кондиционер, Мини-бар (платно))',
@@ -387,7 +387,7 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     ).toBeInTheDocument();
 
     await user.type(
-      dialog.getByRole('textbox', { name: 'Ссылка на Booking.com или Trip.com' }),
+      dialog.getByRole('textbox', { name: 'Ссылка на Booking.com' }),
       'https://www.booking.com/hotel/ae/red-castle.html',
     );
     await user.click(dialog.getByRole('button', { name: 'Сохранить ссылку' }));
@@ -396,14 +396,14 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
       'href',
       'https://www.booking.com/hotel/ae/red-castle.html',
     );
-    expect(dialog.getByText('Booking.com / Trip.com: задана менеджером')).toBeInTheDocument();
+    expect(dialog.getByText('Booking.com: задана менеджером')).toBeInTheDocument();
     expect(calls(api, `PUT /api/offers/${OFFER_ID}/booking-link`).map((call) => call.body)).toEqual(
       [{ url: 'https://www.booking.com/hotel/ae/red-castle.html' }],
     );
 
     await user.click(dialog.getByRole('button', { name: 'Убрать ссылку' }));
 
-    expect(await dialog.findByText('Booking.com / Trip.com: нет')).toBeInTheDocument();
+    expect(await dialog.findByText('Booking.com: нет')).toBeInTheDocument();
     expect(calls(api, `PUT /api/offers/${OFFER_ID}/booking-link`)).toHaveLength(2);
   });
 

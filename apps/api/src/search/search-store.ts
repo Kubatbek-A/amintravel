@@ -81,6 +81,16 @@ export function toOfferSummary(
  * short transaction after every supplier has answered (no supplier is waited for inside it), and
  * never changed; reads are by the indexes of the tables.
  */
+/**
+ * Whether the hotel of an offer is rated `score` tenths at least on its page with reviews: the row
+ * of `hotel_links` of its key (`<supplier_id>:<external_id>`, the hotel's or its twin's).
+ */
+const preferredFirst = (score: number) => sql`coalesce((
+  select l.review_score >= ${score} from hotel_links l
+  where l.supplier_id::text = split_part(coalesce(${offers.hotelKey}, ${offers.supplierId}::text || ':' || ${offers.hotelExternalId}), ':', 1)
+    and l.external_id = split_part(coalesce(${offers.hotelKey}, ${offers.supplierId}::text || ':' || ${offers.hotelExternalId}), ':', 2)
+), false)`;
+
 @Injectable()
 export class SearchStore {
   constructor(
@@ -163,12 +173,15 @@ export class SearchStore {
    * `distinctHotels` (stage 6, part 5c: the AI's page) — the best offer of each hotel only, by
    * `hotel_key` (an offer without one is its own hotel): the ranks of the best offers come from one
    * grouped read of the search's offers (by the index of the search), then the page of them.
+   * `preferScore` (part 5i — the owner: «в первую очередь предлагал отели с рейтингом от 8») — the
+   * hotels whose guests rate them that high at least (`hotel_links.review_score`, tenths) first,
+   * each group by its rank.
    */
   async page(
     searchId: string,
     page: number,
     size: number,
-    options: { distinctHotels?: boolean } = {},
+    options: { distinctHotels?: boolean; preferScore?: number } = {},
   ): Promise<StoredOffer[]> {
     if (!(page >= 1 && size >= 1)) {
       throw new RangeError(`a page and its size start at 1 (page ${page}, size ${size})`);
@@ -185,7 +198,12 @@ export class SearchStore {
             sql`${offers.rank} in (select min(o.rank) from offers o where o.search_id = ${searchId} group by coalesce(o.hotel_key, o.supplier_id::text || ':' || o.hotel_external_id))`,
           ),
         )
-        .orderBy(asc(offers.rank))
+        .orderBy(
+          ...(options.preferScore === undefined
+            ? []
+            : [sql`${preferredFirst(options.preferScore)} desc`]),
+          asc(offers.rank),
+        )
         .limit(size)
         .offset(first - 1);
     }
@@ -210,6 +228,26 @@ export class SearchStore {
       .where(eq(offers.id, id))
       .limit(1);
     return offer;
+  }
+
+  /**
+   * The lowest price of each date of the departure among the offers of a search (stage 6, part 5i:
+   * the AI finds the best dates of a month), by the date and the currency, in the order of the
+   * dates.
+   */
+  async datePrices(
+    searchId: string,
+  ): Promise<{ checkIn: string; price: number; currency: string }[]> {
+    return this.db
+      .select({
+        checkIn: offers.checkIn,
+        price: sql<number>`min(${offers.price})`.mapWith(Number),
+        currency: offers.currency,
+      })
+      .from(offers)
+      .where(eq(offers.searchId, searchId))
+      .groupBy(offers.checkIn, offers.currency)
+      .orderBy(asc(offers.checkIn), asc(offers.currency));
   }
 
   async findOffer(id: string): Promise<StoredOffer | undefined> {

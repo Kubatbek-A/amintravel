@@ -1,6 +1,7 @@
 import {
   type OfferSummary,
   type SearchOptionsResponse,
+  type SearchQuery,
   type SearchResults,
   type SettingKey,
   settingDefinition,
@@ -102,6 +103,9 @@ const toolsFinding = (
     before?: ShownOffer[];
     links?: ConstructorParameters<typeof AiTools>[8];
     linkSearch?: ConstructorParameters<typeof AiTools>[10];
+    /** The results of each search by its query, instead of `results` (part 5i). */
+    answer?: (query: SearchQuery) => SearchResults;
+    datePrices?: { checkIn: string; price: number; currency: string }[];
   } = {},
 ) => {
   let numbered = false;
@@ -109,8 +113,11 @@ const toolsFinding = (
     {
       search: (query, searchOptions) => {
         searched.push({ query, options: searchOptions });
-        return Promise.resolve(results);
+        return Promise.resolve(options.answer?.(query) ?? results);
       },
+      ...(options.datePrices === undefined
+        ? {}
+        : { datePrices: () => Promise.resolve(options.datePrices!) }),
     },
     { options: unused },
     {
@@ -367,6 +374,68 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     await result.list!.refresh!.done;
     const again = await result.list!.refresh!.list();
     expect(again!.text).toContain('https://www.booking.com/hotel/ae/red-castle.html');
+  });
+
+  it('searches 4–5★ when no stars are named, and any stars when there are none of them (part 5i)', async () => {
+    const asked: number[][] = [];
+    const tools = toolsFinding(resultsOf([]), {
+      answer: (query) => {
+        asked.push(query.stars);
+        return resultsOf(query.stars.length === 0 ? [OFFER] : []);
+      },
+    });
+
+    const result = await tools.call('search_tours', search, context);
+
+    expect(asked).toEqual([[4, 5], []]);
+    expect(result.output).toMatchObject({ status: 'found', stars_widened: true });
+
+    asked.length = 0;
+    const named = await toolsFinding(resultsOf([]), {
+      answer: (query) => {
+        asked.push(query.stars);
+        return resultsOf([]);
+      },
+    }).call('search_tours', JSON.stringify({ ...JSON.parse(search), stars: [3] }), context);
+    expect(asked).toEqual([[3]]);
+    expect(named.output).not.toHaveProperty('stars_widened');
+  });
+
+  it('gives the model the airline, the rating of the guests and the prices of the dates of a month (part 5i)', async () => {
+    const links = {
+      linkFor: unused,
+      ratingsFor: () => Promise.resolve(new Map([[OFFER.id, { score: 9.3, reviews: 1321 }]])),
+    };
+    const month = JSON.stringify({
+      ...JSON.parse(search),
+      check_in_from: '2026-12-01',
+      check_in_to: '2026-12-31',
+    });
+    const datePrices = [
+      { checkIn: '2026-12-05', price: 1_633.4, currency: 'USD' },
+      { checkIn: '2026-12-12', price: 1_499, currency: 'USD' },
+    ];
+
+    const result = await toolsFinding(resultsOf([OFFER]), { links, datePrices }).call(
+      'search_tours',
+      month,
+      context,
+    );
+
+    expect(result.output).toMatchObject({
+      offers: [
+        { offer: '№1', airline: 'Flydubai', guest_rating: '9.3/10 на Booking.com, отзывов: 1 321' },
+      ],
+      dates: ['2026-12-05: от 1 633 USD', '2026-12-12: от 1 499 USD'],
+    });
+    expect(result.list!.text).toContain('⭐ 9,3/10 на Booking.com (1 321 отзыв)');
+
+    const week = await toolsFinding(resultsOf([OFFER]), { links, datePrices }).call(
+      'search_tours',
+      search,
+      context,
+    );
+    expect(week.output).not.toHaveProperty('dates');
   });
 
   it('gives no list when nothing was found: the earlier list is not sent again', async () => {

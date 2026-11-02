@@ -2311,8 +2311,8 @@ export const hotelLinks = pgTable(
     pageUrl: text('page_url'),
     pageSource: text('page_source', { enum: HOTEL_PAGE_SOURCES }),
     /**
-     * The page with reviews: at Booking.com (`BOOKING_HOTEL_URL_PREFIX`) or at Trip.com (part 5h),
-     * normalized (`parseReviewPage`); with `found` and `manual` only.
+     * The page with reviews at Booking.com (`BOOKING_HOTEL_URL_PREFIX`), normalized; with `found` and
+     * `manual` only (Trip.com of part 5h is gone since part 5i: the owner — only Booking.com).
      */
     bookingUrl: text('booking_url'),
     bookingStatus: text('booking_status', { enum: BOOKING_LINK_STATUSES })
@@ -2322,6 +2322,14 @@ export const hotelLinks = pgTable(
     bookingCheckedAt: timestamp('booking_checked_at', { withTimezone: true }),
     /** The manager who set or cleared the link; empty for the worker's. */
     bookingSetBy: uuid('booking_set_by').references(() => managers.id, { onDelete: 'set null' }),
+    /**
+     * The rating of the guests on the page of `booking_url`, in tenths of a point out of 10 (93 —
+     * 9.3), as the search engine keeps it (stage 6, part 5i); empty when it said none or a manager
+     * set the page.
+     */
+    reviewScore: smallint('review_score'),
+    /** How many reviews the rating is of; empty when not said. */
+    reviewCount: integer('review_count'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -2333,6 +2341,10 @@ export const hotelLinks = pgTable(
     ),
     check('hotel_links_stars_check', sql`${t.stars} between 1 and 5`),
     check(
+      'hotel_links_review_check',
+      sql`${t.reviewScore} between 0 and 100 and ${t.reviewCount} >= 0 and (${t.reviewCount} is null or ${t.reviewScore} is not null)`,
+    ),
+    check(
       'hotel_links_page_url_check',
       sql`(${t.pageUrl} like 'https://%' or ${t.pageUrl} like 'http://127.0.0.1:%') and char_length(${t.pageUrl}) <= 500`,
     ),
@@ -2340,7 +2352,7 @@ export const hotelLinks = pgTable(
     check('hotel_links_page_check', sql`(${t.pageUrl} is null) = (${t.pageSource} is null)`),
     check(
       'hotel_links_booking_url_check',
-      sql`(${t.bookingUrl} like 'https://www.booking.com/hotel/%' or ${t.bookingUrl} like 'https://www.trip.com/hotels/%') and char_length(${t.bookingUrl}) <= 500`,
+      sql`${t.bookingUrl} like 'https://www.booking.com/hotel/%' and char_length(${t.bookingUrl}) <= 500`,
     ),
     check(
       'hotel_links_booking_status_check',

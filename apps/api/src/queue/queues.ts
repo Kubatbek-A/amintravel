@@ -430,7 +430,7 @@ export const hotelPageQueue = defineQueue<HotelPageJob>(HOTEL_PAGE_QUEUE, {
 });
 
 /**
- * `hotel.link`: the search of the page of one hotel with reviews — Booking.com, else Trip.com
+ * `hotel.link`: the search of the page of one hotel with reviews at Booking.com
  * (HotelLinkSearch: a web search of OpenAI, the page chosen by the code) — asked when the hotel is
  * shown to a customer, and at night for the hotels of the recent searches (part 5h). One job per
  * hotel at a time (`exclusive`, `hotelJobKey`), five hotels at once — the hotels of a list are

@@ -302,6 +302,13 @@
       "when": 1793607913578,
       "tag": "0042_review_links",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1793610474754,
+      "tag": "0043_review_ratings",
+      "breakpoints": true
     }
   ]
 }

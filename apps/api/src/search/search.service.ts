@@ -111,6 +111,9 @@ interface SupplierOutcome {
  * price and stores the search with every offer. A complete result is reused for the same request
  * for `search.cacheMinutes`.
  */
+/** The rating the AI's hotels have first (part 5i): 8 out of 10, in tenths. */
+export const PREFERRED_REVIEW_SCORE = 80;
+
 @Injectable()
 export class SearchService {
   constructor(
@@ -124,6 +127,11 @@ export class SearchService {
     @Inject(KompasPages) private readonly pages: Pick<KompasPages, 'rememberPages'>,
     @Inject(HotelLinks) private readonly links: Pick<HotelLinks, 'linksFor'>,
   ) {}
+
+  /** The lowest price of each date of the departure of a search (part 5i). */
+  datePrices(searchId: string): Promise<{ checkIn: string; price: number; currency: string }[]> {
+    return this.store.datePrices(searchId);
+  }
 
   async search(query: SearchQuery, options: SearchOptions = {}): Promise<SearchResponse> {
     const started = performance.now();
@@ -365,7 +373,10 @@ export class SearchService {
     options: SearchOptions,
   ): Promise<SearchResults> {
     const [offers, missing] = await Promise.all([
-      this.store.page(search.id, 1, pageSize, { distinctHotels: options.forAi === true }),
+      this.store.page(search.id, 1, pageSize, {
+        distinctHotels: options.forAi === true,
+        ...(options.forAi === true ? { preferScore: PREFERRED_REVIEW_SCORE } : {}),
+      }),
       this.#missingRates(search),
     ]);
     const links = await this.links.linksFor(offers, { ensure: options.forAi === true });

@@ -26,7 +26,13 @@ import {
   type BookingSearchOutcome,
 } from './booking-link-finder.js';
 import { countryCodeOf } from './booking-url.js';
-import { pickReviewPage, type ReviewHotel, type ReviewSite } from './review-page.js';
+import {
+  pageRating,
+  pickReviewPage,
+  type ReviewHotel,
+  type ReviewRating,
+  type ReviewSite,
+} from './review-page.js';
 
 /** The search as nobody has it: what the tools get where there is no service (tests). */
 export const NO_LINK_SEARCH: Pick<HotelLinkSearch, 'run'> = {
@@ -41,7 +47,7 @@ export interface HotelLinkSearchLogger {
 
 /**
  * The job `hotel.link` (stage 6, part 5c; part 5h): the search of the page of one hotel with the
- * reviews of its guests — at Booking.com, else at Trip.com — once a hotel: a row of `hotel_links`
+ * reviews of its guests at Booking.com (part 5i: Booking.com only) — once a hotel: a row of `hotel_links`
  * left `pending`, within the daily limit of searches (`hotels.bookingDailyLimit`: passes of
  * `ai_runs` with `source` 'hotel_link' today, failed ones included) and the daily limit of the AI
  * (`ai.dailyBudgetUsd`). The pass is a row of `ai_runs`: the tokens at the prices of the model,
@@ -156,8 +162,13 @@ export class HotelLinkSearch {
     };
     const checkedAt = new Date();
     const countryCode = countryCodeOf(hotel.country);
-    // A country without its code cannot be checked at Booking.com: Trip.com only.
-    const sites: ReviewSite[] = countryCode === undefined ? ['trip'] : ['booking', 'trip'];
+    // Booking.com only (the owner, 2026-11-02: «trip.com не нужен. только букинг»); a country
+    // without its code cannot be checked there.
+    if (countryCode === undefined) {
+      await this.#settle(job, 'rejected', null, checkedAt);
+      return done('rejected:country_unknown');
+    }
+    const sites: ReviewSite[] = ['booking'];
     const check: ReviewHotel = {
       names: [...new Set([name, ...hotel.names])],
       country: hotel.country,
@@ -205,8 +216,9 @@ export class HotelLinkSearch {
       if (pick.ok) {
         await this.runs.replied(runId, performance.now() - started);
         await this.runs.finish(this.db, runId, 'replied', null);
-        await this.#settle(job, 'found', pick.url, checkedAt);
-        return done(`found:${site}`, { searches });
+        const rating = pageRating(site, pick.url, answer.results);
+        await this.#settle(job, 'found', pick.url, checkedAt, rating);
+        return done(`found:${site}`, { searches, rated: rating !== undefined });
       }
       if (pick.reason !== 'no_page') refused.push(`${site}_${pick.reason}`);
     }
@@ -229,10 +241,18 @@ export class HotelLinkSearch {
     status: 'found' | 'rejected' | 'none',
     url: string | null,
     at: Date,
+    rating?: ReviewRating,
   ): Promise<void> {
     await this.db
       .update(hotelLinks)
-      .set({ bookingStatus: status, bookingUrl: url, bookingCheckedAt: at, bookingSetBy: null })
+      .set({
+        bookingStatus: status,
+        bookingUrl: url,
+        bookingCheckedAt: at,
+        bookingSetBy: null,
+        reviewScore: rating === undefined ? null : Math.round(rating.score * 10),
+        reviewCount: rating?.reviews ?? null,
+      })
       .where(
         and(
           eq(hotelLinks.supplierId, job.supplierId),
