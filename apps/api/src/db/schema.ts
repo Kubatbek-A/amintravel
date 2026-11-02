@@ -2310,7 +2310,10 @@ export const hotelLinks = pgTable(
     /** The page of the hotel at Kompas, `https://` only, and where it was learnt; both or neither. */
     pageUrl: text('page_url'),
     pageSource: text('page_source', { enum: HOTEL_PAGE_SOURCES }),
-    /** The page at Booking.com, normalized (`BOOKING_HOTEL_URL_PREFIX`); with `found` and `manual` only. */
+    /**
+     * The page with reviews: at Booking.com (`BOOKING_HOTEL_URL_PREFIX`) or at Trip.com (part 5h),
+     * normalized (`parseReviewPage`); with `found` and `manual` only.
+     */
     bookingUrl: text('booking_url'),
     bookingStatus: text('booking_status', { enum: BOOKING_LINK_STATUSES })
       .notNull()
@@ -2337,7 +2340,7 @@ export const hotelLinks = pgTable(
     check('hotel_links_page_check', sql`(${t.pageUrl} is null) = (${t.pageSource} is null)`),
     check(
       'hotel_links_booking_url_check',
-      sql`${t.bookingUrl} like 'https://www.booking.com/hotel/%' and char_length(${t.bookingUrl}) <= 500`,
+      sql`(${t.bookingUrl} like 'https://www.booking.com/hotel/%' or ${t.bookingUrl} like 'https://www.trip.com/hotels/%') and char_length(${t.bookingUrl}) <= 500`,
     ),
     check(
       'hotel_links_booking_status_check',

@@ -55,6 +55,16 @@ describe('the pages of the hotels with reviews (stage 6, part 5h)', () => {
       titleParts('trip', 'Hyton Hotel Sanya (Sanya) - 2026 Prices, Reviews & Deals | Trip.com'),
     ).toEqual({ name: 'Hyton Hotel Sanya', town: 'Sanya' });
     expect(titleParts('booking', 'TH Luxury Hotel')).toEqual({ name: 'TH Luxury Hotel', town: '' });
+    expect(
+      titleParts(
+        'trip',
+        'KLC Holidays Phu Quoc Hotel в г. Фукуок - 2026, цены, предложения и отзывы | Trip.com',
+      ),
+    ).toEqual({ name: 'KLC Holidays Phu Quoc Hotel', town: 'Фукуок' });
+    expect(titleParts('trip', 'Achillion Hotel, Trikala: 2026 Deals | Trip.com')).toEqual({
+      name: 'Achillion Hotel',
+      town: 'Trikala',
+    });
   });
 
   it('agrees on the same hotel and never on another one or another branch', () => {
@@ -75,6 +85,19 @@ describe('the pages of the hotels with reviews (stage 6, part 5h)', () => {
     expect(
       nameAgreement('TH Luxury Phu Quoc, - branch 2', 'TH Luxury Hotel', 'Phú Quốc'),
     ).toBeUndefined();
+    expect(
+      nameAgreement('KLC Holiday Phu Quoc,', 'KLC Holidays Phu Quoc Hotel', 'Фукуок')?.level,
+    ).toBe('same');
+    // Every title of a page names its town: «Phu Quoc» goes with the town of the English one.
+    expect(nameAgreement('Haya Hotel,', 'Haya Hotel Phu Quoc', ['Фукуок', 'Phu Quoc'])).toEqual({
+      level: 'same',
+      words: 1,
+    });
+    expect(nameAgreement('AGON HOTEL//', 'Kemer Agon Butique Hotel', 'Kemer')).toEqual({
+      level: 'within',
+      words: 1,
+    });
+    expect(nameAgreement('Cuu Long Hotel Phu Quoc,', 'Cuu Long Hotel', 'Митхо')).toBeUndefined();
     expect(nameAgreement('TH Luxury Phu Quoc', 'TH Luxury 2', 'Phu Quoc')).toBeUndefined();
     expect(
       nameAgreement('The Palmy Phu Quoc Resort & Spa', 'The Palm Resort', 'Phu Quoc'),

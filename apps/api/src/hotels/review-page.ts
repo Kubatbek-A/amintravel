@@ -48,18 +48,27 @@ export function parseReviewPage(input: string): ReviewPage | undefined {
 /**
  * The name and the town of a hotel in the title of its page: Booking.com — «Milana Beach Resort &
  * Spa Phú Quốc, Phú Quốc (updated prices 2026)»; Trip.com — «Hyton Hotel Sanya (Sanya) - 2026
- * Prices, Reviews & Deals | Trip.com». The whole title is the name when it has no such parts.
+ * Prices, Reviews & Deals | Trip.com», «KLC Holidays Phu Quoc Hotel в г. Фукуок - 2026, цены… |
+ * Trip.com», «Achillion Hotel, Trikala: 2026 Deals | Trip.com». The whole title is the name when
+ * it has no such parts.
  */
 export function titleParts(site: ReviewSite, title: string): { name: string; town: string } {
   const text = title.replace(/\s+/gu, ' ').trim();
   if (site === 'booking') {
     const match = /^(.+),\s*([^,()]+?)\s*(?:\([^()]*\))?\s*$/u.exec(text);
     if (match !== null) return { name: match[1]!.trim(), town: match[2]!.trim() };
-  } else {
-    const match = /^(.+?)\s*\(([^()]+)\)\s*(?:[-–|].*)?$/u.exec(text);
+    return { name: text, town: '' };
+  }
+  const bare = text.replace(/\s*[|–-]?\s*Trip\.com\s*$/iu, '');
+  for (const pattern of [
+    /^(.+?)\s+в\s+г\.\s+(.+?)(?:\s+[-–]\s.*)?$/u,
+    /^(.+?)\s*\(([^()]+)\)\s*(?:[-–:].*)?$/u,
+    /^(.+),\s*([^,:]+):\s.*$/u,
+  ]) {
+    const match = pattern.exec(bare);
     if (match !== null) return { name: match[1]!.trim(), town: match[2]!.trim() };
   }
-  return { name: text.replace(/\s*[|–-]\s*Trip\.com.*$/iu, ''), town: '' };
+  return { name: bare.replace(/\s+[-–]\s.*$/u, ''), town: '' };
 }
 
 /** The words of a name that say nothing of which hotel it is. */
@@ -79,30 +88,38 @@ const GENERIC_WORDS = new Set([
 
 /** The words of a name in Latin letters, lower case, the marks of the letters dropped («Phú Quốc» → phu, quoc). */
 export function nameWords(text: string): string[] {
-  return text
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replace(/[đĐ]/gu, 'd')
-    .toLowerCase()
-    .replace(/&/gu, ' and ')
-    .replace(/['’`]/gu, '')
-    .split(/[^a-z0-9]+/u)
-    .filter((word) => word !== '');
+  return (
+    text
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .replace(/[đĐ]/gu, 'd')
+      .toLowerCase()
+      .replace(/&/gu, ' and ')
+      .replace(/['’`]/gu, '')
+      .split(/[^a-z0-9]+/u)
+      .filter((word) => word !== '')
+      // One word in the plural or not («KLC Holiday» — «KLC Holidays»).
+      .map((word) => (word.length > 3 && /[^s]s$/u.test(word) ? word.slice(0, -1) : word))
+  );
 }
 
 /**
  * How the name of a page agrees with a name of the hotel, without the generic words and the words
- * of the page's town (Booking.com adds the town, the catalog often has it): `same` — the same
- * words, written together or apart («Gentl Grown» — «Gentlgrown»); `within` — every word of ours
- * on the page, two at least, and at most two more there, none a number (another branch: «TH
- * Luxury 2»); undefined — another hotel. `words` — how many words of ours count.
+ * of the page's towns (Booking.com adds the town, the catalog often has it; every title of the
+ * page names it — «Phú Quốc», «Фукуок»): `same` — the same words, written together or apart
+ * («Gentl Grown» — «Gentlgrown»); `within` — every word of ours on the page, and at most two more
+ * there, none a number (another branch: «TH Luxury 2»); undefined — another hotel. `words` — how
+ * many words of ours count.
  */
 export function nameAgreement(
   ours: string,
   page: string,
-  town: string,
+  towns: string | readonly string[],
 ): { level: 'same' | 'within'; words: number } | undefined {
-  const skip = new Set([...GENERIC_WORDS, ...nameWords(town)]);
+  const skip = new Set([
+    ...GENERIC_WORDS,
+    ...(typeof towns === 'string' ? [towns] : towns).flatMap(nameWords),
+  ]);
   const mine = nameWords(ours).filter((word) => !skip.has(word));
   const theirs = nameWords(page).filter((word) => !skip.has(word));
   if (mine.length === 0 || theirs.length === 0) return undefined;
@@ -111,7 +128,6 @@ export function nameAgreement(
   const onPage = new Set(theirs);
   const more = theirs.filter((word) => !own.has(word));
   if (
-    mine.length >= 2 &&
     mine.every((word) => onPage.has(word)) &&
     more.length <= 2 &&
     more.every((word) => !/^\d+$/u.test(word))
@@ -170,10 +186,11 @@ export function pickReviewPage(input: {
   if (inCountry.length === 0) return { ok: false, reason: 'country_differs' };
   const counted = inCountry.filter(({ page, titles }) => {
     let best: { level: 'same' | 'within'; words: number } | undefined;
-    for (const title of titles) {
-      const parts = titleParts(input.site, title);
+    const parts = titles.map((title) => titleParts(input.site, title));
+    const towns = parts.map((part) => part.town);
+    for (const { name: pageName } of parts) {
       for (const name of input.hotel.names) {
-        const agreement = nameAgreement(name, parts.name, parts.town);
+        const agreement = nameAgreement(name, pageName, towns);
         if (agreement === undefined) continue;
         if (
           best === undefined ||

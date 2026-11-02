@@ -39,7 +39,7 @@ describe('the settings registry', () => {
       'search.offersForAi': 8,
       'hotels.kompasPages': true,
       'hotels.bookingLinks': true,
-      'hotels.bookingDailyLimit': 50,
+      'hotels.bookingDailyLimit': 200,
       'hotels.sendPhotos': true,
       'business.kgsRates': {},
       'business.workHours': { days: [1, 2, 3, 4, 5, 6], from: '09:00', to: '18:00' },
@@ -127,7 +127,7 @@ describe('the settings registry', () => {
       'search.offersForAi': { kind: 'integer', min: 1, max: 20, unit: 'count' },
       'hotels.kompasPages': { kind: 'switch' },
       'hotels.bookingLinks': { kind: 'switch' },
-      'hotels.bookingDailyLimit': { kind: 'integer', min: 0, max: 500, unit: 'count' },
+      'hotels.bookingDailyLimit': { kind: 'integer', min: 0, max: 1000, unit: 'count' },
       'hotels.sendPhotos': { kind: 'switch' },
       'business.kgsRates': {
         kind: 'rates',
