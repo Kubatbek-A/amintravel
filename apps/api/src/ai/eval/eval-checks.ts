@@ -222,11 +222,9 @@ function listViolations(turn: EvalTurn, found: Set<EvalViolation>): void {
   if (listing !== undefined && list === null) found.add('list_missing');
   if (list === null) return;
   const numbers = [...list.text.matchAll(/^№(\d+)/gmu)].map((match) => Number(match[1]));
-  const offers = listing?.output?.['offers'];
-  const count = Array.isArray(offers) ? offers.length : list.count;
-  if (numbers.length !== count || numbers.some((number, at) => number !== at + 1)) {
-    found.add('list_numbers');
-  }
+  // Each list of the message from №1 in a row: two destinations asked at once give two lists.
+  const inRow = numbers.every((number, at) => number === 1 || number === numbers[at - 1]! + 1);
+  if (numbers.length !== list.count || numbers[0] !== 1 || !inRow) found.add('list_numbers');
   const links = list.text.match(LINK) ?? [];
   const most = list.kind === 'variants' ? 1 : numbers.length;
   if (links.some(badLink) || links.length > most) found.add('list_links');

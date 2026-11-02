@@ -245,6 +245,24 @@ describe('the checks of a turn of the test dialogues', () => {
     expect(violations('Подобрала два варианта.', null)).toEqual(['list_missing']);
     expect(violations('Вот:', list('№1 A\n\n№3 B'))).toEqual(['list_numbers']);
     expect(violations('Вот:', list('№1 A'))).toEqual(['list_numbers']);
+    // Two destinations in one turn: two lists in one message, each from №1 (2026-11-02).
+    const twoLists = {
+      kind: 'hotels' as const,
+      text: 'Хайнань\n№1 A\n№2 B\n\nФукуок\n№1 C',
+      count: 3,
+    };
+    expect(
+      turnViolations(turn('Вот:', { calls: [search, search], list: twoLists }), check()),
+    ).toEqual([]);
+    expect(
+      turnViolations(
+        turn('Вот:', {
+          calls: [search, search],
+          list: { ...twoLists, text: 'Хайнань\n№1 A\n№3 B\n\nФукуок\n№1 C' },
+        }),
+        check(),
+      ),
+    ).toEqual(['list_numbers']);
     expect(
       violations(
         'Вот:',
