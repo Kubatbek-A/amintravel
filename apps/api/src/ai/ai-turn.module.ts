@@ -1,6 +1,8 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import type { AppConfig } from '../config/config.js';
 import { APP_CONFIG } from '../config/config.module.js';
+import { BookingLinkFinder } from '../hotels/booking-link-finder.js';
+import { HotelLinkSearch } from '../hotels/hotel-link-search.js';
 import { HotelsModule } from '../hotels/hotels.module.js';
 import { KnowledgeSearch } from '../knowledge/knowledge-search.js';
 import { PRIVACY_PAGE_URL, privacyPageUrl } from '../privacy/privacy-link.js';
@@ -57,12 +59,16 @@ export class AiTurnModule {
         AiLeads,
         AiContextBuilder,
         KnowledgeSearch,
+        // The search of the pages with reviews (stage 6, part 5c; part 5h): the job of the worker
+        // and the tools of the turn, which wait for the hotels of a list.
+        BookingLinkFinder,
+        HotelLinkSearch,
         AiTools,
         AiRunLog,
         AiTurn,
         TestChatRunner,
       ],
-      exports: [AiTurn, AiRunLog, MODEL_CLIENT, TestChatRunner],
+      exports: [AiTurn, AiRunLog, MODEL_CLIENT, TestChatRunner, HotelLinkSearch],
     };
   }
 }

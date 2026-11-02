@@ -4,6 +4,8 @@ import {
   availabilityNote,
   formatKgs,
   formatMoney,
+  formerHotelNames,
+  hotelNameForAi,
   offerLine,
   offerView,
   placementForAi,
@@ -90,6 +92,37 @@ describe('the words of the places and the rooms (stage 6, part 5d)', () => {
     expect(placementForAi(' 2ADL ')).toBe('2ADL');
     expect(placementForAi(undefined)).toBeNull();
     expect(placementForAi('')).toBeNull();
+  });
+});
+
+describe('the names of the hotels (stage 6, part 5h)', () => {
+  it('drops the marks of the supplier: the former name, the stars, «//», a comma before a dash, «(THE)»', () => {
+    expect(hotelNameForAi('TH Luxury Phu Quoc, - branch 2')).toBe('TH Luxury Phu Quoc - branch 2');
+    expect(hotelNameForAi('Daisy Inn Sanya(Ex.Sanya Yuanye Ying Xing Hotel)')).toBe(
+      'Daisy Inn Sanya',
+    );
+    expect(hotelNameForAi('Sanya Marina Sea View Hotel (ex Marina Spa Hotel Sanya)')).toBe(
+      'Sanya Marina Sea View Hotel',
+    );
+    expect(hotelNameForAi('FRUTTA BOUTIQUE HOTEL (THE)')).toBe('The Frutta Boutique Hotel');
+    expect(hotelNameForAi('AGON HOTEL//')).toBe('Agon Hotel');
+    expect(hotelNameForAi('Combine Roulette 4* Phu Quoc Hotel')).toBe(
+      'Combine Roulette Phu Quoc Hotel',
+    );
+    expect(hotelNameForAi('Lucky Phu Quoc Hotel,')).toBe('Lucky Phu Quoc Hotel');
+    expect(hotelNameForAi('Moon Hotel 3*+')).toBe('Moon Hotel');
+    expect(hotelNameForAi('Hotel (Phuket)')).toBe('Hotel (Phuket)');
+    expect(hotelNameForAi(' , ')).toBe(',');
+  });
+
+  it('gives the former names in brackets', () => {
+    expect(formerHotelNames('Daisy Inn Sanya(Ex.Sanya Yuanye Ying Xing Hotel)')).toEqual([
+      'Sanya Yuanye Ying Xing Hotel',
+    ]);
+    expect(formerHotelNames('Sanya Marina Sea View Hotel (ex Marina Spa Hotel Sanya)')).toEqual([
+      'Marina Spa Hotel Sanya',
+    ]);
+    expect(formerHotelNames('Lucky Phu Quoc Hotel,')).toEqual([]);
   });
 });
 

@@ -188,12 +188,14 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
       'комиссия',
       'без штрафа',
       'Корпус',
-      'Flydubai',
+      'GDS',
       'KOMPAS',
       '150',
     ]) {
       expect(text).not.toContain(word);
     }
+    // The airline of the tour is the customer's (part 5h: «какая авиакомпания?»), not its code.
+    expect(result.output).toMatchObject({ airline: 'Flydubai' });
   });
 
   it('answers without a description when it is off, not there or not read in time', async () => {

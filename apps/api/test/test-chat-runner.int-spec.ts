@@ -63,6 +63,7 @@ const SEARCH = {
   stars: [],
   budget_max: null,
   budget_currency: null,
+  destination: null,
 };
 
 const customer = (text: string, voice = false) => ({ author: 'customer' as const, text, voice });

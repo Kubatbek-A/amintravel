@@ -50,16 +50,21 @@ let counter = 0;
 
 /** The model's answer to the search: `calls` searches of the web, then the JSON of the link. */
 function searchAnswer(
-  answer: { url: string | null; hotel_name: string | null },
+  answer: { url: string | null },
   calls = 1,
+  results: { url: string; title: string | null }[] = [],
 ): ModelResponse {
   counter += 1;
-  const output: ResponseOutputItem[] = [
+  const output = [
     ...Array.from({ length: calls }, (_, index) => ({
       id: `ws_${counter}_${index}`,
       type: 'web_search_call' as const,
       status: 'completed' as const,
       action: { type: 'search' as const, query: 'hotel booking' },
+      // What the search saw (part 5h): the first call carries the pages.
+      ...(index === 0
+        ? { results: results.map((result) => ({ type: 'text_result', ...result })) }
+        : {}),
     })),
     {
       id: `msg_${counter}`,
@@ -68,7 +73,7 @@ function searchAnswer(
       status: 'completed' as const,
       content: [{ type: 'output_text' as const, text: JSON.stringify(answer), annotations: [] }],
     },
-  ];
+  ] as ResponseOutputItem[];
   return {
     id: `resp_${counter}`,
     status: 'completed',
@@ -78,6 +83,9 @@ function searchAnswer(
     usage: scriptedUsage(900, 40),
   };
 }
+
+/** The answer of a search at a site that saw no page of the hotel. */
+const nothingSeen = () => searchAnswer({ url: null }, 1);
 
 describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
   let moduleRef: TestingModule;
@@ -317,22 +325,26 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
     expect(queued).toEqual([]);
   });
 
-  it('finds the link at Booking.com, checks it, keeps it for the pair, and records the pass with the cost of the search', async () => {
+  it('finds the page at Booking.com by the title the search saw, keeps it for the pair, and records the pass with the cost of the search', async () => {
     const { kompas, crystal } = await storeOffers();
     await links().linksFor([kompas], { ensure: true });
     model.script(
       searchAnswer(
-        {
-          url: 'https://www.booking.com/hotel/tr/sunny-bay-resort-antalya.ru.html?aid=1',
-          hotel_name: 'Sunny Bay Resort',
-        },
+        { url: 'https://www.booking.com/hotel/tr/sunny-bay-resort-antalya.ru.html?aid=1' },
         2,
+        [
+          {
+            url: 'https://www.booking.com/hotel/tr/sunny-bay-resort-antalya.ru.html?aid=1',
+            title: 'Sunny Bay Resort, Antalya (updated prices 2026)',
+          },
+          { url: 'https://www.booking.com/region/tr/antalya.html', title: 'Hotels in Antalya' },
+        ],
       ),
     );
 
     const outcome = await search().run(job(ids.kompas, '9001'));
 
-    expect(outcome).toEqual({ outcome: 'found' });
+    expect(outcome).toEqual({ outcome: 'found:booking' });
     expect(await row('9001')).toMatchObject({
       status: 'found',
       url: 'https://www.booking.com/hotel/tr/sunny-bay-resort-antalya.html',
@@ -356,6 +368,7 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
       model: BOOKING_SEARCH_MODEL,
       store: false,
       tools: [{ type: 'web_search', filters: { allowed_domains: ['booking.com'] } }],
+      include: ['web_search_call.results', 'web_search_call.action.sources'],
     });
     expect(JSON.stringify(request)).toContain('Sunny Bay Resort');
     expect(JSON.stringify(request)).toContain('Турция');
@@ -374,43 +387,83 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
     }
   });
 
-  it('refuses a link of another country or another hotel, keeps «none» for no link, and leaves a pass cut short pending', async () => {
+  it('takes the page at Trip.com when Booking.com has none, and never an address the search did not see', async () => {
+    const { kompas } = await storeOffers();
+    await links().linksFor([kompas], { ensure: true });
+    model.script(
+      // Booking.com: the model names a page the search never gave.
+      searchAnswer({ url: 'https://www.booking.com/hotel/tr/sunny-bay-resort.html' }, 1),
+      searchAnswer(
+        { url: 'https://us.trip.com/hotels/antalya-hotel-detail-77/sunny-bay-resort/' },
+        1,
+        [
+          {
+            url: 'https://us.trip.com/hotels/antalya-hotel-detail-77/sunny-bay-resort/review.html',
+            title: 'Sunny Bay Resort (Antalya) - 2026 Prices, Reviews & Deals | Trip.com',
+          },
+        ],
+      ),
+    );
+
+    expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'found:trip' });
+    expect(await row('9001')).toMatchObject({
+      status: 'found',
+      url: 'https://www.trip.com/hotels/antalya-hotel-detail-77/sunny-bay-resort/',
+    });
+    expect(model.requests.map((request) => JSON.stringify(request.tools))).toEqual([
+      expect.stringContaining('"booking.com"'),
+      expect.stringContaining('"trip.com"'),
+    ]);
+    const [run] = await runs();
+    expect(run).toMatchObject({ status: 'replied', steps: 2 });
+  });
+
+  it('refuses a page of another country or another hotel, keeps «none» for no page, and leaves a pass cut short pending', async () => {
     const { kompas } = await storeOffers();
     await links().linksFor([kompas], { ensure: true });
 
     model.script(
-      searchAnswer({
-        url: 'https://www.booking.com/hotel/th/sunny-bay-resort.html',
-        hotel_name: null,
-      }),
+      searchAnswer({ url: 'https://www.booking.com/hotel/th/sunny-bay-resort.html' }, 1, [
+        {
+          url: 'https://www.booking.com/hotel/th/sunny-bay-resort.html',
+          title: 'Sunny Bay Resort, Phuket (updated prices 2026)',
+        },
+      ]),
+      nothingSeen(),
     );
     expect(await search().run(job(ids.kompas, '9001'))).toEqual({
-      outcome: 'rejected:country_differs',
+      outcome: 'rejected:booking_country_differs',
     });
     expect((await row('9001'))?.status).toBe('rejected');
 
     await db.update(hotelLinks).set({ bookingStatus: 'pending', bookingCheckedAt: null });
     model.script(
-      searchAnswer({
-        url: 'https://www.booking.com/hotel/tr/blue-lagoon-hotel.html',
-        hotel_name: 'Blue Lagoon',
-      }),
+      searchAnswer({ url: 'https://www.booking.com/hotel/tr/blue-lagoon-hotel.html' }, 1, [
+        {
+          url: 'https://www.booking.com/hotel/tr/blue-lagoon-hotel.html',
+          title: 'Blue Lagoon Hotel, Antalya (updated prices 2026)',
+        },
+      ]),
+      nothingSeen(),
     );
     expect(await search().run(job(ids.kompas, '9001'))).toEqual({
-      outcome: 'rejected:name_differs',
+      outcome: 'rejected:booking_name_differs',
     });
 
     await db.update(hotelLinks).set({ bookingStatus: 'pending', bookingCheckedAt: null });
-    model.script(searchAnswer({ url: null, hotel_name: null }, 0));
+    model.script(searchAnswer({ url: null }, 0), nothingSeen());
     expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'none' });
     expect((await row('9001'))?.status).toBe('none');
 
     await db.update(hotelLinks).set({ bookingStatus: 'pending', bookingCheckedAt: null });
-    model.script({
-      ...searchAnswer({ url: null, hotel_name: null }),
-      status: 'incomplete',
-      incomplete_details: { reason: 'max_output_tokens' },
-    });
+    model.script(
+      {
+        ...searchAnswer({ url: null }),
+        status: 'incomplete',
+        incomplete_details: { reason: 'max_output_tokens' },
+      },
+      nothingSeen(),
+    );
     expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'failed:incomplete' });
     expect((await row('9001'))?.status).toBe('pending');
     model.script(new ModelError('unauthorized', { status: 401 }));
@@ -426,10 +479,30 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
     ]);
   });
 
+  it('names the hotels still to be searched and queues the night’s searches, the most offered first (part 5h)', async () => {
+    const { kompas, crystal } = await storeOffers();
+    await links().linksFor([kompas], { ensure: true });
+
+    expect(await links().pendingSearches([kompas, crystal])).toEqual([job(ids.kompas, '9001')]);
+    queued = [];
+    expect(await links().queueBackfill(10)).toBe(1);
+    expect(queued.map((one) => [one.queue, one.data])).toEqual([
+      ['hotel.link', job(ids.kompas, '9001')],
+    ]);
+    expect(await links().queueBackfill(0)).toBe(0);
+
+    settings['hotels.bookingLinks'] = false;
+    expect(await links().pendingSearches([kompas])).toEqual([]);
+    expect(await links().queueBackfill(10)).toBe(0);
+    settings['hotels.bookingLinks'] = true;
+    await db.update(hotelLinks).set({ bookingStatus: 'none' });
+    expect(await links().pendingSearches([kompas])).toEqual([]);
+  });
+
   it('searches nothing past the daily limit of searches, past the daily limit of the AI, or when switched off', async () => {
     const { kompas } = await storeOffers();
     await links().linksFor([kompas], { ensure: true });
-    model.script(searchAnswer({ url: null, hotel_name: null }));
+    model.script(searchAnswer({ url: null }));
 
     settings['hotels.bookingDailyLimit'] = 0;
     expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'limit' });
@@ -479,6 +552,16 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
     await expect(
       links().setBookingUrl(kompas, 'https://www.booking.com/searchresults.html', null),
     ).rejects.toBeInstanceOf(BadBookingUrlError);
+    // A page at Trip.com is a manager's link too (part 5h), in its canonical form.
+    const trip = await links().setBookingUrl(
+      kompas,
+      'https://us.trip.com/hotels/antalya-hotel-detail-77/sunny-bay-resort/?locale=en-US',
+      null,
+    );
+    expect(trip).toMatchObject({
+      customer: 'https://www.trip.com/hotels/antalya-hotel-detail-77/sunny-bay-resort/',
+      bookingStatus: 'manual',
+    });
     const cleared = await links().setBookingUrl(kompas, null, null);
     const page = 'https://kompastour.com/kg/rus/country/turkey/antalya/sunny_bay_resort/';
     expect(cleared).toMatchObject({ customer: page, booking: null, bookingStatus: 'none', page });

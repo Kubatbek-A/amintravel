@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addReplyList, joinReplyLists, type ReplyList } from './reply-list.js';
+import { addReplyList, joinReplyLists, refreshReplyLists, type ReplyList } from './reply-list.js';
 
 const list = (key: string, text: string, count: number): ReplyList => ({
   kind: 'hotels',
@@ -45,5 +45,49 @@ describe('the lists of one turn (stage 6, part 5g: two destinations asked at onc
 
   it('is null for no list', () => {
     expect(joinReplyLists([])).toBeNull();
+  });
+});
+
+describe('the lists of a turn with the links found meanwhile (stage 6, part 5h)', () => {
+  const hotels = (text: string): ReplyList => ({ kind: 'hotels', key: 'hotels:x', text, count: 1 });
+
+  it('writes a list again once its searches are done, and drops what only the turn needs', async () => {
+    let finish: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const waiting = refreshReplyLists(
+      [
+        {
+          ...hotels('№1 Kompas page'),
+          refresh: { done, list: () => Promise.resolve(hotels('№1 Booking')) },
+        },
+        hotels('other'),
+      ],
+      5_000,
+    );
+    finish();
+    const lists = await waiting;
+    expect(lists).toEqual([hotels('№1 Booking'), hotels('other')]);
+    expect(lists.every((list) => !('refresh' in list))).toBe(true);
+  });
+
+  it('waits no longer than it may, and keeps a list it cannot write again', async () => {
+    const never = new Promise<void>(() => undefined);
+    const started = Date.now();
+    const lists = await refreshReplyLists(
+      [
+        {
+          ...hotels('one'),
+          refresh: { done: never, list: () => Promise.resolve(hotels('one again')) },
+        },
+        { ...hotels('two'), refresh: { done: never, list: () => Promise.reject(new Error('db')) } },
+        { ...hotels('three'), refresh: { done: never, list: () => Promise.resolve(null) } },
+      ],
+      30,
+    );
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(lists.map((list) => list.text)).toEqual(['one again', 'two', 'three']);
+    expect(await refreshReplyLists([hotels('plain')], 30)).toEqual([hotels('plain')]);
   });
 });

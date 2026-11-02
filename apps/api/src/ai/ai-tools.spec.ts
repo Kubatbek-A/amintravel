@@ -92,26 +92,53 @@ const shownOf = (offer: OfferSummary, at: number): ShownOffer => ({
 /** Every search the tools asked for: its request and its options. */
 const searched: { query: unknown; options: unknown }[] = [];
 
-/** The tools with the results of a search given by the test. */
-const toolsFinding = (results: SearchResults) =>
-  new AiTools(
+/**
+ * The tools with the results of a search given by the test; `before` — the list the customer has
+ * before the search (part 5h: the same list is not sent again); `links` — the links of the hotels.
+ */
+const toolsFinding = (
+  results: SearchResults,
+  options: {
+    before?: ShownOffer[];
+    links?: ConstructorParameters<typeof AiTools>[8];
+    linkSearch?: ConstructorParameters<typeof AiTools>[10];
+  } = {},
+) => {
+  let numbered = false;
+  return new AiTools(
     {
-      search: (query, options) => {
-        searched.push({ query, options });
+      search: (query, searchOptions) => {
+        searched.push({ query, options: searchOptions });
         return Promise.resolve(results);
       },
     },
     { options: unused },
     {
-      number: (_id, ids) => Promise.resolve(new Map(ids.map((id, index) => [id, index + 1]))),
+      number: (_id, ids) => {
+        numbered = true;
+        return Promise.resolve(new Map(ids.map((id, index) => [id, index + 1])));
+      },
       find: unused,
       // The current list: the offers of the results, as ConversationOffers places them.
-      current: () => Promise.resolve(results.kind === 'results' ? results.offers.map(shownOf) : []),
+      current: () =>
+        Promise.resolve(
+          !numbered
+            ? (options.before ?? [])
+            : results.kind === 'results'
+              ? results.offers.map(shownOf)
+              : [],
+        ),
     },
     settings,
     { create: unused },
     { active: unused },
+    undefined,
+    undefined,
+    options.links,
+    undefined,
+    options.linkSearch,
   );
+};
 
 const SEARCH = {
   departure: null,
@@ -127,6 +154,7 @@ const SEARCH = {
   stars: [],
   budget_max: 100_000,
   budget_currency: 'KGS',
+  destination: null,
 };
 
 describe('the tool search_tours and a budget it could not apply (stage 4, part 7)', () => {
@@ -237,6 +265,108 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(description).toContain('customer_gets_list');
     expect(description).not.toContain('tour_link');
     expect(description).not.toContain('по-русски');
+  });
+
+  it('heads the list with the destination as the customer names it, never a name in Latin letters (part 5h)', async () => {
+    const sanya = { ...OFFER, resort: 'Дадунхай' };
+    const bay = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', resort: 'Санья бэй' };
+    const china = (destination: string | null) =>
+      JSON.stringify({
+        ...SEARCH,
+        country: 'China',
+        budget_max: null,
+        budget_currency: null,
+        destination,
+      });
+
+    const named = await toolsFinding(resultsOf([sanya, bay])).call(
+      'search_tours',
+      china('Хайнань'),
+      context,
+    );
+    expect(named.list!.text.split('\n')[1]).toBe('Хайнань из Бишкека');
+
+    const unnamed = await toolsFinding(resultsOf([sanya, bay])).call(
+      'search_tours',
+      china(null),
+      context,
+    );
+    expect(unnamed.list!.text.split('\n')[1]).toBe('Вылет из Бишкека');
+    expect(unnamed.list!.text).not.toContain('China');
+    expect(unnamed.list!.key).toBe('hotels:china|');
+
+    const latin = await toolsFinding(resultsOf([sanya])).call(
+      'search_tours',
+      china('Hainan'),
+      context,
+    );
+    expect(latin.list!.text.split('\n')[1]).toBe('Дадунхай из Бишкека');
+  });
+
+  it('sends no list the customer already has — the same hotels, dates, rooms and prices (part 5h)', async () => {
+    const offers = [
+      OFFER,
+      { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', hotel: 'Tulip' },
+    ];
+    // The same tours found again: new offers, the same list.
+    const before = offers.map((offer, at) => ({
+      ...shownOf(offer, at),
+      id: `${offer.id.slice(0, -2)}9${at}`,
+    }));
+
+    const same = await toolsFinding(resultsOf(offers), { before }).call(
+      'search_tours',
+      search,
+      context,
+    );
+    expect(same.list).toBeUndefined();
+    expect(same.output).toMatchObject({ status: 'found', list_unchanged: true });
+    expect(same.output).not.toHaveProperty('customer_gets_list');
+
+    const cheaper = before.map((offer) => ({ ...offer, price: offer.price + 10 }));
+    const other = await toolsFinding(resultsOf(offers), { before: cheaper }).call(
+      'search_tours',
+      search,
+      context,
+    );
+    expect(other.list).toBeDefined();
+    expect(other.output).not.toHaveProperty('list_unchanged');
+  });
+
+  it('starts the searches of the links of the hotels still to be searched and writes the list again with what they found (part 5h)', async () => {
+    const runs: unknown[] = [];
+    const job = { supplierId: 'kompas', externalId: '1' };
+    const links = {
+      linkFor: unused,
+      pendingSearches: () => Promise.resolve([job]),
+      linksFor: (offers: readonly { id: string }[]) =>
+        Promise.resolve(
+          new Map(
+            offers.map((offer) => [
+              offer.id,
+              { hotel: 'https://www.booking.com/hotel/ae/red-castle.html', tour: null },
+            ]),
+          ),
+        ),
+    };
+    const linkSearch = {
+      run: (searched: unknown) => {
+        runs.push(searched);
+        return Promise.resolve({ outcome: 'found:booking' });
+      },
+    };
+
+    const result = await toolsFinding(resultsOf([OFFER]), { links, linkSearch }).call(
+      'search_tours',
+      search,
+      context,
+    );
+
+    expect(runs).toEqual([job]);
+    expect(result.list!.text).not.toContain('booking.com');
+    await result.list!.refresh!.done;
+    const again = await result.list!.refresh!.list();
+    expect(again!.text).toContain('https://www.booking.com/hotel/ae/red-castle.html');
   });
 
   it('gives no list when nothing was found: the earlier list is not sent again', async () => {

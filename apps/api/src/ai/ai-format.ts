@@ -96,6 +96,38 @@ export function supplierCase(text: string): string {
   );
 }
 
+/** The marks of the stars a supplier writes at the end of a name («Hotel*», «Hotel 4*», «Hotel,»). */
+const NAME_TAIL = /(?:\s*\d\s*\*+\+?|[\s,.*/]+)+$/u;
+/** A former name in brackets: «(ex Marina Spa Hotel Sanya)», «(Ex.Sanya Yuanye Hotel)». */
+const FORMER_NAME = /\s*\(\s*(?:ex|бывш\p{L}*)[\s.:-]+([^()]*)\)/giu;
+
+/**
+ * The name of a hotel as the customer reads it (stage 6, part 5h; the owner's test of 2026-11-02):
+ * the supplier's name without its marks — the former name in brackets, the stars inside or at the
+ * end («Roulette 4* Phu Quoc»), «//», a comma before a dash («TH Luxury Phu Quoc, - branch 2» →
+ * «TH Luxury Phu Quoc - branch 2»), the article in brackets at the end first («FRUTTA BOUTIQUE
+ * HOTEL (THE)» → «The Frutta Boutique Hotel») — in the case of supplierCase, on one line.
+ */
+export function hotelNameForAi(name: string): string {
+  const text = plain(name, 200)
+    .replace(FORMER_NAME, ' ')
+    .replace(/^(.*?)\s*\(\s*(the)\s*\)$/iu, '$2 $1')
+    .replace(/\s\d\s*\*+\+?(?=\s)/gu, ' ')
+    .replace(/\s*\/{2,}\s*/gu, ' ')
+    .replace(/\s*,\s*-\s*/gu, ' - ')
+    .replace(NAME_TAIL, '')
+    .replace(/\s{2,}/gu, ' ')
+    .trim();
+  return supplierCase(plain(text === '' ? name : text));
+}
+
+/** The former names of a hotel its supplier writes in brackets («(ex Marina Spa Hotel Sanya)»). */
+export function formerHotelNames(name: string): string[] {
+  return [...plain(name, 200).matchAll(FORMER_NAME)]
+    .map((match) => match[1]!.trim())
+    .filter((former) => former !== '');
+}
+
 /** A room's name as the model and the customer read it: the supplier's words (supplierCase), on one line. */
 export function roomForAi(room: string): string {
   return supplierCase(plain(room));
@@ -147,7 +179,7 @@ export function offerView(
 ): OfferView {
   return {
     offer: offerLabel(index),
-    hotel: supplierCase(plain(offer.hotel)),
+    hotel: hotelNameForAi(offer.hotel),
     stars: offer.stars,
     category: offer.category === null ? null : plain(offer.category, 40),
     resort: supplierCase(plain(offer.resort)),

@@ -430,20 +430,27 @@ export const hotelPageQueue = defineQueue<HotelPageJob>(HOTEL_PAGE_QUEUE, {
 });
 
 /**
- * `hotel.link`: the search of the page of one hotel at Booking.com (HotelLinkSearch: a web search
- * of OpenAI, the answer checked by the code), asked when the hotel is shown to a customer. One
- * job per hotel at a time (`exclusive`, `hotelJobKey`); no retry — a hotel left `pending` is asked
- * for again when it is shown again; two minutes at most (a request has 25 s); a finished job goes
- * in an hour.
+ * `hotel.link`: the search of the page of one hotel with reviews — Booking.com, else Trip.com
+ * (HotelLinkSearch: a web search of OpenAI, the page chosen by the code) — asked when the hotel is
+ * shown to a customer, and at night for the hotels of the recent searches (part 5h). One job per
+ * hotel at a time (`exclusive`, `hotelJobKey`), five hotels at once — the hotels of a list are
+ * searched side by side while the turn waits (part 5h); no retry — a hotel left `pending` is asked
+ * for again when it is shown again; two minutes at most (two requests of 25 s); a finished job
+ * goes in an hour.
  */
 export const HOTEL_LINK_QUEUE = 'hotel.link';
+/** The hotels searched at once: a list has five. */
+export const HOTEL_LINK_CONCURRENCY = 5;
 export type HotelLinkJob = HotelJob;
-export const hotelLinkQueue = defineQueue<HotelLinkJob>(HOTEL_LINK_QUEUE, {
-  policy: 'exclusive',
-  retryLimit: 0,
-  expireInSeconds: 120,
-  deleteAfterSeconds: 60 * 60,
-});
+export const hotelLinkQueue: QueueDefinition<HotelLinkJob> = {
+  ...defineQueue<HotelLinkJob>(HOTEL_LINK_QUEUE, {
+    policy: 'exclusive',
+    retryLimit: 0,
+    expireInSeconds: 120,
+    deleteAfterSeconds: 60 * 60,
+  }),
+  concurrency: HOTEL_LINK_CONCURRENCY,
+};
 
 /**
  * `system.watch` (stage 6, part 2): the alerts of the platform, once a minute — the rules of the

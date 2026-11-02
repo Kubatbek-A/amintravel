@@ -54,6 +54,7 @@ const SEARCH = {
   stars: [],
   budget_max: null,
   budget_currency: null,
+  destination: null,
 };
 
 /** The outputs of the functions in a request, parsed. */
@@ -107,7 +108,12 @@ describe("the AI's turn that hands the conversation over", () => {
     moduleRef = await createWorkerTestModule({
       imports: [AiTurnModule.forRoot({ modelClient: model })],
       env: { SUPPLIER_1_BASE_URL: kompas.baseUrl, SUPPLIER_1_API_TOKEN: KOMPAS_TOKEN },
-      settings: { 'search.cacheMinutes': 0, 'business.kgsRates': { USD: 87.5 } },
+      settings: {
+        'search.cacheMinutes': 0,
+        'business.kgsRates': { USD: 87.5 },
+        // The searches of the links of the hotels ask the same scripted model (part 5h): off here.
+        'hotels.bookingLinks': false,
+      },
     });
     db = moduleRef.get<Db>(DATABASE);
     turn = moduleRef.get(AiTurn);

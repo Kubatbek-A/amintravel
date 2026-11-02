@@ -20,9 +20,7 @@ import { WhatsAppWatchdog } from '../channels/whatsapp/whatsapp-watchdog.js';
 import type { AppConfig } from '../config/config.js';
 import { APP_CONFIG, ConfigModule } from '../config/config.module.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
-import { BookingLinkFinder } from '../hotels/booking-link-finder.js';
 import { HotelJobs } from '../hotels/hotel-jobs.js';
-import { HotelLinkSearch } from '../hotels/hotel-link-search.js';
 import { HotelSync } from '../hotels/hotel-sync.js';
 import { HotelsModule } from '../hotels/hotels.module.js';
 import { DatabaseModule } from '../db/database.module.js';
@@ -230,9 +228,6 @@ export class WorkerModule {
         SystemAlertsStore,
         MonitorPinger,
         SystemWatch,
-        // The search of links at Booking.com (stage 6, part 5c): the worker's model, the worker's key.
-        BookingLinkFinder,
-        HotelLinkSearch,
         HotelSync,
         HotelJobs,
         {

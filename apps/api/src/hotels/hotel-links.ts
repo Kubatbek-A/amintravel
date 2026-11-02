@@ -1,22 +1,29 @@
 import type { BookingLinkStatus, OfferHotelLinks, SearchQuery } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { InjectPinoLogger } from 'nestjs-pino';
 import * as z from 'zod';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import { hotelLinks, searches, supplierCountries, supplierDepartures } from '../db/schema.js';
+import {
+  hotelLinks,
+  offers as offerRows,
+  searches,
+  supplierCountries,
+  supplierDepartures,
+} from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
-import { hotelJobKey, hotelLinkQueue } from '../queue/queues.js';
+import { hotelJobKey, type HotelLinkJob, hotelLinkQueue } from '../queue/queues.js';
 import type { HotelRef } from '../search/hotel-details.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { normalizeName } from '../search/search-plan.js';
 import type { StoredOffer } from '../search/search-store.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
-import { BadBookingUrlError, normalizeBookingUrl } from './booking-url.js';
+import { BadBookingUrlError } from './booking-url.js';
 import { HOTEL_PAGES_SUPPLIER, HotelMatches, hotelRefKey } from './hotel-matches.js';
 import { KOMPAS_SITE, kompasPageUrlOf } from './kompas-page.js';
+import { parseReviewPage } from './review-page.js';
 import { kompasPageSlugs, kompasTourUrl } from './tour-link.js';
 
 /*
@@ -43,9 +50,10 @@ export interface LinksOptions {
 }
 
 /** The links as nobody has them: what the tools get where there is no service (tests). */
-export const NO_HOTEL_LINKS: Pick<HotelLinks, 'linkFor' | 'linksFor'> = {
+export const NO_HOTEL_LINKS: Pick<HotelLinks, 'linkFor' | 'linksFor' | 'pendingSearches'> = {
   linkFor: () => Promise.resolve({ hotel: null, tour: null }),
   linksFor: () => Promise.resolve(new Map()),
+  pendingSearches: () => Promise.resolve([]),
 };
 
 /** Where the service writes its lines. PinoLogger fits it. */
@@ -107,6 +115,52 @@ export class HotelLinks {
     return result;
   }
 
+  /**
+   * The hotels of the offers whose search of a page with reviews is still to come (stage 6, part
+   * 5h): one job of `hotel.link` each, the hotel that stands for the pair; none while
+   * `hotels.bookingLinks` is off.
+   */
+  async pendingSearches(offers: readonly StoredOffer[]): Promise<HotelLinkJob[]> {
+    if (offers.length === 0 || !(await this.settings.get('hotels.bookingLinks'))) return [];
+    const jobs = new Map<string, HotelLinkJob>();
+    for (const links of (await this.#resolve(offers, {})).values()) {
+      const row = links.row;
+      if (row?.bookingStatus !== 'pending') continue;
+      const job = { supplierId: row.supplierId, externalId: row.externalId };
+      jobs.set(hotelJobKey(job), job);
+    }
+    return [...jobs.values()];
+  }
+
+  /**
+   * The night's searches (stage 6, part 5h): a job of `hotel.link` for each hotel still to be
+   * searched among the offers kept (the searches of the last days), the most offered first, `limit`
+   * at most; the daily limit of the searches stops them as it stops any (HotelLinkSearch).
+   * Returns how many were queued.
+   */
+  async queueBackfill(limit: number): Promise<number> {
+    if (limit <= 0 || !(await this.settings.get('hotels.bookingLinks'))) return 0;
+    const rows = await this.db
+      .select({ supplierId: hotelLinks.supplierId, externalId: hotelLinks.externalId })
+      .from(hotelLinks)
+      .innerJoin(
+        offerRows,
+        and(
+          eq(offerRows.supplierId, hotelLinks.supplierId),
+          eq(offerRows.hotelExternalId, hotelLinks.externalId),
+        ),
+      )
+      .where(eq(hotelLinks.bookingStatus, 'pending'))
+      .groupBy(hotelLinks.supplierId, hotelLinks.externalId)
+      .orderBy(desc(count()), hotelLinks.externalId)
+      .limit(limit);
+    for (const job of rows) {
+      await this.queue.enqueue(hotelLinkQueue, job, { singletonKey: hotelJobKey(job) });
+    }
+    this.logger.info({ hotels: rows.length }, 'hotel link searches of the night queued');
+    return rows.length;
+  }
+
   /** The links of the hotel of an offer as the card of a tour shows them. */
   async linksOf(offer: StoredOffer): Promise<OfferHotelLinks> {
     const resolved = await this.#resolve([offer], { ensure: true });
@@ -121,8 +175,8 @@ export class HotelLinks {
   }
 
   /**
-   * A manager's link at Booking.com for the hotel of the offer (`manual`), or none (`none`: the
-   * worker searches no more). A link that is not a page of a hotel at Booking.com is refused
+   * A manager's link at Booking.com or Trip.com for the hotel of the offer (`manual`), or none
+   * (`none`: the worker searches no more). A link that is not a page of a hotel there is refused
    * (BadBookingUrlError). Returns the links as the card shows them.
    */
   async setBookingUrl(
@@ -130,7 +184,7 @@ export class HotelLinks {
     url: string | null,
     managerId: string | null,
   ): Promise<OfferHotelLinks> {
-    const normalized = url === null ? undefined : normalizeBookingUrl(url);
+    const normalized = url === null ? undefined : parseReviewPage(url);
     if (url !== null && normalized === undefined) throw new BadBookingUrlError();
     const twins = await this.matches.canonicalMany([refOf(offer)]);
     const canonical = twins.get(hotelRefKey(refOf(offer))) ?? refOf(offer);

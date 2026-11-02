@@ -70,6 +70,7 @@ const SEARCH = {
   stars: [],
   budget_max: null,
   budget_currency: null,
+  destination: null,
 };
 
 /** The outputs of the functions in a request, parsed. */
@@ -177,6 +178,8 @@ describe("the AI's turn", () => {
       'search.cacheMinutes': 0,
       'ai.dailyBudgetUsd': 100,
       'business.kgsRates': { USD: 87.5 },
+      // The searches of the links of the hotels ask the same scripted model (part 5h): off here.
+      'hotels.bookingLinks': false,
     } satisfies TestSettings);
     kompas.reset();
     kompas.reply('SearchTour_PRICES', (params) => pricesAnswer(params, HOTELS));

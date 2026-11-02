@@ -88,6 +88,29 @@ export const COUNTRY_CODES: Readonly<Record<string, string>> = {
   мальта: 'mt',
   россия: 'ru',
   беларусь: 'by',
+  // The English names a search may carry (the model searched «China», «Vietnam»: part 5h).
+  vietnam: 'vn',
+  thailand: 'th',
+  china: 'cn',
+  turkey: 'tr',
+  turkiye: 'tr',
+  uae: 'ae',
+  'united arab emirates': 'ae',
+  egypt: 'eg',
+  maldives: 'mv',
+  indonesia: 'id',
+  malaysia: 'my',
+  'sri lanka': 'lk',
+  georgia: 'ge',
+  mauritius: 'mu',
+  seychelles: 'sc',
+  azerbaijan: 'az',
+  kazakhstan: 'kz',
+  uzbekistan: 'uz',
+  india: 'in',
+  qatar: 'qa',
+  oman: 'om',
+  tanzania: 'tz',
 };
 
 /** The code of a country by its Russian name; undefined for one not sold. */
@@ -123,11 +146,11 @@ export interface BookingHotel {
   country: string;
 }
 
-/** A link a manager gave is not a page of a hotel at Booking.com (the API answers 400). */
+/** A link a manager gave is not a page of a hotel at Booking.com or Trip.com (the API answers 400). */
 export class BadBookingUrlError extends Error {
   override readonly name = 'BadBookingUrlError';
   constructor() {
-    super('the link is not a page of a hotel at Booking.com');
+    super('the link is not a page of a hotel at Booking.com or Trip.com');
   }
 }
 

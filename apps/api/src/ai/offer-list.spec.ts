@@ -208,6 +208,9 @@ describe('the list of the offers a customer gets (stage 6, part 5g)', () => {
     expect(airlineOf('TR: Анталья из Бишкека (BLOCK: AIR MANAS)')).toBe('Air Manas');
     expect(airlineOf('CN: Хайнань (Санья) из Алматы')).toBeUndefined();
     expect(airlineOf('TR: Анталья из Бишкека')).toBeUndefined();
+    // A note after the brackets, a short name of capitals (stage 6, part 5h: the owner's test).
+    expect(airlineOf('HN: Санья из Бишкека (BLOCK: SCAT) - раннее заселение')).toBe('SCAT');
+    expect(airlineOf('VN: Фукуок из Бишкека (BLOCK)')).toBeUndefined();
     expect(airlineOf(undefined)).toBeUndefined();
     expect(flightClassWords('ECONOM')).toBe('эконом');
     expect(flightClassWords('')).toBeUndefined();

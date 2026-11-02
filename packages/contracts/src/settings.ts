@@ -330,10 +330,13 @@ export const SETTINGS = {
    */
   /** The description of a hotel is read from its page at kompastour.com (also for Crystal Bay). */
   'hotels.kompasPages': switchSetting('hotels', true),
-  /** The worker looks for the page of a hotel at Booking.com (a web search of OpenAI, once a hotel). */
+  /** The worker looks for the page of a hotel at Booking.com, else Trip.com (a web search of OpenAI, once a hotel). */
   'hotels.bookingLinks': switchSetting('hotels', true),
-  /** Searches of links at Booking.com a day, at most (about $0.01 each over the tokens). */
-  'hotels.bookingDailyLimit': integerSetting('hotels', { min: 0, max: 500, unit: 'count' }, 50),
+  /**
+   * Hotels searched for a page with reviews a day, at most (about $0.01 a search over the tokens,
+   * two searches at most a hotel); half of them at night, the hotels of the recent searches (part 5h).
+   */
+  'hotels.bookingDailyLimit': integerSetting('hotels', { min: 0, max: 1000, unit: 'count' }, 200),
   /** The AI sends the customer photos of a hotel (up to three, from its page at Kompas) through WhatsApp. */
   'hotels.sendPhotos': switchSetting('hotels', true),
   /** Som per unit of a supplier's currency, for the som price shown next to it. */

@@ -140,7 +140,7 @@ export class SearchController {
     } catch (error) {
       if (!(error instanceof BadBookingUrlError)) throw error;
       throw new HttpException(
-        'The link is not a page of a hotel at Booking.com',
+        'The link is not a page of a hotel at Booking.com or Trip.com',
         HttpStatus.BAD_REQUEST,
         { errorCode: HotelErrorCode.badBookingUrl },
       );

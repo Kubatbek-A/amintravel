@@ -4,6 +4,8 @@ import {
   AI_REPLY_QUEUE,
   aiReplyQueue,
   APP_QUEUES,
+  HOTEL_LINK_CONCURRENCY,
+  hotelLinkQueue,
   mediaDescribeQueue,
   mediaTranscribeQueue,
   QUEUE_DEFAULTS,
@@ -22,14 +24,17 @@ describe('the queue of the turns of the AI', () => {
     expect(APP_QUEUES).toContain(aiReplyQueue);
   });
 
-  it('runs a few turns of different conversations at once in one worker, every other queue but the transcriptions and the descriptions one job', () => {
+  it('runs a few turns of different conversations at once in one worker, every other queue but the transcriptions, the descriptions and the searches of links one job', () => {
     expect(AI_REPLY_CONCURRENCY).toBe(4);
     expect(aiReplyQueue.concurrency).toBe(AI_REPLY_CONCURRENCY);
+    // The hotels of a list are searched side by side while the turn waits (stage 6, part 5h).
+    expect(hotelLinkQueue.concurrency).toBe(HOTEL_LINK_CONCURRENCY);
     for (const queue of APP_QUEUES) {
       if (
         queue !== aiReplyQueue &&
         queue !== mediaTranscribeQueue &&
-        queue !== mediaDescribeQueue
+        queue !== mediaDescribeQueue &&
+        queue !== hotelLinkQueue
       ) {
         expect(queue.concurrency).toBeUndefined();
       }

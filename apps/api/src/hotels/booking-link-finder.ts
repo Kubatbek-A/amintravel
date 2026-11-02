@@ -3,90 +3,118 @@ import type { ResponseOutputMessage, ResponseUsage } from 'openai/resources/resp
 import * as z from 'zod';
 import { plain } from '../ai/ai-format.js';
 import { MODEL_CLIENT, type ModelClient, type ModelRequest } from '../ai/model-client.js';
+import type { ReviewSite, SearchResultPage } from './review-page.js';
 
 /*
- * The search of the page of a hotel at Booking.com (stage 6, part 5c; the owner's decision 3):
- * one request to OpenAI's Responses API with the built-in web search limited to booking.com, the
- * answer in a fixed JSON form. Code of the worker on the key of the worker — not a tool of the
- * model of the conversations («AI не должен напрямую обращаться к внешним API»). What it answers
- * is data: HotelLinkSearch checks it (booking-url.ts) before anything is kept.
+ * The search of the page of a hotel at Booking.com, else Trip.com (stage 6, part 5c; part 5h): one
+ * request to OpenAI's Responses API with the built-in web search limited to the site, the answer
+ * in a fixed JSON form, the results the search saw (their addresses and titles) with it. Code of
+ * the worker on the key of the worker — not a tool of the model of the conversations («AI не
+ * должен напрямую обращаться к внешним API»). What it answers is data: HotelLinkSearch checks it
+ * (pickReviewPage) before anything is kept.
  */
 
 /** The model of the search: the cheapest; the reasoning low — the task is narrow. */
 export const BOOKING_SEARCH_MODEL = 'gpt-6-luna';
 export const BOOKING_SEARCH_EFFORT = 'low';
-/** The answer is a short JSON: no room for an essay. */
-const BOOKING_MAX_OUTPUT_TOKENS = 400;
+/** The answer is a short JSON; the low reasoning before it fits too. */
+const BOOKING_MAX_OUTPUT_TOKENS = 2_000;
 
-const BOOKING_INSTRUCTIONS = `Найди страницу отеля на сайте booking.com. Ответь JSON по схеме: url — адрес страницы отеля на booking.com вида https://www.booking.com/hotel/<страна>/<название>.html, если ты уверен, что это тот же отель (название, страна и курорт совпадают); иначе null. hotel_name — название отеля на найденной странице или null. Не выдумывай адрес: только найденный поиском.`;
+/** The sites of the reviews by their order (stage 6, part 5h): Booking.com, else Trip.com. */
+export const REVIEW_SITE_DOMAINS: Readonly<Record<ReviewSite, string>> = {
+  booking: 'booking.com',
+  trip: 'trip.com',
+};
+
+const instructionsFor = (site: ReviewSite): string =>
+  `Find the page of this hotel on ${REVIEW_SITE_DOMAINS[site]}. Search several ways: the name as given, the name without the town, the town with the key words of the name, a former name; a hotel in China may be listed under its pinyin or another English name. Answer JSON: url — the page of this very hotel (the same name, town and country) on ${REVIEW_SITE_DOMAINS[site]} that you saw in the search results; null when you are not sure. Never a list of hotels, never an address you did not see.`;
 
 const BOOKING_ANSWER_FORMAT = {
   type: 'json_schema',
-  name: 'booking_link',
+  name: 'review_link',
   strict: true,
   schema: {
     type: 'object',
-    properties: {
-      url: { type: ['string', 'null'] },
-      hotel_name: { type: ['string', 'null'] },
-    },
-    required: ['url', 'hotel_name'],
+    properties: { url: { type: ['string', 'null'] } },
+    required: ['url'],
     additionalProperties: false,
   },
 } as const;
 
-const BookingAnswerSchema = z.object({
-  url: z.string().max(1_000).nullable(),
-  hotel_name: z.string().max(200).nullable(),
+const BookingAnswerSchema = z.object({ url: z.string().max(1_000).nullable() });
+
+/** What a web search call says it saw, read leniently: `results` (address, title), `action.sources`. */
+const SearchCallSchema = z.object({
+  results: z
+    .array(z.object({ url: z.string().max(2_000), title: z.string().max(500).nullish() }).loose())
+    .nullish()
+    .catch(undefined),
+  action: z
+    .object({ sources: z.array(z.object({ url: z.string().max(2_000) }).loose()).nullish() })
+    .loose()
+    .nullish()
+    .catch(undefined),
 });
 
-/** The hotel to look for: its name and place as the catalog has them (no customer's data). */
+/** The hotel to look for: its names and place as the catalog has them (no customer's data). */
 export interface BookingSearchHotel {
-  name: string;
+  /** The catalog's name first, then its Latin and former ones. */
+  names: readonly string[];
   country: string;
   resort: string | null;
   stars: number | null;
 }
 
-/** What the search gave: the model's answer (data), the tokens and the web searches it took. */
+/** What the search gave: the model's pick (data), the pages the search saw, the tokens and the searches. */
 export type BookingSearchOutcome = {
   usage: ResponseUsage | undefined;
   /** `web_search_call` items of the response: each one is billed. */
   searches: number;
 } & (
-  { status: 'answered'; url: string | null; hotelName: string | null } | { status: 'incomplete' }
+  | { status: 'answered'; picked: string | null; results: SearchResultPage[] }
+  | { status: 'incomplete' }
 );
 
 @Injectable()
 export class BookingLinkFinder {
   constructor(@Inject(MODEL_CLIENT) private readonly model: ModelClient) {}
 
-  /** Asks once; throws ModelError as the client does. */
-  async find(hotel: BookingSearchHotel, signal?: AbortSignal): Promise<BookingSearchOutcome> {
+  /** Asks once at `site`; throws ModelError as the client does. */
+  async find(
+    hotel: BookingSearchHotel,
+    site: ReviewSite,
+    signal?: AbortSignal,
+  ): Promise<BookingSearchOutcome> {
+    const [name, ...others] = hotel.names;
     const request: ModelRequest = {
       model: BOOKING_SEARCH_MODEL,
       store: false,
       reasoning: { effort: BOOKING_SEARCH_EFFORT },
       max_output_tokens: BOOKING_MAX_OUTPUT_TOKENS,
-      instructions: BOOKING_INSTRUCTIONS,
+      instructions: instructionsFor(site),
       input: [
-        `Отель: ${plain(hotel.name, 200)}. Страна: ${plain(hotel.country, 100)}.`,
+        `Отель: ${plain(name ?? '', 200)}.`,
+        others.length === 0
+          ? ''
+          : ` Другие названия: ${others.map((other) => plain(other, 200)).join('; ')}.`,
+        ` Страна: ${plain(hotel.country, 100)}.`,
         hotel.resort === null ? '' : ` Курорт: ${plain(hotel.resort, 100)}.`,
         hotel.stars === null ? '' : ` Категория: ${hotel.stars}*.`,
       ].join(''),
       tools: [
         {
           type: 'web_search',
-          filters: { allowed_domains: ['booking.com'] },
-          search_context_size: 'low',
+          filters: { allowed_domains: [REVIEW_SITE_DOMAINS[site]] },
+          search_context_size: 'medium',
         },
       ],
       tool_choice: 'auto',
+      include: ['web_search_call.results', 'web_search_call.action.sources'],
       text: { format: BOOKING_ANSWER_FORMAT },
     };
     const response = await this.model.respond(request, signal);
-    const searches = response.output.filter((item) => item.type === 'web_search_call').length;
-    const base = { usage: response.usage, searches };
+    const calls = response.output.filter((item) => item.type === 'web_search_call');
+    const base = { usage: response.usage, searches: calls.length };
     if (response.status !== 'completed') return { ...base, status: 'incomplete' };
     const message = response.output.find(
       (item): item is ResponseOutputMessage => item.type === 'message',
@@ -101,6 +129,17 @@ export class BookingLinkFinder {
     }
     const answer = BookingAnswerSchema.safeParse(parsed);
     if (!answer.success) return { ...base, status: 'incomplete' };
-    return { ...base, status: 'answered', url: answer.data.url, hotelName: answer.data.hotel_name };
+    const results: SearchResultPage[] = [];
+    for (const call of calls) {
+      const seen = SearchCallSchema.safeParse(call);
+      if (!seen.success) continue;
+      for (const result of seen.data.results ?? []) {
+        results.push({ url: result.url, title: result.title ?? null });
+      }
+      for (const source of seen.data.action?.sources ?? []) {
+        results.push({ url: source.url, title: null });
+      }
+    }
+    return { ...base, status: 'answered', picked: answer.data.url, results };
   }
 }
