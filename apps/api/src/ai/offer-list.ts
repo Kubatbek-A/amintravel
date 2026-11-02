@@ -285,5 +285,12 @@ export function offerListText(input: OfferListInput): string {
 /** The list a reply comes with (ReplyList); null for no offers. */
 export function offerList(input: OfferListInput): ReplyList | null {
   const text = offerListText(input);
-  return text === '' ? null : { kind: input.kind, text, count: input.offers.length };
+  if (text === '') return null;
+  const place = input.place?.trim().toLowerCase();
+  return {
+    kind: input.kind,
+    ...(place ? { key: `${input.kind}:${place}` } : {}),
+    text,
+    count: input.offers.length,
+  };
 }
