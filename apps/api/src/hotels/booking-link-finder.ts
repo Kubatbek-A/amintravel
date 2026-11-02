@@ -6,7 +6,7 @@ import { MODEL_CLIENT, type ModelClient, type ModelRequest } from '../ai/model-c
 import type { ReviewSite, SearchResultPage } from './review-page.js';
 
 /*
- * The search of the page of a hotel at Booking.com, else Trip.com (stage 6, part 5c; part 5h): one
+ * The search of the page of a hotel at Booking.com (stage 6, part 5c; part 5h): one
  * request to OpenAI's Responses API with the built-in web search limited to the site, the answer
  * in a fixed JSON form, the results the search saw (their addresses and titles) with it. Code of
  * the worker on the key of the worker — not a tool of the model of the conversations («AI не
@@ -20,7 +20,10 @@ export const BOOKING_SEARCH_EFFORT = 'low';
 /** The answer is a short JSON; the low reasoning before it fits too. */
 const BOOKING_MAX_OUTPUT_TOKENS = 2_000;
 
-/** The sites of the reviews by their order (stage 6, part 5h): Booking.com, else Trip.com. */
+/**
+ * The sites of the reviews (stage 6, part 5h). Trip.com is not searched since part 5i (the owner:
+ * «trip.com не нужен. только букинг»): its parsing stays for the reviews of what was kept.
+ */
 export const REVIEW_SITE_DOMAINS: Readonly<Record<ReviewSite, string>> = {
   booking: 'booking.com',
   trip: 'trip.com',
@@ -41,12 +44,23 @@ const BOOKING_ANSWER_FORMAT = {
   },
 } as const;
 
+/** What of the text of a result is kept: the rating of the guests is near its head. */
+const SNIPPET_MAX = 4_000;
+
 const BookingAnswerSchema = z.object({ url: z.string().max(1_000).nullable() });
 
-/** What a web search call says it saw, read leniently: `results` (address, title), `action.sources`. */
+/** What a web search call says it saw, read leniently: `results` (address, title, text), `action.sources`. */
 const SearchCallSchema = z.object({
   results: z
-    .array(z.object({ url: z.string().max(2_000), title: z.string().max(500).nullish() }).loose())
+    .array(
+      z
+        .object({
+          url: z.string().max(2_000),
+          title: z.string().max(500).nullish(),
+          snippet: z.string().max(50_000).nullish(),
+        })
+        .loose(),
+    )
     .nullish()
     .catch(undefined),
   action: z
@@ -134,7 +148,11 @@ export class BookingLinkFinder {
       const seen = SearchCallSchema.safeParse(call);
       if (!seen.success) continue;
       for (const result of seen.data.results ?? []) {
-        results.push({ url: result.url, title: result.title ?? null });
+        results.push({
+          url: result.url,
+          title: result.title ?? null,
+          snippet: result.snippet?.slice(0, SNIPPET_MAX) ?? null,
+        });
       }
       for (const source of seen.data.action?.sources ?? []) {
         results.push({ url: source.url, title: null });

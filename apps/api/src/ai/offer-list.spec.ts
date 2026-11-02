@@ -10,6 +10,7 @@ import {
   offerList,
   offerListText,
   partyWords,
+  ratingLine,
   PRICE_LINE,
 } from './offer-list.js';
 
@@ -231,5 +232,37 @@ describe('the list of the offers a customer gets (stage 6, part 5g)', () => {
     expect(fromCity('ош')).toBe('из Оша');
     expect(fromCity('Алматы')).toBe('из Алматы');
     expect(fromCity('Астана')).toBe('из Астаны');
+  });
+});
+
+describe('the rating of the guests and the airline of each hotel (stage 6, part 5i)', () => {
+  it('writes the rating at Booking.com under the price, and the airline of a tour when the airlines differ', () => {
+    const scat = offer({
+      id: 'scat',
+      index: 2,
+      hotelName: 'Hyton Hotel Sanya',
+      raw: { tour: 'HN: Санья из Бишкека (BLOCK: SCAT) - раннее заселение' },
+    });
+    const text = offerListText({
+      kind: 'hotels',
+      offers: [offer(), scat],
+      links: LINKS,
+      place: 'Хайнань',
+      departure: 'Бишкек',
+      ratings: new Map([['ssaw', { score: 9.3, reviews: 1321 }]]),
+    });
+    const lines = text.split('\n');
+
+    expect(lines).toContain('✈️ авиаперелёт');
+    expect(lines).toContain('✈️ Air Astana');
+    expect(lines).toContain('✈️ SCAT');
+    expect(lines).toContain('⭐ 9,3/10 на Booking.com (1 321 отзыв)');
+    expect(text.match(/⭐/gu)).toHaveLength(1);
+  });
+
+  it('says the number of the reviews in words', () => {
+    expect(ratingLine({ score: 8, reviews: 2 })).toBe('⭐ 8,0/10 на Booking.com (2 отзыва)');
+    expect(ratingLine({ score: 8.6, reviews: 12 })).toBe('⭐ 8,6/10 на Booking.com (12 отзывов)');
+    expect(ratingLine({ score: 7.1, reviews: null })).toBe('⭐ 7,1/10 на Booking.com');
   });
 });

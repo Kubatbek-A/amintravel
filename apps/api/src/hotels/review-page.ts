@@ -23,8 +23,9 @@ export interface ReviewPage {
 
 /** `us.trip.com`, `www.trip.com`, `trip.com`. */
 const TRIP_HOST = /^(?:[a-z]{2,3}\.)?trip\.com$/;
-/** `/hotels/sanya-hotel-detail-344912/hyton-hotel-sanya/` (or `…/review.html`): the city, the id, the name. */
-const TRIP_PATH = /^\/hotels\/([a-z0-9-]+)-hotel-detail-(\d+)\/([a-z0-9-]+)\/?(?:review\.html)?$/;
+/** `/hotels/sanya-hotel-detail-344912/hyton-hotel-sanya/` (or `/hotels/v2/…`, `…/review.html`): the city, the id, the name. */
+const TRIP_PATH =
+  /^\/hotels\/(?:v2\/)?([a-z0-9-]+)-hotel-detail-(\d+)\/([a-z0-9-]+)\/?(?:review\.html)?$/;
 
 /**
  * A page of a hotel at Booking.com (`normalizeBookingUrl`) or at Trip.com
@@ -137,10 +138,69 @@ export function nameAgreement(
   return undefined;
 }
 
-/** A result of the web search: the address and the title of a page (the title may be missing). */
+/** A result of the web search: the address, the title and the text of a page (both may be missing). */
 export interface SearchResultPage {
   url: string;
   title: string | null;
+  /** The text the search engine keeps of the page (stage 6, part 5i: the rating of the guests). */
+  snippet?: string | null;
+}
+
+/** The rating of the guests of a hotel on a site: out of 10, and how many reviews. */
+export interface ReviewRating {
+  score: number;
+  reviews: number | null;
+}
+
+const number = (text: string): number => Number(text.replace(/[\s,\u00a0\u202f]/gu, ''));
+const score = (text: string): number => Number(text.replace(',', '.'));
+
+/**
+ * The rating of the guests in the text the search engine keeps of a page (stage 6, part 5i — the
+ * owner: «опирался на сайты с отзывами… рейтингом от 8»): Booking.com — «Rated: Wonderful 9.3 –
+ * based on 1,321 reviews», «Оценка Достаточно хорошо 6.7 на основании 293 отзывов»; Trip.com —
+ * «9.3/10», «based on 131 reviews», «All 1,041 reviews», «по 626 отзывам». Undefined when the text
+ * says none; a score out of 0–10 is none.
+ */
+export function ratingOf(site: ReviewSite, snippet: string): ReviewRating | undefined {
+  const text = snippet.replace(/\s+/gu, ' ');
+  let found: { score: number; reviews: number | null } | undefined;
+  if (site === 'booking') {
+    const english =
+      /Rated:?\s*[A-Za-z ]*?(\d{1,2}(?:[.,]\d)?)\s*[–,-]?\s*based on ([\d,]+) reviews/u.exec(text);
+    const russian =
+      /Оценка\s+[^\d]*?(\d{1,2}(?:[.,]\d)?)\s+на основании\s+([\d\s\u00a0]+?)\s+отзыв/u.exec(text);
+    const match = english ?? russian;
+    if (match !== null) found = { score: score(match[1]!), reviews: number(match[2]!) };
+  } else {
+    const match = /(\d{1,2}(?:[.,]\d)?)\s*\/\s*10\b/u.exec(text);
+    if (match !== null) {
+      const reviews =
+        /(?:All|Все)\s+([\d,\s\u00a0]+?)\s+(?:reviews|отзыв)/u.exec(text) ??
+        /(?:based on|from)\s+([\d,]+)\s+(?:reviews|guests|travell?ers)/u.exec(text) ??
+        /по\s+([\d\s\u00a0]+?)\s+отзыв/u.exec(text);
+      found = { score: score(match[1]!), reviews: reviews === null ? null : number(reviews[1]!) };
+    }
+  }
+  if (found === undefined || !(found.score >= 0 && found.score <= 10)) return undefined;
+  return {
+    score: found.score,
+    reviews: found.reviews !== null && Number.isFinite(found.reviews) ? found.reviews : null,
+  };
+}
+
+/** The rating of a page of a hotel: the first the results of its address give; undefined for none. */
+export function pageRating(
+  site: ReviewSite,
+  url: string,
+  results: readonly SearchResultPage[],
+): ReviewRating | undefined {
+  for (const result of results) {
+    if (parseReviewPage(result.url)?.url !== url || !result.snippet) continue;
+    const rating = ratingOf(site, result.snippet);
+    if (rating !== undefined) return rating;
+  }
+  return undefined;
 }
 
 /** The hotel the page must be of: its names (the catalog's, its Latin one, its former ones), its country. */

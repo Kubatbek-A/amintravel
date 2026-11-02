@@ -146,11 +146,11 @@ export interface BookingHotel {
   country: string;
 }
 
-/** A link a manager gave is not a page of a hotel at Booking.com or Trip.com (the API answers 400). */
+/** A link a manager gave is not a page of a hotel at Booking.com (the API answers 400). */
 export class BadBookingUrlError extends Error {
   override readonly name = 'BadBookingUrlError';
   constructor() {
-    super('the link is not a page of a hotel at Booking.com or Trip.com');
+    super('the link is not a page of a hotel at Booking.com');
   }
 }
 

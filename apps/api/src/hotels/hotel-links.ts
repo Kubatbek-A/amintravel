@@ -20,10 +20,9 @@ import { normalizeName } from '../search/search-plan.js';
 import type { StoredOffer } from '../search/search-store.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
-import { BadBookingUrlError } from './booking-url.js';
+import { BadBookingUrlError, normalizeBookingUrl } from './booking-url.js';
 import { HOTEL_PAGES_SUPPLIER, HotelMatches, hotelRefKey } from './hotel-matches.js';
 import { KOMPAS_SITE, kompasPageUrlOf } from './kompas-page.js';
-import { parseReviewPage } from './review-page.js';
 import { kompasPageSlugs, kompasTourUrl } from './tour-link.js';
 
 /*
@@ -33,6 +32,13 @@ import { kompasPageSlugs, kompasTourUrl } from './tour-link.js';
  * for the offer's (HotelMatches): a pair shares one row of `hotel_links` and one search. Nothing
  * here is a customer's.
  */
+
+/** The rating of the guests of a hotel on its page with reviews (part 5i). */
+export interface HotelRating {
+  /** Out of 10, to a tenth. */
+  score: number;
+  reviews: number | null;
+}
 
 /** The links of one offer, as the results carry them (`OfferSummary.hotelLink`, `.tourLink`). */
 export interface OfferLinks {
@@ -50,10 +56,14 @@ export interface LinksOptions {
 }
 
 /** The links as nobody has them: what the tools get where there is no service (tests). */
-export const NO_HOTEL_LINKS: Pick<HotelLinks, 'linkFor' | 'linksFor' | 'pendingSearches'> = {
+export const NO_HOTEL_LINKS: Pick<
+  HotelLinks,
+  'linkFor' | 'linksFor' | 'pendingSearches' | 'ratingsFor'
+> = {
   linkFor: () => Promise.resolve({ hotel: null, tour: null }),
   linksFor: () => Promise.resolve(new Map()),
   pendingSearches: () => Promise.resolve([]),
+  ratingsFor: () => Promise.resolve(new Map()),
 };
 
 /** Where the service writes its lines. PinoLogger fits it. */
@@ -161,6 +171,27 @@ export class HotelLinks {
     return rows.length;
   }
 
+  /**
+   * The rating of the guests of the hotel of each offer on its page with reviews (stage 6, part
+   * 5i) at Booking.com, by the id of the offer: out of 10 and the number of the reviews; none for a
+   * hotel without one.
+   */
+  async ratingsFor(offers: readonly StoredOffer[]): Promise<Map<string, HotelRating>> {
+    const ratings = new Map<string, HotelRating>();
+    if (offers.length === 0) return ratings;
+    for (const [id, links] of await this.#resolve(offers, {})) {
+      const row = links.row;
+      if (row?.reviewScore === null || row?.reviewScore === undefined || row.bookingUrl === null) {
+        continue;
+      }
+      ratings.set(id, {
+        score: row.reviewScore / 10,
+        reviews: row.reviewCount,
+      });
+    }
+    return ratings;
+  }
+
   /** The links of the hotel of an offer as the card of a tour shows them. */
   async linksOf(offer: StoredOffer): Promise<OfferHotelLinks> {
     const resolved = await this.#resolve([offer], { ensure: true });
@@ -175,8 +206,8 @@ export class HotelLinks {
   }
 
   /**
-   * A manager's link at Booking.com or Trip.com for the hotel of the offer (`manual`), or none
-   * (`none`: the worker searches no more). A link that is not a page of a hotel there is refused
+   * A manager's link at Booking.com for the hotel of the offer (`manual`), or none (`none`: the
+   * worker searches no more). A link that is not a page of a hotel at Booking.com is refused
    * (BadBookingUrlError). Returns the links as the card shows them.
    */
   async setBookingUrl(
@@ -184,7 +215,7 @@ export class HotelLinks {
     url: string | null,
     managerId: string | null,
   ): Promise<OfferHotelLinks> {
-    const normalized = url === null ? undefined : parseReviewPage(url);
+    const normalized = url === null ? undefined : normalizeBookingUrl(url);
     if (url !== null && normalized === undefined) throw new BadBookingUrlError();
     const twins = await this.matches.canonicalMany([refOf(offer)]);
     const canonical = twins.get(hotelRefKey(refOf(offer))) ?? refOf(offer);
@@ -201,6 +232,8 @@ export class HotelLinks {
         bookingUrl: normalized?.url ?? null,
         bookingCheckedAt: new Date(),
         bookingSetBy: managerId,
+        reviewScore: null,
+        reviewCount: null,
       })
       .onConflictDoUpdate({
         target: [hotelLinks.supplierId, hotelLinks.externalId],
@@ -209,6 +242,8 @@ export class HotelLinks {
           bookingUrl: normalized?.url ?? null,
           bookingCheckedAt: new Date(),
           bookingSetBy: managerId,
+          reviewScore: null,
+          reviewCount: null,
         },
       });
     this.logger.info(

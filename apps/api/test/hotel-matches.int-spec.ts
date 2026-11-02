@@ -1,5 +1,5 @@
 import type { TestingModule } from '@nestjs/testing';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DATABASE } from '../src/db/database.module.js';
 import type { Db } from '../src/db/client.js';
@@ -280,6 +280,24 @@ describe('HotelMatches', () => {
     expect(all.map((row) => row.rank)).toEqual([1, 2, 3, 4, 5]);
     expect(distinct.map((row) => row.rank)).toEqual([1, 3, 5]);
     expect(second.map((row) => row.rank)).toEqual([5]);
+
+    // The hotels the guests rate 8 at least first (part 5i), by the key of the hotel or its own.
+    await db
+      .insert(hotelLinks)
+      .values([
+        { supplierId: ids.kompas, externalId: '9003', reviewScore: 91, reviewCount: 500 },
+        { supplierId: ids.kompas, externalId: '9002', reviewScore: 79 },
+      ])
+      .onConflictDoUpdate({
+        target: [hotelLinks.supplierId, hotelLinks.externalId],
+        set: { reviewScore: sql`excluded.review_score`, reviewCount: sql`excluded.review_count` },
+      });
+    const rated = await store.page(search.id, 1, 10, { distinctHotels: true, preferScore: 80 });
+    expect(rated.map((row) => row.rank)).toEqual([5, 1, 3]);
+    await db.update(hotelLinks).set({ reviewScore: 85 }).where(eq(hotelLinks.externalId, '9002'));
+    const both = await store.page(search.id, 1, 2, { distinctHotels: true, preferScore: 80 });
+    expect(both.map((row) => row.rank)).toEqual([3, 5]);
+    await db.delete(hotelLinks).where(inArray(hotelLinks.externalId, ['9002', '9003']));
     await db.delete(offers).where(eq(offers.searchId, search.id));
     await db.delete(searches).where(eq(searches.id, search.id));
   });

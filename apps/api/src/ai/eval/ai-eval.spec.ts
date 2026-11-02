@@ -37,7 +37,8 @@ const SEARCH = {
   adults: 2,
   children_ages: [],
   meals: [],
-  stars: [],
+  // Every category: no stars named would be 4–5★ only (part 5i).
+  stars: [3, 4, 5],
   budget_max: null,
   budget_currency: null,
   destination: null,

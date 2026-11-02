@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   nameAgreement,
+  pageRating,
   parseReviewPage,
   pickReviewPage,
+  ratingOf,
   type ReviewHotel,
   type SearchResultPage,
   titleParts,
@@ -270,6 +272,64 @@ describe('the pages of the hotels with reviews (stage 6, part 5h)', () => {
     ).toEqual({
       ok: true,
       url: 'https://www.trip.com/hotels/sanya-hotel-detail-1/blue-sky-sea-hotel/',
+    });
+  });
+});
+
+describe('the rating of the guests the search engine keeps of a page (stage 6, part 5i)', () => {
+  it('reads Booking.com in English and in Russian', () => {
+    expect(
+      ratingOf('booking', '9.3 Rated: Wonderful 9.3 – based on 1,321 reviews Expand ratings'),
+    ).toEqual({ score: 9.3, reviews: 1321 });
+    expect(
+      ratingOf('booking', 'Guest reviews (337) 6.7 Rated: Pleasant 6.7, based on 337 reviews'),
+    ).toEqual({
+      score: 6.7,
+      reviews: 337,
+    });
+    expect(
+      ratingOf('booking', '6,7 Оценка Достаточно хорошо 6.7 на основании 293 отзывов Развернуть'),
+    ).toEqual({ score: 6.7, reviews: 293 });
+    expect(ratingOf('booking', 'Excellent location – a great stay')).toBeUndefined();
+  });
+
+  it('reads Trip.com, with or without the number of the reviews', () => {
+    expect(ratingOf('trip', 'With a score of 9.3/10 based on 131 reviews, it offers')).toEqual({
+      score: 9.3,
+      reviews: 131,
+    });
+    expect(ratingOf('trip', '9,1/10 Все 1 040 отзывов')).toEqual({ score: 9.1, reviews: 1040 });
+    expect(ratingOf('trip', '9.1/10')).toEqual({ score: 9.1, reviews: null });
+    expect(ratingOf('trip', '12/10 nonsense')).toBeUndefined();
+  });
+
+  it('takes the rating of the page chosen, from any result of its address', () => {
+    const url = 'https://www.booking.com/hotel/vn/camia-resort-amp-spa.html';
+    expect(
+      pageRating('booking', url, [
+        {
+          url: 'https://www.booking.com/hotel/vn/other.html',
+          title: null,
+          snippet: 'Rated: Good 7.0 – based on 10 reviews',
+        },
+        { url: `${url}?came_from_hotel_review=1`, title: null, snippet: 'no rating here' },
+        {
+          url: 'https://www.booking.com/hotel/vn/camia-resort-amp-spa.ru.html',
+          title: null,
+          snippet: 'Rated: Wonderful 9.3 – based on 1,321 reviews',
+        },
+      ]),
+    ).toEqual({ score: 9.3, reviews: 1321 });
+    expect(pageRating('booking', url, [])).toBeUndefined();
+  });
+
+  it('reads the addresses of Trip.com of the second kind (`/hotels/v2/…`)', () => {
+    expect(
+      parseReviewPage(
+        'https://www.trip.com/hotels/v2/phu-quoc-island-hotel-detail-15009647/camia-resort-and-spa/',
+      ),
+    )?.toMatchObject({
+      url: 'https://www.trip.com/hotels/phu-quoc-island-hotel-detail-15009647/camia-resort-and-spa/',
     });
   });
 });

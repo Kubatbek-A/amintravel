@@ -330,7 +330,7 @@ export const SETTINGS = {
    */
   /** The description of a hotel is read from its page at kompastour.com (also for Crystal Bay). */
   'hotels.kompasPages': switchSetting('hotels', true),
-  /** The worker looks for the page of a hotel at Booking.com, else Trip.com (a web search of OpenAI, once a hotel). */
+  /** The worker looks for the page of a hotel at Booking.com (a web search of OpenAI, once a hotel). */
   'hotels.bookingLinks': switchSetting('hotels', true),
   /**
    * Hotels searched for a page with reviews a day, at most (about $0.01 a search over the tokens,

@@ -52,6 +52,8 @@ export interface OfferListInput {
   place: string | null;
   /** What the list is of (`ReplyList.key`) when not its kind and place: the destination searched. */
   key?: string;
+  /** The rating of the guests of each hotel at Booking.com, by the id of the offer (part 5i). */
+  ratings?: ReadonlyMap<string, { score: number; reviews: number | null }>;
   /** The city of the departure; null — not said. */
   departure: string | null;
 }
@@ -283,13 +285,38 @@ export function offerListText(input: OfferListInput): string {
       const stay = stays[at]!;
       lines.push(`📅 ${datesOf(stay)}, ${nightsWords(stay.nights, stay.hotelNights)}`);
     }
+    // The airline of each tour when they differ (part 5i — the owner: «сразу указывал перелёты»).
+    const ownAirline = airline === undefined ? airlineOf(raws[at]!.tour) : undefined;
+    if (ownAirline !== undefined) lines.push(`✈️ ${ownAirline}`);
     lines.push(formatMoney(offer.price, offer.currency));
+    const rating = input.kind === 'hotels' ? input.ratings?.get(offer.id) : undefined;
+    if (rating !== undefined) lines.push(ratingLine(rating));
     if (input.kind === 'hotels') {
       const link = customerLink(input.links.get(offer.id));
       if (link !== null) lines.push(link);
     }
   }
   return lines.join('\n');
+}
+
+/** «⭐ 9,3/10 на Booking.com (1 321 отзыв)»: the rating of the guests of a hotel (part 5i). */
+export function ratingLine(rating: { score: number; reviews: number | null }): string {
+  const score = rating.score.toFixed(1).replace('.', ',');
+  const reviews =
+    rating.reviews === null
+      ? ''
+      : ` (${rating.reviews.toLocaleString('ru-RU').replace(/\s/gu, ' ')} ${reviewsWord(rating.reviews)})`;
+  return `⭐ ${score}/10 на Booking.com${reviews}`;
+}
+
+/** «отзыв», «отзыва», «отзывов» by the number. */
+function reviewsWord(count: number): string {
+  const tens = count % 100;
+  const ones = count % 10;
+  if (tens >= 11 && tens <= 14) return 'отзывов';
+  if (ones === 1) return 'отзыв';
+  if (ones >= 2 && ones <= 4) return 'отзыва';
+  return 'отзывов';
 }
 
 /** The list a reply comes with (ReplyList); null for no offers. */
