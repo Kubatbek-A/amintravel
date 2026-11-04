@@ -137,6 +137,21 @@ describe('OpenAiModelClient', () => {
     expect(await failure(client().respond(REQUEST))).toMatchObject({ code: 'quota_exceeded' });
   });
 
+  it('reads a 429 of no credits left as quota_exceeded, as OpenAI answers since 2026-11', async () => {
+    answers.push({
+      status: 429,
+      body: {
+        error: {
+          message: 'You have no credits remaining.',
+          type: 'insufficient_quota',
+          code: 'credit_balance_exhausted',
+        },
+      },
+    });
+
+    expect(await failure(client().respond(REQUEST))).toMatchObject({ code: 'quota_exceeded' });
+  });
+
   it('reads a server error as unavailable, a refused key as unauthorized, once each', async () => {
     answers.push({ status: 503, body: { error: { message: 'overloaded' } } });
     answers.push({ status: 401, body: { error: { message: 'Incorrect API key provided' } } });

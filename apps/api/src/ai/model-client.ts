@@ -21,7 +21,7 @@ export type ModelResponse = Pick<
 /**
  * Why a request to the model failed: `rate_limited` — too many requests now (429), try again
  * after `retryAfterMs`; `quota_exceeded` — the project's money or limit is used up (429
- * `insufficient_quota`); `unavailable` — no answer, or a server error (5xx); `timeout` — no answer
+ * `insufficient_quota`, `credit_balance_exhausted`); `unavailable` — no answer, or a server error (5xx); `timeout` — no answer
  * in time; `unauthorized` — the key is refused (401, 403); `rejected` — the request is refused
  * (another 4xx: our bug); `cancelled` — the caller gave up (the worker stops); `no_key` — the
  * server has no key (OPENAI_API_KEY unset).

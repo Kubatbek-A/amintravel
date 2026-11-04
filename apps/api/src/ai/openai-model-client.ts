@@ -93,7 +93,15 @@ export function toModelError(error: unknown, signal?: AbortSignal): unknown {
 function fromApiError(error: APIError): ModelError {
   const status = error.status;
   if (status === 429) {
-    if (error.code === 'insufficient_quota') return new ModelError('quota_exceeded', { status });
+    // Money used up: `code` `insufficient_quota`, or (since 2026-11) `type` `insufficient_quota`
+    // with `code` `credit_balance_exhausted` — never to be waited out like a limit of the minute.
+    if (
+      error.code === 'insufficient_quota' ||
+      error.code === 'credit_balance_exhausted' ||
+      error.type === 'insufficient_quota'
+    ) {
+      return new ModelError('quota_exceeded', { status });
+    }
     const retryAfterMs = retryAfterOf(error.headers);
     return new ModelError('rate_limited', {
       status,
