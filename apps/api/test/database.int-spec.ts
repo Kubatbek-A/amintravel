@@ -42,6 +42,7 @@ describe('database module', () => {
       'conversations',
       'customer_identities',
       'customers',
+      'destination_calendar',
       'file_removals',
       'hotel_links',
       'hotel_matches',

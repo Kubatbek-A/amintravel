@@ -173,6 +173,8 @@ describe('schema constraints', () => {
       'customer_identities_pkey',
       'customers_phone_idx',
       'customers_pkey',
+      'destination_calendar_direction_key',
+      'destination_calendar_pkey',
       'file_removals_pkey',
       'hotel_links_pkey',
       'hotel_links_supplier_id_external_id_key',

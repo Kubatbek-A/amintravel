@@ -26,6 +26,11 @@ import {
   HANDOFF_TOPICS,
 } from '../conversations/system-notes.js';
 import type { StoredHotelAmenity, StoredHotelRoom } from '../db/schema.js';
+import {
+  DestinationCalendar,
+  type DestinationOption,
+  NO_DESTINATIONS,
+} from '../destinations/destination-calendar.js';
 import { HotelLinkSearch, NO_LINK_SEARCH } from '../hotels/hotel-link-search.js';
 import { type HotelRating, HotelLinks, NO_HOTEL_LINKS } from '../hotels/hotel-links.js';
 import { KnowledgeSearch, knowledgeAnswer, NO_KNOWLEDGE } from '../knowledge/knowledge-search.js';
@@ -337,6 +342,59 @@ const OfferDetailsInput = z.object({
   list: OfferList,
 });
 
+/** The longest window `suggest_destinations` looks over: three months. */
+export const DESTINATIONS_WINDOW_MAX_DAYS = 92;
+/** The countries, the dates and the names of tours `suggest_destinations` gives at most. */
+export const DESTINATIONS_FOR_AI = 15;
+const DESTINATION_DATES_FOR_AI = 12;
+const DESTINATION_TOURS_FOR_AI = 4;
+/** What the knowledge base is asked beside the directions: the agency's word on visas and seasons. */
+export const DESTINATIONS_KNOWLEDGE_QUERY = 'направления куда сезон виза';
+
+const DestinationsInput = z.object({
+  departure: Name.nullable().describe('Город вылета; null — Бишкек'),
+  check_in_from: IsoDate.describe('Первая подходящая дата вылета, ГГГГ-ММ-ДД'),
+  check_in_to: IsoDate.describe(
+    'Последняя подходящая дата вылета, ГГГГ-ММ-ДД; не дальше 92 дней от первой',
+  ),
+});
+
+/** A name of a tour of SAMO for the model: one line, without its country code and «Dynamic». */
+function tourForAi(name: string): string {
+  return plain(name, 120)
+    .replace(/^[A-Z]{2,4}:\s*/u, '')
+    .replace(/^Dynamic\s+/iu, '');
+}
+
+/** A country of `suggest_destinations` as the model reads it. */
+function destinationForAi(option: DestinationOption): Record<string, unknown> {
+  return {
+    country: plain(option.country, SEARCH_NAME_MAX_LENGTH),
+    departures: option.departures.map((departure) => {
+      const blockTours = [...new Set(departure.blockTours.map(tourForAi))];
+      const airlines = [
+        ...new Set(
+          departure.blockTours
+            .map((name) => airlineOf(name))
+            .filter((name): name is string => name !== undefined),
+        ),
+      ];
+      return {
+        departure: plain(departure.departure, SEARCH_NAME_MAX_LENGTH),
+        block_packages: blockTours.slice(0, DESTINATION_TOURS_FOR_AI),
+        block_dates: departure.blockDates.slice(0, DESTINATION_DATES_FOR_AI),
+        block_days: departure.blockDates.length,
+        ...(airlines.length === 0 ? {} : { airlines }),
+        other_flight_days: departure.otherDays,
+        other_tours: [...new Set(departure.otherTours.map(tourForAi))].slice(
+          0,
+          DESTINATION_TOURS_FOR_AI,
+        ),
+      };
+    }),
+  };
+}
+
 const KnowledgeInput = z.object({
   query: z
     .string()
@@ -514,6 +572,8 @@ export class AiTools {
     private readonly variants: Pick<HotelVariants, 'variantsOf'> = NO_HOTEL_VARIANTS,
     @Inject(HotelLinkSearch)
     private readonly linkSearch: Pick<HotelLinkSearch, 'run'> = NO_LINK_SEARCH,
+    @Inject(DestinationCalendar)
+    private readonly destinations: Pick<DestinationCalendar, 'forWindow'> = NO_DESTINATIONS,
   ) {
     const specs = [
       this.#getSearchOptions(),
@@ -522,9 +582,10 @@ export class AiTools {
       this.#searchKnowledgeBase(),
       this.#createLead(),
       this.#handoffToHuman(),
-      // Added last, each resetting the cache of the prompt once: stage 6, part 5c and part 5e.
+      // Added last, each resetting the cache of the prompt once: stage 6, parts 5c, 5e and 5k.
       this.#sendHotelPhotos(),
       this.#getHotelVariants(),
+      this.#suggestDestinations(),
     ];
     this.#tools = new Map(specs.map((spec) => [spec.name, spec]));
     this.definitions = Object.freeze(
@@ -577,7 +638,7 @@ export class AiTools {
     return tool({
       name: 'get_search_options',
       description:
-        'Что можно искать сейчас: города вылета, страны из города вылета, курорты страны, питание и звёзды отелей — из каталога поставщика. Вызывай, когда клиент не знает, куда хочет, или search_tours не нашёл название.',
+        'Что можно искать сейчас: города вылета, страны из города вылета, курорты страны, питание и звёзды отелей — из каталога поставщика. Вызывай, когда search_tours не нашёл название; совет, куда поехать, даёт suggest_destinations.',
       schema: SearchOptionsInput,
       run: async (input) => {
         const departure = input.departure?.trim() || DEFAULT_DEPARTURE;
@@ -1111,6 +1172,60 @@ export class AiTools {
               : { customer_gets_list: true, message: `${VARIANTS_LISTED} ${LIST_SENT}` }),
           },
           ...(list === null ? {} : { list }),
+        };
+      },
+    });
+  }
+
+  /**
+   * The countries with departures within a window, by what the suppliers sell (stage 6, part 5k):
+   * the calendar of the night (DestinationCalendar), the packages on a block of seats first, and
+   * the agency's articles on the directions, the visas and the seasons beside them.
+   */
+  #suggestDestinations() {
+    return tool({
+      name: 'suggest_destinations',
+      description:
+        'Какие направления реально продаются на эти даты: страны, куда есть вылеты у поставщиков турфирмы (сведения обновляются каждую ночь). Вызывай первым, когда клиент не знает, куда поехать, или просит посоветовать направление, страну или месяц («куда поехать в декабре», «какие направления посоветуете»): окно — названный месяц целиком (не знает месяца — ближайшие два месяца), не больше 92 дней. destinations — по порядку: сначала страны с готовыми турпакетами на блочных местах туроператора из города клиента (block_packages — названия пакетов, block_dates — первые даты вылета, block_days — сколько дней с вылетами, airlines — авиакомпании), затем такие пакеты только из другого города, затем страны только с регулярными рейсами (other_flight_days, other_tours; «GDS» — регулярный рейс: обычно дороже, часто с пересадкой). Советуй две-три страны из destinations, в первую очередь с block_packages из города клиента; другой город вылета (Алматы) предлагай, если из города клиента блочных пакетов нет или клиент готов лететь оттуда. Страну, которой нет в destinations, не предлагай. agency_notes — справка турфирмы о направлениях, визах и сезонах: учитывай её (нужна виза, направление закрыто, неудобный перелёт — скажи об этом); погоду сезона называй по общим знаниям о климате. Цены здесь нет — предложи подобрать туры по выбранному направлению (search_tours). calendar_unavailable — сведений о направлениях нет: советуй по agency_notes и предложи подобрать туры.',
+      schema: DestinationsInput,
+      run: async (input, context) => {
+        const from = Date.parse(input.check_in_from);
+        const to = Date.parse(input.check_in_to);
+        if (Number.isNaN(from)) return badRequest('check_in_from', 'Not a date');
+        if (Number.isNaN(to) || to < from) {
+          return badRequest('check_in_to', 'Must be a date not before check_in_from');
+        }
+        if ((to - from) / 86_400_000 > DESTINATIONS_WINDOW_MAX_DAYS) {
+          return badRequest(
+            'check_in_to',
+            `At most ${DESTINATIONS_WINDOW_MAX_DAYS} days after check_in_from`,
+          );
+        }
+        const departure = input.departure?.trim() || DEFAULT_DEPARTURE;
+        const [options, notes] = await Promise.all([
+          this.destinations.forWindow({
+            from: input.check_in_from,
+            to: input.check_in_to,
+            departure,
+          }),
+          this.knowledge.find(DESTINATIONS_KNOWLEDGE_QUERY, {
+            language: context.language ?? null,
+          }),
+        ]);
+        const agencyNotes = knowledgeAnswer(notes);
+        if (options.length === 0) {
+          return {
+            output: { status: 'calendar_unavailable', departure, agency_notes: agencyNotes },
+          };
+        }
+        return {
+          output: {
+            status: 'found',
+            departure,
+            window: { from: input.check_in_from, to: input.check_in_to },
+            destinations: options.slice(0, DESTINATIONS_FOR_AI).map(destinationForAi),
+            agency_notes: agencyNotes,
+          },
         };
       },
     });

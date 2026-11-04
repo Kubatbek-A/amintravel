@@ -16,6 +16,7 @@ import {
   type SupplierRecheck,
   type SupplierResort,
   type SupplierSearchQuery,
+  type SupplierTour,
   type TravelSupplier,
 } from '../travel-supplier.js';
 import { samoDecimal, samoList, samoOptional, samoOptionalBoolean } from './samo-codecs.js';
@@ -111,6 +112,41 @@ export const StatesSchema = samoList(z.object({ id: samoId, ...NAMES }));
 
 /** `SearchTour_TOWNS`, one row: `id` is the search filter `TOWNS`; regions are not used. */
 export const TownSchema = z.object({ id: samoId, ...NAMES });
+
+/** `SearchTour_TOURS`, one row: `id` is the filter `TOURS`; the name says the kind of flight. */
+export const TourSchema = z.object({ id: samoId, name: z.string().trim().min(1) });
+
+/**
+ * `SearchTour_CHECKIN` (reference, section 2): one digit per day from `start` (`YYYYMMDD`) —
+ * `0` no tours, any other a day with tours (Kompas answers `1` for every one of them, whatever the
+ * seats). Other fields are not used.
+ */
+export const CheckInsSchema = z.object({
+  start: z.string().regex(/^\d{8}$/),
+  valid: z.string().regex(/^\d*$/),
+});
+
+/**
+ * `SearchTour_TOURS` and `SearchTour_CHECKIN` take 5–15 s at Kompas (the probe of 2026-11-04), more
+ * than the default request timeout: they get at least a minute, as a whole directory of hotels.
+ */
+export const SAMO_CALENDAR_TIMEOUT_MS = 60_000;
+
+/** The days with tours of an answer of `SearchTour_CHECKIN`, as `YYYY-MM-DD`. */
+export function checkInDates(answer: z.output<typeof CheckInsSchema>): string[] {
+  const { start, valid } = answer;
+  const first = Date.UTC(
+    Number(start.slice(0, 4)),
+    Number(start.slice(4, 6)) - 1,
+    Number(start.slice(6, 8)),
+  );
+  const dates: string[] = [];
+  for (let day = 0; day < valid.length; day += 1) {
+    if (valid[day] !== '0')
+      dates.push(new Date(first + day * 86_400_000).toISOString().slice(0, 10));
+  }
+  return dates;
+}
 
 /** `SearchTour_MEALS`, one row: `id` is a meal GROUP, the search filter `MEALS`. */
 export const MealSchema = z.object({ id: samoId, ...NAMES });
@@ -242,6 +278,7 @@ export class SamoAdapter implements TravelSupplier {
     'recheck',
     'hotelDetails',
     'hotelVariants',
+    'calendar',
   ]);
   /** The currency id of each direction (`<TOWNFROMINC>:<STATEINC>`) and until when it is reused. */
   readonly #currencies = new Map<string, { id: string; until: number }>();
@@ -471,6 +508,45 @@ export class SamoAdapter implements TravelSupplier {
     if (chosen === undefined) return undefined;
     this.#currencies.set(key, { id: chosen.id, until: performance.now() + SAMO_CURRENCY_TTL_MS });
     return chosen.id;
+  }
+
+  async listTours(
+    departureId: string,
+    countryId: string,
+    options: SupplierCallOptions = {},
+  ): Promise<SupplierListing<SupplierTour>> {
+    return this.#rows(
+      'SearchTour_TOURS',
+      TourSchema,
+      departureId,
+      countryId,
+      { ...options, minTimeoutMs: SAMO_CALENDAR_TIMEOUT_MS },
+      (tour) => ({ externalId: tour.id, name: tour.name }),
+    );
+  }
+
+  async listCheckIns(
+    departureId: string,
+    countryId: string,
+    tourIds: readonly string[] = [],
+    options: SupplierCallOptions = {},
+  ): Promise<string[]> {
+    const action = 'SearchTour_CHECKIN';
+    this.#idList(action, 'TOURS', tourIds);
+    const params: SamoParams = {
+      ...this.#params(action, { TOWNFROMINC: departureId, STATEINC: countryId }),
+      ...(tourIds.length === 0 ? {} : { TOURS: tourIds.join(',') }),
+    };
+    try {
+      const answer = await this.transport.call(action, CheckInsSchema, params, {
+        ...options,
+        minTimeoutMs: SAMO_CALENDAR_TIMEOUT_MS,
+      });
+      return checkInDates(answer);
+    } catch (error) {
+      if (error instanceof SupplierError && error.code === 'no_results') return [];
+      throw error;
+    }
   }
 
   /** A directory of a departure city and a country, read row by row (`readRows`). */

@@ -24,6 +24,8 @@ import { HotelJobs } from '../hotels/hotel-jobs.js';
 import { HotelSync } from '../hotels/hotel-sync.js';
 import { HotelsModule } from '../hotels/hotels.module.js';
 import { DatabaseModule } from '../db/database.module.js';
+import { DestinationCalendar } from '../destinations/destination-calendar.js';
+import { DestinationsModule } from '../destinations/destinations.module.js';
 import { loggerModule } from '../logging/logger.js';
 import { OpenAiSpeechToText } from '../media/openai-speech-to-text.js';
 import { PhotoDescriber } from '../media/photo-describer.js';
@@ -41,6 +43,7 @@ import {
   channelWatchdogQueue,
   cleanupQueue,
   conversationRefreshQueue,
+  destinationSyncQueue,
   hotelLinkQueue,
   hotelPageQueue,
   hotelSyncQueue,
@@ -120,6 +123,7 @@ function appJobHandlers(
   system: SystemWatch,
   testChat: TestChatRunner,
   hotels: HotelJobs,
+  destinations: DestinationCalendar,
 ): JobHandler[] {
   return [
     jobHandler(cleanupQueue, async () => {
@@ -168,6 +172,8 @@ function appJobHandlers(
     jobHandler(hotelLinkQueue, (job) => hotels.searchLink(job.data, job.signal)),
     // The daily sync of the hotels (stage 6, part 5c); its counts are the job's output.
     jobHandler(hotelSyncQueue, (job) => hotels.sync(job.signal)),
+    // The tours and days of departure of the directions (stage 6, part 5k); its counts are the output.
+    jobHandler(destinationSyncQueue, (job) => destinations.sync(job.signal)),
   ];
 }
 
@@ -196,6 +202,8 @@ export class WorkerModule {
         // The hotels across the suppliers (stage 6, part 5c): the pages, the pairs, the links.
         SearchCoreModule,
         HotelsModule,
+        // What the directions sell and when (stage 6, part 5k): the night's read.
+        DestinationsModule,
       ],
       providers: [
         HeartbeatService,
@@ -248,6 +256,7 @@ export class WorkerModule {
             SystemWatch,
             TestChatRunner,
             HotelJobs,
+            DestinationCalendar,
           ],
           useFactory: (
             cleanup: CleanupService,
@@ -265,6 +274,7 @@ export class WorkerModule {
             system: SystemWatch,
             testChat: TestChatRunner,
             hotels: HotelJobs,
+            destinations: DestinationCalendar,
           ): JobHandler[] => [
             ...appJobHandlers(
               cleanup,
@@ -284,6 +294,7 @@ export class WorkerModule {
               system,
               testChat,
               hotels,
+              destinations,
             ),
             ...(options.extraJobHandlers ?? []),
           ],

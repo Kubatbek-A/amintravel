@@ -406,6 +406,22 @@ export const hotelSyncQueue = defineQueue<Record<string, never>>(HOTEL_SYNC_QUEU
   expireInSeconds: 30 * 60,
 });
 
+/**
+ * `destination.sync`: once a day, 00:30 UTC (06:30 in Bishkek, after the catalog syncs and the
+ * hotels) — the tours and the days of departure of every direction from the agency's departure
+ * cities (stage 6, part 5k: DestinationCalendar). One at a time (`exclusive`); no retry — the next
+ * night is the retry; an hour and a half at most (some 50 directions, three requests each, 5–15 s
+ * a request at Kompas, one at a time).
+ */
+export const DESTINATION_SYNC_QUEUE = 'destination.sync';
+export const DESTINATION_SYNC_CRON = '30 0 * * *';
+export const DESTINATION_SYNC_KEY = 'destinations';
+export const destinationSyncQueue = defineQueue<Record<string, never>>(DESTINATION_SYNC_QUEUE, {
+  policy: 'exclusive',
+  retryLimit: 0,
+  expireInSeconds: 90 * 60,
+});
+
 /** A hotel a job is about: the supplier and the supplier's id of it. */
 export interface HotelJob {
   supplierId: string;
@@ -499,6 +515,7 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   hotelSyncQueue,
   hotelPageQueue,
   hotelLinkQueue,
+  destinationSyncQueue,
 ];
 
 export interface ScheduleDefinition {
@@ -523,6 +540,7 @@ export const APP_SCHEDULES: readonly ScheduleDefinition[] = [
   { queue: CHANNEL_WATCHDOG_QUEUE, cron: CHANNEL_WATCHDOG_CRON, key: CHANNEL_JOB_KEY },
   { queue: SYSTEM_WATCH_QUEUE, cron: SYSTEM_WATCH_CRON, key: SYSTEM_WATCH_KEY },
   { queue: HOTEL_SYNC_QUEUE, cron: HOTEL_SYNC_CRON, key: HOTEL_SYNC_KEY },
+  { queue: DESTINATION_SYNC_QUEUE, cron: DESTINATION_SYNC_CRON, key: DESTINATION_SYNC_KEY },
 ];
 
 export function queueByName(name: string): QueueDefinition | undefined {
