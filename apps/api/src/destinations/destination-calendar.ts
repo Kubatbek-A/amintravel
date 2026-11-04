@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
@@ -270,7 +270,10 @@ export class DestinationCalendar {
         .where(
           and(
             eq(destinationCalendar.supplierId, supplier.id),
-            sql`${destinationCalendar.departureExternalId} || ':' || ${destinationCalendar.countryExternalId} <> all(${kept}::text[])`,
+            notInArray(
+              sql`${destinationCalendar.departureExternalId} || ':' || ${destinationCalendar.countryExternalId}`,
+              kept,
+            ),
           ),
         )
         .returning({ id: destinationCalendar.id });

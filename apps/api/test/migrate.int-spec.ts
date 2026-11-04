@@ -227,7 +227,7 @@ describe('runMigrations', () => {
     await query(url, 'DROP SCHEMA pgboss CASCADE');
     await query(
       url,
-      'DROP TABLE hotel_links, hotel_matches, supplier_departures, supplier_countries, supplier_routes, supplier_resorts, supplier_meals, supplier_hotels, supplier_hotel_details, suppliers',
+      'DROP TABLE destination_calendar, hotel_links, hotel_matches, supplier_departures, supplier_countries, supplier_routes, supplier_resorts, supplier_meals, supplier_hotels, supplier_hotel_details, suppliers',
     );
     const holder = new pg.Client({ connectionString: url });
     await holder.connect();
