@@ -2366,3 +2366,56 @@ export const hotelLinks = pgTable(
 );
 export type HotelLink = typeof hotelLinks.$inferSelect;
 export type NewHotelLink = typeof hotelLinks.$inferInsert;
+
+/**
+ * What a direction — a departure city and a country of a supplier — sells and when (stage 6, part
+ * 5k; the travel agent of the owner, 2026-11-04: «чтобы бот сначала мог посмотреть какие страны в
+ * общем доступны… на какой месяц… ориентировался… на готовые турпакеты с блочными местами»). The
+ * worker writes it every night (`destination.sync`) from SAMO's tours (`SearchTour_TOURS`) and
+ * days of departure (`SearchTour_CHECKIN`); a direction it could not read keeps its row of the
+ * night before. Supplier data only: nothing of a customer.
+ */
+export const destinationCalendar = pgTable(
+  'destination_calendar',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    supplierId: catalogSupplierId(),
+    /** SAMO `TOWNFROMINC`. */
+    departureExternalId: text('departure_external_id').notNull(),
+    /** SAMO `STATEINC`. */
+    countryExternalId: text('country_external_id').notNull(),
+    /** The names of the tours on a block of seats of the operator («… (BLOCK: SCAT)»). */
+    blockTours: text('block_tours')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /** The names of the other tours (scheduled flights, «GDS»). */
+    otherTours: text('other_tours')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /** The days of departure of the tours on a block of seats. */
+    blockDates: date('block_dates', { mode: 'string' })
+      .array()
+      .notNull()
+      .default(sql`'{}'::date[]`),
+    /** The days of departure of any tour of the direction. */
+    dates: date('dates', { mode: 'string' })
+      .array()
+      .notNull()
+      .default(sql`'{}'::date[]`),
+    checkedAt: timestamp('checked_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('destination_calendar_direction_key').on(
+      t.supplierId,
+      t.departureExternalId,
+      t.countryExternalId,
+    ),
+  ],
+);
+export type DestinationCalendarRow = typeof destinationCalendar.$inferSelect;

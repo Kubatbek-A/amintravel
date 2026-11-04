@@ -18,6 +18,8 @@ export const SUPPLIER_CAPABILITIES = [
   'hotelDetails',
   /** Every variant of a hotel for an offer's date, nights and party (stage 6, part 5e): optional, `listHotelVariants`. */
   'hotelVariants',
+  /** The tours of a direction and the dates they depart on (stage 6, part 5k): optional, `listTours`, `listCheckIns`. */
+  'calendar',
   'booking',
 ] as const;
 export type SupplierCapability = (typeof SUPPLIER_CAPABILITIES)[number];
@@ -59,6 +61,17 @@ export interface SupplierResort extends SupplierNames {
 export interface SupplierMeal extends SupplierNames {
   /** SAMO: the meal group id, the search filter `MEALS`. */
   externalId: string;
+}
+
+/**
+ * A tour of a direction (stage 6, part 5k): SAMO's own name says how its flight is sold —
+ * «VN: Фукуок из Бишкека (BLOCK: SCAT)» on the operator's block of seats, «… (GDS)» on a
+ * scheduled flight.
+ */
+export interface SupplierTour {
+  /** SAMO: the tour id, the filter `TOURS`. */
+  externalId: string;
+  name: string;
 }
 
 /** A hotel of a country: what is needed to name, place and filter it. */
@@ -314,4 +327,23 @@ export interface TravelSupplier {
     snapshot: SupplierOfferSnapshot,
     options?: SupplierCallOptions,
   ): Promise<SupplierListing<SupplierOffer>>;
+
+  /** `calendar`, present only on an adapter that declares it (stage 6, part 5k): the tours of a direction. */
+  listTours?(
+    departureId: string,
+    countryId: string,
+    options?: SupplierCallOptions,
+  ): Promise<SupplierListing<SupplierTour>>;
+
+  /**
+   * `calendar`, present only on an adapter that declares it (stage 6, part 5k): the dates of
+   * departure (`YYYY-MM-DD`, from today on, in order) a direction has tours on — of the tours
+   * `tourIds` only, when given; none — an empty list.
+   */
+  listCheckIns?(
+    departureId: string,
+    countryId: string,
+    tourIds?: readonly string[],
+    options?: SupplierCallOptions,
+  ): Promise<string[]>;
 }

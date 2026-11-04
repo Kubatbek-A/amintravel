@@ -1,0 +1,324 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import type { Db } from '../db/client.js';
+import { InjectDb } from '../db/database.module.js';
+import {
+  destinationCalendar,
+  suppliers,
+  supplierCountries,
+  supplierDepartures,
+  supplierRoutes,
+} from '../db/schema.js';
+import { normalizeName } from '../search/search-plan.js';
+import { SupplierError } from '../suppliers/supplier-error.js';
+import { SuppliersService } from '../suppliers/suppliers.service.js';
+
+/*
+ * What the directions sell and when (stage 6, part 5k; the travel agent of the owner, 2026-11-04:
+ * «чтобы бот сначала мог посмотреть какие страны в общем доступны… на какой месяц… рекомендовал на
+ * основе тех стран которые есть в системах… ориентировался… на готовые турпакеты с блочными
+ * местами»). Every night the worker reads, for each direction of each supplier from the agency's
+ * departure cities, SAMO's tours and the days they depart on (`destination_calendar`); the AI's
+ * tool `suggest_destinations` reads the countries with departures within a window of dates from
+ * there — the database only, no request to a supplier during a turn.
+ */
+
+/** The departure cities whose directions are read: the agency's own, and Almaty, the usual other. */
+export const DESTINATION_DEPARTURES = ['Бишкек', 'Алматы'] as const;
+
+/**
+ * A tour on a block of seats of the operator: SAMO's name of the tour says so — «(BLOCK: SCAT)»,
+ * «а/к Air Astana block», «(Soft Block: AirAstana)», «(BLOCK WINTER: Air Astana)».
+ */
+const BLOCK_TOUR = /\bblock\b/iu;
+
+export function isBlockTour(name: string): boolean {
+  return BLOCK_TOUR.test(name);
+}
+
+export interface DestinationSyncResult {
+  /** Directions read and written. */
+  directions: number;
+  /** Directions a request failed for: their rows of the night before stay. */
+  failed: number;
+  /** Rows of directions no longer sold, removed. */
+  removed: number;
+}
+
+/** One direction as stored, with the names of its departure city and country. */
+export interface DestinationRow {
+  departure: string;
+  country: string;
+  blockTours: readonly string[];
+  otherTours: readonly string[];
+  blockDates: readonly string[];
+  dates: readonly string[];
+}
+
+/** What a departure city sells to a country within a window. */
+export interface DestinationDeparture {
+  departure: string;
+  /** The days of departure of the tours on a block of seats within the window, in order. */
+  blockDates: string[];
+  /** The days within the window with tours of other flights only. */
+  otherDays: number;
+  /** The names of the tours on a block of seats, without repeats. */
+  blockTours: string[];
+  /** The names of the other tours, without repeats. */
+  otherTours: string[];
+}
+
+/** A country with departures within a window, its departure cities in the caller's order. */
+export interface DestinationOption {
+  country: string;
+  departures: DestinationDeparture[];
+}
+
+/** Without repeats, in the first order seen. */
+const unique = (values: readonly string[]): string[] => [...new Set(values)];
+
+/**
+ * The countries with departures from `from` to `to` (`YYYY-MM-DD`, both included): the rows of one
+ * country — of every supplier — together, by its name; its departure cities with `departure` first.
+ * In order: the countries with tours on a block of seats from `departure`, by their number of such
+ * days; then those with such tours from another city only; then the rest, by their days of
+ * departure. A country without a day of departure within the window is not there.
+ */
+export function destinationsInWindow(
+  rows: readonly DestinationRow[],
+  window: { from: string; to: string; departure: string },
+): DestinationOption[] {
+  const within = (date: string) => date >= window.from && date <= window.to;
+  const countries = new Map<
+    string,
+    { country: string; byDeparture: Map<string, DestinationRow[]> }
+  >();
+  for (const row of rows) {
+    const key = normalizeName(row.country);
+    const country = countries.get(key) ?? {
+      country: row.country,
+      byDeparture: new Map<string, DestinationRow[]>(),
+    };
+    const departure = normalizeName(row.departure);
+    country.byDeparture.set(departure, [...(country.byDeparture.get(departure) ?? []), row]);
+    countries.set(key, country);
+  }
+  const home = normalizeName(window.departure);
+  const options: DestinationOption[] = [];
+  for (const { country, byDeparture } of countries.values()) {
+    const departures: DestinationDeparture[] = [];
+    for (const directions of byDeparture.values()) {
+      const blockDates = unique(directions.flatMap((row) => row.blockDates.filter(within))).sort();
+      const block = new Set(blockDates);
+      const otherDays = new Set(
+        directions.flatMap((row) => row.dates.filter((date) => within(date) && !block.has(date))),
+      ).size;
+      if (blockDates.length === 0 && otherDays === 0) continue;
+      departures.push({
+        departure: directions[0]!.departure,
+        blockDates,
+        otherDays,
+        blockTours: unique(directions.flatMap((row) => row.blockTours)),
+        otherTours: unique(directions.flatMap((row) => row.otherTours)),
+      });
+    }
+    if (departures.length === 0) continue;
+    departures.sort(
+      (one, other) =>
+        Number(normalizeName(other.departure) === home) -
+          Number(normalizeName(one.departure) === home) ||
+        other.blockDates.length - one.blockDates.length,
+    );
+    options.push({ country, departures });
+  }
+  const homeBlock = (option: DestinationOption) =>
+    option.departures.find((one) => normalizeName(one.departure) === home)?.blockDates.length ?? 0;
+  const anyBlock = (option: DestinationOption) =>
+    Math.max(...option.departures.map((one) => one.blockDates.length));
+  const days = (option: DestinationOption) =>
+    Math.max(...option.departures.map((one) => one.blockDates.length + one.otherDays));
+  const rank = (option: DestinationOption) =>
+    homeBlock(option) > 0 ? 0 : anyBlock(option) > 0 ? 1 : 2;
+  return options.sort(
+    (one, other) =>
+      rank(one) - rank(other) ||
+      homeBlock(other) - homeBlock(one) ||
+      anyBlock(other) - anyBlock(one) ||
+      days(other) - days(one) ||
+      one.country.localeCompare(other.country, 'ru'),
+  );
+}
+
+@Injectable()
+export class DestinationCalendar {
+  constructor(
+    @InjectDb() private readonly db: Db,
+    @Inject(SuppliersService)
+    private readonly suppliers: Pick<SuppliersService, 'list' | 'adapterFor'>,
+    @InjectPinoLogger(DestinationCalendar.name) private readonly logger: PinoLogger,
+  ) {}
+
+  /**
+   * The night's read (`destination.sync`): for each switched-on supplier with the calendar, each
+   * direction from DESTINATION_DEPARTURES of its catalog — its tours, the days of departure of any
+   * of them and of those on a block of seats — one request at a time, so the searches of the
+   * customers keep the other slot. A failed direction keeps its row; the rows of directions the
+   * catalog no longer has go.
+   */
+  async sync(signal?: AbortSignal): Promise<DestinationSyncResult> {
+    const result: DestinationSyncResult = { directions: 0, failed: 0, removed: 0 };
+    for (const supplier of await this.suppliers.list()) {
+      if (!supplier.enabled) continue;
+      const adapter = this.suppliers.adapterFor(supplier);
+      if (
+        adapter === undefined ||
+        !adapter.capabilities.has('calendar') ||
+        adapter.listTours === undefined ||
+        adapter.listCheckIns === undefined
+      ) {
+        continue;
+      }
+      const directions = await this.db
+        .select({
+          departure: supplierRoutes.departureExternalId,
+          country: supplierRoutes.countryExternalId,
+        })
+        .from(supplierRoutes)
+        .innerJoin(
+          supplierDepartures,
+          and(
+            eq(supplierDepartures.supplierId, supplierRoutes.supplierId),
+            eq(supplierDepartures.externalId, supplierRoutes.departureExternalId),
+          ),
+        )
+        .where(
+          and(
+            eq(supplierRoutes.supplierId, supplier.id),
+            eq(supplierRoutes.active, true),
+            eq(supplierDepartures.active, true),
+            inArray(supplierDepartures.name, [...DESTINATION_DEPARTURES]),
+          ),
+        )
+        .orderBy(supplierRoutes.departureExternalId, supplierRoutes.countryExternalId);
+      for (const direction of directions) {
+        signal?.throwIfAborted();
+        try {
+          const options = signal === undefined ? {} : { signal };
+          const { items: tours } = await adapter.listTours(
+            direction.departure,
+            direction.country,
+            options,
+          );
+          const block = tours.filter((tour) => isBlockTour(tour.name));
+          const dates =
+            tours.length === 0
+              ? []
+              : await adapter.listCheckIns(direction.departure, direction.country, [], options);
+          const blockDates =
+            block.length === 0
+              ? []
+              : await adapter.listCheckIns(
+                  direction.departure,
+                  direction.country,
+                  block.map((tour) => tour.externalId),
+                  options,
+                );
+          const row = {
+            blockTours: unique(block.map((tour) => tour.name)),
+            otherTours: unique(
+              tours.filter((tour) => !isBlockTour(tour.name)).map((tour) => tour.name),
+            ),
+            blockDates,
+            dates,
+            checkedAt: new Date(),
+          };
+          await this.db
+            .insert(destinationCalendar)
+            .values({
+              supplierId: supplier.id,
+              departureExternalId: direction.departure,
+              countryExternalId: direction.country,
+              ...row,
+            })
+            .onConflictDoUpdate({
+              target: [
+                destinationCalendar.supplierId,
+                destinationCalendar.departureExternalId,
+                destinationCalendar.countryExternalId,
+              ],
+              set: row,
+            });
+          result.directions += 1;
+        } catch (error) {
+          if (signal?.aborted === true) throw error;
+          result.failed += 1;
+          this.logger.warn(
+            {
+              supplierId: supplier.id,
+              departure: direction.departure,
+              country: direction.country,
+              code: error instanceof SupplierError ? error.code : 'error',
+            },
+            'destination calendar of a direction not read',
+          );
+        }
+      }
+      const kept = directions.map((direction) => `${direction.departure}:${direction.country}`);
+      const removed = await this.db
+        .delete(destinationCalendar)
+        .where(
+          and(
+            eq(destinationCalendar.supplierId, supplier.id),
+            sql`${destinationCalendar.departureExternalId} || ':' || ${destinationCalendar.countryExternalId} <> all(${kept}::text[])`,
+          ),
+        )
+        .returning({ id: destinationCalendar.id });
+      result.removed += removed.length;
+    }
+    this.logger.info({ ...result }, 'destination calendar read');
+    return result;
+  }
+
+  /** The countries with departures within a window (destinationsInWindow), of the switched-on suppliers. */
+  async forWindow(window: {
+    from: string;
+    to: string;
+    departure: string;
+  }): Promise<DestinationOption[]> {
+    const rows = await this.db
+      .select({
+        departure: supplierDepartures.name,
+        country: supplierCountries.name,
+        blockTours: destinationCalendar.blockTours,
+        otherTours: destinationCalendar.otherTours,
+        blockDates: destinationCalendar.blockDates,
+        dates: destinationCalendar.dates,
+      })
+      .from(destinationCalendar)
+      .innerJoin(
+        suppliers,
+        and(eq(suppliers.id, destinationCalendar.supplierId), eq(suppliers.enabled, true)),
+      )
+      .innerJoin(
+        supplierDepartures,
+        and(
+          eq(supplierDepartures.supplierId, destinationCalendar.supplierId),
+          eq(supplierDepartures.externalId, destinationCalendar.departureExternalId),
+        ),
+      )
+      .innerJoin(
+        supplierCountries,
+        and(
+          eq(supplierCountries.supplierId, destinationCalendar.supplierId),
+          eq(supplierCountries.externalId, destinationCalendar.countryExternalId),
+        ),
+      );
+    return destinationsInWindow(rows, window);
+  }
+}
+
+/** For the tests and tools without the calendar: no direction known. */
+export const NO_DESTINATIONS: Pick<DestinationCalendar, 'forWindow'> = {
+  forWindow: () => Promise.resolve([]),
+};

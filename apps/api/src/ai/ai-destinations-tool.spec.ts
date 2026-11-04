@@ -1,0 +1,181 @@
+import { describe, expect, it } from 'vitest';
+import type { DestinationOption } from '../destinations/destination-calendar.js';
+import { NO_HOTEL_LINKS } from '../hotels/hotel-links.js';
+import { NO_LINK_SEARCH } from '../hotels/hotel-link-search.js';
+import { NO_HOTEL_DETAILS } from '../search/hotel-details.js';
+import { NO_HOTEL_VARIANTS } from '../search/hotel-variants.js';
+import { AI_RULES } from './ai-context.js';
+import { AiTools, DESTINATIONS_KNOWLEDGE_QUERY } from './ai-tools.js';
+
+const unused = () => Promise.reject(new Error('not used by this test'));
+const CONTEXT = { conversationId: '01a19a82-0000-7000-8000-000000000001', language: 'ru' as const };
+
+const EGYPT: DestinationOption = {
+  country: 'Египет',
+  departures: [
+    {
+      departure: 'Бишкек',
+      blockDates: ['2026-12-04', '2026-12-11'],
+      otherDays: 0,
+      blockTours: ['EG: Шарм-Эль-Шейх из Бишкека (BLOCK: Red Sea Airlines)'],
+      otherTours: [],
+    },
+  ],
+};
+const TURKEY: DestinationOption = {
+  country: 'Турция',
+  departures: [
+    {
+      departure: 'Бишкек',
+      blockDates: [],
+      otherDays: 31,
+      blockTours: [],
+      otherTours: [
+        'TR: Анталия из Бишкека (GDS: Pegasus Airlines прямой рейс)',
+        'TR: Dynamic Стамбул из Бишкека (GDS)',
+      ],
+    },
+  ],
+};
+
+function toolsWith(options: DestinationOption[]) {
+  const asked: unknown[] = [];
+  const knowledge: unknown[] = [];
+  const tools = new AiTools(
+    { search: unused },
+    { options: unused },
+    { number: unused, find: unused, current: unused },
+    {} as never,
+    { create: unused },
+    { active: unused },
+    {
+      find: (query, options) => {
+        knowledge.push({ query, options });
+        return Promise.resolve({
+          method: 'text',
+          articles: [
+            {
+              id: '01923d4e-0000-7000-8000-000000000001',
+              title: 'Визы: куда без визы',
+              content: 'Египет — нужна виза.',
+              language: 'ru',
+              updated: '2026-11-04',
+            },
+          ],
+        });
+      },
+    },
+    NO_HOTEL_DETAILS,
+    NO_HOTEL_LINKS,
+    NO_HOTEL_VARIANTS,
+    NO_LINK_SEARCH,
+    {
+      forWindow: (window) => {
+        asked.push(window);
+        return Promise.resolve(options);
+      },
+    },
+  );
+  return { tools, asked, knowledge };
+}
+
+const call = (tools: AiTools, input: Record<string, unknown>) =>
+  tools.call('suggest_destinations', JSON.stringify(input), CONTEXT);
+
+describe('the tool suggest_destinations (stage 6, part 5k)', () => {
+  it('gives the countries of the window as the calendar orders them, the block packages named, with the agency’s notes', async () => {
+    const { tools, asked, knowledge } = toolsWith([EGYPT, TURKEY]);
+
+    const result = await call(tools, {
+      departure: null,
+      check_in_from: '2026-12-01',
+      check_in_to: '2026-12-31',
+    });
+
+    expect(asked).toEqual([{ from: '2026-12-01', to: '2026-12-31', departure: 'Бишкек' }]);
+    expect(knowledge).toEqual([
+      { query: DESTINATIONS_KNOWLEDGE_QUERY, options: { language: 'ru' } },
+    ]);
+    expect(result.error).toBeUndefined();
+    expect(result.output).toMatchObject({
+      status: 'found',
+      departure: 'Бишкек',
+      window: { from: '2026-12-01', to: '2026-12-31' },
+      destinations: [
+        {
+          country: 'Египет',
+          departures: [
+            {
+              departure: 'Бишкек',
+              block_packages: ['Шарм-Эль-Шейх из Бишкека (BLOCK: Red Sea Airlines)'],
+              block_dates: ['2026-12-04', '2026-12-11'],
+              block_days: 2,
+              airlines: ['Red Sea Airlines'],
+              other_flight_days: 0,
+              other_tours: [],
+            },
+          ],
+        },
+        {
+          country: 'Турция',
+          departures: [
+            {
+              block_packages: [],
+              block_days: 0,
+              other_flight_days: 31,
+              other_tours: [
+                'Анталия из Бишкека (GDS: Pegasus Airlines прямой рейс)',
+                'Стамбул из Бишкека (GDS)',
+              ],
+            },
+          ],
+        },
+      ],
+      agency_notes: { status: 'found', articles: [{ title: 'Визы: куда без визы' }] },
+    });
+  });
+
+  it('says the calendar is empty, the notes still there, and refuses a window of more than three months', async () => {
+    const { tools } = toolsWith([]);
+
+    const empty = await call(tools, {
+      departure: 'Алматы',
+      check_in_from: '2026-12-01',
+      check_in_to: '2026-12-31',
+    });
+    expect(empty.output).toMatchObject({
+      status: 'calendar_unavailable',
+      departure: 'Алматы',
+      agency_notes: { status: 'found' },
+    });
+
+    const wide = await call(tools, {
+      departure: null,
+      check_in_from: '2026-12-01',
+      check_in_to: '2027-04-01',
+    });
+    expect(wide.error).toBe('bad_request: check_in_to');
+    const backwards = await call(tools, {
+      departure: null,
+      check_in_from: '2026-12-10',
+      check_in_to: '2026-12-01',
+    });
+    expect(backwards.error).toBe('bad_request: check_in_to');
+  });
+
+  it('is what the rules send a customer without a destination to, before any country is named', () => {
+    const { tools } = toolsWith([]);
+    const definition = JSON.stringify(
+      tools.definitions.find((one) => one.name === 'suggest_destinations'),
+    );
+
+    expect(definition).toContain('Страну, которой нет в destinations, не предлагай');
+    expect(definition).toContain('в первую очередь с block_packages из города клиента');
+    expect(AI_RULES).toContain(
+      '- Направление (страну, курорт, месяц поездки) советуй только по ответу suggest_destinations этого диалога',
+    );
+    expect(
+      JSON.stringify(tools.definitions.find((one) => one.name === 'get_search_options')),
+    ).toContain('совет, куда поехать, даёт suggest_destinations');
+  });
+});
