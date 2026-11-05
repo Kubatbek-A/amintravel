@@ -38,6 +38,8 @@ export const DROP_REASONS = [
   'stale',
   /** A wrong or missing signature (or no key): counted by the receiver; nothing else is kept. */
   'unauthorized',
+  /** Instagram: the account's own message as the channel repeats it (an echo), not a customer's. */
+  'echo',
 ] as const;
 export type DropReason = (typeof DROP_REASONS)[number];
 
@@ -70,4 +72,13 @@ export type Reception =
 export interface ChannelIntake {
   readonly channel: Channel;
   receive(delivery: WebhookDelivery): Promise<Reception>;
+  /**
+   * The check of the webhook's address, for a channel that makes one (Instagram: `GET` with
+   * `hub.mode`, `hub.verify_token`, `hub.challenge`): the text to answer with, or null — refused.
+   * A channel without it has no such check (its `GET` answers 404).
+   */
+  handshake?(query: WebhookQuery): string | null;
 }
+
+/** The query of a webhook's `GET`: a parameter by its name, the first value when it came twice. */
+export type WebhookQuery = (name: string) => string | undefined;

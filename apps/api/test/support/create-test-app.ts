@@ -24,6 +24,8 @@ export interface TestAppOptions {
   adminDistDir?: string;
   /** More environment variables, read like the real ones (supplier addresses and tokens). */
   env?: Record<string, string>;
+  /** Providers of the application replaced by a test's values (a client of an outside API). */
+  overrides?: { provide: unknown; useValue: unknown }[];
 }
 
 /**
@@ -41,11 +43,15 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<NestF
     LOG_LEVEL: options.logLevel ?? 'silent',
     DATABASE_URL: options.databaseUrl ?? inject('databaseUrl'),
   });
-  const moduleRef = await Test.createTestingModule({
+  let builder = Test.createTestingModule({
     imports: [WebModule.forRoot(config, { logDestination: options.logDestination })],
     controllers: options.controllers ?? [],
     providers: options.providers ?? [],
-  }).compile();
+  });
+  for (const { provide, useValue } of options.overrides ?? []) {
+    builder = builder.overrideProvider(provide).useValue(useValue);
+  }
+  const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<NestFastifyApplication>(createFastifyAdapter(), {
     bufferLogs: true,
   });

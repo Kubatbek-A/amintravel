@@ -1,10 +1,14 @@
 import { Module } from '@nestjs/common';
+import { type AppConfig, instagramConfigOf } from '../config/config.js';
+import { APP_CONFIG } from '../config/config.module.js';
 import { AlertsController } from './alerts.controller.js';
 import { SystemAlertsStore } from '../system/system-alerts-store.js';
 import { ChannelAlerts } from './channel-alerts.js';
 import type { ChannelIntake } from './channel-intake.js';
 import { ChannelsController } from './channels.controller.js';
 import { DroppedChannelEvents } from './dropped-channel-events.js';
+import { InstagramIntake } from './instagram/instagram-intake.js';
+import { instagramClientProvider } from './instagram/instagram.providers.js';
 import { EventShapes } from './whatsapp/event-shapes.js';
 import { EventShapesController } from './whatsapp/event-shapes.controller.js';
 import { LidDirectory } from './whatsapp/lid-directory.js';
@@ -20,7 +24,8 @@ import { CHANNEL_INTAKES, WebhookReceiver } from './webhook-receiver.js';
  * The channels in the web role: their webhooks (spec, section 3, module `channels`), the
  * «Каналы» section (with the count of lost messages, LostMessages; part 4c) and the alerts of the
  * watchdog (`/api/alerts`). WhatsApp comes through WAHA; a
- * new channel adds its intake to CHANNEL_INTAKES. The capture of the shapes of WAHA's webhooks
+ * new channel adds its intake to CHANNEL_INTAKES — Instagram's (stage 7, the quick test) only while
+ * it is connected (INSTAGRAM_*): otherwise its webhook answers 404, as any unknown channel's. The capture of the shapes of WAHA's webhooks
  * (EventShapes) serves the check on the live number: off unless switched on from the server.
  * The database, the queue and the settings come from their global modules.
  */
@@ -36,12 +41,19 @@ import { CHANNEL_INTAKES, WebhookReceiver } from './webhook-receiver.js';
     LidDirectory,
     LostMessages,
     WahaIntake,
+    instagramClientProvider,
+    InstagramIntake,
     DroppedChannelEvents,
     EventShapes,
     {
       provide: CHANNEL_INTAKES,
-      inject: [WahaIntake],
-      useFactory: (whatsapp: WahaIntake): ChannelIntake[] => [whatsapp],
+      inject: [WahaIntake, InstagramIntake, APP_CONFIG],
+      useFactory: (
+        whatsapp: WahaIntake,
+        instagram: InstagramIntake,
+        config: AppConfig,
+      ): ChannelIntake[] =>
+        instagramConfigOf(config) === undefined ? [whatsapp] : [whatsapp, instagram],
     },
     WebhookReceiver,
   ],
