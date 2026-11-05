@@ -19,7 +19,7 @@
     "create-admin": "pnpm --filter @amin/api build && pnpm --filter @amin/api create-admin",
     "db:generate": "pnpm --filter @amin/api db:generate",
     "typecheck": "tsc -p tsconfig.json && pnpm -r --parallel typecheck",
-    "lint": "eslint .",
+    "lint": "NODE_OPTIONS=--max-old-space-size=4096 eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
