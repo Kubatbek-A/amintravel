@@ -225,14 +225,181 @@ export const EnvSchema = z
     BACKUP_STATUS_FILE: unsetWhenEmpty(
       z.string().refine((value) => isAbsolute(value), { error: 'must be an absolute path' }),
     ),
+    /**
+     * The secret of the Meta app («Настройки → Основное» → «Секрет приложения»): Meta signs every
+     * webhook of Instagram with it (`X-Hub-Signature-256`, HMAC-SHA256 of the body; stage 7, the
+     * quick test, docs/discovery/10-instagram-unified-login.md, section 4). Instagram is connected
+     * only when this, INSTAGRAM_VERIFY_TOKEN, INSTAGRAM_ACCESS_TOKEN and INSTAGRAM_ACCOUNT_ID are
+     * all set; unset, its webhook answers 404 and the worker has no gateway for it.
+     */
+    INSTAGRAM_APP_SECRET: unsetWhenEmpty(
+      z
+        .string()
+        .regex(/^\S{16,}$/, { error: 'must be at least 16 characters without whitespace' })
+        .transform((value) => new Secret(value)),
+    ),
+    /**
+     * Our word for the check of the webhook's address («Подтверждение маркера» in block 3 of the
+     * Meta dashboard): Meta sends it back as `hub.verify_token`. 16 to 128 letters, digits, - or _
+     * (`openssl rand -hex 32`): it travels in the query of the check.
+     */
+    INSTAGRAM_VERIFY_TOKEN: unsetWhenEmpty(
+      z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{16,128}$/, {
+          error: 'must be 16 to 128 letters, digits, - or _',
+        })
+        .transform((value) => new Secret(value)),
+    ),
+    /**
+     * The access token of the connected account («Сгенерировать маркер» in block 2 of the Meta
+     * dashboard): every call to the Graph API sends it as `Authorization: Bearer`, never in an
+     * address.
+     */
+    INSTAGRAM_ACCESS_TOKEN: unsetWhenEmpty(
+      z
+        .string()
+        .regex(/^\S{20,}$/, { error: 'must be at least 20 characters without whitespace' })
+        .transform((value) => new Secret(value)),
+    ),
+    /**
+     * The Instagram id of the connected account, as the Meta dashboard shows it under the account's
+     * name: the recipient of every message the webhook keeps, the sender of every reply.
+     */
+    INSTAGRAM_ACCOUNT_ID: unsetWhenEmpty(
+      z.string().regex(/^[0-9]{1,30}$/, { error: 'must be the digits of the account id' }),
+    ),
+    /**
+     * The usernames of Instagram the platform answers, comma-separated (`@` and case do not
+     * matter): the connected account is the owner's own and delivers all his private chats, so
+     * only these are kept (stage 7, the quick test). Unset or empty: nobody is answered.
+     */
+    INSTAGRAM_ALLOWED_USERNAMES: z
+      .preprocess(
+        (value) => (value === undefined ? '' : value),
+        z.string().transform((value) =>
+          value
+            .split(',')
+            .map((name) => name.trim().replace(/^@/, '').toLowerCase())
+            .filter((name) => name !== ''),
+        ),
+      )
+      .pipe(
+        z.array(
+          z.string().regex(/^[a-z0-9._]{1,30}$/, {
+            error: 'must be Instagram usernames: letters, digits, dots and _, comma-separated',
+          }),
+        ),
+      )
+      .transform((names) => [...new Set(names)]),
+    /**
+     * Where the Graph API is, with its version: the calls go to `<this>/<id>/messages` and the like.
+     * The host and path of Instagram with Unified Login are not confirmed live
+     * (docs/discovery/10-instagram-unified-login.md, section 0), so it can be changed without a
+     * release. https only, without credentials, query or fragment; a trailing slash is cut.
+     */
+    INSTAGRAM_GRAPH_URL: unsetWhenEmpty(
+      z
+        .string()
+        .refine(
+          (value) => {
+            if (/[\s?#]/.test(value) || !URL.canParse(value)) return false;
+            const url = new URL(value);
+            return url.protocol === 'https:' && url.username === '' && url.password === '';
+          },
+          { error: 'must be an https:// address without credentials, query or fragment' },
+        )
+        .transform((value) => {
+          const url = new URL(value);
+          return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+        }),
+    ),
   })
   .superRefine((env, ctx) => {
     // WAHA is reached at its address with its key: both, or neither.
-    if ((env.WAHA_URL === undefined) === (env.WAHA_API_KEY === undefined)) return;
-    const [missing, set] =
-      env.WAHA_URL === undefined ? ['WAHA_URL', 'WAHA_API_KEY'] : ['WAHA_API_KEY', 'WAHA_URL'];
-    ctx.addIssue({ code: 'custom', path: [missing], message: `must be set together with ${set}` });
+    if ((env.WAHA_URL === undefined) !== (env.WAHA_API_KEY === undefined)) {
+      const [missing, set] =
+        env.WAHA_URL === undefined ? ['WAHA_URL', 'WAHA_API_KEY'] : ['WAHA_API_KEY', 'WAHA_URL'];
+      ctx.addIssue({
+        code: 'custom',
+        path: [missing],
+        message: `must be set together with ${set}`,
+      });
+    }
+    // Instagram needs its secret, its word, its token and its account: all of them, or none.
+    const set = INSTAGRAM_REQUIRED.filter((name) => env[name] !== undefined);
+    if (set.length === 0 || set.length === INSTAGRAM_REQUIRED.length) return;
+    for (const name of INSTAGRAM_REQUIRED) {
+      if (env[name] !== undefined) continue;
+      ctx.addIssue({
+        code: 'custom',
+        path: [name],
+        message: `must be set together with ${set.join(', ')}`,
+      });
+    }
   });
+
+/** The variables Instagram is connected with only when all are set. */
+const INSTAGRAM_REQUIRED = [
+  'INSTAGRAM_APP_SECRET',
+  'INSTAGRAM_VERIFY_TOKEN',
+  'INSTAGRAM_ACCESS_TOKEN',
+  'INSTAGRAM_ACCOUNT_ID',
+] as const;
+
+/** The Graph API of Instagram with Unified Login (docs/discovery/10-instagram-unified-login.md). */
+export const DEFAULT_INSTAGRAM_GRAPH_URL = 'https://graph.facebook.com/v27.0';
+
+/** Instagram as the environment connects it (stage 7, the quick test). */
+export interface InstagramConfig {
+  readonly appSecret: Secret;
+  readonly verifyToken: Secret;
+  readonly accessToken: Secret;
+  /** The connected account's Instagram id: digits. */
+  readonly accountId: string;
+  /** Lower case, without `@`; empty — nobody is answered. */
+  readonly allowedUsernames: readonly string[];
+  /** Without a trailing slash. */
+  readonly graphUrl: string;
+}
+
+/** Instagram's configuration, or none while any of its required variables is unset. */
+export function instagramConfigOf(
+  config: Partial<
+    Pick<
+      AppConfig,
+      | 'INSTAGRAM_APP_SECRET'
+      | 'INSTAGRAM_VERIFY_TOKEN'
+      | 'INSTAGRAM_ACCESS_TOKEN'
+      | 'INSTAGRAM_ACCOUNT_ID'
+      | 'INSTAGRAM_ALLOWED_USERNAMES'
+      | 'INSTAGRAM_GRAPH_URL'
+    >
+  >,
+): InstagramConfig | undefined {
+  const {
+    INSTAGRAM_APP_SECRET: appSecret,
+    INSTAGRAM_VERIFY_TOKEN: verifyToken,
+    INSTAGRAM_ACCESS_TOKEN: accessToken,
+    INSTAGRAM_ACCOUNT_ID: accountId,
+  } = config;
+  if (
+    appSecret === undefined ||
+    verifyToken === undefined ||
+    accessToken === undefined ||
+    accountId === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    appSecret,
+    verifyToken,
+    accessToken,
+    accountId,
+    allowedUsernames: config.INSTAGRAM_ALLOWED_USERNAMES ?? [],
+    graphUrl: config.INSTAGRAM_GRAPH_URL ?? DEFAULT_INSTAGRAM_GRAPH_URL,
+  };
+}
 
 /**
  * `N` of `SUPPLIER_<N>_BASE_URL` and `SUPPLIER_<N>_API_TOKEN`. The suppliers table refers to a

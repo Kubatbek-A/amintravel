@@ -36,4 +36,5 @@ RUN mkdir -p /var/lib/amin/media && chown node:node /var/lib/amin/media
 USER node
 EXPOSE 3000
 # web; the other roles override the command: node dist/worker.js | dist/migrate.js | dist/create-admin.js | dist/supplier-probe.js | dist/alert-probe.js
+# | dist/instagram-probe.js
 CMD ["node", "dist/main.js"]

@@ -16,6 +16,7 @@ import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import {
   attachments,
+  type Channel,
   conversations,
   customerIdentities,
   customers,
@@ -292,6 +293,7 @@ export class ConversationsReader {
         this.db
           .select({
             customerId: customerIdentities.customerId,
+            channel: customerIdentities.channel,
             kind: customerIdentities.kind,
             externalId: customerIdentities.externalId,
           })
@@ -302,16 +304,24 @@ export class ConversationsReader {
                 customerIdentities.customerId,
                 rows.map((row) => row.customerId),
               ),
-              eq(customerIdentities.channel, 'whatsapp'),
+              inArray(customerIdentities.channel, [...new Set(rows.map((row) => row.channel))]),
             ),
           ),
       ]),
     );
-    const contacts = new Map<string, ContactIdentity[]>();
-    for (const { customerId, kind, externalId } of identities) {
-      contacts.set(customerId, [...(contacts.get(customerId) ?? []), { kind, externalId }]);
+    // The contacts of each channel, by the rule of their channel (a customer is named per channel).
+    const contacts = new Map<Channel, Map<string, ContactIdentity[]>>();
+    for (const { customerId, channel, kind, externalId } of identities) {
+      const ofChannel = contacts.get(channel) ?? new Map<string, ContactIdentity[]>();
+      ofChannel.set(customerId, [...(ofChannel.get(customerId) ?? []), { kind, externalId }]);
+      contacts.set(channel, ofChannel);
     }
-    const listed = await this.policy.listedContacts('whatsapp', contacts);
+    const listed = new Set<string>();
+    for (const [channel, ofChannel] of contacts) {
+      for (const customerId of await this.policy.listedContacts(channel, ofChannel)) {
+        listed.add(`${channel}:${customerId}`);
+      }
+    }
     return rows.map((row) => {
       const message = latest.find((entry) => entry.conversationId === row.id);
       return {
@@ -347,7 +357,7 @@ export class ConversationsReader {
                 text: message.text,
                 deleted: message.deletedAt !== null,
               },
-        listed: listed.has(row.customerId),
+        listed: listed.has(`${row.channel}:${row.customerId}`),
       };
     });
   }

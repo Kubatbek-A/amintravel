@@ -32,7 +32,16 @@
 
 	# The webhooks of the channels come from WAHA over the internal network (http://web:3000):
 	# from the internet the route does not exist, so no signed delivery can be played back to it.
-	@webhooks path /api/webhooks /api/webhooks/*
+	# Instagram's alone is Meta's, from the internet (stage 7): its GET (the check of the address,
+	# with our word in the query) and its POST (signed by the app's secret) go through to web. This
+	# site has no `log` directive, so Caddy keeps no access log and the query is written nowhere.
+	@webhooks {
+		path /api/webhooks /api/webhooks/*
+		not {
+			path /api/webhooks/instagram
+			method GET POST
+		}
+	}
 	handle @webhooks {
 		header Content-Type application/json
 		respond `{"statusCode":404,"code":"NOT_FOUND","message":"Not found"}` 404

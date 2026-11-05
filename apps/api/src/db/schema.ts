@@ -792,16 +792,21 @@ export const supplierErrors = pgTable(
  * ALTER TYPE.
  */
 
-/** The channels the code has. Stage 3: WhatsApp through WAHA only. */
-export const CHANNELS = ['whatsapp'] as const;
+/**
+ * The channels the code has: WhatsApp through WAHA (stage 3), and Instagram Direct through the
+ * Graph API (stage 7, the quick test: text only, docs/discovery/11-instagram-quick-test.md).
+ */
+export const CHANNELS = ['whatsapp', 'instagram'] as const;
 export type Channel = (typeof CHANNELS)[number];
 
 /**
  * How a channel names a customer: `phone` — the digits of the international number (the stored
  * form of `PhoneNumberSchema`, @amin/contracts); `lid` — WhatsApp's hidden id of the contact
- * (`…@lid`), without the suffix.
+ * (`…@lid`), without the suffix; `instagram` — the Instagram-scoped id of the person (IGSID), the
+ * address a reply goes to; `instagram_username` — the person's username in lower case, the name the
+ * allow-list of Instagram gives (INSTAGRAM_ALLOWED_USERNAMES).
  */
-export const IDENTITY_KINDS = ['phone', 'lid'] as const;
+export const IDENTITY_KINDS = ['phone', 'lid', 'instagram', 'instagram_username'] as const;
 export type IdentityKind = (typeof IDENTITY_KINDS)[number];
 
 export const CONVERSATION_MODES = ['ai', 'human'] as const;

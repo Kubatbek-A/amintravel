@@ -7,7 +7,7 @@ import { DATABASE_POOL } from '../db/database.module.js';
 import { channelEvents } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
 import { webhookProcessQueue } from '../queue/queues.js';
-import type { ChannelIntake, WebhookDelivery } from './channel-intake.js';
+import type { ChannelIntake, WebhookDelivery, WebhookQuery } from './channel-intake.js';
 import { DroppedChannelEvents } from './dropped-channel-events.js';
 
 /** The intakes of the channels the web role takes webhooks for. */
@@ -39,6 +39,21 @@ export class WebhookReceiver {
     @InjectPinoLogger(WebhookReceiver.name) private readonly logger: PinoLogger,
   ) {
     this.#intakes = new Map(intakes.map((intake) => [intake.channel, intake]));
+  }
+
+  /**
+   * The check of a channel's webhook address (Instagram): the text to answer with; `forbidden` — a
+   * wrong word; `unknown-channel` — no channel of that name, or one without such a check. Nothing
+   * of the query is logged: it holds the word.
+   */
+  handshake(
+    channel: string,
+    query: WebhookQuery,
+  ): { challenge: string } | 'forbidden' | 'unknown-channel' {
+    const intake = this.#intakes.get(channel);
+    if (intake?.handshake === undefined) return 'unknown-channel';
+    const challenge = intake.handshake(query);
+    return challenge === null ? 'forbidden' : { challenge };
   }
 
   async receive(channel: string, delivery: WebhookDelivery): Promise<WebhookOutcome> {

@@ -191,7 +191,7 @@ describe('the conversation tables', () => {
   });
 
   it.each([
-    ['a channel the code does not have', { channel: 'instagram' }, 'messages_channel_check'],
+    ['a channel the code does not have', { channel: 'telegram' }, 'messages_channel_check'],
     ['an unknown type', { type: 'sticker' }, 'messages_type_check'],
     [
       'an unknown status',
@@ -260,7 +260,7 @@ describe('the conversation tables', () => {
   });
 
   it.each([
-    ['a channel the code does not have', { channel: 'instagram' }, 'conversations_channel_check'],
+    ['a channel the code does not have', { channel: 'telegram' }, 'conversations_channel_check'],
     ['an unknown mode', { mode: 'auto' }, 'conversations_mode_check'],
     ['an unknown status', { status: 'archived' }, 'conversations_status_check'],
     ['a negative unread count', { unreadCount: -1 }, 'conversations_unread_count_check'],
