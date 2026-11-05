@@ -88,10 +88,17 @@ export const ConversationsQuerySchema = z.object({
 });
 export type ConversationsQuery = z.infer<typeof ConversationsQuerySchema>;
 
+/**
+ * The channels a conversation comes through: WhatsApp, and Instagram Direct (stage 7, the quick
+ * test: text only).
+ */
+export const CONVERSATION_CHANNELS = ['whatsapp', 'instagram'] as const;
+export type ConversationChannel = (typeof CONVERSATION_CHANNELS)[number];
+
 /** One conversation as the list and the header of the conversation show it. */
 export const ConversationSummarySchema = z.object({
   id: z.uuid(),
-  channel: z.literal('whatsapp'),
+  channel: z.enum(CONVERSATION_CHANNELS),
   customer: z.object({
     id: z.uuid(),
     /** As the customer gave it, or as the channel showed it; null until known. */

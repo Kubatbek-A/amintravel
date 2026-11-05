@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { type AppConfig, instagramConfigOf } from '../config/config.js';
+import { APP_CONFIG } from '../config/config.module.js';
 import type { Db, Tx } from '../db/client.js';
 import type { Channel, IdentityKind } from '../db/schema.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -13,19 +15,42 @@ export interface ContactIdentity {
  * The rule of a channel's contacts, as the settings give it (stage 6, part 5): `list` — only the
  * numbers of `whatsapp.allowedNumbers` («Отвечать всем» off: the owner's personal number, stages
  * 3–6); `all` — every person's chat but the numbers of `whatsapp.excludedNumbers` («Отвечать всем»
- * on: the agency's working number).
+ * on: the agency's working number); `usernames` — Instagram's: only the people of the usernames
+ * of INSTAGRAM_ALLOWED_USERNAMES (stage 7, the quick test; lower case, without `@`).
  */
 export type ContactRule =
-  { kind: 'list'; numbers: readonly string[] } | { kind: 'all'; excluded: readonly string[] };
+  | { kind: 'list'; numbers: readonly string[] }
+  | { kind: 'all'; excluded: readonly string[] }
+  | { kind: 'usernames'; usernames: readonly string[] };
 
-/** Whether the rule has any chat at all: a list with a number in it, or «Отвечать всем». */
+/** The rule of WhatsApp's contacts: a list of numbers, or «Отвечать всем». */
+export type WhatsAppRule = Exclude<ContactRule, { kind: 'usernames' }>;
+
+/** Whether the rule has any chat at all: a list with a number or a name in it, or «Отвечать всем». */
 export function ruleHasChats(rule: ContactRule): boolean {
-  return rule.kind === 'all' || rule.numbers.length > 0;
+  switch (rule.kind) {
+    case 'all':
+      return true;
+    case 'list':
+      return rule.numbers.length > 0;
+    case 'usernames':
+      return rule.usernames.length > 0;
+  }
 }
 
-/** Whether a person's chat by this number is the platform's: listed, or not excluded. */
+/**
+ * Whether a person's chat by this number is the platform's: listed, or not excluded. Instagram's
+ * rule has no numbers: none is.
+ */
 export function ruleAdmitsNumber(rule: ContactRule, number: string): boolean {
-  return rule.kind === 'list' ? rule.numbers.includes(number) : !rule.excluded.includes(number);
+  switch (rule.kind) {
+    case 'list':
+      return rule.numbers.includes(number);
+    case 'all':
+      return !rule.excluded.includes(number);
+    case 'usernames':
+      return false;
+  }
 }
 
 /**
@@ -35,9 +60,24 @@ export function ruleAdmitsNumber(rule: ContactRule, number: string): boolean {
  * (one excluded number refuses the contact), or — for a contact known by its LID alone (spec,
  * section 8: a customer without a number) — the chat of its LID as WhatsApp names it (`<lid>@lid`).
  * A contact without any identity has nowhere to go under either rule: an erased customer has none
- * (stage 6, part 4).
+ * (stage 6, part 4). Instagram's rule: the contact's IGSIDs (`instagram`) when one of its usernames
+ * (`instagram_username`) is listed, none otherwise.
  */
 export function ruleAddresses(rule: ContactRule, identities: readonly ContactIdentity[]): string[] {
+  if (rule.kind === 'usernames') {
+    const listed = identities.some(
+      (identity) =>
+        identity.kind === 'instagram_username' && rule.usernames.includes(identity.externalId),
+    );
+    if (!listed) return [];
+    return [
+      ...new Set(
+        identities
+          .filter((identity) => identity.kind === 'instagram')
+          .map((identity) => identity.externalId),
+      ),
+    ];
+  }
   const numbers = [
     ...new Set(
       identities
@@ -77,12 +117,27 @@ export function ruleAdmits(rule: ContactRule, identities: readonly ContactIdenti
  * The webhook alone reads the rule from the cache of the settings (`cachedRule`, within the cache
  * period of SettingsService): it answers WAHA at once and must not ask the database per event; the
  * worker checks every event it stores again by the rule stored now.
+ *
+ * Instagram's rule is not a setting: it is the list of usernames of the environment
+ * (INSTAGRAM_ALLOWED_USERNAMES, stage 7, the quick test) — a name taken off it stops everything for
+ * that contact from the restart on. Without the configuration (a WhatsApp-only helper builds the
+ * policy over the settings alone), or while Instagram is not connected, the list is empty.
  */
 @Injectable()
 export class ContactPolicy {
-  constructor(private readonly settings: SettingsService) {}
+  readonly #instagramUsernames: readonly string[];
+
+  constructor(
+    private readonly settings: SettingsService,
+    @Optional() @Inject(APP_CONFIG) config?: AppConfig,
+  ) {
+    this.#instagramUsernames =
+      config === undefined ? [] : (instagramConfigOf(config)?.allowedUsernames ?? []);
+  }
 
   /** The rule of the channel as it is stored now. */
+  async rule(channel: 'whatsapp', executor?: Db | Tx): Promise<WhatsAppRule>;
+  async rule(channel: Channel, executor?: Db | Tx): Promise<ContactRule>;
   async rule(channel: Channel, executor?: Db | Tx): Promise<ContactRule> {
     switch (channel) {
       case 'whatsapp':
@@ -95,16 +150,22 @@ export class ContactPolicy {
               kind: 'list',
               numbers: await this.settings.current('whatsapp.allowedNumbers', executor),
             };
+      case 'instagram':
+        return { kind: 'usernames', usernames: this.#instagramUsernames };
     }
   }
 
   /** The rule of the channel as the cache of the settings has it: for the webhook only. */
+  async cachedRule(channel: 'whatsapp'): Promise<WhatsAppRule>;
+  async cachedRule(channel: Channel): Promise<ContactRule>;
   async cachedRule(channel: Channel): Promise<ContactRule> {
     switch (channel) {
       case 'whatsapp':
         return (await this.settings.get('whatsapp.answerAll')) === true
           ? { kind: 'all', excluded: await this.settings.get('whatsapp.excludedNumbers') }
           : { kind: 'list', numbers: await this.settings.get('whatsapp.allowedNumbers') };
+      case 'instagram':
+        return { kind: 'usernames', usernames: this.#instagramUsernames };
     }
   }
 

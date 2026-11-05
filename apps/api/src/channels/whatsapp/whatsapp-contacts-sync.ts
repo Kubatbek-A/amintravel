@@ -1,6 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import { ContactPolicy, type ContactRule } from '../../conversations/contact-policy.js';
+import { ContactPolicy, type WhatsAppRule } from '../../conversations/contact-policy.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import { LostMessages } from './lost-messages.js';
 import type { WahaClient } from './waha-client.js';
@@ -17,7 +17,7 @@ export const CONTACTS_SYNC_NUMBER_TIMEOUT_MS = 8_000;
  * The numbers `whatsapp_contacts` holds by the rule of the contacts: the allowed ones, or — while
  * «Отвечать всем» is on — the exceptions, whose chats the webhook drops by their LIDs too.
  */
-function numbersOf(rule: ContactRule): readonly string[] {
+function numbersOf(rule: WhatsAppRule): readonly string[] {
   return rule.kind === 'list' ? rule.numbers : rule.excluded;
 }
 
