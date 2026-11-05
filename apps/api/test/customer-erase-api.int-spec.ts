@@ -618,16 +618,14 @@ describe('the erasure of a customer', () => {
     const conversation = await fixtures.conversation({ phone: numberOf(), name: 'Асель' });
     const igsid = `8${String(Math.floor(Math.random() * 1e15)).padStart(15, '0')}`;
     const other = `${igsid}1`;
-    await db
-      .insert(customerIdentities)
-      .values([
-        {
-          customerId: conversation.customerId,
-          channel: 'instagram',
-          kind: 'instagram',
-          externalId: igsid,
-        },
-      ]);
+    await db.insert(customerIdentities).values([
+      {
+        customerId: conversation.customerId,
+        channel: 'instagram',
+        kind: 'instagram',
+        externalId: igsid,
+      },
+    ]);
     const instagramEventOf = async (sender: string) => {
       const [event] = await db
         .insert(channelEvents)
