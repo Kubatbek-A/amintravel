@@ -614,6 +614,45 @@ describe('the erasure of a customer', () => {
     expect(customer).toEqual({ manualName: null });
   });
 
+  it('erases the events of Instagram that name the customer’s IGSID, and no other', async () => {
+    const conversation = await fixtures.conversation({ phone: numberOf(), name: 'Асель' });
+    const igsid = `8${String(Math.floor(Math.random() * 1e15)).padStart(15, '0')}`;
+    const other = `${igsid}1`;
+    await db
+      .insert(customerIdentities)
+      .values([
+        {
+          customerId: conversation.customerId,
+          channel: 'instagram',
+          kind: 'instagram',
+          externalId: igsid,
+        },
+      ]);
+    const instagramEventOf = async (sender: string) => {
+      const [event] = await db
+        .insert(channelEvents)
+        .values({
+          channel: 'instagram',
+          sourceId: `mid_erase_${randomUUID()}`,
+          event: 'messages',
+          payload: { entry: [{ messaging: [{ sender: { id: sender }, message: { text: 'x' } }] }] },
+        })
+        .returning({ id: channelEvents.id });
+      events.push(event!.id);
+      return event!.id;
+    };
+    const named = await instagramEventOf(igsid);
+    const another = await instagramEventOf(other);
+
+    expect((await erase(conversation.customerId, { confirm: 'удалить' })).statusCode).toBe(200);
+
+    const left = await db
+      .select({ id: channelEvents.id })
+      .from(channelEvents)
+      .where(inArray(channelEvents.id, [named, another]));
+    expect(left).toEqual([{ id: another }]);
+  });
+
   it('leaves the files in the queue in the window of the nightly backup', async () => {
     const seeded = await customerWithEverything();
 

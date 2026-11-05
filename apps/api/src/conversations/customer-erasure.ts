@@ -65,7 +65,8 @@ const DIGITS = /^[0-9]{1,20}$/;
  *   the window of the nightly backup (they wait in the queue for the cleanup after it);
  * - the calls of the AI's tools of the conversations go (the name of a lead is in them), the passes
  *   stay (`ai_runs`, `media_runs`: counts and cost, by day);
- * - the events of the channel whose payload names the customer's number or LID (`<digits>@…`) go,
+ * - the events of the channel whose payload names the customer's number or LID (`<digits>@…`) go
+ *   — of Instagram, those that name the customer's IGSID —,
  *   and so do the customer's identities (the LIDs the list of the allowed numbers knows for the
  *   customer's number are searched too; its rows are the administrator's data and stay);
  * - the leads stay for the accounts of the agency, named ERASED_LEAD_NAME, without the phone, the
@@ -174,6 +175,14 @@ export class CustomerErasure {
           .map((identity) => identity.externalId),
         ...listed.flatMap((row) => (row.lid === null ? [] : [row.lid])),
       ]),
+    ].filter((digits) => DIGITS.test(digits));
+    // Instagram's events name the person by IGSID (stage 7, the quick test).
+    const igsids = [
+      ...new Set(
+        identities
+          .filter((identity) => identity.channel === 'instagram' && identity.kind === 'instagram')
+          .map((identity) => identity.externalId),
+      ),
     ].filter((digits) => DIGITS.test(digits));
 
     const ofConversations = tx
@@ -291,6 +300,21 @@ export class CustomerErasure {
             .where(
               and(
                 eq(channelEvents.channel, 'whatsapp'),
+                sql`${channelEvents.payload}::text ~ ${pattern}`,
+              ),
+            )
+        ).rowCount ?? 0;
+    }
+    if (igsids.length > 0) {
+      // `"<igsid>"`: the id as a whole value of the event's JSON, never a longer one.
+      const pattern = `"(${igsids.join('|')})"`;
+      counts.channelEvents +=
+        (
+          await tx
+            .delete(channelEvents)
+            .where(
+              and(
+                eq(channelEvents.channel, 'instagram'),
                 sql`${channelEvents.payload}::text ~ ${pattern}`,
               ),
             )
