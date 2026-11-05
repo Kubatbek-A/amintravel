@@ -30,6 +30,13 @@ x-channel-env: &channel-env
   WAHA_API_KEY: ${WAHA_API_KEY:-}
   WAHA_WEBHOOK_HMAC_KEY: ${WAHA_WEBHOOK_HMAC_KEY:-}
   MEDIA_DIR: /var/lib/amin/media
+  # Instagram Direct (stage 7, the quick test): connected only when the first four are all set.
+  INSTAGRAM_APP_SECRET: ${INSTAGRAM_APP_SECRET:-}
+  INSTAGRAM_VERIFY_TOKEN: ${INSTAGRAM_VERIFY_TOKEN:-}
+  INSTAGRAM_ACCESS_TOKEN: ${INSTAGRAM_ACCESS_TOKEN:-}
+  INSTAGRAM_ACCOUNT_ID: ${INSTAGRAM_ACCOUNT_ID:-}
+  INSTAGRAM_ALLOWED_USERNAMES: ${INSTAGRAM_ALLOWED_USERNAMES:-}
+  INSTAGRAM_GRAPH_URL: ${INSTAGRAM_GRAPH_URL:-}
 
 # deploy.sh starts the release check under these same settings (candidate_runtime, and the memory
 # of web and worker: WEB_MEMORY, WORKER_MEMORY and their heaps): keep the two in step.

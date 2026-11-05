@@ -36,8 +36,9 @@ import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth } from '../auth/auth.decorators.js';
 import { MessageEdits } from '../channels/message-edits.js';
 import { OutgoingMessages } from '../channels/outgoing-messages.js';
-import type { AppConfig } from '../config/config.js';
+import { type AppConfig, instagramConfigOf } from '../config/config.js';
 import { APP_CONFIG } from '../config/config.module.js';
+import type { Channel } from '../db/schema.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { ConversationModes, type ModeOutcome } from './conversation-modes.js';
 import { ConversationRefreshes } from './conversation-refreshes.js';
@@ -141,8 +142,8 @@ export class ConversationsController {
 
   /**
    * A manager's reply: queued, it hands the conversation to the manager and cancels the AI's
-   * replies not sent yet (spec, section 11). Refused while WhatsApp is not configured on the server
-   * (no gateway would ever send it), and for a contact the allow-list no longer has.
+   * replies not sent yet (spec, section 11). Refused while its channel is not configured on the
+   * server (no gateway would ever send it), and for a contact the allow-list no longer has.
    */
   @Post(':id/messages')
   @HttpCode(HttpStatus.CREATED)
@@ -151,7 +152,9 @@ export class ConversationsController {
     @Body(new ZodValidationPipe(ReplyRequestSchema)) body: ReplyRequest,
     @CurrentAuth() auth: AuthContext,
   ): Promise<ReplyResponse> {
-    this.#whatsAppConfigured();
+    const conversation = await this.reader.get(id);
+    if (conversation === undefined) throw missing();
+    this.#channelConfigured(conversation.channel);
     const queued = await this.outgoing.queueReply({
       conversationId: id,
       author: 'manager',
@@ -255,6 +258,19 @@ export class ConversationsController {
   @HttpCode(HttpStatus.OK)
   async markRead(@Param('id', idPipe) id: string): Promise<ConversationSummary> {
     return this.#after(id, await this.modes.markRead(id));
+  }
+
+  /** Refused (409) while the conversation's channel is not configured: nothing could reach it. */
+  #channelConfigured(channel: Channel): void {
+    if (channel === 'whatsapp') {
+      this.#whatsAppConfigured();
+      return;
+    }
+    if (instagramConfigOf(this.config) === undefined) {
+      throw new HttpException('Instagram is not configured', HttpStatus.CONFLICT, {
+        errorCode: ConversationsErrorCode.channelNotConfigured,
+      });
+    }
   }
 
   /** Refused (409) while WhatsApp is not configured on the server: nothing could reach it. */

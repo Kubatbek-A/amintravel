@@ -342,14 +342,16 @@ remove_candidates
 # The supplier variables are passed by name only (`-e NAME`): docker takes each value from this
 # script's environment (.env above) and leaves out one that is not set, so no token is written to a
 # file or shown on a command line.
-# WAHA's variables as compose.yaml gives them (x-channel-env), the keys by name only like the
-# suppliers' ones.
+# WAHA's and Instagram's variables as compose.yaml gives them (x-channel-env), the keys by name only
+# like the suppliers' ones.
 WAHA_URL=${WAHA_API_KEY:+http://waha:3000}
 export WAHA_URL
 candidate_runtime=(--network "$NETWORK" --env-file "$candidate_env" --read-only --tmpfs /tmp
   --cap-drop ALL --security-opt no-new-privileges:true -e LOG_LEVEL="${LOG_LEVEL:-info}"
   -e SUPPLIER_1_BASE_URL -e SUPPLIER_1_API_TOKEN -e SUPPLIER_2_BASE_URL -e SUPPLIER_2_API_TOKEN
   -e WAHA_URL -e WAHA_API_KEY -e WAHA_WEBHOOK_HMAC_KEY -e MEDIA_DIR=/var/lib/amin/media
+  -e INSTAGRAM_APP_SECRET -e INSTAGRAM_VERIFY_TOKEN -e INSTAGRAM_ACCESS_TOKEN -e INSTAGRAM_ACCOUNT_ID
+  -e INSTAGRAM_ALLOWED_USERNAMES -e INSTAGRAM_GRAPH_URL
   -e AMIN_RELEASE_CHECK=1)
 docker run -d --name "${PROJECT}-candidate-web" "${candidate_runtime[@]}" --memory "$WEB_MEMORY" \
   "$NEW_IMAGE" node --max-old-space-size="$WEB_HEAP_MB" dist/main.js >/dev/null

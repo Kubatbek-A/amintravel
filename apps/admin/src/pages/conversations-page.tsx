@@ -37,6 +37,9 @@ export function ConversationBadges({ conversation }: { conversation: Conversatio
   const { t } = useTranslation();
   return (
     <Group gap={6}>
+      <Badge variant="outline" color={conversation.channel === 'instagram' ? 'pink' : 'green'}>
+        {t(`conversations.channels.${conversation.channel}`)}
+      </Badge>
       <Badge variant="light" color={conversation.mode === 'ai' ? 'violet' : 'blue'}>
         {t(`conversations.modes.${conversation.mode}`)}
       </Badge>

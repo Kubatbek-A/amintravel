@@ -975,6 +975,11 @@ export const ru = {
     assigned: 'Ведёт: {{name}}',
     notListed: 'Номер не в списке',
     // The customer's WhatsApp profile (stage 3, live fixes): kept for the listed numbers only.
+    // The channel of a conversation (CONVERSATION_CHANNELS, @amin/contracts).
+    channels: {
+      whatsapp: 'WhatsApp',
+      instagram: 'Instagram',
+    },
     customer: {
       avatar: 'Фото профиля',
       whatsappName: 'Имя в WhatsApp: {{name}}',
