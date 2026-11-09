@@ -11,7 +11,12 @@ import {
   channelEvents,
   conversations,
   customerIdentities,
+  customerNotes,
   customers,
+  customerTags,
+  DEAL_IS_OPEN,
+  dealEvents,
+  deals,
   leadEvents,
   leads,
   messages,
@@ -36,6 +41,10 @@ interface ErasureCounts {
   leads: number;
   channelEvents: number;
   toolCalls: number;
+  dealsClosed: number;
+  dealEvents: number;
+  customerNotes: number;
+  customerTags: number;
 }
 
 interface Erased {
@@ -71,6 +80,10 @@ const DIGITS = /^[0-9]{1,20}$/;
  *   customer's number are searched too; its rows are the administrator's data and stay);
  * - the leads stay for the accounts of the agency, named ERASED_LEAD_NAME, without the phone, the
  *   note and the comments of their history;
+ * - the deals stay for the accounts (stage 8): an open one without leads closes as `lost` with
+ *   `customer_erased`, one with a lead keeps its stage for a manager to close; the comments of the
+ *   deals and of their history go, the notes and the tags of the customer go, and `source_note`
+ *   (`source` stays: a category);
  * - the customer stays as «Удалённый клиент» (`erased_at`, the first one on a repeat), without the
  *   names, the number and the language; the conversations go to a manager, closed, with no turn of
  *   the AI due.
@@ -149,6 +162,14 @@ export class CustomerErasure {
         .where(eq(conversations.customerId, customerId))
         .for('update')
     ).map((row) => row.id);
+    // After the conversations: the order of every path that writes a deal (the spec of the CRM).
+    const dealIds = (
+      await tx
+        .select({ id: deals.id })
+        .from(deals)
+        .where(eq(deals.customerId, customerId))
+        .for('update')
+    ).map((row) => row.id);
     const identities = await identitiesOf();
     const whatsapp = identities.filter((identity) => identity.channel === 'whatsapp');
     const phones = [
@@ -217,6 +238,10 @@ export class CustomerErasure {
       leads: 0,
       channelEvents: 0,
       toolCalls: 0,
+      dealsClosed: 0,
+      dealEvents: 0,
+      customerNotes: 0,
+      customerTags: 0,
     };
     if (conversationIds.length > 0) {
       counts.attachments =
@@ -347,6 +372,54 @@ export class CustomerErasure {
           isNotNull(leadEvents.comment),
         ),
       );
+    if (dealIds.length > 0) {
+      const closed = await tx
+        .update(deals)
+        .set({
+          stage: 'lost',
+          stageSource: 'auto',
+          stageChangedAt: sql`now()`,
+          lostReason: 'customer_erased',
+          lostFromStage: sql`${deals.stage}`,
+          closedAt: sql`now()`,
+        })
+        .where(
+          and(
+            inArray(deals.id, dealIds),
+            DEAL_IS_OPEN,
+            sql`not exists (select 1 from ${leads} where ${leads.dealId} = ${deals.id})`,
+          ),
+        )
+        .returning({ id: deals.id, fromStage: deals.lostFromStage });
+      counts.dealsClosed = closed.length;
+      if (closed.length > 0) {
+        await tx.insert(dealEvents).values(
+          closed.map((row) => ({
+            dealId: row.id,
+            kind: 'lost' as const,
+            actor: 'auto' as const,
+            fromStage: row.fromStage,
+            toStage: 'lost' as const,
+          })),
+        );
+      }
+      await tx
+        .update(deals)
+        .set({ lostComment: null })
+        .where(and(inArray(deals.id, dealIds), isNotNull(deals.lostComment)));
+      counts.dealEvents =
+        (
+          await tx
+            .update(dealEvents)
+            .set({ comment: null })
+            .where(and(inArray(dealEvents.dealId, dealIds), isNotNull(dealEvents.comment)))
+        ).rowCount ?? 0;
+    }
+    counts.customerNotes =
+      (await tx.delete(customerNotes).where(eq(customerNotes.customerId, customerId))).rowCount ??
+      0;
+    counts.customerTags =
+      (await tx.delete(customerTags).where(eq(customerTags.customerId, customerId))).rowCount ?? 0;
     await tx.delete(customerIdentities).where(eq(customerIdentities.customerId, customerId));
     const [done] = await tx
       .update(customers)
@@ -359,6 +432,7 @@ export class CustomerErasure {
         whatsappName: null,
         avatarKey: null,
         profileCheckedAt: null,
+        sourceNote: null,
         erasedAt: sql`coalesce(${customers.erasedAt}, now())`,
       })
       .where(eq(customers.id, customerId))

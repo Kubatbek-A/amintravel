@@ -56,7 +56,7 @@
 | 1 | `Tests  3707` (`3705 passed`, `2 failed` — по времени под нагрузкой: `samo-prices.spec.ts › a large answer` и `waha-pipeline.int-spec.ts › answers in the order of a person`, ожидание 14 с; отдельно оба файла — `64 passed`), `Test Files  400` |
 | 2 | `Tests  3730 passed (3730)`, `Test Files  401 passed (401)` |
 | 3 | `Tests  3752 passed (3752)`, `Test Files  403 passed (403)` |
-| 4 | ВСТАВИТЬ_4 |
+| 4 | `Tests  3755` (`3754 passed`, `1 failed` — разовое `ai-turn-lead.int-spec.ts › makes no lead at a new price…`: порядок строк `tool_calls`; файл этой частью не затронут, отдельно три прогона по `5 passed`), `Test Files  403` |
 | 5 | ВСТАВИТЬ_5 |
 
 ---
@@ -2752,8 +2752,14 @@ pairs = [
     it('closes an open deal without leads, and removes the notes, the tags and the texts', async () => {
       const conversation = await fixtures.conversation({ name: 'Асель' });
       const { customerId } = conversation;
-      const id = await dealFor(conversation, { destination: 'Кемер', amount: 500, currency: 'USD' });
-      await db.insert(dealEvents).values({ dealId: id, kind: 'comment', actor: 'manager', comment: COMMENT });
+      const id = await dealFor(conversation, {
+        destination: 'Кемер',
+        amount: 500,
+        currency: 'USD',
+      });
+      await db
+        .insert(dealEvents)
+        .values({ dealId: id, kind: 'comment', actor: 'manager', comment: COMMENT });
       await db.insert(customerNotes).values({ customerId, dealId: id, text: NOTE });
       await db.insert(customerTags).values([
         { customerId, tag: 'vip' },
@@ -2784,8 +2790,12 @@ pairs = [
         toStage: 'lost',
         fact: null,
       });
-      expect(await db.select().from(customerNotes).where(eq(customerNotes.customerId, customerId))).toEqual([]);
-      expect(await db.select().from(customerTags).where(eq(customerTags.customerId, customerId))).toEqual([]);
+      expect(
+        await db.select().from(customerNotes).where(eq(customerNotes.customerId, customerId)),
+      ).toEqual([]);
+      expect(
+        await db.select().from(customerTags).where(eq(customerTags.customerId, customerId)),
+      ).toEqual([]);
       const [customer] = await db.select().from(customers).where(eq(customers.id, customerId));
       expect(customer).toMatchObject({ source: 'ad', sourceNote: null });
       expect(lastLine(customerId)).toMatchObject({
@@ -2816,7 +2826,11 @@ pairs = [
 
       expect((await erase(conversation.customerId, { confirm: 'удалить' })).statusCode).toBe(200);
 
-      expect(await dealRow(open)).toMatchObject({ stage: 'booked', closedAt: null, lostReason: null });
+      expect(await dealRow(open)).toMatchObject({
+        stage: 'booked',
+        closedAt: null,
+        lostReason: null,
+      });
       expect(await dealRow(closed)).toMatchObject({
         stage: 'lost',
         lostReason: 'other',
@@ -2865,7 +2879,7 @@ Expected: `erase tests updated`.
 
 Run: `pnpm vitest run apps/api/test/customer-erase-api.int-spec.ts`
 
-Expected: FAIL — ВСТАВИТЬ_КРАСНЫЙ_4
+Expected: FAIL — `Test Files  1 failed (1)`, `Tests  3 failed | 8 passed (11)`: `closes an open deal without leads…` — `expected { …(23) } to match object { stage: 'lost', … }`; `keeps the stage of a deal with a lead…` — комментарий не очищен; `changes nothing of the deals on a repeat` — `expected [] to have a length of 1 but got +0`.
 
 - [ ] **Step 3: Стирание**
 
@@ -2993,7 +3007,8 @@ pairs = [
         ).rowCount ?? 0;
     }
     counts.customerNotes =
-      (await tx.delete(customerNotes).where(eq(customerNotes.customerId, customerId))).rowCount ?? 0;
+      (await tx.delete(customerNotes).where(eq(customerNotes.customerId, customerId))).rowCount ??
+      0;
     counts.customerTags =
       (await tx.delete(customerTags).where(eq(customerTags.customerId, customerId))).rowCount ?? 0;
     await tx.delete(customerIdentities).where(eq(customerIdentities.customerId, customerId));
@@ -3024,7 +3039,7 @@ Expected: `customer-erasure.ts updated`.
 
 Run: `pnpm vitest run apps/api/test/customer-erase-api.int-spec.ts`
 
-Expected: PASS — ВСТАВИТЬ_ЗЕЛЁНЫЙ_4
+Expected: PASS — `Test Files  1 passed (1)`, `Tests  11 passed (11)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -3119,7 +3134,7 @@ Expected: код 0.
 
 - [ ] **Step 4: Сверка файлов с планом**
 
-Run: `node "<main checkout>/.superpowers/stage3-wip/plan-tools/check-files.mjs" docs/superpowers/plans/2026-11-09-stage-8/01-data.md .`
+Run: `node "/Users/gulbadam/Desktop/Own/untitled folder/.superpowers/stage3-wip/plan-tools/check-files.mjs" docs/superpowers/plans/2026-11-09-stage-8/01-data.md .`
 
 Expected: ВСТАВИТЬ_СВЕРКА_ФАЙЛОВ
 

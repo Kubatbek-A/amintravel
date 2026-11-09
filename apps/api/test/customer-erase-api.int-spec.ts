@@ -28,7 +28,11 @@ import {
   channelEvents,
   conversations,
   customerIdentities,
+  customerNotes,
   customers,
+  customerTags,
+  dealEvents,
+  deals,
   fileRemovals,
   leadEvents,
   leads,
@@ -649,6 +653,146 @@ describe('the erasure of a customer', () => {
       .from(channelEvents)
       .where(inArray(channelEvents.id, [named, another]));
     expect(left).toEqual([{ id: another }]);
+  });
+
+  describe('the deals of the customer (stage 8, part 1)', () => {
+    const NOTE = 'Паспорт у мамы, звонить вечером';
+    const SOURCE_NOTE = 'реклама от Асель';
+    const COMMENT = 'Асель передумала';
+
+    const dealFor = async (
+      conversation: { id: string; customerId: string },
+      values: Partial<typeof deals.$inferInsert> = {},
+    ) => {
+      const [row] = await db
+        .insert(deals)
+        .values({
+          customerId: conversation.customerId,
+          conversationId: conversation.id,
+          stage: 'discovery',
+          factsSince: PAST,
+          ...values,
+        })
+        .returning({ id: deals.id });
+      return row!.id;
+    };
+    const dealRow = async (id: string) =>
+      (await db.select().from(deals).where(eq(deals.id, id)))[0]!;
+    const lastLine = (customerId: string) =>
+      capture
+        .entries()
+        .filter((entry) => entry['msg'] === 'customer erased' && entry['customerId'] === customerId)
+        .at(-1);
+
+    it('closes an open deal without leads, and removes the notes, the tags and the texts', async () => {
+      const conversation = await fixtures.conversation({ name: 'Асель' });
+      const { customerId } = conversation;
+      const id = await dealFor(conversation, {
+        destination: 'Кемер',
+        amount: 500,
+        currency: 'USD',
+      });
+      await db
+        .insert(dealEvents)
+        .values({ dealId: id, kind: 'comment', actor: 'manager', comment: COMMENT });
+      await db.insert(customerNotes).values({ customerId, dealId: id, text: NOTE });
+      await db.insert(customerTags).values([
+        { customerId, tag: 'vip' },
+        { customerId, tag: 'повторный' },
+      ]);
+      await db
+        .update(customers)
+        .set({ source: 'ad', sourceNote: SOURCE_NOTE })
+        .where(eq(customers.id, customerId));
+
+      expect((await erase(customerId, { confirm: 'удалить' })).statusCode).toBe(200);
+
+      expect(await dealRow(id)).toMatchObject({
+        stage: 'lost',
+        stageSource: 'auto',
+        lostReason: 'customer_erased',
+        lostFromStage: 'discovery',
+        lostComment: null,
+        destination: 'Кемер',
+        amount: 500,
+      });
+      expect((await dealRow(id)).closedAt).toBeInstanceOf(Date);
+      const history = await db.select().from(dealEvents).where(eq(dealEvents.dealId, id));
+      expect(history.map((event) => event.comment)).toEqual([null, null]);
+      expect(history.find((event) => event.kind === 'lost')).toMatchObject({
+        actor: 'auto',
+        fromStage: 'discovery',
+        toStage: 'lost',
+        fact: null,
+      });
+      expect(
+        await db.select().from(customerNotes).where(eq(customerNotes.customerId, customerId)),
+      ).toEqual([]);
+      expect(
+        await db.select().from(customerTags).where(eq(customerTags.customerId, customerId)),
+      ).toEqual([]);
+      const [customer] = await db.select().from(customers).where(eq(customers.id, customerId));
+      expect(customer).toMatchObject({ source: 'ad', sourceNote: null });
+      expect(lastLine(customerId)).toMatchObject({
+        dealsClosed: 1,
+        dealEvents: 1,
+        customerNotes: 1,
+        customerTags: 2,
+      });
+      const logged = capture.text();
+      expect(logged).not.toContain(NOTE);
+      expect(logged).not.toContain(SOURCE_NOTE);
+      expect(logged).not.toContain(COMMENT);
+    });
+
+    it('keeps the stage of a deal with a lead, and clears the comment of a closed one', async () => {
+      const conversation = await fixtures.conversation({ name: 'Асель' });
+      const [offer] = await fixtures.offers(supplierId);
+      const lead = await fixtures.lead(conversation, offer!);
+      const open = await dealFor(conversation, { stage: 'booked' });
+      await db.update(leads).set({ dealId: open }).where(eq(leads.id, lead));
+      const closed = await dealFor(conversation, {
+        stage: 'lost',
+        lostReason: 'other',
+        lostComment: COMMENT,
+        lostFromStage: 'lead',
+        closedAt: PAST,
+      });
+
+      expect((await erase(conversation.customerId, { confirm: 'удалить' })).statusCode).toBe(200);
+
+      expect(await dealRow(open)).toMatchObject({
+        stage: 'booked',
+        closedAt: null,
+        lostReason: null,
+      });
+      expect(await dealRow(closed)).toMatchObject({
+        stage: 'lost',
+        lostReason: 'other',
+        lostComment: null,
+        closedAt: PAST,
+      });
+      expect(await db.select().from(dealEvents).where(eq(dealEvents.dealId, open))).toEqual([]);
+      expect(lastLine(conversation.customerId)).toMatchObject({ dealsClosed: 0 });
+    });
+
+    it('changes nothing of the deals on a repeat', async () => {
+      const conversation = await fixtures.conversation({ name: 'Асель' });
+      const id = await dealFor(conversation);
+      await erase(conversation.customerId, { confirm: 'удалить' });
+      const before = await dealRow(id);
+
+      expect((await erase(conversation.customerId, { confirm: 'удалить' })).statusCode).toBe(200);
+
+      expect(await dealRow(id)).toEqual(before);
+      expect(await db.select().from(dealEvents).where(eq(dealEvents.dealId, id))).toHaveLength(1);
+      expect(lastLine(conversation.customerId)).toMatchObject({
+        dealsClosed: 0,
+        dealEvents: 0,
+        customerNotes: 0,
+        customerTags: 0,
+      });
+    });
   });
 
   it('leaves the files in the queue in the window of the nightly backup', async () => {
