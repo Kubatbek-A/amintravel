@@ -55,7 +55,7 @@
 | --- | --- |
 | 1 | `Tests  3707` (`3705 passed`, `2 failed` — по времени под нагрузкой: `samo-prices.spec.ts › a large answer` и `waha-pipeline.int-spec.ts › answers in the order of a person`, ожидание 14 с; отдельно оба файла — `64 passed`), `Test Files  400` |
 | 2 | `Tests  3730 passed (3730)`, `Test Files  401 passed (401)` |
-| 3 | ВСТАВИТЬ_3 |
+| 3 | `Tests  3752 passed (3752)`, `Test Files  403 passed (403)` |
 | 4 | ВСТАВИТЬ_4 |
 | 5 | ВСТАВИТЬ_5 |
 
@@ -1686,8 +1686,11 @@ describe('the transfer of the leads and the conversations into deals', () => {
     return rows[0]!;
   };
   const linkOf = async (leadId: string) =>
-    (await client.query<{ deal_id: string | null }>('SELECT deal_id FROM leads WHERE id = $1', [leadId]))
-      .rows[0]!.deal_id;
+    (
+      await client.query<{ deal_id: string | null }>('SELECT deal_id FROM leads WHERE id = $1', [
+        leadId,
+      ])
+    ).rows[0]!.deal_id;
 
   beforeAll(async () => {
     const database = await createDatabase(inject('adminUrl'), 'amin_migrate');
@@ -1695,7 +1698,9 @@ describe('the transfer of the leads and the conversations into deals', () => {
     url = database.url;
     const before = await migrationsUpTo('0045_instagram_channel');
     try {
-      expect(await runMigrations(url, { migrationsFolder: before.folder })).toEqual({ applied: 46 });
+      expect(await runMigrations(url, { migrationsFolder: before.folder })).toEqual({
+        applied: 46,
+      });
     } finally {
       await before.remove();
     }
@@ -1707,12 +1712,11 @@ describe('the transfer of the leads and the conversations into deals', () => {
 
     /** A customer with a conversation of WhatsApp started at STARTED. */
     const person = async (key: string, values: Parameters<DealSeed['conversation']>[1] = {}) => {
-      ids[key] = await seed.customer();
-      ids[`${key}Conversation`] = await seed.conversation(ids[key], {
-        createdAt: STARTED,
-        ...values,
-      });
-      return { customer: ids[key], conversation: ids[`${key}Conversation`] };
+      const customer = await seed.customer();
+      const conversation = await seed.conversation(customer, { createdAt: STARTED, ...values });
+      ids[key] = customer;
+      ids[`${key}Conversation`] = conversation;
+      return { customer, conversation };
     };
 
     let who = await person('fresh', { assignedManagerId: managerB });
@@ -1851,7 +1855,9 @@ describe('the transfer of the leads and the conversations into deals', () => {
     listener = new pg.Client({ connectionString: url });
     await listener.connect();
     listener.on('notification', (notification) => {
-      announced.push(JSON.parse(notification.payload ?? '{}') as { type?: string; marker?: string });
+      announced.push(
+        JSON.parse(notification.payload ?? '{}') as { type?: string; marker?: string },
+      );
     });
     await listener.query('LISTEN amin_changes');
 
@@ -1894,7 +1900,11 @@ describe('the transfer of the leads and the conversations into deals', () => {
   it('takes the price found at the search when the recheck has none, the manager of the lead, the time of its last status', async () => {
     const deal = await dealOf(ids['working']!);
 
-    expect(deal).toMatchObject({ stage: 'lead', amount_text: '777.00', assigned_manager_id: managerA });
+    expect(deal).toMatchObject({
+      stage: 'lead',
+      amount_text: '777.00',
+      assigned_manager_id: managerA,
+    });
     // A comment (`in_progress` to `in_progress`) is not a change of status.
     expect(deal.stage_changed_at).toEqual(T2);
   });
@@ -2005,8 +2015,12 @@ describe('the transfer of the leads and the conversations into deals', () => {
 
   it('marks the source of a lead of Instagram; leaves that of WhatsApp empty', async () => {
     const sourceOf = async (customerId: string) =>
-      (await client.query<{ source: string | null }>('SELECT source FROM customers WHERE id = $1', [customerId]))
-        .rows[0]!.source;
+      (
+        await client.query<{ source: string | null }>(
+          'SELECT source FROM customers WHERE id = $1',
+          [customerId],
+        )
+      ).rows[0]!.source;
 
     expect(await sourceOf(ids['instagramLead']!)).toBe('instagram');
     expect(await sourceOf(ids['fresh']!)).toBeNull();
@@ -2084,13 +2098,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from
 import { loadConfig } from '../src/config/config.js';
 import { CHANGES_CHANNEL } from '../src/db/change-notifications.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
-import {
-  conversations,
-  customerNotes,
-  customers,
-  customerTags,
-  deals,
-} from '../src/db/schema.js';
+import { conversations, customerNotes, customers, customerTags, deals } from '../src/db/schema.js';
 
 /** The announcements of the CRM (migration 0046): ids only, and not for `synced_at` alone. */
 describe('the announcements of the deals and the customers', () => {
@@ -2126,7 +2134,11 @@ describe('the announcements of the deals and the customers', () => {
   };
 
   beforeAll(async () => {
-    pool = createPool(loadConfig({ DATABASE_URL: inject('databaseUrl') }), 'amin-test', () => undefined);
+    pool = createPool(
+      loadConfig({ DATABASE_URL: inject('databaseUrl') }),
+      'amin-test',
+      () => undefined,
+    );
     db = createDb(pool);
     listener = new pg.Client({ connectionString: inject('databaseUrl') });
     await listener.connect();
@@ -2256,7 +2268,7 @@ Expected: `migrate.int-spec.ts updated`.
 
 Run: `pnpm vitest run apps/api/test/deals-transfer.int-spec.ts apps/api/test/deals-notifications.int-spec.ts apps/api/test/migrate.int-spec.ts`
 
-Expected: FAIL — ВСТАВИТЬ_КРАСНЫЙ_3
+Expected: FAIL — `Test Files  3 failed (3)`, `Tests  20 failed | 10 passed (30)`: сделок нет (`expected [] to have a length of 1 but got +0`, 14 раз), `expected null to be 'instagram'`, нет объявлений (`expected [] to deeply equal [ { type: 'deal.updated', … } ]`), заявки без сделок (`expected [ …(18) ] to deeply equal []`), `expected [ 'attachments_notify_change', …(6) ] to deeply equal [ …(9) ]`.
 
 - [ ] **Step 3: Написать перенос и триггеры**
 
@@ -2424,7 +2436,9 @@ WITH ranked AS (
       PARTITION BY l.customer_id
       ORDER BY CASE l.status WHEN 'paid' THEN 0 WHEN 'cancelled' THEN 2 ELSE 1 END, l.created_at DESC, l.id DESC
     ) AS main_rank,
-    row_number() OVER (PARTITION BY l.customer_id ORDER BY l.created_at DESC, l.id DESC) AS newest_rank
+    first_value(l.conversation_id) OVER (
+      PARTITION BY l.customer_id ORDER BY l.created_at DESC, l.id DESC
+    ) AS newest_conversation_id
   FROM leads l
   JOIN customers c ON c.id = l.customer_id
   JOIN offers o ON o.id = l.offer_id
@@ -2434,7 +2448,7 @@ WITH ranked AS (
 planned AS (
   SELECT
     main.*,
-    newest.conversation_id AS deal_conversation_id,
+    main.newest_conversation_id AS deal_conversation_id,
     v.created_at AS conversation_created_at,
     v.assigned_manager_id AS conversation_manager_id,
     v.channel,
@@ -2450,8 +2464,7 @@ planned AS (
       ELSE 'returned'
     END AS stage
   FROM ranked main
-  JOIN ranked newest ON newest.customer_id = main.customer_id AND newest.newest_rank = 1
-  JOIN conversations v ON v.id = newest.conversation_id
+  JOIN conversations v ON v.id = main.newest_conversation_id
   LEFT JOIN LATERAL (
     SELECT max(e.created_at) AS at FROM lead_events e
     WHERE e.lead_id = main.id AND e.to_status = main.status AND e.from_status IS DISTINCT FROM e.to_status
@@ -2598,7 +2611,7 @@ EXECUTE FUNCTION notify_customer_change();
 
 Run: `pnpm vitest run apps/api/test/deals-transfer.int-spec.ts apps/api/test/deals-notifications.int-spec.ts apps/api/test/deals-tables.int-spec.ts apps/api/test/migrate.int-spec.ts`
 
-Expected: PASS — ВСТАВИТЬ_ЗЕЛЁНЫЙ_3
+Expected: PASS — `Test Files  4 passed (4)`, `Tests  53 passed (53)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -2663,7 +2676,7 @@ await withAdmin('DROP DATABASE amin_measure_0046 WITH (FORCE)');
 JS
 ```
 
-Expected: ВСТАВИТЬ_ЗАМЕР
+Expected: `{"result":{"applied":1},"elapsedMs":2086,"deals":20000}` — 2,1 с на 20 000 диалогов и 5 000 заявок (Docker на Mac 8 ГБ). Отступление прогона: первый вариант с соединением CTE `ranked` с самой собой занимал 8,4 с (квадратичный проход, 7,2 с на одну команду заявок); заменён на `first_value`, поведение то же, тесты прошли; план исправлен.
 
 - [ ] **Step 7: Коммит**
 

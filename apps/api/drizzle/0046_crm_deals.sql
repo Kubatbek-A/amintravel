@@ -1,8 +1,11 @@
 -- drizzle-kit (`db:generate --name crm_deals`) by schema.ts, then made safe to run again by hand
--- (stage 8, part 1), as every migration after 0026.
+-- (stage 8, part 1), as every migration after 0026; the transfer and the triggers are written by
+-- hand below drizzle-kit's statements.
 --
 -- The CRM: deals, their history, the notes and the tags of a customer, the saved filters. Only
--- additions: the release before this one works over the new schema.
+-- additions: the release before this one works over the new schema. The tables are small, so plain
+-- CREATE INDEX (CONCURRENTLY cannot run in the migrator's transaction): the coordinator counts
+-- `conversations` and `leads` before the deploy.
 CREATE TABLE IF NOT EXISTS "customer_notes" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
 	"customer_id" uuid NOT NULL,
@@ -128,4 +131,200 @@ CREATE INDEX IF NOT EXISTS "leads_unlinked_idx" ON "leads" USING btree ("created
 ALTER TABLE "customers" DROP CONSTRAINT IF EXISTS "customers_source_check";--> statement-breakpoint
 ALTER TABLE "customers" ADD CONSTRAINT "customers_source_check" CHECK ("customers"."source" in ('ad', 'referral', 'instagram', 'whatsapp', 'repeat', 'other'));--> statement-breakpoint
 ALTER TABLE "customers" DROP CONSTRAINT IF EXISTS "customers_source_note_check";--> statement-breakpoint
-ALTER TABLE "customers" ADD CONSTRAINT "customers_source_note_check" CHECK (char_length("customers"."source_note") between 1 and 200);
+ALTER TABLE "customers" ADD CONSTRAINT "customers_source_note_check" CHECK (char_length("customers"."source_note") between 1 and 200);--> statement-breakpoint
+-- The transfer (the spec of the CRM, section 13). One statement per kind of source: the deal, the
+-- link of its leads, the source of its customer and its event are written together, so a run again
+-- touches only customers that have no deal, and never links a later lead (that is the job's). A
+-- customer with `erased_at` never gets a deal, and their leads stay without one.
+--
+-- The leads: one deal per customer. The main lead is the newest paid one, else the newest not
+-- cancelled, else (every lead cancelled) the newest; it gives the sum, the dates and the place.
+WITH ranked AS (
+  SELECT
+    l.id,
+    l.customer_id,
+    l.conversation_id,
+    l.status,
+    l.currency,
+    l.created_at,
+    l.assigned_manager_id,
+    coalesce(l.price_at_recheck, l.price_at_search) AS amount,
+    o.check_in,
+    (o.check_in + o.nights::int) AS trip_to,
+    nullif(left(btrim(o.resort_name), 100), '') AS destination,
+    min(l.created_at) OVER (PARTITION BY l.customer_id) AS first_at,
+    max(l.updated_at) OVER (PARTITION BY l.customer_id) AS last_updated_at,
+    bool_or(l.status IN ('new', 'in_progress', 'booked')) OVER (PARTITION BY l.customer_id) AS has_live,
+    row_number() OVER (
+      PARTITION BY l.customer_id
+      ORDER BY CASE l.status WHEN 'paid' THEN 0 WHEN 'cancelled' THEN 2 ELSE 1 END, l.created_at DESC, l.id DESC
+    ) AS main_rank,
+    first_value(l.conversation_id) OVER (
+      PARTITION BY l.customer_id ORDER BY l.created_at DESC, l.id DESC
+    ) AS newest_conversation_id
+  FROM leads l
+  JOIN customers c ON c.id = l.customer_id
+  JOIN offers o ON o.id = l.offer_id
+  WHERE c.erased_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM deals d WHERE d.customer_id = l.customer_id)
+),
+planned AS (
+  SELECT
+    main.*,
+    main.newest_conversation_id AS deal_conversation_id,
+    v.created_at AS conversation_created_at,
+    v.assigned_manager_id AS conversation_manager_id,
+    v.channel,
+    coalesce(status_change.at, main.created_at) AS status_at,
+    coalesce(last_event.at, main.last_updated_at) AS last_event_at,
+    CASE
+      WHEN main.status = 'cancelled' THEN 'lost'
+      WHEN main.status IN ('new', 'in_progress') THEN 'lead'
+      WHEN main.status = 'booked' THEN 'booked'
+      WHEN main.check_in > (now() AT TIME ZONE 'Asia/Bishkek')::date THEN 'paid'
+      WHEN main.trip_to >= (now() AT TIME ZONE 'Asia/Bishkek')::date THEN 'in_trip'
+      WHEN main.has_live THEN 'paid'
+      ELSE 'returned'
+    END AS stage
+  FROM ranked main
+  JOIN conversations v ON v.id = main.newest_conversation_id
+  LEFT JOIN LATERAL (
+    SELECT max(e.created_at) AS at FROM lead_events e
+    WHERE e.lead_id = main.id AND e.to_status = main.status AND e.from_status IS DISTINCT FROM e.to_status
+  ) status_change ON true
+  LEFT JOIN LATERAL (
+    SELECT max(e.created_at) AS at FROM lead_events e
+    JOIN leads x ON x.id = e.lead_id
+    WHERE x.customer_id = main.customer_id
+  ) last_event ON true
+  WHERE main.main_rank = 1
+),
+timed AS (
+  SELECT
+    planned.*,
+    CASE stage
+      WHEN 'lost' THEN last_event_at
+      WHEN 'returned' THEN greatest(trip_to::timestamp AT TIME ZONE 'Asia/Bishkek', first_at)
+      WHEN 'in_trip' THEN greatest(check_in::timestamp AT TIME ZONE 'Asia/Bishkek', first_at)
+      ELSE greatest(status_at, first_at)
+    END AS moved_at
+  FROM planned
+),
+inserted AS (
+  INSERT INTO deals (
+    customer_id, conversation_id, stage, stage_source, stage_changed_at, facts_since,
+    assigned_manager_id, destination, trip_from, trip_to, amount, currency,
+    lost_reason, lost_comment, lost_from_stage, closed_at, touched_at, created_at
+  )
+  SELECT
+    customer_id, deal_conversation_id, stage, 'auto', moved_at, conversation_created_at,
+    coalesce(assigned_manager_id, conversation_manager_id), destination, check_in, trip_to, amount, currency,
+    CASE WHEN stage = 'lost' THEN 'other' END,
+    CASE WHEN stage = 'lost' THEN 'Перенос: заявка была отменена' END,
+    CASE WHEN stage = 'lost' THEN 'lead' END,
+    CASE WHEN stage IN ('lost', 'returned') THEN moved_at END,
+    first_at, first_at
+  FROM timed
+  RETURNING id, customer_id, conversation_id, stage, created_at
+),
+linked AS (
+  UPDATE leads l SET deal_id = i.id
+  FROM inserted i
+  WHERE l.customer_id = i.customer_id AND l.deal_id IS NULL
+  RETURNING l.id
+),
+sourced AS (
+  UPDATE customers c SET source = 'instagram'
+  FROM inserted i
+  JOIN conversations v ON v.id = i.conversation_id
+  WHERE c.id = i.customer_id AND c.source IS NULL AND v.channel = 'instagram'
+  RETURNING c.id
+)
+INSERT INTO deal_events (deal_id, at, kind, actor, to_stage, fact)
+SELECT id, created_at, 'created', 'auto', stage, 'migration' FROM inserted;
+--> statement-breakpoint
+-- The conversations without leads, of the last 60 days; a preexisting contact gets its deal when it
+-- writes again. Of two conversations of one person, the one written to last.
+WITH planned AS (
+  SELECT DISTINCT ON (v.customer_id) v.id, v.customer_id, v.created_at
+  FROM conversations v
+  JOIN customers c ON c.id = v.customer_id
+  WHERE c.erased_at IS NULL
+    AND NOT v.preexisting
+    AND v.last_customer_message_at >= now() - interval '60 days'
+    AND NOT EXISTS (SELECT 1 FROM deals d WHERE d.customer_id = v.customer_id)
+  ORDER BY v.customer_id, v.last_customer_message_at DESC, v.id DESC
+),
+inserted AS (
+  INSERT INTO deals (customer_id, conversation_id, stage, stage_source, stage_changed_at, facts_since, touched_at, created_at)
+  SELECT customer_id, id, 'new_contact', 'auto', created_at, created_at, created_at, created_at FROM planned
+  RETURNING id, customer_id, conversation_id, stage, created_at
+),
+sourced AS (
+  UPDATE customers c SET source = 'instagram'
+  FROM inserted i
+  JOIN conversations v ON v.id = i.conversation_id
+  WHERE c.id = i.customer_id AND c.source IS NULL AND v.channel = 'instagram'
+  RETURNING c.id
+)
+INSERT INTO deal_events (deal_id, at, kind, actor, to_stage, fact)
+SELECT id, created_at, 'created', 'auto', stage, 'migration' FROM inserted;
+--> statement-breakpoint
+-- The announcements on `amin_changes`, after the transfer: it announces no deal. By ids only. The
+-- job writes `synced_at` every minute: that alone is not a change for a panel.
+CREATE OR REPLACE FUNCTION notify_deal_change() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  unsynced deals;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    unsynced := OLD;
+    unsynced.synced_at := NEW.synced_at;
+    IF unsynced IS NOT DISTINCT FROM NEW THEN
+      RETURN NULL;
+    END IF;
+  END IF;
+  PERFORM pg_notify(
+    'amin_changes',
+    json_build_object(
+      'type', CASE WHEN TG_OP = 'INSERT' THEN 'deal.created' ELSE 'deal.updated' END,
+      'dealId', NEW.id,
+      'customerId', NEW.customer_id
+    )::text
+  );
+  RETURN NULL;
+END;
+$$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION notify_customer_change() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  owner uuid;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    owner := OLD.customer_id;
+  ELSE
+    owner := NEW.customer_id;
+  END IF;
+  PERFORM pg_notify(
+    'amin_changes',
+    json_build_object('type', 'customer.updated', 'customerId', owner)::text
+  );
+  RETURN NULL;
+END;
+$$;
+--> statement-breakpoint
+CREATE OR REPLACE TRIGGER deals_notify_change
+AFTER INSERT OR UPDATE ON deals
+FOR EACH ROW
+EXECUTE FUNCTION notify_deal_change();
+--> statement-breakpoint
+CREATE OR REPLACE TRIGGER customer_notes_notify_change
+AFTER INSERT OR UPDATE OR DELETE ON customer_notes
+FOR EACH ROW
+EXECUTE FUNCTION notify_customer_change();
+--> statement-breakpoint
+CREATE OR REPLACE TRIGGER customer_tags_notify_change
+AFTER INSERT OR UPDATE OR DELETE ON customer_tags
+FOR EACH ROW
+EXECUTE FUNCTION notify_customer_change();
