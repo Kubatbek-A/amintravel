@@ -3,6 +3,7 @@ import type { TestChatRequest, TestChatShown } from '@amin/contracts';
 import { eq, getTableColumns, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { offers, suppliers } from '../../db/schema.js';
+import type { StopList } from '../../destinations/stopped-destinations.js';
 import type { StoredOffer } from '../../search/search-store.js';
 import {
   type AiContext,
@@ -42,6 +43,8 @@ export interface TestChatWorldOptions {
   /** The page of the privacy policy the turn's message names (stage 6, part 5d); null — none. */
   privacyUrl: string | null;
   now: () => Date;
+  /** The directions not sold now (the setting, as in a real turn: stage 6, part 5l). */
+  stoppedDestinations?: StopList;
 }
 
 /**
@@ -142,6 +145,7 @@ export class TestChatWorld {
       prompts,
       offers: latestPlaced(this.#placed(), SHOWN_OFFERS_IN_CONTEXT),
       privacyUrl: this.options.privacyUrl,
+      stoppedDestinations: this.options.stoppedDestinations ?? null,
       now: options.now ?? this.options.now(),
     });
   }

@@ -31,6 +31,7 @@ import {
   type DestinationOption,
   NO_DESTINATIONS,
 } from '../destinations/destination-calendar.js';
+import { isStopped, type StopList, stopList } from '../destinations/stopped-destinations.js';
 import { HotelLinkSearch, NO_LINK_SEARCH } from '../hotels/hotel-link-search.js';
 import { type HotelRating, HotelLinks, NO_HOTEL_LINKS } from '../hotels/hotel-links.js';
 import { KnowledgeSearch, knowledgeAnswer, NO_KNOWLEDGE } from '../knowledge/knowledge-search.js';
@@ -459,6 +460,17 @@ const moneyKey = (price: string): string => price.replace(/\s/g, '').toUpperCase
  */
 const LIST_SENT =
   'Список этих вариантов (даты, что входит, номера №1, №2, …, отели, питание, номер и размещение, цены, ссылки на отели) система отправит клиенту отдельным сообщением сразу после твоего ответа. Сам варианты не перечисляй, цены и ссылки не пиши, оговорку о ценах не добавляй: коротко скажи, что подобрано, посоветуй один-два номера с причиной и спроси, какой нравится или о каком рассказать подробнее.';
+/** What the model is told of a direction not sold now (stage 6, part 5l). */
+const DESTINATION_STOPPED =
+  'Это направление сейчас не продаётся: не ищи его и не предлагай. Скажи клиенту одной короткой строкой, что сейчас его не продаём; причину называй только словами reason, без сумм, возраста и условий въезда. Предложи другие направления (suggest_destinations).';
+const stoppedOutcome = (country: string, stops: StopList): ToolOutcome => ({
+  output: {
+    status: 'destination_stopped',
+    country: plain(country, 40),
+    reason: stops.reason,
+    message: DESTINATION_STOPPED,
+  },
+});
 /** The stars a search has when the customer named none (part 5i — the owner: «сразу от 4*»). */
 const DEFAULT_STARS = [4, 5];
 /** A window of the departure this long at least gets the prices of its dates (part 5i). */
@@ -593,6 +605,11 @@ export class AiTools {
     );
   }
 
+  /** The directions not sold now (stage 6, part 5l; the setting `ai.stoppedDestinations`). */
+  async #stops(): Promise<StopList> {
+    return stopList(await this.settings.get('ai.stoppedDestinations'));
+  }
+
   /**
    * Runs the tool `name` with the arguments the model wrote (a JSON string). Arguments that are not
    * JSON, an unknown tool and an input its schema refuses are answered to the model as errors;
@@ -643,6 +660,10 @@ export class AiTools {
       run: async (input) => {
         const departure = input.departure?.trim() || DEFAULT_DEPARTURE;
         const country = input.country?.trim() || undefined;
+        const stops = await this.#stops();
+        if (country !== undefined && isStopped(country, stops)) {
+          return stoppedOutcome(country, stops);
+        }
         const found = await this.options.options({
           departure,
           ...(country === undefined ? {} : { country }),
@@ -650,7 +671,7 @@ export class AiTools {
         if (found.unavailable !== null) return failed('search_unavailable');
         const lists = {
           departures: found.departures,
-          countries: found.countries,
+          countries: found.countries.filter((name) => !isStopped(name, stops)),
           resorts: found.resorts,
           meals: found.meals,
         };
@@ -729,6 +750,10 @@ export class AiTools {
         'Ищет пакетные туры у поставщиков. Вызывай сразу, как известны страна или курорт, месяц или даты, ночи и состав: даты — всё окно, которое подходит клиенту (названный месяц целиком: check_in_from — 1-е число, check_in_to — последнее; не больше 31 дня), а не одна дата; ночи — nights_from и nights_to одинаковые, если клиент назвал число («около недели» — 6–8); не назвал — ищи 6–8 ночей и не переспрашивай. «Новогодние каникулы», «на Новый год» — это уже даты, не переспрашивай их: check_in_from 20 декабря, check_in_to 31 декабря; «встретить Новый год в поездке» — вылет с 1 января минус число ночей по 31 декабря (7 ночей — с 25 по 31 декабря); «начало января», «после Нового года» — с 1 по 10 января. destination — направление, как назвал клиент, кириллицей (Хайнань, Фукуок): им подписан список. stars — пустой список: 4–5★ (так подбирает турфирма); 3★ и дешевле — только если клиент просит эконом или бюджет мал (тогда передай [3] или [2, 3]); stars_widened: true — 4–5★ на эти условия нет, показаны любые: скажи об этом. Отдаёт по одному предложению на отель: сначала отели с оценкой гостей на Booking.com от 8 из 10, затем остальные, внутри — от дешёвых; guest_rating — оценка гостей («9.3/10 на Booking.com, отзывов: 1 321»), null — оценки нет (не придумывай её); airline — авиакомпания перелёта тура, null — не указана. Номера №1, №2, … — в каждом ответе заново с №1: называй их клиенту этими номерами, цену — как написано в price, тип номера (room), размещение (placement) и питание (meal) — словами поставщика, как написаны. dates — самая низкая цена на каждую дату вылета окна (когда искали больше недели): по ним и по обычной погоде сезона в этом месте (общие знания о климате, без прогнозов) коротко посоветуй лучшие даты и предложи поискать на них. customer_gets_list: true — список этих вариантов с ценами, оценками гостей и ссылками на отели система сама отправит клиенту сразу после твоего ответа: не перечисляй варианты, цены и ссылки не пиши, а коротко скажи, что подобрано, посоветуй один-два номера с причиной и задай вопрос (message). Подробности варианта, что входит в тур (includes) и ссылку на отель (hotel_link) даёт get_offer_details. availability — «мест мало» или «мест нет» своими словами; null — ничего об этом не говори. list_unchanged: true — это тот же список, что клиент уже видел (те же отели, даты и цены): он не отправляется заново, не называй его новой подборкой. partial: true — поставщик ответил не полностью, туров может быть больше. budget_missing_rates — бюджет не применён к ценам в этих валютах (не задан курс): такие туры могут быть дороже бюджета, не называй их подходящими по бюджету и скажи об этом клиенту.',
       schema: SearchToursInput,
       run: async (input, context) => {
+        const stops = await this.#stops();
+        if ([input.country, ...input.resorts].some((name) => isStopped(name, stops))) {
+          return stoppedOutcome(input.country, stops);
+        }
         if (input.budget_max !== null && input.budget_currency === null) {
           return badRequest('budget_currency', 'A budget needs its currency');
         }
@@ -774,14 +799,15 @@ export class AiTools {
         }
         if (found.kind === 'unavailable') return failed('search_unavailable');
         if (found.kind === 'unknown') {
+          const options = found.options.filter((name) => !isStopped(name, stops));
           return {
             output: {
               status: 'unknown_name',
               field: searchField([found.field]),
               values: found.values,
-              options: found.options.slice(0, UNKNOWN_OPTIONS_FOR_AI),
-              ...(found.options.length > UNKNOWN_OPTIONS_FOR_AI
-                ? { more_options: found.options.length - UNKNOWN_OPTIONS_FOR_AI }
+              options: options.slice(0, UNKNOWN_OPTIONS_FOR_AI),
+              ...(options.length > UNKNOWN_OPTIONS_FOR_AI
+                ? { more_options: options.length - UNKNOWN_OPTIONS_FOR_AI }
                 : {}),
             },
           };
@@ -1213,7 +1239,10 @@ export class AiTools {
           }),
         ]);
         const agencyNotes = knowledgeAnswer(notes);
-        if (options.length === 0) {
+        const stops = await this.#stops();
+        // The calendar keeps the direction (the night's read goes on), the AI does not see it.
+        const sold = options.filter((option) => !isStopped(option.country, stops));
+        if (sold.length === 0) {
           return {
             output: { status: 'calendar_unavailable', departure, agency_notes: agencyNotes },
           };
@@ -1223,7 +1252,7 @@ export class AiTools {
             status: 'found',
             departure,
             window: { from: input.check_in_from, to: input.check_in_to },
-            destinations: options.slice(0, DESTINATIONS_FOR_AI).map(destinationForAi),
+            destinations: sold.slice(0, DESTINATIONS_FOR_AI).map(destinationForAi),
             agency_notes: agencyNotes,
           },
         };

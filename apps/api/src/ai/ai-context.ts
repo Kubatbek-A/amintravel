@@ -14,9 +14,11 @@ import {
   messages,
   type PromptKey,
 } from '../db/schema.js';
+import { type StopList, stopList } from '../destinations/stopped-destinations.js';
 import { PRIVACY_LINK_LEADS, PRIVACY_PAGE_URL, PRIVACY_PATH } from '../privacy/privacy-link.js';
 import { toOfferSummary } from '../search/search-store.js';
 import { readOfferRaw } from '../search/offer-details.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { offerLine } from './ai-format.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
 import { type ActivePrompts, PromptsStore } from './prompts-store.js';
@@ -326,6 +328,8 @@ export interface ContextSource {
   offers: readonly ShownOffer[];
   /** The page of the privacy policy (`https://<DOMAIN>/privacy`); null — none (the tests, `ai-eval`). */
   privacyUrl: string | null;
+  /** The directions not sold now (stage 6, part 5l); none — the turn's message says nothing. */
+  stoppedDestinations?: StopList | null;
   /** Now: the date of the turn's message. */
   now: Date;
 }
@@ -444,6 +448,10 @@ export class AiContextBuilder {
     @Optional()
     @Inject(PRIVACY_PAGE_URL)
     private readonly privacyUrl: string | null = null,
+    /** The directions not sold now (stage 6, part 5l); none (the tests) — nothing is stopped. */
+    @Optional()
+    @Inject(SettingsService)
+    private readonly settings?: Pick<SettingsService, 'get'>,
   ) {}
 
   /** The context of a turn of the conversation now; undefined when there is no such conversation. */
@@ -466,7 +474,7 @@ export class AiContextBuilder {
       .limit(1);
     if (conversation === undefined) return undefined;
 
-    const [history, prompts, offers] = await Promise.all([
+    const [history, prompts, offers, stopped] = await Promise.all([
       this.db
         .select({
           id: messages.id,
@@ -494,6 +502,7 @@ export class AiContextBuilder {
         .limit(options.historyMessages),
       this.prompts.active(),
       this.shown.latest(conversationId, SHOWN_OFFERS_IN_CONTEXT),
+      this.settings?.get('ai.stoppedDestinations'),
     ]);
 
     return assembleContext({
@@ -507,6 +516,7 @@ export class AiContextBuilder {
       prompts,
       offers,
       privacyUrl: this.privacyUrl,
+      stoppedDestinations: stopped === undefined ? null : stopList(stopped),
       now: options.now ?? new Date(),
     });
   }
@@ -605,6 +615,7 @@ export function assembleContext(source: ContextSource): AiContext {
           '- Оговорка о цене («актуальна на момент подбора, менеджер подтвердит») в этом диалоге уже была — не повторяй её.',
         ]
       : []),
+    ...stoppedLine(source.stoppedDestinations),
     ...privacy,
     ...(greeting === undefined ? [] : ['', greeting.content]),
   ];
@@ -621,6 +632,19 @@ export function assembleContext(source: ContextSource): AiContext {
     firstReply,
     privacyLinked,
   };
+}
+
+/**
+ * The line of the directions not sold now (stage 6, part 5l): in the turn's message, so the setting
+ * changes it without touching the cached instructions; none while the list is empty.
+ */
+function stoppedLine(stops: StopList | null | undefined): string[] {
+  if (stops === null || stops === undefined || stops.names.length === 0) return [];
+  const reason =
+    stops.reason === '' ? '' : ` Если спросят почему — одной короткой строкой: ${stops.reason}.`;
+  return [
+    `- Сейчас не продаём: ${stops.names.join(', ')}. Такие направления не предлагай и не ищи (search_tours ответит destination_stopped), даже если в статьях базы знаний сказано иное. Если клиент просит такое направление — скажи одной короткой строкой, что сейчас его не продаём, без сумм, возраста и условий въезда, и предложи другие направления (suggest_destinations).${reason}`,
+  ];
 }
 
 /**

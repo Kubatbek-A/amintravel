@@ -297,6 +297,39 @@ function privacyOperatorSetting(group: SettingGroup): SettingDefinition<PrivacyO
 }
 
 /**
+ * The directions the agency does not sell now (stage 6, part 5l; the owner, 2026-11-10): the fields
+ * of the setting — `countries`, the names by commas (countries, their other spellings, resorts),
+ * and `reason`, one short line the customer may be told. An empty `countries` lifts the stop.
+ */
+export const STOPPED_DESTINATION_FIELDS = ['countries', 'reason'] as const;
+export type StoppedDestinationField = (typeof STOPPED_DESTINATION_FIELDS)[number];
+export type StoppedDestinations = Readonly<Record<StoppedDestinationField, string>>;
+/** The longest text of one field of the stop-list. */
+export const STOPPED_DESTINATIONS_MAX = 300;
+
+/** A field of the stop-list: trimmed, at most STOPPED_DESTINATIONS_MAX characters, empty allowed. */
+const StoppedDestinationTextSchema = z.string().trim().max(STOPPED_DESTINATIONS_MAX);
+
+function stoppedDestinationsSetting(group: SettingGroup): SettingDefinition<StoppedDestinations> {
+  return {
+    group,
+    schema: z.object({
+      countries: StoppedDestinationTextSchema,
+      reason: StoppedDestinationTextSchema,
+    }),
+    default: Object.freeze({
+      countries: 'Египет, Egypt, Шарм-эль-Шейх, Хургада',
+      reason: 'новые визовые правила и условия въезда',
+    }),
+    input: {
+      kind: 'texts',
+      fields: [...STOPPED_DESTINATION_FIELDS],
+      maxLength: STOPPED_DESTINATIONS_MAX,
+    },
+  };
+}
+
+/**
  * Every setting, by key: `<group>.<name>`; the section shows the groups in the order of
  * SETTING_GROUPS and the settings of a group in this order (the API lists them in this one, the
  * settings of stage 4 last). The defaults of
@@ -442,6 +475,8 @@ export const SETTINGS = {
    * starts until the next day and the conversations wait for a manager.
    */
   'ai.dailyBudgetUsd': integerSetting('ai', { min: 1, max: 100, unit: 'dollars' }, 5),
+  /** The directions not sold now (stage 6, part 5l): the AI does not offer or search them. */
+  'ai.stoppedDestinations': stoppedDestinationsSetting('ai'),
   /*
    * The pace of the AI's answer (spec, section 7, step 1): a turn starts once the customer has been
    * silent this long, and a series of messages is answered by one turn.

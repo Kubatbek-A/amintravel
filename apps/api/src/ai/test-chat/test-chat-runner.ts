@@ -14,6 +14,7 @@ import { SearchOptionsService } from '../../search/search-options.js';
 import { type SearchOptions, SearchService } from '../../search/search.service.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import type { CustomerLanguage } from '../ai-context.js';
+import { stopList } from '../../destinations/stopped-destinations.js';
 import { AiRunLog, bishkekDayStart } from '../ai-run-log.js';
 import { AiTools } from '../ai-tools.js';
 import { AiTurn, AiTurnError, type AiTurnLogger, type AiTurnReply } from '../ai-turn.js';
@@ -93,6 +94,7 @@ export class TestChatRunner {
       prompts: this.prompts,
       privacyUrl: this.privacyUrl,
       now: () => now,
+      stoppedDestinations: stopList(await this.settings.get('ai.stoppedDestinations')),
     });
     const report = (language: CustomerLanguage | null, reply: AiTurnReply | AiTurnError) =>
       reportOf(log, {

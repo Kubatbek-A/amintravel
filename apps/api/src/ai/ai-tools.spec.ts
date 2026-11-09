@@ -477,3 +477,72 @@ describe('the tool get_search_options', () => {
     });
   });
 });
+
+describe('the directions not sold now (stage 6, part 5l)', () => {
+  const context = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12' };
+  const reason = settingDefinition('ai.stoppedDestinations').default as { reason: string };
+  const notUsed = {
+    kind: 'results',
+    searchId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d99',
+    total: 0,
+    offers: [],
+    suppliers: [],
+    partial: false,
+  } as unknown as SearchResults;
+
+  it('does not search for Egypt: it tells the model the direction is not sold', async () => {
+    searched.length = 0;
+    const result = await toolsFinding(notUsed).call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, country: 'египет' }),
+      context,
+    );
+
+    expect(result.error).toBeUndefined();
+    expect(result.list).toBeUndefined();
+    expect(result.output).toMatchObject({
+      status: 'destination_stopped',
+      country: 'египет',
+      reason: reason.reason,
+    });
+    expect(result.output['message']).toContain('сейчас его не продаём');
+    expect(searched).toHaveLength(0);
+  });
+
+  it('refuses a resort of the stopped direction too', async () => {
+    searched.length = 0;
+    const result = await toolsFinding(notUsed).call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, country: 'Турция', resorts: ['Хургада'] }),
+      context,
+    );
+
+    expect(result.output).toMatchObject({ status: 'destination_stopped' });
+    expect(searched).toHaveLength(0);
+  });
+
+  it('hides Egypt from the lists of get_search_options and refuses to open it', async () => {
+    const tools = toolsWith({
+      departures: ['Бишкек'],
+      countries: ['Египет', 'Турция'],
+      resorts: [],
+      meals: [],
+      stars: [],
+      unavailable: null,
+    });
+
+    const lists = await tools.call(
+      'get_search_options',
+      JSON.stringify({ departure: null, country: null }),
+      context,
+    );
+    expect(lists.output['countries']).toEqual(['Турция']);
+
+    const opened = await tools.call(
+      'get_search_options',
+      JSON.stringify({ departure: null, country: 'Египет' }),
+      context,
+    );
+    expect(opened.output).toMatchObject({ status: 'destination_stopped' });
+  });
+});

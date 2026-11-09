@@ -1,5 +1,6 @@
 import { type AiEffort, type AiModelId, type SettingKey, type SettingValue } from '@amin/contracts';
 import type { SettingsService } from '../../settings/settings.service.js';
+import { stopList } from '../../destinations/stopped-destinations.js';
 import { AiTools } from '../ai-tools.js';
 import { AiTurn, AiTurnError, type AiTurnLogger, type AiTurnReply } from '../ai-turn.js';
 import type { ModelClient } from '../model-client.js';
@@ -132,7 +133,12 @@ function withOverrides(
 export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
   const now = options.now ?? (() => new Date());
   const rates = await options.settings.get('business.kgsRates');
-  const world = new EvalWorld({ prompts: options.prompts, kgsRate: rates.USD ?? null, now });
+  const world = new EvalWorld({
+    prompts: options.prompts,
+    kgsRate: rates.USD ?? null,
+    now,
+    stoppedDestinations: stopList(await options.settings.get('ai.stoppedDestinations')),
+  });
   const runs = new EvalRunLog();
   const settings = withOverrides(options.settings, {
     'ai.model': options.modelId,

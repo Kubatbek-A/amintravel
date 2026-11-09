@@ -517,7 +517,10 @@ function TextsField({
           : settingKey === 'storage.privacyOperator' &&
               (field === 'name' || field === 'address' || field === 'contact')
             ? t(`settings.edit.privacyOperator.${field}`)
-            : field
+            : settingKey === 'ai.stoppedDestinations' &&
+                (field === 'countries' || field === 'reason')
+              ? t(`settings.edit.stoppedDestinations.${field}`)
+              : field
       }
       description={t('settings.edit.textHint', { max: input.maxLength })}
       rows={3}

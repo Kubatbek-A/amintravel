@@ -8,6 +8,7 @@ import {
   type HistoryMessage,
   SHOWN_OFFERS_IN_CONTEXT,
 } from './ai-context.js';
+import { stopList } from '../destinations/stopped-destinations.js';
 import type { ShownOffer } from './conversation-offers.js';
 import type { ActivePrompts } from './prompts-store.js';
 
@@ -335,5 +336,32 @@ describe('the rule of the photos (stage 6, part 5c)', () => {
   it('tells the model to send photos only with send_hotel_photos and never to paste their links', () => {
     expect(AI_RULES).toContain('send_hotel_photos');
     expect(AI_RULES).toContain('ссылки на них не вставляй');
+  });
+});
+
+describe('the directions not sold now in the message of the turn (stage 6, part 5l)', () => {
+  const history = [message('m1', 'customer', 'Хочу на море', 1)];
+  const developerOf = (context: ReturnType<typeof assembleContext>) =>
+    context.input.at(-1)?.content as string;
+
+  it('names them with the reason, leaving the instructions as they are', () => {
+    const stoppedDestinations = stopList({
+      countries: 'Египет, Egypt',
+      reason: 'новые визовые правила',
+    });
+    const plain = assembleContext({ ...SOURCE, history });
+    const stopped = assembleContext({ ...SOURCE, history, stoppedDestinations });
+
+    expect(developerOf(stopped)).toContain('Сейчас не продаём: Египет, Egypt');
+    expect(developerOf(stopped)).toContain('новые визовые правила');
+    expect(developerOf(stopped)).toContain('suggest_destinations');
+    expect(developerOf(plain)).not.toContain('Сейчас не продаём');
+    expect(stopped.instructions).toBe(plain.instructions);
+  });
+
+  it('says nothing while the list is empty', () => {
+    const none = stopList({ countries: '', reason: 'x' });
+    const context = assembleContext({ ...SOURCE, history, stoppedDestinations: none });
+    expect(developerOf(context)).not.toContain('Сейчас не продаём');
   });
 });

@@ -6,6 +6,7 @@ import { NO_HOTEL_DETAILS } from '../search/hotel-details.js';
 import { NO_HOTEL_VARIANTS } from '../search/hotel-variants.js';
 import { AI_RULES } from './ai-context.js';
 import { AiTools, DESTINATIONS_KNOWLEDGE_QUERY } from './ai-tools.js';
+import { SETTINGS } from '@amin/contracts';
 
 const unused = () => Promise.reject(new Error('not used by this test'));
 const CONTEXT = { conversationId: '01a19a82-0000-7000-8000-000000000001', language: 'ru' as const };
@@ -38,14 +39,17 @@ const TURKEY: DestinationOption = {
   ],
 };
 
-function toolsWith(options: DestinationOption[]) {
+/** No direction stopped: the tests of the calendar itself. */
+const NO_STOPS = { countries: '', reason: '' };
+
+function toolsWith(options: DestinationOption[], stopped: unknown = NO_STOPS) {
   const asked: unknown[] = [];
   const knowledge: unknown[] = [];
   const tools = new AiTools(
     { search: unused },
     { options: unused },
     { number: unused, find: unused, current: unused },
-    {} as never,
+    { get: () => Promise.resolve(stopped) } as never,
     { create: unused },
     { active: unused },
     {
@@ -177,5 +181,26 @@ describe('the tool suggest_destinations (stage 6, part 5k)', () => {
     expect(
       JSON.stringify(tools.definitions.find((one) => one.name === 'get_search_options')),
     ).toContain('совет, куда поехать, даёт suggest_destinations');
+  });
+});
+
+describe('the directions not sold now (stage 6, part 5l)', () => {
+  const INPUT = { departure: null, check_in_from: '2026-12-01', check_in_to: '2026-12-31' };
+
+  it('leaves Egypt out as the setting says', async () => {
+    const { tools } = toolsWith([EGYPT, TURKEY], SETTINGS['ai.stoppedDestinations'].default);
+
+    const result = await call(tools, INPUT);
+
+    const destinations = result.output['destinations'] as { country: string }[];
+    expect(destinations.map((one) => one.country)).toEqual(['Турция']);
+  });
+
+  it('answers calendar_unavailable when every direction is stopped', async () => {
+    const { tools } = toolsWith([EGYPT], SETTINGS['ai.stoppedDestinations'].default);
+
+    const result = await call(tools, INPUT);
+
+    expect(result.output).toMatchObject({ status: 'calendar_unavailable' });
   });
 });

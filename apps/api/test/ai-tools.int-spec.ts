@@ -332,7 +332,8 @@ describe('the tools of the AI', () => {
       status: 'unknown_name',
       field: 'country',
       values: ['Атлантида'],
-      options: ['Египет', 'Турция'],
+      // Egypt is not sold now (stage 6, part 5l): not among the names offered.
+      options: ['Турция'],
     });
   });
 
@@ -403,7 +404,8 @@ describe('the tools of the AI', () => {
     expect(countries.output).toMatchObject({
       departure: 'Бишкек',
       departures: ['Бишкек', 'Ош'],
-      countries: ['Египет', 'Турция'],
+      // Egypt is not sold now (stage 6, part 5l): the AI does not see it.
+      countries: ['Турция'],
       resorts: [],
     });
     expect(resorts.output).toMatchObject({ country: 'Турция', resorts: ['Анталья', 'Кемер'] });

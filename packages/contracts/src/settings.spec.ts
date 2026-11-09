@@ -23,6 +23,10 @@ describe('the settings registry', () => {
       'ai.maxToolSteps': 6,
       'ai.contextMessages': 40,
       'ai.dailyBudgetUsd': 5,
+      'ai.stoppedDestinations': {
+        countries: 'Египет, Egypt, Шарм-эль-Шейх, Хургада',
+        reason: 'новые визовые правила и условия въезда',
+      },
       'pace.silenceSeconds': 8,
       'pace.seriesMaxSeconds': 40,
       'pace.maxRestarts': 2,
@@ -111,6 +115,11 @@ describe('the settings registry', () => {
       'ai.maxToolSteps': { kind: 'integer', min: 1, max: 12, unit: 'count' },
       'ai.contextMessages': { kind: 'integer', min: 10, max: 100, unit: 'count' },
       'ai.dailyBudgetUsd': { kind: 'integer', min: 1, max: 100, unit: 'dollars' },
+      'ai.stoppedDestinations': {
+        kind: 'texts',
+        fields: ['countries', 'reason'],
+        maxLength: 300,
+      },
       'pace.silenceSeconds': { kind: 'integer', min: 0, max: 60, unit: 'seconds' },
       'pace.seriesMaxSeconds': { kind: 'integer', min: 5, max: 300, unit: 'seconds' },
       'pace.maxRestarts': { kind: 'integer', min: 0, max: 5, unit: 'count' },
@@ -220,6 +229,18 @@ describe('the settings registry', () => {
     ).toBe(false);
     expect(schema.safeParse({ name: 'Тур', address: '' }).success).toBe(false);
     expect(PRIVACY_OPERATOR_MAX).toBe(300);
+  });
+
+  it('stops Egypt by default, and takes the texts trimmed, empty or not (stage 6, part 5l)', () => {
+    const { schema, default: value } = SETTINGS['ai.stoppedDestinations'];
+
+    expect(value.countries).toContain('Египет');
+    expect(schema.parse({ countries: ' Египет ', reason: '' })).toEqual({
+      countries: 'Египет',
+      reason: '',
+    });
+    expect(schema.safeParse({ countries: 'а'.repeat(301), reason: '' }).success).toBe(false);
+    expect(schema.safeParse({ countries: 'Египет' }).success).toBe(false);
   });
 
   it('allows switching the search cache off, and nothing below that', () => {

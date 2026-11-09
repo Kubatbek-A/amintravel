@@ -10,6 +10,7 @@ import {
 } from '@amin/contracts';
 import type { ResponseUsage } from 'openai/resources/responses/responses';
 import type { Message } from '../../db/schema.js';
+import type { StopList } from '../../destinations/stopped-destinations.js';
 import type { HotelLinks } from '../../hotels/hotel-links.js';
 import {
   fitArticles,
@@ -277,6 +278,8 @@ export interface EvalWorldOptions {
   /** Som per dollar for the reference price (`business.kgsRates`); null — none. */
   kgsRate: number | null;
   now: () => Date;
+  /** The directions not sold now (the setting, as in a real turn: stage 6, part 5l). */
+  stoppedDestinations?: StopList | null;
 }
 
 /**
@@ -509,6 +512,7 @@ export class EvalWorld {
         offers: dialogue.latest(SHOWN_OFFERS_IN_CONTEXT),
         // `ai-eval` runs without a domain: no link of the privacy policy (stage 6, part 5d).
         privacyUrl: null,
+        stoppedDestinations: this.config.stoppedDestinations ?? null,
         now: options.now ?? this.config.now(),
       }),
     );
