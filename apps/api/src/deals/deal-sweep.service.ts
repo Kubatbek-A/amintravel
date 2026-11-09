@@ -305,13 +305,17 @@ export class DealSweep {
     return withoutCustomerData('read the rows of deal.sweep', () => this.db.execute<T>(query));
   }
 
-  /** The customer, `FOR SHARE` so an erasure is waited for and seen; undefined when erased or gone. */
+  /**
+   * The customer, `FOR KEY SHARE` so an erasure (`FOR UPDATE`) is waited for and seen; undefined
+   * when erased or gone. Not `FOR SHARE`: a reply of the AI locks its conversation and then writes
+   * this row, and the insert of a deal takes the conversation's key: that is a deadlock.
+   */
   async #customer(tx: Tx, customerId: string) {
     const [customer] = await tx
       .select({ erasedAt: customers.erasedAt })
       .from(customers)
       .where(eq(customers.id, customerId))
-      .for('share');
+      .for('key share');
     return customer === undefined || customer.erasedAt !== null ? undefined : customer;
   }
 
@@ -388,18 +392,12 @@ export class DealSweep {
       toStage: values.stage,
       fact: values.fact,
     });
-    if (values.channel === 'instagram') {
-      await tx
-        .update(customers)
-        .set({ source: 'instagram' })
-        .where(and(eq(customers.id, values.customerId), isNull(customers.source)));
-    }
     return created.id;
   }
 
   /** Step 1: links the lead; `created` when that opened a deal, `none` when the customer is gone. */
-  #linkLead(lead: LeadRow, at: Date): Promise<'linked' | 'created' | 'none'> {
-    return withTransaction(this.pool, async (tx) => {
+  async #linkLead(lead: LeadRow, at: Date): Promise<'linked' | 'created' | 'none'> {
+    const linked = await withTransaction(this.pool, async (tx) => {
       if ((await this.#customer(tx, lead.customerId)) === undefined) return 'none';
       let dealId = await this.#openDeal(tx, lead.customerId);
       let outcome: 'linked' | 'created' = 'linked';
@@ -429,11 +427,13 @@ export class DealSweep {
       await tx.update(deals).set({ syncedAt: null }).where(eq(deals.id, dealId));
       return outcome;
     });
+    if (linked === 'created') await this.#noteInstagram(lead.channel, lead.customerId);
+    return linked;
   }
 
   /** Step 2: a deal for a customer who wrote; false when one was opened meanwhile. */
-  #openFromMessage(row: ConversationRow, cutoff: Date, at: Date): Promise<boolean> {
-    return withTransaction(this.pool, async (tx) => {
+  async #openFromMessage(row: ConversationRow, cutoff: Date, at: Date): Promise<boolean> {
+    const opened = await withTransaction(this.pool, async (tx) => {
       if ((await this.#customer(tx, row.customerId)) === undefined) return false;
       if ((await this.#openDeal(tx, row.customerId)) !== undefined) return false;
       const created = await this.#create(tx, {
@@ -448,6 +448,22 @@ export class DealSweep {
       });
       return created !== undefined;
     });
+    if (opened) await this.#noteInstagram(row.channel, row.customerId);
+    return opened;
+  }
+
+  /**
+   * The source of a customer of Instagram, when empty (section 4.2): a statement of its own after
+   * the deal's commit, so the row of the customer is never written while this job holds another.
+   */
+  async #noteInstagram(channel: string, customerId: string): Promise<void> {
+    if (channel !== 'instagram') return;
+    await this.db
+      .update(customers)
+      .set({ source: 'instagram' })
+      .where(
+        and(eq(customers.id, customerId), isNull(customers.source), isNull(customers.erasedAt)),
+      );
   }
 
   /** Step 3: everything the facts say about one open deal. True when its stage moved. */

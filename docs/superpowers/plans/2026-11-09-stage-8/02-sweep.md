@@ -2,7 +2,7 @@
 
 > **For agentic workers:** порядок работы — только `docs/superpowers/PROCESS.md`. План применяется автором один раз к рабочей ветке; эта ветка и сливается. Повторно план не применять.
 
-**Основа — `main` `9dffdfc` (часть 1 слита и выложена).** Рабочая ветка `stage-8-part-2`. **Миграции нет.** Текст написан по `stage-8-part-1` (`97ea36d`), до слияния части 1; затем сверен с `git diff 97ea36d main`: логику части изменения не задевают (условие `has_live` в переносе, тесты, правки Instagram); изменился только хеш карты в шаге 1.
+**Основа — `main` `9dffdfc` (часть 1 слита и выложена).** Рабочая ветка `stage-8-part-2`. **Миграции нет.** Текст написан по `stage-8-part-1` (`97ea36d`), до слияния части 1; затем сверен с `git diff 97ea36d main`: логику части изменения не задевают (условие `has_live` в переносе, тесты, правки Instagram); изменился только хеш карты в шаге 1. Перед слиянием ветка перенесена на `main` с правкой журнала Instagram (`63c499e`); логику части она не задевает.
 
 **Goal:** Раз в минуту задача `deal.sweep` привязывает заявки к сделкам, открывает новые сделки и двигает открытые по фактам, которые AI, каналы и менеджеры и так пишут в базу. В пути ответа AI записей нет. Администратор меняет пороги группы `crm` без выкладки.
 
@@ -28,7 +28,7 @@
 | `booked` и дальше при «Вернуть AI» | `stage_source` остаётся `manager` | Раздел 5.4: на этих стадиях задача стадию не трогает ни при каком источнике |
 | События истории за `details` | Задача их не пишет | Каждый поиск дал бы строку истории; менеджерские правки — часть 4 |
 | `deal_events.manager_id` у `assigned` от задачи | Ответственный | Карточке нужно имя, а `actor` остаётся `auto` |
-| Клиент читается `FOR SHARE` и в шаге 3 | Да | Раздел 11: сделка с заявкой остаётся открытой у стёртого, задача её трогать не должна |
+| Клиент читается `FOR KEY SHARE` и в шаге 3 | Да | Раздел 11: сделка с заявкой остаётся открытой у стёртого, задача её трогать не должна. Не `FOR SHARE`: ответ AI блокирует диалог и затем пишет строку клиента, вставка сделки берёт ключ диалога — взаимоблокировка. `customers.source` пишется отдельным запросом после фиксации |
 | Порядок блокировок | Клиент → сделка → заявка | Как в карте, раздел 6 |
 | Диапазоны настроек | `crm.newDealQuietDays` 0–365, `crm.stuckDaysEarly` 1–60, `crm.stuckDaysLate` 1–60, `crm.paymentWarnDays` 0–30 | Значения по умолчанию — раздел 15 |
 | Группа `crm` в разделе «Настройки» | Последней | Порядок спецификация не задаёт |
@@ -48,7 +48,7 @@
 
 ## Review Focus
 
-1. **Гонка со стиранием** (задача 3): клиент `FOR SHARE` до сделки; стёртые не трогаются.
+1. **Гонка со стиранием и ходом AI** (задача 3): клиент `FOR KEY SHARE` до сделки; стёртые не трогаются; `source` пишется вне транзакции сделки.
 2. **Запас и `synced_at`** (задача 3): `status = 'sent'` без обновления диалога подхватывается следующим прогоном; сделка выходит из окна.
 3. **`facts_since`**: каждый случай раздела 4.3; новая сделка не поднимается старыми фактами и не застревает сразу.
 4. **Задача в тестах** (задача 4): обработчик в тестовых worker-приложениях не должен работать по общей базе — `NODE_ENV` и опция.
@@ -63,6 +63,7 @@
 | 3 | `Tests  3846` (`3834 passed`, `12 failed`), `Test Files  405`: 11 падений — панель, тайм-ауты 5 с и «не нашёл элемент» под нагрузкой машины (`load` 16; повторный прогон всего проекта `admin` дал другой набор из 4; с `--maxWorkers=2` — `Test Files  60 passed (60)`, `Tests  411 passed (411)`), этой задачей панель не тронута; 12-е — известное `samo-prices.spec.ts › a large answer`, отдельно `60 passed` |
 | 4 | `Tests  3850` (`3839 passed`, `11 failed`), `Test Files  407`: `worker-queue.int-spec.ts › starts the queue…` — настоящая, в ожидаемом списке очередей не было `deal.sweep`, строка добавлена (шаг 1), файл отдельно — проходит; 9 панели — тайм-ауты под нагрузкой (`load` 5–6); `samo-prices` — известное. Полный прогон с этой строкой — после задачи 5 |
 | 5 | `Tests  3851` (`3846 passed`, `5 failed`), `Test Files  408`: 4 панели — под нагрузкой (`manager-actions`, 2 в `search-page`, `settings-page`; весь проект `admin` с `--maxWorkers=2` прошёл, см. ниже), `samo-prices` — известное; `pnpm build` — готово отдельно; замер — 21–23 мс; `git diff main` по путям AI — 0 строк |
+| После проверки (M1) | `pnpm check`: типы, линтер и формат прошли, тесты — код 1: `Tests  3853` (`3848 passed`, `5 failed`), `Test Files  408`: `samo-prices.spec.ts › a large answer` и `search-page.spec.tsx › reads further pages of the offers` — из списка нестабильных; `setting-storage.spec.tsx › names the fields…`, `conversation-extracts.spec.tsx › shows the transcript…`, `conversation-trace.spec.tsx › opens the trace…` — вне списка, панель, тайм-аут 5 с и «не нашёл элемент» (`load` 7–8). Отдельно: эти три файла `9 passed`, `samo-prices` `60 passed`; `search-page` отдельно не завершён (прогон остановлен по указанию владельца). Зелёного полного прогона нет; шаг сборки внутри `check` не выполнялся |
 
 ---
 ### Task 1: Настройки группы `crm`
@@ -724,7 +725,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 import { eq, sql } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { createDb, type Db } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrate.js';
 import {
@@ -1549,6 +1550,54 @@ describe('deal.sweep', () => {
         stopped: false,
       });
     });
+
+    const oneQueryWaits = () =>
+      vi.waitFor(
+        async () => {
+          const { rows } = await pool.query<{ n: number }>(
+            `SELECT count(*)::int AS n FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+          );
+          expect(rows[0]!.n).toBe(1);
+        },
+        { timeout: 5_000, interval: 20 },
+      );
+
+    it('does not deadlock with a reply of the AI: its conversation locked, then the customer written', async () => {
+      const of = await conversation();
+      await customerMessage(of, ago(HOUR));
+      const turn = await pool.connect();
+      try {
+        await turn.query('BEGIN');
+        await turn.query('SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE', [of.id]);
+        const run = sweep.run({ at: NOW });
+        await oneQueryWaits();
+        await turn.query('UPDATE customers SET language = $1 WHERE id = $2', ['ru', of.customerId]);
+        await turn.query('COMMIT');
+        expect(await run).toMatchObject({ created: 1, failed: 0 });
+      } finally {
+        turn.release();
+      }
+    });
+
+    it('does not deadlock with a message being stored: the customer written, then its conversation locked', async () => {
+      const of = await conversation({ channel: 'instagram' });
+      await customerMessage(of, ago(HOUR));
+      const intake = await pool.connect();
+      try {
+        await intake.query('BEGIN');
+        await intake.query('UPDATE customers SET name = $1 WHERE id = $2', ['Имя', of.customerId]);
+        const run = sweep.run({ at: NOW });
+        await oneQueryWaits();
+        await intake.query('SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE', [of.id]);
+        await intake.query('COMMIT');
+        expect(await run).toMatchObject({ created: 1, failed: 0 });
+      } finally {
+        intake.release();
+      }
+      const [row] = await db.select().from(customers).where(eq(customers.id, of.customerId));
+      expect(row?.source).toBe('instagram');
+    });
   });
 });
 ```
@@ -1871,13 +1920,17 @@ export class DealSweep {
     return withoutCustomerData('read the rows of deal.sweep', () => this.db.execute<T>(query));
   }
 
-  /** The customer, `FOR SHARE` so an erasure is waited for and seen; undefined when erased or gone. */
+  /**
+   * The customer, `FOR KEY SHARE` so an erasure (`FOR UPDATE`) is waited for and seen; undefined
+   * when erased or gone. Not `FOR SHARE`: a reply of the AI locks its conversation and then writes
+   * this row, and the insert of a deal takes the conversation's key: that is a deadlock.
+   */
   async #customer(tx: Tx, customerId: string) {
     const [customer] = await tx
       .select({ erasedAt: customers.erasedAt })
       .from(customers)
       .where(eq(customers.id, customerId))
-      .for('share');
+      .for('key share');
     return customer === undefined || customer.erasedAt !== null ? undefined : customer;
   }
 
@@ -1954,18 +2007,12 @@ export class DealSweep {
       toStage: values.stage,
       fact: values.fact,
     });
-    if (values.channel === 'instagram') {
-      await tx
-        .update(customers)
-        .set({ source: 'instagram' })
-        .where(and(eq(customers.id, values.customerId), isNull(customers.source)));
-    }
     return created.id;
   }
 
   /** Step 1: links the lead; `created` when that opened a deal, `none` when the customer is gone. */
-  #linkLead(lead: LeadRow, at: Date): Promise<'linked' | 'created' | 'none'> {
-    return withTransaction(this.pool, async (tx) => {
+  async #linkLead(lead: LeadRow, at: Date): Promise<'linked' | 'created' | 'none'> {
+    const linked = await withTransaction(this.pool, async (tx) => {
       if ((await this.#customer(tx, lead.customerId)) === undefined) return 'none';
       let dealId = await this.#openDeal(tx, lead.customerId);
       let outcome: 'linked' | 'created' = 'linked';
@@ -1995,11 +2042,13 @@ export class DealSweep {
       await tx.update(deals).set({ syncedAt: null }).where(eq(deals.id, dealId));
       return outcome;
     });
+    if (linked === 'created') await this.#noteInstagram(lead.channel, lead.customerId);
+    return linked;
   }
 
   /** Step 2: a deal for a customer who wrote; false when one was opened meanwhile. */
-  #openFromMessage(row: ConversationRow, cutoff: Date, at: Date): Promise<boolean> {
-    return withTransaction(this.pool, async (tx) => {
+  async #openFromMessage(row: ConversationRow, cutoff: Date, at: Date): Promise<boolean> {
+    const opened = await withTransaction(this.pool, async (tx) => {
       if ((await this.#customer(tx, row.customerId)) === undefined) return false;
       if ((await this.#openDeal(tx, row.customerId)) !== undefined) return false;
       const created = await this.#create(tx, {
@@ -2014,6 +2063,22 @@ export class DealSweep {
       });
       return created !== undefined;
     });
+    if (opened) await this.#noteInstagram(row.channel, row.customerId);
+    return opened;
+  }
+
+  /**
+   * The source of a customer of Instagram, when empty (section 4.2): a statement of its own after
+   * the deal's commit, so the row of the customer is never written while this job holds another.
+   */
+  async #noteInstagram(channel: string, customerId: string): Promise<void> {
+    if (channel !== 'instagram') return;
+    await this.db
+      .update(customers)
+      .set({ source: 'instagram' })
+      .where(
+        and(eq(customers.id, customerId), isNull(customers.source), isNull(customers.erasedAt)),
+      );
   }
 
   /** Step 3: everything the facts say about one open deal. True when its stage moved. */
@@ -2154,7 +2219,13 @@ export class DealSweep {
 
 Run: `pnpm vitest run apps/api/test/deal-sweep.int-spec.ts`
 
-Expected: PASS — `Test Files  1 passed (1)`, `Tests  46 passed (46)`. (При применении один тест падал из-за самого теста: `status = 'sent'` ставился и входящему сообщению, проверка `messages_direction_status_check`; условие сужено до `status = 'queued'`. Код задачи менять не пришлось.)
+Expected: PASS — `Test Files  1 passed (1)`, `Tests  48 passed (48)`. (При применении один тест падал из-за самого теста: `status = 'sent'` ставился и входящему сообщению, проверка `messages_direction_status_check`; условие сужено до `status = 'queued'`. Код задачи менять не пришлось.)
+
+Настоящие выводы правки проверки (два теста взаимоблокировки, раздел «failures and limits»; состояние `FOR SHARE`, `source` в транзакции сделки — как в первом применении). Шаг 3 вносился в два приёма, чтобы каждый тест упал по своей причине:
+
+- До правки, весь файл: `Test Files  1 failed (1)`, `Tests  1 failed | 47 passed (48)`, `× does not deadlock with a reply of the AI: its conversation locked, then the customer written` — `expected { leads: +0, created: +0, …(4) } to match object { created: 1, failed: +0 }`, в журнале теста `reason: "Error 40P01"`, шаг `new`. Второй тест на этом состоянии проходит: он сторожит перенос `source`.
+- Только `.for('key share')`, `source` ещё в транзакции, `-t "does not deadlock"`: `Test Files  1 failed (1)`, `Tests  1 failed | 1 passed | 46 skipped (48)`, `× does not deadlock with a message being stored: the customer written, then its conversation locked` — `failed: 1`, `reason: "Error 40P01"`, зеркальная взаимоблокировка; первый тест уже проходит.
+- С переносом `source` в `#noteInstagram`: `Test Files  1 passed (1)`, `Tests  48 passed (48)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -2544,7 +2615,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 **Files:**
 - Create: `apps/api/test/deal-sweep-speed.int-spec.ts`
-- Modify: `docs/superpowers/specs/2026-10-05-travel-platform-design.md`, `docs/superpowers/plans/2026-11-09-stage-8/README.md`
+- Modify: `docs/superpowers/specs/2026-10-05-travel-platform-design.md`, `docs/superpowers/specs/2026-11-09-crm-funnel-design.md`, `docs/superpowers/plans/2026-11-09-stage-8/README.md`
 
 - [ ] **Step 1: Тест и замер скорости**
 
@@ -2740,7 +2811,20 @@ edit('docs/superpowers/plans/2026-11-09-stage-8/README.md', [
 | Часть 2 | Шаг 3 читает сделку только при изменении её диалогов: смена статуса заявки менеджером диалог не трогает — сумму, даты и основную заявку пересчитывает сама транзакция менеджера (раздел 5.6) | Часть 4 |
 | Часть 2 | Настройки `crm.stuckDays*`, `crm.paymentWarnDays` уже есть, пока никем не читаются | Часть 7 |
 | Часть 2 | Объединение должно ставить `synced_at = null` оставшейся сделке (перенесённые заявки и диалоги) | Часть 9 |
+| Часть 2 | Транзакция, которая держит клиента и затем ссылается на диалог (`POST /deals`), берёт клиента `FOR KEY SHARE`, а не `FOR SHARE`, и не пишет строку клиента: ответ AI идёт в обратном порядке (диалог → клиент), иначе взаимоблокировка. Строки выше про заметки и комментарии («клиент `FOR SHARE`») — то же: брать `FOR KEY SHARE` | Части 4, 8 |
+| Часть 2 | `PATCH /leads`: после блокировки заявки перечитать `deal_id`; если сделка появилась (её привязала задача) — откат и повтор с блокировкой сделки первой | Часть 4 |
+| Часть 2 | Снятый вручную ответственный вернётся из диалога при следующем чтении задачи (раздел 5.5): снимать вместе с диалогом или записать как принятое | Часть 4 |
 """,
+    ),
+])
+edit('docs/superpowers/specs/2026-11-09-crm-funnel-design.md', [
+    (
+        "клиент читается `FOR SHARE`, как в `AiLeads.#store`, чтобы не пересечься со стиранием (раздел 11).",
+        "клиент читается `FOR KEY SHARE`, чтобы дождаться стирания (раздел 11) и не мешать ответу AI, который блокирует диалог и затем пишет строку клиента; `customers.source` пишется отдельным запросом после фиксации.",
+    ),
+    (
+        "Стадия — максимум по фактам с `время > facts_since`. Двигает только вперёд.",
+        "Стадия — максимум по фактам с `время > facts_since`. Двигает только вперёд. Факты берутся по всем диалогам клиента: сделка одна на клиента (раздел 4.1).",
     ),
 ])
 print('docs updated')

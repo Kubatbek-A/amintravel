@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { createDb, type Db } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrate.js';
 import {
@@ -825,6 +825,54 @@ describe('deal.sweep', () => {
         failed: 0,
         stopped: false,
       });
+    });
+
+    const oneQueryWaits = () =>
+      vi.waitFor(
+        async () => {
+          const { rows } = await pool.query<{ n: number }>(
+            `SELECT count(*)::int AS n FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+          );
+          expect(rows[0]!.n).toBe(1);
+        },
+        { timeout: 5_000, interval: 20 },
+      );
+
+    it('does not deadlock with a reply of the AI: its conversation locked, then the customer written', async () => {
+      const of = await conversation();
+      await customerMessage(of, ago(HOUR));
+      const turn = await pool.connect();
+      try {
+        await turn.query('BEGIN');
+        await turn.query('SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE', [of.id]);
+        const run = sweep.run({ at: NOW });
+        await oneQueryWaits();
+        await turn.query('UPDATE customers SET language = $1 WHERE id = $2', ['ru', of.customerId]);
+        await turn.query('COMMIT');
+        expect(await run).toMatchObject({ created: 1, failed: 0 });
+      } finally {
+        turn.release();
+      }
+    });
+
+    it('does not deadlock with a message being stored: the customer written, then its conversation locked', async () => {
+      const of = await conversation({ channel: 'instagram' });
+      await customerMessage(of, ago(HOUR));
+      const intake = await pool.connect();
+      try {
+        await intake.query('BEGIN');
+        await intake.query('UPDATE customers SET name = $1 WHERE id = $2', ['Имя', of.customerId]);
+        const run = sweep.run({ at: NOW });
+        await oneQueryWaits();
+        await intake.query('SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE', [of.id]);
+        await intake.query('COMMIT');
+        expect(await run).toMatchObject({ created: 1, failed: 0 });
+      } finally {
+        intake.release();
+      }
+      const [row] = await db.select().from(customers).where(eq(customers.id, of.customerId));
+      expect(row?.source).toBe('instagram');
     });
   });
 });
