@@ -13,6 +13,9 @@ describe('the events of the live updates', () => {
     { type: 'lead.created', leadId: ID, conversationId: ID },
     { type: 'lead.updated', leadId: ID, conversationId: ID },
     { type: 'conversation.handoff', conversationId: ID, reason: 'lead' },
+    { type: 'deal.created', dealId: ID, customerId: ID },
+    { type: 'deal.updated', dealId: ID, customerId: ID },
+    { type: 'customer.updated', customerId: ID },
     { type: 'resync' },
   ])('reads $type', (event) => {
     expect(RealtimeEventSchema.parse(event)).toEqual(event);

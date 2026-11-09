@@ -3,7 +3,9 @@ import { inArray, like } from 'drizzle-orm';
 import type { Db } from '../../src/db/client.js';
 import {
   conversations,
+  customerNotes,
   customers,
+  deals,
   leads,
   type NewLead,
   offers,
@@ -125,6 +127,10 @@ export class LeadFixtures {
   async clear(): Promise<void> {
     if (this.customerIds.length > 0) {
       await this.db.delete(leads).where(inArray(leads.customerId, this.customerIds));
+      await this.db
+        .delete(customerNotes)
+        .where(inArray(customerNotes.customerId, this.customerIds));
+      await this.db.delete(deals).where(inArray(deals.customerId, this.customerIds));
       await this.db
         .delete(conversations)
         .where(inArray(conversations.customerId, this.customerIds));

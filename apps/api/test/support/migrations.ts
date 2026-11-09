@@ -1,4 +1,6 @@
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type pg from 'pg';
 import { MIGRATIONS_FOLDER, MIGRATIONS_SCHEMA, MIGRATIONS_TABLE } from '../../src/db/migrate.js';
@@ -21,4 +23,29 @@ export async function reopenMigrationsFrom(client: pg.Client, tag: string): Prom
     [entry.when],
   );
   return removed.rowCount ?? 0;
+}
+
+/**
+ * A copy of the migrations that ends with `tag`: a database migrated from it stands as it stood
+ * before the later ones, and a test can write rows of that time into it (stage 8, part 1). `remove`
+ * deletes the copy.
+ */
+export async function migrationsUpTo(
+  tag: string,
+): Promise<{ folder: string; remove: () => Promise<void> }> {
+  const folder = await mkdtemp(path.join(tmpdir(), 'amin-migrations-'));
+  await cp(MIGRATIONS_FOLDER, folder, { recursive: true });
+  const journalPath = path.join(folder, 'meta', '_journal.json');
+  const journal = JSON.parse(await readFile(journalPath, 'utf8')) as {
+    entries: { tag: string }[];
+  };
+  const last = journal.entries.findIndex((entry) => entry.tag === tag);
+  if (last === -1) throw new Error(`No migration ${tag}`);
+  const later = new Set(journal.entries.slice(last + 1).map((entry) => `${entry.tag}.sql`));
+  journal.entries = journal.entries.slice(0, last + 1);
+  await writeFile(journalPath, JSON.stringify(journal));
+  for (const name of await readdir(folder)) {
+    if (later.has(name)) await rm(path.join(folder, name));
+  }
+  return { folder, remove: () => rm(folder, { recursive: true, force: true }) };
 }

@@ -19,6 +19,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -896,6 +897,17 @@ const PHONE_NUMBER_SQL = sql.raw(`'^[1-9][0-9]{7,14}$'`);
  */
 export const CUSTOMER_MANUAL_NAME_MAX = 100;
 
+/** Where a customer came from (stage 8): `CUSTOMER_SOURCES` of @amin/contracts (a test checks). */
+export const CUSTOMER_SOURCES = [
+  'ad',
+  'referral',
+  'instagram',
+  'whatsapp',
+  'repeat',
+  'other',
+] as const;
+export const CUSTOMER_SOURCE_NOTE_MAX = 200;
+
 /** A customer: one person, whatever channels they wrote through. */
 export const customers = pgTable(
   'customers',
@@ -934,6 +946,10 @@ export const customers = pgTable(
      * conversations and the leads it holds. Empty — never erased.
      */
     erasedAt: timestamp('erased_at', { withTimezone: true }),
+    /** Where the customer came from (stage 8); empty — not known. Stays after an erasure. */
+    source: text('source', { enum: CUSTOMER_SOURCES }),
+    /** A manager's words about the source (which advert): goes with an erasure. */
+    sourceNote: text('source_note'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -947,6 +963,11 @@ export const customers = pgTable(
     check(
       'customers_manual_name_check',
       sql`char_length(${t.manualName}) between 1 and ${sql.raw(String(CUSTOMER_MANUAL_NAME_MAX))}`,
+    ),
+    check('customers_source_check', sql`${t.source} in ${sqlList(CUSTOMER_SOURCES)}`),
+    check(
+      'customers_source_note_check',
+      sql`char_length(${t.sourceNote}) between 1 and ${sql.raw(String(CUSTOMER_SOURCE_NOTE_MAX))}`,
     ),
   ],
 );
@@ -1058,6 +1079,12 @@ export const conversations = pgTable(
     index('conversations_unread_idx')
       .on(t.lastMessageAt)
       .where(sql`${t.unreadCount} > 0`),
+    // «Сегодня» (stage 8): the conversations of a manager whose last word is the customer's.
+    index('conversations_waiting_idx')
+      .on(t.lastCustomerMessageAt)
+      .where(
+        sql`${t.status} = 'open' and ${t.mode} = 'human' and ${t.lastMessageAt} = ${t.lastCustomerMessageAt}`,
+      ),
     check('conversations_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
     check('conversations_mode_check', sql`${t.mode} in ${sqlList(CONVERSATION_MODES)}`),
     check('conversations_status_check', sql`${t.status} in ${sqlList(CONVERSATION_STATUSES)}`),
@@ -2017,11 +2044,23 @@ export const leads = pgTable(
       onDelete: 'set null',
     }),
     note: text('note'),
+    /**
+     * The deal of the lead (stage 8). Empty until `deal.sweep` links it, within a minute: a lead is
+     * made on the AI's way, where the CRM writes nothing. Empty for good when the customer's data
+     * were erased before it was linked.
+     */
+    dealId: uuid('deal_id').references((): AnyPgColumn => deals.id, { onDelete: 'restrict' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex('leads_conversation_id_offer_id_key').on(t.conversationId, t.offerId),
+    index('leads_deal_id_idx')
+      .on(t.dealId)
+      .where(sql`${t.dealId} is not null`),
+    index('leads_unlinked_idx')
+      .on(t.createdAt)
+      .where(sql`${t.dealId} is null`),
     // RESTRICT is checked by it when the cleanup removes offers.
     index('leads_offer_id_idx').on(t.offerId),
     index('leads_customer_id_idx').on(t.customerId),
@@ -2069,6 +2108,235 @@ export const leadEvents = pgTable(
     index('lead_events_lead_id_idx').on(t.leadId, t.createdAt),
     check('lead_events_from_status_check', sql`${t.fromStatus} in ${sqlList(LEAD_STATUSES)}`),
     check('lead_events_to_status_check', sql`${t.toStatus} in ${sqlList(LEAD_STATUSES)}`),
+  ],
+);
+
+/*
+ * The CRM (stage 8; the spec of the CRM, section 4). The lists are those of @amin/contracts (a test
+ * checks that they agree).
+ */
+export const DEAL_STAGES = [
+  'new_contact',
+  'discovery',
+  'offers_shown',
+  'tour_chosen',
+  'lead',
+  'booked',
+  'paid',
+  'in_trip',
+  'returned',
+] as const;
+export const DEAL_ALL_STAGES = [...DEAL_STAGES, 'lost'] as const;
+export const DEAL_STAGE_SOURCES = ['auto', 'manager'] as const;
+export const DEAL_ALL_LOST_REASONS = [
+  'expensive',
+  'wrong_dates',
+  'competitor',
+  'silent',
+  'other',
+  'customer_erased',
+  'merged',
+] as const;
+export const DEAL_EVENT_KINDS = [
+  'created',
+  'stage',
+  'assigned',
+  'details',
+  'lost',
+  'reopened',
+  'comment',
+] as const;
+export const DEAL_EVENT_ACTORS = ['auto', 'manager'] as const;
+export const DEAL_EVENT_FACTS = [
+  'customer_message',
+  'ai_or_manager_reply',
+  'offers_shown',
+  'offer_chosen',
+  'lead_created',
+  'lead_status',
+  'migration',
+] as const;
+
+/**
+ * One way of a customer from the first message to the trip. At most one open deal per customer
+ * (`deals_open_customer_key`); a lead is an account of one tour, the deal is the way. No
+ * `updated_at`: `synced_at` changes every minute.
+ */
+export const deals = pgTable(
+  'deals',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    // No cascade: a customer or a conversation with deals is never deleted.
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id),
+    /** The conversation the customer wrote to last. */
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id),
+    /** The deal before this one, of a customer who came back. */
+    previousDealId: uuid('previous_deal_id').references((): AnyPgColumn => deals.id),
+    stage: text('stage', { enum: DEAL_ALL_STAGES }).notNull(),
+    /** `manager` — the job leaves the stage alone. */
+    stageSource: text('stage_source', { enum: DEAL_STAGE_SOURCES }).notNull().default('auto'),
+    stageChangedAt: timestamp('stage_changed_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Facts older than this do not move the stage. */
+    factsSince: timestamp('facts_since', { withTimezone: true }).notNull(),
+    assignedManagerId: uuid('assigned_manager_id').references(() => managers.id, {
+      onDelete: 'set null',
+    }),
+    destination: text('destination'),
+    tripFrom: date('trip_from', { mode: 'string' }),
+    tripTo: date('trip_to', { mode: 'string' }),
+    amount: numeric('amount', { precision: 12, scale: 2, mode: 'number' }),
+    currency: text('currency'),
+    /** A manager edited the place, the dates or the sum: the job no longer writes them. */
+    detailsByManager: boolean('details_by_manager').notNull().default(false),
+    paymentDueOn: date('payment_due_on', { mode: 'string' }),
+    lostReason: text('lost_reason', { enum: DEAL_ALL_LOST_REASONS }),
+    lostComment: text('lost_comment'),
+    lostFromStage: text('lost_from_stage', { enum: DEAL_STAGES }),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    /** The last action of a manager on the deal. */
+    touchedAt: timestamp('touched_at', { withTimezone: true }).notNull().defaultNow(),
+    /** When the job last read the facts; empty — not yet. */
+    syncedAt: timestamp('synced_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('deals_open_customer_key')
+      .on(t.customerId)
+      .where(sql`${t.stage} not in ('returned', 'lost')`),
+    index('deals_open_stage_idx')
+      .on(t.stage, t.stageChangedAt, t.id)
+      .where(sql`${t.stage} not in ('returned', 'lost')`),
+    index('deals_open_assigned_idx')
+      .on(t.assignedManagerId, t.stageChangedAt, t.id)
+      .where(sql`${t.stage} not in ('returned', 'lost')`),
+    index('deals_closed_idx')
+      .on(t.closedAt, t.id)
+      .where(sql`${t.stage} in ('returned', 'lost')`),
+    index('deals_customer_id_idx').on(t.customerId, t.createdAt),
+    index('deals_conversation_id_idx').on(t.conversationId),
+    index('deals_payment_due_idx')
+      .on(t.paymentDueOn)
+      .where(sql`${t.stage} = 'booked'`),
+    check('deals_stage_check', sql`${t.stage} in ${sqlList(DEAL_ALL_STAGES)}`),
+    check('deals_stage_source_check', sql`${t.stageSource} in ${sqlList(DEAL_STAGE_SOURCES)}`),
+    check('deals_destination_check', sql`char_length(${t.destination}) between 1 and 100`),
+    check(
+      'deals_amount_check',
+      sql`(${t.amount} is null) = (${t.currency} is null) and ${t.amount} >= 0`,
+    ),
+    check(
+      'deals_lost_check',
+      sql`(${t.stage} = 'lost') = (${t.lostReason} is not null) and (${t.stage} = 'lost') = (${t.lostFromStage} is not null) and (${t.lostComment} is null or ${t.stage} = 'lost')`,
+    ),
+    check('deals_lost_reason_check', sql`${t.lostReason} in ${sqlList(DEAL_ALL_LOST_REASONS)}`),
+    check('deals_lost_from_stage_check', sql`${t.lostFromStage} in ${sqlList(DEAL_STAGES)}`),
+    check('deals_lost_comment_check', sql`char_length(${t.lostComment}) between 1 and 2000`),
+    check(
+      'deals_closed_check',
+      sql`(${t.closedAt} is not null) = (${t.stage} in ('returned', 'lost'))`,
+    ),
+  ],
+);
+export type DealRow = typeof deals.$inferSelect;
+export type NewDeal = typeof deals.$inferInsert;
+
+/** The condition of an open deal, as the partial indexes have it. */
+export const DEAL_IS_OPEN = sql`${deals.stage} not in ('returned', 'lost')`;
+
+/** The history of a deal: only added to. `fact` is a code, never a text of the customer. */
+export const dealEvents = pgTable(
+  'deal_events',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    dealId: uuid('deal_id')
+      .notNull()
+      .references(() => deals.id, { onDelete: 'cascade' }),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+    kind: text('kind', { enum: DEAL_EVENT_KINDS }).notNull(),
+    actor: text('actor', { enum: DEAL_EVENT_ACTORS }).notNull(),
+    managerId: uuid('manager_id').references(() => managers.id, { onDelete: 'set null' }),
+    fromStage: text('from_stage', { enum: DEAL_ALL_STAGES }),
+    toStage: text('to_stage', { enum: DEAL_ALL_STAGES }),
+    fact: text('fact', { enum: DEAL_EVENT_FACTS }),
+    comment: text('comment'),
+  },
+  (t) => [
+    index('deal_events_deal_id_idx').on(t.dealId, t.at),
+    check('deal_events_kind_check', sql`${t.kind} in ${sqlList(DEAL_EVENT_KINDS)}`),
+    check('deal_events_actor_check', sql`${t.actor} in ${sqlList(DEAL_EVENT_ACTORS)}`),
+    check('deal_events_from_stage_check', sql`${t.fromStage} in ${sqlList(DEAL_ALL_STAGES)}`),
+    check('deal_events_to_stage_check', sql`${t.toStage} in ${sqlList(DEAL_ALL_STAGES)}`),
+    check('deal_events_fact_check', sql`${t.fact} in ${sqlList(DEAL_EVENT_FACTS)}`),
+    check('deal_events_comment_check', sql`char_length(${t.comment}) between 1 and 2000`),
+  ],
+);
+
+/** A manager's note of a customer; written in a deal's card it remembers the deal. */
+export const customerNotes = pgTable(
+  'customer_notes',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id),
+    dealId: uuid('deal_id').references(() => deals.id),
+    managerId: uuid('manager_id').references(() => managers.id, { onDelete: 'set null' }),
+    text: text('text').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('customer_notes_customer_id_idx').on(t.customerId, t.createdAt),
+    index('customer_notes_deal_id_idx').on(t.dealId),
+    check('customer_notes_text_check', sql`char_length(${t.text}) between 1 and 2000`),
+  ],
+);
+
+/** The tags of a customer: lower case, at most 20 per customer (the API checks the number). */
+export const customerTags = pgTable(
+  'customer_tags',
+  {
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id, { onDelete: 'cascade' }),
+    tag: text('tag').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'customer_tags_pkey', columns: [t.customerId, t.tag] }),
+    index('customer_tags_tag_idx').on(t.tag),
+    check(
+      'customer_tags_tag_check',
+      sql`char_length(${t.tag}) between 1 and 40 and ${t.tag} = lower(${t.tag})`,
+    ),
+  ],
+);
+
+/** A manager's saved filters of the deals. Never the search text: it may hold a name or a number. */
+export const savedDealFilters = pgTable(
+  'saved_deal_filters',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    managerId: uuid('manager_id')
+      .notNull()
+      .references(() => managers.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    filter: jsonb('filter').$type<Record<string, unknown>>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('saved_deal_filters_manager_id_name_key').on(t.managerId, t.name),
+    check('saved_deal_filters_name_check', sql`char_length(${t.name}) between 1 and 60`),
   ],
 );
 

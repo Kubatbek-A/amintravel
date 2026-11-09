@@ -75,6 +75,11 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
     case 'system.alerts':
       add(ALERTS_KEY);
       return;
+    // The screens of the deals and the customers read these (stage 8, parts 5–8); none yet.
+    case 'deal.created':
+    case 'deal.updated':
+    case 'customer.updated':
+      return;
     case 'resync':
       add(CONVERSATIONS_KEY);
       add(ALERTS_KEY);
