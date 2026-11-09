@@ -9,6 +9,10 @@ import { SettingsService } from '../settings/settings.service.js';
 import { ChannelEventProcessor } from './channel-event-processor.js';
 import { CHANNEL_GATEWAYS, type ChannelGateway } from './channel-gateway.js';
 import { ChannelWatch } from './channel-watch.js';
+import type { InstagramClient } from './instagram/instagram-client.js';
+import { InstagramGateway } from './instagram/instagram-gateway.js';
+import { InstagramPoller } from './instagram/instagram-poller.js';
+import { INSTAGRAM_CLIENT, instagramClientProvider } from './instagram/instagram.providers.js';
 import { MediaFetcher } from './media-fetcher.js';
 import { MessageSender, PACE_OF_SENDING } from './message-sender.js';
 import { OutgoingMessages } from './outgoing-messages.js';
@@ -30,7 +34,8 @@ import { WhatsAppWatchdog } from './whatsapp/whatsapp-watchdog.js';
  * The channels in the worker: the jobs `webhook.process`, `media.fetch`, `message.send`,
  * `whatsapp.contacts`, `channel.watchdog`, `channel.reconcile` and `conversation.refresh` (stage 3,
  * part 4c), and OutgoingMessages for the replies of the AI (stage 4). The gateways are
- * WhatsApp's through WAHA when WAHA is configured (WAHA_URL, WAHA_API_KEY), none otherwise;
+ * WhatsApp's through WAHA when WAHA is configured (WAHA_URL, WAHA_API_KEY) and Instagram's when it
+ * is connected (INSTAGRAM_*, with its poll: InstagramPoller), none otherwise;
  * `gateways` replaces them (the integration tests pass their own channel). The file storage is the
  * directory of `MEDIA_DIR`, or none.
  */
@@ -42,20 +47,28 @@ export class ChannelsWorkerModule {
       imports: [ConversationsModule],
       providers: [
         wahaClientProvider,
+        instagramClientProvider,
+        // The way in of Instagram's messages while Meta sends no webhook for them (stage 7).
+        InstagramPoller,
         WhatsAppContacts,
         // «Отвечать всем» (stage 6, part 5): who a new contact is, as the reader asks it.
         WhatsAppNewContacts,
         WahaEventReader,
         {
           provide: CHANNEL_GATEWAYS,
-          inject: [WAHA_CLIENT, WahaEventReader, WhatsAppContacts, QueueService],
+          inject: [WAHA_CLIENT, WahaEventReader, WhatsAppContacts, QueueService, INSTAGRAM_CLIENT],
           useFactory: (
             client: WahaClient | null,
             events: WahaEventReader,
             contacts: WhatsAppContacts,
             queue: QueueService,
+            instagram: InstagramClient | null,
           ): readonly ChannelGateway[] =>
-            gateways ?? (client === null ? [] : [new WahaGateway(client, events, contacts, queue)]),
+            gateways ?? [
+              ...(client === null ? [] : [new WahaGateway(client, events, contacts, queue)]),
+              // Instagram's (stage 7, the quick test) while it is connected (INSTAGRAM_*).
+              ...(instagram === null ? [] : [new InstagramGateway(instagram)]),
+            ],
         },
         {
           provide: FILE_STORAGE,

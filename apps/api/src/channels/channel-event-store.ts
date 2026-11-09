@@ -1,13 +1,13 @@
 import type pg from 'pg';
 import { withoutCustomerData } from '../conversations/data-error.js';
 import { withTransaction } from '../db/client.js';
-import { channelEvents } from '../db/schema.js';
+import { type Channel, channelEvents } from '../db/schema.js';
 import type { QueueService } from '../queue/queue.module.js';
 import { webhookProcessQueue } from '../queue/queues.js';
 
 /** An event of a channel as it is kept: what WebhookReceiver writes for an admitted webhook. */
 export interface ChannelEventToStore {
-  channel: string;
+  channel: Channel;
   /** The channel's own id of the event: an event is kept once per channel and id. */
   sourceId: string;
   event: string;
