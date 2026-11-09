@@ -57,7 +57,7 @@
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
 | 1 | `Tests  3768` (`3766 passed`, `2 failed` — по времени под нагрузкой: `manager-actions.spec.tsx › opens an account and shows its password once` — ленивая страница не успела, три прогона отдельно по `12 passed`; известное `samo-prices.spec.ts › a large answer`, отдельно `60 passed`), `Test Files  403`; сборка отдельно — готово |
-| 2 | `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]` |
+| 2 | `Tests  3800` (`3799 passed`, `1 failed` — известное ложное `samo-prices.spec.ts › a large answer`, в задаче 1 отдельно `60 passed`), `Test Files  404` |
 | 3 | `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]` |
 | 4 | `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]` |
 | 5 | `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]`; замер — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: мс]`; `git diff main` по путям AI — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]` строк |
@@ -293,7 +293,10 @@ describe('the stage of the facts (the spec of the CRM, section 5.2)', () => {
 
   it('takes the furthest stage, with the time of its own fact', () => {
     expect(
-      stageFromFacts({ ...NONE, customerMessageAt: at(9), replyAt: at(1), offersShownAt: at(3) }, SINCE),
+      stageFromFacts(
+        { ...NONE, customerMessageAt: at(9), replyAt: at(1), offersShownAt: at(3) },
+        SINCE,
+      ),
     ).toEqual({ stage: 'offers_shown', at: at(3), fact: 'offers_shown' });
   });
 
@@ -308,7 +311,9 @@ describe('the stage of the facts (the spec of the CRM, section 5.2)', () => {
 
 describe('moving a deal', () => {
   it('moves forward only', () => {
-    expect(autoMove({ ...auto, stage: 'discovery' }, { ...NONE, customerMessageAt: at(5) })).toBeNull();
+    expect(
+      autoMove({ ...auto, stage: 'discovery' }, { ...NONE, customerMessageAt: at(5) }),
+    ).toBeNull();
     expect(autoMove({ ...auto, stage: 'discovery' }, { ...NONE, replyAt: at(5) })).toBeNull();
     expect(autoMove(auto, { ...NONE, replyAt: at(5) })).toMatchObject({ stage: 'discovery' });
   });
@@ -326,9 +331,7 @@ describe('moving a deal', () => {
   );
 
   it('leaves a stage of a manager alone', () => {
-    expect(
-      autoMove({ ...auto, stageSource: 'manager' }, { ...NONE, leadAt: at(5) }),
-    ).toBeNull();
+    expect(autoMove({ ...auto, stageSource: 'manager' }, { ...NONE, leadAt: at(5) })).toBeNull();
   });
 
   it('dates a move no earlier than the deal', () => {
@@ -470,7 +473,7 @@ describe('facts_since of a new deal (section 4.3)', () => {
 
 Run: `pnpm vitest run apps/api/src/deals/deal-facts.spec.ts`
 
-Expected: FAIL — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: Cannot find module './deal-facts.js']`.
+Expected: FAIL — `Test Files  1 failed (1)`, `Tests  no tests`: нет модуля `./deal-facts.js`.
 
 - [ ] **Step 3: Функции**
 
@@ -688,7 +691,7 @@ export function factsSinceOfNew(
 
 Run: `pnpm vitest run apps/api/src/deals/deal-facts.spec.ts`
 
-Expected: PASS — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: Test Files и Tests]`.
+Expected: PASS — `Test Files  1 passed (1)`, `Tests  32 passed (32)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
