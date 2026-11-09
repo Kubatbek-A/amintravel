@@ -337,6 +337,30 @@ export const EnvSchema = z
       .refine((value) => value === 0 || value >= 5, {
         error: 'must be 0 (no poll) or 5 to 3600 seconds',
       }),
+    /**
+     * The key of the Zernio API (docs.zernio.com): an official intermediary with its own approved
+     * Meta app, which receives Instagram's direct messages, calls our webhook and sends our replies.
+     * Instagram goes through Zernio when this, ZERNIO_WEBHOOK_SECRET and ZERNIO_ACCOUNT_ID are all
+     * set: Meta's INSTAGRAM_* (but INSTAGRAM_ALLOWED_USERNAMES) are then not used and the poll never
+     * runs.
+     */
+    ZERNIO_API_KEY: unsetWhenEmpty(
+      z
+        .string()
+        .regex(/^\S{8,}$/, { error: 'must be at least 8 characters without whitespace' })
+        .transform((value) => new Secret(value)),
+    ),
+    /** The secret of the webhook's endpoint in Zernio: it signs the body (`X-Zernio-Signature`). */
+    ZERNIO_WEBHOOK_SECRET: unsetWhenEmpty(
+      z
+        .string()
+        .regex(/^\S{8,}$/, { error: 'must be at least 8 characters without whitespace' })
+        .transform((value) => new Secret(value)),
+    ),
+    /** The connected Instagram account's id in Zernio (`account.accountId` of its events). */
+    ZERNIO_ACCOUNT_ID: unsetWhenEmpty(
+      z.string().regex(/^\S{1,100}$/, { error: 'must be an id without whitespace' }),
+    ),
   })
   .superRefine((env, ctx) => {
     // WAHA is reached at its address with its key: both, or neither.
@@ -349,16 +373,19 @@ export const EnvSchema = z
         message: `must be set together with ${set}`,
       });
     }
-    // Instagram needs its secret, its word, its token and its account: all of them, or none.
-    const set = INSTAGRAM_REQUIRED.filter((name) => env[name] !== undefined);
-    if (set.length === 0 || set.length === INSTAGRAM_REQUIRED.length) return;
-    for (const name of INSTAGRAM_REQUIRED) {
-      if (env[name] !== undefined) continue;
-      ctx.addIssue({
-        code: 'custom',
-        path: [name],
-        message: `must be set together with ${set.join(', ')}`,
-      });
+    // Instagram needs its secret, its word, its token and its account; Zernio its key, its secret
+    // and its account: all of a group, or none.
+    for (const group of TOGETHER) {
+      const set = group.filter((name) => env[name] !== undefined);
+      if (set.length === 0 || set.length === group.length) continue;
+      for (const name of group) {
+        if (env[name] !== undefined) continue;
+        ctx.addIssue({
+          code: 'custom',
+          path: [name],
+          message: `must be set together with ${set.join(', ')}`,
+        });
+      }
     }
   });
 
@@ -369,6 +396,14 @@ const INSTAGRAM_REQUIRED = [
   'INSTAGRAM_ACCESS_TOKEN',
   'INSTAGRAM_ACCOUNT_ID',
 ] as const;
+
+/** The variables Instagram goes through Zernio with only when all are set. */
+const ZERNIO_REQUIRED = ['ZERNIO_API_KEY', 'ZERNIO_WEBHOOK_SECRET', 'ZERNIO_ACCOUNT_ID'] as const;
+
+/** The groups of variables that are set together or not at all. */
+const TOGETHER: readonly (readonly (
+  (typeof INSTAGRAM_REQUIRED)[number] | (typeof ZERNIO_REQUIRED)[number]
+)[])[] = [INSTAGRAM_REQUIRED, ZERNIO_REQUIRED];
 
 /** The Graph API of Instagram with Unified Login (docs/discovery/10-instagram-unified-login.md). */
 export const DEFAULT_INSTAGRAM_GRAPH_URL = 'https://graph.facebook.com/v27.0';
@@ -388,7 +423,58 @@ export interface InstagramConfig {
   readonly pollSeconds: number;
 }
 
-/** Instagram's configuration, or none while any of its required variables is unset. */
+/** Instagram through Zernio, as the environment connects it. */
+export interface ZernioConfig {
+  readonly apiKey: Secret;
+  readonly webhookSecret: Secret;
+  /** The connected account's id in Zernio. */
+  readonly accountId: string;
+  /** Lower case, without `@`; empty — nobody is answered; `all` — everyone (`*`). */
+  readonly allowedUsernames: 'all' | readonly string[];
+}
+
+/** Zernio's configuration, or none while any of its required variables is unset. */
+export function zernioConfigOf(
+  config: Partial<
+    Pick<
+      AppConfig,
+      | 'ZERNIO_API_KEY'
+      | 'ZERNIO_WEBHOOK_SECRET'
+      | 'ZERNIO_ACCOUNT_ID'
+      | 'INSTAGRAM_ALLOWED_USERNAMES'
+    >
+  >,
+): ZernioConfig | undefined {
+  const {
+    ZERNIO_API_KEY: apiKey,
+    ZERNIO_WEBHOOK_SECRET: webhookSecret,
+    ZERNIO_ACCOUNT_ID: accountId,
+  } = config;
+  if (apiKey === undefined || webhookSecret === undefined || accountId === undefined) {
+    return undefined;
+  }
+  return {
+    apiKey,
+    webhookSecret,
+    accountId,
+    allowedUsernames: config.INSTAGRAM_ALLOWED_USERNAMES ?? [],
+  };
+}
+
+/** The usernames Instagram answers, whichever provider carries it; none while neither does. */
+export function instagramAllowedUsernamesOf(config: AppConfig): 'all' | readonly string[] {
+  return (zernioConfigOf(config) ?? instagramConfigOf(config))?.allowedUsernames ?? [];
+}
+
+/** Whether Instagram is connected at all, through Zernio or through Meta. */
+export function instagramConnected(config: AppConfig): boolean {
+  return zernioConfigOf(config) !== undefined || instagramConfigOf(config) !== undefined;
+}
+
+/**
+ * Instagram's configuration through Meta, or none while any of its required variables is unset —
+ * or while Zernio carries the channel: Meta's code is then a fallback and everything of it is off.
+ */
 export function instagramConfigOf(
   config: Partial<
     Pick<
@@ -400,9 +486,13 @@ export function instagramConfigOf(
       | 'INSTAGRAM_ALLOWED_USERNAMES'
       | 'INSTAGRAM_GRAPH_URL'
       | 'INSTAGRAM_POLL_SECONDS'
+      | 'ZERNIO_API_KEY'
+      | 'ZERNIO_WEBHOOK_SECRET'
+      | 'ZERNIO_ACCOUNT_ID'
     >
   >,
 ): InstagramConfig | undefined {
+  if (zernioConfigOf(config) !== undefined) return undefined;
   const {
     INSTAGRAM_APP_SECRET: appSecret,
     INSTAGRAM_VERIFY_TOKEN: verifyToken,

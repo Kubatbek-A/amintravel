@@ -38,6 +38,10 @@ x-channel-env: &channel-env
   INSTAGRAM_ALLOWED_USERNAMES: ${INSTAGRAM_ALLOWED_USERNAMES:-}
   INSTAGRAM_GRAPH_URL: ${INSTAGRAM_GRAPH_URL:-}
   INSTAGRAM_POLL_SECONDS: ${INSTAGRAM_POLL_SECONDS:-}
+  # Instagram through Zernio: when all three are set, Meta's variables above are not used.
+  ZERNIO_API_KEY: ${ZERNIO_API_KEY:-}
+  ZERNIO_WEBHOOK_SECRET: ${ZERNIO_WEBHOOK_SECRET:-}
+  ZERNIO_ACCOUNT_ID: ${ZERNIO_ACCOUNT_ID:-}
 
 # deploy.sh starts the release check under these same settings (candidate_runtime, and the memory
 # of web and worker: WEB_MEMORY, WORKER_MEMORY and their heaps): keep the two in step.

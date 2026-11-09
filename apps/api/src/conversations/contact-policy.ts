@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { type AppConfig, instagramConfigOf } from '../config/config.js';
+import { type AppConfig, instagramAllowedUsernamesOf } from '../config/config.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { Db, Tx } from '../db/client.js';
 import type { Channel, IdentityKind } from '../db/schema.js';
@@ -142,8 +142,7 @@ export class ContactPolicy {
     private readonly settings: SettingsService,
     @Optional() @Inject(APP_CONFIG) config?: AppConfig,
   ) {
-    const usernames =
-      config === undefined ? [] : (instagramConfigOf(config)?.allowedUsernames ?? []);
+    const usernames = config === undefined ? [] : instagramAllowedUsernamesOf(config);
     this.#instagram = usernames === 'all' ? { kind: 'everyone' } : { kind: 'usernames', usernames };
   }
 
