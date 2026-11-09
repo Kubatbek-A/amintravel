@@ -12,7 +12,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-09-crm-funnel-design.md` — разделы 4.2, 7, 7.1, 8.3, 10, 11.2, 12, 14; карта: `docs/superpowers/plans/2026-11-09-stage-8/README.md`, строка 3 раздела 4, раздел 3г.
 
-**Откуда взят код плана.** Текст написан сразу с полным кодом; код отдельно не собирался. Затем план применён один раз (`apply-step.mjs`), коммит на задачу; числа и падения ниже — из этого прогона. Места, куда при применении вписываются настоящие выводы, помечены `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: …]`.
+**Откуда взят код плана.** Текст написан сразу с полным кодом; код отдельно не собирался. Затем план применён один раз (`apply-step.mjs`), коммит на задачу; числа и падения ниже — из этого прогона.
 
 **Решения части** (спецификация их не задаёт):
 
@@ -37,7 +37,7 @@
 | Готовые фильтры | Константы панели, часть 5 | Строк не занимают (раздел 4.2), серверу не нужны |
 | Запрет NUL в тексте фильтров | 400 | PostgreSQL отвергает `\0` — иначе 500 |
 
-**Отступления при применении:** [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: что пришлось поправить, или «нет»].
+**Отступления при применении:** линтер: `idPipe` в обоих контроллерах экспортирован, как в `ai/shown-offers.controller.ts` (`no-useless-assignment` не видит использования в параметре-декораторе, если он один в файле); убрано лишнее приведение `row.filter as SavedDealFilter`. Форматирование Prettier: блоки кода плана заменены отформатированными файлами, поведение не менялось. Перед применением добавлено значение `assignee=mine_or_none` (решение владельца).
 
 **Часть готова, когда** задачи закоммичены, `pnpm check` — код 0 (или разобранные известные падения под нагрузкой), `check-files.mjs` — 0 расхождений, замер задачи 5 записан.
 
@@ -56,15 +56,15 @@
 4. **Доступ** (задача 4): 401 без сессии; чужие фильтры не видны и не удаляются; лимит не обходится параллельно.
 5. **Личные данные** (задача 3): карточка стёртого клиента без имён; в ответе заявки нет имени и номера.
 
-**Сколько тестов проходит после каждой задачи.** До части — [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ].
+**Сколько тестов проходит после каждой задачи.** До части — `Tests  3918`, `Test Files  414` (первый полный прогон этой части, минус её 11 новых тестов и 1 файл; отдельно основа не прогонялась). `load` 4–5, машина не засыпала (`pmset -g log`). Зелёного полного прогона нет: в каждом падали только тесты из известного списка; `samo-prices` и остальные проходили отдельно. Шаг сборки внутри `check` из-за падения тестов не выполнялся, `pnpm build` запускался отдельно после каждой задачи — код 0.
 
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
-| 1 | [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ] |
-| 2 | [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ] |
-| 3 | [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ] |
-| 4 | [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ] |
-| 5 | [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ] |
+| 1 | `Tests  3929` (`3928 passed`, `1 failed` — `samo-prices.spec.ts › a large answer`; отдельно `60 passed`), `Test Files  415`; типы, линтер, формат прошли; `pnpm build` — 0 |
+| 2 | `Tests  3957` (`3955 passed`, `2 failed` — `samo-prices` и `search-page.spec.tsx › reads further pages of the offers`; отдельно вместе `79 passed`), `Test Files  416`; `pnpm build` — 0 |
+| 3 | `Tests  3969` (`3948 passed`, `21 failed`), `Test Files  417` (`5 failed`): 16 в `message-sender.int-spec.ts`, 2 в `channel-pipeline.int-spec.ts`, 1 в `waha-pipeline.int-spec.ts`, 1 в `settings-page.spec.tsx`, 1 — `samo-prices`; все 5 файлов отдельно (`--maxWorkers=2`) — `Tests  103 passed (103)`; часть не трогает эти файлы; `pnpm build` — 0 |
+| 4 | Первый запуск остановился на формате (`deal-filters-store.ts` после правки линтера), исправлено. Затем `Tests  3982` (`3981 passed`, `1 failed` — `samo-prices`; отдельно `60 passed`), `Test Files  418`; `pnpm build` — 0 |
+| 5 | `Tests  3983` (`3981 passed`, `2 failed` — `waha-pipeline.int-spec.ts › answers in the order of a person` и `samo-prices`; отдельно вместе `64 passed`), `Test Files  419`; `pnpm build` — 0; `git diff main` по путям AI — 0 строк |
 
 ---
 ### Task 1: Контракты чтения
@@ -244,7 +244,7 @@ describe('the reading of the deals', () => {
 
 Run: `pnpm vitest run packages/contracts/src/deals-read.spec.ts`
 
-Expected: FAIL — `DealsQuerySchema` и другие не экспортированы. [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: настоящий вывод]
+Expected: FAIL — `DealsQuerySchema` и другие не экспортированы. Настоящий вывод: `Test Files  1 failed (1)`, `Tests  11 failed (11)`.
 
 - [ ] **Step 4: Контракты**
 
@@ -626,13 +626,13 @@ export const DealErrorCode = {
 
 Run: `pnpm vitest run packages/contracts/src/deals-read.spec.ts packages/contracts/src/deals.spec.ts`
 
-Expected: PASS. [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: `Tests  N passed`]
+Expected: PASS. Настоящий вывод: `Tests  14 passed (14)` (оба файла).
 
 - [ ] **Step 6: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0. [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]
+Expected: код 0. Настоящий результат — код 1 из-за известных падений под нагрузкой, см. таблицу после задачи 1 в начале плана.
 
 - [ ] **Step 7: Коммит**
 
@@ -943,9 +943,7 @@ describe('the reading of the deals', () => {
       const whatsapp = await newDeal({ customer: { whatsappName: 'Aigul_ok' } });
       await newDeal({ customer: { name: 'Бакыт' } });
 
-      expect((await ids({ q: 'айгуль' })).sort()).toEqual(
-        [name.id, manual.id, contact.id].sort(),
-      );
+      expect((await ids({ q: 'айгуль' })).sort()).toEqual([name.id, manual.id, contact.id].sort());
       expect(await ids({ q: 'AIGUL' })).toEqual([whatsapp.id]);
     });
 
@@ -1092,8 +1090,7 @@ describe('the reading of the deals', () => {
       amount: -1,
       created: -1,
     };
-    const compareValues = (a: number | string, b: number | string) =>
-      a < b ? -1 : a > b ? 1 : 0;
+    const compareValues = (a: number | string, b: number | string) => (a < b ? -1 : a > b ? 1 : 0);
 
     /** The rows of an order as the test expects them: empties last, ties by id. */
     const expected = (rows: readonly Seeded[], sort: DealSort): string[] =>
@@ -1247,7 +1244,7 @@ describe('the reading of the deals', () => {
 
 Run: `pnpm vitest run apps/api/test/deals-reader.int-spec.ts`
 
-Expected: FAIL — нет `../src/deals/deals-reader.js`. [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: настоящий вывод]
+Expected: FAIL — нет `../src/deals/deals-reader.js`. Настоящий вывод: `Test Files  1 failed (1)`, `Tests  no tests` (файл не загрузился).
 
 - [ ] **Step 3: Чтение**
 
@@ -1289,9 +1286,10 @@ const DEAL_IS_CLOSED = sql`${deals.stage} in ('returned', 'lost')`;
  * The last move of a deal (the spec of the CRM, section 6): of its stage, of a manager, or a message
  * of its conversation. A computed time, without a denormalized column (section 12).
  */
-const MOVED_AT = sql`greatest(${deals.stageChangedAt}, ${deals.touchedAt}, ${conversations.lastMessageAt})`.mapWith(
-  deals.stageChangedAt,
-);
+const MOVED_AT =
+  sql`greatest(${deals.stageChangedAt}, ${deals.touchedAt}, ${conversations.lastMessageAt})`.mapWith(
+    deals.stageChangedAt,
+  );
 /** Since when the customer is silent: a conversation without their message, from its start. */
 const SILENT_SINCE = sql`coalesce(${conversations.lastCustomerMessageAt}, ${conversations.createdAt})`;
 /** The place of the stage on the way of a deal; `lost` is last. */
@@ -1623,13 +1621,13 @@ export class DealsReader {
 
 Run: `pnpm vitest run apps/api/test/deals-reader.int-spec.ts`
 
-Expected: PASS. [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: `Tests  N passed`]
+Expected: PASS. Настоящий вывод: `Tests  28 passed (28)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0. [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]
+Expected: код 0. Настоящий результат — код 1 из-за известных падений под нагрузкой, см. строку 2 таблицы в начале плана.
 
 - [ ] **Step 6: Коммит**
 
@@ -1977,7 +1975,7 @@ describe('the card of a deal', () => {
 
 Run: `pnpm vitest run apps/api/test/deal-card.int-spec.ts`
 
-Expected: FAIL — нет `../src/deals/deal-card-reader.js`. [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: настоящий вывод]
+Expected: FAIL — нет `../src/deals/deal-card-reader.js`. Настоящий вывод: `Test Files  1 failed (1)`, `Tests  no tests` (файл не загрузился).
 
 - [ ] **Step 3: Чтение карточки**
 
@@ -2112,41 +2110,35 @@ export class DealCardReader {
         lostFromStage: own.lostFromStage,
         conversations: chats,
         mainLeadId: main?.id ?? null,
-        leads: dealLeads.map(
-          (lead): DealLeadView => ({
-            id: lead.id,
-            status: lead.status,
-            hotel: lead.hotel,
-            resort: lead.resort,
-            checkIn: lead.checkIn,
-            nights: lead.nights,
-            price: lead.priceAtRecheck ?? lead.priceAtSearch,
-            currency: lead.currency,
-            createdAt: lead.createdAt.toISOString(),
-          }),
-        ),
-        notes: notes.map(
-          (note): DealNoteView => ({
-            id: note.id,
-            dealId: note.dealId,
-            manager: managerOf(note.managerId, note.managerName),
-            text: note.text,
-            createdAt: note.createdAt.toISOString(),
-          }),
-        ),
-        events: events.reverse().map(
-          (event): DealEventView => ({
-            id: event.id,
-            at: event.at.toISOString(),
-            kind: event.kind,
-            actor: event.actor,
-            manager: managerOf(event.managerId, event.managerName),
-            fromStage: event.fromStage,
-            toStage: event.toStage,
-            fact: event.fact,
-            comment: event.comment,
-          }),
-        ),
+        leads: dealLeads.map((lead): DealLeadView => ({
+          id: lead.id,
+          status: lead.status,
+          hotel: lead.hotel,
+          resort: lead.resort,
+          checkIn: lead.checkIn,
+          nights: lead.nights,
+          price: lead.priceAtRecheck ?? lead.priceAtSearch,
+          currency: lead.currency,
+          createdAt: lead.createdAt.toISOString(),
+        })),
+        notes: notes.map((note): DealNoteView => ({
+          id: note.id,
+          dealId: note.dealId,
+          manager: managerOf(note.managerId, note.managerName),
+          text: note.text,
+          createdAt: note.createdAt.toISOString(),
+        })),
+        events: events.reverse().map((event): DealEventView => ({
+          id: event.id,
+          at: event.at.toISOString(),
+          kind: event.kind,
+          actor: event.actor,
+          manager: managerOf(event.managerId, event.managerName),
+          fromStage: event.fromStage,
+          toStage: event.toStage,
+          fact: event.fact,
+          comment: event.comment,
+        })),
       };
     });
   }
@@ -2157,13 +2149,13 @@ export class DealCardReader {
 
 Run: `pnpm vitest run apps/api/test/deal-card.int-spec.ts`
 
-Expected: PASS. [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: `Tests  N passed`]
+Expected: PASS. Настоящий вывод: `Tests  12 passed (12)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0. [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]
+Expected: код 0. Настоящий результат — код 1 из-за известных падений под нагрузкой, см. строку 3 таблицы в начале плана.
 
 - [ ] **Step 6: Коммит**
 
@@ -2484,19 +2476,14 @@ describe('the routes of the deals', () => {
 
 Run: `pnpm vitest run apps/api/test/deals-api.int-spec.ts`
 
-Expected: FAIL — маршрутов нет (404). [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: настоящий вывод]
+Expected: FAIL — маршрутов нет (404). Настоящий вывод: `Test Files  1 failed (1)`, `Tests  13 failed (13)`.
 
 - [ ] **Step 3: Хранилище фильтров, контроллеры, модуль**
 
 Создайте `apps/api/src/deals/deal-filters-store.ts`:
 
 ```ts
-import {
-  DEAL_FILTERS_MAX,
-  type DealFilterCreate,
-  type DealFilterView,
-  type SavedDealFilter,
-} from '@amin/contracts';
+import { DEAL_FILTERS_MAX, type DealFilterCreate, type DealFilterView } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type pg from 'pg';
@@ -2510,7 +2497,7 @@ function viewOf(row: typeof savedDealFilters.$inferSelect): DealFilterView {
   return {
     id: row.id,
     name: row.name,
-    filter: row.filter as SavedDealFilter,
+    filter: row.filter,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -2608,7 +2595,11 @@ import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { DealFiltersStore } from './deal-filters-store.js';
 
-const idPipe = new ZodValidationPipe(z.uuid().transform((id) => id.toLowerCase()));
+/**
+ * An id that is not a UUID is a malformed request (400). Exported: ESLint's
+ * `no-useless-assignment` does not see a use in the only parameter decorator of a file.
+ */
+export const idPipe = new ZodValidationPipe(z.uuid().transform((id) => id.toLowerCase()));
 
 /** `GET`, `POST`, `DELETE /deal-filters` (stage 8, part 3): the manager's own saved filters. */
 @Controller('deal-filters')
@@ -2673,8 +2664,11 @@ import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { DealCardReader } from './deal-card-reader.js';
 import { DealsReader } from './deals-reader.js';
 
-/** An id that is not a UUID is a malformed request (400), not a missing deal. */
-const idPipe = new ZodValidationPipe(z.uuid().transform((id) => id.toLowerCase()));
+/**
+ * An id that is not a UUID is a malformed request (400). Exported: ESLint's
+ * `no-useless-assignment` does not see a use in the only parameter decorator of a file.
+ */
+export const idPipe = new ZodValidationPipe(z.uuid().transform((id) => id.toLowerCase()));
 
 /**
  * The reading of the «Сделки» section (stage 8, part 3; the spec of the CRM, section 7): the list,
@@ -2770,13 +2764,13 @@ Expected: `web.module.ts updated`.
 
 Run: `pnpm vitest run apps/api/test/deals-api.int-spec.ts`
 
-Expected: PASS. [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: `Tests  N passed`]
+Expected: PASS. Настоящий вывод: `Tests  13 passed (13)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
 Run: `pnpm check`
 
-Expected: код 0. [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]
+Expected: код 0. Настоящий результат — код 1 из-за известных падений под нагрузкой, см. строку 4 таблицы в начале плана.
 
 - [ ] **Step 6: Коммит**
 
@@ -2943,7 +2937,7 @@ describe('the speed of reading the deals', () => {
       plan: () => dealsPageQuery(db, page({ assignee: 'me' }), manager).getSQL(),
     },
     {
-      name: 'list, mine or nobody\'s',
+      name: "list, mine or nobody's",
       target: LIST_TARGET_MS,
       run: () => reader.list(page({ assignee: 'mine_or_none' }), manager),
       plan: () => dealsPageQuery(db, page({ assignee: 'mine_or_none' }), manager).getSQL(),
@@ -2985,7 +2979,7 @@ describe('the speed of reading the deals', () => {
       plan: () => dealCountsQuery(db, counted({ assignee: 'me' }), manager).getSQL(),
     },
     {
-      name: 'counters, mine or nobody\'s',
+      name: "counters, mine or nobody's",
       target: LIST_TARGET_MS,
       run: () => reader.counts(counted({ assignee: 'mine_or_none' }), manager),
       plan: () => dealCountsQuery(db, counted({ assignee: 'mine_or_none' }), manager).getSQL(),
@@ -3065,7 +3059,28 @@ describe('the speed of reading the deals', () => {
 
 Run: `DEALS_MEASURE=<файл> pnpm vitest run apps/api/test/deals-speed.int-spec.ts`
 
-Expected: PASS, медиана каждого сценария с целью — не больше цели. **Настоящий замер (20 000 сделок, 5 000 открытых, 500 у менеджера):** [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: таблица «сценарий — медиана мс — план (индексы, `Execution Time`)», включая строки без цели: закрытые и все]
+Expected: PASS, медиана каждого сценария с целью — не больше цели. **Настоящий замер (20 000 сделок, 5 000 открытых, 500 у менеджера; медиана трёх чтений после прогрева, три запуска подряд; `load` 4):**
+
+| Сценарий | Цель, мс | Медианы трёх запусков, мс | `Execution Time` последнего, мс | Как читает `deals` |
+| --- | --- | --- | --- | --- |
+| Список, открытые, `moved` | 50 | 31,6 / 30,4 / 31,3 | 27,8 | `deals_open_customer_key` |
+| Список, «мои» | 50 | 14,8 / 14,3 / 15,1 | 11,0 | `deals_open_assigned_idx` |
+| Список, «мои и ничьи» | 50 | 29,9 / 30,0 / 30,8 | 28,3 | `deals_open_customer_key` |
+| Список, две стадии | 50 | 18,1 / 18,7 / 18,6 | 15,5 | `deals_open_customer_key` |
+| Список, молчат больше 3 дней, `silent` | 50 | 31,3 / 31,6 / 39,1 | 39,6 | `deals_open_customer_key` |
+| Список, `amount` | 50 | 28,8 / 28,5 / 30,2 | 27,1 | `deals_open_customer_key` |
+| Список, метка | 50 | 12,5 / 11,8 / 12,5 | 5,8 | `deals_open_customer_key`, `customer_tags` |
+| Счётчики, открытые | 50 | 12,4 / 12,4 / 12,8 | 14,8 | `deals_open_customer_key` |
+| Счётчики, «мои» | 50 | 7,5 / 7,3 / 7,8 | 8,2 | `deals_open_assigned_idx` |
+| Счётчики, «мои и ничьи» | 50 | 12,9 / 12,9 / 13,2 | 14,8 | `deals_open_customer_key` |
+| Поиск по имени, список | 100 | 46,7 / 49,2 / 47,3 | 41,5 | `deals_open_customer_key`, полный просмотр `customers` |
+| Поиск по номеру, список | 100 | 22,5 / 22,9 / 23,3 | 19,8 | то же |
+| Поиск по имени, счётчики | 100 | 43,5 / 43,3 / 45,0 | 42,0 | то же |
+| Список, закрытые, `moved` | нет | 56,9 / 61,1 / 58,9 | 57,0 | полный просмотр `deals` |
+| Список, все, `moved` | нет | 64,0 / 63,4 / 65,7 | 67,0 | полный просмотр `deals` |
+| Счётчики, все | нет | 23,6 / 23,6 / 24,1 | 28,7 | полный просмотр `deals` |
+
+Все цели достигнуты, индекс GIN не нужен. Закрытые и все — 57–65 мс: цели в разделе 12 у них нет, это перенос в раздел 8 карты.
 
 Если цель раздела 12 не достигнута — не обходить: записать числа и решение в план и согласовать индекс с координатором (раздел 12 разрешает GIN с `pg_trgm` для поиска только по замеру больше 100 мс).
 
@@ -3141,7 +3156,7 @@ Expected: `0`.
 
 Run: `pnpm check`
 
-Expected: код 0. [ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]
+Expected: код 0. Настоящий результат — код 1 из-за известных падений под нагрузкой, см. строку 5 таблицы в начале плана.
 
 - [ ] **Step 5: Сверка файлов с планом**
 
