@@ -27,8 +27,10 @@ interface Known {
  * ≤ SENDER_LOOKUP_TIMEOUT_MS) and remembers the answer here, in memory: a username for an hour, none
  * — or a failure — for ten minutes, SENDERS_MAX senders at most.
  *
- * A failed lookup means "not listed": nothing of that sender is kept. It is counted (`failures`)
- * and written as one line with the HTTP status and Meta's code — never the IGSID or a name.
+ * A failed lookup means "not listed": nothing of that sender is kept — unless everyone is answered
+ * (INSTAGRAM_ALLOWED_USERNAMES=`*`), then the item is kept without a username. It is counted
+ * (`failures`) and written as one line with the HTTP status and Meta's code — never the IGSID or a
+ * name.
  */
 export class InstagramSenders {
   readonly #known = new Map<string, Known>();
