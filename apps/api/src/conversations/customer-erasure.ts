@@ -205,6 +205,15 @@ export class CustomerErasure {
           .map((identity) => identity.externalId),
       ),
     ].filter((digits) => DIGITS.test(digits));
+    // Under Zernio the identity is `zernio:<conversation id>`, whole, in the event's JSON.
+    const zernioAddresses = identities
+      .filter(
+        (identity) =>
+          identity.channel === 'instagram' &&
+          identity.kind === 'instagram' &&
+          identity.externalId.startsWith('zernio:'),
+      )
+      .map((identity) => identity.externalId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 
     const ofConversations = tx
       .select({ id: messages.id })
@@ -330,9 +339,9 @@ export class CustomerErasure {
             )
         ).rowCount ?? 0;
     }
-    if (igsids.length > 0) {
+    if (igsids.length > 0 || zernioAddresses.length > 0) {
       // `"<igsid>"`: the id as a whole value of the event's JSON, never a longer one.
-      const pattern = `"(${igsids.join('|')})"`;
+      const pattern = `"(${[...igsids, ...zernioAddresses].join('|')})"`;
       counts.channelEvents +=
         (
           await tx

@@ -1,0 +1,209 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import { InjectPinoLogger } from 'nestjs-pino';
+import * as z from 'zod';
+import { type AppConfig, type ZernioConfig, zernioConfigOf } from '../../config/config.js';
+import { InjectConfig } from '../../config/config.module.js';
+import { ContactPolicy, ruleAddresses } from '../../conversations/contact-policy.js';
+import { SettingsService } from '../../settings/settings.service.js';
+import type { ChannelIntake, DropReason, Reception, WebhookDelivery } from '../channel-intake.js';
+import { STALE_EVENT_MS } from '../whatsapp/waha-intake.js';
+import { shapeOf } from './instagram-intake.js';
+import type { SendersLogger } from './instagram-senders.js';
+
+/** The header Zernio signs a webhook with: lower-case hex of HMAC-SHA256 of the body. */
+export const ZERNIO_SIGNATURE_HEADER = 'x-zernio-signature';
+/** A customer's message. */
+export const ZERNIO_RECEIVED_EVENT = 'message.received';
+/** A message that left the account: kept only when it did not go through the API. */
+export const ZERNIO_SENT_EVENT = 'message.sent';
+/**
+ * How the `instagram` identity of a contact is written under Zernio: the prefix and Zernio's id of
+ * the conversation (see ZernioGateway for why).
+ */
+export const ZERNIO_ADDRESS_PREFIX = 'zernio:';
+
+const SIGNATURE = /^[0-9a-f]{64}$/;
+
+/** What every event of Zernio has; a test event has nothing more (`POST /v1/webhooks/test`). */
+const EnvelopeSchema = z.looseObject({
+  id: z.string().min(1).max(200),
+  event: z.string().max(100),
+  test: z.boolean().optional(),
+});
+
+const nameLike = z.string().max(200).nullable().optional();
+
+/**
+ * The fields of `message.received` and `message.sent` the intake reads, as the docs state them
+ * (docs.zernio.com/webhooks/inbox). `text` and the people's fields are read tolerantly.
+ */
+const MessageEventSchema = z.looseObject({
+  message: z.looseObject({
+    conversationId: z.string().min(1).max(500),
+    platform: z.string().max(50),
+    platformMessageId: z.string().min(1).max(1_000),
+    direction: z.string().max(20),
+    text: z.string().max(20_000).nullable().optional(),
+    sender: z.looseObject({ username: nameLike, name: nameLike }).optional(),
+    sentAt: z.string().max(40),
+    sentVia: z.string().max(40).nullable().optional(),
+  }),
+  conversation: z
+    .looseObject({ participantUsername: nameLike, participantName: nameLike })
+    .optional(),
+  account: z.looseObject({ accountId: z.string().min(1).max(100) }),
+  metadata: z.looseObject({ standby: z.boolean().optional() }).nullable().optional(),
+});
+
+/** What the intake keeps of an admitted event: only what the gateway reads. */
+export interface ZernioStoredEvent {
+  /** `zernio:<conversation id>`: the `instagram` identity of the contact. */
+  address: string;
+  platformMessageId: string;
+  text: string;
+  /** When the message was written, in milliseconds. */
+  sentAt: number;
+  /** Lower case; none when Zernio gives none (only under `*`). */
+  username?: string;
+  name?: string;
+}
+
+/**
+ * Instagram Direct's webhook as Zernio delivers it (docs.zernio.com/webhooks): the signature over
+ * the bytes as they came, in constant time, and one message per event. Kept: `message.received` of
+ * the connected account (ZERNIO_ACCOUNT_ID) on Instagram with a text, and `message.sent` with
+ * `sentVia` null — a person typing in the Instagram app (ZernioGateway tells it from an echo of our
+ * own send). Each only for a contact INSTAGRAM_ALLOWED_USERNAMES admits (ContactPolicy); a sender
+ * outside it is only counted, never stored or logged. Everything else — a test event, another
+ * account or platform, a message without a text, a standby message (another app owns the thread),
+ * anything `sentVia` names — is dropped.
+ *
+ * No call outside the process: Zernio waits for the answer at most 5 seconds, and the event names
+ * the sender's username itself. The id of the event is the id it is kept under: Zernio repeats it
+ * on every retry, and a retry is stored once. Only what the gateway reads is kept (ZernioStoredEvent).
+ *
+ * The URL is Instagram's own (`/api/webhooks/instagram`), so Caddy needs no change; the `GET`
+ * handshake is not used.
+ */
+@Injectable()
+export class ZernioIntake implements ChannelIntake {
+  readonly channel = 'instagram' as const;
+  readonly #config: ZernioConfig | undefined;
+  readonly #policy: ContactPolicy;
+  readonly #logger: SendersLogger;
+
+  constructor(
+    @InjectConfig() config: AppConfig,
+    settings: SettingsService,
+    @InjectPinoLogger(ZernioIntake.name) logger: SendersLogger,
+  ) {
+    this.#config = zernioConfigOf(config);
+    this.#policy = new ContactPolicy(settings, config);
+    this.#logger = logger;
+  }
+
+  async receive(delivery: WebhookDelivery): Promise<Reception> {
+    const config = this.#config;
+    if (
+      config === undefined ||
+      !isSigned(delivery.body, delivery.header(ZERNIO_SIGNATURE_HEADER), config)
+    ) {
+      return { outcome: 'unauthorized' };
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(delivery.body.toString('utf8'));
+    } catch {
+      return dropped('other', 'malformed');
+    }
+    const envelope = EnvelopeSchema.safeParse(parsed);
+    if (!envelope.success) return dropped('other', 'malformed');
+    if (envelope.data.test === true) return dropped('other', 'unused-event');
+    const event = envelope.data.event;
+    if (event !== ZERNIO_RECEIVED_EVENT && event !== ZERNIO_SENT_EVENT) {
+      return dropped('other', 'unused-event');
+    }
+    const read = MessageEventSchema.safeParse(parsed);
+    if (!read.success) {
+      // The names of the fields only — never a value: enough to see which form Zernio sent.
+      this.#logger.warn(
+        { shape: shapeOf(parsed) },
+        'zernio event of a form the intake does not read',
+      );
+      return dropped(event, 'malformed');
+    }
+    const { message, conversation, account, metadata } = read.data;
+    if (account.accountId !== config.accountId) return dropped(event, 'other-session');
+    if (message.platform !== 'instagram') return dropped(event, 'unused-event');
+    if (event === ZERNIO_RECEIVED_EVENT) {
+      if (message.direction !== 'incoming') return dropped(event, 'echo');
+      // Another app owns the conversation: Zernio's docs say a bot must skip these.
+      if (metadata?.standby === true) return dropped(event, 'unused-event');
+    } else {
+      // A message the API, the dashboard or an automation sent: not a person on the phone.
+      if (message.sentVia !== null && message.sentVia !== undefined) return dropped(event, 'echo');
+    }
+    const text = message.text;
+    if (text === null || text === undefined || text.trim() === '') {
+      return dropped(event, 'unused-event');
+    }
+    const sentAt = Date.parse(message.sentAt);
+    if (Number.isNaN(sentAt)) return dropped(event, 'malformed');
+    if (Date.now() - sentAt > STALE_EVENT_MS) return dropped(event, 'stale');
+
+    // On `message.sent` the sender is the business: the other party is `conversation.participant*`.
+    const username = normalUsername(
+      event === ZERNIO_RECEIVED_EVENT
+        ? (message.sender?.username ?? conversation?.participantUsername)
+        : conversation?.participantUsername,
+    );
+    const name =
+      (event === ZERNIO_RECEIVED_EVENT ? message.sender?.name : undefined) ??
+      conversation?.participantName ??
+      undefined;
+    const address = `${ZERNIO_ADDRESS_PREFIX}${message.conversationId}`;
+    const rule = await this.#policy.cachedRule('instagram');
+    const admitted =
+      ruleAddresses(rule, [
+        { kind: 'instagram', externalId: address },
+        ...(username === undefined
+          ? []
+          : [{ kind: 'instagram_username' as const, externalId: username }]),
+      ]).length > 0;
+    if (!admitted) return dropped(event, 'not-listed');
+
+    const payload: ZernioStoredEvent = {
+      address,
+      platformMessageId: message.platformMessageId,
+      text,
+      sentAt,
+      ...(username === undefined ? {} : { username }),
+      ...(name === undefined || name === '' ? {} : { name }),
+    };
+    return {
+      outcome: 'admitted',
+      sourceId: envelope.data.id,
+      event,
+      payload: { ...payload },
+    };
+  }
+}
+
+/** Whether the body is the one Zernio signed with the endpoint's secret: in constant time. */
+function isSigned(body: Buffer, signature: string | undefined, config: ZernioConfig): boolean {
+  const hex = signature?.trim();
+  if (hex === undefined || !SIGNATURE.test(hex)) return false;
+  const expected = createHmac('sha256', config.webhookSecret.reveal()).update(body).digest();
+  return timingSafeEqual(expected, Buffer.from(hex, 'hex'));
+}
+
+/** A username as the allow-list writes it: lower case, without `@`; none when there is none. */
+function normalUsername(value: string | null | undefined): string | undefined {
+  const name = value?.trim().replace(/^@/, '').toLowerCase();
+  return name === undefined || name === '' ? undefined : name;
+}
+
+function dropped(event: string, reason: DropReason): Reception {
+  return { outcome: 'dropped', event, reason };
+}

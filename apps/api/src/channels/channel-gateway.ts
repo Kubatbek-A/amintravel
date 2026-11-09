@@ -76,6 +76,12 @@ export interface OutgoingMessage {
    * itself (a photo of a hotel at kompastour.com); `text` is its caption, maybe empty.
    */
   image?: { url: string; mimeType: string };
+  /**
+   * A manager wrote this message by hand and the customer's last message is more than 24 hours old
+   * (MessageSender): Instagram through Zernio sends it with Meta's `HUMAN_AGENT` tag. Never set for
+   * what the AI wrote.
+   */
+  humanAgent?: boolean;
 }
 
 /**
