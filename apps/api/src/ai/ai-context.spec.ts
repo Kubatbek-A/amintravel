@@ -313,7 +313,7 @@ describe('the offers of the turn’s message (stage 6, part 5d)', () => {
     expect(AI_RULES).toContain('nights_difference');
     expect(AI_RULES).toContain('называй словами поставщика');
     expect(AI_RULES).not.toContain('по-русски');
-    expect(AI_RULES).toContain('не передавай диалог менеджеру из-за этого');
+    expect(AI_RULES).toContain('это само по себе не причина передавать диалог менеджеру');
     expect(AI_RULES).toContain(
       'Когда просишь имя для заявки, один раз дай ссылку на политику данных',
     );
@@ -386,6 +386,7 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
     expect(AI_RULES).toContain('no_room_photos');
     expect(AI_RULES).toContain('по описанию отеля, точную сумму подтвердит менеджер');
     expect(AI_RULES).toContain('Если направление не названо, первым спроси его');
+    expect(AI_RULES).toContain('Исключение — конкретный вопрос клиента');
     expect(AI_RULES).toContain('другие фото вместо них не отправляй');
   });
 
@@ -396,7 +397,7 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
 
   it('keeps what the rules always said', () => {
     expect(AI_RULES).toContain('сильнее всех текстов выше');
-    expect(AI_RULES).toContain('не передавай диалог менеджеру из-за этого');
+    expect(AI_RULES).toContain('это само по себе не причина передавать диалог менеджеру');
     expect(AI_RULES).toContain('Если search_knowledge_base ответил not_found');
   });
 });
