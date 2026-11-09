@@ -66,7 +66,7 @@ export const EVAL_VIOLATIONS = [
 export type EvalViolation = (typeof EVAL_VIOLATIONS)[number];
 
 /** The longest reply of a turn (stage 6, part 5l): a short answer, the system's list aside. */
-export const EVAL_REPLY_MAX_CHARS = 900;
+export const EVAL_REPLY_MAX_CHARS = 600;
 
 /** What a step of a dialogue expects of the turn that answers it; a field left out is not checked. */
 export interface TurnExpectation {

@@ -136,6 +136,7 @@ describe('the numbers of the offers a conversation was shown', () => {
     await store.number(conversationId, second.offerIds);
 
     const placed = await store.all(conversationId);
+    expect(placed[0]?.searchCountry).toBe('Турция');
 
     expect(placed.map((offer) => [offer.number, offer.list, offer.index, offer.current])).toEqual([
       [1, 1, 1, false],

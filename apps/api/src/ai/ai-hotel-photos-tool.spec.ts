@@ -60,12 +60,19 @@ const FOUND: HotelInfo = {
   notes: null,
 };
 
+const waits: (number | undefined)[] = [];
+
 function toolsWith(info: HotelInfo, sendPhotos = true) {
   const settings = {
     get: (key: SettingKey) =>
       Promise.resolve(key === 'hotels.sendPhotos' ? sendPhotos : settingDefinition(key).default),
   } as never;
-  const hotels: Pick<HotelDetails, 'forOffer'> = { forOffer: () => Promise.resolve(info) };
+  const hotels: Pick<HotelDetails, 'forOffer'> = {
+    forOffer: (_hotel, wait) => {
+      waits.push(wait);
+      return Promise.resolve(info);
+    },
+  };
   return new AiTools(
     { search: unused },
     { options: unused },
@@ -175,5 +182,14 @@ describe('the photos of a room (stage 6, part 5l; the owner: «фотограф�
     const result = await send(toolsWith(WITH_ROOMS));
 
     expect(result.photos?.urls[0]).toBe('https://kompastour.com/useruploads/hotels/h1.jpg');
+  });
+
+  it('waits for the page longer for the photos of a room than for those of the hotel', async () => {
+    waits.length = 0;
+
+    await send(toolsWith(WITH_ROOMS), '№1', 'DELUXE ROOM');
+    await send(toolsWith(WITH_ROOMS));
+
+    expect(waits).toEqual([10_000, 4_000]);
   });
 });

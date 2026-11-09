@@ -24,7 +24,7 @@ describe('the settings registry', () => {
       'ai.contextMessages': 40,
       'ai.dailyBudgetUsd': 5,
       'ai.stoppedDestinations': {
-        countries: 'Египет, Egypt, Шарм-эль-Шейх, Хургада',
+        countries: 'Египет, Egypt, Мисир, Шарм-эль-Шейх, Хургада',
         reason: 'новые визовые правила и условия въезда',
       },
       'pace.silenceSeconds': 8,

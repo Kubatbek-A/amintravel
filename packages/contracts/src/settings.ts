@@ -318,7 +318,7 @@ function stoppedDestinationsSetting(group: SettingGroup): SettingDefinition<Stop
       reason: StoppedDestinationTextSchema,
     }),
     default: Object.freeze({
-      countries: 'Египет, Egypt, Шарм-эль-Шейх, Хургада',
+      countries: 'Египет, Egypt, Мисир, Шарм-эль-Шейх, Хургада',
       reason: 'новые визовые правила и условия въезда',
     }),
     input: {

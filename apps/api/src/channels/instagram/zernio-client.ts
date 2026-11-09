@@ -72,7 +72,7 @@ export interface ZernioClientOptions {
   timeoutMs?: number;
 }
 
-/** How one text is sent. */
+/** How one text or photo is sent. */
 export interface ZernioSendOptions {
   /** Stays the same on every attempt of this part: Zernio replays a 2xx instead of sending again. */
   idempotencyKey: string;
@@ -105,13 +105,41 @@ export class ZernioClient {
     options: ZernioSendOptions,
     signal: AbortSignal,
   ): Promise<void> {
+    await this.#sendMessage(conversationId, { message: text }, options, signal);
+  }
+
+  /**
+   * The same call with one photo at a public address and no text (part 5l). The caption is a text
+   * of its own: given both, Zernio answers 200 even when Instagram refused the text
+   * (`partialFailure`), and that refusal would be lost.
+   */
+  async sendImage(
+    conversationId: string,
+    url: string,
+    options: ZernioSendOptions,
+    signal: AbortSignal,
+  ): Promise<void> {
+    await this.#sendMessage(
+      conversationId,
+      { attachmentUrl: url, attachmentType: 'image' },
+      options,
+      signal,
+    );
+  }
+
+  async #sendMessage(
+    conversationId: string,
+    content: Record<string, string>,
+    options: ZernioSendOptions,
+    signal: AbortSignal,
+  ): Promise<void> {
     const response = await this.#call('send a message', {
       method: 'POST',
       path: `inbox/conversations/${encodeURIComponent(conversationId)}/messages`,
       headers: { 'Idempotency-Key': options.idempotencyKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         accountId: this.#accountId,
-        message: text,
+        ...content,
         ...(options.humanAgent === true
           ? { messagingType: 'MESSAGE_TAG', messageTag: 'HUMAN_AGENT' }
           : {}),

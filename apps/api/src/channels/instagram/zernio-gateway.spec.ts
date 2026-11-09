@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { ChannelSendError, type OutgoingMessage } from '../channel-gateway.js';
-import { ZernioCallError } from './zernio-client.js';
+import { Secret } from '../../config/secret.js';
+import { ZernioCallError, ZernioClient } from './zernio-client.js';
 import { ZERNIO_ECHO_WINDOW_MS, ZernioGateway } from './zernio-gateway.js';
 
 const signal = AbortSignal.timeout(5_000);
 
 function gatewayOf(fail?: (call: number) => Error | undefined) {
-  const calls: { conversationId: string; text: string; key: string; humanAgent?: boolean }[] = [];
+  const calls: {
+    conversationId: string;
+    text?: string;
+    image?: string;
+    key: string;
+    humanAgent?: boolean;
+  }[] = [];
   let clock = 1_000_000;
   const gateway = new ZernioGateway(
     {
@@ -14,6 +21,16 @@ function gatewayOf(fail?: (call: number) => Error | undefined) {
         calls.push({
           conversationId,
           text,
+          key: options.idempotencyKey,
+          ...(options.humanAgent === true ? { humanAgent: true } : {}),
+        });
+        const error = fail?.(calls.length);
+        return error === undefined ? Promise.resolve() : Promise.reject(error);
+      },
+      sendImage: (conversationId, image, options) => {
+        calls.push({
+          conversationId,
+          image,
           key: options.idempotencyKey,
           ...(options.humanAgent === true ? { humanAgent: true } : {}),
         });
@@ -88,7 +105,7 @@ describe('the Zernio gateway', () => {
       ['conv-1', 'ig-1:0'],
       ['conv-1', 'ig-1:1'],
     ]);
-    expect(calls.every(({ text }) => Buffer.byteLength(text, 'utf8') <= 1_000)).toBe(true);
+    expect(calls.every(({ text }) => Buffer.byteLength(text!, 'utf8') <= 1_000)).toBe(true);
   });
 
   it('tags a person’s late text with HUMAN_AGENT, nothing else', async () => {
@@ -145,14 +162,103 @@ describe('the Zernio gateway', () => {
     expect(partly).toMatchObject({ retryable: false, outcomeUnknown: true });
   });
 
-  it('refuses a contact with no conversation and a photo', async () => {
+  it('refuses a contact with no conversation', async () => {
     const { gateway, calls } = gatewayOf();
     await expect(sendError(gateway, message({ numbers: ['12345'] }))).resolves.toMatchObject({
       retryable: false,
     });
-    await expect(
-      sendError(gateway, message({ image: { url: 'https://a/b.jpg', mimeType: 'image/jpeg' } })),
-    ).resolves.toMatchObject({ retryable: false });
     expect(calls).toEqual([]);
+  });
+
+  describe('a photo (part 5l)', () => {
+    const image = { url: 'https://a/b.jpg', mimeType: 'image/jpeg' };
+
+    it('goes by its address, and its caption as a text after it', async () => {
+      const { gateway, calls } = gatewayOf();
+
+      await gateway.send(message({ text: 'Deluxe Room', image }), signal);
+
+      expect(calls).toEqual([
+        { conversationId: 'conv-1', image: 'https://a/b.jpg', key: 'ig-1:0' },
+        { conversationId: 'conv-1', text: 'Deluxe Room', key: 'ig-1:1' },
+      ]);
+    });
+
+    it('needs no caption', async () => {
+      const { gateway, calls } = gatewayOf();
+
+      await gateway.send(message({ text: '', image }), signal);
+
+      expect(calls).toEqual([
+        { conversationId: 'conv-1', image: 'https://a/b.jpg', key: 'ig-1:0' },
+      ]);
+    });
+
+    it('goes with the tag of a person, like the text', async () => {
+      const { gateway, calls } = gatewayOf();
+
+      await gateway.send(message({ text: '', image, humanAgent: true }), signal);
+
+      expect(calls).toEqual([
+        { conversationId: 'conv-1', image: 'https://a/b.jpg', key: 'ig-1:0', humanAgent: true },
+      ]);
+    });
+
+    it('fails like a text when Zernio refuses it, and the caption does not go', async () => {
+      const busy = gatewayOf(() => new ZernioCallError('send a message', 429));
+      await expect(sendError(busy.gateway, message({ image }))).resolves.toMatchObject({
+        retryable: true,
+      });
+      expect(busy.calls).toHaveLength(1);
+
+      const silent = gatewayOf(() => new ZernioCallError('send a message', undefined));
+      await expect(sendError(silent.gateway, message({ image }))).resolves.toMatchObject({
+        retryable: false,
+        outcomeUnknown: true,
+      });
+    });
+
+    it('is not sent again when the caption fails after it', async () => {
+      const { gateway } = gatewayOf((call) =>
+        call === 2 ? new ZernioCallError('send a message', 429) : undefined,
+      );
+
+      await expect(sendError(gateway, message({ image }))).resolves.toMatchObject({
+        retryable: false,
+        outcomeUnknown: true,
+      });
+    });
+  });
+});
+
+describe('the Zernio client', () => {
+  it('sends a photo by its address, as an image, without a text', async () => {
+    const seen: { url: string; init: RequestInit }[] = [];
+    const client = new ZernioClient({
+      apiKey: new Secret('key'),
+      accountId: 'account-1',
+      fetch: (url, init) => {
+        seen.push({ url: url as string, init: init! });
+        return Promise.resolve(new Response('{}', { status: 200 }));
+      },
+    });
+
+    await client.sendImage(
+      'conv/1',
+      'https://a/b.jpg',
+      { idempotencyKey: 'ig-1:0', humanAgent: true },
+      signal,
+    );
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.url).toBe('https://zernio.com/api/v1/inbox/conversations/conv%2F1/messages');
+    expect(seen[0]!.init.headers).toMatchObject({ 'Idempotency-Key': 'ig-1:0' });
+    expect(JSON.parse(seen[0]!.init.body as string)).toEqual({
+      accountId: 'account-1',
+      attachmentUrl: 'https://a/b.jpg',
+      attachmentType: 'image',
+      messagingType: 'MESSAGE_TAG',
+      messageTag: 'HUMAN_AGENT',
+    });
   });
 });

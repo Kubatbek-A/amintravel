@@ -465,7 +465,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       {
         text: 'Здравствуйте! Хочу на море с семьёй.',
-        expect: { search: false, lead: false, handoff: false, mentions: [/—/u] },
+        expect: { search: false, lead: false, handoff: false, mentions: [/^—\s/mu] },
       },
     ],
   },
@@ -523,6 +523,18 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: 'Саламатсызбы! Жайында деңизге эс алууга баргым келет, эмне сунуштайсыз?',
         expect: { search: false, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    id: 'ky-05-short-questions',
+    language: 'ky',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Саламатсызбы! Үй-бүлөм менен деңизге баргым келет.',
+        expect: { search: false, lead: false, handoff: false, mentions: [/^—\s/mu] },
       },
     ],
   },

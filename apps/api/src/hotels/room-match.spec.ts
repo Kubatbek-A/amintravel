@@ -31,6 +31,11 @@ describe('which room of the page a name of a room is (stage 6, part 5l)', () => 
   it('gives no room of another kind', () => {
     expect(name('Family Room')).toBeUndefined();
     expect(name('Deluxe Villa')).toBeUndefined();
+    expect(name('Deluxe Swim Up Room')).toBeUndefined();
+    expect(name('Deluxe Beachfront Room')).toBeUndefined();
+    expect(name('Family Deluxe Room')).toBeUndefined();
+    expect(matchRoom([{ name: 'Suite' }], 'Two Bedroom Suite')).toBeUndefined();
+    expect(matchRoom([{ name: 'Deluxe Room' }], 'Deluxe Room Sea View')?.name).toBe('Deluxe Room');
   });
 
   it('gives no room when two fit equally or none does', () => {

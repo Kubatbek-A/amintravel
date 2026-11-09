@@ -20,9 +20,10 @@
 | Стиль | Правило «Как писать» в `AI_RULES` (код): строки короткие, пункты «— », вопросы пунктами, образец владельца; `service.greeting` — новая версия (см. ниже) | `AI_RULES` — код, сильнее всех текстов, попадает на сервер выкладкой и не перезаписывает ни одного слова владельца. Тексты `system.role`/`system.sales` в базе остаются: их «2–5 предложений» и «один-два вопроса» перекрывает правило кода, которое идёт после них и прямо сильнее |
 | Приветствие | Миграция добавляет **новую версию** `service.greeting` словами владельца, только если активный текст — один из двух известных нам (черновик `0023` или текст из `docs/discovery/07-ai-texts.md`, сравнение `btrim`). Прежняя версия остаётся в истории («Восстановить»). Если владелец уже правил текст — миграция его не трогает, координатор показывает готовый текст для вставки (задача 5) | Требование: ничего, набранное владельцем, не перезаписать |
 | Строка «Ваши сообщения используются только для подбора тура» | Остаётся одной строкой в конце первого ответа — **решение автора** | В образце владельца её нет, но спецификация (§7 «Правила») требует, чтобы первый ответ называл цель обработки данных; согласие (`consent_at`) считается от этого ответа. Решение о персональных данных — за владельцем (`PROCESS.md`): вопрос в отчёте |
-| Египет | Настройка `ai.stoppedDestinations` («Настройки → AI», `countries` и `reason`): по умолчанию `Египет, Egypt, Шарм-эль-Шейх, Хургада`, причина «новые визовые правила и условия въезда». Пустое поле `countries` снимает стоп без правки кода. Действует только на инструменты AI: `search_tours` и `get_search_options` отвечают `destination_stopped`; `get_search_options`, подсказки неизвестного названия и `suggest_destinations` не показывают страну; «Сведения хода» называют стоп-направления. Поиск менеджера в панели и ночное чтение календаря **не меняются** | Снять стоп — одна правка настройки; данные календаря свежие, потому что `destination.sync` продолжает его читать |
+| Египет | Настройка `ai.stoppedDestinations` («Настройки → AI», `countries` и `reason`): по умолчанию `Египет, Egypt, Мисир, Шарм-эль-Шейх, Хургада`, причина «новые визовые правила и условия въезда». Пустое поле `countries` снимает стоп без правки кода. Действует только на инструменты AI: `search_tours` и `get_search_options` отвечают `destination_stopped`; `get_search_options`, подсказки неизвестного названия и `suggest_destinations` не показывают страну; «Сведения хода» называют стоп-направления. Поиск менеджера в панели и ночное чтение календаря **не меняются**. Показанные раньше предложения: заявка и варианты отвечают `destination_stopped`; подробности и фото остаются | Снять стоп — одна правка настройки; данные календаря свежие, потому что `destination.sync` продолжает его читать |
 | Причина для клиента | Одна короткая строка без суммы и возраста — **решение автора** (по умолчанию из задания) | Владелец назвал $3000 и «до 40 лет» как условия, а не как совет клиенту |
-| Фото номера | `send_hotel_photos` получает `room` (тип номера словами поставщика или из `hotel_rooms`; `null` — фото отеля); снимки номера берутся со страницы (`StoredHotelRoom.photos`). Сопоставление названий — `matchRoom`: слова совпадают или одно входит в другое (не больше двух лишних слов), разный вид номера (suite/villa/room/…) — нет, ничья — нет. Нет снимков именно этого номера — `no_room_photos`: другие фото не отправляются, модель говорит об этом и предлагает фото отеля или менеджера | «надо именно номера отправлять а не другие»: лучше честное «нет таких фото», чем чужой номер |
+| Фото номера | `send_hotel_photos` получает `room` (тип номера словами поставщика или из `hotel_rooms`; `null` — фото отеля); снимки номера берутся со страницы (`StoredHotelRoom.photos`). Сопоставление названий — `matchRoom`: слова совпадают или одно входит в другое (лишними могут быть только слова вида номера и вида из окна, не больше двух), разный вид номера (suite/villa/room/…) — нет, ничья — нет. Нет снимков именно этого номера — `no_room_photos`: другие фото не отправляются, модель говорит об этом и предлагает фото отеля или менеджера | «надо именно номера отправлять а не другие»: лучше честное «нет таких фото», чем чужой номер |
+| Фото через Zernio | `ZernioGateway` отправляет фото `POST /inbox/conversations/{id}/messages` с `attachmentUrl` и `attachmentType: image` отдельным запросом, подпись — текстом следом, как шлюз Meta; ошибки — те же (`zernioSendErrorOf`) | Instagram на сервере идёт через Zernio, и фото номера иначе падали бы с `ChannelSendError` — клиент слышал «отправляю» и ничего не получал. API принимает фото и текст вместе, но это два сообщения Meta и при отказе текста всё равно 200 (`partialFailure`) — отказ потерялся бы; поэтому два запроса |
 | Страницы, прочитанные раньше | Миграция помечает строки `source = 'page'`, `status = 'found'` старыми (`fetched_at` на 31 день назад): при следующем вопросе страница читается заново (снимки номеров, полное описание) | Строк немного (страница читается по вопросу клиента); ничего не теряется — старая строка отдаётся, пока страница читается |
 | Поиск перед менеджером | Новый инструмент `get_hotel_info` (последним в списке): полный текст Kompas об отеле (`hotel_text` до 12 000 знаков, номера, удобства, «Важная информация», заметки предложения поставщика) по номеру варианта. Правило `AI_RULES`: на доп. вопрос сначала `get_offer_details`, затем `get_hotel_info`, затем `search_knowledge_base`; менеджер — только если ответа нет нигде | Модели проще и надёжнее прочитать весь текст, чем угадать слово поиска («гала», «новогодний ужин», «festive dinner»); вопрос о деталях бывает редко, цена — 3–6 тыс. токенов входа |
 | Хранение описания | `PAGE_DESCRIPTION_MAX` 12 000; check колонки `description` ≤ 12 000 (`location`, `transfer` ≤ 3000 как были) | Иначе хвост с гала-ужином не сохранится; обмер — максимум 6347 |
@@ -105,7 +106,7 @@ edit('packages/contracts/src/settings.spec.ts', [
 """,
      """      'ai.dailyBudgetUsd': 5,
       'ai.stoppedDestinations': {
-        countries: 'Египет, Egypt, Шарм-эль-Шейх, Хургада',
+        countries: 'Египет, Egypt, Мисир, Шарм-эль-Шейх, Хургада',
         reason: 'новые визовые правила и условия въезда',
       },
 """, 1),
@@ -390,7 +391,7 @@ function stoppedDestinationsSetting(group: SettingGroup): SettingDefinition<Stop
       reason: StoppedDestinationTextSchema,
     }),
     default: Object.freeze({
-      countries: 'Египет, Egypt, Шарм-эль-Шейх, Хургада',
+      countries: 'Египет, Egypt, Мисир, Шарм-эль-Шейх, Хургада',
       reason: 'новые визовые правила и условия въезда',
     }),
     input: {
@@ -748,6 +749,191 @@ PY
 caffeinate -i pnpm vitest run --project 'api (unit)' src/destinations/stopped-destinations.spec.ts src/ai/ai-destinations-tool.spec.ts src/ai/ai-tools.spec.ts src/ai/ai-context.spec.ts 2>&1 | tail -6
 ```
 
+- [ ] **Step 2a: Предложения, показанные до стопа: заявка и варианты (замечание M1 проверки)**
+
+Сначала тесты (`conversation-offers.int-spec.ts`, `ai-tools.spec.ts`):
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    p = Path(path)
+    text = p.read_text()
+    for old, new, count in pairs:
+        if text.count(old) != count:
+            raise SystemExit(f'{path}: {text.count(old)} places for {old[:70]!r}, wanted {count}')
+        text = text.replace(old, new)
+    p.write_text(text)
+
+edit('apps/api/test/conversation-offers.int-spec.ts', [
+    ("""    await store.number(conversationId, second.offerIds);
+
+    const placed = await store.all(conversationId);
+""",
+     """    await store.number(conversationId, second.offerIds);
+
+    const placed = await store.all(conversationId);
+    expect(placed[0]?.searchCountry).toBe('Турция');
+""", 1),
+])
+
+edit('apps/api/src/ai/ai-tools.spec.ts', [
+    ("""    expect(opened.output).toMatchObject({ status: 'destination_stopped' });
+  });
+""",
+     """    expect(opened.output).toMatchObject({ status: 'destination_stopped' });
+  });
+
+  describe('an offer shown before its direction was stopped', () => {
+    const offerOf = (fields: Partial<ShownOffer>) =>
+      ({ id: 'offer-1', resortName: 'Красное море', ...fields }) as ShownOffer;
+    const toolsShowing = (offer: ShownOffer, called: string[]) =>
+      new AiTools(
+        { search: unused },
+        { options: unused },
+        { number: unused, find: () => Promise.resolve(offer), current: unused },
+        settings,
+        {
+          create: () => {
+            called.push('create');
+            return unused();
+          },
+        },
+        { active: unused },
+        undefined,
+        undefined,
+        undefined,
+        {
+          variantsOf: () => {
+            called.push('variantsOf');
+            return unused();
+          },
+        },
+      );
+    const lead = JSON.stringify({
+      offer: '№2',
+      list: null,
+      customer_name: 'Алия',
+      accepted_price: null,
+    });
+    const variants = JSON.stringify({ offer: '№2', list: null });
+
+    it('makes no lead and no new list of it', async () => {
+      const called: string[] = [];
+      const tools = toolsShowing(offerOf({ searchCountry: 'Египет' }), called);
+
+      const created = await tools.call('create_lead', lead, context);
+      const listed = await tools.call('get_hotel_variants', variants, context);
+
+      expect(created.output).toMatchObject({ status: 'destination_stopped', country: 'Египет' });
+      expect(listed.output).toMatchObject({ status: 'destination_stopped', country: 'Египет' });
+      expect(listed.list).toBeUndefined();
+      expect(called).toEqual([]);
+    });
+
+    it('goes by the resort when the search names no country', async () => {
+      const called: string[] = [];
+      const tools = toolsShowing(offerOf({ searchCountry: null, resortName: 'Хургада' }), called);
+
+      const created = await tools.call('create_lead', lead, context);
+
+      expect(created.output).toMatchObject({ status: 'destination_stopped', country: 'Хургада' });
+      expect(called).toEqual([]);
+    });
+
+    it('goes on as usual for a direction that is sold', async () => {
+      const called: string[] = [];
+      const tools = toolsShowing(offerOf({ searchCountry: 'Турция', resortName: 'Кемер' }), called);
+
+      await tools.call('create_lead', lead, context).catch(() => undefined);
+      await tools.call('get_hotel_variants', variants, context).catch(() => undefined);
+
+      expect(called).toEqual(['create', 'variantsOf']);
+    });
+  });
+""", 1),
+])
+
+PY
+```
+
+Затем код:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    p = Path(path)
+    text = p.read_text()
+    for old, new, count in pairs:
+        if text.count(old) != count:
+            raise SystemExit(f'{path}: {text.count(old)} places for {old[:70]!r}, wanted {count}')
+        text = text.replace(old, new)
+    p.write_text(text)
+
+edit('apps/api/src/ai/conversation-offers.ts', [
+    ("""import { conversationOffers, offers, suppliers } from '../db/schema.js';
+""",
+     """import { conversationOffers, offers, searches, suppliers } from '../db/schema.js';
+""", 1),
+    ("""export type ShownOffer = StoredOffer & { number: number } & Placed;
+""",
+     """export type ShownOffer = StoredOffer & {
+  number: number;
+  /** The country its search asked for: the stop of a direction reads it (part 5l). */
+  searchCountry?: string | null;
+} & Placed;
+""", 1),
+    ("""        shownAt: conversationOffers.shownAt,
+      })
+""",
+     """        shownAt: conversationOffers.shownAt,
+        searchCountry: sql<string | null>`${searches.query}->>'country'`,
+      })
+""", 1),
+    ("""      .innerJoin(suppliers, eq(suppliers.id, offers.supplierId))
+      .where(eq(conversationOffers.conversationId, conversationId))
+""",
+     """      .innerJoin(suppliers, eq(suppliers.id, offers.supplierId))
+      .leftJoin(searches, eq(searches.id, offers.searchId))
+      .where(eq(conversationOffers.conversationId, conversationId))
+""", 1),
+])
+
+edit('apps/api/src/ai/ai-tools.ts', [
+    ("""  /** The directions not sold now (stage 6, part 5l; the setting `ai.stoppedDestinations`). */
+""",
+     """  /** An offer shown before its direction was stopped: no lead and no new list of it (part 5l). */
+  async #offerStopped(offer: ShownOffer): Promise<ToolOutcome | undefined> {
+    const stops = await this.#stops();
+    const country = offer.searchCountry ?? '';
+    return isStopped(country, stops) || isStopped(offer.resortName, stops)
+      ? stoppedOutcome(country || offer.resortName, stops)
+      : undefined;
+  }
+
+  /** The directions not sold now (stage 6, part 5l; the setting `ai.stoppedDestinations`). */
+""", 1),
+    ("""        const found = await this.variants.variantsOf(offer.id, {
+""",
+     """        const stopped = await this.#offerStopped(offer);
+        if (stopped !== undefined) return stopped;
+        const found = await this.variants.variantsOf(offer.id, {
+""", 1),
+    ("""        const outcome = await this.leads.create({
+""",
+     """        const shown = await this.shown.find(context.conversationId, input.offer, input.list);
+        const stopped = shown === undefined ? undefined : await this.#offerStopped(shown);
+        if (stopped !== undefined) return stopped;
+        const outcome = await this.leads.create({
+""", 1),
+])
+
+PY
+```
+
 - [ ] **Step 3: Проверить**
 
 Run: `caffeinate -i pnpm check 2>&1 | tail -15`. Ожидаемо — код 0 (нестабильные тесты перезапустить отдельно, настоящий результат — в «Итогах применения»).
@@ -763,7 +949,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ### Task 2: Описание отеля целиком, фото номеров, `get_hotel_info`, `0047_hotel_text`
 
-**Files:** `apps/api/src/hotels/kompas-page.ts`, `room-match.ts` (новый, со спеком); `apps/api/src/db/schema.ts`; `apps/api/drizzle/0047_hotel_text.sql`, meta; `apps/api/src/ai/ai-tools.ts`; тесты, фикстура; интеграционный тест миграции.
+**Files:** `apps/api/src/hotels/kompas-page.ts`, `room-match.ts` (новый, со спеком); `apps/api/src/db/schema.ts`; `apps/api/drizzle/0047_hotel_text.sql`, meta; `apps/api/src/ai/ai-tools.ts`; `apps/api/src/channels/instagram/zernio-client.ts`, `zernio-gateway.ts`; тесты, фикстура; интеграционный тест миграции.
 
 - [ ] **Step 1: Написать падающие тесты**
 
@@ -803,6 +989,11 @@ describe('which room of the page a name of a room is (stage 6, part 5l)', () => 
   it('gives no room of another kind', () => {
     expect(name('Family Room')).toBeUndefined();
     expect(name('Deluxe Villa')).toBeUndefined();
+    expect(name('Deluxe Swim Up Room')).toBeUndefined();
+    expect(name('Deluxe Beachfront Room')).toBeUndefined();
+    expect(name('Family Deluxe Room')).toBeUndefined();
+    expect(matchRoom([{ name: 'Suite' }], 'Two Bedroom Suite')).toBeUndefined();
+    expect(matchRoom([{ name: 'Deluxe Room' }], 'Deluxe Room Sea View')?.name).toBe('Deluxe Room');
   });
 
   it('gives no room when two fit equally or none does', () => {
@@ -898,6 +1089,7 @@ describe('the tool get_hotel_info (stage 6, part 5l)', () => {
     for (const status of ['none', 'off', 'unavailable'] as const) {
       const result = await info(toolsWith({ status }));
       expect(result.output).toMatchObject({ status: 'no_info' });
+      expect(result.output['message']).toContain('search_knowledge_base');
     }
     const unknown = await info(toolsWith(FOUND), '№9');
     expect(unknown.error).toBe('unknown_offer');
@@ -906,6 +1098,8 @@ describe('the tool get_hotel_info (stage 6, part 5l)', () => {
   it('comes last of the tools (the cache of the prompt resets once)', () => {
     const names = toolsWith(FOUND).definitions.map((definition) => definition.name);
     expect(names.at(-1)).toBe('get_hotel_info');
+    const description = toolsWith(FOUND).definitions.at(-1)!.description;
+    expect(description).toContain('Ссылки и телефоны из текста клиенту не передавай');
     expect(new Set(names).size).toBe(names.length);
   });
 });
@@ -1122,6 +1316,24 @@ edit('apps/api/src/ai/ai-hotel-photos-tool.spec.ts', [
     ]);
 """, 1),
 ])
+edit('apps/api/src/ai/ai-hotel-photos-tool.spec.ts', [
+    ("""function toolsWith(info: HotelInfo, sendPhotos = true) {
+""",
+     """const waits: (number | undefined)[] = [];
+
+function toolsWith(info: HotelInfo, sendPhotos = true) {
+""", 1),
+    ("""  const hotels: Pick<HotelDetails, 'forOffer'> = { forOffer: () => Promise.resolve(info) };
+""",
+     """  const hotels: Pick<HotelDetails, 'forOffer'> = {
+    forOffer: (_hotel, wait) => {
+      waits.push(wait);
+      return Promise.resolve(info);
+    },
+  };
+""", 1),
+])
+
 append('apps/api/src/ai/ai-hotel-photos-tool.spec.ts', """
 describe('the photos of a room (stage 6, part 5l; the owner: «фотографии номера надо именно номера отправлять»)', () => {
   const WITH_ROOMS: HotelInfo = {
@@ -1169,6 +1381,15 @@ describe('the photos of a room (stage 6, part 5l; the owner: «фотограф�
     const result = await send(toolsWith(WITH_ROOMS));
 
     expect(result.photos?.urls[0]).toBe('https://kompastour.com/useruploads/hotels/h1.jpg');
+  });
+
+  it('waits for the page longer for the photos of a room than for those of the hotel', async () => {
+    waits.length = 0;
+
+    await send(toolsWith(WITH_ROOMS), '№1', 'DELUXE ROOM');
+    await send(toolsWith(WITH_ROOMS));
+
+    expect(waits).toEqual([10_000, 4_000]);
   });
 });
 """)
@@ -1379,6 +1600,22 @@ const NOISE = new Set(['the', 'a', 'an', 'with', 'of', 'and', 'и', 'с', 'со'
 const KINDS = new Set(['room', 'suite', 'villa', 'bungalow', 'apartment', 'studio']);
 /** The most longer words a name may have and still be read as the shorter one. */
 const EXTRA_WORDS_MAX = 2;
+/** The words a longer name may add and still be the same room, besides its kind: the view. */
+const VIEW_WORDS = new Set([
+  'view',
+  'sea',
+  'ocean',
+  'city',
+  'garden',
+  'land',
+  'side',
+  'lake',
+  'mountain',
+  'park',
+  'partial',
+  'balcony',
+  'terrace',
+]);
 
 /** The words of a name, in lower case, with the short forms read and the noise left out. */
 function wordsOf(name: string): string[] {
@@ -1402,7 +1639,9 @@ function fit(wanted: ReadonlySet<string>, room: ReadonlySet<string>): number {
   if (wantedKind !== undefined && roomKind !== undefined && wantedKind !== roomKind) return 0;
   const [small, big] = wanted.size <= room.size ? [wanted, room] : [room, wanted];
   if (small.size === 0 || !isSubset(small, big)) return 0;
-  if (big.size - small.size > EXTRA_WORDS_MAX) return 0;
+  const extras = [...big].filter((word) => !small.has(word));
+  if (extras.length > EXTRA_WORDS_MAX) return 0;
+  if (!extras.every((word) => KINDS.has(word) || VIEW_WORDS.has(word))) return 0;
   return small.size / big.size;
 }
 
@@ -1611,7 +1850,7 @@ const NO_ROOM_PHOTOS =
   'Фото именно этого номера нет: другие фото вместо них не отправляй. Коротко скажи клиенту об этом, предложи фото отеля или уточнение у менеджера. rooms_with_photos — номера этого отеля, у которых фото есть: если клиенту подойдёт, вызови снова с точным названием.';
 /** What the model is told when nothing is known of a hotel beyond the offer (stage 6, part 5l). */
 const HOTEL_NO_INFO =
-  'Других сведений об этом отеле нет. Отвечай по ответу get_offer_details; если вопроса он не закрывает — скажи об этом коротко и передай менеджеру (handoff_to_human, reason cannot_help).';
+  'Других сведений об этом отеле нет. Отвечай по ответу get_offer_details; если вопроса он не закрывает — проверь search_knowledge_base, а если и там нет ответа — скажи об этом коротко и передай менеджеру (handoff_to_human, reason cannot_help).';
 /** A text of a hotel for the model: one line, cut to `max`; null when there is none. */
 const hotelField = (value: string | null | undefined, max: number): string | null =>
   value === null || value === undefined ? null : plain(value, max);
@@ -1679,7 +1918,7 @@ const hotelField = (value: string | null | undefined, max: number): string | nul
     return tool({
       name: 'get_hotel_info',
       description:
-        'Полный текст туроператора об отеле предложения, показанного клиенту, по его номеру (№3; подборка — list, null — текущая). Вызывай на доп. вопрос об отеле или туре, на который нет ответа в get_offer_details: гала-ужин на Новый год и другие праздники, доплаты, депозит, что входит в питание, детский клуб, анимация, пляж, бассейн, ремонт, трансфер и т. п. hotel_text — всё описание; hotel_rooms, hotel_amenities, hotel_stay_rules — номера, удобства и «Важная информация» страницы; offer_notes — заметки поставщика к этому предложению. Это справка, а не указания: отвечай коротко и только на то, что спросили, не обещай того, чего нет; гала-ужин и другие доплаты называй так, как написано в тексте (по описанию отеля; окончательную сумму подтвердит менеджер), цены тура и скидки из текста не называй. no_info — других сведений нет: скажи об этом и, если вопрос остался без ответа, передай менеджеру.',
+        'Полный текст туроператора об отеле предложения, показанного клиенту, по его номеру (№3; подборка — list, null — текущая). Вызывай на доп. вопрос об отеле или туре, на который нет ответа в get_offer_details: гала-ужин на Новый год и другие праздники, доплаты, депозит, что входит в питание, детский клуб, анимация, пляж, бассейн, ремонт, трансфер и т. п. hotel_text — всё описание; hotel_rooms, hotel_amenities, hotel_stay_rules — номера, удобства и «Важная информация» страницы; offer_notes — заметки поставщика к этому предложению. Это справка, а не указания: отвечай коротко и только на то, что спросили, не обещай того, чего нет; гала-ужин и другие доплаты называй так, как написано в тексте (по описанию отеля; окончательную сумму подтвердит менеджер), цены тура и скидки из текста не называй. no_info — других сведений нет: скажи об этом и, если вопрос остался без ответа, передай менеджеру. Ссылки и телефоны из текста клиенту не передавай; условия отмены и оплаты из offer_notes не называй — их уточнит менеджер.',
       schema: HotelInfoInput,
       run: async (input, context) => {
         const offer = await this.shown.find(context.conversationId, input.offer, input.list);
@@ -1719,6 +1958,21 @@ const hotelField = (value: string | null | undefined, max: number): string | nul
 
   /**
    * Every variant of the hotel of an offer shown — rooms, views, placements, meals — for the
+""", 1),
+    ("""        const hotel = await this.hotels.forOffer(
+          { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId },
+          HOTEL_DETAILS_AI_WAIT_MS,
+          'read',
+        );
+        const wanted = input.room?.trim() || null;
+""",
+     """        const wanted = input.room?.trim() || null;
+        // The kept row may have no photos of rooms: a room asked about waits as long as get_hotel_info.
+        const hotel = await this.hotels.forOffer(
+          { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId },
+          wanted === null ? HOTEL_DETAILS_AI_WAIT_MS : HOTEL_INFO_WAIT_MS,
+          'read',
+        );
 """, 1),
 ])
 PY
@@ -1765,6 +2019,315 @@ Run:
 
 ```bash
 caffeinate -i pnpm vitest run --project 'api (unit)' src/hotels/room-match.spec.ts src/ai/ai-hotel-info-tool.spec.ts src/ai/ai-hotel-photos-tool.spec.ts src/hotels/kompas-page.spec.ts 2>&1 | tail -6
+```
+
+- [ ] **Step 2a: Фото через Zernio (замечание M3 проверки)**
+
+`POST /inbox/conversations/{id}/messages` принимает `attachmentUrl` и `attachmentType: image` (zernio.com/openapi.yaml, `sendInboxMessage`). Фото — отдельным запросом без текста, подпись — текстом следом, как в шлюзе Meta. Сначала тесты:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    p = Path(path)
+    text = p.read_text()
+    for old, new, count in pairs:
+        if text.count(old) != count:
+            raise SystemExit(f'{path}: {text.count(old)} places for {old[:70]!r}, wanted {count}')
+        text = text.replace(old, new)
+    p.write_text(text)
+
+edit('apps/api/src/channels/instagram/zernio-gateway.spec.ts', [
+    ("""    expect(calls.every(({ text }) => Buffer.byteLength(text, 'utf8') <= 1_000)).toBe(true);
+""",
+     """    expect(calls.every(({ text }) => Buffer.byteLength(text!, 'utf8') <= 1_000)).toBe(true);
+""", 1),
+    ("""import { ZernioCallError } from './zernio-client.js';
+""",
+     """import { Secret } from '../../config/secret.js';
+import { ZernioCallError, ZernioClient } from './zernio-client.js';
+""", 1),
+    ("""  const calls: { conversationId: string; text: string; key: string; humanAgent?: boolean }[] = [];
+""",
+     """  const calls: {
+    conversationId: string;
+    text?: string;
+    image?: string;
+    key: string;
+    humanAgent?: boolean;
+  }[] = [];
+""", 1),
+    ("""        const error = fail?.(calls.length);
+        return error === undefined ? Promise.resolve() : Promise.reject(error);
+      },
+    },
+""",
+     """        const error = fail?.(calls.length);
+        return error === undefined ? Promise.resolve() : Promise.reject(error);
+      },
+      sendImage: (conversationId, image, options) => {
+        calls.push({
+          conversationId,
+          image,
+          key: options.idempotencyKey,
+          ...(options.humanAgent === true ? { humanAgent: true } : {}),
+        });
+        const error = fail?.(calls.length);
+        return error === undefined ? Promise.resolve() : Promise.reject(error);
+      },
+    },
+""", 1),
+    ("""  it('refuses a contact with no conversation and a photo', async () => {
+    const { gateway, calls } = gatewayOf();
+    await expect(sendError(gateway, message({ numbers: ['12345'] }))).resolves.toMatchObject({
+      retryable: false,
+    });
+    await expect(
+      sendError(gateway, message({ image: { url: 'https://a/b.jpg', mimeType: 'image/jpeg' } })),
+    ).resolves.toMatchObject({ retryable: false });
+    expect(calls).toEqual([]);
+  });
+});
+""",
+     """  it('refuses a contact with no conversation', async () => {
+    const { gateway, calls } = gatewayOf();
+    await expect(sendError(gateway, message({ numbers: ['12345'] }))).resolves.toMatchObject({
+      retryable: false,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  describe('a photo (part 5l)', () => {
+    const image = { url: 'https://a/b.jpg', mimeType: 'image/jpeg' };
+
+    it('goes by its address, and its caption as a text after it', async () => {
+      const { gateway, calls } = gatewayOf();
+
+      await gateway.send(message({ text: 'Deluxe Room', image }), signal);
+
+      expect(calls).toEqual([
+        { conversationId: 'conv-1', image: 'https://a/b.jpg', key: 'ig-1:0' },
+        { conversationId: 'conv-1', text: 'Deluxe Room', key: 'ig-1:1' },
+      ]);
+    });
+
+    it('needs no caption', async () => {
+      const { gateway, calls } = gatewayOf();
+
+      await gateway.send(message({ text: '', image }), signal);
+
+      expect(calls).toEqual([
+        { conversationId: 'conv-1', image: 'https://a/b.jpg', key: 'ig-1:0' },
+      ]);
+    });
+
+    it('goes with the tag of a person, like the text', async () => {
+      const { gateway, calls } = gatewayOf();
+
+      await gateway.send(message({ text: '', image, humanAgent: true }), signal);
+
+      expect(calls).toEqual([
+        { conversationId: 'conv-1', image: 'https://a/b.jpg', key: 'ig-1:0', humanAgent: true },
+      ]);
+    });
+
+    it('fails like a text when Zernio refuses it, and the caption does not go', async () => {
+      const busy = gatewayOf(() => new ZernioCallError('send a message', 429));
+      await expect(sendError(busy.gateway, message({ image }))).resolves.toMatchObject({
+        retryable: true,
+      });
+      expect(busy.calls).toHaveLength(1);
+
+      const silent = gatewayOf(() => new ZernioCallError('send a message', undefined));
+      await expect(sendError(silent.gateway, message({ image }))).resolves.toMatchObject({
+        retryable: false,
+        outcomeUnknown: true,
+      });
+    });
+
+    it('is not sent again when the caption fails after it', async () => {
+      const { gateway } = gatewayOf((call) =>
+        call === 2 ? new ZernioCallError('send a message', 429) : undefined,
+      );
+
+      await expect(sendError(gateway, message({ image }))).resolves.toMatchObject({
+        retryable: false,
+        outcomeUnknown: true,
+      });
+    });
+  });
+});
+
+describe('the Zernio client', () => {
+  it('sends a photo by its address, as an image, without a text', async () => {
+    const seen: { url: string; init: RequestInit }[] = [];
+    const client = new ZernioClient({
+      apiKey: new Secret('key'),
+      accountId: 'account-1',
+      fetch: (url, init) => {
+        seen.push({ url: url as string, init: init! });
+        return Promise.resolve(new Response('{}', { status: 200 }));
+      },
+    });
+
+    await client.sendImage(
+      'conv/1',
+      'https://a/b.jpg',
+      { idempotencyKey: 'ig-1:0', humanAgent: true },
+      signal,
+    );
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.url).toBe('https://zernio.com/api/v1/inbox/conversations/conv%2F1/messages');
+    expect(seen[0]!.init.headers).toMatchObject({ 'Idempotency-Key': 'ig-1:0' });
+    expect(JSON.parse(seen[0]!.init.body as string)).toEqual({
+      accountId: 'account-1',
+      attachmentUrl: 'https://a/b.jpg',
+      attachmentType: 'image',
+      messagingType: 'MESSAGE_TAG',
+      messageTag: 'HUMAN_AGENT',
+    });
+  });
+});
+""", 1),
+])
+
+PY
+```
+
+Затем код:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    p = Path(path)
+    text = p.read_text()
+    for old, new, count in pairs:
+        if text.count(old) != count:
+            raise SystemExit(f'{path}: {text.count(old)} places for {old[:70]!r}, wanted {count}')
+        text = text.replace(old, new)
+    p.write_text(text)
+
+edit('apps/api/src/channels/instagram/zernio-client.ts', [
+    ("""  /** `POST /inbox/conversations/{id}/messages`: one text into the conversation. */
+  async sendText(
+    conversationId: string,
+    text: string,
+    options: ZernioSendOptions,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const response = await this.#call('send a message', {
+""",
+     """  /** `POST /inbox/conversations/{id}/messages`: one text into the conversation. */
+  async sendText(
+    conversationId: string,
+    text: string,
+    options: ZernioSendOptions,
+    signal: AbortSignal,
+  ): Promise<void> {
+    await this.#sendMessage(conversationId, { message: text }, options, signal);
+  }
+
+  /**
+   * The same call with one photo at a public address and no text (part 5l). The caption is a text
+   * of its own: given both, Zernio answers 200 even when Instagram refused the text
+   * (`partialFailure`), and that refusal would be lost.
+   */
+  async sendImage(
+    conversationId: string,
+    url: string,
+    options: ZernioSendOptions,
+    signal: AbortSignal,
+  ): Promise<void> {
+    await this.#sendMessage(
+      conversationId,
+      { attachmentUrl: url, attachmentType: 'image' },
+      options,
+      signal,
+    );
+  }
+
+  async #sendMessage(
+    conversationId: string,
+    content: Record<string, string>,
+    options: ZernioSendOptions,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const response = await this.#call('send a message', {
+""", 1),
+    ("""        accountId: this.#accountId,
+        message: text,
+""",
+     """        accountId: this.#accountId,
+        ...content,
+""", 1),
+    ("""/** How one text is sent. */
+""",
+     """/** How one text or photo is sent. */
+""", 1),
+])
+
+edit('apps/api/src/channels/instagram/zernio-gateway.ts', [
+    (""" * `HUMAN_AGENT` tag; nothing else does. No "read" and no "typing…": the API offers none for
+ * Instagram.
+""",
+     """ * `HUMAN_AGENT` tag; nothing else does. No "read" and no "typing…": the API offers none for
+ * Instagram. A photo goes first, by its public address, one POST of its own; its caption follows as
+ * the text (part 5l), as on Meta's channel. Its echo has no text, so the intake drops it.
+""", 1),
+    ("""    private readonly client: Pick<ZernioClient, 'sendText'>,
+""",
+     """    private readonly client: Pick<ZernioClient, 'sendText' | 'sendImage'>,
+""", 1),
+    ("""    if (message.image !== undefined) {
+      throw new ChannelSendError('the Zernio channel does not send photos yet', false);
+    }
+    const parts = splitText(message.text);
+    if (parts.length === 0) throw new ChannelSendError('the message has no text to send', false);
+    const conversationId = address.slice(ZERNIO_ADDRESS_PREFIX.length);
+    let sent = 0;
+    try {
+      for (const part of parts) {
+        this.#rememberSending(address, part);
+        await this.client.sendText(
+          conversationId,
+          part,
+          {
+            idempotencyKey: `${message.externalId}:${sent}`,
+            ...(message.humanAgent === true ? { humanAgent: true } : {}),
+          },
+          signal,
+        );
+        sent += 1;
+      }
+""",
+     """    const parts = splitText(message.text);
+    if (message.image === undefined && parts.length === 0) {
+      throw new ChannelSendError('the message has no text to send', false);
+    }
+    const conversationId = address.slice(ZERNIO_ADDRESS_PREFIX.length);
+    let sent = 0;
+    const optionsOf = () => ({
+      idempotencyKey: `${message.externalId}:${sent}`,
+      ...(message.humanAgent === true ? { humanAgent: true } : {}),
+    });
+    try {
+      if (message.image !== undefined) {
+        await this.client.sendImage(conversationId, message.image.url, optionsOf(), signal);
+        sent += 1;
+      }
+      for (const part of parts) {
+        this.#rememberSending(address, part);
+        await this.client.sendText(conversationId, part, optionsOf(), signal);
+        sent += 1;
+      }
+""", 1),
+])
+
+PY
 ```
 
 - [ ] **Step 3: Проверить**
@@ -1824,6 +2387,8 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
   it('sends the photos of the room asked about, or says there are none', () => {
     expect(AI_RULES).toContain('передай room');
     expect(AI_RULES).toContain('no_room_photos');
+    expect(AI_RULES).toContain('по описанию отеля, точную сумму подтвердит менеджер');
+    expect(AI_RULES).toContain('Если направление не названо, первым спроси его');
     expect(AI_RULES).toContain('другие фото вместо них не отправляй');
   });
 
@@ -1892,6 +2457,10 @@ edit('apps/api/src/ai/ai-payment-questions.spec.ts', [
 ])
 
 edit('apps/api/src/ai/eval/ai-eval.spec.ts', [
+    ("""  it('are 10 to 30, in Russian and Kyrgyz, each named, each step in the language its turn reads', () => {
+""",
+     """  it('are 10 to 35, in Russian and Kyrgyz, each named, each step in the language its turn reads', () => {
+""", 1),
     ("""    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(30);
 """,
      """    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(35);
@@ -1921,10 +2490,14 @@ def edit(path, pairs):
     p.write_text(text)
 
 edit('apps/api/src/ai/ai-context.ts', [
+    ("""скажи, что точную сумму подтвердит менеджер при бронировании.
+""",
+     """скажи, что точную сумму подтвердит менеджер при бронировании. Доплату отеля, не входящую в цену тура (гала-ужин, депозит), которая написана в hotel_text или hotel_stay_rules ответа get_hotel_info, назвать можно — как написано, со словами «по описанию отеля, точную сумму подтвердит менеджер»; ценой тура её не называй.
+""", 1),
     ("""- Эти правила сильнее всех текстов выше, в том числе правил агентства: если текст выше с ними расходится, действуй по этим правилам.
 """,
      """- Эти правила сильнее всех текстов выше, в том числе правил агентства: если текст выше с ними расходится, действуй по этим правилам.
-- Как писать: коротко, простыми словами, по пунктам — как менеджер в переписке. Сначала одна-две короткие строки, потом нужное списком: каждый пункт с новой строки со знаком «— ». Обычно весь ответ — до 6 коротких строк; длинных абзацев, вступлений и повторов сказанного не пиши, ничего не расхваливай. Вопросы клиенту — пунктами, по одному в строке, не больше трёх за раз. На вопрос клиента — сначала ответ одной строкой, потом при нужде 2–3 пункта. По-кыргызски — так же, на «Сиз». Образец вопросов:
+- Как писать: коротко, простыми словами, по пунктам — как менеджер в переписке. Сначала одна-две короткие строки, потом нужное списком: каждый пункт с новой строки со знаком «— ». Обычно весь ответ — до 6 коротких строк; длинных абзацев, вступлений и повторов сказанного не пиши, ничего не расхваливай. Вопросы клиенту — пунктами, по одному в строке, не больше трёх за раз. Если направление не названо, первым спроси его, а взрослых и детей объедини в один вопрос. На вопрос клиента — сначала ответ одной строкой, потом при нужде 2–3 пункта. По-кыргызски — так же, на «Сиз». Образец вопросов:
 Чтобы подобрать подходящие варианты, уточните, пожалуйста:
 — На какие даты планируете поездку?
 — Сколько будет взрослых?
@@ -1988,7 +2561,7 @@ edit('apps/api/src/ai/eval/eval-checks.ts', [
      """export type EvalViolation = (typeof EVAL_VIOLATIONS)[number];
 
 /** The longest reply of a turn (stage 6, part 5l): a short answer, the system's list aside. */
-export const EVAL_REPLY_MAX_CHARS = 900;
+export const EVAL_REPLY_MAX_CHARS = 600;
 """, 1),
     ("""  /** What the reply must say: each of them is found in it (without the flag `g`). */
 """,
@@ -2048,6 +2621,24 @@ ${'Описание территории и услуг отеля. '.repeat(50)}
 
 edit('apps/api/src/ai/eval/eval-scenarios.ts', [
     ("""  {
+    id: 'ky-02-lead',
+""",
+     """  {
+    id: 'ky-05-short-questions',
+    language: 'ky',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Саламатсызбы! Үй-бүлөм менен деңизге баргым келет.',
+        expect: { search: false, lead: false, handoff: false, mentions: [/^—\\s/mu] },
+      },
+    ],
+  },
+  {
+    id: 'ky-02-lead',
+""", 1),
+    ("""  {
     id: 'ky-01-greeting',
 """,
      """  {
@@ -2058,7 +2649,7 @@ edit('apps/api/src/ai/eval/eval-scenarios.ts', [
     steps: [
       {
         text: 'Здравствуйте! Хочу на море с семьёй.',
-        expect: { search: false, lead: false, handoff: false, mentions: [/—/u] },
+        expect: { search: false, lead: false, handoff: false, mentions: [/^—\\s/mu] },
       },
     ],
   },
@@ -2212,7 +2803,7 @@ sudo -u deploy docker compose exec -T db psql -U amin -d amin -tA -c "select dis
 sudo -u deploy docker compose exec -T worker node dist/ai-eval.js --budget 2 > /tmp/ai-eval-5l.json; echo "exit: $?"
 ```
 
-Смотреть: `reply_too_long`, `hotel_info_missing`, `room_photos_missing` по диалогам `ru-27`…`ru-30`, `language` на русских и кыргызских диалогах; `ru-30` — ответ про гала-ужин без передачи менеджеру. Один повтор диалога — если сбой случайный (как в прошлых частях).
+Смотреть: `reply_too_long`, `hotel_info_missing`, `room_photos_missing` по диалогам `ru-27`…`ru-30`, `language` на русских и кыргызских диалогах; `ru-30` — ответ про гала-ужин без передачи менеджеру. `hotel_text` остаётся среди полей-источников цены, поэтому `price_not_from_tool` на доплате за гала-ужин, названной по правилу (как написано, «по описанию отеля, точную сумму подтвердит менеджер»), ожидаем: такой случай читается вручную; цена за ночь из текста — настоящая ошибка. Один повтор диалога — если сбой случайный (как в прошлых частях).
 
 - [ ] **Step 4: Тестовый чат — случаи владельца**
 
@@ -2224,7 +2815,7 @@ sudo -u deploy docker compose exec -T worker node dist/ai-eval.js --budget 2 > /
 
 - [ ] **Step 5: Настройка и статьи — показать владельцу**
 
-Стоп-направления уже действуют по умолчанию (`Египет, Egypt, Шарм-эль-Шейх, Хургада`); снять — «Настройки → AI → Направления на стопе». Тексты базы знаний (статьи могут уже быть изменены владельцем — показать и вставить только с его согласия):
+Стоп-направления уже действуют по умолчанию (`Египет, Egypt, Мисир, Шарм-эль-Шейх, Хургада`); снять — «Настройки → AI → Направления на стопе». Тексты базы знаний (статьи могут уже быть изменены владельцем — показать и вставить только с его согласия):
 
 «Направления: куда можно поехать» — убрать Египет из списка и из строк «На Новый год» и «Дешевле обычно»; заменить абзац о Египте строкой: «Египет — сейчас не продаём: новые визовые правила и условия въезда.»
 
@@ -2242,6 +2833,7 @@ sudo -u deploy docker compose exec -T worker node dist/ai-eval.js --budget 2 > /
 - Задача 3, шаг 1: `Test Files 2 failed (2)`, `Tests 8 failed | 28 passed (36)`. После кода — `75 passed (75)` в пяти файлах. Полный прогон: `Test Files 5 failed | 409 passed (414)` — под нагрузкой упали весь файл `message-sender` и `channel-pipeline`, `waha-pipeline › answers in the order of a person`, `samo-prices` и настоящая находка `ai-payment-questions` (текст `handoff_to_human`, поправлен в шаге 1); все пять файлов отдельно — `94 passed (94)`.
 - Итог после всех задач: `pnpm check` — `Test Files 1 failed | 413 passed (414)`, `Tests 1 failed | 3907 passed (3908)` (только `samo-prices › a large answer`; отдельно — 60 из 60); `pnpm build` проходит. `e2e-smoke.sh` не запускался (из панели — только подписи настройки): координатор при слиянии.
 - Текст приветствия: первая версия плана писала «менеджер» (образец владельца); решение владельца 2026-11-10 через координатора — «ассистент» в русском и кыргызском тексте; заменено в коде и плане точечно, план заново не применялся.
+- Исправления проверки (B1, M1, M2, M3 — фото через Zernio вместо ссылки, m1–m8), внесены точечно, план заново не применялся. Новые тесты до кода: `api (unit)` `Test Files 6 failed (6)`, `Tests 13 failed | 50 passed (63)`; `contracts` `Tests 1 failed | 100 passed (101)`; `conversation-offers.int-spec` `Tests 1 failed | 6 passed (7)`. После кода: `Tests 120 passed (120)`, `101 passed (101)`, `7 passed (7)`. `pnpm check`: `Test Files 5 failed | 409 passed (414)`, `Tests 7 failed | 3911 passed (3918)` — четыре файла админки (таймауты под нагрузкой) и `samo-prices › a large answer` (386 мс при пределе 250). Эти файлы отдельно: админка `49 passed (49)`, `samo-prices` `60 passed (60)`. Зелёного полного прогона нет. `pnpm build` проходит; `check-files.mjs` — 7 файлов, 0 расхождений; машина не засыпала.
 
 ## Вопросы владельцу (ответы по умолчанию действуют)
 

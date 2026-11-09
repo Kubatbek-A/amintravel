@@ -78,6 +78,7 @@ describe('the tool get_hotel_info (stage 6, part 5l)', () => {
     for (const status of ['none', 'off', 'unavailable'] as const) {
       const result = await info(toolsWith({ status }));
       expect(result.output).toMatchObject({ status: 'no_info' });
+      expect(result.output['message']).toContain('search_knowledge_base');
     }
     const unknown = await info(toolsWith(FOUND), '№9');
     expect(unknown.error).toBe('unknown_offer');
@@ -86,6 +87,8 @@ describe('the tool get_hotel_info (stage 6, part 5l)', () => {
   it('comes last of the tools (the cache of the prompt resets once)', () => {
     const names = toolsWith(FOUND).definitions.map((definition) => definition.name);
     expect(names.at(-1)).toBe('get_hotel_info');
+    const description = toolsWith(FOUND).definitions.at(-1)!.description;
+    expect(description).toContain('Ссылки и телефоны из текста клиенту не передавай');
     expect(new Set(names).size).toBe(names.length);
   });
 });

@@ -34,6 +34,22 @@ const NOISE = new Set(['the', 'a', 'an', 'with', 'of', 'and', 'и', 'с', 'со'
 const KINDS = new Set(['room', 'suite', 'villa', 'bungalow', 'apartment', 'studio']);
 /** The most longer words a name may have and still be read as the shorter one. */
 const EXTRA_WORDS_MAX = 2;
+/** The words a longer name may add and still be the same room, besides its kind: the view. */
+const VIEW_WORDS = new Set([
+  'view',
+  'sea',
+  'ocean',
+  'city',
+  'garden',
+  'land',
+  'side',
+  'lake',
+  'mountain',
+  'park',
+  'partial',
+  'balcony',
+  'terrace',
+]);
 
 /** The words of a name, in lower case, with the short forms read and the noise left out. */
 function wordsOf(name: string): string[] {
@@ -57,7 +73,9 @@ function fit(wanted: ReadonlySet<string>, room: ReadonlySet<string>): number {
   if (wantedKind !== undefined && roomKind !== undefined && wantedKind !== roomKind) return 0;
   const [small, big] = wanted.size <= room.size ? [wanted, room] : [room, wanted];
   if (small.size === 0 || !isSubset(small, big)) return 0;
-  if (big.size - small.size > EXTRA_WORDS_MAX) return 0;
+  const extras = [...big].filter((word) => !small.has(word));
+  if (extras.length > EXTRA_WORDS_MAX) return 0;
+  if (!extras.every((word) => KINDS.has(word) || VIEW_WORDS.has(word))) return 0;
   return small.size / big.size;
 }
 

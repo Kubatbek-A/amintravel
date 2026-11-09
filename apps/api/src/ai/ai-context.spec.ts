@@ -384,6 +384,8 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
   it('sends the photos of the room asked about, or says there are none', () => {
     expect(AI_RULES).toContain('передай room');
     expect(AI_RULES).toContain('no_room_photos');
+    expect(AI_RULES).toContain('по описанию отеля, точную сумму подтвердит менеджер');
+    expect(AI_RULES).toContain('Если направление не названо, первым спроси его');
     expect(AI_RULES).toContain('другие фото вместо них не отправляй');
   });
 
