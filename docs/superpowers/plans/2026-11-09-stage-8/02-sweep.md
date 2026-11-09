@@ -58,7 +58,7 @@
 | --- | --- |
 | 1 | `Tests  3768` (`3766 passed`, `2 failed` — по времени под нагрузкой: `manager-actions.spec.tsx › opens an account and shows its password once` — ленивая страница не успела, три прогона отдельно по `12 passed`; известное `samo-prices.spec.ts › a large answer`, отдельно `60 passed`), `Test Files  403`; сборка отдельно — готово |
 | 2 | `Tests  3800` (`3799 passed`, `1 failed` — известное ложное `samo-prices.spec.ts › a large answer`, в задаче 1 отдельно `60 passed`), `Test Files  404` |
-| 3 | `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]` |
+| 3 | `Tests  3846` (`3834 passed`, `12 failed`), `Test Files  405`: 11 падений — панель, тайм-ауты 5 с и «не нашёл элемент» под нагрузкой машины (`load` 16; повторный прогон всего проекта `admin` дал другой набор из 4; с `--maxWorkers=2` — `Test Files  60 passed (60)`, `Tests  411 passed (411)`), этой задачей панель не тронута; 12-е — известное `samo-prices.spec.ts › a large answer`, отдельно `60 passed` |
 | 4 | `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]` |
 | 5 | `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]`; замер — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: мс]`; `git diff main` по путям AI — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]` строк |
 
@@ -922,7 +922,13 @@ describe('deal.sweep', () => {
         stageChangedAt: NOW,
       });
       expect(await historyOf(row!.id)).toMatchObject([
-        { kind: 'created', actor: 'auto', toStage: 'new_contact', fact: 'customer_message', at: NOW },
+        {
+          kind: 'created',
+          actor: 'auto',
+          toStage: 'new_contact',
+          fact: 'customer_message',
+          at: NOW,
+        },
       ]);
     });
 
@@ -1010,7 +1016,10 @@ describe('deal.sweep', () => {
     it('opens none for an erased customer, and none for a test chat', async () => {
       const of = await conversation();
       await customerMessage(of, ago(HOUR));
-      await db.update(customers).set({ erasedAt: ago(MINUTE) }).where(eq(customers.id, of.customerId));
+      await db
+        .update(customers)
+        .set({ erasedAt: ago(MINUTE) })
+        .where(eq(customers.id, of.customerId));
       const [run] = await db
         .insert(aiRuns)
         .values({
@@ -1059,7 +1068,10 @@ describe('deal.sweep', () => {
       const row = await dealOf(of);
       expect(outcome).toMatchObject({ created: 1, leads: 1 });
       expect(row).toMatchObject({ stage: 'lead', factsSince: ago(2 * HOUR), stageChangedAt: NOW });
-      expect((await historyOf(row!.id))[0]).toMatchObject({ kind: 'created', fact: 'lead_created' });
+      expect((await historyOf(row!.id))[0]).toMatchObject({
+        kind: 'created',
+        fact: 'lead_created',
+      });
     });
 
     it('opens one from the lead itself when no message is in the window', async () => {
@@ -1100,10 +1112,7 @@ describe('deal.sweep', () => {
       expect(outcome.leads).toBe(1);
       const [row] = await db.select().from(leads).where(eq(leads.id, id));
       expect(row?.dealId).not.toBeNull();
-      const [other] = await db
-        .select()
-        .from(leads)
-        .where(eq(leads.customerId, erased.customerId));
+      const [other] = await db.select().from(leads).where(eq(leads.customerId, erased.customerId));
       expect(other?.dealId).toBeNull();
       expect(await dealOf(erased)).toBeUndefined();
     });
@@ -1136,7 +1145,14 @@ describe('deal.sweep', () => {
         stageChangedAt: ago(2 * HOUR),
       });
       expect(await historyOf(open.id)).toMatchObject([
-        { kind: 'stage', at: ago(5 * HOUR), fromStage: 'new_contact', toStage: 'discovery', fact: 'ai_or_manager_reply', actor: 'auto' },
+        {
+          kind: 'stage',
+          at: ago(5 * HOUR),
+          fromStage: 'new_contact',
+          toStage: 'discovery',
+          fact: 'ai_or_manager_reply',
+          actor: 'auto',
+        },
         { kind: 'stage', at: ago(4 * HOUR), toStage: 'offers_shown', fact: 'offers_shown' },
         { kind: 'stage', at: ago(3 * HOUR), toStage: 'tour_chosen', fact: 'offer_chosen' },
         { kind: 'stage', at: ago(2 * HOUR), toStage: 'lead', fact: 'lead_created' },
@@ -1276,7 +1292,7 @@ describe('deal.sweep', () => {
       await sweep.run({ at: new Date(T.getTime() + 10_000) });
       expect((await dealRow(open.id)).stage).toBe('new_contact');
 
-      await db.update(messages).set({ status: 'sent' }).where(eq(messages.conversationId, of.id));
+      await db.update(messages).set({ status: 'sent' }).where(eq(messages.status, 'queued'));
       const outcome = await sweep.run({ at: new Date(T.getTime() + 70_000) });
 
       expect(outcome.moved).toBe(1);
@@ -1319,11 +1335,21 @@ describe('deal.sweep', () => {
       const open = await deal(of);
       await toolCall(of, ago(2 * HOUR), {
         name: 'search_tours',
-        input: { country: 'Китай', destination: 'Хайнань', check_in_from: '2026-12-01', check_in_to: '2026-12-31' },
+        input: {
+          country: 'Китай',
+          destination: 'Хайнань',
+          check_in_from: '2026-12-01',
+          check_in_to: '2026-12-31',
+        },
       });
       await toolCall(of, ago(HOUR), {
         name: 'search_tours',
-        input: { country: 'Турция', destination: null, check_in_from: '2027-01-05', check_in_to: '2027-01-15' },
+        input: {
+          country: 'Турция',
+          destination: null,
+          check_in_from: '2027-01-05',
+          check_in_to: '2027-01-15',
+        },
       });
 
       await sweep.run({ at: NOW });
@@ -1487,7 +1513,10 @@ describe('deal.sweep', () => {
       const open = await deal(of, { stage: 'lead' });
       await lead(of, { dealId: open.id, createdAt: ago(HOUR) });
       await reply(of, ago(HOUR));
-      await db.update(customers).set({ erasedAt: ago(MINUTE) }).where(eq(customers.id, of.customerId));
+      await db
+        .update(customers)
+        .set({ erasedAt: ago(MINUTE) })
+        .where(eq(customers.id, of.customerId));
 
       const outcome = await sweep.run({ at: NOW });
 
@@ -1502,9 +1531,10 @@ describe('deal.sweep', () => {
       await customerMessage(second, ago(HOUR));
 
       expect(await sweep.run({ at: NOW, limit: 1 })).toMatchObject({ created: 1, stopped: true });
-      expect(
-        await sweep.run({ at: NOW, signal: AbortSignal.abort() }),
-      ).toMatchObject({ created: 0, stopped: true });
+      expect(await sweep.run({ at: NOW, signal: AbortSignal.abort() })).toMatchObject({
+        created: 0,
+        stopped: true,
+      });
     });
 
     it('gives counts only', async () => {
@@ -1525,7 +1555,7 @@ describe('deal.sweep', () => {
 
 Run: `pnpm vitest run apps/api/test/deal-sweep.int-spec.ts`
 
-Expected: FAIL — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: Cannot find module '../src/deals/deal-sweep.service.js']`.
+Expected: FAIL — `Test Files  1 failed (1)`, `Tests  no tests`: нет модуля `../src/deals/deal-sweep.service.js`.
 
 - [ ] **Step 3: Задача**
 
@@ -2122,7 +2152,7 @@ export class DealSweep {
 
 Run: `pnpm vitest run apps/api/test/deal-sweep.int-spec.ts`
 
-Expected: PASS — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: Test Files и Tests]`.
+Expected: PASS — `Test Files  1 passed (1)`, `Tests  46 passed (46)`. (При применении один тест падал из-за самого теста: `status = 'sent'` ставился и входящему сообщению, проверка `messages_direction_status_check`; условие сужено до `status = 'queued'`. Код задачи менять не пришлось.)
 
 - [ ] **Step 5: Прогнать все проверки**
 
