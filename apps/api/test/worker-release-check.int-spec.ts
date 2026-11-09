@@ -65,6 +65,8 @@ describe('worker in a release check', () => {
     expect(lines[0]!['queues']).toContain(probe.name);
     // The alerts of the platform are the running release's too (stage 6, part 2).
     expect(lines[0]!['queues']).toContain('system.watch');
+    // The stages of the deals too (stage 8, part 2).
+    expect(lines[0]!['queues']).toContain('deal.sweep');
     const messages = capture.entries().map((entry) => entry['msg']);
     expect(messages).toContain('queue started');
     expect(messages).not.toContain('job handlers registered');

@@ -486,6 +486,22 @@ export const systemWatchQueue = defineQueue<Record<string, never>>(SYSTEM_WATCH_
 });
 
 /**
+ * `deal.sweep` (stage 8, part 2; the spec of the CRM, section 5.1): what AI, the channels and the
+ * managers wrote becomes the stages of the deals, once a minute. One waits or runs at a time
+ * (`exclusive`, DEAL_SWEEP_KEY); no retry — the next minute is the retry, the job catches up by the
+ * facts; a minute at most (it stops itself at 45 s and 500 pieces of work).
+ */
+export const DEAL_SWEEP_QUEUE = 'deal.sweep';
+export const DEAL_SWEEP_CRON = '* * * * *';
+/** The `singletonKey` of every job of the queue. */
+export const DEAL_SWEEP_KEY = 'deals';
+export const dealSweepQueue = defineQueue<Record<string, never>>(DEAL_SWEEP_QUEUE, {
+  policy: 'exclusive',
+  retryLimit: 0,
+  expireInSeconds: 60,
+});
+
+/**
  * Every queue the application uses, created by the migration step (`dist/migrate.js`) so that
  * neither role depends on the other having started first. A new queue is added here and nowhere
  * else; the next deployment creates it.
@@ -512,6 +528,7 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   aiReplyQueue,
   aiTestTurnQueue,
   systemWatchQueue,
+  dealSweepQueue,
   hotelSyncQueue,
   hotelPageQueue,
   hotelLinkQueue,
@@ -539,6 +556,7 @@ export const APP_SCHEDULES: readonly ScheduleDefinition[] = [
   { queue: WHATSAPP_CONTACTS_QUEUE, cron: WHATSAPP_CONTACTS_CRON, key: WHATSAPP_CONTACTS_KEY },
   { queue: CHANNEL_WATCHDOG_QUEUE, cron: CHANNEL_WATCHDOG_CRON, key: CHANNEL_JOB_KEY },
   { queue: SYSTEM_WATCH_QUEUE, cron: SYSTEM_WATCH_CRON, key: SYSTEM_WATCH_KEY },
+  { queue: DEAL_SWEEP_QUEUE, cron: DEAL_SWEEP_CRON, key: DEAL_SWEEP_KEY },
   { queue: HOTEL_SYNC_QUEUE, cron: HOTEL_SYNC_CRON, key: HOTEL_SYNC_KEY },
   { queue: DESTINATION_SYNC_QUEUE, cron: DESTINATION_SYNC_CRON, key: DESTINATION_SYNC_KEY },
 ];

@@ -24,6 +24,7 @@ import { HotelJobs } from '../hotels/hotel-jobs.js';
 import { HotelSync } from '../hotels/hotel-sync.js';
 import { HotelsModule } from '../hotels/hotels.module.js';
 import { DatabaseModule } from '../db/database.module.js';
+import { DealSweep } from '../deals/deal-sweep.service.js';
 import { DestinationCalendar } from '../destinations/destination-calendar.js';
 import { DestinationsModule } from '../destinations/destinations.module.js';
 import { loggerModule } from '../logging/logger.js';
@@ -43,6 +44,7 @@ import {
   channelWatchdogQueue,
   cleanupQueue,
   conversationRefreshQueue,
+  dealSweepQueue,
   destinationSyncQueue,
   hotelLinkQueue,
   hotelPageQueue,
@@ -92,6 +94,12 @@ export interface WorkerModuleOptions {
   speechToText?: SpeechToText;
   /** What the alerts of the platform watch, over the configuration's: tests' own addresses. */
   systemWatch?: Partial<SystemWatchOptions>;
+  /**
+   * Whether the job `deal.sweep` does its work. By default everywhere but in tests: every worker
+   * test file shares one database, and a sweep would open deals on its rows and hold them against
+   * its cleanup. The test of the job itself has a database of its own and turns it on.
+   */
+  dealSweep?: boolean;
 }
 
 /** The services behind the channels' jobs and the AI's. */
@@ -124,6 +132,8 @@ function appJobHandlers(
   testChat: TestChatRunner,
   hotels: HotelJobs,
   destinations: DestinationCalendar,
+  sweep: DealSweep,
+  sweepEnabled: boolean,
 ): JobHandler[] {
   return [
     jobHandler(cleanupQueue, async () => {
@@ -164,6 +174,10 @@ function appJobHandlers(
     jobHandler(aiReplyQueue, (job) => channels.replies.reply(job.data.conversationId, job.signal)),
     // The alerts of the platform (stage 6, part 2); the counts of the run are the job's output.
     jobHandler(systemWatchQueue, () => system.run()),
+    // The stages of the deals (stage 8, part 2); the counts of the run are the job's output.
+    jobHandler(dealSweepQueue, (job) =>
+      sweepEnabled ? sweep.run({ signal: job.signal }) : Promise.resolve({ skipped: true }),
+    ),
     // A turn of the test chat of the «AI» section (stage 6, part 5b); its outcome is the job's output.
     jobHandler(aiTestTurnQueue, (job) => testChat.run(job.data.turnId, job.signal)),
     // The page of a hotel at Kompas (stage 6, part 5c); its status is the job's output.
@@ -236,6 +250,7 @@ export class WorkerModule {
         SystemAlertsStore,
         MonitorPinger,
         SystemWatch,
+        DealSweep,
         HotelSync,
         HotelJobs,
         {
@@ -257,6 +272,7 @@ export class WorkerModule {
             TestChatRunner,
             HotelJobs,
             DestinationCalendar,
+            DealSweep,
           ],
           useFactory: (
             cleanup: CleanupService,
@@ -275,6 +291,7 @@ export class WorkerModule {
             testChat: TestChatRunner,
             hotels: HotelJobs,
             destinations: DestinationCalendar,
+            sweep: DealSweep,
           ): JobHandler[] => [
             ...appJobHandlers(
               cleanup,
@@ -295,6 +312,8 @@ export class WorkerModule {
               testChat,
               hotels,
               destinations,
+              sweep,
+              options.dealSweep ?? config.NODE_ENV !== 'test',
             ),
             ...(options.extraJobHandlers ?? []),
           ],

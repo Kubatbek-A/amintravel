@@ -116,6 +116,7 @@ describe('worker role with the queue', () => {
         'ai.reply',
         'ai.test-turn',
         'system.watch',
+        'deal.sweep',
         'hotel.page',
         'hotel.link',
         'hotel.sync',
