@@ -19,6 +19,78 @@ const GraphErrorSchema = z.looseObject({
   }),
 });
 const UsernameSchema = z.looseObject({ username: z.string().min(1).max(100).optional() });
+/**
+ * A moment as the Conversations API writes it: ISO 8601 with the offset without a colon
+ * (`2026-11-09T07:34:48+0000`); read as milliseconds.
+ */
+const GraphTimeSchema = z
+  .string()
+  .max(40)
+  .transform((value, ctx) => {
+    const time = Date.parse(value.replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+    if (Number.isNaN(time)) {
+      ctx.addIssue({ code: 'custom', message: 'not a time' });
+      return z.NEVER;
+    }
+    return time;
+  });
+const GraphPersonSchema = z.looseObject({
+  id: z.string().min(1).max(100),
+  username: z.string().min(1).max(100).optional(),
+});
+const ConversationsSchema = z.looseObject({
+  data: z
+    .array(
+      z.looseObject({
+        id: z.string().min(1).max(1_000),
+        updated_time: GraphTimeSchema,
+        participants: z.looseObject({ data: z.array(GraphPersonSchema).max(100) }).optional(),
+      }),
+    )
+    .max(100),
+});
+const ConversationMessagesSchema = z.looseObject({
+  messages: z
+    .looseObject({
+      data: z
+        .array(
+          z.looseObject({
+            id: z.string().min(1).max(1_000),
+            from: GraphPersonSchema,
+            created_time: GraphTimeSchema,
+            message: z.string().max(20_000).optional(),
+          }),
+        )
+        .max(100),
+    })
+    .optional(),
+});
+
+/** One person of a conversation: the IGSID, and the username in lower case when Meta gives it. */
+export interface InstagramPerson {
+  id: string;
+  username?: string;
+}
+
+/** A conversation of the connected account (Conversations API). */
+export interface InstagramConversation {
+  id: string;
+  /** When its last message came or went, in milliseconds. */
+  updatedTime: number;
+  /** The account itself and the other people. */
+  participants: InstagramPerson[];
+}
+
+/** A message of a conversation (Conversations API). */
+export interface InstagramConversationMessage {
+  id: string;
+  from: InstagramPerson;
+  /** In milliseconds. */
+  createdTime: number;
+  /** Undefined or empty for an attachment alone. */
+  text?: string;
+}
+
 const SubscribedAppsSchema = z.looseObject({
   data: z
     .array(
@@ -142,6 +214,47 @@ export class InstagramClient {
     });
   }
 
+  /**
+   * The conversations of the connected account on Instagram, the latest first, at most `limit`
+   * (Conversations API: `GET /<account>/conversations?platform=instagram`). They name people of
+   * every chat of the account: the caller keeps only the listed ones and never logs the rest.
+   */
+  async conversations(limit: number, signal: AbortSignal): Promise<InstagramConversation[]> {
+    const answer = await this.#json('list the conversations', ConversationsSchema, {
+      path: [this.#accountId, 'conversations'],
+      query: {
+        platform: 'instagram',
+        fields: 'id,updated_time,participants',
+        limit: String(limit),
+      },
+      signal,
+    });
+    return answer.data.map((conversation) => ({
+      id: conversation.id,
+      updatedTime: conversation.updated_time,
+      participants: (conversation.participants?.data ?? []).map(personOf),
+    }));
+  }
+
+  /** The latest `limit` messages of a conversation, the latest first (Conversations API). */
+  async conversationMessages(
+    conversationId: string,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<InstagramConversationMessage[]> {
+    const answer = await this.#json('read a conversation', ConversationMessagesSchema, {
+      path: [conversationId],
+      query: { fields: `messages.limit(${limit}){id,from,created_time,message}` },
+      signal,
+    });
+    return (answer.messages?.data ?? []).map((message) => ({
+      id: message.id,
+      from: personOf(message.from),
+      createdTime: message.created_time,
+      ...(message.message === undefined ? {} : { text: message.message }),
+    }));
+  }
+
   /** Sends a text to the person: at most 1000 bytes of UTF-8 (the gateway splits a longer one). */
   async sendText(igsid: string, text: string, signal: AbortSignal): Promise<void> {
     await this.#done('send a text', {
@@ -239,4 +352,11 @@ export class InstagramClient {
     }
     return response;
   }
+}
+
+/** A person as the Graph API names them, the username in lower case. */
+function personOf(person: z.infer<typeof GraphPersonSchema>): InstagramPerson {
+  return person.username === undefined
+    ? { id: person.id }
+    : { id: person.id, username: person.username.toLowerCase() };
 }
