@@ -22,7 +22,7 @@ import { INSTAGRAM_CLIENT } from './instagram.providers.js';
 /** How many conversations one round lists: the latest ones, the only ones that may have news. */
 export const POLL_CONVERSATIONS = 25;
 /** How many of the latest messages of a changed conversation one round reads. */
-export const POLL_MESSAGES = 10;
+export const POLL_MESSAGES = 5;
 /** How far back the first round of a process looks: a restart replays at most this. */
 export const POLL_LOOKBACK_MS = 2 * 60_000;
 /** The longest one round may take, all its calls together. */

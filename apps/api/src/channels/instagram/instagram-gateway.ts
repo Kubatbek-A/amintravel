@@ -8,8 +8,6 @@ import {
   type MediaDownload,
   MediaUnavailableError,
   type OutgoingMessage,
-  type PresenceState,
-  type PresenceTarget,
   type StoredChannelEvent,
 } from '../channel-gateway.js';
 import { InstagramCallError, type InstagramClient } from './instagram-client.js';
@@ -43,8 +41,8 @@ const StoredEventSchema = z.looseObject({
  * (InstagramClient), from the connected account to the first address the contact's rule gives (its
  * IGSID, ContactPolicy).
  *
- * A reply: `prepare` — the chat read (`mark_seen`), then "typing…" (`typing_on`); `send` — the text
- * in parts of at most 1000 bytes of UTF-8 (splitText), in order; a photo goes first, as an
+ * A reply shows no "read" and no "typing…": each is a call against Meta's limit on the app, which
+ * a day of the live test used up (code 4). `send` — the text in parts of at most 1000 bytes of UTF-8 (splitText), in order; a photo goes first, as an
  * attachment by its address, its caption after it. Meta gives a message's id only when it took it,
  * and echoes are not read in this test: the id stored before sending is our own (`ig-<uuid>`).
  *
@@ -57,9 +55,7 @@ const StoredEventSchema = z.looseObject({
 export class InstagramGateway implements ChannelGateway {
   readonly channel = 'instagram' as const;
 
-  constructor(
-    private readonly client: Pick<InstagramClient, 'sendText' | 'sendImage' | 'senderAction'>,
-  ) {}
+  constructor(private readonly client: Pick<InstagramClient, 'sendText' | 'sendImage'>) {}
 
   interpret(event: StoredChannelEvent): Promise<readonly ChannelUpdate[]> {
     const parsed = StoredEventSchema.safeParse(event.payload);
@@ -98,32 +94,9 @@ export class InstagramGateway implements ChannelGateway {
     return Promise.resolve(`ig-${randomUUID()}`);
   }
 
-  async prepare(message: OutgoingMessage, signal: AbortSignal): Promise<void> {
-    const person = personOf(message);
-    await this.client.senderAction(person, 'mark_seen', signal);
-    await this.client.senderAction(person, 'typing_on', signal);
-  }
-
-  async presence(target: PresenceTarget, state: PresenceState, signal: AbortSignal): Promise<void> {
-    const person = personOf(target);
-    switch (state) {
-      case 'read':
-        await this.client.senderAction(person, 'mark_seen', signal);
-        return;
-      case 'typing':
-        await this.client.senderAction(person, 'typing_on', signal);
-        return;
-      case 'paused':
-        await this.client.senderAction(person, 'typing_off', signal);
-        return;
-    }
-  }
-
-  async abandon(
-    message: Pick<OutgoingMessage, 'messageId' | 'numbers'>,
-    signal: AbortSignal,
-  ): Promise<void> {
-    await this.client.senderAction(personOf(message), 'typing_off', signal);
+  /** Nothing: Meta's limit on the app ran out (code 4), and these calls are only a courtesy. */
+  prepare(): Promise<void> {
+    return Promise.resolve();
   }
 
   async send(message: OutgoingMessage, signal: AbortSignal): Promise<void> {

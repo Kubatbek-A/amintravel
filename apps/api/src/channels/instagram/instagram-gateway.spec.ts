@@ -21,7 +21,6 @@ function gatewayOf(fail?: (call: number) => Error | undefined) {
   const gateway = new InstagramGateway({
     sendText: (igsid, text) => respond(`text ${igsid} ${text}`),
     sendImage: (igsid, url) => respond(`image ${igsid} ${url}`),
-    senderAction: (igsid, action) => respond(`${action} ${igsid}`),
   });
   return { gateway, calls };
 }
@@ -99,12 +98,11 @@ describe('the Instagram gateway', () => {
     expect(await gateway.newMessageId()).toMatch(/^ig-[0-9a-f-]{36}$/);
   });
 
-  it('shows the chat read and "typing…", and stops it', async () => {
+  it('calls nothing of Meta before a reply: no "read", no "typing…"', async () => {
     const { gateway, calls } = gatewayOf();
-    await gateway.prepare(message(), signal);
-    await gateway.presence({ conversationId: 'c', numbers: [PERSON] }, 'paused', signal);
+    await gateway.prepare();
 
-    expect(calls).toEqual([`mark_seen ${PERSON}`, `typing_on ${PERSON}`, `typing_off ${PERSON}`]);
+    expect(calls).toEqual([]);
   });
 
   it('sends a long text in parts, in order, and a photo before its caption', async () => {
