@@ -204,6 +204,54 @@ describe('the transfer of the leads and the conversations into deals', () => {
     });
     leadIds['oalNew'] = await seed.lead(who.customer, who.conversation, { createdAt: T2 });
 
+    // A paid trip that is over, and a lead still `new` whose date has passed too.
+    who = await person('overAndDead');
+    await seed.lead(who.customer, who.conversation, {
+      status: 'paid',
+      createdAt: T1,
+      checkIn: day(-40),
+      nights: 7,
+    });
+    await seed.lead(who.customer, who.conversation, {
+      createdAt: T2,
+      checkIn: day(-30),
+      nights: 7,
+    });
+
+    // The newest paid trip is over; a paid one made earlier is still ahead.
+    who = await person('paidAhead');
+    await seed.lead(who.customer, who.conversation, {
+      status: 'paid',
+      createdAt: T1,
+      checkIn: day(45),
+      nights: 7,
+    });
+    await seed.lead(who.customer, who.conversation, {
+      status: 'paid',
+      createdAt: T2,
+      checkIn: day(-20),
+      nights: 5,
+    });
+
+    // Two conversations: the main (paid) lead in the first, the newest lead in the second.
+    who = await person('leadsInTwoChats');
+    ids['leadsInTwoChatsSecond'] = await seed.conversation(who.customer, {
+      channel: 'instagram',
+      createdAt: T2,
+    });
+    await seed.lead(who.customer, who.conversation, {
+      status: 'paid',
+      createdAt: T1,
+      checkIn: day(30),
+      nights: 5,
+      resortName: 'Сиде',
+    });
+    await seed.lead(who.customer, ids['leadsInTwoChatsSecond'], {
+      createdAt: T2,
+      checkIn: day(60),
+      resortName: 'Белек',
+    });
+
     // Erased customers: neither a deal, nor a link.
     who = await person('erasedLead', { lastCustomerMessageAt: daysAgo(1) });
     await client.query('UPDATE customers SET erased_at = now() WHERE id = $1', [who.customer]);
@@ -353,6 +401,22 @@ describe('the transfer of the leads and the conversations into deals', () => {
 
     expect(deal).toMatchObject({ stage: 'paid', closed_at: null });
     expect(await linkOf(leadIds['oalNew']!)).toBe(deal.id);
+  });
+
+  it('closes a paid trip that is over when the date of the other lead has passed too', async () => {
+    expect((await dealOf(ids['overAndDead']!)).stage).toBe('returned');
+  });
+
+  it('leaves the deal open at `paid` when another paid trip is still ahead', async () => {
+    expect(await dealOf(ids['paidAhead']!)).toMatchObject({ stage: 'paid', closed_at: null });
+  });
+
+  it('takes the conversation of the newest lead and the place of the main one, across conversations', async () => {
+    expect(await dealOf(ids['leadsInTwoChats']!)).toMatchObject({
+      conversation_id: ids['leadsInTwoChatsSecond'],
+      stage: 'paid',
+      destination: 'Сиде',
+    });
   });
 
   it('makes no deal for an erased customer, and leaves the lead without one', async () => {

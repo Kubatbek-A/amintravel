@@ -793,6 +793,54 @@ describe('the erasure of a customer', () => {
         customerTags: 0,
       });
     });
+
+    it('locks the deals after the conversations: the order of every path that writes a deal', async () => {
+      const holder = await pool.connect();
+      const free = await pool.connect();
+      const waitsForHolder = async () => {
+        const { rows } = await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+        await vi.waitFor(
+          async () => {
+            const blocked = await free.query(
+              'SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',
+              [rows[0]!.pid],
+            );
+            expect(blocked.rows.length).toBeGreaterThan(0);
+          },
+          { timeout: 5_000, interval: 25 },
+        );
+      };
+      try {
+        // Stopped at the conversation: the deal is not locked yet.
+        const first = await fixtures.conversation({ name: 'Асель' });
+        const firstDeal = await dealFor(first);
+        await holder.query('BEGIN');
+        await holder.query('SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE', [first.id]);
+        const erasingFirst = erase(first.customerId, { confirm: 'удалить' });
+        await waitsForHolder();
+        await expect(
+          free.query('SELECT 1 FROM deals WHERE id = $1 FOR UPDATE NOWAIT', [firstDeal]),
+        ).resolves.toMatchObject({ rowCount: 1 });
+        await holder.query('ROLLBACK');
+        expect((await erasingFirst).statusCode).toBe(200);
+
+        // Stopped at the deal: the conversation is locked already.
+        const second = await fixtures.conversation({ name: 'Асель' });
+        const secondDeal = await dealFor(second);
+        await holder.query('BEGIN');
+        await holder.query('SELECT 1 FROM deals WHERE id = $1 FOR UPDATE', [secondDeal]);
+        const erasingSecond = erase(second.customerId, { confirm: 'удалить' });
+        await waitsForHolder();
+        await expect(
+          free.query('SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE NOWAIT', [second.id]),
+        ).rejects.toMatchObject({ code: '55P03' });
+        await holder.query('ROLLBACK');
+        expect((await erasingSecond).statusCode).toBe(200);
+      } finally {
+        holder.release();
+        free.release();
+      }
+    });
   });
 
   it('leaves the files in the queue in the window of the nightly backup', async () => {

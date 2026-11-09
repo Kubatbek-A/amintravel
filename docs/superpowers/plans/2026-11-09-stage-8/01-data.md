@@ -21,7 +21,7 @@
 | `touched_at` | `NOT NULL DEFAULT now()`; у перенесённых — `created_at` | В спецификации не помечено «пусто»; значение времени переноса испортило бы «дни без движения» |
 | Все заявки отменены: сумма, даты, куда | По самой новой отменённой заявке | Основной заявки по правилу 4.1 нет, а учёт проигранной сделки без суммы бесполезен |
 | `lost_from_stage` при переносе | `lead` | Проверка требует значения; клиент дошёл до заявки |
-| Оплаченная прошедшая поездка и другая живая заявка | Сделка остаётся открытой на `paid`, а не `returned` | Иначе живая заявка оказалась бы привязанной к закрытой сделке и выпала из воронки. Основная заявка остаётся по правилу 4.1 |
+| Оплаченная прошедшая поездка и другая не отменённая заявка, чья поездка ещё не кончилась | Сделка остаётся открытой на `paid`, а не `returned` | Иначе заявка, которая ещё может состояться, оказалась бы привязанной к закрытой сделке и выпала из воронки. Заявка с прошедшей датой не считается: она не должна держать сделку открытой навсегда. Основная заявка остаётся по правилу 4.1 |
 | Время стадии при переносе | `lost` — последнее событие заявок; `returned` — дата возврата, `in_trip` — дата вылета (полночь по Бишкеку, не раньше `created_at`); иначе — последняя смена статуса основной заявки (нет — её создание) | Раздел 13 требует верных «дней без движения»; `closed_at` по дате возврата нужен тихому сроку раздела 4.3 |
 | `destination` при переносе | `nullif(left(btrim(resort_name), 100), '')` | У `offers.resort_name` нет ограничения длины: без этого миграция упала бы на проверке 1–100 |
 | Клиент с двумя диалогами без заявок | Одна сделка: диалог с самым новым сообщением клиента | Частичный уникальный индекс |
@@ -55,9 +55,9 @@
 | --- | --- |
 | 1 | `Tests  3707` (`3705 passed`, `2 failed` — по времени под нагрузкой: `samo-prices.spec.ts › a large answer` и `waha-pipeline.int-spec.ts › answers in the order of a person`, ожидание 14 с; отдельно оба файла — `64 passed`), `Test Files  400` |
 | 2 | `Tests  3730 passed (3730)`, `Test Files  401 passed (401)` |
-| 3 | `Tests  3752 passed (3752)`, `Test Files  403 passed (403)` |
-| 4 | `Tests  3755` (`3754 passed`, `1 failed` — разовое `ai-turn-lead.int-spec.ts › makes no lead at a new price…`: порядок строк `tool_calls`; файл этой частью не затронут, отдельно три прогона по `5 passed`), `Test Files  403` |
-| 5 | `Tests  3755` (`3754 passed`, `1 failed` — известное ложное `samo-prices.spec.ts › a large answer`, отдельно `60 passed`), `Test Files  403`; `pnpm build` отдельно — код 0; `git diff main` по путям AI — 0 строк |
+| 3 | `Tests  3752 passed (3752)`, `Test Files  403 passed (403)` в прогоне автора; три теста исправлений проверки добавляют к этому числу 3 (полный прогон на этой задаче не повторялся) |
+| 4 | `Tests  3755` (`3754 passed`, `1 failed` — разовое `ai-turn-lead.int-spec.ts › makes no lead at a new price…`: порядок строк `tool_calls`; файл этой частью не затронут, отдельно три прогона по `5 passed`), `Test Files  403` в прогоне автора; четыре теста исправлений проверки добавляют к этому числу 4 (полный прогон на этой задаче не повторялся) |
+| 5 | Прогон автора: `Tests  3755` (`3754 passed`, `1 failed` — известное ложное `samo-prices.spec.ts › a large answer`, отдельно `60 passed`), `Test Files  403`; `pnpm build` отдельно — код 0; `git diff main` по путям AI — 0 строк. После исправлений проверки: `pnpm check` — код 1, `Tests  3759` (`3752 passed`, `7 failed`), `Test Files  403` (`397 passed`, `6 failed`), `Duration  5342.23s`: компьютер спал с закрытой крышкой с 18:14 до 19:31 посреди прогона. Упали `samo-prices.spec.ts › a large answer`, `schema.int-spec.ts › deletes the sessions of a manager…` (`canceling statement due to statement timeout`), `manager-actions.spec.tsx › opens an account…`, `settings-page.spec.tsx › says when nothing has been changed yet`, `search-budget.spec.tsx › warns that the budget…`, две `search-page.spec.tsx` (ожидание 5000 мс). Эти шесть файлов отдельно — `Test Files  6 passed (6)`, `Tests  119 passed (119)`. Чистого полного прогона после исправлений нет |
 
 ---
 ### Task 1: Контракты сделок, события реального времени, решение К6
@@ -1821,6 +1821,54 @@ describe('the transfer of the leads and the conversations into deals', () => {
     });
     leadIds['oalNew'] = await seed.lead(who.customer, who.conversation, { createdAt: T2 });
 
+    // A paid trip that is over, and a lead still `new` whose date has passed too.
+    who = await person('overAndDead');
+    await seed.lead(who.customer, who.conversation, {
+      status: 'paid',
+      createdAt: T1,
+      checkIn: day(-40),
+      nights: 7,
+    });
+    await seed.lead(who.customer, who.conversation, {
+      createdAt: T2,
+      checkIn: day(-30),
+      nights: 7,
+    });
+
+    // The newest paid trip is over; a paid one made earlier is still ahead.
+    who = await person('paidAhead');
+    await seed.lead(who.customer, who.conversation, {
+      status: 'paid',
+      createdAt: T1,
+      checkIn: day(45),
+      nights: 7,
+    });
+    await seed.lead(who.customer, who.conversation, {
+      status: 'paid',
+      createdAt: T2,
+      checkIn: day(-20),
+      nights: 5,
+    });
+
+    // Two conversations: the main (paid) lead in the first, the newest lead in the second.
+    who = await person('leadsInTwoChats');
+    ids['leadsInTwoChatsSecond'] = await seed.conversation(who.customer, {
+      channel: 'instagram',
+      createdAt: T2,
+    });
+    await seed.lead(who.customer, who.conversation, {
+      status: 'paid',
+      createdAt: T1,
+      checkIn: day(30),
+      nights: 5,
+      resortName: 'Сиде',
+    });
+    await seed.lead(who.customer, ids['leadsInTwoChatsSecond'], {
+      createdAt: T2,
+      checkIn: day(60),
+      resortName: 'Белек',
+    });
+
     // Erased customers: neither a deal, nor a link.
     who = await person('erasedLead', { lastCustomerMessageAt: daysAgo(1) });
     await client.query('UPDATE customers SET erased_at = now() WHERE id = $1', [who.customer]);
@@ -1970,6 +2018,22 @@ describe('the transfer of the leads and the conversations into deals', () => {
 
     expect(deal).toMatchObject({ stage: 'paid', closed_at: null });
     expect(await linkOf(leadIds['oalNew']!)).toBe(deal.id);
+  });
+
+  it('closes a paid trip that is over when the date of the other lead has passed too', async () => {
+    expect((await dealOf(ids['overAndDead']!)).stage).toBe('returned');
+  });
+
+  it('leaves the deal open at `paid` when another paid trip is still ahead', async () => {
+    expect(await dealOf(ids['paidAhead']!)).toMatchObject({ stage: 'paid', closed_at: null });
+  });
+
+  it('takes the conversation of the newest lead and the place of the main one, across conversations', async () => {
+    expect(await dealOf(ids['leadsInTwoChats']!)).toMatchObject({
+      conversation_id: ids['leadsInTwoChatsSecond'],
+      stage: 'paid',
+      destination: 'Сиде',
+    });
   });
 
   it('makes no deal for an erased customer, and leaves the lead without one', async () => {
@@ -2268,7 +2332,7 @@ Expected: `migrate.int-spec.ts updated`.
 
 Run: `pnpm vitest run apps/api/test/deals-transfer.int-spec.ts apps/api/test/deals-notifications.int-spec.ts apps/api/test/migrate.int-spec.ts`
 
-Expected: FAIL — `Test Files  3 failed (3)`, `Tests  20 failed | 10 passed (30)`: сделок нет (`expected [] to have a length of 1 but got +0`, 14 раз), `expected null to be 'instagram'`, нет объявлений (`expected [] to deeply equal [ { type: 'deal.updated', … } ]`), заявки без сделок (`expected [ …(18) ] to deeply equal []`), `expected [ 'attachments_notify_change', …(6) ] to deeply equal [ …(9) ]`.
+Expected: FAIL — `Test Files  3 failed (3)`, `Tests  23 failed | 10 passed (33)`: сделок нет (`expected [] to have a length of 1 but got +0`, 17 раз), `expected null to be 'instagram'`, нет объявлений (`expected [] to deeply equal [ { type: 'deal.updated', … } ]`), заявки без сделок (`expected [ …(24) ] to deeply equal []`), `expected [ 'attachments_notify_change', …(6) ] to deeply equal [ …(9) ]`.
 
 - [ ] **Step 3: Написать перенос и триггеры**
 
@@ -2431,7 +2495,7 @@ WITH ranked AS (
     nullif(left(btrim(o.resort_name), 100), '') AS destination,
     min(l.created_at) OVER (PARTITION BY l.customer_id) AS first_at,
     max(l.updated_at) OVER (PARTITION BY l.customer_id) AS last_updated_at,
-    bool_or(l.status IN ('new', 'in_progress', 'booked')) OVER (PARTITION BY l.customer_id) AS has_live,
+    bool_or(l.status <> 'cancelled' AND (o.check_in + o.nights::int) >= (now() AT TIME ZONE 'Asia/Bishkek')::date) OVER (PARTITION BY l.customer_id) AS has_live,
     row_number() OVER (
       PARTITION BY l.customer_id
       ORDER BY CASE l.status WHEN 'paid' THEN 0 WHEN 'cancelled' THEN 2 ELSE 1 END, l.created_at DESC, l.id DESC
@@ -2611,7 +2675,9 @@ EXECUTE FUNCTION notify_customer_change();
 
 Run: `pnpm vitest run apps/api/test/deals-transfer.int-spec.ts apps/api/test/deals-notifications.int-spec.ts apps/api/test/deals-tables.int-spec.ts apps/api/test/migrate.int-spec.ts`
 
-Expected: PASS — `Test Files  4 passed (4)`, `Tests  53 passed (53)`.
+Expected: PASS — `Test Files  4 passed (4)`, `Tests  56 passed (56)`.
+
+Исправление по проверке (шаг 3 `PROCESS.md`): `has_live` прежде смотрел только на статус (`bool_or(l.status IN ('new', 'in_progress', 'booked'))`). С прежним условием и двумя новыми тестами `pnpm vitest run apps/api/test/deals-transfer.int-spec.ts` — FAIL, `Test Files  1 failed (1)`, `Tests  2 failed | 19 passed (21)`: `closes a paid trip that is over when the date of the other lead has passed too` — `expected 'paid' to be 'returned'`; `leaves the deal open at `paid` when another paid trip is still ahead` — получено `"stage": "returned"` и `closed_at`, ожидалось `paid` и `null`. С условием выше — PASS, `Test Files  1 passed (1)`, `Tests  21 passed (21)`. `drizzle-kit generate` после правки — `No schema changes, nothing to migrate`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -2858,6 +2924,54 @@ pairs = [
         customerTags: 0,
       });
     });
+
+    it('locks the deals after the conversations: the order of every path that writes a deal', async () => {
+      const holder = await pool.connect();
+      const free = await pool.connect();
+      const waitsForHolder = async () => {
+        const { rows } = await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+        await vi.waitFor(
+          async () => {
+            const blocked = await free.query(
+              'SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',
+              [rows[0]!.pid],
+            );
+            expect(blocked.rows.length).toBeGreaterThan(0);
+          },
+          { timeout: 5_000, interval: 25 },
+        );
+      };
+      try {
+        // Stopped at the conversation: the deal is not locked yet.
+        const first = await fixtures.conversation({ name: 'Асель' });
+        const firstDeal = await dealFor(first);
+        await holder.query('BEGIN');
+        await holder.query('SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE', [first.id]);
+        const erasingFirst = erase(first.customerId, { confirm: 'удалить' });
+        await waitsForHolder();
+        await expect(
+          free.query('SELECT 1 FROM deals WHERE id = $1 FOR UPDATE NOWAIT', [firstDeal]),
+        ).resolves.toMatchObject({ rowCount: 1 });
+        await holder.query('ROLLBACK');
+        expect((await erasingFirst).statusCode).toBe(200);
+
+        // Stopped at the deal: the conversation is locked already.
+        const second = await fixtures.conversation({ name: 'Асель' });
+        const secondDeal = await dealFor(second);
+        await holder.query('BEGIN');
+        await holder.query('SELECT 1 FROM deals WHERE id = $1 FOR UPDATE', [secondDeal]);
+        const erasingSecond = erase(second.customerId, { confirm: 'удалить' });
+        await waitsForHolder();
+        await expect(
+          free.query('SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE NOWAIT', [second.id]),
+        ).rejects.toMatchObject({ code: '55P03' });
+        await holder.query('ROLLBACK');
+        expect((await erasingSecond).statusCode).toBe(200);
+      } finally {
+        holder.release();
+        free.release();
+      }
+    });
   });
 
   it('leaves the files in the queue in the window of the nightly backup', async () => {
@@ -2879,7 +2993,7 @@ Expected: `erase tests updated`.
 
 Run: `pnpm vitest run apps/api/test/customer-erase-api.int-spec.ts`
 
-Expected: FAIL — `Test Files  1 failed (1)`, `Tests  3 failed | 8 passed (11)`: `closes an open deal without leads…` — `expected { …(23) } to match object { stage: 'lost', … }`; `keeps the stage of a deal with a lead…` — комментарий не очищен; `changes nothing of the deals on a repeat` — `expected [] to have a length of 1 but got +0`.
+Expected: FAIL — `Test Files  1 failed (1)`, `Tests  4 failed | 8 passed (12)`: `closes an open deal without leads…` — `expected { …(23) } to match object { stage: 'lost', … }`; `keeps the stage of a deal with a lead…` — комментарий не очищен; `changes nothing of the deals on a repeat` — `expected [] to have a length of 1 but got +0`; `locks the deals after the conversations…` — `expected 0 to be greater than 0` (стирание не трогает сделку, ожидания за ней нет). Незавершённая транзакция этого упавшего теста держит блокировку, поэтому падает и очистка `afterAll` (`Failed query: delete from "deals"…`); после шага 3 её нет.
 
 - [ ] **Step 3: Стирание**
 
@@ -3039,7 +3153,7 @@ Expected: `customer-erasure.ts updated`.
 
 Run: `pnpm vitest run apps/api/test/customer-erase-api.int-spec.ts`
 
-Expected: PASS — `Test Files  1 passed (1)`, `Tests  11 passed (11)`.
+Expected: PASS — `Test Files  1 passed (1)`, `Tests  12 passed (12)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -3060,7 +3174,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ### Task 5: Документация и итоговая сверка
 
 **Files:**
-- Modify: `docs/superpowers/specs/2026-10-05-travel-platform-design.md`, `docs/superpowers/plans/2026-11-09-stage-8/README.md`
+- Modify: `docs/superpowers/specs/2026-10-05-travel-platform-design.md`, `docs/superpowers/specs/2026-11-09-crm-funnel-design.md`, `docs/superpowers/plans/2026-11-09-stage-8/README.md`
 
 - [ ] **Step 1: Правки документов**
 
@@ -3111,7 +3225,23 @@ edit('docs/superpowers/plans/2026-11-09-stage-8/README.md', [
 | Часть 1 | Триггера на `customers` нет (спецификация CRM, раздел 9): правка `source` и `source_note` сама не объявляется — `PATCH /customers/:id` вызывает `announce` с `customer.updated` | Часть 8 |
 | Часть 1 | `/privacy` не называет заметки менеджера среди хранимых данных; заметки появляются в интерфейсе в части 8 — вписать текст там | Часть 8 |
 | Часть 1 | Панель получает `deal.*` и `customer.updated`, но пока ничего не перечитывает (`use-realtime.ts`) | Части 5–8 |
+| Часть 1 | Запись заметки и метки: сначала клиент `FOR SHARE` и отказ при `erased_at`, как в `AiLeads.#store`, иначе заметка, ожидавшая стирание, записывается после него | Часть 8 |
+| Часть 1 | Нестабильные тесты, не связанные с CRM: `ai-turn-lead.int-spec.ts` (строки 180 и 287 — чтение `tool_calls` без `orderBy`: добавить порядок по `step`), `cleanup.int-spec.ts › runs through the queue` (состояние читается сразу после строки журнала, до отметки pg-boss: обернуть в `vi.waitFor`), `waha-pipeline › answers in the order of a person` (ожидание 14 с под нагрузкой) | Отдельная мелкая правка |
 """,
+    ),
+    (
+        "- **Перенос на живом сервере** занимает блокировку. Меры: `lock_timeout` 10 с, только добавления, проверка размеров таблиц перед выкладкой, откат образа безопасен, `pg_dump` перед выкладкой.\n",
+        "- **Перенос на живом сервере** занимает блокировку: до конца транзакции читать `customers` и `leads` нельзя, писать в `conversations` нельзя, старый `web` и `worker` в это время работают и ждут. Меры: `lock_timeout` 10 с, только добавления, проверка размеров таблиц перед выкладкой, откат образа безопасен, `pg_dump` перед выкладкой, выкладка в тихий час. Взаимоблокировка с ходом AI возможна в окне миллисекунд: либо выкладка откажет (запустить снова), либо одна задача очереди повторится.\n",
+    ),
+])
+edit('docs/superpowers/specs/2026-11-09-crm-funnel-design.md', [
+    (
+        "иначе старые оплаты навсегда останутся открытыми].\n",
+        "иначе старые оплаты навсегда останутся открытыми]. Если у клиента есть другая не отменённая заявка, чья поездка ещё не кончилась, сделка остаётся на `paid` [решение автора части 1: заявка, которая ещё может состояться, не должна оказаться на закрытой сделке].\n",
+    ),
+    (
+        "старые оплаченные по датам в `in_trip` / `returned`",
+        "старые оплаченные по датам в `in_trip` / `returned`, кроме случая другой не отменённой заявки с непрошедшей поездкой (`paid`)",
     ),
 ])
 print('docs updated')

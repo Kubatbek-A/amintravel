@@ -154,7 +154,7 @@ WITH ranked AS (
     nullif(left(btrim(o.resort_name), 100), '') AS destination,
     min(l.created_at) OVER (PARTITION BY l.customer_id) AS first_at,
     max(l.updated_at) OVER (PARTITION BY l.customer_id) AS last_updated_at,
-    bool_or(l.status IN ('new', 'in_progress', 'booked')) OVER (PARTITION BY l.customer_id) AS has_live,
+    bool_or(l.status <> 'cancelled' AND (o.check_in + o.nights::int) >= (now() AT TIME ZONE 'Asia/Bishkek')::date) OVER (PARTITION BY l.customer_id) AS has_live,
     row_number() OVER (
       PARTITION BY l.customer_id
       ORDER BY CASE l.status WHEN 'paid' THEN 0 WHEN 'cancelled' THEN 2 ELSE 1 END, l.created_at DESC, l.id DESC
