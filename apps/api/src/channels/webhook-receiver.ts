@@ -1,12 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
-import { withoutCustomerData } from '../conversations/data-error.js';
-import { withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
-import { channelEvents } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
-import { webhookProcessQueue } from '../queue/queues.js';
+import { storeChannelEvent } from './channel-event-store.js';
 import type { ChannelIntake, WebhookDelivery, WebhookQuery } from './channel-intake.js';
 import { DroppedChannelEvents } from './dropped-channel-events.js';
 
@@ -24,7 +21,7 @@ export type WebhookOutcome = 'stored' | 'repeated' | 'dropped' | 'unauthorized' 
  * Takes a channel's webhook (spec, section 8 «Общее»: the handler only stores the event and queues
  * its job, then answers at once). The channel's intake checks the signature and the allow-list
  * first; only an admitted event is written — the event and its `webhook.process` job in one short
- * transaction, once whatever the channel repeats. A dropped event costs no query: it is counted.
+ * transaction, once whatever the channel repeats (storeChannelEvent). A dropped event costs no query: it is counted.
  * The log names our id of a stored event and its kind, never anything of its content.
  */
 @Injectable()
@@ -71,23 +68,12 @@ export class WebhookReceiver {
       case 'admitted':
         break;
     }
-    const eventId = await withoutCustomerData('store a channel event', () =>
-      withTransaction(this.pool, async (tx) => {
-        const [row] = await tx
-          .insert(channelEvents)
-          .values({
-            channel: intake.channel,
-            sourceId: reception.sourceId,
-            event: reception.event,
-            payload: reception.payload,
-          })
-          .onConflictDoNothing({ target: [channelEvents.channel, channelEvents.sourceId] })
-          .returning({ id: channelEvents.id });
-        if (row === undefined) return undefined;
-        await this.queue.enqueue(webhookProcessQueue, { eventId: row.id }, { tx });
-        return row.id;
-      }),
-    );
+    const eventId = await storeChannelEvent(this.pool, this.queue, {
+      channel: intake.channel,
+      sourceId: reception.sourceId,
+      event: reception.event,
+      payload: reception.payload,
+    });
     if (eventId === undefined) {
       this.logger.debug(
         { channel: intake.channel, event: reception.event },
