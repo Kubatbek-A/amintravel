@@ -49,11 +49,11 @@
 3. **Стирание** (задача 4): порядок блокировок, что закрывается, что очищается, повтор.
 4. **Решение про `paid` при живой заявке** — единственное отступление от буквы раздела 13.
 
-**Сколько тестов проходит после каждой задачи.** До части — ВСТАВИТЬ_БАЗУ:
+**Сколько тестов проходит после каждой задачи.** До части — `Tests  3701 passed (3701)`, `Test Files  399 passed (399)`:
 
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
-| 1 | ВСТАВИТЬ_1 |
+| 1 | `Tests  3707` (`3705 passed`, `2 failed` — по времени под нагрузкой: `samo-prices.spec.ts › a large answer` и `waha-pipeline.int-spec.ts › answers in the order of a person`, ожидание 14 с; отдельно оба файла — `64 passed`), `Test Files  400` |
 | 2 | ВСТАВИТЬ_2 |
 | 3 | ВСТАВИТЬ_3 |
 | 4 | ВСТАВИТЬ_4 |
@@ -186,7 +186,7 @@ Expected: `realtime.spec.ts updated`.
 
 Run: `pnpm vitest run packages/contracts/src/deals.spec.ts packages/contracts/src/realtime.spec.ts`
 
-Expected: FAIL — ВСТАВИТЬ_КРАСНЫЙ_1
+Expected: FAIL — `Test Files  2 failed (2)`, `Tests  3 failed | 10 passed (13)`: `deals.spec.ts` — `Cannot find module './deals.js'`; `realtime.spec.ts` — `reads deal.created`, `reads deal.updated`, `reads customer.updated` (`ZodError`).
 
 - [ ] **Step 4: Контракты**
 
@@ -354,7 +354,7 @@ Expected: `contracts updated`.
 
 Run: `pnpm vitest run packages/contracts/src/deals.spec.ts packages/contracts/src/realtime.spec.ts`
 
-Expected: PASS — ВСТАВИТЬ_ЗЕЛЁНЫЙ_1
+Expected: PASS — `Test Files  2 passed (2)`, `Tests  16 passed (16)`.
 
 - [ ] **Step 6: Документация — решение К6**
 

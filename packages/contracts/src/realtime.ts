@@ -49,6 +49,8 @@ const LeadEvent = <T extends 'lead.created' | 'lead.updated'>(type: T) =>
  *   the managers (stage 4, part 5);
  * - `system.alerts` — an alert of the platform opened, closed or changed its code (stage 6, part
  *   2): administrators only;
+ * - `deal.created`, `deal.updated` — a deal changed, `customer.updated` — the notes or the tags of
+ *   a customer changed (stage 8, part 1);
  * - `resync` — the server may have missed changes (its connection to the database was lost): the
  *   panel reads everything again, as after a reconnection of its own.
  */
@@ -66,6 +68,9 @@ export const RealtimeEventSchema = z.discriminatedUnion('type', [
     reason: z.enum(HANDOFF_REASONS),
   }),
   z.object({ type: z.literal('system.alerts') }),
+  z.object({ type: z.literal('deal.created'), dealId: z.uuid(), customerId: z.uuid() }),
+  z.object({ type: z.literal('deal.updated'), dealId: z.uuid(), customerId: z.uuid() }),
+  z.object({ type: z.literal('customer.updated'), customerId: z.uuid() }),
   z.object({ type: z.literal('resync') }),
 ]);
 export type RealtimeEvent = z.infer<typeof RealtimeEventSchema>;

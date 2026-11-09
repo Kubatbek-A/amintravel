@@ -48,6 +48,10 @@ const AUDIENCE: Record<RealtimeEvent['type'], readonly ManagerRole[]> = {
   'conversation.handoff': ['manager', 'admin'],
   // The alerts of the platform are an administrator's (stage 6, part 2).
   'system.alerts': ['admin'],
+  // Every manager sees every deal and customer, as the leads (stage 8, part 1).
+  'deal.created': ['manager', 'admin'],
+  'deal.updated': ['manager', 'admin'],
+  'customer.updated': ['manager', 'admin'],
   resync: ['manager', 'admin'],
 };
 
