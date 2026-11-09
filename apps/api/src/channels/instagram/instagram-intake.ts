@@ -283,7 +283,7 @@ function dropped(event: string, reason: DropReason): Reception {
 }
 
 /** The names of the fields of a value, two levels deep, with the type of each leaf — no values. */
-function shapeOf(value: unknown, depth = 0): unknown {
+export function shapeOf(value: unknown, depth = 0): unknown {
   if (Array.isArray(value)) return value.slice(0, 3).map((item) => shapeOf(item, depth + 1));
   if (value === null || typeof value !== 'object') return typeof value;
   if (depth >= 3) return 'object';

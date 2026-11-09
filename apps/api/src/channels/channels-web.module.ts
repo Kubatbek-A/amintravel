@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { type AppConfig, instagramConfigOf } from '../config/config.js';
+import { type AppConfig, instagramConfigOf, zernioConfigOf } from '../config/config.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import { AlertsController } from './alerts.controller.js';
 import { SystemAlertsStore } from '../system/system-alerts-store.js';
@@ -9,6 +9,7 @@ import { ChannelsController } from './channels.controller.js';
 import { DroppedChannelEvents } from './dropped-channel-events.js';
 import { InstagramIntake } from './instagram/instagram-intake.js';
 import { instagramClientProvider } from './instagram/instagram.providers.js';
+import { ZernioIntake } from './instagram/zernio-intake.js';
 import { EventShapes } from './whatsapp/event-shapes.js';
 import { EventShapesController } from './whatsapp/event-shapes.controller.js';
 import { LidDirectory } from './whatsapp/lid-directory.js';
@@ -25,7 +26,8 @@ import { CHANNEL_INTAKES, WebhookReceiver } from './webhook-receiver.js';
  * «Каналы» section (with the count of lost messages, LostMessages; part 4c) and the alerts of the
  * watchdog (`/api/alerts`). WhatsApp comes through WAHA; a
  * new channel adds its intake to CHANNEL_INTAKES — Instagram's (stage 7, the quick test) only while
- * it is connected (INSTAGRAM_*): otherwise its webhook answers 404, as any unknown channel's. The capture of the shapes of WAHA's webhooks
+ * it is connected — through Zernio (ZERNIO_*) or else through Meta (INSTAGRAM_*): otherwise its
+ * webhook answers 404, as any unknown channel's. The capture of the shapes of WAHA's webhooks
  * (EventShapes) serves the check on the live number: off unless switched on from the server.
  * The database, the queue and the settings come from their global modules.
  */
@@ -43,17 +45,21 @@ import { CHANNEL_INTAKES, WebhookReceiver } from './webhook-receiver.js';
     WahaIntake,
     instagramClientProvider,
     InstagramIntake,
+    ZernioIntake,
     DroppedChannelEvents,
     EventShapes,
     {
       provide: CHANNEL_INTAKES,
-      inject: [WahaIntake, InstagramIntake, APP_CONFIG],
+      inject: [WahaIntake, InstagramIntake, ZernioIntake, APP_CONFIG],
       useFactory: (
         whatsapp: WahaIntake,
         instagram: InstagramIntake,
+        zernio: ZernioIntake,
         config: AppConfig,
-      ): ChannelIntake[] =>
-        instagramConfigOf(config) === undefined ? [whatsapp] : [whatsapp, instagram],
+      ): ChannelIntake[] => {
+        if (zernioConfigOf(config) !== undefined) return [whatsapp, zernio];
+        return instagramConfigOf(config) === undefined ? [whatsapp] : [whatsapp, instagram];
+      },
     },
     WebhookReceiver,
   ],

@@ -39,6 +39,9 @@ export const SEND_LEASE_MS = 60_000;
 /** A pause shorter than this is not worth a job of its own: the attempt goes on at once. */
 const WAIT_TOLERANCE_MS = 1_000;
 
+/** Meta's window after the customer's last message; a manager's text past it goes tagged. */
+const CUSTOMER_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 /** Why a message whose attempt ended without a word is not sent again (stored, shown). */
 /** A message of an image whose attachment has no address (stage 6, part 5c): nothing to send. */
 export const NO_PHOTO_ADDRESS = 'the photo of the message has no address';
@@ -316,6 +319,7 @@ export class MessageSender {
         mode: conversations.mode,
         customerId: conversations.customerId,
         channel: conversations.channel,
+        lastCustomerMessageAt: conversations.lastCustomerMessageAt,
       })
       .from(conversations)
       .where(eq(conversations.id, owner.conversationId))
@@ -402,6 +406,11 @@ export class MessageSender {
       numbers,
       text: message.text ?? '',
       ...(replyTo === undefined ? {} : { replyTo }),
+      ...(message.author === 'manager' &&
+      conversation.lastCustomerMessageAt !== null &&
+      now.getTime() - conversation.lastCustomerMessageAt.getTime() > CUSTOMER_WINDOW_MS
+        ? { humanAgent: true }
+        : {}),
     };
     if (message.type === 'image') {
       // A photo of a hotel (stage 6, part 5c): the address of its attachment goes to the channel.

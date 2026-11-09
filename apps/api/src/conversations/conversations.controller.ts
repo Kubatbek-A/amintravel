@@ -36,7 +36,7 @@ import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth } from '../auth/auth.decorators.js';
 import { MessageEdits } from '../channels/message-edits.js';
 import { OutgoingMessages } from '../channels/outgoing-messages.js';
-import { type AppConfig, instagramConfigOf } from '../config/config.js';
+import { type AppConfig, instagramConnected } from '../config/config.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { Channel } from '../db/schema.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
@@ -266,7 +266,7 @@ export class ConversationsController {
       this.#whatsAppConfigured();
       return;
     }
-    if (instagramConfigOf(this.config) === undefined) {
+    if (!instagramConnected(this.config)) {
       throw new HttpException('Instagram is not configured', HttpStatus.CONFLICT, {
         errorCode: ConversationsErrorCode.channelNotConfigured,
       });
