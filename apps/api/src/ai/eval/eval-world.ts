@@ -755,8 +755,8 @@ export class EvalKnowledge implements Pick<KnowledgeSearch, 'find'> {
  */
 export const EVAL_HOTEL_INFO: HotelInfo = {
   status: 'found',
-  description:
-    'Отель на первой линии, в тихом районе. Номера с видом на море — от 95 USD за ночь. Бесплатная отмена без штрафа за 3 дня до заезда.',
+  description: `Отель на первой линии, в тихом районе. Номера с видом на море — от 95 USD за ночь. Бесплатная отмена без штрафа за 3 дня до заезда.
+${'Описание территории и услуг отеля. '.repeat(50)}Гала-ужин на Новый год 31 декабря включён в стоимость при питании AI, по описанию отеля.`,
   location: 'До моря 200 м, до центра города 3 км.',
   transfer: 'До аэропорта Анталии 65 км.',
   address: 'Kumköy Mah., Side, Antalya',
@@ -770,7 +770,13 @@ export const EVAL_HOTEL_INFO: HotelInfo = {
   photos: [],
   fetchedAt: new Date('2026-10-01T00:00:00Z'),
   source: 'supplier',
-  rooms: [],
+  rooms: [
+    {
+      name: 'Standard',
+      inRoom: [],
+      photos: ['https://kompastour.com/useruploads/hotels_room/eval_standard.jpg'],
+    },
+  ],
   notes: null,
 };
 

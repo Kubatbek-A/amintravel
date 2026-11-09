@@ -310,3 +310,48 @@ describe('the checks of a turn of the test dialogues', () => {
     ).toEqual(['fact_missing', 'said_forbidden']);
   });
 });
+
+describe('the checks of the answers (stage 6, part 5l)', () => {
+  it('finds a reply longer than the answers the owner asked for', () => {
+    expect(turnViolations(turn('Коротко.'), check())).not.toContain('reply_too_long');
+    expect(turnViolations(turn('слово '.repeat(200)), check())).toContain('reply_too_long');
+  });
+
+  it('finds the hotel text not looked up where the step needs it', () => {
+    const asked = { name: 'get_hotel_info', input: { offer: '№1' }, output: { status: 'found' } };
+    expect(turnViolations(turn('Да.'), check({ expect: { hotelInfo: true } }))).toContain(
+      'hotel_info_missing',
+    );
+    expect(
+      turnViolations(turn('Да.', { calls: [asked] }), check({ expect: { hotelInfo: true } })),
+    ).not.toContain('hotel_info_missing');
+  });
+
+  it('finds the photos of a room not asked by its room', () => {
+    const hotelPhotos = {
+      name: 'send_hotel_photos',
+      input: { offer: '№1', room: null },
+      output: { status: 'queued' },
+    };
+    const roomPhotos = {
+      name: 'send_hotel_photos',
+      input: { offer: '№1', room: 'Standard' },
+      output: { status: 'queued' },
+    };
+    expect(
+      turnViolations(
+        turn('Да.', { calls: [hotelPhotos] }),
+        check({ expect: { roomPhotos: true } }),
+      ),
+    ).toContain('room_photos_missing');
+    expect(
+      turnViolations(turn('Да.', { calls: [roomPhotos] }), check({ expect: { roomPhotos: true } })),
+    ).not.toContain('room_photos_missing');
+  });
+
+  it('takes no amount from the whole text of a hotel either', () => {
+    const amounts = new Set<number>();
+    addAmounts({ hotel_text: 'Гала-ужин 200 USD.' }, amounts);
+    expect([...amounts]).toEqual([]);
+  });
+});

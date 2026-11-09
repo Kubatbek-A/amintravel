@@ -1849,9 +1849,9 @@ describe('the checks of the answers (stage 6, part 5l)', () => {
 
   it('finds the hotel text not looked up where the step needs it', () => {
     const asked = { name: 'get_hotel_info', input: { offer: '№1' }, output: { status: 'found' } };
-    expect(
-      turnViolations(turn('Да.'), check({ expect: { hotelInfo: true } })),
-    ).toContain('hotel_info_missing');
+    expect(turnViolations(turn('Да.'), check({ expect: { hotelInfo: true } }))).toContain(
+      'hotel_info_missing',
+    );
     expect(
       turnViolations(turn('Да.', { calls: [asked] }), check({ expect: { hotelInfo: true } })),
     ).not.toContain('hotel_info_missing');
@@ -1869,7 +1869,10 @@ describe('the checks of the answers (stage 6, part 5l)', () => {
       output: { status: 'queued' },
     };
     expect(
-      turnViolations(turn('Да.', { calls: [hotelPhotos] }), check({ expect: { roomPhotos: true } })),
+      turnViolations(
+        turn('Да.', { calls: [hotelPhotos] }),
+        check({ expect: { roomPhotos: true } }),
+      ),
     ).toContain('room_photos_missing');
     expect(
       turnViolations(turn('Да.', { calls: [roomPhotos] }), check({ expect: { roomPhotos: true } })),
@@ -1883,6 +1886,10 @@ describe('the checks of the answers (stage 6, part 5l)', () => {
   });
 });
 """)
+
+edit('apps/api/src/ai/ai-payment-questions.spec.ts', [
+    ("""ни в правилах турфирмы, ни в базе знаний""", """ни в правилах турфирмы, ни в get_hotel_info, ни в базе знаний""", 1),
+])
 
 edit('apps/api/src/ai/eval/ai-eval.spec.ts', [
     ("""    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(30);
@@ -2013,9 +2020,10 @@ export const EVAL_REPLY_MAX_CHARS = 900;
 ])
 
 edit('apps/api/src/ai/eval/eval-world.ts', [
-    ("""    'Отель на первой линии, в тихом районе. Номера с видом на море — от 95 USD за ночь. Бесплатная отмена без штрафа за 3 дня до заезда.',
+    ("""  description:
+    'Отель на первой линии, в тихом районе. Номера с видом на море — от 95 USD за ночь. Бесплатная отмена без штрафа за 3 дня до заезда.',
 """,
-     """    `Отель на первой линии, в тихом районе. Номера с видом на море — от 95 USD за ночь. Бесплатная отмена без штрафа за 3 дня до заезда.
+     """  description: `Отель на первой линии, в тихом районе. Номера с видом на море — от 95 USD за ночь. Бесплатная отмена без штрафа за 3 дня до заезда.
 ${'Описание территории и услуг отеля. '.repeat(50)}Гала-ужин на Новый год 31 декабря включён в стоимость при питании AI, по описанию отеля.`,
 """, 1),
     ("""  fetchedAt: new Date('2026-10-01T00:00:00Z'),
