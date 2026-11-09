@@ -71,6 +71,22 @@ describe('the rule of Instagram contacts', () => {
     }
   });
 
+  it('admits everyone with an IGSID with `*`, with or without a username', async () => {
+    const policy = policyOf({ ...INSTAGRAM, INSTAGRAM_ALLOWED_USERNAMES: ' * ' });
+    const nameless: ContactIdentity[] = [{ kind: 'instagram', externalId: '1234567891' }];
+
+    expect(await policy.rule('instagram')).toEqual({ kind: 'everyone' });
+    expect(ruleHasChats(await policy.rule('instagram'))).toBe(true);
+    expect(await policy.listedNumbers('instagram', listedPerson)).toEqual(['1234567890']);
+    expect(await policy.listedNumbers('instagram', nameless)).toEqual(['1234567891']);
+    expect(await policy.admits('instagram', [{ kind: 'phone', externalId: '996555000001' }])).toBe(
+      false,
+    );
+    expect(() =>
+      loadConfig({ ...INSTAGRAM, INSTAGRAM_ALLOWED_USERNAMES: 'second.account,*' }),
+    ).toThrow(/\* alone/);
+  });
+
   it('does not let a WhatsApp number through the rule of Instagram', async () => {
     const policy = policyOf({ ...INSTAGRAM, INSTAGRAM_ALLOWED_USERNAMES: 'second.account' });
 

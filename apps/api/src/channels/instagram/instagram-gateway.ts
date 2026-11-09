@@ -19,7 +19,10 @@ import { splitText } from './instagram-text.js';
 /** What a send stores when Instagram did not answer: it may have the message. */
 export const INSTAGRAM_NO_ANSWER = 'Instagram did not answer';
 
-/** A kept item as the intake stored it (InstagramIntake): a person's text, with the username. */
+/**
+ * A kept item as the intake stored it (InstagramIntake): a person's text, with the username — none
+ * when it is not known (INSTAGRAM_ALLOWED_USERNAMES=`*`).
+ */
 const StoredItemSchema = z.looseObject({
   sender: z.looseObject({ id: z.string().min(1).max(100) }),
   timestamp: z.number().nonnegative(),
@@ -28,7 +31,7 @@ const StoredItemSchema = z.looseObject({
     text: z.string().min(1).max(20_000),
     reply_to: z.looseObject({ mid: z.string().min(1).max(1_000).optional() }).optional(),
   }),
-  [USERNAME_KEY]: z.string().min(1).max(100),
+  [USERNAME_KEY]: z.string().min(1).max(100).optional(),
 });
 const StoredEventSchema = z.looseObject({
   entry: z.array(z.looseObject({ messaging: z.array(StoredItemSchema).max(1_000) })).max(1_000),
@@ -74,9 +77,11 @@ export class InstagramGateway implements ChannelGateway {
               channel: 'instagram',
               identities: [
                 { kind: 'instagram', externalId: item.sender.id },
-                { kind: 'instagram_username', externalId: username },
+                ...(username === undefined
+                  ? []
+                  : [{ kind: 'instagram_username' as const, externalId: username }]),
               ],
-              name: username,
+              ...(username === undefined ? {} : { name: username }),
               externalId: item.message.mid,
               type: 'text',
               text: item.message.text,

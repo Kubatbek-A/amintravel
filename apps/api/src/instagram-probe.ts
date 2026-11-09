@@ -25,7 +25,9 @@ if (instagram === undefined) {
 } else {
   write('configuration: complete');
   write(`graph: ${instagram.graphUrl}`);
-  write(`allowed usernames: ${instagram.allowedUsernames.length}`);
+  write(
+    `allowed usernames: ${instagram.allowedUsernames === 'all' ? 'all (*)' : instagram.allowedUsernames.length}`,
+  );
   const client = new InstagramClient({
     graphUrl: instagram.graphUrl,
     accessToken: instagram.accessToken,

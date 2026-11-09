@@ -83,7 +83,7 @@ const ItemSchema = z.looseObject({
 });
 type Item = z.infer<typeof ItemSchema>;
 
-/** An item that may be kept, if its sender is listed. */
+/** An item that may be kept, if its sender is listed (or everyone is). */
 interface Candidate {
   entryId: string;
   entryTime: number | undefined;
@@ -98,8 +98,10 @@ interface Candidate {
  * account — `entry.id` and `recipient.id` the account (INSTAGRAM_ACCOUNT_ID), not an echo of the
  * account's own message, with a `mid` and a text (no attachment alone, no deletion, reaction or
  * receipt) — and its sender is one of the usernames of INSTAGRAM_ALLOWED_USERNAMES (ContactPolicy,
- * the rule `usernames`). The items under `entry[].changes[]` with `field: messages` are read as
- * those of `messaging[]`: the form Meta uses for Unified Login is not confirmed.
+ * the rule `usernames`), or anyone with INSTAGRAM_ALLOWED_USERNAMES=`*` (the rule `everyone`: every
+ * private chat of the account is kept — the agency's account only). The items under
+ * `entry[].changes[]` with `field: messages` are read as those of `messaging[]`: the form Meta uses
+ * for Unified Login is not confirmed.
  *
  * The webhook names the sender by IGSID alone, so the username is asked of the Graph API
  * (InstagramSenders: cached, ≤ 3 s, a failure is "not listed"). This is the one exception to "no
@@ -107,9 +109,12 @@ interface Candidate {
  * personal one and delivers all his private chats, and only listed usernames may be kept — nothing
  * of any other sender is stored or logged, only counted.
  *
+ * With `*` the username is still asked, to name the contact, but a failed lookup or none keeps the
+ * item all the same, without USERNAME_KEY.
+ *
  * The kept items are stored as one event (`messages`), each with the sender's username added
- * (USERNAME_KEY); its id is the item's `mid`, or a hash of the `mid`s of several, so Meta's retries
- * (36 hours) are stored once. A delivery older than STALE_EVENT_MS is dropped.
+ * (USERNAME_KEY) when it is known; its id is the item's `mid`, or a hash of the `mid`s of several,
+ * so Meta's retries (36 hours) are stored once. A delivery older than STALE_EVENT_MS is dropped.
  */
 @Injectable()
 export class InstagramIntake implements ChannelIntake {
@@ -192,14 +197,15 @@ export class InstagramIntake implements ChannelIntake {
     }
 
     const rule = await this.#policy.cachedRule('instagram');
-    const kept: (Candidate & { username: string })[] = [];
+    const kept: (Candidate & { username: string | undefined })[] = [];
     for (const candidate of candidates) {
       const username = await this.#senders?.usernameOf(candidate.item.sender.id);
       const listed =
-        username !== undefined &&
         ruleAddresses(rule, [
           { kind: 'instagram', externalId: candidate.item.sender.id },
-          { kind: 'instagram_username', externalId: username },
+          ...(username === undefined
+            ? []
+            : [{ kind: 'instagram_username' as const, externalId: username }]),
         ]).length > 0;
       if (listed) kept.push({ ...candidate, username });
       else drop('not-listed');
@@ -215,7 +221,10 @@ export class InstagramIntake implements ChannelIntake {
         ...(entryTime === undefined ? {} : { time: entryTime }),
         messaging: [],
       };
-      entry.messaging.push({ ...item, [USERNAME_KEY]: username });
+      entry.messaging.push({
+        ...item,
+        ...(username === undefined ? {} : { [USERNAME_KEY]: username }),
+      });
       entries.set(entryId, entry);
     }
     const mids = [...new Set(kept.map(({ item }) => item.message.mid))];
