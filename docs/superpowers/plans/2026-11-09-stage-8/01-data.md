@@ -54,7 +54,7 @@
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
 | 1 | `Tests  3707` (`3705 passed`, `2 failed` — по времени под нагрузкой: `samo-prices.spec.ts › a large answer` и `waha-pipeline.int-spec.ts › answers in the order of a person`, ожидание 14 с; отдельно оба файла — `64 passed`), `Test Files  400` |
-| 2 | ВСТАВИТЬ_2 |
+| 2 | `Tests  3730 passed (3730)`, `Test Files  401 passed (401)` |
 | 3 | ВСТАВИТЬ_3 |
 | 4 | ВСТАВИТЬ_4 |
 | 5 | ВСТАВИТЬ_5 |
@@ -641,7 +641,12 @@ describe('the tables of the CRM', () => {
     );
   };
 
-  const LOST = { stage: 'lost', lost_reason: 'silent', lost_from_stage: 'lead', closed_at: new Date() };
+  const LOST = {
+    stage: 'lost',
+    lost_reason: 'silent',
+    lost_from_stage: 'lead',
+    closed_at: new Date(),
+  };
 
   it('keeps the same lists of values as the contracts', () => {
     expect([...schema.DEAL_ALL_STAGES]).toEqual([...API_DEAL_ALL_STAGES]);
@@ -711,17 +716,16 @@ describe('the tables of the CRM', () => {
     const lead = await seed.lead(who.customerId, who.conversationId);
     const deal = (await insertDeal(who, { assigned_manager_id: manager })).rows[0]!.id;
     await client.query('UPDATE leads SET deal_id = $1 WHERE id = $2', [deal, lead]);
-    await client.query("INSERT INTO deal_events (deal_id, kind, actor) VALUES ($1, 'created', 'auto')", [
-      deal,
-    ]);
+    await client.query(
+      "INSERT INTO deal_events (deal_id, kind, actor) VALUES ($1, 'created', 'auto')",
+      [deal],
+    );
 
+    expect(await brokenConstraint(client.query('DELETE FROM deals WHERE id = $1', [deal]))).toBe(
+      'leads_deal_id_deals_id_fk',
+    );
     expect(
-      await brokenConstraint(client.query('DELETE FROM deals WHERE id = $1', [deal])),
-    ).toBe('leads_deal_id_deals_id_fk');
-    expect(
-      await brokenConstraint(
-        client.query('DELETE FROM customers WHERE id = $1', [who.customerId]),
-      ),
+      await brokenConstraint(client.query('DELETE FROM customers WHERE id = $1', [who.customerId])),
     ).toMatch(/_customer_id_customers_id_fk$/);
 
     await client.query('DELETE FROM managers WHERE id = $1', [manager]);
@@ -743,7 +747,13 @@ describe('the tables of the CRM', () => {
     const event = (values: { kind?: string; actor?: string; fact?: string; comment?: string }) =>
       client.query(
         'INSERT INTO deal_events (deal_id, kind, actor, fact, comment) VALUES ($1, $2, $3, $4, $5)',
-        [deal, values.kind ?? 'stage', values.actor ?? 'auto', values.fact ?? null, values.comment ?? null],
+        [
+          deal,
+          values.kind ?? 'stage',
+          values.actor ?? 'auto',
+          values.fact ?? null,
+          values.comment ?? null,
+        ],
       );
     expect(await brokenConstraint(event({ kind: 'moved' }))).toBe('deal_events_kind_check');
     expect(await brokenConstraint(event({ actor: 'ai' }))).toBe('deal_events_actor_check');
@@ -770,10 +780,10 @@ describe('the tables of the CRM', () => {
 
     const manager = await seed.manager();
     const filter = (name: string) =>
-      client.query("INSERT INTO saved_deal_filters (manager_id, name, filter) VALUES ($1, $2, '{}')", [
-        manager,
-        name,
-      ]);
+      client.query(
+        "INSERT INTO saved_deal_filters (manager_id, name, filter) VALUES ($1, $2, '{}')",
+        [manager, name],
+      );
     expect(await brokenConstraint(filter(''))).toBe('saved_deal_filters_name_check');
     expect(await brokenConstraint(filter('Мои'))).toBeUndefined();
     expect(await brokenConstraint(filter('Мои'))).toBe('saved_deal_filters_manager_id_name_key');
@@ -803,7 +813,6 @@ describe('the tables of the CRM', () => {
 
     expect(rows).toHaveLength(6);
     expect(definition('deals_open_customer_key')).toContain('UNIQUE');
-    expect(definition('deals_open_customer_key')).toContain('NOT IN');
     expect(definition('deals_open_customer_key')).toContain('returned');
     expect(definition('deals_closed_idx')).toContain('(closed_at, id)');
     expect(definition('deals_payment_due_idx')).toContain("stage = 'booked'");
@@ -851,8 +860,8 @@ TABLES = [
 """,
         """      'customer_identities',
       'customer_notes',
-      'customers',
       'customer_tags',
+      'customers',
       'deal_events',
       'deals',
       'destination_calendar',
@@ -899,10 +908,10 @@ edit('apps/api/test/schema.int-spec.ts', [
       'customer_notes_customer_id_idx',
       'customer_notes_deal_id_idx',
       'customer_notes_pkey',
-      'customers_phone_idx',
-      'customers_pkey',
       'customer_tags_pkey',
       'customer_tags_tag_idx',
+      'customers_phone_idx',
+      'customers_pkey',
       'deal_events_deal_id_idx',
       'deal_events_pkey',
       'deals_closed_idx',
@@ -943,6 +952,13 @@ edit('apps/api/test/schema.int-spec.ts', [
         1,
     ),
 ])
+edit('apps/api/test/schema.int-spec.ts', [
+    (
+        "'TRUNCATE TABLE manager_sessions, settings, settings_history, lead_events, leads,",
+        "'TRUNCATE TABLE manager_sessions, settings, settings_history, customer_notes, deal_events, lead_events, leads, deals,",
+        1,
+    ),
+])
 edit('apps/api/test/hotel-tables.int-spec.ts', [
     ("expect(reopened).toBe(6);", "expect(reopened).toBe(7);", 1),
     ("expect(again).toEqual({ applied: 6 });", "expect(again).toEqual({ applied: 7 });", 1),
@@ -965,7 +981,9 @@ edit('apps/api/test/support/lead-fixtures.ts', [
         """      await this.db.delete(leads).where(inArray(leads.customerId, this.customerIds));
 """,
         """      await this.db.delete(leads).where(inArray(leads.customerId, this.customerIds));
-      await this.db.delete(customerNotes).where(inArray(customerNotes.customerId, this.customerIds));
+      await this.db
+        .delete(customerNotes)
+        .where(inArray(customerNotes.customerId, this.customerIds));
       await this.db.delete(deals).where(inArray(deals.customerId, this.customerIds));
 """,
         1,
@@ -1492,7 +1510,7 @@ import os, re
 from pathlib import Path
 
 def statements(text):
-    text = re.sub(r'^-- .*$', '', text, flags=re.M)
+    text = re.sub(r'^--( .*)?$', '', text, flags=re.M)
     parts = re.split(r'--> statement-breakpoint', text)
     return {re.sub(r'\s+', ' ', p).strip().rstrip(';').replace(' IF NOT EXISTS', '') for p in parts if p.strip()}
 

@@ -58,7 +58,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 46 });
+    expect(result).toEqual({ applied: 47 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -73,7 +73,11 @@ describe('runMigrations', () => {
       'conversation_offers',
       'conversations',
       'customer_identities',
+      'customer_notes',
+      'customer_tags',
       'customers',
+      'deal_events',
+      'deals',
       'destination_calendar',
       'file_removals',
       'hotel_links',
@@ -89,6 +93,7 @@ describe('runMigrations', () => {
       'messages',
       'offers',
       'prompts',
+      'saved_deal_filters',
       'searches',
       'settings',
       'settings_history',
@@ -168,7 +173,7 @@ describe('runMigrations', () => {
       { key: 'system.role', version: 1, active: true },
       { key: 'system.sales', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '46' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '47' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -214,7 +219,7 @@ describe('runMigrations', () => {
     await query(url, 'DROP TRIGGER managers_set_updated_at ON managers');
     await query(
       url,
-      'DROP TABLE prompts, ai_test_turns, tool_calls, ai_runs, ai_turns, conversation_offers, lead_events, leads',
+      'DROP TABLE saved_deal_filters, customer_tags, customer_notes, deal_events, prompts, ai_test_turns, tool_calls, ai_runs, ai_turns, conversation_offers, lead_events, leads, deals',
     );
     await query(url, 'DROP TABLE login_attempts');
     await query(url, 'DROP TABLE settings, settings_history');
@@ -313,7 +318,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '46' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '47' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -344,7 +349,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 46 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '46' }]);
+    expect(results).toEqual([{ applied: 47 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '47' }]);
   });
 });
