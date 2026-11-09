@@ -55,9 +55,9 @@
 | --- | --- |
 | 1 | `Tests  3707` (`3705 passed`, `2 failed` — по времени под нагрузкой: `samo-prices.spec.ts › a large answer` и `waha-pipeline.int-spec.ts › answers in the order of a person`, ожидание 14 с; отдельно оба файла — `64 passed`), `Test Files  400` |
 | 2 | `Tests  3730 passed (3730)`, `Test Files  401 passed (401)` |
-| 3 | `Tests  3752 passed (3752)`, `Test Files  403 passed (403)` в прогоне автора; три теста исправлений проверки добавляют к этому числу 3 (полный прогон на этой задаче не повторялся) |
-| 4 | `Tests  3755` (`3754 passed`, `1 failed` — разовое `ai-turn-lead.int-spec.ts › makes no lead at a new price…`: порядок строк `tool_calls`; файл этой частью не затронут, отдельно три прогона по `5 passed`), `Test Files  403` в прогоне автора; четыре теста исправлений проверки добавляют к этому числу 4 (полный прогон на этой задаче не повторялся) |
-| 5 | Прогон автора: `Tests  3755` (`3754 passed`, `1 failed` — известное ложное `samo-prices.spec.ts › a large answer`, отдельно `60 passed`), `Test Files  403`; `pnpm build` отдельно — код 0; `git diff main` по путям AI — 0 строк. После исправлений проверки: `pnpm check` — код 1, `Tests  3759` (`3752 passed`, `7 failed`), `Test Files  403` (`397 passed`, `6 failed`), `Duration  5342.23s`: компьютер спал с закрытой крышкой с 18:14 до 19:31 посреди прогона. Упали `samo-prices.spec.ts › a large answer`, `schema.int-spec.ts › deletes the sessions of a manager…` (`canceling statement due to statement timeout`), `manager-actions.spec.tsx › opens an account…`, `settings-page.spec.tsx › says when nothing has been changed yet`, `search-budget.spec.tsx › warns that the budget…`, две `search-page.spec.tsx` (ожидание 5000 мс). Эти шесть файлов отдельно — `Test Files  6 passed (6)`, `Tests  119 passed (119)`. Чистого полного прогона после исправлений нет |
+| 3 | `Tests  3752 passed (3752)`, `Test Files  403 passed (403)` в прогоне автора; четыре теста исправлений проверки добавляют к этому числу 4 (полный прогон на этой задаче не повторялся) |
+| 4 | `Tests  3755` (`3754 passed`, `1 failed` — разовое `ai-turn-lead.int-spec.ts › makes no lead at a new price…`: порядок строк `tool_calls`; файл этой частью не затронут, отдельно три прогона по `5 passed`), `Test Files  403` в прогоне автора; пять тестов исправлений проверки добавляют к этому числу 5 (полный прогон на этой задаче не повторялся) |
+| 5 | Прогон автора: `Tests  3755` (`3754 passed`, `1 failed` — известное ложное `samo-prices.spec.ts › a large answer`, отдельно `60 passed`), `Test Files  403`; `pnpm build` отдельно — код 0; `git diff main` по путям AI — 0 строк. После исправлений проверки: `pnpm check` — код 1, `Tests  3759` (`3752 passed`, `7 failed`), `Test Files  403` (`397 passed`, `6 failed`), `Duration  5342.23s`: компьютер спал с закрытой крышкой с 18:14 до 19:31 посреди прогона. Упали `samo-prices.spec.ts › a large answer`, `schema.int-spec.ts › deletes the sessions of a manager…` (`canceling statement due to statement timeout`), `manager-actions.spec.tsx › opens an account…`, `settings-page.spec.tsx › says when nothing has been changed yet`, `search-budget.spec.tsx › warns that the budget…`, две `search-page.spec.tsx` (ожидание 5000 мс). Эти шесть файлов отдельно — `Test Files  6 passed (6)`, `Tests  119 passed (119)`. Итоговая проверка на `68b5ac6`, компьютер не спал: `pnpm check` — код 0, `Tests  3759 passed`, `Test Files  403 passed`. Тест итоговой проверки добавляет к этому числу 1: всего 3760 (выведено, полный прогон после него не повторялся) |
 
 ---
 ### Task 1: Контракты сделок, события реального времени, решение К6
@@ -1835,6 +1835,21 @@ describe('the transfer of the leads and the conversations into deals', () => {
       nights: 7,
     });
 
+    // A paid trip that is over, and a cancelled lead whose date is still ahead.
+    who = await person('overAndCancelled');
+    await seed.lead(who.customer, who.conversation, {
+      status: 'paid',
+      createdAt: T1,
+      checkIn: day(-20),
+      nights: 7,
+    });
+    await seed.lead(who.customer, who.conversation, {
+      status: 'cancelled',
+      createdAt: T2,
+      checkIn: day(30),
+      nights: 7,
+    });
+
     // The newest paid trip is over; a paid one made earlier is still ahead.
     who = await person('paidAhead');
     await seed.lead(who.customer, who.conversation, {
@@ -2022,6 +2037,10 @@ describe('the transfer of the leads and the conversations into deals', () => {
 
   it('closes a paid trip that is over when the date of the other lead has passed too', async () => {
     expect((await dealOf(ids['overAndDead']!)).stage).toBe('returned');
+  });
+
+  it('closes a paid trip that is over when the lead still ahead was cancelled', async () => {
+    expect((await dealOf(ids['overAndCancelled']!)).stage).toBe('returned');
   });
 
   it('leaves the deal open at `paid` when another paid trip is still ahead', async () => {
@@ -2332,7 +2351,7 @@ Expected: `migrate.int-spec.ts updated`.
 
 Run: `pnpm vitest run apps/api/test/deals-transfer.int-spec.ts apps/api/test/deals-notifications.int-spec.ts apps/api/test/migrate.int-spec.ts`
 
-Expected: FAIL — `Test Files  3 failed (3)`, `Tests  23 failed | 10 passed (33)`: сделок нет (`expected [] to have a length of 1 but got +0`, 17 раз), `expected null to be 'instagram'`, нет объявлений (`expected [] to deeply equal [ { type: 'deal.updated', … } ]`), заявки без сделок (`expected [ …(24) ] to deeply equal []`), `expected [ 'attachments_notify_change', …(6) ] to deeply equal [ …(9) ]`.
+Expected: FAIL — `Test Files  3 failed (3)`, `Tests  24 failed | 10 passed (34)` (с тестом итоговой проверки; выведено из замера `23 failed | 10 passed (33)`, этот набор заново не запускался): сделок нет (`expected [] to have a length of 1 but got +0`, 18 раз), `expected null to be 'instagram'`, нет объявлений (`expected [] to deeply equal [ { type: 'deal.updated', … } ]`), заявки без сделок (`expected [ …(26) ] to deeply equal []`), `expected [ 'attachments_notify_change', …(6) ] to deeply equal [ …(9) ]`.
 
 - [ ] **Step 3: Написать перенос и триггеры**
 
@@ -2675,9 +2694,11 @@ EXECUTE FUNCTION notify_customer_change();
 
 Run: `pnpm vitest run apps/api/test/deals-transfer.int-spec.ts apps/api/test/deals-notifications.int-spec.ts apps/api/test/deals-tables.int-spec.ts apps/api/test/migrate.int-spec.ts`
 
-Expected: PASS — `Test Files  4 passed (4)`, `Tests  56 passed (56)`.
+Expected: PASS — `Test Files  4 passed (4)`, `Tests  57 passed (57)` (выведено: измерено `56 passed (56)`, затем добавлен один тест, запускался только `deals-transfer.int-spec.ts`).
 
 Исправление по проверке (шаг 3 `PROCESS.md`): `has_live` прежде смотрел только на статус (`bool_or(l.status IN ('new', 'in_progress', 'booked'))`). С прежним условием и двумя новыми тестами `pnpm vitest run apps/api/test/deals-transfer.int-spec.ts` — FAIL, `Test Files  1 failed (1)`, `Tests  2 failed | 19 passed (21)`: `closes a paid trip that is over when the date of the other lead has passed too` — `expected 'paid' to be 'returned'`; `leaves the deal open at `paid` when another paid trip is still ahead` — получено `"stage": "returned"` и `closed_at`, ожидалось `paid` и `null`. С условием выше — PASS, `Test Files  1 passed (1)`, `Tests  21 passed (21)`. `drizzle-kit generate` после правки — `No schema changes, nothing to migrate`.
+
+Итоговая проверка (шаг 4 `PROCESS.md`) добавила тест на половину условия про статус. Без `l.status <> 'cancelled' AND` `pnpm vitest run apps/api/test/deals-transfer.int-spec.ts` — FAIL, `Test Files  1 failed (1)`, `Tests  1 failed | 21 passed (22)`: `closes a paid trip that is over when the lead still ahead was cancelled` — `expected 'paid' to be 'returned'`. С условием выше — PASS, `Test Files  1 passed (1)`, `Tests  22 passed (22)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -3226,6 +3247,7 @@ edit('docs/superpowers/plans/2026-11-09-stage-8/README.md', [
 | Часть 1 | `/privacy` не называет заметки менеджера среди хранимых данных; заметки появляются в интерфейсе в части 8 — вписать текст там | Часть 8 |
 | Часть 1 | Панель получает `deal.*` и `customer.updated`, но пока ничего не перечитывает (`use-realtime.ts`) | Части 5–8 |
 | Часть 1 | Запись заметки и метки: сначала клиент `FOR SHARE` и отказ при `erased_at`, как в `AiLeads.#store`, иначе заметка, ожидавшая стирание, записывается после него | Часть 8 |
+| Часть 1 | Комментарии на сделке стёртого клиента: сделка с заявкой остаётся открытой, и `POST /deals/:id/lose` и `PATCH /deals/:id` могут снова записать свободный текст в `lost_comment` и `deal_events.comment`. Сервер отказывает в комментарии, если у клиента `erased_at` (клиент `FOR SHARE`, как для заметок); закрыть сделку без комментария можно | Часть 4 |
 | Часть 1 | Нестабильные тесты, не связанные с CRM: `ai-turn-lead.int-spec.ts` (строки 180 и 287 — чтение `tool_calls` без `orderBy`: добавить порядок по `step`), `cleanup.int-spec.ts › runs through the queue` (состояние читается сразу после строки журнала, до отметки pg-boss: обернуть в `vi.waitFor`), `waha-pipeline › answers in the order of a person` (ожидание 14 с под нагрузкой) | Отдельная мелкая правка |
 """,
     ),

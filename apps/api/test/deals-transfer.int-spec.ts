@@ -218,6 +218,21 @@ describe('the transfer of the leads and the conversations into deals', () => {
       nights: 7,
     });
 
+    // A paid trip that is over, and a cancelled lead whose date is still ahead.
+    who = await person('overAndCancelled');
+    await seed.lead(who.customer, who.conversation, {
+      status: 'paid',
+      createdAt: T1,
+      checkIn: day(-20),
+      nights: 7,
+    });
+    await seed.lead(who.customer, who.conversation, {
+      status: 'cancelled',
+      createdAt: T2,
+      checkIn: day(30),
+      nights: 7,
+    });
+
     // The newest paid trip is over; a paid one made earlier is still ahead.
     who = await person('paidAhead');
     await seed.lead(who.customer, who.conversation, {
@@ -405,6 +420,10 @@ describe('the transfer of the leads and the conversations into deals', () => {
 
   it('closes a paid trip that is over when the date of the other lead has passed too', async () => {
     expect((await dealOf(ids['overAndDead']!)).stage).toBe('returned');
+  });
+
+  it('closes a paid trip that is over when the lead still ahead was cancelled', async () => {
+    expect((await dealOf(ids['overAndCancelled']!)).stage).toBe('returned');
   });
 
   it('leaves the deal open at `paid` when another paid trip is still ahead', async () => {
