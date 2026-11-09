@@ -874,5 +874,28 @@ describe('deal.sweep', () => {
       const [row] = await db.select().from(customers).where(eq(customers.id, of.customerId));
       expect(row?.source).toBe('instagram');
     });
+
+    it('waits for an erasure under way and opens nothing for its customer', async () => {
+      const of = await conversation();
+      await customerMessage(of, ago(HOUR));
+      const erasure = await pool.connect();
+      try {
+        await erasure.query('BEGIN');
+        await erasure.query('SELECT 1 FROM customers WHERE id = $1 FOR UPDATE', [of.customerId]);
+        const run = sweep.run({ at: NOW });
+        await oneQueryWaits();
+        await erasure.query('UPDATE customers SET erased_at = now() WHERE id = $1', [
+          of.customerId,
+        ]);
+        await erasure.query('COMMIT');
+        expect(await run).toMatchObject({ created: 0, failed: 0 });
+      } finally {
+        erasure.release();
+      }
+      const { rowCount } = await pool.query('SELECT 1 FROM deals WHERE customer_id = $1', [
+        of.customerId,
+      ]);
+      expect(rowCount).toBe(0);
+    });
   });
 });

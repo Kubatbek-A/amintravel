@@ -2,7 +2,7 @@
 
 > **For agentic workers:** порядок работы — только `docs/superpowers/PROCESS.md`. План применяется автором один раз к рабочей ветке; эта ветка и сливается. Повторно план не применять.
 
-**Основа — `main` `9dffdfc` (часть 1 слита и выложена).** Рабочая ветка `stage-8-part-2`. **Миграции нет.** Текст написан по `stage-8-part-1` (`97ea36d`), до слияния части 1; затем сверен с `git diff 97ea36d main`: логику части изменения не задевают (условие `has_live` в переносе, тесты, правки Instagram); изменился только хеш карты в шаге 1. Перед слиянием ветка перенесена на `main` с правкой журнала Instagram (`63c499e`); логику части она не задевает.
+**Основа — `main` `62d9273` (часть 1 слита и выложена; Instagram идёт через Zernio).** Рабочая ветка `stage-8-part-2`. **Миграции нет.** Текст написан по `stage-8-part-1` (`97ea36d`), до слияния части 1; затем сверен с `git diff 97ea36d main`: логику части изменения не задевают (условие `has_live` в переносе, тесты, правки Instagram); изменился только хеш карты в шаге 1. Перед слиянием ветка перенесена на `main` `62d9273` с каналом Instagram через Zernio: задача смотрит на `conversations.channel` (там остаётся `instagram`) и не читает идентичности, поэтому вид `zernio:<id>` её не задевает.
 
 **Goal:** Раз в минуту задача `deal.sweep` привязывает заявки к сделкам, открывает новые сделки и двигает открытые по фактам, которые AI, каналы и менеджеры и так пишут в базу. В пути ответа AI записей нет. Администратор меняет пороги группы `crm` без выкладки.
 
@@ -64,6 +64,7 @@
 | 4 | `Tests  3850` (`3839 passed`, `11 failed`), `Test Files  407`: `worker-queue.int-spec.ts › starts the queue…` — настоящая, в ожидаемом списке очередей не было `deal.sweep`, строка добавлена (шаг 1), файл отдельно — проходит; 9 панели — тайм-ауты под нагрузкой (`load` 5–6); `samo-prices` — известное. Полный прогон с этой строкой — после задачи 5 |
 | 5 | `Tests  3851` (`3846 passed`, `5 failed`), `Test Files  408`: 4 панели — под нагрузкой (`manager-actions`, 2 в `search-page`, `settings-page`; весь проект `admin` с `--maxWorkers=2` прошёл, см. ниже), `samo-prices` — известное; `pnpm build` — готово отдельно; замер — 21–23 мс; `git diff main` по путям AI — 0 строк |
 | После проверки (M1) | `pnpm check`: типы, линтер и формат прошли, тесты — код 1: `Tests  3853` (`3848 passed`, `5 failed`), `Test Files  408`: `samo-prices.spec.ts › a large answer` и `search-page.spec.tsx › reads further pages of the offers` — из списка нестабильных; `setting-storage.spec.tsx › names the fields…`, `conversation-extracts.spec.tsx › shows the transcript…`, `conversation-trace.spec.tsx › opens the trace…` — вне списка, панель, тайм-аут 5 с и «не нашёл элемент» (`load` 7–8). Отдельно: эти три файла `9 passed`, `samo-prices` `60 passed`; `search-page` отдельно не завершён (прогон остановлен по указанию владельца). Зелёного полного прогона нет; шаг сборки внутри `check` не выполнялся |
+| Итоговая проверка (`c6c0b51`, на `main` `62d9273`) | `pnpm check` — код 1: типы, линтер и формат прошли, `Tests  3865` (`3857 passed`, `8 failed`), `Test Files  410` (`4 failed`, `406 passed`): 7 в панели — под нагрузкой (`search-budget` 1, `settings-ai` 2, `settings-page` 4; тайм-ауты 5 с и «не нашёл элемент»), `samo-prices › a large answer` — известное, 398,5 мс при границе 250. Весь проект `admin` с `--maxWorkers=2` — `Test Files  60 passed`, `Tests  411 passed (411)`; `samo-prices` отдельно — `60 passed (60)`; `pnpm build` — код 0; `bash scripts/e2e-smoke.sh` — код 0, `4 passed`. Зелёного полного прогона нет; сборка внутри `check` не выполнялась, поэтому прогнана отдельно. После этого правки итоговой проверки (тест стирания, лишнее поле `channel`, документы) полным прогоном не проверялись: только `deal-sweep.int-spec.ts`, типы, линтер и формат изменённых файлов |
 
 ---
 ### Task 1: Настройки группы `crm`
@@ -1598,6 +1599,29 @@ describe('deal.sweep', () => {
       const [row] = await db.select().from(customers).where(eq(customers.id, of.customerId));
       expect(row?.source).toBe('instagram');
     });
+
+    it('waits for an erasure under way and opens nothing for its customer', async () => {
+      const of = await conversation();
+      await customerMessage(of, ago(HOUR));
+      const erasure = await pool.connect();
+      try {
+        await erasure.query('BEGIN');
+        await erasure.query('SELECT 1 FROM customers WHERE id = $1 FOR UPDATE', [of.customerId]);
+        const run = sweep.run({ at: NOW });
+        await oneQueryWaits();
+        await erasure.query('UPDATE customers SET erased_at = now() WHERE id = $1', [
+          of.customerId,
+        ]);
+        await erasure.query('COMMIT');
+        expect(await run).toMatchObject({ created: 0, failed: 0 });
+      } finally {
+        erasure.release();
+      }
+      const { rowCount } = await pool.query('SELECT 1 FROM deals WHERE customer_id = $1', [
+        of.customerId,
+      ]);
+      expect(rowCount).toBe(0);
+    });
   });
 });
 ```
@@ -1952,7 +1976,6 @@ export class DealSweep {
     values: {
       customerId: string;
       conversationId: string;
-      channel: string;
       stage: 'new_contact' | 'lead';
       fact: 'customer_message' | 'lead_created';
       leadAt: Date | null;
@@ -2020,7 +2043,6 @@ export class DealSweep {
         dealId = await this.#create(tx, {
           customerId: lead.customerId,
           conversationId: lead.conversationId,
-          channel: lead.channel,
           stage: 'lead',
           fact: 'lead_created',
           leadAt: new Date(lead.createdAtMs),
@@ -2054,7 +2076,6 @@ export class DealSweep {
       const created = await this.#create(tx, {
         customerId: row.customerId,
         conversationId: row.conversationId,
-        channel: row.channel,
         stage: 'new_contact',
         fact: 'customer_message',
         leadAt: null,
@@ -2226,6 +2247,7 @@ Expected: PASS — `Test Files  1 passed (1)`, `Tests  48 passed (48)`. (При 
 - До правки, весь файл: `Test Files  1 failed (1)`, `Tests  1 failed | 47 passed (48)`, `× does not deadlock with a reply of the AI: its conversation locked, then the customer written` — `expected { leads: +0, created: +0, …(4) } to match object { created: 1, failed: +0 }`, в журнале теста `reason: "Error 40P01"`, шаг `new`. Второй тест на этом состоянии проходит: он сторожит перенос `source`.
 - Только `.for('key share')`, `source` ещё в транзакции, `-t "does not deadlock"`: `Test Files  1 failed (1)`, `Tests  1 failed | 1 passed | 46 skipped (48)`, `× does not deadlock with a message being stored: the customer written, then its conversation locked` — `failed: 1`, `reason: "Error 40P01"`, зеркальная взаимоблокировка; первый тест уже проходит.
 - С переносом `source` в `#noteInstagram`: `Test Files  1 passed (1)`, `Tests  48 passed (48)`.
+- Итоговая проверка добавила тест `waits for an erasure under way and opens nothing for its customer`: он проходит сразу, код задачи не меняется (сторожит другую сторону `FOR KEY SHARE` — ожидание стирания). Весь файл: `Test Files  1 passed (1)`, `Tests  49 passed (49)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -2814,6 +2836,7 @@ edit('docs/superpowers/plans/2026-11-09-stage-8/README.md', [
 | Часть 2 | Транзакция, которая держит клиента и затем ссылается на диалог (`POST /deals`), берёт клиента `FOR KEY SHARE`, а не `FOR SHARE`, и не пишет строку клиента: ответ AI идёт в обратном порядке (диалог → клиент), иначе взаимоблокировка. Строки выше про заметки и комментарии («клиент `FOR SHARE`») — то же: брать `FOR KEY SHARE` | Части 4, 8 |
 | Часть 2 | `PATCH /leads`: после блокировки заявки перечитать `deal_id`; если сделка появилась (её привязала задача) — откат и повтор с блокировкой сделки первой | Часть 4 |
 | Часть 2 | Снятый вручную ответственный вернётся из диалога при следующем чтении задачи (раздел 5.5): снимать вместе с диалогом или записать как принятое | Часть 4 |
+| Часть 2 | Смена диалога сделки в задаче берёт диалог (`FOR KEY SHARE`, внешний ключ) уже после блокировки сделки. Путь, который блокирует диалог `FOR UPDATE` и затем сделку, без исключительной блокировки клиента, встанет с ней во взаимоблокировку у объединённого клиента: брать сделку раньше диалога или обновлять диалог обычным `UPDATE`, без `SELECT … FOR UPDATE` | Части 4, 9 |
 """,
     ),
 ])

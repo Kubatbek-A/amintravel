@@ -337,7 +337,6 @@ export class DealSweep {
     values: {
       customerId: string;
       conversationId: string;
-      channel: string;
       stage: 'new_contact' | 'lead';
       fact: 'customer_message' | 'lead_created';
       leadAt: Date | null;
@@ -405,7 +404,6 @@ export class DealSweep {
         dealId = await this.#create(tx, {
           customerId: lead.customerId,
           conversationId: lead.conversationId,
-          channel: lead.channel,
           stage: 'lead',
           fact: 'lead_created',
           leadAt: new Date(lead.createdAtMs),
@@ -439,7 +437,6 @@ export class DealSweep {
       const created = await this.#create(tx, {
         customerId: row.customerId,
         conversationId: row.conversationId,
-        channel: row.channel,
         stage: 'new_contact',
         fact: 'customer_message',
         leadAt: null,
