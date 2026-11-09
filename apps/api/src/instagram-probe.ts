@@ -1,5 +1,6 @@
 import { InstagramCallError, InstagramClient } from './channels/instagram/instagram-client.js';
-import { instagramConfigOf, loadConfigOrExit } from './config/config.js';
+import { ZernioCallError, ZernioClient } from './channels/instagram/zernio-client.js';
+import { instagramConfigOf, loadConfigOrExit, zernioConfigOf } from './config/config.js';
 
 // The check of Instagram's connection (stage 7, the quick test), in the worker's container:
 // `docker compose exec -T worker node dist/instagram-probe.js [--subscribe]`. Prints whether the
@@ -7,7 +8,9 @@ import { instagramConfigOf, loadConfigOrExit } from './config/config.js';
 // (the account's own username: the owner's) and of `GET /<account>/subscribed_apps` (the subscribed
 // fields); with `--subscribe`, `POST /<account>/subscribed_apps?subscribed_fields=messages` first.
 // Never the token or anything of a customer. Exit code 1: a call failed or the configuration is
-// incomplete.
+// incomplete. With Zernio configured (ZERNIO_*): the provider, whether the key is accepted (the
+// HTTP status only) and the Instagram accounts connected in Zernio with their ids and usernames
+// (the owner's own). Never the key.
 const config = loadConfigOrExit();
 const instagram = instagramConfigOf(config);
 const write = (line: string) => process.stdout.write(`${line}\n`);
@@ -18,11 +21,39 @@ const failure = (error: unknown) =>
       (error.metaSubcode === undefined ? '' : `/${error.metaSubcode}`)
     : 'failed: no answer';
 
-if (instagram === undefined) {
+const zernio = zernioConfigOf(config);
+
+if (zernio !== undefined) {
+  write('provider: zernio');
+  write(
+    `allowed usernames: ${zernio.allowedUsernames === 'all' ? 'all (*)' : zernio.allowedUsernames.length}`,
+  );
+  write(`configured account id: ${zernio.accountId}`);
+  const client = new ZernioClient({ apiKey: zernio.apiKey, accountId: zernio.accountId });
+  try {
+    const accounts = await client.instagramAccounts(AbortSignal.timeout(10_000));
+    write('api key: accepted');
+    write(`instagram accounts: ${accounts.length}`);
+    for (const account of accounts) {
+      write(`  ${account.id} ${account.username ?? '(no username)'}`);
+    }
+    if (!accounts.some((account) => account.id === zernio.accountId)) {
+      write('warning: the configured account id is not among them');
+      process.exitCode = 1;
+    }
+  } catch (error) {
+    write(
+      `api key: ${error instanceof ZernioCallError && error.status !== undefined ? `HTTP ${error.status}` : 'no answer'}`,
+    );
+    process.exitCode = 1;
+  }
+} else if (instagram === undefined) {
+  write('provider: none');
   write('configuration: incomplete (INSTAGRAM_APP_SECRET, INSTAGRAM_VERIFY_TOKEN,');
   write('  INSTAGRAM_ACCESS_TOKEN and INSTAGRAM_ACCOUNT_ID must all be set)');
   process.exitCode = 1;
 } else {
+  write('provider: meta');
   write('configuration: complete');
   write(`graph: ${instagram.graphUrl}`);
   write(
