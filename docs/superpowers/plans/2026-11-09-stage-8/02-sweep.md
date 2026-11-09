@@ -59,7 +59,7 @@
 | 1 | `Tests  3768` (`3766 passed`, `2 failed` — по времени под нагрузкой: `manager-actions.spec.tsx › opens an account and shows its password once` — ленивая страница не успела, три прогона отдельно по `12 passed`; известное `samo-prices.spec.ts › a large answer`, отдельно `60 passed`), `Test Files  403`; сборка отдельно — готово |
 | 2 | `Tests  3800` (`3799 passed`, `1 failed` — известное ложное `samo-prices.spec.ts › a large answer`, в задаче 1 отдельно `60 passed`), `Test Files  404` |
 | 3 | `Tests  3846` (`3834 passed`, `12 failed`), `Test Files  405`: 11 падений — панель, тайм-ауты 5 с и «не нашёл элемент» под нагрузкой машины (`load` 16; повторный прогон всего проекта `admin` дал другой набор из 4; с `--maxWorkers=2` — `Test Files  60 passed (60)`, `Tests  411 passed (411)`), этой задачей панель не тронута; 12-е — известное `samo-prices.spec.ts › a large answer`, отдельно `60 passed` |
-| 4 | `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]` |
+| 4 | `Tests  3850` (`3839 passed`, `11 failed`), `Test Files  407`: `worker-queue.int-spec.ts › starts the queue…` — настоящая, в ожидаемом списке очередей не было `deal.sweep`, строка добавлена (шаг 1), файл отдельно — проходит; 9 панели — тайм-ауты под нагрузкой (`load` 5–6); `samo-prices` — известное. Полный прогон с этой строкой — после задачи 5 |
 | 5 | `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]`; замер — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: мс]`; `git diff main` по путям AI — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]` строк |
 
 ---
@@ -2174,7 +2174,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 **Files:**
 - Create: `apps/api/src/queue/deal-sweep-queue.spec.ts`, `apps/api/test/deal-sweep-job.int-spec.ts`
-- Modify: `apps/api/src/queue/queues.ts`, `apps/api/src/worker/worker.module.ts`, `apps/api/src/system/system-readings.ts`, `apps/api/test/worker-release-check.int-spec.ts`
+- Modify: `apps/api/src/queue/queues.ts`, `apps/api/src/worker/worker.module.ts`, `apps/api/src/system/system-readings.ts`, `apps/api/test/worker-release-check.int-spec.ts`, `apps/api/test/worker-queue.int-spec.ts`
 
 - [ ] **Step 1: Написать падающие тесты**
 
@@ -2340,16 +2340,25 @@ if text.count(old) != 1:
     raise SystemExit('worker-release-check.int-spec.ts: anchor')
 p.write_text(text.replace(old, new))
 print('release check test updated')
+
+p = Path('apps/api/test/worker-queue.int-spec.ts')
+text = p.read_text()
+old = "        'system.watch',\n"
+new = "        'system.watch',\n        'deal.sweep',\n"
+if text.count(old) != 1:
+    raise SystemExit('worker-queue.int-spec.ts: anchor')
+p.write_text(text.replace(old, new))
+print('worker queue test updated')
 PY
 ```
 
-Expected: `release check test updated`.
+Expected: `release check test updated`, `worker queue test updated`.
 
 - [ ] **Step 2: Убедиться, что тесты падают**
 
 Run: `pnpm vitest run apps/api/src/queue/deal-sweep-queue.spec.ts apps/api/test/deal-sweep-job.int-spec.ts apps/api/test/worker-release-check.int-spec.ts`
 
-Expected: FAIL — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: Test Files, Tests и причины]`.
+Expected: FAIL — `Test Files  3 failed (3)`, `Tests  5 failed | 3 passed (8)`: очереди и обработчика `deal.sweep` ещё нет (`deal-sweep-queue.spec.ts` — 2, `deal-sweep-job.int-spec.ts` — 2, `worker-release-check.int-spec.ts` — 1).
 
 - [ ] **Step 3: Очередь, обработчик, тревога**
 
@@ -2511,7 +2520,7 @@ Expected: `queue, worker, alert updated`.
 
 Run: `pnpm vitest run apps/api/src/queue/deal-sweep-queue.spec.ts apps/api/test/deal-sweep-job.int-spec.ts apps/api/test/worker-release-check.int-spec.ts`
 
-Expected: PASS — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: Test Files и Tests]`.
+Expected: PASS — `Test Files  3 passed (3)`, `Tests  8 passed (8)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -2522,7 +2531,7 @@ Expected: код 0.
 - [ ] **Step 6: Коммит**
 
 ```bash
-git add apps/api/src/queue apps/api/src/worker/worker.module.ts apps/api/src/system/system-readings.ts apps/api/test/deal-sweep-job.int-spec.ts apps/api/test/worker-release-check.int-spec.ts docs/superpowers/plans/2026-11-09-stage-8/02-sweep.md
+git add apps/api/src/queue apps/api/src/worker/worker.module.ts apps/api/src/system/system-readings.ts apps/api/test/deal-sweep-job.int-spec.ts apps/api/test/worker-release-check.int-spec.ts apps/api/test/worker-queue.int-spec.ts docs/superpowers/plans/2026-11-09-stage-8/02-sweep.md
 git commit -m "feat(crm): deal.sweep in the worker: the queue, the schedule of every minute, the alert queue_stuck
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"

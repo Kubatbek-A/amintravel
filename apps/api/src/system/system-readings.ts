@@ -21,6 +21,7 @@ import { PGBOSS_SCHEMA } from '../queue/pgboss-sql.js';
 import {
   AI_REPLY_QUEUE,
   DEAD_LETTER_QUEUE,
+  DEAL_SWEEP_QUEUE,
   MEDIA_DESCRIBE_QUEUE,
   MEDIA_FETCH_QUEUE,
   MEDIA_TRANSCRIBE_QUEUE,
@@ -54,6 +55,7 @@ export const WATCHED_QUEUES = [
   MEDIA_FETCH_QUEUE,
   MEDIA_TRANSCRIBE_QUEUE,
   MEDIA_DESCRIBE_QUEUE,
+  DEAL_SWEEP_QUEUE,
 ] as const;
 /** A job of WATCHED_QUEUES ready for longer than this is stuck. */
 export const QUEUE_STUCK_AFTER_MS = 5 * MINUTE;
