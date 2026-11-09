@@ -34,6 +34,21 @@ const CHALLENGE = /^[A-Za-z0-9_-]{1,200}$/;
 const MALFORMED = Symbol('malformed');
 const UNUSED = Symbol('unused');
 
+/**
+ * A moment as Meta writes it: milliseconds as a number in the events; the dashboard's test event
+ * writes seconds, as a string. Read as milliseconds either way.
+ */
+const TimestampSchema = z
+  .union([
+    z.number(),
+    z
+      .string()
+      .regex(/^\d{1,16}$/)
+      .transform(Number),
+  ])
+  .pipe(z.number().nonnegative())
+  .transform((value) => (value < 1e12 ? value * 1000 : value));
+
 /** The envelope of every webhook of Instagram: only what the intake reads. */
 const EnvelopeSchema = z.looseObject({
   object: z.string().max(100),
@@ -41,7 +56,7 @@ const EnvelopeSchema = z.looseObject({
     .array(
       z.looseObject({
         id: z.string().max(100).optional(),
-        time: z.number().optional(),
+        time: TimestampSchema.optional(),
         messaging: z.array(z.unknown()).max(1_000).optional(),
         changes: z.array(z.unknown()).max(1_000).optional(),
       }),
@@ -56,7 +71,7 @@ const ChangeSchema = z.looseObject({ field: z.string().max(100), value: z.unknow
 const ItemSchema = z.looseObject({
   sender: z.looseObject({ id: z.string().min(1).max(100) }),
   recipient: z.looseObject({ id: z.string().min(1).max(100) }),
-  timestamp: z.number().nonnegative(),
+  timestamp: TimestampSchema,
   message: z
     .looseObject({
       mid: z.string().min(1).max(1_000).optional(),
@@ -102,6 +117,7 @@ export class InstagramIntake implements ChannelIntake {
   readonly #config: InstagramConfig | undefined;
   readonly #policy: ContactPolicy;
   readonly #senders: InstagramSenders | undefined;
+  readonly #logger: SendersLogger;
 
   constructor(
     @InjectConfig() config: AppConfig,
@@ -111,6 +127,7 @@ export class InstagramIntake implements ChannelIntake {
   ) {
     this.#config = instagramConfigOf(config);
     this.#policy = new ContactPolicy(settings, config);
+    this.#logger = logger;
     this.#senders = client === null ? undefined : new InstagramSenders(client, logger);
   }
 
@@ -222,7 +239,14 @@ export class InstagramIntake implements ChannelIntake {
     if (raw === MALFORMED) return 'malformed';
     if (raw === UNUSED) return 'unused-event';
     const read = ItemSchema.safeParse(raw);
-    if (!read.success) return 'malformed';
+    if (!read.success) {
+      // The names of the fields only — never a value: enough to see which form Meta sent.
+      this.#logger.warn(
+        { shape: shapeOf(raw) },
+        'instagram item of a form the intake does not read',
+      );
+      return 'malformed';
+    }
     const item = read.data;
     if (item.message?.is_echo === true || item.sender.id === accountId) return 'echo';
     if ((entryId !== undefined && entryId !== accountId) || item.recipient.id !== accountId) {
@@ -245,4 +269,16 @@ export class InstagramIntake implements ChannelIntake {
 
 function dropped(event: string, reason: DropReason): Reception {
   return { outcome: 'dropped', event, reason };
+}
+
+/** The names of the fields of a value, two levels deep, with the type of each leaf — no values. */
+function shapeOf(value: unknown, depth = 0): unknown {
+  if (Array.isArray(value)) return value.slice(0, 3).map((item) => shapeOf(item, depth + 1));
+  if (value === null || typeof value !== 'object') return typeof value;
+  if (depth >= 3) return 'object';
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .slice(0, 30)
+      .map(([key, item]) => [key, shapeOf(item, depth + 1)]),
+  );
 }
