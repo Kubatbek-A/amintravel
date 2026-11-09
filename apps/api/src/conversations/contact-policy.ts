@@ -16,20 +16,26 @@ export interface ContactIdentity {
  * numbers of `whatsapp.allowedNumbers` («Отвечать всем» off: the owner's personal number, stages
  * 3–6); `all` — every person's chat but the numbers of `whatsapp.excludedNumbers` («Отвечать всем»
  * on: the agency's working number); `usernames` — Instagram's: only the people of the usernames
- * of INSTAGRAM_ALLOWED_USERNAMES (stage 7, the quick test; lower case, without `@`).
+ * of INSTAGRAM_ALLOWED_USERNAMES (stage 7, the quick test; lower case, without `@`); `everyone` —
+ * Instagram's with INSTAGRAM_ALLOWED_USERNAMES=`*`: every person who writes to the account.
  */
 export type ContactRule =
   | { kind: 'list'; numbers: readonly string[] }
   | { kind: 'all'; excluded: readonly string[] }
-  | { kind: 'usernames'; usernames: readonly string[] };
+  | InstagramRule;
+
+/** The rule of Instagram's contacts: a list of usernames, or everyone (`*`). */
+export type InstagramRule =
+  { kind: 'usernames'; usernames: readonly string[] } | { kind: 'everyone' };
 
 /** The rule of WhatsApp's contacts: a list of numbers, or «Отвечать всем». */
-export type WhatsAppRule = Exclude<ContactRule, { kind: 'usernames' }>;
+export type WhatsAppRule = Exclude<ContactRule, InstagramRule>;
 
 /** Whether the rule has any chat at all: a list with a number or a name in it, or «Отвечать всем». */
 export function ruleHasChats(rule: ContactRule): boolean {
   switch (rule.kind) {
     case 'all':
+    case 'everyone':
       return true;
     case 'list':
       return rule.numbers.length > 0;
@@ -49,6 +55,7 @@ export function ruleAdmitsNumber(rule: ContactRule, number: string): boolean {
     case 'all':
       return !rule.excluded.includes(number);
     case 'usernames':
+    case 'everyone':
       return false;
   }
 }
@@ -61,14 +68,17 @@ export function ruleAdmitsNumber(rule: ContactRule, number: string): boolean {
  * section 8: a customer without a number) — the chat of its LID as WhatsApp names it (`<lid>@lid`).
  * A contact without any identity has nowhere to go under either rule: an erased customer has none
  * (stage 6, part 4). Instagram's rule: the contact's IGSIDs (`instagram`) when one of its usernames
- * (`instagram_username`) is listed, none otherwise.
+ * (`instagram_username`) is listed, none otherwise; everyone (`*`): its IGSIDs, whatever its
+ * username or without one.
  */
 export function ruleAddresses(rule: ContactRule, identities: readonly ContactIdentity[]): string[] {
-  if (rule.kind === 'usernames') {
-    const listed = identities.some(
-      (identity) =>
-        identity.kind === 'instagram_username' && rule.usernames.includes(identity.externalId),
-    );
+  if (rule.kind === 'usernames' || rule.kind === 'everyone') {
+    const listed =
+      rule.kind === 'everyone' ||
+      identities.some(
+        (identity) =>
+          identity.kind === 'instagram_username' && rule.usernames.includes(identity.externalId),
+      );
     if (!listed) return [];
     return [
       ...new Set(
@@ -120,19 +130,21 @@ export function ruleAdmits(rule: ContactRule, identities: readonly ContactIdenti
  *
  * Instagram's rule is not a setting: it is the list of usernames of the environment
  * (INSTAGRAM_ALLOWED_USERNAMES, stage 7, the quick test) — a name taken off it stops everything for
- * that contact from the restart on. Without the configuration (a WhatsApp-only helper builds the
- * policy over the settings alone), or while Instagram is not connected, the list is empty.
+ * that contact from the restart on; `*` admits everyone (`everyone`). Without the configuration (a
+ * WhatsApp-only helper builds the policy over the settings alone), or while Instagram is not
+ * connected, the list is empty.
  */
 @Injectable()
 export class ContactPolicy {
-  readonly #instagramUsernames: readonly string[];
+  readonly #instagram: InstagramRule;
 
   constructor(
     private readonly settings: SettingsService,
     @Optional() @Inject(APP_CONFIG) config?: AppConfig,
   ) {
-    this.#instagramUsernames =
+    const usernames =
       config === undefined ? [] : (instagramConfigOf(config)?.allowedUsernames ?? []);
+    this.#instagram = usernames === 'all' ? { kind: 'everyone' } : { kind: 'usernames', usernames };
   }
 
   /** The rule of the channel as it is stored now. */
@@ -151,7 +163,7 @@ export class ContactPolicy {
               numbers: await this.settings.current('whatsapp.allowedNumbers', executor),
             };
       case 'instagram':
-        return { kind: 'usernames', usernames: this.#instagramUsernames };
+        return this.#instagram;
     }
   }
 
@@ -165,7 +177,7 @@ export class ContactPolicy {
           ? { kind: 'all', excluded: await this.settings.get('whatsapp.excludedNumbers') }
           : { kind: 'list', numbers: await this.settings.get('whatsapp.allowedNumbers') };
       case 'instagram':
-        return { kind: 'usernames', usernames: this.#instagramUsernames };
+        return this.#instagram;
     }
   }
 

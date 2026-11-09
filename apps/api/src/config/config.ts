@@ -275,7 +275,9 @@ export const EnvSchema = z
     /**
      * The usernames of Instagram the platform answers, comma-separated (`@` and case do not
      * matter): the connected account is the owner's own and delivers all his private chats, so
-     * only these are kept (stage 7, the quick test). Unset or empty: nobody is answered.
+     * only these are kept (stage 7, the quick test). Unset or empty: nobody is answered. `*` alone:
+     * everyone who writes to the account (`all`) — for the agency's account, never a personal one:
+     * every chat of it is read, stored and answered.
      */
     INSTAGRAM_ALLOWED_USERNAMES: z
       .preprocess(
@@ -289,12 +291,15 @@ export const EnvSchema = z
       )
       .pipe(
         z.array(
-          z.string().regex(/^[a-z0-9._]{1,30}$/, {
+          z.string().regex(/^(\*|[a-z0-9._]{1,30})$/, {
             error: 'must be Instagram usernames: letters, digits, dots and _, comma-separated',
           }),
         ),
       )
-      .transform((names) => [...new Set(names)]),
+      .refine((names) => !names.includes('*') || names.length === 1, {
+        error: 'must be * alone (everyone) or a list of usernames without *',
+      })
+      .transform((names): 'all' | string[] => (names[0] === '*' ? 'all' : [...new Set(names)])),
     /**
      * Where the Graph API is, with its version: the calls go to `<this>/<id>/messages` and the like.
      * The host and path of Instagram with Unified Login are not confirmed live
@@ -375,8 +380,8 @@ export interface InstagramConfig {
   readonly accessToken: Secret;
   /** The connected account's Instagram id: digits. */
   readonly accountId: string;
-  /** Lower case, without `@`; empty — nobody is answered. */
-  readonly allowedUsernames: readonly string[];
+  /** Lower case, without `@`; empty — nobody is answered; `all` — everyone (`*`). */
+  readonly allowedUsernames: 'all' | readonly string[];
   /** Without a trailing slash. */
   readonly graphUrl: string;
   /** Between two polls of the conversations, in seconds; 0 — no poll. */
