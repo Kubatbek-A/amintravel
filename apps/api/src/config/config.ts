@@ -9,6 +9,9 @@ const unsetWhenEmpty = <T extends z.ZodType>(schema: T) =>
 const NODE_ENVS = ['development', 'test', 'production'] as const;
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 
+/** Between two polls of Instagram's conversations, in seconds, unless INSTAGRAM_POLL_SECONDS says. */
+export const DEFAULT_INSTAGRAM_POLL_SECONDS = 15;
+
 /**
  * Every environment variable the web and worker processes read.
  * Parsed once at startup; the rest of the code receives the typed result.
@@ -314,6 +317,21 @@ export const EnvSchema = z
           return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
         }),
     ),
+    /**
+     * How often the worker asks the Graph API for the latest messages of the listed usernames'
+     * conversations, in seconds (InstagramPoller): Meta delivers no `messages` webhook for real
+     * chats to an app with Standard Access, so the poll is the way in
+     * (docs/discovery/10-instagram-unified-login.md, «Опрос переписки вместо уведомлений»). `0` — no
+     * poll, the webhook alone; otherwise 5 to 3600. Unset: 15.
+     */
+    INSTAGRAM_POLL_SECONDS: z
+      .preprocess(
+        (value) => (value === '' ? undefined : value),
+        z.coerce.number().int().min(0).max(3_600).default(DEFAULT_INSTAGRAM_POLL_SECONDS),
+      )
+      .refine((value) => value === 0 || value >= 5, {
+        error: 'must be 0 (no poll) or 5 to 3600 seconds',
+      }),
   })
   .superRefine((env, ctx) => {
     // WAHA is reached at its address with its key: both, or neither.
@@ -361,6 +379,8 @@ export interface InstagramConfig {
   readonly allowedUsernames: readonly string[];
   /** Without a trailing slash. */
   readonly graphUrl: string;
+  /** Between two polls of the conversations, in seconds; 0 — no poll. */
+  readonly pollSeconds: number;
 }
 
 /** Instagram's configuration, or none while any of its required variables is unset. */
@@ -374,6 +394,7 @@ export function instagramConfigOf(
       | 'INSTAGRAM_ACCOUNT_ID'
       | 'INSTAGRAM_ALLOWED_USERNAMES'
       | 'INSTAGRAM_GRAPH_URL'
+      | 'INSTAGRAM_POLL_SECONDS'
     >
   >,
 ): InstagramConfig | undefined {
@@ -398,6 +419,7 @@ export function instagramConfigOf(
     accountId,
     allowedUsernames: config.INSTAGRAM_ALLOWED_USERNAMES ?? [],
     graphUrl: config.INSTAGRAM_GRAPH_URL ?? DEFAULT_INSTAGRAM_GRAPH_URL,
+    pollSeconds: config.INSTAGRAM_POLL_SECONDS ?? DEFAULT_INSTAGRAM_POLL_SECONDS,
   };
 }
 
