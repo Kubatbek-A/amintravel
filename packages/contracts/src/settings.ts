@@ -27,6 +27,7 @@ export const SETTING_GROUPS = [
   'whatsapp',
   'watchdog',
   'storage',
+  'crm',
 ] as const;
 export type SettingGroup = (typeof SETTING_GROUPS)[number];
 
@@ -489,6 +490,18 @@ export const SETTINGS = {
   'storage.attachmentDays': integerSetting('storage', { min: 0, max: 3650, unit: 'days' }, 0),
   /** What the page of the privacy policy says of the agency; an empty field — the page's default. */
   'storage.privacyOperator': privacyOperatorSetting('storage'),
+  /*
+   * The CRM (stage 8; the spec of the CRM, section 15): the thresholds of the funnel. Read by the
+   * job `deal.sweep` (part 2) and the queue «Сегодня» (part 7).
+   */
+  /** A customer who wrote later than this after their deal closed gets a new one; 0 — any later message. */
+  'crm.newDealQuietDays': integerSetting('crm', { min: 0, max: 365, unit: 'days' }, 7),
+  /** Without a move this long a deal before a lead is stuck. */
+  'crm.stuckDaysEarly': integerSetting('crm', { min: 1, max: 60, unit: 'days' }, 5),
+  /** Without a move this long a deal at `lead` or `booked` is stuck. */
+  'crm.stuckDaysLate': integerSetting('crm', { min: 1, max: 60, unit: 'days' }, 2),
+  /** A booking whose payment is due within this many days is in «Сегодня»; 0 — only on the day. */
+  'crm.paymentWarnDays': integerSetting('crm', { min: 0, max: 30, unit: 'days' }, 2),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS;

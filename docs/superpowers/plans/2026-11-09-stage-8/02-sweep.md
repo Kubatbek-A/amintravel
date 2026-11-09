@@ -2,7 +2,7 @@
 
 > **For agentic workers:** порядок работы — только `docs/superpowers/PROCESS.md`. План применяется автором один раз к рабочей ветке; эта ветка и сливается. Повторно план не применять.
 
-**Основа — `main` после слияния части 1 (`[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: хеш main]`).** Рабочая ветка `stage-8-part-2`. **Миграции нет.** Текст написан по `stage-8-part-1` (`97ea36d`), до слияния части 1; применяется после него.
+**Основа — `main` `9dffdfc` (часть 1 слита и выложена).** Рабочая ветка `stage-8-part-2`. **Миграции нет.** Текст написан по `stage-8-part-1` (`97ea36d`), до слияния части 1; затем сверен с `git diff 97ea36d main`: логику части изменения не задевают (условие `has_live` в переносе, тесты, правки Instagram); изменился только хеш карты в шаге 1.
 
 **Goal:** Раз в минуту задача `deal.sweep` привязывает заявки к сделкам, открывает новые сделки и двигает открытые по фактам, которые AI, каналы и менеджеры и так пишут в базу. В пути ответа AI записей нет. Администратор меняет пороги группы `crm` без выкладки.
 
@@ -52,11 +52,11 @@
 4. **Задача в тестах** (задача 4): обработчик в тестовых worker-приложениях не должен работать по общей базе — `NODE_ENV` и опция.
 5. **Скорость** (задача 5): запросы-кандидаты без `OFFSET` и на индексах; лимит общий на шаги.
 
-**Сколько тестов проходит после каждой задачи.** До части — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: Tests и Test Files основы]`:
+**Сколько тестов проходит после каждой задачи.** До части — `Tests  3764`, `Test Files  403` (первый полный прогон этой части, минус её 4 новых теста; отдельно основа не прогонялась):
 
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
-| 1 | `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]` |
+| 1 | `Tests  3768` (`3766 passed`, `2 failed` — по времени под нагрузкой: `manager-actions.spec.tsx › opens an account and shows its password once` — ленивая страница не успела, три прогона отдельно по `12 passed`; известное `samo-prices.spec.ts › a large answer`, отдельно `60 passed`), `Test Files  403`; сборка отдельно — готово |
 | 2 | `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]` |
 | 3 | `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]` |
 | 4 | `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]` |
@@ -80,12 +80,12 @@ dd899085496975d391ab685c2f7e52b53d228d74 apps/api/src/worker/worker.module.ts
 f75cd772eec9012b238d4436ed17ac5a09abef24 apps/api/src/system/system-readings.ts
 dc2b497aa6793e38053e1f4967380a4e3b0b1979 apps/api/test/worker-release-check.int-spec.ts
 8cd07a1e59cd4f0a8ffb81d66156ed6f23f2b5b2 docs/superpowers/specs/2026-10-05-travel-platform-design.md
-a61c40f2026e5ce02b64b3a4b661f1ab61a138cd docs/superpowers/plans/2026-11-09-stage-8/README.md
+4a4cf74d0693cd54f89ebff200ca197a5b1800e8 docs/superpowers/plans/2026-11-09-stage-8/README.md
 EOF2
 echo checked
 ```
 
-Expected: одна строка `checked`, ни одной `ОТЛИЧАЕТСЯ`. `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: если исправления части 1 изменили README карты — новый хеш здесь]`
+Expected: одна строка `checked`, ни одной `ОТЛИЧАЕТСЯ`.
 
 - [ ] **Step 2: Написать падающие тесты**
 
@@ -139,7 +139,7 @@ Expected: `settings.spec.ts updated`.
 
 Run: `pnpm vitest run packages/contracts/src/settings.spec.ts`
 
-Expected: FAIL — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: Test Files, Tests и какие тесты упали]`.
+Expected: FAIL — `Test Files  1 failed (1)`, `Tests  3 failed | 92 passed (95)`: значения, группы и поля ввода настроек `crm`.
 
 - [ ] **Step 4: Настройки и тексты панели**
 
@@ -223,7 +223,7 @@ Expected: `settings updated`.
 
 Run: `pnpm vitest run packages/contracts/src/settings.spec.ts apps/admin/src/settings/setting-text.spec.ts`
 
-Expected: PASS — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: Test Files и Tests]`.
+Expected: PASS — `Test Files  2 passed (2)`, `Tests  159 passed (159)`.
 
 - [ ] **Step 6: Прогнать все проверки**
 

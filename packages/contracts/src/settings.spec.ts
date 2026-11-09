@@ -63,6 +63,10 @@ describe('the settings registry', () => {
       'watchdog.sendFailuresBeforeRestart': 3,
       'storage.attachmentDays': 0,
       'storage.privacyOperator': { name: '', address: '', contact: '' },
+      'crm.newDealQuietDays': 7,
+      'crm.stuckDaysEarly': 5,
+      'crm.stuckDaysLate': 2,
+      'crm.paymentWarnDays': 2,
     });
     expect(Object.isFrozen(SETTING_KEYS)).toBe(true);
   });
@@ -88,6 +92,7 @@ describe('the settings registry', () => {
       'whatsapp',
       'watchdog',
       'storage',
+      'crm',
     ]);
     for (const group of SETTING_GROUPS) {
       expect(SETTING_KEYS.some((key) => SETTINGS[key].group === group)).toBe(true);
@@ -157,6 +162,10 @@ describe('the settings registry', () => {
         fields: ['name', 'address', 'contact'],
         maxLength: 300,
       },
+      'crm.newDealQuietDays': { kind: 'integer', min: 0, max: 365, unit: 'days' },
+      'crm.stuckDaysEarly': { kind: 'integer', min: 1, max: 60, unit: 'days' },
+      'crm.stuckDaysLate': { kind: 'integer', min: 1, max: 60, unit: 'days' },
+      'crm.paymentWarnDays': { kind: 'integer', min: 0, max: 30, unit: 'days' },
     });
 
     for (const key of SETTING_KEYS) {
