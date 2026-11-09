@@ -12,7 +12,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-09-crm-funnel-design.md` — разделы 4.3, 5, 12, 14, 15, 17 (К1–К3); карта: `docs/superpowers/plans/2026-11-09-stage-8/README.md`, строка 2 раздела 4, раздел 3г.
 
-**Откуда взят код плана.** Текст написан сразу с полным кодом; код отдельно не собирался. Затем план применён один раз (`apply-step.mjs`), коммит на задачу; числа и падения ниже — из этого прогона, места помечены `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]`.
+**Откуда взят код плана.** Текст написан сразу с полным кодом; код отдельно не собирался. Затем план применён один раз (`apply-step.mjs`), коммит на задачу; числа и падения ниже — из этого прогона.
 
 **Решения части** (спецификация их не задаёт):
 
@@ -34,6 +34,8 @@
 | Группа `crm` в разделе «Настройки» | Последней | Порядок спецификация не задаёт |
 | Задача в тестах | Обработчик есть всегда; работает только с `NODE_ENV !== 'test'` или `dealSweep: true` у `WorkerModule` | См. ниже: иначе обработчик в чужом тестовом файле создал бы сделки на его данных |
 | Предел прогона | 500 единиц работы на все три шага вместе | Раздел 5.1: «45 с и 500 сделок» |
+
+**Отступления при применении:** в задаче 4 добавлена строка `'deal.sweep'` в ожидаемый список `worker-queue.int-spec.ts` (упала в полном прогоне); вывод замера — в файл по пути из `DEAL_SWEEP_MEASURE`, а не в консоль (Vitest не показал `console.log`); условие одного теста задачи 3 сужено (см. её шаг 4).
 
 **Часть готова, когда** задачи закоммичены, `pnpm check` — код 0, `check-files.mjs` — 0 расхождений, замер задачи 5 ≤ 200 мс и записан здесь.
 
@@ -60,7 +62,7 @@
 | 2 | `Tests  3800` (`3799 passed`, `1 failed` — известное ложное `samo-prices.spec.ts › a large answer`, в задаче 1 отдельно `60 passed`), `Test Files  404` |
 | 3 | `Tests  3846` (`3834 passed`, `12 failed`), `Test Files  405`: 11 падений — панель, тайм-ауты 5 с и «не нашёл элемент» под нагрузкой машины (`load` 16; повторный прогон всего проекта `admin` дал другой набор из 4; с `--maxWorkers=2` — `Test Files  60 passed (60)`, `Tests  411 passed (411)`), этой задачей панель не тронута; 12-е — известное `samo-prices.spec.ts › a large answer`, отдельно `60 passed` |
 | 4 | `Tests  3850` (`3839 passed`, `11 failed`), `Test Files  407`: `worker-queue.int-spec.ts › starts the queue…` — настоящая, в ожидаемом списке очередей не было `deal.sweep`, строка добавлена (шаг 1), файл отдельно — проходит; 9 панели — тайм-ауты под нагрузкой (`load` 5–6); `samo-prices` — известное. Полный прогон с этой строкой — после задачи 5 |
-| 5 | `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]`; замер — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: мс]`; `git diff main` по путям AI — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]` строк |
+| 5 | `Tests  3851` (`3846 passed`, `5 failed`), `Test Files  408`: 4 панели — под нагрузкой (`manager-actions`, 2 в `search-page`, `settings-page`; весь проект `admin` с `--maxWorkers=2` прошёл, см. ниже), `samo-prices` — известное; `pnpm build` — готово отдельно; замер — 21–23 мс; `git diff main` по путям AI — 0 строк |
 
 ---
 ### Task 1: Настройки группы `crm`
@@ -2549,6 +2551,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 Создайте `apps/api/test/deal-sweep-speed.int-spec.ts`:
 
 ```ts
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import pg from 'pg';
@@ -2568,7 +2571,8 @@ import { createDatabase, dropDatabase } from './support/db-admin.js';
 import { LeadFixtures } from './support/lead-fixtures.js';
 import { settingsStub } from './support/worker-test-module.js';
 
-const MEASURE = process.env['DEAL_SWEEP_MEASURE'] === '1';
+/** Where the plans and the time of a measurement go; unset — no measurement. */
+const MEASURE_FILE = process.env['DEAL_SWEEP_MEASURE'];
 /** A sanity bound for the suite on a busy machine; the target of section 12 is checked alone. */
 const SUITE_BOUND_MS = 2_000;
 const TARGET_MS = 200;
@@ -2576,8 +2580,8 @@ const TARGET_MS = 200;
 /**
  * The run without changes, on the volume of section 12 of the spec of the CRM: 20 000 deals, 5 000
  * of them open, every one read within the lookback and nothing changed; 200 customers who wrote
- * within the quiet days of a closed deal; 300 leads of erased customers. `DEAL_SWEEP_MEASURE=1`
- * prints the plans and holds it to the target of 200 ms.
+ * within the quiet days of a closed deal; 300 leads of erased customers. `DEAL_SWEEP_MEASURE=<file>`
+ * writes the plans there and holds the run to the target of 200 ms.
  */
 describe('the speed of deal.sweep', () => {
   let databaseName: string;
@@ -2659,7 +2663,8 @@ describe('the speed of deal.sweep', () => {
       stopped: false,
     });
 
-    if (MEASURE) {
+    if (MEASURE_FILE !== undefined) {
+      writeFileSync(MEASURE_FILE, `DEAL_SWEEP_MS ${ms.toFixed(1)}\n`);
       const cutoff = new Date(Date.now() - DEAL_SWEEP_NEW_WINDOW_DAYS * 86_400_000);
       for (const [name, query] of [
         ['leads without a deal', leadsWithoutDeal(500)],
@@ -2669,9 +2674,11 @@ describe('the speed of deal.sweep', () => {
         const { rows } = await db.execute<{ 'QUERY PLAN': string }>(
           sql`EXPLAIN (ANALYZE, BUFFERS) ${query}`,
         );
-        console.log(`\n--- ${name}\n${rows.map((row) => row['QUERY PLAN']).join('\n')}`);
+        appendFileSync(
+          MEASURE_FILE,
+          `\n--- ${name}\n${rows.map((row) => row['QUERY PLAN']).join('\n')}\n`,
+        );
       }
-      console.log(`\nDEAL_SWEEP_MS ${ms.toFixed(1)}`);
       expect(ms).toBeLessThanOrEqual(TARGET_MS);
     } else {
       expect(ms).toBeLessThanOrEqual(SUITE_BOUND_MS);
@@ -2680,13 +2687,13 @@ describe('the speed of deal.sweep', () => {
 });
 ```
 
-Run: `DEAL_SWEEP_MEASURE=1 pnpm vitest run apps/api/test/deal-sweep-speed.int-spec.ts`
+Run: `DEAL_SWEEP_MEASURE=<файл> pnpm vitest run apps/api/test/deal-sweep-speed.int-spec.ts`
 
-Expected: PASS, в выводе `DEAL_SWEEP_MS` — не больше 200. **Настоящий замер:** `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: мс и ключевые строки EXPLAIN — использованные индексы, Execution Time трёх запросов]`.
+Expected: PASS, в файле `DEAL_SWEEP_MS` — не больше 200. **Настоящий замер (20 000 сделок, 5 000 открытых, запас 180 с), три прогона подряд: 21,1, 21,3 и 23,3 мс** при цели 200 мс. `EXPLAIN (ANALYZE, BUFFERS)` последнего: заявки без сделки — `Execution Time: 4.137 ms` (Hash Join по `customers`; без частичного индекса при 300 заявках планировщик предпочёл Seq Scan); диалоги для новых сделок — `1.389 ms` (`conversations_status_last_message_at_idx` — индекс по `last_message_at`, `deals_customer_id_idx`, `deals_open_customer_key`); открытые с изменениями — `9.670 ms` (`deals_open_customer_key`, `conversations_customer_id_channel_key`, 15 112 буферов).
 
 Run: `pnpm vitest run apps/api/test/deal-sweep-speed.int-spec.ts`
 
-Expected: PASS — `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ]`.
+Expected: PASS — `Test Files  1 passed (1)`, `Tests  1 passed (1)`.
 
 - [ ] **Step 2: Правки документов**
 
@@ -2758,7 +2765,7 @@ Expected: код 0.
 
 Run: `node "/Users/gulbadam/Desktop/Own/untitled folder/.superpowers/stage3-wip/plan-tools/check-files.mjs" docs/superpowers/plans/2026-11-09-stage-8/02-sweep.md .`
 
-Expected: `[ЗАПОЛНИТЬ ПРИ ПРИМЕНЕНИИ: N files, 0 problem(s)]`.
+Expected: `7 files, 0 problem(s)`.
 
 - [ ] **Step 6: Коммит**
 
