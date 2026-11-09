@@ -42,7 +42,6 @@ describe('an Instagram conversation, from the webhook’s event to the reply', (
       return Promise.resolve();
     },
     sendImage: () => Promise.resolve(),
-    senderAction: () => Promise.resolve(),
   });
   const settings = new SettingsService(
     { load: () => Promise.resolve([]) },
