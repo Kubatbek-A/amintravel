@@ -269,6 +269,8 @@ export class InstagramIntake implements ChannelIntake {
       message.text === undefined ||
       message.text.trim() === ''
     ) {
+      // While the webhook is being set up: which kind of event Meta sent — names of fields only.
+      this.#logger.warn({ shape: shapeOf(raw) }, 'instagram item without a text');
       return 'unused-event';
     }
     if (Date.now() - item.timestamp > STALE_EVENT_MS) return 'stale';
