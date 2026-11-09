@@ -37,6 +37,7 @@ x-channel-env: &channel-env
   INSTAGRAM_ACCOUNT_ID: ${INSTAGRAM_ACCOUNT_ID:-}
   INSTAGRAM_ALLOWED_USERNAMES: ${INSTAGRAM_ALLOWED_USERNAMES:-}
   INSTAGRAM_GRAPH_URL: ${INSTAGRAM_GRAPH_URL:-}
+  INSTAGRAM_POLL_SECONDS: ${INSTAGRAM_POLL_SECONDS:-}
 
 # deploy.sh starts the release check under these same settings (candidate_runtime, and the memory
 # of web and worker: WEB_MEMORY, WORKER_MEMORY and their heaps): keep the two in step.

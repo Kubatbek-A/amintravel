@@ -351,7 +351,7 @@ candidate_runtime=(--network "$NETWORK" --env-file "$candidate_env" --read-only 
   -e SUPPLIER_1_BASE_URL -e SUPPLIER_1_API_TOKEN -e SUPPLIER_2_BASE_URL -e SUPPLIER_2_API_TOKEN
   -e WAHA_URL -e WAHA_API_KEY -e WAHA_WEBHOOK_HMAC_KEY -e MEDIA_DIR=/var/lib/amin/media
   -e INSTAGRAM_APP_SECRET -e INSTAGRAM_VERIFY_TOKEN -e INSTAGRAM_ACCESS_TOKEN -e INSTAGRAM_ACCOUNT_ID
-  -e INSTAGRAM_ALLOWED_USERNAMES -e INSTAGRAM_GRAPH_URL
+  -e INSTAGRAM_ALLOWED_USERNAMES -e INSTAGRAM_GRAPH_URL -e INSTAGRAM_POLL_SECONDS
   -e AMIN_RELEASE_CHECK=1)
 docker run -d --name "${PROJECT}-candidate-web" "${candidate_runtime[@]}" --memory "$WEB_MEMORY" \
   "$NEW_IMAGE" node --max-old-space-size="$WEB_HEAP_MB" dist/main.js >/dev/null

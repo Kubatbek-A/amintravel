@@ -18,6 +18,7 @@ describe('loadConfig', () => {
       AMIN_RELEASE_CHECK: false,
       WAHA_WEBHOOK_URL: 'http://web:3000/api/webhooks/whatsapp',
       INSTAGRAM_ALLOWED_USERNAMES: [],
+      INSTAGRAM_POLL_SECONDS: 15,
       suppliers: new Map(),
     });
   });
@@ -44,6 +45,7 @@ describe('loadConfig', () => {
       AMIN_RELEASE_CHECK: false,
       WAHA_WEBHOOK_URL: 'http://web:3000/api/webhooks/whatsapp',
       INSTAGRAM_ALLOWED_USERNAMES: [],
+      INSTAGRAM_POLL_SECONDS: 15,
       suppliers: new Map(),
     });
   });
