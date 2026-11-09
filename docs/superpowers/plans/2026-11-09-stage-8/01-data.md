@@ -57,7 +57,7 @@
 | 2 | `Tests  3730 passed (3730)`, `Test Files  401 passed (401)` |
 | 3 | `Tests  3752 passed (3752)`, `Test Files  403 passed (403)` |
 | 4 | `Tests  3755` (`3754 passed`, `1 failed` — разовое `ai-turn-lead.int-spec.ts › makes no lead at a new price…`: порядок строк `tool_calls`; файл этой частью не затронут, отдельно три прогона по `5 passed`), `Test Files  403` |
-| 5 | ВСТАВИТЬ_5 |
+| 5 | `Tests  3755` (`3754 passed`, `1 failed` — известное ложное `samo-prices.spec.ts › a large answer`, отдельно `60 passed`), `Test Files  403`; `pnpm build` отдельно — код 0; `git diff main` по путям AI — 0 строк |
 
 ---
 ### Task 1: Контракты сделок, события реального времени, решение К6
@@ -999,7 +999,7 @@ Expected: `tests updated`.
 
 Run: `pnpm vitest run apps/api/test/deals-tables.int-spec.ts apps/api/test/migrate.int-spec.ts apps/api/test/database.int-spec.ts apps/api/test/schema.int-spec.ts apps/api/test/hotel-tables.int-spec.ts`
 
-Expected: FAIL — ВСТАВИТЬ_КРАСНЫЙ_2
+Expected: FAIL — `Test Files  5 failed (5)`, `Tests  29 failed | 26 passed (55)`: `relation "deals" does not exist`, `table "saved_deal_filters" does not exist`, `expected undefined to be 'deals_stage_check'` и другие проверки, `expected { applied: 46 } to deeply equal { applied: 47 }`, `expected 6 to be 7`, `expected [ …(125) ] to deeply equal [ …(145) ]`.
 
 - [ ] **Step 3: Схема**
 
@@ -1524,13 +1524,13 @@ raise SystemExit(1 if missing else 0)
 PY
 ```
 
-Expected: ВСТАВИТЬ_СВЕРКА
+Expected: `37 statements of drizzle-kit, 0 missing`.
 
 - [ ] **Step 7: Убедиться, что тесты проходят**
 
 Run: `pnpm vitest run apps/api/test/deals-tables.int-spec.ts apps/api/test/migrate.int-spec.ts apps/api/test/database.int-spec.ts apps/api/test/schema.int-spec.ts apps/api/test/hotel-tables.int-spec.ts`
 
-Expected: PASS — ВСТАВИТЬ_ЗЕЛЁНЫЙ_2
+Expected: PASS — `Test Files  5 passed (5)`, `Tests  55 passed (55)`. Отступления прогона: порядок имён в тестах исправлен на порядок типа `name` (`customer_tags` раньше `customers`), `TRUNCATE` в `schema.int-spec.ts` получил новые таблицы, тест индекса не ищет `NOT IN` (PostgreSQL пишет `<> ALL`), сверка учитывает пустой `--`; план исправлен.
 
 - [ ] **Step 8: Прогнать все проверки**
 
@@ -3136,7 +3136,7 @@ Expected: код 0.
 
 Run: `node "/Users/gulbadam/Desktop/Own/untitled folder/.superpowers/stage3-wip/plan-tools/check-files.mjs" docs/superpowers/plans/2026-11-09-stage-8/01-data.md .`
 
-Expected: ВСТАВИТЬ_СВЕРКА_ФАЙЛОВ
+Expected: `8 files, 0 problem(s)`.
 
 - [ ] **Step 5: Коммит**
 

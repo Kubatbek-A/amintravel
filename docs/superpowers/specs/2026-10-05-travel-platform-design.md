@@ -105,7 +105,7 @@
 
 | Таблица | Ключевые поля |
 |---|---|
-| `customers` | `name`, `phone`, `language` (`ru`, `ky`), `consent_at`, `manual_name` (имя, которое дал менеджер в админке; показывается первым — этап 5, часть 6c), `erased_at` (администратор удалил данные клиента — этап 6, часть 4) |
+| `customers` | `name`, `phone`, `language` (`ru`, `ky`), `consent_at`, `manual_name` (имя, которое дал менеджер в админке; показывается первым — этап 5, часть 6c), `erased_at` (администратор удалил данные клиента — этап 6, часть 4), `source` (`ad`, `referral`, `instagram`, `whatsapp`, `repeat`, `other`), `source_note` (этап 8) |
 | `customer_identities` | `customer_id`, `channel` (`whatsapp`, `instagram`), `kind` (`phone`, `lid`, `instagram`), `external_id`; уникальность по (`channel`, `kind`, `external_id`). У клиента в WhatsApp может быть две записи: скрытый идентификатор и номер |
 | `conversations` | `customer_id`, `channel`, `mode` (`ai`, `human`), `preexisting` (контакт существовал в WhatsApp до подключения), `assigned_manager_id`, `status` (`open`, `closed`), `last_message_at`, `last_customer_message_at`, `unread_count` |
 | `messages` | `conversation_id`, `channel`, `direction` (`in`, `out`), `author` (`customer`, `ai`, `manager`, `system`), `manager_id`, `type` (`text`, `image`, `audio`, `document`), `text` (текущая версия), `edit_history` (jsonb: прежние версии с временем), `edited_at`, `deleted_at`, `external_id`, `status` (`received`, `queued`, `sent`, `delivered`, `read`, `failed`), `error`; уникальность по (`channel`, `external_id`) |
@@ -127,8 +127,13 @@
 |---|---|
 | `searches` | `conversation_id`, `query` (jsonb), `partial` (признак неполного результата), `result_count` |
 | `offers` | `search_id`, `supplier_id`, `external_offer_id`, параметры повторного запроса (jsonb), `hotel_external_id`, `hotel_name`, `resort_name`, `stars`, `room`, `meal`, `check_in`, `nights`, `adults`, `children`, `price`, `currency`, `price_kgs`, `fx_rate`, `hotel_availability`, `flight_availability`, `raw` (jsonb) |
-| `leads` | `conversation_id`, `customer_id`, `offer_id`, `status` (`new`, `in_progress`, `booked`, `paid`, `cancelled`), `price_at_search`, `price_at_recheck`, `recheck_status` (`same`, `changed`, `unavailable`, `unconfirmed`), `currency`, `supplier_booking_ref`, `commission_amount`, `assigned_manager_id`, `note`; уникальность по (`conversation_id`, `offer_id`) |
+| `leads` | `conversation_id`, `customer_id`, `offer_id`, `status` (`new`, `in_progress`, `booked`, `paid`, `cancelled`), `price_at_search`, `price_at_recheck`, `recheck_status` (`same`, `changed`, `unavailable`, `unconfirmed`), `currency`, `supplier_booking_ref`, `commission_amount`, `assigned_manager_id`, `note`, `deal_id` (сделка; пусто до привязки, у стёртых клиентов — навсегда; этап 8); уникальность по (`conversation_id`, `offer_id`) |
 | `lead_events` | `lead_id`, `manager_id`, `from_status`, `to_status`, `comment` |
+| `deals` | Этап 8, спецификация CRM, раздел 4: `customer_id`, `conversation_id`, `previous_deal_id`, `stage`, `stage_source`, `stage_changed_at`, `facts_since`, `assigned_manager_id`, `destination`, `trip_from`, `trip_to`, `amount`, `currency`, `details_by_manager`, `payment_due_on`, `lost_reason`, `lost_comment`, `lost_from_stage`, `closed_at`, `touched_at`, `synced_at`; одна открытая на клиента |
+| `deal_events` | `deal_id`, `at`, `kind`, `actor`, `manager_id`, `from_stage`, `to_stage`, `fact`, `comment` |
+| `customer_notes` | `customer_id`, `deal_id`, `manager_id`, `text` |
+| `customer_tags` | `customer_id`, `tag` |
+| `saved_deal_filters` | `manager_id`, `name`, `filter` (jsonb, без строки поиска) |
 
 `offers` — неизменяемый снимок того, что AI показал клиенту. Цена как справочник нигде не хранится.
 
@@ -414,6 +419,7 @@
 - WAHA закрыт ключом API и не опубликован наружу; его панель доступна только через SSH-туннель.
 - HTTPS для всего; на сервере открыты только порты 80, 443 и SSH по ключу.
 - Персональные данные: имя, телефон, переписка, вложения. Паспортов нет. Страница политики конфиденциальности `/privacy` (ru, ky) называет данные, цели, получателей (OpenAI, туроператоры, WhatsApp), сроки и порядок удаления; «Удалить данные клиента» — действие администратора по просьбе клиента; срок хранения вложений — настройка, по умолчанию без удаления. OpenAI ZDR не запрашивается: данные API не используются для обучения и хранятся у OpenAI до 30 дней для контроля злоупотреблений (этап 6, часть 4).
+- Стирание и CRM (этап 8): сделки остаются для учёта; открытая сделка без заявок закрывается как проигранная с причиной `customer_erased`, сделка с заявкой сохраняет стадию; комментарии сделки и её истории очищаются, заметки и метки клиента удаляются, `source_note` очищается, `source` остаётся. Стёртому клиенту сделка не создаётся, его не привязанные заявки остаются без сделки.
 - Ежедневная зашифрованная (restic) копия базы `amin`, баз WAHA и файлов во внешнее S3-хранилище у другого провайдера, хранение 14 дней; восстановление проверяется автоматически раз в неделю (этап 6, часть 1).
 
 Открыто: требования закона КР о персональных данных (согласие, место хранения) — решает заказчик с юристом. От ответа зависит размещение сервера.
