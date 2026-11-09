@@ -200,6 +200,7 @@ describe('the tools of the AI', () => {
       'send_hotel_photos',
       'get_hotel_variants',
       'suggest_destinations',
+      'get_hotel_info',
     ]);
     for (const definition of tools.definitions) {
       expect(definition).toMatchObject({ type: 'function', strict: true });

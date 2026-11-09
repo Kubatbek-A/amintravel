@@ -81,8 +81,8 @@ function toolsWith(info: HotelInfo, sendPhotos = true) {
     hotels,
   );
 }
-const send = (tools: AiTools, offer = '№1') =>
-  tools.call('send_hotel_photos', JSON.stringify({ offer, list: null }), CONTEXT);
+const send = (tools: AiTools, offer = '№1', room: string | null = null) =>
+  tools.call('send_hotel_photos', JSON.stringify({ offer, list: null, room }), CONTEXT);
 
 describe('the tool send_hotel_photos (stage 6, part 5c)', () => {
   it('queues up to three photos of the hotel after the reply, with the hotel as the caption', async () => {
@@ -119,11 +119,61 @@ describe('the tool send_hotel_photos (stage 6, part 5c)', () => {
 
   it('comes after handoff_to_human, before get_hotel_variants (the cache of the prompt reset once each)', () => {
     const names = toolsWith(FOUND).definitions.map((definition) => definition.name);
-    expect(names.slice(-4)).toEqual([
+    expect(names.slice(-5)).toEqual([
       'handoff_to_human',
       'send_hotel_photos',
       'get_hotel_variants',
       'suggest_destinations',
+      'get_hotel_info',
     ]);
+  });
+});
+
+describe('the photos of a room (stage 6, part 5l; the owner: «фотографии номера надо именно номера отправлять»)', () => {
+  const WITH_ROOMS: HotelInfo = {
+    ...FOUND,
+    rooms: [
+      {
+        name: 'Deluxe Room',
+        inRoom: [],
+        photos: [1, 2, 3, 4].map((n) => `https://kompastour.com/useruploads/hotels_room/r${n}.jpg`),
+      },
+      { name: 'Family Suite', inRoom: [] },
+    ],
+  };
+
+  it('sends the photos of that room, named in the caption, not of the hotel', async () => {
+    const result = await send(toolsWith(WITH_ROOMS), '№1', 'DELUXE ROOM');
+
+    expect(result.output).toMatchObject({ status: 'queued', photos: 3 });
+    expect(result.photos).toEqual({
+      caption: 'Sunny Bay Resort 4* — Deluxe Room',
+      urls: [1, 2, 3].map((n) => `https://kompastour.com/useruploads/hotels_room/r${n}.jpg`),
+    });
+  });
+
+  it('sends nothing for a room without photos: it tells the model so, with the rooms that have them', async () => {
+    const result = await send(toolsWith(WITH_ROOMS), '№1', 'Family Suite');
+
+    expect(result.photos).toBeUndefined();
+    expect(result.output).toMatchObject({
+      status: 'no_room_photos',
+      room: 'Family Suite',
+      rooms_with_photos: ['Deluxe Room'],
+    });
+    expect(result.output['message']).toContain('другие фото вместо них не отправляй');
+  });
+
+  it('sends nothing for a room the page does not name either', async () => {
+    const result = await send(toolsWith(WITH_ROOMS), '№1', 'Honeymoon Pavilion');
+
+    expect(result.photos).toBeUndefined();
+    expect(result.output).toMatchObject({ status: 'no_room_photos' });
+  });
+
+  it('sends the photos of the hotel as before without a room', async () => {
+    const result = await send(toolsWith(WITH_ROOMS));
+
+    expect(result.photos?.urls[0]).toBe('https://kompastour.com/useruploads/hotels/h1.jpg');
   });
 });

@@ -441,6 +441,8 @@ export interface StoredHotelRoom {
   text?: string;
   /** «В номере»; a paid item ends with «(платно)». */
   inRoom: string[];
+  /** The photos of this room on the page (stage 6, part 5l); none when the page shows none. */
+  photos?: string[];
 }
 
 /** A photo of a hotel as kept: an `https://` link to the supplier, and what it shows. */
@@ -476,7 +478,7 @@ export const supplierHotelDetails = pgTable(
     /** The supplier's id of the hotel: `hotel_external_id` of an offer. */
     externalId: text('external_id').notNull(),
     status: text('status', { enum: HOTEL_DETAILS_STATUSES }).notNull(),
-    /** Plain text, at most 3 000 characters each (HOTEL_TEXT_MAX of the adapter). */
+    /** Plain text, at most 12 000 characters (a page: stage 6, part 5l; the API's: HOTEL_TEXT_MAX). */
     description: text('description'),
     location: text('location'),
     transfer: text('transfer'),
@@ -512,7 +514,7 @@ export const supplierHotelDetails = pgTable(
     check('supplier_hotel_details_status_check', sql`${t.status} in ('found', 'none')`),
     check(
       'supplier_hotel_details_texts_check',
-      sql`char_length(${t.description}) <= 3000 and char_length(${t.location}) <= 3000 and char_length(${t.transfer}) <= 3000`,
+      sql`char_length(${t.description}) <= 12000 and char_length(${t.location}) <= 3000 and char_length(${t.transfer}) <= 3000`,
     ),
     check(
       'supplier_hotel_details_photos_check',

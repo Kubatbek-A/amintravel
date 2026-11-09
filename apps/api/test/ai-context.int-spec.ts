@@ -223,7 +223,7 @@ describe('the context of a turn', () => {
     expect(turn).toContain('Номер телефона клиента известен из WhatsApp');
     expect(turn).toContain('Это первый ответ клиенту');
     expect(context).toMatchObject({ language: 'ky', firstReply: true });
-    expect(context!.promptVersions['service.greeting']).toBe(1);
+    expect(context!.promptVersions['service.greeting']).toBe(2);
   });
 
   it('does not greet again once the AI replied, or once the customer agreed', async () => {

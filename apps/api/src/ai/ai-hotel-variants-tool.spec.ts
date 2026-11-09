@@ -195,11 +195,12 @@ describe('the tool get_hotel_variants (stage 6, part 5e)', () => {
 
   it('comes after send_hotel_photos, before suggest_destinations (the cache of the prompt resets once each)', () => {
     const names = toolsWith(FOUND).definitions.map((definition) => definition.name);
-    expect(names.slice(-4)).toEqual([
+    expect(names.slice(-5)).toEqual([
       'handoff_to_human',
       'send_hotel_photos',
       'get_hotel_variants',
       'suggest_destinations',
+      'get_hotel_info',
     ]);
   });
 });

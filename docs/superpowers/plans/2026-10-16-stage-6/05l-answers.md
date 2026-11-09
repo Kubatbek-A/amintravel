@@ -27,7 +27,8 @@
 | Поиск перед менеджером | Новый инструмент `get_hotel_info` (последним в списке): полный текст Kompas об отеле (`hotel_text` до 12 000 знаков, номера, удобства, «Важная информация», заметки предложения поставщика) по номеру варианта. Правило `AI_RULES`: на доп. вопрос сначала `get_offer_details`, затем `get_hotel_info`, затем `search_knowledge_base`; менеджер — только если ответа нет нигде | Модели проще и надёжнее прочитать весь текст, чем угадать слово поиска («гала», «новогодний ужин», «festive dinner»); вопрос о деталях бывает редко, цена — 3–6 тыс. токенов входа |
 | Хранение описания | `PAGE_DESCRIPTION_MAX` 12 000; check колонки `description` ≤ 12 000 (`location`, `transfer` ≤ 3000 как были) | Иначе хвост с гала-ужином не сохранится; обмер — максимум 6347 |
 | Сведения карточки менеджера | `hotel_descr` в карточке показывает то же поле — длиннее только текст из страниц; не меняется | — |
-| Если клиент прямо спросит «вы бот?» | `AI_RULES`: ответить честно, что это автоматический помощник турфирмы, и предложить менеджера — **решение автора** | Приветствие словами владельца «менеджер»; прямой вопрос — другое. Вопрос владельцу в отчёте (Meta 3.4) |
+| Как AI называет себя | «ассистент Амин Трэвел» — **решение владельца 2026-11-10** (в его первом образце было «менеджер»; заменено им же) | Слово одно в русском и кыргызском тексте приветствия |
+| Если клиент прямо спросит «вы бот?» | `AI_RULES`: ответить честно, что это автоматический помощник турфирмы, и предложить менеджера — **решение автора** | Слово «ассистент» не говорит прямо, что отвечает автомат; на прямой вопрос ответ честный (Meta 3.4) |
 | Заметки SAMO | В `get_hotel_info` как `offer_notes` (`roomNote`, `mealNote`, `specialOfferNote`, `note`), если поставщик их заполнил | Коды SPO и условия отмены — как раньше, не отдаются |
 
 ## Ограничения
@@ -923,6 +924,11 @@ const ACTIVE_GREETING =
   "SELECT version, content FROM prompts WHERE key = 'service.greeting' AND active";
 const OWNER_TEXT = 'Приветствие, которое владелец написал сам.';
 
+interface GreetingRow {
+  version: number;
+  content: string;
+}
+
 /** What migration 0047 does (stage 6, part 5l), in a database of its own. */
 describe('migration 0047_hotel_text', () => {
   const created: string[] = [];
@@ -950,19 +956,19 @@ describe('migration 0047_hotel_text', () => {
   };
 
   it('replaces the draft greeting by a new version, in the owner’s words, and keeps the old one', async () => {
-    const { rows } = await client.query(ACTIVE_GREETING);
+    const { rows } = await client.query<GreetingRow>(ACTIVE_GREETING);
 
     expect(rows).toHaveLength(1);
-    expect(rows[0].version).toBeGreaterThan(1);
-    expect(rows[0].content).toContain('На связи менеджер Амин Трэвел');
-    expect(rows[0].content).toContain('буду рада помочь');
-    expect(rows[0].content).toContain('Ваши сообщения используются только для подбора тура.');
-    expect(rows[0].content).toContain('Амин Трэвел менеджери байланышта');
+    expect(rows[0]!.version).toBeGreaterThan(1);
+    expect(rows[0]!.content).toContain('На связи ассистент Амин Трэвел');
+    expect(rows[0]!.content).toContain('буду рада помочь');
+    expect(rows[0]!.content).toContain('Ваши сообщения используются только для подбора тура.');
+    expect(rows[0]!.content).toContain('Амин Трэвел ассистенти байланышта');
 
-    const history = await client.query(
+    const history = await client.query<{ n: number }>(
       "SELECT count(*)::int AS n FROM prompts WHERE key = 'service.greeting' AND NOT active",
     );
-    expect(history.rows[0].n).toBeGreaterThan(0);
+    expect(history.rows[0]!.n).toBeGreaterThan(0);
   });
 
   it('replaces the text of the owner’s document, whitespace around it aside', async () => {
@@ -976,8 +982,8 @@ describe('migration 0047_hotel_text', () => {
 
     await runAgain();
 
-    const { rows } = await client.query(ACTIVE_GREETING);
-    expect(rows[0].content).toContain('На связи менеджер Амин Трэвел');
+    const { rows } = await client.query<GreetingRow>(ACTIVE_GREETING);
+    expect(rows[0]!.content).toContain('На связи ассистент Амин Трэвел');
   });
 
   it('leaves a greeting the owner wrote himself', async () => {
@@ -989,8 +995,8 @@ describe('migration 0047_hotel_text', () => {
 
     await runAgain();
 
-    const { rows } = await client.query(ACTIVE_GREETING);
-    expect(rows[0].content).toBe(OWNER_TEXT);
+    const { rows } = await client.query<GreetingRow>(ACTIVE_GREETING);
+    expect(rows[0]!.content).toBe(OWNER_TEXT);
   });
 
   it('keeps a description of up to 12 000 characters, marks the pages read before for reading again, and leaves the supplier’s rows', async () => {
@@ -1119,14 +1125,12 @@ edit('apps/api/src/ai/ai-hotel-photos-tool.spec.ts', [
 append('apps/api/src/ai/ai-hotel-photos-tool.spec.ts', """
 describe('the photos of a room (stage 6, part 5l; the owner: «фотографии номера надо именно номера отправлять»)', () => {
   const WITH_ROOMS: HotelInfo = {
-    ...(FOUND as Extract<HotelInfo, { status: 'found' }>),
+    ...FOUND,
     rooms: [
       {
         name: 'Deluxe Room',
         inRoom: [],
-        photos: [1, 2, 3, 4].map(
-          (n) => `https://kompastour.com/useruploads/hotels_room/r${n}.jpg`,
-        ),
+        photos: [1, 2, 3, 4].map((n) => `https://kompastour.com/useruploads/hotels_room/r${n}.jpg`),
       },
       { name: 'Family Suite', inRoom: [] },
     ],
@@ -1198,6 +1202,134 @@ edit('apps/api/test/test-chat-runner.int-spec.ts', [
      """      'get_hotel_variants',
       'suggest_destinations',
       'get_hotel_info',
+""", 1),
+])
+edit('apps/api/test/migrate.int-spec.ts', [
+    ("""    expect(result).toEqual({ applied: 47 });
+""",
+     """    expect(result).toEqual({ applied: 48 });
+""", 1),
+    ("""    expect(await appliedRows(url)).toEqual([{ count: '47' }]);
+""",
+     """    expect(await appliedRows(url)).toEqual([{ count: '48' }]);
+""", 3),
+    ("""    expect(results).toEqual([{ applied: 47 }, { applied: 0 }]);
+""",
+     """    expect(results).toEqual([{ applied: 48 }, { applied: 0 }]);
+""", 1),
+])
+edit('apps/api/test/migrate.int-spec.ts', [
+    ("""      { key: 'service.greeting', version: 1, active: true },
+""",
+     """      { key: 'service.greeting', version: 1, active: false },
+      { key: 'service.greeting', version: 2, active: true },
+""", 1),
+])
+edit('apps/api/test/hotel-tables.int-spec.ts', [
+    ("""    expect(reopened).toBe(7);
+
+    const again = await runMigrations(url);
+
+    expect(again).toEqual({ applied: 7 });
+""",
+     """    expect(reopened).toBe(8);
+
+    const again = await runMigrations(url);
+
+    expect(again).toEqual({ applied: 8 });
+""", 1),
+])
+edit('apps/api/test/deals-tables.int-spec.ts', [
+    ("""    expect(await reopenMigrationsFrom(client, '0046_crm_deals')).toBe(1);
+    expect(await runMigrations(url)).toEqual({ applied: 1 });
+""",
+     """    const reopened = await reopenMigrationsFrom(client, '0046_crm_deals');
+    expect(reopened).toBeGreaterThanOrEqual(1);
+    expect(await runMigrations(url)).toEqual({ applied: reopened });
+""", 1),
+])
+edit('apps/api/test/deals-transfer.int-spec.ts', [
+    ("""    await listener.query('LISTEN amin_changes');
+
+    expect(await runMigrations(url)).toEqual({ applied: 1 });
+""",
+     """    await listener.query('LISTEN amin_changes');
+
+    // 0046 and what came after it (stage 6, part 5l: 0047).
+    expect(await runMigrations(url)).toEqual({ applied: 2 });
+""", 1),
+    ("""    expect(await reopenMigrationsFrom(client, '0046_crm_deals')).toBe(1);
+    expect(await runMigrations(url)).toEqual({ applied: 1 });
+""",
+     """    const reopened = await reopenMigrationsFrom(client, '0046_crm_deals');
+    expect(reopened).toBeGreaterThanOrEqual(1);
+    expect(await runMigrations(url)).toEqual({ applied: reopened });
+""", 1),
+])
+edit('apps/api/test/hotel-details-tables.int-spec.ts', [
+    ("""      'a text longer than 3 000 characters',
+      { description: 'а'.repeat(3_001) },
+""",
+     """      'a description longer than 12 000 characters',
+      { description: 'а'.repeat(12_001) },
+""", 1),
+    ("""    expect(await brokenConstraint(insert('1004', { description: 'а'.repeat(3_000) }))).toBe(
+""",
+     """    expect(await brokenConstraint(insert('1004', { description: 'а'.repeat(12_000) }))).toBe(
+""", 1),
+])
+edit('apps/api/test/ai-context.int-spec.ts', [
+    ("""    expect(context!.promptVersions['service.greeting']).toBe(1);
+""",
+     """    expect(context!.promptVersions['service.greeting']).toBe(2);
+""", 1),
+])
+edit('apps/api/test/ai-tables.int-spec.ts', [
+    ("""              : row.key === 'service.after_lead'
+                ? 2
+                : 1) && row.createdBy === null,
+""",
+     """              : row.key === 'service.after_lead' || row.key === 'service.greeting'
+                ? 2
+                : 1) && row.createdBy === null,
+""", 1),
+])
+edit('apps/api/test/prompts-store.int-spec.ts', [
+    ("""        key === 'system.channel.whatsapp' ? 3 : key === 'service.after_lead' ? 2 : 1,
+""",
+     """        key === 'system.channel.whatsapp'
+          ? 3
+          : key === 'service.after_lead' || key === 'service.greeting'
+            ? 2
+            : 1,
+""", 1),
+])
+edit('apps/api/test/prompts-edit-api.int-spec.ts', [
+    ("""    expect((await versionsOf('service.greeting')).length).toBe(1);
+""",
+     """    // The first version and the owner's greeting of migration 0047 (stage 6, part 5l).
+    expect((await versionsOf('service.greeting')).length).toBe(2);
+""", 1),
+    ("""    expect(PromptVersionSchema.parse(old.json())).toMatchObject({ version: 2, active: true });
+""",
+     """    expect(PromptVersionSchema.parse(old.json())).toMatchObject({ version: 3, active: true });
+""", 1),
+])
+edit('apps/api/src/ai/ai-hotel-variants-tool.spec.ts', [
+    ("""    expect(names.slice(-4)).toEqual([
+      'handoff_to_human',
+      'send_hotel_photos',
+      'get_hotel_variants',
+      'suggest_destinations',
+    ]);
+""",
+     """    expect(names.slice(-5)).toEqual([
+      'handoff_to_human',
+      'send_hotel_photos',
+      'get_hotel_variants',
+      'suggest_destinations',
+      'get_hotel_info',
+    ]);
 """, 1),
 ])
 PY
@@ -1619,11 +1751,11 @@ WHERE "key" = 'service.greeting' AND "active" AND btrim("content", E' \n\r\t') I
 INSERT INTO "prompts" ("key", "version", "content", "active")
 SELECT 'service.greeting', max("version") + 1, $prompt$Это первый ответ клиенту. Начни его с приветствия:
 «Здравствуйте! ☀️
-На связи менеджер Амин Трэвел, буду рада помочь вам с подбором тура.»
+На связи ассистент Амин Трэвел, буду рада помочь вам с подбором тура.»
 Затем ответь на сообщение клиента коротко и по пунктам. Если для подбора чего-то не хватает, спроси пунктами, каждый вопрос с новой строки со знаком «— ». Последней строкой добавь: «Ваши сообщения используются только для подбора тура.»
 Если клиент написал по-кыргызски, поздоровайся по-кыргызски:
 «Саламатсызбы! ☀️
-Амин Трэвел менеджери байланышта, турду тандоого жардам берем.»
+Амин Трэвел ассистенти байланышта, турду тандоого жардам берем.»
 И последняя строка по-кыргызски: «Сиздин билдирүүлөрүңүз тур тандоо үчүн гана колдонулат.»$prompt$, true
 FROM "prompts" WHERE "key" = 'service.greeting'
 HAVING NOT bool_or("active");
@@ -2049,11 +2181,11 @@ sudo -u deploy docker compose exec -T db psql -U amin -d amin -tA -c "select cou
 ```text
 Это первый ответ клиенту. Начни его с приветствия:
 «Здравствуйте! ☀️
-На связи менеджер Амин Трэвел, буду рада помочь вам с подбором тура.»
+На связи ассистент Амин Трэвел, буду рада помочь вам с подбором тура.»
 Затем ответь на сообщение клиента коротко и по пунктам. Если для подбора чего-то не хватает, спроси пунктами, каждый вопрос с новой строки со знаком «— ». Последней строкой добавь: «Ваши сообщения используются только для подбора тура.»
 Если клиент написал по-кыргызски, поздоровайся по-кыргызски:
 «Саламатсызбы! ☀️
-Амин Трэвел менеджери байланышта, турду тандоого жардам берем.»
+Амин Трэвел ассистенти байланышта, турду тандоого жардам берем.»
 И последняя строка по-кыргызски: «Сиздин билдирүүлөрүңүз тур тандоо үчүн гана колдонулат.»
 ```
 
@@ -2098,6 +2230,6 @@ sudo -u deploy docker compose exec -T worker node dist/ai-eval.js --budget 2 > /
 
 ## Вопросы владельцу (ответы по умолчанию действуют)
 
-1. Приветствие «На связи менеджер …» — словами владельца. Сейчас (версия 07) AI представляется «ассистент Amin Travel»; Meta (`reports/Подключение Instagram Direct.md`, 3.4) требует сообщать, что клиент говорит с автоматом — в начале диалога, после долгого перерыва и при возврате от человека к боту; юридически обязательно для Калифорнии и Германии, в остальных странах — рекомендация. Решить до включения Instagram «для всех». По умолчанию сделано как сказал владелец, а на прямой вопрос «вы бот?» AI отвечает честно.
+1. Приветствие — «На связи ассистент Амин Трэвел» (решение владельца 2026-11-10). Meta (`reports/Подключение Instagram Direct.md`, 3.4) требует сообщать, что клиент говорит с автоматом: в начале диалога, после долгого перерыва и при возврате от человека к боту; юридически обязательно для Калифорнии и Германии, в остальных странах — рекомендация. Слово «ассистент» прямо об автомате не говорит; решить до включения Instagram «для всех». На прямой вопрос «вы бот?» AI отвечает честно.
 2. Строка о данных («Ваши сообщения используются только для подбора тура») остаётся в конце первого ответа — так требует спецификация; убрать — решение владельца.
 3. Причина Египта для клиента одной строкой — «новые визовые правила и условия въезда»; сумму $3000 и «до 40 лет» AI не называет (решение автора); настройка меняет текст без правки кода.

@@ -258,8 +258,9 @@ describe('the tables of the CRM', () => {
     const who = await owner();
     const deal = (await insertDeal(who)).rows[0]!.id;
 
-    expect(await reopenMigrationsFrom(client, '0046_crm_deals')).toBe(1);
-    expect(await runMigrations(url)).toEqual({ applied: 1 });
+    const reopened = await reopenMigrationsFrom(client, '0046_crm_deals');
+    expect(reopened).toBeGreaterThanOrEqual(1);
+    expect(await runMigrations(url)).toEqual({ applied: reopened });
 
     const kept = await client.query('SELECT 1 FROM deals WHERE id = $1', [deal]);
     expect(kept.rows).toHaveLength(1);

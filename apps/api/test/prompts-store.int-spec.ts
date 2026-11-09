@@ -55,7 +55,11 @@ describe('the versions of the prompts', () => {
       // Migrations 0031 and 0032 (stage 5, parts 4 and 5): WhatsApp's knows voice messages and
       // photos.
       expect(prompt.version).toBe(
-        key === 'system.channel.whatsapp' ? 3 : key === 'service.after_lead' ? 2 : 1,
+        key === 'system.channel.whatsapp'
+          ? 3
+          : key === 'service.after_lead' || key === 'service.greeting'
+            ? 2
+            : 1,
       );
     }
     expect(active.get('service.after_lead')?.content).toContain('reply_promise');

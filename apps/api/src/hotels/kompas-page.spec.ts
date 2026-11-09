@@ -93,6 +93,10 @@ describe('the page of a hotel at Kompas (stage 6, part 5c)', () => {
         name: 'Pool View Garden Room',
         text: '(1-2й эт.) - 45 м², макс. 3+1/2+2 чел., вид на бассейн | двуспальная кровать/ 2 односпальные кровати',
         inRoom: ['Кондиционер', 'Мини-бар (платно)', 'Фен', 'Wi-Fi'],
+        photos: [
+          'https://kompastour.com/useruploads/rooms/r1.jpg',
+          'https://kompastour.com/useruploads/rooms/r2.jpg',
+        ],
       },
       {
         name: 'Luxury Sea View Room',
@@ -122,5 +126,40 @@ describe('the page of a hotel at Kompas (stage 6, part 5c)', () => {
       amenities: [],
     });
     expect(parseKompasHotelPage('')).toBeUndefined();
+  });
+});
+
+describe('what the page of a hotel says past its first screen (stage 6, part 5l)', () => {
+  const long = (text: string) =>
+    PAGE.replace(
+      '<p><strong>Питание: </strong>BB</p>',
+      `<p>${'Описание. '.repeat(700)}</p><p>${text}</p><p><strong>Питание: </strong>BB</p>`,
+    );
+
+  it('keeps the description past 3 000 characters: the gala dinner stands there', () => {
+    const page = parseKompasHotelPage(long('Гала-ужин на Новый год — обязателен.'))!;
+
+    expect(page.description!.length).toBeGreaterThan(5_000);
+    expect(page.description).toContain('Гала-ужин на Новый год — обязателен.');
+  });
+
+  it('cuts a description past 12 000 characters', () => {
+    const page = parseKompasHotelPage(long('Описание. '.repeat(1_500)))!;
+
+    expect(page.description!.length).toBeLessThanOrEqual(12_000);
+  });
+
+  it('reads no photo of a room but its own, at most six', () => {
+    const page = parseKompasHotelPage(PAGE)!;
+
+    expect(page.rooms[1]).not.toHaveProperty('photos');
+    const many = PAGE.replace(
+      '<img class="hotels_rooms_images" src="/useruploads/rooms/r1.jpg">',
+      Array.from(
+        { length: 9 },
+        (_, n) => `<img class="hotels_rooms_images" src="/useruploads/rooms/m${n}.jpg">`,
+      ).join(''),
+    );
+    expect(parseKompasHotelPage(many)!.rooms[0]!.photos).toHaveLength(6);
   });
 });

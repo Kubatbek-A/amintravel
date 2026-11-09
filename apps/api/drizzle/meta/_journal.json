@@ -330,6 +330,13 @@
       "when": 1794219733223,
       "tag": "0046_crm_deals",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1794254220325,
+      "tag": "0047_hotel_text",
+      "breakpoints": true
     }
   ]
 }

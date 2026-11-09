@@ -307,7 +307,8 @@ describe('the transfer of the leads and the conversations into deals', () => {
     });
     await listener.query('LISTEN amin_changes');
 
-    expect(await runMigrations(url)).toEqual({ applied: 1 });
+    // 0046 and what came after it (stage 6, part 5l: 0047).
+    expect(await runMigrations(url)).toEqual({ applied: 2 });
 
     await client.query(`SELECT pg_notify('amin_changes', '{"marker":"done"}')`);
     await vi.waitFor(() => expect(announced).toContainEqual({ marker: 'done' }));
@@ -538,8 +539,9 @@ describe('the transfer of the leads and the conversations into deals', () => {
       ).rows[0]!;
     const before = await count();
 
-    expect(await reopenMigrationsFrom(client, '0046_crm_deals')).toBe(1);
-    expect(await runMigrations(url)).toEqual({ applied: 1 });
+    const reopened = await reopenMigrationsFrom(client, '0046_crm_deals');
+    expect(reopened).toBeGreaterThanOrEqual(1);
+    expect(await runMigrations(url)).toEqual({ applied: reopened });
 
     expect(await count()).toEqual(before);
     expect(await dealOf(ids['fresh']!)).toMatchObject({
