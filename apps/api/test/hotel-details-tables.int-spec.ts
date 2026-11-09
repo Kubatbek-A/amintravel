@@ -131,8 +131,8 @@ describe('the table of the descriptions of hotels', () => {
       'supplier_hotel_details_status_check',
     ],
     [
-      'a text longer than 3 000 characters',
-      { description: 'а'.repeat(3_001) },
+      'a description longer than 12 000 characters',
+      { description: 'а'.repeat(12_001) },
       'supplier_hotel_details_texts_check',
     ],
     [
@@ -182,7 +182,7 @@ describe('the table of the descriptions of hotels', () => {
     expect(await brokenConstraint(insert('1003', { status: 'none', description: null }))).toBe(
       undefined,
     );
-    expect(await brokenConstraint(insert('1004', { description: 'а'.repeat(3_000) }))).toBe(
+    expect(await brokenConstraint(insert('1004', { description: 'а'.repeat(12_000) }))).toBe(
       undefined,
     );
     expect(

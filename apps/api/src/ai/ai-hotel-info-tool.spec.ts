@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import type { HotelDetails, HotelInfo } from '../search/hotel-details.js';
+import { AiTools } from './ai-tools.js';
+import type { ShownOffer } from './conversation-offers.js';
+
+const unused = () => Promise.reject(new Error('not used by this test'));
+const CONTEXT = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12' };
+
+const OFFER = {
+  supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01',
+  hotelExternalId: '9001',
+  hotelName: 'Sunny Bay Resort',
+  raw: { roomNote: ' Без окна ', specialOfferNote: 'Гала-ужин 31.12 включён.', note: 'Депозит' },
+} as unknown as ShownOffer;
+
+const LONG =
+  'Отель у моря. '.repeat(120) + 'Гала-ужин на Новый год 31 декабря — обязателен, включён в цену.';
+const FOUND: HotelInfo = {
+  status: 'found',
+  description: LONG,
+  location: null,
+  transfer: null,
+  address: 'Sanya Bay',
+  amenities: [{ group: 'Бассейн', name: 'Открытый' }],
+  photos: [],
+  fetchedAt: new Date('2026-10-28T05:00:00.000Z'),
+  source: 'page',
+  rooms: [{ name: 'Standard Room', text: '30 м²', inRoom: ['Фен'] }],
+  notes: 'Есть депозит',
+};
+
+function toolsWith(info: HotelInfo) {
+  const hotels: Pick<HotelDetails, 'forOffer'> = { forOffer: () => Promise.resolve(info) };
+  return new AiTools(
+    { search: unused },
+    { options: unused },
+    {
+      number: unused,
+      find: (_c, label) => Promise.resolve(label === '№1' ? OFFER : undefined),
+      current: unused,
+    },
+    {} as never,
+    { create: unused },
+    { active: unused },
+    undefined,
+    hotels,
+  );
+}
+const info = (tools: AiTools, offer = '№1') =>
+  tools.call('get_hotel_info', JSON.stringify({ offer, list: null }), CONTEXT);
+
+describe('the tool get_hotel_info (stage 6, part 5l)', () => {
+  it('gives the whole text of the hotel, with what stands past the first thousand characters', async () => {
+    const result = await info(toolsWith(FOUND));
+
+    expect(result.output).toMatchObject({
+      status: 'found',
+      hotel: 'Sunny Bay Resort',
+      hotel_address: 'Sanya Bay',
+      hotel_rooms: 'Standard Room — 30 м² (в номере: Фен)',
+      hotel_amenities: 'Бассейн: Открытый',
+      hotel_stay_rules: 'Есть депозит',
+    });
+    expect(String(result.output['hotel_text'])).toContain('Гала-ужин на Новый год');
+  });
+
+  it('gives the notes of the offer the supplier filled in', async () => {
+    const result = await info(toolsWith(FOUND));
+
+    expect(result.output['offer_notes']).toEqual([
+      'Без окна',
+      'Гала-ужин 31.12 включён.',
+      'Депозит',
+    ]);
+  });
+
+  it('says no_info when nothing is known, and unknown_offer for a number not shown', async () => {
+    for (const status of ['none', 'off', 'unavailable'] as const) {
+      const result = await info(toolsWith({ status }));
+      expect(result.output).toMatchObject({ status: 'no_info' });
+      expect(result.output['message']).toContain('search_knowledge_base');
+    }
+    const unknown = await info(toolsWith(FOUND), '№9');
+    expect(unknown.error).toBe('unknown_offer');
+  });
+
+  it('comes last of the tools (the cache of the prompt resets once)', () => {
+    const names = toolsWith(FOUND).definitions.map((definition) => definition.name);
+    expect(names.at(-1)).toBe('get_hotel_info');
+    const description = toolsWith(FOUND).definitions.at(-1)!.description;
+    expect(description).toContain('Ссылки и телефоны из текста клиенту не передавай');
+    expect(new Set(names).size).toBe(names.length);
+  });
+});

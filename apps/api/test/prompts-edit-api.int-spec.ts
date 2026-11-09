@@ -157,12 +157,13 @@ describe('an edit of a prompt that changes nothing or comes second', () => {
     expect(
       (await edit('service.greeting', { content: 'Привет!', baseVersion: 0 })).statusCode,
     ).toBe(400);
-    expect((await versionsOf('service.greeting')).length).toBe(1);
+    // The first version and the owner's greeting of migration 0047 (stage 6, part 5l).
+    expect((await versionsOf('service.greeting')).length).toBe(2);
 
     // A tab of the panel opened before the release sends no `baseVersion`.
     const old = await edit('service.greeting', { content: 'Привет!' });
 
     expect(old.statusCode).toBe(201);
-    expect(PromptVersionSchema.parse(old.json())).toMatchObject({ version: 2, active: true });
+    expect(PromptVersionSchema.parse(old.json())).toMatchObject({ version: 3, active: true });
   });
 });

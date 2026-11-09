@@ -26,7 +26,11 @@ const KOMPAS_HOSTS = new Set(['kompastour.com', 'www.kompastour.com']);
 /** Characters of a page read, at most: a runaway page is not looked at beyond. */
 export const PAGE_SOURCE_MAX = 2 * 1024 * 1024;
 /** The texts kept, as the table keeps them (`supplier_hotel_details`). */
-export const PAGE_DESCRIPTION_MAX = 3_000;
+/**
+ * The longest description kept (stage 6, part 5l: what stands past 3 000 characters — the gala
+ * dinner, the extra payments — is what the customers ask about; the longest measured page, 6 347).
+ */
+export const PAGE_DESCRIPTION_MAX = 12_000;
 export const PAGE_LOCATION_MAX = 3_000;
 export const PAGE_ADDRESS_MAX = 300;
 export const PAGE_NOTES_MAX = 1_000;
@@ -38,6 +42,8 @@ export const PAGE_ROOM_ITEM_MAX = 60;
 export const PAGE_AMENITIES_MAX = 60;
 export const PAGE_AMENITY_MAX = 100;
 export const PAGE_PHOTOS_MAX = 30;
+/** Photos of one room kept, at most (stage 6, part 5l). */
+export const PAGE_ROOM_PHOTOS_MAX = 6;
 const PAGE_NAME_MAX = 200;
 
 /** A part of a path of a page of a hotel: `tianze_beach_resort`, `the_palmy_phuquoc_resort_spa`. */
@@ -164,7 +170,35 @@ function splitBold(inner: string): { bold?: string; rest: string } {
   };
 }
 
-/** The rooms of the column (`room_descr`), each with its text and its list «В номере». */
+/**
+ * The link of the photo of an `<img>` tag (`data-src` first: the site loads them lazily), absolute,
+ * `https://` at the site's host; undefined for anything else.
+ */
+function photoOfTag(tag: string): string | undefined {
+  const src = (/\sdata-src="([^"]+)"/i.exec(tag) ?? /\ssrc="([^"]+)"/i.exec(tag))?.[1];
+  if (src === undefined || !URL.canParse(src, KOMPAS_SITE)) return undefined;
+  const url = new URL(src, KOMPAS_SITE);
+  if (url.protocol !== 'https:' || !KOMPAS_HOSTS.has(url.hostname)) return undefined;
+  return url.href.length <= 500 ? url.href : undefined;
+}
+
+/** The photos of one room (`hotels_rooms_images`, stage 6, part 5l), each once, at most PAGE_ROOM_PHOTOS_MAX. */
+function roomPhotosOf(room: string): string[] {
+  const photos: string[] = [];
+  const IMG = /<img\b[^>]*>/gi;
+  for (
+    let tag = IMG.exec(room);
+    tag !== null && photos.length < PAGE_ROOM_PHOTOS_MAX;
+    tag = IMG.exec(room)
+  ) {
+    if (!tag[0].includes('hotels_rooms_images')) continue;
+    const photo = photoOfTag(tag[0]);
+    if (photo !== undefined && !photos.includes(photo)) photos.push(photo);
+  }
+  return photos;
+}
+
+/** The rooms of the column (`room_descr`), each with its text, its list «В номере» and its photos. */
 function roomsOf(descr: string): StoredHotelRoom[] {
   const rooms: StoredHotelRoom[] = [];
   let from = 0;
@@ -195,7 +229,13 @@ function roomsOf(descr: string): StoredHotelRoom[] {
         inRoom.push(item[1]!.split(/\s+/).includes('pay') ? `${line} (платно)` : line);
       }
     }
-    rooms.push(text === undefined ? { name, inRoom } : { name, text, inRoom });
+    const photos = roomPhotosOf(element.inner);
+    rooms.push({
+      name,
+      ...(text === undefined ? {} : { text }),
+      inRoom,
+      ...(photos.length === 0 ? {} : { photos }),
+    });
   }
   return rooms;
 }
@@ -245,12 +285,8 @@ function photosOf(info: string): string[] {
     tag = IMG.exec(info)
   ) {
     if (!tag[0].includes('class="sp-image"')) continue;
-    const src = (/\sdata-src="([^"]+)"/i.exec(tag[0]) ?? /\ssrc="([^"]+)"/i.exec(tag[0]))?.[1];
-    if (src === undefined || !URL.canParse(src, KOMPAS_SITE)) continue;
-    const url = new URL(src, KOMPAS_SITE);
-    if (url.protocol !== 'https:' || !KOMPAS_HOSTS.has(url.hostname)) continue;
-    const href = url.href;
-    if (href.length <= 500 && !photos.includes(href)) photos.push(href);
+    const photo = photoOfTag(tag[0]);
+    if (photo !== undefined && !photos.includes(photo)) photos.push(photo);
   }
   return photos;
 }

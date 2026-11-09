@@ -8,6 +8,7 @@ import {
   type HistoryMessage,
   SHOWN_OFFERS_IN_CONTEXT,
 } from './ai-context.js';
+import { stopList } from '../destinations/stopped-destinations.js';
 import type { ShownOffer } from './conversation-offers.js';
 import type { ActivePrompts } from './prompts-store.js';
 
@@ -312,7 +313,7 @@ describe('the offers of the turn’s message (stage 6, part 5d)', () => {
     expect(AI_RULES).toContain('nights_difference');
     expect(AI_RULES).toContain('называй словами поставщика');
     expect(AI_RULES).not.toContain('по-русски');
-    expect(AI_RULES).toContain('не передавай диалог менеджеру из-за этого');
+    expect(AI_RULES).toContain('это само по себе не причина передавать диалог менеджеру');
     expect(AI_RULES).toContain(
       'Когда просишь имя для заявки, один раз дай ссылку на политику данных',
     );
@@ -335,5 +336,68 @@ describe('the rule of the photos (stage 6, part 5c)', () => {
   it('tells the model to send photos only with send_hotel_photos and never to paste their links', () => {
     expect(AI_RULES).toContain('send_hotel_photos');
     expect(AI_RULES).toContain('ссылки на них не вставляй');
+  });
+});
+
+describe('the directions not sold now in the message of the turn (stage 6, part 5l)', () => {
+  const history = [message('m1', 'customer', 'Хочу на море', 1)];
+  const developerOf = (context: ReturnType<typeof assembleContext>) =>
+    context.input.at(-1)?.content as string;
+
+  it('names them with the reason, leaving the instructions as they are', () => {
+    const stoppedDestinations = stopList({
+      countries: 'Египет, Egypt',
+      reason: 'новые визовые правила',
+    });
+    const plain = assembleContext({ ...SOURCE, history });
+    const stopped = assembleContext({ ...SOURCE, history, stoppedDestinations });
+
+    expect(developerOf(stopped)).toContain('Сейчас не продаём: Египет, Egypt');
+    expect(developerOf(stopped)).toContain('новые визовые правила');
+    expect(developerOf(stopped)).toContain('suggest_destinations');
+    expect(developerOf(plain)).not.toContain('Сейчас не продаём');
+    expect(stopped.instructions).toBe(plain.instructions);
+  });
+
+  it('says nothing while the list is empty', () => {
+    const none = stopList({ countries: '', reason: 'x' });
+    const context = assembleContext({ ...SOURCE, history, stoppedDestinations: none });
+    expect(developerOf(context)).not.toContain('Сейчас не продаём');
+  });
+});
+
+describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', () => {
+  it('tells the model to write short, in points, with the owner’s model of questions', () => {
+    expect(AI_RULES).toContain('простыми словами');
+    expect(AI_RULES).toContain('со знаком «— »');
+    expect(AI_RULES).toContain('— На какие даты планируете поездку?');
+    expect(AI_RULES).toContain('— Есть ли дети? Если да, укажите их возраст.');
+    expect(AI_RULES).toContain('на «Сиз»');
+  });
+
+  it('tells it to look up an extra question before a manager, the hotel’s text first', () => {
+    expect(AI_RULES).toContain('сначала сам ищи ответ');
+    expect(AI_RULES).toContain('get_hotel_info');
+    expect(AI_RULES).toContain('Менеджеру передавай, только если нигде нет ответа');
+  });
+
+  it('sends the photos of the room asked about, or says there are none', () => {
+    expect(AI_RULES).toContain('передай room');
+    expect(AI_RULES).toContain('no_room_photos');
+    expect(AI_RULES).toContain('по описанию отеля, точную сумму подтвердит менеджер');
+    expect(AI_RULES).toContain('Если направление не названо, первым спроси его');
+    expect(AI_RULES).toContain('Исключение — конкретный вопрос клиента');
+    expect(AI_RULES).toContain('другие фото вместо них не отправляй');
+  });
+
+  it('asked directly, it does not pretend to be a person', () => {
+    expect(AI_RULES).toContain('человек ли ты');
+    expect(AI_RULES).toContain('автоматический помощник');
+  });
+
+  it('keeps what the rules always said', () => {
+    expect(AI_RULES).toContain('сильнее всех текстов выше');
+    expect(AI_RULES).toContain('это само по себе не причина передавать диалог менеджеру');
+    expect(AI_RULES).toContain('Если search_knowledge_base ответил not_found');
   });
 });

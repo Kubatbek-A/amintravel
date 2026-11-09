@@ -3,7 +3,7 @@ import { and, asc, eq, getTableColumns, inArray, max, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { type Db, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
-import { conversationOffers, offers, suppliers } from '../db/schema.js';
+import { conversationOffers, offers, searches, suppliers } from '../db/schema.js';
 import type { StoredOffer } from '../search/search-store.js';
 
 /**
@@ -137,7 +137,11 @@ export function latestPlaced<T extends Placed>(placed: readonly T[], limit: numb
 }
 
 /** An offer a conversation was shown, under its number and its place in its list. */
-export type ShownOffer = StoredOffer & { number: number } & Placed;
+export type ShownOffer = StoredOffer & {
+  number: number;
+  /** The country its search asked for: the stop of a direction reads it (part 5l). */
+  searchCountry?: string | null;
+} & Placed;
 
 /**
  * The numbers of the offers the AI showed a conversation (`conversation_offers`): the model names an
@@ -237,10 +241,12 @@ export class ConversationOffers {
         supplierCode: suppliers.code,
         number: conversationOffers.number,
         shownAt: conversationOffers.shownAt,
+        searchCountry: sql<string | null>`${searches.query}->>'country'`,
       })
       .from(conversationOffers)
       .innerJoin(offers, eq(offers.id, conversationOffers.offerId))
       .innerJoin(suppliers, eq(suppliers.id, offers.supplierId))
+      .leftJoin(searches, eq(searches.id, offers.searchId))
       .where(eq(conversationOffers.conversationId, conversationId))
       .orderBy(asc(conversationOffers.number));
     return placeOffers(rows);

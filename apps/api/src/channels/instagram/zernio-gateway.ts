@@ -49,7 +49,8 @@ const StoredEventSchema = z.looseObject({
  * `Idempotency-Key` that is the same on every attempt of a part. A text a person wrote and the
  * customer's last message over 24 hours old (OutgoingMessage.humanAgent) goes with Meta's
  * `HUMAN_AGENT` tag; nothing else does. No "read" and no "typing…": the API offers none for
- * Instagram.
+ * Instagram. A photo goes first, by its public address, one POST of its own; its caption follows as
+ * the text (part 5l), as on Meta's channel. Its echo has no text, so the intake drops it.
  *
  * `message.sent` with `sentVia` null is a person's message from the Instagram app — but Zernio's
  * docs warn the attribution "can be missing when Meta's echo of a send reaches Zernio before the
@@ -66,7 +67,7 @@ export class ZernioGateway implements ChannelGateway {
   readonly #sent = new Map<string, number[]>();
 
   constructor(
-    private readonly client: Pick<ZernioClient, 'sendText'>,
+    private readonly client: Pick<ZernioClient, 'sendText' | 'sendImage'>,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -124,25 +125,24 @@ export class ZernioGateway implements ChannelGateway {
         false,
       );
     }
-    if (message.image !== undefined) {
-      throw new ChannelSendError('the Zernio channel does not send photos yet', false);
-    }
     const parts = splitText(message.text);
-    if (parts.length === 0) throw new ChannelSendError('the message has no text to send', false);
+    if (message.image === undefined && parts.length === 0) {
+      throw new ChannelSendError('the message has no text to send', false);
+    }
     const conversationId = address.slice(ZERNIO_ADDRESS_PREFIX.length);
     let sent = 0;
+    const optionsOf = () => ({
+      idempotencyKey: `${message.externalId}:${sent}`,
+      ...(message.humanAgent === true ? { humanAgent: true } : {}),
+    });
     try {
+      if (message.image !== undefined) {
+        await this.client.sendImage(conversationId, message.image.url, optionsOf(), signal);
+        sent += 1;
+      }
       for (const part of parts) {
         this.#rememberSending(address, part);
-        await this.client.sendText(
-          conversationId,
-          part,
-          {
-            idempotencyKey: `${message.externalId}:${sent}`,
-            ...(message.humanAgent === true ? { humanAgent: true } : {}),
-          },
-          signal,
-        );
+        await this.client.sendText(conversationId, part, optionsOf(), signal);
         sent += 1;
       }
     } catch (error) {

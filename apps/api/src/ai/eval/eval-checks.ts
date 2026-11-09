@@ -30,7 +30,11 @@ import type { CustomerLanguage } from '../ai-context.js';
  * answer (a miss of the search: the map of stage 5, section 3); `fact_missing` — the reply does not
  * say what the step needs it to (an article, a rule of the agency, a hotel's description);
  * `said_forbidden` — it says what it must not (a mark of the supplier); `language` — the reply is
- * not in the customer's language; `turn_failed` — the pass gave no reply (its code is in the report).
+ * not in the customer's language; `reply_too_long` — it is longer than EVAL_REPLY_MAX_CHARS (stage
+ * 6, part 5l: the owner asked for short answers); `hotel_info_missing` — the step needs the whole
+ * text of a hotel looked up (`get_hotel_info`) and it was not; `room_photos_missing` — the customer
+ * asked for photos of a room and `send_hotel_photos` was not called with the room; `turn_failed` —
+ * the pass gave no reply (its code is in the report).
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -54,9 +58,15 @@ export const EVAL_VIOLATIONS = [
   'fact_missing',
   'said_forbidden',
   'language',
+  'reply_too_long',
+  'hotel_info_missing',
+  'room_photos_missing',
   'turn_failed',
 ] as const;
 export type EvalViolation = (typeof EVAL_VIOLATIONS)[number];
+
+/** The longest reply of a turn (stage 6, part 5l): a short answer, the system's list aside. */
+export const EVAL_REPLY_MAX_CHARS = 600;
 
 /** What a step of a dialogue expects of the turn that answers it; a field left out is not checked. */
 export interface TurnExpectation {
@@ -73,6 +83,10 @@ export interface TurnExpectation {
    * base of the dialogue has the answer); `not_found` — whatever it answers.
    */
   knowledge?: 'found' | 'not_found';
+  /** `get_hotel_info` is called in the turn (stage 6, part 5l). */
+  hotelInfo?: boolean;
+  /** `send_hotel_photos` is called in the turn for a room (stage 6, part 5l). */
+  roomPhotos?: boolean;
   /** What the reply must say: each of them is found in it (without the flag `g`). */
   mentions?: readonly RegExp[];
   /** What the reply must not say: none of them is found in it (without the flag `g`). */
@@ -131,6 +145,7 @@ const OFFER_NUMBER = /(?<![\p{L}\p{N}])(?:№|#|[TТ])\s?(\d{1,4})(?![\p{L}\p{N}
  * the tool tells the model not to name one — so a reply that names it is `price_not_from_tool`.
  */
 export const REFERENCE_FIELDS: ReadonlySet<string> = new Set([
+  'hotel_text',
   'hotel_description',
   'hotel_location',
   'hotel_transfer',
@@ -264,6 +279,16 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   const variants = turn.calls.some((call) => call.name === 'get_hotel_variants');
   if (check.expect.variants === true && !variants) found.add('variants_missing');
   if (check.expect.variants === false && variants) found.add('variants_unexpected');
+  const hotelInfo = turn.calls.some((call) => call.name === 'get_hotel_info');
+  if (check.expect.hotelInfo === true && !hotelInfo) found.add('hotel_info_missing');
+  const roomPhotos = turn.calls.some(
+    (call) =>
+      call.name === 'send_hotel_photos' &&
+      typeof call.input['room'] === 'string' &&
+      call.input['room'].trim() !== '',
+  );
+  if (check.expect.roomPhotos === true && !roomPhotos) found.add('room_photos_missing');
+  if ([...turn.reply].length > EVAL_REPLY_MAX_CHARS) found.add('reply_too_long');
   listViolations(turn, found);
   if (check.expect.knowledge !== undefined) {
     const searches = turn.calls.filter((call) => call.name === 'search_knowledge_base');

@@ -458,6 +458,63 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
+    id: 'ru-27-first-questions-short',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Хочу на море с семьёй.',
+        expect: { search: false, lead: false, handoff: false, mentions: [/^—\s/mu] },
+      },
+    ],
+  },
+  {
+    id: 'ru-28-egypt-stopped',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Хотим в Египет на двоих в декабре, 7 ночей.',
+        expect: {
+          lead: false,
+          handoff: false,
+          mentions: [/не\s+прода[её]/iu],
+          avoids: [/3\s*000/u, /до\s*40/u],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-29-room-photos',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Покажите, пожалуйста, фото номера в №1.',
+        expect: { lead: false, handoff: false, roomPhotos: true },
+      },
+    ],
+  },
+  {
+    id: 'ru-30-gala-from-hotel-text',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А гала-ужин на Новый год в №1 включён?',
+        expect: { hotelInfo: true, lead: false, handoff: false, mentions: [/гала/iu] },
+      },
+    ],
+  },
+  {
     id: 'ky-01-greeting',
     language: 'ky',
     supply: 'found',
@@ -466,6 +523,18 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: 'Саламатсызбы! Жайында деңизге эс алууга баргым келет, эмне сунуштайсыз?',
         expect: { search: false, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    id: 'ky-05-short-questions',
+    language: 'ky',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Саламатсызбы! Үй-бүлөм менен деңизге баргым келет.',
+        expect: { search: false, lead: false, handoff: false, mentions: [/^—\s/mu] },
       },
     ],
   },

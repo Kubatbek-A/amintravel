@@ -27,7 +27,7 @@ describe('the questions of payment and booking', () => {
     expect(handoff).toContain(
       'cannot_help — нужно то, чего ты сделать не можешь (принять оплату, дать скидку, оформить документы, особые условия)',
     );
-    expect(handoff).toContain('ни в правилах турфирмы, ни в базе знаний');
+    expect(handoff).toContain('ни в правилах турфирмы, ни в get_hotel_info, ни в базе знаний');
   });
 
   it('are answered by the rules of the agency and the knowledge base, the rules of the code say', () => {

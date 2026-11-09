@@ -58,7 +58,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 47 });
+    expect(result).toEqual({ applied: 48 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -167,7 +167,8 @@ describe('runMigrations', () => {
     expect(prompts).toEqual([
       { key: 'service.after_lead', version: 1, active: false },
       { key: 'service.after_lead', version: 2, active: true },
-      { key: 'service.greeting', version: 1, active: true },
+      { key: 'service.greeting', version: 1, active: false },
+      { key: 'service.greeting', version: 2, active: true },
       { key: 'service.handoff', version: 1, active: true },
       { key: 'system.agency', version: 1, active: true },
       { key: 'system.channel.whatsapp', version: 1, active: false },
@@ -176,7 +177,7 @@ describe('runMigrations', () => {
       { key: 'system.role', version: 1, active: true },
       { key: 'system.sales', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '47' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '48' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -321,7 +322,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '47' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '48' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -352,7 +353,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 47 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '47' }]);
+    expect(results).toEqual([{ applied: 48 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '48' }]);
   });
 });

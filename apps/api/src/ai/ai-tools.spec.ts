@@ -477,3 +477,140 @@ describe('the tool get_search_options', () => {
     });
   });
 });
+
+describe('the directions not sold now (stage 6, part 5l)', () => {
+  const context = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12' };
+  const reason = settingDefinition('ai.stoppedDestinations').default as { reason: string };
+  const notUsed = {
+    kind: 'results',
+    searchId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d99',
+    total: 0,
+    offers: [],
+    suppliers: [],
+    partial: false,
+  } as unknown as SearchResults;
+
+  it('does not search for Egypt: it tells the model the direction is not sold', async () => {
+    searched.length = 0;
+    const result = await toolsFinding(notUsed).call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, country: 'египет' }),
+      context,
+    );
+
+    expect(result.error).toBeUndefined();
+    expect(result.list).toBeUndefined();
+    expect(result.output).toMatchObject({
+      status: 'destination_stopped',
+      country: 'египет',
+      reason: reason.reason,
+    });
+    expect(result.output['message']).toContain('сейчас его не продаём');
+    expect(searched).toHaveLength(0);
+  });
+
+  it('refuses a resort of the stopped direction too', async () => {
+    searched.length = 0;
+    const result = await toolsFinding(notUsed).call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, country: 'Турция', resorts: ['Хургада'] }),
+      context,
+    );
+
+    expect(result.output).toMatchObject({ status: 'destination_stopped' });
+    expect(searched).toHaveLength(0);
+  });
+
+  it('hides Egypt from the lists of get_search_options and refuses to open it', async () => {
+    const tools = toolsWith({
+      departures: ['Бишкек'],
+      countries: ['Египет', 'Турция'],
+      resorts: [],
+      meals: [],
+      stars: [],
+      unavailable: null,
+    });
+
+    const lists = await tools.call(
+      'get_search_options',
+      JSON.stringify({ departure: null, country: null }),
+      context,
+    );
+    expect(lists.output['countries']).toEqual(['Турция']);
+
+    const opened = await tools.call(
+      'get_search_options',
+      JSON.stringify({ departure: null, country: 'Египет' }),
+      context,
+    );
+    expect(opened.output).toMatchObject({ status: 'destination_stopped' });
+  });
+
+  describe('an offer shown before its direction was stopped', () => {
+    const offerOf = (fields: Partial<ShownOffer>) =>
+      ({ id: 'offer-1', resortName: 'Красное море', ...fields }) as ShownOffer;
+    const toolsShowing = (offer: ShownOffer, called: string[]) =>
+      new AiTools(
+        { search: unused },
+        { options: unused },
+        { number: unused, find: () => Promise.resolve(offer), current: unused },
+        settings,
+        {
+          create: () => {
+            called.push('create');
+            return unused();
+          },
+        },
+        { active: unused },
+        undefined,
+        undefined,
+        undefined,
+        {
+          variantsOf: () => {
+            called.push('variantsOf');
+            return unused();
+          },
+        },
+      );
+    const lead = JSON.stringify({
+      offer: '№2',
+      list: null,
+      customer_name: 'Алия',
+      accepted_price: null,
+    });
+    const variants = JSON.stringify({ offer: '№2', list: null });
+
+    it('makes no lead and no new list of it', async () => {
+      const called: string[] = [];
+      const tools = toolsShowing(offerOf({ searchCountry: 'Египет' }), called);
+
+      const created = await tools.call('create_lead', lead, context);
+      const listed = await tools.call('get_hotel_variants', variants, context);
+
+      expect(created.output).toMatchObject({ status: 'destination_stopped', country: 'Египет' });
+      expect(listed.output).toMatchObject({ status: 'destination_stopped', country: 'Египет' });
+      expect(listed.list).toBeUndefined();
+      expect(called).toEqual([]);
+    });
+
+    it('goes by the resort when the search names no country', async () => {
+      const called: string[] = [];
+      const tools = toolsShowing(offerOf({ searchCountry: null, resortName: 'Хургада' }), called);
+
+      const created = await tools.call('create_lead', lead, context);
+
+      expect(created.output).toMatchObject({ status: 'destination_stopped', country: 'Хургада' });
+      expect(called).toEqual([]);
+    });
+
+    it('goes on as usual for a direction that is sold', async () => {
+      const called: string[] = [];
+      const tools = toolsShowing(offerOf({ searchCountry: 'Турция', resortName: 'Кемер' }), called);
+
+      await tools.call('create_lead', lead, context).catch(() => undefined);
+      await tools.call('get_hotel_variants', variants, context).catch(() => undefined);
+
+      expect(called).toEqual(['create', 'variantsOf']);
+    });
+  });
+});

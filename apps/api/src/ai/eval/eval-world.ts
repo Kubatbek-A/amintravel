@@ -10,6 +10,7 @@ import {
 } from '@amin/contracts';
 import type { ResponseUsage } from 'openai/resources/responses/responses';
 import type { Message } from '../../db/schema.js';
+import type { StopList } from '../../destinations/stopped-destinations.js';
 import type { HotelLinks } from '../../hotels/hotel-links.js';
 import {
   fitArticles,
@@ -277,6 +278,8 @@ export interface EvalWorldOptions {
   /** Som per dollar for the reference price (`business.kgsRates`); null — none. */
   kgsRate: number | null;
   now: () => Date;
+  /** The directions not sold now (the setting, as in a real turn: stage 6, part 5l). */
+  stoppedDestinations?: StopList | null;
 }
 
 /**
@@ -509,6 +512,7 @@ export class EvalWorld {
         offers: dialogue.latest(SHOWN_OFFERS_IN_CONTEXT),
         // `ai-eval` runs without a domain: no link of the privacy policy (stage 6, part 5d).
         privacyUrl: null,
+        stoppedDestinations: this.config.stoppedDestinations ?? null,
         now: options.now ?? this.config.now(),
       }),
     );
@@ -751,8 +755,8 @@ export class EvalKnowledge implements Pick<KnowledgeSearch, 'find'> {
  */
 export const EVAL_HOTEL_INFO: HotelInfo = {
   status: 'found',
-  description:
-    'Отель на первой линии, в тихом районе. Номера с видом на море — от 95 USD за ночь. Бесплатная отмена без штрафа за 3 дня до заезда.',
+  description: `Отель на первой линии, в тихом районе. Номера с видом на море — от 95 USD за ночь. Бесплатная отмена без штрафа за 3 дня до заезда.
+${'Описание территории и услуг отеля. '.repeat(50)}Гала-ужин на Новый год 31 декабря включён в стоимость при питании AI, по описанию отеля.`,
   location: 'До моря 200 м, до центра города 3 км.',
   transfer: 'До аэропорта Анталии 65 км.',
   address: 'Kumköy Mah., Side, Antalya',
@@ -766,7 +770,13 @@ export const EVAL_HOTEL_INFO: HotelInfo = {
   photos: [],
   fetchedAt: new Date('2026-10-01T00:00:00Z'),
   source: 'supplier',
-  rooms: [],
+  rooms: [
+    {
+      name: 'Standard',
+      inRoom: [],
+      photos: ['https://kompastour.com/useruploads/hotels_room/eval_standard.jpg'],
+    },
+  ],
   notes: null,
 };
 

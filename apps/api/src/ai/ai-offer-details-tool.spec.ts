@@ -221,7 +221,9 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
     expect(definition?.description).toContain('цены и скидки');
     expect(definition?.description).toContain('Условия отмены и оплаты');
     // Stage 6, part 5d: no sign of a manager where a hotel has no description, a nudge to the lead.
-    expect(definition?.description).toContain('не передавай диалог менеджеру из-за этого');
+    expect(definition?.description).toContain(
+      'само по себе это не причина передавать диалог менеджеру',
+    );
     expect(definition?.description).not.toContain('подробности об отеле уточнит менеджер');
     expect(definition?.description).toContain('предложи оформить заявку');
   });

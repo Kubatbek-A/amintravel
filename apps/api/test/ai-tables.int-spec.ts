@@ -454,7 +454,7 @@ describe('the tables of the AI and the leads', () => {
           row.version ===
             (row.key === 'system.channel.whatsapp'
               ? 3
-              : row.key === 'service.after_lead'
+              : row.key === 'service.after_lead' || row.key === 'service.greeting'
                 ? 2
                 : 1) && row.createdBy === null,
       ),
