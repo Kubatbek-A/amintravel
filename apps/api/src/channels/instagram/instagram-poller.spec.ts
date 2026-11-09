@@ -8,7 +8,7 @@ const OTHER = '9000000000000003';
 const START = Date.parse('2026-11-09T07:30:00Z');
 
 /** A fake Conversations API and store: what was asked and what was kept. */
-function setup() {
+function setup(allowedUsernames: 'all' | readonly string[] = ['second.account']) {
   let now = START;
   const conversations: InstagramConversation[] = [];
   const messages = new Map<string, InstagramConversationMessage[]>();
@@ -16,7 +16,7 @@ function setup() {
   const kept = new Map<string, Record<string, unknown>>();
   const polling = new InstagramPolling({
     accountId: ACCOUNT,
-    allowedUsernames: ['second.account'],
+    allowedUsernames,
     client: {
       conversations: () => Promise.resolve(conversations),
       conversationMessages: (id) => {
@@ -127,5 +127,57 @@ describe('InstagramPolling', () => {
     ]);
     await expect(t.polling.round(signal)).resolves.toEqual({ read: 1, stored: 1, repeated: 1 });
     expect([...t.kept.keys()]).toEqual(['m-1', 'm-2']);
+  });
+
+  it('takes everyone of a one-to-one conversation with `*`, with or without a username', async () => {
+    const t = setup('all');
+    t.conversations.push(
+      {
+        id: 'c-named',
+        updatedTime: START + 5_000,
+        participants: [
+          { id: ACCOUNT, username: 'owner' },
+          { id: OTHER, username: 'Someone.Else' },
+        ],
+      },
+      {
+        id: 'c-nameless',
+        updatedTime: START + 5_000,
+        participants: [{ id: ACCOUNT, username: 'owner' }, { id: LISTED }],
+      },
+      {
+        id: 'c-group',
+        updatedTime: START + 5_000,
+        participants: [{ id: ACCOUNT }, { id: OTHER }, { id: LISTED }],
+      },
+      { id: 'c-alone', updatedTime: START + 5_000, participants: [{ id: ACCOUNT }] },
+    );
+    t.messages.set('c-named', [
+      { id: 'm-named', from: { id: OTHER }, createdTime: START + 1_000, text: 'Hi' },
+    ]);
+    t.messages.set('c-nameless', [
+      { id: 'm-own', from: { id: ACCOUNT }, createdTime: START + 2_000, text: 'our reply' },
+      { id: 'm-nameless', from: { id: LISTED }, createdTime: START + 1_000, text: 'Hey' },
+    ]);
+    t.messages.set('c-group', [
+      { id: 'm-group', from: { id: OTHER }, createdTime: START + 1_000, text: 'all of us' },
+    ]);
+
+    await expect(t.polling.round(signal)).resolves.toEqual({ read: 2, stored: 2, repeated: 0 });
+    expect(t.read).toEqual(['c-named', 'c-nameless']);
+    expect([...t.kept.keys()]).toEqual(['m-named', 'm-nameless']);
+    const itemOf = (id: string) =>
+      (t.kept.get(id) as { entry: { messaging: Record<string, unknown>[] }[] }).entry[0]!
+        .messaging[0];
+    expect(itemOf('m-named')).toMatchObject({
+      sender: { id: OTHER },
+      aminUsername: 'someone.else',
+    });
+    expect(itemOf('m-nameless')).toEqual({
+      sender: { id: LISTED },
+      recipient: { id: ACCOUNT },
+      timestamp: START + 1_000,
+      message: { mid: 'm-nameless', text: 'Hey' },
+    });
   });
 });

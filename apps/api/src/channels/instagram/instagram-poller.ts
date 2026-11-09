@@ -11,7 +11,11 @@ import { InjectConfig } from '../../config/config.module.js';
 import { DATABASE_POOL } from '../../db/database.module.js';
 import { QueueService } from '../../queue/queue.module.js';
 import { storeChannelEvent } from '../channel-event-store.js';
-import { InstagramCallError, type InstagramClient } from './instagram-client.js';
+import {
+  InstagramCallError,
+  type InstagramClient,
+  type InstagramConversation,
+} from './instagram-client.js';
 import { INSTAGRAM_MESSAGES_EVENT, USERNAME_KEY } from './instagram-intake.js';
 import { INSTAGRAM_CLIENT } from './instagram.providers.js';
 
@@ -35,7 +39,7 @@ export type StoreInstagramEvent = (
 
 /** What one round did: counts only. */
 export interface PollRound {
-  /** Conversations of listed usernames whose messages were read. */
+  /** Kept conversations (listed usernames, or everyone's) whose messages were read. */
   read: number;
   stored: number;
   repeated: number;
@@ -44,8 +48,8 @@ export interface PollRound {
 export interface InstagramPollingOptions {
   /** INSTAGRAM_ACCOUNT_ID. */
   accountId: string;
-  /** INSTAGRAM_ALLOWED_USERNAMES: lower case, without `@`. */
-  allowedUsernames: readonly string[];
+  /** INSTAGRAM_ALLOWED_USERNAMES: lower case, without `@`; `all` — everyone (`*`). */
+  allowedUsernames: 'all' | readonly string[];
   client: Pick<InstagramClient, 'conversations' | 'conversationMessages'>;
   store: StoreInstagramEvent;
   /** The clock: Date.now unless a test says otherwise. */
@@ -61,6 +65,14 @@ export interface InstagramPollingOptions {
  * replies through the API and the owner's own replies from his phone are skipped — and with a text
  * (an attachment alone is skipped).
  *
+ * With INSTAGRAM_ALLOWED_USERNAMES=`*` (`all`) every conversation of one person with the account is
+ * kept, whatever the person's username or without one (then the event has no USERNAME_KEY and the
+ * contact is known by its IGSID alone). A conversation with no other participant, or with more
+ * than one (a group chat), is skipped: an answer goes to one person. This reads, stores and answers
+ * every private chat of the account — meant for the agency's account, never a personal one. The
+ * work of a round stays bounded: one page of POLL_CONVERSATIONS, and the messages of the changed
+ * ones only.
+ *
  * Each is stored as the event the webhook would have kept (InstagramIntake): the same envelope, the
  * item of `messaging` with the sender's username (USERNAME_KEY), the message's id as `mid` and as
  * the event's id — so a message the webhook kept too, or a round after a restart, is stored once.
@@ -73,7 +85,8 @@ export interface InstagramPollingOptions {
  */
 export class InstagramPolling {
   readonly #accountId: string;
-  readonly #allowed: ReadonlySet<string>;
+  /** The listed usernames; `all` — everyone. */
+  readonly #allowed: 'all' | ReadonlySet<string>;
   readonly #client: InstagramPollingOptions['client'];
   readonly #store: StoreInstagramEvent;
   readonly #now: () => number;
@@ -86,7 +99,10 @@ export class InstagramPolling {
 
   constructor(options: InstagramPollingOptions) {
     this.#accountId = options.accountId;
-    this.#allowed = new Set(options.allowedUsernames.map(normalUsername));
+    this.#allowed =
+      options.allowedUsernames === 'all'
+        ? 'all'
+        : new Set(options.allowedUsernames.map(normalUsername));
     this.#client = options.client;
     this.#store = options.store;
     this.#now = options.now ?? Date.now;
@@ -98,13 +114,9 @@ export class InstagramPolling {
     const result: PollRound = { read: 0, stored: 0, repeated: 0 };
     const conversations = await this.#client.conversations(POLL_CONVERSATIONS, signal);
     for (const conversation of conversations) {
-      // The listed people of the conversation, by IGSID; anyone else stays out of everything.
-      const listed = new Map<string, string>();
-      for (const person of conversation.participants) {
-        if (person.id === this.#accountId || person.username === undefined) continue;
-        const username = normalUsername(person.username);
-        if (this.#allowed.has(username)) listed.set(person.id, username);
-      }
+      // The kept people of the conversation, by IGSID, with their usernames ('' — none known);
+      // anyone else stays out of everything.
+      const listed = this.#keptPeople(conversation.participants);
       if (listed.size === 0) continue;
       if (conversation.updatedTime <= (this.#readUpTo.get(conversation.id) ?? this.#floor)) {
         continue;
@@ -148,6 +160,29 @@ export class InstagramPolling {
     return result;
   }
 
+  /**
+   * The people of a conversation whose messages are taken, by IGSID, with their usernames ('' —
+   * none known). A list: the participants other than the account whose username is listed. Everyone:
+   * the one participant other than the account, whatever its username — none for a conversation
+   * without another participant or a group chat (more than two participants).
+   */
+  #keptPeople(participants: InstagramConversation['participants']): Map<string, string> {
+    const kept = new Map<string, string>();
+    const others = participants.filter((person) => person.id !== this.#accountId);
+    if (this.#allowed === 'all') {
+      const [person] = others;
+      if (others.length !== 1 || participants.length > 2 || person === undefined) return kept;
+      kept.set(person.id, person.username === undefined ? '' : normalUsername(person.username));
+      return kept;
+    }
+    for (const person of others) {
+      if (person.username === undefined) continue;
+      const username = normalUsername(person.username);
+      if (this.#allowed.has(username)) kept.set(person.id, username);
+    }
+    return kept;
+  }
+
   /** The event the webhook would have kept for this message (InstagramIntake, InstagramGateway). */
   #eventOf(
     senderId: string,
@@ -166,7 +201,7 @@ export class InstagramPolling {
               recipient: { id: this.#accountId },
               timestamp: message.createdTime,
               message: { mid: message.id, text: message.text },
-              [USERNAME_KEY]: username,
+              ...(username === '' ? {} : { [USERNAME_KEY]: username }),
             },
           ],
         },
@@ -185,7 +220,9 @@ function normalUsername(username: string): string {
  * INSTAGRAM_POLL_SECONDS): Meta delivers no `messages` webhook for real chats to an app with
  * Standard Access, so the worker asks for them (docs/discovery/10-instagram-unified-login.md,
  * «Опрос переписки вместо уведомлений»). It runs only while Instagram is connected, some usernames
- * are listed and the interval is not 0, and not in a release check (the running release polls).
+ * are listed (or `*`, everyone: every private chat of the account is then read, stored and
+ * answered — for the agency's account only) and the interval is not 0, and not in a release check
+ * (the running release polls).
  *
  * A timer in the process, not a job of pg-boss: its schedules have whole minutes. The next round is
  * set when the last one ended, so two never overlap; a round is cut at POLL_ROUND_BUDGET_MS (each
@@ -215,7 +252,7 @@ export class InstagramPoller implements OnApplicationBootstrap, BeforeApplicatio
     this.#polling =
       instagram === undefined ||
       client === null ||
-      instagram.allowedUsernames.length === 0 ||
+      (instagram.allowedUsernames !== 'all' && instagram.allowedUsernames.length === 0) ||
       this.#intervalMs === 0
         ? undefined
         : new InstagramPolling({
