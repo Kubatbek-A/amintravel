@@ -39,6 +39,8 @@
 | Пункт меню | «Главная» → «Сегодня» | Раздел 8.1 |
 | Как часто читается | События — не чаще раза в 3 с (`TODAY_GAP_MS`) на вкладку; сама очередь — раз в 60 с, когда вкладка видна | `deal.sweep` за прогон двигает сделки по одной короткой транзакцией: без паузы шли бы чтения каждые 200 мс |
 
+**Отступления при применении** (внесены в текст плана, поведение не менялось, если не сказано иное): у `DealWorld.call` не было метода `PUT` (настройки в тесте порогов); подставной ответ `GET /today` в `pages.spec.tsx` и `channel-alerts.spec.tsx`: эти проверки смотрят на всю страницу `/`; в текстах `dueIn` и `overdue` параметр `days`, а не `count` (`count` у i18next — число для склонения); подпись загрузки в тесте — `Загрузка…`; в наборе замера оплаченные заявки: `i % 16 = 13` (условие `i % 2 = 0` при `i % 8 = 5` не срабатывало никогда); лишнее приведение типа убрано; формат Prettier.
+
 **Часть готова, когда** задачи закоммичены, `pnpm check` — код 0 (или разобранные известные падения под нагрузкой), `pnpm build && bash scripts/e2e-smoke.sh` — зелёный, `check-files.mjs` — 0 расхождений, замер задачи 3 записан.
 
 ## Global Constraints
@@ -1682,7 +1684,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 **Files:**
 - Create: `apps/admin/src/api/today.ts`, `apps/admin/src/today/today-text.ts`, `apps/admin/src/today/today-text.spec.ts`, `apps/admin/src/today/use-today.ts`, `apps/admin/src/pages/today-page.tsx`, `apps/admin/src/pages/today-page.spec.tsx`, `apps/admin/src/realtime/realtime-today.spec.tsx`, `apps/admin/src/test/today.ts`
-- Modify: `apps/admin/src/deals/deals-keys.ts`, `apps/admin/src/realtime/use-realtime.ts`, `apps/admin/src/pages/home-page.tsx`, `apps/admin/src/pages/deals-page.spec.tsx`, `apps/admin/src/pages/pages.spec.tsx` (две проверки главной ждут `GET /today`), `apps/admin/src/i18n/ru.ts`, `apps/admin/src/i18n/ru-deals.ts`
+- Modify: `apps/admin/src/deals/deals-keys.ts`, `apps/admin/src/realtime/use-realtime.ts`, `apps/admin/src/pages/home-page.tsx`, `apps/admin/src/pages/deals-page.spec.tsx`, `apps/admin/src/pages/pages.spec.tsx` и `apps/admin/src/alerts/channel-alerts.spec.tsx` (проверки главной ждут `GET /today`), `apps/admin/src/i18n/ru.ts`, `apps/admin/src/i18n/ru-deals.ts`
 
 - [ ] **Step 1: Написать падающие тесты**
 
@@ -2563,6 +2565,14 @@ edit('apps/admin/src/pages/pages.spec.tsx', [
     ("      api.on('POST', '/auth/logout', { status: 503, text: 'Service Unavailable' });\n      const { user } = renderApp('/');\n",
      "      api.on('POST', '/auth/logout', { status: 503, text: 'Service Unavailable' });\n      withToday(api, []);\n      const { user } = renderApp('/');\n"),
 ])
+edit('apps/admin/src/alerts/channel-alerts.spec.tsx', [
+    ("import { MANAGER, renderApp } from '../test/render-app.js';\n",
+     "import { MANAGER, renderApp } from '../test/render-app.js';\nimport { withToday } from '../test/today.js';\n"),
+    ("    const api = signedIn(STAFF, { alerts: [], heldMessages: 0 });\n    renderApp('/');\n\n    await waitFor(() =>\n      expect(api.calls().some((call) => call.route === 'GET /api/alerts')).toBe(true),\n    );\n    expect(screen.queryByText(/WhatsApp/)).not.toBeInTheDocument();\n",
+     "    const api = signedIn(STAFF, { alerts: [], heldMessages: 0 });\n    withToday(api, []);\n    renderApp('/');\n\n    await waitFor(() =>\n      expect(api.calls().some((call) => call.route === 'GET /api/alerts')).toBe(true),\n    );\n    expect(screen.queryByText(/WhatsApp/)).not.toBeInTheDocument();\n"),
+    ("      body: { statusCode: 500, code: 'INTERNAL_ERROR', message: 'Internal server error' },\n    });\n    renderApp('/');\n\n    expect(await screen.findAllByText(/Анна/)).not.toHaveLength(0);\n",
+     "      body: { statusCode: 500, code: 'INTERNAL_ERROR', message: 'Internal server error' },\n    });\n    withToday(failing, []);\n    renderApp('/');\n\n    expect(await screen.findAllByText(/Анна/)).not.toHaveLength(0);\n"),
+])
 edit('apps/admin/src/pages/deals-page.spec.tsx', [
     ("      'Главная',\n      'Сделки',\n", "      'Сегодня',\n      'Сделки',\n"),
 ])
@@ -2729,13 +2739,13 @@ Expected: `edited`.
 
 Run: `git diff main -- apps/api/src/ai apps/api/src/channels/message-sender.ts apps/api/src/channels/outgoing-messages.ts apps/api/src/conversations/conversations-store.ts | wc -l`
 
-Expected: `0`. Настоящий вывод: TODO.
+Expected: `0`. Настоящий вывод: `0`.
 
 - [ ] **Step 3: Полная проверка**
 
 Run: `pnpm check`
 
-Expected: код 0 или разобранные падения только под нагрузкой. Настоящий результат: TODO.
+Expected: код 0 или разобранные падения только под нагрузкой. Настоящий результат (один полный прогон, на `e907671` с правками документов задачи 5): `Tests  2 failed | 4327 passed (4329)`, `Test Files  2 failed | 439 passed (441)`; типы, линтер и формат прошли, `pnpm build` из-за падения тестов в этом прогоне не запускался (шаг 4). Упали: `samo-prices.spec.ts › a large answer › is read within a few tens of milliseconds` — из списка нагрузки, отдельно с `--maxWorkers=2` `Tests  60 passed (60)`; и `channel-alerts.spec.tsx › shows nothing while all is well, nor when the alerts cannot be read` — **настоящее падение от этой части**: проверка смотрит на всю страницу `/`, а там теперь `GET /today` без подставного ответа показывает ошибку. Подставной ответ добавлен в тест (шаг 3 задачи 4); затем `pnpm vitest run apps/admin/src/alerts apps/admin/src/pages/pages.spec.tsx apps/admin/src/pages/today-page.spec.tsx` — `Test Files  4 passed (4)`, `Tests  45 passed (45)`. Полный прогон не повторялся (`PROCESS.md`, один раз у автора), его делает CI.
 
 - [ ] **Step 4: Сборка, размер основного файла, e2e**
 
@@ -2743,13 +2753,13 @@ Expected: код 0 или разобранные падения только п�
 pnpm build > /dev/null && main=$(grep -o 'assets/index-[^"]*\.js' apps/admin/dist/index.html) && echo "$main $(gzip -9 -c "apps/admin/dist/$main" | wc -c)"; ls apps/admin/dist/assets | grep -E 'today-page|deal-drawer'; grep -l 'Срок оплаты завтра' apps/admin/dist/assets/index-*.js; bash scripts/e2e-smoke.sh
 ```
 
-Expected: основной файл — не больше чем на 1 000 байт `gzip -9` больше числа до части (`135525`, сборка `main` `bbe9565` перед задачей 1); `grep -l` не называет основной файл; `e2e-smoke` зелёный. Настоящий вывод: TODO.
+Expected: основной файл — не больше чем на 1 000 байт `gzip -9` больше числа до части (`135525`, сборка `main` `bbe9565` перед задачей 1); `grep -l` не называет основной файл; `e2e-smoke` зелёный. Настоящий вывод: `assets/index-B7iFbmB4.js   135858` (+333 байта при пределе 1 000); `today-page-CYiwTC8U.js` 2 703 байта `gzip -9`, отдельный файл `deal-drawer-Be4TA2IC.js`; `grep -l` основной файл не назвал; `migrate: "applied":48`, `e2e exit: 0 4 passed`, `web exit: 0`, `error lines: 0`.
 
 - [ ] **Step 5: Сверка файлов с планом**
 
 Run: `node "/Users/gulbadam/Desktop/Own/untitled folder/.superpowers/stage3-wip/plan-tools/check-files.mjs" docs/superpowers/plans/2026-11-09-stage-8/07-today.md .`
 
-Expected: `0 problem(s)`. Настоящий вывод: TODO.
+Expected: `0 problem(s)`. Настоящий вывод: `21 files, 0 problem(s)`.
 
 - [ ] **Step 6: Коммит**
 
