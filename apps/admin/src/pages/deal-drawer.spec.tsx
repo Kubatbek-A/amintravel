@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   AT,
@@ -65,6 +65,30 @@ describe('the card of a deal', () => {
     expect(addressNow().has('deal')).toBe(false);
     expect(addressNow().get('assignee')).toBe('all');
     expect(listCalls(api)).toHaveLength(lists);
+  });
+
+  it('stays open after a click beside it', async () => {
+    const api = signedIn(STAFF);
+    withDrawer(api);
+    renderAt(`/deals?assignee=all&deal=${DEAL}`);
+    const panel = await panelOf();
+
+    const overlay = document.querySelector('.mantine-Drawer-overlay');
+    if (overlay === null) throw new Error('the card has no background');
+    fireEvent.click(overlay);
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(panel).toBeInTheDocument();
+    expect(addressNow().get('deal')).toBe(DEAL);
+  });
+
+  it('opens nothing for an empty `deal` in the address', async () => {
+    const api = signedIn(STAFF);
+    withDrawer(api);
+    renderAt('/deals?deal=');
+
+    await screen.findByRole('table', { name: 'Сделки' });
+    expect(screen.queryByRole('dialog', { name: 'Сделка' })).not.toBeInTheDocument();
   });
 
   it('shows the conversation as on its page and marks it read', async () => {

@@ -59,7 +59,7 @@ export function DealLostDialog({
     reason !== NO_REASON && (reason !== 'other' || text !== '') && (!confirmPaid || ticked);
 
   return (
-    <Modal opened onClose={onClose} title={title}>
+    <Modal opened onClose={onClose} title={title} closeOnClickOutside={false}>
       <Stack
         component="form"
         onSubmit={(event) => {

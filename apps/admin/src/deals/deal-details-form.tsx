@@ -1,7 +1,13 @@
 import { type DealCard, DEAL_DESTINATION_MAX, DealUpdateSchema } from '@amin/contracts';
 import { Alert, Button, Group, SimpleGrid, Stack, TextInput, Title } from '@mantine/core';
 import { type FormEvent, useState } from 'react';
-import { type DealDetailsDraft, detailsChange, draftOf, sameDraft } from './deal-card.js';
+import {
+  type DealDetailsDraft,
+  detailsChange,
+  draftOf,
+  rebaseDraft,
+  sameDraft,
+} from './deal-card.js';
 import { dealErrorMessage } from './deals-error.js';
 import { useDealsTranslation } from './deals-i18n.js';
 import { useUpdateDeal } from './use-deal.js';
@@ -11,7 +17,7 @@ type Field = keyof DealDetailsDraft;
 /**
  * The place, the dates, the sum and the date payment is due: one form, one request, only what
  * changed. What the deal says changes under the form when a colleague or the job writes it; the
- * form takes it over unless the manager has started to type. An erased customer: read only.
+ * form takes it over field by field: what the manager typed stays. An erased customer: read only.
  */
 export function DealDetailsForm({ card }: { card: DealCard }) {
   const { t, common } = useDealsTranslation();
@@ -22,7 +28,7 @@ export function DealDetailsForm({ card }: { card: DealCard }) {
   const fresh = draftOf(card);
   if (!sameDraft(fresh, base)) {
     setBase(fresh);
-    if (sameDraft(draft, base)) setDraft(fresh);
+    setDraft(rebaseDraft(draft, base, fresh));
   }
   const readOnly = card.customer.erasedAt !== null;
   const empty = Object.keys(detailsChange(base, draft)).length === 0;

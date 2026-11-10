@@ -163,8 +163,8 @@ function DealPanel({ id }: { id: string }) {
 /**
  * The card of a deal beside the list (stage 8, part 6; the spec of the CRM, section 8.4), open
  * while the address has `?deal=<id>`; the list under it keeps its rows, its filters and its scroll.
- * Esc does not close it: an inner dialog closes on Esc together with the card, and the reply being
- * typed would be gone (the × and a click outside do).
+ * Only the × closes it: Esc would close an inner dialog together with the card, and a click beside
+ * it would take the reply being typed with it.
  */
 export function DealDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { t } = useDealsTranslation();
@@ -176,6 +176,7 @@ export function DealDrawer({ id, onClose }: { id: string | null; onClose: () => 
       size={760}
       title={t('drawer.title')}
       closeOnEscape={false}
+      closeOnClickOutside={false}
       closeButtonProps={{ 'aria-label': t('drawer.close') }}
     >
       {id !== null && <DealPanel key={id} id={id} />}

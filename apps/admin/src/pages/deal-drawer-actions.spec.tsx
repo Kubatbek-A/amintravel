@@ -1,6 +1,6 @@
 import type { DealCard } from '@amin/contracts';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   AT,
   calls,
@@ -42,9 +42,45 @@ async function opened(card: DealCard = dealCard(), prepare?: (api: FetchMock) =>
 const paid = () =>
   dealCard({ stage: 'paid', mainLeadId: LEAD, leads: [dealLead({ status: 'paid' })] });
 
+/** The dimmed background of the window on top: a click on it is a click beside the window. */
+const clickBeside = () => {
+  const overlay = [...document.querySelectorAll('.mantine-Modal-overlay')].at(-1);
+  if (overlay === undefined) throw new Error('no window is open');
+  fireEvent.click(overlay);
+};
+
+/** A WebSocket the test drives, for what a colleague changes meanwhile. */
+class FakeSocket {
+  static last: FakeSocket | undefined;
+  onopen: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+
+  constructor(readonly url: string) {
+    FakeSocket.last = this;
+  }
+
+  close(): void {}
+
+  send(): void {}
+
+  open(): void {
+    this.onopen?.(new Event('open'));
+  }
+
+  deliver(data: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(data) } as MessageEvent);
+  }
+}
+
 /** What a manager changes in the card of a deal (stage 8, part 6). */
 describe('the card of a deal, changing it', () => {
   beforeAll(() => import('./deals-page.js'));
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
   it('sets a stage at once, and does not read the list again', async () => {
     const { api, panel, user } = await opened();
@@ -108,6 +144,59 @@ describe('the card of a deal, changing it', () => {
     await user.selectOptions(await stageOf(panel), 'in_trip');
     await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
     expect(screen.queryByRole('dialog', { name: /^Стадия/ })).not.toBeInTheDocument();
+  });
+
+  it('asks before a stage marks a booked lead as paid', async () => {
+    const booked = dealCard({
+      stage: 'booked',
+      mainLeadId: LEAD,
+      leads: [dealLead({ status: 'booked' })],
+    });
+    const { api, panel, user } = await opened(booked);
+
+    await user.selectOptions(await stageOf(panel), 'paid');
+
+    const dialog = await screen.findByRole('dialog', { name: 'Стадия «Оплата»' });
+    expect(within(dialog).getByText(/будет отмечена как оплаченная/)).toBeInTheDocument();
+    expect(calls(api, PATCH)).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Подтвердить' }));
+
+    await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
+    expect(calls(api, PATCH)[0]?.body).toEqual({ stage: 'paid' });
+  });
+
+  it('keeps the date being typed after a click beside its window', async () => {
+    const { panel, user } = await opened();
+    await user.selectOptions(await stageOf(panel), 'booked');
+    const dialog = await screen.findByRole('dialog', { name: 'Стадия «Бронь»' });
+
+    clickBeside();
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(dialog).toBeInTheDocument();
+  });
+
+  it('keeps the reason being typed after a click beside its window', async () => {
+    const { panel, user } = await opened();
+    await user.click(await within(panel).findByRole('button', { name: 'Проиграна' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Сделка проиграна' });
+
+    clickBeside();
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(dialog).toBeInTheDocument();
+  });
+
+  it('keeps the choice of a stage to return to after a click beside its window', async () => {
+    const lost = dealCard({ stage: 'lost', lostReason: 'silent', closedAt: AT });
+    const { panel, user } = await opened(lost);
+    await user.click(await within(panel).findByRole('button', { name: 'Вернуть в работу' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Вернуть сделку в работу' });
+
+    clickBeside();
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(dialog).toBeInTheDocument();
   });
 
   it('closes a deal only with a reason, and «Другое» only with a comment', async () => {
@@ -237,6 +326,29 @@ describe('the card of a deal, changing it', () => {
     expect(calls(api, PATCH)[0]?.body).toEqual({ assignedManagerId: null });
   });
 
+  it('says a refusal inside the window of taking a manager off', async () => {
+    const held = dealCard({ assignedManager: { id: BAKYT.id, name: BAKYT.name } });
+    const { panel, user } = await opened(held, (mock) => {
+      withConversation(
+        mock,
+        conversation({ assignedManager: { id: BAKYT.id, name: BAKYT.name } }),
+        [message()],
+      );
+      mock.on('PATCH', `/deals/${DEAL}`, {
+        status: 409,
+        body: { statusCode: 409, code: 'DEAL_CLOSED', message: 'closed' },
+      });
+    });
+    await within(panel).findByText('Здравствуйте');
+    await user.selectOptions(within(panel).getByRole('combobox', { name: 'Ответственный' }), '');
+    const dialog = await screen.findByRole('dialog', { name: 'Снять ответственного?' });
+
+    await user.click(within(dialog).getByRole('button', { name: 'Снять' }));
+
+    expect(await within(dialog).findByText(/стадию меняет только/)).toBeInTheDocument();
+    expect(screen.getAllByText(/стадию меняет только/)).toHaveLength(1);
+  });
+
   it('takes a manager off at once when the conversation does not hold them', async () => {
     const held = dealCard({ assignedManager: { id: BAKYT.id, name: BAKYT.name } });
     const { api, panel, user } = await opened(held);
@@ -258,6 +370,31 @@ describe('the card of a deal, changing it', () => {
 
     await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
     expect(calls(api, PATCH)[0]?.body).toEqual({ destination: 'Египет' });
+  });
+
+  it('saves what was typed and leaves alone what a colleague changed meanwhile', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const { api, panel, user } = await opened();
+    await user.type(await within(panel).findByRole('textbox', { name: 'Куда' }), 'Анталья');
+    await waitFor(() => expect(FakeSocket.last).toBeDefined());
+    FakeSocket.last?.open();
+    api.on('GET', `/deals/${DEAL}`, {
+      status: 200,
+      body: dealCard({ stage: 'discovery', amount: 500 }),
+    });
+
+    FakeSocket.last?.deliver({ type: 'deal.updated', dealId: DEAL, customerId: customer().id });
+    await waitFor(() =>
+      expect(within(panel).getByRole('combobox', { name: 'Стадия' })).toHaveValue('discovery'),
+    );
+    expect(within(panel).getByRole('textbox', { name: 'Сумма' })).toHaveValue('500');
+    await user.click(within(panel).getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
+    const body = calls(api, PATCH)[0]?.body;
+    expect(body).toHaveProperty('destination', expect.stringContaining('Анталья'));
+    expect(body).not.toHaveProperty('amount');
+    expect(body).not.toHaveProperty('currency');
   });
 
   it('refuses a sum without its currency before asking the server', async () => {

@@ -56,7 +56,8 @@ function DueDateInput({ value, onChange }: { value: string; onChange: (value: st
 
 /**
  * Asked before a stage is set when it needs more: the date payment is due at «Бронь», and what
- * happens to a paid main lead (the first table of 5.6 takes the payment off without asking).
+ * happens to the payment of the main lead (the first table of 5.6 puts it on or takes it off
+ * without asking). A click beside it closes it unless a date is being typed.
  */
 function StageDialog({
   card,
@@ -78,11 +79,16 @@ function StageDialog({
       opened
       onClose={onClose}
       title={t('drawer.stageDialog.title', { stage: t(`stages.${stage}`) })}
+      closeOnClickOutside={!needsDue}
     >
       <Stack>
         {becomes !== undefined && (
           <Alert color="orange">
-            {t('drawer.stageDialog.paidWarning', { status: common(`leads.statuses.${becomes}`) })}
+            {becomes === 'paid'
+              ? t('drawer.stageDialog.paidOnWarning')
+              : t('drawer.stageDialog.paidWarning', {
+                  status: common(`leads.statuses.${becomes}`),
+                })}
           </Alert>
         )}
         {needsDue && <DueDateInput value={due} onChange={setDue} />}
@@ -116,7 +122,7 @@ function ReopenDialog({ card, onClose }: { card: DealCard; onClose: () => void }
   const [due, setDue] = useState(card.paymentDueOn ?? '');
   const needsDue = stage === 'booked';
   return (
-    <Modal opened onClose={onClose} title={t('drawer.reopen.title')}>
+    <Modal opened onClose={onClose} title={t('drawer.reopen.title')} closeOnClickOutside={false}>
       <Stack>
         <NativeSelect
           label={t('drawer.reopen.stage')}
@@ -284,7 +290,7 @@ function AssigneeControl({ card }: { card: DealCard }) {
           else update.mutate({ assignedManagerId: value === '' ? null : value });
         }}
       />
-      {update.error && (
+      {update.error && !warning && (
         <Alert color="red" role="alert">
           {dealErrorMessage(update.error, t, common)}
         </Alert>
@@ -293,6 +299,11 @@ function AssigneeControl({ card }: { card: DealCard }) {
         <Modal opened onClose={() => setWarning(false)} title={t('drawer.assignee.offTitle')}>
           <Stack>
             <Text size="sm">{t('drawer.assignee.offWarning', { name: holder.name })}</Text>
+            {update.error && (
+              <Alert color="red" role="alert">
+                {dealErrorMessage(update.error, t, common)}
+              </Alert>
+            )}
             <Group justify="flex-end">
               <Button variant="default" onClick={() => setWarning(false)}>
                 {t('drawer.assignee.cancel')}

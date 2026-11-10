@@ -15,14 +15,19 @@ const mainLeadOf = (card: DealCard): DealLeadView | undefined =>
   card.leads.find((lead) => lead.id === card.mainLeadId);
 
 /**
- * The status a paid main lead gets if a manager sets this stage (the first table of 5.6, the same
- * as `mainLeadStatusFor` in the API); undefined when the stage leaves the payment as it is.
+ * The status the main lead gets if a manager sets this stage, when that puts the payment on or
+ * takes it off (the first table of 5.6, the same as `mainLeadStatusFor` in the API); undefined when
+ * the stage leaves the payment as it is.
  */
 export function paidLeadBecomes(card: DealCard, stage: SettableStage): LeadStatus | undefined {
-  if (mainLeadOf(card)?.status !== 'paid') return undefined;
-  if (stage === 'lead') return 'in_progress';
-  if (stage === 'booked') return 'booked';
-  return undefined;
+  const main = mainLeadOf(card);
+  if (main === undefined) return undefined;
+  if (main.status === 'paid') {
+    if (stage === 'lead') return 'in_progress';
+    if (stage === 'booked') return 'booked';
+    return undefined;
+  }
+  return stage === 'paid' || stage === 'in_trip' || stage === 'returned' ? 'paid' : undefined;
 }
 
 /** Closing this deal as lost needs `confirmPaid` (section 5.7). */
@@ -68,6 +73,22 @@ export const draftOf = (card: DealCard): DealDetailsDraft => ({
 
 export const sameDraft = (a: DealDetailsDraft, b: DealDetailsDraft): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The form after the deal changed under it: what the manager typed stays, every field they did not
+ * touch takes the new value; otherwise a save would send the old values back.
+ */
+export function rebaseDraft(
+  draft: DealDetailsDraft,
+  base: DealDetailsDraft,
+  fresh: DealDetailsDraft,
+): DealDetailsDraft {
+  const next = { ...fresh };
+  for (const field of Object.keys(fresh) as (keyof DealDetailsDraft)[]) {
+    if (draft[field] !== base[field]) next[field] = draft[field];
+  }
+  return next;
+}
 
 const orNull = (text: string): string | null => (text.trim() === '' ? null : text.trim());
 

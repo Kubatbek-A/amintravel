@@ -141,7 +141,12 @@ export function ReplyForm({
               {t('conversations.reply.hint')}
             </Text>
           </Group>
-          <Button type="submit" loading={reply.isPending} disabled={blocked !== undefined}>
+          <Button
+            type="submit"
+            loading={reply.isPending}
+            disabled={blocked !== undefined}
+            style={{ flexShrink: 0 }}
+          >
             {t('conversations.reply.submit')}
           </Button>
         </Group>

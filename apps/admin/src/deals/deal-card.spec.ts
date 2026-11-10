@@ -6,6 +6,7 @@ import {
   draftOf,
   hasMoney,
   paidLeadBecomes,
+  rebaseDraft,
   reopenStageOf,
   sameDraft,
 } from './deal-card.js';
@@ -27,6 +28,20 @@ describe('what a stage does to a paid main lead (the first table of 5.6)', () =>
       paidLeadBecomes(dealCard({ mainLeadId: LEAD, leads: [dealLead()] }), 'lead'),
     ).toBeUndefined();
     expect(paidLeadBecomes(dealCard(), 'booked')).toBeUndefined();
+  });
+
+  it('puts the payment on at «Оплата», «В поездке» and «Вернулся»', () => {
+    const booked = dealCard({ mainLeadId: LEAD, leads: [dealLead({ status: 'booked' })] });
+    for (const stage of ['paid', 'in_trip', 'returned'] as const) {
+      expect(paidLeadBecomes(booked, stage)).toBe('paid');
+    }
+    for (const stage of ['new_contact', 'tour_chosen', 'lead', 'booked'] as const) {
+      expect(paidLeadBecomes(booked, stage)).toBeUndefined();
+    }
+  });
+
+  it('warns about nothing when the deal has no main lead', () => {
+    expect(paidLeadBecomes(dealCard(), 'paid')).toBeUndefined();
   });
 });
 
@@ -105,5 +120,14 @@ describe('what the form of a trip sends', () => {
   it('compares two drafts', () => {
     expect(sameDraft(base, { ...base })).toBe(true);
     expect(sameDraft(base, { ...base, currency: 'EUR' })).toBe(false);
+  });
+
+  it('keeps what was typed and takes the rest from the deal', () => {
+    const empty = draftOf(dealCard());
+    const typed = { ...empty, destination: 'Анталья' };
+    const fresh = { ...empty, amount: '500', currency: 'USD' };
+    const next = rebaseDraft(typed, empty, fresh);
+    expect(next).toEqual({ ...fresh, destination: 'Анталья' });
+    expect(detailsChange(fresh, next)).toEqual({ destination: 'Анталья' });
   });
 });

@@ -28,7 +28,8 @@ export function DealsPage() {
   const { t, common } = useDealsTranslation();
   const [params, setParams] = useSearchParams();
   const address = addressOf(params);
-  const selected = params.get('deal');
+  const dealParam = params.get('deal');
+  const selected = dealParam === '' ? null : dealParam;
   const deals = useDeals(address);
   const counts = useDealCounts(address);
   // While a new list loads the rows are the old list's and `dataUpdatedAt` is 0.

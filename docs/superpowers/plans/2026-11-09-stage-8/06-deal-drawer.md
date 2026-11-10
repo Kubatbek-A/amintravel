@@ -33,16 +33,16 @@
 | Что | Значение | Почему |
 | --- | --- | --- |
 | Справочник ответственных | `GET /deals/assignees`: активные менеджеры, только `id` и `name`, роли `manager` и `admin`. `GET /managers` не трогаем | `GET /managers` отдаёт почту, роль и признаки — выбирать ответственного они не нужны. Ручка лежит рядом со сделками, поля — те же, что уже приходят в `assignedManager` карточки, новых персональных данных роль `manager` не получает |
-| Подтверждение при оплаченной заявке | Ручная смена стадии на «Заявка» или «Бронь», когда основная заявка `paid`: диалог называет новый статус заявки, кнопки «Отмена» и «Подтвердить» | Таблица 5.6 снимает `paid` без вопроса; одно неверное нажатие в списке стоило бы отметки об оплате |
+| Подтверждение при оплаченной заявке | Ручная смена стадии на «Заявка» или «Бронь», когда основная заявка `paid`: диалог называет новый статус заявки, кнопки «Отмена» и «Подтвердить». То же, когда стадия ставит оплату: основная заявка становится «Оплачена» при стадиях «Оплата», «В поездке», «Вернулся» | Таблица 5.6 снимает и ставит `paid` без вопроса; одно неверное нажатие в списке стоило бы отметки об оплате |
 | Закрытие сделки с оплатой | Если есть заявка `paid` или стадия `paid`/`in_trip`, в диалоге причины — обязательная галочка, она шлёт `confirmPaid`. Сервер всё равно проверяет: ответ `DEAL_PAID_CONFIRM_REQUIRED` показывает ту же галочку | Правило 5.7; данные в панели могли устареть |
 | Срок оплаты на «Бронь» | Диалог с обязательной датой, значение подставлено из сделки; при «Вернуть в работу» на «Бронь» — то же, отдельным `PATCH` после `reopen` | Раздел 8.4; в `POST /reopen` срока нет. Сбой второго запроса виден, сделка уже открыта, дату можно поставить в форме |
 | Предупреждение о снятии | Только если у диалога сделки есть ответственный (то же условие, что у задачи, раздел 5.5) | Иначе вернуть некому |
 | «Живая бронь» | На «Бронь» при заявках, среди которых нет `booked` и `paid` — подсказка над выбором стадии | Само не снимается (перенос части 4), менеджер должен это увидеть |
 | Стёртый клиент | Нет переписки и заметок, запросов сообщений нет, детали только для чтения; стадию и закрытие можно, причина «другое» скрыта (ей нужен комментарий, он запрещён), «Вернуть в работу» нет (`reopen` — 409) | Раздел 11.1: сделку с заявкой менеджер закрывает сам; 5.7: комментарий запрещён |
 | Ссылка на клиента | Пока только «Открыть диалог» | Страница `/customers/:id` — часть 8, ссылку добавляет она |
-| Закрытие панели | Крестик и клик мимо панели; Esc панель не закрывает. Закрытие — новая запись истории, «Назад» вернёт панель | Вложенные окна (правка, изменение имени) закрываются по Esc вместе с панелью, а с ней терялся бы черновик ответа |
+| Закрытие панели | Только крестик; Esc и клик мимо панель не закрывают. Закрытие — новая запись истории, «Назад» вернёт панель | Вложенные окна (правка, изменение имени) закрывались бы по Esc вместе с панелью, а клик мимо стёр бы черновик ответа и поля |
 | История | Новые записи сверху | Заметки идут так же, смотрят обычно последнее |
-| Детали | Одна форма с кнопкой «Сохранить», шлёт только изменённое; проверка — схемой `DealUpdateSchema`. Чужая правка подставляется в неизменённую форму | Сумма и валюта меняются только вместе, даты — парой; поля по уходу из поля дали бы ошибки на полпути |
+| Детали | Одна форма с кнопкой «Сохранить», шлёт только изменённое; проверка — схемой `DealUpdateSchema`. Чужая правка подставляется в нетронутые поля формы | Сумма и валюта меняются только вместе, даты — парой; поля по уходу из поля дали бы ошибки на полпути |
 | Таблица при смене фильтра | Старые строки видны, пока идёт новый запрос; «Показать ещё» на это время скрыта | Закрывает перенос про второе нажатие; курсор старого списка не уходит в новый |
 | Карточка при событиях | Перечитывается при `deal.*`, `lead.*` и `customer.updated`: статус заявки без смены стадии сделку не трогает, а заметки — это `customer.updated` | Открытая карточка одна, запрос один |
 
@@ -74,7 +74,7 @@
 
 **Files:**
 - Create: `apps/admin/src/conversations/conversation-badges.tsx`, `apps/admin/src/conversations/conversation-thread.tsx`
-- Modify: `apps/admin/src/pages/conversation-page.tsx`, `apps/admin/src/pages/conversations-page.tsx`, `apps/admin/src/conversations/message-list.tsx`
+- Modify: `apps/admin/src/pages/conversation-page.tsx`, `apps/admin/src/pages/conversations-page.tsx`, `apps/admin/src/conversations/message-list.tsx`, `apps/admin/src/conversations/reply-form.tsx`
 
 - [ ] **Step 1: Убедиться, что основа — та, на которой написан план, и записать размер основного файла**
 
@@ -440,6 +440,11 @@ edit('apps/admin/src/conversations/message-list.tsx', [
     ("  notice,\n  renderMessage,\n}: {", "  notice,\n  renderMessage,\n  maxHeight = 'calc(100dvh - 360px)',\n}: {"),
     ("  renderMessage: (message: MessageView) => ReactNode;\n}) {", "  renderMessage: (message: MessageView) => ReactNode;\n  /** How tall the box may grow; the card of a deal has less room than the page. */\n  maxHeight?: string | undefined;\n}) {"),
     ('        mah="calc(100dvh - 360px)"\n', '        mah={maxHeight}\n'),
+])
+
+edit('apps/admin/src/conversations/reply-form.tsx', [
+    ('          <Button type="submit" loading={reply.isPending} disabled={blocked !== undefined}>\n',
+     '          <Button\n            type="submit"\n            loading={reply.isPending}\n            disabled={blocked !== undefined}\n            style={{ flexShrink: 0 }}\n          >\n'),
 ])
 print('edited')
 PY
@@ -1521,7 +1526,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 Создайте `apps/admin/src/pages/deal-drawer.spec.tsx`:
 
 ```tsx
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   AT,
@@ -1588,6 +1593,30 @@ describe('the card of a deal', () => {
     expect(addressNow().has('deal')).toBe(false);
     expect(addressNow().get('assignee')).toBe('all');
     expect(listCalls(api)).toHaveLength(lists);
+  });
+
+  it('stays open after a click beside it', async () => {
+    const api = signedIn(STAFF);
+    withDrawer(api);
+    renderAt(`/deals?assignee=all&deal=${DEAL}`);
+    const panel = await panelOf();
+
+    const overlay = document.querySelector('.mantine-Drawer-overlay');
+    if (overlay === null) throw new Error('the card has no background');
+    fireEvent.click(overlay);
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(panel).toBeInTheDocument();
+    expect(addressNow().get('deal')).toBe(DEAL);
+  });
+
+  it('opens nothing for an empty `deal` in the address', async () => {
+    const api = signedIn(STAFF);
+    withDrawer(api);
+    renderAt('/deals?deal=');
+
+    await screen.findByRole('table', { name: 'Сделки' });
+    expect(screen.queryByRole('dialog', { name: 'Сделка' })).not.toBeInTheDocument();
   });
 
   it('shows the conversation as on its page and marks it read', async () => {
@@ -2228,8 +2257,8 @@ function DealPanel({ id }: { id: string }) {
 /**
  * The card of a deal beside the list (stage 8, part 6; the spec of the CRM, section 8.4), open
  * while the address has `?deal=<id>`; the list under it keeps its rows, its filters and its scroll.
- * Esc does not close it: an inner dialog closes on Esc together with the card, and the reply being
- * typed would be gone (the × and a click outside do).
+ * Only the × closes it: Esc would close an inner dialog together with the card, and a click beside
+ * it would take the reply being typed with it.
  */
 export function DealDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { t } = useDealsTranslation();
@@ -2241,6 +2270,7 @@ export function DealDrawer({ id, onClose }: { id: string | null; onClose: () => 
       size={760}
       title={t('drawer.title')}
       closeOnEscape={false}
+      closeOnClickOutside={false}
       closeButtonProps={{ 'aria-label': t('drawer.close') }}
     >
       {id !== null && <DealPanel key={id} id={id} />}
@@ -2487,7 +2517,8 @@ export function DealsPage() {
   const { t, common } = useDealsTranslation();
   const [params, setParams] = useSearchParams();
   const address = addressOf(params);
-  const selected = params.get('deal');
+  const dealParam = params.get('deal');
+  const selected = dealParam === '' ? null : dealParam;
   const deals = useDeals(address);
   const counts = useDealCounts(address);
   // While a new list loads the rows are the old list's and `dataUpdatedAt` is 0.
@@ -2627,6 +2658,8 @@ edit('apps/admin/src/i18n/ru-deals.ts', [
       title: 'Стадия «{{stage}}»',
       paidWarning:
         'Основная заявка сейчас «Оплачена». После смены стадии её статус станет «{{status}}», отметка об оплате снимется.',
+      paidOnWarning:
+        'Основная заявка будет отмечена как оплаченная. Подтвердите, что оплата получена.',
       dueDate: 'Срок оплаты',
       confirm: 'Подтвердить',
       cancel: 'Отмена',
@@ -2781,6 +2814,7 @@ import {
   draftOf,
   hasMoney,
   paidLeadBecomes,
+  rebaseDraft,
   reopenStageOf,
   sameDraft,
 } from './deal-card.js';
@@ -2802,6 +2836,20 @@ describe('what a stage does to a paid main lead (the first table of 5.6)', () =>
       paidLeadBecomes(dealCard({ mainLeadId: LEAD, leads: [dealLead()] }), 'lead'),
     ).toBeUndefined();
     expect(paidLeadBecomes(dealCard(), 'booked')).toBeUndefined();
+  });
+
+  it('puts the payment on at «Оплата», «В поездке» and «Вернулся»', () => {
+    const booked = dealCard({ mainLeadId: LEAD, leads: [dealLead({ status: 'booked' })] });
+    for (const stage of ['paid', 'in_trip', 'returned'] as const) {
+      expect(paidLeadBecomes(booked, stage)).toBe('paid');
+    }
+    for (const stage of ['new_contact', 'tour_chosen', 'lead', 'booked'] as const) {
+      expect(paidLeadBecomes(booked, stage)).toBeUndefined();
+    }
+  });
+
+  it('warns about nothing when the deal has no main lead', () => {
+    expect(paidLeadBecomes(dealCard(), 'paid')).toBeUndefined();
   });
 });
 
@@ -2881,6 +2929,15 @@ describe('what the form of a trip sends', () => {
     expect(sameDraft(base, { ...base })).toBe(true);
     expect(sameDraft(base, { ...base, currency: 'EUR' })).toBe(false);
   });
+
+  it('keeps what was typed and takes the rest from the deal', () => {
+    const empty = draftOf(dealCard());
+    const typed = { ...empty, destination: 'Анталья' };
+    const fresh = { ...empty, amount: '500', currency: 'USD' };
+    const next = rebaseDraft(typed, empty, fresh);
+    expect(next).toEqual({ ...fresh, destination: 'Анталья' });
+    expect(detailsChange(fresh, next)).toEqual({ destination: 'Анталья' });
+  });
 });
 ```
 
@@ -2889,7 +2946,7 @@ describe('what the form of a trip sends', () => {
 ```tsx
 import type { DealCard } from '@amin/contracts';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   AT,
   calls,
@@ -2931,9 +2988,45 @@ async function opened(card: DealCard = dealCard(), prepare?: (api: FetchMock) =>
 const paid = () =>
   dealCard({ stage: 'paid', mainLeadId: LEAD, leads: [dealLead({ status: 'paid' })] });
 
+/** The dimmed background of the window on top: a click on it is a click beside the window. */
+const clickBeside = () => {
+  const overlay = [...document.querySelectorAll('.mantine-Modal-overlay')].at(-1);
+  if (overlay === undefined) throw new Error('no window is open');
+  fireEvent.click(overlay);
+};
+
+/** A WebSocket the test drives, for what a colleague changes meanwhile. */
+class FakeSocket {
+  static last: FakeSocket | undefined;
+  onopen: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+
+  constructor(readonly url: string) {
+    FakeSocket.last = this;
+  }
+
+  close(): void {}
+
+  send(): void {}
+
+  open(): void {
+    this.onopen?.(new Event('open'));
+  }
+
+  deliver(data: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(data) } as MessageEvent);
+  }
+}
+
 /** What a manager changes in the card of a deal (stage 8, part 6). */
 describe('the card of a deal, changing it', () => {
   beforeAll(() => import('./deals-page.js'));
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
   it('sets a stage at once, and does not read the list again', async () => {
     const { api, panel, user } = await opened();
@@ -2997,6 +3090,59 @@ describe('the card of a deal, changing it', () => {
     await user.selectOptions(await stageOf(panel), 'in_trip');
     await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
     expect(screen.queryByRole('dialog', { name: /^Стадия/ })).not.toBeInTheDocument();
+  });
+
+  it('asks before a stage marks a booked lead as paid', async () => {
+    const booked = dealCard({
+      stage: 'booked',
+      mainLeadId: LEAD,
+      leads: [dealLead({ status: 'booked' })],
+    });
+    const { api, panel, user } = await opened(booked);
+
+    await user.selectOptions(await stageOf(panel), 'paid');
+
+    const dialog = await screen.findByRole('dialog', { name: 'Стадия «Оплата»' });
+    expect(within(dialog).getByText(/будет отмечена как оплаченная/)).toBeInTheDocument();
+    expect(calls(api, PATCH)).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Подтвердить' }));
+
+    await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
+    expect(calls(api, PATCH)[0]?.body).toEqual({ stage: 'paid' });
+  });
+
+  it('keeps the date being typed after a click beside its window', async () => {
+    const { panel, user } = await opened();
+    await user.selectOptions(await stageOf(panel), 'booked');
+    const dialog = await screen.findByRole('dialog', { name: 'Стадия «Бронь»' });
+
+    clickBeside();
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(dialog).toBeInTheDocument();
+  });
+
+  it('keeps the reason being typed after a click beside its window', async () => {
+    const { panel, user } = await opened();
+    await user.click(await within(panel).findByRole('button', { name: 'Проиграна' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Сделка проиграна' });
+
+    clickBeside();
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(dialog).toBeInTheDocument();
+  });
+
+  it('keeps the choice of a stage to return to after a click beside its window', async () => {
+    const lost = dealCard({ stage: 'lost', lostReason: 'silent', closedAt: AT });
+    const { panel, user } = await opened(lost);
+    await user.click(await within(panel).findByRole('button', { name: 'Вернуть в работу' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Вернуть сделку в работу' });
+
+    clickBeside();
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(dialog).toBeInTheDocument();
   });
 
   it('closes a deal only with a reason, and «Другое» only with a comment', async () => {
@@ -3126,6 +3272,29 @@ describe('the card of a deal, changing it', () => {
     expect(calls(api, PATCH)[0]?.body).toEqual({ assignedManagerId: null });
   });
 
+  it('says a refusal inside the window of taking a manager off', async () => {
+    const held = dealCard({ assignedManager: { id: BAKYT.id, name: BAKYT.name } });
+    const { panel, user } = await opened(held, (mock) => {
+      withConversation(
+        mock,
+        conversation({ assignedManager: { id: BAKYT.id, name: BAKYT.name } }),
+        [message()],
+      );
+      mock.on('PATCH', `/deals/${DEAL}`, {
+        status: 409,
+        body: { statusCode: 409, code: 'DEAL_CLOSED', message: 'closed' },
+      });
+    });
+    await within(panel).findByText('Здравствуйте');
+    await user.selectOptions(within(panel).getByRole('combobox', { name: 'Ответственный' }), '');
+    const dialog = await screen.findByRole('dialog', { name: 'Снять ответственного?' });
+
+    await user.click(within(dialog).getByRole('button', { name: 'Снять' }));
+
+    expect(await within(dialog).findByText(/стадию меняет только/)).toBeInTheDocument();
+    expect(screen.getAllByText(/стадию меняет только/)).toHaveLength(1);
+  });
+
   it('takes a manager off at once when the conversation does not hold them', async () => {
     const held = dealCard({ assignedManager: { id: BAKYT.id, name: BAKYT.name } });
     const { api, panel, user } = await opened(held);
@@ -3147,6 +3316,31 @@ describe('the card of a deal, changing it', () => {
 
     await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
     expect(calls(api, PATCH)[0]?.body).toEqual({ destination: 'Египет' });
+  });
+
+  it('saves what was typed and leaves alone what a colleague changed meanwhile', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const { api, panel, user } = await opened();
+    await user.type(await within(panel).findByRole('textbox', { name: 'Куда' }), 'Анталья');
+    await waitFor(() => expect(FakeSocket.last).toBeDefined());
+    FakeSocket.last?.open();
+    api.on('GET', `/deals/${DEAL}`, {
+      status: 200,
+      body: dealCard({ stage: 'discovery', amount: 500 }),
+    });
+
+    FakeSocket.last?.deliver({ type: 'deal.updated', dealId: DEAL, customerId: customer().id });
+    await waitFor(() =>
+      expect(within(panel).getByRole('combobox', { name: 'Стадия' })).toHaveValue('discovery'),
+    );
+    expect(within(panel).getByRole('textbox', { name: 'Сумма' })).toHaveValue('500');
+    await user.click(within(panel).getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
+    const body = calls(api, PATCH)[0]?.body;
+    expect(body).toHaveProperty('destination', expect.stringContaining('Анталья'));
+    expect(body).not.toHaveProperty('amount');
+    expect(body).not.toHaveProperty('currency');
   });
 
   it('refuses a sum without its currency before asking the server', async () => {
@@ -3225,14 +3419,19 @@ const mainLeadOf = (card: DealCard): DealLeadView | undefined =>
   card.leads.find((lead) => lead.id === card.mainLeadId);
 
 /**
- * The status a paid main lead gets if a manager sets this stage (the first table of 5.6, the same
- * as `mainLeadStatusFor` in the API); undefined when the stage leaves the payment as it is.
+ * The status the main lead gets if a manager sets this stage, when that puts the payment on or
+ * takes it off (the first table of 5.6, the same as `mainLeadStatusFor` in the API); undefined when
+ * the stage leaves the payment as it is.
  */
 export function paidLeadBecomes(card: DealCard, stage: SettableStage): LeadStatus | undefined {
-  if (mainLeadOf(card)?.status !== 'paid') return undefined;
-  if (stage === 'lead') return 'in_progress';
-  if (stage === 'booked') return 'booked';
-  return undefined;
+  const main = mainLeadOf(card);
+  if (main === undefined) return undefined;
+  if (main.status === 'paid') {
+    if (stage === 'lead') return 'in_progress';
+    if (stage === 'booked') return 'booked';
+    return undefined;
+  }
+  return stage === 'paid' || stage === 'in_trip' || stage === 'returned' ? 'paid' : undefined;
 }
 
 /** Closing this deal as lost needs `confirmPaid` (section 5.7). */
@@ -3278,6 +3477,22 @@ export const draftOf = (card: DealCard): DealDetailsDraft => ({
 
 export const sameDraft = (a: DealDetailsDraft, b: DealDetailsDraft): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The form after the deal changed under it: what the manager typed stays, every field they did not
+ * touch takes the new value; otherwise a save would send the old values back.
+ */
+export function rebaseDraft(
+  draft: DealDetailsDraft,
+  base: DealDetailsDraft,
+  fresh: DealDetailsDraft,
+): DealDetailsDraft {
+  const next = { ...fresh };
+  for (const field of Object.keys(fresh) as (keyof DealDetailsDraft)[]) {
+    if (draft[field] !== base[field]) next[field] = draft[field];
+  }
+  return next;
+}
 
 const orNull = (text: string): string | null => (text.trim() === '' ? null : text.trim());
 
@@ -3368,7 +3583,7 @@ export function DealLostDialog({
     reason !== NO_REASON && (reason !== 'other' || text !== '') && (!confirmPaid || ticked);
 
   return (
-    <Modal opened onClose={onClose} title={title}>
+    <Modal opened onClose={onClose} title={title} closeOnClickOutside={false}>
       <Stack
         component="form"
         onSubmit={(event) => {
@@ -3437,7 +3652,13 @@ export function DealLostDialog({
 import { type DealCard, DEAL_DESTINATION_MAX, DealUpdateSchema } from '@amin/contracts';
 import { Alert, Button, Group, SimpleGrid, Stack, TextInput, Title } from '@mantine/core';
 import { type FormEvent, useState } from 'react';
-import { type DealDetailsDraft, detailsChange, draftOf, sameDraft } from './deal-card.js';
+import {
+  type DealDetailsDraft,
+  detailsChange,
+  draftOf,
+  rebaseDraft,
+  sameDraft,
+} from './deal-card.js';
 import { dealErrorMessage } from './deals-error.js';
 import { useDealsTranslation } from './deals-i18n.js';
 import { useUpdateDeal } from './use-deal.js';
@@ -3447,7 +3668,7 @@ type Field = keyof DealDetailsDraft;
 /**
  * The place, the dates, the sum and the date payment is due: one form, one request, only what
  * changed. What the deal says changes under the form when a colleague or the job writes it; the
- * form takes it over unless the manager has started to type. An erased customer: read only.
+ * form takes it over field by field: what the manager typed stays. An erased customer: read only.
  */
 export function DealDetailsForm({ card }: { card: DealCard }) {
   const { t, common } = useDealsTranslation();
@@ -3458,7 +3679,7 @@ export function DealDetailsForm({ card }: { card: DealCard }) {
   const fresh = draftOf(card);
   if (!sameDraft(fresh, base)) {
     setBase(fresh);
-    if (sameDraft(draft, base)) setDraft(fresh);
+    setDraft(rebaseDraft(draft, base, fresh));
   }
   const readOnly = card.customer.erasedAt !== null;
   const empty = Object.keys(detailsChange(base, draft)).length === 0;
@@ -3585,7 +3806,8 @@ function DueDateInput({ value, onChange }: { value: string; onChange: (value: st
 
 /**
  * Asked before a stage is set when it needs more: the date payment is due at «Бронь», and what
- * happens to a paid main lead (the first table of 5.6 takes the payment off without asking).
+ * happens to the payment of the main lead (the first table of 5.6 puts it on or takes it off
+ * without asking). A click beside it closes it unless a date is being typed.
  */
 function StageDialog({
   card,
@@ -3607,11 +3829,16 @@ function StageDialog({
       opened
       onClose={onClose}
       title={t('drawer.stageDialog.title', { stage: t(`stages.${stage}`) })}
+      closeOnClickOutside={!needsDue}
     >
       <Stack>
         {becomes !== undefined && (
           <Alert color="orange">
-            {t('drawer.stageDialog.paidWarning', { status: common(`leads.statuses.${becomes}`) })}
+            {becomes === 'paid'
+              ? t('drawer.stageDialog.paidOnWarning')
+              : t('drawer.stageDialog.paidWarning', {
+                  status: common(`leads.statuses.${becomes}`),
+                })}
           </Alert>
         )}
         {needsDue && <DueDateInput value={due} onChange={setDue} />}
@@ -3645,7 +3872,7 @@ function ReopenDialog({ card, onClose }: { card: DealCard; onClose: () => void }
   const [due, setDue] = useState(card.paymentDueOn ?? '');
   const needsDue = stage === 'booked';
   return (
-    <Modal opened onClose={onClose} title={t('drawer.reopen.title')}>
+    <Modal opened onClose={onClose} title={t('drawer.reopen.title')} closeOnClickOutside={false}>
       <Stack>
         <NativeSelect
           label={t('drawer.reopen.stage')}
@@ -3813,7 +4040,7 @@ function AssigneeControl({ card }: { card: DealCard }) {
           else update.mutate({ assignedManagerId: value === '' ? null : value });
         }}
       />
-      {update.error && (
+      {update.error && !warning && (
         <Alert color="red" role="alert">
           {dealErrorMessage(update.error, t, common)}
         </Alert>
@@ -3822,6 +4049,11 @@ function AssigneeControl({ card }: { card: DealCard }) {
         <Modal opened onClose={() => setWarning(false)} title={t('drawer.assignee.offTitle')}>
           <Stack>
             <Text size="sm">{t('drawer.assignee.offWarning', { name: holder.name })}</Text>
+            {update.error && (
+              <Alert color="red" role="alert">
+                {dealErrorMessage(update.error, t, common)}
+              </Alert>
+            )}
             <Group justify="flex-end">
               <Button variant="default" onClick={() => setWarning(false)}>
                 {t('drawer.assignee.cancel')}
@@ -4133,16 +4365,16 @@ edit(CRM, [
 
 Уточнения части 6 **[решение автора]**:
 
-- Ручная смена стадии на «Заявка» или «Бронь», когда основная заявка оплачена: диалог называет новый статус заявки, кнопки «Отмена» и «Подтвердить». Таблица 5.6 снимает оплату без вопроса.
+- Ручная смена стадии на «Заявка» или «Бронь», когда основная заявка оплачена: диалог называет новый статус заявки, кнопки «Отмена» и «Подтвердить». Таблица 5.6 снимает оплату без вопроса или ставит оплату: основная заявка становится «Оплачена» при стадиях «Оплата», «В поездке», «Вернулся»; тогда диалог просит подтвердить, что оплата получена.
 - Сделка с оплатой (заявка `paid`, стадия `paid` или `in_trip`) закрывается как проигранная только с галочкой, она шлёт `confirmPaid`. Ответ `DEAL_PAID_CONFIRM_REQUIRED` показывает ту же галочку.
 - «Вернуть в работу» на «Бронь» спрашивает срок оплаты; он записывается вторым запросом.
 - Снятие ответственного предупреждает, только если у диалога сделки есть ответственный.
 - На «Бронь» при заявках, среди которых нет `booked` и `paid`, панель подсказывает поставить стадию вручную.
 - Стёртый клиент: нет переписки и заметок, запросов сообщений нет, детали только для чтения; стадию и закрытие можно, причины «другое» нет, «Вернуть в работу» нет.
 - Пока нет страницы клиента (часть 8), в шапке карточки только «Открыть диалог».
-- Панель закрывается крестиком и кликом мимо; Esc её не закрывает, потому что закрыл бы и вложенное окно вместе с ней. Закрытие — новая запись истории.
+- Панель закрывается только крестиком: Esc закрыл бы и вложенное окно, клик мимо стёр бы черновик ответа и поля. Закрытие — новая запись истории.
 - История — новые записи сверху.
-- Детали — одна форма с кнопкой «Сохранить», шлёт только изменённое; чужая правка подставляется в нетронутую форму.
+- Детали — одна форма с кнопкой «Сохранить», шлёт только изменённое; чужая правка подставляется в нетронутые поля формы.
 - Старые строки таблицы видны, пока грузится новый список; «Показать ещё» на это время скрыта.
 - Карточка перечитывается при `deal.*`, `lead.*` и `customer.updated`.
 - Смена фильтра строится от адреса на момент применения, а не на момент отрисовки.
@@ -4159,13 +4391,13 @@ head, tail = text.split(marker)
 last = int(re.findall(r'^\| (\d+) \|', head, re.M)[-1])
 rows = [
     ('Справочник `GET /deals/assignees`: активные менеджеры, только `id` и `name`, для обеих ролей', '7'),
-    ('Ручная смена стадии на «Заявка» или «Бронь» при оплаченной основной заявке — подтверждение с новым статусом заявки', '8.4'),
+    ('Ручная смена стадии на «Заявка» или «Бронь» при оплаченной основной заявке — подтверждение с новым статусом заявки; то же, когда стадия ставит оплату: основная заявка становится «Оплачена» при стадиях «Оплата», «В поездке», «Вернулся»', '8.4'),
     ('Закрытие сделки с оплатой — галочка `confirmPaid`; ответ сервера показывает её же', '8.4'),
     ('«Вернуть в работу» на «Бронь» спрашивает срок оплаты, вторым запросом', '8.4'),
     ('Предупреждение о снятии ответственного — только при ответственном у диалога; подсказка о «живой брони»', '8.4'),
     ('Стёртый клиент: без переписки и заметок, детали только для чтения, закрыть можно без комментария', '8.4, 11.1'),
-    ('Панель не закрывается по Esc; закрытие — новая запись истории; история новыми сверху', '8.4'),
-    ('Детали — одна форма с кнопкой; чужая правка подставляется в нетронутую форму; старые строки таблицы видны при загрузке нового списка', '8.3, 8.4'),
+    ('Панель закрывается только крестиком, не по Esc и не кликом мимо; закрытие — новая запись истории; история новыми сверху', '8.4'),
+    ('Детали — одна форма с кнопкой; чужая правка подставляется в нетронутые поля формы; старые строки таблицы видны при загрузке нового списка', '8.3, 8.4'),
     ('Карточка перечитывается при `deal.*`, `lead.*` и `customer.updated`', '9'),
 ]
 added = ''.join(f'\n| {last + i + 1} | {row} | {section} |' for i, (row, section) in enumerate(rows))
@@ -4189,7 +4421,12 @@ head, tail = text.split(marker)
 added = '''
 | Часть 6 | В шапке карточки сделки только «Открыть диалог»: ссылку на клиента добавить вместе со страницей `/customers/:id` | Часть 8 |
 | Часть 6 | Ссылка на сделку из карточки заявки (раздел 8.5) требует поля `dealId` в `GET /leads/:id`: в часть 6 не вошла | Отдельная мелкая правка |
-| Часть 6 | Панель открывается только со страницы «Сделки»: «Сегодня» (часть 7) подключает `DealDrawer` со своим адресом | Часть 7 |'''
+| Часть 6 | Панель открывается только со страницы «Сделки»: «Сегодня» (часть 7) подключает `DealDrawer` со своим адресом | Часть 7 |
+| Часть 6 | Черновик ответа теряется при смене вкладки канала и появлении второго диалога (`keepMounted={false}`, другая ветка дерева): ключить черновик по диалогу | Часть 9 |
+| Часть 6 | Заявка стала `paid` за миллисекунды до выбора стадии «Заявка» или «Бронь»: сервер снимет оплату молча, у `PATCH /deals` нет `confirmPaid` | Отдельная мелкая правка |
+| Часть 6 | Заметка удаляется одним нажатием без подтверждения (`deal-notes.tsx`) | Отдельная мелкая правка |
+| Часть 6 | После закрытия вложенного окна фокус уходит на `body`: условный `<Modal opened>` без возврата фокуса; тот же приём в `erase-customer.tsx` | Отдельная мелкая правка |
+| Часть 6 | Карточка заявки стёртого клиента предлагает причину «Другое» с комментарием, сервер отвечает 409 `DEAL_CUSTOMER_ERASED` | Отдельная мелкая правка |'''
 path.write_text(head + added + marker + tail)
 print('edited')
 PY
