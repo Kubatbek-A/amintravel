@@ -12,15 +12,31 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, getTableColumns, type SQL } from 'drizzle-orm';
 import type pg from 'pg';
 import { withoutCustomerData } from '../conversations/data-error.js';
-import { type Db, withTransaction } from '../db/client.js';
+import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import { leadEvents, leads, managers, offers, suppliers } from '../db/schema.js';
 import { microsOf, olderThan, readTimeCursor, writeTimeCursor } from '../db/time-cursor.js';
+import {
+  followLeadStatus,
+  isClosedStage,
+  type LeadStatusPlan,
+  leadsOfDeal,
+  lockDeal,
+  planOfLeadStatus,
+} from '../deals/deal-links.js';
 import { toOfferSummary } from '../search/search-store.js';
 import { fieldChangesText } from './lead-changes.js';
 
-/** What a change did: `missing` — no such lead. */
-export type LeadUpdateOutcome = 'changed' | 'unchanged' | 'missing';
+/**
+ * What a change did: `missing` — no such lead; `lost_reason_required` — it was the last lead of an
+ * open deal and no reason was given (the deal would close); `customer_erased` — a text was given
+ * for a deal of an erased customer. Nothing is written in the last two.
+ */
+export type LeadUpdateOutcome =
+  'changed' | 'unchanged' | 'missing' | 'lost_reason_required' | 'customer_erased';
+
+/** How many times a change starts over when the job linked the lead to a deal meanwhile. */
+const LEAD_UPDATE_TRIES = 3;
 
 /** The columns of a lead the queue shows, with its offer's hotel and the manager who holds it. */
 const SUMMARY = {
@@ -94,6 +110,8 @@ function summaryOf(row: SummaryRow): LeadSummary {
  * does what it did to the commission, the booking number and the note (stage 4, part 5: money
  * leaves a trace), and the lead becomes theirs if nobody held it. The open panels learn of it from the database
  * (`lead.updated`, migration 0024). Errors carry no customer's data (withoutCustomerData).
+ * A lead of a deal also moves the deal (stage 8, part 4; the spec of the CRM, section 5.6): the
+ * customer and the deal are locked first, as everywhere (`deals/deal-links.ts`), the lead after.
  */
 @Injectable()
 export class LeadsStore {
@@ -186,68 +204,114 @@ export class LeadsStore {
    * A manager's change of the lead: what differs is written, a new status and a comment go into
    * its history, a changed commission, booking number or note as one more entry after them (the
    * status as it is then on both sides), and the lead is the manager's if nobody held it.
-   * `unchanged` — everything was as given and there is no comment.
+   * `unchanged` — everything was as given and there is no comment. The lead's `deal_id` is read
+   * without a lock so the deal can be locked first; if it changed by the time the lead is locked
+   * (the job linked it), nothing was written and the change starts over with the new deal.
    */
   async update(id: string, managerId: string, change: LeadUpdate): Promise<LeadUpdateOutcome> {
-    return withoutCustomerData('change a lead', () =>
-      withTransaction(this.pool, async (tx) => {
-        const [lead] = await tx
-          .select({
-            status: leads.status,
-            supplierBookingRef: leads.supplierBookingRef,
-            commissionAmount: leads.commissionAmount,
-            note: leads.note,
-            assignedManagerId: leads.assignedManagerId,
-          })
-          .from(leads)
-          .where(eq(leads.id, id))
-          .for('update');
-        if (lead === undefined) return 'missing';
-        const values: Partial<typeof leads.$inferInsert> = {};
-        if (change.status !== undefined && change.status !== lead.status) {
-          values.status = change.status;
-        }
-        if (
-          change.supplierBookingRef !== undefined &&
-          change.supplierBookingRef !== lead.supplierBookingRef
-        ) {
-          values.supplierBookingRef = change.supplierBookingRef;
-        }
-        if (
-          change.commissionAmount !== undefined &&
-          change.commissionAmount !== lead.commissionAmount
-        ) {
-          values.commissionAmount = change.commissionAmount;
-        }
-        if (change.note !== undefined && change.note !== lead.note) values.note = change.note;
-        if (Object.keys(values).length === 0 && change.comment === undefined) return 'unchanged';
-        if (lead.assignedManagerId === null) values.assignedManagerId = managerId;
-        // A comment alone on a lead somebody holds changes no column: only its history.
-        if (Object.keys(values).length > 0) {
-          await tx.update(leads).set(values).where(eq(leads.id, id));
-        }
-        const status = values.status ?? lead.status;
-        if (values.status !== undefined || change.comment !== undefined) {
-          await tx.insert(leadEvents).values({
-            leadId: id,
-            managerId,
-            fromStatus: lead.status,
-            toStatus: status,
-            comment: change.comment ?? null,
-          });
-        }
-        const fields = fieldChangesText(lead, values);
-        if (fields !== null) {
-          await tx.insert(leadEvents).values({
-            leadId: id,
-            managerId,
-            fromStatus: status,
-            toStatus: status,
-            comment: fields,
-          });
-        }
-        return 'changed';
-      }),
-    );
+    return withoutCustomerData('change a lead', async () => {
+      for (let attempt = 0; attempt < LEAD_UPDATE_TRIES; attempt += 1) {
+        const outcome = await withTransaction(this.pool, (tx) =>
+          this.#change(tx, id, managerId, change),
+        );
+        if (outcome !== 'retry') return outcome;
+      }
+      throw new Error('the deal of a lead kept changing');
+    });
+  }
+
+  async #change(
+    tx: Tx,
+    id: string,
+    managerId: string,
+    change: LeadUpdate,
+  ): Promise<LeadUpdateOutcome | 'retry'> {
+    const [seen] = await tx.select({ dealId: leads.dealId }).from(leads).where(eq(leads.id, id));
+    if (seen === undefined) return 'missing';
+    const locked = seen.dealId === null ? undefined : await lockDeal(tx, seen.dealId);
+    const [lead] = await tx
+      .select({
+        status: leads.status,
+        supplierBookingRef: leads.supplierBookingRef,
+        commissionAmount: leads.commissionAmount,
+        note: leads.note,
+        assignedManagerId: leads.assignedManagerId,
+        dealId: leads.dealId,
+      })
+      .from(leads)
+      .where(eq(leads.id, id))
+      .for('update');
+    if (lead === undefined) return 'missing';
+    if (lead.dealId !== seen.dealId) return 'retry';
+
+    const values: Partial<typeof leads.$inferInsert> = {};
+    if (change.status !== undefined && change.status !== lead.status) {
+      values.status = change.status;
+    }
+    if (
+      change.supplierBookingRef !== undefined &&
+      change.supplierBookingRef !== lead.supplierBookingRef
+    ) {
+      values.supplierBookingRef = change.supplierBookingRef;
+    }
+    if (
+      change.commissionAmount !== undefined &&
+      change.commissionAmount !== lead.commissionAmount
+    ) {
+      values.commissionAmount = change.commissionAmount;
+    }
+    if (change.note !== undefined && change.note !== lead.note) values.note = change.note;
+    if (Object.keys(values).length === 0 && change.comment === undefined) return 'unchanged';
+
+    // The deal's side is decided before anything is written: a refusal leaves no trace.
+    let effect: { plan: LeadStatusPlan; rows: Awaited<ReturnType<typeof leadsOfDeal>> } | undefined;
+    if (values.status !== undefined && locked !== undefined && !isClosedStage(locked.deal.stage)) {
+      const rows = await leadsOfDeal(tx, locked.deal.id);
+      const plan = planOfLeadStatus(rows, id, values.status, locked.deal.stage);
+      if (plan.kind === 'lost') {
+        if (change.lostReason === undefined) return 'lost_reason_required';
+        if (change.lostComment !== undefined && locked.erased) return 'customer_erased';
+      }
+      effect = { plan, rows };
+    }
+
+    if (lead.assignedManagerId === null) values.assignedManagerId = managerId;
+    // A comment alone on a lead somebody holds changes no column: only its history.
+    if (Object.keys(values).length > 0) {
+      await tx.update(leads).set(values).where(eq(leads.id, id));
+    }
+    const status = values.status ?? lead.status;
+    if (values.status !== undefined || change.comment !== undefined) {
+      await tx.insert(leadEvents).values({
+        leadId: id,
+        managerId,
+        fromStatus: lead.status,
+        toStatus: status,
+        comment: change.comment ?? null,
+      });
+    }
+    const fields = fieldChangesText(lead, values);
+    if (fields !== null) {
+      await tx.insert(leadEvents).values({
+        leadId: id,
+        managerId,
+        fromStatus: status,
+        toStatus: status,
+        comment: fields,
+      });
+    }
+    if (effect !== undefined && locked !== undefined) {
+      await followLeadStatus(
+        tx,
+        locked.deal,
+        effect.plan,
+        effect.rows.map((row) => (row.id === id ? { ...row, status } : row)),
+        managerId,
+        change.lostReason === undefined
+          ? undefined
+          : { reason: change.lostReason, comment: change.lostComment ?? null },
+      );
+    }
+    return 'changed';
   }
 }

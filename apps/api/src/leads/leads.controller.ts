@@ -10,6 +10,7 @@ import { Body, Controller, Get, NotFoundException, Param, Patch, Query } from '@
 import * as z from 'zod';
 import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
+import { dealRefusal } from '../deals/deal-refusals.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { LeadsStore } from './leads-store.js';
 
@@ -47,7 +48,11 @@ export class LeadsController {
     @Body(new ZodValidationPipe(LeadUpdateSchema)) body: LeadUpdate,
     @CurrentAuth() auth: AuthContext,
   ): Promise<LeadDetails> {
-    if ((await this.store.update(id, auth.manager.id, body)) === 'missing') throw missing();
+    const outcome = await this.store.update(id, auth.manager.id, body);
+    if (outcome === 'missing') throw missing();
+    if (outcome === 'lost_reason_required' || outcome === 'customer_erased') {
+      throw dealRefusal(outcome);
+    }
     const lead = await this.store.get(id);
     if (lead === undefined) throw missing();
     return lead;

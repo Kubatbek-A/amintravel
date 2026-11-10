@@ -1,6 +1,9 @@
 import * as z from 'zod';
 import { CONVERSATION_CHANNELS, CONVERSATION_STATUSES } from './conversations.js';
+import { DEAL_ALL_LOST_REASONS, DEAL_COMMENT_MAX, DEAL_LOST_REASONS } from './deal-lost.js';
 import { LEAD_STATUSES } from './leads.js';
+
+export * from './deal-lost.js';
 
 /*
  * The deals of the CRM (stage 8; the spec of the CRM, sections 3, 4 and 7): one way of a customer
@@ -25,24 +28,21 @@ export const DEAL_ALL_STAGES = [...DEAL_STAGES, 'lost'] as const;
 export type DealStage = (typeof DEAL_ALL_STAGES)[number];
 /** The stages of a closed deal; every other is open. */
 export const DEAL_CLOSED_STAGES = ['returned', 'lost'] as const;
+/** The stages of an open deal, in order: what `POST /deals/:id/reopen` takes. */
+export const DEAL_OPEN_STAGES = [
+  'new_contact',
+  'discovery',
+  'offers_shown',
+  'tour_chosen',
+  'lead',
+  'booked',
+  'paid',
+  'in_trip',
+] as const;
 
 /** Who set the current stage: the job `deal.sweep`, or a manager. */
 export const DEAL_STAGE_SOURCES = ['auto', 'manager'] as const;
 export type DealStageSource = (typeof DEAL_STAGE_SOURCES)[number];
-
-/** The reasons a manager chooses from when a deal is lost; `other` needs a comment. */
-export const DEAL_LOST_REASONS = [
-  'expensive',
-  'wrong_dates',
-  'competitor',
-  'silent',
-  'other',
-] as const;
-/** The reasons only the system writes: never offered to a manager. */
-export const DEAL_SERVICE_LOST_REASONS = ['customer_erased', 'merged'] as const;
-/** Every value of `deals.lost_reason`. */
-export const DEAL_ALL_LOST_REASONS = [...DEAL_LOST_REASONS, ...DEAL_SERVICE_LOST_REASONS] as const;
-export type DealLostReason = (typeof DEAL_ALL_LOST_REASONS)[number];
 
 export const DEAL_EVENT_KINDS = [
   'created',
@@ -80,7 +80,6 @@ export const CUSTOMER_SOURCES = [
 export type CustomerSource = (typeof CUSTOMER_SOURCES)[number];
 
 export const DEAL_DESTINATION_MAX = 100;
-export const DEAL_COMMENT_MAX = 2_000;
 export const CUSTOMER_NOTE_MAX = 2_000;
 export const CUSTOMER_SOURCE_NOTE_MAX = 200;
 export const CUSTOMER_TAG_MAX = 40;
@@ -100,6 +99,14 @@ export const DEAL_NOTES_MAX = 100;
 export const DEALS_SEARCH_MAX = 100;
 /** The largest `minSilentDays` and `minIdleDays`: ten years. */
 export const DEAL_FILTER_DAYS_MAX = 3_650;
+/** The largest sum `deals.amount` (numeric 12, 2) takes, rounded down. */
+export const DEAL_AMOUNT_MAX = 9_999_999_999;
+/**
+ * The years of the dates a manager gives. The cursor of `tripFrom` holds six digits of a day from
+ * 1970: a date after the year 4707 would break the next page, and a year this far is a typo anyway.
+ */
+export const DEAL_DATE_YEAR_MIN = 2000;
+export const DEAL_DATE_YEAR_MAX = 2100;
 
 /** Which deals the list shows: `open` is every stage but `returned` and `lost`. */
 export const DEAL_VIEWS = ['open', 'closed', 'all'] as const;
@@ -363,7 +370,102 @@ export const DealFilterErrorCode = {
   limitReached: 'DEAL_FILTERS_LIMIT_REACHED',
 } as const;
 
+const DealIdSchema = z.uuid().transform((id) => id.toLowerCase());
+
+/** A date a manager gives, within the years of DEAL_DATE_YEAR_MIN and DEAL_DATE_YEAR_MAX. */
+const DealDateSchema = z.iso.date().refine(
+  (date) => {
+    const year = Number(date.slice(0, 4));
+    return year >= DEAL_DATE_YEAR_MIN && year <= DEAL_DATE_YEAR_MAX;
+  },
+  { message: 'The year is out of range' },
+);
+
+/** Body of `POST /api/deals`: a new deal by hand, on one conversation. */
+export const DealCreateSchema = z.strictObject({ conversationId: DealIdSchema });
+export type DealCreate = z.infer<typeof DealCreateSchema>;
+
+/**
+ * Body of `PATCH /api/deals/:id`: any stage but `lost` (`POST .../lose` closes a deal with its
+ * reason), the manager (null takes the deal off them), the place, the dates, the sum with its
+ * currency, the date payment is due, and a comment for the history. At least one.
+ */
+export const DealUpdateSchema = z
+  .strictObject({
+    stage: z.enum(DEAL_STAGES).optional(),
+    assignedManagerId: DealIdSchema.nullable().optional(),
+    destination: typed(DEAL_DESTINATION_MAX).nullable().optional(),
+    tripFrom: DealDateSchema.nullable().optional(),
+    tripTo: DealDateSchema.nullable().optional(),
+    amount: z.number().min(0).max(DEAL_AMOUNT_MAX).multipleOf(0.01).nullable().optional(),
+    currency: z
+      .string()
+      .regex(/^[A-Z]{3}$/)
+      .nullable()
+      .optional(),
+    paymentDueOn: DealDateSchema.nullable().optional(),
+    comment: typed(DEAL_COMMENT_MAX).optional(),
+  })
+  .refine((update) => Object.values(update).some((value) => value !== undefined), {
+    message: 'Nothing to change',
+  })
+  .refine(({ tripFrom, tripTo }) => !tripFrom || !tripTo || tripFrom <= tripTo, {
+    path: ['tripTo'],
+    message: 'The trip ends before it starts',
+  })
+  .refine(
+    ({ amount, currency }) =>
+      (amount === undefined) === (currency === undefined) &&
+      (amount === null) === (currency === null),
+    { path: ['currency'], message: 'A sum goes with its currency' },
+  );
+export type DealUpdate = z.infer<typeof DealUpdateSchema>;
+
+/** Body of `POST /api/deals/:id/lose`: a reason, a comment (needed for `other`), confirmPaid. */
+export const DealLoseSchema = z
+  .strictObject({
+    reason: z.enum(DEAL_LOST_REASONS),
+    comment: typed(DEAL_COMMENT_MAX).optional(),
+    /** Closing a deal with money on it needs this: the paid lead stays, the money is a manager's. */
+    confirmPaid: z.boolean().optional(),
+  })
+  .refine(({ reason, comment }) => reason !== 'other' || comment !== undefined, {
+    path: ['comment'],
+    message: 'The reason `other` needs a comment',
+  });
+export type DealLose = z.infer<typeof DealLoseSchema>;
+
+/** Body of `POST /api/deals/:id/reopen`: the open stage the deal returns to. */
+export const DealReopenSchema = z.strictObject({ stage: z.enum(DEAL_OPEN_STAGES) });
+export type DealReopen = z.infer<typeof DealReopenSchema>;
+
+/** Body of `POST /api/deals/:id/notes`. */
+export const DealNoteCreateSchema = z.strictObject({ text: typed(CUSTOMER_NOTE_MAX) });
+export type DealNoteCreate = z.infer<typeof DealNoteCreateSchema>;
+
 export const DealErrorCode = {
   /** 404: no such deal. */
   notFound: 'DEAL_NOT_FOUND',
+  /** 404: `POST /deals` names a conversation that does not exist. */
+  conversationNotFound: 'DEAL_CONVERSATION_NOT_FOUND',
+  /** 409: the customer already has an open deal. */
+  openExists: 'DEAL_OPEN_EXISTS',
+  /** 409: the deal is closed: only `reopen` changes its stage. */
+  closed: 'DEAL_CLOSED',
+  /** 409: `reopen` of a deal that is open. */
+  notClosed: 'DEAL_NOT_CLOSED',
+  /** 409: the customer's data were erased: no text, no new deal. */
+  customerErased: 'DEAL_CUSTOMER_ERASED',
+  /** 409: the deal has money on it and `confirmPaid` was not given. */
+  paidConfirmRequired: 'DEAL_PAID_CONFIRM_REQUIRED',
+  /** 409: the last lead of the deal is being cancelled, and the deal needs a reason to close. */
+  lostReasonRequired: 'DEAL_LOST_REASON_REQUIRED',
+  /** 400: the manager to assign does not exist or is not active. */
+  managerUnknown: 'DEAL_MANAGER_UNKNOWN',
+  /** 400: `tripTo` before `tripFrom`, against the date the deal already has. */
+  datesInverted: 'DEAL_DATES_INVERTED',
+  /** 404: no such note. */
+  noteNotFound: 'DEAL_NOTE_NOT_FOUND',
+  /** 403: only its author or an administrator deletes a note. */
+  noteForbidden: 'DEAL_NOTE_FORBIDDEN',
 } as const;
