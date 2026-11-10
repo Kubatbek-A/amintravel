@@ -13,6 +13,7 @@ import {
   conversationListsKey,
   messagesKey,
 } from '../conversations/use-conversations.js';
+import { DEALS_KEY, dealCountsKey, dealListsKey } from '../deals/deals-keys.js';
 import { LEADS_KEY, leadKey, leadListsKey } from '../leads/use-leads.js';
 import { showNotification } from './notifications.js';
 import { connectRealtime, type RealtimeStatus } from './realtime-connection.js';
@@ -23,6 +24,7 @@ function refreshAll(client: QueryClient): void {
   void client.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
   void client.invalidateQueries({ queryKey: ALERTS_KEY });
   void client.invalidateQueries({ queryKey: LEADS_KEY });
+  void client.invalidateQueries({ queryKey: DEALS_KEY });
   void client.invalidateQueries({ queryKey: AI_TODAY_KEY });
 }
 
@@ -75,15 +77,19 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
     case 'system.alerts':
       add(ALERTS_KEY);
       return;
-    // The screens of the deals and the customers read these (stage 8, parts 5–8); none yet.
     case 'deal.created':
     case 'deal.updated':
+      add(dealListsKey());
+      add(dealCountsKey());
+      return;
+    // The card of a customer reads this (stage 8, part 8); nothing yet.
     case 'customer.updated':
       return;
     case 'resync':
       add(CONVERSATIONS_KEY);
       add(ALERTS_KEY);
       add(LEADS_KEY);
+      add(DEALS_KEY);
       add(AI_TODAY_KEY);
   }
 }
