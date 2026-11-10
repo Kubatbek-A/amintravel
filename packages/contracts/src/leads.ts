@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { DEAL_COMMENT_MAX, DEAL_LOST_REASONS } from './deal-lost.js';
 import { ErrorLogCursorSchema } from './error-log.js';
 import { OfferSummarySchema, RECHECK_STATUSES } from './search.js';
 
@@ -108,7 +109,9 @@ export type LeadDetails = z.infer<typeof LeadDetailsSchema>;
 /**
  * Body of `PATCH /api/leads/:id`: what a manager changes — the status (written in the history,
  * with the comment if one is given), a comment alone, the supplier's booking number, the
- * commission, the note (null clears the last three). At least one.
+ * commission, the note (null clears the last three). At least one. With `status: 'cancelled'`, the
+ * reason the deal closes for when this was its last lead (the spec of the CRM, section 5.6);
+ * `other` needs `lostComment`. There is no `confirmPaid` here: a paid lead keeps its deal open.
  */
 export const LeadUpdateSchema = z
   .strictObject({
@@ -123,8 +126,28 @@ export const LeadUpdateSchema = z
       .nullable()
       .optional(),
     note: z.string().trim().min(1).max(LEAD_NOTE_MAX).nullable().optional(),
+    lostReason: z.enum(DEAL_LOST_REASONS).optional(),
+    lostComment: z
+      .string()
+      .trim()
+      .min(1)
+      .max(DEAL_COMMENT_MAX)
+      .refine((text) => !text.includes('\0'), { message: 'NUL is not allowed' })
+      .optional(),
   })
   .refine((update) => Object.values(update).some((value) => value !== undefined), {
     message: 'Nothing to change',
+  })
+  .refine(({ status, lostReason }) => lostReason === undefined || status === 'cancelled', {
+    path: ['lostReason'],
+    message: 'A reason goes with the cancelling of the lead',
+  })
+  .refine(({ lostReason, lostComment }) => lostComment === undefined || lostReason !== undefined, {
+    path: ['lostComment'],
+    message: 'A comment goes with a reason',
+  })
+  .refine(({ lostReason, lostComment }) => lostReason !== 'other' || lostComment !== undefined, {
+    path: ['lostComment'],
+    message: 'The reason `other` needs a comment',
   });
 export type LeadUpdate = z.infer<typeof LeadUpdateSchema>;
