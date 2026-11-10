@@ -44,7 +44,7 @@ export const ru = {
     done: 'Пароль изменён. Остальные сеансы завершены.',
   },
   layout: {
-    home: 'Главная',
+    home: 'Сегодня',
     deals: 'Сделки',
     conversations: 'Диалоги',
     // The badge of «Диалоги» (stage 5, part 6c): how many conversations are unread.

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CURRENT_MANAGER_KEY } from '../auth/session.js';
 import { mockFetch, type MockResponse } from '../test/fetch-mock.js';
 import { MANAGER, renderApp, UNAUTHORIZED } from '../test/render-app.js';
+import { withToday } from '../test/today.js';
 
 const PASSWORD = 'correct horse battery';
 
@@ -425,6 +426,7 @@ describe('admin panel pages', () => {
     it('keeps the page when a background check of the session fails', async () => {
       const api = mockFetch();
       api.on('GET', '/auth/me', { status: 200, body: MANAGER });
+      withToday(api, []);
       const { queryClient } = renderApp('/');
       expect(
         await screen.findByRole('heading', { name: 'Здравствуйте, Анна' }),
@@ -470,6 +472,7 @@ describe('admin panel pages', () => {
       const api = mockFetch();
       api.on('GET', '/auth/me', { status: 200, body: MANAGER });
       api.on('POST', '/auth/logout', { status: 503, text: 'Service Unavailable' });
+      withToday(api, []);
       const { user } = renderApp('/');
 
       await user.click(await screen.findByRole('button', { name: 'Выйти' }));

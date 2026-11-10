@@ -1682,7 +1682,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 **Files:**
 - Create: `apps/admin/src/api/today.ts`, `apps/admin/src/today/today-text.ts`, `apps/admin/src/today/today-text.spec.ts`, `apps/admin/src/today/use-today.ts`, `apps/admin/src/pages/today-page.tsx`, `apps/admin/src/pages/today-page.spec.tsx`, `apps/admin/src/realtime/realtime-today.spec.tsx`, `apps/admin/src/test/today.ts`
-- Modify: `apps/admin/src/deals/deals-keys.ts`, `apps/admin/src/realtime/use-realtime.ts`, `apps/admin/src/pages/home-page.tsx`, `apps/admin/src/pages/deals-page.spec.tsx`, `apps/admin/src/i18n/ru.ts`, `apps/admin/src/i18n/ru-deals.ts`
+- Modify: `apps/admin/src/deals/deals-keys.ts`, `apps/admin/src/realtime/use-realtime.ts`, `apps/admin/src/pages/home-page.tsx`, `apps/admin/src/pages/deals-page.spec.tsx`, `apps/admin/src/pages/pages.spec.tsx` (две проверки главной ждут `GET /today`), `apps/admin/src/i18n/ru.ts`, `apps/admin/src/i18n/ru-deals.ts`
 
 - [ ] **Step 1: Написать падающие тесты**
 
@@ -1730,6 +1730,7 @@ export const todayCalls = (api: FetchMock) =>
 Создайте `apps/admin/src/today/today-text.spec.ts`:
 
 ```ts
+import type { TFunction } from 'i18next';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createI18n } from '../i18n/i18n.js';
 import { deals } from '../i18n/ru-deals.js';
@@ -1745,12 +1746,12 @@ const at = (ms: number) => new Date(NOW - ms).toISOString();
 
 describe('the words of the queue', () => {
   const i18n = createI18n();
-  let t: ReturnType<typeof i18n.getFixedT>;
-  let common: ReturnType<typeof i18n.getFixedT>;
+  let t: TFunction<'deals'>;
+  let common: TFunction;
 
   beforeAll(() => {
     i18n.addResourceBundle('ru', DEALS_NS, deals);
-    t = i18n.getFixedT('ru', DEALS_NS);
+    t = i18n.getFixedT<'deals'>('ru', DEALS_NS);
     common = i18n.getFixedT('ru');
   });
 
@@ -1876,7 +1877,7 @@ describe('the screen «Сегодня»', () => {
       await screen.findByRole('heading', { name: `Здравствуйте, ${STAFF.name}` }),
     ).toBeInTheDocument();
     await waitFor(() => expect(todayCalls(api)).toHaveLength(1));
-    expect(screen.getAllByLabelText('Загрузка').length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText('Загрузка…').length).toBeGreaterThan(0);
     expect(screen.queryByText('Дел нет', { exact: false })).not.toBeInTheDocument();
 
     release({ status: 200, body: todayOf([]) });
@@ -2129,7 +2130,7 @@ describe('the live updates of «Сегодня»', () => {
 
 Run: `pnpm vitest run apps/admin/src/today/today-text.spec.ts apps/admin/src/pages/today-page.spec.tsx apps/admin/src/realtime/realtime-today.spec.tsx`
 
-Expected: FAIL — файлов очереди ещё нет. Настоящий вывод: TODO.
+Expected: FAIL — файлов очереди ещё нет. Настоящий вывод: `Test Files  3 failed (3)`, `Tests  no tests`.
 
 - [ ] **Step 3: Запрос, тексты и экран**
 
@@ -2201,8 +2202,10 @@ function paymentReason(item: TodayItem, now: number, t: TFunction<'deals'>): str
   const days = daysUntil(item.paymentDueOn, now);
   if (days === 0) return t('today.reasons.dueToday');
   if (days === 1) return t('today.reasons.dueTomorrow');
-  const count = t('today.time.days', { count: Math.abs(days) });
-  return days < 0 ? t('today.reasons.overdue', { count }) : t('today.reasons.dueIn', { count });
+  const within = t('today.time.days', { count: Math.abs(days) });
+  return days < 0
+    ? t('today.reasons.overdue', { days: within })
+    : t('today.reasons.dueIn', { days: within });
 }
 
 /** Why a case is in the queue, in words. */
@@ -2458,9 +2461,7 @@ import { useTranslation } from 'react-i18next';
 import { useCurrentManager } from '../auth/session.js';
 import { lazySection } from '../layout/section-boundary.js';
 
-const TodayPage = lazySection(() =>
-  import('./today-page.js').then((module) => module.TodayPage),
-);
+const TodayPage = lazySection(() => import('./today-page.js').then((module) => module.TodayPage));
 
 /**
  * The first page after signing in: the greeting at once, the queue «Сегодня» (stage 8, part 7)
@@ -2533,8 +2534,8 @@ edit('apps/admin/src/i18n/ru-deals.ts', [
       noDueDate: 'Бронь без срока оплаты {{time}}',
       dueToday: 'Срок оплаты сегодня',
       dueTomorrow: 'Срок оплаты завтра',
-      dueIn: 'Срок оплаты через {{count}}',
-      overdue: 'Оплата просрочена на {{count}}',
+      dueIn: 'Срок оплаты через {{days}}',
+      overdue: 'Оплата просрочена на {{days}}',
     },
     time: {
       now: 'меньше минуты',
@@ -2553,6 +2554,14 @@ edit('apps/admin/src/i18n/ru-deals.ts', [
 edit('apps/admin/src/deals/deals-keys.ts', [
     ("export const dealCardKey = (id: string) => [...dealCardsKey(), id] as const;\n",
      "export const dealCardKey = (id: string) => [...dealCardsKey(), id] as const;\n/** The queue «Сегодня» (stage 8, part 7): under DEALS_KEY, so `resync` reads it again too. */\nexport const todayKey = () => [...DEALS_KEY, 'today'] as const;\n"),
+])
+edit('apps/admin/src/pages/pages.spec.tsx', [
+    ("import { MANAGER, renderApp, UNAUTHORIZED } from '../test/render-app.js';\n",
+     "import { MANAGER, renderApp, UNAUTHORIZED } from '../test/render-app.js';\nimport { withToday } from '../test/today.js';\n"),
+    ("      api.on('GET', '/auth/me', { status: 200, body: MANAGER });\n      const { queryClient } = renderApp('/');\n      expect(\n        await screen.findByRole('heading', { name: 'Здравствуйте, Анна' }),\n",
+     "      api.on('GET', '/auth/me', { status: 200, body: MANAGER });\n      withToday(api, []);\n      const { queryClient } = renderApp('/');\n      expect(\n        await screen.findByRole('heading', { name: 'Здравствуйте, Анна' }),\n"),
+    ("      api.on('POST', '/auth/logout', { status: 503, text: 'Service Unavailable' });\n      const { user } = renderApp('/');\n",
+     "      api.on('POST', '/auth/logout', { status: 503, text: 'Service Unavailable' });\n      withToday(api, []);\n      const { user } = renderApp('/');\n"),
 ])
 edit('apps/admin/src/pages/deals-page.spec.tsx', [
     ("      'Главная',\n      'Сделки',\n", "      'Сегодня',\n      'Сделки',\n"),
@@ -2633,7 +2642,7 @@ Expected: `edited`.
 
 Run: `pnpm --filter @amin/admin typecheck && pnpm vitest run apps/admin/src/today/today-text.spec.ts apps/admin/src/pages/today-page.spec.tsx apps/admin/src/realtime/realtime-today.spec.tsx apps/admin/src/pages/deals-page.spec.tsx apps/admin/src/pages/pages.spec.tsx apps/admin/src/realtime`
 
-Expected: PASS. Настоящий вывод: TODO.
+Expected: PASS. Настоящий вывод: `Test Files  11 passed (11)`, `Tests  89 passed (89)`.
 
 - [ ] **Step 6: Коммит**
 
