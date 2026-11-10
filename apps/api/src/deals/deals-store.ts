@@ -2,10 +2,10 @@ import type { DealLose, DealNoteView, DealStage, DealUpdate } from '@amin/contra
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, ne, sql } from 'drizzle-orm';
 import type pg from 'pg';
-import { withoutCustomerData } from '../conversations/data-error.js';
+import { ConversationsDataError, withoutCustomerData } from '../conversations/data-error.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
-import { isUniqueViolation } from '../db/errors.js';
+import { PgErrorCode } from '../db/errors.js';
 import {
   conversations,
   customerNotes,
@@ -319,7 +319,11 @@ export class DealsStore {
             events.push({ dealId: id, at, kind: 'assigned', actor: 'manager', managerId });
           }
           const before = await leadsOfDeal(tx, id);
-          const after = await moveMainLead(tx, before, stage, managerId);
+          // Back in work is not a refund: a paid lead stays paid until a manager changes it.
+          const after =
+            mainOf(before)?.status === 'paid'
+              ? before
+              : await moveMainLead(tx, before, stage, managerId);
           if (after !== before) Object.assign(values, recomputedDetails(deal, after));
           await tx.update(deals).set(values).where(eq(deals.id, id));
           await tx.insert(dealEvents).values(events);
@@ -327,7 +331,13 @@ export class DealsStore {
         }),
       );
     } catch (error) {
-      if (isUniqueViolation(error, 'deals_open_customer_key')) return 'open_exists';
+      if (
+        error instanceof ConversationsDataError &&
+        error.code === PgErrorCode.uniqueViolation &&
+        error.constraint === 'deals_open_customer_key'
+      ) {
+        return 'open_exists';
+      }
       throw error;
     }
   }

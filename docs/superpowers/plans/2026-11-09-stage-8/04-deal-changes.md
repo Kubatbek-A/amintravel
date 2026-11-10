@@ -22,15 +22,15 @@
 | --- | --- | --- |
 | Стадия новой сделки вручную | `new_contact`, `stage_source = 'auto'`, ответственный — создавший, `facts_since = now()` (К6) | Менеджер открыл сделку, а не выбрал стадию: дальше её поднимут факты |
 | `PATCH` закрытой сделки | `stage` — 409 `DEAL_CLOSED`, вернуть можно только `reopen`; остальные поля можно | Поправить сумму у завершённой поездки нужно; смена стадии закрытой обошла бы правила `reopen` |
-| Какая заявка «основная» в таблице 5.6 | При отмене — по состоянию до изменения; при остальных статусах — после | Отменённая никогда не основная «после»; оплата неосновной делает её основной и должна двинуть сделку; перевод заявки в `new` при другой оплаченной сделку не трогает |
+| Какая заявка «основная» в таблице 5.6 | При отмене — по состоянию до изменения; при остальных статусах — после; заявка, которая перестала быть основной, передаёт стадию новой основной, если та не оплачена; стадия не падает с «Бронь» на «Лид», пока другая заявка сделки в статусе `booked` | Отменённая никогда не основная «после»; оплата неосновной делает её основной и должна двинуть сделку; перевод заявки в `new` при другой оплаченной сделку не трогает |
 | Что считать «оплаченной сделкой» для `confirmPaid` | Есть заявка `paid` или стадия `paid`/`in_trip` | Сделка могла дойти до оплаты без заявки |
-| `reopen` и заявки | Та же таблица 5.6, что при `PATCH`: возврат на `lead` переводит `paid` основной заявки в `in_progress`; отменённые заявки не воскресают | Один путь для всех действий менеджера; деньги менеджер решает сам, журнала платежей в этом этапе нет |
+| `reopen` и заявки | Первая таблица 5.6, кроме оплаченной заявки: `paid` не меняется; отменённые заявки не воскресают | Возврат в работу — не возврат денег: деньги менеджер решает сам, журнала платежей в этом этапе нет |
 | `reopen` стёртого клиента | 409 `DEAL_CUSTOMER_ERASED` | Новых дел для стёртых нет (раздел 4.3) |
 | Окно дат | Годы 2000–2100 для `tripFrom`, `tripTo`, `paymentDueOn`; `tripFrom ≤ tripTo` (в теле — 400 схемы, с уже записанной датой — 400 `DEAL_DATES_INVERTED`) | Курсор `tripFrom` держит шесть цифр дня от 1970 (перенос части 3); опечатка в годе — ошибка |
 | Комментарий у стёртого | `comment` в `PATCH /deals`, `POST lose`, `lostComment` при закрытии из заявки — 409 `DEAL_CUSTOMER_ERASED`; без комментария можно | Перенос части 1: стирание не должно возвращать свободный текст |
 | Причина `other` у стёртого | Нельзя (нужен комментарий) — выбрать другую | Следствие строки выше |
 | Запись `assigned` | `manager_id` — новый ответственный (пусто при снятии), как у задачи; кто сделал — `actor` | Так история показывает, на кого назначили |
-| Снятый ответственный | Вернётся из диалога следующим прогоном, если диалог всё ещё у менеджера — принято | Перенос части 2: снимать в диалоге нельзя (это путь диалога, `takeover`), а сделка следует за диалогом |
+| Снятый ответственный | Вернётся при следующем чтении сделки задачей (когда изменится её диалог), если диалог всё ещё у менеджера — принято | Перенос части 2: снимать в диалоге нельзя (это путь диалога, `takeover`), а сделка следует за диалогом |
 | Сумма и валюта | Только вместе, валюта — три заглавные буквы | Проверка `deals_amount_check`; валюты в базе записаны так же |
 | Комментарий к смене стадии | В той же записи истории; без смены стадии — отдельная запись `comment` | Как у заявки: статус с комментарием — одна строка |
 
@@ -66,6 +66,7 @@
 | 3 | `Tests  4094` (`4093 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  422`; `pnpm build` — 0 |
 | 4 | `Tests  4123` (`4122 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  423`; типы, линтер, формат прошли; `pnpm build` — 0 |
 | 5 | `Tests  4123` (`4122 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  423`; типы, линтер, формат прошли; `pnpm build` — 0; `git diff main` по путям AI — 0 строк |
+| Исправления построчной проверки | `Tests  4127` (`4126 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  423`; типы, линтер, формат — 0; `pnpm build` — 0 |
 
 ---
 ### Task 1: Контракты записи
@@ -1057,6 +1058,22 @@ describe('what a change of status does to the deal', () => {
     });
   });
 
+  it('follows the new main lead when the main one stops being paid', () => {
+    expect(
+      planOfLeadStatus([lead('b', 'new'), lead('a', 'paid')], 'a', 'in_progress', 'paid'),
+    ).toEqual({ kind: 'stage', stage: 'lead' });
+    expect(planOfLeadStatus([lead('b', 'booked'), lead('a', 'paid')], 'a', 'new', 'paid')).toEqual({
+      kind: 'stage',
+      stage: 'booked',
+    });
+  });
+
+  it('keeps the deal booked while another lead is still booked', () => {
+    expect(
+      planOfLeadStatus([lead('b', 'new'), lead('a', 'booked')], 'b', 'in_progress', 'booked'),
+    ).toEqual({ kind: 'none' });
+  });
+
   it('leaves the stage when another paid lead stays the main one', () => {
     expect(planOfLeadStatus([lead('b', 'paid'), lead('a', 'paid')], 'b', 'new', 'paid')).toEqual({
       kind: 'none',
@@ -1223,7 +1240,9 @@ export type LeadStatusPlan =
 /**
  * What a change of a lead's status does to its open deal (5.6). `before` — the leads of the deal,
  * newest first. A cancelled lead is judged as it was (it is never main after it); any other status
- * as it will be: a payment makes a lead main, and a paid lead elsewhere keeps the stage.
+ * as it will be, and a lead that stops being main hands the stage to the new main one, unless that
+ * one is paid: a payment makes a lead main, and a paid lead elsewhere keeps the stage. The stage
+ * does not fall from booked to lead while another lead is still booked.
  */
 export function planOfLeadStatus(
   before: readonly LeadOfDeal[],
@@ -1236,9 +1255,21 @@ export function planOfLeadStatus(
     if (mainOf(before)?.id !== leadId) return { kind: 'none' };
     return after.some((row) => row.status !== 'cancelled') ? { kind: 'none' } : { kind: 'lost' };
   }
-  if (mainOf(after)?.id !== leadId) return { kind: 'none' };
-  const next = stageForLeadStatus(status, stage);
-  return next === null ? { kind: 'none' } : { kind: 'stage', stage: next };
+  const main = mainOf(after);
+  const wasMain = mainOf(before)?.id === leadId;
+  // Stopped being main: the stage follows the lead that is main now, unless that one is paid.
+  if (main === undefined || (main.id !== leadId && (!wasMain || main.status === 'paid'))) {
+    return { kind: 'none' };
+  }
+  const next = stageForLeadStatus(main.status, stage);
+  if (next === null) {
+    return { kind: 'none' };
+  }
+  // A live booking of another lead keeps the deal booked: its payment term is still running.
+  if (next === 'lead' && after.some((row) => row.id !== main.id && row.status === 'booked')) {
+    return { kind: 'none' };
+  }
+  return { kind: 'stage', stage: next };
 }
 
 /** What the deal should say again after its leads changed (5.3); empty when a manager edited it. */
@@ -1468,7 +1499,7 @@ export async function noteInstagramSource(db: Db, customerId: string): Promise<v
 
 Run: `pnpm exec vitest run apps/api/src/deals/deal-links.spec.ts`
 
-Expected: `Tests  41 passed (41)`
+Expected: `Tests  43 passed (43)`
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -2234,11 +2265,38 @@ describe('the changes of a deal', () => {
       ]);
     });
 
-    it('moves the main lead as a stage set by hand does, and raises no cancelled one', async () => {
+    it('keeps a paid lead paid, and raises no cancelled one', async () => {
       const deal = await world.deal('returned', ['cancelled', 'paid']);
       await world.call('POST', `/deals/${deal.id}/reopen`, { body: { stage: 'lead' } });
-      expect((await world.lead(deal.leadIds[1]!)).status).toBe('in_progress');
+      expect((await world.lead(deal.leadIds[1]!)).status).toBe('paid');
       expect((await world.lead(deal.leadIds[0]!)).status).toBe('cancelled');
+    });
+
+    it('moves a main lead that is not paid', async () => {
+      const deal = await world.deal('returned', ['booked']);
+      await world.call('POST', `/deals/${deal.id}/reopen`, { body: { stage: 'lead' } });
+      expect((await world.lead(deal.leadIds[0]!)).status).toBe('in_progress');
+    });
+
+    it('answers 409, not 500, when another open deal appears during the reopening', async () => {
+      const deal = await world.deal('lost');
+      const rival = await world.pool.connect();
+      try {
+        await rival.query('BEGIN');
+        await rival.query(
+          `INSERT INTO deals (customer_id, conversation_id, stage, facts_since)
+           VALUES ($1, $2, 'new_contact', $3)`,
+          [deal.customerId, deal.conversation.id, HOUR_AGO],
+        );
+        const reopen = world.call('POST', `/deals/${deal.id}/reopen`, { body: { stage: 'lead' } });
+        await world.oneQueryWaits();
+        await rival.query('COMMIT');
+        const answer = await reopen;
+        expect(answer.statusCode).toBe(409);
+        expect(world.codeOf(answer)).toBe(DealErrorCode.openExists);
+      } finally {
+        rival.release();
+      }
     });
 
     it('refuses an open deal and a second open one of the customer: 409', async () => {
@@ -2412,7 +2470,7 @@ describe('the changes of a deal', () => {
 
 Run: `pnpm exec vitest run apps/api/test/deal-changes-api.int-spec.ts`
 
-Expected: `Tests  54 failed | 1 passed (55)`: маршрутов нет, ответ 404
+Expected: `Tests  56 failed | 1 passed (57)`: маршрутов нет, ответ 404
 
 - [ ] **Step 3: Запись и маршруты**
 
@@ -2423,10 +2481,10 @@ import type { DealLose, DealNoteView, DealStage, DealUpdate } from '@amin/contra
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, ne, sql } from 'drizzle-orm';
 import type pg from 'pg';
-import { withoutCustomerData } from '../conversations/data-error.js';
+import { ConversationsDataError, withoutCustomerData } from '../conversations/data-error.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
-import { isUniqueViolation } from '../db/errors.js';
+import { PgErrorCode } from '../db/errors.js';
 import {
   conversations,
   customerNotes,
@@ -2740,7 +2798,11 @@ export class DealsStore {
             events.push({ dealId: id, at, kind: 'assigned', actor: 'manager', managerId });
           }
           const before = await leadsOfDeal(tx, id);
-          const after = await moveMainLead(tx, before, stage, managerId);
+          // Back in work is not a refund: a paid lead stays paid until a manager changes it.
+          const after =
+            mainOf(before)?.status === 'paid'
+              ? before
+              : await moveMainLead(tx, before, stage, managerId);
           if (after !== before) Object.assign(values, recomputedDetails(deal, after));
           await tx.update(deals).set(values).where(eq(deals.id, id));
           await tx.insert(dealEvents).values(events);
@@ -2748,7 +2810,13 @@ export class DealsStore {
         }),
       );
     } catch (error) {
-      if (isUniqueViolation(error, 'deals_open_customer_key')) return 'open_exists';
+      if (
+        error instanceof ConversationsDataError &&
+        error.code === PgErrorCode.uniqueViolation &&
+        error.constraint === 'deals_open_customer_key'
+      ) {
+        return 'open_exists';
+      }
       throw error;
     }
   }
@@ -3098,7 +3166,7 @@ export class DealsAdminModule {}
 
 Run: `pnpm exec vitest run apps/api/test/deal-changes-api.int-spec.ts`
 
-Expected: `Tests  55 passed (55)`
+Expected: `Tests  57 passed (57)`
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -3943,13 +4011,13 @@ edit('docs/superpowers/specs/2026-11-09-crm-funnel-design.md', [
 
 - Новая сделка вручную: `new_contact`, `stage_source = 'auto'`, ответственный — создавший **[решение автора]**.
 - `PATCH /deals/:id` со стадией у закрытой сделки — 409 `DEAL_CLOSED`, остальные поля можно **[решение автора]**.
-- В таблице 5.6 основная заявка определяется при отмене — по состоянию до изменения, при остальных статусах — после него **[решение автора]**.
+- В таблице 5.6 основная заявка определяется при отмене — по состоянию до изменения, при остальных статусах — после него; заявка, которая перестала быть основной, передаёт стадию новой основной, если та не оплачена; стадия не падает с «Бронь» на «Лид», пока другая заявка сделки в статусе `booked` **[решение автора]**.
 - Подтверждение `confirmPaid` нужно, если у сделки есть заявка `paid` или она на `paid`/`in_trip` **[решение автора]**.
-- `POST /deals/:id/reopen` двигает основную заявку по первой таблице 5.6: возврат на `lead` переводит её из `paid` в `in_progress`, на `booked` — в `booked`. Отменённые заявки не воскрешает; у стёртого клиента — 409 **[решение автора]**.
+- `POST /deals/:id/reopen` двигает основную заявку по первой таблице 5.6, кроме оплаченной: `paid` не меняется, деньги решает менеджер. Отменённые заявки не воскрешает; у стёртого клиента — 409 **[решение автора]**.
 - Даты `tripFrom`, `tripTo`, `paymentDueOn` — годы 2000–2100, `tripFrom ≤ tripTo` **[решение автора]**.
 - Комментарий к сделке стёртого клиента — 409 `DEAL_CUSTOMER_ERASED`; без комментария закрывать и двигать можно **[решение автора]**.
 - Запись истории `assigned`: в `manager_id` — новый ответственный (пусто при снятии), кто сделал — `actor` **[решение автора]**.
-- Ответственный, снятый со сделки при диалоге у менеджера, вернётся следующим прогоном задачи (раздел 5.5) **[решение автора]**.
+- Ответственный, снятый со сделки при диалоге у менеджера, вернётся при следующем чтении сделки задачей (когда изменится её диалог), если диалог всё ещё у менеджера (раздел 5.5) **[решение автора]**.
 - Сумма и валюта меняются только вместе, валюта — три заглавные буквы **[решение автора]**.
 """,
     ),
@@ -3958,13 +4026,13 @@ edit('docs/superpowers/specs/2026-11-09-crm-funnel-design.md', [
         """| 22 | Цель 50 мс — только у вида «Открытые» (с поиском `q` — 100 мс); у «Закрытых» и «Всех» цели нет, замер 57–65 мс записан в плане части 3 | 12 |
 | 23 | Сделка вручную — `new_contact`, стадия остаётся за фактами, ответственный — создавший | 5.7 |
 | 24 | Стадию закрытой сделки меняет только `reopen`; остальные поля можно | 5.7 |
-| 25 | Основная заявка в таблице 5.6: при отмене — до изменения, иначе — после | 5.7 |
+| 25 | Основная заявка в таблице 5.6: при отмене — до изменения, иначе — после; перестала быть основной — стадия по новой основной, кроме оплаченной; живая бронь другой заявки не даёт стадии упасть на «Лид» | 5.7 |
 | 26 | `confirmPaid` — при заявке `paid` или стадии `paid`/`in_trip` | 5.7 |
-| 27 | `reopen` применяет первую таблицу 5.6, в том числе `paid` → `in_progress` основной заявки при возврате на `lead`; стёртому клиенту — отказ | 5.7 |
+| 27 | `reopen` применяет первую таблицу 5.6, кроме оплаченной заявки: `paid` не меняется; стёртому клиенту — отказ | 5.7 |
 | 28 | Даты — годы 2000–2100, порядок дат | 5.7 |
 | 29 | Комментарий на сделке стёртого клиента — отказ | 5.7 |
 | 30 | В `assigned` — новый ответственный, кто сделал — `actor` | 5.7 |
-| 31 | Снятый ответственный возвращается из диалога | 5.7 |
+| 31 | Снятый ответственный вернётся при следующем чтении сделки задачей (когда изменится её диалог), если диалог всё ещё у менеджера | 5.7 |
 | 32 | Сумма и валюта только вместе | 5.7 |
 """,
     ),
@@ -3977,6 +4045,10 @@ edit('docs/superpowers/plans/2026-11-09-stage-8/README.md', [
 | Часть 4 | Коды ошибок записи (`DEAL_CLOSED`, `DEAL_OPEN_EXISTS`, `DEAL_CUSTOMER_ERASED`, `DEAL_PAID_CONFIRM_REQUIRED`, `DEAL_LOST_REASON_REQUIRED`) панель показывает словами; карточка заявки при `DEAL_LOST_REASON_REQUIRED` спрашивает причину (раздел 8.5) | Часть 6 |
 | Часть 4 | `reopen` не запрещает причину `merged`: проигравшая сделка объединения останется без заявок и может вернуться в работу, если у оставшейся нет открытой | Часть 9 |
 | Часть 4 | `readSearch` (`deal-facts.ts`) не ограничивает год дат из `search_tours`: окно 2000–2100 проверяет только `PATCH /deals/:id`; нужна та же проверка, если у поставщика появятся такие даты | Отдельная мелкая правка |
+| Часть 4 | Взятие диалога (assignLeads) и PATCH /leads могут встать во взаимоблокировку при двух заявках без ответственного: один запрос получит 500 без потери данных; если встретится в журнале — брать заявки в одном порядке | Раздел 8 карты |
+| Часть 4 | Событие assigned: manager в карточке — новый ответственный, не автор; при снятии пусто; панель пишет «назначен X» / «снят» | Часть 6 |
+| Часть 4 | Объединение меняет customer_id сделки и удаляет клиента: ожидавший lockDeal получит 404 по живой сделке или старого клиента; перечитывать клиента после блокировки либо повторять | Часть 9 |
+| Часть 4 | При снятии ответственного панель предупреждает, если диалог закреплён за менеджером: снятый вернётся при следующем чтении сделки задачей | Часть 6 |
 """,
     ),
 ])

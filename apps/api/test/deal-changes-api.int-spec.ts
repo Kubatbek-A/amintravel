@@ -557,11 +557,38 @@ describe('the changes of a deal', () => {
       ]);
     });
 
-    it('moves the main lead as a stage set by hand does, and raises no cancelled one', async () => {
+    it('keeps a paid lead paid, and raises no cancelled one', async () => {
       const deal = await world.deal('returned', ['cancelled', 'paid']);
       await world.call('POST', `/deals/${deal.id}/reopen`, { body: { stage: 'lead' } });
-      expect((await world.lead(deal.leadIds[1]!)).status).toBe('in_progress');
+      expect((await world.lead(deal.leadIds[1]!)).status).toBe('paid');
       expect((await world.lead(deal.leadIds[0]!)).status).toBe('cancelled');
+    });
+
+    it('moves a main lead that is not paid', async () => {
+      const deal = await world.deal('returned', ['booked']);
+      await world.call('POST', `/deals/${deal.id}/reopen`, { body: { stage: 'lead' } });
+      expect((await world.lead(deal.leadIds[0]!)).status).toBe('in_progress');
+    });
+
+    it('answers 409, not 500, when another open deal appears during the reopening', async () => {
+      const deal = await world.deal('lost');
+      const rival = await world.pool.connect();
+      try {
+        await rival.query('BEGIN');
+        await rival.query(
+          `INSERT INTO deals (customer_id, conversation_id, stage, facts_since)
+           VALUES ($1, $2, 'new_contact', $3)`,
+          [deal.customerId, deal.conversation.id, HOUR_AGO],
+        );
+        const reopen = world.call('POST', `/deals/${deal.id}/reopen`, { body: { stage: 'lead' } });
+        await world.oneQueryWaits();
+        await rival.query('COMMIT');
+        const answer = await reopen;
+        expect(answer.statusCode).toBe(409);
+        expect(world.codeOf(answer)).toBe(DealErrorCode.openExists);
+      } finally {
+        rival.release();
+      }
     });
 
     it('refuses an open deal and a second open one of the customer: 409', async () => {
