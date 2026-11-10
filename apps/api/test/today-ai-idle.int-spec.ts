@@ -7,6 +7,7 @@ import {
   ruleAdmits,
 } from '../src/conversations/contact-policy.js';
 import {
+  aiTurns,
   type Channel,
   conversations,
   customerIdentities,
@@ -424,6 +425,32 @@ describe('GET /today: a customer nobody answers', () => {
       await identify(conversation.customerId, [wa('phone', PHONE)]);
 
       await expect(read()).resolves.toMatchObject({ total: 0 });
+    });
+
+    const turnOf = async (leaseUntil: Date) => {
+      await set('ai.enabled', true);
+      await set('whatsapp.allowedNumbers', [PHONE]);
+      const conversation = await unanswered();
+      await identify(conversation.customerId, [wa('phone', PHONE)]);
+      await world.db.insert(aiTurns).values({
+        conversationId: conversation.id,
+        leaseUntil,
+        restarts: 0,
+      });
+    };
+
+    it('is no case while a turn of the AI is running', async () => {
+      await turnOf(new Date(Date.now() + MINUTE));
+
+      await expect(read()).resolves.toMatchObject({ total: 0 });
+    });
+
+    it('is a case when the worker of the turn is gone', async () => {
+      await turnOf(ago(MINUTE));
+
+      const { items } = await read();
+
+      expect(items[0]).toMatchObject({ attention: 'late_message' });
     });
 
     it('leaves the queue when the AI is switched on', async () => {

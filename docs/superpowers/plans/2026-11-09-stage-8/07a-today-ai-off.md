@@ -16,10 +16,10 @@
 
 **Как определяется дело, и почему так.** Метка `attention` не ставится (`ai-turns.ts`: у `disabled` и `not_listed` нет записи в `ATTENTION_OF`, и этот файл менять нельзя), значит дело определяется при чтении — по состоянию диалога и настройкам этого момента. Проверки — те же и в том же порядке, что в `#gate` `ai-turns.ts`:
 
-- База: диалог открыт, режим `ai`, метки нет (иначе дело уже показывает `CustomerWaitingSource`), `last_message_at = last_customer_message_at` — последнее слово за клиентом (как у `customer_waiting` в режиме `human`), и оно младше `AI_IDLE_WINDOW_DAYS` (7 дней): клиента старше окна ведёт `deal_stuck`, диалог остаётся непрочитанным.
+- База: диалог открыт, режим `ai`, метки нет (иначе дело уже показывает `CustomerWaitingSource`), `last_message_at = last_customer_message_at` — последнее слово за клиентом (как у `customer_waiting` в режиме `human`), и оно младше `AI_IDLE_WINDOW_DAYS` (7 дней): клиента старше окна ведёт `deal_stuck` (открытая сделка, кроме `paid` и `in_trip`), иначе он только непрочитан в «Диалогах».
 - `ai.enabled = false` — дело у любого такого диалога, причина `ai_disabled`, правило не смотрится (как в `#gate`: `disabled` раньше `not_listed`).
 - `ai.enabled = true` — дело только у диалога, контакт которого правило канала не пропускает, причина `ai_not_listed`. У WhatsApp правило — разрешённые номера или «Отвечать всем» с исключениями, у Instagram — имена `INSTAGRAM_ALLOWED_USERNAMES` или `*`.
-- `ai.enabled = true`, контакт допущен, `ai_due_at IS NULL`, последнее слово клиента старше `whatsapp.maxReplyAgeMinutes` — AI не ответит (`#gate`: `late`), причина `late_message` (`aiMissedQuery`).
+- `ai.enabled = true`, контакт допущен, `ai_due_at IS NULL`, нет хода под живой арендой, последнее слово клиента старше `whatsapp.maxReplyAgeMinutes` — AI не ответит (`#gate`: `late`), причина `late_message` (`aiMissedQuery`).
 
 Настройки читаются один раз на запрос через кэш (`SettingsService.get`, `ContactPolicy.cachedRule` — как вебхук): запрос базы на настройки не чаще раза в 30 с на процесс и один на всех одновременных; очередь и так читается не чаще раза в 3 с на вкладку.
 
@@ -33,8 +33,9 @@
 | Тексты | «Ждёт менеджера: AI выключен», «Контакт вне списка: ответить из админки нельзя» + время, как у меток | Причина ai_not_listed — это правило платформы: ответ из админки заблокирован, снять дело можно закрытием диалога |
 | Менеджер взял диалог | Источник дело снимает; пока менеджер не ответил, остаётся обычное «клиент ждёт» у ответственного (режим `human`, последнее слово клиента — правило раздела 6) | Клиент всё ещё ждёт ответа; менять поведение `CustomerWaitingSource` здесь незачем. В очереди «ничьих» дела больше нет |
 | AI снова включён | Дело уходит сразу, только пока AI ещё может ответить (младше whatsapp.maxReplyAgeMinutes); старше, ход не назначен — дело снова в очереди с причиной late_message, чтобы клиента не потеряли. | Старый вопрос сам AI не подхватит: ответит менеджер |
+| Менеджер вернул диалог AI | Дело остаётся или появляется: сразу, если слово старше whatsapp.maxReplyAgeMinutes, иначе после этого срока, с причиной late_message | Возврат не назначает ход, AI не ответит; снять дело можно ответом или закрытием |
 | `Сегодня` и кэш настроек | Изменение настроек видно в пределах кэша (до 60 с в другом процессе, сразу в том, что её записал) | Как у `crm.stuckDays*`; для запросов, где важна свежесть (отправка), `ContactPolicy.rule` остаётся |
-| Индекс | Не добавляется | Замер задачи 3: с окном 7 дней `Seq Scan` по `conversations` занимает 4,8 мс из 10,4 (797 строк), индекс этого не убирает |
+| Индекс | Не добавляется | Замер задачи 3: с окном 7 дней источник читается за 15–17 мс, очередь целиком 64–80 мс при цели 100; частичный индекс убрал бы `Seq Scan` (4,9 → 0,55 мс) и сэкономил около 5 мс, этого не нужно |
 | Тестовый чат | Ничего не требуется | Он не хранится в `conversations` (`ai_runs.source = 'test_chat'`, диалога нет) |
 
 **Известное ограничение.** Сообщение, пришедшее при выключенном AI, новый ход AI не получает; после включения оно видно в очереди как late_message, а AI ответит только на следующее сообщение. Записано в «Переносы» карты; менять пути AI здесь нельзя. Дела, появившиеся при выключении AI у всех диалогов сразу, — ожидаемо: это и есть то, что просил владелец. Новые сообщения контакта вне правила канала не сохраняются (conversations-store.ts): показать их очередь не может; в ней только диалоги, контакт которых был допущен раньше.
@@ -221,6 +222,7 @@ import {
   ruleAdmits,
 } from '../src/conversations/contact-policy.js';
 import {
+  aiTurns,
   type Channel,
   conversations,
   customerIdentities,
@@ -640,6 +642,32 @@ describe('GET /today: a customer nobody answers', () => {
       await expect(read()).resolves.toMatchObject({ total: 0 });
     });
 
+    const turnOf = async (leaseUntil: Date) => {
+      await set('ai.enabled', true);
+      await set('whatsapp.allowedNumbers', [PHONE]);
+      const conversation = await unanswered();
+      await identify(conversation.customerId, [wa('phone', PHONE)]);
+      await world.db.insert(aiTurns).values({
+        conversationId: conversation.id,
+        leaseUntil,
+        restarts: 0,
+      });
+    };
+
+    it('is no case while a turn of the AI is running', async () => {
+      await turnOf(new Date(Date.now() + MINUTE));
+
+      await expect(read()).resolves.toMatchObject({ total: 0 });
+    });
+
+    it('is a case when the worker of the turn is gone', async () => {
+      await turnOf(ago(MINUTE));
+
+      const { items } = await read();
+
+      expect(items[0]).toMatchObject({ attention: 'late_message' });
+    });
+
     it('leaves the queue when the AI is switched on', async () => {
       const conversation = await unanswered(JUST_WRITTEN);
       await identify(conversation.customerId, [wa('phone', PHONE)]);
@@ -766,6 +794,7 @@ import { ContactPolicy, type ContactRule } from '../../conversations/contact-pol
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
 import {
+  aiTurns,
   type Channel,
   CHANNELS,
   conversations,
@@ -777,10 +806,10 @@ import { conversationRowsQuery, fromConversations } from './today-rows.js';
 import { TODAY_RANK, type TodayAudience, type TodayRow, type TodaySource } from './today-source.js';
 
 /**
- * How long a case of this source lives after the customer's last word. A customer of an older
- * silence is not lost: the open deal is `deal_stuck` from `crm.stuckDaysEarly` (5 days by default)
- * on, and the conversation stays unread in «Диалоги». Without this, a word left unanswered in any
- * earlier spell of the AI being off comes back on top of the queue the next time it is off.
+ * How long a case of this source lives after the customer's last word. Past it, an open deal (not
+ * `paid` or `in_trip`) is `deal_stuck` from `crm.stuckDaysEarly` (5 days by default) on; a customer
+ * without such a deal stays only unread in «Диалоги». Without the window, a word left unanswered in
+ * any earlier spell of the AI being off comes back on top of the queue the next time it is off.
  */
 export const AI_IDLE_WINDOW_DAYS = 7;
 
@@ -839,6 +868,9 @@ export function aiIdleQuery(db: Db, audience: TodayAudience, limit: number, stat
   return conversationRowsQuery(db, audience, limit, condition, SINCE);
 }
 
+/** A turn under a live lease: the AI is answering. A lease run out is a worker gone, and counts for nothing. */
+const TURN_RUNNING = sql`${conversations.id} in (select ${aiTurns.conversationId} from ${aiTurns} where ${aiTurns.status} = 'running' and ${aiTurns.leaseUntil} > now())`;
+
 /**
  * The AI is on and the contact admitted, but nothing is due and the customer's last word is past
  * `whatsapp.maxReplyAgeMinutes`: the AI will not answer it (`#gate`: `late`), and only a new message
@@ -852,7 +884,7 @@ export function aiMissedQuery(
   rules: AiIdleState['rules'],
   maxReplyAgeMinutes: number,
 ) {
-  const condition = sql`${UNANSWERED} and not ${refusedByRules(rules)} and ${conversations.aiDueAt} is null and ${conversations.lastCustomerMessageAt} < now() - make_interval(mins => ${maxReplyAgeMinutes}::int)`;
+  const condition = sql`${UNANSWERED} and not ${refusedByRules(rules)} and ${conversations.aiDueAt} is null and not ${TURN_RUNNING} and ${conversations.lastCustomerMessageAt} < now() - make_interval(mins => ${maxReplyAgeMinutes}::int)`;
   return conversationRowsQuery(db, audience, limit, condition, SINCE);
 }
 
@@ -941,7 +973,7 @@ Expected: `edited`. Настоящий вывод: `edited`.
 
 Run: `pnpm --filter @amin/api typecheck && pnpm vitest run apps/api/test/today.int-spec.ts apps/api/test/today-ai-idle.int-spec.ts`
 
-Expected: PASS. Настоящий вывод (после исправлений проверки): `Test Files  2 passed (2)`, `Tests  97 passed (97)`; типы прошли (`today.int-spec` было 56, снята одна проверка, новых 42; проверка самой матрицы мутацией при первом применении, на 38 тестах: `or`→`and` в ветке `all` выражения `refused` — падает 4 из 38, откат).
+Expected: PASS. Настоящий вывод (после исправлений проверки): `Test Files  2 passed (2)`, `Tests  99 passed (99)`; типы прошли (`today.int-spec` было 56, снята одна проверка, новых 44; проверка самой матрицы мутацией при первом применении, на 38 тестах: `or`→`and` в ветке `all` выражения `refused` — падает 4 из 38, откат).
 
 - [ ] **Step 5: Коммит**
 
@@ -1096,17 +1128,18 @@ edit('docs/superpowers/specs/2026-11-09-crm-funnel-design.md', [
      "| 1 | `customer_waiting` | Диалог `status = 'open'` и: `attention IS NOT NULL` и `mode = 'ai'` (AI не смог ответить), или `mode = 'human'` и последнее сообщение от клиента (`last_message_at = last_customer_message_at`), или `mode = 'ai'` без метки, последнее сообщение от клиента, и AI выключен либо контакт вне правила канала (решение владельца 2026-11-10) | `attention_at` или `last_customer_message_at` | старые сверху |\n"),
     ("- Метка `attention` делает дело только в режиме `ai`; у диалога менеджера — последнее сообщение клиента.\n",
      "- Метка `attention` делает дело только в режиме `ai`; у диалога менеджера — последнее сообщение клиента.\n"
-     "\nДополнение 2026-11-10 (план `07a-today-ai-off.md`, решение владельца): диалог в режиме `ai` без метки, в котором последнее слово за клиентом, при `ai.enabled = false` (причина `ai_disabled`) или с контактом вне правила канала — разрешённых номеров, «Отвечать всем» с исключениями, имён Instagram (причина `ai_not_listed`) — это `customer_waiting` с причиной в поле `attention` (`TODAY_ATTENTIONS`) **[решение автора в форме]**. Настройки — из кэша, не чаще раза в 30 с на процесс. Окно 7 дней от последнего слова клиента (AI_IDLE_WINDOW_DAYS) **[решение автора]**, старше — дело ведёт deal_stuck. Включён AI, контакт в правиле — дела нет, пока AI может ответить; при ai_due_at IS NULL и слове старше whatsapp.maxReplyAgeMinutes — customer_waiting с причиной late_message.\n"),
+     "\nДополнение 2026-11-10 (план `07a-today-ai-off.md`, решение владельца): диалог в режиме `ai` без метки, в котором последнее слово за клиентом, при `ai.enabled = false` (причина `ai_disabled`) или с контактом вне правила канала — разрешённых номеров, «Отвечать всем» с исключениями, имён Instagram (причина `ai_not_listed`) — это `customer_waiting` с причиной в поле `attention` (`TODAY_ATTENTIONS`) **[решение автора в форме]**. Настройки — из кэша, не чаще раза в 30 с на процесс. Окно 7 дней от последнего слова клиента (AI_IDLE_WINDOW_DAYS) **[решение автора]**, старше — дело ведёт deal_stuck (кроме paid и in_trip), без такой сделки клиент только непрочитан в «Диалогах». Включён AI, контакт в правиле — дела нет, пока AI может ответить; при ai_due_at IS NULL и слове старше whatsapp.maxReplyAgeMinutes — customer_waiting с причиной late_message.\n"),
     ("| 60 | Неушедший ответ (failed) не снимает «клиент ждёт»: и у менеджера, и у AI | 6 |\n",
      "| 60 | Неушедший ответ (failed) не снимает «клиент ждёт»: и у менеджера, и у AI | 6 |\n"
      "| 61 | Диалог AI при выключенном AI или вне правила канала — «клиент ждёт» с причиной; значения только в контракте очереди | 6 |\n"
-     "| 62 | Окно 7 дней от последнего слова клиента у AiIdleSource (`AI_IDLE_WINDOW_DAYS`), старше — дело ведёт `deal_stuck` | 6 |\n"),
+     "| 62 | Окно 7 дней от последнего слова клиента у AiIdleSource (`AI_IDLE_WINDOW_DAYS`), старше — дело ведёт `deal_stuck` (открытая сделка, кроме `paid` и `in_trip`), без такой сделки клиент только непрочитан в «Диалогах». При AI вкл., контакте в правиле, `ai_due_at IS NULL` и слове старше `whatsapp.maxReplyAgeMinutes` — `late_message` | 6 |\n"),
 ])
 edit('docs/superpowers/plans/2026-11-09-stage-8/README.md', [
     ("| Часть 7 | Диалог в режиме ai при ai.enabled=false или вне списка номеров в «Сегодня» не виден: метки нет | Вопрос владельцу |\n",
      "| Часть 7 | ~~Диалог в режиме ai при ai.enabled=false или вне списка номеров в «Сегодня» не виден: метки нет~~ — решено: `07a-today-ai-off.md` (решение владельца 2026-11-10) | — |\n"
      "| Часть 7а | Старое сообщение AI сам не подхватит; после включения AI оно в очереди как late_message | Закрыто в плане |\n"
-     "| Часть 7а | CustomerWaitingSource (режим human, в том числе preexisting) без окна давности: старые диалоги могут заполнить очередь; окно 7 дней есть только у AiIdleSource. Также: окно короче crm.stuckDaysEarly при значении настройки > 7 | Вопрос владельцу |\n"),
+     "| Часть 7а | CustomerWaitingSource (режим human, в том числе preexisting) без окна давности: старые диалоги могут заполнить очередь; окно 7 дней есть только у AiIdleSource. Также: окно короче crm.stuckDaysEarly при значении настройки > 7 | Вопрос владельцу |\n"
+     "| Часть 7а | Клиент без открытой сделки или со сделкой paid/in_trip после 7 дней без ответа виден только непрочитанным в «Диалогах»: deal_stuck его не ведёт | Вопрос владельцу |\n"),
 ])
 print('edited')
 PY
@@ -1133,7 +1166,7 @@ pnpm build > /dev/null && main=$(grep -o 'assets/index-[^"]*\.js' apps/admin/dis
 node "/Users/gulbadam/Desktop/Own/untitled folder/.superpowers/stage3-wip/plan-tools/check-files.mjs" docs/superpowers/plans/2026-11-09-stage-8/07a-today-ai-off.md .
 ```
 
-Expected: основной файл не больше чем на 1 000 байт `gzip -9` больше `135864` (сборка `main` `6597536` перед задачей 1); `e2e` зелёный; `0 problem(s)`. Настоящий вывод: `assets/index-DEEnk3yw.js   135907` (+43 байта к `135864`); `migrate: "applied":48`, `e2e exit: 0 4 passed`, `web exit: 0`, `error lines: 0`; `2 files, 0 problem(s)`.
+Expected: основной файл не больше чем на 1 000 байт `gzip -9` больше `135864` (сборка `main` `6597536` перед задачей 1); `e2e` зелёный; `0 problem(s)`. Настоящий вывод: `assets/index-DCsIz0Zw.js   135905` (+41 байт к `135864`); `migrate: "applied":48`, `e2e exit: 0 4 passed`, `web exit: 0`, `error lines: 0`; `2 files, 0 problem(s)`.
 
 - [ ] **Step 5: Коммит плана и документов**
 

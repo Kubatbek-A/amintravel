@@ -4,6 +4,7 @@ import { ContactPolicy, type ContactRule } from '../../conversations/contact-pol
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
 import {
+  aiTurns,
   type Channel,
   CHANNELS,
   conversations,
@@ -15,10 +16,10 @@ import { conversationRowsQuery, fromConversations } from './today-rows.js';
 import { TODAY_RANK, type TodayAudience, type TodayRow, type TodaySource } from './today-source.js';
 
 /**
- * How long a case of this source lives after the customer's last word. A customer of an older
- * silence is not lost: the open deal is `deal_stuck` from `crm.stuckDaysEarly` (5 days by default)
- * on, and the conversation stays unread in «Диалоги». Without this, a word left unanswered in any
- * earlier spell of the AI being off comes back on top of the queue the next time it is off.
+ * How long a case of this source lives after the customer's last word. Past it, an open deal (not
+ * `paid` or `in_trip`) is `deal_stuck` from `crm.stuckDaysEarly` (5 days by default) on; a customer
+ * without such a deal stays only unread in «Диалоги». Without the window, a word left unanswered in
+ * any earlier spell of the AI being off comes back on top of the queue the next time it is off.
  */
 export const AI_IDLE_WINDOW_DAYS = 7;
 
@@ -77,6 +78,9 @@ export function aiIdleQuery(db: Db, audience: TodayAudience, limit: number, stat
   return conversationRowsQuery(db, audience, limit, condition, SINCE);
 }
 
+/** A turn under a live lease: the AI is answering. A lease run out is a worker gone, and counts for nothing. */
+const TURN_RUNNING = sql`${conversations.id} in (select ${aiTurns.conversationId} from ${aiTurns} where ${aiTurns.status} = 'running' and ${aiTurns.leaseUntil} > now())`;
+
 /**
  * The AI is on and the contact admitted, but nothing is due and the customer's last word is past
  * `whatsapp.maxReplyAgeMinutes`: the AI will not answer it (`#gate`: `late`), and only a new message
@@ -90,7 +94,7 @@ export function aiMissedQuery(
   rules: AiIdleState['rules'],
   maxReplyAgeMinutes: number,
 ) {
-  const condition = sql`${UNANSWERED} and not ${refusedByRules(rules)} and ${conversations.aiDueAt} is null and ${conversations.lastCustomerMessageAt} < now() - make_interval(mins => ${maxReplyAgeMinutes}::int)`;
+  const condition = sql`${UNANSWERED} and not ${refusedByRules(rules)} and ${conversations.aiDueAt} is null and not ${TURN_RUNNING} and ${conversations.lastCustomerMessageAt} < now() - make_interval(mins => ${maxReplyAgeMinutes}::int)`;
   return conversationRowsQuery(db, audience, limit, condition, SINCE);
 }
 
