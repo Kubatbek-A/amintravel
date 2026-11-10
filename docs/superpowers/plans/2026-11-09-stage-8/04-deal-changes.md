@@ -16,7 +16,7 @@
 
 **Порядок блокировок.** Каждая транзакция менеджера в этой части: **клиент `FOR KEY SHARE` → сделка `FOR UPDATE` → заявки сделки `FOR UPDATE`**. Это тот же порядок, что у `deal.sweep` (`#customer` → `#openDeal`/`#readDeal` → `leads`) и у стирания (`customer-erasure.ts`: идентичности → клиент `FOR UPDATE` → диалоги `FOR UPDATE` → сделки `FOR UPDATE` → обновление заявок). Клиент берётся `FOR KEY SHARE`, а не `FOR SHARE`, как и у задачи: `FOR KEY SHARE` конфликтует только с `FOR UPDATE`, то есть дожидается стирания и видит `erased_at`, но не мешает ответу AI, который блокирует диалог и затем пишет строку клиента (`FOR NO KEY UPDATE`), и `AiLeads.#store` (`FOR SHARE`). Строка клиента в транзакции менеджера не пишется: источник Instagram у `POST /deals` — отдельным запросом после фиксации, как у задачи. Диалог транзакции не блокируют и не пишут; `POST /deals` ссылается на него внешним ключом уже после блокировки клиента. `PATCH /leads` сначала читает `leads.deal_id` без блокировки; если сделка есть — берёт клиента и сделку, затем заявку, и перечитывает `deal_id`. Изменился (задача привязала заявку в это время) — транзакция ничего не записала, повтор с новой сделкой (до 3 раз). Доказано тестами задачи 4: запрос ждёт сделку и не держит заявку, повтор при появившейся сделке, параллельные `PATCH /deals`, `PATCH /leads` и прогоны `deal.sweep` без единого отказа.
 
-**Решения части** (спецификация их не задаёт; в спецификации CRM они помечены `[решение автора]`, строки 23–34 раздела 17):
+**Решения части** (спецификация их не задаёт; в спецификации CRM они помечены `[решение автора]`, строки 23–32 раздела 17):
 
 | Что | Значение | Почему |
 | --- | --- | --- |
@@ -24,7 +24,7 @@
 | `PATCH` закрытой сделки | `stage` — 409 `DEAL_CLOSED`, вернуть можно только `reopen`; остальные поля можно | Поправить сумму у завершённой поездки нужно; смена стадии закрытой обошла бы правила `reopen` |
 | Какая заявка «основная» в таблице 5.6 | При отмене — по состоянию до изменения; при остальных статусах — после | Отменённая никогда не основная «после»; оплата неосновной делает её основной и должна двинуть сделку; перевод заявки в `new` при другой оплаченной сделку не трогает |
 | Что считать «оплаченной сделкой» для `confirmPaid` | Есть заявка `paid` или стадия `paid`/`in_trip` | Сделка могла дойти до оплаты без заявки |
-| `reopen` и заявки | Та же таблица 5.6, что при `PATCH`; отменённые заявки не воскресают | Один путь для всех действий менеджера |
+| `reopen` и заявки | Та же таблица 5.6, что при `PATCH`: возврат на `lead` переводит `paid` основной заявки в `in_progress`; отменённые заявки не воскресают | Один путь для всех действий менеджера; деньги менеджер решает сам, журнала платежей в этом этапе нет |
 | `reopen` стёртого клиента | 409 `DEAL_CUSTOMER_ERASED` | Новых дел для стёртых нет (раздел 4.3) |
 | Окно дат | Годы 2000–2100 для `tripFrom`, `tripTo`, `paymentDueOn`; `tripFrom ≤ tripTo` (в теле — 400 схемы, с уже записанной датой — 400 `DEAL_DATES_INVERTED`) | Курсор `tripFrom` держит шесть цифр дня от 1970 (перенос части 3); опечатка в годе — ошибка |
 | Комментарий у стёртого | `comment` в `PATCH /deals`, `POST lose`, `lostComment` при закрытии из заявки — 409 `DEAL_CUSTOMER_ERASED`; без комментария можно | Перенос части 1: стирание не должно возвращать свободный текст |
@@ -34,7 +34,12 @@
 | Сумма и валюта | Только вместе, валюта — три заглавные буквы | Проверка `deals_amount_check`; валюты в базе записаны так же |
 | Комментарий к смене стадии | В той же записи истории; без смены стадии — отдельная запись `comment` | Как у заявки: статус с комментарием — одна строка |
 
-**Отступления при применении:** см. строки таблицы ниже и раздел «Переносы» карты; поведение от текста не отличается. REAL_DEVIATIONS
+**Отступления при применении:**
+
+- **Сбой вспомогательного скрипта.** Скрипт синхронизации блоков (`sync-plan.mjs`, вне репозитория) приводил блоки плана к отформатированным файлам, но в первых версиях брал все файлы, которые уже есть в дереве. Поэтому после задачи 1 в плане оказался старый код четырёх ещё не применённых файлов: `apps/api/src/deals/deals.controller.ts`, `apps/api/src/deals/deals-admin.module.ts`, `apps/api/src/leads/leads-store.ts`, `apps/api/src/leads/leads.controller.ts`. `apply-step.mjs` записал старые версии двух файлов задачи 3 (`63` и `16` строк), что заметно по его выводу и по падениям с кодом 404. Эти четыре файла восстановлены вручную из исходного текста плана (первые два — записью файла, два других — точечными правками старого файла), затем их блоки возвращены в план. Скрипт ограничен списком файлов текущей задачи. В коммитах `4d9c727` и `8eaa327` план содержит старые блоки этих файлов; блоки задачи 3 исправлены в `ad7cbef`, задачи 4 — в коммите задачи 4. Второго применения плана не было.
+- **Prettier.** Блоки `deals.ts`, `deal-links.ts`, `deal-links.spec.ts`, файлов задач 3 и 4 заменены отформатированными файлами, поведение не менялось.
+- **Блокировка клиента.** В переносе части 1 для заметки указан `FOR SHARE`; в коде `FOR KEY SHARE`, как требует более поздняя строка переносов части 2, иначе взаимоблокировка с ответом AI.
+- **Проверка порядка блокировок.** Временно заблокировал заявку раньше сделки в `PATCH /leads`: группа `order of the locks` — `Tests  4 failed | 2 passed | 23 skipped (29)`, стресс-тест тоже упал. Правка снята, файл сверен с копией.
 
 **Часть готова, когда** задачи закоммичены, `pnpm check` — код 0 (или разобранные известные падения под нагрузкой), `check-files.mjs` — 0 расхождений.
 
@@ -59,7 +64,7 @@
 | 1 | `Tests  3998` (`3997 passed`, `1 failed` — `samo-prices.spec.ts › a large answer`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  420`; типы, линтер, формат прошли; `pnpm build` — 0 |
 | 2 | `Tests  4039` (`4038 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  421`; `pnpm build` — 0 |
 | 3 | `Tests  4094` (`4093 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  422`; `pnpm build` — 0 |
-| 4 | REAL_T4 |
+| 4 | `Tests  4123` (`4122 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  423`; типы, линтер, формат прошли; `pnpm build` — 0 |
 | 5 | REAL_T5 |
 
 ---
@@ -3181,11 +3186,22 @@ describe('a lead moves its deal', () => {
       const deal = await world.deal('lead', ['new']);
       await patchLead(deal.leadIds[0]!, { status: 'booked' });
       const row = await world.row(deal.id);
-      expect(row).toMatchObject({ stage: 'booked', stageSource: 'manager', assignedManagerId: managerId() });
+      expect(row).toMatchObject({
+        stage: 'booked',
+        stageSource: 'manager',
+        assignedManagerId: managerId(),
+      });
       expect(row.factsSince.getTime()).toBeGreaterThan(HOUR_AGO.getTime());
       expect(row.touchedAt.getTime()).toBeGreaterThan(HOUR_AGO.getTime());
       expect(await world.events(deal.id)).toMatchObject([
-        { kind: 'stage', actor: 'manager', managerId: managerId(), fromStage: 'lead', toStage: 'booked', fact: 'lead_status' },
+        {
+          kind: 'stage',
+          actor: 'manager',
+          managerId: managerId(),
+          fromStage: 'lead',
+          toStage: 'booked',
+          fact: 'lead_status',
+        },
         { kind: 'assigned', actor: 'manager', managerId: managerId() },
       ]);
       expect(await world.leadEvents(deal.leadIds[0]!)).toMatchObject([
@@ -3207,9 +3223,17 @@ describe('a lead moves its deal', () => {
     });
 
     it('recounts the sum and the dates when the main lead changes', async () => {
-      const deal = await world.deal('lead', ['new', 'in_progress'], { amount: 1_100, currency: 'USD' });
+      const deal = await world.deal('lead', ['new', 'in_progress'], {
+        amount: 1_100,
+        currency: 'USD',
+      });
       await patchLead(deal.leadIds[0]!, { status: 'paid' });
-      expect(await world.row(deal.id)).toMatchObject({ stage: 'paid', amount: 1_000, tripFrom: '2026-11-03', tripTo: '2026-11-10' });
+      expect(await world.row(deal.id)).toMatchObject({
+        stage: 'paid',
+        amount: 1_000,
+        tripFrom: '2026-11-03',
+        tripTo: '2026-11-10',
+      });
     });
 
     it('moves nothing for a lead that is not the main one', async () => {
@@ -3230,8 +3254,15 @@ describe('a lead moves its deal', () => {
     });
 
     it('closes the deal with the reason and a comment', async () => {
-      const deal = await world.deal('lead', ['booked', 'cancelled'].reverse() as ['cancelled', 'booked']);
-      const response = await patchLead(deal.leadIds[1]!, { status: 'cancelled', lostReason: 'other', lostComment: 'Передумал' });
+      const deal = await world.deal(
+        'lead',
+        ['booked', 'cancelled'].reverse() as ['cancelled', 'booked'],
+      );
+      const response = await patchLead(deal.leadIds[1]!, {
+        status: 'cancelled',
+        lostReason: 'other',
+        lostComment: 'Передумал',
+      });
       expect(response.statusCode).toBe(200);
       expect(await world.row(deal.id)).toMatchObject({
         stage: 'lost',
@@ -3242,34 +3273,56 @@ describe('a lead moves its deal', () => {
         assignedManagerId: managerId(),
       });
       expect(await world.events(deal.id)).toMatchObject([
-        { kind: 'lost', actor: 'manager', fromStage: 'lead', toStage: 'lost', fact: 'lead_status', comment: 'Передумал' },
+        {
+          kind: 'lost',
+          actor: 'manager',
+          fromStage: 'lead',
+          toStage: 'lost',
+          fact: 'lead_status',
+          comment: 'Передумал',
+        },
         { kind: 'assigned' },
       ]);
     });
 
     it('refuses `other` without a comment before anything: 400', async () => {
       const deal = await world.deal('lead', ['new']);
-      const response = await patchLead(deal.leadIds[0]!, { status: 'cancelled', lostReason: 'other' });
+      const response = await patchLead(deal.leadIds[0]!, {
+        status: 'cancelled',
+        lostReason: 'other',
+      });
       expect(response.statusCode).toBe(400);
       expect((await world.lead(deal.leadIds[0]!)).status).toBe('new');
     });
 
     it('has no confirmPaid: a field too many is 400', async () => {
       const deal = await world.deal('lead', ['paid']);
-      expect((await patchLead(deal.leadIds[0]!, { status: 'cancelled', confirmPaid: true })).statusCode).toBe(400);
+      expect(
+        (await patchLead(deal.leadIds[0]!, { status: 'cancelled', confirmPaid: true })).statusCode,
+      ).toBe(400);
     });
 
     it('keeps the deal when another lead is alive, no reason needed, and recounts', async () => {
-      const deal = await world.deal('booked', ['in_progress', 'booked'], { amount: 1_100, currency: 'USD' });
+      const deal = await world.deal('booked', ['in_progress', 'booked'], {
+        amount: 1_100,
+        currency: 'USD',
+      });
       const response = await patchLead(deal.leadIds[1]!, { status: 'cancelled' });
       expect(response.statusCode).toBe(200);
-      expect(await world.row(deal.id)).toMatchObject({ stage: 'booked', amount: 1_000, stageSource: 'auto' });
+      expect(await world.row(deal.id)).toMatchObject({
+        stage: 'booked',
+        amount: 1_000,
+        stageSource: 'auto',
+      });
       expect(await world.events(deal.id)).toEqual([]);
     });
 
     it('keeps the deal when another lead is paid: the paid one is main, the sum follows, the reason is not used', async () => {
       const deal = await world.deal('paid', ['paid', 'paid'], { amount: 1_100, currency: 'USD' });
-      const response = await patchLead(deal.leadIds[1]!, { status: 'cancelled', lostReason: 'silent' });
+      const response = await patchLead(deal.leadIds[1]!, {
+        status: 'cancelled',
+        lostReason: 'silent',
+      });
       expect(response.statusCode).toBe(200);
       const row = await world.row(deal.id);
       expect(row).toMatchObject({ stage: 'paid', lostReason: null, closedAt: null, amount: 1_000 });
@@ -3285,11 +3338,20 @@ describe('a lead moves its deal', () => {
 
     it('takes no comment of an erased customer when the deal closes', async () => {
       const deal = await world.deal('lead', ['new']);
-      await world.pool.query('UPDATE customers SET erased_at = now() WHERE id = $1', [deal.customerId]);
-      const refused = await patchLead(deal.leadIds[0]!, { status: 'cancelled', lostReason: 'other', lostComment: 'Текст' });
+      await world.pool.query('UPDATE customers SET erased_at = now() WHERE id = $1', [
+        deal.customerId,
+      ]);
+      const refused = await patchLead(deal.leadIds[0]!, {
+        status: 'cancelled',
+        lostReason: 'other',
+        lostComment: 'Текст',
+      });
       expect(refused.statusCode).toBe(409);
       expect(world.codeOf(refused)).toBe(DealErrorCode.customerErased);
-      expect((await patchLead(deal.leadIds[0]!, { status: 'cancelled', lostReason: 'silent' })).statusCode).toBe(200);
+      expect(
+        (await patchLead(deal.leadIds[0]!, { status: 'cancelled', lostReason: 'silent' }))
+          .statusCode,
+      ).toBe(200);
       expect((await world.row(deal.id)).stage).toBe('lost');
     });
   });
@@ -3304,7 +3366,9 @@ describe('a lead moves its deal', () => {
         const change = patchLead(deal.leadIds[0]!, { status: 'booked' });
         await world.oneQueryWaits();
         // The request waits on the deal, so the lead is free: NOWAIT does not fail.
-        await world.pool.query('SELECT 1 FROM leads WHERE id = $1 FOR UPDATE NOWAIT', [deal.leadIds[0]]);
+        await world.pool.query('SELECT 1 FROM leads WHERE id = $1 FOR UPDATE NOWAIT', [
+          deal.leadIds[0],
+        ]);
         await holder.query('COMMIT');
         expect((await change).statusCode).toBe(200);
       } finally {
@@ -3321,7 +3385,9 @@ describe('a lead moves its deal', () => {
         await holder.query('SELECT 1 FROM deals WHERE id = $1 FOR UPDATE', [deal.id]);
         const change = world.call('PATCH', `/deals/${deal.id}`, { body: { stage: 'booked' } });
         await world.oneQueryWaits();
-        await world.pool.query('SELECT 1 FROM leads WHERE id = $1 FOR UPDATE NOWAIT', [deal.leadIds[0]]);
+        await world.pool.query('SELECT 1 FROM leads WHERE id = $1 FOR UPDATE NOWAIT', [
+          deal.leadIds[0],
+        ]);
         await holder.query('COMMIT');
         expect((await change).statusCode).toBe(200);
       } finally {
@@ -3358,7 +3424,10 @@ describe('a lead moves its deal', () => {
         await turn.query('SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE', [conversation.id]);
         const open = world.call('POST', '/deals', { body: { conversationId: conversation.id } });
         await world.oneQueryWaits();
-        await turn.query('UPDATE customers SET language = $1 WHERE id = $2', ['ru', conversation.customerId]);
+        await turn.query('UPDATE customers SET language = $1 WHERE id = $2', [
+          'ru',
+          conversation.customerId,
+        ]);
         await turn.query('COMMIT');
         expect((await open).statusCode).toBe(201);
       } finally {
@@ -3373,7 +3442,9 @@ describe('a lead moves its deal', () => {
       const statuses = ['booked', 'paid', 'in_progress'] as const;
       const requests = [];
       for (let round = 0; round < 12; round += 1) {
-        requests.push(world.call('PATCH', `/deals/${deal.id}`, { body: { stage: stages[round % 3] } }));
+        requests.push(
+          world.call('PATCH', `/deals/${deal.id}`, { body: { stage: stages[round % 3] } }),
+        );
         requests.push(patchLead(newer, { status: statuses[round % 3] }));
         requests.push(patchLead(older, { comment: `Запись ${round}` }));
       }
@@ -3382,14 +3453,19 @@ describe('a lead moves its deal', () => {
       const answers = await Promise.all(requests);
       const outcomes = await Promise.all(runs);
 
-      expect(answers.filter((answer) => answer.statusCode !== 200).map((answer) => answer.statusCode)).toEqual([]);
+      expect(
+        answers.filter((answer) => answer.statusCode !== 200).map((answer) => answer.statusCode),
+      ).toEqual([]);
       expect(outcomes.map((outcome) => outcome.failed)).toEqual([0, 0, 0]);
       expect(await world.row(deal.id)).toMatchObject({ stageSource: 'manager' });
     }, 60_000);
 
     it('gives the holder back from the conversation: taking a deal off a manager who holds its conversation lasts until the next run', async () => {
       const deal = await world.deal('lead');
-      await world.db.update(conversations).set({ assignedManagerId: managerId() }).where(eq(conversations.id, deal.conversation.id));
+      await world.db
+        .update(conversations)
+        .set({ assignedManagerId: managerId() })
+        .where(eq(conversations.id, deal.conversation.id));
       await world.call('PATCH', `/deals/${deal.id}`, { body: { assignedManagerId: managerId() } });
       await world.call('PATCH', `/deals/${deal.id}`, { body: { assignedManagerId: null } });
       expect(await world.row(deal.id)).toMatchObject({ assignedManagerId: null });
@@ -3404,7 +3480,7 @@ describe('a lead moves its deal', () => {
 
 Run: `pnpm exec vitest run apps/api/test/lead-deal-links.int-spec.ts`
 
-Expected: REAL_T4_FAIL
+Expected: `Tests  15 failed | 14 passed (29)`
 
 - [ ] **Step 3: Заявка и её сделка**
 
@@ -3425,15 +3501,31 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, getTableColumns, type SQL } from 'drizzle-orm';
 import type pg from 'pg';
 import { withoutCustomerData } from '../conversations/data-error.js';
-import { type Db, withTransaction } from '../db/client.js';
+import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import { leadEvents, leads, managers, offers, suppliers } from '../db/schema.js';
 import { microsOf, olderThan, readTimeCursor, writeTimeCursor } from '../db/time-cursor.js';
+import {
+  followLeadStatus,
+  isClosedStage,
+  type LeadStatusPlan,
+  leadsOfDeal,
+  lockDeal,
+  planOfLeadStatus,
+} from '../deals/deal-links.js';
 import { toOfferSummary } from '../search/search-store.js';
 import { fieldChangesText } from './lead-changes.js';
 
-/** What a change did: `missing` — no such lead. */
-export type LeadUpdateOutcome = 'changed' | 'unchanged' | 'missing';
+/**
+ * What a change did: `missing` — no such lead; `lost_reason_required` — it was the last lead of an
+ * open deal and no reason was given (the deal would close); `customer_erased` — a text was given
+ * for a deal of an erased customer. Nothing is written in the last two.
+ */
+export type LeadUpdateOutcome =
+  'changed' | 'unchanged' | 'missing' | 'lost_reason_required' | 'customer_erased';
+
+/** How many times a change starts over when the job linked the lead to a deal meanwhile. */
+const LEAD_UPDATE_TRIES = 3;
 
 /** The columns of a lead the queue shows, with its offer's hotel and the manager who holds it. */
 const SUMMARY = {
@@ -3507,6 +3599,8 @@ function summaryOf(row: SummaryRow): LeadSummary {
  * does what it did to the commission, the booking number and the note (stage 4, part 5: money
  * leaves a trace), and the lead becomes theirs if nobody held it. The open panels learn of it from the database
  * (`lead.updated`, migration 0024). Errors carry no customer's data (withoutCustomerData).
+ * A lead of a deal also moves the deal (stage 8, part 4; the spec of the CRM, section 5.6): the
+ * customer and the deal are locked first, as everywhere (`deals/deal-links.ts`), the lead after.
  */
 @Injectable()
 export class LeadsStore {
@@ -3599,69 +3693,115 @@ export class LeadsStore {
    * A manager's change of the lead: what differs is written, a new status and a comment go into
    * its history, a changed commission, booking number or note as one more entry after them (the
    * status as it is then on both sides), and the lead is the manager's if nobody held it.
-   * `unchanged` — everything was as given and there is no comment.
+   * `unchanged` — everything was as given and there is no comment. The lead's `deal_id` is read
+   * without a lock so the deal can be locked first; if it changed by the time the lead is locked
+   * (the job linked it), nothing was written and the change starts over with the new deal.
    */
   async update(id: string, managerId: string, change: LeadUpdate): Promise<LeadUpdateOutcome> {
-    return withoutCustomerData('change a lead', () =>
-      withTransaction(this.pool, async (tx) => {
-        const [lead] = await tx
-          .select({
-            status: leads.status,
-            supplierBookingRef: leads.supplierBookingRef,
-            commissionAmount: leads.commissionAmount,
-            note: leads.note,
-            assignedManagerId: leads.assignedManagerId,
-          })
-          .from(leads)
-          .where(eq(leads.id, id))
-          .for('update');
-        if (lead === undefined) return 'missing';
-        const values: Partial<typeof leads.$inferInsert> = {};
-        if (change.status !== undefined && change.status !== lead.status) {
-          values.status = change.status;
-        }
-        if (
-          change.supplierBookingRef !== undefined &&
-          change.supplierBookingRef !== lead.supplierBookingRef
-        ) {
-          values.supplierBookingRef = change.supplierBookingRef;
-        }
-        if (
-          change.commissionAmount !== undefined &&
-          change.commissionAmount !== lead.commissionAmount
-        ) {
-          values.commissionAmount = change.commissionAmount;
-        }
-        if (change.note !== undefined && change.note !== lead.note) values.note = change.note;
-        if (Object.keys(values).length === 0 && change.comment === undefined) return 'unchanged';
-        if (lead.assignedManagerId === null) values.assignedManagerId = managerId;
-        // A comment alone on a lead somebody holds changes no column: only its history.
-        if (Object.keys(values).length > 0) {
-          await tx.update(leads).set(values).where(eq(leads.id, id));
-        }
-        const status = values.status ?? lead.status;
-        if (values.status !== undefined || change.comment !== undefined) {
-          await tx.insert(leadEvents).values({
-            leadId: id,
-            managerId,
-            fromStatus: lead.status,
-            toStatus: status,
-            comment: change.comment ?? null,
-          });
-        }
-        const fields = fieldChangesText(lead, values);
-        if (fields !== null) {
-          await tx.insert(leadEvents).values({
-            leadId: id,
-            managerId,
-            fromStatus: status,
-            toStatus: status,
-            comment: fields,
-          });
-        }
-        return 'changed';
-      }),
-    );
+    return withoutCustomerData('change a lead', async () => {
+      for (let attempt = 0; attempt < LEAD_UPDATE_TRIES; attempt += 1) {
+        const outcome = await withTransaction(this.pool, (tx) =>
+          this.#change(tx, id, managerId, change),
+        );
+        if (outcome !== 'retry') return outcome;
+      }
+      throw new Error('the deal of a lead kept changing');
+    });
+  }
+
+  async #change(
+    tx: Tx,
+    id: string,
+    managerId: string,
+    change: LeadUpdate,
+  ): Promise<LeadUpdateOutcome | 'retry'> {
+    const [seen] = await tx.select({ dealId: leads.dealId }).from(leads).where(eq(leads.id, id));
+    if (seen === undefined) return 'missing';
+    const locked = seen.dealId === null ? undefined : await lockDeal(tx, seen.dealId);
+    const [lead] = await tx
+      .select({
+        status: leads.status,
+        supplierBookingRef: leads.supplierBookingRef,
+        commissionAmount: leads.commissionAmount,
+        note: leads.note,
+        assignedManagerId: leads.assignedManagerId,
+        dealId: leads.dealId,
+      })
+      .from(leads)
+      .where(eq(leads.id, id))
+      .for('update');
+    if (lead === undefined) return 'missing';
+    if (lead.dealId !== seen.dealId) return 'retry';
+
+    const values: Partial<typeof leads.$inferInsert> = {};
+    if (change.status !== undefined && change.status !== lead.status) {
+      values.status = change.status;
+    }
+    if (
+      change.supplierBookingRef !== undefined &&
+      change.supplierBookingRef !== lead.supplierBookingRef
+    ) {
+      values.supplierBookingRef = change.supplierBookingRef;
+    }
+    if (
+      change.commissionAmount !== undefined &&
+      change.commissionAmount !== lead.commissionAmount
+    ) {
+      values.commissionAmount = change.commissionAmount;
+    }
+    if (change.note !== undefined && change.note !== lead.note) values.note = change.note;
+    if (Object.keys(values).length === 0 && change.comment === undefined) return 'unchanged';
+
+    // The deal's side is decided before anything is written: a refusal leaves no trace.
+    let effect: { plan: LeadStatusPlan; rows: Awaited<ReturnType<typeof leadsOfDeal>> } | undefined;
+    if (values.status !== undefined && locked !== undefined && !isClosedStage(locked.deal.stage)) {
+      const rows = await leadsOfDeal(tx, locked.deal.id);
+      const plan = planOfLeadStatus(rows, id, values.status, locked.deal.stage);
+      if (plan.kind === 'lost') {
+        if (change.lostReason === undefined) return 'lost_reason_required';
+        if (change.lostComment !== undefined && locked.erased) return 'customer_erased';
+      }
+      effect = { plan, rows };
+    }
+
+    if (lead.assignedManagerId === null) values.assignedManagerId = managerId;
+    // A comment alone on a lead somebody holds changes no column: only its history.
+    if (Object.keys(values).length > 0) {
+      await tx.update(leads).set(values).where(eq(leads.id, id));
+    }
+    const status = values.status ?? lead.status;
+    if (values.status !== undefined || change.comment !== undefined) {
+      await tx.insert(leadEvents).values({
+        leadId: id,
+        managerId,
+        fromStatus: lead.status,
+        toStatus: status,
+        comment: change.comment ?? null,
+      });
+    }
+    const fields = fieldChangesText(lead, values);
+    if (fields !== null) {
+      await tx.insert(leadEvents).values({
+        leadId: id,
+        managerId,
+        fromStatus: status,
+        toStatus: status,
+        comment: fields,
+      });
+    }
+    if (effect !== undefined && locked !== undefined) {
+      await followLeadStatus(
+        tx,
+        locked.deal,
+        effect.plan,
+        effect.rows.map((row) => (row.id === id ? { ...row, status } : row)),
+        managerId,
+        change.lostReason === undefined
+          ? undefined
+          : { reason: change.lostReason, comment: change.lostComment ?? null },
+      );
+    }
+    return 'changed';
   }
 }
 ```
@@ -3681,6 +3821,7 @@ import { Body, Controller, Get, NotFoundException, Param, Patch, Query } from '@
 import * as z from 'zod';
 import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
+import { dealRefusal } from '../deals/deal-refusals.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { LeadsStore } from './leads-store.js';
 
@@ -3718,7 +3859,11 @@ export class LeadsController {
     @Body(new ZodValidationPipe(LeadUpdateSchema)) body: LeadUpdate,
     @CurrentAuth() auth: AuthContext,
   ): Promise<LeadDetails> {
-    if ((await this.store.update(id, auth.manager.id, body)) === 'missing') throw missing();
+    const outcome = await this.store.update(id, auth.manager.id, body);
+    if (outcome === 'missing') throw missing();
+    if (outcome === 'lost_reason_required' || outcome === 'customer_erased') {
+      throw dealRefusal(outcome);
+    }
     const lead = await this.store.get(id);
     if (lead === undefined) throw missing();
     return lead;
@@ -3730,7 +3875,7 @@ export class LeadsController {
 
 Run: `pnpm exec vitest run apps/api/test/lead-deal-links.int-spec.ts apps/api/test/leads-api.int-spec.ts`
 
-Expected: REAL_T4_PASS
+Expected: `Tests  36 passed (36)`
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -3800,7 +3945,7 @@ edit('docs/superpowers/specs/2026-11-09-crm-funnel-design.md', [
 - `PATCH /deals/:id` со стадией у закрытой сделки — 409 `DEAL_CLOSED`, остальные поля можно **[решение автора]**.
 - В таблице 5.6 основная заявка определяется при отмене — по состоянию до изменения, при остальных статусах — после него **[решение автора]**.
 - Подтверждение `confirmPaid` нужно, если у сделки есть заявка `paid` или она на `paid`/`in_trip` **[решение автора]**.
-- `POST /deals/:id/reopen` двигает основную заявку по первой таблице 5.6, отменённые заявки не воскрешает; у стёртого клиента — 409 **[решение автора]**.
+- `POST /deals/:id/reopen` двигает основную заявку по первой таблице 5.6: возврат на `lead` переводит её из `paid` в `in_progress`, на `booked` — в `booked`. Отменённые заявки не воскрешает; у стёртого клиента — 409 **[решение автора]**.
 - Даты `tripFrom`, `tripTo`, `paymentDueOn` — годы 2000–2100, `tripFrom ≤ tripTo` **[решение автора]**.
 - Комментарий к сделке стёртого клиента — 409 `DEAL_CUSTOMER_ERASED`; без комментария закрывать и двигать можно **[решение автора]**.
 - Запись истории `assigned`: в `manager_id` — новый ответственный (пусто при снятии), кто сделал — `actor` **[решение автора]**.
@@ -3815,7 +3960,7 @@ edit('docs/superpowers/specs/2026-11-09-crm-funnel-design.md', [
 | 24 | Стадию закрытой сделки меняет только `reopen`; остальные поля можно | 5.7 |
 | 25 | Основная заявка в таблице 5.6: при отмене — до изменения, иначе — после | 5.7 |
 | 26 | `confirmPaid` — при заявке `paid` или стадии `paid`/`in_trip` | 5.7 |
-| 27 | `reopen` применяет первую таблицу 5.6; стёртому клиенту — отказ | 5.7 |
+| 27 | `reopen` применяет первую таблицу 5.6, в том числе `paid` → `in_progress` основной заявки при возврате на `lead`; стёртому клиенту — отказ | 5.7 |
 | 28 | Даты — годы 2000–2100, порядок дат | 5.7 |
 | 29 | Комментарий на сделке стёртого клиента — отказ | 5.7 |
 | 30 | В `assigned` — новый ответственный, кто сделал — `actor` | 5.7 |
@@ -3857,7 +4002,7 @@ Expected: код 0 (настоящий результат — строка 5 т�
 
 Run: `node "/Users/gulbadam/Desktop/Own/untitled folder/.superpowers/stage3-wip/plan-tools/check-files.mjs" docs/superpowers/plans/2026-11-09-stage-8/04-deal-changes.md .`
 
-Expected: `17 files, 0 problem(s)`.
+Expected: `16 files, 0 problem(s)`.
 
 - [ ] **Step 5: Коммит**
 
