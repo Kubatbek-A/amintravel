@@ -1,0 +1,54 @@
+import type { TodayItem, TodayKind, TodayScope } from '@amin/contracts';
+import { type SQL, sql } from 'drizzle-orm';
+
+/** Who reads the queue: the manager and the scope they asked for. */
+export interface TodayAudience {
+  readonly scope: TodayScope;
+  readonly managerId: string;
+}
+
+/** One case of the queue: without the names, which only the rows on screen need. */
+export interface TodayRow {
+  readonly kind: TodayKind;
+  readonly since: Date;
+  readonly conversationId: string;
+  readonly customerId: string;
+  readonly channel: TodayItem['channel'];
+  readonly dealId: string | null;
+  readonly stage: TodayItem['stage'];
+  readonly assignedManagerId: string | null;
+  readonly attention: TodayItem['attention'];
+  readonly paymentDueOn: string | null;
+}
+
+/**
+ * One kind of case of the queue «Сегодня» (the spec of the CRM, section 6). The tasks of the next
+ * stage are a new source and a new value in TODAY_KINDS, without changing the others.
+ */
+export interface TodaySource {
+  readonly kind: TodayKind;
+  /** Lower is earlier in the queue. */
+  readonly rank: number;
+  /** The cases, oldest first, at most `limit`. */
+  items(audience: TodayAudience, limit: number): Promise<TodayRow[]>;
+}
+
+/** The order of the owner: the customer first, then a stuck deal, then a booking (question 6). */
+export const TODAY_RANK: Record<TodayKind, number> = {
+  customer_waiting: 1,
+  handed_over: 1,
+  deal_stuck: 2,
+  payment_due: 3,
+};
+
+/** How many cases one source reads; the counters are true up to this. */
+export const TODAY_SOURCE_LIMIT = 5_000;
+
+/** Injects the sources: one line in the module adds a kind. */
+export const TODAY_SOURCES = Symbol('TODAY_SOURCES');
+
+/** The condition of the scope, on the expression that names who holds the case. */
+export function inAudience(audience: TodayAudience, holder: SQL): SQL | undefined {
+  if (audience.scope === 'all') return undefined;
+  return sql`(${holder} = ${audience.managerId} or ${holder} is null)`;
+}

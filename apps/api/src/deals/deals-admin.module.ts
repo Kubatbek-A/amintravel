@@ -6,6 +6,23 @@ import { DealNotesController } from './deal-notes.controller.js';
 import { DealsController } from './deals.controller.js';
 import { DealsReader } from './deals-reader.js';
 import { DealsStore } from './deals-store.js';
+import { TodayController } from './today.controller.js';
+import { TodayReader } from './today-reader.js';
+import { CustomerWaitingSource } from './today-sources/customer-waiting.source.js';
+import { DealStuckSource } from './today-sources/deal-stuck.source.js';
+import { FailedReplySource } from './today-sources/failed-reply.source.js';
+import { HandedOverSource } from './today-sources/handed-over.source.js';
+import { PaymentDueSource } from './today-sources/payment-due.source.js';
+import { TODAY_SOURCES, type TodaySource } from './today-sources/today-source.js';
+
+/** A new source of «Сегодня» — one line here, and a value in TODAY_KINDS. */
+const TODAY_SOURCE_CLASSES = [
+  CustomerWaitingSource,
+  FailedReplySource,
+  HandedOverSource,
+  DealStuckSource,
+  PaymentDueSource,
+];
 
 /**
  * The «Сделки» section (stage 8), in the web role only: the reading and the writing of the deals,
@@ -13,7 +30,19 @@ import { DealsStore } from './deals-store.js';
  * from its global module.
  */
 @Module({
-  controllers: [DealsController, DealNotesController, DealFiltersController],
-  providers: [DealsReader, DealCardReader, DealsStore, DealFiltersStore],
+  controllers: [DealsController, DealNotesController, DealFiltersController, TodayController],
+  providers: [
+    DealsReader,
+    DealCardReader,
+    DealsStore,
+    DealFiltersStore,
+    TodayReader,
+    ...TODAY_SOURCE_CLASSES,
+    {
+      provide: TODAY_SOURCES,
+      useFactory: (...sources: TodaySource[]) => sources,
+      inject: TODAY_SOURCE_CLASSES,
+    },
+  ],
 })
 export class DealsAdminModule {}

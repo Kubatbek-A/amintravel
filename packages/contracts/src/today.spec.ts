@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import {
+  TODAY_ITEMS_MAX,
+  TODAY_KINDS,
+  TODAY_SCOPES,
+  TodayQuerySchema,
+  TodayResponseSchema,
+} from './today.js';
+
+const ID = '01923d4e-0000-7000-8000-000000000000';
+
+const ITEM = {
+  kind: 'customer_waiting',
+  since: '2026-11-10T08:00:00.000Z',
+  dealId: ID,
+  conversationId: ID,
+  customer: {
+    id: ID,
+    name: 'Айгуль',
+    manualName: null,
+    phone: '996555123456',
+    contactName: null,
+    whatsappName: null,
+    avatarUrl: null,
+    erasedAt: null,
+  },
+  channel: 'whatsapp',
+  stage: 'lead',
+  assignedManager: { id: ID, name: 'Анна' },
+  attention: null,
+  paymentDueOn: null,
+};
+
+describe('the queue «Сегодня»', () => {
+  it('has the four kinds of the owner, in order', () => {
+    expect(TODAY_KINDS).toEqual(['customer_waiting', 'handed_over', 'deal_stuck', 'payment_due']);
+    expect(TODAY_ITEMS_MAX).toBe(200);
+  });
+
+  it("opens on a manager's own and nobody's cases", () => {
+    expect(TODAY_SCOPES).toEqual(['mine_or_none', 'all']);
+    expect(TodayQuerySchema.parse({})).toEqual({ scope: 'mine_or_none' });
+    expect(TodayQuerySchema.parse({ scope: 'all' })).toEqual({ scope: 'all' });
+    expect(TodayQuerySchema.safeParse({ scope: 'someone' }).success).toBe(false);
+  });
+
+  it('reads an item with a deal, and one without', () => {
+    const counts = { customer_waiting: 1, handed_over: 0, deal_stuck: 0, payment_due: 0 };
+    expect(TodayResponseSchema.parse({ items: [ITEM], counts, total: 1 }).items).toHaveLength(1);
+    const withoutDeal = { ...ITEM, dealId: null, stage: null, assignedManager: null };
+    expect(TodayResponseSchema.safeParse({ items: [withoutDeal], counts, total: 1 }).success).toBe(
+      true,
+    );
+    expect(
+      TodayResponseSchema.safeParse({ items: [{ ...ITEM, kind: 'other' }], counts, total: 1 })
+        .success,
+    ).toBe(false);
+  });
+});

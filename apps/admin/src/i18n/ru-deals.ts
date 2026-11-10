@@ -22,6 +22,47 @@ export const deals = {
     lastAction: 'Последнее действие',
     idle: 'Дней без движения',
   },
+  // The queue of cases of a manager (stage 8, part 7), on the same namespace.
+  today: {
+    title: 'Сегодня',
+    list: 'Дела на сегодня',
+    empty: 'Дел нет. Новые появятся сами.',
+    noDeal: 'Сделки ещё нет',
+    scope: 'Чьи дела показывать',
+    scopes: {
+      mine_or_none: 'Мои и ничьи',
+      all: 'Все',
+    },
+    counts: 'Дела по видам',
+    count: '{{kind}}: {{value}}',
+    more: 'Показаны первые {{shown}} из {{total}}',
+    // By the kind of a case (TODAY_KINDS, @amin/contracts).
+    kinds: {
+      customer_waiting: 'Клиент ждёт',
+      handed_over: 'Передан менеджеру',
+      deal_stuck: 'Застряли',
+      payment_due: 'Оплата брони',
+    },
+    reasons: {
+      waiting: 'Ждёт ответа {{time}}',
+      handedOver: 'AI передал, никто не взял: {{time}}',
+      stuck: 'Нет движения {{time}}',
+      noDueDate: 'Бронь без срока оплаты {{time}}',
+      dueToday: 'Срок оплаты сегодня',
+      dueTomorrow: 'Срок оплаты завтра',
+      dueIn: 'Срок оплаты через {{days}}',
+      overdue: 'Оплата просрочена на {{days}}',
+    },
+    time: {
+      now: 'меньше минуты',
+      minutes: '{{count}} мин',
+      hours: '{{count}} ч',
+      days_one: '{{count}} день',
+      days_few: '{{count}} дня',
+      days_many: '{{count}} дней',
+      days_other: '{{count}} дня',
+    },
+  },
   // By the stage of a deal (DEAL_ALL_STAGES, @amin/contracts).
   stages: {
     new_contact: 'Новый контакт',

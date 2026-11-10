@@ -29,7 +29,7 @@ describe('the «Сделки» section', () => {
     const menu = await screen.findByRole('navigation', { name: 'Меню' });
     const links = await within(menu).findAllByRole('link');
     expect(links.slice(0, 3).map((link) => link.textContent)).toEqual([
-      'Главная',
+      'Сегодня',
       'Сделки',
       'Диалоги',
     ]);

@@ -19,6 +19,7 @@ import {
   dealCardsKey,
   dealCountsKey,
   dealListsKey,
+  todayKey,
 } from '../deals/deals-keys.js';
 import { LEADS_KEY, leadKey, leadListsKey } from '../leads/use-leads.js';
 import { showNotification } from './notifications.js';
@@ -39,11 +40,34 @@ const BATCH_MS = 200;
 
 const DEAL_LISTS = JSON.stringify(dealListsKey());
 
+/**
+ * The queue «Сегодня» is read at most this often. `deal.sweep` moves deals one by one for up to
+ * 45 s: each move is an event, and each window of 200 ms would ask again; and so would a busy
+ * minute of messages. Three seconds are still quite fresh for a list worked from the top down.
+ */
+const TODAY_GAP_MS = 3_000;
+const TODAY = JSON.stringify(todayKey());
+
 function batcher(client: QueryClient) {
   const keys = new Map<string, readonly unknown[]>();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let todayTimer: ReturnType<typeof setTimeout> | undefined;
+  let todayReadAt = Number.NEGATIVE_INFINITY;
+  const readToday = () => {
+    todayTimer = undefined;
+    todayReadAt = Date.now();
+    void client.invalidateQueries({ queryKey: todayKey() });
+  };
   const add = (queryKey: readonly unknown[]) => {
-    keys.set(JSON.stringify(queryKey), queryKey);
+    const id = JSON.stringify(queryKey);
+    if (id === TODAY) {
+      todayTimer ??= setTimeout(
+        readToday,
+        Math.max(BATCH_MS, todayReadAt + TODAY_GAP_MS - Date.now()),
+      );
+      return;
+    }
+    keys.set(id, queryKey);
     timer ??= setTimeout(flush, BATCH_MS);
   };
   function flush() {
@@ -57,7 +81,13 @@ function batcher(client: QueryClient) {
       else void client.invalidateQueries({ queryKey });
     }
   }
-  return { add, stop: () => clearTimeout(timer) };
+  return {
+    add,
+    stop: () => {
+      clearTimeout(timer);
+      clearTimeout(todayTimer);
+    },
+  };
 }
 
 /** What an event makes the panel read again: only the data it names. */
@@ -66,12 +96,14 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
     case 'conversation.updated':
       add(conversationListsKey());
       add(conversationKey(event.conversationId));
+      add(todayKey());
       // The alert of an administrator about the AI (AI_TODAY_KEY) is not read on every message:
       // it is read every few minutes and after a gap (`resync`).
       return;
     case 'conversation.handoff':
       add(conversationListsKey());
       add(conversationKey(event.conversationId));
+      add(todayKey());
       return;
     case 'lead.created':
     case 'lead.updated':
@@ -79,11 +111,16 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
       add(leadKey(event.leadId));
       // A lead may change without its deal moving; an open card shows it.
       add(dealCardsKey());
+      add(todayKey());
       return;
     case 'message.created':
     case 'message.updated':
+      add(messagesKey(event.conversationId));
+      return;
+    // A reply that did not go brings the customer back to the queue at once.
     case 'message.status':
       add(messagesKey(event.conversationId));
+      add(todayKey());
       return;
     // The alerts of the platform come in the same answer (stage 6, part 2; administrators only).
     case 'channel.status':
@@ -95,6 +132,7 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
       add(dealListsKey());
       add(dealCountsKey());
       add(dealCardKey(event.dealId));
+      add(todayKey());
       return;
     // The notes are the customer's: an open card shows them.
     case 'customer.updated':

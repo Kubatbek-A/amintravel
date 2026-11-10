@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatDateTime } from '../format.js';
 import { type FetchMock, mockFetch } from '../test/fetch-mock.js';
 import { MANAGER, renderApp } from '../test/render-app.js';
+import { withToday } from '../test/today.js';
 
 /** A manager without the admin role. */
 const STAFF = { ...MANAGER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d11', role: 'manager' } as const;
@@ -80,6 +81,7 @@ describe('the alerts of the channels', () => {
 
   it('shows nothing while all is well, nor when the alerts cannot be read', async () => {
     const api = signedIn(STAFF, { alerts: [], heldMessages: 0 });
+    withToday(api, []);
     renderApp('/');
 
     await waitFor(() =>
@@ -94,6 +96,7 @@ describe('the alerts of the channels', () => {
       status: 500,
       body: { statusCode: 500, code: 'INTERNAL_ERROR', message: 'Internal server error' },
     });
+    withToday(failing, []);
     renderApp('/');
 
     expect(await screen.findAllByText(/Анна/)).not.toHaveLength(0);
