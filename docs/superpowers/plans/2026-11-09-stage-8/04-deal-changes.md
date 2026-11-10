@@ -58,7 +58,7 @@
 | --- | --- |
 | 1 | `Tests  3998` (`3997 passed`, `1 failed` — `samo-prices.spec.ts › a large answer`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  420`; типы, линтер, формат прошли; `pnpm build` — 0 |
 | 2 | `Tests  4039` (`4038 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  421`; `pnpm build` — 0 |
-| 3 | REAL_T3 |
+| 3 | `Tests  4094` (`4093 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  422`; `pnpm build` — 0 |
 | 4 | REAL_T4 |
 | 5 | REAL_T5 |
 
@@ -1501,7 +1501,14 @@ import { vi } from 'vitest';
 import type { Db } from '../../src/db/client.js';
 import { DATABASE } from '../../src/db/database.module.js';
 import { runMigrations } from '../../src/db/migrate.js';
-import { dealEvents, deals, leadEvents, leads, type NewDeal, suppliers } from '../../src/db/schema.js';
+import {
+  dealEvents,
+  deals,
+  leadEvents,
+  leads,
+  type NewDeal,
+  suppliers,
+} from '../../src/db/schema.js';
 import { signIn, type SignedInManager } from './auth.js';
 import { createTestApp } from './create-test-app.js';
 import { createDatabase, dropDatabase } from './db-admin.js';
@@ -1572,7 +1579,11 @@ export class DealWorld {
   }
 
   /** A deal at `stage` with its leads, oldest first (the last one is the newest). */
-  async deal(stage: DealStage, statuses: readonly LeadStatus[] = [], values: Partial<NewDeal> = {}) {
+  async deal(
+    stage: DealStage,
+    statuses: readonly LeadStatus[] = [],
+    values: Partial<NewDeal> = {},
+  ) {
     const conversation = await this.fixtures.conversation({
       phone: '996555123456',
       name: 'Айгуль',
@@ -1596,7 +1607,8 @@ export class DealWorld {
         ...values,
       })
       .returning({ id: deals.id });
-    const offerIds = statuses.length === 0 ? [] : await this.fixtures.offers(this.supplierId, statuses.length);
+    const offerIds =
+      statuses.length === 0 ? [] : await this.fixtures.offers(this.supplierId, statuses.length);
     const leadIds: string[] = [];
     for (const [index, status] of statuses.entries()) {
       const price = 1_000 + index * 100;
@@ -1681,7 +1693,10 @@ describe('the changes of a deal', () => {
 
   const managerId = () => world.manager.manager.id;
   const eraseCustomer = async (customerId: string) => {
-    await world.db.update(customers).set({ erasedAt: new Date() }).where(eq(customers.id, customerId));
+    await world.db
+      .update(customers)
+      .set({ erasedAt: new Date() })
+      .where(eq(customers.id, customerId));
   };
 
   it('needs a session on every route', async () => {
@@ -1711,7 +1726,9 @@ describe('the changes of a deal', () => {
 
   it('refuses a malformed request with 400, and never fails on it', async () => {
     const deal = await world.deal('lead');
-    expect((await world.call('PATCH', '/deals/not-a-uuid', { body: { comment: 'x' } })).statusCode).toBe(400);
+    expect(
+      (await world.call('PATCH', '/deals/not-a-uuid', { body: { comment: 'x' } })).statusCode,
+    ).toBe(400);
     for (const body of [
       {},
       { stage: 'lost' },
@@ -1725,13 +1742,21 @@ describe('the changes of a deal', () => {
       expect((await world.call('PATCH', `/deals/${deal.id}`, { body })).statusCode).toBe(400);
     }
     expect((await world.call('POST', '/deals', { body: {} })).statusCode).toBe(400);
-    expect((await world.call('POST', `/deals/${deal.id}/lose`, { body: { reason: 'other' } })).statusCode).toBe(400);
+    expect(
+      (await world.call('POST', `/deals/${deal.id}/lose`, { body: { reason: 'other' } }))
+        .statusCode,
+    ).toBe(400);
     expect(
       (await world.call('POST', `/deals/${deal.id}/lose`, { body: { reason: 'customer_erased' } }))
         .statusCode,
     ).toBe(400);
-    expect((await world.call('POST', `/deals/${deal.id}/reopen`, { body: { stage: 'returned' } })).statusCode).toBe(400);
-    expect((await world.call('POST', `/deals/${deal.id}/notes`, { body: {} })).statusCode).toBe(400);
+    expect(
+      (await world.call('POST', `/deals/${deal.id}/reopen`, { body: { stage: 'returned' } }))
+        .statusCode,
+    ).toBe(400);
+    expect((await world.call('POST', `/deals/${deal.id}/notes`, { body: {} })).statusCode).toBe(
+      400,
+    );
   });
 
   it('answers 404 for a deal that does not exist', async () => {
@@ -1753,7 +1778,9 @@ describe('the changes of a deal', () => {
       const conversation = await world.fixtures.conversation({ phone: '996555000001' });
       const before = Date.now();
 
-      const response = await world.call('POST', '/deals', { body: { conversationId: conversation.id } });
+      const response = await world.call('POST', '/deals', {
+        body: { conversationId: conversation.id },
+      });
 
       expect(response.statusCode).toBe(201);
       const card = DealCardSchema.parse(response.json());
@@ -1773,7 +1800,9 @@ describe('the changes of a deal', () => {
 
     it('refuses a second open deal of the customer: 409', async () => {
       const deal = await world.deal('lead');
-      const response = await world.call('POST', '/deals', { body: { conversationId: deal.conversation.id } });
+      const response = await world.call('POST', '/deals', {
+        body: { conversationId: deal.conversation.id },
+      });
       expect(response.statusCode).toBe(409);
       expect(world.codeOf(response)).toBe(DealErrorCode.openExists);
     });
@@ -1781,34 +1810,48 @@ describe('the changes of a deal', () => {
     it('opens one deal out of two requests at once', async () => {
       const conversation = await world.fixtures.conversation({});
       const answers = await Promise.all(
-        [0, 1].map(() => world.call('POST', '/deals', { body: { conversationId: conversation.id } })),
+        [0, 1].map(() =>
+          world.call('POST', '/deals', { body: { conversationId: conversation.id } }),
+        ),
       );
       expect(answers.map((answer) => answer.statusCode).sort()).toEqual([201, 409]);
     });
 
     it('remembers the deal before it', async () => {
       const closed = await world.deal('lost');
-      const response = await world.call('POST', '/deals', { body: { conversationId: closed.conversation.id } });
+      const response = await world.call('POST', '/deals', {
+        body: { conversationId: closed.conversation.id },
+      });
       expect(DealCardSchema.parse(response.json()).previousDealId).toBe(closed.id);
     });
 
     it('answers 404 for no conversation and 409 for an erased customer', async () => {
-      const missing = await world.call('POST', '/deals', { body: { conversationId: randomUUID() } });
+      const missing = await world.call('POST', '/deals', {
+        body: { conversationId: randomUUID() },
+      });
       expect(missing.statusCode).toBe(404);
       expect(world.codeOf(missing)).toBe(DealErrorCode.conversationNotFound);
 
       const conversation = await world.fixtures.conversation({});
       await eraseCustomer(conversation.customerId);
-      const erased = await world.call('POST', '/deals', { body: { conversationId: conversation.id } });
+      const erased = await world.call('POST', '/deals', {
+        body: { conversationId: conversation.id },
+      });
       expect(erased.statusCode).toBe(409);
       expect(world.codeOf(erased)).toBe(DealErrorCode.customerErased);
     });
 
     it('names Instagram the source of a customer of Instagram, when none is set', async () => {
       const conversation = await world.fixtures.conversation({});
-      await world.db.update(conversations).set({ channel: 'instagram' }).where(eq(conversations.id, conversation.id));
+      await world.db
+        .update(conversations)
+        .set({ channel: 'instagram' })
+        .where(eq(conversations.id, conversation.id));
       await world.call('POST', '/deals', { body: { conversationId: conversation.id } });
-      const [customer] = await world.db.select().from(customers).where(eq(customers.id, conversation.customerId));
+      const [customer] = await world.db
+        .select()
+        .from(customers)
+        .where(eq(customers.id, conversation.customerId));
       expect(customer?.source).toBe('instagram');
     });
   });
@@ -1836,20 +1879,37 @@ describe('the changes of a deal', () => {
       const history = await world.leadEvents(deal.leadIds[0]!);
       expect(history).toHaveLength(status === expected ? 0 : 1);
       if (status !== expected) {
-        expect(history[0]).toMatchObject({ fromStatus: status, toStatus: expected, managerId: managerId() });
+        expect(history[0]).toMatchObject({
+          fromStatus: status,
+          toStatus: expected,
+          managerId: managerId(),
+        });
       }
     });
 
     it('takes the stage from the job, and gives the deal to the manager', async () => {
       const deal = await world.deal('lead');
-      await world.call('PATCH', `/deals/${deal.id}`, { body: { stage: 'booked', comment: 'Бронь в кабинете' } });
+      await world.call('PATCH', `/deals/${deal.id}`, {
+        body: { stage: 'booked', comment: 'Бронь в кабинете' },
+      });
       const row = await world.row(deal.id);
-      expect(row).toMatchObject({ stage: 'booked', stageSource: 'manager', assignedManagerId: managerId() });
+      expect(row).toMatchObject({
+        stage: 'booked',
+        stageSource: 'manager',
+        assignedManagerId: managerId(),
+      });
       expect(row.factsSince.getTime()).toBeGreaterThan(HOUR_AGO.getTime());
       expect(row.stageChangedAt.getTime()).toBeGreaterThan(HOUR_AGO.getTime());
       expect(row.touchedAt.getTime()).toBeGreaterThan(HOUR_AGO.getTime());
       expect(await world.events(deal.id)).toMatchObject([
-        { kind: 'stage', actor: 'manager', managerId: managerId(), fromStage: 'lead', toStage: 'booked', comment: 'Бронь в кабинете' },
+        {
+          kind: 'stage',
+          actor: 'manager',
+          managerId: managerId(),
+          fromStage: 'lead',
+          toStage: 'booked',
+          comment: 'Бронь в кабинете',
+        },
         { kind: 'assigned', actor: 'manager', managerId: managerId() },
       ]);
     });
@@ -1865,7 +1925,11 @@ describe('the changes of a deal', () => {
     it('does nothing for the stage already there', async () => {
       const deal = await world.deal('lead');
       await world.call('PATCH', `/deals/${deal.id}`, { body: { stage: 'lead' } });
-      expect(await world.row(deal.id)).toMatchObject({ stageSource: 'auto', touchedAt: HOUR_AGO, assignedManagerId: null });
+      expect(await world.row(deal.id)).toMatchObject({
+        stageSource: 'auto',
+        touchedAt: HOUR_AGO,
+        assignedManagerId: null,
+      });
       expect(await world.events(deal.id)).toEqual([]);
     });
 
@@ -1878,9 +1942,15 @@ describe('the changes of a deal', () => {
 
     it('still lets a closed deal be corrected', async () => {
       const deal = await world.deal('returned');
-      const response = await world.call('PATCH', `/deals/${deal.id}`, { body: { amount: 5_000, currency: 'USD' } });
+      const response = await world.call('PATCH', `/deals/${deal.id}`, {
+        body: { amount: 5_000, currency: 'USD' },
+      });
       expect(response.statusCode).toBe(200);
-      expect(await world.row(deal.id)).toMatchObject({ amount: 5_000, currency: 'USD', detailsByManager: true });
+      expect(await world.row(deal.id)).toMatchObject({
+        amount: 5_000,
+        currency: 'USD',
+        detailsByManager: true,
+      });
     });
 
     it('recounts the sum and the dates when the main lead changes', async () => {
@@ -1901,7 +1971,13 @@ describe('the changes of a deal', () => {
     it('writes the place, the dates and the sum, and takes them from the job', async () => {
       const deal = await world.deal('lead');
       await world.call('PATCH', `/deals/${deal.id}`, {
-        body: { destination: 'Кемер', tripFrom: '2027-02-01', tripTo: '2027-02-08', amount: 2_500.5, currency: 'EUR' },
+        body: {
+          destination: 'Кемер',
+          tripFrom: '2027-02-01',
+          tripTo: '2027-02-08',
+          amount: 2_500.5,
+          currency: 'EUR',
+        },
       });
       expect(await world.row(deal.id)).toMatchObject({
         destination: 'Кемер',
@@ -1911,41 +1987,65 @@ describe('the changes of a deal', () => {
         currency: 'EUR',
         detailsByManager: true,
       });
-      expect(await world.events(deal.id)).toMatchObject([{ kind: 'details', actor: 'manager', managerId: managerId() }]);
+      expect(await world.events(deal.id)).toMatchObject([
+        { kind: 'details', actor: 'manager', managerId: managerId() },
+      ]);
     });
 
     it('writes when payment is due without taking the details from the job', async () => {
       const deal = await world.deal('booked');
       await world.call('PATCH', `/deals/${deal.id}`, { body: { paymentDueOn: '2027-01-15' } });
-      expect(await world.row(deal.id)).toMatchObject({ paymentDueOn: '2027-01-15', detailsByManager: false });
+      expect(await world.row(deal.id)).toMatchObject({
+        paymentDueOn: '2027-01-15',
+        detailsByManager: false,
+      });
       expect(await world.events(deal.id)).toMatchObject([{ kind: 'details' }]);
     });
 
     it('clears a field with null', async () => {
-      const deal = await world.deal('lead', [], { destination: 'Кемер', amount: 10, currency: 'USD' });
-      await world.call('PATCH', `/deals/${deal.id}`, { body: { destination: null, amount: null, currency: null } });
-      expect(await world.row(deal.id)).toMatchObject({ destination: null, amount: null, currency: null });
+      const deal = await world.deal('lead', [], {
+        destination: 'Кемер',
+        amount: 10,
+        currency: 'USD',
+      });
+      await world.call('PATCH', `/deals/${deal.id}`, {
+        body: { destination: null, amount: null, currency: null },
+      });
+      expect(await world.row(deal.id)).toMatchObject({
+        destination: null,
+        amount: null,
+        currency: null,
+      });
     });
 
     it('checks the order of the dates against the one the deal has', async () => {
       const deal = await world.deal('lead', [], { tripFrom: '2027-03-10' });
-      const response = await world.call('PATCH', `/deals/${deal.id}`, { body: { tripTo: '2027-03-01' } });
+      const response = await world.call('PATCH', `/deals/${deal.id}`, {
+        body: { tripTo: '2027-03-01' },
+      });
       expect(response.statusCode).toBe(400);
       expect(world.codeOf(response)).toBe(DealErrorCode.datesInverted);
     });
 
     it('changes nothing and writes no history when all is as given', async () => {
       const deal = await world.deal('lead', [], { destination: 'Кемер' });
-      const response = await world.call('PATCH', `/deals/${deal.id}`, { body: { destination: 'Кемер' } });
+      const response = await world.call('PATCH', `/deals/${deal.id}`, {
+        body: { destination: 'Кемер' },
+      });
       expect(response.statusCode).toBe(200);
-      expect(await world.row(deal.id)).toMatchObject({ detailsByManager: false, touchedAt: HOUR_AGO });
+      expect(await world.row(deal.id)).toMatchObject({
+        detailsByManager: false,
+        touchedAt: HOUR_AGO,
+      });
       expect(await world.events(deal.id)).toEqual([]);
     });
 
     it('writes a comment alone in the history', async () => {
       const deal = await world.deal('lead');
       await world.call('PATCH', `/deals/${deal.id}`, { body: { comment: 'Перезвонить' } });
-      expect(await world.events(deal.id)).toMatchObject([{ kind: 'comment', comment: 'Перезвонить' }]);
+      expect(await world.events(deal.id)).toMatchObject([
+        { kind: 'comment', comment: 'Перезвонить' },
+      ]);
       expect((await world.row(deal.id)).touchedAt.getTime()).toBeGreaterThan(HOUR_AGO.getTime());
     });
   });
@@ -1953,18 +2053,28 @@ describe('the changes of a deal', () => {
   describe('the holder of a deal', () => {
     it('gives the deal, and the main lead if nobody holds it', async () => {
       const deal = await world.deal('lead', ['new']);
-      await world.call('PATCH', `/deals/${deal.id}`, { as: world.admin, body: { assignedManagerId: managerId() } });
+      await world.call('PATCH', `/deals/${deal.id}`, {
+        as: world.admin,
+        body: { assignedManagerId: managerId() },
+      });
       expect(await world.row(deal.id)).toMatchObject({ assignedManagerId: managerId() });
       expect(await world.lead(deal.leadIds[0]!)).toMatchObject({ assignedManagerId: managerId() });
-      expect(await world.events(deal.id)).toMatchObject([{ kind: 'assigned', actor: 'manager', managerId: managerId() }]);
+      expect(await world.events(deal.id)).toMatchObject([
+        { kind: 'assigned', actor: 'manager', managerId: managerId() },
+      ]);
     });
 
     it('leaves a lead somebody holds', async () => {
       const deal = await world.deal('lead', ['new']);
       await world.db.update(deals).set({ assignedManagerId: null }).where(eq(deals.id, deal.id));
-      await world.call('PATCH', `/deals/${deal.id}`, { body: { assignedManagerId: world.admin.manager.id } });
+      await world.call('PATCH', `/deals/${deal.id}`, {
+        body: { assignedManagerId: world.admin.manager.id },
+      });
       const leadId = deal.leadIds[0]!;
-      await world.call('PATCH', `/deals/${deal.id}`, { as: world.admin, body: { assignedManagerId: managerId() } });
+      await world.call('PATCH', `/deals/${deal.id}`, {
+        as: world.admin,
+        body: { assignedManagerId: managerId() },
+      });
       expect(await world.lead(leadId)).toMatchObject({ assignedManagerId: world.admin.manager.id });
     });
 
@@ -1972,7 +2082,9 @@ describe('the changes of a deal', () => {
       const deal = await world.deal('lead', [], { assignedManagerId: managerId() });
       await world.call('PATCH', `/deals/${deal.id}`, { body: { assignedManagerId: null } });
       expect(await world.row(deal.id)).toMatchObject({ assignedManagerId: null });
-      expect(await world.events(deal.id)).toMatchObject([{ kind: 'assigned', actor: 'manager', managerId: null }]);
+      expect(await world.events(deal.id)).toMatchObject([
+        { kind: 'assigned', actor: 'manager', managerId: null },
+      ]);
     });
 
     it('does not take a holder given with the stage for another', async () => {
@@ -1981,20 +2093,32 @@ describe('the changes of a deal', () => {
         body: { stage: 'booked', assignedManagerId: world.admin.manager.id },
       });
       expect(await world.row(deal.id)).toMatchObject({ assignedManagerId: world.admin.manager.id });
-      expect(await world.lead(deal.leadIds[0]!)).toMatchObject({ assignedManagerId: world.admin.manager.id });
+      expect(await world.lead(deal.leadIds[0]!)).toMatchObject({
+        assignedManagerId: world.admin.manager.id,
+      });
     });
 
     it('refuses a manager who does not exist or is not active: 400', async () => {
       const deal = await world.deal('lead');
-      const unknown = await world.call('PATCH', `/deals/${deal.id}`, { body: { assignedManagerId: randomUUID() } });
+      const unknown = await world.call('PATCH', `/deals/${deal.id}`, {
+        body: { assignedManagerId: randomUUID() },
+      });
       expect(unknown.statusCode).toBe(400);
       expect(world.codeOf(unknown)).toBe(DealErrorCode.managerUnknown);
 
       const [gone] = await world.db
         .insert(managers)
-        .values({ email: `gone-${randomUUID()}@example.com`, name: 'Ушёл', passwordHash: 'x', role: 'manager', active: false })
+        .values({
+          email: `gone-${randomUUID()}@example.com`,
+          name: 'Ушёл',
+          passwordHash: 'x',
+          role: 'manager',
+          active: false,
+        })
         .returning({ id: managers.id });
-      const inactive = await world.call('PATCH', `/deals/${deal.id}`, { body: { assignedManagerId: gone!.id } });
+      const inactive = await world.call('PATCH', `/deals/${deal.id}`, {
+        body: { assignedManagerId: gone!.id },
+      });
       expect(inactive.statusCode).toBe(400);
     });
   });
@@ -2008,18 +2132,37 @@ describe('the changes of a deal', () => {
       });
 
       expect(response.statusCode).toBe(200);
-      expect(DealCardSchema.parse(response.json())).toMatchObject({ stage: 'lost', lostReason: 'other', lostComment: 'Передумал', lostFromStage: 'lead' });
-      const statuses = await Promise.all(deal.leadIds.map(async (id) => (await world.lead(id)).status));
+      expect(DealCardSchema.parse(response.json())).toMatchObject({
+        stage: 'lost',
+        lostReason: 'other',
+        lostComment: 'Передумал',
+        lostFromStage: 'lead',
+      });
+      const statuses = await Promise.all(
+        deal.leadIds.map(async (id) => (await world.lead(id)).status),
+      );
       expect(statuses).toEqual(['paid', 'cancelled', 'cancelled', 'cancelled', 'cancelled']);
       const row = await world.row(deal.id);
-      expect(row).toMatchObject({ stage: 'lost', stageSource: 'manager', assignedManagerId: managerId() });
+      expect(row).toMatchObject({
+        stage: 'lost',
+        stageSource: 'manager',
+        assignedManagerId: managerId(),
+      });
       expect(row.closedAt).not.toBeNull();
       const events = await world.events(deal.id);
       expect(events).toMatchObject([
-        { kind: 'lost', actor: 'manager', fromStage: 'lead', toStage: 'lost', comment: 'Передумал' },
+        {
+          kind: 'lost',
+          actor: 'manager',
+          fromStage: 'lead',
+          toStage: 'lost',
+          comment: 'Передумал',
+        },
         { kind: 'assigned' },
       ]);
-      expect(await world.leadEvents(deal.leadIds[1]!)).toMatchObject([{ fromStatus: 'booked', toStatus: 'cancelled', managerId: managerId() }]);
+      expect(await world.leadEvents(deal.leadIds[1]!)).toMatchObject([
+        { fromStatus: 'booked', toStatus: 'cancelled', managerId: managerId() },
+      ]);
     });
 
     it('needs confirmPaid when the deal has money on it', async () => {
@@ -2029,25 +2172,34 @@ describe('the changes of a deal', () => {
         ['in_trip', []],
       ] as const) {
         const deal = await world.deal(stage, statuses);
-        const refused = await world.call('POST', `/deals/${deal.id}/lose`, { body: { reason: 'silent' } });
+        const refused = await world.call('POST', `/deals/${deal.id}/lose`, {
+          body: { reason: 'silent' },
+        });
         expect(refused.statusCode).toBe(409);
         expect(world.codeOf(refused)).toBe(DealErrorCode.paidConfirmRequired);
         expect((await world.row(deal.id)).stage).toBe(stage);
 
-        const confirmed = await world.call('POST', `/deals/${deal.id}/lose`, { body: { reason: 'silent', confirmPaid: true } });
+        const confirmed = await world.call('POST', `/deals/${deal.id}/lose`, {
+          body: { reason: 'silent', confirmPaid: true },
+        });
         expect(confirmed.statusCode).toBe(200);
       }
     });
 
     it('needs no confirmation when no money is on the deal', async () => {
       const deal = await world.deal('booked', ['booked']);
-      expect((await world.call('POST', `/deals/${deal.id}/lose`, { body: { reason: 'expensive' } })).statusCode).toBe(200);
+      expect(
+        (await world.call('POST', `/deals/${deal.id}/lose`, { body: { reason: 'expensive' } }))
+          .statusCode,
+      ).toBe(200);
       expect((await world.lead(deal.leadIds[0]!)).status).toBe('cancelled');
     });
 
     it('refuses a closed deal: 409', async () => {
       const deal = await world.deal('lost');
-      const response = await world.call('POST', `/deals/${deal.id}/lose`, { body: { reason: 'silent' } });
+      const response = await world.call('POST', `/deals/${deal.id}/lose`, {
+        body: { reason: 'silent' },
+      });
       expect(response.statusCode).toBe(409);
       expect(world.codeOf(response)).toBe(DealErrorCode.closed);
     });
@@ -2056,7 +2208,9 @@ describe('the changes of a deal', () => {
   describe('a closed deal back in work', () => {
     it('returns at the stage given, clean of its loss', async () => {
       const deal = await world.deal('lost', [], { lostComment: 'Передумал' });
-      const response = await world.call('POST', `/deals/${deal.id}/reopen`, { body: { stage: 'discovery' } });
+      const response = await world.call('POST', `/deals/${deal.id}/reopen`, {
+        body: { stage: 'discovery' },
+      });
       expect(response.statusCode).toBe(200);
       const row = await world.row(deal.id);
       expect(row).toMatchObject({
@@ -2084,7 +2238,9 @@ describe('the changes of a deal', () => {
 
     it('refuses an open deal and a second open one of the customer: 409', async () => {
       const open = await world.deal('lead');
-      const notClosed = await world.call('POST', `/deals/${open.id}/reopen`, { body: { stage: 'lead' } });
+      const notClosed = await world.call('POST', `/deals/${open.id}/reopen`, {
+        body: { stage: 'lead' },
+      });
       expect(notClosed.statusCode).toBe(409);
       expect(world.codeOf(notClosed)).toBe(DealErrorCode.notClosed);
 
@@ -2095,7 +2251,9 @@ describe('the changes of a deal', () => {
         stage: 'new_contact',
         factsSince: HOUR_AGO,
       });
-      const second = await world.call('POST', `/deals/${closed.id}/reopen`, { body: { stage: 'lead' } });
+      const second = await world.call('POST', `/deals/${closed.id}/reopen`, {
+        body: { stage: 'lead' },
+      });
       expect(second.statusCode).toBe(409);
       expect(world.codeOf(second)).toBe(DealErrorCode.openExists);
     });
@@ -2103,7 +2261,9 @@ describe('the changes of a deal', () => {
     it('refuses a deal of an erased customer: 409', async () => {
       const deal = await world.deal('lost');
       await eraseCustomer(deal.customerId);
-      const response = await world.call('POST', `/deals/${deal.id}/reopen`, { body: { stage: 'lead' } });
+      const response = await world.call('POST', `/deals/${deal.id}/reopen`, {
+        body: { stage: 'lead' },
+      });
       expect(response.statusCode).toBe(409);
       expect(world.codeOf(response)).toBe(DealErrorCode.customerErased);
     });
@@ -2114,16 +2274,25 @@ describe('the changes of a deal', () => {
       const deal = await world.deal('lead', ['new']);
       await eraseCustomer(deal.customerId);
 
-      const comment = await world.call('PATCH', `/deals/${deal.id}`, { body: { comment: 'Текст' } });
+      const comment = await world.call('PATCH', `/deals/${deal.id}`, {
+        body: { comment: 'Текст' },
+      });
       expect(comment.statusCode).toBe(409);
       expect(world.codeOf(comment)).toBe(DealErrorCode.customerErased);
-      const lose = await world.call('POST', `/deals/${deal.id}/lose`, { body: { reason: 'other', comment: 'Текст' } });
+      const lose = await world.call('POST', `/deals/${deal.id}/lose`, {
+        body: { reason: 'other', comment: 'Текст' },
+      });
       expect(lose.statusCode).toBe(409);
       expect(world.codeOf(lose)).toBe(DealErrorCode.customerErased);
       expect((await world.row(deal.id)).lostComment).toBeNull();
 
-      expect((await world.call('PATCH', `/deals/${deal.id}`, { body: { stage: 'booked' } })).statusCode).toBe(200);
-      expect((await world.call('POST', `/deals/${deal.id}/lose`, { body: { reason: 'silent' } })).statusCode).toBe(200);
+      expect(
+        (await world.call('PATCH', `/deals/${deal.id}`, { body: { stage: 'booked' } })).statusCode,
+      ).toBe(200);
+      expect(
+        (await world.call('POST', `/deals/${deal.id}/lose`, { body: { reason: 'silent' } }))
+          .statusCode,
+      ).toBe(200);
       expect((await world.row(deal.id)).stage).toBe('lost');
     });
   });
@@ -2131,14 +2300,19 @@ describe('the changes of a deal', () => {
   describe('the notes', () => {
     it('writes a note on the customer, remembers the deal, moves the clock of the deal', async () => {
       const deal = await world.deal('lead');
-      const response = await world.call('POST', `/deals/${deal.id}/notes`, { body: { text: ' Перезвонить завтра ' } });
+      const response = await world.call('POST', `/deals/${deal.id}/notes`, {
+        body: { text: ' Перезвонить завтра ' },
+      });
       expect(response.statusCode).toBe(201);
       expect(DealNoteViewSchema.parse(response.json())).toMatchObject({
         dealId: deal.id,
         text: 'Перезвонить завтра',
         manager: { id: managerId() },
       });
-      const [note] = await world.db.select().from(customerNotes).where(eq(customerNotes.dealId, deal.id));
+      const [note] = await world.db
+        .select()
+        .from(customerNotes)
+        .where(eq(customerNotes.dealId, deal.id));
       expect(note).toMatchObject({ customerId: deal.customerId, managerId: managerId() });
       expect((await world.row(deal.id)).touchedAt.getTime()).toBeGreaterThan(HOUR_AGO.getTime());
       const card = DealCardSchema.parse((await world.call('GET', `/deals/${deal.id}`)).json());
@@ -2147,13 +2321,18 @@ describe('the changes of a deal', () => {
 
     it('takes a note on a closed deal', async () => {
       const deal = await world.deal('lost');
-      expect((await world.call('POST', `/deals/${deal.id}/notes`, { body: { text: 'После' } })).statusCode).toBe(201);
+      expect(
+        (await world.call('POST', `/deals/${deal.id}/notes`, { body: { text: 'После' } }))
+          .statusCode,
+      ).toBe(201);
     });
 
     it('refuses a note on an erased customer: 409', async () => {
       const deal = await world.deal('lead');
       await eraseCustomer(deal.customerId);
-      const response = await world.call('POST', `/deals/${deal.id}/notes`, { body: { text: 'Текст' } });
+      const response = await world.call('POST', `/deals/${deal.id}/notes`, {
+        body: { text: 'Текст' },
+      });
       expect(response.statusCode).toBe(409);
       expect(world.codeOf(response)).toBe(DealErrorCode.customerErased);
     });
@@ -2166,7 +2345,9 @@ describe('the changes of a deal', () => {
         await erasure.query('SELECT 1 FROM customers WHERE id = $1 FOR UPDATE', [deal.customerId]);
         const note = world.call('POST', `/deals/${deal.id}/notes`, { body: { text: 'Поздно' } });
         await world.oneQueryWaits();
-        await erasure.query('UPDATE customers SET erased_at = now() WHERE id = $1', [deal.customerId]);
+        await erasure.query('UPDATE customers SET erased_at = now() WHERE id = $1', [
+          deal.customerId,
+        ]);
         await erasure.query('COMMIT');
         const answer = await note;
         expect(answer.statusCode).toBe(409);
@@ -2174,21 +2355,34 @@ describe('the changes of a deal', () => {
       } finally {
         erasure.release();
       }
-      expect(await world.db.select().from(customerNotes).where(eq(customerNotes.customerId, deal.customerId))).toEqual([]);
+      expect(
+        await world.db
+          .select()
+          .from(customerNotes)
+          .where(eq(customerNotes.customerId, deal.customerId)),
+      ).toEqual([]);
     });
 
     it('lets its author or an administrator delete a note, and nobody else', async () => {
       const deal = await world.deal('lead');
       const author = await world.call('POST', `/deals/${deal.id}/notes`, { body: { text: 'Моя' } });
-      const byAdmin = await world.call('POST', `/deals/${deal.id}/notes`, { as: world.admin, body: { text: 'Админ' } });
+      const byAdmin = await world.call('POST', `/deals/${deal.id}/notes`, {
+        as: world.admin,
+        body: { text: 'Админ' },
+      });
       const adminNote = DealNoteViewSchema.parse(byAdmin.json()).id;
 
       const refused = await world.call('DELETE', `/notes/${adminNote}`);
       expect(refused.statusCode).toBe(403);
       expect(world.codeOf(refused)).toBe(DealErrorCode.noteForbidden);
 
-      expect((await world.call('DELETE', `/notes/${DealNoteViewSchema.parse(author.json()).id}`)).statusCode).toBe(204);
-      expect((await world.call('DELETE', `/notes/${adminNote}`, { as: world.admin })).statusCode).toBe(204);
+      expect(
+        (await world.call('DELETE', `/notes/${DealNoteViewSchema.parse(author.json()).id}`))
+          .statusCode,
+      ).toBe(204);
+      expect(
+        (await world.call('DELETE', `/notes/${adminNote}`, { as: world.admin })).statusCode,
+      ).toBe(204);
 
       const gone = await world.call('DELETE', `/notes/${adminNote}`, { as: world.admin });
       expect(gone.statusCode).toBe(404);
@@ -2201,7 +2395,9 @@ describe('the changes of a deal', () => {
       const note = DealNoteViewSchema.parse(
         (await world.call('POST', `/deals/${deal.id}/notes`, { body: { text: 'Чужая' } })).json(),
       );
-      expect((await world.call('DELETE', `/notes/${note.id}`, { as: world.admin })).statusCode).toBe(204);
+      expect(
+        (await world.call('DELETE', `/notes/${note.id}`, { as: world.admin })).statusCode,
+      ).toBe(204);
     });
   });
 });
@@ -2211,7 +2407,7 @@ describe('the changes of a deal', () => {
 
 Run: `pnpm exec vitest run apps/api/test/deal-changes-api.int-spec.ts`
 
-Expected: REAL_T3_FAIL
+Expected: `Tests  54 failed | 1 passed (55)`: маршрутов нет, ответ 404
 
 - [ ] **Step 3: Запись и маршруты**
 
@@ -2253,10 +2449,7 @@ import {
 } from './deal-links.js';
 
 export type DealCreateOutcome =
-  | { id: string }
-  | 'conversation_missing'
-  | 'customer_erased'
-  | 'open_exists';
+  { id: string } | 'conversation_missing' | 'customer_erased' | 'open_exists';
 
 export type DealChangeOutcome =
   | 'changed'
@@ -2267,9 +2460,11 @@ export type DealChangeOutcome =
   | 'manager_unknown'
   | 'dates_inverted';
 
-export type DealLoseOutcome = 'lost' | 'missing' | 'closed' | 'customer_erased' | 'paid_confirm_required';
+export type DealLoseOutcome =
+  'lost' | 'missing' | 'closed' | 'customer_erased' | 'paid_confirm_required';
 
-export type DealReopenOutcome = 'reopened' | 'missing' | 'not_closed' | 'customer_erased' | 'open_exists';
+export type DealReopenOutcome =
+  'reopened' | 'missing' | 'not_closed' | 'customer_erased' | 'open_exists';
 
 export type NoteRemoveOutcome = 'removed' | 'missing' | 'forbidden';
 
@@ -2339,7 +2534,11 @@ export class DealsStore {
           managerId,
           toStage: openedStage,
         });
-        return { id: created.id, customerId: conversation.customerId, channel: conversation.channel };
+        return {
+          id: created.id,
+          customerId: conversation.customerId,
+          channel: conversation.channel,
+        };
       }),
     );
     if (typeof made === 'string') return made;
@@ -2355,7 +2554,8 @@ export class DealsStore {
         if (locked === undefined) return 'missing';
         const { deal, erased } = locked;
         if (change.comment !== undefined && erased) return 'customer_erased';
-        const stage = change.stage !== undefined && change.stage !== deal.stage ? change.stage : undefined;
+        const stage =
+          change.stage !== undefined && change.stage !== deal.stage ? change.stage : undefined;
         if (stage !== undefined && isClosedStage(deal.stage)) return 'closed';
         const tripFrom = change.tripFrom === undefined ? deal.tripFrom : change.tripFrom;
         const tripTo = change.tripTo === undefined ? deal.tripTo : change.tripTo;
@@ -2364,7 +2564,11 @@ export class DealsStore {
         const at = new Date();
         const values: Partial<NewDeal> = {};
         const events: NewDealEvent[] = [];
-        const event = (rest: Omit<NewDealEvent, 'dealId' | 'at' | 'actor' | 'managerId'> & { managerId?: string | null }): NewDealEvent => ({
+        const event = (
+          rest: Omit<NewDealEvent, 'dealId' | 'at' | 'actor' | 'managerId'> & {
+            managerId?: string | null;
+          },
+        ): NewDealEvent => ({
           dealId: id,
           at,
           actor: 'manager',
@@ -2374,7 +2578,14 @@ export class DealsStore {
 
         if (stage !== undefined) {
           Object.assign(values, stageValues(stage, at));
-          events.push(event({ kind: 'stage', fromStage: deal.stage, toStage: stage, comment: change.comment ?? null }));
+          events.push(
+            event({
+              kind: 'stage',
+              fromStage: deal.stage,
+              toStage: stage,
+              comment: change.comment ?? null,
+            }),
+          );
         } else if (change.comment !== undefined) {
           events.push(event({ kind: 'comment', comment: change.comment }));
         }
@@ -2385,16 +2596,22 @@ export class DealsStore {
           values.assignedManagerId = assignee;
           // The holder, as the job names them: `actor` tells who did it.
           events.push(event({ kind: 'assigned', managerId: assignee }));
-        } else if (assignee === undefined && stage !== undefined && deal.assignedManagerId === null) {
+        } else if (
+          assignee === undefined &&
+          stage !== undefined &&
+          deal.assignedManagerId === null
+        ) {
           values.assignedManagerId = managerId;
           events.push(event({ kind: 'assigned' }));
         }
 
         const details = this.#detailsOf(deal, change);
-        if (Object.keys(details).length > 0) Object.assign(values, details, { detailsByManager: true });
+        if (Object.keys(details).length > 0)
+          Object.assign(values, details, { detailsByManager: true });
         const paymentDue =
           change.paymentDueOn !== undefined && change.paymentDueOn !== deal.paymentDueOn;
-        if (change.paymentDueOn !== undefined && paymentDue) values.paymentDueOn = change.paymentDueOn;
+        if (change.paymentDueOn !== undefined && paymentDue)
+          values.paymentDueOn = change.paymentDueOn;
         if (Object.keys(details).length > 0 || paymentDue) events.push(event({ kind: 'details' }));
 
         const holder = values.assignedManagerId;
@@ -2403,7 +2620,13 @@ export class DealsStore {
           const after =
             stage === undefined
               ? before
-              : await moveMainLead(tx, before, stage, managerId, typeof holder === 'string' ? holder : managerId);
+              : await moveMainLead(
+                  tx,
+                  before,
+                  stage,
+                  managerId,
+                  typeof holder === 'string' ? holder : managerId,
+                );
           if (typeof holder === 'string') await this.#holdMainLead(tx, after, holder);
           if (after !== before && values.detailsByManager !== true) {
             Object.assign(values, recomputedDetails(deal, after));
@@ -2411,7 +2634,10 @@ export class DealsStore {
         }
 
         if (Object.keys(values).length === 0 && events.length === 0) return 'unchanged';
-        await tx.update(deals).set({ ...values, touchedAt: at }).where(eq(deals.id, id));
+        await tx
+          .update(deals)
+          .set({ ...values, touchedAt: at })
+          .where(eq(deals.id, id));
         if (events.length > 0) await tx.insert(dealEvents).values(events);
         return 'changed';
       }),
@@ -2428,7 +2654,10 @@ export class DealsStore {
         if (deal.stage === 'lost' || deal.stage === 'returned') return 'closed';
         if (body.comment !== undefined && erased) return 'customer_erased';
         const rows = await leadsOfDeal(tx, id);
-        const paid = rows.some((lead) => lead.status === 'paid') || deal.stage === 'paid' || deal.stage === 'in_trip';
+        const paid =
+          rows.some((lead) => lead.status === 'paid') ||
+          deal.stage === 'paid' ||
+          deal.stage === 'in_trip';
         if (paid && body.confirmPaid !== true) return 'paid_confirm_required';
 
         await cancelLivingLeads(tx, rows, managerId);
@@ -2436,13 +2665,25 @@ export class DealsStore {
         const comment = body.comment ?? null;
         const values = lostValues(deal.stage, body.reason, comment, at);
         const events: NewDealEvent[] = [
-          { dealId: id, at, kind: 'lost', actor: 'manager', managerId, fromStage: deal.stage, toStage: 'lost', comment },
+          {
+            dealId: id,
+            at,
+            kind: 'lost',
+            actor: 'manager',
+            managerId,
+            fromStage: deal.stage,
+            toStage: 'lost',
+            comment,
+          },
         ];
         if (deal.assignedManagerId === null) {
           values.assignedManagerId = managerId;
           events.push({ dealId: id, at, kind: 'assigned', actor: 'manager', managerId });
         }
-        await tx.update(deals).set({ ...values, touchedAt: at }).where(eq(deals.id, id));
+        await tx
+          .update(deals)
+          .set({ ...values, touchedAt: at })
+          .where(eq(deals.id, id));
         await tx.insert(dealEvents).values(events);
         return 'lost';
       }),
@@ -2450,7 +2691,11 @@ export class DealsStore {
   }
 
   /** Back to work (`POST /deals/:id/reopen`): an open stage, and the main lead follows it (5.6). */
-  async reopen(id: string, managerId: string, stage: Exclude<DealStage, 'lost' | 'returned'>): Promise<DealReopenOutcome> {
+  async reopen(
+    id: string,
+    managerId: string,
+    stage: Exclude<DealStage, 'lost' | 'returned'>,
+  ): Promise<DealReopenOutcome> {
     try {
       return await withoutCustomerData('reopen a deal', () =>
         withTransaction(this.pool, async (tx) => {
@@ -2475,7 +2720,15 @@ export class DealsStore {
             touchedAt: at,
           };
           const events: NewDealEvent[] = [
-            { dealId: id, at, kind: 'reopened', actor: 'manager', managerId, fromStage: deal.stage, toStage: stage },
+            {
+              dealId: id,
+              at,
+              kind: 'reopened',
+              actor: 'manager',
+              managerId,
+              fromStage: deal.stage,
+              toStage: stage,
+            },
           ];
           if (deal.assignedManagerId === null) {
             values.assignedManagerId = managerId;
@@ -2496,7 +2749,11 @@ export class DealsStore {
   }
 
   /** A note of the customer, written on this deal. Waits for an erasure and refuses after it. */
-  async addNote(dealId: string, author: NoteAuthor, text: string): Promise<DealNoteView | 'missing' | 'customer_erased'> {
+  async addNote(
+    dealId: string,
+    author: NoteAuthor,
+    text: string,
+  ): Promise<DealNoteView | 'missing' | 'customer_erased'> {
     return withoutCustomerData('write a note', () =>
       withTransaction(this.pool, async (tx) => {
         const locked = await lockDeal(tx, dealId);
@@ -2519,7 +2776,10 @@ export class DealsStore {
   }
 
   /** Deletes a note: its author or an administrator. */
-  async removeNote(noteId: string, manager: { id: string; role: string }): Promise<NoteRemoveOutcome> {
+  async removeNote(
+    noteId: string,
+    manager: { id: string; role: string },
+  ): Promise<NoteRemoveOutcome> {
     return withoutCustomerData('delete a note', async () => {
       const [note] = await this.db
         .select({ managerId: customerNotes.managerId })
@@ -2547,8 +2807,10 @@ export class DealsStore {
     if (change.destination !== undefined && change.destination !== deal.destination) {
       details.destination = change.destination;
     }
-    if (change.tripFrom !== undefined && change.tripFrom !== deal.tripFrom) details.tripFrom = change.tripFrom;
-    if (change.tripTo !== undefined && change.tripTo !== deal.tripTo) details.tripTo = change.tripTo;
+    if (change.tripFrom !== undefined && change.tripFrom !== deal.tripFrom)
+      details.tripFrom = change.tripFrom;
+    if (change.tripTo !== undefined && change.tripTo !== deal.tripTo)
+      details.tripTo = change.tripTo;
     if (
       change.amount !== undefined &&
       (change.amount !== deal.amount || change.currency !== deal.currency)
@@ -2576,17 +2838,41 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 
 const REFUSALS = {
   missing: [HttpStatus.NOT_FOUND, DealErrorCode.notFound, 'No such deal'],
-  conversation_missing: [HttpStatus.NOT_FOUND, DealErrorCode.conversationNotFound, 'No such conversation'],
+  conversation_missing: [
+    HttpStatus.NOT_FOUND,
+    DealErrorCode.conversationNotFound,
+    'No such conversation',
+  ],
   open_exists: [HttpStatus.CONFLICT, DealErrorCode.openExists, 'The customer has an open deal'],
   closed: [HttpStatus.CONFLICT, DealErrorCode.closed, 'The deal is closed'],
   not_closed: [HttpStatus.CONFLICT, DealErrorCode.notClosed, 'The deal is open'],
-  customer_erased: [HttpStatus.CONFLICT, DealErrorCode.customerErased, "The customer's data were erased"],
-  paid_confirm_required: [HttpStatus.CONFLICT, DealErrorCode.paidConfirmRequired, 'The deal has money on it'],
-  lost_reason_required: [HttpStatus.CONFLICT, DealErrorCode.lostReasonRequired, 'The deal closes: a reason is needed'],
+  customer_erased: [
+    HttpStatus.CONFLICT,
+    DealErrorCode.customerErased,
+    "The customer's data were erased",
+  ],
+  paid_confirm_required: [
+    HttpStatus.CONFLICT,
+    DealErrorCode.paidConfirmRequired,
+    'The deal has money on it',
+  ],
+  lost_reason_required: [
+    HttpStatus.CONFLICT,
+    DealErrorCode.lostReasonRequired,
+    'The deal closes: a reason is needed',
+  ],
   manager_unknown: [HttpStatus.BAD_REQUEST, DealErrorCode.managerUnknown, 'No such active manager'],
-  dates_inverted: [HttpStatus.BAD_REQUEST, DealErrorCode.datesInverted, 'The trip ends before it starts'],
+  dates_inverted: [
+    HttpStatus.BAD_REQUEST,
+    DealErrorCode.datesInverted,
+    'The trip ends before it starts',
+  ],
   note_missing: [HttpStatus.NOT_FOUND, DealErrorCode.noteNotFound, 'No such note'],
-  note_forbidden: [HttpStatus.FORBIDDEN, DealErrorCode.noteForbidden, 'Only its author or an administrator'],
+  note_forbidden: [
+    HttpStatus.FORBIDDEN,
+    DealErrorCode.noteForbidden,
+    'Only its author or an administrator',
+  ],
 } as const;
 
 export type DealRefusal = keyof typeof REFUSALS;
@@ -2620,7 +2906,10 @@ export class DealNotesController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  async remove(@Param('id', noteIdPipe) id: string, @CurrentAuth() auth: AuthContext): Promise<void> {
+  async remove(
+    @Param('id', noteIdPipe) id: string,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<void> {
     const outcome = await this.store.removeNote(id, auth.manager);
     if (outcome === 'missing') throw dealRefusal('note_missing');
     if (outcome === 'forbidden') throw dealRefusal('note_forbidden');
@@ -2636,18 +2925,40 @@ import {
   type DealCounts,
   type DealCountsQuery,
   DealCountsQuerySchema,
-  DealErrorCode,
+  type DealCreate,
+  DealCreateSchema,
+  type DealLose,
+  DealLoseSchema,
+  type DealNoteCreate,
+  DealNoteCreateSchema,
+  type DealNoteView,
+  type DealReopen,
+  DealReopenSchema,
   type DealsQuery,
   DealsQuerySchema,
   type DealsResponse,
+  type DealUpdate,
+  DealUpdateSchema,
 } from '@amin/contracts';
-import { Controller, Get, HttpException, HttpStatus, Param, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import * as z from 'zod';
 import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { DealCardReader } from './deal-card-reader.js';
+import { dealRefusal } from './deal-refusals.js';
 import { DealsReader } from './deals-reader.js';
+import { DealsStore } from './deals-store.js';
 
 /**
  * An id that is not a UUID is a malformed request (400). Exported: ESLint's
@@ -2656,8 +2967,9 @@ import { DealsReader } from './deals-reader.js';
 export const idPipe = new ZodValidationPipe(z.uuid().transform((id) => id.toLowerCase()));
 
 /**
- * The reading of the «Сделки» section (stage 8, part 3; the spec of the CRM, section 7): the list,
- * the counters, the card. Every signed-in manager of either role reads every deal (section 10).
+ * The «Сделки» section (stage 8, parts 3 and 4; the spec of the CRM, section 7): the list, the
+ * counters, the card, and what a manager changes. Every signed-in manager of either role reads and
+ * changes every deal (section 10). A change answers with the card as it is after it.
  */
 @Controller('deals')
 @Roles('manager', 'admin')
@@ -2665,6 +2977,7 @@ export class DealsController {
   constructor(
     private readonly reader: DealsReader,
     private readonly cards: DealCardReader,
+    private readonly store: DealsStore,
   ) {}
 
   @Get()
@@ -2684,13 +2997,69 @@ export class DealsController {
   }
 
   @Get(':id')
-  async card(@Param('id', idPipe) id: string): Promise<DealCard> {
+  card(@Param('id', idPipe) id: string): Promise<DealCard> {
+    return this.#cardOf(id);
+  }
+
+  @Post()
+  async create(
+    @Body(new ZodValidationPipe(DealCreateSchema)) body: DealCreate,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<DealCard> {
+    const made = await this.store.create(body.conversationId, auth.manager.id);
+    if (typeof made === 'string') throw dealRefusal(made);
+    return this.#cardOf(made.id);
+  }
+
+  @Patch(':id')
+  async update(
+    @Param('id', idPipe) id: string,
+    @Body(new ZodValidationPipe(DealUpdateSchema)) body: DealUpdate,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<DealCard> {
+    const outcome = await this.store.update(id, auth.manager.id, body);
+    if (outcome !== 'changed' && outcome !== 'unchanged') throw dealRefusal(outcome);
+    return this.#cardOf(id);
+  }
+
+  @Post(':id/lose')
+  @HttpCode(HttpStatus.OK)
+  async lose(
+    @Param('id', idPipe) id: string,
+    @Body(new ZodValidationPipe(DealLoseSchema)) body: DealLose,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<DealCard> {
+    const outcome = await this.store.lose(id, auth.manager.id, body);
+    if (outcome !== 'lost') throw dealRefusal(outcome);
+    return this.#cardOf(id);
+  }
+
+  @Post(':id/reopen')
+  @HttpCode(HttpStatus.OK)
+  async reopen(
+    @Param('id', idPipe) id: string,
+    @Body(new ZodValidationPipe(DealReopenSchema)) body: DealReopen,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<DealCard> {
+    const outcome = await this.store.reopen(id, auth.manager.id, body.stage);
+    if (outcome !== 'reopened') throw dealRefusal(outcome);
+    return this.#cardOf(id);
+  }
+
+  @Post(':id/notes')
+  async addNote(
+    @Param('id', idPipe) id: string,
+    @Body(new ZodValidationPipe(DealNoteCreateSchema)) body: DealNoteCreate,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<DealNoteView> {
+    const note = await this.store.addNote(id, auth.manager, body.text);
+    if (typeof note === 'string') throw dealRefusal(note);
+    return note;
+  }
+
+  async #cardOf(id: string): Promise<DealCard> {
     const card = await this.cards.card(id);
-    if (card === undefined) {
-      throw new HttpException('No such deal', HttpStatus.NOT_FOUND, {
-        errorCode: DealErrorCode.notFound,
-      });
-    }
+    if (card === undefined) throw dealRefusal('missing');
     return card;
   }
 }
@@ -2703,16 +3072,19 @@ import { Module } from '@nestjs/common';
 import { DealCardReader } from './deal-card-reader.js';
 import { DealFiltersController } from './deal-filters.controller.js';
 import { DealFiltersStore } from './deal-filters-store.js';
+import { DealNotesController } from './deal-notes.controller.js';
 import { DealsController } from './deals.controller.js';
 import { DealsReader } from './deals-reader.js';
+import { DealsStore } from './deals-store.js';
 
 /**
- * The «Сделки» section (stage 8), in the web role only: the reading of the deals and the saved
- * filters. The job `deal.sweep` lives in the worker. The database comes from its global module.
+ * The «Сделки» section (stage 8), in the web role only: the reading and the writing of the deals,
+ * the notes and the saved filters. The job `deal.sweep` lives in the worker. The database comes
+ * from its global module.
  */
 @Module({
-  controllers: [DealsController, DealFiltersController],
-  providers: [DealsReader, DealCardReader, DealFiltersStore],
+  controllers: [DealsController, DealNotesController, DealFiltersController],
+  providers: [DealsReader, DealCardReader, DealsStore, DealFiltersStore],
 })
 export class DealsAdminModule {}
 ```
@@ -2721,7 +3093,7 @@ export class DealsAdminModule {}
 
 Run: `pnpm exec vitest run apps/api/test/deal-changes-api.int-spec.ts`
 
-Expected: REAL_T3_PASS
+Expected: `Tests  55 passed (55)`
 
 - [ ] **Step 5: Прогнать все проверки**
 
