@@ -87,6 +87,11 @@ export function rebaseDraft(
   for (const field of Object.keys(fresh) as (keyof DealDetailsDraft)[]) {
     if (draft[field] !== base[field]) next[field] = draft[field];
   }
+  // A sum is one value with its currency: touching either keeps both as the manager has them.
+  if (draft.amount !== base.amount || draft.currency !== base.currency) {
+    next.amount = draft.amount;
+    next.currency = draft.currency;
+  }
   return next;
 }
 

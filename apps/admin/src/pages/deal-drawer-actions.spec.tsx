@@ -165,6 +165,20 @@ describe('the card of a deal, changing it', () => {
     expect(calls(api, PATCH)[0]?.body).toEqual({ stage: 'paid' });
   });
 
+  it('says the deal closes when «Вернулся» marks the lead as paid', async () => {
+    const booked = dealCard({
+      stage: 'booked',
+      mainLeadId: LEAD,
+      leads: [dealLead({ status: 'booked' })],
+    });
+    const { panel, user } = await opened(booked);
+
+    await user.selectOptions(await stageOf(panel), 'returned');
+
+    const dialog = await screen.findByRole('dialog', { name: 'Стадия «Вернулся»' });
+    expect(within(dialog).getByText(/Сделка закроется/)).toBeInTheDocument();
+  });
+
   it('keeps the date being typed after a click beside its window', async () => {
     const { panel, user } = await opened();
     await user.selectOptions(await stageOf(panel), 'booked');
@@ -185,6 +199,22 @@ describe('the card of a deal, changing it', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(dialog).toBeInTheDocument();
+  });
+
+  it('warns when going back to a stage marks the lead as paid', async () => {
+    const back = dealCard({
+      stage: 'returned',
+      closedAt: AT,
+      mainLeadId: LEAD,
+      leads: [dealLead({ status: 'in_progress' })],
+    });
+    const { panel, user } = await opened(back);
+    await user.click(await within(panel).findByRole('button', { name: 'Вернуть в работу' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Вернуть сделку в работу' });
+
+    expect(within(dialog).getByText(/будет отмечена как оплаченная/)).toBeInTheDocument();
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'На стадию' }), 'lead');
+    expect(within(dialog).queryByText(/будет отмечена как оплаченная/)).not.toBeInTheDocument();
   });
 
   it('keeps the choice of a stage to return to after a click beside its window', async () => {

@@ -130,4 +130,13 @@ describe('what the form of a trip sends', () => {
     expect(next).toEqual({ ...fresh, destination: 'Анталья' });
     expect(detailsChange(fresh, next)).toEqual({ destination: 'Анталья' });
   });
+
+  it('keeps a sum and its currency together when either was typed', () => {
+    const base = draftOf(dealCard());
+    const typed = { ...base, amount: '1500' };
+    const fresh = { ...base, amount: '900', currency: 'EUR' };
+    const next = rebaseDraft(typed, base, fresh);
+    expect(next).toEqual({ ...fresh, amount: '1500', currency: 'USD' });
+    expect(detailsChange(fresh, next)).toEqual({ amount: 1500, currency: 'USD' });
+  });
 });

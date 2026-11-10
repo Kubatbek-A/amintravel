@@ -85,7 +85,11 @@ function StageDialog({
         {becomes !== undefined && (
           <Alert color="orange">
             {becomes === 'paid'
-              ? t('drawer.stageDialog.paidOnWarning')
+              ? t(
+                  stage === 'returned'
+                    ? 'drawer.stageDialog.paidOnClosingWarning'
+                    : 'drawer.stageDialog.paidOnWarning',
+                )
               : t('drawer.stageDialog.paidWarning', {
                   status: common(`leads.statuses.${becomes}`),
                 })}
@@ -121,6 +125,7 @@ function ReopenDialog({ card, onClose }: { card: DealCard; onClose: () => void }
   const [stage, setStage] = useState<DealReopen['stage']>(reopenStageOf(card));
   const [due, setDue] = useState(card.paymentDueOn ?? '');
   const needsDue = stage === 'booked';
+  const marksPaid = paidLeadBecomes(card, stage) === 'paid';
   return (
     <Modal opened onClose={onClose} title={t('drawer.reopen.title')} closeOnClickOutside={false}>
       <Stack>
@@ -132,6 +137,7 @@ function ReopenDialog({ card, onClose }: { card: DealCard; onClose: () => void }
             setStage(DEAL_OPEN_STAGES.find((value) => value === event.currentTarget.value) ?? stage)
           }
         />
+        {marksPaid && <Alert color="orange">{t('drawer.stageDialog.paidOnWarning')}</Alert>}
         {needsDue && <DueDateInput value={due} onChange={setDue} />}
         {reopen.error && (
           <Alert color="red" role="alert">

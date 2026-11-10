@@ -2660,6 +2660,8 @@ edit('apps/admin/src/i18n/ru-deals.ts', [
         'Основная заявка сейчас «Оплачена». После смены стадии её статус станет «{{status}}», отметка об оплате снимется.',
       paidOnWarning:
         'Основная заявка будет отмечена как оплаченная. Подтвердите, что оплата получена.',
+      paidOnClosingWarning:
+        'Сделка закроется, основная заявка будет отмечена как оплаченная. Подтвердите, что оплата получена.',
       dueDate: 'Срок оплаты',
       confirm: 'Подтвердить',
       cancel: 'Отмена',
@@ -2671,7 +2673,7 @@ edit('apps/admin/src/i18n/ru-deals.ts', [
       choose: 'Выберите причину',
       comment: 'Комментарий',
       commentRequired: 'Обязателен для причины «Другое»',
-      paid: 'В сделке есть оплата. Заявка останется оплаченной, решение о деньгах за менеджером.',
+      paid: 'В сделке есть оплата. Оплаченные заявки останутся оплаченными, остальные отменятся; решение о деньгах за менеджером.',
       submit: 'Закрыть как проигранную',
       cancel: 'Отмена',
     },
@@ -2938,6 +2940,15 @@ describe('what the form of a trip sends', () => {
     expect(next).toEqual({ ...fresh, destination: 'Анталья' });
     expect(detailsChange(fresh, next)).toEqual({ destination: 'Анталья' });
   });
+
+  it('keeps a sum and its currency together when either was typed', () => {
+    const base = draftOf(dealCard());
+    const typed = { ...base, amount: '1500' };
+    const fresh = { ...base, amount: '900', currency: 'EUR' };
+    const next = rebaseDraft(typed, base, fresh);
+    expect(next).toEqual({ ...fresh, amount: '1500', currency: 'USD' });
+    expect(detailsChange(fresh, next)).toEqual({ amount: 1500, currency: 'USD' });
+  });
 });
 ```
 
@@ -3111,6 +3122,20 @@ describe('the card of a deal, changing it', () => {
     expect(calls(api, PATCH)[0]?.body).toEqual({ stage: 'paid' });
   });
 
+  it('says the deal closes when «Вернулся» marks the lead as paid', async () => {
+    const booked = dealCard({
+      stage: 'booked',
+      mainLeadId: LEAD,
+      leads: [dealLead({ status: 'booked' })],
+    });
+    const { panel, user } = await opened(booked);
+
+    await user.selectOptions(await stageOf(panel), 'returned');
+
+    const dialog = await screen.findByRole('dialog', { name: 'Стадия «Вернулся»' });
+    expect(within(dialog).getByText(/Сделка закроется/)).toBeInTheDocument();
+  });
+
   it('keeps the date being typed after a click beside its window', async () => {
     const { panel, user } = await opened();
     await user.selectOptions(await stageOf(panel), 'booked');
@@ -3131,6 +3156,22 @@ describe('the card of a deal, changing it', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(dialog).toBeInTheDocument();
+  });
+
+  it('warns when going back to a stage marks the lead as paid', async () => {
+    const back = dealCard({
+      stage: 'returned',
+      closedAt: AT,
+      mainLeadId: LEAD,
+      leads: [dealLead({ status: 'in_progress' })],
+    });
+    const { panel, user } = await opened(back);
+    await user.click(await within(panel).findByRole('button', { name: 'Вернуть в работу' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Вернуть сделку в работу' });
+
+    expect(within(dialog).getByText(/будет отмечена как оплаченная/)).toBeInTheDocument();
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'На стадию' }), 'lead');
+    expect(within(dialog).queryByText(/будет отмечена как оплаченная/)).not.toBeInTheDocument();
   });
 
   it('keeps the choice of a stage to return to after a click beside its window', async () => {
@@ -3491,6 +3532,11 @@ export function rebaseDraft(
   for (const field of Object.keys(fresh) as (keyof DealDetailsDraft)[]) {
     if (draft[field] !== base[field]) next[field] = draft[field];
   }
+  // A sum is one value with its currency: touching either keeps both as the manager has them.
+  if (draft.amount !== base.amount || draft.currency !== base.currency) {
+    next.amount = draft.amount;
+    next.currency = draft.currency;
+  }
   return next;
 }
 
@@ -3835,7 +3881,11 @@ function StageDialog({
         {becomes !== undefined && (
           <Alert color="orange">
             {becomes === 'paid'
-              ? t('drawer.stageDialog.paidOnWarning')
+              ? t(
+                  stage === 'returned'
+                    ? 'drawer.stageDialog.paidOnClosingWarning'
+                    : 'drawer.stageDialog.paidOnWarning',
+                )
               : t('drawer.stageDialog.paidWarning', {
                   status: common(`leads.statuses.${becomes}`),
                 })}
@@ -3871,6 +3921,7 @@ function ReopenDialog({ card, onClose }: { card: DealCard; onClose: () => void }
   const [stage, setStage] = useState<DealReopen['stage']>(reopenStageOf(card));
   const [due, setDue] = useState(card.paymentDueOn ?? '');
   const needsDue = stage === 'booked';
+  const marksPaid = paidLeadBecomes(card, stage) === 'paid';
   return (
     <Modal opened onClose={onClose} title={t('drawer.reopen.title')} closeOnClickOutside={false}>
       <Stack>
@@ -3882,6 +3933,7 @@ function ReopenDialog({ card, onClose }: { card: DealCard; onClose: () => void }
             setStage(DEAL_OPEN_STAGES.find((value) => value === event.currentTarget.value) ?? stage)
           }
         />
+        {marksPaid && <Alert color="orange">{t('drawer.stageDialog.paidOnWarning')}</Alert>}
         {needsDue && <DueDateInput value={due} onChange={setDue} />}
         {reopen.error && (
           <Alert color="red" role="alert">
@@ -4365,7 +4417,7 @@ edit(CRM, [
 
 Уточнения части 6 **[решение автора]**:
 
-- Ручная смена стадии на «Заявка» или «Бронь», когда основная заявка оплачена: диалог называет новый статус заявки, кнопки «Отмена» и «Подтвердить». Таблица 5.6 снимает оплату без вопроса или ставит оплату: основная заявка становится «Оплачена» при стадиях «Оплата», «В поездке», «Вернулся»; тогда диалог просит подтвердить, что оплата получена.
+- Ручная смена стадии на «Заявка» или «Бронь», когда основная заявка оплачена: диалог называет новый статус заявки, кнопки «Отмена» и «Подтвердить». Таблица 5.6 снимает оплату без вопроса или ставит оплату: основная заявка становится «Оплачена» при стадиях «Оплата», «В поездке», «Вернулся»; тогда диалог просит подтвердить, что оплата получена; то же при «Вернуть в работу» на «Оплата» и «В поездке», если основная заявка не оплачена.
 - Сделка с оплатой (заявка `paid`, стадия `paid` или `in_trip`) закрывается как проигранная только с галочкой, она шлёт `confirmPaid`. Ответ `DEAL_PAID_CONFIRM_REQUIRED` показывает ту же галочку.
 - «Вернуть в работу» на «Бронь» спрашивает срок оплаты; он записывается вторым запросом.
 - Снятие ответственного предупреждает, только если у диалога сделки есть ответственный.
@@ -4374,7 +4426,7 @@ edit(CRM, [
 - Пока нет страницы клиента (часть 8), в шапке карточки только «Открыть диалог».
 - Панель закрывается только крестиком: Esc закрыл бы и вложенное окно, клик мимо стёр бы черновик ответа и поля. Закрытие — новая запись истории.
 - История — новые записи сверху.
-- Детали — одна форма с кнопкой «Сохранить», шлёт только изменённое; чужая правка подставляется в нетронутые поля формы.
+- Детали — одна форма с кнопкой «Сохранить», шлёт только изменённое; чужая правка подставляется в нетронутые поля формы; сумма и валюта считаются одним полем.
 - Старые строки таблицы видны, пока грузится новый список; «Показать ещё» на это время скрыта.
 - Карточка перечитывается при `deal.*`, `lead.*` и `customer.updated`.
 - Смена фильтра строится от адреса на момент применения, а не на момент отрисовки.
@@ -4391,13 +4443,13 @@ head, tail = text.split(marker)
 last = int(re.findall(r'^\| (\d+) \|', head, re.M)[-1])
 rows = [
     ('Справочник `GET /deals/assignees`: активные менеджеры, только `id` и `name`, для обеих ролей', '7'),
-    ('Ручная смена стадии на «Заявка» или «Бронь» при оплаченной основной заявке — подтверждение с новым статусом заявки; то же, когда стадия ставит оплату: основная заявка становится «Оплачена» при стадиях «Оплата», «В поездке», «Вернулся»', '8.4'),
+    ('Ручная смена стадии на «Заявка» или «Бронь» при оплаченной основной заявке — подтверждение с новым статусом заявки; то же, когда стадия ставит оплату: основная заявка становится «Оплачена» при стадиях «Оплата», «В поездке», «Вернулся»; то же при «Вернуть в работу» на «Оплата» и «В поездке», если основная заявка не оплачена', '8.4'),
     ('Закрытие сделки с оплатой — галочка `confirmPaid`; ответ сервера показывает её же', '8.4'),
     ('«Вернуть в работу» на «Бронь» спрашивает срок оплаты, вторым запросом', '8.4'),
     ('Предупреждение о снятии ответственного — только при ответственном у диалога; подсказка о «живой брони»', '8.4'),
     ('Стёртый клиент: без переписки и заметок, детали только для чтения, закрыть можно без комментария', '8.4, 11.1'),
     ('Панель закрывается только крестиком, не по Esc и не кликом мимо; закрытие — новая запись истории; история новыми сверху', '8.4'),
-    ('Детали — одна форма с кнопкой; чужая правка подставляется в нетронутые поля формы; старые строки таблицы видны при загрузке нового списка', '8.3, 8.4'),
+    ('Детали — одна форма с кнопкой; чужая правка подставляется в нетронутые поля формы; сумма и валюта считаются одним полем; старые строки таблицы видны при загрузке нового списка', '8.3, 8.4'),
     ('Карточка перечитывается при `deal.*`, `lead.*` и `customer.updated`', '9'),
 ]
 added = ''.join(f'\n| {last + i + 1} | {row} | {section} |' for i, (row, section) in enumerate(rows))
@@ -4426,7 +4478,8 @@ added = '''
 | Часть 6 | Заявка стала `paid` за миллисекунды до выбора стадии «Заявка» или «Бронь»: сервер снимет оплату молча, у `PATCH /deals` нет `confirmPaid` | Отдельная мелкая правка |
 | Часть 6 | Заметка удаляется одним нажатием без подтверждения (`deal-notes.tsx`) | Отдельная мелкая правка |
 | Часть 6 | После закрытия вложенного окна фокус уходит на `body`: условный `<Modal opened>` без возврата фокуса; тот же приём в `erase-customer.tsx` | Отдельная мелкая правка |
-| Часть 6 | Карточка заявки стёртого клиента предлагает причину «Другое» с комментарием, сервер отвечает 409 `DEAL_CUSTOMER_ERASED` | Отдельная мелкая правка |'''
+| Часть 6 | Карточка заявки стёртого клиента предлагает причину «Другое» с комментарием, сервер отвечает 409 `DEAL_CUSTOMER_ERASED` | Отдельная мелкая правка |
+| Часть 6 | «Вернуть в работу» на «Бронь»: `reopen` прошёл, запись срока оплаты упала — сделка открыта без срока, повтор отвечает 409 `DEAL_NOT_CLOSED`; принимать `paymentDueOn` в `POST /reopen` одним запросом | Отдельная мелкая правка |'''
 path.write_text(head + added + marker + tail)
 print('edited')
 PY
