@@ -261,6 +261,10 @@ export const DealsResponseSchema = z.object({
 });
 export type DealsResponse = z.infer<typeof DealsResponseSchema>;
 
+/** Response of `GET /api/deals/assignees`: who a deal can be given to, nothing but the id and name. */
+export const DealAssigneesResponseSchema = z.object({ managers: z.array(ManagerRefSchema) });
+export type DealAssigneesResponse = z.infer<typeof DealAssigneesResponseSchema>;
+
 /** Response of `GET /api/deals/counts`: every stage, zero when none. */
 export const DealCountsSchema = z.object({
   counts: z.record(z.enum(DEAL_ALL_STAGES), z.int().min(0)),

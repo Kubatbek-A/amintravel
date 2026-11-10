@@ -544,7 +544,7 @@ describe('GET /deals/assignees', () => {
 
 Run: `pnpm vitest run apps/api/test/deal-assignees.int-spec.ts`
 
-Expected: FAIL: `DealAssigneesResponseSchema` нет в контрактах. Настоящий вывод: `@@T2_FAIL@@`.
+Expected: FAIL: маршрута нет, запрос попадает в `:id` и получает 400. Настоящий вывод: `Tests  2 failed | 1 passed (3)`, `AssertionError: expected 400 to be 200`, `TypeError: body.managers is not iterable`.
 
 - [ ] **Step 3: Добавить контракт и ручку**
 
@@ -609,7 +609,7 @@ Expected: `edited`.
 
 Run: `pnpm --filter @amin/api typecheck && pnpm --filter @amin/contracts typecheck && pnpm vitest run apps/api/test/deal-assignees.int-spec.ts apps/api/test/deals-api.int-spec.ts`
 
-Expected: PASS. Настоящий вывод: `@@T2_TESTS@@`.
+Expected: PASS. Настоящий вывод: `Test Files  2 passed (2)`, `Tests  17 passed (17)`.
 
 - [ ] **Step 5: Коммит**
 
