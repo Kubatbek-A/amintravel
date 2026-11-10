@@ -13,7 +13,13 @@ import {
   conversationListsKey,
   messagesKey,
 } from '../conversations/use-conversations.js';
-import { DEALS_KEY, dealCountsKey, dealListsKey } from '../deals/deals-keys.js';
+import {
+  DEALS_KEY,
+  dealCardKey,
+  dealCardsKey,
+  dealCountsKey,
+  dealListsKey,
+} from '../deals/deals-keys.js';
 import { LEADS_KEY, leadKey, leadListsKey } from '../leads/use-leads.js';
 import { showNotification } from './notifications.js';
 import { connectRealtime, type RealtimeStatus } from './realtime-connection.js';
@@ -71,6 +77,8 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
     case 'lead.updated':
       add(leadListsKey());
       add(leadKey(event.leadId));
+      // A lead may change without its deal moving; an open card shows it.
+      add(dealCardsKey());
       return;
     case 'message.created':
     case 'message.updated':
@@ -86,9 +94,11 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
     case 'deal.updated':
       add(dealListsKey());
       add(dealCountsKey());
+      add(dealCardKey(event.dealId));
       return;
-    // The card of a customer reads this (stage 8, part 8); nothing yet.
+    // The notes are the customer's: an open card shows them.
     case 'customer.updated':
+      add(dealCardsKey());
       return;
     case 'resync':
       add(CONVERSATIONS_KEY);

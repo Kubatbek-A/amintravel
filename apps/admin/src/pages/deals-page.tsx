@@ -10,6 +10,7 @@ import {
   searchOf,
   uniqueDeals,
 } from '../deals/deal-address.js';
+import { DealDrawer } from '../deals/deal-drawer.js';
 import { DealFilterBar } from '../deals/deal-filter-bar.js';
 import { DealSavedFilters } from '../deals/deal-saved-filters.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
@@ -21,7 +22,7 @@ import { useDealCounts, useDeals } from '../deals/use-deals.js';
  * stages, the filters — all of them in the address, so a link shows a colleague the same list —
  * saved and ready filters, and the table of the deals page by page. Every signed-in manager sees
  * every deal; by default — their own and nobody's. The list keeps itself up to date (`deal.*`).
- * Loaded on first visit (app.tsx).
+ * `?deal=<id>` opens the card of a deal beside the list (part 6). Loaded on first visit (app.tsx).
  */
 export function DealsPage() {
   const { t, common } = useDealsTranslation();
@@ -129,6 +130,7 @@ export function DealsPage() {
       <DealSavedFilters address={address} onChange={change} />
       <DealFilterBar address={address} onChange={change} />
       {list}
+      <DealDrawer id={selected} onClose={() => select(null)} />
     </Stack>
   );
 }

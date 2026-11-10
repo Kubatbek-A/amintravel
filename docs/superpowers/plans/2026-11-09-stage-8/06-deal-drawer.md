@@ -1734,10 +1734,7 @@ describe('the card of a deal', () => {
 
   it('shows no conversation and no notes of an erased customer', async () => {
     const api = signedIn(STAFF);
-    withDrawer(
-      api,
-      dealCard({ customer: customer({ name: null, phone: null, erasedAt: AT }) }),
-    );
+    withDrawer(api, dealCard({ customer: customer({ name: null, phone: null, erasedAt: AT }) }));
     withConversation(
       api,
       conversation({ customer: customer({ name: null, phone: null, erasedAt: AT }) }),
@@ -1746,7 +1743,9 @@ describe('the card of a deal', () => {
     renderAt(`/deals?deal=${DEAL}`);
 
     const panel = await panelOf();
-    expect(await within(panel).findByRole('heading', { name: 'Удалённый клиент' })).toBeInTheDocument();
+    expect(
+      await within(panel).findByRole('heading', { name: 'Удалённый клиент' }),
+    ).toBeInTheDocument();
     expect(within(panel).getByText(/Данные клиента удалены/)).toBeInTheDocument();
     expect(calls(api, MESSAGES)).toHaveLength(0);
     expect(within(panel).queryByRole('textbox', { name: 'Новая заметка' })).not.toBeInTheDocument();
@@ -1774,7 +1773,7 @@ describe('the card of a deal', () => {
 ```tsx
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { conversation, signedIn, STAFF } from '../test/conversations.js';
+import { conversation, ID, signedIn, STAFF } from '../test/conversations.js';
 import { DEAL, renderAt, withDrawer } from '../test/deals.js';
 
 /** A WebSocket the test drives: it opens and delivers when told. */
@@ -1821,7 +1820,7 @@ describe('the card of a deal in the live updates', () => {
   it.each([
     { type: 'deal.updated', dealId: DEAL, customerId: CUSTOMER },
     { type: 'customer.updated', customerId: CUSTOMER },
-    { type: 'lead.updated', leadId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7b01' },
+    { type: 'lead.updated', leadId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7b01', conversationId: ID },
   ])('reads it again on $type', async (event) => {
     const api = signedIn(STAFF);
     withDrawer(api);
@@ -1844,7 +1843,7 @@ describe('the card of a deal in the live updates', () => {
 
 Run: `pnpm vitest run apps/admin/src/pages/deal-drawer.spec.tsx apps/admin/src/realtime/realtime-deal-card.spec.tsx`
 
-Expected: FAIL: панели нет. Настоящий вывод: `@@T4_FAIL@@`.
+Expected: FAIL: панели нет. Настоящий вывод: `Test Files  2 failed (2)`, `Tests  12 failed (12)`.
 
 - [ ] **Step 3: Написать запросы, панель и подписку на события**
 
@@ -2055,11 +2054,7 @@ const DEAL_ERRORS = [
 ] as const satisfies readonly (keyof typeof DealErrorCode)[];
 
 /** The text for a refused change of a deal, or of its lead, by the API's code. */
-export function dealErrorMessage(
-  error: unknown,
-  t: TFunction<'deals'>,
-  common: TFunction,
-): string {
+export function dealErrorMessage(error: unknown, t: TFunction<'deals'>, common: TFunction): string {
   const key = DEAL_ERRORS.find((name) => isApiRequestError(error, DealErrorCode[name]));
   return key === undefined ? errorMessage(error, common) : t(`drawer.errors.${key}`);
 }
@@ -2280,7 +2275,17 @@ export function DealControls({ card }: { card: DealCard }) {
 
 ```tsx
 import { CUSTOMER_NOTE_MAX, type DealCard, type DealNoteView } from '@amin/contracts';
-import { Alert, Button, CloseButton, Group, Paper, Stack, Text, Textarea, Title } from '@mantine/core';
+import {
+  Alert,
+  Button,
+  CloseButton,
+  Group,
+  Paper,
+  Stack,
+  Text,
+  Textarea,
+  Title,
+} from '@mantine/core';
 import { useState } from 'react';
 import { useCurrentManager } from '../auth/session.js';
 import { formatDateTime } from '../format.js';
@@ -2745,7 +2750,7 @@ Expected: `edited`.
 
 Run: `pnpm --filter @amin/admin typecheck && pnpm vitest run apps/admin/src/pages/deal-drawer.spec.tsx apps/admin/src/realtime apps/admin/src/pages/deals apps/admin/src/pages/conversation`
 
-Expected: PASS. Настоящий вывод: `@@T4_TESTS@@`.
+Expected: PASS. Настоящий вывод: `Test Files  24 passed (24)`, `Tests  118 passed (118)`.
 
 - [ ] **Step 5: Коммит**
 
