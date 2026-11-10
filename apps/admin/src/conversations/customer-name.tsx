@@ -15,7 +15,8 @@ export function CustomerNameEditor({
   conversationId,
   customer,
 }: {
-  conversationId: string;
+  /** The conversation to read again; the card of a customer may have none. */
+  conversationId?: string | undefined;
   customer: ConversationSummary['customer'];
 }) {
   const { t } = useTranslation();

@@ -1,8 +1,20 @@
 import { type ConversationSummary, formatPhoneNumber, type MessageView } from '@amin/contracts';
-import { Alert, Avatar, Button, Center, Group, Loader, Stack, Text, Title } from '@mantine/core';
+import {
+  Alert,
+  Anchor,
+  Avatar,
+  Button,
+  Center,
+  Group,
+  Loader,
+  Stack,
+  Text,
+  Title,
+} from '@mantine/core';
 import { useDocumentVisibility } from '@mantine/hooks';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
 import type { ConversationAction } from '../api/conversations.js';
 import { errorMessage } from '../api/error-message.js';
@@ -182,6 +194,11 @@ export function ConversationThread({
               <ConversationBadges conversation={current} />
               {!erased && (
                 <CustomerNameEditor conversationId={current.id} customer={current.customer} />
+              )}
+              {!erased && (
+                <Anchor component={Link} to={`/customers/${current.customer.id}`} size="sm">
+                  {t('conversations.customer.card')}
+                </Anchor>
               )}
               {!erased && me.data?.role === 'admin' && (
                 <EraseCustomerButton conversationId={current.id} customerId={current.customer.id} />

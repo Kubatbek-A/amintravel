@@ -16,6 +16,7 @@ import {
   setCustomerName,
   startRefresh,
 } from '../api/conversations.js';
+import { customerCardKey } from '../deals/deals-keys.js';
 
 /**
  * Cache keys of the «Диалоги» section: the lists (by filter), one conversation, its messages. The
@@ -93,14 +94,17 @@ export function useUnreadConversations(enabled: boolean): number {
  * The name a manager gives the customer of the conversation (stage 5, part 6c); empty — none. The
  * conversation and the lists load again with it.
  */
-export function useCustomerName(conversationId: string) {
+export function useCustomerName(conversationId?: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ customerId, name }: { customerId: string; name: string }) =>
       setCustomerName(customerId, name),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: conversationKey(conversationId) });
+    onSuccess: (_saved, { customerId }) => {
+      if (conversationId !== undefined) {
+        void client.invalidateQueries({ queryKey: conversationKey(conversationId) });
+      }
       void client.invalidateQueries({ queryKey: conversationListsKey() });
+      void client.invalidateQueries({ queryKey: customerCardKey(customerId) });
     },
   });
 }

@@ -139,9 +139,14 @@ function DealPanel({ id }: { id: string }) {
           )}
         </Stack>
         {!erased && (
-          <Anchor component={Link} to={`/conversations/${card.conversationId}`} size="sm">
-            {t('drawer.openConversation')}
-          </Anchor>
+          <Group gap="md">
+            <Anchor component={Link} to={`/customers/${card.customer.id}`} size="sm">
+              {t('drawer.openCustomer')}
+            </Anchor>
+            <Anchor component={Link} to={`/conversations/${card.conversationId}`} size="sm">
+              {t('drawer.openConversation')}
+            </Anchor>
+          </Group>
         )}
       </Group>
       <DealControls card={card} />
