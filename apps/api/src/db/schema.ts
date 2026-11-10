@@ -2322,6 +2322,19 @@ export const customerTags = pgTable(
   ],
 );
 
+/**
+ * What a merge of two customers left (stage 8, part 9): the record that went, the one that stayed,
+ * who did it, how many rows moved. Ids and numbers only. The two ids have no foreign key: the row
+ * of the first is gone, and the second may go in a merge after this one.
+ */
+export const customerMerges = pgTable('customer_merges', {
+  mergedCustomerId: uuid('merged_customer_id').primaryKey(),
+  intoCustomerId: uuid('into_customer_id').notNull(),
+  managerId: uuid('manager_id').references(() => managers.id, { onDelete: 'set null' }),
+  counts: jsonb('counts').$type<Record<string, number>>().notNull(),
+  createdAt: createdAt(),
+});
+
 /** A manager's saved filters of the deals. Never the search text: it may hold a name or a number. */
 export const savedDealFilters = pgTable(
   'saved_deal_filters',

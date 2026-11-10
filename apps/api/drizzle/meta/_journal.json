@@ -337,6 +337,13 @@
       "when": 1794254220325,
       "tag": "0047_hotel_text",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1794334034433,
+      "tag": "0048_customer_merges",
+      "breakpoints": true
     }
   ]
 }

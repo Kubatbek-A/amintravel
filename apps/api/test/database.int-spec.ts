@@ -41,6 +41,7 @@ describe('database module', () => {
       'conversation_offers',
       'conversations',
       'customer_identities',
+      'customer_merges',
       'customer_notes',
       'customer_tags',
       'customers',
