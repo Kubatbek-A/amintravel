@@ -64,6 +64,7 @@ describe('the live updates of «Сегодня»', () => {
     { type: 'conversation.handoff', conversationId: CONVERSATION, reason: 'lead' },
     { type: 'lead.created', leadId: LEAD, conversationId: CONVERSATION },
     { type: 'lead.updated', leadId: LEAD, conversationId: CONVERSATION },
+    { type: 'message.status', conversationId: CONVERSATION, messageId: LEAD, author: 'manager' },
   ])('reads again on $type', async (event) => {
     const api = signedIn(STAFF);
     await opened(api);

@@ -11,7 +11,7 @@ import { TODAY_RANK, type TodayAudience, type TodayRow, type TodaySource } from 
  * the conversation moved when the reply was taken for sending, so `customer_waiting` no longer
  * sees it; a failed reply of the AI leaves no `attention`.
  */
-const REPLY_FAILED = sql`${conversations.status} = 'open' and exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id} and ${messages.direction} = 'out' and ${messages.author} in ('manager', 'ai') and ${messages.status} = 'failed' and ${messages.occurredAt} >= ${conversations.lastCustomerMessageAt}) and not exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id} and ${messages.direction} = 'out' and ${messages.author} in ('manager', 'ai') and ${messages.status} not in ('failed', 'cancelled') and ${messages.occurredAt} >= ${conversations.lastCustomerMessageAt})`;
+const REPLY_FAILED = sql`${conversations.status} = 'open' and exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id} and ${messages.direction} = 'out' and ${messages.author} in ('manager', 'ai') and ${messages.status} = 'failed' and ${messages.occurredAt} >= ${conversations.lastCustomerMessageAt}) and not exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id} and ${messages.direction} = 'out' and ${messages.author} in ('manager', 'ai') and ${messages.status} not in ('failed', 'cancelled') and ${messages.heldAt} is null and ${messages.occurredAt} >= ${conversations.lastCustomerMessageAt})`;
 
 const SINCE = sql<Date>`${conversations.lastCustomerMessageAt}`.mapWith(conversations.createdAt);
 

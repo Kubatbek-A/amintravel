@@ -115,8 +115,12 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
       return;
     case 'message.created':
     case 'message.updated':
+      add(messagesKey(event.conversationId));
+      return;
+    // A reply that did not go brings the customer back to the queue at once.
     case 'message.status':
       add(messagesKey(event.conversationId));
+      add(todayKey());
       return;
     // The alerts of the platform come in the same answer (stage 6, part 2; administrators only).
     case 'channel.status':

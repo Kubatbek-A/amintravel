@@ -46,7 +46,12 @@ describe('GET /today', () => {
   /** A deal without a move for three weeks. */
   const stuck = (stage: Parameters<DealWorld['deal']>[0], values: DealValues = {}) =>
     world.deal(stage, [], { stageChangedAt: ago(21 * DAY), touchedAt: ago(21 * DAY), ...values });
-  const managerSaid = async (conversationId: string, occurredAt: Date, status = 'sent') => {
+  const managerSaid = async (
+    conversationId: string,
+    occurredAt: Date,
+    status = 'sent',
+    heldAt: Date | null = null,
+  ) => {
     await world.db.insert(messages).values({
       conversationId,
       channel: 'whatsapp',
@@ -56,6 +61,7 @@ describe('GET /today', () => {
       text: 'x',
       occurredAt,
       status: status as 'sent',
+      heldAt,
     });
   };
 
@@ -195,6 +201,36 @@ describe('GET /today', () => {
       await managerSaid(conversation.id, ago(MINUTE));
 
       await expect(read()).resolves.toMatchObject({ total: 0 });
+    });
+
+    it('counts a new message of the customer from its time, not from an old mark', async () => {
+      const conversation = await chat({
+        mode: 'human',
+        modeChangedAt: ago(HOUR),
+        assignedManagerId: world.manager.manager.id,
+        attention: 'ai_failed',
+        attentionAt: ago(3 * HOUR),
+        lastCustomerMessageAt: ago(MINUTE),
+        lastMessageAt: ago(MINUTE),
+      });
+
+      const { items } = await read();
+
+      expect(items[0]).toMatchObject({
+        kind: 'customer_waiting',
+        conversationId: conversation.id,
+        since: ago(MINUTE).toISOString(),
+        attention: null,
+      });
+    });
+
+    it('stays when the answer after a failed one is held and has not gone', async () => {
+      const conversation = await waitingChat({ assignedManagerId: world.manager.manager.id });
+      await managerSaid(conversation.id, ago(2 * MINUTE), 'failed');
+      await managerSaid(conversation.id, ago(MINUTE), 'queued', ago(MINUTE));
+      await update(conversation.id, { lastMessageAt: ago(MINUTE) });
+
+      await expect(read()).resolves.toMatchObject({ counts: { customer_waiting: 1 } });
     });
   });
 

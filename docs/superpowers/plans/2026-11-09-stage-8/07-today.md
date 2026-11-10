@@ -302,7 +302,12 @@ describe('GET /today', () => {
   /** A deal without a move for three weeks. */
   const stuck = (stage: Parameters<DealWorld['deal']>[0], values: DealValues = {}) =>
     world.deal(stage, [], { stageChangedAt: ago(21 * DAY), touchedAt: ago(21 * DAY), ...values });
-  const managerSaid = async (conversationId: string, occurredAt: Date, status = 'sent') => {
+  const managerSaid = async (
+    conversationId: string,
+    occurredAt: Date,
+    status = 'sent',
+    heldAt: Date | null = null,
+  ) => {
     await world.db.insert(messages).values({
       conversationId,
       channel: 'whatsapp',
@@ -312,6 +317,7 @@ describe('GET /today', () => {
       text: 'x',
       occurredAt,
       status: status as 'sent',
+      heldAt,
     });
   };
 
@@ -451,6 +457,36 @@ describe('GET /today', () => {
       await managerSaid(conversation.id, ago(MINUTE));
 
       await expect(read()).resolves.toMatchObject({ total: 0 });
+    });
+
+    it('counts a new message of the customer from its time, not from an old mark', async () => {
+      const conversation = await chat({
+        mode: 'human',
+        modeChangedAt: ago(HOUR),
+        assignedManagerId: world.manager.manager.id,
+        attention: 'ai_failed',
+        attentionAt: ago(3 * HOUR),
+        lastCustomerMessageAt: ago(MINUTE),
+        lastMessageAt: ago(MINUTE),
+      });
+
+      const { items } = await read();
+
+      expect(items[0]).toMatchObject({
+        kind: 'customer_waiting',
+        conversationId: conversation.id,
+        since: ago(MINUTE).toISOString(),
+        attention: null,
+      });
+    });
+
+    it('stays when the answer after a failed one is held and has not gone', async () => {
+      const conversation = await waitingChat({ assignedManagerId: world.manager.manager.id });
+      await managerSaid(conversation.id, ago(2 * MINUTE), 'failed');
+      await managerSaid(conversation.id, ago(MINUTE), 'queued', ago(MINUTE));
+      await update(conversation.id, { lastMessageAt: ago(MINUTE) });
+
+      await expect(read()).resolves.toMatchObject({ counts: { customer_waiting: 1 } });
     });
   });
 
@@ -1050,7 +1086,9 @@ export function conversationRowsQuery(
       stage: deal.stage,
       assignedManagerId: holder,
       since,
-      attention: conversations.attention,
+      attention: sql<
+        TodayRow['attention']
+      >`case when ${conversations.mode} = 'ai' then ${conversations.attention} end`,
     })
     .from(conversations)
     .innerJoin(
@@ -1126,7 +1164,7 @@ import { TODAY_RANK, type TodayAudience, type TodayRow, type TodaySource } from 
 const WAITING = sql`${conversations.status} = 'open' and ((${conversations.attention} is not null and ${conversations.mode} = 'ai') or (${conversations.mode} = 'human' and ${conversations.lastMessageAt} = ${conversations.lastCustomerMessageAt}))`;
 
 const SINCE =
-  sql<Date>`coalesce(${conversations.attentionAt}, ${conversations.lastCustomerMessageAt}, ${conversations.createdAt})`.mapWith(
+  sql<Date>`coalesce(case when ${conversations.mode} = 'ai' then ${conversations.attentionAt} end, ${conversations.lastCustomerMessageAt}, ${conversations.createdAt})`.mapWith(
     conversations.createdAt,
   );
 
@@ -1163,7 +1201,7 @@ import { TODAY_RANK, type TodayAudience, type TodayRow, type TodaySource } from 
  * the conversation moved when the reply was taken for sending, so `customer_waiting` no longer
  * sees it; a failed reply of the AI leaves no `attention`.
  */
-const REPLY_FAILED = sql`${conversations.status} = 'open' and exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id} and ${messages.direction} = 'out' and ${messages.author} in ('manager', 'ai') and ${messages.status} = 'failed' and ${messages.occurredAt} >= ${conversations.lastCustomerMessageAt}) and not exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id} and ${messages.direction} = 'out' and ${messages.author} in ('manager', 'ai') and ${messages.status} not in ('failed', 'cancelled') and ${messages.occurredAt} >= ${conversations.lastCustomerMessageAt})`;
+const REPLY_FAILED = sql`${conversations.status} = 'open' and exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id} and ${messages.direction} = 'out' and ${messages.author} in ('manager', 'ai') and ${messages.status} = 'failed' and ${messages.occurredAt} >= ${conversations.lastCustomerMessageAt}) and not exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id} and ${messages.direction} = 'out' and ${messages.author} in ('manager', 'ai') and ${messages.status} not in ('failed', 'cancelled') and ${messages.heldAt} is null and ${messages.occurredAt} >= ${conversations.lastCustomerMessageAt})`;
 
 const SINCE = sql<Date>`${conversations.lastCustomerMessageAt}`.mapWith(conversations.createdAt);
 
@@ -1531,7 +1569,7 @@ Expected: `edited`.
 
 Run: `pnpm --filter @amin/api typecheck && pnpm vitest run apps/api/test/today.int-spec.ts`
 
-Expected: PASS. Настоящий вывод: `Test Files  1 passed (1)`, `Tests  49 passed (49)`; после исправлений построчной проверки — `Tests  54 passed (54)`.
+Expected: PASS. Настоящий вывод: `Test Files  1 passed (1)`, `Tests  49 passed (49)`; после исправлений построчной проверки — `Tests  54 passed (54)`; после исправлений итоговой проверки — `Tests  56 passed (56)` (два новых сценария сперва падали: `attention` `ai_failed` и `since` старой метки; `items: []` при задержанном ответе).
 
 - [ ] **Step 6: Коммит**
 
@@ -1788,7 +1826,7 @@ describe('the speed of the queue «Сегодня»', () => {
 
 Run: `TODAY_MEASURE=/private/tmp/claude-501/-Users-gulbadam-Desktop-Own-untitled-folder/e1487d4b-3c0b-4744-97bd-d337ad971895/scratchpad/today-plans.txt pnpm vitest run apps/api/test/today-speed.int-spec.ts`
 
-Expected: PASS, цели выполнены. Настоящий вывод: `Test Files  1 passed (1)`, `Tests  1 passed (1)`; цель 100 мс выполнена; нагрузка машины `load` 4,3. Числа (медиана трёх чтений, мс): вся очередь «мои и ничьи» 84,0 (80,8; 84,0; 98,7), вся очередь «все» 61,2 (63,4; 60,9; 61,2); источники по отдельности: `handed_over` 41,9, `deal_stuck` 29,0, `payment_due` 12,7. В `EXPLAIN (ANALYZE, BUFFERS)` `customer_waiting` — `Bitmap Heap Scan`, `BitmapOr` по `conversations_attention_idx` и `conversations_waiting_idx`, сделка клиента — `Index Scan using deals_customer_id_idx`, `Execution Time` около 13 мс. `handed_over` — `Seq Scan on messages` (план выбирает 2 000 сообщений менеджеров из 62 000 хешем; при большем `messages` планировщик перейдёт на `messages_conversation_id_occurred_at_idx`), затем `Hash Right Anti Join`. `payment_due` — `Index Scan using deals_open_customer_key` (партиальный индекс открытых). Числа выше — для четырёх источников. После добавления `FailedReplySource` при исправлениях построчной проверки, два прогона подряд на занятой машине (`load` 73–107), медиана трёх чтений: без него «мои и ничьи» 135,9 и «все» 125,6 мс, с ним 140,3 и 135,0 мс; цель 100 мс в этих условиях не выполнена в обоих прогонах, разница (+4,4 и +9,4 мс) — в пределах разброса; повторного замера на свободной машине нет.
+Expected: PASS, цели выполнены. Настоящий вывод: `Test Files  1 passed (1)`, `Tests  1 passed (1)`; цель 100 мс выполнена. Числа итоговой проверки, с `FailedReplySource`, `load` 3,5–3,8 (медиана трёх чтений, мс; три запуска, «мои и ничьи» / «все»): 85,8 / 62,1; 66,8 / 61,2; 67,8 / 84,5; медианы трёх запусков — 67,8 и 62,1 мс. Набор с 1 500 неудачными ответами, `load` 2,4–2,7: 80,9 / 82,7 / 68,3 («мои и ничьи») и 60,8 / 64,2 / 65,5 («все»). Замер на четырёх источниках, `load` 4,3, источники по отдельности: `handed_over` 41,9, `deal_stuck` 29,0, `payment_due` 12,7. В `EXPLAIN (ANALYZE, BUFFERS)` `customer_waiting` — `Bitmap Heap Scan`, `BitmapOr` по `conversations_attention_idx` и `conversations_waiting_idx`, сделка клиента — `Index Scan using deals_customer_id_idx`, `Execution Time` около 13 мс. `handed_over` — `Seq Scan on messages` (план выбирает 2 000 сообщений менеджеров из 62 000 хешем; при большем `messages` планировщик перейдёт на `messages_conversation_id_occurred_at_idx`), затем `Hash Right Anti Join`. `payment_due` — `Index Scan using deals_open_customer_key` (партиальный индекс открытых). Прогон при исправлениях построчной проверки ничего не доказывает: два запуска подряд на занятой машине (`load` 73–107), медиана трёх чтений без `FailedReplySource` «мои и ничьи» 135,9 и «все» 125,6 мс, с ним 140,3 и 135,0 мс; разница (+4,4 и +9,4 мс) — в пределах разброса, цель проверена числами итоговой проверки выше.
 
 - [ ] **Step 3: Коммит**
 
@@ -2195,6 +2233,7 @@ describe('the live updates of «Сегодня»', () => {
     { type: 'conversation.handoff', conversationId: CONVERSATION, reason: 'lead' },
     { type: 'lead.created', leadId: LEAD, conversationId: CONVERSATION },
     { type: 'lead.updated', leadId: LEAD, conversationId: CONVERSATION },
+    { type: 'message.status', conversationId: CONVERSATION, messageId: LEAD, author: 'manager' },
   ])('reads again on $type', async (event) => {
     const api = signedIn(STAFF);
     await opened(api);
@@ -2759,6 +2798,8 @@ edit('apps/admin/src/realtime/use-realtime.ts', [
      "    case 'conversation.handoff':\n      add(conversationListsKey());\n      add(conversationKey(event.conversationId));\n      add(todayKey());\n      return;\n"),
     ("      // A lead may change without its deal moving; an open card shows it.\n      add(dealCardsKey());\n      return;\n",
      "      // A lead may change without its deal moving; an open card shows it.\n      add(dealCardsKey());\n      add(todayKey());\n      return;\n"),
+    ("    case 'message.created':\n    case 'message.updated':\n    case 'message.status':\n      add(messagesKey(event.conversationId));\n      return;\n",
+     "    case 'message.created':\n    case 'message.updated':\n      add(messagesKey(event.conversationId));\n      return;\n    // A reply that did not go brings the customer back to the queue at once.\n    case 'message.status':\n      add(messagesKey(event.conversationId));\n      add(todayKey());\n      return;\n"),
     ("      add(dealCountsKey());\n      add(dealCardKey(event.dealId));\n      return;\n",
      "      add(dealCountsKey());\n      add(dealCardKey(event.dealId));\n      add(todayKey());\n      return;\n"),
 ])
@@ -2772,7 +2813,7 @@ Expected: `edited`.
 
 Run: `pnpm --filter @amin/admin typecheck && pnpm vitest run apps/admin/src/today/today-text.spec.ts apps/admin/src/pages/today-page.spec.tsx apps/admin/src/realtime/realtime-today.spec.tsx apps/admin/src/pages/deals-page.spec.tsx apps/admin/src/pages/pages.spec.tsx apps/admin/src/realtime`
 
-Expected: PASS. Настоящий вывод: `Test Files  11 passed (11)`, `Tests  89 passed (89)`.
+Expected: PASS. Настоящий вывод: `Test Files  11 passed (11)`, `Tests  89 passed (89)`; после исправлений итоговой проверки — `Tests  90 passed (90)` (`reads again on message.status` сперва падал: одно чтение вместо двух).
 
 - [ ] **Step 6: Коммит**
 
@@ -2805,6 +2846,8 @@ def edit(path, pairs):
     file.write_text(text)
 
 edit('docs/superpowers/specs/2026-11-09-crm-funnel-design.md', [
+    ("| 1 | `customer_waiting` | Диалог `status = 'open'` и: `attention IS NOT NULL` (AI не смог ответить), или",
+     "| 1 | `customer_waiting` | Диалог `status = 'open'` и: `attention IS NOT NULL` и `mode = 'ai'` (AI не смог ответить), или"),
     ("- Лимит 200 строк без листания — очередь работают сверху вниз; ниже — «показаны первые 200» и общее число по видам.\n",
      "- Лимит 200 строк без листания — очередь работают сверху вниз; ниже — «показаны первые 200» и общее число по видам.\n"
      "\nУточнения части 7 **[решение автора]**:\n\n"
@@ -2824,7 +2867,7 @@ edit('docs/superpowers/specs/2026-11-09-crm-funnel-design.md', [
      "- Строка без сделки — ссылка в диалог, с подписью «Сделки ещё нет». Карточка сделки — отдельный ленивый файл, загружается при первом открытии.\n"
      "- Причина словами считается на панели; сутки — по Бишкеку.\n"),
     ("Очередь «Сегодня» перечитывается также при `conversation.updated`, `conversation.handoff`, `lead.*`; `use-realtime` уже объединяет запросы окном 200 мс. Звук и уведомления этап не добавляет (решение этапа 5).\n",
-     "Очередь «Сегодня» перечитывается также при `conversation.updated`, `conversation.handoff`, `lead.*`; `use-realtime` уже объединяет запросы окном 200 мс. Для `GET /today` между чтениями — не меньше 3 с (`TODAY_GAP_MS`), иначе `deal.sweep`, двигая сделки по одной, вызывал бы чтение каждые 200 мс; а раз в минуту очередь перечитывается сама — дело может появиться и без события (застряла сделка, настал срок оплаты) **[решение автора]**. Звук и уведомления этап не добавляет (решение этапа 5).\n"),
+     "Очередь «Сегодня» перечитывается также при `conversation.updated`, `conversation.handoff`, `lead.*`, `message.status`; `use-realtime` уже объединяет запросы окном 200 мс. Для `GET /today` между чтениями — не меньше 3 с (`TODAY_GAP_MS`), иначе `deal.sweep`, двигая сделки по одной, вызывал бы чтение каждые 200 мс; а раз в минуту очередь перечитывается сама — дело может появиться и без события (застряла сделка, настал срок оплаты) **[решение автора]**. Звук и уведомления этап не добавляет (решение этапа 5).\n"),
     ("| 50 | Карточка перечитывается при `deal.*`, `lead.*` и `customer.updated` | 9 |\n",
      "| 50 | Карточка перечитывается при `deal.*`, `lead.*` и `customer.updated` | 9 |\n"
      "| 51 | Чьё дело: ответственный открытой сделки, иначе диалога; закрытая сделка ответственного не даёт | 6 |\n"

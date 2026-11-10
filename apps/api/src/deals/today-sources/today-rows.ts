@@ -39,7 +39,9 @@ export function conversationRowsQuery(
       stage: deal.stage,
       assignedManagerId: holder,
       since,
-      attention: conversations.attention,
+      attention: sql<
+        TodayRow['attention']
+      >`case when ${conversations.mode} = 'ai' then ${conversations.attention} end`,
     })
     .from(conversations)
     .innerJoin(

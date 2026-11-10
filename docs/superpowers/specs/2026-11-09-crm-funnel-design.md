@@ -246,7 +246,7 @@
 
 | Приоритет | `kind` | Что выбирает | «С какого времени» | Порядок внутри |
 | --- | --- | --- | --- | --- |
-| 1 | `customer_waiting` | Диалог `status = 'open'` и: `attention IS NOT NULL` (AI не смог ответить), или `mode = 'human'` и последнее сообщение от клиента (`last_message_at = last_customer_message_at`) | `attention_at` или `last_customer_message_at` | старые сверху |
+| 1 | `customer_waiting` | Диалог `status = 'open'` и: `attention IS NOT NULL` и `mode = 'ai'` (AI не смог ответить), или `mode = 'human'` и последнее сообщение от клиента (`last_message_at = last_customer_message_at`) | `attention_at` или `last_customer_message_at` | старые сверху |
 | 1 | `handed_over` | Диалог `open`, `mode = 'human'`, `assigned_manager_id IS NULL` и после `mode_changed_at` ни одного сообщения менеджера — AI передал, никто не взял | `mode_changed_at` | старые сверху |
 | 2 | `deal_stuck` | Открытая сделка, кроме `paid` и `in_trip`, без движения дольше порога: до заявки `crm.stuckDaysEarly` (5), `lead` и `booked` — `crm.stuckDaysLate` (2) | последнее движение | старые сверху |
 | 3 | `payment_due` | Сделка на `booked` и: `payment_due_on` не дальше `crm.paymentWarnDays` (2) или уже просрочен; срок не задан — бронь дольше тех же 2 дней | `payment_due_on` | ближе к сроку — выше |
@@ -373,7 +373,7 @@
 
 Новые события, только id: `deal.created`, `deal.updated` (`dealId`, `customerId`), `customer.updated` (`customerId`). Источник — триггер на `deals` (без реакции на изменение одного `synced_at`), `customer_notes` и `customer_tags`, по образцу миграции 0024; триггеры создаются **после** переноса данных. Панель читает строки через API.
 
-Очередь «Сегодня» перечитывается также при `conversation.updated`, `conversation.handoff`, `lead.*`; `use-realtime` уже объединяет запросы окном 200 мс. Для `GET /today` между чтениями — не меньше 3 с (`TODAY_GAP_MS`), иначе `deal.sweep`, двигая сделки по одной, вызывал бы чтение каждые 200 мс; а раз в минуту очередь перечитывается сама — дело может появиться и без события (застряла сделка, настал срок оплаты) **[решение автора]**. Звук и уведомления этап не добавляет (решение этапа 5).
+Очередь «Сегодня» перечитывается также при `conversation.updated`, `conversation.handoff`, `lead.*`, `message.status`; `use-realtime` уже объединяет запросы окном 200 мс. Для `GET /today` между чтениями — не меньше 3 с (`TODAY_GAP_MS`), иначе `deal.sweep`, двигая сделки по одной, вызывал бы чтение каждые 200 мс; а раз в минуту очередь перечитывается сама — дело может появиться и без события (застряла сделка, настал срок оплаты) **[решение автора]**. Звук и уведомления этап не добавляет (решение этапа 5).
 
 ## 10. Доступ
 
