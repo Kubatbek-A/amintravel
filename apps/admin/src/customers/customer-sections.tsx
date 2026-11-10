@@ -56,7 +56,12 @@ export function CustomerDeals({ card }: { card: CustomerCard }) {
           <Paper key={deal.id} withBorder p="xs">
             <Group justify="space-between" wrap="wrap" gap="xs">
               <Stack gap={0} style={{ minWidth: 0, flex: '1 1 14rem' }}>
-                <Anchor component={Link} to={`?deal=${deal.id}`} fw={600}>
+                <Anchor
+                  component={Link}
+                  to={`?deal=${deal.id}`}
+                  fw={600}
+                  style={{ overflowWrap: 'anywhere' }}
+                >
                   {deal.destination ?? t(`stages.${deal.stage}`)}
                 </Anchor>
                 <Text size="sm" c="dimmed">

@@ -40,10 +40,11 @@ export function CustomerProfileForm({ card }: { card: CustomerCard }) {
   const suggestions = useCrmTags(typed);
   const change = draftChange(base, draft);
   const empty = Object.keys(change).length === 0;
+  const tooMany = draft.tags.length > CUSTOMER_TAGS_MAX;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (empty) return;
+    if (empty || tooMany) return;
     update.mutate(change, {
       onSuccess: (saved) => {
         const now = draftOf(saved);
@@ -75,6 +76,9 @@ export function CustomerProfileForm({ card }: { card: CustomerCard }) {
         <TagsInput
           label={t('customer.profile.tags')}
           description={t('customer.profile.tagsHint', { max: CUSTOMER_TAGS_MAX })}
+          error={
+            tooMany ? t('customer.profile.tagsTooMany', { max: CUSTOMER_TAGS_MAX }) : undefined
+          }
           value={[...draft.tags]}
           data={(suggestions.data?.tags ?? []).filter((tag) => !draft.tags.includes(tag))}
           maxTags={CUSTOMER_TAGS_MAX}
@@ -89,7 +93,12 @@ export function CustomerProfileForm({ card }: { card: CustomerCard }) {
           </Alert>
         )}
         <Group>
-          <Button type="submit" size="compact-sm" disabled={empty} loading={update.isPending}>
+          <Button
+            type="submit"
+            size="compact-sm"
+            disabled={empty || tooMany}
+            loading={update.isPending}
+          >
             {t('customer.profile.save')}
           </Button>
         </Group>

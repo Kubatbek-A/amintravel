@@ -133,7 +133,9 @@ function DealPanel({ id }: { id: string }) {
     <Stack>
       <Group justify="space-between" align="flex-start">
         <Stack gap={0}>
-          <Title order={3}>{title}</Title>
+          <Title order={3} style={{ overflowWrap: 'anywhere' }}>
+            {title}
+          </Title>
           {phone !== null && title !== formatPhoneNumber(phone) && (
             <Text c="dimmed">{formatPhoneNumber(phone)}</Text>
           )}

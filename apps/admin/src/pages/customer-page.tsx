@@ -53,7 +53,7 @@ function Profile({ card }: { card: CustomerCard }) {
           <Text c="dimmed">{formatPhoneNumber(customer.phone)}</Text>
         )}
         {customer.whatsappName !== null && customer.whatsappName !== title && (
-          <Text size="sm" c="dimmed">
+          <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
             {common('conversations.customer.whatsappName', { name: customer.whatsappName })}
           </Text>
         )}

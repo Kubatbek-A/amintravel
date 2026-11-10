@@ -74,6 +74,16 @@ describe('the card of a customer', () => {
     expect(heading.style.overflowWrap).toBe('anywhere');
   });
 
+  it('breaks a long WhatsApp name and a long destination too', async () => {
+    const api = signedIn(STAFF);
+    withCustomer(api, customerCard({ customer: customer({ whatsappName: 'Длинноеимя' }) }));
+    renderAt(page);
+
+    const link = await screen.findByRole('link', { name: 'Турция' });
+    expect(link.style.overflowWrap).toBe('anywhere');
+    expect(screen.getByText(/Длинноеимя/).style.overflowWrap).toBe('anywhere');
+  });
+
   it('saves only what changed and shows the answer', async () => {
     const api = signedIn(STAFF);
     withCustomer(api);
@@ -126,6 +136,23 @@ describe('the card of a customer', () => {
     await user.type(await tagsInput(), 'лишняя{Enter}');
 
     expect(screen.queryByText('лишняя')).not.toBeInTheDocument();
+  });
+
+  it('says so when a colleague took the tags over the limit, and does not save', async () => {
+    const api = signedIn(STAFF);
+    const tags = Array.from({ length: CUSTOMER_TAGS_MAX + 1 }, (_, i) => `tag-${i}`);
+    withCustomer(api, customerCard({ tags }));
+    const { user } = renderAt(page);
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Источник' }), 'Реклама');
+
+    expect(
+      screen.getByText('Меток больше 20: коллега добавил свои. Уберите лишние, чтобы сохранить.'),
+    ).toBeInTheDocument();
+    const save = screen.getByRole('button', { name: 'Сохранить' });
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(api.calls().filter((call) => call.route === `PATCH /api${customerRoute}`)).toEqual([]);
   });
 
   it('asks for the suggestions of tags only while typing', async () => {
@@ -241,6 +268,16 @@ describe('the way to the card of a customer', () => {
       'href',
       `/customers/${CUSTOMER}`,
     );
+  });
+
+  it('breaks a long name in the card of a deal', async () => {
+    const api = signedIn(STAFF);
+    withDrawer(api, dealCard());
+    renderAt(`/deals?assignee=all&deal=${DEAL}`);
+
+    const panel = await screen.findByRole('dialog', { name: 'Сделка' });
+    const heading = await within(panel).findByRole('heading', { name: 'Айгуль' });
+    expect(heading.style.overflowWrap).toBe('anywhere');
   });
 
   it('does not lead there for an erased customer', async () => {
