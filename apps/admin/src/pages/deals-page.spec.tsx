@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { AT, conversation, customer, signedIn, STAFF } from '../test/conversations.js';
 import {
   addressNow,
@@ -18,6 +18,9 @@ import {
 
 /** The «Сделки» section (stage 8, part 5): the table, the counters, the order, the pages. */
 describe('the «Сделки» section', () => {
+  /** The section's file is loaded here: under load the first test would wait for it over 1 s. */
+  beforeAll(() => import('./deals-page.js'));
+
   it('stands in the menu right after the home page and shows a deal in a row', async () => {
     const api = signedIn(STAFF);
     withDeals(api);

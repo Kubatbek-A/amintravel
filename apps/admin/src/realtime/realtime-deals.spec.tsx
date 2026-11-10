@@ -1,5 +1,5 @@
 import { screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { conversation, signedIn, STAFF } from '../test/conversations.js';
 import { countCalls, DEAL, listCalls, renderAt, withDeals } from '../test/deals.js';
 import type { FetchMock } from '../test/fetch-mock.js';
@@ -42,6 +42,9 @@ async function opened(api: FetchMock): Promise<void> {
 
 /** The deals in the live updates (stage 8, part 5). */
 describe('the live updates of the deals', () => {
+  /** The section's file is loaded here: under load the first test would wait for it over 1 s. */
+  beforeAll(() => import('../pages/deals-page.js'));
+
   beforeEach(() => {
     FakeSocket.instances = [];
     vi.stubGlobal('WebSocket', FakeSocket);

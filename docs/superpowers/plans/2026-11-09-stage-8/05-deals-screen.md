@@ -36,7 +36,7 @@
 | Предыдущие числа счётчиков | Видны, пока идёт запрос новых (`keepPreviousData`); для списка так не делается | Для списка старые страницы со старым курсором могли бы дать «Показать ещё» по чужой сортировке |
 | Язык | Только русский | Основная спецификация, §9: язык админки — русский, в `i18n.ts` один язык; кыргызского файла нет ни у одного раздела |
 
-**Отступления при применении:** линтер убрал приведение `as z.output<S>` в `read` (`deal-address.ts`: `no-unnecessary-type-assertion`). Форматирование Prettier: блоки `deal-address.ts`, `deals-page.spec.tsx` и `deals-filters.spec.tsx` заменены отформатированными файлами, каждый после применения своей задачи. Поведение не менялось. Новых переносов для части 5 часть 4 не добавила; строки раздела 17 получили номера 33–40.
+**Отступления при применении:** линтер убрал приведение `as z.output<S>` в `read` (`deal-address.ts`: `no-unnecessary-type-assertion`). Форматирование Prettier: блоки `deal-address.ts`, `deals-page.spec.tsx` и `deals-filters.spec.tsx` заменены отформатированными файлами, каждый после применения своей задачи. В трёх спецификах раздела добавлена предзагрузка страницы (`beforeAll`): повторный полный прогон уронил первый тест `deals-filters.spec.tsx`, который под нагрузкой ждал ленивую загрузку дольше 1 с, как `manager-actions`; блоки задач 2–4 приведены к этим файлам. Поведение не менялось. Новых переносов для части 5 часть 4 не добавила; строки раздела 17 получили номера 33–40.
 
 **Часть готова, когда** задачи закоммичены, `pnpm check` — код 0 (или разобранные известные падения под нагрузкой), `check-files.mjs` — 0 расхождений, `pnpm build && bash scripts/e2e-smoke.sh` — код 0, основной файл админки вырос не больше чем на 1 000 байт `gzip -9`.
 
@@ -744,7 +744,7 @@ export const addressNow = () =>
 
 ```tsx
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { AT, conversation, customer, signedIn, STAFF } from '../test/conversations.js';
 import {
   addressNow,
@@ -763,6 +763,9 @@ import {
 
 /** The «Сделки» section (stage 8, part 5): the table, the counters, the order, the pages. */
 describe('the «Сделки» section', () => {
+  /** The section's file is loaded here: under load the first test would wait for it over 1 s. */
+  beforeAll(() => import('./deals-page.js'));
+
   it('stands in the menu right after the home page and shows a deal in a row', async () => {
     const api = signedIn(STAFF);
     withDeals(api);
@@ -1732,7 +1735,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```tsx
 import type { DealFilterView } from '@amin/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { AT, signedIn, STAFF } from '../test/conversations.js';
 import {
   addressNow,
@@ -1756,6 +1759,9 @@ const ready = () => screen.findByRole('table', { name: 'Сделки' });
 
 /** The filters of the «Сделки» section (stage 8, part 5): the address, saved and ready filters. */
 describe('the filters of the «Сделки» section', () => {
+  /** The section's file is loaded here: under load the first test would wait for it over 1 s. */
+  beforeAll(() => import('./deals-page.js'));
+
   it('reads the filters from the address of a link', async () => {
     const api = signedIn(STAFF);
     withDeals(api);
@@ -2560,7 +2566,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ```tsx
 import { screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { conversation, signedIn, STAFF } from '../test/conversations.js';
 import { countCalls, DEAL, listCalls, renderAt, withDeals } from '../test/deals.js';
 import type { FetchMock } from '../test/fetch-mock.js';
@@ -2603,6 +2609,9 @@ async function opened(api: FetchMock): Promise<void> {
 
 /** The deals in the live updates (stage 8, part 5). */
 describe('the live updates of the deals', () => {
+  /** The section's file is loaded here: under load the first test would wait for it over 1 s. */
+  beforeAll(() => import('../pages/deals-page.js'));
+
   beforeEach(() => {
     FakeSocket.instances = [];
     vi.stubGlobal('WebSocket', FakeSocket);

@@ -1,6 +1,6 @@
 import type { DealFilterView } from '@amin/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { AT, signedIn, STAFF } from '../test/conversations.js';
 import {
   addressNow,
@@ -24,6 +24,9 @@ const ready = () => screen.findByRole('table', { name: 'Сделки' });
 
 /** The filters of the «Сделки» section (stage 8, part 5): the address, saved and ready filters. */
 describe('the filters of the «Сделки» section', () => {
+  /** The section's file is loaded here: under load the first test would wait for it over 1 s. */
+  beforeAll(() => import('./deals-page.js'));
+
   it('reads the filters from the address of a link', async () => {
     const api = signedIn(STAFF);
     withDeals(api);
