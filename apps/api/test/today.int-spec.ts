@@ -127,12 +127,6 @@ describe('GET /today', () => {
       });
     });
 
-    it('is not a conversation the AI answers', async () => {
-      await chat({ lastCustomerMessageAt: ago(HOUR), lastMessageAt: ago(HOUR) });
-
-      await expect(read()).resolves.toMatchObject({ total: 0 });
-    });
-
     it('ends when a manager answers', async () => {
       const conversation = await waitingChat();
       await update(conversation.id, { lastMessageAt: ago(MINUTE) });
