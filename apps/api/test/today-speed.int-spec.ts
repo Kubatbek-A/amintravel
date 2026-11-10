@@ -3,10 +3,12 @@ import { TodayQuerySchema } from '@amin/contracts';
 import { sql, type SQL } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import { createDb, type Db } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { managers } from '../src/db/schema.js';
 import { TodayReader } from '../src/deals/today-reader.js';
+import { AiIdleSource, aiIdleQuery } from '../src/deals/today-sources/ai-idle.source.js';
 import {
   CustomerWaitingSource,
   customerWaitingQuery,
@@ -33,6 +35,8 @@ const SUITE_BOUND_MS = 2_000;
 /** The target of section 12 of the spec of the CRM, ms. */
 const TARGET_MS = 100;
 const RUNS = 3;
+/** A number nobody in the set has but one customer. */
+const LISTED_NUMBER = '996550000001';
 
 const median = (values: readonly number[]) =>
   [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
@@ -46,6 +50,8 @@ describe('the speed of the queue «Сегодня»', () => {
   let pool: pg.Pool;
   let db: Db;
   let reader: TodayReader;
+  /** The AI on, a list of one number: every contact is off it. */
+  let listReader: TodayReader;
   let manager: string;
 
   beforeAll(async () => {
@@ -54,14 +60,19 @@ describe('the speed of the queue «Сегодня»', () => {
     await runMigrations(database.url);
     pool = new pg.Pool({ connectionString: database.url, max: 6 });
     db = createDb(pool);
-    const settings = settingsStub({}) as unknown as SettingsService;
-    reader = new TodayReader(db, [
-      new CustomerWaitingSource(db),
-      new FailedReplySource(db),
-      new HandedOverSource(db),
-      new DealStuckSource(db, settings),
-      new PaymentDueSource(db, settings),
-    ]);
+    const readerOf = (values: Parameters<typeof settingsStub>[0]) => {
+      const settings = settingsStub(values) as unknown as SettingsService;
+      return new TodayReader(db, [
+        new CustomerWaitingSource(db),
+        new AiIdleSource(db, settings, new ContactPolicy(settings)),
+        new FailedReplySource(db),
+        new HandedOverSource(db),
+        new DealStuckSource(db, settings),
+        new PaymentDueSource(db, settings),
+      ]);
+    };
+    reader = readerOf({});
+    listReader = readerOf({ 'ai.enabled': true, 'whatsapp.allowedNumbers': [LISTED_NUMBER] });
     const [row] = await db
       .insert(managers)
       .values({ email: 'today@example.com', name: 'Today', passwordHash: 'x', role: 'manager' })
@@ -77,6 +88,10 @@ describe('the speed of the queue «Сегодня»', () => {
       await client.query(`
         INSERT INTO customers (id, name, phone)
           SELECT customer_id, 'Клиент ' || i, '99655' || lpad(i::text, 7, '0') FROM seed
+      `);
+      await client.query(`
+        INSERT INTO customer_identities (customer_id, channel, kind, external_id)
+          SELECT customer_id, 'whatsapp', 'phone', '99655' || lpad(i::text, 7, '0') FROM seed
       `);
       await client.query(
         `INSERT INTO conversations
@@ -156,6 +171,13 @@ describe('the speed of the queue «Сегодня»', () => {
   const query = (scope: 'mine_or_none' | 'all') => TodayQuerySchema.parse({ scope });
   const audience = (scope: 'mine_or_none' | 'all') => ({ scope, managerId: manager });
   const LIMIT = 5_000;
+  const IDLE_OFF = {
+    enabled: false,
+    rules: {
+      whatsapp: { kind: 'list', numbers: [] },
+      instagram: { kind: 'usernames', usernames: [] },
+    },
+  } as const;
   const SCENARIOS: readonly {
     name: string;
     target: number | null;
@@ -173,6 +195,25 @@ describe('the speed of the queue «Сегодня»', () => {
       target: TARGET_MS,
       run: () => reader.today(query('all'), manager),
       plan: () => customerWaitingQuery(db, audience('all'), LIMIT).getSQL(),
+    },
+    {
+      name: 'the queue, everybody, the AI on and a list',
+      target: TARGET_MS,
+      run: () => listReader.today(query('all'), manager),
+      plan: () =>
+        aiIdleQuery(db, audience('all'), LIMIT, {
+          enabled: true,
+          rules: {
+            whatsapp: { kind: 'list', numbers: [LISTED_NUMBER] },
+            instagram: { kind: 'usernames', usernames: [] },
+          },
+        }).getSQL(),
+    },
+    {
+      name: 'the AI idle, everybody',
+      target: null,
+      run: () => aiIdleQuery(db, audience('all'), LIMIT, IDLE_OFF),
+      plan: () => aiIdleQuery(db, audience('all'), LIMIT, IDLE_OFF).getSQL(),
     },
     {
       name: 'handed over, everybody',

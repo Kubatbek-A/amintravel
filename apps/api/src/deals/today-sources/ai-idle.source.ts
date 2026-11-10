@@ -23,6 +23,8 @@ const SINCE = sql<Date>`${conversations.lastCustomerMessageAt}`.mapWith(conversa
  * The contact of the conversation is refused by the rule: the branches of `ruleAddresses` in SQL, as
  * the queue has to filter before its limit. The test `today-ai-idle.int-spec` holds the two together,
  * rule by rule. Only the identities of the channel of the conversation count, as in the turn.
+ * `in (select …)`, not a correlated `exists`: the planner hashes it once, while `exists` is costed
+ * per row and pushes the query over the threshold of JIT (+20 ms for nothing on the section 12 set).
  */
 function refused(channel: Channel, rule: ContactRule): SQL {
   const has = (kind: IdentityKind, externalIds?: readonly string[]) => {
@@ -30,7 +32,7 @@ function refused(channel: Channel, rule: ContactRule): SQL {
       externalIds === undefined
         ? sql``
         : sql` and ${inArray(customerIdentities.externalId, [...externalIds])}`;
-    return sql`exists (select 1 from ${customerIdentities} where ${customerIdentities.customerId} = ${conversations.customerId} and ${customerIdentities.channel} = ${channel} and ${customerIdentities.kind} = ${kind}${only})`;
+    return sql`${conversations.customerId} in (select ${customerIdentities.customerId} from ${customerIdentities} where ${customerIdentities.channel} = ${channel} and ${customerIdentities.kind} = ${kind}${only})`;
   };
   switch (rule.kind) {
     case 'list':
