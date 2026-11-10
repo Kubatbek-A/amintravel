@@ -123,6 +123,17 @@ describe('what a change of status does to the deal', () => {
     ).toEqual({ kind: 'none' });
   });
 
+  it('falls from paid to booked, not to lead, while another lead is still booked', () => {
+    expect(planOfLeadStatus([lead('b', 'paid'), lead('a', 'booked')], 'b', 'new', 'paid')).toEqual({
+      kind: 'stage',
+      stage: 'booked',
+    });
+    expect(planOfLeadStatus([lead('b', 'new'), lead('a', 'paid')], 'a', 'booked', 'paid')).toEqual({
+      kind: 'stage',
+      stage: 'booked',
+    });
+  });
+
   it('leaves the stage when another paid lead stays the main one', () => {
     expect(planOfLeadStatus([lead('b', 'paid'), lead('a', 'paid')], 'b', 'new', 'paid')).toEqual({
       kind: 'none',

@@ -274,7 +274,7 @@ export class DealsStore {
     );
   }
 
-  /** Back to work (`POST /deals/:id/reopen`): an open stage, and the main lead follows it (5.6). */
+  /** Back to work (`POST /deals/:id/reopen`): an open stage; the main lead follows it by the first table of 5.6 unless it is paid. */
   async reopen(
     id: string,
     managerId: string,
@@ -324,7 +324,7 @@ export class DealsStore {
             mainOf(before)?.status === 'paid'
               ? before
               : await moveMainLead(tx, before, stage, managerId);
-          if (after !== before) Object.assign(values, recomputedDetails(deal, after));
+          Object.assign(values, recomputedDetails(deal, after));
           await tx.update(deals).set(values).where(eq(deals.id, id));
           await tx.insert(dealEvents).values(events);
           return 'reopened';

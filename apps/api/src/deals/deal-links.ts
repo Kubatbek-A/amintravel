@@ -90,8 +90,8 @@ export type LeadStatusPlan =
  * What a change of a lead's status does to its open deal (5.6). `before` — the leads of the deal,
  * newest first. A cancelled lead is judged as it was (it is never main after it); any other status
  * as it will be, and a lead that stops being main hands the stage to the new main one, unless that
- * one is paid: a payment makes a lead main, and a paid lead elsewhere keeps the stage. The stage
- * does not fall from booked to lead while another lead is still booked.
+ * one is paid: a payment makes a lead main, and a paid lead elsewhere keeps the stage. While another
+ * lead is still booked, the stage does not fall from booked to lead, and from paid it falls to booked.
  */
 export function planOfLeadStatus(
   before: readonly LeadOfDeal[],
@@ -114,9 +114,10 @@ export function planOfLeadStatus(
   if (next === null) {
     return { kind: 'none' };
   }
-  // A live booking of another lead keeps the deal booked: its payment term is still running.
+  // A live booking of another lead keeps the deal booked, or brings a paid one down to booked:
+  // its payment term is still running.
   if (next === 'lead' && after.some((row) => row.id !== main.id && row.status === 'booked')) {
-    return { kind: 'none' };
+    return stage === 'paid' ? { kind: 'stage', stage: 'booked' } : { kind: 'none' };
   }
   return { kind: 'stage', stage: next };
 }

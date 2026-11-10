@@ -559,7 +559,10 @@ describe('the changes of a deal', () => {
 
     it('keeps a paid lead paid, and raises no cancelled one', async () => {
       const deal = await world.deal('returned', ['cancelled', 'paid']);
-      await world.call('POST', `/deals/${deal.id}/reopen`, { body: { stage: 'lead' } });
+      const answer = await world.call('POST', `/deals/${deal.id}/reopen`, {
+        body: { stage: 'lead' },
+      });
+      expect(answer.statusCode).toBe(200);
       expect((await world.lead(deal.leadIds[1]!)).status).toBe('paid');
       expect((await world.lead(deal.leadIds[0]!)).status).toBe('cancelled');
     });
@@ -568,6 +571,15 @@ describe('the changes of a deal', () => {
       const deal = await world.deal('returned', ['booked']);
       await world.call('POST', `/deals/${deal.id}/reopen`, { body: { stage: 'lead' } });
       expect((await world.lead(deal.leadIds[0]!)).status).toBe('in_progress');
+    });
+
+    it('says the sum of the main lead again even when that lead does not move', async () => {
+      const deal = await world.deal('lost', ['paid'], { amount: 999, currency: 'USD' });
+      const answer = await world.call('POST', `/deals/${deal.id}/reopen`, {
+        body: { stage: 'paid' },
+      });
+      expect(answer.statusCode).toBe(200);
+      expect((await world.row(deal.id)).amount).toBe(1_000);
     });
 
     it('answers 409, not 500, when another open deal appears during the reopening', async () => {
