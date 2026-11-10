@@ -6,3 +6,6 @@ export const DEALS_KEY = ['deals'] as const;
 export const dealListsKey = () => [...DEALS_KEY, 'list'] as const;
 export const dealCountsKey = () => [...DEALS_KEY, 'counts'] as const;
 export const dealFiltersKey = () => [...DEALS_KEY, 'filters'] as const;
+export const dealAssigneesKey = () => [...DEALS_KEY, 'assignees'] as const;
+export const dealCardsKey = () => [...DEALS_KEY, 'card'] as const;
+export const dealCardKey = (id: string) => [...dealCardsKey(), id] as const;

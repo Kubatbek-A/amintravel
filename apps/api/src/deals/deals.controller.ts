@@ -1,4 +1,5 @@
 import {
+  type DealAssigneesResponse,
   type DealCard,
   type DealCounts,
   type DealCountsQuery,
@@ -72,6 +73,12 @@ export class DealsController {
     @CurrentAuth() auth: AuthContext,
   ): Promise<DealCounts> {
     return this.reader.counts(query, auth.manager.id);
+  }
+
+  /** Before `:id`: `assignees` is not an id. */
+  @Get('assignees')
+  assignees(): Promise<DealAssigneesResponse> {
+    return this.reader.assignees();
   }
 
   @Get(':id')

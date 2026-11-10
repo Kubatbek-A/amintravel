@@ -34,6 +34,12 @@ export interface DealsAddress extends Narrowing {
   sort: DealSort;
 }
 
+/**
+ * A change of the filters: a function of the address at the moment it applies, not at the render
+ * that made the button. A field left and a counter pressed land in one moment (a phone does it).
+ */
+export type ChangeAddress = (update: (current: DealsAddress) => DealsAddress) => void;
+
 const { shape } = DealsFilterSchema;
 
 /** A value of the address as the API would read it; empty or refused — as if it was not there. */

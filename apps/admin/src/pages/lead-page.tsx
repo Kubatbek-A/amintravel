@@ -1,4 +1,5 @@
 import {
+  DealErrorCode,
   formatPhoneNumber,
   LEAD_BOOKING_REF_MAX,
   LEAD_COMMENT_MAX,
@@ -31,6 +32,9 @@ import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
+import { DealLostDialog, type LostChoice } from '../deals/deal-lost-dialog.js';
+import { dealErrorMessage } from '../deals/deals-error.js';
+import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { formatDateTime, formatDay, formatDecimal, parseDecimal } from '../format.js';
 import { priceLine, STATUS_COLOR } from '../leads/lead-text.js';
 import { useLead, useUpdateLead } from '../leads/use-leads.js';
@@ -56,10 +60,15 @@ function changeError(error: unknown, t: TFunction): string {
   return isApiRequestError(error, 'NOT_FOUND') ? t('leads.card.notFound') : errorMessage(error, t);
 }
 
-/** A new status, with a comment for the history; or a comment alone. */
+/**
+ * A new status, with a comment for the history; or a comment alone. Cancelling the last lead of a
+ * deal closes the deal: the server says so, and the form asks the reason (section 8.5).
+ */
 function StatusForm({ lead }: { lead: LeadDetails }) {
   const { t } = useTranslation();
+  const { t: deals } = useDealsTranslation();
   const update = useUpdateLead(lead.id);
+  const [asking, setAsking] = useState(false);
   // What the form started from: a change is measured against it, not against a lead another
   // manager has changed meanwhile, so that what this manager did not touch is not sent back.
   const [base, setBase] = useState(lead.status);
@@ -71,17 +80,33 @@ function StatusForm({ lead }: { lead: LeadDetails }) {
   };
   const empty = Object.keys(change).length === 0;
 
-  const onSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    if (empty) return;
-    update.mutate(change, {
+  const needsReason = isApiRequestError(update.error, DealErrorCode.lostReasonRequired);
+
+  const send = (body: LeadUpdate) =>
+    update.mutate(body, {
       onSuccess: (saved) => {
         setBase(saved.status);
         setStatus(saved.status);
         setComment('');
+        setAsking(false);
+      },
+      onError: (error) => {
+        if (isApiRequestError(error, DealErrorCode.lostReasonRequired)) setAsking(true);
       },
     });
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (empty) return;
+    send(change);
   };
+
+  const withReason = ({ reason, comment: lostComment }: LostChoice) =>
+    send({
+      ...change,
+      lostReason: reason,
+      ...(lostComment === undefined ? {} : { lostComment }),
+    });
 
   return (
     <form onSubmit={onSubmit}>
@@ -105,9 +130,11 @@ function StatusForm({ lead }: { lead: LeadDetails }) {
           value={comment}
           onChange={(event) => setComment(event.currentTarget.value)}
         />
-        {update.error && (
+        {update.error && !needsReason && (
           <Alert color="red" role="alert">
-            {changeError(update.error, t)}
+            {isApiRequestError(update.error, 'NOT_FOUND')
+              ? changeError(update.error, t)
+              : dealErrorMessage(update.error, deals, t)}
           </Alert>
         )}
         <Group>
@@ -116,6 +143,20 @@ function StatusForm({ lead }: { lead: LeadDetails }) {
           </Button>
         </Group>
       </Stack>
+      {asking && (
+        <DealLostDialog
+          title={deals('drawer.leadCancel.title')}
+          hint={deals('drawer.leadCancel.hint')}
+          submit={deals('drawer.leadCancel.submit')}
+          pending={update.isPending}
+          error={needsReason ? null : update.error}
+          onClose={() => {
+            update.reset();
+            setAsking(false);
+          }}
+          onSubmit={withReason}
+        />
+      )}
     </form>
   );
 }

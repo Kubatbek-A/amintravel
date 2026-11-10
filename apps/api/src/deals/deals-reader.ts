@@ -1,5 +1,6 @@
 import {
   DEAL_ALL_STAGES,
+  type DealAssigneesResponse,
   type DealCounts,
   type DealCountsQuery,
   type DealSort,
@@ -10,7 +11,7 @@ import {
   type DealsResponse,
 } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
 import { avatarUrlOf } from '../conversations/conversations-reader.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
 import type { Db } from '../db/client.js';
@@ -246,6 +247,19 @@ const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
 @Injectable()
 export class DealsReader {
   constructor(@InjectDb() private readonly db: Db) {}
+
+  /**
+   * Who a deal can be given to (stage 8, part 6): the active accounts, id and name only, for the
+   * panel of either role. `GET /managers` stays an administrator's, with the addresses and roles.
+   */
+  async assignees(): Promise<DealAssigneesResponse> {
+    const rows = await this.db
+      .select({ id: managers.id, name: managers.name })
+      .from(managers)
+      .where(eq(managers.active, true))
+      .orderBy(asc(managers.name), asc(managers.id));
+    return { managers: rows };
+  }
 
   async list(query: DealsQuery, managerId: string): Promise<DealsResponse> {
     const rows = await withoutCustomerData('read the deals', () =>

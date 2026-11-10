@@ -29,6 +29,7 @@ export function MessageList({
   onEarlier,
   notice,
   renderMessage,
+  maxHeight = 'calc(100dvh - 360px)',
 }: {
   messages: readonly MessageView[];
   hasEarlier: boolean;
@@ -36,6 +37,8 @@ export function MessageList({
   onEarlier: () => void;
   notice?: ReactNode;
   renderMessage: (message: MessageView) => ReactNode;
+  /** How tall the box may grow; the card of a deal has less room than the page. */
+  maxHeight?: string | undefined;
 }) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
@@ -104,7 +107,7 @@ export function MessageList({
         aria-label={t('conversations.conversation.log')}
         onScroll={onScroll}
         mih={240}
-        mah="calc(100dvh - 360px)"
+        mah={maxHeight}
         pr="xs"
         style={{ overflowY: 'auto', overscrollBehavior: 'contain' }}
       >

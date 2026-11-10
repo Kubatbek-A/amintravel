@@ -1,6 +1,6 @@
 import type { DealCounts, DealStage } from '@amin/contracts';
 import { Button, Group } from '@mantine/core';
-import { type DealsAddress, stagesOfView } from './deal-address.js';
+import { type ChangeAddress, type DealsAddress, stagesOfView } from './deal-address.js';
 import { STAGE_COLOR } from './deal-text.js';
 import { useDealsTranslation } from './deals-i18n.js';
 
@@ -15,23 +15,23 @@ export function DealCounters({
 }: {
   address: DealsAddress;
   counts: DealCounts;
-  onChange: (next: DealsAddress) => void;
+  onChange: ChangeAddress;
 }) {
   const { t } = useDealsTranslation();
   const toggle = (stage: DealStage) =>
-    onChange({
-      ...address,
-      stages: address.stages.includes(stage)
-        ? address.stages.filter((other) => other !== stage)
-        : [...address.stages, stage],
-    });
+    onChange((current) => ({
+      ...current,
+      stages: current.stages.includes(stage)
+        ? current.stages.filter((other) => other !== stage)
+        : [...current.stages, stage],
+    }));
   return (
     <Group gap="xs" role="group" aria-label={t('counters')}>
       <Button
         size="compact-sm"
         variant={address.stages.length === 0 ? 'filled' : 'default'}
         aria-pressed={address.stages.length === 0}
-        onClick={() => onChange({ ...address, stages: [] })}
+        onClick={() => onChange((current) => ({ ...current, stages: [] }))}
       >
         {t('total', { value: counts.total })}
       </Button>
