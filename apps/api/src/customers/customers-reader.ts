@@ -21,6 +21,7 @@ import {
   deals,
   managers,
 } from '../db/schema.js';
+import { survivorOf } from './merged-customers.js';
 
 const managerOf = (id: string | null, name: string | null) =>
   id === null || name === null ? null : { id, name };
@@ -34,11 +35,17 @@ const managerOf = (id: string | null, name: string | null) =>
 export class CustomersReader {
   constructor(@InjectDb() private readonly db: Db) {}
 
-  /** The card; undefined when there is no such customer. */
+  /**
+   * The card; undefined when there is no such customer. Of a record merged into another (part 9)
+   * — the card of the one that stayed: the panel goes on to its address.
+   */
   async card(id: string): Promise<CustomerCard | undefined> {
     return withoutCustomerData('read a customer', async () => {
       const [customer] = await this.db.select().from(customers).where(eq(customers.id, id));
-      if (customer === undefined) return undefined;
+      if (customer === undefined) {
+        const survivor = await survivorOf(this.db, id);
+        return survivor === id ? undefined : this.card(survivor);
+      }
       const erased = customer.erasedAt !== null;
       const [tags, notes, chats, ownDeals] = await Promise.all([
         erased

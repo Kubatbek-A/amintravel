@@ -13,12 +13,17 @@ const ID = '01923D4E-0000-7000-8000-000000000000';
 describe('the merge of two customers', () => {
   it('takes the word in any case, with spaces around it, and an id in lower case', () => {
     expect(
-      CustomerMergeRequestSchema.parse({ otherId: ID, confirm: `  ${CUSTOMER_MERGE_WORD.toUpperCase()} ` }),
+      CustomerMergeRequestSchema.parse({
+        otherId: ID,
+        confirm: `  ${CUSTOMER_MERGE_WORD.toUpperCase()} `,
+      }),
     ).toEqual({ otherId: ID.toLowerCase(), confirm: `  ${CUSTOMER_MERGE_WORD.toUpperCase()} ` });
   });
 
   it('refuses another word and an id that is not one', () => {
-    expect(CustomerMergeRequestSchema.safeParse({ otherId: ID, confirm: 'да' }).success).toBe(false);
+    expect(CustomerMergeRequestSchema.safeParse({ otherId: ID, confirm: 'да' }).success).toBe(
+      false,
+    );
     expect(
       CustomerMergeRequestSchema.safeParse({ otherId: 'x', confirm: CUSTOMER_MERGE_WORD }).success,
     ).toBe(false);

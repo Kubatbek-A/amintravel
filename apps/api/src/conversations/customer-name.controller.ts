@@ -39,22 +39,27 @@ export class CustomerNameController {
     @CurrentAuth() auth: AuthContext,
   ): Promise<CustomerNameResponse> {
     const manualName = body.name === '' ? null : body.name;
-    const found = await withoutCustomerData('name a customer', () =>
-      this.db.transaction(async (tx) => {
-        const named = await tx
+    // Two writes, not one transaction: holding the customer while waiting for a conversation is
+    // the opposite of a reply of the AI and of a merge (part 9). The second only tells the panels.
+    const found = await withoutCustomerData('name a customer', async () => {
+      const named = await this.db.transaction(async (tx) => {
+        const rows = await tx
           .update(customers)
           .set({ manualName, updatedAt: sql`now()` })
           .where(and(eq(customers.id, id), isNull(customers.erasedAt)))
           .returning({ id: customers.id });
-        if (named.length === 0) return false;
-        await tx
+        if (rows.length === 0) return false;
+        await announce(tx, { type: 'customer.updated', customerId: id });
+        return true;
+      });
+      if (named) {
+        await this.db
           .update(conversations)
           .set({ updatedAt: sql`now()` })
           .where(eq(conversations.customerId, id));
-        await announce(tx, { type: 'customer.updated', customerId: id });
-        return true;
-      }),
-    );
+      }
+      return named;
+    });
     if (!found) throw new NotFoundException('No such customer');
     this.logger.info(
       { customerId: id, managerId: auth.manager.id, cleared: manualName === null },

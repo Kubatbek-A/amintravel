@@ -2,6 +2,7 @@ import { DEAL_STAGES, type DealLostReason, type DealStage, type LeadStatus } fro
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
 import {
+  conversations,
   customers,
   type DealRow,
   dealEvents,
@@ -192,20 +193,44 @@ export async function lockCustomer(tx: Tx, customerId: string) {
   return customer;
 }
 
-/** The customer and then the deal. Undefined when either is gone. */
+/** How many merges of one customer a lock can wait through: a chain, not a loop. */
+const MERGES_WAITED_FOR = 3;
+
+/**
+ * The customer and then the deal. Undefined when either is gone. A merge (part 9) gives the deal
+ * to another customer and deletes the one this waited for: a customer gone means reading the
+ * deal's customer again, not «no such deal». A customer locked here cannot be merged away.
+ */
 export async function lockDeal(
   tx: Tx,
   dealId: string,
 ): Promise<{ deal: DealRow; erased: boolean } | undefined> {
-  const [seen] = await tx
-    .select({ customerId: deals.customerId })
-    .from(deals)
-    .where(eq(deals.id, dealId));
-  if (seen === undefined) return undefined;
-  const customer = await lockCustomer(tx, seen.customerId);
-  if (customer === undefined) return undefined;
-  const [deal] = await tx.select().from(deals).where(eq(deals.id, dealId)).for('update');
-  return deal === undefined ? undefined : { deal, erased: customer.erasedAt !== null };
+  for (let attempt = 0; attempt <= MERGES_WAITED_FOR; attempt += 1) {
+    const [seen] = await tx
+      .select({ customerId: deals.customerId })
+      .from(deals)
+      .where(eq(deals.id, dealId));
+    if (seen === undefined) return undefined;
+    const customer = await lockCustomer(tx, seen.customerId);
+    if (customer === undefined) continue;
+    const [deal] = await tx.select().from(deals).where(eq(deals.id, dealId)).for('update');
+    return deal === undefined ? undefined : { deal, erased: customer.erasedAt !== null };
+  }
+  return undefined;
+}
+
+/** The customer of a conversation, locked as `lockCustomer` does, through a merge too. */
+export async function lockCustomerOfConversation(tx: Tx, conversationId: string) {
+  for (let attempt = 0; attempt <= MERGES_WAITED_FOR; attempt += 1) {
+    const [conversation] = await tx
+      .select({ customerId: conversations.customerId, channel: conversations.channel })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId));
+    if (conversation === undefined) return undefined;
+    const customer = await lockCustomer(tx, conversation.customerId);
+    if (customer !== undefined) return { ...conversation, erasedAt: customer.erasedAt };
+  }
+  return undefined;
 }
 
 /** The leads of a locked deal, newest first, each locked in that order. */

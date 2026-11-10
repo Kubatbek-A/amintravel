@@ -11,6 +11,11 @@ const REFUSALS = {
   open_exists: [HttpStatus.CONFLICT, DealErrorCode.openExists, 'The customer has an open deal'],
   closed: [HttpStatus.CONFLICT, DealErrorCode.closed, 'The deal is closed'],
   not_closed: [HttpStatus.CONFLICT, DealErrorCode.notClosed, 'The deal is open'],
+  merged: [
+    HttpStatus.CONFLICT,
+    DealErrorCode.merged,
+    'The deal closed in a merge of its customers',
+  ],
   customer_erased: [
     HttpStatus.CONFLICT,
     DealErrorCode.customerErased,

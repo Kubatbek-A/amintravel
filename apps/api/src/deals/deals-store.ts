@@ -7,7 +7,6 @@ import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import { PgErrorCode } from '../db/errors.js';
 import {
-  conversations,
   customerNotes,
   DEAL_IS_OPEN,
   dealEvents,
@@ -21,7 +20,7 @@ import {
   isClosedStage,
   type LeadOfDeal,
   leadsOfDeal,
-  lockCustomer,
+  lockCustomerOfConversation,
   lockDeal,
   lostValues,
   mainOf,
@@ -48,7 +47,7 @@ export type DealLoseOutcome =
   'lost' | 'missing' | 'closed' | 'customer_erased' | 'paid_confirm_required';
 
 export type DealReopenOutcome =
-  'reopened' | 'missing' | 'not_closed' | 'customer_erased' | 'open_exists';
+  'reopened' | 'missing' | 'not_closed' | 'customer_erased' | 'open_exists' | 'merged';
 
 export type NoteRemoveOutcome = 'removed' | 'missing' | 'forbidden';
 
@@ -78,14 +77,9 @@ export class DealsStore {
   async create(conversationId: string, managerId: string): Promise<DealCreateOutcome> {
     const made = await withoutCustomerData('open a deal', () =>
       withTransaction(this.pool, async (tx) => {
-        const [conversation] = await tx
-          .select({ customerId: conversations.customerId, channel: conversations.channel })
-          .from(conversations)
-          .where(eq(conversations.id, conversationId));
+        const conversation = await lockCustomerOfConversation(tx, conversationId);
         if (conversation === undefined) return 'conversation_missing' as const;
-        const customer = await lockCustomer(tx, conversation.customerId);
-        if (customer === undefined) return 'conversation_missing' as const;
-        if (customer.erasedAt !== null) return 'customer_erased' as const;
+        if (conversation.erasedAt !== null) return 'customer_erased' as const;
         const at = new Date();
         const [previous] = await tx
           .select({ id: deals.id })
@@ -287,6 +281,8 @@ export class DealsStore {
           if (locked === undefined) return 'missing';
           const { deal, erased } = locked;
           if (!isClosedStage(deal.stage)) return 'not_closed';
+          // Its leads went to the deal that stayed; back in work it would split one customer again.
+          if (deal.lostReason === 'merged') return 'merged';
           if (erased) return 'customer_erased';
           const [open] = await tx
             .select({ id: deals.id })

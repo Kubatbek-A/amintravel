@@ -77,9 +77,9 @@ describe('why two customers are not merged', () => {
         other({ tags: TAGS('a', CUSTOMER_TAGS_MAX) }),
       ),
     ).toBeNull();
-    expect(
-      mergeRefusal(side({ tags: TAGS('a', CUSTOMER_TAGS_MAX) }), other({ tags: ['z'] })),
-    ).toBe('tags');
+    expect(mergeRefusal(side({ tags: TAGS('a', CUSTOMER_TAGS_MAX) }), other({ tags: ['z'] }))).toBe(
+      'tags',
+    );
   });
 });
 
@@ -150,7 +150,10 @@ describe('the record that stays', () => {
       mergedCustomerValues(profile(), profile({ source: 'ad', sourceNote: 'Весна' })),
     ).toMatchObject({ source: 'ad', sourceNote: 'Весна' });
     expect(
-      mergedCustomerValues(profile({ source: 'ad' }), profile({ source: 'ad', sourceNote: 'Весна' })),
+      mergedCustomerValues(
+        profile({ source: 'ad' }),
+        profile({ source: 'ad', sourceNote: 'Весна' }),
+      ),
     ).toMatchObject({ source: 'ad', sourceNote: 'Весна' });
     expect(
       mergedCustomerValues(
@@ -195,7 +198,9 @@ describe('the note of what did not move', () => {
 
   it('is not written when nothing is left behind', () => {
     expect(textOf(profile({ name: 'А' }), profile({ name: 'А', phone: '1' }))).toBeNull();
-    expect(textOf(profile(), profile({ manualName: 'Б', source: 'ad', sourceNote: 'В' }))).toBeNull();
+    expect(
+      textOf(profile(), profile({ manualName: 'Б', source: 'ad', sourceNote: 'В' })),
+    ).toBeNull();
   });
 
   it('names the names, the source and the words that did not move', () => {
