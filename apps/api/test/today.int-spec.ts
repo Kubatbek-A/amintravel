@@ -1,8 +1,8 @@
 import { type TodayKind, type TodayResponse, TodayResponseSchema } from '@amin/contracts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
-import { conversations, customers, deals, messages } from '../src/db/schema.js';
-import type { SignedInManager } from './support/auth.js';
+import { conversations, customers, deals, managers, messages } from '../src/db/schema.js';
+import { signIn, type SignedInManager } from './support/auth.js';
 import { DealWorld } from './support/deal-world.js';
 
 const NOW = Date.now();
@@ -570,6 +570,34 @@ describe('GET /today', () => {
       await update(deal.conversation.id, { assignedManagerId: world.admin.manager.id });
 
       await expect(read()).resolves.toMatchObject({ total: 0 });
+    });
+
+    it('takes a switched-off holder of a deal for nobody, and the deal stays named after them', async () => {
+      const gone = await signIn(world.app, { role: 'manager' });
+      const deal = await stuck('lead', { assignedManagerId: gone.manager.id });
+      await world.db
+        .update(managers)
+        .set({ active: false })
+        .where(eq(managers.id, gone.manager.id));
+
+      const { items, total } = await read();
+
+      expect(total).toBe(1);
+      expect(items[0]).toMatchObject({
+        dealId: deal.id,
+        assignedManager: { id: gone.manager.id },
+      });
+    });
+
+    it('takes a switched-off holder of a conversation for nobody', async () => {
+      const gone = await signIn(world.app, { role: 'manager' });
+      await waitingChat({ assignedManagerId: gone.manager.id });
+      await world.db
+        .update(managers)
+        .set({ active: false })
+        .where(eq(managers.id, gone.manager.id));
+
+      await expect(read()).resolves.toMatchObject({ total: 1 });
     });
 
     it('takes the holder of the conversation for a conversation', async () => {

@@ -3,6 +3,7 @@ import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { avatarKeyOf } from '../channels/whatsapp/whatsapp-profiles.js';
+import { announce } from '../db/change-notifications.js';
 import type { Db, Tx } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import {
@@ -462,6 +463,8 @@ export class CustomerErasure {
         })
         .where(inArray(conversations.id, conversationIds));
     }
+    // Open tables of the deals and queues keep the name otherwise (stage 8, part 8).
+    await announce(tx, { type: 'customer.updated', customerId });
     return { erasedAt: done!.erasedAt!, keys, counts };
   }
 }

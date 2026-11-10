@@ -1,5 +1,6 @@
 import type { TodayItem, TodayKind, TodayScope } from '@amin/contracts';
 import { type SQL, sql } from 'drizzle-orm';
+import { managers } from '../../db/schema.js';
 
 /** Who reads the queue: the manager and the scope they asked for. */
 export interface TodayAudience {
@@ -47,8 +48,12 @@ export const TODAY_SOURCE_LIMIT = 5_000;
 /** Injects the sources: one line in the module adds a kind. */
 export const TODAY_SOURCES = Symbol('TODAY_SOURCES');
 
-/** The condition of the scope, on the expression that names who holds the case. */
+/**
+ * The condition of the scope, on the expression that names who holds the case. A switched-off
+ * manager holds nothing any more: their cases are nobody's (stage 8, part 8), and the name stays
+ * on the case until somebody takes it.
+ */
 export function inAudience(audience: TodayAudience, holder: SQL): SQL | undefined {
   if (audience.scope === 'all') return undefined;
-  return sql`(${holder} = ${audience.managerId} or ${holder} is null)`;
+  return sql`(${holder} = ${audience.managerId} or ${holder} is null or ${holder} in (select ${managers.id} from ${managers} where not ${managers.active}))`;
 }
