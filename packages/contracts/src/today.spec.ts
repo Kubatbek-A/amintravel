@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { CONVERSATION_ATTENTIONS } from './conversations.js';
 import {
+  TODAY_ATTENTIONS,
   TODAY_ITEMS_MAX,
   TODAY_KINDS,
   TODAY_SCOPES,
@@ -42,6 +44,24 @@ describe('the queue «Сегодня»', () => {
     expect(TodayQuerySchema.parse({})).toEqual({ scope: 'mine_or_none' });
     expect(TodayQuerySchema.parse({ scope: 'all' })).toEqual({ scope: 'all' });
     expect(TodayQuerySchema.safeParse({ scope: 'someone' }).success).toBe(false);
+  });
+
+  it('tells why the AI does not answer, beyond the marks of a conversation', () => {
+    expect(TODAY_ATTENTIONS).toEqual([...CONVERSATION_ATTENTIONS, 'ai_disabled', 'ai_not_listed']);
+    const counts = { customer_waiting: 1, handed_over: 0, deal_stuck: 0, payment_due: 0 };
+    for (const attention of ['ai_disabled', 'ai_not_listed']) {
+      expect(
+        TodayResponseSchema.safeParse({ items: [{ ...ITEM, attention }], counts, total: 1 })
+          .success,
+      ).toBe(true);
+    }
+    expect(
+      TodayResponseSchema.safeParse({
+        items: [{ ...ITEM, attention: 'other' }],
+        counts,
+        total: 1,
+      }).success,
+    ).toBe(false);
   });
 
   it('reads an item with a deal, and one without', () => {

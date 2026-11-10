@@ -46,6 +46,15 @@ describe('the words of the queue', () => {
     ).toBe('Ждёт менеджера: AI не смог ответить, 12 мин');
   });
 
+  it('says the AI is off, or the contact is off its list', () => {
+    expect(
+      reasonText(todayItem({ since: at(12 * MINUTE), attention: 'ai_disabled' }), NOW, t, common),
+    ).toBe('Ждёт менеджера: AI выключен, 12 мин');
+    expect(
+      reasonText(todayItem({ since: at(3 * HOUR), attention: 'ai_not_listed' }), NOW, t, common),
+    ).toBe('Контакт вне списка: ответить из админки нельзя, 3 ч');
+  });
+
   it('says a conversation was handed over', () => {
     expect(reasonText(todayItem({ kind: 'handed_over', since: at(HOUR) }), NOW, t, common)).toBe(
       'AI передал, никто не взял: 1 ч',
