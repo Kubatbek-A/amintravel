@@ -12,8 +12,9 @@ import {
   Title,
 } from '@mantine/core';
 import { Suspense, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
+import { useCurrentManager } from '../auth/session.js';
 import { errorMessage } from '../api/error-message.js';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { CustomerNameEditor } from '../conversations/customer-name.js';
@@ -26,6 +27,11 @@ import {
 import { useCustomer } from '../customers/use-customer.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { lazySection } from '../layout/section-boundary.js';
+
+/** The window of a merge: rarely opened, a file of its own. */
+const MergeCustomersDialog = lazySection(() =>
+  import('../customers/merge-customers.js').then((module) => module.MergeCustomersDialog),
+);
 
 /** The card of a deal: the conversation with it is heavy, a file of its own. */
 const DealDrawer = lazySection(() =>
@@ -85,6 +91,9 @@ export function CustomerPage() {
   // The card's file is asked for the first time a deal is chosen; then it stays, closes and opens.
   const [drawerWanted, setDrawerWanted] = useState(selected !== null);
   if (selected !== null && !drawerWanted) setDrawerWanted(true);
+  const me = useCurrentManager();
+  const [merging, setMerging] = useState(false);
+  const [merged, setMerged] = useState(false);
 
   const back = (
     <Anchor component={Link} to="/deals" size="sm">
@@ -114,11 +123,32 @@ export function CustomerPage() {
   }
 
   const card = customer.data;
+  // A record merged into another: its address goes on to the one that stayed (part 9).
+  if (card.customer.id !== id) {
+    return <Navigate replace to={`/customers/${card.customer.id}`} />;
+  }
   const erased = card.customer.erasedAt !== null;
   return (
     <Stack>
       {back}
       <Profile card={card} />
+      {merged && <Alert color="green">{t('customer.merge.done')}</Alert>}
+      {!erased && me.data?.role === 'admin' && (
+        <Group>
+          <Button variant="default" size="compact-sm" onClick={() => setMerging(true)}>
+            {t('customer.merge.open')}
+          </Button>
+        </Group>
+      )}
+      {merging && (
+        <Suspense fallback={null}>
+          <MergeCustomersDialog
+            survivorId={card.customer.id}
+            onClose={() => setMerging(false)}
+            onMerged={() => setMerged(true)}
+          />
+        </Suspense>
+      )}
       {erased && <Alert color="gray">{t('customer.erased')}</Alert>}
       {!erased && <CustomerProfileForm card={card} />}
       {!erased && <CustomerNotes card={card} />}
