@@ -1,6 +1,7 @@
 import i18next, { type i18n } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import type { alertsSystem } from './ru-alerts-system.js';
+import type { deals } from './ru-deals.js';
 import type { knowledge } from './ru-knowledge.js';
 import { ru } from './ru.js';
 
@@ -31,6 +32,8 @@ declare module 'i18next' {
       knowledge: typeof knowledge;
       /** The alerts of the platform (stage 6, part 2): added by their list (alerts/system-alert-list.tsx). */
       alertsSystem: typeof alertsSystem;
+      /** The «Сделки» section (stage 8, part 5): added when it first opens (deals/deals-i18n.ts). */
+      deals: typeof deals;
     };
   }
 }

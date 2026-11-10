@@ -48,6 +48,7 @@ export function AppLayout() {
 
   const items = [
     { to: '/', label: t('layout.home'), end: true },
+    { to: '/deals', label: t('layout.deals'), end: false },
     { to: '/conversations', label: t('layout.conversations'), end: false },
     { to: '/leads', label: t('layout.leads'), end: false },
     { to: '/search', label: t('layout.search'), end: false },

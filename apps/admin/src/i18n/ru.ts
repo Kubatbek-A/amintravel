@@ -45,6 +45,7 @@ export const ru = {
   },
   layout: {
     home: 'Главная',
+    deals: 'Сделки',
     conversations: 'Диалоги',
     // The badge of «Диалоги» (stage 5, part 6c): how many conversations are unread.
     unread: 'Непрочитанных диалогов: {{count}}',
