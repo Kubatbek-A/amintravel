@@ -24,7 +24,9 @@ const CARD = {
   source: 'ad',
   sourceNote: 'Реклама в Instagram',
   tags: ['vip'],
-  notes: [{ id: ID, dealId: null, manager: { id: ID, name: 'Анна' }, text: 'Заметка', createdAt: AT }],
+  notes: [
+    { id: ID, dealId: null, manager: { id: ID, name: 'Анна' }, text: 'Заметка', createdAt: AT },
+  ],
   conversations: [{ id: ID, channel: 'whatsapp', status: 'open', mode: 'ai', lastMessageAt: AT }],
   deals: [
     {
@@ -82,9 +84,9 @@ describe('a change of a customer', () => {
 
   it('refuses a tag empty, too long or with a control character', () => {
     expect(CustomerUpdateSchema.safeParse({ tags: ['   '] }).success).toBe(false);
-    expect(CustomerUpdateSchema.safeParse({ tags: ['a'.repeat(CUSTOMER_TAG_MAX + 1)] }).success).toBe(
-      false,
-    );
+    expect(
+      CustomerUpdateSchema.safeParse({ tags: ['a'.repeat(CUSTOMER_TAG_MAX + 1)] }).success,
+    ).toBe(false);
     expect(CustomerUpdateSchema.safeParse({ tags: ['a\0b'] }).success).toBe(false);
     expect(CustomerUpdateSchema.safeParse({ tags: ['a\nb'] }).success).toBe(false);
   });
