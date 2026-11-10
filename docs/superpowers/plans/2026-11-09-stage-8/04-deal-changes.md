@@ -57,7 +57,7 @@
 | После задачи | `Tests` и `Test Files` |
 | --- | --- |
 | 1 | `Tests  3998` (`3997 passed`, `1 failed` — `samo-prices.spec.ts › a large answer`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  420`; типы, линтер, формат прошли; `pnpm build` — 0 |
-| 2 | REAL_T2 |
+| 2 | `Tests  4039` (`4038 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  421`; `pnpm build` — 0 |
 | 3 | REAL_T3 |
 | 4 | REAL_T4 |
 | 5 | REAL_T5 |
@@ -1053,9 +1053,9 @@ describe('what a change of status does to the deal', () => {
   });
 
   it('leaves the stage when another paid lead stays the main one', () => {
-    expect(
-      planOfLeadStatus([lead('b', 'paid'), lead('a', 'paid')], 'b', 'new', 'paid'),
-    ).toEqual({ kind: 'none' });
+    expect(planOfLeadStatus([lead('b', 'paid'), lead('a', 'paid')], 'b', 'new', 'paid')).toEqual({
+      kind: 'none',
+    });
   });
 
   it('closes the deal when the last lead is cancelled', () => {
@@ -1120,7 +1120,7 @@ describe('the sum and the dates again', () => {
 
 Run: `pnpm exec vitest run apps/api/src/deals/deal-links.spec.ts`
 
-Expected: REAL_T2_FAIL
+Expected: `Error: Cannot find module` от `./deal-links.js`; `Test Files  1 failed (1)`, `Tests  no tests`
 
 - [ ] **Step 3: Правила и общие шаги транзакции**
 
@@ -1168,11 +1168,14 @@ export interface LeadOfDeal {
   currency: string;
 }
 
-export const isClosedStage = (stage: DealStage): boolean => stage === 'returned' || stage === 'lost';
+export const isClosedStage = (stage: DealStage): boolean =>
+  stage === 'returned' || stage === 'lost';
 
 /** The main lead (section 4.1) of rows newest first: the newest paid, else the newest not cancelled. */
 export function mainOf<T extends { status: LeadStatus }>(rows: readonly T[]): T | undefined {
-  return rows.find((row) => row.status === 'paid') ?? rows.find((row) => row.status !== 'cancelled');
+  return (
+    rows.find((row) => row.status === 'paid') ?? rows.find((row) => row.status !== 'cancelled')
+  );
 }
 
 /** The first table of 5.6: what a stage set by a manager makes of the main lead; null — nothing. */
@@ -1210,9 +1213,7 @@ export function stageForLeadStatus(status: LeadStatus, stage: DealStage): Settab
 }
 
 export type LeadStatusPlan =
-  | { kind: 'none' }
-  | { kind: 'stage'; stage: SettableStage }
-  | { kind: 'lost' };
+  { kind: 'none' } | { kind: 'stage'; stage: SettableStage } | { kind: 'lost' };
 
 /**
  * What a change of a lead's status does to its open deal (5.6). `before` — the leads of the deal,
@@ -1462,7 +1463,7 @@ export async function noteInstagramSource(db: Db, customerId: string): Promise<v
 
 Run: `pnpm exec vitest run apps/api/src/deals/deal-links.spec.ts`
 
-Expected: REAL_T2_PASS
+Expected: `Tests  41 passed (41)`
 
 - [ ] **Step 5: Прогнать все проверки**
 
