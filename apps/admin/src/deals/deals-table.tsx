@@ -1,6 +1,6 @@
 import { type DealSort, type DealSummary, formatPhoneNumber } from '@amin/contracts';
 import { Anchor, Badge, Table, Text, UnstyledButton } from '@mantine/core';
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { formatDateTime } from '../format.js';
@@ -58,7 +58,7 @@ function DealRow({
         if ((event.target as Element).closest('a') === null) onSelect(deal.id);
       }}
     >
-      <Table.Td>
+      <Table.Td style={{ overflowWrap: 'anywhere' }}>
         <Anchor component={Link} to={{ search: searchOf(address, deal.id).toString() }} fw={600}>
           {title}
         </Anchor>
@@ -74,7 +74,11 @@ function DealRow({
         </Anchor>
       </Table.Td>
       <Table.Td>
-        <Badge variant="light" color={STAGE_COLOR[deal.stage]}>
+        <Badge
+          variant="light"
+          color={STAGE_COLOR[deal.stage]}
+          styles={{ label: { overflow: 'visible' } }}
+        >
           {t(`stages.${deal.stage}`)}
         </Badge>
         {deal.lostReason !== null && (
@@ -83,7 +87,7 @@ function DealRow({
           </Text>
         )}
       </Table.Td>
-      <Table.Td>{deal.destination ?? NOTHING}</Table.Td>
+      <Table.Td style={{ overflowWrap: 'anywhere' }}>{deal.destination ?? NOTHING}</Table.Td>
       <Table.Td>{tripDates(deal)}</Table.Td>
       <Table.Td>{amountText(deal)}</Table.Td>
       <Table.Td>{deal.assignedManager?.name ?? t('nobody')}</Table.Td>
@@ -113,18 +117,19 @@ export function DealsTable({
   deals,
   address,
   selected,
+  now,
   onSort,
   onSelect,
 }: {
   deals: readonly DealSummary[];
   address: DealsAddress;
   selected: string | null;
+  /** When the rows were read: the count of days follows them in a tab left open for days. */
+  now: number;
   onSort: (sort: DealSort) => void;
   onSelect: (id: string) => void;
 }) {
   const { t } = useDealsTranslation();
-  // A count of whole days: the moment the list was opened is close enough.
-  const [now] = useState(() => Date.now());
   const header = { current: address.sort, onSort };
   return (
     <Table.ScrollContainer minWidth={1100} w="100%">

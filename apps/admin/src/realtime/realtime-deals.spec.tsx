@@ -1,8 +1,17 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { conversation, signedIn, STAFF } from '../test/conversations.js';
-import { countCalls, DEAL, listCalls, renderAt, withDeals } from '../test/deals.js';
-import type { FetchMock } from '../test/fetch-mock.js';
+import { conversation, customer, signedIn, STAFF } from '../test/conversations.js';
+import {
+  countCalls,
+  DEAL,
+  DEAL_3,
+  dealSummary,
+  listCalls,
+  MOVED_CURSOR,
+  renderAt,
+  withDeals,
+} from '../test/deals.js';
+import type { FetchMock, MockResponse } from '../test/fetch-mock.js';
 
 /** A WebSocket the test drives: it opens and delivers when told. */
 class FakeSocket {
@@ -81,6 +90,41 @@ describe('the live updates of the deals', () => {
     await waitFor(() => expect(listCalls(api)).toHaveLength(lists + 1));
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(listCalls(api)).toHaveLength(lists + 1);
+  });
+
+  it('lets a page of «Показать ещё» come, and only then reads the list again', async () => {
+    const api = signedIn(STAFF);
+    withDeals(api);
+    let release: (response: MockResponse) => void = () => undefined;
+    api.on('GET', '/deals', (_init, url) =>
+      url.searchParams.has('before')
+        ? new Promise<MockResponse>((resolve) => {
+            release = resolve;
+          })
+        : { status: 200, body: { deals: [dealSummary()], nextBefore: MOVED_CURSOR } },
+    );
+    const { user } = renderAt('/deals');
+    const table = await screen.findByRole('table', { name: 'Сделки' });
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
+    latest().open();
+    await user.click(screen.getByRole('button', { name: 'Показать ещё' }));
+    await waitFor(() => expect(listCalls(api).at(-1)?.search).toContain('before='));
+    const lists = listCalls(api).length;
+
+    latest().deliver({ type: 'deal.updated', dealId: DEAL, customerId: CUSTOMER });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(listCalls(api)).toHaveLength(lists);
+
+    release({
+      status: 200,
+      body: {
+        deals: [dealSummary({ id: DEAL_3, customer: customer({ name: 'Бакыт', phone: null }) })],
+        nextBefore: null,
+      },
+    });
+
+    expect(await within(table).findByRole('row', { name: /Бакыт/ })).toBeInTheDocument();
+    await waitFor(() => expect(listCalls(api).length).toBeGreaterThan(lists));
   });
 
   it('reads them again after a gap', async () => {

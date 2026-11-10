@@ -32,11 +32,12 @@
 | Фильтр по одному менеджеру | В адресе и сохранённом фильтре работает (`assignee=<id>`), в списке — строка «Один менеджер»; выбрать конкретного нельзя | `GET /managers` только у `admin`, справочника для роли `manager` нет. Перенос в часть 6: ей он нужен для выбора ответственного |
 | Клик по строке | Задаёт `?deal=<id>` (новая запись истории) и подсвечивает строку; список не перечитывается. Канал в строке — ссылка на диалог | Панель `?deal=` — часть 6; часть 5 выкладывается раньше, и без ссылки на диалог из таблицы некуда перейти |
 | События | `deal.created`, `deal.updated`, `resync` перечитывают список и счётчики. `customer.updated` — нет | Граница части — `deal.*`; перенос в часть 8 |
-| Страницы при событии | Перечитываются все загруженные (поведение `useInfiniteQuery`) | Менеджер не теряет то, что уже пролистал |
+| Страницы при событии | Перечитываются все загруженные (поведение `useInfiniteQuery`); пока что-то из списка загружается, перечитывание ждёт | Менеджер не теряет то, что уже пролистал; перечитывание отменило бы страницу «Показать ещё» |
+| Панель фильтров | Поиск, вид, ответственный, сортировка; остальные поля — по кнопке «Ещё фильтры», открыты, когда заданы | При 1366×768 панель занимала экран: было видно 2 строки таблицы |
 | Предыдущие числа счётчиков | Видны, пока идёт запрос новых (`keepPreviousData`); для списка так не делается | Для списка старые страницы со старым курсором могли бы дать «Показать ещё» по чужой сортировке |
 | Язык | Только русский | Основная спецификация, §9: язык админки — русский, в `i18n.ts` один язык; кыргызского файла нет ни у одного раздела |
 
-**Отступления при применении:** линтер убрал приведение `as z.output<S>` в `read` (`deal-address.ts`: `no-unnecessary-type-assertion`). Форматирование Prettier: блоки `deal-address.ts`, `deals-page.spec.tsx` и `deals-filters.spec.tsx` заменены отформатированными файлами, каждый после применения своей задачи. В трёх спецификах раздела добавлена предзагрузка страницы (`beforeAll`): повторный полный прогон уронил первый тест `deals-filters.spec.tsx`, который под нагрузкой ждал ленивую загрузку дольше 1 с, как `manager-actions`; блоки задач 2–4 приведены к этим файлам. Поведение не менялось. Новых переносов для части 5 часть 4 не добавила; строки раздела 17 получили номера 33–40.
+**Отступления при применении:** линтер убрал приведение `as z.output<S>` в `read` (`deal-address.ts`: `no-unnecessary-type-assertion`). Форматирование Prettier: блоки `deal-address.ts`, `deals-page.spec.tsx` и `deals-filters.spec.tsx` заменены отформатированными файлами, каждый после применения своей задачи. В трёх спецификах раздела добавлена предзагрузка страницы (`beforeAll`): повторный полный прогон уронил первый тест `deals-filters.spec.tsx`, который под нагрузкой ждал ленивую загрузку дольше 1 с, как `manager-actions`; блоки задач 2–4 приведены к этим файлам. Поведение не менялось. Новых переносов для части 5 часть 4 не добавила; строки раздела 17 получили номера 33–41.
 
 **Часть готова, когда** задачи закоммичены, `pnpm check` — код 0 (или разобранные известные падения под нагрузкой), `check-files.mjs` — 0 расхождений, `pnpm build && bash scripts/e2e-smoke.sh` — код 0, основной файл админки вырос не больше чем на 1 000 байт `gzip -9`.
 
@@ -66,6 +67,7 @@
 | 3 | `Tests  4179 passed (4179)`, `Test Files  427 passed (427)`; `pnpm check` — код 0 |
 | 4 | `Tests  4183` (`4180 passed`, `3 failed` — `samo-prices` и два теста `ai-replies.int-spec.ts`: `starts over when the customer writes during the turn…` и `comes back for what is left…`, в обоих `later:busy` вместо ожидаемого исхода), `Test Files  428`. `ai-replies` нет в списке известных падений под нагрузкой; часть не меняет `apps/api` (`git diff` — 0 строк). Отдельно с `--maxWorkers=2` оба файла — `Tests  76 passed (76)`, `ai-replies` ещё три раза подряд — `16 passed (16)`. Причина не установлена. `pnpm build` — 0 |
 | Повторы на итоговых коммитах | `512e966`: `Tests  4183` (`4181 passed`, `2 failed` — `samo-prices` и первый тест `deals-filters.spec.tsx`, ждал ленивую загрузку; исправлено предзагрузкой). `706491a`: `Tests  4183` (`4182 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` `60 passed`), `Test Files  428`; `ai-replies` прошёл в обоих; `pnpm build` — 0 |
+| После построчной проверки | `Tests  4184` (`4183 passed`, `1 failed` — `samo-prices`, 289,6 мс при пределе 250; отдельно с `--maxWorkers=2` `60 passed`), `Test Files  428`; типы, линтер, формат прошли; `pnpm build` — 0 |
 
 ---
 ### Task 1: Адрес списка и тексты строки
@@ -1278,6 +1280,8 @@ export const deals = {
     tag: 'Метка',
     sort: 'Сортировка',
     reset: 'Сбросить фильтры',
+    more: 'Ещё фильтры',
+    less: 'Скрыть фильтры',
   },
   // By where a customer came from (CUSTOMER_SOURCES, @amin/contracts).
   sources: {
@@ -1376,7 +1380,7 @@ export function DealCounters({
 ```tsx
 import { type DealSort, type DealSummary, formatPhoneNumber } from '@amin/contracts';
 import { Anchor, Badge, Table, Text, UnstyledButton } from '@mantine/core';
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { formatDateTime } from '../format.js';
@@ -1434,7 +1438,7 @@ function DealRow({
         if ((event.target as Element).closest('a') === null) onSelect(deal.id);
       }}
     >
-      <Table.Td>
+      <Table.Td style={{ overflowWrap: 'anywhere' }}>
         <Anchor component={Link} to={{ search: searchOf(address, deal.id).toString() }} fw={600}>
           {title}
         </Anchor>
@@ -1450,7 +1454,11 @@ function DealRow({
         </Anchor>
       </Table.Td>
       <Table.Td>
-        <Badge variant="light" color={STAGE_COLOR[deal.stage]}>
+        <Badge
+          variant="light"
+          color={STAGE_COLOR[deal.stage]}
+          styles={{ label: { overflow: 'visible' } }}
+        >
           {t(`stages.${deal.stage}`)}
         </Badge>
         {deal.lostReason !== null && (
@@ -1459,7 +1467,7 @@ function DealRow({
           </Text>
         )}
       </Table.Td>
-      <Table.Td>{deal.destination ?? NOTHING}</Table.Td>
+      <Table.Td style={{ overflowWrap: 'anywhere' }}>{deal.destination ?? NOTHING}</Table.Td>
       <Table.Td>{tripDates(deal)}</Table.Td>
       <Table.Td>{amountText(deal)}</Table.Td>
       <Table.Td>{deal.assignedManager?.name ?? t('nobody')}</Table.Td>
@@ -1489,18 +1497,19 @@ export function DealsTable({
   deals,
   address,
   selected,
+  now,
   onSort,
   onSelect,
 }: {
   deals: readonly DealSummary[];
   address: DealsAddress;
   selected: string | null;
+  /** When the rows were read: the count of days follows them in a tab left open for days. */
+  now: number;
   onSort: (sort: DealSort) => void;
   onSelect: (id: string) => void;
 }) {
   const { t } = useDealsTranslation();
-  // A count of whole days: the moment the list was opened is close enough.
-  const [now] = useState(() => Date.now());
   const header = { current: address.sort, onSort };
   return (
     <Table.ScrollContainer minWidth={1100} w="100%">
@@ -1600,6 +1609,7 @@ export function DealsPage() {
             deals={rows}
             address={address}
             selected={selected}
+            now={deals.dataUpdatedAt}
             onSort={(sort) => change({ ...address, sort })}
             onSelect={(id) => setParams(searchOf(address, id))}
           />
@@ -1798,6 +1808,7 @@ describe('the filters of the «Сделки» section', () => {
     withDeals(api);
     const { user } = renderAt('/deals');
     await ready();
+    await user.click(screen.getByRole('button', { name: 'Ещё фильтры' }));
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Канал' }), 'Instagram');
     await waitFor(() => expect(addressNow().get('channel')).toBe('instagram'));
@@ -1838,6 +1849,7 @@ describe('the filters of the «Сделки» section', () => {
     withDeals(api);
     const { user } = renderAt('/deals');
     await ready();
+    await user.click(screen.getByRole('button', { name: 'Ещё фильтры' }));
     const before = listCalls(api).length;
 
     await user.type(screen.getByRole('spinbutton', { name: 'Молчит дней, от' }), '4000');
@@ -2144,7 +2156,8 @@ import {
   DEAL_VIEWS,
   DEALS_SEARCH_MAX,
 } from '@amin/contracts';
-import { NativeSelect, SimpleGrid } from '@mantine/core';
+import { Button, NativeSelect, SimpleGrid, Stack } from '@mantine/core';
+import { useState } from 'react';
 import { CommitInput } from './commit-input.js';
 import {
   ASSIGNEE_ALL,
@@ -2172,6 +2185,18 @@ export function DealFilterBar({
 }) {
   const { t, common } = useDealsTranslation();
   const known = ASSIGNEES.some((value) => value === address.assignee);
+  // The fields used less often take the place of the rows of the table until they are asked for.
+  const inUse = [
+    address.channel,
+    address.source,
+    address.destination,
+    address.tripMonth,
+    address.minSilentDays,
+    address.minIdleDays,
+    address.tag,
+  ].some((value) => value !== undefined);
+  const [open, setOpen] = useState(inUse);
+  if (inUse && !open) setOpen(true);
   const days = (field: 'minSilentDays' | 'minIdleDays') => ({
     type: 'number',
     min: 0,
@@ -2189,87 +2214,103 @@ export function DealFilterBar({
   });
 
   return (
-    <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }} spacing="sm" verticalSpacing="xs">
-      <CommitInput
-        label={t('filters.search')}
-        placeholder={t('filters.searchHint')}
-        maxLength={DEALS_SEARCH_MAX}
-        {...text('q')}
-      />
-      <NativeSelect
-        label={t('filters.view')}
-        data={DEAL_VIEWS.map((value) => ({ value, label: t(`filters.views.${value}`) }))}
-        value={address.view}
-        onChange={(event) => {
-          const view = DEAL_VIEWS.find((value) => value === event.currentTarget.value);
-          if (view !== undefined) onChange({ ...address, view, stages: [] });
-        }}
-      />
-      <NativeSelect
-        label={t('filters.assignee')}
-        data={[
-          ...ASSIGNEES.map((value) => ({ value, label: t(`filters.assignees.${value}`) })),
-          ...(known ? [] : [{ value: address.assignee, label: t('filters.assignees.one') }]),
-        ]}
-        value={address.assignee}
-        onChange={(event) => onChange({ ...address, assignee: event.currentTarget.value })}
-      />
-      <NativeSelect
-        label={t('filters.sort')}
-        data={DEAL_SORTS.map((value) => ({ value, label: t(`sorts.${value}`) }))}
-        value={address.sort}
-        onChange={(event) => {
-          const sort = DEAL_SORTS.find((value) => value === event.currentTarget.value);
-          if (sort !== undefined) onChange({ ...address, sort });
-        }}
-      />
-      <NativeSelect
-        label={t('filters.channel')}
-        data={[
-          { value: ANY, label: t('filters.any') },
-          ...CONVERSATION_CHANNELS.map((value) => ({
-            value,
-            label: common(`conversations.channels.${value}`),
-          })),
-        ]}
-        value={address.channel ?? ANY}
-        onChange={(event) =>
-          onChange({
-            ...address,
-            channel: CONVERSATION_CHANNELS.find((value) => value === event.currentTarget.value),
-          })
-        }
-      />
-      <NativeSelect
-        label={t('filters.source')}
-        data={[
-          { value: ANY, label: t('filters.any') },
-          ...CUSTOMER_SOURCES.map((value) => ({ value, label: t(`sources.${value}`) })),
-        ]}
-        value={address.source ?? ANY}
-        onChange={(event) =>
-          onChange({
-            ...address,
-            source: CUSTOMER_SOURCES.find((value) => value === event.currentTarget.value),
-          })
-        }
-      />
-      <CommitInput
-        label={t('filters.destination')}
-        maxLength={DEAL_DESTINATION_MAX}
-        {...text('destination')}
-      />
-      <CommitInput
-        label={t('filters.tripMonth')}
-        type="month"
-        isValid={isTripMonth}
-        invalidText={t('filters.tripMonthInvalid')}
-        {...text('tripMonth')}
-      />
-      <CommitInput label={t('filters.minSilentDays')} {...days('minSilentDays')} />
-      <CommitInput label={t('filters.minIdleDays')} {...days('minIdleDays')} />
-      <CommitInput label={t('filters.tag')} maxLength={CUSTOMER_TAG_MAX} {...text('tag')} />
-    </SimpleGrid>
+    <Stack gap="xs">
+      <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }} spacing="sm" verticalSpacing="xs">
+        <CommitInput
+          label={t('filters.search')}
+          placeholder={t('filters.searchHint')}
+          maxLength={DEALS_SEARCH_MAX}
+          {...text('q')}
+        />
+        <NativeSelect
+          label={t('filters.view')}
+          data={DEAL_VIEWS.map((value) => ({ value, label: t(`filters.views.${value}`) }))}
+          value={address.view}
+          onChange={(event) => {
+            const view = DEAL_VIEWS.find((value) => value === event.currentTarget.value);
+            if (view !== undefined) onChange({ ...address, view, stages: [] });
+          }}
+        />
+        <NativeSelect
+          label={t('filters.assignee')}
+          data={[
+            ...ASSIGNEES.map((value) => ({ value, label: t(`filters.assignees.${value}`) })),
+            ...(known ? [] : [{ value: address.assignee, label: t('filters.assignees.one') }]),
+          ]}
+          value={address.assignee}
+          onChange={(event) => onChange({ ...address, assignee: event.currentTarget.value })}
+        />
+        <NativeSelect
+          label={t('filters.sort')}
+          data={DEAL_SORTS.map((value) => ({ value, label: t(`sorts.${value}`) }))}
+          value={address.sort}
+          onChange={(event) => {
+            const sort = DEAL_SORTS.find((value) => value === event.currentTarget.value);
+            if (sort !== undefined) onChange({ ...address, sort });
+          }}
+        />
+      </SimpleGrid>
+      {open && (
+        <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }} spacing="sm" verticalSpacing="xs">
+          <NativeSelect
+            label={t('filters.channel')}
+            data={[
+              { value: ANY, label: t('filters.any') },
+              ...CONVERSATION_CHANNELS.map((value) => ({
+                value,
+                label: common(`conversations.channels.${value}`),
+              })),
+            ]}
+            value={address.channel ?? ANY}
+            onChange={(event) =>
+              onChange({
+                ...address,
+                channel: CONVERSATION_CHANNELS.find((value) => value === event.currentTarget.value),
+              })
+            }
+          />
+          <NativeSelect
+            label={t('filters.source')}
+            data={[
+              { value: ANY, label: t('filters.any') },
+              ...CUSTOMER_SOURCES.map((value) => ({ value, label: t(`sources.${value}`) })),
+            ]}
+            value={address.source ?? ANY}
+            onChange={(event) =>
+              onChange({
+                ...address,
+                source: CUSTOMER_SOURCES.find((value) => value === event.currentTarget.value),
+              })
+            }
+          />
+          <CommitInput
+            label={t('filters.destination')}
+            maxLength={DEAL_DESTINATION_MAX}
+            {...text('destination')}
+          />
+          <CommitInput
+            label={t('filters.tripMonth')}
+            type="month"
+            isValid={isTripMonth}
+            invalidText={t('filters.tripMonthInvalid')}
+            {...text('tripMonth')}
+          />
+          <CommitInput label={t('filters.minSilentDays')} {...days('minSilentDays')} />
+          <CommitInput label={t('filters.minIdleDays')} {...days('minIdleDays')} />
+          <CommitInput label={t('filters.tag')} maxLength={CUSTOMER_TAG_MAX} {...text('tag')} />
+        </SimpleGrid>
+      )}
+      {!inUse && (
+        <Button
+          size="compact-sm"
+          variant="subtle"
+          style={{ alignSelf: 'flex-start' }}
+          onClick={() => setOpen(!open)}
+        >
+          {t(open ? 'filters.less' : 'filters.more')}
+        </Button>
+      )}
+    </Stack>
   );
 }
 ```
@@ -2480,6 +2521,7 @@ export function DealsPage() {
             deals={rows}
             address={address}
             selected={selected}
+            now={deals.dataUpdatedAt}
             onSort={(sort) => change({ ...address, sort })}
             onSelect={(id) => setParams(searchOf(address, id))}
           />
@@ -2503,17 +2545,21 @@ export function DealsPage() {
 
   return (
     <Stack>
-      <Group justify="space-between" align="flex-start">
-        <Stack gap={4}>
+      <Stack gap={4}>
+        <Group justify="space-between" wrap="nowrap">
           <Title order={2}>{t('title')}</Title>
-          <Text c="dimmed">{t('intro')}</Text>
-        </Stack>
-        {!isDefaultAddress(address) && (
-          <Button variant="subtle" onClick={() => change(addressOf(new URLSearchParams()))}>
-            {t('filters.reset')}
-          </Button>
-        )}
-      </Group>
+          {!isDefaultAddress(address) && (
+            <Button
+              size="compact-sm"
+              variant="subtle"
+              onClick={() => change(addressOf(new URLSearchParams()))}
+            >
+              {t('filters.reset')}
+            </Button>
+          )}
+        </Group>
+        <Text c="dimmed">{t('intro')}</Text>
+      </Stack>
       {counts.data !== undefined && (
         <DealCounters address={address} counts={counts.data} onChange={change} />
       )}
@@ -2566,11 +2612,20 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 Создайте `apps/admin/src/realtime/realtime-deals.spec.tsx`:
 
 ```tsx
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { conversation, signedIn, STAFF } from '../test/conversations.js';
-import { countCalls, DEAL, listCalls, renderAt, withDeals } from '../test/deals.js';
-import type { FetchMock } from '../test/fetch-mock.js';
+import { conversation, customer, signedIn, STAFF } from '../test/conversations.js';
+import {
+  countCalls,
+  DEAL,
+  DEAL_3,
+  dealSummary,
+  listCalls,
+  MOVED_CURSOR,
+  renderAt,
+  withDeals,
+} from '../test/deals.js';
+import type { FetchMock, MockResponse } from '../test/fetch-mock.js';
 
 /** A WebSocket the test drives: it opens and delivers when told. */
 class FakeSocket {
@@ -2651,6 +2706,41 @@ describe('the live updates of the deals', () => {
     expect(listCalls(api)).toHaveLength(lists + 1);
   });
 
+  it('lets a page of «Показать ещё» come, and only then reads the list again', async () => {
+    const api = signedIn(STAFF);
+    withDeals(api);
+    let release: (response: MockResponse) => void = () => undefined;
+    api.on('GET', '/deals', (_init, url) =>
+      url.searchParams.has('before')
+        ? new Promise<MockResponse>((resolve) => {
+            release = resolve;
+          })
+        : { status: 200, body: { deals: [dealSummary()], nextBefore: MOVED_CURSOR } },
+    );
+    const { user } = renderAt('/deals');
+    const table = await screen.findByRole('table', { name: 'Сделки' });
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
+    latest().open();
+    await user.click(screen.getByRole('button', { name: 'Показать ещё' }));
+    await waitFor(() => expect(listCalls(api).at(-1)?.search).toContain('before='));
+    const lists = listCalls(api).length;
+
+    latest().deliver({ type: 'deal.updated', dealId: DEAL, customerId: CUSTOMER });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(listCalls(api)).toHaveLength(lists);
+
+    release({
+      status: 200,
+      body: {
+        deals: [dealSummary({ id: DEAL_3, customer: customer({ name: 'Бакыт', phone: null }) })],
+        nextBefore: null,
+      },
+    });
+
+    expect(await within(table).findByRole('row', { name: /Бакыт/ })).toBeInTheDocument();
+    await waitFor(() => expect(listCalls(api).length).toBeGreaterThan(lists));
+  });
+
   it('reads them again after a gap', async () => {
     const api = signedIn(STAFF);
     await opened(api);
@@ -2669,7 +2759,7 @@ describe('the live updates of the deals', () => {
 
 Run: `pnpm vitest run apps/admin/src/realtime/realtime-deals.spec.tsx`
 
-Expected: FAIL: события пока ничего не перечитывают. Настоящий вывод: `Test Files  1 failed (1)`, `Tests  4 failed (4)`.
+Expected: FAIL: события пока ничего не перечитывают. Настоящий вывод: `Test Files  1 failed (1)`, `Tests  4 failed (4)`. Пятый тест (`lets a page of «Показать ещё» come…`) добавлен после построчной проверки, когда подписка уже была: до правки `batcher` он падал так: `expected [ …(3) ] to have a length of 2 but got 3` — событие отменяло загрузку страницы и читало список заново.
 
 - [ ] **Step 3: Подписать список и счётчики на события, поправить документы**
 
@@ -2714,6 +2804,53 @@ edit('apps/admin/src/realtime/use-realtime.ts', [
 """,
     ),
     ("      add(LEADS_KEY);\n", "      add(LEADS_KEY);\n      add(DEALS_KEY);\n"),
+    (
+        "/** Events of one moment are read as one: a burst asks each list once, and cancels nothing. */\n",
+        "/** Events of one moment are read as one: a burst asks each list once. */\n",
+    ),
+    (
+        """function batcher(client: QueryClient) {
+  const keys = new Map<string, readonly unknown[]>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    timer = undefined;
+    const all = [...keys.values()];
+    keys.clear();
+    for (const queryKey of all) void client.invalidateQueries({ queryKey });
+  };
+  return {
+    add: (queryKey: readonly unknown[]) => {
+      keys.set(JSON.stringify(queryKey), queryKey);
+      timer ??= setTimeout(flush, BATCH_MS);
+    },
+    stop: () => clearTimeout(timer),
+  };
+}
+""",
+        """const DEAL_LISTS = JSON.stringify(dealListsKey());
+
+function batcher(client: QueryClient) {
+  const keys = new Map<string, readonly unknown[]>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const add = (queryKey: readonly unknown[]) => {
+    keys.set(JSON.stringify(queryKey), queryKey);
+    timer ??= setTimeout(flush, BATCH_MS);
+  };
+  function flush() {
+    timer = undefined;
+    const all = [...keys];
+    keys.clear();
+    for (const [id, queryKey] of all) {
+      // Reading a list again cancels what is on its way, the page of «Показать ещё» too: the
+      // list of the deals waits for that to come, and a stream of events cannot starve it.
+      if (id === DEAL_LISTS && client.isFetching({ queryKey }) > 0) add(queryKey);
+      else void client.invalidateQueries({ queryKey });
+    }
+  }
+  return { add, stop: () => clearTimeout(timer) };
+}
+""",
+    ),
 ])
 
 edit('docs/superpowers/specs/2026-10-05-travel-platform-design.md', [
@@ -2738,6 +2875,7 @@ edit(CRM, [
 - Счётчики — переключатели, стадий можно выбрать несколько; видны стадии текущего вида.
 - Сортировка: заголовки «Стадия», «Даты», «Сумма», «Дней без движения» и выбор «Сортировка» со всеми шестью значениями.
 - Текстовые поля применяются по Enter и при уходе из поля.
+- Панель: поиск, вид, ответственный, сортировка; остальные поля — по кнопке «Ещё фильтры», открыты, когда заданы.
 - Готовые фильтры: «Мои новые» — `assignee=me`, `stages=new_contact`; «Молчат больше 3 дней» — `assignee=mine_or_none`, `minSilentDays=3`.
 - Сохранённый фильтр без ответственного означает «Все». Применение заменяет фильтры и снимает поиск, сортировку оставляет. Удаление без подтверждения.
 - Фильтр по одному менеджеру работает из адреса; выбора в списке нет: `GET /managers` только у `admin`.
@@ -2765,6 +2903,7 @@ rows = [
     'Фильтр по одному менеджеру — только из адреса, пока нет справочника менеджеров для роли `manager`',
     'До части 6 клик по строке только задаёт `?deal=<id>`, канал ведёт в диалог',
     'Экран перечитывает только `deal.*` и `resync`; интерфейс только на русском, как вся админка',
+    'Панель: поиск, вид, ответственный, сортировка; остальные поля — по кнопке «Ещё фильтры», открыты, когда заданы',
 ]
 added = ''.join(f'\n| {last + i + 1} | {row} | 8.3 |' for i, row in enumerate(rows))
 path.write_text(head + added + marker + tail)
@@ -2779,7 +2918,11 @@ head, tail = text.split(marker)
 added = '''
 | Часть 5 | Справочника менеджеров для роли `manager` нет (`GET /managers` только у `admin`): он нужен части 6 для выбора ответственного; после него в фильтр «Ответственный» добавить конкретных менеджеров (`assignee=<id>` экран уже понимает) | Часть 6 |
 | Часть 5 | `?deal=<id>` уже в адресе и не входит в запросы списка; строка подсвечивается. Панель читает `deal` из адреса, смена фильтров его сохраняет (`searchOf`); канал в строке пока ведёт в диалог | Часть 6 |
-| Часть 5 | `customer.updated` таблицу не перечитывает: новое имя и метка видны после следующего `deal.*` или обновления страницы | Часть 8 |'''
+| Часть 5 | `customer.updated` таблицу не перечитывает: новое имя и метка видны после следующего `deal.*` или обновления страницы | Часть 8 |
+| Часть 5 | На телефоне касание счётчика при фокусе в текстовом поле: `blur` и `click` приходят в одном такте, смена адреса идёт в `startTransition`, обработчик видит старый адрес; значение поля осталось на экране, а в адрес и запрос не вошло. Нужны обновления адреса функцией от текущего значения | Часть 6 |
+| Часть 5 | Заголовок сортировки после ухода из текстового поля требует второго нажатия: таблица заменена загрузкой | Часть 6 |
+| Часть 5 | Шапка панели на ширине телефона наезжает на заголовок страницы (видно и на «Заявках», не от этой части) | Отдельная мелкая правка |
+| Часть 5 | Нестабильные под нагрузкой тесты: `cleanup.int-spec.ts › runs through the queue like any other job` (`active` вместо `completed`), `ai-replies.int-spec.ts` (`later:busy`, причина не установлена) | Отдельная мелкая правка |'''
 path.write_text(head + added + marker + tail)
 print('live and docs updated')
 PY
@@ -2791,7 +2934,7 @@ Expected: `live and docs updated`.
 
 Run: `pnpm vitest run apps/admin/src/realtime/realtime-deals.spec.tsx apps/admin/src/realtime/realtime-leads.spec.tsx apps/admin/src/realtime/realtime.spec.tsx`
 
-Expected: PASS. Настоящий вывод: `Test Files  3 passed (3)`, `Tests  15 passed (15)`.
+Expected: PASS. Настоящий вывод: `Test Files  3 passed (3)`, `Tests  16 passed (16)`.
 
 - [ ] **Step 5: Пустой diff по путям AI**
 
@@ -2811,7 +2954,7 @@ Expected: код 0. Настоящий результат — см. строку
 pnpm build > /dev/null && main=$(grep -o 'assets/index-[^"]*\.js' apps/admin/dist/index.html) && echo "$main $(gzip -9 -c "apps/admin/dist/$main" | wc -c)"; ls apps/admin/dist/assets | grep deals-page; grep -l 'Выясняем потребности' apps/admin/dist/assets/index-*.js; bash scripts/e2e-smoke.sh
 ```
 
-Expected: основной файл — не больше чем на 1 000 байт `gzip -9` больше числа из шага 1 задачи 1; есть файл `deals-page-*.js`; `grep -l` не называет основной файл; `e2e exit: 0 4 passed`, `error lines: 0`. Настоящий вывод: `assets/index-CsGZJ7A9.js   135378` (+137 байт при пределе 1 000); `deals-page-c1MsvQe1.js` (6 371 байт `gzip -9`); `grep -l` ничего не назвал; `e2e exit: 0 4 passed`, `migrate: "applied":48`, `web exit: 0`, `error lines: 0`.
+Expected: основной файл — не больше чем на 1 000 байт `gzip -9` больше числа из шага 1 задачи 1; есть файл `deals-page-*.js`; `grep -l` не называет основной файл; `e2e exit: 0 4 passed`, `error lines: 0`. Настоящий вывод после построчной проверки: `assets/index-Dnofftow.js   135394` (+153 байта при пределе 1 000); `deals-page-DoQoDQ92.js` (6 518 байт `gzip -9`); `grep -l` ничего не назвал; `e2e exit: 0 4 passed`, `migrate: "applied":48`, `web exit: 0`, `error lines: 0`.
 
 - [ ] **Step 8: Сверка файлов с планом**
 

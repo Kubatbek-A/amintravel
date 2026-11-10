@@ -62,6 +62,7 @@ describe('the filters of the «Сделки» section', () => {
     withDeals(api);
     const { user } = renderAt('/deals');
     await ready();
+    await user.click(screen.getByRole('button', { name: 'Ещё фильтры' }));
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Канал' }), 'Instagram');
     await waitFor(() => expect(addressNow().get('channel')).toBe('instagram'));
@@ -102,6 +103,7 @@ describe('the filters of the «Сделки» section', () => {
     withDeals(api);
     const { user } = renderAt('/deals');
     await ready();
+    await user.click(screen.getByRole('button', { name: 'Ещё фильтры' }));
     const before = listCalls(api).length;
 
     await user.type(screen.getByRole('spinbutton', { name: 'Молчит дней, от' }), '4000');

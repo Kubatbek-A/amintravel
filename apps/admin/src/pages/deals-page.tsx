@@ -60,6 +60,7 @@ export function DealsPage() {
             deals={rows}
             address={address}
             selected={selected}
+            now={deals.dataUpdatedAt}
             onSort={(sort) => change({ ...address, sort })}
             onSelect={(id) => setParams(searchOf(address, id))}
           />
@@ -83,17 +84,21 @@ export function DealsPage() {
 
   return (
     <Stack>
-      <Group justify="space-between" align="flex-start">
-        <Stack gap={4}>
+      <Stack gap={4}>
+        <Group justify="space-between" wrap="nowrap">
           <Title order={2}>{t('title')}</Title>
-          <Text c="dimmed">{t('intro')}</Text>
-        </Stack>
-        {!isDefaultAddress(address) && (
-          <Button variant="subtle" onClick={() => change(addressOf(new URLSearchParams()))}>
-            {t('filters.reset')}
-          </Button>
-        )}
-      </Group>
+          {!isDefaultAddress(address) && (
+            <Button
+              size="compact-sm"
+              variant="subtle"
+              onClick={() => change(addressOf(new URLSearchParams()))}
+            >
+              {t('filters.reset')}
+            </Button>
+          )}
+        </Group>
+        <Text c="dimmed">{t('intro')}</Text>
+      </Stack>
       {counts.data !== undefined && (
         <DealCounters address={address} counts={counts.data} onChange={change} />
       )}

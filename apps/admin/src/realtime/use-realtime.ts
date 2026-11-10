@@ -28,25 +28,30 @@ function refreshAll(client: QueryClient): void {
   void client.invalidateQueries({ queryKey: AI_TODAY_KEY });
 }
 
-/** Events of one moment are read as one: a burst asks each list once, and cancels nothing. */
+/** Events of one moment are read as one: a burst asks each list once. */
 const BATCH_MS = 200;
+
+const DEAL_LISTS = JSON.stringify(dealListsKey());
 
 function batcher(client: QueryClient) {
   const keys = new Map<string, readonly unknown[]>();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const flush = () => {
+  const add = (queryKey: readonly unknown[]) => {
+    keys.set(JSON.stringify(queryKey), queryKey);
+    timer ??= setTimeout(flush, BATCH_MS);
+  };
+  function flush() {
     timer = undefined;
-    const all = [...keys.values()];
+    const all = [...keys];
     keys.clear();
-    for (const queryKey of all) void client.invalidateQueries({ queryKey });
-  };
-  return {
-    add: (queryKey: readonly unknown[]) => {
-      keys.set(JSON.stringify(queryKey), queryKey);
-      timer ??= setTimeout(flush, BATCH_MS);
-    },
-    stop: () => clearTimeout(timer),
-  };
+    for (const [id, queryKey] of all) {
+      // Reading a list again cancels what is on its way, the page of «Показать ещё» too: the
+      // list of the deals waits for that to come, and a stream of events cannot starve it.
+      if (id === DEAL_LISTS && client.isFetching({ queryKey }) > 0) add(queryKey);
+      else void client.invalidateQueries({ queryKey });
+    }
+  }
+  return { add, stop: () => clearTimeout(timer) };
 }
 
 /** What an event makes the panel read again: only the data it names. */

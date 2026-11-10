@@ -84,6 +84,8 @@ export const deals = {
     tag: 'Метка',
     sort: 'Сортировка',
     reset: 'Сбросить фильтры',
+    more: 'Ещё фильтры',
+    less: 'Скрыть фильтры',
   },
   // By where a customer came from (CUSTOMER_SOURCES, @amin/contracts).
   sources: {
