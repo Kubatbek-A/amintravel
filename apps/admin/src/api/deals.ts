@@ -1,4 +1,6 @@
 import {
+  type DealAssigneesResponse,
+  DealAssigneesResponseSchema,
   type DealCounts,
   DealCountsSchema,
   type DealFilterCreate,
@@ -21,6 +23,11 @@ export function listDeals(query: string, signal?: AbortSignal): Promise<DealsRes
 /** The counters of the stages; `query` comes from `countParams`. */
 export function dealCounts(query: string, signal?: AbortSignal): Promise<DealCounts> {
   return apiRequest(withQuery('/deals/counts', query), { schema: DealCountsSchema, signal });
+}
+
+/** Who a deal can be given to: the active accounts, id and name. */
+export function listAssignees(signal?: AbortSignal): Promise<DealAssigneesResponse> {
+  return apiRequest('/deals/assignees', { schema: DealAssigneesResponseSchema, signal });
 }
 
 /** The manager's own saved filters. */

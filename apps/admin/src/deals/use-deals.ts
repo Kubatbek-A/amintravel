@@ -10,16 +10,18 @@ import {
   createDealFilter,
   dealCounts,
   deleteDealFilter,
+  listAssignees,
   listDealFilters,
   listDeals,
 } from '../api/deals.js';
 import { countParams, type DealsAddress, listParams } from './deal-address.js';
-import { dealCountsKey, dealFiltersKey, dealListsKey } from './deals-keys.js';
+import { dealAssigneesKey, dealCountsKey, dealFiltersKey, dealListsKey } from './deals-keys.js';
 
 /**
  * The list page by page. The filters and the order are in the key, so another order is another
- * list that starts without a cursor: a cursor of another order is refused (400). No previous data
- * is kept while a new list loads, so «Показать ещё» cannot act on the pages of the old one.
+ * list that starts without a cursor: a cursor of another order is refused (400). The old rows stay
+ * on screen while a new list loads, so a press on the table is not lost with it; the page shows no
+ * «Показать ещё» meanwhile (`isPlaceholderData`): that button would ask the old list's next page.
  */
 export function useDeals(address: DealsAddress) {
   const query = listParams(address).toString();
@@ -32,6 +34,7 @@ export function useDeals(address: DealsAddress) {
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextBefore ?? undefined,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -42,6 +45,14 @@ export function useDealCounts(address: DealsAddress) {
     queryKey: [...dealCountsKey(), query],
     queryFn: ({ signal }) => dealCounts(query, signal),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Who a deal can be given to: `[]` until known, and after a failure (the list still works). */
+export function useAssignees() {
+  return useQuery({
+    queryKey: dealAssigneesKey(),
+    queryFn: ({ signal }) => listAssignees(signal),
   });
 }
 

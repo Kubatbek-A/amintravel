@@ -887,7 +887,7 @@ describe('the address of the deals, change after change', () => {
 
 Run: `pnpm vitest run apps/admin/src/pages/deals-address-update.spec.tsx`
 
-Expected: FAIL. Настоящий вывод: `@@T3_FAIL@@`.
+Expected: FAIL. Настоящий вывод: `Tests  4 failed | 1 passed (5)`: поле потеряно при одновременном нажатии (`expected null to be 'Айгуль'`), сортировка не сработала с одного нажатия (`expected null to be 'amount'`), таблицы нет на экране во время загрузки, менеджера нет в списке`.
 
 - [ ] **Step 3: Адрес от последнего значения и таблица на экране**
 
@@ -927,12 +927,7 @@ import {
   listDeals,
 } from '../api/deals.js';
 import { countParams, type DealsAddress, listParams } from './deal-address.js';
-import {
-  dealAssigneesKey,
-  dealCountsKey,
-  dealFiltersKey,
-  dealListsKey,
-} from './deals-keys.js';
+import { dealAssigneesKey, dealCountsKey, dealFiltersKey, dealListsKey } from './deals-keys.js';
 
 /**
  * The list page by page. The filters and the order are in the key, so another order is another
@@ -1458,7 +1453,7 @@ edit('apps/admin/src/deals/deal-saved-filters.tsx', [
     ("  address: DealsAddress;\n  onChange: (next: DealsAddress) => void;\n}) {\n  const { t, common } = useDealsTranslation();\n  const filters = useDealFilters();",
      "  address: DealsAddress;\n  onChange: ChangeAddress;\n}) {\n  const { t, common } = useDealsTranslation();\n  const filters = useDealFilters();"),
     ("  const apply = (filter: SavedDealFilter) => onChange(fromSaved(filter, address.sort));\n",
-     "  const apply = (filter: SavedDealFilter) =>\n    onChange((current) => fromSaved(filter, current.sort));\n"),
+     "  const apply = (filter: SavedDealFilter) => onChange((current) => fromSaved(filter, current.sort));\n"),
 ])
 
 edit('apps/admin/src/deals/deals-table.tsx', [
@@ -1503,7 +1498,7 @@ Expected: `edited`.
 
 Run: `pnpm --filter @amin/admin typecheck && pnpm vitest run apps/admin/src/pages/deals apps/admin/src/deals apps/admin/src/realtime/realtime-deals.spec.tsx`
 
-Expected: PASS. Настоящий вывод: `@@T3_TESTS@@`.
+Expected: PASS. Настоящий вывод: `Test Files  6 passed (6)`, `Tests  60 passed (60)`.
 
 - [ ] **Step 5: Коммит**
 

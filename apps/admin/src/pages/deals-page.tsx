@@ -1,11 +1,11 @@
 import { Alert, Button, Center, Group, Loader, Stack, Text, Title } from '@mantine/core';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { errorMessage } from '../api/error-message.js';
 import { DealCounters } from '../deals/deal-counters.js';
 import {
   addressOf,
-  type DealsAddress,
+  type ChangeAddress,
   isDefaultAddress,
   searchOf,
   uniqueDeals,
@@ -30,8 +30,23 @@ export function DealsPage() {
   const selected = params.get('deal');
   const deals = useDeals(address);
   const counts = useDealCounts(address);
+  // While a new list loads the rows are the old list's and `dataUpdatedAt` is 0.
+  const [readAt, setReadAt] = useState(deals.dataUpdatedAt);
+  if (deals.dataUpdatedAt !== 0 && deals.dataUpdatedAt !== readAt) setReadAt(deals.dataUpdatedAt);
 
-  const change = (next: DealsAddress) => setParams(searchOf(next, selected), { replace: true });
+  // The address as last written: a change starts from it, not from this render. A field left and a
+  // counter pressed land in one moment, and the page has not seen the first change yet.
+  const latest = useRef(params);
+  useEffect(() => {
+    latest.current = params;
+  }, [params]);
+  const write = (next: URLSearchParams, replace: boolean) => {
+    latest.current = next;
+    setParams(next, { replace });
+  };
+  const change: ChangeAddress = (update) =>
+    write(searchOf(update(addressOf(latest.current)), latest.current.get('deal')), true);
+  const select = (id: string | null) => write(searchOf(addressOf(latest.current), id), false);
 
   let list: ReactNode;
   if (deals.data === undefined && !deals.isError) {
@@ -60,16 +75,17 @@ export function DealsPage() {
             deals={rows}
             address={address}
             selected={selected}
-            now={deals.dataUpdatedAt}
-            onSort={(sort) => change({ ...address, sort })}
-            onSelect={(id) => setParams(searchOf(address, id))}
+            now={readAt}
+            busy={deals.isPlaceholderData}
+            onSort={(sort) => change((current) => ({ ...current, sort }))}
+            onSelect={select}
           />
           {deals.isFetchNextPageError && (
             <Alert color="red" role="alert">
               {errorMessage(deals.error, common)}
             </Alert>
           )}
-          {deals.hasNextPage && (
+          {deals.hasNextPage && !deals.isPlaceholderData && (
             <Button
               variant="default"
               loading={deals.isFetchingNextPage}
@@ -91,7 +107,7 @@ export function DealsPage() {
             <Button
               size="compact-sm"
               variant="subtle"
-              onClick={() => change(addressOf(new URLSearchParams()))}
+              onClick={() => change(() => addressOf(new URLSearchParams()))}
             >
               {t('filters.reset')}
             </Button>

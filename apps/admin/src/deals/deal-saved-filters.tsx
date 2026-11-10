@@ -2,6 +2,7 @@ import { DEAL_FILTER_NAME_MAX, type SavedDealFilter } from '@amin/contracts';
 import { Alert, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { useState } from 'react';
 import {
+  type ChangeAddress,
   type DealsAddress,
   fromSaved,
   READY_FILTERS,
@@ -66,13 +67,13 @@ export function DealSavedFilters({
   onChange,
 }: {
   address: DealsAddress;
-  onChange: (next: DealsAddress) => void;
+  onChange: ChangeAddress;
 }) {
   const { t, common } = useDealsTranslation();
   const filters = useDealFilters();
   const remove = useDeleteDealFilter();
   const [saving, setSaving] = useState(false);
-  const apply = (filter: SavedDealFilter) => onChange(fromSaved(filter, address.sort));
+  const apply = (filter: SavedDealFilter) => onChange((current) => fromSaved(filter, current.sort));
   const variantOf = (filter: SavedDealFilter) =>
     sameFilter(address, filter) ? 'filled' : 'default';
 

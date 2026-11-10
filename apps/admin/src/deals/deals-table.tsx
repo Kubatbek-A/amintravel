@@ -59,7 +59,25 @@ function DealRow({
       }}
     >
       <Table.Td style={{ overflowWrap: 'anywhere' }}>
-        <Anchor component={Link} to={{ search: searchOf(address, deal.id).toString() }} fw={600}>
+        <Anchor
+          component={Link}
+          to={{ search: searchOf(address, deal.id).toString() }}
+          fw={600}
+          onClick={(event) => {
+            // The address may have changed in this very moment: the page writes it, not the link.
+            // A new tab (a modifier key) stays with the browser.
+            if (
+              event.button === 0 &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.shiftKey &&
+              !event.altKey
+            ) {
+              event.preventDefault();
+              onSelect(deal.id);
+            }
+          }}
+        >
           {title}
         </Anchor>
         {phone !== null && title !== formatPhoneNumber(phone) && (
@@ -110,14 +128,16 @@ function DealRow({
 
 /**
  * The table of the deals (the spec of the CRM, section 8.3). The owner asked for a table instead of
- * a kanban: it stays readable with many customers. A click on a row chooses the deal (`?deal=<id>`),
- * the card that opens from it is part 6; the channel leads to the conversation meanwhile.
+ * a kanban: it stays readable with many customers. A click on a row chooses the deal (`?deal=<id>`)
+ * and the page opens its card (part 6); the channel leads to the conversation. `busy` — the rows of
+ * the list before, while the next list loads: they stay, so a press on the table is not lost.
  */
 export function DealsTable({
   deals,
   address,
   selected,
   now,
+  busy,
   onSort,
   onSelect,
 }: {
@@ -126,6 +146,7 @@ export function DealsTable({
   selected: string | null;
   /** When the rows were read: the count of days follows them in a tab left open for days. */
   now: number;
+  busy: boolean;
   onSort: (sort: DealSort) => void;
   onSelect: (id: string) => void;
 }) {
@@ -133,7 +154,13 @@ export function DealsTable({
   const header = { current: address.sort, onSort };
   return (
     <Table.ScrollContainer minWidth={1100} w="100%">
-      <Table striped highlightOnHover aria-label={t('table')}>
+      <Table
+        striped
+        highlightOnHover
+        aria-label={t('table')}
+        aria-busy={busy}
+        opacity={busy ? 0.6 : undefined}
+      >
         <Table.Thead>
           <Table.Tr>
             <Table.Th>{t('columns.customer')}</Table.Th>

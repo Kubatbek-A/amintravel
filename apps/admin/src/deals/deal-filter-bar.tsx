@@ -14,29 +14,36 @@ import { CommitInput } from './commit-input.js';
 import {
   ASSIGNEE_ALL,
   ASSIGNEE_DEFAULT,
+  type ChangeAddress,
   type DealsAddress,
   isFilterDays,
   isTripMonth,
 } from './deal-address.js';
 import { useDealsTranslation } from './deals-i18n.js';
+import { useAssignees } from './use-deals.js';
 
-/** Who holds the deals: the choices every manager has. A manager's id comes from a link. */
+/** Who holds the deals: the choices every manager has; then each manager by name (`assignees`). */
 const ASSIGNEES = [ASSIGNEE_DEFAULT, 'me', 'none', ASSIGNEE_ALL] as const;
 const ANY = '';
 
 /**
  * The filters of the table (the spec of the CRM, section 7.1), each written straight into the
  * address. A change of the view takes the stages off: those of the old view may not exist in it.
+ * A change is a function of the address as it is at that moment (`ChangeAddress`), not as it was
+ * when the bar rendered: a field and a press can land in one moment.
  */
 export function DealFilterBar({
   address,
   onChange,
 }: {
   address: DealsAddress;
-  onChange: (next: DealsAddress) => void;
+  onChange: ChangeAddress;
 }) {
   const { t, common } = useDealsTranslation();
-  const known = ASSIGNEES.some((value) => value === address.assignee);
+  const people = useAssignees().data?.managers ?? [];
+  const known =
+    ASSIGNEES.some((value) => value === address.assignee) ||
+    people.some((person) => person.id === address.assignee);
   // The fields used less often take the place of the rows of the table until they are asked for.
   const inUse = [
     address.channel,
@@ -57,12 +64,12 @@ export function DealFilterBar({
     isValid: isFilterDays,
     invalidText: t('filters.daysInvalid'),
     onCommit: (text: string) =>
-      onChange({ ...address, [field]: text === '' ? undefined : Number(text) }),
+      onChange((current) => ({ ...current, [field]: text === '' ? undefined : Number(text) })),
   });
   const text = (field: 'q' | 'destination' | 'tag' | 'tripMonth') => ({
     value: address[field] ?? '',
     onCommit: (value: string) =>
-      onChange({ ...address, [field]: value === '' ? undefined : value }),
+      onChange((current) => ({ ...current, [field]: value === '' ? undefined : value })),
   });
 
   return (
@@ -80,17 +87,21 @@ export function DealFilterBar({
           value={address.view}
           onChange={(event) => {
             const view = DEAL_VIEWS.find((value) => value === event.currentTarget.value);
-            if (view !== undefined) onChange({ ...address, view, stages: [] });
+            if (view !== undefined) onChange((current) => ({ ...current, view, stages: [] }));
           }}
         />
         <NativeSelect
           label={t('filters.assignee')}
           data={[
             ...ASSIGNEES.map((value) => ({ value, label: t(`filters.assignees.${value}`) })),
+            ...people.map((person) => ({ value: person.id, label: person.name })),
             ...(known ? [] : [{ value: address.assignee, label: t('filters.assignees.one') }]),
           ]}
           value={address.assignee}
-          onChange={(event) => onChange({ ...address, assignee: event.currentTarget.value })}
+          onChange={(event) => {
+            const assignee = event.currentTarget.value;
+            onChange((current) => ({ ...current, assignee }));
+          }}
         />
         <NativeSelect
           label={t('filters.sort')}
@@ -98,7 +109,7 @@ export function DealFilterBar({
           value={address.sort}
           onChange={(event) => {
             const sort = DEAL_SORTS.find((value) => value === event.currentTarget.value);
-            if (sort !== undefined) onChange({ ...address, sort });
+            if (sort !== undefined) onChange((current) => ({ ...current, sort }));
           }}
         />
       </SimpleGrid>
@@ -114,12 +125,12 @@ export function DealFilterBar({
               })),
             ]}
             value={address.channel ?? ANY}
-            onChange={(event) =>
-              onChange({
-                ...address,
-                channel: CONVERSATION_CHANNELS.find((value) => value === event.currentTarget.value),
-              })
-            }
+            onChange={(event) => {
+              const channel = CONVERSATION_CHANNELS.find(
+                (value) => value === event.currentTarget.value,
+              );
+              onChange((current) => ({ ...current, channel }));
+            }}
           />
           <NativeSelect
             label={t('filters.source')}
@@ -128,12 +139,10 @@ export function DealFilterBar({
               ...CUSTOMER_SOURCES.map((value) => ({ value, label: t(`sources.${value}`) })),
             ]}
             value={address.source ?? ANY}
-            onChange={(event) =>
-              onChange({
-                ...address,
-                source: CUSTOMER_SOURCES.find((value) => value === event.currentTarget.value),
-              })
-            }
+            onChange={(event) => {
+              const source = CUSTOMER_SOURCES.find((value) => value === event.currentTarget.value);
+              onChange((current) => ({ ...current, source }));
+            }}
           />
           <CommitInput
             label={t('filters.destination')}
