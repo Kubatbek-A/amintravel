@@ -24,7 +24,7 @@ const MINUTE = 60_000;
 /** Before anything a test does: a change moves the clock of a deal past it. */
 export const HOUR_AGO = new Date(Date.now() - 60 * MINUTE);
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /**
  * A database and an application of their own for the tests of the changes of a deal: a lock a test

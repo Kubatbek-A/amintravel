@@ -243,7 +243,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 **Files:**
 - Create: `apps/api/test/today.int-spec.ts`, `apps/api/src/deals/today-sources/today-source.ts`, `apps/api/src/deals/today-sources/today-rows.ts`, `apps/api/src/deals/today-sources/customer-waiting.source.ts`, `apps/api/src/deals/today-sources/handed-over.source.ts`, `apps/api/src/deals/today-sources/deal-stuck.source.ts`, `apps/api/src/deals/today-sources/payment-due.source.ts`, `apps/api/src/deals/today-reader.ts`, `apps/api/src/deals/today.controller.ts`
-- Modify: `apps/api/src/deals/deals-admin.module.ts`
+- Modify: `apps/api/src/deals/deals-admin.module.ts`, `apps/api/test/support/deal-world.ts` (метод `PUT` для настроек)
 
 - [ ] **Step 1: Написать падающие тесты**
 
@@ -865,7 +865,7 @@ describe('GET /today', () => {
 
 Run: `pnpm vitest run apps/api/test/today.int-spec.ts`
 
-Expected: FAIL — `GET /today` отвечает 404. Настоящий вывод: TODO.
+Expected: FAIL — `GET /today` отвечает 404. Настоящий вывод: `Test Files  1 failed (1)`, `Tests  49 failed (49)`.
 
 - [ ] **Step 3: Источники**
 
@@ -1043,18 +1043,14 @@ import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
 import { conversations } from '../../db/schema.js';
 import { conversationRowsQuery, fromConversations } from './today-rows.js';
-import {
-  TODAY_RANK,
-  type TodayAudience,
-  type TodayRow,
-  type TodaySource,
-} from './today-source.js';
+import { TODAY_RANK, type TodayAudience, type TodayRow, type TodaySource } from './today-source.js';
 
 const WAITING = sql`${conversations.status} = 'open' and (${conversations.attention} is not null or (${conversations.mode} = 'human' and ${conversations.lastMessageAt} = ${conversations.lastCustomerMessageAt}))`;
 
-const SINCE = sql<Date>`coalesce(${conversations.attentionAt}, ${conversations.lastCustomerMessageAt}, ${conversations.createdAt})`.mapWith(
-  conversations.createdAt,
-);
+const SINCE =
+  sql<Date>`coalesce(${conversations.attentionAt}, ${conversations.lastCustomerMessageAt}, ${conversations.createdAt})`.mapWith(
+    conversations.createdAt,
+  );
 
 export const customerWaitingQuery = (db: Db, audience: TodayAudience, limit: number) =>
   conversationRowsQuery(db, audience, limit, WAITING, SINCE);
@@ -1082,12 +1078,7 @@ import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
 import { conversations, messages } from '../../db/schema.js';
 import { conversationRowsQuery, fromConversations } from './today-rows.js';
-import {
-  TODAY_RANK,
-  type TodayAudience,
-  type TodayRow,
-  type TodaySource,
-} from './today-source.js';
+import { TODAY_RANK, type TodayAudience, type TodayRow, type TodaySource } from './today-source.js';
 
 /*
  * Mode `human`, no holder, and no message of a manager since the change — a message that did not
@@ -1124,17 +1115,13 @@ import { InjectDb } from '../../db/database.module.js';
 import { conversations, DEAL_IS_OPEN, deals } from '../../db/schema.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import { dealRowsQuery, fromDeals } from './today-rows.js';
-import {
-  TODAY_RANK,
-  type TodayAudience,
-  type TodayRow,
-  type TodaySource,
-} from './today-source.js';
+import { TODAY_RANK, type TodayAudience, type TodayRow, type TodaySource } from './today-source.js';
 
 /** The latest move of a deal (section 6): its stage, a manager, or a message of its conversation. */
-const MOVED_AT = sql<Date>`greatest(${deals.stageChangedAt}, ${deals.touchedAt}, ${conversations.lastMessageAt})`.mapWith(
-  deals.stageChangedAt,
-);
+const MOVED_AT =
+  sql<Date>`greatest(${deals.stageChangedAt}, ${deals.touchedAt}, ${conversations.lastMessageAt})`.mapWith(
+    deals.stageChangedAt,
+  );
 
 export function dealStuckQuery(
   db: Db,
@@ -1178,26 +1165,17 @@ import { InjectDb } from '../../db/database.module.js';
 import { deals, leads } from '../../db/schema.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import { dealRowsQuery, fromDeals } from './today-rows.js';
-import {
-  TODAY_RANK,
-  type TodayAudience,
-  type TodayRow,
-  type TodaySource,
-} from './today-source.js';
+import { TODAY_RANK, type TodayAudience, type TodayRow, type TodaySource } from './today-source.js';
 
 const TODAY_IN_BISHKEK = sql`(now() at time zone 'Asia/Bishkek')::date`;
 
 /** With a due date, the start of that day in Bishkek; without one, since the booking. */
-const SINCE = sql<Date>`coalesce(${deals.paymentDueOn}::timestamp at time zone 'Asia/Bishkek', ${deals.stageChangedAt})`.mapWith(
-  deals.stageChangedAt,
-);
+const SINCE =
+  sql<Date>`coalesce(${deals.paymentDueOn}::timestamp at time zone 'Asia/Bishkek', ${deals.stageChangedAt})`.mapWith(
+    deals.stageChangedAt,
+  );
 
-export function paymentDueQuery(
-  db: Db,
-  audience: TodayAudience,
-  limit: number,
-  warnDays: number,
-) {
+export function paymentDueQuery(db: Db, audience: TodayAudience, limit: number, warnDays: number) {
   // `paid` on a booking: a deal reopened at «Бронь» whose payment is done is not waiting for one.
   const due = sql`${deals.stage} = 'booked' and (${deals.paymentDueOn} <= ${TODAY_IN_BISHKEK} + ${warnDays}::int or (${deals.paymentDueOn} is null and ${deals.stageChangedAt} <= now() - make_interval(days => ${warnDays}::int))) and not exists (select 1 from ${leads} where ${leads.dealId} = ${deals.id} and ${leads.status} = 'paid')`;
   return dealRowsQuery(db, audience, limit, due, SINCE);
@@ -1312,9 +1290,7 @@ export class TodayReader {
   async #views(rows: readonly Ranked[]): Promise<TodayItem[]> {
     if (rows.length === 0) return [];
     const customerIds = [...new Set(rows.map((row) => row.customerId))];
-    const managerIds = [
-      ...new Set(rows.flatMap((row) => row.assignedManagerId ?? [])),
-    ];
+    const managerIds = [...new Set(rows.flatMap((row) => row.assignedManagerId ?? []))];
     const [named, holders] = await withoutCustomerData('read the names of the queue', () =>
       Promise.all([
         this.db
@@ -1413,6 +1389,10 @@ def edit(path, pairs):
         text = text.replace(old, new)
     file.write_text(text)
 
+edit('apps/api/test/support/deal-world.ts', [
+    ("type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';\n",
+     "type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';\n"),
+])
 edit('apps/api/src/deals/deals-admin.module.ts', [
     ("import { DealsStore } from './deals-store.js';\n",
      "import { DealsStore } from './deals-store.js';\nimport { TodayController } from './today.controller.js';\nimport { TodayReader } from './today-reader.js';\nimport { CustomerWaitingSource } from './today-sources/customer-waiting.source.js';\nimport { DealStuckSource } from './today-sources/deal-stuck.source.js';\nimport { HandedOverSource } from './today-sources/handed-over.source.js';\nimport { PaymentDueSource } from './today-sources/payment-due.source.js';\nimport { TODAY_SOURCES, type TodaySource } from './today-sources/today-source.js';\n"),
@@ -1431,7 +1411,7 @@ Expected: `edited`.
 
 Run: `pnpm --filter @amin/api typecheck && pnpm vitest run apps/api/test/today.int-spec.ts`
 
-Expected: PASS. Настоящий вывод: TODO.
+Expected: PASS. Настоящий вывод: `Test Files  1 passed (1)`, `Tests  49 passed (49)`.
 
 - [ ] **Step 6: Коммит**
 
