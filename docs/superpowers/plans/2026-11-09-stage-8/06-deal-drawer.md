@@ -3054,7 +3054,9 @@ describe('the card of a deal, changing it', () => {
     await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Причина' }), 'silent');
     await user.click(within(dialog).getByRole('button', { name: 'Закрыть как проигранную' }));
 
-    expect(await within(dialog).findByRole('checkbox', { name: /В сделке есть оплата/ })).toBeInTheDocument();
+    expect(
+      await within(dialog).findByRole('checkbox', { name: /В сделке есть оплата/ }),
+    ).toBeInTheDocument();
     expect(calls(api, LOSE)[0]?.body).toEqual({ reason: 'silent' });
   });
 
@@ -3105,9 +3107,11 @@ describe('the card of a deal, changing it', () => {
   it('warns when the conversation holds the manager being taken off', async () => {
     const held = dealCard({ assignedManager: { id: BAKYT.id, name: BAKYT.name } });
     const { api, panel, user } = await opened(held, (mock) => {
-      withConversation(mock, conversation({ assignedManager: { id: BAKYT.id, name: BAKYT.name } }), [
-        message(),
-      ]);
+      withConversation(
+        mock,
+        conversation({ assignedManager: { id: BAKYT.id, name: BAKYT.name } }),
+        [message()],
+      );
     });
     await within(panel).findByText('Здравствуйте');
 
@@ -3185,7 +3189,9 @@ describe('the card of a deal, changing it', () => {
       dealCard({ customer: erased, stage: 'lost', lostReason: 'customer_erased', closedAt: AT }),
     );
     await within(panel).findByRole('heading', { name: 'Удалённый клиент' });
-    expect(within(panel).queryByRole('button', { name: 'Вернуть в работу' })).not.toBeInTheDocument();
+    expect(
+      within(panel).queryByRole('button', { name: 'Вернуть в работу' }),
+    ).not.toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: 'Проиграна' })).not.toBeInTheDocument();
   });
 });
@@ -3195,7 +3201,7 @@ describe('the card of a deal, changing it', () => {
 
 Run: `pnpm vitest run apps/admin/src/deals/deal-card.spec.ts apps/admin/src/pages/deal-drawer-actions.spec.tsx`
 
-Expected: FAIL. Настоящий вывод: `@@T5_FAIL@@`.
+Expected: FAIL. Настоящий вывод: `Failed Tests 18` в `deal-drawer-actions.spec.tsx`, файл `deal-card.spec.ts` не загрузился (нет модуля `deal-card.js`)`.
 
 - [ ] **Step 3: Написать правила и управление**
 
@@ -3287,7 +3293,10 @@ export function detailsChange(
   for (const field of ['destination', 'tripFrom', 'tripTo', 'paymentDueOn'] as const) {
     if (orNull(draft[field]) !== orNull(base[field])) change[field] = orNull(draft[field]);
   }
-  if (orNull(draft.amount) !== orNull(base.amount) || orNull(draft.currency) !== orNull(base.currency)) {
+  if (
+    orNull(draft.amount) !== orNull(base.amount) ||
+    orNull(draft.currency) !== orNull(base.currency)
+  ) {
     change.amount = parseDecimal(draft.amount) ?? null;
     change.currency = orNull(draft.currency)?.toUpperCase() ?? null;
   }
@@ -3298,15 +3307,25 @@ export function detailsChange(
 Создайте `apps/admin/src/deals/deal-lost-dialog.tsx`:
 
 ```tsx
-import { DEAL_COMMENT_MAX, DEAL_LOST_REASONS, type DealLostReason } from '@amin/contracts';
-import { Alert, Button, Checkbox, Group, Modal, NativeSelect, Stack, Text, Textarea } from '@mantine/core';
+import { DEAL_COMMENT_MAX, DEAL_LOST_REASONS, type DealLose } from '@amin/contracts';
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Group,
+  Modal,
+  NativeSelect,
+  Stack,
+  Text,
+  Textarea,
+} from '@mantine/core';
 import { useState } from 'react';
 import { dealErrorMessage } from './deals-error.js';
 import { useDealsTranslation } from './deals-i18n.js';
 
 /** What the dialog gives back: the reason, and a comment when one is typed. */
 export interface LostChoice {
-  reason: DealLostReason;
+  reason: DealLose['reason'];
   comment?: string | undefined;
 }
 
@@ -3340,7 +3359,7 @@ export function DealLostDialog({
   onSubmit: (choice: LostChoice) => void;
 }) {
   const { t, common } = useDealsTranslation();
-  const [reason, setReason] = useState<DealLostReason | typeof NO_REASON>(NO_REASON);
+  const [reason, setReason] = useState<DealLose['reason'] | typeof NO_REASON>(NO_REASON);
   const [comment, setComment] = useState('');
   const [ticked, setTicked] = useState(false);
   const reasons = DEAL_LOST_REASONS.filter((value) => !noComment || value !== 'other');
@@ -3543,7 +3562,8 @@ import { useDealsTranslation } from './deals-i18n.js';
 import { useLoseDeal, useReopenDeal, useUpdateDeal } from './use-deal.js';
 import { useAssignees } from './use-deals.js';
 
-const isDate = (value: string): boolean => DealUpdateSchema.safeParse({ paymentDueOn: value }).success;
+const isDate = (value: string): boolean =>
+  DealUpdateSchema.safeParse({ paymentDueOn: value }).success;
 
 /** The date payment is due: required at «Бронь» in the panel (section 8.4). */
 function DueDateInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
@@ -3669,6 +3689,9 @@ function StageControl({ card }: { card: DealCard }) {
   const [losing, setLosing] = useState(false);
   const [reopening, setReopening] = useState(false);
   const erased = card.customer.erasedAt !== null;
+  // The server may know of money the card was read without: it then asks the same tick.
+  const needsTick =
+    hasMoney(card) || isApiRequestError(lose.error, DealErrorCode.paidConfirmRequired);
 
   const choose = (stage: SettableStage) => {
     if (stage === 'booked' || paidLeadBecomes(card, stage) !== undefined) setAsked(stage);
@@ -3701,7 +3724,9 @@ function StageControl({ card }: { card: DealCard }) {
 
   return (
     <Stack gap="xs">
-      {bookedWithoutBooking(card) && <Alert color="orange">{t('drawer.bookedWithoutBooking')}</Alert>}
+      {bookedWithoutBooking(card) && (
+        <Alert color="orange">{t('drawer.bookedWithoutBooking')}</Alert>
+      )}
       <Group align="flex-end" wrap="nowrap">
         <NativeSelect
           style={{ flexGrow: 1 }}
@@ -3731,9 +3756,7 @@ function StageControl({ card }: { card: DealCard }) {
           title={t('drawer.lost.title')}
           submit={t('drawer.lost.submit')}
           noComment={erased}
-          confirmPaid={
-            hasMoney(card) || isApiRequestError(lose.error, DealErrorCode.paidConfirmRequired)
-          }
+          confirmPaid={needsTick}
           pending={lose.isPending}
           error={lose.error}
           onClose={() => {
@@ -3742,13 +3765,7 @@ function StageControl({ card }: { card: DealCard }) {
           }}
           onSubmit={(choice) =>
             lose.mutate(
-              {
-                ...choice,
-                ...(hasMoney(card) ||
-                isApiRequestError(lose.error, DealErrorCode.paidConfirmRequired)
-                  ? { confirmPaid: true }
-                  : {}),
-              },
+              { ...choice, ...(needsTick ? { confirmPaid: true } : {}) },
               { onSuccess: () => setLosing(false) },
             )
           }
@@ -3809,10 +3826,7 @@ function AssigneeControl({ card }: { card: DealCard }) {
               <Button
                 loading={update.isPending}
                 onClick={() =>
-                  update.mutate(
-                    { assignedManagerId: null },
-                    { onSuccess: () => setWarning(false) },
-                  )
+                  update.mutate({ assignedManagerId: null }, { onSuccess: () => setWarning(false) })
                 }
               >
                 {t('drawer.assignee.off')}
@@ -3841,7 +3855,7 @@ export function DealControls({ card }: { card: DealCard }) {
 
 Run: `pnpm --filter @amin/admin typecheck && pnpm vitest run apps/admin/src/deals apps/admin/src/pages/deal-drawer`
 
-Expected: PASS. Настоящий вывод: `@@T5_TESTS@@`.
+Expected: PASS. Настоящий вывод: `Test Files  5 passed (5)`, `Tests  61 passed (61)`.
 
 - [ ] **Step 5: Коммит**
 
