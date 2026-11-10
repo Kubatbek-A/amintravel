@@ -64,6 +64,9 @@ export function DealLostDialog({
         component="form"
         onSubmit={(event) => {
           event.preventDefault();
+          // A dialog is a portal, but the events of React still bubble to a form around it: the
+          // card of a lead sends its own form otherwise.
+          event.stopPropagation();
           if (reason === NO_REASON || !ready) return;
           onSubmit({ reason, ...(noComment || text === '' ? {} : { comment: text }) });
         }}

@@ -48,7 +48,7 @@
 
 **Что вынос переписки не меняет.** `conversation-thread.tsx` — код `ConversationPage` без правок логики: те же запросы, тот же порядок хуков и условия отметки о прочтении (`useDocumentVisibility`), та же цитата по диалогу, те же `MessageList`, `MessageItem`, `ReplyForm`, `ShownOffersButton`, `RefreshButton`, `CustomerNameEditor`, `EraseCustomerButton`. Единственная новая ветка — `compact`; без него DOM тот же. `MessageList` получает необязательный `maxHeight`, значение по умолчанию прежнее. Ни одно поведение на «потерю фокуса» в переписке не записывалось и не появилось (`grep` по `blur`, `focus`: только `element.focus()` после вставки смайла и `data-autofocus`).
 
-**Отступления при применении:** см. конец плана (заполняется при применении).
+**Отступления при применении.** Форматирование Prettier: блоки `use-deals.ts`, `deals-error.ts`, `deal-notes.tsx`, `deal-drawer.spec.tsx`, `deal-card.ts`, `deal-lost-dialog.tsx`, `deal-controls.tsx`, `deal-drawer-actions.spec.tsx`, `lead-lost-reason.spec.tsx` и строка правки `deal-saved-filters.tsx` заменены отформатированным текстом, каждый после применения своей задачи. Типы: причина в `DealLostDialog` — `DealLose['reason']`, без служебных причин (`DealLostReason` их включает). Упрощение: условие галочки вынесено в `needsTick` (`deal-controls.tsx`). Тест `realtime-deal-card`: у `lead.updated` в контракте обязателен `conversationId`, без него событие отброшено. Ожидание падения в задаче 2 исправлено на настоящее: запрос попадает в `:id` и получает 400. Линтер: `init.body as string` вместо `String(init.body)` в `lead-lost-reason.spec.tsx`. **Настоящий баг, найденный тестом при применении:** диалог причины — портал, но события React всплывают к форме вокруг него, и `StatusForm` карточки заявки отправлялась второй раз без причины; `DealLostDialog` теперь останавливает всплытие (`event.stopPropagation()`). Строка 6 раздела 4 карты называет 4 задачи; вышло 6: справочник и перенос адреса выделены в задачи 2 и 3, причина в карточке заявки — в задачу 6.
 
 **Часть готова, когда** задачи закоммичены, полный `pnpm check` один раз в конце — код 0 (или разобранные известные падения под нагрузкой), `check-files.mjs` — 0 расхождений, `pnpm build && bash scripts/e2e-smoke.sh` — код 0, основной файл админки вырос не больше чем на 1 000 байт `gzip -9`.
 
@@ -3373,6 +3373,9 @@ export function DealLostDialog({
         component="form"
         onSubmit={(event) => {
           event.preventDefault();
+          // A dialog is a portal, but the events of React still bubble to a form around it: the
+          // card of a lead sends its own form otherwise.
+          event.stopPropagation();
           if (reason === NO_REASON || !ready) return;
           onSubmit({ reason, ...(noComment || text === '' ? {} : { comment: text }) });
         }}
@@ -3943,7 +3946,7 @@ function opened() {
   const api = signedIn(STAFF);
   api.on('GET', `/leads/${LEAD}`, { status: 200, body: lead });
   api.on('PATCH', `/leads/${LEAD}`, (init) => {
-    const body = JSON.parse(String(init.body)) as { lostReason?: string; status: string };
+    const body = JSON.parse(init.body as string) as { lostReason?: string; status: string };
     return body.lostReason === undefined
       ? {
           status: 409,
@@ -3972,7 +3975,9 @@ describe('the card of a lead when its deal would close', () => {
       within(dialog).getByRole('combobox', { name: 'Причина' }),
       'competitor',
     );
-    await user.click(within(dialog).getByRole('button', { name: 'Отменить заявку и закрыть сделку' }));
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Отменить заявку и закрыть сделку' }),
+    );
 
     await waitFor(() => expect(patches(api)).toHaveLength(2));
     expect(patches(api)[0]?.body).toEqual({ status: 'cancelled' });
@@ -4002,7 +4007,7 @@ describe('the card of a lead when its deal would close', () => {
 
 Run: `pnpm vitest run apps/admin/src/pages/lead-lost-reason.spec.tsx`
 
-Expected: FAIL: диалога нет. Настоящий вывод: `@@T6_FAIL@@`.
+Expected: FAIL: диалога нет. Настоящий вывод: `Failed Tests 2`, `Unable to find role="dialog" and name "Заявка была последней в сделке"`.
 
 - [ ] **Step 3: Спросить причину в карточке заявки, поправить документы**
 
@@ -4196,7 +4201,7 @@ Expected: `edited`.
 
 Run: `pnpm --filter @amin/admin typecheck && pnpm vitest run apps/admin/src/pages/lead-lost-reason.spec.tsx apps/admin/src/pages/leads-page.spec.tsx`
 
-Expected: PASS. Настоящий вывод: `@@T6_TESTS@@`.
+Expected: PASS. Настоящий вывод: `Test Files  3 passed (3)`, `Tests  26 passed (26)` (вместе с `deal-drawer-actions`)`.
 
 - [ ] **Step 5: Пустой diff по путям AI**
 
@@ -4208,7 +4213,7 @@ Expected: `0`.
 
 Run: `pnpm check`
 
-Expected: код 0 или разобранные падения только под нагрузкой. Настоящий результат: `@@FULL_CHECK@@`.
+Expected: код 0 или разобранные падения только под нагрузкой. Настоящий результат: `Tests  1 failed | 4234 passed (4235)`, `Test Files  1 failed | 434 passed (435)`; упал только `samo-prices.spec.ts › a large answer`, отдельно с `--maxWorkers=2` `Tests  60 passed (60)`; типы, линтер и формат в этом прогоне прошли, `pnpm build` из-за падения теста в нём не запускался, сборка — в шаге 7`.
 
 - [ ] **Step 7: Размер основного файла и сборка**
 
@@ -4216,13 +4221,13 @@ Expected: код 0 или разобранные падения только п�
 pnpm build > /dev/null && main=$(grep -o 'assets/index-[^"]*\.js' apps/admin/dist/index.html) && echo "$main $(gzip -9 -c "apps/admin/dist/$main" | wc -c)"; ls apps/admin/dist/assets | grep -E 'deals-page|conversation-page'; grep -l 'Закрыть как проигранную\|Выясняем потребности' apps/admin/dist/assets/index-*.js; bash scripts/e2e-smoke.sh
 ```
 
-Expected: основной файл — не больше чем на 1 000 байт `gzip -9` больше числа из шага 1 задачи 1; `grep -l` не называет основной файл; `e2e-smoke` зелёный. Настоящий вывод: `@@SIZE_SMOKE@@`.
+Expected: основной файл — не больше чем на 1 000 байт `gzip -9` больше числа из шага 1 задачи 1; `grep -l` не называет основной файл; `e2e-smoke` зелёный. Настоящий вывод: `assets/index-CXHCIdTq.js   135521` (+127 байт при пределе 1 000); `deals-page-DPYFdi2J.js` 9 997 байт `gzip -9`, `conversation-page-DEYEUSb6.js` 316 байт; `grep -l` основной файл не назвал; `migrate: "applied":48`, `e2e exit: 0 4 passed`, `web exit: 0`, `error lines: 0`.
 
 - [ ] **Step 8: Сверка файлов с планом**
 
 Run: `node "/Users/gulbadam/Desktop/Own/untitled folder/.superpowers/stage3-wip/plan-tools/check-files.mjs" docs/superpowers/plans/2026-11-09-stage-8/06-deal-drawer.md .`
 
-Expected: `0 problem(s)`. Настоящий вывод: `@@CHECK_FILES@@`.
+Expected: `0 problem(s)`. Настоящий вывод: `26 files, 0 problem(s)`.
 
 - [ ] **Step 9: Коммит**
 
