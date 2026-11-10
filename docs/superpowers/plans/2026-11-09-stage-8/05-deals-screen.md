@@ -65,6 +65,7 @@
 | 2 | `Tests  4163` (`4162 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` `60 passed`), `Test Files  426`; `pnpm build` — 0 |
 | 3 | `Tests  4179 passed (4179)`, `Test Files  427 passed (427)`; `pnpm check` — код 0 |
 | 4 | `Tests  4183` (`4180 passed`, `3 failed` — `samo-prices` и два теста `ai-replies.int-spec.ts`: `starts over when the customer writes during the turn…` и `comes back for what is left…`, в обоих `later:busy` вместо ожидаемого исхода), `Test Files  428`. `ai-replies` нет в списке известных падений под нагрузкой; часть не меняет `apps/api` (`git diff` — 0 строк). Отдельно с `--maxWorkers=2` оба файла — `Tests  76 passed (76)`, `ai-replies` ещё три раза подряд — `16 passed (16)`. Причина не установлена. `pnpm build` — 0 |
+| Повторы на итоговых коммитах | `512e966`: `Tests  4183` (`4181 passed`, `2 failed` — `samo-prices` и первый тест `deals-filters.spec.tsx`, ждал ленивую загрузку; исправлено предзагрузкой). `706491a`: `Tests  4183` (`4182 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` `60 passed`), `Test Files  428`; `ai-replies` прошёл в обоих; `pnpm build` — 0 |
 
 ---
 ### Task 1: Адрес списка и тексты строки
