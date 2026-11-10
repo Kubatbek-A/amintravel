@@ -190,6 +190,13 @@ describe('a change of a customer', () => {
     expect(CustomerUpdateSchema.safeParse({ tags: ['a\nb'] }).success).toBe(false);
   });
 
+  it('refuses a tag with nothing to see, and takes an emoji joined by a ZWJ', () => {
+    expect(CustomerUpdateSchema.safeParse({ tags: ['\u200b'] }).success).toBe(false);
+    expect(CustomerUpdateSchema.safeParse({ tags: ['\u{1F469}\u200D\u{1F4BB}'] }).success).toBe(
+      true,
+    );
+  });
+
   it('takes the source and its note, null takes them away', () => {
     expect(CustomerUpdateSchema.parse({ source: 'referral', sourceNote: ' от Анны ' })).toEqual({
       source: 'referral',
@@ -265,7 +272,10 @@ export const CustomerTagSchema = z
   .toLowerCase()
   .min(1)
   .max(CUSTOMER_TAG_MAX)
-  .regex(/^\P{Cc}*$/u, { message: 'A control character is not allowed' });
+  .regex(/^\P{Cc}*$/u, { message: 'A control character is not allowed' })
+  .refine((tag) => /[^\p{Cc}\p{Cf}\p{Z}]/u.test(tag), {
+    message: 'A tag must have a visible character',
+  });
 
 /** A manager's words about the source; NUL would be a 500. */
 const SourceNoteSchema = z
@@ -375,7 +385,7 @@ Expected: `edited`.
 
 Run: `pnpm vitest run packages/contracts/src/customers-crm.spec.ts && pnpm --filter @amin/contracts exec tsc --noEmit -p tsconfig.json`
 
-Expected: тесты проходят, типы без ошибок. Настоящий вывод: `Test Files  1 passed (1)`, `Tests  7 passed (7)`, типы — код 0`.
+Expected: тесты проходят, типы без ошибок. Настоящий вывод: `Test Files  1 passed (1)`, `Tests  8 passed (8)`, типы — код 0`.
 
 - [ ] **Step 6: Коммит**
 
@@ -1380,8 +1390,8 @@ import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { CustomersReader } from './customers-reader.js';
 import { CustomersStore } from './customers-store.js';
 
-/** An id that is not a UUID is a malformed request (400). Exported: see `deals.controller.ts`. */
-export const customerIdPipe = new ZodValidationPipe(z.uuid().transform((id) => id.toLowerCase()));
+/** An id that is not a UUID is a malformed request (400). */
+const customerIdPipe = new ZodValidationPipe(z.uuid().transform((id) => id.toLowerCase()));
 
 function customerMissing(): HttpException {
   return new HttpException('No such customer', HttpStatus.NOT_FOUND, {
@@ -1718,6 +1728,7 @@ export const customerCalls = (api: FetchMock) =>
 Создайте `apps/admin/src/customers/customer-card.spec.ts`:
 
 ```ts
+import { CUSTOMER_TAG_MAX } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import { customerCard } from '../test/customers.js';
 import { draftChange, draftOf, normalTags, rebaseDraft, sameDraft } from './customer-card.js';
@@ -1735,6 +1746,10 @@ describe('the form of a customer', () => {
 
   it('lowers the tags, trims them, and takes away repeats', () => {
     expect(normalTags([' VIP ', 'vip', ' ', 'Бали'])).toEqual(['vip', 'бали']);
+  });
+
+  it('cuts a pasted tag to the longest the server takes', () => {
+    expect(normalTags(['x'.repeat(60)])[0]).toHaveLength(CUSTOMER_TAG_MAX);
   });
 
   it('compares tags without their order', () => {
@@ -1758,6 +1773,12 @@ describe('the form of a customer', () => {
       sourceNote: 'мой текст',
       tags: ['new'],
     });
+  });
+
+  it('adds what a colleague tagged to what the manager tagged', () => {
+    const typed = { ...BASE, tags: ['vip', 'моя'] };
+    const fresh = { ...BASE, tags: ['vip', 'чужая'] };
+    expect(rebaseDraft(typed, BASE, fresh).tags).toEqual(['vip', 'чужая', 'моя']);
   });
 });
 ```
@@ -1831,6 +1852,14 @@ describe('the card of a customer', () => {
       `${page}?deal=${DEAL}`,
     );
     expect(screen.getByText('1 000 USD')).toBeInTheDocument();
+  });
+
+  it('breaks a long name instead of widening the page', async () => {
+    const api = signedIn(STAFF);
+    withCustomer(api);
+    renderAt(`/customers/${CUSTOMER}`);
+    const heading = await screen.findByRole('heading', { name: 'Айгуль' });
+    expect(heading.style.overflowWrap).toBe('anywhere');
   });
 
   it('saves only what changed and shows the answer', async () => {
@@ -2116,6 +2145,25 @@ describe('the live updates of a customer', () => {
     await waitFor(() => expect(listCalls(api)).toHaveLength(reads + 1));
   });
 
+  it('reads the counts of the deals again', async () => {
+    const api = signedIn(STAFF);
+    withDeals(api);
+    renderAt('/deals');
+    await screen.findByRole('table', { name: 'Сделки' });
+    await opened();
+    const countsBefore = api
+      .calls()
+      .filter((call) => call.route === 'GET /api/deals/counts').length;
+
+    latest().deliver(UPDATED);
+
+    await waitFor(() =>
+      expect(api.calls().filter((call) => call.route === 'GET /api/deals/counts').length).toBe(
+        countsBefore + 1,
+      ),
+    );
+  });
+
   it('reads the queue of today again', async () => {
     const api = signedIn(STAFF);
     withToday(api);
@@ -2246,7 +2294,7 @@ export function useCrmTags(typed: string) {
 Создайте `apps/admin/src/customers/customer-card.ts`:
 
 ```ts
-import type { CustomerCard, CustomerUpdate } from '@amin/contracts';
+import { CUSTOMER_TAG_MAX, type CustomerCard, type CustomerUpdate } from '@amin/contracts';
 
 /** The form of a customer: what the manager types, before it is a request. */
 export interface CustomerDraft {
@@ -2262,9 +2310,16 @@ export const draftOf = (card: CustomerCard): CustomerDraft => ({
   tags: card.tags,
 });
 
-/** As the server keeps them: lower case, trimmed, without repeats, without empties. */
+/**
+ * As the server keeps them: lower case, trimmed, no longer than the limit (a paste goes past the
+ * field's own), without repeats, without empties.
+ */
 export const normalTags = (tags: readonly string[]): string[] => [
-  ...new Set(tags.map((tag) => tag.trim().toLowerCase()).filter((tag) => tag !== '')),
+  ...new Set(
+    tags
+      .map((tag) => Array.from(tag.trim().toLowerCase()).slice(0, CUSTOMER_TAG_MAX).join(''))
+      .filter((tag) => tag !== ''),
+  ),
 ];
 
 const sameTags = (a: readonly string[], b: readonly string[]): boolean =>
@@ -2273,16 +2328,21 @@ const sameTags = (a: readonly string[], b: readonly string[]): boolean =>
 export const sameDraft = (a: CustomerDraft, b: CustomerDraft): boolean =>
   a.source === b.source && a.sourceNote === b.sourceNote && sameTags(a.tags, b.tags);
 
-/** What a colleague saved goes into the fields the manager did not touch. */
+/**
+ * What a colleague saved goes into the fields the manager did not touch. The tags are merged: what
+ * the manager added and took away, over what the colleague saved.
+ */
 export function rebaseDraft(
   draft: CustomerDraft,
   base: CustomerDraft,
   fresh: CustomerDraft,
 ): CustomerDraft {
+  const added = draft.tags.filter((tag) => !base.tags.includes(tag));
+  const removed = base.tags.filter((tag) => !draft.tags.includes(tag));
   return {
     source: draft.source === base.source ? fresh.source : draft.source,
     sourceNote: draft.sourceNote === base.sourceNote ? fresh.sourceNote : draft.sourceNote,
-    tags: sameTags(draft.tags, base.tags) ? fresh.tags : draft.tags,
+    tags: normalTags([...fresh.tags.filter((tag) => !removed.includes(tag)), ...added]),
   };
 }
 
@@ -2328,8 +2388,8 @@ import { useCrmTags, useUpdateCustomer } from './use-customer.js';
 
 /**
  * The source of a customer and the tags: one form, one request, only what changed. What the card
- * says changes under the form when a colleague saves: the fields not touched take it, what the
- * manager typed stays (as the details of a deal do).
+ * says changes under the form when a colleague saves: the fields not touched take it, the tags
+ * are merged, in the other fields what the manager typed stays (as the details of a deal do).
  */
 export function CustomerProfileForm({ card }: { card: CustomerCard }) {
   const { t, common } = useDealsTranslation();
@@ -2698,8 +2758,10 @@ function Profile({ card }: { card: CustomerCard }) {
         size="lg"
         radius="xl"
       />
-      <Stack gap={4}>
-        <Title order={2}>{title}</Title>
+      <Stack gap={4} style={{ minWidth: 0 }}>
+        <Title order={2} style={{ overflowWrap: 'anywhere' }}>
+          {title}
+        </Title>
         {customer.phone !== null && title !== formatPhoneNumber(customer.phone) && (
           <Text c="dimmed">{formatPhoneNumber(customer.phone)}</Text>
         )}
@@ -2850,6 +2912,7 @@ edit('apps/admin/src/realtime/use-realtime.ts', [
     // that names the customer.
     case 'customer.updated':
       add(dealListsKey());
+      add(dealCountsKey());
       add(dealCardsKey());
       add(customerCardKey(event.customerId));
       add(todayKey());
@@ -2969,7 +3032,7 @@ Expected: `edited`.
 
 Run: `pnpm vitest run apps/admin/src/customers apps/admin/src/pages/customer-page.spec.tsx apps/admin/src/realtime/realtime-customer.spec.tsx apps/admin/src/realtime/realtime-today.spec.tsx apps/admin/src/pages/deal-drawer.spec.tsx apps/admin/src/pages/deal-drawer-actions.spec.tsx apps/admin/src/pages/conversation-name.spec.tsx apps/admin/src/pages/conversation-erase.spec.tsx apps/admin/src/pages/conversation-profile.spec.tsx`
 
-Expected: все проходят. Настоящий вывод: `Test Files  9 passed (9)`, `Tests  82 passed (82)`.
+Expected: все проходят. Настоящий вывод: `Test Files  9 passed (9)`, `Tests  86 passed (86)`.
 
 - [ ] **Step 5: Типы и коммит**
 
@@ -3044,7 +3107,8 @@ edit('docs/superpowers/plans/2026-11-09-stage-8/README.md', [
      "| Часть 7 | Шапка рамки на 375 px переносится поверх заголовка страницы | Отдельная мелкая правка |\n"
      "| Часть 8 | Фильтр «мои и ничьи» на «Сделках» (`assignee=mine_or_none`) считает отключённого менеджера ответственным: это только очередь «Сегодня» считает его ничьим (`inAudience`) | Отдельная мелкая правка |\n"
      "| Часть 8 | Объединение: метки двух клиентов вместе могут превысить 20 — обрезать или отказать; `PATCH /customers/:id` держит клиента `FOR NO KEY UPDATE` | Часть 9 |\n"
-     "| Часть 8 | Карточка клиента без подтверждения удаляет заметку, как карточка сделки (`notes-block.tsx`) | Отдельная мелкая правка |\n"),
+     "| Часть 8 | Карточка клиента без подтверждения удаляет заметку, как карточка сделки (`notes-block.tsx`) | Отдельная мелкая правка |\n"
+     "| Часть 8 | `PUT /customers/:id/name` блокирует клиента, потом диалоги, а AI — диалог, потом клиента: взаимоблокировка при одновременной записи (редко: AI пишет клиента при согласии и смене языка; данные не теряются, один запрос 500). Разнести запись клиента и обновление диалогов на две транзакции | Раздел 8 карты |\n"),
 ])
 print('edited')
 PY

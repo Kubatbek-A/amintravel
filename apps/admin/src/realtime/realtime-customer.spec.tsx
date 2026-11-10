@@ -86,6 +86,25 @@ describe('the live updates of a customer', () => {
     await waitFor(() => expect(listCalls(api)).toHaveLength(reads + 1));
   });
 
+  it('reads the counts of the deals again', async () => {
+    const api = signedIn(STAFF);
+    withDeals(api);
+    renderAt('/deals');
+    await screen.findByRole('table', { name: 'Сделки' });
+    await opened();
+    const countsBefore = api
+      .calls()
+      .filter((call) => call.route === 'GET /api/deals/counts').length;
+
+    latest().deliver(UPDATED);
+
+    await waitFor(() =>
+      expect(api.calls().filter((call) => call.route === 'GET /api/deals/counts').length).toBe(
+        countsBefore + 1,
+      ),
+    );
+  });
+
   it('reads the queue of today again', async () => {
     const api = signedIn(STAFF);
     withToday(api);

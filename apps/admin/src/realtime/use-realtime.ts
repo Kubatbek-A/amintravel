@@ -142,6 +142,7 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
     // that names the customer.
     case 'customer.updated':
       add(dealListsKey());
+      add(dealCountsKey());
       add(dealCardsKey());
       add(customerCardKey(event.customerId));
       add(todayKey());

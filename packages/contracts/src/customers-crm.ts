@@ -37,7 +37,10 @@ export const CustomerTagSchema = z
   .toLowerCase()
   .min(1)
   .max(CUSTOMER_TAG_MAX)
-  .regex(/^\P{Cc}*$/u, { message: 'A control character is not allowed' });
+  .regex(/^\P{Cc}*$/u, { message: 'A control character is not allowed' })
+  .refine((tag) => /[^\p{Cc}\p{Cf}\p{Z}]/u.test(tag), {
+    message: 'A tag must have a visible character',
+  });
 
 /** A manager's words about the source; NUL would be a 500. */
 const SourceNoteSchema = z

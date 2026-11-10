@@ -23,8 +23,8 @@ import { useCrmTags, useUpdateCustomer } from './use-customer.js';
 
 /**
  * The source of a customer and the tags: one form, one request, only what changed. What the card
- * says changes under the form when a colleague saves: the fields not touched take it, what the
- * manager typed stays (as the details of a deal do).
+ * says changes under the form when a colleague saves: the fields not touched take it, the tags
+ * are merged, in the other fields what the manager typed stays (as the details of a deal do).
  */
 export function CustomerProfileForm({ card }: { card: CustomerCard }) {
   const { t, common } = useDealsTranslation();

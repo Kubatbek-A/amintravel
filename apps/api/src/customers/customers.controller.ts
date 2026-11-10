@@ -26,8 +26,8 @@ import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { CustomersReader } from './customers-reader.js';
 import { CustomersStore } from './customers-store.js';
 
-/** An id that is not a UUID is a malformed request (400). Exported: see `deals.controller.ts`. */
-export const customerIdPipe = new ZodValidationPipe(z.uuid().transform((id) => id.toLowerCase()));
+/** An id that is not a UUID is a malformed request (400). */
+const customerIdPipe = new ZodValidationPipe(z.uuid().transform((id) => id.toLowerCase()));
 
 function customerMissing(): HttpException {
   return new HttpException('No such customer', HttpStatus.NOT_FOUND, {

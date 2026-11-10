@@ -45,8 +45,10 @@ function Profile({ card }: { card: CustomerCard }) {
         size="lg"
         radius="xl"
       />
-      <Stack gap={4}>
-        <Title order={2}>{title}</Title>
+      <Stack gap={4} style={{ minWidth: 0 }}>
+        <Title order={2} style={{ overflowWrap: 'anywhere' }}>
+          {title}
+        </Title>
         {customer.phone !== null && title !== formatPhoneNumber(customer.phone) && (
           <Text c="dimmed">{formatPhoneNumber(customer.phone)}</Text>
         )}

@@ -1,4 +1,4 @@
-import type { CustomerCard, CustomerUpdate } from '@amin/contracts';
+import { CUSTOMER_TAG_MAX, type CustomerCard, type CustomerUpdate } from '@amin/contracts';
 
 /** The form of a customer: what the manager types, before it is a request. */
 export interface CustomerDraft {
@@ -14,9 +14,16 @@ export const draftOf = (card: CustomerCard): CustomerDraft => ({
   tags: card.tags,
 });
 
-/** As the server keeps them: lower case, trimmed, without repeats, without empties. */
+/**
+ * As the server keeps them: lower case, trimmed, no longer than the limit (a paste goes past the
+ * field's own), without repeats, without empties.
+ */
 export const normalTags = (tags: readonly string[]): string[] => [
-  ...new Set(tags.map((tag) => tag.trim().toLowerCase()).filter((tag) => tag !== '')),
+  ...new Set(
+    tags
+      .map((tag) => Array.from(tag.trim().toLowerCase()).slice(0, CUSTOMER_TAG_MAX).join(''))
+      .filter((tag) => tag !== ''),
+  ),
 ];
 
 const sameTags = (a: readonly string[], b: readonly string[]): boolean =>
@@ -25,16 +32,21 @@ const sameTags = (a: readonly string[], b: readonly string[]): boolean =>
 export const sameDraft = (a: CustomerDraft, b: CustomerDraft): boolean =>
   a.source === b.source && a.sourceNote === b.sourceNote && sameTags(a.tags, b.tags);
 
-/** What a colleague saved goes into the fields the manager did not touch. */
+/**
+ * What a colleague saved goes into the fields the manager did not touch. The tags are merged: what
+ * the manager added and took away, over what the colleague saved.
+ */
 export function rebaseDraft(
   draft: CustomerDraft,
   base: CustomerDraft,
   fresh: CustomerDraft,
 ): CustomerDraft {
+  const added = draft.tags.filter((tag) => !base.tags.includes(tag));
+  const removed = base.tags.filter((tag) => !draft.tags.includes(tag));
   return {
     source: draft.source === base.source ? fresh.source : draft.source,
     sourceNote: draft.sourceNote === base.sourceNote ? fresh.sourceNote : draft.sourceNote,
-    tags: sameTags(draft.tags, base.tags) ? fresh.tags : draft.tags,
+    tags: normalTags([...fresh.tags.filter((tag) => !removed.includes(tag)), ...added]),
   };
 }
 

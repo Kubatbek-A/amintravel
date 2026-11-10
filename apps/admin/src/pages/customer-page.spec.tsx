@@ -66,6 +66,14 @@ describe('the card of a customer', () => {
     expect(screen.getByText('1 000 USD')).toBeInTheDocument();
   });
 
+  it('breaks a long name instead of widening the page', async () => {
+    const api = signedIn(STAFF);
+    withCustomer(api);
+    renderAt(`/customers/${CUSTOMER}`);
+    const heading = await screen.findByRole('heading', { name: 'Айгуль' });
+    expect(heading.style.overflowWrap).toBe('anywhere');
+  });
+
   it('saves only what changed and shows the answer', async () => {
     const api = signedIn(STAFF);
     withCustomer(api);

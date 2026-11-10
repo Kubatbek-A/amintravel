@@ -1,3 +1,4 @@
+import { CUSTOMER_TAG_MAX } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import { customerCard } from '../test/customers.js';
 import { draftChange, draftOf, normalTags, rebaseDraft, sameDraft } from './customer-card.js';
@@ -15,6 +16,10 @@ describe('the form of a customer', () => {
 
   it('lowers the tags, trims them, and takes away repeats', () => {
     expect(normalTags([' VIP ', 'vip', ' ', 'Бали'])).toEqual(['vip', 'бали']);
+  });
+
+  it('cuts a pasted tag to the longest the server takes', () => {
+    expect(normalTags(['x'.repeat(60)])[0]).toHaveLength(CUSTOMER_TAG_MAX);
   });
 
   it('compares tags without their order', () => {
@@ -38,5 +43,11 @@ describe('the form of a customer', () => {
       sourceNote: 'мой текст',
       tags: ['new'],
     });
+  });
+
+  it('adds what a colleague tagged to what the manager tagged', () => {
+    const typed = { ...BASE, tags: ['vip', 'моя'] };
+    const fresh = { ...BASE, tags: ['vip', 'чужая'] };
+    expect(rebaseDraft(typed, BASE, fresh).tags).toEqual(['vip', 'чужая', 'моя']);
   });
 });

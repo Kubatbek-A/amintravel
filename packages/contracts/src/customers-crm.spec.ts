@@ -91,6 +91,13 @@ describe('a change of a customer', () => {
     expect(CustomerUpdateSchema.safeParse({ tags: ['a\nb'] }).success).toBe(false);
   });
 
+  it('refuses a tag with nothing to see, and takes an emoji joined by a ZWJ', () => {
+    expect(CustomerUpdateSchema.safeParse({ tags: ['\u200b'] }).success).toBe(false);
+    expect(CustomerUpdateSchema.safeParse({ tags: ['\u{1F469}\u200D\u{1F4BB}'] }).success).toBe(
+      true,
+    );
+  });
+
   it('takes the source and its note, null takes them away', () => {
     expect(CustomerUpdateSchema.parse({ source: 'referral', sourceNote: ' от Анны ' })).toEqual({
       source: 'referral',
