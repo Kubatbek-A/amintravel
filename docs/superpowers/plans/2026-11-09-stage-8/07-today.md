@@ -1447,7 +1447,10 @@ import {
   customerWaitingQuery,
 } from '../src/deals/today-sources/customer-waiting.source.js';
 import { DealStuckSource, dealStuckQuery } from '../src/deals/today-sources/deal-stuck.source.js';
-import { HandedOverSource, handedOverQuery } from '../src/deals/today-sources/handed-over.source.js';
+import {
+  HandedOverSource,
+  handedOverQuery,
+} from '../src/deals/today-sources/handed-over.source.js';
 import {
   PaymentDueSource,
   paymentDueQuery,
@@ -1560,14 +1563,14 @@ describe('the speed of the queue «Сегодня»', () => {
                  now() - (i % 400) * interval '1 hour', 'sent'
           FROM seed WHERE i <= 2000
       `);
-      const seed = new DealSeed(client as unknown as pg.Client);
+      const seed = new DealSeed(client);
       const offerId = await seed.offer();
       await client.query(
         `INSERT INTO leads
            (conversation_id, customer_id, offer_id, source, status, price_at_search,
             price_at_recheck, recheck_status, currency, customer_name, deal_id)
          SELECT conversation_id, customer_id, $1::uuid, 'ai',
-           CASE WHEN i % 2 = 0 THEN 'paid' ELSE 'booked' END,
+           CASE WHEN i % 16 = 13 THEN 'paid' ELSE 'booked' END,
            900, 1000, 'same', 'USD', 'x', deal_id
          FROM seed WHERE i <= 5000 AND i % 8 = 5`,
         [offerId],
@@ -1663,7 +1666,7 @@ describe('the speed of the queue «Сегодня»', () => {
 
 Run: `TODAY_MEASURE=/private/tmp/claude-501/-Users-gulbadam-Desktop-Own-untitled-folder/e1487d4b-3c0b-4744-97bd-d337ad971895/scratchpad/today-plans.txt pnpm vitest run apps/api/test/today-speed.int-spec.ts`
 
-Expected: PASS, цели выполнены. Настоящий вывод и числа: TODO.
+Expected: PASS, цели выполнены. Настоящий вывод: `Test Files  1 passed (1)`, `Tests  1 passed (1)`; цель 100 мс выполнена; нагрузка машины `load` 4,3. Числа (медиана трёх чтений, мс): вся очередь «мои и ничьи» 84,0 (80,8; 84,0; 98,7), вся очередь «все» 61,2 (63,4; 60,9; 61,2); источники по отдельности: `handed_over` 41,9, `deal_stuck` 29,0, `payment_due` 12,7. В `EXPLAIN (ANALYZE, BUFFERS)` `customer_waiting` — `Bitmap Heap Scan`, `BitmapOr` по `conversations_attention_idx` и `conversations_waiting_idx`, сделка клиента — `Index Scan using deals_customer_id_idx`, `Execution Time` около 13 мс. `handed_over` — `Seq Scan on messages` (план выбирает 2 000 сообщений менеджеров из 62 000 хешем; при большем `messages` планировщик перейдёт на `messages_conversation_id_occurred_at_idx`), затем `Hash Right Anti Join`. `payment_due` — `Index Scan using deals_open_customer_key` (партиальный индекс открытых).
 
 - [ ] **Step 3: Коммит**
 
