@@ -356,6 +356,8 @@
 | `POST /conversations/:id/takeover`, `POST /conversations/:id/return-to-ai`, `POST /conversations/:id/close` | Управление режимом |
 | `GET /messages/:id/trace` | Трассировка хода AI |
 | `GET /leads`, `GET /leads/:id`, `POST /leads`, `PATCH /leads/:id` | Заявки: список, создание менеджером вручную, смена статуса |
+| `GET /deals`, `GET /deals/counts`, `GET /deals/:id` | Сделки (этап 8): список с фильтрами, сортировкой и курсором, счётчики по стадиям при тех же фильтрах, карточка |
+| `GET/POST/DELETE /deal-filters` | Сохранённые фильтры сделок своего менеджера (этап 8); строка поиска не сохраняется |
 | `GET /customers`, `GET /customers/:id`, `POST /customers/:id/merge` | Клиенты, объединение дублей |
 | `POST /customers/:id/erase` | «Удалить данные клиента» по его просьбе: только `admin`, подтверждение словом «удалить», необратимо (этап 6, часть 4) |
 | `GET /privacy` (вне префикса `/api`) | Страница политики конфиденциальности на русском и кыргызском, без входа (этап 6, часть 4) |
