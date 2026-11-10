@@ -1,0 +1,138 @@
+import {
+  CONVERSATION_CHANNELS,
+  CUSTOMER_SOURCES,
+  CUSTOMER_TAG_MAX,
+  DEAL_DESTINATION_MAX,
+  DEAL_FILTER_DAYS_MAX,
+  DEAL_SORTS,
+  DEAL_VIEWS,
+  DEALS_SEARCH_MAX,
+} from '@amin/contracts';
+import { NativeSelect, SimpleGrid } from '@mantine/core';
+import { CommitInput } from './commit-input.js';
+import {
+  ASSIGNEE_ALL,
+  ASSIGNEE_DEFAULT,
+  type DealsAddress,
+  isFilterDays,
+  isTripMonth,
+} from './deal-address.js';
+import { useDealsTranslation } from './deals-i18n.js';
+
+/** Who holds the deals: the choices every manager has. A manager's id comes from a link. */
+const ASSIGNEES = [ASSIGNEE_DEFAULT, 'me', 'none', ASSIGNEE_ALL] as const;
+const ANY = '';
+
+/**
+ * The filters of the table (the spec of the CRM, section 7.1), each written straight into the
+ * address. A change of the view takes the stages off: those of the old view may not exist in it.
+ */
+export function DealFilterBar({
+  address,
+  onChange,
+}: {
+  address: DealsAddress;
+  onChange: (next: DealsAddress) => void;
+}) {
+  const { t, common } = useDealsTranslation();
+  const known = ASSIGNEES.some((value) => value === address.assignee);
+  const days = (field: 'minSilentDays' | 'minIdleDays') => ({
+    type: 'number',
+    min: 0,
+    max: DEAL_FILTER_DAYS_MAX,
+    value: String(address[field] ?? ''),
+    isValid: isFilterDays,
+    invalidText: t('filters.daysInvalid'),
+    onCommit: (text: string) =>
+      onChange({ ...address, [field]: text === '' ? undefined : Number(text) }),
+  });
+  const text = (field: 'q' | 'destination' | 'tag' | 'tripMonth') => ({
+    value: address[field] ?? '',
+    onCommit: (value: string) =>
+      onChange({ ...address, [field]: value === '' ? undefined : value }),
+  });
+
+  return (
+    <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }} spacing="sm" verticalSpacing="xs">
+      <CommitInput
+        label={t('filters.search')}
+        placeholder={t('filters.searchHint')}
+        maxLength={DEALS_SEARCH_MAX}
+        {...text('q')}
+      />
+      <NativeSelect
+        label={t('filters.view')}
+        data={DEAL_VIEWS.map((value) => ({ value, label: t(`filters.views.${value}`) }))}
+        value={address.view}
+        onChange={(event) => {
+          const view = DEAL_VIEWS.find((value) => value === event.currentTarget.value);
+          if (view !== undefined) onChange({ ...address, view, stages: [] });
+        }}
+      />
+      <NativeSelect
+        label={t('filters.assignee')}
+        data={[
+          ...ASSIGNEES.map((value) => ({ value, label: t(`filters.assignees.${value}`) })),
+          ...(known ? [] : [{ value: address.assignee, label: t('filters.assignees.one') }]),
+        ]}
+        value={address.assignee}
+        onChange={(event) => onChange({ ...address, assignee: event.currentTarget.value })}
+      />
+      <NativeSelect
+        label={t('filters.sort')}
+        data={DEAL_SORTS.map((value) => ({ value, label: t(`sorts.${value}`) }))}
+        value={address.sort}
+        onChange={(event) => {
+          const sort = DEAL_SORTS.find((value) => value === event.currentTarget.value);
+          if (sort !== undefined) onChange({ ...address, sort });
+        }}
+      />
+      <NativeSelect
+        label={t('filters.channel')}
+        data={[
+          { value: ANY, label: t('filters.any') },
+          ...CONVERSATION_CHANNELS.map((value) => ({
+            value,
+            label: common(`conversations.channels.${value}`),
+          })),
+        ]}
+        value={address.channel ?? ANY}
+        onChange={(event) =>
+          onChange({
+            ...address,
+            channel: CONVERSATION_CHANNELS.find((value) => value === event.currentTarget.value),
+          })
+        }
+      />
+      <NativeSelect
+        label={t('filters.source')}
+        data={[
+          { value: ANY, label: t('filters.any') },
+          ...CUSTOMER_SOURCES.map((value) => ({ value, label: t(`sources.${value}`) })),
+        ]}
+        value={address.source ?? ANY}
+        onChange={(event) =>
+          onChange({
+            ...address,
+            source: CUSTOMER_SOURCES.find((value) => value === event.currentTarget.value),
+          })
+        }
+      />
+      <CommitInput
+        label={t('filters.destination')}
+        maxLength={DEAL_DESTINATION_MAX}
+        {...text('destination')}
+      />
+      <CommitInput
+        label={t('filters.tripMonth')}
+        type="month"
+        isValid={isTripMonth}
+        invalidText={t('filters.tripMonthInvalid')}
+        {...text('tripMonth')}
+      />
+      <CommitInput label={t('filters.minSilentDays')} {...days('minSilentDays')} />
+      <CommitInput label={t('filters.minIdleDays')} {...days('minIdleDays')} />
+      <CommitInput label={t('filters.tag')} maxLength={CUSTOMER_TAG_MAX} {...text('tag')} />
+    </SimpleGrid>
+  );
+}

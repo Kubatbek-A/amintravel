@@ -1,18 +1,27 @@
-import { Alert, Button, Center, Loader, Stack, Text, Title } from '@mantine/core';
+import { Alert, Button, Center, Group, Loader, Stack, Text, Title } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { errorMessage } from '../api/error-message.js';
 import { DealCounters } from '../deals/deal-counters.js';
-import { addressOf, type DealsAddress, searchOf, uniqueDeals } from '../deals/deal-address.js';
+import {
+  addressOf,
+  type DealsAddress,
+  isDefaultAddress,
+  searchOf,
+  uniqueDeals,
+} from '../deals/deal-address.js';
+import { DealFilterBar } from '../deals/deal-filter-bar.js';
+import { DealSavedFilters } from '../deals/deal-saved-filters.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { DealsTable } from '../deals/deals-table.js';
 import { useDealCounts, useDeals } from '../deals/use-deals.js';
 
 /**
  * The «Сделки» section (stage 8, part 5; the spec of the CRM, section 8.3): the counters of the
- * stages and the table of the deals under the filters of the address, page by page. Every signed-in
- * manager sees every deal; by default — their own and nobody's. The list keeps itself up to date
- * (`deal.*`). Loaded on first visit (app.tsx).
+ * stages, the filters — all of them in the address, so a link shows a colleague the same list —
+ * saved and ready filters, and the table of the deals page by page. Every signed-in manager sees
+ * every deal; by default — their own and nobody's. The list keeps itself up to date (`deal.*`).
+ * Loaded on first visit (app.tsx).
  */
 export function DealsPage() {
   const { t, common } = useDealsTranslation();
@@ -74,10 +83,17 @@ export function DealsPage() {
 
   return (
     <Stack>
-      <Stack gap={4}>
-        <Title order={2}>{t('title')}</Title>
-        <Text c="dimmed">{t('intro')}</Text>
-      </Stack>
+      <Group justify="space-between" align="flex-start">
+        <Stack gap={4}>
+          <Title order={2}>{t('title')}</Title>
+          <Text c="dimmed">{t('intro')}</Text>
+        </Stack>
+        {!isDefaultAddress(address) && (
+          <Button variant="subtle" onClick={() => change(addressOf(new URLSearchParams()))}>
+            {t('filters.reset')}
+          </Button>
+        )}
+      </Group>
       {counts.data !== undefined && (
         <DealCounters address={address} counts={counts.data} onChange={change} />
       )}
@@ -89,6 +105,8 @@ export function DealsPage() {
           <Button onClick={() => void counts.refetch()}>{common('errors.retry')}</Button>
         </Stack>
       )}
+      <DealSavedFilters address={address} onChange={change} />
+      <DealFilterBar address={address} onChange={change} />
       {list}
     </Stack>
   );
