@@ -23,6 +23,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { errorMessage } from '../api/error-message.js';
+import { ConversationBadges } from '../conversations/conversation-badges.js';
 import { customerTitle, previewText } from '../conversations/conversation-text.js';
 import { RefreshButton } from '../conversations/refresh-button.js';
 import { useConversations } from '../conversations/use-conversations.js';
@@ -31,41 +32,6 @@ import { useNotificationPermission } from '../realtime/notifications.js';
 
 const isFilter = (value: string | null): value is ConversationFilter =>
   CONVERSATION_FILTERS.some((filter) => filter === value);
-
-/** The badges of a conversation in the list: what a manager must see before opening it. */
-export function ConversationBadges({ conversation }: { conversation: ConversationSummary }) {
-  const { t } = useTranslation();
-  return (
-    <Group gap={6}>
-      <Badge variant="outline" color={conversation.channel === 'instagram' ? 'pink' : 'green'}>
-        {t(`conversations.channels.${conversation.channel}`)}
-      </Badge>
-      <Badge variant="light" color={conversation.mode === 'ai' ? 'violet' : 'blue'}>
-        {t(`conversations.modes.${conversation.mode}`)}
-      </Badge>
-      {conversation.status === 'closed' && (
-        <Badge variant="light" color="gray">
-          {t('conversations.statuses.closed')}
-        </Badge>
-      )}
-      {conversation.attention !== null && (
-        <Badge variant="light" color="orange">
-          {t(`conversations.attention.${conversation.attention}`)}
-        </Badge>
-      )}
-      {conversation.assignedManager !== null && (
-        <Badge variant="outline" color="gray">
-          {t('conversations.assigned', { name: conversation.assignedManager.name })}
-        </Badge>
-      )}
-      {!conversation.listed && (
-        <Badge variant="outline" color="red">
-          {t('conversations.notListed')}
-        </Badge>
-      )}
-    </Group>
-  );
-}
 
 function ConversationRow({ conversation }: { conversation: ConversationSummary }) {
   const { t } = useTranslation();
