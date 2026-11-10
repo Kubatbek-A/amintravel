@@ -12,6 +12,7 @@ import {
   customerWaitingQuery,
 } from '../src/deals/today-sources/customer-waiting.source.js';
 import { DealStuckSource, dealStuckQuery } from '../src/deals/today-sources/deal-stuck.source.js';
+import { FailedReplySource } from '../src/deals/today-sources/failed-reply.source.js';
 import {
   HandedOverSource,
   handedOverQuery,
@@ -56,6 +57,7 @@ describe('the speed of the queue «Сегодня»', () => {
     const settings = settingsStub({}) as unknown as SettingsService;
     reader = new TodayReader(db, [
       new CustomerWaitingSource(db),
+      new FailedReplySource(db),
       new HandedOverSource(db),
       new DealStuckSource(db, settings),
       new PaymentDueSource(db, settings),

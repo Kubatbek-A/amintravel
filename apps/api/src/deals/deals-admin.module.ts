@@ -10,6 +10,7 @@ import { TodayController } from './today.controller.js';
 import { TodayReader } from './today-reader.js';
 import { CustomerWaitingSource } from './today-sources/customer-waiting.source.js';
 import { DealStuckSource } from './today-sources/deal-stuck.source.js';
+import { FailedReplySource } from './today-sources/failed-reply.source.js';
 import { HandedOverSource } from './today-sources/handed-over.source.js';
 import { PaymentDueSource } from './today-sources/payment-due.source.js';
 import { TODAY_SOURCES, type TodaySource } from './today-sources/today-source.js';
@@ -17,6 +18,7 @@ import { TODAY_SOURCES, type TodaySource } from './today-sources/today-source.js
 /** A new source of «Сегодня» — one line here, and a value in TODAY_KINDS. */
 const TODAY_SOURCE_CLASSES = [
   CustomerWaitingSource,
+  FailedReplySource,
   HandedOverSource,
   DealStuckSource,
   PaymentDueSource,

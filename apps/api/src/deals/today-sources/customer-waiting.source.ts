@@ -6,7 +6,7 @@ import { conversations } from '../../db/schema.js';
 import { conversationRowsQuery, fromConversations } from './today-rows.js';
 import { TODAY_RANK, type TodayAudience, type TodayRow, type TodaySource } from './today-source.js';
 
-const WAITING = sql`${conversations.status} = 'open' and (${conversations.attention} is not null or (${conversations.mode} = 'human' and ${conversations.lastMessageAt} = ${conversations.lastCustomerMessageAt}))`;
+const WAITING = sql`${conversations.status} = 'open' and ((${conversations.attention} is not null and ${conversations.mode} = 'ai') or (${conversations.mode} = 'human' and ${conversations.lastMessageAt} = ${conversations.lastCustomerMessageAt}))`;
 
 const SINCE =
   sql<Date>`coalesce(${conversations.attentionAt}, ${conversations.lastCustomerMessageAt}, ${conversations.createdAt})`.mapWith(

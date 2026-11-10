@@ -140,6 +140,62 @@ describe('GET /today', () => {
 
       await expect(read()).resolves.toMatchObject({ total: 0 });
     });
+
+    it('stays when the answer did not go', async () => {
+      const conversation = await waitingChat({ assignedManagerId: world.manager.manager.id });
+      await managerSaid(conversation.id, ago(MINUTE), 'failed');
+      await update(conversation.id, { lastMessageAt: ago(MINUTE) });
+
+      const { items } = await read();
+
+      expect(items[0]).toMatchObject({
+        kind: 'customer_waiting',
+        conversationId: conversation.id,
+        since: ago(HOUR).toISOString(),
+      });
+    });
+
+    it('stays when a reply of the AI did not go', async () => {
+      const conversation = await chat({
+        lastCustomerMessageAt: ago(HOUR),
+        lastMessageAt: ago(MINUTE),
+      });
+      await world.db.insert(messages).values({
+        conversationId: conversation.id,
+        channel: 'whatsapp',
+        direction: 'out',
+        author: 'ai',
+        type: 'text',
+        text: 'x',
+        occurredAt: ago(MINUTE),
+        status: 'failed',
+      });
+
+      await expect(read()).resolves.toMatchObject({ counts: { customer_waiting: 1 } });
+    });
+
+    it('ends when the next answer goes', async () => {
+      const conversation = await waitingChat({ assignedManagerId: world.manager.manager.id });
+      await managerSaid(conversation.id, ago(2 * MINUTE), 'failed');
+      await managerSaid(conversation.id, ago(MINUTE));
+      await update(conversation.id, { lastMessageAt: ago(MINUTE) });
+
+      await expect(read()).resolves.toMatchObject({ total: 0 });
+    });
+
+    it('ends when a manager answers a marked conversation from the phone', async () => {
+      const conversation = await chat({
+        mode: 'human',
+        modeChangedAt: ago(MINUTE),
+        attention: 'ai_failed',
+        attentionAt: ago(HOUR),
+        lastCustomerMessageAt: ago(HOUR),
+        lastMessageAt: ago(MINUTE),
+      });
+      await managerSaid(conversation.id, ago(MINUTE));
+
+      await expect(read()).resolves.toMatchObject({ total: 0 });
+    });
   });
 
   describe('handed over by the AI', () => {
@@ -430,6 +486,24 @@ describe('GET /today', () => {
         dealId: null,
       });
       expect(counts).toMatchObject({ customer_waiting: 1, handed_over: 0 });
+    });
+
+    it('for a conversation both waiting and handed over, counts from the longer wait', async () => {
+      const conversation = await chat({
+        mode: 'human',
+        modeChangedAt: ago(3 * HOUR),
+        lastCustomerMessageAt: ago(MINUTE),
+        lastMessageAt: ago(MINUTE),
+      });
+
+      const { items } = await read();
+
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({
+        kind: 'customer_waiting',
+        conversationId: conversation.id,
+        since: ago(3 * HOUR).toISOString(),
+      });
     });
   });
 

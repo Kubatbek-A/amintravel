@@ -32,6 +32,8 @@
 | Сколько читает источник | До 5 000 строк (`TODAY_SOURCE_LIMIT`), затем слияние и обрезка до 200; числа по видам считаются после слияния | Иначе счётчики разошлись бы с очередью, а слияние в SQL потребовало бы отказаться от отдельных источников раздела 6 |
 | Один приоритет: порядок и выбор | Внутри одного приоритета — все виды по времени «с какого момента»; при одной сделке выигрывает вид, что раньше в `TODAY_KINDS` (`customer_waiting` важнее `handed_over`) | Раздел 6: «старые сверху»; «клиент ждёт» точнее, чем «передан» |
 | `handed_over` | Считаются сообщения менеджера со статусом не `failed` и не `cancelled` и `occurred_at >= mode_changed_at`; `mode_changed_at` пуст — дела нет | Сообщение с телефона переводит диалог в `human` своим временем: иначе менеджер, написавший с телефона, сам себе «передан». Неотправленное не считается ответом |
+| `customer_waiting` при неушедшем ответе | Ответ менеджера или AI со статусом `failed` после последнего сообщения клиента, если больше ничего не ушло, — клиент всё ещё ждёт (`FailedReplySource`, вид тот же) **[решение автора]** | Время диалога двигается при захвате сообщения на отправку и при `failed` не возвращается (`message-sender.ts`, его менять нельзя): иначе клиент молча уходил бы из очереди |
+| `attention` и режим | Метка делает дело только в режиме `ai`; у диалога менеджера — последнее сообщение клиента | Ответ с телефона метку не снимает, а дело уже сделано |
 | `payment_due` без срока | «С какого времени» — смена стадии; внутри приоритета вперемешку со сроками — по времени | Срока нет, но бронь уже старая; сверху стоят самые ранние |
 | Сутки срока оплаты | По Бишкеку на сервере и на панели | Как всё время в панели |
 | `customer.updated` | «Сегодня» не перечитывает | Этого события нет на имя клиента; заметки уже двигают `touched_at`, и приходит `deal.updated` |
@@ -244,7 +246,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ### Task 2: Источники и `GET /today`
 
 **Files:**
-- Create: `apps/api/test/today.int-spec.ts`, `apps/api/src/deals/today-sources/today-source.ts`, `apps/api/src/deals/today-sources/today-rows.ts`, `apps/api/src/deals/today-sources/customer-waiting.source.ts`, `apps/api/src/deals/today-sources/handed-over.source.ts`, `apps/api/src/deals/today-sources/deal-stuck.source.ts`, `apps/api/src/deals/today-sources/payment-due.source.ts`, `apps/api/src/deals/today-reader.ts`, `apps/api/src/deals/today.controller.ts`
+- Create: `apps/api/test/today.int-spec.ts`, `apps/api/src/deals/today-sources/today-source.ts`, `apps/api/src/deals/today-sources/today-rows.ts`, `apps/api/src/deals/today-sources/customer-waiting.source.ts`, `apps/api/src/deals/today-sources/failed-reply.source.ts`, `apps/api/src/deals/today-sources/handed-over.source.ts`, `apps/api/src/deals/today-sources/deal-stuck.source.ts`, `apps/api/src/deals/today-sources/payment-due.source.ts`, `apps/api/src/deals/today-reader.ts`, `apps/api/src/deals/today.controller.ts`
 - Modify: `apps/api/src/deals/deals-admin.module.ts`, `apps/api/test/support/deal-world.ts` (метод `PUT` для настроек)
 
 - [ ] **Step 1: Написать падающие тесты**
@@ -391,6 +393,62 @@ describe('GET /today', () => {
     it('ends when the conversation is closed', async () => {
       await waitingChat({ status: 'closed' });
       await chat({ status: 'closed', attention: 'ai_failed', attentionAt: ago(HOUR) });
+
+      await expect(read()).resolves.toMatchObject({ total: 0 });
+    });
+
+    it('stays when the answer did not go', async () => {
+      const conversation = await waitingChat({ assignedManagerId: world.manager.manager.id });
+      await managerSaid(conversation.id, ago(MINUTE), 'failed');
+      await update(conversation.id, { lastMessageAt: ago(MINUTE) });
+
+      const { items } = await read();
+
+      expect(items[0]).toMatchObject({
+        kind: 'customer_waiting',
+        conversationId: conversation.id,
+        since: ago(HOUR).toISOString(),
+      });
+    });
+
+    it('stays when a reply of the AI did not go', async () => {
+      const conversation = await chat({
+        lastCustomerMessageAt: ago(HOUR),
+        lastMessageAt: ago(MINUTE),
+      });
+      await world.db.insert(messages).values({
+        conversationId: conversation.id,
+        channel: 'whatsapp',
+        direction: 'out',
+        author: 'ai',
+        type: 'text',
+        text: 'x',
+        occurredAt: ago(MINUTE),
+        status: 'failed',
+      });
+
+      await expect(read()).resolves.toMatchObject({ counts: { customer_waiting: 1 } });
+    });
+
+    it('ends when the next answer goes', async () => {
+      const conversation = await waitingChat({ assignedManagerId: world.manager.manager.id });
+      await managerSaid(conversation.id, ago(2 * MINUTE), 'failed');
+      await managerSaid(conversation.id, ago(MINUTE));
+      await update(conversation.id, { lastMessageAt: ago(MINUTE) });
+
+      await expect(read()).resolves.toMatchObject({ total: 0 });
+    });
+
+    it('ends when a manager answers a marked conversation from the phone', async () => {
+      const conversation = await chat({
+        mode: 'human',
+        modeChangedAt: ago(MINUTE),
+        attention: 'ai_failed',
+        attentionAt: ago(HOUR),
+        lastCustomerMessageAt: ago(HOUR),
+        lastMessageAt: ago(MINUTE),
+      });
+      await managerSaid(conversation.id, ago(MINUTE));
 
       await expect(read()).resolves.toMatchObject({ total: 0 });
     });
@@ -684,6 +742,24 @@ describe('GET /today', () => {
         dealId: null,
       });
       expect(counts).toMatchObject({ customer_waiting: 1, handed_over: 0 });
+    });
+
+    it('for a conversation both waiting and handed over, counts from the longer wait', async () => {
+      const conversation = await chat({
+        mode: 'human',
+        modeChangedAt: ago(3 * HOUR),
+        lastCustomerMessageAt: ago(MINUTE),
+        lastMessageAt: ago(MINUTE),
+      });
+
+      const { items } = await read();
+
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({
+        kind: 'customer_waiting',
+        conversationId: conversation.id,
+        since: ago(3 * HOUR).toISOString(),
+      });
     });
   });
 
@@ -1047,7 +1123,7 @@ import { conversations } from '../../db/schema.js';
 import { conversationRowsQuery, fromConversations } from './today-rows.js';
 import { TODAY_RANK, type TodayAudience, type TodayRow, type TodaySource } from './today-source.js';
 
-const WAITING = sql`${conversations.status} = 'open' and (${conversations.attention} is not null or (${conversations.mode} = 'human' and ${conversations.lastMessageAt} = ${conversations.lastCustomerMessageAt}))`;
+const WAITING = sql`${conversations.status} = 'open' and ((${conversations.attention} is not null and ${conversations.mode} = 'ai') or (${conversations.mode} = 'human' and ${conversations.lastMessageAt} = ${conversations.lastCustomerMessageAt}))`;
 
 const SINCE =
   sql<Date>`coalesce(${conversations.attentionAt}, ${conversations.lastCustomerMessageAt}, ${conversations.createdAt})`.mapWith(
@@ -1067,6 +1143,43 @@ export class CustomerWaitingSource implements TodaySource {
 
   async items(audience: TodayAudience, limit: number): Promise<TodayRow[]> {
     return fromConversations(this.kind, await customerWaitingQuery(this.db, audience, limit));
+  }
+}
+```
+
+Создайте `apps/api/src/deals/today-sources/failed-reply.source.ts`:
+
+```ts
+import { Injectable } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import type { Db } from '../../db/client.js';
+import { InjectDb } from '../../db/database.module.js';
+import { conversations, messages } from '../../db/schema.js';
+import { conversationRowsQuery, fromConversations } from './today-rows.js';
+import { TODAY_RANK, type TodayAudience, type TodayRow, type TodaySource } from './today-source.js';
+
+/*
+ * A reply after the customer's last message did not go, and nothing has gone since. The time of
+ * the conversation moved when the reply was taken for sending, so `customer_waiting` no longer
+ * sees it; a failed reply of the AI leaves no `attention`.
+ */
+const REPLY_FAILED = sql`${conversations.status} = 'open' and exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id} and ${messages.direction} = 'out' and ${messages.author} in ('manager', 'ai') and ${messages.status} = 'failed' and ${messages.occurredAt} >= ${conversations.lastCustomerMessageAt}) and not exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id} and ${messages.direction} = 'out' and ${messages.author} in ('manager', 'ai') and ${messages.status} not in ('failed', 'cancelled') and ${messages.occurredAt} >= ${conversations.lastCustomerMessageAt})`;
+
+const SINCE = sql<Date>`${conversations.lastCustomerMessageAt}`.mapWith(conversations.createdAt);
+
+/** The customer waits: the answer they were given did not go. */
+@Injectable()
+export class FailedReplySource implements TodaySource {
+  readonly kind = 'customer_waiting' as const;
+  readonly rank = TODAY_RANK.customer_waiting;
+
+  constructor(@InjectDb() private readonly db: Db) {}
+
+  async items(audience: TodayAudience, limit: number): Promise<TodayRow[]> {
+    return fromConversations(
+      this.kind,
+      await conversationRowsQuery(this.db, audience, limit, REPLY_FAILED, SINCE),
+    );
   }
 }
 ```
@@ -1241,7 +1354,12 @@ function oneForEachDeal(rows: readonly Ranked[]): Ranked[] {
   const kept = new Map<string, Ranked>();
   for (const row of senior) {
     const key = row.dealId ?? row.conversationId;
-    if (!kept.has(key)) kept.set(key, row);
+    const first = kept.get(key);
+    if (first === undefined) kept.set(key, row);
+    // Within one priority a case keeps the longest wait of its deal.
+    else if (first.rank === row.rank && row.since < first.since) {
+      kept.set(key, { ...first, since: row.since });
+    }
   }
   return [...kept.values()];
 }
@@ -1397,9 +1515,9 @@ edit('apps/api/test/support/deal-world.ts', [
 ])
 edit('apps/api/src/deals/deals-admin.module.ts', [
     ("import { DealsStore } from './deals-store.js';\n",
-     "import { DealsStore } from './deals-store.js';\nimport { TodayController } from './today.controller.js';\nimport { TodayReader } from './today-reader.js';\nimport { CustomerWaitingSource } from './today-sources/customer-waiting.source.js';\nimport { DealStuckSource } from './today-sources/deal-stuck.source.js';\nimport { HandedOverSource } from './today-sources/handed-over.source.js';\nimport { PaymentDueSource } from './today-sources/payment-due.source.js';\nimport { TODAY_SOURCES, type TodaySource } from './today-sources/today-source.js';\n"),
+     "import { DealsStore } from './deals-store.js';\nimport { TodayController } from './today.controller.js';\nimport { TodayReader } from './today-reader.js';\nimport { CustomerWaitingSource } from './today-sources/customer-waiting.source.js';\nimport { DealStuckSource } from './today-sources/deal-stuck.source.js';\nimport { FailedReplySource } from './today-sources/failed-reply.source.js';\nimport { HandedOverSource } from './today-sources/handed-over.source.js';\nimport { PaymentDueSource } from './today-sources/payment-due.source.js';\nimport { TODAY_SOURCES, type TodaySource } from './today-sources/today-source.js';\n"),
     ("/**\n * The «Сделки» section (stage 8), in the web role only",
-     "/** A new source of «Сегодня» — one line here, and a value in TODAY_KINDS. */\nconst TODAY_SOURCE_CLASSES = [\n  CustomerWaitingSource,\n  HandedOverSource,\n  DealStuckSource,\n  PaymentDueSource,\n];\n\n/**\n * The «Сделки» section (stage 8), in the web role only"),
+     "/** A new source of «Сегодня» — one line here, and a value in TODAY_KINDS. */\nconst TODAY_SOURCE_CLASSES = [\n  CustomerWaitingSource,\n  FailedReplySource,\n  HandedOverSource,\n  DealStuckSource,\n  PaymentDueSource,\n];\n\n/**\n * The «Сделки» section (stage 8), in the web role only"),
     ("  controllers: [DealsController, DealNotesController, DealFiltersController],\n  providers: [DealsReader, DealCardReader, DealsStore, DealFiltersStore],\n",
      "  controllers: [DealsController, DealNotesController, DealFiltersController, TodayController],\n  providers: [\n    DealsReader,\n    DealCardReader,\n    DealsStore,\n    DealFiltersStore,\n    TodayReader,\n    ...TODAY_SOURCE_CLASSES,\n    {\n      provide: TODAY_SOURCES,\n      useFactory: (...sources: TodaySource[]) => sources,\n      inject: TODAY_SOURCE_CLASSES,\n    },\n  ],\n"),
 ])
@@ -1413,7 +1531,7 @@ Expected: `edited`.
 
 Run: `pnpm --filter @amin/api typecheck && pnpm vitest run apps/api/test/today.int-spec.ts`
 
-Expected: PASS. Настоящий вывод: `Test Files  1 passed (1)`, `Tests  49 passed (49)`.
+Expected: PASS. Настоящий вывод: `Test Files  1 passed (1)`, `Tests  49 passed (49)`; после исправлений построчной проверки — `Tests  54 passed (54)`.
 
 - [ ] **Step 6: Коммит**
 
@@ -1449,6 +1567,7 @@ import {
   customerWaitingQuery,
 } from '../src/deals/today-sources/customer-waiting.source.js';
 import { DealStuckSource, dealStuckQuery } from '../src/deals/today-sources/deal-stuck.source.js';
+import { FailedReplySource } from '../src/deals/today-sources/failed-reply.source.js';
 import {
   HandedOverSource,
   handedOverQuery,
@@ -1493,6 +1612,7 @@ describe('the speed of the queue «Сегодня»', () => {
     const settings = settingsStub({}) as unknown as SettingsService;
     reader = new TodayReader(db, [
       new CustomerWaitingSource(db),
+      new FailedReplySource(db),
       new HandedOverSource(db),
       new DealStuckSource(db, settings),
       new PaymentDueSource(db, settings),
@@ -1668,7 +1788,7 @@ describe('the speed of the queue «Сегодня»', () => {
 
 Run: `TODAY_MEASURE=/private/tmp/claude-501/-Users-gulbadam-Desktop-Own-untitled-folder/e1487d4b-3c0b-4744-97bd-d337ad971895/scratchpad/today-plans.txt pnpm vitest run apps/api/test/today-speed.int-spec.ts`
 
-Expected: PASS, цели выполнены. Настоящий вывод: `Test Files  1 passed (1)`, `Tests  1 passed (1)`; цель 100 мс выполнена; нагрузка машины `load` 4,3. Числа (медиана трёх чтений, мс): вся очередь «мои и ничьи» 84,0 (80,8; 84,0; 98,7), вся очередь «все» 61,2 (63,4; 60,9; 61,2); источники по отдельности: `handed_over` 41,9, `deal_stuck` 29,0, `payment_due` 12,7. В `EXPLAIN (ANALYZE, BUFFERS)` `customer_waiting` — `Bitmap Heap Scan`, `BitmapOr` по `conversations_attention_idx` и `conversations_waiting_idx`, сделка клиента — `Index Scan using deals_customer_id_idx`, `Execution Time` около 13 мс. `handed_over` — `Seq Scan on messages` (план выбирает 2 000 сообщений менеджеров из 62 000 хешем; при большем `messages` планировщик перейдёт на `messages_conversation_id_occurred_at_idx`), затем `Hash Right Anti Join`. `payment_due` — `Index Scan using deals_open_customer_key` (партиальный индекс открытых).
+Expected: PASS, цели выполнены. Настоящий вывод: `Test Files  1 passed (1)`, `Tests  1 passed (1)`; цель 100 мс выполнена; нагрузка машины `load` 4,3. Числа (медиана трёх чтений, мс): вся очередь «мои и ничьи» 84,0 (80,8; 84,0; 98,7), вся очередь «все» 61,2 (63,4; 60,9; 61,2); источники по отдельности: `handed_over` 41,9, `deal_stuck` 29,0, `payment_due` 12,7. В `EXPLAIN (ANALYZE, BUFFERS)` `customer_waiting` — `Bitmap Heap Scan`, `BitmapOr` по `conversations_attention_idx` и `conversations_waiting_idx`, сделка клиента — `Index Scan using deals_customer_id_idx`, `Execution Time` около 13 мс. `handed_over` — `Seq Scan on messages` (план выбирает 2 000 сообщений менеджеров из 62 000 хешем; при большем `messages` планировщик перейдёт на `messages_conversation_id_occurred_at_idx`), затем `Hash Right Anti Join`. `payment_due` — `Index Scan using deals_open_customer_key` (партиальный индекс открытых). Числа выше — для четырёх источников. После добавления `FailedReplySource` при исправлениях построчной проверки, два прогона подряд на занятой машине (`load` 73–107), медиана трёх чтений: без него «мои и ничьи» 135,9 и «все» 125,6 мс, с ним 140,3 и 135,0 мс; цель 100 мс в этих условиях не выполнена в обоих прогонах, разница (+4,4 и +9,4 мс) — в пределах разброса; повторного замера на свободной машине нет.
 
 - [ ] **Step 3: Коммит**
 
@@ -2694,7 +2814,9 @@ edit('docs/superpowers/specs/2026-11-09-crm-funnel-design.md', [
      "- Внутри одного приоритета — все виды по времени «с какого момента». При одной сделке выигрывает вид, что раньше в `TODAY_KINDS`: `customer_waiting` важнее `handed_over`.\n"
      "- `handed_over`: `mode_changed_at` пуст — дела нет; сообщение менеджера считается со статусом не `failed` и не `cancelled` и `occurred_at >= mode_changed_at`, чтобы менеджер, написавший с телефона, не становился «передан» сам себе.\n"
      "- `payment_due` не показывает сделку, у которой есть заявка `paid` (случай `reopen` на «Бронь»). Без срока оплаты «с какого времени» — смена стадии. Сутки срока — по Бишкеку.\n"
-     "- Дело без сделки: `dealId` пуст, строка ведёт в диалог. Несколько диалогов клиента с открытой сделкой — одна запись.\n"),
+     "- Дело без сделки: `dealId` пуст, строка ведёт в диалог. Несколько диалогов клиента с открытой сделкой — одна запись.\n"
+     "- `customer_waiting`: ответ менеджера или AI со статусом `failed` после последнего сообщения клиента, если больше ничего не ушло, — клиент всё ещё ждёт (`FailedReplySource`, вид тот же) **[решение автора]**.\n"
+     "- Метка `attention` делает дело только в режиме `ai`; у диалога менеджера — последнее сообщение клиента.\n"),
     ("Над списком — числа по видам и переключатель области.\n",
      "Над списком — числа по видам и переключатель области.\n"
      "\nУточнения части 7 **[решение автора]**:\n\n"
@@ -2713,7 +2835,8 @@ edit('docs/superpowers/specs/2026-11-09-crm-funnel-design.md', [
      "| 56 | `payment_due`: сделка с заявкой `paid` не показывается; без срока — с даты смены стадии; сутки по Бишкеку | 6 |\n"
      "| 57 | Приветствие на `/` остаётся в основном файле, очередь и карточка сделки — ленивые файлы; пункт меню «Сегодня» | 8.1, 8.2 |\n"
      "| 58 | Причина строки считается на панели; строка без сделки — ссылка в диалог с подписью | 8.2 |\n"
-     "| 59 | `GET /today` не чаще раза в 3 с на событие и раз в минуту сам | 9 |\n"),
+     "| 59 | `GET /today` не чаще раза в 3 с на событие и раз в минуту сам | 9 |\n"
+     "| 60 | Неушедший ответ (failed) не снимает «клиент ждёт»: и у менеджера, и у AI | 6 |\n"),
 ])
 edit('docs/superpowers/specs/2026-10-05-travel-platform-design.md', [
     ("| Диалоги | Список диалогов WhatsApp и Instagram, переписка, ответ менеджера, «взять» и «вернуть AI», трассировка действий AI |\n",
@@ -2727,7 +2850,11 @@ edit('docs/superpowers/plans/2026-11-09-stage-8/README.md', [
     ("| Часть 6 | «Вернуть в работу» на «Бронь»: `reopen` прошёл, запись срока оплаты упала — сделка открыта без срока, повтор отвечает 409 `DEAL_NOT_CLOSED`; принимать `paymentDueOn` в `POST /reopen` одним запросом | Отдельная мелкая правка |\n",
      "| Часть 6 | «Вернуть в работу» на «Бронь»: `reopen` прошёл, запись срока оплаты упала — сделка открыта без срока, повтор отвечает 409 `DEAL_NOT_CLOSED`; принимать `paymentDueOn` в `POST /reopen` одним запросом | Отдельная мелкая правка |\n"
      "| Часть 7 | `customer.updated` очередь «Сегодня» не перечитывает: новое имя видно при следующем событии или минутном чтении | Часть 8 |\n"
-     "| Часть 7 | Источник «Сегодня» читает до 5 000 строк, числа по видам верны до этого предела; если строк больше — слияние в SQL | Раздел 8 карты |\n"),
+     "| Часть 7 | Источник «Сегодня» читает до 5 000 строк, числа по видам верны до этого предела; если строк больше — слияние в SQL | Раздел 8 карты |\n"
+     "| Часть 7 | handed_over читает messages целиком: при messages > 500 000 строк или /api/today > 100 мс — миграция CREATE INDEX messages_manager_conversation_idx ON messages (conversation_id, occurred_at) WHERE author = 'manager' (2 млн строк: handed_over 195 → 63 мс; замена без миграции не помогает) | Раздел 8 карты |\n"
+     "| Часть 7 | Отключённый менеджер остаётся ответственным: его дела видны только в «Все»; считать отключённого «ничьим» в inAudience | Часть 8 |\n"
+     "| Часть 7 | Диалог в режиме ai при ai.enabled=false или вне списка номеров в «Сегодня» не виден: метки нет | Вопрос владельцу |\n"
+     "| Часть 7 | Шапка рамки на 375 px переносится поверх заголовка страницы | Отдельная мелкая правка |\n"),
 ])
 print('edited')
 PY

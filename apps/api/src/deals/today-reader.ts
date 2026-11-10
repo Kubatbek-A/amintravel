@@ -33,7 +33,12 @@ function oneForEachDeal(rows: readonly Ranked[]): Ranked[] {
   const kept = new Map<string, Ranked>();
   for (const row of senior) {
     const key = row.dealId ?? row.conversationId;
-    if (!kept.has(key)) kept.set(key, row);
+    const first = kept.get(key);
+    if (first === undefined) kept.set(key, row);
+    // Within one priority a case keeps the longest wait of its deal.
+    else if (first.rank === row.rank && row.since < first.since) {
+      kept.set(key, { ...first, since: row.since });
+    }
   }
   return [...kept.values()];
 }
