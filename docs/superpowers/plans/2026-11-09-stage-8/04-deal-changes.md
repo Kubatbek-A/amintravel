@@ -65,7 +65,7 @@
 | 2 | `Tests  4039` (`4038 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  421`; `pnpm build` — 0 |
 | 3 | `Tests  4094` (`4093 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  422`; `pnpm build` — 0 |
 | 4 | `Tests  4123` (`4122 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  423`; типы, линтер, формат прошли; `pnpm build` — 0 |
-| 5 | REAL_T5 |
+| 5 | `Tests  4123` (`4122 passed`, `1 failed` — `samo-prices`; отдельно с `--maxWorkers=2` — `Tests  60 passed (60)`), `Test Files  423`; типы, линтер, формат прошли; `pnpm build` — 0; `git diff main` по путям AI — 0 строк |
 
 ---
 ### Task 1: Контракты записи
