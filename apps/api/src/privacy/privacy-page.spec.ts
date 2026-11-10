@@ -21,6 +21,23 @@ describe('the page of the privacy policy', () => {
     );
   });
 
+  it("names a manager's notes, tags and source among the data and the erasure (stage 8)", () => {
+    const page = renderPrivacyPage({ operator: NOBODY, attachmentDays: 0 });
+
+    expect(page).toContain('заметки менеджеров о работе с вами, метки и откуда вы о нас узнали');
+    expect(page).toContain('сиз менен иштөө боюнча менеджерлердин эскертмелери');
+    expect(page).toContain('заметки и метки менеджеров');
+    expect(page).toContain('менеджерлердин эскертмелерин жана белгилерин');
+    expect(page).toContain(
+      'заметки и метки менеджеров. После удаления остаётся только общая отметка, откуда вы о нас узнали, без связи с вашим именем и номером.',
+    );
+    expect(page).toContain(
+      'белгилерин өчүрөт. Өчүрүлгөндөн кийин биз жөнүндө кайдан билгениңиз тууралуу жалпы белги гана калат, ал атыңыз жана номериңиз менен байланышпайт.',
+    );
+    expect(page).toContain('Редакция от 10 ноября 2026 года.');
+    expect(page).toContain('2026-жылдын 10-ноябрындагы редакция.');
+  });
+
   it('names who gets the data and for how long, as the system keeps it', () => {
     const page = renderPrivacyPage({ operator: NOBODY, attachmentDays: 0 });
 

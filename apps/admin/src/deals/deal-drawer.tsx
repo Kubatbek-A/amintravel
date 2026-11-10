@@ -133,15 +133,22 @@ function DealPanel({ id }: { id: string }) {
     <Stack>
       <Group justify="space-between" align="flex-start">
         <Stack gap={0}>
-          <Title order={3}>{title}</Title>
+          <Title order={3} style={{ overflowWrap: 'anywhere' }}>
+            {title}
+          </Title>
           {phone !== null && title !== formatPhoneNumber(phone) && (
             <Text c="dimmed">{formatPhoneNumber(phone)}</Text>
           )}
         </Stack>
         {!erased && (
-          <Anchor component={Link} to={`/conversations/${card.conversationId}`} size="sm">
-            {t('drawer.openConversation')}
-          </Anchor>
+          <Group gap="md">
+            <Anchor component={Link} to={`/customers/${card.customer.id}`} size="sm">
+              {t('drawer.openCustomer')}
+            </Anchor>
+            <Anchor component={Link} to={`/conversations/${card.conversationId}`} size="sm">
+              {t('drawer.openConversation')}
+            </Anchor>
+          </Group>
         )}
       </Group>
       <DealControls card={card} />

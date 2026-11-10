@@ -1013,6 +1013,7 @@ export const ru = {
     },
     customer: {
       avatar: 'Фото профиля',
+      card: 'Карточка клиента',
       whatsappName: 'Имя в WhatsApp: {{name}}',
       // The name a manager gives the customer (stage 5, part 6c).
       name: {

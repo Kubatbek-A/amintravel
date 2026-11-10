@@ -9,6 +9,7 @@ import type { AppConfig } from './config/config.js';
 import { ConfigModule } from './config/config.module.js';
 import { ConversationsAdminModule } from './conversations/conversations-admin.module.js';
 import { ConversationsModule } from './conversations/conversations.module.js';
+import { CustomersAdminModule } from './customers/customers-admin.module.js';
 import { DatabaseModule } from './db/database.module.js';
 import { DealsAdminModule } from './deals/deals-admin.module.js';
 import { ErrorLogModule } from './error-log/error-log.module.js';
@@ -62,6 +63,7 @@ export class WebModule {
         KnowledgeAdminModule,
         LeadsAdminModule,
         DealsAdminModule,
+        CustomersAdminModule,
         // The page of the privacy policy (stage 6, part 4): public, outside `/api`.
         PrivacyModule,
       ],

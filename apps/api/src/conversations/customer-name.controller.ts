@@ -9,6 +9,7 @@ import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import * as z from 'zod';
 import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth } from '../auth/auth.decorators.js';
+import { announce } from '../db/change-notifications.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { conversations, customers } from '../db/schema.js';
@@ -21,7 +22,7 @@ import { withoutCustomerData } from './data-error.js';
  * shown before every other — the name of the phone's book, the one the customer gave, the one of
  * WhatsApp; an empty one takes it away, and the automatic name is shown again. The conversations of
  * the customer change with it (`updated_at`), so the other open panels read them again (the trigger
- * of migration 0018). A customer an administrator erased (stage 6, part 4) is given no name again: 404,
+ * of migration 0018); `customer.updated` (stage 8, part 8) tells the deals and the queue. A customer an administrator erased (stage 6, part 4) is given no name again: 404,
  * as for one that is not there. The log names who did it and whether the name was taken away — never the name.
  */
 @Controller('customers')
@@ -50,6 +51,7 @@ export class CustomerNameController {
           .update(conversations)
           .set({ updatedAt: sql`now()` })
           .where(eq(conversations.customerId, id));
+        await announce(tx, { type: 'customer.updated', customerId: id });
         return true;
       }),
     );
