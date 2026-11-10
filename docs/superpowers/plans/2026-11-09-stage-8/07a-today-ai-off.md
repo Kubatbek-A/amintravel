@@ -16,9 +16,10 @@
 
 **Как определяется дело, и почему так.** Метка `attention` не ставится (`ai-turns.ts`: у `disabled` и `not_listed` нет записи в `ATTENTION_OF`, и этот файл менять нельзя), значит дело определяется при чтении — по состоянию диалога и настройкам этого момента. Проверки — те же и в том же порядке, что в `#gate` `ai-turns.ts`:
 
-- База: диалог открыт, режим `ai`, метки нет (иначе дело уже показывает `CustomerWaitingSource`), `last_message_at = last_customer_message_at` — последнее слово за клиентом (как у `customer_waiting` в режиме `human`).
+- База: диалог открыт, режим `ai`, метки нет (иначе дело уже показывает `CustomerWaitingSource`), `last_message_at = last_customer_message_at` — последнее слово за клиентом (как у `customer_waiting` в режиме `human`), и оно младше `AI_IDLE_WINDOW_DAYS` (7 дней): клиента старше окна ведёт `deal_stuck`, диалог остаётся непрочитанным.
 - `ai.enabled = false` — дело у любого такого диалога, причина `ai_disabled`, правило не смотрится (как в `#gate`: `disabled` раньше `not_listed`).
 - `ai.enabled = true` — дело только у диалога, контакт которого правило канала не пропускает, причина `ai_not_listed`. У WhatsApp правило — разрешённые номера или «Отвечать всем» с исключениями, у Instagram — имена `INSTAGRAM_ALLOWED_USERNAMES` или `*`.
+- `ai.enabled = true`, контакт допущен, `ai_due_at IS NULL`, последнее слово клиента старше `whatsapp.maxReplyAgeMinutes` — AI не ответит (`#gate`: `late`), причина `late_message` (`aiMissedQuery`).
 
 Настройки читаются один раз на запрос через кэш (`SettingsService.get`, `ContactPolicy.cachedRule` — как вебхук): запрос базы на настройки не чаще раза в 30 с на процесс и один на всех одновременных; очередь и так читается не чаще раза в 3 с на вкладку.
 
@@ -29,20 +30,20 @@
 | Что | Значение | Почему |
 | --- | --- | --- |
 | Причины | `ai_disabled`, `ai_not_listed` — только в `TODAY_ATTENTIONS` очереди | Значение в `CONVERSATION_ATTENTIONS` потребовало бы миграции (проверка столбца) и правки путей AI, а метки в базе нет |
-| Тексты | «Ждёт менеджера: AI выключен», «Ждёт менеджера: контакт вне списка AI» + время, как у меток | Та же форма, что «Ждёт менеджера: у AI нет ключа»; «контакт», потому что у Instagram это имя, а не номер |
+| Тексты | «Ждёт менеджера: AI выключен», «Контакт вне списка: ответить из админки нельзя» + время, как у меток | Причина ai_not_listed — это правило платформы: ответ из админки заблокирован, снять дело можно закрытием диалога |
 | Менеджер взял диалог | Источник дело снимает; пока менеджер не ответил, остаётся обычное «клиент ждёт» у ответственного (режим `human`, последнее слово клиента — правило раздела 6) | Клиент всё ещё ждёт ответа; менять поведение `CustomerWaitingSource` здесь незачем. В очереди «ничьих» дела больше нет |
-| AI снова включён | Дело уходит сразу при следующем чтении, ещё до ответа AI | Условие задачи: при включённом AI и контакте из списка дела нет. Старое сообщение AI сам не подхватит: ход назначается только новым сообщением клиента (`#skip`, `pace()`); см. «Известное ограничение» |
+| AI снова включён | Дело уходит сразу, только пока AI ещё может ответить (младше whatsapp.maxReplyAgeMinutes); старше, ход не назначен — дело снова в очереди с причиной late_message, чтобы клиента не потеряли. | Старый вопрос сам AI не подхватит: ответит менеджер |
 | `Сегодня` и кэш настроек | Изменение настроек видно в пределах кэша (до 60 с в другом процессе, сразу в том, что её записал) | Как у `crm.stuckDays*`; для запросов, где важна свежесть (отправка), `ContactPolicy.rule` остаётся |
-| Индекс | Не добавляется | Замер задачи 3: `Seq Scan` по `conversations` занимает 6 мс из 38; время уходит на 4 750 подзапросов сделки и разбор строк, индекс этого не убирает |
+| Индекс | Не добавляется | Замер задачи 3: с окном 7 дней `Seq Scan` по `conversations` занимает 4,8 мс из 10,4 (797 строк), индекс этого не убирает |
 | Тестовый чат | Ничего не требуется | Он не хранится в `conversations` (`ai_runs.source = 'test_chat'`, диалога нет) |
 
-**Известное ограничение.** Сообщение клиента, пришедшее при выключенном AI, новый ход AI не получает: после включения AI очередь его уже не показывает, а AI ответит лишь на следующее сообщение клиента. Записано в «Переносы» карты; менять пути AI здесь нельзя. Дела, появившиеся при выключении AI у всех диалогов сразу, — ожидаемо: это и есть то, что просил владелец.
+**Известное ограничение.** Сообщение, пришедшее при выключенном AI, новый ход AI не получает; после включения оно видно в очереди как late_message, а AI ответит только на следующее сообщение. Записано в «Переносы» карты; менять пути AI здесь нельзя. Дела, появившиеся при выключении AI у всех диалогов сразу, — ожидаемо: это и есть то, что просил владелец. Новые сообщения контакта вне правила канала не сохраняются (conversations-store.ts): показать их очередь не может; в ней только диалоги, контакт которых был допущен раньше.
 
 **Что не меняется.** `apps/api/src/ai/**`, `apps/api/src/channels/message-sender.ts`, `apps/api/src/channels/outgoing-messages.ts`, `apps/api/src/conversations/conversations-store.ts`: `git diff main` пуст. `CustomerWaitingSource` и остальные источники не меняются; добавление — одна строка в `deals-admin.module.ts`.
 
 **Отступления при применении** (внесены в текст плана): форма Prettier в `today-ai-idle.int-spec.ts`; предикат `refused` сразу был написан через `exists` по строке, замер задачи 3 показал `JIT` на запросе (оценка стоимости `exists` на каждую строку, +20 мс), заменён на `in (select …)` — план без `JIT`, поведение то же (матрица прошла заново).
 
-**Цель скорости не выполнена.** На наборе раздела 12 с новым источником чтение очереди — 98–123 мс при цели 100 (числа в задаче 3). Причина — объём: в наборе 4 750 диалогов AI с последним словом клиента, и все они при выключенном AI становятся делами. Порог в тесте не менялся. Решение — за координатором (варианты в задаче 3).
+**Цель скорости.** Числа проверки при `load` ниже 4, медиана трёх чтений, мс: вариант «HEAD» 115,5 / 102,5 / 97,8; «Окно 7 дней» 83,5 / 71,3 / 64,1; «Окно + `inAudience` части 8» 90,3 / 69,9 / 65,3; «Окно + M2 + `inAudience` части 8» 83,4 / 66,2 / 83,8 («мои и ничьи» / «все» / «все, AI вкл. и список»); вывод: цель выполнена окном 7 дней, ограничение 1 000 строк не нужно. Итоговый замер — в задаче 3. Порог в тесте не менялся.
 
 **Часть готова, когда** задачи закоммичены, `pnpm check` — код 0 (или разобранные известные падения под нагрузкой), `pnpm build && bash scripts/e2e-smoke.sh` — зелёный, `check-files.mjs` — 0 проблем, замер задачи 3 записан.
 
@@ -55,7 +56,7 @@
 ## Review Focus
 
 1. **Согласие с `#gate`** (задача 2): `refused` против `ruleAddresses`, порядок `disabled` → `not_listed`, идентичности только канала диалога.
-2. **Нет мигания** (задача 2): при включённом AI и контакте из правила дела нет.
+2. **Нет мигания** (задача 2): при включённом AI и контакте из правила дела нет, пока AI может ответить.
 3. **Скорость** (задача 3): строки при выключенном AI — худший случай; `EXPLAIN`.
 4. **Кэш настроек** (задача 2): `get` и `cachedRule`, а не `rule` и `current`.
 
@@ -119,7 +120,7 @@ edit('apps/admin/src/today/today-text.spec.ts', [
      "    ).toBe('Ждёт менеджера: AI выключен, 12 мин');\n"
      "    expect(\n"
      "      reasonText(todayItem({ since: at(3 * HOUR), attention: 'ai_not_listed' }), NOW, t, common),\n"
-     "    ).toBe('Ждёт менеджера: контакт вне списка AI, 3 ч');\n"
+     "    ).toBe('Контакт вне списка: ответить из админки нельзя, 3 ч');\n"
      "  });\n\n"
      "  it('says a conversation was handed over', () => {\n"),
 ])
@@ -173,7 +174,7 @@ edit('apps/admin/src/i18n/ru.ts', [
     ("      ai_failed: 'Ждёт менеджера: AI не смог ответить',\n",
      "      ai_failed: 'Ждёт менеджера: AI не смог ответить',\n"
      "      ai_disabled: 'Ждёт менеджера: AI выключен',\n"
-     "      ai_not_listed: 'Ждёт менеджера: контакт вне списка AI',\n"),
+     "      ai_not_listed: 'Контакт вне списка: ответить из админки нельзя',\n"),
 ])
 print('edited')
 PY
@@ -185,7 +186,7 @@ Expected: `edited`. Настоящий вывод: `edited`.
 
 Run: `pnpm --filter @amin/contracts build && pnpm --filter @amin/api typecheck && pnpm --filter @amin/admin typecheck && pnpm vitest run packages/contracts/src/today.spec.ts apps/admin/src/today/today-text.spec.ts apps/admin/src/pages/conversation-attention.spec.tsx`
 
-Expected: PASS. Настоящий вывод: `Test Files  3 passed (3)`, `Tests  15 passed (15)`; типы `@amin/api` и `@amin/admin` прошли`.
+Expected: PASS. Настоящий вывод: `Test Files  3 passed (3)`, `Tests  15 passed (15)`; типы `@amin/api` и `@amin/admin` прошли.
 
 - [ ] **Step 5: Коммит**
 
@@ -224,6 +225,7 @@ import {
   conversations,
   customerIdentities,
   customers,
+  deals,
   type IdentityKind,
   messages,
 } from '../src/db/schema.js';
@@ -235,6 +237,7 @@ import { DealWorld } from './support/deal-world.js';
 const NOW = Date.now();
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const ago = (ms: number) => new Date(NOW - ms);
 
 const PHONE = '996555000111';
@@ -256,6 +259,8 @@ const ig = (kind: IdentityKind, externalId: string): Identity => ({
   externalId,
 });
 const NOBODY: ContactRule = { kind: 'list', numbers: [] };
+/** Words the AI may still answer: within `whatsapp.maxReplyAgeMinutes`. */
+const JUST_WRITTEN = { lastCustomerMessageAt: ago(MINUTE), lastMessageAt: ago(MINUTE) };
 
 /** Every branch of `ruleAddresses`, against the SQL of the source. */
 const RULE_CASES: readonly {
@@ -476,6 +481,36 @@ describe('GET /today: a customer nobody answers', () => {
       await expect(read()).resolves.toMatchObject({ total: 0 });
     });
 
+    it('is a case only within the window of the customer’s last word', async () => {
+      const inside = await unanswered({
+        lastCustomerMessageAt: ago(6 * DAY),
+        lastMessageAt: ago(6 * DAY),
+      });
+      await unanswered({ lastCustomerMessageAt: ago(8 * DAY), lastMessageAt: ago(8 * DAY) });
+
+      const { items, total } = await read();
+
+      expect(total).toBe(1);
+      expect(items[0]!.conversationId).toBe(inside.id);
+    });
+
+    it('leaves a customer past the window to the stuck deal', async () => {
+      const deal = await world.deal('discovery');
+      await update(deal.conversation.id, {
+        lastCustomerMessageAt: ago(8 * DAY),
+        lastMessageAt: ago(8 * DAY),
+      });
+      await world.db
+        .update(deals)
+        .set({ stageChangedAt: ago(8 * DAY), touchedAt: ago(8 * DAY) })
+        .where(eq(deals.id, deal.id));
+
+      const { items, total } = await read();
+
+      expect(total).toBe(1);
+      expect(items[0]).toMatchObject({ kind: 'deal_stuck', dealId: deal.id });
+    });
+
     it('is no case without a message of the customer', async () => {
       await world.fixtures.conversation({ name: 'Айгуль' });
 
@@ -528,7 +563,7 @@ describe('GET /today: a customer nobody answers', () => {
     });
 
     it.each(RULE_CASES)('$name', async ({ channel, rule, identities }) => {
-      const conversation = await unanswered({ channel });
+      const conversation = await unanswered({ channel, ...JUST_WRITTEN });
       await identify(conversation.customerId, identities);
       const source = sourceOf(true, { whatsapp: NOBODY, instagram: NOBODY, [channel]: rule });
 
@@ -547,7 +582,7 @@ describe('GET /today: a customer nobody answers', () => {
       new AiIdleSource(
         world.db,
         {
-          get: () => Promise.resolve(enabled),
+          get: (key: string) => Promise.resolve(key === 'ai.enabled' ? enabled : 30),
           current: () => Promise.reject(new Error('read per request')),
         } as unknown as SettingsService,
         {
@@ -561,7 +596,7 @@ describe('GET /today: a customer nobody answers', () => {
     it('is no case for a listed number', async () => {
       await set('ai.enabled', true);
       await set('whatsapp.allowedNumbers', [PHONE]);
-      const conversation = await unanswered();
+      const conversation = await unanswered(JUST_WRITTEN);
       await identify(conversation.customerId, [wa('phone', PHONE)]);
 
       await expect(read()).resolves.toMatchObject({ total: 0 });
@@ -570,14 +605,43 @@ describe('GET /today: a customer nobody answers', () => {
     it('is no case while «Отвечать всем» is on', async () => {
       await set('ai.enabled', true);
       await set('whatsapp.answerAll', true);
+      const conversation = await unanswered(JUST_WRITTEN);
+      await identify(conversation.customerId, [wa('phone', PHONE)]);
+
+      await expect(read()).resolves.toMatchObject({ total: 0 });
+    });
+
+    it('is a case again once the AI will not answer it any more', async () => {
+      await set('ai.enabled', true);
+      await set('whatsapp.allowedNumbers', [PHONE]);
       const conversation = await unanswered();
+      await identify(conversation.customerId, [wa('phone', PHONE)]);
+
+      const { items, total } = await read();
+
+      expect(total).toBe(1);
+      expect(items[0]).toMatchObject({
+        kind: 'customer_waiting',
+        conversationId: conversation.id,
+        attention: 'late_message',
+        since: ago(HOUR).toISOString(),
+      });
+    });
+
+    it('is no case while a turn of the AI is still due', async () => {
+      await set('ai.enabled', true);
+      await set('whatsapp.allowedNumbers', [PHONE]);
+      const conversation = await unanswered({
+        aiDueAt: ago(MINUTE),
+        aiSeriesStartedAt: ago(2 * MINUTE),
+      });
       await identify(conversation.customerId, [wa('phone', PHONE)]);
 
       await expect(read()).resolves.toMatchObject({ total: 0 });
     });
 
     it('leaves the queue when the AI is switched on', async () => {
-      const conversation = await unanswered();
+      const conversation = await unanswered(JUST_WRITTEN);
       await identify(conversation.customerId, [wa('phone', PHONE)]);
       await expect(read()).resolves.toMatchObject({ total: 1 });
 
@@ -712,8 +776,16 @@ import { SettingsService } from '../../settings/settings.service.js';
 import { conversationRowsQuery, fromConversations } from './today-rows.js';
 import { TODAY_RANK, type TodayAudience, type TodayRow, type TodaySource } from './today-source.js';
 
-/** The AI's own conversation, without a mark, in which the customer spoke last. */
-const UNANSWERED = sql`${conversations.status} = 'open' and ${conversations.mode} = 'ai' and ${conversations.attention} is null and ${conversations.lastMessageAt} = ${conversations.lastCustomerMessageAt}`;
+/**
+ * How long a case of this source lives after the customer's last word. A customer of an older
+ * silence is not lost: the open deal is `deal_stuck` from `crm.stuckDaysEarly` (5 days by default)
+ * on, and the conversation stays unread in «Диалоги». Without this, a word left unanswered in any
+ * earlier spell of the AI being off comes back on top of the queue the next time it is off.
+ */
+export const AI_IDLE_WINDOW_DAYS = 7;
+
+/** The AI's own conversation, without a mark, in which the customer spoke last, within the window. */
+const UNANSWERED = sql`${conversations.status} = 'open' and ${conversations.mode} = 'ai' and ${conversations.attention} is null and ${conversations.lastMessageAt} = ${conversations.lastCustomerMessageAt} and ${conversations.lastCustomerMessageAt} > now() - make_interval(days => ${AI_IDLE_WINDOW_DAYS}::int)`;
 
 const SINCE = sql<Date>`${conversations.lastCustomerMessageAt}`.mapWith(conversations.createdAt);
 
@@ -750,16 +822,37 @@ export interface AiIdleState {
   readonly rules: Readonly<Record<Channel, ContactRule>>;
 }
 
+function refusedByRules(rules: AiIdleState['rules']): SQL {
+  return sql`(${sql.join(
+    CHANNELS.map(
+      (channel) =>
+        sql`(${conversations.channel} = ${channel} and ${refused(channel, rules[channel])})`,
+    ),
+    sql` or `,
+  )})`;
+}
+
 export function aiIdleQuery(db: Db, audience: TodayAudience, limit: number, state: AiIdleState) {
   const condition = state.enabled
-    ? sql`${UNANSWERED} and (${sql.join(
-        CHANNELS.map(
-          (channel) =>
-            sql`(${conversations.channel} = ${channel} and ${refused(channel, state.rules[channel])})`,
-        ),
-        sql` or `,
-      )})`
+    ? sql`${UNANSWERED} and ${refusedByRules(state.rules)}`
     : UNANSWERED;
+  return conversationRowsQuery(db, audience, limit, condition, SINCE);
+}
+
+/**
+ * The AI is on and the contact admitted, but nothing is due and the customer's last word is past
+ * `whatsapp.maxReplyAgeMinutes`: the AI will not answer it (`#gate`: `late`), and only a new message
+ * would bring a turn — the word that came while the AI was off, say. Not "this moment's" rule: a
+ * turn still due (`ai_due_at`) is the worker's to answer or to mark.
+ */
+export function aiMissedQuery(
+  db: Db,
+  audience: TodayAudience,
+  limit: number,
+  rules: AiIdleState['rules'],
+  maxReplyAgeMinutes: number,
+) {
+  const condition = sql`${UNANSWERED} and not ${refusedByRules(rules)} and ${conversations.aiDueAt} is null and ${conversations.lastCustomerMessageAt} < now() - make_interval(mins => ${maxReplyAgeMinutes}::int)`;
   return conversationRowsQuery(db, audience, limit, condition, SINCE);
 }
 
@@ -781,17 +874,25 @@ export class AiIdleSource implements TodaySource {
   ) {}
 
   async items(audience: TodayAudience, limit: number): Promise<TodayRow[]> {
-    const [enabled, whatsapp, instagram] = await Promise.all([
+    const [enabled, maxReplyAgeMinutes, whatsapp, instagram] = await Promise.all([
       this.settings.get('ai.enabled'),
+      this.settings.get('whatsapp.maxReplyAgeMinutes'),
       this.policy.cachedRule('whatsapp'),
       this.policy.cachedRule('instagram'),
     ]);
-    const rows = await aiIdleQuery(this.db, audience, limit, {
-      enabled,
-      rules: { whatsapp, instagram },
-    });
-    const attention = enabled ? 'ai_not_listed' : 'ai_disabled';
-    return fromConversations(this.kind, rows).map((row) => ({ ...row, attention }));
+    const rules = { whatsapp, instagram };
+    const [idle, missed] = await Promise.all([
+      aiIdleQuery(this.db, audience, limit, { enabled, rules }),
+      enabled ? aiMissedQuery(this.db, audience, limit, rules, maxReplyAgeMinutes) : [],
+    ]);
+    const attention: TodayRow['attention'] = enabled ? 'ai_not_listed' : 'ai_disabled';
+    return [
+      ...fromConversations(this.kind, idle).map((row) => ({ ...row, attention })),
+      ...fromConversations(this.kind, missed).map((row) => ({
+        ...row,
+        attention: 'late_message' as const,
+      })),
+    ];
   }
 }
 ```
@@ -840,7 +941,7 @@ Expected: `edited`. Настоящий вывод: `edited`.
 
 Run: `pnpm --filter @amin/api typecheck && pnpm vitest run apps/api/test/today.int-spec.ts apps/api/test/today-ai-idle.int-spec.ts`
 
-Expected: PASS. Настоящий вывод: `Test Files  2 passed (2)`, `Tests  93 passed (93)`; типы прошли (`today.int-spec` было 56, снята одна проверка, новых 38; проверка самой матрицы мутацией: `or`→`and` в ветке `all` выражения `refused` — падает 4 из 38, откат`.
+Expected: PASS. Настоящий вывод (после исправлений проверки): `Test Files  2 passed (2)`, `Tests  97 passed (97)`; типы прошли (`today.int-spec` было 56, снята одна проверка, новых 42; проверка самой матрицы мутацией при первом применении, на 38 тестах: `or`→`and` в ветке `all` выражения `refused` — падает 4 из 38, откат).
 
 - [ ] **Step 5: Коммит**
 
@@ -952,9 +1053,9 @@ Expected: `edited`. Настоящий вывод: `edited`.
 
 Run: `TODAY_MEASURE=/private/tmp/claude-501/-Users-gulbadam-Desktop-Own-untitled-folder/e1487d4b-3c0b-4744-97bd-d337ad971895/scratchpad/today-ai-idle-plans.txt pnpm vitest run apps/api/test/today-speed.int-spec.ts`
 
-Expected: PASS, цель 100 мс выполнена. **Настоящий вывод: FAIL, цель не выполнена.** Три запуска, каждый при `load` ниже 4,5 (4,01 / 3,24 / 2,21), медиана трёх чтений, мс: «мои и ничьи» 123,0 / 119,2 / 113,5; «все» 101,8 / 98,3 / 119,6; «все», AI включён и список 94,0 / 93,5 / 100,3; источник отдельно 62,6 / 62,1 / 64,7. `Tests  1 failed (1)` при `TODAY_MEASURE` (без этой переменной действует граница набора 2 000 мс). `EXPLAIN`: `Seq Scan on conversations` 6 мс, 4 750 подзапросов сделки по `deals_customer_id_idx`, `Execution Time` 38 мс, `JIT` нет. Для сравнения: до этого источника (часть 7) 67,8 и 62,1 мс.
+Expected: PASS, цель 100 мс выполнена. Результат проверки при `load` ниже 4, медиана трёх чтений, мс: вариант «HEAD» 115,5 / 102,5 / 97,8; «Окно 7 дней» 83,5 / 71,3 / 64,1; «Окно + `inAudience` части 8» 90,3 / 69,9 / 65,3; «Окно + M2 + `inAudience` части 8» 83,4 / 66,2 / 83,8 («мои и ничьи» / «все» / «все, AI вкл. и список»); вывод: цель выполнена окном 7 дней, ограничение 1 000 строк не нужно.
 
-Варианты, код не менялся: (а) оставить как есть — 4 750 ждущих диалогов это верхняя граница набора, а не обычная нагрузка; (б) ограничить источник 1 000 самых старых строк: пробный замер (не в ветке), `load` 3,3: 85,0 / 70,2 / 74,1 мс, цель выполнена, первые 200 строк очереди те же (строки идут от старых), но числа по видам и `total` занижены, когда таких дел больше 1 000.
+**Итоговый замер на коде с окном и `late_message`** (один запуск, `load` на старте 2,66, в конце 4,68, `uptime` ниже 6), медиана трёх чтений, мс: «мои и ничьи» 80,1 (106,3 / 80,1 / 79,7); «все» 70,4 (68,0 / 77,4 / 70,4); «все», AI включён и список 76,3 (76,3 / 73,4 / 78,4); источник отдельно 15,7 (15,8 / 15,7 / 15,3). `Test Files  1 passed (1)`, `Tests  1 passed (1)`. `EXPLAIN` источника: 797 строк вместо 4 750, `Seq Scan on conversations` 4,8 мс, `Execution Time` 10,4 мс, `JIT` нет.
 
 - [ ] **Step 3: Коммит**
 
@@ -995,16 +1096,17 @@ edit('docs/superpowers/specs/2026-11-09-crm-funnel-design.md', [
      "| 1 | `customer_waiting` | Диалог `status = 'open'` и: `attention IS NOT NULL` и `mode = 'ai'` (AI не смог ответить), или `mode = 'human'` и последнее сообщение от клиента (`last_message_at = last_customer_message_at`), или `mode = 'ai'` без метки, последнее сообщение от клиента, и AI выключен либо контакт вне правила канала (решение владельца 2026-11-10) | `attention_at` или `last_customer_message_at` | старые сверху |\n"),
     ("- Метка `attention` делает дело только в режиме `ai`; у диалога менеджера — последнее сообщение клиента.\n",
      "- Метка `attention` делает дело только в режиме `ai`; у диалога менеджера — последнее сообщение клиента.\n"
-     "\nДополнение 2026-11-10 (план `07a-today-ai-off.md`, решение владельца): диалог в режиме `ai` без метки, в котором последнее слово за клиентом, при `ai.enabled = false` (причина `ai_disabled`) или с контактом вне правила канала — разрешённых номеров, «Отвечать всем» с исключениями, имён Instagram (причина `ai_not_listed`) — это `customer_waiting` с причиной в поле `attention` (`TODAY_ATTENTIONS`) **[решение автора в форме]**. Настройки — из кэша, не чаще раза в 30 с на процесс. Включён AI и контакт в правиле — дела нет; старое сообщение AI сам не подхватит, ответит на следующее.\n"),
+     "\nДополнение 2026-11-10 (план `07a-today-ai-off.md`, решение владельца): диалог в режиме `ai` без метки, в котором последнее слово за клиентом, при `ai.enabled = false` (причина `ai_disabled`) или с контактом вне правила канала — разрешённых номеров, «Отвечать всем» с исключениями, имён Instagram (причина `ai_not_listed`) — это `customer_waiting` с причиной в поле `attention` (`TODAY_ATTENTIONS`) **[решение автора в форме]**. Настройки — из кэша, не чаще раза в 30 с на процесс. Окно 7 дней от последнего слова клиента (AI_IDLE_WINDOW_DAYS) **[решение автора]**, старше — дело ведёт deal_stuck. Включён AI, контакт в правиле — дела нет, пока AI может ответить; при ai_due_at IS NULL и слове старше whatsapp.maxReplyAgeMinutes — customer_waiting с причиной late_message.\n"),
     ("| 60 | Неушедший ответ (failed) не снимает «клиент ждёт»: и у менеджера, и у AI | 6 |\n",
      "| 60 | Неушедший ответ (failed) не снимает «клиент ждёт»: и у менеджера, и у AI | 6 |\n"
-     "| 61 | Диалог AI при выключенном AI или вне правила канала — «клиент ждёт» с причиной; значения только в контракте очереди | 6 |\n"),
+     "| 61 | Диалог AI при выключенном AI или вне правила канала — «клиент ждёт» с причиной; значения только в контракте очереди | 6 |\n"
+     "| 62 | Окно 7 дней от последнего слова клиента у AiIdleSource (`AI_IDLE_WINDOW_DAYS`), старше — дело ведёт `deal_stuck` | 6 |\n"),
 ])
 edit('docs/superpowers/plans/2026-11-09-stage-8/README.md', [
     ("| Часть 7 | Диалог в режиме ai при ai.enabled=false или вне списка номеров в «Сегодня» не виден: метки нет | Вопрос владельцу |\n",
      "| Часть 7 | ~~Диалог в режиме ai при ai.enabled=false или вне списка номеров в «Сегодня» не виден: метки нет~~ — решено: `07a-today-ai-off.md` (решение владельца 2026-11-10) | — |\n"
-     "| Часть 7а | Скорость «Сегодня» с `AiIdleSource` на наборе раздела 12: 98–123 мс при цели 100 (4 750 ждущих диалогов AI); ограничение источника 1 000 строк даёт 70–85 мс, но занижает числа по видам | Решение координатора |\n"
-     "| Часть 7а | Диалог, в котором последнее слово клиента пришлось на выключенный AI: после включения AI он из очереди уходит, а AI ответит только на следующее сообщение клиента (пути AI не менялись) | Вопрос владельцу |\n"),
+     "| Часть 7а | Старое сообщение AI сам не подхватит; после включения AI оно в очереди как late_message | Закрыто в плане |\n"
+     "| Часть 7а | CustomerWaitingSource (режим human, в том числе preexisting) без окна давности: старые диалоги могут заполнить очередь; окно 7 дней есть только у AiIdleSource. Также: окно короче crm.stuckDaysEarly при значении настройки > 7 | Вопрос владельцу |\n"),
 ])
 print('edited')
 PY
@@ -1022,7 +1124,7 @@ Expected: `0`. Настоящий вывод: `0`.
 
 Run: `pnpm check`
 
-Expected: код 0 или разобранные падения только под нагрузкой. Настоящий вывод: `Test Files  1 failed | 441 passed (442)`, `Tests  1 failed | 4375 passed (4376)`; типы, линтер и формат прошли, упал только `samo-prices.spec.ts › a large answer › is read within a few tens of milliseconds` (из списка падений под нагрузкой); отдельно с `--maxWorkers=2`: `Test Files  1 passed (1)`, `Tests  60 passed (60)`. `pnpm build` внутри `check` из-за этого падения не запускался, он выполнен в шаге 4`.
+Expected: код 0 или разобранные падения только под нагрузкой. Настоящий вывод: `Test Files  1 failed | 441 passed (442)`, `Tests  1 failed | 4375 passed (4376)`; типы, линтер и формат прошли, упал только `samo-prices.spec.ts › a large answer › is read within a few tens of milliseconds` (из списка падений под нагрузкой); отдельно с `--maxWorkers=2`: `Test Files  1 passed (1)`, `Tests  60 passed (60)`. `pnpm build` внутри `check` из-за этого падения не запускался, он выполнен в шаге 4.
 
 - [ ] **Step 4: Сборка, основной файл, e2e, сверка файлов**
 
@@ -1043,4 +1145,4 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: `коммит этого шага, в нём сам план: хеш см. `git log``.
+Настоящий вывод: коммит этого шага, в нём сам план: хеш см. `git log`.

@@ -11,6 +11,7 @@ import {
   conversations,
   customerIdentities,
   customers,
+  deals,
   type IdentityKind,
   messages,
 } from '../src/db/schema.js';
@@ -22,6 +23,7 @@ import { DealWorld } from './support/deal-world.js';
 const NOW = Date.now();
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const ago = (ms: number) => new Date(NOW - ms);
 
 const PHONE = '996555000111';
@@ -43,6 +45,8 @@ const ig = (kind: IdentityKind, externalId: string): Identity => ({
   externalId,
 });
 const NOBODY: ContactRule = { kind: 'list', numbers: [] };
+/** Words the AI may still answer: within `whatsapp.maxReplyAgeMinutes`. */
+const JUST_WRITTEN = { lastCustomerMessageAt: ago(MINUTE), lastMessageAt: ago(MINUTE) };
 
 /** Every branch of `ruleAddresses`, against the SQL of the source. */
 const RULE_CASES: readonly {
@@ -263,6 +267,36 @@ describe('GET /today: a customer nobody answers', () => {
       await expect(read()).resolves.toMatchObject({ total: 0 });
     });
 
+    it('is a case only within the window of the customer’s last word', async () => {
+      const inside = await unanswered({
+        lastCustomerMessageAt: ago(6 * DAY),
+        lastMessageAt: ago(6 * DAY),
+      });
+      await unanswered({ lastCustomerMessageAt: ago(8 * DAY), lastMessageAt: ago(8 * DAY) });
+
+      const { items, total } = await read();
+
+      expect(total).toBe(1);
+      expect(items[0]!.conversationId).toBe(inside.id);
+    });
+
+    it('leaves a customer past the window to the stuck deal', async () => {
+      const deal = await world.deal('discovery');
+      await update(deal.conversation.id, {
+        lastCustomerMessageAt: ago(8 * DAY),
+        lastMessageAt: ago(8 * DAY),
+      });
+      await world.db
+        .update(deals)
+        .set({ stageChangedAt: ago(8 * DAY), touchedAt: ago(8 * DAY) })
+        .where(eq(deals.id, deal.id));
+
+      const { items, total } = await read();
+
+      expect(total).toBe(1);
+      expect(items[0]).toMatchObject({ kind: 'deal_stuck', dealId: deal.id });
+    });
+
     it('is no case without a message of the customer', async () => {
       await world.fixtures.conversation({ name: 'Айгуль' });
 
@@ -315,7 +349,7 @@ describe('GET /today: a customer nobody answers', () => {
     });
 
     it.each(RULE_CASES)('$name', async ({ channel, rule, identities }) => {
-      const conversation = await unanswered({ channel });
+      const conversation = await unanswered({ channel, ...JUST_WRITTEN });
       await identify(conversation.customerId, identities);
       const source = sourceOf(true, { whatsapp: NOBODY, instagram: NOBODY, [channel]: rule });
 
@@ -334,7 +368,7 @@ describe('GET /today: a customer nobody answers', () => {
       new AiIdleSource(
         world.db,
         {
-          get: () => Promise.resolve(enabled),
+          get: (key: string) => Promise.resolve(key === 'ai.enabled' ? enabled : 30),
           current: () => Promise.reject(new Error('read per request')),
         } as unknown as SettingsService,
         {
@@ -348,7 +382,7 @@ describe('GET /today: a customer nobody answers', () => {
     it('is no case for a listed number', async () => {
       await set('ai.enabled', true);
       await set('whatsapp.allowedNumbers', [PHONE]);
-      const conversation = await unanswered();
+      const conversation = await unanswered(JUST_WRITTEN);
       await identify(conversation.customerId, [wa('phone', PHONE)]);
 
       await expect(read()).resolves.toMatchObject({ total: 0 });
@@ -357,14 +391,43 @@ describe('GET /today: a customer nobody answers', () => {
     it('is no case while «Отвечать всем» is on', async () => {
       await set('ai.enabled', true);
       await set('whatsapp.answerAll', true);
+      const conversation = await unanswered(JUST_WRITTEN);
+      await identify(conversation.customerId, [wa('phone', PHONE)]);
+
+      await expect(read()).resolves.toMatchObject({ total: 0 });
+    });
+
+    it('is a case again once the AI will not answer it any more', async () => {
+      await set('ai.enabled', true);
+      await set('whatsapp.allowedNumbers', [PHONE]);
       const conversation = await unanswered();
+      await identify(conversation.customerId, [wa('phone', PHONE)]);
+
+      const { items, total } = await read();
+
+      expect(total).toBe(1);
+      expect(items[0]).toMatchObject({
+        kind: 'customer_waiting',
+        conversationId: conversation.id,
+        attention: 'late_message',
+        since: ago(HOUR).toISOString(),
+      });
+    });
+
+    it('is no case while a turn of the AI is still due', async () => {
+      await set('ai.enabled', true);
+      await set('whatsapp.allowedNumbers', [PHONE]);
+      const conversation = await unanswered({
+        aiDueAt: ago(MINUTE),
+        aiSeriesStartedAt: ago(2 * MINUTE),
+      });
       await identify(conversation.customerId, [wa('phone', PHONE)]);
 
       await expect(read()).resolves.toMatchObject({ total: 0 });
     });
 
     it('leaves the queue when the AI is switched on', async () => {
-      const conversation = await unanswered();
+      const conversation = await unanswered(JUST_WRITTEN);
       await identify(conversation.customerId, [wa('phone', PHONE)]);
       await expect(read()).resolves.toMatchObject({ total: 1 });
 

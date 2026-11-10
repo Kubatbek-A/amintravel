@@ -52,7 +52,7 @@ describe('the words of the queue', () => {
     ).toBe('Ждёт менеджера: AI выключен, 12 мин');
     expect(
       reasonText(todayItem({ since: at(3 * HOUR), attention: 'ai_not_listed' }), NOW, t, common),
-    ).toBe('Ждёт менеджера: контакт вне списка AI, 3 ч');
+    ).toBe('Контакт вне списка: ответить из админки нельзя, 3 ч');
   });
 
   it('says a conversation was handed over', () => {

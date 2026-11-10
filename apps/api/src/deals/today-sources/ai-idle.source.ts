@@ -14,8 +14,16 @@ import { SettingsService } from '../../settings/settings.service.js';
 import { conversationRowsQuery, fromConversations } from './today-rows.js';
 import { TODAY_RANK, type TodayAudience, type TodayRow, type TodaySource } from './today-source.js';
 
-/** The AI's own conversation, without a mark, in which the customer spoke last. */
-const UNANSWERED = sql`${conversations.status} = 'open' and ${conversations.mode} = 'ai' and ${conversations.attention} is null and ${conversations.lastMessageAt} = ${conversations.lastCustomerMessageAt}`;
+/**
+ * How long a case of this source lives after the customer's last word. A customer of an older
+ * silence is not lost: the open deal is `deal_stuck` from `crm.stuckDaysEarly` (5 days by default)
+ * on, and the conversation stays unread in «Диалоги». Without this, a word left unanswered in any
+ * earlier spell of the AI being off comes back on top of the queue the next time it is off.
+ */
+export const AI_IDLE_WINDOW_DAYS = 7;
+
+/** The AI's own conversation, without a mark, in which the customer spoke last, within the window. */
+const UNANSWERED = sql`${conversations.status} = 'open' and ${conversations.mode} = 'ai' and ${conversations.attention} is null and ${conversations.lastMessageAt} = ${conversations.lastCustomerMessageAt} and ${conversations.lastCustomerMessageAt} > now() - make_interval(days => ${AI_IDLE_WINDOW_DAYS}::int)`;
 
 const SINCE = sql<Date>`${conversations.lastCustomerMessageAt}`.mapWith(conversations.createdAt);
 
@@ -52,16 +60,37 @@ export interface AiIdleState {
   readonly rules: Readonly<Record<Channel, ContactRule>>;
 }
 
+function refusedByRules(rules: AiIdleState['rules']): SQL {
+  return sql`(${sql.join(
+    CHANNELS.map(
+      (channel) =>
+        sql`(${conversations.channel} = ${channel} and ${refused(channel, rules[channel])})`,
+    ),
+    sql` or `,
+  )})`;
+}
+
 export function aiIdleQuery(db: Db, audience: TodayAudience, limit: number, state: AiIdleState) {
   const condition = state.enabled
-    ? sql`${UNANSWERED} and (${sql.join(
-        CHANNELS.map(
-          (channel) =>
-            sql`(${conversations.channel} = ${channel} and ${refused(channel, state.rules[channel])})`,
-        ),
-        sql` or `,
-      )})`
+    ? sql`${UNANSWERED} and ${refusedByRules(state.rules)}`
     : UNANSWERED;
+  return conversationRowsQuery(db, audience, limit, condition, SINCE);
+}
+
+/**
+ * The AI is on and the contact admitted, but nothing is due and the customer's last word is past
+ * `whatsapp.maxReplyAgeMinutes`: the AI will not answer it (`#gate`: `late`), and only a new message
+ * would bring a turn — the word that came while the AI was off, say. Not "this moment's" rule: a
+ * turn still due (`ai_due_at`) is the worker's to answer or to mark.
+ */
+export function aiMissedQuery(
+  db: Db,
+  audience: TodayAudience,
+  limit: number,
+  rules: AiIdleState['rules'],
+  maxReplyAgeMinutes: number,
+) {
+  const condition = sql`${UNANSWERED} and not ${refusedByRules(rules)} and ${conversations.aiDueAt} is null and ${conversations.lastCustomerMessageAt} < now() - make_interval(mins => ${maxReplyAgeMinutes}::int)`;
   return conversationRowsQuery(db, audience, limit, condition, SINCE);
 }
 
@@ -83,16 +112,24 @@ export class AiIdleSource implements TodaySource {
   ) {}
 
   async items(audience: TodayAudience, limit: number): Promise<TodayRow[]> {
-    const [enabled, whatsapp, instagram] = await Promise.all([
+    const [enabled, maxReplyAgeMinutes, whatsapp, instagram] = await Promise.all([
       this.settings.get('ai.enabled'),
+      this.settings.get('whatsapp.maxReplyAgeMinutes'),
       this.policy.cachedRule('whatsapp'),
       this.policy.cachedRule('instagram'),
     ]);
-    const rows = await aiIdleQuery(this.db, audience, limit, {
-      enabled,
-      rules: { whatsapp, instagram },
-    });
-    const attention = enabled ? 'ai_not_listed' : 'ai_disabled';
-    return fromConversations(this.kind, rows).map((row) => ({ ...row, attention }));
+    const rules = { whatsapp, instagram };
+    const [idle, missed] = await Promise.all([
+      aiIdleQuery(this.db, audience, limit, { enabled, rules }),
+      enabled ? aiMissedQuery(this.db, audience, limit, rules, maxReplyAgeMinutes) : [],
+    ]);
+    const attention: TodayRow['attention'] = enabled ? 'ai_not_listed' : 'ai_disabled';
+    return [
+      ...fromConversations(this.kind, idle).map((row) => ({ ...row, attention })),
+      ...fromConversations(this.kind, missed).map((row) => ({
+        ...row,
+        attention: 'late_message' as const,
+      })),
+    ];
   }
 }
