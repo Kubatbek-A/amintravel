@@ -1219,6 +1219,27 @@ describe('the reading of the deals', () => {
       expect(counts.total).toBe(2);
     });
 
+    it('counts what the list shows, for each view and each holder', async () => {
+      await newDeal({ deal: { stage: 'lead', assignedManagerId: me } });
+      await newDeal({ deal: { stage: 'booked', assignedManagerId: other } });
+      await newDeal({ deal: { stage: 'discovery' } });
+      await newDeal({ deal: { ...LOST, assignedManagerId: me } });
+
+      for (const view of ['open', 'closed', 'all'] as const) {
+        for (const assignee of [undefined, 'me', 'none', 'mine_or_none', other]) {
+          const raw = { view, ...(assignee === undefined ? {} : { assignee }) };
+          const counts = await reader.counts(DealCountsQuerySchema.parse(raw), me);
+          expect(await ids(raw), JSON.stringify(raw)).toHaveLength(counts.total);
+          for (const stage of DEAL_ALL_STAGES) {
+            expect(
+              await ids({ ...raw, stages: [stage] }),
+              `${JSON.stringify(raw)} ${stage}`,
+            ).toHaveLength(counts.counts[stage]);
+          }
+        }
+      }
+    });
+
     it('takes the same filters as the list, the search too', async () => {
       await newDeal({ customer: { name: 'Айгуль' }, deal: { stage: 'lead' } });
       await newDeal({ customer: { name: 'Бакыт' }, deal: { stage: 'lead' } });
@@ -1621,7 +1642,7 @@ export class DealsReader {
 
 Run: `pnpm vitest run apps/api/test/deals-reader.int-spec.ts`
 
-Expected: PASS. Настоящий вывод: `Tests  28 passed (28)`.
+Expected: PASS. Настоящий вывод: `Tests  29 passed (29)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -2316,6 +2337,24 @@ describe('the routes of the deals', () => {
     }
   });
 
+  it('reads a cursor of the right form whatever its value, and never fails on it', async () => {
+    for (const before of [
+      `moved_999999999999999999_${ID}`,
+      `silent_999999999999999999_${ID}`,
+      `created_0_${ID}`,
+      `stage_99_${ID}`,
+      `tripFrom_999999_${ID}`,
+      `tripFrom_-999999_${ID}`,
+      `tripFrom_null_${ID}`,
+      `amount_9999999999.99_${ID}`,
+      `amount_null_${ID}`,
+    ]) {
+      const sort = before.slice(0, before.indexOf('_'));
+      const res = await call('GET', `/deals?sort=${sort}&before=${before}`);
+      expect(res.statusCode, before).toBe(200);
+    }
+  });
+
   it('takes several stages by a repeated key, and pages with the order of the cursor', async () => {
     const lead = await newDeal({ stage: 'lead', amount: 100, currency: 'USD' });
     const booked = await newDeal({ stage: 'booked', amount: 200, currency: 'USD' });
@@ -2764,7 +2803,7 @@ Expected: `web.module.ts updated`.
 
 Run: `pnpm vitest run apps/api/test/deals-api.int-spec.ts`
 
-Expected: PASS. Настоящий вывод: `Tests  13 passed (13)`.
+Expected: PASS. Настоящий вывод: `Tests  14 passed (14)`.
 
 - [ ] **Step 5: Прогнать все проверки**
 
@@ -3129,6 +3168,18 @@ edit('docs/superpowers/specs/2026-11-09-crm-funnel-design.md', [
         "Сортировка — белый список: `moved` (по умолчанию, новые сверху), `silent`, `stage`, `tripFrom`, `amount`, `created`. Сумма сортируется в своей валюте, без пересчёта [решение автора].",
         "Сортировка — белый список, у каждой одно направление: `moved` (по умолчанию) и `created` — новые сверху, `silent` — дольше всех молчит сверху, `stage` — по порядку воронки, `tripFrom` — ближние сверху, `amount` — большие сверху; пустые значения — в конце. Сумма сортируется в своей валюте, без пересчёта [решение автора]. Курсор — `<sort>_<значение>_<id>`, годится только для своей сортировки.",
     ),
+    (
+        "список и счётчики ≤ 50 мс, «Сегодня» ≤ 100 мс,",
+        "список и счётчики вида «Открытые» ≤ 50 мс (с поиском `q` — ≤ 100 мс); у видов «Закрытые» и «Все» цели нет [решение автора], замер — в плане части 3; «Сегодня» ≤ 100 мс,",
+    ),
+    (
+        "кроме случая другой не отменённой заявки с непрошедшей поездкой (`paid`) | 13 |\n",
+        """кроме случая другой не отменённой заявки с непрошедшей поездкой (`paid`) | 13 |
+| 19 | В карточке сделки — все заметки клиента (последние 100), у каждой `dealId` | 7 |
+| 20 | У сортировки одно направление; диалог без сообщения клиента молчит с момента создания | 7.1 |
+| 21 | Сохранённый фильтр — строгий объект: `q`, `sort` и любой неизвестный ключ — 400 | 4.2, 7.1 |
+""",
+    ),
 ])
 edit('docs/superpowers/plans/2026-11-09-stage-8/README.md', [
     (
@@ -3137,6 +3188,7 @@ edit('docs/superpowers/plans/2026-11-09-stage-8/README.md', [
 | Часть 3 | Вид по умолчанию на экране «Сделки» — «мои и ничьи»: панель шлёт `assignee=mine_or_none`, в API значения по умолчанию нет (вопрос 11, решение владельца) | Часть 5 |
 | Часть 3 | Форма сохранения фильтра убирает `q` и `sort`: сервер отказывает 400 на любой неизвестный ключ. Готовые фильтры «Мои новые» и «Молчат больше 3 дней» — константы панели. При смене сортировки `before` сбрасывается: курсор другой сортировки — 400 | Часть 5 |
 | Часть 3 | `deals_closed_idx` не обслуживает ни одну сортировку белого списка: вид «Закрытые» считает выражение `moved` по всем закрытым сделкам. Если время растёт — сортировка по `closed_at` или денормализация, по замеру | Раздел 8 карты |
+| Часть 3 | Курсор `tripFrom` держит шесть цифр дня от 1970: `PATCH /deals/:id` ограничивает `tripFrom`/`tripTo` разумным окном лет, иначе дата после 4707 года ломает следующую страницу (400) | Часть 4 |
 """,
     ),
 ])

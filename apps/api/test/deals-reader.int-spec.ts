@@ -563,6 +563,27 @@ describe('the reading of the deals', () => {
       expect(counts.total).toBe(2);
     });
 
+    it('counts what the list shows, for each view and each holder', async () => {
+      await newDeal({ deal: { stage: 'lead', assignedManagerId: me } });
+      await newDeal({ deal: { stage: 'booked', assignedManagerId: other } });
+      await newDeal({ deal: { stage: 'discovery' } });
+      await newDeal({ deal: { ...LOST, assignedManagerId: me } });
+
+      for (const view of ['open', 'closed', 'all'] as const) {
+        for (const assignee of [undefined, 'me', 'none', 'mine_or_none', other]) {
+          const raw = { view, ...(assignee === undefined ? {} : { assignee }) };
+          const counts = await reader.counts(DealCountsQuerySchema.parse(raw), me);
+          expect(await ids(raw), JSON.stringify(raw)).toHaveLength(counts.total);
+          for (const stage of DEAL_ALL_STAGES) {
+            expect(
+              await ids({ ...raw, stages: [stage] }),
+              `${JSON.stringify(raw)} ${stage}`,
+            ).toHaveLength(counts.counts[stage]);
+          }
+        }
+      }
+    });
+
     it('takes the same filters as the list, the search too', async () => {
       await newDeal({ customer: { name: 'Айгуль' }, deal: { stage: 'lead' } });
       await newDeal({ customer: { name: 'Бакыт' }, deal: { stage: 'lead' } });

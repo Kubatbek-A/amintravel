@@ -136,6 +136,24 @@ describe('the routes of the deals', () => {
     }
   });
 
+  it('reads a cursor of the right form whatever its value, and never fails on it', async () => {
+    for (const before of [
+      `moved_999999999999999999_${ID}`,
+      `silent_999999999999999999_${ID}`,
+      `created_0_${ID}`,
+      `stage_99_${ID}`,
+      `tripFrom_999999_${ID}`,
+      `tripFrom_-999999_${ID}`,
+      `tripFrom_null_${ID}`,
+      `amount_9999999999.99_${ID}`,
+      `amount_null_${ID}`,
+    ]) {
+      const sort = before.slice(0, before.indexOf('_'));
+      const res = await call('GET', `/deals?sort=${sort}&before=${before}`);
+      expect(res.statusCode, before).toBe(200);
+    }
+  });
+
   it('takes several stages by a repeated key, and pages with the order of the cursor', async () => {
     const lead = await newDeal({ stage: 'lead', amount: 100, currency: 'USD' });
     const booked = await newDeal({ stage: 'booked', amount: 200, currency: 'USD' });
