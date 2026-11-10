@@ -992,13 +992,16 @@ export const ru = {
       open: 'Открыт',
       closed: 'Закрыт',
     },
-    // By the mark of a conversation (CONVERSATION_ATTENTIONS, @amin/contracts).
+    // By the mark of a conversation (CONVERSATION_ATTENTIONS, @amin/contracts); `ai_disabled` and
+    // `ai_not_listed` are the reasons only the queue «Сегодня» gives (TODAY_ATTENTIONS).
     attention: {
       late_message: 'Ждёт менеджера',
       ai_no_key: 'Ждёт менеджера: у AI нет ключа',
       ai_budget: 'Ждёт менеджера: дневной предел AI',
       preexisting: 'Ждёт менеджера: контакт был до подключения',
       ai_failed: 'Ждёт менеджера: AI не смог ответить',
+      ai_disabled: 'Ждёт менеджера: AI выключен',
+      ai_not_listed: 'Ждёт менеджера: контакт вне списка AI',
     },
     assigned: 'Ведёт: {{name}}',
     notListed: 'Номер не в списке',

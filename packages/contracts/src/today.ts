@@ -20,6 +20,18 @@ export type TodayKind = (typeof TODAY_KINDS)[number];
 export const TODAY_SCOPES = ['mine_or_none', 'all'] as const;
 export type TodayScope = (typeof TODAY_SCOPES)[number];
 
+/**
+ * Why the AI could not answer: the marks of a conversation (`CONVERSATION_ATTENTIONS`), and what
+ * only this queue tells — `ai_disabled` (`ai.enabled` is off), `ai_not_listed` (the contact is off
+ * the rule of its channel). These two are not marks: a skipped turn leaves none (`ai-turns.ts`).
+ */
+export const TODAY_ATTENTIONS = [
+  ...CONVERSATION_ATTENTIONS,
+  'ai_disabled',
+  'ai_not_listed',
+] as const;
+export type TodayAttention = (typeof TODAY_ATTENTIONS)[number];
+
 /** The queue is worked from the top down, without paging. */
 export const TODAY_ITEMS_MAX = 200;
 
@@ -42,7 +54,7 @@ export const TodayItemSchema = z.object({
   stage: z.enum(DEAL_ALL_STAGES).nullable(),
   assignedManager: z.object({ id: z.uuid(), name: z.string() }).nullable(),
   /** Why the AI could not answer, for `customer_waiting`. */
-  attention: z.enum(CONVERSATION_ATTENTIONS).nullable(),
+  attention: z.enum(TODAY_ATTENTIONS).nullable(),
   /** The due date of the payment, for `payment_due`. */
   paymentDueOn: z.iso.date().nullable(),
 });
