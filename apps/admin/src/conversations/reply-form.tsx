@@ -6,6 +6,7 @@ import { sendsOnEnter } from './composer-keys.js';
 import { quoteText } from './conversation-text.js';
 import { conversationsErrorMessage } from './conversations-error.js';
 import { EmojiPicker } from './emoji-picker.js';
+import { useReplyDraft } from './reply-draft.js';
 import { useReply } from './use-conversations.js';
 
 /**
@@ -30,7 +31,7 @@ export function ReplyForm({
 }) {
   const { t } = useTranslation();
   const reply = useReply(conversationId);
-  const [text, setText] = useState('');
+  const [text, setText] = useReplyDraft(conversationId);
   const [invalid, setInvalid] = useState<string>();
   const field = useRef<HTMLTextAreaElement>(null);
   /** Where the cursor goes once a smiley is in the text: right after it. */
