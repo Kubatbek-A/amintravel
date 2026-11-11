@@ -32,9 +32,17 @@ export type CustomerMergeResponse = z.infer<typeof CustomerMergeResponseSchema>;
 
 /**
  * Why two customers are not merged: the same record, an erased one, a channel both have, two
- * different numbers, more tags together than a customer can have.
+ * different numbers, more tags together than a customer can have, a turn of the AI under way on a
+ * conversation of the record that goes.
  */
-export const CUSTOMER_MERGE_REFUSALS = ['same', 'erased', 'channel', 'phone', 'tags'] as const;
+export const CUSTOMER_MERGE_REFUSALS = [
+  'same',
+  'erased',
+  'channel',
+  'phone',
+  'tags',
+  'busy',
+] as const;
 export type CustomerMergeRefusal = (typeof CUSTOMER_MERGE_REFUSALS)[number];
 
 /** By the refusal: 400 for `same`, 409 for the rest. */
@@ -44,6 +52,7 @@ export const CustomerMergeErrorCode = {
   channel: 'CUSTOMER_MERGE_CHANNEL',
   phone: 'CUSTOMER_MERGE_PHONE',
   tags: 'CUSTOMER_MERGE_TAGS',
+  busy: 'CUSTOMER_MERGE_BUSY',
 } as const satisfies Record<CustomerMergeRefusal, string>;
 
 /** Query of `GET /api/customers/:id/merge-preview`. */

@@ -11,13 +11,14 @@ import {
   CustomerMergeResponseSchema,
   DealErrorCode,
 } from '@amin/contracts';
-import { asc, eq, inArray } from 'drizzle-orm';
+import { asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { CHANGES_CHANNEL } from '../src/db/change-notifications.js';
 import {
+  aiTurns,
   conversations,
   customerIdentities,
   customerMerges,
@@ -25,6 +26,7 @@ import {
   customers,
   customerTags,
   deals,
+  fileRemovals,
   leads,
   offers,
   settings,
@@ -384,6 +386,30 @@ describe('the merge of two customers', () => {
         avatarKey: null,
         profileCheckedAt: null,
       });
+      // No storage in the tests: the key waits in the queue, as it would in the backup window.
+      expect(
+        await world.db
+          .select({ key: fileRemovals.storageKey })
+          .from(fileRemovals)
+          .where(eq(fileRemovals.storageKey, key)),
+      ).toEqual([{ key }]);
+    });
+
+    it('tells the panels of the conversations of the customer that stayed', async () => {
+      const { survivor, other } = await pair();
+      // A trigger keeps updated_at: the time before is the time of the row's last write.
+      const updatedAtOf = async (id: string) => {
+        const [row] = await world.db
+          .select({ updatedAt: conversations.updatedAt })
+          .from(conversations)
+          .where(eq(conversations.id, id));
+        return row!.updatedAt.getTime();
+      };
+      const before = await updatedAtOf(survivor.conversation.id);
+
+      await merge(survivor.customerId, other.customerId);
+
+      expect(await updatedAtOf(survivor.conversation.id)).toBeGreaterThan(before);
     });
 
     it('announces both customers, by id', async () => {
@@ -470,6 +496,24 @@ describe('the merge of two customers', () => {
       await world.db.delete(customerTags).where(eq(customerTags.tag, 'лишняя'));
       expect((await merge(survivor.customerId, other.customerId)).statusCode).toBe(200);
       expect(await tagsOf(survivor.customerId)).toHaveLength(CUSTOMER_TAGS_MAX);
+    });
+
+    it('while a turn of the AI is under way on a conversation of the record that goes', async () => {
+      const { survivor, other } = await pair();
+      await world.db.insert(aiTurns).values({
+        conversationId: other.conversation.id,
+        leaseUntil: new Date(Date.now() + 60_000),
+      });
+      await refused(survivor.customerId, other.customerId, CustomerMergeErrorCode.busy);
+    });
+
+    it('not for a turn whose lease ran out', async () => {
+      const { survivor, other } = await pair();
+      await world.db.insert(aiTurns).values({
+        conversationId: other.conversation.id,
+        leaseUntil: HOUR_AGO,
+      });
+      expect((await merge(survivor.customerId, other.customerId)).statusCode).toBe(200);
     });
   });
 
@@ -678,6 +722,51 @@ describe('the merge of two customers', () => {
       expect(await world.db.select().from(customerMerges)).toHaveLength(1);
     });
 
+    it('merges that cross, at once: one record each, no orphans, one open deal a customer', async () => {
+      const withIdentities = async () => ({
+        a: await onWhatsapp(await world.deal('lead', ['new'])),
+        b: await onInstagram(await world.deal('booked', ['booked'])),
+      });
+      const without = async () => {
+        const a = await world.deal('lead', ['new']);
+        const b = await world.deal('booked', ['booked']);
+        await world.db
+          .update(conversations)
+          .set({ channel: 'instagram' })
+          .where(eq(conversations.id, b.conversation.id));
+        return { a, b };
+      };
+      for (const make of [withIdentities, without]) {
+        for (let round = 0; round < 4; round += 1) {
+          await world.pool.query('TRUNCATE customers, customer_merges, file_removals CASCADE');
+          const { a, b } = await make();
+          const [c] = await world.db.insert(customers).values({}).returning({ id: customers.id });
+          await note(c!.id, 'Заметка');
+          const answers = await Promise.all(
+            round % 2 === 0
+              ? [merge(a.customerId, b.customerId), merge(b.customerId, c!.id)]
+              : [merge(a.customerId, b.customerId), merge(b.customerId, a.customerId)],
+          );
+          const codes = answers.map((answer) => answer.statusCode);
+          expect(codes.every((code) => code === 200 || code === 404)).toBe(true);
+          expect(codes).toContain(200);
+          const left = await world.db.select({ id: customers.id }).from(customers);
+          const ids = new Set(left.map((row) => row.id));
+          for (const table of [conversations, deals, leads, customerNotes, customerIdentities]) {
+            const rows = await world.db.select({ customerId: table.customerId }).from(table);
+            for (const row of rows) expect(ids.has(row.customerId)).toBe(true);
+          }
+          expect(await world.db.select().from(conversations)).toHaveLength(2);
+          expect(await world.db.select().from(customerNotes)).toHaveLength(1);
+          const open = await world.db
+            .select({ customerId: deals.customerId })
+            .from(deals)
+            .where(isNull(deals.closedAt));
+          expect(new Set(open.map((row) => row.customerId)).size).toBe(open.length);
+        }
+      }
+    }, 60_000);
+
     it('follows the record through a later merge', async () => {
       const { survivor, other } = await pair();
       await merge(survivor.customerId, other.customerId);
@@ -806,6 +895,29 @@ describe('the merge of two customers', () => {
         }
       }
     }, 30_000);
+
+    it('with an erasure of a customer without identities: the erasure first, then the merge', async () => {
+      const survivor = await bare();
+      const other = await bare();
+      await world.db
+        .update(conversations)
+        .set({ channel: 'instagram' })
+        .where(eq(conversations.id, other.conversation.id));
+      await inOwnTransaction(async (erasure) => {
+        // The order of the erasure: the record, the customer, then the conversations.
+        await erasure.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+          `customer:${other.customerId}`,
+        ]);
+        await erasure.query('SELECT 1 FROM customers WHERE id = $1 FOR UPDATE', [other.customerId]);
+        const done = merge(survivor.customerId, other.customerId);
+        await world.oneQueryWaits();
+        await erasure.query('SELECT 1 FROM conversations WHERE customer_id = $1 FOR UPDATE', [
+          other.customerId,
+        ]);
+        await erasure.query('COMMIT');
+        expect((await done).statusCode).toBe(200);
+      });
+    });
 
     it('a change of a deal that waited for the merge goes on, on the customer that stayed', async () => {
       const survivor = await onWhatsapp(await bare());

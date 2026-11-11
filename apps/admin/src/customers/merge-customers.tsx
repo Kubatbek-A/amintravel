@@ -1,8 +1,10 @@
 import {
   CUSTOMER_MERGE_WORD,
+  CUSTOMER_TAGS_MAX,
   type CustomerMergePreview,
   CustomerMergeErrorCode,
   CUSTOMER_MERGE_REFUSALS,
+  type DealStage,
   formatPhoneNumber,
 } from '@amin/contracts';
 import {
@@ -29,6 +31,9 @@ import { useMergeCandidates, useMergeCustomers, useMergePreview } from './use-me
 
 type Party = CustomerMergePreview['survivor'];
 
+/** The stages of a deal with a term of payment: the one that closes loses it (part 9). */
+const BOOKED_ON: readonly DealStage[] = ['booked', 'paid', 'in_trip'];
+
 /** The text for a refused merge, by the API's code. */
 function mergeError(error: unknown, t: TFunction<'deals'>, common: TFunction): string {
   const refusal = CUSTOMER_MERGE_REFUSALS.find((name) =>
@@ -36,7 +41,7 @@ function mergeError(error: unknown, t: TFunction<'deals'>, common: TFunction): s
   );
   return refusal === undefined
     ? errorMessage(error, common)
-    : t(`customer.merge.refusals.${refusal}`);
+    : t(`customer.merge.refusals.${refusal}`, { max: CUSTOMER_TAGS_MAX });
 }
 
 function PartyCard({ party, heading }: { party: Party; heading: string }) {
@@ -105,7 +110,7 @@ function Confirm({
       </Group>
       {refusal !== null ? (
         <Alert color="orange" role="alert">
-          {t(`customer.merge.refusals.${refusal}`)}
+          {t(`customer.merge.refusals.${refusal}`, { max: CUSTOMER_TAGS_MAX })}
         </Alert>
       ) : (
         <>
@@ -125,6 +130,13 @@ function Confirm({
               <List.Item>
                 {t('customer.merge.openDeals', {
                   kept: t(`stages.${openDeals.keptStage}`),
+                  closed: t(`stages.${openDeals.closedStage}`),
+                })}
+              </List.Item>
+            )}
+            {openDeals !== null && BOOKED_ON.includes(openDeals.closedStage) && (
+              <List.Item>
+                {t('customer.merge.closedBooked', {
                   closed: t(`stages.${openDeals.closedStage}`),
                 })}
               </List.Item>
@@ -211,8 +223,12 @@ export function MergeCustomersDialog({
                 key={customer.id}
                 variant="default"
                 justify="flex-start"
+                fullWidth
                 h="auto"
                 py={6}
+                styles={{
+                  label: { whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: 'start' },
+                }}
                 onClick={() => setChosen(customer.id)}
               >
                 {`${title}${customer.phone === null || title === formatPhoneNumber(customer.phone) ? '' : `, ${formatPhoneNumber(customer.phone)}`} · ${channels.map((channel) => common(`conversations.channels.${channel}`)).join(', ')}`}

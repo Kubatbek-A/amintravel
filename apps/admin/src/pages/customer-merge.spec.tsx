@@ -98,6 +98,36 @@ describe('the merge of two customers', () => {
     ).toBe(false);
   });
 
+  it('warns that the term of payment of a booked deal that closes may not move', async () => {
+    const api = signedIn(MANAGER);
+    withMerge(
+      api,
+      previewOf({
+        openDeals: { keptId: DEAL, keptStage: 'paid', closedId: OTHER_ID, closedStage: 'booked' },
+      }),
+    );
+    const { user } = renderAt(page);
+
+    const dialog = await chooseOther(user);
+
+    expect(
+      await within(dialog).findByText(
+        'Закрываемая сделка уже на стадии «Бронь»: её срок оплаты и напоминание о нём не перейдут, если оставшаяся сделка не на «Брони».',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says nothing of a term of payment when the deal that closes is not booked yet', async () => {
+    const api = signedIn(MANAGER);
+    withMerge(api);
+    const { user } = renderAt(page);
+
+    const dialog = await chooseOther(user);
+
+    expect(await within(dialog).findByText(/Останется сделка/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/срок оплаты/)).not.toBeInTheDocument();
+  });
+
   it('merges only once the word is typed, and says it is done', async () => {
     const api = signedIn(MANAGER);
     withMerge(api);

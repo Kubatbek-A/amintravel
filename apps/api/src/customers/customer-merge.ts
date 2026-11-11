@@ -1,6 +1,6 @@
 import type { CustomerMergeRefusal } from '@amin/contracts';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { avatarKeyOf } from '../channels/whatsapp/whatsapp-profiles.js';
@@ -11,6 +11,7 @@ import { announce } from '../db/change-notifications.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import {
+  aiTurns,
   conversations,
   type DealRow,
   customerIdentities,
@@ -69,11 +70,13 @@ const MERGE_EVENT_COMMENT = 'Объединены две записи клиен
 /**
  * The merge of two customers (stage 8, part 9; the spec of the CRM, section 11.3): `survivorId`
  * stays, `otherId` goes, and it cannot be undone. One transaction; a refusal is decided before the
- * first write. The order of the locks is this part's own (its plan says why): the identities of
- * both (a message of either waits), the conversations `FOR NO KEY UPDATE` (a reply of the AI, which
- * locks one and then writes the customer, waits or finishes first; the job's reference to a
- * conversation is not stopped), the customers `FOR UPDATE`, the deals, the leads. The deal that
- * closes hands over its leads before it closes, so `merged` cancels none of them (section 5.6).
+ * first write. The order of the locks is this part's own (its plan says why): the records of both
+ * (an erasure waits), the identities of both (a message of either waits), the conversations
+ * `FOR NO KEY UPDATE` (no turn of the AI may be under way on those of `otherId`; a reply of the
+ * AI, which locks one and then writes the customer, waits or finishes first; the job's reference
+ * to a conversation is not stopped), the customers `FOR UPDATE`, the deals, the leads. The deal
+ * that closes hands over its leads before it closes, so `merged` cancels none of them (section
+ * 5.6).
  * The log names the manager, the two ids and the counts — never a name, a number or a tag.
  */
 @Injectable()
@@ -142,23 +145,34 @@ export class CustomerMerge {
     if (before !== undefined) return { kind: 'already', customerId: before };
 
     const both = [survivorId, otherId];
-    await lockIdentities(
-      tx,
-      await tx
-        .select({
-          channel: customerIdentities.channel,
-          kind: customerIdentities.kind,
-          externalId: customerIdentities.externalId,
-        })
-        .from(customerIdentities)
-        .where(inArray(customerIdentities.customerId, both)),
-    );
+    // The two records first: a customer without identities has nothing else that puts an erasure
+    // and a merge one after the other.
+    for (const id of [...both].sort()) {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`customer:${id}`}, 0))`);
+    }
+    await this.#lockIdentitiesOf(tx, both);
     await tx
       .select({ id: conversations.id })
       .from(conversations)
       .where(inArray(conversations.customerId, both))
       .orderBy(asc(conversations.id))
       .for('no key update');
+    // A turn of the AI under way on a conversation of the record that goes would lose the lead it
+    // makes (ai-leads.ts reads that customer `FOR SHARE` and finds the row gone: the turn fails).
+    // No turn starts meanwhile: taking one locks the conversation, held here.
+    const [busy] = await tx
+      .select({ id: aiTurns.id })
+      .from(aiTurns)
+      .innerJoin(conversations, eq(conversations.id, aiTurns.conversationId))
+      .where(
+        and(
+          eq(conversations.customerId, otherId),
+          eq(aiTurns.status, 'running'),
+          gt(aiTurns.leaseUntil, sql`now()`),
+        ),
+      )
+      .limit(1);
+    if (busy !== undefined) return { kind: 'refused', refusal: 'busy' };
     const rows = await tx
       .select()
       .from(customers)
@@ -240,6 +254,11 @@ export class CustomerMerge {
           .set({ customerId: survivorId })
           .where(eq(conversations.customerId, otherId))
       ).rowCount ?? 0;
+    // The panels read the name of a conversation from its customer: all of them show the new one.
+    await tx
+      .update(conversations)
+      .set({ updatedAt: sql`now()` })
+      .where(eq(conversations.customerId, survivorId));
     counts.leads =
       (await tx.update(leads).set({ customerId: survivorId }).where(eq(leads.customerId, otherId)))
         .rowCount ?? 0;
@@ -295,6 +314,32 @@ export class CustomerMerge {
     await announce(tx, { type: 'customer.updated', customerId: survivorId });
     await announce(tx, { type: 'customer.updated', customerId: otherId });
     return { kind: 'merged', customerId: survivorId, counts, files };
+  }
+
+  /**
+   * The identities of both, locked; read again until none is new: a message stored while the
+   * first read waited may have given one of them an identity more.
+   */
+  async #lockIdentitiesOf(tx: Tx, both: readonly string[]): Promise<void> {
+    const locked = new Set<string>();
+    for (;;) {
+      const identities = await tx
+        .select({
+          channel: customerIdentities.channel,
+          kind: customerIdentities.kind,
+          externalId: customerIdentities.externalId,
+        })
+        .from(customerIdentities)
+        .where(inArray(customerIdentities.customerId, [...both]));
+      const fresh = identities.filter(
+        (identity) => !locked.has(`${identity.channel}:${identity.kind}:${identity.externalId}`),
+      );
+      if (fresh.length === 0) return;
+      await lockIdentities(tx, fresh);
+      for (const identity of fresh) {
+        locked.add(`${identity.channel}:${identity.kind}:${identity.externalId}`);
+      }
+    }
   }
 
   async #side(tx: Tx, id: string, row: { erasedAt: Date | null; phone: string | null }) {

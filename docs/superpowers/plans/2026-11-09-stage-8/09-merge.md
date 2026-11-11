@@ -32,6 +32,7 @@
 | Часть 6: черновик ответа теряется при смене вкладки и появлении второго диалога | Задача 5: черновик ключён по диалогу |
 | Часть 8: метки двух клиентов могут превысить 20 | Задача 2: отказ 409, предпросмотр говорит об этом заранее |
 | Часть 8 (раздел 8 карты): `PUT /customers/:id/name` — клиент, потом диалоги, цикл с AI и с объединением | Задача 3: две короткие записи вместо одной транзакции; тест |
+| Часть 8: `key={card.customer.id}` формы и заметок | Принято без `key`: переход идёт с записи на запись того же человека, форма перестраивается по новой карточке (`rebaseDraft`), сохранение идёт по id оставшейся |
 
 **Что ссылается на клиента** (полный список внешних ключей `customers.id` из `schema.ts`; тест `every reference to a customer is handled here` сверяет его с `pg_constraint`, новая таблица со ссылкой уронит его):
 
@@ -59,8 +60,8 @@
 
 **Порядок блокировок** (`identity`, `FOR NO KEY UPDATE`, `FOR UPDATE`; сверено с кодом):
 
-1. Advisory-блокировки идентичностей **обоих** клиентов, одним отсортированным вызовом (`lockIdentities`) — как приём сообщения и стирание.
-2. Диалоги обоих клиентов, `FOR NO KEY UPDATE`, по `id`.
+1. Advisory-блокировки записей обоих клиентов (`customer:<id>`, по `id`; стирание берёт ту же для своего клиента), затем идентичностей **обоих** клиентов (`lockIdentities`) — как приём сообщения и стирание. Идентичности перечитываются и блокируются, пока новых не останется: сообщение, записанное, пока объединение ждало, могло добавить одному из них идентичность.
+2. Диалоги обоих клиентов, `FOR NO KEY UPDATE`, по `id`. Если на диалоге второй записи идёт ход AI (`ai_turns.status = 'running'`, аренда не истекла) — отказ `busy` (ниже).
 3. Клиенты, `FOR UPDATE`, по `id`.
 4. Сделки обоих, `FOR UPDATE`, по `id`; заявки обоих, `FOR UPDATE`, по `id`.
 
@@ -68,19 +69,19 @@
 
 | Кто идёт рядом | Его порядок | Почему нет цикла |
 | --- | --- | --- |
-| Ход AI (`ai-turns.ts`), согласие и язык | диалог `FOR UPDATE` → клиент `UPDATE` | Шаг 2 ждёт диалог, клиент ещё не взят. Обратное: ход AI ждёт диалог |
+| Ход AI (`ai-turns.ts`), согласие и язык | диалог `FOR UPDATE` → клиент `UPDATE` | Шаг 2 ждёт диалог, клиент ещё не взят. Обратное: ход AI ждёт диалог. Уже идущий ход на диалоге второй записи — отказ `busy` |
 | Очередь и отправка (`outgoing-messages.ts`, `message-sender.ts`) | диалог `FOR UPDATE`, клиента не пишут | То же. `customerId` и идентичности они читают после блокировки диалога и видят уже новые |
 | Приём сообщения (`conversations-store.ts`) | идентичности → клиент → диалог | Шаг 1 ставит его в очередь до всего; после коммита сообщение находит идентичность у оставшегося клиента и его диалог |
 | `deal.sweep`, `lockDeal`, `POST /deals`, заметки | клиент `FOR KEY SHARE` → сделка → диалог `FOR KEY SHARE` (внешний ключ) → заявки | `FOR NO KEY UPDATE` диалога не мешает `FOR KEY SHARE`: держащий клиента заканчивает, шаг 3 дожидается. После шага 3 новые не входят, ждут клиента |
 | `AiLeads.#store`, `addToolCall` | клиент `FOR SHARE` | Шаг 3 ждёт. Заявка ссылается на диалог `FOR KEY SHARE`, не мешает |
 | `PATCH /customers/:id` | клиент `FOR NO KEY UPDATE`, только метки | Шаг 3 ждёт; ожидавший видит удаление и отвечает 404 |
 | `PUT /customers/:id/name` | был: клиент → диалоги | **Был бы цикл с шагом 2.** Правится: две записи, задача 3 |
-| Стирание | access-lock → идентичности → клиент → диалоги → сделки | Шаг 1 ставит одно за другим. После объединения стирание второго отвечает 404, первого — стирает всё перенесённое |
+| Стирание | access-lock → запись клиента (advisory) → идентичности → клиент → диалоги → сделки | Шаг 1 ставит одно за другим, и у клиента без идентичностей: обоих ставит запись клиента. После объединения стирание второго отвечает 404, первого — стирает всё перенесённое |
 | Два объединения | то же | Шаг 1; близнец видит запись в `customer_merges` и отвечает `alreadyMerged` |
 
 `UPDATE conversations SET customer_id` — обновление ключевого столбца (уникальный индекс `(customer_id, channel)`), Postgres берёт для него силу `FOR UPDATE`. Поэтому он идёт после шага 3: держателей `FOR KEY SHARE` на диалоге без блокировки клиента к этому моменту нет; одиночные вставки `messages`, `ai_runs` ждут миллисекунды и ничего больше не держат.
 
-**Что будет с идущим ответом AI, очередью и задачей.** Ответ AI идёт вне транзакции; его следующая запись берёт диалог `FOR UPDATE` и после объединения читает нового клиента — ответ уходит в тот же диалог по тем же идентичностям, теперь принадлежащим оставшемуся. Отправка так же. Если `AiLeads.#store` стартует в те миллисекунды, когда запись второго клиента уже удалена, но транзакция ещё идёт, чтение `FOR SHARE` не вернёт строку и инструмент упадёт с ошибкой (`the conversation of a shown offer is gone`): это обычная ошибка инструмента, AI продолжит; `addToolCall` в те же миллисекунды не запишет строку. Пути AI менять нельзя, окно — длительность одной транзакции. `deal.sweep`, начавшая строку по старому `customerId`, видит, что клиента нет, и пропускает её до следующей минуты.
+**Что будет с идущим ответом AI, очередью и задачей.** Ответ AI идёт вне транзакции; его следующая запись берёт диалог `FOR UPDATE` и после объединения читает нового клиента — ответ уходит в тот же диалог по тем же идентичностям, теперь принадлежащим оставшемуся. Отправка так же. Ход AI, начатый до объединения на диалоге второй записи, после шага 3 ждёт клиента `FOR SHARE` и не находит строку: `#store` бросает ошибку, весь ход заканчивается `tool_failed`, клиент получает ответ только при повторе (второй сбой подряд — передача менеджеру), строка `tool_calls` не пишется. Поэтому объединение отказывает 409 `CUSTOMER_MERGE_BUSY`, пока на диалогах второй записи идёт ход (`ai_turns.status = 'running'`, аренда не истекла); новый ход во время объединения не начнётся — он берёт диалог `FOR UPDATE`. Пути AI менять нельзя, окно — длительность одной транзакции. `deal.sweep`, начавшая строку по старому `customerId`, видит, что клиента нет, и пропускает её до следующей минуты.
 
 **Миграция `0048_customer_merges`, почему нужна.** Объединение необратимо и удаляет строку. Без следа: (а) аудит только в журнале процесса, а кто и когда объединил нужно и позже; (б) повтор запроса (двойной клик, повтор при разрыве связи) отвечает 404, панель покажет ошибку о том, что уже сделано; (в) открытая у другого менеджера страница удалённой записи превращается в «такого клиента нет», а не ведёт к оставшейся. Таблица только добавляется, старый образ её не читает, откат безопасен. В строке — только id и числа. Ссылки на клиентов без внешних ключей: объединённая запись удалена, а цепочка должна пережить следующее объединение.
 
@@ -93,7 +94,7 @@
 | Кто объединяет | Только `admin` | **Решение владельца 2026-11-10**: действие необратимо |
 | Кто остаётся | Запись, с карточки которой начато (`:id`), вторая (`otherId`) удаляется | Раздел 11.3 говорит «запись второго клиента удаляется»; менеджер видит это в окне |
 | Подтверждение | Слово «объединить» и в окне, и в теле запроса | Как у стирания |
-| Порядок блокировок | Идентичности → диалоги `FOR NO KEY UPDATE` → клиенты → сделки → заявки | Выше |
+| Порядок блокировок | Записи клиентов (advisory) → идентичности → диалоги `FOR NO KEY UPDATE` → клиенты → сделки → заявки | Выше |
 | След | Таблица `customer_merges`, только id и числа; `GET` удалённой записи отдаёт карточку оставшейся; повтор — `alreadyMerged` | Выше |
 | Поиск второго клиента | `GET /customers/:id/merge-candidates?q=` — до 10 совпадений по именам и номеру, не короче 2 знаков, без стёртых | Общего списка нет, а выбирать из чего-то надо; те же данные и права, что у поиска сделок |
 | Предпросмотр | `GET /customers/:id/merge-preview?otherId=` — стороны, числа, какая сделка останется, отказ | Окно должно объяснять по настоящим данным |
@@ -103,12 +104,14 @@
 | Согласие | Раньшая из двух дат | **Решение владельца 2026-11-10**; показать юристу |
 | Картинка профиля | Файл второго удаляется, получит заново `whatsapp.contacts` | Выше. Принято владельцем 2026-11-10 |
 | Потерянные значения имён и источника | Заметка на оставшемся клиенте | Выше. Принято владельцем 2026-11-10 |
-| Срок оплаты и ответственный проигравшей | Переходят к оставшейся сделке, если там пусто и (для срока) она на «Бронь» | Иначе пропадут: это работа менеджера |
+| Срок оплаты и ответственный проигравшей | Переходят к оставшейся сделке, если там пусто и (для срока) она на «Бронь». Если закрываемая уже на «Брони» или дальше, окно предупреждает, что её срок оплаты и напоминание не перейдут, если оставшаяся не на «Брони» (отказывать ли — вопрос владельцу) | Иначе пропадут: это работа менеджера |
+| Таймер «застряла» | У оставшейся сделки `touched_at` = время объединения: таймер «застряла» начинается заново | Объединение — движение сделки, как запись менеджера |
+| Ход AI во время объединения | Отказ 409 `CUSTOMER_MERGE_BUSY`, пока на диалогах второй записи идёт ход (`ai_turns.status = 'running'`, аренда не истекла); истёкшая аренда не мешает | Иначе ход теряет заявку и падает целиком (выше) |
 | История | Проигравшая — `lost` с `manager_id`; оставшаяся — запись «комментарий» с постоянным текстом | Менеджер видит, почему в сделке новые заявки |
 | Возврат проигравшей сделки | `reopen` — 409 `DEAL_MERGED`, кнопки нет | Перенос части 4: её заявки ушли, вернуть её значит снова развести одного клиента |
 | `customer_merges` и стирание | Строки остаются | Только случайные id и числа, как и строка стёртого клиента. Принято владельцем 2026-11-10 |
 
-**Отступления при применении** (внесены в текст плана): (1) тест «holds a message that arrives meanwhile» сначала шёл через Instagram: правило Instagram в тестах не пускает контакт, `recordInbound` отвечал `refused` и не ждал (`Error: 1 queries wait`); тест переведён на WhatsApp — уходящая запись с номером, номер записан в `whatsapp.allowedNumbers` на время теста, проверяется ещё и `conversationId`; код продукта не менялся; (2) формат Prettier в созданных файлах задач 1–5 и в строке `merged` файла `deal-refusals.ts` — внесён в блоки плана; спецификация контракта задачи 1 переформатирована коммитом задачи 3; (3) решения владельца 2026-11-10 (только `admin`, раннее `consent_at`, принятые пункты) внесены в текст до применения; (4) строки раздела 17 скрипт пронумеровал сам: 72–86 (в основе последней была 71).
+**Отступления при применении** (внесены в текст плана): (1) тест «holds a message that arrives meanwhile» сначала шёл через Instagram: правило Instagram в тестах не пускает контакт, `recordInbound` отвечал `refused` и не ждал (`Error: 1 queries wait`); тест переведён на WhatsApp — уходящая запись с номером, номер записан в `whatsapp.allowedNumbers` на время теста, проверяется ещё и `conversationId`; код продукта не менялся; (2) формат Prettier в созданных файлах задач 1–5 и в строке `merged` файла `deal-refusals.ts` — внесён в блоки плана; спецификация контракта задачи 1 переформатирована коммитом задачи 3; (3) решения владельца 2026-11-10 (только `admin`, раннее `consent_at`, принятые пункты) внесены в текст до применения; (4) строки раздела 17 скрипт пронумеровал сам: 72–86 (в основе последней была 71); (5) исправления после построчной проверки внесены точечно и в код ветки, и в этот текст: отказ `busy` при идущем ходе AI, блокировка записи клиента в объединении и стирании и перечитывание идентичностей, `updated_at` диалогов оставшейся записи, предупреждение о сроке оплаты закрываемой сделки на «Брони» и дальше, число меток в тексте отказа, перенос длинных имён в поиске, строки 87–89 раздела 17, два вопроса владельцу в карте; новые тесты сначала падали (`expected 200 to be 409`, `expected 500 to be 200` — `deadlock detected`, `updated_at` не менялся, текста о сроке оплаты нет), после кода тесты затронутых файлов — `Test Files  17 passed (17)`, `Tests  332 passed (332)`; типы, линтер, формат и `pnpm build` — код 0.
 
 **Часть готова, когда** задачи закоммичены, `pnpm check` — код 0 (или разобранные известные падения под нагрузкой), `pnpm build && bash scripts/e2e-smoke.sh` — зелёный, `check-files.mjs` — 0 расхождений, рост основного файла ≤ 1 000 байт `gzip -9`.
 
@@ -124,7 +127,7 @@
 ## Review Focus
 
 1. **Таблица ссылок** и тест `pg_constraint`: ни один каскад не сработал по живой строке.
-2. **Порядок блокировок** (задача 3): сценарии с настоящим ожиданием; `lockIdentities` обоих клиентов одним вызовом.
+2. **Порядок блокировок** (задача 3): сценарии с настоящим ожиданием; записи клиентов, затем идентичности обоих, перечитанные до последней; отказ `busy` при идущем ходе AI.
 3. **Две открытые сделки** (задачи 2 и 3): порядок «заявки → закрытие → смена клиента», выживает дальше по стадиям, при равенстве старшая, ни одна заявка не отменена.
 4. **Откат**: сбой в середине не оставляет следа ни в одной таблице.
 5. **Повтор и близнец**: второй запрос ничего не меняет.
@@ -246,9 +249,17 @@ export type CustomerMergeResponse = z.infer<typeof CustomerMergeResponseSchema>;
 
 /**
  * Why two customers are not merged: the same record, an erased one, a channel both have, two
- * different numbers, more tags together than a customer can have.
+ * different numbers, more tags together than a customer can have, a turn of the AI under way on a
+ * conversation of the record that goes.
  */
-export const CUSTOMER_MERGE_REFUSALS = ['same', 'erased', 'channel', 'phone', 'tags'] as const;
+export const CUSTOMER_MERGE_REFUSALS = [
+  'same',
+  'erased',
+  'channel',
+  'phone',
+  'tags',
+  'busy',
+] as const;
 export type CustomerMergeRefusal = (typeof CUSTOMER_MERGE_REFUSALS)[number];
 
 /** By the refusal: 400 for `same`, 409 for the rest. */
@@ -258,6 +269,7 @@ export const CustomerMergeErrorCode = {
   channel: 'CUSTOMER_MERGE_CHANNEL',
   phone: 'CUSTOMER_MERGE_PHONE',
   tags: 'CUSTOMER_MERGE_TAGS',
+  busy: 'CUSTOMER_MERGE_BUSY',
 } as const satisfies Record<CustomerMergeRefusal, string>;
 
 /** Query of `GET /api/customers/:id/merge-preview`. */
@@ -867,7 +879,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 **Files:**
 - Create: `apps/api/src/customers/customer-merge.ts`, `apps/api/src/customers/customer-merge-reader.ts`, `apps/api/src/customers/merged-customers.ts`, `apps/api/src/customers/customer-merge.controller.ts`, `apps/api/test/customer-merge-api.int-spec.ts`, `apps/api/test/customer-merge-log.int-spec.ts`
-- Modify: `apps/api/src/customers/customers-admin.module.ts`, `apps/api/src/customers/customers-reader.ts`, `apps/api/src/deals/deal-links.ts`, `apps/api/src/deals/deals-store.ts`, `apps/api/src/deals/deal-refusals.ts`, `apps/api/src/deals/deals-reader.ts`, `apps/api/src/conversations/customer-name.controller.ts`
+- Modify: `apps/api/src/customers/customers-admin.module.ts`, `apps/api/src/customers/customers-reader.ts`, `apps/api/src/deals/deal-links.ts`, `apps/api/src/deals/deals-store.ts`, `apps/api/src/deals/deal-refusals.ts`, `apps/api/src/deals/deals-reader.ts`, `apps/api/src/conversations/customer-name.controller.ts`, `apps/api/src/conversations/customer-erasure.ts`
 
 - [ ] **Step 1: Написать падающие тесты**
 
@@ -887,13 +899,14 @@ import {
   CustomerMergeResponseSchema,
   DealErrorCode,
 } from '@amin/contracts';
-import { asc, eq, inArray } from 'drizzle-orm';
+import { asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { CHANGES_CHANNEL } from '../src/db/change-notifications.js';
 import {
+  aiTurns,
   conversations,
   customerIdentities,
   customerMerges,
@@ -901,6 +914,7 @@ import {
   customers,
   customerTags,
   deals,
+  fileRemovals,
   leads,
   offers,
   settings,
@@ -1260,6 +1274,30 @@ describe('the merge of two customers', () => {
         avatarKey: null,
         profileCheckedAt: null,
       });
+      // No storage in the tests: the key waits in the queue, as it would in the backup window.
+      expect(
+        await world.db
+          .select({ key: fileRemovals.storageKey })
+          .from(fileRemovals)
+          .where(eq(fileRemovals.storageKey, key)),
+      ).toEqual([{ key }]);
+    });
+
+    it('tells the panels of the conversations of the customer that stayed', async () => {
+      const { survivor, other } = await pair();
+      // A trigger keeps updated_at: the time before is the time of the row's last write.
+      const updatedAtOf = async (id: string) => {
+        const [row] = await world.db
+          .select({ updatedAt: conversations.updatedAt })
+          .from(conversations)
+          .where(eq(conversations.id, id));
+        return row!.updatedAt.getTime();
+      };
+      const before = await updatedAtOf(survivor.conversation.id);
+
+      await merge(survivor.customerId, other.customerId);
+
+      expect(await updatedAtOf(survivor.conversation.id)).toBeGreaterThan(before);
     });
 
     it('announces both customers, by id', async () => {
@@ -1346,6 +1384,24 @@ describe('the merge of two customers', () => {
       await world.db.delete(customerTags).where(eq(customerTags.tag, 'лишняя'));
       expect((await merge(survivor.customerId, other.customerId)).statusCode).toBe(200);
       expect(await tagsOf(survivor.customerId)).toHaveLength(CUSTOMER_TAGS_MAX);
+    });
+
+    it('while a turn of the AI is under way on a conversation of the record that goes', async () => {
+      const { survivor, other } = await pair();
+      await world.db.insert(aiTurns).values({
+        conversationId: other.conversation.id,
+        leaseUntil: new Date(Date.now() + 60_000),
+      });
+      await refused(survivor.customerId, other.customerId, CustomerMergeErrorCode.busy);
+    });
+
+    it('not for a turn whose lease ran out', async () => {
+      const { survivor, other } = await pair();
+      await world.db.insert(aiTurns).values({
+        conversationId: other.conversation.id,
+        leaseUntil: HOUR_AGO,
+      });
+      expect((await merge(survivor.customerId, other.customerId)).statusCode).toBe(200);
     });
   });
 
@@ -1554,6 +1610,51 @@ describe('the merge of two customers', () => {
       expect(await world.db.select().from(customerMerges)).toHaveLength(1);
     });
 
+    it('merges that cross, at once: one record each, no orphans, one open deal a customer', async () => {
+      const withIdentities = async () => ({
+        a: await onWhatsapp(await world.deal('lead', ['new'])),
+        b: await onInstagram(await world.deal('booked', ['booked'])),
+      });
+      const without = async () => {
+        const a = await world.deal('lead', ['new']);
+        const b = await world.deal('booked', ['booked']);
+        await world.db
+          .update(conversations)
+          .set({ channel: 'instagram' })
+          .where(eq(conversations.id, b.conversation.id));
+        return { a, b };
+      };
+      for (const make of [withIdentities, without]) {
+        for (let round = 0; round < 4; round += 1) {
+          await world.pool.query('TRUNCATE customers, customer_merges, file_removals CASCADE');
+          const { a, b } = await make();
+          const [c] = await world.db.insert(customers).values({}).returning({ id: customers.id });
+          await note(c!.id, 'Заметка');
+          const answers = await Promise.all(
+            round % 2 === 0
+              ? [merge(a.customerId, b.customerId), merge(b.customerId, c!.id)]
+              : [merge(a.customerId, b.customerId), merge(b.customerId, a.customerId)],
+          );
+          const codes = answers.map((answer) => answer.statusCode);
+          expect(codes.every((code) => code === 200 || code === 404)).toBe(true);
+          expect(codes).toContain(200);
+          const left = await world.db.select({ id: customers.id }).from(customers);
+          const ids = new Set(left.map((row) => row.id));
+          for (const table of [conversations, deals, leads, customerNotes, customerIdentities]) {
+            const rows = await world.db.select({ customerId: table.customerId }).from(table);
+            for (const row of rows) expect(ids.has(row.customerId)).toBe(true);
+          }
+          expect(await world.db.select().from(conversations)).toHaveLength(2);
+          expect(await world.db.select().from(customerNotes)).toHaveLength(1);
+          const open = await world.db
+            .select({ customerId: deals.customerId })
+            .from(deals)
+            .where(isNull(deals.closedAt));
+          expect(new Set(open.map((row) => row.customerId)).size).toBe(open.length);
+        }
+      }
+    }, 60_000);
+
     it('follows the record through a later merge', async () => {
       const { survivor, other } = await pair();
       await merge(survivor.customerId, other.customerId);
@@ -1682,6 +1783,29 @@ describe('the merge of two customers', () => {
         }
       }
     }, 30_000);
+
+    it('with an erasure of a customer without identities: the erasure first, then the merge', async () => {
+      const survivor = await bare();
+      const other = await bare();
+      await world.db
+        .update(conversations)
+        .set({ channel: 'instagram' })
+        .where(eq(conversations.id, other.conversation.id));
+      await inOwnTransaction(async (erasure) => {
+        // The order of the erasure: the record, the customer, then the conversations.
+        await erasure.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+          `customer:${other.customerId}`,
+        ]);
+        await erasure.query('SELECT 1 FROM customers WHERE id = $1 FOR UPDATE', [other.customerId]);
+        const done = merge(survivor.customerId, other.customerId);
+        await world.oneQueryWaits();
+        await erasure.query('SELECT 1 FROM conversations WHERE customer_id = $1 FOR UPDATE', [
+          other.customerId,
+        ]);
+        await erasure.query('COMMIT');
+        expect((await done).statusCode).toBe(200);
+      });
+    });
 
     it('a change of a deal that waited for the merge goes on, on the customer that stayed', async () => {
       const survivor = await onWhatsapp(await bare());
@@ -2207,7 +2331,7 @@ export class CustomerMergeReader {
 ```ts
 import type { CustomerMergeRefusal } from '@amin/contracts';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { avatarKeyOf } from '../channels/whatsapp/whatsapp-profiles.js';
@@ -2218,6 +2342,7 @@ import { announce } from '../db/change-notifications.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import {
+  aiTurns,
   conversations,
   type DealRow,
   customerIdentities,
@@ -2276,11 +2401,13 @@ const MERGE_EVENT_COMMENT = 'Объединены две записи клиен
 /**
  * The merge of two customers (stage 8, part 9; the spec of the CRM, section 11.3): `survivorId`
  * stays, `otherId` goes, and it cannot be undone. One transaction; a refusal is decided before the
- * first write. The order of the locks is this part's own (its plan says why): the identities of
- * both (a message of either waits), the conversations `FOR NO KEY UPDATE` (a reply of the AI, which
- * locks one and then writes the customer, waits or finishes first; the job's reference to a
- * conversation is not stopped), the customers `FOR UPDATE`, the deals, the leads. The deal that
- * closes hands over its leads before it closes, so `merged` cancels none of them (section 5.6).
+ * first write. The order of the locks is this part's own (its plan says why): the records of both
+ * (an erasure waits), the identities of both (a message of either waits), the conversations
+ * `FOR NO KEY UPDATE` (no turn of the AI may be under way on those of `otherId`; a reply of the
+ * AI, which locks one and then writes the customer, waits or finishes first; the job's reference
+ * to a conversation is not stopped), the customers `FOR UPDATE`, the deals, the leads. The deal
+ * that closes hands over its leads before it closes, so `merged` cancels none of them (section
+ * 5.6).
  * The log names the manager, the two ids and the counts — never a name, a number or a tag.
  */
 @Injectable()
@@ -2349,23 +2476,34 @@ export class CustomerMerge {
     if (before !== undefined) return { kind: 'already', customerId: before };
 
     const both = [survivorId, otherId];
-    await lockIdentities(
-      tx,
-      await tx
-        .select({
-          channel: customerIdentities.channel,
-          kind: customerIdentities.kind,
-          externalId: customerIdentities.externalId,
-        })
-        .from(customerIdentities)
-        .where(inArray(customerIdentities.customerId, both)),
-    );
+    // The two records first: a customer without identities has nothing else that puts an erasure
+    // and a merge one after the other.
+    for (const id of [...both].sort()) {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`customer:${id}`}, 0))`);
+    }
+    await this.#lockIdentitiesOf(tx, both);
     await tx
       .select({ id: conversations.id })
       .from(conversations)
       .where(inArray(conversations.customerId, both))
       .orderBy(asc(conversations.id))
       .for('no key update');
+    // A turn of the AI under way on a conversation of the record that goes would lose the lead it
+    // makes (ai-leads.ts reads that customer `FOR SHARE` and finds the row gone: the turn fails).
+    // No turn starts meanwhile: taking one locks the conversation, held here.
+    const [busy] = await tx
+      .select({ id: aiTurns.id })
+      .from(aiTurns)
+      .innerJoin(conversations, eq(conversations.id, aiTurns.conversationId))
+      .where(
+        and(
+          eq(conversations.customerId, otherId),
+          eq(aiTurns.status, 'running'),
+          gt(aiTurns.leaseUntil, sql`now()`),
+        ),
+      )
+      .limit(1);
+    if (busy !== undefined) return { kind: 'refused', refusal: 'busy' };
     const rows = await tx
       .select()
       .from(customers)
@@ -2447,6 +2585,11 @@ export class CustomerMerge {
           .set({ customerId: survivorId })
           .where(eq(conversations.customerId, otherId))
       ).rowCount ?? 0;
+    // The panels read the name of a conversation from its customer: all of them show the new one.
+    await tx
+      .update(conversations)
+      .set({ updatedAt: sql`now()` })
+      .where(eq(conversations.customerId, survivorId));
     counts.leads =
       (await tx.update(leads).set({ customerId: survivorId }).where(eq(leads.customerId, otherId)))
         .rowCount ?? 0;
@@ -2502,6 +2645,32 @@ export class CustomerMerge {
     await announce(tx, { type: 'customer.updated', customerId: survivorId });
     await announce(tx, { type: 'customer.updated', customerId: otherId });
     return { kind: 'merged', customerId: survivorId, counts, files };
+  }
+
+  /**
+   * The identities of both, locked; read again until none is new: a message stored while the
+   * first read waited may have given one of them an identity more.
+   */
+  async #lockIdentitiesOf(tx: Tx, both: readonly string[]): Promise<void> {
+    const locked = new Set<string>();
+    for (;;) {
+      const identities = await tx
+        .select({
+          channel: customerIdentities.channel,
+          kind: customerIdentities.kind,
+          externalId: customerIdentities.externalId,
+        })
+        .from(customerIdentities)
+        .where(inArray(customerIdentities.customerId, [...both]));
+      const fresh = identities.filter(
+        (identity) => !locked.has(`${identity.channel}:${identity.kind}:${identity.externalId}`),
+      );
+      if (fresh.length === 0) return;
+      await lockIdentities(tx, fresh);
+      for (const identity of fresh) {
+        locked.add(`${identity.channel}:${identity.kind}:${identity.externalId}`);
+      }
+    }
   }
 
   async #side(tx: Tx, id: string, row: { erasedAt: Date | null; phone: string | null }) {
@@ -2818,6 +2987,17 @@ edit('apps/api/src/deals/deal-refusals.ts', [
      "  not_closed: [HttpStatus.CONFLICT, DealErrorCode.notClosed, 'The deal is open'],\n"
      "  merged: [\n    HttpStatus.CONFLICT,\n    DealErrorCode.merged,\n    'The deal closed in a merge of its customers',\n  ],\n"),
 ])
+edit('apps/api/src/conversations/customer-erasure.ts', [
+    ("    // The identities first, the rows after: the order in which a message is stored.\n"
+     "    await lockIdentities(tx, await identitiesOf());\n",
+     "    // The record first, as a merge takes it (stage 8, part 9): a customer without identities has\n"
+     "    // nothing else that puts the two one after the other.\n"
+     "    await tx.execute(\n"
+     "      sql`SELECT pg_advisory_xact_lock(hashtextextended(${`customer:${customerId}`}, 0))`,\n"
+     "    );\n"
+     "    // The identities first, the rows after: the order in which a message is stored.\n"
+     "    await lockIdentities(tx, await identitiesOf());\n"),
+])
 edit('apps/api/src/conversations/customer-name.controller.ts', [
     ("    const found = await withoutCustomerData('name a customer', () =>\n"
      "      this.db.transaction(async (tx) => {\n"
@@ -2992,6 +3172,36 @@ describe('the merge of two customers', () => {
     expect(
       api.calls().some((call) => call.route.includes('/merge') && call.route.startsWith('POST')),
     ).toBe(false);
+  });
+
+  it('warns that the term of payment of a booked deal that closes may not move', async () => {
+    const api = signedIn(MANAGER);
+    withMerge(
+      api,
+      previewOf({
+        openDeals: { keptId: DEAL, keptStage: 'paid', closedId: OTHER_ID, closedStage: 'booked' },
+      }),
+    );
+    const { user } = renderAt(page);
+
+    const dialog = await chooseOther(user);
+
+    expect(
+      await within(dialog).findByText(
+        'Закрываемая сделка уже на стадии «Бронь»: её срок оплаты и напоминание о нём не перейдут, если оставшаяся сделка не на «Брони».',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says nothing of a term of payment when the deal that closes is not booked yet', async () => {
+    const api = signedIn(MANAGER);
+    withMerge(api);
+    const { user } = renderAt(page);
+
+    const dialog = await chooseOther(user);
+
+    expect(await within(dialog).findByText(/Останется сделка/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/срок оплаты/)).not.toBeInTheDocument();
   });
 
   it('merges only once the word is typed, and says it is done', async () => {
@@ -3190,9 +3400,11 @@ export function useMergeCustomers(id: string) {
 ```tsx
 import {
   CUSTOMER_MERGE_WORD,
+  CUSTOMER_TAGS_MAX,
   type CustomerMergePreview,
   CustomerMergeErrorCode,
   CUSTOMER_MERGE_REFUSALS,
+  type DealStage,
   formatPhoneNumber,
 } from '@amin/contracts';
 import {
@@ -3219,6 +3431,9 @@ import { useMergeCandidates, useMergeCustomers, useMergePreview } from './use-me
 
 type Party = CustomerMergePreview['survivor'];
 
+/** The stages of a deal with a term of payment: the one that closes loses it (part 9). */
+const BOOKED_ON: readonly DealStage[] = ['booked', 'paid', 'in_trip'];
+
 /** The text for a refused merge, by the API's code. */
 function mergeError(error: unknown, t: TFunction<'deals'>, common: TFunction): string {
   const refusal = CUSTOMER_MERGE_REFUSALS.find((name) =>
@@ -3226,7 +3441,7 @@ function mergeError(error: unknown, t: TFunction<'deals'>, common: TFunction): s
   );
   return refusal === undefined
     ? errorMessage(error, common)
-    : t(`customer.merge.refusals.${refusal}`);
+    : t(`customer.merge.refusals.${refusal}`, { max: CUSTOMER_TAGS_MAX });
 }
 
 function PartyCard({ party, heading }: { party: Party; heading: string }) {
@@ -3295,7 +3510,7 @@ function Confirm({
       </Group>
       {refusal !== null ? (
         <Alert color="orange" role="alert">
-          {t(`customer.merge.refusals.${refusal}`)}
+          {t(`customer.merge.refusals.${refusal}`, { max: CUSTOMER_TAGS_MAX })}
         </Alert>
       ) : (
         <>
@@ -3315,6 +3530,13 @@ function Confirm({
               <List.Item>
                 {t('customer.merge.openDeals', {
                   kept: t(`stages.${openDeals.keptStage}`),
+                  closed: t(`stages.${openDeals.closedStage}`),
+                })}
+              </List.Item>
+            )}
+            {openDeals !== null && BOOKED_ON.includes(openDeals.closedStage) && (
+              <List.Item>
+                {t('customer.merge.closedBooked', {
                   closed: t(`stages.${openDeals.closedStage}`),
                 })}
               </List.Item>
@@ -3401,8 +3623,12 @@ export function MergeCustomersDialog({
                 key={customer.id}
                 variant="default"
                 justify="flex-start"
+                fullWidth
                 h="auto"
                 py={6}
+                styles={{
+                  label: { whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: 'start' },
+                }}
                 onClick={() => setChosen(customer.id)}
               >
                 {`${title}${customer.phone === null || title === formatPhoneNumber(customer.phone) ? '' : `, ${formatPhoneNumber(customer.phone)}`} · ${channels.map((channel) => common(`conversations.channels.${channel}`)).join(', ')}`}
@@ -3530,6 +3756,8 @@ edit('apps/admin/src/i18n/ru-deals.ts', [
      "        'Номер, имя, язык и источник возьмутся у второй записи, если у оставшейся их нет. Отличающиеся имена и источник будут записаны заметкой.',\n"
      "      openDeals:\n"
      "        'Останется сделка на стадии «{{kept}}». Вторая открытая сделка («{{closed}}») закроется с причиной «Объединена с другой»; её заявки перейдут к оставшейся и не будут отменены.',\n"
+     "      closedBooked:\n"
+     "        'Закрываемая сделка уже на стадии «{{closed}}»: её срок оплаты и напоминание о нём не перейдут, если оставшаяся сделка не на «Брони».',\n"
      "      final: 'Объединение нельзя отменить: разделить клиентов обратно будет невозможно.',\n"
      "      wordLabel: 'Напишите «{{word}}», чтобы подтвердить',\n"
      "      submit: 'Объединить',\n"
@@ -3539,7 +3767,8 @@ edit('apps/admin/src/i18n/ru-deals.ts', [
      "        channel:\n"
      "          'Объединить нельзя: у обоих клиентов есть один и тот же канал. У одного клиента в канале может быть только один диалог.',\n"
      "        phone: 'Объединить нельзя: у клиентов разные номера телефона.',\n"
-     "        tags: 'Объединить нельзя: вместе получится больше 20 меток. Уберите лишние в одной из карточек.',\n"
+     "        tags: 'Объединить нельзя: вместе получится больше {{max}} меток. Уберите лишние в одной из карточек.',\n"
+     "        busy: 'Сейчас AI отвечает этому клиенту. Попробуйте через минуту.',\n"
      "      },\n"
      "    },\n"),
     ("      noteForbidden: 'Удалить заметку может её автор или администратор',\n",
@@ -3855,7 +4084,7 @@ edit(CRM, [
      "| `POST /customers/:id/merge` | Объединение (часть 9, раздел 11.3): `{ otherId, confirm }`, `:id` остаётся; только `admin` (решение владельца 2026-11-10) |\n"
      "| `GET /customers/:id/merge-preview`, `GET /customers/:id/merge-candidates` | Что сделает объединение; поиск второго клиента по имени и номеру **[решение автора]** |\n"),
     ("`POST /customers/:id/merge { otherId }`, оба клиента не стёрты, клиенты не совпадают. Блокировки — как в стирании (`lockIdentities`, клиенты в порядке id). Двух диалогов в одном канале у клиента быть не может: при совпадении канала — отказ 409.",
-     "`POST /customers/:id/merge { otherId, confirm }`, оба клиента не стёрты, клиенты не совпадают. `:id` остаётся, `otherId` удаляется **[решение автора]**. Блокировки **[решение автора]**: идентичности обоих (`lockIdentities`, одним вызовом) → диалоги обоих `FOR NO KEY UPDATE` по id → клиенты `FOR UPDATE` по id → сделки → заявки. Порядок «диалог раньше клиента» обратен стиранию намеренно: ответ AI держит диалог и пишет клиента, а `FOR NO KEY UPDATE` не мешает внешним ключам задачи `deal.sweep` (план части 9). Двух диалогов в одном канале у клиента быть не может: при совпадении канала по диалогам или идентичностям — отказ 409 (по идентичностям — **[решение автора]**, принято владельцем 2026-11-10)."),
+     "`POST /customers/:id/merge { otherId, confirm }`, оба клиента не стёрты, клиенты не совпадают. `:id` остаётся, `otherId` удаляется **[решение автора]**. Блокировки **[решение автора]**: записи обоих (advisory-блокировка `customer:<id>` по id; стирание берёт её же для своего клиента) → идентичности обоих (`lockIdentities`; перечитываются, пока не останется новых) → диалоги обоих `FOR NO KEY UPDATE` по id (пока на диалогах второй записи идёт ход AI — отказ 409 `CUSTOMER_MERGE_BUSY`) → клиенты `FOR UPDATE` по id → сделки → заявки. Порядок «диалог раньше клиента» обратен стиранию намеренно: ответ AI держит диалог и пишет клиента, а `FOR NO KEY UPDATE` не мешает внешним ключам задачи `deal.sweep` (план части 9). Двух диалогов в одном канале у клиента быть не может: при совпадении канала по диалогам или идентичностям — отказ 409 (по идентичностям — **[решение автора]**, принято владельцем 2026-11-10)."),
     ("Основная заявка, сумма и даты оставшейся сделки пересчитываются по обычному правилу (разделы 4.1 и 5.3).\n",
      "Основная заявка, сумма и даты оставшейся сделки пересчитываются по обычному правилу (разделы 4.1 и 5.3).\n\n"
      "Решения владельца 2026-11-10: объединяет только `admin` (маршрут, предпросмотр, поиск, кнопка; менеджеру 403); `consent_at` — более раннее из двух (**показать юристу**: согласие одной записи переходит к объединённой).\n\n"
@@ -3863,9 +4092,9 @@ edit(CRM, [
      "- След — таблица `customer_merges` (миграция `0048`): какая запись ушла, в какую, кто, числа; ни имён, ни номеров, стирание её не трогает. Повтор отвечает 200 с `alreadyMerged`; `GET /customers/:id` ушедшей записи отдаёт карточку оставшейся, панель переходит на её адрес.\n"
      "- Подтверждение — слово «объединить» в окне и в теле запроса.\n"
      "- Запись клиента: имена, номер, язык — у оставшегося, иначе у второго; источник — у оставшегося, иначе у второго, уточнение идёт за источником. Значения второго, которые не перешли, — заметкой менеджера на оставшемся.\n"
-     "- Два разных номера — 409; метки вместе больше 20 — 409, без обрезки.\n"
+     "- Два разных номера — 409; метки вместе больше 20 — 409, без обрезки; ход AI на диалогах второй записи — 409 `CUSTOMER_MERGE_BUSY`.\n"
      "- Картинка профиля второго удаляется после коммита; если у оставшегося её не было, `whatsapp.contacts` спросит заново.\n"
-     "- Оставшаяся сделка берёт ответственного и (на `booked`) срок оплаты закрытой, если у неё пусто; `synced_at` пустеет; проигравшая — запись `lost`, оставшаяся — запись `comment`.\n"
+     "- Оставшаяся сделка берёт ответственного и (на `booked`) срок оплаты закрытой, если у неё пусто; если закрываемая уже на «Брони» или дальше, окно предупреждает, что её срок оплаты может не перейти; `touched_at` — время объединения (таймер «застряла» начинается заново); `synced_at` пустеет; проигравшая — запись `lost`, оставшаяся — запись `comment`.\n"
      "- Сделку с причиной `merged` нельзя вернуть в работу: 409 `DEAL_MERGED`.\n"
      "- Поиск второго клиента: до 10 совпадений, не короче двух знаков, стёртых нет.\n"
      "- Черновик ответа ключён по диалогу и живёт до отправки или выхода из панели.\n"),
@@ -3875,7 +4104,7 @@ ROWS = [
     ("Объединение клиентов — только `admin`: маршрут, предпросмотр, поиск и кнопка; менеджеру 403 (**решение владельца 2026-11-10**, вопрос 10 карты)", "10, 11.3"),
     ("`consent_at` при объединении — более раннее из двух (**решение владельца 2026-11-10**; показать юристу)", "11.3"),
     ("Объединение: `:id` остаётся, `otherId` удаляется; подтверждение словом и в запросе", "11.3"),
-    ("Порядок блокировок объединения: идентичности → диалоги `FOR NO KEY UPDATE` → клиенты → сделки → заявки", "11.3"),
+    ("Порядок блокировок объединения: записи клиентов (advisory, их же берёт стирание) → идентичности → диалоги `FOR NO KEY UPDATE` → клиенты → сделки → заявки", "11.3"),
     ("След `customer_merges`: только id и числа, остаётся после стирания; повтор — `alreadyMerged`; адрес ушедшей записи ведёт к оставшейся (принято владельцем 2026-11-10)", "11.3"),
     ("`GET /customers/:id/merge-preview` и `merge-candidates` для окна объединения", "7, 11.3"),
     ("Отказ 409 при совпадении канала и по идентичностям; разные номера — отказ 409 (принято владельцем 2026-11-10)", "11.3"),
@@ -3887,6 +4116,9 @@ ROWS = [
     ("Сделку с причиной `merged` вернуть нельзя", "5.7, 11.3"),
     ("Запись имени клиента и обновление диалогов — две записи, не одна транзакция", "11.3"),
     ("Черновик ответа ключён по диалогу, не хранится вне вкладки", "8.4"),
+    ("Ход AI на диалогах второй записи (`ai_turns.status = 'running'`, аренда не истекла) — отказ 409 `CUSTOMER_MERGE_BUSY`: иначе ход теряет заявку и падает целиком", "11.3"),
+    ("Закрываемая сделка на «Брони» или дальше: окно предупреждает, что её срок оплаты и напоминание не перейдут, если оставшаяся не на «Брони»; отказывать ли — вопрос владельцу", "11.3"),
+    ("Объединение и стирание сначала берут advisory-блокировку записи клиента (`customer:<id>`): у клиента без идентичностей иначе ничто не ставит их одно за другим", "11.3, 13"),
 ]
 crm = Path(CRM)
 lines = crm.read_text().split('\n')
@@ -3901,7 +4133,7 @@ print('section 17: rows', first, 'to', first + len(ROWS) - 1)
 MAIN = 'docs/superpowers/specs/2026-10-05-travel-platform-design.md'
 edit(MAIN, [
     ("иначе это две записи, которые менеджер может объединить вручную.",
-     "иначе это две записи, которые менеджер может объединить вручную (этап 8, часть 9: только вручную, с подтверждением; при совпадении канала — отказ)."),
+     "иначе это две записи, которые администратор может объединить вручную (этап 8, часть 9: только вручную, с подтверждением; при совпадении канала — отказ)."),
     ("| `POST /customers/:id/merge` | Объединение дублей (этап 8, часть 9) |\n",
      "| `POST /customers/:id/merge`, `GET /customers/:id/merge-preview`, `GET /customers/:id/merge-candidates` | Объединение дублей (этап 8, часть 9): только `admin` (решение владельца 2026-11-10), подтверждение словом «объединить», необратимо; `:id` остаётся. Предпросмотр и поиск второго клиента |\n"),
 ])
@@ -3917,7 +4149,9 @@ edit(MAP, [
     ("| Часть 8 | Объединение: метки двух клиентов вместе могут превысить 20 — обрезать или отказать; `PATCH /customers/:id` держит клиента `FOR NO KEY UPDATE` | Часть 9 |\n",
      "| Часть 8 | Объединение: метки двух клиентов вместе могут превысить 20 — обрезать или отказать; `PATCH /customers/:id` держит клиента `FOR NO KEY UPDATE` | Часть 9 |\n"
      "| Часть 9 | Панели, открытые в момент объединения: у карточки второй записи перечитывание уводит на оставшуюся; форма правки, начатая на удалённой записи, получит 404 | Принято |\n"
-     "| Часть 9 | Стирание читает идентичности один раз до блокировок: сообщение под идентичностью, перенесённой объединением в те же миллисекунды, может записаться после стирания. Окно — одновременные стирание, объединение и сообщение одного клиента | Отдельная мелкая правка |\n"
+     "| Часть 9 | Стирание читает идентичности один раз до блокировок: сообщение под идентичностью, перенесённой объединением в те же миллисекунды, может записаться после стирания. Окно — одновременные стирание, объединение и сообщение одного клиента | Закрыто в части 9: стирание и объединение сначала берут блокировку записи клиента (`customer:<id>`) |\n"
+     "| Часть 9 | Закрываемая сделка на «Брони» или дальше: сейчас только предупреждение в окне; отказывать ли в объединении | Вопрос владельцу |\n"
+     "| Часть 9 | Основная заявка после объединения — самая новая неотменённая (4.1): у сделки на «Брони» и дальше может стать основной заявка «в работе» вместо забронированной; считать ли основную среди забронированных и оплаченных | Вопрос владельцу |\n"
      ),
     ("(следующие части добавляются по мере слияния)\n",
      "**Часть 9 (объединение клиентов), не слита: ждёт проверки.** План `09-merge.md`, 6 задач, миграция `0048_customer_merges`. Применена автором один раз на `256b612`; полный `pnpm check`: 3 падения из 4543, `samo-prices` под нагрузкой и два ожидания числа миграций и индексов (исправлены); `pnpm build` — 0, основной файл 136 660 байт (+412), `e2e-smoke.sh` — `4 passed`. Объединяет только `admin` (решение владельца 2026-11-10). Итоги проверки дописываются при слиянии.\n\n(следующие части добавляются по мере слияния)\n"),
@@ -3926,7 +4160,7 @@ print('edited')
 PY
 ```
 
-Expected: `section 17: rows N to N+14` и `edited`. Настоящий вывод: ``section 17: rows 72 to 86`, `edited``.
+Expected: `section 17: rows N to N+17` и `edited`. Настоящий вывод: ``section 17: rows 72 to 86`, `edited`` (до исправлений проверки; три строки 87–89 внесены правкой исправлений).
 
 - [ ] **Step 2: Пустой diff по путям AI**
 

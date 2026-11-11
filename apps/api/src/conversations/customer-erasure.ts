@@ -148,6 +148,11 @@ export class CustomerErasure {
         })
         .from(customerIdentities)
         .where(eq(customerIdentities.customerId, customerId));
+    // The record first, as a merge takes it (stage 8, part 9): a customer without identities has
+    // nothing else that puts the two one after the other.
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtextextended(${`customer:${customerId}`}, 0))`,
+    );
     // The identities first, the rows after: the order in which a message is stored.
     await lockIdentities(tx, await identitiesOf());
     const [customer] = await tx
