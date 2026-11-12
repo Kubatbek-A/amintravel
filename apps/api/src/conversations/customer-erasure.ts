@@ -266,6 +266,9 @@ export class CustomerErasure {
             .set({
               status: 'expired',
               storageKey: null,
+              // A photo of a hotel sent by its link (`linked`): the check of the table wants no link
+              // without that status.
+              sourceUrl: null,
               fileName: null,
               error: null,
               extractStatus: null,

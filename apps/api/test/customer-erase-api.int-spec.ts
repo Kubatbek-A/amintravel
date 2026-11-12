@@ -724,6 +724,39 @@ describe('the erasure of a customer', () => {
     }
   });
 
+  it('expires a photo of a hotel sent by its link, and clears the link', async () => {
+    const conversation = await fixtures.conversation({ phone: numberOf(), name: 'Асель' });
+    const [reply] = await db
+      .insert(messages)
+      .values({
+        conversationId: conversation.id,
+        channel: 'whatsapp',
+        direction: 'out',
+        author: 'ai',
+        type: 'image',
+        status: 'sent',
+        occurredAt: PAST,
+      })
+      .returning({ id: messages.id });
+    const [photo] = await db
+      .insert(attachments)
+      .values({
+        messageId: reply!.id,
+        position: 0,
+        status: 'linked',
+        sourceUrl: 'https://img.example.com/hotels/1.jpg',
+      })
+      .returning({ id: attachments.id });
+
+    expect((await erase(conversation.customerId, { confirm: 'удалить' })).statusCode).toBe(200);
+
+    const [left] = await db
+      .select({ status: attachments.status, sourceUrl: attachments.sourceUrl })
+      .from(attachments)
+      .where(eq(attachments.id, photo!.id));
+    expect(left).toEqual({ status: 'expired', sourceUrl: null });
+  });
+
   it('erases the events of Instagram that name the customer’s IGSID, and no other', async () => {
     const conversation = await fixtures.conversation({ phone: numberOf(), name: 'Асель' });
     const igsid = `8${String(Math.floor(Math.random() * 1e15)).padStart(15, '0')}`;

@@ -111,7 +111,7 @@
 | Возврат проигравшей сделки | `reopen` — 409 `DEAL_MERGED`, кнопки нет | Перенос части 4: её заявки ушли, вернуть её значит снова развести одного клиента |
 | `customer_merges` и стирание | Строки остаются | Только случайные id и числа, как и строка стёртого клиента. Принято владельцем 2026-11-10 |
 
-**Отступления при применении** (внесены в текст плана): (1) тест «holds a message that arrives meanwhile» сначала шёл через Instagram: правило Instagram в тестах не пускает контакт, `recordInbound` отвечал `refused` и не ждал (`Error: 1 queries wait`); тест переведён на WhatsApp — уходящая запись с номером, номер записан в `whatsapp.allowedNumbers` на время теста, проверяется ещё и `conversationId`; код продукта не менялся; (2) формат Prettier в созданных файлах задач 1–5 и в строке `merged` файла `deal-refusals.ts` — внесён в блоки плана; спецификация контракта задачи 1 переформатирована коммитом задачи 3; (3) решения владельца 2026-11-10 (только `admin`, раннее `consent_at`, принятые пункты) внесены в текст до применения; (4) строки раздела 17 скрипт пронумеровал сам: 72–86 (в основе последней была 71); (5) исправления после построчной проверки внесены точечно и в код ветки, и в этот текст: отказ `busy` при идущем ходе AI, блокировка записи клиента в объединении и стирании и перечитывание идентичностей, `updated_at` диалогов оставшейся записи, предупреждение о сроке оплаты закрываемой сделки на «Брони» и дальше, число меток в тексте отказа, перенос длинных имён в поиске, строки 87–89 раздела 17, два вопроса владельцу в карте; новые тесты сначала падали (`expected 200 to be 409`, `expected 500 to be 200` — `deadlock detected`, `updated_at` не менялся, текста о сроке оплаты нет), после кода тесты затронутых файлов — `Test Files  17 passed (17)`, `Tests  332 passed (332)`; типы, линтер, формат и `pnpm build` — код 0.
+**Отступления при применении** (внесены в текст плана): (1) тест «holds a message that arrives meanwhile» сначала шёл через Instagram: правило Instagram в тестах не пускает контакт, `recordInbound` отвечал `refused` и не ждал (`Error: 1 queries wait`); тест переведён на WhatsApp — уходящая запись с номером, номер записан в `whatsapp.allowedNumbers` на время теста, проверяется ещё и `conversationId`; код продукта не менялся; (2) формат Prettier в созданных файлах задач 1–5 и в строке `merged` файла `deal-refusals.ts` — внесён в блоки плана; спецификация контракта задачи 1 переформатирована коммитом задачи 3; (3) решения владельца 2026-11-10 (только `admin`, раннее `consent_at`, принятые пункты) внесены в текст до применения; (4) строки раздела 17 скрипт пронумеровал сам: 72–86 (в основе последней была 71); (5) исправления после построчной проверки внесены точечно и в код ветки, и в этот текст: отказ `busy` при идущем ходе AI, блокировка записи клиента в объединении и стирании и перечитывание идентичностей, `updated_at` диалогов оставшейся записи, предупреждение о сроке оплаты закрываемой сделки на «Брони» и дальше, число меток в тексте отказа, перенос длинных имён в поиске, строки 87–89 раздела 17, два вопроса владельцу в карте; новые тесты сначала падали (`expected 200 to be 409`, `expected 500 to be 200` — `deadlock detected`, `updated_at` не менялся, текста о сроке оплаты нет), после кода тесты затронутых файлов — `Test Files  17 passed (17)`, `Tests  332 passed (332)`; типы, линтер, формат и `pnpm build` — код 0. (6) Итоговая проверка: стирание блокирует идентичности тем же циклом, что объединение (`lockIdentitiesOfCustomers` в `identity-locks.ts`), аренда хода — по `clock_timestamp()`. (7) Вне плана, найдено на сервере 2026-11-12: стирание клиента, которому бот отправлял фото отеля ссылкой, падало 500 (`23514`, `attachments_source_url_check`: `linked` ⇔ `source_url`) — стирание ставило `expired`, не очищая `source_url`; теперь очищает (пара правки `customer-erasure.ts` и тест «expires a photo of a hotel sent by its link» в шаге 4 задачи API). Очистка по сроку (`attachment-retention.ts`) берёт только `stored` — там упущения нет. `expired` с `source_url` ограничение не допускает, поэтому условие `where` не менялось.
 
 **Часть готова, когда** задачи закоммичены, `pnpm check` — код 0 (или разобранные известные падения под нагрузкой), `pnpm build && bash scripts/e2e-smoke.sh` — зелёный, `check-files.mjs` — 0 расхождений, рост основного файла ≤ 1 000 байт `gzip -9`.
 
@@ -2973,6 +2973,11 @@ edit('apps/api/src/conversations/customer-erasure.ts', [
      "    await lockIdentitiesOfCustomers(tx, [customerId]);\n"),
     ("import { lockIdentities } from './identity-locks.js';\n",
      "import { lockIdentitiesOfCustomers } from './identity-locks.js';\n"),
+    ("              status: 'expired',\n              storageKey: null,\n              fileName: null,\n",
+     "              status: 'expired',\n              storageKey: null,\n"
+     "              // A photo of a hotel sent by its link (`linked`): the check of the table wants no link\n"
+     "              // without that status.\n"
+     "              sourceUrl: null,\n              fileName: null,\n"),
 ])
 edit('apps/api/src/conversations/identity-locks.ts', [
     ("import { sql } from 'drizzle-orm';\n"
@@ -3126,6 +3131,41 @@ edit('apps/api/test/customer-erase-api.int-spec.ts', [
      '        await db.delete(customers).where(eq(customers.id, created));\n'
      '      }\n'
      '    }\n'
+     '  });\n'
+     '\n'
+     "  it('erases the events of Instagram that name the customer’s IGSID, and no other', async () => {\n"),
+    ("  it('erases the events of Instagram that name the customer’s IGSID, and no other', async () => {\n",
+     "  it('expires a photo of a hotel sent by its link, and clears the link', async () => {\n"
+     "    const conversation = await fixtures.conversation({ phone: numberOf(), name: 'Асель' });\n"
+     '    const [reply] = await db\n'
+     '      .insert(messages)\n'
+     '      .values({\n'
+     '        conversationId: conversation.id,\n'
+     "        channel: 'whatsapp',\n"
+     "        direction: 'out',\n"
+     "        author: 'ai',\n"
+     "        type: 'image',\n"
+     "        status: 'sent',\n"
+     '        occurredAt: PAST,\n'
+     '      })\n'
+     '      .returning({ id: messages.id });\n'
+     '    const [photo] = await db\n'
+     '      .insert(attachments)\n'
+     '      .values({\n'
+     '        messageId: reply!.id,\n'
+     '        position: 0,\n'
+     "        status: 'linked',\n"
+     "        sourceUrl: 'https://img.example.com/hotels/1.jpg',\n"
+     '      })\n'
+     '      .returning({ id: attachments.id });\n'
+     '\n'
+     "    expect((await erase(conversation.customerId, { confirm: 'удалить' })).statusCode).toBe(200);\n"
+     '\n'
+     '    const [left] = await db\n'
+     '      .select({ status: attachments.status, sourceUrl: attachments.sourceUrl })\n'
+     '      .from(attachments)\n'
+     '      .where(eq(attachments.id, photo!.id));\n'
+     "    expect(left).toEqual({ status: 'expired', sourceUrl: null });\n"
      '  });\n'
      '\n'
      "  it('erases the events of Instagram that name the customer’s IGSID, and no other', async () => {\n"),
@@ -4287,6 +4327,7 @@ edit(MAP, [
      "| Часть 9 | Основная заявка после объединения — самая новая неотменённая (4.1): у сделки на «Брони» и дальше может стать основной заявка «в работе» вместо забронированной; считать ли основную среди забронированных и оплаченных | Вопрос владельцу |\n"
      "| Часть 9 | Второй круг блокировок идентичностей (объединение и стирание) может встретить сообщение под двумя идентичностями: 40P01, одна транзакция снимается — сообщение обработчик повторит, объединение или стирание вернёт 500 и администратор повторит (проба 2026-11-12). Вариант: со второго круга `pg_try_advisory_xact_lock`, при неудаче — отказ `busy` | Раздел 8 карты |\n"
      "| Часть 9 | Предупреждение о сроке оплаты показывается и для закрываемой сделки на «Оплате» и «В поездке», где срока обычно нет; уточнить вместе с ответом владельца | Вопрос владельцу |\n"
+     "| Часть 9 | Стирание клиента, которому бот отправлял фото отеля ссылкой, падало 500 (`23514`, `attachments_source_url_check`): вложение получало `expired`, но сохраняло `source_url` (найдено на сервере 2026-11-12) | Закрыто в части 9: стирание очищает `source_url`, тест |\n"
      ),
     ("(следующие части добавляются по мере слияния)\n",
      "**Часть 9 (объединение клиентов), не слита: ждёт проверки.** План `09-merge.md`, 6 задач, миграция `0048_customer_merges`. Применена автором один раз на `256b612`; полный `pnpm check`: 3 падения из 4543, `samo-prices` под нагрузкой и два ожидания числа миграций и индексов (исправлены); `pnpm build` — 0, основной файл 136 660 байт (+412), `e2e-smoke.sh` — `4 passed`. Объединяет только `admin` (решение владельца 2026-11-10). Итоги проверки дописываются при слиянии.\n\n(следующие части добавляются по мере слияния)\n"),
