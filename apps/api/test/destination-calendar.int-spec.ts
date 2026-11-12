@@ -174,6 +174,7 @@ describe('DestinationCalendar', () => {
         departure: 'Бишкек',
         blockDates: ['2026-12-04', '2026-12-11'],
         otherDays: 1,
+        otherDates: [expect.stringMatching(/^2026-12-\d{2}$/)],
         blockTours: ['EG: Шарм-Эль-Шейх из Бишкека (BLOCK: Red Sea Airlines)'],
         otherTours: ['EG: Шарм-Эль-Шейх из Бишкека (GDS)'],
       },

@@ -27,8 +27,10 @@ import {
 } from '../conversations/system-notes.js';
 import type { StoredHotelAmenity, StoredHotelRoom } from '../db/schema.js';
 import {
+  type DestinationDeparture,
   DestinationCalendar,
   type DestinationOption,
+  isBlockTour,
   NO_DESTINATIONS,
 } from '../destinations/destination-calendar.js';
 import { isStopped, type StopList, stopList } from '../destinations/stopped-destinations.js';
@@ -446,6 +448,29 @@ function tourForAi(name: string): string {
     .replace(/^Dynamic\s+/iu, '');
 }
 
+/**
+ * The days of departure of a city in each month of the window (stage 9, part 1): on a block of
+ * seats and of other flights, the months in order.
+ */
+function monthsOf(
+  departure: DestinationDeparture,
+): { month: string; block_days: number; other_days: number }[] {
+  const months = new Map<string, { block_days: number; other_days: number }>();
+  const count = (dates: readonly string[], field: 'block_days' | 'other_days') => {
+    for (const date of dates) {
+      const month = date.slice(0, 7);
+      const row = months.get(month) ?? { block_days: 0, other_days: 0 };
+      row[field] += 1;
+      months.set(month, row);
+    }
+  };
+  count(departure.blockDates, 'block_days');
+  count(departure.otherDates, 'other_days');
+  return [...months.entries()]
+    .sort(([one], [other]) => (one < other ? -1 : 1))
+    .map(([month, row]) => ({ month, ...row }));
+}
+
 /** A country of `suggest_destinations` as the model reads it. */
 function destinationForAi(option: DestinationOption): Record<string, unknown> {
   return {
@@ -470,6 +495,7 @@ function destinationForAi(option: DestinationOption): Record<string, unknown> {
           0,
           DESTINATION_TOURS_FOR_AI,
         ),
+        months: monthsOf(departure),
       };
     }),
   };
@@ -575,6 +601,8 @@ const stoppedOutcome = (country: string, stops: StopList): ToolOutcome => ({
 const DEFAULT_STARS = [4, 5];
 /** A window of the departure this long at least gets the prices of its dates (part 5i). */
 const DATES_WINDOW_MIN_DAYS = 7;
+/** The cheapest dates of a window the model is given (stage 9, part 1). */
+const CHEAPEST_DATES_FOR_AI = 3;
 
 /** The rating of the guests as the model reads it: «9.3/10 на Booking.com, 1 321 отзыв»; null for none. */
 function ratingWords(rating: HotelRating | undefined): string | null {
@@ -867,7 +895,7 @@ export class AiTools {
   async #dates(
     searchId: string,
     window: { from: string; to: string },
-  ): Promise<{ dates?: string[] }> {
+  ): Promise<{ dates?: string[]; cheapest_dates?: { check_in: string; price: string }[] }> {
     if (this.search.datePrices === undefined) return {};
     const days = (Date.parse(window.to) - Date.parse(window.from)) / 86_400_000;
     if (!(days >= DATES_WINDOW_MIN_DAYS)) return {};
@@ -875,6 +903,11 @@ export class AiTools {
     if (prices.length < 2) return {};
     return {
       dates: prices.map((row) => `${row.checkIn}: от ${formatMoney(row.price, row.currency)}`),
+      // The cheapest dates (stage 9, part 1): the code finds them, the model names them.
+      cheapest_dates: [...prices]
+        .sort((one, other) => one.price - other.price || (one.checkIn < other.checkIn ? -1 : 1))
+        .slice(0, CHEAPEST_DATES_FOR_AI)
+        .map((row) => ({ check_in: row.checkIn, price: formatMoney(row.price, row.currency) })),
     };
   }
 
@@ -882,7 +915,7 @@ export class AiTools {
     return tool({
       name: 'search_tours',
       description:
-        'Ищет пакетные туры у поставщиков. Вызывай сразу, как известны страна или курорт, месяц или даты, ночи и состав: даты — всё окно, которое подходит клиенту (названный месяц целиком: check_in_from — 1-е число, check_in_to — последнее; не больше 31 дня), а не одна дата; ночи — nights_from и nights_to одинаковые, если клиент назвал число («около недели» — 6–8); не назвал — ищи 6–8 ночей и не переспрашивай. «Новогодние каникулы», «на Новый год» — это уже даты, не переспрашивай их: check_in_from 20 декабря, check_in_to 31 декабря; «встретить Новый год в поездке» — вылет с 1 января минус число ночей по 31 декабря (7 ночей — с 25 по 31 декабря); «начало января», «после Нового года» — с 1 по 10 января. destination — направление, как назвал клиент, кириллицей (Хайнань, Фукуок): им подписан список. stars — пустой список: 4–5★ (так подбирает турфирма); 3★ и дешевле — только если клиент просит эконом или бюджет мал (тогда передай [3] или [2, 3]); stars_widened: true — 4–5★ на эти условия нет, показаны любые: скажи об этом. Отдаёт по одному предложению на отель: сначала отели с оценкой гостей на Booking.com от 8 из 10, затем остальные, внутри — от дешёвых; guest_rating — оценка гостей («9.3/10 на Booking.com, отзывов: 1 321»), null — оценки нет (не придумывай её); airline — авиакомпания перелёта тура, null — не указана. Номера №1, №2, … — в каждом ответе заново с №1: называй их клиенту этими номерами, цену — как написано в price, тип номера (room), размещение (placement) и питание (meal) — словами поставщика, как написаны. dates — самая низкая цена на каждую дату вылета окна (когда искали больше недели): по ним и по обычной погоде сезона в этом месте (общие знания о климате, без прогнозов) коротко посоветуй лучшие даты и предложи поискать на них. customer_gets_list: true — список этих вариантов с ценами, оценками гостей и ссылками на отели система сама отправит клиенту сразу после твоего ответа: не перечисляй варианты, цены и ссылки не пиши, а коротко скажи, что подобрано, посоветуй один-два номера с причиной и задай вопрос (message). Подробности варианта, что входит в тур (includes) и ссылку на отель (hotel_link) даёт get_offer_details. availability — «мест мало» или «мест нет» своими словами; null — ничего об этом не говори. list_unchanged: true — это тот же список, что клиент уже видел (те же отели, даты и цены): он не отправляется заново, не называй его новой подборкой. partial: true — поставщик ответил не полностью, туров может быть больше. budget_missing_rates — бюджет не применён к ценам в этих валютах (не задан курс): такие туры могут быть дороже бюджета, не называй их подходящими по бюджету и скажи об этом клиенту.',
+        'Ищет пакетные туры у поставщиков. Вызывай сразу, как известны страна или курорт, месяц или даты, ночи и состав: даты — всё окно, которое подходит клиенту (названный месяц целиком: check_in_from — 1-е число, check_in_to — последнее; не больше 31 дня), а не одна дата; ночи — nights_from и nights_to одинаковые, если клиент назвал число («около недели» — 6–8); не назвал — ищи 6–8 ночей и не переспрашивай. «Новогодние каникулы», «на Новый год» — это уже даты, не переспрашивай их: check_in_from 20 декабря, check_in_to 31 декабря; «встретить Новый год в поездке» — вылет с 1 января минус число ночей по 31 декабря (7 ночей — с 25 по 31 декабря); «начало января», «после Нового года» — с 1 по 10 января. destination — направление, как назвал клиент, кириллицей (Хайнань, Фукуок): им подписан список. stars — пустой список: 4–5★ (так подбирает турфирма); 3★ и дешевле — только если клиент просит эконом или бюджет мал (тогда передай [3] или [2, 3]); stars_widened: true — 4–5★ на эти условия нет, показаны любые: скажи об этом. Отдаёт по одному предложению на отель: сначала отели с оценкой гостей на Booking.com от 8 из 10, затем остальные, внутри — от дешёвых; guest_rating — оценка гостей («9.3/10 на Booking.com, отзывов: 1 321»), null — оценки нет (не придумывай её); airline — авиакомпания перелёта тура, null — не указана. Номера №1, №2, … — в каждом ответе заново с №1: называй их клиенту этими номерами, цену — как написано в price, тип номера (room), размещение (placement) и питание (meal) — словами поставщика, как написаны. dates — самая низкая цена на каждую дату вылета окна (когда искали больше недели): по ним и по обычной погоде сезона в этом месте (общие знания о климате, без прогнозов) коротко посоветуй лучшие даты и предложи поискать на них. customer_gets_list: true — список этих вариантов с ценами, оценками гостей и ссылками на отели система сама отправит клиенту сразу после твоего ответа: не перечисляй варианты, цены и ссылки не пиши, а коротко скажи, что подобрано, посоветуй один-два номера с причиной и задай вопрос (message). Подробности варианта, что входит в тур (includes) и ссылку на отель (hotel_link) даёт get_offer_details. availability — «мест мало» или «мест нет» своими словами; null — ничего об этом не говори. list_unchanged: true — это тот же список, что клиент уже видел (те же отели, даты и цены): он не отправляется заново, не называй его новой подборкой. partial: true — поставщик ответил не полностью, туров может быть больше. budget_missing_rates — бюджет не применён к ценам в этих валютах (не задан курс): такие туры могут быть дороже бюджета, не называй их подходящими по бюджету и скажи об этом клиенту. cheapest_dates — три самые дешёвые даты вылета окна: когда клиент назвал только месяц или «когда дешевле», назови одну-две из них с ценой и причиной (цена, обычная погода сезона) и предложи показать отели на эту дату. block_package: true — готовый пакет на блочных местах туроператора (свой перелёт): при прочих равных советуй его первым; слова «блок» и «гарантия» клиенту не говори — скажи «готовый пакет с прямым перелётом», если перелёт прямой по данным тура.',
       schema: SearchToursInput,
       run: async (input, context) => {
         const stops = await this.#stops();
@@ -983,11 +1016,16 @@ export class AiTools {
               ? {}
               : { budget_missing_rates: found.budgetMissingRates }),
             ...(anyStars ? { stars_widened: true } : {}),
-            offers: listed.map((offer) => ({
-              ...shownView(offer),
-              airline: airlineOf(readOfferRaw(offer.raw).tour) ?? null,
-              guest_rating: ratingWords(ratings.get(offer.id)),
-            })),
+            offers: listed.map((offer) => {
+              const tour = readOfferRaw(offer.raw).tour;
+              return {
+                ...shownView(offer),
+                airline: airlineOf(tour) ?? null,
+                guest_rating: ratingWords(ratings.get(offer.id)),
+                // A package on a block of seats of the operator (stage 9, part 1): advised first.
+                block_package: tour === undefined ? false : isBlockTour(tour),
+              };
+            }),
             ...(await this.#dates(found.searchId, query.data.checkIn)),
             ...(list === null ? {} : { customer_gets_list: true, message: LIST_SENT }),
             ...(unchanged ? { list_unchanged: true, message: LIST_UNCHANGED } : {}),
@@ -1422,7 +1460,7 @@ export class AiTools {
     return tool({
       name: 'suggest_destinations',
       description:
-        'Какие направления реально продаются на эти даты: страны, куда есть вылеты у поставщиков турфирмы (сведения обновляются каждую ночь). Вызывай первым, когда клиент не знает, куда поехать, или просит посоветовать направление, страну или месяц («куда поехать в декабре», «какие направления посоветуете»): окно — названный месяц целиком (не знает месяца — ближайшие два месяца), не больше 92 дней. destinations — по порядку: сначала страны с готовыми турпакетами на блочных местах туроператора из города клиента (block_packages — названия пакетов, block_dates — первые даты вылета, block_days — сколько дней с вылетами, airlines — авиакомпании), затем такие пакеты только из другого города, затем страны только с регулярными рейсами (other_flight_days, other_tours; «GDS» — регулярный рейс: обычно дороже, часто с пересадкой). Советуй две-три страны из destinations, в первую очередь с block_packages из города клиента; другой город вылета (Алматы) предлагай, если из города клиента блочных пакетов нет или клиент готов лететь оттуда. Страну, которой нет в destinations, не предлагай. agency_notes — справка турфирмы о направлениях, визах и сезонах: учитывай её (нужна виза, направление закрыто, неудобный перелёт — скажи об этом); погоду сезона называй по общим знаниям о климате. Цены здесь нет — предложи подобрать туры по выбранному направлению (search_tours). calendar_unavailable — сведений о направлениях нет: советуй по agency_notes и предложи подобрать туры.',
+        'Какие направления реально продаются на эти даты: страны, куда есть вылеты у поставщиков турфирмы (сведения обновляются каждую ночь). Вызывай первым, когда клиент не знает, куда поехать, или просит посоветовать направление, страну или месяц («куда поехать в декабре», «какие направления посоветуете»): окно — названный месяц целиком (не знает месяца — ближайшие два месяца), не больше 92 дней. destinations — по порядку: сначала страны с готовыми турпакетами на блочных местах туроператора из города клиента (block_packages — названия пакетов, block_dates — первые даты вылета, block_days — сколько дней с вылетами, airlines — авиакомпании), затем такие пакеты только из другого города, затем страны только с регулярными рейсами (other_flight_days, other_tours; «GDS» — регулярный рейс: обычно дороже, часто с пересадкой). Советуй две-три страны из destinations, в первую очередь с block_packages из города клиента; другой город вылета (Алматы) предлагай, если из города клиента блочных пакетов нет или клиент готов лететь оттуда. Страну, которой нет в destinations, не предлагай. agency_notes — справка турфирмы о направлениях, визах и сезонах: учитывай её (нужна виза, направление закрыто, неудобный перелёт — скажи об этом); погоду сезона называй по общим знаниям о климате. Цены здесь нет — предложи подобрать туры по выбранному направлению (search_tours). calendar_unavailable — сведений о направлениях нет: советуй по agency_notes и предложи подобрать туры. season_notes — справка турфирмы о сезонах и рейсах: советуй по ней в первую очередь, а неудобства из неё (другой город вылета, пересадка, стоп) называй клиенту сразу. months — сколько дней с вылетами в каждом месяце: по ним отвечай, в каком месяце направление доступно.',
       schema: DestinationsInput,
       run: async (input, context) => {
         const from = Date.parse(input.check_in_from);
@@ -1438,7 +1476,7 @@ export class AiTools {
           );
         }
         const departure = input.departure?.trim() || DEFAULT_DEPARTURE;
-        const [options, notes] = await Promise.all([
+        const [options, notes, seasons] = await Promise.all([
           this.destinations.forWindow({
             from: input.check_in_from,
             to: input.check_in_to,
@@ -1447,14 +1485,22 @@ export class AiTools {
           this.knowledge.find(DESTINATIONS_KNOWLEDGE_QUERY, {
             language: context.language ?? null,
           }),
+          this.settings.get('ai.seasonNotes'),
         ]);
+        // The agency's seasons and flights (stage 9, part 1): what the AI advises by first.
+        const seasonNotes = seasons.notes;
         const agencyNotes = knowledgeAnswer(notes);
         const stops = await this.#stops();
         // The calendar keeps the direction (the night's read goes on), the AI does not see it.
         const sold = options.filter((option) => !isStopped(option.country, stops));
         if (sold.length === 0) {
           return {
-            output: { status: 'calendar_unavailable', departure, agency_notes: agencyNotes },
+            output: {
+              status: 'calendar_unavailable',
+              departure,
+              season_notes: seasonNotes,
+              agency_notes: agencyNotes,
+            },
           };
         }
         return {
@@ -1463,6 +1509,7 @@ export class AiTools {
             departure,
             window: { from: input.check_in_from, to: input.check_in_to },
             destinations: sold.slice(0, DESTINATIONS_FOR_AI).map(destinationForAi),
+            season_notes: seasonNotes,
             agency_notes: agencyNotes,
           },
         };
