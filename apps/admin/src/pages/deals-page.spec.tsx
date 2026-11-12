@@ -21,7 +21,7 @@ describe('the «Сделки» section', () => {
   /** The section's file is loaded here: under load the first test would wait for it over 1 s. */
   beforeAll(() => import('./deals-page.js'));
 
-  it('stands in the menu right after the home page and shows a deal in a row', async () => {
+  it('stands in the menu after the home page and the conversations, and shows a deal in a row', async () => {
     const api = signedIn(STAFF);
     withDeals(api);
     const { user } = renderAt('/');
@@ -30,8 +30,8 @@ describe('the «Сделки» section', () => {
     const links = await within(menu).findAllByRole('link');
     expect(links.slice(0, 3).map((link) => link.textContent)).toEqual([
       'Сегодня',
-      'Сделки',
       'Диалоги',
+      'Сделки',
     ]);
     await user.click(within(menu).getByRole('link', { name: 'Сделки' }));
 

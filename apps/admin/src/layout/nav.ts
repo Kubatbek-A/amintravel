@@ -1,0 +1,100 @@
+import type { ManagerRole } from '@amin/contracts';
+import {
+  IconAlertTriangle,
+  IconBook2,
+  IconBriefcase,
+  IconBuildingStore,
+  IconChartBar,
+  IconFileText,
+  IconHome,
+  IconMessageChatbot,
+  IconMessages,
+  IconPlugConnected,
+  IconSearch,
+  IconSettings,
+  IconSparkles,
+  IconUsers,
+  IconAdjustmentsHorizontal,
+  type Icon,
+} from '@tabler/icons-react';
+
+/** The key of a text of the menu (`ui.nav.*`). */
+export type NavLabel =
+  | 'today'
+  | 'conversations'
+  | 'deals'
+  | 'leads'
+  | 'search'
+  | 'aiPrompts'
+  | 'aiKnowledge'
+  | 'aiTestChat'
+  | 'aiSettings'
+  | 'aiUsage'
+  | 'channels'
+  | 'suppliers'
+  | 'managers'
+  | 'settings'
+  | 'errors';
+
+export interface NavItem {
+  to: string;
+  label: NavLabel;
+  icon: Icon;
+  /** Active only on this exact address (the home page). */
+  end?: boolean;
+  /** A count beside it: the unread conversations. */
+  badge?: 'unread';
+}
+
+export interface NavGroup {
+  key: 'work' | 'ai' | 'system';
+  /** Who sees the group: everyone, or the administrators only. */
+  role: ManagerRole | 'any';
+  items: readonly NavItem[];
+}
+
+/**
+ * The menu (stage 9, part 2): three groups in the order of the work — what a manager does every
+ * day, how the AI is set up, how the platform runs. A manager sees «Работа» only; the sections of
+ * the other two are the administrator's (the routes refuse the others too, app.tsx).
+ */
+export const NAV: readonly NavGroup[] = [
+  {
+    key: 'work',
+    role: 'any',
+    items: [
+      { to: '/', label: 'today', icon: IconHome, end: true },
+      { to: '/conversations', label: 'conversations', icon: IconMessages, badge: 'unread' },
+      { to: '/deals', label: 'deals', icon: IconBriefcase },
+      { to: '/leads', label: 'leads', icon: IconFileText },
+      { to: '/search', label: 'search', icon: IconSearch },
+    ],
+  },
+  {
+    key: 'ai',
+    role: 'admin',
+    items: [
+      { to: '/ai/prompts', label: 'aiPrompts', icon: IconSparkles },
+      { to: '/ai/knowledge', label: 'aiKnowledge', icon: IconBook2 },
+      { to: '/ai/test-chat', label: 'aiTestChat', icon: IconMessageChatbot },
+      { to: '/ai/settings', label: 'aiSettings', icon: IconAdjustmentsHorizontal },
+      { to: '/ai/usage', label: 'aiUsage', icon: IconChartBar },
+    ],
+  },
+  {
+    key: 'system',
+    role: 'admin',
+    items: [
+      { to: '/channels', label: 'channels', icon: IconPlugConnected },
+      { to: '/suppliers', label: 'suppliers', icon: IconBuildingStore },
+      { to: '/managers', label: 'managers', icon: IconUsers },
+      { to: '/settings', label: 'settings', icon: IconSettings },
+      { to: '/errors', label: 'errors', icon: IconAlertTriangle },
+    ],
+  },
+];
+
+/** The groups a manager of this role sees, in order. */
+export function navFor(role: ManagerRole | undefined): readonly NavGroup[] {
+  return NAV.filter((group) => group.role === 'any' || group.role === role);
+}

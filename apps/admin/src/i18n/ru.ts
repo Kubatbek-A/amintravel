@@ -1,5 +1,6 @@
 import { ai } from './ru-ai.js';
 import { leads } from './ru-leads.js';
+import { ui } from './ru-ui.js';
 
 /**
  * Every text of the interface. A second language is a second file with the same keys
@@ -1362,6 +1363,7 @@ export const ru = {
   },
   leads,
   ai,
+  ui,
 } as const;
 
 type Widen<T> = { [K in keyof T]: T[K] extends string ? string : Widen<T[K]> };

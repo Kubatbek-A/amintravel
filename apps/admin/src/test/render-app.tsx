@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { App } from '../app.js';
@@ -30,3 +30,9 @@ export const UNAUTHORIZED = {
   status: 401,
   body: { statusCode: 401, code: 'UNAUTHORIZED', message: 'Sign in required' },
 };
+
+/** Signs out through the account menu of the header. */
+export async function signOut(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Учётная запись' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Выйти' }));
+}

@@ -4,7 +4,7 @@ import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { i18n } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { useState } from 'react';
-import { Navigate, Route, Routes } from 'react-router';
+import { Navigate, Outlet, Route, Routes } from 'react-router';
 import { RequireRole } from './auth/require-role.js';
 import { RequireSession } from './auth/require-session.js';
 import { AppLayout } from './layout/app-layout.js';
@@ -106,10 +106,13 @@ export function AppRoutes() {
           path="ai"
           element={
             <RequireRole role="admin">
-              <AiPage />
+              <Outlet />
             </RequireRole>
           }
-        />
+        >
+          <Route index element={<Navigate to="/ai/prompts" replace />} />
+          <Route path=":section" element={<AiPage />} />
+        </Route>
         <Route
           path="managers"
           element={

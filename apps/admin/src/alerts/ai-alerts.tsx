@@ -1,9 +1,10 @@
-import { Alert, Anchor, Stack, Text } from '@mantine/core';
+import { Anchor } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { dollars } from '../ai/ai-text.js';
 import { useAiToday } from '../ai/use-ai.js';
 import { useCurrentManager } from '../auth/session.js';
+import { AlertRow } from './alert-row.js';
 
 /**
  * What an administrator must know when the AI stopped answering on its own (stage 4 plan, sections
@@ -20,27 +21,31 @@ export function AiAlerts() {
   const noKey = data.waiting.noKey > 0;
   const budget = data.budgetSpent || data.waiting.budget > 0;
   if (!noKey && !budget) return null;
+  const open = (
+    <Anchor component={Link} to="/ai/usage" size="sm">
+      {t('alerts.ai.open')}
+    </Anchor>
+  );
   return (
-    <Stack gap="xs" mb="md">
+    <>
       {noKey && (
-        <Alert color="red" title={t('alerts.ai.noKeyTitle')}>
-          <Text size="sm">{t('alerts.ai.noKey', { count: data.waiting.noKey })}</Text>
-        </Alert>
+        <AlertRow color="red" title={t('alerts.ai.noKeyTitle')} action={open}>
+          {t('alerts.ai.noKey', { count: data.waiting.noKey })}
+        </AlertRow>
       )}
       {budget && (
-        <Alert color="orange" title={t('alerts.ai.budgetTitle')}>
-          <Text size="sm">
-            {t('alerts.ai.budget', {
-              spent: dollars(data.spentUsd),
-              budget: dollars(data.dailyBudgetUsd),
-              count: data.waiting.budget,
-            })}
-          </Text>
-        </Alert>
+        <AlertRow
+          color="orange"
+          title={t('alerts.ai.budgetTitle')}
+          action={noKey ? undefined : open}
+        >
+          {t('alerts.ai.budget', {
+            spent: dollars(data.spentUsd),
+            budget: dollars(data.dailyBudgetUsd),
+            count: data.waiting.budget,
+          })}
+        </AlertRow>
       )}
-      <Anchor component={Link} to="/ai" size="sm">
-        {t('alerts.ai.open')}
-      </Anchor>
-    </Stack>
+    </>
   );
 }

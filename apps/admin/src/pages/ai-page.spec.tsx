@@ -60,7 +60,7 @@ describe('the «AI» section', () => {
     renderApp('/ai');
 
     expect(await screen.findByRole('heading', { name: 'Нет доступа' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'AI' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Промпты' })).not.toBeInTheDocument();
   });
 
   it('shows every prompt with its active text, and saves a new version of one', async () => {
@@ -73,7 +73,7 @@ describe('the «AI» section', () => {
       },
     }));
     const { user } = renderApp('/');
-    await user.click(await screen.findByRole('link', { name: 'AI' }));
+    await user.click(await screen.findByRole('link', { name: 'Промпты' }));
 
     const role = await screen.findByRole('region', { name: 'Роль и тон' });
     expect(within(role).getByText('Текст system.role')).toBeInTheDocument();
@@ -269,7 +269,7 @@ describe('the «AI» section', () => {
     expect(screen.getByText(/Диалогов ждут менеджера: 3/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Открыть раздел «AI»' })).toHaveAttribute(
       'href',
-      '/ai',
+      '/ai/usage',
     );
   });
 });

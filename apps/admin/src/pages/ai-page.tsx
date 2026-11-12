@@ -1,10 +1,12 @@
-import { Center, Loader, Stack, Tabs, Text, Title } from '@mantine/core';
-import { Suspense, useState } from 'react';
+import { Center, Loader, Tabs } from '@mantine/core';
+import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ModelsTab } from '../ai/models-tab.js';
 import { PromptsTab } from '../ai/prompts-tab.js';
 import { UsageTab } from '../ai/usage-tab.js';
+import { useNavigate, useParams } from 'react-router';
 import { lazySection } from '../layout/section-boundary.js';
+import { Page } from '../ui/page.js';
 
 /** The knowledge base (stage 5, part 3): its code and its texts load when its tab first opens. */
 const KnowledgeTab = lazySection(() =>
@@ -17,6 +19,13 @@ const TestChatTab = lazySection(() =>
 
 type Tab = 'prompts' | 'knowledge' | 'testChat' | 'models' | 'usage';
 const TABS: readonly Tab[] = ['prompts', 'knowledge', 'testChat', 'models', 'usage'];
+const SLUG: Record<Tab, string> = {
+  prompts: 'prompts',
+  knowledge: 'knowledge',
+  testChat: 'test-chat',
+  models: 'settings',
+  usage: 'usage',
+};
 
 /**
  * The «AI» section (spec, section 9; stage 4, part 5), administrators only: the prompts with their
@@ -26,16 +35,16 @@ const TABS: readonly Tab[] = ['prompts', 'knowledge', 'testChat', 'models', 'usa
  */
 export function AiPage() {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<Tab>('prompts');
+  const { section } = useParams();
+  const navigate = useNavigate();
+  const tab = TABS.find((item) => SLUG[item] === section) ?? 'prompts';
   return (
-    <Stack>
-      <Stack gap={4}>
-        <Title order={2}>{t('ai.title')}</Title>
-        <Text c="dimmed">{t('ai.intro')}</Text>
-      </Stack>
+    <Page title={t('ai.title')} description={t('ai.intro')}>
       <Tabs
         value={tab}
-        onChange={(value) => setTab(TABS.find((item) => item === value) ?? 'prompts')}
+        onChange={(value) =>
+          void navigate(`/ai/${SLUG[TABS.find((item) => item === value) ?? 'prompts']}`)
+        }
         keepMounted={false}
       >
         <Tabs.List>
@@ -77,6 +86,6 @@ export function AiPage() {
           <UsageTab />
         </Tabs.Panel>
       </Tabs>
-    </Stack>
+    </Page>
   );
 }

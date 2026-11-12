@@ -1,5 +1,5 @@
 import type { Alert as ChannelAlert } from '@amin/contracts';
-import { Alert, Anchor, Stack, Text } from '@mantine/core';
+import { Anchor } from '@mantine/core';
 import type { TFunction } from 'i18next';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import { useCurrentManager } from '../auth/session.js';
 import { formatDateTime } from '../format.js';
 import { showNotification } from '../realtime/notifications.js';
+import { AlertRow } from './alert-row.js';
 import { useAlerts } from './use-alerts.js';
 
 const COLOR: Record<ChannelAlert['kind'], string> = {
@@ -69,26 +70,33 @@ export function ChannelAlerts() {
   const data = alerts.data;
   useAlertNotifications(data?.alerts);
   if (data === undefined || (data.alerts.length === 0 && data.heldMessages === 0)) return null;
+  const admin = me.data?.role === 'admin';
   return (
-    <Stack gap="xs" mb="md">
-      {data.alerts.map((alert) => (
-        <Alert key={alert.kind} color={COLOR[alert.kind]} title={t(`alerts.titles.${alert.kind}`)}>
-          <Text size="sm">{messageOf(alert, t)}</Text>
-          {alert.since !== null && (
-            <Text size="xs" c="dimmed">
-              {t('alerts.since', { date: formatDateTime(alert.since) })}
-            </Text>
-          )}
-        </Alert>
+    <>
+      {data.alerts.map((alert, index) => (
+        <AlertRow
+          key={alert.kind}
+          color={COLOR[alert.kind]}
+          title={t(`alerts.titles.${alert.kind}`)}
+          since={
+            alert.since === null
+              ? undefined
+              : t('alerts.since', { date: formatDateTime(alert.since) })
+          }
+          action={
+            admin && index === 0 ? (
+              <Anchor component={Link} to="/channels" size="sm">
+                {t('alerts.openChannels')}
+              </Anchor>
+            ) : undefined
+          }
+        >
+          {messageOf(alert, t)}
+        </AlertRow>
       ))}
       {data.heldMessages > 0 && (
-        <Text size="sm">{t('alerts.held', { count: data.heldMessages })}</Text>
+        <AlertRow color="gray">{t('alerts.held', { count: data.heldMessages })}</AlertRow>
       )}
-      {me.data?.role === 'admin' && data.alerts.length > 0 && (
-        <Anchor component={Link} to="/channels" size="sm">
-          {t('alerts.openChannels')}
-        </Anchor>
-      )}
-    </Stack>
+    </>
   );
 }

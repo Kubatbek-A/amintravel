@@ -147,17 +147,17 @@ describe('the live updates of the leads and of the handovers', () => {
   it('keeps quiet once the sound is off, and the switch remembers it', async () => {
     signedIn(STAFF);
     const { user } = renderApp('/');
-    const toggle = await screen.findByRole('button', { name: 'Звук: вкл.' });
-    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await user.click(await screen.findByRole('button', { name: 'Учётная запись' }));
+    const toggle = screen.getByRole('switch', { name: /Звук уведомлений/ });
+    expect(toggle).toBeChecked();
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
     latest().open();
 
     await user.click(toggle);
     latest().deliver({ type: 'lead.created', leadId: LEAD, conversationId: CONVERSATION_ID });
 
-    expect(await screen.findByRole('button', { name: 'Звук: выкл.' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: /Звук уведомлений/ })).not.toBeChecked(),
     );
     expect(localStorage.getItem('amin.sound')).toBe('off');
     expect(FakeAudioContext.notes).toBe(0);
