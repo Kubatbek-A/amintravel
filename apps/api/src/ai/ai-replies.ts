@@ -5,6 +5,7 @@ import {
   type ChannelGateway,
   type PresenceState,
 } from '../channels/channel-gateway.js';
+import { instagramPlain } from '../channels/instagram/instagram-plain.js';
 import { OutgoingMessages, type QueueOutcome } from '../channels/outgoing-messages.js';
 import { describeError } from '../conversations/data-error.js';
 import type { AiHandoff } from '../conversations/system-notes.js';
@@ -231,7 +232,9 @@ export class AiReplies implements BeforeApplicationShutdown {
         {
           conversationId: turn.conversationId,
           author: 'ai',
-          text: reply.text,
+          // Instagram shows Markdown as it is: its reply goes without the marks, and the history
+          // keeps what the customer got (stage 9, part 1).
+          text: turn.channel === 'instagram' ? instagramPlain(reply.text) : reply.text,
           ...(reply.handoff === null ? {} : { handoff: reply.handoff }),
           ...(reply.photos ? { photos: reply.photos } : {}),
           ...(reply.list ? { list: reply.list } : {}),

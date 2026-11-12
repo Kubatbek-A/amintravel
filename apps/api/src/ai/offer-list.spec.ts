@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { instagramPlain } from '../channels/instagram/instagram-plain.js';
 import {
   airlineOf,
   customerLink,
@@ -264,5 +265,21 @@ describe('the rating of the guests and the airline of each hotel (stage 6, part 
     expect(ratingLine({ score: 8, reviews: 2 })).toBe('⭐ 8,0/10 на Booking.com (2 отзыва)');
     expect(ratingLine({ score: 8.6, reviews: 12 })).toBe('⭐ 8,6/10 на Booking.com (12 отзывов)');
     expect(ratingLine({ score: 7.1, reviews: null })).toBe('⭐ 7,1/10 на Booking.com');
+  });
+});
+
+describe('the list of the offers in Instagram (stage 9, part 1)', () => {
+  it('has no Markdown marks: it goes to Instagram as the code writes it', () => {
+    for (const kind of ['hotels', 'variants'] as const) {
+      const text = offerListText({
+        kind,
+        offers: [offer(), TIANZE],
+        links: LINKS,
+        place: 'хайнань',
+        departure: 'Алматы',
+      });
+
+      expect(instagramPlain(text)).toBe(text);
+    }
   });
 });
