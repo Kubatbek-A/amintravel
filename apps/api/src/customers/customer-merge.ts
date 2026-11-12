@@ -6,7 +6,7 @@ import type pg from 'pg';
 import { avatarKeyOf } from '../channels/whatsapp/whatsapp-profiles.js';
 import { inBackupWindow } from '../conversations/attachment-retention.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
-import { lockIdentities } from '../conversations/identity-locks.js';
+import { lockIdentitiesOfCustomers } from '../conversations/identity-locks.js';
 import { announce } from '../db/change-notifications.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
@@ -150,7 +150,7 @@ export class CustomerMerge {
     for (const id of [...both].sort()) {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`customer:${id}`}, 0))`);
     }
-    await this.#lockIdentitiesOf(tx, both);
+    await lockIdentitiesOfCustomers(tx, both);
     await tx
       .select({ id: conversations.id })
       .from(conversations)
@@ -168,7 +168,7 @@ export class CustomerMerge {
         and(
           eq(conversations.customerId, otherId),
           eq(aiTurns.status, 'running'),
-          gt(aiTurns.leaseUntil, sql`now()`),
+          gt(aiTurns.leaseUntil, sql`clock_timestamp()`),
         ),
       )
       .limit(1);
@@ -314,32 +314,6 @@ export class CustomerMerge {
     await announce(tx, { type: 'customer.updated', customerId: survivorId });
     await announce(tx, { type: 'customer.updated', customerId: otherId });
     return { kind: 'merged', customerId: survivorId, counts, files };
-  }
-
-  /**
-   * The identities of both, locked; read again until none is new: a message stored while the
-   * first read waited may have given one of them an identity more.
-   */
-  async #lockIdentitiesOf(tx: Tx, both: readonly string[]): Promise<void> {
-    const locked = new Set<string>();
-    for (;;) {
-      const identities = await tx
-        .select({
-          channel: customerIdentities.channel,
-          kind: customerIdentities.kind,
-          externalId: customerIdentities.externalId,
-        })
-        .from(customerIdentities)
-        .where(inArray(customerIdentities.customerId, [...both]));
-      const fresh = identities.filter(
-        (identity) => !locked.has(`${identity.channel}:${identity.kind}:${identity.externalId}`),
-      );
-      if (fresh.length === 0) return;
-      await lockIdentities(tx, fresh);
-      for (const identity of fresh) {
-        locked.add(`${identity.channel}:${identity.kind}:${identity.externalId}`);
-      }
-    }
   }
 
   async #side(tx: Tx, id: string, row: { erasedAt: Date | null; phone: string | null }) {

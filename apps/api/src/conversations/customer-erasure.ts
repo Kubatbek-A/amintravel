@@ -29,7 +29,7 @@ import { FILE_STORAGE, type FileStorage } from '../files/file-storage.js';
 import { ActorNotAdminError, underAdminAccessLock } from '../managers/manager-accounts.service.js';
 import { inBackupWindow } from './attachment-retention.js';
 import { withoutCustomerData } from './data-error.js';
-import { lockIdentities } from './identity-locks.js';
+import { lockIdentitiesOfCustomers } from './identity-locks.js';
 
 /** The name a lead of an erased customer keeps: the column takes no empty name. */
 export const ERASED_LEAD_NAME = '—';
@@ -154,7 +154,7 @@ export class CustomerErasure {
       sql`SELECT pg_advisory_xact_lock(hashtextextended(${`customer:${customerId}`}, 0))`,
     );
     // The identities first, the rows after: the order in which a message is stored.
-    await lockIdentities(tx, await identitiesOf());
+    await lockIdentitiesOfCustomers(tx, [customerId]);
     const [customer] = await tx
       .select({ id: customers.id, phone: customers.phone, avatarKey: customers.avatarKey })
       .from(customers)

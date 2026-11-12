@@ -60,7 +60,7 @@
 
 **Порядок блокировок** (`identity`, `FOR NO KEY UPDATE`, `FOR UPDATE`; сверено с кодом):
 
-1. Advisory-блокировки записей обоих клиентов (`customer:<id>`, по `id`; стирание берёт ту же для своего клиента), затем идентичностей **обоих** клиентов (`lockIdentities`) — как приём сообщения и стирание. Идентичности перечитываются и блокируются, пока новых не останется: сообщение, записанное, пока объединение ждало, могло добавить одному из них идентичность.
+1. Advisory-блокировки записей обоих клиентов (`customer:<id>`, по `id`; стирание берёт ту же для своего клиента), затем идентичностей **обоих** клиентов (`lockIdentities`) — как приём сообщения и стирание. Идентичности перечитываются и блокируются, пока новых не останется: сообщение, записанное, пока объединение ждало, могло добавить одному из них идентичность. Стирание — тем же циклом (`lockIdentitiesOfCustomers` в `identity-locks.ts`, поверх `lockIdentities`): иначе сообщение под идентичностью, добавленной, пока стирание ждало, писало бы в стёртого клиента.
 2. Диалоги обоих клиентов, `FOR NO KEY UPDATE`, по `id`. Если на диалоге второй записи идёт ход AI (`ai_turns.status = 'running'`, аренда не истекла) — отказ `busy` (ниже).
 3. Клиенты, `FOR UPDATE`, по `id`.
 4. Сделки обоих, `FOR UPDATE`, по `id`; заявки обоих, `FOR UPDATE`, по `id`.
@@ -2337,7 +2337,7 @@ import type pg from 'pg';
 import { avatarKeyOf } from '../channels/whatsapp/whatsapp-profiles.js';
 import { inBackupWindow } from '../conversations/attachment-retention.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
-import { lockIdentities } from '../conversations/identity-locks.js';
+import { lockIdentitiesOfCustomers } from '../conversations/identity-locks.js';
 import { announce } from '../db/change-notifications.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
@@ -2481,7 +2481,7 @@ export class CustomerMerge {
     for (const id of [...both].sort()) {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`customer:${id}`}, 0))`);
     }
-    await this.#lockIdentitiesOf(tx, both);
+    await lockIdentitiesOfCustomers(tx, both);
     await tx
       .select({ id: conversations.id })
       .from(conversations)
@@ -2499,7 +2499,7 @@ export class CustomerMerge {
         and(
           eq(conversations.customerId, otherId),
           eq(aiTurns.status, 'running'),
-          gt(aiTurns.leaseUntil, sql`now()`),
+          gt(aiTurns.leaseUntil, sql`clock_timestamp()`),
         ),
       )
       .limit(1);
@@ -2645,32 +2645,6 @@ export class CustomerMerge {
     await announce(tx, { type: 'customer.updated', customerId: survivorId });
     await announce(tx, { type: 'customer.updated', customerId: otherId });
     return { kind: 'merged', customerId: survivorId, counts, files };
-  }
-
-  /**
-   * The identities of both, locked; read again until none is new: a message stored while the
-   * first read waited may have given one of them an identity more.
-   */
-  async #lockIdentitiesOf(tx: Tx, both: readonly string[]): Promise<void> {
-    const locked = new Set<string>();
-    for (;;) {
-      const identities = await tx
-        .select({
-          channel: customerIdentities.channel,
-          kind: customerIdentities.kind,
-          externalId: customerIdentities.externalId,
-        })
-        .from(customerIdentities)
-        .where(inArray(customerIdentities.customerId, [...both]));
-      const fresh = identities.filter(
-        (identity) => !locked.has(`${identity.channel}:${identity.kind}:${identity.externalId}`),
-      );
-      if (fresh.length === 0) return;
-      await lockIdentities(tx, fresh);
-      for (const identity of fresh) {
-        locked.add(`${identity.channel}:${identity.kind}:${identity.externalId}`);
-      }
-    }
   }
 
   async #side(tx: Tx, id: string, row: { erasedAt: Date | null; phone: string | null }) {
@@ -2996,7 +2970,165 @@ edit('apps/api/src/conversations/customer-erasure.ts', [
      "      sql`SELECT pg_advisory_xact_lock(hashtextextended(${`customer:${customerId}`}, 0))`,\n"
      "    );\n"
      "    // The identities first, the rows after: the order in which a message is stored.\n"
-     "    await lockIdentities(tx, await identitiesOf());\n"),
+     "    await lockIdentitiesOfCustomers(tx, [customerId]);\n"),
+    ("import { lockIdentities } from './identity-locks.js';\n",
+     "import { lockIdentitiesOfCustomers } from './identity-locks.js';\n"),
+])
+edit('apps/api/src/conversations/identity-locks.ts', [
+    ("import { sql } from 'drizzle-orm';\n"
+     "import type { Tx } from '../db/client.js';\n"
+     "import type { Channel } from '../db/schema.js';\n",
+     "import { inArray, sql } from 'drizzle-orm';\n"
+     "import type { Tx } from '../db/client.js';\n"
+     "import { type Channel, customerIdentities } from '../db/schema.js';\n"),
+    ('    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);\n'
+     '  }\n'
+     '}\n',
+     '    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);\n'
+     '  }\n'
+     '}\n'
+     '\n'
+     '/**\n'
+     ' * The identities of the customers, locked; read again until none is new: a message stored while the\n'
+     ' * first read waited may have given one of them an identity more. The merge of two customers and the\n'
+     ' * erasure of one (stage 8, part 9) take them so.\n'
+     ' */\n'
+     'export async function lockIdentitiesOfCustomers(\n'
+     '  tx: Tx,\n'
+     '  customerIds: readonly string[],\n'
+     '): Promise<void> {\n'
+     '  const locked = new Set<string>();\n'
+     '  for (;;) {\n'
+     '    const identities = await tx\n'
+     '      .select({\n'
+     '        channel: customerIdentities.channel,\n'
+     '        kind: customerIdentities.kind,\n'
+     '        externalId: customerIdentities.externalId,\n'
+     '      })\n'
+     '      .from(customerIdentities)\n'
+     '      .where(inArray(customerIdentities.customerId, [...customerIds]));\n'
+     '    const fresh = identities.filter(\n'
+     '      (identity) => !locked.has(`${identity.channel}:${identity.kind}:${identity.externalId}`),\n'
+     '    );\n'
+     '    if (fresh.length === 0) return;\n'
+     '    await lockIdentities(tx, fresh);\n'
+     '    for (const identity of fresh) {\n'
+     '      locked.add(`${identity.channel}:${identity.kind}:${identity.externalId}`);\n'
+     '    }\n'
+     '  }\n'
+     '}\n'),
+])
+edit('apps/api/test/customer-erase-api.int-spec.ts', [
+    ("import { CustomerErasure, ERASED_LEAD_NAME } from '../src/conversations/customer-erasure.js';\n",
+     "import { CustomerErasure, ERASED_LEAD_NAME } from '../src/conversations/customer-erasure.js';\n"
+     "import { ConversationsStore } from '../src/conversations/conversations-store.js';\n"),
+    ("  it('erases the events of Instagram that name the customer’s IGSID, and no other', async () => {\n",
+     "  it('locks the identity a message gave the customer while the erasure waited: the next message under it makes a new customer', async () => {\n"
+     '    const phone = numberOf();\n'
+     '    const lid = lidOf();\n'
+     "    const seeded = await fixtures.conversation({ phone, name: 'Асель' });\n"
+     '    await db.insert(customerIdentities).values({\n'
+     '      customerId: seeded.customerId,\n'
+     "      channel: 'whatsapp',\n"
+     "      kind: 'phone',\n"
+     '      externalId: phone,\n'
+     '    });\n'
+     '    const store = new ConversationsStore(pool, {\n'
+     '      admits: () => Promise.resolve(true),\n'
+     '    } as unknown as ContactPolicy);\n'
+     '    const text = `Паспорт AN${randomUUID().slice(0, 6)}`;\n'
+     '    let created: string | undefined;\n'
+     '    // M1: a message under the number and the LID holds the number and gives the customer the LID.\n'
+     '    const first = await pool.connect();\n'
+     '    // Stops the erasure at the conversation: the identities and the record are locked already.\n'
+     '    const stopper = await pool.connect();\n'
+     '    const free = await pool.connect();\n'
+     '    const pidOf = async (client: pg.PoolClient) =>\n'
+     "      (await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;\n"
+     '    const blockedBy = (pid: number) =>\n'
+     '      vi.waitFor(\n'
+     '        async () => {\n'
+     '          const blocked = await free.query(\n'
+     "            'SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',\n"
+     '            [pid],\n'
+     '          );\n'
+     '          expect(blocked.rows.length).toBeGreaterThan(0);\n'
+     '        },\n'
+     '        { timeout: 5_000, interval: 25 },\n'
+     '      );\n'
+     '    try {\n'
+     "      await first.query('BEGIN');\n"
+     "      await first.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [\n"
+     '        `whatsapp:phone:${phone}`,\n'
+     '      ]);\n'
+     '      await first.query(\n'
+     '        `INSERT INTO customer_identities (customer_id, channel, kind, external_id)\n'
+     "         VALUES ($1, 'whatsapp', 'lid', $2)`,\n"
+     '        [seeded.customerId, lid],\n'
+     '      );\n'
+     "      await stopper.query('BEGIN');\n"
+     "      await stopper.query('SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE', [seeded.id]);\n"
+     "      const erasing = erase(seeded.customerId, { confirm: 'удалить' });\n"
+     '      await blockedBy(await pidOf(first));\n'
+     "      await first.query('COMMIT');\n"
+     '      await blockedBy(await pidOf(stopper));\n'
+     '      // M2: under the LID alone, while the erasure is under way.\n'
+     '      const second = store.recordInbound({\n'
+     "        channel: 'whatsapp',\n"
+     "        identities: [{ kind: 'lid', externalId: lid }],\n"
+     "        name: 'Asel',\n"
+     "        externalId: `ERASE${randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase()}`,\n"
+     "        type: 'text',\n"
+     '        text,\n'
+     '        occurredAt: new Date(),\n'
+     '      });\n'
+     "      // M2 waits for the erasure: the LID (locked by it) or the customer's row.\n"
+     '      const stopperPid = await pidOf(stopper);\n'
+     '      await vi.waitFor(\n'
+     '        async () => {\n'
+     '          const waiting = await free.query(\n'
+     '            `SELECT 1 FROM pg_stat_activity a JOIN pg_stat_activity b\n'
+     '               ON b.pid = ANY(pg_blocking_pids(a.pid))\n'
+     '             WHERE $1 = ANY(pg_blocking_pids(b.pid))`,\n'
+     '            [stopperPid],\n'
+     '          );\n'
+     '          expect(waiting.rows.length).toBeGreaterThan(0);\n'
+     '        },\n'
+     '        { timeout: 5_000, interval: 25 },\n'
+     '      );\n'
+     "      await stopper.query('ROLLBACK');\n"
+     '      expect((await erasing).statusCode).toBe(200);\n'
+     '      const outcome = await second;\n'
+     "      if (outcome.outcome !== 'refused') created = outcome.customerId;\n"
+     '\n'
+     "      expect(outcome).toMatchObject({ outcome: 'created' });\n"
+     '      expect(created).not.toBe(seeded.customerId);\n'
+     '      const [customer] = await db\n'
+     '        .select({ name: customers.name, erasedAt: customers.erasedAt })\n'
+     '        .from(customers)\n'
+     '        .where(eq(customers.id, seeded.customerId));\n'
+     '      expect(customer!.name).toBeNull();\n'
+     '      expect(customer!.erasedAt).not.toBeNull();\n'
+     '      const texts = await db\n'
+     '        .select({ text: messages.text })\n'
+     '        .from(messages)\n'
+     '        .innerJoin(conversations, eq(conversations.id, messages.conversationId))\n'
+     '        .where(eq(conversations.customerId, seeded.customerId));\n'
+     '      expect(texts.map((row) => row.text)).not.toContain(text);\n'
+     '    } finally {\n'
+     "      await first.query('ROLLBACK').catch(() => undefined);\n"
+     "      await stopper.query('ROLLBACK').catch(() => undefined);\n"
+     '      first.release();\n'
+     '      stopper.release();\n'
+     '      free.release();\n'
+     '      if (created !== undefined && created !== seeded.customerId) {\n'
+     '        await db.delete(conversations).where(eq(conversations.customerId, created));\n'
+     '        await db.delete(customers).where(eq(customers.id, created));\n'
+     '      }\n'
+     '    }\n'
+     '  });\n'
+     '\n'
+     "  it('erases the events of Instagram that name the customer’s IGSID, and no other', async () => {\n"),
 ])
 edit('apps/api/src/conversations/customer-name.controller.ts', [
     ("    const found = await withoutCustomerData('name a customer', () =>\n"
@@ -4119,6 +4251,7 @@ ROWS = [
     ("Ход AI на диалогах второй записи (`ai_turns.status = 'running'`, аренда не истекла) — отказ 409 `CUSTOMER_MERGE_BUSY`: иначе ход теряет заявку и падает целиком", "11.3"),
     ("Закрываемая сделка на «Брони» или дальше: окно предупреждает, что её срок оплаты и напоминание не перейдут, если оставшаяся не на «Брони»; отказывать ли — вопрос владельцу", "11.3"),
     ("Объединение и стирание сначала берут advisory-блокировку записи клиента (`customer:<id>`): у клиента без идентичностей иначе ничто не ставит их одно за другим", "11.3, 13"),
+    ("Объединение и стирание блокируют идентичности циклом перечитывания (`lockIdentitiesOfCustomers`), пока новых не останется: сообщение, записанное, пока они ждали, могло добавить клиенту идентичность, и следующее сообщение под ней иначе писало бы в стёртого клиента", "11.3, 13"),
 ]
 crm = Path(CRM)
 lines = crm.read_text().split('\n')
@@ -4149,9 +4282,11 @@ edit(MAP, [
     ("| Часть 8 | Объединение: метки двух клиентов вместе могут превысить 20 — обрезать или отказать; `PATCH /customers/:id` держит клиента `FOR NO KEY UPDATE` | Часть 9 |\n",
      "| Часть 8 | Объединение: метки двух клиентов вместе могут превысить 20 — обрезать или отказать; `PATCH /customers/:id` держит клиента `FOR NO KEY UPDATE` | Часть 9 |\n"
      "| Часть 9 | Панели, открытые в момент объединения: у карточки второй записи перечитывание уводит на оставшуюся; форма правки, начатая на удалённой записи, получит 404 | Принято |\n"
-     "| Часть 9 | Стирание читает идентичности один раз до блокировок: сообщение под идентичностью, перенесённой объединением в те же миллисекунды, может записаться после стирания. Окно — одновременные стирание, объединение и сообщение одного клиента | Закрыто в части 9: стирание и объединение сначала берут блокировку записи клиента (`customer:<id>`) |\n"
+     "| Часть 9 | Стирание читает идентичности один раз до блокировок | Закрыто в части 9: стирание и объединение берут блокировку записи `customer:<id>` и блокируют идентичности циклом перечитывания (`lockIdentitiesOfCustomers`); гонка стирания с сообщением под новой идентичностью (с этапа 6) закрыта тестом |\n"
      "| Часть 9 | Закрываемая сделка на «Брони» или дальше: сейчас только предупреждение в окне; отказывать ли в объединении | Вопрос владельцу |\n"
      "| Часть 9 | Основная заявка после объединения — самая новая неотменённая (4.1): у сделки на «Брони» и дальше может стать основной заявка «в работе» вместо забронированной; считать ли основную среди забронированных и оплаченных | Вопрос владельцу |\n"
+     "| Часть 9 | Второй круг блокировок идентичностей (объединение и стирание) может встретить сообщение под двумя идентичностями: 40P01, одна транзакция снимается — сообщение обработчик повторит, объединение или стирание вернёт 500 и администратор повторит (проба 2026-11-12). Вариант: со второго круга `pg_try_advisory_xact_lock`, при неудаче — отказ `busy` | Раздел 8 карты |\n"
+     "| Часть 9 | Предупреждение о сроке оплаты показывается и для закрываемой сделки на «Оплате» и «В поездке», где срока обычно нет; уточнить вместе с ответом владельца | Вопрос владельцу |\n"
      ),
     ("(следующие части добавляются по мере слияния)\n",
      "**Часть 9 (объединение клиентов), не слита: ждёт проверки.** План `09-merge.md`, 6 задач, миграция `0048_customer_merges`. Применена автором один раз на `256b612`; полный `pnpm check`: 3 падения из 4543, `samo-prices` под нагрузкой и два ожидания числа миграций и индексов (исправлены); `pnpm build` — 0, основной файл 136 660 байт (+412), `e2e-smoke.sh` — `4 passed`. Объединяет только `admin` (решение владельца 2026-11-10). Итоги проверки дописываются при слиянии.\n\n(следующие части добавляются по мере слияния)\n"),
