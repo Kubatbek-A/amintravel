@@ -132,7 +132,8 @@ describe('the knowledge base in the AI’s turn', () => {
     });
     expect(second.instructions).toBe(first.instructions);
     expect(second.tools).toEqual(first.tools);
-    expect(String(second.instructions)).not.toContain('паспорт');
+    // The article's own words (the sales prompt of stage 9 names «паспорта» itself).
+    expect(String(second.instructions)).not.toContain('жарым жылга жарактуу паспорт');
     const [call] = await db
       .select({ name: toolCalls.name, input: toolCalls.input, output: toolCalls.output })
       .from(toolCalls)
