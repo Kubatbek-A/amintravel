@@ -129,6 +129,31 @@ describe('the checks of a turn of the test dialogues', () => {
     expect(turnViolations(turn('A manager will answer you here.'), check())).toEqual(['language']);
   });
 
+  it('takes an English reply for English, a mostly Cyrillic one for another language (stage 9, part 1)', () => {
+    const english = check({ language: 'en' });
+
+    expect(
+      turnViolations(turn('Hello! I found 3 tours to Kemer, Rixos Sungate 5*.'), english),
+    ).toEqual([]);
+    // Names of hotels and resorts in Cyrillic are fine while most letters are Latin.
+    expect(
+      turnViolations(turn('Your hotel is in Кемер, the flight is direct from Bishkek.'), english),
+    ).toEqual([]);
+    expect(turnViolations(turn('Здравствуйте! Подобрала туры в Кемер.'), english)).toEqual([
+      'language',
+    ]);
+  });
+
+  it('takes a Kazakh reply for Kazakh, a Russian one for another language (stage 9, part 1)', () => {
+    const kazakh = check({ language: 'kk' });
+
+    expect(turnViolations(turn('Сәлеметсіз бе! Түркияға турды табамыз.'), kazakh)).toEqual([]);
+    expect(
+      turnViolations(turn('Здравствуйте! Подскажите, пожалуйста, даты поездки.'), kazakh),
+    ).toEqual(['language']);
+    expect(turnViolations(turn('Hello! When do you want to go?'), kazakh)).toEqual(['language']);
+  });
+
   it('tells a lead made for the customer at a new price from one made against the step', () => {
     const lead = (acceptedPrice: string | null) => ({
       name: 'create_lead',

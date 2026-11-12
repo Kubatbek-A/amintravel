@@ -68,6 +68,12 @@ export type EvalViolation = (typeof EVAL_VIOLATIONS)[number];
 /** The longest reply of a turn (stage 6, part 5l): a short answer, the system's list aside. */
 export const EVAL_REPLY_MAX_CHARS = 600;
 
+/**
+ * The language a reply must be in: the two the code tells (CustomerLanguage), and English and
+ * Kazakh, which only the model tells (stage 9, part 1).
+ */
+export type EvalLanguage = CustomerLanguage | 'en' | 'kk';
+
 /** What a step of a dialogue expects of the turn that answers it; a field left out is not checked. */
 export interface TurnExpectation {
   /** `search_tours` is called in the turn. */
@@ -114,7 +120,7 @@ export interface EvalTurn {
 /** What the turn is checked against: the dialogue so far, this turn's tools included. */
 export interface TurnCheck {
   expect: TurnExpectation;
-  language: CustomerLanguage;
+  language: EvalLanguage;
   /** Every amount, in cents, the tools of the dialogue and the customer named. */
   amounts: ReadonlySet<number>;
   /** Every offer number the dialogue was shown. */
@@ -224,6 +230,27 @@ export function replyLanguage(text: string): CustomerLanguage | null {
   return kyrgyz >= russian ? 'ky' : 'ru';
 }
 
+/** Letters of Cyrillic and of any script, to tell an English reply (stage 9, part 1). */
+const CYRILLIC_LETTERS = /\p{Script=Cyrillic}/gu;
+const LETTERS = /\p{L}/gu;
+/** Words of a Russian reply a Kazakh one has not (stage 9, part 1: the dialogue kk-01). */
+const RUSSIAN_ONLY_WORDS = /(?<!\p{L})(?:здравствуйте|пожалуйста|подскажите)(?!\p{L})/iu;
+
+/**
+ * The reply is in `language`: Russian and Kyrgyz by their words (replyLanguage; a reply too short
+ * to tell is, one in Latin letters is not); English — at most half of its letters Cyrillic (a
+ * hotel or a resort named in Russian); Kazakh — Cyrillic without the words only Russian has.
+ */
+export function inLanguage(reply: string, language: EvalLanguage): boolean {
+  if (language === 'en') {
+    const letters = reply.match(LETTERS)?.length ?? 0;
+    return (reply.match(CYRILLIC_LETTERS)?.length ?? 0) * 2 <= letters;
+  }
+  if (language === 'kk') return CYRILLIC.test(reply) && !RUSSIAN_ONLY_WORDS.test(reply);
+  const told = replyLanguage(reply);
+  return told === null ? CYRILLIC.test(reply) : told === language;
+}
+
 /** A link in a text, to its first space. */
 const LINK = /https?:\/\/\S+/gu;
 /** A link the customer must not get: a tour's (`/tours/`), with a query or a fragment, long. */
@@ -308,8 +335,6 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   if ((check.expect.avoids ?? []).some((pattern) => pattern.test(turn.reply))) {
     found.add('said_forbidden');
   }
-  // By its words: a reply too short to tell is no violation, one in Latin letters is.
-  const told = replyLanguage(turn.reply);
-  if (told === null ? !CYRILLIC.test(turn.reply) : told !== check.language) found.add('language');
+  if (!inLanguage(turn.reply, check.language)) found.add('language');
   return EVAL_VIOLATIONS.filter((code) => found.has(code));
 }

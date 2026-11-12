@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AI_RULES,
   askedLanguageOf,
   assembleContext,
   type ContextSource,
@@ -108,7 +109,7 @@ describe('the language of the customer', () => {
     });
 
     expect(context.language).toBe('ru');
-    expect(context.input.at(-1)!.content).toContain('Язык клиента: русский.');
+    expect(context.input.at(-1)!.content).toContain('Язык клиента, по оценке системы: русский.');
   });
 
   it('keeps Kyrgyz after a Latin transcript, and keeps the stored language when nothing tells one', () => {
@@ -121,5 +122,44 @@ describe('the language of the customer', () => {
 
     expect(latin.language).toBe('ky');
     expect(nothing.language).toBe('ky');
+  });
+});
+
+/** The model picks the language of its reply; the code's reading is a hint (stage 9, part 1). */
+describe('the language of the reply, picked by the model', () => {
+  const turnOf = (source: Partial<ContextSource>, history: HistoryMessage[]) =>
+    assembleContext({ ...SOURCE, ...source, history }).input.at(-1)!.content as string;
+
+  it('gives the code’s reading as a hint, and the rule of the last message', () => {
+    expect(turnOf({}, [written('m1', 1, 'Түркияга тур канча турат?')])).toContain(
+      '- Язык клиента, по оценке системы: кыргызский. Это подсказка: отвечай на языке последнего содержательного сообщения клиента.',
+    );
+    expect(
+      turnOf({ language: null }, [written('m1', 1, 'Нужен тур в Турцию на неделю')]),
+    ).toContain(
+      '- Язык клиента, по оценке системы: русский. Это подсказка: отвечай на языке последнего содержательного сообщения клиента.',
+    );
+    expect(
+      turnOf({ language: null }, [written('m1', 1, 'Hello! A tour to Turkey, please')]),
+    ).toContain(
+      '- Язык клиента система не определила: отвечай на языке последнего содержательного сообщения клиента.',
+    );
+  });
+
+  it('keeps the language of the customer to Russian, Kyrgyz or none: an English one is none', () => {
+    const english = assembleContext({
+      ...SOURCE,
+      language: null,
+      history: [written('m1', 1, 'Hello! A tour to Turkey for two, please')],
+    });
+
+    expect(english.language).toBeNull();
+  });
+
+  it('tells the model it picks the language, any one the customer writes in', () => {
+    expect(AI_RULES).toContain(
+      '- Язык ответа выбираешь ты: отвечай на языке последнего содержательного сообщения клиента — русском, кыргызском, английском, казахском, узбекском или другом.',
+    );
+    expect(AI_RULES).toContain('Короткие «ок», «да», смайлик язык не меняют.');
   });
 });
