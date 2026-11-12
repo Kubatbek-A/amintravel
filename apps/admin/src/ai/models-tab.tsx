@@ -1,4 +1,4 @@
-import { isSettingKey, SETTING_KEYS, type SettingKey, type SettingView } from '@amin/contracts';
+import { isSettingKey, SETTING_KEYS, type SettingKey } from '@amin/contracts';
 import {
   Alert,
   Badge,
@@ -6,6 +6,7 @@ import {
   Center,
   Group,
   Loader,
+  Paper,
   Stack,
   Table,
   Text,
@@ -16,14 +17,9 @@ import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
 import { formatDecimal } from '../format.js';
 import { EditSettingDialog } from '../settings/edit-setting-dialog.js';
-import { formatSettingValue, settingHint, settingLabel } from '../settings/setting-text.js';
+import { type KnownSetting, SettingsList } from '../settings/settings-list.js';
 import { useSettings } from '../settings/use-settings.js';
 import { useModels } from './use-ai.js';
-
-type KnownSetting = SettingView & { key: SettingKey };
-
-/** The settings this tab changes: those of the groups «AI» and «Темп ответа», in their order. */
-const AI_SETTINGS = SETTING_KEYS.filter((key) => key.startsWith('ai.') || key.startsWith('pace.'));
 
 const dollars = (value: number): string => `$${formatDecimal(value, 3)}`;
 
@@ -46,7 +42,7 @@ function Models({ current }: { current: unknown }) {
     );
   }
   return (
-    <Table.ScrollContainer minWidth={760}>
+    <Table.ScrollContainer minWidth={640}>
       <Table striped aria-label={t('ai.models.table')}>
         <Table.Thead>
           <Table.Tr>
@@ -94,11 +90,48 @@ function Models({ current }: { current: unknown }) {
   );
 }
 
+/** The sections of the settings of the AI, each with its keys in order (stage 9, part 2). */
+const SECTIONS = [
+  {
+    key: 'answers',
+    keys: [
+      'ai.enabled',
+      'ai.contextMessages',
+      'ai.maxToolSteps',
+      'ai.seasonNotes',
+      'ai.stoppedDestinations',
+    ],
+  },
+  { key: 'model', keys: ['ai.model', 'ai.effort', 'ai.dailyBudgetUsd'] },
+  { key: 'pace', keys: [] },
+  { key: 'media', keys: [] },
+] as const satisfies readonly { key: string; keys: readonly SettingKey[] }[];
+type SectionKey = (typeof SECTIONS)[number]['key'];
+
+/** The section of a setting of the AI: as listed, else by its group. */
+function sectionOf(key: SettingKey): SectionKey | undefined {
+  const listed = SECTIONS.find((section) => (section.keys as readonly SettingKey[]).includes(key));
+  if (listed !== undefined) return listed.key;
+  if (key.startsWith('pace.')) return 'pace';
+  if (key.startsWith('media.')) return 'media';
+  if (key.startsWith('ai.')) return 'answers';
+  return undefined;
+}
+
+/** The order of a key in its section: as listed, the others after them in the order of the code. */
+const rank = (key: SettingKey): number => {
+  for (const section of SECTIONS) {
+    const index = (section.keys as readonly SettingKey[]).indexOf(key);
+    if (index >= 0) return index;
+  }
+  return 100 + SETTING_KEYS.indexOf(key);
+};
+
 /**
- * The model and the settings of the AI (spec, section 4 «Настройки»: the model is chosen from the
- * list of the code, whose prices the administrator sees; stage 4, part 5): the models with their
- * prices for a million tokens, then the settings of the groups «AI» and «Темп ответа» with the same
- * dialog as in «Настройки», which keep their history there.
+ * The settings of the AI in one place (spec, section 4 «Настройки»; stage 9, part 2): every setting
+ * of the groups «AI», «Темп ответа» and «Медиа» — in four sections, «Ответы AI», «Модель и расход»
+ * with the models of the code and their prices, «Темп ответа», «Голосовые и фото». The page
+ * «Настройки» no longer has them; their changes still go to its history.
  */
 export function ModelsTab() {
   const { t } = useTranslation();
@@ -106,61 +139,53 @@ export function ModelsTab() {
   const [editing, setEditing] = useState<KnownSetting>();
   const known = (settings.data ?? []).filter(
     (setting): setting is KnownSetting =>
-      isSettingKey(setting.key) && AI_SETTINGS.includes(setting.key),
+      isSettingKey(setting.key) && sectionOf(setting.key) !== undefined,
   );
   const model = known.find((setting) => setting.key === 'ai.model')?.value;
-  return (
-    <Stack>
-      <Title order={3}>{t('ai.models.title')}</Title>
-      <Text size="sm" c="dimmed">
-        {t('ai.models.intro')}
-      </Text>
-      <Models current={model} />
-      <Title order={3}>{t('ai.settings.title')}</Title>
-      <Text size="sm" c="dimmed">
-        {t('ai.settings.intro')}
-      </Text>
-      {settings.data === undefined && !settings.isError && (
-        <Center py="md">
-          <Loader aria-label={t('app.loading')} />
-        </Center>
-      )}
-      {settings.isError && settings.data === undefined && (
+  if (settings.data === undefined) {
+    return settings.isError ? (
+      <Stack align="flex-start">
         <Alert color="red" role="alert">
           {errorMessage(settings.error, t)}
         </Alert>
-      )}
-      {known.length > 0 && (
-        <Table.ScrollContainer minWidth={640}>
-          <Table striped aria-label={t('ai.settings.table')}>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>{t('settings.setting')}</Table.Th>
-                <Table.Th>{t('settings.value')}</Table.Th>
-                <Table.Th>{t('settings.actions')}</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {known.map((setting) => (
-                <Table.Tr key={setting.key}>
-                  <Table.Td>
-                    <Text size="sm">{settingLabel(setting.key, t)}</Text>
-                    <Text size="xs" c="dimmed">
-                      {settingHint(setting.key, t)}
-                    </Text>
-                  </Table.Td>
-                  <Table.Td>{formatSettingValue(setting.input, setting.value, t)}</Table.Td>
-                  <Table.Td>
-                    <Button size="xs" variant="subtle" onClick={() => setEditing(setting)}>
-                      {t('settings.edit.open')}
-                    </Button>
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
-      )}
+        <Button onClick={() => void settings.refetch()}>{t('errors.retry')}</Button>
+      </Stack>
+    ) : (
+      <Center py="md">
+        <Loader aria-label={t('app.loading')} />
+      </Center>
+    );
+  }
+  return (
+    <Stack gap="lg">
+      {SECTIONS.map((section) => {
+        const rows = known
+          .filter((setting) => sectionOf(setting.key) === section.key)
+          .sort((a, b) => rank(a.key) - rank(b.key));
+        const title = t(`ai.settings.sections.${section.key}.title`);
+        return (
+          <Paper key={section.key} withBorder p="md" component="section" aria-label={title}>
+            <Stack gap="sm">
+              <Stack gap={2}>
+                <Title order={3}>{title}</Title>
+                <Text size="sm" c="dimmed">
+                  {t(`ai.settings.sections.${section.key}.intro`)}
+                </Text>
+              </Stack>
+              <SettingsList settings={rows} label={title} onEdit={setEditing} />
+              {section.key === 'model' && (
+                <Stack gap="xs" mt="xs">
+                  <Title order={4}>{t('ai.models.title')}</Title>
+                  <Text size="sm" c="dimmed">
+                    {t('ai.models.intro')}
+                  </Text>
+                  <Models current={model} />
+                </Stack>
+              )}
+            </Stack>
+          </Paper>
+        );
+      })}
       {editing && (
         <EditSettingDialog
           key={editing.key}

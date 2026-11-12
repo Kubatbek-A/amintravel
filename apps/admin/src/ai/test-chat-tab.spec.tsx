@@ -89,8 +89,7 @@ async function openTestChat(): Promise<{
   const api = signedIn(MANAGER);
   api.on('GET', '/prompts', { status: 200, body: { prompts: PROMPT_KEYS.map(prompt) } });
   api.on('GET', '/usage/today', { status: 200, body: TODAY });
-  const { user } = renderApp('/ai');
-  await user.click(await screen.findByRole('tab', { name: 'Тестовый чат' }));
+  const { user } = renderApp('/ai/test-chat');
   await screen.findByText(/Напишите первое сообщение/);
   return { api, user };
 }
@@ -297,9 +296,7 @@ describe('the test chat of the «AI» section', () => {
       media: [],
     };
     api.on('GET', '/usage', { status: 200, body: usage });
-    const { user } = renderApp('/ai');
-
-    await user.click(await screen.findByRole('tab', { name: 'Расход' }));
+    renderApp('/ai/usage');
 
     const days = await screen.findByRole('table', { name: 'Расход по дням' });
     const rows = within(days).getAllByRole('row', { name: /gpt-6-luna/ });

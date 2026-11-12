@@ -131,10 +131,10 @@ test('an administrator opens the sections of stage 4: the leads, the AI and its 
   await expect(page.getByRole('heading', { name: 'Заявки' })).toBeVisible();
   await expect(page.getByText('Заявок пока нет.')).toBeVisible();
 
-  await page.getByRole('link', { name: 'AI', exact: true }).click();
+  await page.getByRole('link', { name: 'Промпты' }).click();
   await expect(page.getByRole('region', { name: 'Роль и тон' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'После заявки' })).toContainText('reply_promise');
-  await page.getByRole('tab', { name: 'Расход' }).click();
+  await page.getByRole('link', { name: 'Расход' }).click();
   await expect(page.getByText('Потрачено $0 из $5')).toBeVisible();
 
   await page.getByRole('link', { name: 'Ошибки' }).click();

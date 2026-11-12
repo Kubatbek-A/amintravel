@@ -525,6 +525,8 @@ export const ru = {
     actions: 'Действия',
     byDefault: 'Как по умолчанию',
     overridden: 'Изменена',
+    ignored: 'Не подходит',
+    defaultIs: 'По умолчанию: {{value}}',
     changedBy: '{{date}}, {{name}}',
     storedValueIgnored: 'Сохранённое значение не подходит — действует значение по умолчанию',
     noRates: 'не задан',

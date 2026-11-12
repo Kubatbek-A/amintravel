@@ -1,5 +1,11 @@
 import { type PromptKey, PromptsErrorCode } from '@amin/contracts';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { isApiRequestError } from '../api/client.js';
 import {
   activatePromptVersion,
@@ -84,8 +90,24 @@ export function useModels() {
   });
 }
 
-export function useUsage() {
-  return useQuery({ queryKey: [...USAGE_KEY, 'days'], queryFn: ({ signal }) => getUsage(signal) });
+/** The days of Bishkek (UTC+6), the last `days` of them, today's included. */
+export function lastDays(days: number, now = Date.now()): { from: string; to: string } {
+  const BISHKEK_MS = 6 * 60 * 60 * 1000;
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const today = now + BISHKEK_MS;
+  return {
+    from: new Date(today - (days - 1) * DAY_MS).toISOString().slice(0, 10),
+    to: new Date(today).toISOString().slice(0, 10),
+  };
+}
+
+/** The costs by day: the server's last 30 days, or the last `days` (stage 9, part 2). */
+export function useUsage(days?: number) {
+  return useQuery({
+    queryKey: [...USAGE_KEY, 'days', days ?? 'default'],
+    queryFn: ({ signal }) => getUsage(signal, days === undefined ? undefined : lastDays(days)),
+    placeholderData: keepPreviousData,
+  });
 }
 
 /** Today of the AI, for an administrator (`enabled`): read now and then while a page is open. */

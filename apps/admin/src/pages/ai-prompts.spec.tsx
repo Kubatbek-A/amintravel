@@ -48,19 +48,34 @@ describe('the prompts of the «AI» section', () => {
     vi.unstubAllGlobals();
   });
 
-  it('names every prompt plainly, with what to write in it and its key in small print, the agency’s rules first', async () => {
+  it('names every prompt plainly, numbered in the order of the request, the service texts apart', async () => {
     admin();
-    renderApp('/ai');
+    renderApp('/ai/prompts');
 
     const agency = await screen.findByRole('region', { name: 'Правила агентства' });
-    expect(screen.getAllByRole('region')[0]).toBe(agency);
+    expect(
+      screen.getAllByRole('region').map((region) => region.getAttribute('aria-label')),
+    ).toEqual([
+      'Роль и тон',
+      'Правила продаж',
+      'Стиль ответа',
+      'Правила WhatsApp',
+      'Правила Instagram',
+      'Правила агентства',
+      'Приветствие',
+      'Сообщение о передаче менеджеру',
+      'После заявки',
+    ]);
+    expect(within(agency).getByText('6')).toBeInTheDocument();
+    expect(within(agency).getAllByText('В каждом запросе').length).toBeGreaterThan(0);
+    expect(screen.getByRole('heading', { name: 'Служебные тексты' })).toBeInTheDocument();
     expect(within(agency).getByText(/адрес офиса, часы работы/)).toBeInTheDocument();
     expect(within(agency).getByText(/Цены туров сюда не пишите/)).toBeInTheDocument();
     expect(within(agency).getByText('Ключ: system.agency')).toBeInTheDocument();
     expect(within(agency).getByText('Текст system.agency')).toBeInTheDocument();
     const role = screen.getByRole('region', { name: 'Роль и тон' });
     expect(within(role).getByText('Ключ: system.role')).toBeInTheDocument();
-    expect(screen.getByText(/сильнее любого текста здесь/)).toBeInTheDocument();
+    expect(screen.getByText(/здесь не меняются/)).toBeInTheDocument();
   });
 
   it('offers to save a changed text only, and sends the version the edit started from', async () => {

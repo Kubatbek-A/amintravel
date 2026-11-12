@@ -22,6 +22,8 @@ const searches = (api: FetchMock) =>
 async function openCheck() {
   const view = await openKnowledge();
   const check = await screen.findByRole('region', { name: 'Проверить поиск' });
+  // The block is folded until it is asked for (stage 9, part 2).
+  await view.user.click(within(check).getByRole('button', { name: 'Проверить поиск' }));
   return {
     ...view,
     check,

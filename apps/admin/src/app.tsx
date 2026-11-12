@@ -58,7 +58,21 @@ const LeadsPage = lazySection(() =>
 const LeadPage = lazySection(() =>
   import('./pages/lead-page.js').then((module) => module.LeadPage),
 );
-const AiPage = lazySection(() => import('./pages/ai-page.js').then((module) => module.AiPage));
+const AiPromptsPage = lazySection(() =>
+  import('./pages/ai-page.js').then((module) => module.AiPromptsPage),
+);
+const AiKnowledgePage = lazySection(() =>
+  import('./pages/ai-page.js').then((module) => module.AiKnowledgePage),
+);
+const AiTestChatPage = lazySection(() =>
+  import('./pages/ai-page.js').then((module) => module.AiTestChatPage),
+);
+const AiSettingsPage = lazySection(() =>
+  import('./pages/ai-page.js').then((module) => module.AiSettingsPage),
+);
+const AiUsagePage = lazySection(() =>
+  import('./pages/ai-page.js').then((module) => module.AiUsagePage),
+);
 
 /**
  * The password form inside the frame when chosen from the menu, alone when it is required. Once a
@@ -111,7 +125,12 @@ export function AppRoutes() {
           }
         >
           <Route index element={<Navigate to="/ai/prompts" replace />} />
-          <Route path=":section" element={<AiPage />} />
+          <Route path="prompts" element={<AiPromptsPage />} />
+          <Route path="knowledge" element={<AiKnowledgePage />} />
+          <Route path="test-chat" element={<AiTestChatPage />} />
+          <Route path="settings" element={<AiSettingsPage />} />
+          <Route path="usage" element={<AiUsagePage />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Route>
         <Route
           path="managers"

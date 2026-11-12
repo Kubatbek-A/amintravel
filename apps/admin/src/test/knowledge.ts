@@ -75,7 +75,7 @@ export function knowledgeAdmin(articles: KnowledgeArticleSummary[] = [summary()]
 
 /** The panel at «AI» with the tab of the knowledge base open. */
 export async function openKnowledge() {
-  const view = renderApp('/ai');
-  await view.user.click(await screen.findByRole('tab', { name: 'База знаний' }));
+  const view = renderApp('/ai/knowledge');
+  await screen.findByRole('heading', { name: 'База знаний' });
   return view;
 }

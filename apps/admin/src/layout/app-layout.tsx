@@ -148,8 +148,13 @@ export function AppLayout() {
             </Alert>
           )}
         </AlertArea>
+        {/*
+          `position: relative`: what is placed absolutely inside a page (a hidden label of a column)
+          stays inside this area instead of stretching the document.
+        */}
         <Box
           data-scroll="page"
+          pos="relative"
           style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}
         >
           {/*

@@ -8,6 +8,7 @@ import {
   Loader,
   Paper,
   Progress,
+  SimpleGrid,
   Stack,
   Table,
   Text,
@@ -35,41 +36,65 @@ function Today() {
   }
   const { data } = today;
   const share = data.dailyBudgetUsd === 0 ? 100 : (data.spentUsd / data.dailyBudgetUsd) * 100;
+  const waiting = data.waiting.noKey + data.waiting.budget;
   return (
-    <Paper withBorder p="md">
-      <Stack gap="xs">
-        <Group gap="xs">
-          <Title order={3}>{t('ai.usage.todayTitle', { date: formatDay(data.date) })}</Title>
-          <Badge variant="light" color={data.enabled ? 'green' : 'gray'}>
-            {data.enabled ? t('ai.usage.enabled') : t('ai.usage.disabled')}
-          </Badge>
-        </Group>
-        <Text>
-          {t('ai.usage.spent', {
-            spent: dollars(data.spentUsd),
-            budget: dollars(data.dailyBudgetUsd),
-          })}
-        </Text>
-        <Progress
-          value={Math.min(100, share)}
-          color={data.budgetSpent ? 'red' : 'blue'}
-          aria-label={t('ai.usage.budgetBar')}
-        />
-        <Text size="sm" c="dimmed">
-          {t('ai.usage.model', { model: data.model, effort: data.effort })}
-        </Text>
-        {data.budgetSpent && (
-          <Text size="sm" c="red">
-            {t('ai.usage.budgetSpent')}
-          </Text>
-        )}
-        {(data.waiting.noKey > 0 || data.waiting.budget > 0) && (
-          <Text size="sm">
-            {t('ai.usage.waiting', { noKey: data.waiting.noKey, budget: data.waiting.budget })}
-          </Text>
-        )}
-      </Stack>
-    </Paper>
+    <Stack gap="xs">
+      <Group gap="xs">
+        <Title order={3}>{t('ai.usage.todayTitle', { date: formatDay(data.date) })}</Title>
+        <Badge variant="light" color={data.enabled ? 'green' : 'gray'}>
+          {data.enabled ? t('ai.usage.enabled') : t('ai.usage.disabled')}
+        </Badge>
+      </Group>
+      <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
+        <Paper withBorder p="md">
+          <Stack gap={6}>
+            <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
+              {t('ai.usage.tiles.spent')}
+            </Text>
+            <Text fw={600}>
+              {t('ai.usage.spent', {
+                spent: dollars(data.spentUsd),
+                budget: dollars(data.dailyBudgetUsd),
+              })}
+            </Text>
+            <Progress
+              value={Math.min(100, share)}
+              color={data.budgetSpent ? 'red' : 'blue'}
+              aria-label={t('ai.usage.budgetBar')}
+            />
+            {data.budgetSpent && (
+              <Text size="sm" c="red">
+                {t('ai.usage.budgetSpent')}
+              </Text>
+            )}
+          </Stack>
+        </Paper>
+        <Paper withBorder p="md">
+          <Stack gap={6}>
+            <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
+              {t('ai.usage.tiles.model')}
+            </Text>
+            <Text size="sm">{t('ai.usage.model', { model: data.model, effort: data.effort })}</Text>
+          </Stack>
+        </Paper>
+        <Paper withBorder p="md">
+          <Stack gap={6}>
+            <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
+              {t('ai.usage.tiles.waiting')}
+            </Text>
+            {waiting > 0 ? (
+              <Text size="sm">
+                {t('ai.usage.waiting', { noKey: data.waiting.noKey, budget: data.waiting.budget })}
+              </Text>
+            ) : (
+              <Text size="sm" c="dimmed">
+                {t('ai.usage.tiles.nobody')}
+              </Text>
+            )}
+          </Stack>
+        </Paper>
+      </SimpleGrid>
+    </Stack>
   );
 }
 
@@ -126,9 +151,9 @@ function MediaDays({ media }: { media: readonly UsageMediaDay[] }) {
  * part 5b, marked «тест») — passes, tokens and dollars, by the prices of the models at the time of
  * each pass; then the voice messages and the photos (stage 5, parts 4 and 5), in the total too.
  */
-export function UsageTab() {
+export function UsageTab({ days: period }: { days?: number } = {}) {
   const { t } = useTranslation();
-  const usage = useUsage();
+  const usage = useUsage(period);
   let days: ReactNode;
   if (usage.data === undefined && !usage.isError) {
     days = (
@@ -213,10 +238,12 @@ export function UsageTab() {
     );
   }
   return (
-    <Stack>
+    <Stack gap="lg">
       <Today />
-      <Title order={3}>{t('ai.usage.daysTitle')}</Title>
-      {days}
+      <Stack gap="xs">
+        <Title order={3}>{t('ai.usage.daysTitle')}</Title>
+        {days}
+      </Stack>
     </Stack>
   );
 }
