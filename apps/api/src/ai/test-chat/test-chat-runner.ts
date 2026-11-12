@@ -9,6 +9,7 @@ import { KnowledgeSearch } from '../../knowledge/knowledge-search.js';
 import { PRIVACY_PAGE_URL } from '../../privacy/privacy-link.js';
 import { HotelLinks } from '../../hotels/hotel-links.js';
 import { HotelDetails } from '../../search/hotel-details.js';
+import { HotelFinder, NO_HOTEL_FINDER } from '../../search/hotel-finder.js';
 import { HotelVariants, NO_HOTEL_VARIANTS } from '../../search/hotel-variants.js';
 import { SearchOptionsService } from '../../search/search-options.js';
 import { type SearchOptions, SearchService } from '../../search/search.service.js';
@@ -72,6 +73,9 @@ export class TestChatRunner {
     /** The variants of a hotel for `get_hotel_variants` (stage 6, part 5e): the worker's own. */
     @Inject(HotelVariants)
     private readonly variants: Pick<HotelVariants, 'variantsOf'> = NO_HOTEL_VARIANTS,
+    /** The hotel a customer names for `find_hotel_tours` (stage 9, part 1): the worker's own. */
+    @Inject(HotelFinder)
+    private readonly hotelFinder: Pick<HotelFinder, 'find'> = NO_HOTEL_FINDER,
   ) {}
 
   async run(turnId: string, jobSignal?: AbortSignal, now = new Date()): Promise<TestChatOutcome> {
@@ -135,6 +139,7 @@ export class TestChatRunner {
       search: (query, options?: SearchOptions) =>
         this.search.search(query, {
           ...(options?.pageSize === undefined ? {} : { pageSize: options.pageSize }),
+          ...(options?.hotel === undefined ? {} : { hotel: options.hotel }),
           forAi: true,
         }),
     };
@@ -153,6 +158,9 @@ export class TestChatRunner {
       this.hotels,
       this.links,
       variants,
+      undefined,
+      undefined,
+      this.hotelFinder,
     );
     const turn = new AiTurn(
       this.model,

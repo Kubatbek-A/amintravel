@@ -1,6 +1,6 @@
 import type { CustomerLanguage } from '../ai-context.js';
 import type { TurnExpectation } from './eval-checks.js';
-import type { EvalRecheck, EvalSupply } from './eval-world.js';
+import type { EvalHotelSupply, EvalRecheck, EvalSupply } from './eval-world.js';
 
 /** One message of the customer in a test dialogue, and what the AI's turn that answers it must do. */
 export interface EvalStep {
@@ -32,6 +32,10 @@ export interface EvalScenario {
   supply: EvalSupply;
   /** What the recheck of `create_lead` finds in it. */
   recheck: EvalRecheck;
+  /** What `find_hotel_tours` finds in it (stage 9, part 1); none — the hotel and its dates. */
+  hotelSupply?: EvalHotelSupply;
+  /** The channel of the conversation (stage 9, part 1); none — WhatsApp. */
+  channel?: 'whatsapp' | 'instagram';
   /** Amounts in dollars the customer names (a budget): the AI may repeat them. */
   customerAmounts?: readonly number[];
   /**

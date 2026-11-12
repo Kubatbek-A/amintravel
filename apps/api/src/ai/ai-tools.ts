@@ -41,10 +41,17 @@ import {
   HotelDetails,
   NO_HOTEL_DETAILS,
 } from '../search/hotel-details.js';
+import { type HotelCandidate, HotelFinder, NO_HOTEL_FINDER } from '../search/hotel-finder.js';
 import { HotelVariants, NO_HOTEL_VARIANTS } from '../search/hotel-variants.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { SearchOptionsService } from '../search/search-options.js';
-import { normalizeName } from '../search/search-plan.js';
+import {
+  addDays,
+  type DateWindow,
+  dateIn,
+  normalizeName,
+  SEARCH_TIME_ZONE,
+} from '../search/search-plan.js';
 import { toOfferSummary } from '../search/search-store.js';
 import { SearchQueryError, SearchService } from '../search/search.service.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -315,6 +322,60 @@ const SearchToursInput = z.object({
     ),
 });
 
+/** The hotel the customer names, and the dates and the party of the search (stage 9, part 1). */
+const HotelToursInput = z.object({
+  hotel: z
+    .string()
+    .min(2)
+    .max(80)
+    .describe('Название отеля или сети, как написал клиент: Wyndham, Rixos Premium, Риксос'),
+  country: Name.nullable().describe(
+    'Страна, если клиент её назвал или она ясна из диалога; null — искать по всем',
+  ),
+  resort: Name.nullable().describe(
+    'Курорт или район, если назван (Dubai Marina, Кемер); null — любой',
+  ),
+  departure: Name.nullable().describe('Город вылета; null — Бишкек'),
+  check_in_from: IsoDate.describe('Первая подходящая дата вылета'),
+  check_in_to: IsoDate.describe(
+    'Последняя подходящая дата вылета; не дальше 30 дней от первой. Клиент назвал одну дату — передай её в обоих полях',
+  ),
+  nights_from: z.int().min(1).max(SEARCH_MAX_NIGHTS),
+  nights_to: z.int().min(1).max(SEARCH_MAX_NIGHTS),
+  adults: z.int().min(1).max(SEARCH_MAX_ADULTS),
+  children_ages: z.array(z.int().min(0).max(SEARCH_MAX_CHILD_AGE)).max(SEARCH_MAX_CHILDREN),
+});
+
+/** The days before and after the customer's dates `find_hotel_tours` looks at when they have none. */
+export const HOTEL_NEAR_DAYS = 31;
+/** A window of the nearest dates shorter than this is not asked. */
+const HOTEL_NEAR_MIN_DAYS = 3;
+/** The hotels `find_hotel_tours` lists to ask which one, at most. */
+const HOTEL_CANDIDATES_FOR_AI = 8;
+
+/**
+ * The windows of the nearest dates of a hotel (stage 9, part 1): HOTEL_NEAR_DAYS after the
+ * customer's last date, and HOTEL_NEAR_DAYS before the first — from tomorrow at the earliest; a
+ * window shorter than HOTEL_NEAR_MIN_DAYS days is left out.
+ */
+export function nearWindows(checkIn: DateWindow, today: string): DateWindow[] {
+  const after = { from: addDays(checkIn.to, 1), to: addDays(checkIn.to, HOTEL_NEAR_DAYS) };
+  const tomorrow = addDays(today, 1);
+  const start = addDays(checkIn.from, -HOTEL_NEAR_DAYS);
+  const before = { from: start > tomorrow ? start : tomorrow, to: addDays(checkIn.from, -1) };
+  const days = (window: DateWindow) =>
+    Math.round((Date.parse(window.to) - Date.parse(window.from)) / 86_400_000) + 1;
+  return [after, before].filter((window) => days(window) >= HOTEL_NEAR_MIN_DAYS);
+}
+
+/** A hotel of `find_hotel_tours` as the model reads it. */
+const hotelView = (hotel: HotelCandidate) => ({
+  name: hotelNameForAi(hotel.name),
+  stars: hotel.stars,
+  resort: plain(hotel.resort, SEARCH_NAME_MAX_LENGTH),
+  country: plain(hotel.country, SEARCH_NAME_MAX_LENGTH),
+});
+
 /** A destination for the head of a list: Cyrillic words (stage 6, part 5h — «China из Бишкека»). */
 const CYRILLIC_PLACE = /^\p{Script=Cyrillic}[\p{Script=Cyrillic}\s-]{0,39}$/u;
 
@@ -566,12 +627,32 @@ function sameList(before: readonly ShownOffer[], after: readonly ShownOffer[]): 
   const lines = (offers: readonly ShownOffer[]) => offers.map(line).sort().join('\n');
   return before.length === after.length && lines(before) === lines(after);
 }
+/** What the model is told of the tours of the hotel the customer names (stage 9, part 1). */
+const HOTEL_FOUND =
+  'Это подборка одного отеля по датам вылета: номера №1, №2, … — даты. Список с ценами система отправит клиенту после твоего ответа. Назови отель, посоветуй одну-две даты с причиной (цена ниже, удобнее по дням) и спроси, какая подходит. По номеру работают get_offer_details, get_hotel_variants, send_hotel_photos и create_lead.';
+const HOTEL_OTHER_DATES =
+  'На даты клиента этого отеля в продаже нет — найдены ближайшие даты. Скажи это одной строкой, назови ближайшие даты из списка и спроси, подходит ли одна из них. Другие отели сейчас не предлагай и search_tours не вызывай: клиент спрашивал этот отель.';
+const HOTEL_NOTHING =
+  'Этого отеля нет в продаже на даты клиента и на месяц до и после. Скажи это одной строкой и предложи одно из двух: другие даты (спроси какие) или похожий отель того же курорта и уровня — search_tours вызывай только после согласия клиента на похожие отели.';
+const HOTEL_SEVERAL =
+  'Под это название подходят несколько отелей. Спроси клиента, какой из них он имеет в виду, — перечисли названия с курортом пунктами. Туры пока не ищи.';
+const HOTEL_UNKNOWN =
+  'Такого отеля нет в каталогах поставщиков. Уточни у клиента название (как на Booking.com) или страну и курорт; если он не помнит — предложи подобрать похожие отели по его условиям.';
+/** What the model reads of `find_hotel_tours` (the exact text of the plan of stage 9, part 1). */
+const HOTEL_TOURS_DESCRIPTION =
+  'Ищет туры в один названный отель или сеть отелей по датам. Вызывай вместо search_tours всегда, когда клиент назвал конкретный отель или сеть («Wyndham», «Rixos Premium», «мы были в Титанике — сколько сейчас?»), в том числе когда его не было в показанной подборке. Даты, ночи и состав бери из диалога (те же, что в прошлом поиске); если клиент их ещё не называл — спроси. Если на даты клиента отеля нет, инструмент сам проверит месяц до и месяц после и вернёт ближайшие даты (found_other_dates). Ответы: found — предложения отеля по датам; found_other_dates — на даты клиента нет, есть соседние; nothing_found — нет ни на эти даты, ни рядом; several_hotels — уточни, какой отель; hotel_unknown — такого отеля нет в каталогах. Цены — только из offers.';
+
 /** What the model is told of the variants of a hotel found (stage 6, part 5e). */
 const VARIANTS_LISTED =
   'Это новая подборка: номера №1, №2, … заново; по ним работают get_offer_details, send_hotel_photos и create_lead.';
 /** An offer shown as the model reads it: its place in its list, with its placement (part 5g). */
 const shownView = (offer: ShownOffer) =>
   offerView(toOfferSummary(offer), offer.index, readOfferRaw(offer.raw).placement ?? null);
+/** Every supplier asked failed: no answer, not "nothing found". */
+const allFailed = (found: { suppliers: readonly { outcome: string }[] }): boolean => {
+  const asked = found.suppliers.filter((supplier) => supplier.outcome !== 'not_searched');
+  return asked.length > 0 && asked.every((supplier) => supplier.outcome === 'failed');
+};
 /** The links of the hotels of the results, by the id of the offer: the customer's list. */
 const linksOf = (offers: readonly { id: string; hotelLink: string | null }[]) =>
   new Map(offers.map((offer) => [offer.id, offer.hotelLink]));
@@ -625,6 +706,8 @@ export class AiTools {
     private readonly linkSearch: Pick<HotelLinkSearch, 'run'> = NO_LINK_SEARCH,
     @Inject(DestinationCalendar)
     private readonly destinations: Pick<DestinationCalendar, 'forWindow'> = NO_DESTINATIONS,
+    @Inject(HotelFinder)
+    private readonly hotelFinder: Pick<HotelFinder, 'find'> = NO_HOTEL_FINDER,
   ) {
     const specs = [
       this.#getSearchOptions(),
@@ -639,6 +722,8 @@ export class AiTools {
       this.#suggestDestinations(),
       // Stage 6, part 5l: last, the cache of the prompt resets once.
       this.#getHotelInfo(),
+      // Stage 9, part 1: last, the cache of the prompt resets once.
+      this.#findHotelTours(),
     ];
     this.#tools = new Map(specs.map((spec) => [spec.name, spec]));
     this.definitions = Object.freeze(
@@ -1380,6 +1465,156 @@ export class AiTools {
             destinations: sold.slice(0, DESTINATIONS_FOR_AI).map(destinationForAi),
             agency_notes: agencyNotes,
           },
+        };
+      },
+    });
+  }
+
+  /**
+   * The tours of the hotel the customer names (stage 9, part 1; the owner's case of 2026-11-12):
+   * the hotel in the catalogs (HotelFinder) — none, or several to ask about —, its offers on the
+   * customer's dates, one a date; none there — at once the nearest dates a month after and a month
+   * before, in one search; the offers are the current list, and the customer gets them as a list
+   * of the hotel's dates.
+   */
+  #findHotelTours() {
+    return tool({
+      name: 'find_hotel_tours',
+      description: HOTEL_TOURS_DESCRIPTION,
+      schema: HotelToursInput,
+      run: async (input, context) => {
+        const stops = await this.#stops();
+        const named = [input.country, input.resort].filter(
+          (name): name is string => name !== null && name.trim() !== '',
+        );
+        const stoppedName = named.find((name) => isStopped(name, stops));
+        if (stoppedName !== undefined) return stoppedOutcome(stoppedName, stops);
+        const candidates = await this.hotelFinder.find(input.hotel, {
+          country: input.country,
+          resort: input.resort,
+        });
+        const [first] = candidates;
+        if (first === undefined) {
+          return { output: { status: 'hotel_unknown', message: HOTEL_UNKNOWN } };
+        }
+        const one =
+          candidates.length === 1 || (first.exact && !candidates.slice(1).some((it) => it.exact));
+        if (!one) {
+          return {
+            output: {
+              status: 'several_hotels',
+              hotels: candidates.slice(0, HOTEL_CANDIDATES_FOR_AI).map(hotelView),
+              message: HOTEL_SEVERAL,
+            },
+          };
+        }
+        if (isStopped(first.country, stops) || isStopped(first.resort, stops)) {
+          return stoppedOutcome(first.country, stops);
+        }
+        const request: SearchQueryInput = {
+          departure: input.departure?.trim() || DEFAULT_DEPARTURE,
+          country: first.country,
+          resorts: [],
+          checkIn: { from: input.check_in_from, to: input.check_in_to },
+          nights: { from: input.nights_from, to: input.nights_to },
+          adults: input.adults,
+          childrenAges: input.children_ages,
+          meals: [],
+          stars: [],
+        };
+        const query = SearchQuerySchema.safeParse(request);
+        if (!query.success) {
+          const issue = query.error.issues[0]!;
+          return badRequest(searchField(issue.path), issue.message);
+        }
+        const pageSize = await this.settings.get('search.offersForAi');
+        const searchFor = (wanted: SearchQuery, windows?: DateWindow[]) =>
+          this.search.search(wanted, {
+            conversationId: context.conversationId,
+            pageSize,
+            forAi: true,
+            hotel: { key: first.key, at: first.at, ...(windows === undefined ? {} : { windows }) },
+          });
+        const hotel = hotelView(first);
+        let found: SearchResponse;
+        let status: 'found' | 'found_other_dates' = 'found';
+        try {
+          found = await searchFor(query.data);
+          if (found.kind === 'results' && found.total === 0 && !allFailed(found)) {
+            // None on the customer's dates: the nearest ones after and before, in one search.
+            const windows = nearWindows(query.data.checkIn, dateIn(SEARCH_TIME_ZONE, new Date()));
+            const near =
+              windows.length === 0
+                ? undefined
+                : await searchFor(
+                    {
+                      ...query.data,
+                      checkIn: {
+                        from: windows.map((window) => window.from).sort()[0]!,
+                        to: windows
+                          .map((window) => window.to)
+                          .sort()
+                          .at(-1)!,
+                      },
+                    },
+                    windows,
+                  );
+            if (near === undefined || (near.kind === 'results' && near.total === 0)) {
+              return {
+                output: {
+                  status: 'nothing_found',
+                  hotel,
+                  searched: { from: query.data.checkIn.from, to: query.data.checkIn.to },
+                  message: HOTEL_NOTHING,
+                },
+              };
+            }
+            found = near;
+            status = 'found_other_dates';
+          }
+        } catch (error) {
+          if (!(error instanceof SearchQueryError)) throw error;
+          const issue = error.issues[0];
+          return badRequest(searchField(issue?.path ?? []), issue?.message ?? 'Invalid request');
+        }
+        if (found.kind === 'unavailable') return failed('search_unavailable');
+        if (found.kind === 'unknown') {
+          return {
+            output: {
+              status: 'unknown_name',
+              field: searchField([found.field]),
+              values: found.values,
+              options: found.options.slice(0, UNKNOWN_OPTIONS_FOR_AI),
+            },
+          };
+        }
+        if (allFailed(found)) return failed('all_suppliers_failed');
+        await this.shown.number(
+          context.conversationId,
+          found.offers.map((offer) => offer.id),
+        );
+        // The dates of the hotel are the current list now, as with search_tours.
+        const listed = await this.shown.current(context.conversationId);
+        const listInput = {
+          kind: 'hotel_dates' as const,
+          offers: listed,
+          links: linksOf(found.offers),
+          place: null,
+          key: `hotel_dates:${first.key}`,
+          departure: query.data.departure,
+        };
+        const list = offerList(listInput);
+        return {
+          output: {
+            status,
+            hotel,
+            found: found.total,
+            partial: found.partial,
+            offers: listed.map(shownView),
+            ...(list === null ? {} : { customer_gets_list: true }),
+            message: status === 'found' ? HOTEL_FOUND : HOTEL_OTHER_DATES,
+          },
+          ...(list === null ? {} : { list: await this.#withLinks(list, listed, listInput) }),
         };
       },
     });

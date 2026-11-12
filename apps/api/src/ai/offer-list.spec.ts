@@ -283,3 +283,88 @@ describe('the list of the offers in Instagram (stage 9, part 1)', () => {
     }
   });
 });
+
+describe('the list of the dates of one hotel (stage 9, part 1)', () => {
+  const WYNDHAM = (
+    index: number,
+    checkIn: string,
+    price: number,
+    extra: Partial<ListedOffer> = {},
+  ) =>
+    offer({
+      id: `wyndham-${index}`,
+      index,
+      hotelName: 'WYNDHAM DUBAI MARINA',
+      stars: 4,
+      resortName: 'Дубай',
+      room: 'Standard Room',
+      meal: 'BB',
+      checkIn,
+      nights: 7,
+      adults: 2,
+      childrenAges: [],
+      price,
+      raw: { tour: 'AE: Дубай из Бишкека (BLOCK: Flydubai)', placement: 'DBL' },
+      ...extra,
+    });
+
+  it('writes the hotel once in the head with its one link, then a line a date', () => {
+    const offers = [
+      WYNDHAM(1, '2027-01-12', 1_250),
+      WYNDHAM(2, '2027-01-14', 1_190),
+      WYNDHAM(3, '2027-01-19', 1_320),
+    ];
+    const text = offerListText({
+      kind: 'hotel_dates',
+      offers,
+      links: new Map(
+        offers.map((one) => [
+          one.id,
+          'https://www.booking.com/hotel/ae/wyndham-dubai-marina.html?aid=1',
+        ]),
+      ),
+      place: null,
+      departure: 'Бишкек',
+    });
+
+    expect(text).toBe(
+      [
+        'Wyndham Dubai Marina 4* (Дубай), вылет из Бишкека',
+        'https://www.booking.com/hotel/ae/wyndham-dubai-marina.html',
+        'В стоимость входит:',
+        '✈️ авиаперелёт (Flydubai)',
+        '🚗 групповой трансфер аэропорт–отель–аэропорт',
+        '➕ медицинская страховка',
+        '🍽️ питание на базе завтрака',
+        '🛏️ Standard Room / DBL',
+        '👫 2 взрослых',
+        PRICE_LINE,
+        '',
+        '№1 12.01 — 7 ночей — 1 250 USD',
+        '№2 14.01 — 7 ночей — 1 190 USD',
+        '№3 19.01 — 7 ночей — 1 320 USD',
+      ].join('\n'),
+    );
+    expect(text.match(/https:\/\//g)).toHaveLength(1);
+  });
+
+  it('writes the meal and the room in the line of each date when they differ', () => {
+    const text = offerListText({
+      kind: 'hotel_dates',
+      offers: [
+        WYNDHAM(1, '2027-01-12', 1_250),
+        WYNDHAM(2, '2027-01-14', 1_390, { meal: 'HB', room: 'Deluxe Room' }),
+      ],
+      links: new Map(),
+      place: null,
+      departure: null,
+    });
+
+    expect(text.split('\n').slice(-2)).toEqual([
+      '№1 12.01 — 7 ночей, BB, Standard Room / DBL — 1 250 USD',
+      '№2 14.01 — 7 ночей, HB, Deluxe Room / DBL — 1 390 USD',
+    ]);
+    expect(text).toContain('🍽️ питание — у каждого варианта своё');
+    expect(text).not.toContain('🛏️');
+  });
+});

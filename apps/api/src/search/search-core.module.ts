@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { HotelsModule } from '../hotels/hotels.module.js';
 import { SuppliersModule } from '../suppliers/suppliers.module.js';
 import { HotelDetails } from './hotel-details.js';
+import { HotelFinder } from './hotel-finder.js';
 import { HotelVariants } from './hotel-variants.js';
 import { OfferRecheck } from './offer-recheck.service.js';
 import { SearchCatalog } from './search-catalog.js';
@@ -16,7 +17,8 @@ import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.ser
  * descriptions of hotels (stage 5, part 6: HotelDetails) too: the card of a tour reads them in the
  * web role, `get_offer_details` in the worker. The hotels across the suppliers (stage 6, part 5c:
  * HotelsModule) come with them: the search keys its offers by the hotel they stand for. The
- * variants of a hotel (part 5e: HotelVariants) — `get_hotel_variants` in the worker.
+ * variants of a hotel (part 5e: HotelVariants) — `get_hotel_variants` in the worker; the hotel a
+ * customer names (stage 9, part 1: HotelFinder) — `find_hotel_tours`.
  */
 @Module({
   imports: [SuppliersModule, HotelsModule],
@@ -28,6 +30,7 @@ import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.ser
     SearchOptionsService,
     HotelDetails,
     HotelVariants,
+    HotelFinder,
     { provide: SEARCH_DEADLINE, useValue: SEARCH_DEADLINE_MS },
   ],
   exports: [
@@ -37,6 +40,7 @@ import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.ser
     SearchOptionsService,
     HotelDetails,
     HotelVariants,
+    HotelFinder,
     HotelsModule,
   ],
 })

@@ -279,6 +279,7 @@ export class SamoAdapter implements TravelSupplier {
     'hotelDetails',
     'hotelVariants',
     'calendar',
+    'hotelSearch',
   ]);
   /** The currency id of each direction (`<TOWNFROMINC>:<STATEINC>`) and until when it is reused. */
   readonly #currencies = new Map<string, { id: string; until: number }>();

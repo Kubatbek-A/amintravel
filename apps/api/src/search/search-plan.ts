@@ -53,12 +53,20 @@ export function normalizeQuery(query: SearchQuery): SearchQuery {
 }
 
 /**
- * The key of the cache: SHA-256 (hex) of the normalized request, its keys in a fixed order. Two
- * requests have one key exactly when they ask for the same search.
+ * The key of the cache: SHA-256 (hex) of the normalized request, its keys in a fixed order — and
+ * the hotel of a search of one hotel with its windows of dates (stage 9, part 1). Two requests have
+ * one key exactly when they ask for the same search.
  */
-export function queryHash(query: SearchQuery): string {
+export function queryHash(
+  query: SearchQuery,
+  hotel?: { key: string; windows?: readonly DateWindow[] },
+): string {
   const normalized = normalizeQuery(query);
   const canonical = JSON.stringify([
+    // The search of one hotel (stage 9, part 1) is a search of its own: never the cache of another.
+    ...(hotel === undefined
+      ? []
+      : ['hotel', hotel.key, (hotel.windows ?? []).map((window) => [window.from, window.to])]),
     normalized.departure,
     normalized.country,
     normalized.resorts,

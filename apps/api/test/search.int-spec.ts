@@ -684,6 +684,115 @@ describe('SearchService', () => {
     expect(await service.offersPage('0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', 1)).toBeUndefined();
   });
 
+  describe('a search of one hotel (stage 9, part 1)', () => {
+    const samoDate = (date: string) => date.replaceAll('-', '');
+    /** Kompas Five on three dates — the second date twice, dearer once — and Kompas Four once. */
+    const datesOfFive = (params: Record<string, string>) => {
+      const first = `${params['CHECKIN_BEG']!.slice(0, 4)}-${params['CHECKIN_BEG']!.slice(4, 6)}-${params['CHECKIN_BEG']!.slice(6, 8)}`;
+      const on = (days: number) => samoDate(addDays(first, days));
+      return pricesAnswer(params, [
+        { hotelKey: '1001', hotel: 'Kompas Five', price: 900, fields: { id: '0x5a' } },
+        {
+          hotelKey: '1001',
+          hotel: 'Kompas Five',
+          price: 650,
+          fields: { id: '0x5b', checkIn: on(2) },
+        },
+        {
+          hotelKey: '1001',
+          hotel: 'Kompas Five',
+          price: 980,
+          fields: { id: '0x5c', checkIn: on(2), room: 'Suite' },
+        },
+        {
+          hotelKey: '1001',
+          hotel: 'Kompas Five',
+          price: 720,
+          fields: { id: '0x5d', checkIn: on(4) },
+        },
+        { hotelKey: '1002', hotel: 'Kompas Four', price: 500, fields: { id: '0x4a' } },
+      ]);
+    };
+    const hotelSearch = async (
+      windows?: { from: string; to: string }[],
+      checkIn = { from: daysFromToday(50), to: daysFromToday(56) },
+    ) => {
+      const response = await serviceWith().search(
+        { ...QUERY, checkIn },
+        {
+          forAi: true,
+          hotel: {
+            key: `${ids.kompas}:1001`,
+            at: [{ supplierId: ids.kompas, hotelExternalId: '1001' }],
+            ...(windows === undefined ? {} : { windows }),
+          },
+        },
+      );
+      if (response.kind !== 'results') throw new Error(`expected results, got ${response.kind}`);
+      searchIds.push(response.searchId);
+      return response;
+    };
+
+    it('asks only the supplier that has the hotel, for it alone, and gives its cheapest offer of each date, by date', async () => {
+      kompasFake.reply('SearchTour_PRICES', datesOfFive);
+
+      const found = await hotelSearch();
+
+      expect(priceRequests(crystalFake)).toEqual([]);
+      expect(priceRequests(kompasFake).map((request) => request.params)).toEqual([
+        expect.objectContaining({ HOTELS: '1001', PARTITION_PRICE: '160' }),
+      ]);
+      expect(found.suppliers.map((supplier) => supplier.supplier)).toEqual(['kompas']);
+      expect(found.partial).toBe(false);
+      // Kompas Four is another hotel: dropped. The second date's dearer offer is not on the page.
+      expect(found.total).toBe(4);
+      expect(found.offers.map((offer) => [offer.hotel, offer.checkIn, offer.price])).toEqual([
+        ['Kompas Five', daysFromToday(50), 900],
+        ['Kompas Five', daysFromToday(52), 650],
+        ['Kompas Five', daysFromToday(54), 720],
+      ]);
+    });
+
+    it('asks each window of dates it is given in one request, and keeps the cache of the plain search apart', async () => {
+      kompasFake.reply('SearchTour_PRICES', datesOfFive);
+      const after = { from: daysFromToday(60), to: daysFromToday(90) };
+      const before = { from: daysFromToday(20), to: daysFromToday(28) };
+
+      const found = await hotelSearch([after, before], { from: before.from, to: after.to });
+
+      expect(
+        priceRequests(kompasFake).map((request) => [
+          request.params['CHECKIN_BEG'],
+          request.params['CHECKIN_END'],
+        ]),
+      ).toEqual(
+        expect.arrayContaining([
+          [samoDate(after.from), samoDate(after.to)],
+          [samoDate(before.from), samoDate(before.to)],
+        ]),
+      );
+      expect(priceRequests(kompasFake)).toHaveLength(2);
+      expect(found.offers.map((offer) => offer.checkIn)).toEqual([
+        before.from,
+        addDays(before.from, 2),
+        addDays(before.from, 4),
+        after.from,
+        addDays(after.from, 2),
+        addDays(after.from, 4),
+      ]);
+
+      // The cache on: the plain search of the same request is not the hotel's.
+      kompasFake.reset();
+      answer(kompasFake, KOMPAS_HOTELS);
+      const plain = await serviceWith({ 'search.cacheMinutes': 30 }).search({
+        ...QUERY,
+        checkIn: { from: daysFromToday(50), to: daysFromToday(56) },
+      });
+      expect(plain.kind === 'results' && plain.cached).toBe(false);
+      if (plain.kind === 'results') searchIds.push(plain.searchId);
+    });
+  });
+
   it('is what the application searches with, reading the settings', async () => {
     const response = await app
       .get(SearchService)

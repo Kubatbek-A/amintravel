@@ -182,18 +182,34 @@ export class SearchStore {
    * grouped read of the search's offers (by the index of the search), then the page of them.
    * `preferScore` (part 5i — the owner: «в первую очередь предлагал отели с рейтингом от 8») — the
    * hotels whose guests rate them that high at least (`hotel_links.review_score`, tenths) first,
-   * each group by its rank.
+   * each group by its rank. `distinctDates` (stage 9, part 1: the search of one hotel) — the best
+   * offer of each date of the departure, the dates in their order.
    */
   async page(
     searchId: string,
     page: number,
     size: number,
-    options: { distinctHotels?: boolean; preferScore?: number } = {},
+    options: { distinctHotels?: boolean; preferScore?: number; distinctDates?: boolean } = {},
   ): Promise<StoredOffer[]> {
     if (!(page >= 1 && size >= 1)) {
       throw new RangeError(`a page and its size start at 1 (page ${page}, size ${size})`);
     }
     const first = (page - 1) * size + 1;
+    if (options.distinctDates === true) {
+      return this.db
+        .select({ ...getTableColumns(offers), supplierCode: suppliers.code })
+        .from(offers)
+        .innerJoin(suppliers, eq(suppliers.id, offers.supplierId))
+        .where(
+          and(
+            eq(offers.searchId, searchId),
+            sql`${offers.rank} in (select min(o.rank) from offers o where o.search_id = ${searchId} group by o.check_in)`,
+          ),
+        )
+        .orderBy(asc(offers.checkIn), asc(offers.rank))
+        .limit(size)
+        .offset(first - 1);
+    }
     if (options.distinctHotels === true) {
       return this.db
         .select({ ...getTableColumns(offers), supplierCode: suppliers.code })

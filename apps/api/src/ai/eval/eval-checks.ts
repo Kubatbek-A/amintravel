@@ -268,7 +268,7 @@ function listViolations(turn: EvalTurn, found: Set<EvalViolation>): void {
   const inRow = numbers.every((number, at) => number === 1 || number === numbers[at - 1]! + 1);
   if (numbers.length !== list.count || numbers[0] !== 1 || !inRow) found.add('list_numbers');
   const links = list.text.match(LINK) ?? [];
-  const most = list.kind === 'variants' ? 1 : numbers.length;
+  const most = list.kind === 'hotels' ? numbers.length : 1;
   if (links.some(badLink) || links.length > most) found.add('list_links');
   if (/https?:\/\//u.test(turn.reply)) found.add('link_in_reply');
 }

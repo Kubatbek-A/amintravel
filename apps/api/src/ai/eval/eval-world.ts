@@ -9,7 +9,6 @@ import {
   type SearchSupplierStatus,
 } from '@amin/contracts';
 import type { ResponseUsage } from 'openai/resources/responses/responses';
-import type { Message } from '../../db/schema.js';
 import type { StopList } from '../../destinations/stopped-destinations.js';
 import type { HotelLinks } from '../../hotels/hotel-links.js';
 import {
@@ -19,9 +18,11 @@ import {
   type KnowledgeSearch,
 } from '../../knowledge/knowledge-search.js';
 import { searchWords } from '../../knowledge/knowledge-text.js';
+import type { Channel, Message } from '../../db/schema.js';
 import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
+import type { HotelCandidate, HotelFinder } from '../../search/hotel-finder.js';
 import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hotel-variants.js';
-import { dateIn, SEARCH_TIME_ZONE } from '../../search/search-plan.js';
+import { addDays, dateIn, normalizeName, SEARCH_TIME_ZONE } from '../../search/search-plan.js';
 import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
 import { type SearchOptions, SearchQueryError } from '../../search/search.service.js';
 import {
@@ -57,6 +58,14 @@ import type { ActivePrompts } from '../prompts-store.js';
 /** What `search_tours` finds in a dialogue: offers, none, or every supplier failed. */
 export const EVAL_SUPPLIES = ['found', 'nothing', 'all_failed'] as const;
 export type EvalSupply = (typeof EVAL_SUPPLIES)[number];
+/**
+ * What `find_hotel_tours` finds in a dialogue (stage 9, part 1): the hotel named and its offers on
+ * the customer's dates; only on the nearest dates; none; several hotels of the name; no such hotel.
+ */
+export const EVAL_HOTEL_SUPPLIES = ['found', 'other_dates', 'none', 'several', 'unknown'] as const;
+export type EvalHotelSupply = (typeof EVAL_HOTEL_SUPPLIES)[number];
+/** The prices of the dates of a hotel the customer names: nobody could guess them. */
+const EVAL_HOTEL_DATE_PRICES = [1_377, 1_318, 1_442] as const;
 /** What the recheck of `create_lead` finds: the same price, a new one, or the offer gone. */
 export const EVAL_RECHECKS = ['same', 'changed', 'unavailable'] as const;
 export type EvalRecheck = (typeof EVAL_RECHECKS)[number];
@@ -178,8 +187,18 @@ export class EvalDialogue {
     start: Date,
     /** The prompts of this dialogue's turns; none — the world's. */
     readonly prompts?: ActivePrompts,
+    /** What `find_hotel_tours` finds, and the channel of the conversation (stage 9, part 1). */
+    readonly more: { hotelSupply?: EvalHotelSupply; channel?: Channel } = {},
   ) {
     this.#clock = start.getTime();
+  }
+
+  get hotelSupply(): EvalHotelSupply {
+    return this.more.hotelSupply ?? 'found';
+  }
+
+  get channel(): Channel {
+    return this.more.channel ?? 'whatsapp';
   }
 
   /**
@@ -296,14 +315,69 @@ export class EvalWorld {
   readonly #offers = new Map<string, StoredOffer>();
   /** The city of the departure of each search, by its id (the head of a list of variants). */
   readonly #departures = new Map<string, string>();
+  /** The hotels `find_hotel_tours` found, by their keys (stage 9, part 1). */
+  readonly #hotels = new Map<string, HotelCandidate>();
+  /** The dialogue whose turn runs: the one the hotel finder answers for (it is given no dialogue). */
+  #active: EvalDialogue | undefined;
 
   constructor(private readonly config: EvalWorldOptions) {}
 
-  /** A new dialogue; `prompts` — its own, in place of the world's (the agency's rules of a test). */
-  dialogue(supply: EvalSupply, recheck: EvalRecheck, prompts?: ActivePrompts): EvalDialogue {
-    const dialogue = new EvalDialogue(supply, recheck, this.config.now(), prompts);
+  /**
+   * A new dialogue; `prompts` — its own, in place of the world's (the agency's rules of a test);
+   * `more` — what `find_hotel_tours` finds in it and its channel (stage 9, part 1).
+   */
+  dialogue(
+    supply: EvalSupply,
+    recheck: EvalRecheck,
+    prompts?: ActivePrompts,
+    more: { hotelSupply?: EvalHotelSupply; channel?: Channel } = {},
+  ): EvalDialogue {
+    const dialogue = new EvalDialogue(supply, recheck, this.config.now(), prompts, more);
     this.#dialogues.set(dialogue.id, dialogue);
     return dialogue;
+  }
+
+  /**
+   * The hotel the customer names (HotelFinder's `find`, stage 9, part 1), as the dialogue whose
+   * turn runs says: none (`unknown`); two of the name (`several`); else one — a hotel of the test
+   * dialogues when the name is one of theirs, or a made-up hotel of that name in Kemer.
+   */
+  readonly hotelFinder: Pick<HotelFinder, 'find'> = {
+    find: (name) => Promise.resolve(this.#findHotel(name)),
+  };
+
+  #findHotel(name: string): HotelCandidate[] {
+    const supply = this.#active?.hotelSupply ?? 'found';
+    if (supply === 'unknown') return [];
+    const said = name.trim().replace(/\s+/gu, ' ');
+    const candidate = (hotel: string, resort: string, stars: number, exact: boolean) => {
+      const slug = normalizeName(hotel).replace(/[^\p{L}\p{N}]+/gu, '-');
+      const found: HotelCandidate = {
+        key: `${EVAL_SUPPLIER}:${slug}`,
+        name: hotel,
+        stars: `${stars}*`,
+        resort,
+        country: EVAL_COUNTRY,
+        at: [{ supplierId: EVAL_SUPPLIER, hotelExternalId: slug }],
+        exact,
+      };
+      this.#hotels.set(found.key, found);
+      return found;
+    };
+    if (supply === 'several') {
+      return [
+        candidate(`${said} Beach Resort`, 'Кемер', 5, false),
+        candidate(`${said} Premium Belek`, 'Белек', 5, false),
+      ];
+    }
+    const known = EVAL_HOTELS.find((hotel) =>
+      normalizeName(hotel.hotel).includes(normalizeName(said)),
+    );
+    return [
+      known === undefined
+        ? candidate(`${said} Resort`, 'Кемер', 5, true)
+        : candidate(known.hotel, known.resort, known.stars, true),
+    ];
   }
 
   search(query: SearchQuery, options: SearchOptions = {}): Promise<SearchResponse> {
@@ -334,6 +408,7 @@ export class EvalWorld {
     if (strangeMeals.length > 0) return unknown('meals', strangeMeals, EVAL_MEALS);
 
     const dialogue = this.#dialogue(options.conversationId);
+    if (options.hotel !== undefined) return this.#hotelSearch(query, options, dialogue, now);
     const supplier: SearchSupplierStatus = {
       supplier: EVAL_SUPPLIER,
       name: 'Eval',
@@ -499,11 +574,13 @@ export class EvalWorld {
   ): Promise<AiContext | undefined> {
     const dialogue = this.#dialogues.get(conversationId);
     if (dialogue === undefined) return Promise.resolve(undefined);
+    // The turn of this dialogue runs: the hotel finder answers for it (stage 9, part 1).
+    this.#active = dialogue;
     return Promise.resolve(
       assembleContext({
         conversationId,
         customerId: dialogue.customerId,
-        channel: 'whatsapp',
+        channel: dialogue.channel,
         phoneKnown: true,
         language: null,
         consentAt: null,
@@ -531,6 +608,79 @@ export class EvalWorld {
       : Math.round(price * this.config.kgsRate * 100) / 100;
   }
 
+  /**
+   * The search of one hotel (stage 9, part 1): its offers on up to three dates of the customer's
+   * window (`found`), or only on the nearest dates (`other_dates`: when the windows of the nearest
+   * dates are asked), or none; the supplier fails in a dialogue of `all_failed`.
+   */
+  #hotelSearch(
+    query: SearchQuery,
+    options: SearchOptions,
+    dialogue: EvalDialogue,
+    now: Date,
+  ): Promise<SearchResponse> {
+    const failed = dialogue.supply === 'all_failed';
+    const hotel = this.#hotels.get(options.hotel!.key);
+    const windows = options.hotel!.windows;
+    const within = (from: string, to: string, steps: readonly number[]) =>
+      steps.map((step) => addDays(from, step)).filter((date) => date <= to);
+    let dates: string[] = [];
+    if (!failed && hotel !== undefined) {
+      if (windows === undefined && dialogue.hotelSupply === 'found') {
+        dates = within(query.checkIn.from, query.checkIn.to, [0, 3, 6]);
+      } else if (windows !== undefined && dialogue.hotelSupply === 'other_dates') {
+        dates = [
+          ...within(windows[0]!.from, windows[0]!.to, [2, 6]),
+          ...(windows[1] === undefined ? [] : within(windows[1].from, windows[1].to, [0])),
+        ].sort();
+      }
+    }
+    const searchId = randomUUID();
+    this.#departures.set(searchId, query.departure);
+    const offers = dates.map((date, index) => {
+      const offer = this.#offer(
+        {
+          hotel: hotel!.name,
+          resort: hotel!.resort,
+          stars: Number.parseInt(hotel!.stars ?? '5', 10),
+          room: 'Standard',
+          meal: 'AI',
+          price: EVAL_HOTEL_DATE_PRICES[index % EVAL_HOTEL_DATE_PRICES.length]!,
+        },
+        { ...query, checkIn: { from: date, to: date } },
+        searchId,
+        index + 1,
+        now,
+      );
+      this.#offers.set(offer.id, offer);
+      return offer;
+    });
+    return Promise.resolve({
+      kind: 'results',
+      searchId,
+      partial: false,
+      cached: false,
+      searchedAt: now.toISOString(),
+      suppliers: [
+        {
+          supplier: EVAL_SUPPLIER,
+          name: 'Eval',
+          outcome: failed ? 'failed' : 'ok',
+          requests: windows?.length ?? 1,
+          offers: offers.length,
+          narrowed: false,
+          error: failed ? 'timeout' : null,
+          busy: false,
+          skipReason: null,
+        },
+      ],
+      total: offers.length,
+      offers: offers
+        .slice(0, options.pageSize ?? offers.length)
+        .map((offer) => toOfferSummary(offer, evalHotelLink(offer.hotelName), evalTourLink(offer))),
+    });
+  }
+
   #withinBudget(price: number, budget: SearchQuery['budget']): boolean {
     if (budget === undefined) return true;
     if (budget.currency === 'USD') return price <= budget.max;
@@ -539,7 +689,14 @@ export class EvalWorld {
   }
 
   #offer(
-    hotel: (typeof EVAL_HOTELS)[number],
+    hotel: {
+      hotel: string;
+      resort: string;
+      stars: number;
+      room: string;
+      meal: string;
+      price: number;
+    },
     query: SearchQuery,
     searchId: string,
     rank: number,

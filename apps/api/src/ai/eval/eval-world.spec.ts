@@ -277,3 +277,88 @@ describe('the world of the test dialogues', () => {
     );
   });
 });
+
+/** The hotel the customer names in a test dialogue (stage 9, part 1). */
+describe('the hotel the customer names, in the world of the test dialogues', () => {
+  const PLAIN = { ...QUERY, budget: undefined };
+  /** The dialogue's turn runs (build), then the finder and the search of the hotel. */
+  const named = async (
+    hotelSupply: 'found' | 'other_dates' | 'none' | 'several' | 'unknown',
+    name = 'Wyndham',
+  ) => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same', undefined, { hotelSupply });
+    await world.build(dialogue.id, { historyMessages: 10 });
+    const hotels = await world.hotelFinder.find(name);
+    const search = (windows?: { from: string; to: string }[]) =>
+      world.search(PLAIN, {
+        conversationId: dialogue.id,
+        hotel: {
+          key: hotels[0]!.key,
+          at: hotels[0]!.at,
+          ...(windows === undefined ? {} : { windows }),
+        },
+      });
+    return { world, dialogue, hotels, search };
+  };
+  const NEAR = [
+    { from: '2026-11-09', to: '2026-12-09' },
+    { from: '2026-10-15', to: '2026-11-01' },
+  ];
+
+  it('finds the hotel named, a hotel of the dialogues by its name, with its offers on the customer’s dates', async () => {
+    const { hotels, search } = await named('found');
+    const { hotels: known } = await named('found', 'Sea Breeze');
+
+    expect(hotels).toMatchObject([{ name: 'Wyndham Resort', country: 'Турция', exact: true }]);
+    expect(known).toMatchObject([{ name: 'Sea Breeze Resort', resort: 'Кемер', stars: '4*' }]);
+    const found = await search();
+    if (found.kind !== 'results') throw new Error('no results');
+    expect(found.offers.map((offer) => [offer.hotel, offer.checkIn, offer.price])).toEqual([
+      ['Wyndham Resort', '2026-11-02', 1_377],
+      ['Wyndham Resort', '2026-11-05', 1_318],
+      ['Wyndham Resort', '2026-11-08', 1_442],
+    ]);
+    expect(await search(NEAR)).toMatchObject({ total: 0 });
+  });
+
+  it('has the hotel only on the nearest dates, or not at all, as the dialogue says', async () => {
+    const other = await named('other_dates');
+    const none = await named('none');
+
+    expect(await other.search()).toMatchObject({ total: 0 });
+    const near = await other.search(NEAR);
+    if (near.kind !== 'results') throw new Error('no results');
+    expect(near.offers.map((offer) => offer.checkIn)).toEqual([
+      '2026-10-15',
+      '2026-11-11',
+      '2026-11-15',
+    ]);
+    expect(await none.search()).toMatchObject({ total: 0 });
+    expect(await none.search(NEAR)).toMatchObject({ total: 0 });
+  });
+
+  it('gives two hotels of the name, or none, as the dialogue says', async () => {
+    expect((await named('several')).hotels.map((hotel) => hotel.name)).toEqual([
+      'Wyndham Beach Resort',
+      'Wyndham Premium Belek',
+    ]);
+    expect((await named('unknown', 'Солнечный Берег')).hotels).toEqual([]);
+  });
+
+  it('builds the turn of a dialogue of Instagram with the prompt of Instagram', async () => {
+    const world = worldOf(
+      new Map([
+        ['system.channel.whatsapp', { version: 1, content: 'Канал — WhatsApp.' }],
+        ['system.channel.instagram', { version: 1, content: 'Канал — Instagram Direct.' }],
+      ]),
+    );
+    const dialogue = world.dialogue('found', 'same', undefined, { channel: 'instagram' });
+    dialogue.write('Здравствуйте');
+
+    const context = await world.build(dialogue.id, { historyMessages: 10 });
+
+    expect(context!.instructions).toContain('Канал — Instagram Direct.');
+    expect(context!.instructions).not.toContain('Канал — WhatsApp.');
+  });
+});

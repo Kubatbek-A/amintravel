@@ -84,10 +84,10 @@ describe('the tool get_hotel_info (stage 6, part 5l)', () => {
     expect(unknown.error).toBe('unknown_offer');
   });
 
-  it('comes last of the tools (the cache of the prompt resets once)', () => {
+  it('comes last but find_hotel_tours of stage 9 (the cache of the prompt resets once each)', () => {
     const names = toolsWith(FOUND).definitions.map((definition) => definition.name);
-    expect(names.at(-1)).toBe('get_hotel_info');
-    const description = toolsWith(FOUND).definitions.at(-1)!.description;
+    expect(names.slice(-2)).toEqual(['get_hotel_info', 'find_hotel_tours']);
+    const description = toolsWith(FOUND).definitions.at(-2)!.description;
     expect(description).toContain('Ссылки и телефоны из текста клиенту не передавай');
     expect(new Set(names).size).toBe(names.length);
   });

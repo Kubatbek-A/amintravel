@@ -13,6 +13,8 @@ import {
   PricesAnswerSchema,
   PricesPageSchema,
   recheckParams,
+  SAMO_HOTEL_DATES_GROUPING,
+  SAMO_SEARCH_GROUPING,
   type SamoOfferRequest,
   type SamoPriceContext,
   searchParams,
@@ -496,6 +498,18 @@ describe('the parameters of a price request', () => {
       STARS: '4,484',
       PRICEPAGE: 2,
     });
+  });
+
+  it('asks for the hotels of a query, the cheapest price of each date of each (stage 9, part 1)', () => {
+    const params = searchParams({ ...QUERY, hotelIds: ['123', '456'] }, 1, '2');
+
+    expect(params).toMatchObject({ HOTELS: '123,456', PARTITION_PRICE: 160 });
+    expect(SAMO_HOTEL_DATES_GROUPING).toBe(128 + 32);
+    expect(searchParams(QUERY, 1, '2')).not.toHaveProperty('HOTELS');
+    expect(searchParams({ ...QUERY, hotelIds: [] }, 1, '2')).toMatchObject({
+      PARTITION_PRICE: SAMO_SEARCH_GROUPING,
+    });
+    expect(searchParams({ ...QUERY, hotelIds: [] }, 1, '2')).not.toHaveProperty('HOTELS');
   });
 
   it('rechecks an offer on its own date, nights, hotel and party, grouped by its variants', () => {
