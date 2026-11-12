@@ -349,6 +349,7 @@ export WAHA_URL
 candidate_runtime=(--network "$NETWORK" --env-file "$candidate_env" --read-only --tmpfs /tmp
   --cap-drop ALL --security-opt no-new-privileges:true -e LOG_LEVEL="${LOG_LEVEL:-info}"
   -e SUPPLIER_1_BASE_URL -e SUPPLIER_1_API_TOKEN -e SUPPLIER_2_BASE_URL -e SUPPLIER_2_API_TOKEN
+  -e SUPPLIER_3_BASE_URL -e SUPPLIER_3_API_TOKEN
   -e WAHA_URL -e WAHA_API_KEY -e WAHA_WEBHOOK_HMAC_KEY -e MEDIA_DIR=/var/lib/amin/media
   -e INSTAGRAM_APP_SECRET -e INSTAGRAM_VERIFY_TOKEN -e INSTAGRAM_ACCESS_TOKEN -e INSTAGRAM_ACCOUNT_ID
   -e INSTAGRAM_ALLOWED_USERNAMES -e INSTAGRAM_GRAPH_URL -e INSTAGRAM_POLL_SECONDS

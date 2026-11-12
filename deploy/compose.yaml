@@ -21,6 +21,8 @@ x-supplier-env: &supplier-env
   SUPPLIER_1_API_TOKEN: ${SUPPLIER_1_API_TOKEN:-}
   SUPPLIER_2_BASE_URL: ${SUPPLIER_2_BASE_URL:-}
   SUPPLIER_2_API_TOKEN: ${SUPPLIER_2_API_TOKEN:-}
+  SUPPLIER_3_BASE_URL: ${SUPPLIER_3_BASE_URL:-}
+  SUPPLIER_3_API_TOKEN: ${SUPPLIER_3_API_TOKEN:-}
 
 # WhatsApp through WAHA (stage 3): web (webhooks, the «Каналы» section) and worker (sending, files)
 # both reach WAHA over the internal network. WAHA_URL is set only together with WAHA_API_KEY, so a
