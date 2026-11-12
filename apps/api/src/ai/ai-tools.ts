@@ -1627,7 +1627,11 @@ export class AiTools {
                     },
                     windows,
                   );
-            if (near === undefined || (near.kind === 'results' && near.total === 0)) {
+            // Every supplier failed on the nearest dates: a failure below, not «nothing on sale».
+            if (
+              near === undefined ||
+              (near.kind === 'results' && near.total === 0 && !allFailed(near))
+            ) {
               return {
                 output: {
                   status: 'nothing_found',

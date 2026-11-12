@@ -78,7 +78,7 @@ const offerOn = (searchId: string, checkIn: string, price: number): StoredOffer 
 };
 
 /** What the search finds: by the call — the customer's dates, then the nearest ones. */
-type Supply = 'found' | 'other_dates' | 'none' | 'failed';
+type Supply = 'found' | 'other_dates' | 'none' | 'failed' | 'near_failed';
 
 /**
  * The tools over a finder giving `hotels` and a search that finds as `supply` says; the searches
@@ -104,6 +104,7 @@ function world(hotels: HotelCandidate[], supply: Supply, stopped = '') {
       searches.push({ query, options });
       const searchId = `search-${searches.length}`;
       const near = options.hotel?.windows !== undefined;
+      const failing = supply === 'failed' || (supply === 'near_failed' && near);
       const rows =
         supply === 'found' && !near
           ? [
@@ -127,11 +128,11 @@ function world(hotels: HotelCandidate[], supply: Supply, stopped = '') {
           {
             supplier: 'kompas',
             name: 'Kompas',
-            outcome: supply === 'failed' ? 'failed' : 'ok',
+            outcome: failing ? 'failed' : 'ok',
             requests: 1,
             offers: rows.length,
             narrowed: false,
-            error: supply === 'failed' ? 'timeout' : null,
+            error: failing ? 'timeout' : null,
             busy: false,
             skipReason: null,
           },
@@ -334,6 +335,16 @@ describe('the tool find_hotel_tours (stage 9, part 1)', () => {
     expect(result.error).toBe('all_suppliers_failed');
     expect(String(result.output['message'])).toContain('handoff_to_human');
     expect(searches).toHaveLength(1);
+  });
+
+  it('fails, not «nothing on sale», when every supplier failed on the nearest dates', async () => {
+    const { tools, searches } = world([WYNDHAM], 'near_failed');
+
+    const result = await ask(tools);
+
+    expect(searches).toHaveLength(2);
+    expect(result.error).toBe('all_suppliers_failed');
+    expect(result.output['status']).not.toBe('nothing_found');
   });
 });
 
