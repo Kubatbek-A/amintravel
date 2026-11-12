@@ -58,7 +58,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 49 });
+    expect(result).toEqual({ applied: 50 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -157,7 +157,7 @@ describe('runMigrations', () => {
       url,
       'SELECT code FROM suppliers ORDER BY env_index',
     );
-    expect(seeded.map((row) => row.code)).toEqual(['kompas', 'crystalbay']);
+    expect(seeded.map((row) => row.code)).toEqual(['kompas', 'crystalbay', 'voyager']);
     // The first version of every prompt, active (stage 4, part 1); the text after a lead has its
     // second (migration 0026, stage 4, part 5); the agency's rules — their first (migration 0029,
     // stage 5, part 1).
@@ -178,7 +178,7 @@ describe('runMigrations', () => {
       { key: 'system.role', version: 1, active: true },
       { key: 'system.sales', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '49' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '50' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -323,7 +323,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '49' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '50' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -354,7 +354,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 49 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '49' }]);
+    expect(results).toEqual([{ applied: 50 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '50' }]);
   });
 });

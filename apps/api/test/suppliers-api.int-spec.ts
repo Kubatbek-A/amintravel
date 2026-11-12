@@ -26,8 +26,8 @@ const BASE_URL = 'http://127.0.0.1:9';
 type Method = 'GET' | 'PATCH' | 'POST';
 
 /**
- * The web application with Kompas (1) configured, Crystal Bay (2) not, and the variables of a
- * third supplier no row refers to. The rows of both suppliers and the sync jobs are put back after
+ * The web application with Kompas (1) configured, Crystal Bay (2) and Voyager (3) not, and the
+ * variables of a fourth supplier no row refers to. The rows of both suppliers and the sync jobs are put back after
  * each test: the database is shared by every file of the run.
  */
 describe('the «Поставщики» routes', () => {
@@ -45,8 +45,8 @@ describe('the «Поставщики» routes', () => {
       env: {
         SUPPLIER_1_BASE_URL: BASE_URL,
         SUPPLIER_1_API_TOKEN: 'fake-samo-token-suppliers-api-1',
-        SUPPLIER_3_BASE_URL: BASE_URL,
-        SUPPLIER_3_API_TOKEN: 'fake-samo-token-suppliers-api-3',
+        SUPPLIER_4_BASE_URL: BASE_URL,
+        SUPPLIER_4_API_TOKEN: 'fake-samo-token-suppliers-api-4',
       },
     });
     db = app.get<Db>(DATABASE);
@@ -167,8 +167,19 @@ describe('the «Поставщики» routes', () => {
             hotelDetails: false,
             catalog: never,
           },
+          {
+            id: expect.any(String) as string,
+            code: 'voyager',
+            name: 'Voyager',
+            envIndex: 3,
+            configured: false,
+            enabled: true,
+            commissionPercent: null,
+            hotelDetails: false,
+            catalog: never,
+          },
         ],
-        unusedEnvIndexes: [3],
+        unusedEnvIndexes: [4],
       });
       expect(res.body).not.toContain('fake-samo-token');
       expect(res.body).not.toContain(BASE_URL);
@@ -247,6 +258,7 @@ describe('the «Поставщики» routes', () => {
       expect(listed).toEqual([
         ['kompas', false],
         ['crystalbay', true],
+        ['voyager', false],
       ]);
       expect(UpdateSupplierResponseSchema.parse(off.json()).supplier.hotelDetails).toBe(false);
       expect(log.entries().findLast((e) => e.msg === 'supplier updated')).toMatchObject({
