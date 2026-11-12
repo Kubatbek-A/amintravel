@@ -41,7 +41,8 @@ test('a new administrator signs in, replaces the issued password and signs out',
   await page.reload();
   await expect(page.getByRole('heading', { name: /^Здравствуйте,/ })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Выйти' }).click();
+  await page.getByRole('button', { name: 'Учётная запись' }).click();
+  await page.getByRole('menuitem', { name: 'Выйти' }).click();
   await expect(page.getByRole('heading', { name: 'Вход в админку' })).toBeVisible();
 
   await page.getByLabel(/^Почта/).fill(email);

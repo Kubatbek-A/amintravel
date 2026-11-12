@@ -1,4 +1,4 @@
-import { Table, UnstyledButton } from '@mantine/core';
+import { Table, UnstyledButton, useMatches } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconArrowsSort } from '@tabler/icons-react';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { useNavigate } from 'react-router';
@@ -64,6 +64,9 @@ export function DataTable<T>({
   busy = false,
 }: DataTableProps<T>) {
   const navigate = useNavigate();
+  // On a phone the columns cannot fit: the table scrolls sideways in its own frame there, and only
+  // there — from 768 px its header sticks to the page area, which a frame of its own would stop.
+  const phone = useMatches({ base: true, sm: false });
   const linked = onRowClick !== undefined || rowHref !== undefined;
 
   const open = (row: T, newTab: boolean) => {
@@ -90,7 +93,7 @@ export function DataTable<T>({
     open(row, false);
   };
 
-  return (
+  const table = (
     <Table
       stickyHeader
       stickyHeaderOffset={0}
@@ -175,4 +178,5 @@ export function DataTable<T>({
       </Table.Tbody>
     </Table>
   );
+  return phone ? <Table.ScrollContainer minWidth={640}>{table}</Table.ScrollContainer> : table;
 }

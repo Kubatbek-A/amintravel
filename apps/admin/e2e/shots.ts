@@ -4,7 +4,7 @@
  * с данными»):
  *
  *   SHOTS_DIR=/tmp/shots node apps/admin/e2e/shots.ts <stage> [name-filter] [--routes=file.json]
- *     [--widths=1000,1440] [--manager]
+ *     [--widths=1000,1440] [--manager] [--signed-out]
  *
  * Signs in (SHOTS_EMAIL, SHOTS_PASSWORD; the seeded administrator by default), opens each route —
  * `:conversation`, `:deal`, `:lead`, `:customer` are the first of their lists — does its clicks,
@@ -96,6 +96,8 @@ const option = (name: string) =>
 const widths = (option('widths') ?? '1000,1280,1440,390').split(',').map(Number);
 const routesFile = option('routes');
 const asManager = args.includes('--manager');
+/** Shots of the pages before signing in (the sign-in form). */
+const signedOut = args.includes('--signed-out');
 const routes: Route[] = (
   routesFile === undefined ? ROUTES : (JSON.parse(readFileSync(routesFile, 'utf8')) as Route[])
 ).filter((route) => filter === undefined || route.name.includes(filter));
@@ -153,11 +155,13 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const context = await browser.newContext({ locale: 'ru-RU' });
   const page = await context.newPage();
-  await page.goto(`${base}/login`);
-  await page.getByLabel(/^Почта/).fill(email);
-  await page.getByLabel(/^Пароль/).fill(password);
-  await page.getByRole('button', { name: 'Войти' }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith('/login'));
+  if (!signedOut) {
+    await page.goto(`${base}/login`);
+    await page.getByLabel(/^Почта/).fill(email);
+    await page.getByLabel(/^Пароль/).fill(password);
+    await page.getByRole('button', { name: 'Войти' }).click();
+    await page.waitForURL((url) => !url.pathname.startsWith('/login'));
+  }
   const deals = await page.request.get(`${base}/api/deals`);
   const customer = /"customer":\{"id":"([0-9a-f-]{36})"/.exec(await deals.text())?.[1] ?? 'none';
   const ids: Record<string, string> = {
