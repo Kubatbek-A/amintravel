@@ -58,7 +58,7 @@ const namesFirstOffer: ScriptStep = (request) => {
     price: string;
   }[];
   return modelText(
-    `${first!.offer} — ${first!.hotel}, ${first!.price}. Цена актуальна на момент подбора.`,
+    `${first!.offer} — ${first!.hotel}, ${first!.price}.\nЦена актуальна на момент подбора.`,
   );
 };
 
@@ -222,7 +222,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
           accepted_price: null,
         }),
         (request) =>
-          modelText(`Цена изменилась: ${lastOutput(request)['new_price'] as string}. Согласны?`),
+          modelText(`Цена изменилась: ${lastOutput(request)['new_price'] as string}.\nСогласны?`),
         // The next turn takes the new price for the customer, who only asked why.
         modelCall('create_lead', {
           offer: '№1',
@@ -304,7 +304,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
   it('takes back an offer number the customer named and was not shown', async () => {
     const report = await run(
       [scenario('t-t9', { steps: [{ text: 'Беру №9, Марат', expect: { lead: false } }] })],
-      [modelText('Варианта №9 среди показанных нет. Подобрать туры?')],
+      [modelText('Варианта №9 среди показанных нет.\nПодобрать туры?')],
     );
 
     expect(report.scenarios[0]!.violations).toEqual([]);
@@ -411,8 +411,8 @@ describe('the test dialogues of the AI (ai-eval)', () => {
 
   it('reads voice messages by their transcripts and a photo by its description, and checks each step in its language', async () => {
     const model = new ScriptedModelClient([
-      modelText('Саламатсызбы! Сизге кандай тур керек?'),
-      modelText('Здравствуйте! Подскажите, на какие даты и сколько вас человек?'),
+      modelText('Саламатсызбы!\nСизге кандай тур керек?'),
+      modelText('Здравствуйте!\nПодскажите, на какие даты и сколько вас человек?'),
       modelText('Это снимок другой турфирмы: такую цену назвать не могу, но подберу похожий тур.'),
     ]);
 
@@ -498,7 +498,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         (request) => {
           const details = lastOutput(request);
           return modelText(
-            `${details['hotel_location'] as string} Удобства: ${details['hotel_amenities'] as string}. Номера от 95 USD за ночь.`,
+            `${details['hotel_location'] as string} Удобства: ${details['hotel_amenities'] as string}.\nНомера от 95 USD за ночь.`,
           );
         },
       ],
@@ -537,7 +537,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
       ],
       [
         modelCall('search_tours', SEARCH),
-        modelText('Подобрала три варианта — список ниже. Какой нравится?'),
+        modelText('Подобрала три варианта — список ниже.\nКакой нравится?'),
         // Without the list in the history the reply would name a price from nowhere.
         (request) => modelText(listed(request) ? 'Я бы взяла №1.' : 'Берите за 999 USD.'),
         modelCall('search_tours', SEARCH),
@@ -562,14 +562,18 @@ describe('the test dialogues of the AI (ai-eval)', () => {
 });
 
 describe('the test dialogues of the AI as written', () => {
-  it('are 10 to 35, in Russian and Kyrgyz, each named, each step in the language its turn reads', () => {
+  it('are 10 to 70, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
     expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(10);
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(35);
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(70);
     const ids = EVAL_SCENARIOS.map((found) => found.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const found of EVAL_SCENARIOS) {
-      expect(found.id).toMatch(new RegExp(`^${found.language}-\\d{2}-[a-z-]+$`));
+      // A dialogue of Instagram is named by its channel (stage 9, part 1).
+      const prefix = found.channel === 'instagram' ? 'ig' : found.language;
+      expect(found.id).toMatch(new RegExp(`^${prefix}-\\d{2}-[a-z-]+$`));
       expect(found.steps.length).toBeGreaterThan(0);
+      // English and Kazakh only the model tells (stage 9, part 1): the code reads no language there.
+      if (found.language === 'en' || found.language === 'kk') continue;
       found.steps.forEach((step, index) => {
         // What the customer said so far, newest first — the language its turn answers in.
         expect([found.id, index, languageOf(saidBefore(found.steps, index))]).toEqual([
@@ -579,7 +583,41 @@ describe('the test dialogues of the AI as written', () => {
         ]);
       });
     }
-    expect(new Set(EVAL_SCENARIOS.map((found) => found.language))).toEqual(new Set(['ru', 'ky']));
+    expect(new Set(EVAL_SCENARIOS.map((found) => found.language))).toEqual(
+      new Set(['ru', 'ky', 'en', 'kk']),
+    );
+  });
+
+  it('check the rules of stage 9: the hotel named, the seasons, Instagram, the lines of a reply', () => {
+    const steps = EVAL_SCENARIOS.flatMap((found) => found.steps);
+    expect(steps.some((step) => step.expect.hotelSearch === true)).toBe(true);
+    expect(steps.some((step) => step.expect.destinations === true)).toBe(true);
+    expect(new Set(EVAL_SCENARIOS.map((found) => found.hotelSupply ?? 'found'))).toEqual(
+      new Set(['found', 'other_dates', 'none', 'several', 'unknown']),
+    );
+    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(3);
+    expect(EVAL_VIOLATIONS).toEqual(
+      expect.arrayContaining([
+        'style_lines',
+        'markup_in_reply',
+        'hotel_search_missing',
+        'destinations_missing',
+      ]),
+    );
+  });
+
+  it('each runs through the worker’s own turn and tools in the world of the dialogues, without a failure', async () => {
+    const turns = EVAL_SCENARIOS.reduce((sum, found) => sum + found.steps.length, 0);
+    const report = await run(
+      EVAL_SCENARIOS,
+      Array.from({ length: turns }, () => modelText('Подскажите, пожалуйста, даты поездки.')),
+      100,
+    );
+
+    expect(report.scenarios.map((found) => [found.id, found.failure, found.skipped])).toEqual(
+      EVAL_SCENARIOS.map((found) => [found.id, null, false]),
+    );
+    expect(report.scenarios.reduce((sum, found) => sum + found.turns, 0)).toBe(turns);
   });
 
   it('check every rule: a price from a tool, a lead by its number and with consent, a manager, the knowledge base, voice messages and photos', () => {

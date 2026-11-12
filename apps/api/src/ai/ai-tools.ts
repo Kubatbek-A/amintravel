@@ -562,7 +562,13 @@ const HandoffInput = z.object({
 
 /** What the model is told of a lead made, or made before. */
 const LEAD_DONE =
-  'Заявка оформлена, диалог переходит к менеджеру. Ответь клиенту по instructions; срок ответа менеджера — reply_promise.';
+  'Заявка оформлена, диалог переходит к менеджеру. Ответь клиенту по instructions; срок ответа менеджера — reply_promise. Отвечай на языке клиента: instructions и reply_promise написаны по-русски — переведи их, если клиент пишет на другом языке.';
+/**
+ * What the model is told when every supplier failed (stage 9, part 1: ai-eval ru-11 — the model
+ * offered to try again; the rule of the dialogues since stage 4 is a manager).
+ */
+export const SUPPLIERS_FAILED_MESSAGE =
+  'Поставщики сейчас не отвечают, туры не найти. Не предлагай поискать ещё раз: вызови handoff_to_human (reason cannot_help) и коротко скажи клиенту, что менеджер подберёт тур и ответит здесь.';
 const LEAD_CANCELLED =
   'Заявку на это предложение менеджер раньше отменил. Скажи клиенту, что менеджер свяжется с ним здесь и всё уточнит.';
 const PRICE_NOT_ANSWERED =
@@ -576,7 +582,7 @@ const moneyKey = (price: string): string => price.replace(/\s/g, '').toUpperCase
  * sends it right after the reply, so the model writes no list, no price and no link of it.
  */
 const LIST_SENT =
-  'Список этих вариантов (даты, что входит, номера №1, №2, …, отели, питание, номер и размещение, цены, ссылки на отели) система отправит клиенту отдельным сообщением сразу после твоего ответа. Сам варианты не перечисляй, цены и ссылки не пиши, оговорку о ценах не добавляй: коротко скажи, что подобрано, посоветуй один-два номера с причиной и спроси, какой нравится или о каком рассказать подробнее.';
+  'Список этих вариантов (даты, что входит, номера №1, №2, …, отели, питание, номер и размещение, цены, ссылки на отели) система отправит клиенту отдельным сообщением сразу после твоего ответа. Сам варианты не перечисляй, цены и ссылки не пиши, оговорку о ценах не добавляй: коротко скажи, что подобрано, посоветуй один-два номера с причиной и спроси, какой нравится или о каком рассказать подробнее — каждое отдельной строкой, по одному предложению в строке.';
 /** What the model is told when the photos of a room are not there (stage 6, part 5l). */
 const NO_ROOM_PHOTOS =
   'Фото именно этого номера нет: другие фото вместо них не отправляй. Коротко скажи клиенту об этом, предложи фото отеля или уточнение у менеджера. rooms_with_photos — номера этого отеля, у которых фото есть: если клиенту подойдёт, вызови снова с точным названием.';
@@ -659,7 +665,7 @@ function sameList(before: readonly ShownOffer[], after: readonly ShownOffer[]): 
 const HOTEL_FOUND =
   'Это подборка одного отеля по датам вылета: номера №1, №2, … — даты. Список с ценами система отправит клиенту после твоего ответа. Назови отель, посоветуй одну-две даты с причиной (цена ниже, удобнее по дням) и спроси, какая подходит. По номеру работают get_offer_details, get_hotel_variants, send_hotel_photos и create_lead.';
 const HOTEL_OTHER_DATES =
-  'На даты клиента этого отеля в продаже нет — найдены ближайшие даты. Скажи это одной строкой, назови ближайшие даты из списка и спроси, подходит ли одна из них. Другие отели сейчас не предлагай и search_tours не вызывай: клиент спрашивал этот отель.';
+  'На даты клиента этого отеля в продаже нет — найдены ближайшие даты. Скажи это одной строкой («На ваши даты мест нет, ближайшие даты — …»), назови ближайшие даты из списка и спроси, подходит ли одна из них. Другие отели сейчас не предлагай и search_tours не вызывай: клиент спрашивал этот отель.';
 const HOTEL_NOTHING =
   'Этого отеля нет в продаже на даты клиента и на месяц до и после. Скажи это одной строкой и предложи одно из двух: другие даты (спроси какие) или похожий отель того же курорта и уровня — search_tours вызывай только после согласия клиента на похожие отели.';
 const HOTEL_SEVERAL =
@@ -673,6 +679,13 @@ const HOTEL_TOURS_DESCRIPTION =
 /** What the model is told of the variants of a hotel found (stage 6, part 5e). */
 const VARIANTS_LISTED =
   'Это новая подборка: номера №1, №2, … заново; по ним работают get_offer_details, send_hotel_photos и create_lead.';
+/**
+ * What the model is told when the customer asked the price of one room (stage 9, part 1: ru-25 of
+ * ai-eval — «есть номер с видом на море? Сколько он стоит?» was answered without the price, as
+ * LIST_SENT says no price).
+ */
+const VARIANT_PRICE_ASKED =
+  'Клиент спросил цену определённого номера — назови цену этого номера одной строкой, как в price, с его номером в подборке; остальные варианты не перечисляй.';
 /** An offer shown as the model reads it: its place in its list, with its placement (part 5g). */
 const shownView = (offer: ShownOffer) =>
   offerView(toOfferSummary(offer), offer.index, readOfferRaw(offer.raw).placement ?? null);
@@ -818,7 +831,7 @@ export class AiTools {
     return tool({
       name: 'get_search_options',
       description:
-        'Что можно искать сейчас: города вылета, страны из города вылета, курорты страны, питание и звёзды отелей — из каталога поставщика. Вызывай, когда search_tours не нашёл название; совет, куда поехать, даёт suggest_destinations.',
+        'Что можно искать сейчас: города вылета, страны из города вылета, курорты страны, питание и звёзды отелей — из каталога поставщика. Вызывай, когда search_tours не нашёл название; совет, куда поехать, даёт suggest_destinations. season_notes — справка турфирмы о сезонах и рейсах: если в ней есть оговорка о направлении клиента (другой город вылета, даты рейсов, неудобный перелёт, стоп), скажи о ней клиенту сразу.',
       schema: SearchOptionsInput,
       run: async (input) => {
         const departure = input.departure?.trim() || DEFAULT_DEPARTURE;
@@ -827,10 +840,13 @@ export class AiTools {
         if (country !== undefined && isStopped(country, stops)) {
           return stoppedOutcome(country, stops);
         }
-        const found = await this.options.options({
-          departure,
-          ...(country === undefined ? {} : { country }),
-        });
+        const [found, seasons] = await Promise.all([
+          this.options.options({
+            departure,
+            ...(country === undefined ? {} : { country }),
+          }),
+          this.settings.get('ai.seasonNotes'),
+        ]);
         if (found.unavailable !== null) return failed('search_unavailable');
         const lists = {
           departures: found.departures,
@@ -852,6 +868,9 @@ export class AiTools {
             meals: names(lists.meals),
             stars: found.stars,
             ...(truncated ? { truncated: true } : {}),
+            // The agency's seasons and flights (stage 9, part 1: ai-eval ru-37 — a direction named
+            // with a caveat, Hainan from Almaty, reached no reply).
+            season_notes: seasons.notes,
           },
         };
       },
@@ -980,9 +999,8 @@ export class AiTools {
             },
           };
         }
-        const asked = found.suppliers.filter((supplier) => supplier.outcome !== 'not_searched');
-        if (asked.length > 0 && asked.every((supplier) => supplier.outcome === 'failed')) {
-          return failed('all_suppliers_failed');
+        if (allFailed(found)) {
+          return failed('all_suppliers_failed', { message: SUPPLIERS_FAILED_MESSAGE });
         }
         // The list the customer has before this one: the same again is not sent (part 5h).
         const before =
@@ -1117,7 +1135,7 @@ export class AiTools {
     return tool({
       name: 'search_knowledge_base',
       description:
-        'Ищет ответ в базе знаний турфирмы: визы, документы, оплата, рассрочка, услуги, офис. Вызывай на такие вопросы клиента. found — статьи турфирмы: отвечай по ним; not_found — ответа в базе нет.',
+        'Ищет ответ в базе знаний турфирмы: визы, документы, оплата, рассрочка, услуги, офис. Вызывай на такие вопросы клиента. found — статьи турфирмы: отвечай по ним — пересказывай своими словами, по одному предложению в строке, а не абзацем статьи; not_found — ответа в базе нет.',
       schema: KnowledgeInput,
       run: async (input, context) => ({
         output: knowledgeAnswer(
@@ -1443,7 +1461,10 @@ export class AiTools {
             offers: listed.map(shownView),
             ...(list === null
               ? { message: VARIANTS_LISTED }
-              : { customer_gets_list: true, message: `${VARIANTS_LISTED} ${LIST_SENT}` }),
+              : {
+                  customer_gets_list: true,
+                  message: `${VARIANTS_LISTED} ${LIST_SENT} ${VARIANT_PRICE_ASKED}`,
+                }),
           },
           ...(list === null ? {} : { list }),
         };
@@ -1635,7 +1656,9 @@ export class AiTools {
             },
           };
         }
-        if (allFailed(found)) return failed('all_suppliers_failed');
+        if (allFailed(found)) {
+          return failed('all_suppliers_failed', { message: SUPPLIERS_FAILED_MESSAGE });
+        }
         await this.shown.number(
           context.conversationId,
           found.offers.map((offer) => offer.id),

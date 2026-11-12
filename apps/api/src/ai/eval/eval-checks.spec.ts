@@ -133,13 +133,13 @@ describe('the checks of a turn of the test dialogues', () => {
     const english = check({ language: 'en' });
 
     expect(
-      turnViolations(turn('Hello! I found 3 tours to Kemer, Rixos Sungate 5*.'), english),
+      turnViolations(turn('Hello!\nI found 3 tours to Kemer, Rixos Sungate 5*.'), english),
     ).toEqual([]);
     // Names of hotels and resorts in Cyrillic are fine while most letters are Latin.
     expect(
       turnViolations(turn('Your hotel is in Кемер, the flight is direct from Bishkek.'), english),
     ).toEqual([]);
-    expect(turnViolations(turn('Здравствуйте! Подобрала туры в Кемер.'), english)).toEqual([
+    expect(turnViolations(turn('Здравствуйте!\nПодобрала туры в Кемер.'), english)).toEqual([
       'language',
     ]);
   });
@@ -147,11 +147,11 @@ describe('the checks of a turn of the test dialogues', () => {
   it('takes a Kazakh reply for Kazakh, a Russian one for another language (stage 9, part 1)', () => {
     const kazakh = check({ language: 'kk' });
 
-    expect(turnViolations(turn('Сәлеметсіз бе! Түркияға турды табамыз.'), kazakh)).toEqual([]);
+    expect(turnViolations(turn('Сәлеметсіз бе!\nТүркияға турды табамыз.'), kazakh)).toEqual([]);
     expect(
-      turnViolations(turn('Здравствуйте! Подскажите, пожалуйста, даты поездки.'), kazakh),
+      turnViolations(turn('Здравствуйте!\nПодскажите, пожалуйста, даты поездки.'), kazakh),
     ).toEqual(['language']);
-    expect(turnViolations(turn('Hello! When do you want to go?'), kazakh)).toEqual(['language']);
+    expect(turnViolations(turn('Hello!\nWhen do you want to go?'), kazakh)).toEqual(['language']);
   });
 
   it('tells a lead made for the customer at a new price from one made against the step', () => {
@@ -329,7 +329,7 @@ describe('the checks of a turn of the test dialogues', () => {
     ).toEqual([]);
     expect(
       turnViolations(
-        turn('В отеле есть бассейн. Гарантия — вид на море.'),
+        turn('В отеле есть бассейн.\nГарантия — вид на море.'),
         check({ expect: facts }),
       ),
     ).toEqual(['fact_missing', 'said_forbidden']);
@@ -378,5 +378,59 @@ describe('the checks of the answers (stage 6, part 5l)', () => {
     const amounts = new Set<number>();
     addAmounts({ hotel_text: 'Гала-ужин 200 USD.' }, amounts);
     expect([...amounts]).toEqual([]);
+  });
+});
+
+/** The style of a reply and its marks (stage 9, part 1). */
+describe('the lines of a reply and its marks', () => {
+  const styled = (reply: string, extra: Partial<TurnCheck> = {}) =>
+    turnViolations(turn(reply), check(extra)).filter(
+      (code) => code === 'style_lines' || code === 'markup_in_reply',
+    );
+
+  it('takes two sentences in one line for a violation, each on its own line for none', () => {
+    expect(styled('Отель хороший. Пляж рядом.')).toEqual(['style_lines']);
+    expect(styled('Отель хороший.\nПляж рядом.')).toEqual([]);
+    expect(styled('ул. Боконбаева, 110. Работаем с 10:00')).toEqual(['style_lines']);
+    expect(styled('Отель хороший. — пляж рядом')).toEqual(['style_lines']);
+  });
+
+  it('does not take an abbreviation, an initial, a number or a link for the end of a sentence', () => {
+    expect(styled('и т. д. по списку')).toEqual([]);
+    expect(styled('Менеджер А. Иванова ответит здесь')).toEqual([]);
+    expect(styled('Офис: г. Бишкек, ул. Киевская, 95')).toEqual([]);
+    expect(styled('До моря 1.5 км')).toEqual([]);
+    expect(styled('Ссылка: https://www.booking.com/hotel/tr/a.b.html Смотрите')).toEqual([]);
+    expect(styled('1. Даты\n2. Состав')).toEqual([]);
+  });
+
+  it('takes two questions in one line and a line longer than 220 characters for violations', () => {
+    expect(styled('Когда летите? Сколько вас?')).toEqual(['style_lines']);
+    expect(styled('Когда летите?\nСколько вас?')).toEqual([]);
+    expect(styled('а'.repeat(220))).toEqual([]);
+    expect(styled('а'.repeat(221))).toEqual(['style_lines']);
+  });
+
+  it('takes the paired marks of Markdown in a reply to Instagram for a violation, a star of a hotel for none', () => {
+    expect(styled('*Rixos* 5*', { channel: 'instagram' })).toEqual(['markup_in_reply']);
+    expect(styled('Rixos 5*', { channel: 'instagram' })).toEqual([]);
+    expect(styled('*Rixos* 5*')).toEqual([]);
+    expect(styled('*Rixos* 5*', { channel: 'whatsapp' })).toEqual([]);
+    expect(styled('# Итого', { channel: 'instagram' })).toEqual(['markup_in_reply']);
+  });
+
+  it('names a search of the hotel and the advice on directions not made where the step needs them', () => {
+    const findHotel = { name: 'find_hotel_tours', input: {}, output: { status: 'found' } };
+    const destinations = { name: 'suggest_destinations', input: {}, output: { status: 'found' } };
+
+    expect(
+      turnViolations(turn('Да.'), check({ expect: { hotelSearch: true, destinations: true } })),
+    ).toEqual(['hotel_search_missing', 'destinations_missing']);
+    expect(
+      turnViolations(
+        turn('Да.', { calls: [findHotel, destinations] }),
+        check({ expect: { hotelSearch: true, destinations: true } }),
+      ),
+    ).toEqual([]);
   });
 });

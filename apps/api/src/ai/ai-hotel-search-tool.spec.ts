@@ -258,6 +258,9 @@ describe('the tool find_hotel_tours (stage 9, part 1)', () => {
     });
     expect(result.output).toMatchObject({ status: 'found_other_dates', customer_gets_list: true });
     expect(String(result.output['message'])).toContain('search_tours не вызывай');
+    expect(String(result.output['message'])).toContain(
+      '«На ваши даты мест нет, ближайшие даты — …»',
+    );
     expect(result.list).toMatchObject({ kind: 'hotel_dates', count: 2 });
     expect(result.list!.text.match(/^№\d/gmu)).toHaveLength(2);
   });
@@ -329,6 +332,7 @@ describe('the tool find_hotel_tours (stage 9, part 1)', () => {
     const result = await ask(tools);
 
     expect(result.error).toBe('all_suppliers_failed');
+    expect(String(result.output['message'])).toContain('handoff_to_human');
     expect(searches).toHaveLength(1);
   });
 });

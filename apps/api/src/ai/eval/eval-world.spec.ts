@@ -117,7 +117,7 @@ describe('the world of the test dialogues', () => {
       kind: 'unknown',
       field: 'country',
       values: ['Түркия'],
-      options: ['Египет', 'ОАЭ', 'Турция'],
+      options: ['Вьетнам', 'Египет', 'Китай', 'ОАЭ', 'Таиланд', 'Турция'],
     });
     expect(await search(QUERY)).toMatchObject({
       kind: 'results',
@@ -360,5 +360,42 @@ describe('the hotel the customer names, in the world of the test dialogues', () 
 
     expect(context!.instructions).toContain('Канал — Instagram Direct.');
     expect(context!.instructions).not.toContain('Канал — WhatsApp.');
+  });
+});
+
+describe('the directions and the dates of the test dialogues (stage 9, part 1)', () => {
+  it('sells packages on a block of seats from Bishkek, Hainan from Almaty, Turkey by regular flights', async () => {
+    const options = await worldOf().destinations.forWindow({
+      from: '2026-12-01',
+      to: '2026-12-31',
+      departure: 'Бишкек',
+    });
+
+    const countries = options.map((option) => option.country);
+    expect(countries.slice(0, 4).sort()).toEqual(['Вьетнам', 'Египет', 'ОАЭ', 'Таиланд']);
+    const china = options.find((option) => option.country === 'Китай')!;
+    expect(china.departures.map((one) => [one.departure, one.blockDates.length > 0])).toEqual([
+      ['Бишкек', false],
+      ['Алматы', true],
+    ]);
+    expect(china.departures[0]!.otherDates).toEqual(['2026-12-31']);
+    const turkey = options.find((option) => option.country === 'Турция')!;
+    expect(turkey.departures[0]!.blockDates).toEqual([]);
+  });
+
+  it('gives the prices of the dates of a month, the 12th the cheapest', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same');
+    const found = await world.search(
+      { ...QUERY, budget: undefined, checkIn: { from: '2027-05-01', to: '2027-05-31' } },
+      { conversationId: dialogue.id },
+    );
+    if (found.kind !== 'results') throw new Error('no results');
+
+    const prices = await world.datePrices(found.searchId);
+
+    const cheapest = [...prices].sort((one, other) => one.price - other.price)[0];
+    expect(cheapest?.checkIn).toBe('2027-05-12');
+    expect(prices.length).toBeGreaterThan(5);
   });
 });

@@ -1,4 +1,5 @@
 import {
+  SETTINGS,
   type OfferSummary,
   type SearchOptionsResponse,
   type SearchQuery,
@@ -265,6 +266,10 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(result.list!.text).not.toContain('/tours/');
     expect(result.output).toMatchObject({ customer_gets_list: true });
     expect(result.output['message']).toContain('система отправит клиенту');
+    // ai-eval (stage 9, part 1): the three parts of the reply on lines of their own.
+    expect(result.output['message']).toContain(
+      'каждое отдельной строкой, по одному предложению в строке',
+    );
     expect(JSON.stringify(result.output)).not.toContain('http');
     const description = toolsFinding(resultsOf([])).definitions.find(
       (definition) => definition.name === 'search_tours',
@@ -536,6 +541,8 @@ describe('the tool get_search_options', () => {
       resorts: ['Кемер'],
       meals: ['AI'],
       stars: [4, 5],
+      // ai-eval ru-37 (stage 9, part 1): the agency's seasons and flights of a direction named.
+      season_notes: SETTINGS['ai.seasonNotes'].default.notes,
     });
   });
 });

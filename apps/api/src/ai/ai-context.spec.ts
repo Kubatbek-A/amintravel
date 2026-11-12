@@ -5,6 +5,7 @@ import {
   assembleContext,
   type ContextSource,
   EDITED_MARK,
+  GREETING_LANGUAGE,
   type HistoryMessage,
   SHOWN_OFFERS_IN_CONTEXT,
 } from './ai-context.js';
@@ -88,6 +89,8 @@ describe('the context of a turn, assembled', () => {
     expect(turn.content).toContain('Язык клиента, по оценке системы: русский.');
     expect(turn.content).toContain('известен из WhatsApp');
     expect(turn.content).toMatch(/Приветствие турфирмы$/);
+    // ai-eval en-01, en-02 (stage 9, part 1): the greeting in the customer's language.
+    expect(turn.content).toContain(`${GREETING_LANGUAGE}\n\nПриветствие турфирмы`);
     expect(context).toMatchObject({
       triggerMessageId: 'm2',
       language: 'ru',
@@ -475,6 +478,22 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
     expect(AI_RULES).toContain('Если направление не названо, первым спроси его');
     expect(AI_RULES).toContain('Исключение — конкретный вопрос клиента');
     expect(AI_RULES).toContain('другие фото вместо них не отправляй');
+  });
+
+  it('writes a link under a short line in the customer’s language, never alone (stage 9, part 1: ru-26)', () => {
+    expect(AI_RULES).toContain(
+      'Ссылку пиши отдельной строкой под короткой фразой на языке клиента («Ссылка на отель №2:»): ответ из одной ссылки клиенту непонятен.',
+    );
+  });
+
+  it('reads the reply back for its lines, translates the agency’s texts, answers a meal by its code (stage 9, part 1: ai-eval)', () => {
+    expect(AI_RULES).toContain(
+      'Перед отправкой перечитай ответ: в каждой строке — одно предложение, вопрос — отдельной строкой.',
+    );
+    expect(AI_RULES).toContain(
+      'Тексты турфирмы (приветствие, срок ответа менеджера) переводи на язык клиента.',
+    );
+    expect(AI_RULES).toContain('Питание по его коду называй словами');
   });
 
   it('asked directly, it does not pretend to be a person', () => {

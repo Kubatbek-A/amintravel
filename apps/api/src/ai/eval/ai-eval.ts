@@ -161,8 +161,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     EVAL_HOTEL_LINKS,
     world,
     undefined,
-    undefined,
-    // The hotel the customer names (stage 9, part 1), as the dialogue says.
+    // The directions of the test dialogues and the hotel the customer names (stage 9, part 1).
+    world.destinations,
     world.hotelFinder,
   );
   const turn = new AiTurn(options.model, world, tools, runs, settings, QUIET);
@@ -245,6 +245,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
           {
             expect: step.expect,
             language: step.language ?? scenario.language,
+            channel: scenario.channel ?? 'whatsapp',
             amounts,
             shown: new Set([...dialogue.shownNumbers(), ...named]),
           },

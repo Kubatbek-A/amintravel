@@ -166,6 +166,10 @@ describe('the tool get_hotel_variants (stage 6, part 5e)', () => {
     expect(result.output).toMatchObject({ customer_gets_list: true });
     expect(result.output['message']).toContain('новая подборка');
     expect(result.output['message']).toContain('система отправит клиенту');
+    // ru-25 of ai-eval (stage 9, part 1): the price of the room asked about is named, from price.
+    expect(result.output['message']).toContain(
+      'Клиент спросил цену определённого номера — назови цену этого номера одной строкой, как в price',
+    );
     const text = JSON.stringify(result.output);
     expect(text).not.toContain('6d6a5e2c7f');
     expect(text).not.toContain('0x');

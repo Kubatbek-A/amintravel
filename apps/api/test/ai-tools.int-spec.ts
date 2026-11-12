@@ -4,7 +4,7 @@ import { eq, inArray } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { AiLeads } from '../src/ai/ai-leads.js';
-import { AiTools, type ToolCallResult } from '../src/ai/ai-tools.js';
+import { AiTools, SUPPLIERS_FAILED_MESSAGE, type ToolCallResult } from '../src/ai/ai-tools.js';
 import { AiModule } from '../src/ai/ai.module.js';
 import { ConversationOffers } from '../src/ai/conversation-offers.js';
 import { PromptsStore } from '../src/ai/prompts-store.js';
@@ -347,7 +347,7 @@ describe('the tools of the AI', () => {
 
     expect(result).toMatchObject({
       error: 'all_suppliers_failed',
-      output: { error: 'all_suppliers_failed' },
+      output: { error: 'all_suppliers_failed', message: SUPPLIERS_FAILED_MESSAGE },
     });
     expect(JSON.stringify(result)).not.toContain('10.0.0.5');
   });
@@ -473,6 +473,8 @@ describe('the tools of the AI', () => {
     expect(result.error).toBeUndefined();
     expect([PROMISE.workHours, PROMISE.offHours]).toContain(result.output.reply_promise);
     expect(result.output.instructions).toContain('Заявка создана');
+    // ai-eval ky-02 (stage 9, part 1): the confirmation in the customer's language.
+    expect(result.output.message).toContain('Отвечай на языке клиента');
     expect(lead).toMatchObject({
       phone,
       customerName: 'Айгуль Асанова',

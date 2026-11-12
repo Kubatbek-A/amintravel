@@ -46,6 +46,7 @@ import {
   seedSearchCatalog,
 } from './support/search-catalog.js';
 import { createWorkerTestModule, type TestSettings } from './support/worker-test-module.js';
+import { SUPPLIERS_FAILED_MESSAGE } from '../src/ai/ai-tools.js';
 
 const KOMPAS_TOKEN = 'fake-samo-token-ai-turn-kompas';
 /** Made up: the turn never reaches OpenAI here, the scripted model answers. */
@@ -515,7 +516,9 @@ describe("the AI's turn", () => {
 
     await turn.run(one.conversationId, { turnId: one.turnId });
 
-    expect(outputsOf(model.requests[1]!)).toEqual([{ error: 'all_suppliers_failed' }]);
+    expect(outputsOf(model.requests[1]!)).toEqual([
+      { error: 'all_suppliers_failed', message: SUPPLIERS_FAILED_MESSAGE },
+    ]);
     // The log of failures writes its rows a second after the first one (SUPPLIER_ERROR_LOG_LIMITS).
     await vi.waitFor(
       async () => {

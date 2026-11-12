@@ -9,6 +9,11 @@ import {
   type SearchSupplierStatus,
 } from '@amin/contracts';
 import type { ResponseUsage } from 'openai/resources/responses/responses';
+import {
+  type DestinationCalendar,
+  type DestinationRow,
+  destinationsInWindow,
+} from '../../destinations/destination-calendar.js';
 import type { StopList } from '../../destinations/stopped-destinations.js';
 import type { HotelLinks } from '../../hotels/hotel-links.js';
 import {
@@ -117,8 +122,73 @@ export const EVAL_VARIANT_ROOMS = [
 ] as const;
 /** The country the hotels are in; the other countries of the catalog have none. */
 export const EVAL_COUNTRY = 'Турция';
-export const EVAL_DEPARTURES = ['Бишкек', 'Ош'] as const;
-export const EVAL_COUNTRIES = ['Египет', 'ОАЭ', 'Турция'] as const;
+export const EVAL_DEPARTURES = ['Алматы', 'Бишкек', 'Ош'] as const;
+export const EVAL_COUNTRIES = ['Вьетнам', 'Египет', 'Китай', 'ОАЭ', 'Таиланд', 'Турция'] as const;
+/**
+ * What the directions of the test dialogues sell (stage 9, part 1: `suggest_destinations`): a
+ * departure every `every` days from the first date on, for half a year; packages on a block of
+ * seats to the Emirates, Thailand, Vietnam and Egypt from Bishkek, to Hainan from Almaty (from
+ * Bishkek — regular flights only, from the 31st of December), regular flights to Turkey.
+ */
+const EVAL_DIRECTIONS: readonly {
+  departure: string;
+  country: string;
+  block: string | null;
+  other: string | null;
+  every: number;
+  from?: string;
+}[] = [
+  {
+    departure: 'Бишкек',
+    country: 'ОАЭ',
+    block: 'AE: Дубай из Бишкека (BLOCK: Flydubai)',
+    other: null,
+    every: 7,
+  },
+  {
+    departure: 'Бишкек',
+    country: 'Таиланд',
+    block: 'TH: Пхукет из Бишкека (BLOCK: Air Astana)',
+    other: null,
+    every: 7,
+  },
+  {
+    departure: 'Бишкек',
+    country: 'Вьетнам',
+    block: 'VN: Фукуок из Бишкека (BLOCK: SCAT)',
+    other: null,
+    every: 7,
+  },
+  {
+    departure: 'Бишкек',
+    country: 'Египет',
+    block: 'EG: Шарм-эль-Шейх из Бишкека (BLOCK: Red Sea)',
+    other: null,
+    every: 7,
+  },
+  {
+    departure: 'Алматы',
+    country: 'Китай',
+    block: 'HN: Санья из Алматы (BLOCK: Air Astana)',
+    other: null,
+    every: 7,
+  },
+  {
+    departure: 'Бишкек',
+    country: 'Китай',
+    block: null,
+    other: 'HN: Санья из Бишкека (GDS: China Southern)',
+    every: 7,
+    from: '12-31',
+  },
+  {
+    departure: 'Бишкек',
+    country: 'Турция',
+    block: null,
+    other: 'TR: Анталья из Бишкека (GDS: Pegasus Airlines)',
+    every: 2,
+  },
+];
 export const EVAL_MEALS = ['AI', 'BB', 'FB', 'HB', 'RO', 'UAI'] as const;
 /** The supplier of the test offers (the model never sees it). */
 const EVAL_SUPPLIER = 'eval';
@@ -315,6 +385,8 @@ export class EvalWorld {
   readonly #offers = new Map<string, StoredOffer>();
   /** The city of the departure of each search, by its id (the head of a list of variants). */
   readonly #departures = new Map<string, string>();
+  /** The dates of the departure of each search, by its id (the prices of its dates). */
+  readonly #windows = new Map<string, { from: string; to: string }>();
   /** The hotels `find_hotel_tours` found, by their keys (stage 9, part 1). */
   readonly #hotels = new Map<string, HotelCandidate>();
   /** The dialogue whose turn runs: the one the hotel finder answers for (it is given no dialogue). */
@@ -342,6 +414,40 @@ export class EvalWorld {
    * turn runs says: none (`unknown`); two of the name (`several`); else one — a hotel of the test
    * dialogues when the name is one of theirs, or a made-up hotel of that name in Kemer.
    */
+  /**
+   * The calendar of the directions of the test dialogues (DestinationCalendar's `forWindow`, stage
+   * 9, part 1): EVAL_DIRECTIONS over half a year from the world's today, ordered as the real one.
+   */
+  readonly destinations: Pick<DestinationCalendar, 'forWindow'> = {
+    forWindow: (window) => {
+      const today = dateIn(SEARCH_TIME_ZONE, this.config.now());
+      const rows: DestinationRow[] = EVAL_DIRECTIONS.map((direction) => {
+        // The first date of a direction that starts later: its day this year, or the next.
+        const thisYear = `${today.slice(0, 4)}-${direction.from ?? '01-01'}`;
+        const start =
+          direction.from === undefined
+            ? today
+            : thisYear >= today
+              ? thisYear
+              : `${Number(today.slice(0, 4)) + 1}-${direction.from}`;
+        const dates: string[] = [];
+        for (let day = 1; day <= 183; day += direction.every) {
+          const date = addDays(today, day);
+          if (date >= start) dates.push(date);
+        }
+        return {
+          departure: direction.departure,
+          country: direction.country,
+          blockTours: direction.block === null ? [] : [direction.block],
+          otherTours: direction.other === null ? [] : [direction.other],
+          blockDates: direction.block === null ? [] : dates,
+          dates,
+        };
+      });
+      return Promise.resolve(destinationsInWindow(rows, window));
+    },
+  };
+
   readonly hotelFinder: Pick<HotelFinder, 'find'> = {
     find: (name) => Promise.resolve(this.#findHotel(name)),
   };
@@ -432,6 +538,7 @@ export class EvalWorld {
           ).sort((a, b) => a.price - b.price);
     const searchId = randomUUID();
     this.#departures.set(searchId, query.departure);
+    this.#windows.set(searchId, query.checkIn);
     const offers = hotels.map((hotel, index) => {
       const offer = this.#offer(hotel, query, searchId, index + 1, now);
       this.#offers.set(offer.id, offer);
@@ -450,6 +557,29 @@ export class EvalWorld {
         .slice(0, options.pageSize ?? offers.length)
         .map((offer) => toOfferSummary(offer, evalHotelLink(offer.hotelName), evalTourLink(offer))),
     });
+  }
+
+  /**
+   * The lowest price of each date of a search of the test dialogues (SearchService's `datePrices`,
+   * stage 9, part 1): a date every three days of its window, at the price of its cheapest offer
+   * and more by sums nobody could guess — the 12th of the month of its first date the cheapest.
+   */
+  datePrices(searchId: string): Promise<{ checkIn: string; price: number; currency: string }[]> {
+    const window = this.#windows.get(searchId);
+    const offers = [...this.#offers.values()].filter((offer) => offer.searchId === searchId);
+    if (window === undefined || offers.length === 0) return Promise.resolve([]);
+    const base = Math.min(...offers.map((offer) => offer.price));
+    const cheapest = `${window.from.slice(0, 7)}-12`;
+    const rows: { checkIn: string; price: number; currency: string }[] = [];
+    for (let date = window.from, step = 0; date <= window.to; date = addDays(date, 3), step += 1) {
+      rows.push({ checkIn: date, price: base + 23 + ((step * 37) % 151), currency: 'USD' });
+    }
+    if (cheapest >= window.from && cheapest <= window.to) {
+      const kept = rows.filter((row) => row.checkIn !== cheapest);
+      kept.push({ checkIn: cheapest, price: base - 17, currency: 'USD' });
+      return Promise.resolve(kept.sort((one, other) => (one.checkIn < other.checkIn ? -1 : 1)));
+    }
+    return Promise.resolve(rows);
   }
 
   options(query: SearchOptionsQuery): Promise<SearchOptionsResponse> {
