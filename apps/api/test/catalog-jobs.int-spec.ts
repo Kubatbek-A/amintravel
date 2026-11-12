@@ -218,12 +218,12 @@ describe('catalog sync jobs', () => {
     expect(await jobs.requestAll()).toEqual({
       queued: ['kompas'],
       alreadyQueued: [],
-      skipped: ['crystalbay'],
+      skipped: ['crystalbay', 'voyager'],
     });
     expect(await jobs.requestAll()).toEqual({
       queued: [],
       alreadyQueued: ['kompas'],
-      skipped: ['crystalbay'],
+      skipped: ['crystalbay', 'voyager'],
     });
 
     await db.execute(sql`DELETE FROM pgboss.job WHERE name = 'catalog.sync'`);
@@ -231,7 +231,7 @@ describe('catalog sync jobs', () => {
     expect(await jobs.requestAll()).toEqual({
       queued: [],
       alreadyQueued: [],
-      skipped: ['kompas', 'crystalbay'],
+      skipped: ['kompas', 'crystalbay', 'voyager'],
     });
   });
 

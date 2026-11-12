@@ -65,6 +65,15 @@ describe('SuppliersService', () => {
         enabled: true,
         configured: false,
       },
+      {
+        id: expect.any(String) as string,
+        code: 'voyager',
+        name: 'Voyager',
+        adapter: 'samo',
+        envIndex: 3,
+        enabled: true,
+        configured: false,
+      },
     ]);
   });
 
@@ -131,6 +140,7 @@ describe('SuppliersService', () => {
       expect((await fromWorker.list()).map((s) => [s.code, s.configured])).toEqual([
         ['kompas', false],
         ['crystalbay', false],
+        ['voyager', false],
       ]);
     } finally {
       await worker?.close();
@@ -154,6 +164,7 @@ describe('SuppliersService', () => {
       expect((await fromWorker.list()).map((s) => [s.code, s.configured])).toEqual([
         ['kompas', true],
         ['crystalbay', false],
+        ['voyager', false],
       ]);
       const kompas = (await fromWorker.findByCode('kompas'))!;
       const requestsBefore = fake.requests.length;

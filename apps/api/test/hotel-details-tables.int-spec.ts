@@ -83,6 +83,7 @@ describe('the table of the descriptions of hotels', () => {
     expect(rows).toEqual([
       { code: 'kompas', hotel_details: false },
       { code: 'crystalbay', hotel_details: false },
+      { code: 'voyager', hotel_details: false },
     ]);
   });
 
