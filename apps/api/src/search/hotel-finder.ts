@@ -205,17 +205,16 @@ export class HotelFinder {
     // («Grand», «Club») would fill HOTEL_ROWS_MAX with other hotels and lose the one asked.
     const byWords = await this.#rows(
       and(
-        ...spellings.map(
-          (variants) =>
-            or(
-              ...variants.flatMap((word) => {
-                const pattern = `%${word.replaceAll(/[\\%_]/gu, '\\$&')}%`;
-                return [
-                  sql`lower(${supplierHotels.name}) like ${pattern}`,
-                  sql`lower(coalesce(${supplierHotels.latinName}, '')) like ${pattern}`,
-                ];
-              }),
-            )!,
+        ...spellings.map((variants) =>
+          or(
+            ...variants.flatMap((word) => {
+              const pattern = `%${word.replaceAll(/[\\%_]/gu, '\\$&')}%`;
+              return [
+                sql`lower(${supplierHotels.name}) like ${pattern}`,
+                sql`lower(coalesce(${supplierHotels.latinName}, '')) like ${pattern}`,
+              ];
+            }),
+          )!,
         ),
       )!,
     );
