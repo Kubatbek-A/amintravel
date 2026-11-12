@@ -14,6 +14,7 @@ export interface Column<T> {
   from?: 'always' | 1200 | 1400;
   align?: 'left' | 'right';
   width?: number | string;
+  /** `direction` — none when the order has its own (`aria-sort` is then `other`). */
   sort?: { active: boolean; direction?: 'asc' | 'desc'; onToggle: () => void; label?: string };
 }
 
@@ -31,6 +32,10 @@ export interface DataTableProps<T> {
   dimmed?: (row: T) => boolean;
   /** A row to mark (bold): unread. */
   strong?: (row: T) => boolean;
+  /** The row whose card is open. */
+  selected?: (row: T) => boolean;
+  /** The rows of the list before, while the next one loads. */
+  busy?: boolean;
 }
 
 /** Mantine's class of the column: shown from `lg` (1200 px) or `xl` (1400 px, theme.ts). */
@@ -55,6 +60,8 @@ export function DataTable<T>({
   label,
   dimmed,
   strong,
+  selected,
+  busy = false,
 }: DataTableProps<T>) {
   const navigate = useNavigate();
   const linked = onRowClick !== undefined || rowHref !== undefined;
@@ -84,7 +91,14 @@ export function DataTable<T>({
   };
 
   return (
-    <Table stickyHeader stickyHeaderOffset={0} aria-label={label} layout="auto">
+    <Table
+      stickyHeader
+      stickyHeaderOffset={0}
+      aria-label={label}
+      aria-busy={busy}
+      opacity={busy ? 0.6 : undefined}
+      layout="auto"
+    >
       <Table.Thead>
         <Table.Tr>
           {columns.map((column) => (
@@ -94,11 +108,13 @@ export function DataTable<T>({
               w={column.width}
               {...visibility(column.from)}
               aria-sort={
-                column.sort?.active === true
-                  ? column.sort.direction === 'asc'
-                    ? 'ascending'
-                    : 'descending'
-                  : undefined
+                column.sort?.active !== true
+                  ? undefined
+                  : column.sort.direction === undefined
+                    ? 'other'
+                    : column.sort.direction === 'asc'
+                      ? 'ascending'
+                      : 'descending'
               }
               style={{ whiteSpace: 'nowrap' }}
             >
@@ -115,6 +131,8 @@ export function DataTable<T>({
                   {column.header}
                   {!column.sort.active ? (
                     <IconArrowsSort size={14} aria-hidden opacity={0.5} />
+                  ) : column.sort.direction === undefined ? (
+                    <IconArrowDown size={14} aria-hidden />
                   ) : column.sort.direction === 'asc' ? (
                     <IconArrowUp size={14} aria-hidden />
                   ) : (
@@ -131,6 +149,8 @@ export function DataTable<T>({
           <Table.Tr
             key={rowKey(row)}
             data-row-link={linked ? '' : undefined}
+            data-selected={selected?.(row) === true ? '' : undefined}
+            bg={selected?.(row) === true ? 'var(--mantine-primary-color-light)' : undefined}
             tabIndex={linked ? 0 : undefined}
             onClick={linked ? onClick(row) : undefined}
             onKeyDown={linked ? onKeyDown(row) : undefined}

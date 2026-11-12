@@ -47,23 +47,26 @@ describe('the card of a customer', () => {
         notes: [NOTE_VIEW],
       }),
     );
-    renderAt(page);
+    const { user } = renderAt(page);
 
     expect(await screen.findByRole('heading', { name: 'Айгуль' })).toBeInTheDocument();
     expect(screen.getByText(formatPhoneNumber('996555123456'))).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Источник' })).toHaveValue('ad');
     expect(screen.getByRole('textbox', { name: 'Уточнение' })).toHaveValue('Реклама весной');
     expect(screen.getByText('vip')).toBeInTheDocument();
-    expect(screen.getByText('Перезвонить завтра')).toBeInTheDocument();
+    // The conversations, the deals and the notes are tabs; the conversations open first.
     expect(screen.getByRole('link', { name: 'WhatsApp' })).toHaveAttribute(
       'href',
       `/conversations/${ID}`,
     );
+    await user.click(screen.getByRole('tab', { name: /^Сделки/ }));
     expect(screen.getByRole('link', { name: 'Турция' })).toHaveAttribute(
       'href',
-      `${page}?deal=${DEAL}`,
+      `${page}?ctab=deals&deal=${DEAL}`,
     );
     expect(screen.getByText('1 000 USD')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /^Заметки/ }));
+    expect(screen.getByText('Перезвонить завтра')).toBeInTheDocument();
   });
 
   it('breaks a long name instead of widening the page', async () => {
@@ -77,7 +80,7 @@ describe('the card of a customer', () => {
   it('breaks a long WhatsApp name and a long destination too', async () => {
     const api = signedIn(STAFF);
     withCustomer(api, customerCard({ customer: customer({ whatsappName: 'Длинноеимя' }) }));
-    renderAt(page);
+    renderAt(`${page}?ctab=deals`);
 
     const link = await screen.findByRole('link', { name: 'Турция' });
     expect(link.style.overflowWrap).toBe('anywhere');
@@ -178,7 +181,7 @@ describe('the card of a customer', () => {
     withCustomer(api, customerCard({ notes: [NOTE_VIEW] }));
     api.on('POST', `${customerRoute}/notes`, { status: 201, body: NOTE_VIEW });
     api.on('DELETE', `/notes/${NOTE}`, { status: 204 });
-    const { user } = renderAt(page);
+    const { user } = renderAt(`${page}?ctab=notes`);
 
     await user.type(await screen.findByRole('textbox', { name: 'Новая заметка' }), 'Текст');
     await user.click(screen.getByRole('button', { name: 'Добавить заметку' }));
@@ -198,7 +201,7 @@ describe('the card of a customer', () => {
     const api = signedIn(STAFF);
     withCustomer(api);
     withDrawer(api, dealCard());
-    const { user } = renderAt(page);
+    const { user } = renderAt(`${page}?ctab=deals`);
 
     await user.click(await screen.findByRole('link', { name: 'Турция' }));
 

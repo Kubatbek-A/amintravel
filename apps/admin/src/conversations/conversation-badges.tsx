@@ -3,13 +3,22 @@ import { Badge, Group } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 
 /** The badges of a conversation in the list: what a manager must see before opening it. */
-export function ConversationBadges({ conversation }: { conversation: ConversationSummary }) {
+export function ConversationBadges({
+  conversation,
+  hideChannel = false,
+}: {
+  conversation: ConversationSummary;
+  /** The list shows the channel on the avatar instead. */
+  hideChannel?: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <Group gap={6}>
-      <Badge variant="outline" color={conversation.channel === 'instagram' ? 'pink' : 'green'}>
-        {t(`conversations.channels.${conversation.channel}`)}
-      </Badge>
+      {!hideChannel && (
+        <Badge variant="outline" color={conversation.channel === 'instagram' ? 'pink' : 'green'}>
+          {t(`conversations.channels.${conversation.channel}`)}
+        </Badge>
+      )}
       <Badge variant="light" color={conversation.mode === 'ai' ? 'violet' : 'blue'}>
         {t(`conversations.modes.${conversation.mode}`)}
       </Badge>

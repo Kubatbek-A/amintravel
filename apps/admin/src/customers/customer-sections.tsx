@@ -1,6 +1,6 @@
 import type { CustomerCard } from '@amin/contracts';
-import { Anchor, Badge, Group, Paper, Stack, Text, Title } from '@mantine/core';
-import { Link } from 'react-router';
+import { Anchor, Badge, Group, Paper, Stack, Text } from '@mantine/core';
+import { Link, useSearchParams } from 'react-router';
 import { amountText, NOTHING, STAGE_COLOR, tripDates } from '../deals/deal-text.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { NotesBlock } from '../deals/notes-block.js';
@@ -12,7 +12,6 @@ export function CustomerConversations({ card }: { card: CustomerCard }) {
   const { t, common } = useDealsTranslation();
   return (
     <Stack gap="xs">
-      <Title order={4}>{t('customer.conversations')}</Title>
       {card.conversations.length === 0 ? (
         <Text c="dimmed">{t('customer.noConversations')}</Text>
       ) : (
@@ -46,9 +45,15 @@ export function CustomerConversations({ card }: { card: CustomerCard }) {
 /** Every deal of the customer, newest first; a click opens the card of the deal beside the page. */
 export function CustomerDeals({ card }: { card: CustomerCard }) {
   const { t } = useDealsTranslation();
+  const [params] = useSearchParams();
+  /** The address of the card of a deal: the page as it is, with the deal. */
+  const withDeal = (id: string) => {
+    const next = new URLSearchParams(params);
+    next.set('deal', id);
+    return `?${next.toString()}`;
+  };
   return (
     <Stack gap="xs">
-      <Title order={4}>{t('customer.deals')}</Title>
       {card.deals.length === 0 ? (
         <Text c="dimmed">{t('customer.noDeals')}</Text>
       ) : (
@@ -58,7 +63,7 @@ export function CustomerDeals({ card }: { card: CustomerCard }) {
               <Stack gap={0} style={{ minWidth: 0, flex: '1 1 14rem' }}>
                 <Anchor
                   component={Link}
-                  to={`?deal=${deal.id}`}
+                  to={withDeal(deal.id)}
                   fw={600}
                   style={{ overflowWrap: 'anywhere' }}
                 >

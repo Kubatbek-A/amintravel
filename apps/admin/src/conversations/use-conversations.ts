@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import {
   actOnConversation,
   type ConversationAction,
+  type ConversationsNarrowing,
   editMessage,
   eraseCustomer,
   getConversation,
@@ -39,10 +40,10 @@ export const refreshKey = (refreshId: string) => ['conversation-refresh', refres
 export const REFRESH_POLL_MS = 1_500;
 
 /** A list of conversations, page by page, newest first. */
-export function useConversations(filter: ConversationFilter) {
+export function useConversations(filter: ConversationFilter, narrow: ConversationsNarrowing = {}) {
   return useInfiniteQuery({
-    queryKey: [...conversationListsKey(), filter],
-    queryFn: ({ pageParam, signal }) => listConversations(filter, pageParam, signal),
+    queryKey: [...conversationListsKey(), filter, narrow.q ?? '', narrow.channel ?? ''],
+    queryFn: ({ pageParam, signal }) => listConversations(filter, pageParam, signal, narrow),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextBefore ?? undefined,
   });

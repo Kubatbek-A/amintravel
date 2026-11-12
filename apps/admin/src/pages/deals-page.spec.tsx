@@ -38,7 +38,8 @@ describe('the «Сделки» section', () => {
     const table = await screen.findByRole('table', { name: 'Сделки' });
     const row = within(table).getByRole('row', { name: /Айгуль/ });
     expect(within(row).getByText('+996555123456')).toBeInTheDocument();
-    expect(within(row).getByRole('link', { name: 'WhatsApp' })).toHaveAttribute(
+    // The channel is a column of the windows from 1200 px: hidden on the test's narrower one.
+    expect(within(row).getByRole('link', { name: 'WhatsApp', hidden: true })).toHaveAttribute(
       'href',
       `/conversations/${conversation().id}`,
     );
@@ -191,7 +192,8 @@ describe('the «Сделки» section', () => {
     }));
     const { user } = renderAt('/deals');
     await screen.findByRole('table', { name: 'Сделки' });
-    expect(screen.getByRole('columnheader', { name: /Дней без движения/ })).toHaveAttribute(
+    // A column of the windows from 1200 px: hidden on the test's narrower one, so found by its text.
+    expect(screen.getByText('Дней без движения').closest('th')).toHaveAttribute(
       'aria-sort',
       'other',
     );

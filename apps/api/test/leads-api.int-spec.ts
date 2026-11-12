@@ -109,6 +109,23 @@ describe('the leads of the admin panel', () => {
     expect((await call('GET', '/leads?status=lost')).statusCode).toBe(400);
   });
 
+  it("finds the leads by a part of the customer's name or of the hotel", async () => {
+    const { ids } = await newLeads(3);
+    await db
+      .update(leads)
+      .set({ customerName: `Айгуль ${runId}` })
+      .where(eq(leads.id, ids[1]!));
+    const found = async (q: string) =>
+      LeadsResponseSchema.parse(
+        (await call('GET', `/leads?q=${encodeURIComponent(q)}`)).json(),
+      ).leads.map((lead) => lead.id);
+
+    expect(await found(`айгуль ${runId}`)).toEqual([ids[1]]);
+    // The hotels of this file's offers are «Hotel 1», «Hotel 2», …: a part of one is found.
+    expect(await found('Hotel')).toEqual(expect.arrayContaining(ids));
+    expect(await found(`%${runId}`)).toEqual([]);
+  });
+
   it('shows the card of a lead with its offer and its history', async () => {
     const { conversation, ids } = await newLeads(1);
     await db.insert(leadEvents).values({ leadId: ids[0]!, toStatus: 'new' });

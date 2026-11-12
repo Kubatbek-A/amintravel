@@ -9,7 +9,7 @@ import {
   type LeadUpdate,
 } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, getTableColumns, type SQL } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, ilike, or, type SQL } from 'drizzle-orm';
 import type pg from 'pg';
 import { withoutCustomerData } from '../conversations/data-error.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
@@ -120,13 +120,20 @@ export class LeadsStore {
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
   ) {}
 
-  /** A page of the queue: all leads, or those of one status. */
-  async list(status?: LeadStatus, before?: string): Promise<LeadsResponse> {
+  /**
+   * A page of the queue: all leads, or those of one status; `q` — those whose customer's name or
+   * hotel holds it (stage 9, part 2).
+   */
+  async list(status?: LeadStatus, before?: string, q?: string): Promise<LeadsResponse> {
+    const pattern = q === undefined ? undefined : `%${q.replace(/[\\%_]/g, '\\$&')}%`;
     const rows = await withoutCustomerData('read the leads', () =>
       summariesOf(
         this.db,
         and(
           status === undefined ? undefined : eq(leads.status, status),
+          pattern === undefined
+            ? undefined
+            : or(ilike(leads.customerName, pattern), ilike(offers.hotelName, pattern)),
           before === undefined
             ? undefined
             : olderThan(leads.createdAt, leads.id, readTimeCursor(before)),

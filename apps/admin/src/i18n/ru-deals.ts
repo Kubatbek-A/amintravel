@@ -8,6 +8,8 @@ export const deals = {
   counter: '{{stage}}: {{value}}',
   total: 'Все: {{value}}',
   empty: 'Сделок по этим условиям нет.',
+  emptyHint: 'Сделка появляется сама, когда клиент впервые пишет в WhatsApp или Instagram.',
+  emptyFiltered: 'Измените фильтры или сбросьте их, чтобы увидеть все сделки.',
   more: 'Показать ещё',
   nobody: 'никто',
   lastAction: '{{who}}, {{date}}',
@@ -17,6 +19,7 @@ export const deals = {
     stage: 'Стадия',
     destination: 'Куда',
     dates: 'Даты',
+    trip: 'Куда и когда',
     amount: 'Сумма',
     assigned: 'Ответственный',
     lastAction: 'Последнее действие',
@@ -27,6 +30,10 @@ export const deals = {
     title: 'Сегодня',
     list: 'Дела на сегодня',
     empty: 'Дел нет. Новые появятся сами.',
+    emptyHint:
+      'Здесь появляются клиенты, которые ждут ответа, диалоги, переданные AI, застрявшие сделки и брони, которые пора оплатить.',
+    emptyKind: 'Дел этого вида нет.',
+    all: 'Все: {{value}}',
     noDeal: 'Сделки ещё нет',
     scope: 'Чьи дела показывать',
     scopes: {
@@ -124,9 +131,11 @@ export const deals = {
     daysInvalid: 'Целое число от 0 до 3650',
     tag: 'Метка',
     sort: 'Сортировка',
-    reset: 'Сбросить фильтры',
+    reset: 'Сбросить',
     more: 'Ещё фильтры',
     less: 'Скрыть фильтры',
+    toggle: 'Фильтры',
+    toggleCount: 'Фильтры ({{count}})',
   },
   // By where a customer came from (CUSTOMER_SOURCES, @amin/contracts).
   sources: {
@@ -139,7 +148,13 @@ export const deals = {
   },
   // The card of a customer (stage 8, part 8), on the same namespace.
   customer: {
-    back: 'К сделкам',
+    back: 'Назад',
+    title: 'Клиент',
+    tabs: {
+      conversations: 'Диалоги · {{count}}',
+      deals: 'Сделки · {{count}}',
+      notes: 'Заметки · {{count}}',
+    },
     notFound: 'Такого клиента нет.',
     erased: 'Данные клиента удалены. Остался учёт сделок.',
     conversations: 'Диалоги',
@@ -329,6 +344,9 @@ export const deals = {
   },
   saved: {
     title: 'Быстрые фильтры',
+    open: 'Мои фильтры',
+    ready: 'Готовые',
+    own: 'Сохранённые',
     save: 'Сохранить фильтр',
     dialogTitle: 'Новый сохранённый фильтр',
     name: 'Название',

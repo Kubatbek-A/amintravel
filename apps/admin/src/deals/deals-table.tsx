@@ -1,136 +1,68 @@
 import { type DealSort, type DealSummary, formatPhoneNumber } from '@amin/contracts';
-import { Anchor, Badge, Table, Text, UnstyledButton } from '@mantine/core';
-import type { ReactNode } from 'react';
+import { Anchor, Badge, Text } from '@mantine/core';
 import { Link } from 'react-router';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { formatDateTime } from '../format.js';
 import { type DealsAddress, searchOf } from './deal-address.js';
 import { amountText, idleDays, NOTHING, STAGE_COLOR, tripDates } from './deal-text.js';
+import { type Column, DataTable } from '../ui/data-table.js';
 import { useDealsTranslation } from './deals-i18n.js';
 
-/** A column the table can be ordered by. The direction is the order's own, so `aria-sort` is `other`. */
-function SortHeader({
-  sort,
-  current,
-  onSort,
-  children,
-}: {
-  sort: DealSort;
-  current: DealSort;
-  onSort: (sort: DealSort) => void;
-  children: ReactNode;
-}) {
-  const active = sort === current;
-  return (
-    <Table.Th aria-sort={active ? 'other' : undefined}>
-      <UnstyledButton fw={700} fz="sm" onClick={() => onSort(sort)}>
-        {children}
-        {active && <span aria-hidden="true"> ▾</span>}
-      </UnstyledButton>
-    </Table.Th>
-  );
-}
-
-function DealRow({
+/** The customer of a row: the name is the link that opens the card, the number under it. */
+function CustomerCell({
   deal,
   address,
-  selected,
-  now,
   onSelect,
 }: {
   deal: DealSummary;
   address: DealsAddress;
-  selected: boolean;
-  now: number;
   onSelect: (id: string) => void;
 }) {
-  const { t, common } = useDealsTranslation();
+  const { common } = useDealsTranslation();
   const title = customerTitle(deal.customer, common);
   const { phone } = deal.customer;
-  const action = deal.lastAction;
   return (
-    <Table.Tr
-      bg={selected ? 'var(--mantine-primary-color-light)' : undefined}
-      data-selected={selected || undefined}
-      style={{ cursor: 'pointer' }}
-      onClick={(event) => {
-        // The links of the row do their own work.
-        if ((event.target as Element).closest('a') === null) onSelect(deal.id);
-      }}
-    >
-      <Table.Td style={{ overflowWrap: 'anywhere' }}>
-        <Anchor
-          component={Link}
-          to={{ search: searchOf(address, deal.id).toString() }}
-          fw={600}
-          onClick={(event) => {
-            // The address may have changed in this very moment: the page writes it, not the link.
-            // A new tab (a modifier key) stays with the browser.
-            if (
-              event.button === 0 &&
-              !event.metaKey &&
-              !event.ctrlKey &&
-              !event.shiftKey &&
-              !event.altKey
-            ) {
-              event.preventDefault();
-              onSelect(deal.id);
-            }
-          }}
-        >
-          {title}
-        </Anchor>
-        {phone !== null && title !== formatPhoneNumber(phone) && (
-          <Text size="xs" c="dimmed">
-            {formatPhoneNumber(phone)}
-          </Text>
-        )}
-      </Table.Td>
-      <Table.Td>
-        <Anchor component={Link} to={`/conversations/${deal.conversationId}`} size="sm">
-          {common(`conversations.channels.${deal.channel}`)}
-        </Anchor>
-      </Table.Td>
-      <Table.Td>
-        <Badge
-          variant="light"
-          color={STAGE_COLOR[deal.stage]}
-          styles={{ label: { overflow: 'visible' } }}
-        >
-          {t(`stages.${deal.stage}`)}
-        </Badge>
-        {deal.lostReason !== null && (
-          <Text size="xs" c="dimmed">
-            {t(`lostReasons.${deal.lostReason}`)}
-          </Text>
-        )}
-      </Table.Td>
-      <Table.Td style={{ overflowWrap: 'anywhere' }}>{deal.destination ?? NOTHING}</Table.Td>
-      <Table.Td>{tripDates(deal)}</Table.Td>
-      <Table.Td>{amountText(deal)}</Table.Td>
-      <Table.Td>{deal.assignedManager?.name ?? t('nobody')}</Table.Td>
-      <Table.Td>
-        {action === null ? (
-          NOTHING
-        ) : (
-          <Text size="sm">
-            {t('lastAction', {
-              who: action.manager?.name ?? t(`actors.${action.actor}`),
-              date: formatDateTime(action.at),
-            })}
-          </Text>
-        )}
-      </Table.Td>
-      <Table.Td>{idleDays(deal.movedAt, now)}</Table.Td>
-    </Table.Tr>
+    <>
+      <Anchor
+        component={Link}
+        to={{ search: searchOf(address, deal.id).toString() }}
+        fw={600}
+        size="sm"
+        style={{ overflowWrap: 'anywhere' }}
+        onClick={(event) => {
+          // The address may have changed in this very moment: the page writes it, not the link.
+          // A new tab (a modifier key) stays with the browser.
+          if (
+            event.button === 0 &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !event.shiftKey &&
+            !event.altKey
+          ) {
+            event.preventDefault();
+            onSelect(deal.id);
+          }
+        }}
+      >
+        {title}
+      </Anchor>
+      {phone !== null && title !== formatPhoneNumber(phone) && (
+        <Text size="xs" c="dimmed">
+          {formatPhoneNumber(phone)}
+        </Text>
+      )}
+    </>
   );
 }
 
 /**
  * The table of the deals (the spec of the CRM, section 8.3). The owner asked for a table instead of
  * a kanban: it stays readable with many customers. A click on a row chooses the deal (`?deal=<id>`)
- * and the page opens its card (part 6); the channel leads to the conversation. `busy` — the rows of
- * the list before, while the next list loads: they stay, so a press on the table is not lost.
+ * and the page opens its card (part 6); the channel leads to the conversation. On a window of
+ * 1000 px it shows the customer, the stage, the trip, the sum and who holds the deal; from 1200 px
+ * the channel and the days without movement; from 1400 px the last action (stage 9, part 2). `busy`
+ * — the rows of the list before, while the next list loads: they stay, so a press on the table is
+ * not lost.
  */
 export function DealsTable({
   deals,
@@ -150,51 +82,114 @@ export function DealsTable({
   onSort: (sort: DealSort) => void;
   onSelect: (id: string) => void;
 }) {
-  const { t } = useDealsTranslation();
-  const header = { current: address.sort, onSort };
+  const { t, common } = useDealsTranslation();
+  const sortBy = (sort: DealSort) => ({
+    active: address.sort === sort,
+    onToggle: () => onSort(sort),
+  });
+  const columns: Column<DealSummary>[] = [
+    {
+      key: 'customer',
+      header: t('columns.customer'),
+      width: 180,
+      cell: (deal) => <CustomerCell deal={deal} address={address} onSelect={onSelect} />,
+    },
+    {
+      key: 'stage',
+      header: t('columns.stage'),
+      sort: sortBy('stage'),
+      cell: (deal) => (
+        <>
+          <Badge
+            variant="light"
+            color={STAGE_COLOR[deal.stage]}
+            styles={{ label: { overflow: 'visible' } }}
+          >
+            {t(`stages.${deal.stage}`)}
+          </Badge>
+          {deal.lostReason !== null && (
+            <Text size="xs" c="dimmed">
+              {t(`lostReasons.${deal.lostReason}`)}
+            </Text>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'trip',
+      header: t('columns.trip'),
+      sort: sortBy('tripFrom'),
+      cell: (deal) => (
+        <>
+          <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+            {deal.destination ?? NOTHING}
+          </Text>
+          <Text size="xs" c="dimmed">
+            {tripDates(deal)}
+          </Text>
+        </>
+      ),
+    },
+    {
+      key: 'amount',
+      header: t('columns.amount'),
+      sort: sortBy('amount'),
+      align: 'right',
+      cell: (deal) => (
+        <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
+          {amountText(deal)}
+        </Text>
+      ),
+    },
+    {
+      key: 'assigned',
+      header: t('columns.assigned'),
+      cell: (deal) => <Text size="sm">{deal.assignedManager?.name ?? t('nobody')}</Text>,
+    },
+    {
+      key: 'channel',
+      header: t('columns.channel'),
+      from: 1200,
+      cell: (deal) => (
+        <Anchor component={Link} to={`/conversations/${deal.conversationId}`} size="sm">
+          {common(`conversations.channels.${deal.channel}`)}
+        </Anchor>
+      ),
+    },
+    {
+      key: 'idle',
+      header: t('columns.idle'),
+      sort: sortBy('moved'),
+      from: 1200,
+      align: 'right',
+      cell: (deal) => <Text size="sm">{idleDays(deal.movedAt, now)}</Text>,
+    },
+    {
+      key: 'lastAction',
+      header: t('columns.lastAction'),
+      from: 1400,
+      cell: (deal) =>
+        deal.lastAction === null ? (
+          NOTHING
+        ) : (
+          <Text size="xs">
+            {t('lastAction', {
+              who: deal.lastAction.manager?.name ?? t(`actors.${deal.lastAction.actor}`),
+              date: formatDateTime(deal.lastAction.at),
+            })}
+          </Text>
+        ),
+    },
+  ];
   return (
-    <Table.ScrollContainer minWidth={1100} w="100%">
-      <Table
-        striped
-        highlightOnHover
-        aria-label={t('table')}
-        aria-busy={busy}
-        opacity={busy ? 0.6 : undefined}
-      >
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>{t('columns.customer')}</Table.Th>
-            <Table.Th>{t('columns.channel')}</Table.Th>
-            <SortHeader sort="stage" {...header}>
-              {t('columns.stage')}
-            </SortHeader>
-            <Table.Th>{t('columns.destination')}</Table.Th>
-            <SortHeader sort="tripFrom" {...header}>
-              {t('columns.dates')}
-            </SortHeader>
-            <SortHeader sort="amount" {...header}>
-              {t('columns.amount')}
-            </SortHeader>
-            <Table.Th>{t('columns.assigned')}</Table.Th>
-            <Table.Th>{t('columns.lastAction')}</Table.Th>
-            <SortHeader sort="moved" {...header}>
-              {t('columns.idle')}
-            </SortHeader>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {deals.map((deal) => (
-            <DealRow
-              key={deal.id}
-              deal={deal}
-              address={address}
-              selected={deal.id === selected}
-              now={now}
-              onSelect={onSelect}
-            />
-          ))}
-        </Table.Tbody>
-      </Table>
-    </Table.ScrollContainer>
+    <DataTable
+      rows={deals}
+      rowKey={(deal) => deal.id}
+      columns={columns}
+      label={t('table')}
+      onRowClick={(deal) => onSelect(deal.id)}
+      selected={(deal) => deal.id === selected}
+      busy={busy}
+    />
   );
 }

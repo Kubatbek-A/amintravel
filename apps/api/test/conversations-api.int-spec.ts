@@ -254,6 +254,33 @@ describe('the conversations of the admin panel', () => {
     expect((await call('GET', '/conversations?filter=all')).statusCode).toBe(400);
   });
 
+  it('finds the conversations by a part of a name, a number or an Instagram username, in one channel', async () => {
+    const token = randomUUID().slice(0, 8);
+    const byName = await conversation(3);
+    await db
+      .update(customers)
+      .set({ manualName: `Айгуль ${token}` })
+      .where(eq(customers.id, byName.customerId));
+    const byNumber = await conversation(4);
+    const insta = await conversation(5, { channel: 'instagram' });
+    await db.insert(customerIdentities).values({
+      customerId: insta.customerId,
+      channel: 'instagram',
+      kind: 'instagram_username',
+      externalId: `user_${token}`,
+    });
+    const ids = async (query: string) => (await list(query)).conversations.map((entry) => entry.id);
+
+    expect(await ids(`?q=${encodeURIComponent(`айгуль ${token}`)}`)).toEqual([byName.id]);
+    expect(await ids(`?q=${byNumber.phone.slice(-8)}`)).toEqual([byNumber.id]);
+    expect(await ids(`?q=user_${token}`)).toEqual([insta.id]);
+    expect(await ids(`?q=user_${token}&channel=whatsapp`)).toEqual([]);
+    expect(await ids(`?q=${encodeURIComponent(`%${token}`)}`)).toEqual([]);
+    const instagram = (await list('?channel=instagram')).conversations;
+    expect(instagram.every((entry) => entry.channel === 'instagram')).toBe(true);
+    expect(instagram.map((entry) => entry.id)).toContain(insta.id);
+  });
+
   it('counts the conversations with unread messages for the menu, through its index', async () => {
     const count = async () => {
       const res = await call('GET', '/conversations/unread');

@@ -657,6 +657,8 @@ export const ru = {
       more: '{{options}} и ещё {{count}}',
     },
     results: {
+      suppliers: 'Как ответили поставщики',
+      pageTop: 'Страница {{page}} (над таблицей)',
       title: 'Предложения',
       found: 'Найдено предложений: {{value}}',
       empty: 'Ничего не найдено. Попробуйте другие даты, ночи или условия.',
@@ -962,8 +964,7 @@ export const ru = {
   // The «Диалоги» section (stage 3, part 6).
   conversations: {
     title: 'Диалоги',
-    intro:
-      'Переписка с клиентами в WhatsApp — только с номерами из списка «Разрешённые номера». Список и переписка обновляются сами.',
+    intro: 'Переписка с клиентами в WhatsApp и Instagram. Список обновляется сам.',
     filter: 'Какие диалоги показать',
     // By the list (CONVERSATION_FILTERS, @amin/contracts).
     filters: {
@@ -979,6 +980,16 @@ export const ru = {
       closed: 'Закрытых диалогов нет.',
     },
     more: 'Показать ещё',
+    // The search and the channel of the list (stage 9, part 2).
+    search: 'Поиск по диалогам',
+    searchPlaceholder: 'Имя, телефон или имя в Instagram',
+    channel: 'Канал',
+    allChannels: 'Все каналы',
+    notFound: 'Ничего не найдено',
+    notFoundHint:
+      'Поиск идёт по имени клиента, номеру телефона и имени в Instagram — не по тексту сообщений.',
+    reset: 'Сбросить',
+    emptyHint: 'Диалог появляется, когда клиент пишет в WhatsApp или Instagram.',
     // «Обновить» (stage 3, part 4c): counts only.
     refresh: {
       button: 'Обновить',

@@ -30,7 +30,8 @@ describe('the screen «Сегодня»', () => {
     expect(row).toHaveTextContent('Заявка');
     expect(row).toHaveTextContent('Instagram');
     expect(row).toHaveTextContent('Анна');
-    expect(screen.getByRole('heading', { name: 'Сегодня' })).toBeInTheDocument();
+    // One page: the greeting is its only title.
+    expect(screen.queryByRole('heading', { name: 'Сегодня' })).not.toBeInTheDocument();
   });
 
   it('shows the greeting and a loader, not an empty page, while the queue is read', async () => {
@@ -75,13 +76,39 @@ describe('the screen «Сегодня»', () => {
     expect(counts).toHaveTextContent('Оплата брони: 0');
   });
 
-  it('says only the first cases are shown when there are more', async () => {
+  it('shows the first 50 cases and adds 50 on «Показать ещё»', async () => {
     const api = signedIn(STAFF);
     api.on('GET', '/today', { status: 200, body: todayOf([todayItem()], 240) });
+    const { user } = renderAt('/');
 
-    renderAt('/');
+    expect(await screen.findByText('Показано 1 из 240')).toBeInTheDocument();
+    expect(todayCalls(api).at(-1)?.search).toContain('limit=50');
+    await user.click(screen.getByRole('button', { name: 'Показать ещё' }));
 
-    expect(await screen.findByText('Показаны первые 1 из 240')).toBeInTheDocument();
+    await waitFor(() => expect(todayCalls(api).at(-1)?.search).toContain('limit=100'));
+  });
+
+  it('chooses the cases of one kind by its counter, in the address', async () => {
+    const api = signedIn(STAFF);
+    withToday(api, [
+      todayItem({ customer: customer({ name: 'Айгуль' }) }),
+      todayItem({
+        kind: 'deal_stuck',
+        dealId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7a09',
+        customer: customer({ name: 'Бакыт' }),
+      }),
+    ]);
+    const { user } = renderAt('/');
+    const list = await queue();
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+
+    await user.click(screen.getByRole('button', { name: 'Застряли: 1' }));
+
+    expect(addressNow().get('kind')).toBe('deal_stuck');
+    expect(within(await queue()).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(await queue()).getByText('Бакыт')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Все: 2' }));
+    expect(addressNow().get('kind')).toBeNull();
   });
 
   it('opens the card of the deal beside the list, and closes it', async () => {

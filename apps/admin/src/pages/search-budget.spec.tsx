@@ -86,7 +86,7 @@ describe('a budget in the «Поиск туров» section (stage 4, part 7)', 
 
     expect(
       await screen.findByRole('link', { name: 'Задать курс: «Настройки → Бизнес»' }),
-    ).toHaveAttribute('href', '/settings');
+    ).toHaveAttribute('href', '/settings/business');
     expect(screen.getByText(/Нет курса сома для: EUR, USD\./)).toBeInTheDocument();
   });
 

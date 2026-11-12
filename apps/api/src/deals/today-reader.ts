@@ -79,7 +79,7 @@ export class TodayReader {
     const counts = zeroCounts();
     for (const row of cases) counts[row.kind] += 1;
     return {
-      items: await this.#views(cases.slice(0, TODAY_ITEMS_MAX)),
+      items: await this.#views(cases.slice(0, Math.min(query.limit, TODAY_ITEMS_MAX))),
       counts,
       total: cases.length,
     };

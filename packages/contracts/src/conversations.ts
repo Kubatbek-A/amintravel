@@ -81,10 +81,26 @@ export const EDIT_WINDOW_MINUTES = 15;
 
 const Iso = z.iso.datetime({ offset: true });
 
-/** Query of `GET /api/conversations`: newest first (by the latest message), page by page. */
+/** The longest text of the search of the conversations (stage 9, part 2). */
+export const CONVERSATIONS_SEARCH_MAX = 100;
+
+/**
+ * Query of `GET /api/conversations`: newest first (by the latest message), page by page. `q` — a
+ * part of the customer's name (as given, by a manager, in WhatsApp, in the owner's phone, the
+ * Instagram username) or of the number; `channel` — one channel only (stage 9, part 2). Never the
+ * text of the messages.
+ */
 export const ConversationsQuerySchema = z.object({
   filter: z.enum(CONVERSATION_FILTERS).default('open'),
   before: ErrorLogCursorSchema.optional(),
+  q: z
+    .string()
+    .trim()
+    .min(1)
+    .max(CONVERSATIONS_SEARCH_MAX)
+    .refine((text) => !text.includes('\0'), { message: 'NUL is not allowed' })
+    .optional(),
+  channel: z.enum(['whatsapp', 'instagram']).optional(),
 });
 export type ConversationsQuery = z.infer<typeof ConversationsQuerySchema>;
 

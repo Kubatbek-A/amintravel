@@ -20,7 +20,7 @@ import {
   deals,
   leads,
 } from '../db/schema.js';
-import { searchOf } from '../deals/deals-reader.js';
+import { searchOf } from './customer-search.js';
 import { keptDeal, mergeRefusal } from './customer-merge-rules.js';
 
 type CustomerRow = typeof customers.$inferSelect;

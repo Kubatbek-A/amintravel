@@ -96,6 +96,17 @@ describe('GET /today', () => {
       });
       await expect(read()).resolves.toMatchObject({ total: 0 });
     });
+
+    it('gives as many of the first cases as asked, and counts them all', async () => {
+      for (let i = 0; i < 3; i += 1) await waitingChat();
+
+      const first = await read('?limit=2');
+      expect(first.items).toHaveLength(2);
+      expect(first.total).toBe(3);
+      expect(first.counts.customer_waiting).toBe(3);
+      expect((await read('?limit=3')).items).toHaveLength(3);
+      expect((await world.call('GET', '/today?limit=201')).statusCode).toBe(400);
+    });
   });
 
   describe('a customer waits', () => {

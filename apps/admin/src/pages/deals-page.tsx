@@ -1,5 +1,6 @@
-import { Alert, Button, Center, Group, Loader, Stack, Text, Title } from '@mantine/core';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Alert, Button, Group, Paper, Text } from '@mantine/core';
+import { IconX } from '@tabler/icons-react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { errorMessage } from '../api/error-message.js';
 import { DealCounters } from '../deals/deal-counters.js';
@@ -16,6 +17,8 @@ import { DealSavedFilters } from '../deals/deal-saved-filters.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { DealsTable } from '../deals/deals-table.js';
 import { useDealCounts, useDeals } from '../deals/use-deals.js';
+import { ListState, LoadMore } from '../ui/list-state.js';
+import { Page } from '../ui/page.js';
 
 /**
  * The «Сделки» section (stage 8, part 5; the spec of the CRM, section 8.3): the counters of the
@@ -55,88 +58,84 @@ export function DealsPage() {
   };
   const select = (id: string | null) => write(searchOf(addressOf(latest.current), id), false);
 
-  let list: ReactNode;
-  if (deals.data === undefined && !deals.isError) {
-    list = (
-      <Center py="md">
-        <Loader aria-label={common('app.loading')} />
-      </Center>
-    );
-  } else if (deals.data === undefined) {
-    list = (
-      <Stack align="flex-start">
+  const rows = deals.data === undefined ? [] : uniqueDeals(deals.data.pages);
+  const list = (
+    <ListState
+      query={deals}
+      empty={rows.length === 0}
+      emptyTitle={t('empty')}
+      emptyText={isDefaultAddress(address) ? t('emptyHint') : t('emptyFiltered')}
+      emptyAction={
+        isDefaultAddress(address) ? undefined : (
+          <Button variant="default" onClick={() => change(() => addressOf(new URLSearchParams()))}>
+            {t('filters.reset')}
+          </Button>
+        )
+      }
+    >
+      <DealsTable
+        deals={rows}
+        address={address}
+        selected={selected}
+        now={readAt}
+        busy={deals.isPlaceholderData}
+        onSort={(sort) => change((current) => ({ ...current, sort }))}
+        onSelect={select}
+      />
+      {deals.isFetchNextPageError && (
         <Alert color="red" role="alert">
           {errorMessage(deals.error, common)}
         </Alert>
-        <Button onClick={() => void deals.refetch()}>{common('errors.retry')}</Button>
-      </Stack>
-    );
-  } else {
-    const rows = uniqueDeals(deals.data.pages);
-    list =
-      rows.length === 0 ? (
-        <Text c="dimmed">{t('empty')}</Text>
-      ) : (
-        <Stack align="flex-start">
-          <DealsTable
-            deals={rows}
-            address={address}
-            selected={selected}
-            now={readAt}
-            busy={deals.isPlaceholderData}
-            onSort={(sort) => change((current) => ({ ...current, sort }))}
-            onSelect={select}
-          />
-          {deals.isFetchNextPageError && (
-            <Alert color="red" role="alert">
-              {errorMessage(deals.error, common)}
-            </Alert>
-          )}
-          {deals.hasNextPage && !deals.isPlaceholderData && (
-            <Button
-              variant="default"
-              loading={deals.isFetchingNextPage}
-              onClick={() => void deals.fetchNextPage()}
-            >
-              {t('more')}
-            </Button>
-          )}
-        </Stack>
-      );
-  }
+      )}
+      <LoadMore
+        hasNextPage={deals.hasNextPage && !deals.isPlaceholderData}
+        isFetchingNextPage={deals.isFetchingNextPage}
+        fetchNextPage={() => void deals.fetchNextPage()}
+        shown={rows.length}
+        total={counts.data?.total}
+      />
+    </ListState>
+  );
 
   return (
-    <Stack>
-      <Stack gap={4}>
-        <Group justify="space-between" wrap="nowrap">
-          <Title order={2}>{t('title')}</Title>
+    <Page title={t('title')} description={t('intro')}>
+      <Paper withBorder p="sm">
+        <DealFilterBar
+          address={address}
+          onChange={change}
+          counters={
+            <>
+              {counts.data !== undefined && (
+                <DealCounters address={address} counts={counts.data} onChange={change} />
+              )}
+              {counts.data === undefined && counts.isError && (
+                <Group gap="xs">
+                  <Text size="sm" c="red" role="alert">
+                    {errorMessage(counts.error, common)}
+                  </Text>
+                  <Button size="compact-sm" variant="default" onClick={() => void counts.refetch()}>
+                    {common('errors.retry')}
+                  </Button>
+                </Group>
+              )}
+            </>
+          }
+        >
+          <DealSavedFilters address={address} onChange={change} />
           {!isDefaultAddress(address) && (
             <Button
-              size="compact-sm"
               variant="subtle"
+              px="xs"
+              leftSection={<IconX size={14} aria-hidden />}
               onClick={() => change(() => addressOf(new URLSearchParams()))}
             >
               {t('filters.reset')}
             </Button>
           )}
-        </Group>
-        <Text c="dimmed">{t('intro')}</Text>
-      </Stack>
-      {counts.data !== undefined && (
-        <DealCounters address={address} counts={counts.data} onChange={change} />
-      )}
-      {counts.data === undefined && counts.isError && (
-        <Stack align="flex-start">
-          <Alert color="red" role="alert">
-            {errorMessage(counts.error, common)}
-          </Alert>
-          <Button onClick={() => void counts.refetch()}>{common('errors.retry')}</Button>
-        </Stack>
-      )}
-      <DealSavedFilters address={address} onChange={change} />
-      <DealFilterBar address={address} onChange={change} />
+        </DealFilterBar>
+      </Paper>
       {list}
       <DealDrawer id={selected} onClose={() => select(null)} />
-    </Stack>
+    </Page>
   );
 }

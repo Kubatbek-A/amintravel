@@ -29,5 +29,8 @@ describe('the leads of the API', () => {
     expect(LeadsQuerySchema.parse({})).toEqual({});
     expect(LeadsQuerySchema.parse({ status: 'new' })).toEqual({ status: 'new' });
     expect(LeadsQuerySchema.safeParse({ status: 'lost' }).success).toBe(false);
+    expect(LeadsQuerySchema.parse({ q: ' Rixos ' })).toEqual({ q: 'Rixos' });
+    expect(LeadsQuerySchema.safeParse({ q: '' }).success).toBe(false);
+    expect(LeadsQuerySchema.safeParse({ q: 'x'.repeat(101) }).success).toBe(false);
   });
 });

@@ -13,10 +13,12 @@ export function listLeads(
   status: LeadStatus | undefined,
   before: string | undefined,
   signal?: AbortSignal,
+  q?: string,
 ): Promise<LeadsResponse> {
   const params = new URLSearchParams();
   if (status !== undefined) params.set('status', status);
   if (before !== undefined) params.set('before', before);
+  if (q !== undefined) params.set('q', q);
   const query = params.toString();
   return apiRequest(`/leads${query === '' ? '' : `?${query}`}`, {
     schema: LeadsResponseSchema,
