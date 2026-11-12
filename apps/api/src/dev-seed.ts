@@ -1075,6 +1075,12 @@ async function seed(db: Db) {
   for (const [key, , value] of changed) {
     await db.insert(schema.settings).values({ key, value, updatedBy: admin });
   }
+  // The first 20 numbers may get replies from the panel; the others show the form switched off.
+  await db.insert(schema.settings).values({
+    key: 'whatsapp.allowedNumbers',
+    value: Array.from({ length: 20 }, (_, i) => phoneOf(i + 1)),
+    updatedBy: admin,
+  });
   const history: (typeof schema.settingsHistory.$inferInsert)[] = [];
   for (let i = 0; i < 20; i += 1) {
     const [key, oldValue, newValue] = changed[i % changed.length]!;

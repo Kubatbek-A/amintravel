@@ -129,7 +129,7 @@ describe('the card of a deal', () => {
   it('lists the leads with a link to each and the main one marked', async () => {
     const api = signedIn(STAFF);
     withDrawer(api, dealCard({ mainLeadId: LEAD, leads: [dealLead()] }));
-    renderAt(`/deals?deal=${DEAL}`);
+    renderAt(`/deals?deal=${DEAL}&tab=leads`);
 
     const panel = await panelOf();
     const link = await within(panel).findByRole('link', { name: 'Rixos Premium' });
@@ -168,7 +168,7 @@ describe('the card of a deal', () => {
       notes = [theirs];
       return { status: 204 };
     });
-    const { user } = renderAt(`/deals?deal=${DEAL}`);
+    const { user } = renderAt(`/deals?deal=${DEAL}&tab=notes`);
 
     const panel = await panelOf();
     await user.type(await within(panel).findByRole('textbox', { name: 'Новая заметка' }), 'Позже');
@@ -225,7 +225,7 @@ describe('the card of a deal', () => {
         ],
       }),
     );
-    renderAt(`/deals?deal=${DEAL}`);
+    renderAt(`/deals?deal=${DEAL}&tab=history`);
 
     const panel = await panelOf();
     expect(await within(panel).findByText('Назначен: Бакыт')).toBeInTheDocument();

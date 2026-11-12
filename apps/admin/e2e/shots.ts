@@ -119,7 +119,13 @@ async function measure(page: Page) {
       const body = getComputedStyle(document.body).overflowY;
       if (body !== 'hidden') scrollers.push('document');
     }
+    // With a dialog or a drawer open, what lies under its overlay does not count: only the dialog.
+    const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).filter(
+      (dialog) => dialog.getBoundingClientRect().width > 0,
+    );
+    if (dialogs.length > 0) scrollers.length = 0;
     for (const element of Array.from(document.querySelectorAll<HTMLElement>('body *'))) {
+      if (dialogs.length > 0 && !dialogs.some((dialog) => dialog.contains(element))) continue;
       const style = getComputedStyle(element);
       if (style.overflowY !== 'auto' && style.overflowY !== 'scroll') continue;
       if (element.scrollHeight <= element.clientHeight + 1) continue;

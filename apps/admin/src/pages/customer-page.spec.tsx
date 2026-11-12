@@ -293,9 +293,15 @@ describe('the way to the card of a customer', () => {
   it('leads there from the page of a conversation', async () => {
     const api = signedIn(STAFF);
     withConversation(api, conversation(), [message()]);
-    renderAt(`/conversations/${ID}`);
+    const { user } = renderAt(`/conversations/${ID}`);
 
-    expect(await screen.findByRole('link', { name: 'Карточка клиента' })).toHaveAttribute(
+    // The name in the header is the link, and so is an item of the menu «⋯».
+    expect(await screen.findByRole('link', { name: 'Айгуль' })).toHaveAttribute(
+      'href',
+      `/customers/${CUSTOMER}`,
+    );
+    await user.click(screen.getByRole('button', { name: 'Ещё действия' }));
+    expect(screen.getByRole('menuitem', { name: 'Карточка клиента' })).toHaveAttribute(
       'href',
       `/customers/${CUSTOMER}`,
     );

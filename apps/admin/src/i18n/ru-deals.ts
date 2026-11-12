@@ -200,6 +200,13 @@ export const deals = {
     openConversation: 'Открыть диалог',
     openCustomer: 'Карточка клиента',
     conversation: 'Переписка',
+    tabs: {
+      chat: 'Переписка',
+      details: 'Поездка и оплата',
+      leads: 'Заявки',
+      notes: 'Заметки',
+      history: 'История',
+    },
     leads: 'Заявки',
     noLeads: 'Заявок нет.',
     mainLead: 'Основная',

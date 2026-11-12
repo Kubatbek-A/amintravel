@@ -28,13 +28,17 @@ const LOSE = `POST /api/deals/${DEAL}/lose`;
 const REOPEN = `POST /api/deals/${DEAL}/reopen`;
 const stageOf = (panel: HTMLElement) => within(panel).findByRole('combobox', { name: 'Стадия' });
 
-async function opened(card: DealCard = dealCard(), prepare?: (api: FetchMock) => void) {
+async function opened(
+  card: DealCard = dealCard(),
+  prepare?: (api: FetchMock) => void,
+  tab?: 'details',
+) {
   const api = signedIn(STAFF);
   withDrawer(api, card);
   api.on('GET', '/deals/assignees', { status: 200, body: { managers: [BAKYT] } });
   api.on('PATCH', `/deals/${DEAL}`, { status: 200, body: card });
   prepare?.(api);
-  const view = renderAt(`/deals?deal=${DEAL}`);
+  const view = renderAt(`/deals?deal=${DEAL}${tab === undefined ? '' : `&tab=${tab}`}`);
   const panel = await screen.findByRole('dialog', { name: 'Сделка' });
   return { api, panel, user: view.user };
 }
@@ -391,7 +395,7 @@ describe('the card of a deal, changing it', () => {
   });
 
   it('saves only the trip fields that changed', async () => {
-    const { api, panel, user } = await opened();
+    const { api, panel, user } = await opened(dealCard(), undefined, 'details');
     const field = await within(panel).findByRole('textbox', { name: 'Куда' });
     await user.clear(field);
     await user.type(field, 'Египет');
@@ -404,7 +408,7 @@ describe('the card of a deal, changing it', () => {
 
   it('saves what was typed and leaves alone what a colleague changed meanwhile', async () => {
     vi.stubGlobal('WebSocket', FakeSocket);
-    const { api, panel, user } = await opened();
+    const { api, panel, user } = await opened(dealCard(), undefined, 'details');
     await user.type(await within(panel).findByRole('textbox', { name: 'Куда' }), 'Анталья');
     await waitFor(() => expect(FakeSocket.last).toBeDefined());
     FakeSocket.last?.open();
@@ -428,7 +432,7 @@ describe('the card of a deal, changing it', () => {
   });
 
   it('refuses a sum without its currency before asking the server', async () => {
-    const { api, panel, user } = await opened();
+    const { api, panel, user } = await opened(dealCard(), undefined, 'details');
     await user.clear(await within(panel).findByRole('textbox', { name: 'Валюта' }));
 
     await user.click(within(panel).getByRole('button', { name: 'Сохранить' }));
@@ -446,7 +450,7 @@ describe('the card of a deal, changing it', () => {
 
   it('leaves an erased customer’s deal to close without a comment, and nothing else', async () => {
     const erased = customer({ name: null, phone: null, erasedAt: AT });
-    const { panel, user } = await opened(dealCard({ customer: erased }));
+    const { panel, user } = await opened(dealCard({ customer: erased }), undefined, 'details');
 
     await user.click(await within(panel).findByRole('button', { name: 'Проиграна' }));
     const dialog = await screen.findByRole('dialog', { name: 'Сделка проиграна' });

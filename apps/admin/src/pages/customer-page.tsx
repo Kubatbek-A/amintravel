@@ -161,6 +161,7 @@ export function CustomerPage() {
             onClose={() => {
               const next = new URLSearchParams(params);
               next.delete('deal');
+              next.delete('tab');
               setParams(next);
             }}
           />

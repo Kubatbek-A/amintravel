@@ -21,6 +21,8 @@ interface Anchor {
  * reading; a new message moves the box to it only for a reader at the bottom, or when it is a
  * manager's reply written in the panel — one reading higher up stays put and gets a button back to
  * the latest. `renderMessage` draws one message; `notice` shows above them (an error of a page).
+ * The box takes the height its column leaves (stage 9, part 2): it is the only part of the
+ * conversation that scrolls; the header above it and the reply under it stay in place.
  */
 export function MessageList({
   messages,
@@ -29,7 +31,6 @@ export function MessageList({
   onEarlier,
   notice,
   renderMessage,
-  maxHeight = 'calc(100dvh - 360px)',
 }: {
   messages: readonly MessageView[];
   hasEarlier: boolean;
@@ -37,8 +38,6 @@ export function MessageList({
   onEarlier: () => void;
   notice?: ReactNode;
   renderMessage: (message: MessageView) => ReactNode;
-  /** How tall the box may grow; the card of a deal has less room than the page. */
-  maxHeight?: string | undefined;
 }) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
@@ -100,16 +99,16 @@ export function MessageList({
   };
 
   return (
-    <Box pos="relative">
+    <Box pos="relative" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <Box
         ref={box}
         role="log"
         aria-label={t('conversations.conversation.log')}
+        data-scroll="log"
         onScroll={onScroll}
-        mih={240}
-        mah={maxHeight}
-        pr="xs"
-        style={{ overflowY: 'auto', overscrollBehavior: 'contain' }}
+        px="xs"
+        py="xs"
+        style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain' }}
       >
         <Stack gap="xs">
           {hasEarlier && (

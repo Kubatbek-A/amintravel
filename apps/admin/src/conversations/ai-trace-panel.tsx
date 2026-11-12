@@ -1,8 +1,19 @@
 import type { AiRunView, AiToolCallView } from '@amin/contracts';
-import { Alert, Badge, Center, Code, Group, Loader, Paper, Stack, Text } from '@mantine/core';
+import {
+  Alert,
+  Badge,
+  Button,
+  Center,
+  Code,
+  Group,
+  Loader,
+  Paper,
+  Stack,
+  Text,
+} from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isApiRequestError } from '../api/client.js';
 import { getAiTrace } from '../api/ai-trace.js';
@@ -38,16 +49,38 @@ function toolName(name: string, t: TFunction): string {
 
 const seconds = (ms: number): string => formatDecimal(ms / 1000, 1);
 
-/** What a tool was given or gave back, as the model saw it. */
+/** Lines of a long JSON shown before «Показать полностью». */
+export const JSON_PREVIEW_LINES = 8;
+
+/**
+ * What a tool was given or gave back, as the model saw it: the first lines, and the rest on
+ * «Показать полностью» — in the conversation itself, never in a box of its own that scrolls.
+ */
 function Json({ label, value }: { label: string; value: unknown }) {
+  const { t } = useTranslation();
+  const [full, setFull] = useState(false);
+  const lines = JSON.stringify(value, null, 2).split('\n');
+  const long = lines.length > JSON_PREVIEW_LINES;
+  const shown = full || !long ? lines : lines.slice(0, JSON_PREVIEW_LINES);
   return (
     <Stack gap={2}>
       <Text size="xs" fw={600}>
         {label}
       </Text>
-      <Code block style={{ maxHeight: 240, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
-        {JSON.stringify(value, null, 2)}
+      <Code block style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+        {shown.join('\n')}
+        {long && !full ? '\n…' : ''}
       </Code>
+      {long && (
+        <Button
+          variant="subtle"
+          size="compact-xs"
+          w="fit-content"
+          onClick={() => setFull((value) => !value)}
+        >
+          {full ? t('ui.collapse') : t('ui.showAll')}
+        </Button>
+      )}
     </Stack>
   );
 }

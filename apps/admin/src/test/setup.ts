@@ -25,6 +25,14 @@ class QuietWebSocket extends EventTarget {
 }
 globalThis.WebSocket = QuietWebSocket as unknown as typeof WebSocket;
 
+/**
+ * happy-dom has no `document.fonts`; Mantine's growing text field (Textarea `autosize`, the reply
+ * of a conversation) listens to it for fonts that load late.
+ */
+if (!('fonts' in document) || document.fonts === undefined) {
+  Object.defineProperty(document, 'fonts', { value: new EventTarget(), configurable: true });
+}
+
 afterEach(() => {
   cleanup();
 });

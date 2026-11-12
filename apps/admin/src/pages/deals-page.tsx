@@ -46,8 +46,13 @@ export function DealsPage() {
     latest.current = next;
     setParams(next, { replace });
   };
-  const change: ChangeAddress = (update) =>
-    write(searchOf(update(addressOf(latest.current)), latest.current.get('deal')), true);
+  const change: ChangeAddress = (update) => {
+    const next = searchOf(update(addressOf(latest.current)), latest.current.get('deal'));
+    // The tab of an open card stays while the filters under it change.
+    const tab = latest.current.get('tab');
+    if (tab !== null && next.has('deal')) next.set('tab', tab);
+    write(next, true);
+  };
   const select = (id: string | null) => write(searchOf(addressOf(latest.current), id), false);
 
   let list: ReactNode;

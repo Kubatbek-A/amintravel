@@ -3,6 +3,7 @@ import {
   Alert,
   Anchor,
   Badge,
+  Box,
   Button,
   Center,
   Drawer,
@@ -14,21 +15,26 @@ import {
   Text,
   Title,
 } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { ConversationThread } from '../conversations/conversation-thread.js';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { formatDay } from '../format.js';
 import { STATUS_COLOR } from '../leads/lead-text.js';
 import { priceText } from '../search/search-text.js';
 import { DealControls } from './deal-controls.js';
+import { DealDetailsForm } from './deal-details-form.js';
 import { DealHistory } from './deal-history.js';
 import { DealNotes } from './deal-notes.js';
 import { dealErrorMessage } from './deals-error.js';
 import { useDealsTranslation } from './deals-i18n.js';
 import { useDeal } from './use-deal.js';
 
-/** The conversation of the deal; with a tab for each, when the customer wrote in several channels. */
+/**
+ * The conversation of the deal, as high as the tab; with a tab for each channel when the customer
+ * wrote in several.
+ */
 function DealConversations({ card }: { card: DealCard }) {
   const { common } = useDealsTranslation();
   const [chosen, setChosen] = useState(card.conversationId);
@@ -41,12 +47,13 @@ function DealConversations({ card }: { card: DealCard }) {
   return (
     <Tabs
       value={active}
-      keepMounted={false}
+      variant="pills"
       onChange={(value) => {
         if (value !== null) setChosen(value);
       }}
+      style={FILL}
     >
-      <Tabs.List>
+      <Tabs.List mb="xs">
         {card.conversations.map((item) => (
           <Tabs.Tab key={item.id} value={item.id}>
             {common(`conversations.channels.${item.channel}`)}
@@ -54,7 +61,7 @@ function DealConversations({ card }: { card: DealCard }) {
         ))}
       </Tabs.List>
       {card.conversations.map((item) => (
-        <Tabs.Panel key={item.id} value={item.id} pt="xs">
+        <Tabs.Panel key={item.id} value={item.id} style={FILL}>
           <ConversationThread compact conversationId={item.id} />
         </Tabs.Panel>
       ))}
@@ -67,7 +74,6 @@ function DealLeads({ card }: { card: DealCard }) {
   const { t, common } = useDealsTranslation();
   return (
     <Stack gap="xs">
-      <Title order={4}>{t('drawer.leads')}</Title>
       {card.leads.length === 0 ? (
         <Text c="dimmed">{t('drawer.noLeads')}</Text>
       ) : (
@@ -105,9 +111,28 @@ function DealLeads({ card }: { card: DealCard }) {
   );
 }
 
+/** The tabs of the card; the first is the default and stays out of the address. */
+const TABS = ['chat', 'details', 'leads', 'notes', 'history'] as const;
+type DealTab = (typeof TABS)[number];
+
+/** A column that takes the height left to it. */
+const FILL = { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } as const;
+
 function DealPanel({ id }: { id: string }) {
   const { t, common } = useDealsTranslation();
   const deal = useDeal(id);
+  const [params, setParams] = useSearchParams();
+  const tab: DealTab = TABS.find((item) => item === params.get('tab')) ?? 'chat';
+  const chooseTab = (value: string | null) =>
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (value === null || value === 'chat') next.delete('tab');
+        else next.set('tab', value);
+        return next;
+      },
+      { replace: true },
+    );
   if (deal.data === undefined && !deal.isError) {
     return (
       <Center py="xl">
@@ -130,61 +155,98 @@ function DealPanel({ id }: { id: string }) {
   const { phone } = card.customer;
   const erased = card.customer.erasedAt !== null;
   return (
-    <Stack>
-      <Group justify="space-between" align="flex-start">
-        <Stack gap={0}>
-          <Title order={3} style={{ overflowWrap: 'anywhere' }}>
-            {title}
-          </Title>
-          {phone !== null && title !== formatPhoneNumber(phone) && (
-            <Text c="dimmed">{formatPhoneNumber(phone)}</Text>
+    <Box style={FILL}>
+      <Stack gap="sm" style={{ flex: '0 0 auto' }}>
+        <Group justify="space-between" align="flex-start" wrap="nowrap">
+          <Stack gap={0} style={{ minWidth: 0 }}>
+            <Title order={3} style={{ overflowWrap: 'anywhere' }}>
+              {title}
+            </Title>
+            {phone !== null && title !== formatPhoneNumber(phone) && (
+              <Text size="sm" c="dimmed">
+                {formatPhoneNumber(phone)}
+              </Text>
+            )}
+          </Stack>
+          {!erased && (
+            <Group gap="md" wrap="nowrap" style={{ flexShrink: 0 }}>
+              <Anchor component={Link} to={`/customers/${card.customer.id}`} size="sm">
+                {t('drawer.openCustomer')}
+              </Anchor>
+              <Anchor component={Link} to={`/conversations/${card.conversationId}`} size="sm">
+                {t('drawer.openConversation')}
+              </Anchor>
+            </Group>
           )}
-        </Stack>
-        {!erased && (
-          <Group gap="md">
-            <Anchor component={Link} to={`/customers/${card.customer.id}`} size="sm">
-              {t('drawer.openCustomer')}
-            </Anchor>
-            <Anchor component={Link} to={`/conversations/${card.conversationId}`} size="sm">
-              {t('drawer.openConversation')}
-            </Anchor>
-          </Group>
-        )}
-      </Group>
-      <DealControls card={card} />
-      <Stack gap="xs">
-        <Title order={4}>{t('drawer.conversation')}</Title>
-        {erased ? (
-          <Alert color="gray">{common('conversations.customer.erase.done')}</Alert>
-        ) : (
-          <DealConversations card={card} />
-        )}
+        </Group>
+        <DealControls card={card} />
       </Stack>
-      <DealLeads card={card} />
-      {!erased && <DealNotes card={card} />}
-      <DealHistory card={card} />
-    </Stack>
+      <Tabs value={tab} onChange={chooseTab} mt="sm" style={FILL}>
+        <Tabs.List style={{ flex: '0 0 auto' }}>
+          {TABS.map((item) => (
+            <Tabs.Tab key={item} value={item}>
+              {t(`drawer.tabs.${item}`)}
+              {item === 'leads' && card.leads.length > 0 ? ` · ${card.leads.length}` : ''}
+            </Tabs.Tab>
+          ))}
+        </Tabs.List>
+        <Tabs.Panel value="chat" pt="xs" style={FILL}>
+          {erased ? (
+            <Alert color="gray">{common('conversations.customer.erase.done')}</Alert>
+          ) : (
+            <DealConversations card={card} />
+          )}
+        </Tabs.Panel>
+        <Tabs.Panel value="details" pt="sm" style={SCROLL} data-scroll="tab">
+          <DealDetailsForm card={card} />
+        </Tabs.Panel>
+        <Tabs.Panel value="leads" pt="sm" style={SCROLL} data-scroll="tab">
+          <DealLeads card={card} />
+        </Tabs.Panel>
+        <Tabs.Panel value="notes" pt="sm" style={SCROLL} data-scroll="tab">
+          {erased ? (
+            <Alert color="gray">{common('conversations.customer.erase.done')}</Alert>
+          ) : (
+            <DealNotes card={card} />
+          )}
+        </Tabs.Panel>
+        <Tabs.Panel value="history" pt="sm" style={SCROLL} data-scroll="tab">
+          <DealHistory card={card} />
+        </Tabs.Panel>
+      </Tabs>
+    </Box>
   );
 }
+
+/** A tab whose body scrolls by itself. */
+const SCROLL = { flex: 1, minHeight: 0, overflowY: 'auto' } as const;
 
 /**
  * The card of a deal beside the list (stage 8, part 6; the spec of the CRM, section 8.4), open
  * while the address has `?deal=<id>`; the list under it keeps its rows, its filters and its scroll.
- * Only the × closes it: Esc would close an inner dialog together with the card, and a click beside
- * it would take the reply being typed with it.
+ * Its head — the customer and the controls of the deal — stays, the tabs share the rest (stage 9,
+ * part 2): «Переписка» is the conversation as high as the card, with the reply at the bottom, the
+ * other tabs scroll on their own; the tab is in the address (`&tab=`). 760 px wide, the whole
+ * window on one narrower than 1100 px. Only the × closes it: Esc would close an inner dialog
+ * together with the card, and a click beside it would take the reply being typed with it.
  */
 export function DealDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { t } = useDealsTranslation();
+  const narrow = useMediaQuery('(max-width: 1100px)');
   return (
     <Drawer
       opened={id !== null}
       onClose={onClose}
       position="right"
-      size={760}
+      size={narrow === true ? '100%' : 760}
       title={t('drawer.title')}
       closeOnEscape={false}
       closeOnClickOutside={false}
       closeButtonProps={{ 'aria-label': t('drawer.close') }}
+      styles={{
+        content: { display: 'flex', flexDirection: 'column' },
+        body: { ...FILL, paddingBottom: 'var(--mantine-spacing-sm)' },
+      }}
     >
       {id !== null && <DealPanel key={id} id={id} />}
     </Drawer>

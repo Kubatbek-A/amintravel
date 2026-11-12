@@ -130,6 +130,7 @@ export function TodayPage() {
     }, true);
   const select = (id: string | null) =>
     write((next) => {
+      next.delete('tab');
       if (id === null) next.delete('deal');
       else next.set('deal', id);
     }, false);

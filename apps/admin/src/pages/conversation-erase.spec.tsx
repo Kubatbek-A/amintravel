@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  chooseInMenu,
   AT,
   calls,
   conversation,
@@ -25,11 +26,12 @@ describe('the erasure of a customer in the panel', () => {
   it('is offered to an administrator only', async () => {
     const api = signedIn(STAFF);
     withConversation(api, conversation(), [message()]);
-    renderApp(`/conversations/${ID}`);
+    const { user } = renderApp(`/conversations/${ID}`);
 
     expect(await screen.findByRole('heading', { name: 'Айгуль' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ещё действия' }));
     expect(
-      screen.queryByRole('button', { name: 'Удалить данные клиента' }),
+      screen.queryByRole('menuitem', { name: 'Удалить данные клиента' }),
     ).not.toBeInTheDocument();
   });
 
@@ -50,7 +52,7 @@ describe('the erasure of a customer in the panel', () => {
     const { user } = renderApp(`/conversations/${ID}`);
     expect(await screen.findByText('Хочу в Турцию')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Удалить данные клиента' }));
+    await chooseInMenu(user, 'Удалить данные клиента');
     const dialog = await screen.findByRole('dialog', { name: 'Удалить данные клиента' });
     const submit = within(dialog).getByRole('button', { name: 'Удалить данные' });
     expect(submit).toBeDisabled();
@@ -64,10 +66,11 @@ describe('the erasure of a customer in the panel', () => {
     await waitFor(() => {
       expect(screen.queryByText('Хочу в Турцию')).not.toBeInTheDocument();
     });
+    await user.click(screen.getByRole('button', { name: 'Ещё действия' }));
     expect(
-      screen.queryByRole('button', { name: 'Удалить данные клиента' }),
+      screen.queryByRole('menuitem', { name: 'Удалить данные клиента' }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Изменить имя' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Изменить имя' })).not.toBeInTheDocument();
   });
 
   it('says why the erasure did not go, and keeps the dialog open', async () => {
@@ -79,7 +82,7 @@ describe('the erasure of a customer in the panel', () => {
     });
     const { user } = renderApp(`/conversations/${ID}`);
 
-    await user.click(await screen.findByRole('button', { name: 'Удалить данные клиента' }));
+    await chooseInMenu(user, 'Удалить данные клиента');
     const dialog = await screen.findByRole('dialog', { name: 'Удалить данные клиента' });
     await user.type(within(dialog).getByLabelText('Введите слово «удалить»'), 'удалить');
     await user.click(within(dialog).getByRole('button', { name: 'Удалить данные' }));

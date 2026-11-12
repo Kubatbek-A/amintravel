@@ -1,5 +1,5 @@
 import { type ConversationSummary, CUSTOMER_NAME_MAX } from '@amin/contracts';
-import { Alert, Button, Group, Stack, TextInput } from '@mantine/core';
+import { Alert, Button, Group, Modal, Stack, TextInput } from '@mantine/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
@@ -79,5 +79,66 @@ export function CustomerNameEditor({
         </Alert>
       )}
     </Stack>
+  );
+}
+
+/**
+ * The same form in a dialog (stage 9, part 2): the conversation opens it from its menu «⋯»
+ * («Изменить имя»), so the header stays one line.
+ */
+export function CustomerNameDialog({
+  opened,
+  onClose,
+  conversationId,
+  customer,
+}: {
+  opened: boolean;
+  onClose: () => void;
+  conversationId: string;
+  customer: ConversationSummary['customer'];
+}) {
+  const { t } = useTranslation();
+  const [value, setValue] = useState(customer.manualName ?? '');
+  const save = useCustomerName(conversationId);
+  const submit = (name: string) =>
+    save.mutate({ customerId: customer.id, name }, { onSuccess: onClose });
+  return (
+    <Modal opened={opened} onClose={onClose} title={t('conversations.customer.name.edit')}>
+      <Stack
+        gap="sm"
+        component="form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit(value);
+        }}
+      >
+        <TextInput
+          label={t('conversations.customer.name.label')}
+          description={t('conversations.customer.name.hint')}
+          value={value}
+          maxLength={CUSTOMER_NAME_MAX}
+          onChange={(event) => setValue(event.currentTarget.value)}
+          data-autofocus
+        />
+        {save.error && (
+          <Alert color="red" role="alert">
+            {errorMessage(save.error, t)}
+          </Alert>
+        )}
+        <Group justify="flex-end" gap="xs">
+          <Button variant="subtle" disabled={save.isPending} onClick={onClose}>
+            {t('conversations.customer.name.cancel')}
+          </Button>
+          {customer.manualName !== null && (
+            <Button variant="default" disabled={save.isPending} onClick={() => submit('')}>
+              {t('conversations.customer.name.clear')}
+            </Button>
+          )}
+          <Button type="submit" loading={save.isPending}>
+            {t('conversations.customer.name.save')}
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
   );
 }

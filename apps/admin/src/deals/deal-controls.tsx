@@ -14,6 +14,7 @@ import {
   Group,
   Modal,
   NativeSelect,
+  SimpleGrid,
   Stack,
   Text,
   TextInput,
@@ -28,7 +29,6 @@ import {
   reopenStageOf,
   type SettableStage,
 } from './deal-card.js';
-import { DealDetailsForm } from './deal-details-form.js';
 import { DealLostDialog } from './deal-lost-dialog.js';
 import { STAGE_COLOR } from './deal-text.js';
 import { dealErrorMessage } from './deals-error.js';
@@ -330,13 +330,15 @@ function AssigneeControl({ card }: { card: DealCard }) {
   );
 }
 
-/** What a manager changes in a deal: the stage, who holds it, the trip and the payment. */
+/**
+ * The head of the card of a deal: its stage and who holds it, side by side (stage 9, part 2). The
+ * trip and the payment are a tab of the card of their own (DealDetailsForm).
+ */
 export function DealControls({ card }: { card: DealCard }) {
   return (
-    <Stack>
+    <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm" verticalSpacing="xs">
       <StageControl card={card} />
       <AssigneeControl card={card} />
-      <DealDetailsForm card={card} />
-    </Stack>
+    </SimpleGrid>
   );
 }

@@ -1,18 +1,31 @@
 import { type ConversationSummary, formatPhoneNumber, type MessageView } from '@amin/contracts';
 import {
+  ActionIcon,
   Alert,
   Anchor,
   Avatar,
+  Box,
   Button,
   Center,
+  CloseButton,
   Group,
   Loader,
+  Menu,
   Stack,
   Text,
-  Title,
 } from '@mantine/core';
+import {
+  IconArrowLeft,
+  IconCircleCheck,
+  IconDots,
+  IconListDetails,
+  IconPencil,
+  IconRefresh,
+  IconTrash,
+  IconUser,
+} from '@tabler/icons-react';
 import { useDocumentVisibility } from '@mantine/hooks';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
@@ -22,17 +35,22 @@ import { useCurrentManager } from '../auth/session.js';
 import { ConversationBadges } from './conversation-badges.js';
 import { customerTitle } from './conversation-text.js';
 import { conversationsErrorMessage } from './conversations-error.js';
-import { CustomerNameEditor } from './customer-name.js';
-import { EraseCustomerButton } from './erase-customer.js';
+import { CustomerNameDialog } from './customer-name.js';
+import { EraseCustomerDialog } from './erase-customer.js';
 import { MessageItem } from './message-item.js';
 import { MessageList } from './message-list.js';
-import { RefreshButton } from './refresh-button.js';
+import { RefreshStatus } from './refresh-button.js';
 import { ReplyForm } from './reply-form.js';
-import { ShownOffersButton } from './shown-offers.js';
-import { useConversation, useConversationAction, useMessages } from './use-conversations.js';
+import { ShownOffersDialog } from './shown-offers.js';
+import {
+  useConversation,
+  useConversationAction,
+  useConversationsRefresh,
+  useMessages,
+} from './use-conversations.js';
 
-/** The box of the messages beside a deal: the card around it scrolls too. */
-const COMPACT_LOG_HEIGHT = '50dvh';
+/** The dialogs the menu «⋯» opens. */
+type Dialog = 'shown' | 'name' | 'erase';
 
 /**
  * The actions a manager may take on the conversation as it is now: taking it, unless it is already
@@ -54,24 +72,22 @@ function actionsOf(conversation: ConversationSummary, managerId: string | undefi
 function Messages({
   conversationId,
   onReply,
-  maxHeight,
 }: {
   conversationId: string;
   onReply: ((message: MessageView) => void) | undefined;
-  maxHeight: string | undefined;
 }) {
   const { t } = useTranslation();
   const messages = useMessages(conversationId);
   if (messages.data === undefined && !messages.isError) {
     return (
-      <Center py="md">
+      <Center py="md" style={{ flex: 1 }}>
         <Loader aria-label={t('app.loading')} />
       </Center>
     );
   }
   if (messages.data === undefined) {
     return (
-      <Stack align="flex-start">
+      <Stack align="flex-start" style={{ flex: 1 }} py="md">
         <Alert color="red" role="alert">
           {errorMessage(messages.error, t)}
         </Alert>
@@ -87,7 +103,6 @@ function Messages({
       hasEarlier={messages.hasNextPage}
       loadingEarlier={messages.isFetchingNextPage}
       onEarlier={() => void messages.fetchNextPage()}
-      maxHeight={maxHeight}
       notice={
         messages.isFetchNextPageError && (
           <Alert color="red" role="alert">
@@ -107,14 +122,45 @@ function Messages({
   );
 }
 
+/** A narrow line under the header: what needs attention, or what failed; it can be hidden. */
+function Notice({
+  color,
+  children,
+  onDismiss,
+  role,
+}: {
+  color: string;
+  children: ReactNode;
+  onDismiss?: () => void;
+  role?: 'alert';
+}) {
+  const { t } = useTranslation();
+  return (
+    <Alert color={color} role={role} py={6} px="sm" mb={6}>
+      <Group justify="space-between" wrap="nowrap" gap="xs" align="flex-start">
+        <Text size="sm">{children}</Text>
+        {onDismiss !== undefined && (
+          <CloseButton
+            size="sm"
+            aria-label={t('conversations.conversation.dismiss')}
+            onClick={onDismiss}
+          />
+        )}
+      </Group>
+    </Alert>
+  );
+}
+
 /**
- * One conversation: who the customer is, who answers (the AI or a manager), its marks, the messages
- * page by page, the actions — take it, give it back to the AI, close it — and the reply; «Обновить»
- * reads it again (stage 3, part 4c); «Предложения клиенту» — what the AI showed the customer, with
- * the card of each tour (stage 4, part 7). Opening it marks it read, and so does every new message
- * of the customer while it is open in a tab in front. It keeps itself up to date (realtime/). The
- * page of a conversation and the card of a deal (stage 8, part 6) show this same component;
- * `compact` — the card, which names the customer itself: no header, a smaller box of messages.
+ * One conversation (stage 9, part 2): a column as high as the place it is given — the header, the
+ * messages (the only part that scrolls) and the reply, always at the bottom. The header: back to
+ * the list, the customer (their name opens the card of the customer), the marks, the main actions
+ * — take it, give it back to the AI — and the menu «⋯»: closing it, the offers the AI showed, the
+ * name the managers give the customer, «Обновить» (stage 3, part 4c), «Удалить данные клиента» for
+ * an administrator. Opening it marks it read, and so does every new message of the customer while
+ * it is open in a tab in front. It keeps itself up to date (realtime/). The page of a conversation
+ * and the card of a deal (stage 8, part 6) show this same component; `compact` — the card, which
+ * names the customer itself: no back link, no name.
  */
 export function ConversationThread({
   conversationId: id,
@@ -127,9 +173,13 @@ export function ConversationThread({
   const me = useCurrentManager();
   const conversation = useConversation(id);
   const action = useConversationAction(id);
+  const refresh = useConversationsRefresh(id);
   const visibility = useDocumentVisibility();
   /** The message the reply quotes, chosen with «Ответить» — in this conversation only. */
   const [quote, setQuote] = useState<{ conversationId: string; message: MessageView }>();
+  const [dialog, setDialog] = useState<Dialog>();
+  /** The attention line hidden by the manager, until it changes. */
+  const [hidden, setHidden] = useState<string | null>(null);
   const replyTo = quote?.conversationId === id ? quote.message : undefined;
   const setReplyTo = (message: MessageView | undefined) =>
     setQuote(message === undefined ? undefined : { conversationId: id, message });
@@ -168,78 +218,186 @@ export function ConversationThread({
   const actions = actionsOf(current, me.data?.id);
   // The customer's data was erased (stage 6, part 4): nothing of them is left to show or edit.
   const erased = current.customer.erasedAt !== null;
+  const admin = me.data?.role === 'admin';
+  const phoneLine =
+    phone !== null && title !== formatPhoneNumber(phone) ? formatPhoneNumber(phone) : null;
+  const channelName =
+    whatsappName !== null && whatsappName !== title
+      ? t('conversations.customer.whatsappName', { name: whatsappName })
+      : null;
+  const attentionKey =
+    current.attention === null ? null : `${current.attention}:${current.attentionAt ?? ''}`;
+
+  const menu = (
+    <Menu position="bottom-end" width={240}>
+      <Menu.Target>
+        <ActionIcon variant="default" size={36} aria-label={t('ui.more')}>
+          <IconDots size={18} aria-hidden />
+        </ActionIcon>
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Item
+          leftSection={<IconListDetails size={16} aria-hidden />}
+          onClick={() => setDialog('shown')}
+        >
+          {t('conversations.shown.open')}
+        </Menu.Item>
+        {!erased && (
+          <Menu.Item
+            component={Link}
+            to={`/customers/${current.customer.id}`}
+            leftSection={<IconUser size={16} aria-hidden />}
+          >
+            {t('conversations.customer.card')}
+          </Menu.Item>
+        )}
+        {!erased && (
+          <Menu.Item
+            leftSection={<IconPencil size={16} aria-hidden />}
+            onClick={() => setDialog('name')}
+          >
+            {t('conversations.customer.name.edit')}
+          </Menu.Item>
+        )}
+        {actions.includes('close') && (
+          <Menu.Item
+            leftSection={<IconCircleCheck size={16} aria-hidden />}
+            onClick={() => action.mutate('close')}
+          >
+            {t('conversations.conversation.actions.close')}
+          </Menu.Item>
+        )}
+        {current.listed && (
+          <Menu.Item
+            leftSection={<IconRefresh size={16} aria-hidden />}
+            onClick={refresh.start}
+            disabled={refresh.running}
+            aria-label={t('conversations.refresh.one')}
+          >
+            {t('conversations.refresh.button')}
+          </Menu.Item>
+        )}
+        {!erased && admin && (
+          <>
+            <Menu.Divider />
+            <Menu.Item
+              color="red"
+              leftSection={<IconTrash size={16} aria-hidden />}
+              onClick={() => setDialog('erase')}
+            >
+              {t('conversations.customer.erase.open')}
+            </Menu.Item>
+          </>
+        )}
+      </Menu.Dropdown>
+    </Menu>
+  );
+
   return (
-    <Stack>
-      <Group justify="space-between" align="flex-start">
-        {compact ? (
-          <ConversationBadges conversation={current} />
-        ) : (
-          <Group align="flex-start" wrap="nowrap">
+    <Box
+      data-conversation
+      style={{ flex: 1, minHeight: 0, height: '100%', display: 'flex', flexDirection: 'column' }}
+    >
+      <Group
+        justify="space-between"
+        align="center"
+        wrap="wrap"
+        gap="sm"
+        pb="xs"
+        style={{ flex: '0 0 auto', borderBottom: '1px solid var(--mantine-color-default-border)' }}
+      >
+        <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, flex: '1 1 260px' }}>
+          {!compact && (
+            <ActionIcon
+              component={Link}
+              to="/conversations"
+              variant="subtle"
+              size={32}
+              aria-label={t('conversations.conversation.back')}
+            >
+              <IconArrowLeft size={18} aria-hidden />
+            </ActionIcon>
+          )}
+          {!compact && (
             <Avatar
               src={avatarUrl}
               alt={t('conversations.customer.avatar')}
-              size="lg"
+              size={36}
               radius="xl"
             />
-            <Stack gap={4}>
-              <Title order={2}>{title}</Title>
-              {phone !== null && title !== formatPhoneNumber(phone) && (
-                <Text c="dimmed">{formatPhoneNumber(phone)}</Text>
+          )}
+          <Stack gap={4} style={{ minWidth: 0, flex: 1 }}>
+            {!compact &&
+              (erased ? (
+                <Text fw={600} size="lg" lh={1.2} truncate component="h2" m={0}>
+                  {title}
+                </Text>
+              ) : (
+                <Anchor
+                  component={Link}
+                  to={`/customers/${current.customer.id}`}
+                  c="inherit"
+                  fw={600}
+                  size="lg"
+                  lh={1.2}
+                  truncate
+                >
+                  <Text component="h2" inherit m={0} truncate>
+                    {title}
+                  </Text>
+                </Anchor>
+              ))}
+            <Group gap={6} wrap="wrap">
+              {!compact && phoneLine !== null && (
+                <Text size="xs" c="dimmed">
+                  {phoneLine}
+                </Text>
               )}
-              {whatsappName !== null && whatsappName !== title && (
-                <Text size="sm" c="dimmed">
-                  {t('conversations.customer.whatsappName', { name: whatsappName })}
+              {!compact && channelName !== null && (
+                <Text size="xs" c="dimmed">
+                  {channelName}
                 </Text>
               )}
               <ConversationBadges conversation={current} />
-              {!erased && (
-                <CustomerNameEditor conversationId={current.id} customer={current.customer} />
-              )}
-              {!erased && (
-                <Anchor component={Link} to={`/customers/${current.customer.id}`} size="sm">
-                  {t('conversations.customer.card')}
-                </Anchor>
-              )}
-              {!erased && me.data?.role === 'admin' && (
-                <EraseCustomerButton conversationId={current.id} customerId={current.customer.id} />
-              )}
-            </Stack>
-          </Group>
-        )}
-        <Group gap="xs" align="flex-start">
-          <ShownOffersButton conversationId={current.id} />
-          {current.listed && <RefreshButton conversationId={current.id} />}
-          {actions.map((name) => (
-            <Button
-              key={name}
-              variant={name === 'takeover' ? 'filled' : 'default'}
-              loading={action.isPending && action.variables === name}
-              onClick={() => action.mutate(name)}
-            >
-              {t(`conversations.conversation.actions.${name}`)}
-            </Button>
-          ))}
+            </Group>
+          </Stack>
+        </Group>
+        <Group gap="xs" wrap="nowrap" ml="auto" style={{ flexShrink: 0 }}>
+          {actions
+            .filter((name) => name !== 'close')
+            .map((name) => (
+              <Button
+                key={name}
+                variant={name === 'takeover' ? 'filled' : 'default'}
+                loading={action.isPending && action.variables === name}
+                onClick={() => action.mutate(name)}
+              >
+                {t(`conversations.conversation.actions.${name}`)}
+              </Button>
+            ))}
+          {menu}
         </Group>
       </Group>
-      {action.error && action.variables !== 'read' && (
-        <Alert color="red" role="alert">
-          {conversationsErrorMessage(action.error, t)}
-        </Alert>
-      )}
-      {current.attention !== null && (
-        <Alert color="orange">
-          {t(`conversations.conversation.attentionText.${current.attention}`)}
-        </Alert>
-      )}
+      <Box pt={6} style={{ flex: '0 0 auto' }}>
+        {action.error && action.variables !== 'read' && (
+          <Notice color="red" role="alert" onDismiss={() => action.reset()}>
+            {conversationsErrorMessage(action.error, t)}
+          </Notice>
+        )}
+        {attentionKey !== null && hidden !== attentionKey && current.attention !== null && (
+          <Notice color="orange" onDismiss={() => setHidden(attentionKey)}>
+            {t(`conversations.conversation.attentionText.${current.attention}`)}
+          </Notice>
+        )}
+        <Group justify="flex-end" gap="xs">
+          <RefreshStatus refresh={refresh} />
+        </Group>
+      </Box>
       {erased ? (
         <Alert color="gray">{t('conversations.customer.erase.done')}</Alert>
       ) : (
         <>
-          <Messages
-            conversationId={current.id}
-            onReply={current.listed ? setReplyTo : undefined}
-            maxHeight={compact ? COMPACT_LOG_HEIGHT : undefined}
-          />
+          <Messages conversationId={current.id} onReply={current.listed ? setReplyTo : undefined} />
           <ReplyForm
             conversationId={current.id}
             blocked={current.listed ? undefined : t('conversations.reply.notListed')}
@@ -248,6 +406,27 @@ export function ConversationThread({
           />
         </>
       )}
-    </Stack>
+      <ShownOffersDialog
+        opened={dialog === 'shown'}
+        onClose={() => setDialog(undefined)}
+        conversationId={current.id}
+      />
+      {dialog === 'name' && (
+        <CustomerNameDialog
+          opened
+          onClose={() => setDialog(undefined)}
+          conversationId={current.id}
+          customer={current.customer}
+        />
+      )}
+      {dialog === 'erase' && (
+        <EraseCustomerDialog
+          opened
+          onClose={() => setDialog(undefined)}
+          conversationId={current.id}
+          customerId={current.customer.id}
+        />
+      )}
+    </Box>
   );
 }

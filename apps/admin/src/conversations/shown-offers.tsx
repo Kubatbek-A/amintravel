@@ -67,38 +67,40 @@ function ShownOffersList({
  * «Предложения клиенту» (stage 4, part 7): the offers the AI showed the customer, under the numbers
  * the customer knows them by, and the card of each («Подробнее о туре»), in one dialog.
  */
-export function ShownOffersButton({ conversationId }: { conversationId: string }) {
+export function ShownOffersDialog({
+  opened,
+  onClose,
+  conversationId,
+}: {
+  opened: boolean;
+  onClose: () => void;
+  conversationId: string;
+}) {
   const { t } = useTranslation();
-  const [opened, setOpened] = useState(false);
   const [offerId, setOfferId] = useState<string>();
   const close = () => {
-    setOpened(false);
     setOfferId(undefined);
+    onClose();
   };
   return (
-    <>
-      <Button variant="default" onClick={() => setOpened(true)}>
-        {t('conversations.shown.open')}
-      </Button>
-      <Modal
-        opened={opened}
-        onClose={close}
-        title={offerId === undefined ? t('conversations.shown.title') : t('search.card.title')}
-        size="xl"
-      >
-        {offerId === undefined ? (
-          opened && <ShownOffersList conversationId={conversationId} onOpen={setOfferId} />
-        ) : (
-          <Stack>
-            <Group>
-              <Button size="compact-sm" variant="subtle" onClick={() => setOfferId(undefined)}>
-                {t('conversations.shown.back')}
-              </Button>
-            </Group>
-            <OfferDetailsView offerId={offerId} />
-          </Stack>
-        )}
-      </Modal>
-    </>
+    <Modal
+      opened={opened}
+      onClose={close}
+      title={offerId === undefined ? t('conversations.shown.title') : t('search.card.title')}
+      size="xl"
+    >
+      {offerId === undefined ? (
+        opened && <ShownOffersList conversationId={conversationId} onOpen={setOfferId} />
+      ) : (
+        <Stack>
+          <Group>
+            <Button size="compact-sm" variant="subtle" onClick={() => setOfferId(undefined)}>
+              {t('conversations.shown.back')}
+            </Button>
+          </Group>
+          <OfferDetailsView offerId={offerId} />
+        </Stack>
+      )}
+    </Modal>
   );
 }
