@@ -87,10 +87,12 @@ describe('the migration of the descriptions of photos', () => {
   it('gives the prompt of WhatsApp its third version: photos come as descriptions', async () => {
     const rows = await whatsappPrompts();
 
+    // The fourth version is that of migration 0050 (stage 9, part 1).
     expect(rows.map((row) => [row.version, row.active])).toEqual([
       [1, false],
       [2, false],
-      [3, true],
+      [3, false],
+      [4, true],
     ]);
     expect(rows[2]!.content).toContain('Голосовые сообщения клиента приходят тебе расшифровкой');
     expect(rows[2]!.content).toContain('фото — коротким описанием того, что на нём');
@@ -132,15 +134,16 @@ describe('the migration of the descriptions of photos', () => {
     expect((await whatsappPrompts()).map((row) => [row.version, row.active])).toEqual([
       [1, false],
       [2, false],
-      [3, true],
+      [3, false],
+      [4, true],
     ]);
   });
 
   it('leaves the prompt of WhatsApp as an administrator chose it when it runs again', async () => {
     await client.query(
-      "INSERT INTO prompts (key, version, content) VALUES ('system.channel.whatsapp', 4, 'Свой текст')",
+      "INSERT INTO prompts (key, version, content) VALUES ('system.channel.whatsapp', 5, 'Свой текст')",
     );
-    // The administrator went back to the second version after writing the fourth (one active
+    // The administrator went back to the second version after writing the fifth (one active
     // version a key: the others go first).
     await client.query("UPDATE prompts SET active = false WHERE key = 'system.channel.whatsapp'");
     await client.query(
@@ -155,6 +158,7 @@ describe('the migration of the descriptions of photos', () => {
       [2, true],
       [3, false],
       [4, false],
+      [5, false],
     ]);
   });
 });

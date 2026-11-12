@@ -97,8 +97,9 @@ describe('the prompts of the «AI» section', () => {
     expect(agency.active!.content).toContain('ещё не заполнены');
     expect(agency.active!.createdBy).toBeNull();
     const role = list.prompts.find((prompt) => prompt.key === 'system.role')!;
-    expect(role).toMatchObject({ versions: 1, active: { key: 'system.role', version: 1 } });
-    expect(role.active!.content).toContain('ассистент турфирмы');
+    // Migration 0050 (stage 9, part 1): the role's second version.
+    expect(role).toMatchObject({ versions: 2, active: { key: 'system.role', version: 2 } });
+    expect(role.active!.content).toContain('довести клиента до заявки');
     expect(role.active!.length).toBe(role.active!.content.length);
     expect(role.active!.createdBy).toBeNull();
     const afterLead = list.prompts.find((prompt) => prompt.key === 'service.after_lead')!;
@@ -152,13 +153,17 @@ describe('the prompts of the «AI» section', () => {
     );
 
     expect(first.versions.map((version) => version.version)).toEqual(
-      Array.from({ length: PROMPT_VERSIONS_PAGE_SIZE }, (_, index) => 21 - index),
+      Array.from({ length: PROMPT_VERSIONS_PAGE_SIZE }, (_, index) => 22 - index),
     );
     expect(first.versions[0]).toMatchObject({ active: true, length: 'Версия 21'.length });
     expect(first.versions[0]!.createdBy).toBe(admin.manager.name);
-    expect(first.nextBefore).toBe(2);
+    expect(first.nextBefore).toBe(3);
+    // The first version and the second of migration 0050 (stage 9, part 1).
     expect(second).toEqual({
-      versions: [expect.objectContaining({ version: 1, active: false })],
+      versions: [
+        expect.objectContaining({ version: 2, active: false }),
+        expect.objectContaining({ version: 1, active: false }),
+      ],
       nextBefore: null,
     });
     expect(JSON.stringify(first)).not.toContain('Версия');
@@ -187,7 +192,7 @@ describe('the prompts of the «AI» section', () => {
       .select({ version: prompts.version })
       .from(prompts)
       .where(and(eq(prompts.key, 'system.role'), eq(prompts.active, true)));
-    expect(role?.version).toBe(1);
+    expect(role?.version).toBe(2);
   });
 
   it('refuses an administrator who lost the role on the way', async () => {

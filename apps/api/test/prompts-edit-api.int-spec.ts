@@ -70,43 +70,43 @@ describe('an edit of a prompt that changes nothing or comes second', () => {
     )[0]!.content;
 
   it('adds no version for a text the same as the active one: answers with the active one (200)', async () => {
-    const content = await activeText('system.role');
+    const content = await activeText('system.agency');
 
-    const res = await edit('system.role', { content, baseVersion: 1 });
+    const res = await edit('system.agency', { content, baseVersion: 1 });
 
     expect(res.statusCode).toBe(200);
     expect(PromptVersionSchema.parse(res.json())).toMatchObject({
-      key: 'system.role',
+      key: 'system.agency',
       version: 1,
       active: true,
       content,
       createdBy: null,
     });
-    expect(await versionsOf('system.role')).toEqual([[1, true]]);
+    expect(await versionsOf('system.agency')).toEqual([[1, true]]);
     const line = log.entries().find((entry) => entry['msg'] === 'prompt unchanged');
-    expect(line).toMatchObject({ key: 'system.role', version: 1, actorId: admin.manager.id });
-    expect(JSON.stringify(line)).not.toContain('ассистент');
+    expect(line).toMatchObject({ key: 'system.agency', version: 1, actorId: admin.manager.id });
+    expect(JSON.stringify(line)).not.toContain('не заполнены');
   });
 
   it('refuses an edit started from a version that is no longer the active one (409) and writes nothing', async () => {
-    const first = await edit('system.sales', { content: 'Сначала спроси бюджет.', baseVersion: 1 });
+    const first = await edit('system.style', { content: 'Сначала спроси бюджет.', baseVersion: 1 });
     expect(first.statusCode).toBe(201);
     expect(PromptVersionSchema.parse(first.json())).toMatchObject({ version: 2, active: true });
 
     // The other administrator opened the text at version 1 too.
     const second = await edit(
-      'system.sales',
+      'system.style',
       { content: 'Сначала спроси даты.', baseVersion: 1 },
       other,
     );
 
     expect(second.statusCode).toBe(409);
     expect(ApiErrorSchema.parse(second.json()).code).toBe(PromptsErrorCode.changed);
-    expect(await versionsOf('system.sales')).toEqual([
+    expect(await versionsOf('system.style')).toEqual([
       [1, false],
       [2, true],
     ]);
-    expect(await activeText('system.sales')).toBe('Сначала спроси бюджет.');
+    expect(await activeText('system.style')).toBe('Сначала спроси бюджет.');
     const refused = log
       .entries()
       .find(
@@ -114,7 +114,7 @@ describe('an edit of a prompt that changes nothing or comes second', () => {
           entry['msg'] === 'prompt change refused' && entry['actorId'] === other.manager.id,
       );
     expect(refused).toMatchObject({
-      key: 'system.sales',
+      key: 'system.style',
       reason: 'PromptConflictError',
       baseVersion: 1,
     });
@@ -137,8 +137,8 @@ describe('an edit of a prompt that changes nothing or comes second', () => {
 
   it('lets exactly one of two edits of the same version at once through', async () => {
     const results = await Promise.all([
-      edit('system.channel.whatsapp', { content: 'Пиши коротко.', baseVersion: 3 }),
-      edit('system.channel.whatsapp', { content: 'Пиши подробно.', baseVersion: 3 }, other),
+      edit('system.channel.whatsapp', { content: 'Пиши коротко.', baseVersion: 4 }),
+      edit('system.channel.whatsapp', { content: 'Пиши подробно.', baseVersion: 4 }, other),
     ]);
 
     expect(results.map((res) => res.statusCode).sort()).toEqual([201, 409]);
@@ -146,7 +146,8 @@ describe('an edit of a prompt that changes nothing or comes second', () => {
       [1, false],
       [2, false],
       [3, false],
-      [4, true],
+      [4, false],
+      [5, true],
     ]);
   });
 

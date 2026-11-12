@@ -503,6 +503,7 @@ export class EvalWorld {
       assembleContext({
         conversationId,
         customerId: dialogue.customerId,
+        channel: 'whatsapp',
         phoneKnown: true,
         language: null,
         consentAt: null,

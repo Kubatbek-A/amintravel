@@ -48,6 +48,7 @@ const PROMPTS: ActivePrompts = new Map([
 const SOURCE: Omit<ContextSource, 'history'> = {
   conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12',
   customerId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d13',
+  channel: 'whatsapp',
   phoneKnown: true,
   language: null,
   consentAt: null,

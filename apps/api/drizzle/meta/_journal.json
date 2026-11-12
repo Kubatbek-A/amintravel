@@ -351,6 +351,13 @@
       "when": 1794482195727,
       "tag": "0049_supplier_voyager",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1794499706385,
+      "tag": "0050_prompts_by_channel",
+      "breakpoints": true
     }
   ]
 }

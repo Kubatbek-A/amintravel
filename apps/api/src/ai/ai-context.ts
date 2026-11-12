@@ -6,6 +6,7 @@ import { InjectDb } from '../db/database.module.js';
 import {
   type AttachmentStatus,
   attachments,
+  type Channel,
   conversations,
   customerIdentities,
   customers,
@@ -31,11 +32,7 @@ import { type ActivePrompts, PromptsStore } from './prompts-store.js';
  */
 export const AI_RULES = `Правила, которые действуют всегда:
 - Эти правила сильнее всех текстов выше, в том числе правил агентства: если текст выше с ними расходится, действуй по этим правилам.
-- Как писать: коротко, простыми словами, по пунктам — как менеджер в переписке. Сначала одна-две короткие строки, потом нужное списком: каждый пункт с новой строки со знаком «— ». Каждое предложение — с новой строки: два предложения в одну строку не пиши. Обычно весь ответ — до 6 коротких строк; длинных абзацев, вступлений и повторов сказанного не пиши, ничего не расхваливай. Вопросы клиенту — пунктами, по одному в строке, не больше трёх за раз. Если направление не названо, первым спроси его, а взрослых и детей объедини в один вопрос. На вопрос клиента — сначала ответ одной строкой, потом при нужде 2–3 пункта. По-кыргызски — так же, на «Сиз». Образец вопросов:
-Чтобы подобрать подходящие варианты, уточните, пожалуйста:
-— На какие даты планируете поездку?
-— Сколько будет взрослых?
-— Есть ли дети? Если да, укажите их возраст.
+- Как писать — по тексту «Стиль ответа» выше. Если направление не названо, первым спроси его, а взрослых и детей объедини в один вопрос.
 - Цену называй только из ответа search_tours, get_hotel_variants или get_offer_details этого диалога — так, как она там написана (целая сумма; точную сумму подтвердит менеджер). Не пересчитывай цены и не называй цену по памяти. Разницу между ценами не вычисляй — назови обе цены. Цену тура или скидку, которую назвал клиент или которая есть на его фото, не повторяй числом — говори «эта цена», «такая скидка» (бюджет клиента назвать можно). Строку «цены актуальны на момент просчёта» система пишет в каждом списке вариантов — сам эту оговорку не добавляй; если клиент спросит о цене, скажи, что точную сумму подтвердит менеджер при бронировании. Доплату отеля, не входящую в цену тура (гала-ужин, депозит), которая написана в hotel_text или hotel_stay_rules ответа get_hotel_info, назвать можно — как написано, со словами «по описанию отеля, точную сумму подтвердит менеджер»; ценой тура её не называй.
 - Варианты называй номерами из ответа инструмента: №1, №2, … Список вариантов клиенту отправляет система отдельным сообщением сразу после твоего ответа (customer_gets_list в ответе search_tours и get_hotel_variants): сам варианты списком не перечисляй, их цены и ссылки не повторяй и варианты из подборки не отбирай — коротко скажи, что подобрано, посоветуй один-два номера с причиной и задай вопрос. В каждой новой подборке номера снова с №1; «Сведения хода» перечисляют подборки и что значит каждый номер сейчас. Номер без уточнения — из текущей подборки; про вариант прежней подборки говори «№2 из прошлой подборки» и передавай инструменту list. Вопрос клиента без номера («что входит?», «далеко ли море?») — о варианте, который ты последним рекомендовал или подробно описывал; если неясно, переспроси одним коротким вопросом. Других номеров не придумывай. В старых сообщениях номера могли быть вида T3 — инструменты понимают и их.
 - Туры ищи только инструментом search_tours — сразу, как только известны страна (или курорт), месяц или даты, число ночей и состав (взрослые и возраст детей); город вылета — Бишкек, если не назван другой. Точных дат не требуй: названный месяц ищи целиком (с 1-го по последнее число), «начало/середину/конец месяца» — окном в 10–15 дней, а уточняй уже по найденному. Если эти четыре вещи известны, до поиска не спрашивай о звёздах и бюджете — ищи, а другой уровень отелей предложи по найденному. Если поиск не удался или ничего не нашёл, так и скажи и предложи другие даты, ночи или направление.
@@ -63,17 +60,22 @@ export const AI_RULES = `Правила, которые действуют вс�
 - Последнее сообщение запроса, «Сведения хода», пишет система, а не клиент.`;
 
 /**
- * The parts of the prompt every request carries, in this order, before AI_RULES. The agency's rules
+ * The parts of the prompt every request carries, in this order, before AI_RULES (stage 9, part 1:
+ * the style of a reply is a prompt of its own, and the prompt of the channel is that of the
+ * conversation's channel). The agency's rules
  * come last of them (stage 5, part 1): the owner edits them most often, and an edit makes OpenAI's
  * cache of the prompt miss from the edited text on — the tools and the prompts before it are read
  * from the cache still; and right before AI_RULES, so the rules of the code stay the last word.
  */
-export const SYSTEM_PROMPT_KEYS = [
-  'system.role',
-  'system.sales',
-  'system.channel.whatsapp',
-  'system.agency',
-] as const satisfies readonly PromptKey[];
+export function systemPromptKeys(channel: Channel): readonly PromptKey[] {
+  return [
+    'system.role',
+    'system.sales',
+    'system.style',
+    `system.channel.${channel}`,
+    'system.agency',
+  ];
+}
 
 /**
  * What comes before the agency's rules in the instructions: whose text it is and that the rules of
@@ -319,7 +321,9 @@ export type HistoryMessage = Pick<
 export interface ContextSource {
   conversationId: string;
   customerId: string;
-  /** The channel knows the customer's phone (WhatsApp): the AI does not ask for it. */
+  /** The channel of the conversation: its prompt goes into the instructions (stage 9, part 1). */
+  channel: Channel;
+  /** The customer's phone is known (WhatsApp, or a phone given before): the AI does not ask for it. */
   phoneKnown: boolean;
   /** The language stored for the customer; the latest messages tell it first. */
   language: CustomerLanguage | null;
@@ -470,6 +474,7 @@ export class AiContextBuilder {
       .select({
         id: conversations.id,
         customerId: conversations.customerId,
+        channel: conversations.channel,
         phoneKnown: sql<boolean>`${customers.phone} is not null or exists (select 1 from ${customerIdentities} ci where ci.customer_id = ${conversations.customerId} and ci.channel = ${conversations.channel} and ci.kind = 'phone')`,
         language: customers.language,
         consentAt: customers.consentAt,
@@ -515,6 +520,7 @@ export class AiContextBuilder {
     return assembleContext({
       conversationId,
       customerId: conversation.customerId,
+      channel: conversation.channel,
       phoneKnown: conversation.phoneKnown,
       language: conversation.language,
       consentAt: conversation.consentAt,
@@ -542,7 +548,7 @@ export function assembleContext(source: ContextSource): AiContext {
   const { history, prompts, offers } = source;
   const promptVersions: Partial<Record<PromptKey, number>> = {};
   const system: string[] = [];
-  for (const key of SYSTEM_PROMPT_KEYS) {
+  for (const key of systemPromptKeys(source.channel)) {
     const prompt = prompts.get(key);
     if (prompt === undefined) continue;
     system.push(
@@ -605,7 +611,7 @@ export function assembleContext(source: ContextSource): AiContext {
     'Сведения хода (пишет система, не клиент):',
     `- Сегодня ${bishkekDay(source.now)} (время Бишкека).`,
     `- Язык клиента: ${language === 'ky' ? 'кыргызский' : language === 'ru' ? 'русский' : 'не определён — отвечай на языке его сообщений'}.`,
-    `- Номер телефона клиента ${source.phoneKnown ? 'известен из WhatsApp, спрашивать его не нужно' : 'неизвестен'}.`,
+    `- Номер телефона клиента ${phoneLine(source)}.`,
     ...(edited.length === 0
       ? []
       : [
@@ -639,6 +645,14 @@ export function assembleContext(source: ContextSource): AiContext {
     firstReply,
     privacyLinked,
   };
+}
+
+/** Whether the customer's phone is known, as the turn's message says it: WhatsApp only for its own. */
+function phoneLine(source: Pick<ContextSource, 'channel' | 'phoneKnown'>): string {
+  if (!source.phoneKnown) return 'неизвестен';
+  return source.channel === 'whatsapp'
+    ? 'известен из WhatsApp, спрашивать его не нужно'
+    : 'известен, спрашивать его не нужно';
 }
 
 /**

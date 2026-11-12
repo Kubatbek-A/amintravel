@@ -46,7 +46,7 @@ describe('the versions of the prompts', () => {
   const versionsOf = async (key: (typeof PROMPT_KEYS)[number]) =>
     (await store.versions(key)).map((row) => ({ version: row.version, active: row.active }));
 
-  it('reads the active version of every prompt: the first, the second of the text after a lead', async () => {
+  it('reads the active version of every prompt: the first, the second of the text after a lead, the new ones of migration 0050', async () => {
     const active = await store.active();
 
     expect([...active.keys()].sort()).toEqual([...PROMPT_KEYS].sort());
@@ -54,20 +54,55 @@ describe('the versions of the prompts', () => {
     for (const [key, prompt] of active) {
       // Migrations 0031 and 0032 (stage 5, parts 4 and 5): WhatsApp's knows voice messages and
       // photos.
+      // Migration 0050 (stage 9, part 1): new versions of the role, the sales and WhatsApp's.
       expect(prompt.version).toBe(
         key === 'system.channel.whatsapp'
-          ? 3
-          : key === 'service.after_lead' || key === 'service.greeting'
+          ? 4
+          : ['service.after_lead', 'service.greeting', 'system.role', 'system.sales'].includes(key)
             ? 2
             : 1,
       );
     }
     expect(active.get('service.after_lead')?.content).toContain('reply_promise');
     expect(active.get('service.after_lead')?.content).not.toContain('из сообщения хода');
-    expect(active.get('system.role')?.content).toContain('ассистент турфирмы');
+    expect(active.get('system.role')?.content).toContain('довести клиента до заявки');
     expect(active.get('service.greeting')?.content).toContain(
       'Ваши сообщения используются только для подбора тура.',
     );
+  });
+
+  it('gives the role, the sales and WhatsApp new versions, the style and Instagram their first (migration 0050), keeping the old ones inactive', async () => {
+    const active = await store.active();
+
+    expect(active.get('system.sales')?.content.startsWith('Как продавать.')).toBe(true);
+    expect(active.get('system.role')?.content).toContain('довести клиента до заявки');
+    expect(active.get('system.style')?.content.startsWith('Стиль ответа.')).toBe(true);
+    expect(active.get('system.style')?.content).toContain(
+      'Каждое предложение — с новой строки: два предложения в одну строку не пиши.',
+    );
+    expect(active.get('system.channel.instagram')?.content).toContain('Никакой разметки');
+    expect(active.get('system.channel.whatsapp')?.content).toContain(
+      'Таблицы, заголовки и ссылки в формате Markdown не используй.',
+    );
+    for (const text of ['перечисли варианты списком', '2–5 предложений']) {
+      for (const key of ['system.role', 'system.sales', 'system.style'] as const) {
+        expect(active.get(key)?.content).not.toContain(text);
+      }
+    }
+    expect(await versionsOf('system.role')).toEqual([
+      { version: 2, active: true },
+      { version: 1, active: false },
+    ]);
+    expect(await versionsOf('system.sales')).toEqual([
+      { version: 2, active: true },
+      { version: 1, active: false },
+    ]);
+    expect(await versionsOf('system.channel.whatsapp')).toEqual([
+      { version: 4, active: true },
+      { version: 3, active: false },
+      { version: 2, active: false },
+      { version: 1, active: false },
+    ]);
   });
 
   it('adds the next version of a key and makes it the active one, leaving the others', async () => {
@@ -75,17 +110,18 @@ describe('the versions of the prompts', () => {
 
     expect(added).toMatchObject({
       key: 'system.role',
-      version: 2,
+      version: 3,
       active: true,
       createdBy: adminId,
     });
     expect(await versionsOf('system.role')).toEqual([
-      { version: 2, active: true },
+      { version: 3, active: true },
+      { version: 2, active: false },
       { version: 1, active: false },
     ]);
     const active = await store.active();
-    expect(active.get('system.role')).toEqual({ version: 2, content: 'Ты — вежливый ассистент.' });
-    expect(active.get('system.sales')?.version).toBe(1);
+    expect(active.get('system.role')).toEqual({ version: 3, content: 'Ты — вежливый ассистент.' });
+    expect(active.get('system.sales')?.version).toBe(2);
   });
 
   it('goes back to an earlier version, and changes nothing for a version that is not there', async () => {
@@ -93,6 +129,7 @@ describe('the versions of the prompts', () => {
     expect(await store.activate('system.role', 99)).toBeUndefined();
 
     expect(await versionsOf('system.role')).toEqual([
+      { version: 3, active: false },
       { version: 2, active: false },
       { version: 1, active: true },
     ]);
@@ -118,7 +155,8 @@ describe('the versions of the prompts', () => {
     ]);
 
     expect(await versionsOf('system.sales')).toEqual([
-      { version: 3, active: true },
+      { version: 4, active: true },
+      { version: 3, active: false },
       { version: 2, active: false },
       { version: 1, active: false },
     ]);
