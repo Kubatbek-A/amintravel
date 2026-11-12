@@ -1,5 +1,5 @@
 import type { TestingModule } from '@nestjs/testing';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
@@ -183,6 +183,34 @@ describe('HotelFinder', () => {
   it('finds nothing for a request without a word of three letters', async () => {
     expect(await finder.find('ab')).toEqual([]);
     expect(await finder.find('5* отель')).toEqual([]);
+  });
+
+  it('finds a hotel whose name shares a common word with hundreds of others', async () => {
+    const many = Array.from({ length: 450 }, (_, at) => ({
+      supplierId: ids.kompas,
+      externalId: `95${String(at).padStart(3, '0')}`,
+      countryExternalId: '9',
+      resortExternalId: '90',
+      name: `Grand Hotel ${String(at).padStart(3, '0')}`,
+    }));
+    await db.insert(supplierHotels).values([
+      ...many,
+      {
+        supplierId: ids.kompas,
+        externalId: '95999',
+        countryExternalId: '9',
+        resortExternalId: '90',
+        name: 'Grand Zeta',
+      },
+    ]);
+    try {
+      const found = await finder.find('Grand Zeta');
+
+      expect(names(found)).toEqual(['Grand Zeta']);
+      expect(found[0]!.exact).toBe(true);
+    } finally {
+      await db.delete(supplierHotels).where(sql`${supplierHotels.externalId} like '95%'`);
+    }
   });
 
   it('takes a name alike by its letters when no name has every word', async () => {

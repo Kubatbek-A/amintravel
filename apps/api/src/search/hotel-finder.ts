@@ -201,18 +201,22 @@ export class HotelFinder {
     const words = queryWords(name);
     if (!words.some((word) => [...word].length >= 3)) return [];
     const spellings = words.map(latinSpellings);
-    const longest = spellings.reduce((one, other) =>
-      Math.max(...other.map((word) => word.length)) > Math.max(...one.map((word) => word.length))
-        ? other
-        : one,
-    );
-    const like = longest.map((word) => `%${word.replaceAll(/[\\%_]/gu, '\\$&')}%`);
+    // Every word of the request in the name (in one of its spellings): a common word alone
+    // («Grand», «Club») would fill HOTEL_ROWS_MAX with other hotels and lose the one asked.
     const byWords = await this.#rows(
-      or(
-        ...like.flatMap((pattern) => [
-          sql`lower(${supplierHotels.name}) like ${pattern}`,
-          sql`lower(coalesce(${supplierHotels.latinName}, '')) like ${pattern}`,
-        ]),
+      and(
+        ...spellings.map(
+          (variants) =>
+            or(
+              ...variants.flatMap((word) => {
+                const pattern = `%${word.replaceAll(/[\\%_]/gu, '\\$&')}%`;
+                return [
+                  sql`lower(${supplierHotels.name}) like ${pattern}`,
+                  sql`lower(coalesce(${supplierHotels.latinName}, '')) like ${pattern}`,
+                ];
+              }),
+            )!,
+        ),
       )!,
     );
     let fitted = byWords.flatMap((row) => {
