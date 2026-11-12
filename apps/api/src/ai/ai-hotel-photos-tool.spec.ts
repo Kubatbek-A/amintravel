@@ -126,12 +126,13 @@ describe('the tool send_hotel_photos (stage 6, part 5c)', () => {
 
   it('comes after handoff_to_human, before get_hotel_variants (the cache of the prompt reset once each)', () => {
     const names = toolsWith(FOUND).definitions.map((definition) => definition.name);
-    expect(names.slice(-5)).toEqual([
+    expect(names.slice(-6)).toEqual([
       'handoff_to_human',
       'send_hotel_photos',
       'get_hotel_variants',
       'suggest_destinations',
       'get_hotel_info',
+      'find_hotel_tours',
     ]);
   });
 });

@@ -42,7 +42,10 @@ export type ListedOffer = Pick<
 >;
 
 export interface OfferListInput {
-  /** The hotels of `search_tours`, or the variants of one hotel of `get_hotel_variants`. */
+  /**
+   * The hotels of `search_tours`, the variants of one hotel of `get_hotel_variants`, or the dates
+   * of one hotel of `find_hotel_tours` (stage 9, part 1).
+   */
   kind: ReplyList['kind'];
   /** The offers of the current list of the conversation. */
   offers: readonly ListedOffer[];
@@ -226,6 +229,7 @@ export function offerListText(input: OfferListInput): string {
   const first = offers[0];
   if (first === undefined) return '';
   const raws = offers.map((offer) => readOfferRaw(offer.raw));
+  if (input.kind === 'hotel_dates') return hotelDatesText(input, offers, raws);
   const stays = offers.map((offer, at): Stay => {
     const checkOut = raws[at]!.checkOut;
     return {
@@ -295,6 +299,58 @@ export function offerListText(input: OfferListInput): string {
       const link = customerLink(input.links.get(offer.id));
       if (link !== null) lines.push(link);
     }
+  }
+  return lines.join('\n');
+}
+
+/** `2026-01-12` → `12.01`: a date of a list of one hotel, its year in the head. */
+const shortDayOf = (iso: string): string => dayOf(iso).slice(0, 5);
+
+/**
+ * The list of the dates of one hotel (stage 9, part 1: `find_hotel_tours`): the head — the hotel
+ * with its stars and resort, from where, its one link, what the price includes (the meal and the
+ * room too, when every offer has the same), the party and the line of the prices — then one line
+ * an offer: «№1 12.01 — 7 ночей, AI, Standard — 1 234 USD», the meal and the room left out when the
+ * head has them.
+ */
+function hotelDatesText(
+  input: OfferListInput,
+  offers: readonly ListedOffer[],
+  raws: readonly ReturnType<typeof readOfferRaw>[],
+): string {
+  const first = offers[0]!;
+  const departure = input.departure?.trim() ? fromCity(input.departure) : null;
+  const meals = offers.map((offer) => supplierCase(plain(offer.meal, 40)));
+  const rooms = offers.map((offer, at) => roomLine({ ...offer, meal: '' }, raws[at]!.placement));
+  const oneMeal = new Set(meals).size === 1;
+  const oneRoom = new Set(rooms).size === 1 && rooms[0] !== '';
+  const airline = common(raws.map((raw) => airlineOf(raw.tour)));
+  const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
+  const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
+  const lines: string[] = [
+    `${hotelTitle(first)}${departure === null ? '' : `, вылет ${departure}`}`,
+  ];
+  const link = offers
+    .map((offer) => customerLink(input.links.get(offer.id)))
+    .find((found) => found !== null);
+  if (link !== undefined && link !== null) lines.push(link);
+  lines.push(
+    'В стоимость входит:',
+    `✈️ авиаперелёт${flight === '' ? '' : ` (${flight})`}`,
+    ...PACKAGE_LINES,
+    oneMeal ? `🍽️ ${mealWords(first.meal)}` : MEALS_DIFFER,
+  );
+  if (oneRoom) lines.push(`🛏️ ${rooms[0]!}`);
+  lines.push(`👫 ${partyWords(first.adults, first.childrenAges)}`, PRICE_LINE, '');
+  for (const [at, offer] of offers.entries()) {
+    const stay = [
+      `${offer.nights} ${plural(offer.nights, 'ночь', 'ночи', 'ночей')}`,
+      ...(oneMeal ? [] : [meals[at]!]),
+      ...(oneRoom || rooms[at] === '' ? [] : [rooms[at]!]),
+    ].join(', ');
+    lines.push(
+      `${offerLabel(offer.index)} ${shortDayOf(offer.checkIn)} — ${stay} — ${formatMoney(offer.price, offer.currency)}`,
+    );
   }
   return lines.join('\n');
 }

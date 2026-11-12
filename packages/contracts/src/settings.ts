@@ -330,6 +330,33 @@ function stoppedDestinationsSetting(group: SettingGroup): SettingDefinition<Stop
 }
 
 /**
+ * The agency's notes on the seasons and the flights of the directions (stage 9, part 1): one field,
+ * `notes`, the text `suggest_destinations` gives the AI. The default is the agency's words of
+ * 2026-11-04 and 2026-11-12.
+ */
+export const SEASON_NOTES_FIELDS = ['notes'] as const;
+export type SeasonNotes = Readonly<Record<(typeof SEASON_NOTES_FIELDS)[number], string>>;
+/** The longest text of the notes. */
+export const SEASON_NOTES_MAX = 1_500;
+
+function seasonNotesSetting(group: SettingGroup): SettingDefinition<SeasonNotes> {
+  return {
+    group,
+    schema: z.object({ notes: z.string().trim().max(SEASON_NOTES_MAX) }),
+    default: Object.freeze({
+      notes: `Ноябрь–апрель: Вьетнам (Фукуок), Китай (Хайнань), ОАЭ, Таиланд.
+Март–август: Вьетнам (Нячанг, Дананг).
+Весна–осень: Турция.
+Осень–весна: Египет — сейчас на стопе из-за визового режима.
+Хайнань: вылеты из Алматы; из Бишкека — только с 31 декабря, и перелёт не очень удобный — предупреждай об этом.
+Таиланд: сейчас сезон, прямые рейсы из Бишкека с 17 ноября.
+Клиент не знает, куда хочет, или запрос размытый — в первую очередь предлагай готовые турпакеты на блочных местах.`,
+    }),
+    input: { kind: 'texts', fields: [...SEASON_NOTES_FIELDS], maxLength: SEASON_NOTES_MAX },
+  };
+}
+
+/**
  * Every setting, by key: `<group>.<name>`; the section shows the groups in the order of
  * SETTING_GROUPS and the settings of a group in this order (the API lists them in this one, the
  * settings of stage 4 last). The defaults of
@@ -477,6 +504,8 @@ export const SETTINGS = {
   'ai.dailyBudgetUsd': integerSetting('ai', { min: 1, max: 100, unit: 'dollars' }, 5),
   /** The directions not sold now (stage 6, part 5l): the AI does not offer or search them. */
   'ai.stoppedDestinations': stoppedDestinationsSetting('ai'),
+  /** The agency's seasons and flights, for the AI's advice where and when to go (stage 9, part 1). */
+  'ai.seasonNotes': seasonNotesSetting('ai'),
   /*
    * The pace of the AI's answer (spec, section 7, step 1): a turn starts once the customer has been
    * silent this long, and a series of messages is answered by one turn.

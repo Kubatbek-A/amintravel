@@ -6,11 +6,21 @@ import {
   isSettingKey,
   KGS_RATE_CURRENCIES,
   PRIVACY_OPERATOR_MAX,
+  SEASON_NOTES_MAX,
   SETTING_GROUPS,
   SETTING_KEYS,
   SETTINGS,
   settingDefinition,
 } from './settings.js';
+
+/** The agency's words of 2026-11-04 and 2026-11-12 (stage 9, part 1). */
+const SEASON_NOTES = `Ноябрь–апрель: Вьетнам (Фукуок), Китай (Хайнань), ОАЭ, Таиланд.
+Март–август: Вьетнам (Нячанг, Дананг).
+Весна–осень: Турция.
+Осень–весна: Египет — сейчас на стопе из-за визового режима.
+Хайнань: вылеты из Алматы; из Бишкека — только с 31 декабря, и перелёт не очень удобный — предупреждай об этом.
+Таиланд: сейчас сезон, прямые рейсы из Бишкека с 17 ноября.
+Клиент не знает, куда хочет, или запрос размытый — в первую очередь предлагай готовые турпакеты на блочных местах.`;
 
 describe('the settings registry', () => {
   it('starts from the values of the stage plan', () => {
@@ -27,6 +37,7 @@ describe('the settings registry', () => {
         countries: 'Египет, Egypt, Мисир, Шарм-эль-Шейх, Хургада',
         reason: 'новые визовые правила и условия въезда',
       },
+      'ai.seasonNotes': { notes: SEASON_NOTES },
       'pace.silenceSeconds': 8,
       'pace.seriesMaxSeconds': 40,
       'pace.maxRestarts': 2,
@@ -120,6 +131,7 @@ describe('the settings registry', () => {
         fields: ['countries', 'reason'],
         maxLength: 300,
       },
+      'ai.seasonNotes': { kind: 'texts', fields: ['notes'], maxLength: 1500 },
       'pace.silenceSeconds': { kind: 'integer', min: 0, max: 60, unit: 'seconds' },
       'pace.seriesMaxSeconds': { kind: 'integer', min: 5, max: 300, unit: 'seconds' },
       'pace.maxRestarts': { kind: 'integer', min: 0, max: 5, unit: 'count' },
@@ -241,6 +253,19 @@ describe('the settings registry', () => {
     });
     expect(schema.safeParse({ countries: 'а'.repeat(301), reason: '' }).success).toBe(false);
     expect(schema.safeParse({ countries: 'Египет' }).success).toBe(false);
+  });
+
+  it('has the agency’s seasons and flights by default, and takes up to 1 500 characters (stage 9, part 1)', () => {
+    const { schema, default: value } = SETTINGS['ai.seasonNotes'];
+
+    expect(value.notes).toBe(SEASON_NOTES);
+    expect(schema.safeParse(value).success).toBe(true);
+    expect(schema.parse({ notes: ' Турция — весна–осень. ' })).toEqual({
+      notes: 'Турция — весна–осень.',
+    });
+    expect(schema.safeParse({ notes: 'а'.repeat(1_500) }).success).toBe(true);
+    expect(schema.safeParse({ notes: 'а'.repeat(1_501) }).success).toBe(false);
+    expect(SEASON_NOTES_MAX).toBe(1_500);
   });
 
   it('allows switching the search cache off, and nothing below that', () => {

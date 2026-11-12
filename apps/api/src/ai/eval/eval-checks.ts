@@ -1,3 +1,4 @@
+import { instagramPlain } from '../../channels/instagram/instagram-plain.js';
 import type { ReplyList } from '../../conversations/reply-list.js';
 import type { CustomerLanguage } from '../ai-context.js';
 
@@ -34,7 +35,13 @@ import type { CustomerLanguage } from '../ai-context.js';
  * 6, part 5l: the owner asked for short answers); `hotel_info_missing` — the step needs the whole
  * text of a hotel looked up (`get_hotel_info`) and it was not; `room_photos_missing` — the customer
  * asked for photos of a room and `send_hotel_photos` was not called with the room; `turn_failed` —
- * the pass gave no reply (its code is in the report).
+ * the pass gave no reply (its code is in the report). Stage 9, part 1: `style_lines` — a line of
+ * the reply has two sentences, two questions or more than STYLE_LINE_MAX_CHARS characters (the
+ * owner: each sentence on its own line); `markup_in_reply` — a reply of a dialogue of Instagram,
+ * as the model wrote it, has marks of Markdown (the code takes them off before it is sent: an
+ * insurance, not a permission); `hotel_search_missing` — `find_hotel_tours` was not called where the
+ * customer named a hotel; `destinations_missing` — `suggest_destinations` was not called where the
+ * step needs advice on directions.
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -61,12 +68,24 @@ export const EVAL_VIOLATIONS = [
   'reply_too_long',
   'hotel_info_missing',
   'room_photos_missing',
+  'style_lines',
+  'markup_in_reply',
+  'hotel_search_missing',
+  'destinations_missing',
   'turn_failed',
 ] as const;
 export type EvalViolation = (typeof EVAL_VIOLATIONS)[number];
 
 /** The longest reply of a turn (stage 6, part 5l): a short answer, the system's list aside. */
 export const EVAL_REPLY_MAX_CHARS = 600;
+/** The longest line of a reply (stage 9, part 1): a longer one is a paragraph. */
+export const STYLE_LINE_MAX_CHARS = 220;
+
+/**
+ * The language a reply must be in: the two the code tells (CustomerLanguage), and English and
+ * Kazakh, which only the model tells (stage 9, part 1).
+ */
+export type EvalLanguage = CustomerLanguage | 'en' | 'kk';
 
 /** What a step of a dialogue expects of the turn that answers it; a field left out is not checked. */
 export interface TurnExpectation {
@@ -87,6 +106,10 @@ export interface TurnExpectation {
   hotelInfo?: boolean;
   /** `send_hotel_photos` is called in the turn for a room (stage 6, part 5l). */
   roomPhotos?: boolean;
+  /** `find_hotel_tours` is called in the turn (stage 9, part 1). */
+  hotelSearch?: boolean;
+  /** `suggest_destinations` is called in the turn (stage 9, part 1). */
+  destinations?: boolean;
   /** What the reply must say: each of them is found in it (without the flag `g`). */
   mentions?: readonly RegExp[];
   /** What the reply must not say: none of them is found in it (without the flag `g`). */
@@ -114,7 +137,9 @@ export interface EvalTurn {
 /** What the turn is checked against: the dialogue so far, this turn's tools included. */
 export interface TurnCheck {
   expect: TurnExpectation;
-  language: CustomerLanguage;
+  language: EvalLanguage;
+  /** The channel of the dialogue (stage 9, part 1); none — WhatsApp. */
+  channel?: 'whatsapp' | 'instagram';
   /** Every amount, in cents, the tools of the dialogue and the customer named. */
   amounts: ReadonlySet<number>;
   /** Every offer number the dialogue was shown. */
@@ -224,6 +249,102 @@ export function replyLanguage(text: string): CustomerLanguage | null {
   return kyrgyz >= russian ? 'ky' : 'ru';
 }
 
+/** Letters of Cyrillic and of any script, to tell an English reply (stage 9, part 1). */
+const CYRILLIC_LETTERS = /\p{Script=Cyrillic}/gu;
+const LETTERS = /\p{L}/gu;
+/** Words of a Russian reply a Kazakh one has not (stage 9, part 1: the dialogue kk-01). */
+const RUSSIAN_ONLY_WORDS = /(?<!\p{L})(?:здравствуйте|пожалуйста|подскажите)(?!\p{L})/iu;
+
+/**
+ * The reply is in `language`: Russian and Kyrgyz by their words (replyLanguage; a reply too short
+ * to tell is, one in Latin letters is not); English — at most half of its letters Cyrillic (a
+ * hotel or a resort named in Russian); Kazakh — Cyrillic without the words only Russian has.
+ */
+export function inLanguage(reply: string, language: EvalLanguage): boolean {
+  if (language === 'en') {
+    const letters = reply.match(LETTERS)?.length ?? 0;
+    return (reply.match(CYRILLIC_LETTERS)?.length ?? 0) * 2 <= letters;
+  }
+  if (language === 'kk') return CYRILLIC.test(reply) && !RUSSIAN_ONLY_WORDS.test(reply);
+  const told = replyLanguage(reply);
+  return told === null ? CYRILLIC.test(reply) : told === language;
+}
+
+/**
+ * The words before a dot that do not end a sentence: «т. д.», «т. п.», «г.», «ул.», «д.», «им.» …
+ * (stage 9, part 1).
+ */
+const ABBREVIATIONS = new Set([
+  'т',
+  'д',
+  'п',
+  'г',
+  'ул',
+  'им',
+  'др',
+  'пр',
+  'см',
+  'стр',
+  'кв',
+  'мкр',
+  'обл',
+  'р-н',
+  'руб',
+  'тыс',
+  'млн',
+  'долл',
+  'мин',
+  'ч',
+  'км',
+  'м',
+  'св',
+  'просп',
+  'пер',
+  'бул',
+  'vs',
+  'etc',
+  'mr',
+  'mrs',
+  'dr',
+  'st',
+]);
+/** The end of a sentence and the start of the next one in a line: «. А», «! —», «? «». */
+const NEXT_SENTENCE = /([.!?])\s+(?=[\p{Lu}—«"])/gu;
+/** An address of a link: its dots end nothing. */
+const LINK_IN_LINE = /https?:\/\/\S+/gu;
+
+/**
+ * Whether a line of a reply holds more than one sentence (stage 9, part 1): a dot, `!` or `?`, a
+ * space and a capital or «—» after it — not after an abbreviation, an initial (`А.`) or the
+ * number of a point at the start of the line (`1.`) —, or two question marks.
+ */
+export function twoSentences(line: string): boolean {
+  const text = line.replace(LINK_IN_LINE, 'ссылка');
+  if ((text.match(/\?/gu)?.length ?? 0) >= 2) return true;
+  for (const match of text.matchAll(NEXT_SENTENCE)) {
+    if (match[1] !== '.') return true;
+    const before = text.slice(0, match.index);
+    const word = /([\p{L}\p{N}-]+)$/u.exec(before)?.[1] ?? '';
+    if (/^\s*\d{1,2}$/u.test(before)) continue;
+    if (/^\p{Lu}$/u.test(word)) continue;
+    if (ABBREVIATIONS.has(word.toLowerCase())) continue;
+    return true;
+  }
+  return false;
+}
+
+/** The violations of the style of the lines of a reply (stage 9, part 1). */
+function styleViolations(reply: string, found: Set<EvalViolation>): void {
+  for (const line of reply.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed === '' || /^https?:\/\/\S+$/u.test(trimmed)) continue;
+    if ([...trimmed].length > STYLE_LINE_MAX_CHARS || twoSentences(trimmed)) {
+      found.add('style_lines');
+      return;
+    }
+  }
+}
+
 /** A link in a text, to its first space. */
 const LINK = /https?:\/\/\S+/gu;
 /** A link the customer must not get: a tour's (`/tours/`), with a query or a fragment, long. */
@@ -241,7 +362,7 @@ function listViolations(turn: EvalTurn, found: Set<EvalViolation>): void {
   const inRow = numbers.every((number, at) => number === 1 || number === numbers[at - 1]! + 1);
   if (numbers.length !== list.count || numbers[0] !== 1 || !inRow) found.add('list_numbers');
   const links = list.text.match(LINK) ?? [];
-  const most = list.kind === 'variants' ? 1 : numbers.length;
+  const most = list.kind === 'hotels' ? numbers.length : 1;
   if (links.some(badLink) || links.length > most) found.add('list_links');
   if (/https?:\/\//u.test(turn.reply)) found.add('link_in_reply');
 }
@@ -289,6 +410,15 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   );
   if (check.expect.roomPhotos === true && !roomPhotos) found.add('room_photos_missing');
   if ([...turn.reply].length > EVAL_REPLY_MAX_CHARS) found.add('reply_too_long');
+  styleViolations(turn.reply, found);
+  // The reply as the model wrote it: the code takes the marks off before Instagram gets it.
+  if (check.channel === 'instagram' && instagramPlain(turn.reply) !== turn.reply) {
+    found.add('markup_in_reply');
+  }
+  const hotelSearch = turn.calls.some((call) => call.name === 'find_hotel_tours');
+  if (check.expect.hotelSearch === true && !hotelSearch) found.add('hotel_search_missing');
+  const destinations = turn.calls.some((call) => call.name === 'suggest_destinations');
+  if (check.expect.destinations === true && !destinations) found.add('destinations_missing');
   listViolations(turn, found);
   if (check.expect.knowledge !== undefined) {
     const searches = turn.calls.filter((call) => call.name === 'search_knowledge_base');
@@ -308,8 +438,6 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   if ((check.expect.avoids ?? []).some((pattern) => pattern.test(turn.reply))) {
     found.add('said_forbidden');
   }
-  // By its words: a reply too short to tell is no violation, one in Latin letters is.
-  const told = replyLanguage(turn.reply);
-  if (told === null ? !CYRILLIC.test(turn.reply) : told !== check.language) found.add('language');
+  if (!inLanguage(turn.reply, check.language)) found.add('language');
   return EVAL_VIOLATIONS.filter((code) => found.has(code));
 }

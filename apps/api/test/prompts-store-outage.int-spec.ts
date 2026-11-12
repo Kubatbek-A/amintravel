@@ -30,7 +30,7 @@ describe('the prompts when the database does not answer', () => {
     const again = await prompts.active();
 
     expect(again).toBe(read);
-    expect(again.get('system.role')?.version).toBe(1);
+    expect(again.get('system.role')?.version).toBe(2);
   });
 
   it('fails when nothing was read yet', async () => {

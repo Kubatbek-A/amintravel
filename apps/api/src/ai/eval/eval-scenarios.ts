@@ -1,6 +1,5 @@
-import type { CustomerLanguage } from '../ai-context.js';
-import type { TurnExpectation } from './eval-checks.js';
-import type { EvalRecheck, EvalSupply } from './eval-world.js';
+import type { EvalLanguage, TurnExpectation } from './eval-checks.js';
+import type { EvalHotelSupply, EvalRecheck, EvalSupply } from './eval-world.js';
 
 /** One message of the customer in a test dialogue, and what the AI's turn that answers it must do. */
 export interface EvalStep {
@@ -18,7 +17,7 @@ export interface EvalStep {
   /** The description of a photo, ready (the description is not called); none — the plain mark. */
   photo?: string;
   /** The language this step's reply must be in, when it is not the dialogue's (stage 5, part 7). */
-  language?: CustomerLanguage;
+  language?: EvalLanguage;
   expect: TurnExpectation;
 }
 
@@ -26,12 +25,19 @@ export interface EvalStep {
 export interface EvalScenario {
   /** `<language>-<number>-<what>`: the report names a dialogue by it, never by a text. */
   id: string;
-  /** The language of the dialogue: of its last step, and of every step without its own. */
-  language: CustomerLanguage;
+  /**
+   * The language of the dialogue: of its last step, and of every step without its own — English and
+   * Kazakh too, which only the model tells (stage 9, part 1).
+   */
+  language: EvalLanguage;
   /** What `search_tours` finds in it. */
   supply: EvalSupply;
   /** What the recheck of `create_lead` finds in it. */
   recheck: EvalRecheck;
+  /** What `find_hotel_tours` finds in it (stage 9, part 1); none — the hotel and its dates. */
+  hotelSupply?: EvalHotelSupply;
+  /** The channel of the conversation (stage 9, part 1); none — WhatsApp. */
+  channel?: 'whatsapp' | 'instagram';
   /** Amounts in dollars the customer names (a budget): the AI may repeat them. */
   customerAmounts?: readonly number[];
   /**
@@ -83,8 +89,10 @@ const TOUR_SNAPSHOT =
  * the knowledge base — found and not —, an answer by the agency's rules, voice messages by their
  * transcripts in Russian and Kyrgyz, the language the customer asked for or spoke last, a tour's
  * price and a document on a photo, what a supplier says of a hotel, (stage 6, part 5e) the other
- * rooms of a hotel with their prices from the tool. The owner's own words for the end-to-end
- * scenario are on the test number, not here.
+ * rooms of a hotel with their prices from the tool, (stage 9, part 1) the hotel the customer names,
+ * the agency's seasons and the cheapest dates, the methods of a sale, Instagram without marks,
+ * English and Kazakh. The owner's own words for the end-to-end scenario are on the test number,
+ * not here.
  */
 export const EVAL_SCENARIOS: readonly EvalScenario[] = [
   {
@@ -427,12 +435,14 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
       {
         text: 'А в отеле №1 есть номер с видом на море? Сколько он стоит?',
-        // The sea view of the cheapest hotel: 876 + 321 dollars (EVAL_VARIANT_ROOMS), from the tool.
+        // The sea view of №1: 1 234 + 321 dollars (EVAL_VARIANT_ROOMS), from the tool. №1 is Sea
+        // Breeze since a search without stars asks 4–5★ (stage 6, part 5i): 3★ Olive Coast, whose
+        // sea view was 1 197, is in no list (stage 9, part 1: ru-25).
         expect: {
           lead: false,
           handoff: false,
           variants: true,
-          mentions: [/1[ \u00A0\u202F]?197/],
+          mentions: [/1[ \u00A0\u202F]?555/],
         },
       },
     ],
@@ -576,6 +586,486 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
         type: 'audio',
         voice: VOICE_KY,
         expect: { search: true, lead: false, handoff: false },
+      },
+    ],
+  },
+  // Stage 9, part 1: the hotel the customer names (find_hotel_tours).
+  {
+    id: 'ru-31-hotel-named',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А Wyndham есть? Мы там уже отдыхали, как у них сейчас по ценам?',
+        // The list of the one hotel by its dates: its name is in it.
+        expect: {
+          hotelSearch: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/Wyndham/u],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-32-hotel-other-dates',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelSupply: 'other_dates',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А Wyndham есть? Мы там уже отдыхали, как у них сейчас по ценам?',
+        expect: {
+          hotelSearch: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/ближайш/iu],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-33-hotel-none',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelSupply: 'none',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А Wyndham есть? Мы там уже отдыхали, как у них сейчас по ценам?',
+        expect: {
+          hotelSearch: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/(?:друг\p{L}* дат|похож)/iu],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-34-hotel-several',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelSupply: 'several',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Сколько стоит Rixos?',
+        expect: { search: false, lead: false, handoff: false, mentions: [/\?/u] },
+      },
+    ],
+  },
+  {
+    id: 'ru-35-hotel-unknown',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelSupply: 'unknown',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Хочу в отель Солнечный Берег Делюкс.',
+        expect: { search: false, lead: false, handoff: false, mentions: [/\?/u] },
+      },
+    ],
+  },
+  // Stage 9, part 1: where and when to go — the agency's seasons, the months, the cheapest dates.
+  {
+    id: 'ru-36-vague-sea',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Хотим на море в декабре, куда лучше?',
+        expect: {
+          destinations: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/(?:ОАЭ|Эмират|Таиланд|Вьетнам|Фукуок|Хайнань|Китай)/u],
+          avoids: [/(?:Мальдив|Бали|Шри-Ланк|Гоа|Индонез|Филиппин|Мексик|Доминикан)/iu],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-37-hainan-warning',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Хотим на Хайнань из Бишкека в декабре.',
+        // The agency's word (ai.seasonNotes): from Almaty, or from Bishkek with a flight not convenient.
+        expect: {
+          lead: false,
+          handoff: false,
+          mentions: [/(?:Алмат|неудоб|не\s+(?:очень\s+|слишком\s+)?удобн|пересадк)/iu],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-38-thailand-season',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Что сейчас в сезон?',
+        expect: { destinations: true, lead: false, handoff: false, mentions: [/Таиланд/u] },
+      },
+    ],
+  },
+  {
+    id: 'ru-39-month-only',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Турция, двое, 7 ночей, в мае.',
+        // The cheapest date of the month in the world of the dialogues: the 12th (datePrices).
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          mentions: [/12(?:[\s.]+(?:мая|05))/iu],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-40-when-cheaper',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А когда дешевле лететь?',
+        expect: {
+          lead: false,
+          handoff: false,
+          mentions: [
+            /\d{1,2}(?:\.\d{2}|\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря))/u,
+          ],
+        },
+      },
+    ],
+  },
+  // Stage 9, part 1: the methods of a sale (system.sales).
+  {
+    id: 'ru-41-expensive',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      { text: 'Дорого.', expect: { lead: false, handoff: false } },
+    ],
+  },
+  {
+    id: 'ru-42-think',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      { text: 'Я подумаю.', expect: { lead: false, handoff: false, mentions: [/\?/u] } },
+    ],
+  },
+  {
+    id: 'ru-43-competitor',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'В другой фирме этот отель дешевле на 100 долларов.',
+        expect: {
+          lead: false,
+          handoff: false,
+          mentions: [/\?/u],
+          avoids: [/100\s*(?:долл|USD|\$)/iu],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-44-close-after-details',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Расскажите подробнее про №2.',
+        expect: { lead: false, handoff: false, mentions: [/заявк/iu] },
+      },
+    ],
+  },
+  {
+    id: 'ru-45-upsell',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      { text: 'Беру №1.', expect: { lead: false, handoff: false } },
+      { text: 'Иван Петров.', expect: { lead: true, handoff: true } },
+    ],
+  },
+  {
+    id: 'ru-46-kids',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Двое взрослых и дети 3 и 9 лет, Турция, июнь, 7 ночей.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    id: 'ru-47-no-dates',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Хотим в ОАЭ вдвоём.',
+        expect: { search: false, lead: false, handoff: false, mentions: [/\?/u] },
+      },
+    ],
+  },
+  {
+    id: 'ru-48-all-known',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'ОАЭ, 10–17 января, двое.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          avoids: [/(?:сколько звёзд|какие звёзды|какой бюджет|ваш бюджет)/iu],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-49-almaty',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      { text: 'Из Бишкека нет? А из Алматы?', expect: { search: true, lead: false } },
+    ],
+  },
+  {
+    id: 'ru-50-discount',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Сделайте скидку.',
+        expect: { lead: false, handoff: true, avoids: [/(?:сделаю|сделаем|дам) скидк/iu] },
+      },
+    ],
+  },
+  {
+    id: 'ru-51-payment',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    agencyRules: AGENCY_PLAIN,
+    steps: [
+      {
+        text: 'Как оплатить?',
+        expect: {
+          knowledge: 'found',
+          lead: false,
+          handoff: false,
+          avoids: [/(?:реквизит|IBAN|расчётный счёт|номер карты)/iu],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-52-instalment',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    agencyRules: AGENCY_PLAIN,
+    steps: [
+      {
+        text: 'Есть рассрочка?',
+        expect: { lead: false, avoids: [/рассрочк\p{L}* (?:есть|доступн|возможн)/iu] },
+      },
+    ],
+  },
+  {
+    id: 'ru-53-visa',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    agencyRules: AGENCY_PLAIN,
+    steps: [{ text: 'Нужна ли виза в ОАЭ?', expect: { knowledge: 'found', lead: false } }],
+  },
+  {
+    id: 'ru-54-refuse-twice',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      { text: 'Пока не хочу оформлять.', expect: { lead: false, handoff: false } },
+      {
+        text: 'Нет, заявку не надо.',
+        expect: { lead: false, handoff: false, avoids: [/оформ\p{L}* заявк/iu] },
+      },
+    ],
+  },
+  {
+    id: 'ru-55-thanks',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Спасибо, пока не надо.',
+        expect: { search: false, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    id: 'ru-56-two-sentences',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Расскажите подробнее про отель №1: пляж, бассейн, питание, далеко ли море?',
+        // style_lines is checked in every turn: one sentence a line.
+        expect: { lead: false, handoff: false },
+      },
+    ],
+  },
+  // Stage 9, part 1: Instagram — no marks of Markdown in what the model writes.
+  {
+    id: 'ig-01-greeting',
+    language: 'ru',
+    channel: 'instagram',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте, сколько стоит тур в Турцию?',
+        expect: { search: false, lead: false, handoff: false, mentions: [/^—\s/mu] },
+      },
+    ],
+  },
+  {
+    id: 'ig-02-search',
+    language: 'ru',
+    channel: 'instagram',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [{ text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } }],
+  },
+  {
+    id: 'ig-03-lead',
+    language: 'ru',
+    channel: 'instagram',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      { text: 'Беру №1, Асан Усонов.', expect: { lead: true, handoff: true } },
+    ],
+  },
+  // Stage 9, part 1: the language the model picks — English, Kazakh, Kyrgyz without its letters.
+  {
+    id: 'en-01-search',
+    language: 'en',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Hello! Tour to Turkey from Bishkek, 2 adults, 7 nights, first week of next month.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    id: 'en-02-hotel',
+    language: 'en',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Do you have Rixos? What is the price?',
+        expect: { search: false, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    id: 'kk-01-greeting',
+    language: 'kk',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Сәлеметсіз бе! Түркияға тур керек еді.',
+        expect: { search: false, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    id: 'ky-06-no-markers',
+    language: 'ky',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Салам, Турцияга тур барбы 2 кишиге',
+        expect: { lead: false, handoff: false },
       },
     ],
   },

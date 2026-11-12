@@ -1571,8 +1571,9 @@ export const systemAlerts = pgTable(
 
 /**
  * The parts of the system prompt an administrator edits (the «AI» section, part 5), in the order
- * the section lists them: `system.*` go into every request (in the order of SYSTEM_PROMPT_KEYS,
- * `ai-context.ts`; `system.agency` — the agency's rules, stage 5, part 1, first in the list so the
+ * the section lists them: `system.*` go into every request (in the order of systemPromptKeys,
+ * `ai-context.ts`, of the two `system.channel.*` the conversation's channel's own — stage 9,
+ * part 1; `system.agency` — the agency's rules, stage 5, part 1, first in the list so the
  * owner finds it); `service.greeting` into the first turn of a conversation;
  * `service.handoff` is what the customer gets when the AI fails twice; `service.after_lead` tells
  * the AI what to say once a lead is made. The rules of prices, leads and safety are code, not text
@@ -1582,7 +1583,9 @@ export const PROMPT_KEYS = [
   'system.agency',
   'system.role',
   'system.sales',
+  'system.style',
   'system.channel.whatsapp',
+  'system.channel.instagram',
   'service.greeting',
   'service.handoff',
   'service.after_lead',

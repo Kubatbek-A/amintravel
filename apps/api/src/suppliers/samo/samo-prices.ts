@@ -27,6 +27,13 @@ import {
 export const SAMO_SEARCH_GROUPING = 32;
 
 /**
+ * `PARTITION_PRICE` of a search of named hotels (stage 9, part 1: `find_hotel_tours`): the cheapest
+ * price of each hotel on each date of the departure (128 + 32; reference, section 3 «Группировка»),
+ * so a range of dates gives the prices of the hotel on every date it departs, not one row.
+ */
+export const SAMO_HOTEL_DATES_GROUPING = 128 + 32;
+
+/**
  * `PARTITION_PRICE` of a recheck: the cheapest price of each combination of hotel (32), meal
  * (16), tour (8), placement (4), room (2) and program type (1), so the offer of the search is the
  * cheapest of its own group and comes back among the others. A sum of codes groups by each of
@@ -434,6 +441,7 @@ export function searchParams(
   page: number,
   currencyId: string,
 ): Record<string, string | number> {
+  const hotels = query.hotelIds ?? [];
   return {
     TOWNFROMINC: query.departureId,
     STATEINC: query.countryId,
@@ -446,8 +454,9 @@ export function searchParams(
     ...(query.resortIds.length > 0 ? { TOWNS: query.resortIds.join(',') } : {}),
     ...(query.mealIds.length > 0 ? { MEALS: query.mealIds.join(',') } : {}),
     ...(query.starGroupIds.length > 0 ? { STARS: query.starGroupIds.join(',') } : {}),
+    ...(hotels.length > 0 ? { HOTELS: hotels.join(',') } : {}),
     ...flagParams(),
-    PARTITION_PRICE: SAMO_SEARCH_GROUPING,
+    PARTITION_PRICE: hotels.length > 0 ? SAMO_HOTEL_DATES_GROUPING : SAMO_SEARCH_GROUPING,
     SORT: 'ASC',
     PRICEPAGE: page,
   };

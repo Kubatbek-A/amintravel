@@ -63,6 +63,8 @@ export interface DestinationDeparture {
   blockDates: string[];
   /** The days within the window with tours of other flights only. */
   otherDays: number;
+  /** Those days, in order (stage 9, part 1: the days of each month). */
+  otherDates: string[];
   /** The names of the tours on a block of seats, without repeats. */
   blockTours: string[];
   /** The names of the other tours, without repeats. */
@@ -111,14 +113,16 @@ export function destinationsInWindow(
     for (const directions of byDeparture.values()) {
       const blockDates = unique(directions.flatMap((row) => row.blockDates.filter(within))).sort();
       const block = new Set(blockDates);
-      const otherDays = new Set(
+      const otherDates = unique(
         directions.flatMap((row) => row.dates.filter((date) => within(date) && !block.has(date))),
-      ).size;
+      ).sort();
+      const otherDays = otherDates.length;
       if (blockDates.length === 0 && otherDays === 0) continue;
       departures.push({
         departure: directions[0]!.departure,
         blockDates,
         otherDays,
+        otherDates,
         blockTours: unique(directions.flatMap((row) => row.blockTours)),
         otherTours: unique(directions.flatMap((row) => row.otherTours)),
       });

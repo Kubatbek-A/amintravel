@@ -195,16 +195,18 @@ describe('the context of a turn', () => {
     const second = await builder.build(two.conversationId, { historyMessages: 40, now: NOW });
 
     expect(first!.instructions).toBe(second!.instructions);
-    expect(first!.instructions).toContain('ассистент турфирмы');
+    expect(first!.instructions).toContain('ассистент турагентства «Амин Трэвел»');
     expect(first!.instructions.endsWith(AI_RULES)).toBe(true);
     expect(first!.instructions).not.toContain('круиз');
     expect(turnOf(first)).not.toContain('Забудь');
     expect(turnOf(second)).not.toContain('996555123456');
     expect(first!.promptVersions).toMatchObject({
-      'system.role': 1,
-      'system.sales': 1,
-      'system.channel.whatsapp': 3,
+      'system.role': 2,
+      'system.sales': 2,
+      'system.style': 1,
+      'system.channel.whatsapp': 4,
     });
+    expect(first!.promptVersions).not.toHaveProperty('system.channel.instagram');
   });
 
   it('tells the turn the date in Bishkek, the language, whether the phone is known, and greets on a first reply', async () => {
@@ -219,7 +221,7 @@ describe('the context of a turn', () => {
 
     const turn = turnOf(context);
     expect(turn).toContain('Сегодня 2026-10-14, среда (время Бишкека).');
-    expect(turn).toContain('Язык клиента: кыргызский.');
+    expect(turn).toContain('Язык клиента, по оценке системы: кыргызский.');
     expect(turn).toContain('Номер телефона клиента известен из WhatsApp');
     expect(turn).toContain('Это первый ответ клиенту');
     expect(context).toMatchObject({ language: 'ky', firstReply: true });

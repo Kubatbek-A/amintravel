@@ -58,7 +58,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 50 });
+    expect(result).toEqual({ applied: 51 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -172,13 +172,18 @@ describe('runMigrations', () => {
       { key: 'service.greeting', version: 2, active: true },
       { key: 'service.handoff', version: 1, active: true },
       { key: 'system.agency', version: 1, active: true },
+      { key: 'system.channel.instagram', version: 1, active: true },
       { key: 'system.channel.whatsapp', version: 1, active: false },
       { key: 'system.channel.whatsapp', version: 2, active: false },
-      { key: 'system.channel.whatsapp', version: 3, active: true },
-      { key: 'system.role', version: 1, active: true },
-      { key: 'system.sales', version: 1, active: true },
+      { key: 'system.channel.whatsapp', version: 3, active: false },
+      { key: 'system.channel.whatsapp', version: 4, active: true },
+      { key: 'system.role', version: 1, active: false },
+      { key: 'system.role', version: 2, active: true },
+      { key: 'system.sales', version: 1, active: false },
+      { key: 'system.sales', version: 2, active: true },
+      { key: 'system.style', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '50' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '51' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -323,7 +328,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '50' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '51' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -354,7 +359,7 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 50 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '50' }]);
+    expect(results).toEqual([{ applied: 51 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '51' }]);
   });
 });

@@ -89,6 +89,20 @@ describe('the key of the cache', () => {
   });
 });
 
+describe('the key of the cache of a search of one hotel (stage 9, part 1)', () => {
+  it('differs from the plain search, by the hotel and by the windows of dates', () => {
+    const hotel = { key: 'kompas:1001' };
+    const windows = [{ from: '2026-12-01', to: '2026-12-31' }];
+
+    expect(queryHash(QUERY, hotel)).not.toBe(queryHash(QUERY));
+    expect(queryHash(QUERY, hotel)).not.toBe(queryHash(QUERY, { key: 'kompas:1002' }));
+    expect(queryHash(QUERY, { ...hotel, windows })).not.toBe(queryHash(QUERY, hotel));
+    expect(queryHash(QUERY, { ...hotel, windows })).toBe(
+      queryHash(QUERY, { key: 'kompas:1001', windows: [{ from: '2026-12-01', to: '2026-12-31' }] }),
+    );
+  });
+});
+
 describe('dates', () => {
   it('takes today in Bishkek, six hours ahead of UTC', () => {
     expect(SEARCH_TIME_ZONE).toBe('Asia/Bishkek');

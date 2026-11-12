@@ -137,6 +137,7 @@ export class TestChatWorld {
     return assembleContext({
       conversationId,
       customerId: this.turnId,
+      channel: 'whatsapp',
       phoneKnown: true,
       language: null,
       consentAt: null,

@@ -5,6 +5,7 @@ import {
   assembleContext,
   type ContextSource,
   EDITED_MARK,
+  GREETING_LANGUAGE,
   type HistoryMessage,
   SHOWN_OFFERS_IN_CONTEXT,
 } from './ai-context.js';
@@ -48,6 +49,7 @@ const WITH_AGENCY: ActivePrompts = new Map([
 const SOURCE: Omit<ContextSource, 'history'> = {
   conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12',
   customerId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d13',
+  channel: 'whatsapp',
   phoneKnown: true,
   language: null,
   consentAt: null,
@@ -84,9 +86,11 @@ describe('the context of a turn, assembled', () => {
     const turn = context.input.at(-1)!;
     expect(turn.role).toBe('developer');
     expect(turn.content).toContain('Сегодня 2026-10-14, среда (время Бишкека).');
-    expect(turn.content).toContain('Язык клиента: русский.');
+    expect(turn.content).toContain('Язык клиента, по оценке системы: русский.');
     expect(turn.content).toContain('известен из WhatsApp');
     expect(turn.content).toMatch(/Приветствие турфирмы$/);
+    // ai-eval en-01, en-02 (stage 9, part 1): the greeting in the customer's language.
+    expect(turn.content).toContain(`${GREETING_LANGUAGE}\n\nПриветствие турфирмы`);
     expect(context).toMatchObject({
       triggerMessageId: 'm2',
       language: 'ru',
@@ -110,7 +114,7 @@ describe('the context of a turn, assembled', () => {
       { role: 'user', content: `${EDITED_MARK} Түркияга барам` },
     ]);
     const turn = context.input.at(-1)!;
-    expect(turn.content).toContain('Язык клиента: кыргызский.');
+    expect(turn.content).toContain('Язык клиента, по оценке системы: кыргызский.');
     expect(turn.content).toContain('Клиент исправил сообщение после твоего ответа');
     expect(turn.content).not.toContain('Приветствие турфирмы');
     expect(context.promptVersions).not.toHaveProperty('service.greeting');
@@ -169,6 +173,94 @@ describe('the context of a turn, assembled', () => {
     expect(after.instructions.slice(0, offset)).toBe(before.instructions.slice(0, offset));
     expect(after.instructions.endsWith(AI_RULES)).toBe(true);
     expect(after.promptVersions['system.agency']).toBe(5);
+  });
+});
+
+/** Every system prompt, the style and both channels among them (stage 9, part 1). */
+const BY_CHANNEL: ActivePrompts = new Map([
+  ['system.role', { version: 2, content: 'Роль' }],
+  ['system.sales', { version: 2, content: 'Продажи' }],
+  ['system.style', { version: 1, content: 'Стиль ответа.\nКаждое предложение — с новой строки.' }],
+  ['system.channel.whatsapp', { version: 4, content: 'Канал — WhatsApp.' }],
+  ['system.channel.instagram', { version: 1, content: 'Канал — Instagram Direct.' }],
+  ['system.agency', { version: 3, content: AGENCY }],
+]);
+
+describe('the prompts of the channel and of the style (stage 9, part 1)', () => {
+  const history = [message('m1', 'customer', 'Здравствуйте', 1)];
+
+  it('gives a conversation of Instagram the prompt of Instagram, not that of WhatsApp', () => {
+    const context = assembleContext({
+      ...SOURCE,
+      channel: 'instagram',
+      prompts: BY_CHANNEL,
+      history,
+    });
+
+    expect(context.instructions).toContain('Канал — Instagram Direct.');
+    expect(context.instructions).not.toContain('Канал — WhatsApp.');
+    expect(context.promptVersions).toEqual({
+      'system.role': 2,
+      'system.sales': 2,
+      'system.style': 1,
+      'system.channel.instagram': 1,
+      'system.agency': 3,
+    });
+  });
+
+  it('gives a conversation of WhatsApp the prompt of WhatsApp, not that of Instagram', () => {
+    const context = assembleContext({ ...SOURCE, prompts: BY_CHANNEL, history });
+
+    expect(context.instructions).toContain('Канал — WhatsApp.');
+    expect(context.instructions).not.toContain('Канал — Instagram Direct.');
+    expect(context.promptVersions).toMatchObject({ 'system.channel.whatsapp': 4 });
+    expect(context.promptVersions).not.toHaveProperty('system.channel.instagram');
+  });
+
+  it('puts the role, the sales, the style, the channel, the agency’s rules under their header, and the rules of the code last', () => {
+    const context = assembleContext({
+      ...SOURCE,
+      channel: 'instagram',
+      prompts: BY_CHANNEL,
+      history,
+    });
+
+    expect(context.instructions).toBe(
+      [
+        'Роль',
+        'Продажи',
+        'Стиль ответа.\nКаждое предложение — с новой строки.',
+        'Канал — Instagram Direct.',
+        `${AGENCY_RULES_HEADER}\n${AGENCY}`,
+        AI_RULES,
+      ].join('\n\n'),
+    );
+  });
+
+  it('keeps how to write in the prompt of the style, not in the rules of the code', () => {
+    const context = assembleContext({ ...SOURCE, prompts: BY_CHANNEL, history });
+
+    expect(AI_RULES).not.toContain('Каждое предложение — с новой строки');
+    expect(AI_RULES).toContain('Как писать — по тексту «Стиль ответа» выше.');
+    expect(context.instructions).toContain('Каждое предложение — с новой строки');
+  });
+
+  it('names WhatsApp in the line of the phone only for a conversation of WhatsApp', () => {
+    const turnOf = (source: Partial<ContextSource>) =>
+      assembleContext({ ...SOURCE, prompts: BY_CHANNEL, history, ...source }).input.at(-1)!
+        .content as string;
+
+    expect(turnOf({ channel: 'instagram', phoneKnown: false })).toContain(
+      '- Номер телефона клиента неизвестен.',
+    );
+    expect(turnOf({ channel: 'instagram', phoneKnown: false })).not.toContain('WhatsApp');
+    expect(turnOf({ channel: 'instagram', phoneKnown: true })).toContain(
+      '- Номер телефона клиента известен, спрашивать его не нужно.',
+    );
+    expect(turnOf({ channel: 'instagram', phoneKnown: true })).not.toContain('WhatsApp');
+    expect(turnOf({ channel: 'whatsapp', phoneKnown: true })).toContain(
+      '- Номер телефона клиента известен из WhatsApp, спрашивать его не нужно.',
+    );
   });
 });
 
@@ -367,12 +459,10 @@ describe('the directions not sold now in the message of the turn (stage 6, part 
 });
 
 describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', () => {
-  it('tells the model to write short, in points, with the owner’s model of questions', () => {
-    expect(AI_RULES).toContain('простыми словами');
-    expect(AI_RULES).toContain('со знаком «— »');
-    expect(AI_RULES).toContain('— На какие даты планируете поездку?');
-    expect(AI_RULES).toContain('— Есть ли дети? Если да, укажите их возраст.');
-    expect(AI_RULES).toContain('на «Сиз»');
+  it('leaves how to write to the prompt of the style (stage 9, part 1), keeping the first question', () => {
+    expect(AI_RULES).toContain('Как писать — по тексту «Стиль ответа» выше.');
+    expect(AI_RULES).not.toContain('простыми словами');
+    expect(AI_RULES).not.toContain('— На какие даты планируете поездку?');
   });
 
   it('tells it to look up an extra question before a manager, the hotel’s text first', () => {
@@ -388,6 +478,22 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
     expect(AI_RULES).toContain('Если направление не названо, первым спроси его');
     expect(AI_RULES).toContain('Исключение — конкретный вопрос клиента');
     expect(AI_RULES).toContain('другие фото вместо них не отправляй');
+  });
+
+  it('writes a link under a short line in the customer’s language, never alone (stage 9, part 1: ru-26)', () => {
+    expect(AI_RULES).toContain(
+      'Ссылку пиши отдельной строкой под короткой фразой на языке клиента («Ссылка на отель №2:»): ответ из одной ссылки клиенту непонятен.',
+    );
+  });
+
+  it('reads the reply back for its lines, translates the agency’s texts, answers a meal by its code (stage 9, part 1: ai-eval)', () => {
+    expect(AI_RULES).toContain(
+      'Перед отправкой перечитай ответ: в каждой строке — одно предложение, вопрос — отдельной строкой.',
+    );
+    expect(AI_RULES).toContain(
+      'Тексты турфирмы (приветствие, срок ответа менеджера) переводи на язык клиента.',
+    );
+    expect(AI_RULES).toContain('Питание по его коду называй словами');
   });
 
   it('asked directly, it does not pretend to be a person', () => {

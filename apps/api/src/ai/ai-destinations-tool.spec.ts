@@ -18,6 +18,7 @@ const EGYPT: DestinationOption = {
       departure: 'Бишкек',
       blockDates: ['2026-12-04', '2026-12-11'],
       otherDays: 0,
+      otherDates: [],
       blockTours: ['EG: Шарм-Эль-Шейх из Бишкека (BLOCK: Red Sea Airlines)'],
       otherTours: [],
     },
@@ -30,6 +31,10 @@ const TURKEY: DestinationOption = {
       departure: 'Бишкек',
       blockDates: [],
       otherDays: 31,
+      otherDates: Array.from(
+        { length: 31 },
+        (_, day) => `2026-12-${String(day + 1).padStart(2, '0')}`,
+      ),
       blockTours: [],
       otherTours: [
         'TR: Анталия из Бишкека (GDS: Pegasus Airlines прямой рейс)',
@@ -42,6 +47,9 @@ const TURKEY: DestinationOption = {
 /** No direction stopped: the tests of the calendar itself. */
 const NO_STOPS = { countries: '', reason: '' };
 
+/** The agency's notes of the seasons of a test (stage 9, part 1). */
+const SEASONS = 'Ноябрь–апрель: ОАЭ, Таиланд. Хайнань — из Алматы.';
+
 function toolsWith(options: DestinationOption[], stopped: unknown = NO_STOPS) {
   const asked: unknown[] = [];
   const knowledge: unknown[] = [];
@@ -49,7 +57,10 @@ function toolsWith(options: DestinationOption[], stopped: unknown = NO_STOPS) {
     { search: unused },
     { options: unused },
     { number: unused, find: unused, current: unused },
-    { get: () => Promise.resolve(stopped) } as never,
+    {
+      get: (key: string) =>
+        Promise.resolve(key === 'ai.seasonNotes' ? { notes: SEASONS } : stopped),
+    } as never,
     { create: unused },
     { active: unused },
     {
@@ -181,6 +192,62 @@ describe('the tool suggest_destinations (stage 6, part 5k)', () => {
     expect(
       JSON.stringify(tools.definitions.find((one) => one.name === 'get_search_options')),
     ).toContain('совет, куда поехать, даёт suggest_destinations');
+  });
+});
+
+describe('the agency’s seasons and the months of a direction (stage 9, part 1)', () => {
+  const VIETNAM: DestinationOption = {
+    country: 'Вьетнам',
+    departures: [
+      {
+        departure: 'Бишкек',
+        blockDates: ['2026-12-20', '2026-12-27', '2027-01-03'],
+        otherDates: ['2026-12-16', '2027-01-10', '2027-01-17'],
+        otherDays: 3,
+        blockTours: ['VN: Phu Quoc (BLOCK: SCAT)'],
+        otherTours: ['VN: Dynamic GDS'],
+      },
+    ],
+  };
+  const INPUT = { departure: null, check_in_from: '2026-12-15', check_in_to: '2027-01-20' };
+
+  it('gives the agency’s notes of the seasons and the days of departure of each month', async () => {
+    const { tools } = toolsWith([VIETNAM]);
+
+    const result = await call(tools, INPUT);
+
+    expect(result.output).toMatchObject({
+      status: 'found',
+      season_notes: SEASONS,
+      destinations: [
+        {
+          country: 'Вьетнам',
+          departures: [
+            {
+              months: [
+                { month: '2026-12', block_days: 2, other_days: 1 },
+                { month: '2027-01', block_days: 1, other_days: 2 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('gives the notes when the calendar has nothing too, and tells the model to advise by them first', async () => {
+    const { tools } = toolsWith([]);
+
+    const result = await call(tools, INPUT);
+
+    expect(result.output).toMatchObject({ status: 'calendar_unavailable', season_notes: SEASONS });
+    const definition = JSON.stringify(
+      tools.definitions.find((one) => one.name === 'suggest_destinations'),
+    );
+    expect(definition).toContain('season_notes — справка турфирмы о сезонах и рейсах');
+    expect(definition).toContain('months — сколько дней с вылетами в каждом месяце');
+    expect(AI_RULES).toContain('Сезоны и рейсы — по season_notes его ответа.');
+    expect(AI_RULES).toContain('назови одну-две лучшие даты по cheapest_dates');
   });
 });
 

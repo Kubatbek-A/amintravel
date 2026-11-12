@@ -107,6 +107,10 @@ describe('the tool search_knowledge_base', () => {
     expect(Object.keys(definition.parameters!.properties as object)).toEqual(['query']);
     expect(JSON.stringify(definition.parameters)).toContain('на русском');
     expect(definition.description).toContain('not_found');
+    // ai-eval ru-16 (stage 9, part 1): the article's sentences one to a line, not copied as a paragraph.
+    expect(definition.description).toContain(
+      'пересказывай своими словами, по одному предложению в строке',
+    );
     expect(JSON.stringify(toolsFinding({ method: null, articles: [] }).tools.definitions)).toBe(
       JSON.stringify(tools.definitions),
     );

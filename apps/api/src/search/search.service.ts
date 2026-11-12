@@ -81,6 +81,18 @@ export interface SearchOptions {
    * ones queued; the panel's search gets every offer, with the links known, queueing nothing.
    */
   forAi?: boolean;
+  /**
+   * The search of one hotel (stage 9, part 1: `find_hotel_tours`): each supplier is asked for its
+   * own of these hotels only — one that has none of them, or cannot search by hotel, is not asked —
+   * and the offers of other hotels are dropped; the page is one offer per date of the departure.
+   * `key` — the hotel (its canonical key); `windows` — the dates asked instead of `checkIn`, each in
+   * one request (the nearest dates before and after the customer's, at once).
+   */
+  hotel?: {
+    key: string;
+    at: readonly { supplierId: string; hotelExternalId: string }[];
+    windows?: readonly DateWindow[];
+  };
 }
 
 /** What one request to a supplier ended with. */
@@ -151,7 +163,15 @@ export class SearchService {
       ]);
     }
     const pageSize = options.pageSize ?? SEARCH_PAGE_SIZE;
-    const hash = queryHash(query);
+    const hash = queryHash(
+      query,
+      options.hotel === undefined
+        ? undefined
+        : {
+            key: options.hotel.key,
+            ...(options.hotel.windows === undefined ? {} : { windows: options.hotel.windows }),
+          },
+    );
     const cacheMinutes = await this.settings.get('search.cacheMinutes');
     if (cacheMinutes > 0) {
       const earlier = await this.store.findReusable(hash, cacheMinutes * 60_000);
@@ -165,15 +185,32 @@ export class SearchService {
       this.settings.get('search.supplierConcurrency'),
       this.settings.get('business.kgsRates'),
     ]);
-    const asked = match.plans.filter((plan) => plan.skipReason === undefined);
+    // A search of one hotel asks only the suppliers that have it, each for its own of it.
+    const hotelIds = new Map<SupplierPlan, string[]>();
+    const plans =
+      options.hotel === undefined
+        ? match.plans
+        : match.plans.filter((plan) => {
+            const own = options.hotel!.at.filter((at) => at.supplierId === plan.supplier.id);
+            if (own.length === 0 || !plan.adapter.capabilities.has('hotelSearch')) return false;
+            hotelIds.set(
+              plan,
+              own.map((at) => at.hotelExternalId),
+            );
+            return true;
+          });
+    const asked = plans.filter((plan) => plan.skipReason === undefined);
     const share = planRequests(query.checkIn, asked.length, limit, concurrency);
-    const windows = splitDates(query.checkIn, share.windows);
-    const spare = { left: share.spare };
+    const given = options.hotel?.windows;
+    const windows = given === undefined ? splitDates(query.checkIn, share.windows) : [...given];
+    const spare = {
+      left: given === undefined ? share.spare : Math.max(0, limit - given.length * asked.length),
+    };
     const deadline = AbortSignal.timeout(this.deadlineMs);
     const outcomes = await Promise.all(
       asked
         .slice(0, share.suppliers)
-        .map((one) => this.#askSupplier(one, query, windows, spare, deadline)),
+        .map((one) => this.#askSupplier(one, query, windows, spare, deadline, hotelIds.get(one))),
     );
 
     const records: OfferRecord[] = [];
@@ -181,6 +218,9 @@ export class SearchService {
     for (const outcome of outcomes) {
       for (const request of outcome.requests) {
         for (const offer of request.offers) {
+          // A supplier may answer a search of one hotel with others too: they are not asked for.
+          const own = hotelIds.get(outcome.plan);
+          if (own !== undefined && !own.includes(offer.hotelExternalId)) continue;
           const record = toOfferRecord(offer, outcome.plan.supplier.id, query, rates);
           if (!keepsOffer(offer, record, query, rates)) continue;
           records.push(record);
@@ -225,7 +265,7 @@ export class SearchService {
       );
     }
 
-    const statuses = match.plans.map((one) =>
+    const statuses = plans.map((one) =>
       statusOf(
         one,
         outcomes.find((outcome) => outcome.plan === one),
@@ -296,10 +336,11 @@ export class SearchService {
     windows: readonly DateWindow[],
     spare: { left: number },
     deadline: AbortSignal,
+    hotelIds?: readonly string[],
   ): Promise<SupplierOutcome> {
     const requests = await Promise.all(
       windows.map((checkIn) =>
-        this.#ask(plan, query, { checkIn, nights: query.nights }, spare, deadline),
+        this.#ask(plan, query, { checkIn, nights: query.nights }, spare, deadline, hotelIds),
       ),
     );
     return { plan, requests };
@@ -316,14 +357,15 @@ export class SearchService {
     range: RequestRange,
     spare: { left: number },
     deadline: AbortSignal,
+    hotelIds?: readonly string[],
   ): Promise<RequestOutcome> {
-    const first = await this.#request(plan, query, range, deadline);
+    const first = await this.#request(plan, query, range, deadline, hotelIds);
     if (first.error !== 'narrow_range') return { ...first, requests: 1, narrowed: false };
     const narrower = narrowRange(range);
     if (narrower === undefined || spare.left === 0)
       return { ...first, requests: 1, narrowed: false };
     spare.left -= 1;
-    const second = await this.#request(plan, query, narrower, deadline);
+    const second = await this.#request(plan, query, narrower, deadline, hotelIds);
     return { ...second, requests: 2, narrowed: true };
   }
 
@@ -332,6 +374,7 @@ export class SearchService {
     query: SearchQuery,
     range: RequestRange,
     deadline: AbortSignal,
+    hotelIds?: readonly string[],
   ): Promise<{ offers: SupplierOffer[]; error?: SupplierErrorKind; busy?: boolean }> {
     try {
       const listing = await plan.adapter.searchOffers(
@@ -345,6 +388,7 @@ export class SearchService {
           nights: range.nights,
           adults: query.adults,
           childrenAges: query.childrenAges,
+          ...(hotelIds === undefined ? {} : { hotelIds }),
         },
         1,
         { signal: deadline },
@@ -373,10 +417,18 @@ export class SearchService {
     options: SearchOptions,
   ): Promise<SearchResults> {
     const [offers, missing] = await Promise.all([
-      this.store.page(search.id, 1, pageSize, {
-        distinctHotels: options.forAi === true,
-        ...(options.forAi === true ? { preferScore: PREFERRED_REVIEW_SCORE } : {}),
-      }),
+      this.store.page(
+        search.id,
+        1,
+        pageSize,
+        // One hotel: its best offer of each date (stage 9, part 1); else the AI's one per hotel.
+        options.hotel !== undefined
+          ? { distinctDates: true }
+          : {
+              distinctHotels: options.forAi === true,
+              ...(options.forAi === true ? { preferScore: PREFERRED_REVIEW_SCORE } : {}),
+            },
+      ),
       this.#missingRates(search),
     ]);
     const links = await this.links.linksFor(offers, { ensure: options.forAi === true });

@@ -20,6 +20,8 @@ export const SUPPLIER_CAPABILITIES = [
   'hotelVariants',
   /** The tours of a direction and the dates they depart on (stage 6, part 5k): optional, `listTours`, `listCheckIns`. */
   'calendar',
+  /** A search of named hotels, their price on each date (stage 9, part 1): `hotelIds` of a search. */
+  'hotelSearch',
   'booking',
 ] as const;
 export type SupplierCapability = (typeof SUPPLIER_CAPABILITIES)[number];
@@ -162,6 +164,11 @@ export interface SupplierSearchQuery {
   mealIds: readonly string[];
   /** Hotel category groups (SAMO: `STARS`). */
   starGroupIds: readonly string[];
+  /**
+   * Only these hotels (SAMO: `HOTELS`), each on every date of the range (stage 9, part 1); none —
+   * every hotel. Given only to an adapter of `hotelSearch`.
+   */
+  hotelIds?: readonly string[];
   /** Departure dates, ISO `YYYY-MM-DD`, both ends included. */
   checkIn: { from: string; to: string };
   nights: { from: number; to: number };

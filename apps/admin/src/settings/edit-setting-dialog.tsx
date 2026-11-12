@@ -520,10 +520,12 @@ function TextsField({
             : settingKey === 'ai.stoppedDestinations' &&
                 (field === 'countries' || field === 'reason')
               ? t(`settings.edit.stoppedDestinations.${field}`)
-              : field
+              : settingKey === 'ai.seasonNotes' && field === 'notes'
+                ? t('settings.edit.seasonNotes.notes')
+                : field
       }
       description={t('settings.edit.textHint', { max: input.maxLength })}
-      rows={3}
+      rows={settingKey === 'ai.seasonNotes' ? 9 : 3}
       maxLength={input.maxLength}
       value={texts[field] ?? ''}
       onChange={(event) => onChange(field, event.currentTarget.value)}

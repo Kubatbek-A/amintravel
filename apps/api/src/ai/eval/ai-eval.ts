@@ -160,6 +160,10 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     EVAL_HOTEL_DETAILS,
     EVAL_HOTEL_LINKS,
     world,
+    undefined,
+    // The directions of the test dialogues and the hotel the customer names (stage 9, part 1).
+    world.destinations,
+    world.hotelFinder,
   );
   const turn = new AiTurn(options.model, world, tools, runs, settings, QUIET);
 
@@ -188,6 +192,10 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
       scenario.supply,
       scenario.recheck,
       withAgencyRules(options.prompts, scenario.agencyRules),
+      {
+        ...(scenario.hotelSupply === undefined ? {} : { hotelSupply: scenario.hotelSupply }),
+        ...(scenario.channel === undefined ? {} : { channel: scenario.channel }),
+      },
     );
     const amounts = new Set((scenario.customerAmounts ?? []).map((dollars) => dollars * 100));
     // The numbers of offers the customer named (`№9`, not shown): the reply may name them back.
@@ -237,6 +245,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
           {
             expect: step.expect,
             language: step.language ?? scenario.language,
+            channel: scenario.channel ?? 'whatsapp',
             amounts,
             shown: new Set([...dialogue.shownNumbers(), ...named]),
           },

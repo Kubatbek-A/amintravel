@@ -166,6 +166,10 @@ describe('the tool get_hotel_variants (stage 6, part 5e)', () => {
     expect(result.output).toMatchObject({ customer_gets_list: true });
     expect(result.output['message']).toContain('новая подборка');
     expect(result.output['message']).toContain('система отправит клиенту');
+    // ru-25 of ai-eval (stage 9, part 1): the price of the room asked about is named, from price.
+    expect(result.output['message']).toContain(
+      'Клиент спросил цену определённого номера — назови цену этого номера одной строкой, как в price',
+    );
     const text = JSON.stringify(result.output);
     expect(text).not.toContain('6d6a5e2c7f');
     expect(text).not.toContain('0x');
@@ -195,12 +199,13 @@ describe('the tool get_hotel_variants (stage 6, part 5e)', () => {
 
   it('comes after send_hotel_photos, before suggest_destinations (the cache of the prompt resets once each)', () => {
     const names = toolsWith(FOUND).definitions.map((definition) => definition.name);
-    expect(names.slice(-5)).toEqual([
+    expect(names.slice(-6)).toEqual([
       'handoff_to_human',
       'send_hotel_photos',
       'get_hotel_variants',
       'suggest_destinations',
       'get_hotel_info',
+      'find_hotel_tours',
     ]);
   });
 });

@@ -1,4 +1,5 @@
 import {
+  SETTINGS,
   type OfferSummary,
   type SearchOptionsResponse,
   type SearchQuery,
@@ -265,6 +266,10 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(result.list!.text).not.toContain('/tours/');
     expect(result.output).toMatchObject({ customer_gets_list: true });
     expect(result.output['message']).toContain('система отправит клиенту');
+    // ai-eval (stage 9, part 1): the three parts of the reply on lines of their own.
+    expect(result.output['message']).toContain(
+      'каждое отдельной строкой, по одному предложению в строке',
+    );
     expect(JSON.stringify(result.output)).not.toContain('http');
     const description = toolsFinding(resultsOf([])).definitions.find(
       (definition) => definition.name === 'search_tours',
@@ -438,6 +443,68 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(week.output).not.toHaveProperty('dates');
   });
 
+  it('names the three cheapest dates of the window and the offers on a block of seats (stage 9, part 1)', async () => {
+    const month = JSON.stringify({
+      ...JSON.parse(search),
+      check_in_from: '2026-12-01',
+      check_in_to: '2026-12-31',
+    });
+    const datePrices = [
+      { checkIn: '2026-12-05', price: 1_633.4, currency: 'USD' },
+      { checkIn: '2026-12-08', price: 1_420, currency: 'USD' },
+      { checkIn: '2026-12-12', price: 1_499, currency: 'USD' },
+      { checkIn: '2026-12-19', price: 1_710, currency: 'USD' },
+      { checkIn: '2026-12-26', price: 1_455, currency: 'USD' },
+    ];
+    const block = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', hotel: 'Block Hotel' };
+    const results = resultsOf([OFFER, block]);
+    const tools = new AiTools(
+      {
+        search: () => Promise.resolve(results),
+        datePrices: () => Promise.resolve(datePrices),
+      },
+      { options: unused },
+      {
+        number: (_id, ids) => Promise.resolve(new Map(ids.map((id, index) => [id, index + 1]))),
+        find: unused,
+        current: () =>
+          Promise.resolve(
+            results.kind === 'results'
+              ? results.offers.map((offer, at) => ({
+                  ...shownOf(offer, at),
+                  raw:
+                    at === 0
+                      ? { tour: 'VN: Dynamic GDS из Бишкека' }
+                      : { tour: 'VN: Phu Quoc (BLOCK: SCAT)' },
+                }))
+              : [],
+          ),
+      },
+      settings,
+      { create: unused },
+      { active: unused },
+    );
+
+    const result = await tools.call('search_tours', month, context);
+
+    expect(result.output).toMatchObject({
+      cheapest_dates: [
+        { check_in: '2026-12-08', price: '1 420 USD' },
+        { check_in: '2026-12-26', price: '1 455 USD' },
+        { check_in: '2026-12-12', price: '1 499 USD' },
+      ],
+      offers: [
+        { offer: '№1', block_package: false },
+        { offer: '№2', block_package: true },
+      ],
+    });
+    const description = JSON.stringify(
+      tools.definitions.find((one) => one.name === 'search_tours'),
+    );
+    expect(description).toContain('cheapest_dates — три самые дешёвые даты вылета окна');
+    expect(description).toContain('block_package: true — готовый пакет на блочных местах');
+  });
+
   it('gives no list when nothing was found: the earlier list is not sent again', async () => {
     const result = await toolsFinding(resultsOf([])).call('search_tours', search, context);
 
@@ -474,6 +541,8 @@ describe('the tool get_search_options', () => {
       resorts: ['Кемер'],
       meals: ['AI'],
       stars: [4, 5],
+      // ai-eval ru-37 (stage 9, part 1): the agency's seasons and flights of a direction named.
+      season_notes: SETTINGS['ai.seasonNotes'].default.notes,
     });
   });
 });
