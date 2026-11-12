@@ -334,6 +334,8 @@ describe('the tool find_hotel_tours (stage 9, part 1)', () => {
 
     expect(result.error).toBe('all_suppliers_failed');
     expect(String(result.output['message'])).toContain('handoff_to_human');
+    // The manager's note says why: the suppliers, not «the AI cannot help».
+    expect(String(result.output['message'])).toContain('reason suppliers_failed');
     expect(searches).toHaveLength(1);
   });
 

@@ -568,7 +568,7 @@ const LEAD_DONE =
  * offered to try again; the rule of the dialogues since stage 4 is a manager).
  */
 export const SUPPLIERS_FAILED_MESSAGE =
-  'Поставщики сейчас не отвечают, туры не найти. Не предлагай поискать ещё раз: вызови handoff_to_human (reason cannot_help) и коротко скажи клиенту, что менеджер подберёт тур и ответит здесь.';
+  'Поставщики сейчас не отвечают, туры не найти. Не предлагай поискать ещё раз: вызови handoff_to_human (reason suppliers_failed) и коротко скажи клиенту, что менеджер подберёт тур и ответит здесь.';
 const LEAD_CANCELLED =
   'Заявку на это предложение менеджер раньше отменил. Скажи клиенту, что менеджер свяжется с ним здесь и всё уточнит.';
 const PRICE_NOT_ANSWERED =
