@@ -192,7 +192,7 @@ function StageControl({ card }: { card: DealCard }) {
             {t(`stages.${card.stage}`)}
           </Badge>
           {card.lostReason !== null && <Text size="sm">{t(`lostReasons.${card.lostReason}`)}</Text>}
-          {!erased && (
+          {!erased && card.lostReason !== 'merged' && (
             <Button size="compact-sm" variant="default" onClick={() => setReopening(true)}>
               {t('drawer.reopen.button')}
             </Button>

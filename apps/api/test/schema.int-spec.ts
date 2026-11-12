@@ -172,6 +172,7 @@ describe('schema constraints', () => {
       'customer_identities_channel_kind_external_id_key',
       'customer_identities_customer_id_idx',
       'customer_identities_pkey',
+      'customer_merges_pkey',
       'customer_notes_customer_id_idx',
       'customer_notes_deal_id_idx',
       'customer_notes_pkey',

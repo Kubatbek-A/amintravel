@@ -1,0 +1,226 @@
+import { CUSTOMER_TAGS_MAX, type DealStage } from '@amin/contracts';
+import { describe, expect, it } from 'vitest';
+import {
+  keptDeal,
+  mergedCustomerValues,
+  mergeNoteText,
+  mergeRefusal,
+  type MergeProfile,
+  type MergeSide,
+  type OpenDealRank,
+} from './customer-merge-rules.js';
+
+const side = (overrides: Partial<MergeSide> = {}): MergeSide => ({
+  id: 'a',
+  erasedAt: null,
+  phone: null,
+  channels: [],
+  tags: [],
+  ...overrides,
+});
+
+const profile = (overrides: Partial<MergeProfile> = {}): MergeProfile => ({
+  name: null,
+  manualName: null,
+  phone: null,
+  language: null,
+  consentAt: null,
+  contactName: null,
+  whatsappName: null,
+  avatarKey: null,
+  profileCheckedAt: null,
+  source: null,
+  sourceNote: null,
+  ...overrides,
+});
+
+const TAGS = (prefix: string, count: number) =>
+  Array.from({ length: count }, (_, index) => `${prefix}${index}`);
+
+describe('why two customers are not merged', () => {
+  const other = (overrides: Partial<MergeSide>) => side({ id: 'b', ...overrides });
+
+  it('says nothing against two different people in different channels', () => {
+    expect(
+      mergeRefusal(side({ channels: ['whatsapp'] }), other({ channels: ['instagram'] })),
+    ).toBeNull();
+  });
+
+  it('refuses one and the same record', () => {
+    expect(mergeRefusal(side(), side())).toBe('same');
+  });
+
+  it('refuses an erased customer on either side', () => {
+    expect(mergeRefusal(side({ erasedAt: new Date() }), other({}))).toBe('erased');
+    expect(mergeRefusal(side(), other({ erasedAt: new Date() }))).toBe('erased');
+  });
+
+  it('refuses a channel both have', () => {
+    expect(
+      mergeRefusal(
+        side({ channels: ['whatsapp', 'instagram'] }),
+        other({ channels: ['instagram'] }),
+      ),
+    ).toBe('channel');
+  });
+
+  it('refuses two different numbers, and takes one number twice', () => {
+    expect(mergeRefusal(side({ phone: '1' }), other({ phone: '2' }))).toBe('phone');
+    expect(mergeRefusal(side({ phone: '1' }), other({ phone: '1' }))).toBeNull();
+    expect(mergeRefusal(side({ phone: '1' }), other({}))).toBeNull();
+  });
+
+  it('counts the tags together, each once, against the limit', () => {
+    expect(
+      mergeRefusal(
+        side({ tags: TAGS('a', CUSTOMER_TAGS_MAX) }),
+        other({ tags: TAGS('a', CUSTOMER_TAGS_MAX) }),
+      ),
+    ).toBeNull();
+    expect(mergeRefusal(side({ tags: TAGS('a', CUSTOMER_TAGS_MAX) }), other({ tags: ['z'] }))).toBe(
+      'tags',
+    );
+  });
+});
+
+describe('which open deal stays', () => {
+  const EARLY = new Date('2026-01-01T00:00:00Z');
+  const LATE = new Date('2026-02-01T00:00:00Z');
+  const deal = (id: string, stage: DealStage, createdAt: Date): OpenDealRank => ({
+    id,
+    stage,
+    createdAt,
+  });
+  const a = deal('a', 'lead', LATE);
+
+  it('keeps the one further along the stages, either way round', () => {
+    const b = deal('b', 'booked', LATE);
+    expect(keptDeal(a, b)).toBe(b);
+    expect(keptDeal(b, a)).toBe(b);
+  });
+
+  it('keeps the older one on the same stage', () => {
+    const b = deal('b', 'lead', EARLY);
+    expect(keptDeal(a, b)).toBe(b);
+    expect(keptDeal(b, a)).toBe(b);
+  });
+
+  it('decides by the id when the moments are the same too', () => {
+    const b = deal('b', 'lead', LATE);
+    expect(keptDeal(a, b)).toBe(a);
+    expect(keptDeal(b, a)).toBe(a);
+  });
+});
+
+describe('the record that stays', () => {
+  it('fills what it does not have from the other', () => {
+    expect(
+      mergedCustomerValues(
+        profile({ name: 'Instagram-имя' }),
+        profile({
+          name: 'WhatsApp-имя',
+          manualName: 'Айгуль',
+          phone: '996555123456',
+          language: 'ky',
+          contactName: 'Из книги',
+          whatsappName: 'Push',
+        }),
+      ),
+    ).toMatchObject({
+      name: 'Instagram-имя',
+      manualName: 'Айгуль',
+      phone: '996555123456',
+      language: 'ky',
+      contactName: 'Из книги',
+      whatsappName: 'Push',
+    });
+  });
+
+  it('keeps what it has', () => {
+    expect(
+      mergedCustomerValues(
+        profile({ manualName: 'Своё', language: 'ru', source: 'ad', sourceNote: 'Весна' }),
+        profile({ manualName: 'Чужое', language: 'ky', source: 'other', sourceNote: 'Осень' }),
+      ),
+    ).toMatchObject({ manualName: 'Своё', language: 'ru', source: 'ad', sourceNote: 'Весна' });
+  });
+
+  it('takes the words about the source with the source, or when the source is the same', () => {
+    expect(
+      mergedCustomerValues(profile(), profile({ source: 'ad', sourceNote: 'Весна' })),
+    ).toMatchObject({ source: 'ad', sourceNote: 'Весна' });
+    expect(
+      mergedCustomerValues(
+        profile({ source: 'ad' }),
+        profile({ source: 'ad', sourceNote: 'Весна' }),
+      ),
+    ).toMatchObject({ source: 'ad', sourceNote: 'Весна' });
+    expect(
+      mergedCustomerValues(
+        profile({ source: 'ad' }),
+        profile({ source: 'referral', sourceNote: 'Сестра' }),
+      ),
+    ).toMatchObject({ source: 'ad', sourceNote: null });
+  });
+
+  it('keeps the earlier consent, and either one alone', () => {
+    const early = new Date('2026-01-01T00:00:00Z');
+    const late = new Date('2026-02-01T00:00:00Z');
+    const consentOf = (a: Date | null, b: Date | null) =>
+      mergedCustomerValues(profile({ consentAt: a }), profile({ consentAt: b })).consentAt;
+    expect(consentOf(late, early)).toEqual(early);
+    expect(consentOf(early, late)).toEqual(early);
+    expect(consentOf(null, late)).toEqual(late);
+    expect(consentOf(late, null)).toEqual(late);
+    expect(consentOf(null, null)).toBeNull();
+  });
+
+  it('asks for the picture again only when the other had one and this one has not', () => {
+    const checked = new Date('2026-01-01T00:00:00Z');
+    expect(
+      mergedCustomerValues(
+        profile({ profileCheckedAt: checked }),
+        profile({ avatarKey: 'whatsapp/avatars/b' }),
+      ),
+    ).toMatchObject({ profileCheckedAt: null });
+    expect(
+      mergedCustomerValues(
+        profile({ avatarKey: 'whatsapp/avatars/a', profileCheckedAt: checked }),
+        profile({ avatarKey: 'whatsapp/avatars/b' }),
+      ),
+    ).toMatchObject({ profileCheckedAt: checked });
+  });
+});
+
+describe('the note of what did not move', () => {
+  const textOf = (survivor: MergeProfile, other: MergeProfile) =>
+    mergeNoteText(survivor, other, mergedCustomerValues(survivor, other));
+
+  it('is not written when nothing is left behind', () => {
+    expect(textOf(profile({ name: 'А' }), profile({ name: 'А', phone: '1' }))).toBeNull();
+    expect(
+      textOf(profile(), profile({ manualName: 'Б', source: 'ad', sourceNote: 'В' })),
+    ).toBeNull();
+  });
+
+  it('names the names, the source and the words that did not move', () => {
+    expect(
+      textOf(
+        profile({ name: 'А', manualName: 'Б', source: 'ad', sourceNote: 'В' }),
+        profile({ name: 'Г', manualName: 'Д', source: 'referral', sourceNote: 'Е' }),
+      ),
+    ).toBe(
+      'При объединении с другой записью не перенесено: имя в панели — Д; имя клиента — Г; источник — Рекомендация; уточнение источника — Е.',
+    );
+  });
+
+  it('stays within the limit of a note, however long the values are', () => {
+    const long = 'я'.repeat(1_000);
+    const text = textOf(
+      profile({ name: 'А', manualName: 'Б', source: 'ad', sourceNote: 'В' }),
+      profile({ name: long, manualName: long, source: 'ad', sourceNote: long }),
+    );
+    expect(text).not.toBeNull();
+    expect(text!.length).toBeLessThanOrEqual(2_000);
+  });
+});

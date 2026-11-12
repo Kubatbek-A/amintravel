@@ -29,7 +29,7 @@ import { FILE_STORAGE, type FileStorage } from '../files/file-storage.js';
 import { ActorNotAdminError, underAdminAccessLock } from '../managers/manager-accounts.service.js';
 import { inBackupWindow } from './attachment-retention.js';
 import { withoutCustomerData } from './data-error.js';
-import { lockIdentities } from './identity-locks.js';
+import { lockIdentitiesOfCustomers } from './identity-locks.js';
 
 /** The name a lead of an erased customer keeps: the column takes no empty name. */
 export const ERASED_LEAD_NAME = '—';
@@ -148,8 +148,13 @@ export class CustomerErasure {
         })
         .from(customerIdentities)
         .where(eq(customerIdentities.customerId, customerId));
+    // The record first, as a merge takes it (stage 8, part 9): a customer without identities has
+    // nothing else that puts the two one after the other.
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtextextended(${`customer:${customerId}`}, 0))`,
+    );
     // The identities first, the rows after: the order in which a message is stored.
-    await lockIdentities(tx, await identitiesOf());
+    await lockIdentitiesOfCustomers(tx, [customerId]);
     const [customer] = await tx
       .select({ id: customers.id, phone: customers.phone, avatarKey: customers.avatarKey })
       .from(customers)
@@ -261,6 +266,9 @@ export class CustomerErasure {
             .set({
               status: 'expired',
               storageKey: null,
+              // A photo of a hotel sent by its link (`linked`): the check of the table wants no link
+              // without that status.
+              sourceUrl: null,
               fileName: null,
               error: null,
               extractStatus: null,

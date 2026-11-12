@@ -115,7 +115,7 @@ function contains(text: string): string {
 }
 
 /** Only digits, as a number is written — the number; anything else — the names and the number. */
-function searchOf(q: string): SQL {
+export function searchOf(q: string): SQL {
   const digits = q.replace(/[\s()+-]/g, '');
   if (/^\d+$/.test(digits)) return sql`${customers.phone} ilike ${contains(digits)}`;
   const pattern = contains(q);

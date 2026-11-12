@@ -472,4 +472,6 @@ export const DealErrorCode = {
   noteNotFound: 'DEAL_NOTE_NOT_FOUND',
   /** 403: only its author or an administrator deletes a note. */
   noteForbidden: 'DEAL_NOTE_FORBIDDEN',
+  /** 409: `reopen` of a deal closed by a merge of its customers: its leads went to the other. */
+  merged: 'DEAL_MERGED',
 } as const;

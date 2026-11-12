@@ -18,6 +18,7 @@ import type { WahaClient } from '../src/channels/whatsapp/waha-client.js';
 import { avatarKeyOf, WhatsAppProfiles } from '../src/channels/whatsapp/whatsapp-profiles.js';
 import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import { CustomerErasure, ERASED_LEAD_NAME } from '../src/conversations/customer-erasure.js';
+import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { MessageChanges } from '../src/conversations/message-changes.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
@@ -616,6 +617,144 @@ describe('the erasure of a customer', () => {
       .from(customers)
       .where(eq(customers.id, seeded.customerId));
     expect(customer).toEqual({ manualName: null });
+  });
+
+  it('locks the identity a message gave the customer while the erasure waited: the next message under it makes a new customer', async () => {
+    const phone = numberOf();
+    const lid = lidOf();
+    const seeded = await fixtures.conversation({ phone, name: 'Асель' });
+    await db.insert(customerIdentities).values({
+      customerId: seeded.customerId,
+      channel: 'whatsapp',
+      kind: 'phone',
+      externalId: phone,
+    });
+    const store = new ConversationsStore(pool, {
+      admits: () => Promise.resolve(true),
+    } as unknown as ContactPolicy);
+    const text = `Паспорт AN${randomUUID().slice(0, 6)}`;
+    let created: string | undefined;
+    // M1: a message under the number and the LID holds the number and gives the customer the LID.
+    const first = await pool.connect();
+    // Stops the erasure at the conversation: the identities and the record are locked already.
+    const stopper = await pool.connect();
+    const free = await pool.connect();
+    const pidOf = async (client: pg.PoolClient) =>
+      (await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
+    const blockedBy = (pid: number) =>
+      vi.waitFor(
+        async () => {
+          const blocked = await free.query(
+            'SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',
+            [pid],
+          );
+          expect(blocked.rows.length).toBeGreaterThan(0);
+        },
+        { timeout: 5_000, interval: 25 },
+      );
+    try {
+      await first.query('BEGIN');
+      await first.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        `whatsapp:phone:${phone}`,
+      ]);
+      await first.query(
+        `INSERT INTO customer_identities (customer_id, channel, kind, external_id)
+         VALUES ($1, 'whatsapp', 'lid', $2)`,
+        [seeded.customerId, lid],
+      );
+      await stopper.query('BEGIN');
+      await stopper.query('SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE', [seeded.id]);
+      const erasing = erase(seeded.customerId, { confirm: 'удалить' });
+      await blockedBy(await pidOf(first));
+      await first.query('COMMIT');
+      await blockedBy(await pidOf(stopper));
+      // M2: under the LID alone, while the erasure is under way.
+      const second = store.recordInbound({
+        channel: 'whatsapp',
+        identities: [{ kind: 'lid', externalId: lid }],
+        name: 'Asel',
+        externalId: `ERASE${randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase()}`,
+        type: 'text',
+        text,
+        occurredAt: new Date(),
+      });
+      // M2 waits for the erasure: the LID (locked by it) or the customer's row.
+      const stopperPid = await pidOf(stopper);
+      await vi.waitFor(
+        async () => {
+          const waiting = await free.query(
+            `SELECT 1 FROM pg_stat_activity a JOIN pg_stat_activity b
+               ON b.pid = ANY(pg_blocking_pids(a.pid))
+             WHERE $1 = ANY(pg_blocking_pids(b.pid))`,
+            [stopperPid],
+          );
+          expect(waiting.rows.length).toBeGreaterThan(0);
+        },
+        { timeout: 5_000, interval: 25 },
+      );
+      await stopper.query('ROLLBACK');
+      expect((await erasing).statusCode).toBe(200);
+      const outcome = await second;
+      if (outcome.outcome !== 'refused') created = outcome.customerId;
+
+      expect(outcome).toMatchObject({ outcome: 'created' });
+      expect(created).not.toBe(seeded.customerId);
+      const [customer] = await db
+        .select({ name: customers.name, erasedAt: customers.erasedAt })
+        .from(customers)
+        .where(eq(customers.id, seeded.customerId));
+      expect(customer!.name).toBeNull();
+      expect(customer!.erasedAt).not.toBeNull();
+      const texts = await db
+        .select({ text: messages.text })
+        .from(messages)
+        .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+        .where(eq(conversations.customerId, seeded.customerId));
+      expect(texts.map((row) => row.text)).not.toContain(text);
+    } finally {
+      await first.query('ROLLBACK').catch(() => undefined);
+      await stopper.query('ROLLBACK').catch(() => undefined);
+      first.release();
+      stopper.release();
+      free.release();
+      if (created !== undefined && created !== seeded.customerId) {
+        await db.delete(conversations).where(eq(conversations.customerId, created));
+        await db.delete(customers).where(eq(customers.id, created));
+      }
+    }
+  });
+
+  it('expires a photo of a hotel sent by its link, and clears the link', async () => {
+    const conversation = await fixtures.conversation({ phone: numberOf(), name: 'Асель' });
+    const [reply] = await db
+      .insert(messages)
+      .values({
+        conversationId: conversation.id,
+        channel: 'whatsapp',
+        direction: 'out',
+        author: 'ai',
+        type: 'image',
+        status: 'sent',
+        occurredAt: PAST,
+      })
+      .returning({ id: messages.id });
+    const [photo] = await db
+      .insert(attachments)
+      .values({
+        messageId: reply!.id,
+        position: 0,
+        status: 'linked',
+        sourceUrl: 'https://img.example.com/hotels/1.jpg',
+      })
+      .returning({ id: attachments.id });
+
+    expect((await erase(conversation.customerId, { confirm: 'удалить' })).statusCode).toBe(200);
+
+    const [left] = await db
+      .select({ status: attachments.status, sourceUrl: attachments.sourceUrl })
+      .from(attachments)
+      .where(eq(attachments.id, photo!.id));
+    expect(left).toEqual({ status: 'expired', sourceUrl: null });
   });
 
   it('erases the events of Instagram that name the customer’s IGSID, and no other', async () => {
