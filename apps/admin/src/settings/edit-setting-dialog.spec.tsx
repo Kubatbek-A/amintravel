@@ -18,13 +18,16 @@ const LIST = {
   })),
 };
 
+/** The address of the page of a group, by the name of its table. */
+const SLUG: Record<string, string> = { WhatsApp: 'whatsapp', Поиск: 'search' };
+
 /** The dialog of one setting, opened from its row in the table of its group. */
 async function openDialog(group: string, label: string) {
   const api = mockFetch();
   api.on('GET', '/auth/me', { status: 200, body: MANAGER });
   api.on('GET', '/settings', { status: 200, body: LIST });
   api.on('GET', '/settings/history', { status: 200, body: { entries: [], nextBefore: null } });
-  const { user } = renderApp('/settings');
+  const { user } = renderApp(`/settings/${SLUG[group]}`);
   const row = await waitFor(() =>
     within(screen.getByRole('table', { name: group })).getByRole('row', {
       name: new RegExp(label),

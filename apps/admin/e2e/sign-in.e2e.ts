@@ -94,7 +94,8 @@ test('an administrator opens an account; the manager has no managers section and
 
     // The administrator switches the account off: the manager's open session ends at once.
     const row = page.getByRole('row', { name: /Менеджер из браузера/ });
-    await row.getByRole('button', { name: 'Отключить' }).click();
+    await row.getByRole('button', { name: /^Действия/ }).click();
+    await page.getByRole('menuitem', { name: 'Отключить' }).click();
     await page
       .getByRole('dialog', { name: 'Отключить учётную запись' })
       .getByRole('button', { name: 'Отключить' })

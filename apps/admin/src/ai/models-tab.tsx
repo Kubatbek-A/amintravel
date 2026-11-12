@@ -12,7 +12,8 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
 import { formatDecimal } from '../format.js';
@@ -136,6 +137,13 @@ const rank = (key: SettingKey): number => {
 export function ModelsTab() {
   const { t } = useTranslation();
   const settings = useSettings();
+  const [params] = useSearchParams();
+  // The setting a search of «Настройки» led to (stage 9, part 2): marked, and scrolled to.
+  const focus = params.get('focus');
+  useEffect(() => {
+    if (focus === null) return;
+    document.getElementById(`setting-${focus}`)?.scrollIntoView({ block: 'center' });
+  }, [focus, settings.data]);
   const [editing, setEditing] = useState<KnownSetting>();
   const known = (settings.data ?? []).filter(
     (setting): setting is KnownSetting =>
@@ -172,7 +180,7 @@ export function ModelsTab() {
                   {t(`ai.settings.sections.${section.key}.intro`)}
                 </Text>
               </Stack>
-              <SettingsList settings={rows} label={title} onEdit={setEditing} />
+              <SettingsList settings={rows} label={title} onEdit={setEditing} focus={focus} />
               {section.key === 'model' && (
                 <Stack gap="xs" mt="xs">
                   <Title order={4}>{t('ai.models.title')}</Title>

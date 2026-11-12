@@ -35,7 +35,8 @@ describe('the erasure of the data of WAHA in «Каналы»', () => {
     });
     const { user } = renderApp('/channels');
 
-    await user.click(await screen.findByRole('button', { name: 'Отвязать и стереть данные WAHA' }));
+    await user.click(await screen.findByRole('button', { name: 'Опасные действия' }));
+    await user.click(screen.getByRole('button', { name: 'Отвязать и стереть данные WAHA' }));
     const dialog = await screen.findByRole('dialog', { name: 'Стереть данные WAHA?' });
     expect(within(dialog).getByText(/На телефоне переписка остаётся/)).toBeInTheDocument();
     const submit = within(dialog).getByRole('button', { name: 'Стереть' });
@@ -63,7 +64,8 @@ describe('the erasure of the data of WAHA in «Каналы»', () => {
     });
     const { user } = renderApp('/channels');
 
-    await user.click(await screen.findByRole('button', { name: 'Отвязать и стереть данные WAHA' }));
+    await user.click(await screen.findByRole('button', { name: 'Опасные действия' }));
+    await user.click(screen.getByRole('button', { name: 'Отвязать и стереть данные WAHA' }));
     const dialog = await screen.findByRole('dialog', { name: 'Стереть данные WAHA?' });
     await user.type(within(dialog).getByRole('textbox'), 'стереть');
     await user.click(within(dialog).getByRole('button', { name: 'Стереть' }));
@@ -79,8 +81,7 @@ describe('the erasure of the data of WAHA in «Каналы»', () => {
     renderApp('/channels');
 
     expect(await screen.findByText('Не подключён')).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: 'Отвязать и стереть данные WAHA' }),
-    ).not.toBeInTheDocument();
+    // No session: nothing to unlink or erase, not even the block of the dangerous actions.
+    expect(screen.queryByRole('button', { name: 'Опасные действия' })).not.toBeInTheDocument();
   });
 });

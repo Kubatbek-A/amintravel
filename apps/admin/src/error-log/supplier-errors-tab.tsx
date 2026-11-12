@@ -14,14 +14,15 @@ import {
   Paper,
   SimpleGrid,
   Stack,
-  Table,
   Text,
 } from '@mantine/core';
 import type { TFunction } from 'i18next';
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { SupplierErrorsFilter } from '../api/error-log.js';
 import { errorMessage } from '../api/error-message.js';
+import { DataTable } from '../ui/data-table.js';
 import { formatDateTime } from '../format.js';
 import { formatDuration, supplierErrorHint, supplierErrorLabel } from './error-log-text.js';
 import { useSupplierErrors } from './use-error-log.js';
@@ -65,7 +66,19 @@ function codes(entry: SupplierErrorEntry, t: TFunction): string {
 /** The failed requests to suppliers, newest first, by supplier and by code. */
 export function SupplierErrorsTab({ suppliers }: { suppliers: SupplierErrorSummary[] }) {
   const { t } = useTranslation();
-  const [filter, setFilter] = useState<SupplierErrorsFilter>({});
+  // The filters live in the address (stage 9, part 2): `?supplier=` and `?code=`.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('code');
+  const filter: SupplierErrorsFilter = {
+    supplierId: params.get('supplier') ?? undefined,
+    code: asked !== null && isLoggedCode(asked) ? asked : undefined,
+  };
+  const setFilter = (name: 'supplier' | 'code', value: string | undefined) => {
+    const next = new URLSearchParams(params);
+    if (value === undefined) next.delete(name);
+    else next.set(name, value);
+    setParams(next, { replace: true });
+  };
   const errors = useSupplierErrors(filter);
 
   let list: ReactNode;
@@ -91,48 +104,70 @@ export function SupplierErrorsTab({ suppliers }: { suppliers: SupplierErrorSumma
         <Text c="dimmed">{t('errorLog.suppliers.empty')}</Text>
       ) : (
         <Stack align="flex-start">
-          <Table.ScrollContainer minWidth={800} w="100%">
-            <Table striped aria-label={t('errorLog.suppliers.table')}>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>{t('errorLog.suppliers.when')}</Table.Th>
-                  <Table.Th>{t('errorLog.suppliers.supplier')}</Table.Th>
-                  <Table.Th>{t('errorLog.suppliers.code')}</Table.Th>
-                  <Table.Th>{t('errorLog.suppliers.action')}</Table.Th>
-                  <Table.Th>{t('errorLog.suppliers.detail')}</Table.Th>
-                  <Table.Th>{t('errorLog.suppliers.duration')}</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {entries.map((entry) => (
-                  <Table.Tr key={entry.id}>
-                    <Table.Td>{formatDateTime(entry.occurredAt)}</Table.Td>
-                    <Table.Td>{entry.supplierName}</Table.Td>
-                    <Table.Td>
-                      <Text size="sm" fw={600}>
-                        {supplierErrorLabel(entry.code, t)}
+          <DataTable
+            rows={entries}
+            rowKey={(entry) => entry.id}
+            label={t('errorLog.suppliers.table')}
+            columns={[
+              {
+                key: 'when',
+                header: t('errorLog.suppliers.when'),
+                width: 170,
+                cell: (entry) => <Text size="sm">{formatDateTime(entry.occurredAt)}</Text>,
+              },
+              {
+                key: 'supplier',
+                header: t('errorLog.suppliers.supplier'),
+                cell: (entry) => <Text size="sm">{entry.supplierName}</Text>,
+              },
+              {
+                key: 'code',
+                header: t('errorLog.suppliers.code'),
+                cell: (entry) => (
+                  <>
+                    <Text size="sm" fw={600}>
+                      {supplierErrorLabel(entry.code, t)}
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                      {supplierErrorHint(entry.code, t)}
+                    </Text>
+                  </>
+                ),
+              },
+              {
+                key: 'detail',
+                header: t('errorLog.suppliers.detail'),
+                cell: (entry) => (
+                  <>
+                    {entry.detail !== null && (
+                      <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+                        {entry.detail}
                       </Text>
-                      <Text size="xs" c="dimmed">
-                        {supplierErrorHint(entry.code, t)}
-                      </Text>
-                    </Table.Td>
-                    <Table.Td>
-                      <Text size="sm" ff="monospace">
-                        {entry.action}
-                      </Text>
-                    </Table.Td>
-                    <Table.Td>
-                      {entry.detail !== null && <Text size="sm">{entry.detail}</Text>}
-                      <Text size="xs" c="dimmed">
-                        {codes(entry, t)}
-                      </Text>
-                    </Table.Td>
-                    <Table.Td>{formatDuration(entry.durationMs, t)}</Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
+                    )}
+                    <Text size="xs" c="dimmed">
+                      {codes(entry, t)}
+                    </Text>
+                  </>
+                ),
+              },
+              {
+                key: 'action',
+                header: t('errorLog.suppliers.action'),
+                from: 1200,
+                cell: (entry) => (
+                  <Text size="sm" ff="monospace" style={{ overflowWrap: 'anywhere' }}>
+                    {entry.action}
+                  </Text>
+                ),
+              },
+              {
+                key: 'duration',
+                header: t('errorLog.suppliers.duration'),
+                from: 1200,
+                cell: (entry) => <Text size="sm">{formatDuration(entry.durationMs, t)}</Text>,
+              },
+            ]}
+          />
           {errors.isFetchNextPageError && (
             <Alert color="red" role="alert">
               {errorMessage(errors.error, t)}
@@ -168,7 +203,7 @@ export function SupplierErrorsTab({ suppliers }: { suppliers: SupplierErrorSumma
           ]}
           onChange={(event) => {
             const value = event.currentTarget.value;
-            setFilter((current) => ({ ...current, supplierId: value === '' ? undefined : value }));
+            setFilter('supplier', value === '' ? undefined : value);
           }}
         />
         <NativeSelect
@@ -183,7 +218,7 @@ export function SupplierErrorsTab({ suppliers }: { suppliers: SupplierErrorSumma
           ]}
           onChange={(event) => {
             const value = event.currentTarget.value;
-            setFilter((current) => ({ ...current, code: isLoggedCode(value) ? value : undefined }));
+            setFilter('code', isLoggedCode(value) ? value : undefined);
           }}
         />
       </Group>

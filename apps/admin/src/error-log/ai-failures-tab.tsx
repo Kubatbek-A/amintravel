@@ -1,11 +1,12 @@
 import type { AiFailure } from '@amin/contracts';
-import { Alert, Anchor, Badge, Button, Center, Loader, Stack, Table, Text } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Center, Loader, Stack, Text } from '@mantine/core';
 import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { errorMessage } from '../api/error-message.js';
 import { formatDateTime } from '../format.js';
+import { DataTable } from '../ui/data-table.js';
 import { useAiFailures } from './use-error-log.js';
 
 /** What failed: the pass of a turn with its model, or a tool by its name. */
@@ -49,36 +50,47 @@ export function AiFailuresTab() {
         <Text c="dimmed">{t('errorLog.ai.empty')}</Text>
       ) : (
         <Stack align="flex-start">
-          <Table.ScrollContainer minWidth={720} w="100%">
-            <Table striped aria-label={t('errorLog.ai.table')}>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>{t('errorLog.ai.when')}</Table.Th>
-                  <Table.Th>{t('errorLog.ai.what')}</Table.Th>
-                  <Table.Th>{t('errorLog.ai.code')}</Table.Th>
-                  <Table.Th>{t('errorLog.ai.conversation')}</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {entries.map((failure) => (
-                  <Table.Tr key={failure.id}>
-                    <Table.Td>{formatDateTime(failure.occurredAt)}</Table.Td>
-                    <Table.Td>{whatFailed(failure, t)}</Table.Td>
-                    <Table.Td>
-                      <Badge variant="light" color="red" style={{ textTransform: 'none' }}>
-                        {failure.code}
-                      </Badge>
-                    </Table.Td>
-                    <Table.Td>
-                      <Anchor component={Link} to={`/conversations/${failure.conversationId}`}>
-                        {failure.customerName ?? t('errorLog.ai.openConversation')}
-                      </Anchor>
-                    </Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
+          <DataTable
+            rows={entries}
+            rowKey={(failure) => failure.id}
+            label={t('errorLog.ai.table')}
+            rowHref={(failure) => `/conversations/${failure.conversationId}`}
+            columns={[
+              {
+                key: 'when',
+                header: t('errorLog.ai.when'),
+                width: 170,
+                cell: (failure) => <Text size="sm">{formatDateTime(failure.occurredAt)}</Text>,
+              },
+              {
+                key: 'what',
+                header: t('errorLog.ai.what'),
+                cell: (failure) => <Text size="sm">{whatFailed(failure, t)}</Text>,
+              },
+              {
+                key: 'code',
+                header: t('errorLog.ai.code'),
+                cell: (failure) => (
+                  <Badge variant="light" color="red">
+                    {failure.code}
+                  </Badge>
+                ),
+              },
+              {
+                key: 'conversation',
+                header: t('errorLog.ai.conversation'),
+                cell: (failure) => (
+                  <Anchor
+                    component={Link}
+                    to={`/conversations/${failure.conversationId}`}
+                    size="sm"
+                  >
+                    {failure.customerName ?? t('errorLog.ai.openConversation')}
+                  </Anchor>
+                ),
+              },
+            ]}
+          />
           {failures.isFetchNextPageError && (
             <Alert color="red" role="alert">
               {errorMessage(failures.error, t)}
@@ -99,7 +111,9 @@ export function AiFailuresTab() {
 
   return (
     <Stack>
-      <Text c="dimmed">{t('errorLog.ai.intro')}</Text>
+      <Text size="sm" c="dimmed">
+        {t('errorLog.ai.intro')}
+      </Text>
       {list}
     </Stack>
   );

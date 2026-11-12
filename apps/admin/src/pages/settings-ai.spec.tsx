@@ -51,43 +51,56 @@ async function open(user: ReturnType<typeof renderApp>['user'], group: string, l
 const bodyOf = (api: FetchMock, key: string) =>
   api.calls().find((call) => call.route === `PUT /api/settings/${key}`)?.body;
 
-describe('the settings of the AI in the «Настройки» section', () => {
+describe('the settings of the AI on «Настройки AI», and of the business on «Настройки»', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
   it('shows the groups of the AI and of the pace with their values', async () => {
     settings();
-    renderApp('/settings');
+    const view = renderApp('/ai/settings');
 
-    const enabled = await waitFor(() => settingRow('AI', 'AI отвечает клиентам'));
-    expect(within(enabled).getAllByText('выключено')).toHaveLength(2);
+    // A switch is flipped in its row; its dialog stays for the reset.
+    const enabled = await waitFor(() => settingRow('Ответы AI', 'AI отвечает клиентам'));
+    expect(within(enabled).getByRole('switch', { name: 'AI отвечает клиентам' })).not.toBeChecked();
     expect(within(enabled).getByRole('button', { name: 'Изменить' })).toBeInTheDocument();
-    expect(within(settingRow('AI', 'Модель')).getAllByText('gpt-6-luna')).toHaveLength(2);
-    expect(within(settingRow('AI', 'Дневной предел расхода')).getAllByText('5 $')).toHaveLength(2);
-    expect(within(settingRow('Темп ответа', 'Ожидание тишины')).getAllByText('8 с')).toHaveLength(
-      2,
-    );
     expect(
-      within(settingRow('Бизнес', 'Часы работы менеджеров')).getAllByText('пн–сб, 09:00–18:00'),
-    ).toHaveLength(2);
+      within(settingRow('Модель и расход', 'Модель')).getByText('gpt-6-luna'),
+    ).toBeInTheDocument();
+    expect(
+      within(settingRow('Модель и расход', 'Дневной предел расхода')).getByText('5 $'),
+    ).toBeInTheDocument();
+    expect(
+      within(settingRow('Темп ответа', 'Ожидание тишины')).getByText('8 с'),
+    ).toBeInTheDocument();
+    view.unmount();
+
+    renderApp('/settings/business');
+    expect(
+      within(await waitFor(() => settingRow('Бизнес', 'Часы работы менеджеров'))).getByText(
+        'пн–сб, 09:00–18:00',
+      ),
+    ).toBeInTheDocument();
+    // The groups of the AI are not on «Настройки» any more.
+    expect(screen.queryByRole('link', { name: 'AI' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Темп ответа' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Медиа' })).not.toBeInTheDocument();
   });
 
-  it('switches the AI on', async () => {
+  it('switches the AI on in its row', async () => {
     const api = settings();
-    const { user } = renderApp('/settings');
-    const dialog = await open(user, 'AI', 'AI отвечает клиентам');
+    const { user } = renderApp('/ai/settings');
+    const row = await waitFor(() => settingRow('Ответы AI', 'AI отвечает клиентам'));
 
-    await user.click(within(dialog).getByRole('switch', { name: 'AI отвечает клиентам' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+    await user.click(within(row).getByRole('switch', { name: 'AI отвечает клиентам' }));
 
     await waitFor(() => expect(bodyOf(api, 'ai.enabled')).toEqual({ value: true }));
   });
 
   it('picks the model and the level of reasoning from the lists of the code', async () => {
     const api = settings();
-    const { user } = renderApp('/settings');
-    const model = await open(user, 'AI', 'Модель');
+    const { user } = renderApp('/ai/settings');
+    const model = await open(user, 'Модель и расход', 'Модель');
     const select = within(model).getByRole('combobox', { name: 'Модель' });
     expect(
       within(select)
@@ -99,7 +112,7 @@ describe('the settings of the AI in the «Настройки» section', () => {
     await user.click(within(model).getByRole('button', { name: 'Сохранить' }));
     await waitFor(() => expect(bodyOf(api, 'ai.model')).toEqual({ value: 'gpt-6.1-sol' }));
 
-    const effort = await open(user, 'AI', 'Уровень рассуждения');
+    const effort = await open(user, 'Модель и расход', 'Уровень рассуждения');
     await user.selectOptions(
       within(effort).getByRole('combobox', { name: 'Уровень рассуждения' }),
       'средний',
@@ -110,7 +123,7 @@ describe('the settings of the AI in the «Настройки» section', () => {
 
   it('changes the days and the hours of work, checking them first', async () => {
     const api = settings();
-    const { user } = renderApp('/settings');
+    const { user } = renderApp('/settings/business');
     const dialog = await open(user, 'Бизнес', 'Часы работы менеджеров');
     const from = within(dialog).getByRole('textbox', { name: /^С/ });
     const to = within(dialog).getByRole('textbox', { name: /^До/ });
@@ -136,7 +149,7 @@ describe('the settings of the AI in the «Настройки» section', () => {
 
   it('changes the texts of the reply promise, each in its field', async () => {
     const api = settings();
-    const { user } = renderApp('/settings');
+    const { user } = renderApp('/settings/business');
     const dialog = await open(user, 'Бизнес', 'Срок ответа после заявки');
     const off = within(dialog).getByRole('textbox', { name: /В нерабочее время/ });
 

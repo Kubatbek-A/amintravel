@@ -1,19 +1,21 @@
 import type { SupplierView } from '@amin/contracts';
 import {
+  ActionIcon,
   Alert,
   Badge,
   Button,
-  Center,
   Group,
-  Loader,
+  Menu,
+  Modal,
   Stack,
-  Table,
+  Switch,
   Text,
-  Title,
+  Tooltip,
+  VisuallyHidden,
 } from '@mantine/core';
+import { IconDots, IconPercentage, IconRefresh } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { errorMessage } from '../api/error-message.js';
 import { formatDecimal } from '../format.js';
 import { CommissionDialog } from '../suppliers/commission-dialog.js';
 import {
@@ -25,6 +27,9 @@ import {
 } from '../suppliers/supplier-text.js';
 import { suppliersErrorMessage } from '../suppliers/suppliers-error.js';
 import { useSuppliers, useSyncSupplier, useUpdateSupplier } from '../suppliers/use-suppliers.js';
+import { type Column, DataTable } from '../ui/data-table.js';
+import { ListState } from '../ui/list-state.js';
+import { Page } from '../ui/page.js';
 
 const HEALTH_COLOR: Record<SupplierHealth, string> = {
   working: 'green',
@@ -33,11 +38,17 @@ const HEALTH_COLOR: Record<SupplierHealth, string> = {
   empty: 'gray',
 };
 
-/** Configured or not, switched on or not. */
-function ConnectionCell({ supplier }: { supplier: SupplierView }) {
+/** The supplier: its name, its code, whether the server has its address and token. */
+function SupplierCell({ supplier }: { supplier: SupplierView }) {
   const { t } = useTranslation();
   return (
     <Stack gap={4} align="flex-start">
+      <Text fw={600} size="sm">
+        {supplier.name}
+      </Text>
+      <Text size="xs" c="dimmed">
+        {supplier.code}
+      </Text>
       {supplier.configured ? (
         <Badge color="green" variant="light">
           {t('suppliers.configured')}
@@ -52,19 +63,12 @@ function ConnectionCell({ supplier }: { supplier: SupplierView }) {
           </Text>
         </>
       )}
-      <Badge color={supplier.enabled ? 'blue' : 'gray'} variant="outline">
-        {supplier.enabled ? t('suppliers.enabled') : t('suppliers.disabled')}
-      </Badge>
-      <Text
-        size="xs"
-        c={supplier.hotelDetails ? undefined : 'dimmed'}
-        title={t('suppliers.hotelDetails.hint')}
-      >
-        {supplier.hotelDetails ? t('suppliers.hotelDetails.on') : t('suppliers.hotelDetails.off')}
-      </Text>
     </Stack>
   );
 }
+
+/** What switching off is about to do, asked before it is done. */
+type Asked = { supplier: SupplierView; what: 'enabled' | 'hotelDetails' };
 
 /** How the catalog is: a badge, then a line for each fact; the sync in the queue, if any. */
 function CatalogCell({ supplier }: { supplier: SupplierView }) {
@@ -101,37 +105,114 @@ export function SuppliersPage() {
   const update = useUpdateSupplier();
   const sync = useSyncSupplier();
   const [editing, setEditing] = useState<SupplierView>();
+  const [asked, setAsked] = useState<Asked>();
 
-  // Only a list that never loaded blocks the page: a failed background refresh keeps it.
-  if (suppliers.data === undefined && !suppliers.isError) {
-    return (
-      <Center py="xl">
-        <Loader aria-label={t('app.loading')} />
-      </Center>
-    );
-  }
-  if (suppliers.data === undefined) {
-    return (
-      <Stack align="flex-start">
-        <Alert color="red" role="alert">
-          {errorMessage(suppliers.error, t)}
-        </Alert>
-        <Button onClick={() => void suppliers.refetch()}>{t('errors.retry')}</Button>
-      </Stack>
-    );
-  }
-  const { unusedEnvIndexes } = suppliers.data;
+  // One change at a time: a second switch elsewhere waits for the first.
+  const busyElsewhere = (supplier: SupplierView) =>
+    update.isPending && update.variables.id !== supplier.id;
+  const change = (supplier: SupplierView, what: Asked['what'], on: boolean) => {
+    // Switching off asks first; switching on is done at once.
+    if (!on) setAsked({ supplier, what });
+    else update.mutate({ id: supplier.id, body: { [what]: true } });
+  };
+
+  const columns: Column<SupplierView>[] = [
+    {
+      key: 'supplier',
+      header: t('suppliers.supplier'),
+      width: 200,
+      cell: (supplier) => <SupplierCell supplier={supplier} />,
+    },
+    {
+      key: 'catalog',
+      header: t('suppliers.catalog'),
+      cell: (supplier) => <CatalogCell supplier={supplier} />,
+    },
+    {
+      key: 'enabled',
+      header: t('suppliers.enabledColumn'),
+      width: 110,
+      cell: (supplier) => (
+        <Switch
+          aria-label={t('suppliers.enabledSwitch', { name: supplier.name })}
+          checked={supplier.enabled}
+          disabled={busyElsewhere(supplier)}
+          onChange={(event) => change(supplier, 'enabled', event.currentTarget.checked)}
+        />
+      ),
+    },
+    {
+      key: 'hotelDetails',
+      header: (
+        <Tooltip label={t('suppliers.hotelDetails.hint')} multiline w={320}>
+          <span>{t('suppliers.hotelDetails.column')}</span>
+        </Tooltip>
+      ),
+      width: 130,
+      cell: (supplier) => (
+        <Switch
+          aria-label={t('suppliers.hotelDetails.switch', { name: supplier.name })}
+          checked={supplier.hotelDetails}
+          disabled={busyElsewhere(supplier)}
+          onChange={(event) => change(supplier, 'hotelDetails', event.currentTarget.checked)}
+        />
+      ),
+    },
+    {
+      key: 'commission',
+      header: t('suppliers.commission'),
+      from: 1200,
+      width: 110,
+      cell: (supplier) => (
+        <Text size="sm">
+          {supplier.commissionPercent === null
+            ? t('suppliers.noCommission')
+            : t('suppliers.percent', { value: formatDecimal(supplier.commissionPercent) })}
+        </Text>
+      ),
+    },
+    {
+      key: 'menu',
+      header: <VisuallyHidden>{t('suppliers.actions')}</VisuallyHidden>,
+      width: 52,
+      cell: (supplier) => (
+        <Menu position="bottom-end">
+          <Menu.Target>
+            <ActionIcon
+              aria-label={t('suppliers.menu', { name: supplier.name })}
+              loading={sync.isPending && sync.variables === supplier.id}
+            >
+              <IconDots size={18} aria-hidden />
+            </ActionIcon>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item
+              leftSection={<IconRefresh size={16} aria-hidden />}
+              disabled={!supplier.configured}
+              onClick={() => sync.mutate(supplier.id)}
+            >
+              {t('suppliers.sync.open')}
+            </Menu.Item>
+            <Menu.Item
+              leftSection={<IconPercentage size={16} aria-hidden />}
+              onClick={() => setEditing(supplier)}
+            >
+              {t('suppliers.edit.open')}
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+      ),
+    },
+  ];
 
   return (
-    <Stack>
-      <Stack gap={4}>
-        <Title order={2}>{t('suppliers.title')}</Title>
-        <Text c="dimmed">{t('suppliers.intro')}</Text>
-      </Stack>
-      {unusedEnvIndexes.length > 0 && (
+    <Page title={t('suppliers.title')} description={t('suppliers.intro')}>
+      {suppliers.data !== undefined && suppliers.data.unusedEnvIndexes.length > 0 && (
         <Alert color="yellow">
           {t('suppliers.unusedEnv', {
-            variables: unusedEnvIndexes.map((index) => `SUPPLIER_${index}_*`).join(', '),
+            variables: suppliers.data.unusedEnvIndexes
+              .map((index) => `SUPPLIER_${index}_*`)
+              .join(', '),
           })}
         </Alert>
       )}
@@ -150,97 +231,19 @@ export function SuppliersPage() {
           {syncResultText(sync.data, t)}
         </Alert>
       )}
-      <Table.ScrollContainer minWidth={900}>
-        <Table striped aria-label={t('suppliers.title')} verticalSpacing="sm">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>{t('suppliers.supplier')}</Table.Th>
-              <Table.Th>{t('suppliers.connection')}</Table.Th>
-              <Table.Th>{t('suppliers.catalog')}</Table.Th>
-              <Table.Th>{t('suppliers.commission')}</Table.Th>
-              <Table.Th>{t('suppliers.actions')}</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {suppliers.data.suppliers.map((supplier) => (
-              <Table.Tr key={supplier.id}>
-                <Table.Td>
-                  <Text fw={500}>{supplier.name}</Text>
-                  <Text size="xs" c="dimmed">
-                    {supplier.code}
-                  </Text>
-                </Table.Td>
-                <Table.Td>
-                  <ConnectionCell supplier={supplier} />
-                </Table.Td>
-                <Table.Td>
-                  <CatalogCell supplier={supplier} />
-                </Table.Td>
-                <Table.Td>
-                  {supplier.commissionPercent === null
-                    ? t('suppliers.noCommission')
-                    : t('suppliers.percent', { value: formatDecimal(supplier.commissionPercent) })}
-                </Table.Td>
-                <Table.Td>
-                  <Stack gap={4} align="flex-start">
-                    <Button
-                      size="xs"
-                      variant="light"
-                      disabled={!supplier.configured}
-                      loading={sync.isPending && sync.variables === supplier.id}
-                      onClick={() => sync.mutate(supplier.id)}
-                    >
-                      {t('suppliers.sync.open')}
-                    </Button>
-                    <Group gap={4} wrap="nowrap">
-                      <Button
-                        size="xs"
-                        variant="subtle"
-                        color={supplier.enabled ? 'red' : undefined}
-                        // One change at a time: a second click elsewhere waits for the first.
-                        disabled={update.isPending && update.variables.id !== supplier.id}
-                        loading={
-                          update.isPending &&
-                          update.variables.id === supplier.id &&
-                          update.variables.body.enabled !== undefined
-                        }
-                        onClick={() =>
-                          update.mutate({ id: supplier.id, body: { enabled: !supplier.enabled } })
-                        }
-                      >
-                        {supplier.enabled ? t('suppliers.switchOff') : t('suppliers.switchOn')}
-                      </Button>
-                      <Button size="xs" variant="subtle" onClick={() => setEditing(supplier)}>
-                        {t('suppliers.edit.open')}
-                      </Button>
-                    </Group>
-                    <Button
-                      size="xs"
-                      variant="subtle"
-                      disabled={update.isPending && update.variables.id !== supplier.id}
-                      loading={
-                        update.isPending &&
-                        update.variables.id === supplier.id &&
-                        update.variables.body.hotelDetails !== undefined
-                      }
-                      onClick={() =>
-                        update.mutate({
-                          id: supplier.id,
-                          body: { hotelDetails: !supplier.hotelDetails },
-                        })
-                      }
-                    >
-                      {supplier.hotelDetails
-                        ? t('suppliers.hotelDetails.switchOff')
-                        : t('suppliers.hotelDetails.switchOn')}
-                    </Button>
-                  </Stack>
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
+      <ListState
+        query={suppliers}
+        empty={(suppliers.data?.suppliers.length ?? 0) === 0}
+        emptyTitle={t('suppliers.empty')}
+      >
+        <DataTable
+          rows={suppliers.data?.suppliers ?? []}
+          rowKey={(supplier) => supplier.id}
+          columns={columns}
+          label={t('suppliers.title')}
+          dimmed={(supplier) => !supplier.enabled}
+        />
+      </ListState>
       {editing && (
         <CommissionDialog
           key={editing.id}
@@ -248,6 +251,31 @@ export function SuppliersPage() {
           onClose={() => setEditing(undefined)}
         />
       )}
-    </Stack>
+      {asked && (
+        <Modal
+          opened
+          onClose={() => setAsked(undefined)}
+          title={t(`suppliers.confirmOff.${asked.what}.title`, { name: asked.supplier.name })}
+        >
+          <Stack>
+            <Text size="sm">{t(`suppliers.confirmOff.${asked.what}.text`)}</Text>
+            <Group justify="flex-end">
+              <Button variant="default" onClick={() => setAsked(undefined)}>
+                {t('suppliers.confirmOff.cancel')}
+              </Button>
+              <Button
+                color="red"
+                onClick={() => {
+                  update.mutate({ id: asked.supplier.id, body: { [asked.what]: false } });
+                  setAsked(undefined);
+                }}
+              >
+                {t('suppliers.confirmOff.submit')}
+              </Button>
+            </Group>
+          </Stack>
+        </Modal>
+      )}
+    </Page>
   );
 }

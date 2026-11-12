@@ -1,5 +1,6 @@
 import type { DeadLetterJob, DeadLetterSource, JobDataField } from '@amin/contracts';
 import {
+  ActionIcon,
   Alert,
   Badge,
   Button,
@@ -9,11 +10,15 @@ import {
   Modal,
   NativeSelect,
   Stack,
-  Table,
   Text,
+  Tooltip,
+  VisuallyHidden,
 } from '@mantine/core';
 import type { TFunction } from 'i18next';
 import { type ReactNode, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { IconPlayerPlay, IconTrash } from '@tabler/icons-react';
+import { DataTable } from '../ui/data-table.js';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
 import { formatDateTime } from '../format.js';
@@ -102,7 +107,15 @@ function JobActionDialog({
  */
 export function DeadLetterTab({ sources }: { sources: DeadLetterSource[] }) {
   const { t } = useTranslation();
-  const [chosen, setChosen] = useState<string>();
+  // The queue chosen lives in the address (stage 9, part 2): `?queue=`.
+  const [params, setParams] = useSearchParams();
+  const chosen = params.get('queue') ?? undefined;
+  const setChosen = (value: string | undefined) => {
+    const next = new URLSearchParams(params);
+    if (value === undefined) next.delete('queue');
+    else next.set('queue', value);
+    setParams(next, { replace: true });
+  };
   // A queue with no jobs left is no longer an option: its filter goes with it, not stays set on
   // a list that is empty and a select that shows «Все».
   const source = sources.some((entry) => entry.name === chosen) ? chosen : undefined;
@@ -133,79 +146,105 @@ export function DeadLetterTab({ sources }: { sources: DeadLetterSource[] }) {
         <Text c="dimmed">{t('errorLog.jobs.empty')}</Text>
       ) : (
         <Stack align="flex-start">
-          <Table.ScrollContainer minWidth={880} w="100%">
-            <Table striped aria-label={t('errorLog.jobs.table')}>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>{t('errorLog.jobs.when')}</Table.Th>
-                  <Table.Th>{t('errorLog.jobs.job')}</Table.Th>
-                  <Table.Th>{t('errorLog.jobs.error')}</Table.Th>
-                  <Table.Th>{t('errorLog.jobs.data')}</Table.Th>
-                  <Table.Th>{t('errorLog.jobs.attempts')}</Table.Th>
-                  <Table.Th>{t('errorLog.jobs.actions')}</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {entries.map((job) => (
-                  <Table.Tr key={job.id}>
-                    <Table.Td>{formatDateTime(job.failedAt)}</Table.Td>
-                    <Table.Td>
-                      <Text size="sm">{queueLabel(job.source, t)}</Text>
-                      {job.redriveConflict && (
-                        <Badge color="yellow" variant="light">
-                          {t('errorLog.jobs.conflict')}
-                        </Badge>
-                      )}
-                    </Table.Td>
-                    <Table.Td>
-                      <Text size="sm">{job.error.message ?? t('errorLog.jobs.noError')}</Text>
-                      {job.error.name !== null && (
-                        <Text size="xs" c="dimmed">
-                          {job.error.name}
+          <DataTable
+            rows={entries}
+            rowKey={(job) => job.id}
+            label={t('errorLog.jobs.table')}
+            columns={[
+              {
+                key: 'when',
+                header: t('errorLog.jobs.when'),
+                width: 150,
+                cell: (job) => <Text size="sm">{formatDateTime(job.failedAt)}</Text>,
+              },
+              {
+                key: 'job',
+                header: t('errorLog.jobs.job'),
+                cell: (job) => (
+                  <>
+                    <Text size="sm">{queueLabel(job.source, t)}</Text>
+                    {job.redriveConflict && (
+                      <Badge color="yellow" variant="light">
+                        {t('errorLog.jobs.conflict')}
+                      </Badge>
+                    )}
+                  </>
+                ),
+              },
+              {
+                key: 'error',
+                header: t('errorLog.jobs.error'),
+                cell: (job) => (
+                  <>
+                    <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+                      {job.error.message ?? t('errorLog.jobs.noError')}
+                    </Text>
+                    {job.error.name !== null && (
+                      <Text size="xs" c="dimmed">
+                        {job.error.name}
+                      </Text>
+                    )}
+                  </>
+                ),
+              },
+              {
+                key: 'data',
+                header: t('errorLog.jobs.data'),
+                from: 1200,
+                cell: (job) => (
+                  <>
+                    {job.data.length === 0 ? (
+                      <Text size="sm">{t('errorLog.jobs.noData')}</Text>
+                    ) : (
+                      job.data.map((field) => (
+                        <Text key={field.key} size="xs" style={{ overflowWrap: 'anywhere' }}>
+                          {fieldText(field, t)}
                         </Text>
-                      )}
-                    </Table.Td>
-                    <Table.Td>
-                      {job.data.length === 0 ? (
-                        <Text size="sm">{t('errorLog.jobs.noData')}</Text>
-                      ) : (
-                        job.data.map((field) => (
-                          <Text key={field.key} size="xs">
-                            {fieldText(field, t)}
-                          </Text>
-                        ))
-                      )}
-                      {job.moreFields > 0 && (
-                        <Text size="xs" c="dimmed">
-                          {t('errorLog.jobs.moreFields', { value: job.moreFields })}
-                        </Text>
-                      )}
-                    </Table.Td>
-                    <Table.Td>{job.attempts ?? '—'}</Table.Td>
-                    <Table.Td>
-                      <Group gap={4} wrap="nowrap">
-                        <Button
-                          size="xs"
-                          variant="subtle"
-                          onClick={() => setActing({ action: 'redrive', job })}
-                        >
-                          {t('errorLog.jobs.redrive.open')}
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant="subtle"
-                          color="red"
-                          onClick={() => setActing({ action: 'remove', job })}
-                        >
-                          {t('errorLog.jobs.remove.open')}
-                        </Button>
-                      </Group>
-                    </Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
+                      ))
+                    )}
+                    {job.moreFields > 0 && (
+                      <Text size="xs" c="dimmed">
+                        {t('errorLog.jobs.moreFields', { value: job.moreFields })}
+                      </Text>
+                    )}
+                  </>
+                ),
+              },
+              {
+                key: 'attempts',
+                header: t('errorLog.jobs.attempts'),
+                from: 1200,
+                align: 'right',
+                cell: (job) => <Text size="sm">{job.attempts ?? '—'}</Text>,
+              },
+              {
+                key: 'actions',
+                header: <VisuallyHidden>{t('errorLog.jobs.actions')}</VisuallyHidden>,
+                width: 84,
+                cell: (job) => (
+                  <Group gap={2} wrap="nowrap" justify="flex-end">
+                    <Tooltip label={t('errorLog.jobs.redrive.open')}>
+                      <ActionIcon
+                        aria-label={t('errorLog.jobs.redrive.open')}
+                        onClick={() => setActing({ action: 'redrive', job })}
+                      >
+                        <IconPlayerPlay size={16} aria-hidden />
+                      </ActionIcon>
+                    </Tooltip>
+                    <Tooltip label={t('errorLog.jobs.remove.open')}>
+                      <ActionIcon
+                        color="red"
+                        aria-label={t('errorLog.jobs.remove.open')}
+                        onClick={() => setActing({ action: 'remove', job })}
+                      >
+                        <IconTrash size={16} aria-hidden />
+                      </ActionIcon>
+                    </Tooltip>
+                  </Group>
+                ),
+              },
+            ]}
+          />
           {jobs.isFetchNextPageError && (
             <Alert color="red" role="alert">
               {errorMessage(jobs.error, t)}
@@ -226,7 +265,9 @@ export function DeadLetterTab({ sources }: { sources: DeadLetterSource[] }) {
 
   return (
     <Stack>
-      <Text c="dimmed">{t('errorLog.jobs.intro')}</Text>
+      <Text size="sm" c="dimmed">
+        {t('errorLog.jobs.intro')}
+      </Text>
       <NativeSelect
         label={t('errorLog.jobs.filterQueue')}
         value={source ?? ''}

@@ -86,6 +86,16 @@ const table = () => screen.getByRole('table', { name: 'Поставщики' });
 const supplierRow = (name: string) => within(table()).getByRole('row', { name: new RegExp(name) });
 const requests = (api: FetchMock, route: string) =>
   api.calls().filter((call) => call.route === route);
+/** An item of the menu «⋯» of a supplier's row. */
+async function menuItem(
+  user: { click: (element: Element) => Promise<void> },
+  name: string,
+  item: string,
+) {
+  const row = await waitFor(() => supplierRow(name));
+  await user.click(within(row).getByRole('button', { name: `Действия: ${name}` }));
+  return screen.getByRole('menuitem', { name: item });
+}
 
 describe('the «Поставщики» section', () => {
   afterEach(() => {
@@ -99,9 +109,10 @@ describe('the «Поставщики» section', () => {
     await user.click(await screen.findByRole('link', { name: 'Поставщики' }));
 
     expect(await screen.findByRole('heading', { name: 'Поставщики' })).toBeInTheDocument();
-    const kompas = supplierRow('Kompas');
+    // The title shows at once; the rows come with the answer.
+    const kompas = await waitFor(() => supplierRow('Kompas'));
     expect(within(kompas).getByText('Настроен')).toBeInTheDocument();
-    expect(within(kompas).getByText('Включён')).toBeInTheDocument();
+    expect(within(kompas).getByRole('switch', { name: 'Включён: Kompas' })).toBeChecked();
     expect(within(kompas).getByText('Работает')).toBeInTheDocument();
     expect(within(kompas).getByText(`Обновлён ${formatDateTime(SYNCED_AT)}`)).toBeInTheDocument();
     // The text matcher reads the no-break space of `4 000` as a plain one.
@@ -132,7 +143,13 @@ describe('the «Поставщики» section', () => {
     expect(within(crystal).getByText('Каталог не загружен')).toBeInTheDocument();
     expect(within(crystal).getByText('Ещё не обновлялся')).toBeInTheDocument();
     expect(within(crystal).getByText('не задана')).toBeInTheDocument();
-    expect(within(crystal).getByRole('button', { name: 'Обновить каталог' })).toBeDisabled();
+  });
+
+  it('offers no sync of the catalog of a supplier the server has no address of', async () => {
+    signedInAdmin();
+    const { user } = renderApp('/suppliers');
+
+    expect(await menuItem(user, 'Crystal Bay', 'Обновить каталог')).toBeDisabled();
   });
 
   it('marks a supplier that refuses us as not working, in Russian, with the details', async () => {
@@ -185,11 +202,15 @@ describe('the «Поставщики» section', () => {
     });
     const { user } = renderApp('/suppliers');
 
+    // Switching off asks first.
     await user.click(
-      within(await waitFor(() => supplierRow('Kompas'))).getByRole('button', {
-        name: 'Отключить',
+      within(await waitFor(() => supplierRow('Kompas'))).getByRole('switch', {
+        name: 'Включён: Kompas',
       }),
     );
+    const dialog = await screen.findByRole('dialog', { name: 'Отключить поставщика «Kompas»?' });
+    expect(requests(api, `PATCH /api/suppliers/${KOMPAS.id}`)).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Выключить' }));
 
     await waitFor(() => {
       expect(requests(api, `PATCH /api/suppliers/${KOMPAS.id}`)).toHaveLength(1);
@@ -213,10 +234,10 @@ describe('the «Поставщики» section', () => {
 
     const kompas = within(await waitFor(() => supplierRow('Kompas')));
     const crystal = within(supplierRow('Crystal Bay'));
-    expect(kompas.getByText('Описания отелей: включены')).toBeInTheDocument();
-    expect(kompas.getByRole('button', { name: 'Выключить описания отелей' })).toBeEnabled();
-    expect(crystal.getByText('Описания отелей: выключены')).toBeInTheDocument();
-    await user.click(crystal.getByRole('button', { name: 'Включить описания отелей' }));
+    expect(kompas.getByRole('switch', { name: 'Описания отелей: Kompas' })).toBeChecked();
+    expect(crystal.getByRole('switch', { name: 'Описания отелей: Crystal Bay' })).not.toBeChecked();
+    // Switching on is done at once, without a question.
+    await user.click(crystal.getByRole('switch', { name: 'Описания отелей: Crystal Bay' }));
 
     await waitFor(() => {
       expect(requests(api, `PATCH /api/suppliers/${CRYSTAL.id}`)).toHaveLength(1);
@@ -240,10 +261,13 @@ describe('the «Поставщики» section', () => {
     );
     const { user } = renderApp('/suppliers');
     const switchOff = (name: string) =>
-      within(supplierRow(name)).getByRole('button', { name: 'Отключить' });
+      within(supplierRow(name)).getByRole('switch', { name: `Включён: ${name}` });
 
     await waitFor(() => supplierRow('Kompas'));
     await user.click(switchOff('Kompas'));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Выключить' }),
+    );
 
     await waitFor(() => {
       expect(switchOff('Crystal Bay')).toBeDisabled();
@@ -262,11 +286,7 @@ describe('the «Поставщики» section', () => {
       body: { supplier: { ...KOMPAS, commissionPercent: 10.25 } },
     });
     const { user } = renderApp('/suppliers');
-    await user.click(
-      within(await waitFor(() => supplierRow('Kompas'))).getByRole('button', {
-        name: 'Изменить комиссию',
-      }),
-    );
+    await user.click(await menuItem(user, 'Kompas', 'Изменить комиссию'));
     const dialog = await screen.findByRole('dialog', { name: 'Комиссия: Kompas' });
     const field = within(dialog).getByRole('textbox', { name: 'Комиссия, %' });
     expect(field).toHaveValue('7,5');
@@ -291,9 +311,7 @@ describe('the «Поставщики» section', () => {
       commissionPercent: 10.25,
     });
 
-    await user.click(
-      within(supplierRow('Kompas')).getByRole('button', { name: 'Изменить комиссию' }),
-    );
+    await user.click(await menuItem(user, 'Kompas', 'Изменить комиссию'));
     const again = await screen.findByRole('dialog', { name: 'Комиссия: Kompas' });
     await user.clear(within(again).getByRole('textbox', { name: 'Комиссия, %' }));
     await user.click(within(again).getByRole('button', { name: 'Сохранить' }));
@@ -314,13 +332,13 @@ describe('the «Поставщики» section', () => {
       body: { queued: true, supplier: queued },
     });
     const { user } = renderApp('/suppliers');
-    const kompas = await waitFor(() => supplierRow('Kompas'));
+    await waitFor(() => supplierRow('Kompas'));
     api.on('GET', '/suppliers', {
       status: 200,
       body: { suppliers: [queued, CRYSTAL], unusedEnvIndexes: [] },
     });
 
-    await user.click(within(kompas).getByRole('button', { name: 'Обновить каталог' }));
+    await user.click(await menuItem(user, 'Kompas', 'Обновить каталог'));
 
     expect(
       await screen.findByText('Обновление каталога «Kompas» поставлено в очередь.'),
@@ -354,7 +372,7 @@ describe('the «Поставщики» section', () => {
     const kompas = await waitFor(() => supplierRow('Kompas'));
     expect(within(kompas).getByText(state)).toBeInTheDocument();
 
-    await user.click(within(kompas).getByRole('button', { name: 'Обновить каталог' }));
+    await user.click(await menuItem(user, 'Kompas', 'Обновить каталог'));
 
     expect(await screen.findByText(answer)).toBeInTheDocument();
   });
@@ -367,11 +385,7 @@ describe('the «Поставщики» section', () => {
     });
     const { user } = renderApp('/suppliers');
 
-    await user.click(
-      within(await waitFor(() => supplierRow('Kompas'))).getByRole('button', {
-        name: 'Обновить каталог',
-      }),
-    );
+    await user.click(await menuItem(user, 'Kompas', 'Обновить каталог'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'У поставщика не заданы адрес и токен: обновлять каталог не с кем. Их задают на сервере.',

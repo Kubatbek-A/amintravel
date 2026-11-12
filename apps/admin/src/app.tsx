@@ -152,10 +152,13 @@ export function AppRoutes() {
           path="settings"
           element={
             <RequireRole role="admin">
-              <SettingsPage />
+              <Outlet />
             </RequireRole>
           }
-        />
+        >
+          <Route index element={<Navigate to="/settings/business" replace />} />
+          <Route path=":group" element={<SettingsPage />} />
+        </Route>
         <Route
           path="channels"
           element={
@@ -168,10 +171,13 @@ export function AppRoutes() {
           path="errors"
           element={
             <RequireRole role="admin">
-              <ErrorsPage />
+              <Outlet />
             </RequireRole>
           }
-        />
+        >
+          <Route index element={<Navigate to="/errors/suppliers" replace />} />
+          <Route path=":tab" element={<ErrorsPage />} />
+        </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

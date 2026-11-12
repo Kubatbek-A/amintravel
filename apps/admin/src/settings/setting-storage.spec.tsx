@@ -52,7 +52,7 @@ describe('the settings of the storage and the privacy', () => {
       status: 200,
       body: LIST.settings.find((setting) => setting.key === 'storage.privacyOperator'),
     });
-    const { user } = renderApp('/settings');
+    const { user } = renderApp('/settings/storage');
     const label = 'Реквизиты для страницы политики';
     const row = await waitFor(() =>
       within(screen.getByRole('table', { name: 'Хранение и приватность' })).getByRole('row', {

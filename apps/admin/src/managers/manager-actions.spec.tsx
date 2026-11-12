@@ -37,6 +37,15 @@ function signedInAdmin(): FetchMock {
 }
 
 const rowOf = (name: string) => screen.getByRole('row', { name: new RegExp(name) });
+/** An action of a row: its menu «⋯» opened, the item found. */
+async function rowAction(
+  user: { click: (element: Element) => Promise<void> },
+  row: HTMLElement | Promise<HTMLElement>,
+  action: string,
+) {
+  await user.click(within(await row).getByRole('button', { name: /^Действия/ }));
+  return screen.getByRole('menuitem', { name: action });
+}
 const requests = (api: FetchMock, route: string) =>
   api.calls().filter((call) => call.route === route);
 
@@ -118,9 +127,7 @@ describe('changing accounts in the «Менеджеры» section', () => {
     const { user } = renderApp('/managers');
 
     await user.click(
-      within(await screen.findByRole('row', { name: /Борис/ })).getByRole('button', {
-        name: 'Изменить',
-      }),
+      await rowAction(user, await screen.findByRole('row', { name: /Борис/ }), 'Изменить'),
     );
     const dialog = await screen.findByRole('dialog', { name: 'Изменить учётную запись' });
     await user.click(within(dialog).getByRole('radio', { name: 'Администратор' }));
@@ -143,7 +150,7 @@ describe('changing accounts in the «Менеджеры» section', () => {
     const header = await screen.findByRole('banner');
     expect(await within(header).findByText('Анна')).toBeInTheDocument();
 
-    await user.click(within(rowOf('Анна')).getByRole('button', { name: 'Изменить' }));
+    await user.click(await rowAction(user, rowOf('Анна'), 'Изменить'));
     const dialog = await screen.findByRole('dialog', { name: 'Изменить учётную запись' });
     const name = within(dialog).getByLabelText('Имя', { exact: false });
     await user.clear(name);
@@ -158,9 +165,10 @@ describe('changing accounts in the «Менеджеры» section', () => {
     const { user } = renderApp('/managers');
 
     const own = await screen.findByRole('row', { name: /Анна/ });
-    expect(within(own).queryByRole('button', { name: 'Отключить' })).not.toBeInTheDocument();
-    expect(within(own).queryByRole('button', { name: 'Сбросить пароль' })).not.toBeInTheDocument();
-    await user.click(within(own).getByRole('button', { name: 'Изменить' }));
+    await user.click(within(own).getByRole('button', { name: /^Действия/ }));
+    expect(screen.queryByRole('menuitem', { name: 'Отключить' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Сбросить пароль' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'Изменить' }));
     const dialog = await screen.findByRole('dialog', { name: 'Изменить учётную запись' });
     expect(within(dialog).getByRole('radio', { name: 'Менеджер' })).toBeDisabled();
     expect(within(dialog).getByText('Свою роль изменить нельзя')).toBeInTheDocument();
@@ -175,9 +183,7 @@ describe('changing accounts in the «Менеджеры» section', () => {
     const { user } = renderApp('/managers');
 
     await user.click(
-      within(await screen.findByRole('row', { name: /Борис/ })).getByRole('button', {
-        name: 'Изменить',
-      }),
+      await rowAction(user, await screen.findByRole('row', { name: /Борис/ }), 'Изменить'),
     );
     const dialog = await screen.findByRole('dialog', { name: 'Изменить учётную запись' });
     await user.click(within(dialog).getByRole('radio', { name: 'Администратор' }));
@@ -194,9 +200,7 @@ describe('changing accounts in the «Менеджеры» section', () => {
     });
     const { user, queryClient } = renderApp('/managers');
     await user.click(
-      within(await screen.findByRole('row', { name: /Борис/ })).getByRole('button', {
-        name: 'Сбросить пароль',
-      }),
+      await rowAction(user, await screen.findByRole('row', { name: /Борис/ }), 'Сбросить пароль'),
     );
     await user.click(
       within(await screen.findByRole('dialog', { name: 'Сбросить пароль' })).getByRole('button', {
@@ -228,9 +232,7 @@ describe('changing accounts in the «Менеджеры» section', () => {
     });
     const { user } = renderApp('/managers');
     await user.click(
-      within(await screen.findByRole('row', { name: /Борис/ })).getByRole('button', {
-        name: 'Сбросить пароль',
-      }),
+      await rowAction(user, await screen.findByRole('row', { name: /Борис/ }), 'Сбросить пароль'),
     );
     await user.click(
       within(await screen.findByRole('dialog', { name: 'Сбросить пароль' })).getByRole('button', {
@@ -292,16 +294,14 @@ describe('changing accounts in the «Менеджеры» section', () => {
     const { user } = renderApp('/managers');
 
     await user.click(
-      within(await screen.findByRole('row', { name: /Борис/ })).getByRole('button', {
-        name: 'Отключить',
-      }),
+      await rowAction(user, await screen.findByRole('row', { name: /Борис/ }), 'Отключить'),
     );
     const dialog = await screen.findByRole('dialog', { name: 'Отключить учётную запись' });
     expect(within(dialog).getByText(/все её сеансы завершатся сразу/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Отмена' }));
     expect(requests(api, `PATCH /api/managers/${BORIS.id}`)).toHaveLength(0);
 
-    await user.click(within(rowOf('Борис')).getByRole('button', { name: 'Отключить' }));
+    await user.click(await rowAction(user, rowOf('Борис'), 'Отключить'));
     await user.click(
       within(await screen.findByRole('dialog', { name: 'Отключить учётную запись' })).getByRole(
         'button',
@@ -323,9 +323,7 @@ describe('changing accounts in the «Менеджеры» section', () => {
     const { user } = renderApp('/managers');
 
     await user.click(
-      within(await screen.findByRole('row', { name: /Вера/ })).getByRole('button', {
-        name: 'Включить',
-      }),
+      await rowAction(user, await screen.findByRole('row', { name: /Вера/ }), 'Включить'),
     );
 
     await waitFor(() => {
@@ -342,9 +340,7 @@ describe('changing accounts in the «Менеджеры» section', () => {
     const { user } = renderApp('/managers');
 
     await user.click(
-      within(await screen.findByRole('row', { name: /Борис/ })).getByRole('button', {
-        name: 'Сбросить пароль',
-      }),
+      await rowAction(user, await screen.findByRole('row', { name: /Борис/ }), 'Сбросить пароль'),
     );
     const dialog = await screen.findByRole('dialog', { name: 'Сбросить пароль' });
     await user.click(within(dialog).getByRole('button', { name: 'Выдать новый пароль' }));
