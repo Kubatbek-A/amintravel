@@ -264,7 +264,8 @@ describe('the «AI» section', () => {
       await screen.findByText('AI не отвечает: дневной предел расхода исчерпан'),
     ).toBeInTheDocument();
     expect(screen.getByText(/Диалогов ждут менеджера: 3/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Открыть раздел «AI»' })).toHaveAttribute(
+    expect(screen.getByText(/«AI-ассистент» → «Настройки AI»/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Открыть «Расход»' })).toHaveAttribute(
       'href',
       '/ai/usage',
     );
