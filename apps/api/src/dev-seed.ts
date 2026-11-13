@@ -13,7 +13,7 @@ import { DEAD_LETTER_QUEUE } from './queue/queues.js';
  * Invented data for looking at the admin panel locally (stage 9, part 2): customers, conversations
  * with long threads, deals, leads, searches, errors, the knowledge base, the use of the AI. Every
  * name, number and text is made up. It writes only to a local database whose name starts with
- * `amin_ui` (seedAllowed), never to the shared `amin` or to a server:
+ * `amin_ui_` (seedAllowed), never to the shared `amin` or to a server:
  *
  *   DATABASE_URL=postgres://amin:amin@127.0.0.1:55432/amin_ui_<date> node dist/dev-seed.js
  *
@@ -24,14 +24,18 @@ import { DEAD_LETTER_QUEUE } from './queue/queues.js';
 /** The password of the seeded accounts: a local database only. */
 export const DEV_PASSWORD = 'amin-ui-local-1';
 
-/** Only a database on this machine whose name starts with `amin_ui`. */
+/**
+ * Only a database on this machine whose name starts with `amin_ui_`. An address with parameters is
+ * refused: `?host=`, `?hostaddr=` or `?dbname=` would send the driver elsewhere.
+ */
 export function seedAllowed(databaseUrl: string): boolean {
   if (!URL.canParse(databaseUrl)) return false;
   const url = new URL(databaseUrl);
   if (!/^postgres(ql)?:$/.test(url.protocol)) return false;
+  if (url.search !== '') return false;
   const host = url.hostname;
   if (host !== '127.0.0.1' && host !== 'localhost') return false;
-  return decodeURIComponent(url.pathname.replace(/^\//, '')).startsWith('amin_ui');
+  return /^amin_ui_[a-z0-9_]+$/.test(decodeURIComponent(url.pathname.replace(/^\//, '')));
 }
 
 type Db = ReturnType<typeof drizzle<typeof schema>>;
@@ -170,7 +174,7 @@ async function seedAccounts(db: Db) {
 async function main() {
   const url = process.env.DATABASE_URL ?? '';
   if (!seedAllowed(url)) {
-    process.stderr.write('dev-seed: только для локальной базы amin_ui*\n');
+    process.stderr.write('dev-seed: только для локальной базы amin_ui_*\n');
     process.exit(2);
   }
   const pool = new pg.Pool({ connectionString: url, max: 2 });
