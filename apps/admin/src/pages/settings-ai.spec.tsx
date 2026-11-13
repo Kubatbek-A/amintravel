@@ -97,6 +97,46 @@ describe('the settings of the AI on «Настройки AI», and of the busine
     await waitFor(() => expect(bodyOf(api, 'ai.enabled')).toEqual({ value: true }));
   });
 
+  it('asks before switching the AI off for every customer', async () => {
+    const api = settings();
+    api.on('GET', '/settings', {
+      status: 200,
+      body: {
+        settings: SETTING_KEYS.map((key) =>
+          key === 'ai.enabled' ? { ...view(key), value: true, overridden: true } : view(key),
+        ),
+      },
+    });
+    const { user } = renderApp('/ai/settings');
+    const row = await waitFor(() => settingRow('Ответы AI', 'AI отвечает клиентам'));
+
+    expect(within(row).getByRole('switch', { name: 'AI отвечает клиентам' })).toBeChecked();
+    await user.click(within(row).getByRole('switch', { name: 'AI отвечает клиентам' }));
+    const dialog = await screen.findByRole('dialog', { name: /Выключить/ });
+    expect(bodyOf(api, 'ai.enabled')).toBeUndefined();
+    await user.click(within(dialog).getByRole('button', { name: 'Отмена' }));
+    expect(bodyOf(api, 'ai.enabled')).toBeUndefined();
+
+    await user.click(within(row).getByRole('switch', { name: 'AI отвечает клиентам' }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: /Выключить/ })).getByRole('button', {
+        name: 'Выключить',
+      }),
+    );
+    await waitFor(() => expect(bodyOf(api, 'ai.enabled')).toEqual({ value: false }));
+  });
+
+  it('says why a switch flipped in its row was refused', async () => {
+    const api = settings();
+    api.on('PUT', '/settings/ai.enabled', { status: 500, body: { code: 'INTERNAL' } });
+    const { user } = renderApp('/ai/settings');
+    const row = await waitFor(() => settingRow('Ответы AI', 'AI отвечает клиентам'));
+
+    await user.click(within(row).getByRole('switch', { name: 'AI отвечает клиентам' }));
+
+    expect(await within(row).findByRole('alert')).toBeInTheDocument();
+  });
+
   it('picks the model and the level of reasoning from the lists of the code', async () => {
     const api = settings();
     const { user } = renderApp('/ai/settings');

@@ -2,7 +2,9 @@ import type { SettingKey, SettingView } from '@amin/contracts';
 import {
   ActionIcon,
   Badge,
+  Button,
   Group,
+  Modal,
   Stack,
   Switch,
   Table,
@@ -11,8 +13,10 @@ import {
   VisuallyHidden,
 } from '@mantine/core';
 import { IconPencil } from '@tabler/icons-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '../format.js';
+import { settingsErrorMessage } from './settings-error.js';
 import { formatSettingValue, settingHint, settingLabel } from './setting-text.js';
 import { useUpdateSetting } from './use-settings.js';
 
@@ -53,17 +57,65 @@ function Changed({ setting }: { setting: KnownSetting }) {
   );
 }
 
-/** A switch flipped in its row: one request, the list reads itself again. */
+/**
+ * The switches whose switching off asks first: the AI stops answering every customer, the voice
+ * messages or the photos stop being read.
+ */
+const CONFIRMED_OFF: ReadonlySet<SettingKey> = new Set([
+  'ai.enabled',
+  'media.voiceEnabled',
+  'media.photoEnabled',
+]);
+
+/**
+ * A switch flipped in its row: one request, the list reads itself again; a refusal is told under
+ * it. Switching off one of CONFIRMED_OFF asks first.
+ */
 function InlineSwitch({ setting, label }: { setting: KnownSetting; label: string }) {
+  const { t } = useTranslation();
   const update = useUpdateSetting();
+  const [asking, setAsking] = useState(false);
   const on = update.isPending ? update.variables.value === true : setting.value === true;
+  const send = (value: boolean) => update.mutate({ key: setting.key, value });
   return (
-    <Switch
-      aria-label={label}
-      checked={on}
-      disabled={update.isPending}
-      onChange={(event) => update.mutate({ key: setting.key, value: event.currentTarget.checked })}
-    />
+    <Stack gap={4}>
+      <Switch
+        aria-label={label}
+        checked={on}
+        disabled={update.isPending}
+        onChange={(event) => {
+          const value = event.currentTarget.checked;
+          if (!value && CONFIRMED_OFF.has(setting.key)) setAsking(true);
+          else send(value);
+        }}
+      />
+      {update.isError && (
+        <Text size="xs" c="red" role="alert">
+          {settingsErrorMessage(update.error, t)}
+        </Text>
+      )}
+      <Modal
+        opened={asking}
+        onClose={() => setAsking(false)}
+        title={t('settings.confirmOff.title', { name: label })}
+      >
+        <Text size="sm">{t('settings.confirmOff.text')}</Text>
+        <Group justify="flex-end" mt="md">
+          <Button variant="default" onClick={() => setAsking(false)}>
+            {t('settings.confirmOff.cancel')}
+          </Button>
+          <Button
+            color="red"
+            onClick={() => {
+              setAsking(false);
+              send(false);
+            }}
+          >
+            {t('settings.confirmOff.confirm')}
+          </Button>
+        </Group>
+      </Modal>
+    </Stack>
   );
 }
 
