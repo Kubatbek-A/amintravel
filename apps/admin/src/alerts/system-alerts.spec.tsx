@@ -28,11 +28,16 @@ describe('the alerts of the platform', () => {
 
   it('tells an administrator what is wrong, what to do, and since when', async () => {
     signedIn(MANAGER, { alerts: [], heldMessages: 0, system: SYSTEM });
-    renderApp('/');
+    const { user } = renderApp('/');
 
-    expect(await screen.findByText('Диск почти заполнен')).toBeInTheDocument();
-    expect(screen.getByText(/Свободно 12 %/)).toBeInTheDocument();
-    expect(screen.getByText('Очередь задач стоит')).toBeInTheDocument();
+    // Two alerts and more fold into one line; it opens them, «Подробнее» — the whole text and time.
+    await user.click(await screen.findByRole('button', { name: /Оповещений: 2/ }));
+    expect(screen.getByText('Диск почти заполнен')).toBeVisible();
+    expect(screen.getByText(/Свободно 12 %/)).toBeVisible();
+    expect(screen.getByText('Очередь задач стоит')).toBeVisible();
+    for (const details of screen.getAllByRole('button', { name: 'Подробнее' })) {
+      await user.click(details);
+    }
     expect(screen.getByText(`Открыта ${formatDateTime(SINCE)}`)).toBeInTheDocument();
     expect(screen.getByText(`Открыта ${formatDateTime(SINCE)} · код ai.reply`)).toBeInTheDocument();
   });

@@ -1,10 +1,17 @@
-import { Alert, Group, Text } from '@mantine/core';
-import { IconAlertCircle, IconInfoCircle } from '@tabler/icons-react';
-import type { ReactNode } from 'react';
+import { ActionIcon, Alert, Box, Group, Text } from '@mantine/core';
+import {
+  IconAlertCircle,
+  IconChevronDown,
+  IconChevronUp,
+  IconInfoCircle,
+} from '@tabler/icons-react';
+import { type ReactNode, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 /**
- * One alert above the page, in a narrow line (stage 9, part 2): what happened in bold, what to do,
- * since when, and where to go. The alert area folds the lines past two (layout/alert-area.tsx).
+ * One alert above the page, in one line (stage 9, part 2): what happened in bold, what to do cut to
+ * the line, and where to go; «Подробнее» opens the whole text and since when. The alert area folds
+ * two alerts and more into one line (layout/alert-area.tsx).
  */
 export function AlertRow({
   color,
@@ -19,35 +26,76 @@ export function AlertRow({
   since?: string;
   action?: ReactNode;
 }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
   const Icon = color === 'red' || color === 'orange' ? IconAlertCircle : IconInfoCircle;
   return (
     <Alert
       data-alert-item
+      data-alert-color={color}
       color={color}
       variant="light"
-      py={6}
+      py={4}
       px="sm"
       mb={6}
-      icon={<Icon size={18} aria-hidden />}
-      styles={{ icon: { marginTop: 2, marginRight: 8 }, wrapper: { alignItems: 'flex-start' } }}
+      icon={<Icon size={16} aria-hidden />}
+      styles={{
+        icon: { marginTop: 3, marginRight: 8, width: 16, height: 16 },
+        wrapper: { alignItems: 'flex-start' },
+        body: { minWidth: 0 },
+      }}
     >
-      <Group gap={4} wrap="wrap" align="baseline" style={{ columnGap: 10 }}>
-        {title !== undefined && (
-          <Text size="sm" fw={600} c={`${color}.9`}>
-            {title}
-          </Text>
+      <Group gap={10} wrap="nowrap" align="flex-start">
+        <Box style={{ flex: 1, minWidth: 0 }}>
+          <Group gap={10} wrap="nowrap" align="baseline">
+            {title !== undefined && (
+              <Text size="sm" fw={600} c={`${color}.9`} style={{ flexShrink: 0 }}>
+                {title}
+              </Text>
+            )}
+            {children !== undefined && (
+              <Text
+                size="sm"
+                component="div"
+                style={
+                  open
+                    ? { flex: 1, minWidth: 0 }
+                    : {
+                        flex: 1,
+                        minWidth: 0,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }
+                }
+              >
+                {children}
+              </Text>
+            )}
+          </Group>
+          {open && since !== undefined && (
+            <Text size="xs" c="dimmed">
+              {since}
+            </Text>
+          )}
+        </Box>
+        {action !== undefined && <Box style={{ flexShrink: 0 }}>{action}</Box>}
+        {(children !== undefined || since !== undefined) && (
+          <ActionIcon
+            variant="subtle"
+            color={color}
+            size="sm"
+            aria-label={open ? t('ui.alerts.collapse') : t('ui.alerts.details')}
+            aria-expanded={open}
+            onClick={() => setOpen((value) => !value)}
+          >
+            {open ? (
+              <IconChevronUp size={14} aria-hidden />
+            ) : (
+              <IconChevronDown size={14} aria-hidden />
+            )}
+          </ActionIcon>
         )}
-        {children !== undefined && (
-          <Text size="sm" component="div">
-            {children}
-          </Text>
-        )}
-        {since !== undefined && (
-          <Text size="xs" c="dimmed">
-            {since}
-          </Text>
-        )}
-        {action}
       </Group>
     </Alert>
   );

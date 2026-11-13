@@ -40,8 +40,10 @@ export const ui = {
     loading: 'Загрузка…',
   },
   alerts: {
-    more: 'Ещё оповещений: {{count}}',
+    count: 'Оповещений: {{count}}',
     less: 'Свернуть оповещения',
+    details: 'Подробнее',
+    collapse: 'Свернуть',
   },
   back: 'Назад',
   more: 'Ещё действия',
