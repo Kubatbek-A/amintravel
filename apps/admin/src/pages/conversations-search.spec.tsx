@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { calls, conversation, customer, OTHER, signedIn } from '../test/conversations.js';
 import { addressNow, renderAt } from '../test/deals.js';
@@ -33,6 +33,25 @@ describe('finding a conversation', () => {
     expect(calls(api, 'GET /api/conversations').at(-1)!.search).toBe(
       '?filter=open&q=%D0%91%D0%B0%D0%BA',
     );
+  });
+
+  it('empties the field when the address loses the search: «Диалоги» of the menu', async () => {
+    const api = signedIn();
+    api.on('GET', '/conversations', { status: 200, body: { conversations: [], nextBefore: null } });
+    const { user } = renderAt('/conversations?q=zz');
+    const field = await screen.findByRole('textbox', { name: 'Поиск по диалогам' });
+    expect(field).toHaveValue('zz');
+
+    await user.click(
+      within(screen.getByRole('navigation', { name: 'Меню' })).getByRole('link', {
+        name: /Диалоги/,
+      }),
+    );
+
+    await waitFor(() => expect(addressNow().get('q')).toBeNull());
+    expect(screen.getByRole('textbox', { name: 'Поиск по диалогам' })).toHaveValue('');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(addressNow().get('q')).toBeNull();
   });
 
   it('reads the search and the channel from the address, and says when nothing is found', async () => {

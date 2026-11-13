@@ -28,6 +28,12 @@ export function LeadsPage() {
   const status = LEAD_STATUSES.find((value) => value === params.get('status'));
   const q = (params.get('q') ?? '').trim();
   const [typed, setTyped] = useState(params.get('q') ?? '');
+  // The address changed by itself (the menu, «Назад»): the field shows its search.
+  const [seen, setSeen] = useState(q);
+  if (q !== seen) {
+    setSeen(q);
+    if (q !== typed.trim()) setTyped(q);
+  }
   const [debounced] = useDebouncedValue(typed, 300);
   const leads = useLeads(status, q === '' ? undefined : q);
   const write = (change: (next: URLSearchParams) => void) => {
