@@ -347,6 +347,28 @@ describe('sending messages (message.send)', () => {
     });
   });
 
+  it('holds the next message of the conversation back while an earlier one waits out the limit (stage 9, part 3)', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+    const first = await aiReply(phone, conversationId);
+    const second = await aiReply(phone, conversationId);
+    channel.failures.push(
+      new ChannelSendError('Instagram limits the rate of messages', true, false, undefined, true),
+    );
+
+    await sender([phone]).send(first, false);
+    expect((await messageOf(first)).status).toBe('queued');
+    await sender([phone]).send(second, false);
+
+    // The second waits for the first: nothing sent yet.
+    expect((await messageOf(second)).status).toBe('queued');
+    expect(channel.sent).toEqual([]);
+    // The limit over: the first goes, then the second.
+    await sender([phone]).send(first, false, false, undefined, 1);
+    await sender([phone]).send(second, false);
+    expect(channel.sent.map((message) => message.messageId)).toEqual([first, second]);
+  });
+
   it('fails a message the channel gives no id for on the last attempt, and sends nothing', async () => {
     const phone = numberOf();
     const messageId = await aiReply(phone, await conversationWith(phone));

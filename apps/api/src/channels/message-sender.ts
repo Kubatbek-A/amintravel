@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { ContactPolicy } from '../conversations/contact-policy.js';
@@ -465,7 +465,10 @@ export class MessageSender {
     let typeFirst = false;
     if (message.typingUntil === null) {
       // The messages of a conversation go in the order they were written: an earlier one still to
-      // go (not typed yet, not held for the channel) goes first.
+      // go (not typed yet, not held for the channel) goes first — and one typed whose send did not
+      // go through and waits for another attempt (no lease): the channel's limit waited out for up
+      // to 10 minutes (stage 9, part 3), a retry. Otherwise the second part of a list, or the next
+      // reply, would go before the first part.
       const [earlier] = await tx
         .select({ id: messages.id })
         .from(messages)
@@ -474,7 +477,10 @@ export class MessageSender {
             eq(messages.conversationId, owner.conversationId),
             eq(messages.direction, 'out'),
             eq(messages.status, 'queued'),
-            isNull(messages.typingUntil),
+            or(
+              isNull(messages.typingUntil),
+              and(lte(messages.typingUntil, now), isNull(messages.sendingUntil)),
+            ),
             isNull(messages.heldAt),
             gt(messages.createdAt, new Date(now.getTime() - ORDER_WINDOW_MS)),
             sql`(${messages.createdAt}, ${messages.id}) < (SELECT m.created_at, m.id FROM messages m WHERE m.id = ${messageId}::uuid)`,
