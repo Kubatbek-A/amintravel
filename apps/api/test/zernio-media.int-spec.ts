@@ -115,7 +115,7 @@ describe('the files of the customers of Instagram (Zernio)', () => {
       { sendText: () => Promise.resolve(), sendImage: () => Promise.resolve() },
       Date.now,
       (url) => {
-        asked.push(String(url));
+        asked.push(url);
         return Promise.resolve(answer());
       },
     );

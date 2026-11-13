@@ -325,7 +325,7 @@ describe('the Zernio client', () => {
         { sendText: () => Promise.resolve(), sendImage: () => Promise.resolve() },
         Date.now,
         (url, init) => {
-          asked.push({ url: String(url), redirect: init?.redirect });
+          asked.push({ url, redirect: init.redirect });
           return Promise.resolve(
             new Response('voice', { status: 200, headers: { 'content-type': 'audio/mp4' } }),
           );

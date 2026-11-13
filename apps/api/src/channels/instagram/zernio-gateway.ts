@@ -79,7 +79,7 @@ export class ZernioGateway implements ChannelGateway {
     private readonly client: Pick<ZernioClient, 'sendText' | 'sendImage'>,
     private readonly now: () => number = Date.now,
     /** Fetches a file of a customer from Instagram's CDN (stage 9, part 3). A test gives its own. */
-    private readonly fetchFile: typeof fetch = fetch,
+    private readonly fetchFile: (url: string, init: RequestInit) => Promise<Response> = fetch,
   ) {}
 
   interpret(event: StoredChannelEvent): Promise<readonly ChannelUpdate[]> {
