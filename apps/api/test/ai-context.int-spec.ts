@@ -202,7 +202,8 @@ describe('the context of a turn', () => {
     expect(turnOf(second)).not.toContain('996555123456');
     expect(first!.promptVersions).toMatchObject({
       'system.role': 2,
-      'system.sales': 2,
+      // Migration 0051 (stage 9, part 3).
+      'system.sales': 3,
       'system.style': 1,
       'system.channel.whatsapp': 4,
     });
