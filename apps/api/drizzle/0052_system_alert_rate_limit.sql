@@ -1,0 +1,4 @@
+-- drizzle-kit (`db:generate --name system_alert_rate_limit`) by schema.ts: the alert of the model's
+-- limit (stage 9, part 3: `model_rate_limited`, three passes in a row within 10 minutes).
+ALTER TABLE "system_alerts" DROP CONSTRAINT "system_alerts_kind_check";--> statement-breakpoint
+ALTER TABLE "system_alerts" ADD CONSTRAINT "system_alerts_kind_check" CHECK ("system_alerts"."kind" in ('whatsapp_down', 'whatsapp_unpaired', 'whatsapp_restricted', 'openai_quota', 'openai_key', 'ai_budget', 'ai_failing', 'model_rate_limited', 'supplier_auth', 'catalog_stale', 'queue_stuck', 'dead_letter', 'delivery_failed', 'lost_messages', 'disk_low', 'backup_stale', 'backup_check_stale', 'public_down', 'probe'));

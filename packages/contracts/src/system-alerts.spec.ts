@@ -7,8 +7,10 @@ const SEEN = '2026-10-17T08:05:00.000Z';
 
 /** The alerts of the platform (stage 6, part 2): a kind, a code, a number and times. */
 describe('the alerts of the platform', () => {
-  it('knows the seventeen rules of system.watch and the probe of the monitor', () => {
-    expect(SYSTEM_ALERT_KINDS).toHaveLength(18);
+  it('knows the eighteen rules of system.watch and the probe of the monitor', () => {
+    // Stage 9, part 3: the limit of the model.
+    expect(SYSTEM_ALERT_KINDS).toHaveLength(19);
+    expect(SYSTEM_ALERT_KINDS).toContain('model_rate_limited');
     expect(SYSTEM_ALERT_KINDS).toContain('openai_quota');
     expect(SYSTEM_ALERT_KINDS).toContain('backup_check_stale');
     expect(SYSTEM_ALERT_KINDS).toContain('probe');

@@ -30,16 +30,17 @@ import {
 } from '../queue/queues.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { parseBackupStatus } from './backup-status.js';
-import type {
-  BackupReading,
-  BudgetReading,
-  ChannelReading,
-  DiskReading,
-  OpenAiReading,
-  PublicReading,
-  QueueReading,
-  Readings,
-  SuppliersReading,
+import {
+  type BackupReading,
+  type BudgetReading,
+  type ChannelReading,
+  type DiskReading,
+  MODEL_RATE_LIMITED_WINDOW_MS,
+  type OpenAiReading,
+  type PublicReading,
+  type QueueReading,
+  type Readings,
+  type SuppliersReading,
 } from './system-rules.js';
 import { SYSTEM_WATCH_OPTIONS, type SystemWatchOptions } from './system-watch-options.js';
 
@@ -165,6 +166,17 @@ export class SystemReadings {
   async #openai(now: Date): Promise<OpenAiReading> {
     const day = new Date(now.getTime() - DAY).toISOString();
     const window = new Date(now.getTime() - AI_FAILING_WINDOW_MS).toISOString();
+    const recent = new Date(now.getTime() - MODEL_RATE_LIMITED_WINDOW_MS).toISOString();
+    // The passes of the turns the model's limit stopped since `from` and since the last pass that
+    // went through (stage 9, part 3).
+    const rateLimited = (from: string) =>
+      sql`(select count(*)::int from ${aiRuns} as limited
+        where limited.created_at > ${from}::timestamptz and limited.status = 'interrupted'
+          and limited.error = 'model_rate_limited' and limited.conversation_id is not null
+          and limited.created_at > coalesce((select max(ok.created_at) from ${aiRuns} as ok
+            where ok.created_at > ${day}::timestamptz and ok.cost_usd > 0
+              and coalesce(ok.error, '') not in ('model_quota_exceeded', 'model_unauthorized', 'model_rate_limited')),
+            '-infinity'::timestamptz))`;
     const last = (aiRunsWhere: SQL, mediaRunsWhere: SQL) =>
       sql`(select ${epochMs(sql`max(at)`)} from (
         select ${aiRuns.createdAt} as at from ${aiRuns}
@@ -179,6 +191,8 @@ export class SystemReadings {
         last_key: number | null;
         last_ok: number | null;
         failed_runs: number;
+        rate_limited: number;
+        rate_limited_recent: number;
       }>(sql`select
         ${last(
           sql`${aiRuns.error} = 'model_quota_exceeded'`,
@@ -197,7 +211,9 @@ export class SystemReadings {
           where ${aiRuns.createdAt} > ${window}::timestamptz and ${aiRuns.status} = 'failed'
             and ${aiRuns.conversationId} is not null
             and coalesce(${aiRuns.error}, '') not in ('model_quota_exceeded', 'model_unauthorized')
-        ) as failed_runs`),
+        ) as failed_runs,
+        ${rateLimited(day)} as rate_limited,
+        ${rateLimited(recent)} as rate_limited_recent`),
     );
     const row = rows[0];
     return {
@@ -205,6 +221,8 @@ export class SystemReadings {
       lastKeyAt: dateOf(row?.last_key ?? null),
       lastOkAt: dateOf(row?.last_ok ?? null),
       failedRuns: row?.failed_runs ?? 0,
+      rateLimited: row?.rate_limited ?? 0,
+      rateLimitedRecent: row?.rate_limited_recent ?? 0,
     };
   }
 

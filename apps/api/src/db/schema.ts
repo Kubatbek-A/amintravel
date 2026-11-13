@@ -1499,6 +1499,7 @@ export const SYSTEM_ALERT_KINDS = [
   'openai_key',
   'ai_budget',
   'ai_failing',
+  'model_rate_limited',
   'supplier_auth',
   'catalog_stale',
   'queue_stuck',
