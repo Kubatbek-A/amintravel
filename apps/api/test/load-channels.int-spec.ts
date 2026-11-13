@@ -22,7 +22,7 @@ import {
   settings,
 } from '../src/db/schema.js';
 import { QueueService } from '../src/queue/queue.module.js';
-import { AI_REPLY_QUEUE, webhookProcessQueue } from '../src/queue/queues.js';
+import { AI_REPLY_QUEUE, MESSAGE_SEND_QUEUE, webhookProcessQueue } from '../src/queue/queues.js';
 import { SettingsService } from '../src/settings/settings.service.js';
 import { createWorkerApp } from '../src/worker/create-worker-app.js';
 import { createLogCapture } from './support/log-capture.js';
@@ -200,6 +200,14 @@ describe('the load of the channels', () => {
     if (customerIds.length > 0) {
       await db.execute(
         sql`DELETE FROM pgboss.job WHERE name = ${AI_REPLY_QUEUE} AND singleton_key IN (SELECT id::text FROM conversations WHERE customer_id IN ${customerIds})`,
+      );
+      // The guard of each lease waits a minute past it: left behind, the guards of these 56 replies
+      // come due in the files that run next, and message.send takes one job a poll there — the
+      // reply of waha-pipeline waited 15 s behind them and failed.
+      await db.execute(
+        sql`DELETE FROM pgboss.job WHERE name = ${MESSAGE_SEND_QUEUE} AND state IN ('created', 'retry')
+              AND data->>'messageId' IN (SELECT m.id::text FROM messages m
+                JOIN conversations c ON c.id = m.conversation_id WHERE c.customer_id IN ${customerIds})`,
       );
       await db.delete(conversations).where(inArray(conversations.customerId, customerIds));
       await db.delete(customers).where(inArray(customers.id, customerIds));
