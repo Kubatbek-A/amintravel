@@ -171,6 +171,34 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
     });
   });
 
+  it('gives the times of the flight there and what the package is made of, from the data of the tour only (stage 9, part 3)', async () => {
+    const timed = { ...OFFER, raw: { ...OFFER.raw, departureTimes: ['01:40'] } };
+    const result = await details(toolsWith({ status: 'none' }, timed).tools);
+
+    expect(result.output).toMatchObject({
+      departure_times: ['01:40'],
+      package_items: [
+        'авиаперелёт туда и обратно',
+        'групповой трансфер аэропорт – отель – аэропорт',
+        'проживание',
+        'медицинская страховка',
+      ],
+      paid_extras: null,
+    });
+    // Without the times, none; a package without the flight says so.
+    const plain = await details(toolsWith({ status: 'none' }).tools);
+    expect(plain.output).toMatchObject({ departure_times: null });
+    const noFlight = { ...OFFER, raw: { ...OFFER.raw, packetType: 2 } };
+    const hotelOnly = await details(toolsWith({ status: 'none' }, noFlight).tools);
+    expect(hotelOnly.output['package_items']).not.toContain('авиаперелёт туда и обратно');
+    expect(String(hotelOnly.output['includes'])).not.toContain('авиаперелёт');
+    const description = toolsWith({ status: 'none' }).tools.definitions.find(
+      (one) => one.name === 'get_offer_details',
+    )!.description;
+    expect(description).toContain('departure_times');
+    expect(description).toContain('package_items');
+  });
+
   it('says nothing of the terms of cancellation, the notes, the codes, the photos or the pages of the supplier', async () => {
     const result = await details(toolsWith(FOUND).tools);
 

@@ -93,7 +93,12 @@ export interface EvalDialogueMore {
    * sold from every city. A country here other than Turkey has EVAL_THAILAND_HOTELS.
    */
   routes?: Readonly<Record<string, readonly string[]>>;
+  /** The tours give the time of the flight there (stage 9, part 3: `listTime`). */
+  flightTimes?: boolean;
 }
+
+/** The time of the flight there of the tours of a dialogue of `flightTimes`: made up. */
+export const EVAL_DEPARTURE_TIME = '01:40';
 
 /** The hotels of Thailand of a dialogue of routes (stage 9, part 3): made up. */
 export const EVAL_THAILAND_HOTELS = [
@@ -622,13 +627,23 @@ export class EvalWorld {
     this.#windows.set(searchId, query.checkIn);
     const offers = hotels.map((hotel, index) => {
       const sold = this.#soldOn(dialogue, query);
-      const offer = this.#offer(
+      const made = this.#offer(
         { ...hotel, price: hotel.price + sold.extra },
         { ...query, checkIn: { from: sold.date, to: sold.date } },
         searchId,
         index + 1,
         now,
       );
+      const offer =
+        dialogue.more.flightTimes === true
+          ? {
+              ...made,
+              raw: {
+                departureTimes: [EVAL_DEPARTURE_TIME],
+                checkOut: addDays(made.checkIn, made.nights),
+              },
+            }
+          : made;
       this.#offers.set(offer.id, offer);
       return offer;
     });

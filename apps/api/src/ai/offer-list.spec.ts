@@ -464,3 +464,44 @@ describe('the list of the offers in Instagram, whole (stage 9, part 3)', () => {
     expect(whatsapp.text.split('\n')[0]).toBe('28.12.2026-05.01.2027');
   });
 });
+
+describe('the time of the flight there in the list (stage 9, part 3)', () => {
+  const timed = (extra: Partial<ListedOffer>, times?: string[]) =>
+    offer({
+      ...extra,
+      raw: { ...(offer().raw as object), ...(times ? { departureTimes: times } : {}) },
+    });
+
+  it('writes the time of the flight under each hotel of WhatsApp when the data has it', () => {
+    const text = offerListText({
+      kind: 'hotels',
+      offers: [timed({}, ['01:40']), timed({ id: 't2', index: 2 })],
+      links: new Map(),
+      place: 'Хайнань',
+      departure: 'Алматы',
+    });
+
+    expect(text.split('\n')).toContain('🕐 вылет 28.12 в 01:40');
+    expect(text.match(/🕐/gu)).toHaveLength(1);
+  });
+
+  it('writes it in the line of the dates of Instagram and of the dates of one hotel', () => {
+    const instagram = offerList({
+      kind: 'hotels',
+      offers: [timed({}, ['01:40'])],
+      links: new Map(),
+      place: 'Хайнань',
+      departure: 'Алматы',
+      channel: 'instagram',
+    })!;
+    expect(instagram.text).toContain('28.12, вылет 01:40, 8 ночей');
+    const dates = offerListText({
+      kind: 'hotel_dates',
+      offers: [timed({}, ['01:40'])],
+      links: new Map(),
+      place: null,
+      departure: 'Алматы',
+    });
+    expect(dates).toContain('№1 28.12, вылет 01:40 — 8 ночей');
+  });
+});

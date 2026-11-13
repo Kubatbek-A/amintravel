@@ -301,6 +301,9 @@ export function offerListText(input: OfferListInput): string {
       const stay = stays[at]!;
       lines.push(`📅 ${datesOf(stay)}, ${nightsWords(stay.nights, stay.hotelNights)}`);
     }
+    // The time of the flight there, when the data of the tour has it (stage 9, part 3).
+    const time = raws[at]!.departureTimes?.[0];
+    if (time !== undefined) lines.push(`🕐 вылет ${shortDayOf(offer.checkIn)} в ${time}`);
     // The airline of each tour when they differ (part 5i — the owner: «сразу указывал перелёты»).
     const ownAirline = airline === undefined ? airlineOf(raws[at]!.tour) : undefined;
     if (ownAirline !== undefined) lines.push(`✈️ ${ownAirline}`);
@@ -317,6 +320,11 @@ export function offerListText(input: OfferListInput): string {
 
 /** `2026-01-12` → `12.01`: a date of a list of one hotel, its year in the head. */
 const shortDayOf = (iso: string): string => dayOf(iso).slice(0, 5);
+/** «вылет 01:40» of an offer whose tour gives the time of the flight there (stage 9, part 3). */
+const timeWords = (offer: ListedOffer): string[] => {
+  const time = readOfferRaw(offer.raw).departureTimes?.[0];
+  return time === undefined ? [] : [`вылет ${time}`];
+};
 
 /**
  * The list of the dates of one hotel (stage 9, part 1: `find_hotel_tours`): the head — the hotel
@@ -361,7 +369,7 @@ function hotelDatesText(
       ...(oneRoom || rooms[at] === '' ? [] : [rooms[at]!]),
     ].join(', ');
     lines.push(
-      `${offerLabel(offer.index)} ${shortDayOf(offer.checkIn)} — ${stay} — ${formatMoney(offer.price, offer.currency)}`,
+      `${offerLabel(offer.index)} ${[shortDayOf(offer.checkIn), ...timeWords(offer)].join(', ')} — ${stay} — ${formatMoney(offer.price, offer.currency)}`,
     );
   }
   return lines.join('\n');
@@ -442,6 +450,7 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       `${offerLabel(offer.index)} ${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` — ${supplierCase(resort)}`}`,
       [
         shortDayOf(offer.checkIn),
+        ...timeWords(offer),
         `${offer.nights} ${plural(offer.nights, 'ночь', 'ночи', 'ночей')}`,
         mealWords(offer.meal),
         ...(room === '' ? [] : [room]),

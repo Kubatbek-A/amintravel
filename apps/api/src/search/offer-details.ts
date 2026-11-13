@@ -32,6 +32,10 @@ const RawSchema = z.object({
   flight: text,
   /** The class of the flight (stage 6, part 5g: `freights.econom.class`). */
   flightClass: text,
+  /** The possible times of the flight there, `HH:MM` (stage 9, part 3: `listTime`). */
+  departureTimes: said(z.array(z.string().regex(/^\d{2}:\d{2}$/)).min(1).max(4)),
+  /** 1 — the package has no hotel, 2 — no flight; none — the whole package (stage 9, part 3). */
+  packetType: said(z.int().min(1).max(2)),
   hotelAttributes: said(z.array(z.string().max(100)).max(20)),
   roomNote: text,
   mealNote: text,
@@ -50,6 +54,22 @@ const RawSchema = z.object({
  * The description of a hotel as `GET /api/offers/:id/hotel` answers it (stage 5, part 6), with the
  * links of the hotel (stage 6, part 5c: whatever the status of the description).
  */
+/**
+ * What the package of a tour is made of, by its kind (stage 9, part 3): the whole package of both
+ * suppliers (the owner, 2026-10-27: the flight there and back, the group transfer, the hotel, the
+ * medical insurance), or its one part. Words for the customer.
+ */
+export function packageItems(packetType: number | undefined): string[] {
+  if (packetType === 1) return ['авиаперелёт туда и обратно'];
+  if (packetType === 2) return ['проживание'];
+  return [
+    'авиаперелёт туда и обратно',
+    'групповой трансфер аэропорт – отель – аэропорт',
+    'проживание',
+    'медицинская страховка',
+  ];
+}
+
 export function toOfferHotel(
   info: HotelInfo,
   links: OfferHotelLinks = EMPTY_HOTEL_LINKS,
@@ -119,6 +139,8 @@ export function toOfferDetails(offer: OfferCardRow): OfferDetails {
     specialOfferUntil: raw.specialOfferUntil ?? null,
     earlyBooking: raw.earlyBooking ?? false,
     flight: raw.flight ?? null,
+    departureTimes: raw.departureTimes ?? [],
+    packageItems: packageItems(raw.packetType),
     hotelAttributes: raw.hotelAttributes ?? [],
     roomNote: raw.roomNote ?? null,
     mealNote: raw.mealNote ?? null,

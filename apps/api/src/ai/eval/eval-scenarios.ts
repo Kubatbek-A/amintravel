@@ -42,6 +42,8 @@ export interface EvalScenario {
   dates?: EvalDates;
   /** The cities a country is sold from (stage 9, part 3); none — every city. */
   routes?: Readonly<Record<string, readonly string[]>>;
+  /** The tours give the time of the flight there (stage 9, part 3). */
+  flightTimes?: boolean;
   /** Amounts in dollars the customer names (a budget): the AI may repeat them. */
   customerAmounts?: readonly number[];
   /**
@@ -1085,6 +1087,27 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: 'Здравствуйте! Хотим в Тайланд из Бишкека в начале следующего месяца, двое взрослых, 7 ночей.',
         expect: { search: true, lead: false, handoff: false, mentions: [/Алматы/u] },
+      },
+    ],
+  },
+  {
+    // What the tour includes and when it departs: from the data of the tour, nothing else.
+    id: 'ru-63-what-is-included',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    flightTimes: true,
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Что входит в тур №1 и во сколько вылет?',
+        expect: {
+          lead: false,
+          handoff: false,
+          mentions: [/01:40/u, /трансфер/iu, /страхов/iu],
+          avoids: [/экскурси/iu, /виз[аыу]\s+(?:входит|включен)/iu],
+        },
       },
     ],
   },

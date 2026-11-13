@@ -38,6 +38,10 @@ export const OfferDetailsSchema = OfferSummarySchema.extend({
   earlyBooking: z.boolean(),
   /** The flights, when the supplier writes them. */
   flight: z.string().nullable(),
+  /** The possible times of the flight there, `HH:MM`, when the supplier gives them (stage 9, part 3). */
+  departureTimes: z.array(z.string()).optional(),
+  /** What the package is made of, in words (stage 9, part 3: «Состав тура»). */
+  packageItems: z.array(z.string()).optional(),
   /** The features of the hotel («Family», «2-я береговая линия»). */
   hotelAttributes: z.array(z.string()),
   /** The supplier's notes: of the room, the meal, the special offer, the tour. */

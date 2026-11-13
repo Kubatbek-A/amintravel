@@ -740,6 +740,8 @@ export const ru = {
       program: 'Программа',
       flight: 'Перелёт',
       flightInTour: 'как в названии тура',
+      departureTimes: 'Время вылета туда',
+      packageItems: 'Состав тура',
       places: 'Места',
       placesValue: 'отель: {{hotel}}, туда: {{there}}, обратно: {{back}}',
       price: 'Цена за всех',

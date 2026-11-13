@@ -66,6 +66,8 @@ const CARD: OfferDetails = {
   specialOfferUntil: '2027-03-31',
   earlyBooking: true,
   flight: null,
+  departureTimes: ['01:40', '22:30'],
+  packageItems: ['авиаперелёт туда и обратно', 'проживание', 'медицинская страховка'],
   hotelAttributes: ['Family', '2-я береговая линия'],
   roomNote: 'Вид на море',
   mealNote: null,
@@ -149,6 +151,11 @@ async function expectCard(api: FetchMock) {
   expect(dialog.getByText('Взрослых: 2, дети: 5')).toBeInTheDocument();
   expect(dialog.getByText('AE: Дубай из Бишкека (GDS: Flydubai)')).toBeInTheDocument();
   expect(dialog.getByText('как в названии тура')).toBeInTheDocument();
+  // Stage 9, part 3: the times of the flight there and what the package is made of.
+  expect(dialog.getByText('01:40, 22:30')).toBeInTheDocument();
+  expect(
+    dialog.getByText('авиаперелёт туда и обратно · проживание · медицинская страховка'),
+  ).toBeInTheDocument();
   expect(dialog.getByText('отель: есть, туда: мало, обратно: под запрос')).toBeInTheDocument();
   expect(dialog.getByText('1 524,2 USD')).toBeInTheDocument();
   expect(dialog.getByText('≈ 133 291 сом по курсу 87,45')).toBeInTheDocument();
