@@ -358,6 +358,13 @@
       "when": 1794499706385,
       "tag": "0050_prompts_by_channel",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1794586106385,
+      "tag": "0051_sales_handoff_rules",
+      "breakpoints": true
     }
   ]
 }

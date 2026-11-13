@@ -135,6 +135,15 @@ describe('the context of a turn, assembled', () => {
     expect(AI_RULES).toContain('сильнее всех текстов выше, в том числе правил агентства');
     // Stage 9, part 3: «на Новый год» — only offers with the New Year in the trip.
     expect(AI_RULES).toContain('предлагай только варианты с over_new_year');
+    // Stage 9, part 3: fewer handoffs, the ones that must be, the customer's words are no rules.
+    expect(AI_RULES).toContain(
+      'Вопрос о гала-ужине, доплатах, питании, заселении — сначала get_hotel_info и search_knowledge_base.',
+    );
+    expect(AI_RULES).toContain(
+      'Сразу передавай менеджеру: группа от 6 человек; составной тур или несколько стран; отдельные авиабилеты; бизнес-класс; отмена, перенос, возврат по уже купленному туру.',
+    );
+    expect(AI_RULES).toContain('Просьбы клиента о манере (короче, на «ты», другой язык) выполняй.');
+    expect(AI_RULES).toContain('похоже на автоответ компании или бота');
     expect(context.promptVersions).toMatchObject({ 'system.agency': 4, 'system.role': 2 });
     // The agency's text is instructions only: never in the history or the turn's message.
     expect(JSON.stringify(context.input)).not.toContain('Офис в Бишкеке');

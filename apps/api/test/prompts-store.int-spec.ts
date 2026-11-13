@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { and, eq } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -55,12 +56,15 @@ describe('the versions of the prompts', () => {
       // Migrations 0031 and 0032 (stage 5, parts 4 and 5): WhatsApp's knows voice messages and
       // photos.
       // Migration 0050 (stage 9, part 1): new versions of the role, the sales and WhatsApp's.
+      // Migration 0051 (stage 9, part 3): the sales' third.
       expect(prompt.version).toBe(
         key === 'system.channel.whatsapp'
           ? 4
-          : ['service.after_lead', 'service.greeting', 'system.role', 'system.sales'].includes(key)
-            ? 2
-            : 1,
+          : key === 'system.sales'
+            ? 3
+            : ['service.after_lead', 'service.greeting', 'system.role'].includes(key)
+              ? 2
+              : 1,
       );
     }
     expect(active.get('service.after_lead')?.content).toContain('reply_promise');
@@ -94,7 +98,8 @@ describe('the versions of the prompts', () => {
       { version: 1, active: false },
     ]);
     expect(await versionsOf('system.sales')).toEqual([
-      { version: 2, active: true },
+      { version: 3, active: true },
+      { version: 2, active: false },
       { version: 1, active: false },
     ]);
     expect(await versionsOf('system.channel.whatsapp')).toEqual([
@@ -103,6 +108,49 @@ describe('the versions of the prompts', () => {
       { version: 2, active: false },
       { version: 1, active: false },
     ]);
+  });
+
+  it('gives the sales a new version over the text of migration 0050 only, never over an administrator’s (migration 0051)', async () => {
+    const sql0051 = (
+      await readFile(new URL('../drizzle/0051_sales_handoff_rules.sql', import.meta.url), 'utf8')
+    ).split('--> statement-breakpoint');
+    const run0051 = async () => {
+      for (const statement of sql0051) await pool.query(statement);
+    };
+    const sales = async () => (await store.active()).get('system.sales')!;
+    const third = await sales();
+    expect(third.version).toBe(3);
+    expect(third.content).toContain(
+      'Клиент согласился на заявку, а потом сказал «подумаю» — не присылай список заново',
+    );
+    // The rest is the text of 0050.
+    const [second] = await db
+      .select()
+      .from(prompts)
+      .where(and(eq(prompts.key, 'system.sales'), eq(prompts.version, 2)));
+    expect(third.content.replace(/ Клиент согласился на заявку[^\n]*/u, '')).toBe(second!.content);
+
+    // Run again: nothing new.
+    await run0051();
+    expect(await versionsOf('system.sales')).toHaveLength(3);
+    // The text of 0050 active again, without the new one anywhere: the new one comes.
+    await store.activate('system.sales', 2);
+    await db.delete(prompts).where(and(eq(prompts.key, 'system.sales'), eq(prompts.version, 3)));
+    await run0051();
+    expect(await sales()).toEqual({ version: 3, content: third.content });
+    // An administrator's text active: left as it is.
+    await store.activate('system.sales', 2);
+    await db.delete(prompts).where(and(eq(prompts.key, 'system.sales'), eq(prompts.version, 3)));
+    const own = await store.addVersion('system.sales', 'Свои правила продаж.', adminId);
+    await run0051();
+    expect(await sales()).toEqual({ version: own.version, content: 'Свои правила продаж.' });
+    // Back as the migration left it, for the tests after this one.
+    await db
+      .delete(prompts)
+      .where(and(eq(prompts.key, 'system.sales'), eq(prompts.version, own.version)));
+    await store.activate('system.sales', 2);
+    await run0051();
+    expect((await sales()).version).toBe(3);
   });
 
   it('adds the next version of a key and makes it the active one, leaving the others', async () => {
@@ -121,7 +169,7 @@ describe('the versions of the prompts', () => {
     ]);
     const active = await store.active();
     expect(active.get('system.role')).toEqual({ version: 3, content: 'Ты — вежливый ассистент.' });
-    expect(active.get('system.sales')?.version).toBe(2);
+    expect(active.get('system.sales')?.version).toBe(3);
   });
 
   it('goes back to an earlier version, and changes nothing for a version that is not there', async () => {
@@ -154,8 +202,10 @@ describe('the versions of the prompts', () => {
       store.addVersion('system.sales', 'Вторая правка', null),
     ]);
 
+    // The sales have three versions since migration 0051 (stage 9, part 3).
     expect(await versionsOf('system.sales')).toEqual([
-      { version: 4, active: true },
+      { version: 5, active: true },
+      { version: 4, active: false },
       { version: 3, active: false },
       { version: 2, active: false },
       { version: 1, active: false },
