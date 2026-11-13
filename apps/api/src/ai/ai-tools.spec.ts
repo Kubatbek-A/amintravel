@@ -3,6 +3,7 @@ import {
   type OfferSummary,
   type SearchOptionsResponse,
   type SearchQuery,
+  type SearchResponse,
   type SearchResults,
   type SettingKey,
   settingDefinition,
@@ -107,6 +108,8 @@ const toolsFinding = (
     /** The results of each search by its query, instead of `results` (part 5i). */
     answer?: (query: SearchQuery) => SearchResults;
     datePrices?: { checkIn: string; price: number; currency: string }[];
+    /** The cities the country is sold from (stage 9, part 3). */
+    departuresTo?: string[];
   } = {},
 ) => {
   let numbered = false;
@@ -119,6 +122,9 @@ const toolsFinding = (
       ...(options.datePrices === undefined
         ? {}
         : { datePrices: () => Promise.resolve(options.datePrices!) }),
+      ...(options.departuresTo === undefined
+        ? {}
+        : { departuresTo: () => Promise.resolve(options.departuresTo!) }),
     },
     { options: unused },
     {
@@ -749,5 +755,111 @@ describe('the directions not sold now (stage 6, part 5l)', () => {
 
       expect(called).toEqual(['create', 'variantsOf']);
     });
+  });
+});
+
+describe('a direction not sold from the customer’s city (stage 9, part 3)', () => {
+  const context = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12' };
+  const found: SearchResults = {
+    kind: 'results',
+    searchId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f00',
+    partial: false,
+    cached: false,
+    searchedAt: '2026-10-14T05:00:00.000Z',
+    suppliers: [],
+    total: 1,
+    offers: [{ ...OFFER, resort: 'Пхукет' }],
+  };
+  const unknown = {
+    kind: 'unknown' as const,
+    field: 'country' as const,
+    values: ['Тайланд'],
+    options: ['Турция'],
+  };
+  const failed: SearchResults = {
+    ...found,
+    total: 0,
+    offers: [],
+    suppliers: [
+      {
+        supplier: 'kompas',
+        name: 'Kompas',
+        outcome: 'failed',
+        requests: 1,
+        offers: 0,
+        narrowed: false,
+        error: 'timeout',
+        busy: false,
+        skipReason: null,
+      },
+    ],
+  };
+  const thailand = JSON.stringify({
+    ...SEARCH,
+    country: 'Тайланд',
+    budget_max: null,
+    budget_currency: null,
+    destination: 'Пхукет',
+  });
+  const fromAlmaty = (bishkek: SearchResponse) => (query: SearchQuery) =>
+    (query.departure === 'Алматы' ? found : bishkek) as SearchResults;
+
+  it('searches from the first city of the setting that sells it, and says so: the list is of that city', async () => {
+    searched.length = 0;
+    const result = await toolsFinding(found, {
+      answer: fromAlmaty(unknown as never),
+      departuresTo: ['Алматы', 'Астана'],
+    }).call('search_tours', thailand, context);
+
+    expect(searched.map((one) => (one.query as SearchQuery).departure)).toEqual([
+      'Бишкек',
+      'Алматы',
+    ]);
+    expect(result.output).toMatchObject({
+      status: 'found',
+      departure_used: 'Алматы',
+      departure_changed: true,
+    });
+    expect(result.output['departure_note']).toBe(
+      'Из Бишкека это направление сейчас не продаётся. Варианты найдены с вылетом из Алматы. Скажи об этом клиенту первой строкой и спроси, подходит ли вылет оттуда.',
+    );
+    expect(result.list!.text.split('\n')[1]).toBe('Пхукет из Алматы');
+    expect(result.handoff).toBeUndefined();
+  });
+
+  it('tries the city of the setting once when every supplier from the customer’s failed', async () => {
+    searched.length = 0;
+    const result = await toolsFinding(found, {
+      answer: fromAlmaty(failed),
+      departuresTo: ['Бишкек', 'Алматы'],
+    }).call('search_tours', thailand, context);
+
+    expect(searched).toHaveLength(2);
+    expect(result.output).toMatchObject({ departure_used: 'Алматы', departure_changed: true });
+    expect(String(result.output['departure_note'])).toContain('поставщики сейчас не отвечают');
+  });
+
+  it('says where it is sold from when no city of the setting sells it, without a manager', async () => {
+    const result = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: ['Ош', 'Астана'],
+    }).call('search_tours', thailand, context);
+
+    expect(result.output).toMatchObject({
+      status: 'no_route',
+      departures_with_route: ['Ош', 'Астана'],
+    });
+    expect(String(result.output['message'])).toContain('departures_with_route');
+    expect(result.handoff).toBeUndefined();
+    expect(result.list).toBeUndefined();
+  });
+
+  it('answers a country nobody sells as before: the names that would work', async () => {
+    const result = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+    }).call('search_tours', thailand, context);
+
+    expect(result.output).toMatchObject({ status: 'unknown_name', field: 'country' });
   });
 });

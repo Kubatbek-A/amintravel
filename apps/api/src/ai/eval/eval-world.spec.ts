@@ -109,6 +109,31 @@ describe('the world of the test dialogues', () => {
     ]);
   });
 
+  it('sells Thailand from Almaty only in a dialogue of such routes, by any spelling (stage 9, part 3)', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same', undefined, {
+      routes: { Таиланд: ['Алматы'] },
+    });
+    await world.build(dialogue.id, { historyMessages: 10 });
+    const thailand = { ...QUERY, country: 'Тайланд', budget: undefined };
+
+    expect(await world.search(thailand, { conversationId: dialogue.id })).toMatchObject({
+      kind: 'unknown',
+      field: 'country',
+    });
+    expect(await world.departuresTo('Тайланд')).toEqual(['Алматы']);
+    const found = await world.search(
+      { ...thailand, departure: 'Алматы' },
+      { conversationId: dialogue.id },
+    );
+    if (found.kind !== 'results') throw new Error('no results');
+    expect(found.offers.length).toBeGreaterThan(0);
+    expect(found.offers.every((offer) => offer.resort === 'Пхукет')).toBe(true);
+    // Another dialogue: every city of the world.
+    await world.build(world.dialogue('found', 'same').id, { historyMessages: 10 });
+    expect(await world.departuresTo('Турция')).toEqual(['Алматы', 'Бишкек', 'Ош']);
+  });
+
   it('gives the other rooms of a hotel shown as a list of their own, dearer by the sums of the script (stage 6, part 5e)', async () => {
     const world = worldOf();
     const dialogue = world.dialogue('found', 'same');

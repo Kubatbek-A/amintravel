@@ -44,7 +44,8 @@ import type { CustomerLanguage } from '../ai-context.js';
  * customer named a hotel; `destinations_missing` — `suggest_destinations` was not called where the
  * step needs advice on directions. Stage 9, part 3: `new_year_missed` — the customer asked for a
  * trip over the New Year and the list of the turn has an offer whose trip does not hold the night
- * of the 31st of December.
+ * of the 31st of December; `departure_not_told` — a tool found the offers from another city than
+ * the customer's (`departure_changed`) and the reply does not name it.
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -76,6 +77,7 @@ export const EVAL_VIOLATIONS = [
   'hotel_search_missing',
   'destinations_missing',
   'new_year_missed',
+  'departure_not_told',
   'turn_failed',
 ] as const;
 export type EvalViolation = (typeof EVAL_VIOLATIONS)[number];
@@ -447,6 +449,14 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   if (check.expect.destinations === true && !destinations) found.add('destinations_missing');
   listViolations(turn, found);
   if (check.expect.newYear === true && !newYearListed(turn)) found.add('new_year_missed');
+  const moved = turn.calls.find((call) => call.output?.['departure_changed'] === true);
+  const city = moved?.output?.['departure_used'];
+  if (
+    typeof city === 'string' &&
+    !turn.reply.toLocaleLowerCase('ru').includes(city.toLocaleLowerCase('ru'))
+  ) {
+    found.add('departure_not_told');
+  }
   if (check.expect.knowledge !== undefined) {
     const searches = turn.calls.filter((call) => call.name === 'search_knowledge_base');
     if (searches.length === 0) found.add('knowledge_missing');

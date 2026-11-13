@@ -28,6 +28,7 @@ import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
 import type { HotelCandidate, HotelFinder } from '../../search/hotel-finder.js';
 import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hotel-variants.js';
 import { pickOffers } from '../../search/offer-pick.js';
+import { looseName } from '../../search/search-catalog.js';
 import { addDays, dateIn, normalizeName, SEARCH_TIME_ZONE } from '../../search/search-plan.js';
 import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
 import { type SearchOptions, SearchQueryError } from '../../search/search.service.js';
@@ -87,7 +88,43 @@ export interface EvalDialogueMore {
   hotelSupply?: EvalHotelSupply;
   channel?: Channel;
   dates?: EvalDates;
+  /**
+   * The cities a country of the dialogue is sold from (stage 9, part 3); a country not here is
+   * sold from every city. A country here other than Turkey has EVAL_THAILAND_HOTELS.
+   */
+  routes?: Readonly<Record<string, readonly string[]>>;
 }
+
+/** The hotels of Thailand of a dialogue of routes (stage 9, part 3): made up. */
+export const EVAL_THAILAND_HOTELS = [
+  {
+    hotel: 'Andaman Bay Resort',
+    resort: 'Пхукет',
+    stars: 4,
+    room: 'Deluxe',
+    meal: 'BB',
+    price: 1_973,
+  },
+  {
+    hotel: 'Patong Palm Hotel',
+    resort: 'Пхукет',
+    stars: 5,
+    room: 'Superior',
+    meal: 'BB',
+    price: 2_461,
+  },
+] as const;
+/** A hotel of the test dialogues. */
+interface EvalHotel {
+  hotel: string;
+  resort: string;
+  stars: number;
+  room: string;
+  meal: string;
+  price: number;
+}
+/** Names as spelled loosely, as the catalog reads them (looseName). */
+const sameLoosely = (one: string, other: string): boolean => looseName(one) === looseName(other);
 
 /** What the recheck of `create_lead` finds: the same price, a new one, or the offer gone. */
 export const EVAL_RECHECKS = ['same', 'changed', 'unavailable'] as const;
@@ -466,6 +503,18 @@ export class EvalWorld {
     },
   };
 
+  /**
+   * The cities a country is sold from (SearchService's `departuresTo`, stage 9, part 3): those of
+   * the routes of the dialogue whose turn runs, else every city of the world.
+   */
+  departuresTo(country: string): Promise<string[]> {
+    if (!EVAL_COUNTRIES.some((name) => sameLoosely(name, country))) return Promise.resolve([]);
+    const routed = Object.entries(this.#active?.more.routes ?? {}).find(([name]) =>
+      sameLoosely(name, country),
+    );
+    return Promise.resolve([...(routed?.[1] ?? EVAL_DEPARTURES)]);
+  }
+
   readonly hotelFinder: Pick<HotelFinder, 'find'> = {
     find: (name) => Promise.resolve(this.#findHotel(name)),
   };
@@ -513,7 +562,6 @@ export class EvalWorld {
         ]),
       );
     }
-    const resorts = [...new Set(EVAL_HOTELS.map((hotel) => hotel.resort))].sort();
     const unknown = (
       field: 'departure' | 'country' | 'resorts' | 'meals',
       values: string[],
@@ -523,15 +571,27 @@ export class EvalWorld {
     if (!known(query.departure, EVAL_DEPARTURES)) {
       return unknown('departure', [query.departure], EVAL_DEPARTURES);
     }
-    if (!known(query.country, EVAL_COUNTRIES)) {
+    if (!EVAL_COUNTRIES.some((name) => sameLoosely(name, query.country))) {
       return unknown('country', [query.country], EVAL_COUNTRIES);
     }
+    const dialogue = this.#dialogue(options.conversationId);
+    const routed = Object.entries(dialogue.more.routes ?? {}).find(([country]) =>
+      sameLoosely(country, query.country),
+    );
+    // Not sold from this city in this dialogue (stage 9, part 3): as the real catalog answers.
+    if (routed !== undefined && !known(query.departure, routed[1])) {
+      return unknown('country', [query.country], EVAL_COUNTRIES);
+    }
+    const sold: readonly EvalHotel[] =
+      routed !== undefined && !sameLoosely(routed[0], EVAL_COUNTRY)
+        ? EVAL_THAILAND_HOTELS
+        : EVAL_HOTELS;
+    const resorts = [...new Set(sold.map((hotel) => hotel.resort))].sort();
     const strangeResorts = query.resorts.filter((resort) => !known(resort, resorts));
     if (strangeResorts.length > 0) return unknown('resorts', strangeResorts, resorts);
     const strangeMeals = query.meals.filter((meal) => !known(meal, EVAL_MEALS));
     if (strangeMeals.length > 0) return unknown('meals', strangeMeals, EVAL_MEALS);
 
-    const dialogue = this.#dialogue(options.conversationId);
     if (options.hotel !== undefined) return this.#hotelSearch(query, options, dialogue, now);
     const supplier: SearchSupplierStatus = {
       supplier: EVAL_SUPPLIER,
@@ -544,16 +604,19 @@ export class EvalWorld {
       busy: false,
       skipReason: null,
     };
-    const hotels =
-      dialogue.supply !== 'found' || !sameName(query.country, EVAL_COUNTRY)
+    const hotels: readonly EvalHotel[] =
+      dialogue.supply !== 'found' ||
+      (!sameName(query.country, EVAL_COUNTRY) && sold === EVAL_HOTELS)
         ? []
-        : EVAL_HOTELS.filter(
-            (hotel) =>
-              (query.resorts.length === 0 || known(hotel.resort, query.resorts)) &&
-              (query.meals.length === 0 || known(hotel.meal, query.meals)) &&
-              (query.stars.length === 0 || query.stars.includes(hotel.stars)) &&
-              this.#withinBudget(hotel.price, query.budget),
-          ).sort((a, b) => a.price - b.price);
+        : sold
+            .filter(
+              (hotel) =>
+                (query.resorts.length === 0 || known(hotel.resort, query.resorts)) &&
+                (query.meals.length === 0 || known(hotel.meal, query.meals)) &&
+                (query.stars.length === 0 || query.stars.includes(hotel.stars)) &&
+                this.#withinBudget(hotel.price, query.budget),
+            )
+            .sort((a, b) => a.price - b.price);
     const searchId = randomUUID();
     this.#departures.set(searchId, query.departure);
     this.#windows.set(searchId, query.checkIn);

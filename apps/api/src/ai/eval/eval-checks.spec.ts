@@ -491,4 +491,32 @@ describe('the lines of a reply and its marks', () => {
       ),
     ).toEqual([]);
   });
+
+  it('takes a list from another city of the departure the reply does not name for a violation (stage 9, part 3)', () => {
+    const moved = {
+      name: 'search_tours',
+      input: {},
+      output: {
+        status: 'found',
+        customer_gets_list: true,
+        departure_changed: true,
+        departure_used: 'Алматы',
+        offers: [],
+      },
+    };
+    const list = { kind: 'hotels' as const, count: 1, text: '№1 Phuket Resort' };
+
+    expect(turnViolations(turn('Подобрала варианты.', { calls: [moved], list }), check())).toEqual([
+      'departure_not_told',
+    ]);
+    expect(
+      turnViolations(
+        turn('Из Бишкека Таиланд сейчас не продаётся.\nНашла варианты с вылетом из Алматы.', {
+          calls: [moved],
+          list,
+        }),
+        check(),
+      ),
+    ).toEqual([]);
+  });
 });

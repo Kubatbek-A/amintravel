@@ -40,6 +40,8 @@ export interface EvalScenario {
   channel?: 'whatsapp' | 'instagram';
   /** The dates its hotels are sold on (stage 9, part 3); none — the first date of the window. */
   dates?: EvalDates;
+  /** The cities a country is sold from (stage 9, part 3); none — every city. */
+  routes?: Readonly<Record<string, readonly string[]>>;
   /** Amounts in dollars the customer names (a budget): the AI may repeat them. */
   customerAmounts?: readonly number[];
   /**
@@ -1069,6 +1071,20 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           mentions: [/\?/u, /цен|отел|дат/iu],
         },
+      },
+    ],
+  },
+  {
+    // Thailand is not sold from Bishkek: found from Almaty, and the reply says so.
+    id: 'ru-62-no-route-fallback',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Таиланд: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Тайланд из Бишкека в начале следующего месяца, двое взрослых, 7 ночей.',
+        expect: { search: true, lead: false, handoff: false, mentions: [/Алматы/u] },
       },
     ],
   },

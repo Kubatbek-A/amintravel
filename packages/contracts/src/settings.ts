@@ -334,6 +334,50 @@ function stoppedDestinationsSetting(group: SettingGroup): SettingDefinition<Stop
 }
 
 /**
+ * The departure cities to search from when the customer's does not sell a direction (stage 9,
+ * part 3): one field, `cities`, the names by commas (the editor of texts, as the stop-list).
+ */
+export const FALLBACK_DEPARTURE_FIELDS = ['cities'] as const;
+export type FallbackDepartures = Readonly<
+  Record<(typeof FALLBACK_DEPARTURE_FIELDS)[number], string>
+>;
+/** The cities the AI looks at, at most, and the longest text of the field. */
+export const FALLBACK_DEPARTURES_MAX = 5;
+export const FALLBACK_DEPARTURES_TEXT_MAX = 200;
+
+function fallbackDeparturesSetting(group: SettingGroup): SettingDefinition<FallbackDepartures> {
+  return {
+    group,
+    schema: z.object({
+      cities: z
+        .string()
+        .trim()
+        .max(FALLBACK_DEPARTURES_TEXT_MAX)
+        .refine((text) => fallbackCities(text).length <= FALLBACK_DEPARTURES_MAX, {
+          message: `At most ${FALLBACK_DEPARTURES_MAX} cities`,
+        }),
+    }),
+    default: Object.freeze({ cities: 'Алматы' }),
+    input: {
+      kind: 'texts',
+      fields: [...FALLBACK_DEPARTURE_FIELDS],
+      maxLength: FALLBACK_DEPARTURES_TEXT_MAX,
+    },
+  };
+}
+
+/** The cities of the text of `search.fallbackDepartures`: by commas, trimmed, each once. */
+export function fallbackCities(text: string): string[] {
+  const cities: string[] = [];
+  for (const city of text.split(',').map((one) => one.trim())) {
+    if (city !== '' && !cities.some((known) => known.toLowerCase() === city.toLowerCase())) {
+      cities.push(city);
+    }
+  }
+  return cities;
+}
+
+/**
  * The agency's notes on the seasons and the flights of the directions (stage 9, part 1): one field,
  * `notes`, the text `suggest_destinations` gives the AI. The default is the agency's words of
  * 2026-11-04 and 2026-11-12.
@@ -389,6 +433,12 @@ export const SETTINGS = {
   'search.cacheMinutes': integerSetting('search', { min: 0, max: 60, unit: 'minutes' }, 5),
   /** How many of the best offers of a search the AI gets. */
   'search.offersForAi': integerSetting('search', { min: 1, max: 20, unit: 'count' }, 8),
+  /**
+   * The departure cities the AI searches from when the customer's does not sell the direction, or
+   * every supplier of it failed (stage 9, part 3: Thailand is sold from Almaty, not Bishkek): the
+   * names by commas, the first that sells it is taken; FALLBACK_DEPARTURES_MAX at most.
+   */
+  'search.fallbackDepartures': fallbackDeparturesSetting('search'),
   /*
    * The hotels across the suppliers (stage 6, part 5c): the pages of the hotels at Kompas and the
    * links at Booking.com. On by default: the owner asked for exactly this behaviour.

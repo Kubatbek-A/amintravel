@@ -78,7 +78,7 @@ const offerOn = (searchId: string, checkIn: string, price: number): StoredOffer 
 };
 
 /** What the search finds: by the call — the customer's dates, then the nearest ones. */
-type Supply = 'found' | 'other_dates' | 'none' | 'failed' | 'near_failed';
+type Supply = 'found' | 'other_dates' | 'none' | 'failed' | 'near_failed' | 'not_from_bishkek';
 
 /**
  * The tools over a finder giving `hotels` and a search that finds as `supply` says; the searches
@@ -103,10 +103,19 @@ function world(hotels: HotelCandidate[], supply: Supply, stopped = '') {
     search: (query: SearchQuery, options: SearchOptions = {}): Promise<SearchResponse> => {
       searches.push({ query, options });
       const searchId = `search-${searches.length}`;
+      // Sold from Almaty only (stage 9, part 3).
+      if (supply === 'not_from_bishkek' && query.departure === 'Бишкек') {
+        return Promise.resolve({
+          kind: 'unknown',
+          field: 'country',
+          values: [query.country],
+          options: ['Турция'],
+        });
+      }
       const near = options.hotel?.windows !== undefined;
       const failing = supply === 'failed' || (supply === 'near_failed' && near);
       const rows =
-        supply === 'found' && !near
+        (supply === 'found' || supply === 'not_from_bishkek') && !near
           ? [
               offerOn(searchId, query.checkIn.from, 1_250),
               offerOn(searchId, addDays(query.checkIn.from, 2), 1_190),
@@ -143,6 +152,7 @@ function world(hotels: HotelCandidate[], supply: Supply, stopped = '') {
         ),
       });
     },
+    departuresTo: () => Promise.resolve(['Алматы']),
   };
   const tools = new AiTools(
     search,
@@ -251,6 +261,20 @@ describe('the tool find_hotel_tours (stage 9, part 1)', () => {
 
     const offers = result.output['offers'] as Record<string, unknown>[];
     expect(offers.map((offer) => offer['over_new_year'])).toEqual([true, true]);
+  });
+
+  it('searches the hotel from the city of the setting when the customer’s does not sell its country (stage 9, part 3)', async () => {
+    const { tools, searches } = world([WYNDHAM], 'not_from_bishkek');
+
+    const result = await ask(tools);
+
+    expect(searches.map((one) => one.query.departure)).toEqual(['Бишкек', 'Алматы']);
+    expect(result.output).toMatchObject({
+      status: 'found',
+      departure_used: 'Алматы',
+      departure_changed: true,
+    });
+    expect(result.list!.text).toContain('из Алматы');
   });
 
   it('looks a month after and a month before at once when the customer’s dates have none, and lists the nearest dates', async () => {

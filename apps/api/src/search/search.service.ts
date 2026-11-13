@@ -153,6 +153,14 @@ export class SearchService {
     return this.store.datePrices(searchId);
   }
 
+  /**
+   * The departure cities the suppliers switched on sell `country` from (stage 9, part 3): the AI's
+   * search from another city when the customer's does not sell it.
+   */
+  async departuresTo(country: string): Promise<string[]> {
+    return this.catalog.departuresTo(country, await this.suppliers.searchable());
+  }
+
   async search(query: SearchQuery, options: SearchOptions = {}): Promise<SearchResponse> {
     const started = performance.now();
     const today = dateIn(SEARCH_TIME_ZONE, new Date());

@@ -10,6 +10,7 @@ import {
   SETTING_GROUPS,
   SETTING_KEYS,
   SETTINGS,
+  fallbackCities,
   settingDefinition,
 } from './settings.js';
 
@@ -52,6 +53,7 @@ describe('the settings registry', () => {
       'search.maxRequestsPerSearch': 6,
       'search.cacheMinutes': 5,
       'search.offersForAi': 8,
+      'search.fallbackDepartures': { cities: 'Алматы' },
       'hotels.kompasPages': true,
       'hotels.bookingLinks': true,
       'hotels.bookingDailyLimit': 100,
@@ -154,6 +156,7 @@ describe('the settings registry', () => {
       'search.maxRequestsPerSearch': { kind: 'integer', min: 1, max: 30, unit: 'count' },
       'search.cacheMinutes': { kind: 'integer', min: 0, max: 60, unit: 'minutes' },
       'search.offersForAi': { kind: 'integer', min: 1, max: 20, unit: 'count' },
+      'search.fallbackDepartures': { kind: 'texts', fields: ['cities'], maxLength: 200 },
       'hotels.kompasPages': { kind: 'switch' },
       'hotels.bookingLinks': { kind: 'switch' },
       'hotels.bookingDailyLimit': { kind: 'integer', min: 0, max: 1000, unit: 'count' },
@@ -426,5 +429,14 @@ describe('the settings registry', () => {
     ['constructor', false],
   ])('knows whether %s is a setting', (key, known) => {
     expect(isSettingKey(key)).toBe(known);
+  });
+});
+
+describe('the cities to search from instead (stage 9, part 3)', () => {
+  it('reads the cities by commas, each once, and takes five at most', () => {
+    expect(fallbackCities(' Алматы, Ош ,, алматы ')).toEqual(['Алматы', 'Ош']);
+    const schema = settingDefinition('search.fallbackDepartures').schema;
+    expect(schema.safeParse({ cities: 'А, Б, В, Г, Д' }).success).toBe(true);
+    expect(schema.safeParse({ cities: 'А, Б, В, Г, Д, Е' }).success).toBe(false);
   });
 });

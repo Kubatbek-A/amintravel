@@ -1,5 +1,7 @@
 import {
   BUDGET_CURRENCIES,
+  FALLBACK_DEPARTURES_MAX,
+  fallbackCities,
   HOTEL_PHOTOS_TO_SEND,
   KNOWLEDGE_QUERY_MAX,
   type KnowledgeLanguage,
@@ -68,7 +70,7 @@ import {
 } from './ai-format.js';
 import { AiLeads, LEAD_NAME_MAX } from './ai-leads.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
-import { airlineOf, offerList } from './offer-list.js';
+import { airlineOf, fromCity, offerList } from './offer-list.js';
 import { PromptsStore } from './prompts-store.js';
 import { functionTool } from './tool-schema.js';
 import { replyPromiseAt } from './work-hours.js';
@@ -612,6 +614,29 @@ const stoppedOutcome = (country: string, stops: StopList): ToolOutcome => ({
     message: DESTINATION_STOPPED,
   },
 });
+/** What the model is told when the customer's city does not sell the direction (stage 9, part 3). */
+const NO_ROUTE =
+  'Из города клиента это направление сейчас не продаётся. Скажи об этом клиенту честно одной строкой, назови города из departures_with_route, откуда есть вылеты, и спроси, подходит ли один из них. Менеджеру из-за этого не передавай.';
+const noRoute = (country: string, departure: string, cities: readonly string[]): ToolOutcome => ({
+  output: {
+    status: 'no_route',
+    country: plain(country, SEARCH_NAME_MAX_LENGTH),
+    departure: plain(departure, SEARCH_NAME_MAX_LENGTH),
+    departures_with_route: cities.slice(0, 10).map((city) => plain(city, SEARCH_NAME_MAX_LENGTH)),
+    message: NO_ROUTE,
+  },
+});
+const capitalized = (text: string): string =>
+  `${text.charAt(0).toLocaleUpperCase('ru')}${text.slice(1)}`;
+/** What the model says first when the offers depart from another city (stage 9, part 3). */
+function departureNote(asked: string, city: string, why: 'not_sold' | 'failed'): string {
+  const from = capitalized(fromCity(asked));
+  const first =
+    why === 'not_sold'
+      ? `${from} это направление сейчас не продаётся.`
+      : `${from} поставщики сейчас не отвечают.`;
+  return `${first} Варианты найдены с вылетом ${fromCity(city)}. Скажи об этом клиенту первой строкой и спроси, подходит ли вылет оттуда.`;
+}
 /** The stars a search has when the customer named none (part 5i — the owner: «сразу от 4*»). */
 const DEFAULT_STARS = [4, 5];
 /** A window of the departure this long at least gets the prices of its dates (part 5i). */
@@ -745,7 +770,7 @@ export class AiTools {
   constructor(
     @Inject(SearchService)
     private readonly search: Pick<SearchService, 'search'> &
-      Partial<Pick<SearchService, 'datePrices'>>,
+      Partial<Pick<SearchService, 'datePrices' | 'departuresTo'>>,
     @Inject(SearchOptionsService) private readonly options: Pick<SearchOptionsService, 'options'>,
     @Inject(ConversationOffers)
     private readonly shown: Pick<ConversationOffers, 'number' | 'find' | 'current'>,
@@ -797,6 +822,31 @@ export class AiTools {
     return isStopped(country, stops) || isStopped(offer.resortName, stops)
       ? stoppedOutcome(country || offer.resortName, stops)
       : undefined;
+  }
+
+  /**
+   * The city to search `country` from instead of `departure` (stage 9, part 3): the first of
+   * `search.fallbackDepartures` that a supplier switched on sells it from, other than `departure`;
+   * null — none. `cities` — every city it is sold from.
+   */
+  async #fallbackDeparture(
+    country: string,
+    departure: string,
+  ): Promise<{ city: string | null; cities: string[] }> {
+    if (this.search.departuresTo === undefined) return { city: null, cities: [] };
+    const [cities, setting] = await Promise.all([
+      this.search.departuresTo(country),
+      this.settings.get('search.fallbackDepartures'),
+    ]);
+    const same = (one: string, other: string) => normalizeName(one) === normalizeName(other);
+    const wanted = fallbackCities(setting.cities).slice(0, FALLBACK_DEPARTURES_MAX);
+    const city = wanted.find(
+      (name) => !same(name, departure) && cities.some((sold) => same(sold, name)),
+    );
+    return {
+      city: city === undefined ? null : cities.find((sold) => same(sold, city))!,
+      cities,
+    };
   }
 
   /** The directions not sold now (stage 6, part 5l; the setting `ai.stoppedDestinations`). */
@@ -952,7 +1002,7 @@ export class AiTools {
     return tool({
       name: 'search_tours',
       description:
-        'Ищет пакетные туры у поставщиков. Вызывай сразу, как известны страна или курорт, месяц или даты, ночи и состав: даты — всё окно, которое подходит клиенту (названный месяц целиком: check_in_from — 1-е число, check_in_to — последнее; не больше 31 дня), а не одна дата; ночи — nights_from и nights_to одинаковые, если клиент назвал число («около недели» — 6–8); не назвал — ищи 6–8 ночей и не переспрашивай. «Новогодние каникулы», «на Новый год», «новогодний тур» — это уже даты, не переспрашивай их: Новый год должен попасть в поездку — check_in_from — 1 января минус nights_to, check_in_to — 31 декабря (6–8 ночей — с 24 по 31 декабря, 7 ночей — с 25 по 31 декабря, 10 ночей — с 22 по 31 декабря); over_new_year: true — в этом варианте Новый год внутри поездки; «начало января», «после Нового года» — с 1 по 10 января. destination — направление, как назвал клиент, кириллицей (Хайнань, Фукуок): им подписан список. stars — пустой список: 4–5★ (так подбирает турфирма); 3★ и дешевле — только если клиент просит эконом или бюджет мал (тогда передай [3] или [2, 3]); stars_widened: true — 4–5★ на эти условия нет, показаны любые: скажи об этом. Отдаёт по одному предложению на отель, по возрастанию цены. Список уже собран кодом: самые дешёвые, лучшие по оценке гостей, пакет с местами на блоке, семейный номер для больших составов. Не пересортировывай. why — почему вариант в списке: cheapest — из самых дешёвых, top_rated — лучшая оценка гостей, block — готовый пакет, family_room — номер для большой семьи, more — остальные по цене; советуя вариант, называй эту причину своими словами; guest_rating — оценка гостей («9.3/10 на Booking.com, отзывов: 1 321»), null — оценки нет (не придумывай её); airline — авиакомпания перелёта тура, null — не указана. Номера №1, №2, … — в каждом ответе заново с №1: называй их клиенту этими номерами, цену — как написано в price, тип номера (room), размещение (placement) и питание (meal) — словами поставщика, как написаны. dates — самая низкая цена на каждую дату вылета окна (когда искали больше недели): по ним и по обычной погоде сезона в этом месте (общие знания о климате, без прогнозов) коротко посоветуй лучшие даты и предложи поискать на них. customer_gets_list: true — список этих вариантов с ценами, оценками гостей и ссылками на отели система сама отправит клиенту сразу после твоего ответа: не перечисляй варианты, цены и ссылки не пиши, а коротко скажи, что подобрано, посоветуй один-два номера с причиной и задай вопрос (message). Подробности варианта, что входит в тур (includes) и ссылку на отель (hotel_link) даёт get_offer_details. availability — «мест мало» или «мест нет» своими словами; null — ничего об этом не говори. list_unchanged: true — это тот же список, что клиент уже видел (те же отели, даты и цены): он не отправляется заново, не называй его новой подборкой. partial: true — поставщик ответил не полностью, туров может быть больше. budget_missing_rates — бюджет не применён к ценам в этих валютах (не задан курс): такие туры могут быть дороже бюджета, не называй их подходящими по бюджету и скажи об этом клиенту. cheapest_dates — три самые дешёвые даты вылета окна: когда клиент назвал только месяц или «когда дешевле», назови одну-две из них с ценой и причиной (цена, обычная погода сезона) и предложи показать отели на эту дату. block_package: true — готовый пакет на блочных местах туроператора (свой перелёт): при прочих равных советуй его первым; слова «блок» и «гарантия» клиенту не говори — скажи «готовый пакет с прямым перелётом», если перелёт прямой по данным тура.',
+        'Ищет пакетные туры у поставщиков. Вызывай сразу, как известны страна или курорт, месяц или даты, ночи и состав: даты — всё окно, которое подходит клиенту (названный месяц целиком: check_in_from — 1-е число, check_in_to — последнее; не больше 31 дня), а не одна дата; ночи — nights_from и nights_to одинаковые, если клиент назвал число («около недели» — 6–8); не назвал — ищи 6–8 ночей и не переспрашивай. «Новогодние каникулы», «на Новый год», «новогодний тур» — это уже даты, не переспрашивай их: Новый год должен попасть в поездку — check_in_from — 1 января минус nights_to, check_in_to — 31 декабря (6–8 ночей — с 24 по 31 декабря, 7 ночей — с 25 по 31 декабря, 10 ночей — с 22 по 31 декабря); over_new_year: true — в этом варианте Новый год внутри поездки; «начало января», «после Нового года» — с 1 по 10 января. destination — направление, как назвал клиент, кириллицей (Хайнань, Фукуок): им подписан список. stars — пустой список: 4–5★ (так подбирает турфирма); 3★ и дешевле — только если клиент просит эконом или бюджет мал (тогда передай [3] или [2, 3]); stars_widened: true — 4–5★ на эти условия нет, показаны любые: скажи об этом. departure_changed: true — найдено с вылетом из departure_used, а не из города клиента: скажи об этом первой строкой по departure_note. no_route — из города клиента направление не продаётся, departures_with_route — откуда продаётся. Отдаёт по одному предложению на отель, по возрастанию цены. Список уже собран кодом: самые дешёвые, лучшие по оценке гостей, пакет с местами на блоке, семейный номер для больших составов. Не пересортировывай. why — почему вариант в списке: cheapest — из самых дешёвых, top_rated — лучшая оценка гостей, block — готовый пакет, family_room — номер для большой семьи, more — остальные по цене; советуя вариант, называй эту причину своими словами; guest_rating — оценка гостей («9.3/10 на Booking.com, отзывов: 1 321»), null — оценки нет (не придумывай её); airline — авиакомпания перелёта тура, null — не указана. Номера №1, №2, … — в каждом ответе заново с №1: называй их клиенту этими номерами, цену — как написано в price, тип номера (room), размещение (placement) и питание (meal) — словами поставщика, как написаны. dates — самая низкая цена на каждую дату вылета окна (когда искали больше недели): по ним и по обычной погоде сезона в этом месте (общие знания о климате, без прогнозов) коротко посоветуй лучшие даты и предложи поискать на них. customer_gets_list: true — список этих вариантов с ценами, оценками гостей и ссылками на отели система сама отправит клиенту сразу после твоего ответа: не перечисляй варианты, цены и ссылки не пиши, а коротко скажи, что подобрано, посоветуй один-два номера с причиной и задай вопрос (message). Подробности варианта, что входит в тур (includes) и ссылку на отель (hotel_link) даёт get_offer_details. availability — «мест мало» или «мест нет» своими словами; null — ничего об этом не говори. list_unchanged: true — это тот же список, что клиент уже видел (те же отели, даты и цены): он не отправляется заново, не называй его новой подборкой. partial: true — поставщик ответил не полностью, туров может быть больше. budget_missing_rates — бюджет не применён к ценам в этих валютах (не задан курс): такие туры могут быть дороже бюджета, не называй их подходящими по бюджету и скажи об этом клиенту. cheapest_dates — три самые дешёвые даты вылета окна: когда клиент назвал только месяц или «когда дешевле», назови одну-две из них с ценой и причиной (цена, обычная погода сезона) и предложи показать отели на эту дату. block_package: true — готовый пакет на блочных местах туроператора (свой перелёт): при прочих равных советуй его первым; слова «блок» и «гарантия» клиенту не говори — скажи «готовый пакет с прямым перелётом», если перелёт прямой по данным тура.',
       schema: SearchToursInput,
       run: async (input, context) => {
         const stops = await this.#stops();
@@ -989,13 +1039,38 @@ export class AiTools {
             pageSize,
             forAi: true,
           });
+        // No stars named: the agency's 4–5★ first, any when there are none.
+        const withStars = async (wanted: SearchQuery) => {
+          const got = await searchFor(wanted);
+          if (
+            input.stars.length === 0 &&
+            got.kind === 'results' &&
+            got.total === 0 &&
+            !allFailed(got)
+          ) {
+            return { got: await searchFor({ ...wanted, stars: [] }), any: true };
+          }
+          return { got, any: false };
+        };
         let found: SearchResponse;
         let anyStars = false;
+        // Searched from another city (stage 9, part 3): not sold from the customer's, or every
+        // supplier of it failed.
+        let moved: { city: string; why: 'not_sold' | 'failed' } | undefined;
         try {
-          found = await searchFor(query.data);
-          if (input.stars.length === 0 && found.kind === 'results' && found.total === 0) {
-            found = await searchFor({ ...query.data, stars: [] });
-            anyStars = true;
+          ({ got: found, any: anyStars } = await withStars(query.data));
+          const notSold = found.kind === 'unknown' && found.field === 'country';
+          if (notSold || (found.kind === 'results' && allFailed(found))) {
+            const route = await this.#fallbackDeparture(query.data.country, query.data.departure);
+            if (route.city !== null) {
+              const again = await withStars({ ...query.data, departure: route.city });
+              if (again.got.kind === 'results' && !allFailed(again.got)) {
+                ({ got: found, any: anyStars } = again);
+                moved = { city: route.city, why: notSold ? 'not_sold' : 'failed' };
+              }
+            } else if (notSold && route.cities.length > 0) {
+              return noRoute(query.data.country, query.data.departure, route.cities);
+            }
           }
         } catch (error) {
           if (!(error instanceof SearchQueryError)) throw error;
@@ -1040,7 +1115,7 @@ export class AiTools {
           ratings,
           place: listPlace(input.destination, query.data, listed),
           key: `hotels:${normalizeName(query.data.country)}|${[...query.data.resorts].map(normalizeName).sort().join('|')}`,
-          departure: query.data.departure,
+          departure: moved?.city ?? query.data.departure,
           ...(context.channel === undefined ? {} : { channel: context.channel }),
         };
         const list = unchanged ? null : offerList(listInput);
@@ -1056,6 +1131,13 @@ export class AiTools {
               ? {}
               : { budget_missing_rates: found.budgetMissingRates }),
             ...(anyStars ? { stars_widened: true } : {}),
+            ...(moved === undefined
+              ? {}
+              : {
+                  departure_used: plain(moved.city, SEARCH_NAME_MAX_LENGTH),
+                  departure_changed: true,
+                  departure_note: departureNote(query.data.departure, moved.city, moved.why),
+                }),
             offers: inList.map((offer) => {
               const tour = readOfferRaw(offer.raw).tour;
               return {
@@ -1635,19 +1717,37 @@ export class AiTools {
             hotel: { key: first.key, at: first.at, ...(windows === undefined ? {} : { windows }) },
           });
         const hotel = hotelView(first);
+        let base: SearchQuery = query.data;
         let found: SearchResponse;
         let status: 'found' | 'found_other_dates' = 'found';
+        // The hotel's country is not sold from the customer's city: from the city of the setting
+        // (stage 9, part 3); the rest of the search goes from there.
+        let moved: string | undefined;
         try {
-          found = await searchFor(query.data);
+          found = await searchFor(base);
+          if (found.kind === 'unknown' && found.field === 'country') {
+            const route = await this.#fallbackDeparture(base.country, base.departure);
+            if (route.city !== null) {
+              base = { ...base, departure: route.city };
+              moved = route.city;
+              found = await searchFor(base);
+            } else if (route.cities.length > 0) {
+              return noRoute(
+                base.country,
+                input.departure?.trim() || DEFAULT_DEPARTURE,
+                route.cities,
+              );
+            }
+          }
           if (found.kind === 'results' && found.total === 0 && !allFailed(found)) {
             // None on the customer's dates: the nearest ones after and before, in one search.
-            const windows = nearWindows(query.data.checkIn, dateIn(SEARCH_TIME_ZONE, new Date()));
+            const windows = nearWindows(base.checkIn, dateIn(SEARCH_TIME_ZONE, new Date()));
             const near =
               windows.length === 0
                 ? undefined
                 : await searchFor(
                     {
-                      ...query.data,
+                      ...base,
                       checkIn: {
                         from: windows.map((window) => window.from).sort()[0]!,
                         to: windows
@@ -1667,7 +1767,7 @@ export class AiTools {
                 output: {
                   status: 'nothing_found',
                   hotel,
-                  searched: { from: query.data.checkIn.from, to: query.data.checkIn.to },
+                  searched: { from: base.checkIn.from, to: base.checkIn.to },
                   message: HOTEL_NOTHING,
                 },
               };
@@ -1706,7 +1806,7 @@ export class AiTools {
           links: linksOf(found.offers),
           place: null,
           key: `hotel_dates:${first.key}`,
-          departure: query.data.departure,
+          departure: base.departure,
           ...(context.channel === undefined ? {} : { channel: context.channel }),
         };
         const list = offerList(listInput);
@@ -1716,6 +1816,17 @@ export class AiTools {
             hotel,
             found: found.total,
             partial: found.partial,
+            ...(moved === undefined
+              ? {}
+              : {
+                  departure_used: plain(moved, SEARCH_NAME_MAX_LENGTH),
+                  departure_changed: true,
+                  departure_note: departureNote(
+                    input.departure?.trim() || DEFAULT_DEPARTURE,
+                    moved,
+                    'not_sold',
+                  ),
+                }),
             offers: listed.map(listedView),
             ...(list === null ? {} : { customer_gets_list: true }),
             message: status === 'found' ? HOTEL_FOUND : HOTEL_OTHER_DATES,
