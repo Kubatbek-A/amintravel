@@ -119,6 +119,7 @@ describe('the Zernio intake', () => {
       [received({ account: { accountId: 'someone-else' } }), 'other-session'],
       [received({}, { platform: 'facebook' }), 'unused-event'],
       [received({}, { text: null }), 'unused-event'],
+      [received({}, { text: null, attachments: [] }), 'unused-event'],
       [received({ metadata: { standby: true } }), 'unused-event'],
     ];
     for (const [body, reason] of cases) {
@@ -151,5 +152,36 @@ describe('the Zernio intake', () => {
     );
     expect(reception).toMatchObject({ outcome: 'dropped', reason: 'malformed' });
     expect(JSON.stringify(warnings)).not.toContain('secret text');
+  });
+
+  it('keeps a voice message, a photo, a photo with its caption and a video: no attachment is dropped (stage 9, part 3)', async () => {
+    const { intake } = intakeOf();
+    const audio = {
+      type: 'audio',
+      mimeType: 'audio/mp4',
+      url: 'https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1',
+    };
+    const image = { type: 'image', url: 'https://scontent.cdninstagram.com/v/t51/1.jpg' };
+    const video = { type: 'video', url: 'https://video.cdninstagram.com/v/1.mp4' };
+
+    for (const [message, kept] of [
+      [
+        { text: null, attachments: [audio] },
+        { text: '', attachments: [audio] },
+      ],
+      [
+        { text: '', attachments: [image] },
+        { text: '', attachments: [{ type: 'image', url: image.url }] },
+      ],
+      [{ text: 'Вот такой номер', attachments: [image] }, { text: 'Вот такой номер' }],
+      [{ text: null, attachments: [video] }, { attachments: [{ type: 'video', url: video.url }] }],
+      [
+        { text: null, attachments: [{ type: 'share', originalType: 'story_mention', url: null }] },
+        { attachments: [{ type: 'story_mention' }] },
+      ],
+    ] as const) {
+      const reception = await intake.receive(delivery(received({}, message)));
+      expect(reception).toMatchObject({ outcome: 'admitted', payload: kept });
+    }
   });
 });
