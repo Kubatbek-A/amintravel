@@ -41,9 +41,15 @@ describe('the queue «Сегодня»', () => {
 
   it("opens on a manager's own and nobody's cases", () => {
     expect(TODAY_SCOPES).toEqual(['mine_or_none', 'all']);
-    expect(TodayQuerySchema.parse({})).toEqual({ scope: 'mine_or_none' });
-    expect(TodayQuerySchema.parse({ scope: 'all' })).toEqual({ scope: 'all' });
+    expect(TodayQuerySchema.parse({})).toEqual({ scope: 'mine_or_none', limit: 200 });
+    expect(TodayQuerySchema.parse({ scope: 'all' })).toEqual({ scope: 'all', limit: 200 });
     expect(TodayQuerySchema.safeParse({ scope: 'someone' }).success).toBe(false);
+  });
+
+  it('gives the first cases up to 200, as many as asked', () => {
+    expect(TodayQuerySchema.parse({ limit: '50' })).toEqual({ scope: 'mine_or_none', limit: 50 });
+    expect(TodayQuerySchema.safeParse({ limit: '201' }).success).toBe(false);
+    expect(TodayQuerySchema.safeParse({ limit: '0' }).success).toBe(false);
   });
 
   it('tells why the AI does not answer, beyond the marks of a conversation', () => {

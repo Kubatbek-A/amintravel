@@ -507,6 +507,7 @@ function AuthoredMessage({
                 variant="subtle"
                 aria-expanded={tracing}
                 aria-controls={tracing ? traceId : undefined}
+                data-trace-toggle
                 onClick={() => setTracing(!tracing)}
               >
                 {t('conversations.trace.open')}

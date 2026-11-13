@@ -1,6 +1,7 @@
 import { screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  chooseInMenu,
   calls,
   conversation,
   ID,
@@ -32,10 +33,10 @@ describe('the refresh of the conversations', () => {
       };
     });
     const { user } = renderApp(`/conversations/${ID}`);
-    const button = await screen.findByRole('button', { name: 'Обновить диалог' });
+    await screen.findByRole('heading', { name: 'Айгуль' });
     const loads = calls(api, `GET /api/conversations/${ID}`).length;
 
-    await user.click(button);
+    await chooseInMenu(user, 'Обновить диалог');
 
     expect(
       await screen.findByText(
@@ -87,7 +88,7 @@ describe('the refresh of the conversations', () => {
     });
     const { user } = renderApp(`/conversations/${ID}`);
 
-    await user.click(await screen.findByRole('button', { name: 'Обновить диалог' }));
+    await chooseInMenu(user, 'Обновить диалог');
     expect(
       await screen.findByText('WhatsApp не настроен на сервере: обновить нельзя.'),
     ).toBeInTheDocument();
@@ -97,16 +98,17 @@ describe('the refresh of the conversations', () => {
       status: 200,
       body: { state: 'failed', result: null },
     });
-    await user.click(screen.getByRole('button', { name: 'Обновить диалог' }));
+    await chooseInMenu(user, 'Обновить диалог');
     expect(await screen.findByText('Обновить не удалось — попробуйте ещё раз')).toBeInTheDocument();
   });
 
   it('offers no refresh of a conversation whose contact is off the list', async () => {
     const api = signedIn();
     withConversation(api, conversation({ listed: false }), [message()]);
-    renderApp(`/conversations/${ID}`);
+    const { user } = renderApp(`/conversations/${ID}`);
 
     expect(await screen.findByRole('heading', { name: 'Айгуль' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Обновить диалог' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ещё действия' }));
+    expect(screen.queryByRole('menuitem', { name: 'Обновить диалог' })).not.toBeInTheDocument();
   });
 });

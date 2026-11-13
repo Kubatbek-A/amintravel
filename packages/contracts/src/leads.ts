@@ -40,9 +40,23 @@ const Iso = z.iso.datetime({ offset: true });
 const ManagerRefSchema = z.object({ id: z.uuid(), name: z.string() });
 
 /** Query of `GET /api/leads`: newest first, all or of one status, page by page. */
+/** The longest text of the search of the leads (stage 9, part 2). */
+export const LEADS_SEARCH_MAX = 100;
+
+/**
+ * Query of `GET /api/leads`; `q` — a part of the customer's name on the lead or of the hotel
+ * (stage 9, part 2).
+ */
 export const LeadsQuerySchema = z.object({
   status: z.enum(LEAD_STATUSES).optional(),
   before: ErrorLogCursorSchema.optional(),
+  q: z
+    .string()
+    .trim()
+    .min(1)
+    .max(LEADS_SEARCH_MAX)
+    .refine((text) => !text.includes('\0'), { message: 'NUL is not allowed' })
+    .optional(),
 });
 export type LeadsQuery = z.infer<typeof LeadsQuerySchema>;
 

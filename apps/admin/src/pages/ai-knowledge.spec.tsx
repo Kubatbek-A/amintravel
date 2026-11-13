@@ -32,11 +32,11 @@ describe('the knowledge base of the «AI» section', () => {
         length: 1234,
       }),
     ]);
-    const { user } = renderApp('/ai');
-    await screen.findByText(/Инструкции для AI собираются/);
+    const { user } = renderApp('/ai/prompts');
+    await screen.findByText(/Правила агентства — первыми/);
     expect(lists(api)).toHaveLength(0);
 
-    await user.click(screen.getByRole('tab', { name: 'База знаний' }));
+    await user.click(screen.getByRole('link', { name: 'База знаний' }));
 
     const table = await screen.findByRole('table', { name: 'Статьи базы знаний' });
     const [, first, second] = within(table).getAllByRole('row');
@@ -137,10 +137,10 @@ describe('the knowledge base of the «AI» section', () => {
 
   it('is not there for a manager, and nothing of it is asked for', async () => {
     const api = signedIn(STAFF);
-    renderApp('/ai');
+    renderApp('/ai/knowledge');
 
     expect(await screen.findByRole('heading', { name: 'Нет доступа' })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'База знаний' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'База знаний' })).not.toBeInTheDocument();
     expect(api.calls().some((call) => call.route.startsWith('GET /api/knowledge'))).toBe(false);
   });
 });

@@ -4,7 +4,7 @@ import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { i18n } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { useState } from 'react';
-import { Navigate, Route, Routes } from 'react-router';
+import { Navigate, Outlet, Route, Routes } from 'react-router';
 import { RequireRole } from './auth/require-role.js';
 import { RequireSession } from './auth/require-session.js';
 import { AppLayout } from './layout/app-layout.js';
@@ -58,7 +58,21 @@ const LeadsPage = lazySection(() =>
 const LeadPage = lazySection(() =>
   import('./pages/lead-page.js').then((module) => module.LeadPage),
 );
-const AiPage = lazySection(() => import('./pages/ai-page.js').then((module) => module.AiPage));
+const AiPromptsPage = lazySection(() =>
+  import('./pages/ai-page.js').then((module) => module.AiPromptsPage),
+);
+const AiKnowledgePage = lazySection(() =>
+  import('./pages/ai-page.js').then((module) => module.AiKnowledgePage),
+);
+const AiTestChatPage = lazySection(() =>
+  import('./pages/ai-page.js').then((module) => module.AiTestChatPage),
+);
+const AiSettingsPage = lazySection(() =>
+  import('./pages/ai-page.js').then((module) => module.AiSettingsPage),
+);
+const AiUsagePage = lazySection(() =>
+  import('./pages/ai-page.js').then((module) => module.AiUsagePage),
+);
 
 /**
  * The password form inside the frame when chosen from the menu, alone when it is required. Once a
@@ -106,10 +120,18 @@ export function AppRoutes() {
           path="ai"
           element={
             <RequireRole role="admin">
-              <AiPage />
+              <Outlet />
             </RequireRole>
           }
-        />
+        >
+          <Route index element={<Navigate to="/ai/prompts" replace />} />
+          <Route path="prompts" element={<AiPromptsPage />} />
+          <Route path="knowledge" element={<AiKnowledgePage />} />
+          <Route path="test-chat" element={<AiTestChatPage />} />
+          <Route path="settings" element={<AiSettingsPage />} />
+          <Route path="usage" element={<AiUsagePage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
         <Route
           path="managers"
           element={
@@ -130,10 +152,13 @@ export function AppRoutes() {
           path="settings"
           element={
             <RequireRole role="admin">
-              <SettingsPage />
+              <Outlet />
             </RequireRole>
           }
-        />
+        >
+          <Route index element={<Navigate to="/settings/business" replace />} />
+          <Route path=":group" element={<SettingsPage />} />
+        </Route>
         <Route
           path="channels"
           element={
@@ -146,10 +171,13 @@ export function AppRoutes() {
           path="errors"
           element={
             <RequireRole role="admin">
-              <ErrorsPage />
+              <Outlet />
             </RequireRole>
           }
-        />
+        >
+          <Route index element={<Navigate to="/errors/suppliers" replace />} />
+          <Route path=":tab" element={<ErrorsPage />} />
+        </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

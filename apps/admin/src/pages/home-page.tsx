@@ -1,8 +1,9 @@
-import { Center, Loader, Stack, Title } from '@mantine/core';
+import { Center, Loader } from '@mantine/core';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCurrentManager } from '../auth/session.js';
 import { lazySection } from '../layout/section-boundary.js';
+import { Page } from '../ui/page.js';
 
 const TodayPage = lazySection(() => import('./today-page.js').then((module) => module.TodayPage));
 
@@ -15,8 +16,7 @@ export function HomePage() {
   const { t } = useTranslation();
   const me = useCurrentManager();
   return (
-    <Stack>
-      <Title order={2}>{t('home.greeting', { name: me.data?.name ?? '' })}</Title>
+    <Page title={t('home.greeting', { name: me.data?.name ?? '' })}>
       <Suspense
         fallback={
           <Center py="md">
@@ -26,6 +26,6 @@ export function HomePage() {
       >
         <TodayPage />
       </Suspense>
-    </Stack>
+    </Page>
   );
 }

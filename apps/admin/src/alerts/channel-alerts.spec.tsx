@@ -34,11 +34,14 @@ describe('the alerts of the channels', () => {
 
   it('tells every manager that WhatsApp does not work and to answer from the phone', async () => {
     signedIn(STAFF, { alerts: [alert({})], heldMessages: 2 });
-    renderApp('/');
+    const { user } = renderApp('/');
 
-    expect(await screen.findByText('WhatsApp не работает')).toBeInTheDocument();
-    expect(screen.getByText(/Отвечайте клиентам с телефона/)).toBeInTheDocument();
-    expect(screen.getByText(`С ${formatDateTime(SINCE)}`)).toBeInTheDocument();
+    // The alert and the held messages fold into one line; it opens them.
+    await user.click(await screen.findByRole('button', { name: /Оповещений: 2/ }));
+    expect(screen.getByText('WhatsApp не работает')).toBeVisible();
+    expect(screen.getByText(/Отвечайте клиентам с телефона/)).toBeVisible();
+    await user.click(screen.getAllByRole('button', { name: 'Подробнее' })[0]!);
+    expect(screen.getByText(`С ${formatDateTime(SINCE)}`)).toBeVisible();
     expect(screen.getByText(/Исходящих ждут канала: 2/)).toBeInTheDocument();
     // «Каналы» are an administrator's.
     expect(screen.queryByRole('link', { name: 'Открыть «Каналы»' })).not.toBeInTheDocument();

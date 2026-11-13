@@ -31,7 +31,7 @@ export class LeadsController {
 
   @Get()
   list(@Query(new ZodValidationPipe(LeadsQuerySchema)) query: LeadsQuery): Promise<LeadsResponse> {
-    return this.store.list(query.status, query.before);
+    return this.store.list(query.status, query.before, query.q);
   }
 
   @Get(':id')

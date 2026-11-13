@@ -77,7 +77,10 @@ export class ConversationsController {
     @Query(new ZodValidationPipe(ConversationsQuerySchema)) query: ConversationsQuery,
     @CurrentAuth() auth: AuthContext,
   ): Promise<ConversationsResponse> {
-    return this.reader.list(query.filter, auth.manager.id, query.before);
+    return this.reader.list(query.filter, auth.manager.id, query.before, {
+      q: query.q,
+      channel: query.channel,
+    });
   }
 
   /** The badge of «Диалоги» in the menu: how many conversations have unread messages (part 6c). */

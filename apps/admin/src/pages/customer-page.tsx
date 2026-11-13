@@ -1,18 +1,24 @@
 import { CustomerErrorCode, formatPhoneNumber, type CustomerCard } from '@amin/contracts';
 import {
+  ActionIcon,
   Alert,
-  Anchor,
   Avatar,
   Button,
   Center,
+  Grid,
   Group,
   Loader,
+  Menu,
+  Paper,
   Stack,
+  Tabs,
   Text,
   Title,
+  useMatches,
 } from '@mantine/core';
-import { Suspense, useState } from 'react';
-import { Link, Navigate, useParams, useSearchParams } from 'react-router';
+import { IconArrowMerge, IconDots } from '@tabler/icons-react';
+import { type MouseEvent, Suspense, useState } from 'react';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
 import { useCurrentManager } from '../auth/session.js';
 import { errorMessage } from '../api/error-message.js';
@@ -27,6 +33,7 @@ import {
 import { useCustomer } from '../customers/use-customer.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { lazySection } from '../layout/section-boundary.js';
+import { Page } from '../ui/page.js';
 
 /** The window of a merge: rarely opened, a file of its own. */
 const MergeCustomersDialog = lazySection(() =>
@@ -48,7 +55,7 @@ function Profile({ card }: { card: CustomerCard }) {
       <Avatar
         src={customer.avatarUrl}
         alt={common('conversations.customer.avatar')}
-        size="lg"
+        size={48}
         radius="xl"
       />
       <Stack gap={4} style={{ minWidth: 0 }}>
@@ -76,49 +83,66 @@ function Profile({ card }: { card: CustomerCard }) {
   );
 }
 
+/** The tabs of the right column; the first is the default and stays out of the address. */
+const TABS = ['conversations', 'deals', 'notes'] as const;
+type CustomerTab = (typeof TABS)[number];
+
 /**
- * The card of a customer (stage 8, part 8; the spec of the CRM, section 8.6): the name and the
- * number, the source, the tags, the notes, every conversation and every deal; `?deal=<id>` opens
- * the card of a deal beside it. A file of its own. An erased customer: the accounts only.
+ * The card of a customer (stage 8, part 8; the spec of the CRM, section 8.6): on the left the
+ * profile — the name and the number, the source, the tags —, on the right the conversations, the
+ * deals and the notes as tabs (`?ctab=`); from 1200 px side by side, under each other on a narrower
+ * window (stage 9, part 2). «Объединить» is in the menu «⋯» of an administrator. The link back
+ * goes where the manager came from, «Сделки» otherwise. `?deal=<id>` opens the card of a deal
+ * beside it. A file of its own. An erased customer: the accounts only.
  */
 export function CustomerPage() {
   const { t, common } = useDealsTranslation();
   const { id = '' } = useParams();
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const customer = useCustomer(id);
   const dealParam = params.get('deal');
   const selected = dealParam === '' ? null : dealParam;
+  const tab: CustomerTab = TABS.find((item) => item === params.get('ctab')) ?? 'conversations';
   // The card's file is asked for the first time a deal is chosen; then it stays, closes and opens.
   const [drawerWanted, setDrawerWanted] = useState(selected !== null);
   if (selected !== null && !drawerWanted) setDrawerWanted(true);
   const me = useCurrentManager();
   const [merging, setMerging] = useState(false);
   const [merged, setMerged] = useState(false);
+  const wide = useMatches({ base: false, lg: true });
 
-  const back = (
-    <Anchor component={Link} to="/deals" size="sm">
-      {t('customer.back')}
-    </Anchor>
-  );
+  // Where the manager came from: the browser's history, when this tab has one.
+  const back = {
+    to: '/deals',
+    label: t('customer.back'),
+    onClick: (event: MouseEvent) => {
+      const index = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+      if (index > 0) {
+        event.preventDefault();
+        void navigate(-1);
+      }
+    },
+  };
 
-  if (customer.data === undefined && !customer.isError) {
-    return (
-      <Center py="xl">
-        <Loader aria-label={common('app.loading')} />
-      </Center>
-    );
-  }
   if (customer.data === undefined) {
     return (
-      <Stack align="flex-start">
-        {back}
-        <Alert color="red" role="alert">
-          {isApiRequestError(customer.error, CustomerErrorCode.notFound)
-            ? t('customer.notFound')
-            : errorMessage(customer.error, common)}
-        </Alert>
-        <Button onClick={() => void customer.refetch()}>{common('errors.retry')}</Button>
-      </Stack>
+      <Page title={t('customer.title')} back={back}>
+        {customer.isError ? (
+          <Stack align="flex-start">
+            <Alert color="red" role="alert">
+              {isApiRequestError(customer.error, CustomerErrorCode.notFound)
+                ? t('customer.notFound')
+                : errorMessage(customer.error, common)}
+            </Alert>
+            <Button onClick={() => void customer.refetch()}>{common('errors.retry')}</Button>
+          </Stack>
+        ) : (
+          <Center py="xl">
+            <Loader aria-label={common('app.loading')} />
+          </Center>
+        )}
+      </Page>
     );
   }
 
@@ -128,18 +152,75 @@ export function CustomerPage() {
     return <Navigate replace to={`/customers/${card.customer.id}`} />;
   }
   const erased = card.customer.erasedAt !== null;
-  return (
-    <Stack>
-      {back}
-      <Profile card={card} />
-      {merged && <Alert color="green">{t('customer.merge.done')}</Alert>}
-      {!erased && me.data?.role === 'admin' && (
-        <Group>
-          <Button variant="default" size="compact-sm" onClick={() => setMerging(true)}>
-            {t('customer.merge.open')}
-          </Button>
-        </Group>
+  const chooseTab = (value: string | null) => {
+    const next = new URLSearchParams(params);
+    if (value === null || value === 'conversations') next.delete('ctab');
+    else next.set('ctab', value);
+    setParams(next, { replace: true });
+  };
+
+  const profile = (
+    <Stack gap="md">
+      {erased && <Alert color="gray">{t('customer.erased')}</Alert>}
+      {!erased && (
+        <Paper withBorder p="md">
+          <CustomerProfileForm card={card} />
+        </Paper>
       )}
+    </Stack>
+  );
+  const sections = (
+    <Tabs value={tab} onChange={chooseTab}>
+      <Tabs.List mb="sm">
+        <Tabs.Tab value="conversations">
+          {t('customer.tabs.conversations', { count: card.conversations.length })}
+        </Tabs.Tab>
+        <Tabs.Tab value="deals">{t('customer.tabs.deals', { count: card.deals.length })}</Tabs.Tab>
+        {!erased && (
+          <Tabs.Tab value="notes">
+            {t('customer.tabs.notes', { count: card.notes.length })}
+          </Tabs.Tab>
+        )}
+      </Tabs.List>
+      <Tabs.Panel value="conversations">
+        <CustomerConversations card={card} />
+      </Tabs.Panel>
+      <Tabs.Panel value="deals">
+        <CustomerDeals card={card} />
+      </Tabs.Panel>
+      {!erased && (
+        <Tabs.Panel value="notes">
+          <CustomerNotes card={card} />
+        </Tabs.Panel>
+      )}
+    </Tabs>
+  );
+
+  return (
+    <Page
+      back={back}
+      title={<Profile card={card} />}
+      actions={
+        !erased && me.data?.role === 'admin' ? (
+          <Menu position="bottom-end">
+            <Menu.Target>
+              <ActionIcon variant="default" size={36} aria-label={common('ui.more')}>
+                <IconDots size={18} aria-hidden />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item
+                leftSection={<IconArrowMerge size={16} aria-hidden />}
+                onClick={() => setMerging(true)}
+              >
+                {t('customer.merge.open')}
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+        ) : undefined
+      }
+    >
+      {merged && <Alert color="green">{t('customer.merge.done')}</Alert>}
       {merging && (
         <Suspense fallback={null}>
           <MergeCustomersDialog
@@ -149,11 +230,17 @@ export function CustomerPage() {
           />
         </Suspense>
       )}
-      {erased && <Alert color="gray">{t('customer.erased')}</Alert>}
-      {!erased && <CustomerProfileForm card={card} />}
-      {!erased && <CustomerNotes card={card} />}
-      <CustomerConversations card={card} />
-      <CustomerDeals card={card} />
+      {wide ? (
+        <Grid gap="lg" align="flex-start">
+          <Grid.Col span={5}>{profile}</Grid.Col>
+          <Grid.Col span={7}>{sections}</Grid.Col>
+        </Grid>
+      ) : (
+        <Stack gap="lg">
+          {profile}
+          {sections}
+        </Stack>
+      )}
       {drawerWanted && (
         <Suspense fallback={null}>
           <DealDrawer
@@ -161,11 +248,13 @@ export function CustomerPage() {
             onClose={() => {
               const next = new URLSearchParams(params);
               next.delete('deal');
-              setParams(next);
+              next.delete('tab');
+              // In place: «Назад» of the card goes where the manager came from, not to this deal.
+              setParams(next, { replace: true });
             }}
           />
         </Suspense>
       )}
-    </Stack>
+    </Page>
   );
 }

@@ -12,15 +12,18 @@ import {
   Alert,
   Button,
   Checkbox,
+  Grid,
   Group,
   MultiSelect,
   NativeSelect,
+  Paper,
   Select,
   SimpleGrid,
   Stack,
   Text,
   TextInput,
 } from '@mantine/core';
+import { IconSearch } from '@tabler/icons-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
@@ -89,8 +92,15 @@ export function SearchForm({
   };
 
   return (
-    <form onSubmit={onSubmit} noValidate aria-label={t('search.title')}>
-      <Stack>
+    <Paper
+      withBorder
+      p="md"
+      component="form"
+      onSubmit={onSubmit}
+      noValidate
+      aria-label={t('search.title')}
+    >
+      <Stack gap="sm">
         {options.isError && lists === undefined && (
           <Group>
             <Alert color="red" role="alert">
@@ -104,7 +114,7 @@ export function SearchForm({
         {lists?.unavailable != null && (
           <Alert color="yellow">{t(`search.unavailable.${lists.unavailable}`)}</Alert>
         )}
-        <SimpleGrid cols={{ base: 1, sm: 3 }}>
+        <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
           <Select
             label={t('search.form.departure')}
             data={lists?.departures ?? []}
@@ -135,7 +145,7 @@ export function SearchForm({
             searchable
           />
         </SimpleGrid>
-        <SimpleGrid cols={{ base: 2, sm: 4 }}>
+        <SimpleGrid cols={{ base: 2, sm: 3, lg: 6 }} spacing="sm">
           <TextInput
             type="date"
             label={t('search.form.checkInFrom')}
@@ -162,8 +172,6 @@ export function SearchForm({
             value={values.nightsTo}
             onChange={(event) => set({ nightsTo: event.currentTarget.value })}
           />
-        </SimpleGrid>
-        <Group align="flex-start">
           <NativeSelect
             label={t('search.form.adults')}
             data={numbers(1, SEARCH_MAX_ADULTS)}
@@ -186,62 +194,90 @@ export function SearchForm({
             }}
             error={errorOf('children')}
           />
-          {values.childrenAges.map((age, index) => (
+        </SimpleGrid>
+        {values.childrenAges.length > 0 && (
+          <Group gap="sm" align="flex-start">
+            {values.childrenAges.map((age, index) => (
+              <NativeSelect
+                // A child is its place in the list: the list grows and shrinks only at its end.
+                key={index}
+                w={130}
+                label={t('search.form.childAge', { number: index + 1 })}
+                data={[{ value: '', label: '—' }, ...numbers(0, SEARCH_MAX_CHILD_AGE)]}
+                value={age}
+                onChange={(event) => {
+                  const childrenAges = [...values.childrenAges];
+                  childrenAges[index] = event.currentTarget.value;
+                  set({ childrenAges });
+                }}
+              />
+            ))}
+          </Group>
+        )}
+        <Grid gap="sm" align="flex-end">
+          <Grid.Col span={{ base: 12, sm: 6, lg: 4 }}>
+            <MultiSelect
+              label={t('search.form.meals')}
+              placeholder={values.meals.length === 0 ? t('search.form.anyMeal') : undefined}
+              data={lists?.meals ?? []}
+              value={values.meals}
+              onChange={(meals) => set({ meals })}
+              maxValues={SEARCH_MAX_MEALS}
+              searchable
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 8, sm: 3, lg: 2 }}>
+            <TextInput
+              label={t('search.form.budget')}
+              inputMode="decimal"
+              value={values.budget}
+              onChange={(event) => set({ budget: event.currentTarget.value })}
+              error={errorOf('budget')}
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 4, sm: 3, lg: 2 }}>
             <NativeSelect
-              // A child is its place in the list: the list grows and shrinks only at its end.
-              key={index}
-              label={t('search.form.childAge', { number: index + 1 })}
-              data={[{ value: '', label: '—' }, ...numbers(0, SEARCH_MAX_CHILD_AGE)]}
-              value={age}
+              label={t('search.form.budgetCurrency')}
+              data={[...currencies]}
+              value={values.budgetCurrency}
               onChange={(event) => {
-                const childrenAges = [...values.childrenAges];
-                childrenAges[index] = event.currentTarget.value;
-                set({ childrenAges });
+                const chosen = event.currentTarget.value;
+                set({
+                  budgetCurrency: currencies.find((currency) => currency === chosen) ?? 'USD',
+                });
               }}
             />
-          ))}
-        </Group>
-        <SimpleGrid cols={{ base: 1, sm: 3 }}>
-          <MultiSelect
-            label={t('search.form.meals')}
-            placeholder={values.meals.length === 0 ? t('search.form.anyMeal') : undefined}
-            data={lists?.meals ?? []}
-            value={values.meals}
-            onChange={(meals) => set({ meals })}
-            maxValues={SEARCH_MAX_MEALS}
-            searchable
-          />
-          <TextInput
-            label={t('search.form.budget')}
-            inputMode="decimal"
-            value={values.budget}
-            onChange={(event) => set({ budget: event.currentTarget.value })}
-            error={errorOf('budget')}
-          />
-          <NativeSelect
-            label={t('search.form.budgetCurrency')}
-            description={
-              currencies.length < BUDGET_CURRENCIES.length
-                ? t('search.form.budgetCurrencyHint')
-                : undefined
-            }
-            data={[...currencies]}
-            value={values.budgetCurrency}
-            onChange={(event) => {
-              const chosen = event.currentTarget.value;
-              set({
-                budgetCurrency: currencies.find((currency) => currency === chosen) ?? 'USD',
-              });
-            }}
-          />
-        </SimpleGrid>
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, lg: 4 }}>
+            <Group justify="flex-end" gap="sm" wrap="nowrap">
+              {pending && (
+                <Text c="dimmed" size="sm">
+                  {t('search.form.searching')}
+                </Text>
+              )}
+              <Button
+                type="submit"
+                leftSection={<IconSearch size={16} aria-hidden />}
+                loading={pending}
+                disabled={pending || lists?.unavailable != null}
+              >
+                {t('search.form.submit')}
+              </Button>
+            </Group>
+          </Grid.Col>
+        </Grid>
+        {currencies.length < BUDGET_CURRENCIES.length && (
+          <Text size="xs" c="dimmed" mt={-4}>
+            {t('search.form.budgetCurrencyHint')}
+          </Text>
+        )}
         {values.country !== null && (chosenLists?.stars.length ?? 0) > 0 && (
           <Checkbox.Group
             label={t('search.form.stars')}
             value={values.stars}
             onChange={(stars) => set({ stars })}
           >
-            <Group mt="xs">
+            <Group mt={4} gap="md">
               {chosenLists?.stars.map((stars) => (
                 <Checkbox
                   key={stars}
@@ -257,13 +293,7 @@ export function SearchForm({
             {t('search.invalid.other')}
           </Text>
         )}
-        <Group>
-          <Button type="submit" loading={pending} disabled={pending || lists?.unavailable != null}>
-            {t('search.form.submit')}
-          </Button>
-          {pending && <Text c="dimmed">{t('search.form.searching')}</Text>}
-        </Group>
       </Stack>
-    </form>
+    </Paper>
   );
 }

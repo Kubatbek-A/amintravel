@@ -1,16 +1,8 @@
-import { Button, Stack, Text, Title } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { MessagePage } from '../ui/message-page.js';
 
+/** A section of the administrators, opened by someone else. */
 export function ForbiddenPage() {
   const { t } = useTranslation();
-  return (
-    <Stack align="flex-start">
-      <Title order={2}>{t('errors.forbidden')}</Title>
-      <Text>{t('errors.forbiddenHint')}</Text>
-      <Button component={Link} to="/">
-        {t('errors.toHome')}
-      </Button>
-    </Stack>
-  );
+  return <MessagePage title={t('errors.forbidden')} text={t('errors.forbiddenHint')} />;
 }

@@ -10,6 +10,7 @@ import {
 import {
   Alert,
   Button,
+  Collapse,
   Group,
   Loader,
   NativeSelect,
@@ -18,7 +19,9 @@ import {
   Text,
   TextInput,
   Title,
+  UnstyledButton,
 } from '@mantine/core';
+import { IconChevronDown, IconChevronUp, IconSearch } from '@tabler/icons-react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { errorMessage } from '../api/error-message.js';
 import type { KnowledgeQuestion } from '../api/knowledge.js';
@@ -69,6 +72,8 @@ function Answer({ answer }: { answer: KnowledgeSearchResponse }) {
  */
 export function SearchCheck() {
   const { t, common } = useKnowledgeTranslation();
+  /** Folded at first: the list of the articles is what the page is for (stage 9, part 2). */
+  const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [language, setLanguage] = useState<KnowledgeLanguage>('ru');
   const [problem, setProblem] = useState<'required' | 'tooLong'>();
@@ -109,56 +114,75 @@ export function SearchCheck() {
   }
 
   return (
-    <Paper withBorder p="md" component="section" aria-label={t('check.title')}>
-      <Stack gap="sm">
-        <Title order={3}>{t('check.title')}</Title>
-        <Text size="sm" c="dimmed">
-          {t('check.intro', {
-            results: KNOWLEDGE_RESULTS_MAX,
-            article: formatDecimal(KNOWLEDGE_ARTICLE_CHARS, 0),
-            total: formatDecimal(KNOWLEDGE_RESULTS_CHARS, 0),
-          })}
-        </Text>
-        <form onSubmit={onSubmit} noValidate>
-          <Stack gap="xs" align="flex-start">
-            <Group align="flex-start" wrap="wrap" w="100%">
-              <TextInput
-                flex={1}
-                miw={240}
-                label={t('check.query')}
-                description={t('check.queryHint')}
-                value={text}
-                onChange={(event) => {
-                  setText(event.currentTarget.value);
-                  setProblem(undefined);
-                }}
-                error={
-                  problem === undefined
-                    ? undefined
-                    : problem === 'required'
-                      ? t('check.required')
-                      : t('check.tooLong', { max: formatDecimal(KNOWLEDGE_QUERY_MAX, 0) })
-                }
-              />
-              <NativeSelect
-                label={t('check.language')}
-                description={t('check.languageHint')}
-                value={language}
-                data={KNOWLEDGE_LANGUAGES.map((value) => ({
-                  value,
-                  label: t(`languages.${value}`),
-                }))}
-                onChange={(event) => setLanguage(languageOf(event.currentTarget.value))}
-              />
-            </Group>
-            {/* Not disabled while a question is in flight: another may be asked, dropping it. */}
-            <Button type="submit" variant="default">
-              {t('check.run')}
-            </Button>
-          </Stack>
-        </form>
-        <div>{answer}</div>
-      </Stack>
+    <Paper withBorder p="sm" component="section" aria-label={t('check.title')}>
+      <UnstyledButton
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        w="100%"
+        data-check-toggle
+      >
+        <Group justify="space-between" wrap="nowrap">
+          <Group gap="xs" wrap="nowrap">
+            <IconSearch size={18} aria-hidden />
+            <Title order={4}>{t('check.title')}</Title>
+          </Group>
+          {open ? (
+            <IconChevronUp size={18} aria-hidden />
+          ) : (
+            <IconChevronDown size={18} aria-hidden />
+          )}
+        </Group>
+      </UnstyledButton>
+      <Collapse expanded={open}>
+        <Stack gap="sm" pt="sm">
+          <Text size="sm" c="dimmed">
+            {t('check.intro', {
+              results: KNOWLEDGE_RESULTS_MAX,
+              article: formatDecimal(KNOWLEDGE_ARTICLE_CHARS, 0),
+              total: formatDecimal(KNOWLEDGE_RESULTS_CHARS, 0),
+            })}
+          </Text>
+          <form onSubmit={onSubmit} noValidate>
+            <Stack gap="xs" align="flex-start">
+              <Group align="flex-start" wrap="wrap" w="100%">
+                <TextInput
+                  flex={1}
+                  miw={240}
+                  label={t('check.query')}
+                  description={t('check.queryHint')}
+                  value={text}
+                  onChange={(event) => {
+                    setText(event.currentTarget.value);
+                    setProblem(undefined);
+                  }}
+                  error={
+                    problem === undefined
+                      ? undefined
+                      : problem === 'required'
+                        ? t('check.required')
+                        : t('check.tooLong', { max: formatDecimal(KNOWLEDGE_QUERY_MAX, 0) })
+                  }
+                />
+                <NativeSelect
+                  label={t('check.language')}
+                  description={t('check.languageHint')}
+                  value={language}
+                  data={KNOWLEDGE_LANGUAGES.map((value) => ({
+                    value,
+                    label: t(`languages.${value}`),
+                  }))}
+                  onChange={(event) => setLanguage(languageOf(event.currentTarget.value))}
+                />
+              </Group>
+              {/* Not disabled while a question is in flight: another may be asked, dropping it. */}
+              <Button type="submit" variant="default">
+                {t('check.run')}
+              </Button>
+            </Stack>
+          </form>
+          <div>{answer}</div>
+        </Stack>
+      </Collapse>
     </Paper>
   );
 }

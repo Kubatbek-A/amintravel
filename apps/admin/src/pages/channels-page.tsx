@@ -5,21 +5,34 @@ import {
 } from '@amin/contracts';
 import {
   Alert,
+  Anchor,
   Badge,
   Button,
   Card,
   Center,
+  Collapse,
   Group,
   Image,
   Loader,
   Modal,
+  Paper,
   Stack,
   Text,
   TextInput,
+  ThemeIcon,
   Title,
+  UnstyledButton,
 } from '@mantine/core';
+import {
+  IconAlertTriangle,
+  IconBrandWhatsapp,
+  IconChevronDown,
+  IconChevronUp,
+  IconRefresh,
+} from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { errorMessage } from '../api/error-message.js';
 import { channelsErrorMessage } from '../channels/channels-error.js';
 import {
@@ -30,6 +43,7 @@ import {
   useWhatsAppQr,
 } from '../channels/use-whatsapp.js';
 import { formatDateTime } from '../format.js';
+import { Page } from '../ui/page.js';
 
 const STATE_COLOR: Record<WhatsAppSessionState, string> = {
   none: 'gray',
@@ -173,28 +187,42 @@ function WhatsAppCard({ channel }: { channel: WhatsAppChannel }) {
   const action = useWhatsAppAction();
   const [unlinking, setUnlinking] = useState(false);
   const [erasing, setErasing] = useState(false);
+  const [danger, setDanger] = useState(false);
   const { session } = channel;
+  const existing = EXISTING.includes(session);
   return (
     <Card withBorder padding="lg">
-      <Stack>
-        <Group justify="space-between">
-          <Title order={3}>{t('channels.whatsapp.title')}</Title>
-          {channel.configured && (
-            <Badge color={STATE_COLOR[session]} variant="light">
-              {t(`channels.states.${session}`)}
-            </Badge>
-          )}
+      <Stack gap="md">
+        <Group justify="space-between" align="flex-start" wrap="wrap">
+          <Group gap="sm" wrap="nowrap">
+            <ThemeIcon size={40} radius="xl" color="green" variant="light">
+              <IconBrandWhatsapp size={22} aria-hidden />
+            </ThemeIcon>
+            <Stack gap={2}>
+              <Title order={3}>{t('channels.whatsapp.title')}</Title>
+              {channel.configured && channel.connectedAt !== null && (
+                <Text size="sm" c="dimmed">
+                  {t('channels.whatsapp.connectedAt', {
+                    date: formatDateTime(channel.connectedAt),
+                  })}
+                </Text>
+              )}
+            </Stack>
+          </Group>
+          <Anchor component={Link} to="/settings/whatsapp" size="sm">
+            {t('channels.settingsLink')}
+          </Anchor>
         </Group>
         {!channel.configured ? (
           <Alert color="gray">{t('channels.whatsapp.notConfigured')}</Alert>
         ) : (
           <>
+            <Group gap="sm" align="center">
+              <Badge color={STATE_COLOR[session]} variant="light" size="xl" radius="md">
+                {t(`channels.states.${session}`)}
+              </Badge>
+            </Group>
             <Text>{t(`channels.hints.${session}`)}</Text>
-            {channel.connectedAt !== null && (
-              <Text size="sm" c="dimmed">
-                {t('channels.whatsapp.connectedAt', { date: formatDateTime(channel.connectedAt) })}
-              </Text>
-            )}
             <LostMessagesNotice />
             {session === 'SCAN_QR_CODE' && <QrCode />}
             {action.error && (
@@ -202,32 +230,59 @@ function WhatsAppCard({ channel }: { channel: WhatsAppChannel }) {
                 {channelsErrorMessage(action.error, t)}
               </Alert>
             )}
-            <Group>
+            <Group gap="sm">
               {STARTABLE.includes(session) && (
                 <Button loading={action.isPending} onClick={() => action.mutate('start')}>
                   {t('channels.actions.start')}
                 </Button>
               )}
-              {EXISTING.includes(session) && (
+              {existing && (
                 <Button
                   variant="default"
+                  leftSection={<IconRefresh size={16} aria-hidden />}
                   loading={action.isPending}
                   onClick={() => action.mutate('restart')}
                 >
                   {t('channels.actions.restart')}
                 </Button>
               )}
-              {EXISTING.includes(session) && (
-                <Button color="red" variant="light" onClick={() => setUnlinking(true)}>
-                  {t('channels.actions.unlink')}
-                </Button>
-              )}
-              {EXISTING.includes(session) && (
-                <Button color="red" variant="outline" onClick={() => setErasing(true)}>
-                  {t('channels.actions.erase')}
-                </Button>
-              )}
             </Group>
+            {existing && (
+              <Paper withBorder p="sm" bg="var(--mantine-color-red-light)">
+                <UnstyledButton
+                  w="100%"
+                  aria-expanded={danger}
+                  onClick={() => setDanger((value) => !value)}
+                >
+                  <Group justify="space-between" wrap="nowrap">
+                    <Group gap="xs" wrap="nowrap">
+                      <IconAlertTriangle size={18} aria-hidden color="var(--mantine-color-red-6)" />
+                      <Text fw={600} c="red.8">
+                        {t('channels.danger.title')}
+                      </Text>
+                    </Group>
+                    {danger ? (
+                      <IconChevronUp size={18} aria-hidden />
+                    ) : (
+                      <IconChevronDown size={18} aria-hidden />
+                    )}
+                  </Group>
+                </UnstyledButton>
+                <Collapse expanded={danger}>
+                  <Stack gap="xs" pt="sm">
+                    <Text size="sm">{t('channels.danger.hint')}</Text>
+                    <Group gap="sm">
+                      <Button color="red" variant="light" onClick={() => setUnlinking(true)}>
+                        {t('channels.actions.unlink')}
+                      </Button>
+                      <Button color="red" variant="outline" onClick={() => setErasing(true)}>
+                        {t('channels.actions.erase')}
+                      </Button>
+                    </Group>
+                  </Stack>
+                </Collapse>
+              </Paper>
+            )}
           </>
         )}
       </Stack>
@@ -246,30 +301,27 @@ export function ChannelsPage() {
   const { t } = useTranslation();
   const whatsapp = useWhatsApp();
 
-  if (whatsapp.data === undefined && !whatsapp.isError) {
-    return (
-      <Center py="xl">
-        <Loader aria-label={t('app.loading')} />
-      </Center>
-    );
-  }
   if (whatsapp.data === undefined) {
     return (
-      <Stack align="flex-start">
-        <Alert color="red" role="alert">
-          {errorMessage(whatsapp.error, t)}
-        </Alert>
-        <Button onClick={() => void whatsapp.refetch()}>{t('errors.retry')}</Button>
-      </Stack>
+      <Page title={t('channels.title')} description={t('channels.intro')}>
+        {whatsapp.isError ? (
+          <Stack align="flex-start">
+            <Alert color="red" role="alert">
+              {errorMessage(whatsapp.error, t)}
+            </Alert>
+            <Button onClick={() => void whatsapp.refetch()}>{t('errors.retry')}</Button>
+          </Stack>
+        ) : (
+          <Center py="xl">
+            <Loader aria-label={t('app.loading')} />
+          </Center>
+        )}
+      </Page>
     );
   }
   return (
-    <Stack>
-      <Stack gap={4}>
-        <Title order={2}>{t('channels.title')}</Title>
-        <Text c="dimmed">{t('channels.intro')}</Text>
-      </Stack>
+    <Page title={t('channels.title')} description={t('channels.intro')}>
       <WhatsAppCard channel={whatsapp.data} />
-    </Stack>
+    </Page>
   );
 }

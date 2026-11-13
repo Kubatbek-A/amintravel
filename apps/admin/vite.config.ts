@@ -2,8 +2,11 @@ import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defaultClientConditions, defineConfig, type Plugin } from 'vite';
 
-/** Where `pnpm dev` runs the API (apps/api, PORT=3000). */
-const API_ORIGIN = 'http://127.0.0.1:3000';
+/**
+ * Where `pnpm dev` runs the API (apps/api, PORT=3000); `ADMIN_API_TARGET` points the panel at
+ * another one — the API of the seeded database (README, «Админка: просмотр с данными»).
+ */
+const API_ORIGIN = process.env.ADMIN_API_TARGET ?? 'http://127.0.0.1:3000';
 
 const ZOD_SETUP = fileURLToPath(new URL('./src/zod-setup.ts', import.meta.url));
 

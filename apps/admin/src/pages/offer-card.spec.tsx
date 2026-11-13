@@ -11,7 +11,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FetchMock } from '../test/fetch-mock.js';
 import { formatDateTime, formatDay } from '../format.js';
 import { bishkekDate } from '../search/search-form-values.js';
-import { AT, calls, conversation, ID, signedIn, withConversation } from '../test/conversations.js';
+import {
+  chooseInMenu,
+  AT,
+  calls,
+  conversation,
+  ID,
+  signedIn,
+  withConversation,
+} from '../test/conversations.js';
 import { renderApp } from '../test/render-app.js';
 
 const OFFER_ID = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f01';
@@ -267,7 +275,7 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     api.on('GET', `/offers/${OFFER_ID}`, { status: 200, body: CARD });
     const { user } = renderApp(`/conversations/${ID}`);
 
-    await user.click(await screen.findByRole('button', { name: 'Предложения клиенту' }));
+    await chooseInMenu(user, 'Предложения клиенту');
 
     const list = within(
       await screen.findByRole('dialog', { name: 'Предложения, которые AI показал клиенту' }),
@@ -295,7 +303,7 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     api.on('GET', `/offers/${OFFER_ID}`, { status: 200, body: CARD });
     hotel(api);
     const { user } = renderApp(`/conversations/${ID}`);
-    await user.click(await screen.findByRole('button', { name: 'Предложения клиенту' }));
+    await chooseInMenu(user, 'Предложения клиенту');
     const list = within(
       await screen.findByRole('dialog', { name: 'Предложения, которые AI показал клиенту' }),
     );
@@ -489,7 +497,7 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     api.on('GET', `/conversations/${ID}/offers`, { status: 200, body: { offers: [] } });
     const { user } = renderApp(`/conversations/${ID}`);
 
-    await user.click(await screen.findByRole('button', { name: 'Предложения клиенту' }));
+    await chooseInMenu(user, 'Предложения клиенту');
 
     expect(await screen.findByText('AI ещё не показывал клиенту предложений.')).toBeInTheDocument();
   });

@@ -1,5 +1,5 @@
 import type { SearchQuery, SearchResponse } from '@amin/contracts';
-import { Alert, Stack, Text, Title } from '@mantine/core';
+import { Alert, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isApiRequestError } from '../api/client.js';
@@ -9,6 +9,7 @@ import { formErrorsOf, type SearchFormErrors } from '../search/search-form-value
 import { SearchResultsView } from '../search/search-results.js';
 import { unknownText } from '../search/search-text.js';
 import { useSearchTours } from '../search/use-search.js';
+import { Page } from '../ui/page.js';
 
 /** What a search answered, other than results: a name nobody knows, or nobody to ask. */
 function SearchNotice({ response }: { response: Exclude<SearchResponse, { kind: 'results' }> }) {
@@ -52,11 +53,7 @@ export function SearchPage() {
 
   const response = search.data;
   return (
-    <Stack>
-      <Stack gap={4}>
-        <Title order={2}>{t('search.title')}</Title>
-        <Text c="dimmed">{t('search.intro')}</Text>
-      </Stack>
+    <Page title={t('search.title')} description={t('search.intro')}>
       <SearchForm pending={search.isPending} serverErrors={serverErrors} onSearch={onSearch} />
       {search.error && !isApiRequestError(search.error, 'VALIDATION_FAILED') && (
         <Alert color="red" role="alert">
@@ -69,6 +66,6 @@ export function SearchPage() {
       {response !== undefined && response.kind !== 'results' && (
         <SearchNotice response={response} />
       )}
-    </Stack>
+    </Page>
   );
 }

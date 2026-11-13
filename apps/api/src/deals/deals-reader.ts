@@ -14,6 +14,7 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
 import { avatarUrlOf } from '../conversations/conversations-reader.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
+import { contains, searchOf } from '../customers/customer-search.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import {
@@ -107,19 +108,6 @@ function afterCursor(sort: SortOf, before: string): SQL {
   if (value === 'null') return sql`(${isNull(sort.value)} and ${deals.id} ${beyond} ${id})`;
   const further = sql`(${sort.value}, ${deals.id}) ${beyond} (${sort.fromCursor(value)}, ${id})`;
   return sort.nullable ? sql`(${further} or ${isNull(sort.value)})` : further;
-}
-
-/** A LIKE pattern for a part of a text: %, _ and the backslash stand for themselves. */
-function contains(text: string): string {
-  return `%${text.replace(/[\\%_]/g, '\\$&')}%`;
-}
-
-/** Only digits, as a number is written — the number; anything else — the names and the number. */
-export function searchOf(q: string): SQL {
-  const digits = q.replace(/[\s()+-]/g, '');
-  if (/^\d+$/.test(digits)) return sql`${customers.phone} ilike ${contains(digits)}`;
-  const pattern = contains(q);
-  return sql`(${customers.name} ilike ${pattern} or ${customers.manualName} ilike ${pattern} or ${customers.contactName} ilike ${pattern} or ${customers.whatsappName} ilike ${pattern} or ${customers.phone} ilike ${pattern})`;
 }
 
 function assigneeOf(assignee: string, managerId: string): SQL {

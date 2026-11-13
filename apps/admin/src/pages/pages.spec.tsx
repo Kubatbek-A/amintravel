@@ -3,7 +3,7 @@ import { QueryObserver } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CURRENT_MANAGER_KEY } from '../auth/session.js';
 import { mockFetch, type MockResponse } from '../test/fetch-mock.js';
-import { MANAGER, renderApp, UNAUTHORIZED } from '../test/render-app.js';
+import { MANAGER, renderApp, signOut, UNAUTHORIZED } from '../test/render-app.js';
 import { withToday } from '../test/today.js';
 
 const PASSWORD = 'correct horse battery';
@@ -343,7 +343,7 @@ describe('admin panel pages', () => {
       });
       const { user } = renderApp('/');
 
-      await user.click(await screen.findByRole('button', { name: 'Выйти' }));
+      await signOut(user);
 
       expect(await screen.findByRole('heading', { name: 'Вход в админку' })).toBeInTheDocument();
       expect(api.calls().some((call) => call.route === 'POST /api/auth/logout')).toBe(true);
@@ -385,7 +385,7 @@ describe('admin panel pages', () => {
           expect(answerLateCheck).toBeDefined();
         });
         api.on('GET', '/auth/me', UNAUTHORIZED);
-        await user.click(screen.getByRole('button', { name: 'Выйти' }));
+        await signOut(user);
         expect(await screen.findByRole('heading', { name: 'Вход в админку' })).toBeInTheDocument();
 
         answerLateCheck?.({ status: 200, body: MANAGER });
@@ -458,7 +458,7 @@ describe('admin panel pages', () => {
       });
       const { user } = renderApp('/no-such-page');
 
-      await user.click(await screen.findByRole('button', { name: 'Выйти' }));
+      await signOut(user);
       await user.type(await screen.findByLabelText('Почта', { exact: false }), MANAGER.email);
       await user.type(screen.getByLabelText('Пароль', { exact: false }), PASSWORD);
       await user.click(screen.getByRole('button', { name: 'Войти' }));
@@ -475,21 +475,22 @@ describe('admin panel pages', () => {
       withToday(api, []);
       const { user } = renderApp('/');
 
-      await user.click(await screen.findByRole('button', { name: 'Выйти' }));
+      await signOut(user);
 
       expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось выйти');
       expect(screen.getByRole('heading', { name: 'Здравствуйте, Анна' })).toBeInTheDocument();
     });
 
-    it('offers the password form from the menu, inside the frame', async () => {
+    it('offers the password form from the account menu, inside the frame', async () => {
       const api = mockFetch();
       api.on('GET', '/auth/me', { status: 200, body: MANAGER });
       const { user } = renderApp('/');
 
-      await user.click(await screen.findByRole('link', { name: 'Сменить пароль' }));
+      await user.click(await screen.findByRole('button', { name: 'Учётная запись' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Сменить пароль' }));
 
       expect(await screen.findByRole('heading', { name: 'Смена пароля' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Выйти' })).toBeInTheDocument();
+      expect(screen.getByRole('navigation', { name: 'Меню' })).toBeInTheDocument();
     });
 
     it('changes the password from the menu and stays in the frame', async () => {
@@ -507,7 +508,7 @@ describe('admin panel pages', () => {
       await user.click(screen.getByRole('button', { name: 'Сменить пароль' }));
 
       expect(await screen.findByRole('status')).toHaveTextContent('Пароль изменён');
-      expect(screen.getByRole('button', { name: 'Выйти' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Учётная запись' })).toBeInTheDocument();
       expect(screen.getByLabelText('Текущий пароль', { exact: false })).toHaveValue('');
     });
 

@@ -313,10 +313,12 @@ describe('the «Диалоги» section', () => {
     expect(screen.queryByRole('button', { name: 'Взять себе' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Вернуть AI' }));
     expect(await screen.findByText('Отвечает AI')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Закрыть диалог' }));
+    await user.click(screen.getByRole('button', { name: 'Ещё действия' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Закрыть диалог' }));
 
     expect(await screen.findByText('Закрыт')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Закрыть диалог' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ещё действия' }));
+    expect(screen.queryByRole('menuitem', { name: 'Закрыть диалог' })).not.toBeInTheDocument();
   });
 
   it('says a conversation is not there', async () => {

@@ -1,6 +1,7 @@
 import { screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  chooseInMenu,
   calls,
   conversation,
   customer,
@@ -57,7 +58,7 @@ describe('the name a manager gives a customer', () => {
     const { user } = renderApp(`/conversations/${ID}`);
     expect(await screen.findByRole('heading', { name: 'Aigul' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Изменить имя' }));
+    await chooseInMenu(user, 'Изменить имя');
     await user.type(screen.getByLabelText(/Имя клиента/), 'Айгуль (Анталья)');
     await user.click(screen.getByRole('button', { name: 'Сохранить' }));
 
@@ -65,7 +66,7 @@ describe('the name a manager gives a customer', () => {
     expect(screen.queryByLabelText(/Имя клиента/)).not.toBeInTheDocument();
     expect(calls(api, NAME_ROUTE).map((call) => call.body)).toEqual([{ name: 'Айгуль (Анталья)' }]);
 
-    await user.click(screen.getByRole('button', { name: 'Изменить имя' }));
+    await chooseInMenu(user, 'Изменить имя');
     expect(screen.getByLabelText(/Имя клиента/)).toHaveValue('Айгуль (Анталья)');
     await user.click(screen.getByRole('button', { name: 'Убрать имя' }));
 
@@ -82,7 +83,7 @@ describe('the name a manager gives a customer', () => {
     });
     const { user } = renderApp(`/conversations/${ID}`);
 
-    await user.click(await screen.findByRole('button', { name: 'Изменить имя' }));
+    await chooseInMenu(user, 'Изменить имя');
     await user.type(screen.getByLabelText(/Имя клиента/), 'Айгуль');
     await user.click(screen.getByRole('button', { name: 'Сохранить' }));
 

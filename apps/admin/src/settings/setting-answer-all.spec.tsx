@@ -37,7 +37,7 @@ async function openAnswerAll(list: ReturnType<typeof listWith>) {
       changed: true,
     },
   });
-  const { user } = renderApp('/settings');
+  const { user } = renderApp('/settings/whatsapp');
   const table = await screen.findByRole('table', { name: 'WhatsApp' });
   const row = within(table).getByRole('row', { name: /^Отвечать всем/ });
   expect(

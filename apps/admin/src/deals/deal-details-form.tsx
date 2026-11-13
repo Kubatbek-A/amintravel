@@ -1,5 +1,5 @@
 import { type DealCard, DEAL_DESTINATION_MAX, DealUpdateSchema } from '@amin/contracts';
-import { Alert, Button, Group, SimpleGrid, Stack, TextInput, Title } from '@mantine/core';
+import { Alert, Button, Group, SimpleGrid, Stack, TextInput } from '@mantine/core';
 import { type FormEvent, useState } from 'react';
 import {
   type DealDetailsDraft,
@@ -67,7 +67,6 @@ export function DealDetailsForm({ card }: { card: DealCard }) {
   return (
     <form onSubmit={onSubmit} noValidate>
       <Stack gap="xs">
-        <Title order={4}>{t('drawer.details.title')}</Title>
         <TextInput {...input('destination')} maxLength={DEAL_DESTINATION_MAX} />
         <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm" verticalSpacing="xs">
           <TextInput type="date" {...input('tripFrom')} />

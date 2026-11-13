@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
 /**
@@ -25,6 +25,21 @@ class QuietWebSocket extends EventTarget {
 }
 globalThis.WebSocket = QuietWebSocket as unknown as typeof WebSocket;
 
+/**
+ * happy-dom has no `document.fonts`; Mantine's growing text field (Textarea `autosize`, the reply
+ * of a conversation) listens to it for fonts that load late.
+ */
+if (!('fonts' in document) || document.fonts === undefined) {
+  Object.defineProperty(document, 'fonts', { value: new EventTarget(), configurable: true });
+}
+
 afterEach(() => {
   cleanup();
 });
+
+/**
+ * A page of the panel renders its frame, Mantine and the section's file at once: under the full
+ * suite on a shared runner a `findBy`/`waitFor` took over the default 1 s though nothing was wrong.
+ * A real failure still fails, only later.
+ */
+configure({ asyncUtilTimeout: 5000 });

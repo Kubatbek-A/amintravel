@@ -38,6 +38,8 @@ export const TODAY_ITEMS_MAX = 200;
 /** Query of `GET /api/today`. */
 export const TodayQuerySchema = z.object({
   scope: z.enum(TODAY_SCOPES).default('mine_or_none'),
+  /** How many of the first cases to give (stage 9, part 2: «Показать ещё»), at most TODAY_ITEMS_MAX. */
+  limit: z.coerce.number().int().min(1).max(TODAY_ITEMS_MAX).default(TODAY_ITEMS_MAX),
 });
 export type TodayQuery = z.infer<typeof TodayQuerySchema>;
 

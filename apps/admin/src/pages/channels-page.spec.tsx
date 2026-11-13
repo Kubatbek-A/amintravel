@@ -46,7 +46,8 @@ describe('the «Каналы» section', () => {
     await user.click(await screen.findByRole('link', { name: 'Каналы' }));
 
     expect(await screen.findByRole('heading', { name: 'Каналы' })).toBeInTheDocument();
-    expect(screen.getByText('Не подключён')).toBeInTheDocument();
+    // The title shows at once; the state comes with the answer.
+    expect(await screen.findByText('Не подключён')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Отвязать номер' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Подключить' }));
 
@@ -114,7 +115,8 @@ describe('the «Каналы» section', () => {
     api.on('GET', '/channels/whatsapp/qr', { status: 200, body: { image: QR } });
     const { user } = renderApp('/channels');
 
-    await user.click(await screen.findByRole('button', { name: 'Отвязать номер' }));
+    await user.click(await screen.findByRole('button', { name: 'Опасные действия' }));
+    await user.click(screen.getByRole('button', { name: 'Отвязать номер' }));
     const dialog = await screen.findByRole('dialog', { name: 'Отвязать номер?' });
     await user.click(within(dialog).getByRole('button', { name: 'Отмена' }));
     expect(posts(api)).toEqual([]);

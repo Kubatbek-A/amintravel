@@ -37,6 +37,20 @@ export function RefreshButton({ conversationId }: { conversationId?: string }) {
       >
         {t('conversations.refresh.button')}
       </Button>
+      <RefreshStatus refresh={refresh} />
+    </Stack>
+  );
+}
+
+/** What a refresh did or why it failed: the counts, or the reason. */
+export function RefreshStatus({
+  refresh,
+}: {
+  refresh: ReturnType<typeof useConversationsRefresh>;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
       {refresh.result !== null && (
         <Text size="sm" c="dimmed" role="status">
           {t('conversations.refresh.done', {
@@ -60,6 +74,6 @@ export function RefreshButton({ conversationId }: { conversationId?: string }) {
           {refusal(refresh.error, t)}
         </Text>
       )}
-    </Stack>
+    </>
   );
 }

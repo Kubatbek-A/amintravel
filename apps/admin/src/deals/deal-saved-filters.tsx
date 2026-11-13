@@ -1,5 +1,17 @@
 import { DEAL_FILTER_NAME_MAX, type SavedDealFilter } from '@amin/contracts';
-import { Alert, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
+import {
+  Alert,
+  Box,
+  Button,
+  Divider,
+  Group,
+  Modal,
+  Popover,
+  Stack,
+  Text,
+  TextInput,
+} from '@mantine/core';
+import { IconBookmark, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import {
   type ChangeAddress,
@@ -59,8 +71,9 @@ function SaveFilterDialog({ address, onClose }: { address: DealsAddress; onClose
 }
 
 /**
- * The quick filters above the table: the ready ones (constants of the panel), then the manager's
- * own (section 4.2). A click puts one over the filters of the address.
+ * The quick filters of the table in one place, «Мои фильтры» (stage 9, part 2): the ready ones
+ * (constants of the panel), then the manager's own (section 4.2), and the saving of the filters as
+ * they are. A click puts one over the filters of the address.
  */
 export function DealSavedFilters({
   address,
@@ -77,61 +90,104 @@ export function DealSavedFilters({
   const variantOf = (filter: SavedDealFilter) =>
     sameFilter(address, filter) ? 'filled' : 'default';
 
+  const active = [
+    ...READY_FILTERS.map(({ filter }) => filter),
+    ...(filters.data?.filters.map((saved) => saved.filter) ?? []),
+  ].some((filter) => sameFilter(address, filter));
+
   return (
-    <Stack gap="xs">
-      <Group gap="xs" role="group" aria-label={t('saved.title')}>
-        {READY_FILTERS.map(({ key, filter }) => (
+    <>
+      <Popover position="bottom-end" width={300} shadow="md" withinPortal>
+        <Popover.Target>
           <Button
-            key={key}
-            size="compact-sm"
-            variant={variantOf(filter)}
-            aria-pressed={sameFilter(address, filter)}
-            onClick={() => apply(filter)}
+            variant={active ? 'light' : 'default'}
+            aria-label={t('saved.open')}
+            title={t('saved.open')}
+            px="sm"
           >
-            {t(`ready.${key}`)}
+            <IconBookmark size={16} aria-hidden />
+            <Box component="span" ml={8} visibleFrom="lg">
+              {t('saved.open')}
+            </Box>
           </Button>
-        ))}
-        {filters.data?.filters.map((saved) => (
-          <Button.Group key={saved.id}>
+        </Popover.Target>
+        <Popover.Dropdown>
+          <Stack gap="xs" role="group" aria-label={t('saved.title')}>
+            <Text size="xs" c="dimmed" fw={600} tt="uppercase">
+              {t('saved.ready')}
+            </Text>
+            <Group gap={6}>
+              {READY_FILTERS.map(({ key, filter }) => (
+                <Button
+                  key={key}
+                  size="compact-sm"
+                  variant={variantOf(filter)}
+                  aria-pressed={sameFilter(address, filter)}
+                  onClick={() => apply(filter)}
+                >
+                  {t(`ready.${key}`)}
+                </Button>
+              ))}
+            </Group>
+            {(filters.data?.filters.length ?? 0) > 0 && (
+              <>
+                <Text size="xs" c="dimmed" fw={600} tt="uppercase">
+                  {t('saved.own')}
+                </Text>
+                <Group gap={6}>
+                  {filters.data?.filters.map((saved) => (
+                    <Button.Group key={saved.id}>
+                      <Button
+                        size="compact-sm"
+                        variant={variantOf(saved.filter)}
+                        aria-pressed={sameFilter(address, saved.filter)}
+                        onClick={() => apply(saved.filter)}
+                      >
+                        {saved.name}
+                      </Button>
+                      <Button
+                        size="compact-sm"
+                        variant="default"
+                        disabled={remove.isPending}
+                        aria-label={t('saved.delete', { name: saved.name })}
+                        onClick={() => remove.mutate(saved.id)}
+                      >
+                        ×
+                      </Button>
+                    </Button.Group>
+                  ))}
+                </Group>
+              </>
+            )}
+            {filters.data === undefined && filters.isError && (
+              <Group gap="xs">
+                <Text size="sm" c="red">
+                  {t('saved.loadFailed')}
+                </Text>
+                <Button size="compact-sm" variant="default" onClick={() => void filters.refetch()}>
+                  {common('errors.retry')}
+                </Button>
+              </Group>
+            )}
+            {remove.error && (
+              <Alert color="red" role="alert">
+                {dealFilterErrorMessage(remove.error, t, common)}
+              </Alert>
+            )}
+            <Divider />
             <Button
               size="compact-sm"
-              variant={variantOf(saved.filter)}
-              aria-pressed={sameFilter(address, saved.filter)}
-              onClick={() => apply(saved.filter)}
+              variant="subtle"
+              leftSection={<IconPlus size={14} aria-hidden />}
+              style={{ alignSelf: 'flex-start' }}
+              onClick={() => setSaving(true)}
             >
-              {saved.name}
+              {t('saved.save')}
             </Button>
-            <Button
-              size="compact-sm"
-              variant="default"
-              disabled={remove.isPending}
-              aria-label={t('saved.delete', { name: saved.name })}
-              onClick={() => remove.mutate(saved.id)}
-            >
-              ×
-            </Button>
-          </Button.Group>
-        ))}
-        <Button size="compact-sm" variant="subtle" onClick={() => setSaving(true)}>
-          {t('saved.save')}
-        </Button>
-      </Group>
-      {filters.data === undefined && filters.isError && (
-        <Group gap="xs">
-          <Text size="sm" c="red">
-            {t('saved.loadFailed')}
-          </Text>
-          <Button size="compact-sm" variant="default" onClick={() => void filters.refetch()}>
-            {common('errors.retry')}
-          </Button>
-        </Group>
-      )}
-      {remove.error && (
-        <Alert color="red" role="alert">
-          {dealFilterErrorMessage(remove.error, t, common)}
-        </Alert>
-      )}
+          </Stack>
+        </Popover.Dropdown>
+      </Popover>
       {saving && <SaveFilterDialog address={address} onClose={() => setSaving(false)} />}
-    </Stack>
+    </>
   );
 }

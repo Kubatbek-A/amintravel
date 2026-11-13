@@ -14,6 +14,17 @@ describe('the requests of the «Диалоги» section', () => {
     expect(ConversationsQuerySchema.safeParse({ before: '1' }).success).toBe(false);
   });
 
+  it('searches by a part of a name or a number, in one channel if asked', () => {
+    expect(ConversationsQuerySchema.parse({ q: '  Айгуль ', channel: 'instagram' })).toEqual({
+      filter: 'open',
+      q: 'Айгуль',
+      channel: 'instagram',
+    });
+    expect(ConversationsQuerySchema.safeParse({ q: '   ' }).success).toBe(false);
+    expect(ConversationsQuerySchema.safeParse({ q: 'x'.repeat(101) }).success).toBe(false);
+    expect(ConversationsQuerySchema.safeParse({ channel: 'telegram' }).success).toBe(false);
+  });
+
   it('takes a reply without the spaces around it, neither empty nor too long', () => {
     expect(ReplyRequestSchema.parse({ text: '  Добрый день!\n' })).toEqual({
       text: 'Добрый день!',

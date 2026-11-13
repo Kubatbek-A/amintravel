@@ -114,15 +114,19 @@ export const countCalls = (api: FetchMock) =>
 export const lastList = (api: FetchMock) => new URLSearchParams(listCalls(api).at(-1)?.search);
 
 function Address() {
-  const { search } = useLocation();
-  return <output data-testid="address">{search}</output>;
+  const { pathname, search } = useLocation();
+  return (
+    <output data-testid="address" data-path={pathname}>
+      {search}
+    </output>
+  );
 }
 
 /** The whole panel at one address, and the address as it changes. */
-export function renderAt(path: string) {
+export function renderAt(path: string, before: readonly string[] = []) {
   const user = userEvent.setup();
   const view = render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[...before, path]} initialIndex={before.length}>
       <App i18n={createI18n()} queryClient={createQueryClient({ retryDelay: 0 })} env="test" />
       <Address />
     </MemoryRouter>,
@@ -131,5 +135,8 @@ export function renderAt(path: string) {
 }
 
 /** The parameters of the address of the page. */
+/** The path of the address as it is now. */
+export const pathNow = () => screen.getByTestId('address').getAttribute('data-path');
+
 export const addressNow = () =>
   new URLSearchParams(screen.getByTestId('address').textContent ?? '');

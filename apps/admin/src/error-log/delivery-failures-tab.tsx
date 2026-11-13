@@ -1,5 +1,5 @@
 import type { DeliveryFailure } from '@amin/contracts';
-import { Alert, Anchor, Button, Center, Loader, Stack, Table, Text } from '@mantine/core';
+import { Alert, Anchor, Button, Center, Loader, Stack, Text } from '@mantine/core';
 import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import { errorMessage } from '../api/error-message.js';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { formatDateTime } from '../format.js';
+import { DataTable } from '../ui/data-table.js';
 import { useDeliveryFailures } from './use-error-log.js';
 
 /** Who wrote the message: the AI, a manager in the panel, a manager from the phone. */
@@ -47,32 +48,45 @@ export function DeliveryFailuresTab() {
         <Text c="dimmed">{t('errorLog.deliveries.empty')}</Text>
       ) : (
         <Stack align="flex-start">
-          <Table.ScrollContainer minWidth={720} w="100%">
-            <Table striped aria-label={t('errorLog.deliveries.table')}>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>{t('errorLog.deliveries.when')}</Table.Th>
-                  <Table.Th>{t('errorLog.deliveries.conversation')}</Table.Th>
-                  <Table.Th>{t('errorLog.deliveries.author')}</Table.Th>
-                  <Table.Th>{t('errorLog.deliveries.reason')}</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {entries.map((failure) => (
-                  <Table.Tr key={failure.messageId}>
-                    <Table.Td>{formatDateTime(failure.occurredAt)}</Table.Td>
-                    <Table.Td>
-                      <Anchor component={Link} to={`/conversations/${failure.conversationId}`}>
-                        {customerTitle(failure.customer, t)}
-                      </Anchor>
-                    </Table.Td>
-                    <Table.Td>{writerOf(failure, t)}</Table.Td>
-                    <Table.Td>{failure.error ?? t('errorLog.deliveries.noReason')}</Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
+          <DataTable
+            rows={entries}
+            rowKey={(failure) => failure.messageId}
+            label={t('errorLog.deliveries.table')}
+            rowHref={(failure) => `/conversations/${failure.conversationId}`}
+            columns={[
+              {
+                key: 'when',
+                header: t('errorLog.deliveries.when'),
+                width: 170,
+                cell: (failure) => <Text size="sm">{formatDateTime(failure.occurredAt)}</Text>,
+              },
+              {
+                key: 'conversation',
+                header: t('errorLog.deliveries.conversation'),
+                cell: (failure) => (
+                  <Anchor
+                    component={Link}
+                    to={`/conversations/${failure.conversationId}`}
+                    size="sm"
+                  >
+                    {customerTitle(failure.customer, t)}
+                  </Anchor>
+                ),
+              },
+              {
+                key: 'author',
+                header: t('errorLog.deliveries.author'),
+                cell: (failure) => <Text size="sm">{writerOf(failure, t)}</Text>,
+              },
+              {
+                key: 'reason',
+                header: t('errorLog.deliveries.reason'),
+                cell: (failure) => (
+                  <Text size="sm">{failure.error ?? t('errorLog.deliveries.noReason')}</Text>
+                ),
+              },
+            ]}
+          />
           {failures.isFetchNextPageError && (
             <Alert color="red" role="alert">
               {errorMessage(failures.error, t)}
@@ -93,7 +107,9 @@ export function DeliveryFailuresTab() {
 
   return (
     <Stack>
-      <Text c="dimmed">{t('errorLog.deliveries.intro')}</Text>
+      <Text size="sm" c="dimmed">
+        {t('errorLog.deliveries.intro')}
+      </Text>
       {list}
     </Stack>
   );

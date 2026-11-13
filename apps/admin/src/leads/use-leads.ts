@@ -10,11 +10,14 @@ export const LEADS_KEY = ['leads'] as const;
 export const leadListsKey = () => [...LEADS_KEY, 'list'] as const;
 export const leadKey = (id: string) => [...LEADS_KEY, 'one', id] as const;
 
-/** The queue, page by page, newest first: all leads, or those of one status. */
-export function useLeads(status: LeadStatus | undefined) {
+/**
+ * The queue, page by page, newest first: all leads, or those of one status; `q` — those whose
+ * customer or hotel holds it.
+ */
+export function useLeads(status: LeadStatus | undefined, q?: string) {
   return useInfiniteQuery({
-    queryKey: [...leadListsKey(), status ?? 'all'],
-    queryFn: ({ pageParam, signal }) => listLeads(status, pageParam, signal),
+    queryKey: [...leadListsKey(), status ?? 'all', q ?? ''],
+    queryFn: ({ pageParam, signal }) => listLeads(status, pageParam, signal, q),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextBefore ?? undefined,
   });

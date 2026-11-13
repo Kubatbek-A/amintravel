@@ -26,13 +26,14 @@ import { useTranslation } from 'react-i18next';
 import {
   choiceLabel,
   formatNumber,
+  formatSettingValue,
   readPhoneLines,
   settingHint,
   settingLabel,
   weekdayLabel,
 } from './setting-text.js';
 import { settingsErrorMessage } from './settings-error.js';
-import { useUpdateSetting } from './use-settings.js';
+import { useResetSetting, useUpdateSetting } from './use-settings.js';
 
 type IntegerInput = Extract<SettingInput, { kind: 'integer' }>;
 type PhonesInput = Extract<SettingInput, { kind: 'phones' }>;
@@ -198,6 +199,7 @@ export function EditSettingDialog({
 }) {
   const { t } = useTranslation();
   const update = useUpdateSetting();
+  const reset = useResetSetting();
   const { input } = setting;
   const [texts, setTexts] = useState(() => textsOf(input, setting.value));
   /** Fields whose text the schema refused: `value`, a currency, a part of the hours, a text. */
@@ -247,6 +249,9 @@ export function EditSettingDialog({
         <Stack>
           <Text size="sm" c="dimmed">
             {settingHint(setting.key, t)}
+          </Text>
+          <Text size="xs" c="dimmed">
+            {t('settings.defaultIs', { value: formatSettingValue(input, setting.default, t) })}
           </Text>
           {input.kind === 'integer' && (
             <IntegerField
@@ -323,7 +328,23 @@ export function EditSettingDialog({
               {settingsErrorMessage(update.error, t)}
             </Alert>
           )}
+          {reset.error && (
+            <Alert color="red" role="alert">
+              {settingsErrorMessage(reset.error, t)}
+            </Alert>
+          )}
           <Group justify="flex-end">
+            {(setting.overridden || setting.storedValueIgnored) && (
+              <Button
+                variant="subtle"
+                color="red"
+                mr="auto"
+                loading={reset.isPending}
+                onClick={() => reset.mutate(setting.key, { onSuccess: onClose })}
+              >
+                {t('settings.reset')}
+              </Button>
+            )}
             <Button variant="default" onClick={onClose}>
               {t('settings.edit.cancel')}
             </Button>

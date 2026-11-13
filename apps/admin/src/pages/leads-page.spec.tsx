@@ -133,7 +133,7 @@ describe('the «Заявки» section', () => {
     expect(await within(table).findByRole('row', { name: /Бакыт/ })).toBeInTheDocument();
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Статус' }), 'Забронирована');
-    expect(await screen.findByText('Заявок с этим статусом нет.')).toBeInTheDocument();
+    expect(await screen.findByText('Заявок по этим условиям нет.')).toBeInTheDocument();
   });
 
   it('opens the card of a lead with its tour, prices, conversation and history', async () => {

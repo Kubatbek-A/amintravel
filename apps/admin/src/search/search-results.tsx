@@ -8,10 +8,12 @@ import {
   Alert,
   Anchor,
   Badge,
+  Box,
   Button,
   Group,
   Loader,
   Pagination,
+  Paper,
   Stack,
   Table,
   Text,
@@ -24,6 +26,7 @@ import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { useCurrentManager } from '../auth/session.js';
 import { formatDateTime, formatDay, formatDecimal } from '../format.js';
+import { EmptyState } from '../ui/list-state.js';
 import { OfferDetailsModal } from './offer-details.js';
 import { priceText, recheckText, supplierStatusText } from './search-text.js';
 import { useRecheckOffer, useSearchOffersPage } from './use-search.js';
@@ -156,7 +159,7 @@ function BudgetMissingAlert({ currencies }: { currencies: readonly string[] }) {
           {t('search.results.budgetMissing', { currencies: currencies.join(', ') })}
         </Text>
         {me.data?.role === 'admin' ? (
-          <Anchor component={Link} to="/settings" size="sm">
+          <Anchor component={Link} to="/settings/business" size="sm">
             {t('search.results.budgetMissingSettings')}
           </Anchor>
         ) : (
@@ -182,28 +185,51 @@ export function SearchResultsView({ results }: { results: SearchResults }) {
   const offers = page === 1 ? results.offers : (later.data?.offers ?? []);
   const names = new Map(results.suppliers.map((status) => [status.supplier, status.name]));
 
+  const statuses = (
+    <Paper
+      withBorder
+      px="sm"
+      py={6}
+      pos="sticky"
+      top={0}
+      bg={results.partial ? 'var(--mantine-color-yellow-light)' : 'var(--mantine-color-body)'}
+      style={{ zIndex: 3 }}
+      role={results.partial ? 'alert' : undefined}
+      aria-label={t('search.results.suppliers')}
+    >
+      <Group gap="xs" wrap="wrap" align="baseline">
+        {results.partial && (
+          <Text size="sm" fw={600}>
+            {t('search.results.partial')}
+          </Text>
+        )}
+        {results.suppliers.map((status) => (
+          <Text key={status.supplier} size="sm" c={results.partial ? undefined : 'dimmed'}>
+            {supplierStatusText(status, t)}
+          </Text>
+        ))}
+      </Group>
+    </Paper>
+  );
+  const pager = (top: boolean) =>
+    pages > 1 ? (
+      <Pagination
+        total={pages}
+        value={page}
+        onChange={setPage}
+        size={top ? 'sm' : 'md'}
+        // The pager above the table repeats the one under it: its pages are named apart.
+        getItemProps={
+          top
+            ? (item) => ({ 'aria-label': t('search.results.pageTop', { page: item }) })
+            : undefined
+        }
+      />
+    ) : null;
+
   return (
-    <Stack>
-      {results.partial && (
-        <Alert color="yellow" title={t('search.results.partial')}>
-          <Stack gap={2}>
-            {results.suppliers.map((status) => (
-              <Text key={status.supplier} size="sm">
-                {supplierStatusText(status, t)}
-              </Text>
-            ))}
-          </Stack>
-        </Alert>
-      )}
-      {!results.partial && (
-        <Stack gap={2}>
-          {results.suppliers.map((status) => (
-            <Text key={status.supplier} size="sm" c="dimmed">
-              {supplierStatusText(status, t)}
-            </Text>
-          ))}
-        </Stack>
-      )}
+    <Stack gap="sm">
+      {statuses}
       {results.budgetMissingRates !== undefined && results.budgetMissingRates.length > 0 && (
         <BudgetMissingAlert currencies={results.budgetMissingRates} />
       )}
@@ -213,10 +239,13 @@ export function SearchResultsView({ results }: { results: SearchResults }) {
         </Text>
       )}
       {results.total === 0 ? (
-        <Text>{t('search.results.empty')}</Text>
+        <EmptyState title={t('search.results.empty')} />
       ) : (
         <>
-          <Text fw={500}>{t('search.results.found', { value: results.total })}</Text>
+          <Group justify="space-between" align="center">
+            <Text fw={600}>{t('search.results.found', { value: results.total })}</Text>
+            <Box visibleFrom="sm">{pager(true)}</Box>
+          </Group>
           {later.isError && page > 1 && (
             <Alert color="red" role="alert">
               {resultsErrorMessage(later.error, t)}
@@ -227,7 +256,7 @@ export function SearchResultsView({ results }: { results: SearchResults }) {
               <Loader aria-label={t('app.loading')} />
             </Group>
           ) : (
-            <Table.ScrollContainer minWidth={1100}>
+            <Table.ScrollContainer minWidth={1000} type="native">
               <Table striped aria-label={t('search.results.title')}>
                 <Table.Thead>
                   <Table.Tr>
@@ -254,11 +283,7 @@ export function SearchResultsView({ results }: { results: SearchResults }) {
               </Table>
             </Table.ScrollContainer>
           )}
-          {pages > 1 && (
-            <Group justify="center">
-              <Pagination total={pages} value={page} onChange={setPage} />
-            </Group>
-          )}
+          {pages > 1 && <Group justify="center">{pager(false)}</Group>}
         </>
       )}
       <OfferDetailsModal offerId={opened} onClose={() => setOpened(undefined)} />

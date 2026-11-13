@@ -65,7 +65,8 @@ function withMerge(api: ReturnType<typeof signedIn>, preview = previewOf()): voi
 
 /** Opens the window and chooses the other customer. */
 async function chooseOther(user: ReturnType<typeof renderAt>['user']) {
-  await user.click(await screen.findByRole('button', { name: OPEN_BUTTON }));
+  await user.click(await screen.findByRole('button', { name: 'Ещё действия' }));
+  await user.click(screen.getByRole('menuitem', { name: OPEN_BUTTON }));
   const dialog = await screen.findByRole('dialog', { name: 'Объединить клиентов' });
   await user.type(within(dialog).getByRole('textbox', { name: 'Найти клиента' }), 'Aigul');
   await user.click(await within(dialog).findByRole('button', { name: /Aigul IG/ }));
@@ -191,7 +192,8 @@ describe('the merge of two customers', () => {
     const api = signedIn(MANAGER);
     withMerge(api);
     const { user } = renderAt(page);
-    await user.click(await screen.findByRole('button', { name: OPEN_BUTTON }));
+    await user.click(await screen.findByRole('button', { name: 'Ещё действия' }));
+    await user.click(screen.getByRole('menuitem', { name: OPEN_BUTTON }));
     const dialog = await screen.findByRole('dialog', { name: 'Объединить клиентов' });
 
     await user.type(within(dialog).getByRole('textbox', { name: 'Найти клиента' }), 'A');
@@ -205,7 +207,8 @@ describe('the merge of two customers', () => {
     renderAt(page);
 
     expect(await screen.findByRole('heading', { name: 'Айгуль' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: OPEN_BUTTON })).not.toBeInTheDocument();
+    // The merge is the only item of the menu «⋯»: no menu at all.
+    expect(screen.queryByRole('button', { name: 'Ещё действия' })).not.toBeInTheDocument();
   });
 
   it('gives an erased customer no button', async () => {
@@ -219,7 +222,8 @@ describe('the merge of two customers', () => {
     expect(
       await screen.findByText('Данные клиента удалены. Остался учёт сделок.'),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: OPEN_BUTTON })).not.toBeInTheDocument();
+    // The merge is the only item of the menu «⋯»: no menu at all.
+    expect(screen.queryByRole('button', { name: 'Ещё действия' })).not.toBeInTheDocument();
   });
 
   it('goes on to the record that stayed from the address of the one that went', async () => {

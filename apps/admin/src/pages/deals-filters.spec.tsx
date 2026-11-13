@@ -23,6 +23,12 @@ const SAVED: DealFilterView = {
 const ready = () => screen.findByRole('table', { name: 'Сделки' });
 
 /** The filters of the «Сделки» section (stage 8, part 5): the address, saved and ready filters. */
+/** Opens «Мои фильтры» unless it is open. */
+async function openSaved(user: { click: (element: Element) => Promise<void> }) {
+  const button = screen.getByRole('button', { name: 'Мои фильтры' });
+  if (button.getAttribute('aria-expanded') !== 'true') await user.click(button);
+}
+
 describe('the filters of the «Сделки» section', () => {
   /** The section's file is loaded here: under load the first test would wait for it over 1 s. */
   beforeAll(() => import('./deals-page.js'));
@@ -62,7 +68,7 @@ describe('the filters of the «Сделки» section', () => {
     withDeals(api);
     const { user } = renderAt('/deals');
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Ещё фильтры' }));
+    await user.click(screen.getByRole('button', { name: /^Фильтры/ }));
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Канал' }), 'Instagram');
     await waitFor(() => expect(addressNow().get('channel')).toBe('instagram'));
@@ -103,7 +109,7 @@ describe('the filters of the «Сделки» section', () => {
     withDeals(api);
     const { user } = renderAt('/deals');
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Ещё фильтры' }));
+    await user.click(screen.getByRole('button', { name: /^Фильтры/ }));
     const before = listCalls(api).length;
 
     await user.type(screen.getByRole('spinbutton', { name: 'Молчит дней, от' }), '4000');
@@ -160,6 +166,7 @@ describe('the filters of the «Сделки» section', () => {
     const { user } = renderAt('/deals');
     await ready();
 
+    await user.click(screen.getByRole('button', { name: /^Фильтры/ }));
     await user.selectOptions(screen.getByRole('combobox', { name: 'Сортировка' }), 'Новые сделки');
 
     await waitFor(() => expect(lastList(api).get('sort')).toBe('created'));
@@ -173,11 +180,11 @@ describe('the filters of the «Сделки» section', () => {
     const { user } = renderAt(`/deals?channel=instagram&sort=amount&deal=${DEAL}`);
     await ready();
 
-    await user.click(screen.getByRole('button', { name: 'Сбросить фильтры' }));
+    await user.click(screen.getByRole('button', { name: 'Сбросить' }));
 
     await waitFor(() => expect(addressNow().toString()).toBe(`deal=${DEAL}`));
     await waitFor(() => expect(lastList(api).has('channel')).toBe(false));
-    expect(screen.queryByRole('button', { name: 'Сбросить фильтры' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Сбросить' })).not.toBeInTheDocument();
   });
 
   it('applies a ready filter', async () => {
@@ -186,6 +193,7 @@ describe('the filters of the «Сделки» section', () => {
     const { user } = renderAt('/deals');
     await ready();
 
+    await openSaved(user);
     await user.click(screen.getByRole('button', { name: 'Мои новые' }));
     await waitFor(() => expect(lastList(api).get('assignee')).toBe('me'));
     expect(lastList(api).getAll('stages')).toEqual(['new_contact']);
@@ -212,6 +220,7 @@ describe('the filters of the «Сделки» section', () => {
     const { user } = renderAt('/deals?q=Айгуль&sort=amount&channel=instagram&stages=lead');
     await ready();
 
+    await openSaved(user);
     await user.click(screen.getByRole('button', { name: 'Сохранить фильтр' }));
     const dialog = await screen.findByRole('dialog', { name: 'Новый сохранённый фильтр' });
     const submit = within(dialog).getByRole('button', { name: 'Сохранить' });
@@ -230,11 +239,12 @@ describe('the filters of the «Сделки» section', () => {
         },
       }),
     );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await openSaved(user);
     expect(await screen.findByRole('button', { name: 'Инстаграм' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('says why a filter was not saved, and keeps the form open', async () => {
@@ -247,6 +257,7 @@ describe('the filters of the «Сделки» section', () => {
     const { user } = renderAt('/deals');
     await ready();
 
+    await openSaved(user);
     await user.click(screen.getByRole('button', { name: 'Сохранить фильтр' }));
     const dialog = await screen.findByRole('dialog', { name: 'Новый сохранённый фильтр' });
     await user.type(within(dialog).getByRole('textbox', { name: /^Название/ }), 'Инстаграм');
@@ -264,6 +275,7 @@ describe('the filters of the «Сделки» section', () => {
     const { user } = renderAt('/deals?q=Айгуль&sort=amount&source=ad');
     await ready();
 
+    await openSaved(user);
     await user.click(await screen.findByRole('button', { name: 'Инстаграм' }));
 
     await waitFor(() => expect(lastList(api).get('channel')).toBe('instagram'));
@@ -286,6 +298,7 @@ describe('the filters of the «Сделки» section', () => {
     const { user } = renderAt('/deals');
     await ready();
 
+    await openSaved(user);
     await user.click(await screen.findByRole('button', { name: 'Удалить фильтр «Инстаграм»' }));
 
     await waitFor(() =>
@@ -304,6 +317,7 @@ describe('the filters of the «Сделки» section', () => {
     );
     const { user } = renderAt('/deals');
     await ready();
+    await openSaved(user);
 
     expect(
       await screen.findByText('Не удалось загрузить сохранённые фильтры.'),

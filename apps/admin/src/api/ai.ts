@@ -79,8 +79,13 @@ export function listModels(signal?: AbortSignal): Promise<AiModelListResponse> {
 }
 
 /** The costs of the last 30 days by day and model. */
-export function getUsage(signal?: AbortSignal): Promise<UsageResponse> {
-  return apiRequest('/usage', { schema: UsageResponseSchema, signal });
+/** The costs of the days from `range.from` to `range.to`; without a range — the server's 30. */
+export function getUsage(
+  signal?: AbortSignal,
+  range?: { from: string; to: string },
+): Promise<UsageResponse> {
+  const query = range === undefined ? '' : `?from=${range.from}&to=${range.to}`;
+  return apiRequest(`/usage${query}`, { schema: UsageResponseSchema, signal });
 }
 
 /** Today against the daily limit, and the conversations the AI left waiting. */

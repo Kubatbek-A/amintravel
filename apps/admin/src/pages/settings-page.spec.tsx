@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatDateTime } from '../format.js';
 import { type FetchMock, mockFetch } from '../test/fetch-mock.js';
+import { addressNow, pathNow, renderAt } from '../test/deals.js';
 import { MANAGER, renderApp } from '../test/render-app.js';
 
 /** A manager without the admin role. */
@@ -104,36 +105,85 @@ describe('the «Настройки» section', () => {
     vi.unstubAllGlobals();
   });
 
-  it('is in the menu of an administrator and shows each setting with its value and default', async () => {
+  it('is in the menu of an administrator: a page per group, without the groups of the AI', async () => {
     signedInAdmin();
     const { user } = renderApp('/');
 
     await user.click(await screen.findByRole('link', { name: 'Настройки' }));
 
     expect(await screen.findByRole('heading', { name: 'Настройки' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Поиск' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Бизнес' })).toBeInTheDocument();
-    const timeout = settingRow('Поиск', 'Время на запрос к поставщику');
-    expect(within(timeout).getByText('20 с')).toBeInTheDocument();
-    expect(within(timeout).getByText('15 с')).toBeInTheDocument();
-    expect(within(timeout).getByText('Изменена')).toBeInTheDocument();
-    expect(within(timeout).getByText(`${formatDateTime(CHANGED_AT)}, Анна`)).toBeInTheDocument();
-    const concurrency = settingRow('Поиск', 'Одновременных запросов к поставщику');
-    expect(within(concurrency).getAllByText('2')).toHaveLength(2);
-    expect(within(concurrency).getByText('Как по умолчанию')).toBeInTheDocument();
-    expect(within(concurrency).queryByRole('button', { name: 'Сбросить' })).toBeNull();
+    // The first group opens; the others are chosen from the list of the groups.
+    const groups = await screen.findByRole('combobox', { name: 'Группы настроек' });
+    expect(groups).toHaveValue('business');
     expect(
-      within(settingRow('Поиск', 'Срок кеша поиска')).getByText(
+      within(groups)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([
+      'Бизнес',
+      'CRM',
+      'Поиск',
+      'Отели',
+      'WhatsApp',
+      'Сторож и сверка',
+      'Хранение и приватность',
+      'Журнал изменений',
+    ]);
+    const rates = await waitFor(() => settingRow('Бизнес', 'Курс сома'));
+    expect(within(rates).getByText('USD 87,45 · KZT 0,1727')).toBeInTheDocument();
+    expect(within(rates).getByTitle('По умолчанию: не задан')).toBeInTheDocument();
+
+    await user.selectOptions(groups, 'search');
+
+    const timeout = await waitFor(() => settingRow('Поиск', 'Время на запрос к поставщику'));
+    expect(within(timeout).getByText('20 с')).toBeInTheDocument();
+    // The default is in the tip of the value, not in a column of its own.
+    expect(within(timeout).getByTitle('По умолчанию: 15 с')).toBeInTheDocument();
+    expect(within(timeout).getByText('Изменена')).toBeInTheDocument();
+    const concurrency = settingRow('Поиск', 'Одновременных запросов к поставщику');
+    expect(within(concurrency).getAllByText('2')).toHaveLength(1);
+    expect(within(concurrency).queryByText('Изменена')).not.toBeInTheDocument();
+    expect(
+      within(settingRow('Поиск', 'Срок кеша поиска')).getByTitle(
         'Сохранённое значение не подходит — действует значение по умолчанию',
       ),
     ).toBeInTheDocument();
-    const rates = settingRow('Бизнес', 'Курс сома');
-    expect(within(rates).getByText('USD 87,45 · KZT 0,1727')).toBeInTheDocument();
-    expect(within(rates).getByText('не задан')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'WhatsApp' })).toBeInTheDocument();
-    const allowed = settingRow('WhatsApp', 'Разрешённые номера');
+
+    // The page of a group is a page of its own: the list of the groups is drawn anew.
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Группы настроек' }), 'whatsapp');
+    const allowed = await waitFor(() => settingRow('WhatsApp', 'Разрешённые номера'));
     expect(within(allowed).getByText('+996555123456')).toBeInTheDocument();
-    expect(within(allowed).getByText('нет — ни один чат не обрабатывается')).toBeInTheDocument();
+    expect(
+      within(settingRow('WhatsApp', 'Исключения «Отвечать всем»')).getByText(
+        'нет — ни один чат не обрабатывается',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('opens the group of the address, and an old link to a group of the AI on «Настройки AI»', async () => {
+    signedInAdmin();
+    const view = renderApp('/settings/crm');
+
+    expect(await screen.findByRole('table', { name: 'CRM' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Группы настроек' })).toHaveValue('crm');
+    view.unmount();
+
+    renderApp('/settings/pace');
+    expect(await screen.findByRole('heading', { name: 'Настройки AI' })).toBeInTheDocument();
+  });
+
+  it('finds a setting by its name in any group and leads to it', async () => {
+    signedInAdmin();
+    const { user } = renderAt('/settings/search');
+    await screen.findByRole('table', { name: 'Поиск' });
+
+    await user.type(screen.getByRole('textbox', { name: 'Найти настройку' }), 'курс');
+    const found = screen.getByRole('list', { name: 'Найденные настройки' });
+    await user.click(within(found).getByText('Курс сома'));
+
+    await waitFor(() => expect(pathNow()).toBe('/settings/business'));
+    expect(addressNow().get('focus')).toBe('business.kgsRates');
+    expect(await screen.findByRole('table', { name: 'Бизнес' })).toBeInTheDocument();
   });
 
   it('is neither in the menu nor open to a manager without the admin role', async () => {
@@ -152,7 +202,7 @@ describe('the «Настройки» section', () => {
       status: 200,
       body: { setting: view('search.supplierTimeoutSeconds', { value: 30 }), changed: true },
     });
-    const { user } = renderApp('/settings');
+    const { user } = renderApp('/settings/search');
     const row = await waitFor(() => settingRow('Поиск', 'Время на запрос к поставщику'));
 
     await user.click(within(row).getByRole('button', { name: 'Изменить' }));
@@ -188,7 +238,7 @@ describe('the «Настройки» section', () => {
       status: 200,
       body: { setting: view('business.kgsRates'), changed: true },
     });
-    const { user } = renderApp('/settings');
+    const { user } = renderApp('/settings/business');
     const row = await waitFor(() => settingRow('Бизнес', 'Курс сома'));
 
     await user.click(within(row).getByRole('button', { name: 'Изменить' }));
@@ -226,7 +276,7 @@ describe('the «Настройки» section', () => {
       status: 200,
       body: { setting: view('whatsapp.allowedNumbers'), changed: true },
     });
-    const { user } = renderApp('/settings');
+    const { user } = renderApp('/settings/whatsapp');
     const row = await waitFor(() => settingRow('WhatsApp', 'Разрешённые номера'));
 
     await user.click(within(row).getByRole('button', { name: 'Изменить' }));
@@ -257,7 +307,7 @@ describe('the «Настройки» section', () => {
 
   it('refuses more allowed numbers than the list takes', async () => {
     const api = signedInAdmin();
-    const { user } = renderApp('/settings');
+    const { user } = renderApp('/settings/whatsapp');
     const row = await waitFor(() => settingRow('WhatsApp', 'Разрешённые номера'));
 
     await user.click(within(row).getByRole('button', { name: 'Изменить' }));
@@ -281,7 +331,7 @@ describe('the «Настройки» section', () => {
       status: 400,
       body: { statusCode: 400, code: 'VALIDATION_FAILED', message: 'Request validation failed' },
     });
-    const { user } = renderApp('/settings');
+    const { user } = renderApp('/settings/search');
     const row = await waitFor(() => settingRow('Поиск', 'Предложений для AI'));
 
     await user.click(within(row).getByRole('button', { name: 'Изменить' }));
@@ -297,10 +347,13 @@ describe('the «Настройки» section', () => {
       status: 200,
       body: { setting: view('search.supplierTimeoutSeconds'), changed: true },
     });
-    const { user } = renderApp('/settings');
+    const { user } = renderApp('/settings/search');
     const row = await waitFor(() => settingRow('Поиск', 'Время на запрос к поставщику'));
 
-    await user.click(within(row).getByRole('button', { name: 'Сбросить' }));
+    // The reset is in the dialog of the setting, offered only for a changed value.
+    await user.click(within(row).getByRole('button', { name: 'Изменить' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Время на запрос к поставщику' });
+    await user.click(within(dialog).getByRole('button', { name: 'Сбросить' }));
 
     await waitFor(() => {
       expect(requests(api, 'DELETE /api/settings/search.supplierTimeoutSeconds')).toHaveLength(1);
@@ -317,7 +370,7 @@ describe('the «Настройки» section', () => {
       page += 1;
       return { status: 200, body: page === 1 ? FIRST_PAGE : SECOND_PAGE };
     });
-    const { user } = renderApp('/settings');
+    const { user } = renderApp('/settings/history');
 
     const table = await screen.findByRole('table', { name: 'Журнал изменений' });
     const rows = within(table).getAllByRole('row').slice(1);
@@ -338,7 +391,7 @@ describe('the «Настройки» section', () => {
 
   it('says when nothing has been changed yet', async () => {
     signedInAdmin();
-    renderApp('/settings');
+    renderApp('/settings/history');
 
     expect(await screen.findByText('Изменений ещё не было.')).toBeInTheDocument();
   });
@@ -346,13 +399,13 @@ describe('the «Настройки» section', () => {
   it('offers to retry when the settings cannot be loaded, and shows them once they can', async () => {
     const api = signedInAdmin();
     api.on('GET', '/settings', { status: 502, text: '<html>Bad Gateway</html>' });
-    const { user } = renderApp('/settings');
+    const { user } = renderApp('/settings/search');
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Сервер сейчас не отвечает');
 
     api.on('GET', '/settings', { status: 200, body: LIST });
     await user.click(screen.getByRole('button', { name: 'Повторить' }));
 
-    expect(await screen.findByRole('heading', { name: 'Поиск' })).toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'Поиск' })).toBeInTheDocument();
   });
 });

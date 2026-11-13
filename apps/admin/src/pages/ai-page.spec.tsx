@@ -60,7 +60,7 @@ describe('the «AI» section', () => {
     renderApp('/ai');
 
     expect(await screen.findByRole('heading', { name: 'Нет доступа' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'AI' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Промпты' })).not.toBeInTheDocument();
   });
 
   it('shows every prompt with its active text, and saves a new version of one', async () => {
@@ -73,7 +73,7 @@ describe('the «AI» section', () => {
       },
     }));
     const { user } = renderApp('/');
-    await user.click(await screen.findByRole('link', { name: 'AI' }));
+    await user.click(await screen.findByRole('link', { name: 'Промпты' }));
 
     const role = await screen.findByRole('region', { name: 'Роль и тон' });
     expect(within(role).getByText('Текст system.role')).toBeInTheDocument();
@@ -161,19 +161,20 @@ describe('the «AI» section', () => {
         })),
       },
     });
-    const { user } = renderApp('/ai');
-
-    await user.click(await screen.findByRole('tab', { name: 'Модель и настройки' }));
+    renderApp('/ai/settings');
 
     const models = await screen.findByRole('table', { name: 'Модели и цены' });
     const luna = within(models).getByRole('row', { name: /GPT-6 Luna/ });
     expect(within(luna).getByText('Используется')).toBeInTheDocument();
     expect(within(luna).getByText('$0,125')).toBeInTheDocument();
-    const settings = await screen.findByRole('table', { name: 'Настройки AI и темпа ответа' });
-    expect(
-      within(settings).getByRole('row', { name: /Дневной предел расхода/ }),
-    ).toBeInTheDocument();
-    expect(within(settings).queryByRole('row', { name: /Курс сома/ })).not.toBeInTheDocument();
+    // The settings of the AI in four sections; the price of the models under «Модель и расход».
+    const model = await screen.findByRole('table', { name: 'Модель и расход' });
+    expect(within(model).getByRole('row', { name: /Дневной предел расхода/ })).toBeInTheDocument();
+    const pace = screen.getByRole('table', { name: 'Темп ответа' });
+    expect(within(pace).getAllByRole('row').length).toBeGreaterThan(1);
+    expect(screen.getByRole('table', { name: 'Голосовые и фото' })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Ответы AI' })).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /Курс сома/ })).not.toBeInTheDocument();
   });
 
   it('shows today against the daily limit and the costs by day', async () => {
@@ -198,9 +199,7 @@ describe('the «AI» section', () => {
         ],
       },
     });
-    const { user } = renderApp('/ai');
-
-    await user.click(await screen.findByRole('tab', { name: 'Расход' }));
+    renderApp('/ai/usage');
 
     expect(await screen.findByText('Потрачено $0,1234 из $5')).toBeInTheDocument();
     const days = await screen.findByRole('table', { name: 'Расход по дням' });
@@ -242,9 +241,7 @@ describe('the «AI» section', () => {
         ],
       },
     });
-    const { user } = renderApp('/ai');
-
-    await user.click(await screen.findByRole('tab', { name: 'Расход' }));
+    renderApp('/ai/usage');
 
     const media = await screen.findByRole('table', { name: 'Голосовые и фото по дням' });
     const voice = within(media).getByRole('row', { name: /Голосовые/ });
@@ -267,9 +264,10 @@ describe('the «AI» section', () => {
       await screen.findByText('AI не отвечает: дневной предел расхода исчерпан'),
     ).toBeInTheDocument();
     expect(screen.getByText(/Диалогов ждут менеджера: 3/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Открыть раздел «AI»' })).toHaveAttribute(
+    expect(screen.getByText(/«AI-ассистент» → «Настройки AI»/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Открыть «Расход»' })).toHaveAttribute(
       'href',
-      '/ai',
+      '/ai/usage',
     );
   });
 });

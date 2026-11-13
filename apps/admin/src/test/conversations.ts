@@ -1,3 +1,4 @@
+import { screen } from '@testing-library/react';
 import type { ConversationSummary, MessageView } from '@amin/contracts';
 import { type FetchMock, mockFetch } from './fetch-mock.js';
 import { MANAGER } from './render-app.js';
@@ -98,3 +99,12 @@ export function withConversation(
 
 export const calls = (api: FetchMock, route: string) =>
   api.calls().filter((call) => call.route === route);
+
+/** Opens the menu «⋯» of the conversation and chooses an item of it. */
+export async function chooseInMenu(
+  user: { click: (element: Element) => Promise<void> },
+  name: string,
+) {
+  await user.click(await screen.findByRole('button', { name: 'Ещё действия' }));
+  await user.click(screen.getByRole('menuitem', { name }));
+}

@@ -25,6 +25,7 @@ import {
 } from '../db/schema.js';
 import { microsOf, olderThan, readTimeCursor, writeTimeCursor } from '../db/time-cursor.js';
 import { ContactPolicy, type ContactIdentity } from './contact-policy.js';
+import { contains, searchOf } from '../customers/customer-search.js';
 import { withoutCustomerData } from './data-error.js';
 
 /** The message a message answers, read beside it. */
@@ -86,6 +87,15 @@ function summariesOf(db: Db, where: SQL | undefined, limit: number) {
 type SummaryRow = Awaited<ReturnType<typeof summariesOf>>[number];
 
 /**
+ * The customers whose name or number holds `q` (searchOf of the deals), or whose Instagram username
+ * does: the search of the list of the conversations.
+ */
+function customerMatches(q: string): SQL {
+  const pattern = contains(q);
+  return sql`(${searchOf(q)} or exists (select 1 from ${customerIdentities} where ${customerIdentities.customerId} = ${customers.id} and ${customerIdentities.kind} = 'instagram_username' and ${customerIdentities.externalId} ilike ${pattern}))`;
+}
+
+/**
  * What the «Диалоги» section reads (stage 3, part 6): the lists of conversations, newest first by
  * the latest message, and the messages of one, newest first — both page by page by a cursor of the
  * time and the id, without OFFSET, by the indexes of migrations 0012 and 0017. Only what the
@@ -100,11 +110,16 @@ export class ConversationsReader {
     private readonly policy: ContactPolicy,
   ) {}
 
-  /** A page of a list; `mine` is the open conversations assigned to `managerId`. */
+  /**
+   * A page of a list; `mine` is the open conversations assigned to `managerId`. `q` narrows it to
+   * the customers whose name (any of them, the Instagram username too) or number holds it, never
+   * by the text of the messages; `channel` — to one channel (stage 9, part 2).
+   */
   async list(
     filter: ConversationFilter,
     managerId: string,
     before?: string,
+    narrow: { q?: string | undefined; channel?: Channel | undefined } = {},
   ): Promise<ConversationsResponse> {
     const of: Record<ConversationFilter, SQL | undefined> = {
       open: eq(conversations.status, 'open'),
@@ -118,6 +133,8 @@ export class ConversationsReader {
         and(
           of[filter],
           isNotNull(conversations.lastMessageAt),
+          narrow.channel === undefined ? undefined : eq(conversations.channel, narrow.channel),
+          narrow.q === undefined ? undefined : customerMatches(narrow.q),
           before === undefined
             ? undefined
             : olderThan(conversations.lastMessageAt, conversations.id, readTimeCursor(before)),

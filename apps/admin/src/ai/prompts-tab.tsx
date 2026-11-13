@@ -1,5 +1,6 @@
 import {
   PROMPT_CONTENT_MAX,
+  type PromptKey,
   PromptsErrorCode,
   type PromptSummary,
   type PromptVersionSummary,
@@ -7,6 +8,7 @@ import {
 import {
   Alert,
   Badge,
+  Box,
   Button,
   Center,
   Group,
@@ -19,6 +21,7 @@ import {
   Textarea,
   Title,
 } from '@mantine/core';
+import { IconShieldCheck } from '@tabler/icons-react';
 import type { TFunction } from 'i18next';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -33,26 +36,47 @@ import {
   usePromptVersions,
 } from './use-ai.js';
 
-/** The text of a version as it is: line breaks kept, a long one scrolls. */
+/** Lines of a prompt shown before «Показать полностью». */
+const PROMPT_PREVIEW_LINES = 6;
+
+/**
+ * The text of a version as it is, line breaks kept: a long one folded to its first lines, and the
+ * rest on «Показать полностью» — the page scrolls, never a box of its own (stage 9, part 2).
+ */
 function PromptText({ content, label }: { content: string; label: string }) {
+  const { t } = useTranslation();
+  const [full, setFull] = useState(false);
+  const lines = content.split('\n');
+  const long = lines.length > PROMPT_PREVIEW_LINES || content.length > 600;
   return (
-    <Text
-      component="pre"
-      size="sm"
-      aria-label={label}
-      mah={240}
-      p="xs"
-      bg="var(--mantine-color-default-hover)"
-      style={{
-        whiteSpace: 'pre-wrap',
-        overflowWrap: 'anywhere',
-        overflowY: 'auto',
-        fontFamily: 'inherit',
-        margin: 0,
-      }}
-    >
-      {content}
-    </Text>
+    <Stack gap={4}>
+      <Box p="xs" bg="var(--mantine-color-default-hover)" style={{ borderRadius: 6 }}>
+        <Text
+          component="pre"
+          size="sm"
+          aria-label={label}
+          lineClamp={long && !full ? PROMPT_PREVIEW_LINES : undefined}
+          style={{
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
+            fontFamily: 'inherit',
+            margin: 0,
+          }}
+        >
+          {content}
+        </Text>
+      </Box>
+      {long && (
+        <Button
+          variant="subtle"
+          size="compact-xs"
+          w="fit-content"
+          onClick={() => setFull((value) => !value)}
+        >
+          {full ? t('ui.collapse') : t('ui.showAll')}
+        </Button>
+      )}
+    </Stack>
   );
 }
 
@@ -92,7 +116,14 @@ function EditDialog({ prompt, onClose }: { prompt: PromptSummary; onClose: () =>
   };
 
   return (
-    <Modal opened onClose={onClose} title={t('ai.prompts.editTitle', { label })} size="xl">
+    <Modal
+      opened
+      onClose={onClose}
+      title={t('ai.prompts.editTitle', { label })}
+      size="xl"
+      centered={false}
+      yOffset="2dvh"
+    >
       <form onSubmit={onSubmit} noValidate>
         <Stack>
           <Text size="sm">{t(`ai.prompts.keys.${prompt.key}.hint`)}</Text>
@@ -105,8 +136,9 @@ function EditDialog({ prompt, onClose }: { prompt: PromptSummary; onClose: () =>
               length: formatDecimal(content.length, 0),
               max: formatDecimal(PROMPT_CONTENT_MAX, 0),
             })}
-            // A fixed height: `autosize` measures fonts through `document.fonts`, which tests lack.
+            // As high as the window allows: the editor is the whole dialog.
             rows={14}
+            styles={{ input: { height: 'calc(100dvh - 360px)', minHeight: 240 } }}
             value={content}
             onChange={(event) => {
               setContent(event.currentTarget.value);
@@ -315,7 +347,7 @@ function HistoryDialog({ prompt, onClose }: { prompt: PromptSummary; onClose: ()
 }
 
 /** One prompt: what it is for, its active version, and the ways to change it. */
-function PromptCard({ prompt }: { prompt: PromptSummary }) {
+function PromptCard({ prompt, number }: { prompt: PromptSummary; number?: number }) {
   const { t } = useTranslation();
   const [dialog, setDialog] = useState<'edit' | 'history'>();
   const label = t(`ai.prompts.keys.${prompt.key}.label`);
@@ -324,8 +356,18 @@ function PromptCard({ prompt }: { prompt: PromptSummary }) {
     <Paper withBorder p="md" component="section" aria-label={label}>
       <Stack gap="xs">
         <Group justify="space-between" align="flex-start">
-          <Stack gap={2}>
-            <Title order={3}>{label}</Title>
+          <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
+            <Group gap="xs" wrap="nowrap">
+              {number !== undefined && (
+                <Badge variant="filled" color="gray" circle>
+                  {number}
+                </Badge>
+              )}
+              <Title order={3}>{label}</Title>
+            </Group>
+            <Text size="xs" fw={600} c="blue">
+              {t(`ai.prompts.readWhen.${prompt.key}`)}
+            </Text>
             <Text size="sm" c="dimmed">
               {t(`ai.prompts.keys.${prompt.key}.hint`)}
             </Text>
@@ -333,12 +375,12 @@ function PromptCard({ prompt }: { prompt: PromptSummary }) {
               {t('ai.prompts.key', { key: prompt.key })}
             </Text>
           </Stack>
-          <Group gap="xs">
-            <Button size="xs" onClick={() => setDialog('edit')}>
-              {t('ai.prompts.edit')}
-            </Button>
-            <Button size="xs" variant="default" onClick={() => setDialog('history')}>
+          <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
+            <Button variant="default" onClick={() => setDialog('history')}>
               {t('ai.prompts.history', { count: prompt.versions })}
+            </Button>
+            <Button onClick={() => setDialog('edit')} data-prompt-edit>
+              {t('ai.prompts.edit')}
             </Button>
           </Group>
         </Group>
@@ -366,10 +408,31 @@ function PromptCard({ prompt }: { prompt: PromptSummary }) {
 }
 
 /**
- * The prompts of the AI (spec, sections 4 «Управление» and 9; stage 4, part 5): each part with its
- * plain name, what to write in it and its key in small print (stage 5, part 1), and its active
- * text; an edit is a new version made active at once, the history goes back to an earlier one. The
- * rules of prices, leads and safety are code: no text here can drop them.
+ * The agency's own rules: first, so the owner finds them (stage 5, part 1), without a number — in
+ * the request they follow the numbered parts.
+ */
+const AGENCY: PromptKey = 'system.agency';
+/** The other parts of the system prompt, numbered in the order the request has them (stage 9, part 2). */
+const SYSTEM_ORDER: readonly PromptKey[] = [
+  'system.role',
+  'system.sales',
+  'system.style',
+  'system.channel.whatsapp',
+  'system.channel.instagram',
+];
+/** The texts the AI reads at one moment only: the first answer, a hand-over, a lead. */
+const SERVICE_ORDER: readonly PromptKey[] = [
+  'service.greeting',
+  'service.handoff',
+  'service.after_lead',
+];
+
+/**
+ * The prompts of the AI (spec, sections 4 «Управление» and 9; stage 4, part 5): the parts of the
+ * system prompt numbered in the order the request has them, each with when it is read, what to
+ * write in it, its key in small print and its active text; then the service texts (stage 9, part 2).
+ * An edit is a new version made active at once, the history goes back to an earlier one. The rules
+ * of prices, leads and safety are code: no text here can drop them.
  */
 export function PromptsTab() {
   const { t } = useTranslation();
@@ -391,10 +454,30 @@ export function PromptsTab() {
       </Stack>
     );
   }
+  const byKey = new Map(prompts.data.prompts.map((prompt) => [prompt.key, prompt]));
+  const pick = (keys: readonly PromptKey[]) =>
+    keys.flatMap((key) => {
+      const prompt = byKey.get(key);
+      return prompt === undefined ? [] : [prompt];
+    });
   return (
-    <Stack>
-      <Text c="dimmed">{t('ai.prompts.intro')}</Text>
-      {prompts.data.prompts.map((prompt) => (
+    <Stack gap="md">
+      <Alert color="blue" variant="light" icon={<IconShieldCheck size={18} aria-hidden />}>
+        {t('ai.prompts.codeRules')}
+      </Alert>
+      {pick([AGENCY]).map((prompt) => (
+        <PromptCard key={prompt.key} prompt={prompt} />
+      ))}
+      {pick(SYSTEM_ORDER).map((prompt, index) => (
+        <PromptCard key={prompt.key} prompt={prompt} number={index + 1} />
+      ))}
+      <Title order={3} mt="sm">
+        {t('ai.prompts.serviceTitle')}
+      </Title>
+      <Text size="sm" c="dimmed" mt={-8}>
+        {t('ai.prompts.serviceIntro')}
+      </Text>
+      {pick(SERVICE_ORDER).map((prompt) => (
         <PromptCard key={prompt.key} prompt={prompt} />
       ))}
     </Stack>

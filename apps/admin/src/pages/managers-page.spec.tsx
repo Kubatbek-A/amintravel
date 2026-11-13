@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mockFetch } from '../test/fetch-mock.js';
 import { MANAGER, renderApp } from '../test/render-app.js';
@@ -52,7 +52,7 @@ describe('the «Менеджеры» section', () => {
     await user.click(await screen.findByRole('link', { name: 'Менеджеры' }));
 
     expect(await screen.findByRole('heading', { name: 'Менеджеры' })).toBeInTheDocument();
-    const me = rowOf('Анна');
+    const me = await waitFor(() => rowOf('Анна'));
     expect(within(me).getByText('(вы)')).toBeInTheDocument();
     expect(within(me).getByText('Администратор')).toBeInTheDocument();
     expect(within(me).getByText('7 октября 2026 г.')).toBeInTheDocument();

@@ -21,7 +21,7 @@ describe('the «Сделки» section', () => {
   /** The section's file is loaded here: under load the first test would wait for it over 1 s. */
   beforeAll(() => import('./deals-page.js'));
 
-  it('stands in the menu right after the home page and shows a deal in a row', async () => {
+  it('stands in the menu after the home page and the conversations, and shows a deal in a row', async () => {
     const api = signedIn(STAFF);
     withDeals(api);
     const { user } = renderAt('/');
@@ -30,15 +30,16 @@ describe('the «Сделки» section', () => {
     const links = await within(menu).findAllByRole('link');
     expect(links.slice(0, 3).map((link) => link.textContent)).toEqual([
       'Сегодня',
-      'Сделки',
       'Диалоги',
+      'Сделки',
     ]);
     await user.click(within(menu).getByRole('link', { name: 'Сделки' }));
 
     const table = await screen.findByRole('table', { name: 'Сделки' });
     const row = within(table).getByRole('row', { name: /Айгуль/ });
     expect(within(row).getByText('+996555123456')).toBeInTheDocument();
-    expect(within(row).getByRole('link', { name: 'WhatsApp' })).toHaveAttribute(
+    // The channel is a column of the windows from 1200 px: hidden on the test's narrower one.
+    expect(within(row).getByRole('link', { name: 'WhatsApp', hidden: true })).toHaveAttribute(
       'href',
       `/conversations/${conversation().id}`,
     );
@@ -191,7 +192,8 @@ describe('the «Сделки» section', () => {
     }));
     const { user } = renderAt('/deals');
     await screen.findByRole('table', { name: 'Сделки' });
-    expect(screen.getByRole('columnheader', { name: /Дней без движения/ })).toHaveAttribute(
+    // A column of the windows from 1200 px: hidden on the test's narrower one, so found by its text.
+    expect(screen.getByText('Дней без движения').closest('th')).toHaveAttribute(
       'aria-sort',
       'other',
     );
@@ -287,5 +289,18 @@ describe('the «Сделки» section', () => {
     await user.click(name);
 
     await waitFor(() => expect(addressNow().get('deal')).toBe(DEAL));
+  });
+
+  it('counts under the list only the deals of the stages chosen', async () => {
+    const api = signedIn(STAFF);
+    withDeals(api);
+    api.on('GET', '/deals', {
+      status: 200,
+      body: { deals: [dealSummary()], nextBefore: MOVED_CURSOR },
+    });
+    api.on('GET', '/deals/counts', { status: 200, body: countsOf({ lead: 3, discovery: 297 }) });
+    renderAt('/deals?stages=lead');
+
+    expect(await screen.findByText('Показано 1 из 3')).toBeInTheDocument();
   });
 });

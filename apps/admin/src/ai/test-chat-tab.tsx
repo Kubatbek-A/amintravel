@@ -10,6 +10,7 @@ import {
 import {
   Alert,
   Badge,
+  Box,
   Button,
   Checkbox,
   Group,
@@ -20,6 +21,7 @@ import {
   Text,
   Textarea,
 } from '@mantine/core';
+import { IconRefresh } from '@tabler/icons-react';
 import { queryOptions, useMutation, useQueries } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { type FormEvent, useState } from 'react';
@@ -28,6 +30,7 @@ import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { getTestTurn, startTestTurn } from '../api/test-chat.js';
 import { formatDecimal } from '../format.js';
+import { Page } from '../ui/page.js';
 import { dollars } from './ai-text.js';
 
 /** A turn sent: its id on the server and the message it answers. */
@@ -306,49 +309,74 @@ export function TestChatTab() {
   };
 
   return (
-    <Stack>
-      <Text c="dimmed">{t('ai.testChat.intro')}</Text>
-      <Stack aria-label={t('ai.testChat.chat')}>
-        {turns.length === 0 && <Text c="dimmed">{t('ai.testChat.empty')}</Text>}
-        {turns.map((turn, index) => (
-          <Stack key={turn.id} gap="xs">
-            <CustomerMessage message={turn.message} />
-            <TurnOutcome turn={results[index]?.data} error={results[index]?.error} />
+    <Page
+      fill
+      title={t('ai.testChat.title')}
+      description={t('ai.testChat.intro')}
+      actions={
+        <Button
+          variant="default"
+          leftSection={<IconRefresh size={16} aria-hidden />}
+          onClick={restart}
+          disabled={busy || turns.length === 0}
+        >
+          {t('ai.testChat.restart')}
+        </Button>
+      }
+    >
+      <Paper withBorder style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <Box data-scroll="test-chat" p="sm" style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+          <Stack aria-label={t('ai.testChat.chat')}>
+            {turns.length === 0 && <Text c="dimmed">{t('ai.testChat.empty')}</Text>}
+            {turns.map((turn, index) => (
+              <Stack key={turn.id} gap="xs">
+                <CustomerMessage message={turn.message} />
+                <TurnOutcome turn={results[index]?.data} error={results[index]?.error} />
+              </Stack>
+            ))}
           </Stack>
-        ))}
-      </Stack>
-      <form onSubmit={onSubmit} noValidate>
-        <Stack>
-          <Textarea
-            label={t('ai.testChat.message')}
-            rows={3}
-            maxLength={TEST_CHAT_TEXT_MAX}
-            value={text}
-            onChange={(event) => setText(event.currentTarget.value)}
-            disabled={busy}
-          />
-          <Checkbox
-            label={t('ai.testChat.asVoice')}
-            description={t('ai.testChat.asVoiceHint')}
-            checked={voice}
-            onChange={(event) => setVoice(event.currentTarget.checked)}
-            disabled={busy}
-          />
-          {send.error !== null && (
-            <Alert color="red" role="alert">
-              {sendError(send.error, t)}
-            </Alert>
-          )}
-          <Group>
-            <Button type="submit" loading={busy} disabled={text.trim() === ''}>
-              {t('ai.testChat.send')}
-            </Button>
-            <Button variant="default" onClick={restart} disabled={busy || turns.length === 0}>
-              {t('ai.testChat.restart')}
-            </Button>
-          </Group>
-        </Stack>
-      </form>
-    </Stack>
+        </Box>
+        <Box
+          component="form"
+          onSubmit={onSubmit}
+          noValidate
+          p="sm"
+          style={{ flex: '0 0 auto', borderTop: '1px solid var(--mantine-color-default-border)' }}
+        >
+          <Stack gap={6}>
+            {send.error !== null && (
+              <Alert color="red" role="alert" py={6}>
+                {sendError(send.error, t)}
+              </Alert>
+            )}
+            <Group gap="xs" wrap="nowrap" align="flex-end">
+              <Textarea
+                aria-label={t('ai.testChat.message')}
+                placeholder={t('ai.testChat.placeholder')}
+                autosize
+                minRows={1}
+                maxRows={5}
+                maxLength={TEST_CHAT_TEXT_MAX}
+                value={text}
+                onChange={(event) => setText(event.currentTarget.value)}
+                disabled={busy}
+                style={{ flex: 1 }}
+              />
+              <Button type="submit" loading={busy} disabled={text.trim() === ''}>
+                {t('ai.testChat.send')}
+              </Button>
+            </Group>
+            <Checkbox
+              size="xs"
+              label={t('ai.testChat.asVoice')}
+              title={t('ai.testChat.asVoiceHint')}
+              checked={voice}
+              onChange={(event) => setVoice(event.currentTarget.checked)}
+              disabled={busy}
+            />
+          </Stack>
+        </Box>
+      </Paper>
+    </Page>
   );
 }

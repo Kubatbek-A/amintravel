@@ -1,4 +1,5 @@
 import {
+  type ConversationChannel,
   type ConversationFilter,
   type ConversationSummary,
   ConversationSummarySchema,
@@ -40,15 +41,25 @@ function queryString(values: Record<string, string | undefined>): string {
 }
 
 /** A page of a list, newest first; `before`: the `nextBefore` of the previous page. */
+/** What narrows a list of conversations: a part of a name or a number, a channel. */
+export interface ConversationsNarrowing {
+  q?: string | undefined;
+  channel?: ConversationChannel | undefined;
+}
+
 export function listConversations(
   filter: ConversationFilter,
   before: string | undefined,
   signal?: AbortSignal,
+  narrow: ConversationsNarrowing = {},
 ): Promise<ConversationsResponse> {
-  return apiRequest(`/conversations${queryString({ filter, before })}`, {
-    schema: ConversationsResponseSchema,
-    signal,
-  });
+  return apiRequest(
+    `/conversations${queryString({ filter, before, q: narrow.q, channel: narrow.channel })}`,
+    {
+      schema: ConversationsResponseSchema,
+      signal,
+    },
+  );
 }
 
 export function getConversation(id: string, signal?: AbortSignal): Promise<ConversationSummary> {

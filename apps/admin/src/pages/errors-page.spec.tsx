@@ -9,6 +9,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatDateTime } from '../format.js';
 import { type FetchMock, mockFetch } from '../test/fetch-mock.js';
+import { pathNow, renderAt } from '../test/deals.js';
 import { MANAGER, renderApp } from '../test/render-app.js';
 
 /** A manager without the admin role. */
@@ -84,6 +85,44 @@ const requests = (api: FetchMock, route: string) =>
  */
 const urls = () => vi.mocked(fetch).mock.calls.map(([input]) => input as string);
 
+describe('the addresses of the «Ошибки» section', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the tab and the filters the address names, and an old link on the first tab', async () => {
+    const api = signedInAdmin();
+    api.on('GET', '/errors/deliveries', { status: 200, body: { failures: [], nextBefore: null } });
+    api.on('GET', '/errors/ai', { status: 200, body: { failures: [], nextBefore: null } });
+    const view = renderAt('/errors/delivery');
+
+    expect(
+      await screen.findByRole('tab', { name: 'Доставка', selected: true }),
+    ).toBeInTheDocument();
+    view.unmount();
+
+    const again = renderAt(`/errors/suppliers?supplier=${KOMPAS}&code=auth`);
+    expect(
+      await screen.findByRole('tab', { name: /^Поставщики/, selected: true }),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole('combobox', { name: 'Поставщик' })).toHaveValue(KOMPAS);
+    await waitFor(() =>
+      expect(
+        urls().some((url) => url.includes(`supplierId=${KOMPAS}`) && url.includes('code=auth')),
+      ).toBe(true),
+    );
+    await again.user.click(screen.getByRole('tab', { name: 'AI' }));
+    await waitFor(() => expect(pathNow()).toBe('/errors/ai'));
+    again.unmount();
+
+    renderAt('/errors');
+    expect(
+      await screen.findByRole('tab', { name: /^Поставщики/, selected: true }),
+    ).toBeInTheDocument();
+    expect(pathNow()).toBe('/errors/suppliers');
+  });
+});
+
 describe('the «Ошибки» section', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -96,7 +135,8 @@ describe('the «Ошибки» section', () => {
     await user.click(await screen.findByRole('link', { name: 'Ошибки' }));
 
     expect(await screen.findByRole('heading', { name: 'Ошибки' })).toBeInTheDocument();
-    const kompas = screen.getByRole('group', { name: 'Kompas' });
+    // The title shows at once; the cards of the suppliers come with the summary.
+    const kompas = await screen.findByRole('group', { name: 'Kompas' });
     expect(within(kompas).getByText('За сутки: 3')).toBeInTheDocument();
     expect(
       within(kompas).getByText(`Последний сбой: Нет доступа, ${formatDateTime(AT)}`),

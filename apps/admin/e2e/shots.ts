@@ -1,0 +1,219 @@
+/*
+ * Screenshots of every page of the panel at the widths it must look right at (stage 9, part 2).
+ * Not a test: run with node against the panel of the seeded database (README, «Админка: просмотр
+ * с данными»):
+ *
+ *   SHOTS_DIR=/tmp/shots node apps/admin/e2e/shots.ts <stage> [name-filter] [--routes=file.json]
+ *     [--widths=1000,1440] [--manager] [--signed-out]
+ *
+ * Signs in (SHOTS_EMAIL, SHOTS_PASSWORD; the seeded administrator by default), opens each route —
+ * `:conversation`, `:deal`, `:lead`, `:customer` are the first of their lists — does its clicks,
+ * saves `<SHOTS_DIR>/<stage>/<name>-<width>.png` and prints per page two numbers: how far the page
+ * goes past the window to the side (must be 0) and how many elements on screen scroll vertically
+ * (must be 1, or what the plan names).
+ */
+import { mkdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, type Page } from '@playwright/test';
+
+interface Step {
+  /** A control by its role and accessible name, clicked. */
+  role?: 'button' | 'tab' | 'link' | 'row' | 'menuitem' | 'switch' | 'combobox';
+  name?: string;
+  /** Or a CSS selector, clicked (the first match). */
+  css?: string;
+  /** Or a pause, ms. */
+  wait?: number;
+  /** Or a scroll of the element (CSS) to its top. */
+  scrollTop?: string;
+}
+
+interface Route {
+  name: string;
+  path: string;
+  steps?: Step[];
+}
+
+const ROUTES: Route[] = [
+  { name: 'today', path: '/' },
+  { name: 'conversations', path: '/conversations' },
+  { name: 'conversation', path: '/conversations/:conversation' },
+  {
+    name: 'conversation-trace',
+    path: '/conversations/:conversation',
+    steps: [{ css: '[data-trace-toggle]' }, { wait: 500 }],
+  },
+  {
+    name: 'conversation-menu',
+    path: '/conversations/:conversation',
+    steps: [{ role: 'button', name: 'Ещё действия' }],
+  },
+  { name: 'deals', path: '/deals' },
+  { name: 'deals-filters', path: '/deals', steps: [{ css: '[data-filters-toggle]' }] },
+  { name: 'deal-chat', path: '/deals?deal=:deal' },
+  { name: 'deal-history', path: '/deals?deal=:deal&tab=history' },
+  { name: 'deals-empty', path: '/deals?q=zzzzzz' },
+  { name: 'leads', path: '/leads' },
+  { name: 'lead', path: '/leads/:lead' },
+  { name: 'customer', path: '/customers/:customer' },
+  { name: 'search', path: '/search' },
+  { name: 'ai-prompts', path: '/ai/prompts' },
+  { name: 'ai-prompt-edit', path: '/ai/prompts', steps: [{ css: '[data-prompt-edit]' }] },
+  { name: 'ai-knowledge', path: '/ai/knowledge' },
+  { name: 'ai-knowledge-new', path: '/ai/knowledge', steps: [{ css: '[data-article-new]' }] },
+  { name: 'ai-test-chat', path: '/ai/test-chat' },
+  { name: 'ai-settings', path: '/ai/settings' },
+  { name: 'ai-usage', path: '/ai/usage' },
+  { name: 'channels', path: '/channels' },
+  { name: 'suppliers', path: '/suppliers' },
+  { name: 'managers', path: '/managers' },
+  { name: 'managers-new', path: '/managers', steps: [{ css: '[data-manager-new]' }] },
+  { name: 'settings-business', path: '/settings/business' },
+  { name: 'settings-crm', path: '/settings/crm' },
+  { name: 'settings-whatsapp', path: '/settings/whatsapp' },
+  {
+    name: 'settings-edit',
+    path: '/settings/search',
+    steps: [{ css: '[data-setting-edit]' }],
+  },
+  { name: 'settings-history', path: '/settings/history' },
+  { name: 'errors-suppliers', path: '/errors/suppliers' },
+  { name: 'errors-jobs', path: '/errors/jobs' },
+  { name: 'errors-delivery', path: '/errors/delivery' },
+  { name: 'errors-ai', path: '/errors/ai' },
+  { name: 'change-password', path: '/change-password' },
+  { name: 'not-found', path: '/no-such-page' },
+];
+
+const SIZES: Record<number, number> = { 1000: 700, 1280: 800, 1440: 900, 390: 844 };
+
+const args = process.argv.slice(2);
+const stage = args.find((arg) => !arg.startsWith('--')) ?? 'now';
+const filter = args.filter((arg) => !arg.startsWith('--'))[1];
+const option = (name: string) =>
+  args.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
+const widths = (option('widths') ?? '1000,1280,1440,390').split(',').map(Number);
+const routesFile = option('routes');
+const asManager = args.includes('--manager');
+/** Shots of the pages before signing in (the sign-in form). */
+const signedOut = args.includes('--signed-out');
+const routes: Route[] = (
+  routesFile === undefined ? ROUTES : (JSON.parse(readFileSync(routesFile, 'utf8')) as Route[])
+).filter((route) => filter === undefined || route.name.includes(filter));
+
+const base = process.env.SHOTS_BASE_URL ?? 'http://127.0.0.1:5273';
+const email = process.env.SHOTS_EMAIL ?? (asManager ? 'manager@example.com' : 'admin@example.com');
+const password = process.env.SHOTS_PASSWORD ?? 'amin-ui-local-1';
+const outDir = join(process.env.SHOTS_DIR ?? join(tmpdir(), 'amin-shots'), stage);
+mkdirSync(outDir, { recursive: true });
+
+/** Side overflow of the page, and the elements on screen that scroll vertically. */
+async function measure(page: Page) {
+  return page.evaluate(() => {
+    const root = document.documentElement;
+    const overflowX = root.scrollWidth - root.clientWidth;
+    const scrollers: string[] = [];
+    if (
+      root.scrollHeight > root.clientHeight + 1 &&
+      getComputedStyle(root).overflowY !== 'hidden'
+    ) {
+      const body = getComputedStyle(document.body).overflowY;
+      if (body !== 'hidden') scrollers.push('document');
+    }
+    // With a dialog or a drawer open, what lies under its overlay does not count: only the dialog.
+    const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).filter(
+      (dialog) => dialog.getBoundingClientRect().width > 0,
+    );
+    if (dialogs.length > 0) scrollers.length = 0;
+    for (const element of Array.from(document.querySelectorAll<HTMLElement>('body *'))) {
+      if (dialogs.length > 0 && !dialogs.some((dialog) => dialog.contains(element))) continue;
+      const style = getComputedStyle(element);
+      if (style.overflowY !== 'auto' && style.overflowY !== 'scroll') continue;
+      if (element.scrollHeight <= element.clientHeight + 1) continue;
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      if (rect.bottom <= 0 || rect.top >= window.innerHeight) continue;
+      if (style.visibility === 'hidden') continue;
+      const label =
+        element.getAttribute('data-scroll') ??
+        element.getAttribute('aria-label') ??
+        element.className.toString().split(' ').slice(0, 2).join('.');
+      scrollers.push(`${element.tagName.toLowerCase()}[${label}]`);
+    }
+    return { overflowX, scrollers };
+  });
+}
+
+/**
+ * The answer of the API to the page's own request: a `Secure` session cookie reaches the API from
+ * the browser on 127.0.0.1, not from Playwright's request context.
+ */
+async function read(page: Page, path: string): Promise<string> {
+  return page.evaluate(async (url) => (await fetch(url)).text(), `${base}${path}`);
+}
+
+async function firstId(page: Page, path: string): Promise<string> {
+  const match = /"id":"([0-9a-f-]{36})"/.exec(await read(page, path));
+  return match?.[1] ?? 'none';
+}
+
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+try {
+  const context = await browser.newContext({ locale: 'ru-RU' });
+  const page = await context.newPage();
+  if (!signedOut) {
+    await page.goto(`${base}/login`);
+    await page.getByLabel(/^Почта/).fill(email);
+    await page.getByLabel(/^Пароль/).fill(password);
+    await page.getByRole('button', { name: 'Войти' }).click();
+    await page.waitForURL((url) => !url.pathname.startsWith('/login'));
+  }
+  const customer =
+    /"customer":\{"id":"([0-9a-f-]{36})"/.exec(await read(page, '/api/deals'))?.[1] ?? 'none';
+  const ids: Record<string, string> = {
+    conversation: await firstId(page, '/api/conversations'),
+    deal: await firstId(page, '/api/deals'),
+    lead: await firstId(page, '/api/leads'),
+    customer,
+  };
+  const rows: string[] = [];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: SIZES[width] ?? 800 });
+    for (const route of routes) {
+      const path = route.path.replace(
+        /:(conversation|deal|lead|customer)\b/g,
+        (_, key: string) => ids[key] ?? key,
+      );
+      await page.goto(`${base}${path}`);
+      await page.waitForLoadState('networkidle').catch(() => undefined);
+      await page.waitForTimeout(400);
+      let note = '';
+      for (const step of route.steps ?? []) {
+        try {
+          if (step.wait !== undefined) await page.waitForTimeout(step.wait);
+          else if (step.css !== undefined)
+            await page.locator(step.css).first().click({ timeout: 3000 });
+          else if (step.scrollTop !== undefined)
+            await page
+              .locator(step.scrollTop)
+              .first()
+              .evaluate((element) => element.scrollTo(0, 0));
+          else if (step.role !== undefined)
+            await page.getByRole(step.role, { name: step.name }).first().click({ timeout: 3000 });
+          await page.waitForTimeout(300);
+        } catch {
+          note = ' (step failed)';
+        }
+      }
+      const { overflowX, scrollers } = await measure(page);
+      await page.screenshot({ path: join(outDir, `${route.name}-${width}.png`) });
+      rows.push(
+        `${String(width).padEnd(5)} ${route.name.padEnd(22)} x=${overflowX} y=${scrollers.length} ${scrollers.join(' ')}${note}`,
+      );
+    }
+  }
+  process.stdout.write(`${rows.join('\n')}\n`);
+} finally {
+  await browser.close();
+}

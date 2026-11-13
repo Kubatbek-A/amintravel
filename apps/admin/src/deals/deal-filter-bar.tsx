@@ -8,8 +8,9 @@ import {
   DEAL_VIEWS,
   DEALS_SEARCH_MAX,
 } from '@amin/contracts';
-import { Button, NativeSelect, SimpleGrid, Stack } from '@mantine/core';
-import { useState } from 'react';
+import { Button, Group, NativeSelect, SimpleGrid, Stack } from '@mantine/core';
+import { IconAdjustmentsHorizontal, IconSearch } from '@tabler/icons-react';
+import { type ReactNode, useState } from 'react';
 import { CommitInput } from './commit-input.js';
 import {
   ASSIGNEE_ALL,
@@ -27,17 +28,25 @@ const ASSIGNEES = [ASSIGNEE_DEFAULT, 'me', 'none', ASSIGNEE_ALL] as const;
 const ANY = '';
 
 /**
- * The filters of the table (the spec of the CRM, section 7.1), each written straight into the
- * address. A change of the view takes the stages off: those of the old view may not exist in it.
+ * The filters of the table (the spec of the CRM, section 7.1) in one block over it (stage 9, part 2):
+ * the first line — the search, the view, who holds the deals, «Фильтры (N)» that opens the rest,
+ * the saved filters and the reset; the second — the counters of the stages. Each written straight
+ * into the address. A change of the view takes the stages off: those of the old view may not exist in it.
  * A change is a function of the address as it is at that moment (`ChangeAddress`), not as it was
  * when the bar rendered: a field and a press can land in one moment.
  */
 export function DealFilterBar({
   address,
   onChange,
+  counters,
+  children,
 }: {
   address: DealsAddress;
   onChange: ChangeAddress;
+  /** The counters of the stages: the second line of the block. */
+  counters?: ReactNode;
+  /** The saved filters and the reset, at the end of the first line. */
+  children?: ReactNode;
 }) {
   const { t, common } = useDealsTranslation();
   const people = useAssignees().data?.managers ?? [];
@@ -55,7 +64,6 @@ export function DealFilterBar({
     address.tag,
   ].some((value) => value !== undefined);
   const [open, setOpen] = useState(inUse);
-  if (inUse && !open) setOpen(true);
   const days = (field: 'minSilentDays' | 'minIdleDays') => ({
     type: 'number',
     min: 0,
@@ -72,47 +80,63 @@ export function DealFilterBar({
       onChange((current) => ({ ...current, [field]: value === '' ? undefined : value })),
   });
 
+  const extra = [
+    address.channel,
+    address.source,
+    address.destination,
+    address.tripMonth,
+    address.minSilentDays,
+    address.minIdleDays,
+    address.tag,
+  ].filter((value) => value !== undefined).length;
+
   return (
-    <Stack gap="xs">
-      <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }} spacing="sm" verticalSpacing="xs">
+    <Stack gap="sm">
+      <Group gap="xs" wrap="wrap" align="flex-start">
         <CommitInput
-          label={t('filters.search')}
+          aria-label={t('filters.search')}
           placeholder={t('filters.searchHint')}
+          leftSection={<IconSearch size={16} aria-hidden />}
           maxLength={DEALS_SEARCH_MAX}
+          style={{ flex: '1 1 160px' }}
           {...text('q')}
         />
         <NativeSelect
-          label={t('filters.view')}
+          aria-label={t('filters.view')}
           data={DEAL_VIEWS.map((value) => ({ value, label: t(`filters.views.${value}`) }))}
           value={address.view}
+          w={124}
           onChange={(event) => {
             const view = DEAL_VIEWS.find((value) => value === event.currentTarget.value);
             if (view !== undefined) onChange((current) => ({ ...current, view, stages: [] }));
           }}
         />
         <NativeSelect
-          label={t('filters.assignee')}
+          aria-label={t('filters.assignee')}
           data={[
             ...ASSIGNEES.map((value) => ({ value, label: t(`filters.assignees.${value}`) })),
             ...people.map((person) => ({ value: person.id, label: person.name })),
             ...(known ? [] : [{ value: address.assignee, label: t('filters.assignees.one') }]),
           ]}
           value={address.assignee}
+          w={160}
           onChange={(event) => {
             const assignee = event.currentTarget.value;
             onChange((current) => ({ ...current, assignee }));
           }}
         />
-        <NativeSelect
-          label={t('filters.sort')}
-          data={DEAL_SORTS.map((value) => ({ value, label: t(`sorts.${value}`) }))}
-          value={address.sort}
-          onChange={(event) => {
-            const sort = DEAL_SORTS.find((value) => value === event.currentTarget.value);
-            if (sort !== undefined) onChange((current) => ({ ...current, sort }));
-          }}
-        />
-      </SimpleGrid>
+        <Button
+          variant={open ? 'light' : 'default'}
+          leftSection={<IconAdjustmentsHorizontal size={16} aria-hidden />}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          data-filters-toggle
+        >
+          {extra === 0 ? t('filters.toggle') : t('filters.toggleCount', { count: extra })}
+        </Button>
+        {children}
+      </Group>
+      {counters}
       {open && (
         <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }} spacing="sm" verticalSpacing="xs">
           <NativeSelect
@@ -159,17 +183,16 @@ export function DealFilterBar({
           <CommitInput label={t('filters.minSilentDays')} {...days('minSilentDays')} />
           <CommitInput label={t('filters.minIdleDays')} {...days('minIdleDays')} />
           <CommitInput label={t('filters.tag')} maxLength={CUSTOMER_TAG_MAX} {...text('tag')} />
+          <NativeSelect
+            label={t('filters.sort')}
+            data={DEAL_SORTS.map((value) => ({ value, label: t(`sorts.${value}`) }))}
+            value={address.sort}
+            onChange={(event) => {
+              const sort = DEAL_SORTS.find((value) => value === event.currentTarget.value);
+              if (sort !== undefined) onChange((current) => ({ ...current, sort }));
+            }}
+          />
         </SimpleGrid>
-      )}
-      {!inUse && (
-        <Button
-          size="compact-sm"
-          variant="subtle"
-          style={{ alignSelf: 'flex-start' }}
-          onClick={() => setOpen(!open)}
-        >
-          {t(open ? 'filters.less' : 'filters.more')}
-        </Button>
       )}
     </Stack>
   );

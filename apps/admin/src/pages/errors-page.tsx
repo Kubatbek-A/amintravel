@@ -1,5 +1,5 @@
-import { Alert, Badge, Button, Center, Loader, Stack, Tabs, Text, Title } from '@mantine/core';
-import { useState } from 'react';
+import { Alert, Badge, Button, Center, Loader, Stack, Tabs } from '@mantine/core';
+import { Navigate, useNavigate, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
 import { AiFailuresTab } from '../error-log/ai-failures-tab.js';
@@ -7,50 +7,62 @@ import { DeadLetterTab } from '../error-log/dead-letter-tab.js';
 import { DeliveryFailuresTab } from '../error-log/delivery-failures-tab.js';
 import { SupplierErrorsTab } from '../error-log/supplier-errors-tab.js';
 import { useErrorLogSummary } from '../error-log/use-error-log.js';
+import { Page } from '../ui/page.js';
 
 type Tab = 'suppliers' | 'jobs' | 'deliveries' | 'ai';
 const TABS: readonly Tab[] = ['suppliers', 'jobs', 'deliveries', 'ai'];
+/** The address of each tab (stage 9, part 2): `/errors/<slug>`. */
+const SLUG: Record<Tab, string> = {
+  suppliers: 'suppliers',
+  jobs: 'jobs',
+  deliveries: 'delivery',
+  ai: 'ai',
+};
 
 /**
  * The «Ошибки» section: failed requests to suppliers, jobs that failed for good, messages that did
- * not go out and failures of the AI (stage 4, part 5), a tab each. Loaded on first visit (app.tsx):
+ * not go out and failures of the AI (stage 4, part 5), a tab each — an address each
+ * (`/errors/suppliers`, `/jobs`, `/delivery`, `/ai`; stage 9, part 2), with its count. Loaded on first visit (app.tsx):
  * its code is not in the main bundle.
  */
 export function ErrorsPage() {
   const { t } = useTranslation();
   const summary = useErrorLogSummary();
-  const [tab, setTab] = useState<Tab>('suppliers');
+  const { tab: slug } = useParams();
+  const navigate = useNavigate();
+  const tab = TABS.find((item) => SLUG[item] === slug);
+  if (tab === undefined) return <Navigate to="/errors/suppliers" replace />;
 
   // Only a summary that never loaded blocks the page: a failed background refresh keeps it.
-  if (summary.data === undefined && !summary.isError) {
-    return (
-      <Center py="xl">
-        <Loader aria-label={t('app.loading')} />
-      </Center>
-    );
-  }
   if (summary.data === undefined) {
     return (
-      <Stack align="flex-start">
-        <Alert color="red" role="alert">
-          {errorMessage(summary.error, t)}
-        </Alert>
-        <Button onClick={() => void summary.refetch()}>{t('errors.retry')}</Button>
-      </Stack>
+      <Page title={t('errorLog.title')} description={t('errorLog.intro')}>
+        {summary.isError ? (
+          <Stack align="flex-start">
+            <Alert color="red" role="alert">
+              {errorMessage(summary.error, t)}
+            </Alert>
+            <Button onClick={() => void summary.refetch()}>{t('errors.retry')}</Button>
+          </Stack>
+        ) : (
+          <Center py="xl">
+            <Loader aria-label={t('app.loading')} />
+          </Center>
+        )}
+      </Page>
     );
   }
   const lastDay = summary.data.suppliers.reduce((sum, supplier) => sum + supplier.lastDay, 0);
 
   return (
-    <Stack>
-      <Stack gap={4}>
-        <Title order={2}>{t('errorLog.title')}</Title>
-        <Text c="dimmed">{t('errorLog.intro')}</Text>
-      </Stack>
+    <Page title={t('errorLog.title')} description={t('errorLog.intro')}>
       <Tabs
         value={tab}
-        onChange={(value) => setTab(TABS.find((tab) => tab === value) ?? 'suppliers')}
-        // Each list loads when its tab is opened, not both at once.
+        // Each tab is an address of its own: a link to it opens it, the back button returns.
+        onChange={(value) =>
+          void navigate(`/errors/${SLUG[TABS.find((item) => item === value) ?? 'suppliers']}`)
+        }
+        // Each list loads when its tab is opened, not all at once.
         keepMounted={false}
       >
         <Tabs.List>
@@ -94,6 +106,6 @@ export function ErrorsPage() {
           <AiFailuresTab />
         </Tabs.Panel>
       </Tabs>
-    </Stack>
+    </Page>
   );
 }

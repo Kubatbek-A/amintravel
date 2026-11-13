@@ -11,10 +11,10 @@ import {
 } from '@amin/contracts';
 import {
   Alert,
-  Anchor,
   Badge,
   Button,
   Center,
+  Grid,
   Group,
   Loader,
   NativeSelect,
@@ -25,6 +25,7 @@ import {
   Textarea,
   TextInput,
   Title,
+  useMatches,
 } from '@mantine/core';
 import type { TFunction } from 'i18next';
 import { type FormEvent, type ReactNode, useState } from 'react';
@@ -40,6 +41,7 @@ import { priceLine, STATUS_COLOR } from '../leads/lead-text.js';
 import { useLead, useUpdateLead } from '../leads/use-leads.js';
 import { OfferDetailsModal } from '../search/offer-details.js';
 import { priceText } from '../search/search-text.js';
+import { Page } from '../ui/page.js';
 
 /** A line of the card: what, and its value. */
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -111,7 +113,7 @@ function StatusForm({ lead }: { lead: LeadDetails }) {
   return (
     <form onSubmit={onSubmit}>
       <Stack gap="xs">
-        <Title order={3}>{t('leads.card.statusTitle')}</Title>
+        <Title order={4}>{t('leads.card.statusTitle')}</Title>
         <NativeSelect
           label={t('leads.card.status')}
           data={LEAD_STATUSES.map((value) => ({ value, label: t(`leads.statuses.${value}`) }))}
@@ -210,7 +212,7 @@ function FieldsForm({ lead }: { lead: LeadDetails }) {
   return (
     <form onSubmit={onSubmit} noValidate>
       <Stack gap="xs">
-        <Title order={3}>{t('leads.card.fieldsTitle')}</Title>
+        <Title order={4}>{t('leads.card.fieldsTitle')}</Title>
         <TextInput
           label={t('leads.card.bookingRef')}
           maxLength={LEAD_BOOKING_REF_MAX}
@@ -255,7 +257,7 @@ function History({ lead }: { lead: LeadDetails }) {
   const { t } = useTranslation();
   return (
     <Stack gap="xs">
-      <Title order={3}>{t('leads.card.historyTitle')}</Title>
+      <Title order={4}>{t('leads.card.historyTitle')}</Title>
       {lead.events.length === 0 ? (
         <Text c="dimmed">{t('leads.card.noHistory')}</Text>
       ) : (
@@ -308,45 +310,33 @@ export function LeadPage() {
   const { id = '' } = useParams();
   const lead = useLead(id);
   const [card, setCard] = useState<string>();
+  const wide = useMatches({ base: false, lg: true });
 
-  let content: ReactNode;
-  if (lead.data === undefined && !lead.isError) {
-    content = (
-      <Center py="xl">
-        <Loader aria-label={t('app.loading')} />
-      </Center>
-    );
-  } else if (lead.data === undefined) {
-    content = (
-      <Stack align="flex-start">
-        <Alert color="red" role="alert">
-          {changeError(lead.error, t)}
-        </Alert>
-        <Button onClick={() => void lead.refetch()}>{t('errors.retry')}</Button>
-      </Stack>
-    );
-  } else {
-    const current = lead.data;
-    const { offer } = current;
-    content = (
-      <Stack>
-        <Group justify="space-between" align="flex-start">
-          <Stack gap={4}>
-            <Title order={2}>{t('leads.card.title', { name: current.customerName })}</Title>
-            <Group gap={6}>
-              <Badge variant="light" color={STATUS_COLOR[current.status]}>
-                {t(`leads.statuses.${current.status}`)}
-              </Badge>
-              <Badge variant="outline" color="gray">
-                {t(`leads.sources.${current.source}`)}
-              </Badge>
-            </Group>
+  if (lead.data === undefined) {
+    return (
+      <Page title={t('leads.title')} back={{ to: '/leads', label: t('leads.card.back') }}>
+        {lead.isError ? (
+          <Stack align="flex-start">
+            <Alert color="red" role="alert">
+              {changeError(lead.error, t)}
+            </Alert>
+            <Button onClick={() => void lead.refetch()}>{t('errors.retry')}</Button>
           </Stack>
-          <Anchor component={Link} to={`/conversations/${current.conversationId}`}>
-            {t('leads.card.conversation')}
-          </Anchor>
-        </Group>
-        <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
+        ) : (
+          <Center py="xl">
+            <Loader aria-label={t('app.loading')} />
+          </Center>
+        )}
+      </Page>
+    );
+  }
+
+  const current = lead.data;
+  const { offer } = current;
+  const facts = (
+    <Paper withBorder p="md">
+      <Stack gap="sm">
+        <SimpleGrid cols={{ base: 1, xs: 2, md: 3 }} spacing="md" verticalSpacing="sm">
           <Fact label={t('leads.card.customer')}>{current.customerName}</Fact>
           <Fact label={t('leads.card.phone')}>
             {current.phone === null ? t('leads.card.noPhone') : formatPhoneNumber(current.phone)}
@@ -387,30 +377,67 @@ export function LeadPage() {
             {current.supplierBookingRef ?? t('leads.card.none')}
           </Fact>
         </SimpleGrid>
-        <Group justify="space-between" align="center">
-          <Text size="xs" c="dimmed">
-            {t('leads.card.priceNote')}
-          </Text>
-          <Button variant="light" size="compact-sm" onClick={() => setCard(offer.id)}>
-            {t('search.card.title')}
-          </Button>
-        </Group>
-        <OfferDetailsModal offerId={card} onClose={() => setCard(undefined)} />
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xl">
-          <StatusForm key={`status-${current.id}`} lead={current} />
-          <FieldsForm key={`fields-${current.id}`} lead={current} />
-        </SimpleGrid>
-        <History lead={current} />
+        <Text size="xs" c="dimmed">
+          {t('leads.card.priceNote')}
+        </Text>
       </Stack>
-    );
-  }
+    </Paper>
+  );
+  const forms = (
+    <Stack gap="md">
+      <Paper withBorder p="md">
+        <StatusForm key={`status-${current.id}`} lead={current} />
+      </Paper>
+      <Paper withBorder p="md">
+        <FieldsForm key={`fields-${current.id}`} lead={current} />
+      </Paper>
+    </Stack>
+  );
+  const history = <History lead={current} />;
 
   return (
-    <Stack>
-      <Anchor component={Link} to="/leads" size="sm">
-        {t('leads.card.back')}
-      </Anchor>
-      {content}
-    </Stack>
+    <Page
+      back={{ to: '/leads', label: t('leads.card.back') }}
+      title={
+        <Group gap="sm" wrap="wrap">
+          <Title order={2}>{t('leads.card.title', { name: current.customerName })}</Title>
+          <Badge variant="light" color={STATUS_COLOR[current.status]}>
+            {t(`leads.statuses.${current.status}`)}
+          </Badge>
+          <Badge variant="outline" color="gray">
+            {t(`leads.sources.${current.source}`)}
+          </Badge>
+        </Group>
+      }
+      actions={
+        <>
+          <Button variant="default" onClick={() => setCard(offer.id)}>
+            {t('search.card.title')}
+          </Button>
+          <Button component={Link} to={`/conversations/${current.conversationId}`}>
+            {t('leads.card.conversation')}
+          </Button>
+        </>
+      }
+    >
+      <OfferDetailsModal offerId={card} onClose={() => setCard(undefined)} />
+      {wide ? (
+        <Grid gap="md" align="flex-start">
+          <Grid.Col span={7}>
+            <Stack gap="md">
+              {facts}
+              {history}
+            </Stack>
+          </Grid.Col>
+          <Grid.Col span={5}>{forms}</Grid.Col>
+        </Grid>
+      ) : (
+        <Stack gap="md">
+          {facts}
+          {forms}
+          {history}
+        </Stack>
+      )}
+    </Page>
   );
 }

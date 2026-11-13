@@ -1,12 +1,14 @@
-import { Center, Loader, Stack, Tabs, Text, Title } from '@mantine/core';
-import { Suspense, useState } from 'react';
+import { Center, Loader, SegmentedControl } from '@mantine/core';
+import { type ReactNode, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
 import { ModelsTab } from '../ai/models-tab.js';
 import { PromptsTab } from '../ai/prompts-tab.js';
 import { UsageTab } from '../ai/usage-tab.js';
 import { lazySection } from '../layout/section-boundary.js';
+import { Page } from '../ui/page.js';
 
-/** The knowledge base (stage 5, part 3): its code and its texts load when its tab first opens. */
+/** The knowledge base (stage 5, part 3): its code and its texts load when it first opens. */
 const KnowledgeTab = lazySection(() =>
   import('../knowledge/knowledge-tab.js').then((module) => module.KnowledgeTab),
 );
@@ -15,68 +17,87 @@ const TestChatTab = lazySection(() =>
   import('../ai/test-chat-tab.js').then((module) => module.TestChatTab),
 );
 
-type Tab = 'prompts' | 'knowledge' | 'testChat' | 'models' | 'usage';
-const TABS: readonly Tab[] = ['prompts', 'knowledge', 'testChat', 'models', 'usage'];
-
-/**
- * The «AI» section (spec, section 9; stage 4, part 5), administrators only: the prompts with their
- * versions, the knowledge base of the agency (stage 5, part 3), the test chat (stage 6, part 5b),
- * the model with its prices and the settings of the AI, and what it costs. Loaded on first visit (app.tsx): its code is not in the
- * main bundle; each tab loads its data when opened.
- */
-export function AiPage() {
+function Loading({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<Tab>('prompts');
   return (
-    <Stack>
-      <Stack gap={4}>
-        <Title order={2}>{t('ai.title')}</Title>
-        <Text c="dimmed">{t('ai.intro')}</Text>
-      </Stack>
-      <Tabs
-        value={tab}
-        onChange={(value) => setTab(TABS.find((item) => item === value) ?? 'prompts')}
-        keepMounted={false}
-      >
-        <Tabs.List>
-          {TABS.map((item) => (
-            <Tabs.Tab key={item} value={item}>
-              {t(`ai.tabs.${item}`)}
-            </Tabs.Tab>
-          ))}
-        </Tabs.List>
-        <Tabs.Panel value="prompts" pt="md">
-          <PromptsTab />
-        </Tabs.Panel>
-        <Tabs.Panel value="knowledge" pt="md">
-          <Suspense
-            fallback={
-              <Center py="md">
-                <Loader aria-label={t('app.loading')} />
-              </Center>
-            }
-          >
-            <KnowledgeTab />
-          </Suspense>
-        </Tabs.Panel>
-        <Tabs.Panel value="testChat" pt="md">
-          <Suspense
-            fallback={
-              <Center py="md">
-                <Loader aria-label={t('app.loading')} />
-              </Center>
-            }
-          >
-            <TestChatTab />
-          </Suspense>
-        </Tabs.Panel>
-        <Tabs.Panel value="models" pt="md">
-          <ModelsTab />
-        </Tabs.Panel>
-        <Tabs.Panel value="usage" pt="md">
-          <UsageTab />
-        </Tabs.Panel>
-      </Tabs>
-    </Stack>
+    <Suspense
+      fallback={
+        <Center py="md">
+          <Loader aria-label={t('app.loading')} />
+        </Center>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
+
+/*
+ * The «AI-ассистент» section (spec, section 9; stage 4, part 5; stage 9, part 2), administrators
+ * only: five pages of the menu instead of the tabs of one page — the prompts with their versions,
+ * the knowledge base of the agency, the test chat, the settings of the AI with the models and their
+ * prices, and what it costs. Loaded on first visit (app.tsx); each page loads its data when opened.
+ */
+
+export function AiPromptsPage() {
+  const { t } = useTranslation();
+  return (
+    <Page title={t('ui.nav.aiPrompts')} description={t('ai.prompts.title')}>
+      <PromptsTab />
+    </Page>
+  );
+}
+
+export function AiKnowledgePage() {
+  const { t } = useTranslation();
+  return (
+    <Page title={t('ui.nav.aiKnowledge')}>
+      <Loading>
+        <KnowledgeTab />
+      </Loading>
+    </Page>
+  );
+}
+
+/** The test chat is a page of its own height: its messages scroll, the field stays at the bottom. */
+export function AiTestChatPage() {
+  return (
+    <Loading>
+      <TestChatTab />
+    </Loading>
+  );
+}
+
+export function AiSettingsPage() {
+  const { t } = useTranslation();
+  return (
+    <Page title={t('ai.settings.title')} description={t('ai.settings.intro')}>
+      <ModelsTab />
+    </Page>
+  );
+}
+
+/** The periods of the costs by day; 30 is the server's own. */
+const PERIODS = ['7', '14', '30'] as const;
+
+export function AiUsagePage() {
+  const { t } = useTranslation();
+  const [params, setParams] = useSearchParams();
+  const period = PERIODS.find((value) => value === params.get('days')) ?? '30';
+  return (
+    <Page
+      title={t('ai.usage.title')}
+      description={t('ai.usage.intro')}
+      actions={
+        <SegmentedControl
+          aria-label={t('ai.usage.period')}
+          value={period}
+          onChange={(value) => setParams(value === '30' ? {} : { days: value }, { replace: true })}
+          data={PERIODS.map((value) => ({ value, label: t(`ai.usage.periods.${value}`) }))}
+        />
+      }
+    >
+      <UsageTab days={period === '30' ? undefined : Number(period)} />
+    </Page>
   );
 }

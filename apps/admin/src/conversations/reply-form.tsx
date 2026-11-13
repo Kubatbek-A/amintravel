@@ -1,5 +1,17 @@
 import { type MessageView, REPLY_MAX_LENGTH } from '@amin/contracts';
-import { Alert, Button, CloseButton, Group, Paper, Stack, Text, Textarea } from '@mantine/core';
+import {
+  Alert,
+  Box,
+  Button,
+  CloseButton,
+  Group,
+  Paper,
+  Stack,
+  Text,
+  Textarea,
+  Tooltip,
+} from '@mantine/core';
+import { IconSend } from '@tabler/icons-react';
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { sendsOnEnter } from './composer-keys.js';
@@ -90,13 +102,22 @@ export function ReplyForm({
   };
 
   return (
-    <form onSubmit={onSubmit} noValidate>
-      <Stack gap="xs">
-        {blocked !== undefined && <Alert color="gray">{blocked}</Alert>}
+    <form onSubmit={onSubmit} noValidate style={{ flex: '0 0 auto' }} data-composer>
+      <Stack gap={6} pt="xs">
+        {blocked !== undefined && (
+          <Alert color="gray" py={6}>
+            {blocked}
+          </Alert>
+        )}
         {replyTo !== undefined && (
-          <Paper withBorder p="xs" style={{ borderLeft: '3px solid var(--mantine-color-blue-5)' }}>
+          <Paper
+            withBorder
+            px="xs"
+            py={4}
+            style={{ borderLeft: '3px solid var(--mantine-color-blue-5)' }}
+          >
             <Group justify="space-between" wrap="nowrap" gap="xs">
-              <Text size="sm" lineClamp={2}>
+              <Text size="sm" lineClamp={1}>
                 {t('conversations.reply.replyingTo', {
                   author: t(`conversations.quote.authors.${replyTo.author}`),
                   text: quoteText(
@@ -110,46 +131,52 @@ export function ReplyForm({
                 })}
               </Text>
               <CloseButton
+                size="sm"
                 aria-label={t('conversations.reply.cancelReply')}
                 onClick={() => onCancelReply?.()}
               />
             </Group>
           </Paper>
         )}
-        <Textarea
-          ref={field}
-          label={t('conversations.reply.label')}
-          placeholder={t('conversations.reply.placeholder')}
-          rows={3}
-          value={text}
-          disabled={blocked !== undefined}
-          onChange={(event) => {
-            setText(event.currentTarget.value);
-            setInvalid(undefined);
-          }}
-          onKeyDown={onKeyDown}
-          error={invalid}
-        />
         {reply.error && (
-          <Alert color="red" role="alert">
+          <Alert color="red" role="alert" py={6}>
             {conversationsErrorMessage(reply.error, t)}
           </Alert>
         )}
-        <Group justify="space-between" wrap="nowrap" align="flex-start">
-          <Group gap="xs" wrap="nowrap" align="flex-start">
-            <EmojiPicker onPick={insert} disabled={blocked !== undefined} />
-            <Text size="xs" c="dimmed">
-              {t('conversations.reply.hint')}
-            </Text>
-          </Group>
-          <Button
-            type="submit"
-            loading={reply.isPending}
+        <Group gap="xs" wrap="nowrap" align="flex-end">
+          <EmojiPicker onPick={insert} disabled={blocked !== undefined} />
+          <Textarea
+            ref={field}
+            aria-label={t('conversations.reply.label')}
+            placeholder={t('conversations.reply.placeholder')}
+            autosize
+            minRows={1}
+            maxRows={6}
+            value={text}
             disabled={blocked !== undefined}
-            style={{ flexShrink: 0 }}
-          >
-            {t('conversations.reply.submit')}
-          </Button>
+            onChange={(event) => {
+              setText(event.currentTarget.value);
+              setInvalid(undefined);
+            }}
+            onKeyDown={onKeyDown}
+            error={invalid}
+            style={{ flex: 1 }}
+          />
+          <Tooltip label={t('conversations.reply.hint')} multiline w={320}>
+            <Button
+              type="submit"
+              loading={reply.isPending}
+              disabled={blocked !== undefined}
+              aria-label={t('conversations.reply.submit')}
+              px="sm"
+              style={{ flexShrink: 0 }}
+            >
+              <IconSend size={18} aria-hidden />
+              <Box component="span" ml={6} visibleFrom="lg">
+                {t('conversations.reply.submit')}
+              </Box>
+            </Button>
+          </Tooltip>
         </Group>
       </Stack>
     </form>

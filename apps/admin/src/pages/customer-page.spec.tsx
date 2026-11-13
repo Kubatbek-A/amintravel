@@ -18,7 +18,8 @@ import {
   customerRoute,
   withCustomer,
 } from '../test/customers.js';
-import { DEAL, dealCard, NOTE, renderAt, withDrawer } from '../test/deals.js';
+import { DEAL, dealCard, NOTE, pathNow, renderAt, withDrawer } from '../test/deals.js';
+import { withToday } from '../test/today.js';
 
 const page = `/customers/${CUSTOMER}`;
 /** The field of the tags: its label also names the list of them. */
@@ -47,23 +48,26 @@ describe('the card of a customer', () => {
         notes: [NOTE_VIEW],
       }),
     );
-    renderAt(page);
+    const { user } = renderAt(page);
 
     expect(await screen.findByRole('heading', { name: 'Айгуль' })).toBeInTheDocument();
     expect(screen.getByText(formatPhoneNumber('996555123456'))).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Источник' })).toHaveValue('ad');
     expect(screen.getByRole('textbox', { name: 'Уточнение' })).toHaveValue('Реклама весной');
     expect(screen.getByText('vip')).toBeInTheDocument();
-    expect(screen.getByText('Перезвонить завтра')).toBeInTheDocument();
+    // The conversations, the deals and the notes are tabs; the conversations open first.
     expect(screen.getByRole('link', { name: 'WhatsApp' })).toHaveAttribute(
       'href',
       `/conversations/${ID}`,
     );
+    await user.click(screen.getByRole('tab', { name: /^Сделки/ }));
     expect(screen.getByRole('link', { name: 'Турция' })).toHaveAttribute(
       'href',
-      `${page}?deal=${DEAL}`,
+      `${page}?ctab=deals&deal=${DEAL}`,
     );
     expect(screen.getByText('1 000 USD')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /^Заметки/ }));
+    expect(screen.getByText('Перезвонить завтра')).toBeInTheDocument();
   });
 
   it('breaks a long name instead of widening the page', async () => {
@@ -77,7 +81,7 @@ describe('the card of a customer', () => {
   it('breaks a long WhatsApp name and a long destination too', async () => {
     const api = signedIn(STAFF);
     withCustomer(api, customerCard({ customer: customer({ whatsappName: 'Длинноеимя' }) }));
-    renderAt(page);
+    renderAt(`${page}?ctab=deals`);
 
     const link = await screen.findByRole('link', { name: 'Турция' });
     expect(link.style.overflowWrap).toBe('anywhere');
@@ -178,7 +182,7 @@ describe('the card of a customer', () => {
     withCustomer(api, customerCard({ notes: [NOTE_VIEW] }));
     api.on('POST', `${customerRoute}/notes`, { status: 201, body: NOTE_VIEW });
     api.on('DELETE', `/notes/${NOTE}`, { status: 204 });
-    const { user } = renderAt(page);
+    const { user } = renderAt(`${page}?ctab=notes`);
 
     await user.type(await screen.findByRole('textbox', { name: 'Новая заметка' }), 'Текст');
     await user.click(screen.getByRole('button', { name: 'Добавить заметку' }));
@@ -198,11 +202,33 @@ describe('the card of a customer', () => {
     const api = signedIn(STAFF);
     withCustomer(api);
     withDrawer(api, dealCard());
-    const { user } = renderAt(page);
+    const { user } = renderAt(`${page}?ctab=deals`);
 
     await user.click(await screen.findByRole('link', { name: 'Турция' }));
 
     expect(await screen.findByRole('dialog', { name: 'Сделка' })).toBeInTheDocument();
+  });
+
+  it('goes back where the manager came from, not to a deal opened and closed on the page', async () => {
+    const api = signedIn(STAFF);
+    withCustomer(api);
+    withDrawer(api, dealCard());
+    withToday(api, []);
+    // The browser's history says this tab has a page before the card (its `idx`).
+    window.history.replaceState({ idx: 1 }, '');
+    try {
+      const { user } = renderAt(`${page}?ctab=deals`, ['/']);
+
+      await user.click(await screen.findByRole('link', { name: 'Турция' }));
+      const card = await screen.findByRole('dialog', { name: 'Сделка' });
+      await user.click(within(card).getByRole('button', { name: 'Закрыть карточку' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Сделка' })).toBeNull());
+      await user.click(screen.getByRole('link', { name: 'Назад' }));
+
+      await waitFor(() => expect(pathNow()).toBe('/'));
+    } finally {
+      window.history.replaceState(null, '');
+    }
   });
 
   it('shows the deals and the source of an erased customer, and nothing to change', async () => {
@@ -293,9 +319,15 @@ describe('the way to the card of a customer', () => {
   it('leads there from the page of a conversation', async () => {
     const api = signedIn(STAFF);
     withConversation(api, conversation(), [message()]);
-    renderAt(`/conversations/${ID}`);
+    const { user } = renderAt(`/conversations/${ID}`);
 
-    expect(await screen.findByRole('link', { name: 'Карточка клиента' })).toHaveAttribute(
+    // The name in the header is the link, and so is an item of the menu «⋯».
+    expect(await screen.findByRole('link', { name: 'Айгуль' })).toHaveAttribute(
+      'href',
+      `/customers/${CUSTOMER}`,
+    );
+    await user.click(screen.getByRole('button', { name: 'Ещё действия' }));
+    expect(screen.getByRole('menuitem', { name: 'Карточка клиента' })).toHaveAttribute(
       'href',
       `/customers/${CUSTOMER}`,
     );

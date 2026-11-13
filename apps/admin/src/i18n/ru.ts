@@ -1,5 +1,6 @@
 import { ai } from './ru-ai.js';
 import { leads } from './ru-leads.js';
+import { ui } from './ru-ui.js';
 
 /**
  * Every text of the interface. A second language is a second file with the same keys
@@ -220,6 +221,10 @@ export const ru = {
   },
   managers: {
     title: 'Менеджеры',
+    intro:
+      'Учётные записи тех, кто работает в админке. Отключённые не могут войти; их история остаётся.',
+    menu: 'Действия: {{name}}',
+    empty: 'Учётных записей нет',
     name: 'Имя',
     email: 'Почта',
     role: 'Роль',
@@ -279,7 +284,20 @@ export const ru = {
   },
   settings: {
     title: 'Настройки',
-    intro: 'Изменение применяется без перезапуска: везде — не позже чем через минуту.',
+    confirmOff: {
+      title: 'Выключить «{{name}}»?',
+      text: 'Это действует сразу для всех клиентов. Включить обратно можно здесь же.',
+      cancel: 'Отмена',
+      confirm: 'Выключить',
+    },
+    intro:
+      'Изменение применяется без перезапуска, не позже чем через минуту. Настройки AI — в разделе «AI-ассистент → Настройки AI».',
+    search: 'Найти настройку',
+    searchPlaceholder: 'Найти настройку',
+    searchResults: 'Найденные настройки',
+    searchNothing: 'Такой настройки нет',
+    inAi: 'Настройки AI',
+    groupsLabel: 'Группы настроек',
     groups: {
       ai: 'AI',
       media: 'Медиа',
@@ -524,6 +542,8 @@ export const ru = {
     actions: 'Действия',
     byDefault: 'Как по умолчанию',
     overridden: 'Изменена',
+    ignored: 'Не подходит',
+    defaultIs: 'По умолчанию: {{value}}',
     changedBy: '{{date}}, {{name}}',
     storedValueIgnored: 'Сохранённое значение не подходит — действует значение по умолчанию',
     noRates: 'не задан',
@@ -656,6 +676,8 @@ export const ru = {
       more: '{{options}} и ещё {{count}}',
     },
     results: {
+      suppliers: 'Как ответили поставщики',
+      pageTop: 'Страница {{page}} (над таблицей)',
       title: 'Предложения',
       found: 'Найдено предложений: {{value}}',
       empty: 'Ничего не найдено. Попробуйте другие даты, ночи или условия.',
@@ -840,8 +862,26 @@ export const ru = {
     disabled: 'Отключён',
     switchOff: 'Отключить',
     switchOn: 'Включить',
+    enabledColumn: 'Включён',
+    enabledSwitch: 'Включён: {{name}}',
+    menu: 'Действия: {{name}}',
+    empty: 'Поставщиков нет',
+    confirmOff: {
+      enabled: {
+        title: 'Отключить поставщика «{{name}}»?',
+        text: 'Поиск туров и AI перестанут спрашивать этого поставщика. Каталог сохранится; включить можно в любой момент.',
+      },
+      hotelDetails: {
+        title: 'Выключить описания отелей «{{name}}»?',
+        text: 'AI и окно «Подробнее о туре» перестанут показывать описания и фото отелей этого поставщика.',
+      },
+      cancel: 'Отмена',
+      submit: 'Выключить',
+    },
     // The descriptions of hotels (stage 5, part 6): asked of the supplier when switched on.
     hotelDetails: {
+      column: 'Описания отелей',
+      switch: 'Описания отелей: {{name}}',
       on: 'Описания отелей: включены',
       off: 'Описания отелей: выключены',
       switchOn: 'Включить описания отелей',
@@ -954,15 +994,14 @@ export const ru = {
         'Диалогов ждут менеджера из-за этого: {{count}}. Ключ OPENAI_API_KEY задаётся на сервере; до тех пор отвечайте клиентам сами.',
       budgetTitle: 'AI не отвечает: дневной предел расхода исчерпан',
       budget:
-        'Потрачено {{spent}} из {{budget}}. Диалогов ждут менеджера: {{count}}. AI снова ответит после полуночи по Бишкеку; предел меняется в «Настройки» → «AI».',
-      open: 'Открыть раздел «AI»',
+        'Потрачено {{spent}} из {{budget}}. Диалогов ждут менеджера: {{count}}. AI снова ответит после полуночи по Бишкеку; предел меняется в «AI-ассистент» → «Настройки AI».',
+      open: 'Открыть «Расход»',
     },
   },
   // The «Диалоги» section (stage 3, part 6).
   conversations: {
     title: 'Диалоги',
-    intro:
-      'Переписка с клиентами в WhatsApp — только с номерами из списка «Разрешённые номера». Список и переписка обновляются сами.',
+    intro: 'Переписка с клиентами в WhatsApp и Instagram. Список обновляется сам.',
     filter: 'Какие диалоги показать',
     // By the list (CONVERSATION_FILTERS, @amin/contracts).
     filters: {
@@ -978,6 +1017,16 @@ export const ru = {
       closed: 'Закрытых диалогов нет.',
     },
     more: 'Показать ещё',
+    // The search and the channel of the list (stage 9, part 2).
+    search: 'Поиск по диалогам',
+    searchPlaceholder: 'Имя, телефон или имя в Instagram',
+    channel: 'Канал',
+    allChannels: 'Все каналы',
+    notFound: 'Ничего не найдено',
+    notFoundHint:
+      'Поиск идёт по имени клиента, номеру телефона и имени в Instagram — не по тексту сообщений.',
+    reset: 'Сбросить',
+    emptyHint: 'Диалог появляется, когда клиент пишет в WhatsApp или Instagram.',
     // «Обновить» (stage 3, part 4c): counts only.
     refresh: {
       button: 'Обновить',
@@ -1161,7 +1210,8 @@ export const ru = {
       },
     },
     conversation: {
-      back: '← Все диалоги',
+      back: 'Все диалоги',
+      dismiss: 'Скрыть',
       notFound: 'Такого диалога нет: возможно, ссылка устарела.',
       earlier: 'Показать ранние сообщения',
       empty: 'Сообщений пока нет.',
@@ -1189,7 +1239,7 @@ export const ru = {
     },
     reply: {
       label: 'Ответ клиенту',
-      placeholder: 'Текст сообщения',
+      placeholder: 'Сообщение клиенту — Enter отправляет, Shift+Enter — новая строка',
       submit: 'Отправить',
       hint: 'Enter — отправить, Shift+Enter — новая строка. Ответ уходит в темпе номера: сначала клиент видит «печатает…». Диалог переходит к вам — AI перестаёт отвечать, его неотправленные ответы отменяются.',
       empty: 'Введите текст сообщения',
@@ -1277,6 +1327,11 @@ export const ru = {
   },
   // The «Каналы» section: the WhatsApp session (WAHA).
   channels: {
+    settingsLink: 'Настройки WhatsApp',
+    danger: {
+      title: 'Опасные действия',
+      hint: 'Отвязка номера и стирание данных шлюза. Нужны редко: после них номер привязывается заново по QR-коду.',
+    },
     title: 'Каналы',
     intro:
       'Пока «Отвечать всем» выключено (Настройки → WhatsApp), платформа обрабатывает только чаты номеров из списка «Разрешённые номера»; включено — все личные чаты номера, кроме «Исключений». Остальные чаты, группы, статусы и каналы отбрасываются при получении.',
@@ -1362,6 +1417,7 @@ export const ru = {
   },
   leads,
   ai,
+  ui,
 } as const;
 
 type Widen<T> = { [K in keyof T]: T[K] extends string ? string : Widen<T[K]> };
