@@ -145,9 +145,16 @@ async function measure(page: Page) {
   });
 }
 
+/**
+ * The answer of the API to the page's own request: a `Secure` session cookie reaches the API from
+ * the browser on 127.0.0.1, not from Playwright's request context.
+ */
+async function read(page: Page, path: string): Promise<string> {
+  return page.evaluate(async (url) => (await fetch(url)).text(), `${base}${path}`);
+}
+
 async function firstId(page: Page, path: string): Promise<string> {
-  const response = await page.request.get(`${base}${path}`);
-  const match = /"id":"([0-9a-f-]{36})"/.exec(await response.text());
+  const match = /"id":"([0-9a-f-]{36})"/.exec(await read(page, path));
   return match?.[1] ?? 'none';
 }
 
@@ -162,8 +169,8 @@ try {
     await page.getByRole('button', { name: 'Войти' }).click();
     await page.waitForURL((url) => !url.pathname.startsWith('/login'));
   }
-  const deals = await page.request.get(`${base}/api/deals`);
-  const customer = /"customer":\{"id":"([0-9a-f-]{36})"/.exec(await deals.text())?.[1] ?? 'none';
+  const customer =
+    /"customer":\{"id":"([0-9a-f-]{36})"/.exec(await read(page, '/api/deals'))?.[1] ?? 'none';
   const ids: Record<string, string> = {
     conversation: await firstId(page, '/api/conversations'),
     deal: await firstId(page, '/api/deals'),
