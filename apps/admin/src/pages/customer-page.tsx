@@ -249,7 +249,8 @@ export function CustomerPage() {
               const next = new URLSearchParams(params);
               next.delete('deal');
               next.delete('tab');
-              setParams(next);
+              // In place: «Назад» of the card goes where the manager came from, not to this deal.
+              setParams(next, { replace: true });
             }}
           />
         </Suspense>

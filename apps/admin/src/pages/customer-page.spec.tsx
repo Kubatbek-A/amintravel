@@ -18,7 +18,8 @@ import {
   customerRoute,
   withCustomer,
 } from '../test/customers.js';
-import { DEAL, dealCard, NOTE, renderAt, withDrawer } from '../test/deals.js';
+import { DEAL, dealCard, NOTE, pathNow, renderAt, withDrawer } from '../test/deals.js';
+import { withToday } from '../test/today.js';
 
 const page = `/customers/${CUSTOMER}`;
 /** The field of the tags: its label also names the list of them. */
@@ -206,6 +207,28 @@ describe('the card of a customer', () => {
     await user.click(await screen.findByRole('link', { name: 'Турция' }));
 
     expect(await screen.findByRole('dialog', { name: 'Сделка' })).toBeInTheDocument();
+  });
+
+  it('goes back where the manager came from, not to a deal opened and closed on the page', async () => {
+    const api = signedIn(STAFF);
+    withCustomer(api);
+    withDrawer(api, dealCard());
+    withToday(api, []);
+    // The browser's history says this tab has a page before the card (its `idx`).
+    window.history.replaceState({ idx: 1 }, '');
+    try {
+      const { user } = renderAt(`${page}?ctab=deals`, ['/']);
+
+      await user.click(await screen.findByRole('link', { name: 'Турция' }));
+      const card = await screen.findByRole('dialog', { name: 'Сделка' });
+      await user.click(within(card).getByRole('button', { name: 'Закрыть карточку' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Сделка' })).toBeNull());
+      await user.click(screen.getByRole('link', { name: 'Назад' }));
+
+      await waitFor(() => expect(pathNow()).toBe('/'));
+    } finally {
+      window.history.replaceState(null, '');
+    }
   });
 
   it('shows the deals and the source of an erased customer, and nothing to change', async () => {

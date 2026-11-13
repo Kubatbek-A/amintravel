@@ -64,6 +64,7 @@ export function CustomerDeals({ card }: { card: CustomerCard }) {
                 <Anchor
                   component={Link}
                   to={withDeal(deal.id)}
+                  replace
                   fw={600}
                   style={{ overflowWrap: 'anywhere' }}
                 >

@@ -123,10 +123,10 @@ function Address() {
 }
 
 /** The whole panel at one address, and the address as it changes. */
-export function renderAt(path: string) {
+export function renderAt(path: string, before: readonly string[] = []) {
   const user = userEvent.setup();
   const view = render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[...before, path]} initialIndex={before.length}>
       <App i18n={createI18n()} queryClient={createQueryClient({ retryDelay: 0 })} env="test" />
       <Address />
     </MemoryRouter>,
