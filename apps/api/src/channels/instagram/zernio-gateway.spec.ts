@@ -134,7 +134,8 @@ describe('the Zernio gateway', () => {
         new ZernioCallError('send', 403, 'platform_error', 'platform_api_error'),
         { retryable: false },
       ],
-      [new ZernioCallError('send', 429), { retryable: true }],
+      [new ZernioCallError('send', 429), { retryable: true, rateLimited: true }],
+      [new ZernioCallError('send', 409), { retryable: true, rateLimited: false }],
       [new ZernioCallError('send', 503), { retryable: false, outcomeUnknown: true }],
       [new ZernioCallError('send', undefined), { retryable: false, outcomeUnknown: true }],
     ];

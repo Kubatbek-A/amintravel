@@ -139,6 +139,11 @@ export class ChannelSendError extends Error {
     /** The channel may have taken the message (no answer, a timeout, a 5xx): it is not sent again. */
     readonly outcomeUnknown = false,
     readonly restriction?: ChannelRestriction,
+    /**
+     * The channel's limit of messages (Instagram's code 4 or 613, HTTP 429; stage 9, part 3): the
+     * sender waits it out 30 s, 2 min and 10 min (RATE_LIMIT_WAITS_MS), not five quick retries.
+     */
+    readonly rateLimited = false,
   ) {
     super(reason);
   }

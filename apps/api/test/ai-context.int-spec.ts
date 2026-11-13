@@ -329,7 +329,9 @@ describe('the context of a turn', () => {
     const forLong = log.statements.length;
 
     expect(context!.input).toHaveLength(41);
-    expect(forShort).toBe(3);
+    // The conversation, the history, the offers shown and the latest messages with the failed ones
+    // (stage 9, part 3: whether the latest list went whole); the prompts come from their cache.
+    expect(forShort).toBe(4);
     expect(forLong).toBe(forShort);
   });
 

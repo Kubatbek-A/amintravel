@@ -19,7 +19,7 @@ import {
   type OutgoingMessage,
 } from './channel-gateway.js';
 import { type HoldReason, holdOf, restrictChannel } from './channel-watch.js';
-import { nextSendAt, paceLockName, type SendPace, typingTime } from './send-pace.js';
+import { nextSendAt, paceLockName, paceOfChannel, type SendPace, typingTime } from './send-pace.js';
 
 /**
  * The longest the calls to the channel of one job take, together (a new id, typing, a send): within
@@ -53,6 +53,12 @@ export const CHANNEL_NOT_TAKEN = 'the channel did not take the message';
 
 /** Why a message to a contact taken off the allow-list is not sent (stored, shown). */
 export const NOT_LISTED = 'the contact is not on the allow-list';
+/**
+ * How long a message waits out the channel's limit of messages, wait after wait (stage 9, part 3:
+ * Instagram's code 4 was retried five times within minutes, and the list never went); after the
+ * last the message fails.
+ */
+export const RATE_LIMIT_WAITS_MS = [30_000, 120_000, 600_000] as const;
 
 /**
  * The pace message.send keeps: the settings of the «WhatsApp» group, read for each message
@@ -170,6 +176,7 @@ export class MessageSender {
     lastAttempt: boolean,
     guard = false,
     typingSince?: Date,
+    rateLimitWaits = 0,
   ): Promise<void> {
     const [message] = await this.db
       .select({
@@ -203,7 +210,10 @@ export class MessageSender {
       throw new TerminalJobError(new Error(`the channel ${message.channel} has no gateway`));
     }
     // Read before the claim, not inside its transaction: the settings come from the cache.
-    const pace = typeof this.pace === 'function' ? await this.pace() : this.pace;
+    const pace = paceOfChannel(
+      message.channel,
+      typeof this.pace === 'function' ? await this.pace() : this.pace,
+    );
     const deadline = AbortSignal.timeout(CHANNEL_CALL_TIMEOUT_MS);
     if (message.externalId === null) {
       try {
@@ -254,6 +264,29 @@ export class MessageSender {
         await this.#hold(messageId);
         this.logger.warn({ messageId, reason: error.restriction }, 'message held');
         return;
+      }
+      if (
+        error instanceof ChannelSendError &&
+        error.rateLimited &&
+        rateLimitWaits < RATE_LIMIT_WAITS_MS.length
+      ) {
+        // The channel's limit (stage 9, part 3): a job of its own once it may be over, no retry.
+        const at = new Date(Date.now() + RATE_LIMIT_WAITS_MS[rateLimitWaits]!);
+        await this.#release(messageId);
+        await this.queue.enqueue(
+          messageSendQueue,
+          { messageId, rateLimitWaits: rateLimitWaits + 1 },
+          { startAfter: at },
+        );
+        this.logger.warn(
+          { messageId, waits: rateLimitWaits + 1, until: at.toISOString() },
+          'message waits for the limit of the channel',
+        );
+        return;
+      }
+      if (error instanceof ChannelSendError && error.rateLimited) {
+        await this.#fail(messageId, error.message);
+        throw new TerminalJobError(error);
       }
       if (error instanceof ChannelSendError && error.outcomeUnknown) {
         // Sent or not, nobody knows: never sent a second time blindly (owner question 1).

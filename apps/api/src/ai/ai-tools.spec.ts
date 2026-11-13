@@ -551,6 +551,28 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(description).not.toContain('сначала отели с оценкой гостей');
   });
 
+  it('sends Instagram the short list in parts, and gives the model only the offers listed (stage 9, part 3)', async () => {
+    const many = Array.from({ length: 16 }, (_, at) => ({
+      ...OFFER,
+      id: `019244c8-9f2e-7f1a-8a5b-${String(at + 1).padStart(12, '0')}`,
+      hotel: 'Ж'.repeat(60),
+      room: 'Ж'.repeat(90),
+      price: 1_000 + at,
+    }));
+
+    const result = await toolsFinding(resultsOf(many)).call('search_tours', search, {
+      ...context,
+      channel: 'instagram',
+    });
+
+    expect(result.list!.parts!.length).toBeLessThanOrEqual(3);
+    expect(result.list!.count).toBeLessThan(16);
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers).toHaveLength(result.list!.count);
+    expect(result.output['list_shows']).toBe(result.list!.count);
+    expect(String(result.output['message'])).toContain('поместились');
+  });
+
   it('gives no list when nothing was found: the earlier list is not sent again', async () => {
     const result = await toolsFinding(resultsOf([])).call('search_tours', search, context);
 

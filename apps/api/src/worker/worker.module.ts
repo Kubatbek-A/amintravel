@@ -161,6 +161,7 @@ function appJobHandlers(
         isLastAttempt(job),
         job.data.guard === true,
         dateOf(job.data.typingSince),
+        job.data.rateLimitWaits ?? 0,
       ),
     ),
     jobHandler(whatsappContactsQueue, () => channels.contacts.run()),

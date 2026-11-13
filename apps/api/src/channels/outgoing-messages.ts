@@ -249,30 +249,36 @@ export class OutgoingMessages {
     handoffFinal: boolean,
     typingSince: Date | undefined,
   ): Promise<void> {
-    const [message] = await tx
-      .insert(messages)
-      .values({
-        conversationId,
-        channel,
-        direction: 'out',
-        author: 'ai',
-        managerId: null,
-        type: 'text',
-        text: list.text,
-        status: 'queued',
-        occurredAt: sql`now()`,
-        replyToId: null,
-        handoffFinal,
-      })
-      .returning({ id: messages.id });
-    await this.queue.enqueue(
-      messageSendQueue,
-      {
-        messageId: message!.id,
-        ...(typingSince === undefined ? {} : { typingSince: typingSince.toISOString() }),
-      },
-      { tx },
-    );
+    // Instagram's list in parts (stage 9, part 3): a message each, in order — MessageSender keeps
+    // the order and the pace the pause between them; only the first goes right after the reply.
+    for (const [at, text] of (list.parts ?? [list.text]).entries()) {
+      const [message] = await tx
+        .insert(messages)
+        .values({
+          conversationId,
+          channel,
+          direction: 'out',
+          author: 'ai',
+          managerId: null,
+          type: 'text',
+          text,
+          status: 'queued',
+          occurredAt: sql`now()`,
+          replyToId: null,
+          handoffFinal,
+        })
+        .returning({ id: messages.id });
+      await this.queue.enqueue(
+        messageSendQueue,
+        {
+          messageId: message!.id,
+          ...(typingSince === undefined || at > 0
+            ? {}
+            : { typingSince: typingSince.toISOString() }),
+        },
+        { tx },
+      );
+    }
   }
 
   /**

@@ -197,6 +197,7 @@ export class AiTurn {
     // One per pass: the new prices told in it (create_lead).
     const toolContext: ToolContext = {
       conversationId,
+      ...(context.channel === undefined ? {} : { channel: context.channel }),
       language: context.language,
       pricesTold: new Set<string>(),
     };

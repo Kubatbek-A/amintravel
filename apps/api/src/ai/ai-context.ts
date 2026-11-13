@@ -300,6 +300,8 @@ export type CustomerLanguage = 'ru' | 'ky';
 export interface AiContext {
   conversationId: string;
   customerId: string;
+  /** The channel of the conversation: the tools write its list (stage 9, part 3); none — WhatsApp. */
+  channel?: Channel;
   /** The system prompt: the same text in every request while the prompts are not edited. */
   instructions: string;
   /** The history, oldest first, then the turn's message (`developer`) last. */
@@ -352,6 +354,11 @@ export interface ContextSource {
   privacyUrl: string | null;
   /** The directions not sold now (stage 6, part 5l); none — the turn's message says nothing. */
   stoppedDestinations?: StopList | null;
+  /**
+   * The latest list of the offers went in part (stage 9, part 3: undeliveredList): the places
+   * delivered, №1–№N; 0 — none; null or none — it went whole, or there is none.
+   */
+  undeliveredList?: number | null;
   /** Now: the date of the turn's message. */
   now: Date;
 }
@@ -456,9 +463,10 @@ export function bishkekDay(now: Date): string {
  * a photo of the customer as its description (part 5), or a mark — the photos of a series past
  * `media.photosPerSeries` as one mark, «ещё N фото без описания». A message the customer
  * edited after the AI answered it comes once more at the end, marked EDITED_MARK (stage 4,
- * part 4). Four queries whatever its length, three of them at once: the conversation with its
+ * part 4). Five queries whatever its length, four of them at once: the conversation with its
  * customer, the history (by `messages_conversation_id_occurred_at_idx`), the offers shown (by the
- * conversation's numbers), and the active prompts (cached); then assembleContext puts them together.
+ * conversation's numbers), the active prompts (cached) and the latest messages with the failed ones
+ * (whether the latest list went whole: stage 9, part 3); then assembleContext puts them together.
  */
 @Injectable()
 export class AiContextBuilder {
@@ -497,7 +505,7 @@ export class AiContextBuilder {
       .limit(1);
     if (conversation === undefined) return undefined;
 
-    const [history, prompts, offers, stopped] = await Promise.all([
+    const [history, prompts, offers, stopped, latest] = await Promise.all([
       this.db
         .select({
           id: messages.id,
@@ -526,6 +534,19 @@ export class AiContextBuilder {
       this.prompts.active(),
       this.shown.latest(conversationId, SHOWN_OFFERS_IN_CONTEXT),
       this.settings?.get('ai.stoppedDestinations'),
+      // The parts of the latest list, failed ones too (stage 9, part 3).
+      this.db
+        .select({ author: messages.author, status: messages.status, text: messages.text })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            notInArray(messages.author, ['system']),
+            isNull(messages.deletedAt),
+          ),
+        )
+        .orderBy(desc(messages.createdAt), desc(messages.id))
+        .limit(LIST_DELIVERY_MESSAGES),
     ]);
 
     return assembleContext({
@@ -541,6 +562,7 @@ export class AiContextBuilder {
       offers,
       privacyUrl: this.privacyUrl,
       stoppedDestinations: stopped === undefined ? null : stopList(stopped),
+      undeliveredList: undeliveredList(latest),
       now: options.now ?? new Date(),
     });
   }
@@ -640,6 +662,7 @@ export function assembleContext(source: ContextSource): AiContext {
         ]
       : []),
     ...stoppedLine(source.stoppedDestinations),
+    ...undeliveredLine(source.undeliveredList),
     ...privacy,
     ...(greeting === undefined ? [] : [GREETING_LANGUAGE, '', greeting.content]),
   ];
@@ -648,6 +671,7 @@ export function assembleContext(source: ContextSource): AiContext {
   return {
     conversationId: source.conversationId,
     customerId: source.customerId,
+    channel: source.channel,
     instructions: [...system, AI_RULES].join('\n\n'),
     input,
     promptVersions,
@@ -676,6 +700,58 @@ function phoneLine(source: Pick<ContextSource, 'channel' | 'phoneKnown'>): strin
     ? 'известен из WhatsApp, спрашивать его не нужно'
     : 'известен, спрашивать его не нужно';
 }
+
+/** A part of a list of the offers: a line that starts with the place of an offer (`№3 `). */
+const LIST_PART = /^№(\d+) /gmu;
+const isListPart = (message: SentMessage): boolean =>
+  message.author === 'ai' && (message.text ?? '').match(LIST_PART) !== null;
+
+/** A message as undeliveredList reads it. */
+export interface SentMessage {
+  author: Message['author'];
+  status: string;
+  text: string | null;
+}
+
+/**
+ * Whether the latest list of the offers went whole (stage 9, part 3: Instagram's list goes in
+ * parts, a message each, and a part may fail): `messages` — the latest of the conversation, newest
+ * first; the list — the newest run of the AI's parts of a list in a row. Null — it went whole, or
+ * there is none; else the places delivered from №1 on without a gap (0 — none).
+ */
+export function undeliveredList(messages: readonly SentMessage[]): number | null {
+  const start = messages.findIndex(isListPart);
+  if (start < 0) return null;
+  const parts: SentMessage[] = [];
+  for (const message of messages.slice(start)) {
+    if (!isListPart(message)) break;
+    parts.push(message);
+  }
+  if (!parts.some((part) => part.status === 'failed')) return null;
+  const delivered = new Set(
+    parts
+      .filter((part) => part.status !== 'failed')
+      .flatMap((part) =>
+        [...(part.text ?? '').matchAll(LIST_PART)].map((match) => Number(match[1])),
+      ),
+  );
+  let places = 0;
+  while (delivered.has(places + 1)) places += 1;
+  return places;
+}
+
+/** The line of a list the customer did not get whole (stage 9, part 3). */
+function undeliveredLine(delivered: number | null | undefined): string[] {
+  if (delivered === null || delivered === undefined) return [];
+  return [
+    delivered === 0
+      ? '- Список вариантов клиенту не дошёл. Не ссылайся на его варианты, предложи прислать их снова.'
+      : `- Список вариантов дошёл не полностью: доставлены №1–№${delivered}. Не ссылайся на недоставленные, предложи прислать остальные.`,
+  ];
+}
+
+/** The latest messages the delivery of the latest list is read from (undeliveredList). */
+const LIST_DELIVERY_MESSAGES = 12;
 
 /**
  * The line of the directions not sold now (stage 6, part 5l): in the turn's message, so the setting

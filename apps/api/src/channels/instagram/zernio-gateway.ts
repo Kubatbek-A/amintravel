@@ -222,8 +222,18 @@ export function zernioSendErrorOf(error: unknown, sent: number): ChannelSendErro
       false,
     );
   }
-  if (status === 409 || status === 429) {
-    // 409: an attempt with the same key is still being processed; 429: too many for now.
+  if (status === 429) {
+    // Too many for now: waited out (stage 9, part 3).
+    return new ChannelSendError(
+      `Zernio asks to wait: ${describe(error)}`,
+      true,
+      false,
+      undefined,
+      true,
+    );
+  }
+  if (status === 409) {
+    // An attempt with the same key is still being processed.
     return new ChannelSendError(`Zernio asks to wait: ${describe(error)}`, true);
   }
   return new ChannelSendError(`Zernio refused the message: ${describe(error)}`, false);

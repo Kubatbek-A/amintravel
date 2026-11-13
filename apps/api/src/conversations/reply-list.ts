@@ -17,6 +17,12 @@ export interface ReplyList {
   text: string;
   count: number;
   /**
+   * The messages the list goes in, in order (stage 9, part 3: Instagram — a long list was cut by the
+   * channel into parts of 1000 bytes, and its limit stopped the rest): each part a message of its
+   * own, cut at the offers only, `text` — the parts joined. None — one message, `text`.
+   */
+  parts?: string[];
+  /**
    * The list again once the pages with reviews of its hotels, searched meanwhile, are in (stage 6,
    * part 5h): `done` — the searches the tool started; `list` — the list with the links as they are
    * then. Of the turn only: never sent nor kept (refreshReplyLists drops it).
@@ -56,7 +62,10 @@ export async function refreshReplyLists(
     lists.map(async (list) => {
       if (list.refresh === undefined) return list;
       try {
-        return bare((await list.refresh.list()) ?? list);
+        // A list that now holds fewer offers (Instagram's longer links: stage 9, part 3) stays as
+        // it was: the model was told of the offers in it.
+        const again = await list.refresh.list();
+        return bare(again !== null && again.count >= list.count ? again : list);
       } catch {
         return bare(list);
       }
@@ -83,5 +92,8 @@ export function joinReplyLists(lists: readonly ReplyList[]): ReplyList | null {
     ...(keys.length === 0 ? {} : { key: keys.join('\n') }),
     text: lists.map((list) => list.text).join('\n\n'),
     count: lists.reduce((sum, list) => sum + list.count, 0),
+    ...(lists.some((list) => list.parts !== undefined)
+      ? { parts: lists.flatMap((list) => list.parts ?? [list.text]) }
+      : {}),
   };
 }

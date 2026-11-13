@@ -176,7 +176,13 @@ export function sendErrorOf(error: unknown, sent: number): ChannelSendError {
     );
   }
   if (code === 613 || code === 4 || status === 429) {
-    return new ChannelSendError(`Instagram limits the rate of messages: ${describe(error)}`, true);
+    return new ChannelSendError(
+      `Instagram limits the rate of messages: ${describe(error)}`,
+      true,
+      false,
+      undefined,
+      true,
+    );
   }
   return new ChannelSendError(`Instagram refused the message: ${describe(error)}`, false);
 }

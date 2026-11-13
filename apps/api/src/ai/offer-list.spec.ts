@@ -368,3 +368,99 @@ describe('the list of the dates of one hotel (stage 9, part 1)', () => {
     expect(text).not.toContain('🛏️');
   });
 });
+
+describe('the list of the offers in Instagram, whole (stage 9, part 3)', () => {
+  /** Eight hotels, each named with 60 letters of Cyrillic (two bytes a letter), by price. */
+  const eight = Array.from({ length: 8 }, (_, at) =>
+    offer({
+      id: `h${at + 1}`,
+      index: at + 1,
+      hotelName: `${'Ж'.repeat(57)} ${at + 1}`.slice(0, 60),
+      resortName: 'Санья бэй',
+      price: 4_000 + at * 100,
+    }),
+  );
+  const links = new Map(
+    eight.map((one) => [one.id, `https://www.booking.com/hotel/cn/hotel-${one.id}.html`]),
+  );
+  const listOf = (offers: ListedOffer[]) =>
+    offerList({
+      kind: 'hotels',
+      offers,
+      links,
+      place: 'Хайнань',
+      departure: 'Алматы',
+      channel: 'instagram',
+    })!;
+
+  it('writes each hotel in three lines at most, what the price includes once at the end', () => {
+    const list = listOf(eight.slice(0, 2));
+
+    expect(list.text.split('\n\n')).toEqual([
+      'Хайнань из Алматы, 2 взрослых, 1 ребёнок (7 лет)',
+      [
+        `№1 Ж${'ж'.repeat(56)} 1 4★ — Санья бэй`,
+        '28.12, 8 ночей, питание на базе завтрака, Deluxe Twin bed Room',
+        '4 000 USD · https://www.booking.com/hotel/cn/hotel-h1.html',
+      ].join('\n'),
+      [
+        `№2 Ж${'ж'.repeat(56)} 2 4★ — Санья бэй`,
+        '28.12, 8 ночей, питание на базе завтрака, Deluxe Twin bed Room',
+        '4 100 USD · https://www.booking.com/hotel/cn/hotel-h2.html',
+      ].join('\n'),
+      `В стоимость входит: авиаперелёт (Air Astana, эконом), трансфер, медицинская страховка. ${PRICE_LINE}`,
+    ]);
+    expect(list.parts).toEqual([list.text]);
+    expect(list.count).toBe(2);
+  });
+
+  it('cuts eight hotels into three parts at most, each within 950 bytes, at the hotels only, numbers in a row', () => {
+    const list = listOf(eight);
+
+    expect(list.parts!.length).toBeGreaterThan(1);
+    expect(list.parts!.length).toBeLessThanOrEqual(3);
+    for (const part of list.parts!)
+      expect(Buffer.byteLength(part, 'utf8')).toBeLessThanOrEqual(950);
+    const numbers = list.parts!.flatMap((part) =>
+      [...part.matchAll(/^№(\d+) /gmu)].map((match) => Number(match[1])),
+    );
+    expect(numbers).toEqual(Array.from({ length: list.count }, (_, at) => at + 1));
+    // No hotel is cut: each part's every «№» has its date line and its price line after it.
+    for (const part of list.parts!) {
+      for (const block of part.split('\n\n').filter((one) => one.startsWith('№'))) {
+        expect(block.split('\n')).toHaveLength(3);
+      }
+    }
+    expect(list.parts!.join('\n\n')).toBe(list.text);
+  });
+
+  it('lists fewer hotels — the dearest go — when three parts cannot hold them all, and says how many', () => {
+    const long = eight.map((one) => ({
+      ...one,
+      resortName: 'Ж'.repeat(100),
+      room: 'Ж'.repeat(100),
+    }));
+    const list = listOf([
+      ...long,
+      ...long.map((one) => ({ ...one, id: `${one.id}b`, index: one.index + 8 })),
+    ]);
+
+    expect(list.parts!.length).toBeLessThanOrEqual(3);
+    expect(list.count).toBeLessThan(16);
+    expect(list.text).toContain(`№${list.count} `);
+    expect(list.text).not.toContain(`№${list.count + 1} `);
+  });
+
+  it('leaves the list of WhatsApp as it was: one message, no parts', () => {
+    const whatsapp = offerList({
+      kind: 'hotels',
+      offers: [offer(), TIANZE],
+      links: LINKS,
+      place: 'хайнань',
+      departure: 'Алматы',
+    })!;
+
+    expect(whatsapp.parts).toBeUndefined();
+    expect(whatsapp.text.split('\n')[0]).toBe('28.12.2026-05.01.2027');
+  });
+});

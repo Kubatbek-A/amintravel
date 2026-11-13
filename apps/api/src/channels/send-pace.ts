@@ -86,6 +86,20 @@ export function paceOfSettings(settings: Pick<SettingsService, 'get'>): () => Pr
   };
 }
 
+/** The shortest pause between two messages of a conversation of Instagram (stage 9, part 3). */
+export const INSTAGRAM_MIN_GAP_MS = 2_000;
+
+/**
+ * The pace of a channel (stage 9, part 3): Instagram keeps INSTAGRAM_MIN_GAP_MS between two
+ * messages of a conversation whatever the settings say — the parts of a list went back to back and
+ * ran into its limit (code 4).
+ */
+export function paceOfChannel(channel: Channel, pace: SendPace): SendPace {
+  return channel === 'instagram' && pace.gapMs < INSTAGRAM_MIN_GAP_MS
+    ? { ...pace, gapMs: INSTAGRAM_MIN_GAP_MS }
+    : pace;
+}
+
 /**
  * The name of the advisory lock under which a claim of message.send reads and takes the pace of
  * the channel's number (one per channel): the pace holds with any number of workers.

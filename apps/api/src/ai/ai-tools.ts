@@ -25,7 +25,7 @@ import {
   HANDOFF_SUMMARY_MAX,
   HANDOFF_TOPICS,
 } from '../conversations/system-notes.js';
-import type { StoredHotelAmenity, StoredHotelRoom } from '../db/schema.js';
+import type { Channel, StoredHotelAmenity, StoredHotelRoom } from '../db/schema.js';
 import {
   type DestinationDeparture,
   DestinationCalendar,
@@ -197,6 +197,8 @@ const TOOL_ERROR_MAX = 200;
  */
 export interface ToolContext {
   conversationId: string;
+  /** The channel of the conversation (stage 9, part 3: Instagram's list is short, in parts). */
+  channel?: Channel;
   language?: KnowledgeLanguage | null;
   pricesTold?: Set<string>;
 }
@@ -584,6 +586,12 @@ const moneyKey = (price: string): string => price.replace(/\s/g, '').toUpperCase
  */
 const LIST_SENT =
   'Список этих вариантов (даты, что входит, номера №1, №2, …, отели, питание, номер и размещение, цены, ссылки на отели) система отправит клиенту отдельным сообщением сразу после твоего ответа. Сам варианты не перечисляй, цены и ссылки не пиши, оговорку о ценах не добавляй: коротко скажи, что подобрано, посоветуй один-два номера с причиной и спроси, какой нравится или о каком рассказать подробнее — каждое отдельной строкой, по одному предложению в строке.';
+/**
+ * What the model is told when Instagram's list could not hold every offer found (stage 9, part 3):
+ * the dearest are left out, and `offers` are those listed.
+ */
+const LIST_CUT =
+  'В список клиенту поместились только варианты из offers (list_shows): о других не говори; если клиент попросит ещё варианты — предложи прислать их следующим сообщением после уточнения условий.';
 /** What the model is told when the photos of a room are not there (stage 6, part 5l). */
 const NO_ROOM_PHOTOS =
   'Фото именно этого номера нет: другие фото вместо них не отправляй. Коротко скажи клиенту об этом, предложи фото отеля или уточнение у менеджера. rooms_with_photos — номера этого отеля, у которых фото есть: если клиенту подойдёт, вызови снова с точным названием.';
@@ -1033,8 +1041,12 @@ export class AiTools {
           place: listPlace(input.destination, query.data, listed),
           key: `hotels:${normalizeName(query.data.country)}|${[...query.data.resorts].map(normalizeName).sort().join('|')}`,
           departure: query.data.departure,
+          ...(context.channel === undefined ? {} : { channel: context.channel }),
         };
         const list = unchanged ? null : offerList(listInput);
+        // Instagram's list may hold fewer (stage 9, part 3): the model reads the offers listed.
+        const cut = list !== null && list.count < listed.length;
+        const inList = cut ? listed.filter((offer) => offer.index <= list.count) : listed;
         return {
           output: {
             status: found.total === 0 ? 'nothing_found' : 'found',
@@ -1044,7 +1056,7 @@ export class AiTools {
               ? {}
               : { budget_missing_rates: found.budgetMissingRates }),
             ...(anyStars ? { stars_widened: true } : {}),
-            offers: listed.map((offer) => {
+            offers: inList.map((offer) => {
               const tour = readOfferRaw(offer.raw).tour;
               return {
                 ...listedView(offer),
@@ -1057,7 +1069,13 @@ export class AiTools {
               };
             }),
             ...(await this.#dates(found.searchId, query.data.checkIn)),
-            ...(list === null ? {} : { customer_gets_list: true, message: LIST_SENT }),
+            ...(list === null
+              ? {}
+              : {
+                  customer_gets_list: true,
+                  message: cut ? `${LIST_SENT} ${LIST_CUT}` : LIST_SENT,
+                }),
+            ...(cut ? { list_shows: list.count } : {}),
             ...(unchanged ? { list_unchanged: true, message: LIST_UNCHANGED } : {}),
           },
           ...(list === null ? {} : { list: await this.#withLinks(list, listed, listInput) }),
@@ -1464,6 +1482,7 @@ export class AiTools {
           links: linksOf(found.offers),
           place: null,
           departure: found.departure ?? null,
+          ...(context.channel === undefined ? {} : { channel: context.channel }),
         });
         return {
           output: {
@@ -1688,6 +1707,7 @@ export class AiTools {
           place: null,
           key: `hotel_dates:${first.key}`,
           departure: query.data.departure,
+          ...(context.channel === undefined ? {} : { channel: context.channel }),
         };
         const list = offerList(listInput);
         return {
