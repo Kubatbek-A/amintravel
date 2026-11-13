@@ -1053,7 +1053,7 @@ export class AiTools {
           return { got, any: false };
         };
         let found: SearchResponse;
-        let anyStars = false;
+        let anyStars: boolean;
         // Searched from another city (stage 9, part 3): not sold from the customer's, or every
         // supplier of it failed.
         let moved: { city: string; why: 'not_sold' | 'failed' } | undefined;

@@ -807,7 +807,7 @@ describe('a direction not sold from the customer’s city (stage 9, part 3)', ()
   it('searches from the first city of the setting that sells it, and says so: the list is of that city', async () => {
     searched.length = 0;
     const result = await toolsFinding(found, {
-      answer: fromAlmaty(unknown as never),
+      answer: fromAlmaty(unknown),
       departuresTo: ['Алматы', 'Астана'],
     }).call('search_tours', thailand, context);
 
