@@ -118,7 +118,10 @@ export function TodayPage() {
   const kind = TODAY_KINDS.find((value) => value === params.get('kind'));
   const dealParam = params.get('deal');
   const selected = dealParam === '' ? null : dealParam;
-  const [limit, setLimit] = useState(TODAY_PAGE);
+  const [pageLimit, setLimit] = useState(TODAY_PAGE);
+  // The counters are of every case, the list is of the first `limit`: the cases of one kind may all
+  // lie past the first 50, so a kind asks for all the server gives.
+  const limit = kind === undefined ? pageLimit : TODAY_ITEMS_MAX;
   const today = useToday(scope, limit);
   // While another scope loads, `dataUpdatedAt` is 0.
   const [readAt, setReadAt] = useState(today.dataUpdatedAt);

@@ -88,6 +88,21 @@ describe('the screen «Сегодня»', () => {
     await waitFor(() => expect(todayCalls(api).at(-1)?.search).toContain('limit=100'));
   });
 
+  it('asks for every case the server gives once a kind is chosen: its cases may lie past the first 50', async () => {
+    const api = signedIn(STAFF);
+    const body = todayOf([todayItem()], 240);
+    api.on('GET', '/today', {
+      status: 200,
+      body: { ...body, counts: { ...body.counts, deal_stuck: 7 } },
+    });
+    const { user } = renderAt('/');
+    expect(await screen.findByText('Показано 1 из 240')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Застряли: 7' }));
+
+    await waitFor(() => expect(todayCalls(api).at(-1)?.search).toContain('limit=200'));
+  });
+
   it('chooses the cases of one kind by its counter, in the address', async () => {
     const api = signedIn(STAFF);
     withToday(api, [
