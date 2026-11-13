@@ -34,8 +34,14 @@ const DIALOGUES = 30;
 const SERIES = 3;
 /** The dialogues of WhatsApp a manager takes in the middle of the series (stage 9, part 3). */
 const TAKEN = 5;
-/** The most messages the number sends in a minute (`whatsapp.sendsPerMinute`, its highest). */
-const PER_MINUTE = 30;
+/**
+ * The most messages sent in a minute, of both channels together: above the 30 the setting
+ * `whatsapp.sendsPerMinute` takes (the test reads it through a spy), so that the 56 replies go
+ * within a minute instead of waiting a second one out — the file took 94 s, and a slow runner
+ * would be near its limits. The pace is still read and kept for every message (no window of 60 s
+ * holds more), and the tests of the pace (send-pace, message-sender-pace) hold its 30.
+ */
+const PER_MINUTE = 60;
 const SETTINGS: Record<string, unknown> = {
   'whatsapp.answerAll': true,
   'ai.enabled': true,
@@ -43,7 +49,7 @@ const SETTINGS: Record<string, unknown> = {
   'whatsapp.typingMaxSeconds': 0,
   'whatsapp.pauseSeconds': 0,
   'whatsapp.pauseJitterSeconds': 0,
-  'whatsapp.sendsPerMinute': PER_MINUTE,
+  'whatsapp.sendsPerMinute': 30,
   'whatsapp.sendsPerContactHour': 120,
 };
 
@@ -160,7 +166,12 @@ describe('the load of the channels', () => {
         .values({ key, value })
         .onConflictDoUpdate({ target: settings.key, set: { value } });
     }
-    app.get(SettingsService).invalidate();
+    const service = app.get(SettingsService);
+    service.invalidate();
+    const read = service.get.bind(service);
+    vi.spyOn(service, 'get').mockImplementation((key: Parameters<typeof read>[0]) =>
+      key === 'whatsapp.sendsPerMinute' ? Promise.resolve(PER_MINUTE) : read(key),
+    );
     [watch] = await db.select().from(channelWatch).where(eq(channelWatch.channel, 'whatsapp'));
     await db.delete(channelWatch).where(eq(channelWatch.channel, 'whatsapp'));
     const [manager] = await db
@@ -195,6 +206,7 @@ describe('the load of the channels', () => {
     await db.delete(settings).where(inArray(settings.key, Object.keys(SETTINGS)));
     await db.delete(managers).where(eq(managers.id, managerId));
     if (watch !== undefined) await db.insert(channelWatch).values(watch);
+    vi.restoreAllMocks();
     await app.close();
   });
 
