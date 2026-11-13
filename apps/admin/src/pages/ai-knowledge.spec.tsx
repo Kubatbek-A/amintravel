@@ -33,7 +33,7 @@ describe('the knowledge base of the «AI» section', () => {
       }),
     ]);
     const { user } = renderApp('/ai/prompts');
-    await screen.findByText(/Части ниже идут в запрос/);
+    await screen.findByText(/Правила агентства — первыми/);
     expect(lists(api)).toHaveLength(0);
 
     await user.click(screen.getByRole('link', { name: 'База знаний' }));
