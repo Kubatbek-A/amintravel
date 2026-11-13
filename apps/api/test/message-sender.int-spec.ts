@@ -369,6 +369,27 @@ describe('sending messages (message.send)', () => {
     expect(channel.sent.map((message) => message.messageId)).toEqual([first, second]);
   });
 
+  it('does not hold the next message back behind an earlier one typed whose job is gone', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+    const first = await aiReply(phone, conversationId);
+    const second = await aiReply(phone, conversationId);
+    channel.failures.push(
+      new ChannelSendError('Instagram limits the rate of messages', true, false, undefined, true),
+    );
+    await sender([phone]).send(first, false);
+    expect(await messageOf(first)).toMatchObject({ status: 'queued', sendingUntil: null });
+    // Its jobs lost (dead-lettered after its retries, the worker gone): nothing will send it.
+    await db.execute(
+      sql`DELETE FROM pgboss.job WHERE name = 'message.send' AND data ->> 'messageId' = ${first}`,
+    );
+
+    await sender([phone]).send(second, false);
+
+    expect(channel.sent.map((message) => message.messageId)).toEqual([second]);
+    expect((await messageOf(second)).status).toBe('sent');
+  });
+
   it('fails a message the channel gives no id for on the last attempt, and sends nothing', async () => {
     const phone = numberOf();
     const messageId = await aiReply(phone, await conversationWith(phone));

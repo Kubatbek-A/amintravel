@@ -9,7 +9,8 @@ import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import { attachments, conversations, customerIdentities, messages } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
-import { messageSendQueue } from '../queue/queues.js';
+import { PGBOSS_SCHEMA } from '../queue/pgboss-sql.js';
+import { MESSAGE_SEND_QUEUE, messageSendQueue } from '../queue/queues.js';
 import { TerminalJobError } from '../queue/terminal-job-error.js';
 import {
   CHANNEL_GATEWAYS,
@@ -95,6 +96,8 @@ const ORDER_WINDOW_MS = 2 * 60 * 60_000;
  * that comes at the end of the typing stops it, if it comes within this time.
  */
 const ABANDON_WITHIN_MS = 60_000;
+/** pg-boss's table of jobs (migration 0003); the schema name is a constant of ours, never input. */
+const JOB_TABLE = sql.raw(`${PGBOSS_SCHEMA}.job`);
 
 /** What the claim decided: type, send, wait, hold for the channel, or nothing (the reason is logged). */
 type Claim =
@@ -468,7 +471,10 @@ export class MessageSender {
       // go (not typed yet, not held for the channel) goes first — and one typed whose send did not
       // go through and waits for another attempt (no lease): the channel's limit waited out for up
       // to 10 minutes (stage 9, part 3), a retry. Otherwise the second part of a list, or the next
-      // reply, would go before the first part.
+      // reply, would go before the first part. A typed one only while a job of message.send is to
+      // send it (not its guard, which never sends): one whose job is gone (dead-lettered after its
+      // retries, a channel without a gateway) never goes, and would hold the conversation's
+      // replies back for ORDER_WINDOW_MS.
       const [earlier] = await tx
         .select({ id: messages.id })
         .from(messages)
@@ -479,7 +485,14 @@ export class MessageSender {
             eq(messages.status, 'queued'),
             or(
               isNull(messages.typingUntil),
-              and(lte(messages.typingUntil, now), isNull(messages.sendingUntil)),
+              and(
+                lte(messages.typingUntil, now),
+                isNull(messages.sendingUntil),
+                sql`exists (select 1 from ${JOB_TABLE} j where j.name = ${MESSAGE_SEND_QUEUE}
+                  and j.state in ('created', 'retry', 'active')
+                  and j.data ->> 'messageId' = ${messages.id}::text
+                  and (j.data ->> 'guard') is distinct from 'true')`,
+              ),
             ),
             isNull(messages.heldAt),
             gt(messages.createdAt, new Date(now.getTime() - ORDER_WINDOW_MS)),
