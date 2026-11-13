@@ -27,6 +27,24 @@ describe('the texts of the settings', () => {
     expect(i18n.exists(`settings.items.${key}.hint`)).toBe(true);
   });
 
+  it('says the pace is of every channel, and the photos go to any channel (stage 9, part 3)', () => {
+    for (const key of [
+      'whatsapp.sendsPerMinute',
+      'whatsapp.sendsPerContactHour',
+      'whatsapp.pauseSeconds',
+      'whatsapp.pauseJitterSeconds',
+      'whatsapp.typingMinSeconds',
+      'whatsapp.typingMaxSeconds',
+    ] as const) {
+      expect([key, t(`settings.items.${key}.hint`)]).toEqual([
+        key,
+        expect.stringContaining('действует на все каналы'),
+      ]);
+    }
+    expect(t('settings.items.hotels.sendPhotos.hint')).not.toContain('WhatsApp');
+    expect(t('settings.items.business.replyPromise.hint')).toContain('после 10:00');
+  });
+
   it('names every group and every unit', () => {
     for (const group of SETTING_GROUPS) expect(i18n.exists(`settings.groups.${group}`)).toBe(true);
     for (const unit of SETTING_UNITS) expect(i18n.exists(`settings.units.${unit}`)).toBe(true);
@@ -78,7 +96,7 @@ describe('the texts of the settings', () => {
   it('shows the days of work, those in a row as a range, and the hours', () => {
     const { input, default: hours } = SETTINGS['business.workHours'];
 
-    expect(formatSettingValue(input, hours, t)).toBe('пн–сб, 09:00–18:00');
+    expect(formatSettingValue(input, hours, t)).toBe('пн–сб, 10:00–18:00');
     expect(formatWeekdays([1, 3, 5])).toBe('пн, ср, пт');
     expect(formatWeekdays([1, 2, 4, 5, 6, 7])).toBe('пн, вт, чт–вс');
     expect(formatSettingValue(input, { days: ['пн'], from: '09:00', to: '18:00' }, t)).toBe(

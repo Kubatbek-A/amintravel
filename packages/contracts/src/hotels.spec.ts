@@ -26,7 +26,8 @@ describe('the contracts of the hotels', () => {
     expect(SETTING_GROUPS).toContain('hotels');
     expect(SETTINGS['hotels.kompasPages'].default).toBe(true);
     expect(SETTINGS['hotels.bookingLinks'].default).toBe(true);
-    expect(SETTINGS['hotels.bookingDailyLimit'].default).toBe(200);
+    // Stage 9, part 3: 100 a day (the links were 98 % of the spending).
+    expect(SETTINGS['hotels.bookingDailyLimit'].default).toBe(100);
     expect(SETTINGS['hotels.sendPhotos'].default).toBe(true);
     expect(HOTEL_PHOTOS_TO_SEND).toBe(3);
     expect(ATTACHMENT_STATUSES).toContain('linked');

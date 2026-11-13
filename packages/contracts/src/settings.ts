@@ -221,7 +221,10 @@ const ascending = (days: readonly number[]): boolean =>
 /** `HH:MM`, from 00:00 to 23:59. */
 const TimeOfDaySchema = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
 
-/** The days and the hours of work; the default — Monday to Saturday, 09:00 to 18:00. */
+/**
+ * The days and the hours of work; the default — Monday to Saturday, 10:00 to 18:00 (stage 9, part 3:
+ * the agency's rules and articles say 10:00).
+ */
 function workHoursSetting(group: SettingGroup): SettingDefinition<WorkHours> {
   return {
     group,
@@ -241,7 +244,7 @@ function workHoursSetting(group: SettingGroup): SettingDefinition<WorkHours> {
         path: ['to'],
       }),
     // Frozen: every reader gets this same object.
-    default: Object.freeze({ days: Object.freeze([1, 2, 3, 4, 5, 6]), from: '09:00', to: '18:00' }),
+    default: Object.freeze({ days: Object.freeze([1, 2, 3, 4, 5, 6]), from: '10:00', to: '18:00' }),
     input: { kind: 'workHours' },
   };
 }
@@ -260,7 +263,7 @@ function replyPromiseSetting(group: SettingGroup): SettingDefinition<ReplyPromis
     default: Object.freeze({
       workHours: 'Менеджер свяжется с вами в течение часа.',
       offHours:
-        'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 9:00.',
+        'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 10:00.',
     }),
     input: { kind: 'texts', fields: [...REPLY_PROMISE_FIELDS], maxLength: REPLY_PROMISE_MAX },
   };
@@ -398,8 +401,8 @@ export const SETTINGS = {
    * Hotels searched for a page with reviews a day, at most (about $0.01 a search over the tokens,
    * two searches at most a hotel); half of them at night, the hotels of the recent searches (part 5h).
    */
-  'hotels.bookingDailyLimit': integerSetting('hotels', { min: 0, max: 1000, unit: 'count' }, 200),
-  /** The AI sends the customer photos of a hotel (up to three, from its page at Kompas) through WhatsApp. */
+  'hotels.bookingDailyLimit': integerSetting('hotels', { min: 0, max: 1000, unit: 'count' }, 100),
+  /** The AI sends the customer photos of a hotel (up to three, from its page at Kompas), in any channel. */
   'hotels.sendPhotos': switchSetting('hotels', true),
   /** Som per unit of a supplier's currency, for the som price shown next to it. */
   'business.kgsRates': kgsRatesSetting('business'),

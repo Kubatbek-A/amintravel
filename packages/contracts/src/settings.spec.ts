@@ -54,15 +54,16 @@ describe('the settings registry', () => {
       'search.offersForAi': 8,
       'hotels.kompasPages': true,
       'hotels.bookingLinks': true,
-      'hotels.bookingDailyLimit': 200,
+      'hotels.bookingDailyLimit': 100,
       'hotels.sendPhotos': true,
       'instagram.maxReplyAgeMinutes': 120,
       'business.kgsRates': {},
-      'business.workHours': { days: [1, 2, 3, 4, 5, 6], from: '09:00', to: '18:00' },
+      // Stage 9, part 3: the agency works 10:00–18:00 (its rules and its articles say so).
+      'business.workHours': { days: [1, 2, 3, 4, 5, 6], from: '10:00', to: '18:00' },
       'business.replyPromise': {
         workHours: 'Менеджер свяжется с вами в течение часа.',
         offHours:
-          'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 9:00.',
+          'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 10:00.',
       },
       'whatsapp.allowedNumbers': [],
       'whatsapp.answerAll': false,

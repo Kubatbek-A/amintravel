@@ -1,8 +1,13 @@
-import { type SettingValue, settingDefinition } from '@amin/contracts';
+import type { SettingValue } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import { workTimeBetween } from './work-hours.js';
 
-const HOURS = settingDefinition('business.workHours').default as SettingValue<'business.workHours'>;
+/** Monday to Saturday, 09:00–18:00: the sums below are of these hours, whatever the default. */
+const HOURS: SettingValue<'business.workHours'> = {
+  days: [1, 2, 3, 4, 5, 6],
+  from: '09:00',
+  to: '18:00',
+};
 const HOUR = 60 * 60_000;
 /** A moment in Bishkek (UTC+6): `2026-10-19T10:00` is Monday 10:00 there. */
 const bishkek = (local: string) => new Date(`${local}:00+06:00`);
