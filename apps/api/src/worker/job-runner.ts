@@ -3,6 +3,7 @@ import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type { JobResult, JobWithMetadata, PgBoss } from 'pg-boss';
 import type { AppConfig } from '../config/config.js';
 import { InjectConfig } from '../config/config.module.js';
+import { PGBOSS_SCHEMA } from '../queue/pgboss-sql.js';
 import { QUEUE } from '../queue/queue.module.js';
 import { APP_SCHEDULES, type QueueDefinition } from '../queue/queues.js';
 import { TerminalJobError } from '../queue/terminal-job-error.js';
@@ -128,7 +129,7 @@ export class JobRunner implements OnApplicationBootstrap {
         async (jobs: JobWithMetadata[]) => {
           // In the order they were sent, one after another: the next waits for the one before.
           const results: JobResult[] = [];
-          for (const job of inSentOrder(jobs)) {
+          for (const job of await this.sentOrderOf(handler.queue.name, jobs)) {
             // The batch outlived its time: pg-boss failed it already and retries its jobs — the rest
             // must not run beside those retries.
             if (job.signal?.aborted === true) break;
@@ -151,6 +152,34 @@ export class JobRunner implements OnApplicationBootstrap {
       });
     }
     this.logger.info({ schedules: APP_SCHEDULES.map((s) => s.queue) }, 'schedules ensured');
+  }
+
+  /**
+   * The jobs of a batch in the order they were sent (inSentOrder). pg-boss gives `createdOn` in
+   * milliseconds, and two jobs sent one after another often fall within one (a round trip to a
+   * local database takes less): then the order is read from the database, in microseconds — the
+   * order of its fetch (stage 9, part 3: of twelve jobs, 11 ran before 10 on CI).
+   */
+  private async sentOrderOf(name: string, jobs: JobWithMetadata[]): Promise<JobWithMetadata[]> {
+    const ordered = inSentOrder(jobs);
+    const tied = ordered.some(
+      (job, index) =>
+        index > 0 &&
+        job.priority === ordered[index - 1]!.priority &&
+        job.createdOn.getTime() === ordered[index - 1]!.createdOn.getTime(),
+    );
+    if (!tied) return ordered;
+    const { rows } = await this.boss
+      .getDb()
+      .executeSql(
+        `SELECT id FROM ${PGBOSS_SCHEMA}.job WHERE name = $1 AND id = ANY($2::uuid[]) ORDER BY priority DESC, created_on`,
+        [name, ordered.map((job) => job.id)],
+      );
+    const rank = new Map((rows as { id: string }[]).map((row, index) => [row.id, index]));
+    // A job no longer read (it cannot be: the batch holds it) keeps its place at the end.
+    return [...ordered].sort(
+      (a, b) => (rank.get(a.id) ?? rows.length) - (rank.get(b.id) ?? rows.length),
+    );
   }
 
   /**

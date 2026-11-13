@@ -253,6 +253,32 @@ describe('worker role with the queue', () => {
     expect(failures[0]).toMatchObject({ level: 40, jobId: ids[3], attempt: 1, attempts: 2 });
   });
 
+  it('keeps the order sent within a batch whose jobs were sent within one millisecond', async () => {
+    // Ids that sort against the order sent, so the database hands the batch over the other way.
+    const ids = Array.from(
+      { length: 5 },
+      (_, n) => `00000000-0000-4000-8000-${String(900 - n).padStart(12, '0')}`,
+    );
+    const later = new Date(Date.now() + 60_000);
+    for (const [n, id] of ids.entries()) {
+      await queue.enqueue(batched, { n: 100 + n }, { id, startAfter: later });
+    }
+    // One millisecond, a microsecond apart in the order sent; all due at once.
+    await boss.getDb().executeSql(
+      `UPDATE pgboss.job SET created_on = date_trunc('milliseconds', now()) + ((data->>'n')::int - 100) * interval '1 microsecond', start_after = now()
+         WHERE name = $1 AND id = ANY($2::uuid[])`,
+      [batched.name, ids],
+    );
+
+    await vi.waitFor(() => expect(batchedRuns.filter((run) => run.n >= 100)).toHaveLength(5), {
+      timeout: 10_000,
+      interval: 100,
+    });
+    expect(batchedRuns.filter((run) => run.n >= 100).map((run) => run.n)).toEqual([
+      100, 101, 102, 103, 104,
+    ]);
+  });
+
   it('writes the heartbeat file on every beat', async () => {
     await vi.waitFor(async () => {
       const written = await readFile(heartbeatFile, 'utf8');
