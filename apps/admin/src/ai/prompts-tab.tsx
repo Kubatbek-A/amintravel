@@ -407,14 +407,18 @@ function PromptCard({ prompt, number }: { prompt: PromptSummary; number?: number
   );
 }
 
-/** The parts of the system prompt, in the order the request has them (stage 9, part 2). */
+/**
+ * The agency's own rules: first, so the owner finds them (stage 5, part 1), without a number — in
+ * the request they follow the numbered parts.
+ */
+const AGENCY: PromptKey = 'system.agency';
+/** The other parts of the system prompt, numbered in the order the request has them (stage 9, part 2). */
 const SYSTEM_ORDER: readonly PromptKey[] = [
   'system.role',
   'system.sales',
   'system.style',
   'system.channel.whatsapp',
   'system.channel.instagram',
-  'system.agency',
 ];
 /** The texts the AI reads at one moment only: the first answer, a hand-over, a lead. */
 const SERVICE_ORDER: readonly PromptKey[] = [
@@ -461,6 +465,9 @@ export function PromptsTab() {
       <Alert color="blue" variant="light" icon={<IconShieldCheck size={18} aria-hidden />}>
         {t('ai.prompts.codeRules')}
       </Alert>
+      {pick([AGENCY]).map((prompt) => (
+        <PromptCard key={prompt.key} prompt={prompt} />
+      ))}
       {pick(SYSTEM_ORDER).map((prompt, index) => (
         <PromptCard key={prompt.key} prompt={prompt} number={index + 1} />
       ))}
