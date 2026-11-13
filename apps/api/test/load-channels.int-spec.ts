@@ -45,7 +45,9 @@ const PER_MINUTE = 60;
 const SETTINGS: Record<string, unknown> = {
   'whatsapp.answerAll': true,
   'ai.enabled': true,
-  'pace.silenceSeconds': 3,
+  // Every series is written within it, on a slow runner too: a dialogue is answered once, to its
+  // last message (3 s let a busy machine answer the first message before the second was written).
+  'pace.silenceSeconds': 10,
   'whatsapp.typingMaxSeconds': 0,
   'whatsapp.pauseSeconds': 0,
   'whatsapp.pauseJitterSeconds': 0,
@@ -213,10 +215,14 @@ describe('the load of the channels', () => {
   it('answers 60 dialogues each once, to its own words, within the pace, the manager’s ones not', async () => {
     const started = Date.now();
     // The first message of every dialogue, then the manager takes five of WhatsApp.
-    for (let index = 0; index < DIALOGUES; index += 1) {
-      await write('whatsapp', index, 1);
-      await write('instagram', index, 1);
-    }
+    // Each round of the dialogues at once: a round takes a moment, not a write after a write.
+    const round = (n: number) =>
+      Promise.all(
+        Array.from({ length: DIALOGUES }, (_, index) =>
+          Promise.all([write('whatsapp', index, n), write('instagram', index, n)]),
+        ),
+      );
+    await round(1);
     const taken = await vi.waitFor(
       async () => {
         const ids = await Promise.all(
@@ -230,10 +236,7 @@ describe('the load of the channels', () => {
     for (const id of taken) await app.get(ConversationModes).takeOver(id, managerId);
     // The rest of the series, mixed.
     for (let n = 2; n <= SERIES; n += 1) {
-      for (let index = 0; index < DIALOGUES; index += 1) {
-        await write('instagram', index, n);
-        await write('whatsapp', index, n);
-      }
+      await round(n);
     }
     const expected = 2 * DIALOGUES - TAKEN;
     const sentWhatsApp = () =>
@@ -272,7 +275,10 @@ describe('the load of the channels', () => {
       expect([at, within <= PER_MINUTE]).toEqual([at, true]);
     }
 
-    // The manager gives one back: the AI answers its next message, once.
+    // The manager gives one back: the AI answers its next message, once. One message: a short
+    // silence does.
+    await db.update(settings).set({ value: 2 }).where(eq(settings.key, 'pace.silenceSeconds'));
+    app.get(SettingsService).invalidate();
     await app.get(ConversationModes).returnToAi(taken[0]!, managerId);
     await write('whatsapp', 0, SERIES + 1);
     await vi.waitFor(
