@@ -243,7 +243,8 @@ export class ZernioGateway implements ChannelGateway {
 /**
  * The hosts the files of Instagram's messages come from (stage 9, part 3; docs.zernio.com: «a direct
  * platform CDN link»), and the host itself or a name under it: lookaside.fbsbx.com,
- * scontent-*.cdninstagram.com, *.fbcdn.net. Zernio's own media host is assumed, not seen yet.
+ * scontent-*.cdninstagram.com, *.fbcdn.net. Not Zernio's own hosts: its docs give Instagram's files
+ * as Meta's CDN links only (its own media address is WhatsApp's, behind the API key).
  */
 export const INSTAGRAM_FILE_HOSTS = [
   'fbsbx.com',
@@ -251,7 +252,6 @@ export const INSTAGRAM_FILE_HOSTS = [
   'cdninstagram.com',
   'instagram.com',
   'facebook.com',
-  'zernio.com',
 ] as const;
 
 /** Whether an address is a file of Instagram's CDN: https, a known host by its name, no port. */

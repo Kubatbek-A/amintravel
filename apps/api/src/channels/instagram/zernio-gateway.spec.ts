@@ -340,6 +340,14 @@ describe('the Zernio client', () => {
         'https://127.0.0.1/a',
         'https://evil.example/fbsbx.com',
         'https://fbsbx.com.evil.example/a',
+        'https://evilcdninstagram.com/a',
+        'https://cdninstagram.com.evil.io/a',
+        'https://cdninstagram.com@evil.example/a',
+        'https://lookaside.fbsbx.com:8443/a',
+        'https://[::1]/a',
+        'https://xn--cdninstagram-xyz.com/a',
+        // Zernio's docs give Instagram's files as Meta's CDN links only (stage 9, part 3 review).
+        'https://media.zernio.com/a.ogg',
       ]) {
         await expect(
           gateway.fetchMedia(inbound([{ type: 'audio', url }]), 0, signal),
