@@ -92,7 +92,13 @@ export function DealsPage() {
         isFetchingNextPage={deals.isFetchingNextPage}
         fetchNextPage={() => void deals.fetchNextPage()}
         shown={rows.length}
-        total={counts.data?.total}
+        total={
+          counts.data === undefined
+            ? undefined
+            : address.stages.length === 0
+              ? counts.data.total
+              : address.stages.reduce((sum, stage) => sum + counts.data.counts[stage], 0)
+        }
       />
     </ListState>
   );

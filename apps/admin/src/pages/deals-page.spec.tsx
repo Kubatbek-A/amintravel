@@ -290,4 +290,17 @@ describe('the «Сделки» section', () => {
 
     await waitFor(() => expect(addressNow().get('deal')).toBe(DEAL));
   });
+
+  it('counts under the list only the deals of the stages chosen', async () => {
+    const api = signedIn(STAFF);
+    withDeals(api);
+    api.on('GET', '/deals', {
+      status: 200,
+      body: { deals: [dealSummary()], nextBefore: MOVED_CURSOR },
+    });
+    api.on('GET', '/deals/counts', { status: 200, body: countsOf({ lead: 3, discovery: 297 }) });
+    renderAt('/deals?stages=lead');
+
+    expect(await screen.findByText('Показано 1 из 3')).toBeInTheDocument();
+  });
 });
