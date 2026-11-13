@@ -85,8 +85,13 @@ export interface TakeConditions {
   keyed: boolean;
   /** `ai.dailyBudgetUsd`. */
   dailyBudgetUsd: number;
-  /** `whatsapp.maxReplyAgeMinutes`. */
+  /** `whatsapp.maxReplyAgeMinutes`: of WhatsApp (and of Instagram without the next). */
   maxReplyAgeMinutes: number;
+  /**
+   * `instagram.maxReplyAgeMinutes` (stage 9, part 3: Instagram's webhook comes late by up to an
+   * hour); none — `maxReplyAgeMinutes`.
+   */
+  instagramMaxReplyAgeMinutes?: number;
   /**
    * How long a due turn waits for a voice message of its series still fetched or transcribed:
    * `media.waitSeconds` while `media.voiceEnabled` (stage 5, part 4); none or 0 — it never waits.
@@ -275,7 +280,10 @@ export class AiTurns {
   ): Promise<Gate> {
     if (conversation.mode !== 'ai') return { kind: 'skip', reason: 'not_ai' };
     if (conversation.status === 'closed') return { kind: 'skip', reason: 'closed' };
-    if (conversation.attention !== null) return { kind: 'skip', reason: 'attention' };
+    // A mark of a message that came late is lifted by one the customer wrote in time after it
+    // (stage 9, part 3): the turn reads both and answers once. Any other mark waits for a manager.
+    const lifts = conversation.attention === 'late_message';
+    if (conversation.attention !== null && !lifts) return { kind: 'skip', reason: 'attention' };
     if (!conditions.enabled) return { kind: 'skip', reason: 'disabled' };
     const identities = await tx
       .select({ kind: customerIdentities.kind, externalId: customerIdentities.externalId })
@@ -304,8 +312,20 @@ export class AiTurns {
       .limit(1);
     if (latest === undefined) return { kind: 'skip', reason: 'no_message' };
     // The moment the customer's latest message gets too old for the AI: a wait ends there at most.
-    const lateAt = latest.occurredAt.getTime() + conditions.maxReplyAgeMinutes * 60_000;
-    if (now.getTime() > lateAt) return { kind: 'skip', reason: 'late' };
+    const maxAge =
+      conversation.channel === 'instagram'
+        ? (conditions.instagramMaxReplyAgeMinutes ?? conditions.maxReplyAgeMinutes)
+        : conditions.maxReplyAgeMinutes;
+    const lateAt = latest.occurredAt.getTime() + maxAge * 60_000;
+    if (now.getTime() > lateAt) {
+      return { kind: 'skip', reason: lifts ? 'attention' : 'late' };
+    }
+    if (lifts) {
+      await tx
+        .update(conversations)
+        .set({ attention: null, attentionAt: null })
+        .where(eq(conversations.id, conversationId));
+    }
     const until = (wait: number) => new Date(Math.min(now.getTime() + wait, lateAt + 1_000));
     // While «Отвечать всем» is on (stage 6, part 5) whether the contact is preexisting was asked
     // when its first message came, before its conversation was made: a preexisting one began as a

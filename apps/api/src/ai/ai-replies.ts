@@ -113,6 +113,7 @@ export class AiReplies implements BeforeApplicationShutdown {
       enabled,
       dailyBudgetUsd,
       maxReplyAgeMinutes,
+      instagramMaxReplyAgeMinutes,
       maxRestarts,
       voiceEnabled,
       waitSeconds,
@@ -121,6 +122,7 @@ export class AiReplies implements BeforeApplicationShutdown {
       this.settings.get('ai.enabled'),
       this.settings.get('ai.dailyBudgetUsd'),
       this.settings.get('whatsapp.maxReplyAgeMinutes'),
+      this.settings.get('instagram.maxReplyAgeMinutes'),
       this.settings.get('pace.maxRestarts'),
       this.settings.get('media.voiceEnabled'),
       this.settings.get('media.waitSeconds'),
@@ -131,6 +133,7 @@ export class AiReplies implements BeforeApplicationShutdown {
       keyed: this.#keyed,
       dailyBudgetUsd,
       maxReplyAgeMinutes,
+      instagramMaxReplyAgeMinutes,
       // A transcript is waited for only while voice messages are transcribed (stage 5, part 4), a
       // description only while photos are described (part 5).
       mediaWaitSeconds: voiceEnabled === true || photoEnabled === true ? waitSeconds : 0,

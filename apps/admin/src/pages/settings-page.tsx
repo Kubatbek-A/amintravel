@@ -43,6 +43,7 @@ export const SETTINGS_PAGE_GROUPS = [
   'search',
   'hotels',
   'whatsapp',
+  'instagram',
   'watchdog',
   'storage',
 ] as const satisfies readonly SettingGroup[];

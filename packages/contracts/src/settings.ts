@@ -25,6 +25,7 @@ export const SETTING_GROUPS = [
   'hotels',
   'business',
   'whatsapp',
+  'instagram',
   'watchdog',
   'storage',
   'crm',
@@ -428,7 +429,8 @@ export const SETTINGS = {
   /**
    * A message of the customer older than this when it is stored — the reconcile found it after an
    * outage, or WAHA delivered it late — is not the AI's to answer: the conversation is marked for a
-   * manager (spec, section 8 «Сверка»; stage 3, part 5).
+   * manager (spec, section 8 «Сверка»; stage 3, part 5). WhatsApp's only since stage 9, part 3:
+   * Instagram has `instagram.maxReplyAgeMinutes`.
    */
   'whatsapp.maxReplyAgeMinutes': integerSetting(
     'whatsapp',
@@ -461,6 +463,16 @@ export const SETTINGS = {
   'whatsapp.typingMinSeconds': integerSetting('whatsapp', { min: 0, max: 30, unit: 'seconds' }, 2),
   /** The longest; a longer reply types this long. 0 — replies go at once, without typing. */
   'whatsapp.typingMaxSeconds': integerSetting('whatsapp', { min: 0, max: 60, unit: 'seconds' }, 8),
+  /**
+   * The same as `whatsapp.maxReplyAgeMinutes`, of Instagram (stage 9, part 3; the audit of
+   * 2026-11-13: its webhook brought messages up to 52 minutes late, and the AI's 30 minutes left
+   * three questions unanswered). Older — the conversation is marked for a manager.
+   */
+  'instagram.maxReplyAgeMinutes': integerSetting(
+    'instagram',
+    { min: 5, max: 1440, unit: 'minutes' },
+    120,
+  ),
   /**
    * How long the channel may stay without an event of a listed chat before the watchdog restarts
    * the session; 0 — never (stage 3: the owner's personal number with a few test numbers is quiet

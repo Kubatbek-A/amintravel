@@ -56,6 +56,7 @@ describe('the settings registry', () => {
       'hotels.bookingLinks': true,
       'hotels.bookingDailyLimit': 200,
       'hotels.sendPhotos': true,
+      'instagram.maxReplyAgeMinutes': 120,
       'business.kgsRates': {},
       'business.workHours': { days: [1, 2, 3, 4, 5, 6], from: '09:00', to: '18:00' },
       'business.replyPromise': {
@@ -105,6 +106,7 @@ describe('the settings registry', () => {
       'hotels',
       'business',
       'whatsapp',
+      'instagram',
       'watchdog',
       'storage',
       'crm',
@@ -155,6 +157,7 @@ describe('the settings registry', () => {
       'hotels.bookingLinks': { kind: 'switch' },
       'hotels.bookingDailyLimit': { kind: 'integer', min: 0, max: 1000, unit: 'count' },
       'hotels.sendPhotos': { kind: 'switch' },
+      'instagram.maxReplyAgeMinutes': { kind: 'integer', min: 5, max: 1440, unit: 'minutes' },
       'business.kgsRates': {
         kind: 'rates',
         currencies: [...KGS_RATE_CURRENCIES],
