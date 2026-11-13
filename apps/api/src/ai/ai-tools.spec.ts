@@ -3,6 +3,7 @@ import {
   type OfferSummary,
   type SearchOptionsResponse,
   type SearchQuery,
+  type SearchResponse,
   type SearchResults,
   type SettingKey,
   settingDefinition,
@@ -107,6 +108,8 @@ const toolsFinding = (
     /** The results of each search by its query, instead of `results` (part 5i). */
     answer?: (query: SearchQuery) => SearchResults;
     datePrices?: { checkIn: string; price: number; currency: string }[];
+    /** The cities the country is sold from (stage 9, part 3). */
+    departuresTo?: string[];
   } = {},
 ) => {
   let numbered = false;
@@ -119,6 +122,9 @@ const toolsFinding = (
       ...(options.datePrices === undefined
         ? {}
         : { datePrices: () => Promise.resolve(options.datePrices!) }),
+      ...(options.departuresTo === undefined
+        ? {}
+        : { departuresTo: () => Promise.resolve(options.departuresTo!) }),
     },
     { options: unused },
     {
@@ -505,6 +511,74 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(description).toContain('block_package: true — готовый пакет на блочных местах');
   });
 
+  it('marks the offers with the night of the New Year in the trip, and asks the window that holds it (stage 9, part 3)', async () => {
+    const early = { ...OFFER, checkIn: '2026-12-20', nights: 7 };
+    const eve = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', checkIn: '2026-12-27' };
+
+    const result = await toolsFinding(resultsOf([early, eve])).call(
+      'search_tours',
+      search,
+      context,
+    );
+
+    const [first, second] = result.output['offers'] as Record<string, unknown>[];
+    expect(first).not.toHaveProperty('over_new_year');
+    expect(second).toMatchObject({ offer: '№2', over_new_year: true });
+    const description = toolsFinding(resultsOf([])).definitions.find(
+      (definition) => definition.name === 'search_tours',
+    )!.description;
+    expect(description).toContain('check_in_from — 1 января минус nights_to');
+    expect(description).toContain('7 ночей — с 25 по 31 декабря');
+    expect(description).toContain('over_new_year');
+    expect(description).not.toContain('check_in_from 20 декабря');
+  });
+
+  it('says why each offer is in the list, as the search picked it, and tells the model not to reorder it (stage 9, part 3)', async () => {
+    const cheap = { ...OFFER };
+    const rated = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', price: 1_900 };
+
+    const result = await toolsFinding({
+      ...resultsOf([cheap, rated]),
+      picks: { [cheap.id]: 'cheapest', [rated.id]: 'top_rated' },
+    }).call('search_tours', search, context);
+
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((offer) => [offer['offer'], offer['why']])).toEqual([
+      ['№1', 'cheapest'],
+      ['№2', 'top_rated'],
+    ]);
+    const description = toolsFinding(resultsOf([])).definitions.find(
+      (definition) => definition.name === 'search_tours',
+    )!.description;
+    expect(description).toContain(
+      'Список уже собран кодом: самые дешёвые, лучшие по оценке гостей, пакет с местами на блоке, семейный номер для больших составов. Не пересортировывай',
+    );
+    expect(description).toContain('why —');
+    expect(description).not.toContain('сначала отели с оценкой гостей');
+  });
+
+  it('sends Instagram the short list in parts, and gives the model only the offers listed (stage 9, part 3)', async () => {
+    const many = Array.from({ length: 16 }, (_, at) => ({
+      ...OFFER,
+      id: `019244c8-9f2e-7f1a-8a5b-${String(at + 1).padStart(12, '0')}`,
+      hotel: 'Ж'.repeat(60),
+      room: 'Ж'.repeat(90),
+      price: 1_000 + at,
+    }));
+
+    const result = await toolsFinding(resultsOf(many)).call('search_tours', search, {
+      ...context,
+      channel: 'instagram',
+    });
+
+    expect(result.list!.parts!.length).toBeLessThanOrEqual(3);
+    expect(result.list!.count).toBeLessThan(16);
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers).toHaveLength(result.list!.count);
+    expect(result.output['list_shows']).toBe(result.list!.count);
+    expect(String(result.output['message'])).toContain('поместились');
+  });
+
   it('gives no list when nothing was found: the earlier list is not sent again', async () => {
     const result = await toolsFinding(resultsOf([])).call('search_tours', search, context);
 
@@ -672,6 +746,32 @@ describe('the directions not sold now (stage 6, part 5l)', () => {
       expect(called).toEqual([]);
     });
 
+    it('makes no lead in a name the customer did not give: it asks for it (stage 9, part 3)', async () => {
+      for (const name of [
+        'не указано',
+        'Не указан',
+        'неизвестно',
+        'Клиент',
+        'unknown',
+        '-',
+        'N/A',
+        'Ф',
+      ]) {
+        const called: string[] = [];
+        const tools = toolsShowing(offerOf({ searchCountry: 'Турция' }), called);
+
+        const created = await tools.call(
+          'create_lead',
+          JSON.stringify({ offer: '№2', list: null, customer_name: name, accepted_price: null }),
+          context,
+        );
+
+        expect([name, created.output['error']]).toEqual([name, 'name_missing']);
+        expect(String(created.output['message'])).toContain('спроси имя и фамилию');
+        expect(called).toEqual([]);
+      }
+    });
+
     it('goes on as usual for a direction that is sold', async () => {
       const called: string[] = [];
       const tools = toolsShowing(offerOf({ searchCountry: 'Турция', resortName: 'Кемер' }), called);
@@ -681,5 +781,111 @@ describe('the directions not sold now (stage 6, part 5l)', () => {
 
       expect(called).toEqual(['create', 'variantsOf']);
     });
+  });
+});
+
+describe('a direction not sold from the customer’s city (stage 9, part 3)', () => {
+  const context = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12' };
+  const found: SearchResults = {
+    kind: 'results',
+    searchId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f00',
+    partial: false,
+    cached: false,
+    searchedAt: '2026-10-14T05:00:00.000Z',
+    suppliers: [],
+    total: 1,
+    offers: [{ ...OFFER, resort: 'Пхукет' }],
+  };
+  const unknown = {
+    kind: 'unknown' as const,
+    field: 'country' as const,
+    values: ['Тайланд'],
+    options: ['Турция'],
+  };
+  const failed: SearchResults = {
+    ...found,
+    total: 0,
+    offers: [],
+    suppliers: [
+      {
+        supplier: 'kompas',
+        name: 'Kompas',
+        outcome: 'failed',
+        requests: 1,
+        offers: 0,
+        narrowed: false,
+        error: 'timeout',
+        busy: false,
+        skipReason: null,
+      },
+    ],
+  };
+  const thailand = JSON.stringify({
+    ...SEARCH,
+    country: 'Тайланд',
+    budget_max: null,
+    budget_currency: null,
+    destination: 'Пхукет',
+  });
+  const fromAlmaty = (bishkek: SearchResponse) => (query: SearchQuery) =>
+    (query.departure === 'Алматы' ? found : bishkek) as SearchResults;
+
+  it('searches from the first city of the setting that sells it, and says so: the list is of that city', async () => {
+    searched.length = 0;
+    const result = await toolsFinding(found, {
+      answer: fromAlmaty(unknown),
+      departuresTo: ['Алматы', 'Астана'],
+    }).call('search_tours', thailand, context);
+
+    expect(searched.map((one) => (one.query as SearchQuery).departure)).toEqual([
+      'Бишкек',
+      'Алматы',
+    ]);
+    expect(result.output).toMatchObject({
+      status: 'found',
+      departure_used: 'Алматы',
+      departure_changed: true,
+    });
+    expect(result.output['departure_note']).toBe(
+      'Из Бишкека это направление сейчас не продаётся. Варианты найдены с вылетом из Алматы. Скажи об этом клиенту первой строкой и спроси, подходит ли вылет оттуда.',
+    );
+    expect(result.list!.text.split('\n')[1]).toBe('Пхукет из Алматы');
+    expect(result.handoff).toBeUndefined();
+  });
+
+  it('tries the city of the setting once when every supplier from the customer’s failed', async () => {
+    searched.length = 0;
+    const result = await toolsFinding(found, {
+      answer: fromAlmaty(failed),
+      departuresTo: ['Бишкек', 'Алматы'],
+    }).call('search_tours', thailand, context);
+
+    expect(searched).toHaveLength(2);
+    expect(result.output).toMatchObject({ departure_used: 'Алматы', departure_changed: true });
+    expect(String(result.output['departure_note'])).toContain('поставщики сейчас не отвечают');
+  });
+
+  it('says where it is sold from when no city of the setting sells it, without a manager', async () => {
+    const result = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: ['Ош', 'Астана'],
+    }).call('search_tours', thailand, context);
+
+    expect(result.output).toMatchObject({
+      status: 'no_route',
+      departures_with_route: ['Ош', 'Астана'],
+    });
+    expect(String(result.output['message'])).toContain('departures_with_route');
+    expect(result.handoff).toBeUndefined();
+    expect(result.list).toBeUndefined();
+  });
+
+  it('answers a country nobody sells as before: the names that would work', async () => {
+    const result = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+    }).call('search_tours', thailand, context);
+
+    expect(result.output).toMatchObject({ status: 'unknown_name', field: 'country' });
   });
 });

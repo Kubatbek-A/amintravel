@@ -16,6 +16,9 @@ export const WATCHDOG_SILENT_AFTER_MS = 3 * MINUTE;
 export const OPENAI_REFUSAL_WINDOW_MS = 10 * MINUTE;
 /** Failed passes of the AI's turns within their window (15 minutes) that open `ai_failing`. */
 export const AI_FAILING_MIN = 3;
+/** Passes in a row the model's limit stopped within the window that open `model_rate_limited`. */
+export const MODEL_RATE_LIMITED_MIN = 3;
+export const MODEL_RATE_LIMITED_WINDOW_MS = 10 * MINUTE;
 /** Failed outgoing messages within the hour that open `delivery_failed`. */
 export const DELIVERY_FAILED_MIN = 3;
 /** No successful backup for this long: `backup_stale`. */
@@ -47,6 +50,13 @@ export interface OpenAiReading {
   lastOkAt: Date | null;
   /** Failed passes of the AI's turns within 15 minutes, other than these two refusals. */
   failedRuns: number;
+  /**
+   * Passes of the AI's turns the model's limit stopped (`model_rate_limited`) since the last pass
+   * that went through, within the day (stage 9, part 3: 39 of them on 04.11 and no alert); and of
+   * them, those within MODEL_RATE_LIMITED_WINDOW_MS.
+   */
+  rateLimited: number;
+  rateLimitedRecent: number;
 }
 
 export interface BudgetReading {
@@ -121,6 +131,7 @@ export const WATCHED_KINDS: readonly SystemAlertKind[] = [
   'openai_quota',
   'openai_key',
   'ai_failing',
+  'model_rate_limited',
   'ai_budget',
   'supplier_auth',
   'catalog_stale',
@@ -220,6 +231,11 @@ export function evaluate(
       ? openai.failedRuns > 0
       : openai.failedRuns >= AI_FAILING_MIN;
     set('ai_failing', failing ? { code: null, value: openai.failedRuns } : null);
+    // Open while no pass went through since; one alert whatever the count (stage 9, part 3).
+    const limited = open.has('model_rate_limited')
+      ? openai.rateLimited > 0
+      : openai.rateLimitedRecent >= MODEL_RATE_LIMITED_MIN;
+    set('model_rate_limited', limited ? { code: null, value: openai.rateLimited } : null);
   }
 
   const budget = readings.budget;
@@ -382,6 +398,7 @@ export const AREA_OF: Record<SystemAlertKind, MonitorSlug> = {
   openai_key: 'amin-openai',
   ai_budget: 'amin-openai',
   ai_failing: 'amin-openai',
+  model_rate_limited: 'amin-openai',
   supplier_auth: 'amin-suppliers',
   catalog_stale: 'amin-suppliers',
   queue_stuck: 'amin-queue',

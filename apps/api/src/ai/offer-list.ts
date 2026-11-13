@@ -1,4 +1,5 @@
 import type { ReplyList } from '../conversations/reply-list.js';
+import type { Channel } from '../db/schema.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { addDays } from '../search/search-plan.js';
 import {
@@ -10,6 +11,7 @@ import {
   supplierCase,
 } from './ai-format.js';
 import { offerLabel, type ShownOffer } from './conversation-offers.js';
+import { splitText } from '../channels/instagram/instagram-text.js';
 
 /*
  * The list of the offers a customer gets (stage 6, part 5g; the owner's corrections of 2026-10-28):
@@ -59,7 +61,17 @@ export interface OfferListInput {
   ratings?: ReadonlyMap<string, { score: number; reviews: number | null }>;
   /** The city of the departure; null — not said. */
   departure: string | null;
+  /**
+   * The channel the list goes to (stage 9, part 3): Instagram gets the short list in parts
+   * (instagramList); none — WhatsApp's.
+   */
+  channel?: Channel;
 }
+
+/** The most bytes of UTF-8 a part of a list of Instagram has: under the channel's 1000. */
+export const INSTAGRAM_LIST_PART_MAX_BYTES = 950;
+/** The most parts a list of Instagram goes in: more ran into its limit (code 4). */
+export const INSTAGRAM_LIST_MAX_PARTS = 3;
 
 /** The line of the prices of every list, in the owner's words: the AI does not repeat it. */
 export const PRICE_LINE = '💰 цены актуальны на момент просчёта';
@@ -289,6 +301,9 @@ export function offerListText(input: OfferListInput): string {
       const stay = stays[at]!;
       lines.push(`📅 ${datesOf(stay)}, ${nightsWords(stay.nights, stay.hotelNights)}`);
     }
+    // The time of the flight there, when the data of the tour has it (stage 9, part 3).
+    const time = raws[at]!.departureTimes?.[0];
+    if (time !== undefined) lines.push(`🕐 вылет ${shortDayOf(offer.checkIn)} в ${time}`);
     // The airline of each tour when they differ (part 5i — the owner: «сразу указывал перелёты»).
     const ownAirline = airline === undefined ? airlineOf(raws[at]!.tour) : undefined;
     if (ownAirline !== undefined) lines.push(`✈️ ${ownAirline}`);
@@ -305,6 +320,11 @@ export function offerListText(input: OfferListInput): string {
 
 /** `2026-01-12` → `12.01`: a date of a list of one hotel, its year in the head. */
 const shortDayOf = (iso: string): string => dayOf(iso).slice(0, 5);
+/** «вылет 01:40» of an offer whose tour gives the time of the flight there (stage 9, part 3). */
+const timeWords = (offer: ListedOffer): string[] => {
+  const time = readOfferRaw(offer.raw).departureTimes?.[0];
+  return time === undefined ? [] : [`вылет ${time}`];
+};
 
 /**
  * The list of the dates of one hotel (stage 9, part 1: `find_hotel_tours`): the head — the hotel
@@ -349,7 +369,7 @@ function hotelDatesText(
       ...(oneRoom || rooms[at] === '' ? [] : [rooms[at]!]),
     ].join(', ');
     lines.push(
-      `${offerLabel(offer.index)} ${shortDayOf(offer.checkIn)} — ${stay} — ${formatMoney(offer.price, offer.currency)}`,
+      `${offerLabel(offer.index)} ${[shortDayOf(offer.checkIn), ...timeWords(offer)].join(', ')} — ${stay} — ${formatMoney(offer.price, offer.currency)}`,
     );
   }
   return lines.join('\n');
@@ -375,15 +395,102 @@ function reviewsWord(count: number): string {
   return 'отзывов';
 }
 
+const bytesOf = (text: string): number => Buffer.byteLength(text, 'utf8');
+
+/**
+ * The blocks in parts of at most INSTAGRAM_LIST_PART_MAX_BYTES each, a blank line between two
+ * blocks of a part, the head with the first block, the tail with the last; null when they take
+ * more than INSTAGRAM_LIST_MAX_PARTS parts.
+ */
+function packParts(blocks: readonly string[]): string[] | null {
+  const parts: string[] = [];
+  let current = '';
+  for (const block of blocks) {
+    const joined = current === '' ? block : `${current}\n\n${block}`;
+    if (current === '' || bytesOf(joined) <= INSTAGRAM_LIST_PART_MAX_BYTES) {
+      current = joined;
+    } else {
+      parts.push(current);
+      current = block;
+    }
+  }
+  if (current !== '') parts.push(current);
+  return parts.length <= INSTAGRAM_LIST_MAX_PARTS ? parts : null;
+}
+
+/**
+ * The list of hotels of Instagram (stage 9, part 3; the audit of 2026-11-13: a list of 2 600
+ * characters went in six parts, and the channel's limit stopped it at the third): the head — where
+ * to, from where, the party; each hotel in three lines — «№1 Name 5★ — resort», «28.12, 7 ночей,
+ * meal in words, room», «price · ⭐ rating · link»; what the price includes in one line at the end.
+ * The parts cut at the hotels only; when three parts cannot hold them all, the last places go —
+ * the dearest, the list being by price — and `count` says how many are listed.
+ */
+function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]): ReplyList {
+  const first = offers[0]!;
+  const raws = offers.map((offer) => readOfferRaw(offer.raw));
+  const departure = input.departure?.trim() ? fromCity(input.departure) : null;
+  const where = [input.place?.trim() ? capitalize(plain(input.place, 60)) : null, departure ?? null]
+    .filter((part) => part !== null)
+    .join(' ');
+  const head = [where, partyWords(first.adults, first.childrenAges)]
+    .filter((part) => part !== '')
+    .join(', ');
+  const airline = common(raws.map((raw) => airlineOf(raw.tour)));
+  const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
+  const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
+  const tail = `В стоимость входит: авиаперелёт${flight === '' ? '' : ` (${flight})`}, трансфер, медицинская страховка. ${PRICE_LINE}`;
+  const blocks = offers.map((offer) => {
+    const stars = offer.stars === null ? '' : ` ${offer.stars}★`;
+    const resort = plain(offer.resortName);
+    const room = roomForAi(offer.room);
+    const rating = input.ratings?.get(offer.id);
+    const link = customerLink(input.links.get(offer.id));
+    return [
+      `${offerLabel(offer.index)} ${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` — ${supplierCase(resort)}`}`,
+      [
+        shortDayOf(offer.checkIn),
+        ...timeWords(offer),
+        `${offer.nights} ${plural(offer.nights, 'ночь', 'ночи', 'ночей')}`,
+        mealWords(offer.meal),
+        ...(room === '' ? [] : [room]),
+      ].join(', '),
+      [
+        formatMoney(offer.price, offer.currency),
+        ...(rating === undefined ? [] : [`⭐ ${rating.score.toFixed(1).replace('.', ',')}/10`]),
+        ...(link === null ? [] : [link]),
+      ].join(' · '),
+    ].join('\n');
+  });
+  for (let count = offers.length; count >= 1; count -= 1) {
+    const parts = packParts([head, ...blocks.slice(0, count), tail]);
+    if (parts !== null || count === 1) {
+      const sent = parts ?? [[head, blocks[0]!, tail].join('\n\n')];
+      return { kind: input.kind, text: sent.join('\n\n'), parts: sent, count };
+    }
+  }
+  /* c8 ignore next */
+  throw new Error('unreachable');
+}
+
 /** The list a reply comes with (ReplyList); null for no offers. */
 export function offerList(input: OfferListInput): ReplyList | null {
-  const text = offerListText(input);
-  if (text === '') return null;
   const place = input.place?.trim().toLowerCase();
   const key = input.key ?? (place ? `${input.kind}:${place}` : undefined);
+  const keyed = key === undefined ? {} : { key };
+  if (input.channel === 'instagram' && input.offers.length > 0) {
+    const offers = [...input.offers].sort((a, b) => a.index - b.index);
+    if (input.kind === 'hotels') return { ...instagramHotels(input, offers), ...keyed };
+    // The variants and the dates of one hotel are a line or two each: cut at the lines.
+    const text = offerListText(input);
+    const parts = splitText(text, INSTAGRAM_LIST_PART_MAX_BYTES);
+    return { kind: input.kind, ...keyed, text: parts.join('\n\n'), parts, count: offers.length };
+  }
+  const text = offerListText(input);
+  if (text === '') return null;
   return {
     kind: input.kind,
-    ...(key === undefined ? {} : { key }),
+    ...keyed,
     text,
     count: input.offers.length,
   };

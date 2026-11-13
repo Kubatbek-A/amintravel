@@ -48,6 +48,23 @@ const MessageEventSchema = z.looseObject({
     sender: z.looseObject({ username: nameLike, name: nameLike }).optional(),
     sentAt: z.string().max(40),
     sentVia: z.string().max(40).nullable().optional(),
+    /**
+     * The files of the message (stage 9, part 3; docs.zernio.com/webhooks/inbox/message-received):
+     * `type` image, video, file, sticker, audio, share or unsupported_type; `originalType` when it
+     * differs (a story mention is a share); `url` — Instagram's CDN, no authentication, expiring.
+     */
+    attachments: z
+      .array(
+        z.looseObject({
+          type: z.string().min(1).max(50),
+          originalType: z.string().max(50).nullable().optional(),
+          mimeType: z.string().max(100).nullable().optional(),
+          url: z.string().max(4_000).nullable().optional(),
+        }),
+      )
+      .max(20)
+      .optional()
+      .catch(undefined),
   }),
   conversation: z
     .looseObject({ participantUsername: nameLike, participantName: nameLike })
@@ -67,6 +84,15 @@ export interface ZernioStoredEvent {
   /** Lower case; none when Zernio gives none (only under `*`). */
   username?: string;
   name?: string;
+  /** The files of the message, as Zernio names them (stage 9, part 3); none — a text alone. */
+  attachments?: ZernioStoredAttachment[];
+}
+
+/** A file of a message: its kind, its type of media when known, the address of Instagram's CDN. */
+export interface ZernioStoredAttachment {
+  type: string;
+  mimeType?: string;
+  url?: string;
 }
 
 /**
@@ -75,8 +101,9 @@ export interface ZernioStoredEvent {
  * the connected account (ZERNIO_ACCOUNT_ID) on Instagram with a text, and `message.sent` with
  * `sentVia` null — a person typing in the Instagram app (ZernioGateway tells it from an echo of our
  * own send). Each only for a contact INSTAGRAM_ALLOWED_USERNAMES admits (ContactPolicy); a sender
- * outside it is only counted, never stored or logged. Everything else — a test event, another
- * account or platform, a message without a text, a standby message (another app owns the thread),
+ * outside it is only counted, never stored or logged. A message of files alone is kept with them
+ * (stage 9, part 3). Everything else — a test event, another account or platform, a message with
+ * neither a text nor a file, a standby message (another app owns the thread),
  * anything `sentVia` names — is dropped.
  *
  * No call outside the process: Zernio waits for the answer at most 5 seconds, and the event names
@@ -144,10 +171,15 @@ export class ZernioIntake implements ChannelIntake {
       // A message the API, the dashboard or an automation sent: not a person on the phone.
       if (message.sentVia !== null && message.sentVia !== undefined) return dropped(event, 'echo');
     }
-    const text = message.text;
-    if (text === null || text === undefined || text.trim() === '') {
-      return dropped(event, 'unused-event');
-    }
+    // A message of files alone is kept too (stage 9, part 3: a voice message or a photo was
+    // dropped, and the customer got no answer at all).
+    const text = message.text?.trim() ?? '';
+    const files: ZernioStoredAttachment[] = (message.attachments ?? []).map((file) => ({
+      type: (file.originalType ?? file.type).toLowerCase(),
+      ...(file.mimeType ? { mimeType: file.mimeType } : {}),
+      ...(file.url ? { url: file.url } : {}),
+    }));
+    if (text === '' && files.length === 0) return dropped(event, 'unused-event');
     const sentAt = Date.parse(message.sentAt);
     if (Number.isNaN(sentAt)) return dropped(event, 'malformed');
     if (Date.now() - sentAt > STALE_EVENT_MS) return dropped(event, 'stale');
@@ -180,6 +212,7 @@ export class ZernioIntake implements ChannelIntake {
       sentAt,
       ...(username === undefined ? {} : { username }),
       ...(name === undefined || name === '' ? {} : { name }),
+      ...(files.length === 0 ? {} : { attachments: files }),
     };
     return {
       outcome: 'admitted',

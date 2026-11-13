@@ -10,6 +10,7 @@ import {
   SETTING_GROUPS,
   SETTING_KEYS,
   SETTINGS,
+  fallbackCities,
   settingDefinition,
 } from './settings.js';
 
@@ -52,16 +53,19 @@ describe('the settings registry', () => {
       'search.maxRequestsPerSearch': 6,
       'search.cacheMinutes': 5,
       'search.offersForAi': 8,
+      'search.fallbackDepartures': { cities: 'Алматы' },
       'hotels.kompasPages': true,
       'hotels.bookingLinks': true,
-      'hotels.bookingDailyLimit': 200,
+      'hotels.bookingDailyLimit': 100,
       'hotels.sendPhotos': true,
+      'instagram.maxReplyAgeMinutes': 120,
       'business.kgsRates': {},
-      'business.workHours': { days: [1, 2, 3, 4, 5, 6], from: '09:00', to: '18:00' },
+      // Stage 9, part 3: the agency works 10:00–18:00 (its rules and its articles say so).
+      'business.workHours': { days: [1, 2, 3, 4, 5, 6], from: '10:00', to: '18:00' },
       'business.replyPromise': {
         workHours: 'Менеджер свяжется с вами в течение часа.',
         offHours:
-          'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 9:00.',
+          'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 10:00.',
       },
       'whatsapp.allowedNumbers': [],
       'whatsapp.answerAll': false,
@@ -105,6 +109,7 @@ describe('the settings registry', () => {
       'hotels',
       'business',
       'whatsapp',
+      'instagram',
       'watchdog',
       'storage',
       'crm',
@@ -151,10 +156,12 @@ describe('the settings registry', () => {
       'search.maxRequestsPerSearch': { kind: 'integer', min: 1, max: 30, unit: 'count' },
       'search.cacheMinutes': { kind: 'integer', min: 0, max: 60, unit: 'minutes' },
       'search.offersForAi': { kind: 'integer', min: 1, max: 20, unit: 'count' },
+      'search.fallbackDepartures': { kind: 'texts', fields: ['cities'], maxLength: 200 },
       'hotels.kompasPages': { kind: 'switch' },
       'hotels.bookingLinks': { kind: 'switch' },
       'hotels.bookingDailyLimit': { kind: 'integer', min: 0, max: 1000, unit: 'count' },
       'hotels.sendPhotos': { kind: 'switch' },
+      'instagram.maxReplyAgeMinutes': { kind: 'integer', min: 5, max: 1440, unit: 'minutes' },
       'business.kgsRates': {
         kind: 'rates',
         currencies: [...KGS_RATE_CURRENCIES],
@@ -422,5 +429,14 @@ describe('the settings registry', () => {
     ['constructor', false],
   ])('knows whether %s is a setting', (key, known) => {
     expect(isSettingKey(key)).toBe(known);
+  });
+});
+
+describe('the cities to search from instead (stage 9, part 3)', () => {
+  it('reads the cities by commas, each once, and takes five at most', () => {
+    expect(fallbackCities(' Алматы, Ош ,, алматы ')).toEqual(['Алматы', 'Ош']);
+    const schema = settingDefinition('search.fallbackDepartures').schema;
+    expect(schema.safeParse({ cities: 'А, Б, В, Г, Д' }).success).toBe(true);
+    expect(schema.safeParse({ cities: 'А, Б, В, Г, Д, Е' }).success).toBe(false);
   });
 });

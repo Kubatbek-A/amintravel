@@ -59,6 +59,11 @@ describe('the silence of WhatsApp within the hours of work', () => {
           load: () =>
             Promise.resolve([
               { key: 'watchdog.silenceMinutes', value: 120 },
+              // The hours of this test (the default is 10:00 since stage 9, part 3).
+              {
+                key: 'business.workHours',
+                value: { days: [1, 2, 3, 4, 5, 6], from: '09:00', to: '18:00' },
+              },
               { key: 'whatsapp.answerAll', value: answerAll },
               { key: 'whatsapp.allowedNumbers', value: ['996700000001'] },
             ]),

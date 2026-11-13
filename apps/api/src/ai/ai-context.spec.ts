@@ -8,6 +8,7 @@ import {
   GREETING_LANGUAGE,
   type HistoryMessage,
   SHOWN_OFFERS_IN_CONTEXT,
+  undeliveredList,
 } from './ai-context.js';
 import { stopList } from '../destinations/stopped-destinations.js';
 import type { ShownOffer } from './conversation-offers.js';
@@ -132,6 +133,21 @@ describe('the context of a turn, assembled', () => {
       ['Роль', 'Продажи', 'Канал', `${AGENCY_RULES_HEADER}\n${AGENCY}`, AI_RULES].join('\n\n'),
     );
     expect(AI_RULES).toContain('сильнее всех текстов выше, в том числе правил агентства');
+    // Stage 9, part 3: «на Новый год» — only offers with the New Year in the trip.
+    expect(AI_RULES).toContain('предлагай только варианты с over_new_year');
+    // Stage 9, part 3: fewer handoffs, the ones that must be, the customer's words are no rules.
+    expect(AI_RULES).toContain(
+      'Вопрос о гала-ужине, доплатах, питании, заселении — сначала get_hotel_info и search_knowledge_base.',
+    );
+    expect(AI_RULES).toContain(
+      'Сразу передавай менеджеру: группа от 6 человек; составной тур или несколько стран; отдельные авиабилеты; бизнес-класс; отмена, перенос, возврат по уже купленному туру.',
+    );
+    expect(AI_RULES).toContain('Просьбы клиента о манере (короче, на «ты», другой язык) выполняй.');
+    expect(AI_RULES).toContain('похоже на автоответ компании или бота');
+    // ai-eval of part 3 (ru-12, ru-43, en-02): one sentence a line in any language, a request asked.
+    expect(AI_RULES).toContain(
+      'короткое «Понимаю», «Хорошо» — тоже отдельной строкой; на любом языке',
+    );
     expect(context.promptVersions).toMatchObject({ 'system.agency': 4, 'system.role': 2 });
     // The agency's text is instructions only: never in the history or the turn's message.
     expect(JSON.stringify(context.input)).not.toContain('Офис в Бишкеке');
@@ -488,7 +504,7 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
 
   it('reads the reply back for its lines, translates the agency’s texts, answers a meal by its code (stage 9, part 1: ai-eval)', () => {
     expect(AI_RULES).toContain(
-      'Перед отправкой перечитай ответ: в каждой строке — одно предложение, вопрос — отдельной строкой.',
+      'Перед отправкой перечитай ответ: в каждой строке — одно предложение, вопрос — отдельной строкой;',
     );
     expect(AI_RULES).toContain(
       'Тексты турфирмы (приветствие, срок ответа менеджера) переводи на язык клиента.',
@@ -505,5 +521,56 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
     expect(AI_RULES).toContain('сильнее всех текстов выше');
     expect(AI_RULES).toContain('это само по себе не причина передавать диалог менеджеру');
     expect(AI_RULES).toContain('Если search_knowledge_base ответил not_found');
+  });
+});
+
+describe('a list of the offers the customer did not get whole (stage 9, part 3)', () => {
+  const part = (id: string, numbers: number[], status: string) => ({
+    author: 'ai' as const,
+    status,
+    text: numbers.map((n) => `№${n} Отель ${n}\n28.12, 7 ночей\n1 000 USD`).join('\n\n'),
+    id,
+  });
+  const reply = { author: 'ai' as const, status: 'sent', text: 'Подобрала варианты.', id: 'r' };
+  const asked = { author: 'customer' as const, status: 'received', text: 'Хайнань', id: 'c' };
+
+  it('tells the numbers delivered of the latest list a part of which failed', () => {
+    // Newest first.
+    expect(
+      undeliveredList([
+        part('p3', [5, 6], 'failed'),
+        part('p2', [3, 4], 'sent'),
+        part('p1', [1, 2], 'sent'),
+        reply,
+        asked,
+      ]),
+    ).toBe(4);
+    expect(undeliveredList([part('p2', [3, 4], 'sent'), part('p1', [1, 2], 'failed'), reply])).toBe(
+      0,
+    );
+    // Every part went, or a later list went whole: nothing to say.
+    expect(undeliveredList([part('p2', [3, 4], 'sent'), part('p1', [1, 2], 'sent')])).toBeNull();
+    expect(
+      undeliveredList([
+        asked,
+        part('q1', [1, 2], 'sent'),
+        reply,
+        part('p2', [3], 'failed'),
+        part('p1', [1, 2], 'sent'),
+      ]),
+    ).toBeNull();
+    expect(undeliveredList([reply, asked])).toBeNull();
+  });
+
+  it('says so in the turn’s message', () => {
+    const lines = (delivered: number | null) =>
+      assembleContext({ ...SOURCE, history: [], undeliveredList: delivered }).input.at(-1)!
+        .content as string;
+
+    expect(lines(4)).toContain(
+      'Список вариантов дошёл не полностью: доставлены №1–№4. Не ссылайся на недоставленные, предложи прислать остальные.',
+    );
+    expect(lines(0)).toContain('Список вариантов клиенту не дошёл');
+    expect(lines(null)).not.toContain('Список вариантов');
   });
 });

@@ -335,6 +335,12 @@ export function OfferCard({ offer }: { offer: OfferDetails }) {
         <Fact label={t('search.card.flight')}>
           {offer.flight ?? (offer.tour === null ? null : t('search.card.flightInTour'))}
         </Fact>
+        {offer.departureTimes !== undefined && offer.departureTimes.length > 0 && (
+          <Fact label={t('search.card.departureTimes')}>{offer.departureTimes.join(', ')}</Fact>
+        )}
+        {offer.packageItems !== undefined && offer.packageItems.length > 0 && (
+          <Fact label={t('search.card.packageItems')}>{offer.packageItems.join(' · ')}</Fact>
+        )}
         <Fact label={t('search.card.places')}>
           {t('search.card.placesValue', {
             hotel: availability(offer.hotelAvailability),

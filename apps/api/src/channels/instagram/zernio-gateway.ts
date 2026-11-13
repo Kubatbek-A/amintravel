@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import * as z from 'zod';
 import {
   type ChannelGateway,
@@ -27,10 +29,17 @@ export const ZERNIO_NO_ANSWER = 'Zernio did not answer';
  */
 export const ZERNIO_ECHO_WINDOW_MS = 5 * 60_000;
 
+const StoredAttachmentSchema = z.looseObject({
+  type: z.string().min(1).max(50),
+  mimeType: z.string().max(100).optional(),
+  url: z.string().max(4_000).optional(),
+});
 const StoredEventSchema = z.looseObject({
   address: z.string().min(1).max(600),
   platformMessageId: z.string().min(1).max(1_000),
-  text: z.string().min(1).max(20_000),
+  // Empty for a message of files alone (stage 9, part 3).
+  text: z.string().max(20_000),
+  attachments: z.array(StoredAttachmentSchema).max(20).optional(),
   sentAt: z.number().nonnegative(),
   username: z.string().min(1).max(200).optional(),
   name: z.string().min(1).max(200).optional(),
@@ -69,6 +78,8 @@ export class ZernioGateway implements ChannelGateway {
   constructor(
     private readonly client: Pick<ZernioClient, 'sendText' | 'sendImage'>,
     private readonly now: () => number = Date.now,
+    /** Fetches a file of a customer from Instagram's CDN (stage 9, part 3). A test gives its own. */
+    private readonly fetchFile: (url: string, init: RequestInit) => Promise<Response> = fetch,
   ) {}
 
   interpret(event: StoredChannelEvent): Promise<readonly ChannelUpdate[]> {
@@ -81,6 +92,15 @@ export class ZernioGateway implements ChannelGateway {
       return Promise.reject(new ChannelEventShapeError(event.id));
     }
     const { address, platformMessageId, text, sentAt, username, name } = parsed.data;
+    const files = parsed.data.attachments ?? [];
+    if (text.trim() === '' && files.length === 0) {
+      return Promise.reject(new ChannelEventShapeError(event.id));
+    }
+    // The kind of the message is its first file's; a voice message or a photo is fetched (the
+    // first of them, as WhatsApp's one file), anything else is its mark in the history.
+    const [first] = files;
+    const type = first === undefined ? ('text' as const) : messageTypeOf(first.type);
+    const fetched = first !== undefined && (type === 'audio' || type === 'image');
     const identities = [
       { kind: 'instagram' as const, externalId: address },
       ...(username === undefined
@@ -91,12 +111,13 @@ export class ZernioGateway implements ChannelGateway {
       channel: 'instagram' as const,
       identities,
       externalId: platformMessageId,
-      type: 'text' as const,
-      text,
+      type,
+      text: text.trim() === '' && type !== 'text' ? null : text,
       occurredAt: new Date(sentAt),
+      ...(fetched ? { attachments: [first.mimeType ? { mimeType: first.mimeType } : {}] } : {}),
     };
     if (event.event === ZERNIO_SENT_EVENT) {
-      if (this.#isEchoOfOurs(address, text)) return Promise.resolve([]);
+      if (type !== 'text' || this.#isEchoOfOurs(address, text)) return Promise.resolve([]);
       return Promise.resolve([{ kind: 'from-phone', message: common }]);
     }
     const displayName = name ?? username;
@@ -150,8 +171,50 @@ export class ZernioGateway implements ChannelGateway {
     }
   }
 
-  fetchMedia(): Promise<MediaDownload> {
-    return Promise.reject(new MediaUnavailableError('the Zernio channel fetches no files yet'));
+  /**
+   * The file `position` of the customer's message (stage 9, part 3), the voice message or the photo
+   * the intake kept: from the address Zernio gave, Instagram's CDN only (https, the hosts of
+   * INSTAGRAM_FILE_HOSTS, no address of a machine, no redirect), of a kind of media. The address
+   * expires: the job runs as the message comes. A file gone, of another kind or elsewhere is not
+   * there (MediaUnavailableError); the size is the storage's to limit.
+   */
+  async fetchMedia(
+    event: StoredChannelEvent,
+    position: number,
+    signal: AbortSignal,
+  ): Promise<MediaDownload> {
+    const parsed = StoredEventSchema.safeParse(event.payload);
+    const files = parsed.success
+      ? (parsed.data.attachments ?? []).filter((file) => {
+          const type = messageTypeOf(file.type);
+          return type === 'audio' || type === 'image';
+        })
+      : [];
+    const url = files[position]?.url;
+    if (url === undefined || !isInstagramFile(url)) {
+      throw new MediaUnavailableError('the event names no file of Instagram');
+    }
+    const response = await this.fetchFile(url, { signal, redirect: 'error' });
+    const mimeType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+    if (
+      !response.ok ||
+      response.body === null ||
+      mimeType === undefined ||
+      !/^(?:audio|image|video)\/|^application\/octet-stream$/u.test(mimeType)
+    ) {
+      await response.body?.cancel();
+      throw new MediaUnavailableError(
+        response.ok
+          ? 'Instagram gave no file of media'
+          : `Instagram no longer has the file: HTTP ${response.status}`,
+      );
+    }
+    const length = Number(response.headers.get('content-length') ?? Number.NaN);
+    return {
+      stream: Readable.fromWeb(response.body as WebReadableStream<Uint8Array>),
+      mimeType,
+      ...(Number.isSafeInteger(length) ? { size: length } : {}),
+    };
   }
 
   #rememberSending(address: string, text: string): void {
@@ -174,6 +237,45 @@ export class ZernioGateway implements ChannelGateway {
     if (rest.length === 0) this.#sent.delete(key);
     else this.#sent.set(key, rest);
     return live.length > 0;
+  }
+}
+
+/**
+ * The hosts the files of Instagram's messages come from (stage 9, part 3; docs.zernio.com: «a direct
+ * platform CDN link»), and the host itself or a name under it: lookaside.fbsbx.com,
+ * scontent-*.cdninstagram.com, *.fbcdn.net. Not Zernio's own hosts: its docs give Instagram's files
+ * as Meta's CDN links only (its own media address is WhatsApp's, behind the API key).
+ */
+export const INSTAGRAM_FILE_HOSTS = [
+  'fbsbx.com',
+  'fbcdn.net',
+  'cdninstagram.com',
+  'instagram.com',
+  'facebook.com',
+] as const;
+
+/** Whether an address is a file of Instagram's CDN: https, a known host by its name, no port. */
+export function isInstagramFile(url: string): boolean {
+  if (!URL.canParse(url)) return false;
+  const { protocol, hostname, port } = new URL(url);
+  if (protocol !== 'https:' || port !== '') return false;
+  return INSTAGRAM_FILE_HOSTS.some((host) => hostname === host || hostname.endsWith(`.${host}`));
+}
+
+/** The kind of a message by the kind of its first file, as Zernio names it. */
+function messageTypeOf(type: string): 'audio' | 'image' | 'video' | 'document' | 'other' {
+  switch (type) {
+    case 'audio':
+      return 'audio';
+    case 'image':
+    case 'sticker':
+      return 'image';
+    case 'video':
+      return 'video';
+    case 'file':
+      return 'document';
+    default:
+      return 'other';
   }
 }
 
@@ -222,8 +324,18 @@ export function zernioSendErrorOf(error: unknown, sent: number): ChannelSendErro
       false,
     );
   }
-  if (status === 409 || status === 429) {
-    // 409: an attempt with the same key is still being processed; 429: too many for now.
+  if (status === 429) {
+    // Too many for now: waited out (stage 9, part 3).
+    return new ChannelSendError(
+      `Zernio asks to wait: ${describe(error)}`,
+      true,
+      false,
+      undefined,
+      true,
+    );
+  }
+  if (status === 409) {
+    // An attempt with the same key is still being processed.
     return new ChannelSendError(`Zernio asks to wait: ${describe(error)}`, true);
   }
   return new ChannelSendError(`Zernio refused the message: ${describe(error)}`, false);

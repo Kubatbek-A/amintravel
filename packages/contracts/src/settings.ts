@@ -25,6 +25,7 @@ export const SETTING_GROUPS = [
   'hotels',
   'business',
   'whatsapp',
+  'instagram',
   'watchdog',
   'storage',
   'crm',
@@ -220,7 +221,10 @@ const ascending = (days: readonly number[]): boolean =>
 /** `HH:MM`, from 00:00 to 23:59. */
 const TimeOfDaySchema = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
 
-/** The days and the hours of work; the default — Monday to Saturday, 09:00 to 18:00. */
+/**
+ * The days and the hours of work; the default — Monday to Saturday, 10:00 to 18:00 (stage 9, part 3:
+ * the agency's rules and articles say 10:00).
+ */
 function workHoursSetting(group: SettingGroup): SettingDefinition<WorkHours> {
   return {
     group,
@@ -240,7 +244,7 @@ function workHoursSetting(group: SettingGroup): SettingDefinition<WorkHours> {
         path: ['to'],
       }),
     // Frozen: every reader gets this same object.
-    default: Object.freeze({ days: Object.freeze([1, 2, 3, 4, 5, 6]), from: '09:00', to: '18:00' }),
+    default: Object.freeze({ days: Object.freeze([1, 2, 3, 4, 5, 6]), from: '10:00', to: '18:00' }),
     input: { kind: 'workHours' },
   };
 }
@@ -259,7 +263,7 @@ function replyPromiseSetting(group: SettingGroup): SettingDefinition<ReplyPromis
     default: Object.freeze({
       workHours: 'Менеджер свяжется с вами в течение часа.',
       offHours:
-        'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 9:00.',
+        'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 10:00.',
     }),
     input: { kind: 'texts', fields: [...REPLY_PROMISE_FIELDS], maxLength: REPLY_PROMISE_MAX },
   };
@@ -330,6 +334,50 @@ function stoppedDestinationsSetting(group: SettingGroup): SettingDefinition<Stop
 }
 
 /**
+ * The departure cities to search from when the customer's does not sell a direction (stage 9,
+ * part 3): one field, `cities`, the names by commas (the editor of texts, as the stop-list).
+ */
+export const FALLBACK_DEPARTURE_FIELDS = ['cities'] as const;
+export type FallbackDepartures = Readonly<
+  Record<(typeof FALLBACK_DEPARTURE_FIELDS)[number], string>
+>;
+/** The cities the AI looks at, at most, and the longest text of the field. */
+export const FALLBACK_DEPARTURES_MAX = 5;
+export const FALLBACK_DEPARTURES_TEXT_MAX = 200;
+
+function fallbackDeparturesSetting(group: SettingGroup): SettingDefinition<FallbackDepartures> {
+  return {
+    group,
+    schema: z.object({
+      cities: z
+        .string()
+        .trim()
+        .max(FALLBACK_DEPARTURES_TEXT_MAX)
+        .refine((text) => fallbackCities(text).length <= FALLBACK_DEPARTURES_MAX, {
+          message: `At most ${FALLBACK_DEPARTURES_MAX} cities`,
+        }),
+    }),
+    default: Object.freeze({ cities: 'Алматы' }),
+    input: {
+      kind: 'texts',
+      fields: [...FALLBACK_DEPARTURE_FIELDS],
+      maxLength: FALLBACK_DEPARTURES_TEXT_MAX,
+    },
+  };
+}
+
+/** The cities of the text of `search.fallbackDepartures`: by commas, trimmed, each once. */
+export function fallbackCities(text: string): string[] {
+  const cities: string[] = [];
+  for (const city of text.split(',').map((one) => one.trim())) {
+    if (city !== '' && !cities.some((known) => known.toLowerCase() === city.toLowerCase())) {
+      cities.push(city);
+    }
+  }
+  return cities;
+}
+
+/**
  * The agency's notes on the seasons and the flights of the directions (stage 9, part 1): one field,
  * `notes`, the text `suggest_destinations` gives the AI. The default is the agency's words of
  * 2026-11-04 and 2026-11-12.
@@ -385,6 +433,12 @@ export const SETTINGS = {
   'search.cacheMinutes': integerSetting('search', { min: 0, max: 60, unit: 'minutes' }, 5),
   /** How many of the best offers of a search the AI gets. */
   'search.offersForAi': integerSetting('search', { min: 1, max: 20, unit: 'count' }, 8),
+  /**
+   * The departure cities the AI searches from when the customer's does not sell the direction, or
+   * every supplier of it failed (stage 9, part 3: Thailand is sold from Almaty, not Bishkek): the
+   * names by commas, the first that sells it is taken; FALLBACK_DEPARTURES_MAX at most.
+   */
+  'search.fallbackDepartures': fallbackDeparturesSetting('search'),
   /*
    * The hotels across the suppliers (stage 6, part 5c): the pages of the hotels at Kompas and the
    * links at Booking.com. On by default: the owner asked for exactly this behaviour.
@@ -397,8 +451,8 @@ export const SETTINGS = {
    * Hotels searched for a page with reviews a day, at most (about $0.01 a search over the tokens,
    * two searches at most a hotel); half of them at night, the hotels of the recent searches (part 5h).
    */
-  'hotels.bookingDailyLimit': integerSetting('hotels', { min: 0, max: 1000, unit: 'count' }, 200),
-  /** The AI sends the customer photos of a hotel (up to three, from its page at Kompas) through WhatsApp. */
+  'hotels.bookingDailyLimit': integerSetting('hotels', { min: 0, max: 1000, unit: 'count' }, 100),
+  /** The AI sends the customer photos of a hotel (up to three, from its page at Kompas), in any channel. */
   'hotels.sendPhotos': switchSetting('hotels', true),
   /** Som per unit of a supplier's currency, for the som price shown next to it. */
   'business.kgsRates': kgsRatesSetting('business'),
@@ -428,7 +482,8 @@ export const SETTINGS = {
   /**
    * A message of the customer older than this when it is stored — the reconcile found it after an
    * outage, or WAHA delivered it late — is not the AI's to answer: the conversation is marked for a
-   * manager (spec, section 8 «Сверка»; stage 3, part 5).
+   * manager (spec, section 8 «Сверка»; stage 3, part 5). WhatsApp's only since stage 9, part 3:
+   * Instagram has `instagram.maxReplyAgeMinutes`.
    */
   'whatsapp.maxReplyAgeMinutes': integerSetting(
     'whatsapp',
@@ -461,6 +516,16 @@ export const SETTINGS = {
   'whatsapp.typingMinSeconds': integerSetting('whatsapp', { min: 0, max: 30, unit: 'seconds' }, 2),
   /** The longest; a longer reply types this long. 0 — replies go at once, without typing. */
   'whatsapp.typingMaxSeconds': integerSetting('whatsapp', { min: 0, max: 60, unit: 'seconds' }, 8),
+  /**
+   * The same as `whatsapp.maxReplyAgeMinutes`, of Instagram (stage 9, part 3; the audit of
+   * 2026-11-13: its webhook brought messages up to 52 minutes late, and the AI's 30 minutes left
+   * three questions unanswered). Older — the conversation is marked for a manager.
+   */
+  'instagram.maxReplyAgeMinutes': integerSetting(
+    'instagram',
+    { min: 5, max: 1440, unit: 'minutes' },
+    120,
+  ),
   /**
    * How long the channel may stay without an event of a listed chat before the watchdog restarts
    * the session; 0 — never (stage 3: the owner's personal number with a few test numbers is quiet

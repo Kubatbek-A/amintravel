@@ -543,7 +543,9 @@ function TextsField({
               ? t(`settings.edit.stoppedDestinations.${field}`)
               : settingKey === 'ai.seasonNotes' && field === 'notes'
                 ? t('settings.edit.seasonNotes.notes')
-                : field
+                : settingKey === 'search.fallbackDepartures' && field === 'cities'
+                  ? t('settings.edit.fallbackDepartures.cities')
+                  : field
       }
       description={t('settings.edit.textHint', { max: input.maxLength })}
       rows={settingKey === 'ai.seasonNotes' ? 9 : 3}

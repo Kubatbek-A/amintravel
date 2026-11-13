@@ -311,7 +311,8 @@ describe('the turns of the AI', () => {
     it.each([
       ['not_ai', { mode: 'human' as const }],
       ['closed', { status: 'closed' as const }],
-      ['attention', { attention: 'late_message' as const, attentionAt: new Date() }],
+      // A mark of a late message is lifted by one in time (stage 9, part 3): another kind here.
+      ['attention', { attention: 'ai_failed' as const, attentionAt: new Date() }],
     ])(
       'does not start when the conversation is %s, and nothing is due any more',
       async (reason, set) => {

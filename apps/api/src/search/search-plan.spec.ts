@@ -9,6 +9,7 @@ import {
   planRequests,
   queryHash,
   SEARCH_TIME_ZONE,
+  spansNewYear,
   splitDates,
 } from './search-plan.js';
 
@@ -104,6 +105,16 @@ describe('the key of the cache of a search of one hotel (stage 9, part 1)', () =
 });
 
 describe('dates', () => {
+  it('tells a trip with the night of the New Year in it: the 31st of December before the return (stage 9, part 3)', () => {
+    expect(spansNewYear('2026-12-25', 7)).toBe(true);
+    expect(spansNewYear('2026-12-20', 7)).toBe(false);
+    expect(spansNewYear('2026-12-31', 1)).toBe(true);
+    // The return on the 31st: the New Year at home.
+    expect(spansNewYear('2026-12-24', 7)).toBe(false);
+    expect(spansNewYear('2027-01-01', 7)).toBe(false);
+    expect(spansNewYear('2026-12-22', 10)).toBe(true);
+  });
+
   it('takes today in Bishkek, six hours ahead of UTC', () => {
     expect(SEARCH_TIME_ZONE).toBe('Asia/Bishkek');
     expect(dateIn(SEARCH_TIME_ZONE, new Date('2026-10-07T18:30:00Z'))).toBe('2026-10-08');

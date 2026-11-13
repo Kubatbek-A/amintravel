@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { ChannelSendError, type OutgoingMessage } from '../channel-gateway.js';
+import {
+  ChannelSendError,
+  MediaUnavailableError,
+  type OutgoingMessage,
+} from '../channel-gateway.js';
 import { Secret } from '../../config/secret.js';
 import { ZernioCallError, ZernioClient } from './zernio-client.js';
 import { ZERNIO_ECHO_WINDOW_MS, ZernioGateway } from './zernio-gateway.js';
@@ -134,7 +138,8 @@ describe('the Zernio gateway', () => {
         new ZernioCallError('send', 403, 'platform_error', 'platform_api_error'),
         { retryable: false },
       ],
-      [new ZernioCallError('send', 429), { retryable: true }],
+      [new ZernioCallError('send', 429), { retryable: true, rateLimited: true }],
+      [new ZernioCallError('send', 409), { retryable: true, rateLimited: false }],
       [new ZernioCallError('send', 503), { retryable: false, outcomeUnknown: true }],
       [new ZernioCallError('send', undefined), { retryable: false, outcomeUnknown: true }],
     ];
@@ -259,6 +264,114 @@ describe('the Zernio client', () => {
       attachmentType: 'image',
       messagingType: 'MESSAGE_TAG',
       messageTag: 'HUMAN_AGENT',
+    });
+  });
+
+  describe('a voice message or a photo of the customer (stage 9, part 3)', () => {
+    const inbound = (attachments: unknown[], text = '') => ({
+      id: 'event-5',
+      event: 'message.received',
+      payload: {
+        address: 'zernio:conv-1',
+        platformMessageId: 'mid-5',
+        text,
+        sentAt: 1_000,
+        attachments,
+      },
+    });
+    const AUDIO = {
+      type: 'audio',
+      mimeType: 'audio/mp4',
+      url: 'https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1',
+    };
+    const IMAGE = { type: 'image', url: 'https://scontent.cdninstagram.com/v/t51/1.jpg' };
+
+    it('reads a voice message, a photo with its caption, a video and a share by their kinds', async () => {
+      const { gateway } = gatewayOf();
+      const one = async (attachments: unknown[], text = '') =>
+        (
+          (await gateway.interpret(inbound(attachments, text)))[0] as {
+            message: Record<string, unknown>;
+          }
+        ).message;
+
+      expect(await one([AUDIO])).toMatchObject({
+        type: 'audio',
+        text: null,
+        attachments: [{ mimeType: 'audio/mp4' }],
+      });
+      expect(await one([IMAGE], 'Такой номер')).toMatchObject({
+        type: 'image',
+        text: 'Такой номер',
+        attachments: [{}],
+      });
+      expect(await one([{ type: 'sticker', url: IMAGE.url }])).toMatchObject({ type: 'image' });
+      // Not read: the turn sees its mark and asks for a text.
+      expect(
+        await one([{ type: 'video', url: 'https://video.cdninstagram.com/1.mp4' }]),
+      ).toMatchObject({
+        type: 'video',
+        text: null,
+      });
+      expect(await one([{ type: 'story_mention' }])).toMatchObject({ type: 'other' });
+      expect(
+        await one([{ type: 'video', url: 'https://video.cdninstagram.com/1.mp4' }]),
+      ).not.toHaveProperty('attachments');
+    });
+
+    it('fetches the file of the CDN of Instagram, without a redirect, and nothing from elsewhere', async () => {
+      const asked: { url: string; redirect: string | undefined }[] = [];
+      const gateway = new ZernioGateway(
+        { sendText: () => Promise.resolve(), sendImage: () => Promise.resolve() },
+        Date.now,
+        (url, init) => {
+          asked.push({ url, redirect: init.redirect });
+          return Promise.resolve(
+            new Response('voice', { status: 200, headers: { 'content-type': 'audio/mp4' } }),
+          );
+        },
+      );
+
+      const file = await gateway.fetchMedia(inbound([AUDIO]), 0, signal);
+      expect(file.mimeType).toBe('audio/mp4');
+      expect(asked).toEqual([{ url: AUDIO.url, redirect: 'error' }]);
+      for (const url of [
+        'http://lookaside.fbsbx.com/a',
+        'https://127.0.0.1/a',
+        'https://evil.example/fbsbx.com',
+        'https://fbsbx.com.evil.example/a',
+        'https://evilcdninstagram.com/a',
+        'https://cdninstagram.com.evil.io/a',
+        'https://cdninstagram.com@evil.example/a',
+        'https://lookaside.fbsbx.com:8443/a',
+        'https://[::1]/a',
+        'https://xn--cdninstagram-xyz.com/a',
+        // Zernio's docs give Instagram's files as Meta's CDN links only (stage 9, part 3 review).
+        'https://media.zernio.com/a.ogg',
+      ]) {
+        await expect(
+          gateway.fetchMedia(inbound([{ type: 'audio', url }]), 0, signal),
+        ).rejects.toBeInstanceOf(MediaUnavailableError);
+      }
+      await expect(gateway.fetchMedia(inbound([AUDIO]), 1, signal)).rejects.toBeInstanceOf(
+        MediaUnavailableError,
+      );
+    });
+
+    it('takes a gone file and a page instead of a file for a file that is not there', async () => {
+      for (const response of [
+        new Response('', { status: 404 }),
+        new Response('<html>', { status: 200, headers: { 'content-type': 'text/html' } }),
+      ]) {
+        const gateway = new ZernioGateway(
+          { sendText: () => Promise.resolve(), sendImage: () => Promise.resolve() },
+          Date.now,
+          () => Promise.resolve(response),
+        );
+        await expect(gateway.fetchMedia(inbound([AUDIO]), 0, signal)).rejects.toBeInstanceOf(
+          MediaUnavailableError,
+        );
+      }
     });
   });
 });

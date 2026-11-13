@@ -110,6 +110,8 @@ describe('a SAMO price as an offer', () => {
             hotelAttributes: ['Рекомендуем', 'Семейный', 'Молодежный', 'Активный'],
             roomNote: 'Прекрасный двухместный номер',
             receivingParty: 'Travel Profi',
+            // `listTime` of the example (stage 9, part 3).
+            departureTimes: ['18:00', '22:30'],
           },
         },
       ],
@@ -218,6 +220,32 @@ describe('a SAMO price as an offer', () => {
       cancelPenaltyCurrency: 'USD',
       flight: 'FZ 1660 FRU-DXB 05:40',
     });
+  });
+
+  it('keeps the times of the flights there and the kind of the package (stage 9, part 3)', () => {
+    const whole = one({ listTime: '01:40, 22:30', packetType: '0' }).details;
+    expect(whole).toMatchObject({ departureTimes: ['01:40', '22:30'] });
+    // The whole package, as every live price: nothing to say.
+    expect(whole).not.toHaveProperty('packetType');
+    expect(one({ listTime: '1:40;05:05 ', packetType: 2 }).details).toMatchObject({
+      departureTimes: ['01:40', '05:05'],
+      packetType: 2,
+    });
+    // Garbled or absent: nothing kept, and the price is still read.
+    for (const garbled of [
+      { listTime: '' },
+      { listTime: 'утром' },
+      { listTime: '25:99' },
+      { listTime: ['01:40'] },
+      { packetType: 'full' },
+      { packetType: 7 },
+    ]) {
+      const details = one({ listTime: '', ...garbled }).details;
+      expect(details).not.toHaveProperty('departureTimes');
+      expect(details).not.toHaveProperty('packetType');
+    }
+    const many = one({ listTime: '01:00, 02:00, 03:00, 04:00, 05:00, 06:00' }).details;
+    expect(many['departureTimes']).toEqual(['01:00', '02:00', '03:00', '04:00']);
   });
 
   it('keeps a link to the supplier only when it is https, and nothing of a field of another form', () => {

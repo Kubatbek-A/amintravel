@@ -5,7 +5,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Secret } from '../src/config/secret.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
-import { offers, searches, supplierDepartures, suppliers } from '../src/db/schema.js';
+import {
+  offers,
+  searches,
+  supplierCountries,
+  supplierDepartures,
+  supplierRoutes,
+  suppliers,
+} from '../src/db/schema.js';
 import { HotelLinks } from '../src/hotels/hotel-links.js';
 import { HotelMatches } from '../src/hotels/hotel-matches.js';
 import { KompasPages } from '../src/hotels/kompas-pages.js';
@@ -682,6 +689,86 @@ describe('SearchService', () => {
     });
     expect((await service.offersPage(found.searchId, 2))?.offers).toEqual([]);
     expect(await service.offersPage('0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', 1)).toBeUndefined();
+  });
+
+  it('gives the AI one offer of a hotel — its cheapest room with a window — by price, with why each is in its list (stage 9, part 3)', async () => {
+    answer(kompasFake, [
+      { hotelKey: '1001', hotel: 'Kompas Five', price: 900, fields: { id: '0x5a' } },
+      {
+        hotelKey: '1001',
+        hotel: 'Kompas Five',
+        price: 650,
+        fields: { id: '0x5b', room: 'Standard NO WINDOW' },
+      },
+      { hotelKey: '1002', hotel: 'Kompas Four', price: 500, fields: { id: '0x4a' } },
+    ]);
+
+    const found = await serviceWith().search(
+      { ...QUERY, checkIn: { from: daysFromToday(44), to: daysFromToday(50) } },
+      { forAi: true, pageSize: 5 },
+    );
+
+    if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+    searchIds.push(found.searchId);
+    expect(found.offers.map((offer) => [offer.hotel, offer.price])).toEqual([
+      ['Kompas Four', 500],
+      ['Crystal Four', 800],
+      ['Kompas Five', 900],
+      // No som rate: after every offer that has a som price, as in the search.
+      ['Crystal Roubles', 60_000],
+    ]);
+    expect(found.picks).toEqual(
+      Object.fromEntries(found.offers.map((offer, at) => [offer.id, at < 2 ? 'cheapest' : 'more'])),
+    );
+    // The panel's search has every offer, and no picks.
+    const panel = await results({ checkIn: { from: daysFromToday(44), to: daysFromToday(50) } });
+    expect(panel.picks).toBeUndefined();
+  });
+
+  describe('a country spelled another way, of a supplier switched off (stage 9, part 3)', () => {
+    // Kompas sells «Таиланд» from Osh; Crystal Bay — «Тайланд», as the customer writes it, from
+    // Bishkek, but Crystal Bay is switched off (the case of Voyager on the server, 2026-11-13).
+    beforeAll(async () => {
+      await db.insert(supplierCountries).values([
+        { supplierId: ids.kompas, externalId: '70', name: 'Таиланд', latinName: 'Thailand' },
+        { supplierId: ids.crystalbay, externalId: '71', name: 'Тайланд' },
+      ]);
+      await db.insert(supplierRoutes).values([
+        { supplierId: ids.kompas, departureExternalId: '2', countryExternalId: '70' },
+        { supplierId: ids.crystalbay, departureExternalId: '7', countryExternalId: '71' },
+      ]);
+      await db.update(suppliers).set({ enabled: false }).where(eq(suppliers.id, ids.crystalbay));
+    });
+    afterAll(async () => {
+      await db.update(suppliers).set({ enabled: true }).where(eq(suppliers.id, ids.crystalbay));
+      await db
+        .delete(supplierRoutes)
+        .where(inArray(supplierRoutes.countryExternalId, ['70', '71']));
+      await db.delete(supplierCountries).where(inArray(supplierCountries.externalId, ['70', '71']));
+    });
+
+    it('finds the country of a supplier switched on by its other spelling, never the one switched off', async () => {
+      const service = serviceWith();
+
+      expect(await service.departuresTo('Тайланд')).toEqual(['Ош']);
+      expect(await service.departuresTo('таиланд')).toEqual(['Ош']);
+      expect(await service.departuresTo('Марс')).toEqual([]);
+      // From Bishkek only the supplier switched off sells it: not sold.
+      expect(await search({ country: 'Тайланд' })).toMatchObject({
+        kind: 'unknown',
+        field: 'country',
+      });
+      expect(priceRequests(crystalFake)).toEqual([]);
+      const fromOsh = await results({
+        departure: 'Ош',
+        country: 'Тайланд',
+        checkIn: { from: daysFromToday(46), to: daysFromToday(52) },
+      });
+      expect(fromOsh.suppliers.map((one) => one.supplier)).toEqual(['kompas']);
+      expect(priceRequests(kompasFake).map((request) => request.params)).toEqual([
+        expect.objectContaining({ TOWNFROMINC: '2', STATEINC: '70' }),
+      ]);
+    });
   });
 
   describe('a search of one hotel (stage 9, part 1)', () => {

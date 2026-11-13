@@ -54,6 +54,14 @@ const isNamed = (row: NamedRow, name: string): boolean =>
   (row.latinName !== null && normalizeName(row.latinName) === name);
 
 /**
+ * A name as spelled loosely (stage 9, part 3: the customer's «Тайланд» is the catalog's «Таиланд»):
+ * normalized, «й» read as «и». Only when no row has the name as written.
+ */
+export const looseName = (name: string): string => normalizeName(name).replaceAll('й', 'и');
+const isLooselyNamed = (row: NamedRow, name: string): boolean =>
+  looseName(row.name) === name || (row.latinName !== null && looseName(row.latinName) === name);
+
+/**
  * The answer to an unknown name: the names that would work there, as the search form lists them
  * (distinctNames: each once, written as the first supplier in `order` writes it).
  */
@@ -130,10 +138,14 @@ export class SearchCatalog {
       ),
     );
     const country = normalizeName(query.country);
+    // The name as written; else as spelled loosely (only the suppliers switched on are here).
+    const named = sold.some((row) => isNamed(row, country))
+      ? (row: NamedRow) => isNamed(row, country)
+      : (row: NamedRow) => isLooselyNamed(row, looseName(query.country));
     const plans: SupplierPlan[] = [];
     for (const searchable of suppliers) {
       const [route] = sold
-        .filter((row) => row.supplierId === searchable.supplier.id && isNamed(row, country))
+        .filter((row) => row.supplierId === searchable.supplier.id && named(row))
         .sort(
           (one, other) =>
             compareIds(one.departureId, other.departureId) ||
@@ -157,6 +169,56 @@ export class SearchCatalog {
     if (meals) return meals;
     await this.#starGroups(query, plans);
     return { kind: 'matched', plans };
+  }
+
+  /**
+   * The departure cities a supplier switched on sells `country` from (stage 9, part 3: the AI
+   * searches from another city when the customer's does not sell it): active cities, routes and
+   * countries; the name as written or spelled loosely; each city once, as distinctNames writes it.
+   */
+  async departuresTo(country: string, suppliers: readonly SearchableSupplier[]): Promise<string[]> {
+    const ids = suppliers.map(({ supplier }) => supplier.id);
+    if (ids.length === 0) return [];
+    const rows = await this.db
+      .select({
+        supplierId: supplierDepartures.supplierId,
+        externalId: supplierDepartures.externalId,
+        name: supplierDepartures.name,
+        latinName: supplierDepartures.latinName,
+        countryName: supplierCountries.name,
+        countryLatinName: supplierCountries.latinName,
+      })
+      .from(supplierRoutes)
+      .innerJoin(
+        supplierDepartures,
+        and(
+          eq(supplierDepartures.supplierId, supplierRoutes.supplierId),
+          eq(supplierDepartures.externalId, supplierRoutes.departureExternalId),
+          sql`${supplierDepartures.active}`,
+        ),
+      )
+      .innerJoin(
+        supplierCountries,
+        and(
+          eq(supplierCountries.supplierId, supplierRoutes.supplierId),
+          eq(supplierCountries.externalId, supplierRoutes.countryExternalId),
+          sql`${supplierCountries.active}`,
+        ),
+      )
+      .where(and(inArray(supplierRoutes.supplierId, ids), sql`${supplierRoutes.active}`));
+    const wanted = looseName(country);
+    const selling = rows.filter((row) =>
+      isLooselyNamed(
+        {
+          supplierId: row.supplierId,
+          externalId: row.externalId,
+          name: row.countryName,
+          latinName: row.countryLatinName,
+        },
+        wanted,
+      ),
+    );
+    return distinctNames(selling, ids);
   }
 
   /** The resorts asked for as each supplier's ids; an unknown one is the answer. */

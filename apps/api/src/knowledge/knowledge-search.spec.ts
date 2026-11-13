@@ -84,6 +84,8 @@ describe('what the search gives the AI', () => {
     });
     expect(none).toEqual({ status: 'not_found', articles: [], message: KNOWLEDGE_NOT_FOUND });
     expect(KNOWLEDGE_NOT_FOUND).toContain('менеджер');
+    // Stage 9, part 3 (ai-eval ru-56): an answer of the hotel's text is not handed over.
+    expect(KNOWLEDGE_NOT_FOUND).toContain('Если ответ есть в get_hotel_info или get_offer_details');
     expect(KnowledgeSearchResponseSchema.parse(found)).toEqual(found);
     expect(KnowledgeSearchResponseSchema.parse(none)).toEqual(none);
   });

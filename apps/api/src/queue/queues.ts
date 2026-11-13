@@ -150,6 +150,11 @@ export interface MessageSendJob {
    * The first claim types only what is left of the typing time; a later job types it whole.
    */
   typingSince?: string;
+  /**
+   * How many times the message waited out the channel's limit of messages (stage 9, part 3):
+   * the next wait is RATE_LIMIT_WAITS_MS of it; after the last the message fails.
+   */
+  rateLimitWaits?: number;
 }
 export interface MediaFetchJob {
   /** `attachments.id`. */

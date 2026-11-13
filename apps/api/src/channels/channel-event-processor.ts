@@ -5,7 +5,7 @@ import { ConversationsStore } from '../conversations/conversations-store.js';
 import { MessageChanges } from '../conversations/message-changes.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import { attachments, channelEvents } from '../db/schema.js';
+import { attachments, type Channel, channelEvents } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
 import { mediaFetchQueue } from '../queue/queues.js';
 import { TerminalJobError } from '../queue/terminal-job-error.js';
@@ -17,6 +17,7 @@ import {
   type ChannelGateway,
   type ChannelUpdate,
 } from './channel-gateway.js';
+import { isLateMessage } from './late-message.js';
 
 /**
  * How long a change of a message that is not stored yet (an edit, a deletion, a receipt or a
@@ -161,7 +162,9 @@ export class ChannelEventProcessor {
           update.kind === 'inbound'
             ? await this.store.recordInbound({
                 ...update.message,
-                ...((await this.#late(update.message.occurredAt)) ? { late: true } : {}),
+                ...((await this.#late(update.message.channel, update.message.occurredAt))
+                  ? { late: true }
+                  : {}),
               })
             : await this.store.recordFromPhone(update.message);
         if (result.outcome === 'refused') return result.outcome;
@@ -200,9 +203,12 @@ export class ChannelEventProcessor {
   }
 
   /** Whether a message of the customer written at `occurredAt` is too old for the AI to answer. */
-  async #late(occurredAt: Date): Promise<boolean> {
-    const minutes = await this.settings.get('whatsapp.maxReplyAgeMinutes');
-    return Date.now() - occurredAt.getTime() > minutes * 60_000;
+  async #late(channel: Channel, occurredAt: Date): Promise<boolean> {
+    const [whatsapp, instagram] = await Promise.all([
+      this.settings.get('whatsapp.maxReplyAgeMinutes'),
+      this.settings.get('instagram.maxReplyAgeMinutes'),
+    ]);
+    return isLateMessage(channel, occurredAt, { whatsapp, instagram });
   }
 
   /**

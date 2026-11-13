@@ -52,7 +52,8 @@ const status = (
 /** The rules of system.watch (stage 6, part 2; the map of stage 6, section 3б). */
 describe('the rules of the alerts', () => {
   it('reads every rule of the map, and the probe only by hand', () => {
-    expect(WATCHED_KINDS).toHaveLength(17);
+    // Stage 9, part 3: `model_rate_limited`.
+    expect(WATCHED_KINDS).toHaveLength(18);
     expect(WATCHED_KINDS).not.toContain('probe');
   });
 
@@ -110,6 +111,8 @@ describe('the rules of the alerts', () => {
       lastKeyAt: null,
       lastOkAt: ago(HOUR),
       failedRuns: 0,
+      rateLimited: 0,
+      rateLimitedRecent: 0,
     };
     expect(verdict({ openai }, 'openai_quota')).toEqual({ code: 'quota_exceeded', value: null });
     expect(verdict({ openai }, 'openai_key')).toBeNull();
@@ -128,12 +131,43 @@ describe('the rules of the alerts', () => {
 
   it('the AI fails: 3 passes within 15 minutes open it, none closes it', () => {
     const runs = (failedRuns: number) => ({
-      openai: { lastQuotaAt: null, lastKeyAt: null, lastOkAt: null, failedRuns },
+      openai: {
+        lastQuotaAt: null,
+        lastKeyAt: null,
+        lastOkAt: null,
+        failedRuns,
+        rateLimited: 0,
+        rateLimitedRecent: 0,
+      },
     });
     expect(verdict(runs(2), 'ai_failing')).toBeNull();
     expect(verdict(runs(3), 'ai_failing')).toEqual({ code: null, value: 3 });
     expect(verdict(runs(1), 'ai_failing', open('ai_failing'))).toEqual({ code: null, value: 1 });
     expect(verdict(runs(0), 'ai_failing', open('ai_failing'))).toBeNull();
+  });
+
+  it('the limit of the model: 3 passes in a row within 10 minutes open it, the first success closes it (stage 9, part 3)', () => {
+    const limited = (rateLimited: number, rateLimitedRecent = rateLimited) => ({
+      openai: {
+        lastQuotaAt: null,
+        lastKeyAt: null,
+        lastOkAt: null,
+        failedRuns: 0,
+        rateLimited,
+        rateLimitedRecent,
+      },
+    });
+    expect(verdict(limited(2), 'model_rate_limited')).toBeNull();
+    expect(verdict(limited(3), 'model_rate_limited')).toEqual({ code: null, value: 3 });
+    expect(verdict(limited(5), 'model_rate_limited')).toEqual({ code: null, value: 5 });
+    // Three since the last success, but not within 10 minutes: not yet.
+    expect(verdict(limited(3, 1), 'model_rate_limited')).toBeNull();
+    // Open: stays while no pass succeeded since; a success leaves none since it.
+    expect(verdict(limited(1, 0), 'model_rate_limited', open('model_rate_limited'))).toEqual({
+      code: null,
+      value: 1,
+    });
+    expect(verdict(limited(0), 'model_rate_limited', open('model_rate_limited'))).toBeNull();
   });
 
   it('the daily limit of the AI: spent or not', () => {

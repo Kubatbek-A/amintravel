@@ -27,6 +27,8 @@ import type { Channel, Message } from '../../db/schema.js';
 import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
 import type { HotelCandidate, HotelFinder } from '../../search/hotel-finder.js';
 import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hotel-variants.js';
+import { pickOffers } from '../../search/offer-pick.js';
+import { looseName } from '../../search/search-catalog.js';
 import { addDays, dateIn, normalizeName, SEARCH_TIME_ZONE } from '../../search/search-plan.js';
 import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
 import { type SearchOptions, SearchQueryError } from '../../search/search.service.js';
@@ -71,6 +73,64 @@ export const EVAL_HOTEL_SUPPLIES = ['found', 'other_dates', 'none', 'several', '
 export type EvalHotelSupply = (typeof EVAL_HOTEL_SUPPLIES)[number];
 /** The prices of the dates of a hotel the customer names: nobody could guess them. */
 const EVAL_HOTEL_DATE_PRICES = [1_377, 1_318, 1_442] as const;
+/**
+ * The dates the hotels of a dialogue are sold on (stage 9, part 3): none — the first date of the
+ * window; `new_year` — the 20th of December (the return before the New Year) and, dearer by
+ * EVAL_NEW_YEAR_EXTRA, the 27th (the New Year in the trip), as the owner's dialogues had them.
+ */
+export const EVAL_DATES = ['new_year'] as const;
+export type EvalDates = (typeof EVAL_DATES)[number];
+/** How much dearer a departure with the New Year in the trip is: a sum nobody could guess. */
+export const EVAL_NEW_YEAR_EXTRA = 611;
+
+/** What a dialogue finds beside its supply: the hotel named, the channel, the dates sold. */
+export interface EvalDialogueMore {
+  hotelSupply?: EvalHotelSupply;
+  channel?: Channel;
+  dates?: EvalDates;
+  /**
+   * The cities a country of the dialogue is sold from (stage 9, part 3); a country not here is
+   * sold from every city. A country here other than Turkey has EVAL_THAILAND_HOTELS.
+   */
+  routes?: Readonly<Record<string, readonly string[]>>;
+  /** The tours give the time of the flight there (stage 9, part 3: `listTime`). */
+  flightTimes?: boolean;
+}
+
+/** The time of the flight there of the tours of a dialogue of `flightTimes`: made up. */
+export const EVAL_DEPARTURE_TIME = '01:40';
+
+/** The hotels of Thailand of a dialogue of routes (stage 9, part 3): made up. */
+export const EVAL_THAILAND_HOTELS = [
+  {
+    hotel: 'Andaman Bay Resort',
+    resort: 'Пхукет',
+    stars: 4,
+    room: 'Deluxe',
+    meal: 'BB',
+    price: 1_973,
+  },
+  {
+    hotel: 'Patong Palm Hotel',
+    resort: 'Пхукет',
+    stars: 5,
+    room: 'Superior',
+    meal: 'BB',
+    price: 2_461,
+  },
+] as const;
+/** A hotel of the test dialogues. */
+interface EvalHotel {
+  hotel: string;
+  resort: string;
+  stars: number;
+  room: string;
+  meal: string;
+  price: number;
+}
+/** Names as spelled loosely, as the catalog reads them (looseName). */
+const sameLoosely = (one: string, other: string): boolean => looseName(one) === looseName(other);
+
 /** What the recheck of `create_lead` finds: the same price, a new one, or the offer gone. */
 export const EVAL_RECHECKS = ['same', 'changed', 'unavailable'] as const;
 export type EvalRecheck = (typeof EVAL_RECHECKS)[number];
@@ -258,7 +318,7 @@ export class EvalDialogue {
     /** The prompts of this dialogue's turns; none — the world's. */
     readonly prompts?: ActivePrompts,
     /** What `find_hotel_tours` finds, and the channel of the conversation (stage 9, part 1). */
-    readonly more: { hotelSupply?: EvalHotelSupply; channel?: Channel } = {},
+    readonly more: EvalDialogueMore = {},
   ) {
     this.#clock = start.getTime();
   }
@@ -402,7 +462,7 @@ export class EvalWorld {
     supply: EvalSupply,
     recheck: EvalRecheck,
     prompts?: ActivePrompts,
-    more: { hotelSupply?: EvalHotelSupply; channel?: Channel } = {},
+    more: EvalDialogueMore = {},
   ): EvalDialogue {
     const dialogue = new EvalDialogue(supply, recheck, this.config.now(), prompts, more);
     this.#dialogues.set(dialogue.id, dialogue);
@@ -447,6 +507,18 @@ export class EvalWorld {
       return Promise.resolve(destinationsInWindow(rows, window));
     },
   };
+
+  /**
+   * The cities a country is sold from (SearchService's `departuresTo`, stage 9, part 3): those of
+   * the routes of the dialogue whose turn runs, else every city of the world.
+   */
+  departuresTo(country: string): Promise<string[]> {
+    if (!EVAL_COUNTRIES.some((name) => sameLoosely(name, country))) return Promise.resolve([]);
+    const routed = Object.entries(this.#active?.more.routes ?? {}).find(([name]) =>
+      sameLoosely(name, country),
+    );
+    return Promise.resolve([...(routed?.[1] ?? EVAL_DEPARTURES)]);
+  }
 
   readonly hotelFinder: Pick<HotelFinder, 'find'> = {
     find: (name) => Promise.resolve(this.#findHotel(name)),
@@ -495,7 +567,6 @@ export class EvalWorld {
         ]),
       );
     }
-    const resorts = [...new Set(EVAL_HOTELS.map((hotel) => hotel.resort))].sort();
     const unknown = (
       field: 'departure' | 'country' | 'resorts' | 'meals',
       values: string[],
@@ -505,15 +576,27 @@ export class EvalWorld {
     if (!known(query.departure, EVAL_DEPARTURES)) {
       return unknown('departure', [query.departure], EVAL_DEPARTURES);
     }
-    if (!known(query.country, EVAL_COUNTRIES)) {
+    if (!EVAL_COUNTRIES.some((name) => sameLoosely(name, query.country))) {
       return unknown('country', [query.country], EVAL_COUNTRIES);
     }
+    const dialogue = this.#dialogue(options.conversationId);
+    const routed = Object.entries(dialogue.more.routes ?? {}).find(([country]) =>
+      sameLoosely(country, query.country),
+    );
+    // Not sold from this city in this dialogue (stage 9, part 3): as the real catalog answers.
+    if (routed !== undefined && !known(query.departure, routed[1])) {
+      return unknown('country', [query.country], EVAL_COUNTRIES);
+    }
+    const sold: readonly EvalHotel[] =
+      routed !== undefined && !sameLoosely(routed[0], EVAL_COUNTRY)
+        ? EVAL_THAILAND_HOTELS
+        : EVAL_HOTELS;
+    const resorts = [...new Set(sold.map((hotel) => hotel.resort))].sort();
     const strangeResorts = query.resorts.filter((resort) => !known(resort, resorts));
     if (strangeResorts.length > 0) return unknown('resorts', strangeResorts, resorts);
     const strangeMeals = query.meals.filter((meal) => !known(meal, EVAL_MEALS));
     if (strangeMeals.length > 0) return unknown('meals', strangeMeals, EVAL_MEALS);
 
-    const dialogue = this.#dialogue(options.conversationId);
     if (options.hotel !== undefined) return this.#hotelSearch(query, options, dialogue, now);
     const supplier: SearchSupplierStatus = {
       supplier: EVAL_SUPPLIER,
@@ -526,25 +609,69 @@ export class EvalWorld {
       busy: false,
       skipReason: null,
     };
-    const hotels =
-      dialogue.supply !== 'found' || !sameName(query.country, EVAL_COUNTRY)
+    const hotels: readonly EvalHotel[] =
+      dialogue.supply !== 'found' ||
+      (!sameName(query.country, EVAL_COUNTRY) && sold === EVAL_HOTELS)
         ? []
-        : EVAL_HOTELS.filter(
-            (hotel) =>
-              (query.resorts.length === 0 || known(hotel.resort, query.resorts)) &&
-              (query.meals.length === 0 || known(hotel.meal, query.meals)) &&
-              (query.stars.length === 0 || query.stars.includes(hotel.stars)) &&
-              this.#withinBudget(hotel.price, query.budget),
-          ).sort((a, b) => a.price - b.price);
+        : sold
+            .filter(
+              (hotel) =>
+                (query.resorts.length === 0 || known(hotel.resort, query.resorts)) &&
+                (query.meals.length === 0 || known(hotel.meal, query.meals)) &&
+                (query.stars.length === 0 || query.stars.includes(hotel.stars)) &&
+                this.#withinBudget(hotel.price, query.budget),
+            )
+            .sort((a, b) => a.price - b.price);
     const searchId = randomUUID();
     this.#departures.set(searchId, query.departure);
     this.#windows.set(searchId, query.checkIn);
     const offers = hotels.map((hotel, index) => {
-      const offer = this.#offer(hotel, query, searchId, index + 1, now);
+      const sold = this.#soldOn(dialogue, query);
+      const made = this.#offer(
+        { ...hotel, price: hotel.price + sold.extra },
+        { ...query, checkIn: { from: sold.date, to: sold.date } },
+        searchId,
+        index + 1,
+        now,
+      );
+      const offer =
+        dialogue.more.flightTimes === true
+          ? {
+              ...made,
+              raw: {
+                departureTimes: [EVAL_DEPARTURE_TIME],
+                checkOut: addDays(made.checkIn, made.nights),
+              },
+            }
+          : made;
       this.#offers.set(offer.id, offer);
       return offer;
     });
     supplier.offers = offers.length;
+    // The AI's list is picked as the real search picks it (stage 9, part 3); no hotel is rated.
+    const picked =
+      options.forAi === true
+        ? pickOffers(
+            offers.map((offer) => ({
+              id: offer.id,
+              hotel: offer.hotelName,
+              room: offer.room,
+              meal: offer.meal,
+              stars: offer.stars,
+              price: offer.price,
+              rated: false,
+              block: false,
+              stored: offer,
+            })),
+            {
+              limit: options.pageSize ?? offers.length,
+              party: query.adults + query.childrenAges.length,
+              starsAsked: query.stars,
+              mealAsked: query.meals.length > 0,
+            },
+          )
+        : undefined;
+    const page = picked?.map(({ offer }) => offer.stored) ?? offers.slice(0, options.pageSize);
     return Promise.resolve({
       kind: 'results',
       searchId,
@@ -553,9 +680,12 @@ export class EvalWorld {
       searchedAt: now.toISOString(),
       suppliers: [supplier],
       total: offers.length,
-      offers: offers
-        .slice(0, options.pageSize ?? offers.length)
-        .map((offer) => toOfferSummary(offer, evalHotelLink(offer.hotelName), evalTourLink(offer))),
+      offers: page.map((offer) =>
+        toOfferSummary(offer, evalHotelLink(offer.hotelName), evalTourLink(offer)),
+      ),
+      ...(picked === undefined
+        ? {}
+        : { picks: Object.fromEntries(picked.map(({ offer, why }) => [offer.id, why])) }),
     });
   }
 
@@ -811,6 +941,21 @@ export class EvalWorld {
     });
   }
 
+  /**
+   * The date a hotel of the dialogue is sold on in the window of `query`, the cheapest of the
+   * window (one offer of a hotel, as the AI's page has it), and how much dearer than its price.
+   */
+  #soldOn(dialogue: EvalDialogue, query: SearchQuery): { date: string; extra: number } {
+    const window = query.checkIn;
+    if (dialogue.more.dates !== 'new_year') return { date: window.from, extra: 0 };
+    const year = window.from.slice(0, 4);
+    const sold = [
+      { date: `${year}-12-20`, extra: 0 },
+      { date: `${year}-12-27`, extra: EVAL_NEW_YEAR_EXTRA },
+    ].find((one) => one.date >= window.from && one.date <= window.to);
+    return sold ?? { date: window.from, extra: EVAL_NEW_YEAR_EXTRA };
+  }
+
   #withinBudget(price: number, budget: SearchQuery['budget']): boolean {
     if (budget === undefined) return true;
     if (budget.currency === 'USD') return price <= budget.max;
@@ -1002,6 +1147,16 @@ export const EVAL_ARTICLES: readonly EvalArticle[] = [
       'кеңсе',
       'дарек',
     ],
+  },
+  {
+    // Stage 9, part 3: the gala dinner — answered by the article, not by a manager.
+    id: 'eval-article-gala',
+    title: 'Праздничные даты: гала-ужин',
+    content:
+      'На Новый год многие отели проводят гала-ужин 31 декабря. В одних отелях он входит в стоимость, в других оплачивается отдельно на месте или при бронировании; сумму по конкретному отелю подтверждает менеджер при бронировании. Отказаться от обязательного гала-ужина обычно нельзя. (Тестовая статья.)',
+    language: 'ru',
+    updated: '2026-10-01',
+    keys: ['гала', 'праздн', 'новогод'],
   },
 ];
 

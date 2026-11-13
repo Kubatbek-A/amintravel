@@ -105,6 +105,16 @@ export function addDays(date: string, days: number): string {
   return at.toISOString().slice(0, 10);
 }
 
+/**
+ * Whether a trip that departs on `checkIn` for `nights` nights has the night of the New Year in it
+ * (stage 9, part 3: «на Новый год» — the 31st of December falls in [the departure, the return)).
+ * A return on the 31st is the New Year at home.
+ */
+export function spansNewYear(checkIn: string, nights: number): boolean {
+  const eve = `${checkIn.slice(0, 4)}-12-31`;
+  return checkIn <= eve && eve < addDays(checkIn, nights);
+}
+
 /** Departure dates, both ends included. */
 export interface DateWindow {
   from: string;

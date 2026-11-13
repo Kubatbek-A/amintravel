@@ -195,6 +195,10 @@ export const PriceSchema = z.object({
   partnerIncoming: extra(z.string().trim().max(200)),
   /** The flights, when the supplier writes them as a text. */
   flightData: extra(z.string().trim().max(500)),
+  /** The possible times of the flights there (`18:00, 22:30`; stage 9, part 3). */
+  listTime: extra(z.string().trim().max(200)),
+  /** 0 — the whole package, 1 — without hotels, 2 — without flights (stage 9, part 3). */
+  packetType: extra(samoInteger.pipe(z.int().min(0).max(2))),
   price: samoDecimal.pipe(z.number().nonnegative().max(SAMO_MAX_PRICE)),
   currency: z.string().trim().min(1).max(10),
   hotelAvailability: extra(z.string().trim()),
@@ -340,6 +344,27 @@ export interface SamoPriceContext {
   currencyId: string;
 }
 
+/** The departure times a price may have at most (`listTime`). */
+export const DEPARTURE_TIMES_MAX = 4;
+
+/**
+ * The times of `listTime` (`01:40, 22:30`; stage 9, part 3): `HH:MM` each, by commas or
+ * semicolons, an hour of one digit padded; anything else is left out; DEPARTURE_TIMES_MAX at most.
+ */
+export function departureTimesOf(listTime: string | undefined): string[] {
+  if (listTime === undefined) return [];
+  const times: string[] = [];
+  for (const part of listTime.split(/[,;]/u)) {
+    const match = /^(\d{1,2}):(\d{2})$/u.exec(part.trim());
+    if (match === null) continue;
+    const [hours, minutes] = [Number(match[1]), Number(match[2])];
+    if (hours > 23 || minutes > 59) continue;
+    const time = `${String(hours).padStart(2, '0')}:${match[2]}`;
+    if (!times.includes(time)) times.push(time);
+  }
+  return times.slice(0, DEPARTURE_TIMES_MAX);
+}
+
 /** A price as an offer of the common model. */
 export function toSupplierOffer(price: SamoPrice, context: SamoPriceContext): SupplierOffer {
   const request: SamoOfferRequest = {
@@ -389,6 +414,13 @@ export function toSupplierOffer(price: SamoPrice, context: SamoPriceContext): Su
   }
   if (price.partnerIncoming) details['receivingParty'] = price.partnerIncoming;
   if (price.flightData) details['flight'] = price.flightData;
+  // The times of the flights there and the kind of the package (stage 9, part 3).
+  const times = departureTimesOf(price.listTime);
+  if (times.length > 0) details['departureTimes'] = times;
+  // 0 — the whole package, as every live price of Kompas: kept only when the package lacks a part.
+  if (price.packetType !== undefined && price.packetType !== 0) {
+    details['packetType'] = price.packetType;
+  }
   const flightClass = flightClassOf(price.freights);
   if (flightClass !== undefined) details['flightClass'] = flightClass;
   const offer: SupplierOffer = {

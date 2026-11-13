@@ -12,6 +12,7 @@ import {
 } from '../src/db/migrate.js';
 
 import { createDatabase, dropDatabase } from './support/db-admin.js';
+import { migrationsUpTo } from './support/migrations.js';
 
 /** The SQLSTATE of the PostgreSQL error behind whatever the runner threw. */
 function pgCode(error: unknown): string | undefined {
@@ -58,7 +59,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 51 });
+    expect(result).toEqual({ applied: 53 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -180,10 +181,12 @@ describe('runMigrations', () => {
       { key: 'system.role', version: 1, active: false },
       { key: 'system.role', version: 2, active: true },
       { key: 'system.sales', version: 1, active: false },
-      { key: 'system.sales', version: 2, active: true },
+      { key: 'system.sales', version: 2, active: false },
+      // Migration 0051 (stage 9, part 3).
+      { key: 'system.sales', version: 3, active: true },
       { key: 'system.style', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '51' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '53' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -328,7 +331,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '51' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '53' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -359,7 +362,75 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 51 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '51' }]);
+    expect(results).toEqual([{ applied: 53 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '53' }]);
+  });
+
+  it('dates the migrations in their order: drizzle skips one dated before the newest applied', async () => {
+    // Drizzle applies only a migration dated after the newest row of the table: one dated earlier
+    // than a migration before it is skipped for good wherever that one was applied first.
+    const journal = JSON.parse(
+      await readFile(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'),
+    ) as { entries: { when: number; tag: string }[] };
+    const late = journal.entries.filter(
+      (entry, at) => at > 0 && entry.when <= journal.entries[at - 1]!.when,
+    );
+    expect(late.map((entry) => entry.tag)).toEqual([]);
+    // In the past: a migration generated next is dated after every one of them.
+    expect(Math.max(...journal.entries.map((entry) => entry.when))).toBeLessThan(Date.now());
+  });
+
+  it('brings a database of 0050 with an administrator’s versions to 0052 (stage 9, part 3, as production stands)', async () => {
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0050_prompts_by_channel');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    // Production: the sales of 0050 active after versions an administrator made and left; an open
+    // alert of a kind of before.
+    const [of0050] = await query<{ content: string }>(
+      url,
+      "SELECT content FROM prompts WHERE key = 'system.sales' AND active",
+    );
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      await client.query("UPDATE prompts SET active = false WHERE key = 'system.sales'");
+      await client.query(
+        "INSERT INTO prompts (key, version, content, active) VALUES ('system.sales', 3, 'Свои правила 1', false), ('system.sales', 4, 'Свои правила 2', false), ('system.sales', 5, 'Свои правила 3', false), ('system.sales', 6, $1, true)",
+        [of0050!.content],
+      );
+      await client.query(
+        "INSERT INTO system_alerts (kind, code, value) VALUES ('dead_letter', 'ai.reply', 2)",
+      );
+    } finally {
+      await client.end();
+    }
+
+    expect(await runMigrations(url)).toEqual({ applied: 2 });
+
+    const sales = await query<{ version: number; active: boolean; content: string }>(
+      url,
+      "SELECT version, active, content FROM prompts WHERE key = 'system.sales' ORDER BY version",
+    );
+    expect(sales.map(({ version, active }) => ({ version, active }))).toEqual([
+      { version: 1, active: false },
+      { version: 2, active: false },
+      { version: 3, active: false },
+      { version: 4, active: false },
+      { version: 5, active: false },
+      { version: 6, active: false },
+      { version: 7, active: true },
+    ]);
+    expect(sales.at(-1)!.content).toContain(
+      'Клиент согласился на заявку, а потом сказал «подумаю»',
+    );
+    expect(
+      await query(url, "SELECT kind FROM system_alerts WHERE kind = 'dead_letter'"),
+    ).toHaveLength(1);
+    await query(url, "INSERT INTO system_alerts (kind, value) VALUES ('model_rate_limited', 3)");
+    expect(await appliedRows(url)).toEqual([{ count: '53' }]);
   });
 });

@@ -215,7 +215,7 @@ describe('HotelMatches', () => {
     expect(await service.canonicalMany([])).toEqual(new Map());
   });
 
-  it('pages the offers of a search with one offer per hotel for the AI', async () => {
+  it('gives the AI the cheapest offers of each hotel to pick its list from, with the rating of the hotel (stage 9, part 3)', async () => {
     const offer = (
       rank: number,
       hotelExternalId: string,
@@ -273,15 +273,19 @@ describe('HotelMatches', () => {
       ],
     });
 
+    const options = { perHotel: 1, max: 10, score: 80 };
     const all = await store.page(search.id, 1, 10);
-    const distinct = await store.page(search.id, 1, 10, { distinctHotels: true });
-    const second = await store.page(search.id, 2, 2, { distinctHotels: true });
+    const one = await store.aiCandidates(search.id, options);
+    const two = await store.aiCandidates(search.id, { ...options, perHotel: 2 });
+    const few = await store.aiCandidates(search.id, { ...options, perHotel: 2, max: 3 });
 
     expect(all.map((row) => row.rank)).toEqual([1, 2, 3, 4, 5]);
-    expect(distinct.map((row) => row.rank)).toEqual([1, 3, 5]);
-    expect(second.map((row) => row.rank)).toEqual([5]);
+    expect(one.map((row) => row.rank)).toEqual([1, 3, 5]);
+    expect(two.map((row) => row.rank)).toEqual([1, 2, 3, 4, 5]);
+    expect(few.map((row) => row.rank)).toEqual([1, 2, 3]);
+    expect(one.map((row) => row.rated)).toEqual([false, false, false]);
 
-    // The hotels the guests rate 8 at least first (part 5i), by the key of the hotel or its own.
+    // Rated 8 at least (part 5i), by the key of the hotel or its own.
     await db
       .insert(hotelLinks)
       .values([
@@ -292,15 +296,25 @@ describe('HotelMatches', () => {
         target: [hotelLinks.supplierId, hotelLinks.externalId],
         set: { reviewScore: sql`excluded.review_score`, reviewCount: sql`excluded.review_count` },
       });
-    const rated = await store.page(search.id, 1, 10, { distinctHotels: true, preferScore: 80 });
-    expect(rated.map((row) => row.rank)).toEqual([5, 1, 3]);
+    const rated = await store.aiCandidates(search.id, options);
+    expect(rated.map((row) => [row.rank, row.rated])).toEqual([
+      [1, false],
+      [3, false],
+      [5, true],
+    ]);
     await db.update(hotelLinks).set({ reviewScore: 85 }).where(eq(hotelLinks.externalId, '9002'));
-    const both = await store.page(search.id, 1, 2, { distinctHotels: true, preferScore: 80 });
-    expect(both.map((row) => row.rank)).toEqual([3, 5]);
+    expect((await store.aiCandidates(search.id, options)).map((row) => row.rated)).toEqual([
+      false,
+      true,
+      true,
+    ]);
     // A rating of fewer than 20 guests does not count (the owner, 2026-11-02).
     await db.update(hotelLinks).set({ reviewCount: 2 }).where(eq(hotelLinks.externalId, '9002'));
-    const few = await store.page(search.id, 1, 10, { distinctHotels: true, preferScore: 80 });
-    expect(few.map((row) => row.rank)).toEqual([5, 1, 3]);
+    expect((await store.aiCandidates(search.id, options)).map((row) => row.rated)).toEqual([
+      false,
+      false,
+      true,
+    ]);
     await db.delete(hotelLinks).where(inArray(hotelLinks.externalId, ['9002', '9003']));
     await db.delete(offers).where(eq(offers.searchId, search.id));
     await db.delete(searches).where(eq(searches.id, search.id));

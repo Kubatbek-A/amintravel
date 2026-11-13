@@ -83,7 +83,7 @@ const TURN_RUNNING = sql`${conversations.id} in (select ${aiTurns.conversationId
 
 /**
  * The AI is on and the contact admitted, but nothing is due and the customer's last word is past
- * `whatsapp.maxReplyAgeMinutes`: the AI will not answer it (`#gate`: `late`), and only a new message
+ * `whatsapp.maxReplyAgeMinutes` (Instagram's — `instagram.maxReplyAgeMinutes`): the AI will not answer it (`#gate`: `late`), and only a new message
  * would bring a turn — the word that came while the AI was off, say. Not "this moment's" rule: a
  * turn still due (`ai_due_at`) is the worker's to answer or to mark.
  */
@@ -93,8 +93,10 @@ export function aiMissedQuery(
   limit: number,
   rules: AiIdleState['rules'],
   maxReplyAgeMinutes: number,
+  /** `instagram.maxReplyAgeMinutes` (stage 9, part 3); none — `maxReplyAgeMinutes`. */
+  instagramMaxReplyAgeMinutes: number = maxReplyAgeMinutes,
 ) {
-  const condition = sql`${UNANSWERED} and not ${refusedByRules(rules)} and ${conversations.aiDueAt} is null and not ${TURN_RUNNING} and ${conversations.lastCustomerMessageAt} < now() - make_interval(mins => ${maxReplyAgeMinutes}::int)`;
+  const condition = sql`${UNANSWERED} and not ${refusedByRules(rules)} and ${conversations.aiDueAt} is null and not ${TURN_RUNNING} and ${conversations.lastCustomerMessageAt} < now() - make_interval(mins => (case when ${conversations.channel} = 'instagram' then ${instagramMaxReplyAgeMinutes} else ${maxReplyAgeMinutes} end)::int)`;
   return conversationRowsQuery(db, audience, limit, condition, SINCE);
 }
 
@@ -116,16 +118,27 @@ export class AiIdleSource implements TodaySource {
   ) {}
 
   async items(audience: TodayAudience, limit: number): Promise<TodayRow[]> {
-    const [enabled, maxReplyAgeMinutes, whatsapp, instagram] = await Promise.all([
-      this.settings.get('ai.enabled'),
-      this.settings.get('whatsapp.maxReplyAgeMinutes'),
-      this.policy.cachedRule('whatsapp'),
-      this.policy.cachedRule('instagram'),
-    ]);
+    const [enabled, maxReplyAgeMinutes, instagramMaxReplyAgeMinutes, whatsapp, instagram] =
+      await Promise.all([
+        this.settings.get('ai.enabled'),
+        this.settings.get('whatsapp.maxReplyAgeMinutes'),
+        this.settings.get('instagram.maxReplyAgeMinutes'),
+        this.policy.cachedRule('whatsapp'),
+        this.policy.cachedRule('instagram'),
+      ]);
     const rules = { whatsapp, instagram };
     const [idle, missed] = await Promise.all([
       aiIdleQuery(this.db, audience, limit, { enabled, rules }),
-      enabled ? aiMissedQuery(this.db, audience, limit, rules, maxReplyAgeMinutes) : [],
+      enabled
+        ? aiMissedQuery(
+            this.db,
+            audience,
+            limit,
+            rules,
+            maxReplyAgeMinutes,
+            instagramMaxReplyAgeMinutes,
+          )
+        : [],
     ]);
     const attention: TodayRow['attention'] = enabled ? 'ai_not_listed' : 'ai_disabled';
     return [

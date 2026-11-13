@@ -78,7 +78,7 @@ describe('the settings of the AI on «Настройки AI», and of the busine
     renderApp('/settings/business');
     expect(
       within(await waitFor(() => settingRow('Бизнес', 'Часы работы менеджеров'))).getByText(
-        'пн–сб, 09:00–18:00',
+        'пн–сб, 10:00–18:00',
       ),
     ).toBeInTheDocument();
     // The groups of the AI are not on «Настройки» any more.

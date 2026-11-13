@@ -118,6 +118,15 @@ describe('what system.watch reads', () => {
       await run({ status: 'failed', error: 'model_timeout', createdAt: ago(minutes * MINUTE) });
     }
     await run({ status: 'failed', error: 'model_timeout', createdAt: ago(60 * MINUTE) });
+    // The limit of the model (stage 9, part 3): two within 10 minutes, one at 30, one before the
+    // last success.
+    for (const minutes of [1, 5, 30, 61]) {
+      await run({
+        status: 'interrupted',
+        error: 'model_rate_limited',
+        createdAt: ago(minutes * MINUTE),
+      });
+    }
     const [voice] = await db
       .insert(messages)
       .values({
@@ -223,6 +232,9 @@ describe('what system.watch reads', () => {
       lastKeyAt: ago(4 * MINUTE),
       lastOkAt: ago(60 * MINUTE),
       failedRuns: 4,
+      // Stage 9, part 3: the limit of the model, since the last success (an hour ago).
+      rateLimited: 3,
+      rateLimitedRecent: 2,
     });
     // The spending of the day by Bishkek: the run of an hour ago may be of yesterday there.
     expect(read.budget?.budgetUsd).toBe(5);

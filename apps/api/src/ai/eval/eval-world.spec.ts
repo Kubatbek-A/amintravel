@@ -61,6 +61,79 @@ describe('the world of the test dialogues', () => {
     expect(await world.find(world.dialogue('found', 'same').id, '№2')).toBeUndefined();
   });
 
+  it('sells the New Year cheaper on the 20th of December, with the return before it, than on the 27th (stage 9, part 3)', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same', undefined, { dates: 'new_year' });
+    const december = { ...QUERY, budget: undefined, stars: [4, 5] };
+
+    const wide = await world.search(
+      { ...december, checkIn: { from: '2026-12-20', to: '2026-12-31' } },
+      { conversationId: dialogue.id },
+    );
+    const eve = await world.search(
+      { ...december, checkIn: { from: '2026-12-25', to: '2026-12-31' } },
+      { conversationId: dialogue.id },
+    );
+
+    if (wide.kind !== 'results' || eve.kind !== 'results') throw new Error('no results');
+    // One offer of a hotel: its cheapest of the window, as the AI's page has it.
+    expect(wide.offers.map((offer) => offer.checkIn)).toEqual([
+      '2026-12-20',
+      '2026-12-20',
+      '2026-12-20',
+      '2026-12-20',
+    ]);
+    expect(eve.offers.map((offer) => offer.checkIn)).toEqual([
+      '2026-12-27',
+      '2026-12-27',
+      '2026-12-27',
+      '2026-12-27',
+    ]);
+    expect(eve.offers[0]!.price).toBeGreaterThan(wide.offers[0]!.price);
+  });
+
+  it('picks the AI’s list as the real search does, and says why each offer is in it (stage 9, part 3)', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same');
+
+    const found = await world.search(
+      { ...QUERY, budget: undefined },
+      { conversationId: dialogue.id, pageSize: 3, forAi: true },
+    );
+
+    if (found.kind !== 'results') throw new Error('no results');
+    expect(found.offers.map((offer) => [offer.hotel, found.picks?.[offer.id]])).toEqual([
+      ['Olive Coast Hotel', 'cheapest'],
+      ['Sea Breeze Resort', 'more'],
+      ['Lara Sun Club', 'more'],
+    ]);
+  });
+
+  it('sells Thailand from Almaty only in a dialogue of such routes, by any spelling (stage 9, part 3)', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same', undefined, {
+      routes: { Таиланд: ['Алматы'] },
+    });
+    await world.build(dialogue.id, { historyMessages: 10 });
+    const thailand = { ...QUERY, country: 'Тайланд', budget: undefined };
+
+    expect(await world.search(thailand, { conversationId: dialogue.id })).toMatchObject({
+      kind: 'unknown',
+      field: 'country',
+    });
+    expect(await world.departuresTo('Тайланд')).toEqual(['Алматы']);
+    const found = await world.search(
+      { ...thailand, departure: 'Алматы' },
+      { conversationId: dialogue.id },
+    );
+    if (found.kind !== 'results') throw new Error('no results');
+    expect(found.offers.length).toBeGreaterThan(0);
+    expect(found.offers.every((offer) => offer.resort === 'Пхукет')).toBe(true);
+    // Another dialogue: every city of the world.
+    await world.build(world.dialogue('found', 'same').id, { historyMessages: 10 });
+    expect(await world.departuresTo('Турция')).toEqual(['Алматы', 'Бишкек', 'Ош']);
+  });
+
   it('gives the other rooms of a hotel shown as a list of their own, dearer by the sums of the script (stage 6, part 5e)', async () => {
     const world = worldOf();
     const dialogue = world.dialogue('found', 'same');

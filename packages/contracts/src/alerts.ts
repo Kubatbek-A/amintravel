@@ -58,6 +58,8 @@ export type Alert = z.infer<typeof AlertSchema>;
  * - `openai_key` — OpenAI refused the key;
  * - `ai_budget` — the daily limit of the AI is spent;
  * - `ai_failing` — the passes of the AI's turns fail (3 within 15 minutes);
+ * - `model_rate_limited` — the model's limit stopped 3 passes in a row within 10 minutes (stage 9,
+ *   part 3), open until a pass succeeds;
  * - `supplier_auth` — a supplier refused our token or address (`auth`) within the hour;
  * - `catalog_stale` — a supplier's catalog was not synced for 48 hours;
  * - `queue_stuck` — a job of the messages, the AI or the files has waited for more than 5 minutes;
@@ -78,6 +80,7 @@ export const SYSTEM_ALERT_KINDS = [
   'openai_key',
   'ai_budget',
   'ai_failing',
+  'model_rate_limited',
   'supplier_auth',
   'catalog_stale',
   'queue_stuck',

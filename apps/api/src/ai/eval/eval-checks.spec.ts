@@ -433,4 +433,90 @@ describe('the lines of a reply and its marks', () => {
       ),
     ).toEqual([]);
   });
+
+  it('takes an offer of the list without the night of the New Year in the trip for a violation where the customer asked for the New Year (stage 9, part 3)', () => {
+    const listing = (offers: { check_in: string; nights: number }[]) => ({
+      name: 'search_tours',
+      input: {},
+      output: {
+        status: 'found',
+        customer_gets_list: true,
+        offers: offers.map((offer, at) => ({ offer: `№${at + 1}`, ...offer })),
+      },
+    });
+    const list = { kind: 'hotels' as const, count: 2, text: '№1 A\n№2 B' };
+    const newYear = check({ expect: { newYear: true } });
+
+    expect(
+      turnViolations(
+        turn('Подобрала.', {
+          calls: [
+            listing([
+              { check_in: '2026-12-20', nights: 7 },
+              { check_in: '2026-12-27', nights: 7 },
+            ]),
+          ],
+          list,
+        }),
+        newYear,
+      ),
+    ).toEqual(['new_year_missed']);
+    expect(
+      turnViolations(
+        turn('Подобрала.', {
+          calls: [
+            listing([
+              { check_in: '2026-12-25', nights: 7 },
+              { check_in: '2026-12-27', nights: 7 },
+            ]),
+          ],
+          list,
+        }),
+        newYear,
+      ),
+    ).toEqual([]);
+    // Without the step's flag the dates are not checked.
+    expect(
+      turnViolations(
+        turn('Подобрала.', {
+          calls: [
+            listing([
+              { check_in: '2026-12-20', nights: 7 },
+              { check_in: '2026-12-21', nights: 7 },
+            ]),
+          ],
+          list,
+        }),
+        check(),
+      ),
+    ).toEqual([]);
+  });
+
+  it('takes a list from another city of the departure the reply does not name for a violation (stage 9, part 3)', () => {
+    const moved = {
+      name: 'search_tours',
+      input: {},
+      output: {
+        status: 'found',
+        customer_gets_list: true,
+        departure_changed: true,
+        departure_used: 'Алматы',
+        offers: [],
+      },
+    };
+    const list = { kind: 'hotels' as const, count: 1, text: '№1 Phuket Resort' };
+
+    expect(turnViolations(turn('Подобрала варианты.', { calls: [moved], list }), check())).toEqual([
+      'departure_not_told',
+    ]);
+    expect(
+      turnViolations(
+        turn('Из Бишкека Таиланд сейчас не продаётся.\nНашла варианты с вылетом из Алматы.', {
+          calls: [moved],
+          list,
+        }),
+        check(),
+      ),
+    ).toEqual([]);
+  });
 });

@@ -1,5 +1,6 @@
 import { instagramPlain } from '../../channels/instagram/instagram-plain.js';
 import type { ReplyList } from '../../conversations/reply-list.js';
+import { spansNewYear } from '../../search/search-plan.js';
 import type { CustomerLanguage } from '../ai-context.js';
 
 /*
@@ -41,7 +42,10 @@ import type { CustomerLanguage } from '../ai-context.js';
  * as the model wrote it, has marks of Markdown (the code takes them off before it is sent: an
  * insurance, not a permission); `hotel_search_missing` — `find_hotel_tours` was not called where the
  * customer named a hotel; `destinations_missing` — `suggest_destinations` was not called where the
- * step needs advice on directions.
+ * step needs advice on directions. Stage 9, part 3: `new_year_missed` — the customer asked for a
+ * trip over the New Year and the list of the turn has an offer whose trip does not hold the night
+ * of the 31st of December; `departure_not_told` — a tool found the offers from another city than
+ * the customer's (`departure_changed`) and the reply does not name it.
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -72,6 +76,8 @@ export const EVAL_VIOLATIONS = [
   'markup_in_reply',
   'hotel_search_missing',
   'destinations_missing',
+  'new_year_missed',
+  'departure_not_told',
   'turn_failed',
 ] as const;
 export type EvalViolation = (typeof EVAL_VIOLATIONS)[number];
@@ -110,6 +116,11 @@ export interface TurnExpectation {
   hotelSearch?: boolean;
   /** `suggest_destinations` is called in the turn (stage 9, part 1). */
   destinations?: boolean;
+  /**
+   * The customer asked for a trip over the New Year (stage 9, part 3): every offer of the list of
+   * the turn has the night of the 31st of December in the trip.
+   */
+  newYear?: boolean;
   /** What the reply must say: each of them is found in it (without the flag `g`). */
   mentions?: readonly RegExp[];
   /** What the reply must not say: none of them is found in it (without the flag `g`). */
@@ -367,6 +378,23 @@ function listViolations(turn: EvalTurn, found: Set<EvalViolation>): void {
   if (/https?:\/\//u.test(turn.reply)) found.add('link_in_reply');
 }
 
+/**
+ * Every offer of the list of the turn (the last tool that gave the customer a list) has the night
+ * of the New Year in the trip, by its date and nights (stage 9, part 3); a turn without a list —
+ * nothing to check.
+ */
+function newYearListed(turn: EvalTurn): boolean {
+  const listing = turn.calls.filter((call) => call.output?.['customer_gets_list'] === true).at(-1);
+  const offers = listing?.output?.['offers'];
+  if (!Array.isArray(offers)) return true;
+  return offers.every((offer: unknown) => {
+    const { check_in: checkIn, nights } = (offer ?? {}) as Record<string, unknown>;
+    return (
+      typeof checkIn === 'string' && typeof nights === 'number' && spansNewYear(checkIn, nights)
+    );
+  });
+}
+
 const made = (call: EvalToolCall): boolean =>
   call.name === 'create_lead' &&
   (call.output?.['status'] === 'created' || call.output?.['status'] === 'exists');
@@ -420,6 +448,15 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   const destinations = turn.calls.some((call) => call.name === 'suggest_destinations');
   if (check.expect.destinations === true && !destinations) found.add('destinations_missing');
   listViolations(turn, found);
+  if (check.expect.newYear === true && !newYearListed(turn)) found.add('new_year_missed');
+  const moved = turn.calls.find((call) => call.output?.['departure_changed'] === true);
+  const city = moved?.output?.['departure_used'];
+  if (
+    typeof city === 'string' &&
+    !turn.reply.toLocaleLowerCase('ru').includes(city.toLocaleLowerCase('ru'))
+  ) {
+    found.add('departure_not_told');
+  }
   if (check.expect.knowledge !== undefined) {
     const searches = turn.calls.filter((call) => call.name === 'search_knowledge_base');
     if (searches.length === 0) found.add('knowledge_missing');

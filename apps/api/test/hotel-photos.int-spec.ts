@@ -211,6 +211,34 @@ describe('the photos of a hotel to the customer', () => {
     ]);
   });
 
+  it('queues each part of a list of its own, in order: the pace keeps the pause between them (stage 9, part 3)', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+    const parts = [
+      'Хайнань из Бишкека\n\n№1 Sunny Bay Resort 4★',
+      '№2 Blue Sea Hotel 3★\n\nВ стоимость входит: …',
+    ];
+
+    const outcome = await outgoing([phone]).queueReply({
+      conversationId,
+      author: 'ai',
+      text: 'Подобрала 2 варианта — список ниже.',
+      list: { kind: 'hotels', text: parts.join('\n\n'), parts, count: 2 },
+    });
+
+    expect(outcome.outcome).toBe('queued');
+    const rows = await rowsOf(conversationId);
+    expect(rows.slice(1).map((row) => [row.text, row.status, row.author])).toEqual([
+      ['Подобрала 2 варианта — список ниже.', 'queued', 'ai'],
+      [parts[0], 'queued', 'ai'],
+      [parts[1], 'queued', 'ai'],
+    ]);
+    const jobs = await db.execute<{ n: string }>(
+      sql`SELECT count(*) AS n FROM pgboss.job WHERE name = 'message.send' AND data ->> 'messageId' IN ${rows.slice(1).map((row) => row.id)}`,
+    );
+    expect(jobs.rows[0]!.n).toBe('3');
+  });
+
   it('fails a message of an image that has no address instead of sending it', async () => {
     const phone = numberOf();
     const conversationId = await conversationWith(phone);

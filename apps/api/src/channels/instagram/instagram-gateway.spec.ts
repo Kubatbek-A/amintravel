@@ -139,6 +139,8 @@ describe('the Instagram gateway', () => {
     expect(error).toBeInstanceOf(ChannelSendError);
     expect(error.retryable).toBe(retryable);
     expect(error.outcomeUnknown).toBe(false);
+    // Meta's limit (stage 9, part 3): the sender waits 30 s, 2 min, 10 min, not five quick retries.
+    expect(error.rateLimited).toBe(retryable);
     expect(error.message).toMatch(reason);
     expect(error.message).not.toContain(PERSON);
   });
