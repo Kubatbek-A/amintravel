@@ -84,6 +84,20 @@ export function MessageList({
     }
   }, [first, last, ownReply]);
 
+  // The log gets shorter (a quote, a longer reply, a line of an error under it) or its content
+  // taller (a photo that loaded): a reader at the bottom stays at the latest message.
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = box.current;
+    if (element === null || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (stick.current && anchor.current === null) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(element);
+    if (content.current !== null) observer.observe(content.current);
+    return () => observer.disconnect();
+  }, []);
+
   // The earlier messages did not come (an error): the next scroll up may ask again.
   useEffect(() => {
     if (!loadingEarlier && anchor.current?.first === first) anchor.current = null;
@@ -110,7 +124,7 @@ export function MessageList({
         py="xs"
         style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain' }}
       >
-        <Stack gap="xs">
+        <Stack ref={content} gap="xs">
           {hasEarlier && (
             <Group justify="center">
               <Button variant="subtle" loading={loadingEarlier} onClick={earlier}>

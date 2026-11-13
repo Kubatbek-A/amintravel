@@ -19,6 +19,8 @@ import { renderApp } from '../test/render-app.js';
 const SIZES = ['scrollHeight', 'clientHeight', 'scrollTop'] as const;
 const saved = new Map<string, PropertyDescriptor | undefined>();
 const tops = new WeakMap<object, number>();
+/** Height added to the log's content: a photo that loaded, a longer reply box under the log. */
+let grown = 0;
 const isLog = (element: HTMLElement) => element.getAttribute('role') === 'log';
 
 beforeEach(() => {
@@ -28,7 +30,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
     configurable: true,
     get(this: HTMLElement) {
-      return isLog(this) ? this.querySelectorAll('article').length * 100 + 100 : 0;
+      return isLog(this) ? this.querySelectorAll('article').length * 100 + 100 + grown : 0;
     },
   });
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
@@ -49,6 +51,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  grown = 0;
   for (const name of SIZES) {
     const descriptor = saved.get(name);
     if (descriptor === undefined) Reflect.deleteProperty(HTMLElement.prototype, name);
@@ -73,7 +76,44 @@ function scrollTo(log: HTMLElement, top: number) {
   fireEvent.scroll(log);
 }
 
+/** Every ResizeObserver the page made, to tell them a size changed (happy-dom never does). */
+function watchResizes() {
+  const callbacks: ResizeObserverCallback[] = [];
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        callbacks.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  return () => {
+    for (const callback of callbacks) callback([], {} as ResizeObserver);
+  };
+}
+
 describe('reading a conversation', () => {
+  it('stays at the latest message when the log or its content changes size, unless the reader is higher up', async () => {
+    const resized = watchResizes();
+    const api = signedIn();
+    withConversation(api, conversation(), page(5, 10));
+    renderApp(`/conversations/${ID}`);
+    const log = await screen.findByRole('log', { name: 'Переписка' });
+    await waitFor(() => expect(log.scrollTop).toBe(600));
+
+    grown = 250;
+    resized();
+    expect(log.scrollTop).toBe(850);
+
+    scrollTo(log, 100);
+    grown = 400;
+    resized();
+    expect(log.scrollTop).toBe(100);
+  });
+
   it('opens at the latest message', async () => {
     const api = signedIn();
     withConversation(api, conversation(), page(5, 10));
