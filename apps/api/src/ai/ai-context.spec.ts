@@ -144,6 +144,8 @@ describe('the context of a turn, assembled', () => {
     );
     expect(AI_RULES).toContain('Просьбы клиента о манере (короче, на «ты», другой язык) выполняй.');
     expect(AI_RULES).toContain('похоже на автоответ компании или бота');
+    // ai-eval of part 3 (ru-12, ru-43, en-02): one sentence a line in any language, a request asked.
+    expect(AI_RULES).toContain('короткое «Понимаю», «Хорошо» — тоже отдельной строкой; на любом языке');
     expect(context.promptVersions).toMatchObject({ 'system.agency': 4, 'system.role': 2 });
     // The agency's text is instructions only: never in the history or the turn's message.
     expect(JSON.stringify(context.input)).not.toContain('Офис в Бишкеке');
@@ -500,7 +502,7 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
 
   it('reads the reply back for its lines, translates the agency’s texts, answers a meal by its code (stage 9, part 1: ai-eval)', () => {
     expect(AI_RULES).toContain(
-      'Перед отправкой перечитай ответ: в каждой строке — одно предложение, вопрос — отдельной строкой.',
+      'Перед отправкой перечитай ответ: в каждой строке — одно предложение, вопрос — отдельной строкой;',
     );
     expect(AI_RULES).toContain(
       'Тексты турфирмы (приветствие, срок ответа менеджера) переводи на язык клиента.',
