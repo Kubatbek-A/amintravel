@@ -33,7 +33,12 @@ const RawSchema = z.object({
   /** The class of the flight (stage 6, part 5g: `freights.econom.class`). */
   flightClass: text,
   /** The possible times of the flight there, `HH:MM` (stage 9, part 3: `listTime`). */
-  departureTimes: said(z.array(z.string().regex(/^\d{2}:\d{2}$/)).min(1).max(4)),
+  departureTimes: said(
+    z
+      .array(z.string().regex(/^\d{2}:\d{2}$/))
+      .min(1)
+      .max(4),
+  ),
   /** 1 — the package has no hotel, 2 — no flight; none — the whole package (stage 9, part 3). */
   packetType: said(z.int().min(1).max(2)),
   hotelAttributes: said(z.array(z.string().max(100)).max(20)),
