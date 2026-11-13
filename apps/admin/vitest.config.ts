@@ -10,5 +10,7 @@ export default defineProject({
     include: ['src/**/*.spec.{ts,tsx}'],
     environment: 'happy-dom',
     setupFiles: ['src/test/setup.ts'],
+    // A test waits up to 5 s for what it finds (src/test/setup.ts); a few such waits fit in one.
+    testTimeout: 20_000,
   },
 });
