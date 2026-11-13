@@ -527,6 +527,30 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(description).not.toContain('check_in_from 20 декабря');
   });
 
+  it('says why each offer is in the list, as the search picked it, and tells the model not to reorder it (stage 9, part 3)', async () => {
+    const cheap = { ...OFFER };
+    const rated = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', price: 1_900 };
+
+    const result = await toolsFinding({
+      ...resultsOf([cheap, rated]),
+      picks: { [cheap.id]: 'cheapest', [rated.id]: 'top_rated' },
+    }).call('search_tours', search, context);
+
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((offer) => [offer['offer'], offer['why']])).toEqual([
+      ['№1', 'cheapest'],
+      ['№2', 'top_rated'],
+    ]);
+    const description = toolsFinding(resultsOf([])).definitions.find(
+      (definition) => definition.name === 'search_tours',
+    )!.description;
+    expect(description).toContain(
+      'Список уже собран кодом: самые дешёвые, лучшие по оценке гостей, пакет с местами на блоке, семейный номер для больших составов. Не пересортировывай',
+    );
+    expect(description).toContain('why —');
+    expect(description).not.toContain('сначала отели с оценкой гостей');
+  });
+
   it('gives no list when nothing was found: the earlier list is not sent again', async () => {
     const result = await toolsFinding(resultsOf([])).call('search_tours', search, context);
 

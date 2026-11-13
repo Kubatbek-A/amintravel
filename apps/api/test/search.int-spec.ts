@@ -684,6 +684,40 @@ describe('SearchService', () => {
     expect(await service.offersPage('0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', 1)).toBeUndefined();
   });
 
+  it('gives the AI one offer of a hotel — its cheapest room with a window — by price, with why each is in its list (stage 9, part 3)', async () => {
+    answer(kompasFake, [
+      { hotelKey: '1001', hotel: 'Kompas Five', price: 900, fields: { id: '0x5a' } },
+      {
+        hotelKey: '1001',
+        hotel: 'Kompas Five',
+        price: 650,
+        fields: { id: '0x5b', room: 'Standard NO WINDOW' },
+      },
+      { hotelKey: '1002', hotel: 'Kompas Four', price: 500, fields: { id: '0x4a' } },
+    ]);
+
+    const found = await serviceWith().search(
+      { ...QUERY, checkIn: { from: daysFromToday(44), to: daysFromToday(50) } },
+      { forAi: true, pageSize: 5 },
+    );
+
+    if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+    searchIds.push(found.searchId);
+    expect(found.offers.map((offer) => [offer.hotel, offer.price])).toEqual([
+      ['Kompas Four', 500],
+      ['Crystal Four', 800],
+      ['Kompas Five', 900],
+      // No som rate: after every offer that has a som price, as in the search.
+      ['Crystal Roubles', 60_000],
+    ]);
+    expect(found.picks).toEqual(
+      Object.fromEntries(found.offers.map((offer, at) => [offer.id, at < 2 ? 'cheapest' : 'more'])),
+    );
+    // The panel's search has every offer, and no picks.
+    const panel = await results({ checkIn: { from: daysFromToday(44), to: daysFromToday(50) } });
+    expect(panel.picks).toBeUndefined();
+  });
+
   describe('a search of one hotel (stage 9, part 1)', () => {
     const samoDate = (date: string) => date.replaceAll('-', '');
     /** Kompas Five on three dates — the second date twice, dearer once — and Kompas Four once. */

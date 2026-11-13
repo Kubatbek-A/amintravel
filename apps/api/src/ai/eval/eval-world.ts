@@ -27,6 +27,7 @@ import type { Channel, Message } from '../../db/schema.js';
 import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
 import type { HotelCandidate, HotelFinder } from '../../search/hotel-finder.js';
 import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hotel-variants.js';
+import { pickOffers } from '../../search/offer-pick.js';
 import { addDays, dateIn, normalizeName, SEARCH_TIME_ZONE } from '../../search/search-plan.js';
 import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
 import { type SearchOptions, SearchQueryError } from '../../search/search.service.js';
@@ -569,6 +570,30 @@ export class EvalWorld {
       return offer;
     });
     supplier.offers = offers.length;
+    // The AI's list is picked as the real search picks it (stage 9, part 3); no hotel is rated.
+    const picked =
+      options.forAi === true
+        ? pickOffers(
+            offers.map((offer) => ({
+              id: offer.id,
+              hotel: offer.hotelName,
+              room: offer.room,
+              meal: offer.meal,
+              stars: offer.stars,
+              price: offer.price,
+              rated: false,
+              block: false,
+              stored: offer,
+            })),
+            {
+              limit: options.pageSize ?? offers.length,
+              party: query.adults + query.childrenAges.length,
+              starsAsked: query.stars,
+              mealAsked: query.meals.length > 0,
+            },
+          )
+        : undefined;
+    const page = picked?.map(({ offer }) => offer.stored) ?? offers.slice(0, options.pageSize);
     return Promise.resolve({
       kind: 'results',
       searchId,
@@ -577,9 +602,12 @@ export class EvalWorld {
       searchedAt: now.toISOString(),
       suppliers: [supplier],
       total: offers.length,
-      offers: offers
-        .slice(0, options.pageSize ?? offers.length)
-        .map((offer) => toOfferSummary(offer, evalHotelLink(offer.hotelName), evalTourLink(offer))),
+      offers: page.map((offer) =>
+        toOfferSummary(offer, evalHotelLink(offer.hotelName), evalTourLink(offer)),
+      ),
+      ...(picked === undefined
+        ? {}
+        : { picks: Object.fromEntries(picked.map(({ offer, why }) => [offer.id, why])) }),
     });
   }
 

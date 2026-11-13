@@ -92,6 +92,23 @@ describe('the world of the test dialogues', () => {
     expect(eve.offers[0]!.price).toBeGreaterThan(wide.offers[0]!.price);
   });
 
+  it('picks the AI’s list as the real search does, and says why each offer is in it (stage 9, part 3)', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same');
+
+    const found = await world.search(
+      { ...QUERY, budget: undefined },
+      { conversationId: dialogue.id, pageSize: 3, forAi: true },
+    );
+
+    if (found.kind !== 'results') throw new Error('no results');
+    expect(found.offers.map((offer) => [offer.hotel, found.picks?.[offer.id]])).toEqual([
+      ['Olive Coast Hotel', 'cheapest'],
+      ['Sea Breeze Resort', 'more'],
+      ['Lara Sun Club', 'more'],
+    ]);
+  });
+
   it('gives the other rooms of a hotel shown as a list of their own, dearer by the sums of the script (stage 6, part 5e)', async () => {
     const world = worldOf();
     const dialogue = world.dialogue('found', 'same');

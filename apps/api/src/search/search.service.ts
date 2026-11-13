@@ -1,5 +1,6 @@
 import {
   type ApiErrorIssue,
+  type OfferPickReason,
   SEARCH_MAX_DAYS_AHEAD,
   SEARCH_PAGE_SIZE,
   type SearchOffersResponse,
@@ -39,7 +40,10 @@ import {
   missingBudgetRates,
   toOfferRecord,
 } from './search-results.js';
-import { type OfferRecord, SearchStore, toOfferSummary } from './search-store.js';
+import { isBlockTour } from '../destinations/destination-calendar.js';
+import { readOfferRaw } from './offer-details.js';
+import { pickOffers } from './offer-pick.js';
+import { type OfferRecord, SearchStore, type StoredOffer, toOfferSummary } from './search-store.js';
 
 /**
  * How long the suppliers of a search are waited for, all together (stage 2 plan, section 3: a
@@ -123,8 +127,12 @@ interface SupplierOutcome {
  * price and stores the search with every offer. A complete result is reused for the same request
  * for `search.cacheMinutes`.
  */
-/** The rating the AI's hotels have first (part 5i): 8 out of 10, in tenths. */
+/** The rating of the AI's «top rated» hotels (part 5i): 8 out of 10, in tenths. */
 export const PREFERRED_REVIEW_SCORE = 80;
+/** The cheapest offers of a hotel the AI's list is picked from (stage 9, part 3). */
+const AI_OFFERS_PER_HOTEL = 3;
+/** The offers the AI's list is picked from at most: the cheapest of a search. */
+const AI_CANDIDATES_MAX = 600;
 
 @Injectable()
 export class SearchService {
@@ -416,21 +424,21 @@ export class SearchService {
     pageSize: number,
     options: SearchOptions,
   ): Promise<SearchResults> {
-    const [offers, missing] = await Promise.all([
-      this.store.page(
-        search.id,
-        1,
-        pageSize,
-        // One hotel: its best offer of each date (stage 9, part 1); else the AI's one per hotel.
-        options.hotel !== undefined
-          ? { distinctDates: true }
-          : {
-              distinctHotels: options.forAi === true,
-              ...(options.forAi === true ? { preferScore: PREFERRED_REVIEW_SCORE } : {}),
-            },
-      ),
+    const [page, missing] = await Promise.all([
+      // One hotel: its best offer of each date (stage 9, part 1); the AI's list — picked (part 3).
+      options.hotel === undefined && options.forAi === true
+        ? this.#aiPage(search, pageSize)
+        : this.store
+            .page(
+              search.id,
+              1,
+              pageSize,
+              options.hotel === undefined ? {} : { distinctDates: true },
+            )
+            .then((offers) => ({ offers, picks: undefined })),
       this.#missingRates(search),
     ]);
+    const { offers, picks } = page;
     const links = await this.links.linksFor(offers, { ensure: options.forAi === true });
     return {
       kind: 'results',
@@ -448,6 +456,48 @@ export class SearchService {
         ),
       ),
       ...(missing.length > 0 ? { budgetMissingRates: missing } : {}),
+      ...(picks === undefined ? {} : { picks }),
+    };
+  }
+
+  /**
+   * The AI's list (stage 9, part 3): picked by pickOffers from the cheapest offers of each hotel,
+   * by price, with why each is in it.
+   */
+  async #aiPage(
+    search: Search,
+    limit: number,
+  ): Promise<{ offers: StoredOffer[]; picks: Record<string, OfferPickReason> }> {
+    const candidates = await this.store.aiCandidates(search.id, {
+      perHotel: AI_OFFERS_PER_HOTEL,
+      max: AI_CANDIDATES_MAX,
+      score: PREFERRED_REVIEW_SCORE,
+    });
+    // Prices compare in som; an offer without a som price comes after those with one (as the
+    // order of the search has it), unless none has one.
+    const inSom = candidates.some((offer) => offer.priceKgs !== null);
+    const picked = pickOffers(
+      candidates.map((offer) => ({
+        id: offer.id,
+        hotel: offer.hotelKey ?? `${offer.supplierId}:${offer.hotelExternalId}`,
+        room: offer.room,
+        meal: offer.meal,
+        stars: offer.stars,
+        price: inSom ? (offer.priceKgs ?? Number.MAX_SAFE_INTEGER) : offer.price,
+        rated: offer.rated,
+        block: isBlockTour(readOfferRaw(offer.raw).tour ?? ''),
+        stored: offer,
+      })),
+      {
+        limit,
+        party: search.query.adults + search.query.childrenAges.length,
+        starsAsked: search.query.stars,
+        mealAsked: search.query.meals.length > 0,
+      },
+    );
+    return {
+      offers: picked.map(({ offer }) => offer.stored),
+      picks: Object.fromEntries(picked.map(({ offer, why }) => [offer.id, why])),
     };
   }
 
