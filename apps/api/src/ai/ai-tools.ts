@@ -568,6 +568,15 @@ const HandoffInput = z.object({
 /** What the model is told of a lead made, or made before. */
 const LEAD_DONE =
   'Заявка оформлена, диалог переходит к менеджеру. Ответь клиенту по instructions; срок ответа менеджера — reply_promise. Отвечай на языке клиента: instructions и reply_promise написаны по-русски — переведи их, если клиент пишет на другом языке.';
+/** What the model is told when the name of a lead is a placeholder (stage 9, part 3). */
+const NAME_MISSING =
+  'Клиент не назвал имя: заявку не оформляй — спроси имя и фамилию, на которые оформить заявку.';
+/** Words the model writes in place of a name it was not given. */
+const NAME_PLACEHOLDER =
+  /^(?:не\s*указан\p{L}*|неизвест\p{L}*|нет|клиент\p{L}*|гость|unknown|none|n\/?a|customer|client|-+|—+)$/iu;
+/** A name the customer gave: two letters at least, and no placeholder. */
+const isGivenName = (name: string): boolean =>
+  (name.match(/\p{L}/gu)?.length ?? 0) >= 2 && !NAME_PLACEHOLDER.test(name);
 /**
  * What the model is told when every supplier failed (stage 9, part 1: ai-eval ru-11 — the model
  * offered to try again; the rule of the dialogues since stage 4 is a manager).
@@ -1287,6 +1296,10 @@ export class AiTools {
       run: async (input, context) => {
         const customerName = input.customer_name.trim();
         if (customerName === '') return badRequest('customer_name', 'The name is empty');
+        // A placeholder is no name (stage 9, part 3: ai-eval ru-45 — «не указано»): no lead.
+        if (!isGivenName(customerName)) {
+          return failed('name_missing', { message: NAME_MISSING });
+        }
         const acceptedPrice = input.accepted_price?.trim() || null;
         if (acceptedPrice !== null && context.pricesTold?.has(moneyKey(acceptedPrice))) {
           return failed('price_not_answered', { message: PRICE_NOT_ANSWERED });

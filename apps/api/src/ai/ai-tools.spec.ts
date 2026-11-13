@@ -746,6 +746,32 @@ describe('the directions not sold now (stage 6, part 5l)', () => {
       expect(called).toEqual([]);
     });
 
+    it('makes no lead in a name the customer did not give: it asks for it (stage 9, part 3)', async () => {
+      for (const name of [
+        'не указано',
+        'Не указан',
+        'неизвестно',
+        'Клиент',
+        'unknown',
+        '-',
+        'N/A',
+        'Ф',
+      ]) {
+        const called: string[] = [];
+        const tools = toolsShowing(offerOf({ searchCountry: 'Турция' }), called);
+
+        const created = await tools.call(
+          'create_lead',
+          JSON.stringify({ offer: '№2', list: null, customer_name: name, accepted_price: null }),
+          context,
+        );
+
+        expect([name, created.output['error']]).toEqual([name, 'name_missing']);
+        expect(String(created.output['message'])).toContain('спроси имя и фамилию');
+        expect(called).toEqual([]);
+      }
+    });
+
     it('goes on as usual for a direction that is sold', async () => {
       const called: string[] = [];
       const tools = toolsShowing(offerOf({ searchCountry: 'Турция', resortName: 'Кемер' }), called);
