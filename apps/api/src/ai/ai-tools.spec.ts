@@ -505,6 +505,28 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(description).toContain('block_package: true — готовый пакет на блочных местах');
   });
 
+  it('marks the offers with the night of the New Year in the trip, and asks the window that holds it (stage 9, part 3)', async () => {
+    const early = { ...OFFER, checkIn: '2026-12-20', nights: 7 };
+    const eve = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', checkIn: '2026-12-27' };
+
+    const result = await toolsFinding(resultsOf([early, eve])).call(
+      'search_tours',
+      search,
+      context,
+    );
+
+    const [first, second] = result.output['offers'] as Record<string, unknown>[];
+    expect(first).not.toHaveProperty('over_new_year');
+    expect(second).toMatchObject({ offer: '№2', over_new_year: true });
+    const description = toolsFinding(resultsOf([])).definitions.find(
+      (definition) => definition.name === 'search_tours',
+    )!.description;
+    expect(description).toContain('check_in_from — 1 января минус nights_to');
+    expect(description).toContain('7 ночей — с 25 по 31 декабря');
+    expect(description).toContain('over_new_year');
+    expect(description).not.toContain('check_in_from 20 декабря');
+  });
+
   it('gives no list when nothing was found: the earlier list is not sent again', async () => {
     const result = await toolsFinding(resultsOf([])).call('search_tours', search, context);
 

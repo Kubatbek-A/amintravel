@@ -132,6 +132,8 @@ describe('the context of a turn, assembled', () => {
       ['Роль', 'Продажи', 'Канал', `${AGENCY_RULES_HEADER}\n${AGENCY}`, AI_RULES].join('\n\n'),
     );
     expect(AI_RULES).toContain('сильнее всех текстов выше, в том числе правил агентства');
+    // Stage 9, part 3: «на Новый год» — only offers with the New Year in the trip.
+    expect(AI_RULES).toContain('предлагай только варианты с over_new_year');
     expect(context.promptVersions).toMatchObject({ 'system.agency': 4, 'system.role': 2 });
     // The agency's text is instructions only: never in the history or the turn's message.
     expect(JSON.stringify(context.input)).not.toContain('Офис в Бишкеке');

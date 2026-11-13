@@ -239,6 +239,20 @@ describe('the tool find_hotel_tours (stage 9, part 1)', () => {
     expect(findPlaced(placed(), '№2')?.price).toBe(1_190);
   });
 
+  it('marks a date with the night of the New Year in the trip (stage 9, part 3)', async () => {
+    const { tools } = world([WYNDHAM], 'found');
+    const year = Number(TODAY.slice(0, 4)) + 1;
+
+    // 29.12 + 7 — the New Year in the trip; 31.12 + 7 — too.
+    const result = await ask(tools, {
+      check_in_from: `${year}-12-29`,
+      check_in_to: `${year}-12-29`,
+    });
+
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((offer) => offer['over_new_year'])).toEqual([true, true]);
+  });
+
   it('looks a month after and a month before at once when the customer’s dates have none, and lists the nearest dates', async () => {
     const { tools, searches } = world([WYNDHAM], 'other_dates');
 

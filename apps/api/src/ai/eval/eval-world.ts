@@ -71,6 +71,23 @@ export const EVAL_HOTEL_SUPPLIES = ['found', 'other_dates', 'none', 'several', '
 export type EvalHotelSupply = (typeof EVAL_HOTEL_SUPPLIES)[number];
 /** The prices of the dates of a hotel the customer names: nobody could guess them. */
 const EVAL_HOTEL_DATE_PRICES = [1_377, 1_318, 1_442] as const;
+/**
+ * The dates the hotels of a dialogue are sold on (stage 9, part 3): none — the first date of the
+ * window; `new_year` — the 20th of December (the return before the New Year) and, dearer by
+ * EVAL_NEW_YEAR_EXTRA, the 27th (the New Year in the trip), as the owner's dialogues had them.
+ */
+export const EVAL_DATES = ['new_year'] as const;
+export type EvalDates = (typeof EVAL_DATES)[number];
+/** How much dearer a departure with the New Year in the trip is: a sum nobody could guess. */
+export const EVAL_NEW_YEAR_EXTRA = 611;
+
+/** What a dialogue finds beside its supply: the hotel named, the channel, the dates sold. */
+export interface EvalDialogueMore {
+  hotelSupply?: EvalHotelSupply;
+  channel?: Channel;
+  dates?: EvalDates;
+}
+
 /** What the recheck of `create_lead` finds: the same price, a new one, or the offer gone. */
 export const EVAL_RECHECKS = ['same', 'changed', 'unavailable'] as const;
 export type EvalRecheck = (typeof EVAL_RECHECKS)[number];
@@ -258,7 +275,7 @@ export class EvalDialogue {
     /** The prompts of this dialogue's turns; none — the world's. */
     readonly prompts?: ActivePrompts,
     /** What `find_hotel_tours` finds, and the channel of the conversation (stage 9, part 1). */
-    readonly more: { hotelSupply?: EvalHotelSupply; channel?: Channel } = {},
+    readonly more: EvalDialogueMore = {},
   ) {
     this.#clock = start.getTime();
   }
@@ -402,7 +419,7 @@ export class EvalWorld {
     supply: EvalSupply,
     recheck: EvalRecheck,
     prompts?: ActivePrompts,
-    more: { hotelSupply?: EvalHotelSupply; channel?: Channel } = {},
+    more: EvalDialogueMore = {},
   ): EvalDialogue {
     const dialogue = new EvalDialogue(supply, recheck, this.config.now(), prompts, more);
     this.#dialogues.set(dialogue.id, dialogue);
@@ -540,7 +557,14 @@ export class EvalWorld {
     this.#departures.set(searchId, query.departure);
     this.#windows.set(searchId, query.checkIn);
     const offers = hotels.map((hotel, index) => {
-      const offer = this.#offer(hotel, query, searchId, index + 1, now);
+      const sold = this.#soldOn(dialogue, query);
+      const offer = this.#offer(
+        { ...hotel, price: hotel.price + sold.extra },
+        { ...query, checkIn: { from: sold.date, to: sold.date } },
+        searchId,
+        index + 1,
+        now,
+      );
       this.#offers.set(offer.id, offer);
       return offer;
     });
@@ -809,6 +833,21 @@ export class EvalWorld {
         .slice(0, options.pageSize ?? offers.length)
         .map((offer) => toOfferSummary(offer, evalHotelLink(offer.hotelName), evalTourLink(offer))),
     });
+  }
+
+  /**
+   * The date a hotel of the dialogue is sold on in the window of `query`, the cheapest of the
+   * window (one offer of a hotel, as the AI's page has it), and how much dearer than its price.
+   */
+  #soldOn(dialogue: EvalDialogue, query: SearchQuery): { date: string; extra: number } {
+    const window = query.checkIn;
+    if (dialogue.more.dates !== 'new_year') return { date: window.from, extra: 0 };
+    const year = window.from.slice(0, 4);
+    const sold = [
+      { date: `${year}-12-20`, extra: 0 },
+      { date: `${year}-12-27`, extra: EVAL_NEW_YEAR_EXTRA },
+    ].find((one) => one.date >= window.from && one.date <= window.to);
+    return sold ?? { date: window.from, extra: EVAL_NEW_YEAR_EXTRA };
   }
 
   #withinBudget(price: number, budget: SearchQuery['budget']): boolean {

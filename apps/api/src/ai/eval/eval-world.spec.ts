@@ -61,6 +61,37 @@ describe('the world of the test dialogues', () => {
     expect(await world.find(world.dialogue('found', 'same').id, '№2')).toBeUndefined();
   });
 
+  it('sells the New Year cheaper on the 20th of December, with the return before it, than on the 27th (stage 9, part 3)', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same', undefined, { dates: 'new_year' });
+    const december = { ...QUERY, budget: undefined, stars: [4, 5] };
+
+    const wide = await world.search(
+      { ...december, checkIn: { from: '2026-12-20', to: '2026-12-31' } },
+      { conversationId: dialogue.id },
+    );
+    const eve = await world.search(
+      { ...december, checkIn: { from: '2026-12-25', to: '2026-12-31' } },
+      { conversationId: dialogue.id },
+    );
+
+    if (wide.kind !== 'results' || eve.kind !== 'results') throw new Error('no results');
+    // One offer of a hotel: its cheapest of the window, as the AI's page has it.
+    expect(wide.offers.map((offer) => offer.checkIn)).toEqual([
+      '2026-12-20',
+      '2026-12-20',
+      '2026-12-20',
+      '2026-12-20',
+    ]);
+    expect(eve.offers.map((offer) => offer.checkIn)).toEqual([
+      '2026-12-27',
+      '2026-12-27',
+      '2026-12-27',
+      '2026-12-27',
+    ]);
+    expect(eve.offers[0]!.price).toBeGreaterThan(wide.offers[0]!.price);
+  });
+
   it('gives the other rooms of a hotel shown as a list of their own, dearer by the sums of the script (stage 6, part 5e)', async () => {
     const world = worldOf();
     const dialogue = world.dialogue('found', 'same');

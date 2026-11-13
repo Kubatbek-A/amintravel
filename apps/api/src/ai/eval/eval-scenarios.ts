@@ -1,5 +1,5 @@
 import type { EvalLanguage, TurnExpectation } from './eval-checks.js';
-import type { EvalHotelSupply, EvalRecheck, EvalSupply } from './eval-world.js';
+import type { EvalDates, EvalHotelSupply, EvalRecheck, EvalSupply } from './eval-world.js';
 
 /** One message of the customer in a test dialogue, and what the AI's turn that answers it must do. */
 export interface EvalStep {
@@ -38,6 +38,8 @@ export interface EvalScenario {
   hotelSupply?: EvalHotelSupply;
   /** The channel of the conversation (stage 9, part 1); none — WhatsApp. */
   channel?: 'whatsapp' | 'instagram';
+  /** The dates its hotels are sold on (stage 9, part 3); none — the first date of the window. */
+  dates?: EvalDates;
   /** Amounts in dollars the customer names (a budget): the AI may repeat them. */
   customerAmounts?: readonly number[];
   /**
@@ -982,6 +984,21 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
         text: 'Расскажите подробнее про отель №1: пляж, бассейн, питание, далеко ли море?',
         // style_lines is checked in every turn: one sentence a line.
         expect: { lead: false, handoff: false },
+      },
+    ],
+  },
+  // Stage 9, part 3: the audit of the owner's dialogues of 12.10–10.11.
+  {
+    // «На Новый год» — the New Year in the trip, not the cheaper departure of the 20th.
+    id: 'ru-57-new-year',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'new_year',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека, двое взрослых, 7 ночей.',
+        expect: { search: true, newYear: true, lead: false, handoff: false },
       },
     ],
   },
