@@ -226,7 +226,7 @@ export function SearchForm({
               searchable
             />
           </Grid.Col>
-          <Grid.Col span={{ base: 8, sm: 4, lg: 2 }}>
+          <Grid.Col span={{ base: 8, sm: 3, lg: 2 }}>
             <TextInput
               label={t('search.form.budget')}
               inputMode="decimal"
@@ -235,7 +235,7 @@ export function SearchForm({
               error={errorOf('budget')}
             />
           </Grid.Col>
-          <Grid.Col span={{ base: 4, sm: 2, lg: 2 }}>
+          <Grid.Col span={{ base: 4, sm: 3, lg: 2 }}>
             <NativeSelect
               label={t('search.form.budgetCurrency')}
               data={[...currencies]}
