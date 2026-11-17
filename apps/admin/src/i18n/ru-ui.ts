@@ -16,6 +16,7 @@ export const ui = {
     search: 'Поиск туров',
     aiPrompts: 'Промпты',
     aiKnowledge: 'База знаний',
+    aiHotels: 'Отели турфирмы',
     aiTestChat: 'Тестовый чат',
     aiSettings: 'Настройки AI',
     aiUsage: 'Расход',

@@ -3,6 +3,7 @@ import {
   IconAlertTriangle,
   IconBook2,
   IconBriefcase,
+  IconBuildingSkyscraper,
   IconBuildingStore,
   IconChartBar,
   IconFileText,
@@ -27,6 +28,7 @@ export type NavLabel =
   | 'search'
   | 'aiPrompts'
   | 'aiKnowledge'
+  | 'aiHotels'
   | 'aiTestChat'
   | 'aiSettings'
   | 'aiUsage'
@@ -76,6 +78,7 @@ export const NAV: readonly NavGroup[] = [
     items: [
       { to: '/ai/prompts', label: 'aiPrompts', icon: IconSparkles },
       { to: '/ai/knowledge', label: 'aiKnowledge', icon: IconBook2 },
+      { to: '/ai/hotels', label: 'aiHotels', icon: IconBuildingSkyscraper },
       { to: '/ai/test-chat', label: 'aiTestChat', icon: IconMessageChatbot },
       { to: '/ai/settings', label: 'aiSettings', icon: IconAdjustmentsHorizontal },
       { to: '/ai/usage', label: 'aiUsage', icon: IconChartBar },

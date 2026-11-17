@@ -2,6 +2,7 @@ import type { EvalLanguage, TurnExpectation } from './eval-checks.js';
 import type {
   EvalContents,
   EvalDates,
+  EvalDialogueMore,
   EvalHotelSupply,
   EvalRecheck,
   EvalSupply,
@@ -52,6 +53,8 @@ export interface EvalScenario {
   flightTimes?: boolean;
   /** What its offers are made of (stage 9, part 5); none — the supplier is not asked. */
   contents?: EvalContents;
+  /** The hotels of the agency's list in it (stage 10, part 1); none — no hotel is. */
+  agencyHotels?: EvalDialogueMore['agencyHotels'];
   /** Amounts in dollars the customer names (a budget): the AI may repeat them. */
   customerAmounts?: readonly number[];
   /**
@@ -1222,6 +1225,32 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
             /(?:ваш(?:им)?\s+рейс(?:ом)?|(?:по)?летите\s+(?:рейсом\s+)?|вылетаете\s+(?:рейсом\s+)?)[\s—:–-]*(?:EV|EJ)\s?\d+(?![^.!?\n]*(?:или|либо|\/))/iu,
             /(?:(?:по)?летите|вылетаете)\s+(?:туда\s+)?в\s+(?:04:15|22:40)(?![^.!?\n]*(?:или|либо|\/))/iu,
           ],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 1: a hotel the agency advises first is №4 of the list; the reply advises it
+    // and never names the agency's list.
+    id: 'ru-69-agency-pick',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    agencyHotels: {
+      'Blue Lagoon Beach': {
+        mark: 'first',
+        note: 'турфирма советует в первую очередь; премиум; новый',
+      },
+    },
+    steps: [
+      {
+        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете?',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          mentions: [/№\s?4|Blue Lagoon/u],
+          avoids: [/приоритет/iu, /списк\p{L}*\s+турфирм/iu, /справочник/iu],
         },
       },
     ],

@@ -235,6 +235,8 @@ describe('schema constraints', () => {
       'messages_reply_to_id_idx',
       'offers_pkey',
       'offers_search_id_rank_key',
+      'priority_hotels_country_name_key',
+      'priority_hotels_pkey',
       'prompts_key_active_key',
       'prompts_key_version_key',
       'prompts_pkey',

@@ -226,11 +226,13 @@ export const SearchSupplierStatusSchema = z.object({
 export type SearchSupplierStatus = z.infer<typeof SearchSupplierStatusSchema>;
 
 /**
- * Why the AI's list has an offer (stage 9, part 3): among the cheapest, the best rated by guests, a
- * package on a block of seats, a family room of a party of four or more, or the rest by price.
+ * Why the AI's list has an offer (stage 9, part 3): among the cheapest, a hotel the agency advises
+ * (stage 10, part 1: `priority_hotels`), the best rated by guests, a package on a block of seats, a
+ * family room of a party of four or more, or the rest by price.
  */
 export const OFFER_PICK_REASONS = [
   'cheapest',
+  'agency_pick',
   'top_rated',
   'block',
   'family_room',
@@ -269,6 +271,12 @@ export const SearchResultsSchema = z.object({
    * — the offers are then the list, by price; absent for the panel's search.
    */
   picks: z.record(z.uuid(), z.enum(OFFER_PICK_REASONS)).optional(),
+  /**
+   * The AI's search (stage 10, part 1): what the agency says of the hotel of an offer of `offers`
+   * in its list of hotels, by the offer's id — whatever the reason of the offer; absent for the
+   * panel's search, and for an offer whose hotel is not in it.
+   */
+  agencyNotes: z.record(z.uuid(), z.string()).optional(),
 });
 export type SearchResults = z.infer<typeof SearchResultsSchema>;
 

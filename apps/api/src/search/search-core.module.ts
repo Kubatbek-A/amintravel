@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { HotelsModule } from '../hotels/hotels.module.js';
+import { PriorityHotels } from '../priority-hotels/priority-hotels.js';
 import { SuppliersModule } from '../suppliers/suppliers.module.js';
 import { HotelDetails } from './hotel-details.js';
 import { HotelFinder } from './hotel-finder.js';
@@ -20,7 +21,8 @@ import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.ser
  * HotelsModule) come with them: the search keys its offers by the hotel they stand for. The
  * variants of a hotel (part 5e: HotelVariants) — `get_hotel_variants` in the worker; the hotel a
  * customer names (stage 9, part 1: HotelFinder) — `find_hotel_tours`. What an offer is made of
- * (stage 9, part 5: OfferContents) — the card of a tour and `get_offer_details`.
+ * (stage 9, part 5: OfferContents) — the card of a tour and `get_offer_details`. The agency's list
+ * of hotels (stage 10, part 1: PriorityHotels) — the AI's list of a search and `get_offer_details`.
  */
 @Module({
   imports: [SuppliersModule, HotelsModule],
@@ -34,6 +36,7 @@ import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.ser
     HotelVariants,
     HotelFinder,
     OfferContents,
+    PriorityHotels,
     { provide: SEARCH_DEADLINE, useValue: SEARCH_DEADLINE_MS },
   ],
   exports: [
@@ -46,6 +49,7 @@ import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.ser
     HotelFinder,
     OfferContents,
     HotelsModule,
+    PriorityHotels,
   ],
 })
 export class SearchCoreModule {}

@@ -372,6 +372,13 @@
       "when": 1794566221961,
       "tag": "0052_system_alert_rate_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1794915055063,
+      "tag": "0053_priority_hotels",
+      "breakpoints": true
     }
   ]
 }

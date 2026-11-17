@@ -2711,3 +2711,70 @@ export const destinationCalendar = pgTable(
   ],
 );
 export type DestinationCalendarRow = typeof destinationCalendar.$inferSelect;
+
+/**
+ * The agency's hotels (stage 10, part 1): `PRIORITY_HOTEL_KINDS`, `PRIORITY_HOTEL_SEGMENTS` and the
+ * limits of @amin/contracts (a test checks they agree).
+ */
+export const PRIORITY_HOTEL_KINDS = ['hotel', 'chain'] as const;
+export const PRIORITY_HOTEL_SEGMENTS = ['budget', 'middle', 'premium', 'lux'] as const;
+export const PRIORITY_HOTEL_COUNTRY_MAX = 60;
+export const PRIORITY_HOTEL_RESORT_MAX = 100;
+export const PRIORITY_HOTEL_NAME_MAX = 150;
+export const PRIORITY_HOTEL_NOTE_MAX = 200;
+export const PRIORITY_HOTEL_ALIASES_MAX = 5;
+
+/**
+ * The hotels and the chains the agency's managers advise first, and those they advise last (stage
+ * 10, part 1; the owner's lists of 2026-11-17, the first rows of migration 0053). The search
+ * matches the names of its hotels with them within the country (`PriorityMatcher`), never by the
+ * resort: `resort` is for the list of the «AI» section only. One row per name in a country.
+ */
+export const priorityHotels = pgTable(
+  'priority_hotels',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    /** As the suppliers' catalogs name it («Турция», «ОАЭ»): matched by those names. */
+    country: text('country').notNull(),
+    resort: text('resort'),
+    name: text('name').notNull(),
+    kind: text('kind', { enum: PRIORITY_HOTEL_KINDS }).notNull().default('hotel'),
+    /** Other names («ex. …»): matched as the name is. */
+    aliases: text('aliases')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    segment: text('segment', { enum: PRIORITY_HOTEL_SEGMENTS }),
+    /** Advised first (⭐, ✔️). */
+    first: boolean('first').notNull().default(false),
+    /** Advised last: old, or the last resort. */
+    last: boolean('last').notNull().default(false),
+    /** Adults only, from this age. */
+    adultsOnlyFrom: smallint('adults_only_from'),
+    note: text('note'),
+    active: boolean('active').notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('priority_hotels_country_name_key').on(
+      sql`lower(${t.country})`,
+      sql`lower(${t.name})`,
+    ),
+    check('priority_hotels_kind_check', sql`${t.kind} in ('hotel', 'chain')`),
+    check(
+      'priority_hotels_segment_check',
+      sql`${t.segment} in ('budget', 'middle', 'premium', 'lux')`,
+    ),
+    check('priority_hotels_mark_check', sql`not (${t.first} and ${t.last})`),
+    check('priority_hotels_age_check', sql`${t.adultsOnlyFrom} between 1 and 21`),
+    check(
+      'priority_hotels_texts_check',
+      sql`char_length(${t.country}) between 1 and 60 and char_length(${t.name}) between 1 and 150 and char_length(${t.resort}) <= 100 and char_length(${t.note}) <= 200`,
+    ),
+    check('priority_hotels_aliases_check', sql`cardinality(${t.aliases}) <= 5`),
+  ],
+);
+export type PriorityHotelRow = typeof priorityHotels.$inferSelect;

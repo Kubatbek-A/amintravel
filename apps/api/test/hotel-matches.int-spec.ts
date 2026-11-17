@@ -315,6 +315,28 @@ describe('HotelMatches', () => {
       false,
       true,
     ]);
+    // The hotels of the agency's list beyond `max`, and the names of the hotels (stage 10, part 1).
+    expect(
+      (
+        await store.aiCandidates(search.id, {
+          ...options,
+          max: 1,
+          alsoHotels: [`${ids.kompas}:9003`, `${ids.kompas}:9002`],
+        })
+      ).map((row) => row.rank),
+    ).toEqual([1, 3, 5]);
+    expect(
+      (await store.aiCandidates(search.id, { ...options, max: 1, alsoHotels: [] })).map(
+        (row) => row.rank,
+      ),
+    ).toEqual([1]);
+    // The Latin name of the catalog's row too (a supplier may name a hotel in Russian).
+    expect(await store.hotelNames(search.id)).toEqual([
+      { key: `${ids.kompas}:9001`, name: 'Hotel 9001' },
+      { key: `${ids.kompas}:9001`, name: 'Sunny Bay Resort' },
+      { key: `${ids.kompas}:9002`, name: 'Hotel 9002' },
+      { key: `${ids.kompas}:9003`, name: 'Hotel 9003' },
+    ]);
     await db.delete(hotelLinks).where(inArray(hotelLinks.externalId, ['9002', '9003']));
     await db.delete(offers).where(eq(offers.searchId, search.id));
     await db.delete(searches).where(eq(searches.id, search.id));

@@ -22,6 +22,7 @@ export * from './managers.js';
 export * from './media.js';
 export * from './offer-details.js';
 export * from './phone-numbers.js';
+export * from './priority-hotels.js';
 export * from './prompts.js';
 export * from './realtime.js';
 export * from './search-options.js';

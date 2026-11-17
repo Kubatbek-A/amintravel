@@ -562,9 +562,9 @@ describe('the test dialogues of the AI (ai-eval)', () => {
 });
 
 describe('the test dialogues of the AI as written', () => {
-  it('are 10 to 80, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
+  it('are 10 to 85, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
     expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(10);
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(80);
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(85);
     const ids = EVAL_SCENARIOS.map((found) => found.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const found of EVAL_SCENARIOS) {

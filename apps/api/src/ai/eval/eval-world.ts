@@ -6,6 +6,8 @@ import {
   type FlightPoint,
   type OfferContentsResponse,
   type PackageItem,
+  type PriorityHotelMark,
+  SETTINGS,
   type SearchOptionsQuery,
   type SearchOptionsResponse,
   type SearchQuery,
@@ -102,6 +104,11 @@ export interface EvalDialogueMore {
   flightTimes?: boolean;
   /** What its offers are made of (stage 9, part 5); none — the supplier is not asked. */
   contents?: EvalContents;
+  /**
+   * The hotels of the agency's list (stage 10, part 1), by their names: the mark of each and what
+   * the agency says of it; none — no hotel of the dialogue is in it.
+   */
+  agencyHotels?: Readonly<Record<string, { mark: PriorityHotelMark; note: string }>>;
 }
 
 /**
@@ -592,6 +599,8 @@ export class EvalWorld {
   readonly #departures = new Map<string, string>();
   /** The dates of the departure of each search, by its id (the prices of its dates). */
   readonly #windows = new Map<string, { from: string; to: string }>();
+  /** What the agency says of a hotel of a search, by `<search id>\n<hotel>` (stage 10, part 1). */
+  readonly #agencyNotes = new Map<string, string>();
   /** The hotels `find_hotel_tours` found, by their keys (stage 9, part 1). */
   readonly #hotels = new Map<string, HotelCandidate>();
   /** The dialogue whose turn runs: the one the hotel finder answers for (it is given no dialogue). */
@@ -811,6 +820,11 @@ export class EvalWorld {
     });
     supplier.offers = offers.length;
     // The AI's list is picked as the real search picks it (stage 9, part 3); no hotel is rated.
+    // The agency's hotels of the dialogue (stage 10, part 1): the places of the default setting.
+    const agencyHotels = dialogue.more.agencyHotels ?? {};
+    for (const [hotel, { note }] of Object.entries(agencyHotels)) {
+      this.#agencyNotes.set(`${searchId}\n${hotel}`, note);
+    }
     const picked =
       options.forAi === true
         ? pickOffers(
@@ -823,6 +837,7 @@ export class EvalWorld {
               price: offer.price,
               rated: false,
               block: false,
+              agency: agencyHotels[offer.hotelName]?.mark ?? null,
               stored: offer,
             })),
             {
@@ -830,6 +845,8 @@ export class EvalWorld {
               party: query.adults + query.childrenAges.length,
               starsAsked: query.stars,
               mealAsked: query.meals.length > 0,
+              agencyPlaces: SETTINGS['search.priorityPlaces'].default,
+              childrenAges: query.childrenAges,
             },
           )
         : undefined;
@@ -848,7 +865,21 @@ export class EvalWorld {
       ...(picked === undefined
         ? {}
         : { picks: Object.fromEntries(picked.map(({ offer, why }) => [offer.id, why])) }),
+      ...(picked === undefined || !picked.some(({ offer }) => offer.hotel in agencyHotels)
+        ? {}
+        : {
+            agencyNotes: Object.fromEntries(
+              picked
+                .filter(({ offer }) => offer.hotel in agencyHotels)
+                .map(({ offer }) => [offer.id, agencyHotels[offer.hotel]!.note]),
+            ),
+          }),
     });
+  }
+
+  /** What the agency says of the hotel of an offer (PriorityHotels' `noteFor`, stage 10, part 1). */
+  noteFor(offer: { searchId: string; hotelName: string }): Promise<string | null> {
+    return Promise.resolve(this.#agencyNotes.get(`${offer.searchId}\n${offer.hotelName}`) ?? null);
   }
 
   /**

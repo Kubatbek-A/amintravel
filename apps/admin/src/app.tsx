@@ -64,6 +64,9 @@ const AiPromptsPage = lazySection(() =>
 const AiKnowledgePage = lazySection(() =>
   import('./pages/ai-page.js').then((module) => module.AiKnowledgePage),
 );
+const AiHotelsPage = lazySection(() =>
+  import('./pages/ai-page.js').then((module) => module.AiHotelsPage),
+);
 const AiTestChatPage = lazySection(() =>
   import('./pages/ai-page.js').then((module) => module.AiTestChatPage),
 );
@@ -127,6 +130,7 @@ export function AppRoutes() {
           <Route index element={<Navigate to="/ai/prompts" replace />} />
           <Route path="prompts" element={<AiPromptsPage />} />
           <Route path="knowledge" element={<AiKnowledgePage />} />
+          <Route path="hotels" element={<AiHotelsPage />} />
           <Route path="test-chat" element={<AiTestChatPage />} />
           <Route path="settings" element={<AiSettingsPage />} />
           <Route path="usage" element={<AiUsagePage />} />

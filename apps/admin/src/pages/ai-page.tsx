@@ -12,6 +12,10 @@ import { Page } from '../ui/page.js';
 const KnowledgeTab = lazySection(() =>
   import('../knowledge/knowledge-tab.js').then((module) => module.KnowledgeTab),
 );
+/** The agency's hotels (stage 10, part 1): the same, a file of its own. */
+const PriorityHotelsTab = lazySection(() =>
+  import('../priority-hotels/priority-hotels-tab.js').then((module) => module.PriorityHotelsTab),
+);
 /** The test chat (stage 6, part 5b): the same, a file of its own. */
 const TestChatTab = lazySection(() =>
   import('../ai/test-chat-tab.js').then((module) => module.TestChatTab),
@@ -34,9 +38,10 @@ function Loading({ children }: { children: ReactNode }) {
 
 /*
  * The «AI-ассистент» section (spec, section 9; stage 4, part 5; stage 9, part 2), administrators
- * only: five pages of the menu instead of the tabs of one page — the prompts with their versions,
- * the knowledge base of the agency, the test chat, the settings of the AI with the models and their
- * prices, and what it costs. Loaded on first visit (app.tsx); each page loads its data when opened.
+ * only: six pages of the menu instead of the tabs of one page — the prompts with their versions,
+ * the knowledge base of the agency, its hotels (stage 10, part 1), the test chat, the settings of
+ * the AI with the models and their prices, and what it costs. Loaded on first visit (app.tsx);
+ * each page loads its data when opened.
  */
 
 export function AiPromptsPage() {
@@ -54,6 +59,18 @@ export function AiKnowledgePage() {
     <Page title={t('ui.nav.aiKnowledge')}>
       <Loading>
         <KnowledgeTab />
+      </Loading>
+    </Page>
+  );
+}
+
+/** The agency's hotels (stage 10, part 1): what the AI advises first, and last. */
+export function AiHotelsPage() {
+  const { t } = useTranslation();
+  return (
+    <Page title={t('ui.nav.aiHotels')}>
+      <Loading>
+        <PriorityHotelsTab />
       </Loading>
     </Page>
   );

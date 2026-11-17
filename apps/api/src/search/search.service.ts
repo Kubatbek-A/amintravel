@@ -16,6 +16,7 @@ import type { Search } from '../db/schema.js';
 import { HOTEL_PAGES_SUPPLIER, HotelMatches } from '../hotels/hotel-matches.js';
 import { HotelLinks } from '../hotels/hotel-links.js';
 import { KompasPages } from '../hotels/kompas-pages.js';
+import { type PriorityHit, PriorityHotels } from '../priority-hotels/priority-hotels.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
@@ -146,6 +147,7 @@ export class SearchService {
     @Inject(HotelMatches) private readonly hotels: Pick<HotelMatches, 'canonicalMany'>,
     @Inject(KompasPages) private readonly pages: Pick<KompasPages, 'rememberPages'>,
     @Inject(HotelLinks) private readonly links: Pick<HotelLinks, 'linksFor'>,
+    @Inject(PriorityHotels) private readonly priority: Pick<PriorityHotels, 'marksFor'>,
   ) {}
 
   /** The lowest price of each date of the departure of a search (part 5i). */
@@ -443,10 +445,10 @@ export class SearchService {
               pageSize,
               options.hotel === undefined ? {} : { distinctDates: true },
             )
-            .then((offers) => ({ offers, picks: undefined })),
+            .then((offers) => ({ offers, picks: undefined, agencyNotes: undefined })),
       this.#missingRates(search),
     ]);
-    const { offers, picks } = page;
+    const { offers, picks, agencyNotes } = page;
     const links = await this.links.linksFor(offers, { ensure: options.forAi === true });
     return {
       kind: 'results',
@@ -465,35 +467,63 @@ export class SearchService {
       ),
       ...(missing.length > 0 ? { budgetMissingRates: missing } : {}),
       ...(picks === undefined ? {} : { picks }),
+      ...(agencyNotes === undefined || Object.keys(agencyNotes).length === 0
+        ? {}
+        : { agencyNotes }),
     };
   }
 
   /**
    * The AI's list (stage 9, part 3): picked by pickOffers from the cheapest offers of each hotel,
-   * by price, with why each is in it.
+   * by price, with why each is in it. Stage 10, part 1: the hotels of the agency's list among them
+   * (their cheapest offers too, however dear), with their marks, `search.priorityPlaces` places and
+   * the children of the search; what the agency says of each listed hotel of its list.
    */
   async #aiPage(
     search: Search,
     limit: number,
-  ): Promise<{ offers: StoredOffer[]; picks: Record<string, OfferPickReason> }> {
+  ): Promise<{
+    offers: StoredOffer[];
+    picks: Record<string, OfferPickReason>;
+    agencyNotes: Record<string, string>;
+  }> {
+    const [marks, agencyPlaces] = await Promise.all([
+      this.store
+        .hotelNames(search.id)
+        .then((names) => this.priority.marksFor(search.query.country, names))
+        .catch((error: unknown) => {
+          // The agency's list only adds places and notes: unread, the list is that of before.
+          this.logger.warn(
+            { err: error },
+            'the agency hotels were not read: the list goes without them',
+          );
+          return new Map<string, PriorityHit>();
+        }),
+      this.settings.get('search.priorityPlaces'),
+    ]);
     const candidates = await this.store.aiCandidates(search.id, {
       perHotel: AI_OFFERS_PER_HOTEL,
       max: AI_CANDIDATES_MAX,
       score: PREFERRED_REVIEW_SCORE,
+      alsoHotels: [...marks.keys()],
     });
+    const keyOf = (offer: StoredOffer) =>
+      offer.hotelKey ?? `${offer.supplierId}:${offer.hotelExternalId}`;
     // Prices compare in som; an offer without a som price comes after those with one (as the
     // order of the search has it), unless none has one.
     const inSom = candidates.some((offer) => offer.priceKgs !== null);
     const picked = pickOffers(
       candidates.map((offer) => ({
         id: offer.id,
-        hotel: offer.hotelKey ?? `${offer.supplierId}:${offer.hotelExternalId}`,
+        hotel: keyOf(offer),
         room: offer.room,
         meal: offer.meal,
         stars: offer.stars,
         price: inSom ? (offer.priceKgs ?? Number.MAX_SAFE_INTEGER) : offer.price,
         rated: offer.rated,
         block: isBlockTour(readOfferRaw(offer.raw).tour ?? ''),
+        agency: marks.get(keyOf(offer))?.mark ?? null,
+        adultsFrom: marks.get(keyOf(offer))?.adultsOnlyFrom ?? null,
         stored: offer,
       })),
       {
@@ -501,11 +531,19 @@ export class SearchService {
         party: search.query.adults + search.query.childrenAges.length,
         starsAsked: search.query.stars,
         mealAsked: search.query.meals.length > 0,
+        agencyPlaces,
+        childrenAges: search.query.childrenAges,
       },
     );
+    const agencyNotes: Record<string, string> = {};
+    for (const { offer } of picked) {
+      const hit = marks.get(keyOf(offer.stored));
+      if (hit !== undefined) agencyNotes[offer.id] = hit.note;
+    }
     return {
       offers: picked.map(({ offer }) => offer.stored),
       picks: Object.fromEntries(picked.map(({ offer, why }) => [offer.id, why])),
+      agencyNotes,
     };
   }
 

@@ -59,7 +59,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 53 });
+    expect(result).toEqual({ applied: 54 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -94,6 +94,7 @@ describe('runMigrations', () => {
       'media_runs',
       'messages',
       'offers',
+      'priority_hotels',
       'prompts',
       'saved_deal_filters',
       'searches',
@@ -127,6 +128,7 @@ describe('runMigrations', () => {
       'leads_set_updated_at',
       'managers_set_updated_at',
       'messages_set_updated_at',
+      'priority_hotels_set_updated_at',
       'settings_set_updated_at',
       'supplier_countries_set_updated_at',
       'supplier_departures_set_updated_at',
@@ -186,7 +188,7 @@ describe('runMigrations', () => {
       { key: 'system.sales', version: 3, active: true },
       { key: 'system.style', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '53' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '54' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -331,7 +333,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '53' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '54' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -362,8 +364,8 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 53 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '53' }]);
+    expect(results).toEqual([{ applied: 54 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '54' }]);
   });
 
   it('dates the migrations in their order: drizzle skips one dated before the newest applied', async () => {
@@ -409,7 +411,8 @@ describe('runMigrations', () => {
       await client.end();
     }
 
-    expect(await runMigrations(url)).toEqual({ applied: 2 });
+    // 0051, 0052 and the table of stage 10, part 1 (0053).
+    expect(await runMigrations(url)).toEqual({ applied: 3 });
 
     const sales = await query<{ version: number; active: boolean; content: string }>(
       url,
@@ -431,6 +434,6 @@ describe('runMigrations', () => {
       await query(url, "SELECT kind FROM system_alerts WHERE kind = 'dead_letter'"),
     ).toHaveLength(1);
     await query(url, "INSERT INTO system_alerts (kind, value) VALUES ('model_rate_limited', 3)");
-    expect(await appliedRows(url)).toEqual([{ count: '53' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '54' }]);
   });
 });

@@ -1,10 +1,12 @@
-import type { OfferPickReason } from '@amin/contracts';
+import type { OfferPickReason, PriorityHotelMark } from '@amin/contracts';
 
 /*
  * The offers the AI lists to a customer (stage 9, part 3; the audit of the owner's dialogues of
  * 12.10–10.11: «сначала рейтинг ≥ 8» hid cheaper hotels of the same stars and the family rooms a
  * party of four needed, and listed rooms without a window and room only). The code picks, the model
- * does not reorder.
+ * does not reorder. Stage 10, part 1: the hotels the agency advises (`priority_hotels`) get places
+ * of their own, those it advises last go to the end, and a hotel for adults only is left out for a
+ * party with a younger child.
  */
 
 /** Why an offer is in the list (OFFER_PICK_REASONS): the model names the reason of its advice by it. */
@@ -24,6 +26,10 @@ export interface PickCandidate {
   rated: boolean;
   /** A package on a block of seats of the operator. */
   block: boolean;
+  /** The agency's mark of the hotel (stage 10, part 1); none — not in its list. */
+  agency?: PriorityHotelMark | null;
+  /** The hotel takes adults only, from this age (the agency's list); none — anyone. */
+  adultsFrom?: number | null;
 }
 
 export interface PickOptions {
@@ -35,6 +41,10 @@ export interface PickOptions {
   starsAsked: readonly number[];
   /** The customer named the meal. */
   mealAsked: boolean;
+  /** Places for the agency's hotels (`search.priorityPlaces`); none — 0. */
+  agencyPlaces?: number;
+  /** The ages of the children of the search; none — no children. */
+  childrenAges?: readonly number[];
 }
 
 /** A room without a window. */
@@ -48,22 +58,47 @@ const ROOM_ONLY = /^\s*RO\b|room\s*only|без\s*питания/iu;
 const MEAL_NEAR = 1.1;
 /** A party this large gets a family room in its list. */
 const FAMILY_PARTY = 4;
+/** A list this long keeps the place of a package on a block once the agency's hotels take theirs. */
+const BLOCK_KEPT_FROM = 5;
 
 /**
- * The offers of a list of `limit` places, by price (stage 9, part 3): one offer of a hotel — its
- * cheapest room that is not put back; put back to the end (listed only when the list is short
- * otherwise) — a room without a window, room only when the customer named no meal and a meal costs
- * at most 10 % more than the cheapest offer, stars below those asked. The places: the cheapest
- * hotels (two of five places and more, else one), the cheapest rated ones (as many), a package on a
- * block of seats, the cheapest family room of a party of four or more (its place kept), the rest by
- * price. `offers` — in the order of the search (by price); the order breaks ties.
+ * The offers of a list of `limit` places, by price (stage 9, part 3; stage 10, part 1). Left out
+ * first: a hotel for adults only (`adultsFrom`) when a child of the search is younger. One offer of
+ * a hotel — its cheapest room that is not put back; put back to the end (listed only when the list
+ * is short otherwise) — a room without a window, room only when the customer named no meal and a
+ * meal costs at most 10 % more than the cheapest offer, stars below those asked, a hotel the agency
+ * advises last. The places, in this order:
+ *
+ * 1. the cheapest hotels (two of five places and more, else one);
+ * 2. the agency's hotels — those advised first by price, then the others of its list by price —
+ *    until its hotels of the list, those of step 1 counted, are `agencyPlaces`, half the list at
+ *    most (8 places — 4, 5 — 2, 3 — 1, 1 — none);
+ * 3. the cheapest rated hotels (as many as in step 1);
+ * 4. a package on a block of seats;
+ * 5. the cheapest family room of a party of four or more;
+ * 6. the rest by price.
+ *
+ * The family room (5) keeps its place from steps 1–4; the package on a block (4) keeps its place
+ * from steps 1–3 too when the search has hotels of the agency's list for step 2 and the list has
+ * BLOCK_KEPT_FROM places at least.
+ * Without hotels of the agency's list the places are those of stage 9, part 3. `offers` — in the
+ * order of the search (by price); the order breaks ties.
  */
 export function pickOffers<T extends PickCandidate>(
   offers: readonly T[],
   options: PickOptions,
 ): { offer: T; why: PickReason }[] {
-  if (offers.length === 0 || options.limit < 1) return [];
-  const byPrice = offers
+  const ages = options.childrenAges ?? [];
+  const youngest = ages.length === 0 ? null : Math.min(...ages);
+  const allowed = offers.filter(
+    (offer) =>
+      youngest === null ||
+      offer.adultsFrom === undefined ||
+      offer.adultsFrom === null ||
+      youngest >= offer.adultsFrom,
+  );
+  if (allowed.length === 0 || options.limit < 1) return [];
+  const byPrice = allowed
     .map((offer, at) => ({ offer, at }))
     .sort((one, other) => one.offer.price - other.offer.price || one.at - other.at)
     .map(({ offer }) => offer);
@@ -73,6 +108,7 @@ export function pickOffers<T extends PickCandidate>(
     byPrice.some((offer) => !ROOM_ONLY.test(offer.meal) && offer.price <= cheapest * MEAL_NEAR);
   const fewestStars = options.starsAsked.length === 0 ? null : Math.min(...options.starsAsked);
   const putBack = (offer: T): boolean =>
+    offer.agency === 'last' ||
     NO_WINDOW.test(offer.room) ||
     (mealNear && ROOM_ONLY.test(offer.meal)) ||
     (fewestStars !== null && offer.stars !== null && offer.stars < fewestStars);
@@ -91,6 +127,22 @@ export function pickOffers<T extends PickCandidate>(
     options.party >= FAMILY_PARTY
       ? byPrice.find((offer) => !putBack(offer) && FAMILY_ROOM.test(offer.room))
       : undefined;
+  const agencyShare = Math.min(
+    Math.max(0, options.agencyPlaces ?? 0),
+    Math.floor(options.limit / 2),
+  );
+  const isAdvised = (offer: T) => offer.agency === 'first' || offer.agency === 'listed';
+  const advised =
+    agencyShare === 0
+      ? []
+      : [
+          ...first.filter((offer) => offer.agency === 'first'),
+          ...first.filter((offer) => offer.agency === 'listed'),
+        ];
+  const blockKept =
+    advised.length > 0 && options.limit >= BLOCK_KEPT_FROM
+      ? first.find((offer) => offer.block)
+      : undefined;
   const picked = new Map<string, { offer: T; why: PickReason }>();
   const take = (from: readonly T[], count: number, why: PickReason, until: number) => {
     let left = count;
@@ -102,21 +154,27 @@ export function pickOffers<T extends PickCandidate>(
     }
   };
   const share = options.limit >= 5 ? 2 : 1;
-  // The family room keeps its place from the others.
-  const before = options.limit - (family === undefined ? 0 : 1);
+  // The family room, and the package on a block once the agency's hotels are in, keep their places.
+  const before = options.limit - (family === undefined ? 0 : 1) - (blockKept === undefined ? 0 : 1);
   take(first, share, 'cheapest', before);
+  const advisedIn = [...picked.values()].filter(({ offer }) => isAdvised(offer)).length;
+  take(advised, agencyShare - advisedIn, 'agency_pick', before);
   take(
     first.filter((offer) => offer.rated),
     share,
     'top_rated',
     before,
   );
-  take(
-    first.filter((offer) => offer.block),
-    1,
-    'block',
-    before,
-  );
+  if (blockKept === undefined) {
+    take(
+      first.filter((offer) => offer.block),
+      1,
+      'block',
+      before,
+    );
+  } else if (!picked.has(blockKept.hotel)) {
+    picked.set(blockKept.hotel, { offer: blockKept, why: 'block' });
+  }
   if (family !== undefined && !picked.has(family.hotel)) {
     picked.set(family.hotel, { offer: family, why: 'family_room' });
   }
