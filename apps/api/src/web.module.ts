@@ -17,6 +17,7 @@ import { HealthController } from './health/health.controller.js';
 import { ReadinessService } from './health/readiness.service.js';
 import { AllExceptionsFilter } from './http/all-exceptions.filter.js';
 import { KnowledgeAdminModule } from './knowledge/knowledge-admin.module.js';
+import { PriorityHotelsAdminModule } from './priority-hotels/priority-hotels-admin.module.js';
 import { LeadsAdminModule } from './leads/leads-admin.module.js';
 import { loggerModule } from './logging/logger.js';
 import { ManagersModule } from './managers/managers.module.js';
@@ -61,6 +62,7 @@ export class WebModule {
         RealtimeModule,
         AiAdminModule,
         KnowledgeAdminModule,
+        PriorityHotelsAdminModule,
         LeadsAdminModule,
         DealsAdminModule,
         CustomersAdminModule,

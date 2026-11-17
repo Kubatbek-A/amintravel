@@ -2945,3 +2945,709 @@ git log --oneline -1 | cut -c1-7
 ```
 
 Настоящий вывод: (заполняется при применении).
+
+---
+### Task 7: API раздела «AI → Отели турфирмы»
+
+**Files:**
+- Create: `apps/api/src/priority-hotels/priority-hotels-store.ts`, `apps/api/src/priority-hotels/priority-hotels.controller.ts`, `apps/api/src/priority-hotels/priority-hotels-admin.module.ts`, `apps/api/test/priority-hotels-api.int-spec.ts`
+- Modify: `apps/api/src/web.module.ts`
+
+`GET /api/priority-hotels?q&country&mark&active&offset` — строки по стране, курорту, названию, по 100, с числом совпавших отелей каталога (`found`) и всеми странами списка; `GET/PUT/DELETE /api/priority-hotels/:id`, `POST /api/priority-hotels`. Только администраторы (как база знаний); записи — под `underAdminAccessLock`; тексты чистятся (`cleanLine`: одна строка; пустой курорт и заметка — null, пустые и повторные другие названия убираются); повтор названия в стране — 409 `PRIORITY_HOTEL_EXISTS`. В журнал — id и действие.
+
+- [ ] **Step 1: Написать падающий тест**
+
+Создайте `apps/api/test/priority-hotels-api.int-spec.ts`:
+
+```ts
+import {
+  ApiErrorSchema,
+  PRIORITY_HOTELS_PAGE_SIZE,
+  type PriorityHotel,
+  PriorityHotelListResponseSchema,
+  PriorityHotelSchema,
+} from '@amin/contracts';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import type { Db } from '../src/db/client.js';
+import { DATABASE } from '../src/db/database.module.js';
+import { runMigrations } from '../src/db/migrate.js';
+import { supplierCountries, supplierHotels, suppliers } from '../src/db/schema.js';
+import { signIn, type SignedInManager } from './support/auth.js';
+import { createTestApp } from './support/create-test-app.js';
+import { createDatabase, dropDatabase } from './support/db-admin.js';
+
+const UNKNOWN = '01923d4e-0000-7000-8000-000000000000';
+const NEW_HOTEL = {
+  country: 'Турция',
+  name: 'Sunny   Hill  Alanya ',
+  resort: '  ',
+  aliases: ['', ' Sunny Hill ', 'Sunny Hill'],
+};
+
+/**
+ * `/api/priority-hotels` (stage 10, part 1): the agency's list of hotels for administrators — the
+ * list by country with how many hotels of the catalogs each row matches, the filters, a new row, an
+ * edit, switching off and deleting. A database of its own, migrated: the owner's lists are its rows.
+ */
+describe('the agency hotels of the «AI» section', () => {
+  const created: string[] = [];
+  let app: NestFastifyApplication;
+  let db: Db;
+  let admin: SignedInManager;
+
+  beforeAll(async () => {
+    const database = await createDatabase(inject('adminUrl'), 'amin_migrate');
+    created.push(database.name);
+    await runMigrations(database.url);
+    app = await createTestApp({ databaseUrl: database.url });
+    db = app.get<Db>(DATABASE);
+    admin = await signIn(app, { role: 'admin' });
+    // A catalog of Turkey at Kompas: two hotels of the list, one of a chain of it, one not in it.
+    const [kompas] = await db.select().from(suppliers).where(eq(suppliers.code, 'kompas'));
+    await db
+      .insert(supplierCountries)
+      .values({ supplierId: kompas!.id, externalId: '6', name: 'Турция', latinName: 'Turkey' });
+    await db.insert(supplierHotels).values(
+      [
+        ['1', 'Lago Hotel'],
+        ['2', 'Rixos Downtown Antalya'],
+        ['3', 'Rixos Sungate'],
+        ['4', 'Sunny Beach Hotel'],
+        ['5', 'Lago Hotel Copy'],
+      ].map(([externalId, name]) => ({
+        supplierId: kompas!.id,
+        externalId: externalId!,
+        countryExternalId: '6',
+        resortExternalId: '50',
+        name: name!,
+        ...(name === 'Lago Hotel Copy' ? { latinName: 'LAGO HOTEL', active: false } : {}),
+      })),
+    );
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await Promise.all(created.map((name) => dropDatabase(inject('adminUrl'), name)));
+  });
+
+  const call = (
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    url: string,
+    options: { as?: SignedInManager | null; body?: object } = {},
+  ) =>
+    app.inject({
+      method,
+      url: `/api${url}`,
+      headers: options.as === null ? {} : { cookie: (options.as ?? admin).cookie },
+      ...(options.body === undefined ? {} : { payload: options.body }),
+    });
+  const list = async (search = '') => {
+    const res = await call('GET', `/priority-hotels${search}`);
+    expect(res.statusCode).toBe(200);
+    return PriorityHotelListResponseSchema.parse(res.json());
+  };
+  const names = (hotels: readonly PriorityHotel[]) => hotels.map((hotel) => hotel.name);
+
+  it('is for administrators only', async () => {
+    const manager = await signIn(app, { role: 'manager' });
+    const [first] = (await list()).hotels;
+
+    for (const [method, url, body] of [
+      ['GET', '/priority-hotels', undefined],
+      ['GET', `/priority-hotels/${first!.id}`, undefined],
+      ['POST', '/priority-hotels', NEW_HOTEL],
+      ['PUT', `/priority-hotels/${first!.id}`, NEW_HOTEL],
+      ['DELETE', `/priority-hotels/${first!.id}`, undefined],
+    ] as const) {
+      const refused = await call(method, url, { as: manager, ...(body && { body }) });
+      expect(refused.statusCode).toBe(403);
+      expect(ApiErrorSchema.parse(refused.json()).code).toBe('FORBIDDEN');
+      expect((await call(method, url, { as: null, ...(body && { body }) })).statusCode).toBe(401);
+    }
+  });
+
+  it('lists the owner rows by country, resort and name, a page at a time, with every country', async () => {
+    const first = await list();
+
+    expect(first.total).toBe(366);
+    expect(first.hotels).toHaveLength(PRIORITY_HOTELS_PAGE_SIZE);
+    expect(first.nextOffset).toBe(PRIORITY_HOTELS_PAGE_SIZE);
+    expect(first.countries).toEqual(['Вьетнам', 'ОАЭ', 'Таиланд', 'Турция']);
+    expect(first.hotels[0]).toMatchObject({ country: 'Вьетнам', resort: 'Дананг' });
+    const last = await list('?offset=300');
+    expect(last.hotels).toHaveLength(66);
+    expect(last.nextOffset).toBeNull();
+    expect(last.hotels.at(-1)).toMatchObject({ country: 'Турция' });
+  });
+
+  it('counts the hotels of the catalogs a row matches: a hotel, its chain, nothing of a hotel switched off', async () => {
+    const rixos = await list(
+      `?q=${encodeURIComponent('rixos')}&country=${encodeURIComponent('Турция')}`,
+    );
+
+    expect(rixos.hotels.map((hotel) => [hotel.name, hotel.found])).toEqual([
+      ['RIXOS', 1],
+      ['RIXOS BELDIBI', 0],
+      ['RIXOS PREMIUM TEKIROVA', 0],
+      ['RIXOS SUNGATE', 1],
+    ]);
+    expect((await list('?q=lago')).hotels.map((hotel) => [hotel.name, hotel.found])).toEqual([
+      ['LAGO HOTEL', 1],
+    ]);
+  });
+
+  it('finds by a name, another name or the note, by country, mark and state', async () => {
+    expect(names((await list(`?q=${encodeURIComponent('queens park')}`)).hotels)).toEqual([
+      'RAI PREMIUM TEKIROVA',
+    ]);
+    expect(names((await list(`?q=${encodeURIComponent('молодёжный')}`)).hotels)).toEqual([
+      'CORENDON PLAYA KEMER',
+    ]);
+    expect((await list(`?country=${encodeURIComponent('Турция')}&mark=first`)).total).toBe(30);
+    expect((await list('?mark=last')).total).toBe(8);
+    expect((await list(`?country=${encodeURIComponent('Вьетнам')}&mark=listed`)).total).toBe(64);
+    expect((await list('?active=false')).total).toBe(0);
+  });
+
+  it('adds a row with its texts cleaned, refuses one of the same name in its country and one advised first and last', async () => {
+    const res = await call('POST', '/priority-hotels', { body: NEW_HOTEL });
+
+    expect(res.statusCode).toBe(201);
+    const hotel = PriorityHotelSchema.parse(res.json());
+    expect(hotel).toMatchObject({
+      country: 'Турция',
+      name: 'Sunny Hill Alanya',
+      resort: null,
+      aliases: ['Sunny Hill'],
+      kind: 'hotel',
+      first: false,
+      last: false,
+      active: true,
+      found: 0,
+    });
+    const again = await call('POST', '/priority-hotels', {
+      body: { country: 'турция', name: 'SUNNY HILL ALANYA' },
+    });
+    expect(again.statusCode).toBe(409);
+    expect(ApiErrorSchema.parse(again.json()).code).toBe('PRIORITY_HOTEL_EXISTS');
+    const both = await call('POST', '/priority-hotels', {
+      body: { country: 'Турция', name: 'X', first: true, last: true },
+    });
+    expect(both.statusCode).toBe(400);
+    expect(
+      PriorityHotelSchema.parse((await call('GET', `/priority-hotels/${hotel.id}`)).json()),
+    ).toEqual(hotel);
+  });
+
+  it('edits a row, switches it off and deletes it; a row that is not there is 404', async () => {
+    const [sunny] = (await list(`?q=${encodeURIComponent('sunny hill')}`)).hotels;
+    const edited = await call('PUT', `/priority-hotels/${sunny!.id}`, {
+      body: {
+        country: 'Турция',
+        name: 'Sunny Beach Hotel',
+        resort: 'Аланья',
+        first: true,
+        segment: 'middle',
+        adultsOnlyFrom: 16,
+        note: ' пляж через дорогу ',
+        active: false,
+      },
+    });
+
+    expect(edited.statusCode).toBe(200);
+    expect(PriorityHotelSchema.parse(edited.json())).toMatchObject({
+      name: 'Sunny Beach Hotel',
+      resort: 'Аланья',
+      aliases: [],
+      first: true,
+      segment: 'middle',
+      adultsOnlyFrom: 16,
+      note: 'пляж через дорогу',
+      active: false,
+      found: 1,
+    });
+    expect(names((await list('?active=false')).hotels)).toEqual(['Sunny Beach Hotel']);
+    const taken = await call('PUT', `/priority-hotels/${sunny!.id}`, {
+      body: { country: 'Турция', name: 'lago hotel' },
+    });
+    expect(ApiErrorSchema.parse(taken.json()).code).toBe('PRIORITY_HOTEL_EXISTS');
+
+    expect((await call('DELETE', `/priority-hotels/${sunny!.id}`)).statusCode).toBe(204);
+    for (const [method, body] of [
+      ['GET', undefined],
+      ['PUT', NEW_HOTEL],
+      ['DELETE', undefined],
+    ] as const) {
+      const gone = await call(method, `/priority-hotels/${sunny!.id}`, { ...(body && { body }) });
+      expect(gone.statusCode).toBe(404);
+      expect(ApiErrorSchema.parse(gone.json()).code).toBe('PRIORITY_HOTEL_NOT_FOUND');
+    }
+    expect((await call('GET', `/priority-hotels/${UNKNOWN}`)).statusCode).toBe(404);
+    expect((await call('GET', '/priority-hotels/not-an-id')).statusCode).toBe(400);
+  });
+});
+```
+
+Run: `pnpm vitest run apps/api/test/priority-hotels-api.int-spec.ts`
+
+Expected: FAIL — маршрута нет (404). Настоящий вывод: `Test Files  1 failed (1)`, `Tests  6 failed (6)`.
+
+- [ ] **Step 2: Хранилище, контроллер, модуль**
+
+Создайте `apps/api/src/priority-hotels/priority-hotels-store.ts`:
+
+```ts
+import {
+  PRIORITY_HOTELS_PAGE_SIZE,
+  type PriorityHotel,
+  type PriorityHotelInput,
+  type PriorityHotelListQuery,
+  type PriorityHotelListResponse,
+} from '@amin/contracts';
+import { Inject, Injectable } from '@nestjs/common';
+import { and, asc, count, eq, ilike, or, type SQL, sql } from 'drizzle-orm';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import type pg from 'pg';
+import type { Db } from '../db/client.js';
+import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
+import { isUniqueViolation } from '../db/errors.js';
+import {
+  type Manager,
+  priorityHotels,
+  type PriorityHotelRow,
+  supplierCountries,
+  supplierHotels,
+} from '../db/schema.js';
+import { cleanLine } from '../knowledge/knowledge-text.js';
+import { underAdminAccessLock } from '../managers/manager-accounts.service.js';
+import { looseName } from '../search/search-catalog.js';
+import { PriorityMatcher } from './priority-match.js';
+import { countryNames } from './priority-hotels.js';
+
+/** The country has a row of this name already: nothing is written. */
+export class PriorityHotelExistsError extends Error {
+  override readonly name = 'PriorityHotelExistsError';
+}
+
+/** A name or a country empty once cleaned: nothing is written. */
+export class PriorityHotelContentError extends Error {
+  override readonly name = 'PriorityHotelContentError';
+}
+
+const UNIQUE_NAME = 'priority_hotels_country_name_key';
+const likeEscaped = (text: string): string => text.replace(/[\\%_]/g, '\\$&');
+
+/** The order of the list: country, resort (none first), name. */
+const ORDER = [
+  asc(priorityHotels.country),
+  sql`${priorityHotels.resort} nulls first`,
+  asc(priorityHotels.name),
+  asc(priorityHotels.id),
+];
+
+/** A row as the API gives it. */
+function hotelOf(row: PriorityHotelRow, found: number): PriorityHotel {
+  return {
+    id: row.id,
+    country: row.country,
+    resort: row.resort,
+    name: row.name,
+    kind: row.kind,
+    aliases: row.aliases,
+    segment: row.segment,
+    first: row.first,
+    last: row.last,
+    adultsOnlyFrom: row.adultsOnlyFrom,
+    note: row.note,
+    active: row.active,
+    found,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+/** The columns of a row as written: the texts cleaned, an empty resort and note none. */
+function cleaned(input: PriorityHotelInput) {
+  const country = cleanLine(input.country);
+  const name = cleanLine(input.name);
+  if (country === '' || name === '') throw new PriorityHotelContentError();
+  const resort = input.resort === null ? '' : cleanLine(input.resort);
+  const note = input.note === null ? '' : cleanLine(input.note);
+  const aliases = [
+    ...new Set(input.aliases.map(cleanLine).filter((alias) => alias !== '' && alias !== name)),
+  ];
+  return {
+    country,
+    resort: resort === '' ? null : resort,
+    name,
+    kind: input.kind,
+    aliases,
+    segment: input.segment,
+    first: input.first,
+    last: input.last,
+    adultsOnlyFrom: input.adultsOnlyFrom,
+    note: note === '' ? null : note,
+    active: input.active,
+  };
+}
+
+/**
+ * The agency's list of hotels in the «AI» section (stage 10, part 1), administrators only: the rows
+ * a page at a time by country, resort and name, found by words of a name, another name or the note,
+ * by country, mark and state; each with how many hotels of the suppliers' catalogs of its country
+ * it matches (PriorityMatcher over every row of the country, switched off or not; a hotel by its
+ * name, else by its Latin name; switched-on hotels of the catalog only) — a row of 0 is a name to
+ * mend. A write runs under underAdminAccessLock; it is logged by the id of the row, never its texts.
+ */
+@Injectable()
+export class PriorityHotelsStore {
+  constructor(
+    @InjectDb() private readonly db: Db,
+    @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
+    @InjectPinoLogger(PriorityHotelsStore.name) private readonly logger: PinoLogger,
+  ) {}
+
+  async list(query: PriorityHotelListQuery): Promise<PriorityHotelListResponse> {
+    const offset = query.offset ?? 0;
+    const words = query.q === undefined ? '' : cleanLine(query.q);
+    const pattern = `%${likeEscaped(words)}%`;
+    const where = and(
+      words === ''
+        ? undefined
+        : or(
+            ilike(priorityHotels.name, pattern),
+            ilike(sql`array_to_string(${priorityHotels.aliases}, ' ')`, pattern),
+            ilike(priorityHotels.note, pattern),
+          ),
+      query.country === undefined || cleanLine(query.country) === ''
+        ? undefined
+        : sql`lower(${priorityHotels.country}) = lower(${cleanLine(query.country)})`,
+      markIs(query.mark),
+      query.active === undefined ? undefined : eq(priorityHotels.active, query.active),
+    );
+    const [rows, [total], countries] = await Promise.all([
+      this.db
+        .select()
+        .from(priorityHotels)
+        .where(where)
+        .orderBy(...ORDER)
+        .limit(PRIORITY_HOTELS_PAGE_SIZE)
+        .offset(offset),
+      this.db.select({ value: count() }).from(priorityHotels).where(where),
+      this.db
+        .selectDistinct({ country: priorityHotels.country })
+        .from(priorityHotels)
+        .orderBy(asc(priorityHotels.country)),
+    ]);
+    const found = await this.#found(rows);
+    const all = total?.value ?? 0;
+    return {
+      hotels: rows.map((row) => hotelOf(row, found.get(row.id) ?? 0)),
+      total: all,
+      nextOffset: offset + rows.length < all ? offset + rows.length : null,
+      countries: countries.map((row) => row.country),
+    };
+  }
+
+  async get(id: string): Promise<PriorityHotel | undefined> {
+    const [row] = await this.db.select().from(priorityHotels).where(eq(priorityHotels.id, id));
+    if (row === undefined) return undefined;
+    return hotelOf(row, (await this.#found([row])).get(row.id) ?? 0);
+  }
+
+  async create(actor: Manager, input: PriorityHotelInput): Promise<PriorityHotel> {
+    const row = await this.#write(actor, async (tx) => {
+      const [made] = await tx.insert(priorityHotels).values(cleaned(input)).returning();
+      return made!;
+    });
+    this.logger.info({ actorId: actor.id, hotelId: row.id }, 'agency hotel created');
+    return hotelOf(row, (await this.#found([row])).get(row.id) ?? 0);
+  }
+
+  /** The row as `input` says; undefined when there is no such row. */
+  async update(
+    actor: Manager,
+    id: string,
+    input: PriorityHotelInput,
+  ): Promise<PriorityHotel | undefined> {
+    const row = await this.#write(actor, async (tx) => {
+      const [changed] = await tx
+        .update(priorityHotels)
+        .set(cleaned(input))
+        .where(eq(priorityHotels.id, id))
+        .returning();
+      return changed;
+    });
+    if (row === undefined) return undefined;
+    this.logger.info({ actorId: actor.id, hotelId: id, active: row.active }, 'agency hotel edited');
+    return hotelOf(row, (await this.#found([row])).get(row.id) ?? 0);
+  }
+
+  /** Deletes the row; false when there was none. */
+  async remove(actor: Manager, id: string): Promise<boolean> {
+    const gone = await this.#write(actor, async (tx) =>
+      tx
+        .delete(priorityHotels)
+        .where(eq(priorityHotels.id, id))
+        .returning({ id: priorityHotels.id }),
+    );
+    if (gone.length === 0) return false;
+    this.logger.info({ actorId: actor.id, hotelId: id }, 'agency hotel deleted');
+    return true;
+  }
+
+  async #write<T>(actor: Manager, work: Parameters<typeof underAdminAccessLock<T>>[2]): Promise<T> {
+    try {
+      return await underAdminAccessLock(this.pool, actor.id, work);
+    } catch (error) {
+      if (isUniqueViolation(error, UNIQUE_NAME)) throw new PriorityHotelExistsError();
+      throw error;
+    }
+  }
+
+  /** How many switched-on hotels of the catalogs of its country each of `rows` matches. */
+  async #found(rows: readonly PriorityHotelRow[]): Promise<Map<string, number>> {
+    const found = new Map(rows.map((row) => [row.id, 0]));
+    if (rows.length === 0) return found;
+    const [catalog, every] = await Promise.all([
+      this.db
+        .select({
+          supplierId: supplierCountries.supplierId,
+          externalId: supplierCountries.externalId,
+          name: supplierCountries.name,
+          latinName: supplierCountries.latinName,
+        })
+        .from(supplierCountries)
+        .where(sql`${supplierCountries.active}`),
+      this.db
+        .select()
+        .from(priorityHotels)
+        .orderBy(...ORDER),
+    ]);
+    const countries = new Map<string, string>();
+    for (const row of rows) countries.set(looseName(row.country), row.country);
+    for (const country of countries.values()) {
+      const names = countryNames(country, catalog);
+      const own = catalog.filter((row) =>
+        [row.name, row.latinName].some((name) => name !== null && names.has(looseName(name))),
+      );
+      if (own.length === 0) continue;
+      const hotels = await this.db
+        .select({ name: supplierHotels.name, latinName: supplierHotels.latinName })
+        .from(supplierHotels)
+        .where(
+          and(
+            sql`${supplierHotels.active}`,
+            or(
+              ...own.map((row) =>
+                and(
+                  eq(supplierHotels.supplierId, row.supplierId),
+                  eq(supplierHotels.countryExternalId, row.externalId),
+                ),
+              ),
+            ),
+          ),
+        );
+      const matcher = new PriorityMatcher(every.filter((row) => names.has(looseName(row.country))));
+      for (const hotel of hotels) {
+        const row =
+          matcher.match(hotel.name) ??
+          (hotel.latinName === null ? undefined : matcher.match(hotel.latinName));
+        if (row !== undefined && found.has(row.id)) found.set(row.id, found.get(row.id)! + 1);
+      }
+    }
+    return found;
+  }
+}
+
+/** The condition of a mark of the filter; none — any. */
+function markIs(mark: PriorityHotelListQuery['mark']): SQL | undefined {
+  if (mark === 'first') return eq(priorityHotels.first, true);
+  if (mark === 'last') return eq(priorityHotels.last, true);
+  if (mark === 'listed')
+    return and(eq(priorityHotels.first, false), eq(priorityHotels.last, false));
+  return undefined;
+}
+```
+
+Создайте `apps/api/src/priority-hotels/priority-hotels.controller.ts`:
+
+```ts
+import {
+  type PriorityHotel,
+  PriorityHotelErrorCode,
+  type PriorityHotelInput,
+  PriorityHotelInputSchema,
+  type PriorityHotelListQuery,
+  PriorityHotelListQuerySchema,
+  type PriorityHotelListResponse,
+} from '@amin/contracts';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  HttpException,
+  HttpStatus,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
+import * as z from 'zod';
+import type { AuthContext } from '../auth/auth-context.js';
+import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
+import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
+import { ActorNotAdminError } from '../managers/manager-accounts.service.js';
+import {
+  PriorityHotelContentError,
+  PriorityHotelExistsError,
+  PriorityHotelsStore,
+} from './priority-hotels-store.js';
+
+/** An id that is not a UUID is a malformed request (400), not a missing row. */
+const idPipe = new ZodValidationPipe(z.uuid().transform((id) => id.toLowerCase()));
+
+const missing = () =>
+  new HttpException('No such agency hotel', HttpStatus.NOT_FOUND, {
+    errorCode: PriorityHotelErrorCode.notFound,
+  });
+
+/** The store's refusals as API errors; the admin panel translates by code. */
+function toHttpError(error: unknown): unknown {
+  if (error instanceof ActorNotAdminError) return new ForbiddenException(error.message);
+  if (error instanceof PriorityHotelContentError) {
+    return new BadRequestException('A name and a country are needed');
+  }
+  if (error instanceof PriorityHotelExistsError) {
+    return new HttpException('The country has a hotel of this name', HttpStatus.CONFLICT, {
+      errorCode: PriorityHotelErrorCode.exists,
+    });
+  }
+  return error;
+}
+
+async function refusedAsHttp<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    throw toHttpError(error);
+  }
+}
+
+/**
+ * The agency's list of hotels of the «AI» section (stage 10, part 1): administrators only, as the
+ * knowledge base. Deleting removes the row; switching off is an edit (`active: false`).
+ */
+@Controller('priority-hotels')
+@Roles('admin')
+export class PriorityHotelsController {
+  constructor(private readonly store: PriorityHotelsStore) {}
+
+  @Get()
+  list(
+    @Query(new ZodValidationPipe(PriorityHotelListQuerySchema)) query: PriorityHotelListQuery,
+  ): Promise<PriorityHotelListResponse> {
+    return this.store.list(query);
+  }
+
+  @Get(':id')
+  async get(@Param('id', idPipe) id: string): Promise<PriorityHotel> {
+    const hotel = await this.store.get(id);
+    if (hotel === undefined) throw missing();
+    return hotel;
+  }
+
+  @Post()
+  create(
+    @Body(new ZodValidationPipe(PriorityHotelInputSchema)) body: PriorityHotelInput,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<PriorityHotel> {
+    return refusedAsHttp(this.store.create(auth.manager, body));
+  }
+
+  @Put(':id')
+  async update(
+    @Param('id', idPipe) id: string,
+    @Body(new ZodValidationPipe(PriorityHotelInputSchema)) body: PriorityHotelInput,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<PriorityHotel> {
+    const hotel = await refusedAsHttp(this.store.update(auth.manager, id, body));
+    if (hotel === undefined) throw missing();
+    return hotel;
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async remove(@Param('id', idPipe) id: string, @CurrentAuth() auth: AuthContext): Promise<void> {
+    if (!(await refusedAsHttp(this.store.remove(auth.manager, id)))) throw missing();
+  }
+}
+```
+
+Создайте `apps/api/src/priority-hotels/priority-hotels-admin.module.ts`:
+
+```ts
+import { Module } from '@nestjs/common';
+import { PriorityHotelsStore } from './priority-hotels-store.js';
+import { PriorityHotelsController } from './priority-hotels.controller.js';
+
+/**
+ * The agency's list of hotels of the «AI» section (stage 10, part 1), in the web role only. The
+ * search and the AI read the list through PriorityHotels (SearchCoreModule). The database comes
+ * from its global module.
+ */
+@Module({
+  controllers: [PriorityHotelsController],
+  providers: [PriorityHotelsStore],
+})
+export class PriorityHotelsAdminModule {}
+```
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/web.module.ts', [
+    ("import { KnowledgeAdminModule } from './knowledge/knowledge-admin.module.js';\n",
+     "import { KnowledgeAdminModule } from './knowledge/knowledge-admin.module.js';\nimport { PriorityHotelsAdminModule } from './priority-hotels/priority-hotels-admin.module.js';\n"),
+    ("        KnowledgeAdminModule,\n",
+     "        KnowledgeAdminModule,\n        PriorityHotelsAdminModule,\n"),
+])
+print('edited')
+PY
+```
+
+Expected: `edited`. Настоящий вывод: `edited`.
+
+- [ ] **Step 3: Проверить**
+
+Run: `pnpm vitest run apps/api/test/priority-hotels-api.int-spec.ts apps/api/test/admin-static.int-spec.ts && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json`
+
+Expected: PASS. Настоящий вывод: `Test Files  2 passed (2)`, `Tests  30 passed (30)`; типы — код 0. Отступление: формат Prettier двух файлов.
+
+- [ ] **Step 4: Коммит**
+
+```bash
+git add apps/api docs/superpowers/plans/2026-11-17-stage-10/01-priority-hotels.md
+git commit -q -m "feat(admin): the API of the agency hotels: the list with the hotels each row finds, the edits
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: (заполняется при применении).
