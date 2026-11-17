@@ -110,6 +110,34 @@ describe('the world of the test dialogues', () => {
     ]);
   });
 
+  it('gives the hotels the agency advises their places and notes in a dialogue of them (stage 10, part 1)', async () => {
+    const world = worldOf();
+    const note = 'турфирма советует в первую очередь; премиум';
+    const dialogue = world.dialogue('found', 'same', undefined, {
+      agencyHotels: { 'Blue Lagoon Beach': { mark: 'first', note } },
+    });
+
+    const found = await world.search(
+      { ...QUERY, budget: undefined, stars: [4, 5] },
+      { conversationId: dialogue.id, pageSize: 8, forAi: true },
+    );
+
+    if (found.kind !== 'results') throw new Error('no results');
+    expect(found.offers.map((offer) => [offer.hotel, found.picks?.[offer.id]])).toEqual([
+      ['Sea Breeze Resort', 'cheapest'],
+      ['Lara Sun Club', 'cheapest'],
+      ['Palm Garden Hotel', 'more'],
+      ['Blue Lagoon Beach', 'agency_pick'],
+    ]);
+    expect(found.agencyNotes).toEqual({ [found.offers[3]!.id]: note });
+    expect(await world.noteFor({ searchId: found.searchId, hotelName: 'Blue Lagoon Beach' })).toBe(
+      note,
+    );
+    expect(
+      await world.noteFor({ searchId: found.searchId, hotelName: 'Sea Breeze Resort' }),
+    ).toBeNull();
+  });
+
   it('sells Thailand from Almaty only in a dialogue of such routes, by any spelling (stage 9, part 3)', async () => {
     const world = worldOf();
     const dialogue = world.dialogue('found', 'same', undefined, {

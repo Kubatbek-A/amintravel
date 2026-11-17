@@ -149,7 +149,7 @@ const MARK_WORDS: Record<PriorityHotelMark, string> = {
 };
 
 /**
- * What the agency says of a hotel of its list, for the model (`agency_note`): the mark, the
+ * What the agency says of a hotel of its list, for the model (`agency_advice`): the mark, the
  * segment in words, the age of a hotel for adults only, the note — by «; ».
  */
 export function agencyNote(

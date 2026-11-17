@@ -11,9 +11,14 @@ import { agencyNote, markOf, PriorityMatcher, type PriorityRow } from './priorit
 export interface PriorityHit {
   mark: PriorityHotelMark;
   adultsOnlyFrom: number | null;
-  /** For the model (`agency_note`): agencyNote. */
+  /** For the model (`agency_advice`): agencyNote. */
   note: string;
 }
+
+/** No agency's list: the tools of the AI built without it (the tests of before). */
+export const NO_PRIORITY_HOTELS: Pick<PriorityHotels, 'noteFor'> = {
+  noteFor: () => Promise.resolve(null),
+};
 
 /** The columns of a row the matching reads. */
 const ROW = {

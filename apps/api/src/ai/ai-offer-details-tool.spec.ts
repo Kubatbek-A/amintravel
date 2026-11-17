@@ -197,6 +197,42 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
     });
   });
 
+  it('gives what the agency says of the hotel, by the search of the offer (stage 10, part 1)', async () => {
+    const asked: unknown[] = [];
+    const tools = new AiTools(
+      { search: unused },
+      { options: unused },
+      { number: unused, current: unused, find: () => Promise.resolve(OFFER) },
+      settings,
+      { create: unused },
+      { active: unused },
+      undefined,
+      { forOffer: () => Promise.resolve({ status: 'none' }) },
+      { linkFor: () => Promise.resolve({ hotel: null, tour: null }) },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        noteFor: (offer) => {
+          asked.push(offer);
+          return Promise.resolve('турфирма советует в первую очередь; люкс');
+        },
+      },
+    );
+
+    const result = await details(tools);
+
+    expect(result.output['agency_advice']).toBe('турфирма советует в первую очередь; люкс');
+    expect(asked).toEqual([{ searchId: OFFER.searchId, hotelName: 'Red Castle Hotel' }]);
+    // Without the agency's list (the test chat of before, a hotel not in it): null.
+    expect((await details(toolsWith({ status: 'none' }).tools)).output['agency_advice']).toBeNull();
+    const description = tools.definitions.find(
+      (one) => one.name === 'get_offer_details',
+    )!.description;
+    expect(description).toContain('agency_advice — справка турфирмы об этом отеле');
+  });
+
   it('gives the times of the flight there and what the package is made of, from the data of the tour only (stage 9, part 3)', async () => {
     const timed = { ...OFFER, raw: { ...OFFER.raw, departureTimes: ['01:40'] } };
     const result = await details(toolsWith({ status: 'none' }, timed).tools);

@@ -551,10 +551,36 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
       (definition) => definition.name === 'search_tours',
     )!.description;
     expect(description).toContain(
-      'Список уже собран кодом: самые дешёвые, лучшие по оценке гостей, пакет с местами на блоке, семейный номер для больших составов. Не пересортировывай',
+      'Список уже собран кодом: самые дешёвые, отели, которые советует турфирма, лучшие по оценке гостей, пакет с местами на блоке, семейный номер для больших составов. Не пересортировывай',
     );
     expect(description).toContain('why —');
     expect(description).not.toContain('сначала отели с оценкой гостей');
+  });
+
+  it('gives the reason agency_pick and the note of the agency, and tells the model how to speak of them (stage 10, part 1)', async () => {
+    const cheap = { ...OFFER };
+    const advised = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', price: 1_900 };
+
+    const result = await toolsFinding({
+      ...resultsOf([cheap, advised]),
+      picks: { [cheap.id]: 'cheapest', [advised.id]: 'agency_pick' },
+      agencyNotes: { [advised.id]: 'турфирма советует в первую очередь; премиум; новый' },
+    }).call('search_tours', search, context);
+
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((offer) => [offer['offer'], offer['why'], offer['agency_advice']])).toEqual([
+      ['№1', 'cheapest', null],
+      ['№2', 'agency_pick', 'турфирма советует в первую очередь; премиум; новый'],
+    ]);
+    const description = toolsFinding(resultsOf([])).definitions.find(
+      (definition) => definition.name === 'search_tours',
+    )!.description;
+    expect(description).toContain('agency_pick — отель, который турфирма советует');
+    expect(description).toContain('сразу после готового пакета block_package');
+    expect(description).toContain('agency_advice — справка турфирмы об отеле');
+    expect(description).toContain(
+      'слова «приоритетный», «список турфирмы», «справочник» клиенту не говори',
+    );
   });
 
   it('sends Instagram the short list in parts, and gives the model only the offers listed (stage 9, part 3)', async () => {
