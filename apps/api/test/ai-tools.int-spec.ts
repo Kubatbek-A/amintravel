@@ -20,8 +20,13 @@ import {
   suppliers,
 } from '../src/db/schema.js';
 import { HotelLinks } from '../src/hotels/hotel-links.js';
+import { HotelMatches } from '../src/hotels/hotel-matches.js';
+import { KompasPages } from '../src/hotels/kompas-pages.js';
+import { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';
 import { HotelVariants } from '../src/search/hotel-variants.js';
 import { OfferRecheck } from '../src/search/offer-recheck.service.js';
+import { OfferStudy } from '../src/search/offer-study.js';
+import { SearchCatalog } from '../src/search/search-catalog.js';
 import { SearchStore } from '../src/search/search-store.js';
 import { SuppliersService } from '../src/suppliers/suppliers.service.js';
 import { SearchCoreModule } from '../src/search/search-core.module.js';
@@ -705,6 +710,106 @@ describe('the tools of the AI', () => {
       [{ from: SEARCH.check_in_from, to: SEARCH.check_in_to }, { from: 7, to: 7 }, 2],
       [{ from: SEARCH.check_in_from, to: SEARCH.check_in_from }, { from: 7, to: 7 }, 3],
     ]);
+  });
+
+  it('lists for a family the variant of a hotel that gives the child a bed, as one list, and its variants from the cache (stage 9, part 6)', async () => {
+    const conversationId = await newConversation();
+    const pool = moduleRef.get<pg.Pool>(DATABASE_POOL);
+    const shown = new ConversationOffers(db, pool);
+    const settings = settingsStub({
+      'search.offersForAi': 8,
+      'search.cacheMinutes': 5,
+      'search.studyHotels': 12,
+      'business.kgsRates': { USD: 87.5 },
+    });
+    const quiet = { info: () => undefined, warn: () => undefined, error: () => undefined };
+    const variants = new HotelVariants(
+      moduleRef.get(SearchStore),
+      moduleRef.get(SuppliersService),
+      settings,
+      quiet,
+      5_000,
+      moduleRef.get(HotelLinks),
+    );
+    const search = new SearchService(
+      moduleRef.get(SuppliersService),
+      moduleRef.get(SearchCatalog),
+      moduleRef.get(SearchStore),
+      settings,
+      quiet,
+      5_000,
+      moduleRef.get(HotelMatches),
+      moduleRef.get(KompasPages),
+      moduleRef.get(HotelLinks),
+      moduleRef.get(PriorityHotels),
+      new OfferStudy(variants, moduleRef.get(SearchStore), quiet),
+    );
+    const tools = new AiTools(
+      search,
+      moduleRef.get(SearchOptionsService),
+      shown,
+      settings,
+      new AiLeads(db, pool, shown, moduleRef.get(OfferRecheck), { info: () => undefined }),
+      moduleRef.get(PromptsStore),
+      undefined,
+      undefined,
+      undefined,
+      variants,
+    );
+    const call = (name: string, args: Record<string, unknown>) =>
+      tools.call(name, JSON.stringify(args), { conversationId });
+    const noBed = { htPlace: '2+1(0-9,99)NO E-BED', htPlaceKey: '31' };
+    const five: ScriptedPrice = { ...HOTELS[0]!, fields: { htPlace: 'TRPL', htPlaceKey: '3' } };
+    const four: ScriptedPrice = { ...HOTELS[1]!, fields: { id: '0x1002-no-bed', ...noBed } };
+    // The narrowed request of a hotel (HOTELS) answers its variants; the search — both hotels.
+    kompas.reply('SearchTour_PRICES', (params) =>
+      params['HOTELS'] === '1002'
+        ? pricesAnswer(params, [
+            {
+              ...four,
+              price: 740,
+              fields: { id: '0x1002-bed', htPlace: '2+1(2-11,99)E-BED', htPlaceKey: '32' },
+            },
+            four,
+          ])
+        : params['HOTELS'] === '1001'
+          ? pricesAnswer(params, [five])
+          : pricesAnswer(params, [five, four]),
+    );
+
+    const found = await call('search_tours', { ...SEARCH, children_ages: [5] });
+
+    expect(found.error).toBeUndefined();
+    const offers = found.output['offers'] as Record<string, unknown>[];
+    expect(
+      offers.map((offer) => [offer['offer'], offer['hotel'], offer['placement'], offer['price']]),
+    ).toEqual([
+      ['№1', 'Kompas Four', '2+1(2-11,99)E-Bed', '740 USD'],
+      ['№2', 'Kompas Five', 'TRPL', '900 USD'],
+    ]);
+    expect(offers.map((offer) => offer['room_choice'])).toEqual([
+      {
+        suits: ['у каждого ребёнка своё спальное место'],
+        minuses: [],
+        cheaper:
+          'STD Room / 2+1(0-9,99)No E-Bed, UAI — 700 USD (≈ 61 250 сом): ребёнок без отдельной кровати',
+      },
+      { suits: ['у каждого ребёнка своё спальное место'], minuses: [], cheaper: null },
+    ]);
+    // One list: №1 is the variant listed, and its hotel's variants come from the cache.
+    const details = await call('get_offer_details', { offer: '№1', list: null });
+    expect(details.output).toMatchObject({ offer: '№1', hotel: 'Kompas Four', price: '740 USD' });
+    const listed = await call('get_hotel_variants', { offer: '№1', list: null });
+    expect(listed.output).toMatchObject({ status: 'found', found: 2 });
+    expect(kompas.requests.filter((request) => request.params['HOTELS'] === '1002')).toHaveLength(
+      1,
+    );
+    // The search, the variants of each hotel and the list.
+    const stored = await db
+      .select({ id: searches.id })
+      .from(searches)
+      .where(eq(searches.conversationId, conversationId));
+    expect(stored).toHaveLength(4);
   });
 
   it('hands the conversation to a manager when the model asks, with its reason and summary', async () => {

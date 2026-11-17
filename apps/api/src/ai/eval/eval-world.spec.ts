@@ -110,6 +110,37 @@ describe('the world of the test dialogues', () => {
     ]);
   });
 
+  it('gives the variant of each hotel studied for a family in a dialogue of them (stage 9, part 6)', async () => {
+    const world = worldOf();
+    const choice = {
+      why: ['child_bed' as const],
+      childBed: 'yes' as const,
+      familyRoom: null,
+      minuses: [],
+      cheaper: {
+        room: 'Standard',
+        placement: '2+1(0-9,99)NO E-BED',
+        meal: 'AI',
+        price: 1_163,
+        currency: 'USD',
+        priceKgs: null,
+      },
+      variants: 7,
+    };
+    const dialogue = world.dialogue('found', 'same', undefined, {
+      choices: { 'Sea Breeze Resort': choice },
+    });
+
+    const found = await world.search(
+      { ...QUERY, budget: undefined, stars: [4, 5], childrenAges: [5] },
+      { conversationId: dialogue.id, pageSize: 8, forAi: true },
+    );
+
+    if (found.kind !== 'results') throw new Error('no results');
+    const breeze = found.offers.find((offer) => offer.hotel === 'Sea Breeze Resort')!;
+    expect(found.choices).toEqual({ [breeze.id]: choice });
+  });
+
   it('gives the hotels the agency advises their places and notes in a dialogue of them (stage 10, part 1)', async () => {
     const world = worldOf();
     const note = 'турфирма советует в первую очередь; премиум';

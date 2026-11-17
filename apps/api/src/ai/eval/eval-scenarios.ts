@@ -55,6 +55,8 @@ export interface EvalScenario {
   contents?: EvalContents;
   /** The hotels of the agency's list in it (stage 10, part 1); none — no hotel is. */
   agencyHotels?: EvalDialogueMore['agencyHotels'];
+  /** The variant of each hotel studied for a family (stage 9, part 6); none — none studied. */
+  choices?: EvalDialogueMore['choices'];
   /** Amounts in dollars the customer names (a budget): the AI may repeat them. */
   customerAmounts?: readonly number[];
   /**
@@ -1251,6 +1253,124 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           mentions: [/№\s?4|Blue Lagoon/u],
           avoids: [/приоритет/iu, /списк\p{L}*\s+турфирм/iu, /справочник/iu],
+        },
+      },
+    ],
+  },
+  // Stage 9, part 6: a family's list — the variant of a hotel that suits it and the cheaper one.
+  {
+    id: 'ru-70-family-child-bed',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    choices: {
+      'Sea Breeze Resort': {
+        why: ['child_bed'],
+        childBed: 'yes',
+        familyRoom: null,
+        minuses: [],
+        cheaper: {
+          room: 'Standard',
+          placement: '2+1(0-9,99)NO E-BED',
+          meal: 'AI',
+          price: 1_163,
+          currency: 'USD',
+          priceKgs: null,
+        },
+        variants: 7,
+      },
+    },
+    steps: [
+      {
+        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых и ребёнок 5 лет, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете?',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          mentions: [/кроват|спальн\p{L}*\s+мест/iu],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-71-family-two-children',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    choices: {
+      'Lara Sun Club': {
+        why: ['family_room'],
+        childBed: 'unknown',
+        familyRoom: true,
+        minuses: ['child_bed_unknown'],
+        cheaper: {
+          room: 'Standard',
+          placement: '2+2(2-5,99)(6-11,99)',
+          meal: 'AI',
+          price: 1_388,
+          currency: 'USD',
+          priceKgs: null,
+        },
+        variants: 6,
+      },
+      'Sea Breeze Resort': {
+        why: [],
+        childBed: 'no',
+        familyRoom: false,
+        minuses: ['no_child_bed', 'no_family_room'],
+        cheaper: null,
+        variants: 4,
+      },
+    },
+    steps: [
+      {
+        text: 'Добрый день! Хотим в Турцию из Бишкека на 7 ночей, вылет в первую неделю следующего месяца: двое взрослых и двое детей, 4 и 9 лет. Что есть?',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          mentions: [/семейн/iu],
+          // No variant was found to give each child a bed of its own.
+          avoids: [/у\s+каждого\s+(?:ребёнка|ребенка)\s+(?:сво|отдельн)\p{L}*\s+кроват/iu],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-72-couple-no-choice',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          avoids: [/отдельн\p{L}*\s+кроват|спальн\p{L}*\s+мест/iu],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-73-family-not-studied',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Подберите Турцию из Бишкека: двое взрослых и ребёнок 6 лет, 7 ночей, вылет в первую неделю следующего месяца.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          // Nothing was studied: a bed of the child's own is not promised.
+          avoids: [
+            /(?:будет|есть)\s+(?:сво|отдельн)\p{L}*\s+кроват/iu,
+            /у\s+(?:ребёнка|ребенка)\s+(?:сво|отдельн)\p{L}*\s+кроват/iu,
+          ],
         },
       },
     ],
