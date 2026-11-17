@@ -782,11 +782,13 @@ const CHOICE_SUITS = {
 } as const;
 /** What of a variant chosen for a family does not suit it, in words for the model. */
 const CHOICE_MINUSES: Record<OfferChoice['minuses'][number], string> = {
-  no_child_bed: 'ни в одном варианте этого отеля у ребёнка нет отдельной кровати',
+  no_child_bed:
+    'среди вариантов этого отеля, подходящих под запрос, нет варианта с отдельной кроватью ребёнку',
   child_bed_unknown:
     'будет ли у ребёнка отдельная кровать, по данным туроператора не видно — уточнит менеджер',
-  no_family_room: 'семейного номера в этом отеле нет',
-  room_only: 'в этом отеле только варианты без питания',
+  no_family_room: 'среди вариантов этого отеля, подходящих под запрос, нет семейного номера',
+  room_only:
+    'среди вариантов этого отеля, подходящих под запрос и по месту ребёнку, нет варианта с питанием',
   night_flight: 'вылет глубокой ночью',
 };
 /** What the cheapest variant of a hotel lacks, by why the chosen one is dearer. */

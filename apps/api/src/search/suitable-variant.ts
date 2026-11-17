@@ -23,6 +23,9 @@ export const OWN_BED_FROM_AGE = 2;
 /** A flight there before this time is a flight in the deep of the night: hard with children. */
 export const NIGHT_FLIGHT_UNTIL = '05:00';
 
+/** At one price: a bed of its own for each child first. */
+const CHILD_BED_RANK: Record<ChildBed, number> = { yes: 0, unknown: 1, no: 2 };
+
 /** The adults and the children on places of children at the start of a placement (`2+1`). */
 const PLACES = /^\s*(\d+)\s*\+\s*(\d+)/u;
 /** A place of a child (`(2-11,99)`) and its mark, up to the next place. */
@@ -85,7 +88,7 @@ export interface Variant {
 /** The variant chosen, why, and the cheapest the choice started from. */
 export interface VariantChoice<T extends Variant> {
   chosen: T;
-  /** What made the chosen dearer than the cheapest, in the order of the rules; empty — the cheapest. */
+  /** What the cheapest lacks that the chosen has, in the order of the rules; empty — the chosen is the cheapest. */
   why: OfferChoiceReason[];
   /** Whether each child has a bed of its own in the chosen; null — no child needs one. */
   childBed: ChildBed | null;
@@ -102,46 +105,63 @@ export function needsStudy(party: VariantParty): boolean {
   return party.childrenAges.length > 0 || party.adults + party.childrenAges.length >= FAMILY_PARTY;
 }
 
-/** A family room is what the party needs: two children and more, or four people and more. */
-const needsFamilyRoom = (party: VariantParty): boolean =>
-  party.childrenAges.length >= 2 || party.adults + party.childrenAges.length >= FAMILY_PARTY;
+/**
+ * A family room is what the party needs: two children and more (the owner, 2026-11-17: «семейный
+ * номер от 2 детей»). Three adults with a child and four adults get no preference for one: a bed of
+ * its own for each is the rule for them (the question 4 to the owner).
+ */
+const needsFamilyRoom = (party: VariantParty): boolean => party.childrenAges.length >= 2;
 
 /**
  * The variant of a hotel that suits `party` best (the owner's rules of 2026-11-17, in his order): of
  * the variants with a window, cheapest first, keep — when any of them does — those where each child
  * of 2 and older has a bed of its own (not `no`: `unknown` is not paid more for); for two children
- * and more, or four people and more, the family rooms (`FAMILY_ROOM`: family, two bedrooms,
+ * and more, the family rooms (`FAMILY_ROOM`: family, two bedrooms,
  * connecting, suite, villa); with any child, a meal (not room only). The cheapest of what is left.
- * A party without children of fewer than four gets the cheapest with a window, as before; none —
- * no variants.
+ * A party without children gets the cheapest with a window, as before; none — no variants.
+ * At one price a variant with a bed of its own for each child comes first, then one that does not
+ * tell, then one without.
  */
 export function chooseVariant<T extends Variant>(
   variants: readonly T[],
   party: VariantParty,
 ): VariantChoice<T> | undefined {
+  const bedNeeded = party.childrenAges.some((age) => age >= OWN_BED_FROM_AGE);
+  const bedOf = (variant: T): ChildBed => childBedOf(variant.placement, party.childrenAges);
+  // At one price, a bed of its own first: `yes`, then `unknown`, then `no`.
+  const bedRank = (variant: T): number => (bedNeeded ? CHILD_BED_RANK[bedOf(variant)] : 0);
   const byPrice = variants
     .map((variant, at) => ({ variant, at }))
-    .sort((one, other) => one.variant.price - other.variant.price || one.at - other.at)
+    .sort(
+      (one, other) =>
+        one.variant.price - other.variant.price ||
+        bedRank(one.variant) - bedRank(other.variant) ||
+        one.at - other.at,
+    )
     .map(({ variant }) => variant);
   const withWindow = byPrice.filter((variant) => !NO_WINDOW.test(variant.room));
   let left = withWindow.length > 0 ? withWindow : byPrice;
   const cheapest = left[0];
   if (cheapest === undefined) return undefined;
-  const why: OfferChoiceReason[] = [];
-  const keep = (reason: OfferChoiceReason, fits: (variant: T) => boolean): void => {
+  const keep = (fits: (variant: T) => boolean): void => {
     const fitting = left.filter(fits);
-    if (fitting.length === 0) return;
-    if (fitting[0] !== left[0]) why.push(reason);
-    left = fitting;
+    if (fitting.length > 0) left = fitting;
   };
   const children = party.childrenAges.length > 0;
-  const bedNeeded = party.childrenAges.some((age) => age >= OWN_BED_FROM_AGE);
   const familyNeeded = needsFamilyRoom(party);
-  const bedOf = (variant: T): ChildBed => childBedOf(variant.placement, party.childrenAges);
-  if (bedNeeded) keep('child_bed', (variant) => bedOf(variant) !== 'no');
-  if (familyNeeded) keep('family_room', (variant) => FAMILY_ROOM.test(variant.room));
-  if (children) keep('meal', (variant) => !ROOM_ONLY.test(variant.meal));
+  if (bedNeeded) keep((variant) => bedOf(variant) !== 'no');
+  if (familyNeeded) keep((variant) => FAMILY_ROOM.test(variant.room));
+  if (children) keep((variant) => !ROOM_ONLY.test(variant.meal));
   const chosen = left[0]!;
+  // What the cheapest lacks that the chosen has: the AI tells the cheaper by it (CHEAPER_LACKS).
+  const why: OfferChoiceReason[] = [];
+  if (chosen !== cheapest) {
+    if (bedNeeded && bedOf(cheapest) === 'no' && bedOf(chosen) !== 'no') why.push('child_bed');
+    if (familyNeeded && !FAMILY_ROOM.test(cheapest.room) && FAMILY_ROOM.test(chosen.room)) {
+      why.push('family_room');
+    }
+    if (children && ROOM_ONLY.test(cheapest.meal) && !ROOM_ONLY.test(chosen.meal)) why.push('meal');
+  }
   const childBed = bedNeeded ? bedOf(chosen) : null;
   const familyRoom = familyNeeded ? FAMILY_ROOM.test(chosen.room) : null;
   const minuses: OfferChoiceMinus[] = [];

@@ -612,7 +612,10 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(offers.map((offer) => offer['room_choice'])).toEqual([
       {
         suits: ['у каждого ребёнка своё спальное место'],
-        minuses: ['в этом отеле только варианты без питания', 'вылет глубокой ночью'],
+        minuses: [
+          'среди вариантов этого отеля, подходящих под запрос и по месту ребёнку, нет варианта с питанием',
+          'вылет глубокой ночью',
+        ],
         cheaper:
           'Standard Room / 2+1(0-9,99)No E-Bed, RO — 2 349 USD: ребёнок без отдельной кровати',
       },

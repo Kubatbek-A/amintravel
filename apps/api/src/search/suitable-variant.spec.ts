@@ -154,7 +154,7 @@ describe('the variant of a hotel that suits the party (stage 9, part 6)', () => 
     });
   });
 
-  it('gives an infant a meal but no bed of its own, and four adults a family room', () => {
+  it('gives an infant a meal but no bed of its own, and four adults the cheapest', () => {
     expect(chosenOf('kompas.bishkek-turkey.2ad-1.1')).toEqual({
       chosen: ['STANDARD ROOM', '2+1(0-2,99)', 'BB', 1020.01],
       why: ['meal'],
@@ -163,13 +163,33 @@ describe('the variant of a hotel that suits the party (stage 9, part 6)', () => 
       minuses: [],
       cheapest: 989.24,
     });
-    expect(chosenOf('crystalbay.almaty-vietnam.4ad.1')).toEqual({
-      chosen: ['FAMILY ROOM GARDEN VIEW', '4 PAX', 'BB', 2964.17],
-      why: ['family_room'],
+    // The owner asked for a family room from two children: four adults get no preference for one.
+    expect(chosenOf('crystalbay.almaty-vietnam.4ad.1')).toMatchObject({
+      why: [],
       childBed: null,
-      familyRoom: true,
-      minuses: [],
+      familyRoom: null,
       cheapest: 2918.01,
+    });
+    expect(chosenOf('crystalbay.almaty-vietnam.4ad.1').chosen[3]).toBe(2918.01);
+  });
+
+  it('gives three adults and a child no family room over a cheaper one: a bed of its own only', () => {
+    for (const name of ['kompas.bishkek-egypt.3ad-7.2', 'crystalbay.almaty-vietnam.3ad-7.1']) {
+      expect(chosenOf(name)).toMatchObject({ familyRoom: null });
+      expect(chosenOf(name).why).not.toContain('family_room');
+    }
+    expect(chosenOf('crystalbay.almaty-vietnam.3ad-7.2')).toMatchObject({
+      why: ['child_bed'],
+      familyRoom: null,
+    });
+  });
+
+  it('at one price, gives the children a place of their own over a placement that does not tell', () => {
+    expect(chosenOf('kompas.bishkek-turkey.2ad-3-9.1')).toMatchObject({
+      chosen: ['STD ROOM WITHOUT AIR CONDITIONER', '4 PAX', 'BB', 1764.64],
+      why: ['meal'],
+      childBed: 'yes',
+      minuses: ['no_family_room'],
     });
   });
 
@@ -218,13 +238,11 @@ describe('the variant of a hotel that suits the party (stage 9, part 6)', () => 
       ['crystalbay.almaty-vietnam.2ad-2-6-11.1', 3414.27, 3480.21, 'child_bed'],
       ['crystalbay.almaty-vietnam.2ad-2-6-11.2', 4181.57, 4304.65, 'child_bed'],
       ['crystalbay.almaty-vietnam.2ad-3-9.1', 2682.3, 2964.17, 'child_bed+family_room'],
-      ['crystalbay.almaty-vietnam.2ad-3-9.3', 2811.96, 2948.51, 'child_bed+family_room'],
+      ['crystalbay.almaty-vietnam.2ad-3-9.3', 2811.96, 2948.51, 'child_bed'],
       ['crystalbay.almaty-vietnam.2ad-5.1', 2069, 2134.94, 'child_bed'],
       ['crystalbay.almaty-vietnam.2ad-5.2', 2352.51, 2418.44, 'child_bed'],
-      ['crystalbay.almaty-vietnam.3ad-7.1', 2810.05, 2964.17, 'family_room'],
       ['crystalbay.almaty-vietnam.3ad-7.2', 3262.78, 3368.56, 'child_bed'],
       ['crystalbay.almaty-vietnam.3ad-7.3', 2926.53, 3032.3, 'child_bed'],
-      ['crystalbay.almaty-vietnam.4ad.1', 2918.01, 2964.17, 'family_room'],
       ['kompas.almaty-thailand.1ad-4.1', 1624.38, 1716.97, 'meal'],
       ['kompas.almaty-thailand.1ad-4.2', 1824.71, 1895.72, 'meal'],
       ['kompas.almaty-thailand.1ad-4.3', 1832.71, 1879.01, 'meal'],
@@ -238,7 +256,6 @@ describe('the variant of a hotel that suits the party (stage 9, part 6)', () => 
       ['kompas.almaty-thailand.2ad-5.3', 2682.1, 3126.55, 'child_bed+meal'],
       ['kompas.almaty-thailand.3ad-7.1', 3100.96, 3239.85, 'child_bed'],
       ['kompas.almaty-thailand.3ad-7.2', 4054.2, 4103.26, 'child_bed'],
-      ['kompas.bishkek-egypt.3ad-7.2', 3850.78, 4012.31, 'family_room'],
       ['kompas.bishkek-turkey.1ad-4.1', 865.51, 891.66, 'meal'],
       ['kompas.bishkek-turkey.2ad-1.1', 989.24, 1020.01, 'meal'],
       ['kompas.bishkek-turkey.2ad-3-9.1', 1549.25, 1764.64, 'meal'],

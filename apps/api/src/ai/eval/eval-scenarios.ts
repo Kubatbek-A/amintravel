@@ -1287,7 +1287,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          mentions: [/кроват|спальн\p{L}*\s+мест/iu],
+          mentions: [/кроват|спальн\p{L}*\s+мест/iu, /1[\s\u00a0]?163/u],
         },
       },
     ],
@@ -1329,7 +1329,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          mentions: [/семейн/iu],
+          mentions: [/семейн/iu, /1[\s\u00a0]?388/u],
           // No variant was found to give each child a bed of its own.
           avoids: [/у\s+каждого\s+(?:ребёнка|ребенка)\s+(?:сво|отдельн)\p{L}*\s+кроват/iu],
         },
