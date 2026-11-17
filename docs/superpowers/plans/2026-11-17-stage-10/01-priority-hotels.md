@@ -398,7 +398,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: `653676e`.
+Настоящий вывод: `aff5825`.
 
 ---
 ### Task 2: Сопоставление названий со справочником
@@ -802,7 +802,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: `645554f`.
+Настоящий вывод: `6a8e99e`.
 
 ---
 ### Task 3: Таблица `priority_hotels` и начальное наполнение (миграция 0053)
@@ -1694,7 +1694,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: `a1a350e`.
+Настоящий вывод: `c8b4de5`.
 
 ---
 ### Task 4: Места отелей турфирмы в подборке (`pickOffers`)
@@ -2098,7 +2098,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: `a3dbfb4`.
+Настоящий вывод: `8ec3e1c`.
 
 ---
 ### Task 5: Отметки отелей выдачи и подборка AI (`PriorityHotels`, `SearchService`)
@@ -2774,7 +2774,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: `415274f`.
+Настоящий вывод: `2c8e2ef`.
 
 ---
 ### Task 6: Что видит модель: `agency_pick`, `agency_advice`; сценарий `ai-eval`
@@ -3431,7 +3431,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: `912bb50`.
+Настоящий вывод: `f0ccc2b`.
 
 ---
 ### Task 7: API раздела «AI → Отели турфирмы»
@@ -4137,7 +4137,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: `bfff9a6`.
+Настоящий вывод: `3b5b30c`.
 
 ---
 ### Task 8: Страница админки «AI → Отели турфирмы»
@@ -5432,7 +5432,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: `487169c`.
+Настоящий вывод: `6974d10`.
 
 ---
 ### Task 9: Документы и итоговая проверка
@@ -5464,7 +5464,7 @@ git log --oneline -1 | cut -c1-7
 
 Ветка `stage-10-part-1` (автор плана — Opus 5.5, 2026-11-17; без слияния и выкладки).
 
-**Коммиты:** `653676e` контракты, `agency_pick`, настройка · `645554f` сопоставление названий · `a1a350e` таблица и наполнение (0053) · `a3dbfb4` места в `pickOffers` · `415274f` отметки отелей выдачи и подборка · `912bb50` что видит модель, сценарий `ru-68-agency-pick` · `bfff9a6` API · `487169c` страница админки · затем этот документ.
+**Коммиты:** `aff5825` контракты, `agency_pick`, настройка · `6a8e99e` сопоставление названий · `c8b4de5` таблица и наполнение (0053) · `8ec3e1c` места в `pickOffers` · `2c8e2ef` отметки отелей выдачи и подборка · `f0ccc2b` что видит модель, сценарий `ru-68-agency-pick` · `3b5b30c` API · `6974d10` страница админки · затем этот документ · перенос на `main` после части 5 этапа 9 и исправления проверки.
 
 **Наполнение:** 366 строк — Турция 89 (сетей 6: CORNELIA, GLORIA, PAPILLON, RIXOS, GRANADA, KIRMAN; в первую очередь 30, в последнюю 3, только для взрослых 1), ОАЭ 124 (в первую очередь 38, в последнюю 3), Таиланд 84 (в первую очередь 7, в последнюю 2, только для взрослых 4), Вьетнам 69 (сеть Vinpearl; в первую очередь 5).
 
