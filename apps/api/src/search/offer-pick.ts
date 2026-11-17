@@ -79,7 +79,8 @@ const BLOCK_KEPT_FROM = 5;
  * 6. the rest by price.
  *
  * The family room (5) keeps its place from steps 1–4; the package on a block (4) keeps its place
- * from steps 1–3 too when step 2 took a place and the list has BLOCK_KEPT_FROM places at least.
+ * from steps 1–3 too when the search has hotels of the agency's list for step 2 and the list has
+ * BLOCK_KEPT_FROM places at least.
  * Without hotels of the agency's list the places are those of stage 9, part 3. `offers` — in the
  * order of the search (by price); the order breaks ties.
  */

@@ -3,7 +3,13 @@ import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { loadConfig } from '../src/config/config.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
-import { priorityHotels, searches, supplierCountries, suppliers } from '../src/db/schema.js';
+import {
+  priorityHotels,
+  searches,
+  supplierCountries,
+  supplierHotels,
+  suppliers,
+} from '../src/db/schema.js';
 import { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';
 
 /**
@@ -97,6 +103,15 @@ describe('the agency hotels of a search', () => {
     expect(await service.marksFor('Турция', [])).toEqual(new Map());
   });
 
+  it('takes the surest match of the names of one hotel: its own row before its chain', async () => {
+    const marks = await service.marksFor('Турция', [
+      { key: 'k', name: 'Rixos Premium Belek' },
+      { key: 'k', name: 'Rixos Sungate' },
+    ]);
+
+    expect(marks.get('k')?.mark).toBe('last');
+  });
+
   it('reads no row switched off', async () => {
     await db
       .update(priorityHotels)
@@ -147,5 +162,24 @@ describe('the agency hotels of a search', () => {
         hotelName: 'Lago Hotel',
       }),
     ).toBeNull();
+
+    // A supplier names the hotel in Russian: the Latin name of its catalog's row is matched too.
+    await db.insert(supplierHotels).values({
+      supplierId: kompas,
+      externalId: '9911',
+      countryExternalId: '9910',
+      resortExternalId: '9910',
+      name: 'Риксос Сангейт',
+      latinName: 'Rixos Sungate',
+    });
+    try {
+      const russian = { searchId: search!.id, hotelName: 'Риксос Сангейт' };
+      expect(await service.noteFor(russian)).toBeNull();
+      expect(
+        await service.noteFor({ ...russian, supplierId: kompas, hotelExternalId: '9911' }),
+      ).toBe('турфирма советует в последнюю очередь; премиум; устаревший');
+    } finally {
+      await db.delete(supplierHotels).where(eq(supplierHotels.externalId, '9911'));
+    }
   });
 });

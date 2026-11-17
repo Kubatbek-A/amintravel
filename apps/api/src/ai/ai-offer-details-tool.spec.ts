@@ -225,7 +225,14 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
     const result = await details(tools);
 
     expect(result.output['agency_advice']).toBe('турфирма советует в первую очередь; люкс');
-    expect(asked).toEqual([{ searchId: OFFER.searchId, hotelName: 'Red Castle Hotel' }]);
+    expect(asked).toEqual([
+      {
+        searchId: OFFER.searchId,
+        hotelName: 'Red Castle Hotel',
+        supplierId: OFFER.supplierId,
+        hotelExternalId: OFFER.hotelExternalId,
+      },
+    ]);
     // Without the agency's list (the test chat of before, a hotel not in it): null.
     expect((await details(toolsWith({ status: 'none' }).tools)).output['agency_advice']).toBeNull();
     const description = tools.definitions.find(

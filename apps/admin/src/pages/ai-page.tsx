@@ -39,8 +39,9 @@ function Loading({ children }: { children: ReactNode }) {
 /*
  * The «AI-ассистент» section (spec, section 9; stage 4, part 5; stage 9, part 2), administrators
  * only: six pages of the menu instead of the tabs of one page — the prompts with their versions,
- * the knowledge base of the agency, its hotels (stage 10, part 1), the test chat, the settings of the AI with the models and their
- * prices, and what it costs. Loaded on first visit (app.tsx); each page loads its data when opened.
+ * the knowledge base of the agency, its hotels (stage 10, part 1), the test chat, the settings of
+ * the AI with the models and their prices, and what it costs. Loaded on first visit (app.tsx);
+ * each page loads its data when opened.
  */
 
 export function AiPromptsPage() {

@@ -120,6 +120,29 @@ describe('the names of the agency list against the names of the suppliers (stage
     expect(matcher.match('The Marina Phuket Hotel')).toBe(theMarina);
   });
 
+  it('takes a hotel of a chain by its own row when the supplier adds a town: RIXOS SUNGATE, not RIXOS', () => {
+    const matcher = new PriorityMatcher([
+      row('RIXOS', { kind: 'chain', first: true }),
+      row('RIXOS SUNGATE', { last: true }),
+      row('KIRMAN', { kind: 'chain' }),
+      row('KIRMAN BELAZUR RESORT & SPA'),
+    ]);
+
+    expect(nameOf(matcher.match('Rixos Sungate Kemer'))).toBe('RIXOS SUNGATE');
+    expect(nameOf(matcher.match('Rixos Sungate (Kem)'))).toBe('RIXOS SUNGATE');
+    expect(nameOf(matcher.match('Rixos Premium Belek'))).toBe('RIXOS');
+    expect(nameOf(matcher.match('Kirman Belazur Kumkoy'))).toBe('KIRMAN BELAZUR RESORT & SPA');
+    expect(nameOf(matcher.match('Kirman Arycanda'))).toBe('KIRMAN');
+  });
+
+  it('tells how sure a match is: the own row before the chain', () => {
+    const matcher = new PriorityMatcher([row('RIXOS', { kind: 'chain' }), row('RIXOS SUNGATE')]);
+
+    expect(matcher.find('Rixos Sungate')?.tier).toBe(1);
+    expect(matcher.find('Rixos Premium Belek')?.tier).toBe(5);
+    expect(matcher.find('Club Med')).toBeUndefined();
+  });
+
   it('matches nothing in an empty list, and nothing of an empty name', () => {
     expect(new PriorityMatcher([]).match('Rixos Sungate')).toBeUndefined();
     expect(new PriorityMatcher([row('LAGO HOTEL')]).match('   ')).toBeUndefined();

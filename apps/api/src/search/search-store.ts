@@ -10,6 +10,7 @@ import {
   offers,
   type Search,
   searches,
+  supplierHotels,
   suppliers,
 } from '../db/schema.js';
 
@@ -87,14 +88,14 @@ export function toOfferSummary(
  */
 export const MIN_RATING_REVIEWS = 20;
 
+/** The key of the hotel of an offer: its `hotel_key`, or its own (an offer stored before 5c). */
+const hotelKeyOfOffer = sql<string>`coalesce(${offers.hotelKey}, ${offers.supplierId}::text || ':' || ${offers.hotelExternalId})`;
+
 /**
  * Whether the hotel of an offer is rated `score` tenths at least on its page with reviews, by
  * MIN_RATING_REVIEWS guests at least (the owner, part 5i: «отели с рейтингом от 8»): the row
  * of `hotel_links` of its key (`<supplier_id>:<external_id>`, the hotel's or its twin's).
  */
-/** The key of the hotel of an offer: its `hotel_key`, or its own (an offer stored before 5c). */
-const hotelKeyOfOffer = sql<string>`coalesce(${offers.hotelKey}, ${offers.supplierId}::text || ':' || ${offers.hotelExternalId})`;
-
 const ratedAtLeast = (score: number) => sql`coalesce((
   select l.review_score >= ${score} and coalesce(l.review_count, 0) >= ${MIN_RATING_REVIEWS} from hotel_links l
   where l.supplier_id::text = split_part(coalesce(${offers.hotelKey}, ${offers.supplierId}::text || ':' || ${offers.hotelExternalId}), ':', 1)
@@ -203,14 +204,34 @@ export class SearchStore {
 
   /**
    * The hotels of a search by their names (stage 10, part 1: matched with the agency's list): each
-   * key of a hotel with each name its offers give it, in the order of the keys and the names.
+   * key of a hotel with each name its offers give it and the Latin name of its catalog's row (a
+   * supplier may name it in Russian), in the order of the keys and the names.
    */
   async hotelNames(searchId: string): Promise<{ key: string; name: string }[]> {
-    return this.db
-      .selectDistinct({ key: hotelKeyOfOffer, name: offers.hotelName })
+    const rows = await this.db
+      .selectDistinct({
+        key: hotelKeyOfOffer,
+        name: offers.hotelName,
+        latinName: supplierHotels.latinName,
+      })
       .from(offers)
+      .leftJoin(
+        supplierHotels,
+        and(
+          eq(supplierHotels.supplierId, offers.supplierId),
+          eq(supplierHotels.externalId, offers.hotelExternalId),
+        ),
+      )
       .where(eq(offers.searchId, searchId))
       .orderBy(hotelKeyOfOffer, offers.hotelName);
+    return rows.flatMap(({ key, name, latinName }) =>
+      latinName === null || latinName === name
+        ? [{ key, name }]
+        : [
+            { key, name },
+            { key, name: latinName },
+          ],
+    );
   }
 
   /** The offers among the `perHotel` cheapest of their hotel, cheapest first, with `rated`. */

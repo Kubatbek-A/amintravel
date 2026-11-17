@@ -14,7 +14,9 @@ import { hotelNameKeys, LOOSE_KEY_MIN, nameVariants, nameWords } from '../hotels
  * 3. the same core key (the loose words in any order, as long);
  * 4. the supplier's name begins with every word of the row that tells hotels apart, when there are
  *    PREFIX_WORDS_MIN of them at least («Movenpick Resort Al Marjan Island» of «… Ras Al Khaimah»;
- *    «Novotel Phuket Resort» is two words, so «Novotel Phuket Kata Avista» is not it);
+ *    «Novotel Phuket Resort» is two words, so «Novotel Phuket Kata Avista» is not it), or
+ *    CHAIN_MEMBER_WORDS_MIN when the row begins with a chain's word («RIXOS SUNGATE» of «Rixos
+ *    Sungate Kemer»: not the chain RIXOS);
  * 5. a chain: its words stand one after another in the name («Gloria Serenity Resort» of GLORIA).
  *
  * A chain is matched by the fifth tier only. Of the rows of the best tier, the first one given wins.
@@ -35,6 +37,12 @@ export interface PriorityRow {
 
 /** A row's name of this many words that tell hotels apart, or more, matches a name it begins. */
 export const PREFIX_WORDS_MIN = 3;
+/**
+ * A row that begins with the first word of a chain of its country matches a name it begins from
+ * this many words: «RIXOS SUNGATE» of «Rixos Sungate Kemer», «Rixos Sungate (Kem)» — else the
+ * chain RIXOS would take it.
+ */
+export const CHAIN_MEMBER_WORDS_MIN = 2;
 
 const STRICT = 1;
 const LOOSE = 2;
@@ -70,6 +78,16 @@ export class PriorityMatcher<T extends Pick<PriorityRow, 'name' | 'kind' | 'alia
   readonly #chains = new Map<string, WordsEntry<T>[]>();
 
   constructor(rows: readonly T[]) {
+    const chainStarts = new Set<string>();
+    for (const row of rows) {
+      if (row.kind !== 'chain') continue;
+      for (const name of [row.name, ...row.aliases]) {
+        for (const variant of nameVariants(name)) {
+          const [word] = nameWords(variant);
+          if (word !== undefined) chainStarts.add(word);
+        }
+      }
+    }
     rows.forEach((row, at) => {
       for (const name of [row.name, ...row.aliases]) {
         if (row.kind === 'chain') {
@@ -87,14 +105,15 @@ export class PriorityMatcher<T extends Pick<PriorityRow, 'name' | 'kind' | 'alia
         }
         for (const variant of nameVariants(name)) {
           const words = nameWords(variant);
-          if (words.length >= PREFIX_WORDS_MIN) put(this.#prefixes, words[0]!, { row, at, words });
+          const least = chainStarts.has(words[0] ?? '') ? CHAIN_MEMBER_WORDS_MIN : PREFIX_WORDS_MIN;
+          if (words.length >= least) put(this.#prefixes, words[0]!, { row, at, words });
         }
       }
     });
   }
 
-  /** The row of the list a supplier's hotel of this name is; undefined when none. */
-  match(name: string): T | undefined {
+  /** The row of the list a supplier's hotel of this name is, and its tier (1 — the surest); undefined when none. */
+  find(name: string): { row: T; tier: number } | undefined {
     let best: { tier: number; at: number; row: T } | undefined;
     const consider = (tier: number, entry: Entry<T>) => {
       if (best === undefined || tier < best.tier || (tier === best.tier && entry.at < best.at)) {
@@ -125,7 +144,12 @@ export class PriorityMatcher<T extends Pick<PriorityRow, 'name' | 'kind' | 'alia
         }
       });
     }
-    return best?.row;
+    return best === undefined ? undefined : { row: best.row, tier: best.tier };
+  }
+
+  /** The row of the list a supplier's hotel of this name is; undefined when none. */
+  match(name: string): T | undefined {
+    return this.find(name)?.row;
   }
 }
 

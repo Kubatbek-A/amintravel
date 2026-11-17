@@ -1,9 +1,9 @@
 import type { PriorityHotelMark, SearchQuery } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
-import { asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import { priorityHotels, searches, supplierCountries } from '../db/schema.js';
+import { priorityHotels, searches, supplierCountries, supplierHotels } from '../db/schema.js';
 import { looseName } from '../search/search-catalog.js';
 import { agencyNote, markOf, PriorityMatcher, type PriorityRow } from './priority-match.js';
 
@@ -95,7 +95,10 @@ export class PriorityHotels {
     return rows.filter((row) => names.has(looseName(row.country)));
   }
 
-  /** The marks of the hotels of a search in `country`: a key absent — not in the list. */
+  /**
+   * The marks of the hotels of a search in `country`, by the surest match of any name of a key; a key
+   * absent — not in the list.
+   */
   async marksFor(
     country: string,
     hotels: readonly { key: string; name: string }[],
@@ -105,11 +108,16 @@ export class PriorityHotels {
     const rows = await this.rowsOf(country);
     if (rows.length === 0) return marks;
     const matcher = new PriorityMatcher(rows);
+    // A hotel of two suppliers has two names: the surest match of either wins.
+    const best = new Map<string, { row: PriorityRow; tier: number }>();
     for (const hotel of hotels) {
-      if (marks.has(hotel.key)) continue;
-      const row = matcher.match(hotel.name);
-      if (row === undefined) continue;
-      marks.set(hotel.key, {
+      const found = matcher.find(hotel.name);
+      if (found === undefined) continue;
+      const kept = best.get(hotel.key);
+      if (kept === undefined || found.tier < kept.tier) best.set(hotel.key, found);
+    }
+    for (const [key, { row }] of best) {
+      marks.set(key, {
         mark: markOf(row),
         adultsOnlyFrom: row.adultsOnlyFrom,
         note: agencyNote(row),
@@ -118,8 +126,16 @@ export class PriorityHotels {
     return marks;
   }
 
-  /** What the agency says of the hotel of an offer (`get_offer_details`); null — nothing. */
-  async noteFor(offer: { searchId: string; hotelName: string }): Promise<string | null> {
+  /**
+   * What the agency says of the hotel of an offer (`get_offer_details`); null — nothing. By the name
+   * of the offer and, given the supplier and the hotel's id, the Latin name of the catalog's row.
+   */
+  async noteFor(offer: {
+    searchId: string;
+    hotelName: string;
+    supplierId?: string;
+    hotelExternalId?: string;
+  }): Promise<string | null> {
     const [search] = await this.db
       .select({ query: searches.query })
       .from(searches)
@@ -127,7 +143,21 @@ export class PriorityHotels {
       .limit(1);
     if (search === undefined) return null;
     const query: SearchQuery = search.query;
-    const marks = await this.marksFor(query.country, [{ key: 'offer', name: offer.hotelName }]);
+    const names = [{ key: 'offer', name: offer.hotelName }];
+    if (offer.supplierId !== undefined && offer.hotelExternalId !== undefined) {
+      const [hotel] = await this.db
+        .select({ latinName: supplierHotels.latinName })
+        .from(supplierHotels)
+        .where(
+          and(
+            eq(supplierHotels.supplierId, offer.supplierId),
+            eq(supplierHotels.externalId, offer.hotelExternalId),
+          ),
+        )
+        .limit(1);
+      if (hotel?.latinName != null) names.push({ key: 'offer', name: hotel.latinName });
+    }
+    const marks = await this.marksFor(query.country, names);
     return marks.get('offer')?.note ?? null;
   }
 }
