@@ -1,7 +1,9 @@
+import type { OfferChoice } from '@amin/contracts';
 import type { ReplyList } from '../conversations/reply-list.js';
 import type { Channel } from '../db/schema.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { addDays } from '../search/search-plan.js';
+import { OWN_BED_FROM_AGE } from '../search/suitable-variant.js';
 import {
   formatMoney,
   hotelNameForAi,
@@ -66,6 +68,12 @@ export interface OfferListInput {
    * (instagramList); none — WhatsApp's.
    */
   channel?: Channel;
+  /**
+   * The variant of each hotel chosen for a family (stage 9, part 6b), by the id of the offer, as
+   * `SearchResults.choices`: the list says under its room why it suits and the cheaper variant
+   * of the hotel (choiceLine); none — no line.
+   */
+  choices?: Readonly<Record<string, OfferChoice>>;
 }
 
 /** The most bytes of UTF-8 a part of a list of Instagram has: under the channel's 1000. */
@@ -296,6 +304,10 @@ export function offerListText(input: OfferListInput): string {
       lines.push(`${offerLabel(offer.index)} ${room}`);
     } else {
       lines.push(`${offerLabel(offer.index)} ${hotelTitle(offer)}`, room);
+      // Why the variant suits a family, and the cheaper one of the hotel (stage 9, part 6b).
+      const choice = input.choices?.[offer.id];
+      const told = choice === undefined ? null : choiceLine(offer, choice);
+      if (told !== null) lines.push(told);
     }
     if (!oneStay) {
       const stay = stays[at]!;
@@ -424,7 +436,9 @@ function packParts(blocks: readonly string[]): string[] | null {
  * to, from where, the party; each hotel in three lines — «№1 Name 5★ — resort», «28.12, 7 ночей,
  * meal in words, room», «price · ⭐ rating · link»; what the price includes in one line at the end.
  * The parts cut at the hotels only; when three parts cannot hold them all, the last places go —
- * the dearest, the list being by price — and `count` says how many are listed.
+ * the dearest, the list being by price — and `count` says how many are listed. An offer chosen
+ * for a family has the line of its choice (choiceLine) after the second line (stage 9, part 6b):
+ * the first hotels keep theirs while three parts hold every hotel they hold without the lines.
  */
 function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]): ReplyList {
   const first = offers[0]!;
@@ -440,12 +454,14 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
   const tail = `В стоимость входит: авиаперелёт${flight === '' ? '' : ` (${flight})`}, трансфер, медицинская страховка. ${PRICE_LINE}`;
-  const blocks = offers.map((offer) => {
+  const blockOf = (offer: ListedOffer, withChoice: boolean): string => {
     const stars = offer.stars === null ? '' : ` ${offer.stars}★`;
     const resort = plain(offer.resortName);
     const room = roomForAi(offer.room);
     const rating = input.ratings?.get(offer.id);
     const link = customerLink(input.links.get(offer.id));
+    const choice = withChoice ? input.choices?.[offer.id] : undefined;
+    const told = choice === undefined ? null : choiceLine(offer, choice);
     return [
       `${offerLabel(offer.index)} ${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` — ${supplierCase(resort)}`}`,
       [
@@ -455,22 +471,122 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
         mealWords(offer.meal),
         ...(room === '' ? [] : [room]),
       ].join(', '),
+      ...(told === null ? [] : [told]),
       [
         formatMoney(offer.price, offer.currency),
         ...(rating === undefined ? [] : [`⭐ ${rating.score.toFixed(1).replace('.', ',')}/10`]),
         ...(link === null ? [] : [link]),
       ].join(' · '),
     ].join('\n');
-  });
-  for (let count = offers.length; count >= 1; count -= 1) {
+  };
+  const listed = fitHotels(
+    head,
+    offers.map((offer) => blockOf(offer, false)),
+    tail,
+  );
+  if (input.choices === undefined) return { kind: input.kind, ...listed };
+  // The lines of a family's choice where three parts hold them (stage 9, part 6b): the first hotels
+  // keep theirs, the last lose them first, and no hotel listed without them goes for them.
+  for (let kept = offers.length; kept >= 1; kept -= 1) {
+    const fitted = fitHotels(
+      head,
+      offers.map((offer, at) => blockOf(offer, at < kept)),
+      tail,
+    );
+    if (fitted.count >= listed.count) return { kind: input.kind, ...fitted };
+  }
+  return { kind: input.kind, ...listed };
+}
+
+/**
+ * The most of `blocks` (the hotels, by price) three parts of Instagram hold with the head and the
+ * tail, in its parts; the first hotel alone in one message when not even it fits.
+ */
+function fitHotels(
+  head: string,
+  blocks: readonly string[],
+  tail: string,
+): { text: string; parts: string[]; count: number } {
+  for (let count = blocks.length; count >= 1; count -= 1) {
     const parts = packParts([head, ...blocks.slice(0, count), tail]);
     if (parts !== null || count === 1) {
       const sent = parts ?? [[head, blocks[0]!, tail].join('\n\n')];
-      return { kind: input.kind, text: sent.join('\n\n'), parts: sent, count };
+      return { text: sent.join('\n\n'), parts: sent, count };
     }
   }
   /* c8 ignore next */
   throw new Error('unreachable');
+}
+
+/** The mark of the line under an offer chosen for a family (stage 9, part 6b). */
+const CHOICE_MARK = '👪';
+/** What the cheapest variant of the hotel lacks, as the customer reads it after «дешевле». */
+const CHEAPER_WORDS: Record<OfferChoice['why'][number], string> = {
+  child_bed: 'без отдельной кровати ребёнку',
+  family_room: 'в обычном номере',
+  meal: 'без питания',
+};
+
+/**
+ * What a room chosen for a family is, by its supplier's name (stage 9, part 6b): «семейный номер»
+ * only of a room named so (the final review of part 6), a villa, a suite, connecting rooms; null —
+ * a room of two or three bedrooms or beds, which its name in the line tells.
+ */
+function familyRoomWords(room: string): string | null {
+  if (/family|семейн/iu.test(room)) return 'семейный номер';
+  if (/villa|вилла/iu.test(room)) return 'вилла';
+  if (/suite|люкс/iu.test(room)) return 'люкс';
+  if (/connect/iu.test(room)) return 'смежные номера';
+  return null;
+}
+
+/**
+ * The line under the room of an offer chosen for a family (stage 9, part 6b: told to the model by
+ * a rule in part 6, it was said about every other time): «👪 у ребёнка своё спальное место ·
+ * дешевле без отдельной кровати ребёнку — 1 163 USD». What suits — a bed of each child's own when
+ * the supplier writes one (`unknown` is neither promised nor said to be missing: the model tells
+ * the manager checks it), a family room by its name; then the cheapest variant of the hotel, with
+ * its price as the line's and what it lacks (a bed only when the chosen has one), when it is
+ * cheaper in the same currency. What does not suit (`minuses`) is the model's to tell when asked.
+ * Null — nothing to say.
+ */
+export function choiceLine(
+  offer: Pick<ListedOffer, 'room' | 'price' | 'currency' | 'childrenAges'>,
+  choice: OfferChoice,
+): string | null {
+  const suits: string[] = [];
+  const room = choice.familyRoom === true ? familyRoomWords(offer.room) : null;
+  if (room !== null) suits.push(room);
+  if (choice.childBed === 'yes') {
+    const beds = offer.childrenAges.filter((age) => age >= OWN_BED_FROM_AGE).length;
+    suits.push(`у ${beds > 1 ? 'каждого ребёнка' : 'ребёнка'} своё спальное место`);
+  }
+  const said = suits.length === 0 ? [] : [suits.join(', ')];
+  const cheaper = choice.cheaper;
+  if (cheaper !== null && cheaper.currency === offer.currency && cheaper.price < offer.price) {
+    const lacks = choice.why
+      .filter((reason) => reason !== 'child_bed' || choice.childBed === 'yes')
+      .map((reason) => CHEAPER_WORDS[reason]);
+    const what = lacks.length === 0 ? 'другой вариант этого отеля' : lacks.join(', ');
+    said.push(`дешевле ${what} — ${formatMoney(cheaper.price, cheaper.currency)}`);
+  }
+  return said.length === 0 ? null : `${CHOICE_MARK} ${said.join(' · ')}`;
+}
+
+/**
+ * The line of `choice` under `offer` when the list the customer got has it (stage 9, part 6b):
+ * Instagram's may leave it out. Null — not there, or nothing to say.
+ */
+export function listedChoiceLine(
+  list: Pick<ReplyList, 'text'>,
+  offer: Pick<ListedOffer, 'index' | 'room' | 'price' | 'currency' | 'childrenAges'>,
+  choice: OfferChoice,
+): string | null {
+  const line = choiceLine(offer, choice);
+  if (line === null) return null;
+  const label = `${offerLabel(offer.index)} `;
+  const block = list.text.split('\n\n').find((one) => one.startsWith(label));
+  return block?.split('\n').includes(line) === true ? line : null;
 }
 
 /** The list a reply comes with (ReplyList); null for no offers. */

@@ -1,11 +1,14 @@
+import type { OfferChoice } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import { instagramPlain } from '../channels/instagram/instagram-plain.js';
 import {
   airlineOf,
+  choiceLine,
   customerLink,
   flightClassWords,
   fromCity,
   type ListedOffer,
+  listedChoiceLine,
   mealWords,
   nightsWords,
   offerList,
@@ -503,5 +506,225 @@ describe('the time of the flight there in the list (stage 9, part 3)', () => {
       departure: 'Алматы',
     });
     expect(dates).toContain('№1 28.12, вылет 01:40 — 8 ночей');
+  });
+});
+
+describe('why a variant suits a family, under its room (stage 9, part 6b)', () => {
+  /** The choice of a family's hotel: a bed of the child's own; the cheapest variant — without one. */
+  const BED: OfferChoice = {
+    why: ['child_bed'],
+    childBed: 'yes',
+    familyRoom: null,
+    minuses: [],
+    cheaper: {
+      room: 'Deluxe Twin bed Room',
+      placement: '2+1(0-9,99)NO E-BED',
+      meal: 'BB',
+      price: 4_051.4,
+      currency: 'USD',
+      priceKgs: 354_497,
+    },
+    variants: 9,
+  };
+  const TWO_CHILDREN = offer({ room: 'Family Room', childrenAges: [4, 9] });
+
+  it('writes under the room what suits and the cheaper variant with its price, in the currency of the line', () => {
+    const text = offerListText({
+      kind: 'hotels',
+      offers: [offer(), TIANZE],
+      links: LINKS,
+      place: 'хайнань',
+      departure: 'Алматы',
+      choices: { ssaw: BED },
+    });
+
+    expect(text.split('\n').slice(11, 16)).toEqual([
+      '№1 SSAW Boutique Hotel 4* (Дадунхай)',
+      'BB    Deluxe Twin bed Room / DBL+EXB',
+      '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку — 4 051 USD',
+      '4 212 USD',
+      'https://www.booking.com/hotel/cn/ssaw-boutique-sanya.html',
+    ]);
+    // A hotel not studied has no such line.
+    expect(text.match(/👪/gu)).toHaveLength(1);
+  });
+
+  it.each<[string, ListedOffer, OfferChoice, string]>([
+    [
+      'two children with a bed each in a family room, the cheapest a standard room without beds',
+      TWO_CHILDREN,
+      { ...BED, why: ['child_bed', 'family_room'], familyRoom: true },
+      '👪 семейный номер, у каждого ребёнка своё спальное место · дешевле без отдельной кровати ребёнку, в обычном номере — 4 051 USD',
+    ],
+    [
+      'a family room whose beds the supplier does not tell: a bed neither promised nor said to be missing',
+      TWO_CHILDREN,
+      {
+        ...BED,
+        why: ['family_room'],
+        childBed: 'unknown',
+        familyRoom: true,
+        minuses: ['child_bed_unknown'],
+      },
+      '👪 семейный номер · дешевле в обычном номере — 4 051 USD',
+    ],
+    [
+      'the cheapest without a bed while the bed of the chosen is not told: no bed named',
+      offer(),
+      { ...BED, childBed: 'unknown', minuses: ['child_bed_unknown'] },
+      '👪 дешевле другой вариант этого отеля — 4 051 USD',
+    ],
+    [
+      'a suite for two children: «люкс», not a family room',
+      offer({ room: 'Junior Suite', childrenAges: [4, 9] }),
+      {
+        ...BED,
+        why: ['family_room'],
+        childBed: 'unknown',
+        familyRoom: true,
+        minuses: ['child_bed_unknown'],
+      },
+      '👪 люкс · дешевле в обычном номере — 4 051 USD',
+    ],
+    [
+      'a villa, the cheapest of the hotel',
+      offer({ room: 'Pool Villa', childrenAges: [4, 9] }),
+      {
+        ...BED,
+        why: [],
+        childBed: 'unknown',
+        familyRoom: true,
+        minuses: ['child_bed_unknown'],
+        cheaper: null,
+      },
+      '👪 вилла',
+    ],
+    [
+      'two bedrooms: the name of the room in the line tells it, nothing more is said',
+      offer({ room: 'Two Bedroom Apartment', childrenAges: [4, 9] }),
+      {
+        ...BED,
+        why: ['family_room'],
+        childBed: 'unknown',
+        familyRoom: true,
+        minuses: ['child_bed_unknown'],
+      },
+      '👪 дешевле в обычном номере — 4 051 USD',
+    ],
+    [
+      'a meal the cheapest has not',
+      offer(),
+      {
+        ...BED,
+        why: ['meal'],
+        childBed: 'unknown',
+        minuses: ['child_bed_unknown'],
+        cheaper: { ...BED.cheaper!, meal: 'RO' },
+      },
+      '👪 дешевле без питания — 4 051 USD',
+    ],
+    [
+      'the chosen is the cheapest, and its child has a bed',
+      offer(),
+      { ...BED, why: [], cheaper: null },
+      '👪 у ребёнка своё спальное место',
+    ],
+  ])('%s', (_case, listed, choice, line) => {
+    expect(choiceLine(listed, choice)).toBe(line);
+  });
+
+  it.each<[string, OfferChoice]>([
+    [
+      'nothing suits and nothing is cheaper',
+      {
+        ...BED,
+        why: [],
+        childBed: 'no',
+        familyRoom: false,
+        minuses: ['no_child_bed', 'no_family_room'],
+        cheaper: null,
+      },
+    ],
+    [
+      'only the bed is not told',
+      { ...BED, why: [], childBed: 'unknown', minuses: ['child_bed_unknown'], cheaper: null },
+    ],
+  ])('writes no line when %s', (_case, choice) => {
+    expect(choiceLine(offer(), choice)).toBeNull();
+  });
+
+  it('does not call cheaper a variant that is not', () => {
+    expect(choiceLine(offer(), { ...BED, cheaper: { ...BED.cheaper!, price: 4_212 } })).toBe(
+      '👪 у ребёнка своё спальное место',
+    );
+  });
+
+  /** Eight families' hotels for Instagram, each named with 60 letters of Cyrillic, by price. */
+  const eight = Array.from({ length: 8 }, (_, at) =>
+    offer({
+      id: `f${at + 1}`,
+      index: at + 1,
+      hotelName: `${'Ж'.repeat(57)} ${at + 1}`.slice(0, 60),
+      resortName: 'Санья бэй',
+      price: 4_000 + at * 100,
+    }),
+  );
+  const links = new Map(
+    eight.map((one) => [one.id, `https://www.booking.com/hotel/cn/hotel-${one.id}.html`]),
+  );
+  const chosen: Record<string, OfferChoice> = Object.fromEntries(
+    eight.map((one) => [one.id, { ...BED, cheaper: { ...BED.cheaper!, price: one.price - 150 } }]),
+  );
+  const instagram = (offers: ListedOffer[], choices?: Record<string, OfferChoice>) =>
+    offerList({
+      kind: 'hotels',
+      offers,
+      links,
+      place: 'Хайнань',
+      departure: 'Алматы',
+      channel: 'instagram',
+      ...(choices === undefined ? {} : { choices }),
+    })!;
+
+  it('gives Instagram the line too, after the line of the date and the room', () => {
+    const list = instagram(eight.slice(0, 2), chosen);
+
+    expect(list.text.split('\n\n')[1]).toBe(
+      [
+        `№1 Ж${'ж'.repeat(56)} 1 4★ — Санья бэй`,
+        '28.12, 8 ночей, питание на базе завтрака, Deluxe Twin bed Room',
+        '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку — 3 850 USD',
+        '4 000 USD · https://www.booking.com/hotel/cn/hotel-f1.html',
+      ].join('\n'),
+    );
+    expect(list.count).toBe(2);
+  });
+
+  it('keeps in Instagram every hotel it holds without the lines: the lines go from the last hotels first', () => {
+    const without = instagram(eight);
+    const list = instagram(eight, chosen);
+
+    expect(list.count).toBe(without.count);
+    expect(list.parts!.length).toBeLessThanOrEqual(3);
+    for (const part of list.parts!) {
+      expect(Buffer.byteLength(part, 'utf8')).toBeLessThanOrEqual(950);
+    }
+    const marked = list.text
+      .split('\n\n')
+      .filter((block) => block.startsWith('№'))
+      .map((block) => block.includes('\n👪 '));
+    expect(marked).toHaveLength(list.count);
+    // The first hotels keep their lines, the last lose them: no line after a hotel without one.
+    expect(marked[0]).toBe(true);
+    expect(marked.at(-1)).toBe(false);
+    expect(marked).toEqual([...marked].sort((one, other) => Number(other) - Number(one)));
+    // What the model is told the customer has: the line where the list has it, else null.
+    const told = eight
+      .slice(0, list.count)
+      .map((one) => listedChoiceLine(list, one, chosen[one.id]!));
+    expect(told.map((line) => line !== null)).toEqual(marked);
+    expect(told[0]).toBe(
+      '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку — 3 850 USD',
+    );
   });
 });
