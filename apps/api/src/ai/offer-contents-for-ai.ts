@@ -1,0 +1,217 @@
+import type { FlightLeg, FlightPoint, PackageItem, PaidExtra } from '@amin/contracts';
+import { formatKgs, formatMoney, plain, supplierCase } from './ai-format.js';
+
+/*
+ * What the model reads of what an offer is made of (stage 9, part 5): the lines of the package in
+ * words a customer understands (the flight, the kind of the transfer, the stay, the insurance by its
+ * name, the excursions included, the tour code), each flight on a few short lines, and the paid
+ * extras with their prices written out as the price of the tour is (ai-format.ts). The supplier's
+ * own words stay where they are the name of a thing (an insurance, an excursion, an extra); the
+ * names of the flights of the package never come here — a scheduled flight writes them with
+ * stand-ins (`GDS TUDA -> GDS OBRATNO`), and the adapter drops its stand-in flights.
+ */
+
+/** Paid extras the model is given at most: the required ones first. */
+export const PAID_EXTRAS_FOR_AI = 12;
+/** Characters of a name of the supplier the model gets. */
+const NAME_FOR_AI = 160;
+/** The codes of a country before the words (`TH: `, `KZ: `). */
+const COUNTRY_CODES = /^(?:[A-Z]{2}\s*:\s*)+/u;
+/** The kind before the words of a service of the package (`Трансфер: `, `Экскурсии: `). */
+const KIND_PREFIX = /^[^:]{2,40}:\s*/u;
+/** What a line of the package the supplier stopped says. */
+const STOPPED = ' — стоп-продажа, уточнит менеджер';
+
+/** The name of a service of the package without its kind and the code of its country. */
+const serviceName = (name: string): string =>
+  plain(name.replace(KIND_PREFIX, '').replace(COUNTRY_CODES, ''), NAME_FOR_AI);
+
+/** An insurance by its name, without the country before it («Таиланд, Thailand Халык - OCT»). */
+function insuranceLine(name: string): string {
+  const comma = name.indexOf(',');
+  return `медицинская страховка: ${plain(comma > 0 ? name.slice(comma + 1) : name, NAME_FOR_AI)}`;
+}
+
+/** The mark of a stop, when one of `items` is stopped. */
+const stopOf = (items: readonly PackageItem[]): string =>
+  items.some((item) => item.stopped) ? STOPPED : '';
+
+/**
+ * The lines of the package in words, in the order a customer asks of them: the flight (there and
+ * back when the package has both), the transfer (group, individual; to the hotel and back when the
+ * package has both ways), the stay, then the insurances, the excursions and the other services in
+ * the supplier's order, the tour code last.
+ */
+export function packageItemsForAi(items: readonly PackageItem[]): string[] {
+  const of = (kind: PackageItem['kind']) => items.filter((item) => item.kind === kind);
+  const lines: string[] = [];
+  const flights = of('flight');
+  if (flights.length > 0) {
+    const economy = flights.some((item) => /econom|эконом/iu.test(item.name))
+      ? ', эконом-класс'
+      : '';
+    const ways = flights.length > 1 ? 'авиаперелёт туда и обратно' : 'авиаперелёт';
+    lines.push(`${ways}${economy}${stopOf(flights)}`);
+  }
+  const transfers = of('transfer');
+  if (transfers.length > 0) {
+    const kind = transfers.some((item) => /group/iu.test(item.name))
+      ? 'групповой трансфер'
+      : transfers.some((item) => /\bind/iu.test(item.name))
+        ? 'индивидуальный трансфер'
+        : 'трансфер';
+    const both =
+      transfers.length > 1 ||
+      transfers.some((item) => item.dateFrom !== null && item.dateFrom !== item.dateTo);
+    lines.push(`${kind}${both ? ' аэропорт – отель – аэропорт' : ''}${stopOf(transfers)}`);
+  }
+  const hotels = of('hotel');
+  if (hotels.length > 0) lines.push(`проживание${stopOf(hotels)}`);
+  for (const item of items) {
+    if (item.kind === 'insurance') lines.push(`${insuranceLine(item.name)}${stopOf([item])}`);
+    if (item.kind === 'excursion') {
+      lines.push(`экскурсия (входит в тур): ${serviceName(item.name)}${stopOf([item])}`);
+    }
+    if (item.kind === 'service') lines.push(`${serviceName(item.name)}${stopOf([item])}`);
+  }
+  if (of('fee').length > 0) lines.push('туркод — гарантийный взнос туроператора');
+  return lines;
+}
+
+/** What the tour includes, on one line, with its meal when the package has the hotel. */
+export function includesOfItems(items: readonly PackageItem[], meal: string): string {
+  const lines = packageItemsForAi(items);
+  if (items.some((item) => item.kind === 'hotel')) {
+    lines.push(`питание ${supplierCase(plain(meal, 40))}`);
+  }
+  return lines.join(', ');
+}
+
+/** A flight as the model reads it. */
+export interface FlightForAi {
+  date: string | null;
+  /** Its number, as the supplier writes it. */
+  flight: string;
+  airline: string | null;
+  /** «02:00, Алматы, аэропорт ALA, терминал T2». */
+  departs: string;
+  /** «03:25 следующего дня, Бишкек, аэропорт BSZ». */
+  arrives: string;
+  /** «багаж 23 кг, ручная кладь 5 кг»; null — not said. */
+  baggage: string | null;
+  /** Only when the economy class has no seats. */
+  seats: string | null;
+}
+
+/** An end of a flight on one line: the time, the town, the airport with its code, the terminal. */
+function pointLine(point: FlightPoint, dayShift = 0): string {
+  const later = dayShift === 1 ? ' следующего дня' : dayShift > 1 ? ` (через ${dayShift} дн.)` : '';
+  const name = point.airport === null ? null : plain(point.airport, 60);
+  const airport =
+    point.code === null
+      ? name === null
+        ? null
+        : `аэропорт ${name}`
+      : name === null
+        ? `аэропорт ${point.code}`
+        : `аэропорт ${name} (${point.code})`;
+  return [
+    point.time === null ? null : `${point.time}${later}`,
+    point.town === null ? null : plain(point.town, 60),
+    airport,
+    point.terminal === null ? null : `терминал ${plain(point.terminal, 20)}`,
+  ]
+    .filter((part) => part !== null)
+    .join(', ');
+}
+
+/** The baggage of a flight in words; null when nothing is said. */
+function baggageLine(leg: FlightLeg): string | null {
+  const parts = [
+    leg.baggageKg === null ? null : `багаж ${leg.baggageKg} кг`,
+    leg.handBaggageKg === null ? null : `ручная кладь ${leg.handBaggageKg} кг`,
+  ].filter((part) => part !== null);
+  return parts.length === 0 ? null : parts.join(', ');
+}
+
+/** One flight for the model: its number, airline, both ends, the baggage, a want of seats. */
+export function flightForAi(leg: FlightLeg): FlightForAi {
+  return {
+    date: leg.date,
+    flight: plain(leg.number, 20),
+    airline: leg.airline === null ? null : supplierCase(plain(leg.airline, 60)),
+    departs: pointLine(leg.departure),
+    arrives: pointLine(leg.arrival, leg.arrivalDayShift),
+    baggage: baggageLine(leg),
+    seats: leg.seats === 'no' ? 'мест в эконом-классе нет — подтвердит менеджер' : null,
+  };
+}
+
+/** The flights of a side for the model; null when the supplier gave none (the manager confirms). */
+export function flightsForAi(legs: readonly FlightLeg[] | null): FlightForAi[] | null {
+  return legs === null || legs.length === 0 ? null : legs.map(flightForAi);
+}
+
+/** The time of the flight there: of the flight when the supplier gave it, else of the tour. */
+export function departureTimesForAi(
+  there: readonly FlightLeg[] | null,
+  listed: readonly string[] | undefined,
+): string[] | null {
+  const time = there?.[0]?.departure.time ?? null;
+  if (time !== null) return [time];
+  return listed === undefined || listed.length === 0 ? null : [...listed];
+}
+
+/**
+ * The days in the hotel when they are not the days of the flights: of the price (`hotelCheckIn`,
+ * `hotelCheckOut`), else of the line of the hotel in the package; null — the same, or not said.
+ */
+export function hotelDatesForAi(
+  checkIn: string,
+  raw: {
+    checkOut?: string | undefined;
+    hotelCheckIn?: string | undefined;
+    hotelCheckOut?: string | undefined;
+  },
+  items: readonly PackageItem[] | null,
+): { hotel_check_in: string | null; hotel_check_out: string | null } {
+  const hotel = items?.find((item) => item.kind === 'hotel');
+  const hotelIn = raw.hotelCheckIn ?? hotel?.dateFrom ?? null;
+  const hotelOut = raw.hotelCheckOut ?? hotel?.dateTo ?? null;
+  return {
+    hotel_check_in: hotelIn !== null && hotelIn !== checkIn ? hotelIn : null,
+    hotel_check_out:
+      hotelOut !== null && raw.checkOut !== undefined && hotelOut !== raw.checkOut
+        ? hotelOut
+        : null,
+  };
+}
+
+/** A paid extra as the model reads it. */
+export interface PaidExtraForAi {
+  name: string;
+  group: string;
+  /** For the whole party, as the price of the tour is written: `421 USD`. */
+  price: string;
+  price_kgs: string | null;
+  required: boolean;
+}
+
+/**
+ * The paid extras for the model, the required ones first, PAID_EXTRAS_FOR_AI at most; null — none
+ * said (the manager tells of them).
+ */
+export function paidExtrasForAi(extras: readonly PaidExtra[] | null): PaidExtraForAi[] | null {
+  if (extras === null || extras.length === 0) return null;
+  const ordered = [
+    ...extras.filter((extra) => extra.required),
+    ...extras.filter((extra) => !extra.required),
+  ];
+  return ordered.slice(0, PAID_EXTRAS_FOR_AI).map((extra) => ({
+    name: plain(extra.name.replace(COUNTRY_CODES, ''), NAME_FOR_AI),
+    group: plain(extra.group, 60),
+    price: formatMoney(extra.price, extra.currency),
+    price_kgs: formatKgs(extra.priceKgs),
+    required: extra.required,
+  }));
+}
