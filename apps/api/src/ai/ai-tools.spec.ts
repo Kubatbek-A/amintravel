@@ -637,6 +637,7 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     )!.description;
     expect(description).toContain('room_choice — ');
     expect(description).toContain('list_line — ');
+    expect(description).toContain('есть cheaper — коротко назови');
     expect(description).toContain('отдельную кровать ребёнку и семейный номер не обещай');
   });
 
@@ -660,6 +661,91 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(offers).toHaveLength(result.list!.count);
     expect(result.output['list_shows']).toBe(result.list!.count);
     expect(String(result.output['message'])).toContain('поместились');
+  });
+
+  /** Eight families' hotels for Instagram with the choice of a bed of the child's own and a cheaper variant. */
+  const familyHotels = () => {
+    const many = Array.from({ length: 8 }, (_, at) => ({
+      ...OFFER,
+      id: `019244c8-9f2e-7f1a-8a5b-${String(at + 1).padStart(12, '0')}`,
+      hotel: `${'Ж'.repeat(50)} ${at + 1}`,
+      childrenAges: [4],
+      price: 4_000 + at * 100,
+    }));
+    const choices = Object.fromEntries(
+      many.map((offer) => [
+        offer.id,
+        {
+          why: ['child_bed'],
+          childBed: 'yes',
+          familyRoom: null,
+          minuses: [],
+          cheaper: {
+            room: 'STANDARD ROOM',
+            placement: '2+1(0-9,99)NO E-BED',
+            meal: 'RO',
+            price: offer.price - 150,
+            currency: 'USD',
+            priceKgs: null,
+          },
+          variants: 10,
+        },
+      ]),
+    );
+    return { many, results: { ...resultsOf(many), choices } as SearchResults };
+  };
+  const linesOf = (output: Record<string, unknown>) =>
+    (output['offers'] as { room_choice: { list_line: string | null } }[]).map(
+      (offer) => offer.room_choice.list_line,
+    );
+
+  it('keeps the first list of Instagram when the one written again with the links lacks a line the model was told (stage 9, part 6b)', async () => {
+    const { results } = familyHotels();
+    const links = {
+      linkFor: unused,
+      pendingSearches: () => Promise.resolve([{ supplierId: 'kompas', externalId: '1' }]),
+      linksFor: (offers: readonly { id: string }[]) =>
+        Promise.resolve(
+          new Map(
+            offers.map((offer) => [
+              offer.id,
+              {
+                hotel: `https://www.booking.com/hotel/cn/${'h'.repeat(10)}-${offer.id}.html`,
+                tour: null,
+              },
+            ]),
+          ),
+        ),
+    };
+    const linkSearch = { run: () => Promise.resolve({ outcome: 'found:booking' }) };
+
+    const result = await toolsFinding(results, { links, linkSearch }).call('search_tours', search, {
+      ...context,
+      channel: 'instagram',
+    });
+
+    // The model was told the lines the list has; the list written again would lose one: it is not sent.
+    expect(linesOf(result.output).some((line) => line !== null)).toBe(true);
+    await result.list!.refresh!.done;
+    expect(await result.list!.refresh!.list()).toBeNull();
+  });
+
+  it("tells the model of a list not sent again the lines it has, as it went: Instagram's lacks some (stage 9, part 6b)", async () => {
+    const { many, results } = familyHotels();
+    const first = await toolsFinding(results).call('search_tours', search, {
+      ...context,
+      channel: 'instagram',
+    });
+    const before = many.map((offer, at) => ({ ...shownOf(offer, at), id: offer.id }));
+
+    const same = await toolsFinding(results, { before }).call('search_tours', search, {
+      ...context,
+      channel: 'instagram',
+    });
+
+    expect(same.output).toMatchObject({ list_unchanged: true });
+    expect(linesOf(first.output).includes(null)).toBe(true);
+    expect(linesOf(same.output)).toEqual(linesOf(first.output));
   });
 
   it('gives no list when nothing was found: the earlier list is not sent again', async () => {

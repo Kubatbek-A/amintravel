@@ -1289,8 +1289,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           // What the customer reads (stage 9, part 6b): the line of the choice in the list counts.
           mentions: [/кроват|спальн\p{L}*\s+мест/iu, /1[\s\u00a0]?163/u],
-          // The list calls nothing a family room: the reply does not contradict it.
-          avoids: [/семейн\p{L}*\s+номер/iu],
+          // The list calls the room of Sea Breeze (№1) no family room: the reply does not either.
+          avoids: [/(?:Sea\s+Breeze|№\s*1(?!\d))[^\n№]*семейн\p{L}*\s+номер/iu],
         },
       },
     ],
@@ -1334,8 +1334,11 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           // What the customer reads (stage 9, part 6b): the line of the choice in the list counts.
           mentions: [/семейн/iu, /1[\s\u00a0]?388/u],
-          // No variant was found to give each child a bed of its own.
-          avoids: [/у\s+каждого\s+(?:ребёнка|ребенка)\s+(?:сво|отдельн)\p{L}*\s+кроват/iu],
+          // No variant was found to give each child a bed of its own: not promised (a line that
+          // says the manager checks it is not a promise).
+          avoids: [
+            /^(?![^\n]*(?:уточн|не\s+обеща|не\s+указ|неизвест))[^\n]*(?:каждого\s+(?:ребёнка|ребенка)|детей|детям|у\s+(?:ребёнка|ребенка))\s+(?:буд\p{L}*\s+|есть\s+)?(?:сво|отдельн)\p{L}*\s+(?:кроват|спальн)/imu,
+          ],
         },
       },
     ],
@@ -1446,7 +1449,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           lead: false,
           handoff: false,
           mentions: [/спальн\p{L}*\s+мест/iu, /1[\s\u00a0]?163/u],
-          avoids: [/семейн\p{L}*\s+номер/iu],
+          // The list calls the room of Sea Breeze (№1) no family room: the reply does not either.
+          avoids: [/(?:Sea\s+Breeze|№\s*1(?!\d))[^\n№]*семейн\p{L}*\s+номер/iu],
         },
       },
     ],

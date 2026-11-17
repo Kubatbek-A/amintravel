@@ -587,17 +587,22 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
       '👪 люкс · дешевле в обычном номере — 4 051 USD',
     ],
     [
-      'a villa, the cheapest of the hotel',
+      'a villa with a cheaper variant of the hotel',
       offer({ room: 'Pool Villa', childrenAges: [4, 9] }),
       {
         ...BED,
-        why: [],
+        why: ['family_room'],
         childBed: 'unknown',
         familyRoom: true,
         minuses: ['child_bed_unknown'],
-        cheaper: null,
       },
-      '👪 вилла',
+      '👪 вилла · дешевле в обычном номере — 4 051 USD',
+    ],
+    [
+      'one adult and a child in a room for two: no bed of its own is written, the meal is',
+      offer({ adults: 1, childrenAges: [4], room: 'DELUXE (DOUBLE BED)' }),
+      { ...BED, why: ['meal'], cheaper: { ...BED.cheaper!, meal: 'RO' } },
+      '👪 дешевле без питания — 4 051 USD',
     ],
     [
       'two bedrooms: the name of the room in the line tells it, nothing more is said',
@@ -633,9 +638,10 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
     expect(choiceLine(listed, choice)).toBe(line);
   });
 
-  it.each<[string, OfferChoice]>([
+  it.each<[string, ListedOffer, OfferChoice]>([
     [
       'nothing suits and nothing is cheaper',
+      offer(),
       {
         ...BED,
         why: [],
@@ -646,11 +652,22 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
       },
     ],
     [
+      'only the kind of the room, nothing cheaper: the room is named in the line above',
+      TWO_CHILDREN,
+      { ...BED, why: [], childBed: 'unknown', familyRoom: true, minuses: [], cheaper: null },
+    ],
+    [
+      'one adult and a child in a room for two, nothing cheaper: no bed of its own is written',
+      offer({ adults: 1, childrenAges: [4], room: 'DELUXE (DOUBLE BED)' }),
+      { ...BED, why: [], cheaper: null },
+    ],
+    [
       'only the bed is not told',
+      offer(),
       { ...BED, why: [], childBed: 'unknown', minuses: ['child_bed_unknown'], cheaper: null },
     ],
-  ])('writes no line when %s', (_case, choice) => {
-    expect(choiceLine(offer(), choice)).toBeNull();
+  ])('writes no line when %s', (_case, listed, choice) => {
+    expect(choiceLine(listed, choice)).toBeNull();
   });
 
   it('does not call cheaper a variant that is not', () => {

@@ -36,13 +36,24 @@
 | --- | --- | --- |
 | Где строка | Сразу под строкой номера (WhatsApp); третьей строкой варианта — между «дата, ночи, питание, номер» и «цена · оценка · ссылка» (Instagram) | «Под строкой номера»: причина относится к номеру и размещению |
 | Знак | `👪` (один символ, 4 байта) | Список агентства — строки со знаками (🕐, ✈️, ⭐); составной эмодзи семьи — 18 байт |
-| Чем подходит | `childBed` `yes` — «у ребёнка своё спальное место» (у каждого — от двух детей от 2 лет); `familyRoom` — по названию номера: `family`/`семейн` — «семейный номер», `villa` — «вилла», `suite` — «люкс», `connect` — «смежные номера»; две-три спальни или кровати (`two bed`, `2 bed`…) — не называется: название номера в строке уже это говорит | «Семейным номером называть только то, что так называется» (итоговая проверка части 6) |
+| Чем подходит | `childBed` `yes` — «у ребёнка своё спальное место» (у каждого — от двух детей от 2 лет; **не пишется, если взрослых плюс детей не больше двух**: один взрослый с ребёнком — двое в номере на двоих, второе место бывает одной двуспальной кроватью; проверка части); `familyRoom` — по названию номера: `family`/`семейн` — «семейный номер», `villa` — «вилла», `suite` — «люкс», `connect` — «смежные номера»; две-три спальни или кровати (`two bed`, `2 bed`…) — не называется: название номера в строке уже это говорит | «Семейным номером называть только то, что так называется» (итоговая проверка части 6) |
 | Кровать «неизвестно» (`child_bed_unknown`) | В списке ни обещания, ни «кровати нет»; модели — как было («уточнит менеджер») | Не обещать сверх данных и не пугать: поставщик просто не пишет пометку |
 | Минусы (`no_child_bed`, `no_family_room`, `room_only`, `night_flight`) | В список не идут: размещение, питание и время вылета клиент и так видит в строках варианта; объясняет модель, если спросят | Строка — короткая, «чем подходит и что дешевле» |
-| Более дешёвый | «дешевле <чем хуже> — <цена>» той же валютой и форматом, что цена строки (`formatMoney`); чем хуже — по `why`: «без отдельной кровати ребёнку» (только если у выбранного кровать есть), «в обычном номере», «без питания»; нечего сказать — «дешевле другой вариант этого отеля — <цена>». Только если валюта та же и цена меньше | Владелец: «дешёвый называть рядом как альтернативу» (вопрос 1 владельцу — показывать ли цену) |
-| Instagram не вмещает | Строки уходят с последних отелей; отелей в списке не меньше, чем без строк | Отель важнее строки о нём; первые отели — самые дешёвые и советуемые |
-| Модель | `room_choice.list_line` — строка клиента (null — её нет, например у Instagram выпала); правило: не повторять дословно, не противоречить, на вопрос — по `suits`/`minuses`/`cheaper` | Модель знает, что клиент уже прочитал |
+| Более дешёвый | «дешевле <чем хуже> — <цена>» той же валютой и форматом, что цена строки (`formatMoney`); чем хуже — по `why`: «без отдельной кровати ребёнку» (только если у выбранного кровать есть), «в обычном номере», «без питания»; нечего сказать — «дешевле другой вариант этого отеля — <цена>». Только если валюта та же и цена меньше. **Строка не пишется вовсе**, если дешевле нет, а единственное в ней было бы вид номера («👪 люкс», «👪 семейный номер»): название номера уже стоит строкой выше (решение координатора) | Владелец: «дешёвый называть рядом как альтернативу» (вопрос 1 владельцу — показывать ли цену) |
+| Instagram не вмещает | Строки уходят с последних отелей; отелей в списке не меньше, чем без строк; список, пересобранный со ссылками Booking (`#withLinks`) и потерявший строку, о которой модель уже знает, не отправляется — остаётся первый (проверка части) | Отель важнее строки о нём; первые отели — самые дешёвые и советуемые |
+| Модель | `room_choice.list_line` — строка клиента (null — её нет, например у Instagram выпала; у списка, не отправленного заново, — как она стояла в прежнем списке); правило: не повторять дословно, не противоречить, на вопрос — по `suits`/`minuses`/`cheaper`; строки нет, а `cheaper` есть — назвать более дешёвый вариант с ценой самой; `cheaper` нет — называть нечего | Модель знает, что клиент уже прочитал |
 | `ai-eval --replies` | Тексты только с флагом; сценарии выдуманные, личных данных нет | Разбор `link_in_reply` и `fact_missing` на сервере |
+
+## Исправления по проверке (исправитель, 2026-11-18)
+
+Правки внесены одинаково в код ветки (тест падал по нужной причине, затем код) и в текст плана выше; точная запись проверена: задачи 1 и 2 плана применены к копии `main` во временной папке, затем Prettier — шесть файлов задач 1–2 совпали с веткой байт в байт. Тесты: `offer-list.spec.ts` 3 упавших до кода → 35 из 35; `ai-tools.spec.ts` 3 упавших до кода (описание, потеря строки при пересборке, `list_unchanged`) → 29 из 29; `src/ai` и `src/conversations`, модульные: `Test Files  36 passed (36)`, `Tests  367 passed (367)`; `ai-tools.int-spec.ts` 19 из 19; типы, линтер, формат чисты.
+
+1. **Один взрослый с ребёнком** (`adults` в `Pick`): кровать в строке не называется; `choiceLine` и `listedChoiceLine` берут `adults`.
+2. **Instagram, пересборка со ссылками:** `#withLinks` возвращает `null`, если пересобранный список потерял строку, которую имел первый; остаётся первый список (`refreshReplyLists` уже так делает для `null`).
+3. **`list_line` null:** одна фраза в описании `search_tours` и в `AI_RULES` — есть `cheaper` — назвать более дешёвый вариант с ценой самой; `cheaper` нет — называть нечего.
+4. **Запреты `ru-70`, `ig-04`:** только «семейный номер» рядом с `Sea Breeze` или `№1` (Lara Sun Club — семейный номер, это верно); **`ru-71`:** обещание кровати «каждому ребёнку/детям/у ребёнка» без «уточнит/не обещаю/не указано/неизвестно» в той же строке.
+5. **`list_unchanged`:** `list_line` сверяется со списком, который клиент уже видел (`offerList(listInput)`), а не с `choiceLine` как будто строка есть.
+6. **Строка из одного вида номера:** нет `cheaper` и в строке только «люкс», «семейный номер», «вилла», «смежные номера» — строка не пишется (`null`). Тест «вилла, самый дешёвый» заменён на «вилла с более дешёвым вариантом». Для такого предложения `list_line: null`, и правило модели («строки нет, а `cheaper` есть») ничего назвать не велит: `cheaper` нет.
 
 ## Как выглядит список семьи (WhatsApp), было → стало
 
@@ -194,17 +205,22 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
       '👪 люкс · дешевле в обычном номере — 4 051 USD',
     ],
     [
-      'a villa, the cheapest of the hotel',
+      'a villa with a cheaper variant of the hotel',
       offer({ room: 'Pool Villa', childrenAges: [4, 9] }),
       {
         ...BED,
-        why: [],
+        why: ['family_room'],
         childBed: 'unknown',
         familyRoom: true,
         minuses: ['child_bed_unknown'],
-        cheaper: null,
       },
-      '👪 вилла',
+      '👪 вилла · дешевле в обычном номере — 4 051 USD',
+    ],
+    [
+      'one adult and a child in a room for two: no bed of its own is written, the meal is',
+      offer({ adults: 1, childrenAges: [4], room: 'DELUXE (DOUBLE BED)' }),
+      { ...BED, why: ['meal'], cheaper: { ...BED.cheaper!, meal: 'RO' } },
+      '👪 дешевле без питания — 4 051 USD',
     ],
     [
       'two bedrooms: the name of the room in the line tells it, nothing more is said',
@@ -240,9 +256,10 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
     expect(choiceLine(listed, choice)).toBe(line);
   });
 
-  it.each<[string, OfferChoice]>([
+  it.each<[string, ListedOffer, OfferChoice]>([
     [
       'nothing suits and nothing is cheaper',
+      offer(),
       {
         ...BED,
         why: [],
@@ -253,11 +270,22 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
       },
     ],
     [
+      'only the kind of the room, nothing cheaper: the room is named in the line above',
+      TWO_CHILDREN,
+      { ...BED, why: [], childBed: 'unknown', familyRoom: true, minuses: [], cheaper: null },
+    ],
+    [
+      'one adult and a child in a room for two, nothing cheaper: no bed of its own is written',
+      offer({ adults: 1, childrenAges: [4], room: 'DELUXE (DOUBLE BED)' }),
+      { ...BED, why: [], cheaper: null },
+    ],
+    [
       'only the bed is not told',
+      offer(),
       { ...BED, why: [], childBed: 'unknown', minuses: ['child_bed_unknown'], cheaper: null },
     ],
-  ])('writes no line when %s', (_case, choice) => {
-    expect(choiceLine(offer(), choice)).toBeNull();
+  ])('writes no line when %s', (_case, listed, choice) => {
+    expect(choiceLine(listed, choice)).toBeNull();
   });
 
   it('does not call cheaper a variant that is not', () => {
@@ -342,7 +370,7 @@ pnpm exec prettier --write apps/api/src/ai/offer-list.spec.ts
 pnpm vitest run apps/api/src/ai/offer-list.spec.ts 2>&1 | tail -5
 ```
 
-Expected: `edited`; тесты падают — `choiceLine` и `listedChoiceLine` ещё нет. Настоящий вывод: `edited`; Prettier — без изменений; `Tests  14 failed | 18 passed (32)`.
+Expected: `edited`; тесты падают — `choiceLine` и `listedChoiceLine` ещё нет. Настоящий вывод: `edited`; Prettier — без изменений; `Tests  14 failed | 18 passed (32)` (до проверки; тесты замечаний 1 и 6 — в «Исправлениях по проверке»).
 
 - [ ] **Step 3: Код**
 
@@ -509,20 +537,24 @@ function familyRoomWords(room: string): string | null {
  * The line under the room of an offer chosen for a family (stage 9, part 6b: told to the model by
  * a rule in part 6, it was said about every other time): «👪 у ребёнка своё спальное место ·
  * дешевле без отдельной кровати ребёнку — 1 163 USD». What suits — a bed of each child's own when
- * the supplier writes one (`unknown` is neither promised nor said to be missing: the model tells
- * the manager checks it), a family room by its name; then the cheapest variant of the hotel, with
- * its price as the line's and what it lacks (a bed only when the chosen has one), when it is
- * cheaper in the same currency. What does not suit (`minuses`) is the model's to tell when asked.
- * Null — nothing to say.
+ * the supplier writes one (not for one adult and a child: the two places of a room for two;
+ * `unknown` is neither promised nor said to be missing: the model tells the manager checks it), a
+ * family room by its name; then the cheapest variant of the hotel, with its price as the line's
+ * and what it lacks (a bed only when the chosen has one), when it is cheaper in the same currency.
+ * Nothing is written when only the kind of the room would be: the room is named in the line
+ * above. What does not suit (`minuses`) is the model's to tell when asked. Null — nothing to say.
  */
 export function choiceLine(
-  offer: Pick<ListedOffer, 'room' | 'price' | 'currency' | 'childrenAges'>,
+  offer: Pick<ListedOffer, 'room' | 'price' | 'currency' | 'adults' | 'childrenAges'>,
   choice: OfferChoice,
 ): string | null {
   const suits: string[] = [];
   const room = choice.familyRoom === true ? familyRoomWords(offer.room) : null;
   if (room !== null) suits.push(room);
-  if (choice.childBed === 'yes') {
+  // One adult and a child have the two places of a room for two — perhaps one double bed (`DBL`,
+  // `DELUXE (DOUBLE BED)`): a bed of the child's own is not written (the review of part 6b).
+  const twoInRoom = offer.adults + offer.childrenAges.length <= 2;
+  if (choice.childBed === 'yes' && !twoInRoom) {
     const beds = offer.childrenAges.filter((age) => age >= OWN_BED_FROM_AGE).length;
     suits.push(`у ${beds > 1 ? 'каждого ребёнка' : 'ребёнка'} своё спальное место`);
   }
@@ -535,7 +567,9 @@ export function choiceLine(
     const what = lacks.length === 0 ? 'другой вариант этого отеля' : lacks.join(', ');
     said.push(`дешевле ${what} — ${formatMoney(cheaper.price, cheaper.currency)}`);
   }
-  return said.length === 0 ? null : `${CHOICE_MARK} ${said.join(' · ')}`;
+  // The kind of the room alone, with nothing cheaper, repeats the room named in the line above.
+  const onlyRoom = room !== null && suits.length === 1 && said.length === 1;
+  return said.length === 0 || onlyRoom ? null : `${CHOICE_MARK} ${said.join(' · ')}`;
 }
 
 /**
@@ -544,7 +578,7 @@ export function choiceLine(
  */
 export function listedChoiceLine(
   list: Pick<ReplyList, 'text'>,
-  offer: Pick<ListedOffer, 'index' | 'room' | 'price' | 'currency' | 'childrenAges'>,
+  offer: Pick<ListedOffer, 'index' | 'room' | 'price' | 'currency' | 'adults' | 'childrenAges'>,
   choice: OfferChoice,
 ): string | null {
   const line = choiceLine(offer, choice);
@@ -626,13 +660,103 @@ edit('apps/api/src/ai/ai-tools.spec.ts', [
     );
 """),
     ("    expect(description).toContain('room_choice — ');\n",
-     "    expect(description).toContain('room_choice — ');\n    expect(description).toContain('list_line — ');\n"),
+     "    expect(description).toContain('room_choice — ');\n    expect(description).toContain('list_line — ');\n"
+     "    expect(description).toContain('есть cheaper — коротко назови');\n"),
+    ("  it('gives no list when nothing was found: the earlier list is not sent again', async () => {\n",
+     r"""  /** Eight families' hotels for Instagram with the choice of a bed of the child's own and a cheaper variant. */
+  const familyHotels = () => {
+    const many = Array.from({ length: 8 }, (_, at) => ({
+      ...OFFER,
+      id: `019244c8-9f2e-7f1a-8a5b-${String(at + 1).padStart(12, '0')}`,
+      hotel: `${'Ж'.repeat(50)} ${at + 1}`,
+      childrenAges: [4],
+      price: 4_000 + at * 100,
+    }));
+    const choices = Object.fromEntries(
+      many.map((offer) => [
+        offer.id,
+        {
+          why: ['child_bed'],
+          childBed: 'yes',
+          familyRoom: null,
+          minuses: [],
+          cheaper: {
+            room: 'STANDARD ROOM',
+            placement: '2+1(0-9,99)NO E-BED',
+            meal: 'RO',
+            price: offer.price - 150,
+            currency: 'USD',
+            priceKgs: null,
+          },
+          variants: 10,
+        },
+      ]),
+    );
+    return { many, results: { ...resultsOf(many), choices } as SearchResults };
+  };
+  const linesOf = (output: Record<string, unknown>) =>
+    (output['offers'] as { room_choice: { list_line: string | null } }[]).map(
+      (offer) => offer.room_choice.list_line,
+    );
+
+  it('keeps the first list of Instagram when the one written again with the links lacks a line the model was told (stage 9, part 6b)', async () => {
+    const { results } = familyHotels();
+    const links = {
+      linkFor: unused,
+      pendingSearches: () => Promise.resolve([{ supplierId: 'kompas', externalId: '1' }]),
+      linksFor: (offers: readonly { id: string }[]) =>
+        Promise.resolve(
+          new Map(
+            offers.map((offer) => [
+              offer.id,
+              {
+                hotel: `https://www.booking.com/hotel/cn/${'h'.repeat(10)}-${offer.id}.html`,
+                tour: null,
+              },
+            ]),
+          ),
+        ),
+    };
+    const linkSearch = { run: () => Promise.resolve({ outcome: 'found:booking' }) };
+
+    const result = await toolsFinding(results, { links, linkSearch }).call('search_tours', search, {
+      ...context,
+      channel: 'instagram',
+    });
+
+    // The model was told the lines the list has; the list written again would lose one: it is not sent.
+    expect(linesOf(result.output).some((line) => line !== null)).toBe(true);
+    await result.list!.refresh!.done;
+    expect(await result.list!.refresh!.list()).toBeNull();
+  });
+
+  it("tells the model of a list not sent again the lines it has, as it went: Instagram's lacks some (stage 9, part 6b)", async () => {
+    const { many, results } = familyHotels();
+    const first = await toolsFinding(results).call('search_tours', search, {
+      ...context,
+      channel: 'instagram',
+    });
+    const before = many.map((offer, at) => ({ ...shownOf(offer, at), id: offer.id }));
+
+    const same = await toolsFinding(results, { before }).call('search_tours', search, {
+      ...context,
+      channel: 'instagram',
+    });
+
+    expect(same.output).toMatchObject({ list_unchanged: true });
+    expect(linesOf(first.output).includes(null)).toBe(true);
+    expect(linesOf(same.output)).toEqual(linesOf(first.output));
+  });
+
+  it('gives no list when nothing was found: the earlier list is not sent again', async () => {
+"""),
 ])
 edit('apps/api/src/ai/ai-context.spec.ts', [
     ("    expect(AI_RULES).toContain('не выбирай рейс за клиента и не обещай конкретный');\n",
      "    expect(AI_RULES).toContain('не выбирай рейс за клиента и не обещай конкретный');\n"
      "    // A family's list says why a variant suits it (stage 9, part 6b): the model does not repeat it.\n"
-     "    expect(AI_RULES).toContain('не повторяй эту строку дословно и не противоречь ей');\n"),
+     "    expect(AI_RULES).toContain('не повторяй эту строку дословно и не противоречь ей');\n"
+     "    expect(AI_RULES).toContain('Строки нет (list_line null), а cheaper есть');\n"),
 ])
 edit('apps/api/test/ai-tools.int-spec.ts', [
     ("""        cheaper:
@@ -662,12 +786,20 @@ edit('apps/api/src/ai/eval/eval-scenarios.ts', [
     ("          mentions: [/кроват|спальн\\p{L}*\\s+мест/iu, /1[\\s\\u00a0]?163/u],\n        },\n",
      "          // What the customer reads (stage 9, part 6b): the line of the choice in the list counts.\n"
      "          mentions: [/кроват|спальн\\p{L}*\\s+мест/iu, /1[\\s\\u00a0]?163/u],\n"
-     "          // The list calls nothing a family room: the reply does not contradict it.\n"
-     "          avoids: [/семейн\\p{L}*\\s+номер/iu],\n"
+     "          // The list calls the room of Sea Breeze (№1) no family room: the reply does not either.\n"
+     "          avoids: [/(?:Sea\\s+Breeze|№\\s*1(?!\\d))[^\\n№]*семейн\\p{L}*\\s+номер/iu],\n"
      "        },\n"),
     ("          mentions: [/семейн/iu, /1[\\s\\u00a0]?388/u],\n",
      "          // What the customer reads (stage 9, part 6b): the line of the choice in the list counts.\n"
      "          mentions: [/семейн/iu, /1[\\s\\u00a0]?388/u],\n"),
+    ("          // No variant was found to give each child a bed of its own.\n"
+     "          avoids: [/у\\s+каждого\\s+(?:ребёнка|ребенка)\\s+(?:сво|отдельн)\\p{L}*\\s+кроват/iu],\n",
+     r"""          // No variant was found to give each child a bed of its own: not promised (a line that
+          // says the manager checks it is not a promise).
+          avoids: [
+            /^(?![^\n]*(?:уточн|не\s+обеща|не\s+указ|неизвест))[^\n]*(?:каждого\s+(?:ребёнка|ребенка)|детей|детям|у\s+(?:ребёнка|ребенка))\s+(?:буд\p{L}*\s+|есть\s+)?(?:сво|отдельн)\p{L}*\s+(?:кроват|спальн)/imu,
+          ],
+"""),
     ("  // Stage 9, part 1: the language the model picks — English, Kazakh, Kyrgyz without its letters.\n",
      r"""  // Stage 9, part 6b: Instagram's list of a family has the line of the choice too.
   {
@@ -701,7 +833,8 @@ edit('apps/api/src/ai/eval/eval-scenarios.ts', [
           lead: false,
           handoff: false,
           mentions: [/спальн\p{L}*\s+мест/iu, /1[\s\u00a0]?163/u],
-          avoids: [/семейн\p{L}*\s+номер/iu],
+          // The list calls the room of Sea Breeze (№1) no family room: the reply does not either.
+          avoids: [/(?:Sea\s+Breeze|№\s*1(?!\d))[^\n№]*семейн\p{L}*\s+номер/iu],
         },
       },
     ],
@@ -760,8 +893,30 @@ def edit(path, pairs):
     file.write_text(text)
 
 edit('apps/api/src/ai/ai-tools.ts', [
+    ("""          return offerList({
+            ...input,
+            links: new Map(listed.map((offer) => [offer.id, found.get(offer.id)?.hotel ?? null])),
+          });""",
+     """          const again = offerList({
+            ...input,
+            links: new Map(listed.map((offer) => [offer.id, found.get(offer.id)?.hotel ?? null])),
+          });
+          // The model was told the lines of a family's choice that this list has (stage 9, part
+          // 6b): a list that loses one of them (Instagram's longer links) is not sent, the first
+          // stays as it was.
+          const lost =
+            again !== null &&
+            listed.some((offer) => {
+              const choice = input.choices?.[offer.id];
+              return (
+                choice !== undefined &&
+                listedChoiceLine(list, offer, choice) !== null &&
+                listedChoiceLine(again, offer, choice) === null
+              );
+            });
+          return lost ? null : again;"""),
     ("import { airlineOf, fromCity, offerList } from './offer-list.js';\n",
-     "import { airlineOf, choiceLine, fromCity, listedChoiceLine, offerList } from './offer-list.js';\n"),
+     "import { airlineOf, fromCity, listedChoiceLine, offerList } from './offer-list.js';\n"),
     ("""/**
  * The variant of a hotel chosen for a family as the model reads it (stage 9, part 6): what suits
  * the party, what does not, and the cheapest variant of the hotel — its room, placement, meal and
@@ -802,10 +957,12 @@ function choiceForAi(choice: OfferChoice | undefined, line: string | null): Choi
      "        const inList = cut ? listed.filter((offer) => offer.index <= list.count) : listed;\n"
      "        // The line under an offer chosen for a family that the customer has (stage 9, part 6b):\n"
      "        // in the list sent now, or in the same list sent before; Instagram's may leave it out.\n"
+     "        // The same list sent before is read as it went: Instagram's may lack a line.\n"
+     "        const shownList = list ?? offerList(listInput);\n"
      "        const choiceLineOf = (offer: ShownOffer): string | null => {\n"
      "          const choice = found.choices?.[offer.id];\n"
      "          if (choice === undefined) return null;\n"
-     "          return list === null ? choiceLine(offer, choice) : listedChoiceLine(list, offer, choice);\n"
+     "          return shownList === null ? null : listedChoiceLine(shownList, offer, choice);\n"
      "        };\n"),
     ("""                // The variant of the hotel chosen for a family (stage 9, part 6).
                 room_choice: choiceForAi(found.choices?.[offer.id]),
@@ -814,11 +971,11 @@ function choiceForAi(choice: OfferChoice | undefined, line: string | null): Choi
                 room_choice: choiceForAi(found.choices?.[offer.id], choiceLineOf(offer)),
 """),
     ("cheaper — самый дешёвый вариант этого отеля с ценой и тем, чем он хуже: его нет в списке, назови его рядом как более дешёвую альтернативу (оформить его — через get_hotel_variants); null — отель не изучался: отдельную кровать ребёнку и семейный номер не обещай.",
-     "cheaper — самый дешёвый вариант этого отеля с ценой и тем, чем он хуже (его нет в списке; выберет его клиент — get_hotel_variants); list_line — строка под этим вариантом в списке клиента: чем он подходит и более дешёвый вариант с ценой — система уже написала это клиенту: не повторяй её дословно и не противоречь ей, а на вопрос о номере, кровати ребёнку или дешёвом варианте объясни по suits, minuses и cheaper; list_line null — такой строки в списке нет; room_choice null — отель не изучался: отдельную кровать ребёнку и семейный номер не обещай."),
+     "cheaper — самый дешёвый вариант этого отеля с ценой и тем, чем он хуже (его нет в списке; выберет его клиент — get_hotel_variants); list_line — строка под этим вариантом в списке клиента: чем он подходит и более дешёвый вариант с ценой — система уже написала это клиенту: не повторяй её дословно и не противоречь ей, а на вопрос о номере, кровати ребёнку или дешёвом варианте объясни по suits, minuses и cheaper; list_line null — такой строки в списке нет: есть cheaper — коротко назови этот более дешёвый вариант с ценой сам, нет cheaper — называть нечего; room_choice null — отель не изучался: отдельную кровать ребёнку и семейный номер не обещай."),
 ])
 edit('apps/api/src/ai/ai-context.ts', [
     ("- Советуя семье с детьми вариант из подборки, назови по room_choice, чем он подходит (suits), и, если есть cheaper, — более дешёвый вариант этого отеля с его ценой и тем, чем он хуже. Отдельную кровать ребёнку, семейный номер и питание обещай, только если так сказано в ответе инструмента.\n",
-     "- У семьи с детьми список клиента уже говорит под вариантом, чем он подходит, и более дешёвый вариант этого отеля с ценой (room_choice.list_line): не повторяй эту строку дословно и не противоречь ей — коротко посоветуй один-два номера. Спросит клиент о номере, кровати ребёнку или более дешёвом варианте — объясни по room_choice (suits, minuses, cheaper). Отдельную кровать ребёнку, семейный номер и питание обещай, только если так сказано в ответе инструмента.\n"),
+     "- У семьи с детьми список клиента уже говорит под вариантом, чем он подходит, и более дешёвый вариант этого отеля с ценой (room_choice.list_line): не повторяй эту строку дословно и не противоречь ей — коротко посоветуй один-два номера. Строки нет (list_line null), а cheaper есть — назови более дешёвый вариант этого отеля с ценой сам; cheaper нет — называть нечего. Спросит клиент о номере, кровати ребёнку или более дешёвом варианте — объясни по room_choice (suits, minuses, cheaper). Отдельную кровать ребёнку, семейный номер и питание обещай, только если так сказано в ответе инструмента.\n"),
 ])
 print('edited')
 PY
@@ -1192,14 +1349,18 @@ done
 ## Переносы
 
 1. **Причина `link_in_reply` у `ru-71`** из кода не видна (см. «Причина `link_in_reply`»): поводы убраны, точную причину покажет задача 5 с `--replies`.
-2. **Instagram и ссылки, пришедшие после списка.** Список Instagram с отложенными ссылками Booking (`#withLinks`) пересобирается, когда ссылки найдены: с длинными ссылками строки выбора могут уйти у последних отелей, а модель уже получила `list_line` по первому списку. Редкий случай (семья, Instagram, ссылки ищутся в этот же ход); путь — считать `list_line` по пересобранному списку или резервировать байты ссылок заранее.
+2. **Instagram и ссылки, пришедшие после списка.** Решено в проверке: пересобранный список, потерявший строку выбора, не отправляется — уходит первый (без новых ссылок). Не редкий случай: по живым образцам строки уходят у 3–7 отелей из 8–10. Остаётся: путь получше — резервировать байты ссылок заранее, чтобы и строки, и ссылки поместились.
 3. **Минусы — только у модели.** «Кровати ребёнку нет ни в одном варианте» (`no_child_bed`) и «нет семейного номера» в список не пишутся: клиент видит размещение поставщика, но не вывод. Если владелец захочет — короткая пометка «👪 отдельной кровати ребёнку нет в этом отеле».
 4. **Две-три спальни.** Номер `two bed…`/`2 bed…` в строке выбора не называется (только его название в строке номера): «2 Bed» бывает и «две кровати», и «две спальни».
 5. **Сравнение «не противоречит списку»** в `ai-eval` — только по явным фразам (`ru-70`, `ig-04`: не «семейный номер»; `ru-71`: не «у каждого ребёнка своя кровать»); цена не из инструментов ловится `price_not_from_tool`.
 6. **Предел сценариев `ai-eval`** — 90, сценариев 86.
+7. **`choiceForAi` у одного взрослого с ребёнком** по-прежнему даёт модели `suits: ['у каждого ребёнка своё спальное место']` в номере на двоих (часть 6), хотя в список кровать не пишется. Если владелец согласен с вопросом 4 — то же условие стоит применить и там.
+8. **Строка не говорит, чем ещё отличается дешёвый вариант** помимо `why`: питание BB/HB против AI, другой тип номера. Сейчас умолчание, не обещание.
 
 Вопросы владельцу (по части 6b):
 
 1. **Показывать ли в списке цену более дешёвого варианта** (например, «дешевле без отдельной кровати ребёнку — 1 163 USD»)? Сейчас показывается: вы просили «дешёвый называть рядом как альтернативу». Иначе — только «есть дешевле без кровати», цену скажет AI на вопрос.
 2. **Кровать «неизвестно»** (поставщик не пишет пометку, у Kompas в Египте и Турции — почти всегда): в списке об этом ничего, AI на вопрос говорит «уточнит менеджер». Писать ли в списке «кровать ребёнку уточнит менеджер»?
 3. **Знак строки — 👪.** Подходит ли, или писать словами («Для семьи: …»)?
+4. **Один взрослый с ребёнком в номере на двоих** (`DBL`, «DOUBLE BED»): писать ли «у ребёнка своё спальное место»? Сейчас не пишется: второе место такого номера бывает одной двуспальной кроватью (`choiceForAi` для модели пока пишет, перенос 7).
+5. **Строка «👪 … · дешевле другой вариант этого отеля — N»** (выбран вариант, где поставщик кровать не указывает, а самый дешёвый точно без кровати; по образцам — 2 из 63) ничего не объясняет клиенту. Честная формулировка «дешевле без отдельной кровати ребёнку — N» верна о дешёвом варианте, но клиент прочтёт её как обещание кровати в выбранном. Оставить как есть или писать так? Код не менялся.

@@ -544,20 +544,24 @@ function familyRoomWords(room: string): string | null {
  * The line under the room of an offer chosen for a family (stage 9, part 6b: told to the model by
  * a rule in part 6, it was said about every other time): «👪 у ребёнка своё спальное место ·
  * дешевле без отдельной кровати ребёнку — 1 163 USD». What suits — a bed of each child's own when
- * the supplier writes one (`unknown` is neither promised nor said to be missing: the model tells
- * the manager checks it), a family room by its name; then the cheapest variant of the hotel, with
- * its price as the line's and what it lacks (a bed only when the chosen has one), when it is
- * cheaper in the same currency. What does not suit (`minuses`) is the model's to tell when asked.
- * Null — nothing to say.
+ * the supplier writes one (not for one adult and a child: the two places of a room for two;
+ * `unknown` is neither promised nor said to be missing: the model tells the manager checks it), a
+ * family room by its name; then the cheapest variant of the hotel, with its price as the line's
+ * and what it lacks (a bed only when the chosen has one), when it is cheaper in the same currency.
+ * Nothing is written when only the kind of the room would be: the room is named in the line
+ * above. What does not suit (`minuses`) is the model's to tell when asked. Null — nothing to say.
  */
 export function choiceLine(
-  offer: Pick<ListedOffer, 'room' | 'price' | 'currency' | 'childrenAges'>,
+  offer: Pick<ListedOffer, 'room' | 'price' | 'currency' | 'adults' | 'childrenAges'>,
   choice: OfferChoice,
 ): string | null {
   const suits: string[] = [];
   const room = choice.familyRoom === true ? familyRoomWords(offer.room) : null;
   if (room !== null) suits.push(room);
-  if (choice.childBed === 'yes') {
+  // One adult and a child have the two places of a room for two — perhaps one double bed (`DBL`,
+  // `DELUXE (DOUBLE BED)`): a bed of the child's own is not written (the review of part 6b).
+  const twoInRoom = offer.adults + offer.childrenAges.length <= 2;
+  if (choice.childBed === 'yes' && !twoInRoom) {
     const beds = offer.childrenAges.filter((age) => age >= OWN_BED_FROM_AGE).length;
     suits.push(`у ${beds > 1 ? 'каждого ребёнка' : 'ребёнка'} своё спальное место`);
   }
@@ -570,7 +574,9 @@ export function choiceLine(
     const what = lacks.length === 0 ? 'другой вариант этого отеля' : lacks.join(', ');
     said.push(`дешевле ${what} — ${formatMoney(cheaper.price, cheaper.currency)}`);
   }
-  return said.length === 0 ? null : `${CHOICE_MARK} ${said.join(' · ')}`;
+  // The kind of the room alone, with nothing cheaper, repeats the room named in the line above.
+  const onlyRoom = room !== null && suits.length === 1 && said.length === 1;
+  return said.length === 0 || onlyRoom ? null : `${CHOICE_MARK} ${said.join(' · ')}`;
 }
 
 /**
@@ -579,7 +585,7 @@ export function choiceLine(
  */
 export function listedChoiceLine(
   list: Pick<ReplyList, 'text'>,
-  offer: Pick<ListedOffer, 'index' | 'room' | 'price' | 'currency' | 'childrenAges'>,
+  offer: Pick<ListedOffer, 'index' | 'room' | 'price' | 'currency' | 'adults' | 'childrenAges'>,
   choice: OfferChoice,
 ): string | null {
   const line = choiceLine(offer, choice);

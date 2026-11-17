@@ -149,6 +149,7 @@ describe('the context of a turn, assembled', () => {
     expect(AI_RULES).toContain('не выбирай рейс за клиента и не обещай конкретный');
     // A family's list says why a variant suits it (stage 9, part 6b): the model does not repeat it.
     expect(AI_RULES).toContain('не повторяй эту строку дословно и не противоречь ей');
+    expect(AI_RULES).toContain('Строки нет (list_line null), а cheaper есть');
     // ai-eval of part 3 (ru-12, ru-43, en-02): one sentence a line in any language, a request asked.
     expect(AI_RULES).toContain(
       'короткое «Понимаю», «Хорошо» — тоже отдельной строкой; на любом языке',
