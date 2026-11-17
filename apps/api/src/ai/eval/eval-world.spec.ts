@@ -1,6 +1,7 @@
 import { aiModel, type SearchQuery } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import { knowledgeAnswer } from '../../knowledge/knowledge-search.js';
+import type { ContentsOffer } from '../../search/offer-contents.js';
 import { SearchQueryError } from '../../search/search.service.js';
 import { formatMoney } from '../ai-format.js';
 import type { ActivePrompts } from '../prompts-store.js';
@@ -470,5 +471,76 @@ describe('the directions and the dates of the test dialogues (stage 9, part 1)',
     const cheapest = [...prices].sort((one, other) => one.price - other.price)[0];
     expect(cheapest?.checkIn).toBe('2027-05-12');
     expect(prices.length).toBeGreaterThan(5);
+  });
+});
+
+describe('what the offers of a test dialogue are made of (stage 9, part 5)', () => {
+  /** The first offer of a search of `dialogue`, as OfferContents is given it. */
+  async function firstOffer(world: EvalWorld, conversationId: string): Promise<ContentsOffer> {
+    await world.build(conversationId, { historyMessages: 10 });
+    const found = await world.search(QUERY, { conversationId, pageSize: 1 });
+    if (found.kind !== 'results') throw new Error('no results');
+    return {
+      id: found.offers[0]!.id,
+      supplierId: 'eval',
+      externalOfferId: '0x01',
+      currency: 'USD',
+      fxRate: 87.5,
+      request: {},
+      raw: {},
+    };
+  }
+
+  it('gives a block tour its flights there and back, an excursion and two extras to pay for', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same', undefined, { contents: 'block' });
+
+    const contents = await world.contents.forOffer(await firstOffer(world, dialogue.id), 1_000);
+
+    expect(contents.status).toBe('found');
+    expect(contents.items?.map((item) => item.kind)).toEqual([
+      'flight',
+      'transfer',
+      'hotel',
+      'insurance',
+      'excursion',
+      'flight',
+    ]);
+    expect(contents.there?.[0]).toMatchObject({
+      date: '2026-11-02',
+      number: 'EV 7311',
+      departure: { town: 'Бишкек', time: '04:15' },
+      arrival: { town: 'Анталия', time: '07:30' },
+      arrivalDayShift: 0,
+    });
+    expect(contents.back?.[0]).toMatchObject({
+      date: '2026-11-09',
+      number: 'EV 7312',
+      departure: { time: '21:25' },
+      arrival: { time: '00:40' },
+      arrivalDayShift: 1,
+    });
+    expect(contents.extras?.map((extra) => [extra.price, extra.currency, extra.priceKgs])).toEqual([
+      [63, 'USD', 5_512.5],
+      [95, 'USD', 8_312.5],
+    ]);
+  });
+
+  it('gives a scheduled flight its package only, and asks nothing in a dialogue of neither', async () => {
+    const world = worldOf();
+    const gds = world.dialogue('found', 'same', undefined, { contents: 'gds' });
+
+    const contents = await world.contents.forOffer(await firstOffer(world, gds.id), 1_000);
+
+    expect(contents).toMatchObject({ status: 'found', there: null, back: null, extras: null });
+    expect(contents.items?.[0]?.name).toBe('GDS TUDA -> GDS OBRATNO, ECONOM');
+    const plain = world.dialogue('found', 'same');
+    expect(await world.contents.forOffer(await firstOffer(world, plain.id), 1_000)).toEqual({
+      status: 'off',
+      items: null,
+      there: null,
+      back: null,
+      extras: null,
+    });
   });
 });

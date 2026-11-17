@@ -164,6 +164,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     // The directions of the test dialogues and the hotel the customer names (stage 9, part 1).
     world.destinations,
     world.hotelFinder,
+    // What the offers of the test dialogues are made of (stage 9, part 5).
+    world.contents,
   );
   const turn = new AiTurn(options.model, world, tools, runs, settings, QUIET);
 
@@ -198,6 +200,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
         ...(scenario.dates === undefined ? {} : { dates: scenario.dates }),
         ...(scenario.routes === undefined ? {} : { routes: scenario.routes }),
         ...(scenario.flightTimes === undefined ? {} : { flightTimes: scenario.flightTimes }),
+        ...(scenario.contents === undefined ? {} : { contents: scenario.contents }),
       },
     );
     const amounts = new Set((scenario.customerAmounts ?? []).map((dollars) => dollars * 100));
