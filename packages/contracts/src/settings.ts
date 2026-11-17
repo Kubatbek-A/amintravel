@@ -439,6 +439,12 @@ export const SETTINGS = {
    */
   'search.priorityPlaces': integerSetting('search', { min: 0, max: 10, unit: 'count' }, 4),
   /**
+   * Hotels the AI studies whole for a family (stage 9, part 6): every variant of each hotel of a
+   * shortlist on its date and party, to list the one that suits, not the cheapest — a request to
+   * the supplier per hotel. 0 — not studied: the cheapest of each hotel, as before.
+   */
+  'search.studyHotels': integerSetting('search', { min: 0, max: 20, unit: 'count' }, 12),
+  /**
    * The departure cities the AI searches from when the customer's does not sell the direction, or
    * every supplier of it failed (stage 9, part 3: Thailand is sold from Almaty, not Bishkek): the
    * names by commas, the first that sells it is taken; FALLBACK_DEPARTURES_MAX at most.
