@@ -1,4 +1,4 @@
-import type { OfferAvailability } from '@amin/contracts';
+import type { OfferAvailability, PackageItemKind } from '@amin/contracts';
 
 /**
  * What a supplier adapter can do (spec, section 5). An adapter declares its capabilities; the core
@@ -22,6 +22,11 @@ export const SUPPLIER_CAPABILITIES = [
   'calendar',
   /** A search of named hotels, their price on each date (stage 9, part 1): `hotelIds` of a search. */
   'hotelSearch',
+  /**
+   * What the package of an offer is made of, its flights and its paid extras (stage 9, part 5):
+   * optional, `getOfferContents`.
+   */
+  'offerContents',
   'booking',
 ] as const;
 export type SupplierCapability = (typeof SUPPLIER_CAPABILITIES)[number];
@@ -235,6 +240,85 @@ export type SupplierRecheck =
   | { status: 'changed'; offer: SupplierOffer }
   | { status: 'unavailable' };
 
+/** A line of the package of an offer as the supplier lists it (stage 9, part 5). */
+export interface SupplierPackageItem {
+  kind: PackageItemKind;
+  /** The supplier's words (`Трансфер: Th: Group: A/P Phuket - Hotel Phuket.`). */
+  name: string;
+  /** Its first and last day, ISO, when said. */
+  dateFrom?: string;
+  dateTo?: string;
+  /** A page of the supplier about it: `https://` only. */
+  url?: string;
+  /** The supplier marks it stopped (stop-sale). */
+  stopped: boolean;
+}
+
+/**
+ * An end of a flight, as far as the supplier says: the town, the airport, its code, the terminal,
+ * the time `HH:MM`.
+ */
+export interface SupplierFlightPoint {
+  town?: string;
+  airport?: string;
+  code?: string;
+  terminal?: string;
+  time?: string;
+}
+
+/**
+ * A flight of an offer, there or back (stage 9, part 5): its number and the time it departs at
+ * least — a scheduled flight the supplier names without them («Регулярный») is not one.
+ */
+export interface SupplierFlight {
+  /** The day it departs, ISO. */
+  date?: string;
+  /** As the supplier writes it (`VSV 5229`). */
+  number: string;
+  airline?: string;
+  aircraft?: string;
+  departure: SupplierFlightPoint;
+  arrival: SupplierFlightPoint;
+  /** Days after the departure it lands (`03:25+1` → 1). */
+  arrivalDayShift: number;
+  /** Seats in the economy class, the class of the price. */
+  seats: OfferAvailability;
+  /** Kilograms of the baggage and of the hand baggage, when said. */
+  baggageKg?: number;
+  handBaggageKg?: number;
+}
+
+/** A paid extra of an offer (not in its price), as the supplier prices it for the party of the offer. */
+export interface SupplierExtra {
+  /** The supplier's group («VIP-услуга», «Трансфер»). */
+  group: string;
+  name: string;
+  /** The name with the hotel and the route (`… (Алматы—>Пхукет)`). */
+  title: string;
+  price: number;
+  /** As the supplier names it (`USD`). */
+  currency: string;
+  required: boolean;
+  dateFrom?: string;
+  dateTo?: string;
+  url?: string;
+}
+
+/** What an offer is made of (`offerContents`): each part null when the supplier said nothing of it. */
+export interface SupplierOfferContents {
+  items: SupplierPackageItem[] | null;
+  there: SupplierFlight[] | null;
+  back: SupplierFlight[] | null;
+  extras: SupplierExtra[] | null;
+}
+
+/** The offer whose contents are asked for: the supplier's id of it, and the currency of its price. */
+export interface SupplierContentsQuery {
+  externalId: string;
+  /** The supplier's id of the currency the extras are priced in (SAMO: `CURRENCY`); none — its own. */
+  currencyId?: string;
+}
+
 /**
  * An offer that can be sold: places in the hotel and on both flights are not known to be gone, and
  * it is not stopped (spec, section 6, step 7). Places on request and unknown places count as
@@ -353,4 +437,15 @@ export interface TravelSupplier {
     tourIds?: readonly string[],
     options?: SupplierCallOptions,
   ): Promise<string[]>;
+
+  /**
+   * `offerContents`, present only on an adapter that declares it (stage 9, part 5): what the package
+   * of an offer is made of, its flights there and back and its paid extras. A part the supplier
+   * cannot tell, does not answer or answers in a form not understood is null: it never fails for
+   * the supplier's sake (a call the caller cancelled rejects with its reason).
+   */
+  getOfferContents?(
+    query: SupplierContentsQuery,
+    options?: SupplierCallOptions,
+  ): Promise<SupplierOfferContents>;
 }

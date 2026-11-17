@@ -175,6 +175,12 @@ export const PriceSchema = z.object({
   programType: extra(z.string().trim()),
   programTypeKey: extra(samoId),
   checkOut: extra(samoDate),
+  /**
+   * The days in the hotel (2026.02): another day than the flight's when the flight lands the next
+   * day (stage 9, part 5).
+   */
+  hotelCheckIn: extra(samoDate),
+  hotelCheckOut: extra(samoDate),
   /** Nights in the hotel: may differ from the nights of the tour (a night flight). */
   hnights: extra(samoInteger.pipe(z.int().min(1).max(SAMO_MAX_NIGHTS))),
   hotelUrl: link,
@@ -201,6 +207,8 @@ export const PriceSchema = z.object({
   packetType: extra(samoInteger.pipe(z.int().min(0).max(2))),
   price: samoDecimal.pipe(z.number().nonnegative().max(SAMO_MAX_PRICE)),
   currency: z.string().trim().min(1).max(10),
+  /** The id of the currency of the price: the paid extras are asked in it (stage 9, part 5). */
+  currencyKey: extra(samoId),
   hotelAvailability: extra(z.string().trim()),
   freights: z.unknown().optional(),
   stopSale: stopFlag,
@@ -421,6 +429,15 @@ export function toSupplierOffer(price: SamoPrice, context: SamoPriceContext): Su
   if (price.packetType !== undefined && price.packetType !== 0) {
     details['packetType'] = price.packetType;
   }
+  // The days in the hotel when they are not the days of the flights, and the currency of the
+  // price by its id: the paid extras of the offer are asked in it (stage 9, part 5).
+  if (price.hotelCheckIn !== undefined && price.hotelCheckIn !== price.checkIn) {
+    details['hotelCheckIn'] = price.hotelCheckIn;
+  }
+  if (price.hotelCheckOut !== undefined && price.hotelCheckOut !== price.checkOut) {
+    details['hotelCheckOut'] = price.hotelCheckOut;
+  }
+  if (price.currencyKey !== undefined) details['currencyId'] = price.currencyKey;
   const flightClass = flightClassOf(price.freights);
   if (flightClass !== undefined) details['flightClass'] = flightClass;
   const offer: SupplierOffer = {

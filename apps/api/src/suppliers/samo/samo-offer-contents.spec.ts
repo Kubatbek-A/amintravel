@@ -1,0 +1,373 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  flightTimeOf,
+  packageKindOf,
+  readExtras,
+  readFlights,
+  readPackage,
+} from './samo-offer-contents.js';
+import { PriceSchema, type SamoPriceContext, toSupplierOffer } from './samo-prices.js';
+
+/** The live answers of 2026-11-17 (`apps/api/test/fixtures/samo/details`, see its README). */
+const DIR = path.resolve(import.meta.dirname, '../../../test/fixtures/samo/details');
+const read = (file: string): Record<string, unknown> =>
+  JSON.parse(readFileSync(path.join(DIR, file), 'utf8')) as Record<string, unknown>;
+/** The value under the name of the method, as the transport gives it to the adapter. */
+const answer = (tour: string, action: string, currency = ''): unknown =>
+  read(`${tour}.${action}${currency}.json`)[action];
+/** The price row of a tour, as `SearchTour_PRICES` gave it. */
+const price = (tour: string): Record<string, unknown> =>
+  read(`${tour}.price.json`)['price'] as Record<string, unknown>;
+
+const TOURS = [
+  'crystalbay.almaty-phuquoc',
+  'crystalbay.bishkek-phuquoc',
+  'kompas.block-almaty-phuket',
+  'kompas.block-bishkek-sharm',
+  'kompas.block-bishkek-sharm-child',
+  'kompas.gds-almaty-bangkok',
+  'kompas.gds-bishkek-antalya',
+  'kompas.gds-bishkek-istanbul',
+  'kompas.regular-bishkek-sharjah',
+] as const;
+
+describe('the package of a live price (SearchTour_PACKET, stage 9, part 5)', () => {
+  it('reads every live sample: a flight there and back, the hotel, an insurance, a transfer', () => {
+    for (const tour of TOURS) {
+      const items = readPackage(answer(tour, 'SearchTour_PACKET'));
+
+      expect(items, tour).not.toBeNull();
+      const kinds = items!.map((item) => item.kind);
+      expect(
+        kinds.filter((kind) => kind === 'flight'),
+        tour,
+      ).toHaveLength(2);
+      expect(kinds, tour).toContain('hotel');
+      expect(kinds, tour).toContain('insurance');
+      expect(kinds, tour).toContain('transfer');
+    }
+  });
+
+  it('tells the kind of each line, its days, its page and a stop of the supplier', () => {
+    const block = readPackage(answer('kompas.block-almaty-phuket', 'SearchTour_PACKET'))!;
+
+    expect(block.map((item) => item.kind)).toEqual([
+      'flight',
+      'transfer',
+      'hotel',
+      'insurance',
+      'excursion',
+      'fee',
+      'transfer',
+      'flight',
+    ]);
+    expect(block[2]).toEqual({
+      kind: 'hotel',
+      name: 'BAAN SS KARON 3*, STANDARD ROOM/DBL, RO',
+      dateFrom: '2026-12-21',
+      dateTo: '2026-12-28',
+      stopped: false,
+    });
+    expect(block[4]).toMatchObject({
+      kind: 'excursion',
+      url: 'https://kompastour.com/kz/rus/excurs/thailand/otkroj_phuket/',
+    });
+    expect(block[4]!.name).toMatch(/^Экскурсии: TH: Group Exc Discovery Tour Phuket/u);
+    const crystal = readPackage(answer('crystalbay.almaty-phuquoc', 'SearchTour_PACKET'))!;
+    expect(crystal.map((item) => [item.kind, item.stopped])).toEqual([
+      ['flight', false],
+      ['hotel', true],
+      ['insurance', false],
+      ['insurance', false],
+      ['fee', false],
+      ['transfer', false],
+      ['flight', false],
+    ]);
+  });
+
+  it('reads a line it can and leaves out the rest; an answer of another form is nothing said', () => {
+    expect(
+      readPackage([
+        { type: 'hotel', name: '' },
+        'a line',
+        { type: 'freight', name: ' Бишкек -> Анталия ', dateBeg: '2026', url: 'http://a.b/c' },
+      ]),
+    ).toEqual([{ kind: 'flight', name: 'Бишкек -> Анталия', stopped: false }]);
+    for (const value of [[], '', null, { error: 50000 }, 7]) {
+      expect(readPackage(value)).toBeNull();
+    }
+  });
+
+  it('tells a service by its words', () => {
+    expect(packageKindOf('service', 'Трансфер: TR: Group. a/p IST - hotel - a/p IST')).toBe(
+      'transfer',
+    );
+    expect(packageKindOf('service', 'Экскурсии: TH: TK Group Exc City Tour Pattaya')).toBe(
+      'excursion',
+    );
+    expect(packageKindOf('service', 'Гарантированный Взнос (Туркод): ТУРКОД')).toBe('fee');
+    expect(packageKindOf('service', 'Tourcode: TOUR CODE KZ')).toBe('fee');
+    expect(packageKindOf('service', 'Виза: Египет')).toBe('service');
+    expect(packageKindOf('insure', 'Вьетнам, SAKBOL')).toBe('insurance');
+    expect(packageKindOf('anything', 'Трансфер')).toBe('transfer');
+  });
+});
+
+describe('the flights of a live price (FreightMonitor_FREIGHTSBYPACKET, stage 9, part 5)', () => {
+  it('reads both flights of a block tour: number, airline, times, airports, terminal, baggage, seats', () => {
+    const flights = readFlights(
+      answer('kompas.block-almaty-phuket', 'FreightMonitor_FREIGHTSBYPACKET'),
+    );
+
+    expect(flights).toEqual({
+      there: [
+        {
+          date: '2026-12-21',
+          number: 'VSV 5229',
+          airline: 'Sunday Airlines',
+          departure: { town: 'Алматы', code: 'ALA', terminal: 'T2', time: '02:00' },
+          arrival: { town: 'Пхукет', code: 'HKT', time: '11:00' },
+          arrivalDayShift: 0,
+          seats: 'yes',
+          baggageKg: 23,
+          handBaggageKg: 5,
+        },
+      ],
+      back: [
+        {
+          date: '2026-12-28',
+          number: 'VSV 5230',
+          airline: 'Sunday Airlines',
+          departure: { town: 'Пхукет', code: 'HKT', time: '12:20' },
+          arrival: { town: 'Алматы', code: 'ALA', terminal: 'T2', time: '18:00' },
+          arrivalDayShift: 0,
+          seats: 'yes',
+          baggageKg: 23,
+          handBaggageKg: 5,
+        },
+      ],
+    });
+  });
+
+  it('keeps the name of the airport and the aircraft of Crystal Bay', () => {
+    const flights = readFlights(
+      answer('crystalbay.almaty-phuquoc', 'FreightMonitor_FREIGHTSBYPACKET'),
+    );
+
+    expect(flights.there?.[0]).toMatchObject({
+      number: 'VSV 5318',
+      airline: 'SCAT AIRLINES',
+      aircraft: 'Boeing 737-900 Max 9',
+      departure: {
+        town: 'Алматы',
+        airport: 'Almaty International Airport',
+        code: 'ALA',
+        time: '01:00',
+      },
+      arrival: { town: 'Фукуок', airport: 'Phu Quoc Airport', code: 'PQC', time: '10:10' },
+    });
+  });
+
+  it('lands the next day, and says when the economy class has no seats', () => {
+    const sharjah = readFlights(
+      answer('kompas.regular-bishkek-sharjah', 'FreightMonitor_FREIGHTSBYPACKET'),
+    );
+    expect(sharjah.back?.[0]).toMatchObject({
+      number: 'G9312*',
+      airline: 'AIR ARABIA PJSC SHARJAH',
+      arrival: { town: 'Бишкек', code: 'BSZ', time: '03:25' },
+      arrivalDayShift: 1,
+      baggageKg: 20,
+      handBaggageKg: 10,
+    });
+    const sharm = readFlights(
+      answer('kompas.block-bishkek-sharm', 'FreightMonitor_FREIGHTSBYPACKET'),
+    );
+    expect(sharm.there?.[0]).toMatchObject({ number: 'RSX5512', seats: 'no' });
+    expect(sharm.back?.[0]).toMatchObject({ arrival: { time: '07:15' }, arrivalDayShift: 1 });
+  });
+
+  it('never makes a flight of the stand-ins of a scheduled flight, nor a town of GDS TUDA', () => {
+    for (const tour of ['kompas.gds-bishkek-antalya', 'kompas.gds-bishkek-istanbul']) {
+      expect(readFlights(answer(tour, 'FreightMonitor_FREIGHTSBYPACKET')), tour).toEqual({
+        there: null,
+        back: null,
+      });
+    }
+    const bangkok = readFlights(
+      answer('kompas.gds-almaty-bangkok', 'FreightMonitor_FREIGHTSBYPACKET'),
+    );
+    expect(bangkok.there).toBeNull();
+    // The return is a real flight; a hand baggage of 0 is not said.
+    expect(bangkok.back).toEqual([
+      {
+        date: '2026-12-27',
+        number: 'KC932',
+        airline: 'AIR ASTANA',
+        departure: { town: 'Бангкок', code: 'BKK', time: '10:05' },
+        arrival: { town: 'Алматы', code: 'ALA', time: '15:20' },
+        arrivalDayShift: 0,
+        seats: 'no',
+        baggageKg: 20,
+      },
+    ]);
+    const istanbul = {
+      routes: [
+        {
+          info: { date: '20261222', sourceTown: 'GDS TUDA', targetTown: 'GDS OBRATNO' },
+          freights: [
+            {
+              name: 'TK 345',
+              departure: { port: 'FRU', time: '07:00' },
+              arrival: { port: 'IST', time: '10:00' },
+            },
+          ],
+        },
+      ],
+    };
+    expect(JSON.stringify(readFlights(istanbul))).not.toContain('GDS');
+  });
+
+  it('reads the form of the documentation, and an empty or failed answer is nothing said', () => {
+    const flight = {
+      date: '20261221',
+      name: 'KC 109.',
+      transportCompany: 'Air Astana',
+      departure: { port: 'ALA', time: '7:05' },
+      arrival: { port: 'IST', time: '' },
+    };
+    expect(readFlights({ direct: [flight], back: [] })).toEqual({
+      there: [
+        {
+          date: '2026-12-21',
+          number: 'KC 109',
+          airline: 'Air Astana',
+          departure: { code: 'ALA', time: '07:05' },
+          arrival: { code: 'IST' },
+          arrivalDayShift: 0,
+          seats: 'unknown',
+        },
+      ],
+      back: null,
+    });
+    const errors = read('errors.json') as Record<string, Record<string, { text: string }>>;
+    for (const [request, answers] of Object.entries(errors)) {
+      const value = (part: string, action: string) =>
+        (JSON.parse(answers[part]!.text) as Record<string, unknown>)[action];
+      expect(readPackage(value('packet', 'SearchTour_PACKET')), request).toBeNull();
+      expect(readExtras(value('extras', 'SearchTour_ADDITIONAL_SERVICES')), request).toBeNull();
+      expect(readFlights(value('freights', 'FreightMonitor_FREIGHTSBYPACKET')), request).toEqual({
+        there: null,
+        back: null,
+      });
+    }
+  });
+
+  it('reads the time of a flight and the days after the departure', () => {
+    expect(flightTimeOf('02:00')).toEqual({ time: '02:00', dayShift: 0 });
+    expect(flightTimeOf(' 3:25+1 ')).toEqual({ time: '03:25', dayShift: 1 });
+    for (const value of ['', '25:00', '12:60', '1200', null, 12]) {
+      expect(flightTimeOf(value)).toBeUndefined();
+    }
+  });
+});
+
+describe('the paid extras of a live price (SearchTour_ADDITIONAL_SERVICES, stage 9, part 5)', () => {
+  it('reads the extras of every group, in the currency asked', () => {
+    const usd = readExtras(
+      answer('kompas.block-almaty-phuket', 'SearchTour_ADDITIONAL_SERVICES', '.usd'),
+    )!;
+
+    expect(usd.map((extra) => [extra.group, extra.price, extra.currency])).toEqual([
+      ['VIP-услуга', 421, 'USD'],
+      ['VIP-услуга', 355, 'USD'],
+      ['Трансфер', 52, 'USD'],
+      ['Трансфер', 52, 'USD'],
+      ['Другое', 126, 'USD'],
+      ['Другое', 146, 'USD'],
+    ]);
+    expect(usd[0]).toEqual({
+      group: 'VIP-услуга',
+      name: 'KZ: VIP-услуги в аэропорту Алматы МЕЖДУНАРОДНЫЕ рейсы - ВЫЛЕТ',
+      title: 'KZ: VIP-услуги в аэропорту Алматы МЕЖДУНАРОДНЫЕ рейсы - ВЫЛЕТ (Алматы—>Пхукет)',
+      price: 421,
+      currency: 'USD',
+      required: false,
+      dateFrom: '2026-12-21',
+      dateTo: '2026-12-21',
+      url: 'https://kompastour.com/kz/rus/important/kazakhstan/vip_uslugi_aeroport_almaty/',
+    });
+    // Without CURRENCY Kompas prices them in tenge.
+    const own = readExtras(answer('kompas.block-almaty-phuket', 'SearchTour_ADDITIONAL_SERVICES'))!;
+    expect(own[0]).toMatchObject({ price: 190_002, currency: 'KZT' });
+  });
+
+  it('prices an extra for the whole party', () => {
+    const cairo = (tour: string) =>
+      readExtras(answer(tour, 'SearchTour_ADDITIONAL_SERVICES', '.usd'))!.find((extra) =>
+        extra.name.includes('Каир на один день (автобус)'),
+      )?.price;
+
+    expect(cairo('kompas.block-bishkek-sharm')).toBe(352);
+    expect(cairo('kompas.block-bishkek-sharm-child')).toBe(440);
+  });
+
+  it('says nothing for no extras, and leaves out an extra without a price', () => {
+    for (const tour of [
+      'crystalbay.almaty-phuquoc',
+      'crystalbay.bishkek-phuquoc',
+      'kompas.gds-bishkek-antalya',
+      'kompas.regular-bishkek-sharjah',
+    ]) {
+      expect(readExtras(answer(tour, 'SearchTour_ADDITIONAL_SERVICES', '.usd')), tour).toBeNull();
+    }
+    expect(
+      readExtras([
+        {
+          name: 'Трансфер',
+          services: [
+            { name: 'Ind', price: 'free', currency: 'USD' },
+            { name: 'VIP', price: '40', currency: 'USD', Required: 1 },
+          ],
+        },
+        { name: 'Пусто', services: '' },
+      ]),
+    ).toEqual([
+      { group: 'Трансфер', name: 'VIP', title: 'VIP', price: 40, currency: 'USD', required: true },
+    ]);
+  });
+});
+
+describe('the days in the hotel and the currency of a live price (stage 9, part 5)', () => {
+  const offerOf = (tour: string) => {
+    const file = read(`${tour}.price.json`);
+    const request = file['request'] as { townFrom: number; state: number; currency: number };
+    const context: SamoPriceContext = {
+      departureId: String(request.townFrom),
+      countryId: String(request.state),
+      adults: 2,
+      childrenAges: [],
+      currencyId: String(request.currency),
+    };
+    return toSupplierOffer(PriceSchema.parse(price(tour)), context);
+  };
+
+  it('keeps the day of the check-in when it is not the day of the flight, and the id of the currency', () => {
+    expect(offerOf('kompas.gds-almaty-bangkok').details).toMatchObject({
+      checkOut: '2026-12-27',
+      hotelCheckIn: '2026-12-21',
+      currencyId: '2',
+    });
+    expect(offerOf('kompas.gds-almaty-bangkok').details).not.toHaveProperty('hotelCheckOut');
+    const block = offerOf('kompas.block-almaty-phuket').details;
+    expect(block).toMatchObject({ departureTimes: ['02:00'], currencyId: '2' });
+    expect(block).not.toHaveProperty('hotelCheckIn');
+    // Turkey is priced in euros: its extras are asked in euros.
+    expect(offerOf('kompas.gds-bishkek-antalya')).toMatchObject({
+      currency: 'EUR',
+      details: { currencyId: '3' },
+    });
+  });
+});

@@ -5,7 +5,7 @@ import {
   OfferHotelLinksSchema,
   OfferHotelRoomSchema,
 } from './hotels.js';
-import { OfferSummarySchema } from './search.js';
+import { OFFER_AVAILABILITY, OfferSummarySchema } from './search.js';
 
 /*
  * The card of a tour (stage 4, part 7, the owner's remark 5): everything stored of an offer — the
@@ -42,6 +42,9 @@ export const OfferDetailsSchema = OfferSummarySchema.extend({
   departureTimes: z.array(z.string()).optional(),
   /** What the package is made of, in words (stage 9, part 3: «Состав тура»). */
   packageItems: z.array(z.string()).optional(),
+  /** The days in the hotel when they are not the days of the flights (stage 9, part 5). */
+  hotelCheckIn: z.iso.date().nullable().optional(),
+  hotelCheckOut: z.iso.date().nullable().optional(),
   /** The features of the hotel («Family», «2-я береговая линия»). */
   hotelAttributes: z.array(z.string()),
   /** The supplier's notes: of the room, the meal, the special offer, the tour. */
@@ -125,6 +128,105 @@ export const OfferHotelResponseSchema = z.object({
   links: OfferHotelLinksSchema,
 });
 export type OfferHotelResponse = z.infer<typeof OfferHotelResponseSchema>;
+
+/*
+ * What the package of an offer is made of, its flights there and back and its paid extras (stage
+ * 9, part 5): asked of the supplier by the id of the offer (SAMO: `SearchTour_PACKET`,
+ * `FreightMonitor_FREIGHTSBYPACKET`, `SearchTour_ADDITIONAL_SERVICES`), not stored with it.
+ */
+
+/**
+ * What a line of the package is: a flight, a transfer, the hotel, an insurance, an excursion, a fee
+ * (the tour code of Kazakhstan), anything else.
+ */
+export const PACKAGE_ITEM_KINDS = [
+  'flight',
+  'transfer',
+  'hotel',
+  'insurance',
+  'excursion',
+  'fee',
+  'service',
+] as const;
+export type PackageItemKind = (typeof PACKAGE_ITEM_KINDS)[number];
+
+/** A line of the package as the supplier writes it, with its days and its page when said. */
+export const PackageItemSchema = z.object({
+  kind: z.enum(PACKAGE_ITEM_KINDS),
+  name: z.string(),
+  dateFrom: z.iso.date().nullable(),
+  dateTo: z.iso.date().nullable(),
+  url: z.url().nullable(),
+  /** The supplier marks it stopped (stop-sale). */
+  stopped: z.boolean(),
+});
+export type PackageItem = z.infer<typeof PackageItemSchema>;
+
+/** An end of a flight: the town, the airport and its code, the terminal, the time `HH:MM`. */
+export const FlightPointSchema = z.object({
+  town: z.string().nullable(),
+  airport: z.string().nullable(),
+  code: z.string().nullable(),
+  terminal: z.string().nullable(),
+  time: z.string().nullable(),
+});
+export type FlightPoint = z.infer<typeof FlightPointSchema>;
+
+/**
+ * A flight of the offer, with its number and the time it departs: a scheduled flight the supplier
+ * gives without them is not one (the booking tells them).
+ */
+export const FlightLegSchema = z.object({
+  date: z.iso.date().nullable(),
+  number: z.string(),
+  airline: z.string().nullable(),
+  aircraft: z.string().nullable(),
+  departure: FlightPointSchema,
+  arrival: FlightPointSchema,
+  /** Days after the departure it lands: `03:25+1` → 1. */
+  arrivalDayShift: z.int().min(0),
+  /** Seats in the economy class, the class of the price. */
+  seats: z.enum(OFFER_AVAILABILITY),
+  /** Kilograms of the baggage and of the hand baggage, when said. */
+  baggageKg: z.number().nullable(),
+  handBaggageKg: z.number().nullable(),
+});
+export type FlightLeg = z.infer<typeof FlightLegSchema>;
+
+/** A paid extra, not in the price of the tour: in the currency of the price, for the whole party. */
+export const PaidExtraSchema = z.object({
+  group: z.string(),
+  name: z.string(),
+  /** The name with the hotel and the route, as the supplier writes it. */
+  title: z.string(),
+  price: z.number(),
+  currency: z.string(),
+  /** By the som rate of the offer; null without one. */
+  priceKgs: z.number().nullable(),
+  /** The supplier makes it required. */
+  required: z.boolean(),
+  dateFrom: z.iso.date().nullable(),
+  dateTo: z.iso.date().nullable(),
+  url: z.url().nullable(),
+});
+export type PaidExtra = z.infer<typeof PaidExtraSchema>;
+
+/**
+ * `found` — the supplier was asked: each part is null when it said nothing of it; `off` — not asked
+ * (the supplier is switched off or cannot tell); `unavailable` — no answer in time, or a failure.
+ */
+export const OFFER_CONTENTS_STATUSES = ['found', 'off', 'unavailable'] as const;
+export type OfferContentsStatus = (typeof OFFER_CONTENTS_STATUSES)[number];
+
+/** Response of `GET /api/offers/:id/contents`. */
+export const OfferContentsResponseSchema = z.object({
+  status: z.enum(OFFER_CONTENTS_STATUSES),
+  items: z.array(PackageItemSchema).nullable(),
+  there: z.array(FlightLegSchema).nullable(),
+  back: z.array(FlightLegSchema).nullable(),
+  extras: z.array(PaidExtraSchema).nullable(),
+});
+export type OfferContentsResponse = z.infer<typeof OfferContentsResponseSchema>;
 
 /** The offers the AI showed a conversation one list holds: the latest by number. */
 export const SHOWN_OFFERS_MAX = 50;
