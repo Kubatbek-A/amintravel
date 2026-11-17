@@ -50,6 +50,8 @@ export interface HotelVariantsOptions {
 /** The key of the variants of a hotel: one search per supplier, hotel, date, nights and party. */
 export interface HotelVariantsKey {
   supplierId: string;
+  /** The departure city of the search (stage 9, part 6): one supplier sells a hotel from several. */
+  departure: string;
   hotelExternalId: string;
   checkIn: string;
   nights: number;
@@ -94,12 +96,13 @@ export const NO_HOTEL_VARIANTS: Pick<HotelVariants, 'variantsOf'> = {
 /**
  * The `query_hash` of the search of the variants: SHA-256 of the key under a mark of its own, so
  * it never meets the hash of a customer's request (`queryHash`) and the cache of the search finds
- * the variants of the same hotel, date, nights and party only. The ages in any order.
+ * the variants of the same departure city, hotel, date, nights and party only. The ages in any order.
  */
 export function variantsHash(key: HotelVariantsKey): string {
   const canonical = JSON.stringify([
     'hotel_variants',
     key.supplierId,
+    normalizeName(key.departure),
     key.hotelExternalId,
     key.checkIn,
     key.nights,
@@ -200,6 +203,7 @@ export class HotelVariants {
     const started = performance.now();
     const hash = variantsHash({
       supplierId: offer.supplierId,
+      departure: parent.query.departure,
       hotelExternalId: offer.hotelExternalId,
       checkIn: offer.checkIn,
       nights: offer.nights,

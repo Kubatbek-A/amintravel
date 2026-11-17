@@ -6,7 +6,7 @@
 
 **Goal (решение владельца 2026-11-17).** «Давай сперва бот будет брать полную информацию, а потом только решать, что показывать клиенту, сравнивая всю информацию. Также на шаге 2 [один отель — одна строка] нужно брать самый подходящий: если есть 1 ребёнок, если есть 2 ребёнка и т. д. — получать именно подходящие варианты, а не просто самый дешёвый». Ответы владельца: код отсеивает, модель выбирает (выбор модели — часть 7); «подходящий» — своё спальное место каждому, семейный номер от двух детей, питание не ниже завтрака с детьми, удобный перелёт с детьми; изучать 10–12 отелей, ответ может стать дольше на 5–8 с.
 
-**Объём этой части — кодовая половина.** Список клиенту по-прежнему составляет код (`pickOffers`), но для семьи (дети или от четырёх человек) он строится поверх изученных отелей: короткий список из `search.studyHotels` (12) отелей изучается целиком (все варианты отеля на дату и состав — запрос `get_hotel_variants`, `PARTITION_PRICE=63`), в каждом выбирается подходящий вариант (чистая функция по живым образцам), модель получает по каждому отелю, чем вариант подходит и чем нет, и самый дешёвый вариант отеля как альтернативу.
+**Объём этой части — кодовая половина.** Список клиенту по-прежнему составляет код (`pickOffers`), но для семьи с детьми он строится поверх изученных отелей: короткий список из `search.studyHotels` (12) отелей изучается целиком (все варианты отеля на дату и состав — запрос `get_hotel_variants`, `PARTITION_PRICE=63`), в каждом выбирается подходящий вариант (чистая функция по живым образцам), модель получает по каждому отелю, чем вариант подходит и чем нет, и самый дешёвый вариант отеля как альтернативу.
 
 **Источник.** Живые образцы Kompas и Crystal Bay 2026-11-17: 83 случая (4 направления × 8 составов, 1–3 отеля), 50 отелей, 794 варианта (задача 1, `apps/api/test/fixtures/samo/variants/variants.json`).
 
@@ -60,14 +60,14 @@
 
 | Что | Значение | Почему |
 | --- | --- | --- |
-| Кому изучать | Есть дети или от четырёх человек (`needsStudy`); пара и трое взрослых — как раньше, без запросов | «Без детей поведение прежнее»; для пары подходящий = самый дешёвый с окном, лишние запросы не нужны |
+| Кому изучать | Есть дети (`needsStudy`); пара и взрослые без детей (в том числе четверо) — как раньше, без запросов | «Без детей поведение прежнее»; для пары подходящий = самый дешёвый с окном, лишние запросы не нужны |
 | Сколько отелей | `search.studyHotels` = 12 (0 — выключено), короткий список — `pickOffers` на `max(мест списка, 12)` | Владелец: 10–12; короткий список — те же правила, что сегодня, плюс запас |
 | Срок изучения | `STUDY_DEADLINE_MS` = 6 с на все отели разом | Суженный запрос отеля — 0,3–0,7 с (справочник, раздел 8: перепроверка — тот же запрос); 12 отелей одного поставщика по 2 одновременно — 6 кругов, 1,8–4,2 с; владелец согласен на +5–8 с |
 | Что изучается | Все варианты отеля на дату, ночи и состав предложения (`storedVariants`, до 40 строк), с кэшем и сохранением поиском, как `get_hotel_variants` | Следующий `get_hotel_variants` того же отеля не спрашивает поставщика |
 | Рейсы при изучении | Не спрашиваются (`FreightMonitor` — три запроса на отель через `OfferContents`); ночной вылет — по `listTime` выбранного варианта | Отступление от задания, см. «Переносы»: удвоило бы запросы, а время вылета уже есть в строке цены |
 | Своё место ребёнку | Из вариантов с окном остаются те, где не `no` (если такие есть); `unknown` не оплачивается дороже | «Не показывать размещение без кровати, если есть с кроватью»; по догадке клиент не переплачивает |
 | Младенец | До 2 лет кровать не нужна; питание — «с детьми» и для него | По образцам поставщик младенца не считает |
-| Семейный номер | Только от двух детей — `FAMILY_ROOM` (`family`, `two/2 bed…`, `connect`, `suite`, `villa`; как у `pickOffers`), если есть. Трое взрослых с ребёнком и четверо взрослых его не предпочитают: для них — «у каждого своё спальное место» и вместимость (двое детей — по числу детей, младенец в счёт идёт: у автора младенцы не считаются только в правиле о кроватях) | Решение владельца: «семейный номер от 2 детей» (проверка 2026-11-17, замечание 4); «вместительный» — любой вариант поставщика для этого состава вмещает всех; гарантированное место «семейный номер для компании от четырёх» в `pickOffers` (часть 3) — другое правило, про места в списке, не тронуто |
+| Семейный номер | Только от двух детей — `FAMILY_ROOM` (`family`, `two/2 bed…`, `connect`, `suite`, `villa`; как у `pickOffers`), если есть. Трое взрослых с ребёнком и четверо взрослых его не предпочитают: для них — «у каждого своё спальное место» и вместимость (двое детей — по числу детей, младенец в счёт идёт: у автора младенцы не считаются только в правиле о кроватях) | Решение владельца: «семейный номер от 2 детей» (проверка 2026-11-17, замечание 4); «вместительный» — любой вариант поставщика для этого состава вмещает всех; гарантированное место «семейный номер для компании от четырёх» в `pickOffers` (часть 3) сохранено: при составе от четырёх изученный отель отдаёт свой семейный номер вторым кандидатом (`#studied`), `pickOffers` берёт по одному на отель |
 | Питание | С детьми — не RO, если есть | Решение владельца |
 | Порядок правил | окно → место ребёнку → семейный номер → питание → самый дешёвый из оставшегося | Порядок слов владельца |
 | Бюджет и названное питание | Вариант дороже бюджета или с другим питанием, чем нашёл поиск (когда клиент назвал питание), не берётся | Запрос вариантов без фильтров поиска; клиент просил бюджет |
@@ -391,7 +391,7 @@ edit('apps/admin/src/i18n/ru.ts', [
     ("        fallbackDepartures: {\n          label: 'Запасные города вылета',\n",
      "        studyHotels: {\n"
      "          label: 'Отелей изучать для семьи',\n"
-     "          hint: 'Для семьи с детьми и компании от четырёх человек AI сначала смотрит все номера и размещения стольких отелей поиска и в каждом показывает подходящий вариант (своё место ребёнку, семейный номер, питание), а не самый дешёвый; самый дешёвый называет рядом. Каждый отель — один запрос к поставщику, ответ дольше на 2–6 секунд. Изучается не меньше отелей, чем в настройке «Предложений для AI». 0 — не изучать: показывать самый дешёвый вариант отеля.',\n"
+     "          hint: 'Для семьи с детьми AI сначала смотрит все номера и размещения стольких отелей поиска и в каждом показывает подходящий вариант (своё место ребёнку, семейный номер, питание), а не самый дешёвый; самый дешёвый называет рядом. Каждый отель — один запрос к поставщику, ответ дольше на 2–6 секунд. Изучается не меньше отелей, чем в настройке «Предложений для AI». 0 — не изучать: показывать самый дешёвый вариант отеля.',\n"
      "        },\n"
      "        fallbackDepartures: {\n          label: 'Запасные города вылета',\n"),
 ])
@@ -631,7 +631,7 @@ describe('the variant of a hotel that suits the party (stage 9, part 6)', () => 
     });
   });
 
-  it('leaves a couple the cheapest variant, and studies a party of children or of four only', () => {
+  it('leaves a couple the cheapest variant, and studies a party with children only', () => {
     const couples = SAMPLES.cases.filter(
       (one) => one.party.adults === 2 && one.party.childrenAges.length === 0,
     );
@@ -645,7 +645,7 @@ describe('the variant of a hotel that suits the party (stage 9, part 6)', () => 
     }
     expect(needsStudy({ adults: 2, childrenAges: [] })).toBe(false);
     expect(needsStudy({ adults: 3, childrenAges: [] })).toBe(false);
-    expect(needsStudy({ adults: 4, childrenAges: [] })).toBe(true);
+    expect(needsStudy({ adults: 4, childrenAges: [] })).toBe(false);
     expect(needsStudy({ adults: 2, childrenAges: [1] })).toBe(true);
   });
 
@@ -724,7 +724,7 @@ Expected: FAIL — нет модуля `./suitable-variant.js`. Настоящи
 
 ```ts
 import type { ChildBed, OfferChoiceMinus, OfferChoiceReason } from '@amin/contracts';
-import { FAMILY_PARTY, FAMILY_ROOM, NO_WINDOW, ROOM_ONLY } from './offer-pick.js';
+import { FAMILY_ROOM, NO_WINDOW, ROOM_ONLY } from './offer-pick.js';
 
 /*
  * The variant of a hotel that suits the party (stage 9, part 6; the owner, 2026-11-17: «на шаге 2
@@ -825,9 +825,9 @@ export interface VariantChoice<T extends Variant> {
   cheapest: T;
 }
 
-/** The party needs more than the cheapest room: children, or four people and more. */
+/** The party needs more than the cheapest room: a child (a party without children — as before). */
 export function needsStudy(party: VariantParty): boolean {
-  return party.childrenAges.length > 0 || party.adults + party.childrenAges.length >= FAMILY_PARTY;
+  return party.childrenAges.length > 0;
 }
 
 /**
@@ -1173,7 +1173,7 @@ import { nightFlight, type VariantChoice, type VariantParty } from './suitable-v
 /*
  * The hotels of the AI's list studied whole (stage 9, part 6; the owner, 2026-11-17: «сперва бот
  * будет брать полную информацию, а потом только решать, что показывать клиенту»): for a family
- * (children, or four people and more) every variant of each hotel of the shortlist on its date,
+ * (children) every variant of each hotel of the shortlist on its date,
  * nights and party — the request of `get_hotel_variants` (`PARTITION_PRICE=63`), made, stored and
  * reused as its search (HotelVariants), so `get_hotel_variants` of a hotel of the list asks the
  * supplier nothing again. The requests go at once, within the limits of the transport
@@ -1394,6 +1394,17 @@ edit('apps/api/src/search/hotel-variants.ts', [
      "  ): Promise<StoredVariants> {\n"
      "    const started = performance.now();\n"
      "    const hash = variantsHash({\n"),
+    ("  supplierId: string;\n  hotelExternalId: string;\n",
+     "  supplierId: string;\n"
+     "  /** The departure city of the search (stage 9, part 6): one supplier sells a hotel from several. */\n"
+     "  departure: string;\n"
+     "  hotelExternalId: string;\n"),
+    ("    key.supplierId,\n    key.hotelExternalId,\n",
+     "    key.supplierId,\n    normalizeName(key.departure),\n    key.hotelExternalId,\n"),
+    ("the variants of the same hotel, date, nights and party only.",
+     "the variants of the same departure city, hotel, date, nights and party only."),
+    ("      supplierId: offer.supplierId,\n      hotelExternalId: offer.hotelExternalId,\n",
+     "      supplierId: offer.supplierId,\n      departure: parent.query.departure,\n      hotelExternalId: offer.hotelExternalId,\n"),
     ("      if (earlier) return this.#results(earlier, true);\n",
      "      if (earlier) return { kind: 'found', search: earlier, cached: true };\n"),
     ("        { offerId, supplier: offer.supplierCode, error: 'unavailable' },\n",
@@ -1746,7 +1757,13 @@ edit('apps/api/src/search/search.service.ts', [
     ("import { pickOffers } from './offer-pick.js';\n"
      "import { SEARCH_DEADLINE } from './search-deadline.js';\n"
      "import { type OfferRecord, SearchStore, type StoredOffer, toOfferSummary } from './search-store.js';\n",
-     "import { type PickCandidate, type PickOptions, pickOffers } from './offer-pick.js';\n"
+     "import {\n"
+     "  FAMILY_PARTY,\n"
+     "  FAMILY_ROOM,\n"
+     "  type PickCandidate,\n"
+     "  type PickOptions,\n"
+     "  pickOffers,\n"
+     "} from './offer-pick.js';\n"
      "import { fitsSearch, OfferStudy, offerChoiceOf, studiedVariant } from './offer-study.js';\n"
      "import { SEARCH_DEADLINE } from './search-deadline.js';\n"
      "import {\n"
@@ -1941,12 +1958,27 @@ between('apps/api/src/search/search.service.ts',
         .map(studiedVariant);
       const choice = chooseVariant(variants, party);
       if (choice === undefined) return own;
-      return [
+      const listed: AiCandidate[] = [
         {
           ...candidateOf(choice.chosen.stored, offer.rated),
           choice: offerChoiceOf(choice, party, variants.length),
         },
       ];
+      // A party of four and more keeps the place of a family room (pickOffers, stage 9, part 3):
+      // the hotel's family room that suits it is a candidate too; pickOffers lists one per hotel.
+      if (shortlist.party >= FAMILY_PARTY && !FAMILY_ROOM.test(choice.chosen.room)) {
+        const family = chooseVariant(
+          variants.filter((variant) => FAMILY_ROOM.test(variant.room)),
+          party,
+        );
+        if (family !== undefined) {
+          listed.push({
+            ...candidateOf(family.chosen.stored, offer.rated),
+            choice: { ...offerChoiceOf(family, party, variants.length), cheaper: null },
+          });
+        }
+      }
+      return listed;
     });
   }
 
@@ -2260,7 +2292,7 @@ edit('apps/api/src/ai/ai-tools.ts', [
      r"""/** What suits a family in a variant chosen for it (stage 9, part 6), in words for the model. */
 const CHOICE_SUITS = {
   childBed: 'у каждого ребёнка своё спальное место',
-  familyRoom: 'семейный номер',
+  familyRoom: 'номер для семьи по названию у туроператора (семейный, люкс, вилла или несколько спален)',
   meal: 'с питанием, не только проживание',
 } as const;
 /** What of a variant chosen for a family does not suit it, in words for the model. */
@@ -2269,7 +2301,7 @@ const CHOICE_MINUSES: Record<OfferChoice['minuses'][number], string> = {
     'среди вариантов этого отеля, подходящих под запрос, нет варианта с отдельной кроватью ребёнку',
   child_bed_unknown:
     'будет ли у ребёнка отдельная кровать, по данным туроператора не видно — уточнит менеджер',
-  no_family_room: 'среди вариантов этого отеля, подходящих под запрос, нет семейного номера',
+  no_family_room: 'среди вариантов этого отеля, подходящих под запрос, нет семейного номера, люкса или виллы',
   room_only:
     'среди вариантов этого отеля, подходящих под запрос и по месту ребёнку, нет варианта с питанием',
   night_flight: 'вылет глубокой ночью',
@@ -2277,7 +2309,7 @@ const CHOICE_MINUSES: Record<OfferChoice['minuses'][number], string> = {
 /** What the cheapest variant of a hotel lacks, by why the chosen one is dearer. */
 const CHEAPER_LACKS: Record<OfferChoice['why'][number], string> = {
   child_bed: 'ребёнок без отдельной кровати',
-  family_room: 'не семейный номер',
+  family_room: 'обычный номер (не семейный, не люкс и не вилла)',
   meal: 'без питания',
 };
 /**
@@ -2317,7 +2349,7 @@ function choiceForAi(
      "                room_choice: choiceForAi(found.choices?.[offer.id]),\n"
      "              };\n"),
     ("если перелёт прямой по данным тура.',\n      schema: SearchToursInput,\n",
-     "если перелёт прямой по данным тура. room_choice — у семьи с детьми и у компании от четырёх человек код сначала изучил все номера и размещения отеля и показал подходящий вариант, а не самый дешёвый: suits — чем он подходит (у каждого ребёнка своё спальное место, семейный номер, питание), minuses — чем не подходит (скажи об этом честно), cheaper — самый дешёвый вариант этого отеля с ценой и тем, чем он хуже: его нет в списке, назови его рядом как более дешёвую альтернативу (оформить его — через get_hotel_variants); null — отель не изучался: отдельную кровать ребёнку и семейный номер не обещай.',\n"
+     "если перелёт прямой по данным тура. room_choice — у семьи с детьми код сначала изучил все номера и размещения отеля и показал подходящий вариант, а не самый дешёвый: suits — чем он подходит (у каждого ребёнка своё спальное место, семейный номер, питание), minuses — чем не подходит (скажи об этом честно), cheaper — самый дешёвый вариант этого отеля с ценой и тем, чем он хуже: его нет в списке, назови его рядом как более дешёвую альтернативу (оформить его — через get_hotel_variants); null — отель не изучался: отдельную кровать ребёнку и семейный номер не обещай.',\n"
      "      schema: SearchToursInput,\n"),
 ])
 edit('apps/api/src/ai/ai-context.ts', [
@@ -2548,12 +2580,12 @@ reference.write_text(reference.read_text().rstrip('\n') + '\n' + '''
 - **Младенец** (до 2 лет) поставщиком не считается: `DBL`, `3 PAX` при 2 взрослых и ребёнке 1 года; `infant` 0 во всех строках.
 - `childNoBed` не годится: он 1 и у `BUNK-BED`, и у `4+1(2-11,99)E-BED`, а у `ABF` — 1 в одном отеле и 0 в другом.
 
-Как это используется: `suitable-variant.ts` (`childBedOf`, `chooseVariant`); для семьи (дети или от четырёх человек) поиск AI изучает варианты 12 отелей короткого списка (`search.studyHotels`, `OfferStudy`, срок 6 с) и показывает в каждом подходящий: из вариантов с окном — со своим местом каждому ребёнку от 2 лет, от двух детей — семейный номер (`family`, `two bed`, `connect`, `suite`, `villa`), с детьми — с питанием; самый дешёвый вариант отеля модель получает как альтернативу (`room_choice.cheaper`). На образцах выбор меняется в 27 случаях из 83: Kompas, BAAN SS KARON, 2 взрослых и ребёнок 5 лет — `STANDARD ROOM / 2+1(0-9,99)NO E-BED` 2 348,77 → `FAMILY ROOM (KING+SINGLE BED) / TRPL` 2 496,56 USD; Crystal Bay, SK Boutique, дети 3 и 9 — `Superior Garden View / 2+2(…)No EXB` 2 682,30 → `FAMILY ROOM GARDEN VIEW / 4 PAX` 2 964,17 USD.
+Как это используется: `suitable-variant.ts` (`childBedOf`, `chooseVariant`); для семьи с детьми поиск AI изучает варианты 12 отелей короткого списка (`search.studyHotels`, `OfferStudy`, срок 6 с) и показывает в каждом подходящий: из вариантов с окном — со своим местом каждому ребёнку от 2 лет, от двух детей — семейный номер (`family`, `two bed`, `connect`, `suite`, `villa`), с детьми — с питанием; самый дешёвый вариант отеля модель получает как альтернативу (`room_choice.cheaper`). На образцах выбор меняется в 27 случаях из 83: Kompas, BAAN SS KARON, 2 взрослых и ребёнок 5 лет — `STANDARD ROOM / 2+1(0-9,99)NO E-BED` 2 348,77 → `FAMILY ROOM (KING+SINGLE BED) / TRPL` 2 496,56 USD; Crystal Bay, SK Boutique, дети 3 и 9 — `Superior Garden View / 2+2(…)No EXB` 2 682,30 → `FAMILY ROOM GARDEN VIEW / 4 PAX` 2 964,17 USD.
 ''')
 edit('docs/superpowers/plans/2026-11-12-stage-9/README.md', [
     ("| `stage-9-part-5b` |\n",
      "| `stage-9-part-5b` |\n"
-     "| 6 | `06-suitable-pick.md` | Подходящий вариант для семьи (решение владельца 2026-11-17: «сперва брать полную информацию… брать самый подходящий, а не просто самый дешёвый»): для детей или от четырёх человек поиск AI изучает все варианты 12 отелей короткого списка (`search.studyHotels`, срок 6 с, кэш `get_hotel_variants`) и показывает в каждом вариант со своим местом каждому ребёнку, семейным номером, питанием; самый дешёвый — альтернативой (`room_choice`); список с вариантами — отдельным поиском; `ai-eval` ru-70…ru-73 | `stage-9-part-6` |\n"),
+     "| 6 | `06-suitable-pick.md` | Подходящий вариант для семьи (решение владельца 2026-11-17: «сперва брать полную информацию… брать самый подходящий, а не просто самый дешёвый»): для семьи с детьми поиск AI изучает все варианты 12 отелей короткого списка (`search.studyHotels`, срок 6 с, кэш `get_hotel_variants`) и показывает в каждом вариант со своим местом каждому ребёнку, семейным номером, питанием; самый дешёвый — альтернативой (`room_choice`); список с вариантами — отдельным поиском; `ai-eval` ru-70…ru-73 | `stage-9-part-6` |\n"),
     ("подтвердить у Kompas, что рейс брони — один из этих времён.\n",
      "подтвердить у Kompas, что рейс брони — один из этих времён.\n"
      "\n"
@@ -2613,8 +2645,9 @@ git log --oneline -1 | cut -c1-7
 11. **Частичное изучение.** Если изучение успело не для всех отелей, у неизученных в списке самый дешёвый вариант поиска, и они выигрывают места `cheapest` у изученных. Путь: в итоговом `pickOffers` для семьи ставить неизученные отели после изученных при равных правилах или помечать их в списке клиента.
 12. **Очередь поставщика.** Изучение ставит до 12 запросов в общую очередь транспорта (2 слота): поиски других диалогов ждут до 6 с. После выкладки смотреть `busy`/`timeout`; при росте — ограничить изучение частью слотов.
 13. **Тесты на образцах и `uniqueVariants`.** `variants.json` — сырые строки (с повторами номера на разных рейсах), а в работе варианты проходят `uniqueVariants`; выбор от этого не меняется (берётся самый дешёвый), но число `variants` в `room_choice` на образцах больше, чем было бы в работе.
-14. **Четверо взрослых изучаются, но выбор для них — самый дешёвый.** После решения «семейный номер только от двух детей» (проверка, замечание 4) состав из четырёх взрослых без детей по-прежнему проходит `needsStudy` (до 12 лишних запросов), хотя правил для него не осталось. Если владелец ответит на вопрос 4 «не давать», `needsStudy` стоит сузить до «есть дети» (код, тесты `offer-study`, описание инструмента и подпись настройки).
-
+14. **Названное клиентом питание сверяется с тремя самыми дешёвыми предложениями отеля.** `meals` в `#studied` берётся из кандидатов отеля (`AI_OFFERS_PER_HOTEL` = 3): если клиент назвал «AI, UAI», а три дешёвых предложения — все AI, варианты UAI отбрасываются, и вариант с кроватью и UAI не будет выбран (риск — «нет варианта с кроватью» там, где он был). Путь: брать питание из всех предложений отеля в поиске или сверять `variant.meal` с `query.meals`, как поиск строит `mealIds`.
+15. **Кровать «неизвестно» при варианте с кроватью дороже.** В 8 случаях образцов у отеля есть вариант «кровать есть» на 75–282 USD дороже, а выбран «неизвестно» (решение «неизвестно не оплачивается дороже»): модель такой вариант не называет. Вопрос владельцу 7.
+16. **Очередь поставщика при изучении.** Изучение одной семьи ставит в общую очередь транспорта 12 запросов при двух одновременных (`search.supplierConcurrency` = 2): поиски других диалогов ждут до 6 с; вторая одновременная семья стоит за 12 запросами первой и почти не изучается (список частично изучен, см. 11). После выкладки смотреть строку журнала `hotels of the list studied` (`late`, `studied` / `hotels`); путь — ограничить изучение одним слотом или первыми N отелями.
 Вопросы владельцу (по части 6):
 
 1. **Наценка подходящего варианта.** Подходящий вариант может быть заметно дороже самого дешёвого (Boutique Resort, Пхукет, ребёнок 5 лет: 2 682 → 3 127 USD, +17 %: вилла с доп. кроватью и завтраком вместо номера без кровати и без питания). Ставить ли предел (например, не дороже +15 % — иначе показывать дешёвый с пометкой «ребёнок без кровати»)? Пока предела нет, дешёвый называется рядом.
@@ -2623,6 +2656,7 @@ git log --oneline -1 | cut -c1-7
 4. **Давать ли семейный номер также трём взрослым с ребёнком и четырём взрослым** — сейчас не даётся (вы сказали «от двух детей»): для них действует только «у каждого своё спальное место» и вместимость. Примеры, где семейный номер был бы выбран: Kompas, Египет, 3 взрослых и ребёнок 7 лет — Superior 3 851 → Family Room 4 012 USD (+4 %); SK Boutique, 4 взрослых — Quadruple 2 918 → Family 2 964 USD.
 5. **Бюджет:** подходящий вариант дороже бюджета клиента не берётся — остаётся вариант в бюджете (с пометками). Согласен?
 6. **Удобный перелёт с детьми** в этой части только помечается («вылет глубокой ночью»), но не выбирается: тот же номер с дневным рейсом при изучении не виден. Делать ли выбор рейса для семьи следующей частью (дополнительный запрос рейсов на каждый отель, ответ ещё на 2–4 с дольше)?
+7. **Называть ли вариант с кроватью, если он дороже выбранного «неизвестно»?** Сейчас модель его не называет (перенос 15): в 8 случаях образцов он дороже на 75–282 USD. Называть ли его как более дорогую альтернативу?
 
 ## Исправления по проверке (2026-11-17)
 
@@ -2634,3 +2668,163 @@ git log --oneline -1 | cut -c1-7
 6. Подпись `search.studyHotels` говорит, что изучается не меньше отелей, чем «Предложений для AI».
 7. ru-70 и ru-71 требуют названной цены дешёвой альтернативы (1 163 и 1 388).
 8–9. Переносы 11–13 и вопрос 6 владельцу.
+
+## Исправления по итоговой проверке (2026-11-17)
+
+1. `needsStudy` — только при детях в составе: четверо взрослых ведут себя как до части (без изучения). Гарантированное место «семейный номер для компании от четырёх» (`pickOffers`, часть 3) сохранено: в `#studied` при составе от четырёх изученный отель, у которого выбран не семейный номер, отдаёт свой семейный номер (`chooseVariant` по вариантам с `FAMILY_ROOM`) вторым кандидатом без `cheaper`; `pickOffers` берёт по одному на отель. Перенос 14 заменён. Тест — `search.int-spec.ts` (3 взрослых и ребёнок 7: Kompas Five, 900 STD и 950 FAMILY ROOM; список из трёх — `family_room`), падал с `STD ROOM`/`more`; `suitable-variant.spec.ts` — четверо взрослых без изучения.
+2. `variantsHash` включает город вылета (`departure`, через `normalizeName`): записи кэша без города другого вида хеша и не подхватываются. Тест `hotel-variants.spec.ts`: два города — два запроса поставщику, два результата, повтор — из кэша; падал (`['1']` вместо `['1', '2']`).
+3. Тексты для модели не называют «семейным» Junior Suite, Studio и виллу: `CHOICE_SUITS.familyRoom` — «номер для семьи по названию у туроператора (семейный, люкс, вилла или несколько спален)», `CHEAPER_LACKS.family_room` — «обычный номер (не семейный, не люкс и не вилла)», `no_family_room` — «…нет семейного номера, люкса или виллы». `FAMILY_ROOM` не тронут.
+4. Переносы 14–16 и вопрос владельцу 7 (очередь поставщика, питание по трём предложениям, кровать «неизвестно»).
+
+Тесты исправления (тексты в плане выше — те же файлы без этих вставок; вставки — как в рабочей ветке):
+
+```diff
+diff --git a/apps/api/src/search/hotel-variants.spec.ts b/apps/api/src/search/hotel-variants.spec.ts
+index b327ef7..48d4cd1 100644
+--- a/apps/api/src/search/hotel-variants.spec.ts
++++ b/apps/api/src/search/hotel-variants.spec.ts
+@@ -1,9 +1,10 @@
+ import { describe, expect, it } from 'vitest';
+-import { uniqueVariants, variantsHash, variantsQuery } from './hotel-variants.js';
+-import type { OfferRecord } from './search-store.js';
++import { HotelVariants, uniqueVariants, variantsHash, variantsQuery } from './hotel-variants.js';
++import type { OfferRecord, SearchStore, StoredOffer } from './search-store.js';
+ 
+ const KEY = {
+   supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01',
++  departure: 'Бишкек',
+   hotelExternalId: '16531',
+   checkIn: '2026-12-17',
+   nights: 7,
+@@ -54,6 +55,7 @@ describe('the variants of a hotel (stage 6, part 5e)', () => {
+       { adults: 3 },
+       { checkIn: '2026-12-18' },
+       { hotelExternalId: '1' },
++      { departure: 'Алматы' },
+       { supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e02' },
+       { childrenAges: [] },
+     ]) {
+@@ -61,6 +63,65 @@ describe('the variants of a hotel (stage 6, part 5e)', () => {
+     }
+   });
+ 
++  it('asks the supplier again for each departure city: the cache never gives the variants of another one', async () => {
++    const stored = new Map<string, { id: string; query: { departure: string } }>();
++    const store = {
++      findReusable: (hash: string) => Promise.resolve(stored.get(hash)),
++      save: (input: { queryHash: string; query: { departure: string } }) => {
++        const search = { id: `s${stored.size + 1}`, query: input.query };
++        stored.set(input.queryHash, search);
++        return Promise.resolve(search);
++      },
++    } as unknown as SearchStore;
++    const asked: string[] = [];
++    const adapter = {
++      capabilities: new Set(['hotelVariants']),
++      listHotelVariants: (from: { request: Record<string, string> }) => {
++        asked.push(from.request['TOWNFROMINC']!);
++        return Promise.resolve({ items: [] });
++      },
++    };
++    const variants = new HotelVariants(
++      store,
++      {
++        findById: () =>
++          Promise.resolve({ id: KEY.supplierId, code: 'kompas', name: 'Kompas', enabled: true }),
++        adapterFor: () => adapter,
++      } as never,
++      { get: (key: string) => Promise.resolve(key === 'search.cacheMinutes' ? 5 : {}) } as never,
++      { info: () => undefined },
++      5_000,
++      { linksFor: () => Promise.resolve(new Map()) },
++    );
++    const offer = (town: string) =>
++      ({
++        id: `o-${town}`,
++        supplierId: KEY.supplierId,
++        supplierCode: 'kompas',
++        hotelExternalId: KEY.hotelExternalId,
++        hotelKey: null,
++        externalOfferId: '0x1',
++        checkIn: KEY.checkIn,
++        nights: KEY.nights,
++        adults: KEY.adults,
++        childrenAges: KEY.childrenAges,
++        price: 700,
++        currency: 'USD',
++        request: { TOWNFROMINC: town },
++      }) as unknown as StoredOffer;
++    const parent = (departure: string) => ({ query: { departure, country: 'Турция' } }) as never;
++
++    const bishkek = await variants.storedVariants(offer('1'), parent('Бишкек'));
++    const almaty = await variants.storedVariants(offer('2'), parent('Алматы'));
++    const again = await variants.storedVariants(offer('1'), parent('Бишкек'));
++
++    expect(asked).toEqual(['1', '2']);
++    expect(bishkek).toMatchObject({ kind: 'found', cached: false });
++    expect(almaty).toMatchObject({ kind: 'found', cached: false });
++    expect(almaty).not.toEqual(bishkek);
++    expect(again).toMatchObject({ kind: 'found', cached: true });
++  });
++
+   it('stores the variants under the offer’s date, nights and party, without filters or a budget', () => {
+     expect(
+       variantsQuery(
+diff --git a/apps/api/test/search.int-spec.ts b/apps/api/test/search.int-spec.ts
+index aef92fc..35a6880 100644
+--- a/apps/api/test/search.int-spec.ts
++++ b/apps/api/test/search.int-spec.ts
+@@ -896,6 +896,52 @@ describe('SearchService', () => {
+       });
+     });
+ 
++    it('keeps the place of a family room for a party of four with one child: the hotel studied gives it as a second candidate', async () => {
++      answer(kompasFake, familyHotels);
++      const roomy: Pick<OfferStudy, 'study'> = {
++        study: (offers) => {
++          const five = offers.find((offer) => offer.hotelName === 'Kompas Five');
++          if (five === undefined) return Promise.resolve(new Map());
++          const family = {
++            ...five,
++            id: randomUUID(),
++            searchId: randomUUID(),
++            room: 'FAMILY ROOM',
++            price: 950,
++            priceKgs: five.fxRate === null ? null : 950 * five.fxRate,
++          };
++          return Promise.resolve(new Map([[five.id, [five, family]]]));
++        },
++      };
++
++      const found = await serviceWith(
++        { 'search.studyHotels': 12 },
++        5_000,
++        app.get(SuppliersService),
++        app.get(PriorityHotels),
++        roomy,
++      ).search(
++        {
++          ...QUERY,
++          adults: 3,
++          childrenAges: [7],
++          checkIn: { from: daysFromToday(60), to: daysFromToday(66) },
++        },
++        { forAi: true, pageSize: 3 },
++      );
++
++      if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
++      searchIds.push(found.searchId);
++      searchIds.push(...(await searchesOf(found)));
++      expect(
++        found.offers.map((offer) => [offer.hotel, offer.room, found.picks?.[offer.id]]),
++      ).toEqual([
++        ['Kompas Four', 'STD ROOM', 'cheapest'],
++        ['Crystal Four', 'STD ROOM', 'more'],
++        ['Kompas Five', 'FAMILY ROOM', 'family_room'],
++      ]);
++    });
++
+     it('lists as the search found it when the study fails, and studies nothing for a couple', async () => {
+       answer(kompasFake, familyHotels);
+       const broken = { study: () => Promise.reject(new Error('the database is down')) };
+```

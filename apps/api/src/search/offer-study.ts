@@ -12,7 +12,7 @@ import { nightFlight, type VariantChoice, type VariantParty } from './suitable-v
 /*
  * The hotels of the AI's list studied whole (stage 9, part 6; the owner, 2026-11-17: «сперва бот
  * будет брать полную информацию, а потом только решать, что показывать клиенту»): for a family
- * (children, or four people and more) every variant of each hotel of the shortlist on its date,
+ * (children) every variant of each hotel of the shortlist on its date,
  * nights and party — the request of `get_hotel_variants` (`PARTITION_PRICE=63`), made, stored and
  * reused as its search (HotelVariants), so `get_hotel_variants` of a hotel of the list asks the
  * supplier nothing again. The requests go at once, within the limits of the transport

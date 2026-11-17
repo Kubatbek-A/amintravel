@@ -46,7 +46,13 @@ import {
 } from './search-results.js';
 import { isBlockTour } from '../destinations/destination-calendar.js';
 import { readOfferRaw } from './offer-details.js';
-import { type PickCandidate, type PickOptions, pickOffers } from './offer-pick.js';
+import {
+  FAMILY_PARTY,
+  FAMILY_ROOM,
+  type PickCandidate,
+  type PickOptions,
+  pickOffers,
+} from './offer-pick.js';
 import { fitsSearch, OfferStudy, offerChoiceOf, studiedVariant } from './offer-study.js';
 import { SEARCH_DEADLINE } from './search-deadline.js';
 import {
@@ -646,12 +652,27 @@ export class SearchService {
         .map(studiedVariant);
       const choice = chooseVariant(variants, party);
       if (choice === undefined) return own;
-      return [
+      const listed: AiCandidate[] = [
         {
           ...candidateOf(choice.chosen.stored, offer.rated),
           choice: offerChoiceOf(choice, party, variants.length),
         },
       ];
+      // A party of four and more keeps the place of a family room (pickOffers, stage 9, part 3):
+      // the hotel's family room that suits it is a candidate too; pickOffers lists one per hotel.
+      if (shortlist.party >= FAMILY_PARTY && !FAMILY_ROOM.test(choice.chosen.room)) {
+        const family = chooseVariant(
+          variants.filter((variant) => FAMILY_ROOM.test(variant.room)),
+          party,
+        );
+        if (family !== undefined) {
+          listed.push({
+            ...candidateOf(family.chosen.stored, offer.rated),
+            choice: { ...offerChoiceOf(family, party, variants.length), cheaper: null },
+          });
+        }
+      }
+      return listed;
     });
   }
 

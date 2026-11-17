@@ -1,5 +1,5 @@
 import type { ChildBed, OfferChoiceMinus, OfferChoiceReason } from '@amin/contracts';
-import { FAMILY_PARTY, FAMILY_ROOM, NO_WINDOW, ROOM_ONLY } from './offer-pick.js';
+import { FAMILY_ROOM, NO_WINDOW, ROOM_ONLY } from './offer-pick.js';
 
 /*
  * The variant of a hotel that suits the party (stage 9, part 6; the owner, 2026-11-17: «на шаге 2
@@ -100,9 +100,9 @@ export interface VariantChoice<T extends Variant> {
   cheapest: T;
 }
 
-/** The party needs more than the cheapest room: children, or four people and more. */
+/** The party needs more than the cheapest room: a child (a party without children — as before). */
 export function needsStudy(party: VariantParty): boolean {
-  return party.childrenAges.length > 0 || party.adults + party.childrenAges.length >= FAMILY_PARTY;
+  return party.childrenAges.length > 0;
 }
 
 /**

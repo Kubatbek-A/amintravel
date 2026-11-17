@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { uniqueVariants, variantsHash, variantsQuery } from './hotel-variants.js';
-import type { OfferRecord } from './search-store.js';
+import { HotelVariants, uniqueVariants, variantsHash, variantsQuery } from './hotel-variants.js';
+import type { OfferRecord, SearchStore, StoredOffer } from './search-store.js';
 
 const KEY = {
   supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01',
+  departure: 'Бишкек',
   hotelExternalId: '16531',
   checkIn: '2026-12-17',
   nights: 7,
@@ -54,11 +55,71 @@ describe('the variants of a hotel (stage 6, part 5e)', () => {
       { adults: 3 },
       { checkIn: '2026-12-18' },
       { hotelExternalId: '1' },
+      { departure: 'Алматы' },
       { supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e02' },
       { childrenAges: [] },
     ]) {
       expect(variantsHash({ ...KEY, ...change })).not.toBe(hash);
     }
+  });
+
+  it('asks the supplier again for each departure city: the cache never gives the variants of another one', async () => {
+    const stored = new Map<string, { id: string; query: { departure: string } }>();
+    const store = {
+      findReusable: (hash: string) => Promise.resolve(stored.get(hash)),
+      save: (input: { queryHash: string; query: { departure: string } }) => {
+        const search = { id: `s${stored.size + 1}`, query: input.query };
+        stored.set(input.queryHash, search);
+        return Promise.resolve(search);
+      },
+    } as unknown as SearchStore;
+    const asked: string[] = [];
+    const adapter = {
+      capabilities: new Set(['hotelVariants']),
+      listHotelVariants: (from: { request: Record<string, string> }) => {
+        asked.push(from.request['TOWNFROMINC']!);
+        return Promise.resolve({ items: [] });
+      },
+    };
+    const variants = new HotelVariants(
+      store,
+      {
+        findById: () =>
+          Promise.resolve({ id: KEY.supplierId, code: 'kompas', name: 'Kompas', enabled: true }),
+        adapterFor: () => adapter,
+      } as never,
+      { get: (key: string) => Promise.resolve(key === 'search.cacheMinutes' ? 5 : {}) } as never,
+      { info: () => undefined },
+      5_000,
+      { linksFor: () => Promise.resolve(new Map()) },
+    );
+    const offer = (town: string) =>
+      ({
+        id: `o-${town}`,
+        supplierId: KEY.supplierId,
+        supplierCode: 'kompas',
+        hotelExternalId: KEY.hotelExternalId,
+        hotelKey: null,
+        externalOfferId: '0x1',
+        checkIn: KEY.checkIn,
+        nights: KEY.nights,
+        adults: KEY.adults,
+        childrenAges: KEY.childrenAges,
+        price: 700,
+        currency: 'USD',
+        request: { TOWNFROMINC: town },
+      }) as unknown as StoredOffer;
+    const parent = (departure: string) => ({ query: { departure, country: 'Турция' } }) as never;
+
+    const bishkek = await variants.storedVariants(offer('1'), parent('Бишкек'));
+    const almaty = await variants.storedVariants(offer('2'), parent('Алматы'));
+    const again = await variants.storedVariants(offer('1'), parent('Бишкек'));
+
+    expect(asked).toEqual(['1', '2']);
+    expect(bishkek).toMatchObject({ kind: 'found', cached: false });
+    expect(almaty).toMatchObject({ kind: 'found', cached: false });
+    expect(almaty).not.toEqual(bishkek);
+    expect(again).toMatchObject({ kind: 'found', cached: true });
   });
 
   it('stores the variants under the offer’s date, nights and party, without filters or a budget', () => {

@@ -193,7 +193,7 @@ describe('the variant of a hotel that suits the party (stage 9, part 6)', () => 
     });
   });
 
-  it('leaves a couple the cheapest variant, and studies a party of children or of four only', () => {
+  it('leaves a couple the cheapest variant, and studies a party with children only', () => {
     const couples = SAMPLES.cases.filter(
       (one) => one.party.adults === 2 && one.party.childrenAges.length === 0,
     );
@@ -207,7 +207,7 @@ describe('the variant of a hotel that suits the party (stage 9, part 6)', () => 
     }
     expect(needsStudy({ adults: 2, childrenAges: [] })).toBe(false);
     expect(needsStudy({ adults: 3, childrenAges: [] })).toBe(false);
-    expect(needsStudy({ adults: 4, childrenAges: [] })).toBe(true);
+    expect(needsStudy({ adults: 4, childrenAges: [] })).toBe(false);
     expect(needsStudy({ adults: 2, childrenAges: [1] })).toBe(true);
   });
 
