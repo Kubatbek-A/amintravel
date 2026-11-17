@@ -582,23 +582,21 @@ describe('the tool get_offer_details: the package, the flights and the paid extr
       flight_there: [
         {
           date: '2026-11-03',
-          flight: 'G9313*',
+          flight: 'G9313',
           airline: 'Air Arabia Pjsc Sharjah',
           departs: '04:15, Бишкек, аэропорт BSZ',
           arrives: '06:55, Sharjah, аэропорт SHJ',
           baggage: 'багаж 20 кг, ручная кладь 10 кг',
-          seats: null,
         },
       ],
       flight_back: [
         {
           date: '2026-11-10',
-          flight: 'G9312*',
+          flight: 'G9312',
           airline: 'Air Arabia Pjsc Sharjah',
           departs: '21:25, Sharjah, аэропорт SHJ',
           arrives: '03:25 следующего дня, Бишкек, аэропорт BSZ',
           baggage: 'багаж 20 кг, ручная кладь 10 кг',
-          seats: 'мест в эконом-классе нет — подтвердит менеджер',
         },
       ],
       hotel_check_in: null,

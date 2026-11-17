@@ -14,6 +14,8 @@ import { PriceSchema, type SamoPriceContext, toSupplierOffer } from './samo-pric
 const DIR = path.resolve(import.meta.dirname, '../../../test/fixtures/samo/details');
 const read = (file: string): Record<string, unknown> =>
   JSON.parse(readFileSync(path.join(DIR, file), 'utf8')) as Record<string, unknown>;
+/** No text of an answer shows our credentials. */
+const NOT_SECRET = (): boolean => false;
 /** The value under the name of the method, as the transport gives it to the adapter. */
 const answer = (tour: string, action: string, currency = ''): unknown =>
   read(`${tour}.${action}${currency}.json`)[action];
@@ -36,7 +38,7 @@ const TOURS = [
 describe('the package of a live price (SearchTour_PACKET, stage 9, part 5)', () => {
   it('reads every live sample: a flight there and back, the hotel, an insurance, a transfer', () => {
     for (const tour of TOURS) {
-      const items = readPackage(answer(tour, 'SearchTour_PACKET'));
+      const items = readPackage(answer(tour, 'SearchTour_PACKET'), NOT_SECRET);
 
       expect(items, tour).not.toBeNull();
       const kinds = items!.map((item) => item.kind);
@@ -51,7 +53,10 @@ describe('the package of a live price (SearchTour_PACKET, stage 9, part 5)', () 
   });
 
   it('tells the kind of each line, its days, its page and a stop of the supplier', () => {
-    const block = readPackage(answer('kompas.block-almaty-phuket', 'SearchTour_PACKET'))!;
+    const block = readPackage(
+      answer('kompas.block-almaty-phuket', 'SearchTour_PACKET'),
+      NOT_SECRET,
+    )!;
 
     expect(block.map((item) => item.kind)).toEqual([
       'flight',
@@ -75,7 +80,10 @@ describe('the package of a live price (SearchTour_PACKET, stage 9, part 5)', () 
       url: 'https://kompastour.com/kz/rus/excurs/thailand/otkroj_phuket/',
     });
     expect(block[4]!.name).toMatch(/^Экскурсии: TH: Group Exc Discovery Tour Phuket/u);
-    const crystal = readPackage(answer('crystalbay.almaty-phuquoc', 'SearchTour_PACKET'))!;
+    const crystal = readPackage(
+      answer('crystalbay.almaty-phuquoc', 'SearchTour_PACKET'),
+      NOT_SECRET,
+    )!;
     expect(crystal.map((item) => [item.kind, item.stopped])).toEqual([
       ['flight', false],
       ['hotel', true],
@@ -89,15 +97,39 @@ describe('the package of a live price (SearchTour_PACKET, stage 9, part 5)', () 
 
   it('reads a line it can and leaves out the rest; an answer of another form is nothing said', () => {
     expect(
-      readPackage([
-        { type: 'hotel', name: '' },
-        'a line',
-        { type: 'freight', name: ' Бишкек -> Анталия ', dateBeg: '2026', url: 'http://a.b/c' },
-      ]),
+      readPackage(
+        [
+          { type: 'hotel', name: '' },
+          'a line',
+          { type: 'freight', name: ' Бишкек -> Анталия ', dateBeg: '2026', url: 'http://a.b/c' },
+        ],
+        NOT_SECRET,
+      ),
     ).toEqual([{ kind: 'flight', name: 'Бишкек -> Анталия', stopped: false }]);
     for (const value of [[], '', null, { error: 50000 }, 7]) {
-      expect(readPackage(value)).toBeNull();
+      expect(readPackage(value, NOT_SECRET)).toBeNull();
     }
+  });
+
+  it('keeps no page that shows our credentials, in the package or in the extras', () => {
+    const reveals = (text: string): boolean => text.includes('SECRET');
+    const links = ['https://a.b/c?oauth_token=abc', 'https://a.b/c?x=SECRET', 'https://a.b/ok'];
+    const items = readPackage(
+      links.map((url) => ({ type: 'hotel', name: 'Hotel', url })),
+      reveals,
+    );
+    const extras = readExtras(
+      [
+        {
+          name: 'Group',
+          services: links.map((url) => ({ name: 'Ind', price: 5, currency: 'USD', url })),
+        },
+      ],
+      reveals,
+    );
+
+    expect(items?.map((item) => item.url)).toEqual([undefined, undefined, 'https://a.b/ok']);
+    expect(extras?.map((extra) => extra.url)).toEqual([undefined, undefined, 'https://a.b/ok']);
   });
 
   it('tells a service by its words', () => {
@@ -230,6 +262,22 @@ describe('the flights of a live price (FreightMonitor_FREIGHTSBYPACKET, stage 9,
     expect(JSON.stringify(readFlights(istanbul))).not.toContain('GDS');
   });
 
+  it('tells no flight of a route one flight of which is a stand-in', () => {
+    const bangkok = answer('kompas.gds-almaty-bangkok', 'FreightMonitor_FREIGHTSBYPACKET') as {
+      routes: { freights: unknown[] }[];
+    };
+    const phuket = answer('kompas.block-almaty-phuket', 'FreightMonitor_FREIGHTSBYPACKET') as {
+      routes: { freights: unknown[] }[];
+    };
+    const route = bangkok.routes[0]!;
+    const mixed = {
+      routes: [{ ...route, freights: [...route.freights, ...phuket.routes[0]!.freights] }],
+    };
+
+    // The connection alone would be told as the departure (its time, its airport).
+    expect(readFlights(mixed)).toEqual({ there: null, back: null });
+  });
+
   it('reads the form of the documentation, and an empty or failed answer is nothing said', () => {
     const flight = {
       date: '20261221',
@@ -256,8 +304,11 @@ describe('the flights of a live price (FreightMonitor_FREIGHTSBYPACKET, stage 9,
     for (const [request, answers] of Object.entries(errors)) {
       const value = (part: string, action: string) =>
         (JSON.parse(answers[part]!.text) as Record<string, unknown>)[action];
-      expect(readPackage(value('packet', 'SearchTour_PACKET')), request).toBeNull();
-      expect(readExtras(value('extras', 'SearchTour_ADDITIONAL_SERVICES')), request).toBeNull();
+      expect(readPackage(value('packet', 'SearchTour_PACKET'), NOT_SECRET), request).toBeNull();
+      expect(
+        readExtras(value('extras', 'SearchTour_ADDITIONAL_SERVICES'), NOT_SECRET),
+        request,
+      ).toBeNull();
       expect(readFlights(value('freights', 'FreightMonitor_FREIGHTSBYPACKET')), request).toEqual({
         there: null,
         back: null,
@@ -278,6 +329,7 @@ describe('the paid extras of a live price (SearchTour_ADDITIONAL_SERVICES, stage
   it('reads the extras of every group, in the currency asked', () => {
     const usd = readExtras(
       answer('kompas.block-almaty-phuket', 'SearchTour_ADDITIONAL_SERVICES', '.usd'),
+      NOT_SECRET,
     )!;
 
     expect(usd.map((extra) => [extra.group, extra.price, extra.currency])).toEqual([
@@ -300,14 +352,17 @@ describe('the paid extras of a live price (SearchTour_ADDITIONAL_SERVICES, stage
       url: 'https://kompastour.com/kz/rus/important/kazakhstan/vip_uslugi_aeroport_almaty/',
     });
     // Without CURRENCY Kompas prices them in tenge.
-    const own = readExtras(answer('kompas.block-almaty-phuket', 'SearchTour_ADDITIONAL_SERVICES'))!;
+    const own = readExtras(
+      answer('kompas.block-almaty-phuket', 'SearchTour_ADDITIONAL_SERVICES'),
+      NOT_SECRET,
+    )!;
     expect(own[0]).toMatchObject({ price: 190_002, currency: 'KZT' });
   });
 
   it('prices an extra for the whole party', () => {
     const cairo = (tour: string) =>
-      readExtras(answer(tour, 'SearchTour_ADDITIONAL_SERVICES', '.usd'))!.find((extra) =>
-        extra.name.includes('Каир на один день (автобус)'),
+      readExtras(answer(tour, 'SearchTour_ADDITIONAL_SERVICES', '.usd'), NOT_SECRET)!.find(
+        (extra) => extra.name.includes('Каир на один день (автобус)'),
       )?.price;
 
     expect(cairo('kompas.block-bishkek-sharm')).toBe(352);
@@ -321,19 +376,26 @@ describe('the paid extras of a live price (SearchTour_ADDITIONAL_SERVICES, stage
       'kompas.gds-bishkek-antalya',
       'kompas.regular-bishkek-sharjah',
     ]) {
-      expect(readExtras(answer(tour, 'SearchTour_ADDITIONAL_SERVICES', '.usd')), tour).toBeNull();
+      expect(
+        readExtras(answer(tour, 'SearchTour_ADDITIONAL_SERVICES', '.usd'), NOT_SECRET),
+        tour,
+      ).toBeNull();
     }
     expect(
-      readExtras([
-        {
-          name: 'Трансфер',
-          services: [
-            { name: 'Ind', price: 'free', currency: 'USD' },
-            { name: 'VIP', price: '40', currency: 'USD', Required: 1 },
-          ],
-        },
-        { name: 'Пусто', services: '' },
-      ]),
+      readExtras(
+        [
+          {
+            name: 'Трансфер',
+            services: [
+              { name: 'Ind', price: 'free', currency: 'USD' },
+              { name: 'Free', price: '0', currency: 'USD' },
+              { name: 'VIP', price: '40', currency: 'USD', Required: 1 },
+            ],
+          },
+          { name: 'Пусто', services: '' },
+        ],
+        NOT_SECRET,
+      ),
     ).toEqual([
       { group: 'Трансфер', name: 'VIP', title: 'VIP', price: 40, currency: 'USD', required: true },
     ]);

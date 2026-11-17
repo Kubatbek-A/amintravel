@@ -121,11 +121,26 @@ describe('SamoAdapter: the package, the flights and the paid extras of an offer 
 
     expect(contents.items).toBeNull();
     expect(contents.extras).toBeNull();
+    expect(contents.failed).toBe(2);
     expect(contents.there?.[0]?.number).toBe('VSV 5229');
     expect(failures.map((failure) => [failure.action, failure.code]).sort()).toEqual([
       ['SearchTour_ADDITIONAL_SERVICES', 'unknown'],
       ['SearchTour_PACKET', 'unavailable'],
     ]);
+  });
+
+  it('counts every request that failed, and a supplier that answers none fails all three', async () => {
+    for (const action of [
+      'SearchTour_PACKET',
+      'FreightMonitor_FREIGHTSBYPACKET',
+      'SearchTour_ADDITIONAL_SERVICES',
+    ]) {
+      fake.reply(action, { status: 503, json: { error: 'Service Unavailable' } });
+    }
+
+    const contents = await adapter.getOfferContents({ externalId: ID, currencyId: '2' });
+
+    expect(contents).toEqual({ items: null, there: null, back: null, extras: null, failed: 3 });
   });
 
   it('answers nothing said for each answer of the live check to an id of no tour', async () => {
@@ -143,7 +158,14 @@ describe('SamoAdapter: the package, the flights and the paid extras of an offer 
 
       const contents = await adapter.getOfferContents({ externalId: '0x00', currencyId: '2' });
 
-      expect(contents, request).toEqual({ items: null, there: null, back: null, extras: null });
+      expect(contents, request).toMatchObject({
+        items: null,
+        there: null,
+        back: null,
+        extras: null,
+      });
+      // Only the answer of an error of the supplier is a failure (`zeroed`).
+      expect(contents.failed, request).toBe(request === 'zeroed' ? 1 : 0);
     }
   });
 

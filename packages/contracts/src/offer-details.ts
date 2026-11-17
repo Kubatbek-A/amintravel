@@ -193,7 +193,10 @@ export const FlightLegSchema = z.object({
 });
 export type FlightLeg = z.infer<typeof FlightLegSchema>;
 
-/** A paid extra, not in the price of the tour: in the currency of the price, for the whole party. */
+/**
+ * A paid extra, not in the price of the tour: in the currency of the price or in dollars, as the
+ * supplier priced it (the som price only for the first), for the whole party.
+ */
 export const PaidExtraSchema = z.object({
   group: z.string(),
   name: z.string(),

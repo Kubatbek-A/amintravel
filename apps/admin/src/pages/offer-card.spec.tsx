@@ -619,7 +619,9 @@ describe('«Подробнее о туре»: the package, the flights and the p
         `${formatDay(CHECK_IN)} 04:15 Бишкек, BSZ, терминал T1 → 06:55 Sharjah, SHJ`,
       ),
     ).toBeInTheDocument();
-    expect(dialog.getByText('багаж 20 кг, ручная кладь 10 кг · места: есть')).toBeInTheDocument();
+    expect(
+      dialog.getByText('багаж 20 кг, ручная кладь 10 кг · места в блоке (монитор рейсов): есть'),
+    ).toBeInTheDocument();
     expect(
       dialog.getByText('нет данных — рейс и время подтвердит туроператор при бронировании'),
     ).toBeInTheDocument();
@@ -651,5 +653,43 @@ describe('«Подробнее о туре»: the package, the flights and the p
       dialog.getByText('авиаперелёт туда и обратно · проживание · медицинская страховка'),
     ).toBeInTheDocument();
     expect(dialog.getAllByRole('button', { name: 'Повторить' }).length).toBeGreaterThan(0);
+  });
+
+  it('keeps the package of the owner when the contents did not load, and tells so', async () => {
+    const api = signedIn();
+    api.on('GET', `/offers/${OFFER_ID}/contents`, {
+      status: 500,
+      body: { statusCode: 500, code: 'INTERNAL_ERROR', message: 'Internal server error' },
+    });
+
+    const dialog = await openCard(api);
+
+    expect(await dialog.findByText('Состав пакета и рейсы не загрузились.')).toBeInTheDocument();
+    expect(dialog.getByText('Состав тура')).toBeInTheDocument();
+    expect(dialog.queryByText('Состав пакета и рейсы загружаются…')).toBeNull();
+  });
+
+  it('shows only the package of the owner when the supplier is off', async () => {
+    const api = signedIn();
+    api.on('GET', `/offers/${OFFER_ID}/contents`, {
+      status: 200,
+      body: { status: 'off', items: null, there: null, back: null, extras: null },
+    });
+
+    const dialog = await openCard(api);
+
+    await waitFor(() => {
+      expect(
+        api.calls().some((call) => call.route === `GET /api/offers/${OFFER_ID}/contents`),
+      ).toBe(true);
+    });
+    await waitFor(() => {
+      expect(dialog.queryByText('Состав пакета и рейсы загружаются…')).toBeNull();
+    });
+    expect(dialog.getByText('Состав тура')).toBeInTheDocument();
+    expect(
+      dialog.queryByText('Состав пакета и рейсы сейчас не получены от поставщика.'),
+    ).toBeNull();
+    expect(dialog.queryByRole('button', { name: 'Повторить' })).toBeNull();
   });
 });

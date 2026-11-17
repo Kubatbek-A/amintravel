@@ -40,12 +40,16 @@ function dateOf(value: unknown): string | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
-/** A page of the supplier: `https://` only, as the prices keep their links. */
-function linkOf(value: unknown): string | undefined {
+/**
+ * A page of the supplier: `https://` only, as the prices keep their links, and none in which
+ * `reveals` sees our credentials (as the links of the description of a hotel are kept).
+ */
+function linkOf(value: unknown, reveals: (text: string) => boolean): string | undefined {
   const text = textOf(value, SAMO_LINK_MAX_LENGTH + 1);
   if (text === undefined || text.length > SAMO_LINK_MAX_LENGTH || !text.startsWith('https://')) {
     return undefined;
   }
+  if (reveals(text) || /oauth_token/iu.test(text)) return undefined;
   return z.url({ protocol: /^https$/ }).safeParse(text).success ? text : undefined;
 }
 
@@ -80,8 +84,14 @@ export function packageKindOf(type: unknown, name: string): PackageItemKind {
   }
 }
 
-/** `SearchTour_PACKET`: the lines of the package in the supplier's order; null — nothing said. */
-export function readPackage(value: unknown): SupplierPackageItem[] | null {
+/**
+ * `SearchTour_PACKET`: the lines of the package in the supplier's order; null — nothing said. A
+ * page in which `reveals` sees our credentials is left out.
+ */
+export function readPackage(
+  value: unknown,
+  reveals: (text: string) => boolean,
+): SupplierPackageItem[] | null {
   const rows = rowsOf(value);
   if (rows === undefined) return null;
   const items: SupplierPackageItem[] = [];
@@ -96,7 +106,7 @@ export function readPackage(value: unknown): SupplierPackageItem[] | null {
     };
     const from = dateOf(row['dateBeg']);
     const to = dateOf(row['dateEnd']);
-    const url = linkOf(row['url']);
+    const url = linkOf(row['url'], reveals);
     if (from !== undefined) item.dateFrom = from;
     if (to !== undefined) item.dateTo = to;
     if (url !== undefined) item.url = url;
@@ -215,7 +225,11 @@ export function readFlight(value: unknown, route: RouteSide): SupplierFlight | u
   return flight;
 }
 
-/** The flights of a route: the first leaves its first town, the last lands in its other one. */
+/**
+ * The flights of a route: the first leaves its first town, the last lands in its other one. A route
+ * with a flight not told (a stand-in of a scheduled flight) is not told at all: its other flights
+ * alone would give the time and the town of a connection as the departure.
+ */
 function routeFlights(route: unknown): SupplierFlight[] {
   if (!isRecord(route)) return [];
   const info: Record<string, unknown> = isRecord(route['info']) ? route['info'] : {};
@@ -224,14 +238,15 @@ function routeFlights(route: unknown): SupplierFlight[] {
   const to = townOf(info['targetTown']);
   const rows = rowsOf(route['freights']) ?? [];
   const flights: SupplierFlight[] = [];
-  rows.forEach((row, index) => {
+  for (const [index, row] of rows.entries()) {
     const flight = readFlight(row, {
       date,
       from: index === 0 ? from : undefined,
       to: index === rows.length - 1 ? to : undefined,
     });
-    if (flight !== undefined) flights.push(flight);
-  });
+    if (flight === undefined) return [];
+    flights.push(flight);
+  }
   return flights;
 }
 
@@ -265,8 +280,15 @@ export function readFlights(value: unknown): {
   return { there: said(listFlights(value['direct'])), back: said(listFlights(value['back'])) };
 }
 
-/** One paid extra of a group; undefined without a name, a price or a currency. */
-function readExtra(value: unknown, group: string): SupplierExtra | undefined {
+/**
+ * One paid extra of a group; undefined without a name, a price above none or a currency: a free
+ * one is not a paid extra.
+ */
+function readExtra(
+  value: unknown,
+  group: string,
+  reveals: (text: string) => boolean,
+): SupplierExtra | undefined {
   if (!isRecord(value)) return undefined;
   const name = textOf(value['name']) ?? textOf(value['nameAlt']);
   const price = samoDecimal.safeParse(value['price']);
@@ -275,7 +297,7 @@ function readExtra(value: unknown, group: string): SupplierExtra | undefined {
     name === undefined ||
     currency === undefined ||
     !price.success ||
-    price.data < 0 ||
+    price.data <= 0 ||
     price.data > SAMO_MAX_PRICE
   ) {
     return undefined;
@@ -290,7 +312,7 @@ function readExtra(value: unknown, group: string): SupplierExtra | undefined {
   };
   const from = dateOf(value['dateBeg']);
   const to = dateOf(value['dateEnd']);
-  const url = linkOf(value['url']);
+  const url = linkOf(value['url'], reveals);
   if (from !== undefined) extra.dateFrom = from;
   if (to !== undefined) extra.dateTo = to;
   if (url !== undefined) extra.url = url;
@@ -302,7 +324,10 @@ function readExtra(value: unknown, group: string): SupplierExtra | undefined {
  * the supplier's order, CONTENTS_ROWS_MAX at most; null — none said (`[]` and `""` alike: the live
  * answers give `""` both for a tour without extras and for an id of no tour).
  */
-export function readExtras(value: unknown): SupplierExtra[] | null {
+export function readExtras(
+  value: unknown,
+  reveals: (text: string) => boolean,
+): SupplierExtra[] | null {
   const groups = rowsOf(value);
   if (groups === undefined) return null;
   const extras: SupplierExtra[] = [];
@@ -310,7 +335,7 @@ export function readExtras(value: unknown): SupplierExtra[] | null {
     if (!isRecord(group)) continue;
     const name = textOf(group['name'], 100) ?? '';
     for (const service of rowsOf(group['services']) ?? []) {
-      const extra = readExtra(service, name);
+      const extra = readExtra(service, name, reveals);
       if (extra !== undefined && extras.length < CONTENTS_ROWS_MAX) extras.push(extra);
     }
   }

@@ -526,13 +526,15 @@ describe('what the offers of a test dialogue are made of (stage 9, part 5)', () 
     ]);
   });
 
-  it('gives a scheduled flight its package only, and asks nothing in a dialogue of neither', async () => {
+  it('gives a scheduled flight its package and the flight back only, and asks nothing in a dialogue of neither', async () => {
     const world = worldOf();
     const gds = world.dialogue('found', 'same', undefined, { contents: 'gds' });
 
     const contents = await world.contents.forOffer(await firstOffer(world, gds.id), 1_000);
 
-    expect(contents).toMatchObject({ status: 'found', there: null, back: null, extras: null });
+    // Mixed, as the live Bangkok tour of Kompas: the stand-in there, a real flight back.
+    expect(contents).toMatchObject({ status: 'found', there: null, extras: null });
+    expect(contents.back?.[0]?.number).toBe('EV 7312');
     expect(contents.items?.[0]?.name).toBe('GDS TUDA -> GDS OBRATNO, ECONOM');
     const plain = world.dialogue('found', 'same');
     expect(await world.contents.forOffer(await firstOffer(world, plain.id), 1_000)).toEqual({

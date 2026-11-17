@@ -794,7 +794,7 @@ export const ru = {
         nextDay: '(+{{days}} дн.)',
         baggage: 'багаж {{kg}} кг',
         handBaggage: 'ручная кладь {{kg}} кг',
-        seats: 'места: {{value}}',
+        seats: 'места в блоке (монитор рейсов): {{value}}',
         extras: 'Платные доп. услуги',
         noExtras: 'поставщик не назвал — уточнить при бронировании',
         extraKgs: '(≈ {{value}} сом)',

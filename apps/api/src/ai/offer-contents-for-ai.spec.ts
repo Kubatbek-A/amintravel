@@ -23,13 +23,16 @@ const answer = (tour: string, action: string, currency = ''): unknown =>
       unknown
     >
   )[action];
+/** No text of an answer shows our credentials. */
+const NOT_SECRET = (): boolean => false;
 /** A live tour as the card and the AI get it: in dollars, at 87.5 som. */
 const contentsOf = (tour: string) =>
   toOfferContents(
     {
-      items: readPackage(answer(tour, 'SearchTour_PACKET')),
+      items: readPackage(answer(tour, 'SearchTour_PACKET'), NOT_SECRET),
       ...readFlights(answer(tour, 'FreightMonitor_FREIGHTSBYPACKET')),
-      extras: readExtras(answer(tour, 'SearchTour_ADDITIONAL_SERVICES', '.usd')),
+      extras: readExtras(answer(tour, 'SearchTour_ADDITIONAL_SERVICES', '.usd'), NOT_SECRET),
+      failed: 0,
     },
     { currency: 'USD', fxRate: 87.5 },
   );
@@ -82,7 +85,7 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
     );
   });
 
-  it('tells the flights there and back on short lines: the airports, the terminal, the next day, the baggage, no seats', () => {
+  it('tells the flights there and back on short lines: the airports, the terminal, the next day, the baggage, never the seats of the monitor', () => {
     const block = contentsOf('kompas.block-almaty-phuket');
     expect(flightsForAi(block.there)).toEqual([
       {
@@ -92,20 +95,22 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
         departs: '02:00, Алматы, аэропорт ALA, терминал T2',
         arrives: '11:00, Пхукет, аэропорт HKT',
         baggage: 'багаж 23 кг, ручная кладь 5 кг',
-        seats: null,
       },
     ]);
+    // The star of the supplier stays in the data of the manager, the model and the customer do not get it.
+    expect(contentsOf('kompas.regular-bishkek-sharjah').back?.[0]?.number).toBe('G9312*');
     expect(flightsForAi(contentsOf('kompas.regular-bishkek-sharjah').back)?.[0]).toMatchObject({
-      flight: 'G9312*',
+      flight: 'G9312',
       airline: 'Air Arabia Pjsc Sharjah',
       arrives: '03:25 следующего дня, Бишкек, аэропорт BSZ',
     });
     expect(flightsForAi(contentsOf('crystalbay.almaty-phuquoc').there)?.[0]).toMatchObject({
       departs: '01:00, Алматы, аэропорт Almaty International Airport (ALA)',
     });
-    expect(flightsForAi(contentsOf('kompas.block-bishkek-sharm').there)?.[0]).toMatchObject({
-      seats: 'мест в эконом-классе нет — подтвердит менеджер',
-    });
+    // The monitor says no seats on a scheduled flight the price sells (GDS Almaty — Bangkok).
+    expect(flightsForAi(contentsOf('kompas.gds-almaty-bangkok').back)?.[0]).not.toHaveProperty(
+      'seats',
+    );
     expect(flightsForAi(contentsOf('kompas.gds-almaty-bangkok').there)).toBeNull();
     expect(flightsForAi(contentsOf('kompas.gds-almaty-bangkok').back)?.[0]).toMatchObject({
       flight: 'KC932',
@@ -149,6 +154,13 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
       hotel_check_in: null,
       hotel_check_out: null,
     });
+    // A package of two hotels: the days of the first one are not the stay.
+    expect(
+      hotelDatesForAi('2026-12-20', { checkOut: '2026-12-27' }, [
+        hotel('2026-12-21', '2026-12-23'),
+        hotel('2026-12-23', '2026-12-27'),
+      ]),
+    ).toEqual({ hotel_check_in: null, hotel_check_out: null });
   });
 
   it('writes out the price of an extra as the price of the tour, the required ones first', () => {

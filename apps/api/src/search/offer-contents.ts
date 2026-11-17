@@ -26,8 +26,9 @@ import type { StoredOffer } from './search-store.js';
  * `getOfferContents`) for the AI's `get_offer_details` and the card of a tour. Nothing is stored:
  * an answer is kept in the memory of the process OFFER_CONTENTS_TTL_MS — a customer who asks again
  * in the same conversation is answered without the supplier — and callers that come while it is
- * asked share one request. The extras come in the currency of the price only, so the AI names
- * their price as it names the price of the tour, in its currency and in som by the rate of the offer.
+ * asked share one request. The extras come in the currency of the price or in dollars, so the AI
+ * names their price as it names the price of the tour, in its currency and, for the first, in som
+ * by the rate of the offer.
  */
 
 /** How long an answer is used: the seats and the prices of the extras change. */
@@ -38,6 +39,8 @@ export const OFFER_CONTENTS_AI_WAIT_MS = 8_000;
 export const OFFER_CONTENTS_CARD_WAIT_MS = 12_000;
 /** Offers whose answer is kept at most; the oldest is forgotten first. */
 export const OFFER_CONTENTS_KEPT = 500;
+/** How long an answer some request of which failed is used: the next caller asks again soon. */
+export const OFFER_CONTENTS_RETRY_MS = 60 * 1_000;
 
 /** What of an offer the contents need. */
 export type ContentsOffer = Pick<
@@ -105,24 +108,28 @@ const legOf = (flight: SupplierFlight): FlightLeg => ({
 
 /**
  * What the supplier said, as the card and the AI read it: the extras in the currency of the price
- * only (a supplier that prices some of them otherwise, or an offer asked in the currency of its
- * search, leaves the others out), with their som price by the rate of the offer.
+ * or in dollars (any other is left out), each named in the currency it came in, with its som price
+ * by the rate of the offer when it is in the currency of the price (there is no rate of dollars
+ * for a tour in euros).
  */
 export function toOfferContents(
   contents: SupplierOfferContents,
   offer: Pick<StoredOffer, 'currency' | 'fxRate'>,
 ): OfferContentsResponse {
   const currency = offer.currency.trim().toUpperCase();
+  const same = (extra: SupplierExtra): boolean => extra.currency.trim().toUpperCase() === currency;
+  // The currency of the tour or dollars (owner, 2026-11-17: «в долларах тоже можно»); any other is left out.
   const extras = (contents.extras ?? []).filter(
-    (extra) => extra.currency.trim().toUpperCase() === currency,
+    (extra) => same(extra) || extra.currency.trim().toUpperCase() === 'USD',
   );
   const extraOf = (extra: SupplierExtra): PaidExtra => ({
     group: extra.group,
     name: extra.name,
     title: extra.title,
     price: extra.price,
-    currency: offer.currency,
-    priceKgs: offer.fxRate === null ? null : kgsPriceOf(extra.price, offer.fxRate),
+    // As the supplier priced it; the rate of the offer is of the currency of the tour only.
+    currency: same(extra) ? offer.currency : extra.currency.trim().toUpperCase(),
+    priceKgs: offer.fxRate === null || !same(extra) ? null : kgsPriceOf(extra.price, offer.fxRate),
     required: extra.required,
     dateFrom: extra.dateFrom ?? null,
     dateTo: extra.dateTo ?? null,
@@ -192,8 +199,17 @@ export class OfferContents {
         externalId: offer.externalOfferId,
         ...(currencyId === undefined ? {} : { currencyId }),
       });
+      // Every request failed: nothing was said, the supplier did not answer — asked again next time.
+      if (said.failed >= 3) {
+        this.logger.warn({ offerId: offer.id, code: 'failed' }, 'offer contents not read');
+        return UNAVAILABLE;
+      }
       const contents = toOfferContents(said, offer);
-      this.#keep(offer.id, contents);
+      this.#keep(
+        offer.id,
+        contents,
+        said.failed === 0 ? OFFER_CONTENTS_TTL_MS : OFFER_CONTENTS_RETRY_MS,
+      );
       return contents;
     } catch (error) {
       this.logger.warn(
@@ -204,12 +220,12 @@ export class OfferContents {
     }
   }
 
-  #keep(offerId: string, contents: OfferContentsResponse): void {
+  #keep(offerId: string, contents: OfferContentsResponse, ttlMs: number): void {
     this.#kept.delete(offerId);
     if (this.#kept.size >= OFFER_CONTENTS_KEPT) {
       const [oldest] = this.#kept.keys();
       if (oldest !== undefined) this.#kept.delete(oldest);
     }
-    this.#kept.set(offerId, { until: Date.now() + OFFER_CONTENTS_TTL_MS, contents });
+    this.#kept.set(offerId, { until: Date.now() + ttlMs, contents });
   }
 }

@@ -8,6 +8,7 @@ import type {
 import {
   type ContentsOffer,
   contentsCurrencyOf,
+  OFFER_CONTENTS_RETRY_MS,
   OFFER_CONTENTS_TTL_MS,
   OfferContents,
   toOfferContents,
@@ -61,6 +62,7 @@ const SAID: SupplierOfferContents = {
       required: true,
     },
   ],
+  failed: 0,
 };
 
 /** The service over one supplier whose adapter answers `answer`; `asked` — what it was asked. */
@@ -169,13 +171,16 @@ describe('what an offer is made of (stage 9, part 5)', () => {
     );
   });
 
-  it('gives no extras when none is in the currency of the price, and no som price without a rate', () => {
-    const euros = toOfferContents(SAID, { currency: 'EUR', fxRate: null });
-    expect(euros.extras).toBeNull();
+  it('gives the extras in the currency of the price or in dollars, no som price without its rate', () => {
+    // Tenge is never told; dollars are, as they came, with no som price: the rate of the offer is
+    // of its own currency.
+    const euros = toOfferContents(SAID, { currency: 'EUR', fxRate: 91 });
+    expect(euros.extras).toHaveLength(1);
+    expect(euros.extras?.[0]).toMatchObject({ price: 52, currency: 'USD', priceKgs: null });
     const dollars = toOfferContents(SAID, { currency: 'usd', fxRate: null });
     expect(dollars.extras?.[0]).toMatchObject({ price: 52, priceKgs: null });
     const nothing = toOfferContents(
-      { items: null, there: null, back: null, extras: null },
+      { items: null, there: null, back: null, extras: null, failed: 0 },
       { currency: 'USD', fxRate: 87.5 },
     );
     expect(nothing).toEqual({
@@ -240,5 +245,33 @@ describe('what an offer is made of (stage 9, part 5)', () => {
     expect(await service.forOffer(OFFER, 1_000)).toMatchObject({ status: 'found' });
     expect(asked).toHaveLength(2);
     expect(warned).toEqual([{ offerId: OFFER.id, code: 'internal' }]);
+  });
+
+  it('is unavailable when every request of the supplier failed, keeps a part failed a minute only', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const nothing: SupplierOfferContents = {
+      items: null,
+      there: null,
+      back: null,
+      extras: null,
+      failed: 3,
+    };
+    const all = serviceWith(() => Promise.resolve(nothing));
+
+    expect(await all.service.forOffer(OFFER, 1_000)).toMatchObject({ status: 'unavailable' });
+    expect(await all.service.forOffer(OFFER, 1_000)).toMatchObject({ status: 'unavailable' });
+    expect(all.asked).toHaveLength(2);
+    expect(all.warned).toEqual([
+      { offerId: OFFER.id, code: 'failed' },
+      { offerId: OFFER.id, code: 'failed' },
+    ]);
+
+    const part = serviceWith(() => Promise.resolve({ ...SAID, extras: null, failed: 1 }));
+    expect(await part.service.forOffer(OFFER, 1_000)).toMatchObject({ status: 'found' });
+    expect(await part.service.forOffer(OFFER, 1_000)).toMatchObject({ status: 'found' });
+    expect(part.asked).toHaveLength(1);
+    vi.setSystemTime(Date.now() + OFFER_CONTENTS_RETRY_MS + 1);
+    await part.service.forOffer(OFFER, 1_000);
+    expect(part.asked).toHaveLength(2);
   });
 });

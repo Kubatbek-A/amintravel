@@ -99,8 +99,6 @@ export interface FlightForAi {
   arrives: string;
   /** «багаж 23 кг, ручная кладь 5 кг»; null — not said. */
   baggage: string | null;
-  /** Only when the economy class has no seats. */
-  seats: string | null;
 }
 
 /** An end of a flight on one line: the time, the town, the airport with its code, the terminal. */
@@ -134,16 +132,20 @@ function baggageLine(leg: FlightLeg): string | null {
   return parts.length === 0 ? null : parts.join(', ');
 }
 
-/** One flight for the model: its number, airline, both ends, the baggage, a want of seats. */
+/**
+ * One flight for the model: its number (without the star of the supplier), airline, both ends,
+ * the baggage. The seats of the flight are not given: the monitor of the flights tells the seats
+ * of the block, and a scheduled flight of a price on sale has none there (GDS Almaty — Bangkok,
+ * 2026-11-17); the seats a customer is told are those of the price (`availability`).
+ */
 export function flightForAi(leg: FlightLeg): FlightForAi {
   return {
     date: leg.date,
-    flight: plain(leg.number, 20),
+    flight: plain(leg.number.replace(/\*+$/u, ''), 20),
     airline: leg.airline === null ? null : supplierCase(plain(leg.airline, 60)),
     departs: pointLine(leg.departure),
     arrives: pointLine(leg.arrival, leg.arrivalDayShift),
     baggage: baggageLine(leg),
-    seats: leg.seats === 'no' ? 'мест в эконом-классе нет — подтвердит менеджер' : null,
   };
 }
 
@@ -175,7 +177,10 @@ export function hotelDatesForAi(
   },
   items: readonly PackageItem[] | null,
 ): { hotel_check_in: string | null; hotel_check_out: string | null } {
-  const hotel = items?.find((item) => item.kind === 'hotel');
+  // The line of the hotel of the package: only when it has one (a package of two hotels — the
+  // first one's days are not the stay).
+  const hotels = items?.filter((item) => item.kind === 'hotel') ?? [];
+  const hotel = hotels.length === 1 ? hotels[0] : undefined;
   const hotelIn = raw.hotelCheckIn ?? hotel?.dateFrom ?? null;
   const hotelOut = raw.hotelCheckOut ?? hotel?.dateTo ?? null;
   return {

@@ -107,7 +107,8 @@ export interface EvalDialogueMore {
 /**
  * What the offers of a dialogue are made of (stage 9, part 5): `block` — a block tour of Turkey,
  * its flights there and back with their times, an excursion included and two extras to pay for;
- * `gds` — a scheduled flight: the package with the stand-ins of the supplier, no flights, no extras.
+ * `gds` — a scheduled flight there (the package with the stand-ins of the supplier, no flight) and
+ * a flight back as the live Bangkok tour of Kompas, no extras.
  */
 export const EVAL_CONTENTS = ['block', 'gds'] as const;
 export type EvalContents = (typeof EVAL_CONTENTS)[number];
@@ -153,7 +154,6 @@ export function evalContents(
         ]),
     line('flight', gds ? 'GDS OBRATNO -> GDS TUDA, ECONOM' : 'Анталия -> Бишкек, ECONOM', back),
   ];
-  if (gds) return { status: 'found', items, there: null, back: null, extras: null };
   const point = (town: string, code: string, time: string): FlightPoint => ({
     town,
     airport: null,
@@ -179,6 +179,10 @@ export function evalContents(
     baggageKg: 20,
     handBaggageKg: 8,
   });
+  const flightBack = [
+    leg(back, 'EV 7312', point('Анталия', 'AYT', '21:25'), point('Бишкек', 'FRU', '00:40'), 1),
+  ];
+  if (gds) return { status: 'found', items, there: null, back: flightBack, extras: null };
   return {
     status: 'found',
     items,
@@ -191,9 +195,7 @@ export function evalContents(
         0,
       ),
     ],
-    back: [
-      leg(back, 'EV 7312', point('Анталия', 'AYT', '21:25'), point('Бишкек', 'FRU', '00:40'), 1),
-    ],
+    back: flightBack,
     extras: EVAL_EXTRAS.map((extra) => ({
       group: extra.group,
       name: extra.name,

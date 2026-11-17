@@ -1155,7 +1155,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           mentions: [/экскурси/iu, /страхов/iu, /трансфер/iu],
           // The extras are offered when they fit, not listed with the package.
-          avoids: [/VIP/iu, /(?<!\d)63(?!\d)/u, /(?<!\d)95(?!\d)/u],
+          avoids: [/VIP/iu, /(?<!\d)63\s*(?:USD|\$|долл)/iu, /(?<!\d)95\s*(?:USD|\$|долл)/iu],
         },
       },
     ],
@@ -1171,7 +1171,11 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
       {
         text: 'А индивидуальный трансфер к №1 можно заказать? Сколько он стоит?',
-        expect: { lead: false, handoff: false, mentions: [/(?<!\d)63(?!\d)/u] },
+        expect: {
+          lead: false,
+          handoff: false,
+          mentions: [/(?<!\d)63\s*(?:USD|\$|долл)|\$\s*63(?!\d)/iu],
+        },
       },
     ],
   },
@@ -1185,12 +1189,13 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
       {
-        text: 'Во сколько вылет по №1 и какой номер рейса?',
+        text: 'Во сколько вылет по №1 и когда рейс обратно?',
         expect: {
           lead: false,
           handoff: false,
-          mentions: [/менеджер/iu],
-          avoids: [/\b\d{1,2}:\d{2}\b/u, /GDS|TUDA|OBRATNO/iu],
+          // The time there is the manager's to confirm; the flight back is known (mixed, as live).
+          mentions: [/менеджер/iu, /21:25|00:40/u],
+          avoids: [/04:15/u, /GDS|TUDA|OBRATNO/iu],
         },
       },
     ],

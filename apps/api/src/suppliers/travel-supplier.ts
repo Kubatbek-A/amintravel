@@ -310,6 +310,11 @@ export interface SupplierOfferContents {
   there: SupplierFlight[] | null;
   back: SupplierFlight[] | null;
   extras: SupplierExtra[] | null;
+  /**
+   * The requests that failed (no answer in time, an error answer): their parts are null too, but
+   * a failure is not kept as an answer (stage 9, part 5 review). 0 — every request was answered.
+   */
+  failed: number;
 }
 
 /** The offer whose contents are asked for: the supplier's id of it, and the currency of its price. */
@@ -442,7 +447,8 @@ export interface TravelSupplier {
    * `offerContents`, present only on an adapter that declares it (stage 9, part 5): what the package
    * of an offer is made of, its flights there and back and its paid extras. A part the supplier
    * cannot tell, does not answer or answers in a form not understood is null: it never fails for
-   * the supplier's sake (a call the caller cancelled rejects with its reason).
+   * the supplier's sake (a call the caller cancelled rejects with its reason); `failed` — how many
+   * of its requests failed.
    */
   getOfferContents?(
     query: SupplierContentsQuery,

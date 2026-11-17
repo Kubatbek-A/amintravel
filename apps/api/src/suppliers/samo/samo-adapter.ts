@@ -492,14 +492,15 @@ export class SamoAdapter implements TravelSupplier {
       query.currencyId === undefined
         ? {}
         : this.#params('SearchTour_ADDITIONAL_SERVICES', { CURRENCY: query.currencyId });
+    const reveals = (text: string): boolean => this.transport.revealsCredentials(text);
     const [items, flights, extras] = await Promise.all([
-      this.#optional('SearchTour_PACKET', params, options, readPackage),
+      this.#optional('SearchTour_PACKET', params, options, (value) => readPackage(value, reveals)),
       this.#optional('FreightMonitor_FREIGHTSBYPACKET', params, options, readFlights),
       this.#optional(
         'SearchTour_ADDITIONAL_SERVICES',
         { ...params, ...currency },
         options,
-        readExtras,
+        (value) => readExtras(value, reveals),
       ),
     ]);
     return {
@@ -507,6 +508,7 @@ export class SamoAdapter implements TravelSupplier {
       there: flights?.there ?? null,
       back: flights?.back ?? null,
       extras: extras ?? null,
+      failed: [items, flights, extras].filter((part) => part === undefined).length,
     };
   }
 
