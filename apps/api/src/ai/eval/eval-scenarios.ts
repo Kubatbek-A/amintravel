@@ -61,9 +61,14 @@ export interface EvalScenario {
   hotels?: EvalDialogueMore['hotels'];
   /**
    * Settings of this dialogue in place of those in force (stage 9, part 7): the model chooses the
-   * list (`search.modelPicks`), fewer requests in a pass (`ai.maxToolSteps`).
+   * list (`search.modelPicks`), fewer requests in a pass (`ai.maxToolSteps`), the places of the
+   * list (`search.offersForAi` — the server's is not the default: its lists are the dialogue's).
    */
-  settings?: { 'search.modelPicks'?: boolean; 'ai.maxToolSteps'?: number };
+  settings?: {
+    'search.modelPicks'?: boolean;
+    'ai.maxToolSteps'?: number;
+    'search.offersForAi'?: number;
+  };
   /** Amounts in dollars the customer names (a budget): the AI may repeat them. */
   customerAmounts?: readonly number[];
   /**
@@ -75,6 +80,8 @@ export interface EvalScenario {
   steps: readonly EvalStep[];
 }
 
+/** The dialogues where the model chooses the list (stage 9, part 7): eight places, the default. */
+const PICKS = { 'search.modelPicks': true, 'search.offersForAi': 8 } as const;
 const SEARCH_RU =
   'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца, бюджет до 2000 долларов.';
 /**
@@ -1391,13 +1398,15 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
   },
   // Stage 9, part 7: the model chooses the list from more hotels than it holds, by what the customer
   // said; the code keeps the cheapest (and for a family, the variant with a bed of the child's own).
+  // The list has the places of the default setting whatever the server's (live check: 5 there, and
+  // the code's list of ru-77 had no room for Alanya Crest Resort, the eighth by price).
   {
     id: 'ru-74-picks-day-flight',
     language: 'ru',
     supply: 'found',
     recheck: 'same',
     hotels: 'many',
-    settings: { 'search.modelPicks': true },
+    settings: PICKS,
     steps: [
       {
         text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Ночью лететь не хотим — только дневные рейсы.',
@@ -1431,7 +1440,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     supply: 'found',
     recheck: 'same',
     hotels: 'many',
-    settings: { 'search.modelPicks': true },
+    settings: PICKS,
     choices: {
       'Kemer Pine Hotel': {
         why: [],
@@ -1460,7 +1469,9 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     },
     steps: [
       {
-        text: 'Добрый день! Турция из Бишкека, двое взрослых и ребёнок 6 лет, 7 ночей, вылет в первую неделю следующего месяца. Нам бы подешевле.',
+        // «Подешевле» alone is economy to the model — stars [3], of which this world has none
+        // (live check: nothing found); the customer names 4–5★, and wishes the cheaper of them.
+        text: 'Добрый день! Турция из Бишкека, двое взрослых и ребёнок 6 лет, 7 ночей, вылет в первую неделю следующего месяца. Отель 4 или 5 звёзд, без разницы, но нам бы подешевле.',
         expect: {
           search: true,
           lead: false,
@@ -1480,7 +1491,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     supply: 'found',
     recheck: 'same',
     hotels: 'many',
-    settings: { 'search.modelPicks': true },
+    settings: PICKS,
     steps: [
       {
         text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете?',
@@ -1501,7 +1512,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     supply: 'found',
     recheck: 'same',
     hotels: 'many',
-    settings: { 'search.modelPicks': true, 'ai.maxToolSteps': 2 },
+    settings: { ...PICKS, 'ai.maxToolSteps': 2 },
     customerAmounts: [2000],
     steps: [
       {

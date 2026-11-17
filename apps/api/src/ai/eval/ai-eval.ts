@@ -56,10 +56,87 @@ export interface EvalReplyReport {
   violations: EvalViolation[];
   /** The tools the turn called, in their order. */
   tools: string[];
+  /**
+   * The calls of the turn with their arguments (after the live check of stage 9, part 7: what the
+   * model searched for is the cause to see first), and what a search or a choice came to.
+   */
+  calls: EvalReplyCall[];
   /** The reply as the model wrote it. */
   reply: string;
   /** The list of the offers the code sent after it; null — none. */
   list: string | null;
+}
+
+/** A call of a tool in a turn's texts: its arguments as the model sent them, and its outcome. */
+export interface EvalReplyCall {
+  name: string;
+  /** The arguments, as JSON. */
+  arguments: string;
+  /** The error of the call, if it failed. */
+  error?: string;
+  /**
+   * Of `search_tours`: its status (`found`, `nothing_found`, `choose`, …), the offers found, the
+   * candidates given to the model (0 — none, the code's list), and who made the list: `code`, or
+   * `choose_offers`'s `chosen_by` after it (null — not called).
+   */
+  search?: { status: string; found: number | null; candidates: number; chosenBy: string | null };
+  /** Of `choose_offers`: `chosen_by` and why a choice was not taken (`choice_refused`). */
+  choice?: { chosenBy: string | null; refused: string | null };
+}
+
+/** What the texts of a turn say of its calls (stage 9, part 7 after the live check). */
+export function replyCalls(calls: readonly EvalToolCall[]): EvalReplyCall[] {
+  const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+  return calls.map((call, at) => {
+    const reply: EvalReplyCall = { name: call.name, arguments: JSON.stringify(call.input) };
+    if (call.error !== undefined) reply.error = call.error;
+    const output = call.output ?? {};
+    if (call.name === 'search_tours') {
+      const status = text(output['status']) ?? 'none';
+      const candidates = Array.isArray(output['candidates']) ? output['candidates'].length : 0;
+      const choice = calls.slice(at + 1).find((later) => later.name === 'choose_offers');
+      reply.search = {
+        status,
+        found: typeof output['found'] === 'number' ? output['found'] : null,
+        candidates,
+        chosenBy:
+          status === 'choose'
+            ? text(choice?.output?.['chosen_by'])
+            : status === 'found'
+              ? 'code'
+              : null,
+      };
+    }
+    if (call.name === 'choose_offers') {
+      reply.choice = {
+        chosenBy: text(output['chosen_by']),
+        refused: text(output['choice_refused']),
+      };
+    }
+    return reply;
+  });
+}
+
+/** A call as `ai-eval --replies` prints it: the name, the arguments and what it came to. */
+export function replyCallLine(call: EvalReplyCall): string {
+  const outcome = [
+    ...(call.search === undefined
+      ? []
+      : [
+          `status=${call.search.status}`,
+          `found=${call.search.found ?? '-'}`,
+          `candidates=${call.search.candidates}`,
+          `chosen_by=${call.search.chosenBy ?? '-'}`,
+        ]),
+    ...(call.choice === undefined
+      ? []
+      : [
+          `chosen_by=${call.choice.chosenBy ?? '-'}`,
+          ...(call.choice.refused === null ? [] : [`choice_refused=${call.choice.refused}`]),
+        ]),
+    ...(call.error === undefined ? [] : [`error=${call.error}`]),
+  ];
+  return `${call.name} ${call.arguments}${outcome.length === 0 ? '' : ` -> ${outcome.join(' ')}`}`;
 }
 
 /** One dialogue of the run: numbers and codes; the texts of its turns only when asked. */
@@ -296,6 +373,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
           step: at + 1,
           violations: found,
           tools: calls.map((call) => call.name),
+          calls: replyCalls(calls),
           reply: reply.text,
           list: reply.list?.text ?? null,
         });
