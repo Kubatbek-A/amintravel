@@ -16,6 +16,11 @@ export default defineConfig(
     '.claude/',
     '.superpowers/',
     '.playwright-mcp/',
+    // Documents: CI does not run on a push that changes only these (ci.yml paths-ignore); Prettier
+    // leaves them out too (.prettierignore). A script kept there is a note, not code of the project.
+    'docs/',
+    'reports/',
+    'research_notes/',
   ]),
   {
     files: ['**/*.{ts,tsx,mts,cts,js,mjs,cjs}'],

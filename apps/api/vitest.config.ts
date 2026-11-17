@@ -19,7 +19,9 @@ export default defineProject({
     projects: [
       {
         extends: true,
-        test: { name: 'unit', include: ['src/**/*.spec.ts'] },
+        // Next to the code, and in test/ the files that need no database: the SAMO transport and
+        // adapter against the fake SAMO server on a free port (`*.spec.ts`, not `*.int-spec.ts`).
+        test: { name: 'unit', include: ['src/**/*.spec.ts', 'test/**/*.spec.ts'] },
       },
       {
         extends: true,
