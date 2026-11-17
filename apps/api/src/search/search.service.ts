@@ -44,16 +44,11 @@ import {
 import { isBlockTour } from '../destinations/destination-calendar.js';
 import { readOfferRaw } from './offer-details.js';
 import { pickOffers } from './offer-pick.js';
+import { SEARCH_DEADLINE } from './search-deadline.js';
 import { type OfferRecord, SearchStore, type StoredOffer, toOfferSummary } from './search-store.js';
 
-/**
- * How long the suppliers of a search are waited for, all together (stage 2 plan, section 3: a
- * search answers within 30 seconds; the rest of the 30 s is for reading the catalog and storing
- * the results). A request still running then is cancelled and counts as `timeout`.
- */
-export const SEARCH_DEADLINE_MS = 25_000;
-/** The token of the deadline, so a test can shorten it. */
-export const SEARCH_DEADLINE = Symbol('SEARCH_DEADLINE');
+/** The deadline of a search, in a module of its own (stage 9, part 6): HotelVariants reads it too. */
+export { SEARCH_DEADLINE, SEARCH_DEADLINE_MS } from './search-deadline.js';
 
 /** A request the server refuses after reading it (a date that has passed): an HTTP 400. */
 export class SearchQueryError extends Error {

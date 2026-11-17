@@ -16,7 +16,7 @@ import type { SupplierOffer } from '../suppliers/travel-supplier.js';
 import { normalizeName } from './search-plan.js';
 import { compareOffers, hotelKeyOf, keepsOffer, toOfferRecord } from './search-results.js';
 import { type OfferRecord, SearchStore, type StoredOffer, toOfferSummary } from './search-store.js';
-import { SEARCH_DEADLINE } from './search.service.js';
+import { SEARCH_DEADLINE } from './search-deadline.js';
 
 /*
  * The variants of a hotel for the AI (stage 6, part 5e; the owner's case of 2026-10-28: Milana
@@ -76,6 +76,10 @@ export type HotelVariantsResult =
     }
   | { kind: 'unknown_offer' }
   | { kind: 'failed'; error: SupplierErrorKind };
+
+/** The search of the variants of a hotel (`storedVariants`), or why there is none. */
+export type StoredVariants =
+  { kind: 'found'; search: Search; cached: boolean } | { kind: 'failed'; error: SupplierErrorKind };
 
 /** Where HotelVariants writes its lines (ids, codes and numbers). PinoLogger fits it. */
 export interface HotelVariantsLogger {
@@ -175,11 +179,25 @@ export class HotelVariants {
     offerId: string,
     options: HotelVariantsOptions = {},
   ): Promise<HotelVariantsResult> {
-    const started = performance.now();
     const offer = await this.store.findOffer(offerId);
     if (offer === undefined) return { kind: 'unknown_offer' };
     const parent = await this.store.findSearch(offer.searchId);
     if (parent === undefined) return { kind: 'unknown_offer' };
+    const found = await this.storedVariants(offer, parent, options);
+    return found.kind === 'found' ? this.#results(found.search, found.cached) : found;
+  }
+
+  /**
+   * The search of the variants of the hotel of `offer`, an offer of the search `parent`, as
+   * `variantsOf` makes or reuses it — the AI's search studies the hotels of a family's list by it
+   * (stage 9, part 6: OfferStudy). `signal` — the caller's deadline, besides SEARCH_DEADLINE_MS.
+   */
+  async storedVariants(
+    offer: StoredOffer,
+    parent: Pick<Search, 'query'>,
+    options: HotelVariantsOptions & { signal?: AbortSignal } = {},
+  ): Promise<StoredVariants> {
+    const started = performance.now();
     const hash = variantsHash({
       supplierId: offer.supplierId,
       hotelExternalId: offer.hotelExternalId,
@@ -191,7 +209,7 @@ export class HotelVariants {
     const cacheMinutes = await this.settings.get('search.cacheMinutes');
     if (cacheMinutes > 0) {
       const earlier = await this.store.findReusable(hash, cacheMinutes * 60_000);
-      if (earlier) return this.#results(earlier, true);
+      if (earlier) return { kind: 'found', search: earlier, cached: true };
     }
     const supplier = await this.suppliers.findById(offer.supplierId);
     const adapter = supplier?.enabled === true ? this.suppliers.adapterFor(supplier) : undefined;
@@ -201,12 +219,13 @@ export class HotelVariants {
       !adapter.capabilities.has('hotelVariants')
     ) {
       this.logger.info(
-        { offerId, supplier: offer.supplierCode, error: 'unavailable' },
+        { offerId: offer.id, supplier: offer.supplierCode, error: 'unavailable' },
         'hotel variants not asked',
       );
       return { kind: 'failed', error: 'unavailable' };
     }
-    const deadline = AbortSignal.timeout(this.deadlineMs);
+    const own = AbortSignal.timeout(this.deadlineMs);
+    const deadline = options.signal === undefined ? own : AbortSignal.any([own, options.signal]);
     let rows: SupplierOffer[];
     try {
       ({ items: rows } = await adapter.listHotelVariants(
@@ -223,7 +242,10 @@ export class HotelVariants {
       const code: SupplierErrorKind | undefined =
         error instanceof SupplierError ? error.code : deadline.aborted ? 'timeout' : undefined;
       if (code === undefined) throw error;
-      this.logger.info({ offerId, supplier: supplier.code, error: code }, 'hotel variants failed');
+      this.logger.info(
+        { offerId: offer.id, supplier: supplier.code, error: code },
+        'hotel variants failed',
+      );
       return { kind: 'failed', error: code };
     }
     const rates = await this.settings.get('business.kgsRates');
@@ -261,7 +283,7 @@ export class HotelVariants {
     });
     this.logger.info(
       {
-        offerId,
+        offerId: offer.id,
         searchId: search.id,
         supplier: supplier.code,
         rows: rows.length,
@@ -270,7 +292,7 @@ export class HotelVariants {
       },
       'hotel variants done',
     );
-    return this.#results(search, false);
+    return { kind: 'found', search, cached: false };
   }
 
   /** The first HOTEL_VARIANTS_FOR_AI offers of the search of the variants, with the links of the hotel. */
