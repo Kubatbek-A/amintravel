@@ -6,6 +6,7 @@ import {
   type FlightPoint,
   type OfferChoice,
   type OfferContentsResponse,
+  type OfferPickReason,
   type PackageItem,
   type PriorityHotelMark,
   SETTINGS,
@@ -35,11 +36,15 @@ import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
 import type { HotelCandidate, HotelFinder } from '../../search/hotel-finder.js';
 import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hotel-variants.js';
 import type { ContentsOffer, OfferContents } from '../../search/offer-contents.js';
-import { pickOffers } from '../../search/offer-pick.js';
+import { pickCandidates } from '../../search/offer-pick.js';
 import { looseName } from '../../search/search-catalog.js';
 import { addDays, dateIn, normalizeName, SEARCH_TIME_ZONE } from '../../search/search-plan.js';
 import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
-import { type SearchOptions, SearchQueryError } from '../../search/search.service.js';
+import {
+  type AiSearchResponse,
+  type SearchOptions,
+  SearchQueryError,
+} from '../../search/search.service.js';
 import {
   type AiContext,
   assembleContext,
@@ -115,6 +120,11 @@ export interface EvalDialogueMore {
    * what the study says of the offer listed; none — no hotel was studied.
    */
   choices?: Readonly<Record<string, OfferChoice>>;
+  /**
+   * The hotels of Turkey of the dialogue (stage 9, part 7): `many` — EVAL_MANY_HOTELS, more than a
+   * list holds, each with the time of its flight there; none — EVAL_HOTELS.
+   */
+  hotels?: 'many';
 }
 
 /**
@@ -277,6 +287,121 @@ export const EVAL_THAILAND_HOTELS = [
     price: 2_461,
   },
 ] as const;
+/**
+ * The hotels of Turkey of a dialogue of `hotels: 'many'` (stage 9, part 7): twelve, more than a list
+ * holds, each with the time of its flight there — five of them in the deep of the night, the
+ * cheapest among them; made up, at prices nobody could guess.
+ */
+export const EVAL_MANY_HOTELS = [
+  {
+    hotel: 'Kemer Pine Hotel',
+    resort: 'Кемер',
+    stars: 4,
+    room: 'Standard',
+    meal: 'AI',
+    price: 1_047,
+    time: '02:35',
+  },
+  {
+    hotel: 'Side Garden Resort',
+    resort: 'Сиде',
+    stars: 4,
+    room: 'Standard',
+    meal: 'AI',
+    price: 1_093,
+    time: '10:20',
+  },
+  {
+    hotel: 'Alanya Sunset Hotel',
+    resort: 'Аланья',
+    stars: 4,
+    room: 'Standard',
+    meal: 'AI',
+    price: 1_129,
+    time: '03:10',
+  },
+  {
+    hotel: 'Belek Dune Resort',
+    resort: 'Белек',
+    stars: 4,
+    room: 'Superior',
+    meal: 'AI',
+    price: 1_176,
+    time: '11:45',
+  },
+  {
+    hotel: 'Lara Coral Hotel',
+    resort: 'Анталья',
+    stars: 4,
+    room: 'Standard',
+    meal: 'UAI',
+    price: 1_238,
+    time: '01:55',
+  },
+  {
+    hotel: 'Kemer Cedar Club',
+    resort: 'Кемер',
+    stars: 5,
+    room: 'Standard',
+    meal: 'AI',
+    price: 1_301,
+    time: '14:05',
+  },
+  {
+    hotel: 'Side Marina Palace',
+    resort: 'Сиде',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'UAI',
+    price: 1_367,
+    time: '02:50',
+  },
+  {
+    hotel: 'Alanya Crest Resort',
+    resort: 'Аланья',
+    stars: 5,
+    room: 'Superior',
+    meal: 'UAI',
+    price: 1_429,
+    time: '09:30',
+  },
+  {
+    hotel: 'Belek Royal Gardens',
+    resort: 'Белек',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'UAI',
+    price: 1_512,
+    time: '13:20',
+  },
+  {
+    hotel: 'Lara Grand Bay',
+    resort: 'Анталья',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'UAI',
+    price: 1_586,
+    time: '04:20',
+  },
+  {
+    hotel: 'Kemer Riviera Palace',
+    resort: 'Кемер',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'UAI',
+    price: 1_673,
+    time: '15:10',
+  },
+  {
+    hotel: 'Belek Imperial Resort',
+    resort: 'Белек',
+    stars: 5,
+    room: 'Suite',
+    meal: 'UAI',
+    price: 1_759,
+    time: '16:15',
+  },
+] as const;
 /** A hotel of the test dialogues. */
 interface EvalHotel {
   hotel: string;
@@ -285,6 +410,8 @@ interface EvalHotel {
   room: string;
   meal: string;
   price: number;
+  /** The time of the flight there of its tours (stage 9, part 7); none — the dialogue's. */
+  time?: string;
 }
 /** Names as spelled loosely, as the catalog reads them (looseName). */
 const sameLoosely = (one: string, other: string): boolean => looseName(one) === looseName(other);
@@ -735,7 +862,7 @@ export class EvalWorld {
     ];
   }
 
-  search(query: SearchQuery, options: SearchOptions = {}): Promise<SearchResponse> {
+  search(query: SearchQuery, options: SearchOptions = {}): Promise<AiSearchResponse> {
     const now = this.config.now();
     if (query.checkIn.from < dateIn(SEARCH_TIME_ZONE, now)) {
       return Promise.reject(
@@ -767,7 +894,9 @@ export class EvalWorld {
     const sold: readonly EvalHotel[] =
       routed !== undefined && !sameLoosely(routed[0], EVAL_COUNTRY)
         ? EVAL_THAILAND_HOTELS
-        : EVAL_HOTELS;
+        : dialogue.more.hotels === 'many'
+          ? EVAL_MANY_HOTELS
+          : EVAL_HOTELS;
     const resorts = [...new Set(sold.map((hotel) => hotel.resort))].sort();
     const strangeResorts = query.resorts.filter((resort) => !known(resort, resorts));
     if (strangeResorts.length > 0) return unknown('resorts', strangeResorts, resorts);
@@ -788,7 +917,7 @@ export class EvalWorld {
     };
     const hotels: readonly EvalHotel[] =
       dialogue.supply !== 'found' ||
-      (!sameName(query.country, EVAL_COUNTRY) && sold === EVAL_HOTELS)
+      (!sameName(query.country, EVAL_COUNTRY) && sold !== EVAL_THAILAND_HOTELS)
         ? []
         : sold
             .filter(
@@ -811,53 +940,66 @@ export class EvalWorld {
         index + 1,
         now,
       );
+      // The time of the flight there: the hotel's own (stage 9, part 7), or the dialogue's.
+      const time =
+        hotel.time ?? (dialogue.more.flightTimes === true ? EVAL_DEPARTURE_TIME : undefined);
       const offer =
-        dialogue.more.flightTimes === true
-          ? {
+        time === undefined
+          ? made
+          : {
               ...made,
               raw: {
-                departureTimes: [EVAL_DEPARTURE_TIME],
+                departureTimes: [time],
                 checkOut: addDays(made.checkIn, made.nights),
               },
-            }
-          : made;
+            };
       this.#offers.set(offer.id, offer);
       return offer;
     });
     supplier.offers = offers.length;
     // The AI's list is picked as the real search picks it (stage 9, part 3); no hotel is rated.
     // The agency's hotels of the dialogue (stage 10, part 1): the places of the default setting.
+    // The candidates the model chooses from (stage 9, part 7): the places the default setting
+    // studies, with the variant studied of each hotel the dialogue has one of.
     const agencyHotels = dialogue.more.agencyHotels ?? {};
     const choices = dialogue.more.choices ?? {};
     for (const [hotel, { note }] of Object.entries(agencyHotels)) {
       this.#agencyNotes.set(`${searchId}\n${hotel}`, note);
     }
-    const picked =
+    const limit = options.pageSize ?? offers.length;
+    const pickable = offers.map((offer) => ({
+      id: offer.id,
+      hotel: offer.hotelName,
+      room: offer.room,
+      meal: offer.meal,
+      stars: offer.stars,
+      price: offer.price,
+      rated: false,
+      block: false,
+      agency: agencyHotels[offer.hotelName]?.mark ?? null,
+      childBed: choices[offer.hotelName]?.childBed ?? null,
+      stored: offer,
+    }));
+    const pick =
       options.forAi === true
-        ? pickOffers(
-            offers.map((offer) => ({
-              id: offer.id,
-              hotel: offer.hotelName,
-              room: offer.room,
-              meal: offer.meal,
-              stars: offer.stars,
-              price: offer.price,
-              rated: false,
-              block: false,
-              agency: agencyHotels[offer.hotelName]?.mark ?? null,
-              stored: offer,
-            })),
+        ? pickCandidates(
+            pickable,
             {
-              limit: options.pageSize ?? offers.length,
+              limit,
               party: query.adults + query.childrenAges.length,
               starsAsked: query.stars,
               mealAsked: query.meals.length > 0,
               agencyPlaces: SETTINGS['search.priorityPlaces'].default,
               childrenAges: query.childrenAges,
             },
+            Math.max(limit, SETTINGS['search.studyHotels'].default),
           )
         : undefined;
-    const page = picked?.map(({ offer }) => offer.stored) ?? offers.slice(0, options.pageSize);
+    // What the AI reads of each offer: of the list, or of every candidate when the model chooses.
+    const described:
+      readonly { offer: (typeof pickable)[number]; why: OfferPickReason }[] | undefined =
+      options.candidates === true ? pick?.candidates : pick?.list;
+    const page = pick?.list.map(({ offer }) => offer.stored) ?? offers.slice(0, options.pageSize);
     return Promise.resolve({
       kind: 'results',
       searchId,
@@ -869,26 +1011,47 @@ export class EvalWorld {
       offers: page.map((offer) =>
         toOfferSummary(offer, evalHotelLink(offer.hotelName), evalTourLink(offer)),
       ),
-      ...(picked === undefined
+      ...(described === undefined
         ? {}
-        : { picks: Object.fromEntries(picked.map(({ offer, why }) => [offer.id, why])) }),
-      ...(picked === undefined || !picked.some(({ offer }) => offer.hotel in agencyHotels)
+        : { picks: Object.fromEntries(described.map(({ offer, why }) => [offer.id, why])) }),
+      ...(described === undefined || !described.some(({ offer }) => offer.hotel in agencyHotels)
         ? {}
         : {
             agencyNotes: Object.fromEntries(
-              picked
+              described
                 .filter(({ offer }) => offer.hotel in agencyHotels)
                 .map(({ offer }) => [offer.id, agencyHotels[offer.hotel]!.note]),
             ),
           }),
-      ...(picked === undefined || !picked.some(({ offer }) => offer.hotel in choices)
+      ...(described === undefined || !described.some(({ offer }) => offer.hotel in choices)
         ? {}
         : {
             choices: Object.fromEntries(
-              picked
+              described
                 .filter(({ offer }) => offer.hotel in choices)
                 .map(({ offer }) => [offer.id, choices[offer.hotel]!]),
             ),
+          }),
+      ...(pick === undefined || options.candidates !== true
+        ? {}
+        : {
+            candidates: {
+              offers: pick.candidates.map(({ offer }) => ({
+                ...offer.stored,
+                hotelLink: evalHotelLink(offer.stored.hotelName),
+              })),
+              list: pick.list.map(({ offer }) => offer.id),
+              required: Object.fromEntries(
+                pick.candidates.flatMap(({ offer, required }) =>
+                  required === null ? [] : [[offer.id, required] as const],
+                ),
+              ),
+              putBack: Object.fromEntries(
+                pick.candidates.flatMap(({ offer, putBack }) =>
+                  putBack === null ? [] : [[offer.id, putBack] as const],
+                ),
+              ),
+            },
           }),
     });
   }
@@ -896,6 +1059,34 @@ export class EvalWorld {
   /** What the agency says of the hotel of an offer (PriorityHotels' `noteFor`, stage 10, part 1). */
   noteFor(offer: { searchId: string; hotelName: string }): Promise<string | null> {
     return Promise.resolve(this.#agencyNotes.get(`${offer.searchId}\n${offer.hotelName}`) ?? null);
+  }
+
+  /**
+   * The AI's list as the offers of one search (SearchService's `aiList`, stage 9, part 7): the
+   * code's list of the search as it is; the model's choice, or a list with offers of other searches,
+   * as a search of its own — new offers of the same tours, with what the agency says of their
+   * hotels and the city of the departure.
+   */
+  aiList(
+    searchId: string,
+    offers: readonly StoredOffer[],
+    options: { own: boolean },
+  ): Promise<StoredOffer[]> {
+    if (!options.own && offers.every((offer) => offer.searchId === searchId)) {
+      return Promise.resolve([...offers]);
+    }
+    const listId = randomUUID();
+    const departure = this.#departures.get(searchId);
+    if (departure !== undefined) this.#departures.set(listId, departure);
+    return Promise.resolve(
+      offers.map((offer, at) => {
+        const note = this.#agencyNotes.get(`${offer.searchId}\n${offer.hotelName}`);
+        if (note !== undefined) this.#agencyNotes.set(`${listId}\n${offer.hotelName}`, note);
+        const copy: StoredOffer = { ...offer, id: randomUUID(), searchId: listId, rank: at + 1 };
+        this.#offers.set(copy.id, copy);
+        return copy;
+      }),
+    );
   }
 
   /**
