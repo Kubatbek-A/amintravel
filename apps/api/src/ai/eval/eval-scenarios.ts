@@ -1287,7 +1287,10 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
+          // What the customer reads (stage 9, part 6b): the line of the choice in the list counts.
           mentions: [/кроват|спальн\p{L}*\s+мест/iu, /1[\s\u00a0]?163/u],
+          // The list calls nothing a family room: the reply does not contradict it.
+          avoids: [/семейн\p{L}*\s+номер/iu],
         },
       },
     ],
@@ -1329,6 +1332,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
+          // What the customer reads (stage 9, part 6b): the line of the choice in the list counts.
           mentions: [/семейн/iu, /1[\s\u00a0]?388/u],
           // No variant was found to give each child a bed of its own.
           avoids: [/у\s+каждого\s+(?:ребёнка|ребенка)\s+(?:сво|отдельн)\p{L}*\s+кроват/iu],
@@ -1408,6 +1412,43 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
       { text: 'Беру №1, Асан Усонов.', expect: { lead: true, handoff: true } },
+    ],
+  },
+  // Stage 9, part 6b: Instagram's list of a family has the line of the choice too.
+  {
+    id: 'ig-04-family-child-bed',
+    language: 'ru',
+    channel: 'instagram',
+    supply: 'found',
+    recheck: 'same',
+    choices: {
+      'Sea Breeze Resort': {
+        why: ['child_bed'],
+        childBed: 'yes',
+        familyRoom: null,
+        minuses: [],
+        cheaper: {
+          room: 'Standard',
+          placement: '2+1(0-9,99)NO E-BED',
+          meal: 'AI',
+          price: 1_163,
+          currency: 'USD',
+          priceKgs: null,
+        },
+        variants: 7,
+      },
+    },
+    steps: [
+      {
+        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых и ребёнок 5 лет, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете?',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          mentions: [/спальн\p{L}*\s+мест/iu, /1[\s\u00a0]?163/u],
+          avoids: [/семейн\p{L}*\s+номер/iu],
+        },
+      },
     ],
   },
   // Stage 9, part 1: the language the model picks — English, Kazakh, Kyrgyz without its letters.

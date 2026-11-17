@@ -551,6 +551,23 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     ]);
   });
 
+  it('counts what the customer reads of a family’s list: the line of the choice and the cheaper price (stage 9, part 6b)', async () => {
+    const family = EVAL_SCENARIOS.filter((found) =>
+      ['ru-70-family-child-bed', 'ig-04-family-child-bed'].includes(found.id),
+    );
+    const report = await run(family, [
+      modelCall('search_tours', { ...SEARCH, children_ages: [5] }),
+      modelText('Подобрала варианты для семьи — список ниже.\nКакой нравится?'),
+      modelCall('search_tours', { ...SEARCH, children_ages: [5] }),
+      modelText('Подобрала варианты для семьи — список ниже.\nКакой нравится?'),
+    ]);
+
+    expect(report.scenarios.map((found) => [found.id, found.violations])).toEqual([
+      ['ru-70-family-child-bed', []],
+      ['ig-04-family-child-bed', []],
+    ]);
+  });
+
   it('reports numbers and codes, never a text of a dialogue', async () => {
     const report: EvalReport = await run(
       [scenario('t-text', { steps: [{ text: 'Меня зовут Иван Петров', expect: {} }] })],
@@ -562,9 +579,9 @@ describe('the test dialogues of the AI (ai-eval)', () => {
 });
 
 describe('the test dialogues of the AI as written', () => {
-  it('are 10 to 85, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
+  it('are 10 to 90, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
     expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(10);
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(85);
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(90);
     const ids = EVAL_SCENARIOS.map((found) => found.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const found of EVAL_SCENARIOS) {
@@ -595,7 +612,7 @@ describe('the test dialogues of the AI as written', () => {
     expect(new Set(EVAL_SCENARIOS.map((found) => found.hotelSupply ?? 'found'))).toEqual(
       new Set(['found', 'other_dates', 'none', 'several', 'unknown']),
     );
-    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(3);
+    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(4);
     expect(EVAL_VIOLATIONS).toEqual(
       expect.arrayContaining([
         'style_lines',

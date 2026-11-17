@@ -584,7 +584,12 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
   });
 
   it('tells the model why the variant of a hotel suits a family, and its cheaper variant (stage 9, part 6)', async () => {
-    const family = { ...OFFER, room: 'FAMILY ROOM (KING+SINGLE BED)', price: 2_496.56 };
+    const family = {
+      ...OFFER,
+      room: 'FAMILY ROOM (KING+SINGLE BED)',
+      price: 2_496.56,
+      childrenAges: [5],
+    };
     const other = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', price: 2_700 };
 
     const result = await toolsFinding({
@@ -618,13 +623,20 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
         ],
         cheaper:
           'Standard Room / 2+1(0-9,99)No E-Bed, RO — 2 349 USD: ребёнок без отдельной кровати',
+        list_line:
+          '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку — 2 349 USD',
       },
       null,
     ]);
+    // The customer's list has the line under the room of №1, before its price (stage 9, part 6b).
+    expect(result.list!.text).toContain(
+      '\n👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку — 2 349 USD\n2 497 USD\n',
+    );
     const description = toolsFinding(resultsOf([])).definitions.find(
       (definition) => definition.name === 'search_tours',
     )!.description;
     expect(description).toContain('room_choice — ');
+    expect(description).toContain('list_line — ');
     expect(description).toContain('отдельную кровать ребёнку и семейный номер не обещай');
   });
 
