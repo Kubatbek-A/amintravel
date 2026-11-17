@@ -39,6 +39,18 @@ describe('the workflows of CI', () => {
     expect(list(workflow('docs.yml'), 'paths')).toEqual(documents);
   });
 
+  it('the deploy treats as documents exactly what CI leaves out', () => {
+    expect(workflow('deploy.yml')).toContain(
+      "grep -vqE '(\\.md$|^docs/|^reports/|^research_notes/)'",
+    );
+    expect(list(ci, 'paths-ignore')).toEqual([
+      '**.md',
+      'docs/**',
+      'reports/**',
+      'research_notes/**',
+    ]);
+  });
+
   it('the deploy waits for the workflow named CI, all of whose jobs must pass', () => {
     expect(ci).toMatch(/^name: CI$/m);
     expect(workflow('deploy.yml')).toMatch(/^ {4}workflows: \[CI\]$/m);

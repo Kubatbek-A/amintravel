@@ -43,19 +43,32 @@ jobs:
           persist-credentials: false
 
       # Re-running an old Deploy run must not put an old release back: only the commit main points
-      # to now is deployed.
+      # to now is deployed — or a commit followed in main by changes to documents only, which start
+      # no CI (ci.yml paths-ignore): its code is still the newest code of main.
       - name: Still the newest commit of main?
         id: current
         env:
           TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           main=$(git ls-remote "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
           [ -n "$main" ] || { echo "::error::cannot read the head of main"; exit 1; }
+          current=false
           if [ "$main" = "$SHA" ]; then
+            current=true
+          else
+            # "-" when main does not descend from this commit or the compare lists 300 files or more.
+            changed=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...$main" \
+              --jq 'if .status == "ahead" and (.files | length) < 300 then .files[].filename else "-" end')
+            if [ -n "$changed" ] && ! grep -vqE '(\.md$|^docs/|^reports/|^research_notes/)' <<<"$changed"; then
+              current=true
+            fi
+          fi
+          if [ "$current" = true ]; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::$SHA is no longer the head of main ($main): not deployed"
+            echo "::notice::$SHA is no longer the newest code of main ($main): not deployed"
             echo "current=false" >> "$GITHUB_OUTPUT"
           fi
 

@@ -48,9 +48,9 @@ Workflow `CI` (имя и механизм выкладки прежние: `depl
 | `e2e` | свой PostgreSQL; `pnpm build`, `bash scripts/e2e-smoke.sh` | ~1:30 |
 | `images` | без изменений | ~2:30 |
 
-`paths-ignore` у `CI`: `**.md`, `docs/**`, `reports/**`, `research_notes/**` — push, где менялись только такие файлы, `CI` не запускает, значит, и `Deploy` (он идёт только после `CI`). Формат таких документов проверяет новый лёгкий workflow `Docs` (`paths` — тот же список; `pnpm format:check`), иначе неформатированный корневой `.md` сломал бы следующий push с кодом. Push с кодом и документами запускает оба (у `Docs` лишняя минута раннера — цена простоты).
+`paths-ignore` у `CI`: `**.md`, `docs/**`, `reports/**`, `research_notes/**` — push, где менялись только такие файлы, `CI` не запускает, значит, и `Deploy` (он идёт только после `CI`). Формат `.md` вне `docs/`, `reports/`, `research_notes/` (эти три Prettier не проверяет, `.prettierignore`) проверяет новый лёгкий workflow `Docs` (`paths` — тот же список; `pnpm format:check`), иначе неформатированный корневой `.md` сломал бы следующий push с кодом. Код в `docs/` исключён из ESLint (`eslint.config.js`), чтобы push только с документами действительно ничего не пропускал. Push с кодом и документами запускает оба (у `Docs` лишняя минута раннера — цена простоты). Но push только с документами после push кода `CI` не запускает, а значит, и `Deploy` для этого кода не будет, если выкладка проверяет «коммит — последний в `main`»: поэтому шаг `Still the newest commit of main?` в `deploy.yml` считает код текущим и тогда, когда после коммита в `main` изменены только документы (те же четыре пути, `gh api compare`).
 
-Новый тест `deploy/test/ci-workflows.spec.ts` держит это вместе: список документов у `CI` и `Docs` один и тот же; `Deploy` ждёт workflow с именем `CI`; у каждой поделённой задачи матрица `1…N` совпадает с `/N` команды; команды `test:unit` и `test:integration` вместе покрывают все проекты.
+Новый тест `deploy/test/ci-workflows.spec.ts` держит это вместе: список документов у `CI` и `Docs` один и тот же; `Deploy` ждёт workflow с именем `CI`; шаг выкладки считает документами ровно то, что `CI` пропускает; у каждой поделённой задачи матрица `1…N` совпадает с `/N` команды; команды `test:unit` и `test:integration` вместе покрывают все проекты.
 
 Тесты, которые читают документы или сам `ci.yml`: таких нет (`grep` по `apps`, `packages`, `deploy`, `scripts`: `deploy/test/release-files.spec.ts` читает только `deploy.yml`; упоминания `docs/` и `README` в тестах — в комментариях). `pnpm check` не меняется: одна команда гоняет всё, как раньше.
 
@@ -84,7 +84,7 @@ Workflow `CI` (имя и механизм выкладки прежние: `depl
 | Проект | Было: файлов / тестов | Стало: файлов / тестов |
 | --- | --- | --- |
 | `contracts` | 29 / 343 | 29 / 343 |
-| `deploy` | 7 / 54 | 8 / 58 (+ `ci-workflows.spec.ts`, 4 теста) |
+| `deploy` | 7 / 54 | 8 / 59 (+ `ci-workflows.spec.ts`, 5 тестов) |
 | `admin` | 86 / 650 | 86 / 650 |
 | `api (unit)` | 142 / 1 587 | 150 / 1 742 (+8 файлов, +155 тестов из интеграционного) |
 | `api (integration)` | 208 / 2 111 | 200 / 1 956 |
@@ -233,7 +233,7 @@ Expected: без ошибок.
 
 **Files:**
 - Create: `deploy/test/ci-workflows.spec.ts`, `.github/workflows/docs.yml`
-- Modify: `.github/workflows/ci.yml` (весь файл), `package.json` (весь файл)
+- Modify: `.github/workflows/ci.yml` (весь файл), `package.json` (весь файл), `.github/workflows/deploy.yml` (шаг `Still the newest commit of main?`), `eslint.config.js` (`globalIgnores`)
 
 - [ ] **Step 1: Убедиться, что основа — та, на которой написан план**
 
@@ -243,6 +243,8 @@ Run:
 while read -r hash file; do [ "$(git hash-object "$file")" = "$hash" ] || echo "ОТЛИЧАЕТСЯ: $file"; done <<'EOF'
 b5d9c18f97a435077a1655927427e2b3e4b8f73a .github/workflows/ci.yml
 a64331a09e86eddd6812b5805b83bdc50bc3611a package.json
+d6c5e7d21580cc3020a1761f517b27e098840208 .github/workflows/deploy.yml
+600d170674776e3cea517bb2e907e50edc7024b7 eslint.config.js
 EOF
 ```
 
@@ -294,6 +296,18 @@ describe('the workflows of CI', () => {
     expect(list(workflow('docs.yml'), 'paths')).toEqual(documents);
   });
 
+  it('the deploy treats as documents exactly what CI leaves out', () => {
+    expect(workflow('deploy.yml')).toContain(
+      "grep -vqE '(\\.md$|^docs/|^reports/|^research_notes/)'",
+    );
+    expect(list(ci, 'paths-ignore')).toEqual([
+      '**.md',
+      'docs/**',
+      'reports/**',
+      'research_notes/**',
+    ]);
+  });
+
   it('the deploy waits for the workflow named CI, all of whose jobs must pass', () => {
     expect(ci).toMatch(/^name: CI$/m);
     expect(workflow('deploy.yml')).toMatch(/^ {4}workflows: \[CI\]$/m);
@@ -329,7 +343,7 @@ describe('the workflows of CI', () => {
 
 Run: `pnpm vitest run --project deploy deploy/test/ci-workflows.spec.ts 2>&1 | grep -E '✓|×|Test Files|Tests '`
 
-Expected: FAIL — `Tests  3 failed | 1 passed (4)`: `expected [] to deeply equal [ '**.md', 'docs/**', …(2) ]` (`paths-ignore` в `ci.yml` нет), `expected [] to deeply equal [ 'unit', 'integration' ]` (`matrix.shard` нет), `expected undefined to be 'vitest run --project \'!api (integrat…'` (`test:unit` нет); проходит только тест про `Deploy`.
+Expected: FAIL — `Tests  4 failed | 1 passed (5)`: `expected [] to deeply equal [ '**.md', 'docs/**', …(2) ]` (`paths-ignore` в `ci.yml` нет), `expected '…' to contain 'grep -vqE …'` (шаг выкладки ещё не считает документы), `expected [] to deeply equal [ 'unit', 'integration' ]` (`matrix.shard` нет), `expected undefined to be 'vitest run --project \'!api (integrat…'` (`test:unit` нет); проходит только тест про workflow `CI` у `Deploy`.
 
 - [ ] **Step 4: Команды `test:unit` и `test:integration`**
 
@@ -628,7 +642,58 @@ jobs:
       - run: pnpm format:check
 ```
 
-- [ ] **Step 7: Тест проходит; части покрывают всё**
+- [ ] **Step 7: Выкладка не теряет код из-за документов; документы вне ESLint**
+
+В `.github/workflows/deploy.yml` замените шаг `Still the newest commit of main?` вместе с комментарием над ним (от строки `# Re-running an old Deploy run…` до строки перед `- name: Image names`) на:
+
+```yaml
+      # Re-running an old Deploy run must not put an old release back: only the commit main points
+      # to now is deployed — or a commit followed in main by changes to documents only, which start
+      # no CI (ci.yml paths-ignore): its code is still the newest code of main.
+      - name: Still the newest commit of main?
+        id: current
+        env:
+          TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          main=$(git ls-remote "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
+          [ -n "$main" ] || { echo "::error::cannot read the head of main"; exit 1; }
+          current=false
+          if [ "$main" = "$SHA" ]; then
+            current=true
+          else
+            # "-" when main does not descend from this commit or the compare lists 300 files or more.
+            changed=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...$main" \
+              --jq 'if .status == "ahead" and (.files | length) < 300 then .files[].filename else "-" end')
+            if [ -n "$changed" ] && ! grep -vqE '(\.md$|^docs/|^reports/|^research_notes/)' <<<"$changed"; then
+              current=true
+            fi
+          fi
+          if [ "$current" = true ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$SHA is no longer the newest code of main ($main): not deployed"
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+
+```
+
+Права задачи `publish` (`contents: read`) достаточны для `gh api …/compare`.
+
+В `eslint.config.js` в `globalIgnores([…])` после строки `'.playwright-mcp/',` добавьте:
+
+```js
+    // Documents: CI does not run on a push that changes only these (ci.yml paths-ignore); Prettier
+    // leaves them out too (.prettierignore). A script kept there is a note, not code of the project.
+    'docs/',
+    'reports/',
+    'research_notes/',
+```
+
+Проверка условия «только документы» (в `bash`, не `zsh`): вход `README.md`, `docs/a/b.ts`, `reports/x` → документы (`current=true`); `a.md` и `apps/api/src/x.ts` → код (`false`); `-` → `false`.
+
+- [ ] **Step 8: Тест проходит; части покрывают всё**
 
 Run:
 
@@ -637,15 +702,15 @@ pnpm vitest run --project deploy 2>&1 | grep -E 'Test Files|Tests '
 for p in "!api (integration)" "api (integration)"; do pnpm -s vitest list --project "$p" --filesOnly --json 2>/dev/null | node -e 'const a=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(a.length)'; done
 ```
 
-Expected: `Test Files  8 passed (8)`, `Tests  58 passed (58)`; затем `273` и `200` — вместе 473 файла, все файлы `pnpm test` (472 + новый `ci-workflows.spec.ts`).
+Expected: `Test Files  8 passed (8)`, `Tests  59 passed (59)`; затем `273` и `200` — вместе 473 файла, все файлы `pnpm test` (472 + новый `ci-workflows.spec.ts`).
 
-- [ ] **Step 8: Типы, линтер, формат, коммит**
+- [ ] **Step 9: Типы, линтер, формат, коммит**
 
 Run:
 
 ```bash
-pnpm typecheck && pnpm eslint deploy/test/ci-workflows.spec.ts && pnpm prettier --check package.json .github deploy/test/ci-workflows.spec.ts
-git add -A package.json .github deploy/test/ci-workflows.spec.ts && git commit -m "ci: the checks run as parallel jobs, the tests split in parts, and a push of documents only runs no tests
+pnpm typecheck && pnpm lint && pnpm prettier --check package.json .github eslint.config.js deploy/test/ci-workflows.spec.ts
+git add -A package.json .github eslint.config.js deploy/test/ci-workflows.spec.ts && git commit -m "ci: the checks run as parallel jobs, the tests split in parts, and a push of documents only runs no tests
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -685,6 +750,20 @@ Expected: без ошибок.
 - **Выкладка**: каждый push, который меняет не только документы, запускает CI — проверки `pnpm check` параллельными задачами: типы, линтер и формат; модульные тесты в трёх частях; интеграционные в семи частях, у каждой свой PostgreSQL в сервис-контейнере; сборка и `scripts/e2e-smoke.sh` (Chrome раннера); сборка обоих образов и запуск образа приложения (миграции, готовность, страница админки). Весь CI — около трёх минут. Push, где менялись только документы (`*.md`, `docs/`, `reports/`, `research_notes/`), CI не запускает — ни тестов, ни выкладки; их формат проверяет workflow «Docs».
 ```
 
+и в том же абзаце замените условие выкладки
+
+```text
+выполняется, только если этот коммит всё ещё последний в `main`
+```
+
+на
+
+```text
+выполняется, только если код этого коммита всё ещё самый новый в `main`: сам коммит — последний, либо после него в `main` только документы (`*.md`, `docs/`, `reports/`, `research_notes/`), которые CI не запускают
+```
+
+и в конце абзаца (первая выкладка после настройки сервера) `(выкладывает, если его коммит всё ещё последний в `main`)` на `(выкладывает, если код его коммита всё ещё самый новый в `main`)`.
+
 Run: `pnpm prettier --check README.md`
 
 Expected: без ошибок.
@@ -701,7 +780,7 @@ Expected: без ошибок.
 
 Run: `pnpm check 2>&1 | tail -15` (база для интеграционных: `pnpm db:up`).
 
-Expected: типы, линтер, формат чисты; `Test Files  473 passed (473)`, `Tests  4749 passed (4749)` (на машине разработчика часть тестов может быть пропущена — те же, что в `main`); сборка без ошибок.
+Expected: типы, линтер, формат чисты; `Test Files  473 passed (473)`, `Tests  4750 passed (4750)` (на машине разработчика часть тестов может быть пропущена — те же, что в `main`); сборка без ошибок.
 
 - [ ] **Step 4: Коммит и push ветки (не `main`)**
 
