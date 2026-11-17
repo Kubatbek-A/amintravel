@@ -201,7 +201,15 @@ describe('probeSupplier', () => {
     });
 
     expect(report.ok).toBe(true);
-    const counts = { items: 8, there: 1, back: 1, extras: 6, failed: 0 };
+    const counts = {
+      items: 8,
+      there: 1,
+      back: 1,
+      thereOptions: null,
+      backOptions: null,
+      extras: 6,
+      failed: 0,
+    };
     expect(report.steps.filter((one) => one.step === 'offer contents')).toEqual([
       expect.objectContaining({ outcome: 'ok', count: 1, contents: counts }),
       expect.objectContaining({ outcome: 'ok', count: 1, contents: counts }),
@@ -249,6 +257,36 @@ describe('probeSupplier', () => {
       said.requests.find((one) => one.action === 'FreightMonitor_FREIGHTSBYPACKET'),
     ).toMatchObject({ outcome: 'unknown', error: { samoCode: 50000 } });
     expect(nothing.steps.at(-1)).toEqual({ step: 'offer contents', ms: 0, outcome: 'skipped' });
+  });
+
+  it('counts the flights of a day to choose from apart, telling no flight (stage 9, part 5b)', async () => {
+    fake.reply('SearchTour_PACKET', { json: { SearchTour_PACKET: [] } });
+    fake.reply('FreightMonitor_FREIGHTSBYPACKET', {
+      json: JSON.parse(
+        readFileSync(
+          path.join(
+            SAMO_FIXTURES_DIR,
+            'details',
+            'kompas.almaty-sharm.3.FreightMonitor_FREIGHTSBYPACKET.json',
+          ),
+          'utf8',
+        ),
+      ) as unknown,
+    });
+    fake.reply('SearchTour_ADDITIONAL_SERVICES', { json: { SearchTour_ADDITIONAL_SERVICES: '' } });
+
+    const report = await probeSupplier('supplier1', credentials(), {
+      ...ARGS,
+      countryId: '23',
+      contents: 1,
+    });
+
+    expect(report.steps.at(-1)).toMatchObject({
+      step: 'offer contents',
+      outcome: 'ok',
+      contents: { there: null, back: null, thereOptions: 2, backOptions: 2, failed: 0 },
+    });
+    expect(JSON.stringify(report)).not.toMatch(/SM882|VSV|Air Cairo|Sunday/u);
   });
 
   it('tells a contents the supplier refused as failed, not as nothing said (stage 9, part 5)', async () => {

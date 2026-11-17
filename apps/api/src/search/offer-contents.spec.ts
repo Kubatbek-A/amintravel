@@ -192,6 +192,34 @@ describe('what an offer is made of (stage 9, part 5)', () => {
     });
   });
 
+  it('asks with the times of the flight there of the price, and gives the flights of a day to choose from (stage 9, part 5b)', async () => {
+    const leg = SAID.there![0]!;
+    const late = { ...leg, number: 'VSV 5314', departure: { ...leg.departure, time: '23:20' } };
+    const { service, asked } = serviceWith(() =>
+      Promise.resolve({ ...SAID, there: null, thereOptions: [leg, late], backOptions: [late] }),
+    );
+    const timed: ContentsOffer = {
+      ...OFFER,
+      raw: { currencyId: '2', departureTimes: ['02:00', '23:20'] },
+    };
+
+    const contents = await service.forOffer(timed, 1_000);
+
+    expect(asked).toEqual([
+      { externalId: '0x0A', currencyId: '2', departureTimes: ['02:00', '23:20'] },
+    ]);
+    expect(contents.there).toBeNull();
+    expect(
+      contents.thereOptions?.map((one) => [one.number, one.departure.time, one.handBaggageKg]),
+    ).toEqual([
+      ['VSV 5229', '02:00', null],
+      ['VSV 5314', '23:20', null],
+    ]);
+    expect(contents.backOptions?.map((one) => one.number)).toEqual(['VSV 5314']);
+    // An offer without the times is asked as before, and the contents have no options.
+    expect(toOfferContents(SAID, OFFER)).not.toHaveProperty('thereOptions');
+  });
+
   it('asks nothing of a supplier switched off or without the capability', async () => {
     for (const supplier of [
       { enabled: false, contents: true },

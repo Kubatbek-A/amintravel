@@ -495,7 +495,10 @@ export class SamoAdapter implements TravelSupplier {
     const reveals = (text: string): boolean => this.transport.revealsCredentials(text);
     const [items, flights, extras] = await Promise.all([
       this.#optional('SearchTour_PACKET', params, options, (value) => readPackage(value, reveals)),
-      this.#optional('FreightMonitor_FREIGHTSBYPACKET', params, options, readFlights),
+      // The flight there among the flights of its day: at a time of the price (stage 9, part 5b).
+      this.#optional('FreightMonitor_FREIGHTSBYPACKET', params, options, (value) =>
+        readFlights(value, query.departureTimes),
+      ),
       this.#optional(
         'SearchTour_ADDITIONAL_SERVICES',
         { ...params, ...currency },
@@ -507,6 +510,8 @@ export class SamoAdapter implements TravelSupplier {
       items: items ?? null,
       there: flights?.there ?? null,
       back: flights?.back ?? null,
+      ...(flights?.thereOptions === undefined ? {} : { thereOptions: flights.thereOptions }),
+      ...(flights?.backOptions === undefined ? {} : { backOptions: flights.backOptions }),
       extras: extras ?? null,
       failed: [items, flights, extras].filter((part) => part === undefined).length,
     };

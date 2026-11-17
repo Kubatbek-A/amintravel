@@ -112,6 +112,24 @@ describe('SamoAdapter: the package, the flights and the paid extras of an offer 
     expect(contents.extras?.[0]).toMatchObject({ price: 190_002, currency: 'KZT' });
   });
 
+  it('takes the flight there at a time of the price among the flights of a day, else tells them as options (stage 9, part 5b)', async () => {
+    fake.reply('SearchTour_PACKET', { json: { SearchTour_PACKET: [] } });
+    fake.reply('FreightMonitor_FREIGHTSBYPACKET', {
+      json: read('kompas.almaty-phuquoc.1.FreightMonitor_FREIGHTSBYPACKET.json'),
+    });
+    fake.reply('SearchTour_ADDITIONAL_SERVICES', { json: { SearchTour_ADDITIONAL_SERVICES: '' } });
+
+    const chosen = await adapter.getOfferContents({ externalId: ID, departureTimes: ['00:05'] });
+    const open = await adapter.getOfferContents({ externalId: ID });
+
+    expect(chosen.there?.map((flight) => flight.number)).toEqual(['VSV 5316']);
+    expect(chosen).not.toHaveProperty('thereOptions');
+    expect(open.there).toBeNull();
+    expect(open.thereOptions?.map((flight) => flight.number)).toEqual(['VSV 5316', 'VSV 5314']);
+    expect(open.back?.map((flight) => flight.number)).toEqual(['VSV 5317']);
+    expect(open).toMatchObject({ items: null, extras: null, failed: 0 });
+  });
+
   it('gives null for a method that fails, keeps the others, and the failure goes to the log of the supplier', async () => {
     serve(fake, BLOCK);
     fake.reply('SearchTour_PACKET', { status: 503, json: { error: 'Service Unavailable' } });

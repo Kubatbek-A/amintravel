@@ -8,7 +8,12 @@ import {
   readFlights,
   readPackage,
 } from './samo-offer-contents.js';
-import { PriceSchema, type SamoPriceContext, toSupplierOffer } from './samo-prices.js';
+import {
+  departureTimesOf,
+  PriceSchema,
+  type SamoPriceContext,
+  toSupplierOffer,
+} from './samo-prices.js';
 
 /** The live answers of 2026-11-17 (`apps/api/test/fixtures/samo/details`, see its README). */
 const DIR = path.resolve(import.meta.dirname, '../../../test/fixtures/samo/details');
@@ -278,7 +283,7 @@ describe('the flights of a live price (FreightMonitor_FREIGHTSBYPACKET, stage 9,
     expect(readFlights(mixed)).toEqual({ there: null, back: null });
   });
 
-  it('tells no flight of more than two routes, nor of a route of several flights', () => {
+  it('tells no flight of more than two routes, and one flight of a route that lists it twice', () => {
     const phuket = answer('kompas.block-almaty-phuket', 'FreightMonitor_FREIGHTSBYPACKET') as {
       routes: { freights: unknown[] }[];
     };
@@ -286,10 +291,12 @@ describe('the flights of a live price (FreightMonitor_FREIGHTSBYPACKET, stage 9,
 
     // A flight inside a combined tour: which one is the way back is a guess.
     expect(readFlights({ routes: [there, there, back] })).toEqual({ there: null, back: null });
-    // A connection, or flights to choose from: one flight of the route is not the whole of it.
-    const twoFlights = { ...there, freights: [...there.freights, ...there.freights] };
-    expect(readFlights({ routes: [twoFlights, back] })).toMatchObject({ there: null });
-    expect(readFlights({ routes: [twoFlights, back] }).back).not.toBeNull();
+    // The same flight twice is one flight, not a choice (stage 9, part 5b).
+    const twice = readFlights({
+      routes: [{ ...there, freights: [...there.freights, ...there.freights] }, back],
+    });
+    expect(twice.there?.map((flight) => flight.number)).toEqual(['VSV 5229']);
+    expect(twice).not.toHaveProperty('thereOptions');
   });
 
   it('reads the form of the documentation, and an empty or failed answer is nothing said', () => {
@@ -444,6 +451,145 @@ describe('the days in the hotel and the currency of a live price (stage 9, part 
     expect(offerOf('kompas.gds-bishkek-antalya')).toMatchObject({
       currency: 'EUR',
       details: { currencyId: '3' },
+    });
+  });
+});
+
+describe('the flight of a price among the flights of a day (FREIGHTSBYPACKET, stage 9, part 5b)', () => {
+  /** The flights of a live row of Kompas, the flight there chosen by the `listTime` of its price. */
+  const flightsOf = (row: string) =>
+    readFlights(
+      answer(`kompas.${row}`, 'FreightMonitor_FREIGHTSBYPACKET'),
+      departureTimesOf(price(`kompas.${row}`)['listTime'] as string),
+    );
+  const numbers = (flights: readonly { number: string }[] | null | undefined) =>
+    flights?.map((flight) => flight.number) ?? null;
+
+  it('takes the flight there whose time the price lists, and tells no options then', () => {
+    const phuquoc = flightsOf('almaty-phuquoc.1');
+
+    expect(phuquoc.there).toEqual([
+      {
+        date: '2026-12-22',
+        number: 'VSV 5316',
+        airline: 'Sunday Airlines',
+        departure: { town: 'Алматы', code: 'ALA', terminal: 'T2', time: '00:05' },
+        arrival: { town: 'Фукуок', code: 'PQC', time: '09:05' },
+        arrivalDayShift: 0,
+        seats: 'yes',
+        baggageKg: 23,
+        handBaggageKg: 5,
+      },
+    ]);
+    expect(numbers(phuquoc.back)).toEqual(['VSV 5317']);
+    expect(phuquoc).not.toHaveProperty('thereOptions');
+    expect(phuquoc).not.toHaveProperty('backOptions');
+  });
+
+  it('gives the flights there as options when the price lists the times of both', () => {
+    const phuquoc = flightsOf('almaty-phuquoc.6');
+    expect(phuquoc.there).toBeNull();
+    expect(numbers(phuquoc.thereOptions)).toEqual(['VSV 5316', 'VSV 5314']);
+    expect(phuquoc.thereOptions?.[1]).toMatchObject({
+      departure: { time: '23:20' },
+      arrival: { time: '08:30' },
+      arrivalDayShift: 1,
+    });
+
+    const sharm = flightsOf('almaty-sharm.1');
+    expect(sharm.there).toBeNull();
+    expect(
+      sharm.thereOptions?.map((flight) => [flight.number, flight.airline, flight.departure.time]),
+    ).toEqual([
+      ['SM882', 'Air Cairo', '10:15'],
+      ['VSV 5291', 'Sunday Airlines', '10:50'],
+    ]);
+    expect(numbers(sharm.back)).toEqual(['SM881']);
+    expect(sharm).not.toHaveProperty('backOptions');
+  });
+
+  it('gives the flights back as options: the price tells no time of the way back', () => {
+    const sharm = flightsOf('almaty-sharm.3');
+    expect(sharm.back).toBeNull();
+    expect(
+      sharm.backOptions?.map((flight) => [
+        flight.number,
+        flight.departure.time,
+        flight.arrival.time,
+        flight.arrivalDayShift,
+      ]),
+    ).toEqual([
+      ['SM881', '00:40', '09:15', 0],
+      ['VSV 5292', '15:50', '00:50', 1],
+    ]);
+
+    const bishkek = flightsOf('bishkek-phuquoc.1');
+    expect(numbers(bishkek.there)).toEqual(['KA777']);
+    expect(bishkek.back).toBeNull();
+    expect(numbers(bishkek.backOptions)).toEqual(['VSV 5259', 'KA778']);
+  });
+
+  it('gives all the flights of the day as options without the times of the price or when none is listed', () => {
+    const value = answer('kompas.almaty-phuquoc.1', 'FreightMonitor_FREIGHTSBYPACKET');
+    for (const times of [[], ['12:00']]) {
+      const flights = readFlights(value, times);
+
+      expect(flights.there, times.join()).toBeNull();
+      expect(numbers(flights.thereOptions), times.join()).toEqual(['VSV 5316', 'VSV 5314']);
+    }
+    expect(numbers(readFlights(value).thereOptions)).toEqual(['VSV 5316', 'VSV 5314']);
+  });
+
+  it('keeps one flight of a route as it was: two rows of one hotel of Almaty — Phuket fly other flights', () => {
+    expect(numbers(flightsOf('almaty-phuket.1').there)).toEqual(['VSV 5229']);
+    const other = flightsOf('almaty-phuket.3');
+    expect(numbers(other.there)).toEqual(['KC563']);
+    expect(numbers(other.back)).toEqual(['KC564']);
+    expect(other).not.toHaveProperty('thereOptions');
+    // One flight needs no time of the price.
+    const untimed = readFlights(
+      answer('kompas.almaty-phuket.3', 'FreightMonitor_FREIGHTSBYPACKET'),
+    );
+    expect(numbers(untimed.there)).toEqual(['KC563']);
+  });
+
+  it('tells no options of a route with a stand-in, of a connection or of more than two routes', () => {
+    const sharm = answer('kompas.almaty-sharm.3', 'FreightMonitor_FREIGHTSBYPACKET') as {
+      routes: { freights: Record<string, unknown>[] }[];
+    };
+    const [there, back] = sharm.routes as [
+      { freights: Record<string, unknown>[] },
+      { freights: Record<string, unknown>[] },
+    ];
+    const bangkok = answer('kompas.gds-almaty-bangkok', 'FreightMonitor_FREIGHTSBYPACKET') as {
+      routes: { freights: unknown[] }[];
+    };
+    // `Регулярный` without a time: a stand-in of a scheduled flight.
+    const standIn = bangkok.routes[0]!.freights[0];
+
+    const withStandIn = readFlights(
+      { routes: [{ ...there, freights: [...there.freights, standIn] }, back] },
+      ['10:15'],
+    );
+    expect(withStandIn.there).toBeNull();
+    expect(withStandIn).not.toHaveProperty('thereOptions');
+    expect(JSON.stringify(withStandIn)).not.toMatch(/Регулярн|GDS/u);
+
+    // A connection: the second flight goes on from where the first lands.
+    const [first, second] = there.freights as [Record<string, unknown>, Record<string, unknown>];
+    const onward = {
+      ...second,
+      departure: { ...(second['departure'] as object), port: 'SSH', portAlias: 'SSH' },
+      arrival: { ...(second['arrival'] as object), port: 'HRG', portAlias: 'HRG' },
+    };
+    const connection = readFlights({ routes: [{ ...there, freights: [first, onward] }, back] });
+    expect(connection.there).toBeNull();
+    expect(connection).not.toHaveProperty('thereOptions');
+    expect(numbers(connection.backOptions)).toEqual(['SM881', 'VSV 5292']);
+
+    expect(readFlights({ routes: [there, there, back] }, ['10:15'])).toEqual({
+      there: null,
+      back: null,
     });
   });
 });

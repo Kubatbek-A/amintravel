@@ -225,22 +225,62 @@ export function readFlight(value: unknown, route: RouteSide): SupplierFlight | u
   return flight;
 }
 
+/** What a route tells: its flight, or the flights of the day it may be (stage 9, part 5b). */
+interface RouteFlights {
+  flight?: SupplierFlight;
+  options?: SupplierFlight[];
+}
+
+/** The airport of an end of a flight, to tell one way from another: its code, else its name. */
+const portOf = (point: SupplierFlightPoint): string | undefined => point.code ?? point.airport;
+
 /**
- * The flights of a route: one flight from its first town to its other one. A route of several
- * flights (a connection, or flights to choose from — the live answers had none) or with a flight
- * not told (a stand-in of a scheduled flight) is not told at all: the manager confirms.
+ * The flights of a route. One flight is the flight. Several flights between the same airports are
+ * flights of the day to choose from (the live answers of 2026-11-17: `SM882` 10:15 and `VSV 5291`
+ * 10:50, Almaty — Sharm el-Sheikh): the one whose time of departure `times` lists (the `listTime`
+ * of the price) is the flight; none or several such — the flights `times` lists, else all of them,
+ * are options, and which one the booking takes the manager confirms. A route with a flight not told
+ * (a stand-in of a scheduled flight) or with flights between other airports (a connection) tells
+ * nothing. The same flight twice is one flight.
  */
-function routeFlights(route: unknown): SupplierFlight[] {
-  if (!isRecord(route)) return [];
+function routeFlights(route: unknown, times: readonly string[]): RouteFlights {
+  if (!isRecord(route)) return {};
   const info: Record<string, unknown> = isRecord(route['info']) ? route['info'] : {};
-  const rows = rowsOf(route['freights']) ?? [];
-  if (rows.length !== 1) return [];
-  const flight = readFlight(rows[0], {
+  const side: RouteSide = {
     date: dateOf(info['date']),
     from: townOf(info['sourceTown']),
     to: townOf(info['targetTown']),
-  });
-  return flight === undefined ? [] : [flight];
+  };
+  const flights: SupplierFlight[] = [];
+  for (const row of rowsOf(route['freights']) ?? []) {
+    const flight = readFlight(row, side);
+    if (flight === undefined) return {};
+    const same = flights.some(
+      (one) =>
+        one.number === flight.number &&
+        one.date === flight.date &&
+        one.departure.time === flight.departure.time,
+    );
+    if (!same) flights.push(flight);
+  }
+  const [first] = flights;
+  if (first === undefined) return {};
+  if (flights.length === 1) return { flight: first };
+  const from = portOf(first.departure);
+  const to = portOf(first.arrival);
+  if (
+    from === undefined ||
+    to === undefined ||
+    flights.some((one) => portOf(one.departure) !== from || portOf(one.arrival) !== to)
+  ) {
+    return {};
+  }
+  const listed = flights.filter(
+    (one) => one.departure.time !== undefined && times.includes(one.departure.time),
+  );
+  const [chosen] = listed;
+  if (chosen !== undefined && listed.length === 1) return { flight: chosen };
+  return { options: listed.length > 1 ? listed : flights };
 }
 
 /** The flights of a list, each with its own date (the form `{direct, back}`). */
@@ -253,24 +293,36 @@ function listFlights(value: unknown): SupplierFlight[] {
   return flights;
 }
 
-/**
- * `FreightMonitor_FREIGHTSBYPACKET`: the flights there (the first route) and back (the second); a side
- * without a flight is null. The form of `FreightMonitor_FREIGHTS` (`{direct, back}` — the answer to
- * the id of no tour has it) is read too.
- */
-export function readFlights(value: unknown): {
+/** The flights there and back of an offer, and the flights of the day a side may be. */
+export interface OfferFlights {
   there: SupplierFlight[] | null;
   back: SupplierFlight[] | null;
-} {
+  /** The flights of the day there or back may be, when its flight is not one (stage 9, part 5b). */
+  thereOptions?: SupplierFlight[];
+  backOptions?: SupplierFlight[];
+}
+
+/**
+ * `FreightMonitor_FREIGHTSBYPACKET`: the flights there (the first route) and back (the second); a side
+ * without a flight is null and has its options when it has flights of a day to choose from. The
+ * flight there is the one at a time of `departureTimes` (the `listTime` of the price; it tells no
+ * time of the way back). The form of `FreightMonitor_FREIGHTS` (`{direct, back}` — the answer to
+ * the id of no tour has it) is read too.
+ */
+export function readFlights(value: unknown, departureTimes: readonly string[] = []): OfferFlights {
   if (!isRecord(value)) return { there: null, back: null };
   const routes = rowsOf(value['routes']);
   if (routes !== undefined) {
     // There and back, as every live answer had them; more routes (a flight inside a combined tour,
     // a connection given as routes of its own) are not told: which is the way back is a guess.
     if (routes.length === 0 || routes.length > 2) return { there: null, back: null };
+    const there = routeFlights(routes[0], departureTimes);
+    const back: RouteFlights = routes.length === 2 ? routeFlights(routes[1], []) : {};
     return {
-      there: said(routeFlights(routes[0])),
-      back: routes.length === 2 ? said(routeFlights(routes[1])) : null,
+      there: there.flight === undefined ? null : [there.flight],
+      back: back.flight === undefined ? null : [back.flight],
+      ...(there.options === undefined ? {} : { thereOptions: there.options }),
+      ...(back.options === undefined ? {} : { backOptions: back.options }),
     };
   }
   return { there: said(listFlights(value['direct'])), back: said(listFlights(value['back'])) };
