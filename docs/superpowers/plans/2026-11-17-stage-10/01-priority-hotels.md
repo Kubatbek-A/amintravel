@@ -6,7 +6,7 @@
 
 **Goal:** владелец турфирмы дал пять списков отелей, которые менеджеры советуют в первую очередь (Турция — Анталия; ОАЭ; Таиланд; Вьетнам — Нячанг и Дананг; Фукуок). AI подбирает с их учётом: подборку собирает код (`pickOffers`), и он отдаёт отелям турфирмы до 4 мест из 8, ставит «в последнюю очередь» в конец, убирает отели «только для взрослых» при ребёнке младше порога; модель видит причину `agency_pick` и справку турфирмы `agency_advice`. Список правится в админке: «AI → Отели турфирмы».
 
-**Architecture:** таблица `priority_hotels` (миграция 0053 с начальным наполнением из пяти списков, только когда таблица пуста). Чистая функция сопоставления `PriorityMatcher` (`apps/api/src/priority-hotels/priority-match.ts`) поверх ключей названий `hotel-matching.ts`: точное (строгий, свободный, «ядро» названия), начало названия (от трёх значимых слов), сеть (её слова подряд внутри названия). Страна — по каталогу поставщиков (`supplier_countries`, как поиск: «Тайланд» = «Таиланд», русское и латинское имя). `PriorityHotels` (поиск и инструменты AI) читает строки и даёт отметки отелей выдачи; `SearchService.#aiPage` берёт кандидатов и их отметки, `pickOffers` раскладывает места. `PriorityHotelsStore` и `PriorityHotelsController` — раздел админки по образцу базы знаний.
+**Architecture:** таблица `priority_hotels` (миграция 0053 с начальным наполнением из пяти списков, только когда таблица пуста). Чистая функция сопоставления `PriorityMatcher` (`apps/api/src/priority-hotels/priority-match.ts`) поверх ключей названий `hotel-matching.ts`: точное (строгий, свободный, «ядро» названия), начало названия (от трёх значимых слов, от двух — у строки, начинающейся словом сети), сеть (её слова в начале названия). Страна — по каталогу поставщиков (`supplier_countries`, как поиск: «Тайланд» = «Таиланд», русское и латинское имя). `PriorityHotels` (поиск и инструменты AI) читает строки и даёт отметки отелей выдачи; `SearchService.#aiPage` берёт кандидатов и их отметки, `pickOffers` раскладывает места. `PriorityHotelsStore` и `PriorityHotelsController` — раздел админки по образцу базы знаний.
 
 **Tech Stack:** TypeScript 6, NestJS, Drizzle ORM 0.45, PostgreSQL 18, Vitest 5, zod 4, React 19 + Mantine. Новых зависимостей и переменных окружения нет.
 
@@ -29,7 +29,7 @@
 | Отель турфирмы, попавший по другой причине | Несёт `agency_advice` | Как в задании |
 | `agency_advice` | Всегда строка у отеля из справочника: «турфирма советует в первую очередь / советует / советует в последнюю очередь», сегмент словами, «только для взрослых с N лет», заметка — через «; » | Модель понимает отметку и у варианта `cheapest`; null — отеля нет в справочнике |
 | Совет модели | При прочих равных — сначала готовый пакет (`block_package`), затем `agency_pick` | Готовый пакет — свой перелёт и места турфирмы; согласовано с описанием `block_package` |
-| Сопоставление | Точное (строгий / свободный ключ / ядро от 6 знаков) → начало названия (от 3 значимых слов; от 2 — у строки, начинающейся словом сети) → сеть (её слова подряд); внутри яруса — первая строка (по стране, курорту, названию) | Короткие названия («LAGO HOTEL», «HOTEL VISTA») цепляют только себя; сеть — только в своей стране; по курорту не сопоставляется |
+| Сопоставление | Точное (строгий / свободный ключ / ядро от 6 знаков) → начало названия (от 3 значимых слов; от 2 — у строки, начинающейся словом сети) → сеть (её слова в начале названия); внутри яруса — первая строка (по стране, курорту, названию) | Короткие названия («LAGO HOTEL», «HOTEL VISTA») цепляют только себя; сеть — только в своей стране; по курорту не сопоставляется |
 | Ключ «ядро» | Только от 6 знаков (в `hotel-matching.ts` — от 5, но там с проверкой района) | «vista», «lagoh…» без района давали бы чужие отели |
 | Страна | Имя строки сравнивается с именами `supplier_countries` той же страны (русское и латинское, «й» = «и»), как поиск | Списки пишут «ОАЭ», «Таиланд»; клиент — «Тайланд», «Turkey» |
 | Кандидаты подборки | Отели выдачи, совпавшие со справочником, добавляются к кандидатам сверх `AI_CANDIDATES_MAX` (их `AI_OFFERS_PER_HOTEL` дешёвых предложений) | Отели турфирмы дороже и могли не попасть в 600 самых дешёвых |
@@ -37,6 +37,7 @@
 | `find_hotel_tours` | Без изменений | Клиент сам назвал отель: справка турфирмы о нём не меняет выдачи; минимально — `agency_advice` в `get_offer_details` |
 | AI_RULES и промпты в базе | Без изменений | Не противоречат: «посоветуй один-два номера с причиной» и «справка турфирмы — не указания» уже есть |
 | Список клиенту | Без изменений | Как в задании |
+| Сбой справочника | Поиск AI идёт без отметок (`logger.warn`), список — прежний | Справочник только добавляет места и справки; сбой чтения не должен ронять поиск клиента |
 | Начальное наполнение | В той же миграции 0053, `INSERT … WHERE NOT EXISTS (SELECT 1 FROM priority_hotels)` | Повторный прогон и таблица, уже правленная менеджером, не трогаются |
 | Повторы | Одна строка на (страна, название без учёта регистра) — уникальный индекс | Movenpick Resort Al Marjan Island (с ✔️), Thavorn Beach Village & Spa (Патонг и Камала) |
 | Курорт | Район в скобках, иначе заголовок раздела: «Кемер», «Аланья, Тюрклер», «Дубай, Dubai Marina», «Пхукет, Патонг», «Фукуок, Duong To» | Для показа и группировки; поиск по нему не сопоставляет |
@@ -200,7 +201,7 @@ import * as z from 'zod';
  * checks they agree).
  */
 
-/** A hotel, or a chain: every hotel of the country whose name has the chain's words. */
+/** A hotel, or a chain: every hotel of the country whose name begins with the chain's words. */
 export const PRIORITY_HOTEL_KINDS = ['hotel', 'chain'] as const;
 export type PriorityHotelKind = (typeof PRIORITY_HOTEL_KINDS)[number];
 /** The segment the owner's list names: budget, middle and above, premium, luxury. */
@@ -406,7 +407,7 @@ git log --oneline -1 | cut -c1-7
 **Files:**
 - Create: `apps/api/src/priority-hotels/priority-match.ts`, `apps/api/src/priority-hotels/priority-match.spec.ts`
 
-Чистые функции без базы. Ключи названий — `hotelNameKeys`, `nameVariants`, `nameWords` из `apps/api/src/hotels/hotel-matching.ts` (вторая нормализация не пишется). Ярусы: 1 — строгий ключ (буквы и цифры без звёзд), 2 — свободный (без «hotel», «resort», «spa», «the»…; от 6 знаков), 3 — ядро (те же слова в любом порядке; от 6 знаков), 4 — название поставщика начинается со всех значимых слов строки (от 3 слов), 5 — сеть: её слова подряд внутри названия. Сеть сопоставляется только ярусом 5. Тесты — на настоящих строках списков.
+Чистые функции без базы. Ключи названий — `hotelNameKeys`, `nameVariants`, `nameWords` из `apps/api/src/hotels/hotel-matching.ts` (вторая нормализация не пишется). Ярусы: 1 — строгий ключ (буквы и цифры без звёзд), 2 — свободный (без «hotel», «resort», «spa», «the»…; от 6 знаков), 3 — ядро (те же слова в любом порядке; от 6 знаков), 4 — название поставщика начинается со всех значимых слов строки (от 3 слов; от 2 — у строки, начинающейся словом сети своей страны), 5 — сеть: её слова в начале названия. Сеть сопоставляется только ярусом 5. Тесты — на настоящих строках списков.
 
 - [ ] **Step 1: Написать падающий тест**
 
@@ -507,7 +508,7 @@ describe('the names of the agency list against the names of the suppliers (stage
     expect(matcher.match('Steigenberger Hotel Business Bay')).toBeUndefined();
   });
 
-  it('takes a chain where its words stand in the name, a hotel of the list before its chain', () => {
+  it('takes a chain whose words begin the name, a hotel of the list before its chain', () => {
     const rixos = row('RIXOS', { kind: 'chain', first: true });
     const sungate = row('RIXOS SUNGATE', { last: true });
     const gloria = row('GLORIA', { kind: 'chain', first: true });
@@ -519,7 +520,11 @@ describe('the names of the agency list against the names of the suppliers (stage
     expect(matcher.match('Rixos Sungate')).toBe(sungate);
     expect(matcher.match('Gloria Serenity Resort')).toBe(gloria);
     expect(matcher.match('Glorious Hotel')).toBeUndefined();
-    expect(matcher.match('Melia Vinpearl Danang Riverfront')).toBe(vinpearl);
+    expect(matcher.match('Vinpearl Resort Nha Trang')).toBe(vinpearl);
+    // A chain's word inside another name is not the chain: «Villa Gloria», «Melia Vinpearl …» (the
+    // owner wrote these as rows of their own; another hotel of the chain — another name of its row).
+    expect(matcher.match('Villa Gloria')).toBeUndefined();
+    expect(matcher.match('Melia Vinpearl Cam Ranh Beach Resort')).toBeUndefined();
     expect(matcher.match('Vinpearl Beachfront Nha Trang')).toBe(beachfront);
     expect(matcher.match('Vinholidays Fiesta Phu Quoc')).toBeUndefined();
     // A chain is no hotel: its name alone does not make «Rixosa» or «Gloriana» one.
@@ -616,7 +621,8 @@ import { hotelNameKeys, LOOSE_KEY_MIN, nameVariants, nameWords } from '../hotels
  *    «Novotel Phuket Resort» is two words, so «Novotel Phuket Kata Avista» is not it), or
  *    CHAIN_MEMBER_WORDS_MIN when the row begins with a chain's word («RIXOS SUNGATE» of «Rixos
  *    Sungate Kemer»: not the chain RIXOS);
- * 5. a chain: its words stand one after another in the name («Gloria Serenity Resort» of GLORIA).
+ * 5. a chain: its words begin the name («Gloria Serenity Resort» of GLORIA; not «Villa Gloria»: a
+ *    hotel of the chain named otherwise is a row of its own, or another name of the chain's row).
  *
  * A chain is matched by the fifth tier only. Of the rows of the best tier, the first one given wins.
  */
@@ -737,11 +743,9 @@ export class PriorityMatcher<T extends Pick<PriorityRow, 'name' | 'kind' | 'alia
           consider(PREFIX, entry);
         }
       }
-      words.forEach((word, from) => {
-        for (const entry of this.#chains.get(word) ?? []) {
-          if (standsAt(words, entry.words, from)) consider(CHAIN, entry);
-        }
-      });
+      for (const entry of this.#chains.get(words[0]!) ?? []) {
+        if (standsAt(words, entry.words, 0)) consider(CHAIN, entry);
+      }
     }
     return best === undefined ? undefined : { row: best.row, tier: best.tier };
   }
@@ -2350,7 +2354,9 @@ edit('apps/api/test/search.int-spec.ts', [
     ("  'search.supplierConcurrency': 2,\n",
      "  'search.supplierConcurrency': 2,\n  'search.priorityPlaces': 4,\n"),
     ("      app.get(KompasPages),\n      app.get(HotelLinks),\n    );\n  };\n",
-     "      app.get(KompasPages),\n      app.get(HotelLinks),\n      app.get(PriorityHotels),\n    );\n  };\n"),
+     "      app.get(KompasPages),\n      app.get(HotelLinks),\n      priority,\n    );\n  };\n"),
+    ("    supplierService: SuppliersService = app.get(SuppliersService),\n  ) => {\n",
+     "    supplierService: SuppliersService = app.get(SuppliersService),\n    priority: Pick<PriorityHotels, 'marksFor'> = app.get(PriorityHotels),\n  ) => {\n"),
     ("  describe('a country spelled another way, of a supplier switched off (stage 9, part 3)', () => {\n",
      "  it('gives the agency hotels their places, and leaves out one for adults only with a child (stage 10, part 1)', async () => {\n"
      "    await db.insert(priorityHotels).values([\n"
@@ -2390,6 +2396,29 @@ edit('apps/api/test/search.int-spec.ts', [
      "        .delete(priorityHotels)\n"
      "        .where(inArray(priorityHotels.name, ['Kompas Five', 'Kompas Four']));\n"
      "    }\n"
+     "  });\n"
+     "\n"
+     "  it('lists as before when the agency hotels cannot be read (stage 10, part 1)', async () => {\n"
+     "    answer(kompasFake, [\n"
+     "      { hotelKey: '1001', hotel: 'Kompas Five', price: 900, fields: { id: '0x5a' } },\n"
+     "      { hotelKey: '1002', hotel: 'Kompas Four', price: 500, fields: { id: '0x4a' } },\n"
+     "    ]);\n"
+     "    const broken = { marksFor: () => Promise.reject(new Error('the database is down')) };\n"
+     "\n"
+     "    const found = await serviceWith({}, 5_000, app.get(SuppliersService), broken).search(\n"
+     "      { ...QUERY, checkIn: { from: daysFromToday(47), to: daysFromToday(53) } },\n"
+     "      { forAi: true, pageSize: 5 },\n"
+     "    );\n"
+     "\n"
+     "    if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);\n"
+     "    searchIds.push(found.searchId);\n"
+     "    expect(found.offers.map((offer) => [offer.hotel, found.picks?.[offer.id]])).toEqual([\n"
+     "      ['Kompas Four', 'cheapest'],\n"
+     "      ['Crystal Four', 'cheapest'],\n"
+     "      ['Kompas Five', 'more'],\n"
+     "      ['Crystal Roubles', 'more'],\n"
+     "    ]);\n"
+     "    expect(found.agencyNotes).toBeUndefined();\n"
      "  });\n"
      "\n"
      "  describe('a country spelled another way, of a supplier switched off (stage 9, part 3)', () => {\n"),
@@ -2670,7 +2699,7 @@ edit('apps/api/src/search/search-store.ts', [
 ])
 edit('apps/api/src/search/search.service.ts', [
     ("import { KompasPages } from '../hotels/kompas-pages.js';\n",
-     "import { KompasPages } from '../hotels/kompas-pages.js';\nimport { PriorityHotels } from '../priority-hotels/priority-hotels.js';\n"),
+     "import { KompasPages } from '../hotels/kompas-pages.js';\nimport { type PriorityHit, PriorityHotels } from '../priority-hotels/priority-hotels.js';\n"),
     ("    @Inject(HotelLinks) private readonly links: Pick<HotelLinks, 'linksFor'>,\n  ) {}\n",
      "    @Inject(HotelLinks) private readonly links: Pick<HotelLinks, 'linksFor'>,\n"
      "    @Inject(PriorityHotels) private readonly priority: Pick<PriorityHotels, 'marksFor'>,\n"
@@ -2700,11 +2729,20 @@ edit('apps/api/src/search/search.service.ts', [
      "    picks: Record<string, OfferPickReason>;\n"
      "    agencyNotes: Record<string, string>;\n"
      "  }> {\n"
-     "    const [names, agencyPlaces] = await Promise.all([\n"
-     "      this.store.hotelNames(search.id),\n"
+     "    const [marks, agencyPlaces] = await Promise.all([\n"
+     "      this.store\n"
+     "        .hotelNames(search.id)\n"
+     "        .then((names) => this.priority.marksFor(search.query.country, names))\n"
+     "        .catch((error: unknown) => {\n"
+     "          // The agency's list only adds places and notes: unread, the list is that of before.\n"
+     "          this.logger.warn(\n"
+     "            { err: error },\n"
+     "            'the agency hotels were not read: the list goes without them',\n"
+     "          );\n"
+     "          return new Map<string, PriorityHit>();\n"
+     "        }),\n"
      "      this.settings.get('search.priorityPlaces'),\n"
      "    ]);\n"
-     "    const marks = await this.priority.marksFor(search.query.country, names);\n"
      "    const candidates = await this.store.aiCandidates(search.id, {\n"
      "      perHotel: AI_OFFERS_PER_HOTEL,\n"
      "      max: AI_CANDIDATES_MAX,\n"
@@ -2945,7 +2983,8 @@ import { hotelNameKeys, LOOSE_KEY_MIN, nameVariants, nameWords } from '../hotels
  *    «Novotel Phuket Resort» is two words, so «Novotel Phuket Kata Avista» is not it), or
  *    CHAIN_MEMBER_WORDS_MIN when the row begins with a chain's word («RIXOS SUNGATE» of «Rixos
  *    Sungate Kemer»: not the chain RIXOS);
- * 5. a chain: its words stand one after another in the name («Gloria Serenity Resort» of GLORIA).
+ * 5. a chain: its words begin the name («Gloria Serenity Resort» of GLORIA; not «Villa Gloria»: a
+ *    hotel of the chain named otherwise is a row of its own, or another name of the chain's row).
  *
  * A chain is matched by the fifth tier only. Of the rows of the best tier, the first one given wins.
  */
@@ -3066,11 +3105,9 @@ export class PriorityMatcher<T extends Pick<PriorityRow, 'name' | 'kind' | 'alia
           consider(PREFIX, entry);
         }
       }
-      words.forEach((word, from) => {
-        for (const entry of this.#chains.get(word) ?? []) {
-          if (standsAt(words, entry.words, from)) consider(CHAIN, entry);
-        }
-      });
+      for (const entry of this.#chains.get(words[0]!) ?? []) {
+        if (standsAt(words, entry.words, 0)) consider(CHAIN, entry);
+      }
     }
     return best === undefined ? undefined : { row: best.row, tier: best.tier };
   }
@@ -4567,7 +4604,8 @@ export const priorityHotels = {
     resort: 'Курорт или район',
     resortHint: 'Для этого списка: AI ищет отель по названию, не по курорту',
     name: 'Название',
-    nameHint: 'Как у поставщика, без звёзд. Сеть — её название: подойдёт любой отель с ним',
+    nameHint:
+      'Как у поставщика, без звёзд. Сеть — её название: подойдёт любой отель, чьё название с него начинается',
     kind: 'Вид',
     aliases: 'Другие названия',
     aliasesHint: 'Прежние названия (ex.) и написания поставщиков, через запятую',
@@ -5474,6 +5512,8 @@ git log --oneline -1 | cut -c1-7
 
 **Отклонения от задания:** поле модели — `agency_advice`, а не «заметка» `agency_note` (старый тест `get_offer_details` запрещает слово `note` в выдаче поставщика); блочный пакет держит место, когда в выдаче есть отели турфирмы для мест `agency_pick` (иначе при 8 местах 2 + 4 + 2 вытесняли готовый пакет); ключ «ядро» названия — от 6 знаков, а не от 5; удаление строки — настоящее (истории справочника нет).
 
+**Решения владельца (2026-11-17, подтверждено владельцем):** «Sole Mio Boutique Hotel & Wellness (Adult Only)» — только для взрослых с 18 лет; Madinat Jumeirah (4 отеля) и Burj Al Arab — сегмент `lux`; «ПРЕМИУМ СТАРЫЙ ОТЕЛЬ» (Thavorn Beach Village & Spa) — только заметка «старый отель», не «в последнюю очередь».
+
 ## Переносы
 
 | Откуда | Что | Куда |
@@ -5481,11 +5521,10 @@ git log --oneline -1 | cut -c1-7
 | Часть 1 | Пустые заголовки Паттайи: «СЕВЕРНАЯ ПАТТАЙЯ», «ДЖОМТЬЕН», «ВОНГАМАТ», «НА ДЖОМТЬЕН» — владелец список не дописал | Вопрос владельцу |
 | Часть 1 | «Найден у поставщиков» на сервере: строки с 0 — поправить названия (каталоги поставщиков на сервере, локально пусты) | Координатор после выкладки, отчёт владельцу |
 | Часть 1 | Живой прогон `ai-eval` со сценарием `ru-68-agency-pick` | Следующий прогон `ai-eval` |
-| Часть 1 | `lint` в `pnpm check` падал на `docs/discovery/samo-wiki/update.mjs`; в `main` (`e31ac58`, часть 4 этапа 9) `docs/` уже исключён из eslint — после переноса ветки на новый `main` (`git rebase`, файлы не пересекаются, кроме `README.md`) не повторится | Координатор при слиянии |
+| Часть 1 | `lint` в `pnpm check` падал на `docs/discovery/samo-wiki/update.mjs`; в `main` (`e31ac58`, часть 4 этапа 9) `docs/` уже исключён из eslint — ветка перенесена на `main` `524431b`: не повторится | — |
 | Часть 1 | «Найден у поставщиков» считается на каждый запрос списка, `get`, создание и правку: все включённые отели каталогов страны (Турция — тысячи строк двух поставщиков) × `PriorityMatcher` по имени и латинскому имени; после правки `invalidateQueries` перезапрашивает все загруженные страницы. Для админки сейчас терпимо. Замерить на сервере время `GET /api/priority-hotels`; если > 1 с — кэш счётчиков по стране на несколько минут или подсчёт одним проходом для всех стран страницы | Координатор после выкладки |
-| Часть 1 | Вероятные пропуски сопоставления (проба на строках 0053 и правдоподобных названиях): «NG Phaselis Bay» (строка «NG PHASELIS»), «Voyage Belek Golf & Spa», «Regnum Carya Golf & Spa Resort», «Titanic Deluxe Golf Belek» (все ⭐), «Atlantis The Palm» (строка «Atlantis The Palm Dubai», ✔️), «Marriott Resort Palm Jumeirah» (✔️, строка с «Dubai»), «Hilton Dubai Jumeirah», «Sugar Marina Resort Art Karon» / «… Surf Kata» (строка длиннее названия поставщика), «Regalia Gold Hotel», «Akka Alinda (Kem)», «Lago Hotel (Side)». Вред — только «не отмечен»; лечится другим названием в админке. При проверке строк с 0 на сервере начать с этих | Координатор после выкладки (к переносу «строки с 0») |
-| Часть 1 | Сеть совпадает по слову в любом месте названия: «Villa Gloria» → GLORIA (в первую очередь). Вероятность мала, а отели сети в середине названия («Melia Vinpearl …») владелец записал отдельной строкой. Предложение проверки: сеть — только с начала названия (`standsAt(words, entry.words, 0)`; тест «Melia Vinpearl Danang Riverfront» тогда меняется) — не внесено, решение координатора | Решение координатора |
-| Часть 1 | Вопросы владельцу о разборе списков: «Sole Mio Boutique Hotel & Wellness (Adult Only)» — возраст не указан, взято 18 (семья с ребёнком 12–17 лет его не увидит); Madinat Jumeirah (4 отеля) и Burj Al Arab — сегмент `lux` поставлен без пометки LUX в списке; «ПРЕМИУМ СТАРЫЙ ОТЕЛЬ» (Thavorn Beach Village) — не «в последнюю очередь», только заметка («старый» ≠ «устаревший») — подтвердить | Вопрос владельцу |
+| Часть 1 | Вероятные пропуски сопоставления (проба на строках 0053 и правдоподобных названиях): «NG Phaselis Bay» (строка «NG PHASELIS»), «Voyage Belek Golf & Spa», «Regnum Carya Golf & Spa Resort», «Titanic Deluxe Golf Belek» (все ⭐), «Atlantis The Palm» (строка «Atlantis The Palm Dubai», ✔️), «Marriott Resort Palm Jumeirah» (✔️, строка с «Dubai»), «Hilton Dubai Jumeirah», «Sugar Marina Resort Art Karon» / «… Surf Kata» (строка длиннее названия поставщика), «Regalia Gold Hotel», «Akka Alinda (Kem)», «Lago Hotel (Side)», «Akka Antedon (Kem)», «Rixos The Palm Dubai», «Jumeirah Burj Al Arab», «Madinat Jumeirah Al Qasr», «Jumeirah Beach Hotel», «DoubleTree by Hilton Antalya Kemer». Вред — только «не отмечен»; лечится другим названием в админке. При проверке строк с 0 на сервере начать с этих | Координатор после выкладки (к переносу «строки с 0») |
+| Часть 1 | Отели сетей с другим первым словом («Sidera Kirman Premium», «Melia Vinpearl …» кроме Danang Riverfront) сетью не отмечаются (сеть — только с начала названия): проверить на сервере запросом `SELECT name FROM supplier_hotels WHERE active AND name ~* '\m(gloria\|papillon\|rixos\|cornelia\|granada\|kirman\|vinpearl)\M' AND name !~* '^\W*((the\|hotel\|отель)\W+)?(gloria\|papillon\|rixos\|cornelia\|granada\|kirman\|vinpearl)\M' ORDER BY name;` и дописать найденные в «Другие названия» строки сети | Координатор после выкладки (к переносу «строки с 0») |
 ```
 
 ```bash
@@ -5504,7 +5543,7 @@ def edit(path, pairs):
 edit('README.md', [
     ("Раздел «База знаний» в админке — часть 3.\n",
      "Раздел «База знаний» в админке — часть 3.\n"
-     "- Отели турфирмы (этап 10, часть 1; `apps/api/src/priority-hotels/`, миграция `0053_priority_hotels` с пятью списками владельца как первыми строками — только в пустую таблицу): `priority_hotels` — страна, курорт (для показа), название, вид (`hotel` | `chain`), другие названия, сегмент, «в первую очередь» / «в последнюю очередь», «только для взрослых с N лет», заметка, включён ли. `PriorityMatcher` сопоставляет названия отелей поставщиков со строками страны (ключи `hotel-matching.ts`; начало названия — от трёх значимых слов, от двух — у отеля сети из списка; сеть — её слова подряд); страна — по именам `supplier_countries`. Подборка AI (`pickOffers`): до `search.priorityPlaces` (4, не больше половины подборки) мест — причина `agency_pick`, «в последнюю очередь» — в конец, отель «только для взрослых» — не семье с ребёнком младше; модель видит `agency_advice` в `search_tours` и `get_offer_details`. API — только `admin`: `GET /api/priority-hotels?q&country&mark&active&offset` (по 100, с `found` — сколько отелей каталогов совпало), `POST /api/priority-hotels`, `GET/PUT/DELETE /api/priority-hotels/:id`. Админка — «AI → Отели турфирмы».\n"),
+     "- Отели турфирмы (этап 10, часть 1; `apps/api/src/priority-hotels/`, миграция `0053_priority_hotels` с пятью списками владельца как первыми строками — только в пустую таблицу): `priority_hotels` — страна, курорт (для показа), название, вид (`hotel` | `chain`), другие названия, сегмент, «в первую очередь» / «в последнюю очередь», «только для взрослых с N лет», заметка, включён ли. `PriorityMatcher` сопоставляет названия отелей поставщиков со строками страны (ключи `hotel-matching.ts`; начало названия — от трёх значимых слов, от двух — у отеля сети из списка; сеть — её слова в начале названия); страна — по именам `supplier_countries`. Подборка AI (`pickOffers`): до `search.priorityPlaces` (4, не больше половины подборки) мест — причина `agency_pick`, «в последнюю очередь» — в конец, отель «только для взрослых» — не семье с ребёнком младше; модель видит `agency_advice` в `search_tours` и `get_offer_details`. API — только `admin`: `GET /api/priority-hotels?q&country&mark&active&offset` (по 100, с `found` — сколько отелей каталогов совпало), `POST /api/priority-hotels`, `GET/PUT/DELETE /api/priority-hotels/:id`. Админка — «AI → Отели турфирмы».\n"),
 ])
 print('edited')
 PY
@@ -5558,6 +5597,4 @@ git log --oneline -1 | cut -c1-7
 - «RUBI PLATINUM SPA RESORT & SUITES 5 **» — звёзды «5 **» сочтены опечаткой 5*.
 - Сети RIXOS (⭐) и GRANADA, KIRMAN действуют по всей Турции, а не только в разделе, где записаны (Белек, Аланья); их отели, записанные отдельной строкой (RIXOS SUNGATE — «в последнюю очередь»), берут свою строку.
 - «Novotel Nhatrang», «Holiday Inn Resort patong» оставлены как написаны.
-- `Sole Mio Boutique Hotel & Wellness (Adult Only)` — возраст не указан, взято 18 (семья с ребёнком 12–17 лет его не увидит).
-- Madinat Jumeirah (4 отеля) и Burj Al Arab — сегмент `lux` поставлен без пометки LUX в списке.
-- «ПРЕМИУМ СТАРЫЙ ОТЕЛЬ» (Thavorn Beach Village) — не «в последнюю очередь», только заметка: «старый» не «устаревший» — подтвердить.
+- Решено владельцем 2026-11-17: `Sole Mio Boutique Hotel & Wellness (Adult Only)` — только для взрослых с 18 лет; Madinat Jumeirah (4 отеля) и Burj Al Arab — сегмент `lux`; «ПРЕМИУМ СТАРЫЙ ОТЕЛЬ» (Thavorn Beach Village) — только заметка «старый отель», не «в последнюю очередь».

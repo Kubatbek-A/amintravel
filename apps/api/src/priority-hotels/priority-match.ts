@@ -17,7 +17,8 @@ import { hotelNameKeys, LOOSE_KEY_MIN, nameVariants, nameWords } from '../hotels
  *    «Novotel Phuket Resort» is two words, so «Novotel Phuket Kata Avista» is not it), or
  *    CHAIN_MEMBER_WORDS_MIN when the row begins with a chain's word («RIXOS SUNGATE» of «Rixos
  *    Sungate Kemer»: not the chain RIXOS);
- * 5. a chain: its words stand one after another in the name («Gloria Serenity Resort» of GLORIA).
+ * 5. a chain: its words begin the name («Gloria Serenity Resort» of GLORIA; not «Villa Gloria»: a
+ *    hotel of the chain named otherwise is a row of its own, or another name of the chain's row).
  *
  * A chain is matched by the fifth tier only. Of the rows of the best tier, the first one given wins.
  */
@@ -138,11 +139,9 @@ export class PriorityMatcher<T extends Pick<PriorityRow, 'name' | 'kind' | 'alia
           consider(PREFIX, entry);
         }
       }
-      words.forEach((word, from) => {
-        for (const entry of this.#chains.get(word) ?? []) {
-          if (standsAt(words, entry.words, from)) consider(CHAIN, entry);
-        }
-      });
+      for (const entry of this.#chains.get(words[0]!) ?? []) {
+        if (standsAt(words, entry.words, 0)) consider(CHAIN, entry);
+      }
     }
     return best === undefined ? undefined : { row: best.row, tier: best.tier };
   }

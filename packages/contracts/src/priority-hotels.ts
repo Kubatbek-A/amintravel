@@ -10,7 +10,7 @@ import * as z from 'zod';
  * checks they agree).
  */
 
-/** A hotel, or a chain: every hotel of the country whose name has the chain's words. */
+/** A hotel, or a chain: every hotel of the country whose name begins with the chain's words. */
 export const PRIORITY_HOTEL_KINDS = ['hotel', 'chain'] as const;
 export type PriorityHotelKind = (typeof PRIORITY_HOTEL_KINDS)[number];
 /** The segment the owner's list names: budget, middle and above, premium, luxury. */

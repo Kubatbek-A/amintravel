@@ -96,6 +96,7 @@ describe('SearchService', () => {
     settings: Partial<SearchSettings> = {},
     deadlineMs = 5_000,
     supplierService: SuppliersService = app.get(SuppliersService),
+    priority: Pick<PriorityHotels, 'marksFor'> = app.get(PriorityHotels),
   ) => {
     const values: SearchSettings = { ...DEFAULTS, ...settings };
     const stub = {
@@ -111,7 +112,7 @@ describe('SearchService', () => {
       app.get(HotelMatches),
       app.get(KompasPages),
       app.get(HotelLinks),
-      app.get(PriorityHotels),
+      priority,
     );
   };
 
@@ -768,6 +769,29 @@ describe('SearchService', () => {
         .delete(priorityHotels)
         .where(inArray(priorityHotels.name, ['Kompas Five', 'Kompas Four']));
     }
+  });
+
+  it('lists as before when the agency hotels cannot be read (stage 10, part 1)', async () => {
+    answer(kompasFake, [
+      { hotelKey: '1001', hotel: 'Kompas Five', price: 900, fields: { id: '0x5a' } },
+      { hotelKey: '1002', hotel: 'Kompas Four', price: 500, fields: { id: '0x4a' } },
+    ]);
+    const broken = { marksFor: () => Promise.reject(new Error('the database is down')) };
+
+    const found = await serviceWith({}, 5_000, app.get(SuppliersService), broken).search(
+      { ...QUERY, checkIn: { from: daysFromToday(47), to: daysFromToday(53) } },
+      { forAi: true, pageSize: 5 },
+    );
+
+    if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+    searchIds.push(found.searchId);
+    expect(found.offers.map((offer) => [offer.hotel, found.picks?.[offer.id]])).toEqual([
+      ['Kompas Four', 'cheapest'],
+      ['Crystal Four', 'cheapest'],
+      ['Kompas Five', 'more'],
+      ['Crystal Roubles', 'more'],
+    ]);
+    expect(found.agencyNotes).toBeUndefined();
   });
 
   describe('a country spelled another way, of a supplier switched off (stage 9, part 3)', () => {

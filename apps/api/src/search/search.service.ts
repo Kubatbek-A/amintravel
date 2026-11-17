@@ -16,7 +16,7 @@ import type { Search } from '../db/schema.js';
 import { HOTEL_PAGES_SUPPLIER, HotelMatches } from '../hotels/hotel-matches.js';
 import { HotelLinks } from '../hotels/hotel-links.js';
 import { KompasPages } from '../hotels/kompas-pages.js';
-import { PriorityHotels } from '../priority-hotels/priority-hotels.js';
+import { type PriorityHit, PriorityHotels } from '../priority-hotels/priority-hotels.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
@@ -487,11 +487,20 @@ export class SearchService {
     picks: Record<string, OfferPickReason>;
     agencyNotes: Record<string, string>;
   }> {
-    const [names, agencyPlaces] = await Promise.all([
-      this.store.hotelNames(search.id),
+    const [marks, agencyPlaces] = await Promise.all([
+      this.store
+        .hotelNames(search.id)
+        .then((names) => this.priority.marksFor(search.query.country, names))
+        .catch((error: unknown) => {
+          // The agency's list only adds places and notes: unread, the list is that of before.
+          this.logger.warn(
+            { err: error },
+            'the agency hotels were not read: the list goes without them',
+          );
+          return new Map<string, PriorityHit>();
+        }),
       this.settings.get('search.priorityPlaces'),
     ]);
-    const marks = await this.priority.marksFor(search.query.country, names);
     const candidates = await this.store.aiCandidates(search.id, {
       perHotel: AI_OFFERS_PER_HOTEL,
       max: AI_CANDIDATES_MAX,

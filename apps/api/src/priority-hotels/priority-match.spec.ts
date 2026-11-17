@@ -92,7 +92,7 @@ describe('the names of the agency list against the names of the suppliers (stage
     expect(matcher.match('Steigenberger Hotel Business Bay')).toBeUndefined();
   });
 
-  it('takes a chain where its words stand in the name, a hotel of the list before its chain', () => {
+  it('takes a chain whose words begin the name, a hotel of the list before its chain', () => {
     const rixos = row('RIXOS', { kind: 'chain', first: true });
     const sungate = row('RIXOS SUNGATE', { last: true });
     const gloria = row('GLORIA', { kind: 'chain', first: true });
@@ -104,7 +104,11 @@ describe('the names of the agency list against the names of the suppliers (stage
     expect(matcher.match('Rixos Sungate')).toBe(sungate);
     expect(matcher.match('Gloria Serenity Resort')).toBe(gloria);
     expect(matcher.match('Glorious Hotel')).toBeUndefined();
-    expect(matcher.match('Melia Vinpearl Danang Riverfront')).toBe(vinpearl);
+    expect(matcher.match('Vinpearl Resort Nha Trang')).toBe(vinpearl);
+    // A chain's word inside another name is not the chain: «Villa Gloria», «Melia Vinpearl …» (the
+    // owner wrote these as rows of their own; another hotel of the chain — another name of its row).
+    expect(matcher.match('Villa Gloria')).toBeUndefined();
+    expect(matcher.match('Melia Vinpearl Cam Ranh Beach Resort')).toBeUndefined();
     expect(matcher.match('Vinpearl Beachfront Nha Trang')).toBe(beachfront);
     expect(matcher.match('Vinholidays Fiesta Phu Quoc')).toBeUndefined();
     // A chain is no hotel: its name alone does not make «Rixosa» or «Gloriana» one.
