@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 import {
   type AiModel,
   aiCostUsd,
+  type FlightLeg,
+  type FlightPoint,
+  type OfferContentsResponse,
+  type PackageItem,
   type SearchOptionsQuery,
   type SearchOptionsResponse,
   type SearchQuery,
@@ -27,6 +31,7 @@ import type { Channel, Message } from '../../db/schema.js';
 import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
 import type { HotelCandidate, HotelFinder } from '../../search/hotel-finder.js';
 import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hotel-variants.js';
+import type { ContentsOffer, OfferContents } from '../../search/offer-contents.js';
 import { pickOffers } from '../../search/offer-pick.js';
 import { looseName } from '../../search/search-catalog.js';
 import { addDays, dateIn, normalizeName, SEARCH_TIME_ZONE } from '../../search/search-plan.js';
@@ -95,6 +100,115 @@ export interface EvalDialogueMore {
   routes?: Readonly<Record<string, readonly string[]>>;
   /** The tours give the time of the flight there (stage 9, part 3: `listTime`). */
   flightTimes?: boolean;
+  /** What its offers are made of (stage 9, part 5); none — the supplier is not asked. */
+  contents?: EvalContents;
+}
+
+/**
+ * What the offers of a dialogue are made of (stage 9, part 5): `block` — a block tour of Turkey,
+ * its flights there and back with their times, an excursion included and two extras to pay for;
+ * `gds` — a scheduled flight there (the package with the stand-ins of the supplier, no flight) and
+ * a flight back as the live Bangkok tour of Kompas, no extras.
+ */
+export const EVAL_CONTENTS = ['block', 'gds'] as const;
+export type EvalContents = (typeof EVAL_CONTENTS)[number];
+
+/** The paid extras of a block tour of the test dialogues: prices nobody could guess. */
+export const EVAL_EXTRAS = [
+  { group: 'Трансфер', name: 'TR: Ind: a/p AYT - hotel - a/p AYT', price: 63 },
+  { group: 'VIP-услуга', name: 'KG: VIP-зал в аэропорту Манас — вылет', price: 95 },
+] as const;
+
+/** What an offer of a dialogue of `contents` is made of: the supplier's words, made up. */
+export function evalContents(
+  kind: EvalContents,
+  offer: Pick<StoredOffer, 'checkIn' | 'nights' | 'hotelName' | 'currency'>,
+  kgsRate: number | null,
+): OfferContentsResponse {
+  const back = addDays(offer.checkIn, offer.nights);
+  const line = (
+    what: PackageItem['kind'],
+    name: string,
+    from: string,
+    to: string = from,
+  ): PackageItem => ({ kind: what, name, dateFrom: from, dateTo: to, url: null, stopped: false });
+  const gds = kind === 'gds';
+  const items: PackageItem[] = [
+    line(
+      'flight',
+      gds ? 'GDS TUDA -> GDS OBRATNO, ECONOM' : 'Бишкек -> Анталия, ECONOM',
+      offer.checkIn,
+    ),
+    line('transfer', 'Трансфер: TR: Group: a/p AYT - hotel - a/p AYT', offer.checkIn, back),
+    line('hotel', offer.hotelName, offer.checkIn, back),
+    line('insurance', 'Турция, Turkey (15000 EUR) Сакбол', offer.checkIn, back),
+    ...(gds
+      ? []
+      : [
+          line(
+            'excursion',
+            'Экскурсии: TR: Group Exc Old Town Kemer (free, 4 ч)',
+            offer.checkIn,
+            back,
+          ),
+        ]),
+    line('flight', gds ? 'GDS OBRATNO -> GDS TUDA, ECONOM' : 'Анталия -> Бишкек, ECONOM', back),
+  ];
+  const point = (town: string, code: string, time: string): FlightPoint => ({
+    town,
+    airport: null,
+    code,
+    terminal: null,
+    time,
+  });
+  const leg = (
+    date: string,
+    number: string,
+    from: FlightPoint,
+    to: FlightPoint,
+    dayShift: number,
+  ): FlightLeg => ({
+    date,
+    number,
+    airline: 'Eval Air',
+    aircraft: null,
+    departure: from,
+    arrival: to,
+    arrivalDayShift: dayShift,
+    seats: 'yes',
+    baggageKg: 20,
+    handBaggageKg: 8,
+  });
+  const flightBack = [
+    leg(back, 'EV 7312', point('Анталия', 'AYT', '21:25'), point('Бишкек', 'FRU', '00:40'), 1),
+  ];
+  if (gds) return { status: 'found', items, there: null, back: flightBack, extras: null };
+  return {
+    status: 'found',
+    items,
+    there: [
+      leg(
+        offer.checkIn,
+        'EV 7311',
+        point('Бишкек', 'FRU', '04:15'),
+        point('Анталия', 'AYT', '07:30'),
+        0,
+      ),
+    ],
+    back: flightBack,
+    extras: EVAL_EXTRAS.map((extra) => ({
+      group: extra.group,
+      name: extra.name,
+      title: extra.name,
+      price: extra.price,
+      currency: offer.currency,
+      priceKgs: kgsRate === null ? null : Math.round(extra.price * kgsRate * 100) / 100,
+      required: false,
+      dateFrom: offer.checkIn,
+      dateTo: offer.checkIn,
+      url: null,
+    })),
+  };
 }
 
 /** The time of the flight there of the tours of a dialogue of `flightTimes`: made up. */
@@ -518,6 +632,23 @@ export class EvalWorld {
       sameLoosely(name, country),
     );
     return Promise.resolve([...(routed?.[1] ?? EVAL_DEPARTURES)]);
+  }
+
+  /**
+   * What an offer is made of (OfferContents' `forOffer`, stage 9, part 5), as the dialogue whose
+   * turn runs says (`contents`); none — not asked.
+   */
+  readonly contents: Pick<OfferContents, 'forOffer'> = {
+    forOffer: (offer) => Promise.resolve(this.#contentsOf(offer)),
+  };
+
+  #contentsOf(offer: ContentsOffer): OfferContentsResponse {
+    const kind = this.#active?.more.contents;
+    const stored = this.#offers.get(offer.id);
+    if (kind === undefined || stored === undefined) {
+      return { status: 'off', items: null, there: null, back: null, extras: null };
+    }
+    return evalContents(kind, stored, this.config.kgsRate);
   }
 
   readonly hotelFinder: Pick<HotelFinder, 'find'> = {

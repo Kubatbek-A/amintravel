@@ -1,5 +1,6 @@
 import type {
   LeadDetails,
+  OfferContentsResponse,
   OfferDetails,
   OfferHotelResponse,
   OfferSummary,
@@ -507,5 +508,188 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     await chooseInMenu(user, 'Предложения клиенту');
 
     expect(await screen.findByText('AI ещё не показывал клиенту предложений.')).toBeInTheDocument();
+  });
+});
+
+/** What the supplier says the offer is made of (stage 9, part 5): a block tour, shortened. */
+const CONTENTS: OfferContentsResponse = {
+  status: 'found',
+  items: [
+    {
+      kind: 'flight',
+      name: 'Бишкек -> Sharjah, ECONOM',
+      dateFrom: CHECK_IN,
+      dateTo: CHECK_IN,
+      url: null,
+      stopped: false,
+    },
+    {
+      kind: 'hotel',
+      name: 'Red Castle Hotel 4*, DELUXE SUITE/2ADL, ROOM ONLY',
+      dateFrom: CHECK_IN,
+      dateTo: CHECK_OUT,
+      url: null,
+      stopped: true,
+    },
+    {
+      kind: 'excursion',
+      name: 'Экскурсии: AE: Group Exc Sharjah City Tour',
+      dateFrom: CHECK_IN,
+      dateTo: CHECK_OUT,
+      url: 'https://kompastour.com/kz/rus/excurs/uae/sharjah/',
+      stopped: false,
+    },
+  ],
+  there: [
+    {
+      date: CHECK_IN,
+      number: 'G9313*',
+      airline: 'AIR ARABIA PJSC SHARJAH',
+      aircraft: 'AIRBUS-320',
+      departure: { town: 'Бишкек', airport: null, code: 'BSZ', terminal: 'T1', time: '04:15' },
+      arrival: { town: 'Sharjah', airport: null, code: 'SHJ', terminal: null, time: '06:55' },
+      arrivalDayShift: 0,
+      seats: 'yes',
+      baggageKg: 20,
+      handBaggageKg: 10,
+    },
+  ],
+  back: null,
+  extras: [
+    {
+      group: 'Трансфер',
+      name: 'AE: Ind: a/p SHJ - Hotel',
+      title: 'AE: Ind: a/p SHJ - Hotel (Red Castle Hotel)',
+      price: 52,
+      currency: 'USD',
+      priceKgs: 4_547.4,
+      required: true,
+      dateFrom: CHECK_IN,
+      dateTo: CHECK_IN,
+      url: null,
+    },
+  ],
+};
+
+describe('«Подробнее о туре»: the package, the flights and the paid extras (stage 9, part 5)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** The card of the offer of the results of a search, opened. */
+  async function openCard(api: FetchMock) {
+    api.on('GET', '/search/options', { status: 200, body: LISTS });
+    api.on('POST', '/search', { status: 200, body: RESULTS });
+    api.on('GET', `/offers/${OFFER_ID}`, {
+      status: 200,
+      body: { ...CARD, hotelCheckIn: bishkekDate(31), hotelCheckOut: null },
+    });
+    const { user } = renderApp('/search');
+    await user.click(await screen.findByRole('combobox', { name: /^Город вылета/ }));
+    await user.click(await screen.findByRole('option', { name: 'Бишкек' }));
+    await user.click(screen.getByRole('combobox', { name: /^Страна/ }));
+    await user.click(await screen.findByRole('option', { name: 'ОАЭ' }));
+    await user.click(screen.getByRole('button', { name: 'Искать' }));
+    await user.click(await screen.findByRole('button', { name: 'Подробнее' }));
+    return within(await screen.findByRole('dialog', { name: 'Подробнее о туре' }));
+  }
+
+  it('shows the lines of the package, the flight there, no flight back and the extras in the currency of the tour', async () => {
+    const api = signedIn();
+    api.on('GET', `/offers/${OFFER_ID}/contents`, { status: 200, body: CONTENTS });
+
+    const dialog = await openCard(api);
+
+    expect(await dialog.findByText('Состав пакета, рейсы и доп. услуги')).toBeInTheDocument();
+    expect(
+      dialog.getByText(`Перелёт: Бишкек -> Sharjah, ECONOM (${formatDay(CHECK_IN)})`),
+    ).toBeInTheDocument();
+    expect(
+      dialog.getByText(
+        `Отель: Red Castle Hotel 4*, DELUXE SUITE/2ADL, ROOM ONLY (${formatDay(CHECK_IN)} — ${formatDay(CHECK_OUT)}), стоп-продажа`,
+      ),
+    ).toBeInTheDocument();
+    expect(dialog.getByRole('link', { name: 'страница' })).toHaveAttribute(
+      'href',
+      'https://kompastour.com/kz/rus/excurs/uae/sharjah/',
+    );
+    expect(dialog.getByText('G9313* · AIR ARABIA PJSC SHARJAH · AIRBUS-320')).toBeInTheDocument();
+    expect(
+      dialog.getByText(
+        `${formatDay(CHECK_IN)} 04:15 Бишкек, BSZ, терминал T1 → 06:55 Sharjah, SHJ`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      dialog.getByText('багаж 20 кг, ручная кладь 10 кг · места в блоке (монитор рейсов): есть'),
+    ).toBeInTheDocument();
+    expect(
+      dialog.getByText('нет данных — рейс и время подтвердит туроператор при бронировании'),
+    ).toBeInTheDocument();
+    expect(
+      dialog.getByText(
+        'Трансфер: AE: Ind: a/p SHJ - Hotel (Red Castle Hotel) — 52 USD (≈ 4 547 сом), обязательная',
+      ),
+    ).toBeInTheDocument();
+    expect(dialog.getByText(`заселение ${formatDay(bishkekDate(31))}`)).toBeInTheDocument();
+    // The package of the owner's rule is not shown beside the supplier's.
+    expect(
+      dialog.queryByText('авиаперелёт туда и обратно · проживание · медицинская страховка'),
+    ).toBeNull();
+  });
+
+  it('keeps the package of the owner when the supplier did not answer, with a retry', async () => {
+    const api = signedIn();
+    api.on('GET', `/offers/${OFFER_ID}/contents`, {
+      status: 200,
+      body: { status: 'unavailable', items: null, there: null, back: null, extras: null },
+    });
+
+    const dialog = await openCard(api);
+
+    expect(
+      await dialog.findByText('Состав пакета и рейсы сейчас не получены от поставщика.'),
+    ).toBeInTheDocument();
+    expect(
+      dialog.getByText('авиаперелёт туда и обратно · проживание · медицинская страховка'),
+    ).toBeInTheDocument();
+    expect(dialog.getAllByRole('button', { name: 'Повторить' }).length).toBeGreaterThan(0);
+  });
+
+  it('keeps the package of the owner when the contents did not load, and tells so', async () => {
+    const api = signedIn();
+    api.on('GET', `/offers/${OFFER_ID}/contents`, {
+      status: 500,
+      body: { statusCode: 500, code: 'INTERNAL_ERROR', message: 'Internal server error' },
+    });
+
+    const dialog = await openCard(api);
+
+    expect(await dialog.findByText('Состав пакета и рейсы не загрузились.')).toBeInTheDocument();
+    expect(dialog.getByText('Состав тура')).toBeInTheDocument();
+    expect(dialog.queryByText('Состав пакета и рейсы загружаются…')).toBeNull();
+  });
+
+  it('shows only the package of the owner when the supplier is off', async () => {
+    const api = signedIn();
+    api.on('GET', `/offers/${OFFER_ID}/contents`, {
+      status: 200,
+      body: { status: 'off', items: null, there: null, back: null, extras: null },
+    });
+
+    const dialog = await openCard(api);
+
+    await waitFor(() => {
+      expect(
+        api.calls().some((call) => call.route === `GET /api/offers/${OFFER_ID}/contents`),
+      ).toBe(true);
+    });
+    await waitFor(() => {
+      expect(dialog.queryByText('Состав пакета и рейсы загружаются…')).toBeNull();
+    });
+    expect(dialog.getByText('Состав тура')).toBeInTheDocument();
+    expect(
+      dialog.queryByText('Состав пакета и рейсы сейчас не получены от поставщика.'),
+    ).toBeNull();
+    expect(dialog.queryByRole('button', { name: 'Повторить' })).toBeNull();
   });
 });

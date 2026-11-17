@@ -11,6 +11,7 @@ import { HotelLinks } from '../../hotels/hotel-links.js';
 import { HotelDetails } from '../../search/hotel-details.js';
 import { HotelFinder, NO_HOTEL_FINDER } from '../../search/hotel-finder.js';
 import { HotelVariants, NO_HOTEL_VARIANTS } from '../../search/hotel-variants.js';
+import { NO_OFFER_CONTENTS, OfferContents } from '../../search/offer-contents.js';
 import { SearchOptionsService } from '../../search/search-options.js';
 import { type SearchOptions, SearchService } from '../../search/search.service.js';
 import { SettingsService } from '../../settings/settings.service.js';
@@ -76,6 +77,9 @@ export class TestChatRunner {
     /** The hotel a customer names for `find_hotel_tours` (stage 9, part 1): the worker's own. */
     @Inject(HotelFinder)
     private readonly hotelFinder: Pick<HotelFinder, 'find'> = NO_HOTEL_FINDER,
+    /** What an offer is made of for `get_offer_details` (stage 9, part 5): the worker's own. */
+    @Inject(OfferContents)
+    private readonly contents: Pick<OfferContents, 'forOffer'> = NO_OFFER_CONTENTS,
   ) {}
 
   async run(turnId: string, jobSignal?: AbortSignal, now = new Date()): Promise<TestChatOutcome> {
@@ -161,6 +165,7 @@ export class TestChatRunner {
       undefined,
       undefined,
       this.hotelFinder,
+      this.contents,
     );
     const turn = new AiTurn(
       this.model,

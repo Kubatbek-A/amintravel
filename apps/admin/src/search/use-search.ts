@@ -2,6 +2,7 @@ import type { OfferHotelLinks, OfferHotelResponse, SearchQueryInput } from '@ami
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getBudgetCurrencies,
+  getOfferContents,
   getOfferDetails,
   getOfferHotel,
   getSearchOffers,
@@ -71,6 +72,19 @@ export function useOfferHotel(offerId: string) {
     queryKey: ['search', 'offer-hotel', offerId],
     queryFn: ({ signal }) => getOfferHotel(offerId, signal),
     staleTime: 60 * 60 * 1_000,
+    retry: false,
+  });
+}
+
+/**
+ * What an offer is made of (stage 9, part 5), read when the card is shown: kept ten minutes within
+ * the page, as the server keeps it; not asked again on a failure by itself.
+ */
+export function useOfferContents(offerId: string) {
+  return useQuery({
+    queryKey: ['search', 'offer-contents', offerId],
+    queryFn: ({ signal }) => getOfferContents(offerId, signal),
+    staleTime: 10 * 60 * 1_000,
     retry: false,
   });
 }

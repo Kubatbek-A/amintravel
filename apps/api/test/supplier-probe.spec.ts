@@ -1,7 +1,13 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Secret } from '../src/config/secret.js';
 import { probeSupplier } from '../src/suppliers/supplier-probe.js';
-import { FakeSamoServer, KOMPAS_FIXTURES_DIR } from './support/fake-samo-server.js';
+import {
+  FakeSamoServer,
+  KOMPAS_FIXTURES_DIR,
+  SAMO_FIXTURES_DIR,
+} from './support/fake-samo-server.js';
 
 // Letters and digits only, like a real token: a valid field name, so a key that echoes it is caught
 // by the secret check, not by the shape of field names.
@@ -166,6 +172,104 @@ describe('probeSupplier', () => {
     expect(report.steps.slice(1).every((one) => one.outcome === 'skipped')).toBe(true);
     expect(report.requests).toHaveLength(1);
     expect(report).not.toHaveProperty('departureId');
+  });
+
+  it('reads what the first offers of the search are made of with --contents, telling only counts (stage 9, part 5)', async () => {
+    const live = (action: string, currency = '') =>
+      JSON.parse(
+        readFileSync(
+          path.join(
+            SAMO_FIXTURES_DIR,
+            'details',
+            `kompas.block-almaty-phuket.${action}${currency}.json`,
+          ),
+          'utf8',
+        ),
+      ) as unknown;
+    fake.reply('SearchTour_PACKET', { json: live('SearchTour_PACKET') });
+    fake.reply('FreightMonitor_FREIGHTSBYPACKET', {
+      json: live('FreightMonitor_FREIGHTSBYPACKET'),
+    });
+    fake.reply('SearchTour_ADDITIONAL_SERVICES', {
+      json: live('SearchTour_ADDITIONAL_SERVICES', '.usd'),
+    });
+
+    const report = await probeSupplier('supplier1', credentials(), {
+      ...ARGS,
+      countryId: '23',
+      contents: 2,
+    });
+
+    expect(report.ok).toBe(true);
+    const counts = { items: 8, there: 1, back: 1, extras: 6, failed: 0 };
+    expect(report.steps.filter((one) => one.step === 'offer contents')).toEqual([
+      expect.objectContaining({ outcome: 'ok', count: 1, contents: counts }),
+      expect.objectContaining({ outcome: 'ok', count: 1, contents: counts }),
+    ]);
+    const extras = fake.requests.filter((one) => one.action === 'SearchTour_ADDITIONAL_SERVICES');
+    expect(extras.map((one) => one.params['CURRENCY'])).toEqual(['2', '2']);
+    expect(report.requests.find((one) => one.action === 'SearchTour_PACKET')).toMatchObject({
+      outcome: 'ok',
+      rows: 8,
+      fields: { type: 'string', name: 'string', dateBeg: 'string', stopsale: 'empty' },
+    });
+    expect(
+      report.requests.find((one) => one.action === 'FreightMonitor_FREIGHTSBYPACKET')!.top,
+    ).toEqual({ routes: 'array' });
+    const text = JSON.stringify(report);
+    for (const value of ['Sunday', 'VSV', 'Пхукет', 'Алматы', 'VIP', 'kompastour']) {
+      expect(text).not.toContain(value);
+    }
+  });
+
+  it('tells a package not said as null, and skips the contents when the search found nothing', async () => {
+    fake.reply('SearchTour_PACKET', { json: { SearchTour_PACKET: [] } });
+    fake.reply('FreightMonitor_FREIGHTSBYPACKET', { samoError: 50000 });
+    fake.reply('SearchTour_ADDITIONAL_SERVICES', { json: { SearchTour_ADDITIONAL_SERVICES: '' } });
+
+    const said = await probeSupplier('supplier1', credentials(), {
+      ...ARGS,
+      countryId: '23',
+      contents: 1,
+    });
+    fake.reply('SearchTour_PRICES', { json: { SearchTour_PRICES: { prices: [] } } });
+    const nothing = await probeSupplier('supplier1', credentials(), {
+      ...ARGS,
+      countryId: '23',
+      contents: 1,
+    });
+
+    expect(said.steps.at(-1)).toMatchObject({
+      step: 'offer contents',
+      outcome: 'ok',
+      count: 1,
+      contents: { items: null, there: null, back: null, extras: null, failed: 1 },
+    });
+    expect(
+      said.requests.find((one) => one.action === 'FreightMonitor_FREIGHTSBYPACKET'),
+    ).toMatchObject({ outcome: 'unknown', error: { samoCode: 50000 } });
+    expect(nothing.steps.at(-1)).toEqual({ step: 'offer contents', ms: 0, outcome: 'skipped' });
+  });
+
+  it('tells a contents the supplier refused as failed, not as nothing said (stage 9, part 5)', async () => {
+    for (const action of [
+      'SearchTour_PACKET',
+      'FreightMonitor_FREIGHTSBYPACKET',
+      'SearchTour_ADDITIONAL_SERVICES',
+    ]) {
+      fake.reply(action, { status: 500, json: { error: 'down' } });
+    }
+
+    const report = await probeSupplier('supplier1', credentials(), {
+      ...ARGS,
+      countryId: '23',
+      contents: 1,
+    });
+
+    expect(report.steps.at(-1)).toMatchObject({
+      step: 'offer contents',
+      contents: { items: null, there: null, back: null, extras: null, failed: 3 },
+    });
   });
 
   it('reads the details of the first hotels of the search with --details, telling only lengths and counts', async () => {

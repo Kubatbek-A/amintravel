@@ -41,6 +41,11 @@ const RawSchema = z.object({
   ),
   /** 1 — the package has no hotel, 2 — no flight; none — the whole package (stage 9, part 3). */
   packetType: said(z.int().min(1).max(2)),
+  /** The days in the hotel, when they are not the days of the flights (stage 9, part 5). */
+  hotelCheckIn: day,
+  hotelCheckOut: day,
+  /** The supplier's id of the currency of the price: the extras are asked in it (stage 9, part 5). */
+  currencyId: said(z.string().regex(/^\d+$/).max(20)),
   hotelAttributes: said(z.array(z.string().max(100)).max(20)),
   roomNote: text,
   mealNote: text,
@@ -146,6 +151,8 @@ export function toOfferDetails(offer: OfferCardRow): OfferDetails {
     flight: raw.flight ?? null,
     departureTimes: raw.departureTimes ?? [],
     packageItems: packageItems(raw.packetType),
+    hotelCheckIn: raw.hotelCheckIn ?? null,
+    hotelCheckOut: raw.hotelCheckOut ?? null,
     hotelAttributes: raw.hotelAttributes ?? [],
     roomNote: raw.roomNote ?? null,
     mealNote: raw.mealNote ?? null,

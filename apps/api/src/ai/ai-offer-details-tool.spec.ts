@@ -1,7 +1,8 @@
-import { type SettingKey, settingDefinition } from '@amin/contracts';
+import { type OfferContentsResponse, type SettingKey, settingDefinition } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import type { HotelLinks } from '../hotels/hotel-links.js';
 import type { HotelDetails, HotelInfo, HotelRef } from '../search/hotel-details.js';
+import type { ContentsOffer, OfferContents } from '../search/offer-contents.js';
 import { AiTools } from './ai-tools.js';
 import type { ShownOffer } from './conversation-offers.js';
 
@@ -66,11 +67,24 @@ const OFFER: ShownOffer = {
   current: true,
 };
 
-/** The tools with the offer №1, the descriptions of hotels and the links the test gives. */
+/** What an offer is made of when the supplier is not asked (stage 9, part 5). */
+const NOT_ASKED: OfferContentsResponse = {
+  status: 'off',
+  items: null,
+  there: null,
+  back: null,
+  extras: null,
+};
+
+/**
+ * The tools with the offer №1, the descriptions of hotels, the links and what the offer is made
+ * of (stage 9, part 5) the test gives.
+ */
 function toolsWith(
   info: HotelInfo,
   offer: ShownOffer = OFFER,
   links: { hotel: string | null; tour: string | null } = { hotel: null, tour: null },
+  contents: OfferContentsResponse = NOT_ASKED,
 ) {
   const asked: [HotelRef, number][] = [];
   const hotels: Pick<HotelDetails, 'forOffer'> = {
@@ -84,6 +98,13 @@ function toolsWith(
     linkFor: (shown, options) => {
       linksAsked.push({ offerId: shown.id, ensure: options?.ensure });
       return Promise.resolve(links);
+    },
+  };
+  const contentsAsked: [ContentsOffer, number][] = [];
+  const offerContents: Pick<OfferContents, 'forOffer'> = {
+    forOffer: (shown, waitMs) => {
+      contentsAsked.push([shown, waitMs]);
+      return Promise.resolve(contents);
     },
   };
   const tools = new AiTools(
@@ -101,8 +122,13 @@ function toolsWith(
     undefined,
     hotels,
     hotelLinks,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    offerContents,
   );
-  return { tools, asked, linksAsked };
+  return { tools, asked, linksAsked, contentsAsked };
 }
 
 const FOUND: HotelInfo = {
@@ -423,5 +449,281 @@ describe('the links, the rooms and the notes of the hotel (stage 6, part 5c)', (
       hotel_rooms: null,
       hotel_stay_rules: null,
     });
+  });
+});
+
+/** A block tour of the Emirates as the supplier tells it now (the live answers of Kompas, shortened). */
+const BLOCK: OfferContentsResponse = {
+  status: 'found',
+  items: [
+    {
+      kind: 'flight',
+      name: 'Бишкек -> Sharjah, ECONOM',
+      dateFrom: '2026-11-03',
+      dateTo: '2026-11-03',
+      url: null,
+      stopped: false,
+    },
+    {
+      kind: 'transfer',
+      name: 'Трансфер: AE: Group: a/p SHJ-Hotel-a/p SHJ(i)',
+      dateFrom: '2026-11-03',
+      dateTo: '2026-11-10',
+      url: null,
+      stopped: false,
+    },
+    {
+      kind: 'hotel',
+      name: 'Red Castle Hotel 4*, DELUXE SUITE/2ADL, ROOM ONLY',
+      dateFrom: '2026-11-03',
+      dateTo: '2026-11-10',
+      url: null,
+      stopped: false,
+    },
+    {
+      kind: 'insurance',
+      name: 'ОАЭ, UAE (15000 USD) Сакбол',
+      dateFrom: '2026-11-03',
+      dateTo: '2026-11-10',
+      url: null,
+      stopped: false,
+    },
+    {
+      kind: 'excursion',
+      name: 'Экскурсии: AE: Group Exc Sharjah City Tour (free, 4 ч)',
+      dateFrom: '2026-11-03',
+      dateTo: '2026-11-10',
+      url: null,
+      stopped: false,
+    },
+    {
+      kind: 'flight',
+      name: 'Sharjah -> Бишкек, ECONOM',
+      dateFrom: '2026-11-10',
+      dateTo: '2026-11-10',
+      url: null,
+      stopped: false,
+    },
+  ],
+  there: [
+    {
+      date: '2026-11-03',
+      number: 'G9313*',
+      airline: 'AIR ARABIA PJSC SHARJAH',
+      aircraft: 'AIRBUS-320',
+      departure: { town: 'Бишкек', airport: null, code: 'BSZ', terminal: null, time: '04:15' },
+      arrival: { town: 'Sharjah', airport: null, code: 'SHJ', terminal: null, time: '06:55' },
+      arrivalDayShift: 0,
+      seats: 'yes',
+      baggageKg: 20,
+      handBaggageKg: 10,
+    },
+  ],
+  back: [
+    {
+      date: '2026-11-10',
+      number: 'G9312*',
+      airline: 'AIR ARABIA PJSC SHARJAH',
+      aircraft: 'AIRBUS-320',
+      departure: { town: 'Sharjah', airport: null, code: 'SHJ', terminal: null, time: '21:25' },
+      arrival: { town: 'Бишкек', airport: null, code: 'BSZ', terminal: null, time: '03:25' },
+      arrivalDayShift: 1,
+      seats: 'no',
+      baggageKg: 20,
+      handBaggageKg: 10,
+    },
+  ],
+  extras: [
+    {
+      group: 'Трансфер',
+      name: 'AE: Ind: a/p SHJ - Hotel',
+      title: 'AE: Ind: a/p SHJ - Hotel (Red Castle Hotel)',
+      price: 52,
+      currency: 'USD',
+      priceKgs: 4_550,
+      required: false,
+      dateFrom: '2026-11-03',
+      dateTo: '2026-11-03',
+      url: null,
+    },
+    {
+      group: 'Другое',
+      name: 'AE: Tourist Dirham',
+      title: 'AE: Tourist Dirham',
+      price: 28,
+      currency: 'USD',
+      priceKgs: null,
+      required: true,
+      dateFrom: null,
+      dateTo: null,
+      url: null,
+    },
+  ],
+};
+
+describe('the tool get_offer_details: the package, the flights and the paid extras (stage 9, part 5)', () => {
+  it('gives the package, the flights there and back and the paid extras the supplier says now, waiting 8 s at most', async () => {
+    const { tools, contentsAsked } = toolsWith({ status: 'none' }, OFFER, undefined, BLOCK);
+
+    const result = await details(tools);
+
+    expect(contentsAsked.map(([offer, waitMs]) => [offer.id, waitMs])).toEqual([[OFFER.id, 8_000]]);
+    expect(result.output).toMatchObject({
+      package_items: [
+        'авиаперелёт туда и обратно, эконом-класс',
+        'групповой трансфер аэропорт – отель – аэропорт',
+        'проживание',
+        'медицинская страховка: UAE (15000 USD) Сакбол',
+        'экскурсия (входит в тур): Group Exc Sharjah City Tour (free, 4 ч)',
+      ],
+      includes:
+        'авиаперелёт туда и обратно, эконом-класс, групповой трансфер аэропорт – отель – аэропорт, проживание, медицинская страховка: UAE (15000 USD) Сакбол, экскурсия (входит в тур): Group Exc Sharjah City Tour (free, 4 ч), питание Room Only',
+      departure_times: ['04:15'],
+      flight_there: [
+        {
+          date: '2026-11-03',
+          flight: 'G9313',
+          airline: 'Air Arabia Pjsc Sharjah',
+          departs: '04:15, Бишкек, аэропорт BSZ',
+          arrives: '06:55, Sharjah, аэропорт SHJ',
+          baggage: 'багаж 20 кг, ручная кладь 10 кг',
+        },
+      ],
+      flight_back: [
+        {
+          date: '2026-11-10',
+          flight: 'G9312',
+          airline: 'Air Arabia Pjsc Sharjah',
+          departs: '21:25, Sharjah, аэропорт SHJ',
+          arrives: '03:25 следующего дня, Бишкек, аэропорт BSZ',
+          baggage: 'багаж 20 кг, ручная кладь 10 кг',
+        },
+      ],
+      hotel_check_in: null,
+      hotel_check_out: null,
+      paid_extras: [
+        {
+          name: 'Tourist Dirham',
+          group: 'Другое',
+          price: '28 USD',
+          price_kgs: null,
+          required: true,
+        },
+        {
+          name: 'Ind: a/p SHJ - Hotel',
+          group: 'Трансфер',
+          price: '52 USD',
+          price_kgs: '≈ 4 550 сом',
+          required: false,
+        },
+      ],
+    });
+  });
+
+  it('falls back to the package of the owner, the times of the tour, and the manager for the rest', async () => {
+    const timed = { ...OFFER, raw: { ...OFFER.raw, departureTimes: ['01:40'] } };
+    for (const status of ['off', 'unavailable'] as const) {
+      const contents = { ...NOT_ASKED, status };
+      const result = await details(toolsWith({ status: 'none' }, timed, undefined, contents).tools);
+
+      expect(result.output).toMatchObject({
+        package_items: [
+          'авиаперелёт туда и обратно',
+          'групповой трансфер аэропорт – отель – аэропорт',
+          'проживание',
+          'медицинская страховка',
+        ],
+        includes:
+          'авиаперелёт, трансфер аэропорт – отель – аэропорт, медицинская страховка, проживание, питание Room Only',
+        departure_times: ['01:40'],
+        flight_there: null,
+        flight_back: null,
+        paid_extras: null,
+      });
+    }
+  });
+
+  it('never gives the stand-ins of a scheduled flight', async () => {
+    const gds: OfferContentsResponse = {
+      status: 'found',
+      items: [
+        {
+          kind: 'flight',
+          name: 'GDS TUDA -> GDS OBRATNO, ECONOM',
+          dateFrom: '2026-11-03',
+          dateTo: '2026-11-03',
+          url: null,
+          stopped: false,
+        },
+        {
+          kind: 'transfer',
+          name: 'Трансфер: TR: a/p AYT-hotel-a/p AYT (GDS)',
+          dateFrom: '2026-11-03',
+          dateTo: '2026-11-10',
+          url: null,
+          stopped: false,
+        },
+        {
+          kind: 'hotel',
+          name: 'Red Castle Hotel',
+          dateFrom: '2026-11-03',
+          dateTo: '2026-11-10',
+          url: null,
+          stopped: false,
+        },
+        {
+          kind: 'flight',
+          name: 'GDS OBRATNO -> GDS TUDA, ECONOM',
+          dateFrom: '2026-11-10',
+          dateTo: '2026-11-10',
+          url: null,
+          stopped: false,
+        },
+      ],
+      there: null,
+      back: null,
+      extras: null,
+    };
+
+    const result = await details(toolsWith({ status: 'none' }, OFFER, undefined, gds).tools);
+
+    expect(JSON.stringify(result.output)).not.toMatch(/GDS|TUDA|OBRATNO|Регулярн/u);
+    expect(result.output).toMatchObject({
+      package_items: [
+        'авиаперелёт туда и обратно, эконом-класс',
+        'трансфер аэропорт – отель – аэропорт',
+        'проживание',
+      ],
+      departure_times: null,
+      flight_there: null,
+      flight_back: null,
+      paid_extras: null,
+    });
+  });
+
+  it('tells the day of the check-in when the hotel is not on the day of the flight', async () => {
+    const late = { ...OFFER, raw: { ...OFFER.raw, hotelCheckIn: '2026-11-04' } };
+
+    const result = await details(toolsWith({ status: 'none' }, late).tools);
+
+    expect(result.output).toMatchObject({ hotel_check_in: '2026-11-04', hotel_check_out: null });
+  });
+
+  it('tells the model the flights, the extras and the fallback in the description of the tool', () => {
+    const description = toolsWith({ status: 'none' }).tools.definitions.find(
+      (one) => one.name === 'get_offer_details',
+    )!.description;
+
+    for (const field of [
+      'flight_there',
+      'flight_back',
+      'paid_extras',
+      'hotel_check_in',
+      'required',
+      'регулярный рейс',
+      'подтвердит менеджер',
+    ]) {
+      expect(description).toContain(field);
+    }
   });
 });

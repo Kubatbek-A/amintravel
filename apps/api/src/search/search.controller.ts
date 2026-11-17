@@ -2,6 +2,7 @@ import {
   type BookingLinkChange,
   BookingLinkChangeSchema,
   HotelErrorCode,
+  type OfferContentsResponse,
   type OfferDetails,
   type OfferHotelLinks,
   type OfferHotelResponse,
@@ -34,6 +35,7 @@ import { HotelLinks } from '../hotels/hotel-links.js';
 import { RequestValidationException } from '../http/request-validation.exception.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { HOTEL_DETAILS_CARD_WAIT_MS, HotelDetails } from './hotel-details.js';
+import { OFFER_CONTENTS_CARD_WAIT_MS, OfferContents } from './offer-contents.js';
 import { toOfferDetails, toOfferHotel } from './offer-details.js';
 import { OfferRecheck } from './offer-recheck.service.js';
 import { SearchStore } from './search-store.js';
@@ -58,6 +60,7 @@ export class SearchController {
     private readonly store: SearchStore,
     private readonly hotels: HotelDetails,
     private readonly links: HotelLinks,
+    private readonly contents: OfferContents,
   ) {}
 
   /**
@@ -121,6 +124,19 @@ export class SearchController {
       this.links.linksOf(offer),
     ]);
     return toOfferHotel(info, links);
+  }
+
+  /**
+   * What the offer is made of (stage 9, part 5): the lines of its package, its flights there and
+   * back and its paid extras, asked of its supplier (kept 10 minutes) and waited for 12 s at most.
+   */
+  @Get('offers/:id/contents')
+  async offerContents(
+    @Param('id', new ZodValidationPipe(IdSchema)) id: string,
+  ): Promise<OfferContentsResponse> {
+    const offer = await this.store.findOffer(id);
+    if (!offer) throw notFound('Offer not found', SearchErrorCode.offerNotFound);
+    return this.contents.forOffer(offer, OFFER_CONTENTS_CARD_WAIT_MS);
   }
 
   /**

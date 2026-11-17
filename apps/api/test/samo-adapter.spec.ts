@@ -52,6 +52,7 @@ describe('SamoAdapter', () => {
       'hotelVariants',
       'calendar',
       'hotelSearch',
+      'offerContents',
       'booking',
     ]);
     expect([...adapter.capabilities]).toEqual([
@@ -63,6 +64,7 @@ describe('SamoAdapter', () => {
       'hotelVariants',
       'calendar',
       'hotelSearch',
+      'offerContents',
     ]);
   });
 

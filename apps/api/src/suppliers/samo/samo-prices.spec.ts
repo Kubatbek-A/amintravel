@@ -112,6 +112,9 @@ describe('a SAMO price as an offer', () => {
             receivingParty: 'Travel Profi',
             // `listTime` of the example (stage 9, part 3).
             departureTimes: ['18:00', '22:30'],
+            // The check-in a day after the flight, and the id of the currency (stage 9, part 5).
+            hotelCheckIn: '2014-02-16',
+            currencyId: '2',
           },
         },
       ],
@@ -186,6 +189,7 @@ describe('a SAMO price as an offer', () => {
         // `"spoEarlyBooking": 0`, empty notes and `"externalCancelDate": null` are not kept.
         specialOfferUntil: '2027-03-31',
         receivingParty: 'TOUROPERATOR KOMPAS TOO',
+        currencyId: '2',
       },
     });
   });

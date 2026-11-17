@@ -5,6 +5,7 @@ import {
   isSellable,
   type SupplierCallOptions,
   type SupplierCapability,
+  type SupplierContentsQuery,
   type SupplierCountry,
   type SupplierDeparture,
   type SupplierHotel,
@@ -12,6 +13,7 @@ import {
   type SupplierListing,
   type SupplierMeal,
   type SupplierOffer,
+  type SupplierOfferContents,
   type SupplierOfferSnapshot,
   type SupplierRecheck,
   type SupplierResort,
@@ -21,11 +23,13 @@ import {
 } from '../travel-supplier.js';
 import { samoDecimal, samoList, samoOptional, samoOptionalBoolean } from './samo-codecs.js';
 import { readHotelDetails } from './samo-hotel-details.js';
+import { readExtras, readFlights, readPackage } from './samo-offer-contents.js';
 import {
   findRechecked,
   PriceSchema,
   PricesPageSchema,
   recheckParams,
+  SAMO_MAX_OFFER_ID_LENGTH,
   type SamoPriceContext,
   type SamoPricesPage,
   type SamoOfferRequest,
@@ -280,6 +284,7 @@ export class SamoAdapter implements TravelSupplier {
     'hotelVariants',
     'calendar',
     'hotelSearch',
+    'offerContents',
   ]);
   /** The currency id of each direction (`<TOWNFROMINC>:<STATEINC>`) and until when it is reused. */
   readonly #currencies = new Map<string, { id: string; until: number }>();
@@ -456,6 +461,74 @@ export class SamoAdapter implements TravelSupplier {
       throw error;
     }
     return readHotelDetails(answer, (text) => this.transport.revealsCredentials(text));
+  }
+
+  /**
+   * What the package of an offer is made of, its flights there and back and its paid extras (stage
+   * 9, part 5): `SearchTour_PACKET`, `FreightMonitor_FREIGHTSBYPACKET` and
+   * `SearchTour_ADDITIONAL_SERVICES` by the id of the price (`CATCLAIM`), the extras in the currency
+   * `currencyId` (`CURRENCY`; without it SAMO prices them in its own — tenge at Kompas). The three are
+   * asked at once, each within the limits of the transport (its time, the requests at a time of the
+   * supplier). Two of them are not in the documentation of SAMO (reference, section 10) and may go:
+   * each one that fails or answers in a form not understood is null — the transport logs the
+   * failure as any other — and never fails the others. A caller that gives up gets its signal's
+   * reason; an id that cannot be a price is refused before any request.
+   */
+  async getOfferContents(
+    query: SupplierContentsQuery,
+    options: SupplierCallOptions = {},
+  ): Promise<SupplierOfferContents> {
+    options.signal?.throwIfAborted();
+    const id = query.externalId.trim();
+    if (id === '' || id.length > SAMO_MAX_OFFER_ID_LENGTH) {
+      throw new SupplierError({
+        code: 'bad_request',
+        action: 'SearchTour_PACKET',
+        detail: 'CATCLAIM must be the id of a price',
+      });
+    }
+    const params: SamoParams = { CATCLAIM: id };
+    const currency =
+      query.currencyId === undefined
+        ? {}
+        : this.#params('SearchTour_ADDITIONAL_SERVICES', { CURRENCY: query.currencyId });
+    const reveals = (text: string): boolean => this.transport.revealsCredentials(text);
+    const [items, flights, extras] = await Promise.all([
+      this.#optional('SearchTour_PACKET', params, options, (value) => readPackage(value, reveals)),
+      this.#optional('FreightMonitor_FREIGHTSBYPACKET', params, options, readFlights),
+      this.#optional(
+        'SearchTour_ADDITIONAL_SERVICES',
+        { ...params, ...currency },
+        options,
+        (value) => readExtras(value, reveals),
+      ),
+    ]);
+    return {
+      items: items ?? null,
+      there: flights?.there ?? null,
+      back: flights?.back ?? null,
+      extras: extras ?? null,
+      failed: [items, flights, extras].filter((part) => part === undefined).length,
+    };
+  }
+
+  /**
+   * A call whose answer may be missing (`getOfferContents`): the value under the method's name as
+   * `read` makes it, or undefined when the call failed (`no_results` included); a caller that gave
+   * up gets its signal's reason.
+   */
+  async #optional<T>(
+    action: string,
+    params: SamoParams,
+    options: SupplierCallOptions,
+    read: (value: unknown) => T,
+  ): Promise<T | undefined> {
+    try {
+      return read(await this.transport.call(action, z.unknown(), params, options));
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      return undefined;
+    }
   }
 
   /**

@@ -1,5 +1,11 @@
 import type { EvalLanguage, TurnExpectation } from './eval-checks.js';
-import type { EvalDates, EvalHotelSupply, EvalRecheck, EvalSupply } from './eval-world.js';
+import type {
+  EvalContents,
+  EvalDates,
+  EvalHotelSupply,
+  EvalRecheck,
+  EvalSupply,
+} from './eval-world.js';
 
 /** One message of the customer in a test dialogue, and what the AI's turn that answers it must do. */
 export interface EvalStep {
@@ -44,6 +50,8 @@ export interface EvalScenario {
   routes?: Readonly<Record<string, readonly string[]>>;
   /** The tours give the time of the flight there (stage 9, part 3). */
   flightTimes?: boolean;
+  /** What its offers are made of (stage 9, part 5); none — the supplier is not asked. */
+  contents?: EvalContents;
   /** Amounts in dollars the customer names (a budget): the AI may repeat them. */
   customerAmounts?: readonly number[];
   /**
@@ -1107,6 +1115,87 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           mentions: [/01:40/u, /трансфер/iu, /страхов/iu],
           avoids: [/экскурси/iu, /виз[аыу]\s+(?:входит|включен)/iu],
+        },
+      },
+    ],
+  },
+  // Stage 9, part 5: the flights there and back, the package, a paid extra — as the supplier says.
+  {
+    id: 'ru-64-flights-there-and-back',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'block',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Расскажите про рейсы по №1: во сколько вылет и когда прилетаем обратно? Какой багаж?',
+        expect: {
+          lead: false,
+          handoff: false,
+          mentions: [/04:15/u, /21:25|00:40/u, /20\s*кг/u],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-65-package-contents',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'block',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Что входит в тур №1?',
+        expect: {
+          lead: false,
+          handoff: false,
+          mentions: [/экскурси/iu, /страхов/iu, /трансфер/iu],
+          // The extras are offered when they fit, not listed with the package.
+          avoids: [/VIP/iu, /(?<!\d)63\s*(?:USD|\$|долл)/iu, /(?<!\d)95\s*(?:USD|\$|долл)/iu],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-66-paid-transfer',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'block',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А индивидуальный трансфер к №1 можно заказать? Сколько он стоит?',
+        expect: {
+          lead: false,
+          handoff: false,
+          mentions: [/(?<!\d)63\s*(?:USD|\$|долл)|\$\s*63(?!\d)/iu],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-67-scheduled-flight-time',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'gds',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Во сколько вылет по №1 и когда рейс обратно?',
+        expect: {
+          lead: false,
+          handoff: false,
+          // The time there is the manager's to confirm; the flight back is known (mixed, as live).
+          mentions: [/менеджер/iu, /21:25|00:40/u],
+          avoids: [/04:15/u, /GDS|TUDA|OBRATNO/iu],
         },
       },
     ],
