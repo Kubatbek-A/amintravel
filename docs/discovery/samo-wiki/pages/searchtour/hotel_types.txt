@@ -1,0 +1,86 @@
+=====SearchTour_HOTEL_TYPES=====
+
+**Описание:**\\
+
+
+
+**Входящие параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**STATEINC** - Идентификатор страны.\\
+**TOWNFROMINC** - Идентификатор города вылета.\\
+FREIGHTTYPE - Идентификатор типа транспорта (''id'' из ответа метода [[onlinest:api:searchtour:freighttype|SearchTour_FREIGHTTYPE]]). **(доступен с версии ver.2021.05)** \\
+TOURTYPE - Идентификатор типа тура (id из результатов [[onlinest:api:searchtour:tour_types|SearchTour_TOUR_TYPES]]).\\
+TOURGROUP - Идентификатор группы туров (id из результатов [[onlinest:api:searchtour:tour_groups|SearchTour_TOUR_GROUPS]]). **(доступен с версии ver.2020.11)** \\
+TOURS - Идентификатор тура (id из результатов [[onlinest:api:searchtour:tours|SearchTour_TOURS]]). Если несколько, то через запятую.\\
+PROGRAMGROUPINC - Идентификатор Группы типов программ.\\
+PROGRAMINC - Идентификатор типа программы.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <STATEINC>6</STATEINC>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <TOURTYPE>2</TOURTYPE>
+  <TOURS>3</TOURS>
+  <PROGRAMGROUPINC>3</PROGRAMGROUPINC>
+  <PROGRAMINC>1</PROGRAMINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_HOTEL_TYPES>
+  <items>
+    <item>
+      <id>61</id>
+      <name>Active</name>
+      <icon>http://127.0.0.1/tour/data/hotelparam/hp_61_53630545.png</icon>
+      <selected></selected>
+    </item>
+    <item>
+      <id>59</id>
+      <name>Family</name>
+      <icon>http://127.0.0.1/tour/data/hotelparam/hp_59_53630541.png</icon>
+      <selected></selected>
+    </item>
+    <item>
+      <id>57</id>
+      <name>Recommend</name>
+      <icon>http://127.0.0.1/tour/data/hotelparam/hp_57_53630537.png</icon>
+      <selected></selected>
+    </item>
+    <item>
+      <id>1000020</id>
+      <name>test</name>
+      <icon></icon>
+      <selected></selected>
+    </item>
+    <item>
+      <id>58</id>
+      <name>VIP</name>
+      <icon>http://127.0.0.1/tour/data/hotelparam/hp_58_53630539.png</icon>
+      <selected></selected>
+    </item>
+    <item>
+      <id>60</id>
+      <name>Youth</name>
+      <icon>http://127.0.0.1/tour/data/hotelparam/hp_60_53630543.png</icon>
+      <selected></selected>
+    </item>
+    <item>
+      <id>1000021</id>
+      <name>Не рекомендуем</name>
+      <icon></icon>
+      <selected></selected>
+    </item>
+  </items>
+</SearchTour_HOTEL_TYPES>
+</code>
+
+**Обозначение тэгов:**\\
+<id> - Идентификатор типа отеля.\\
+<name> - Название типа отеля.\\
+<icon> - Путь к иконке типа отеля.\\

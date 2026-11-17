@@ -1,0 +1,37 @@
+====== HDFCBank_PayData ======
+
+Получение данных по заявке для оплаты.\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** -- Номер заявки.\\
+**MERCHANT** -- Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Hdfcbank_PayData&CLAIM=89895&MERCHANT=223
+
+**Результат:**\\
+
+<code javascript>
+{
+ "Hdfcbank_PayData": {
+        "ratio": "1",
+        "commissionPercent": 0,
+        "minCommissionSum": 0,
+        "maxCommissionSum": 0,
+        "minAmount": "0",
+        "maxAmount": "0",
+        "amount": "566033.92",
+        "merchant": 223,
+        "paid": "13258",
+        "currency": "RUB",
+        "moduleName": "hdfcbank",
+        "provider": 127070,
+        "needPayer": 0,
+        "claim": 89895
+    },
+}
+</code>

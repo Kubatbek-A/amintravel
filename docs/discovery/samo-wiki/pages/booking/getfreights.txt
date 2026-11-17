@@ -1,0 +1,89 @@
+=====Booking_GetFreights=====
+<note important>Функционал доступен с версии 2024.11</note>
+
+**Описание:**\\
+
+Данный метод служит для получения списка доступных для рейсов (услуг транспорта). Этом методом можно получить авиа рейсы, автобусные рейсы и прочие основные услуги перевозки в туре. Трансферы можно получить отдельным методом вместе с остальными доп.услугами (см. //Booking_GetServices//). Рейсы сгруппированы в предложения по offer_guid, например, если в туре 2 рейса - туда и обратно - то в ответе метода вы увидите 2 рейса с единым offer_guid. В заявку добавляется только предложение целиком, а не конкретный рейс из этого предложения.
+
+<note tip>При бронировании из модуля поиска билетов методы //Booking_GetFreights// и //Booking_SetFreight// вызывать не обязательно, т.к. при поиске уже был найден один конкретный вариант (предложение).</note>
+
+**Входные параметры:**\\
+
+''claim_guid'' - GUID заявки (''claim_guid'' из [[onlinest:api:Booking:Init|Booking_Init]] или из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])
+
+**Пример запроса:**\\
+
+Метод: GET\\
+URL: ''<api_url>&action=Booking_GetFreights&claim_guid=D09A7FBF-CF2A-4607-B7AC-4F7303DAF69D''
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Booking_GetFreights": [
+        "652AE424-2BD7-4262-946F-562A4DAD7298": [
+            {
+                "claim_guid": "D09A7FBF-CF2A-4607-B7AC-4F7303DAF69D", 
+                "offer_guid": "652AE424-2BD7-4262-946F-562A4DAD7298", 
+                "id": 3, 
+                "guid": "0D858BDB-FD6F-4966-9B1C-F5720A09A991", 
+                "name": "MA 001", 
+                "datebeg": "2024-11-27", 
+                "src_time": "18:00", 
+                "src_town_name": "Москва", 
+                "src_port_name": "Шереметьево-1", 
+                "src_port_alias": "SVO-1", 
+                "class_name": "ECONOM", 
+                "dateend": "2024-11-28", 
+                "trg_time": "00:34", 
+                "trg_town_name": "Анталья",
+                "trg_port_name": "Ант 1", 
+                "trg_port_alias": "AYT", 
+                "allowed_peoples": "1,2"
+            }
+            {
+                "claim_guid": "D09A7FBF-CF2A-4607-B7AC-4F7303DAF69D", 
+                "offer_guid": "652AE424-2BD7-4262-946F-562A4DAD7298", 
+                "id": 4, 
+                "guid": "652AE424-CF2A-4966-9B1C-F5720A0AF69D", 
+                "name": "MA 002", 
+                "datebeg": "2024-12-03", 
+                "src_time": "20:00", 
+                "src_town_name": "Анталья", 
+                "src_port_name": "Ант 1", 
+                "src_port_alias": "AYT", 
+                "class_name": "ECONOM", 
+                "dateend": "2024-12-03", 
+                "trg_time": "22:55", 
+                "trg_town_name": "Москва",
+                "trg_port_name": "Шереметьево-1", 
+                "trg_port_alias": "SVO-1", 
+                "allowed_peoples": "1,2"
+            }
+        ]
+    ]
+}
+</code>
+
+Где:\\
+
+''claim_guid'' - guid заявки\\
+''offer_guid'' - guid предложения\\
+''id'' - идентификатор рейса (числовой)\\
+''guid'' - guid рейса\\
+''name'' - название (номер) рейса\\
+''datebeg'' - дата начала услуги\\
+''src_time'' - время отправления (местное)\\
+''src_town_name'' - название города отправления\\
+''src_port_name'' - название порта отправления\\
+''src_port_alias'' - код порта отправления\\
+''class_name'' - название класса обслуживания\\
+''dateend'' - дата окончания услуги\\
+''trg_time'' - время прибытия (местное)\\
+''trg_town_name'' - название города прибытия\\
+''trg_port_name'' - название порта прибытия\\
+''trg_port_alias'' - код порта прибытия\\
+''allowed_peoples'' - key-и туристов, для которых доступен заказ этого рейса\\
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]
+
+

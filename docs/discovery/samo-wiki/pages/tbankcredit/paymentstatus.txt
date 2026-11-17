@@ -1,0 +1,64 @@
+====== Tbankcredit_PaymentStatus ======
+
+Метод помогает узнавать актуальный статус заявки\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+** RECEIPT** -- Номер инвойса в системе САМО-Тур.\\
+
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Tbankcredit_PaymentStatus&RECEIPT=8328
+
+**Результат:**\\
+
+<code javascript>
+{
+ "Tbankcredit_PaymentStatus": {
+        "id": "8328",
+        "status": "new",
+        "created_at": "2025-09-24T14:54:06.493Z",
+        "demo": "1",
+        "committed": "",
+        "first_payment": 0,
+        "order_amount": 3001,
+        "credit_amount": "",
+        "transfer_amount": "",
+        "product": "credit",
+        "product_code": "",
+        "term": "",
+        "monthly_payment": "",
+        "first_name": "",
+        "last_name": "",
+        "middle_name": "",
+        "phone": "",
+        "loan_number": "",
+        "email": "",
+        "appropriate_signing_types": [
+            "bank",
+            "sms",
+            "ses"
+        ],
+        "signing_type": "",
+        "chosen_bank": "",
+        "expected_overdue_at": "",
+        "items": [
+            {
+                "name": "Туристические услуги. Заявка №89895. Таиланд 26.08.2025 - 17.09.2025",
+                "quantity": 1,
+                "price": 3001,
+                "category": "default",
+                "vendorCode": ""
+            }
+        ],
+        "receipt_amount": "",
+        "commit_cooldown": "",
+        "commitCooldown": "",
+        "statusProcessed": 0,
+        "error": "Платеж ещё не подтвержден"
+    }
+}
+</code>

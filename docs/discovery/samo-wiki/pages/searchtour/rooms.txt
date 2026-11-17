@@ -1,0 +1,50 @@
+=====SearchTour_ROOMS=====
+
+**Описание:**\\
+
+Возвращает группы номеров, доступные для туров из указанного города в отелях указанной страны на странице поиска.
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**TOWNFROMINC** - Идентификатор города начала тура (''id'' из ответа метода [[onlinest:api:searchtour:townfroms|]]).\\
+**STATEINC** - Идентификатор страны пребывания (''id'' из ответа метода [[onlinest:api:searchtour:states]]).\\
+HOTELS - Идентификатор отеля. Если несколько, то через запятую. Фильтрация по отелям работает для тех номеров, на которые есть цены**(доступен с версии ver.2026.09)**\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <STATEINC>6</STATEINC>
+  <HOTELS>4,6,7</HOTELS> 
+</data>
+</code>
+
+**Результат:**\\
+
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_ROOMS>
+    <items>
+        <item>
+            <id>6</id>
+            <name>Анталья люксовые</name>
+            <nameAlt>Анталья люксовые</nameAlt>
+            <selected>1</selected>
+        </item>
+        <item>
+            <id>8</id>
+            <name>Люкс номера</name>
+            <nameAlt>Люкс номера</nameAlt>
+            <selected>0</selected>
+        </item>
+        <item>
+            <id>7</id>
+            <name>Стандартные номера</name>
+            <nameAlt>Стандартные номера</nameAlt>
+            <selected>0</selected>
+        </item>
+    </items>
+</SearchTour_STATES>
+</code>

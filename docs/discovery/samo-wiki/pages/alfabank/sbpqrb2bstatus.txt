@@ -1,0 +1,61 @@
+====== Alfabank_SbpQrB2BStatus ======
+
+**Получение входящих платежей**\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**RECEIPT** -- Номер инвойса в системе САМО-Тур.\\
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Alfabank_SbpQrB2BStatus&RECEIPT=TAB6192
+
+
+**Результат:**\\
+
+  * pagination -- Параметры пагинации
+  * payments -- Информация о входящем платеже
+  * statusProcessed -- Статус платежа
+
+<code javascript>
+{
+  "Alfabank_SbpQrB2BStatus": {
+        "pagination": {
+            "limit": 1,
+            "offset": 0,
+            "totalCount": 1
+        },
+        "payments": [
+            {
+                "qrcId": "AD1000038AQ1FG409KGACUQU5QRSH3FM",
+                "nspkTransactionId": "B467FC50C59A469A9898AB7B05EE3F07",
+                "amount": 1000000,
+                "taxAmount": 200000,
+                "paymentPurpose": "Оплата по договору №123456789 от 01.09.2001",
+                "payeeAccount": "40702810100010000000",
+                "payerAccount": "",
+                "currency": "RUR",
+                "timestamp": "2022-05-26T09:09:32Z",
+                "payerInfo": {
+                    "name": "ИП Викулин",
+                    "inn": "911006876365",
+                    "bik": "044525593",
+                    "accountType": "BBAN",
+                    "bankName": "АО \"АЛЬФА-БАНК\"",
+                    "bankCorrAccount": "30101810200000000593"
+                },
+                "recipientInfo": {
+                    "name": "OOO Ромашка",
+                    "inn": "8110068763612",
+                    "bik": "044625503",
+                    "accountType": "",
+                    "bankName": "БАНК",
+                    "bankCorrAccount": "30101810200000000522"
+                }
+            }
+        ],
+        "statusProcessed": 1
+}
+</code>

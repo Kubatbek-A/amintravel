@@ -1,0 +1,22 @@
+=====Tickets_PRICEUPDATE=====
+
+<note important>Функционал доступен в версии 2019.08 и более новых.</note>
+
+**Описание:**\\
+
+Сохраняет (для последующего бронирования) выбранный варианты цены (тариф) в турах вида [[samotour:manual:tour:tickets|"только авиабилеты"]].
+
+**Входные параметры:**\\
+
+**FARE** - идентификатор варианта  (поле ''id'' из ответа метода [[onlinest:api:tickets:pricedetail|Tickets_PriceDetail]]) \\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Tickets_PRICEUPDATE>
+  <price>20540</price>
+  <baggage>1</baggage>
+  <baggageInfoTo>1PC</baggageInfoTo>  
+  <baggageInfoBack>1PC</baggageInfoBack>    
+</Tickets_PRICEUPDATE>
+</code>

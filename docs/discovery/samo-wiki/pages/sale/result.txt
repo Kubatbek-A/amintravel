@@ -1,0 +1,67 @@
+=====Sale_RESULT=====
+
+<note important>Функционал доступен в версии 2019.08 и более новых.</note>
+
+**Описание:**\\
+
+Список агентств.
+
+**Входные параметры**\\
+
+**TOWN** - идентификатор города  \\
+METROSTATION - идентификатор станции метро \\
+**PAGE** - номер "страницы" \\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Sale_RESULT>
+  <items>
+    <item>
+      <Page>1</Page><!-- текущая страница -->
+      <id>7</id>
+      <name>Тестовое агентство</name>
+      <officialname>Тестовое Агентство</officialname>
+      <latitude></latitude>
+      <longitude></longitude>
+      <addresscode>147852</addresscode>
+      <address>ааааа</address>
+      <townKey>2</townKey>
+      <town>Москва</town>
+      <metrostationKey>93</metrostationKey>
+      <metrostation>Семёновская (Арбатско-Покровская линия)</metrostation>
+      <licence>464454</licence>
+      <metro>Автозаводская</metro>
+      <boss>Имярек</boss>
+      <phprefix>495</phprefix>
+      <www>http://www.samo.ru/</www>
+      <icq>
+        <icq>
+          <title>21323125</title>
+          <uin>21323125</uin>
+          <name>Консультант</name>
+        </icq>
+        <icq>
+          <title>21312312</title>
+          <uin>21312312</uin>
+          <name>Консультант</name>
+        </icq>
+      </icq>
+      <sort>1</sort>
+      <Pages>11</Pages><!-- общее кол-во страниц -->
+      <phones>
+        <phone>5435345</phone>
+        <phone>3453</phone>
+      </phones>
+      <mobiles>
+        <mobile>123213</mobile>
+        <mobile>44444444</mobile>
+      </mobiles>
+      <emails>
+        <email>example1@example.org</email>
+        <email>example2@example.org</email>
+      </emails>
+    </item>
+  </items> 
+</Sale_RESULT>  
+</code>

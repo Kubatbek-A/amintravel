@@ -1,0 +1,161 @@
+=====Tickets_PRICES=====
+
+**Описание:**\\
+
+Возвращает цены на билеты в турах вида [[samotour:manual:tour:tickets|"только авиабилеты"]].
+
+**Входные параметры:**\\
+
+**SOURCE/SOURCE_ALIAS** - Идентификатор пункта или алиас города/аэропорта вылета (id или townIATA/portAlias из результатов [[onlinest:api:tickets:sources|Tickets_Sources]]) .\\
+**TARGET/TARGET_ALIAS** - Идентификатор пункта или алиас города/аэропорта прибытия (id или townIATA/portAlias из результатов [[onlinest:api:tickets:targets|Tickets_Targets]]).\\
+**CLASS** - Идентификатор класса рейса (id из результатов [[onlinest:api:tickets:classes|Tickets_Classes]]).\\
+**CURRENCYINC** - Идентификатор валюты цены (id из результатов [[onlinest:api:tickets:currencyes|Tickets_Currencies]]).\\
+**ADULT** - Количество взрослых.\\ 
+CHILD - Количество детей. **Сумма параметров CHILD и INFANT не должна превышать 3**\\ 
+INFANT - Количество младенцев. **Сумма параметров CHILD и INFANT не должна превышать 3**\\
+AGES - Возраст детей (включая младенцев) через запятую. Обязателен, если CHILD + INFANT > 0 \\
+**CHECKIN** - Дата вылета.\\
+CHECKOUT - Дата прилёта. Если не указывать то происходит поиск рейса в один конец.\\
+YESPLACES - если задано значение 1, то будут отображаться только рейсы, на которые места есть, если 0, то будут показываться цены на все рейсы.\\
+CHECKIN_DELTA - integer, период дней до/после даты CHECKIN **(доступно с версии 2018.03)**\\
+CHECKOUT_DELTA - integer, период дней до/после даты CHECKOUT **(доступно с версии 2018.03)**\\
+AIRLINE - идентификатор авиакомпании (id из результатов [[onlinest:api:tickets:airlines|Tickets_Airlines]]) **(доступно с версии 2018.03)**\\
+DIRECT_FLIGHT - если задано значение 1, то будут отображаться цены рейсов без пересадок,\\
+если 0, то будут показываться цены на все рейсы. **(фильтр доступен с версии 2018.07 и при наличии интеграции с GDS)**\\
+WITH_CHARTER - результат включает чартерные рейсы (по умолчанию - 1)  **(доступно с версии 2020.04)** \\
+WITH_REGULAR - результат включает регулярные рейсы (по умолчанию - 1) **(доступно с версии 2020.04)** \\
+TRANSPORTTYPE - тип транспорта (id из результатов [[onlinest:api:tickets:transporttypes|Tickets_Transporttypes]]) **(доступно с версии 2021.03)** \\
+SHOW_SEGMENT_DETAILS - добавлять информацию о стыковочных рейсах при поиске GDS рейсов (0 - нет, 1 - да). Если выбрано 1, то в поле segment_details будет дополнительная информация. **(доступно с версии 2025.04)** \\
+
+Параметры **SOURCE_ALIAS/TARGET_ALIAS** доступны с версии 2026.05
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <SOURCE>6</SOURCE>
+  <TARGET>2</TARGET>
+  <CLASS>2</CLASS>
+  <CURRENCYINC>3</CURRENCYINC>
+  <ADULT>2</ADULT>
+  <CHILD>1</CHILD>
+  <INFANT>1</INFANT>
+  <AGES>1,7</AGES>
+  <CHECKIN>20140722</CHECKIN>
+  <CHECKOUT></CHECKOUT>
+  <CHECKIN_DELTA>7</CHECKIN_DELTA>
+  <CHECKOUT_DELTA>7</CHECKOUT_DELTA>
+  <AIRLINE>301</AIRLINE>
+  <DIRECT_FLIGHT>0</DIRECT_FLIGHT>
+  <YESPLACES>0</YESPLACES>
+  <TRANSPORTTYPE>301</TRANSPORTTYPE>
+</data>
+</code>
+
+**Результат:**\\
+
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Tickets_PRICES>
+  <items>
+    <item>
+      <id>0x5602000010C70000074B0000B0D000004D4100004D420000A6420000A6490000010000000000000047A568000300000000000000</id>  <!-- идентификатор записи -->
+      <name>MBKK-001 (BOEING-757) 13.07.2016 Moscow (DME 10:00:00 -&gt; BKK 18:30:00) , MBKK-002 (BOEING-757) 20.07.2016 Bangkok (BKK 23:00:00 -&gt; DME 06:25:00)</name>    
+      <FreightInc>19777</FreightInc>                 <!-- код рейса "туда" -->
+      <FreightName>MBKK-001</FreightName>            <!-- название рейса "туда" -->
+      <PartnerInInc>10</PartnerInInc>                <!-- код авиакомпании рейса "туда" -->
+      <PartnerInName>Aeroflot</PartnerInName>        <!-- название авиакомпании рейса "туда" -->
+      <TranTypeNameIn>BOEING-757</TranTypeNameIn>    <!-- название транспорта рейса "туда" -->
+      <SrcTownInc>2</SrcTownInc>                     <!-- код города вылета рейса "туда" -->
+      <SrcTownName>Moscow</SrcTownName>              <!-- название города вылета рейса "туда" -->
+      <SrcPortInc>4</SrcPortInc>                     <!-- код порта вылета рейса "туда" -->
+      <SrcPortName>Domodedovo</SrcPortName>          <!-- название порта вылета рейса "туда" -->
+      <SrcPortAlias>DME</SrcPortAlias>               <!-- краткое название порта вылета рейса "туда" -->
+      <TrgTownInc>4295</TrgTownInc>                  <!-- код города прибытия рейса "туда" -->
+      <TrgTownName>Bangkok</TrgTownName>             <!-- название города прибытия рейса "туда" -->
+      <TrgPortInc>13</TrgPortInc>                    <!-- код порта прибытия рейса "туда" -->
+      <TrgPortName>BKK Apt</TrgPortName>             <!-- название порта прибытия рейса "туда" -->
+      <TrgPortAlias>BKK</TrgPortAlias>               <!-- краткое название порта прибытия рейса "туда" -->
+      <SrcTime>10:00:00</SrcTime>                    <!-- время вылета рейса "туда" -->
+      <TrgTime>18:30:00</TrgTime>                    <!-- время прибытия рейса "туда" -->
+      <FlyTimeTo>08:30:00</FlyTimeTo>                <!-- время в пути рейса "туда" -->
+      <FlyTimeSpanTo>08:30:00</FlyTimeSpanTo>        <!-- время в пути рейса "туда" в формате чч:мм:сс, добавлено в версии 2019.08 -->
+      <FreightIncBack>19778</FreightIncBack>         <!-- код рейса "обратно" -->
+      <FreightNameBack>MBKK-002</FreightNameBack>    <!-- название рейса "обратно" -->
+      <PartnerOutInc>10</PartnerOutInc>              <!-- код авиакомпании рейса "обратно" -->
+      <PartnerOutName>Aeroflot</PartnerOutName>      <!-- название авиакомпании рейса "обратно" -->
+      <TranTypeNameOut>BOEING-757</TranTypeNameOut>  <!-- название транспорта рейса "обратно" -->
+      <SrcTownIncBack>4295</SrcTownIncBack>          <!-- код города вылета рейса "обратно" -->
+      <SrcTownNameBack>Bangkok</SrcTownNameBack>     <!-- название города вылета рейса "обратно" -->
+      <SrcPortIncBack>13</SrcPortIncBack>            <!-- код порта вылета рейса "обратно" -->
+      <SrcPortNameBack>BKK Apt</SrcPortNameBack>     <!-- название порта вылета рейса "обратно" -->
+      <SrcPortAliasBack>BKK</SrcPortAliasBack>       <!-- краткое название порта вылета рейса "обратно" -->
+      <TrgTownIncBack>2</TrgTownIncBack>             <!-- код города прилета рейса "обратно" -->
+      <TrgTownNameBack>Moscow</TrgTownNameBack>      <!-- название города прилета рейса "обратно" -->
+      <TrgPortIncBack>4</TrgPortIncBack>             <!-- код порта прилета рейса "обратно" -->
+      <TrgPortNameBack>Domodedovo</TrgPortNameBack>  <!-- название порта прилета рейса "обратно" -->
+      <TrgPortAliasBack>DME</TrgPortAliasBack>       <!-- краткое название порта прилета рейса "обратно" -->
+      <SrcTimeBack>23:00:00</SrcTimeBack>            <!-- время вылета рейса "обратно" -->
+      <TrgTimeBack>06:25:00</TrgTimeBack>            <!-- время прибытия рейса "обратно" -->
+      <FlyTimeBack>07:25:00 (+1)</FlyTimeBack>       <!-- время в пути рейса "обратно" -->
+      <FlyTimeSpanBack>07:25:00</FlyTimeSpanBack>    <!-- время в пути рейса "обратно" в формате чч:мм:сс, добавлено в версии 2019.08 -->      
+      <CostTO>244.55</CostTO>                        <!-- стоимость рейса "туда" -->
+      <CostBACK>224.99</CostBACK>                    <!-- стоимость рейса "обратно" -->
+      <TotalCost>469.54</TotalCost>                  <!-- итоговая стоимость -->
+      <CurrencyInc>3</CurrencyInc>                   <!-- код валюты -->
+      <CurrencyAlias>EUR</CurrencyAlias>             <!-- краткое название валюты -->
+      <Currencyname>евро</Currencyname>              <!-- название валюты -->
+      <BlockStatusIn>1</BlockStatusIn>               <!-- статус мест на рейсе "туда" 0-мест нет / 1-места есть / 2-по запросу / 3-мест мало -->
+      <BlockCountIn></BlockCountIn>                  <!-- текст статуса мест на рейсе "туда" -->
+      <BlockStatusOut>1</BlockStatusOut>             <!-- статус мест на рейсе "обратно" 0-мест нет / 1-места есть / 2-по запросу / 3-мест мало -->
+      <BlockCountOut></BlockCountOut>                <!-- текст статуса мест на рейсе "обратно" -->
+      <Spog></Spog>
+      <PortSrcHtmlMemo></PortSrcHtmlMemo>
+      <PortTrgHtmlMemo></PortTrgHtmlMemo>
+      <PortSrcHtmlMemoBack></PortSrcHtmlMemoBack>
+      <PortTrgHtmlMemoBack></PortTrgHtmlMemoBack>
+      <MostRelevant></MostRelevant>
+      <offer_id></offer_id>
+      <variant_id></variant_id>
+      <StopInfoTo></StopInfoTo>
+      <StopInfoBack></StopInfoBack>
+      <StopsTo></StopsTo>
+      <StopsBack></StopsBack>
+      <external></external>
+      <FlyTimeMinTo></FlyTimeMinTo>
+      <FlyTimeMinBack></FlyTimeMinBack>
+      <baggage></baggage>
+      <baggageInfoTo></baggageInfoTo>
+      <baggageInfoBack></baggageInfoback>
+      <HandLuggageInfoTo>0KG</HandLuggageInfoTo>
+      <HandLuggageInfoback>8KG</HandLuggageInfoback>
+      <checkIn>20160713</checkIn>                    <!-- дата вылета рейса "туда" -->
+      <checkOut>20160720</checkOut>                  <!-- дата вылета рейса "обратно" -->
+      <classKey>0</classKey>                         <!-- код класса мест -->
+      <className>Эконом</className>                  <!-- название класса мест -->
+      <price>2469.54</price>                         <!-- итоговая стоимость -->    
+      <UseFareOption>0</UseFareOption>               <!-- возможность изменить тариф (см. Tickets_PRICEDETAIL, Tickets_PRICEUPDATE), доступно с версии 2019.08 -->  
+      <segment_details>                              <!-- детализация по сегментам перелёта для GDS рейсов в которой отображаются все стыковочные рейсы и их детали --> 
+        <segment_detail>
+          <DepartureAirportCode>DME</DepartureAirportCode>
+          <ArrivalAirportCode>BKK</ArrivalAirportCode>
+          <airline>MB</airline>
+          <marketing_airline>MB</marketing_airline>
+          <FlightNumber>001</FlightNumber>
+          <datebeg>2016-07-13T10:00:00</datebeg>
+          <dateend>2016-07-13T18:30:00</dateend>
+        </segment_detail>
+        <segment_detail>
+          <DepartureAirportCode>BKK</DepartureAirportCode>
+          <ArrivalAirportCode>DME</ArrivalAirportCode>
+          <airline>MB</airline>
+          <marketing_airline>MB</marketing_airline>
+          <FlightNumber>002</FlightNumber>
+          <datebeg>2016-07-20T23:00:00</datebeg>
+          <dateend>2016-07-21T06:25:00</dateend>
+        </segment_detail>
+      </segment_details>
+    </item>
+  </items>
+</Tickets_PRICES>
+</code>

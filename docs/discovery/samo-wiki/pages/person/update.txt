@@ -1,0 +1,123 @@
+=====Person_Update=====
+<note important>Функционал доступен с версии 2025.04</note>
+
+**Описание:**\\
+
+Изменение данных физического лица\\
+<note important>Метод доступен только при использовании токена, принадлежащего партнёру "Физические лица" ("B2C токена")</note>
+
+**Входные параметры:**\\
+^ Параметр ^ Значение ^
+| **person_id** | Идентификатор физического лица из [[onlinest:api:Person:Create|Person_Create]] |
+| **person_data** | Содержит все перечисленные ниже параметры: |
+| lastname_name | Фамилия |
+| firstname_name | Имя |
+| patronymic_name | Отчество |
+| address | Адрес |
+| born | Дата рождения (в формате ISO8601) |
+| nationality | Гражданство (код страны) из [[onlinest:api:Booking:GetStates|Booking_GetStates]] |
+| identity_document | Тип документа из [[onlinest:api:Booking:GetPeopleDocuments|Booking_GetPeopleDocuments]] |
+| pserie | Серия документа |
+| pnumber | Номер документа |
+| pgivencode | Код подразделения |
+| pgiven | Дата выдачи (в формате ISO8601) |
+| mobile | Номер мобильного телефона |
+| email | E-mail |
+| inn | ИНН |
+
+**Пример запроса:**\\
+
+Метод: POST\\
+URL: ''<api_url>&action=Person_Update''
+
+Тело запроса (json):\\
+<code JavaScript>
+{
+    "person_id":1234,
+    "person_data": {
+        "lastname_name":"Васечкин",
+        "firstname_name":"Пётр",
+        "patronymic_name":"Иванович",
+        "address":"г. Бобруйск",
+        "born":"19900410",
+        "nationality":2,
+        "pserie":"1234",
+        "pnumber":"123456",
+        "identity_document":1,
+        "pgivencode":"123-123",
+        "pgiven":"20170606",
+        "mobile":"79998887766",
+        "email":"p.vasechkin@mail.ru",
+        "inn":"605119875532"
+    }
+}
+</code>
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Person_Update": {
+        "success": 1
+    }
+}
+</code>
+
+Где:\\
+''success'' - результат выполнения метода (1 - успех)\\
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]
+
+<note important>Функционал доступен с версии 2024.06 по 2025.02</note>
+
+**Входные параметры:**\\
+
+**PERSON_ID** - Идентификатор физического лица (''<PersonId>'' из результата [[onlinest:api:Person:Create|Person_Create]])\\
+**NAME** - ФИО **(в версии 2024.06)**\\
+**FIRSTNAME_NAME** - Фамилия **(с версии 2024.08)**\\
+**LASTNAME_NAME** - Имя **(с версии 2024.08)**\\
+**PATRONYMIC_NAME** - Отчество **(с версии 2024.08)**\\
+**ADDRESS** - Адрес\\
+**BORN** - Дата рождения (в формате ISO8601)\\
+**NATIONALITY** - Гражданство (код страны)\\
+**PSERIE** - Серия документа\\
+**PNUMBER** - Номер документа\\
+**IDENTITY_DOCUMENT** - тип документа\\
+**PGIVENCODE** - Код подразделения\\
+**PGIVEN** - Дата выдачи (в формате ISO8601)\\
+**MOBILE** - Номер мобильного телефона\\
+**EMAIL** - E-mail\\
+**INN** - ИНН\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="UTF-8" ?>
+<data>
+    <PERSON_ID>7752</PERSON_ID>
+    <FIRSTNAME_NAME>Василий</FIRSTNAME_NAME>
+    <LASTNAME_NAME>Петров</LASTNAME_NAME>
+    <PATRONYMIC_NAME>Николаевич</PATRONYMIC_NAME>
+    <ADDRESS>г. Бобруйск</ADDRESS>
+    <BORN>1981-04-11</BORN>
+    <NATIONALITY>1</NATIONALITY>
+    <PSERIE>4321</PSERIE>
+    <PNUMBER>123456</PNUMBER>
+    <IDENTITY_DOCUMENT>1</IDENTITY_DOCUMENT>
+    <PGIVENCODE>123-123</PGIVENCODE>
+    <PGIVEN>20140404</PGIVEN>
+    <MOBILE>79998887766</MOBILE>
+    <EMAIL>v.petrov@mail.ru</EMAIL>
+    <INN>350119877456</INN>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Person_Update>
+    <PersonId>7752</PersonId>
+</Person_Update>
+</code>
+
+**Обозначение тэгов:**\\
+
+''<PersonId>'' - Идентификатор изменённого счёта\\

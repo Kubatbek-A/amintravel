@@ -1,0 +1,31 @@
+=====Sale_TOWNS=====
+
+<note important>Функционал доступен в версии 2019.08 и более новых.</note>
+
+**Описание:**\\
+
+Список городов, в которых присутствуют агентства.
+
+**Входные параметры отсутствуют**\\
+
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Sale_TOWNS>
+  <items>
+    <item>
+      <id>100499</id>
+      <name>Арзамас</name>
+      <stateFromKey>12</stateFromKey>
+      <stateFrom>Россия</stateFrom>
+    </item>
+    <item>
+      <id>4286</id>
+      <name>Балашиха</name>
+      <stateFromKey>12</stateFromKey>
+      <stateFrom>Россия</stateFrom>
+    </item>
+   </items> 
+</Sale_TOWNS>   
+</code>

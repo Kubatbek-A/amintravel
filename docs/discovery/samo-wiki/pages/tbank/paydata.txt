@@ -1,0 +1,36 @@
+====== Tbank_PayData ======
+
+Получение данных по заявке для оплаты.\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** -- Номер заявки.\\
+**MERCHANT** -- Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Tbank_PayData&CLAIM=89895&MERCHANT=115
+
+**Результат:**\\
+
+<code javascript>
+{
+ "Tbank_PayData": {
+        "commissionPercent": 0,
+        "minCommissionSum": 0,
+        "maxCommissionSum": 0,
+        "minAmount": "0",
+        "maxAmount": "0",
+        "amount": "212921.25",
+        "merchant": 115,
+        "paid": "0",
+        "currency": "RUB",
+        "moduleName": "tbank",
+        "provider": 125999,
+        "needPayer": 1,
+        "claim": 89895
+    }
+}
+</code>

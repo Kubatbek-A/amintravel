@@ -1,0 +1,7 @@
+====== RaifPay ======
+
+Данные для оплаты по заявке: [[onlinest:api:raifpay:paydata|]]\\
+Тип модуля sbpQr - [[onlinest:api:raifpay:newqr|]]\\
+Тип модуля widget - [[onlinest:api:raifpay:widgetparams|]]\\
+Тип модуля paymentPage (Удалён в версии 2026.02) - [[onlinest:api:raifpay:paymentpageparams|]]\\
+Тип модуля paymentPage (Добавлен в версии 2026.02) - [[onlinest:api:raifpay:paymentpage|]]\\

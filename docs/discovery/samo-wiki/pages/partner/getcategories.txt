@@ -1,0 +1,36 @@
+====== Partner_GetCategories ======
+
+<note important>Функционал доступен с версии 2025.02</note>
+
+**Описание:**\\
+
+Список категорий партнеров
+
+**Входные параметры:**\\
+**PartnerCategory** - Необязательный параметр. Фильтр по категории.
+
+**Результат:**\\
+<code xml>
+<Partner_GetCategories>
+    <items>
+        <item>
+            <Inc>1</Inc>
+            <Name>Обычные агенты</Name>
+            <Color>15726016</Color>
+            <Private>0</Private>
+        </item>
+        <item>
+            <Inc>2</Inc>
+            <Name>Хорошие знакомые</Name>
+            <Color>255</Color>
+            <Private>0</Private>
+        </item>
+        <item>
+            <Inc>206602</Inc>
+            <Name>Большие обороты</Name>
+            <Color>0</Color>
+            <Private>0</Private>
+        </item>
+    </items>
+</Partner_GetCategories>
+</code>

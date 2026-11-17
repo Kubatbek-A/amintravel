@@ -1,0 +1,26 @@
+=====Sale_METROSTATIONS=====
+
+<note important>Функционал доступен в версии 2019.08 и более новых.</note>
+
+**Описание:**\\
+
+Список станций метро, в которых присутствуют агентства.
+
+**Входные параметры**\\
+
+**TOWN** - идентификатор города  
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Sale_METROSTATIONS>
+  <items>
+    <item>
+      <id>18145</id>
+      <name>Подземная</name>
+      <metrolineKey>11</metrolineKey>
+      <metroline>Единственная линия</metroline>
+    </item>
+   </items> 
+</Sale_METROSTATIONS>   
+</code>

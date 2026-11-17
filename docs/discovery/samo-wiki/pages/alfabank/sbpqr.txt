@@ -1,0 +1,39 @@
+====== Alfabank_SbpQr ======
+
+<WRAP center round important 60%>
+Система Быстрых Платежей работает ТОЛЬКО с рублёвыми транзакциями!
+</WRAP>
+
+Получение QR-кода Системы Быстрых Платежей.\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** -- Номер заявки.\\
+**MERCHANT** -- Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**AMOUNT** -- Сумма оплаты в валюте из [[onlinest:api:alfabank:paydata|]]\\
+RETURNURL -- Ссылка возврата клиента из платёжной системы АльфаБанка. По умолчанию клиенты будут возвращаться в модуль "Просмотр заявки (для частных лиц)"
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Alfabank_SbpQr&CLAIM=89895&MERCHANT=11&AMOUNT=1200
+
+**Результат:**\\
+
+  * qrId -- Идентификатор QR-кода в СБП
+  * renderedQr -- QR-код в формате PNG, зашифрован в Base64. Для отображения на сайте: //<img src="data:image/png;base64, **renderedQr**">//
+  * payload -- Ссылка на страницу НСПК с данным QR-кодом. Имеет смысл закодировать эту ссылку в собственном генераторе QR-кодов. В банковских приложениях будет работать аналогично готовому renderedQr.
+  * qrStatus -- Статус платежа по QR-коду. При создании всегда STARTED.
+
+<code javascript>
+{
+"Alfabank_SbpQr": {
+    "qrId": "AD10007I5T3BLBC783TPBQ0QU6JR5V14",
+    "renderedQr": "iVBORw0KGgoAAAANSUhEUgAA...QCYIAOkEQQCcIAugEQQCdIAigEwQBdIIAOkEQ3or/AtoMohXy8u85AAAAAElFTkSuQmCC",
+    "payload": "https://qr.nspk.ru/AD10007I5T3BLBC783TPBQ0QU6JR5V14?type=02&bank=100000000008&sum=1200&cur=RUB&crc=3E88",
+    "qrStatus": "STARTED",
+    "receipt": "TAB19058"
+  },
+}
+</code>

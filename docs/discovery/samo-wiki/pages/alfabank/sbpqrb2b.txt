@@ -1,0 +1,81 @@
+====== Alfabank_SbpQrB2B ======
+
+<WRAP center round important 60%>
+Система Быстрых Платежей работает ТОЛЬКО с рублёвыми транзакциями!
+</WRAP>
+**Регистрация одноразовой платёжной ссылки**\\
+Сервис предназначен для регистрации платёжных ссылок и создания QR-кодов по запросу получателя. Получатель может передать ссылку и QR-код плательщику для проведения платежей на основе полученных данных.\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** -- Номер заявки.\\
+**MERCHANT** -- Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**AMOUNT** -- Сумма к зачислению в копейках\\
+**RETURNURL** -- Ссылка возврата клиента из платёжной системы АльфаБанка. По умолчанию клиенты будут возвращаться в модуль "Просмотр заявки (для частных лиц)"
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Alfabank_SbpQrB2B&CLAIM=89895&MERCHANT=11&AMOUNT=1200
+
+
+**Результат:**\\
+
+  * qrcId -- Идентификатор QR-кода в СБП
+  * payload -- Платёжная ссылка
+  * name -- Наименование платёжной ссылки
+  * payeeAccount -- Счёт зачисления
+  * merchantId -- Идентификатор торгово-сервисного предприятия (ТСП)
+  * amount -- Сумма к зачислению в копейках
+  * qrcType -- Тип платежной ссылки. Принимает возможные значения:
+     - • ONETIME - одноразовая платёжная ссылка;
+     - • REUSABLE - многоразовая платёжная ссылка
+  * paymentPurpose -- Назначение платежа
+  * takeTax -- Информация о взимании НДС. Принимает возможные значения:
+     - true - Облагается НДС
+     - false - Не облагается НДС
+  * taxAmount -- Сумма налога Операции СБП в копейках
+  * image -- QR-код в формате PNG, зашифрован в Base64. Для отображения на сайте: //<img src="data:image/png;base64, **renderedQr**">//
+  * lastPayment -- Информация о последнем входящем платеже
+  * uip -- Уникальный идентификатор платежа
+  * registrationDate -- Дата и время регистрации платёжной ссылки в формате ISO 8601
+  * expirationDate -- Дата и время истечения срока жизни платёжной ссылки в формате ISO 8601
+  * receipt -- Номер инвойса в системе САМО-Тур.
+
+<code javascript>
+{
+ "Alfabank_SbpQrB2B": {
+        "qrcId": "AD1000038AQ1FG409KGACUQU5QRSH3FM",
+        "payload": "payload_one-time-use",
+        "name": "Туристические услуги. Заявка №89895. Türkiye 17.05.2025 - 24.05.2025",
+        "payeeAccount": "40702810688083061953",
+        "merchantId": "MA0004283155",
+        "amount": 1200,
+        "qrcType": "ONETIME",
+        "paymentPurpose": "За заявку 89895  по туру !Antalya, туристы STALIN JOSEF + 1 + 2, даты тура с  17.05.2025 по 24.05.2025TEST DALAMAN ***** SUPERIOR ROOM DBL DBL НДС не облагается",
+        "takeTax": "",
+        "taxAmount": "",
+        "image": "iVBORw0KGgoAAAANSUhEUgAABEoAAARKCAIAAADXJAK3AAAABmJLR0QA/wD...YII=",
+        "lastPayment": {
+            "amount": 100,
+            "taxAmount": 1,
+            "paymentPurpose": "lastPayment_purpose",
+            "payerAccount": "40702810100010000000",
+            "currency": "RUR",
+            "timestamp": "2022-08-17T11:26:55.542153Z",
+            "payerInfo": {
+                "name": "OOO Ромашка",
+                "inn": "123456789012",
+                "bik": "044525593",
+                "accountType": "BBAN",
+                "bankName": "АО \"АЛЬФА-БАНК\"",
+                "bankCorrAccount": "30101810200000000593"
+            }
+        },
+        "uip": "",
+        "registrationDate": "2022-08-17T11:26:55.542153Z",
+        "expirationDate": "2022-08-20T11:26:55.542153Z",
+        "receipt": "TAB6191"
+}
+</code>

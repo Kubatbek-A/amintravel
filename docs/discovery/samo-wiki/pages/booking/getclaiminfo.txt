@@ -1,0 +1,185 @@
+=====Booking_GetClaimInfo=====
+<note important>Функционал доступен с версии 2024.11</note>
+
+**Описание:**\\
+
+Данный метод нужен для получения текущей структуры бронируемой заявки. Он может использоваться для контроля правильности процесса бронирования (например, что добавленная услуга появилась в составе услуг заявки) и для отрисовки страницы бронирования, если вы используете API для создания собственного интерфейса системы онлайн-бронирования.
+
+Ответ метода содержит как общую информацию о заявке (например, "tour_id": 59595 и "tour_name": "Only Ticket Turkey" - название бронируемого тура/пакета), так и информацию о всех добавленных в заявку услугах (рейсах, доп.услугах), так и информацию о туристах заявки. Сразу после инициализации информация о туристах ограничена только полями "type" (тип туриста: ADL, CHD, INF), "key" - порядковый номер туриста (он понадобится для передачи в остальные методы, например в //Booking_UpdatePeople// и "born" - искусственно вычисленная дата рождения на основе даты начала\окончания тура и возраста, заданного при поиске .
+
+**Входные параметры:**\\
+
+''claim_guid'' - GUID заявки (''claim_guid'' из [[onlinest:api:Booking:Init|Booking_Init]])
+
+**Пример запроса:**\\
+
+Метод: GET\\
+URL: ''<api_url>&action=Booking_GetClaimInfo&claim_guid=D09A7FBF-CF2A-4607-B7AC-4F7303DAF69D''
+
+Результат (json):\\
+<code JavaScript>
+{
+  "Booking_GetClaimInfo":{
+    "claim_guid":"D09A7FBF-CF2A-4607-B7AC-4F7303DAF69D",
+    "partner_id":65321,
+    "partpass_id":103382,
+    "tour_id":59595,
+    "tour_name":"Only Ticket Turkey",
+    "tour_state_from_id":2,
+    "checkin":"2024-11-27T00:00:00",
+    "tour_state_id":6,
+    "peoples":[
+      {
+        "key":1,
+        "type":"ADL",
+        "male":"1",
+        "lastname_lname":"Ivanov",
+        "firstname_lname":"Ivan",
+        "patronymic_lname":"Ivanovich",
+        "lastname_name":"Иванов",
+        "firstname_name":"Иван",
+        "patronymic_name":"Иванович",
+        "born":"2001-02-02",
+        "nationality":2,
+        "identity_document":1,
+        "pserie":"1234",
+        "pnumber":"123456",
+        "pvalid":"2025-01-01",
+        "pgiven":"2020-11-11",
+        "mobile":"79998887766",
+        "inn":"123456789123",
+        "vexpire":"2028-02-02",
+        "email":"ivanov.ivan@mail.com"
+      }
+    ],
+    "freights":[
+      {
+        "name":"MA 001",
+        "guid":"C145FD50-FE92-4E1F-892E-C8AD4C3D6C45",
+        "datebeg":"2024-11-27T00:00:00",
+        "class_name":"ECONOM",
+        "peoples":[
+          {
+            "key":1
+          }
+        ]
+      }
+    ],
+    "services":[
+      {
+        "offer_guid":"2490D6D8-C4D2-4BAF-8A9A-C57A20411DA1",
+        "name":"Cofee on board",
+        "datebeg":"2024-11-27T00:00:00",
+        "peoples":[
+          {
+            "key":1
+          }
+        ]
+      },
+      {
+        "offer_guid":"056345AE-12B8-4ADE-B939-D20D5CF20BC7",
+        "name":"Movie on board",
+        "datebeg":"2024-11-28T00:00:00",
+        "peoples":[
+          {
+            "key":1
+          }
+        ]
+      }
+    ],
+    "insurances":[
+      {
+        "offer_guid":"75429D13-6F65-D2D6-168B-9B6C5F6EC951",
+        "name":"Medical nsurance",
+        "datebeg":"2024-11-27T00:00:00",
+        "dateend":"2024-11-27T00:00:00",
+        "is_removable": "1",
+        "peoples":[
+          {
+            "key":1
+          }
+        ],
+        "options":[
+          {
+            "offer_guid":"434EA33D-F26B-B95B-0DD5-5329CFD04971",
+            "name":"Sport",
+            "is_removable": "0",
+            "peoples":[
+              {
+                "key":1
+              }
+            ]
+          },
+          {
+            "offer_guid":"DB09509F-743D-435C-B2F1-AC3F43C8EBBF",
+            "name":"Extreme sport",
+            "is_removable": "1",
+            "peoples":[
+              {
+                "key":1
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "hotels": [
+      {
+          "guid": "BD49866F-87D6-1CA0-C42D-30D29D54684C",
+          "route_index": 1,
+          "datebeg": "2025-09-04",
+          "dateend": "2025-09-07",
+          "id": 29003,
+          "name": "Zangkok_Resort",
+          "room_id": 468,
+          "room_name": "Deluxe Suite Ocean view",
+          "htplace_id": 5,
+          "htplace_name": "SNGL",
+          "meal_id": 7,
+          "meal_name": "FB",
+          "has_alternative": "1",
+          "peoples": [
+              {
+                  "key": 1
+              }
+          ]
+      },
+      {
+          "guid": "E6A20475-C9A1-670A-4AD5-50BCD9B0BCA1",
+          "route_index": 2,
+          "datebeg": "2025-09-07",
+          "dateend": "2025-09-13",
+          "id": 16556,
+          "name": "AMBASSADOR CITY JOMTIEN INN WING\"",
+          "room_id": 5,
+          "room_name": "Вид на море",
+          "htplace_id": 5,
+          "htplace_name": "SNGL",
+          "meal_id": 4,
+          "meal_name": "BB",
+          "has_alternative": "1",
+          "peoples": [
+              {
+                  "key": 1
+              }
+          ]
+      }
+    ]
+  }
+}
+</code>
+
+Где сеты данных:\\
+''peoples'' - информация о туристах\\
+''freights'' - информация о выбранном рейсе. peoples - key-и туристов, которые прикреплены к конкретному рейсу.\\
+''services'' - информация о выбранных услугах. peoples - key-и туристов, которые прикреплены к конкретной услуге.\\
+''insurances'' - информация о выбранных страховках. options - дополнительные риски конкретной страховки. peoples - key-и туристов, которые прикреплены к конкретной страховке (2025.04).\\
+''hotels'' - информация о выбраных гостиницах. peoples - key-и туристов, которые прикреплены к гостинице (2025.09).\\
+
+Признак "is_removable" у доп.услуг и страховок означает, что эта услуга была добавлена в пакет автоматически ("предлагаемые" услуги), но от неё можно отказаться (методами Booking_Delete***).
+
+Если у доп.риска страховки "is_removable"=0, но у страховки, к которой он относится, "is_removable"=1, то отказаться от риска отдельно от страховки нельзя, но можно отказаться от страховки целиком со всеми её рисками.
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]
+
+

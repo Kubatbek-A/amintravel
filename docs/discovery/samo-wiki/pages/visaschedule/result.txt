@@ -1,0 +1,38 @@
+=====VisaSchedule_RESULT=====
+
+**Описание:**\\
+
+Возвращает крайнюю дату подачи документов на визу в страну {STATEINC} из города с идентификатором {TOWNFROMINC} при начале тура между {DATEBEG} и {DATEEND}.
+
+**Входные параметры:**\\
+Жирным шрифтом выделены обязательные параметры.
+
+**TOWNFROMINC** - Идентификатор города вылета.\\
+**STATEINC** - Идентификатор страны.\\
+**DATEBEG** - Период въезда (от).\\
+**DATEEND** - Период въезда (до).\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <STATEINC>4</STATEINC>
+  <DATEBEG>20180120</DATEBEG>
+  <DATEBEG>20180131</DATEBEG>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<VisaSchedule_RESULT>
+  <items>
+    <item>
+      <id>261</id>
+      <name>Греция Обычная (изг. 7 дней)</name>
+      <deadline>20180116</deadline>
+    </item>
+  </items>
+</VisaSchedule_RESULT>
+</code>

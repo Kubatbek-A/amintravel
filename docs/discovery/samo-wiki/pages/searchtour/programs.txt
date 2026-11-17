@@ -1,0 +1,43 @@
+=====SearchTour_PROGRAMS=====
+
+**Описание:**\\
+
+Возвращает доступные типы программ.
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**TOWNFROMINC** - Идентификатор города отправления (''id'' из ответа метода [[onlinest:api:searchtour:townfroms]]).\\
+**STATEINC** - Идентификатор страны пребывания (''id'' из ответа метода [[onlinest:api:searchtour:states]]).\\
+FREIGHTTYPE - Идентификатор типа транспорта (''id'' из ответа метода [[onlinest:api:searchtour:freighttype|SearchTour_FREIGHTTYPE]]). **(доступен с версии ver.2021.05)** \\
+TOURTYPE - Идентификатор типа тура (''id'' из ответа метода [[onlinest:api:searchtour:tour_types]]).\\
+TOURGROUP - Идентификатор группы туров (''id'' из ответа метода [[onlinest:api:searchtour:tour_groups]]). **(доступен с версии ver.2020.11)** \\
+TOURS - Идентификатор тура (''id'' из ответа метода [[onlinest:api:searchtour:tours]]). Если несколько, то через запятую.\\
+PROGRAMGROUPINC - Идентификатор группы типов программ (''id'' из ответа метода [[onlinest:api:searchtour:program_groups]]).\\
+PRODUCTTYPE - Идентификатор типа продукта (''id'' из ответа метода [[onlinest:api:searchtour:product_types|SearchTour_PRODUCT_TYPES]]). **(доступен с версии ver.2024.08)** \\
+HOTELINC - Идентификатор гостиницы. **(доступен с версии ver.2026.09)** \\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <STATEINC>6</STATEINC>
+  <TOURS>3</TOURS>
+  <PRODUCTTYPE>1</PRODUCTTYPE>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_PROGRAMS>
+  <items>
+    <item>
+      <id>127</id>
+      <name>Standard</name>
+      <promo>0</promo> <!-- принадлежность программы к PROMO -->
+    </item>
+  </items>
+</SearchTour_PROGRAMS>
+</code>

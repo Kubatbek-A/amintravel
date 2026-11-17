@@ -1,0 +1,25 @@
+=====Services_Statefrom=====
+
+<note important>Функционал доступен в версии 2019.06 и более новых.</note>
+
+**Описание:**\\
+
+Список стран отправления.
+
+**Входные параметры:**\\
+
+**TYPE** - идентификатор типа услуги (id из результатов [[onlinest:api:services:types|Services_Types]]) .\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Services_STATEFROM>
+  <items>
+    <item>
+      <id>2</id>
+      <name>Russia</name>
+      <stateISO>RUS</stateISO>
+    </item>
+  </items>
+</Services_STATEFROM>
+</code>

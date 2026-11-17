@@ -1,0 +1,37 @@
+=====BankAccounts_GetAccountCurrencies=====
+<note important>Функционал доступен с версии 2024.02</note>
+
+**Описание:**\\
+
+Возвращает список возможных валют для банковских счетов
+
+**Входные параметры:**\\
+
+Отсутствуют\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<BankAccounts_GetAccountCurrencies>
+    <account_currencies>
+        <account_currency>
+            <Currency>2</Currency>
+            <CurrencyName>доллар США</CurrencyName>
+            <CurrencyISO>USD</CurrencyISO>
+            <default>0</default>
+        </account_currency>
+        <account_currency>
+            <Currency>3</Currency>
+            <CurrencyName>евро</CurrencyName>
+            <CurrencyISO>EUR</CurrencyISO>
+            <default>0</default>
+        </account_currency>
+        <account_currency>
+            <Currency>1</Currency>
+            <CurrencyName>рубль</CurrencyName>
+            <CurrencyISO>RUB</CurrencyISO>
+            <default>1</default>
+        </account_currency>
+    </account_currencies>
+</BankAccounts_GetAccountCurrencies>       
+</code>

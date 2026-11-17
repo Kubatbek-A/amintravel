@@ -1,0 +1,217 @@
+=====Claim_DocumentList=====
+<note important>Функционал доступен с версии 2025.09</note>
+
+**Описание:**\\
+
+Данный метод служит для получения списка документов для печати по заявке
+
+**Входные параметры:**\\
+
+''claim'' - номер заявки
+
+**Пример запроса:**\\
+
+Метод: GET\\
+URL: ''<api_url>&action=Claim_DocumentList''
+
+Тело запроса (json):\\
+<code JavaScript>
+{
+    "claim": "101",
+}
+</code>
+
+Результат (json):\\
+<code JavaScript>
+{
+  "Claim_DocumentList": [
+    {
+      "id": "fded88b4916c0d3448082b49232febdf",
+      "name": "Подтверждение",
+      "document_category_id": 11,
+      "document_category_name": "Подтверждение",
+      "for_agency": 1,
+      "for_tourist": 1,
+      "online_print_date": "",
+      "error": "",
+      "uploaded": 0,
+      "peoples": []
+    },
+    {
+      "id": "cc224733081d8e66ab4fd783b9973232",
+      "name": "Hotel 4 ****  (Аланья Центр) 15.07.2026  - 22.07.2026 Standard Room (Single) , RO",
+      "document_category_id": 4,
+      "document_category_name": "Ваучер",
+      "for_agency": 1,
+      "for_tourist": 1,
+      "online_print_date": "15.05.2026 12:56",
+      "error": "",
+      "uploaded": 0,
+      "peoples": [
+        {
+          "id": 33245686,
+          "human": "MRS",
+          "name": "JHDHGDGHD LLJJD"
+        }
+      ]
+    },
+    {
+      "id": "21b14b1188c972e74c0541cda4c9e8b5",
+      "name": "2S 142 South Wind Москва (SVO-C (ШЕРЕМЕТЬЕВО-C)) [13:25]",
+      "document_category_id": 8,
+      "document_category_name": "Авиабилет",
+      "for_agency": 1,
+      "for_tourist": 1,
+      "online_print_date": "15.05.2026 12:57",
+      "error": "",
+      "uploaded": 0,
+      "peoples": [
+        {
+          "id": 33245686,
+          "human": "MRS",
+          "name": "JHDHGDGHD LLJJD"
+        }
+      ]
+    },
+    {
+      "id": "7bf8e3240e717f7f490305c94033ba91",
+      "name": "TK 3070 TUR AIRLINES (AYT 2 (Анталья-2)) [07:30] -\u003E Москва (VKO-A (ВНУКОВО-A)) [12:10] 22.07.2026 Y (Базовый) ",
+      "document_category_id": 8,
+      "document_category_name": "Авиабилет",
+      "for_agency": 1,
+      "for_tourist": 1,
+      "online_print_date": "15.05.2026 12:45",
+      "error": "",
+      "uploaded": 0,
+      "peoples": [
+        {
+          "id": 33245686,
+          "human": "MRS",
+          "name": "JHDHGDGHD LLJJD"
+        }
+      ]
+    },
+    {
+      "id": "caa9750a638a68d9d23bad2ca4e5dfd9",
+      "name": "Страховка: Игогострах Медицина франшиза 30 USD Турция 400 USD",
+      "document_category_id": 3,
+      "document_category_name": "Страховка медицинская",
+      "for_agency": 1,
+      "for_tourist": 1,
+      "online_print_date": "15.05.2026 13:00",
+      "error": "",
+      "uploaded": 0,
+      "peoples": [
+        {
+          "id": 33245686,
+          "human": "MRS",
+          "name": "JHDHGDGHD LLJJD"
+        }
+      ]
+    },
+    {
+      "id": "464370dbbab07895235e1e6efaf4f277",
+      "name": "Справка о стоимости авиабилета",
+      "document_category_id": 7,
+      "document_category_name": "Справка о стоимости авиабилета",
+      "for_agency": 1,
+      "for_tourist": 1,
+      "online_print_date": "",
+      "error": "",
+      "uploaded": 0,
+      "peoples": [
+        {
+          "id": 33245686,
+          "name": "JHDHGDGHD LLJJD",
+          "human": "MRS",
+          "reference_name": "JHDHGDGHD LLJJD"
+        }
+      ]
+    },
+    {
+      "id": "1d52693fb843c29daa741cf9dd6415b5",
+      "name": "Памятка туристу",
+      "document_category_id": 10,
+      "document_category_name": "Памятка туристу",
+      "for_agency": 1,
+      "for_tourist": 1,
+      "online_print_date": "",
+      "error": "",
+      "uploaded": 0,
+      "peoples": []
+    },
+    {
+      "id": "013b97c380f52e4fa1ff0881f169efa6",
+      "name": "Костя.jpg",
+      "document_type_id": 44,
+      "document_type_name": "Документы, подтверждающие страховой случай",
+      "document_category_id": "",
+      "document_category_name": "",
+      "document_status_id": 1,
+      "document_status_name": "На рассмотрении",
+      "document_status_note": "",
+      "error": "",
+      "uploaded": 1,
+      "peoples": []
+    },
+    {
+      "id": "2a6834d11f1cfd957cd619c85283b318",
+      "name": "photo_2026-01-13_12-25-32.jpg",
+      "document_type_id": 23,
+      "document_type_name": "Своя виза (скан-копия)",
+      "document_category_id": 26,
+      "document_category_name": "Своя виза (скан-копия)",
+      "document_status_id": 1,
+      "document_status_name": "На рассмотрении",
+      "document_status_note": "",
+      "error": "",
+      "uploaded": 1,
+      "peoples": [
+        {
+          "id": 33245686,
+          "name": "JHDHGDGHD LLJJD",
+          "human": "MRS"
+        }
+      ]
+    },
+    {
+      "id": "c704b62ba55231704040656a5f6b0201",
+      "name": "photo_2026-01-13_12-25-46.jpg",
+      "document_type_id": 45,
+      "document_type_name": "Скан паспорта",
+      "document_category_id": 14,
+      "document_category_name": "Паспорт",
+      "document_status_id": 1,
+      "document_status_name": "На рассмотрении",
+      "document_status_note": "",
+      "error": "",
+      "uploaded": 1,
+      "peoples": [
+        {
+          "id": 33245686,
+          "name": "JHDHGDGHD LLJJD",
+          "human": "MRS"
+        }
+      ]
+    }
+  ],
+}</code>
+
+Где:\\
+''id'' - Уникальный идентификатор документа, используется в методах получения. Отсутствует при ошибке\\
+''name'' - Название документа\\
+''document_category_id'' - Идентификатор категории документа\\
+''document_category_name'' - Название категории документа\\
+''for_agency'' - Признак "Документ для агентства"\\
+''for_tourist'' - Признак "Документ для туриста". Предназначен, чтобы отфильтровать те документы, которые нужно выдать туристу, в отличие от документов для агентства.\\
+''online_print_date'' - Дата печати документа (если печать уже была)\\
+''document_status_id'' - Идентификатор статуса одобрения документа (для загруженных клиентом)\\
+''document_status_name'' - Имя статуса одобрения документа (для загруженных клиентом)\\
+''document_status_note'' - Примечание статуса одобрения документа (для загруженных клиентом)\\
+''error'' - Ошибка, если есть\\
+''uploaded'' - Признак "документ загружен клиентом" (т.е. приложен к заявке самим турагентом)\\
+
+Только у документа "Справка о стоимости авиабилетов":\\
+''peoples'' - список взрослых туристов, которых можно указать в справке. \\
+
+<note important>Срок жизни уникальных идентификаторов - 120 секунд с момента выполнения запроса. При использовании метода печати одного или нескольких документов - срок жизни сбрасывается снова на 120 секунд.</note>

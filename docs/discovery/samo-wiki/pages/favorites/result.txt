@@ -1,0 +1,100 @@
+=====Favorites_RESULT=====
+
+<note important>Функционал доступен в версии 2022.09 и более новых.</note>
+
+**Описание:**\\
+
+Получение списка избранных предложений
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Favorites_RESULT>
+  <items>
+    <item>
+      <id>4E618771-FA4E-41BD-8472-BD34CCF20B05</id>
+      <validTill>20240501</validTill>
+      <autoUpdate>1</autoUpdate>
+      <packetType>0</packetType>
+      <packetKey>0x430A713FB30000713FB300713FB300000128850000000000009F54B1610000000000000700007901713FB300713FB300713FB30000000000000000000000000100000000B1680000070000000000989680713FB30102020000636363B1610000B168000002000000002500000000000000000000000000000000000000000000000000000000</packetKey>
+      <initialPrice>1000,00</initialPrice>
+      <previousPrice>1500,00</previousPrice>
+      <priceOld>1200,00</priceOld>
+      <stateFromKey>22</stateFromKey>
+      <townFromKey>2</townFromKey>
+      <stateKey>6</stateKey>
+      <checkIn>20240215</checkIn>
+      <checkOut>20240215</checkOut>
+      <tourKey>3</tourKey>
+      <tour>Antalya for online</tour>
+      <tourUrl></tourUrl>
+      <spoKey>0</spoKey>
+      <programTypeKey>1</programTypeKey>
+      <nights>13</nights>
+      <hnights>10</hnights>
+      <hotelKey>16531</hotelKey>
+      <hotel>Adora Golf Resort</hotel>
+      <hotelUrl>http://192.168.0.38/tour/hotels?samo_action=hotel&amp;HOTELINC=16531</hotelUrl>
+      <starKey>5</starKey>
+      <star>*****</star>
+      <roomKey>4</roomKey>
+      <room>Прекрасный двухместный номер</room>
+      <htPlaceKey>5</htPlaceKey>
+      <htPlace>SNGL</htPlace>
+      <mealKey>115</mealKey>
+      <meal>UAI</meal>
+      <mealUrl></mealUrl>
+      <mealNote></mealNote>
+      <currencyKey>2</currencyKey>
+      <currency>USD</currency>
+      <PeopleCount>6</PeopleCount>
+      <adult>2</adult>
+      <child>3</child>
+      <infant>1</infant>
+      <convertedPrice>18030 RUB</convertedPrice>
+    </item>
+    <item>
+      <id>E08ABF8B-2B97-423E-A055-1621428BE16B</id>
+      <validTill>20240501</validTill>
+      <autoUpdate>1</autoUpdate>
+      <packetType>0</packetType>
+      <packetKey>0x430A713FB30000713FB300713FB30000012B98000000000000278BB13A0000000000000700007B56713FB300713FB300713FB30000000000000000000000000100000000B1410000070000000000989680713FB30102020000636363B13A0000B141000002000000002500000000000000000000000000000000000000000000000000000000</packetKey>
+      <initialPrice>1000,00</initialPrice>
+      <previousPrice>1500,00</previousPrice>
+      <priceOld>1200,00</priceOld>
+      <stateFromKey>22</stateFromKey>
+      <townFromKey>2</townFromKey>
+      <stateKey>6</stateKey>
+      <checkIn>20240215</checkIn>
+      <checkOut>20240215</checkOut>
+      <tourKey>3</tourKey>
+      <tour>Antalya for online</tour>
+      <tourUrl></tourUrl>
+      <spoKey>0</spoKey>
+      <programTypeKey>1</programTypeKey>
+      <nights>13</nights>
+      <hnights>10</hnights>
+      <hotelKey>16531</hotelKey>
+      <hotel>Adora Golf Resort</hotel>
+      <hotelUrl>http://192.168.0.38/tour/hotels?samo_action=hotel&amp;HOTELINC=16531</hotelUrl>
+      <starKey>5</starKey>
+      <star>*****</star>
+      <roomKey>4</roomKey>
+      <room>Прекрасный двухместный номер</room>
+      <htPlaceKey>5</htPlaceKey>
+      <htPlace>SNGL</htPlace>
+      <mealKey>115</mealKey>
+      <meal>UAI</meal>
+      <mealUrl></mealUrl>
+      <mealNote></mealNote>
+      <currencyKey>2</currencyKey>
+      <currency>USD</currency>
+      <PeopleCount>6</PeopleCount>
+      <adult>2</adult>
+      <child>3</child>
+      <infant>1</infant>
+      <convertedPrice>18030 RUB</convertedPrice>
+    </item>
+  </items>
+</Favorites_RESULT> 
+</code>

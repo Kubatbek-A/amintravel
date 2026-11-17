@@ -1,0 +1,35 @@
+=====BonusManager_GetFutureBonus=====
+<note important>Функционал доступен с версии 2026.05</note>
+
+==== Описание ====
+
+Метод возвращает информацию по возможному бонусу при своевременной оплате заявки
+
+==== Входные параметры ====
+
+^ Параметр ^ Тип ^ Обязательный ^ Описание ^
+| claim | int | Да | Номер заявки |
+
+==== Пример запроса ====
+
+<code bash>
+curl -X GET "https://samo.lan/export/default.php?type=json&action=BonusManager_GetFutureBonus&samo_action=api&version=1.0&oauth_token=your_token&claim=141948" 
+</code>
+
+==== Результат (json) ====
+
+<code JavaScript>
+{
+  "BonusManager_GetFutureBonus": {
+    "bonus_value": 623.87,
+    "bonus_currency": 3,
+    "bonus_currency_alias": "EUR"
+  }
+}</code>
+
+==== Описание полей ответа ====
+
+^ Поле ^ Тип ^ Описание ^
+| bonus_value | float | Количество бонусов |
+| bonus_currency | int | Идентификатор валюты |
+| bonus_currency_alias | string | ISO-код валюты |

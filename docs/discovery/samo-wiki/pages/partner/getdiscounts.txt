@@ -1,0 +1,62 @@
+====== Partner_GetDiscounts ======
+
+<note important>Функционал доступен с версии 2024.11</note>
+
+**Описание:**\\
+
+Список комиссий агентства
+
+**Входные параметры:**\\
+Нет
+
+**Результат:**\\
+<code xml>
+<Partner_GetDiscounts>
+<items>
+  <item>
+    <inc>151</inc>
+    <statefrom/>
+    <statefrom_name>Все</statefrom_name>
+    <townfrom/>
+    <townfrom_name>Все</townfrom_name>
+    <state/>
+    <state_name>Все</state_name>
+    <tour/>
+    <tour_name>Все</tour_name>
+    <hotel/>
+    <hotel_name>Все</hotel_name>
+    <parttype/>
+    <partnergroup/>
+    <partner>7</partner>
+    <datebeg>20180101</datebeg>
+    <dateend>20291231</dateend>
+    <cdatebeg/>
+    <cdateend/>
+    <commissdisc>1</commissdisc>
+    <commission>12</commission>
+    <ignorespocom>0</ignorespocom>
+    <note/>
+    <tourtype/>
+    <hotelgroup/>
+    <hotelgroup_name/>
+    <summa/>
+    <adult/>
+    <child/>
+    <infant/>
+    <currency/>
+    <currency_alias/>
+    <minlentour/>
+    <maxlentour/>
+    <ptype/>
+    <ptype_name/>
+    <mindaysbeforetour/>
+    <maxdaysbeforetour/>
+    <type>0</type>
+    <commiss_type_name>Комиссия партнера</commiss_type_name>
+    <tourtype_name/>
+    <partnergroup_name/>
+    <priority>0</priority>
+  </item>
+</items>
+</Partner_GetDiscounts>
+</code>

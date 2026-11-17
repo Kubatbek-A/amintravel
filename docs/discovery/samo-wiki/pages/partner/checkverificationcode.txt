@@ -1,0 +1,37 @@
+====== Partner_CheckVerificationCode======
+
+<note important>Функционал доступен с версии 2025.04</note>
+<note important>Метод доступен только для служебных токенов самого туроператора, но не для сторонних клиентов.</note>
+
+**Описание:**\\
+
+Проверка одноразового проверочного кода для авторизации в Телеграм-боте, присланного методом [[onlinest:api:Partner:CheckVerificationCode]]\\
+
+**Входные параметры:**\\
+**login** - Логин пользователя в системе онлайн-бронирования туроператора\\
+**verification_code** - Проверочный код из письма, высланного при помощи метода [[onlinest:api:Partner:CheckVerificationCode]]\\
+
+**Результат:**\\
+<code xml>
+<Partner_CheckVerificationCode>
+    <items>
+        <item>
+            <success>1</success>
+            <token>{TOKEN}</token>
+            <token_expires_in>600</token_expires_in>
+            <token_expires_at>2025-06-09T09:40:29+03:00</token_expires_at>
+            <refresh_token>{TOKEN}</refresh_token>
+            <refresh_token_expires_at>2025-07-09T09:30:29+03:00</refresh_token_expires_at>
+            <refresh_token_expires_in>2592000</refresh_token_expires_in>
+        </item>
+    </items>
+</Partner_CheckVerificationCode>
+</code>
+
+Где:\\
+''token'' - токен авторизации\\
+''token_expires_in'' - длительность жизни токена в секундах\\
+''token_expires_at'' - дата-время истечения токена авторизации в формате ISO8601 с временой зоной\\
+''refresh_token'' - рефреш-токен получения нового токена авторизации\\
+''refresh_token_expires_at'' - дата-время истечения рефреш-токена в формате ISO8601 с временой зоной\\
+''refresh_token_expires_in'' - длительность жизни рефреш-токена в секундах\\

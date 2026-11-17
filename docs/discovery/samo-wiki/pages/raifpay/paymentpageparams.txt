@@ -1,0 +1,40 @@
+====== Raifpay_PaymentPageParams ======
+
+Получение данных для для отправки формы на formAction из ответа.\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** - Номер заявки.\\
+**MERCHANT** - Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**AMOUNT** - Сумма оплаты в валюте из [[onlinest:api:raifpay:paydata|]]\\
+RETURNURL - Ссылка возврата клиента из платёжной системы. По умолчанию клиенты будут возвращаться в модуль "Просмотр заявки (для частных лиц)"
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Raifpay_WidgetParams&CLAIM=89895&MERCHANT=36&AMOUNT=10
+
+**Результат:**\\
+
+<code javascript>
+{
+  "Raifpay_PaymentPageParams": {
+    "isTest": "1",
+    "publicId": "MA1718223216",
+    "amount": "100",
+    "comment": "Payment on reservation N89895",
+    "locale": "ru",
+    "style": {
+      "header": {
+        "logo": "https://i.pinimg.com/originals/b9/05/3d/b9053d873e9f69058997913e0fffca2e.png",
+        "titlePlace": "RIGHT"
+      }
+    },
+    "successSbpUrl": "https://to.ru/cl_refer?CLAIM=89895&RECEIPT=RFP1450&PROVIDER=raifpay",
+    "successUrl": "https://to.ru/cl_refer?CLAIM=89895&RECEIPT=RFP1450&PROVIDER=raifpay&RESULT=OK",
+    "failUrl": "https://to.ru/cl_refer?CLAIM=89895&RECEIPT=RFP1450&PROVIDER=raifpay&RESULT=FAIL",
+    "orderId": "RFP1450",
+    "formAction": "https://pay-test.raif.ru/pay"
+  },
+}
+</code>

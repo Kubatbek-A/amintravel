@@ -1,0 +1,67 @@
+=====Messages_GetMessageTypes=====
+<note important>Функционал доступен с версии 2024.08</note>
+
+**Описание:**\\
+
+Возвращает список возможных типов сообщений
+
+**Входные параметры:**\\
+
+claim - Идентификатор заявки.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+    <claim>89733</claim>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Messages_GetMessageTypes>
+    <items>
+        <item>
+            <departmentId>5</departmentId>
+            <departmentName>Отдел доставки</departmentName>
+            <messageTypeId>2739</messageTypeId>
+            <messageTypeName>ВАМ ПИСЬМО</messageTypeName>
+            <attachRequired>1</attachRequired>
+            <note />
+        </item>
+        <item>
+            <departmentId>3</departmentId>
+            <departmentName>Бухгалтерия</departmentName>
+            <messageTypeId>3</messageTypeId>
+            <messageTypeName>Информация</messageTypeName>
+            <attachRequired>0</attachRequired>
+            <note />
+        </item>
+        <item>
+            <departmentId>5</departmentId>
+            <departmentName>Отдел доставки</departmentName>
+            <messageTypeId>5</messageTypeId>
+            <messageTypeName>Поздравление</messageTypeName>
+            <attachRequired>0</attachRequired>
+            <note />
+        </item>
+        <item>
+            <departmentId>1</departmentId>
+            <departmentName>Визовый отдел</departmentName>
+            <messageTypeId>1</messageTypeId>
+            <messageTypeName>Срочно</messageTypeName>
+            <attachRequired>0</attachRequired>
+            <note />
+        </item>
+        <item>
+            <departmentId>4</departmentId>
+            <departmentName>Отдел печати документов</departmentName>
+            <messageTypeId>2738</messageTypeId>
+            <messageTypeName>Тестовый тип</messageTypeName>
+            <attachRequired>1</attachRequired>
+            <note><body><p><i>Распечатать можно</i> на <b>принтере в коридоре</b></body></note>
+        </item>
+    </items>
+</Messages_GetMessageTypes>   
+</code>

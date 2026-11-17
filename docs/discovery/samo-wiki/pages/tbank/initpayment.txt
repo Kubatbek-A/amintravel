@@ -1,0 +1,27 @@
+====== Tbank_InitiatePayment ======
+
+Метод инициирует платеж.\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** -- Номер заявки.\\
+**MERCHANT** -- Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**AMOUNT** -- Сумма оплаты в валюте из [[onlinest:api:tbank:paydata|]]\\
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Tbank_InitiatePayment&CLAIM=89895&MERCHANT=115&AMOUNT=3254.36
+
+**Результат:**\\
+
+<code javascript>
+{
+ "Tbank_InitiatePayment": {
+        "transaction": "8378759003",
+        "redirect": "https://pay.tbank.ru/X4oF3z1l",
+        "receipt": "TN16529"
+    }
+}
+</code>

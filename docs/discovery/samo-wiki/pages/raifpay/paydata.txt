@@ -1,0 +1,32 @@
+====== Raifpay_PayData ======
+
+Получение данных по заявке для оплаты.\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** - Номер заявки.\\
+**MERCHANT** - Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Raifpay_PayData&CLAIM=89895&MERCHANT=17
+
+**Результат:**\\
+
+<code javascript>
+{
+"Raifpay_PayData": {
+    "commissionPercent": 0,
+    "minCommissionSum": 0,
+    "amount": "306.65",
+    "maxAmount": "306.65",
+    "minAmount": "0",
+    "merchant": 11,
+    "paid": "1.35",
+    "currency": "EUR",
+    "moduleName": "raifpay"
+    "moduleType": "sbpQr"
+  },
+}
+</code>

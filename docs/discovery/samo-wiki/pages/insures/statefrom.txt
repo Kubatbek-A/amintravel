@@ -1,0 +1,30 @@
+=====Insures_StateFrom=====
+
+<note important>Функционал доступен в версии 2019.02 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает все возможные страны отправления при бронировании страховок.
+
+**Входные параметры:**\\
+
+Нет.
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Insures_STATEFROM>
+  <items>
+    <item>
+      <id>2</id>
+      <name>Russia</name>
+      <stateISO>RUS</stateISO>
+    </item>
+    <item>
+      <id>1900000000</id>
+      <name>Aissur</name>
+      <stateISO>SUR</stateISO>
+    </item>
+  </items>
+</Insures_STATEFROM>
+</code>

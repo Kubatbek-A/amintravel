@@ -1,0 +1,64 @@
+=====Insures_PriceDetail=====
+
+<note important>Функционал доступен в версии 2019.02 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает цены на страховки.
+
+**Входные параметры:**\\
+
+**INSURE** - идентификатор предложения\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Insures_PRICEDETAIL>
+  <id>0x760100000C8300013A10AA030000AA0C0000000000013530000000000000000000000000000000000000000000000272C138</id> <!-- идентификатор предложения -->
+  <name>Turkey Med 10000</name> <!-- название страховки -->
+  <url>http://insurance.company/product-description</url> <!-- ссылка на описание страховки --> 
+  <dateBeg>20190301</dateBeg>
+  <dateEnd>20190310</dateEnd>
+  <price>4107.5</price> <!-- стоимость -->
+  <currencyKey>1</currencyKey>
+  <currency>RUB</currency> <!-- валюта стоимости -->
+  <typeKey>100200</typeKey>
+  <type>Medical</type>
+  <isMedical>1</isMedical>
+  <stateKey>689</stateKey>
+  <state>Turkey</state> <!-- страна страхования -->
+  <note>Description and note</note>
+  <sum>10000</sum> <!-- сумма покрытия медицинских расходов зоны страхования -->
+  <sumCurrencyKey>3</sumCurrencyKey>
+  <sumCurrency>EUR</sumCurrency>
+  <risks> <!-- дополнительные риски -->
+    <risk>
+      <id>17</id> <!-- идентификатор риска -->
+      <name>Sport</name> <!-- название страхового риска -->
+      <price>4107.5</price>
+      <currencyKey>400</currencyKey>
+      <currency>RUB</currency>
+      <percent>100</percent>
+      <required>0</required> <!-- если 1, то входит в стоимость и будет забронирован -->
+    </risk>
+    <risk>
+      <id>19</id>
+      <name>Swimming in a dangerous place</name>
+      <price>410.75</price>
+      <currencyKey>400</currencyKey>
+      <currency>RUB</currency>
+      <percent>10</percent>
+      <required>1</required>
+    </risk>
+    <risk>
+      <id>18</id>
+      <name>Wild animals</name>
+      <price>2053.75</price>
+      <currencyKey>1</currencyKey>
+      <currency>RUB</currency>
+      <percent>50</percent>
+      <required>0</required>
+    </risk>
+  </risks>
+</Insures_PRICEDETAIL>
+</code>

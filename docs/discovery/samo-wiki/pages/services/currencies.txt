@@ -1,0 +1,30 @@
+=====Services_Currencies=====
+
+<note important>Функционал доступен в версии 2019.06 и более новых.</note>
+
+**Описание:**\\
+
+Список валют для поиска цен на услуги.
+
+**Входные параметры:**\\
+
+Отсутствуют.\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Services_CURRENCIES>
+  <items>
+    <item>
+      <id>1</id>
+      <name>RUB</name>
+      <currencyISO>RUB</currencyISO>
+    </item>
+    <item>
+      <id>2</id>
+      <name>USD</name>
+      <currencyISO>USD</currencyISO>
+    </item>
+  </items>    
+</Services_CURRENCIES>
+</code>

@@ -1,0 +1,26 @@
+====== PayCertificate_Use ======
+
+Оплата заявки подарочным сертификатом.\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** - Номер заявки.\\
+**CERTIFICATE** - Код сертификата для оплаты.\\
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=PayCertificate_Use&CLAIM=89895&CERTIFICATE=123ABCCS
+
+**Результат:**\\
+
+<code javascript>
+{
+"PayCertificate_Use": {
+        "status": 0,
+        "paymentId": 6132,
+        "amount": "90",
+        "currencyAlias": "RUB"
+    },
+}
+</code>

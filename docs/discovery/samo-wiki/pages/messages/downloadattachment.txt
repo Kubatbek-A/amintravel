@@ -1,0 +1,19 @@
+=====Messages_DownloadAttachment=====
+<note important>
+Обязательно указание type=file в GET
+Функционал доступен с версии 2026.02
+</note>
+
+**Описание:**\\
+
+Метод служит для получения бинарного представления прикреплённого к сообщению файла.
+
+**Входные параметры:**\\
+
+''attachmentId'' - Идентификатор прикреплённого файла. Из ответа метода [[onlinest:api:messages:gettopicmessages|]].\\
+
+**Пример запроса:**\\
+
+Метод: POST\\
+URL: ''<api_url>&type=file&action=Messages_GetAttachment&attachmentId=10619''
+

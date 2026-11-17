@@ -1,0 +1,32 @@
+====== Agencies_METROSTATIONS ======
+
+**Описание:**\\
+
+Возвращает все возможные станции метро в городе у которых есть партнёры.
+
+**Входные параметры:**\\
+
+**TOWN** - Город для выборки станций метро.\\
+
+**Запрос:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <TOWN>16</TOWN>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Agencies_METROSTATIONS>
+  <items>
+    <item>
+      <metroline>1 line</metroline>
+      <name>Avtovo</name>
+      <metrolineKey>17</metrolineKey>
+      <id>240</id>
+    </item>
+  </items>
+</Agencies_METROSTATIONS>
+</code>

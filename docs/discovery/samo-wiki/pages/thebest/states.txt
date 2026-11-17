@@ -1,0 +1,45 @@
+=====TheBest_STATES=====
+
+<note important>Функционал доступен в версии 2016.02 и более новых.</note>
+<note important>В версии 2018.10 добавлен обязательный параметр {PACKET}.</note>
+
+**Описание:**\\
+
+Возвращает страны, вылет в которые возможен из города с идентификатором {TOWNFROMINC}.
+
+**Входные параметры:**\\
+
+
+
+PACKET - тип пакета (0-полный пакет, 2-только проживание).\\
+TOWNFROMINC - Идентификатор города вылета.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <PACKET>0</PACKET>
+  <TOWNFROMINC>2</TOWNFROMINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<TheBest_STATES>
+  <items>
+    <item>
+      <id>1867</id>
+      <name>Таиланд</name>
+      <nameAlt>Таиланд</nameAlt>
+      <stateISO>THA</stateISO>
+    </item>
+    <item>
+      <id>6</id>
+      <name>Турция</name>
+      <nameAlt>Турция</nameAlt>
+      <stateISO>TUR</stateISO>
+    </item>
+  </items>
+</TheBest_STATES>
+</code>

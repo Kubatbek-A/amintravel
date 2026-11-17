@@ -1,0 +1,50 @@
+=====HotelStopsale_STOP_SALES=====
+
+**Описание:**\\
+
+Возвращает все остановки продаж для: гостиницы, города или страны.
+
+**Входные параметры:**\\
+
+STATEINC - Идентификатор страны назначения.\\
+TOWNFROMINC - Идентификатор города вылета.\\
+TOWNTO - Идентификатор города с отелями.\\
+HOTELINC - Идентификатор отеля.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <STATEINC>6</STATEINC>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <TOWNTO>15</TOWNTO>
+  <HOTELINC>16531</HOTELINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<HotelStopsale_STOP_SALES>
+  <items>
+    <item>
+      <id>301</id>
+      <type>1</type>
+      <dateBeg>20140219</dateBeg>
+      <dateEnd>20140222</dateEnd>
+      <spo>SPO--MOW</spo>
+      <hotel>Adora Golf Resort</hotel>
+      <hotelKey>16531</hotelKey>
+      <hotelUrl>http://192.168.0.38/tour/hotels?samo_action=hotel&amp;HOTELINC=16531</hotelUrl>
+      <nights>0</nights>
+      <room></room>
+      <htPlace></htPlace>
+      <meal></meal>
+      <mealKey>-2147483647</mealKey>
+      <partner></partner>
+      <programType></programType>
+      <note>Тест остановки</note>
+    </item>
+  </items>
+</HotelStopsale_STOP_SALES>
+</code>

@@ -1,0 +1,111 @@
+=====Booking_GetInsurances=====
+<note important>Функционал доступен с версии 2025.04</note>
+
+**Описание:**\\
+
+Данный метод служит для получения списка доступных для бронирования страховок и дополнительных рисков.
+
+**Входные параметры:**\\
+
+''claim_guid'' - guid заявки (''claim_guid'' из [[onlinest:api:Booking:Init|Booking_Init]] или из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])
+
+**Пример запроса:**\\
+
+Метод: GET\\
+URL: ''<api_url>&action=Booking_GetInsurances&claim_guid=D09A7FBF-CF2A-4607-B7AC-4F7303DAF69D''
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Booking_GetInsurances": [
+        {
+            "claim_guid": "3E92BDD1-353C-4F36-B3AE-1A8D3C8D9ED2",
+            "offer_guid": "C81E728D-9D4C-2F63-6F06-7F89CC14862C",
+            "name": "Медицинская страховка (в пакете)",
+            "datebeg": "20250507",
+            "dateend": "20250507",
+            "allowed_people": "1",
+            "required": 1,
+            "allow_select_people": 1,
+            "selected": 1,
+            "selected_people": "1",
+            "people_cost": [
+                {
+                    "key": 1,
+                    "price": "1.76",
+                    "currency_id": 3,
+                    "currency_alias": "EUR"
+                }
+            ],
+            "options": [
+                {
+                    "claim_guid": "3E92BDD1-353C-4F36-B3AE-1A8D3C8D9ED2",
+                    "offer_guid": "26896AD4-161E-6720-9CE3-8CC4D1164F60",
+                    "insurance_guid": "C81E728D-9D4C-2F63-6F06-7F89CC14862C",
+                    "name": "Cпорт",
+                    "datebeg": "20250507",
+                    "dateend": "20250507",
+                    "allowed_people": "1",
+                    "required": 0,
+                    "allow_select_people": 1,
+                    "selected": 1,
+                    "selected_people": "1",
+                    "people_cost": [
+                        {
+                            "key": 1,
+                            "price": "0.18",
+                            "currency_id": 3,
+                            "currency_alias": "EUR"
+                        }
+                    ]
+                },
+                {
+                    "claim_guid": "3E92BDD1-353C-4F36-B3AE-1A8D3C8D9ED2",
+                    "offer_guid": "090347C0-A1AE-CD4A-E3CC-B8A879E81066",
+                    "insurance_guid": "C81E728D-9D4C-2F63-6F06-7F89CC14862C",
+                    "name": "Экстрим",
+                    "datebeg": "20250507",
+                    "dateend": "20250507",
+                    "allowed_people": "1",
+                    "required": 0,
+                    "allow_select_people": 1,
+                    "selected": 1,
+                    "selected_people": "1",
+                    "people_cost": [
+                        {
+                            "key": 1,
+                            "price": "0.88",
+                            "currency_id": 3,
+                            "currency_alias": "EUR"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}
+</code>
+
+Где:\\
+
+''claim_guid'' - guid заявки\\
+''offer_guid'' - guid предложения\\
+''name'' - название страховки\\
+''datebeg'' - дата начала действия\\
+''dateend'' - дата окончания действия\\
+''allowed_people'' - key персон, для которых доступен заказ страховки\\
+''required'' - обязательность страховки при бронировании (0 - не обязательна, 1 - обязательна)\\
+''allow_select_people'' - признак что страховку можно выбрать для конкретной персоны (0 - без выбора, 1 - с выбором)\\
+''people_cost'' - список стоимости страховки для каждой персоны\\
+Список полей:\\
+  * ''key'' - key персоны\\
+  * ''price'' - стоимость\\
+  * ''currency_id'' - id валюты\\
+  * ''currency_alias'' - код валюты\\
+''selected'' - признак того, что страховка уже добавлена в бронируемую заявку (0 - не добавлена, 1 - добавлена)\\
+''selected_people'' - key персон, для которых страховка уже добавлена в заявку\\
+''options'' - список доп. рисков входящие в страховку\\
+Поля аналогичные как и у страховки, плюс дополнительное поле:
+  * ''insurance_guid'' - guid страховки к которой относится доп. риск\\
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]

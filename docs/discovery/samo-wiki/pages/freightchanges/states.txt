@@ -1,0 +1,36 @@
+=====FreightChanges_STATES=====
+
+<note important>Функционал доступен в версии 2019.08 и более новых.</note>
+
+**Описание:**\\
+
+Список стран для указанного города вылета.\\
+
+**Входные параметры:**\\
+
+**TOWNFROMINC** - Идентификатор города вылета.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <TOWNFROMINC>2</TOWNFROMINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<FreightChanges_STATES>
+  <items>
+    <item>
+      <id>67</id>
+      <name>Армения</name>
+    </item>
+    <item>
+      <id>875</id>
+      <name>Албания</name>
+    </item>
+  </items>
+</FreightChanges_STATES> 
+</code>

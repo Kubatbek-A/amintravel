@@ -1,0 +1,37 @@
+=====BonusManager_PayClaim=====
+<note important>Функционал доступен с версии 2026.05</note>
+
+==== Описание ====
+
+Метод позволяет оплатить заявку бонусами 
+
+==== Входные параметры ====
+
+^ Параметр ^ Тип ^ Обязательный ^ Описание ^
+| claim | int | Да | Номер заявки |
+| amount | int/float | Да | Количество бонусов для списания |
+
+==== Пример запроса ====
+
+<code bash>
+curl --request POST \
+  --url 'https://samo.lan/export/default.php?type=json&action=BonusManager_PayClaim&samo_action=api&version=1.0&oauth_token={TOKEN}' \
+  --header 'content-type: application/json' \
+  --data '{
+  "claim": 141948,
+  "amount": 10
+}'
+</code>
+
+==== Результат (json) ====
+<code JavaScript>
+{
+  "BonusManager_PayClaim": {
+    "success": true
+  }
+}</code>
+
+==== Описание полей ответа ====
+
+^ Поле ^ Тип ^ Описание ^
+| success | bool | Операция выполнена |

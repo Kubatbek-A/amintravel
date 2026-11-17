@@ -1,0 +1,49 @@
+=====CheckPassport_CITIZENSHIPS=====
+
+**Описание:**\\
+
+Возвращает гражданства.
+
+**Входные параметры:**\\
+Нет
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data/>
+</code>
+
+**Результат:**\\
+
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<CheckPassport_CITIZENSHIPS>
+<items>
+<item>
+<id>52</id>
+<name>Шри Ланка</name>
+<searchTerms>Шри Ланка</searchTerms>
+<selected/>
+</item>
+<item>
+<id>30</id>
+<name>Эстония</name>
+<searchTerms>Эстония</searchTerms>
+<selected/>
+</item>
+<item>
+<id>65</id>
+<name>ЮАР</name>
+<searchTerms>ЮАР</searchTerms>
+<selected/>
+</item>
+<item>
+<id>32</id>
+<name>Япония</name>
+<searchTerms>Япония</searchTerms>
+<selected/>
+</item>
+</items>
+</CheckPassport_CITIZENSHIPS>
+
+</code>

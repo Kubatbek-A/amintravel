@@ -1,0 +1,46 @@
+=====TheBest_PACKETS=====
+
+<note important>Функционал доступен в версии 2018.10 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает типы пакетов (0-полный пакет, 2-только проживание).
+
+**Входные параметры:**\\
+
+нет
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data/>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<TheBest_PACKETS>
+  <items>
+    <item>
+      <id>0</id>
+      <name>Полный пакет</name>
+    </item>
+    <item>
+      <id>1</id>
+      <name>Исключая гостиницы</name>
+    </item>
+    <item>
+      <id>2</id>
+      <name>Исключая рейсы</name>
+    </item>
+    <item>
+      <id>3</id>
+      <name>Экскурсионный тур</name>
+    </item>
+    <item>
+      <id>5</id>
+      <name>Переездной тур</name>
+    </item>
+  </items>
+</TheBest_PACKETS>
+</code>

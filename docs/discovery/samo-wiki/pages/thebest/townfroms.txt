@@ -1,0 +1,37 @@
+=====TheBest_TOWNFROMS=====
+
+<note important>Функционал доступен в версии 2016.02 и более новых.</note>
+<note important>В версии 2018.10 добавлен обязательный параметр {PACKET}.</note>
+
+**Описание:**\\
+
+Возвращает все возможные города вылета выбранного типа пакета {PACKET}, на которые рассчитаны цены.
+
+**Входные параметры:**\\
+
+PACKET - тип пакета (0-полный пакет, 2-только проживание).\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <PACKET>0</PACKET>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<TheBest_TOWNFROMS>
+  <items>
+    <item>
+      <id>2</id>
+      <name>Москва</name>
+    </item>
+    <item>
+      <id>16</id>
+      <name>Санкт-Петербург</name>
+    </item>
+  </items>
+</TheBest_TOWNFROMS>
+</code>

@@ -1,0 +1,28 @@
+====== Partner_GetTowns ======
+
+<note important>Функционал доступен с версии 2025.11</note>
+
+**Описание:**\\
+
+Список городов, доступных для регистрации/изменения данных партнеров
+
+**Входные параметры:**\\
+Нет
+
+**Результат:**\\
+<code xml>
+<Partner_GetTowns>
+    <items>
+        <item>
+            <Inc>55089</Inc>
+            <Name>Барселона</Name>
+            <IsDefault>0</IsDefault><!-- с версии 2026.05 -->
+        </item>
+        <item>
+            <Inc>4</Inc>
+            <Name>Мадрид</Name>
+            <IsDefault>1</IsDefault><!-- с версии 2026.05 -->
+        </item>
+    </items>
+</Partner_GetTowns>
+</code>

@@ -1,0 +1,30 @@
+====== Tbankcredit_NewPayment ======
+
+Создание ссылки для оплаты заявки.\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** -- Номер заявки.\\
+**MERCHANT** -- Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**AMOUNT** -- Сумма оплаты в валюте из [[onlinest:api:tbankcredit:paydata|]]\\
+
+Необязательные параметры:\\
+RETURNURL -- Ссылка возврата клиента из платёжной системы TbankCredit.
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Tbankcredit_NewPayment&CLAIM=89895&MERCHANT=120&AMOUNT=3001
+
+**Результат:**\\
+
+<code javascript>
+{
+ "Tbankcredit_NewPayment": {
+        "id": "demo-8bfe9c17-eb0e-44ff-a9ba-402438642da2",
+        "link": "https://forma.tbank.ru/online/sso/demo-8bfe9c17-eb0e-44ff-a9ba-402438642da2",
+        "receipt": "8328"
+    }
+}
+</code>

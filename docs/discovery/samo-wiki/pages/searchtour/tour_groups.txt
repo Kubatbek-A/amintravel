@@ -1,0 +1,48 @@
+=====SearchTour_TOUR_GROUPS=====
+
+<note important>Функционал доступен в версии 2020.11 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает доступные группы туров в зависимости от входящих параметров.
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**TOWNFROMINC** - Идентификатор города вылета (''id'' из ответа метода [[onlinest:api:searchtour:townfroms|]]).\\
+**STATEINC** - Идентификатор страны (''id'' из ответа метода [[onlinest:api:searchtour:states|]]).\\
+FREIGHTTYPE - Идентификатор типа транспорта (''id'' из ответа метода [[onlinest:api:searchtour:freighttype|SearchTour_FREIGHTTYPE]]). **(доступен с версии ver.2021.05)** \\
+TOURTYPE - Идентификатор типа тура (''id'' из ответа метода [[onlinest:api:searchtour:tour_types|]]).\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <STATEINC>6</STATEINC>
+  <TOWNFROMINC>2</TOWNFROMINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_TOUR_GROUPS>
+  <items>
+    <item>
+      <id>1</id>
+      <name>Золотое кольцо Нарнии</name>
+      <tours>
+        <tour>8844</tour>
+        <tour>4488</tour>
+      </tours>
+    </item>
+    <item>
+      <id>3223</id>
+      <name>Кладовая загадочной страны</name>
+      <tours>
+        <tour>4884</tour>
+      </tours>
+    </item>
+  </items>
+</SearchTour_TOUR_GROUPS>
+</code>

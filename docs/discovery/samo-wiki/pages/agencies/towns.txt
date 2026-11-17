@@ -1,0 +1,24 @@
+====== Agencies_TOWNS ======
+
+**Описание:**\\
+
+Возвращает все возможные города партнёров.
+
+**Входные параметры:**\\
+
+Нет.\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Agencies_TOWNS>
+  <items>
+    <item>
+      <state>Russia</state>
+      <name>St. Peterburg</name>
+      <stateKey>2</stateKey>
+      <id>16</id>
+    </item>
+  </items>
+</Agencies_TOWNS>
+</code>

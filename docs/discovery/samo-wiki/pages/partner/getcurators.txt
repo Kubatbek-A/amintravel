@@ -1,0 +1,31 @@
+====== Partner_GetCurators ======
+
+<note important>Функционал доступен с версии 2024.11</note>
+
+**Описание:**\\
+
+Список кураторов агентства
+
+**Входные параметры:**\\
+Нет
+
+**Результат:**\\
+<code xml>
+<Partner_GetCurators>
+  <items>
+    <item>
+      <id>2</id>
+      <name>Человек</name>
+      <alias>Человек</alias>
+      <mobile1/>
+      <mobile2/>
+      <business>77777</business>
+      <local/>
+      <email1>de@samo.ru</email1>
+      <email2/>
+      <www>http://trunk.samo.ru/</www>
+      <office_name>Офис Тест</office_name>
+    </item>
+  </items>
+</Partner_GetCurators>
+</code>

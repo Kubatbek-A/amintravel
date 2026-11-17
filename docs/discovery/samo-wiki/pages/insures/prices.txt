@@ -1,0 +1,52 @@
+=====Insures_Prices=====
+
+<note important>Функционал доступен в версии 2019.02 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает цены на страховки.
+
+**Входные параметры:**\\
+
+**STATEFROM** - идентификатор страны отправления\\
+**STATEINC** - идентификатор страны страхования\\
+**INSURETYPES** - идентификатор типа страховки (через запятую, если несколько)\\
+**DATEBEG** - дата начала страхования (в формате YYYYMMDD)\\
+**DATEEND** - дата окончания страхования (в формате YYYYMMDD)\\
+**ADULT_AGES** - возраст взрослых (через запятую, если несколько).\\
+CHILD_AGES - возраст детей (через запятую, если несколько).\\
+**CURRENCY** - идентификатор валюты.\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Insures_PRICES>
+  <items>
+    <item>
+      <id>0x760100000C8300013A10AA030000AA0C0000000000013530000000000000000000000000000000000000000000000272C138</id><!-- идентификатор предложения -->      
+      <dateBeg>20190301</dateBeg>
+      <dateEnd>20190310</dateEnd>
+      <tourNights>9</tourNights>
+      <insureKey>3203</insureKey>
+      <name>Turkey Med 10000</name> <!-- название страховки -->
+      <url>http://insurance.company/product-description</url><!-- ссылка на описание страховки -->      
+      <stateKey>689</stateKey>
+      <state>Turkey</state> <!-- название страны страхования -->
+      <partnerKey>222</partnerKey>
+      <partner>Alfa-n-Omega Insurance</partner><!-- страховая компания -->
+      <insureTypeKey>100200</insureTypeKey>
+      <insureType>Medical</insureType> <!-- тип страховки -->
+      <isMedical>1</isMedical>
+      <zoneKey>241</zoneKey>
+      <zone>Fifty One</zone> <!-- зона страхования -->
+      <zoneSumMedical>10000</zoneSumMedical> <!-- сумма покрытия медицинских расходов зоны страхования -->
+      <zoneSumFransh>1000</zoneSumFransh> <!-- сумма франшизы зоны страхования -->
+      <zoneCurrencyKey>500</zoneCurrencyKey> 
+      <zoneCurrency>BUR</zoneCurrency> <!-- валюта зоны страхования -->
+      <price>4107.5</price> <!-- стоимость -->
+      <currencyKey>400</currencyKey>
+      <currency>RUB</currency> <!-- валюта стоимости -->
+    </item>
+  </items>
+</Insures_PRICES>
+</code>

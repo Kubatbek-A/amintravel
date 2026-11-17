@@ -1,0 +1,172 @@
+=====FreightMonitor_ALL=====
+
+<note important>Функционал доступен в версии 2016.11 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает все доступные данные, в зависимости от входных параметров.
+
+**Входные параметры:**\\
+
+SOURCE - Идентификатор города вылета.\\
+TARGET - Идентификатор города прилёта. \\
+
+**Пример:**\\
+<code xml>
+<data>
+  <SOURCE>2.0</SOURCE>
+  <TARGET>10.6</TARGET>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<FreightMonitor_ALL>
+  <SOURCES>
+    <SOURCE>
+      <id>2.0</id>
+      <name>Москва - Все</name>
+      <portKey>0</portKey>
+      <townKey>2</townKey>
+      <stateKey>2</stateKey>
+      <port>Все</port>
+      <town>Москва</town>
+      <state>Россия</state>
+      <stateISO>RUS</stateISO>
+      <townIATA>MOW</townIATA>
+    </SOURCE>
+    <SOURCE>
+      <id>2.2</id>
+      <name>Москва - Шереметьево-1</name>
+      <portKey>2</portKey>
+      <townKey>2</townKey>
+      <stateKey>2</stateKey>
+      <port>Шереметьево-1</port>
+      <town>Москва</town>
+      <state>Россия</state>
+      <stateISO>RUS</stateISO>
+      <townIATA>MOW</townIATA>
+    </SOURCE>
+    <SOURCE>
+      <id>2.4</id>
+      <name>Москва - Домодедово</name>
+      <portKey>4</portKey>
+      <townKey>2</townKey>
+      <stateKey>2</stateKey>
+      <port>Домодедово</port>
+      <town>Москва</town>
+      <state>Россия</state>
+      <stateISO>RUS</stateISO>
+      <townIATA>MOW</townIATA>
+    </SOURCE>
+    <SOURCE>
+      <id>16.15</id>
+      <name>Санкт-Петербург - Пулково</name>
+      <portKey>15</portKey>
+      <townKey>16</townKey>
+      <stateKey>2</stateKey>
+      <port>Пулково</port>
+      <town>Санкт-Петербург</town>
+      <state>Россия</state>
+      <stateISO>RUS</stateISO>
+      <townIATA>LED</townIATA>
+    </SOURCE>
+  </SOURCES>
+  <TARGETS>
+    <TARGET>
+      <id>3.10</id>
+      <name>Афины - Athens</name>
+      <portKey>10</portKey>
+      <townKey>3</townKey>
+      <stateKey>4</stateKey>
+      <port>Athens</port>
+      <town>Афины</town>
+      <state>Греция</state>
+      <stateISO>GRC</stateISO>
+      <townIATA>ATH</townIATA>
+    </TARGET>
+    <TARGET>
+      <id>10.6</id>
+      <name>Дахаб - St Catherine Int Airport</name>
+      <portKey>6</portKey>
+      <townKey>10</townKey>
+      <stateKey>7</stateKey>
+      <port>St Catherine Int Airport</port>
+      <town>Дахаб</town>
+      <state>Египет</state>
+      <stateISO>EGY</stateISO>
+      <townIATA>DHB</townIATA>
+    </TARGET>
+    <TARGET>
+      <id>8.8</id>
+      <name>Хургада - Аэропорт Хургада</name>
+      <portKey>8</portKey>
+      <townKey>8</townKey>
+      <stateKey>7</stateKey>
+      <port>Аэропорт Хургада</port>
+      <town>Хургада</town>
+      <state>Египет</state>
+      <stateISO>EGY</stateISO>
+      <townIATA>HGD</townIATA>
+    </TARGET>
+    <TARGET>
+      <id>4.0</id>
+      <name>Мадрид - Все</name>
+      <portKey>0</portKey>
+      <townKey>4</townKey>
+      <stateKey>5</stateKey>
+      <port>Все</port>
+      <town>Мадрид</town>
+      <state>Испания</state>
+      <stateISO>ESP</stateISO>
+      <townIATA>FRU</townIATA>
+    </TARGET>
+    <TARGET>
+      <id>5.0</id>
+      <name>Анталия - Все</name>
+      <portKey>0</portKey>
+      <townKey>5</townKey>
+      <stateKey>6</stateKey>
+      <port>Все</port>
+      <town>Анталия</town>
+      <state>Турция</state>
+      <stateISO>TUR</stateISO>
+      <townIATA>ANT</townIATA>
+    </TARGET>
+    <TARGET>
+      <id>11.0</id>
+      <name>Даламан - Все</name>
+      <portKey>0</portKey>
+      <townKey>11</townKey>
+      <stateKey>6</stateKey>
+      <port>Все</port>
+      <town>Даламан</town>
+      <state>Турция</state>
+      <stateISO>TUR</stateISO>
+      <townIATA></townIATA>
+    </TARGET>
+    <TARGET>
+      <id>12.0</id>
+      <name>Мармарис - Все</name>
+      <portKey>0</portKey>
+      <townKey>12</townKey>
+      <stateKey>6</stateKey>
+      <port>Все</port>
+      <town>Мармарис</town>
+      <state>Турция</state>
+      <stateISO>TUR</stateISO>
+      <townIATA>ммм</townIATA>
+    </TARGET>
+  </TARGETS>
+  <AIRLINES>
+    <AIRLINE>
+      <id>3</id>
+      <name>Turkish Airline</name>
+    </AIRLINE>
+    <AIRLINE>
+      <id>10</id>
+      <name>АЭРОФЛОТ</name>
+    </AIRLINE>
+  </AIRLINES>
+</FreightMonitor_ALL>
+</code>

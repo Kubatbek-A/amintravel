@@ -1,0 +1,93 @@
+====== Deposit_List ======
+
+Получение списка доступных депозитов для проведения платежа по заявке.\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** - Номер заявки.\\
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Deposit_List&CLAIM=89895
+
+**Результат:**\\
+
+<code javascript>
+{
+  "Deposit_List": [
+    {
+      "depositId": 6102,
+      "paymentDate": "20240419",
+      "depositSum": "1000",
+      "depositRest": "1000",
+      "currency": 1,
+      "currencyAlias": "RUB",
+      "maxPaymentForClaim": "1000"
+    },
+    {
+      "depositId": 6103,
+      "paymentDate": "20240419",
+      "depositSum": "2000",
+      "depositRest": "1860.8",
+      "currency": 1,
+      "currencyAlias": "RUB",
+      "maxPaymentForClaim": "1860.8"
+    },
+    {
+      "depositId": 6104,
+      "paymentDate": "20240419",
+      "depositSum": "10000",
+      "depositRest": "10000",
+      "currency": 1,
+      "currencyAlias": "RUB",
+      "maxPaymentForClaim": "10000"
+    },
+    {
+      "depositId": 6105,
+      "paymentDate": "20240419",
+      "depositSum": "100000",
+      "depositRest": "100000",
+      "currency": 1,
+      "currencyAlias": "RUB",
+      "maxPaymentForClaim": "31221.29"
+    },
+    {
+      "depositId": 6129,
+      "paymentDate": "20240422",
+      "depositSum": "100",
+      "depositRest": "100",
+      "currency": 1,
+      "currencyAlias": "RUB",
+      "maxPaymentForClaim": "100"
+    },
+    {
+      "depositId": 6130,
+      "paymentDate": "20240422",
+      "depositSum": "110",
+      "depositRest": "110",
+      "currency": 1,
+      "currencyAlias": "RUB",
+      "maxPaymentForClaim": "110"
+    },
+    {
+      "depositId": 6131,
+      "paymentDate": "20240422",
+      "depositSum": "110",
+      "depositRest": "110",
+      "currency": 1,
+      "currencyAlias": "RUB",
+      "maxPaymentForClaim": "110"
+    },
+    {
+      "depositId": 6132,
+      "paymentDate": "20240422",
+      "depositSum": "90",
+      "depositRest": "90",
+      "currency": 1,
+      "currencyAlias": "RUB",
+      "maxPaymentForClaim": "90"
+    }
+  ],
+}
+</code>

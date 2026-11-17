@@ -1,0 +1,42 @@
+====== Tbank_PayDataForBron ======
+
+Получение данных по заявке для оплаты во время бронирования\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+** Cat_Claim** -- идентификатор предложения (поле id из ответа метода Tickets_Prices).\\
+**MERCHANT** -- Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**Claim_Guid** -- GUID заявки (claim_guid из Booking_Init или из Booking_GetClaimInfo)
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Tbank_PayDataForBron&Cat_Claim=0x430A000000020000000002000000060001558400000000000527CAB496000000000EDC07000077BA00000005000000050000000400000000000000000000000100000000B49C0000050000000000DE7E340000000301010000636363B4970000B49C000001000000002500000000000000000000000000000000000000000000000000000000&MERCHANT=115&Claim_Guid=D711958C-2E3A-436F-9EF1-D817DB2DC2EC
+
+**Результат:**\\
+
+<code javascript>
+{
+ "Tbank_PayDataForBron": {
+        "commissionPercent": 0,
+        "minCommissionSum": 0,
+        "maxCommissionSum": 0,
+        "amount": "123720.92",
+        "maxAmount": "123720.92",
+        "minAmount": "123720.92",
+        "merchant": 115,
+        "paid": 0,
+        "currency": "RUB",
+        "moduleName": "tbank",
+        "hiddenFields": {
+            "claimGuid": "D711958C-2E3A-436F-9EF1-D817DB2DC2EC",
+            "catClaim": "0x430A000000020000000002000000060001558400000000000527CAB496000000000EDC07000077BA00000005000000050000000400000000000000000000000100000000B49C0000050000000000DE7E340000000301010000636363B4970000B49C000001000000002500000000000000000000000000000000000000000000000000000000"
+        },
+        "provider": 125999,
+        "needPayer": 1,
+        "claim": "",
+        "payers": []
+    }
+}
+</code>

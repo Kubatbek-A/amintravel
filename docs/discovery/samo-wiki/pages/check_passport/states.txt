@@ -1,0 +1,29 @@
+=====CheckPassport_STATES=====
+
+**Описание:**\\
+
+Возвращает страны.
+
+**Входные параметры:**\\
+Нет.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data/>
+</code>
+
+**Результат:**\\
+
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<CheckPassport_STATES>
+<items>
+<item>
+<id>35</id>
+<name>Узбекистан</name>
+<stateISO>UZB</stateISO>
+</item>
+</items>
+</CheckPassport_STATES>
+</code>

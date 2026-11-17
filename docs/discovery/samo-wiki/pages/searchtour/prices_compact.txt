@@ -1,0 +1,492 @@
+=====SearchTour_PRICES_COMPACT=====
+
+<WRAP center round important 60%>
+Метод доступен с версии 2026.02
+</WRAP>
+
+
+==== Описание: ====
+Повторяет смысл SearchTour_PRICES, но объединяет некоторые общие по смыслу элементы в отдельные массивы.\\
+Так же в этом методе более строгая типизация, чем в SearchTour_PRICES
+
+==== Входные параметры: ====
+
+**Жирным шрифтом** выделены обязательные параметры.
+
+  * **STATEINC** - Идентификатор страны.\\
+  * **TOWNFROMINC** - Идентификатор города вылета.\\
+  * FREIGHTTYPE - Идентификатор типа транспорта (''id'' из ответа метода [[onlinest:api:searchtour:freighttype|SearchTour_FREIGHTTYPE]]).\\
+  * TOURTYPE - Идентификатор типа тура (id из результатов [[onlinest:api:searchtour:tour_types|SearchTour_TOUR_TYPES]]).\\
+  * TOURGROUP - Идентификатор группы туров (id из результатов [[onlinest:api:searchtour:tour_groups|SearchTour_TOUR_GROUPS]]).\\
+  * TOURS - Идентификатор тура (id из результатов [[onlinest:api:searchtour:tours|SearchTour_TOURS]]). Если несколько, то через запятую.\\
+  * PROGRAMGROUPINC - Идентификатор группы типов программ.\\
+  * PROGRAMINC - Идентификатор типа программы.\\
+  * **CHECKIN_BEG** - Диапазон начала тура. Минимально возможная дата. Формат: YYYYMMDD \\
+  * **CHECKIN_END** - Диапазон начала тура. Максимально возможная дата. Формат: YYYYMMDD \\
+  * **CHECKIN_LIST** - Список дат начала тура (точечно). Формат: "YYYYMMDD,YYYYMMDD,YYYYMMDD"\\
+<html>
+<div style="margin-left: 50px">
+ В запросе должны быть переданы **или** параметры CHECKIN_BEG и CHECKIN_END **или** CHECKIN_LIST
+</div>
+</html>
+  * **NIGHTS_FROM** - Диапазон длительности тура. Минимальное количество ночей.\\
+  * **NIGHTS_TILL** - Диапазон длительности тура. Максимальное количество ночей.\\
+  * **NIGHTS_LIST** - Список длительностей тура (точечно). Например: "4,7,8,9"\\
+<html>
+<div style="margin-left: 50px">
+ В запросе должны быть переданы **или** параметры NIGHTS_FROM и NIGHTS_TILL **или** NIGHTS_LIST
+</div>
+</html>
+  * **ADULT** - Количество взрослых.\\
+  * **CHILD** - Количество детей.\\
+  * **AGES** - Возраст детей. До трёх значений через запятую. Обязательно при CHILD > 0 \\
+  * **CURRENCY** - Идентификатор валюты.\\
+  * COSTMIN - Цена - от.\\
+  * COSTMAX - Цена - до.\\
+  * HOTELTYPES - Идентификатор типа отеля. Если несколько, то через запятую.\\
+  * MEALS - Идентификатор группы питаний. Если несколько, то через запятую.\\
+  * TOWNS - Идентификатор города в котором расположена гостиница. Если несколько, то через запятую.\\
+  * STARS - Идентификатор группы категорий отеля. Если несколько, то через запятую.\\
+  * HOTELS - Идентификатор отеля. Если несколько, то через запятую.\\
+  * ROOMINC - Идентификатор номера. \\
+  * ROOMS - Идентификатор группы номеров. Если несколько, то через запятую. \\
+  * FREIGHT - Наличие мест на рейсы. 0 - показывать туры с рейсами без мест, 1 - не показывать туры с рейсами без мест.\\
+  * FILTER - Нет остановки продаж. 0 - показывать гостиницы с остановками продаж, 1 - не показывать гостиницы с остановками продаж.
+  * MOMENT_CONFIRM - Есть моментальное подтверждение. 0 - показывать результаты без моментального подтверждения, 1 - только с моментальным подтверждением.\\
+  * WITHOUT_PROMO - Пакеты с программами PROMO. 0 - показывать результаты по программам PROMO, 1 - исключить результаты по программам PROMO.\\
+  * CHILD_IN_BED - Дети на отдельной кровати. 0 - показывать результаты с EXT BED, 1 - не показывать. \\
+  * COMFORTABLE_SEATS - Места повышенной комфортности. 0 - поиск по всем классам мест, 1 - поиск по классам выше Эконома.\\
+  * **PRICEPAGE** - Номер страницы с отобранными ценами. Пустое значение = 1.\\
+  * PARTITION_PRICE - параметр для поиска с использованием группировки. **По умолчанию равен 32.**
+<html>
+<div style="margin-left: 50px">
+ <p>Каждый параметр, по которому предполагается группировка, имеет свой идентификатор:
+   <ul>
+    <li> Дата начала тура = 128
+    <li> Количество ночей = 64
+    <li> Минимальная цена отеля = 32 (по умолчанию)
+    <li> Питание = 16
+    <li> Тур = 8
+    <li> Размещение = 4
+    <li> Тип номера = 2
+    <li> Тип программы = 1</li>
+    </ul>
+ <p>
+ Чтобы группировать по нескольким параметрам одновременно, нужно передать сумму желаемых группировок.
+ Например для группировки по дате начала тура и количеству ночей нужно передать 128 + 64 = 192. 
+</div>
+</html>
+  * CATCLAIM - Идентификатор найденного предложения у которого указан признак ''grouped = 1'' (id из найденного результата).\\
+<note important>   
+Если параметр CATCLAIM передан, то PARTITION_PRICE должен отсутствовать.
+Также необходимо передать параметр HOTELS c кодом отеля, для которого необходимо раскрыть группу ( Значение "hotelKey" из ответа с группировкой).
+</note>
+  * SORT - сортировка цен. ASC - по возрастанию, DESC - по убыванию.\\
+  * DYN_SEPARATE - флаг двухступенчатого поиска "локальные+внешние туры".\\
+  * ID_ONLY - Ответ с пустым массивом extendedInfo
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <STATEINC>6</STATEINC>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <TOURTYPE>3</TOURTYPE>
+  <TOURS>3</TOURS>
+  <PROGRAMGROUPINC>3</PROGRAMGROUPINC>
+  <PROGRAMINC>1</PROGRAMINC>
+  <CHECKIN_BEG>20140214</CHECKIN_BEG>
+  <CHECKIN_END>20140215</CHECKIN_END>
+  <NIGHTS_FROM>7</NIGHTS_FROM>
+  <NIGHTS_TILL>14</NIGHTS_TILL>
+  <ADULT>1</ADULT>
+  <CHILD>0</CHILD>  
+  <CURRENCY>2</CURRENCY>
+  <COSTMIN>500</COSTMIN>
+  <COSTMAX>1000</COSTMAX>
+  <HOTELTYPES>58</HOTELTYPES>
+  <MEALS>126</MEALS>
+  <STARS>4,484</STARS>
+  <HOTELS>4</HOTELS>
+  <ROOMINC>43</ROOMINC>
+  <ROOMS>4,6,7</ROOMS>
+  <FREIGHT>1</FREIGHT>
+  <FILTER>1</FILTER>
+  <WITHOUT_PROMO>1</WITHOUT_PROMO>
+  <PRICEPAGE>1</PRICEPAGE>
+</data>
+</code>
+
+==== Результат: ====
+
+<code JavaScript>
+{
+  "SearchTour_PRICES_COMPACT": {
+    "prices": [
+      {
+        "id": "0x430A000000020000000002000000060000252F000000000001657CB42F000000000000070000774E00000005000000050000000600000000000000000000000100000000B4360000070000000001A42F300000000301010000636363B42F0000B436000001000000002500000000000000000000000000000000000000000000000000000000",
+        "checkIn": "20260417",
+        "checkOut": "20260424",
+        "hotelCheckIn": "20260417",
+        "hotelCheckOut": "20260424",
+        "nights": 7,
+        "hnights": 7,
+        "adult": 1,
+        "child": 0,
+        "infant": 0,
+        "childNoBed": false,
+        "tourKey": 9519,
+        "programTypeKey": 1,
+        "programTypeOldKey": null,
+        "partnerIncomingKey": 31666,
+        "townKey": 5,
+        "hotelKey": 30542,
+        "hotelAvailability": "YYYY",
+        "starKey": 729,
+        "mealKey": 6,
+        "roomKey": 5,
+        "htPlaceKey": 5,
+        "priceOld": null,
+        "price": 2753.72,
+        "currencyKey": 3,
+        "convertedPriceOld": null,
+        "convertedPrice": 2754,
+        "convertedCurrencyKey": 3,
+        "spo": "",
+        "spoKey": 0,
+        "externalCancelDate": null,
+        "externalCancelPenalty": null,
+        "externalCancelPenaltyCurr": null,
+        "stopSale": false,
+        "StopSaleDateBeg": null,
+        "StopSaleDateEnd": null,
+        "packetType": 0,
+        "attributes": [
+          57,
+          64
+        ],
+        "listTime": null,
+        "bron": true,
+        "momentConfirm": false,
+        "crossTour": false,
+        "best": false,
+        "stats": true,
+        "color": "white",
+        "freights": {
+          "econom": {
+            "in": "Y",
+            "class": "ECONOM",
+            "out": "Y"
+          },
+          "busines": {
+            "in": "N",
+            "class": null,
+            "out": "N"
+          },
+          "comfort": {
+            "in": "N",
+            "class": null,
+            "out": "N"
+          },
+          "premium": {
+            "in": "N",
+            "class": null,
+            "out": "N"
+          }
+        },
+        "stateFromKey": 2,
+        "townFromKey": 2,
+        "stateKey": 6,
+        "note": "",
+        "from_the_best": false,
+        "packetAttributes": [],
+        "freightExternal": "Y",
+        "grouped": true,
+        "external": false,
+        "transportCodeKey": 1,
+        "hotelCount": 1, <!-- Доступно с версии 2026.09 -->
+        "flightData": null,
+        "daynoconfirm": false
+      }
+    ],
+    "searchKey": null,
+    "part": "",
+    "pager": {
+      "current": 1,
+      "total": 1
+    },
+    "freights": {
+      "econom": true,
+      "busines": false,
+      "comfort": false,
+      "premium": false
+    },
+    "surcharge": "",
+    "extendedInfo": {
+      "towns": {
+        "4302": {
+          "name": "貝萊克 Белек"
+        },
+        "5": {
+          "name": "Анталья (安塔利亚)"
+        }
+      },
+      "tours": {
+        "9519": {
+          "name": "土耳其假期 (отдых в турции) очень длинное название тура мне нужно чтобы протестировать, влезет ли куда надо",
+          "url": "https://84.samo.lan/tour/id43290483902",
+          "hasIcon": true,
+          "stamp": "555240074",
+          "request": 0
+        }
+      },
+      "meals": {
+        "4": {
+          "name": "BB",
+          "note": "BLA-BLA-BLA",
+          "url": null,
+          "group": 10207
+        },
+        "6": {
+          "name": "AI",
+          "note": "<b>Очень</b> вкусно всё в столовой.\r\nОчень вкусно кормят нас.\r\nОбъедаемся мы пловом,\r\nДома так не кормят нас!\r\nНам дают стаканчик чая\r\nИ хороший бутерброд.\r\nПолучается как надо\r\nИ <b>работает</b> наш мозг!",
+          "url": "http://samo-soft.ru/",
+          "group": 10131
+        }
+      },
+      "mealGroups": {
+        "10207": {
+          "name": "FB"
+        },
+        "10131": {
+          "name": "AI"
+        }
+      },
+      "stars": {
+        "727": {
+          "name": "3*",
+          "group": 10491
+        },
+        "5": {
+          "name": "*****",
+          "group": 10488
+        },
+        "728": {
+          "name": "4*",
+          "group": 10487
+        },
+        "729": {
+          "name": "5*",
+          "group": 10488
+        }
+      },
+      "starGroups": {
+        "10491": {
+          "name": "3*"
+        },
+        "10488": {
+          "name": "5*"
+        },
+        "10487": {
+          "name": "4*"
+        }
+      },
+      "programTypes": {
+        "1": {
+          "name": "rus Standard",
+          "note": "?? Сообщение!",
+          "url": "http://ya.ru",
+          "icon": "322679418"
+        }
+      },
+      "hotels": {
+        "30650": {
+          "name": "Kremlin palace",
+          "url": "https://84.samo.lan/hotels?samo_action=hotel&HOTELINC=30559",
+          "latitude": null,
+          "longitude": null,
+          "registryCode": "SAMO_30650",
+          "registryUrl": "http://fedor.rodiontsev.ru",
+          "registryDate": "20260403"
+        },
+        "30538": {
+          "name": "ADORA GOLF RESORT HOTEL!",
+          "url": "",
+          "latitude": 36.859399,
+          "longitude": 30.983191,
+          "registryCode": null,
+          "registryUrl": null,
+          "registryDate": null
+        },
+        "30559": {
+          "name": "Adora Golf",
+          "url": "https://84.samo.lan/hotels?samo_action=hotel&HOTELINC=30559",
+          "latitude": null,
+          "longitude": null,
+          "registryCode": null,
+          "registryUrl": null,
+          "registryDate": null
+        },
+        "30562": {
+          "name": "BEACH HOTEL 4*",
+          "url": "https://84.samo.lan/hotels?samo_action=hotel&HOTELINC=30562",
+          "latitude": null,
+          "longitude": null,
+          "registryCode": null,
+          "registryUrl": null,
+          "registryDate": null
+        },
+        "30565": {
+          "name": "3 S BEACH CLUB",
+          "url": "",
+          "latitude": null,
+          "longitude": null,
+          "registryCode": null,
+          "registryUrl": null,
+          "registryDate": null
+        },
+        "30542": {
+          "name": "Гранд Адонис Отель",
+          "url": "https://84.samo.lan/hotels?samo_action=hotel&HOTELINC=30542",
+          "latitude": null,
+          "longitude": null,
+          "registryCode": "SAMO_987123432",
+          "registryUrl": "http://link.registry/30542",
+          "registryDate": null
+        }
+      },
+      "rooms": {
+        "5": {
+          "name": "Вид на море",
+          "note": null
+        },
+        "542": {
+          "name": "Standard",
+          "note": null
+        }
+      },
+      "htPlaces": {
+        "5": {
+          "name": "SNGL"
+        }
+      },
+      "currencies": {
+        "3": {
+          "name": "EUR"
+        }
+      },
+      "spo": {
+        "3803": {
+          "note": null,
+          "maxCommission": null,
+          "fixCommission": null,
+          "addCommission": null,
+          "earlyBooking": 0,
+          "valid": "20260417",
+          "dateEnd": "20261231"
+        },
+        "0": {
+          "note": null,
+          "maxCommission": null,
+          "fixCommission": null,
+          "addCommission": null,
+          "earlyBooking": 0,
+          "valid": "20260417",
+          "dateEnd": null
+        }
+      },
+      "partnerIncoming": {
+        "31666": {
+          "name": "Antalya-Incoming"
+        }
+      },
+      "attributes": {
+        "57": {
+          "name": "Рекомендуем",
+          "icon": 1,
+          "note": "",
+          "version": "301201464"
+        },
+        "61": {
+          "name": "Активный",
+          "icon": 1,
+          "note": "",
+          "version": "383946539"
+        },
+        "64": {
+          "name": "С тараканами",
+          "icon": 1,
+          "note": "В общем, побочный PR-эффект основан на тщательном анализе. Поведенческий таргетинг, как принято считать, упорядочивает эмпирический формирование имиджа. Баннерная реклама инновационна. Медиапланирование индуцирует стиль менеджмента. Тем не менее, стиль \r\nменеджмента стабилизирует рекламный бриф, размещаясь во всех медиа. Показ баннера основательно подпорчен предыдущим опытом применения.",
+          "version": "301201469"
+        },
+        "59": {
+          "name": "Семейный",
+          "icon": 1,
+          "note": "",
+          "version": "301201466"
+        }
+      },
+      "packetAttributes": {
+        "3": {
+          "name": "2 + 2 = 4 以四次價格購買兩次，再免費獲得兩次。1111",
+          "url": "",
+          "online_ufilter_inc": 3,
+          "note": "Купи два тура по цене четырёх и получи ещё два бесплатно.",
+          "stamp": "538786495",
+          "selected": 0
+        }
+      }
+    }
+  }
+}
+</code>
+
+Условные обозначения для рейсов и отелей:\\
+**Y** - места есть\\
+**N** - мест нет\\
+**F** - мест мало\\
+**R** - места "по запросу"\\
+
+==== Двухступенчатый поиск ====
+Делаем поиск, указывая дополнительный параметр **&DYN_SEPARATE=1**. Значение по умолчанию: **DYN_SEPARATE=0**.
+
+В случае, когда указан параметр **DYN_SEPARATE=1**, получаем в ответе цены только для локальных туров, которые готовы для дальнейшей обработки.\\
+Также в ответе становится доступен  ключ для получения внешних туров: **"searchKey": "CAT_1$42#dynamic_BDA66803-0E80-416A-A7F4-BDDC46A9A959"**
+
+**Особенности работы поиска:**
+  * Предварительный поиск из внешних источников запускается всегда, независимо от значения параметра **DYN_SEPARATE**;
+  * Ключ для получения внешних туров **"searchKey": "CAT_1$42#dynamic_BDA66803-0E80-416A-A7F4-BDDC46A9A959"** возвращается в ответе при любом значении параметра **DYN_SEPARATE**, но используется исключительно при **DYN_SEPARATE=1**.
+
+После этого каждые X секунд обращаемся к методу **SearchHotel_SEARCH_PRICE_CHECK**:
+
+<code xml>
+.../export/default.php?action=SearchHotel_SEARCH_PRICE_CHECK&samo_action=api&type=xml&oauth_token=xxxxxxxxx&version=1.0&EXTERNAL_SEARCH_ID=CAT_1$42#dynamic_BDA66803-0E80-416A-A7F4-BDDC46A9A959
+</code>
+Где указываем параметр **&EXTERNAL_SEARCH_ID**, равный тому **searchKey**, что получили ранее.\\
+**ВАЖНО!** В значении EXTERNAL_SEARCH_ID необходимо заменить символ "#" на "%23".
+
+В ответе получаем следующую структуру:
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchHotel_SEARCH_PRICE_CHECK>
+    <prc>99</prc>
+    <message>Найдены еще туры у наших поставщиков.</message>
+    <status>2</status>
+</SearchHotel_SEARCH_PRICE_CHECK>
+</code>
+
+Значения поля status:
+  * 1 - ждем еще X секунд и повторяем запрос SearchHotel_SEARCH_PRICE_CHECK.
+  * 2 - результаты готовы к выдаче.
+  * -2 - Ошибка
+  * -1 - Результаты устарели, нужно сделать новый поиск
+
+При статусе = 2 нужно догрузить данные **внешних** туров.
+
+Для этого требуется обратиться к методу **SearchTour_PRICES** с теми же параметрами, что и для локальных туров, добавив в конце\\
+**&DYN_SEPARATE=1&EXTERNAL_SEARCH_ID=CAT_1$42#dynamic_BDA66803-0E80-416A-A7F4-BDDC46A9A959**,\\
+где EXTERNAL_SEARCH_ID - полученный при первом поиске searchKey, который передавали в "SearchHotel_SEARCH_PRICE_CHECK"\\
+**ВАЖНО!** В значении EXTERNAL_SEARCH_ID необходимо заменить символ "#" на "%23".
+
+Результат второго запроса будет содержать ТОЛЬКО пакеты динамических поставщиков.
+
+

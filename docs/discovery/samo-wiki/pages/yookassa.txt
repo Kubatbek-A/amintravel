@@ -1,0 +1,5 @@
+====== Юкасса (Yookassa) ======
+
+[[onlinest:api:yookassa:paydata|]]\\
+[[onlinest:api:yookassa:newpayment|]]\\
+[[onlinest:api:yookassa:StatusPayment|]]\\

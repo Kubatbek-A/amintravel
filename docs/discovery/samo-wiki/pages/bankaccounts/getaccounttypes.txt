@@ -1,0 +1,27 @@
+=====BankAccounts_GetAccountTypes=====
+<note important>Функционал доступен с версии 2024.02</note>
+
+**Описание:**\\
+
+Возвращает список возможных типов банковских счетов
+
+**Входные параметры:**\\
+
+Отсутствуют\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<BankAccounts_GetAccountTypes>
+    <account_types>
+        <account_type>
+            <AccountType>1</AccountType>
+            <AccountTypeName>Основной</AccountTypeName>
+        </account_type>
+        <account_type>
+            <AccountType>2</AccountType>
+            <AccountTypeName>Дополнительный</AccountTypeName>
+        </account_type>
+    </account_types>
+</BankAccounts_GetAccountTypes>        
+</code>

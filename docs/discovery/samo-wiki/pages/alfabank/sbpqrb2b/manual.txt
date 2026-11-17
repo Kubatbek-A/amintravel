@@ -1,0 +1,208 @@
+====== Alfabank_SbpQrB2B ======
+
+<note important>Для настройки этого способа оплаты понадобится помощь IT специалиста (администратора WEB-cервера)</note>
+
+<note info>При обращении в Альфа-Банк, пожалуйста, сообщайте, что вы используете ПО САМО-Тур. С учётом этой информации специалисты Альфа-Банка смогут быстрее  помочь вам в настройке.</note>
+
+===== Настройки в САМО-Туре =====
+
+Убедитесь, что у вас приобретён модуль "Платёжные системы" для ПК "САМО-Тур". Для начала необходимо настроить в САМО-Туре платёжную систему (ПС) "Альфабанк" (см. [[https://dokuwiki.samo.ru/doku.php?id=samotour:manual:administration:pay_variant]]).
+
+Кроме общих настроек для любой ПС (тип и вид платежа, комиссия и т.д.) для работы ПС Альфабанк QR B2B необходимо указать ваш расчётный счёт в банке. 
+
+Справочники - Партнеры - Редактирование партнера - Расчетные счета => добавьте ваш расчетный счет в Альфабанке.
+
+{{ :onlinest:api:alfabank:sbpqrb2b:new_rs_alfa.png?nolink |}}
+
+Затем укажите его в настройках ПС (сам расчётный счёт указывать не обязательно):
+
+{{ :onlinest:api:alfabank:sbpqrb2b:new_rs_alfa_2.png?nolink |}}
+
+===== Установка и настройка =====
+
+  * Для совершения платежей B2B СБП Альфабанк необходимо заполнить поля в настройках мерчанта (Certificate Path, Certificate Password, clientId, b2bClientId, partnerId, merchantId)
+  * LegalId для B2B СБП не используется.
+  * Сертификат и пароль для сертификата нужны для выполнения авторизованных запросов к API банка. SSL сертификат должен быть с расширением .p12 или .pfx
+  * в поле Certificate Path указывается абсолютный путь до файла сертификата.
+  * идентификаторы для функционала СБП B2B (b2bClientId, partnerId, merchantId) должен выслать банк.
+  * **перед получением боевого сертификата, необходимо пройти этап тестирования с помощью тестового сертификата. Этот пункт является ОБЯЗАТЕЛЬНЫМ**
+  * инструкция для получения сертификата - https://developers.alfabank.ru/products/alfa-api/documentation/articles/connection/articles/tls/tls
+  * инструкция для получения clientId - https://developers.alfabank.ru/products/alfa-api/documentation/articles/connection/articles/clientid/clientid
+
+<WRAP left round info 100%>
+Файл сертификата (в тестовой среде - baas_swagger_%%****%%.p12) должен располагаться в Unix-системе, где развернуты файлы онлайна и PHP. Также для этого файла должны быть установлены права на чтение.
+</WRAP>
+
+----
+=== Настройка расчетного счета ===
+  * Необходимо в настройках платежной системы указать банк, связанный с платежной системой. При этом, расчетный счет получателя указывать не нужно.
+  
+
+{{ :onlinest:api:alfabank:sbpqrb2b:picture531-1.png?nolink |}}
+
+
+====== Тестирование ======
+
+Получите тестовые client_id и scope (https://developers.alfabank.ru/products/alfa-api/documentation/articles/connection/articles/instruction/instruction)
+
+Тестовый сертификат (baas_swagger_%%****%%.p12) необходимо расположить   в директории /etc/ssl/alfabank/
+
+Перед изменением permission для тестового файла (и production файла), необходимо узнать имя пользователь от которого работают дочерние процессы PHP-FPM.
+<code bash>
+ps aux | grep php-fpm
+</code>
+
+примерный вывод:
+<code bash>
+ps aux | grep php-fpm
+root     1907608  0.0  0.1 360448 32724 ?        Ss   Jul10   0:10 php-fpm: master process (/etc/php/8.1/fpm/php-fpm.conf)
+www-data 1907610  0.0  0.3 369532 91284 ?        S    Jul10   1:51 php-fpm: pool www
+www-data 1907611  0.0  0.3 370328 93512 ?        S    Jul10   1:51 php-fpm: pool www
+www-data 1907612  0.0  0.3 368012 91580 ?        S    Jul10   1:52 php-fpm: pool www
+</code>
+в данном случае пользователь **www-data**. В дальнейшем в настройке нужно использовать это имя.
+
+Настройка Permission and ownership:
+
+<code bash>
+sudo mkdir -p /etc/ssl/alfabank/
+Переместите сертификат в директорию /etc/ssl/alfabank/
+sudo chown root:www-data /etc/ssl/alfabank/baas_swagger_****.p12
+sudo chown root:www-data /etc/ssl/alfabank/
+sudo chmod 750 /etc/ssl/alfabank/
+sudo chmod 640 /etc/ssl/alfabank/baas_swagger_****.p12
+</code>
+
+Если ваша версия OpenSSL 3.x и выше, то необходимо включить legacy-режим. Для этого в файле конфигурации (обычно располагается в /etc/ssl/openssl.cnf) нужно добавить недостающие параметры(в начале файла, перед другими секциями)
+
+**Важно**: если параметры openssl_conf, openssl_init, default_sect уже находятся в конфиге, то новые добавлять не надо, а нужно внести оставшиеся:
+<code bash>
+openssl_conf = openssl_init
+
+[openssl_init]
+providers = provider_sect
+
+[provider_sect]
+default = default_sect
+legacy = legacy_sect
+
+[default_sect]
+activate = 1
+
+[legacy_sect]
+activate = 1
+</code>
+
+**После внесения изменений в конфигурационный файл openssl.cnf необходимо перезапустить сервис php-fpm, чтобы он загрузил обновлённые настройки**
+
+**Не забудьте указать полный путь до сертификата в настройках мерчанта.**
+
+=== Узнать версию OpenSSL: ===
+
+<code bash>
+openssl version
+</code>
+
+=== Проверить, что legacy-режим включен: ===
+
+<code bash>
+openssl list -providers
+</code>
+
+=== Проверить, какой OpenSSL используется PHP: ===
+<code bash>
+php -r "echo OPENSSL_VERSION_TEXT . PHP_EOL;"
+</code>
+
+=== Проверить, какой конфиг использует OpenSSL: ===
+<code bash>
+openssl version -d
+</code>
+
+====== Production ======
+
+
+На этапе создания боевого сертификата(шаг 6 - Создайте pfx-файл для установки сертификата в системе), если у вас OpenSSL 3.x, нужно включить legacy-режим (описан в разделе Тестирование), либо использовать иной алгоритм шифрования (AES-256-CBC). Если OpenSSL ниже 3.х версии, то legacy-режим включен по умолчанию.
+
+==Пример команды с использованием алгоритма шифрования ==
+
+<code bash>
+openssl pkcs12 -export -out Company.pfx -inkey Company.key -in Company.cer -certfile keys\root_apica_2022.cer -certfile keys\sub_root_apica_2022.cer -certpbe AES-256-CBC -keypbe AES-256-CBC
+</code>
+
+== Для того, чтобы php мог читать сертификат можно выполнить команды: ==
+<code bash>
+sudo chown root:www-data /etc/ssl/alfabank/*******
+sudo chmod 640 /etc/ssl/alfabank/*******
+</code>
+== Для проверки чтения сертификата от пользователя www-data: ==
+<code bash>
+ls -la /etc/ssl/alfabank/********
+sudo -u www-data cat /etc/ssl/alfabank/********
+</code>
+не должно быть Permission denied
+== Проверка на корректность пароля: ==
+<code bash>
+sudo -u www-data openssl pkcs12 -in /etc/ssl/alfabank/********* -info -noout -password pass:ПАРОЛЬ_ОТ_СЕРТИФИКАТА
+</code>
+
+====== Help ======
+
+Если curl скомпилирован с NSS, а не с OpenSSL, то могут быть проблемы с прочтением сертификата.
+<code bash>
+curl --version
+</code>
+
+Один из вариантов вывода команды выше:
+
+ВАЖНО: используется NSS/3.90
+
+<code bash>
+curl 7.29.0 (x86_64-redhat-linux-gnu) libcurl/7.29.0 NSS/3.90 zlib/1.2.7 libidn/1.28 libssh2/1.8.0
+Protocols: dict file ftp ftps gopher http https imap imaps ldap ldaps pop3 pop3s rtsp scp sftp smtp smtps telnet tftp
+Features: AsynchDNS GSS-Negotiate IDN IPv6 Largefile NTLM NTLM_WB SSL libz unix-sockets
+</code>
+
+
+Один из вариантов решения, создание симлинк на PEM файлы:
+
+== Создайте PEM файлы из PFX сертификата (вместо **** - ваше название pfx сертификата) ==
+<code bash>
+openssl pkcs12 -in ****.pfx -clcerts -nokeys -out ****.pem -nodes -passin pass:
+openssl pkcs12 -in ****.pfx -nocerts -out ****_key_tmp.pem -nodes -passin pass:
+</code>
+
+== Объедините в один файл ==
+<code bash>
+cat ****.pem ****.pem > ****_combined.pem
+</code>
+
+== Замените ==
+
+<code bash>
+mv ****.pfx ****.pfx.backup
+cp ****_combined.pem ****.pfx
+</code>
+
+=== Установка сертификатов Минцифры === 
+[[#ustanovka_sertifikatov_mincifry|Ссылка]]
+
+Сертификаты необходимо скачать только из официального источника:https://www.gosuslugi.ru/crt. Cкачиваем сертификаты для Linux (Red Hat Enterprise Linux) и устанавливаем на сервер, где расположен Самотур Онлайн
+
+Далее:
+<code bash>
+sudo cp russian_trusted_root_ca_pem.crt /usr/local/share/ca-certificates/
+sudo cp russian_trusted_root_ca_gost_2025_pem.crt /usr/local/share/ca-certificates/
+sudo cp russian_trusted_sub_ca_pem.crt /usr/local/share/ca-certificates/
+sudo cp russian_trusted_sub_ca_2024_pem.crt /usr/local/share/ca-certificates/
+sudo cp russian_trusted_sub_ca_gost_2025_pem.crt /usr/local/share/ca-certificates/
+sudo update-ca-certificates
+</code>
+
+== Ошибка open_basedir ==
+Если появляется ошибка :
+**curl_setopt(): open_basedir restriction in effect. File(\/etc\/ssl\/alfabank\/baas_swagger_2026.p12) is not within the allowed path(s):**
+необходимо найти конфигурационный файл веб-сервера (Nginx) и добавить путь (/etc/ssl/alfabank/) через : в параметр php_admin_value[open_basedir]
+<code bash>
+php_admin_value[open_basedir] = /etc/roundcube:/var/lib/roundcube:/tmp:/bin:/usr/bin:/usr/local/bin:/usr/share:/opt:/usr/sbin/getenforce:/etc/ssl/alfabank/
+</code>

@@ -1,0 +1,43 @@
+=====FreightMonitor_SOURCES=====
+
+<note important>Функционал доступен в версии 2016.11 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает все доступные города вылета.
+
+**Входные параметры:**\\
+
+Нет.
+
+**Результат:**\\
+<code xml>
+<FreightMonitor_SOURCES>
+    <items>
+        <item>
+            <id>2.4</id>
+            <name>Москва - Домодедово</name>
+            <portKey>4</portKey>
+            <townKey>2</townKey>
+            <stateKey>2</stateKey>
+            <port>Домодедово</port>
+            <town>Москва</town>
+            <state>Россия</state>
+            <stateISO>RUS</stateISO>
+            <townIATA>MOW</townIATA>
+        </item>
+        <item>
+            <id>7432.13257</id>
+            <name>Сочи - Сочи</name>
+            <portKey>13257</portKey>
+            <townKey>7432</townKey>
+            <stateKey>2</stateKey>
+            <port>Сочи</port>
+            <town>Сочи</town>
+            <state>Россия</state>
+            <stateISO>RUS</stateISO>
+            <townIATA>AER</townIATA>
+        </item>
+    </items>
+</FreightMonitor_SOURCES>
+</code>

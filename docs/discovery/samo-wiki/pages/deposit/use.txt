@@ -1,0 +1,28 @@
+====== Deposit_Use ======
+
+
+Перенос средств с депозита на заявку.\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** - Номер заявки.\\
+**AMOUNT** - Сумма в валюте депозита.\\
+**DEPOSIT** - Идентификатор депозита (depositId из [[onlinest:api:deposit:list|Deposit_List]]).\\
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Deposit_Use&CLAIM=89895&AMOUNT=100&DEPOSIT=6102
+
+**Результат:**\\
+
+<code javascript>
+{
+"Deposit_Use": {
+        "status": 0,
+        "depositId": 6102,
+        "amount": "100",
+        "currencyAlias": "RUB"
+    },
+}
+</code>

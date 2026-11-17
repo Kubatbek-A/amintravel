@@ -1,0 +1,65 @@
+=====Tickets_PRICEDETAIL=====
+
+<note important>Функционал доступен в версии 2019.08 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает варианты цены (тарифы) для выбранного предложения в турах вида [[samotour:manual:tour:tickets|"только авиабилеты"]].
+
+**Входные параметры:**\\
+
+**TICKET** - идентификатор предложения  (поле ''id'' из ответа метода [[onlinest:api:tickets:prices|Tickets_Prices]]) \\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Tickets_PRICEDETAIL>
+  <items>
+    <item>
+      <id>4F053A11-9EDA-4482-A0F5-C343646E1880—5d6cff8d9f0ae2556b24805b</id>
+      <name>MN</name>
+      <fare_name>MN</fare_name>
+      <price>-4000.00</price>
+      <currency>RUB</currency>
+      <baggage>(MOW-AER;MOW-AER;AER-MOW;AER-MOW) НЕТ</baggage>
+      <fare>(MOW-AER;MOW-AER) PLTRT&#13;(AER-MOW;AER-MOW) KLTRT</fare>
+      <service></service>
+      <seats>9</seats>
+      <checked>0</checked>
+      <refund></refund>
+      <fare_price>12540</fare_price>
+      <current_price>16540</current_price>
+    </item>
+    <item>
+      <id>B5341B22-4BB1-41DB-B962-D089388FE7EA—5d6cff8d9f0ae2556b24805b</id>
+      <name>OP</name>
+      <fare_name>OP</fare_name>
+      <price>Без доплат</price>
+      <currency></currency>
+      <baggage>(MOW-AER;MOW-AER;AER-MOW;AER-MOW) 1КМ</baggage>
+      <fare>(MOW-AER;MOW-AER) PSTD10RT&#13;(AER-MOW;AER-MOW) KSTD10RT</fare>
+      <service></service>
+      <seats>9</seats>
+      <checked>1</checked>
+      <refund></refund>
+      <fare_price>16540</fare_price>
+      <current_price>16540</current_price>
+    </item>
+    <item>
+      <id>4711288D-5F65-4E22-8042-8F0594C3A3FF—5d6cff8d9f0ae2556b24805b</id>
+      <name>PR</name>
+      <fare_name>PR</fare_name>
+      <price>4000.00</price>
+      <currency>RUB</currency>
+      <baggage>(MOW-AER;MOW-AER;AER-MOW;AER-MOW) 1КМ</baggage>
+      <fare>(MOW-AER;MOW-AER) PFL20RT&#13;(AER-MOW;AER-MOW) KFL20RT</fare>
+      <service></service>
+      <seats>9</seats>
+      <checked>0</checked>
+      <refund></refund>
+      <fare_price>20540</fare_price>
+      <current_price>16540</current_price>
+    </item>
+  </items>
+</Tickets_PRICEDETAIL>
+</code>

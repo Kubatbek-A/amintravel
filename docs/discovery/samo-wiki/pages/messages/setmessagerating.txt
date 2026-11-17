@@ -1,0 +1,32 @@
+=====Messages_SetMessageRating=====
+<note important>Функционал доступен с версии 2025.04</note>
+
+**Описание:**\\
+
+Проставляет рейтинг сообщению
+
+**Входные параметры:**\\
+
+**messageId** - идентификатор сообщения\\
+**rating** - рейтинг сообщения (0/1).\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+    <messageId>89733</messageId>
+    <rating>1</rating>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Messages_SetMessageRating>
+    <items>
+        <item>
+            <success>1</success>
+        </item>
+    </items>
+</Messages_GetMessageTopics>   
+</code>

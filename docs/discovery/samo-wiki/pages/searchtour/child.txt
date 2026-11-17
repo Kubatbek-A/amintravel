@@ -1,0 +1,34 @@
+=====SearchTour_CHILD=====
+
+**Описание:**\\
+
+Возвращает количество детей по умолчанию для тура.\\
+
+**Входящие параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**STATEINC** - Идентификатор страны.\\
+**TOWNFROMINC** - Идентификатор города вылета.\\
+FREIGHTTYPE - Идентификатор типа транспорта (''id'' из ответа метода [[onlinest:api:searchtour:freighttype|SearchTour_FREIGHTTYPE]]). **(доступен с версии ver.2021.05)** \\
+TOURTYPE - Идентификатор типа тура (id из результатов [[onlinest:api:searchtour:tour_types|SearchTour_TOUR_TYPES]]).\\
+TOURGROUP - Идентификатор группы туров (id из результатов [[onlinest:api:searchtour:tour_groups|SearchTour_TOUR_GROUPS]]). **(доступен с версии ver.2020.11)** \\
+TOURS - Идентификатор тура (id из результатов [[onlinest:api:searchtour:tours|SearchTour_TOURS]]). Если несколько, то через запятую.\\
+
+**Пример:**\\
+
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <STATEINC>6</STATEINC>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <TOURTYPE>2</TOURTYPE>
+  <TOURS>3</TOURS>
+</data>
+</code>
+
+**Результат:**\\
+
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_CHILD>0</SearchTour_CHILD>
+</code>

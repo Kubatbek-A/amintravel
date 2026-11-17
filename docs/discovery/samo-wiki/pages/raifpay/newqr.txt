@@ -1,0 +1,29 @@
+====== Raifpay_NewQr ======
+
+Создание ссылки для оплаты заявки.\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** - Номер заявки.\\
+**MERCHANT** - Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**AMOUNT** - Сумма оплаты в валюте из [[onlinest:api:raifpay:paydata|]]\\
+RETURNURL - Ссылка возврата клиента из платёжной системы. По умолчанию клиенты будут возвращаться в модуль "Просмотр заявки (для частных лиц)"
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Raifpay_NewQr&CLAIM=89895&MERCHANT=36&AMOUNT=10
+
+**Результат:**\\
+
+<code javascript>
+{
+"Raifpay_NewQr": {
+    "qrId": "AD48196AF983414DAE256CCF7D4AD9F7",
+    "qrStatus": "NEW",
+    "payload": "https://qr.nspk.ru/AD48196AF983414DAE256CCF7D4AD9F7?type=02&bank=10000001&sum=10000&cur=RUB&crc=C08B",
+    "qrUrl": "https://test.ecom.raiffeisen.ru/api/sbp/v1/qr/AD48196AF983414DAE256CCF7D4AD9F7/image",
+    "receipt": "RFP1448"
+  },
+}
+</code>

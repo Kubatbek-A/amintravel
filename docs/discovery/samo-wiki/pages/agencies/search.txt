@@ -1,0 +1,38 @@
+====== Agencies_SEARCH ======
+
+**Описание:**\\
+
+Возвращает информацию о найденных по входящим параметрам партнерах
+
+**Входные параметры:**\\
+
+**TOWN** - Город партнёра.\\
+**METROSTATION** - Станция метро партнёра (при наличии)\\
+**QUERY** - Строка запроса (ИНН / Название / ФИО руководителя / Телефон)\\
+
+**Запрос:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <TOWN>16</TOWN>
+  <METROSTATION>240</METROSTATION>
+  <QUERY>7705601564</QUERY>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Agencies_SEARCH>
+  <items>
+    <item>
+      <id>7</id>
+      <name>AGENCY FOR ONLINE</name>
+      <officialName>ПАО "ТК"</officialName>
+      <town>Санкт-Петербург</town>
+      <address>ааааа</address>
+      <inn>7705601564</inn>
+    </item>
+  </items>
+</Agencies_SEARCH>
+</code>

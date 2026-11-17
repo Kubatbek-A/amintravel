@@ -1,0 +1,44 @@
+=====SearchTour_FREIGHTTYPE=====
+
+<note important>Функционал доступен в версии 2021.05 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает доступные типы транспорта.
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**TOWNFROMINC** - Идентификатор города вылета (''id'' из ответа метода [[onlinest:api:searchtour:townfroms|]]).\\
+**STATEINC** - Идентификатор страны (''id'' из ответа метода [[onlinest:api:searchtour:states|]]).\\
+TOURTYPE - Идентификатор типа тура (''id'' из ответа метода [[onlinest:api:searchtour:tour_types|]]).\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <STATEINC>6</STATEINC>
+  <TOWNFROMINC>2</TOWNFROMINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_FREIGHTTYPE>
+  <items>
+    <item>
+      <id>0</id>
+      <name>Любой</name>
+    </item>
+    <item>
+      <id>1</id>
+      <name>Чартер</name>
+    </item>
+    <item>
+      <id>2</id>
+      <name>Регулярный</name>
+    </item>
+  </items>
+</SearchTour_FREIGHTTYPE>
+</code>

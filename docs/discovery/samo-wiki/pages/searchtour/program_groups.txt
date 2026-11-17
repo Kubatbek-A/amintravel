@@ -1,0 +1,41 @@
+=====SearchTour_PROGRAM_GROUPS=====
+
+**Описание:**\\
+
+
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**TOWNFROMINC** - Идентификатор города отправления (''id'' из ответа метода [[onlinest:api:searchtour:townfroms]]).\\
+**STATEINC** - Идентификатор страны пребывания (''id'' из ответа метода [[onlinest:api:searchtour:states]]).\\
+FREIGHTTYPE - Идентификатор типа транспорта (''id'' из ответа метода [[onlinest:api:searchtour:freighttype|SearchTour_FREIGHTTYPE]]). **(доступен с версии ver.2021.05)** \\
+TOURTYPE - Идентификатор типа тура (''id'' из ответа метода [[onlinest:api:searchtour:tour_types]]).\\
+TOURGROUP - Идентификатор группы туров (''id'' из ответа метода [[onlinest:api:searchtour:tour_groups]]). **(доступен с версии ver.2020.11)** \\
+TOURS - Идентификатор тура (''id'' из ответа метода [[onlinest:api:searchtour:tours|SearchTour_TOURS]]). Если несколько, то через запятую.\\
+PRODUCTTYPE - Идентификатор типа продукта (''id'' из ответа метода [[onlinest:api:searchtour:product_types|SearchTour_PRODUCT_TYPES]]). **(доступен с версии ver.2024.08)** \\
+
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <STATEINC>6</STATEINC>
+  <TOURS>3,8</TOURS>
+  <PRODUCTTYPE>1</PRODUCTTYPE>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_PROGRAM_GROUPS>
+  <items>
+    <item>
+      <id>3</id>
+      <name>Группа</name>
+    </item>
+  </items>
+</SearchTour_PROGRAM_GROUPS>
+</code>

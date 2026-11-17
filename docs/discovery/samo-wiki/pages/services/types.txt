@@ -1,0 +1,28 @@
+=====Services_Types=====
+
+<note important>Функционал доступен в версии 2020.09 и более новых.</note>
+
+**Описание:**\\
+
+Список типов услуг
+
+**Входные параметры:**\\
+
+Отсутствуют
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Services_TYPES>
+  <items>
+    <item>
+      <id>1</id>
+      <name>Transfer</name>
+    </item>
+    <item>
+      <id>2</id>
+      <name>Excursion</name>
+    </item>
+  </items>
+</Services_TYPES>
+</code>

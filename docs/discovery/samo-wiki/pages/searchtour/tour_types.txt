@@ -1,0 +1,46 @@
+=====SearchTour_TOUR_TYPES=====
+
+**Описание:**\\
+
+Возвращает доступные типы тура в зависимости от входящих параметров.
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**TOWNFROMINC** - Идентификатор города отправления (''id'' из ответа метода [[onlinest:api:searchtour:townfroms]]).\\
+**STATEINC** - Идентификатор страны пребывания (''id'' из ответа метода [[onlinest:api:searchtour:states]]).\\
+FREIGHTTYPE - Идентификатор типа транспорта (''id'' из ответа метода [[onlinest:api:searchtour:freighttype|SearchTour_FREIGHTTYPE]]). **(доступен с версии ver.2021.05)** \\
+
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <STATEINC>6</STATEINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_TOUR_TYPES>
+  <items>
+    <item>
+      <id>2</id>
+      <name>Rest</name>
+      <tours>
+        <tour>3</tour>
+        <tour>44324</tour>
+      </tours>
+    </item>
+    <item>
+      <id>3</id>
+      <name>Diving</name>
+      <tours>
+        <tour>45016</tour>
+      </tours>
+    </item>
+  </items>
+</SearchTour_TOUR_TYPES>
+</code>

@@ -1,0 +1,40 @@
+=====Tickets_CURRENCIES=====
+
+**Описание:**\\
+
+Возвращает все возможные валюты цен авиабилетов в турах вида [[samotour:manual:tour:tickets|"только авиабилеты"]].
+
+**Входные параметры:**\\
+
+WITH_CHARTER - результат включает чартерные рейсы (по умолчанию - 1)  //появился в версии 2020.04// \\
+WITH_REGULAR - результат включает регулярные рейсы (по умолчанию - 1)  //появился в версии 2020.04// \\
+TRANSPORTTYPE - тип транспорта (id из результатов [[onlinest:api:tickets:transporttypes|Tickets_Transporttypes]]) **(доступно с версии 2021.03)** \\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<currency_CURRENCIES>
+    <items>
+        <item>
+            <id>1</id>
+            <name>RUB</name>
+            <currencyISO>RUB</currencyISO>
+        </item>
+        <item>
+            <id>2</id>
+            <name>USD</name>
+            <currencyISO>USD</currencyISO>
+        </item>
+        <item>
+            <id>3</id>
+            <name>EUR</name>
+            <currencyISO>EUR</currencyISO>
+        </item>
+        <item>
+            <id>7</id>
+            <name>KGS</name>
+            <currencyISO>KGS</currencyISO>
+        </item>
+    </items>
+</currency_CURRENCIES>
+</code>

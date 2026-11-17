@@ -1,0 +1,40 @@
+=====Messages_SetMessageRead=====
+<note important>Функционал доступен с версии 2025.11</note>
+
+**Описание:**\\
+
+Метод служит для изменения статуса сообщений на "прочитано".
+
+**Входные параметры:**\\
+
+''message_topic_id'' - Идентификатор темы\\
+''message_ids'' - Набор идентификаторов входящих сообщений (при передаче ID собственного сообщения метод вернёт ошибку)\\
+
+**Пример запроса:**\\
+
+Метод: POST\\
+URL: ''<api_url>&action=Messages_SetMessageRead''
+
+Тело запроса (json):\\
+<code JavaScript>
+{
+    "message_topic_id":310,
+    "message_ids":[1038,1039]
+}
+</code>
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Messages_SetMessageRead": [
+        {
+            "message_id": 1038,
+            "message_status": 1
+        },
+        {
+            "message_id": 1039,
+            "message_status": 1
+        }
+    ]
+}
+</code>

@@ -1,0 +1,89 @@
+=====FreightChanges_RESULT=====
+
+<note important>Функционал доступен в версии 2019.08 и более новых.</note>
+
+**Описание:**\\
+
+Список туров, городов вылета и стран.
+
+
+**Входные параметры:**\\
+
+**TOWNFROMINC** - Идентификатор города вылета.\\
+**STATEINC** - Идентификатор страны.\\
+**TOURINC** - Идентификатор тура.\\
+CHECKIN - Дата рейсов.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <STATEINC>1875</STATEINC>
+  <TOURINC>45265</TOURINC>
+  <CHECKIN>20200124</CHECKIN>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<FreightChanges_RESULT>
+  <items>
+    <item>
+      <id>823</id>
+      <before>
+        <date>20200124</date>
+        <key>20469</key>
+        <name>TST 232</name>
+        <transportCompanyKey>3</transportCompanyKey>
+        <transportCompany>Airplanes Airline</transportCompany>
+        <transportTypeKey>5</transportTypeKey>
+        <transportType>Boeing 777</transportType>
+        <departure>
+          <portKey>16</portKey>
+          <port>Внуково</port>
+          <portAlias>VKO</portAlias>
+          <time>16:26</time>
+          <townKey>2</townKey>
+          <town>Москва</town>
+        </departure>
+        <arrival>
+          <portKey>14367</portKey>
+          <port>DDN1</port>
+          <portAlias>DDN1</portAlias>
+          <time>18:14</time>
+          <townKey>304</townKey>
+          <town>Воронеж</town>
+        </arrival>
+      </before>
+      <after>
+        <date>20200124</date>
+        <key>24692</key>
+        <name>TST 323</name>
+        <transportCompanyKey>3</transportCompanyKey>
+        <transportCompany>Airplanes Airline</transportCompany>
+        <transportTypeKey>5</transportTypeKey>
+        <transportType>Boeing 667</transportType>
+        <departure>
+          <portKey>16</portKey>
+          <port>Внуково</port>
+          <portAlias>VKO</portAlias>
+          <time>16:36</time>
+          <townKey>2</townKey>
+          <town>Москва</town>
+        </departure>
+        <arrival>
+          <portKey>4367</portKey>
+          <port>DDN2</port>
+          <portAlias>DDN2</portAlias>
+          <time>18:14</time>
+          <townKey>434</townKey>
+          <town>Смоленсе</town>
+        </arrival>
+      </after>
+      <date>20170824</date>
+    </item>
+  </items>
+</FreightChanges_RESULT> 
+</code>

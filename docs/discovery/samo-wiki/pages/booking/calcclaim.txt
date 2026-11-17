@@ -1,0 +1,44 @@
+=====Booking_CalcClaim=====
+<note important>Функционал доступен с версии 2024.11</note>
+
+**Описание:**\\
+
+Данный метод предназначен для расчёта стоимости заявки и проверки её корректности. Данный метод не требует заполнения данных туристов, но без указания реальных возрастов туристов итоговая стоимость заявки может быть неточной. Некоторые проверки корректности заявки не могут быть выполнены при пересчёте и будут выполнены только при бронировании заявки (методом Booking_SaveClaim).
+
+**Входные параметры:**\\
+
+''claim_guid'' - GUID заявки (''claim_guid'' из [[onlinest:api:Booking:Init|Booking_Init]] или из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])\\
+''currency'' - id валюты (''id'' из [[onlinest:api:tickets:currencyes|Tickets_Currencies]]). Рассчитать стоимость заявки можно в любой доступной у туроператора валюте.
+
+**Пример запроса:**\\
+
+Метод: GET\\
+URL: ''<api_url>&action=Booking_CalcClaim&claim_guid=D09A7FBF-CF2A-4607-B7AC-4F7303DAF69D&currency=1''
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Booking_CalcClaim": {
+        "price": "18142.35",
+        "currency_id": 1,
+        "currency_alias": "RUB",
+        "commission": "0",
+        "claim_guid": "D290FD5D-71F9-4F5F-BA6B-893AF135F662",
+        "external_freight_note": "",
+        "external_freight_error": "",
+        "external_freight_message": ""
+    }
+}
+</code>
+
+Где:\\
+''price'' - стоимость заявки\\
+''currency_id'' - идентификатор валюты стоимости\\
+''currency_alias'' - код валюты стоимости\\
+''commission'' - величина комиссии агента\\
+''claim_guid'' - guid бронируемой заявки\\
+''external_freight_note'' - примечание поставщика при бронировании GDS рейсов (при наличии)\\
+''external_freight_error'' - ошибка поставщика при бронировании GDS рейсов (при наличии)\\
+''external_freight_message'' - сообщение от поставщика при бронировании GDS рейсов (при наличии)\\
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]

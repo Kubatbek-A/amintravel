@@ -1,0 +1,79 @@
+=====SearchTour_NIGHTS=====
+
+**Описание:**\\
+
+Возвращает количество возможных ночей для тура.
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**STATEINC** - Идентификатор страны.\\
+**TOWNFROMINC** - Идентификатор города вылета.\\
+FREIGHTTYPE - Идентификатор типа транспорта (''id'' из ответа метода [[onlinest:api:searchtour:freighttype|SearchTour_FREIGHTTYPE]]). **(доступен с версии ver.2021.05)** \\
+TOURTYPE - Идентификатор типа тура (id из результатов [[onlinest:api:searchtour:tour_types|SearchTour_TOUR_TYPES]]).\\
+TOURGROUP - Идентификатор группы туров (id из результатов [[onlinest:api:searchtour:tour_groups|SearchTour_TOUR_GROUPS]]). **(доступен с версии ver.2020.11)** \\
+TOURS - Идентификатор тура (id из результатов [[onlinest:api:searchtour:tours|SearchTour_TOURS]]). Если несколько, то через запятую.\\
+PRODUCTTYPE - Идентификатор типа продукта (''id'' из ответа метода [[onlinest:api:searchtour:product_types|SearchTour_PRODUCT_TYPES]]). **(доступен с версии ver.2024.08)** \\
+CHECKIN_BEG - Дата вылета от\\
+CHECKIN_END - Дата вылета до\\
+CHECKIN_LIST - Список дат начала тура (точечно). Формат: "YYYYMMDD,YYYYMMDD,YYYYMMDD" **(доступен с версии ver.2025.02)**\\
+<html>
+<div style="margin-left: 50px">
+ В запросе должны быть переданы ИЛИ параметры CHECKIN_BEG и CHECKIN_END ИЛИ CHECKIN_LIST
+</div>
+</html>
+
+ADULT - Количество взрослых //(появился в версии 2016.08)//\\
+CHILD - Количество детей //(появился в версии 2016.08)//\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <STATEINC>6</STATEINC>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <TOURS>3</TOURS>
+  <PRODUCTTYPE>1</PRODUCTTYPE>
+  <CHECKIN_BEG>20161010</CHECKIN_BEG>
+  <CHECKIN_END>20161015</CHECKIN_END> 
+  <ADULT>2</ADULT>
+  <CHILD>0</CHILD>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_NIGHTS>
+  <nights>
+    <night>4</night>
+    <night>5</night>
+    <night>6</night>
+    <night>7</night>
+    <night>8</night>
+    <night>9</night>
+    <night>10</night>
+    <night>11</night>
+    <night>12</night>
+    <night>13</night>
+    <night>14</night>
+    <night>15</night>
+    <night>16</night>
+    <night>17</night>
+    <night>18</night>
+  </nights>
+  <places><!-- появился в версии 2016.08 -->
+    <place>5</place><!-- продолжительность тура, для которой в наличии указанное число мест в транспорте  -->
+    <place>7</place>
+    <place>8</place>
+    <place>10</place>
+    <place>11</place>
+    <place>12</place>
+    <place>14</place>
+  </places>  
+  <default>
+    <from>7</from>
+    <till>14</till>
+  </default>
+</SearchTour_NIGHTS>
+</code>

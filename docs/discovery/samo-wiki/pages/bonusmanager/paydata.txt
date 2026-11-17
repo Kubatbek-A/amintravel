@@ -1,0 +1,38 @@
+=====BonusManager_GetBonusByClaim=====
+<note important>Функционал доступен с версии 2026.05</note>
+
+==== Описание ====
+Метод возвращает информацию по доступным бонусам для оплаты заявки
+
+==== Входные параметры ====
+
+^ Параметр ^ Тип ^ Обязательный ^ Описание ^
+| claim | int | Да | Номер заявки |
+
+==== Пример запроса ====
+
+<code bash>
+curl -X GET "https://samo.lan/export/default.php?type=json&action=BonusManager_GetBonusByClaim&samo_action=api&version=1.0&oauth_token=your_token&claim=141948" 
+</code>
+
+==== Результат (json) ====
+
+<code JavaScript>
+{
+  "BonusManager_GetBonusByClaim": {
+    "total_amount": 1013.44,
+    "available_amount": 1013.44,
+    "currency_id": 3,
+    "currency_alias": "EUR",
+    "require_whole_number": 0
+  }
+}</code>
+
+==== Описание полей ответа ====
+
+^ Поле ^ Тип ^ Описание ^
+| total_amount | float | Всего бонусов |
+| available_amount | float | Доступное к использованию количество бонусов |
+| currency_id | int | Идентификатор валюты |
+| currency_alias | string | ISO-код валюты |
+| requires_positive_integer | bool | Возможно использовать только целое число бонусов |

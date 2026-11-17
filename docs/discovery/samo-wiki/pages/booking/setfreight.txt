@@ -1,0 +1,43 @@
+=====Booking_SetFreight=====
+<note important>Функционал доступен с версии 2024.11</note>
+
+**Описание:**\\
+
+Данный метод служит для добавления выбранного рейса (или набора рейсов - предложения) в бронируемую заявку. Рейсы добавляются сразу на всех туристов заявки, выбрать конкретных туристов в версии 2024.11 нельзя. 
+
+При добавлении в заявку рейсов автоматически добавляются и обязательные доп.услуги (в дальнейшем их можно увидеть в ответе метода //Booking_GetClaimInfo//).
+
+<note tip>При бронировании из модуля поиска билетов методы //Booking_GetFreights// и //Booking_SetFreight// вызывать не обязательно, т.к. при поиске уже был найден один конкретный вариант (предложение).</note>
+
+**Входные параметры:**\\
+
+''claim_guid'' - GUID заявки (''claim_guid'' из [[onlinest:api:Booking:Init|Booking_Init]] или из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])\\
+''offer_guid'' - GUID набора рейсов (''offer_guid'' из [[onlinest:api:Booking:GetFreights|Booking_GetFreights]])\\
+
+**Пример запроса:**\\
+
+Метод: POST\\
+URL: ''<api_url>&action=Booking_SetFreight''
+
+Тело запроса (json):\\
+<code JavaScript>
+{
+    "claim_guid":"C565E7F4-C794-44AB-8F89-4659A33EA0F6",
+    "offer_guid":"E0C7ABC8-990D-4812-B0CD-510FDE8CC5D0"
+}
+</code>
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Booking_SetFreight": {
+        "success": 1
+    }
+}
+</code>
+
+Где:\\
+''success'' - результат выполнения метода (1 - успех)
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]
+

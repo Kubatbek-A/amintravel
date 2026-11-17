@@ -1,0 +1,74 @@
+=====BankAccounts_GetAccounts=====
+<note important>Функционал доступен с версии 2024.02</note>
+
+**Описание:**\\
+
+Возвращает список банковских счетов или данные по конкретному банковскому счёту
+
+**Входные параметры:**\\
+
+**ACCOUNT_ID** - Необязательный параметр. Идентификатор счёта (''<AccountId>'' из результата [[onlinest:api:BankAccounts:CreateAccount|BankAccounts_CreateAccount]] или [[onlinest:api:BankAccounts:GetAccounts|BankAccounts_GetAccounts]] ).\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<BankAccounts_GetAccounts>
+    <bank_accounts>
+        <bank_account>
+            <AccountId>179</AccountId>
+            <Name>Расчётный счёт API01</Name>
+            <Partner>65321</Partner>
+            <Bank>8245</Bank>
+            <BankName>"АЗИАТСКО-ТИХООКЕАНСКИЙ БАНК" (ПАО)</BankName>
+            <AccountNumber>1111111111</AccountNumber>
+            <Currency>1</Currency>
+            <CurrencyName>рубль</CurrencyName>
+            <AccountType>2</AccountType>
+            <AccountTypeName>Дополнительный</AccountTypeName>
+            <Active>1</Active>
+            <OpenDate></OpenDate>
+            <CloseDate></CloseDate>
+        </bank_account>
+        <bank_account>
+            <AccountId>180</AccountId>
+            <Name>Расчётный счёт API02</Name>
+            <Partner>65321</Partner>
+            <Bank>8659</Bank>
+            <BankName>"БАНК "МБА-МОСКВА-1" ООО</BankName>
+            <AccountNumber>2222222222</AccountNumber>
+            <Currency>2</Currency>
+            <CurrencyName>доллар США</CurrencyName>
+            <AccountType>2</AccountType>
+            <AccountTypeName>Дополнительный</AccountTypeName>
+            <Active>1</Active>
+            <OpenDate></OpenDate>
+            <CloseDate></CloseDate>
+        </bank_account>
+    </bank_accounts>
+    <change_permission>1</change_permission>
+</BankAccounts_GetAccounts>        
+</code>
+
+**Результат если задан параметр ACCOUNT_ID:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<BankAccounts_GetAccounts>
+    <bank_accounts>
+        <AccountId>378</AccountId>
+        <Name>Расчётный счёт APIWEB01-01</Name>
+        <Partner>65321</Partner>
+        <Bank>7071</Bank>
+        <BankName>РКЦ НЕРЮНГРИ</BankName>
+        <AccountNumber>1111111111111111111-1</AccountNumber>
+        <Currency>3</Currency>
+        <CurrencyName>евро</CurrencyName>
+        <AccountType>1</AccountType>
+        <AccountTypeName>Основной</AccountTypeName>
+        <Active>1</Active>
+        <OpenDate></OpenDate>
+        <CloseDate></CloseDate>
+    </bank_accounts>
+</BankAccounts_GetAccounts>
+</code>
+
+

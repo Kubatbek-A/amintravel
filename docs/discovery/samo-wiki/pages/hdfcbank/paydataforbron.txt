@@ -1,0 +1,43 @@
+====== HDFCBank_PayDataForBron ======
+
+Получение данных по заявке для оплаты во время бронирования\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+** Cat_Claim** -- идентификатор предложения (поле id из ответа метода Tickets_Prices).\\
+**MERCHANT** -- Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**Claim_Guid** -- GUID заявки (claim_guid из Booking_Init или из Booking_GetClaimInfo)
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Hdfcbank_PayDataForBron&Cat_Claim=0x430A000000020000000002000000060001558400000000B2D22E75B4FB000000000EDC07000077BA00000005000000050000000400000000000000000000000100000000B501000006000000000109C8A00000000301010000636363B4FB0000B501000001000000002500000000000000000000000000000000000000000000000000000000&MERCHANT=223&Claim_Guid=B5958C7F-FB20-4DAF-9DAD-03B547E4E5D9
+
+**Результат:**\\
+
+<code javascript>
+{
+ "Hdfcbank_PayDataForBron": {
+        "ratio": "1",
+        "commissionPercent": 0,
+        "minCommissionSum": 0,
+        "maxCommissionSum": 0,
+        "amount": "223704.86",
+        "maxAmount": "223704.86",
+        "minAmount": "223704.86",
+        "merchant": 223,
+        "paid": 0,
+        "currency": "RUB",
+        "moduleName": "hdfcbank",
+        "hiddenFields": {
+            "claimGuid": "B5958C7F-FB20-4DAF-9DAD-03B547E4E5D9",
+            "catClaim": "0x430A000000020000000002000000060001558400000000B2D22E75B4FB000000000EDC07000077BA00000005000000050000000400000000000000000000000100000000B501000006000000000109C8A00000000301010000636363B4FB0000B501000001000000002500000000000000000000000000000000000000000000000000000000"
+        },
+        "provider": 127070,
+        "needPayer": 0,
+        "claim": "",
+        "payers": []
+    },
+}
+</code>

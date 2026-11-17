@@ -1,0 +1,50 @@
+=====CheckPassport_RESULT=====
+
+**Описание:**\\
+
+Возвращает список стран рождения.
+
+**Входные параметры:**\\
+
+**Жирным шрифтом** выделены обязательные параметры.
+
+**TOWNFROMINC** - идентификатор города вылета.\\
+**STATEINC** - идентификатор страны назначения.\\
+**CHECKIN** - дата заезда.\\
+**BORNPLACE** - идентификатор страны рождения.\\
+**CITIZENSHIP** - идентификатор страны гражданства.\\
+**NIGHTS** - Количество ночей.\\
+**PVALIDDATE** - дата окончания действия паспорта.\\
+
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+    <TOWNFROMINC>2</TOWNFROMINC>
+    <STATEINC>22</STATEINC>
+    <CHECKIN>20220303</CHECKIN>
+    <BORNPLACE>25</BORNPLACE>
+    <CITIZENSHIP>27</CITIZENSHIP>
+    <NIGHTS>7</NIGHTS>
+    <PVALIDDATE>20250101</PVALIDDATE>
+</data>
+</code>
+
+**Выходные параметры:**\\
+**allow** - Въезд возможен\\
+**validDate** - паспорт должен действовать не менее чем до даты\\
+**ruleNote** - Примечание\\
+**visaRequired** - Требуется виза\\
+
+**Результат:**\\
+
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<CheckPassport_RESULT>
+<allow>1</allow>
+<validDate>20220310</validDate>
+<ruleNote/>
+<visaRequired>0</visaRequired>
+</CheckPassport_RESULT>
+</code>

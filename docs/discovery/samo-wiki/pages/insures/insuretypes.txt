@@ -1,0 +1,31 @@
+=====Insures_InsureTypes=====
+
+<note important>Функционал доступен в версии 2019.02 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает все возможные типы страховок.
+
+**Входные параметры:**\\
+
+STATEFROM - Идентификатор страны отправления.\\
+
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Insures_INSURETYPES>
+  <items>
+    <item>
+      <id>100200</id>
+      <name>Medical</name>
+      <isMedical>1</isMedical>
+    </item>
+    <item>
+      <id>300400</id>
+      <name>Lacidem</name>
+      <isMedical>1</isMedical>
+    </item>
+  <items>    
+</Insures_INSURETYPES>
+</code>

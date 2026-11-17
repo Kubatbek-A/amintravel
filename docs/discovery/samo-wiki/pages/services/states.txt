@@ -1,0 +1,31 @@
+=====Services_States=====
+
+<note important>Функционал доступен в версии 2019.06 и более новых.</note>
+
+**Описание:**\\
+
+Список стран оказания услуг.
+
+**Входные параметры:**\\
+
+**TYPE** - идентификатор типа услуги (id из результатов [[onlinest:api:services:types|Services_Types]]) .\\
+**STATEFROM** - идентификатор страны отправления\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Services_STATES>
+  <items>
+    <item>
+      <id>-2147483647</id>
+      <name>All</name>
+      <stateISO></stateISO>
+    </item>
+    <item>
+      <id>11421</id>
+      <name>Neverland</name>
+      <stateISO>NLD</stateISO>
+    </item>
+  </items>
+</Services_STATES>
+</code>

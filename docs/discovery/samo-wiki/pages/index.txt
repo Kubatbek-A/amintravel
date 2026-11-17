@@ -1,0 +1,498 @@
+=====API=====
+#api
+[[http://ru.wikipedia.org/wiki/API|Что такое API? (Wikipedia)]]
+
+====Формат запроса====
+
+Для получения данных через API необходимо отправить **GET** или **POST** по адресу\\
+[[http://{HTTP_HOST}{WWWROOT}/export/default.php?samo_action=api&version=1.0]]
+
+**{HTTP_HOST}** - имя сервера, на котором установлена система онлайн-бронирования, например **touroperator.ru**\\
+**{WWWROOT}** - директория, в которой находится система онлайн-бронирования, например **/samo/**\\
+
+Обязательные параметры:
+
+**{oauth_token}** - ключ доступа. [[onlinest:token|Создаётся в САМО-Туре]]\\
+**{type}** - формат данных ответа (**xml** или **json**)\\
+**{action}** - метод\\
+
+Дополнительные параметры:
+
+**callback** - название JavaScript функции которая будет обрабатывать результат\\
+**error** - название JavaScript функции которая будет обрабатывать исключения\\
+
+**[[onlinest:api:processing|Использование параметров callback и error]]**\\
+
+Пример запроса:
+
+http://touroperator.ru/samo/export/default.php?samo_action=api&version=1.0&oauth_token={TOKEN}&type=xml&action=SearchTour_TOWNFROMS
+
+====Формат ответа====
+
+Возможно получать результат запроса в двух форматах: JSON (JavaScript Object Notation) и XML (eXtensible Markup Language). 
+
+Пример ответа JSON:
+
+<code javascript>
+{"SearchTour_TOWNFROMS":[
+    {"id":"2","name":"Moscow","nameAlt":"Москва","stateKey":"1895","selected":"1"},
+    {"id":"16","name":"St. Peterburg","nameAlt":"Санкт-Петербург","stateKey":"1867","selected":""}
+]}
+</code>
+
+Пример ответа XML:
+
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_TOWNFROMS>
+  <items>
+    <item>
+      <id>2</id>
+      <name>Moscow</name>
+      <nameAlt>Москва</nameAlt>
+      <stateKey>1895</stateKey>
+      <selected>1</selected>
+    </item>
+    <item>
+      <id>16</id>
+      <name>St. Peterburg</name>
+      <nameAlt>Санкт-Петербург</nameAlt>
+      <stateKey>1867</stateKey>
+      <selected></selected>
+    </item>
+  </items>
+</SearchTour_TOWNFROMS>
+</code>
+
+Пример ответа с ошибкой JSON:
+
+<code javascript>
+{
+    "Person_Create": {
+        "error": 1000204,
+        "action": "Person_Create",
+        "message": "ADDRESS:The field is required"
+    }
+}
+</code>
+
+
+Пример ответа с ошибкой XML:
+
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<error>
+    <error>1000204</error>
+    <action>Person_Create</action>
+    <message>ADDRESS:The field is required</message>
+</error>
+</code>
+
+----
+<note important>[[onlinest:api:errors|]]</note>
+
+----
+===== Методы: =====
+----
+
+====Поиск тура (SearchTour)====
+[[onlinest:api:SearchTour:ADULT]]\\
+[[onlinest:api:SearchTour:ALL]]\\
+[[onlinest:api:SearchTour:CHECKIN]]\\
+[[onlinest:api:SearchTour:CHILD]]\\
+[[onlinest:api:SearchTour:CURRENCIES]]\\
+[[onlinest:api:SearchTour:HOTELS]]\\
+[[onlinest:api:SearchTour:HOTEL_TYPES]]\\
+[[onlinest:api:SearchTour:MEALS]]\\
+[[onlinest:api:SearchTour:NIGHTS]]\\
+[[onlinest:api:SearchTour:PRICES]]\\
+[[onlinest:api:SearchTour:PRICES_COMPACT]] (Доступен с версии 2026.02)\\
+[[onlinest:api:SearchTour:PRODUCT_TYPES]]\\
+[[onlinest:api:SearchTour:PROGRAM_GROUPS]]\\
+[[onlinest:api:SearchTour:PROGRAMS]]\\
+[[onlinest:api:SearchTour:ROOMS]]\\
+[[onlinest:api:SearchTour:STARS]]\\
+[[onlinest:api:SearchTour:STATES]]\\
+[[onlinest:api:SearchTour:TOURS]]\\
+[[onlinest:api:SearchTour:TOUR_TYPES]]\\
+[[onlinest:api:SearchTour:TOUR_GROUPS]]\\
+[[onlinest:api:SearchTour:TOWNFROMS]]\\
+[[onlinest:api:SearchTour:TOWNFROMSBYHOTEL]]\\
+[[onlinest:api:SearchTour:TOWNS]]\\
+
+====Поиск проживания (SearchHotel)====
+[[onlinest:api:searchhotel:statefrom]]
+
+Методы аналогичны "Поиску тура" с отличием в имени:\\
+Вместо Search**Tour**_XXXX -> Search**Hotel**_XXXX \\
+А также во всех методах обязателен входной параметр STATEFROM, значение которого можно получить методом [[onlinest:api:searchhotel:statefrom]]\\
+
+====Поиск экскурсионных туров (SearchExcursion)====
+
+Методы аналогичны "Поиску тура" с отличием в имени:\\
+Вместо Search**Tour**_XXXX -> Search**Excursion**_XXXX \\
+
+
+====Поиск туров без проживания (SearchWohotel)====
+
+Методы аналогичны "Поиску тура" с отличием в имени:\\
+Вместо Search**Tour**_XXXX -> Search**Wohotel**_XXXX \\
+
+====Поиск переездных туров (SearchCrosstour)====
+
+Методы аналогичны "Поиску тура" с отличием в имени:\\
+Вместо Search**Tour**_XXXX -> Search**Crosstour**_XXXX \\
+
+====Остановки продаж (HotelStopsale)====
+[[onlinest:api:HotelStopsale:TOWNFROMS]]\\
+[[onlinest:api:HotelStopsale:STATES]]\\
+[[onlinest:api:HotelStopsale:TOWNS]]\\
+[[onlinest:api:HotelStopsale:HOTELS]]\\
+[[onlinest:api:HotelStopsale:STOP_SALES]]\\
+
+====Продажа авиабилетов (Tickets)====
+[[onlinest:api:Tickets:ALL]]\\
+[[onlinest:api:Tickets:TRANSPORTTYPES]]\\
+[[onlinest:api:Tickets:SOURCES]]\\
+[[onlinest:api:Tickets:TARGETS]]\\
+[[onlinest:api:Tickets:AIRLINES]]\\
+[[onlinest:api:Tickets:CLASSES]]\\
+[[onlinest:api:Tickets:CURRENCYES]]\\
+[[onlinest:api:Tickets:CHECKINS]]\\
+[[onlinest:api:Tickets:CHECKOUTS]]\\
+[[onlinest:api:Tickets:PRICES]]\\
+[[onlinest:api:Tickets:CALC]]\\
+[[onlinest:api:Tickets:BRON]]\\
+[[onlinest:api:Tickets:PRICEDETAIL]]\\
+[[onlinest:api:Tickets:PRICEINFO]]\\
+[[onlinest:api:Tickets:PRICEUPDATE]]\\
+[[onlinest:api:tickets:priceswithsearchkey]] (2024.08+)\\
+
+<html><!--  От Савелова в ТГ - "убрать пока" 10.02.2026
+====Новые методы бронирования (2024.11)====
+[[onlinest:api:Booking:Postman|Коллекция методов для Postman]]\\
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]\\
+[[onlinest:api:Booking:FieldTypeReference|Справочник типов полей форм]]\\
+
+=== Общие методы === 
+[[onlinest:api:Booking:Init]]\\
+[[onlinest:api:Booking:GetClaimInfo]]\\
+[[onlinest:api:Booking:UpdatePeople]]\\
+[[onlinest:api:Booking:CalcClaim]]\\
+[[onlinest:api:Booking:SaveClaim]]\\
+[[onlinest:api:Booking:CheckClaim]]\\
+[[onlinest:api:Booking:GetPeopleFields]]\\
+[[onlinest:api:Booking:GetBuyerFields]]\\
+
+=== Методы справочников ===
+[[onlinest:api:Booking:GetStates]]\\
+[[onlinest:api:Booking:GetPeopleDocuments]]\\
+
+=== Методы бронирования авиабилетов ===
+[[onlinest:api:Booking:Usecases|Правила использования методов]]\\
+[[onlinest:api:Booking:GetFreights]]\\
+[[onlinest:api:Booking:SetFreight]]\\
+[[onlinest:api:Booking:GetFreightServices]]\\
+
+=== Методы бронирования услуг (2025.04) ===
+[[onlinest:api:Booking:ServiceUsecases|Правила использования методов]]\\
+[[onlinest:api:Booking:GetServices]]\\
+[[onlinest:api:Booking:SetService]]\\
+[[onlinest:api:Booking:UpdateService]]\\
+[[onlinest:api:Booking:DeleteService]]\\
+
+=== Методы бронирования страховок (2025.04) ===
+[[onlinest:api:Booking:InsuranceUsecases|Правила использования методов]]\\
+[[onlinest:api:Booking:GetInsurances]]\\
+[[onlinest:api:Booking:SetInsurances]]\\
+[[onlinest:api:Booking:UpdateInsurances]]\\
+[[onlinest:api:Booking:DeleteInsurances]]\\
+--></html>
+
+<html><!--  От Савелова в ТГ - "убрать пока"
+=== Методы бронирования гостиниц (2025.09) ===
+[[onlinest:api:Booking:HotelUsecases|Правила использования методов]]\\
+[[onlinest:api:Booking:GetHotels]]\\
+[[onlinest:api:Booking:SetHotel]]\\
+--></html>
+
+<html><!--  От Савелова в ТГ - "убрать пока" 10.02.2026
+=== Методы работы с заявками (2025.11) ===
+[[onlinest:api:Claim:UpdateOrder]]\\
+--></html>
+
+
+
+====Лучшие предложения (TheBest)====
+
+[[onlinest:api:TheBest:ALL]]\\
+[[onlinest:api:TheBest:PACKET]]\\
+[[onlinest:api:TheBest:TOWNFROMS]]\\
+[[onlinest:api:TheBest:STATES]]\\
+[[onlinest:api:TheBest:TOWNS]]\\
+[[onlinest:api:TheBest:STARS]]\\
+[[onlinest:api:TheBest:CURRENCIES]]\\
+[[onlinest:api:TheBest:PRICES]]\\
+
+====Наличие мест на рейсах(FreightMonitor)====
+
+[[onlinest:api:FreightMonitor:ALL]]\\
+[[onlinest:api:FreightMonitor:SOURCES]]\\
+[[onlinest:api:FreightMonitor:TARGETS]]\\
+[[onlinest:api:FreightMonitor:AIRLINES]]\\
+[[onlinest:api:FreightMonitor:FREIGHTS]]\\
+[[onlinest:api:FreightMonitor:freightsbypacket]]\\
+
+====Курсы валют (Currency)====
+
+[[onlinest:api:Currency:CURRENCIES]]\\
+[[onlinest:api:Currency:RATES]]\\
+[[onlinest:api:Currency:TodayRates]] (2024.08+)\\
+
+====Проверка партнёра (Agencies)====
+
+[[onlinest:api:Agencies:TOWNS]]\\
+[[onlinest:api:Agencies:METROSTATIONS]]\\
+[[onlinest:api:Agencies:SEARCH]]\\
+
+====Продажа дополнительных услуг (Services)====
+<note important>Функционал доступен в версии 2019.06 и более новых.</note>
+
+[[onlinest:api:services:TYPES]]\\
+[[onlinest:api:services:STATEFROM]]\\
+[[onlinest:api:services:ALL]]\\
+[[onlinest:api:services:STATES]]\\
+[[onlinest:api:services:TOWNS]]\\
+[[onlinest:api:services:TRANSFERSOURCES]]\\
+[[onlinest:api:services:TRANSFERTARGETS]]\\
+[[onlinest:api:services:ATTRIBUTES]]\\
+[[onlinest:api:services:CURRENCIES]]\\
+[[onlinest:api:services:PRICES]]\\
+[[onlinest:api:services:CALC]]\\
+[[onlinest:api:services:BRON]]\\
+[[onlinest:api:services:DATEBEG]]\\
+
+
+====Продажа страховок (Insures)====
+
+
+<note important>Функционал доступен в версии 2019.02 и более новых.</note>
+
+[[onlinest:api:insures:ALL]]\\
+[[onlinest:api:insures:STATEFROM]]\\
+[[onlinest:api:insures:STATES]]\\
+[[onlinest:api:insures:INSURETYPES]]\\
+[[onlinest:api:insures:CURRENCIES]]\\
+[[onlinest:api:insures:PRICES]]\\
+[[onlinest:api:insures:PRICEDETAIL]]\\
+[[onlinest:api:insures:CALC]]\\
+[[onlinest:api:insures:BRON]]\\
+
+----
+====Проверка срока действия паспорта (CheckPassport)====
+
+[[onlinest:api:check_passport:townfroms]]\\
+[[onlinest:api:check_passport:states]]\\
+[[onlinest:api:check_passport:citizenships]]\\
+[[onlinest:api:check_passport:bornplaces]]\\
+[[onlinest:api:check_passport:result]]\\
+[[onlinest:api:check_passport:all]]\\
+
+----
+====Избранное (Favorites)====
+<note important>Функционал доступен с версии 2022.09</note>
+
+[[onlinest:api:Favorites:ADD]]\\
+[[onlinest:api:Favorites:REMOVE]]\\
+[[onlinest:api:Favorites:RESULT]]\\
+[[onlinest:api:Favorites:TOGGLE_NOTIFY]]\\
+
+----
+
+====Изменения расписания рейсов (Freight_Changes)====
+
+[[onlinest:api:FreightChanges:ALL]]\\
+[[onlinest:api:FreightChanges:TOWNFROMS]]\\
+[[onlinest:api:FreightChanges:STATES]]\\
+[[onlinest:api:FreightChanges:TOURS]]\\
+[[onlinest:api:FreightChanges:RESULT]]\\
+----
+====Где купить (Sale)====
+
+[[onlinest:api:Sale:TOWNS]]\\
+[[onlinest:api:Sale:METROSTATIONS]]\\
+[[onlinest:api:Sale:RESULT]]\\
+
+==== Сроки подачи документов для получения визы (Visaschedule) ====
+
+[[onlinest:api:visaschedule:TOWNFROMS]]\\
+[[onlinest:api:visaschedule:STATES]]\\
+[[onlinest:api:visaschedule:RESULT]]\\
+
+==== Каталог отелей (Hotels)====
+
+[[onlinest:api:hotels:states]]\\
+[[onlinest:api:hotels:all]]\\
+[[onlinest:api:hotels:towns]]\\
+[[onlinest:api:hotels:stars]]\\
+[[onlinest:api:hotels:attributes]]\\
+[[onlinest:api:hotels:result]]\\
+[[onlinest:api:hotels:details]]\\
+[[onlinest:api:hotels:photos]]\\
+
+----
+
+====Банковские счета====
+<note important>Функционал доступен с версии 2024.02</note>
+
+[[onlinest:api:BankAccounts:GetBanks]]\\
+[[onlinest:api:BankAccounts:GetBankByBik]]\\
+[[onlinest:api:BankAccounts:GetAccounts]]\\
+[[onlinest:api:BankAccounts:GetAccountTypes]]\\
+[[onlinest:api:BankAccounts:GetAccountCurrencies]]\\
+[[onlinest:api:BankAccounts:CreateAccount]]\\
+[[onlinest:api:BankAccounts:UpdateAccount]]\\
+[[onlinest:api:BankAccounts:DeleteAccount]]\\
+
+----
+====Права доступа====
+<note important>Функционал доступен с версии 2024.02</note>
+
+[[onlinest:api:Permissions:GetPermissions]]\\
+
+
+==== Сообщения ====
+<note important>Функционал доступен с версии 2024.08</note>
+
+[[onlinest:api:messages:createmessage|]]\\
+[[onlinest:api:messages:getmessagetopics|]]\\
+[[onlinest:api:messages:getmessagetypes|]]\\
+[[onlinest:api:messages:gettopicmessages|]]\\
+[[onlinest:api:messages:setmessagerating|]]\\
+
+<note important>Функционал доступен с версии 2025.11</note>
+[[onlinest:api:messages:setmessageread|]]\\
+
+<note important>Функционал доступен с версии 2026.02</note>
+[[onlinest:api:messages:getattachment|]]\\
+[[onlinest:api:messages:downloadattachment|]]\\
+===== Оплата заявки =====
+<note important>Функционал доступен с версии 2024.04</note>
+
+==== Способы оплаты ====
+
+[[onlinest:api:payvariant:list|]]
+
+[[onlinest:api:payvariant:listForBron|]]
+==== Депозиты ====
+
+Список доступных депозитов: [[onlinest:api:deposit:list|]]\\
+Использование одного из доступных депозитов: [[onlinest:api:deposit:use|]]\\
+
+==== Оплата сертификатом ====
+
+[[onlinest:api:paycertificate:use|]]
+
+==== Альфабанк ====
+
+Информация о состоянии заявки: [[onlinest:api:alfabank:paydata|]]\\
+Создание нового платежа (переход по ссылке, эквайринг): [[onlinest:api:alfabank:newpayment|]]\\
+Создание нового платежа (СБП): [[onlinest:api:alfabank:sbpqr|]]\\
+Получение статуса (СБП): [[onlinest:api:alfabank:sbpqrstatus|]]\\
+Операции СБП для юрлиц (B2B)([[onlinest:api:alfabank:sbpqrb2b:manual|]]):
+  * Регистрация одноразовой платёжной ссылки (СБП B2B): [[onlinest:api:alfabank:sbpqrb2b|]]
+  * Получение статуса платёжной ссылки (СБП B2B): [[onlinest:api:alfabank:sbpqrb2bstatus|]]
+
+==== Т-Банк ====
+
+Информация о состоянии заявки: [[onlinest:api:tbank:paydata|]]\\
+Создание нового платежа (переход по ссылке): [[onlinest:api:tbank:newpayment|]]\\
+Получение статуса платёжной ссылки: [[onlinest:api:tbank:paymentstatus|]]\\
+Способ приема платежей (СБП):
+  - Инициировать платеж: [[onlinest:api:tbank:initpayment|]]
+  - Сформировать QR: [[onlinest:api:tbank:sbpqr|]]
+Получить статус платежа(СБП): [[onlinest:api:tbank:sbpqrstatus|]]\\
+Действия при __бронировании__:
+  - Информация о состоянии заявки : [[onlinest:api:tbank:paydataforbron|]]
+  - Создание нового платежа (переход по ссылке): [[onlinest:api:tbank:newpaymentforbron|]]\\
+==== Т-Банк Рассрочка ====
+
+Информация о состоянии заявки: [[onlinest:api:tbankcredit:paydata|]]\\
+Создание нового платежа (переход по ссылке): [[onlinest:api:tbankcredit:newpayment|]]\\
+Метод для получения статуса заявки в Т-Банк Рассрочка: [[onlinest:api:tbankcredit:paymentstatus|]]
+
+==== HDFCBank ====
+
+Информация о состоянии заявки: [[onlinest:api:hdfcbank:paydata|]]\\
+Создание нового платежа (переход по ссылке): [[onlinest:api:hdfcbank:newpayment|]]\\
+Получение статуса платёжной ссылки: [[onlinest:api:hdfcbank:paymentstatus|]]\\
+Действия при __бронировании__:
+  - Информация о состоянии заявки : [[onlinest:api:hdfcbank:paydataforbron|]]
+  - Создание нового платежа (переход по ссылке): [[onlinest:api:hdfcbank:newpaymentforbron|]]\\
+
+==== Ameria ====
+[[onlinest:api:Ameria]]\\
+
+==== ForteBank ====
+[[onlinest:api:Fortebank]]\\
+
+==== RaifPay ====
+[[onlinest:api:RaifPay]]\\
+
+==== Юкасса ====
+[[onlinest:api:Yookassa]]\\
+
+==== СберБизнес Онлайн ====
+[[onlinest:api:SberBusiness]]\\
+----
+
+=====Физические лица=====
+<note important>Функционал доступен с версии 2024.06</note>
+
+[[onlinest:api:Person:Create]]\\
+[[onlinest:api:Person:Update]]\\
+
+=====Данные партнёра=====
+
+<note important>Функционал доступен с версии 2024.11</note>
+
+[[onlinest:api:Partner:GetCurators]]\\
+[[onlinest:api:Partner:GetRatings]]\\
+[[onlinest:api:Partner:GetDiscounts]]\\
+
+<note important>Функционал доступен с версии 2025.02</note>
+
+[[onlinest:api:Partner:GetActivities]]\\
+[[onlinest:api:Partner:GetCategories]]\\
+[[onlinest:api:Partner:GetDirectorPositions]]\\
+[[onlinest:api:Partner:GetOwnerShips]]\\
+[[onlinest:api:Partner:GetTaxations]]\\
+
+<note important>Функционал доступен с версии 2025.04</note>
+
+[[onlinest:api:Partner:SendVerificationCode]]\\
+[[onlinest:api:Partner:CheckVerificationCode]]\\
+
+
+<note important>Функционал доступен с версии 2025.11</note>
+
+[[onlinest:api:Partner:GetTowns]]\\
+
+
+=====Авторизация пользователя=====
+<note important>Функционал доступен с версии 2025.02</note>
+[[onlinest:api:Auth:Login]]\\
+[[onlinest:api:Auth:RefreshToken]]\\
+
+=====Печать документов по заявке=====
+<note important>Функционал доступен с версии 2025.09</note>
+[[onlinest:api:Claim:DocumentList]]\\
+[[onlinest:api:Claim:DocumentGet]]\\
+[[onlinest:api:Claim:DocumentDownload]]\\
+
+=====Бонусы менеджера=====
+<note important>Функционал доступен с версии 2026.05</note>
+[[onlinest:api:BonusManager:Info]]\\
+[[onlinest:api:BonusManager:FutureBonus]]\\
+[[onlinest:api:BonusManager:PayData]]\\
+[[onlinest:api:BonusManager:Pay]]\\

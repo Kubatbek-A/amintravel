@@ -1,0 +1,31 @@
+=====Services_Towns=====
+
+<note important>Функционал доступен в версии 2019.06 и более новых.</note>
+
+**Описание:**\\
+
+Список городов оказания услуг в указанной стране.
+
+**Входные параметры:**\\
+
+**TYPE** - идентификатор типа услуги (id из результатов [[onlinest:api:services:types|Services_Types]]) .\\
+**STATEFROM** - идентификатор страны отправления\\
+**STATEINC** - идентификатор страны оказания услуг\\
+
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Services_TOWNS>
+  <items>
+    <item>
+      <id>-2147483647</id>
+      <name>All</name>
+    </item>
+    <item>
+      <id>57047</id>
+      <name>Sycamore Valley</name>
+    </item>
+  </items>
+</Services_TOWNS>
+</code>

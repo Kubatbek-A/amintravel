@@ -1,0 +1,171 @@
+=====FreightMonitor_FREIGHTSBYPACKET=====
+<note important>Функционал доступен в версии 2018.06 и более новых.</note>
+**Описание:**\\
+
+Получения информации о доступном транспорте к найденному пакетному туру.
+
+**Входные параметры:**\\
+
+**CATCLAIM** - идентификатор пакетного тура (id из результатов [[onlinest:api:searchtour:prices]]).\\
+
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+<CATCLAIM>0x0800000000003D45500000000200000006A91A0000000109C40000000000000008000054650000000400000005000000060000000000000000000000000000000100000000A922000000000008000000000B422FD80000000100000001000000010000000000000000636363A91A0000A92200000000000100</CATCLAIM>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<FreightMonitor_FREIGHTSBYPACKET>
+  <routes>
+    <route>
+      <info>
+        <date>20180711</date>
+        <sourceTown>Moscow</sourceTown>
+        <targetTown>Antalya</targetTown>
+      </info>
+      <freights>
+        <freight>
+          <key>25087</key>
+          <name>TEST MAX 1</name>
+          <transportCompanyKey>10</transportCompanyKey>
+          <transportCompany>Aeroflot</transportCompany>
+          <transportCompanyLogo></transportCompanyLogo>
+          <transportTypeKey>3</transportTypeKey>
+          <transportType>BOEING-757</transportType>
+          <departure>
+            <portKey>-2147483647</portKey>
+            <port>Any</port>
+            <portAlias></portAlias>
+            <time>01:00</time>
+          </departure>
+          <arrival>
+            <portKey>-2147483647</portKey>
+            <port>Any</port>
+            <portAlias></portAlias>
+            <time>04:00</time>
+          </arrival>
+          <places>
+            <place>
+              <class>econom</class>
+              <status>yesplace</status>
+              <placeTotal></placeTotal>
+              <baggage>
+                <baggage>20</baggage>
+                <baggageHand>5</baggageHand>
+                <baggageInfant>3</baggageInfant>
+              </baggage>
+            </place>
+            <place>
+              <class>busines</class>
+              <status>yesplace</status>
+              <placeTotal></placeTotal>
+              <baggage>
+                <baggage>20</baggage>
+                <baggageHand>5</baggageHand>
+                <baggageInfant>3</baggageInfant>
+              </baggage>
+            </place>
+            <place>
+              <class>comfort</class>
+              <status>noplace</status>
+              <placeTotal></placeTotal>
+              <baggage>
+                <baggage>20</baggage>
+                <baggageHand>5</baggageHand>
+                <baggageInfant>3</baggageInfant>
+              </baggage>
+            </place>
+            <place>
+              <class>premium</class>
+              <status>noplace</status>
+              <placeTotal></placeTotal>
+              <baggage>
+                <baggage>20</baggage>
+                <baggageHand>5</baggageHand>
+                <baggageInfant>3</baggageInfant>
+              </baggage>
+            </place>
+          </places>
+        </freight>
+      </freights>
+    </route>
+    <route>
+      <info>
+        <date>20180719</date>
+        <sourceTown>Antalya</sourceTown>
+        <targetTown>Moscow</targetTown>
+      </info>
+      <freights>
+        <freight>
+          <key>25088</key>
+          <name>TEST MAX 2</name>
+          <transportCompanyKey>10</transportCompanyKey>
+          <transportCompany>Aeroflot</transportCompany>
+          <transportCompanyLogo></transportCompanyLogo>
+          <transportTypeKey>3</transportTypeKey>
+          <transportType>BOEING-757</transportType>
+          <departure>
+            <portKey>-2147483647</portKey>
+            <port>Any</port>
+            <portAlias></portAlias>
+            <time>06:00</time>
+          </departure>
+          <arrival>
+            <portKey>-2147483647</portKey>
+            <port>Any</port>
+            <portAlias></portAlias>
+            <time>09:00</time>
+          </arrival>
+          <places>
+            <place>
+              <class>econom</class>
+              <status>yesplace</status>
+              <placeTotal></placeTotal>
+              <baggage>
+                <baggage>20</baggage>
+                <baggageHand>5</baggageHand>
+                <baggageInfant>3</baggageInfant>
+              </baggage>
+            </place>
+            <place>
+              <class>busines</class>
+              <status>yesplace</status>
+              <placeTotal></placeTotal>
+              <baggage>
+                <baggage>20</baggage>
+                <baggageHand>5</baggageHand>
+                <baggageInfant>3</baggageInfant>
+              </baggage>
+            </place>
+            <place>
+              <class>comfort</class>
+              <status>noplace</status>
+              <placeTotal></placeTotal>
+              <baggage>
+                <baggage>20</baggage>
+                <baggageHand>5</baggageHand>
+                <baggageInfant>3</baggageInfant>
+              </baggage>
+            </place>
+            <place>
+              <class>premium</class>
+              <status>noplace</status>
+              <placeTotal></placeTotal>
+              <baggage>
+                <baggage>20</baggage>
+                <baggageHand>5</baggageHand>
+                <baggageInfant>3</baggageInfant>
+              </baggage>
+            </place>
+          </places>
+        </freight>
+      </freights>
+    </route>
+  </routes>
+</FreightMonitor_FREIGHTSBYPACKET>
+</code>

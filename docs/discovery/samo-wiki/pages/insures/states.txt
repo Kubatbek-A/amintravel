@@ -1,0 +1,31 @@
+=====Insures_States=====
+
+<note important>Функционал доступен в версии 2019.02 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает все возможные страны страхования.
+
+**Входные параметры:**\\
+
+STATEFROM - Идентификатор страны отправления.\\
+
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Insures_STATES>
+  <items>
+    <item>
+      <id>689</id>
+      <name>Turkey</name>
+      <stateISO>TUR</stateISO>
+    </item>
+    <item>
+      <id>986</id>
+      <name>Yekrut</name>
+      <stateISO>RUT</stateISO>
+    </item>
+  <items>    
+</Insures_STATES>
+</code>

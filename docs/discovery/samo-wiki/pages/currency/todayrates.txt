@@ -1,0 +1,80 @@
+====== Currency_TodayRates ======
+
+**Описание:**\\
+Курс валюты на сегодня и завтра.
+
+
+**Входные параметры:**\\
+
+CURRENCIES - идентификаторы валюты (через запятую)\\
+CURRENCYBASE - идентификатор базовой валюты\\
+
+
+**Пример:**\\
+<code xml>
+<data>
+  <CURRENCIES>2,3</CURRENCY>
+  <CURRENCYBASE>1</CURRENCYBASE>
+</data>
+</code>
+
+**Результат:**\\
+
+<code xml>
+<Currency_TodayRates>
+<items>
+<item>
+<EUR>
+<currencyKey>3</currencyKey>
+<currency>EUR</currency>
+<currencyISO>EUR</currencyISO>
+<currencyBaseKey>1</currencyBaseKey>
+<currencyBase>RUB</currencyBase>
+<currencyBaseISO>RUB</currencyBaseISO>
+<date>20241029</date>
+<dateRate>20241029</dateRate>
+<rate>108.3796</rate>
+<change>0.4259</change>
+</EUR>
+<USD>
+<currencyKey>2</currencyKey>
+<currency>USD</currency>
+<currencyISO>USD</currencyISO>
+<currencyBaseKey>1</currencyBaseKey>
+<currencyBase>RUB</currencyBase>
+<currencyBaseISO>RUB</currencyBaseISO>
+<date>20241029</date>
+<dateRate>20241029</dateRate>
+<rate>100.1469</rate>
+<change>0.5812</change>
+</USD>
+</item>
+<item>
+<EUR>
+<currencyKey>3</currencyKey>
+<currency>EUR</currency>
+<currencyISO>EUR</currencyISO>
+<currencyBaseKey>1</currencyBaseKey>
+<currencyBase>RUB</currencyBase>
+<currencyBaseISO>RUB</currencyBaseISO>
+<date>20241030</date>
+<dateRate>20241029</dateRate>
+<rate>108.3796</rate>
+<change>0</change>
+</EUR>
+<USD>
+<currencyKey>2</currencyKey>
+<currency>USD</currency>
+<currencyISO>USD</currencyISO>
+<currencyBaseKey>1</currencyBaseKey>
+<currencyBase>RUB</currencyBase>
+<currencyBaseISO>RUB</currencyBaseISO>
+<date>20241030</date>
+<dateRate>20241029</dateRate>
+<rate>100.1469</rate>
+<change>0</change>
+</USD>
+</item>
+</items>
+</Currency_TodayRates>
+</code>

@@ -7,6 +7,8 @@
 - https://dokuwiki.samo.ru/doku.php?id=onlinest:api и подстраницы `onlinest:api:processing`, `onlinest:api:errors`, `onlinest:token`, `onlinest:api:searchtour:*`, `onlinest:api:hotels:*`, `onlinest:api:currency:*`;
 - страницы «Что нового» `onlinest:new:versija_YYYYMM` (все версии с 2012.05 по 2026.05) — в них есть изменения API, которых нет на страницах методов.
 
+Полная локальная копия документации (239 страниц, 2026-11-17), сводки всех разделов и указатель методов — в `samo-wiki/` (начинать с `samo-wiki/README.md`).
+
 Примеры из документации сохранены без изменений в `samples/samo-docs/` (список — в `samples/samo-docs/README.md`).
 
 Почти все примеры в документации — XML. JSON показан только для `SearchTour_TOWNFROMS` на главной странице, для ошибок, для `SearchTour_PRICES_COMPACT` и во фрагментах release notes. Поэтому форма JSON для большинства методов — **вывод**, а не факт. Такие места помечены «⚠».
@@ -725,3 +727,41 @@ HTTP-коды ошибок в документации не описаны. Жи
 | Платные доп. услуги (VIP, индивидуальный трансфер) | — | только доплата за класс перелёта `freights.*.surcharge`; услуг с ценами нет | `paid_extras: null` — о них говорит менеджер |
 
 **Что нужно от поставщика.** Чтобы AI называл точный состав пакета и доп. услуги с ценами: метод экспорта состава цены (как окно «Состав пакета» на сайте) или `SearchTour_PRICES_COMPACT` с `extendedInfo.packetAttributes`, и время рейса обратно. Проверить на сервере, заполнен ли `listTime` у блочных туров: `node dist/supplier-probe.js --supplier 1 --departure <Алматы> --country <Таиланд>` и посмотреть поле в образце ответа.
+
+## 10. Состав пакета, доп. услуги и рейсы через API (проверка 2026-11-17)
+
+Два прогона с сервера одноразовым скриптом внутри контейнера `amin-worker-1` (`docker exec -i … node --input-type=module -`), только читающие запросы, 187 штук; на сервере ничего не менялось. Тур-образец — со скриншотов владельца: Алматы (`9`) → Таиланд (`28`), 20.12.2026, 7 ночей, 2 взрослых, отель `41018`.
+
+### Методы, которых нет в документации, но которые отвечают
+
+Найдены перебором имён. Имена действий сайта (`CONTENT`, `STATS`) в API не работают: `Incorrect action: Search_Tour_Api::_getCONTENT`.
+
+| Метод | Параметры | Ответ | Kompas | Crystal Bay |
+| --- | --- | --- | --- | --- |
+| `SearchTour_PACKET` | `CATCLAIM` (достаточно его одного) | массив строк состава: `type` (`freight`, `service`, `hotel`, `insure`), `dateBeg`, `dateEnd`, `id`, `name`, `nameAlt`, `url`, `stopsale` — то же, что окно «Состав пакета» на сайте | да, у блочных и GDS-туров | да |
+| `SearchTour_ADDITIONAL_SERVICES` | `CATCLAIM`; `CURRENCY=<id>` — валюта цен (без него — тенге) | массив групп `{id, name, services[]}`; услуга: `id`, `name`, `title` (с отелем и маршрутом), `dateBeg`, `dateEnd`, `Required`, `Packet`, `townSrc`, `townTrg`, `hotel`, `meal`, `airline`, `url`, `price`, `currency`, `currencyKey` — то же, что «Дополнительные услуги» с ценами | да; услуг нет — `[]` или `""` | отвечает, но у проверенных туров пусто (`""`) |
+| `SearchTour_COMMISSIONS` | `CATCLAIM`, `CURRENCY` | `[{title: "Комиссия партнера", value: "7% (113.71 USD)"}]` | да | `[]` |
+| `SearchTour_NOTE` | — | HTML-текст пояснения к поиску | да | не проверялся |
+| `SearchTour_STATEFROM` | — | страны отправления | да | не проверялся |
+| `FreightMonitor_BOARDING` | `boardingKey` | не проверен: у рейсов образцов `boardingKey` пуст | метод есть | не проверялся |
+
+Цены доп. услуг совпали с сайтом: `CURRENCY=2` — 421 USD за VIP-вылет, без валюты — 190 002 KZT.
+
+### Документированный `FreightMonitor_FREIGHTSBYPACKET`
+
+Работает у обоих поставщиков, параметр `CATCLAIM`, GET; ответ JSON, как в документации, плюс `terminal`, `boardingKey`, `classKey`. По каждому направлению: `info.date`, `sourceTown`, `targetTown`; рейс `name` (`VSV 5202.`), `transportCompany`, `departure`/`arrival` (`port`, `terminal`, `time`; прилёт на следующий день — `03:25+1`), места по классам (`yesplace` / `noplace`), багаж.
+
+| Вид тура | Что приходит |
+| --- | --- |
+| Блочный и чартер (Sunday Airlines, Air Arabia, Red Sea, SCAT, Aero Nomad) | оба рейса полностью: номер, авиакомпания, время, аэропорты, багаж |
+| GDS (Pegasus, «Стамбул (GDS)») | `name: "Регулярный"`, время и аэропорты пустые; у «Стамбул (GDS)» города — заглушки `GDS TUDA` / `GDS OBRATNO` |
+| GDS «Air Astana +1» | туда — «Регулярный» без времени, обратно — рейс с временем |
+
+### Прочее
+
+- `id` цены из API подходит и как `CATCLAIM` запросов сайта (`search_tour?samo_action=CONTENT`, `STATS`); `id` API и `CATCLAIM` сайта у одного предложения отличаются в позициях 135–138, оба принимаются.
+- Динамику цены (окно сайта `STATS`) обычным поиском воспроизвести не удалось: месяц по отелю с `PARTITION_PRICE=63` дал 20 строк и другие даты, чем на графике сайта.
+- Kompas обновился после 2026-10-08: в ценах появились `hotelCheckIn`, `hotelCheckOut`; `SearchTour_PRICES_COMPACT` теперь отвечает (раздел 8, пп. 1, 12, 17 устарели). У Crystal Bay `PRICES_COMPACT` с пустыми параметрами — 400, с настоящими не проверялся.
+- Токен Crystal Bay теперь принимается с IP сервера: `SearchTour_TOWNFROMS` — 16 городов вылета; из Алматы (`1344`) и Бишкека (`2010`) одна страна — Вьетнам (`43`).
+- Открыты токену Kompas: `FreightMonitor`, `Tickets`, `Services` (один тип — «Виза»), `Insures` (пусто), `Hotels` (5 стран), `HotelStopsale`, `TheBest`, `Currency`, `FreightChanges`, `Permissions`, `Partner` (кураторы, комиссии), `BankAccounts`, `Messages`, `Booking_GetStates`. Модуль не включён: `VisaSchedule`, `CheckPassport`, `Sale`, `Agencies`, `BonusManager`, `Favorites`.
+- Права токена Kompas (`Permissions_GetPermissions`): `bron` 1, `bron_draftclaim` 1, `bron_calc` 1; Crystal Bay: `bron` 1, `bron_calc` 1, `bron_draftclaim` 0. Методы бронирования, создающие заявку, не вызывались.

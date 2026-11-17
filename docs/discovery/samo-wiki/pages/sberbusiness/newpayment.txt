@@ -1,0 +1,25 @@
+====== Sberbusiness_NewPayment ======
+
+Создание ссылки для оплаты заявки.\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** - Номер заявки.\\
+**MERCHANT** - Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**AMOUNT** - Сумма оплаты в валюте из [[onlinest:api:yookassa:paydata|]]\\
+**RETURNURL** - Ссылка возврата клиента из платёжной системы СберБизнес Онлайн.
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Sberbusiness_NewPayment&CLAIM=89895&MERCHANT=36&AMOUNT=100
+
+**Результат:**\\
+
+<code javascript>
+{
+"Sberbusiness_NewPayment": {
+        "payUrl": "https://sber_pay_url"
+    }
+}
+</code>

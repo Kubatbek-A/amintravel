@@ -1,0 +1,33 @@
+=====Favorites_REMOVE=====
+
+<note important>Функционал доступен в версии 2022.09 и более новых.</note>
+
+**Описание:**\\
+
+Удаление результата поиска из избранного
+
+**Входные параметры:**\\
+
+**FAVORITEID** - идентификатор результата поиска (''id'' из ответа метода [[onlinest:api:favorites:result]]).\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <FAVORITEID>4E618771-FA4E-41BD-8472-BD34CCF20B05</FAVORITEID>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Favorites_REMOVE>
+  <id>4E618771-FA4E-41BD-8472-BD34CCF20B05</id>
+  <validTill>20240501</validTill>
+  <autoUpdate>1</autoUpdate>
+  <packetType>0</packetType>  
+  <packetKey>0x430A713FB30000713FB300713FB300000128850000000000009F54B1610000000000000700007901713FB300713FB300713FB30000000000000000000000000100000000B1680000070000000000989680713FB30102020000636363B1610000B168000002000000002500000000000000000000000000000000000000000000000000000000</packetKey>
+  <previousPrice>1000,00</previousPrice>
+  <deleted>1</deleted>
+</Favorites_REMOVE> 
+</code>

@@ -1,0 +1,33 @@
+=====HotelStopsale_TOWNS=====
+
+**Описание:**\\
+
+Возвращает города, в отелях которых есть остановка продаж.
+
+**Входные параметры:**\\
+
+STATEINC - Идентификатор страны назначения.\\
+TOWNFROMINC - Идентификатор города вылета.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <STATEINC>6</STATEINC>
+  <TOWNFROMINC>2</TOWNFROMINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<HotelStopsale_TOWNS>
+  <items>
+    <item>
+      <id>5</id>
+      <name>Antalya</name>
+      <selected></selected>
+    </item>
+  </items>
+</HotelStopsale_TOWNS>
+</code>

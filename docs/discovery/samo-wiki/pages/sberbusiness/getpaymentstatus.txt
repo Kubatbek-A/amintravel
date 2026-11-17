@@ -1,0 +1,23 @@
+====== Sberbusiness_GetPaymentStatus ======
+
+Получение статуса платёжного поручения.\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**RECEIPT** - Номер инвойса в системе САМО-Тур.\\
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Sberbusiness_GetPaymentStatus&RECEIPT=SB89895
+
+**Результат:**\\
+
+<code javascript>
+{
+"Sberbusiness_GetPaymentStatus": {
+        "status": "DELETED",
+        "tryAgain": 0
+    }
+}
+</code>

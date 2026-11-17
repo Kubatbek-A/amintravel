@@ -1,0 +1,24 @@
+====== Sberbusiness_Authorization ======
+
+Получение ссылки для первичной авторизации партнёра.\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** - Номер заявки.\\
+**MERCHANT** - Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**RETURNURL** - URL для автоперехода после авторизации. В него будут добавлены параметры state и code, которые нужно будет использовать в методе Sberbusiness_CreateToken.\\
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Sberbusiness_Authorization&CLAIM=89895&MERCHANT=12&RETURNURL=http://my_online/
+
+**Результат:**\\
+
+<code javascript>
+{
+"Sberbusiness_Authorization": {
+    "authUrl": "https://url_for_authorization"
+  },
+}
+</code>

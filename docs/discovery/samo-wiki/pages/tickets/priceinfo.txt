@@ -1,0 +1,108 @@
+=====Tickets_PRICEINFO=====
+
+<note important>Функционал доступен в версии 2020.04 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает описание выбранного предложения в турах вида [[samotour:manual:tour:tickets|"только авиабилеты"]].
+
+**Входные параметры:**\\
+
+**TICKET** - идентификатор предложения  (поле ''id'' из ответа метода [[onlinest:api:tickets:prices|Tickets_Prices]]) \\
+CURRENCY - идентификатор валюты (поле ''id'' из ответа метода [[onlinest:api:tickets:currencyes]]) \\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Tickets_PRICEINFO>
+  <id>0x56020000164B0000056E000006E2000004C3000004C40000ABB10000ABB7000001000000000000003D0900713FB30100000000636363</id>
+  <price>400</price>
+  <currency>USD</currency>
+  <currencyKey>191</currencyKey>
+  <adult>1</adult>
+  <child>0</child>
+  <infant>0</infant>
+  <freights>
+    <freight>
+      <date>04.05.2021</date>
+      <key>12519</key>
+      <name>PT 1212</name>
+      <transportCompanyKey>11</transportCompanyKey>
+      <transportCompany>Участие</transportCompany>
+      <transportCompanyAlias>XX</transportCompany><!-- IATA-код перевозчика, доступно с версии 2022.02 -->      
+      <transportTypeKey>99</transportTypeKey>
+      <transportType>ИЛ 12</transportType>
+      <durationMinutes>542</durationMinutes><!-- время в пути, доступно с версии 2022.02 -->
+      <departure>
+        <portKey>20322</portKey>
+        <port>Шереметьево</port>
+        <portAlias>SVO</portAlias>
+        <time>12:07</time>
+        <townKey>5706</townKey>
+        <town>Москва</town>
+      </departure>
+      <arrival>
+        <portKey>23242</portKey>
+        <port>Кадала</port>
+        <portAlias>HTA</portAlias>
+        <time>17:25</time>
+        <townKey>34507</townKey>
+        <town>Чита</town>
+      </arrival>
+      <places>
+        <place>
+          <class>Эконом</class>
+          <classKey>2</classKey><!-- идентификатор класса мест, доступно с версии 2022.02  -->
+          <status>yesplace</status>
+          <placeTotal></placeTotal>
+          <baggage>20</baggage>
+        </place>
+      </places>
+      <stops>
+         <count>0</count><!-- количество пересадок, доступно с версии 2022.02  -->
+         <info>0</info><!-- примечание о пересадках, доступно с версии 2022.02  -->
+      </stops>      
+    </freight>
+    <freight>
+      <date>10.05.2021</date>
+      <key>91521</key>
+      <name>TP 2121</name>
+      <transportCompanyKey>11</transportCompanyKey>
+      <transportCompany>Участие</transportCompany>
+      <transportCompanyAlias>XX</transportCompany><!-- IATA-код перевозчика, доступно с версии 2022.02 -->            
+      <transportTypeKey>99</transportTypeKey>
+      <transportType>ИЛ 12</transportType>
+      <durationMinutes>542</durationMinutes><!-- время в пути, доступно с версии 2022.02 -->
+      <departure>
+        <portKey>23242</portKey>
+        <port>Кадала</port>
+        <portAlias>HTA</portAlias>
+        <time>17:35</time>
+        <townKey>5707</townKey>
+        <town>Чита</town>
+      </departure>
+      <arrival>
+        <portKey>20322</portKey>
+        <port>Шереметьево</port>
+        <portAlias>SVO</portAlias>
+        <time>12:17</time>
+        <townKey>5706</townKey>
+        <town>Москва</town>
+      </arrival>
+      <places>
+        <place>
+          <class>Эконом</class>
+          <classKey>2</classKey><!-- идентификатор класса мест, доступно с версии 2022.02  -->          
+          <status>yesplace</status>
+          <placeTotal></placeTotal>
+          <baggage>20</baggage>
+        </place>
+      </places>
+      <stops>
+         <count>0</count><!-- количество пересадок, доступно с версии 2022.02  -->
+         <info>0</info><!-- примечание о пересадках, доступно с версии 2022.02  -->
+      </stops>
+    </freight>
+  </freights>
+</Tickets_PRICEINFO>
+</code>

@@ -1,0 +1,39 @@
+=====HotelStopsale_HOTELS=====
+
+**Описание:**\\
+
+Возвращает отели, по которым есть остановки продаж.
+
+**Входные параметры:**\\
+
+STATEINC - Идентификатор страны назначения.\\
+TOWNFROMINC - Идентификатор города вылета.\\
+TOWNTO - Город в котором находятся гостиницы.
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <STATEINC>6</STATEINC>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <TOWNTO>22</TOWNTO>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<HotelStopsale_HOTELS>
+  <items>
+    <item>
+      <id>16531</id>
+      <name>Adora Golf Resort</name>
+      <town>Анталия</town>
+      <star>*****</star>
+      <starKey>5</starKey>
+      <enable>1</enable>
+      <selected></selected>
+    </item>
+  </items>
+</HotelStopsale_HOTELS>
+</code>

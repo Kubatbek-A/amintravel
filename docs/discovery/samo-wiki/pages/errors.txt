@@ -1,0 +1,30 @@
+====== Расшифровка ошибок при использовании API ======
+===== apiKey not provided =====
+Не передан параметр "oauth_token"\\
+Токен [[onlinest:token|создаётся]] в САМО-Туре.\\
+
+===== apiKey provided, but invalid =====
+Параметр "oauth_token" передан, но такого токена не существует. Либо партнёр/пользователь не имеют доступа в Интернет. \\
+
+===== apiKey provided, but invalid, blacklisted source =====
+Сайт на котором происходит запрос с указанием данного токена не был указан при [[onlinest:token|создании токена]].\\
+
+
+===== apiKey provided, but invalid, blacklisted address =====
+IP-адрес с которого выполняется запрос не был указан при [[onlinest:token|создании токена]].
+
+===== apiKey provided, but invalid, unknown source =====
+
+Токен выписан для веб-приложения (сайта), но его (сайт) невозможно идентифицировать.
+===== apiKey provided, but invalid, contact touroperator =====
+При [[onlinest:token|создании токена]] не было заполнено поле "Сайт"
+
+===== apiKey provided, but insufficient scope =====
+Не верно выставлен параметр "Действие" при [[onlinest:token|создании токена]].\\
+Для API требуется "API системы онлайн бронирования"\\
+
+===== apiKey provided, but invalid, forbidden gateway address =====
+У партнёра настроены "Разрешённые сайты" (Редактирование партнёра -> Права доступа) и они не соответствуют тому, где выполняется запрос.\\
+
+===== apiKey expired =====
+Истёк срок действия токена. На текущий момент это применимо только для токенов физических лиц. Необходимо выполнить повторную авторизацию методами Auth_Login или Auth_RefreshToken.

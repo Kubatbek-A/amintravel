@@ -1,0 +1,31 @@
+=====Insures_Currencies=====
+
+<note important>Функционал доступен в версии 2019.02 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает все возможные валюты цен страховок.
+
+**Входные параметры:**\\
+
+Нет.\\
+
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Insures_CURRENCIES>
+  <items>
+    <item>
+      <id>400</id>
+      <name>RUB</name>
+      <currencyISO>RUB</currencyISO>      
+    </item>
+    <item>
+      <id>500</id>
+      <name>BUR</name>
+      <currencyISO>BUR</currencyISO>            
+    </item>
+  <items>    
+</Insures_CURRENCIES>
+</code>

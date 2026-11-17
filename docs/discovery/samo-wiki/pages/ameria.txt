@@ -1,0 +1,4 @@
+====== Ameria (Армения) ======
+
+[[onlinest:api:ameria:paydata|]]\\
+[[onlinest:api:ameria:newpayment|]]\\

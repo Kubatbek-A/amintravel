@@ -1,0 +1,33 @@
+====== Tbank_PaymentStatus ======
+
+Метод помогает узнать актуальный статус заявки\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+** RECEIPT** -- Номер инвойса в системе САМО-Тур.\\
+** TRANSACTION** -- Идентификатор платежа в системе Т‑Бизнес.\\
+
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Tbank_PaymentStatus&RECEIPT= TN16527&TRANSACTION=8377872359
+
+**Результат:**\\
+
+<code javascript>
+{
+ "Tbank_PaymentStatus": {
+        "status": "wait",
+        "Params": [
+            {
+                "Key": "Route",
+                "Value": "ACQ"
+            }
+        ],
+        "statusProcessed": 0,
+        "error": "Платеж ещё не подтвержден"
+    },
+}
+</code>

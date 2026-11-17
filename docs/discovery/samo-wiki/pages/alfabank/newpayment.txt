@@ -1,0 +1,28 @@
+====== Alfabank_NewPayment ======
+
+Создание ссылки для оплаты заявки.\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** -- Номер заявки.\\
+**MERCHANT** -- Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**AMOUNT** -- Сумма оплаты в валюте из [[onlinest:api:alfabank:paydata|]]\\
+RETURNURL -- Ссылка возврата клиента из платёжной системы АльфаБанка. По умолчанию клиенты будут возвращаться в модуль "Просмотр заявки (для частных лиц)"
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Alfabank_NewPayment&CLAIM=89895&MERCHANT=11&AMOUNT=100
+
+**Результат:**\\
+
+<code javascript>
+{
+"Alfabank_NewPayment": {
+    "redirect": "https://pay.alfabank.ru/payment/merchants/ecom2/payment_ru.html?mdOrder=59f064eb-ecd4-7702-b396-f0f0045bd55b",
+    "orderId": "57f064eb-ecd4-7702-b396-f0f0945bd55b",
+    "receipt": "AB1442"
+  },
+}
+</code>

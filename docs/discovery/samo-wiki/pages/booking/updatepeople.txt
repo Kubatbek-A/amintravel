@@ -1,0 +1,231 @@
+=====Booking_UpdatePeople=====
+
+==С версии 2025.09==
+<note important>Функционал доступен с версии 2025.09</note>
+**Описание:**\\
+
+Метод предназначен для внесения или обновления данных туриста(ов). При изменении данных в метод необходимо передавать все обязательные поля, а не только изменившиеся. Обязательность полей настраивается туроператором.\\
+Валидация происходит сразу по всем полям. Соотвественно ответ отдаётся сразу по всем ошибочным полям.\\
+
+**Входные параметры:**\\
+
+''claim_guid'' - GUID заявки (''claim_guid'' из [[onlinest:api:Booking:Init|Booking_Init]] или из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])\\
+''people'' - массив данных туристов:\\
+  * ''key'' - ключ туриста (''peoples[N].key'' из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])\\
+  * ''data'' - массив данных туриста:
+    * ''male'' - пол пассажира (0 - женский, 1 - мужской)
+    * ''lastname_lname'' - фамилия на латинице
+    * ''firstname_lname'' - имя на латинице
+    * ''patronymic_lname'' - отчество на латинице
+    * ''lastname_name'' - фамилия на кириллице
+    * ''firstname_name'' - имя на кириллице
+    * ''patronymic_name'' - отчество на кириллице
+    * ''born'' - дата рождения в формате YYYY-MM-DD
+    * ''nationality'' - id страны гражданства (список можно получить через [[samotour:xml_gate|XML-шлюз и WEB-сервисы]])
+    * ''identity_document'' - id типа документа (1 - паспорт, 2 - свидетельство о рождении, 3 - заграничный паспорт, 0 - иной документ)
+    * ''pserie'' - номер серии документа
+    * ''pnumber'' - номер документа
+    * ''pvalid'' - дата окончания срока действия документа в формате YYYY-MM-DD
+    * ''pgiven'' - дата выдачи документа в формате YYYY-MM-DD
+    * ''mobile'' - номер мобильного телефона
+    * ''inn'' - номер ИНН
+    * ''vexpire'' - дата окончания срока действия визы в формате YYYY-MM-DD 
+    * ''email'' - адрес электронной почты
+
+**Пример запроса:**\\
+
+Метод: POST\\
+URL: ''<api_url>&action=Booking_UpdatePeople''
+
+Тело запроса (json):\\
+<code JavaScript>
+{
+    "claim_guid":"{{claim_guid}}",
+    "people": [
+        {
+            "key":1,
+            "data": {
+                "male":"1",
+                "lastname_lname":"Ivanov",
+                "firstname_lname":"Ivan",
+                "patronymic_lname":"Ivanovich",
+                "lastname_name":"Иванов",
+                "firstname_name":"Иван",
+                "patronymic_name":"Иванович",
+                "born":"2001-02-02",
+                "nationality":2,
+                "identity_document":1,
+                "pserie":"1234",
+                "pnumber":"123456",
+                "pvalid":"2025-01-01",
+                "pgiven":"2020-11-11",
+                "mobile":"79998887766",
+                "inn":"123456789123",
+                "vexpire":"2028-02-02",
+                "email":"ivanov.ivan@mail.com"
+            }
+        }
+    ]
+}
+</code>
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Booking_SetService": {
+        "success": 1
+    }
+}
+</code>
+
+Где:\\
+''success'' - результат выполнения метода (1 - успех)
+
+Результат со списком ошибок полей (json):\\
+<code JavaScript>
+{
+    "Booking_UpdatePeople": {
+        "error": 5000032,
+        "action": "Booking_UpdatePeople",
+        "message": "Fields validation error",
+        "details": {
+            "1": [
+                {
+                    "field": "male",
+                    "error": 5000021,
+                    "message": "The field value does not match the possible options"
+                }
+            ],
+            "2": [
+                {
+                    "field": "lastname_lname",
+                    "error": 1000204,
+                    "message": "The field is required"
+                }
+            ]
+        }
+    }
+}
+</code>
+
+Где:\\
+''field'' - имя поля с ошибкой\\
+''error'' - код ошибки\\
+''message'' - расшифровка ошибки\\
+''details'' - массив со списком подробных ошибок\\
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]
+
+==С версии 2024.11==
+<note important>Функционал доступен с версии 2024.11</note>
+
+**Описание:**\\
+
+Метод предназначен для внесения или обновления данных туриста. При изменении данных в метод необходимо передавать все поля, а не только изменившиеся. Обязательность полей настраивается туроператором.\\
+Во время проверки проверяются сразу все поля и ответ отдаётся по всем найденным ошибкам, а не по одной.\\
+
+**Входные параметры:**\\
+
+''claim_guid'' - GUID заявки (''claim_guid'' из [[onlinest:api:Booking:Init|Booking_Init]] или из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])\\
+''people_key'' - ключ пассажира (''peoples[N].key'' из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])\\
+''people_data'' - массив данных с персональными данными:\\
+  * ''male'' - пол пассажира (0 - женский, 1 - мужской)
+  * ''lastname_lname'' - фамилия на латинице
+  * ''firstname_lname'' - имя на латинице
+  * ''patronymic_lname'' - отчество на латинице
+  * ''lastname_name'' - фамилия на кириллице
+  * ''firstname_name'' - имя на кириллице
+  * ''patronymic_name'' - отчество на кириллице
+  * ''born'' - дата рождения в формате YYYY-MM-DD
+  * ''nationality'' - id страны гражданства (список можно получить через [[samotour:xml_gate|XML-шлюз и WEB-сервисы]])
+  * ''identity_document'' - id типа документа (1 - паспорт, 2 - свидетельство о рождении, 3 - заграничный паспорт, 0 - иной документ)
+  * ''pserie'' - номер серии документа
+  * ''pnumber'' - номер документа
+  * ''pvalid'' - дата окончания срока действия документа в формате YYYY-MM-DD
+  * ''pgiven'' - дата выдачи документа в формате YYYY-MM-DD
+  * ''mobile'' - номер мобильного телефона
+  * ''inn'' - номер ИНН
+  * ''vexpire'' - дата окончания срока действия визы в формате YYYY-MM-DD 
+  * ''email'' - адрес электронной почты
+
+**Пример запроса:**\\
+
+Метод: POST\\
+URL: ''<api_url>&action=Booking_UpdatePeople''
+
+Тело запроса (json):\\
+<code JavaScript>
+{
+    "claim_guid":"C565E7F4-C794-44AB-8F89-4659A33EA0F6",
+    "people_key":1,
+    "people_data": {
+        "male":"1",
+        "lastname_lname":"Ivanov",
+        "firstname_lname":"Ivan",
+        "patronymic_lname":"Ivanovich",
+        "lastname_name":"Иванов",
+        "firstname_name":"Иван",
+        "patronymic_name":"Иванович",
+        "born":"2001-02-02",
+        "nationality":2,
+        "identity_document":1,
+        "pserie":"1234",
+        "pnumber":"123456",
+        "pvalid":"2025-01-01",
+        "pgiven":"2020-11-11",
+        "mobile":"79998887766",
+        "inn":"123456789123",
+        "vexpire":"2028-02-02",
+        "email":"ivanov.ivan@mail.com"
+     }
+}
+</code>
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Booking_SetService": {
+        "success": 1
+    }
+}
+</code>
+
+Где:\\
+''success'' - результат выполнения метода (1 - успех)
+
+Результат со списком ошибок полей (json):\\
+<code JavaScript>
+{
+    "Booking_UpdatePeople": {
+        "errors": [
+            {
+                "field": "hobby",
+                "error": 1000210,
+                "message": "Unknown field"
+            },
+            {
+                "field": "male",
+                "error": 1000206,
+                "message": "The field value does not match the possible options"
+            },
+            {
+                "field": "born",
+                "error": 1000205,
+                "message": "The field has an invalid date format"
+            },
+            {
+                "field": "vexpire",
+                "error": 1000205,
+                "message": "Check visa expiration date"
+            }
+        ]
+    }
+}
+</code>
+
+Где:\\
+''field'' - имя поля с ошибкой\\
+''error'' - код ошибки\\
+''message'' - расшифровка ошибки\\
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]

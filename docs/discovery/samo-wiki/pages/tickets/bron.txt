@@ -1,0 +1,84 @@
+=====Tickets_BRON=====
+
+**Описание:**\\
+
+Бронирует заявку с выбранными авиабилетами в турах вида [[samotour:manual:tour:tickets|"только авиабилеты"]].
+
+**Входные параметры:**\\
+
+**POST**-запрос с **Content-type: application/xml** следующего формата: \\
+
+
+**Пример:**\\
+<code xml>
+<Tickets_BRON>
+    <claimDocument 
+         catalogKey="0x000010C70000074B0000B0D000004DE200004D420000A37A0000A380000001000000000121000200000000"
+         currencyKey="2"
+         >
+        <peoples>
+            <people key="1" sex="FEMALE" human="MRS" name="FFFF TRESA" lname="SIDOROVA PETRA" born="1959-06-24" pserie="0P5K" pnumber="644418" pexpire="2016-10-17" pgiven="2010-01-01" pgivenorg="ovd" nationalityKey="2" bornplaceKey="2"/>
+            <people key="2" sex="MALE" human="MR" name="FFFF UVVU" lname="PETROV SIDOR" born="1980-01-01" pserie="12" pnumber="21351" pexpire="2020-01-01" pgiven="2010-01-01" pgivenorg="fq fwe wf wef" nationalityKey="3" bornplaceKey="3" phone="16516514" mobile="16516514" email="online@samo.ru"/>
+        </peoples>
+    </claimDocument>
+    <note>
+        Примечание заказчика
+    </note>
+    <claimNote>
+         1{2000410,2000411,2000412}
+    </claimNote>
+</Tickets_BRON>
+
+</code>
+
+=== Атрибуты claimDocument: ===
+
+**catalogKey** - id предложения (из результатов [[onlinest:api:tickets:prices|Tickets_Prices]] )\\
+**currencyKey** - id валюты (из результатов [[onlinest:api:tickets:currencyes|Tickets_Currencies]] ) , в которой ожидаются результаты (появился в версии 2021.01) \\
+
+=== Атрибуты people ===
+
+**key** - порядковый номер туриста\\
+**sex** - пол (MALE/FEMALE - в верхнем регистре)\\
+**human** - определение(MR/MRS/CHD/INF - в верхнем регистре)\\
+**name** - ФИО по-русски\\
+**lname** - ФИО по-латински\\
+**born** - дата рождения\\
+**pserie** - серия паспорта\\
+**pnumber** - номер паспорта\\
+**pexpire** - дата окончания действия паспорта\\
+**pgiven** - дата выдачи паспорта\\
+**pgivenorg** - кем выдан паспорт\\
+**nationalityKey** - код страны гражданства (список можно получить через [[samotour:xml_gate|XML-шлюз и WEB-сервисы]])\\
+**bornplaceKey** - код страны рождения (список можно получить через [[samotour:xml_gate|XML-шлюз и WEB-сервисы]])\\
+**address** - адрес туриста \\
+**phone** - номер телефона\\
+**mobile** - номер мобильного телефона\\
+**email** - адрес электронной почты\\
+**inn** - ИНН туриста\\
+**identity_document** - тип документа(1 - паспорт, 2 - свидетельство о рождении, 3 - заграничный паспорт, 0 - иной документ ). \\
+
+===Другие атрибуты===
+**note** - любое примечание\\
+**claimNote** - если необходимо связать текущую заявку с ранее созданной(ыми) (с 2025.04)\\
+
+<note>В зависимости от [[onlinest:sistema_upravlenija:people#polja_turista|настроек обязательных полей тура]]  , возможно потребуются дополнительные поля.</note>
+
+
+
+**Результат:**\\
+После сохранения заявки, итоговая стоимость включает в себя стоимость заказанных рейсов, а так же стоимость обязательных дополнительных услуг(например доплаты).
+<code xml>
+<Tickets_BRON>
+  <claim>46315</claim>            <!-- номер заявки -->
+  <price>286</price>              <!-- итоговая стоимость -->
+  <currency>USD</currency>        <!-- краткое название валюты -->
+  <currencyKey>2</currencyKey>    <!-- код валюты -->
+  <gdsTransport>                  <!-- дополнительная информация о бронировании регулярных рейсов, появилась в версии 2020.04 -->
+      <note>NO REFUND</note>      <!-- информация от поставщика, появилась в версии 2020.04 --> 
+      <errorKey></errorKey>       <!-- код ошибки от поставщика, появился в версии 2020.04 -->
+      <error></error>             <!-- текст ошибки от поставщика, появился в версии 2020.04 -->
+  </gdsTransport>
+  <guid>008223a7-8ab0-779f-cf0d-db53919f0ff5</guid>    <!-- GUID заявки, появился в версии 2022.06 -->
+</Tickets_BRON>
+</code>

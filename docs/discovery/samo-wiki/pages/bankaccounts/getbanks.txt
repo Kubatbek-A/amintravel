@@ -1,0 +1,35 @@
+=====BankAccounts_GetBanks=====
+<note important>Функционал доступен с версии 2024.02</note>
+
+**Описание:**\\
+
+Возвращает список банков
+
+**Входные параметры:**\\
+
+Отсутствуют\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<BankAccounts_GetBanks>
+    <banks>
+        <bank>
+            <Inc>8245</Inc>
+            <Name>"АЗИАТСКО-ТИХООКЕАНСКИЙ БАНК" (ПАО)</Name>
+            <LName>"АЗИАТСКО-ТИХООКЕАНСКИЙ БАНК" (ПАО)</LName>
+            <bik>041012765</bik>
+            <ks>30101810300000000765</ks>
+            <Private>0</Private>
+        </bank>
+        <bank>
+            <Inc>8659</Inc>
+            <Name>"БАНК "МБА-МОСКВА-1" ООО</Name>
+            <LName>"БАНК "МБА-МОСКВА-1" ООО</LName>
+            <bik>044521234</bik>
+            <ks>30101810000000000503</ks>
+            <Private>0</Private>
+        </bank>
+    </banks>
+</BankAccounts_GetBanks>
+</code>

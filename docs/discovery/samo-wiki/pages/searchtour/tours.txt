@@ -1,0 +1,52 @@
+=====SearchTour_TOURS=====
+
+**Описание:**\\
+
+Возвращает доступные туры.
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**TOWNFROMINC** - Идентификатор города отправления (''id'' из ответа метода [[onlinest:api:searchtour:townfroms]]).\\
+**STATEINC** - Идентификатор страны пребывания (''id'' из ответа метода [[onlinest:api:searchtour:states]]).\\
+FREIGHTTYPE - Идентификатор типа транспорта (''id'' из ответа метода [[onlinest:api:searchtour:freighttype|SearchTour_FREIGHTTYPE]]). **(доступен с версии ver.2021.05)** \\
+TOURTYPE - Идентификатор типа тура (''id'' из ответа метода [[onlinest:api:searchtour:tour_types]]).\\
+TOURGROUP - Идентификатор группы туров (''id'' из ответа метода [[onlinest:api:searchtour:tour_groups]]). **(доступен с версии ver.2020.11)** \\
+PRODUCTTYPE - Идентификатор типа продукта (''id'' из ответа метода [[onlinest:api:searchtour:product_types|SearchTour_PRODUCT_TYPES]]). **(доступен с версии ver.2024.08)** \\
+
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <STATEINC>6</STATEINC>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <TOURTYPE>2</TOURTYPE>
+  <TOURGROUP>31667</TOURGROUP>
+  <PRODUCTTYPE>1</PRODUCTTYPE>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_TOURS>
+  <items>
+    <item>
+      <id>3128</id>
+      <name>Antalya</name>
+      <type>Rest</type>
+      <typeKey>2</typeKey>
+      <partner>Incoming partner</partner>
+      <partnerKey>777</partnerKey>
+      <withRegularFreight>1</withRegularFreight><!-- 1 - возможен заказ регулярных рейсов; поле появилось в версии 2019.08  -->
+      <gdsTransport>1</gdsTransport><!-- 1 - возможен заказ регулярных рейсов; поле появилось в версии 2020.02  -->
+      <gdsHotel>0</gdsHotel><!-- 1 - возможен заказ гостиниц в ГДС; поле появилось в версии 2020.02  -->
+      <url>http://example.org</url><!-- поле появилось в версии 2020.02  -->
+      <groups><!-- в какие группы туров входит тур; блок появился в версии 2020.11  -->
+        <group>1</group>
+      </groups>  
+    </item>
+  </items>
+</SearchTour_TOURS>
+</code>

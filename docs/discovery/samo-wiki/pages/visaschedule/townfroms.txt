@@ -1,0 +1,34 @@
+====== VisaSchedule_TOWNFROMS ======
+
+**Описание:**\\
+
+Возвращает все возможные города отправления.
+
+**Входные параметры:**\\
+
+Нет.\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<VisaSchedule_TOWNFROMS>
+  <items>
+    <item>
+      <id>16</id>
+      <name>Санкт-Петербург</name>
+      <stateFromKey>2</stateFromKey>
+      <stateFromName>Россия</stateFromName>
+      <nameAlt>St. Peterburg</nameAlt>
+      <stateFromNameAlt>Russia</stateFromNameAlt>
+    </item>
+    <item>
+      <id>2</id>
+      <name>Москва</name>
+      <stateFromKey>2</stateFromKey>
+      <stateFromName>Россия</stateFromName>
+      <nameAlt>Moscow</nameAlt>
+      <stateFromNameAlt>Russia</stateFromNameAlt>
+    </item>
+  </items>
+</VisaSchedule_TOWNFROMS>
+</code>

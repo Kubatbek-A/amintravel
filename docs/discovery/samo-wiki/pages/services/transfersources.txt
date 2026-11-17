@@ -1,0 +1,26 @@
+=====Services_Transfersources=====
+
+<note important>Функционал доступен в версии 2019.06 и более новых.</note>
+
+**Описание:**\\
+
+Список городов отправления трансферов в указанной стране.
+
+**Входные параметры:**\\
+
+**STATEFROM** - идентификатор страны отправления\\
+**STATEINC** - идентификатор страны оказания услуг\\
+
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Services_TRANSFERSOURCES>
+  <items>
+    <item>
+      <id>100499</id>
+      <name>Париж</name>
+    </item>
+  </items>
+</Services_TRANSFERSOURCES>
+</code>

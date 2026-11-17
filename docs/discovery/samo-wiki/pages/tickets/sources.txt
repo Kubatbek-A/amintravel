@@ -1,0 +1,65 @@
+=====Tickets_SOURCES=====
+
+**Описание:**\\
+
+Возвращает все возможные аэропорты отправления рейсов в турах вида [[samotour:manual:tour:tickets|"только авиабилеты"]].
+
+**Входные параметры:**\\
+
+SUGGEST - подстрока для поиска названия аэропорта (не менее трёх символов) **(доступно с версии 2019.12)** \\
+WITH_CHARTER - результат включает чартерные рейсы (по умолчанию - 1)  **(доступно с версии 2020.04)** \\
+WITH_REGULAR - результат включает регулярные рейсы (по умолчанию - 1)  **(доступно с версии 2020.04)** \\
+TRANSPORTTYPE - тип транспорта (id из результатов [[onlinest:api:tickets:transporttypes|Tickets_Transporttypes]]) **(доступно с версии 2021.03)** \\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Tickets_SOURCES>
+  <items>
+    <item>
+      <id>2.2</id>
+      <name>Moscow (Sheremetevo-1)</name>
+      <townKey>2</townKey>
+      <townIATA>MOW</townIATA>
+      <stateKey>2</stateKey>
+      <stateISO>RU-MOW</stateISO>
+      <portKey>2</portKey>
+      <port>Мос 1</port>
+      <portAlias>SVO</portAlias><!-- С версии 2018.02 -->
+      <stateName>Russia</stateName>
+      <townName>Moscow</townName>
+      <portName>Sheremetevo-1</portName>
+      <townPortName>Moscow (Sheremetevo-1)</townPortName>
+    </item>
+    <item>
+      <id>2.3</id>
+      <name>Moscow (Sheremetevo-2)</name>
+      <townKey>2</townKey>
+      <townIATA>MOW</townIATA>
+      <stateKey>2</stateKey>
+      <stateISO>RU-MOW</stateISO>
+      <portKey>3</portKey>
+      <port>Мос 1</port>
+      <portAlias>SVO</portAlias><!-- С версии 2018.02 -->
+      <stateName>Russia</stateName>
+      <townName>Moscow</townName>
+      <portName>Sheremetevo-2</portName>
+      <townPortName>Moscow (Sheremetevo-2)</townPortName>
+    </item>
+    <item>
+      <id>4294.14</id>
+      <name>Pattaya (PTT Airport)</name>
+      <townKey>4294</townKey>
+      <townIATA>UTP</townIATA>
+      <stateKey>1867</stateKey>
+      <portKey>14</portKey>
+      <port>Пат 1</port>
+      <portAlias>PTT</portAlias><!-- С версии 2018.02 -->
+      <stateName>Thailand</stateName>
+      <townName>Pattaya</townName>
+      <portName>PTT Airport</portName>
+      <townPortName>Pattaya (PTT Airport)</townPortName>
+    </item>
+  </items>
+</Tickets_SOURCES>
+</code>

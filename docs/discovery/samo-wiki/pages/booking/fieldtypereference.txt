@@ -1,0 +1,11 @@
+=====Справочник типов полей форм=====
+
+**Тип**:\\
+''human'' - тип туриста. Значения: MR/MRS/CHD/INF\\
+''sex'' - пол туриста. Значения: 0 - женщина, 1 - мужчина\\
+''checkbox'' - галочка. Значения: 0 - выключена, 1 - включена\\
+''string'' - строка любая\\
+''select'' - список значений\\
+''date'' - дата в формате ISO8601\\
+''state'' - код страны (id из [[onlinest:api:booking:getstates|Booking_GetStates]])\\
+''identity_document'' - тип документа (id из [[onlinest:api:booking:getpeopledocuments|Booking_GetPeopleDocuments]])\\

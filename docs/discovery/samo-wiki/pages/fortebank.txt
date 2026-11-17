@@ -1,0 +1,4 @@
+====== Fortebank (Казахстан) ======
+
+[[onlinest:api:fortebank:paydata|]]\\
+[[onlinest:api:fortebank:newpayment|]]\\

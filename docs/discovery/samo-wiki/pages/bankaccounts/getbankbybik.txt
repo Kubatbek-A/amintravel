@@ -1,0 +1,25 @@
+=====BankAccounts_GetBankByBik=====
+<note important>Функционал доступен с версии 2024.02</note>
+
+**Описание:**\\
+
+Возвращает данные банка по его БИК
+
+**Входные параметры:**\\
+
+**BANK_BIK** - БИК банка (''<bik>'' из результата [[onlinest:api:BankAccounts:GetBanks|BankAccounts_GetBanks]]).\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<BankAccounts_GetBankByBik>
+    <bank>
+        <Inc>8245</Inc>
+        <Name>"АЗИАТСКО-ТИХООКЕАНСКИЙ БАНК" (ПАО)</Name>
+        <LName>"АЗИАТСКО-ТИХООКЕАНСКИЙ БАНК" (ПАО)</LName>
+        <bik>041012765</bik>
+        <ks>30101810300000000765</ks>
+        <Private>0</Private>
+    </bank>
+</BankAccounts_GetBankByBik>     
+</code>

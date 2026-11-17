@@ -1,0 +1,52 @@
+=====Messages_GetTopicMessages=====
+<note important>Функционал доступен с версии 2024.08</note>
+
+**Описание:**\\
+
+Возвращает список сообщений по теме
+
+**Входные параметры:**\\
+
+**messageTopic ** - идентификатор топика.\\
+partner - идентификатор партнера.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+    <messageTopic>3838</messageTopic>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Messages_GetTopicMessages>
+    <items>
+        <item>
+            <messageId>1231</messageId>
+            <messageTopic>3838</messageTopic>
+            <messageSubject>Тема 3838 (Визовый отдел: Срочно) для [Тестовое агентство]</messageSubject>
+            <messageText>Без номера заявки</messageText>
+            <messageAdate>2024-05-07T09:51:12</messageAdate>
+            <messageRead>1</messageRead>
+            <messageAuthor>Эраст Сазонов из [Тестовое агентство]</messageAuthor>
+            <messageIncoming>1</messageIncoming>
+            <messageDelivered>0</messageDelivered>
+            <topicMessageTypeId>1</topicMessageTypeId> <!-- С версии 2026.02 -->
+            <topicMessageTypeName>Срочно</topicMessageTypeName> <!-- С версии 2026.02 -->
+            <topicClaim/> <!-- С версии 2026.02 -->
+            <topicStatus>0</topicStatus> <!-- С версии 2026.02 -->
+            <topicNeedFeedback>0</topicNeedFeedback> <!-- С версии 2026.02 -->
+            <attachments> <!-- С версии 2026.02 -->
+                <attachment>
+                    <attachmentId>10619</attachmentId>
+                    <attachmentName>Документ.jpg</attachmentName>
+                    <attachmentNote></attachmentNote>
+                </attachment>
+            </attachments>
+            <topicReply>1</topicReply> <!-- С версии 2026.05 -->
+        </item>
+    </items>
+</Messages_GetTopicMessages> 
+</code>

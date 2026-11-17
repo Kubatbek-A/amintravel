@@ -1,0 +1,40 @@
+=====SearchTour_TOWNFROMSBYHOTEL=====
+
+<note important>Функционал доступен в версии 2025.09 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает все возможные города отправления, из которых существуют готовые к продаже туры с указанной гостиницей.
+
+**Входные параметры:**\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**HOTEL** - Идентификатор гостиницы (''id'' из ответа метода [[onlinest:api:searchtour:hotels|]]).\\
+
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <HOTEL>6</HOTEL>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_TOWNFROMSBYHOTEL>
+  <items>
+    <item>
+      <TownInc>2</TownInc>
+      <TownName>Москва</TownName>
+    </item>
+    <item>
+      <TownInc>55791</TownInc>
+      <TownName>Тбилиси</TownName>
+    </item>
+  </items>
+</SearchTour_TOWNFROMSBYHOTEL>
+</code>

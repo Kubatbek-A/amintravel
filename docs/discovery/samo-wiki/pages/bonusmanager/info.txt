@@ -1,0 +1,170 @@
+=====BonusManager_GetInfo=====
+<note important>Функционал доступен с версии 2026.05</note>
+
+==== Описание ====
+
+Метод возвращает всю информацию по бонусам агентства (по каждому пользователю)
+
+==== Входные параметры ====
+^ Параметр ^ Тип ^ Обязательный ^ Описание ^
+| currency_id | int | Нет | Идентификатор валюты из метода [[onlinest:api:currency:currencies|]] для отображения суммарных данных по бонусам (массив total_available) |
+
+
+==== Пример запроса ====
+
+<code bash>
+curl -X GET "https://samo.lan/export/default.php?type=json&action=BonusManager_GetInfo&samo_action=api&version=1.0&oauth_token=your_token&currency_id=1" 
+</code>
+
+==== Результат (json) ====
+<code JavaScript>
+{
+  "BonusManager_GetInfo": {
+    "12345": {
+      "expiring": [
+        {
+          "total_value": 87800.9467,
+          "currency_id": 1,
+          "currency_alias": "RUB",
+          "valid_till": "2026-07-24T23:59:59"
+        }
+      ],
+      "available": [
+        {
+          "earned_value": 3000,
+          "spent_value": 0,
+          "total_value": 3000,
+          "available_value": 3000,
+          "expired_value": 0,
+          "pending_value": 0,
+          "potential_value": 121919,
+          "bonus_programm_name": null,
+          "currency_id": 1,
+          "currency_alias": "RUB"
+        },
+        {
+          "earned_value": 2315.66,
+          "spent_value": 34.77,
+          "total_value": 1195.16,
+          "available_value": 1155.16,
+          "expired_value": 1085.73,
+          "pending_value": 40,
+          "potential_value": 75.02,
+          "bonus_programm_name": null,
+          "currency_id": 2,
+          "currency_alias": "USD"
+        }
+      ],
+      "total_available": {
+        "earned_value": 245145.11,
+        "spent_value": 4032.83,
+        "total_value": 122690.88,
+        "available_value": 112981.61,
+        "expired_value": 118421.39,
+        "pending_value": 9709.27,
+        "currency_id": 1,
+        "currency_alias": "RUB"
+      },
+      "details": [
+        {
+          "claim": 141948,
+          "value": 10,
+          "currency": 3,
+          "currency_alias": "EUR",
+          "type": 2,
+          "issued_date": "2026-07-22T12:57:22",
+          "status": null,
+          "note": null,
+          "is_valid": true,
+          "valid_till": null,
+          "is_canceled": false,
+          "canceled_date": null,
+          "bonus_programm_name": null
+        },
+        {
+          "claim": 89676,
+          "value": 14.84,
+          "currency": 2,
+          "currency_alias": "USD",
+          "type": 2,
+          "issued_date": "2026-07-16T12:47:20",
+          "status": null,
+          "note": null,
+          "is_valid": true,
+          "valid_till": null,
+          "is_canceled": false,
+          "canceled_date": null,
+          "bonus_programm_name": null
+        }
+      ],
+      "fullname": "Иван Иванович",
+      "has_available_value": true
+    }
+  }
+}
+</code>
+==== Описание полей ответа ====
+Ответ состоит из основного массива ключ-значение. Где ключом является идентификатор пользователя в бонусной программе (partpass.id), а значением - набор данных:
+^ Поле ^ Тип ^ Описание ^
+|expiring|array of objects|Список истекающих в ближайшее время бонусов|
+|available|array of objects|Список доступных бонусов|
+|total_available|object|Общая сумма доступных бонусов в валюте currency_id (пусто, если не передана валюта)|
+|details|array of objects|Детализация бонусов|
+|fullname|string \ null|Полное имя пользователя|
+|has_available_value|bool|Есть ли бонусы для списания|
+
+==== Структура объекта expiring[] ====
+^ Поле ^ Тип ^ Описание ^
+| total_value | float |Сумма, бонусов, которая скоро сгорит|
+| currency_id | int |Идентификатор валюты |
+| currency_alias | string |Код валюты |
+| valid_till  | string (datetime)|Дата и время сгорания в формате ISO 8601 |
+
+==== Структура объекта available[] ====
+
+Массив доступных балансов. Группируется по валюте и бонусной программе (бонусы могут копиться в разных валютах и по разным бонусным программам одновременно).
+
+^ Поле ^ Тип ^ Описание ^
+| earned_value          | int             | Всего начислено за всё время |
+| spent_value           | int             | Всего потрачено за всё время|
+| expired_value         | int             | Сгорело за всё время|
+| total_value           | int             | Активных бонусов (earned_value - spent_value - expired_value)|
+| available_value       | int             | Доступно к списанию (total_value - pending_value)|
+| pending_value         | int             | В ожидании начисления (бонусы, которые **будут** начислены через какое-то время, условия по их начислению выполнены) |
+| potential_value       | int             | Потенциально доступные бонусы (которые **могут быть** начислены при выполнении некоторых условий, например при своевременной оплате заявки) |
+| currency_id           | int             | Идентификатор валюты |
+| currency_alias        | string          | Код валюты |
+| bonus_programm_name   | string \ null | Название бонусной программы. ''null'', если не привязан к бонусной программе |
+
+==== Структура объекта total_available ====
+
+Доступны баланс бонусов в переданной валюте
+
+^ Поле ^ Тип ^ Описание ^
+| earned_value          | float| Всего начислено за всё время |
+| spent_value           | float| Всего потрачено |
+| total_value           | float| Общий баланс |
+| available_value       | float| Доступно к списанию |
+| expired_value         | float| Сгорело |
+| pending_value         | float| В ожидании начисления |
+| currency_id           | int| Идентификатор валюты |
+| currency_alias        | string | Код валюты |
+
+==== Структура объекта details[] ====
+
+Детализация бонусных значений по каждой заявке.
+
+^ Поле ^ Тип ^ Описание ^
+| claim | int \ null| Заявка по которой получены/потрачены бонусы |
+| value | float| Количество бонусов |
+| currency_id | int| Идентификатор валюты |
+| currency_alias | string| Код валюты |
+| type | int | Тип транзакции: 1 - Приход, 2 - Расход |
+| issued_date | string (datetime)| Дата транзакции |
+| status | int| null - Расход, 0 - Приход, не доступный для списания , 1 - Приход, доступный для списания|
+| note | string \ null | Примечание к списанию или начислению |
+| is_valid | bool | Для приходов с указанным сроком действия, истёк или нет период |
+| valid_till | string (datetime) \ null | Для приходов с указанным сроком действия, дата/время истечения срока действия |
+| is_canceled | bool | Бонусы отменены (как приход так и расход) |
+| canceled_date | string (datetime) \ null | Дата отмены бонусов |
+| bonus_programm_name | string \ null | Название бонусной программы (если накопления или списание привязано к бонусной программе) |

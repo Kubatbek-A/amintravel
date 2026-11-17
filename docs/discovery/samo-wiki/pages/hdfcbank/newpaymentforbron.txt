@@ -1,0 +1,32 @@
+====== HDFCBank_NewPaymentForBron ======
+
+Создание ссылки для оплаты заявки во время бронирования\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**Cat_Claim** -- идентификатор предложения (поле id из ответа метода Tickets_Prices).\\
+**MERCHANT** -- Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**AMOUNT** -- Сумма оплаты в валюте из [[onlinest:api:hdfcbank:paydata|]]\\
+**Claim_Guid** -- GUID заявки (claim_guid из Booking_Init или из Booking_GetClaimInfo)
+
+Не обязательные параметры:\\
+RETURNURL -- Ссылка возврата клиента из платёжной системы HDFCbank.
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Hdfcbank_NewPaymentForBron&Cat_Claim=0x430A000000020000000002000000060001558400000000B2D22E75B4FB000000000EDC07000077BA00000005000000050000000400000000000000000000000100000000B501000006000000000109C8A00000000301010000636363B4FB0000B501000001000000002500000000000000000000000000000000000000000000000000000000&MERCHANT=223&AMOUNT=223704.86&RETURNURL=https://google.com/&Claim_Guid=B5958C7F-FB20-4DAF-9DAD-03B547E4E5D9
+
+**Результат:**\\
+
+<code javascript>
+{
+  "Hdfcbank_NewPaymentForBron": {
+        "id": "ordeh_bb4d2a1c433141e8993854e4b4df6686",
+        "status": "NEW",
+        "orderId": "19401",
+        "paymentLink": "https://smartgateway.hdfcuat.bank.in/payment-page/order/ordeh_bb4d2a1c433141e8993854e4b4df6686"
+    },
+}
+</code>

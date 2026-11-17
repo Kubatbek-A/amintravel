@@ -1,0 +1,26 @@
+====== Partner_GetActivities ======
+
+<note important>Функционал доступен с версии 2025.02</note>
+
+**Описание:**\\
+
+Список направлений деятельности
+
+**Входные параметры:**\\
+Нет
+
+**Результат:**\\
+<code xml>
+<Partner_GetActivities>
+    <items>
+        <item>
+            <Inc>2</Inc>
+            <Name>Другое</Name>
+        </item>
+        <item>
+            <Inc>1</Inc>
+            <Name>Туризм</Name>
+        </item>
+    </items>
+</Partner_GetActivities>
+</code>

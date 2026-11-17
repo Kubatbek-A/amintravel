@@ -1,0 +1,112 @@
+====== PayVariant_List ======
+
+
+Получение списка доступных вариантов оплаты по заявке.\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** - Номер заявки.\\
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=PayVariant_List&CLAIM=89895
+
+**Результат:**\\
+
+<code javascript>
+{
+"PayVariant_List": [
+    {
+      "inc": 10004,
+      "name": "ЮКасса",
+      "url": "",
+      "urlText": "",
+      "note": "Заплатить через Яндекс.Кассу",
+      "alias": "yookassa",
+      "sort": "",
+      "merchant": 36
+    },
+    {
+      "inc": 10013,
+      "name": "Оплата сертификатом",
+      "url": "",
+      "urlText": "",
+      "note": "Оплата сертификатом",
+      "alias": "pay_certificate",
+      "sort": "",
+      "merchant": ""
+    },
+    {
+      "inc": 10022,
+      "name": "RaifPay",
+      "url": "",
+      "urlText": "",
+      "note": "Оплата через СБП (RaifPay)",
+      "alias": "raifpay",
+      "sort": "",
+      "merchant": 37
+    },
+    {
+      "inc": 10023,
+      "name": "AmeriaBank",
+      "url": "",
+      "urlText": "",
+      "note": "AmeriaBank",
+      "alias": "ameria",
+      "sort": "",
+      "merchant": 38
+    },
+    {
+      "inc": 19,
+      "name": "Оплата по квитанции через банк",
+      "url": "",
+      "urlText": "",
+      "note": "",
+      "alias": "psbank",
+      "sort": 0,
+      "merchant": ""
+    },
+    {
+      "inc": 8,
+      "name": "Forte-Банк",
+      "url": "",
+      "urlText": "",
+      "note": "<p>Оплата через Forte-Банк</p>",
+      "alias": "fortebank",
+      "sort": 2,
+      "merchant": 26
+    },
+    {
+      "inc": 6,
+      "name": "Использовать имеющийся депозит",
+      "url": "",
+      "urlText": "",
+      "note": "",
+      "alias": "deposit",
+      "sort": 8,
+      "merchant": ""
+    },
+    {
+      "inc": 21,
+      "name": "Сбербанк",
+      "url": "",
+      "urlText": "",
+      "note": "<body><p>Это сбер</p></body>",
+      "alias": "sberbank",
+      "sort": 12,
+      "merchant": 25
+    },
+    {
+      "inc": 2,
+      "name": "АльфаБанк",
+      "url": "",
+      "urlText": "",
+      "note": "<p> Расплачивайтесь бета-деньгами в любом гамма-маркете страны!</p>",
+      "alias": "alfabank",
+      "sort": 13,
+      "merchant": 11
+    }
+  ],
+}
+</code>

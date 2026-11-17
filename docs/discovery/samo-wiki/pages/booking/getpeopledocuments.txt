@@ -1,0 +1,56 @@
+=====Booking_GetPeopleDocuments=====
+<note important>Функционал доступен с версии 2025.02</note>
+
+**Описание:**\\
+
+Метод предназначен для получения списка возможных идентификационных документов для туриста или клиента и правил их валидации. Чаще всего, для каждого документа возвращаются по 2 записи - отдельно для серии документа (при наличии) и отдельно для номера документа. При отображении списка возможных документов нужно использовать уникальные сочетания id+name.
+
+**Входные параметры:**\\
+''claim_guid'' - GUID заявки (''claim_guid'' из [[onlinest:api:Booking:Init|Booking_Init]] или из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])\\
+''nationality_state_id'' - ID страны гражданства пассажира (''id'' из [[onlinest:api:Booking:GetStates|Booking_GetStates]])\\
+''people_type'' - тип сущности для которой нужно получить список идентификационых документов с правилами валидации:
+  * people - турист\\
+  * buyer - клиент физ.лицо или плательщик по заявке \\
+
+Метод: GET\\
+URL: ''<api_url>&action=Booking_GetPeopleDocuments&nationality_state_id=2&people_type=people''
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Booking_GetPeopleDocuments": [
+        {
+            "id": 1,
+            "name": "Паспорт",
+            "state": 2,
+            "alias": "PASSPORT_RUS_SERIES",
+            "description": "Четыре обязательные цифры",
+            "expression": "^([0-9]{4})?$",
+            "is_default": 0,
+            "unlimited": 0
+        },
+        {
+            "id": 1,
+            "name": "Паспорт",
+            "state": 2,
+            "alias": "PASSPORT_RUS_NUMBER",
+            "description": "Шесть обязательных цифр",
+            "expression": "^([0-9]{6})?$",
+            "is_default": 0,
+            "unlimited": 0
+        },
+    ],
+}
+</code>
+
+Где:\\
+''id'' - ID документа\\
+''name'' - Название документа\\
+''state'' - ID страны\\
+''alias'' - альтернативное название документа\\
+''description'' - Описание правила заполнения поля\\
+''expression'' - регулярное выражение для валидации\\
+''is_default'' - документ предвыбран по-умолчанию для данной заявки\\
+''unlimited'' - документ не имеет срока окончания действия, его заполнение при бронировании не требуется\\
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]

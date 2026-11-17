@@ -1,0 +1,27 @@
+=====Services_Transfertargets=====
+
+<note important>Функционал доступен в версии 2019.06 и более новых.</note>
+
+**Описание:**\\
+
+Список городов прибытия трансферов.
+
+**Входные параметры:**\\
+
+**STATEFROM** - идентификатор страны отправления\\
+**STATEINC** - идентификатор страны оказания услуг\\
+**TRANSFERSOURCE** - идентификатор города отправления трансфера\\
+
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Services_TRANSFERTARGETS>
+  <items>
+    <item>
+      <id>499100</id>
+      <name>Дакар</name>
+    </item>
+  </items>
+</Services_TRANSFERTARGETS>
+</code>

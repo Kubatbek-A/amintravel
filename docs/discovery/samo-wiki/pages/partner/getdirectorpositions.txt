@@ -1,0 +1,66 @@
+====== Partner_GetDirectorPositions ======
+
+<note important>Функционал доступен с версии 2025.02</note>
+
+**Описание:**\\
+
+Список возможных должностей руководящего состава
+
+**Входные параметры:**\\
+Нет\\
+
+**Результат:**\\
+<code xml>
+<Partner_GetDirectorPositions>
+    <items>
+        <item>
+            <Inc>7</Inc>
+            <Name>Бухгалтер</Name>
+        </item>
+        <item>
+            <Inc>2</Inc>
+            <Name>Генеральный директор</Name>
+        </item>
+        <item>
+            <Inc>6</Inc>
+            <Name>Главный бухгалтер</Name>
+        </item>
+        <item>
+            <Inc>1</Inc>
+            <Name>Директор</Name>
+        </item>
+        <item>
+            <Inc>3</Inc>
+            <Name>Заместитель директора</Name>
+        </item>
+        <item>
+            <Inc>8</Inc>
+            <Name>Индивидуальный предприниматель</Name>
+        </item>
+        <item>
+            <Inc>9</Inc>
+            <Name>Иное должностное лицо</Name>
+        </item>
+        <item>
+            <Inc>11</Inc>
+            <Name>Исполнительный директор</Name>
+        </item>
+        <item>
+            <Inc>5</Inc>
+            <Name>Коммерческий директор</Name>
+        </item>
+        <item>
+            <Inc>10</Inc>
+            <Name>Менеджер</Name>
+        </item>
+        <item>
+            <Inc>12</Inc>
+            <Name>Президент</Name>
+        </item>
+        <item>
+            <Inc>4</Inc>
+            <Name>Финансовый директор</Name>
+        </item>
+    </items>
+</Partner_GetDirectorPositions>
+</code>

@@ -1,0 +1,63 @@
+=====FreightChanges_ALL=====
+
+<note important>Функционал доступен в версии 2019.08 и более новых.</note>
+
+**Описание:**\\
+
+Список туров, городов вылета и стран.
+
+
+**Входные параметры:**\\
+
+**TOWNFROMINC** - Идентификатор города вылета.\\
+**STATEINC** - Идентификатор страны.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <STATEINC>6</STATEINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<FreightChanges_ALL>
+  <TOWNFROMS>
+    <TOWNFROM>
+      <id>212</id>
+      <name>Moscow</name>
+      <stateFromKey>2</stateFromKey>
+      <stateFromName>Russia</stateFromName>
+    </TOWNFROM>
+    <TOWNFROM>
+      <id>5819</id>
+      <name>Воронеж</name>
+      <stateFromKey>2</stateFromKey>
+      <stateFromName>Russia</stateFromName>
+    </TOWNFROM>
+  </TOWNFROMS>
+  <STATES>
+    <STATE>
+      <id>6</id>
+      <name>Turkey</name>
+    </STATE>
+    <STATE>
+      <id>185</id>
+      <name>India</name>
+    </STATE>
+  </STATES>
+  <TOURS>
+    <TOUR>
+      <id>6438</id>
+      <name>Antalya tour</name>
+    </TOUR>
+    <TOUR>
+      <id>4238</id>
+      <name>Kemer tour</name>
+    </TOUR>
+  </TOURS>
+</FreightChanges_ALL> 
+</code>

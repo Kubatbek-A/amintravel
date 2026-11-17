@@ -1,0 +1,27 @@
+====== Tbank_SbpQr ======
+
+Метод регистрирует QR и возвращает информацию о нем. Вызывается после метода [[onlinest:api:tbank:initpayment]]\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+** RECEIPT** -- Номер инвойса в системе САМО-Тур.\\
+** TRANSACTION** -- Идентификатор платежа в системе Т‑Бизнес.\\
+
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Tbank_SbpQr&RECEIPT= TN16527&TRANSACTION=8377872359
+
+**Результат:**\\
+
+<code javascript>
+{
+"Tbank_SbpQr": {
+        "paymentId": 8377872359,
+        "data": "https://qr.nspk.ru/AD10006KL3PD0V5J82PRMEKOSQCDPND1",
+        "receipt": "TN16527"
+    }
+}
+</code>

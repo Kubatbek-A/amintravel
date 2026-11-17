@@ -1,0 +1,89 @@
+=====SearchTour_TOWNS=====
+
+**Описание:**\\
+
+Возвращает доступные города.
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**STATEINC** - Идентификатор страны.\\
+**TOWNFROMINC** - Идентификатор города вылета.\\
+FREIGHTTYPE - Идентификатор типа транспорта (''id'' из ответа метода [[onlinest:api:searchtour:freighttype|SearchTour_FREIGHTTYPE]]). **(доступен с версии ver.2021.05)** \\
+TOURTYPE - Идентификатор типа тура (id из результатов [[onlinest:api:searchtour:tour_types|SearchTour_TOUR_TYPES]]).\\
+TOURGROUP - Идентификатор группы туров (id из результатов [[onlinest:api:searchtour:tour_groups|SearchTour_TOUR_GROUPS]]). **(доступен с версии ver.2020.11)** \\
+TOURS - Идентификатор тура (id из результатов [[onlinest:api:searchtour:tours|SearchTour_TOURS]]). Если несколько, то через запятую.\\
+PROGRAMGROUPINC - Идентификатор группы типов программ.\\
+PROGRAMINC - Идентификатор типа программы.\\
+PRODUCTTYPE - Идентификатор типа продукта (''id'' из ответа метода [[onlinest:api:searchtour:product_types|SearchTour_PRODUCT_TYPES]]). **(доступен с версии ver.2024.08)** \\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <STATEINC>6</STATEINC>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <TOURS>2,4,6,9</TOURS>
+  <PROGRAMGROUPINC>3</PROGRAMGROUPINC>
+  <PROGRAMINC>1</PROGRAMINC>
+  <PRODUCTTYPE>1</PRODUCTTYPE>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_TOWNS>
+  <items>
+    <item>
+      <id>14</id>
+      <name>Abu-Dhabi</name>
+      <nameAlt>Абу Даби</nameAlt>
+      <region>Abu-Dhabi</region>
+      <regionAlt>Абу Даби</regionAlt>
+      <regionKey>14</regionKey>
+      <districts>
+        <items>
+          <item>
+              <districtKey>7</districtKey>
+              <districtName>ЦАО</districtName>
+              <districtSelected>0</districtSelected>
+          </item>
+          <item>
+              <districtKey>8</districtKey>
+              <districtName>ЦАО</districtName>
+              <districtSelected>0</districtSelected>
+          </item>
+        </items>
+      </districts>
+    </item>
+    <item>
+      <id>5</id>
+      <name>Antalya</name>
+      <nameAlt>Анталия</nameAlt>
+      <region>Antalya</region>
+      <regionAlt>Анталия</regionAlt>
+      <regionKey>6</regionKey>
+      <districts></districts>
+    </item>
+    <item>
+      <id>4302</id>
+      <name>Belek</name>
+      <nameAlt>Белек</nameAlt>
+      <region>Antalya</region>
+      <regionAlt>Анталия</regionAlt>
+      <regionKey>6</regionKey>
+      <districts></districts>
+    </item>
+    <item>
+      <id>6</id>
+      <name>Kemer</name>
+      <nameAlt>Кемер</nameAlt>
+      <region>Kemer</region>
+      <regionAlt>Кемер</regionAlt>
+      <regionKey>7</regionKey>
+      <districts></districts>
+    </item>
+  </items>
+</SearchTour_TOWNS>
+</code>

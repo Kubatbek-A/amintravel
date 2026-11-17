@@ -1,0 +1,89 @@
+=====Insures_Bron=====
+
+<note important>Функционал доступен в версии 2019.02 и более новых.</note>
+
+**Описание:**\\
+
+Бронирование заявки.
+
+**Входные параметры:**\\
+
+POST-запрос с Content-Type text/xml следующего формата:\\
+
+<code xml>
+<Insures_Bron>
+    <claimDocument catalogKey="0x760100000C8300013A10AA030000AA0C0000000000013530000000000000000000000000000000000000000000000272C138" risks="17,18">
+        <buyer BUYER_TYPE="0" FIRSTNAME_NAME="Иван" LASTNAME_NAME="Иванов" PATRONYMIC_NAME="Иванович" EMAIL="magdalen@yahoo.com" NATIONALITY="2" ADDRESS="ГАМБУРГ, УЛ. ЛЕНИНА, Д.21" IDENTITY_DOCUMENT="1" PSERIE="3232" PNUMBER="323232" BORN="1990-12-28" />
+        <peoples>
+            <people key="1" sex="FEMALE" human="MRS" firstname_name="Петра" lastname_name="Сидорова" patronymic_name="Сергеевна" firstname_lname="PETRA" lastname_lname="SIDOROVA" born="1959-06-24" identity_document= "3" pserie="70" pnumber="6444118" pexpire="2030-10-17" pgiven="2020-10-17" pgivenorg="ovd" nationalityKey="2" bornplaceKey="2" phone="89171234567" email="test_samo@yandex.ru"/>
+            <people key="2" sex="MALE" human="MR" firstname_name="Максим" lastname_name="Перов" patronymic_name="Юрьевич" firstname_lname="MAXIM" lastname_lname="PEROV" born="1990-06-24" identity_document= "3" pserie="55" pnumber="1244118" pexpire="2029-10-17" pgiven="2019-10-17" pgivenorg="ovd" nationalityKey="2" bornplaceKey="2" phone="892671234567" email="test_samo2@yandex.ru"/>
+        </peoples>
+    </claimDocument>
+    <note>
+        Примечание заказчика
+    </note>
+    <claimNote>
+         1{2000410,2000411,2000412}
+    </claimNote>
+</Insures_Bron>
+
+</code>
+
+<note warning>Регистр в названиях атрибутов необходимо указать в том виде, в котором описано ниже.</note>
+
+Где в **claimDocument**:
+  * атрибут **catalogKey** - идентификатор ценового предложения (id из результатов [[onlinest:api:insures:prices|Insures_Prices]])
+  * атрибут risks - идентификатор дополнительного риска (через запятую, если несколько)
+
+В **buyer**:
+  * атрибут **BUYER_TYPE** - тип страхователя: 0 - Физическое лицо, 1 - Юридическое лицо, 2 - Индивидуальный предприниматель
+  * aтрибуты **FIRSTNAME_NAME**, **LASTNAME_NAME**, **PATRONYMIC_NAME** - ФИО Покупателя
+  * aтрибут **ADDRESS** - адрес Страхователя
+  * атрибут **IDENTITY_DOCUMENT** - тип документа: 0 - Иной документ, 1 - Паспорт, 2 - Свидетельство о рождении, 3 - Заграничный паспорт, 4 - ID карта, 5 - Дипломатический паспорт, 6 - Служебный паспорт (возможные типы документов зависят от настроек ТО)
+  * aтрибут **PSERIE** - серия документа Страхователя 
+  * aтрибут **PNUMBER** - номер документа  Страхователя
+  * aтрибут **PGIVEN** - дата выдачи документа Страхователя  //(YYYY-MM-DD)//
+  * aтрибут **PGIVENORG** - организация выдавшая документ Страхователя
+  * aтрибут **PGIVENCODE** - код организации выдавшей документ Страхователя
+  * aтрибут **MOBILE** - телефон Страхователя
+  * aтрибут **EMAIL** - e-mail Страхователя
+  * aтрибут **BORN** - дата рождения Страхователя  //(YYYY-MM-DD)//
+  * aтрибут **SMSMAILING** - согласие на получение sms-рассылок //(0 - не согласнен, 1 - согласен)//
+  * aтрибут **EMAILING** - согласие на получение email-рассылок //(0 - не согласнен, 1 - согласен)//
+
+В **people**:
+  * атрибут **key** - порядковый номер туриста
+  * атрибут **sex** - пол //(MALE/FEMALE - в верхнем регистре)//
+  * атрибут **human** - определение //(MR/MRS/CHD/INF - в верхнем регистре)// 
+  * атрибуты **firstname_name**, **lastname_name**, **patronymic_name** - ФИО на национальном языке
+  * атрибуты **firstname_lname**, **lastname_lname**, **patronymic_lname**- ФИО по-латински
+  * атрибут **born** - дата рождения //(YYYY-MM-DD)//
+  * атрибут **pserie** - серия паспорта
+  * атрибут **pnumber** - номер паспорта
+  * атрибут **pexpire** - дата окончания действия паспорта //(YYYY-MM-DD)//
+  * атрибут **pgiven** - дата выдачи паспорта //(YYYY-MM-DD)//
+  * атрибут **pgivenorg** - кем выдан паспорт
+  * атрибут **nationalityKey** - код страны гражданства (список можно получить через [[samotour:xml_gate|XML-шлюз и WEB-сервисы]])
+  * атрибут **bornplaceKey** - код страны рождения (список можно получить через [[samotour:xml_gate|XML-шлюз и WEB-сервисы]])
+  * атрибут **phone** - домашний телефон
+  * атрибут **mobile** - мобильный телефон
+  * атрибут **email** - адрес электронной почты
+  * атрибут **identity_document** - тип документа(1-паспорт, 2-свидетельство о рождении, 3-заграничный паспорт). Не переданное поле соответствует документу "иной документ"\\
+
+===Другие атрибуты===
+**note** - любое текстовое примечание\\
+**claimNote** - id предустановленного туроператором примечания (например, если необходимо связать текущую заявку с ранее созданной(ыми)) (с 2025.11)\\
+
+<note>В зависимости от настроек обязательных полей тура, возможно потребуются дополнительные поля.</note>
+
+
+**Результат:**\\
+<code xml>
+<Insures_BRON>
+  <claim>46315</claim>            <!-- номер заявки -->
+  <price>286</price>              <!-- итоговая стоимость -->
+  <currency>USD</currency>        <!-- краткое название валюты -->
+  <currencyKey>2</currencyKey>    <!-- код валюты -->
+  <guid>008223a7-8ab0-779f-cf0d-db53919f0ff5</guid>    <!-- GUID заявки, появился в версии 2022.06 -->
+</Insures_BRON>
+</code>

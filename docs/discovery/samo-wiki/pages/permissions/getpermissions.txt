@@ -1,0 +1,22 @@
+=====Permissions_GetPermissions=====
+<note important>Функционал доступен с версии 2024.02</note>
+
+**Описание:**\\
+
+Возвращает список прав доступа со значениями
+
+**Входные параметры:**\\
+
+**PERMISSIONS** - Необязательный параметр. Строка с перечислением названий прав через запятую. Для получения полного списка возможных прав требуется вызвать метод без этого параметра.\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Permissions_GetPermissions>
+    <permissions>
+        <edit_partner>1</edit_partner>
+        <bron>1</bron>
+        <visa>1</visa>
+    </permissions>
+</Permissions_GetPermissions>  
+</code>

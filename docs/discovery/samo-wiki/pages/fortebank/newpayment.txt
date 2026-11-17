@@ -1,0 +1,25 @@
+====== Fortebank_NewPayment ======
+
+Создание ссылки для оплаты заявки.\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** - Номер заявки.\\
+**MERCHANT** - Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**AMOUNT** - Сумма оплаты в валюте из [[onlinest:api:fortebank:paydata|]]\\
+RETURNURL - Ссылка возврата клиента из платёжной системы Фортебанк. По умолчанию клиенты будут возвращаться в модуль "Просмотр заявки (для частных лиц)"
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Fortebank_NewPayment&CLAIM=89895&MERCHANT=26&AMOUNT=10
+
+**Результат:**\\
+
+<code javascript>
+{
+"Fortebank_NewPayment": {
+    "redirectUrl": "https://ecom.fortebank.com/flex?id=1000100051312&password=13yzemw16qvrm"
+  },
+}
+</code>

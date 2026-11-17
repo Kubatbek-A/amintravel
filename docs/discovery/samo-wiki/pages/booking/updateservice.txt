@@ -1,0 +1,40 @@
+=====Booking_UpdateService=====
+<note important>Функционал доступен с версии 2024.11</note>
+
+**Описание:**\\
+
+Обновить информацию по выбранной услуге. В версии 2024.11 можно обновить только список туристов, для которых заказана услуга. Указать можно только тех туристов, для которых услуга доступна (allowed_peoples из ответов методов Booking_GetServices или Booking_GetFreightServices). 
+
+**Входные параметры:**\\
+
+''claim_guid'' - GUID заявки (''claim_guid'' из [[onlinest:api:Booking:Init|Booking_Init]] или из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])\\
+''offer_guid'' - GUID услуги (''offer_guid'' из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])\\
+''peoples'' - массив из ключей пассажиров (''peoples[N].key'' из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])\\
+
+**Пример запроса:**\\
+
+Метод: POST\\
+URL: ''<api_url>&action=Booking_UpdateService''
+
+Тело запроса (json):\\
+<code JavaScript>
+{
+    "claim_guid":"C565E7F4-C794-44AB-8F89-4659A33EA0F6",
+    "offer_guid":"E0C7ABC8-990D-4812-B0CD-510FDE8CC5D0",
+    "peoples":[1]
+}
+</code>
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Booking_SetService": {
+        "success": 1
+    }
+}
+</code>
+
+Где:\\
+''success'' - результат выполнения метода (1 - успех)
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]

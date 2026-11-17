@@ -1,0 +1,31 @@
+=====FreightChanges_TOWNFROMS=====
+
+<note important>Функционал доступен в версии 2019.08 и более новых.</note>
+
+**Описание:**\\
+
+Список доступных городов вылета.
+
+**Входные параметры отсутствуют**\\
+
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<FreightChanges_TOWNFROMS>
+  <items>
+    <item>
+      <id>2</id>
+      <name>Moscow</name>
+      <stateFromKey>2</stateFromKey>
+      <stateFromName>Russia</stateFromName>
+    </item>
+    <item>
+      <id>8019</id>
+      <name>Рыбинск</name>
+      <stateFromKey>2</stateFromKey>
+      <stateFromName>Russia</stateFromName>
+    </item>
+  </items>
+</FreightChanges_TOWNFROMS> 
+</code>

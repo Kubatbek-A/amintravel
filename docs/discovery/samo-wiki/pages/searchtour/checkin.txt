@@ -1,0 +1,78 @@
+=====SearchTour_CHECKIN=====
+
+**Описание:**\\
+
+Возвращает список доступных дат начала тура.\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**TOWNFROMINC** - Идентификатор города отправления (id из результатов [[onlinest:api:searchtour:townfroms|SearchTour_TOWNFROMS]]).\\
+**STATEINC** - Идентификатор страны назначения (id из результатов [[onlinest:api:searchtour:states|SearchTour_STATES]]).\\
+FREIGHTTYPE - Идентификатор типа транспорта (''id'' из ответа метода [[onlinest:api:searchtour:freighttype|SearchTour_FREIGHTTYPE]]).\\
+TOURTYPE - Идентификатор типа тура (id из результатов [[onlinest:api:searchtour:tour_types|SearchTour_TOUR_TYPES]]).\\
+TOURGROUP - Идентификатор группы туров (id из результатов [[onlinest:api:searchtour:tour_groups|SearchTour_TOUR_GROUPS]]). \\
+TOURS - Идентификатор тура (id из результатов [[onlinest:api:searchtour:tours|SearchTour_TOURS]]). Если несколько, то через запятую.\\
+PROGRAMGROUPINC - Идентификатор группы типов программ.\\
+PROGRAMINC - Идентификатор типа программы.\\
+PRODUCTTYPE - Идентификатор типа продукта (''id'' из ответа метода [[onlinest:api:searchtour:product_types|SearchTour_PRODUCT_TYPES]]). **(доступен с версии ver.2024.08)** \\
+TOWNS - Идентификатор города проживания (id из результатов [[onlinest:api:searchtour:towns|SearchTour_TOWNS]]). Если несколько, то через запятую.\\
+HOTELTYPES - Идентификатор атрибута гостиницы (id из результатов [[onlinest:api:searchtour:hotel_types|SearchTour_HOTEL_TYPES]]). Если несколько, то через запятую.\\
+HOTELS - Идентификатор гостиницы (id из результатов [[onlinest:api:searchtour:hotels|SearchTour_HOTELS]]). Если несколько, то через запятую.\\
+ADULT - Количество взрослых .\\
+CHILD - Количество детей.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <STATEINC>6</STATEINC>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <TOURS>3</TOURS>
+  <PROGRAMINC>1</PROGRAMINC>
+  <PRODUCTTYPE>1</PRODUCTTYPE>
+  <ADULT>2</ADULT>
+</data>
+</code>
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_CHECKIN>
+    <start>20260213</start>
+    <valid>2222222111222222225555533355555555444455555</valid>
+    <place_date>20260213</place_date>
+    <items>
+        <item>
+            <checkin>20260213</checkin>
+            <selected>1</selected>
+        </item>
+        <item>
+            <checkin>20260214</checkin>
+            <selected>0</selected>
+        </item>
+        <item>
+            <checkin>20260215</checkin>
+            <selected>0</selected>
+        </item>
+        ...
+    </items>
+</SearchTour_CHECKIN>
+</code>
+
+Где:\\
+**<start>** - Дата начала отсчёта.\\
+**<valid>** - Каждый символ - статус "доступности" даты начала тура на одну дату начиная с указанной в <start>.\\
+**<place_date>** - первая дата, на которую есть места на рейсах **(доступен с версии релиза 2026.02)**.\\
+**<items>** - массив дат соответствующий каждому числу (статусу) строки в поле <valid>\\
+----
+**Расшифровка "статусов" в поле valid:**
+
+  * 0 - нет предложений с выбранной датой.\\
+  * 1 - есть предложения, статус мест на прямой рейс неизвестен \\
+  * 2 - есть предложения и места на прямой чартерный рейс (для указанного числа пассажиров) \\
+  * 3 - мало мест на прямой чартерный рейс (но достаточно для указанного числа пассажиров) \\
+  * 5 - есть места на регулярных рейсах (GDS)\\
+  * 7 - места закончились, но разрешён овербукинг
+
+
+

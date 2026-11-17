@@ -1,0 +1,23 @@
+====== SearchHotel_STATEFROM ======
+
+**Описание:**\\
+
+Возвращает доступные страны отправления.
+
+**Входные параметры:**\\
+Отсутствуют\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchHotel_STATEFROM>
+  <items>
+    <item>
+      <id>2</id>
+      <name>Россия</name>
+      <selected>1</selected>
+      <nameAlt>Russia</nameAlt>
+    </item>
+  </items>
+</SearchHotel_STATEFROM>
+</code>

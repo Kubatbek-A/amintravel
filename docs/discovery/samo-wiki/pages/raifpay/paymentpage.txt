@@ -1,0 +1,37 @@
+====== Raifpay_PaymentPage ======
+
+Получение данных заказа.\\
+Переходить нужно на ссылку из payformUrl.\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** - Номер заявки.\\
+**MERCHANT** - Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**AMOUNT** - Сумма оплаты в валюте из [[onlinest:api:raifpay:paydata|]]\\
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Raifpay_PaymentPage&CLAIM=89895&MERCHANT=36&AMOUNT=10
+
+**Результат:**\\
+
+<code javascript>
+{
+  "id": "order-test",
+  "amount": 1200,
+  "comment": "Тестовый комментарий",
+  "extra": {
+    "property1": "string",
+    "property2": "string"
+  },
+  "expirationDate": "2025-01-10T20:10:00+03:00",
+  "paymentDetails": "string",
+  "status": {
+    "value": "NEW",
+    "date": "2025-01-10T20:10:00+03:00"
+  },
+  "payformUrl": "https://pay.raif.ru/pay?payformId=1238ana84",
+  }
+}
+</code>

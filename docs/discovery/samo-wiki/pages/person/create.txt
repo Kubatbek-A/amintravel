@@ -1,0 +1,122 @@
+=====Person_Create=====
+<note important>Функционал доступен с версии 2025.04</note>
+
+**Описание:**\\
+
+Создание физического лица\\
+<note important>Метод доступен только при использовании токена, принадлежащего партнёру "Физические лица" ("B2C токена")</note>
+
+**Входные параметры:**\\
+^ Параметр ^ Значение ^
+| ** person_data ** | Содержит все перечисленные ниже параметры: |
+| **lastname_name** | Фамилия |
+| **firstname_name** | Имя |
+| **patronymic_name** | Отчество |
+| **address** | Адрес |
+| **born** | Дата рождения (в формате ISO8601) |
+| **nationality** | Гражданство (код страны) из [[onlinest:api:Booking:GetStates|Booking_GetStates]] |
+| **identity_document** | Тип документа из [[onlinest:api:Booking:GetPeopleDocuments|Booking_GetPeopleDocuments]] |
+| **pserie** | Серия документа |
+| **pnumber** | Номер документа |
+| **pgivencode** | Код подразделения |
+| **pgiven** | Дата выдачи (в формате ISO8601) |
+| **mobile** | Номер мобильного телефона |
+| **email** | E-mail |
+| **inn** | ИНН |
+| password | Пароль (опционально). Если не задан, будет сгнерирован автоматически и отправлен на почту. Доступно с версии 2025.09|
+
+**Пример запроса:**\\
+
+Метод: POST\\
+URL: ''<api_url>&action=Person_Create''
+
+Тело запроса (json):\\
+<code JavaScript>
+{
+    "person_data": {
+        "lastname_name":"Васечкин",
+        "firstname_name":"Пётр",
+        "patronymic_name":"Иванович",
+        "address":"г. Бобруйск",
+        "born":"19900410",
+        "nationality":2,
+        "pserie":"1234",
+        "pnumber":"123456",
+        "identity_document":1,
+        "pgivencode":"123-123",
+        "pgiven":"20170606",
+        "mobile":"79998887766",
+        "email":"p.vasechkin@mail.ru",
+        "inn":"605119875532"
+    }
+}
+</code>
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Person_Create": {
+        "person_id": 8825
+    }
+}
+</code>
+
+Где:\\
+''person_id'' - Идентификатор созданного физического лица\\
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]
+
+<note important>Функционал доступен с версии 2024.06 по 2025.02</note>
+
+**NAME** - ФИО **(в версии 2024.06)**\\
+**FIRSTNAME_NAME** - Фамилия **(с версии 2024.08)**\\
+**LASTNAME_NAME** - Имя **(с версии 2024.08)**\\
+**PATRONYMIC_NAME** - Отчество **(с версии 2024.08)**\\
+**ADDRESS** - Адрес\\
+**BORN** - Дата рождения (в формате ISO8601)\\
+**NATIONALITY** - Гражданство (код страны)\\
+**PSERIE** - Серия документа\\
+**PNUMBER** - Номер документа\\
+**IDENTITY_DOCUMENT** - тип документа\\
+**PGIVENCODE** - Код подразделения\\
+**PGIVEN** - Дата выдачи (в формате ISO8601)\\
+**MOBILE** - Номер мобильного телефона\\
+**EMAIL** - E-mail\\
+**INN** - ИНН\\
+
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="UTF-8" ?>
+<data>
+    <FIRSTNAME_NAME>Пётр</FIRSTNAME_NAME>
+    <LASTNAME_NAME>Васечкин</LASTNAME_NAME>
+    <PATRONYMIC_NAME>Иванович</PATRONYMIC_NAME>
+    <ADDRESS>г. Бобруйск</ADDRESS>
+    <BORN>19900410</BORN>
+    <NATIONALITY>2</NATIONALITY>
+    <PSERIE>1234</PSERIE>
+    <PNUMBER>123456</PNUMBER>
+    <IDENTITY_DOCUMENT>1</IDENTITY_DOCUMENT>
+    <PGIVENCODE>123-123</PGIVENCODE>
+    <PGIVEN>20150505</PGIVEN> 
+    <MOBILE>79998887766</MOBILE>
+    <EMAIL>p.vasechkin@mail.ru</EMAIL>
+    <INN>605119875532</INN>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Person_Create>
+    <PersonId>7759</PersonId>
+</Person_Create>
+</code>
+
+**Обозначение тэгов:**\\
+
+''<PersonId>'' - Идентификатор созданного физического лица\\
+
+**Информация:**\\
+

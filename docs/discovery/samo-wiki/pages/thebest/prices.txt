@@ -1,0 +1,83 @@
+=====TheBest_PRICES=====
+
+<note important>Функционал доступен в версии 2016.02 и более новых.</note>
+<note important>В версии 2018.10 добавлен обязательный параметр {PACKET}.</note>
+
+**Описание:**\\
+
+**Входные параметры:**\\
+
+**PACKET** - тип пакета (0-полный пакет, 2-только проживание).\\
+STATEFROM - Идентификатор страны отправления.\\
+TOWNFROMINC - Идентификатор города отправления.\\
+STATEINC - Идентификатор страны назначения.\\
+TOWNTOINC - Идентификатор города назначения.\\
+GROUPSTARINC - Идентификатор группы категорий отеля.\\
+CURRENCY - Идентификатор валюты.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <PACKET>0</PACKET>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <STATEINC>6</STATEINC>
+  <TOWNTOINC>4</TOWNTOINC>
+  <GROUPSTARINC>4</GROUPSTARINC>
+  <CURRENCY>3</CURRENCY>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<TheBest_PRICES>
+  <items>
+    <item>
+<id>0x04002F055A0000000200000006A5AE00000000000300000000000000070000000500000005000000040000000600000000000000000000000100000000A5B50000000000070000026300000003000000020000000200000000000000000000000000000000</id>
+      <claim>3081562</claim>
+      <checkIn>20160216</checkIn> <!--Дата вылета из точки отправления-->
+      <checkOut>20160223</checkOut> <!--Дата вылета из места временного пребывания-->
+      <nights>7</nights> <!--количество ночей в туре-->
+      <adult>2</adult> <!--Количество взрослых-->
+      <child>0</child> <!--Количество детей-->
+      <tour>Antalya for online</tour> <!--Название тура-->
+      <tourKey>3</tourKey>
+      <tourRequest>0</tourRequest>
+      <tourUrl></tourUrl>
+      <programType>Стандарт</programType> <!--Тип программы-->
+      <programTypeKey></programTypeKey> <!--Идентификатор категории тура-->
+      <programTypeUrl></programTypeUrl> <!--Ссылка на описание типа программы-->
+      <partnerIncoming>Travel Profi</partnerIncoming> <!--Туроператор-->
+      <partnerIncomingKey>31667</partnerIncomingKey> <!--Идентификатор туроператора-->
+      <town>Antalya</town> <!--Город, местонахождение отеля-->
+      <townKey>5</townKey> <!--Идентификатор города-->
+      <hotel>Lara World (Ant)</hotel> <!--Название отеля-->
+      <hotelKey>5</hotelKey> <!--Идентификатор отеля-->
+      <star>****</star> <!--Категория отеля-->
+      <starKey>4</starKey> <!--Идентификатор категории-->
+      <meal>AI</meal> <!--Питание (RO/BB/HB/FB/AI/UAI/.../)-->
+      <mealKey>6</mealKey> <!--Идентификатор питания-->
+      <mealNote></mealNote>
+      <mealUrl></mealUrl>
+      <room>Sea view</room> <!--Категория номера-->
+      <roomKey>5</roomKey> <!--Идентификатор категории номера-->
+      <htPlace>DBL</htPlace> <!--Тип размещения-->
+      <htPlaceKey>4</htPlaceKey> <!--Идентификатор типа размещения-->
+      <price>611</price> <!--Стоимость тура в валюте currency-->
+      <currency>EUR</currency> <!--Валюта-->
+      <currencyKey>3</currencyKey> <!--Идентификатор валюты-->
+      <convertedPrice>60385 RUB</convertedPrice> <!--Стоимость, конвертированная в указанную в запросе валюту в параметре PRICEPAGE-->
+      <convertedCurrencyKey>1</convertedCurrencyKey> <!--Идентификатор указанной в запросе валюты-->
+      <spo></spo>
+      <spoKey></spoKey>
+      <spoNote></spoNote>
+      <packetType>0</packetType> <!--тип пакета (0-полный пакет, 2-только проживание)-->
+      <hotelUrl>http://192.168.0.38/tour/hotels?samo_action=hotel&amp;HOTELINC=16531</hotelUrl> <!--Ссылка на отель-->
+      <crossTour>0</crossTour> <!--Тур переездной, проживание в нескольких отелях (0 / 1)-->
+      <townFromKey>2</townFromKey>
+      <stateKey>6</stateKey>
+      <searchUrl>http://192.168.0.38/tour/search_tour?TOWNFROMINC=2&amp;STATEINC=6&amp;TOURINC=3&amp;DOLOAD=1&amp;HOTELS=16531&amp;CHECKIN_BEG=20160216&amp;CHECKIN_END=20160216&amp;NIGHTS_FROM=7&amp;NIGHTS_TILL=7&amp;ADULT=2&amp;CHILD=0&amp;PACKET=0</searchUrl>
+    </item>
+  </items>
+</TheBest_PRICES></code>

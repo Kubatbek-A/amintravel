@@ -1,0 +1,52 @@
+=====Auth_RefreshToken=====
+<note important>Функционал доступен с версии 2025.02</note>
+
+**Описание:**\\
+
+Данный метод служит для обновления токена авторизации для API
+
+<note important>Метод доступен только при использовании токена, принадлежащего партнёру "Физические лица" ("B2C токена")</note>
+
+**Входные параметры:**\\
+
+''refresh_token'' - рефреш-токен (''refresh_token'' из [[onlinest:api:Auth:Login|Auth_Login]] или из этого же метода)\\
+
+**Пример запроса:**\\
+
+Метод: POST\\
+URL: ''<api_url>&action=Auth_RefreshToken''
+
+Тело запроса (json):\\
+<code JavaScript>
+{
+    "refresh_token": "{TOKEN}"
+}
+</code>
+
+Результат (json):\\
+<code JavaScript>
+{
+   "Auth_RefreshToken": {
+        "person_id": 8542,
+        "token": "{TOKEN}",
+        "token_expires_in": 600,
+        "token_expires_at": "2025-03-20T11:31:33+03:00",
+        "refresh_token": "{TOKEN}",
+        "refresh_token_expires_in": 2678400,
+        "refresh_token_expires_at": "2025-04-20T11:21:33+03:00"
+    }
+}
+</code>
+
+Где:\\
+''person_id'' - id физического лица\\
+''token'' - токен авторизации\\
+''token_expires_in'' - длительность жизни токена в секундах\\
+''token_expires_at'' - дата-время истечения токена авторизации в формате ISO8601 с временой зоной\\
+''refresh_token'' - рефреш-токен получения нового токена авторизации\\
+''refresh_token_expires_in'' - длительность жизни рефреш-токен в секундах\\
+''refresh_token_expires_at'' - дата-время истечения рефреш-токен в формате ISO8601 с временой зоной\\
+
+Поля ''token_expires_at'' и ''refresh_token_expires_at'' - предназначены для отладочной информации и использование их не рекомендуйется, так как они не входят в [[https://datatracker.ietf.org/doc/html/rfc6749#section-5.1|OAuth 2.0 Authorization Framework]]. 
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]

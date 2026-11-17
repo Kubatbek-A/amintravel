@@ -1,0 +1,27 @@
+=====Tickets_TRANSPORTTYPES=====
+<note important>Функционал доступен в версии 2021.03 и более новых.</note>
+**Описание:**\\
+Возвращает доступные типы транспортных средств турах вида [[samotour:manual:tour:tickets|"только авиабилеты"]] на установленном маршруте.\\
+
+**Входные параметры:**\\
+WITH_CHARTER - результат включает чартерные рейсы (по умолчанию - 1)\\
+WITH_REGULAR - результат включает регулярные рейсы (по умолчанию - 1)
+
+**Результат:**\\
+
+
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Tickets_TRANSPORTTYPES>
+  <items>
+    <item>
+      <id>301</id>
+      <name>Самолет</name>
+    </item>
+    <item>
+      <id>302</id>
+      <name>Поезд</name>
+    </item>
+  </items>
+</Tickets_TRANSPORTTYPES>
+</code>

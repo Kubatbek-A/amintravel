@@ -1,0 +1,104 @@
+=====Booking_GetServices=====
+<note important>Функционал доступен с версии 2024.11</note>
+
+**Описание:**\\
+
+Данный метод служит для получения списка доступных для бронирования доп. услуг (трансферы, экскурсии, услуги на рейсах). Услуги представлены в виде предложений (offer), чаще всего предложение содержит одну услугу, но может содержать и несколько услуг - пакет услуг.
+
+<note important>Метод необходимо вызывать только после выбора рейса [[onlinest:api:Booking:SetFreight|Booking_SetFreight]]</note>
+
+**Входные параметры:**\\
+
+''claim_guid'' - GUID заявки (''claim_guid'' из [[onlinest:api:Booking:Init|Booking_Init]] или из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])
+
+**Пример запроса:**\\
+
+Метод: GET\\
+URL: ''<api_url>&action=Booking_GetServices&claim_guid=D09A7FBF-CF2A-4607-B7AC-4F7303DAF69D''
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Booking_GetServices": [
+        {
+            "claim_guid": "AC37E8D9-496C-4CB0-AED2-3EAD2797B932",
+            "offer_guid": "E50410A7-8F67-4732-A7E6-27D9B82B7DA5",
+            "name": "Доплата за кофе на борту",
+            "datebeg": "2024-12-09",
+            "dateend": "2024-12-09",
+            "allowed_peoples": "1",
+            "required": 0,
+            "allow_select_people": 1,
+            "service_packet": 0,
+            "service_packet_content": "",
+            "selected": 0,
+            "selected_peoples": ""
+        },
+        {
+            "claim_guid": "AC37E8D9-496C-4CB0-AED2-3EAD2797B932",
+            "offer_guid": "DD3AAE2B-DA4D-44AA-9546-C5BE55B2F0C7",
+            "name": "Аквапарк",
+            "datebeg": "2024-12-10",
+            "dateend": "2024-12-09",
+            "allowed_peoples": "1",
+            "required": 0,
+            "allow_select_people": 1,
+            "service_packet": 0,
+            "service_packet_content": "",
+            "selected": 0,
+            "selected_peoples": ""
+        },
+        {
+            "claim_guid": "AC37E8D9-496C-4CB0-AED2-3EAD2797B932",
+            "offer_guid": "9201BA07-E089-4445-9AEF-06986CD0519D",
+            "name": "Пакет -20%",
+            "datebeg": "2024-12-10",
+            "dateend": "2024-12-09",
+            "allowed_peoples": "1",
+            "required": 0,
+            "allow_select_people": 0,
+            "service_packet": 1,
+            "service_packet_content": [
+                {
+                    "name": "Аквапарк",
+                    "service_type_name": "Экскурсии",
+                    "datebeg": "2024-12-10",
+                    "dateend": "2024-12-09"
+                },
+                {
+                    "name": "Луна-парк",
+                    "service_type_name": "Экскурсии",
+                    "datebeg": "2024-12-10",
+                    "dateend": "2024-12-09"
+                }
+            ],
+            "selected": 0,
+            "selected_peoples": ""
+        }
+    ]
+}
+</code>
+
+Где:\\
+
+''claim_guid'' - guid заявки\\
+''offer_guid'' - guid предложения\\
+''name'' - название услуги\\
+''datebeg'' - дата начала услуги\\
+''dateend'' - дата окончания услуги\\
+''allowed_peoples'' - key туристов, для которых доступен заказ этой услуги\\
+''required'' - обязательность услуги при бронировании (0 - не обязательна, 1 - обязательна)\\
+''allow_select_people'' - признак что услугу можно выбрать для конкретного туриста (0 - без выбора туристов, 1 - с выбором туристов)\\
+''service_packet'' - признак того, что это - пакет услуг (0 - обычная услуга, 1 - пакет услуг)\\
+''service_packet_content'' - список услуг входящих в пакет\\
+список полей услуги в пакете:\\
+  * ''name'' - название услуги\\
+  * ''service_type_name'' - тип услуги\\
+  * ''datebeg'' - дата начала услуги\\
+  * ''dateend'' - дата окончания услуги\\
+
+''selected'' - признак того, что услуга уже добавлена в бронируемую заявку (0 - не добавлена, 1 - добавлена)\\
+''selected_peoples'' - key туристов, для которых услуга уже добавлена в заявку\\
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]
+

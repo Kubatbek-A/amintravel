@@ -1,0 +1,122 @@
+=====FreightMonitor_TARGETS=====
+
+<note important>Функционал доступен в версии 2016.11 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает доступные города назначения.
+
+**Входные параметры:**\\
+
+SOURCE - Идентификатор города вылета. Или города и порта вылета (разделяются точкой, например: 2.2)\\
+
+**Пример:**\\
+<code xml>
+<data>
+  <SOURCE>2</SOURCE>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<FreightMonitor_TARGETS>
+    <items>
+        <item>
+            <id>3.10</id>
+            <name>Афины - Athens</name>
+            <portKey>10</portKey>
+            <townKey>3</townKey>
+            <stateKey>4</stateKey>
+            <port>Athens</port>
+            <town>Афины</town>
+            <state>Греция</state>
+            <stateISO>GRC</stateISO>
+            <townIATA>ATH</townIATA>
+        </item>
+        <item>
+            <id>10.6</id>
+            <name>Дахаб - St Catherine Int Airport</name>
+            <portKey>6</portKey>
+            <townKey>10</townKey>
+            <stateKey>7</stateKey>
+            <port>St Catherine Int Airport</port>
+            <town>Дахаб</town>
+            <state>Египет</state>
+            <stateISO>EGY</stateISO>
+            <townIATA>DHB</townIATA>
+        </item>
+        <item>
+            <id>8.8</id>
+            <name>Хургада - Аэропорт Хургада</name>
+            <portKey>8</portKey>
+            <townKey>8</townKey>
+            <stateKey>7</stateKey>
+            <port>Аэропорт Хургада</port>
+            <town>Хургада</town>
+            <state>Египет</state>
+            <stateISO>EGY</stateISO>
+            <townIATA>HGD</townIATA>
+        </item>
+        <item>
+            <id>9.7</id>
+            <name>Шарм эль Шейх - Аэропорт Шарм эль Шейха</name>
+            <portKey>7</portKey>
+            <townKey>9</townKey>
+            <stateKey>7</stateKey>
+            <port>Аэропорт Шарм эль Шейха</port>
+            <town>Шарм эль Шейх</town>
+            <state>Египет</state>
+            <stateISO>EGY</stateISO>
+            <townIATA>SLH</townIATA>
+        </item>
+        <item>
+            <id>4.0</id>
+            <name>Мадрид - Все</name>
+            <portKey>0</portKey>
+            <townKey>4</townKey>
+            <stateKey>5</stateKey>
+            <port>Все</port>
+            <town>Мадрид</town>
+            <state>Испания</state>
+            <stateISO>ESP</stateISO>
+            <townIATA>FRU</townIATA>
+        </item>
+        <item>
+            <id>7432.13257</id>
+            <name>Сочи - Сочи</name>
+            <portKey>13257</portKey>
+            <townKey>7432</townKey>
+            <stateKey>2</stateKey>
+            <port>Сочи</port>
+            <town>Сочи</town>
+            <state>Россия</state>
+            <stateISO>RUS</stateISO>
+            <townIATA>AER</townIATA>
+        </item>
+        <item>
+            <id>4295.13</id>
+            <name>Бангкок - BKK Apt</name>
+            <portKey>13</portKey>
+            <townKey>4295</townKey>
+            <stateKey>1867</stateKey>
+            <port>BKK Apt</port>
+            <town>Бангкок</town>
+            <state>Таиланд</state>
+            <stateISO>THA</stateISO>
+            <townIATA>BKK</townIATA>
+        </item>
+        <item>
+            <id>5.5</id>
+            <name>Анталия - Ант 1</name>
+            <portKey>5</portKey>
+            <townKey>5</townKey>
+            <stateKey>6</stateKey>
+            <port>Ант 1</port>
+            <town>Анталия</town>
+            <state>Турция</state>
+            <stateISO>TUR</stateISO>
+            <townIATA>ANT</townIATA>
+        </item>
+    </items>
+</FreightMonitor_TARGETS>
+</code>

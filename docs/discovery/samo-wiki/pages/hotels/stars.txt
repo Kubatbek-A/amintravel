@@ -1,0 +1,36 @@
+=====Hotels_STARS=====
+
+<note important>Функционал доступен в версии 2020.04 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает список **групп категорий** гостиниц (для которых доступно описание) в указанной стране.
+
+**Входные параметры:**\\
+
+**STATEINC** - Идентификатор страны (id из результатов [[onlinest:api:hotels:states]]) .\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Hotels_STARS>
+  <items>
+    <item>
+      <id>3</id>
+      <name>2*</name>
+    </item>
+    <item>
+      <id>2</id>
+      <name>3*</name>
+    </item>
+    <item>
+      <id>4</id>
+      <name>4*</name>
+    </item>
+    <item>
+      <id>5</id>
+      <name>5*</name>
+    </item>
+  </items>
+</Hotels_STARS>
+</code>

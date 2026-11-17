@@ -1,0 +1,44 @@
+=====SearchTour_PRODUCT_TYPES=====
+<note important>Функционал доступен в версии 2024.08 и более новых.</note>
+**Описание:**\\
+
+
+
+**Входные параметры:**\\
+
+TOWNFROMINC - Идентификатор города отправления (''id'' из ответа метода [[onlinest:api:searchtour:townfroms]]).\\
+STATEINC - Идентификатор страны пребывания (''id'' из ответа метода [[onlinest:api:searchtour:states]]).\\
+
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <STATEINC>6</STATEINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_PRODUCT_TYPES>
+    <items>
+        <item>
+            <id>0</id>
+            <name>Все</name>
+            <selected>0</selected>
+        </item>
+        <item>
+            <id>1</id>
+            <name>Статика</name>
+            <selected>1</selected>
+        </item>
+        <item>
+            <id>2</id>
+            <name>Динамика</name>
+            <selected>0</selected>
+        </item>
+    </items>
+</SearchTour_PRODUCT_TYPES>
+</code>

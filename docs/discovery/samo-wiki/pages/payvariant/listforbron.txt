@@ -1,0 +1,53 @@
+====== PayVariant_ListForBron ======
+
+
+Получение списка доступных вариантов оплаты по заявке во время бронирования\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+** Cat_Claim** - идентификатор предложения (поле id из ответа метода Tickets_Prices).\\
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=PayVariant_ListForBron&Cat_Claim=0x430A00000002000000000200000006000155840000000000057702B494000000000EDC07000077BA00000005000000050000000400000000000000000000000100000000B49A0000050000000000DE7E340000000301010000636363B4950000B49A000001000000002500000000000000000000000000000000000000000000000000000000
+
+**Результат:**\\
+
+<code javascript>
+{
+"PayVariant_ListForBron": [
+        {
+            "inc": 10009,
+            "name": "ТБанк",
+            "url": "",
+            "urlText": "",
+            "note": "Оплата банковской картой через Тинькофф",
+            "alias": "tbank",
+            "provider": 125999,
+            "sort": "",
+            "merchant": 115,
+            "NeedPayerData": 1,
+            "can_hold": 1,
+            "use_before_booking": 1,
+            "stamp": "",
+            "url_with_claim": 0
+        },
+        {
+            "inc": 10035,
+            "name": "Payriff",
+            "url": "",
+            "urlText": "",
+            "note": "<body><p>Оплата через - Payriff</p></body>",
+            "alias": "payriff",
+            "provider": 126126,
+            "sort": 6,
+            "merchant": 48,
+            "NeedPayerData": 0,
+            "can_hold": 1,
+            "use_before_booking": 1,
+            "stamp": "383938675",
+            "url_with_claim": 0
+        }
+}
+</code>

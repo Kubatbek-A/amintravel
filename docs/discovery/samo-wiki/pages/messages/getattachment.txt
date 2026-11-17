@@ -1,0 +1,25 @@
+=====Messages_GetAttachment=====
+<note important>Функционал доступен с версии 2026.02</note>
+
+**Описание:**\\
+
+Метод служит для получения ссылки на загрузку прикреплённого к сообщению файла.
+
+**Входные параметры:**\\
+
+''attachmentId'' - Идентификатор прикреплённого файла из ответа метода [[onlinest:api:messages:gettopicmessages|]].\\
+
+**Пример запроса:**\\
+
+Метод: POST\\
+URL: ''<api_url>&action=Messages_GetAttachment&attachmentId=10619''
+
+Результат (json):\\
+<code JavaScript>
+{
+  "Messages_GetAttachment": {
+    "id": 10619,
+    "url": "https://84.samo.lan//dnl/messages_attachment_10619_2_H9xRQkshV.jpg"
+  }
+}
+</code>

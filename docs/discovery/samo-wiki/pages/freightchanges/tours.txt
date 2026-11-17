@@ -1,0 +1,38 @@
+=====FreightChanges_TOURS=====
+
+<note important>Функционал доступен в версии 2019.08 и более новых.</note>
+
+**Описание:**\\
+
+Список туров для указанных города вылета и страны.\\
+
+**Входные параметры:**\\
+
+**TOWNFROMINC** - Идентификатор города вылета.\\
+**STATEINC** - Идентификатор страны.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <STATEINC>9</STATEINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<FreightChanges_TOURS>
+  <items>
+    <item>
+      <id>4385</id>
+      <name>Antalya tour</name>
+    </item>
+    <item>
+      <id>426</id>
+      <name>Kemer tour</name>
+    </item>
+  </items>
+</FreightChanges_TOURS> 
+</code>

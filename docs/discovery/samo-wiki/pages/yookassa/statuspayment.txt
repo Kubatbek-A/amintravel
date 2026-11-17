@@ -1,0 +1,28 @@
+====== Yookassa_StatusPayment ======
+
+Получение статуса по заявке\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**RECEIPT** - Номер инвойса в системе САМО-Тур.\\ (до версии 2026.02 используется параметр RECIEPT)
+
+**Пример:**\\
+
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Yookassa_StatusPayment&RECEIPT=YOO15495
+
+
+**Результат:**\\
+
+<code javascript>
+Yookassa_StatusPayment": {
+"status": "wait",
+"inumber": "YOO15495",
+"amount": "500.00",
+"currency": "RUB",
+"reason": "",
+"statusProcessed": 0,
+"error": "Платеж ещё не подтвержден"
+},
+</code>

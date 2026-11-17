@@ -1,0 +1,30 @@
+====== Tbank_NewPaymentForBron ======
+
+Создание ссылки для оплаты заявки во время бронирования\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**Cat_Claim** -- идентификатор предложения (поле id из ответа метода Tickets_Prices).\\
+**MERCHANT** -- Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**AMOUNT** -- Сумма оплаты в валюте из [[onlinest:api:tbank:paydata|]]\\
+**Claim_Guid** -- GUID заявки (claim_guid из Booking_Init или из Booking_GetClaimInfo)
+
+Не обязательные параметры:\\
+RETURNURL -- Ссылка возврата клиента из платёжной системы Tbank.
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Tbank_NewPaymentForBron&Cat_Claim=0x430A000000020000000002000000060001558400000000000527CAB496000000000EDC07000077BA00000005000000050000000400000000000000000000000100000000B49C0000050000000000DE7E340000000301010000636363B4970000B49C000001000000002500000000000000000000000000000000000000000000000000000000&MERCHANT=115&AMOUNT=3254.36&RETURNURL=https://google.com/&Claim_Guid=D711958C-2E3A-436F-9EF1-D817DB2DC2EC
+
+**Результат:**\\
+
+<code javascript>
+{
+  "Tbank_NewPaymentForBron": {
+        "transaction": "8945208367",
+        "redirect": "https://pay.tbank.ru/ewUXBoQy"
+    },
+}
+</code>

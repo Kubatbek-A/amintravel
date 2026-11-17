@@ -1,0 +1,40 @@
+=====HotelStopsale_STATES=====
+
+**Описание:**\\
+
+Возвращает страны, доступные для заданного города вылета, и в которых есть остановки продаж.
+
+**Входные параметры:**\\
+
+TOWNFROMINC - Идентификатор города вылета.
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <TOWNFROMINC>2</TOWNFROMINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<HotelStopsale_STATES>
+    <items>
+        <item>
+            <id>1867</id>
+            <name>Таиланд</name>
+            <selected>0</selected>
+            <stateISO>THA</stateISO>
+            <nameAlt>Thailand</nameAlt>
+        </item>
+        <item>
+            <id>6</id>
+            <name>Турция</name>
+            <selected>1</selected>
+            <stateISO>TUR</stateISO>
+            <nameAlt>Turkey</nameAlt>
+        </item>
+    </items>
+</HotelStopsale_STATES>
+</code>

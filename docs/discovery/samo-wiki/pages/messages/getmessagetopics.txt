@@ -1,0 +1,97 @@
+=====Messages_GetMessageTopics=====
+<note important>Функционал доступен с версии 2024.08</note>
+
+**Описание:**\\
+
+Возвращает список тем сообщений
+
+**Входные параметры:**\\
+
+claim - Идентификатор заявки (для фильтрации).\\
+recOnPage - Количество записей на странице (по умолчанию - 1000).\\
+**page** - Номер страницы (минимальное значение - 1).\\
+showUnread - показывать только непрочитанные сообщения (1 - только непрочитанные, 0 - все).\\
+department - идентификатор отдела (для фильтрации).\\
+messageType - идентификатор типа сообщения (для фильтрации, из поля messageTypeId ответа метода [[onlinest:api:messages:getmessagetypes|]]).\\
+topicStatus - идентификатор статуса темы (для фильтрации).\\
+topic - идентификатор темы (для фильтрации).\\
+haveClaim - 1 - отбор тем, сделанных по заявке; 0 - отбор тем, сделанных без указания заявки. **(доступно в версиях 2025.09+)** \\
+adateFrom - отбор тем по дате создания, начиная с этой даты. Формат YYYYMMDD **(доступно в версиях 2025.09+)**\\
+adateTill - отбор тем по дате создания, начиная до этой даты. Формат YYYYMMDD **(доступно в версиях 2025.09+)**\\
+ownOnly - 1 - отбор топиков, созданных тем же логином, что вызывает метод, 0/null - показывает все темы. **(доступно в версиях 2025.09+)**\\
+
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+    <claim>89733</claim>
+    <page>1</page>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Messages_GetMessageTopics>
+    <items>
+        <item>
+            <pageCount>1</pageCount>
+            <page>1</page>
+            <topicId>6900</topicId>
+            <topicClaim>89733</topicClaim>
+            <topicSubject>Заявка 89733 (Визовый отдел: Срочно)</topicSubject>
+            <topicAuthor>Эраст Сазонов</topicAuthor>
+            <topicPartner>115822</topicPartner> <!-- С версии 2026.05 -->
+            <topicReply>1</topicReply>
+            <topicLastDatetime>2024-09-12T11:30:25</topicLastDatetime>
+            <topicImportance>0</topicImportance>
+            <topicPinned>0</topicPinned>
+            <topicStatus>0</topicStatus>
+            <topicRead>1</topicRead>
+            <topicMessageType>2</topicMessageType> <!-- С версии 2025.09 -->
+            <topicRating>21</topicRating> <!-- С версии 2026.02 -->
+            <topicRatingComment>Комментарий 564</topicRatingComment> <!-- С версии 2026.02 -->
+            <departmentId>1</departmentId> <!-- С версии 2026.02 -->
+        </item>
+        <item>
+            <pageCount>1</pageCount>
+            <page>1</page>
+            <topicId>629</topicId>
+            <topicClaim>89433</topicClaim>
+            <topicSubject>Заявка 89433 (Сообщение)</topicSubject>
+            <topicAuthor>INTERNET_IVANOV</topicAuthor>
+            <topicPartner>115822</topicPartner> <!-- С версии 2026.05 -->
+            <topicReply>1</topicReply>
+            <topicLastDatetime>2024-09-11T19:16:27</topicLastDatetime>
+            <topicImportance>0</topicImportance>
+            <topicPinned>0</topicPinned>
+            <topicStatus>0</topicStatus>
+            <topicRead>1</topicRead>
+            <topicMessageType>2</topicMessageType> <!-- С версии 2025.09 -->
+            <topicRating>16</topicRating> <!-- С версии 2026.02 -->
+            <topicRatingComment>Комментарий 629</topicRatingComment> <!-- С версии 2026.02 -->
+            <departmentId>3</departmentId> <!-- С версии 2026.02 -->
+        </item>
+        <item>
+            <pageCount>1</pageCount>
+            <page>1</page>
+            <topicId>546</topicId>
+            <topicClaim>91733</topicClaim>
+            <topicSubject>Заявка 91733 (Отдел доставки: Поздравление)</topicSubject>
+            <topicAuthor>M.A.D</topicAuthor>
+            <topicPartner>115822</topicPartner> <!-- С версии 2026.05 -->
+            <topicReply>1</topicReply>
+            <topicLastDatetime>2024-09-01T09:16:08</topicLastDatetime>
+            <topicImportance>0</topicImportance>
+            <topicPinned>0</topicPinned>
+            <topicStatus>0</topicStatus>
+            <topicRead>1</topicRead>
+            <topicMessageType>3</topicMessageType> <!-- С версии 2025.09 -->
+            <topicRating>65</topicRating> <!-- С версии 2026.02 -->
+            <topicRatingComment>Congratulations!</topicRatingComment> <!-- С версии 2026.02 -->
+            <departmentId>5</departmentId> <!-- С версии 2026.02 -->
+        </item>
+    </items>
+</Messages_GetMessageTopics>   
+</code>

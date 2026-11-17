@@ -1,0 +1,34 @@
+=====FreightMonitor_AIRLINES=====
+
+**Описание:**\\
+
+Возвращает доступные авиакомпании.
+
+**Входные параметры:**\\
+
+SOURCE - Идентификатор города вылета.\\
+TARGET - Идентификатор города прилёта.\\
+
+**Пример:**\\
+<code xml>
+<data>
+  <SOURCE>2</SOURCE>
+  <TARGET>7496</TARGET>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<FreightMonitor_AIRLINES>
+  <items>
+    <item>
+      <id>10537</id>
+      <name>TURKISH AIRLINES</name>
+    </item>
+    <item>
+      <id>38092</id>
+      <name>PEGASUS</name>
+    </item>
+  </items>
+</FreightMonitor_AIRLINES>
+</code>

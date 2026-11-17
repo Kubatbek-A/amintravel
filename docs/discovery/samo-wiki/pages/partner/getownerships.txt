@@ -1,0 +1,29 @@
+====== Partner_GetOwnerShips ======
+
+<note important>Функционал доступен с версии 2025.02</note>
+
+**Описание:**\\
+
+Список форм собственности
+
+**Входные параметры:**\\
+**PartnerOwnership** - Необязательный параметр. Фильтр по форме собственности.\\
+**StateFrom** - Необязательный параметр. Фильтр по коду государства.\\
+
+**Результат:**\\
+<code xml>
+<Partner_GetOwnerShips>
+    <items>
+        <item>
+            <Inc>3</Inc>
+            <Name>ЗАО</Name>
+            <Private>0</Private>
+        </item>
+        <item>
+            <Inc>102</Inc>
+            <Name>ЧП</Name>
+            <Private>0</Private>
+        </item>
+    </items>
+</Partner_GetOwnerShips>
+</code>

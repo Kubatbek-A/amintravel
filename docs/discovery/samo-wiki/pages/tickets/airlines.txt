@@ -1,0 +1,42 @@
+=====Tickets_AIRLINES=====
+<note important>Функционал доступен в версии 2018.3 и более новых.</note>
+**Описание:**\\
+Возвращает доступные авиакомпании рейсов в турах вида [[samotour:manual:tour:tickets|"только авиабилеты"]] на установленном маршруте.\\
+
+**Входные параметры:**\\
+**SOURCE** - Идентификатор аэропорта вылета (id из результатов [[onlinest:api:tickets:sources|Tickets_Sources]]) .\\
+**TARGET** - Идентификатор аэропорта прибытия (id из результатов [[onlinest:api:tickets:targets|Tickets_Targets]]).\\
+WITH_CHARTER - результат включает чартерные рейсы (по умолчанию - 1)  **(доступно с версии 2020.04)** \\
+WITH_REGULAR - результат включает регулярные рейсы (по умолчанию - 1) **(доступно с версии 2020.04)**\\
+TRANSPORTTYPE - тип транспорта (id из результатов [[onlinest:api:tickets:transporttypes|Tickets_Transporttypes]]) **(доступно с версии 2021.03)** \\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <SOURCE>2</SOURCE>
+  <TARGET>4</TARGET>
+  <TRANSPORTTYPE>301</TRANSPORTTYPE>
+</data>
+</code>
+
+
+**Результат:**\\
+
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Tickets_AIRLINES>
+  <items>
+    <item>
+      <id>301</id>
+      <name>S7</name>
+      <transportCompanyAlias>S7</transportCompanyAlias><!-- IATA-код авиакомпании, доступно в версии 2022.02 и более новых. -->
+    </item>
+    <item>
+      <id>302</id>
+      <name>UTAir</name>
+      <transportCompanyAlias>UT</transportCompanyAlias>
+    </item>
+  </items>
+</HTickets_AIRLINES>
+</code>

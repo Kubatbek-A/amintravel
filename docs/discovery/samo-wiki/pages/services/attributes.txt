@@ -1,0 +1,28 @@
+=====Services_Attributes=====
+
+<note important>Функционал доступен в версии 2019.06 и более новых.</note>
+
+**Описание:**\\
+
+Список дополнительных фильтров для поиска услуг.
+
+**Входные параметры:**\\
+
+**TYPE** - идентификатор типа услуги (id из результатов [[onlinest:api:services:types|Services_Types]]) .\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Services_ATTRIBUTES>
+  <items>
+    <item>
+      <id>1</id>
+      <name>Airport - Hotel</name>
+    </item>
+    <item>
+      <id>2</id>
+      <name>Hotel - Airport</name>
+    </item>
+  </items>
+</Services_ATTRIBUTES>
+</code>

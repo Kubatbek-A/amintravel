@@ -1,0 +1,28 @@
+=====BankAccounts_DeleteAccount=====
+<note important>Функционал доступен с версии 2024.02</note>
+
+**Описание:**\\
+
+Удаление банковского счёта
+
+**Входные параметры:**\\
+
+**ACCOUNT_ID** - Идентификатор счёта (''<AccountId>'' из результата [[onlinest:api:BankAccounts:CreateAccount|BankAccounts_CreateAccount]] или [[onlinest:api:BankAccounts:GetAccounts|BankAccounts_GetAccounts]] ).\\
+
+**Необходимые права:**\\
+
+''edit_partner = 1''\\
+
+Значение права можно узнать из результатов [[onlinest:api:Permissions:GetPermissions|Permissions_GetPermissions]] \\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<BankAccounts_DeleteAccount>
+    <AccountId>179</AccountId>
+</BankAccounts_DeleteAccount>
+</code>
+
+**Обозначение тэгов:**\\
+
+''<AccountId>'' - Идентификатор удалённого счёта\\

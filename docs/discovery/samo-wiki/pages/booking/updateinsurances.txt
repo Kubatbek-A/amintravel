@@ -1,0 +1,69 @@
+=====Booking_UpdateInsurances=====
+<note important>Функционал доступен с версии 2025.04</note>
+
+
+**Описание:**\\
+
+Данный метод служит для изменения данных уже выбранных страховок или доп.рисков в заявке. На текущий момент можно изменить только список туристов ("people"), которым заказывается страховка.
+
+**Входные параметры:**\\
+
+''claim_guid'' - guid заявки (''claim_guid'' из [[onlinest:api:Booking:Init|Booking_Init]] или из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])\\
+''offer_list'' - список страховок или доп.рисков\\
+
+**Пример запроса:**\\
+
+Метод: POST\\
+URL: ''<api_url>&action=Booking_UpdateInsurances''
+
+Тело запроса (json):\\
+<code JavaScript>
+{
+    "claim_guid":"C565E7F4-C794-44AB-8F89-4659A33EA0F6",
+    "offer_list": [
+        {
+            "offer_guid":"26896AD4-161E-6720-9CE3-8CC4D1164F60",
+            "people":[2]
+        },
+        {
+            "offer_guid":"090347C0-A1AE-CD4A-E3CC-B8A879E81066",
+            "people":[1]
+        }
+    ]
+}
+</code>
+
+Где:\\
+''offer_guid'' - из результата [[onlinest:api:Booking:GetInsurances|Booking_GetInsurances]]\\
+''people'' - массив перечисления key персон (people[N].key) из результата [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]]\\
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Booking_SetInsurances": {
+        "success": 1
+    }
+}
+</code>
+
+Где:\\
+''success'' - результат выполнения метода (1 - успех)\\
+
+Результат в случае ошибки (json):\\
+<code JavaScript>
+{
+    "Booking_UpdateInsurances": {
+        "error": 5000012,
+        "action": "Booking_UpdateInsurances",
+        "message": "Service is not available for people: 2",
+        "offer_guid": "26896AD4-161E-6720-9CE3-8CC4D1164F60"
+    }
+}
+</code>
+
+Где:\\
+''offer_guid'' - guid выбранной страховки или доприска с которой случилась ошибка\\
+
+При изменении туристов страховки автоматически меняется список туристов и у всех выбранных доп. рисков этой страховки.
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]

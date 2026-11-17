@@ -1,0 +1,6 @@
+=====Последовательность использования методов для бронирования страховок=====
+<note important>Функционал доступен с версии 2025.04</note>
+
+**Основная схема бронирования:**\\
+Insures_Prices -> Booking_Init -> Booking_GetInsurances -> Booking_SetInsurances -> Booking_UpdatePeople -> Booking_CalcClaim -> Booking_SaveClaim
+

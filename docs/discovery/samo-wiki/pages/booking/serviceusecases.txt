@@ -1,0 +1,8 @@
+=====Последовательность использования методов для бронирования доп.услуг=====
+<note important>Метод Booking_Init для бронирования только доп.услуг доступен с версии 2025.04</note>
+
+**Основная схема бронирования:**\\
+Services_Prices-> Booking_Init -> Booking_GetServices -> Booking_SetService -> Booking_UpdatePeople -> Booking_CalcClaim -> Booking_SaveClaim
+
+**Бронирование с дополнительным выбором страховок:**\\
+Services_Prices-> Booking_Init -> Booking_GetServices -> Booking_SetService -> Booking_GetInsurances → Booking_SetInsurances -> Booking_UpdatePeople -> Booking_CalcClaim -> Booking_SaveClaim

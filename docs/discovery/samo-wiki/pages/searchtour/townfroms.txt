@@ -1,0 +1,36 @@
+=====SearchTour_TOWNFROMS=====
+
+**Описание:**\\
+
+Возвращает все возможные города вылета, на которые рассчитаны цены.
+
+**Входные параметры:**\\
+
+Нет.
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data/>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_TOWNFROMS>
+  <items>
+    <item>
+      <id>2</id>
+      <name>Москва</name>
+      <stateFromKey>6</stateFromKey>
+      <stateFromName>Россия</stateFromName>
+    </item>
+    <item>
+      <id>16</id>
+      <name>Санкт-Петербург</name>
+      <stateFromKey>6</stateFromKey>
+      <stateFromName>Россия</stateFromName>
+    </item>
+  </items>
+</SearchTour_TOWNFROMS>
+</code>

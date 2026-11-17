@@ -1,0 +1,76 @@
+=====Booking_GetPeopleFields=====
+<note important>Функционал доступен с версии 2025.11</note>
+
+**Описание:**\\
+Получение списка полей туриста
+
+**Входные параметры:**\\
+
+''claim_guid'' - GUID заявки (''claim_guid'' из [[onlinest:api:Booking:Init|Booking_Init]])
+
+**Пример запроса:**\\
+
+Метод: GET\\
+URL: ''<api_url>&action=Booking_GetPeopleFields&claim_guid=D09A7FBF-CF2A-4607-B7AC-4F7303DAF69D''
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Booking_GetPeopleFields": [
+        {
+            "label": "Lastname",
+            "field_name": "lastname_lname",
+            "placeholder": "Lastname",
+            "group_name": "Personal data",
+            "sort": 30,
+            "type": "string",
+            "required": 1,
+            "mask": "",
+            "hint": "",
+            "min_length": "",
+            "max_length": "",
+            "pattern": "/^[A-Z]{0,32}$/i",
+            "error_message": "Только латинские буквы"
+        },
+        {
+            "label": "Firstname",
+            "field_name": "firstname_lname",
+            "placeholder": "Firstname",
+            "group_name": "Personal data",
+            "sort": 40,
+            "type": "string",
+            "required": 1,
+            "mask": "",
+            "hint": "",
+            "min_length": "",
+            "max_length": "",
+            "pattern": "/^[A-Z]{0,32}$/i",
+            "error_message": "Только латинские буквы"
+        },
+        ...
+    ]
+}
+</code>
+
+Где:\\
+
+''label'' - название поля для клиента\\
+''field_name'' - название параметра поля, который нужно передать далее в методы бронирования\\
+''placeholder'' - пример заполненного поля\\
+''group_name'' - название группы полей\\
+''sort'' - порядок полей\\
+''type'' - тип поля ([[onlinest:api:booking:fieldtypereference|Справочник]])\\
+''required'' - признак обязательности поля для валидации\\
+''mask'' - маска поля\\
+''hint'' - подсказка по заполнению поля\\
+''min_length'' - минимальная длина поля для валидации\\
+''max_length'' - максимальная длина поля для валидации\\
+''pattern'' - регулярное выражение для валидации\\
+''error_message'' - сообщение при ошибке валидации поля\\
+
+Пример возможного интерфейса ввода данных:
+
+{{ :onlinest:api:booking:get_people_fields_1.png?nolink |}}
+
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]

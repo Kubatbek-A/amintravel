@@ -1,0 +1,28 @@
+====== Yookassa_NewPayment ======
+
+Создание ссылки для оплаты заявки.\\
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**CLAIM** - Номер заявки.\\
+**MERCHANT** - Идентификатор мерчанта (merchant из [[onlinest:api:payvariant:list|PayVariant_List]]).\\
+**AMOUNT** - Сумма оплаты в валюте из [[onlinest:api:yookassa:paydata|]]\\
+RETURNURL - Ссылка возврата клиента из платёжной системы Юкасса. По умолчанию клиенты будут возвращаться в модуль "Просмотр заявки (для частных лиц)"
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Yookassa_NewPayment&CLAIM=89895&MERCHANT=36&AMOUNT=100
+
+**Результат:**\\
+
+<code javascript>
+{
+"Yookassa_NewPayment": {
+       "type": "redirect",
+       "redirect": "https://yoomoney.ru/checkout/payments/v2/contract/sbp?orderId=31571638-000f-5000-b000-1f21d35bb638",
+       "transaction": "31571638-000f-5000-b000-1f21d35bb638",
+       "receipt": "YOO15552"
+    }
+}
+</code>

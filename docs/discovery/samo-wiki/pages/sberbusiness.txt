@@ -1,0 +1,9 @@
+====== SberBusiness Online ======
+
+
+[[onlinest:api:SberBusiness:CheckAccess]]\\
+[[onlinest:api:SberBusiness:Authorization]]\\
+[[onlinest:api:SberBusiness:CreateToken]]\\
+[[onlinest:api:SberBusiness:PayData]]\\
+[[onlinest:api:SberBusiness:NewPayment]]\\
+[[onlinest:api:SberBusiness:GetPaymentStatus]]\\

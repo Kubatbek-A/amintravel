@@ -1,0 +1,56 @@
+=====Booking_SaveClaim=====
+<note important>Функционал доступен с версии 2024.11</note>
+
+**Описание:**\\
+
+Данный метод предназначен для финальной проверки корректности заявки и её бронирования. Данный метод требует заполнения данных туристов.
+
+**Входные параметры:**\\
+
+''claim_guid'' - GUID заявки (''claim_guid'' из [[onlinest:api:Booking:Init|Booking_Init]] или из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])\\
+''currency'' - id валюты (''id'' из [[onlinest:api:tickets:currencyes|Tickets_Currencies]])\\
+''comment'' - опциональный комментарий заказчика\\
+
+**Пример запроса:**\\
+
+Метод: POST\\
+URL: ''<api_url>&action=Booking_SaveClaim''
+
+Тело запроса (json):\\
+<code JavaScript>
+{
+    "claim_guid":"D290FD5D-71F9-4F5F-BA6B-893AF135F662",
+    "comment":"Комментарий заказчика",
+    "currency": 1
+}
+</code>
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Booking_SaveClaim": {
+        "price": "18142.35",
+        "currency_id": 1,
+        "currency_alias": "RUB",
+        "commission": "0",
+        "claim": 105569,
+        "claim_guid": "D290FD5D-71F9-4F5F-BA6B-893AF135F662",
+        "external_freight_note": "",
+        "external_freight_error": "",
+        "external_freight_message": ""
+    }
+}
+</code>
+
+Где:\\
+''price'' - стоимость заявки\\
+''currency_id'' - идентификатор валюты стоимости\\
+''currency_alias'' - код валюты стоимости\\
+''commission'' - величина комиссии агента\\
+''claim'' - id сохранённой заявки\\
+''claim_guid'' - guid сохранённой заявки\\
+''external_freight_note'' - примечание поставщика при бронировании GDS рейсов (при наличии)\\
+''external_freight_error'' - ошибка поставщика при бронировании GDS рейсов (при наличии)\\
+''external_freight_message'' - сообщение от поставщика при бронировании GDS рейсов (при наличии)\\
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]

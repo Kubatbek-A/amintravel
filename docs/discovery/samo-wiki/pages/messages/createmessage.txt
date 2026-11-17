@@ -1,0 +1,43 @@
+=====Messages_CreateMessage=====
+<note important>Функционал доступен с версии 2024.08</note>
+
+**Описание:**\\
+
+Создает сообщение\\
+С версии 2026.06 возможна передача файлов с сообщением.
+
+**Входные параметры:**\\
+
+**claim** - Идентификатор заявки (для фильтрации). Не является обязательным, если в профиле пользователя ИНТЕРНЕТ установлена опция "Возможность создания сообщения без заявки"\\
+**messageType** - идентификатор типа сообщения (для фильтрации, из поля messageTypeId ответа метода [[onlinest:api:messages:getmessagetypes|]]).\\
+**topic** - Идентификатор темы (для фильтрации).\\
+**text** - Текст сообщения\\
+newTopic - создать новую тему, даже если по данной заявке уже существует тема с указанным типом (0/1, **с версии 2025.04**)
+
+Для передачи файлов используйте заголовок Content-Type: multipart/form-data, а в форме передавайте список файлов: file[]=@"/C:/Downloads/file.pdf"
+
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+    <claim>89733</claim>
+    <messageType>1</messageType>
+    <topic>4437</topic>
+    <text>Ваш текст</text>
+    <newTopic>1</newTopic>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Messages_CreateMessage>
+    <items>
+        <item>
+             <messageId>1893</messageId>
+             <messageTopicId>8795</messageTopicId>
+        </item>
+    </items>
+</Messages_CreateMessage>
+</code>   

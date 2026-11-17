@@ -1,0 +1,34 @@
+====== Alfabank_SbpQrStatus ======
+
+**Получение входящих платежей**\\
+
+**Входные параметры:**\\
+\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**RECEIPT** -- Номер инвойса в системе САМО-Тур.\\
+
+**Пример:**\\
+
+GET [ONLINEURL]/export/default.php?samo_action=api&version=1.0&oauth_token=123456ABCD&type=json&action=Alfabank_SbpQrStatus&RECEIPT=TAB17871
+
+
+**Результат:**\\
+
+  * qrType -- Тип QR-кода
+  * qrStatus -- Статус оплаты по QR-коду
+  * transactionState -- Статус заказа. Допустимые значения:(CREATED - заказ создан; DECLINED - заказ отклонен; DEPOSITED - заказ оплачен)
+  * statusProcessed -- Статус платежа
+
+<code javascript>
+{
+   "Alfabank_SbpQrStatus": {
+         "payload": "https://qr.nspk.ru/AD10105UB3KA7GSA8HFR61LTGSKM5O7N",
+        "qrType": "DYNAMIC",
+        "qrStatus": "STARTED",
+        "transactionState": "CREATED",
+        "transactionStateExtension": "SBP_C2B_STARTED",
+        "statusProcessed": 0,
+        "error": "Платеж ещё не подтвержден"
+    },
+</code>

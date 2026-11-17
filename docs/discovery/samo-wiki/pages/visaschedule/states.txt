@@ -1,0 +1,40 @@
+=====VisaSchedule_STATES=====
+
+**Описание:**\\
+
+Возвращает страны, вылет в которые возможен из города с идентификатором {TOWNFROMINC}.
+
+**Входные параметры:**\\
+Жирным шрифтом выделены обязательные параметры.
+
+**TOWNFROMINC** - Идентификатор города отправления.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <TOWNFROMINC>2</TOWNFROMINC>
+</data>
+</code>
+
+**Результат:**\\
+
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<VisaSchedule_STATES>
+  <items>
+    <item>
+      <id>1867</id>
+      <name>Таиланд</name>
+      <stateISO>THA</stateISO>
+      <nameAlt>Thailand</nameAlt>
+    </item>
+    <item>
+      <id>6</id>
+      <name>Турция</name>
+      <stateISO>TUR</stateISO>
+      <nameAlt>Turkey</nameAlt>
+    </item>
+  </items>
+</VisaSchedule_STATES>
+</code>

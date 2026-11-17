@@ -1,0 +1,86 @@
+=====Hotels_ATTRIBUTES=====
+
+<note important>Функционал доступен в версии 2020.04 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает список "флагов", по **наличию** которых можно фильтровать список гостиниц в указанной стране.
+
+**Входные параметры:**\\
+
+**STATEINC** - Идентификатор страны (id из результатов [[onlinest:api:hotels:states]]) .\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Hotels_ATTRIBUTES>
+  <items>
+    <item>
+      <groupKey>2</groupKey>
+      <group>Вид</group>
+      <id>58</id>
+      <name>VIP</name>
+    </item>
+    <item>
+      <groupKey>2</groupKey>
+      <group>Вид</group>
+      <id>57</id>
+      <name>Рекомендуем</name>
+    </item>
+    <item>
+      <groupKey>2</groupKey>
+      <group>Вид</group>
+      <id>59</id>
+      <name>Семейный</name>
+    </item>
+    <item>
+      <groupKey>8</groupKey>
+      <group>Развлечения</group>
+      <id>34</id>
+      <name>Анимация</name>
+    </item>
+    <item>
+      <groupKey>8</groupKey>
+      <group>Развлечения</group>
+      <id>35</id>
+      <name>Дискотека</name>
+    </item>
+    <item>
+      <groupKey>10</groupKey>
+      <group>Спорт</group>
+      <id>44</id>
+      <name>Дайвинг</name>
+    </item>
+    <item>
+      <groupKey>10</groupKey>
+      <group>Спорт</group>
+      <id>36</id>
+      <name>Теннисный корт</name>
+    </item>
+    <item>
+      <groupKey>11</groupKey>
+      <group>Услуги</group>
+      <id>17</id>
+      <name>Обмен валюты</name>
+    </item>
+    <item>
+      <groupKey>11</groupKey>
+      <group>Услуги</group>
+      <id>20</id>
+      <name>Сауна</name>
+    </item>
+    <item>
+      <groupKey>11</groupKey>
+      <group>Услуги</group>
+      <id>16</id>
+      <name>Сейф</name>
+    </item>
+    <item>
+      <groupKey>11</groupKey>
+      <group>Услуги</group>
+      <id>26</id>
+      <name>Сувенирные магазины</name>
+    </item>
+  </items>
+</Hotels_ATTRIBUTES>
+</code>

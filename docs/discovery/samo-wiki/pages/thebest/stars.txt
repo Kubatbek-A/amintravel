@@ -1,0 +1,48 @@
+=====TheBest_STARS=====
+
+<note important>Функционал доступен в версии 2016.02 и более новых.</note>
+<note important>В версии 2018.10 добавлен обязательный параметр {PACKET}.</note>
+
+**Описание:**\\
+
+Возвращает возможные группы категорий гостиниц.
+
+**Входные параметры:**\\
+
+PACKET - тип пакета (0-полный пакет, 2-только проживание).\\
+TOWNFROMINC - Идентификатор города вылета.\\
+STATEINC - Идентификатор страны назначения.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <PACKET>0</PACKET>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <STATEINC>6</STATEINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<TheBest_STARS>
+  <items>
+    <item>
+      <id>4</id>
+      <name>4*</name>
+      <selected>1</selected>
+    </item>
+    <item>
+      <id>484</id>
+      <name>5*</name>
+      <selected></selected>
+    </item>
+    <item>
+      <id>14</id>
+      <name>HV-1</name>
+      <selected></selected>
+    </item>
+  </items>
+</TheBest_STARS>
+</code>

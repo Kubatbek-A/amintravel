@@ -1,0 +1,90 @@
+=====Booking. Список ошибок=====
+
+Ответ с ошибкой может быть в двух вариантах.\\
+
+Одиночная ошибка (json):\\
+<code JavaScript>
+{
+    "Booking_UpdateService": {
+        "error": 5000014,
+        "action": "Booking_UpdateService",
+        "message": "Not selected"
+    }
+}
+</code>
+
+Результат со списком ошибок (json):\\
+<code JavaScript>
+{
+    "Booking_UpdatePeople": {
+        "errors": [
+            {
+                "field": "hobby",
+                "error": 1000210,
+                "message": "Unknown field"
+            },
+            {
+                "field": "male",
+                "error": 1000206,
+                "message": "The field value does not match the possible options"
+            },
+            {
+                "field": "born",
+                "error": 1000205,
+                "message": "The field has an invalid date format"
+            },
+            {
+                "field": "vexpire",
+                "error": 1000205,
+                "message": "Check visa expiration date"
+            }
+        ]
+    }
+}
+</code>
+
+Где:\\
+''field'' - имя поля с ошибкой\\
+''error'' - код ошибки\\
+''message'' - расшифровка ошибки\\
+
+**Возможные ошибки:**
+^ Код ошибки ^ Сообщение ^ Расшифровка ^
+| -1 | DB Error | Общая ошибка работы с базой данных |
+| 1000002 | Internal server error | Произошла внутренняя ошибка сервиса |
+| 1000202 | Incorrect login or password | Неверный логин или пароль |
+| 1000204 | The field is required | Отсутствует необходимое поле |
+| 1000205 | The field has an invalid date format | Дата имеет неверный формат (не соответствует ISO 8601) YYYY-MM-DD|
+| 1000206 | The field has an invalid value | Невалидное значение поля (значение поля не прошло проверку по правилам поля) |
+| 1000207 | Minimum length of field is N signs | Значение поля меньше допустимой длины |
+| 1000208 | Maximum length of field is N signs | Значение поля больше допустимой длины |
+| 1000209 | Field value does not match the pattern | Значение поля не прошло проверку регулярного выражения |
+| 1000210 | Unknown field | Неизвестное поле (лишнее или ошибка в написании поля) |
+| 5000001 | Not found | Что-то не найдено |
+| 5000005 | Invalid booking GUID | Неверный GUID заявки (не существует или процесс бронирования начат под другим токеном) |
+| 5000006 | Invalid people key: 1 | Неверный ключ туриста. key туристов можно увидеть в ответе метода [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]] |
+| 5000007 | Incorrect people type | Попытка обновить данные туриста с отличающимся type. Например в ответе метода [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]] тип у туриста CHD, а передаётся турист с датой рождения, соответствующий типу ADL |
+| 5000008 | Booking timelimit. Do new Init | Истек таймлимит на бронирование (по умолчанию - 15 минут). Необходимо заново инициализировать процесс бронирования |
+| 5000010 | Invalid offer GUID | Неверный параметр offer_guid, отсутствующий в ответе методов [[onlinest:api:Booking:GetServices|Booking_GetServices]] или [[onlinest:api:Booking:GetFreightServices|Booking_GetFreightServices]] |
+| 5000011 | No flights selected | При бронировании из модуля поиска билетов предварительно не выбраны рейсы (см. метод [[onlinest:api:Booking:SetFreight|Booking_SetFreight]] |
+| 5000012 | Already selected | Услуга с указанным offer_guid уже добавлена в заявку |
+| 5000013 | Service is not available for people | Услуга не доступна для туриста |
+| 5000014 | Not selected | Услуга не добавлена в заявку (методом [[onlinest:api:Booking:SetService|Booking_SetService]]) |
+| 5000015 | Required service can not be deleted | Обязательная услуга не может быть удалена |
+| 5000016 | Already booked | Заявка с данным GUID уже забронирована. Необходимо заново инициализировать процесс бронирования |
+| 5000017 | Not calculated | Заявка не была пересчитана (методом [[onlinest:api:Booking:CalcClaim|Booking_CalcClaim]]) |
+| 5000018 | No people data | Не внесены данные туристов (методом [[onlinest:api:Booking:UpdatePeople|Booking_UpdatePeople]]) |
+| 5000019 | Incorrect people list| Неверно составлен список туристов для услуги |
+| 5000020 | The field has an incorrect date value | Дата не подходит под необходимые требования |
+| 5000021 | The field value does not match the possible options | Значение поля не подходит под набор допустимых значений |
+| 5000022 | The pattern has invalid format | Регулярное выражение составлено с ошибкой |
+| 5000024 | Invalid params | Ошибка работы с базой данных. переданы некорректные параметры. Обратитесь в службу поддержки. |
+| 5000025 | Oauth client not found | Токен, используемый для методов Auth_Login и Auth_RefreshToken не принадлежит служебному партнёру "Физические лица" |
+| 5000026 | Incorrect refresh token | Некорректный refresh token для метода Auth_RefreshToken |
+| 5000027 | Method is available for B2C token only | Метод (редактирование клиента) доступен только для токена, принадлежащего партнёру B2C. Для обычных токенов агентов данный метод не доступен |
+| 5000028 | Agency not found | Партнёр (агентство) не найдено. Используется в методах [[onlinest:api:partner:sendverificationcode|]], [[onlinest:api:partner:checkverificationcode|]] |
+| 5000029 | Request is already being processed. Try again later | Данный запрос уже выполняется. Используется в методах [[onlinest:api:partner:sendverificationcode|]], [[onlinest:api:booking:saveclaim|]] |
+| 5000030 | Invalid route point | Точка маршрута (город) не существует. Используется в методах списка альтернативных вариантов проживания |
+| 5000031 | Invalid route point | В данной точке маршрута нет других возможных вариантов проживания |
+| 5000032 | Fields validation error | Ошибка проверки полей, переданных в методе Booking_UpdatePeople. Например, передан некорректный срок действия документа, или указано невалидное значенеи поля |
+

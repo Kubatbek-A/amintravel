@@ -1,0 +1,170 @@
+=====TheBest_ALL=====
+
+<note important>Функционал доступен в версии 2016.02 и более новых.</note>
+<note important>В версии 2018.10 добавлен обязательный параметр {PACKET}.</note>
+
+**Описание:**\\
+
+Возвращает все доступные данные, в зависимости от входных параметров.
+
+**Входные параметры:**\\
+
+PACKET - тип пакета (0-полный пакет, 2-только проживание).\\
+TOWNFROMINC - Идентификатор города вылета\\
+STATEINC - Идентификатор страны назначения.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <PACKET>0</PACKET>
+  <TOWNFROMINC>6</TOWNFROMINC>
+  <STATEINC>2</STATEINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<TheBest_ALL>
+  <PACKETS>
+    <PACKET>
+      <id>1</id>
+      <name>Исключая гостиницы</name>
+    </PACKET>
+    <PACKET>
+      <id>2</id>
+      <name>Исключая рейсы</name>
+    </PACKET>
+    <PACKET>
+      <id>5</id>
+      <name>Переездной тур</name>
+    </PACKET>
+    <PACKET>
+      <id>0</id>
+      <name>Полный пакет</name>
+    </PACKET>
+    <PACKET>
+      <id>3</id>
+      <name>Экскурсионный тур</name>
+    </PACKET>
+  </PACKETS>
+  <TOWNFROMS>
+    <TOWNFROM>
+      <id>2</id>
+      <name>Москва</name>
+    </TOWNFROM>
+    <TOWNFROM>
+      <id>16</id>
+      <name>Санкт-Петербург</name>
+    </TOWNFROM>
+  </TOWNFROMS>
+  <STATES>
+    <STATE>
+      <stateISO></stateISO>
+      <id>1875</id>
+      <name>Денса</name>
+    </STATE>
+    <STATE>
+      <stateISO>THA</stateISO>
+      <id>1867</id>
+      <name>Таиланд</name>
+    </STATE>
+  </STATES>
+  <TOWNS>
+    <TOWN>
+      <id>5</id>
+      <name>Antalya</name>
+      <selected>1</selected>
+    </TOWN>
+  </TOWNS>
+  <STARS>
+    <STAR>
+      <sort>1</sort>
+      <id>487</id>
+      <name>4*</name>
+      <selected>1</selected>
+    </STAR>
+  </STARS>
+  <CURRENCIES>
+    <CURRENCY>
+      <id>3</id>
+      <name>euro</name>
+      <alias>EUR</alias>
+      <rates>
+        <rate>
+          <id>3</id>
+          <alias>EUR</alias>
+          <nominal>1</nominal>
+          <value>1</value>
+        </rate>
+        <rate>
+          <id>1</id>
+          <alias>RUB</alias>
+          <nominal>1</nominal>
+          <value>84.75</value>
+        </rate>
+        <rate>
+          <id>2</id>
+          <alias>USD</alias>
+          <nominal>1</nominal>
+          <value>1.09637775</value>
+        </rate>
+      </rates>
+      <selected></selected>
+    </CURRENCY>
+    <CURRENCY>
+      <id>1</id>
+      <name>ruble</name>
+      <alias>RUB</alias>
+      <rates>
+        <rate>
+          <id>3</id>
+          <alias>EUR</alias>
+          <nominal>1</nominal>
+          <value>0.01179941</value>
+        </rate>
+        <rate>
+          <id>1</id>
+          <alias>RUB</alias>
+          <nominal>1</nominal>
+          <value>1</value>
+        </rate>
+        <rate>
+          <id>2</id>
+          <alias>USD</alias>
+          <nominal>1</nominal>
+          <value>0.01293661</value>
+        </rate>
+      </rates>
+      <selected>1</selected>
+    </CURRENCY>
+    <CURRENCY>
+      <id>2</id>
+      <name>US dollar</name>
+      <alias>USD</alias>
+      <rates>
+        <rate>
+          <id>3</id>
+          <alias>EUR</alias>
+          <nominal>1</nominal>
+          <value>0.9120944</value>
+        </rate>
+        <rate>
+          <id>1</id>
+          <alias>RUB</alias>
+          <nominal>1</nominal>
+          <value>77.3</value>
+        </rate>
+        <rate>
+          <id>2</id>
+          <alias>USD</alias>
+          <nominal>1</nominal>
+          <value>1</value>
+        </rate>
+      </rates>
+      <selected></selected>
+    </CURRENCY>
+  </CURRENCIES>
+</TheBest_ALL>
+</code>

@@ -1,0 +1,59 @@
+=====Insures_All=====
+
+<note important>Функционал доступен в версии 2019.02 и более новых.</note>
+
+**Описание:**\\
+
+Список фильтров для поиска страховок.
+
+**Входные параметры:**\\
+
+STATEFROM - Идентификатор страны отправления.\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Insures_ALL>
+  <STATES>
+    <STATE>
+      <id>6689/id>
+      <name>Turkey</name>
+      <stateISO>TUR</stateISO>
+    </STATE>
+    <STATE>
+      <id>986</id>
+      <name>Yekrut</name>
+      <stateISO>RUT</stateISO>
+    </STATE>
+  </STATES>
+  <STATEFROM>
+    <STATEFROM>
+      <id>2</id>
+      <name>Russia</name>
+      <stateISO>RUS</stateISO>
+    </STATEFROM>
+    <STATEFROM>
+      <id>1900000000</id>
+      <name>Aissur</name>
+      <stateISO>SUR</stateISO>
+    </STATEFROM>
+  </STATEFROM>
+  <INSURETYPES>
+    <INSURETYPE>
+      <id>100200</id>
+      <name>Medical</name>
+      <isMedical>1</isMedical>
+    </INSURETYPE>
+  </INSURETYPES>
+  <CURRENCIES>
+    <CURRENCY>
+      <id>1</id>
+      <name>RUB</name>
+    </CURRENCY>
+    <CURRENCY>
+      <id>1900000000</id>
+      <name>BUR</name>
+    </CURRENCY>
+  </CURRENCIES>
+</Insures_ALL>
+</code>

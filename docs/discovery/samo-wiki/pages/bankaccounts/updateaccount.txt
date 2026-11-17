@@ -1,0 +1,46 @@
+=====BankAccounts_UpdateAccount=====
+<note important>Функционал доступен с версии 2024.02</note>
+
+**Описание:**\\
+
+Внесение изменений в банковский счёт
+
+**Входные параметры:**\\
+
+**ACCOUNT_ID** - Идентификатор счёта (''<AccountId>'' из результата [[onlinest:api:BankAccounts:CreateAccount|BankAccounts_CreateAccount]] или [[onlinest:api:BankAccounts:GetAccounts|BankAccounts_GetAccounts]] ).\\
+**ACCOUNT_NAME** - Название счёта.\\
+**ACCOUNT_NUMBER** - Расчётный счёт.\\
+**ACCOUNT_CURRENCY** - Валюта счёта (''<Currency>'' из результатов [[onlinest:api:BankAccounts:GetAccountCurrencies|BankAccounts_GetAccountCurrencies]]).\\
+**ACCOUNT_TYPE** - Тип счёта (''<AccountType>'' из результатов [[onlinest:api:BankAccounts:GetAccountTypes|BankAccounts_GetAccountTypes]]).\\
+**ACCOUNT_BANK** - Идентификатор банка. (''<Inc>'' из результатов [[onlinest:api:BankAccounts:GetBanks|BankAccounts_GetBanks]] или [[onlinest:api:BankAccounts:GetBankByBik|BankAccounts_GetBankByBik]]).\\
+
+**Необходимые права:**\\
+
+''edit_partner = 1''\\
+
+Значение права можно узнать из результатов [[onlinest:api:Permissions:GetPermissions|Permissions_GetPermissions]]\\ 
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+    <ACCOUNT_ID>179</ACCOUNT_ID>
+    <ACCOUNT_NAME>Расчётный счёт API01-01</ACCOUNT_NAME>
+    <ACCOUNT_NUMBER>1111111111-01</ACCOUNT_NUMBER>
+    <ACCOUNT_CURRENCY>2</ACCOUNT_CURRENCY>
+    <ACCOUNT_TYPE>2</ACCOUNT_TYPE>
+    <ACCOUNT_BANK>8659</ACCOUNT_BANK>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<BankAccounts_UpdateAccount>
+    <AccountId>179</AccountId>
+</BankAccounts_UpdateAccount>
+</code>
+
+**Обозначение тэгов:**\\
+
+''<AccountId>'' - Идентификатор изменённого счёта\\

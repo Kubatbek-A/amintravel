@@ -1,0 +1,54 @@
+=====SearchTour_MEALS=====
+
+**Описание:**\\
+
+Возвращает список групп питаний доступных для данного тура
+
+**Входные параметры:**\\
+**Жирным шрифтом** выделены обязательные параметры.
+
+**STATEINC** - Идентификатор страны пребывания.\\
+**TOWNFROMINC** - Идентификатор города отправления.\\
+Hotel - Идентификатор отеля. **(доступен с версии ver.2025.09)**\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <STATEINC>6</STATEINC>
+  <TOWNFROMINC>2</TOWNFROMINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<SearchTour_MEALS>
+  <items>
+    <item>
+      <id>126</id>
+      <name>AI</name>
+      <nameAlt>AI</nameAlt>
+      <selected></selected>
+    </item>
+    <item>
+      <id>2</id>
+      <name>BB</name>
+      <nameAlt>BB</nameAlt>
+      <selected></selected>
+    </item>
+    <item>
+      <id>3</id>
+      <name>FB</name>
+      <nameAlt>FB</nameAlt>
+      <selected></selected>
+    </item>
+    <item>
+      <id>124</id>
+      <name>HB</name>
+      <nameAlt>HB</nameAlt>
+      <selected></selected>
+    </item>
+  </items>
+</SearchTour_MEALS>
+</code>

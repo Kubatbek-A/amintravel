@@ -1,0 +1,169 @@
+=====FreightMonitor_FREIGHTS =====
+
+<note important>Функционал доступен в версии 2016.11 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает наличие мест на рейсах
+
+**Входные параметры:**\\
+
+SOURCE - Идентификатор города вылета.\\
+TARGET - Идентификатор города прилёта.\\
+CHECKIN - Дата вылета туда.\\
+CHECKOUT - Дата вылета обратно.\\
+AIRLINE - идентификатор авиакомпании.\\
+PLUS_MINUS - Диапазон дней для учёта при поиске дат вылета из SOURCE.\\
+PLUS_MINUS_BACK - Диапазон дней для учёта при поиске дат вылета из TARGET. Параметр доступен с версии ver.2020.04\\
+
+**Пример:**\\
+<code xml>
+<data>
+  <SOURCE>2</SOURCE>
+  <TARGET>7496.13258</TARGET>
+  <CHECKIN>20161212</CHECKIN>
+  <CHECKOUT>20161220</CHECKOUT>
+  <AIRLINE>107541</AIRLINE>
+  <PLUS_MINUS>5</PLUS_MINUS>
+  <PLUS_MINUS_BACK>3</PLUS_MINUS_BACK>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<FreightMonitor_FREIGHTS>
+  <direct>
+    <direct>
+      <date>20161212</date>
+      <key>21487</key>
+      <name>ТУДА: БЕЗ ПЕРЕЛЕТА</name>
+      <transportCompanyKey>1</transportCompanyKey>
+      <transportCompany>We Are</transportCompany>
+      <transportTypeKey>5</transportTypeKey>
+      <transportType>Boeing 777</transportType>
+      <departure>
+        <portKey>4</portKey>
+        <port>Domodedovo</port>
+        <portAlias>DME</portAlias>
+        <time></time>
+      </departure>
+      <arrival>
+        <portKey>13258</portKey>
+        <port>Якутск</port>
+        <portAlias></portAlias>
+        <time></time>
+      </arrival>
+      <places>
+        <place>
+          <class>econom</class>
+          <status>noplace</status>
+          <placeTotal></placeTotal>
+        </place>
+        <place>
+          <class>busines</class>
+          <status>noplace</status>
+          <placeTotal></placeTotal>
+        </place>
+        <place>
+          <class>comfort</class>
+          <status>noplace</status>
+          <placeTotal></placeTotal>
+        </place>
+        <place>
+          <class>premium</class>
+          <status>noplace</status>
+          <placeTotal></placeTotal>
+        </place>
+      </places>
+    </direct>
+  </direct>
+  <back>
+    <back>
+      <date>20161220</date>
+      <key>21488</key>
+      <name>ОБРАТНО: БЕЗ ПЕРЕЛЕТА</name>
+      <transportCompanyKey>1</transportCompanyKey>
+      <transportCompany>We Are</transportCompany>
+      <transportTypeKey>5</transportTypeKey>
+      <transportType>Boeing 777</transportType>
+      <departure>
+        <portKey>13258</portKey>
+        <port>Якутск</port>
+        <portAlias></portAlias>
+        <time></time>
+      </departure>
+      <arrival>
+        <portKey>4</portKey>
+        <port>Domodedovo</port>
+        <portAlias>DME</portAlias>
+        <time></time>
+      </arrival>
+      <places>
+        <place>
+          <class>econom</class>
+          <status>noplace</status>
+          <placeTotal></placeTotal>
+        </place>
+        <place>
+          <class>busines</class>
+          <status>noplace</status>
+          <placeTotal></placeTotal>
+        </place>
+        <place>
+          <class>comfort</class>
+          <status>noplace</status>
+          <placeTotal></placeTotal>
+        </place>
+        <place>
+          <class>premium</class>
+          <status>noplace</status>
+          <placeTotal></placeTotal>
+        </place>
+      </places>
+    </back>
+    <back>
+      <date>20161220</date>
+      <key>21486</key>
+      <name>SU 6668</name>
+      <transportCompanyKey>10</transportCompanyKey>
+      <transportCompany>Aeroflot</transportCompany>
+      <transportTypeKey>3</transportTypeKey>
+      <transportType>BOEING-757</transportType>
+      <departure>
+        <portKey>13258</portKey>
+        <port>Якутск</port>
+        <portAlias></portAlias>
+        <time></time>
+      </departure>
+      <arrival>
+        <portKey>4</portKey>
+        <port>Domodedovo</port>
+        <portAlias>DME</portAlias>
+        <time></time>
+      </arrival>
+      <places>
+        <place>
+          <class>econom</class>
+          <status>yesplace</status>
+          <placeTotal></placeTotal>
+        </place>
+        <place>
+          <class>busines</class>
+          <status>noplace</status>
+          <placeTotal></placeTotal>
+        </place>
+        <place>
+          <class>comfort</class>
+          <status>noplace</status>
+          <placeTotal></placeTotal>
+        </place>
+        <place>
+          <class>premium</class>
+          <status>noplace</status>
+          <placeTotal></placeTotal>
+        </place>
+      </places>
+    </back>
+  </back>
+</FreightMonitor_FREIGHTS>
+</code>

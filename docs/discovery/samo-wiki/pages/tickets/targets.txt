@@ -1,0 +1,61 @@
+=====Tickets_TARGETS=====
+
+**Описание:**\\
+
+Возвращает все возможные аэропорты прибытия рейсов в турах вида [[samotour:manual:tour:tickets|"только авиабилеты"]].
+
+**Входные параметры:**\\
+
+**SOURCE** - Идентификатор аэропорта вылета (id из результатов [[onlinest:api:tickets:sources|Tickets_Sources]]) .\\
+SUGGEST - подстрока для поиска названия аэропорта (не менее трёх символов) **(доступно с версии 2019.1)** \\
+WITH_CHARTER - результат включает чартерные рейсы (по умолчанию - 1) **(доступно с версии 2020.04)** \\
+WITH_REGULAR - результат включает регулярные рейсы (по умолчанию - 1) **(доступно с версии 2020.04)** \\
+TRANSPORTTYPE - тип транспорта (id из результатов [[onlinest:api:tickets:transporttypes|Tickets_Transporttypes]]) **(доступно с версии 2021.03)** \\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <SOURCE>2</SOURCE>
+  <TRANSPORTTYPE>301</TRANSPORTTYPE>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Tickets_TARGETS>
+  <items>
+    <item>
+      <id>4295.13</id>
+      <name>Bangkok (BKK Apt)</name>
+      <townKey>4295</townKey>
+      <townIATA>BKK</townIATA>
+      <stateKey>1867</stateKey>
+      <stateISO>TH-10</stateISO>
+      <portKey>13</portKey>
+      <portAlias>BKK</portAlias><!-- С версии 2018.02 -->
+      <is_port>1</is_port>
+      <stateName>Thailand</stateName>
+      <townName>Bangkok</townName>
+      <portName>BKK Apt</portName>
+      <townPortName>Bangkok (BKK Apt)</townPortName>
+    </item>
+    <item>
+      <id>4294.14</id>
+      <name>Pattaya (PTT Airport)</name>
+      <townKey>4294</townKey>
+      <townIATA>UPT</townIATA>
+      <stateKey>1867</stateKey>
+      <stateISO>TH-10</stateISO>
+      <portKey>14</portKey>
+      <is_port>1</is_port>
+      <portAlias>PTT</portAlias><!-- С версии 2018.02 -->
+      <stateName>Thailand</stateName>
+      <townName>Pattaya</townName>
+      <portName>PTT Airport</portName>
+      <townPortName>Pattaya (PTT Airport)</townPortName>
+    </item>
+  </items>
+</Tickets_TARGETS>
+</code>

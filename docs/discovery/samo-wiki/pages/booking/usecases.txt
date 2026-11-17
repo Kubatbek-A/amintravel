@@ -1,0 +1,13 @@
+=====Последовательность использования методов=====
+<note important>Функционал доступен с версии 2024.11</note>
+
+**Основная схема бронирования:**\\
+Booking_Init -> Booking_GetFreights -> Booking_SetFreight -> Booking_UpdatePeople -> Booking_CalcClaim -> Booking_SaveClaim
+
+**Бронирование с выбором услуг:**\\
+Booking_Init -> Booking_GetFreights -> Booking_SetFreight -> Booking_GetServices/Booking_GetFreightServices -> Booking_SetService -> Booking_UpdatePeople -> Booking_CalcClaim -> Booking_SaveClaim
+
+
+
+
+

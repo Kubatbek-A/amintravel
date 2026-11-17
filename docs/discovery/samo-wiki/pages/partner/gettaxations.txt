@@ -1,0 +1,27 @@
+====== Partner_GetTaxations======
+
+<note important>Функционал доступен с версии 2025.02</note>
+
+**Описание:**\\
+
+Список схем налогообложения\\
+
+
+**Входные параметры:**\\
+**StateFrom** - Необязательный параметр. Фильтр по коду государства.\\
+
+**Результат:**\\
+<code xml>
+<Partner_GetTaxations>
+    <items>
+        <item>
+            <Inc>1</Inc>
+            <Name>Общая схема налогообложения</Name>
+        </item>
+        <item>
+            <Inc>2</Inc>
+            <Name>Упрощенная схема налогообложения</Name>
+        </item>
+    </items>
+</Partner_GetTaxations>
+</code>

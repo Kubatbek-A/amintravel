@@ -1,0 +1,55 @@
+=====Hotels_PHOTOS=====
+
+<note important>Функционал доступен в версии 2020.04 и более новых.</note>
+
+**Описание:**\\
+
+Возвращает ссылки на фотографии отелей.
+
+**Входные параметры:**\\
+
+**HOTELS** - Идентификаторы гостиниц через запятую (id из результатов [[onlinest:api:hotels:result]]) .\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Hotels_PHOTOS>
+  <items>
+    <item>
+      <hotelKey>311517</hotelKey>
+      <photos/><!-- для этой гостиницы изображений не найдено -->
+    </item>  
+    <item>
+      <hotelKey>286789</hotelKey>
+      <photos>
+        <photo>
+          <url>http://touroperator.tld/data/hotel/286789_3_photo_35574582.jpg</url>
+          <note>вид сверху</note>
+        </photo>
+        <photo>
+          <url>http://touroperator.tld/data/hotel/286789_4_photo_35574584.jpg</url>
+          <note>вид слева</note>
+        </photo>
+        <photo>
+          <url>http://touroperator.tld/data/hotel/286789_5_photo_35574586.jpg</url>
+          <note>вид на город</note>
+        </photo>
+      </photos>
+    </item>
+    <item>
+      <hotelKey>827411</hotelKey>
+      <photos>
+        <photo>
+          <url>http://touroperator.tld/data/hotel/827411_1_photo_17267133.jpg</url>
+          <note>ресепшн</note>
+        </photo>
+        <photo>
+          <url>http://touroperator.tld/data/hotel/827411_2_photo_17267135.jpg</url>
+          <note>у ворот</note>
+        </photo>
+      </photos>
+    </item>
+  </items>
+</Hotels_PHOTOS>
+
+</code>

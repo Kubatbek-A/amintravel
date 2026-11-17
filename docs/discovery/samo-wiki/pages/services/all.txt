@@ -1,0 +1,93 @@
+=====Services_All=====
+
+<note important>Функционал доступен в версии 2019.06 и более новых.</note>
+
+**Описание:**\\
+
+Список фильтров для поиска услуг.
+
+**Входные параметры:**\\
+
+**TYPE** - идентификатор типа услуги (id из результатов [[onlinest:api:services:types|Services_Types]]) .\\
+**STATEFROM** - Идентификатор страны отправления.\\
+**STATEINC** - Идентификатор страны оказания услуги.\\
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<Services_ALL>
+  <TYPES>
+    <TYPE>
+      <id>1</id>
+      <name>Transfer</name>
+    </TYPE>
+    <TYPE>
+      <id>2</id>
+      <name>Excursion</name>
+    </TYPE>
+  </TYPES>
+  <CURRENCIES>
+    <CURRENCY>
+      <id>1</id>
+      <name>RUB</name>
+      <currencyISO>RUB</currencyISO>
+    </CURRENCY>
+    <CURRENCY>
+      <id>2</id>
+      <name>USD</name>
+      <currencyISO>USD</currencyISO>
+    </CURRENCY>
+  </CURRENCIES>
+  <STATEFROM>
+    <STATEFROM>
+      <id>2</id>
+      <name>Russia</name>
+      <stateISO>RUS</stateISO>
+    </STATEFROM>
+  </STATEFROM>
+  <STATES>
+    <STATE>
+      <id>-2147483647</id>
+      <name>All</name>
+      <stateISO></stateISO>
+    </STATE>
+    <STATE>
+      <id>11421</id>
+      <name>Neverland</name>
+      <stateISO>NLD</stateISO>
+    </STATE>
+  </STATES>
+  <ATTRIBUTES>
+    <ATTRIBUTE>
+      <id>1</id>
+      <name>Airport - Hotel</name>
+    </ATTRIBUTE>
+    <ATTRIBUTE>
+      <id>2</id>
+      <name>Hotel - Airport</name>
+    </ATTRIBUTE>
+  </ATTRIBUTES>
+  <TOWNS>
+    <TOWN>
+      <id>-2147483647</id>
+      <name>All</name>
+    </TOWN>
+    <TOWN>
+      <id>57047</id>
+      <name>Sycamore Valley</name>
+    </TOWN>
+  </TOWNS>
+  <TRANSFERSOURCES>
+      <id>38</id>
+      <name>BRS</name>
+      <pointtype>2</pointtype>
+      <pointtypeName>airport</pointtypeName>
+  </TRANSFERSOURCES>
+  <TRANSFERTARGETS>
+      <id>49</id>
+      <name>Кемер</name>
+      <pointtype>2</pointtype>
+      <pointtypeName>Antalya Airport, код IATA: AYT</pointtypeName>
+  </TRANSFERTARGETS>
+</Services_ALL>
+</code>

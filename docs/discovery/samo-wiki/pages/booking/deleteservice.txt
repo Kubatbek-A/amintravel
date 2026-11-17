@@ -1,0 +1,38 @@
+=====Booking_DeleteService=====
+<note important>Функционал доступен с версии 2024.11</note>
+
+**Описание:**\\
+
+Данный метод служит для удаления ранее добавленной услуги из заявки. Нельзя удалить обязательную услугу.
+
+**Входные параметры:**\\
+
+''claim_guid'' - GUID заявки (''claim_guid'' из [[onlinest:api:Booking:Init|Booking_Init]] или из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])\\
+''offer_guid'' - GUID услуги (''offer_guid'' из [[onlinest:api:Booking:GetClaimInfo|Booking_GetClaimInfo]])\\
+
+**Пример запроса:**\\
+
+Метод: POST\\
+URL: ''<api_url>&action=Booking_DeleteService''
+
+Тело запроса (json):\\
+<code JavaScript>
+{
+    "claim_guid":"C565E7F4-C794-44AB-8F89-4659A33EA0F6",
+    "offer_guid":"E0C7ABC8-990D-4812-B0CD-510FDE8CC5D0"
+}
+</code>
+
+Результат (json):\\
+<code JavaScript>
+{
+    "Booking_SetService": {
+        "success": 1
+    }
+}
+</code>
+
+Где:\\
+''success'' - результат выполнения метода (1 - успех)
+
+[[onlinest:api:Booking:Errors|Список возможных ошибок]]

@@ -1,0 +1,45 @@
+=====TheBest_TOWNS=====
+
+<note important>Функционал доступен в версии 2016.02 и более новых.</note>
+<note important>В версии 2018.10 добавлен обязательный параметр {PACKET}.</note>
+
+**Описание:**\\
+
+Возвращает доступные города.
+
+**Входные параметры:**\\
+
+PACKET - тип пакета (0-полный пакет, 2-только проживание).\\
+TOWNFROMINC - Идентификатор города вылета.\\
+STATEINC - Идентификатор страны назначения.\\
+
+**Пример:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<data>
+  <PACKET>0</PACKET>
+  <TOWNFROMINC>2</TOWNFROMINC>
+  <STATEINC>6</STATEINC>
+</data>
+</code>
+
+**Результат:**\\
+<code xml>
+<?xml version="1.0" encoding="utf-8"?>
+<TheBest_TOWNS>
+  <items>
+    <item>
+      <id>14</id>
+      <name>Abu-Dhabi</name>
+    </item>
+    <item>
+      <id>5</id>
+      <name>Antalya</name>
+    </item>
+    <item>
+      <id>4302</id>
+      <name>Belek</name>
+    </item>
+  </items>
+</TheBest_TOWNS>
+</code>
