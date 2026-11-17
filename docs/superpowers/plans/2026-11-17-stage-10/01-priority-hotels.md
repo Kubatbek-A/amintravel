@@ -756,3 +756,895 @@ git log --oneline -1 | cut -c1-7
 ```
 
 Настоящий вывод: (заполняется при применении).
+
+---
+### Task 3: Таблица `priority_hotels` и начальное наполнение (миграция 0053)
+
+**Files:**
+- Create: `apps/api/drizzle/0053_priority_hotels.sql`, `apps/api/drizzle/meta/0053_snapshot.json` (drizzle-kit), `apps/api/test/priority-hotels-tables.int-spec.ts`
+- Modify: `apps/api/src/db/schema.ts`, `apps/api/drizzle/meta/_journal.json` (drizzle-kit), `apps/api/test/migrate.int-spec.ts`, `apps/api/test/database.int-spec.ts`, `apps/api/test/schema.int-spec.ts`, `apps/api/test/hotel-tables.int-spec.ts`, `apps/api/test/deals-transfer.int-spec.ts`
+
+**Правила разбора списков** (данные — в миграции ниже, строка за строкой; повторная проверка — по пяти файлам владельца):
+
+- ⭐ и ✔️ → `first`. «(устаревший)» → `last`, заметка «устаревший»; «(В ОЧЕНЬ КРАЙНЕМ СЛУЧАЕ)» → `last`, «в очень крайнем случае»; «КРАЙНИЙ СЛУЧАЙ» → `last`, «крайний случай».
+- Сегмент — по заголовку раздела или пометке в строке: «средние и выше среднего» → `middle`; «премиум», «ПРЕМИУМ» → `premium`; «LUX» → `lux`; «бюджетные» → `budget`; без пометки — пусто. Palm Jumeirah (заголовок «LUX») → `lux`, подраздел «НА СТВОЛЕ» → пусто; Madinat Jumeirah (четыре отеля) и Burj Al Arab → `lux`. «ПРЕМИУМ СТАРЫЙ ОТЕЛЬ» → `premium` + заметка «старый отель» (не `last`).
+- Заметки: «молодёжный отель», «новый», «компактная территория», «апартаменты» (APARTMENT), «апартаменты делюкс» (APARTMENT DELUXE), «3,5 км от пляжа», «3 км от пляжа», «2 км от пляжа», «пляж через дорогу, 250 м», «в стиле французского дворца 17-го века».
+- Только для взрослых: «18+» → 18, «ADULTS ONLY 16+» → 16, «ADULTS ONLY 12+» → 12, «Adult Only» без возраста → 18.
+- «сеть отелей X», «СЕТЬ ОТЕЛЕЙ X» → `chain`. «(ex. …)» → `aliases`.
+- Название: без звёзд («5*», «5 *****», «4*+», «4 **», «5 ***», хвостовое «5»), хвостовых точек, «//», «./», «'», «*» после названия, лишних пробелов; «(The)» / «(THE)» в конце — в начало: «The Naka Phuket».
+- Курорт: район в скобках, иначе заголовок раздела: Турция — «Кемер», «Белек», «Анталья», «Аланья», «Сиде», с районом «Аланья, Тюрклер», «Сиде, Манавгат», «Сиде, Кумкой», «Сиде, Соргун»; ОАЭ — «Дубай, Al Barsha», «Дубай, Business Bay», «Дубай, Downtown», «Дубай, Dubai Marina», «Дубай, Jumeirah» (у строк с «(Jumeirah)»), «Дубай, Palm Jumeirah», «Дубай, Palm Jumeirah, ствол», «Дубай, Madinat Jumeirah», «Абу-Даби, Corniche», «Абу-Даби, Saadiyat», «Абу-Даби, Yas Island», «Рас-эль-Хайма»; Таиланд — «Пхукет, Патонг», «Пхукет, Камала», «Пхукет, Карон», «Пхукет, Ката», «Пхукет, Банг Тао», «Паттайя, Центральная Паттайя»; Вьетнам — «Нячанг», «Дананг», «Фукуок» и «Фукуок, Duong To», «Фукуок, Duong Dong», «Фукуок, Bai Truong», «Фукуок, Ganh Dau», «Фукуок, An Thoi».
+- Повторы — одна строка: Movenpick Resort Al Marjan Island (с ✔️), Thavorn Beach Village & Spa (Патонг, `premium`, «старый отель»; строка Камалы без пометок).
+- Пропущены: пустые заголовки Паттайи «СЕВЕРНАЯ ПАТТАЙЯ», «ДЖОМТЬЕН», «ВОНГАМАТ», «НА ДЖОМТЬЕН» — владелец список не дописал.
+
+Итого строк: Турция 89 (из них сетей 6), ОАЭ 124, Таиланд 84, Вьетнам 69 (сеть 1) — 366.
+
+- [ ] **Step 1: Написать падающий тест**
+
+Создайте `apps/api/test/priority-hotels-tables.int-spec.ts`:
+
+```ts
+import {
+  PRIORITY_HOTEL_ALIASES_MAX as CONTRACT_ALIASES_MAX,
+  PRIORITY_HOTEL_COUNTRY_MAX as CONTRACT_COUNTRY_MAX,
+  PRIORITY_HOTEL_KINDS as CONTRACT_KINDS,
+  PRIORITY_HOTEL_NAME_MAX as CONTRACT_NAME_MAX,
+  PRIORITY_HOTEL_NOTE_MAX as CONTRACT_NOTE_MAX,
+  PRIORITY_HOTEL_RESORT_MAX as CONTRACT_RESORT_MAX,
+  PRIORITY_HOTEL_SEGMENTS as CONTRACT_SEGMENTS,
+} from '@amin/contracts';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { runMigrations } from '../src/db/migrate.js';
+import {
+  PRIORITY_HOTEL_ALIASES_MAX,
+  PRIORITY_HOTEL_COUNTRY_MAX,
+  PRIORITY_HOTEL_KINDS,
+  PRIORITY_HOTEL_NAME_MAX,
+  PRIORITY_HOTEL_NOTE_MAX,
+  PRIORITY_HOTEL_RESORT_MAX,
+  PRIORITY_HOTEL_SEGMENTS,
+} from '../src/db/schema.js';
+import { createDatabase, dropDatabase } from './support/db-admin.js';
+import { reopenMigrationsFrom } from './support/migrations.js';
+
+/** The constraint a statement broke; undefined when it went through. */
+async function brokenConstraint(work: Promise<unknown>): Promise<string | undefined> {
+  try {
+    await work;
+    return undefined;
+  } catch (error) {
+    if (error instanceof pg.DatabaseError) return error.constraint;
+    throw error;
+  }
+}
+
+interface SeededRow {
+  country: string;
+  resort: string | null;
+  name: string;
+  kind: string;
+  aliases: string[];
+  segment: string | null;
+  first: boolean;
+  last: boolean;
+  adults_only_from: number | null;
+  note: string | null;
+  active: boolean;
+}
+
+/**
+ * The table of the agency's hotels (migration 0053, stage 10, part 1): the owner's five lists as
+ * its first rows, its checks, and a second run that writes nothing. A database of its own.
+ */
+describe('the table of the agency hotels', () => {
+  const created: string[] = [];
+  let url: string;
+  let client: pg.Client;
+
+  beforeAll(async () => {
+    const database = await createDatabase(inject('adminUrl'), 'amin_migrate');
+    created.push(database.name);
+    url = database.url;
+    await runMigrations(url);
+    client = new pg.Client({ connectionString: url });
+    await client.connect();
+  });
+
+  afterAll(async () => {
+    await client.end();
+    await Promise.all(created.map((name) => dropDatabase(inject('adminUrl'), name)));
+  });
+
+  const rowOf = async (country: string, name: string): Promise<SeededRow | undefined> =>
+    (
+      await client.query<SeededRow>(
+        'SELECT country, resort, name, kind, aliases, segment, first, last, adults_only_from, note, active FROM priority_hotels WHERE country = $1 AND name = $2',
+        [country, name],
+      )
+    ).rows[0];
+
+  it('has the kinds, the segments and the limits of the contract', () => {
+    expect([...PRIORITY_HOTEL_KINDS]).toEqual([...CONTRACT_KINDS]);
+    expect([...PRIORITY_HOTEL_SEGMENTS]).toEqual([...CONTRACT_SEGMENTS]);
+    expect([
+      PRIORITY_HOTEL_COUNTRY_MAX,
+      PRIORITY_HOTEL_RESORT_MAX,
+      PRIORITY_HOTEL_NAME_MAX,
+      PRIORITY_HOTEL_NOTE_MAX,
+      PRIORITY_HOTEL_ALIASES_MAX,
+    ]).toEqual([
+      CONTRACT_COUNTRY_MAX,
+      CONTRACT_RESORT_MAX,
+      CONTRACT_NAME_MAX,
+      CONTRACT_NOTE_MAX,
+      CONTRACT_ALIASES_MAX,
+    ]);
+  });
+
+  it('starts with the five lists of the owner: rows by country, the chains, the marks', async () => {
+    const { rows } = await client.query<{
+      country: string;
+      rows: number;
+      chains: number;
+      first: number;
+      last: number;
+      adults: number;
+    }>(
+      `SELECT country, count(*)::int AS rows, count(*) FILTER (WHERE kind = 'chain')::int AS chains,
+         count(*) FILTER (WHERE first)::int AS first, count(*) FILTER (WHERE last)::int AS last,
+         count(*) FILTER (WHERE adults_only_from IS NOT NULL)::int AS adults
+       FROM priority_hotels GROUP BY country ORDER BY country`,
+    );
+    expect(rows).toEqual([
+      { country: 'Вьетнам', rows: 69, chains: 1, first: 5, last: 0, adults: 0 },
+      { country: 'ОАЭ', rows: 124, chains: 0, first: 38, last: 3, adults: 0 },
+      { country: 'Таиланд', rows: 84, chains: 0, first: 7, last: 2, adults: 4 },
+      { country: 'Турция', rows: 89, chains: 6, first: 30, last: 3, adults: 1 },
+    ]);
+    const { rows: everyRow } = await client.query<{ bad: number }>(
+      `SELECT count(*)::int AS bad FROM priority_hotels
+       WHERE NOT active OR name ~ '[*⭐✔]|\\.$|//|''' OR name <> btrim(name) OR name ~ '  '`,
+    );
+    expect(everyRow).toEqual([{ bad: 0 }]);
+  });
+
+  it('keeps what each line of the lists says', async () => {
+    expect(await rowOf('Турция', 'CORENDON PLAYA KEMER')).toEqual({
+      country: 'Турция',
+      resort: 'Кемер',
+      name: 'CORENDON PLAYA KEMER',
+      kind: 'hotel',
+      aliases: [],
+      segment: 'middle',
+      first: true,
+      last: false,
+      adults_only_from: null,
+      note: 'молодёжный отель',
+      active: true,
+    });
+    expect(await rowOf('Турция', 'ORANGE COUNTY RESORT KEMER')).toMatchObject({
+      adults_only_from: 18,
+      segment: 'middle',
+    });
+    expect(await rowOf('Турция', 'RIXOS SUNGATE')).toMatchObject({
+      last: true,
+      first: false,
+      note: 'устаревший',
+      segment: 'premium',
+    });
+    expect(await rowOf('Турция', 'RIXOS')).toMatchObject({ kind: 'chain', first: true });
+    expect(await rowOf('Турция', 'RAI PREMIUM TEKIROVA')).toMatchObject({
+      aliases: ['QUEENS PARK RAI TEKIROVA'],
+    });
+    expect(await rowOf('Турция', 'RUBI PLATINUM SIGN')).toMatchObject({
+      resort: 'Аланья, Тюрклер',
+    });
+    expect(await rowOf('ОАЭ', 'Citymax Hotel Al Barsha New')).toMatchObject({
+      last: true,
+      note: 'в очень крайнем случае',
+      resort: 'Дубай, Al Barsha',
+    });
+    expect(await rowOf('ОАЭ', 'Movenpick Resort Al Marjan Island')).toMatchObject({
+      first: true,
+    });
+    expect(await rowOf('ОАЭ', 'Atlantis The Palm Dubai')).toMatchObject({
+      first: true,
+      segment: 'lux',
+    });
+    expect(await rowOf('ОАЭ', 'NH Collection Dubai The Palm')).toMatchObject({
+      first: true,
+      segment: null,
+      resort: 'Дубай, Palm Jumeirah, ствол',
+    });
+    expect(await rowOf('ОАЭ', 'Burj Al Arab')).toMatchObject({ segment: 'lux' });
+    expect(await rowOf('ОАЭ', 'Marina View Hotel Apartments')).toMatchObject({
+      first: true,
+      note: 'апартаменты',
+    });
+    expect(await rowOf('Таиланд', 'Thavorn Beach Village & Spa')).toMatchObject({
+      resort: 'Пхукет, Патонг',
+      segment: 'premium',
+      note: 'старый отель',
+      last: false,
+    });
+    expect(await rowOf('Таиланд', 'SUNPRIME KAMALA BEACH')).toMatchObject({ adults_only_from: 16 });
+    expect(await rowOf('Таиланд', 'THE SIS KATA RESORT')).toMatchObject({ adults_only_from: 12 });
+    expect(await rowOf('Таиланд', 'Sole Mio Boutique Hotel & Wellness')).toMatchObject({
+      adults_only_from: 18,
+    });
+    expect(await rowOf('Таиланд', 'Days Inn by Wyndham Patong Beach Phuket')).toMatchObject({
+      last: true,
+      note: 'крайний случай',
+    });
+    expect(await rowOf('Вьетнам', 'Vinpearl')).toMatchObject({
+      kind: 'chain',
+      segment: 'premium',
+    });
+    expect(await rowOf('Вьетнам', 'Anvista Hotel')).toMatchObject({ segment: 'budget' });
+    expect(await rowOf('Вьетнам', 'Muong Thanh Luxury Phu Quoc Hotel')).toMatchObject({
+      resort: 'Фукуок, Duong To',
+      note: 'пляж через дорогу, 250 м',
+    });
+    expect(await rowOf('Вьетнам', 'Wink Hotel Danang Centre')).toMatchObject({
+      note: '3,5 км от пляжа',
+    });
+  });
+
+  it('refuses a row advised first and last, another kind or segment, a name twice in a country', async () => {
+    const insert = (columns: string, values: string) =>
+      brokenConstraint(client.query(`INSERT INTO priority_hotels (${columns}) VALUES (${values})`));
+
+    expect(await insert('country, name, first, last', `'Турция', 'X', true, true`)).toBe(
+      'priority_hotels_mark_check',
+    );
+    expect(await insert('country, name, kind', `'Турция', 'X', 'resort'`)).toBe(
+      'priority_hotels_kind_check',
+    );
+    expect(await insert('country, name, segment', `'Турция', 'X', 'cheap'`)).toBe(
+      'priority_hotels_segment_check',
+    );
+    expect(await insert('country, name, adults_only_from', `'Турция', 'X', 0`)).toBe(
+      'priority_hotels_age_check',
+    );
+    expect(await insert('country, name', `'Турция', ''`)).toBe('priority_hotels_texts_check');
+    expect(
+      await insert('country, name, aliases', `'Турция', 'X', ARRAY['a','b','c','d','e','f']`),
+    ).toBe('priority_hotels_aliases_check');
+    expect(await insert('country, name', `'турция', 'lago hotel'`)).toBe(
+      'priority_hotels_country_name_key',
+    );
+    expect(await insert('country, name', `'ОАЭ', 'LAGO HOTEL'`)).toBeUndefined();
+    await client.query(`DELETE FROM priority_hotels WHERE country = 'ОАЭ' AND name = 'LAGO HOTEL'`);
+  });
+
+  it('runs again without writing a row: neither one deleted nor one changed comes back', async () => {
+    await client.query(`DELETE FROM priority_hotels WHERE name = 'LAGO HOTEL'`);
+    await client.query(`UPDATE priority_hotels SET note = 'правка менеджера' WHERE name = 'RIXOS'`);
+    const before = (await client.query('SELECT count(*)::int AS rows FROM priority_hotels')).rows;
+
+    const reopened = await reopenMigrationsFrom(client, '0053_priority_hotels');
+    expect(await runMigrations(url)).toEqual({ applied: reopened });
+
+    expect((await client.query('SELECT count(*)::int AS rows FROM priority_hotels')).rows).toEqual(
+      before,
+    );
+    expect(await rowOf('Турция', 'RIXOS')).toMatchObject({ note: 'правка менеджера' });
+    expect(await rowOf('Турция', 'LAGO HOTEL')).toBeUndefined();
+  });
+});
+```
+
+Run: `pnpm vitest run apps/api/test/priority-hotels-tables.int-spec.ts`
+
+Expected: FAIL — нет `PRIORITY_HOTEL_KINDS` в `schema.ts`, нет таблицы. Настоящий вывод: `Test Files  1 failed (1)`, `Tests  5 failed (5)` (нет констант схемы и таблицы).
+
+- [ ] **Step 2: Таблица в схеме**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/db/schema.ts', [
+    ("export type DestinationCalendarRow = typeof destinationCalendar.$inferSelect;\n",
+     "export type DestinationCalendarRow = typeof destinationCalendar.$inferSelect;\n"
+     "\n"
+     "/**\n"
+     " * The agency's hotels (stage 10, part 1): `PRIORITY_HOTEL_KINDS`, `PRIORITY_HOTEL_SEGMENTS` and the\n"
+     " * limits of @amin/contracts (a test checks they agree).\n"
+     " */\n"
+     "export const PRIORITY_HOTEL_KINDS = ['hotel', 'chain'] as const;\n"
+     "export const PRIORITY_HOTEL_SEGMENTS = ['budget', 'middle', 'premium', 'lux'] as const;\n"
+     "export const PRIORITY_HOTEL_COUNTRY_MAX = 60;\n"
+     "export const PRIORITY_HOTEL_RESORT_MAX = 100;\n"
+     "export const PRIORITY_HOTEL_NAME_MAX = 150;\n"
+     "export const PRIORITY_HOTEL_NOTE_MAX = 200;\n"
+     "export const PRIORITY_HOTEL_ALIASES_MAX = 5;\n"
+     "\n"
+     "/**\n"
+     " * The hotels and the chains the agency's managers advise first, and those they advise last (stage\n"
+     " * 10, part 1; the owner's lists of 2026-11-17, the first rows of migration 0053). The search\n"
+     " * matches the names of its hotels with them within the country (`PriorityMatcher`), never by the\n"
+     " * resort: `resort` is for the list of the «AI» section only. One row per name in a country.\n"
+     " */\n"
+     "export const priorityHotels = pgTable(\n"
+     "  'priority_hotels',\n"
+     "  {\n"
+     "    id: uuid('id')\n"
+     "      .primaryKey()\n"
+     "      .default(sql`uuidv7()`),\n"
+     "    /** As the suppliers' catalogs name it («Турция», «ОАЭ»): matched by those names. */\n"
+     "    country: text('country').notNull(),\n"
+     "    resort: text('resort'),\n"
+     "    name: text('name').notNull(),\n"
+     "    kind: text('kind', { enum: PRIORITY_HOTEL_KINDS }).notNull().default('hotel'),\n"
+     "    /** Other names («ex. …»): matched as the name is. */\n"
+     "    aliases: text('aliases')\n"
+     "      .array()\n"
+     "      .notNull()\n"
+     "      .default(sql`'{}'::text[]`),\n"
+     "    segment: text('segment', { enum: PRIORITY_HOTEL_SEGMENTS }),\n"
+     "    /** Advised first (⭐, ✔️). */\n"
+     "    first: boolean('first').notNull().default(false),\n"
+     "    /** Advised last: old, or the last resort. */\n"
+     "    last: boolean('last').notNull().default(false),\n"
+     "    /** Adults only, from this age. */\n"
+     "    adultsOnlyFrom: smallint('adults_only_from'),\n"
+     "    note: text('note'),\n"
+     "    active: boolean('active').notNull().default(true),\n"
+     "    createdAt: createdAt(),\n"
+     "    updatedAt: updatedAt(),\n"
+     "  },\n"
+     "  (t) => [\n"
+     "    uniqueIndex('priority_hotels_country_name_key').on(\n"
+     "      sql`lower(${t.country})`,\n"
+     "      sql`lower(${t.name})`,\n"
+     "    ),\n"
+     "    check('priority_hotels_kind_check', sql`${t.kind} in ('hotel', 'chain')`),\n"
+     "    check(\n"
+     "      'priority_hotels_segment_check',\n"
+     "      sql`${t.segment} in ('budget', 'middle', 'premium', 'lux')`,\n"
+     "    ),\n"
+     "    check('priority_hotels_mark_check', sql`not (${t.first} and ${t.last})`),\n"
+     "    check('priority_hotels_age_check', sql`${t.adultsOnlyFrom} between 1 and 21`),\n"
+     "    check(\n"
+     "      'priority_hotels_texts_check',\n"
+     "      sql`char_length(${t.country}) between 1 and 60 and char_length(${t.name}) between 1 and 150 and char_length(${t.resort}) <= 100 and char_length(${t.note}) <= 200`,\n"
+     "    ),\n"
+     "    check('priority_hotels_aliases_check', sql`cardinality(${t.aliases}) <= 5`),\n"
+     "  ],\n"
+     ");\n"
+     "export type PriorityHotelRow = typeof priorityHotels.$inferSelect;\n"),
+])
+print('edited')
+PY
+```
+
+Expected: `edited`. Настоящий вывод: `edited`.
+
+- [ ] **Step 3: Создать миграцию**
+
+Run: `pnpm --filter @amin/api db:generate --name priority_hotels`
+
+Expected: код 0, файл `drizzle/0053_priority_hotels.sql`; `0053_snapshot.json` и `_journal.json` остаются как их написал drizzle-kit. Настоящий вывод: код 0, `[✓] Your SQL migration file ➜ drizzle/0053_priority_hotels.sql`; drizzle-kit написал проверки внутри `CREATE TABLE` — в миграции они вынесены в `DROP/ADD CONSTRAINT` ради повторного прогона.
+
+- [ ] **Step 4: Написать миграцию с наполнением**
+
+Замените содержимое `apps/api/drizzle/0053_priority_hotels.sql`:
+
+```sql
+-- drizzle-kit (`db:generate --name priority_hotels`) by schema.ts, then made safe to run again and
+-- extended by hand (stage 10, part 1): the agency's hotels, and the owner's five lists of
+-- 2026-11-17 as the first rows — only into an empty table, so a second run and a list the managers
+-- have edited stay as they are. A table of its own, used by nothing old.
+CREATE TABLE IF NOT EXISTS "priority_hotels" (
+	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
+	"country" text NOT NULL,
+	"resort" text,
+	"name" text NOT NULL,
+	"kind" text DEFAULT 'hotel' NOT NULL,
+	"aliases" text[] DEFAULT '{}'::text[] NOT NULL,
+	"segment" text,
+	"first" boolean DEFAULT false NOT NULL,
+	"last" boolean DEFAULT false NOT NULL,
+	"adults_only_from" smallint,
+	"note" text,
+	"active" boolean DEFAULT true NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);--> statement-breakpoint
+ALTER TABLE "priority_hotels" DROP CONSTRAINT IF EXISTS "priority_hotels_kind_check";--> statement-breakpoint
+ALTER TABLE "priority_hotels" ADD CONSTRAINT "priority_hotels_kind_check" CHECK ("priority_hotels"."kind" in ('hotel', 'chain'));--> statement-breakpoint
+ALTER TABLE "priority_hotels" DROP CONSTRAINT IF EXISTS "priority_hotels_segment_check";--> statement-breakpoint
+ALTER TABLE "priority_hotels" ADD CONSTRAINT "priority_hotels_segment_check" CHECK ("priority_hotels"."segment" in ('budget', 'middle', 'premium', 'lux'));--> statement-breakpoint
+ALTER TABLE "priority_hotels" DROP CONSTRAINT IF EXISTS "priority_hotels_mark_check";--> statement-breakpoint
+ALTER TABLE "priority_hotels" ADD CONSTRAINT "priority_hotels_mark_check" CHECK (not ("priority_hotels"."first" and "priority_hotels"."last"));--> statement-breakpoint
+ALTER TABLE "priority_hotels" DROP CONSTRAINT IF EXISTS "priority_hotels_age_check";--> statement-breakpoint
+ALTER TABLE "priority_hotels" ADD CONSTRAINT "priority_hotels_age_check" CHECK ("priority_hotels"."adults_only_from" between 1 and 21);--> statement-breakpoint
+ALTER TABLE "priority_hotels" DROP CONSTRAINT IF EXISTS "priority_hotels_texts_check";--> statement-breakpoint
+ALTER TABLE "priority_hotels" ADD CONSTRAINT "priority_hotels_texts_check" CHECK (char_length("priority_hotels"."country") between 1 and 60 and char_length("priority_hotels"."name") between 1 and 150 and char_length("priority_hotels"."resort") <= 100 and char_length("priority_hotels"."note") <= 200);--> statement-breakpoint
+ALTER TABLE "priority_hotels" DROP CONSTRAINT IF EXISTS "priority_hotels_aliases_check";--> statement-breakpoint
+ALTER TABLE "priority_hotels" ADD CONSTRAINT "priority_hotels_aliases_check" CHECK (cardinality("priority_hotels"."aliases") <= 5);--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "priority_hotels_country_name_key" ON "priority_hotels" USING btree (lower("country"),lower("name"));--> statement-breakpoint
+CREATE OR REPLACE TRIGGER priority_hotels_set_updated_at BEFORE UPDATE ON "priority_hotels" FOR EACH ROW EXECUTE FUNCTION set_updated_at();--> statement-breakpoint
+-- The owner's lists (the rules of the reading: the plan of stage 10, part 1, task 3). Columns: the
+-- country, the resort, the name, the kind, the other names, the segment, advised first, advised
+-- last, adults only from, the note.
+INSERT INTO "priority_hotels" ("country", "resort", "name", "kind", "aliases", "segment", "first", "last", "adults_only_from", "note")
+SELECT v.country, v.resort, v.name, v.kind, v.aliases, v.segment, v.first, v.last, v.adults::smallint, v.note
+FROM (VALUES
+-- Турция. Кемер, средние и выше среднего.
+('Турция', 'Кемер', 'AMARA COMFORT KEMER', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL::int, NULL),
+('Турция', 'Кемер', 'CORENDON PLAYA KEMER', 'hotel', ARRAY[]::text[], 'middle', true, false, NULL, 'молодёжный отель'),
+('Турция', 'Кемер', 'KILIKYA PALACE GOYNUK', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Кемер', 'ORANGE COUNTY RESORT KEMER', 'hotel', ARRAY[]::text[], 'middle', false, false, 18, NULL),
+('Турция', 'Кемер', 'AKKA ALINDA HOTEL', 'hotel', ARRAY[]::text[], 'middle', false, true, NULL, 'устаревший'),
+('Турция', 'Кемер', 'AMARA LUXURY RESORT & VILLAS', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Кемер', 'AYDINBEY SIU COLLECTION', 'hotel', ARRAY[]::text[], 'middle', true, false, NULL, 'новый'),
+('Турция', 'Кемер', 'BAIA SALIMA KEMER', 'hotel', ARRAY[]::text[], 'middle', true, false, NULL, 'новый'),
+('Турция', 'Кемер', 'DOUBLE TREE BY HILTON KEMER', 'hotel', ARRAY[]::text[], 'middle', true, false, NULL, NULL),
+('Турция', 'Кемер', 'JUJU PREMIER PALACE', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Кемер', 'MIRAGE PARK RESORT', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+-- Турция. Кемер, премиум.
+('Турция', 'Кемер', 'RAI PREMIUM TEKIROVA', 'hotel', ARRAY['QUEENS PARK RAI TEKIROVA'], 'premium', false, false, NULL, NULL),
+('Турция', 'Кемер', 'RIXOS PREMIUM TEKIROVA', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Кемер', 'RIXOS SUNGATE', 'hotel', ARRAY[]::text[], 'premium', false, true, NULL, 'устаревший'),
+('Турция', 'Кемер', 'RIXOS BELDIBI', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, 'компактная территория'),
+('Турция', 'Кемер', 'NG PHASELIS', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Кемер', 'AKKA ANTEDON HOTEL', 'hotel', ARRAY[]::text[], 'premium', false, true, NULL, 'устаревший'),
+('Турция', 'Кемер', 'DOBEDAN WORLD PALACE', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Кемер', 'GURAL PREMIER TEKIROVA', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Кемер', 'MAXX ROYAL KEMER RESORT', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Кемер', 'NIRVANA DOLCE VITA', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Кемер', 'NIRVANA MEDITERRANEAN EXCELLENCE', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Кемер', 'SHERWOOD EXCLUSIVE KEMER', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Кемер', 'MOVENPICK RESORT ANTALYA TEKIROVA', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, 'компактная территория'),
+-- Турция. Белек, средние и выше среднего.
+('Турция', 'Белек', 'ORANGE COUNTY RESORT HOTEL BELEK', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Белек', 'AQUAWORLD BELEK BY MP HOTELS', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Белек', 'BELCONTI RESORT HOTEL', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Белек', 'DOBEDAN EXCLUSIVE HOTEL&SPA', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Белек', 'INNVISTA HOTELS BELEK', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Белек', 'KAYA BELEK HOTEL', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Белек', 'KIRMAN BELAZUR RESORT & SPA', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Белек', 'PORT NATURE LUXURY RESORT', 'hotel', ARRAY[]::text[], 'middle', true, false, NULL, NULL),
+('Турция', 'Белек', 'PINE BEACH BELEK', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Белек', 'SELECTUM FAMILY RESORT', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Белек', 'IC HOTELS SANTAI FAMILY', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Белек', 'THE X BELEK', 'hotel', ARRAY[]::text[], 'middle', true, false, NULL, NULL),
+('Турция', 'Белек', 'BELEK BEACH RESORT HOTEL', 'hotel', ARRAY[]::text[], 'middle', true, false, NULL, NULL),
+-- Турция. Белек, премиум.
+('Турция', 'Белек', 'BELLIS DELUXE HOTEL', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Белек', 'CALISTA LUXURY RESORT', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Белек', 'CORNELIA', 'chain', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Белек', 'CULLINAN GOLF & RESORT BELEK', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Белек', 'ELA EXCELLENCE RESORT BELEK', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Белек', 'ETHNO HOTEL BELEK', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Белек', 'GLORIA', 'chain', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Белек', 'GRANADA LUXURY BELEK', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Белек', 'GURAL PREMIER BELEK HOTEL', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Белек', 'KAYA PALAZZO GOLF RESORT', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Белек', 'MAXX ROYAL BELEK GOLF RESORT', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Белек', 'PAPILLON', 'chain', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Белек', 'REGNUM CARYA', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Белек', 'RIXOS', 'chain', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Белек', 'SELECTUM LUXURY RESORT', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Белек', 'SIRENE BELEK HOTEL', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Белек', 'SPICE HOTEL & SPA', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Белек', 'SUENO HOTELS DELUXE BELEK', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Белек', 'TITANIC DELUXE BELEK', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Белек', 'VOYAGE BELEK', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Белек', 'XANADU RESORT HOTEL', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+-- Турция. Анталья, средние и выше среднего.
+('Турция', 'Анталья', 'MEGASARAY WEST BEACH', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Анталья', 'PORTO BELLO HOTEL', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Анталья', 'ROYAL SEGINUS', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Анталья', 'SHERWOOD EXCLUSIVE LARA RESORT', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Анталья', 'SEA LIFE FAMILY RESORT', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Анталья', 'CONCORDE DE LUXE RESORT', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+-- Турция. Анталья, премиум.
+('Турция', 'Анталья', 'BAIA LARA HOTEL', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Анталья', 'IC HOTELS GREEN PALACE', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Анталья', 'NIRVANA COSMOPOLITAN', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Анталья', 'TITANIC DELUXE LARA', 'hotel', ARRAY['TITANIC BEACH LARA'], 'premium', true, false, NULL, NULL),
+('Турция', 'Анталья', 'TITANIC MARDAN PALACE', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Анталья', 'HOTEL LARA BARUT COLLECTION', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+-- Турция. Аланья, средние и выше среднего.
+('Турция', 'Аланья', 'GRANADA', 'chain', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Аланья', 'KIRMAN', 'chain', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Аланья', 'ORANGE COUNTY RESORT HOTEL ALANYA', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Аланья', 'ALARCHA HOTELS&RESORT', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Аланья', 'MERYAN HOTEL', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Аланья, Тюрклер', 'RUBI PLATINUM SIGN', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+-- Турция. Аланья, премиум.
+('Турция', 'Аланья', 'RUBI PLATINUM SPA RESORT & SUITES', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Аланья', 'MYLOME LUXURY HOTEL & RESORT', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+-- Турция. Сиде, средние и выше среднего.
+('Турция', 'Сиде', 'AMARA FAMILY RESORT', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Сиде, Манавгат', 'BENATA HOTEL', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Сиде', 'SUENO HOTELS BEACH SIDE', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Сиде', 'DOBEDAN BEACH COMFORT', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+('Турция', 'Сиде, Кумкой', 'KIRMAN CALYPTUS RESORT & SPA', 'hotel', ARRAY[]::text[], 'middle', false, false, NULL, NULL),
+-- Турция. Сиде, премиум.
+('Турция', 'Сиде, Соргун', 'BERRY HOTELS SORGUN', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Сиде', 'BARUT GOIA', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Сиде', 'ARUM BARUT COLLECTION', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Сиде', 'BARUT HEMERA', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Турция', 'Сиде', 'LAGO HOTEL', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+('Турция', 'Сиде', 'LIU RESORTS', 'hotel', ARRAY[]::text[], 'premium', true, false, NULL, NULL),
+-- ОАЭ. Дубай, Аль-Барша.
+('ОАЭ', 'Дубай, Al Barsha', 'Citymax Hotel Al Barsha New', 'hotel', ARRAY[]::text[], NULL, false, true, NULL, 'в очень крайнем случае'),
+('ОАЭ', 'Дубай, Al Barsha', 'Novotel Dubai Al Barsha', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Al Barsha', 'TRYP by Wyndham Dubai', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Al Barsha', 'Millennium Al Barsha Mall Of The Emirates', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Al Barsha', 'Two Seasons Hotel And Apartments Dubai', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Al Barsha', 'Mercure Hotel Apartments Dubai Barsha Heights', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, 'апартаменты'),
+('ОАЭ', 'Дубай, Al Barsha', 'Signature Hotel Al Barsha', 'hotel', ARRAY[]::text[], NULL, false, true, NULL, 'в очень крайнем случае'),
+-- ОАЭ. Дубай, Business Bay.
+('ОАЭ', 'Дубай, Business Bay', 'Citymax Hotel Business Bay', 'hotel', ARRAY[]::text[], NULL, false, true, NULL, 'в очень крайнем случае'),
+('ОАЭ', 'Дубай, Business Bay', 'Canal Central Business Bay', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Business Bay', 'Gulf Court Hotel Business Bay', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Business Bay', 'Park Regis Business Bay Hotel', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Business Bay', 'The First Collection Hotel Business Bay', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Business Bay', 'Holiday Inn Dubai Business Bay', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Business Bay', 'InterContinental Residences Dubai Business Bay', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Business Bay', 'Hyde Hotel Dubai', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+-- ОАЭ. Дубай, Downtown.
+('ОАЭ', 'Дубай, Downtown', 'Pullman Dubai Downtown', 'hotel', ARRAY['Steigenberger Hotel'], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Downtown', 'Indigo Dubai Downtown', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Downtown', 'Rove City Walk', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Downtown', 'Hotel Boulevard, Autograph Collection', 'hotel', ARRAY['Vida Downtown'], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Downtown', 'Heritage Hotel, Autograph Collection', 'hotel', ARRAY['Manzil Downtown'], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Downtown', 'Paramount Hotel Midtown', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Downtown', 'Taj Dubai Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Downtown', 'Sofitel Dubai Downtown', 'hotel', ARRAY[]::text[], 'lux', true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Downtown', 'The St. Regis Downtown Dubai', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Downtown', 'Kempinski The Boulevard Dubai', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Downtown', 'The Dubai Edition', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Downtown', 'Palace Downtown Dubai', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Downtown', 'Address Sky View', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Downtown', 'Armani Hotel Dubai', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Downtown', 'ME by Melia Dubai', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Downtown', 'MaMa Shelter Dubai', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+-- ОАЭ. Дубай, Dubai Marina.
+('ОАЭ', 'Дубай, Dubai Marina', 'Marina View Hotel Apartments', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, 'апартаменты'),
+('ОАЭ', 'Дубай, Dubai Marina', 'Signature Hotel Apartments & Spa Marina', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, 'апартаменты'),
+('ОАЭ', 'Дубай, Dubai Marina', 'Stella Di Mare Dubai', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Dubai Marina', 'Rove Dubai Marina', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Dubai Marina', 'The First Collection Marina', 'hotel', ARRAY['Wyndham Dubai Marina'], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Dubai Marina', 'Millennium Place Marina', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Dubai Marina', 'Regency Luxury Suites Dubai Marina', 'hotel', ARRAY['Royal Regency Suite'], NULL, true, false, NULL, 'апартаменты делюкс'),
+('ОАЭ', 'Дубай, Dubai Marina', 'Marina Byblos Hotel', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Dubai Marina', 'Intercontinental Dubai Marina', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Dubai Marina', 'City Premiere Marina Hotel Apartment', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, 'апартаменты'),
+('ОАЭ', 'Дубай, Dubai Marina', 'Crowne Plaza Dubai Marina', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Dubai Marina', 'JW Marriott Hotel Marina', 'hotel', ARRAY['Address Dubai Marina'], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'Rixos Premium Dubai', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Dubai Marina', 'Suha JBR Hotel Apartments By Suha Hospitality', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, 'апартаменты'),
+-- ОАЭ. Дубай, первая линия JBR (в скобках у строк — Jumeirah).
+('ОАЭ', 'Дубай, Jumeirah', 'Blue Beach Tower Jumeirah Beach Residence', 'hotel', ARRAY['JA Oasis Beach Tower'], NULL, true, false, NULL, 'апартаменты делюкс'),
+('ОАЭ', 'Дубай, Jumeirah', 'Movenpick Hotel Jumeirah Beach', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'Sofitel Dubai Jumeirah Beach', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'Ja Ocean View Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'Sheraton Jumeirah Beach', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'Hilton Dubai The Walk', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'Al Habtoor Grand Resort, Autograph Collection', 'hotel', ARRAY['Habtoor Grand Resort'], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'Le Meridien Mina Seyahi Resort and Waterpark', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'Hilton Dubai Jumeirah Beach', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'Five Luxe JBR', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'W Dubai Mina Seyahi', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'Address Beach Resort', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'One And Only Royal Mirage - The Palace', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'Nikki Beach Resort and Spa', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'The Ritz-Carlton, Dubai', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'Four Seasons Resort Jumeirah', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'Mandarin Oriental Jumeira', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+-- ОАЭ. Дубай, Palm Jumeirah (LUX), затем «на стволе».
+('ОАЭ', 'Дубай, Palm Jumeirah', 'C Central Resort The Palm', 'hotel', ARRAY[]::text[], 'lux', true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah', 'Royal Central The Palm', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah', 'The Retreat Palm Dubai MGallery by Sofitel', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah', 'Sofitel The Palm', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah', 'Andaz Dubai The Palm – concept by Hyatt', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah', 'W Dubai The Palm', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah', 'Anantara Dubai Palm Jumeirah', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah', 'Raffles The Palm', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah', 'Atlantis The Palm Dubai', 'hotel', ARRAY[]::text[], 'lux', true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah', 'Atlantis The Royal', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah, ствол', 'NH Collection Dubai The Palm', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah, ствол', 'Dukes Dubai, a Royal Hideaway Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah, ствол', 'Voco Dubai The Palm', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah, ствол', 'Radisson Beach Resort Palm Jumeirah', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah, ствол', 'Hilton Dubai The Palm', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah, ствол', 'Five Palm Jumeirah', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Дубай, Palm Jumeirah, ствол', 'Marriott Resort Palm Jumeirah Dubai', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+-- ОАЭ. Дубай, Madinat Jumeirah и Burj Al Arab (LUX).
+('ОАЭ', 'Дубай, Madinat Jumeirah', 'Jumeirah Al Qasr', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Madinat Jumeirah', 'Jumeirah Mina A’Salam', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Madinat Jumeirah', 'Jumeirah Al Naseem', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Madinat Jumeirah', 'Jumeirah Dar Al Masyaf', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+('ОАЭ', 'Дубай, Jumeirah', 'Burj Al Arab', 'hotel', ARRAY[]::text[], 'lux', false, false, NULL, NULL),
+-- ОАЭ. Абу-Даби, центр (Corniche).
+('ОАЭ', 'Абу-Даби, Corniche', 'Hawthorn Extended Stay by Wyndham Abu Dhabi', 'hotel', ARRAY['Hawthorn Suites By Wyndham Abu Dhabi'], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Corniche', 'Tryp by Wyndham Abu Dhabi', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Corniche', 'Ramada by Wyndham Abu Dhabi Corniche', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Corniche', 'Pearl Rotana Capital Centre', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Corniche', 'Royal Rose Abu Dhabi a Curio Collection by Hilton', 'hotel', ARRAY['Royal Rose Abu Dhabi'], NULL, false, false, NULL, 'в стиле французского дворца 17-го века'),
+('ОАЭ', 'Абу-Даби, Corniche', 'Al Raha Beach Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Corniche', 'Le Royal Meridien Abu Dhabi', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Corniche', 'Bab Al Qasr Beach Hotel And Spa', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Corniche', 'Le Meridien Abu Dhabi Hotel', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Corniche', 'Khalidiya Palace Rayhaan Rotana', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Corniche', 'Sheraton Abu Dhabi Hotel & Resort', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Corniche', 'Grand Hyatt Abu Dhabi Hotel & Residences', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Corniche', 'Radisson Blu Hotel & Resort Abu Dhabi Corniche', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Corniche', 'Fairmont Bab Al Bahr', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+-- ОАЭ. Абу-Даби, Saadiyat.
+('ОАЭ', 'Абу-Даби, Saadiyat', 'Jumeirah at Saadiyat Island Resort', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Saadiyat', 'Millennium Residences Saadiyat Island', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Saadiyat', 'Park Hyatt Abu Dhabi Hotel And Villas', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Saadiyat', 'Rixos Premium Saadiyat Island', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Saadiyat', 'Saadiyat Rotana Resort & Villas', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Saadiyat', 'The St. Regis Saadiyat Island Resort', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+-- ОАЭ. Абу-Даби, Yas Island.
+('ОАЭ', 'Абу-Даби, Yas Island', 'Centro Yas Island Rotana', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Yas Island', 'Crowne Plaza Abu Dhabi Yas Island', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Yas Island', 'DoubleTree by Hilton Abu Dhabi Yas Island Residences', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Yas Island', 'Hilton Abu Dhabi Yas Island', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Yas Island', 'Park Inn By Radisson Abu Dhabi Yas Island', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Yas Island', 'Radisson Blu Abu Dhabi Yas Island', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Yas Island', 'The WB Abu Dhabi Curio Collection by Hilton', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Yas Island', 'W Abu Dhabi', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Абу-Даби, Yas Island', 'Yas Island Rotana', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+-- ОАЭ. Рас-эль-Хайма.
+('ОАЭ', 'Рас-эль-Хайма', 'Hampton By Hilton Marjan Island', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Рас-эль-Хайма', 'BM Beach Hotel', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Рас-эль-Хайма', 'Radisson Resort Ras Al Khaimah, Marjan Island', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Рас-эль-Хайма', 'The Cove Rotana', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Рас-эль-Хайма', 'Movenpick Resort Al Marjan Island', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Рас-эль-Хайма', 'Sofitel Al Hamra Beach Resort', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Рас-эль-Хайма', 'Pullman Al Marjan Island Resort', 'hotel', ARRAY['Marjan Island Resort & Spa'], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Рас-эль-Хайма', 'Rixos Al Mairid Ras Al Khaimah', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Рас-эль-Хайма', 'Rixos Bab Al Bahr', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('ОАЭ', 'Рас-эль-Хайма', 'The Ritz-Carlton, Ras Al Khaimah, Al Hamra Beach', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('ОАЭ', 'Рас-эль-Хайма', 'Waldorf Astoria Ras Al Khaimah', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+-- Таиланд. Пхукет, Патонг.
+('Таиланд', 'Пхукет, Патонг', 'Ashlee Plaza Patong Hotel & Spa', 'hotel', ARRAY[]::text[], NULL, false, true, NULL, 'крайний случай'),
+('Таиланд', 'Пхукет, Патонг', 'Andamantra Resort & Pool Villa', 'hotel', ARRAY['Centara Blue Marine Resort & Spa Phuket'], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'Best Western Patong Beach', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'Days Inn by Wyndham Patong Beach Phuket', 'hotel', ARRAY[]::text[], NULL, false, true, NULL, 'крайний случай'),
+('Таиланд', 'Пхукет, Патонг', 'Citrus Patong Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'The Marina Phuket Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'Marina Gallery Resort Kacha Kalim Bay', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'Ramada Phuket Deevana', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'Royal Paradise Hotel & Spa', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'Novotel Phuket Vintage Park', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'Chateau Du Village', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'ANDAMAN BEACH HOTEL PHUKET HANDWRITTEN COLLECTION', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'PHUKET GRACELAND RESORT & SPA', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'NOVOTEL PHUKET RESORT', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'The Senses Resort & Pool Villas', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'M SOCIAL HOTEL PHUKET', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'OCEANFRONT BEACH RESORT & SPA', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'GRAND MERCURE PHUKET PATONG', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'Holiday Inn Resort patong', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'Hotel Clover Patong Phuket', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'COURTYARD BY MARRIOTT PHUKET, PATONG BEACH RESORT', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'TRIBE Phuket Patong', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'AVISTA HIDEAWAY PHUKET PATONG MGALLERY BY SOFITEL', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'The Nature Phuket', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'Thavorn Beach Village & Spa', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, 'старый отель'),
+('Таиланд', 'Пхукет, Патонг', 'Kalima Resort & Spa', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'Beyond Patong', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'Four Points by Sheraton Phuket Patong Beach Resort', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Патонг', 'Vignette Collection Dinso Resort & Villas Phuket', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+-- Таиланд. Пхукет, Камала (Thavorn Beach Village & Spa — выше, одна строка).
+('Таиланд', 'Пхукет, Камала', 'Sunwing Kamala Beach', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Камала', 'SUNPRIME KAMALA BEACH', 'hotel', ARRAY[]::text[], NULL, false, false, 16, NULL),
+('Таиланд', 'Пхукет, Камала', 'The Marin Phuket Kamala Beach', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('Таиланд', 'Пхукет, Камала', 'Namaka Resort Kamala', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Камала', 'Novotel Phuket Kamala Beach', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Камала', 'HYATT REGENCY PHUKET RESORT', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Камала', 'Ayara Kamala', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Камала', 'Intercontinental Phuket Resort', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Камала', 'The Naka Phuket', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Камала', 'Keemala', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Камала', 'Andara Resort & Villas', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Камала', 'Cape Sienna Gourmet Hotel & Villas', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+-- Таиланд. Пхукет, Карон.
+('Таиланд', 'Пхукет, Карон', 'HOTEL IKON PHUKET', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Карон', 'Yama Hotel Phuket', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Карон', 'JONOX PHUKET KARON HOTEL', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Карон', 'CENTARA VILLAS PHUKET', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Карон', 'GLOW MIRA KARON BEACH', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Карон', 'THE PROUD KARON BEACH PHUKET TRADEMARK COLLECTION BY WYNDHAM', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Карон', 'SUGAR MARINA RESORT ART KARON PHUKET', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Карон', 'CENTARA KARON RESORT PHUKET', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Карон', 'MANDARAVA RESORT & SPA', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Карон', 'HOLIDAY INN RESORT PHUKET KARON BEACH', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Карон', 'PARADOX RESORT PHUKET', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Карон', 'THAVORN PALM BEACH', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Карон', 'PULLMAN PHUKET KARON BEACH RESORT', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Карон', 'MARINA PHUKET RESORT', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+-- Таиланд. Пхукет, Ката.
+('Таиланд', 'Пхукет, Ката', 'The Melody Phuket', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Ката', 'CENTARA KATA RESORT PHUKET', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Ката', 'SUGAR MARINA RESORT SURF KATA PHUKET', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Ката', 'WEKATA LUXURY', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Ката', 'THE SIS KATA RESORT', 'hotel', ARRAY[]::text[], NULL, false, false, 12, NULL),
+('Таиланд', 'Пхукет, Ката', 'ANDAMAN CANNACIA RESORT', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Ката', 'OZO PHUKET', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Ката', 'NOVOTEL PHUKET KATA AVISTA RESORT & SPA', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Ката', 'NIRANAPA BOUTIQUE RESORT', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Ката', 'MALISA VILLA SUITES', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+-- Таиланд. Пхукет, Банг Тао.
+('Таиланд', 'Пхукет, Банг Тао', 'Hilton Garden Inn Phuket Bang Tao', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Банг Тао', 'SUNWING BANGTAO BEACH', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Банг Тао', 'DIAMOND RESORT PHUKET', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Банг Тао', 'LA GREEN HOTEL & RESIDENCE', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Банг Тао', 'Sole Mio Boutique Hotel & Wellness', 'hotel', ARRAY[]::text[], NULL, false, false, 18, NULL),
+('Таиланд', 'Пхукет, Банг Тао', 'Dusit Thani Laguna', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Банг Тао', 'Saii Laguna Phuket', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Банг Тао', 'Banyan Tree Phuket', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Таиланд', 'Пхукет, Банг Тао', 'THE PAVILIONS PHUKET', 'hotel', ARRAY[]::text[], 'premium', false, false, 16, NULL),
+-- Таиланд. Паттайя, центральная.
+('Таиланд', 'Паттайя, Центральная Паттайя', 'Heeton Concept Hotel Pattaya', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Паттайя, Центральная Паттайя', 'Shilat Avenue Hotel Pattaya', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Паттайя, Центральная Паттайя', 'Centara Nova Hotel Pattaya', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Паттайя, Центральная Паттайя', 'Centara Pattaya Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Паттайя, Центральная Паттайя', 'The Grass Serviced Suites', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Паттайя, Центральная Паттайя', 'Citrus Grande Hotel Pattaya', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Паттайя, Центральная Паттайя', 'Glow Pattaya', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Паттайя, Центральная Паттайя', 'HOTEL VISTA', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Паттайя, Центральная Паттайя', 'A-One Pattaya Beach Resort', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Таиланд', 'Паттайя, Центральная Паттайя', 'Mercure Pattaya Ocean Resort', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+-- Вьетнам. Нячанг: городские 3* (бюджетные), 4*, 5*, премиум-резорты.
+('Вьетнам', 'Нячанг', 'Anvista Hotel', 'hotel', ARRAY[]::text[], 'budget', false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Dendro Hotel', 'hotel', ARRAY[]::text[], 'budget', false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Seana Hotel', 'hotel', ARRAY[]::text[], 'budget', false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Smile Hotel Nha Trang', 'hotel', ARRAY[]::text[], 'budget', false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Atlantic Nha Trang Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Grand Gosia Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Libra Hotel Nha Trang', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Regalia Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Ibis Styles Nha Trang', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Green Beach Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Novotel Nhatrang', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'The Art Nest Hotel Nha Trang', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Asteria Comodo Nha Trang Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Queen Ann Hotel Nha Trang', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Annova Nha Trang Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'InterContinental Nha Trang', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Nha Trang Horizon', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Regalia Gold Hotel Nha Trang', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Sheraton Nha Trang Hotel & Spa', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'The Empyrean Nha Trang Powered by ASTON', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Vinpearl Beachfront Nha Trang', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Amiana Resort Nha Trang', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Movenpick Resort Cam Ranh', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Ana Mandara Cam Ranh Resort', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Vinpearl', 'chain', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Selectum Noa Resort Cam Ranh', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Nha Trang Marriott Resort & Spa, Hon Tre Island', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Riviera Deluxe Cam Ranh Aqua Park Resort', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Нячанг', 'Radisson Blu Resort Cam Ranh', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+-- Вьетнам. Дананг: рядом с пляжем My Khe, затем 5*.
+('Вьетнам', 'Дананг', 'Crystal Hotel Danang', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'Tay Bac Hotel Da Nang', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'Ruby Star Da Nang Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'Kova Diamond Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'Monalisa Luxury Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'Danaciti Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'Paracel Beach Hotel', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'The Code Hotel & Spa Da Nang', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('Вьетнам', 'Дананг', '7 Seven Sea Hotel Da Nang', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'Caro Premium Danang Hotel', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'Wink Hotel Danang Centre', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, '3,5 км от пляжа'),
+('Вьетнам', 'Дананг', 'Belle Maison Parosand', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'Maximilan Da Nang Beach', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'Radisson Red Da Nang', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'Peninsula Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'Sel de Mer Hotel & Suites', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'Crowne Plaza Danang City Center', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, '3 км от пляжа'),
+('Вьетнам', 'Дананг', 'Muong Thanh Luxury Da Nang', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'KOI Resort & Residence', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'Voco Ma Belle Danang', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Дананг', 'Melia Vinpearl Danang Riverfront', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, '2 км от пляжа'),
+('Вьетнам', 'Дананг', 'Four Points by Sheraton Danang', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+-- Вьетнам. Фукуок, затем премиум.
+('Вьетнам', 'Фукуок, Duong To', 'Muong Thanh Luxury Phu Quoc Hotel', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, 'пляж через дорогу, 250 м'),
+('Вьетнам', 'Фукуок', 'Vinholidays Fiesta Phu Quoc', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Фукуок', 'Soul Boutique Hotel Phu Quoc', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('Вьетнам', 'Фукуок', 'Wyndham Garden Grandworld Phu Quoc', 'hotel', ARRAY[]::text[], NULL, true, false, NULL, NULL),
+('Вьетнам', 'Фукуок, Duong To', 'Amarin Resort & Spa Phu Quoc', 'hotel', ARRAY[]::text[], NULL, false, false, NULL, NULL),
+('Вьетнам', 'Фукуок, Duong To', 'Best Western Premier Sonasea Phu Quoc Resort', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Фукуок, Duong Dong', 'The Shells Resort & Spa Phu Quoc', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Фукуок, Duong To', 'Mercury Phu Quoc Resort & Villas', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Фукуок, Bai Truong', 'Novotel Phu Quoc Resort', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Фукуок, Ganh Dau', 'Crowne Plaza Phu Quoc Starbay', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Фукуок', 'Sheraton Phu Quoc Long Beach Resort', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Фукуок', 'Movenpick Villas & Residences Phu Quoc', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Фукуок, Ganh Dau', 'Wyndham Grand Phu Quoc Resort', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Фукуок, An Thoi', 'Premier Residences Phu Quoc Emerald Bay Managed by Accor', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Фукуок, Ganh Dau', 'Radisson Blu Resort Phu Quoc', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Фукуок, Duong Dong', 'Seashells Hotel & Spa Phu Quoc', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Фукуок, Ganh Dau', 'Vinpearl Resort & Spa Phu Quoc', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL),
+('Вьетнам', 'Фукуок', 'Premier Village Phu Quoc', 'hotel', ARRAY[]::text[], 'premium', false, false, NULL, NULL)
+) AS v(country, resort, name, kind, aliases, segment, first, last, adults, note)
+WHERE NOT EXISTS (SELECT 1 FROM "priority_hotels");
+```
+
+- [ ] **Step 5: Поправить тесты со списками таблиц и числом миграций**
+
+```bash
+python3 - <<'PY'
+import re
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+for path in ['apps/api/test/migrate.int-spec.ts', 'apps/api/test/database.int-spec.ts']:
+    edit(path, [("      'offers',\n      'prompts',\n", "      'offers',\n      'priority_hotels',\n      'prompts',\n")])
+edit('apps/api/test/migrate.int-spec.ts', [
+    ("      'messages_set_updated_at',\n", "      'messages_set_updated_at',\n      'priority_hotels_set_updated_at',\n"),
+])
+file = Path('apps/api/test/migrate.int-spec.ts')
+text = file.read_text()
+text, applied = re.subn(r'applied: 53\b', 'applied: 54', text)
+text, counted = re.subn(r"count: '53'", "count: '54'", text)
+if applied != 2 or counted != 4:
+    raise SystemExit(f'migrate.int-spec: {applied} applied, {counted} counted')
+file.write_text(text)
+edit('apps/api/test/migrate.int-spec.ts', [
+    ("    expect(await runMigrations(url)).toEqual({ applied: 2 });\n\n    const sales",
+     "    // 0051, 0052 and the table of stage 10, part 1 (0053).\n    expect(await runMigrations(url)).toEqual({ applied: 3 });\n\n    const sales"),
+])
+edit('apps/api/test/schema.int-spec.ts', [
+    ("      'offers_search_id_rank_key',\n",
+     "      'offers_search_id_rank_key',\n      'priority_hotels_country_name_key',\n      'priority_hotels_pkey',\n"),
+])
+edit('apps/api/test/hotel-tables.int-spec.ts', [
+    ("    expect(reopened).toBe(13);\n", "    expect(reopened).toBe(14);\n"),
+    ("    expect(again).toEqual({ applied: 13 });\n", "    expect(again).toEqual({ applied: 14 });\n"),
+])
+edit('apps/api/test/deals-transfer.int-spec.ts', [
+    ("    // stage 9, part 1: 0050; part 3: 0051, 0052).\n    expect(await runMigrations(url)).toEqual({ applied: 7 });\n",
+     "    // stage 9, part 1: 0050; part 3: 0051, 0052; stage 10, part 1: 0053).\n    expect(await runMigrations(url)).toEqual({ applied: 8 });\n"),
+])
+print('edited')
+PY
+```
+
+Expected: `edited`. Настоящий вывод: `edited`. При первом прогоне упал ещё тест `migrate.int-spec.ts` «brings a database of 0050 … to 0052» (`applied: 2` → теперь 3): правка добавлена в этот шаг.
+
+- [ ] **Step 6: Проверить: тесты, схема совпадает с миграцией, типы**
+
+Run: `pnpm vitest run apps/api/test/priority-hotels-tables.int-spec.ts apps/api/test/migrate.int-spec.ts apps/api/test/database.int-spec.ts apps/api/test/schema.int-spec.ts apps/api/test/hotel-tables.int-spec.ts apps/api/test/deals-transfer.int-spec.ts && pnpm --filter @amin/api db:generate --name check && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json`
+
+Expected: тесты проходят; `No schema changes, nothing to migrate`; типы без ошибок. Настоящий вывод: `Test Files  6 passed (6)`, `Tests  61 passed (61)`; `No schema changes, nothing to migrate 😴`; типы — код 0. Числа строк по странам и отметки совпали с подсчётом по файлам владельца (⭐ Турции — 30, ✔️ ОАЭ — 38, Таиланда — 7, Вьетнама — 5).
+
+- [ ] **Step 7: Коммит**
+
+```bash
+git add apps/api docs/superpowers/plans/2026-11-17-stage-10/01-priority-hotels.md
+git commit -q -m "feat(search): the table of the agency hotels, with the owner's five lists as its first rows
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: (заполняется при применении).

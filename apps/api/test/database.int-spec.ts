@@ -61,6 +61,7 @@ describe('database module', () => {
       'media_runs',
       'messages',
       'offers',
+      'priority_hotels',
       'prompts',
       'saved_deal_filters',
       'searches',
