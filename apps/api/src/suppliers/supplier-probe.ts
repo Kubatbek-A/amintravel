@@ -199,6 +199,9 @@ export interface ProbeOfferContents {
   items: number | null;
   there: number | null;
   back: number | null;
+  /** Flights of a day to choose from there and back (stage 9, part 5b); null — none. */
+  thereOptions: number | null;
+  backOptions: number | null;
   extras: number | null;
   /** Requests of the three that failed: a failure is not "nothing said". */
   failed: number;
@@ -504,12 +507,18 @@ export async function probeSupplier(
     const size = (list: readonly unknown[] | null) => (list === null ? null : list.length);
     for (const offer of offers.slice(0, count)) {
       const currencyId = offer.details['currencyId'];
+      // The times of the flight there of the price (`listTime`, stage 9, part 5b).
+      const times = offer.details['departureTimes'];
+      const departureTimes = Array.isArray(times)
+        ? times.filter((time): time is string => typeof time === 'string')
+        : [];
       await step(
         'offer contents',
         () =>
           adapter.getOfferContents({
             externalId: offer.externalId,
             ...(typeof currencyId === 'string' ? { currencyId } : {}),
+            ...(departureTimes.length === 0 ? {} : { departureTimes }),
           }),
         (said) => ({
           count: 1,
@@ -517,6 +526,8 @@ export async function probeSupplier(
             items: size(said.items),
             there: size(said.there),
             back: size(said.back),
+            thereOptions: size(said.thereOptions ?? null),
+            backOptions: size(said.backOptions ?? null),
             extras: size(said.extras),
             failed: said.failed,
           },

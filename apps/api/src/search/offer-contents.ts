@@ -140,6 +140,11 @@ export function toOfferContents(
     items: contents.items?.map(itemOf) ?? null,
     there: contents.there?.map(legOf) ?? null,
     back: contents.back?.map(legOf) ?? null,
+    // The flights of a day to choose from (stage 9, part 5b), only when there are some.
+    ...(contents.thereOptions === undefined
+      ? {}
+      : { thereOptions: contents.thereOptions.map(legOf) }),
+    ...(contents.backOptions === undefined ? {} : { backOptions: contents.backOptions.map(legOf) }),
     extras: extras.length === 0 ? null : extras.map(extraOf),
   };
 }
@@ -195,9 +200,12 @@ export class OfferContents {
         return OFF;
       }
       const currencyId = contentsCurrencyOf(offer);
+      const times = readOfferRaw(offer.raw).departureTimes;
       const said = await adapter.getOfferContents({
         externalId: offer.externalOfferId,
         ...(currencyId === undefined ? {} : { currencyId }),
+        // The flight there of the price among the flights of its day (stage 9, part 5b).
+        ...(times === undefined ? {} : { departureTimes: times }),
       });
       // Every request failed: nothing was said, the supplier did not answer — asked again next time.
       if (said.failed >= 3) {

@@ -227,6 +227,12 @@ export const OfferContentsResponseSchema = z.object({
   items: z.array(PackageItemSchema).nullable(),
   there: z.array(FlightLegSchema).nullable(),
   back: z.array(FlightLegSchema).nullable(),
+  /**
+   * The flights of the day there or back may be, when the supplier tells no one flight (stage 9,
+   * part 5b): the booking takes one of them; absent — none.
+   */
+  thereOptions: z.array(FlightLegSchema).optional(),
+  backOptions: z.array(FlightLegSchema).optional(),
   extras: z.array(PaidExtraSchema).nullable(),
 });
 export type OfferContentsResponse = z.infer<typeof OfferContentsResponseSchema>;

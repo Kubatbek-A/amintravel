@@ -545,4 +545,20 @@ describe('what the offers of a test dialogue are made of (stage 9, part 5)', () 
       extras: null,
     });
   });
+
+  it('gives a dialogue of flights to choose from two flights there and no flight there (stage 9, part 5b)', async () => {
+    const world = worldOf();
+    const choice = world.dialogue('found', 'same', undefined, { contents: 'choice' });
+
+    const contents = await world.contents.forOffer(await firstOffer(world, choice.id), 1_000);
+
+    expect(contents).toMatchObject({ status: 'found', there: null, extras: null });
+    expect(
+      contents.thereOptions?.map((leg) => [leg.number, leg.airline, leg.departure.time]),
+    ).toEqual([
+      ['EV 7311', 'Eval Air', '04:15'],
+      ['EJ 2207', 'Eval Jet', '22:40'],
+    ]);
+    expect(contents.back?.[0]?.number).toBe('EV 7312');
+  });
 });

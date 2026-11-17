@@ -309,6 +309,12 @@ export interface SupplierOfferContents {
   items: SupplierPackageItem[] | null;
   there: SupplierFlight[] | null;
   back: SupplierFlight[] | null;
+  /**
+   * The flights of the day there or back may be, when its flight is not one: one of them the
+   * booking takes (stage 9, part 5b); absent — none.
+   */
+  thereOptions?: SupplierFlight[];
+  backOptions?: SupplierFlight[];
   extras: SupplierExtra[] | null;
   /**
    * The requests that failed (no answer in time, an error answer): their parts are null too, but
@@ -322,6 +328,11 @@ export interface SupplierContentsQuery {
   externalId: string;
   /** The supplier's id of the currency the extras are priced in (SAMO: `CURRENCY`); none — its own. */
   currencyId?: string;
+  /**
+   * The times the flight there of the price may depart at, `HH:MM` (SAMO: `listTime`; stage 9,
+   * part 5b): of the flights of a day there, the one at the only time listed is the offer's.
+   */
+  departureTimes?: readonly string[];
 }
 
 /**

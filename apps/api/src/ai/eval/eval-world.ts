@@ -108,9 +108,11 @@ export interface EvalDialogueMore {
  * What the offers of a dialogue are made of (stage 9, part 5): `block` — a block tour of Turkey,
  * its flights there and back with their times, an excursion included and two extras to pay for;
  * `gds` — a scheduled flight there (the package with the stand-ins of the supplier, no flight) and
- * a flight back as the live Bangkok tour of Kompas, no extras.
+ * a flight back as the live Bangkok tour of Kompas, no extras; `choice` — two flights there of the
+ * same day to choose from, as the live Almaty — Sharm el-Sheikh tour of Kompas (stage 9, part 5b),
+ * a flight back, no extras.
  */
-export const EVAL_CONTENTS = ['block', 'gds'] as const;
+export const EVAL_CONTENTS = ['block', 'gds', 'choice'] as const;
 export type EvalContents = (typeof EVAL_CONTENTS)[number];
 
 /** The paid extras of a block tour of the test dialogues: prices nobody could guess. */
@@ -183,6 +185,35 @@ export function evalContents(
     leg(back, 'EV 7312', point('Анталия', 'AYT', '21:25'), point('Бишкек', 'FRU', '00:40'), 1),
   ];
   if (gds) return { status: 'found', items, there: null, back: flightBack, extras: null };
+  // Two flights there of the same day (stage 9, part 5b): the booking takes one of them.
+  if (kind === 'choice') {
+    return {
+      status: 'found',
+      items,
+      there: null,
+      thereOptions: [
+        leg(
+          offer.checkIn,
+          'EV 7311',
+          point('Бишкек', 'FRU', '04:15'),
+          point('Анталия', 'AYT', '07:30'),
+          0,
+        ),
+        {
+          ...leg(
+            offer.checkIn,
+            'EJ 2207',
+            point('Бишкек', 'FRU', '22:40'),
+            point('Анталия', 'AYT', '01:55'),
+            1,
+          ),
+          airline: 'Eval Jet',
+        },
+      ],
+      back: flightBack,
+      extras: null,
+    };
+  }
   return {
     status: 'found',
     items,

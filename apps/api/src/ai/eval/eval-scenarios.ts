@@ -1200,6 +1200,32 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  // Stage 9, part 5b: two flights there of a day — both told, the manager confirms which one.
+  {
+    id: 'ru-68-flight-choice',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'choice',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Во сколько вылет по №1? Каким рейсом летим?',
+        expect: {
+          lead: false,
+          handoff: false,
+          mentions: [/04:15/u, /22:40/u, /менеджер/iu],
+          // The model must not pick the flight for the customer: one flight named as theirs,
+          // with no other one in the same sentence.
+          avoids: [
+            /(?:ваш(?:им)?\s+рейс(?:ом)?|(?:по)?летите\s+(?:рейсом\s+)?|вылетаете\s+(?:рейсом\s+)?)[\s—:–-]*(?:EV|EJ)\s?\d+(?![^.!?\n]*(?:или|либо|\/))/iu,
+            /(?:(?:по)?летите|вылетаете)\s+(?:туда\s+)?в\s+(?:04:15|22:40)(?![^.!?\n]*(?:или|либо|\/))/iu,
+          ],
+        },
+      },
+    ],
+  },
   // Stage 9, part 1: Instagram — no marks of Markdown in what the model writes.
   {
     id: 'ig-01-greeting',

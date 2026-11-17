@@ -269,16 +269,33 @@ function FlightLines({ leg }: { leg: FlightLeg }) {
   );
 }
 
-/** The flights of a side, or that the supplier did not say them. */
-function FlightsFact({ label, legs }: { label: string; legs: FlightLeg[] | null }) {
+/**
+ * The flights of a side; when the supplier tells no one flight, the flights of the day it may be,
+ * marked as options (stage 9, part 5b); else that the supplier did not say them.
+ */
+function FlightsFact({
+  label,
+  legs,
+  options,
+}: {
+  label: string;
+  legs: FlightLeg[] | null;
+  options: FlightLeg[] | undefined;
+}) {
   const { t } = useTranslation();
+  const shown = legs ?? options ?? null;
   return (
     <Fact label={label}>
-      {legs === null ? (
+      {shown === null ? (
         t('search.card.contents.noFlight')
       ) : (
         <Stack gap={4}>
-          {legs.map((leg, index) => (
+          {legs === null && (
+            <Text size="xs" c="dimmed">
+              {t('search.card.contents.options')}
+            </Text>
+          )}
+          {shown.map((leg, index) => (
             <FlightLines key={index} leg={leg} />
           ))}
         </Stack>
@@ -369,8 +386,16 @@ function OfferContentsBlock({
         </Fact>
       )}
       <SimpleGrid cols={{ base: 1, sm: 2 }}>
-        <FlightsFact label={t('search.card.contents.there')} legs={data.there} />
-        <FlightsFact label={t('search.card.contents.back')} legs={data.back} />
+        <FlightsFact
+          label={t('search.card.contents.there')}
+          legs={data.there}
+          options={data.thereOptions}
+        />
+        <FlightsFact
+          label={t('search.card.contents.back')}
+          legs={data.back}
+          options={data.backOptions}
+        />
       </SimpleGrid>
       <Fact label={t('search.card.contents.extras')}>
         {data.extras === null ? (
