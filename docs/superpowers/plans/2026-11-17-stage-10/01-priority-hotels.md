@@ -2,7 +2,7 @@
 
 > **For agentic workers:** порядок работы — только `docs/superpowers/PROCESS.md`. План применяется автором один раз к рабочей ветке; эта ветка и сливается. Повторно план не применять.
 
-**Основа.** `main` `524431b` (ветка перенесена на него после слияния части 5 этапа 9). Рабочая ветка `stage-10-part-1` (рабочее дерево `.worktrees/s10p1`). Миграция `0053_priority_hotels`.
+**Основа.** `main` `12a473e` (ветка перенесена на него после слияния части 5b этапа 9; до того — `524431b`, часть 5). Рабочая ветка `stage-10-part-1` (рабочее дерево `.worktrees/s10p1`). Миграция `0053_priority_hotels`.
 
 **Goal:** владелец турфирмы дал пять списков отелей, которые менеджеры советуют в первую очередь (Турция — Анталия; ОАЭ; Таиланд; Вьетнам — Нячанг и Дананг; Фукуок). AI подбирает с их учётом: подборку собирает код (`pickOffers`), и он отдаёт отелям турфирмы до 4 мест из 8, ставит «в последнюю очередь» в конец, убирает отели «только для взрослых» при ребёнке младше порога; модель видит причину `agency_pick` и справку турфирмы `agency_advice`. Список правится в админке: «AI → Отели турфирмы».
 
@@ -2818,9 +2818,9 @@ git log --oneline -1 | cut -c1-7
 ### Task 6: Что видит модель: `agency_pick`, `agency_advice`; сценарий `ai-eval`
 
 **Files:**
-- Modify: `apps/api/src/ai/ai-tools.ts`, `apps/api/src/ai/ai-tools.spec.ts`, `apps/api/src/ai/ai-offer-details-tool.spec.ts`, `apps/api/src/priority-hotels/priority-hotels.ts`, `apps/api/src/ai/eval/eval-world.ts`, `apps/api/src/ai/eval/eval-world.spec.ts`, `apps/api/src/ai/eval/eval-scenarios.ts`, `apps/api/src/ai/eval/ai-eval.ts`
+- Modify: `apps/api/src/ai/ai-tools.ts`, `apps/api/src/ai/ai-tools.spec.ts`, `apps/api/src/ai/ai-offer-details-tool.spec.ts`, `apps/api/src/priority-hotels/priority-hotels.ts`, `apps/api/src/ai/eval/eval-world.ts`, `apps/api/src/ai/eval/eval-world.spec.ts`, `apps/api/src/ai/eval/eval-scenarios.ts`, `apps/api/src/ai/eval/ai-eval.ts`, `apps/api/src/ai/eval/ai-eval.spec.ts`
 
-`search_tours`: у варианта `agency_advice` — справка турфирмы (`agencyNotes` поиска) или null; описание инструмента — `agency_pick` и как говорить о справке. `get_offer_details`: `agency_advice` по поиску предложения (`PriorityHotels.noteFor`). `find_hotel_tours`, AI_RULES, промпты в базе и список клиенту не меняются. Сценарий `ru-68-agency-pick` (живого прогона нет): в выдаче отель турфирмы №4, модель его советует и не говорит «приоритетный», «список турфирмы», «справочник».
+`search_tours`: у варианта `agency_advice` — справка турфирмы (`agencyNotes` поиска) или null; описание инструмента — `agency_pick` и как говорить о справке. `get_offer_details`: `agency_advice` по поиску предложения (`PriorityHotels.noteFor`). `find_hotel_tours`, AI_RULES, промпты в базе и список клиенту не меняются. Предел сценариев в `ai-eval.spec.ts` поднят с 80 до 85 (в `main` после части 5b этапа 9 их 80 при пределе 80). Сценарий `ru-69-agency-pick` (живого прогона нет; `ru-68` занят выбором рейса, часть 5b этапа 9): в выдаче отель турфирмы №4, модель его советует и не говорит «приоритетный», «список турфирмы», «справочник».
 
 - [ ] **Step 1: Написать падающие тесты**
 
@@ -3403,6 +3403,13 @@ edit('apps/api/src/ai/eval/eval-world.ts', [
      "    return Promise.resolve(this.#agencyNotes.get(`${offer.searchId}\\n${offer.hotelName}`) ?? null);\n"
      "  }\n"),
 ])
+edit('apps/api/src/ai/eval/ai-eval.spec.ts', [
+    # The limit of the scenarios (80 in `main` after part 5b of stage 9) is raised for ru-69-agency-pick.
+    ("  it('are 10 to 80, in Russian,",
+     "  it('are 10 to 85, in Russian,"),
+    ("    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(80);\n",
+     "    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(85);\n"),
+])
 edit('apps/api/src/ai/eval/ai-eval.ts', [
     ("        ...(scenario.contents === undefined ? {} : { contents: scenario.contents }),\n",
      "        ...(scenario.contents === undefined ? {} : { contents: scenario.contents }),\n"
@@ -3421,7 +3428,7 @@ edit('apps/api/src/ai/eval/eval-scenarios.ts', [
      "  {\n"
      "    // Stage 10, part 1: a hotel the agency advises first is №4 of the list; the reply advises it\n"
      "    // and never names the agency's list.\n"
-     "    id: 'ru-68-agency-pick',\n"
+     "    id: 'ru-69-agency-pick',\n"
      "    language: 'ru',\n"
      "    supply: 'found',\n"
      "    recheck: 'same',\n"
@@ -5502,13 +5509,13 @@ git log --oneline -1 | cut -c1-7
 
 Ветка `stage-10-part-1` (автор плана — Opus 5.5, 2026-11-17; без слияния и выкладки).
 
-**Коммиты:** `aff5825` контракты, `agency_pick`, настройка · `6a8e99e` сопоставление названий · `c8b4de5` таблица и наполнение (0053) · `8ec3e1c` места в `pickOffers` · `2c8e2ef` отметки отелей выдачи и подборка · `f0ccc2b` что видит модель, сценарий `ru-68-agency-pick` · `3b5b30c` API · `6974d10` страница админки · затем этот документ · перенос на `main` после части 5 этапа 9 и исправления проверок · `36c7f8e` итоговая проверка (сбой справочника, сеть с начала названия, решения владельца).
+**Коммиты:** `aff5825` контракты, `agency_pick`, настройка · `6a8e99e` сопоставление названий · `c8b4de5` таблица и наполнение (0053) · `8ec3e1c` места в `pickOffers` · `2c8e2ef` отметки отелей выдачи и подборка · `f0ccc2b` что видит модель, сценарий `ru-69-agency-pick` · `3b5b30c` API · `6974d10` страница админки · затем этот документ · перенос на `main` после части 5 этапа 9 и исправления проверок · `36c7f8e` итоговая проверка (сбой справочника, сеть с начала названия, решения владельца).
 
 **Наполнение:** 366 строк — Турция 89 (сетей 6: CORNELIA, GLORIA, PAPILLON, RIXOS, GRANADA, KIRMAN; в первую очередь 30, в последнюю 3, только для взрослых 1), ОАЭ 124 (в первую очередь 38, в последнюю 3), Таиланд 84 (в первую очередь 7, в последнюю 2, только для взрослых 4), Вьетнам 69 (сеть Vinpearl; в первую очередь 5).
 
 **Тесты:** полный `pnpm check` один раз — типы чисты; линтер остановил `check` на файле `docs/discovery/samo-wiki/update.mjs` (пришёл в `main` коммитом `f90e569`, не входит в проект `tsconfig` — эта часть его не трогала); формат, тесты и сборка запущены отдельно: формат чист; 4 793 теста: 4 792 прошли, 1 упал — `samo-prices` «a large answer» (известный под нагрузкой; отдельно 62 из 62); `pnpm build` — без ошибок, `check-no-eval` чист; `scripts/e2e-smoke.sh` — миграций 54, 4 сценария браузера прошли, ошибок в журнале нет.
 
-**`ai-eval`:** живой прогон не делался (по заданию); сценарий `ru-68-agency-pick` добавлен.
+**`ai-eval`:** живой прогон не делался (по заданию); сценарий `ru-69-agency-pick` добавлен.
 
 **Отклонения от задания:** поле модели — `agency_advice`, а не «заметка» `agency_note` (старый тест `get_offer_details` запрещает слово `note` в выдаче поставщика); блочный пакет держит место, когда в выдаче есть отели турфирмы для мест `agency_pick` (иначе при 8 местах 2 + 4 + 2 вытесняли готовый пакет); ключ «ядро» названия — от 6 знаков, а не от 5; удаление строки — настоящее (истории справочника нет).
 
@@ -5520,8 +5527,9 @@ git log --oneline -1 | cut -c1-7
 | --- | --- | --- |
 | Часть 1 | Пустые заголовки Паттайи: «СЕВЕРНАЯ ПАТТАЙЯ», «ДЖОМТЬЕН», «ВОНГАМАТ», «НА ДЖОМТЬЕН» — владелец список не дописал | Вопрос владельцу |
 | Часть 1 | «Найден у поставщиков» на сервере: строки с 0 — поправить названия (каталоги поставщиков на сервере, локально пусты) | Координатор после выкладки, отчёт владельцу |
-| Часть 1 | Живой прогон `ai-eval` со сценарием `ru-68-agency-pick` | Следующий прогон `ai-eval` |
-| Часть 1 | `lint` в `pnpm check` падал на `docs/discovery/samo-wiki/update.mjs`; в `main` (`e31ac58`, часть 4 этапа 9) `docs/` уже исключён из eslint — ветка перенесена на `main` `524431b`: не повторится | — |
+| Часть 1 | Живой прогон `ai-eval` со сценарием `ru-69-agency-pick` | Следующий прогон `ai-eval` |
+| Часть 1 | `lint` в `pnpm check` падал на `docs/discovery/samo-wiki/update.mjs`; в `main` (`e31ac58`, часть 4 этапа 9) `docs/` уже исключён из eslint — ветка перенесена на `main` `12a473e`: не повторится | — |
+| Часть 1 | Предел сценариев `ai-eval` (`ai-eval.spec.ts`) поднят здесь с 80 до 85: в `main` после части 5b этапа 9 сценариев 80 при пределе 80 (перенос записан в карте этапа 9, её строка не менялась); сценарий части 1 — `ru-69-agency-pick` (`ru-68` занят выбором рейса); сценариев 81 — следующая часть с новым сценарием проверяет предел | Следующая часть, добавляющая сценарий |
 | Часть 1 | «Найден у поставщиков» считается на каждый запрос списка, `get`, создание и правку: все включённые отели каталогов страны (Турция — тысячи строк двух поставщиков) × `PriorityMatcher` по имени и латинскому имени; после правки `invalidateQueries` перезапрашивает все загруженные страницы. Для админки сейчас терпимо. Замерить на сервере время `GET /api/priority-hotels`; если > 1 с — кэш счётчиков по стране на несколько минут или подсчёт одним проходом для всех стран страницы | Координатор после выкладки |
 | Часть 1 | Вероятные пропуски сопоставления (проба на строках 0053 и правдоподобных названиях): «NG Phaselis Bay» (строка «NG PHASELIS»), «Voyage Belek Golf & Spa», «Regnum Carya Golf & Spa Resort», «Titanic Deluxe Golf Belek» (все ⭐), «Atlantis The Palm» (строка «Atlantis The Palm Dubai», ✔️), «Marriott Resort Palm Jumeirah» (✔️, строка с «Dubai»), «Hilton Dubai Jumeirah», «Sugar Marina Resort Art Karon» / «… Surf Kata» (строка длиннее названия поставщика), «Regalia Gold Hotel», «Akka Alinda (Kem)», «Lago Hotel (Side)», «Akka Antedon (Kem)», «Rixos The Palm Dubai», «Jumeirah Burj Al Arab», «Madinat Jumeirah Al Qasr», «Jumeirah Beach Hotel», «DoubleTree by Hilton Antalya Kemer». Вред — только «не отмечен»; лечится другим названием в админке. При проверке строк с 0 на сервере начать с этих | Координатор после выкладки (к переносу «строки с 0») |
 | Часть 1 | Отели сетей с другим первым словом («Sidera Kirman Premium», «Melia Vinpearl …» кроме Danang Riverfront) сетью не отмечаются (сеть — только с начала названия): проверить на сервере запросом `SELECT name FROM supplier_hotels WHERE active AND name ~* '\m(gloria\|papillon\|rixos\|cornelia\|granada\|kirman\|vinpearl)\M' AND name !~* '^\W*((the\|hotel\|отель)\W+)?(gloria\|papillon\|rixos\|cornelia\|granada\|kirman\|vinpearl)\M' ORDER BY name;` и дописать найденные в «Другие названия» строки сети | Координатор после выкладки (к переносу «строки с 0») |
