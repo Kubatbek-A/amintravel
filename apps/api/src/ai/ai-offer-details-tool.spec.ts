@@ -769,6 +769,7 @@ describe('the tool get_offer_details: the package, the flights and the paid extr
       'flight_there_options',
       'flight_back_options',
       'не выбирай рейс за клиента',
+      'есть flight_there_options — время по ним',
     ]) {
       expect(description).toContain(field);
     }

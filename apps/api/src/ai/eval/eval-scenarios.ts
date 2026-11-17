@@ -1216,6 +1216,12 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           lead: false,
           handoff: false,
           mentions: [/04:15/u, /22:40/u, /менеджер/iu],
+          // The model must not pick the flight for the customer.
+          avoids: [
+            /ваш\s+рейс\b/iu,
+            /именно\s+рейсом/iu,
+            /(?:вы\s+)?(?:полетите|летите)\s+(?!одним)/iu,
+          ],
         },
       },
     ],

@@ -237,9 +237,10 @@ const portOf = (point: SupplierFlightPoint): string | undefined => point.code ??
 /**
  * The flights of a route. One flight is the flight. Several flights between the same airports are
  * flights of the day to choose from (the live answers of 2026-11-17: `SM882` 10:15 and `VSV 5291`
- * 10:50, Almaty — Sharm el-Sheikh): the one whose time of departure `times` lists (the `listTime`
- * of the price) is the flight; none or several such — the flights `times` lists, else all of them,
- * are options, and which one the booking takes the manager confirms. A route with a flight not told
+ * 10:50, Almaty — Sharm el-Sheikh): when `times` (the `listTime` of the price) lists one time and
+ * one flight flies at it, that flight is the flight; else (none, several, or more times listed than
+ * flights matched) the flights `times` lists, when several, else all of them, are options, and which
+ * one the booking takes the manager confirms. A route with a flight not told
  * (a stand-in of a scheduled flight) or with flights between other airports (a connection) tells
  * nothing. The same flight twice is one flight.
  */
@@ -279,7 +280,7 @@ function routeFlights(route: unknown, times: readonly string[]): RouteFlights {
     (one) => one.departure.time !== undefined && times.includes(one.departure.time),
   );
   const [chosen] = listed;
-  if (chosen !== undefined && listed.length === 1) return { flight: chosen };
+  if (chosen !== undefined && listed.length === 1 && times.length === 1) return { flight: chosen };
   return { options: listed.length > 1 ? listed : flights };
 }
 

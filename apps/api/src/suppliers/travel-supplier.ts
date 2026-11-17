@@ -330,7 +330,7 @@ export interface SupplierContentsQuery {
   currencyId?: string;
   /**
    * The times the flight there of the price may depart at, `HH:MM` (SAMO: `listTime`; stage 9,
-   * part 5b): of the flights of a day there, the one at such a time is the offer's.
+   * part 5b): of the flights of a day there, the one at the only time listed is the offer's.
    */
   departureTimes?: readonly string[];
 }

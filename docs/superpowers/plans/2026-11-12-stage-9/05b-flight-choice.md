@@ -4,13 +4,13 @@
 
 **Основа.** `main` `524431b`. Рабочая ветка `stage-9-part-5b`, рабочая копия `.worktrees/s9f`. **Миграции нет.**
 
-**Goal (решение владельца 2026-11-17: «берись за выбор рейса»).** Живая проверка части 5 (справочник SAMO, раздел 10, «Проверено после выкладки») показала: два рейса в маршруте `FreightMonitor_FREIGHTSBYPACKET` — это альтернативные рейсы одного дня, не пересадка (3 тура из 17). Сейчас такое направление — «нет данных». Нужно: рейс туда — тот, чьё время вылета есть в `listTime` строки цены, если такой один; иначе (и всегда для рейса обратно) рейс не называется, а AI и менеджер получают **варианты** — рейсы, одним из которых полетит клиент.
+**Goal (решение владельца 2026-11-17: «берись за выбор рейса»).** Живая проверка части 5 (справочник SAMO, раздел 10, «Проверено после выкладки») показала: два рейса в маршруте `FreightMonitor_FREIGHTSBYPACKET` — это альтернативные рейсы одного дня, не пересадка (3 тура из 17). Сейчас такое направление — «нет данных». Нужно: рейс туда — тот, чьё время вылета есть в `listTime` строки цены, если в `listTime` ровно одно время и оно совпало ровно с одним рейсом; иначе (несколько времён, ни одно не совпало, и всегда для рейса обратно) рейс не называется, а AI и менеджер получают **варианты** — рейсы, одним из которых полетит клиент.
 
 **Источник:** живые образцы Kompas 2026-11-17 (задача 1, `apps/api/test/fixtures/samo/details/kompas.<случай>.<N>.*`); часть 5 — `05-offer-details.md` (разбор, сервис, `get_offer_details`, окно тура).
 
 **Architecture.**
 
-- Разбор (`samo-offer-contents.ts`): `readFlights(value, departureTimes)` — маршрут из нескольких рейсов между одними аэропортами — рейсы одного дня; рейс туда — тот, чьё время вылета есть в `departureTimes`, если он один; иначе — `thereOptions` (рейсы этих времён, если их несколько, иначе все), обратно — `backOptions`. Заглушка GDS в маршруте, рейсы между разными аэропортами (пересадка) — по-прежнему ничего; один и тот же рейс дважды — один рейс. Число маршрутов не два — как было.
+- Разбор (`samo-offer-contents.ts`): `readFlights(value, departureTimes)` — маршрут из нескольких рейсов между одними аэропортами — рейсы одного дня; рейс туда — тот, чьё время вылета есть в `departureTimes`, если в нём ровно одно время и оно совпало ровно с одним рейсом; иначе (времён несколько или нет, совпало не одно) — `thereOptions` (совпавшие рейсы, если их несколько, иначе все), обратно — `backOptions`. Заглушка GDS в маршруте, рейсы между разными аэропортами (пересадка) — по-прежнему ничего; один и тот же рейс дважды — один рейс. Число маршрутов не два — как было.
 - `listTime` уже хранится разобранным: `offers.raw.departureTimes` (этап 9, часть 3, `departureTimesOf`). Сервис `OfferContents` передаёт его адаптеру (`SupplierContentsQuery.departureTimes`), адаптер — разбору; кэш по `id` предложения не меняется (времена у предложения свои).
 - Контракт `OfferContentsResponse`: необязательные `thereOptions`, `backOptions` (нет — нет вариантов): старые ответы и тесты без них остаются верными.
 - AI: `get_offer_details` — `flight_there_options`, `flight_back_options` в форме названного рейса (без мест, номер без звёздочки); строка `AI_RULES` и описание инструмента: «скажи, что полетят одним из них, назови время и авиакомпании, точный рейс подтвердит менеджер; не выбирай за клиента и не обещай конкретный». `departure_times` — как было (время рейса, иначе `listTime`).
@@ -26,7 +26,7 @@
 
 **Откуда код.** Текст плана написан сразу с полным кодом; код отдельно не собирался. План применён один раз к `stage-9-part-5b` (скрипты шагов `step-script.mjs`), коммит на задачу; выводы и числа ниже — из этого прогона. Правки Prettier и ESLint, найденные при применении, внесены и в код, и в текст плана (каждый шаг применён ещё к чистой копии без Prettier и сравнён: отличия — только эти правки).
 
-**Тесты.** `vitest list`: до — 3 802 строки, после — 3 814 (+12). Полный `pnpm check` (один прогон): типы, линтер, формат чисты; 478 файлов, 4 821 тест: 4 820 прошли, 1 упал — известный под нагрузкой `samo-prices.spec.ts › a large answer › is read within a few tens of milliseconds` (1 946 мс); файл отдельно — `Tests  62 passed (62)`. `pnpm build` отдельно (в `pnpm check` до сборки не дошло) — код 0, `check-no-eval` чист.
+**Тесты.** `vitest list`: до — 3 802 строки, после — 3 814 (+12); после проверки (два теста выбора рейса) — 3 816 (+14). Полный `pnpm check` (один прогон): типы, линтер, формат чисты; 478 файлов, 4 821 тест: 4 820 прошли, 1 упал — известный под нагрузкой `samo-prices.spec.ts › a large answer › is read within a few tens of milliseconds` (1 946 мс); файл отдельно — `Tests  62 passed (62)`. `pnpm build` отдельно (в `pnpm check` до сборки не дошло) — код 0, `check-no-eval` чист.
 
 **Отступления при применении** (внесены в текст плана):
 
@@ -37,16 +37,16 @@
 
 ## Решения части
 
-| Что | Значение | Почему |
-| --- | --- | --- |
-| Какие рейсы маршрута — «на выбор» | Несколько рейсов с одним аэропортом вылета и одним аэропортом прилёта (код, иначе название); аэропорт не сказан или различается — ничего не называется | В живых образцах альтернативы летят между одними аэропортами; пересадка (ALA→IST, IST→AYT) иначе ушла бы клиенту «вариантами» |
-| Рейс туда | Тот, чьё время вылета (`HH:MM`) есть в `offers.raw.departureTimes`, если такой один; совпало несколько — варианты из совпавших; ни одного или времён нет — варианты из всех | `listTime` — «возможное время рейсов туда» (справочник, раздел 3): у строк Алматы — Фукуок 1–5 `00:05` при рейсах 00:05 и 23:20 |
-| Рейс обратно | Один в маршруте — рейс; несколько — варианты | В строке цены нет времени обратного рейса |
-| Один рейс дважды | Один рейс (тот же номер, день и время) | Дубль — не выбор |
-| Где выбирается | В разборе (`readFlights`), времена передаёт сервис через адаптер | Разбор знает форму ответа; ответ кэшируется по предложению, и времена у предложения свои |
-| Форма вариантов | `thereOptions`/`backOptions` — необязательные поля (нет — нет вариантов), в контракте и у поставщика | Ответы и тесты части 5 без вариантов остаются верными; поля `there`/`back` значат то же, что раньше |
-| Заглушки и места | Маршрут с заглушкой GDS — ничего, в том числе вариантов; модели места не даются, звёздочка номера срезается — как у названного рейса (`flightForAi`) | Правила части 5 |
-| Число вариантов | Не ограничено сверх `CONTENTS_ROWS_MAX` (50 строк маршрута) | В живых ответах — по 2 |
+| Что                               | Значение                                                                                                                                                                                                                                                                                                                                                       | Почему                                                                                                                          |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Какие рейсы маршрута — «на выбор» | Несколько рейсов с одним аэропортом вылета и одним аэропортом прилёта (код, иначе название); аэропорт не сказан или различается — ничего не называется                                                                                                                                                                                                         | В живых образцах альтернативы летят между одними аэропортами; пересадка (ALA→IST, IST→AYT) иначе ушла бы клиенту «вариантами»   |
+| Рейс туда                         | Тот, чьё время вылета (`HH:MM`) есть в `offers.raw.departureTimes`, если в нём ровно одно время и оно совпало ровно с одним рейсом (решение координатора: осторожно, лишнее время `listTime` без рейса — не повод называть рейс); совпало несколько — варианты из совпавших; несколько времён при одном совпавшем, ни одного или времён нет — варианты из всех | `listTime` — «возможное время рейсов туда» (справочник, раздел 3): у строк Алматы — Фукуок 1–5 `00:05` при рейсах 00:05 и 23:20 |
+| Рейс обратно                      | Один в маршруте — рейс; несколько — варианты                                                                                                                                                                                                                                                                                                                   | В строке цены нет времени обратного рейса                                                                                       |
+| Один рейс дважды                  | Один рейс (тот же номер, день и время)                                                                                                                                                                                                                                                                                                                         | Дубль — не выбор                                                                                                                |
+| Где выбирается                    | В разборе (`readFlights`), времена передаёт сервис через адаптер                                                                                                                                                                                                                                                                                               | Разбор знает форму ответа; ответ кэшируется по предложению, и времена у предложения свои                                        |
+| Форма вариантов                   | `thereOptions`/`backOptions` — необязательные поля (нет — нет вариантов), в контракте и у поставщика                                                                                                                                                                                                                                                           | Ответы и тесты части 5 без вариантов остаются верными; поля `there`/`back` значат то же, что раньше                             |
+| Заглушки и места                  | Маршрут с заглушкой GDS — ничего, в том числе вариантов; модели места не даются, звёздочка номера срезается — как у названного рейса (`flightForAi`)                                                                                                                                                                                                           | Правила части 5                                                                                                                 |
+| Число вариантов                   | Не ограничено сверх `CONTENTS_ROWS_MAX` (50 строк маршрута)                                                                                                                                                                                                                                                                                                    | В живых ответах — по 2                                                                                                          |
 
 ## На что смотреть при проверке
 
@@ -55,9 +55,11 @@
 3. Один рейс в маршруте и `departure_times` — как было (задача 2: `almaty-phuket`; тесты части 5 не менялись, кроме теста дубля рейса).
 
 ---
+
 ### Task 1: Живые образцы рейсов одного дня
 
 **Files:**
+
 - Create: `apps/api/test/fixtures/samo/details/kompas.{almaty-phuquoc.1,almaty-phuquoc.6,almaty-sharm.1,almaty-sharm.3,bishkek-phuquoc.1,almaty-phuket.1,almaty-phuket.3}.{price,FreightMonitor_FREIGHTSBYPACKET}.json` (14 файлов как сняты с сервера 2026-11-17)
 - Modify: `apps/api/test/fixtures/samo/README.md`
 
@@ -108,6 +110,8 @@ edit('apps/api/test/fixtures/samo/README.md', [
 | `almaty-phuket.1`   | `02:00`        | по одному рейсу в маршруте: `VSV 5229` / `VSV 5230`                                                           |
 | `almaty-phuket.3`   | `00:30`        | тот же отель другим рейсом: `KC563` / `KC564`                                                                 |
 
+Рейс туда называется, только если в `listTime` ровно одно время и оно совпало ровно с одним рейсом маршрута (`almaty-phuquoc.1` — `VSV 5316`). Несколько времён (`almaty-phuquoc.6`, `almaty-sharm.*`) — рейс не называется, отдаются варианты: совпавшие рейсы, а если не совпал ни один — все рейсы маршрута.
+
 ## Как XML-пример становится JSON
 '''),
 ])
@@ -131,9 +135,11 @@ git log --oneline -1 | cut -c1-7
 Настоящий вывод: `bd03183`.
 
 ---
+
 ### Task 2: Разбор, адаптер, сервис, контракт и проба — рейс по `listTime` и варианты
 
 **Files:**
+
 - Modify: `apps/api/src/suppliers/samo/samo-offer-contents.ts`, `apps/api/src/suppliers/samo/samo-offer-contents.spec.ts`, `apps/api/src/suppliers/travel-supplier.ts`, `apps/api/src/suppliers/samo/samo-adapter.ts`, `apps/api/test/samo-adapter-offer-contents.int-spec.ts`, `apps/api/src/search/offer-contents.ts`, `apps/api/src/search/offer-contents.spec.ts`, `packages/contracts/src/offer-details.ts`, `apps/api/src/suppliers/supplier-probe.ts`, `apps/api/test/supplier-probe.spec.ts`
 
 - [ ] **Step 1: Написать падающие тесты**
@@ -272,6 +278,39 @@ describe('the flight of a price among the flights of a day (FREIGHTSBYPACKET, st
       expect(numbers(flights.thereOptions), times.join()).toEqual(['VSV 5316', 'VSV 5314']);
     }
     expect(numbers(readFlights(value).thereOptions)).toEqual(['VSV 5316', 'VSV 5314']);
+  });
+
+  it('gives as options only the flights at the times of the price when several of them are listed', () => {
+    const sharm = answer('kompas.almaty-sharm.3', 'FreightMonitor_FREIGHTSBYPACKET') as {
+      routes: { freights: Record<string, unknown>[] }[];
+    };
+    const [there, back] = sharm.routes as [
+      { freights: Record<string, unknown>[] },
+      { freights: Record<string, unknown>[] },
+    ];
+    const [first] = there.freights as [Record<string, unknown>];
+    // A third flight of the day at a time the price does not list.
+    const third = {
+      ...first,
+      name: 'SM884',
+      departure: { ...(first['departure'] as object), time: '18:00' },
+    };
+    const route = { routes: [{ ...there, freights: [...there.freights, third] }, back] };
+
+    const listed = readFlights(route, ['10:15', '10:50']);
+    expect(listed.there).toBeNull();
+    expect(numbers(listed.thereOptions)).toEqual(['SM882', 'VSV 5291']);
+    expect(numbers(readFlights(route, []).thereOptions)).toEqual(['SM882', 'VSV 5291', 'SM884']);
+  });
+
+  it('names no flight when the price lists a time no flight flies at, even if another time matches one', () => {
+    const value = answer('kompas.almaty-sharm.1', 'FreightMonitor_FREIGHTSBYPACKET');
+
+    const flights = readFlights(value, ['10:15', '12:00']);
+    expect(flights.there).toBeNull();
+    expect(numbers(flights.thereOptions)).toEqual(['SM882', 'VSV 5291']);
+    // One time that matches one flight names it.
+    expect(numbers(readFlights(value, ['10:15']).there)).toEqual(['SM882']);
   });
 
   it('keeps one flight of a route as it was: two rows of one hotel of Almaty — Phuket fly other flights', () => {
@@ -483,9 +522,10 @@ const portOf = (point: SupplierFlightPoint): string | undefined => point.code ??
 /**
  * The flights of a route. One flight is the flight. Several flights between the same airports are
  * flights of the day to choose from (the live answers of 2026-11-17: `SM882` 10:15 and `VSV 5291`
- * 10:50, Almaty — Sharm el-Sheikh): the one whose time of departure `times` lists (the `listTime`
- * of the price) is the flight; none or several such — the flights `times` lists, else all of them,
- * are options, and which one the booking takes the manager confirms. A route with a flight not told
+ * 10:50, Almaty — Sharm el-Sheikh): when `times` (the `listTime` of the price) lists one time and
+ * one flight flies at it, that flight is the flight; else (none, several, or more times listed than
+ * flights matched) the flights `times` lists, when several, else all of them, are options, and which
+ * one the booking takes the manager confirms. A route with a flight not told
  * (a stand-in of a scheduled flight) or with flights between other airports (a connection) tells
  * nothing. The same flight twice is one flight.
  */
@@ -525,7 +565,7 @@ function routeFlights(route: unknown, times: readonly string[]): RouteFlights {
     (one) => one.departure.time !== undefined && times.includes(one.departure.time),
   );
   const [chosen] = listed;
-  if (chosen !== undefined && listed.length === 1) return { flight: chosen };
+  if (chosen !== undefined && listed.length === 1 && times.length === 1) return { flight: chosen };
   return { options: listed.length > 1 ? listed : flights };
 }
 '''),
@@ -588,7 +628,7 @@ edit('apps/api/src/suppliers/travel-supplier.ts', [
      "  /** The supplier's id of the currency the extras are priced in (SAMO: `CURRENCY`); none — its own. */\n  currencyId?: string;\n"
      "  /**\n"
      "   * The times the flight there of the price may depart at, `HH:MM` (SAMO: `listTime`; stage 9,\n"
-     "   * part 5b): of the flights of a day there, the one at such a time is the offer's.\n"
+     "   * part 5b): of the flights of a day there, the one at the only time listed is the offer's.\n"
      "   */\n"
      "  departureTimes?: readonly string[];\n}\n"),
 ])
@@ -686,9 +726,11 @@ git log --oneline -1 | cut -c1-7
 Настоящий вывод: `2aa63ec`.
 
 ---
+
 ### Task 3: AI, `ai-eval` и админка — варианты рейса
 
 **Files:**
+
 - Modify: `apps/api/src/ai/ai-tools.ts`, `apps/api/src/ai/ai-context.ts`, `apps/api/src/ai/ai-offer-details-tool.spec.ts`, `apps/api/src/ai/ai-context.spec.ts`, `apps/api/src/ai/eval/eval-world.ts`, `apps/api/src/ai/eval/eval-world.spec.ts`, `apps/api/src/ai/eval/eval-scenarios.ts`, `apps/admin/src/search/offer-details.tsx`, `apps/admin/src/i18n/ru.ts`, `apps/admin/src/pages/offer-card.spec.tsx`
 
 - [ ] **Step 1: Написать падающие тесты**
@@ -757,7 +799,8 @@ edit('apps/api/src/ai/ai-offer-details-tool.spec.ts', [
     ("      'регулярный рейс',\n      'подтвердит менеджер',\n",
      "      'регулярный рейс',\n      'подтвердит менеджер',\n"
      "      'flight_there_options',\n      'flight_back_options',\n"
-     "      'не выбирай рейс за клиента',\n"),
+     "      'не выбирай рейс за клиента',\n"
+     "      'есть flight_there_options — время по ним',\n"),
 ])
 
 edit('apps/api/src/ai/ai-context.spec.ts', [
@@ -866,6 +909,8 @@ edit('apps/api/src/ai/ai-tools.ts', [
      "когда туроператор не называет один рейс (flight_there или flight_back тогда null): скажи, что полетят одним из них, "
      "назови их время и авиакомпании, а точный рейс подтвердит менеджер; не выбирай рейс за клиента и не обещай конкретный; "
      "null — вариантов нет. departure_times"),
+    ("departure_times — время вылета туда (null — подтвердит менеджер).",
+     "departure_times — время вылета туда (null — подтвердит менеджер; есть flight_there_options — время по ним)."),
     ("            flight_back: flightsForAi(contents.back),\n",
      "            flight_back: flightsForAi(contents.back),\n"
      "            // The flights of a day to choose from, when the flight is not one (stage 9, part 5b).\n"
@@ -941,6 +986,12 @@ edit('apps/api/src/ai/eval/eval-scenarios.ts', [
           lead: false,
           handoff: false,
           mentions: [/04:15/u, /22:40/u, /менеджер/iu],
+          // The model must not pick the flight for the customer.
+          avoids: [
+            /ваш\s+рейс\b/iu,
+            /именно\s+рейсом/iu,
+            /(?:вы\s+)?(?:полетите|летите)\s+(?!одним)/iu,
+          ],
         },
       },
     ],
@@ -1034,9 +1085,11 @@ git log --oneline -1 | cut -c1-7
 Настоящий вывод: `a5e044d`.
 
 ---
+
 ### Task 4: Документы и полная проверка
 
 **Files:**
+
 - Modify: `docs/discovery/06-samo-api-reference.md`, `docs/superpowers/plans/2026-11-12-stage-9/README.md`, `docs/superpowers/plans/2026-11-12-stage-9/05b-flight-choice.md` (этот план: настоящие выводы)
 
 - [ ] **Step 1: Документы**
@@ -1057,8 +1110,8 @@ def edit(path, pairs):
 edit('docs/discovery/06-samo-api-reference.md', [
     ("- `FreightMonitor_FREIGHTSBYPACKET`: два маршрута — туда и обратно, по одному рейсу в каждом; больше маршрутов или рейсов в маршруте (внутренний перелёт, пересадка, выбор рейсов — в образцах таких нет) — рейсы не называются, подтверждает менеджер; ",
      "- `FreightMonitor_FREIGHTSBYPACKET`: два маршрута — туда и обратно; больше маршрутов (внутренний перелёт, пересадка отдельным маршрутом) — рейсы не называются, подтверждает менеджер. "
-     "Один рейс в маршруте — это рейс. Несколько рейсов между одними аэропортами — рейсы одного дня на выбор (часть 5b): рейс туда — тот, чьё время вылета есть в `listTime` строки цены (`offers.raw.departureTimes`), если такой один; "
-     "иначе, и всегда для рейса обратно (его времени в строке цены нет), рейс не называется, а отдаются варианты (`thereOptions`/`backOptions`; модели — `flight_there_options`/`flight_back_options`, менеджеру — под строкой «один из вариантов»); "
+     "Один рейс в маршруте — это рейс. Несколько рейсов между одними аэропортами — рейсы одного дня на выбор (часть 5b): рейс туда — тот, чьё время вылета есть в `listTime` строки цены (`offers.raw.departureTimes`), если в `listTime` ровно одно время и оно совпало ровно с одним рейсом; "
+     "иначе (несколько времён в `listTime`, ни одно не совпало), и всегда для рейса обратно (его времени в строке цены нет), рейс не называется, а отдаются варианты (`thereOptions`/`backOptions`; модели — `flight_there_options`/`flight_back_options`, менеджеру — под строкой «один из вариантов»); "
      "рейсы между разными аэропортами (пересадка) — ничего; один рейс дважды — один рейс; "),
     ("Код по такому направлению отдаёт «нет данных», второе направление называет. Перенос: выбирать рейс по `listTime` строки цены.",
      "Код по такому направлению отдавал «нет данных», второе направление называл. Перенос закрыт частью 5b: рейс туда выбирается по `listTime` строки цены (Алматы — Фукуок, строки с `00:05` — `VSV 5316`), иначе рейсы отдаются вариантами (Шарм-эль-Шейх с `10:15, 10:50`; обратный Фукуок — Бишкек); образцы — `apps/api/test/fixtures/samo/details/kompas.*.<N>.*`."),
@@ -1069,6 +1122,22 @@ edit('docs/superpowers/plans/2026-11-12-stage-9/README.md', [
      "| 5b | `05b-flight-choice.md` | Выбор рейса (решение владельца 2026-11-17: «берись за выбор рейса»): из рейсов одного дня в маршруте рейс туда — по `listTime` строки цены; иначе рейс не называется, а AI и менеджер получают варианты (`flight_there_options`/`flight_back_options`, «один из вариантов»); `supplier-probe --contents` считает варианты; `ai-eval` ru-68 | `stage-9-part-5b` |\n"),
     ("несколько маршрутов или рейсов в маршруте (сейчас — «нет данных», рейс подтверждает менеджер);",
      "несколько маршрутов (сейчас — «нет данных», рейс подтверждает менеджер; рейсы одного дня в маршруте — выбор по `listTime` и варианты, часть 5b);"),
+    ("Менеджер видит номер как у поставщика, клиенту и модели он уходит без звёздочки.\n",
+     "Менеджер видит номер как у поставщика, клиенту и модели он уходит без звёздочки.\n"
+     "\n"
+     "Часть 5b (проверка и исправления, 2026-11-17).\n"
+     "\n"
+     "1. Предел сценариев `ai-eval` — 80 (`ai-eval.spec.ts`, `toBeLessThanOrEqual(80)`), сценариев уже 80: следующая часть, которая добавит сценарий, должна поднять предел.\n"
+     "2. Строка списка «вылет 23.12 в 10:15» и `departure_time` у `search_tours` / `find_hotel_tours` берут первое время `listTime` (`offer-list.ts`, `ai-tools.ts`). У Алматы — Шарм-эль-Шейх (`10:15, 10:50`) клиент в списке видит «вылет в 10:15», а `get_offer_details` потом говорит «одним из 10:15 / 10:50». Возможный путь: при нескольких временах писать «вылет 10:15 или 10:50».\n"
+     "3. Дубль рейса со звёздочкой и без (`SM882*` и `SM882` в одно время) не склеивается: модель увидит два одинаковых варианта (звёздочка срезается). В живых ответах такого нет; если встретится — сравнивать номер без конечной `*`.\n"
+     "4. Тест `supplier-probe --contents` не проверяет, что пробе передаются времена `listTime` (код верный, число вариантов в тесте то же и без времён).\n"
+     "5. `ru-68` проверяет, что названы оба времени и менеджер; `avoids` ловит лишь явные фразы «ваш рейс», «именно рейсом», «вы полетите …». Уточнить по реальным ответам после первого прогона на сервере.\n"
+     "\n"
+     "Вопросы владельцу (по части 5b):\n"
+     "\n"
+     "1. Если в строке цены несколько времён вылета, а в мониторе рейсов совпало только одно, рейс не называется, а даются варианты (решение координатора, осторожно). Согласен ли владелец, или называть совпавший рейс точно?\n"
+     "2. Может ли клиент сам выбрать рейс из вариантов (например, «хочу вечерний») и менеджер забронирует именно его, или рейс всегда назначает туроператор? От этого зависит, предлагать ли клиенту выбор.\n"
+     "3. `listTime` — «возможное время рейсов туда» (справочник, раздел 3), а не точное время рейса брони: подтвердить у Kompas, что рейс брони — один из этих времён.\n"),
 ])
 print('edited')
 PY
@@ -1102,6 +1171,7 @@ git log --oneline -1 | cut -c1-7
 Настоящий вывод: хеш — в отчёте автора (коммит с самим планом в план не вписать).
 
 ---
+
 ### Task 5: Живая проверка после выкладки (координатор)
 
 - [ ] **Step 1: Проба.** `supplier-probe --contents 5` Kompas на Алматы — Вьетнам и Алматы — Египет: `thereOptions`/`backOptions` — числа, `failed` 0.

@@ -540,6 +540,39 @@ describe('the flight of a price among the flights of a day (FREIGHTSBYPACKET, st
     expect(numbers(readFlights(value).thereOptions)).toEqual(['VSV 5316', 'VSV 5314']);
   });
 
+  it('gives as options only the flights at the times of the price when several of them are listed', () => {
+    const sharm = answer('kompas.almaty-sharm.3', 'FreightMonitor_FREIGHTSBYPACKET') as {
+      routes: { freights: Record<string, unknown>[] }[];
+    };
+    const [there, back] = sharm.routes as [
+      { freights: Record<string, unknown>[] },
+      { freights: Record<string, unknown>[] },
+    ];
+    const [first] = there.freights as [Record<string, unknown>];
+    // A third flight of the day at a time the price does not list.
+    const third = {
+      ...first,
+      name: 'SM884',
+      departure: { ...(first['departure'] as object), time: '18:00' },
+    };
+    const route = { routes: [{ ...there, freights: [...there.freights, third] }, back] };
+
+    const listed = readFlights(route, ['10:15', '10:50']);
+    expect(listed.there).toBeNull();
+    expect(numbers(listed.thereOptions)).toEqual(['SM882', 'VSV 5291']);
+    expect(numbers(readFlights(route, []).thereOptions)).toEqual(['SM882', 'VSV 5291', 'SM884']);
+  });
+
+  it('names no flight when the price lists a time no flight flies at, even if another time matches one', () => {
+    const value = answer('kompas.almaty-sharm.1', 'FreightMonitor_FREIGHTSBYPACKET');
+
+    const flights = readFlights(value, ['10:15', '12:00']);
+    expect(flights.there).toBeNull();
+    expect(numbers(flights.thereOptions)).toEqual(['SM882', 'VSV 5291']);
+    // One time that matches one flight names it.
+    expect(numbers(readFlights(value, ['10:15']).there)).toEqual(['SM882']);
+  });
+
   it('keeps one flight of a route as it was: two rows of one hotel of Almaty — Phuket fly other flights', () => {
     expect(numbers(flightsOf('almaty-phuket.1').there)).toEqual(['VSV 5229']);
     const other = flightsOf('almaty-phuket.3');
