@@ -434,6 +434,11 @@ export const SETTINGS = {
   /** How many of the best offers of a search the AI gets. */
   'search.offersForAi': integerSetting('search', { min: 1, max: 20, unit: 'count' }, 8),
   /**
+   * Places of the AI's list for the agency's hotels (stage 10, part 1: «AI → Отели турфирмы»), half
+   * the list at most; 0 — none (those advised last and the hotels for adults only still count).
+   */
+  'search.priorityPlaces': integerSetting('search', { min: 0, max: 10, unit: 'count' }, 4),
+  /**
    * The departure cities the AI searches from when the customer's does not sell the direction, or
    * every supplier of it failed (stage 9, part 3: Thailand is sold from Almaty, not Bishkek): the
    * names by commas, the first that sells it is taken; FALLBACK_DEPARTURES_MAX at most.

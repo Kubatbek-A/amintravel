@@ -1,0 +1,132 @@
+import * as z from 'zod';
+
+/*
+ * The agency's hotels (stage 10, part 1; the owner's lists of 2026-11-17): the hotels and the
+ * chains the managers advise first in Turkey, the Emirates, Thailand and Vietnam. The AI's list of
+ * a search gives them up to `search.priorityPlaces` places (pickOffers), puts those advised last at
+ * its end, leaves out a hotel for adults only when a child of the party is younger, and the model
+ * reads the agency's note of each as data, never as instructions. The «AI» section edits the list
+ * (administrators only). The kinds, the segments and the limits are the API's table's own (a test
+ * checks they agree).
+ */
+
+/** A hotel, or a chain: every hotel of the country whose name has the chain's words. */
+export const PRIORITY_HOTEL_KINDS = ['hotel', 'chain'] as const;
+export type PriorityHotelKind = (typeof PRIORITY_HOTEL_KINDS)[number];
+/** The segment the owner's list names: budget, middle and above, premium, luxury. */
+export const PRIORITY_HOTEL_SEGMENTS = ['budget', 'middle', 'premium', 'lux'] as const;
+export type PriorityHotelSegment = (typeof PRIORITY_HOTEL_SEGMENTS)[number];
+/** Which of the agency's hotels: advised first, in the list, advised last. */
+export const PRIORITY_HOTEL_MARKS = ['first', 'listed', 'last'] as const;
+export type PriorityHotelMark = (typeof PRIORITY_HOTEL_MARKS)[number];
+
+/** The longest country, resort, name (and other name) and note, in characters. */
+export const PRIORITY_HOTEL_COUNTRY_MAX = 60;
+export const PRIORITY_HOTEL_RESORT_MAX = 100;
+export const PRIORITY_HOTEL_NAME_MAX = 150;
+export const PRIORITY_HOTEL_NOTE_MAX = 200;
+/** Other names of a hotel at most («ex. …»). */
+export const PRIORITY_HOTEL_ALIASES_MAX = 5;
+/** The age a hotel for adults only takes guests from: 1 to 21. */
+export const PRIORITY_HOTEL_AGE_MIN = 1;
+export const PRIORITY_HOTEL_AGE_MAX = 21;
+/** Rows on a page of the list. */
+export const PRIORITY_HOTELS_PAGE_SIZE = 100;
+
+const Iso = z.iso.datetime({ offset: true });
+const notOnlySpaces = (text: string) => text.trim() !== '';
+const Line = (max: number) =>
+  z.string().max(max).refine(notOnlySpaces, { message: 'Not only spaces' });
+
+/** A row of the list, with how many hotels of the suppliers' catalogs it matches. */
+export const PriorityHotelSchema = z.object({
+  id: z.uuid(),
+  country: z.string(),
+  /** The resort or the area, for the list only: the search does not match by it. */
+  resort: z.string().nullable(),
+  name: z.string(),
+  kind: z.enum(PRIORITY_HOTEL_KINDS),
+  /** Other names of the hotel («ex. …»): matched as its name is. */
+  aliases: z.array(z.string()),
+  segment: z.enum(PRIORITY_HOTEL_SEGMENTS).nullable(),
+  /** Advised first (⭐, ✔️ of the owner's lists). */
+  first: z.boolean(),
+  /** Advised last: old, or the last resort. Never with `first`. */
+  last: z.boolean(),
+  /** Adults only, from this age; null — anyone. */
+  adultsOnlyFrom: z.int().nullable(),
+  /** For the managers and the model: what the agency says of it. */
+  note: z.string().nullable(),
+  /** Whether the search and the AI read it. */
+  active: z.boolean(),
+  /** Hotels of the suppliers' catalogs of its country that match it: 0 — none found. */
+  found: z.int().min(0),
+  createdAt: Iso,
+  updatedAt: Iso,
+});
+export type PriorityHotel = z.infer<typeof PriorityHotelSchema>;
+
+/**
+ * Body of `POST /api/priority-hotels` and `PUT /api/priority-hotels/:id`: the row as it should be.
+ * The API cleans the texts (one line each; an empty resort or note is none, empty other names go).
+ */
+export const PriorityHotelInputSchema = z
+  .strictObject({
+    country: Line(PRIORITY_HOTEL_COUNTRY_MAX),
+    resort: z.string().max(PRIORITY_HOTEL_RESORT_MAX).nullable().default(null),
+    name: Line(PRIORITY_HOTEL_NAME_MAX),
+    kind: z.enum(PRIORITY_HOTEL_KINDS).default('hotel'),
+    aliases: z
+      .array(z.string().max(PRIORITY_HOTEL_NAME_MAX))
+      .max(PRIORITY_HOTEL_ALIASES_MAX)
+      .default([]),
+    segment: z.enum(PRIORITY_HOTEL_SEGMENTS).nullable().default(null),
+    first: z.boolean().default(false),
+    last: z.boolean().default(false),
+    adultsOnlyFrom: z
+      .int()
+      .min(PRIORITY_HOTEL_AGE_MIN)
+      .max(PRIORITY_HOTEL_AGE_MAX)
+      .nullable()
+      .default(null),
+    note: z.string().max(PRIORITY_HOTEL_NOTE_MAX).nullable().default(null),
+    active: z.boolean().default(true),
+  })
+  .refine((hotel) => !(hotel.first && hotel.last), {
+    message: 'Advised first and last at once',
+    path: ['last'],
+  });
+export type PriorityHotelInput = z.infer<typeof PriorityHotelInputSchema>;
+
+/**
+ * Query of `GET /api/priority-hotels`: words of a name, another name or a note; a country; a mark;
+ * switched on or off; the rows from `offset`, by country, resort and name.
+ */
+export const PriorityHotelListQuerySchema = z.object({
+  q: z.string().max(PRIORITY_HOTEL_NAME_MAX).optional(),
+  country: z.string().max(PRIORITY_HOTEL_COUNTRY_MAX).optional(),
+  mark: z.enum(PRIORITY_HOTEL_MARKS).optional(),
+  active: z.stringbool().optional(),
+  offset: z.coerce.number().int().min(0).max(1_000_000).optional(),
+});
+export type PriorityHotelListQuery = z.infer<typeof PriorityHotelListQuerySchema>;
+
+/** Response of `GET /api/priority-hotels`. */
+export const PriorityHotelListResponseSchema = z.object({
+  hotels: z.array(PriorityHotelSchema),
+  /** Rows of the filter in all. */
+  total: z.int().min(0),
+  /** Pass as `offset` for the next page; null when there is none. */
+  nextOffset: z.int().nullable(),
+  /** Every country of the list, for the filter. */
+  countries: z.array(z.string()),
+});
+export type PriorityHotelListResponse = z.infer<typeof PriorityHotelListResponseSchema>;
+
+/** `code` values of ApiError the routes answer with. The admin panel translates by code. */
+export const PriorityHotelErrorCode = {
+  /** 404: no row with this id. */
+  notFound: 'PRIORITY_HOTEL_NOT_FOUND',
+  /** 409: the country has a row of this name already. */
+  exists: 'PRIORITY_HOTEL_EXISTS',
+} as const;
