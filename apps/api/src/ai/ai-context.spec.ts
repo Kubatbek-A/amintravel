@@ -422,9 +422,7 @@ describe('the offers of the turn’s message (stage 6, part 5d)', () => {
     expect(AI_RULES).toContain('называй словами поставщика');
     expect(AI_RULES).not.toContain('по-русски');
     expect(AI_RULES).toContain('это само по себе не причина передавать диалог менеджеру');
-    expect(AI_RULES).toContain(
-      'Когда просишь имя для заявки, один раз дай ссылку на политику данных',
-    );
+    expect(AI_RULES).not.toContain('политику данных');
     expect(AI_RULES).not.toMatch(/T1, T2/);
   });
 });
