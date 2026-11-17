@@ -551,6 +551,72 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     ]);
   });
 
+  it('counts what the customer reads of a family’s list: the line of the choice and the cheaper price (stage 9, part 6b)', async () => {
+    const family = EVAL_SCENARIOS.filter((found) =>
+      ['ru-70-family-child-bed', 'ig-04-family-child-bed'].includes(found.id),
+    );
+    const report = await run(family, [
+      modelCall('search_tours', { ...SEARCH, children_ages: [5] }),
+      modelText('Подобрала варианты для семьи — список ниже.\nКакой нравится?'),
+      modelCall('search_tours', { ...SEARCH, children_ages: [5] }),
+      modelText('Подобрала варианты для семьи — список ниже.\nКакой нравится?'),
+    ]);
+
+    expect(report.scenarios.map((found) => [found.id, found.violations])).toEqual([
+      ['ru-70-family-child-bed', []],
+      ['ig-04-family-child-bed', []],
+    ]);
+  });
+
+  it('reports the texts of the turns only when asked: with a violation, or every turn (stage 9, part 6b)', async () => {
+    const dialogues = [
+      scenario('t-clean', { steps: [{ text: 'Здравствуйте', expect: {} }] }),
+      scenario('t-link', { steps: [{ text: 'Нужен тур в Турцию', expect: { search: true } }] }),
+    ];
+    const asked = (replies: 'violations' | 'all') =>
+      runAiEval({
+        model: new ScriptedModelClient([
+          modelText('Здравствуйте!\nКуда хотите поехать?'),
+          modelCall('search_tours', SEARCH),
+          modelText('Вот отель: https://www.booking.com/hotel/tr/olive-coast-hotel.html'),
+        ]),
+        modelId: 'gpt-6-luna',
+        effort: 'low',
+        budgetUsd: 2,
+        scenarios: dialogues,
+        prompts: PROMPTS,
+        settings,
+        now: () => NOW,
+        replies,
+      });
+
+    const withViolations = await asked('violations');
+    expect(withViolations.scenarios[0]!.replies).toBeUndefined();
+    expect(withViolations.scenarios[1]!.replies).toEqual([
+      {
+        step: 1,
+        violations: expect.arrayContaining(['link_in_reply']) as unknown,
+        tools: ['search_tours'],
+        reply: 'Вот отель: https://www.booking.com/hotel/tr/olive-coast-hotel.html',
+        list: expect.stringContaining('\n№1 ') as unknown,
+      },
+    ]);
+    const every = await asked('all');
+    expect(every.scenarios.map((found) => found.replies?.map((turn) => turn.step))).toEqual([
+      [1],
+      [1],
+    ]);
+    expect(every.scenarios[0]!.replies).toEqual([
+      {
+        step: 1,
+        violations: [],
+        tools: [],
+        reply: 'Здравствуйте!\nКуда хотите поехать?',
+        list: null,
+      },
+    ]);
+  });
+
   it('reports numbers and codes, never a text of a dialogue', async () => {
     const report: EvalReport = await run(
       [scenario('t-text', { steps: [{ text: 'Меня зовут Иван Петров', expect: {} }] })],
@@ -562,9 +628,9 @@ describe('the test dialogues of the AI (ai-eval)', () => {
 });
 
 describe('the test dialogues of the AI as written', () => {
-  it('are 10 to 85, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
+  it('are 10 to 90, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
     expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(10);
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(85);
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(90);
     const ids = EVAL_SCENARIOS.map((found) => found.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const found of EVAL_SCENARIOS) {
@@ -595,7 +661,7 @@ describe('the test dialogues of the AI as written', () => {
     expect(new Set(EVAL_SCENARIOS.map((found) => found.hotelSupply ?? 'found'))).toEqual(
       new Set(['found', 'other_dates', 'none', 'several', 'unknown']),
     );
-    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(3);
+    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(4);
     expect(EVAL_VIOLATIONS).toEqual(
       expect.arrayContaining([
         'style_lines',
