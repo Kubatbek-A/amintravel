@@ -133,10 +133,12 @@ function withAgencyRules(prompts: ActivePrompts, agencyRules: string | undefined
 function withOverrides(
   settings: Pick<SettingsService, 'get'>,
   overrides: { [K in SettingKey]?: SettingValue<K> },
+  // Those of the dialogue that runs (stage 9, part 7): before the run's own.
+  more: () => { [K in SettingKey]?: SettingValue<K> } = () => ({}),
 ): Pick<SettingsService, 'get'> {
   return {
     get: <K extends SettingKey>(key: K): Promise<SettingValue<K>> => {
-      const value = overrides[key];
+      const value = more()[key] ?? overrides[key];
       return value === undefined ? settings.get(key) : Promise.resolve(value);
     },
   };
@@ -160,11 +162,17 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     stoppedDestinations: stopList(await options.settings.get('ai.stoppedDestinations')),
   });
   const runs = new EvalRunLog();
-  const settings = withOverrides(options.settings, {
-    'ai.model': options.modelId,
-    'ai.effort': options.effort,
-    'ai.dailyBudgetUsd': options.budgetUsd,
-  });
+  // The settings of the dialogue that runs (stage 9, part 7).
+  let scenarioSettings: NonNullable<EvalScenario['settings']> = {};
+  const settings = withOverrides(
+    options.settings,
+    {
+      'ai.model': options.modelId,
+      'ai.effort': options.effort,
+      'ai.dailyBudgetUsd': options.budgetUsd,
+    },
+    () => scenarioSettings,
+  );
   const prompts = { active: () => Promise.resolve(options.prompts) };
   // The knowledge base and the descriptions of the hotels are the world's too (stage 5, part 7),
   // and so are the variants of a hotel (stage 6, part 5e) and the links of the hotels and the
@@ -212,6 +220,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     };
     reports.push(report);
     if (stoppedByBudget) continue;
+    scenarioSettings = scenario.settings ?? {};
     const dialogue = world.dialogue(
       scenario.supply,
       scenario.recheck,
@@ -225,6 +234,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
         ...(scenario.contents === undefined ? {} : { contents: scenario.contents }),
         ...(scenario.agencyHotels === undefined ? {} : { agencyHotels: scenario.agencyHotels }),
         ...(scenario.choices === undefined ? {} : { choices: scenario.choices }),
+        ...(scenario.hotels === undefined ? {} : { hotels: scenario.hotels }),
       },
     );
     const amounts = new Set((scenario.customerAmounts ?? []).map((dollars) => dollars * 100));

@@ -568,6 +568,39 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     ]);
   });
 
+  it('lets the model choose the list from more hotels than it holds, the cheapest kept, and lists the code’s list when no request is left for a choice (stage 9, part 7)', async () => {
+    const picks = EVAL_SCENARIOS.filter(
+      (found) => found.id === 'ru-74-picks-day-flight' || found.id === 'ru-77-picks-fallback',
+    );
+    const chosen: string[] = [];
+
+    const report = await run(picks, [
+      modelCall('search_tours', { ...SEARCH, stars: [] }),
+      (request) => {
+        // The list waits for the choice: this request calls choose_offers.
+        expect(request.tool_choice).toEqual({ type: 'function', name: 'choose_offers' });
+        const output = lastOutput(request);
+        const candidates = output['candidates'] as {
+          label: string;
+          required: string | null;
+          night_flight?: boolean;
+        }[];
+        const day = candidates.filter((one) => one.required !== null || one.night_flight !== true);
+        chosen.push(...day.map((one) => one.label));
+        return modelCall('choose_offers', { labels: chosen });
+      },
+      modelText('Подобрала варианты с дневными вылетами.\nКакой вам ближе?'),
+      modelCall('search_tours', { ...SEARCH, stars: [] }),
+      modelText('Подобрала варианты.\nКакой вам ближе?'),
+    ]);
+
+    expect(report.scenarios.map((found) => [found.id, found.violations])).toEqual([
+      ['ru-74-picks-day-flight', []],
+      ['ru-77-picks-fallback', []],
+    ]);
+    expect(chosen).toHaveLength(8);
+  });
+
   it('reports the texts of the turns only when asked: with a violation, or every turn (stage 9, part 6b)', async () => {
     const dialogues = [
       scenario('t-clean', { steps: [{ text: 'Здравствуйте', expect: {} }] }),
@@ -628,9 +661,9 @@ describe('the test dialogues of the AI (ai-eval)', () => {
 });
 
 describe('the test dialogues of the AI as written', () => {
-  it('are 10 to 90, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
+  it('are 10 to 95, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
     expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(10);
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(90);
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(95);
     const ids = EVAL_SCENARIOS.map((found) => found.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const found of EVAL_SCENARIOS) {

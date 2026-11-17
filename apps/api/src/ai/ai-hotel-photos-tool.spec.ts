@@ -118,6 +118,11 @@ describe('the tool send_hotel_photos (stage 6, part 5c)', () => {
 
     const none = await send(toolsWith({ status: 'none' }));
     expect(none.output).toMatchObject({ status: 'none' });
+    // The link of the hotel is in the customer's list already (stage 9, part 7; part 6b, ru-70).
+    expect(String(none.output['message'])).toContain(
+      'Ссылка на отель, если она есть, уже стоит в списке клиента',
+    );
+    expect(String(none.output['message'])).not.toContain('Предложи клиенту ссылку');
     expect(none.photos).toBeUndefined();
 
     const unknown = await send(toolsWith(FOUND), '№9');
@@ -126,13 +131,14 @@ describe('the tool send_hotel_photos (stage 6, part 5c)', () => {
 
   it('comes after handoff_to_human, before get_hotel_variants (the cache of the prompt reset once each)', () => {
     const names = toolsWith(FOUND).definitions.map((definition) => definition.name);
-    expect(names.slice(-6)).toEqual([
+    expect(names.slice(-7)).toEqual([
       'handoff_to_human',
       'send_hotel_photos',
       'get_hotel_variants',
       'suggest_destinations',
       'get_hotel_info',
       'find_hotel_tours',
+      'choose_offers',
     ]);
   });
 });

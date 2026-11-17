@@ -13,6 +13,7 @@ import { HotelFinder, NO_HOTEL_FINDER } from '../../search/hotel-finder.js';
 import { HotelVariants, NO_HOTEL_VARIANTS } from '../../search/hotel-variants.js';
 import { NO_OFFER_CONTENTS, OfferContents } from '../../search/offer-contents.js';
 import { SearchOptionsService } from '../../search/search-options.js';
+import type { StoredOffer } from '../../search/search-store.js';
 import { type SearchOptions, SearchService } from '../../search/search.service.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import type { CustomerLanguage } from '../ai-context.js';
@@ -56,7 +57,8 @@ export interface TestChatOutcome {
 export class TestChatRunner {
   constructor(
     @InjectDb() private readonly db: Db,
-    @Inject(SearchService) private readonly search: Pick<SearchService, 'search'>,
+    @Inject(SearchService)
+    private readonly search: Pick<SearchService, 'search'> & Partial<Pick<SearchService, 'aiList'>>,
     @Inject(SearchOptionsService) private readonly options: Pick<SearchOptionsService, 'options'>,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     @Inject(PromptsStore) private readonly prompts: Pick<PromptsStore, 'active'>,
@@ -139,13 +141,22 @@ export class TestChatRunner {
     }
 
     // The real search, without a conversation (`searches.conversation_id` is a conversation's).
-    const search: Pick<SearchService, 'search'> = {
+    // The list the model chooses is stored as a search without a conversation too (stage 9, part 7).
+    const aiList = this.search.aiList?.bind(this.search);
+    const search: Pick<SearchService, 'search'> & Partial<Pick<SearchService, 'aiList'>> = {
       search: (query, options?: SearchOptions) =>
         this.search.search(query, {
           ...(options?.pageSize === undefined ? {} : { pageSize: options.pageSize }),
           ...(options?.hotel === undefined ? {} : { hotel: options.hotel }),
+          ...(options?.candidates === true && aiList !== undefined ? { candidates: true } : {}),
           forAi: true,
         }),
+      ...(aiList === undefined
+        ? {}
+        : {
+            aiList: (searchId: string, offers: readonly StoredOffer[], options: { own: boolean }) =>
+              aiList(searchId, offers, { own: options.own }),
+          }),
     };
     // The real variants of a hotel, without a conversation too (stage 6, part 5e).
     const variants: Pick<HotelVariants, 'variantsOf'> = {

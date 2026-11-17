@@ -800,6 +800,74 @@ describe('SearchService', () => {
     expect(found.agencyNotes).toBeUndefined();
   });
 
+  it('gives the candidates of the list the model chooses, those required and the code’s list among them; a choice is a list of its own (stage 9, part 7)', async () => {
+    answer(kompasFake, [
+      { hotelKey: '1009', hotel: 'Kompas Cheap', price: 300, fields: { id: '0x9a' } },
+      { hotelKey: '1001', hotel: 'Kompas Five', price: 900, fields: { id: '0x5a' } },
+      { hotelKey: '1002', hotel: 'Kompas Four', price: 500, fields: { id: '0x4a' } },
+    ]);
+    const service = serviceWith({ 'search.studyHotels': 12 });
+    const query = {
+      ...QUERY,
+      childrenAges: [],
+      checkIn: { from: daysFromToday(67), to: daysFromToday(73) },
+    };
+
+    const found = await service.search(query, { forAi: true, pageSize: 3, candidates: true });
+
+    if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+    searchIds.push(found.searchId);
+    const pool = found.candidates!;
+    expect(pool.offers.map((offer) => [offer.hotelName, offer.price])).toEqual([
+      ['Kompas Cheap', 300],
+      ['Kompas Four', 500],
+      ['Crystal Four', 800],
+      ['Kompas Five', 900],
+      ['Crystal Roubles', 60_000],
+    ]);
+    // The code's list is that of before, among the candidates; the cheapest stays whatever is chosen.
+    expect(found.offers.map((offer) => offer.hotel)).toEqual([
+      'Kompas Cheap',
+      'Kompas Four',
+      'Crystal Four',
+    ]);
+    expect(pool.list).toEqual(found.offers.map((offer) => offer.id));
+    expect(pool.required).toEqual({ [pool.offers[0]!.id]: 'cheapest' });
+    expect(pool.putBack).toEqual({});
+    expect(Object.keys(found.picks ?? {}).sort()).toEqual(
+      pool.offers.map((offer) => offer.id).sort(),
+    );
+    expect(
+      pool.offers.every(
+        (offer) => offer.hotelLink === null || offer.hotelLink.startsWith('https://'),
+      ),
+    ).toBe(true);
+
+    // The code's list of the search is its own offers, as they are.
+    const byId = (id: string) => pool.offers.find((offer) => offer.id === id)!;
+    const code = await service.aiList(found.searchId, pool.list.map(byId), { own: false });
+    expect(code.map((offer) => offer.id)).toEqual(pool.list);
+    // The model's choice: the same tours under new ids, in a search of their own, in this order.
+    const chosen = [pool.offers[0]!, pool.offers[3]!, pool.offers[4]!];
+    const own = await service.aiList(found.searchId, chosen, { own: true });
+    searchIds.push(own[0]!.searchId);
+    expect(own.map((offer) => [offer.hotelName, offer.price])).toEqual(
+      chosen.map((offer) => [offer.hotelName, offer.price]),
+    );
+    expect(new Set(own.map((offer) => offer.searchId)).size).toBe(1);
+    expect(own[0]!.searchId).not.toBe(found.searchId);
+    expect(own.some((offer) => chosen.some((one) => one.id === offer.id))).toBe(false);
+
+    // Without the option the AI's search is that of before.
+    const plain = await service.search(query, { forAi: true, pageSize: 3 });
+    if (plain.kind !== 'results') throw new Error(`expected results, got ${plain.kind}`);
+    searchIds.push(plain.searchId);
+    expect(plain.candidates).toBeUndefined();
+    expect(plain.offers.map((offer) => offer.hotel)).toEqual(
+      found.offers.map((offer) => offer.hotel),
+    );
+  });
+
   describe('the hotels of a family’s list, studied whole (stage 9, part 6)', () => {
     /** The hotels each study was asked for, and the conversation. */
     const asked: string[][] = [];
@@ -995,6 +1063,41 @@ describe('SearchService', () => {
         ['Kompas Five', 900],
         ['Crystal Roubles', 60_000],
       ]);
+    });
+
+    it('gives the candidates of a family studied, its list stored when it is shown (stage 9, part 7)', async () => {
+      answer(kompasFake, familyHotels);
+      const service = serviceWith(
+        { 'search.studyHotels': 12 },
+        5_000,
+        app.get(SuppliersService),
+        app.get(PriorityHotels),
+        study,
+      );
+
+      const found = await service.search(
+        { ...QUERY, checkIn: { from: daysFromToday(68), to: daysFromToday(74) } },
+        { forAi: true, pageSize: 2, candidates: true },
+      );
+
+      if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+      searchIds.push(found.searchId);
+      const pool = found.candidates!;
+      expect(pool.offers.map((offer) => [offer.hotelName, offer.room])).toEqual([
+        ['Kompas Four', 'FAMILY ROOM'],
+        ['Crystal Four', 'STD ROOM'],
+        ['Kompas Five', 'STD ROOM'],
+        ['Crystal Roubles', 'STD ROOM'],
+      ]);
+      expect(pool.required).toEqual({ [pool.offers[0]!.id]: 'cheapest' });
+      expect(found.choices?.[pool.offers[0]!.id]?.childBed).toBe('yes');
+      // The variant studied is an offer of a search of its own: the list is stored when shown.
+      const byId = (id: string) => pool.offers.find((offer) => offer.id === id)!;
+      const shown = await service.aiList(found.searchId, pool.list.map(byId), { own: false });
+      searchIds.push(shown[0]!.searchId);
+      expect(shown.map((offer) => offer.room)).toEqual(['FAMILY ROOM', 'STD ROOM']);
+      expect(new Set(shown.map((offer) => offer.searchId)).size).toBe(1);
+      expect(shown[0]!.searchId).not.toBe(found.searchId);
     });
   });
 

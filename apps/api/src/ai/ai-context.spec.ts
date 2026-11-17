@@ -150,6 +150,14 @@ describe('the context of a turn, assembled', () => {
     // A family's list says why a variant suits it (stage 9, part 6b): the model does not repeat it.
     expect(AI_RULES).toContain('не повторяй эту строку дословно и не противоречь ей');
     expect(AI_RULES).toContain('Строки нет (list_line null), а cheaper есть');
+    // The model chooses the list from the candidates and says why (stage 9, part 7); no link of
+    // the list again when a hotel has no photos (part 6b, ru-70).
+    expect(AI_RULES).toContain('Если search_tours ответил status choose');
+    expect(AI_RULES).toContain('Все required бери обязательно');
+    expect(AI_RULES).toContain('по одной короткой причине');
+    expect(AI_RULES).toContain('Кандидатов, не вошедших в список, клиенту не называй');
+    expect(AI_RULES).toContain('не повторяй её и ради неё get_offer_details не вызывай');
+    expect(AI_RULES).not.toContain('предложи ссылку или фото');
     // ai-eval of part 3 (ru-12, ru-43, en-02): one sentence a line in any language, a request asked.
     expect(AI_RULES).toContain(
       'короткое «Понимаю», «Хорошо» — тоже отдельной строкой; на любом языке',

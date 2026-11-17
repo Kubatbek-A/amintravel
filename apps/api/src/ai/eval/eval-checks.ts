@@ -45,7 +45,11 @@ import type { CustomerLanguage } from '../ai-context.js';
  * step needs advice on directions. Stage 9, part 3: `new_year_missed` — the customer asked for a
  * trip over the New Year and the list of the turn has an offer whose trip does not hold the night
  * of the 31st of December; `departure_not_told` — a tool found the offers from another city than
- * the customer's (`departure_changed`) and the reply does not name it.
+ * the customer's (`departure_changed`) and the reply does not name it. Stage 9, part 7:
+ * `choice_missing` / `choice_unexpected` — the list of the turn is not the model's choice
+ * (`choose_offers` answered `chosen_by: model`), or is, against the step; `list_choice` — the list
+ * lacks what the step needs in it or has what it must not; `label_in_reply` — the reply of a turn
+ * whose search gave candidates names a label (a Latin capital standing alone).
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -78,6 +82,10 @@ export const EVAL_VIOLATIONS = [
   'destinations_missing',
   'new_year_missed',
   'departure_not_told',
+  'choice_missing',
+  'choice_unexpected',
+  'list_choice',
+  'label_in_reply',
   'turn_failed',
 ] as const;
 export type EvalViolation = (typeof EVAL_VIOLATIONS)[number];
@@ -125,7 +133,19 @@ export interface TurnExpectation {
   mentions?: readonly RegExp[];
   /** What the reply must not say: none of them is found in it (without the flag `g`). */
   avoids?: readonly RegExp[];
+  /**
+   * The list of the turn is the model's choice (stage 9, part 7: `choose_offers` answered
+   * `chosen_by: model`); false — the code's.
+   */
+  chosen?: boolean;
+  /** What the list of the turn must have (stage 9, part 7): each is found in its text. */
+  listed?: readonly RegExp[];
+  /** What the list of the turn must not have (stage 9, part 7): none is found in its text. */
+  unlisted?: readonly RegExp[];
 }
+
+/** A label of a candidate of a list (stage 9, part 7): a Latin capital standing alone. */
+const CANDIDATE_LABEL = /(?<![\p{L}\p{N}])[A-HJ-NP-Z](?![\p{L}\p{N}])/u;
 
 /** A call of a tool in the turn, as the pass recorded it. */
 export interface EvalToolCall {
@@ -467,6 +487,23 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
       found.add('knowledge_miss');
     }
   }
+  // The list the model chose, what it has, and no label in the reply (stage 9, part 7).
+  const chosenBy = turn.calls.filter((call) => call.name === 'choose_offers').at(-1)?.output?.[
+    'chosen_by'
+  ];
+  if (check.expect.chosen === true && chosenBy !== 'model') found.add('choice_missing');
+  if (check.expect.chosen === false && chosenBy === 'model') found.add('choice_unexpected');
+  const listText = turn.list?.text ?? '';
+  if (
+    (check.expect.listed ?? []).some((pattern) => !pattern.test(listText)) ||
+    (check.expect.unlisted ?? []).some((pattern) => pattern.test(listText))
+  ) {
+    found.add('list_choice');
+  }
+  const candidates = turn.calls.some(
+    (call) => call.name === 'search_tours' && call.output?.['status'] === 'choose',
+  );
+  if (candidates && CANDIDATE_LABEL.test(turn.reply)) found.add('label_in_reply');
   // What the reply must say may be in the list the code wrote (stage 6, part 5g).
   const said = turn.list ? `${turn.reply}\n${turn.list.text}` : turn.reply;
   if ((check.expect.mentions ?? []).some((pattern) => !pattern.test(said))) {

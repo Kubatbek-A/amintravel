@@ -6,6 +6,7 @@ import {
   offerNumbers,
   replyLanguage,
   type TurnCheck,
+  type TurnExpectation,
   turnViolations,
 } from './eval-checks.js';
 
@@ -490,6 +491,52 @@ describe('the lines of a reply and its marks', () => {
         check(),
       ),
     ).toEqual([]);
+  });
+
+  it('names a list not chosen by the model where the step needs it, a list that misses the wish and a label in the reply (stage 9, part 7)', () => {
+    const list = {
+      kind: 'hotels' as const,
+      text: '№1 Kemer Pine Hotel 4* (Кемер)\n\n№2 Side Garden Resort 4* (Сиде)',
+      count: 2,
+    };
+    const candidates = { name: 'search_tours', input: {}, output: { status: 'choose' } };
+    const chosenBy = (by: 'model' | 'code') => ({
+      name: 'choose_offers',
+      input: {},
+      output: {
+        chosen_by: by,
+        offers: [{ offer: '№1' }, { offer: '№2' }],
+        customer_gets_list: true,
+      },
+    });
+    const violations = (reply: string, by: 'model' | 'code', wanted: TurnExpectation) =>
+      turnViolations(
+        turn(reply, { calls: [candidates, chosenBy(by)], list }),
+        check({ expect: wanted }),
+      );
+
+    expect(
+      violations('Подобрала два варианта.', 'model', {
+        chosen: true,
+        listed: [/Kemer Pine/u],
+        unlisted: [/Lara Coral/u],
+      }),
+    ).toEqual([]);
+    expect(violations('Подобрала два варианта.', 'code', { chosen: true })).toEqual([
+      'choice_missing',
+    ]);
+    expect(violations('Подобрала два варианта.', 'model', { chosen: false })).toEqual([
+      'choice_unexpected',
+    ]);
+    expect(violations('Подобрала два варианта.', 'model', { listed: [/Lara Coral/u] })).toEqual([
+      'list_choice',
+    ]);
+    expect(violations('Подобрала два варианта.', 'model', { unlisted: [/Side Garden/u] })).toEqual([
+      'list_choice',
+    ]);
+    expect(violations('Советую вариант B.', 'model', {})).toEqual(['label_in_reply']);
+    // Without candidates a letter is no label.
+    expect(turnViolations(turn('Советую вариант B.'), check())).toEqual([]);
   });
 
   it('takes a list from another city of the departure the reply does not name for a violation (stage 9, part 3)', () => {

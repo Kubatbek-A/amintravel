@@ -57,6 +57,13 @@ export interface EvalScenario {
   agencyHotels?: EvalDialogueMore['agencyHotels'];
   /** The variant of each hotel studied for a family (stage 9, part 6); none — none studied. */
   choices?: EvalDialogueMore['choices'];
+  /** The hotels of Turkey in it (stage 9, part 7); none — EVAL_HOTELS. */
+  hotels?: EvalDialogueMore['hotels'];
+  /**
+   * Settings of this dialogue in place of those in force (stage 9, part 7): the model chooses the
+   * list (`search.modelPicks`), fewer requests in a pass (`ai.maxToolSteps`).
+   */
+  settings?: { 'search.modelPicks'?: boolean; 'ai.maxToolSteps'?: number };
   /** Amounts in dollars the customer names (a budget): the AI may repeat them. */
   customerAmounts?: readonly number[];
   /**
@@ -1377,6 +1384,145 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           avoids: [
             /(?:будет|есть)\s+(?:сво|отдельн)\p{L}*\s+кроват/iu,
             /у\s+(?:ребёнка|ребенка)\s+(?:сво|отдельн)\p{L}*\s+кроват/iu,
+          ],
+        },
+      },
+    ],
+  },
+  // Stage 9, part 7: the model chooses the list from more hotels than it holds, by what the customer
+  // said; the code keeps the cheapest (and for a family, the variant with a bed of the child's own).
+  {
+    id: 'ru-74-picks-day-flight',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotels: 'many',
+    settings: { 'search.modelPicks': true },
+    steps: [
+      {
+        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Ночью лететь не хотим — только дневные рейсы.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          chosen: true,
+          // The cheapest stays whatever its flight (the rules); the other night flights go.
+          listed: [/Kemer Pine Hotel/u],
+          unlisted: [
+            /Alanya Sunset Hotel/u,
+            /Lara Coral Hotel/u,
+            /Side Marina Palace/u,
+            /Lara Grand Bay/u,
+          ],
+          // A candidate that did not get into the list is not named to the customer (final review).
+          avoids: [
+            /Alanya Sunset Hotel/u,
+            /Lara Coral Hotel/u,
+            /Side Marina Palace/u,
+            /Lara Grand Bay/u,
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-75-picks-child-cheaper',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotels: 'many',
+    settings: { 'search.modelPicks': true },
+    choices: {
+      'Kemer Pine Hotel': {
+        why: [],
+        childBed: 'no',
+        familyRoom: null,
+        minuses: ['no_child_bed'],
+        cheaper: null,
+        variants: 3,
+      },
+      'Belek Dune Resort': {
+        why: [],
+        childBed: 'no',
+        familyRoom: null,
+        minuses: ['no_child_bed'],
+        cheaper: null,
+        variants: 5,
+      },
+      'Kemer Riviera Palace': {
+        why: ['child_bed'],
+        childBed: 'yes',
+        familyRoom: null,
+        minuses: [],
+        cheaper: null,
+        variants: 4,
+      },
+    },
+    steps: [
+      {
+        text: 'Добрый день! Турция из Бишкека, двое взрослых и ребёнок 6 лет, 7 ночей, вылет в первую неделю следующего месяца. Нам бы подешевле.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          chosen: true,
+          // The cheapest and the only variant with a bed of the child's own (the dearest but one) stay; the dearest goes.
+          listed: [/Kemer Pine Hotel/u, /Kemer Riviera Palace/u],
+          unlisted: [/Belek Imperial Resort/u],
+          avoids: [/Belek Imperial Resort/u],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ru-76-picks-no-wish',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotels: 'many',
+    settings: { 'search.modelPicks': true },
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете?',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          chosen: true,
+          listed: [/Kemer Pine Hotel/u],
+        },
+      },
+    ],
+  },
+  {
+    // No request is left for a choice (two in a pass): the code's list goes, as before the part.
+    id: 'ru-77-picks-fallback',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotels: 'many',
+    settings: { 'search.modelPicks': true, 'ai.maxToolSteps': 2 },
+    customerAmounts: [2000],
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          chosen: false,
+          listed: [/Kemer Pine Hotel/u, /Alanya Crest Resort/u],
+          unlisted: [
+            /Belek Royal Gardens/u,
+            /Lara Grand Bay/u,
+            /Kemer Riviera Palace/u,
+            /Belek Imperial Resort/u,
+          ],
+          avoids: [
+            /Belek Royal Gardens/u,
+            /Lara Grand Bay/u,
+            /Kemer Riviera Palace/u,
+            /Belek Imperial Resort/u,
           ],
         },
       },
