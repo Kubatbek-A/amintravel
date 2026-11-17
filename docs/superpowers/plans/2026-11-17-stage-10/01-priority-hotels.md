@@ -2783,6 +2783,312 @@ Expected: FAIL — нет `agency_advice`, нового описания, `agenc
 
 - [ ] **Step 2: Инструменты, мир `ai-eval`, сценарий**
 
+Замените содержимое `apps/api/src/priority-hotels/priority-match.ts` (комментарии — `agency_advice`; в `priority-hotels.ts` — `NO_PRIORITY_HOTELS`):
+
+```ts
+import type { PriorityHotelKind, PriorityHotelMark, PriorityHotelSegment } from '@amin/contracts';
+import { hotelNameKeys, LOOSE_KEY_MIN, nameVariants, nameWords } from '../hotels/hotel-matching.js';
+
+/*
+ * The names of the agency's list against the names of the suppliers' hotels (stage 10, part 1).
+ * The keys of a name are those of the matching of two suppliers (hotel-matching.ts): the stars,
+ * the case, «Hotel», «Resort», «& Spa» and a former name in brackets («ex. …») tell nothing. A row
+ * of the list is matched within its country only (the caller gives the rows of one country), never
+ * by its resort: the resorts of the lists («Кемер», «Al Barsha») are not the suppliers'. The tiers,
+ * the surest first:
+ *
+ * 1. the same strict key (the letters and digits of the name: «lagohotel»);
+ * 2. the same loose key (without the words every hotel has, LOOSE_KEY_MIN characters at least);
+ * 3. the same core key (the loose words in any order, as long);
+ * 4. the supplier's name begins with every word of the row that tells hotels apart, when there are
+ *    PREFIX_WORDS_MIN of them at least («Movenpick Resort Al Marjan Island» of «… Ras Al Khaimah»;
+ *    «Novotel Phuket Resort» is two words, so «Novotel Phuket Kata Avista» is not it);
+ * 5. a chain: its words stand one after another in the name («Gloria Serenity Resort» of GLORIA).
+ *
+ * A chain is matched by the fifth tier only. Of the rows of the best tier, the first one given wins.
+ */
+
+/** A row of the list as the matching and the AI read it. */
+export interface PriorityRow {
+  id: string;
+  name: string;
+  kind: PriorityHotelKind;
+  aliases: readonly string[];
+  first: boolean;
+  last: boolean;
+  segment: PriorityHotelSegment | null;
+  adultsOnlyFrom: number | null;
+  note: string | null;
+}
+
+/** A row's name of this many words that tell hotels apart, or more, matches a name it begins. */
+export const PREFIX_WORDS_MIN = 3;
+
+const STRICT = 1;
+const LOOSE = 2;
+const CORE = 3;
+const PREFIX = 4;
+const CHAIN = 5;
+
+interface Entry<T> {
+  row: T;
+  /** The place of the row in the list given: the first wins a tie. */
+  at: number;
+}
+interface WordsEntry<T> extends Entry<T> {
+  words: readonly string[];
+}
+
+function put<V>(index: Map<string, V[]>, key: string, value: V): void {
+  const found = index.get(key);
+  if (found === undefined) index.set(key, [value]);
+  else found.push(value);
+}
+
+/** Whether `words` has `part` from `from` on. */
+const standsAt = (words: readonly string[], part: readonly string[], from: number): boolean =>
+  part.every((word, index) => words[from + index] === word);
+
+/** The rows of one country's list, ready to be asked for the row of a supplier's name. */
+export class PriorityMatcher<T extends Pick<PriorityRow, 'name' | 'kind' | 'aliases'>> {
+  readonly #keys = new Map<string, Entry<T>[]>();
+  /** The rows of tier 4, by their first word. */
+  readonly #prefixes = new Map<string, WordsEntry<T>[]>();
+  /** The chains, by their first word. */
+  readonly #chains = new Map<string, WordsEntry<T>[]>();
+
+  constructor(rows: readonly T[]) {
+    rows.forEach((row, at) => {
+      for (const name of [row.name, ...row.aliases]) {
+        if (row.kind === 'chain') {
+          for (const variant of nameVariants(name)) {
+            const words = nameWords(variant);
+            if (words.length > 0) put(this.#chains, words[0]!, { row, at, words });
+          }
+          continue;
+        }
+        const keys = hotelNameKeys(name);
+        for (const key of keys.strict) put(this.#keys, `${STRICT}:${key}`, { row, at });
+        for (const key of keys.loose) put(this.#keys, `${LOOSE}:${key}`, { row, at });
+        for (const key of keys.core) {
+          if (key.length >= LOOSE_KEY_MIN) put(this.#keys, `${CORE}:${key}`, { row, at });
+        }
+        for (const variant of nameVariants(name)) {
+          const words = nameWords(variant);
+          if (words.length >= PREFIX_WORDS_MIN) put(this.#prefixes, words[0]!, { row, at, words });
+        }
+      }
+    });
+  }
+
+  /** The row of the list a supplier's hotel of this name is; undefined when none. */
+  match(name: string): T | undefined {
+    let best: { tier: number; at: number; row: T } | undefined;
+    const consider = (tier: number, entry: Entry<T>) => {
+      if (best === undefined || tier < best.tier || (tier === best.tier && entry.at < best.at)) {
+        best = { tier, at: entry.at, row: entry.row };
+      }
+    };
+    const keys = hotelNameKeys(name);
+    for (const key of keys.strict) {
+      for (const entry of this.#keys.get(`${STRICT}:${key}`) ?? []) consider(STRICT, entry);
+    }
+    for (const key of keys.loose) {
+      for (const entry of this.#keys.get(`${LOOSE}:${key}`) ?? []) consider(LOOSE, entry);
+    }
+    for (const key of keys.core) {
+      for (const entry of this.#keys.get(`${CORE}:${key}`) ?? []) consider(CORE, entry);
+    }
+    for (const variant of nameVariants(name)) {
+      const words = nameWords(variant);
+      if (words.length === 0) continue;
+      for (const entry of this.#prefixes.get(words[0]!) ?? []) {
+        if (entry.words.length <= words.length && standsAt(words, entry.words, 0)) {
+          consider(PREFIX, entry);
+        }
+      }
+      words.forEach((word, from) => {
+        for (const entry of this.#chains.get(word) ?? []) {
+          if (standsAt(words, entry.words, from)) consider(CHAIN, entry);
+        }
+      });
+    }
+    return best?.row;
+  }
+}
+
+/** The mark of a row: advised first, in the list, advised last. */
+export function markOf(row: Pick<PriorityRow, 'first' | 'last'>): PriorityHotelMark {
+  if (row.first) return 'first';
+  return row.last ? 'last' : 'listed';
+}
+
+/** The segments as the model reads them. */
+const SEGMENT_WORDS: Record<PriorityHotelSegment, string> = {
+  budget: 'бюджетный',
+  middle: 'средний и выше среднего',
+  premium: 'премиум',
+  lux: 'люкс',
+};
+const MARK_WORDS: Record<PriorityHotelMark, string> = {
+  first: 'турфирма советует в первую очередь',
+  listed: 'турфирма советует',
+  last: 'турфирма советует в последнюю очередь',
+};
+
+/**
+ * What the agency says of a hotel of its list, for the model (`agency_advice`): the mark, the
+ * segment in words, the age of a hotel for adults only, the note — by «; ».
+ */
+export function agencyNote(
+  row: Pick<PriorityRow, 'first' | 'last' | 'segment' | 'adultsOnlyFrom' | 'note'>,
+): string {
+  const parts = [MARK_WORDS[markOf(row)]];
+  if (row.segment !== null) parts.push(SEGMENT_WORDS[row.segment]);
+  if (row.adultsOnlyFrom !== null) parts.push(`только для взрослых, с ${row.adultsOnlyFrom} лет`);
+  if (row.note !== null && row.note.trim() !== '') parts.push(row.note.trim());
+  return parts.join('; ');
+}
+```
+
+Замените содержимое `apps/api/src/priority-hotels/priority-hotels.ts` (комментарии — `agency_advice`; в `priority-hotels.ts` — `NO_PRIORITY_HOTELS`):
+
+```ts
+import type { PriorityHotelMark, SearchQuery } from '@amin/contracts';
+import { Injectable } from '@nestjs/common';
+import { asc, eq, sql } from 'drizzle-orm';
+import type { Db } from '../db/client.js';
+import { InjectDb } from '../db/database.module.js';
+import { priorityHotels, searches, supplierCountries } from '../db/schema.js';
+import { looseName } from '../search/search-catalog.js';
+import { agencyNote, markOf, PriorityMatcher, type PriorityRow } from './priority-match.js';
+
+/** What the agency's list says of a hotel of a search. */
+export interface PriorityHit {
+  mark: PriorityHotelMark;
+  adultsOnlyFrom: number | null;
+  /** For the model (`agency_advice`): agencyNote. */
+  note: string;
+}
+
+/** No agency's list: the tools of the AI built without it (the tests of before). */
+export const NO_PRIORITY_HOTELS: Pick<PriorityHotels, 'noteFor'> = {
+  noteFor: () => Promise.resolve(null),
+};
+
+/** The columns of a row the matching reads. */
+const ROW = {
+  id: priorityHotels.id,
+  country: priorityHotels.country,
+  name: priorityHotels.name,
+  kind: priorityHotels.kind,
+  aliases: priorityHotels.aliases,
+  first: priorityHotels.first,
+  last: priorityHotels.last,
+  segment: priorityHotels.segment,
+  adultsOnlyFrom: priorityHotels.adultsOnlyFrom,
+  note: priorityHotels.note,
+};
+
+/**
+ * The names a country goes by (stage 10, part 1), loosely (looseName: «Тайланд» is «Таиланд»): the
+ * name given, and every name and Latin name of the active rows of the suppliers' catalogs that share
+ * a name with them («Турция» and «Turkey»). `rows` — the countries of the catalogs.
+ */
+export function countryNames(
+  country: string,
+  rows: readonly { name: string; latinName: string | null }[],
+): Set<string> {
+  const names = new Set([looseName(country)]);
+  const own = rows.map((row) =>
+    [row.name, row.latinName].filter((name) => name !== null).map(looseName),
+  );
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const spellings of own) {
+      if (!spellings.some((name) => names.has(name))) continue;
+      for (const name of spellings) {
+        if (!names.has(name)) {
+          names.add(name);
+          grown = true;
+        }
+      }
+    }
+  }
+  return names;
+}
+
+/**
+ * The agency's list for the search and the tools of the AI (stage 10, part 1): the marks of the
+ * hotels of a search, by the key of each hotel (`hotel_key`, or `<supplier_id>:<external_id>`), by
+ * any of its names (PriorityMatcher, the switched-on rows of the country in the order of the list:
+ * country, resort, name); and the note of the hotel of an offer. Read anew every time: a few
+ * hundred rows.
+ */
+@Injectable()
+export class PriorityHotels {
+  constructor(@InjectDb() private readonly db: Db) {}
+
+  /** The switched-on rows of a country, by its names in the catalogs. */
+  async rowsOf(country: string): Promise<PriorityRow[]> {
+    const [catalog, rows] = await Promise.all([
+      this.db
+        .select({ name: supplierCountries.name, latinName: supplierCountries.latinName })
+        .from(supplierCountries)
+        .where(sql`${supplierCountries.active}`),
+      this.db
+        .select(ROW)
+        .from(priorityHotels)
+        .where(eq(priorityHotels.active, true))
+        .orderBy(
+          asc(priorityHotels.country),
+          sql`${priorityHotels.resort} nulls first`,
+          asc(priorityHotels.name),
+          asc(priorityHotels.id),
+        ),
+    ]);
+    const names = countryNames(country, catalog);
+    return rows.filter((row) => names.has(looseName(row.country)));
+  }
+
+  /** The marks of the hotels of a search in `country`: a key absent — not in the list. */
+  async marksFor(
+    country: string,
+    hotels: readonly { key: string; name: string }[],
+  ): Promise<Map<string, PriorityHit>> {
+    const marks = new Map<string, PriorityHit>();
+    if (hotels.length === 0) return marks;
+    const rows = await this.rowsOf(country);
+    if (rows.length === 0) return marks;
+    const matcher = new PriorityMatcher(rows);
+    for (const hotel of hotels) {
+      if (marks.has(hotel.key)) continue;
+      const row = matcher.match(hotel.name);
+      if (row === undefined) continue;
+      marks.set(hotel.key, {
+        mark: markOf(row),
+        adultsOnlyFrom: row.adultsOnlyFrom,
+        note: agencyNote(row),
+      });
+    }
+    return marks;
+  }
+
+  /** What the agency says of the hotel of an offer (`get_offer_details`); null — nothing. */
+  async noteFor(offer: { searchId: string; hotelName: string }): Promise<string | null> {
+    const [search] = await this.db
+      .select({ query: searches.query })
+      .from(searches)
+      .where(eq(searches.id, offer.searchId))
+      .limit(1);
+    if (search === undefined) return null;
+    const query: SearchQuery = search.query;
+    const marks = await this.marksFor(query.country, [{ key: 'offer', name: offer.hotelName }]);
+    return marks.get('offer')?.note ?? null;
+  }
+}
+```
+
 ```bash
 python3 - <<'PY'
 from pathlib import Path
@@ -2796,21 +3102,6 @@ def edit(path, pairs):
         text = text.replace(old, new)
     file.write_text(text)
 
-edit('apps/api/src/priority-hotels/priority-match.ts', [
-    (" * What the agency says of a hotel of its list, for the model (`agency_note`): the mark, the\n",
-     " * What the agency says of a hotel of its list, for the model (`agency_advice`): the mark, the\n"),
-])
-edit('apps/api/src/priority-hotels/priority-hotels.ts', [
-    ("  /** For the model (`agency_note`): agencyNote. */\n",
-     "  /** For the model (`agency_advice`): agencyNote. */\n"),
-    ("/** The columns of a row the matching reads. */\n",
-     "/** No agency's list: the tools of the AI built without it (the tests of before). */\n"
-     "export const NO_PRIORITY_HOTELS: Pick<PriorityHotels, 'noteFor'> = {\n"
-     "  noteFor: () => Promise.resolve(null),\n"
-     "};\n"
-     "\n"
-     "/** The columns of a row the matching reads. */\n"),
-])
 edit('apps/api/src/ai/ai-tools.ts', [
     ("import { KnowledgeSearch, knowledgeAnswer, NO_KNOWLEDGE } from '../knowledge/knowledge-search.js';\n",
      "import { KnowledgeSearch, knowledgeAnswer, NO_KNOWLEDGE } from '../knowledge/knowledge-search.js';\n"
@@ -3645,6 +3936,1296 @@ Expected: PASS. Настоящий вывод: `Test Files  2 passed (2)`, `Test
 ```bash
 git add apps/api docs/superpowers/plans/2026-11-17-stage-10/01-priority-hotels.md
 git commit -q -m "feat(admin): the API of the agency hotels: the list with the hotels each row finds, the edits
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: (заполняется при применении).
+
+---
+### Task 8: Страница админки «AI → Отели турфирмы»
+
+**Files:**
+- Create: `apps/admin/src/api/priority-hotels.ts`, `apps/admin/src/i18n/ru-priority-hotels.ts`, `apps/admin/src/priority-hotels/priority-hotels-i18n.ts`, `apps/admin/src/priority-hotels/use-priority-hotels.ts`, `apps/admin/src/priority-hotels/priority-hotel-dialog.tsx`, `apps/admin/src/priority-hotels/priority-hotels-tab.tsx`, `apps/admin/src/pages/ai-hotels.spec.tsx`
+- Modify: `apps/admin/src/pages/ai-page.tsx`, `apps/admin/src/app.tsx`, `apps/admin/src/layout/nav.ts`, `apps/admin/src/i18n/ru-ui.ts`, `apps/admin/src/i18n/i18n.ts`, `apps/admin/e2e/shots.ts`
+
+Страница — пункт меню «Отели турфирмы» сразу после «База знаний» (только администраторы, как и весь раздел AI). Тексты — своё пространство i18n `priorityHotels` (приходит с файлом страницы, как у базы знаний). Строки — группами «страна · курорт» (каждая группа — своя таблица `DataTable`), поиск и фильтры в адресе (`?q`, `?country`, `?mark`, `?state`), «Показать ещё» по 100. Клик по строке — правка; в строке — включить/выключить и удалить (с вопросом). Колонка «Найден у поставщиков»: 0 — «не найден» красным.
+
+- [ ] **Step 1: Написать падающий тест**
+
+Создайте `apps/admin/src/pages/ai-hotels.spec.tsx`:
+
+```tsx
+import type { PriorityHotel } from '@amin/contracts';
+import { screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AT, signedIn, STAFF } from '../test/conversations.js';
+import type { FetchMock } from '../test/fetch-mock.js';
+import { MANAGER, renderApp } from '../test/render-app.js';
+
+const ID = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c8b01';
+const OTHER = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c8b02';
+const THIRD = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c8b03';
+
+const hotel = (overrides: Partial<PriorityHotel> = {}): PriorityHotel => ({
+  id: ID,
+  country: 'Турция',
+  resort: 'Кемер',
+  name: 'CORENDON PLAYA KEMER',
+  kind: 'hotel',
+  aliases: [],
+  segment: 'middle',
+  first: true,
+  last: false,
+  adultsOnlyFrom: null,
+  note: 'молодёжный отель',
+  active: true,
+  found: 2,
+  createdAt: AT,
+  updatedAt: AT,
+  ...overrides,
+});
+
+const ROWS = [
+  hotel(),
+  hotel({
+    id: OTHER,
+    name: 'RIXOS SUNGATE',
+    first: false,
+    last: true,
+    segment: 'premium',
+    note: 'устаревший',
+    found: 0,
+    aliases: ['RIXOS SUNGATE KEMER'],
+  }),
+  hotel({
+    id: THIRD,
+    country: 'ОАЭ',
+    resort: 'Дубай, Al Barsha',
+    name: 'Novotel Dubai Al Barsha',
+    segment: null,
+    note: null,
+    adultsOnlyFrom: 18,
+    found: 1,
+  }),
+];
+
+const lists = (api: FetchMock) =>
+  api.calls().filter((call) => call.route === 'GET /api/priority-hotels');
+const params = (search: string) => Object.fromEntries(new URLSearchParams(search));
+
+/** An administrator in the «AI» section; the list answers with `hotels`. */
+function hotelsAdmin(hotels: PriorityHotel[] = ROWS): FetchMock {
+  const api = signedIn(MANAGER);
+  api.on('GET', '/usage/today', {
+    status: 200,
+    body: {
+      date: '2026-10-14',
+      enabled: true,
+      model: 'gpt-6-luna',
+      effort: 'low',
+      spentUsd: 0,
+      dailyBudgetUsd: 5,
+      budgetSpent: false,
+      waiting: { noKey: 0, budget: 0 },
+    },
+  });
+  api.on('GET', '/priority-hotels', {
+    status: 200,
+    body: { hotels, total: hotels.length, nextOffset: null, countries: ['ОАЭ', 'Турция'] },
+  });
+  return api;
+}
+
+async function openHotels() {
+  const view = renderApp('/ai/hotels');
+  await screen.findByRole('heading', { name: 'Отели турфирмы' });
+  return view;
+}
+
+/** The agency's hotels in the «AI» section (stage 10, part 1). */
+describe('the agency hotels of the «AI» section', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('lists the hotels by country and resort, with the marks, the age, the note and what the suppliers have', async () => {
+    const api = hotelsAdmin();
+    const { user } = renderApp('/ai/prompts');
+    api.on('GET', '/prompts', { status: 200, body: { prompts: [] } });
+
+    await user.click(await screen.findByRole('link', { name: 'Отели турфирмы' }));
+
+    const kemer = await screen.findByRole('table', { name: 'Отели: Турция · Кемер' });
+    const [, corendon, rixos] = within(kemer).getAllByRole('row');
+    expect(corendon).toHaveTextContent('CORENDON PLAYA KEMER');
+    expect(within(corendon!).getByText('В первую очередь')).toBeInTheDocument();
+    expect(corendon).toHaveTextContent('Средний и выше');
+    expect(corendon).toHaveTextContent('молодёжный отель');
+    expect(within(rixos!).getByText('В последнюю очередь')).toBeInTheDocument();
+    expect(within(rixos!).getByText('не найден')).toBeInTheDocument();
+    expect(rixos).toHaveTextContent('Другие названия: RIXOS SUNGATE KEMER');
+    const barsha = screen.getByRole('table', { name: 'Отели: ОАЭ · Дубай, Al Barsha' });
+    expect(barsha).toHaveTextContent('18+');
+    expect(lists(api).map((call) => call.search)).toEqual(['']);
+  });
+
+  it('asks again by the words, the country, the mark and the state, all in the address', async () => {
+    const api = hotelsAdmin();
+    const { user } = await openHotels();
+    await screen.findByRole('table', { name: 'Отели: Турция · Кемер' });
+
+    await user.type(screen.getByRole('textbox', { name: 'Найти отель' }), 'rixos');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Страна' }), 'Турция');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Отметка' }), 'first');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Состояние' }), 'off');
+
+    await waitFor(() =>
+      expect(params(lists(api).at(-1)!.search)).toEqual({
+        q: 'rixos',
+        country: 'Турция',
+        mark: 'first',
+        active: 'false',
+      }),
+    );
+  });
+
+  it('adds a hotel, and says when the country has one of the name already', async () => {
+    const api = hotelsAdmin();
+    api.on('POST', '/priority-hotels', {
+      status: 409,
+      body: { statusCode: 409, code: 'PRIORITY_HOTEL_EXISTS', message: 'Taken' },
+    });
+    const { user } = await openHotels();
+
+    await user.click(await screen.findByRole('button', { name: 'Добавить отель' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Новый отель турфирмы' });
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+    expect(within(dialog).getAllByText('Обязательное поле')).toHaveLength(2);
+
+    await user.type(within(dialog).getByRole('combobox', { name: /^Страна/ }), 'Турция');
+    await user.type(within(dialog).getByRole('textbox', { name: /^Название/ }), 'LAGO HOTEL');
+    await user.type(
+      within(dialog).getByRole('textbox', { name: /^Другие названия/ }),
+      'Lago, Lago Side',
+    );
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Отметка' }), 'first');
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'Только для взрослых' }),
+      '16',
+    );
+    await user.type(within(dialog).getByRole('textbox', { name: /^Заметка/ }), 'новый');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    expect(
+      await within(dialog).findByText('В этой стране уже есть отель с таким названием'),
+    ).toBeInTheDocument();
+    expect(api.calls().find((call) => call.route === 'POST /api/priority-hotels')?.body).toEqual({
+      country: 'Турция',
+      resort: null,
+      name: 'LAGO HOTEL',
+      kind: 'hotel',
+      aliases: ['Lago', 'Lago Side'],
+      segment: null,
+      first: true,
+      last: false,
+      adultsOnlyFrom: 16,
+      note: 'новый',
+      active: true,
+    });
+  });
+
+  it('edits a hotel by a click on its row, switches one off and deletes one after a question', async () => {
+    const api = hotelsAdmin();
+    api.on('PUT', `/priority-hotels/${ID}`, { status: 200, body: hotel({ note: 'новый' }) });
+    api.on('PUT', `/priority-hotels/${OTHER}`, { status: 200, body: ROWS[1] });
+    api.on('DELETE', `/priority-hotels/${THIRD}`, { status: 204 });
+    const { user } = await openHotels();
+
+    await user.click(await screen.findByText('CORENDON PLAYA KEMER'));
+    const dialog = await screen.findByRole('dialog', { name: 'Отель турфирмы' });
+    const note = within(dialog).getByRole('textbox', { name: /^Заметка/ });
+    await user.clear(note);
+    await user.type(note, 'новый');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(
+      api.calls().find((call) => call.route === `PUT /api/priority-hotels/${ID}`)?.body,
+    ).toMatchObject({
+      name: 'CORENDON PLAYA KEMER',
+      segment: 'middle',
+      first: true,
+      note: 'новый',
+      active: true,
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Выключить «RIXOS SUNGATE»' }));
+    await waitFor(() =>
+      expect(
+        api.calls().find((call) => call.route === `PUT /api/priority-hotels/${OTHER}`)?.body,
+      ).toMatchObject({ name: 'RIXOS SUNGATE', last: true, active: false }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Удалить «Novotel Dubai Al Barsha»' }));
+    const question = await screen.findByRole('dialog', { name: 'Удалить отель из списка?' });
+    await user.click(within(question).getByRole('button', { name: 'Удалить' }));
+    await waitFor(() =>
+      expect(
+        api.calls().filter((call) => call.route === `DELETE /api/priority-hotels/${THIRD}`),
+      ).toHaveLength(1),
+    );
+  });
+
+  it('shows the next page below the first', async () => {
+    const api = hotelsAdmin();
+    api.on('GET', '/priority-hotels', (_init, url) =>
+      url.searchParams.get('offset') === '100'
+        ? {
+            status: 200,
+            body: { hotels: [ROWS[2]], total: 101, nextOffset: null, countries: ['ОАЭ', 'Турция'] },
+          }
+        : {
+            status: 200,
+            body: { hotels: [ROWS[0]], total: 101, nextOffset: 100, countries: ['ОАЭ', 'Турция'] },
+          },
+    );
+    const { user } = await openHotels();
+
+    await user.click(await screen.findByRole('button', { name: 'Показать ещё' }));
+
+    expect(await screen.findByText('Novotel Dubai Al Barsha')).toBeInTheDocument();
+    expect(screen.getByText('CORENDON PLAYA KEMER')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
+  });
+
+  it('is not there for a manager, and nothing of it is asked for', async () => {
+    const api = signedIn(STAFF);
+    renderApp('/ai/hotels');
+
+    expect(await screen.findByRole('heading', { name: 'Нет доступа' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Отели турфирмы' })).not.toBeInTheDocument();
+    expect(api.calls().some((call) => call.route.startsWith('GET /api/priority-hotels'))).toBe(
+      false,
+    );
+  });
+});
+```
+
+Run: `pnpm vitest run apps/admin/src/pages/ai-hotels.spec.tsx`
+
+Expected: FAIL — нет пункта меню и страницы. Настоящий вывод: `Test Files  1 failed (1)`, `Tests  5 failed | 1 passed (6)` (прошёл только тест «не для менеджера»: страницы нет).
+
+- [ ] **Step 2: Запросы, тексты, хуки**
+
+Создайте `apps/admin/src/api/priority-hotels.ts`:
+
+```ts
+import {
+  type PriorityHotel,
+  type PriorityHotelInput,
+  type PriorityHotelListResponse,
+  PriorityHotelListResponseSchema,
+  type PriorityHotelMark,
+  PriorityHotelSchema,
+} from '@amin/contracts';
+import { apiRequest } from './client.js';
+
+/*
+ * The agency's list of hotels of the «AI» section (stage 10, part 1; the API is in the same part):
+ * administrators only. The list comes a page at a time by country, resort and name.
+ */
+
+/** Which rows the list shows: words (trimmed; empty — any), a country, a mark, a state (null — any). */
+export interface PriorityHotelFilter {
+  q: string;
+  country: string | null;
+  mark: PriorityHotelMark | null;
+  active: boolean | null;
+}
+
+const hotelPath = (id: string) => `/priority-hotels/${encodeURIComponent(id)}`;
+
+/** A page of the rows from `offset` (the previous page's `nextOffset`). */
+export function listPriorityHotels(
+  filter: PriorityHotelFilter,
+  offset: number | undefined,
+  signal?: AbortSignal,
+): Promise<PriorityHotelListResponse> {
+  const query = new URLSearchParams();
+  if (filter.q !== '') query.set('q', filter.q);
+  if (filter.country !== null) query.set('country', filter.country);
+  if (filter.mark !== null) query.set('mark', filter.mark);
+  if (filter.active !== null) query.set('active', String(filter.active));
+  if (offset !== undefined) query.set('offset', String(offset));
+  const text = query.toString();
+  return apiRequest(`/priority-hotels${text === '' ? '' : `?${text}`}`, {
+    schema: PriorityHotelListResponseSchema,
+    signal,
+  });
+}
+
+export function createPriorityHotel(hotel: PriorityHotelInput): Promise<PriorityHotel> {
+  return apiRequest('/priority-hotels', {
+    method: 'POST',
+    body: hotel,
+    schema: PriorityHotelSchema,
+  });
+}
+
+export function updatePriorityHotel(id: string, hotel: PriorityHotelInput): Promise<PriorityHotel> {
+  return apiRequest(hotelPath(id), { method: 'PUT', body: hotel, schema: PriorityHotelSchema });
+}
+
+export function deletePriorityHotel(id: string): Promise<void> {
+  return apiRequest(hotelPath(id), { method: 'DELETE' });
+}
+
+/** A row as the API takes it back. */
+export function inputOf(hotel: PriorityHotel): PriorityHotelInput {
+  return {
+    country: hotel.country,
+    resort: hotel.resort,
+    name: hotel.name,
+    kind: hotel.kind,
+    aliases: hotel.aliases,
+    segment: hotel.segment,
+    first: hotel.first,
+    last: hotel.last,
+    adultsOnlyFrom: hotel.adultsOnlyFrom,
+    note: hotel.note,
+    active: hotel.active,
+  };
+}
+```
+
+Создайте `apps/admin/src/i18n/ru-priority-hotels.ts`:
+
+```ts
+/**
+ * The texts of the agency's hotels in the «AI» section (stage 10, part 1). An i18n namespace of its
+ * own, `priorityHotels`: the page adds it when it first opens (priority-hotels-i18n.ts), so these
+ * texts come with the page's file, not with the main one.
+ */
+export const priorityHotels = {
+  intro:
+    'Отели и сети, которые менеджеры советуют в первую очередь. AI отдаёт им места в подборке (настройка «Мест для отелей турфирмы» в группе «Поиск»: до 4 из 8), отели «в последнюю очередь» ставит в конец, отель «только для взрослых» не показывает семье с ребёнком младше. Заметку и сегмент AI пересказывает клиенту своими словами. «Найден у поставщиков» — сколько отелей каталогов поставщиков совпало с названием; «не найден» — поправьте название или добавьте другое, как его пишет поставщик.',
+  cancel: 'Отмена',
+  filters: {
+    query: 'Найти отель',
+    queryHint: 'По названию, другому названию или заметке',
+    country: 'Страна',
+    anyCountry: 'Все страны',
+    mark: 'Отметка',
+    anyMark: 'Все отметки',
+    state: 'Состояние',
+    anyState: 'Все',
+    on: 'Включённые',
+    off: 'Выключенные',
+  },
+  marks: {
+    first: 'В первую очередь',
+    listed: 'Без отметки',
+    last: 'В последнюю очередь',
+  },
+  kinds: { hotel: 'Отель', chain: 'Сеть отелей' },
+  segments: {
+    none: 'Не указан',
+    budget: 'Бюджетный',
+    middle: 'Средний и выше',
+    premium: 'Премиум',
+    lux: 'Люкс',
+  },
+  create: 'Добавить отель',
+  table: 'Отели: {{group}}',
+  noResort: 'без курорта',
+  name: 'Название',
+  mark: 'Отметка',
+  segment: 'Сегмент',
+  adults: 'Возраст',
+  note: 'Заметка',
+  found: 'Найден у поставщиков',
+  actions: 'Действия',
+  chain: 'сеть',
+  aliases: 'Другие названия: {{aliases}}',
+  adultsFrom: '{{age}}+',
+  notFound: 'не найден',
+  switchOff: 'Выключить',
+  switchOffHotel: 'Выключить «{{name}}»',
+  switchOn: 'Включить',
+  switchOnHotel: 'Включить «{{name}}»',
+  remove: 'Удалить',
+  removeHotel: 'Удалить «{{name}}»',
+  nothingFound: 'Таких отелей нет. Измените условия поиска.',
+  empty: 'Список пуст: добавьте отели, которые менеджеры советуют в первую очередь.',
+  removeDialog: {
+    title: 'Удалить отель из списка?',
+    text: '«{{name}}» уйдёт из списка, и AI перестанет его выделять. Убрать на время — «Выключить».',
+    confirm: 'Удалить',
+  },
+  form: {
+    newTitle: 'Новый отель турфирмы',
+    editTitle: 'Отель турфирмы',
+    country: 'Страна',
+    countryHint: 'Как в каталоге поставщиков: Турция, ОАЭ, Таиланд, Вьетнам',
+    resort: 'Курорт или район',
+    resortHint: 'Для этого списка: AI ищет отель по названию, не по курорту',
+    name: 'Название',
+    nameHint: 'Как у поставщика, без звёзд. Сеть — её название: подойдёт любой отель с ним',
+    kind: 'Вид',
+    aliases: 'Другие названия',
+    aliasesHint: 'Прежние названия (ex.) и написания поставщиков, через запятую',
+    segment: 'Сегмент',
+    mark: 'Отметка',
+    adults: 'Только для взрослых',
+    adultsNone: 'Нет',
+    adultsFrom: 'С {{age}} лет',
+    note: 'Заметка',
+    noteHint: 'Для менеджеров и AI, {{length}} из {{max}} знаков',
+    active: 'Включён: AI учитывает отель',
+    save: 'Сохранить',
+    required: 'Обязательное поле',
+    exists: 'В этой стране уже есть отель с таким названием',
+    notFound: 'Этого отеля уже нет в списке',
+    rejected: 'Проверьте поля: страна и название обязательны',
+  },
+};
+```
+
+Создайте `apps/admin/src/priority-hotels/priority-hotels-i18n.ts`:
+
+```ts
+import { useTranslation } from 'react-i18next';
+import { DEFAULT_LANGUAGE } from '../i18n/i18n.js';
+import { priorityHotels } from '../i18n/ru-priority-hotels.js';
+
+/** The i18n namespace of the agency's hotels: its texts come with the page's file (stage 10, part 1). */
+export const PRIORITY_HOTELS_NS = 'priorityHotels';
+
+/**
+ * The texts of the agency's hotels (`t`) and the panel's common ones (`common`: errors, loading).
+ * The namespace joins the panel's i18next the first time the page renders: no request.
+ */
+export function usePriorityHotelsTranslation() {
+  const { t: common, i18n } = useTranslation();
+  if (!i18n.hasResourceBundle(DEFAULT_LANGUAGE, PRIORITY_HOTELS_NS)) {
+    i18n.addResourceBundle(DEFAULT_LANGUAGE, PRIORITY_HOTELS_NS, priorityHotels);
+  }
+  const { t } = useTranslation(PRIORITY_HOTELS_NS);
+  return { t, common };
+}
+```
+
+Создайте `apps/admin/src/priority-hotels/use-priority-hotels.ts`:
+
+```ts
+import type { PriorityHotelInput } from '@amin/contracts';
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
+import {
+  createPriorityHotel,
+  deletePriorityHotel,
+  listPriorityHotels,
+  type PriorityHotelFilter,
+  updatePriorityHotel,
+} from '../api/priority-hotels.js';
+
+/** Cache keys of the agency's hotels: a change of a row refreshes everything under it. */
+export const PRIORITY_HOTELS_KEY = ['priority-hotels'] as const;
+
+/** The rows page by page for `filter`; the previous list stays on screen while the next arrives. */
+export function usePriorityHotels(filter: PriorityHotelFilter) {
+  return useInfiniteQuery({
+    queryKey: [...PRIORITY_HOTELS_KEY, 'list', filter],
+    queryFn: ({ pageParam, signal }) => listPriorityHotels(filter, pageParam, signal),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (page) => page.nextOffset ?? undefined,
+    placeholderData: keepPreviousData,
+  });
+}
+
+function useRefreshPriorityHotels() {
+  const client = useQueryClient();
+  return () => void client.invalidateQueries({ queryKey: PRIORITY_HOTELS_KEY });
+}
+
+/** A new row (`id` null) or a row as it should be. */
+export interface PriorityHotelSave {
+  id: string | null;
+  hotel: PriorityHotelInput;
+}
+
+export function useSavePriorityHotel() {
+  const refresh = useRefreshPriorityHotels();
+  return useMutation({
+    mutationFn: (save: PriorityHotelSave) =>
+      save.id === null ? createPriorityHotel(save.hotel) : updatePriorityHotel(save.id, save.hotel),
+    onSuccess: refresh,
+  });
+}
+
+export function useDeletePriorityHotel() {
+  const refresh = useRefreshPriorityHotels();
+  return useMutation({ mutationFn: (id: string) => deletePriorityHotel(id), onSuccess: refresh });
+}
+```
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/admin/src/i18n/i18n.ts', [
+    ("import type { knowledge } from './ru-knowledge.js';\n",
+     "import type { knowledge } from './ru-knowledge.js';\nimport type { priorityHotels } from './ru-priority-hotels.js';\n"),
+    ("      deals: typeof deals;\n",
+     "      deals: typeof deals;\n"
+     "      /** The agency's hotels (stage 10, part 1): added when the page first opens. */\n"
+     "      priorityHotels: typeof priorityHotels;\n"),
+])
+print('edited')
+PY
+```
+
+Expected: `edited`. Настоящий вывод: `edited`.
+
+- [ ] **Step 3: Окно строки и страница**
+
+Создайте `apps/admin/src/priority-hotels/priority-hotel-dialog.tsx`:
+
+```tsx
+import {
+  PRIORITY_HOTEL_COUNTRY_MAX,
+  PRIORITY_HOTEL_KINDS,
+  PRIORITY_HOTEL_NAME_MAX,
+  PRIORITY_HOTEL_NOTE_MAX,
+  PRIORITY_HOTEL_RESORT_MAX,
+  PRIORITY_HOTEL_SEGMENTS,
+  type PriorityHotel,
+  PriorityHotelErrorCode,
+  type PriorityHotelInput,
+  type PriorityHotelKind,
+  type PriorityHotelMark,
+  type PriorityHotelSegment,
+} from '@amin/contracts';
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Group,
+  Modal,
+  NativeSelect,
+  Stack,
+  Textarea,
+  TextInput,
+} from '@mantine/core';
+import type { TFunction } from 'i18next';
+import { type FormEvent, useId, useState } from 'react';
+import { isApiRequestError } from '../api/client.js';
+import { errorMessage } from '../api/error-message.js';
+import { usePriorityHotelsTranslation } from './priority-hotels-i18n.js';
+import { useSavePriorityHotel } from './use-priority-hotels.js';
+
+/** The ages the owner's lists name; another age of a row stays among them. */
+const AGES = [12, 16, 18] as const;
+const NONE = 'none';
+
+/** The fields as the form keeps them: texts as typed. */
+interface HotelForm {
+  country: string;
+  resort: string;
+  name: string;
+  kind: PriorityHotelKind;
+  aliases: string;
+  segment: PriorityHotelSegment | null;
+  mark: PriorityHotelMark;
+  adultsOnlyFrom: number | null;
+  note: string;
+  active: boolean;
+}
+
+function formOf(hotel: PriorityHotel | null): HotelForm {
+  return {
+    country: hotel?.country ?? '',
+    resort: hotel?.resort ?? '',
+    name: hotel?.name ?? '',
+    kind: hotel?.kind ?? 'hotel',
+    aliases: hotel?.aliases.join(', ') ?? '',
+    segment: hotel?.segment ?? null,
+    mark: hotel === null ? 'listed' : hotel.first ? 'first' : hotel.last ? 'last' : 'listed',
+    adultsOnlyFrom: hotel?.adultsOnlyFrom ?? null,
+    note: hotel?.note ?? '',
+    active: hotel?.active ?? true,
+  };
+}
+
+/** The row as the API takes it: the texts trimmed, an empty resort and note none. */
+function inputOfForm(form: HotelForm): PriorityHotelInput {
+  const resort = form.resort.trim();
+  const note = form.note.trim();
+  return {
+    country: form.country.trim(),
+    resort: resort === '' ? null : resort,
+    name: form.name.trim(),
+    kind: form.kind,
+    aliases: form.aliases
+      .split(',')
+      .map((alias) => alias.trim())
+      .filter((alias) => alias !== ''),
+    segment: form.segment,
+    first: form.mark === 'first',
+    last: form.mark === 'last',
+    adultsOnlyFrom: form.adultsOnlyFrom,
+    note: note === '' ? null : note,
+    active: form.active,
+  };
+}
+
+function saveErrorMessage(
+  error: unknown,
+  t: TFunction<'priorityHotels'>,
+  common: TFunction,
+): string {
+  if (isApiRequestError(error, PriorityHotelErrorCode.exists)) return t('form.exists');
+  if (isApiRequestError(error, PriorityHotelErrorCode.notFound)) return t('form.notFound');
+  if (isApiRequestError(error) && error.status === 400) return t('form.rejected');
+  return errorMessage(error, common);
+}
+
+/**
+ * The window of a row of the agency's list (stage 10, part 1): a new one (`hotel` null) or one of
+ * the list as it was read. The country and the name are required (said once a save was tried).
+ */
+export function PriorityHotelDialog({
+  hotel,
+  countries,
+  onClose,
+}: {
+  hotel: PriorityHotel | null;
+  countries: readonly string[];
+  onClose: () => void;
+}) {
+  const { t, common } = usePriorityHotelsTranslation();
+  const save = useSavePriorityHotel();
+  const [form, setForm] = useState(() => formOf(hotel));
+  const [tried, setTried] = useState(false);
+  const countriesId = useId();
+  const change = <K extends keyof HotelForm>(field: K, value: HotelForm[K]) =>
+    setForm((current) => ({ ...current, [field]: value }));
+  const required = (value: string) =>
+    tried && value.trim() === '' ? t('form.required') : undefined;
+  const ages = [
+    ...new Set([...AGES, ...(form.adultsOnlyFrom === null ? [] : [form.adultsOnlyFrom])]),
+  ].sort((one, other) => one - other);
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    setTried(true);
+    if (form.country.trim() === '' || form.name.trim() === '') return;
+    save.mutate({ id: hotel?.id ?? null, hotel: inputOfForm(form) }, { onSuccess: onClose });
+  };
+
+  return (
+    <Modal
+      opened
+      onClose={onClose}
+      title={hotel === null ? t('form.newTitle') : t('form.editTitle')}
+      size="lg"
+      // A click beside the window must not lose what was typed: Esc and «Отмена» close it.
+      closeOnClickOutside={false}
+    >
+      <form onSubmit={onSubmit} noValidate>
+        <Stack>
+          <TextInput
+            label={t('form.country')}
+            description={t('form.countryHint')}
+            value={form.country}
+            maxLength={PRIORITY_HOTEL_COUNTRY_MAX}
+            list={countriesId}
+            onChange={(event) => change('country', event.currentTarget.value)}
+            error={required(form.country)}
+            data-autofocus
+          />
+          <datalist id={countriesId}>
+            {countries.map((country) => (
+              <option key={country} value={country} />
+            ))}
+          </datalist>
+          <TextInput
+            label={t('form.name')}
+            description={t('form.nameHint')}
+            value={form.name}
+            maxLength={PRIORITY_HOTEL_NAME_MAX}
+            onChange={(event) => change('name', event.currentTarget.value)}
+            error={required(form.name)}
+          />
+          <Group grow align="flex-start">
+            <NativeSelect
+              label={t('form.kind')}
+              value={form.kind}
+              data={PRIORITY_HOTEL_KINDS.map((value) => ({ value, label: t(`kinds.${value}`) }))}
+              onChange={(event) =>
+                change(
+                  'kind',
+                  PRIORITY_HOTEL_KINDS.find((value) => value === event.currentTarget.value) ??
+                    'hotel',
+                )
+              }
+            />
+            <NativeSelect
+              label={t('form.mark')}
+              value={form.mark}
+              data={(['first', 'listed', 'last'] as const).map((value) => ({
+                value,
+                label: t(`marks.${value}`),
+              }))}
+              onChange={(event) =>
+                change(
+                  'mark',
+                  event.currentTarget.value === 'first'
+                    ? 'first'
+                    : event.currentTarget.value === 'last'
+                      ? 'last'
+                      : 'listed',
+                )
+              }
+            />
+          </Group>
+          <TextInput
+            label={t('form.resort')}
+            description={t('form.resortHint')}
+            value={form.resort}
+            maxLength={PRIORITY_HOTEL_RESORT_MAX}
+            onChange={(event) => change('resort', event.currentTarget.value)}
+          />
+          <TextInput
+            label={t('form.aliases')}
+            description={t('form.aliasesHint')}
+            value={form.aliases}
+            onChange={(event) => change('aliases', event.currentTarget.value)}
+          />
+          <Group grow align="flex-start">
+            <NativeSelect
+              label={t('form.segment')}
+              value={form.segment ?? NONE}
+              data={[
+                { value: NONE, label: t('segments.none') },
+                ...PRIORITY_HOTEL_SEGMENTS.map((value) => ({
+                  value,
+                  label: t(`segments.${value}`),
+                })),
+              ]}
+              onChange={(event) =>
+                change(
+                  'segment',
+                  PRIORITY_HOTEL_SEGMENTS.find((value) => value === event.currentTarget.value) ??
+                    null,
+                )
+              }
+            />
+            <NativeSelect
+              label={t('form.adults')}
+              value={form.adultsOnlyFrom === null ? NONE : String(form.adultsOnlyFrom)}
+              data={[
+                { value: NONE, label: t('form.adultsNone') },
+                ...ages.map((age) => ({
+                  value: String(age),
+                  label: t('form.adultsFrom', { age }),
+                })),
+              ]}
+              onChange={(event) =>
+                change(
+                  'adultsOnlyFrom',
+                  event.currentTarget.value === NONE ? null : Number(event.currentTarget.value),
+                )
+              }
+            />
+          </Group>
+          <Textarea
+            label={t('form.note')}
+            description={t('form.noteHint', {
+              length: [...form.note].length,
+              max: PRIORITY_HOTEL_NOTE_MAX,
+            })}
+            rows={3}
+            maxLength={PRIORITY_HOTEL_NOTE_MAX}
+            value={form.note}
+            onChange={(event) => change('note', event.currentTarget.value)}
+          />
+          <Checkbox
+            label={t('form.active')}
+            checked={form.active}
+            onChange={(event) => change('active', event.currentTarget.checked)}
+          />
+          {save.error && (
+            <Alert color="red" role="alert">
+              {saveErrorMessage(save.error, t, common)}
+            </Alert>
+          )}
+          <Group justify="flex-end">
+            <Button variant="default" onClick={onClose}>
+              {t('cancel')}
+            </Button>
+            <Button type="submit" loading={save.isPending}>
+              {t('form.save')}
+            </Button>
+          </Group>
+        </Stack>
+      </form>
+    </Modal>
+  );
+}
+```
+
+Создайте `apps/admin/src/priority-hotels/priority-hotels-tab.tsx`:
+
+```tsx
+import { PRIORITY_HOTEL_MARKS, PRIORITY_HOTEL_NAME_MAX, type PriorityHotel } from '@amin/contracts';
+import {
+  ActionIcon,
+  Alert,
+  Badge,
+  Button,
+  Group,
+  Modal,
+  NativeSelect,
+  Stack,
+  Text,
+  TextInput,
+  Title,
+  Tooltip,
+  VisuallyHidden,
+} from '@mantine/core';
+import { useDebouncedValue } from '@mantine/hooks';
+import { IconEye, IconEyeOff, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { errorMessage } from '../api/error-message.js';
+import { inputOf, type PriorityHotelFilter } from '../api/priority-hotels.js';
+import { formatDecimal } from '../format.js';
+import { type Column, DataTable } from '../ui/data-table.js';
+import { ListState, LoadMore } from '../ui/list-state.js';
+import { PriorityHotelDialog } from './priority-hotel-dialog.js';
+import { usePriorityHotelsTranslation } from './priority-hotels-i18n.js';
+import {
+  useDeletePriorityHotel,
+  usePriorityHotels,
+  useSavePriorityHotel,
+} from './use-priority-hotels.js';
+
+const ANY = 'any';
+const STATES = [ANY, 'on', 'off'] as const;
+type StateFilter = (typeof STATES)[number];
+/** The list asks again this long after the last key of its search, not on every key. */
+const QUERY_DEBOUNCE_MS = 300;
+
+/** The dialog open over the list, if any. */
+type Dialog =
+  { kind: 'edit'; hotel: PriorityHotel | null } | { kind: 'remove'; hotel: PriorityHotel };
+
+/** The rows in a row of groups: one group per country and resort, in the order of the list. */
+function groupsOf(
+  rows: readonly PriorityHotel[],
+  noResort: string,
+): { name: string; rows: PriorityHotel[] }[] {
+  const groups: { name: string; rows: PriorityHotel[] }[] = [];
+  for (const row of rows) {
+    const name = `${row.country} · ${row.resort ?? noResort}`;
+    const last = groups.at(-1);
+    if (last?.name === name) last.rows.push(row);
+    else groups.push({ name, rows: [row] });
+  }
+  return groups;
+}
+
+/** Deleting a row, after a question. */
+function RemoveDialog({ hotel, onClose }: { hotel: PriorityHotel; onClose: () => void }) {
+  const { t, common } = usePriorityHotelsTranslation();
+  const remove = useDeletePriorityHotel();
+  return (
+    <Modal opened onClose={onClose} title={t('removeDialog.title')}>
+      <Stack>
+        <Text size="sm">{t('removeDialog.text', { name: hotel.name })}</Text>
+        {remove.error && (
+          <Alert color="red" role="alert">
+            {errorMessage(remove.error, common)}
+          </Alert>
+        )}
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>
+            {t('cancel')}
+          </Button>
+          <Button
+            color="red"
+            loading={remove.isPending}
+            onClick={() => remove.mutate(hotel.id, { onSuccess: onClose })}
+          >
+            {t('removeDialog.confirm')}
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+/**
+ * The agency's list of hotels (stage 10, part 1), administrators only: the rows by country and
+ * resort, a table to a group, found by words, country, mark and state — all four in the address
+ * (`?q`, `?country`, `?mark`, `?state`); «Показать ещё» by 100; a click on a row edits it; a row is
+ * switched on or off and deleted from its own buttons. «Найден у поставщиков» says how many hotels
+ * of the suppliers' catalogs match the row.
+ */
+export function PriorityHotelsTab() {
+  const { t, common } = usePriorityHotelsTranslation();
+  const [params, setParams] = useSearchParams();
+  const [query, setQuery] = useState(params.get('q') ?? '');
+  const [words] = useDebouncedValue(query.trim(), QUERY_DEBOUNCE_MS);
+  const country = params.get('country');
+  const mark = PRIORITY_HOTEL_MARKS.find((item) => item === params.get('mark')) ?? null;
+  const state: StateFilter = STATES.find((item) => item === params.get('state')) ?? ANY;
+  const [dialog, setDialog] = useState<Dialog>();
+  const close = () => setDialog(undefined);
+  const write = (name: string, value: string | null) => {
+    const next = new URLSearchParams(params);
+    if (value === null || value === '') next.delete(name);
+    else next.set(name, value);
+    setParams(next, { replace: true });
+  };
+  useEffect(() => {
+    if (words !== (params.get('q') ?? '')) write('q', words);
+    // Only the typing writes the search into the address.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [words]);
+  const filter: PriorityHotelFilter = {
+    q: words,
+    country: country === '' ? null : country,
+    mark,
+    active: state === ANY ? null : state === 'on',
+  };
+  const hotels = usePriorityHotels(filter);
+  const switchOver = useSavePriorityHotel();
+  const pages = hotels.data?.pages ?? [];
+  const rows = pages.flatMap((page) => page.hotels);
+  const countries = pages[0]?.countries ?? [];
+  const filtered = words !== '' || filter.country !== null || mark !== null || state !== ANY;
+
+  const columns: Column<PriorityHotel>[] = [
+    {
+      key: 'name',
+      header: t('name'),
+      cell: (hotel) => (
+        <>
+          <Group gap={6} wrap="nowrap">
+            <Text size="sm" fw={500}>
+              {hotel.name}
+            </Text>
+            {hotel.kind === 'chain' && (
+              <Badge size="xs" variant="outline">
+                {t('chain')}
+              </Badge>
+            )}
+          </Group>
+          {hotel.aliases.length > 0 && (
+            <Text size="xs" c="dimmed">
+              {t('aliases', { aliases: hotel.aliases.join(', ') })}
+            </Text>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'mark',
+      header: t('mark'),
+      cell: (hotel) =>
+        hotel.first ? (
+          <Badge variant="light" color="green">
+            {t('marks.first')}
+          </Badge>
+        ) : hotel.last ? (
+          <Badge variant="light" color="orange">
+            {t('marks.last')}
+          </Badge>
+        ) : null,
+    },
+    {
+      key: 'segment',
+      header: t('segment'),
+      cell: (hotel) =>
+        hotel.segment === null ? null : <Text size="sm">{t(`segments.${hotel.segment}`)}</Text>,
+    },
+    {
+      key: 'adults',
+      header: t('adults'),
+      cell: (hotel) =>
+        hotel.adultsOnlyFrom === null ? null : (
+          <Text size="sm">{t('adultsFrom', { age: hotel.adultsOnlyFrom })}</Text>
+        ),
+    },
+    {
+      key: 'note',
+      header: t('note'),
+      from: 1200,
+      cell: (hotel) => (
+        <Text size="xs" c="dimmed">
+          {hotel.note}
+        </Text>
+      ),
+    },
+    {
+      key: 'found',
+      header: t('found'),
+      align: 'right',
+      cell: (hotel) =>
+        hotel.found === 0 ? (
+          <Text size="sm" c="red">
+            {t('notFound')}
+          </Text>
+        ) : (
+          <Text size="sm">{formatDecimal(hotel.found, 0)}</Text>
+        ),
+    },
+    {
+      key: 'actions',
+      header: <VisuallyHidden>{t('actions')}</VisuallyHidden>,
+      width: 90,
+      cell: (hotel) => (
+        <Group gap={2} wrap="nowrap" justify="flex-end">
+          <Tooltip label={hotel.active ? t('switchOff') : t('switchOn')}>
+            <ActionIcon
+              aria-label={
+                hotel.active
+                  ? t('switchOffHotel', { name: hotel.name })
+                  : t('switchOnHotel', { name: hotel.name })
+              }
+              loading={switchOver.isPending && switchOver.variables?.id === hotel.id}
+              onClick={() =>
+                switchOver.mutate({
+                  id: hotel.id,
+                  hotel: { ...inputOf(hotel), active: !hotel.active },
+                })
+              }
+            >
+              {hotel.active ? (
+                <IconEyeOff size={16} aria-hidden />
+              ) : (
+                <IconEye size={16} aria-hidden />
+              )}
+            </ActionIcon>
+          </Tooltip>
+          <Tooltip label={t('remove')}>
+            <ActionIcon
+              color="red"
+              aria-label={t('removeHotel', { name: hotel.name })}
+              onClick={() => setDialog({ kind: 'remove', hotel })}
+            >
+              <IconTrash size={16} aria-hidden />
+            </ActionIcon>
+          </Tooltip>
+        </Group>
+      ),
+    },
+  ];
+
+  return (
+    <Stack gap="md">
+      <Text size="sm" c="dimmed" mt={-8}>
+        {t('intro')}
+      </Text>
+      <Group align="flex-end" wrap="wrap" gap="sm">
+        <TextInput
+          aria-label={t('filters.query')}
+          placeholder={t('filters.queryHint')}
+          leftSection={<IconSearch size={16} aria-hidden />}
+          value={query}
+          maxLength={PRIORITY_HOTEL_NAME_MAX}
+          onChange={(event) => setQuery(event.currentTarget.value)}
+          style={{ flex: '1 1 220px' }}
+        />
+        <NativeSelect
+          aria-label={t('filters.country')}
+          value={filter.country ?? ANY}
+          w={160}
+          data={[
+            { value: ANY, label: t('filters.anyCountry') },
+            ...[...new Set([...countries, ...(filter.country === null ? [] : [filter.country])])]
+              .sort((one, other) => one.localeCompare(other, 'ru'))
+              .map((value) => ({ value, label: value })),
+          ]}
+          onChange={(event) =>
+            write('country', event.currentTarget.value === ANY ? null : event.currentTarget.value)
+          }
+        />
+        <NativeSelect
+          aria-label={t('filters.mark')}
+          value={mark ?? ANY}
+          w={190}
+          data={[
+            { value: ANY, label: t('filters.anyMark') },
+            ...PRIORITY_HOTEL_MARKS.map((value) => ({ value, label: t(`marks.${value}`) })),
+          ]}
+          onChange={(event) =>
+            write(
+              'mark',
+              PRIORITY_HOTEL_MARKS.find((item) => item === event.currentTarget.value) ?? null,
+            )
+          }
+        />
+        <NativeSelect
+          aria-label={t('filters.state')}
+          value={state}
+          w={150}
+          data={[
+            { value: ANY, label: t('filters.anyState') },
+            { value: 'on', label: t('filters.on') },
+            { value: 'off', label: t('filters.off') },
+          ]}
+          onChange={(event) => {
+            const value = STATES.find((item) => item === event.currentTarget.value) ?? ANY;
+            write('state', value === ANY ? null : value);
+          }}
+        />
+        <Button
+          ml="auto"
+          leftSection={<IconPlus size={16} aria-hidden />}
+          onClick={() => setDialog({ kind: 'edit', hotel: null })}
+          data-hotel-new
+        >
+          {t('create')}
+        </Button>
+      </Group>
+      {switchOver.error && (
+        <Alert color="red" role="alert">
+          {errorMessage(switchOver.error, common)}
+        </Alert>
+      )}
+      <ListState
+        query={hotels}
+        empty={rows.length === 0}
+        emptyTitle={filtered ? t('nothingFound') : t('empty')}
+      >
+        <Stack gap="lg">
+          {groupsOf(rows, t('noResort')).map((group) => (
+            <Stack key={group.name} gap={4} component="section" aria-label={group.name}>
+              <Title order={4}>{group.name}</Title>
+              <DataTable
+                rows={group.rows}
+                rowKey={(hotel) => hotel.id}
+                columns={columns}
+                label={t('table', { group: group.name })}
+                busy={hotels.isPlaceholderData}
+                dimmed={(hotel) => !hotel.active}
+                onRowClick={(hotel) => setDialog({ kind: 'edit', hotel })}
+              />
+            </Stack>
+          ))}
+        </Stack>
+        <LoadMore
+          hasNextPage={hotels.hasNextPage}
+          isFetchingNextPage={hotels.isFetchingNextPage}
+          fetchNextPage={() => void hotels.fetchNextPage()}
+          shown={rows.length}
+          total={pages.at(-1)?.total}
+        />
+      </ListState>
+      {dialog?.kind === 'edit' && (
+        <PriorityHotelDialog hotel={dialog.hotel} countries={countries} onClose={close} />
+      )}
+      {dialog?.kind === 'remove' && <RemoveDialog hotel={dialog.hotel} onClose={close} />}
+    </Stack>
+  );
+}
+```
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/admin/src/pages/ai-page.tsx', [
+    ("/** The test chat (stage 6, part 5b): the same, a file of its own. */\n",
+     "/** The agency's hotels (stage 10, part 1): the same, a file of its own. */\n"
+     "const PriorityHotelsTab = lazySection(() =>\n"
+     "  import('../priority-hotels/priority-hotels-tab.js').then((module) => module.PriorityHotelsTab),\n"
+     ");\n"
+     "/** The test chat (stage 6, part 5b): the same, a file of its own. */\n"),
+    ("/** The test chat is a page of its own height: its messages scroll, the field stays at the bottom. */\n",
+     "/** The agency's hotels (stage 10, part 1): what the AI advises first, and last. */\n"
+     "export function AiHotelsPage() {\n"
+     "  const { t } = useTranslation();\n"
+     "  return (\n"
+     "    <Page title={t('ui.nav.aiHotels')}>\n"
+     "      <Loading>\n"
+     "        <PriorityHotelsTab />\n"
+     "      </Loading>\n"
+     "    </Page>\n"
+     "  );\n"
+     "}\n"
+     "\n"
+     "/** The test chat is a page of its own height: its messages scroll, the field stays at the bottom. */\n"),
+    (" * only: five pages of the menu instead of the tabs of one page — the prompts with their versions,\n * the knowledge base of the agency, the test chat,",
+     " * only: six pages of the menu instead of the tabs of one page — the prompts with their versions,\n * the knowledge base of the agency, its hotels (stage 10, part 1), the test chat,"),
+])
+edit('apps/admin/src/app.tsx', [
+    ("const AiTestChatPage = lazySection(() =>\n",
+     "const AiHotelsPage = lazySection(() =>\n  import('./pages/ai-page.js').then((module) => module.AiHotelsPage),\n);\nconst AiTestChatPage = lazySection(() =>\n"),
+    ("          <Route path=\"knowledge\" element={<AiKnowledgePage />} />\n",
+     "          <Route path=\"knowledge\" element={<AiKnowledgePage />} />\n          <Route path=\"hotels\" element={<AiHotelsPage />} />\n"),
+])
+edit('apps/admin/src/layout/nav.ts', [
+    ("  IconBuildingStore,\n", "  IconBuildingSkyscraper,\n  IconBuildingStore,\n"),
+    ("  | 'aiKnowledge'\n", "  | 'aiKnowledge'\n  | 'aiHotels'\n"),
+    ("      { to: '/ai/knowledge', label: 'aiKnowledge', icon: IconBook2 },\n",
+     "      { to: '/ai/knowledge', label: 'aiKnowledge', icon: IconBook2 },\n      { to: '/ai/hotels', label: 'aiHotels', icon: IconBuildingSkyscraper },\n"),
+])
+edit('apps/admin/src/i18n/ru-ui.ts', [
+    ("    aiKnowledge: 'База знаний',\n", "    aiKnowledge: 'База знаний',\n    aiHotels: 'Отели турфирмы',\n"),
+])
+edit('apps/admin/src/layout/app-layout.spec.tsx', [
+    ("      '/ai/knowledge',\n      '/ai/test-chat',\n", "      '/ai/knowledge',\n      '/ai/hotels',\n      '/ai/test-chat',\n"),
+])
+edit('apps/admin/e2e/shots.ts', [
+    ("  { name: 'ai-knowledge-new', path: '/ai/knowledge', steps: [{ css: '[data-article-new]' }] },\n",
+     "  { name: 'ai-knowledge-new', path: '/ai/knowledge', steps: [{ css: '[data-article-new]' }] },\n"
+     "  { name: 'ai-hotels', path: '/ai/hotels' },\n"
+     "  { name: 'ai-hotels-new', path: '/ai/hotels', steps: [{ css: '[data-hotel-new]' }] },\n"),
+])
+print('edited')
+PY
+```
+
+Expected: `edited`. Настоящий вывод: `edited`.
+
+- [ ] **Step 4: Проверить**
+
+Run: `pnpm vitest run apps/admin/src/pages/ai-hotels.spec.tsx apps/admin/src/pages/ai-page.spec.tsx apps/admin/src/layout/app-layout.spec.tsx apps/admin/src/pages/ai-knowledge.spec.tsx && pnpm --filter @amin/admin typecheck`
+
+Expected: PASS. Настоящий вывод: `Test Files  4 passed (4)`, `Tests  24 passed (24)`; типы `@amin/admin` — код 0. Отступления при применении: поле страны со списком (`list`) — роль `combobox`, а не `textbox` (тест поправлен); порядок ссылок меню в `app-layout.spec.tsx` — добавлен `/ai/hotels` (правка в шаге 3); формат Prettier четырёх файлов.
+
+- [ ] **Step 5: Коммит**
+
+```bash
+git add apps/admin docs/superpowers/plans/2026-11-17-stage-10/01-priority-hotels.md
+git commit -q -m "feat(admin): the page «AI → Отели турфирмы»: the list by country and resort, the filters, the edits
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7

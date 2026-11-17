@@ -62,6 +62,8 @@ const ROUTES: Route[] = [
   { name: 'ai-prompt-edit', path: '/ai/prompts', steps: [{ css: '[data-prompt-edit]' }] },
   { name: 'ai-knowledge', path: '/ai/knowledge' },
   { name: 'ai-knowledge-new', path: '/ai/knowledge', steps: [{ css: '[data-article-new]' }] },
+  { name: 'ai-hotels', path: '/ai/hotels' },
+  { name: 'ai-hotels-new', path: '/ai/hotels', steps: [{ css: '[data-hotel-new]' }] },
   { name: 'ai-test-chat', path: '/ai/test-chat' },
   { name: 'ai-settings', path: '/ai/settings' },
   { name: 'ai-usage', path: '/ai/usage' },

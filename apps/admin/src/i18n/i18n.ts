@@ -3,6 +3,7 @@ import { initReactI18next } from 'react-i18next';
 import type { alertsSystem } from './ru-alerts-system.js';
 import type { deals } from './ru-deals.js';
 import type { knowledge } from './ru-knowledge.js';
+import type { priorityHotels } from './ru-priority-hotels.js';
 import { ru } from './ru.js';
 
 export const DEFAULT_LANGUAGE = 'ru';
@@ -34,6 +35,8 @@ declare module 'i18next' {
       alertsSystem: typeof alertsSystem;
       /** The «Сделки» section (stage 8, part 5): added when it first opens (deals/deals-i18n.ts). */
       deals: typeof deals;
+      /** The agency's hotels (stage 10, part 1): added when the page first opens. */
+      priorityHotels: typeof priorityHotels;
     };
   }
 }
