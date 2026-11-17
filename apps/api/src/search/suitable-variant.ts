@@ -1,0 +1,160 @@
+import type { ChildBed, OfferChoiceMinus, OfferChoiceReason } from '@amin/contracts';
+import { FAMILY_PARTY, FAMILY_ROOM, NO_WINDOW, ROOM_ONLY } from './offer-pick.js';
+
+/*
+ * The variant of a hotel that suits the party (stage 9, part 6; the owner, 2026-11-17: «на шаге 2
+ * нужно брать самый подходящий: если есть 1 ребёнок, если есть 2 ребёнка и т. д. — получать именно
+ * подходящие варианты, а не просто самый дешёвый»). The placements are read as the live answers of
+ * Kompas and Crystal Bay of 2026-11-17 write them (`test/fixtures/samo/variants`: 50 hotels, 8
+ * parties, 794 variants; the table — the reference of SAMO, section 11). Kompas marks the place of
+ * each child (`2+2(2-11,99)E-BED(2-11,99)NO E-BED`), Crystal Bay the extra beds of the whole room at
+ * the end (`2+1(2-5,99) No EXB`, `… 1 EXB`); a placement without places of children (`TRPL`,
+ * `3 PAX`, `DOUBLE+ADL(E-BED)`) puts everyone on a place of an adult. The `childNoBed` flag of a
+ * price is not read: the live answers set it for a bunk bed and an extra bed too (`BUNK-BED`,
+ * `4+1(2-11,99)E-BED`), and for `ABF` at one hotel of two. What a placement does not tell is
+ * `unknown`, never a guess.
+ */
+
+/**
+ * A child this old or older needs a bed of its own. A younger one sleeps in a cot or with its
+ * parents: the live answers do not count it (`DBL` for two adults and a child of 1).
+ */
+export const OWN_BED_FROM_AGE = 2;
+/** A flight there before this time is a flight in the deep of the night: hard with children. */
+export const NIGHT_FLIGHT_UNTIL = '05:00';
+
+/** The adults and the children on places of children at the start of a placement (`2+1`). */
+const PLACES = /^\s*(\d+)\s*\+\s*(\d+)/u;
+/** A place of a child (`(2-11,99)`) and its mark, up to the next place. */
+const CHILD_PLACE = /\((\d+)-(\d+),\d+\)([^(]*)/gu;
+/** Crystal Bay: no extra bed in the room (`No EXB`). */
+const ROOM_WITHOUT_EXTRA_BED = /\bno\s*exb\b/iu;
+/** Crystal Bay: the extra beds of the room (`1 EXB`). */
+const ROOM_EXTRA_BEDS = /(\d+)\s*exb\b/iu;
+/**
+ * Kompas: a place of a child without a bed of its own — `NO E-BED`, and `ABF` (a breakfast, no bed:
+ * in all 19 rooms of the samples that have both, `ABF` is cheaper than `E-BED` of the same room,
+ * meal and flight).
+ */
+const PLACE_WITHOUT_BED = /no\s*e-?bed|\babf\b/iu;
+/** Kompas: a place of a child with a bed — an extra bed, a bunk bed, a sofa bed. */
+const PLACE_WITH_BED = /e-?bed|bunk|sofa/iu;
+
+/**
+ * Whether each child of `childrenAges` that needs one has a bed of its own in `placement`: `yes`,
+ * `no`, or `unknown` when the placement does not tell. No child needs one — `yes`.
+ */
+export function childBedOf(
+  placement: string | null | undefined,
+  childrenAges: readonly number[],
+): ChildBed {
+  const infants = childrenAges.filter((age) => age < OWN_BED_FROM_AGE).length;
+  if (infants === childrenAges.length) return 'yes';
+  const text = placement?.trim() ?? '';
+  if (text === '') return 'unknown';
+  // Two in the room (`1+1(2-5,99) No EXB`): the child has the second place, as in `DBL`.
+  const places = PLACES.exec(text);
+  if (places !== null && Number(places[1]) + Number(places[2]) <= 2) return 'yes';
+  const children = [...text.matchAll(CHILD_PLACE)];
+  if (children.length === 0) return 'yes';
+  if (ROOM_WITHOUT_EXTRA_BED.test(text)) return children.length > infants ? 'no' : 'unknown';
+  const extraBeds = ROOM_EXTRA_BEDS.exec(text);
+  if (extraBeds !== null) return Number(extraBeds[1]) >= children.length ? 'yes' : 'unknown';
+  const marks = children.map((child) => child[3] ?? '');
+  const without = marks.filter((mark) => PLACE_WITHOUT_BED.test(mark)).length;
+  // A place without a bed may be an infant's: only more of them than infants say no.
+  if (without > infants) return 'no';
+  if (without === 0 && marks.every((mark) => PLACE_WITH_BED.test(mark))) return 'yes';
+  return 'unknown';
+}
+
+/** The party of a search: how many adults, and the ages of the children. */
+export interface VariantParty {
+  adults: number;
+  childrenAges: readonly number[];
+}
+
+/** A variant as the choice reads it: its room, meal, price (comparable within its hotel) and placement. */
+export interface Variant {
+  room: string;
+  meal: string;
+  price: number;
+  placement: string | null;
+}
+
+/** The variant chosen, why, and the cheapest the choice started from. */
+export interface VariantChoice<T extends Variant> {
+  chosen: T;
+  /** What made the chosen dearer than the cheapest, in the order of the rules; empty — the cheapest. */
+  why: OfferChoiceReason[];
+  /** Whether each child has a bed of its own in the chosen; null — no child needs one. */
+  childBed: ChildBed | null;
+  /** The chosen is a family room; null — the party needs none. */
+  familyRoom: boolean | null;
+  /** What of the chosen does not suit the party (its flight is the caller's to tell). */
+  minuses: OfferChoiceMinus[];
+  /** The cheapest variant with a window: the cheaper choice when it is not the chosen. */
+  cheapest: T;
+}
+
+/** The party needs more than the cheapest room: children, or four people and more. */
+export function needsStudy(party: VariantParty): boolean {
+  return party.childrenAges.length > 0 || party.adults + party.childrenAges.length >= FAMILY_PARTY;
+}
+
+/** A family room is what the party needs: two children and more, or four people and more. */
+const needsFamilyRoom = (party: VariantParty): boolean =>
+  party.childrenAges.length >= 2 || party.adults + party.childrenAges.length >= FAMILY_PARTY;
+
+/**
+ * The variant of a hotel that suits `party` best (the owner's rules of 2026-11-17, in his order): of
+ * the variants with a window, cheapest first, keep — when any of them does — those where each child
+ * of 2 and older has a bed of its own (not `no`: `unknown` is not paid more for); for two children
+ * and more, or four people and more, the family rooms (`FAMILY_ROOM`: family, two bedrooms,
+ * connecting, suite, villa); with any child, a meal (not room only). The cheapest of what is left.
+ * A party without children of fewer than four gets the cheapest with a window, as before; none —
+ * no variants.
+ */
+export function chooseVariant<T extends Variant>(
+  variants: readonly T[],
+  party: VariantParty,
+): VariantChoice<T> | undefined {
+  const byPrice = variants
+    .map((variant, at) => ({ variant, at }))
+    .sort((one, other) => one.variant.price - other.variant.price || one.at - other.at)
+    .map(({ variant }) => variant);
+  const withWindow = byPrice.filter((variant) => !NO_WINDOW.test(variant.room));
+  let left = withWindow.length > 0 ? withWindow : byPrice;
+  const cheapest = left[0];
+  if (cheapest === undefined) return undefined;
+  const why: OfferChoiceReason[] = [];
+  const keep = (reason: OfferChoiceReason, fits: (variant: T) => boolean): void => {
+    const fitting = left.filter(fits);
+    if (fitting.length === 0) return;
+    if (fitting[0] !== left[0]) why.push(reason);
+    left = fitting;
+  };
+  const children = party.childrenAges.length > 0;
+  const bedNeeded = party.childrenAges.some((age) => age >= OWN_BED_FROM_AGE);
+  const familyNeeded = needsFamilyRoom(party);
+  const bedOf = (variant: T): ChildBed => childBedOf(variant.placement, party.childrenAges);
+  if (bedNeeded) keep('child_bed', (variant) => bedOf(variant) !== 'no');
+  if (familyNeeded) keep('family_room', (variant) => FAMILY_ROOM.test(variant.room));
+  if (children) keep('meal', (variant) => !ROOM_ONLY.test(variant.meal));
+  const chosen = left[0]!;
+  const childBed = bedNeeded ? bedOf(chosen) : null;
+  const familyRoom = familyNeeded ? FAMILY_ROOM.test(chosen.room) : null;
+  const minuses: OfferChoiceMinus[] = [];
+  if (childBed === 'no') minuses.push('no_child_bed');
+  if (childBed === 'unknown') minuses.push('child_bed_unknown');
+  if (familyRoom === false) minuses.push('no_family_room');
+  if (children && ROOM_ONLY.test(chosen.meal)) minuses.push('room_only');
+  return { chosen, why, childBed, familyRoom, minuses, cheapest };
+}
+
+/** The flight there is in the deep of the night: every time of it (`listTime`) before 05:00. */
+export function nightFlight(times: readonly string[] | undefined): boolean {
+  return (
+    times !== undefined && times.length > 0 && times.every((time) => time < NIGHT_FLIGHT_UNTIL)
+  );
+}
