@@ -445,6 +445,16 @@ export const SETTINGS = {
    */
   'search.studyHotels': integerSetting('search', { min: 0, max: 20, unit: 'count' }, 12),
   /**
+   * The model chooses the AI's list (stage 9, part 7 — the owner: «код отсеивает, модель
+   * выбирает»): the code gives it the hotels of a shortlist of `search.studyHotels` places (a
+   * family's studied) with what is known of each, keeps the places of the rules — the cheapest
+   * hotel, the agency's hotels, the family room of a party of four or more, the variant where each
+   * child has a bed of its own — and the model fills the rest by what the customer said; a choice
+   * that breaks them is not taken. One request to the model more a search. Off — the code's list,
+   * as before: on or off at once, without a deploy.
+   */
+  'search.modelPicks': switchSetting('search', false),
+  /**
    * The departure cities the AI searches from when the customer's does not sell the direction, or
    * every supplier of it failed (stage 9, part 3: Thailand is sold from Almaty, not Bishkek): the
    * names by commas, the first that sells it is taken; FALLBACK_DEPARTURES_MAX at most.

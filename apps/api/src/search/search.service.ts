@@ -50,8 +50,11 @@ import {
   FAMILY_PARTY,
   FAMILY_ROOM,
   type PickCandidate,
+  pickCandidates,
   type PickOptions,
   pickOffers,
+  type PutBackReason,
+  type RequiredReason,
 } from './offer-pick.js';
 import { fitsSearch, OfferStudy, offerChoiceOf, studiedVariant } from './offer-study.js';
 import { SEARCH_DEADLINE } from './search-deadline.js';
@@ -110,6 +113,12 @@ export interface SearchOptions {
     at: readonly { supplierId: string; hotelExternalId: string }[];
     windows?: readonly DateWindow[];
   };
+  /**
+   * The AI's search whose list the model chooses (stage 9, part 7: `search.modelPicks`): the
+   * candidates of the list come with the results (AiCandidates), and the list is not stored until
+   * it is shown (aiList).
+   */
+  candidates?: boolean;
 }
 
 /** What one request to a supplier ended with. */
@@ -153,6 +162,27 @@ interface AiCandidate extends PickCandidate {
   choice?: OfferChoice;
 }
 
+/** A candidate of the AI's list (stage 9, part 7): the offer and the link of its hotel for the list. */
+export type CandidateOffer = StoredOffer & { hotelLink: string | null };
+
+/**
+ * The candidates of the AI's list the model chooses from (stage 9, part 7): one offer of a hotel,
+ * by price (`offers`); the code's list among them, by id — the list when the model does not choose
+ * (`list`); those in any list and why (`required`); those taken only when nothing else is left and
+ * why (`putBack`). What the AI reads of each — `picks`, `agencyNotes`, `choices` of the results.
+ */
+export interface AiCandidates {
+  offers: CandidateOffer[];
+  list: string[];
+  required: Record<string, RequiredReason>;
+  putBack: Record<string, PutBackReason>;
+}
+
+/** The results of the AI's search with the candidates of its list (`SearchOptions.candidates`). */
+export type AiSearchResults = SearchResults & { candidates?: AiCandidates };
+/** What a search answers: the AI's results may have the candidates of its list (stage 9, part 7). */
+export type AiSearchResponse = Exclude<SearchResponse, { kind: 'results' }> | AiSearchResults;
+
 /**
  * The `query_hash` of the AI's list of a family stored as a search (stage 9, part 6): of the search
  * it is picked from, under a mark of its own — no request of a customer has it, so the cache of
@@ -193,7 +223,7 @@ export class SearchService {
     return this.catalog.departuresTo(country, await this.suppliers.searchable());
   }
 
-  async search(query: SearchQuery, options: SearchOptions = {}): Promise<SearchResponse> {
+  async search(query: SearchQuery, options: SearchOptions = {}): Promise<AiSearchResponse> {
     const started = performance.now();
     const today = dateIn(SEARCH_TIME_ZONE, new Date());
     if (query.checkIn.from < today) {
@@ -377,6 +407,25 @@ export class SearchService {
     };
   }
 
+  /**
+   * The AI's list (stage 9, part 7) as the offers of one search, in this order — what the
+   * conversation numbers (ConversationOffers places a list by the offers of one search): the code's
+   * list of the search `searchId` (`own` false, every offer its own) as it is; else stored as a
+   * search of its own (#storedList, aiListHash): the model's choice — never merged with the code's
+   * list of the same search in the conversation's numbers — and a family's list with variants of
+   * the searches of their hotels. A search gone (cleaned up) — the offers as they are.
+   */
+  async aiList(
+    searchId: string,
+    offers: readonly StoredOffer[],
+    options: { conversationId?: string; own: boolean },
+  ): Promise<StoredOffer[]> {
+    if (!options.own && offers.every((offer) => offer.searchId === searchId)) return [...offers];
+    const search = await this.store.findSearch(searchId);
+    if (search === undefined) return [...offers];
+    return this.#storedList(search, offers, options.conversationId, performance.now());
+  }
+
   /** Every window of the dates at one supplier, at once (its transport keeps them in line). */
   async #askSupplier(
     plan: SupplierPlan,
@@ -463,11 +512,11 @@ export class SearchService {
     cached: boolean,
     pageSize: number,
     options: SearchOptions,
-  ): Promise<SearchResults> {
+  ): Promise<AiSearchResults> {
     const [page, missing] = await Promise.all([
       // One hotel: its best offer of each date (stage 9, part 1); the AI's list — picked (part 3).
       options.hotel === undefined && options.forAi === true
-        ? this.#aiPage(search, pageSize, options.conversationId)
+        ? this.#aiPage(search, pageSize, options.conversationId, options.candidates === true)
         : this.store
             .page(
               search.id,
@@ -480,11 +529,15 @@ export class SearchService {
               picks: undefined,
               agencyNotes: undefined,
               choices: undefined,
+              candidates: undefined,
             })),
       this.#missingRates(search),
     ]);
-    const { offers, picks, agencyNotes, choices } = page;
-    const links = await this.links.linksFor(offers, { ensure: options.forAi === true });
+    const { offers, picks, agencyNotes, choices, candidates } = page;
+    // The candidates have the offers of the list among them (stage 9, part 7).
+    const links = await this.links.linksFor(candidates?.offers ?? offers, {
+      ensure: options.forAi === true,
+    });
     return {
       kind: 'results',
       searchId: search.id,
@@ -506,6 +559,17 @@ export class SearchService {
         ? {}
         : { agencyNotes }),
       ...(choices === undefined || Object.keys(choices).length === 0 ? {} : { choices }),
+      ...(candidates === undefined
+        ? {}
+        : {
+            candidates: {
+              ...candidates,
+              offers: candidates.offers.map((offer) => ({
+                ...offer,
+                hotelLink: links.get(offer.id)?.hotel ?? null,
+              })),
+            },
+          }),
     };
   }
 
@@ -516,17 +580,22 @@ export class SearchService {
    * the children of the search; what the agency says of each listed hotel of its list. Stage 9,
    * part 6: for a family (`needsStudy`) the hotels of a shortlist of `search.studyHotels` places are
    * studied whole first (#studied), each listed by its variant that suits the party, with what the
-   * AI is told of it (`choices`); a list with a variant is stored as a search of its own.
+   * AI is told of it (`choices`); a list with a variant is stored as a search of its own. Stage 9,
+   * part 7 (`withCandidates`): the candidates of the list the model chooses from as well
+   * (pickCandidates over a shortlist of `search.studyHotels` places), what the AI is told of each of
+   * them, and the code's list not stored — aiList stores the list shown.
    */
   async #aiPage(
     search: Search,
     limit: number,
     conversationId: string | undefined,
+    withCandidates: boolean,
   ): Promise<{
     offers: StoredOffer[];
     picks: Record<string, OfferPickReason>;
     agencyNotes: Record<string, string>;
     choices: Record<string, OfferChoice>;
+    candidates?: Omit<AiCandidates, 'offers'> & { offers: StoredOffer[] };
   }> {
     const started = performance.now();
     const [marks, agencyPlaces, studyHotels] = await Promise.all([
@@ -587,6 +656,35 @@ export class SearchService {
             conversationId,
           )
         : all;
+    if (withCandidates) {
+      const { list, candidates } = pickCandidates(pool, options, Math.max(limit, studyHotels));
+      const picks: Record<string, OfferPickReason> = {};
+      const agencyNotes: Record<string, string> = {};
+      const choices: Record<string, OfferChoice> = {};
+      const required: Record<string, RequiredReason> = {};
+      const putBack: Record<string, PutBackReason> = {};
+      for (const one of candidates) {
+        const id = one.offer.stored.id;
+        picks[id] = one.why;
+        const hit = marks.get(keyOf(one.offer.stored));
+        if (hit !== undefined) agencyNotes[id] = hit.note;
+        if (one.offer.choice !== undefined) choices[id] = one.offer.choice;
+        if (one.required !== null) required[id] = one.required;
+        if (one.putBack !== null) putBack[id] = one.putBack;
+      }
+      return {
+        offers: list.map(({ offer }) => offer.stored),
+        picks,
+        agencyNotes,
+        choices,
+        candidates: {
+          offers: candidates.map(({ offer }) => offer.stored),
+          list: list.map(({ offer }) => offer.stored.id),
+          required,
+          putBack,
+        },
+      };
+    }
     const picked = pickOffers(pool, options);
     // A variant studied is an offer of a search of its own, and a list is the offers of one search
     // (ConversationOffers): a list with a variant is stored as one.
@@ -652,10 +750,13 @@ export class SearchService {
         .map(studiedVariant);
       const choice = chooseVariant(variants, party);
       if (choice === undefined) return own;
+      const told = offerChoiceOf(choice, party, variants.length);
+      // Whether each child has a bed of its own: a place the model's choice keeps (stage 9, part 7).
       const listed: AiCandidate[] = [
         {
           ...candidateOf(choice.chosen.stored, offer.rated),
-          choice: offerChoiceOf(choice, party, variants.length),
+          choice: told,
+          childBed: told.childBed,
         },
       ];
       // A party of four and more keeps the place of a family room (pickOffers, stage 9, part 3):
@@ -666,9 +767,11 @@ export class SearchService {
           party,
         );
         if (family !== undefined) {
+          const roomy = { ...offerChoiceOf(family, party, variants.length), cheaper: null };
           listed.push({
             ...candidateOf(family.chosen.stored, offer.rated),
-            choice: { ...offerChoiceOf(family, party, variants.length), cheaper: null },
+            choice: roomy,
+            childBed: roomy.childBed,
           });
         }
       }
