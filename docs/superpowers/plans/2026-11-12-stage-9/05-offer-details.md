@@ -10,9 +10,9 @@
 
 **Architecture.**
 
-- Адаптер (`apps/api/src/suppliers/samo/`): необязательная возможность `offerContents` и метод `getOfferContents({externalId, currencyId})` — три читающих вызова `SearchTour_PACKET`, `FreightMonitor_FREIGHTSBYPACKET`, `SearchTour_ADDITIONAL_SERVICES` по `CATCLAIM` одновременно (`Promise.all`), каждый через тот же `SamoTransport` (очередь и лимит одновременных запросов поставщика, таймаут, размер ответа, вычищение токена из ошибок, журнал ошибок поставщика). Разбор (`samo-offer-contents.ts`) терпимый: другая форма, `[]`, `""`, объект ошибки — «не сказано» (`null`), строка, которую не прочитать, пропускается. Отказ одного вызова не трогает остальные.
+- Адаптер (`apps/api/src/suppliers/samo/`): необязательная возможность `offerContents` и метод `getOfferContents({externalId, currencyId})` — три читающих вызова `SearchTour_PACKET`, `FreightMonitor_FREIGHTSBYPACKET`, `SearchTour_ADDITIONAL_SERVICES` по `CATCLAIM` одновременно (`Promise.all`), каждый через тот же `SamoTransport` (очередь и лимит одновременных запросов поставщика, таймаут, размер ответа, вычищение токена из ошибок, журнал ошибок поставщика). Разбор (`samo-offer-contents.ts`) терпимый: другая форма, `[]`, `""`, объект ошибки — «не сказано» (`null`), строка, которую не прочитать, пропускается. Отказ одного вызова не трогает остальные; `failed` — сколько запросов отказало.
 - Строка цены: адаптер сохраняет в `offers.raw` ещё `hotelCheckIn`/`hotelCheckOut` (только если не совпадают с датами перелёта) и `currencyId` (`currencyKey` цены): доп. услуги спрашиваются в валюте цены тура.
-- Сервис `OfferContents` (`apps/api/src/search/offer-contents.ts`, в `SearchCoreModule`): по предложению — адаптер его поставщика, валюта (`raw.currencyId`, иначе валюта поиска из `request`), ответ в форме контракта, доп. услуги только в валюте цены тура (`offer.currency`) с ценой в сомах по курсу предложения (`fxRate`); один запрос на одновременных вызывающих, ответ — 10 минут в памяти (до 500 предложений), ожидание — 8 с для AI, 12 с для карточки, потом `unavailable` (запрос идёт дальше и кладёт ответ для следующего).
+- Сервис `OfferContents` (`apps/api/src/search/offer-contents.ts`, в `SearchCoreModule`): по предложению — адаптер его поставщика, валюта (`raw.currencyId`, иначе валюта поиска из `request`), ответ в форме контракта, доп. услуги в валюте цены тура (`offer.currency`; с ценой в сомах по курсу предложения, `fxRate`) или в долларах (как пришли, без цены в сомах; решение владельца 2026-11-17: «в долларах тоже можно»), других валют нет; ответ, где упали все три запроса, не кэшируется (`unavailable`), где упала часть — кэш на 1 минуту; один запрос на одновременных вызывающих, ответ — 10 минут в памяти (до 500 предложений), ожидание — 8 с для AI, 12 с для карточки, потом `unavailable` (запрос идёт дальше и кладёт ответ для следующего).
 - AI: `get_offer_details` получает `package_items` (настоящий состав словами), `includes` из него, `flight_there`/`flight_back`, `departure_times` (время рейса, иначе `listTime`), `hotel_check_in`/`hotel_check_out`, `paid_extras`. Нет данных — как было: состав по правилу владельца 2026-10-27 с учётом `packetType`, время и рейс подтверждает менеджер, о доп. услугах говорит менеджер. Заглушки GDS («Регулярный», `GDS TUDA`/`GDS OBRATNO`) в ответ модели не попадают никогда. Правила — две строки `AI_RULES` (код) и описание инструмента; промпты владельца на сервере не меняются.
 - Админка: окно «Подробнее о туре» — блок «Состав пакета, рейсы и доп. услуги» (`GET /api/offers/:id/contents`, любой менеджер); пока грузится или без данных — прежний «Состав тура».
 - `supplier-probe --contents <1-5>`: три метода для первых N предложений поиска, только чтение, в отчёте только числа.
@@ -32,8 +32,11 @@
 1. Prettier перенёс длинные строки новых файлов и `evalContents`, двух строк блока админки — текст плана в его форме.
 2. Задача 3: тесты списка возможностей адаптера — в двух файлах (`samo-adapter.int-spec.ts`, `samo-adapter-search.int-spec.ts`); второй нашёл только полный прогон, правка — отдельным коммитом `5851528`.
 3. Задача 4: тест API задаёт предложению и курс, и цену в сомах (`offers_kgs_check`).
-4. Задача 9: `eslint.config.js` — `docs/` вне линтера: `main` `f90e569` принёс `docs/discovery/samo-wiki/update.mjs`, которого нет ни в одном tsconfig, и полный линтер на `main` падает.
+4. Задача 9: `eslint.config.js` — `docs/discovery/samo-wiki/` вне линтера (после проверки — вместо всей папки `docs/`): `main` `f90e569` принёс `docs/discovery/samo-wiki/update.mjs`, которого нет ни в одном tsconfig, и полный линтер на `main` падает.
 5. `ai-eval` настоящей моделью отсюда не запускался (нет доступа к ключу в этой сессии) — задача 10, шаг 4, на сервере.
+6. Полного прогона `pnpm check` с кодом 0 не было: последний — два разобранных падения (задача 9, шаг 2); CI сделает полный прогон перед выкладкой.
+
+**Исправления по проверке (2026-11-17).** Внесены в код ветки и в текст плана: места рейса модели не даются (в админке — «места в блоке (монитор рейсов)»); звёздочка в номере рейса модели и клиенту не уходит; ответ, где упали все три запроса, не кэшируется, где упала часть — кэш 1 минуту (`failed`); маршрут с заглушкой не даёт рейсов; пакет с двумя отелями не даёт дат заселения и выезда; сценарий `ru-67` — смешанный GDS (туда заглушка, обратно рейс), шаблоны `ru-65`/`ru-66` устойчивы к цене в сомах; услуга за 0 не платная; ссылки пакета и услуг проверяются на токен; доп. услуги в долларах отдаются при туре в другой валюте (решение владельца «в долларах тоже можно»); тесты админки на сбой и `off`; `eslint.config.js` — только `docs/discovery/samo-wiki/`. Тесты после исправлений: `apps/api` — 205 в затронутых файлах unit, 69 интеграционных (5 файлов), админка — 35 (`offer-card`, `search-page`).
 
 ## Что из ответов API нужно продавцу (пункт 4 задания)
 
@@ -79,7 +82,7 @@
 | `FREIGHTSBYPACKET`: `info.date`, `sourceTown`, `targetTown` | да | дата и города рейса (заглушки `GDS …` — нет) |
 | `…`: `name`, `transportCompany` | да: номер рейса, авиакомпания | `flight`, `airline` |
 | `…`: `departure`/`arrival` `port`, `portAlias`, `terminal`, `time` (`+1`) | да | `departs`, `arrives` («следующего дня») |
-| `…`: `places[econom].status` | да | `seats`: только «мест нет» |
+| `…`: `places[econom].status` | менеджеру | карточка: «места в блоке (монитор рейсов)»; модели — нет |
 | `…`: `places[econom].baggage` (`baggage`, `baggageHand`) | да | `baggage` («багаж 23 кг, ручная кладь 5 кг»; 0 и пусто — не сказано) |
 | `…`: `transportType` | менеджеру | самолёт в карточке |
 | `…`: другие классы, `placeTotal`, `boardingKey`, `*Key`, `transportCompanyLogo` | нет | — |
@@ -95,19 +98,20 @@
 | Что | Значение | Почему |
 | --- | --- | --- |
 | Хранение | В памяти процесса, 10 минут, до 500 предложений; миграции нет | Цены услуг и места меняются; повтор вопроса в диалоге не идёт к поставщику |
-| Валюта доп. услуг | `CURRENCY` = `currencyKey` цены тура (`raw.currencyId`), у старых предложений — валюта поиска; услуги другой валюты отбрасываются | Правило: цена услуги называется как цена тура — в валюте тура и «≈ сом» по курсу предложения |
+| Валюта доп. услуг | `CURRENCY` = `currencyKey` цены тура (`raw.currencyId`), у старых предложений — валюта поиска; отдаются услуги в валюте тура и в долларах, другой валюты (тенге) — нет | Цена услуги называется как цена тура — в валюте тура и «≈ сом» по курсу предложения; доллары — как пришли, без цены в сомах (курса доллара к туру в евро нет). Решение владельца 2026-11-17: «в долларах тоже можно» |
 | «Пусто» | `[]`, `""`, объект ошибки, другая форма, сбой — `null` («не сказано»); у доп. услуг пустой список — тоже `null` | По живым образцам «нет услуг» и мусорный `CATCLAIM` отвечают одинаково (`""`) — отличить нельзя |
-| Сбой методов | Пишется в журнал ошибок поставщика, как сбой любого вызова транспорта; клиенту — нет данных | Видно, если поставщик уберёт недокументированный метод |
-| Рейс GDS | Строка `Регулярный` или без времени вылета — не рейс; города `GDS …` — не город | Заглушки клиенту не показываются никогда |
+| Сбой методов | Пишется в журнал ошибок поставщика, как сбой любого вызова транспорта; клиенту — нет данных; ответ, где упали все три запроса, не кэшируется (`unavailable`), где упала часть — кэшируется на 1 минуту | Видно, если поставщик уберёт недокументированный метод |
+| Рейс GDS | Строка `Регулярный` или без времени вылета — не рейс, маршрут, где она есть, не даёт рейсов вовсе; города `GDS …` — не город | Заглушки клиенту не показываются никогда |
 | Багаж | Килограммы (23, 20, 10, 5 — обычные нормы); 0 — не сказано | Единицы в документации не указаны; «без багажа» по нулю не обещаем — проверить на сайте (задача 10) |
-| Места на рейсе | Модели — только «мест нет» | «Есть» — не новость; «под запрос» клиенту не говорим (правило 2026-10-28) |
+| Места на рейсе | Модели — не даются: монитор рейсов говорит о местах блока, у регулярного рейса продаваемой цены там «noplace» (Бангкок, KC932); места клиенту — только по строке цены (`availability`). Менеджеру — с подписью «монитор рейсов» | «Под запрос» клиенту не говорим (правило 2026-10-28); второй источник противоречил бы строке цены |
 | Цена услуги | За весь состав (экскурсия в Каир: 352 USD на двоих, 440 USD с ребёнком; индивидуальный трансфер 40 USD в обоих) | Так в образцах |
 | Тексты правил | Две строки `AI_RULES` и описание `get_offer_details`; промпты владельца не трогаются | Правила о данных инструментов — код; кэш промпта сбрасывается один раз |
 
 ## На что смотреть при проверке
 
 1. Ни одной заглушки GDS в ответе модели (задача 5: тест `never gives the stand-ins of a scheduled flight`).
-2. Доп. услуги в валюте тура: тур в EUR и услуги в USD — услуг нет (задача 4).
+   Дополнено проверкой: ответ, где упали все три запроса, не кэшируется (задача 4); маршрут с заглушкой не даёт рейсов (задача 2).
+2. Доп. услуги в валюте тура или в долларах: тур в EUR и услуги в USD — отдаются в USD без цены в сомах, в тенге — нет (задача 4).
 3. Сбой одного из трёх методов не ломает остальные и не валит `get_offer_details` (задачи 3–5).
 4. Одновременные запросы — в пределах лимита поставщика (задача 3, `maxInFlight`).
 
@@ -231,6 +235,8 @@ import { PriceSchema, type SamoPriceContext, toSupplierOffer } from './samo-pric
 const DIR = path.resolve(import.meta.dirname, '../../../test/fixtures/samo/details');
 const read = (file: string): Record<string, unknown> =>
   JSON.parse(readFileSync(path.join(DIR, file), 'utf8')) as Record<string, unknown>;
+/** No text of an answer shows our credentials. */
+const NOT_SECRET = (): boolean => false;
 /** The value under the name of the method, as the transport gives it to the adapter. */
 const answer = (tour: string, action: string, currency = ''): unknown =>
   read(`${tour}.${action}${currency}.json`)[action];
@@ -253,7 +259,7 @@ const TOURS = [
 describe('the package of a live price (SearchTour_PACKET, stage 9, part 5)', () => {
   it('reads every live sample: a flight there and back, the hotel, an insurance, a transfer', () => {
     for (const tour of TOURS) {
-      const items = readPackage(answer(tour, 'SearchTour_PACKET'));
+      const items = readPackage(answer(tour, 'SearchTour_PACKET'), NOT_SECRET);
 
       expect(items, tour).not.toBeNull();
       const kinds = items!.map((item) => item.kind);
@@ -268,7 +274,10 @@ describe('the package of a live price (SearchTour_PACKET, stage 9, part 5)', () 
   });
 
   it('tells the kind of each line, its days, its page and a stop of the supplier', () => {
-    const block = readPackage(answer('kompas.block-almaty-phuket', 'SearchTour_PACKET'))!;
+    const block = readPackage(
+      answer('kompas.block-almaty-phuket', 'SearchTour_PACKET'),
+      NOT_SECRET,
+    )!;
 
     expect(block.map((item) => item.kind)).toEqual([
       'flight',
@@ -292,7 +301,10 @@ describe('the package of a live price (SearchTour_PACKET, stage 9, part 5)', () 
       url: 'https://kompastour.com/kz/rus/excurs/thailand/otkroj_phuket/',
     });
     expect(block[4]!.name).toMatch(/^Экскурсии: TH: Group Exc Discovery Tour Phuket/u);
-    const crystal = readPackage(answer('crystalbay.almaty-phuquoc', 'SearchTour_PACKET'))!;
+    const crystal = readPackage(
+      answer('crystalbay.almaty-phuquoc', 'SearchTour_PACKET'),
+      NOT_SECRET,
+    )!;
     expect(crystal.map((item) => [item.kind, item.stopped])).toEqual([
       ['flight', false],
       ['hotel', true],
@@ -306,15 +318,39 @@ describe('the package of a live price (SearchTour_PACKET, stage 9, part 5)', () 
 
   it('reads a line it can and leaves out the rest; an answer of another form is nothing said', () => {
     expect(
-      readPackage([
-        { type: 'hotel', name: '' },
-        'a line',
-        { type: 'freight', name: ' Бишкек -> Анталия ', dateBeg: '2026', url: 'http://a.b/c' },
-      ]),
+      readPackage(
+        [
+          { type: 'hotel', name: '' },
+          'a line',
+          { type: 'freight', name: ' Бишкек -> Анталия ', dateBeg: '2026', url: 'http://a.b/c' },
+        ],
+        NOT_SECRET,
+      ),
     ).toEqual([{ kind: 'flight', name: 'Бишкек -> Анталия', stopped: false }]);
     for (const value of [[], '', null, { error: 50000 }, 7]) {
-      expect(readPackage(value)).toBeNull();
+      expect(readPackage(value, NOT_SECRET)).toBeNull();
     }
+  });
+
+  it('keeps no page that shows our credentials, in the package or in the extras', () => {
+    const reveals = (text: string): boolean => text.includes('SECRET');
+    const links = ['https://a.b/c?oauth_token=abc', 'https://a.b/c?x=SECRET', 'https://a.b/ok'];
+    const items = readPackage(
+      links.map((url) => ({ type: 'hotel', name: 'Hotel', url })),
+      reveals,
+    );
+    const extras = readExtras(
+      [
+        {
+          name: 'Group',
+          services: links.map((url) => ({ name: 'Ind', price: 5, currency: 'USD', url })),
+        },
+      ],
+      reveals,
+    );
+
+    expect(items?.map((item) => item.url)).toEqual([undefined, undefined, 'https://a.b/ok']);
+    expect(extras?.map((extra) => extra.url)).toEqual([undefined, undefined, 'https://a.b/ok']);
   });
 
   it('tells a service by its words', () => {
@@ -447,6 +483,22 @@ describe('the flights of a live price (FreightMonitor_FREIGHTSBYPACKET, stage 9,
     expect(JSON.stringify(readFlights(istanbul))).not.toContain('GDS');
   });
 
+  it('tells no flight of a route one flight of which is a stand-in', () => {
+    const bangkok = answer('kompas.gds-almaty-bangkok', 'FreightMonitor_FREIGHTSBYPACKET') as {
+      routes: { freights: unknown[] }[];
+    };
+    const phuket = answer('kompas.block-almaty-phuket', 'FreightMonitor_FREIGHTSBYPACKET') as {
+      routes: { freights: unknown[] }[];
+    };
+    const route = bangkok.routes[0]!;
+    const mixed = {
+      routes: [{ ...route, freights: [...route.freights, ...phuket.routes[0]!.freights] }],
+    };
+
+    // The connection alone would be told as the departure (its time, its airport).
+    expect(readFlights(mixed)).toEqual({ there: null, back: null });
+  });
+
   it('reads the form of the documentation, and an empty or failed answer is nothing said', () => {
     const flight = {
       date: '20261221',
@@ -473,8 +525,11 @@ describe('the flights of a live price (FreightMonitor_FREIGHTSBYPACKET, stage 9,
     for (const [request, answers] of Object.entries(errors)) {
       const value = (part: string, action: string) =>
         (JSON.parse(answers[part]!.text) as Record<string, unknown>)[action];
-      expect(readPackage(value('packet', 'SearchTour_PACKET')), request).toBeNull();
-      expect(readExtras(value('extras', 'SearchTour_ADDITIONAL_SERVICES')), request).toBeNull();
+      expect(readPackage(value('packet', 'SearchTour_PACKET'), NOT_SECRET), request).toBeNull();
+      expect(
+        readExtras(value('extras', 'SearchTour_ADDITIONAL_SERVICES'), NOT_SECRET),
+        request,
+      ).toBeNull();
       expect(readFlights(value('freights', 'FreightMonitor_FREIGHTSBYPACKET')), request).toEqual({
         there: null,
         back: null,
@@ -495,6 +550,7 @@ describe('the paid extras of a live price (SearchTour_ADDITIONAL_SERVICES, stage
   it('reads the extras of every group, in the currency asked', () => {
     const usd = readExtras(
       answer('kompas.block-almaty-phuket', 'SearchTour_ADDITIONAL_SERVICES', '.usd'),
+      NOT_SECRET,
     )!;
 
     expect(usd.map((extra) => [extra.group, extra.price, extra.currency])).toEqual([
@@ -517,14 +573,17 @@ describe('the paid extras of a live price (SearchTour_ADDITIONAL_SERVICES, stage
       url: 'https://kompastour.com/kz/rus/important/kazakhstan/vip_uslugi_aeroport_almaty/',
     });
     // Without CURRENCY Kompas prices them in tenge.
-    const own = readExtras(answer('kompas.block-almaty-phuket', 'SearchTour_ADDITIONAL_SERVICES'))!;
+    const own = readExtras(
+      answer('kompas.block-almaty-phuket', 'SearchTour_ADDITIONAL_SERVICES'),
+      NOT_SECRET,
+    )!;
     expect(own[0]).toMatchObject({ price: 190_002, currency: 'KZT' });
   });
 
   it('prices an extra for the whole party', () => {
     const cairo = (tour: string) =>
-      readExtras(answer(tour, 'SearchTour_ADDITIONAL_SERVICES', '.usd'))!.find((extra) =>
-        extra.name.includes('Каир на один день (автобус)'),
+      readExtras(answer(tour, 'SearchTour_ADDITIONAL_SERVICES', '.usd'), NOT_SECRET)!.find(
+        (extra) => extra.name.includes('Каир на один день (автобус)'),
       )?.price;
 
     expect(cairo('kompas.block-bishkek-sharm')).toBe(352);
@@ -538,19 +597,26 @@ describe('the paid extras of a live price (SearchTour_ADDITIONAL_SERVICES, stage
       'kompas.gds-bishkek-antalya',
       'kompas.regular-bishkek-sharjah',
     ]) {
-      expect(readExtras(answer(tour, 'SearchTour_ADDITIONAL_SERVICES', '.usd')), tour).toBeNull();
+      expect(
+        readExtras(answer(tour, 'SearchTour_ADDITIONAL_SERVICES', '.usd'), NOT_SECRET),
+        tour,
+      ).toBeNull();
     }
     expect(
-      readExtras([
-        {
-          name: 'Трансфер',
-          services: [
-            { name: 'Ind', price: 'free', currency: 'USD' },
-            { name: 'VIP', price: '40', currency: 'USD', Required: 1 },
-          ],
-        },
-        { name: 'Пусто', services: '' },
-      ]),
+      readExtras(
+        [
+          {
+            name: 'Трансфер',
+            services: [
+              { name: 'Ind', price: 'free', currency: 'USD' },
+              { name: 'Free', price: '0', currency: 'USD' },
+              { name: 'VIP', price: '40', currency: 'USD', Required: 1 },
+            ],
+          },
+          { name: 'Пусто', services: '' },
+        ],
+        NOT_SECRET,
+      ),
     ).toEqual([
       { group: 'Трансфер', name: 'VIP', title: 'VIP', price: 40, currency: 'USD', required: true },
     ]);
@@ -682,7 +748,10 @@ export const FlightLegSchema = z.object({
 });
 export type FlightLeg = z.infer<typeof FlightLegSchema>;
 
-/** A paid extra, not in the price of the tour: in the currency of the price, for the whole party. */
+/**
+ * A paid extra, not in the price of the tour: in the currency of the price or in dollars, as the
+ * supplier priced it (the som price only for the first), for the whole party.
+ */
 export const PaidExtraSchema = z.object({
   group: z.string(),
   name: z.string(),
@@ -802,6 +871,11 @@ export interface SupplierOfferContents {
   there: SupplierFlight[] | null;
   back: SupplierFlight[] | null;
   extras: SupplierExtra[] | null;
+  /**
+   * The requests that failed (no answer in time, an error answer): their parts are null too, but
+   * a failure is not kept as an answer (stage 9, part 5 review). 0 — every request was answered.
+   */
+  failed: number;
 }
 
 /** The offer whose contents are asked for: the supplier's id of it, and the currency of its price. */
@@ -821,7 +895,8 @@ export interface SupplierContentsQuery {
      "   * `offerContents`, present only on an adapter that declares it (stage 9, part 5): what the package\n"
      "   * of an offer is made of, its flights there and back and its paid extras. A part the supplier\n"
      "   * cannot tell, does not answer or answers in a form not understood is null: it never fails for\n"
-     "   * the supplier's sake (a call the caller cancelled rejects with its reason).\n"
+     "   * the supplier's sake (a call the caller cancelled rejects with its reason); `failed` — how many\n"
+     "   * of its requests failed.\n"
      "   */\n"
      "  getOfferContents?(\n"
      "    query: SupplierContentsQuery,\n"
@@ -882,12 +957,16 @@ function dateOf(value: unknown): string | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
-/** A page of the supplier: `https://` only, as the prices keep their links. */
-function linkOf(value: unknown): string | undefined {
+/**
+ * A page of the supplier: `https://` only, as the prices keep their links, and none in which
+ * `reveals` sees our credentials (as the links of the description of a hotel are kept).
+ */
+function linkOf(value: unknown, reveals: (text: string) => boolean): string | undefined {
   const text = textOf(value, SAMO_LINK_MAX_LENGTH + 1);
   if (text === undefined || text.length > SAMO_LINK_MAX_LENGTH || !text.startsWith('https://')) {
     return undefined;
   }
+  if (reveals(text) || /oauth_token/iu.test(text)) return undefined;
   return z.url({ protocol: /^https$/ }).safeParse(text).success ? text : undefined;
 }
 
@@ -922,8 +1001,14 @@ export function packageKindOf(type: unknown, name: string): PackageItemKind {
   }
 }
 
-/** `SearchTour_PACKET`: the lines of the package in the supplier's order; null — nothing said. */
-export function readPackage(value: unknown): SupplierPackageItem[] | null {
+/**
+ * `SearchTour_PACKET`: the lines of the package in the supplier's order; null — nothing said. A
+ * page in which `reveals` sees our credentials is left out.
+ */
+export function readPackage(
+  value: unknown,
+  reveals: (text: string) => boolean,
+): SupplierPackageItem[] | null {
   const rows = rowsOf(value);
   if (rows === undefined) return null;
   const items: SupplierPackageItem[] = [];
@@ -938,7 +1023,7 @@ export function readPackage(value: unknown): SupplierPackageItem[] | null {
     };
     const from = dateOf(row['dateBeg']);
     const to = dateOf(row['dateEnd']);
-    const url = linkOf(row['url']);
+    const url = linkOf(row['url'], reveals);
     if (from !== undefined) item.dateFrom = from;
     if (to !== undefined) item.dateTo = to;
     if (url !== undefined) item.url = url;
@@ -1057,7 +1142,11 @@ export function readFlight(value: unknown, route: RouteSide): SupplierFlight | u
   return flight;
 }
 
-/** The flights of a route: the first leaves its first town, the last lands in its other one. */
+/**
+ * The flights of a route: the first leaves its first town, the last lands in its other one. A route
+ * with a flight not told (a stand-in of a scheduled flight) is not told at all: its other flights
+ * alone would give the time and the town of a connection as the departure.
+ */
 function routeFlights(route: unknown): SupplierFlight[] {
   if (!isRecord(route)) return [];
   const info: Record<string, unknown> = isRecord(route['info']) ? route['info'] : {};
@@ -1066,14 +1155,15 @@ function routeFlights(route: unknown): SupplierFlight[] {
   const to = townOf(info['targetTown']);
   const rows = rowsOf(route['freights']) ?? [];
   const flights: SupplierFlight[] = [];
-  rows.forEach((row, index) => {
+  for (const [index, row] of rows.entries()) {
     const flight = readFlight(row, {
       date,
       from: index === 0 ? from : undefined,
       to: index === rows.length - 1 ? to : undefined,
     });
-    if (flight !== undefined) flights.push(flight);
-  });
+    if (flight === undefined) return [];
+    flights.push(flight);
+  }
   return flights;
 }
 
@@ -1107,8 +1197,15 @@ export function readFlights(value: unknown): {
   return { there: said(listFlights(value['direct'])), back: said(listFlights(value['back'])) };
 }
 
-/** One paid extra of a group; undefined without a name, a price or a currency. */
-function readExtra(value: unknown, group: string): SupplierExtra | undefined {
+/**
+ * One paid extra of a group; undefined without a name, a price above none or a currency: a free
+ * one is not a paid extra.
+ */
+function readExtra(
+  value: unknown,
+  group: string,
+  reveals: (text: string) => boolean,
+): SupplierExtra | undefined {
   if (!isRecord(value)) return undefined;
   const name = textOf(value['name']) ?? textOf(value['nameAlt']);
   const price = samoDecimal.safeParse(value['price']);
@@ -1117,7 +1214,7 @@ function readExtra(value: unknown, group: string): SupplierExtra | undefined {
     name === undefined ||
     currency === undefined ||
     !price.success ||
-    price.data < 0 ||
+    price.data <= 0 ||
     price.data > SAMO_MAX_PRICE
   ) {
     return undefined;
@@ -1132,7 +1229,7 @@ function readExtra(value: unknown, group: string): SupplierExtra | undefined {
   };
   const from = dateOf(value['dateBeg']);
   const to = dateOf(value['dateEnd']);
-  const url = linkOf(value['url']);
+  const url = linkOf(value['url'], reveals);
   if (from !== undefined) extra.dateFrom = from;
   if (to !== undefined) extra.dateTo = to;
   if (url !== undefined) extra.url = url;
@@ -1144,7 +1241,10 @@ function readExtra(value: unknown, group: string): SupplierExtra | undefined {
  * the supplier's order, CONTENTS_ROWS_MAX at most; null — none said (`[]` and `""` alike: the live
  * answers give `""` both for a tour without extras and for an id of no tour).
  */
-export function readExtras(value: unknown): SupplierExtra[] | null {
+export function readExtras(
+  value: unknown,
+  reveals: (text: string) => boolean,
+): SupplierExtra[] | null {
   const groups = rowsOf(value);
   if (groups === undefined) return null;
   const extras: SupplierExtra[] = [];
@@ -1152,7 +1252,7 @@ export function readExtras(value: unknown): SupplierExtra[] | null {
     if (!isRecord(group)) continue;
     const name = textOf(group['name'], 100) ?? '';
     for (const service of rowsOf(group['services']) ?? []) {
-      const extra = readExtra(service, name);
+      const extra = readExtra(service, name, reveals);
       if (extra !== undefined && extras.length < CONTENTS_ROWS_MAX) extras.push(extra);
     }
   }
@@ -1375,11 +1475,26 @@ describe('SamoAdapter: the package, the flights and the paid extras of an offer 
 
     expect(contents.items).toBeNull();
     expect(contents.extras).toBeNull();
+    expect(contents.failed).toBe(2);
     expect(contents.there?.[0]?.number).toBe('VSV 5229');
     expect(failures.map((failure) => [failure.action, failure.code]).sort()).toEqual([
       ['SearchTour_ADDITIONAL_SERVICES', 'unknown'],
       ['SearchTour_PACKET', 'unavailable'],
     ]);
+  });
+
+  it('counts every request that failed, and a supplier that answers none fails all three', async () => {
+    for (const action of [
+      'SearchTour_PACKET',
+      'FreightMonitor_FREIGHTSBYPACKET',
+      'SearchTour_ADDITIONAL_SERVICES',
+    ]) {
+      fake.reply(action, { status: 503, json: { error: 'Service Unavailable' } });
+    }
+
+    const contents = await adapter.getOfferContents({ externalId: ID, currencyId: '2' });
+
+    expect(contents).toEqual({ items: null, there: null, back: null, extras: null, failed: 3 });
   });
 
   it('answers nothing said for each answer of the live check to an id of no tour', async () => {
@@ -1397,7 +1512,14 @@ describe('SamoAdapter: the package, the flights and the paid extras of an offer 
 
       const contents = await adapter.getOfferContents({ externalId: '0x00', currencyId: '2' });
 
-      expect(contents, request).toEqual({ items: null, there: null, back: null, extras: null });
+      expect(contents, request).toMatchObject({
+        items: null,
+        there: null,
+        back: null,
+        extras: null,
+      });
+      // Only the answer of an error of the supplier is a failure (`zeroed`).
+      expect(contents.failed, request).toBe(request === 'zeroed' ? 1 : 0);
     }
   });
 
@@ -1496,14 +1618,15 @@ edit('apps/api/src/suppliers/samo/samo-adapter.ts', [
       query.currencyId === undefined
         ? {}
         : this.#params('SearchTour_ADDITIONAL_SERVICES', { CURRENCY: query.currencyId });
+    const reveals = (text: string): boolean => this.transport.revealsCredentials(text);
     const [items, flights, extras] = await Promise.all([
-      this.#optional('SearchTour_PACKET', params, options, readPackage),
+      this.#optional('SearchTour_PACKET', params, options, (value) => readPackage(value, reveals)),
       this.#optional('FreightMonitor_FREIGHTSBYPACKET', params, options, readFlights),
       this.#optional(
         'SearchTour_ADDITIONAL_SERVICES',
         { ...params, ...currency },
         options,
-        readExtras,
+        (value) => readExtras(value, reveals),
       ),
     ]);
     return {
@@ -1511,6 +1634,7 @@ edit('apps/api/src/suppliers/samo/samo-adapter.ts', [
       there: flights?.there ?? null,
       back: flights?.back ?? null,
       extras: extras ?? null,
+      failed: [items, flights, extras].filter((part) => part === undefined).length,
     };
   }
 
@@ -1561,7 +1685,7 @@ Expected: PASS. Настоящий вывод: типы прошли; `Test File
 - [ ] **Step 4: Коммит**
 
 ```bash
-git add apps/api/src/suppliers/samo/samo-adapter.ts apps/api/test/samo-adapter-offer-contents.int-spec.ts apps/api/test/samo-adapter.int-spec.ts
+git add apps/api/src/suppliers/samo/samo-adapter.ts apps/api/test/samo-adapter-offer-contents.int-spec.ts apps/api/test/samo-adapter.int-spec.ts apps/api/test/samo-adapter-search.int-spec.ts
 git commit -q -m "feat(samo): ask the package, the flights and the paid extras of an offer at once, each failure nothing said
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
@@ -1592,6 +1716,7 @@ import type {
 import {
   type ContentsOffer,
   contentsCurrencyOf,
+  OFFER_CONTENTS_RETRY_MS,
   OFFER_CONTENTS_TTL_MS,
   OfferContents,
   toOfferContents,
@@ -1645,6 +1770,7 @@ const SAID: SupplierOfferContents = {
       required: true,
     },
   ],
+  failed: 0,
 };
 
 /** The service over one supplier whose adapter answers `answer`; `asked` — what it was asked. */
@@ -1753,13 +1879,16 @@ describe('what an offer is made of (stage 9, part 5)', () => {
     );
   });
 
-  it('gives no extras when none is in the currency of the price, and no som price without a rate', () => {
-    const euros = toOfferContents(SAID, { currency: 'EUR', fxRate: null });
-    expect(euros.extras).toBeNull();
+  it('gives the extras in the currency of the price or in dollars, no som price without its rate', () => {
+    // Tenge is never told; dollars are, as they came, with no som price: the rate of the offer is
+    // of its own currency.
+    const euros = toOfferContents(SAID, { currency: 'EUR', fxRate: 91 });
+    expect(euros.extras).toHaveLength(1);
+    expect(euros.extras?.[0]).toMatchObject({ price: 52, currency: 'USD', priceKgs: null });
     const dollars = toOfferContents(SAID, { currency: 'usd', fxRate: null });
     expect(dollars.extras?.[0]).toMatchObject({ price: 52, priceKgs: null });
     const nothing = toOfferContents(
-      { items: null, there: null, back: null, extras: null },
+      { items: null, there: null, back: null, extras: null, failed: 0 },
       { currency: 'USD', fxRate: 87.5 },
     );
     expect(nothing).toEqual({
@@ -1824,6 +1953,34 @@ describe('what an offer is made of (stage 9, part 5)', () => {
     expect(await service.forOffer(OFFER, 1_000)).toMatchObject({ status: 'found' });
     expect(asked).toHaveLength(2);
     expect(warned).toEqual([{ offerId: OFFER.id, code: 'internal' }]);
+  });
+
+  it('is unavailable when every request of the supplier failed, keeps a part failed a minute only', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const nothing: SupplierOfferContents = {
+      items: null,
+      there: null,
+      back: null,
+      extras: null,
+      failed: 3,
+    };
+    const all = serviceWith(() => Promise.resolve(nothing));
+
+    expect(await all.service.forOffer(OFFER, 1_000)).toMatchObject({ status: 'unavailable' });
+    expect(await all.service.forOffer(OFFER, 1_000)).toMatchObject({ status: 'unavailable' });
+    expect(all.asked).toHaveLength(2);
+    expect(all.warned).toEqual([
+      { offerId: OFFER.id, code: 'failed' },
+      { offerId: OFFER.id, code: 'failed' },
+    ]);
+
+    const part = serviceWith(() => Promise.resolve({ ...SAID, extras: null, failed: 1 }));
+    expect(await part.service.forOffer(OFFER, 1_000)).toMatchObject({ status: 'found' });
+    expect(await part.service.forOffer(OFFER, 1_000)).toMatchObject({ status: 'found' });
+    expect(part.asked).toHaveLength(1);
+    vi.setSystemTime(Date.now() + OFFER_CONTENTS_RETRY_MS + 1);
+    await part.service.forOffer(OFFER, 1_000);
+    expect(part.asked).toHaveLength(2);
   });
 });
 ```
@@ -2019,8 +2176,9 @@ import type { StoredOffer } from './search-store.js';
  * `getOfferContents`) for the AI's `get_offer_details` and the card of a tour. Nothing is stored:
  * an answer is kept in the memory of the process OFFER_CONTENTS_TTL_MS — a customer who asks again
  * in the same conversation is answered without the supplier — and callers that come while it is
- * asked share one request. The extras come in the currency of the price only, so the AI names
- * their price as it names the price of the tour, in its currency and in som by the rate of the offer.
+ * asked share one request. The extras come in the currency of the price or in dollars, so the AI
+ * names their price as it names the price of the tour, in its currency and, for the first, in som
+ * by the rate of the offer.
  */
 
 /** How long an answer is used: the seats and the prices of the extras change. */
@@ -2031,6 +2189,8 @@ export const OFFER_CONTENTS_AI_WAIT_MS = 8_000;
 export const OFFER_CONTENTS_CARD_WAIT_MS = 12_000;
 /** Offers whose answer is kept at most; the oldest is forgotten first. */
 export const OFFER_CONTENTS_KEPT = 500;
+/** How long an answer some request of which failed is used: the next caller asks again soon. */
+export const OFFER_CONTENTS_RETRY_MS = 60 * 1_000;
 
 /** What of an offer the contents need. */
 export type ContentsOffer = Pick<
@@ -2098,24 +2258,28 @@ const legOf = (flight: SupplierFlight): FlightLeg => ({
 
 /**
  * What the supplier said, as the card and the AI read it: the extras in the currency of the price
- * only (a supplier that prices some of them otherwise, or an offer asked in the currency of its
- * search, leaves the others out), with their som price by the rate of the offer.
+ * or in dollars (any other is left out), each named in the currency it came in, with its som price
+ * by the rate of the offer when it is in the currency of the price (there is no rate of dollars
+ * for a tour in euros).
  */
 export function toOfferContents(
   contents: SupplierOfferContents,
   offer: Pick<StoredOffer, 'currency' | 'fxRate'>,
 ): OfferContentsResponse {
   const currency = offer.currency.trim().toUpperCase();
+  const same = (extra: SupplierExtra): boolean => extra.currency.trim().toUpperCase() === currency;
+  // The currency of the tour or dollars (owner, 2026-11-17: «в долларах тоже можно»); any other is left out.
   const extras = (contents.extras ?? []).filter(
-    (extra) => extra.currency.trim().toUpperCase() === currency,
+    (extra) => same(extra) || extra.currency.trim().toUpperCase() === 'USD',
   );
   const extraOf = (extra: SupplierExtra): PaidExtra => ({
     group: extra.group,
     name: extra.name,
     title: extra.title,
     price: extra.price,
-    currency: offer.currency,
-    priceKgs: offer.fxRate === null ? null : kgsPriceOf(extra.price, offer.fxRate),
+    // As the supplier priced it; the rate of the offer is of the currency of the tour only.
+    currency: same(extra) ? offer.currency : extra.currency.trim().toUpperCase(),
+    priceKgs: offer.fxRate === null || !same(extra) ? null : kgsPriceOf(extra.price, offer.fxRate),
     required: extra.required,
     dateFrom: extra.dateFrom ?? null,
     dateTo: extra.dateTo ?? null,
@@ -2185,8 +2349,17 @@ export class OfferContents {
         externalId: offer.externalOfferId,
         ...(currencyId === undefined ? {} : { currencyId }),
       });
+      // Every request failed: nothing was said, the supplier did not answer — asked again next time.
+      if (said.failed >= 3) {
+        this.logger.warn({ offerId: offer.id, code: 'failed' }, 'offer contents not read');
+        return UNAVAILABLE;
+      }
       const contents = toOfferContents(said, offer);
-      this.#keep(offer.id, contents);
+      this.#keep(
+        offer.id,
+        contents,
+        said.failed === 0 ? OFFER_CONTENTS_TTL_MS : OFFER_CONTENTS_RETRY_MS,
+      );
       return contents;
     } catch (error) {
       this.logger.warn(
@@ -2197,13 +2370,13 @@ export class OfferContents {
     }
   }
 
-  #keep(offerId: string, contents: OfferContentsResponse): void {
+  #keep(offerId: string, contents: OfferContentsResponse, ttlMs: number): void {
     this.#kept.delete(offerId);
     if (this.#kept.size >= OFFER_CONTENTS_KEPT) {
       const [oldest] = this.#kept.keys();
       if (oldest !== undefined) this.#kept.delete(oldest);
     }
-    this.#kept.set(offerId, { until: Date.now() + OFFER_CONTENTS_TTL_MS, contents });
+    this.#kept.set(offerId, { until: Date.now() + ttlMs, contents });
   }
 }
 ```
@@ -2333,13 +2506,16 @@ const answer = (tour: string, action: string, currency = ''): unknown =>
       unknown
     >
   )[action];
+/** No text of an answer shows our credentials. */
+const NOT_SECRET = (): boolean => false;
 /** A live tour as the card and the AI get it: in dollars, at 87.5 som. */
 const contentsOf = (tour: string) =>
   toOfferContents(
     {
-      items: readPackage(answer(tour, 'SearchTour_PACKET')),
+      items: readPackage(answer(tour, 'SearchTour_PACKET'), NOT_SECRET),
       ...readFlights(answer(tour, 'FreightMonitor_FREIGHTSBYPACKET')),
-      extras: readExtras(answer(tour, 'SearchTour_ADDITIONAL_SERVICES', '.usd')),
+      extras: readExtras(answer(tour, 'SearchTour_ADDITIONAL_SERVICES', '.usd'), NOT_SECRET),
+      failed: 0,
     },
     { currency: 'USD', fxRate: 87.5 },
   );
@@ -2392,7 +2568,7 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
     );
   });
 
-  it('tells the flights there and back on short lines: the airports, the terminal, the next day, the baggage, no seats', () => {
+  it('tells the flights there and back on short lines: the airports, the terminal, the next day, the baggage, never the seats of the monitor', () => {
     const block = contentsOf('kompas.block-almaty-phuket');
     expect(flightsForAi(block.there)).toEqual([
       {
@@ -2402,20 +2578,22 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
         departs: '02:00, Алматы, аэропорт ALA, терминал T2',
         arrives: '11:00, Пхукет, аэропорт HKT',
         baggage: 'багаж 23 кг, ручная кладь 5 кг',
-        seats: null,
       },
     ]);
+    // The star of the supplier stays in the data of the manager, the model and the customer do not get it.
+    expect(contentsOf('kompas.regular-bishkek-sharjah').back?.[0]?.number).toBe('G9312*');
     expect(flightsForAi(contentsOf('kompas.regular-bishkek-sharjah').back)?.[0]).toMatchObject({
-      flight: 'G9312*',
+      flight: 'G9312',
       airline: 'Air Arabia Pjsc Sharjah',
       arrives: '03:25 следующего дня, Бишкек, аэропорт BSZ',
     });
     expect(flightsForAi(contentsOf('crystalbay.almaty-phuquoc').there)?.[0]).toMatchObject({
       departs: '01:00, Алматы, аэропорт Almaty International Airport (ALA)',
     });
-    expect(flightsForAi(contentsOf('kompas.block-bishkek-sharm').there)?.[0]).toMatchObject({
-      seats: 'мест в эконом-классе нет — подтвердит менеджер',
-    });
+    // The monitor says no seats on a scheduled flight the price sells (GDS Almaty — Bangkok).
+    expect(flightsForAi(contentsOf('kompas.gds-almaty-bangkok').back)?.[0]).not.toHaveProperty(
+      'seats',
+    );
     expect(flightsForAi(contentsOf('kompas.gds-almaty-bangkok').there)).toBeNull();
     expect(flightsForAi(contentsOf('kompas.gds-almaty-bangkok').back)?.[0]).toMatchObject({
       flight: 'KC932',
@@ -2459,6 +2637,13 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
       hotel_check_in: null,
       hotel_check_out: null,
     });
+    // A package of two hotels: the days of the first one are not the stay.
+    expect(
+      hotelDatesForAi('2026-12-20', { checkOut: '2026-12-27' }, [
+        hotel('2026-12-21', '2026-12-23'),
+        hotel('2026-12-23', '2026-12-27'),
+      ]),
+    ).toEqual({ hotel_check_in: null, hotel_check_out: null });
   });
 
   it('writes out the price of an extra as the price of the tour, the required ones first', () => {
@@ -2701,23 +2886,21 @@ describe('the tool get_offer_details: the package, the flights and the paid extr
       flight_there: [
         {
           date: '2026-11-03',
-          flight: 'G9313*',
+          flight: 'G9313',
           airline: 'Air Arabia Pjsc Sharjah',
           departs: '04:15, Бишкек, аэропорт BSZ',
           arrives: '06:55, Sharjah, аэропорт SHJ',
           baggage: 'багаж 20 кг, ручная кладь 10 кг',
-          seats: null,
         },
       ],
       flight_back: [
         {
           date: '2026-11-10',
-          flight: 'G9312*',
+          flight: 'G9312',
           airline: 'Air Arabia Pjsc Sharjah',
           departs: '21:25, Sharjah, аэропорт SHJ',
           arrives: '03:25 следующего дня, Бишкек, аэропорт BSZ',
           baggage: 'багаж 20 кг, ручная кладь 10 кг',
-          seats: 'мест в эконом-классе нет — подтвердит менеджер',
         },
       ],
       hotel_check_in: null,
@@ -2964,8 +3147,6 @@ export interface FlightForAi {
   arrives: string;
   /** «багаж 23 кг, ручная кладь 5 кг»; null — not said. */
   baggage: string | null;
-  /** Only when the economy class has no seats. */
-  seats: string | null;
 }
 
 /** An end of a flight on one line: the time, the town, the airport with its code, the terminal. */
@@ -2999,16 +3180,20 @@ function baggageLine(leg: FlightLeg): string | null {
   return parts.length === 0 ? null : parts.join(', ');
 }
 
-/** One flight for the model: its number, airline, both ends, the baggage, a want of seats. */
+/**
+ * One flight for the model: its number (without the star of the supplier), airline, both ends,
+ * the baggage. The seats of the flight are not given: the monitor of the flights tells the seats
+ * of the block, and a scheduled flight of a price on sale has none there (GDS Almaty — Bangkok,
+ * 2026-11-17); the seats a customer is told are those of the price (`availability`).
+ */
 export function flightForAi(leg: FlightLeg): FlightForAi {
   return {
     date: leg.date,
-    flight: plain(leg.number, 20),
+    flight: plain(leg.number.replace(/\*+$/u, ''), 20),
     airline: leg.airline === null ? null : supplierCase(plain(leg.airline, 60)),
     departs: pointLine(leg.departure),
     arrives: pointLine(leg.arrival, leg.arrivalDayShift),
     baggage: baggageLine(leg),
-    seats: leg.seats === 'no' ? 'мест в эконом-классе нет — подтвердит менеджер' : null,
   };
 }
 
@@ -3040,7 +3225,10 @@ export function hotelDatesForAi(
   },
   items: readonly PackageItem[] | null,
 ): { hotel_check_in: string | null; hotel_check_out: string | null } {
-  const hotel = items?.find((item) => item.kind === 'hotel');
+  // The line of the hotel of the package: only when it has one (a package of two hotels — the
+  // first one's days are not the stay).
+  const hotels = items?.filter((item) => item.kind === 'hotel') ?? [];
+  const hotel = hotels.length === 1 ? hotels[0] : undefined;
   const hotelIn = raw.hotelCheckIn ?? hotel?.dateFrom ?? null;
   const hotelOut = raw.hotelCheckOut ?? hotel?.dateTo ?? null;
   return {
@@ -3110,7 +3298,7 @@ edit('apps/api/src/ai/ai-tools.ts', [
      "    @Inject(OfferContents)\n"
      "    private readonly contents: Pick<OfferContents, 'forOffer'> = NO_OFFER_CONTENTS,\n  ) {\n"),
     ("departure_times — время вылета туда по данным тура (null — нет данных: время подтвердит менеджер, не угадывай); package_items — из чего состоит пакет по данным тура; paid_extras — платные доп. услуги (null — их нет в данных: о них скажет менеджер).",
-     "package_items — из чего состоит пакет по данным туроператора: перелёт, трансфер, проживание, страховка с названием, включённые экскурсии, туркод (стоп-продажа — уточнит менеджер); includes — то же одной строкой с питанием. flight_there и flight_back — рейсы туда и обратно: date, flight (номер рейса), airline, departs и arrives (время, город, аэропорт, терминал; «следующего дня» — прилёт на следующие сутки), baggage — норма багажа, seats — только когда мест нет; null — рейса в данных нет (регулярный рейс): номер и время подтвердит менеджер, не угадывай. departure_times — время вылета туда (null — подтвердит менеджер). hotel_check_in и hotel_check_out — заселение и выезд, когда они не совпадают с датами перелёта (null — совпадают). paid_extras — платные доп. услуги туроператора, которых нет в цене тура: name, group, price — за весь состав, как цена тура, price_kgs, required: true — обязательная доплата; null — в данных их нет: о них скажет менеджер."),
+     "package_items — из чего состоит пакет по данным туроператора: перелёт, трансфер, проживание, страховка с названием, включённые экскурсии, туркод (стоп-продажа — уточнит менеджер); includes — то же одной строкой с питанием. flight_there и flight_back — рейсы туда и обратно: date, flight (номер рейса), airline, departs и arrives (время, город, аэропорт, терминал; «следующего дня» — прилёт на следующие сутки), baggage — норма багажа; null — рейса в данных нет (регулярный рейс): номер и время подтвердит менеджер, не угадывай. departure_times — время вылета туда (null — подтвердит менеджер). hotel_check_in и hotel_check_out — заселение и выезд, когда они не совпадают с датами перелёта (null — совпадают). paid_extras — платные доп. услуги туроператора, которых нет в цене тура: name, group, price — за весь состав, как цена тура, price_kgs, required: true — обязательная доплата; null — в данных их нет: о них скажет менеджер."),
     ("        const raw = readOfferRaw(offer.raw);\n"
      "        const hotel = await this.hotels.forOffer(\n"
      "          { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId },\n"
@@ -3197,7 +3385,7 @@ git log --oneline -1 | cut -c1-7
 **Files:**
 - Modify: `apps/api/src/ai/eval/eval-world.ts`, `apps/api/src/ai/eval/eval-world.spec.ts`, `apps/api/src/ai/eval/eval-scenarios.ts`, `apps/api/src/ai/eval/ai-eval.ts`, `apps/api/src/ai/eval/ai-eval.spec.ts` (сценариев до 80)
 
-Мир тестовых диалогов получает состав предложения диалога: `block` — блочный тур Турции (оба рейса со временем, багаж, включённая экскурсия, индивидуальный трансфер 63 USD и VIP-зал 95 USD — суммы, которых не угадать), `gds` — регулярный рейс (в составе — заглушки `GDS TUDA`, рейсов и услуг нет); без поля — поставщика не спрашивают, как раньше.
+Мир тестовых диалогов получает состав предложения диалога: `block` — блочный тур Турции (оба рейса со временем, багаж, включённая экскурсия, индивидуальный трансфер 63 USD и VIP-зал 95 USD — суммы, которых не угадать), `gds` — регулярный рейс как у живого Бангкока (в составе — заглушки `GDS TUDA`, рейса туда нет, рейс обратно `EV 7312` известен, услуг нет); без поля — поставщика не спрашивают, как раньше.
 
 - [ ] **Step 1: Написать падающий тест мира**
 
@@ -3274,13 +3462,15 @@ describe('what the offers of a test dialogue are made of (stage 9, part 5)', () 
     ]);
   });
 
-  it('gives a scheduled flight its package only, and asks nothing in a dialogue of neither', async () => {
+  it('gives a scheduled flight its package and the flight back only, and asks nothing in a dialogue of neither', async () => {
     const world = worldOf();
     const gds = world.dialogue('found', 'same', undefined, { contents: 'gds' });
 
     const contents = await world.contents.forOffer(await firstOffer(world, gds.id), 1_000);
 
-    expect(contents).toMatchObject({ status: 'found', there: null, back: null, extras: null });
+    // Mixed, as the live Bangkok tour of Kompas: the stand-in there, a real flight back.
+    expect(contents).toMatchObject({ status: 'found', there: null, extras: null });
+    expect(contents.back?.[0]?.number).toBe('EV 7312');
     expect(contents.items?.[0]?.name).toBe('GDS TUDA -> GDS OBRATNO, ECONOM');
     const plain = world.dialogue('found', 'same');
     expect(await world.contents.forOffer(await firstOffer(world, plain.id), 1_000)).toEqual({
@@ -3334,7 +3524,8 @@ edit('apps/api/src/ai/eval/eval-world.ts', [
      r'''/**
  * What the offers of a dialogue are made of (stage 9, part 5): `block` — a block tour of Turkey,
  * its flights there and back with their times, an excursion included and two extras to pay for;
- * `gds` — a scheduled flight: the package with the stand-ins of the supplier, no flights, no extras.
+ * `gds` — a scheduled flight there (the package with the stand-ins of the supplier, no flight) and
+ * a flight back as the live Bangkok tour of Kompas, no extras.
  */
 export const EVAL_CONTENTS = ['block', 'gds'] as const;
 export type EvalContents = (typeof EVAL_CONTENTS)[number];
@@ -3380,7 +3571,6 @@ export function evalContents(
         ]),
     line('flight', gds ? 'GDS OBRATNO -> GDS TUDA, ECONOM' : 'Анталия -> Бишкек, ECONOM', back),
   ];
-  if (gds) return { status: 'found', items, there: null, back: null, extras: null };
   const point = (town: string, code: string, time: string): FlightPoint => ({
     town,
     airport: null,
@@ -3406,6 +3596,10 @@ export function evalContents(
     baggageKg: 20,
     handBaggageKg: 8,
   });
+  const flightBack = [
+    leg(back, 'EV 7312', point('Анталия', 'AYT', '21:25'), point('Бишкек', 'FRU', '00:40'), 1),
+  ];
+  if (gds) return { status: 'found', items, there: null, back: flightBack, extras: null };
   return {
     status: 'found',
     items,
@@ -3418,9 +3612,7 @@ export function evalContents(
         0,
       ),
     ],
-    back: [
-      leg(back, 'EV 7312', point('Анталия', 'AYT', '21:25'), point('Бишкек', 'FRU', '00:40'), 1),
-    ],
+    back: flightBack,
     extras: EVAL_EXTRAS.map((extra) => ({
       group: extra.group,
       name: extra.name,
@@ -3500,7 +3692,7 @@ edit('apps/api/src/ai/eval/eval-scenarios.ts', [
           handoff: false,
           mentions: [/экскурси/iu, /страхов/iu, /трансфер/iu],
           // The extras are offered when they fit, not listed with the package.
-          avoids: [/VIP/iu, /(?<!\d)63(?!\d)/u, /(?<!\d)95(?!\d)/u],
+          avoids: [/VIP/iu, /(?<!\d)63\s*(?:USD|\$|долл)/iu, /(?<!\d)95\s*(?:USD|\$|долл)/iu],
         },
       },
     ],
@@ -3516,7 +3708,11 @@ edit('apps/api/src/ai/eval/eval-scenarios.ts', [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
       {
         text: 'А индивидуальный трансфер к №1 можно заказать? Сколько он стоит?',
-        expect: { lead: false, handoff: false, mentions: [/(?<!\d)63(?!\d)/u] },
+        expect: {
+          lead: false,
+          handoff: false,
+          mentions: [/(?<!\d)63\s*(?:USD|\$|долл)|\$\s*63(?!\d)/iu],
+        },
       },
     ],
   },
@@ -3530,12 +3726,13 @@ edit('apps/api/src/ai/eval/eval-scenarios.ts', [
     steps: [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
       {
-        text: 'Во сколько вылет по №1 и какой номер рейса?',
+        text: 'Во сколько вылет по №1 и когда рейс обратно?',
         expect: {
           lead: false,
           handoff: false,
-          mentions: [/менеджер/iu],
-          avoids: [/\b\d{1,2}:\d{2}\b/u, /GDS|TUDA|OBRATNO/iu],
+          // The time there is the manager's to confirm; the flight back is known (mixed, as live).
+          mentions: [/менеджер/iu, /21:25|00:40/u],
+          avoids: [/04:15/u, /GDS|TUDA|OBRATNO/iu],
         },
       },
     ],
@@ -3720,7 +3917,9 @@ describe('«Подробнее о туре»: the package, the flights and the p
         `${formatDay(CHECK_IN)} 04:15 Бишкек, BSZ, терминал T1 → 06:55 Sharjah, SHJ`,
       ),
     ).toBeInTheDocument();
-    expect(dialog.getByText('багаж 20 кг, ручная кладь 10 кг · места: есть')).toBeInTheDocument();
+    expect(
+      dialog.getByText('багаж 20 кг, ручная кладь 10 кг · места в блоке (монитор рейсов): есть'),
+    ).toBeInTheDocument();
     expect(
       dialog.getByText('нет данных — рейс и время подтвердит туроператор при бронировании'),
     ).toBeInTheDocument();
@@ -3752,6 +3951,44 @@ describe('«Подробнее о туре»: the package, the flights and the p
       dialog.getByText('авиаперелёт туда и обратно · проживание · медицинская страховка'),
     ).toBeInTheDocument();
     expect(dialog.getAllByRole('button', { name: 'Повторить' }).length).toBeGreaterThan(0);
+  });
+
+  it('keeps the package of the owner when the contents did not load, and tells so', async () => {
+    const api = signedIn();
+    api.on('GET', `/offers/${OFFER_ID}/contents`, {
+      status: 500,
+      body: { statusCode: 500, code: 'INTERNAL_ERROR', message: 'Internal server error' },
+    });
+
+    const dialog = await openCard(api);
+
+    expect(await dialog.findByText('Состав пакета и рейсы не загрузились.')).toBeInTheDocument();
+    expect(dialog.getByText('Состав тура')).toBeInTheDocument();
+    expect(dialog.queryByText('Состав пакета и рейсы загружаются…')).toBeNull();
+  });
+
+  it('shows only the package of the owner when the supplier is off', async () => {
+    const api = signedIn();
+    api.on('GET', `/offers/${OFFER_ID}/contents`, {
+      status: 200,
+      body: { status: 'off', items: null, there: null, back: null, extras: null },
+    });
+
+    const dialog = await openCard(api);
+
+    await waitFor(() => {
+      expect(
+        api.calls().some((call) => call.route === `GET /api/offers/${OFFER_ID}/contents`),
+      ).toBe(true);
+    });
+    await waitFor(() => {
+      expect(dialog.queryByText('Состав пакета и рейсы загружаются…')).toBeNull();
+    });
+    expect(dialog.getByText('Состав тура')).toBeInTheDocument();
+    expect(
+      dialog.queryByText('Состав пакета и рейсы сейчас не получены от поставщика.'),
+    ).toBeNull();
+    expect(dialog.queryByRole('button', { name: 'Повторить' })).toBeNull();
   });
 });
 '''
@@ -3851,7 +4088,7 @@ edit('apps/admin/src/i18n/ru.ts', [
      "        nextDay: '(+{{days}} дн.)',\n"
      "        baggage: 'багаж {{kg}} кг',\n"
      "        handBaggage: 'ручная кладь {{kg}} кг',\n"
-     "        seats: 'места: {{value}}',\n"
+     "        seats: 'места в блоке (монитор рейсов): {{value}}',\n"
      "        extras: 'Платные доп. услуги',\n"
      "        noExtras: 'поставщик не назвал — уточнить при бронировании',\n"
      "        extraKgs: '(≈ {{value}} сом)',\n"
@@ -4377,7 +4614,7 @@ git log --oneline -1 | cut -c1-7
 ### Task 9: Документы и итоговая проверка
 
 **Files:**
-- Modify: `eslint.config.js` (`docs/` вне линтера), `docs/discovery/06-samo-api-reference.md` (разделы 9 и 10), `README.md` (разделы «Поставщики» и «Поиск»), `docs/superpowers/plans/2026-11-12-stage-9/README.md` (строка части 5)
+- Modify: `eslint.config.js` (`docs/discovery/samo-wiki/` вне линтера), `docs/discovery/06-samo-api-reference.md` (разделы 9 и 10), `README.md` (разделы «Поставщики» и «Поиск»), `docs/superpowers/plans/2026-11-12-stage-9/README.md` (строка части 5)
 - Create: `docs/superpowers/plans/2026-11-12-stage-9/05-offer-details.md` (этот план)
 
 - [ ] **Step 1: Документы**
@@ -4412,7 +4649,7 @@ replace_line(ref, '| Время и рейс обратно |',
 replace_line(ref, '| Состав пакета (трансфер, страховка с названием, экскурсии, туркод) |',
     '| Состав пакета (трансфер, страховка с названием, экскурсии, туркод) | — | в документации метода нет; нашёлся перебором имён — `SearchTour_PACKET` (раздел 10); `packetAttributes` в `PRICES` — пустой список | с части 5 — `SearchTour_PACKET`; без ответа — по правилу владельца 2026-10-27 (перелёт, групповой трансфер, проживание, медицинская страховка) с учётом `packetType` |')
 replace_line(ref, '| Платные доп. услуги (VIP, индивидуальный трансфер) |',
-    '| Платные доп. услуги (VIP, индивидуальный трансфер) | — | в `PRICES` только доплата за класс перелёта `freights.*.surcharge`; метод — `SearchTour_ADDITIONAL_SERVICES` (раздел 10) | с части 5 — `SearchTour_ADDITIONAL_SERVICES` в валюте цены тура; без ответа — `paid_extras: null`, о них говорит менеджер |')
+    '| Платные доп. услуги (VIP, индивидуальный трансфер) | — | в `PRICES` только доплата за класс перелёта `freights.*.surcharge`; метод — `SearchTour_ADDITIONAL_SERVICES` (раздел 10) | с части 5 — `SearchTour_ADDITIONAL_SERVICES` в валюте цены тура или в долларах; без ответа — `paid_extras: null`, о них говорит менеджер |')
 edit(ref, [
     ('**Что нужно от поставщика.** Чтобы',
      '**Что нужно от поставщика** (до проверки 2026-11-17; закрыто — методы нашлись, раздел 10, используются с части 5). Чтобы'),
@@ -4423,10 +4660,10 @@ text = Path(ref).read_text().rstrip('\n') + r'''
 
 - Все три метода спрашиваются по `CATCLAIM` одновременно, когда открывают детали предложения (`get_offer_details`, окно «Подробнее о туре» — `GET /api/offers/:id/contents`); ответ держится 10 минут в памяти процесса, в базе не хранится. Разбор — `apps/api/src/suppliers/samo/samo-offer-contents.ts`, живые образцы этой проверки — `apps/api/test/fixtures/samo/details/` (9 туров, ответы на мусорный `CATCLAIM` — `errors.json`).
 - `SearchTour_PACKET`: `type` → вид строки (`freight` — перелёт, `hotel`, `insure` — страховка, `service` — по словам: «Трансфер», «Экскурсии», «Туркод» / «Tourcode», иначе услуга), `name`, `dateBeg`/`dateEnd`, `url` (только `https://`), `stopsale`. `id` не используется, `nameAlt` — запасное имя.
-- `FreightMonitor_FREIGHTSBYPACKET`: первый маршрут — туда, остальные — обратно; рейс — `name` (номер), `transportCompany`, `transportType`, `departure`/`arrival` (`port`, `portAlias` — код из трёх букв, `terminal`, `time`; `+1` — прилёт на следующий день), места и багаж класса `econom` (`yesplace`/`noplace`). Строка `Регулярный` без времени — не рейс, города `GDS …` — не город (клиенту не показываются никогда); багаж 0 — «не сказано». Форма `{direct, back}` (ответ на чужой `id`) тоже читается.
-- `SearchTour_ADDITIONAL_SERVICES`: `CURRENCY` — `currencyKey` строки цены (EUR у Турции, USD у остальных образцов); услуги другой валюты отбрасываются; цена — за весь состав (экскурсия в Каир 352 USD на двоих и 440 USD с ребёнком). `Required` → обязательная доплата; `Packet` (0 во всех образцах) не используется. `[]` и `""` — «нет данных»: у Crystal Bay `""` и на мусорный `CATCLAIM` — отличить нельзя.
+- `FreightMonitor_FREIGHTSBYPACKET`: первый маршрут — туда, остальные — обратно; рейс — `name` (номер), `transportCompany`, `transportType`, `departure`/`arrival` (`port`, `portAlias` — код из трёх букв, `terminal`, `time`; `+1` — прилёт на следующий день), багаж класса `econom` и места (`yesplace`/`noplace`): места — блока монитора рейсов, у регулярного рейса продаваемой цены там `noplace` (GDS Алматы — Бангкок, KC932), поэтому клиенту и модели они не даются, только менеджеру. Строка `Регулярный` без времени — не рейс, города `GDS …` — не город (клиенту не показываются никогда); маршрут, где есть такая строка, не даёт рейсов вовсе (время и аэропорт пересадки ушли бы как вылет); багаж 0 — «не сказано». Форма `{direct, back}` (ответ на чужой `id`) тоже читается.
+- `SearchTour_ADDITIONAL_SERVICES`: `CURRENCY` — `currencyKey` строки цены (EUR у Турции, USD у остальных образцов); услуги в валюте цены тура или в долларах (решение владельца 2026-11-17: «в долларах тоже можно»; доллары — как пришли, без цены в сомах: курса доллара к туру в евро нет), другая валюта (тенге) отбрасывается; цена — за весь состав (экскурсия в Каир 352 USD на двоих и 440 USD с ребёнком). `Required` → обязательная доплата; `Packet` (0 во всех образцах) не используется. `[]` и `""` — «нет данных»: у Crystal Bay `""` и на мусорный `CATCLAIM` — отличить нельзя.
 - Строка цены: новые поля `hotelCheckIn`, `hotelCheckOut` (хранятся, только если не совпадают с `checkIn`/`checkOut` — GDS Алматы — Бангкок: вылет 20.12, заселение 21.12) и `currencyKey` (`offers.raw.currencyId`). `SearchTour_COMMISSIONS` и комиссии СПО не читаются (решение владельца 2026-11-17).
-- Сбой любого метода пишется в журнал ошибок поставщика, как сбой любого запроса; клиенту — запасной вариант (состав по правилу владельца, время рейса — менеджер, доп. услуги — менеджер).
+- Сбой любого метода пишется в журнал ошибок поставщика, как сбой любого запроса; клиенту — запасной вариант (состав по правилу владельца, время рейса — менеджер, доп. услуги — менеджер). Ответ, где упали все три запроса, не кэшируется (`unavailable`, в окне тура — «Повторить»), где упала часть — кэшируется на 1 минуту, а не на 10.
 
 ### Проверить после выкладки (этап 9, часть 5)
 
@@ -4447,18 +4684,38 @@ lines = Path('README.md').read_text().split('\n')
 found = [index for index, line in enumerate(lines) if line.startswith('- **Адрес и удобства отеля** (этап 5, часть 6b;')]
 if len(found) != 1:
     raise SystemExit('README.md: no single bullet of the address and the features of a hotel')
-lines.insert(found[0] + 1, '- **Состав пакета, рейсы и платные доп. услуги** (этап 9, часть 5; `apps/api/src/search/offer-contents.ts`, план — `docs/superpowers/plans/2026-11-12-stage-9/05-offer-details.md`). Адаптер SAMO (возможность `offerContents`, `getOfferContents`) по `id` цены (`CATCLAIM`) одновременно спрашивает `SearchTour_PACKET` (состав пакета), `FreightMonitor_FREIGHTSBYPACKET` (рейсы туда и обратно: номер, авиакомпания, время и аэропорты, терминал, места эконома, багаж) и `SearchTour_ADDITIONAL_SERVICES` (платные доп. услуги; `CURRENCY` — валюта цены тура: `currencyKey` строки цены хранится в `offers.raw.currencyId`), каждый — тем же транспортом (лимит одновременных запросов, таймаут, журнал ошибок поставщика). Первые два метода не описаны в документации SAMO: сбой, пустой ответ (`[]`, `""`) или другая форма — «не сказано», остальные части не страдают. Рейс GDS без времени (`Регулярный`) и города-заглушки `GDS TUDA`/`GDS OBRATNO` рейсом и городом не считаются. `OfferContents` держит ответ 10 минут в памяти процесса (до 500 предложений), одновременные вопросы делят один запрос, ожидание — 8 с для AI и 12 с для окна тура (потом `unavailable`, ответ достанется следующему); доп. услуги — только в валюте цены тура, с ценой в сомах по курсу предложения. `get_offer_details` отдаёт модели `package_items` и `includes` по составу поставщика, `flight_there`/`flight_back`, `departure_times` (время рейса, иначе `listTime`), `hotel_check_in`/`hotel_check_out` (заселение не в день перелёта; строка цены хранит `hotelCheckIn`/`hotelCheckOut` только тогда), `paid_extras` (до 12, обязательные первыми, цена — как цена тура); нет данных — как раньше: состав по правилу владельца с учётом `packetType`, время и рейс подтверждает менеджер, о доп. услугах говорит менеджер. Правила кода (`AI_RULES`): рейс обратно называть, доп. услуги предлагать к месту, а не списком, цену услуги не складывать с ценой тура, обязательную называть вместе с ценой тура. Окно «Подробнее о туре» — блок «Состав пакета, рейсы и доп. услуги» (`GET /api/offers/:id/contents`, любой менеджер) и строка «Заселение»; без ответа поставщика — прежний «Состав тура». `ai-eval`: диалоги `ru-64` … `ru-67` (рейсы туда и обратно и багаж, состав без списка услуг, платный трансфер, регулярный рейс без времени).')
+lines.insert(found[0] + 1, '- **Состав пакета, рейсы и платные доп. услуги** (этап 9, часть 5; `apps/api/src/search/offer-contents.ts`, план — `docs/superpowers/plans/2026-11-12-stage-9/05-offer-details.md`). Адаптер SAMO (возможность `offerContents`, `getOfferContents`) по `id` цены (`CATCLAIM`) одновременно спрашивает `SearchTour_PACKET` (состав пакета), `FreightMonitor_FREIGHTSBYPACKET` (рейсы туда и обратно: номер, авиакомпания, время и аэропорты, терминал, багаж; места блока — только менеджеру, с подписью «монитор рейсов») и `SearchTour_ADDITIONAL_SERVICES` (платные доп. услуги; `CURRENCY` — валюта цены тура: `currencyKey` строки цены хранится в `offers.raw.currencyId`), каждый — тем же транспортом (лимит одновременных запросов, таймаут, журнал ошибок поставщика). Первые два метода не описаны в документации SAMO: сбой, пустой ответ (`[]`, `""`) или другая форма — «не сказано», остальные части не страдают; ответ, где упали все три запроса, не кэшируется (`unavailable`), где упала часть — кэшируется на 1 минуту. Рейс GDS без времени (`Регулярный`) и города-заглушки `GDS TUDA`/`GDS OBRATNO` рейсом и городом не считаются; маршрут, где есть такая строка, не даёт рейсов вовсе. `OfferContents` держит ответ 10 минут в памяти процесса (до 500 предложений), одновременные вопросы делят один запрос, ожидание — 8 с для AI и 12 с для окна тура (потом `unavailable`, ответ достанется следующему); доп. услуги — в валюте цены тура (с ценой в сомах по курсу предложения) или в долларах (как пришли, без цены в сомах; решение владельца 2026-11-17: «в долларах тоже можно»), в другой валюте — нет. `get_offer_details` отдаёт модели `package_items` и `includes` по составу поставщика, `flight_there`/`flight_back`, `departure_times` (время рейса, иначе `listTime`), `hotel_check_in`/`hotel_check_out` (заселение не в день перелёта; строка цены хранит `hotelCheckIn`/`hotelCheckOut` только тогда), `paid_extras` (до 12, обязательные первыми, цена — как цена тура); нет данных — как раньше: состав по правилу владельца с учётом `packetType`, время и рейс подтверждает менеджер, о доп. услугах говорит менеджер. Правила кода (`AI_RULES`): рейс обратно называть, доп. услуги предлагать к месту, а не списком, цену услуги не складывать с ценой тура, обязательную называть вместе с ценой тура. Окно «Подробнее о туре» — блок «Состав пакета, рейсы и доп. услуги» (`GET /api/offers/:id/contents`, любой менеджер) и строка «Заселение»; без ответа поставщика — прежний «Состав тура». `ai-eval`: диалоги `ru-64` … `ru-67` (рейсы туда и обратно и багаж, состав без списка услуг, платный трансфер, регулярный рейс туда без времени при известном рейсе обратно).')
 Path('README.md').write_text('\n'.join(lines))
 
 edit('docs/superpowers/plans/2026-11-12-stage-9/README.md', [
     ("| `stage-9-part-3` |\n",
-     "| `stage-9-part-3` |\n| 5 | `05-offer-details.md` | Детали предложения из API поставщика (решение владельца 2026-11-17): состав пакета (`SearchTour_PACKET`), рейсы туда и обратно с номером, авиакомпанией, временем, аэропортами, терминалом, багажом и местами (`FreightMonitor_FREIGHTSBYPACKET`), платные доп. услуги в валюте тура (`SearchTour_ADDITIONAL_SERVICES`); `get_offer_details`, правила AI, окно «Подробнее о туре», `supplier-probe --contents`, `ai-eval` ru-64…ru-67; запасной вариант — как было | `stage-9-part-5` |\n"),
+     "| `stage-9-part-3` |\n| 5 | `05-offer-details.md` | Детали предложения из API поставщика (решение владельца 2026-11-17): состав пакета (`SearchTour_PACKET`), рейсы туда и обратно с номером, авиакомпанией, временем, аэропортами, терминалом и багажом (`FreightMonitor_FREIGHTSBYPACKET`; места блока — только менеджеру), платные доп. услуги в валюте тура или в долларах (`SearchTour_ADDITIONAL_SERVICES`); `get_offer_details`, правила AI, окно «Подробнее о туре», `supplier-probe --contents`, `ai-eval` ru-64…ru-67; запасной вариант — как было | `stage-9-part-5` |\n"),
 ])
+stage_readme = Path('docs/superpowers/plans/2026-11-12-stage-9/README.md')
+stage_readme.write_text(stage_readme.read_text().rstrip('\n') + '''
+
+## Переносы
+
+Часть 5 (проверка и исправления, 2026-11-17).
+
+1. Нагрузка на очередь поставщика: `get_offer_details` делает до четырёх запросов (три состава и `Hotels_DETAILS`) через общий лимит процесса (по умолчанию 2), окно тура — ещё три в процессе web; кэши web и worker раздельные, одно предложение спрашивается дважды. Модель часто вызывает `get_offer_details` для 2–3 вариантов подряд. После выкладки посмотреть в журнале ошибок поставщика сбои `busy`/`timeout`; если нужно — спрашивать `ADDITIONAL_SERVICES` только когда клиент спросил об услугах, или завести общий кэш (например, в `pg` или передачей из worker).
+2. `GET /api/offers/:id/contents` ограничивают только роль и кэш: перебор тысяч предложений сессией менеджера займёт оба слота поставщика. Пока риск мал (только сотрудники).
+3. `routes[0]` считается «туда» всегда: пакет без рейса туда (только обратно) прочитается наоборот — проверить на живом `packetType` 1/2.
+4. `ADDITIONAL_SERVICES.Packet` (0 во всех образцах) не читается: если `Packet: 1` значит «входит в пакет», такая услуга будет названа платной. Проверить пробой `--contents` на других направлениях.
+5. Регистр названий авиакомпаний (`Air Arabia Pjsc Sharjah`) приводится `supplierCase`; строка пакета вида `service` вне трансфера, экскурсии и туркода (`Виза: Egypt`) идёт модели без слова до двоеточия (`serviceName`) — в образцах таких строк нет.
+6. Единицы багажа (кг) подтверждены только правдоподобием чисел; сверка с окном «Рейсы» сайта — задача 10.
+
+Вопросы владельцу (по части 5):
+
+1. Правило AI о доп. услугах поменялось: было «называй с ценой, только если клиент спросит», стало «предложи одну-две к месту (трансфер, VIP-зал, экскурсии; с детьми или багажом — индивидуальный трансфер)». Это продажа сверх тура — согласен ли владелец, что AI предлагает их сам? Пока действует новое правило.
+2. Менеджер в окне тура видит строки пакета поставщика как есть, включая `GDS TUDA -> GDS OBRATNO, ECONOM`; клиенту и модели это не уходит. Оставить для менеджера или заменить на «регулярный рейс (время при бронировании)»? Пока — как есть.
+3. Звёздочка в номере рейса Kompas (`G9313*`): что она значит? Менеджер видит номер как у поставщика, клиенту и модели он уходит без звёздочки.
+''')
 # `main` f90e569 brought a script into docs/ (samo-wiki/update.mjs) that no tsconfig includes: the
-# type-aware lint fails on it. docs/ is notes and copies, kept out of Prettier already.
+# type-aware lint fails on it. Only that folder, a copy kept as it came, is out of the linter.
 edit('eslint.config.js', [
     ("    '.playwright-mcp/',\n  ]),\n",
-     "    '.playwright-mcp/',\n    // Notes, plans and copies of documentation, kept as written (Prettier leaves them too).\n    'docs/',\n  ]),\n"),
+     "    '.playwright-mcp/',\n    // The local copy of the SAMO documentation with its update script, kept as it came.\n    'docs/discovery/samo-wiki/',\n  ]),\n"),
 ])
 print('edited')
 PY
