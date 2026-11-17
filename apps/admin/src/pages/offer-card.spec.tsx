@@ -637,6 +637,41 @@ describe('«Подробнее о туре»: the package, the flights and the p
     ).toBeNull();
   });
 
+  it('marks the flights of a day to choose from as options when the supplier tells no one flight (stage 9, part 5b)', async () => {
+    const api = signedIn();
+    const leg = CONTENTS.there![0]!;
+    api.on('GET', `/offers/${OFFER_ID}/contents`, {
+      status: 200,
+      body: {
+        ...CONTENTS,
+        there: null,
+        thereOptions: [
+          leg,
+          { ...leg, number: 'G9315', departure: { ...leg.departure, time: '22:40' } },
+        ],
+      },
+    });
+
+    const dialog = await openCard(api);
+
+    expect(
+      await dialog.findByText(
+        'один из вариантов ниже — какой именно, подтвердит туроператор при бронировании',
+      ),
+    ).toBeInTheDocument();
+    expect(dialog.getByText('G9313* · AIR ARABIA PJSC SHARJAH · AIRBUS-320')).toBeInTheDocument();
+    expect(dialog.getByText('G9315 · AIR ARABIA PJSC SHARJAH · AIRBUS-320')).toBeInTheDocument();
+    expect(
+      dialog.getByText(
+        `${formatDay(CHECK_IN)} 22:40 Бишкек, BSZ, терминал T1 → 06:55 Sharjah, SHJ`,
+      ),
+    ).toBeInTheDocument();
+    // The way back is not said and has no options: as it was.
+    expect(
+      dialog.getByText('нет данных — рейс и время подтвердит туроператор при бронировании'),
+    ).toBeInTheDocument();
+  });
+
   it('keeps the package of the owner when the supplier did not answer, with a retry', async () => {
     const api = signedIn();
     api.on('GET', `/offers/${OFFER_ID}/contents`, {

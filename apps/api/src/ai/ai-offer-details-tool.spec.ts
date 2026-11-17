@@ -701,6 +701,50 @@ describe('the tool get_offer_details: the package, the flights and the paid extr
     });
   });
 
+  it('gives the flights of a day to choose from when the supplier tells no one flight, without seats (stage 9, part 5b)', async () => {
+    const leg = BLOCK.there![0]!;
+    const late = {
+      ...leg,
+      number: 'G9315',
+      departure: { ...leg.departure, time: '22:40' },
+      arrival: { ...leg.arrival, time: '01:20' },
+      arrivalDayShift: 1,
+    };
+    const choice: OfferContentsResponse = { ...BLOCK, there: null, thereOptions: [leg, late] };
+    const timed = { ...OFFER, raw: { ...OFFER.raw, departureTimes: ['04:15', '22:40'] } };
+
+    const result = await details(toolsWith({ status: 'none' }, timed, undefined, choice).tools);
+
+    const output = result.output;
+    expect(output).toMatchObject({
+      flight_there: null,
+      departure_times: ['04:15', '22:40'],
+      flight_back: [{ flight: 'G9312' }],
+      flight_back_options: null,
+    });
+    // The form of a flight told, the number without the star of the supplier, no seats.
+    expect(output['flight_there_options']).toEqual([
+      {
+        date: '2026-11-03',
+        flight: 'G9313',
+        airline: 'Air Arabia Pjsc Sharjah',
+        departs: '04:15, Бишкек, аэропорт BSZ',
+        arrives: '06:55, Sharjah, аэропорт SHJ',
+        baggage: 'багаж 20 кг, ручная кладь 10 кг',
+      },
+      {
+        date: '2026-11-03',
+        flight: 'G9315',
+        airline: 'Air Arabia Pjsc Sharjah',
+        departs: '22:40, Бишкек, аэропорт BSZ',
+        arrives: '01:20 следующего дня, Sharjah, аэропорт SHJ',
+        baggage: 'багаж 20 кг, ручная кладь 10 кг',
+      },
+    ]);
+    const plain = await details(toolsWith({ status: 'none' }, OFFER, undefined, BLOCK).tools);
+    expect(plain.output).toMatchObject({ flight_there_options: null, flight_back_options: null });
+  });
+
   it('tells the day of the check-in when the hotel is not on the day of the flight', async () => {
     const late = { ...OFFER, raw: { ...OFFER.raw, hotelCheckIn: '2026-11-04' } };
 
@@ -722,6 +766,9 @@ describe('the tool get_offer_details: the package, the flights and the paid extr
       'required',
       'регулярный рейс',
       'подтвердит менеджер',
+      'flight_there_options',
+      'flight_back_options',
+      'не выбирай рейс за клиента',
     ]) {
       expect(description).toContain(field);
     }
