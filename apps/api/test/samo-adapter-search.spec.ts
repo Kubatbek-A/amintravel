@@ -99,6 +99,7 @@ describe('SamoAdapter: search and recheck', () => {
       'hotelVariants',
       'calendar',
       'hotelSearch',
+      'offerContents',
     ]);
   });
 
