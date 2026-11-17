@@ -398,7 +398,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (заполняется при применении).
+Настоящий вывод: `653676e`.
 
 ---
 ### Task 2: Сопоставление названий со справочником
@@ -755,7 +755,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (заполняется при применении).
+Настоящий вывод: `645554f`.
 
 ---
 ### Task 3: Таблица `priority_hotels` и начальное наполнение (миграция 0053)
@@ -1647,7 +1647,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (заполняется при применении).
+Настоящий вывод: `a1a350e`.
 
 ---
 ### Task 4: Места отелей турфирмы в подборке (`pickOffers`)
@@ -2050,7 +2050,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (заполняется при применении).
+Настоящий вывод: `a3dbfb4`.
 
 ---
 ### Task 5: Отметки отелей выдачи и подборка AI (`PriorityHotels`, `SearchService`)
@@ -2638,7 +2638,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (заполняется при применении).
+Настоящий вывод: `415274f`.
 
 ---
 ### Task 6: Что видит модель: `agency_pick`, `agency_advice`; сценарий `ai-eval`
@@ -3235,7 +3235,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (заполняется при применении).
+Настоящий вывод: `912bb50`.
 
 ---
 ### Task 7: API раздела «AI → Отели турфирмы»
@@ -3941,7 +3941,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (заполняется при применении).
+Настоящий вывод: `bfff9a6`.
 
 ---
 ### Task 8: Страница админки «AI → Отели турфирмы»
@@ -5231,4 +5231,125 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (заполняется при применении).
+Настоящий вывод: `487169c`.
+
+---
+### Task 9: Документы и итоговая проверка
+
+**Files:**
+- Create: `docs/superpowers/plans/2026-11-17-stage-10/README.md`, этот план
+- Modify: `README.md`
+
+- [ ] **Step 1: Карта этапа**
+
+Создайте `docs/superpowers/plans/2026-11-17-stage-10/README.md`:
+
+```markdown
+# Этап 10 — отели турфирмы и дальнейшая работа AI-продавца
+
+> Порядок подготовки и выполнения каждой части — по `docs/superpowers/PROCESS.md`.
+
+Источник требований: пять списков отелей владельца (2026-11-17: Турция — Анталия; ОАЭ; Таиланд; Вьетнам — Нячанг и Дананг; Фукуок) и решения владельца в задании координатора.
+
+## Части
+
+| Часть | План | Что делает | Ветка |
+| --- | --- | --- | --- |
+| 1 | `01-priority-hotels.md` | Отели турфирмы: таблица `priority_hotels` с пятью списками владельца (миграция 0053), сопоставление с отелями поставщиков, до 4 мест из 8 в подборке AI (`agency_pick`), «в последнюю очередь» — в конец, «только для взрослых» — не семье с ребёнком младше, справка `agency_advice` для модели, страница «AI → Отели турфирмы», настройка `search.priorityPlaces` | `stage-10-part-1` |
+
+## Итоги частей
+
+### Часть 1 — отели турфирмы
+
+Ветка `stage-10-part-1` (автор плана — Opus 5.5, 2026-11-17; без слияния и выкладки).
+
+**Коммиты:** `653676e` контракты, `agency_pick`, настройка · `645554f` сопоставление названий · `a1a350e` таблица и наполнение (0053) · `a3dbfb4` места в `pickOffers` · `415274f` отметки отелей выдачи и подборка · `912bb50` что видит модель, сценарий `ru-64-agency-pick` · `bfff9a6` API · `487169c` страница админки · затем этот документ.
+
+**Наполнение:** 366 строк — Турция 89 (сетей 6: CORNELIA, GLORIA, PAPILLON, RIXOS, GRANADA, KIRMAN; в первую очередь 30, в последнюю 3, только для взрослых 1), ОАЭ 124 (в первую очередь 38, в последнюю 3), Таиланд 84 (в первую очередь 7, в последнюю 2, только для взрослых 4), Вьетнам 69 (сеть Vinpearl; в первую очередь 5).
+
+**Тесты:** полный `pnpm check` один раз — типы чисты; линтер остановил `check` на файле `docs/discovery/samo-wiki/update.mjs` (пришёл в `main` коммитом `f90e569`, не входит в проект `tsconfig` — эта часть его не трогала); формат, тесты и сборка запущены отдельно: формат чист; 4 793 теста: 4 792 прошли, 1 упал — `samo-prices` «a large answer» (известный под нагрузкой; отдельно 62 из 62); `pnpm build` — без ошибок, `check-no-eval` чист; `scripts/e2e-smoke.sh` — миграций 54, 4 сценария браузера прошли, ошибок в журнале нет.
+
+**`ai-eval`:** живой прогон не делался (по заданию); сценарий `ru-64-agency-pick` добавлен.
+
+**Отклонения от задания:** поле модели — `agency_advice`, а не «заметка» `agency_note` (старый тест `get_offer_details` запрещает слово `note` в выдаче поставщика); блочный пакет держит место, когда отели турфирмы взяли свои (иначе при 8 местах 2 + 4 + 2 вытесняли готовый пакет); ключ «ядро» названия — от 6 знаков, а не от 5; удаление строки — настоящее (истории справочника нет).
+
+## Переносы
+
+| Откуда | Что | Куда |
+| --- | --- | --- |
+| Часть 1 | Пустые заголовки Паттайи: «СЕВЕРНАЯ ПАТТАЙЯ», «ДЖОМТЬЕН», «ВОНГАМАТ», «НА ДЖОМТЬЕН» — владелец список не дописал | Вопрос владельцу |
+| Часть 1 | «Найден у поставщиков» на сервере: строки с 0 — поправить названия (каталоги поставщиков на сервере, локально пусты) | Координатор после выкладки, отчёт владельцу |
+| Часть 1 | Живой прогон `ai-eval` со сценарием `ru-64-agency-pick` | Следующий прогон `ai-eval` |
+| Часть 1 | `lint` в `pnpm check` падает на `docs/discovery/samo-wiki/update.mjs` (из `main`) | Исправить в `main` (eslint ignore или tsconfig) |
+```
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('README.md', [
+    ("Раздел «База знаний» в админке — часть 3.\n",
+     "Раздел «База знаний» в админке — часть 3.\n"
+     "- Отели турфирмы (этап 10, часть 1; `apps/api/src/priority-hotels/`, миграция `0053_priority_hotels` с пятью списками владельца как первыми строками — только в пустую таблицу): `priority_hotels` — страна, курорт (для показа), название, вид (`hotel` | `chain`), другие названия, сегмент, «в первую очередь» / «в последнюю очередь», «только для взрослых с N лет», заметка, включён ли. `PriorityMatcher` сопоставляет названия отелей поставщиков со строками страны (ключи `hotel-matching.ts`; начало названия — от трёх значимых слов; сеть — её слова подряд); страна — по именам `supplier_countries`. Подборка AI (`pickOffers`): до `search.priorityPlaces` (4, не больше половины подборки) мест — причина `agency_pick`, «в последнюю очередь» — в конец, отель «только для взрослых» — не семье с ребёнком младше; модель видит `agency_advice` в `search_tours` и `get_offer_details`. API — только `admin`: `GET /api/priority-hotels?q&country&mark&active&offset` (по 100, с `found` — сколько отелей каталогов совпало), `POST /api/priority-hotels`, `GET/PUT/DELETE /api/priority-hotels/:id`. Админка — «AI → Отели турфирмы».\n"),
+])
+print('edited')
+PY
+```
+
+Expected: `edited`. Настоящий вывод: `edited`.
+
+- [ ] **Step 2: Полная проверка**
+
+Run: `pnpm check`
+
+Expected: код 0 или разобранные падения. Настоящий вывод: типы прошли; `lint` — 1 ошибка: `docs/discovery/samo-wiki/update.mjs was not found by the project service` (файл из `main` `f90e569`, не этой части), `check` на этом остановился. Отдельно: `pnpm format:check` — код 0; `pnpm test` — `Test Files  1 failed | 477 passed (478)`, `Tests  1 failed | 4792 passed (4793)`, упал только `samo-prices.spec.ts › a large answer › is read within a few tens of milliseconds` (известный под нагрузкой; отдельно `Tests  62 passed (62)`); `pnpm build` — код 0, `check-no-eval: 44 chunks load without new Function()`.
+
+- [ ] **Step 3: e2e и сверка файлов**
+
+```bash
+bash scripts/e2e-smoke.sh
+node "/Users/gulbadam/Desktop/Own/untitled folder/.superpowers/stage3-wip/plan-tools/check-files.mjs" docs/superpowers/plans/2026-11-17-stage-10/01-priority-hotels.md .
+```
+
+Expected: e2e зелёный; `0 problem(s)`. Настоящий вывод: `migrate: "applied":54`, `admin served: 1`, `e2e exit: 0 4 passed`, `web exit: 0`, `error lines: 0`; сверка — см. коммит этого шага (`21 files, 0 problem(s)`).
+
+- [ ] **Step 4: Коммит плана и документов**
+
+```bash
+git add docs/superpowers/plans/2026-11-17-stage-10 README.md
+git commit -q -m "docs: the stage 10 map and the plan of part 1, the agency hotels
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: коммит этого шага, в нём сам план: хеш см. `git log`.
+
+## Отступления при применении (сводка)
+
+1. Prettier переносил строки новых файлов (задачи 2, 4, 5, 7, 8) — в плане отформатированный текст.
+2. Задача 3: падал ещё `migrate.int-spec.ts` «brings a database of 0050 … to 0052» (`applied: 2` → 3) — правка в шаге 5.
+3. Задача 4: ожидание теста «advised last» при 5 местах (C — второй дешёвый); копия без отметки — `agency: null`.
+4. Задача 6: поле `agency_note` → `agency_advice` (старый тест запрещает `note` в выдаче `get_offer_details`); `priority-match.ts` и `priority-hotels.ts` в задаче 6 заменяются целиком, чтобы сверка файлов сравнивала последнее состояние.
+5. Задача 8: поле страны со списком — роль `combobox`; порядок ссылок меню в `app-layout.spec.tsx`.
+
+## Сомнительные строки списков (для владельца)
+
+- Раздел «на первой линии JBR» содержит отели не на JBR (Four Seasons Resort Jumeirah, Mandarin Oriental Jumeira, One&Only Royal Mirage, Nikki Beach): заметка «первая линия JBR» не ставилась никому, курорт — «Дубай, Jumeirah» по скобкам строк.
+- Rixos Premium Dubai стоит в разделе Dubai Marina с «(Jumeirah)» — курорт по скобкам.
+- «РЯДОМ С ПЛЯЖЕМ MY KHE ПРИМЕРНО» (Дананг) — заголовок, а не сегмент; в нём же Wink Hotel «3.5 км от пляжа»: курорт «Дананг», заметки только у строк с расстоянием.
+- Отели Cam Ranh в разделе «Премиум резорты» Нячанга — курорт «Нячанг» (в скобках района нет).
+- «(The)» в конце названий перенесено в начало: The Naka Phuket, THE SIS KATA RESORT, THE PROUD KARON BEACH …, THE PAVILIONS PHUKET.
+- Thavorn Beach Village & Spa: в Патонге — «ПРЕМИУМ СТАРЫЙ ОТЕЛЬ», в Камале — без пометок; одна строка (Патонг, премиум, «старый отель»).
+- «RUBI PLATINUM SPA RESORT & SUITES 5 **» — звёзды «5 **» сочтены опечаткой 5*.
+- Сети RIXOS (⭐) и GRANADA, KIRMAN действуют по всей Турции, а не только в разделе, где записаны (Белек, Аланья); их отели, записанные отдельной строкой (RIXOS SUNGATE — «в последнюю очередь»), берут свою строку.
+- «Novotel Nhatrang», «Holiday Inn Resort patong» оставлены как написаны.
