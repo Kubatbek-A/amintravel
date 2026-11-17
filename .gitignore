@@ -25,3 +25,4 @@ playwright-report/
 .worktrees/
 .claude/worktrees/
 .playwright-mcp/
+.claude/
