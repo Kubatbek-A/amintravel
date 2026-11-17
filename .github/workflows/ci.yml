@@ -1,11 +1,20 @@
-# Every push and pull request: all checks, the built server in a real browser, and the images.
+# Every push: all checks, the built server in a real browser, and the images. The checks of
+# `pnpm check` run here as parallel jobs, the tests split in parts (stage 9, part 4): the whole
+# workflow takes about three minutes, not fifteen. `pnpm check` still runs everything in one command.
 name: CI
 
 # Every branch of this repository is checked on push; pull requests come from these branches too,
-# so they are not checked a second time.
+# so they are not checked a second time. A push that changes documents only is not checked here:
+# no tests, and no deploy, which restarts production. The workflow «Docs» checks their formatting.
+# The same list is in docs.yml (deploy/test/ci-workflows.spec.ts holds the two together).
 on:
   push:
     branches: ['**']
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'reports/**'
+      - 'research_notes/**'
 
 permissions:
   contents: read
@@ -15,9 +24,58 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  static:
+    name: types, lint, format
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Version from package.json `packageManager`.
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+
+  # Every test project but the integration one, in three parts. The runner has two cores and
+  # Vitest takes one fewer workers than cores: two are set here, as the files share nothing.
+  unit:
+    name: unit (${{ matrix.shard }}/3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:unit --shard ${{ matrix.shard }}/3 --maxWorkers 2
+
+  # The integration tests in seven parts. Each part is a job of its own with its own PostgreSQL
+  # and its own run database (test/support/global-setup.ts): the parts share nothing. Within a
+  # part the files run one at a time, as on a developer's machine.
+  integration:
+    name: integration (${{ matrix.shard }}/7)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7]
     services:
       postgres:
         image: postgres:18.6
@@ -36,14 +94,43 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Version from package.json `packageManager`.
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24.21.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
+      - run: pnpm test:integration --shard ${{ matrix.shard }}/7
+
+  e2e:
+    name: build, built server in a real browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_USER: amin
+          POSTGRES_PASSWORD: amin
+          POSTGRES_DB: amin
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U amin -d amin"
+          --health-interval 2s --health-timeout 3s --health-retries 15
+    env:
+      TEST_DATABASE_ADMIN_URL: postgres://amin:amin@127.0.0.1:55432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
       # Google Chrome is installed on the GitHub-hosted Ubuntu runner; Playwright uses it.
       - name: Built server in a real browser
         run: bash scripts/e2e-smoke.sh
