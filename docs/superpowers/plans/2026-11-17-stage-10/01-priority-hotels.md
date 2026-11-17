@@ -1648,3 +1648,406 @@ git log --oneline -1 | cut -c1-7
 ```
 
 Настоящий вывод: (заполняется при применении).
+
+---
+### Task 4: Места отелей турфирмы в подборке (`pickOffers`)
+
+**Files:**
+- Modify: `apps/api/src/search/offer-pick.ts` (целиком), `apps/api/src/search/offer-pick.spec.ts`
+
+Старые тесты `offer-pick.spec.ts` не меняются: без отелей турфирмы подборка — ровно прежняя.
+
+- [ ] **Step 1: Написать падающие тесты**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+TESTS = '''
+describe('the places of the agency hotels (stage 10, part 1)', () => {
+  const whys = (picked: ReturnType<typeof pickOffers>) =>
+    picked.map((one) => [one.offer.hotel, one.why]);
+  /** Two cheap hotels, one more, three rated, two advised first, three in the list. */
+  const ELEVEN = () => [
+    offer('C1', 1_000),
+    offer('C2', 1_010),
+    offer('M1', 1_050),
+    offer('R1', 1_100, { rated: true }),
+    offer('R2', 1_110, { rated: true }),
+    offer('R3', 1_120, { rated: true }),
+    offer('L2', 1_200, { agency: 'listed' }),
+    offer('L1', 1_300, { agency: 'listed' }),
+    offer('F2', 1_400, { agency: 'first' }),
+    offer('F1', 1_500, { agency: 'first' }),
+    offer('L3', 1_600, { agency: 'listed' }),
+  ];
+  const EIGHT = { ...OPTIONS, limit: 8, agencyPlaces: 4 };
+
+  it('gives them 4 of 8 places after the two cheapest: those advised first, then the others, by price', () => {
+    expect(whys(pickOffers(ELEVEN(), EIGHT))).toEqual([
+      ['C1', 'cheapest'],
+      ['C2', 'cheapest'],
+      ['R1', 'top_rated'],
+      ['R2', 'top_rated'],
+      ['L2', 'agency_pick'],
+      ['L1', 'agency_pick'],
+      ['F2', 'agency_pick'],
+      ['F1', 'agency_pick'],
+    ]);
+  });
+
+  it('counts a hotel of the agency among the cheapest in its 4 places', () => {
+    const offers = [
+      offer('A', 900, { agency: 'first' }),
+      offer('B', 1_000),
+      offer('C', 1_100),
+      offer('F', 2_000, { agency: 'first' }),
+      offer('G', 2_100, { agency: 'first' }),
+      offer('H', 2_200, { agency: 'listed' }),
+      offer('I', 2_300, { agency: 'listed' }),
+      offer('J', 2_400),
+    ];
+
+    expect(whys(pickOffers(offers, EIGHT))).toEqual([
+      ['A', 'cheapest'],
+      ['B', 'cheapest'],
+      ['C', 'more'],
+      ['F', 'agency_pick'],
+      ['G', 'agency_pick'],
+      ['H', 'agency_pick'],
+      ['I', 'more'],
+      ['J', 'more'],
+    ]);
+  });
+
+  it('gives a short list as many as half its places: 5 — 2, 3 — 1, 1 — none', () => {
+    expect(whys(pickOffers(ELEVEN(), { ...EIGHT, limit: 5 }))).toEqual([
+      ['C1', 'cheapest'],
+      ['C2', 'cheapest'],
+      ['R1', 'top_rated'],
+      ['F2', 'agency_pick'],
+      ['F1', 'agency_pick'],
+    ]);
+    expect(whys(pickOffers(ELEVEN(), { ...EIGHT, limit: 3 }))).toEqual([
+      ['C1', 'cheapest'],
+      ['R1', 'top_rated'],
+      ['F2', 'agency_pick'],
+    ]);
+    expect(whys(pickOffers(ELEVEN(), { ...EIGHT, limit: 1 }))).toEqual([['C1', 'cheapest']]);
+  });
+
+  it('gives them nothing when the setting is 0: the list of before', () => {
+    const plain = ELEVEN().map((one) => ({ ...one, agency: null }));
+
+    expect(whys(pickOffers(ELEVEN(), { ...EIGHT, agencyPlaces: 0 }))).toEqual(
+      whys(pickOffers(plain, { ...OPTIONS, limit: 8 })),
+    );
+    expect(whys(pickOffers(ELEVEN(), { ...OPTIONS, limit: 8 }))).toEqual(
+      whys(pickOffers(plain, { ...OPTIONS, limit: 8 })),
+    );
+  });
+
+  it('keeps the place of a package on a block, and of a family room, once the agency hotels take theirs', () => {
+    const offers = [
+      offer('C1', 1_000),
+      offer('C2', 1_010),
+      offer('M', 1_050),
+      offer('R1', 1_100, { rated: true }),
+      offer('R2', 1_110, { rated: true }),
+      offer('F1', 1_500, { agency: 'first' }),
+      offer('F2', 1_510, { agency: 'first' }),
+      offer('F3', 1_520, { agency: 'first' }),
+      offer('F4', 1_530, { agency: 'first' }),
+      offer('BL', 1_700, { block: true }),
+    ];
+
+    expect(whys(pickOffers(offers, EIGHT))).toEqual([
+      ['C1', 'cheapest'],
+      ['C2', 'cheapest'],
+      ['R1', 'top_rated'],
+      ['F1', 'agency_pick'],
+      ['F2', 'agency_pick'],
+      ['F3', 'agency_pick'],
+      ['F4', 'agency_pick'],
+      ['BL', 'block'],
+    ]);
+    const family = [...offers, offer('FAM', 1_800, { room: 'Family Room' })];
+    expect(whys(pickOffers(family, { ...EIGHT, party: 4 }))).toEqual([
+      ['C1', 'cheapest'],
+      ['C2', 'cheapest'],
+      ['F1', 'agency_pick'],
+      ['F2', 'agency_pick'],
+      ['F3', 'agency_pick'],
+      ['F4', 'agency_pick'],
+      ['BL', 'block'],
+      ['FAM', 'family_room'],
+    ]);
+  });
+
+  it('puts a hotel advised last at the end: listed only when the list is short otherwise', () => {
+    const offers = [
+      offer('Old', 800, { agency: 'last' }),
+      offer('B', 1_000),
+      offer('C', 1_100),
+      offer('D', 1_200),
+    ];
+
+    expect(whys(pickOffers(offers, { ...EIGHT, limit: 3 }))).toEqual([
+      ['B', 'cheapest'],
+      ['C', 'more'],
+      ['D', 'more'],
+    ]);
+    expect(whys(pickOffers(offers, { ...EIGHT, limit: 5 }))).toEqual([
+      ['Old', 'more'],
+      ['B', 'cheapest'],
+      ['C', 'cheapest'],
+      ['D', 'more'],
+    ]);
+  });
+
+  it('leaves out a hotel for adults only when a child of the party is younger, whatever the setting', () => {
+    const offers = [offer('Adults', 900, { agency: 'first', adultsFrom: 18 }), offer('B', 1_000)];
+
+    expect(hotelsOf(pickOffers(offers, { ...EIGHT, childrenAges: [5, 12] }))).toEqual(['B']);
+    expect(hotelsOf(pickOffers(offers, { ...EIGHT, agencyPlaces: 0, childrenAges: [17] }))).toEqual(
+      ['B'],
+    );
+    expect(hotelsOf(pickOffers(offers, { ...EIGHT, childrenAges: [] }))).toEqual(['Adults', 'B']);
+    const sixteen = [offer('Sunprime', 900, { adultsFrom: 16 }), offer('B', 1_000)];
+    expect(hotelsOf(pickOffers(sixteen, { ...EIGHT, childrenAges: [16] }))).toEqual([
+      'Sunprime',
+      'B',
+    ]);
+    expect(pickOffers([offers[0]!], { ...EIGHT, childrenAges: [3] })).toEqual([]);
+  });
+});
+'''
+
+file = Path('apps/api/src/search/offer-pick.spec.ts')
+file.write_text(file.read_text() + TESTS)
+print('edited')
+PY
+```
+
+Expected: `edited`. Настоящий вывод: `edited`.
+
+Run: `pnpm vitest run apps/api/src/search/offer-pick.spec.ts`
+
+Expected: FAIL — нет полей `agency`, `adultsFrom`, `agencyPlaces`, `childrenAges` (новые тесты). Настоящий вывод: `Test Files  1 failed (1)`, `Tests  6 failed | 9 passed (15)`.
+
+- [ ] **Step 2: Места отелей турфирмы**
+
+Замените содержимое `apps/api/src/search/offer-pick.ts`:
+
+```ts
+import type { OfferPickReason, PriorityHotelMark } from '@amin/contracts';
+
+/*
+ * The offers the AI lists to a customer (stage 9, part 3; the audit of the owner's dialogues of
+ * 12.10–10.11: «сначала рейтинг ≥ 8» hid cheaper hotels of the same stars and the family rooms a
+ * party of four needed, and listed rooms without a window and room only). The code picks, the model
+ * does not reorder. Stage 10, part 1: the hotels the agency advises (`priority_hotels`) get places
+ * of their own, those it advises last go to the end, and a hotel for adults only is left out for a
+ * party with a younger child.
+ */
+
+/** Why an offer is in the list (OFFER_PICK_REASONS): the model names the reason of its advice by it. */
+export type PickReason = OfferPickReason;
+
+/** An offer as the pick reads it. */
+export interface PickCandidate {
+  id: string;
+  /** The hotel: one offer of a hotel is listed. */
+  hotel: string;
+  room: string;
+  meal: string;
+  stars: number | null;
+  /** Comparable between the offers of one search (the price in som, or in the offer's currency). */
+  price: number;
+  /** Rated 8 of 10 at least by enough guests (`hotel_links`). */
+  rated: boolean;
+  /** A package on a block of seats of the operator. */
+  block: boolean;
+  /** The agency's mark of the hotel (stage 10, part 1); none — not in its list. */
+  agency?: PriorityHotelMark | null;
+  /** The hotel takes adults only, from this age (the agency's list); none — anyone. */
+  adultsFrom?: number | null;
+}
+
+export interface PickOptions {
+  /** Places in the list (`search.offersForAi`). */
+  limit: number;
+  /** Adults and children of the search. */
+  party: number;
+  /** The stars of the search; empty — any. */
+  starsAsked: readonly number[];
+  /** The customer named the meal. */
+  mealAsked: boolean;
+  /** Places for the agency's hotels (`search.priorityPlaces`); none — 0. */
+  agencyPlaces?: number;
+  /** The ages of the children of the search; none — no children. */
+  childrenAges?: readonly number[];
+}
+
+/** A room without a window. */
+const NO_WINDOW = /no\s*window|without\s*window|без\s*окна/iu;
+/** A room for a party of four or more. */
+const FAMILY_ROOM =
+  /family|two[\s-]*bed|2[\s-]*bed|three[\s-]*bed|3[\s-]*bed|connect|suite|villa/iu;
+/** Room only: no meal. */
+const ROOM_ONLY = /^\s*RO\b|room\s*only|без\s*питания/iu;
+/** A meal costs this much more than the cheapest offer at most: room only is put back then. */
+const MEAL_NEAR = 1.1;
+/** A party this large gets a family room in its list. */
+const FAMILY_PARTY = 4;
+/** A list this long keeps the place of a package on a block once the agency's hotels take theirs. */
+const BLOCK_KEPT_FROM = 5;
+
+/**
+ * The offers of a list of `limit` places, by price (stage 9, part 3; stage 10, part 1). Left out
+ * first: a hotel for adults only (`adultsFrom`) when a child of the search is younger. One offer of
+ * a hotel — its cheapest room that is not put back; put back to the end (listed only when the list
+ * is short otherwise) — a room without a window, room only when the customer named no meal and a
+ * meal costs at most 10 % more than the cheapest offer, stars below those asked, a hotel the agency
+ * advises last. The places, in this order:
+ *
+ * 1. the cheapest hotels (two of five places and more, else one);
+ * 2. the agency's hotels — those advised first by price, then the others of its list by price —
+ *    until its hotels of the list, those of step 1 counted, are `agencyPlaces`, half the list at
+ *    most (8 places — 4, 5 — 2, 3 — 1, 1 — none);
+ * 3. the cheapest rated hotels (as many as in step 1);
+ * 4. a package on a block of seats;
+ * 5. the cheapest family room of a party of four or more;
+ * 6. the rest by price.
+ *
+ * The family room (5) keeps its place from steps 1–4; the package on a block (4) keeps its place
+ * from steps 1–3 too when step 2 took a place and the list has BLOCK_KEPT_FROM places at least.
+ * Without hotels of the agency's list the places are those of stage 9, part 3. `offers` — in the
+ * order of the search (by price); the order breaks ties.
+ */
+export function pickOffers<T extends PickCandidate>(
+  offers: readonly T[],
+  options: PickOptions,
+): { offer: T; why: PickReason }[] {
+  const ages = options.childrenAges ?? [];
+  const youngest = ages.length === 0 ? null : Math.min(...ages);
+  const allowed = offers.filter(
+    (offer) =>
+      youngest === null ||
+      offer.adultsFrom === undefined ||
+      offer.adultsFrom === null ||
+      youngest >= offer.adultsFrom,
+  );
+  if (allowed.length === 0 || options.limit < 1) return [];
+  const byPrice = allowed
+    .map((offer, at) => ({ offer, at }))
+    .sort((one, other) => one.offer.price - other.offer.price || one.at - other.at)
+    .map(({ offer }) => offer);
+  const cheapest = byPrice[0]!.price;
+  const mealNear =
+    !options.mealAsked &&
+    byPrice.some((offer) => !ROOM_ONLY.test(offer.meal) && offer.price <= cheapest * MEAL_NEAR);
+  const fewestStars = options.starsAsked.length === 0 ? null : Math.min(...options.starsAsked);
+  const putBack = (offer: T): boolean =>
+    offer.agency === 'last' ||
+    NO_WINDOW.test(offer.room) ||
+    (mealNear && ROOM_ONLY.test(offer.meal)) ||
+    (fewestStars !== null && offer.stars !== null && offer.stars < fewestStars);
+
+  // One offer of a hotel: its cheapest that is not put back, else its cheapest.
+  const best = new Map<string, T>();
+  for (const offer of byPrice) {
+    const kept = best.get(offer.hotel);
+    if (kept === undefined || (putBack(kept) && !putBack(offer))) best.set(offer.hotel, offer);
+  }
+  const hotels = [...best.values()].sort((one, other) => one.price - other.price);
+  const first = hotels.filter((offer) => !putBack(offer));
+  const last = hotels.filter(putBack);
+
+  const family =
+    options.party >= FAMILY_PARTY
+      ? byPrice.find((offer) => !putBack(offer) && FAMILY_ROOM.test(offer.room))
+      : undefined;
+  const agencyShare = Math.min(
+    Math.max(0, options.agencyPlaces ?? 0),
+    Math.floor(options.limit / 2),
+  );
+  const isAdvised = (offer: T) => offer.agency === 'first' || offer.agency === 'listed';
+  const advised =
+    agencyShare === 0
+      ? []
+      : [
+          ...first.filter((offer) => offer.agency === 'first'),
+          ...first.filter((offer) => offer.agency === 'listed'),
+        ];
+  const blockKept =
+    advised.length > 0 && options.limit >= BLOCK_KEPT_FROM
+      ? first.find((offer) => offer.block)
+      : undefined;
+  const picked = new Map<string, { offer: T; why: PickReason }>();
+  const take = (from: readonly T[], count: number, why: PickReason, until: number) => {
+    let left = count;
+    for (const offer of from) {
+      if (left <= 0 || picked.size >= until) return;
+      if (picked.has(offer.hotel)) continue;
+      picked.set(offer.hotel, { offer, why });
+      left -= 1;
+    }
+  };
+  const share = options.limit >= 5 ? 2 : 1;
+  // The family room, and the package on a block once the agency's hotels are in, keep their places.
+  const before = options.limit - (family === undefined ? 0 : 1) - (blockKept === undefined ? 0 : 1);
+  take(first, share, 'cheapest', before);
+  const advisedIn = [...picked.values()].filter(({ offer }) => isAdvised(offer)).length;
+  take(advised, agencyShare - advisedIn, 'agency_pick', before);
+  take(
+    first.filter((offer) => offer.rated),
+    share,
+    'top_rated',
+    before,
+  );
+  if (blockKept === undefined) {
+    take(
+      first.filter((offer) => offer.block),
+      1,
+      'block',
+      before,
+    );
+  } else if (!picked.has(blockKept.hotel)) {
+    picked.set(blockKept.hotel, { offer: blockKept, why: 'block' });
+  }
+  if (family !== undefined && !picked.has(family.hotel)) {
+    picked.set(family.hotel, { offer: family, why: 'family_room' });
+  }
+  take(first, Infinity, 'more', options.limit);
+  take(last, Infinity, 'more', options.limit);
+  return [...picked.values()].sort((one, other) => one.offer.price - other.offer.price);
+}
+```
+
+- [ ] **Step 3: Проверить**
+
+Run: `pnpm vitest run apps/api/src/search/offer-pick.spec.ts apps/api/src/ai/eval/eval-world.spec.ts && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json`
+
+Expected: PASS. Настоящий вывод: `Test Files  2 passed (2)`, `Tests  33 passed (33)`; типы — код 0. Отступления: ожидание теста «advised last» при 5 местах исправлено (C — второй самый дешёвый, `cheapest`); в тесте «setting is 0» копия без отметки — `agency: null` (линтер не пропустил неиспользуемую `_agency`); формат Prettier.
+
+- [ ] **Step 4: Коммит**
+
+```bash
+git add apps/api/src/search docs/superpowers/plans/2026-11-17-stage-10/01-priority-hotels.md
+git commit -q -m "feat(search): the agency hotels get places of the AI's list, those advised last its end
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: (заполняется при применении).
