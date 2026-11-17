@@ -568,6 +568,55 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     ]);
   });
 
+  it('reports the texts of the turns only when asked: with a violation, or every turn (stage 9, part 6b)', async () => {
+    const dialogues = [
+      scenario('t-clean', { steps: [{ text: 'Здравствуйте', expect: {} }] }),
+      scenario('t-link', { steps: [{ text: 'Нужен тур в Турцию', expect: { search: true } }] }),
+    ];
+    const asked = (replies: 'violations' | 'all') =>
+      runAiEval({
+        model: new ScriptedModelClient([
+          modelText('Здравствуйте!\nКуда хотите поехать?'),
+          modelCall('search_tours', SEARCH),
+          modelText('Вот отель: https://www.booking.com/hotel/tr/olive-coast-hotel.html'),
+        ]),
+        modelId: 'gpt-6-luna',
+        effort: 'low',
+        budgetUsd: 2,
+        scenarios: dialogues,
+        prompts: PROMPTS,
+        settings,
+        now: () => NOW,
+        replies,
+      });
+
+    const withViolations = await asked('violations');
+    expect(withViolations.scenarios[0]!.replies).toBeUndefined();
+    expect(withViolations.scenarios[1]!.replies).toEqual([
+      {
+        step: 1,
+        violations: expect.arrayContaining(['link_in_reply']) as unknown,
+        tools: ['search_tours'],
+        reply: 'Вот отель: https://www.booking.com/hotel/tr/olive-coast-hotel.html',
+        list: expect.stringContaining('\n№1 ') as unknown,
+      },
+    ]);
+    const every = await asked('all');
+    expect(every.scenarios.map((found) => found.replies?.map((turn) => turn.step))).toEqual([
+      [1],
+      [1],
+    ]);
+    expect(every.scenarios[0]!.replies).toEqual([
+      {
+        step: 1,
+        violations: [],
+        tools: [],
+        reply: 'Здравствуйте!\nКуда хотите поехать?',
+        list: null,
+      },
+    ]);
+  });
+
   it('reports numbers and codes, never a text of a dialogue', async () => {
     const report: EvalReport = await run(
       [scenario('t-text', { steps: [{ text: 'Меня зовут Иван Петров', expect: {} }] })],

@@ -12,12 +12,17 @@ export interface EvalArgs {
   budgetUsd: number;
   /** The dialogues to run, by id; empty — all of them. */
   scenarios: string[];
+  /**
+   * The texts of the turns in the report (stage 9, part 6b): of those with a violation, or of all;
+   * none — numbers and codes only.
+   */
+  replies?: 'violations' | 'all';
 }
 
 export type ParsedEvalArgs = { ok: true; args: EvalArgs } | { ok: false; message: string };
 
 export const EVAL_USAGE =
-  'usage: node dist/ai-eval.js [--model <id>] [--effort <level>] [--budget <dollars>] [--scenario <id>]...';
+  'usage: node dist/ai-eval.js [--model <id>] [--effort <level>] [--budget <dollars>] [--scenario <id>]... [--replies [all]]';
 
 const failed = (message: string): ParsedEvalArgs => ({
   ok: false,
@@ -36,6 +41,16 @@ export function parseEvalArgs(argv: readonly string[]): ParsedEvalArgs {
   for (let index = 0; index < argv.length; index += 2) {
     const flag = argv[index] ?? '';
     const value = argv[index + 1];
+    // A flag without a value, or with `all` (stage 9, part 6b): the texts of the turns.
+    if (flag === '--replies') {
+      if (value === 'all' || value === 'violations') {
+        args.replies = value;
+      } else {
+        args.replies = 'violations';
+        index -= 1;
+      }
+      continue;
+    }
     if (value === undefined || value.startsWith('--')) return failed(`${flag} needs a value`);
     switch (flag) {
       case '--model': {

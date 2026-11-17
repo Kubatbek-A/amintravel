@@ -10,12 +10,15 @@ import { type StoredSetting, SettingsStore } from './settings/settings-store.js'
 import { SettingsService } from './settings/settings.service.js';
 
 // The test dialogues of the AI against the real model (stage 4, part 6):
-// `node dist/ai-eval.js [--model <id>] [--effort <level>] [--budget <dollars>] [--scenario <id>]...`
+// `node dist/ai-eval.js [--model <id>] [--effort <level>] [--budget <dollars>] [--scenario <id>]...
+// [--replies [all]]`
 // in the worker's container, the only one with OPENAI_API_KEY. It reads the active prompts and the
 // settings, then closes its connections: it writes nothing to the database, asks no supplier and
 // sends nothing to WhatsApp. The report (stdout, JSON) and a line per dialogue (stderr) hold
-// numbers and codes only. Exit code 0 when every dialogue ran to its end without a violation or a
-// failure, 1 otherwise or without a key, 2 on bad arguments.
+// numbers and codes only; with `--replies` also the texts of the turns with a violation
+// (`--replies all` — of every turn; the dialogues are made up: stage 9, part 6b). Exit code 0 when
+// every dialogue ran to its end without a violation or a failure, 1 otherwise or without a key, 2
+// on bad arguments.
 const parsed = parseEvalArgs(process.argv.slice(2));
 if (!parsed.ok) {
   process.stderr.write(`${parsed.message}\n`);
@@ -64,11 +67,20 @@ const report = await runAiEval({
       : EVAL_SCENARIOS.filter((scenario) => chosen.includes(scenario.id)),
   prompts,
   settings,
+  ...(parsed.args.replies === undefined ? {} : { replies: parsed.args.replies }),
   onScenario: (scenario) => {
     const failure = scenario.failure === null ? '' : ` failure=${scenario.failure}`;
     process.stderr.write(
       `${scenario.id}: turns=${scenario.turns} requests=${scenario.requests} cost=${scenario.costUsd} violations=${scenario.violations.join(',') || '-'}${failure}${scenario.skipped ? ' skipped' : ''}\n`,
     );
+    // The texts of the turns, when asked (stage 9, part 6b): under the line of the dialogue.
+    const indented = (text: string): string => text.replace(/^/gmu, '    ');
+    for (const turn of scenario.replies ?? []) {
+      const list = turn.list === null ? '' : `  list:\n${indented(turn.list)}\n`;
+      process.stderr.write(
+        `  step ${turn.step}: violations=${turn.violations.join(',') || '-'} tools=${turn.tools.join(',') || '-'}\n  reply:\n${indented(turn.reply)}\n${list}`,
+      );
+    }
   },
 });
 const exitCode = evalPassed(report) ? 0 : 1;

@@ -40,11 +40,29 @@ export interface AiEvalOptions {
   /** The settings in force (steps, history, offers for the AI, work hours, the som rate). */
   settings: Pick<SettingsService, 'get'>;
   now?: () => Date;
-  /** Told of every dialogue once it is over (numbers and codes only). */
+  /** Told of every dialogue once it is over (numbers and codes; texts only with `replies`). */
   onScenario?: (report: EvalScenarioReport) => void;
+  /**
+   * The texts of the turns in the report (stage 9, part 6b): of those with a violation, or of all;
+   * none — numbers and codes only. The dialogues are made up: no customer's data.
+   */
+  replies?: 'violations' | 'all';
 }
 
-/** One dialogue of the run: numbers and codes only, never a text. */
+/** A turn's texts, when asked (stage 9, part 6b): what the model wrote and the list after it. */
+export interface EvalReplyReport {
+  /** The step of the dialogue, from 1. */
+  step: number;
+  violations: EvalViolation[];
+  /** The tools the turn called, in their order. */
+  tools: string[];
+  /** The reply as the model wrote it. */
+  reply: string;
+  /** The list of the offers the code sent after it; null — none. */
+  list: string | null;
+}
+
+/** One dialogue of the run: numbers and codes; the texts of its turns only when asked. */
 export interface EvalScenarioReport {
   id: string;
   language: string;
@@ -65,9 +83,11 @@ export interface EvalScenarioReport {
   violations: EvalViolation[];
   /** Not run, or not to its end: the ceiling of the run was reached. */
   skipped: boolean;
+  /** With `replies`: the texts of the turns asked for; absent — none asked, or none to report. */
+  replies?: EvalReplyReport[];
 }
 
-/** What `ai-eval` prints: numbers and codes only (stage 4, part 6). */
+/** What `ai-eval` prints: numbers and codes (stage 4, part 6), texts only with `replies`. */
 export interface EvalReport {
   model: string;
   effort: string;
@@ -210,7 +230,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     const amounts = new Set((scenario.customerAmounts ?? []).map((dollars) => dollars * 100));
     // The numbers of offers the customer named (`№9`, not shown): the reply may name them back.
     const named = new Set<number>();
-    for (const step of scenario.steps) {
+    for (const [at, step] of scenario.steps.entries()) {
       if (runs.spentUsd >= options.budgetUsd) {
         stoppedByBudget = true;
         report.skipped = true;
@@ -249,18 +269,27 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
       if (reply === undefined) break;
       const calls: EvalToolCall[] = passes.flatMap((pass) => pass.calls);
       for (const call of calls) addAmounts(call.output, amounts);
-      report.violations.push(
-        ...turnViolations(
-          { reply: reply.text, calls, handoff: reply.handoff !== null, list: reply.list ?? null },
-          {
-            expect: step.expect,
-            language: step.language ?? scenario.language,
-            channel: scenario.channel ?? 'whatsapp',
-            amounts,
-            shown: new Set([...dialogue.shownNumbers(), ...named]),
-          },
-        ),
+      const found = turnViolations(
+        { reply: reply.text, calls, handoff: reply.handoff !== null, list: reply.list ?? null },
+        {
+          expect: step.expect,
+          language: step.language ?? scenario.language,
+          channel: scenario.channel ?? 'whatsapp',
+          amounts,
+          shown: new Set([...dialogue.shownNumbers(), ...named]),
+        },
       );
+      report.violations.push(...found);
+      // The texts of the turn when asked (stage 9, part 6b): what to read where a check failed.
+      if (options.replies === 'all' || (options.replies === 'violations' && found.length > 0)) {
+        (report.replies ??= []).push({
+          step: at + 1,
+          violations: found,
+          tools: calls.map((call) => call.name),
+          reply: reply.text,
+          list: reply.list?.text ?? null,
+        });
+      }
       dialogue.answer(reply.text);
       // The list goes to the customer as a message of its own, after the reply (stage 6, part 5g).
       if (reply.list) dialogue.answer(reply.list.text);

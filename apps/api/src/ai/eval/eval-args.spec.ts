@@ -41,6 +41,34 @@ describe('the arguments of ai-eval', () => {
     });
   });
 
+  it('asks for the texts of the turns with a violation, or of every turn (stage 9, part 6b)', () => {
+    expect(parseEvalArgs(['--replies'])).toMatchObject({
+      ok: true,
+      args: { replies: 'violations' },
+    });
+    expect(
+      parseEvalArgs([
+        '--replies',
+        '--scenario',
+        'ru-70-family-child-bed',
+        '--scenario',
+        'ru-71-family-two-children',
+      ]),
+    ).toMatchObject({
+      ok: true,
+      args: {
+        replies: 'violations',
+        scenarios: ['ru-70-family-child-bed', 'ru-71-family-two-children'],
+      },
+    });
+    expect(
+      parseEvalArgs(['--scenario', 'ru-70-family-child-bed', '--replies', 'all']),
+    ).toMatchObject({ ok: true, args: { replies: 'all', scenarios: ['ru-70-family-child-bed'] } });
+    expect(parseEvalArgs([])).not.toHaveProperty('args.replies');
+    // Not a value of --replies: the next flag, which needs one.
+    expect(parseEvalArgs(['--replies', 'some']).ok).toBe(false);
+  });
+
   it.each([
     [['--model', 'gpt-4o'], '--model is one of'],
     [['--effort', 'huge'], '--effort is one of'],
