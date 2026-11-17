@@ -12,7 +12,7 @@ import {
   type ScriptStep,
   ScriptedModelClient,
 } from '../scripted-model-client.js';
-import { evalPassed, type EvalReport, runAiEval } from './ai-eval.js';
+import { evalPassed, type EvalReport, replyCallLine, runAiEval } from './ai-eval.js';
 import { EVAL_VIOLATIONS } from './eval-checks.js';
 import { EVAL_SCENARIOS, type EvalScenario, type EvalStep } from './eval-scenarios.js';
 import { EvalKnowledge } from './eval-world.js';
@@ -601,6 +601,198 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     expect(chosen).toHaveLength(8);
   });
 
+  describe('the dialogues of the model’s choice under the arguments a live model sends (part 7, after the live check)', () => {
+    const only = (id: string) => EVAL_SCENARIOS.filter((found) => found.id === id);
+    /** The settings in force with the server's places of the list: 5, not the default 8. */
+    const server = {
+      get: (key: SettingKey) =>
+        Promise.resolve(key === 'search.offersForAi' ? 5 : settingDefinition(key).default),
+    } as never;
+    const runWith = (
+      scenarios: readonly EvalScenario[],
+      steps: ScriptStep[],
+      inForce: typeof settings = settings,
+    ) =>
+      runAiEval({
+        model: new ScriptedModelClient(steps),
+        modelId: 'gpt-6-luna',
+        effort: 'low',
+        budgetUsd: 2,
+        scenarios,
+        prompts: PROMPTS,
+        settings: inForce,
+        now: () => NOW,
+        replies: 'all',
+      });
+    type Candidate = { label: string; required: string | null; price: string };
+    /** The model chooses the required candidates and the rest from the cheapest or the dearest. */
+    const chooses =
+      (from: 'cheapest' | 'dearest', leave?: string): ScriptStep =>
+      (request) => {
+        const output = lastOutput(request);
+        const candidates = output['candidates'] as Candidate[];
+        const places = output['places'] as number;
+        const required = candidates.filter((one) => one.required !== null);
+        const rest = candidates.filter((one) => one.required === null);
+        if (from === 'dearest') rest.reverse();
+        const labels = [...required, ...rest]
+          .filter((one) => leave === undefined || !(one.required ?? '').includes(leave))
+          .slice(0, places)
+          .map((one) => one.label);
+        return modelCall('choose_offers', { labels });
+      };
+    const said = modelText('Подобрала варианты подешевле.\nКакой вам ближе?');
+    // What a live model makes of the customer's words: the week or the month, 7 or 6–8 nights, the
+    // stars none named or 4–5★ as said, a budget or none.
+    const windows = [
+      ['2026-11-01', '2026-11-07'],
+      ['2026-11-01', '2026-11-30'],
+    ] as const;
+    const familyArgs = windows.flatMap(([from, to]) =>
+      [7, 6].flatMap((nightsFrom) =>
+        [[], [4, 5], [3, 4, 5]].map((stars) => ({
+          ...SEARCH,
+          departure: 'Бишкек',
+          check_in_from: from,
+          check_in_to: to,
+          nights_from: nightsFrom,
+          nights_to: nightsFrom === 7 ? 7 : 8,
+          children_ages: [6],
+          stars,
+        })),
+      ),
+    );
+
+    it('ru-75: the family gets candidates, the model chooses the cheaper, the cheapest and the bed of the child’s own stay — whatever the arguments and the places of the server', async () => {
+      for (const inForce of [settings, server]) {
+        for (const args of familyArgs) {
+          const report = await runWith(
+            only('ru-75-picks-child-cheaper'),
+            [modelCall('search_tours', args), chooses('cheapest'), said],
+            inForce,
+          );
+          const [turn] = report.scenarios[0]!.replies!;
+          expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
+          expect(turn!.calls[0]!.search).toEqual({
+            status: 'choose',
+            found: 12,
+            candidates: 12,
+            chosenBy: 'model',
+          });
+        }
+      }
+    });
+
+    it('ru-75 fails when the model’s choice is not made or not the cheaper (the check still catches it)', async () => {
+      const [args] = familyArgs;
+      const scenarios = only('ru-75-picks-child-cheaper');
+      // The model chose the dearest: Belek Imperial Resort is in the list.
+      const dearest = await runWith(scenarios, [
+        modelCall('search_tours', args!),
+        chooses('dearest'),
+        said,
+      ]);
+      expect(dearest.scenarios[0]!.violations).toEqual(['list_choice']);
+      // A choice without the required bed of the child's own is refused: the code's list goes.
+      const refused = await runWith(scenarios, [
+        modelCall('search_tours', args!),
+        chooses('cheapest', 'room_choice'),
+        said,
+      ]);
+      expect(refused.scenarios[0]!.violations).toContain('choice_missing');
+      expect(refused.scenarios[0]!.replies![0]!.calls[1]!.choice).toEqual({
+        chosenBy: 'code',
+        refused: 'required',
+      });
+      // The customer's old words, «подешевле» alone: stars [3] — nothing in this world, as live.
+      const economy = await runWith(scenarios, [
+        modelCall('search_tours', { ...args!, stars: [3] }),
+        said,
+      ]);
+      expect(economy.scenarios[0]!.violations).toEqual(['choice_missing', 'list_choice']);
+      expect(economy.scenarios[0]!.replies![0]!.calls[0]!.search).toEqual({
+        status: 'nothing_found',
+        found: 0,
+        candidates: 0,
+        chosenBy: null,
+      });
+    });
+
+    const fallbackArgs = windows.flatMap(([from, to]) =>
+      [[], [4, 5]].flatMap((stars) =>
+        [null, 2000].map((budget) => ({
+          ...SEARCH,
+          departure: 'Бишкек',
+          check_in_from: from,
+          check_in_to: to,
+          stars,
+          budget_max: budget,
+          budget_currency: budget === null ? null : 'USD',
+        })),
+      ),
+    );
+
+    it('ru-77: no request left, the code’s list goes — with the budget of 2000 or without, whatever the places of the server', async () => {
+      for (const inForce of [settings, server]) {
+        for (const args of fallbackArgs) {
+          const report = await runWith(
+            only('ru-77-picks-fallback'),
+            [modelCall('search_tours', args), modelText('Советую №1.\nКакой вам ближе?')],
+            inForce,
+          );
+          expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
+          expect(report.scenarios[0]!.replies![0]!.calls[0]!.search).toEqual({
+            status: 'found',
+            found: 12,
+            candidates: 0,
+            chosenBy: 'code',
+          });
+        }
+      }
+    });
+
+    it('ru-77 fails when the model chooses after all, or the list is not the code’s of eight places', async () => {
+      const [scenario] = only('ru-77-picks-fallback');
+      const [args] = fallbackArgs;
+      // The way back broken: a request is left and the model chose the dearest.
+      const chose = await runWith(
+        [{ ...scenario!, settings: { ...scenario!.settings, 'ai.maxToolSteps': 12 } }],
+        [modelCall('search_tours', args!), chooses('dearest'), said],
+      );
+      expect(chose.scenarios[0]!.violations).toEqual(['choice_unexpected', 'list_choice']);
+      // The places of the server, not the dialogue's (the live check): Alanya Crest is not listed.
+      const short = await runWith(
+        [{ ...scenario!, settings: { 'search.modelPicks': true, 'ai.maxToolSteps': 2 } }],
+        [modelCall('search_tours', args!), said],
+        server,
+      );
+      expect(short.scenarios[0]!.violations).toEqual(['list_choice']);
+    });
+  });
+
+  it('prints each call of a turn with its arguments and what a search or a choice came to', () => {
+    expect(
+      replyCallLine({
+        name: 'search_tours',
+        arguments: '{"stars":[3]}',
+        search: { status: 'nothing_found', found: 0, candidates: 0, chosenBy: null },
+      }),
+    ).toBe('search_tours {"stars":[3]} -> status=nothing_found found=0 candidates=0 chosen_by=-');
+    expect(
+      replyCallLine({
+        name: 'choose_offers',
+        arguments: '{"labels":["A"]}',
+        choice: { chosenBy: 'code', refused: 'count' },
+      }),
+    ).toBe('choose_offers {"labels":["A"]} -> chosen_by=code choice_refused=count');
+    expect(replyCallLine({ name: 'get_offer_details', arguments: '{}', error: 'not_found' })).toBe(
+      'get_offer_details {} -> error=not_found',
+    );
+    expect(replyCallLine({ name: 'search_knowledge_base', arguments: '{"q":"x"}' })).toBe(
+      'search_knowledge_base {"q":"x"}',
+    );
+  });
+
   it('reports the texts of the turns only when asked: with a violation, or every turn (stage 9, part 6b)', async () => {
     const dialogues = [
       scenario('t-clean', { steps: [{ text: 'Здравствуйте', expect: {} }] }),
@@ -630,6 +822,14 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         step: 1,
         violations: expect.arrayContaining(['link_in_reply']) as unknown,
         tools: ['search_tours'],
+        // The arguments the model sent and what the search came to (part 7, the live check).
+        calls: [
+          {
+            name: 'search_tours',
+            arguments: JSON.stringify(SEARCH),
+            search: { status: 'found', found: 5, candidates: 0, chosenBy: 'code' },
+          },
+        ],
         reply: 'Вот отель: https://www.booking.com/hotel/tr/olive-coast-hotel.html',
         list: expect.stringContaining('\n№1 ') as unknown,
       },
@@ -644,6 +844,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         step: 1,
         violations: [],
         tools: [],
+        calls: [],
         reply: 'Здравствуйте!\nКуда хотите поехать?',
         list: null,
       },

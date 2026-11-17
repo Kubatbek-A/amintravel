@@ -1,5 +1,5 @@
 import { aiModel, DEFAULT_AI_MODEL, effortFor } from '@amin/contracts';
-import { evalPassed, runAiEval } from './ai/eval/ai-eval.js';
+import { evalPassed, replyCallLine, runAiEval } from './ai/eval/ai-eval.js';
 import { parseEvalArgs } from './ai/eval/eval-args.js';
 import { EVAL_SCENARIOS } from './ai/eval/eval-scenarios.js';
 import { OpenAiModelClient } from './ai/openai-model-client.js';
@@ -16,7 +16,9 @@ import { SettingsService } from './settings/settings.service.js';
 // settings, then closes its connections: it writes nothing to the database, asks no supplier and
 // sends nothing to WhatsApp. The report (stdout, JSON) and a line per dialogue (stderr) hold
 // numbers and codes only; with `--replies` also the texts of the turns with a violation
-// (`--replies all` — of every turn; the dialogues are made up: stage 9, part 6b). Exit code 0 when
+// (`--replies all` — of every turn; the dialogues are made up: stage 9, part 6b), each call of a
+// tool of the turn with its arguments and, of a search, what it found (after the live check of
+// stage 9, part 7). Exit code 0 when
 // every dialogue ran to its end without a violation or a failure, 1 otherwise or without a key, 2
 // on bad arguments.
 const parsed = parseEvalArgs(process.argv.slice(2));
@@ -78,7 +80,7 @@ const report = await runAiEval({
     for (const turn of scenario.replies ?? []) {
       const list = turn.list === null ? '' : `  list:\n${indented(turn.list)}\n`;
       process.stderr.write(
-        `  step ${turn.step}: violations=${turn.violations.join(',') || '-'} tools=${turn.tools.join(',') || '-'}\n  reply:\n${indented(turn.reply)}\n${list}`,
+        `  step ${turn.step}: violations=${turn.violations.join(',') || '-'} tools=${turn.tools.join(',') || '-'}\n${turn.calls.map((call) => `  call ${replyCallLine(call)}\n`).join('')}  reply:\n${indented(turn.reply)}\n${list}`,
       );
     }
   },
