@@ -7,6 +7,7 @@ import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
 import {
   offers,
+  priorityHotels,
   searches,
   supplierCountries,
   supplierDepartures,
@@ -16,6 +17,7 @@ import {
 import { HotelLinks } from '../src/hotels/hotel-links.js';
 import { HotelMatches } from '../src/hotels/hotel-matches.js';
 import { KompasPages } from '../src/hotels/kompas-pages.js';
+import { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';
 import { SearchCatalog } from '../src/search/search-catalog.js';
 import { addDays } from '../src/search/search-plan.js';
 import { SearchStore } from '../src/search/search-store.js';
@@ -50,12 +52,14 @@ interface SearchSettings {
   'search.cacheMinutes': number;
   'search.maxRequestsPerSearch': number;
   'search.supplierConcurrency': number;
+  'search.priorityPlaces': number;
   'business.kgsRates': KgsRates;
 }
 const DEFAULTS: SearchSettings = {
   'search.cacheMinutes': 0,
   'search.maxRequestsPerSearch': 6,
   'search.supplierConcurrency': 2,
+  'search.priorityPlaces': 4,
   'business.kgsRates': { USD: 87.5 },
 };
 
@@ -107,6 +111,7 @@ describe('SearchService', () => {
       app.get(HotelMatches),
       app.get(KompasPages),
       app.get(HotelLinks),
+      app.get(PriorityHotels),
     );
   };
 
@@ -723,6 +728,46 @@ describe('SearchService', () => {
     // The panel's search has every offer, and no picks.
     const panel = await results({ checkIn: { from: daysFromToday(44), to: daysFromToday(50) } });
     expect(panel.picks).toBeUndefined();
+  });
+
+  it('gives the agency hotels their places, and leaves out one for adults only with a child (stage 10, part 1)', async () => {
+    await db.insert(priorityHotels).values([
+      { country: 'Турция', name: 'Kompas Five', first: true, segment: 'premium', note: 'тест' },
+      { country: 'Турция', name: 'Kompas Four', adultsOnlyFrom: 18 },
+    ]);
+    try {
+      answer(kompasFake, [
+        { hotelKey: '1009', hotel: 'Kompas Cheap', price: 300, fields: { id: '0x9a' } },
+        { hotelKey: '1001', hotel: 'Kompas Five', price: 900, fields: { id: '0x5a' } },
+        { hotelKey: '1002', hotel: 'Kompas Four', price: 500, fields: { id: '0x4a' } },
+      ]);
+
+      const found = await serviceWith().search(
+        { ...QUERY, checkIn: { from: daysFromToday(45), to: daysFromToday(51) } },
+        { forAi: true, pageSize: 5 },
+      );
+
+      if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+      searchIds.push(found.searchId);
+      // The party has a child of 5: Kompas Four takes adults from 18.
+      expect(found.offers.map((offer) => [offer.hotel, found.picks?.[offer.id]])).toEqual([
+        ['Kompas Cheap', 'cheapest'],
+        ['Crystal Four', 'cheapest'],
+        ['Kompas Five', 'agency_pick'],
+        ['Crystal Roubles', 'more'],
+      ]);
+      const five = found.offers.find((offer) => offer.hotel === 'Kompas Five')!;
+      expect(found.agencyNotes).toEqual({
+        [five.id]: 'турфирма советует в первую очередь; премиум; тест',
+      });
+      // The panel's search has no notes.
+      const panel = await results({ checkIn: { from: daysFromToday(45), to: daysFromToday(51) } });
+      expect(panel.agencyNotes).toBeUndefined();
+    } finally {
+      await db
+        .delete(priorityHotels)
+        .where(inArray(priorityHotels.name, ['Kompas Five', 'Kompas Four']));
+    }
   });
 
   describe('a country spelled another way, of a supplier switched off (stage 9, part 3)', () => {

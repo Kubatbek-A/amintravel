@@ -1,6 +1,6 @@
 import type { OfferSummary, SearchQuery, SearchSupplierStatus } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, between, desc, eq, getTableColumns, gt, sql } from 'drizzle-orm';
+import { and, asc, between, desc, eq, getTableColumns, gt, inArray, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { type Db, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
@@ -92,6 +92,9 @@ export const MIN_RATING_REVIEWS = 20;
  * MIN_RATING_REVIEWS guests at least (the owner, part 5i: «отели с рейтингом от 8»): the row
  * of `hotel_links` of its key (`<supplier_id>:<external_id>`, the hotel's or its twin's).
  */
+/** The key of the hotel of an offer: its `hotel_key`, or its own (an offer stored before 5c). */
+const hotelKeyOfOffer = sql<string>`coalesce(${offers.hotelKey}, ${offers.supplierId}::text || ':' || ${offers.hotelExternalId})`;
+
 const ratedAtLeast = (score: number) => sql`coalesce((
   select l.review_score >= ${score} and coalesce(l.review_count, 0) >= ${MIN_RATING_REVIEWS} from hotel_links l
   where l.supplier_id::text = split_part(coalesce(${offers.hotelKey}, ${offers.supplierId}::text || ':' || ${offers.hotelExternalId}), ':', 1)
@@ -179,12 +182,39 @@ export class SearchStore {
    * The offers the AI's list is picked from (stage 9, part 3: pickOffers): the `perHotel` cheapest
    * offers of each hotel, by `hotel_key` (an offer without one is its own hotel), `max` at most,
    * cheapest first; `rated` — the guests rate the hotel `score` tenths at least, by enough of them
-   * (the rating the list of stage 6, part 5i put first).
+   * (the rating the list of stage 6, part 5i put first). `alsoHotels` (stage 10, part 1: the hotels
+   * of the agency's list, dearer than most) — the `perHotel` cheapest offers of these hotels too,
+   * beyond `max`; the order by price stays.
    */
   async aiCandidates(
     searchId: string,
-    options: { perHotel: number; max: number; score: number },
+    options: { perHotel: number; max: number; score: number; alsoHotels?: readonly string[] },
   ): Promise<(StoredOffer & { rated: boolean })[]> {
+    const cheapest = await this.#candidates(searchId, options).limit(options.max);
+    const also = options.alsoHotels ?? [];
+    if (also.length === 0) return cheapest;
+    const more = await this.#candidates(searchId, options).where(
+      and(this.#candidatesOf(searchId, options.perHotel), inArray(hotelKeyOfOffer, [...also])),
+    );
+    const byId = new Map(cheapest.map((offer) => [offer.id, offer]));
+    for (const offer of more) byId.set(offer.id, offer);
+    return [...byId.values()].sort((one, other) => one.rank - other.rank);
+  }
+
+  /**
+   * The hotels of a search by their names (stage 10, part 1: matched with the agency's list): each
+   * key of a hotel with each name its offers give it, in the order of the keys and the names.
+   */
+  async hotelNames(searchId: string): Promise<{ key: string; name: string }[]> {
+    return this.db
+      .selectDistinct({ key: hotelKeyOfOffer, name: offers.hotelName })
+      .from(offers)
+      .where(eq(offers.searchId, searchId))
+      .orderBy(hotelKeyOfOffer, offers.hotelName);
+  }
+
+  /** The offers among the `perHotel` cheapest of their hotel, cheapest first, with `rated`. */
+  #candidates(searchId: string, options: { perHotel: number; score: number }) {
     return this.db
       .select({
         ...getTableColumns(offers),
@@ -193,14 +223,16 @@ export class SearchStore {
       })
       .from(offers)
       .innerJoin(suppliers, eq(suppliers.id, offers.supplierId))
-      .where(
-        and(
-          eq(offers.searchId, searchId),
-          sql`${offers.rank} in (select ranked.rank from (select o.rank, row_number() over (partition by coalesce(o.hotel_key, o.supplier_id::text || ':' || o.hotel_external_id) order by o.rank) as place from offers o where o.search_id = ${searchId}) ranked where ranked.place <= ${options.perHotel})`,
-        ),
-      )
+      .where(this.#candidatesOf(searchId, options.perHotel))
       .orderBy(asc(offers.rank))
-      .limit(options.max);
+      .$dynamic();
+  }
+
+  #candidatesOf(searchId: string, perHotel: number) {
+    return and(
+      eq(offers.searchId, searchId),
+      sql`${offers.rank} in (select ranked.rank from (select o.rank, row_number() over (partition by coalesce(o.hotel_key, o.supplier_id::text || ':' || o.hotel_external_id) order by o.rank) as place from offers o where o.search_id = ${searchId}) ranked where ranked.place <= ${perHotel})`,
+    );
   }
 
   /**

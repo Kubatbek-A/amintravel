@@ -2051,3 +2051,591 @@ git log --oneline -1 | cut -c1-7
 ```
 
 Настоящий вывод: (заполняется при применении).
+
+---
+### Task 5: Отметки отелей выдачи и подборка AI (`PriorityHotels`, `SearchService`)
+
+**Files:**
+- Create: `apps/api/src/priority-hotels/priority-hotels.ts`, `apps/api/test/priority-hotels.int-spec.ts`
+- Modify: `apps/api/src/search/search-store.ts`, `apps/api/src/search/search.service.ts`, `apps/api/src/search/search-core.module.ts`, `apps/api/test/search.int-spec.ts`, `apps/api/test/search-budget.int-spec.ts`, `apps/api/test/hotel-matches.int-spec.ts`
+
+`PriorityHotels.marksFor(страна, отели)` — отметки отелей выдачи по ключу отеля (`hotel_key` или `<поставщик>:<id>`), по любому его названию (у двойника Kompas их два). Страна строки сравнивается с именами `supplier_countries` той же страны (включённые строки; русское и латинское имя, `looseName`; имена, связанные общей строкой каталога, — одна страна). `SearchStore.hotelNames` — пары «ключ, название» выдачи; `aiCandidates({ alsoHotels })` — ещё `perHotel` дешёвых предложений отелей из справочника сверх `max`.
+
+- [ ] **Step 1: Написать падающие тесты**
+
+Создайте `apps/api/test/priority-hotels.int-spec.ts`:
+
+```ts
+import { and, eq, inArray } from 'drizzle-orm';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { loadConfig } from '../src/config/config.js';
+import { createDb, createPool, type Db } from '../src/db/client.js';
+import { priorityHotels, searches, supplierCountries, suppliers } from '../src/db/schema.js';
+import { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';
+
+/**
+ * The marks of the agency's list for the hotels of a search (stage 10, part 1), over the first rows
+ * of migration 0053 in the database of the run: by the names of a hotel, within its country as the
+ * catalogs name it.
+ */
+describe('the agency hotels of a search', () => {
+  let pool: pg.Pool;
+  let db: Db;
+  let service: PriorityHotels;
+  let kompas: string;
+  const searchIds: string[] = [];
+
+  beforeAll(async () => {
+    const config = loadConfig({ DATABASE_URL: inject('databaseUrl') });
+    pool = createPool(config, 'amin-test', () => undefined);
+    db = createDb(pool);
+    service = new PriorityHotels(db);
+    const [row] = await db.select().from(suppliers).where(eq(suppliers.code, 'kompas'));
+    kompas = row!.id;
+    await db.insert(supplierCountries).values([
+      { supplierId: kompas, externalId: '9901', name: 'Таиланд', latinName: 'Thailand' },
+      {
+        supplierId: kompas,
+        externalId: '9902',
+        name: 'Объединённые Арабские Эмираты',
+        latinName: 'UAE',
+      },
+    ]);
+  });
+
+  afterAll(async () => {
+    await db
+      .delete(supplierCountries)
+      .where(
+        and(
+          eq(supplierCountries.supplierId, kompas),
+          inArray(supplierCountries.externalId, ['9901', '9902']),
+        ),
+      );
+    if (searchIds.length > 0) await db.delete(searches).where(inArray(searches.id, searchIds));
+    await pool.end();
+  });
+
+  it('marks the hotels of a search by their names: a hotel, a chain, one advised last, none', async () => {
+    const marks = await service.marksFor('Турция', [
+      { key: 'k1', name: 'Corendon Playa Kemer' },
+      { key: 'k2', name: 'Rixos Downtown Antalya' },
+      { key: 'k3', name: 'Sunny Hill Alanya' },
+      { key: 'k4', name: 'Rixos Sungate 5*' },
+      { key: 'k5', name: 'Orange County Resort Kemer' },
+    ]);
+
+    expect(Object.fromEntries(marks)).toEqual({
+      k1: {
+        mark: 'first',
+        adultsOnlyFrom: null,
+        note: 'турфирма советует в первую очередь; средний и выше среднего; молодёжный отель',
+      },
+      k2: {
+        mark: 'first',
+        adultsOnlyFrom: null,
+        note: 'турфирма советует в первую очередь; премиум',
+      },
+      k4: {
+        mark: 'last',
+        adultsOnlyFrom: null,
+        note: 'турфирма советует в последнюю очередь; премиум; устаревший',
+      },
+      k5: {
+        mark: 'listed',
+        adultsOnlyFrom: 18,
+        note: 'турфирма советует; средний и выше среднего; только для взрослых, с 18 лет',
+      },
+    });
+  });
+
+  it('takes any name of a hotel, and the country as the customer or a catalog writes it', async () => {
+    const hotel = [
+      { key: 'k', name: 'Crystal Copy' },
+      { key: 'k', name: 'SUNPRIME KAMALA BEACH' },
+    ];
+
+    expect((await service.marksFor('Тайланд', hotel)).get('k')?.adultsOnlyFrom).toBe(16);
+    expect((await service.marksFor('Thailand', hotel)).get('k')?.adultsOnlyFrom).toBe(16);
+    expect((await service.marksFor('Турция', hotel)).size).toBe(0);
+    // «UAE» is the Latin name of a row whose other name is not «ОАЭ»: not the agency's «ОАЭ».
+    expect((await service.marksFor('UAE', [{ key: 'k', name: 'Burj Al Arab' }])).size).toBe(0);
+    expect((await service.marksFor('ОАЭ', [{ key: 'k', name: 'Burj Al Arab' }])).size).toBe(1);
+    expect(await service.marksFor('Турция', [])).toEqual(new Map());
+  });
+
+  it('reads no row switched off', async () => {
+    await db
+      .update(priorityHotels)
+      .set({ active: false })
+      .where(eq(priorityHotels.name, 'LAGO HOTEL'));
+    try {
+      expect((await service.marksFor('Турция', [{ key: 'k', name: 'Lago Hotel' }])).size).toBe(0);
+    } finally {
+      await db
+        .update(priorityHotels)
+        .set({ active: true })
+        .where(eq(priorityHotels.name, 'LAGO HOTEL'));
+    }
+    expect((await service.marksFor('Турция', [{ key: 'k', name: 'Lago Hotel' }])).size).toBe(1);
+  });
+
+  it('gives the note of the hotel of an offer by the country of its search', async () => {
+    const [search] = await db
+      .insert(searches)
+      .values({
+        query: {
+          departure: 'Бишкек',
+          country: 'Турция',
+          resorts: [],
+          checkIn: { from: '2026-12-01', to: '2026-12-01' },
+          nights: { from: 7, to: 7 },
+          adults: 2,
+          childrenAges: [],
+          meals: [],
+          stars: [],
+        },
+        queryHash: 'priority-hotels-note',
+        partial: false,
+        resultCount: 0,
+        supplierResults: [],
+        durationMs: 1,
+      })
+      .returning();
+    searchIds.push(search!.id);
+
+    expect(await service.noteFor({ searchId: search!.id, hotelName: 'Lago Hotel' })).toBe(
+      'турфирма советует в первую очередь; премиум',
+    );
+    expect(await service.noteFor({ searchId: search!.id, hotelName: 'Other Hotel' })).toBeNull();
+    expect(
+      await service.noteFor({
+        searchId: '01923d4e-0000-7000-8000-000000000000',
+        hotelName: 'Lago Hotel',
+      }),
+    ).toBeNull();
+  });
+});
+```
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/test/hotel-matches.int-spec.ts', [
+    ("    await db.delete(hotelLinks).where(inArray(hotelLinks.externalId, ['9002', '9003']));\n    await db.delete(offers).where(eq(offers.searchId, search.id));\n",
+     "    // The hotels of the agency's list beyond `max`, and the names of the hotels (stage 10, part 1).\n"
+     "    expect(\n"
+     "      (\n"
+     "        await store.aiCandidates(search.id, {\n"
+     "          ...options,\n"
+     "          max: 1,\n"
+     "          alsoHotels: [`${ids.kompas}:9003`, `${ids.kompas}:9002`],\n"
+     "        })\n"
+     "      ).map((row) => row.rank),\n"
+     "    ).toEqual([1, 3, 5]);\n"
+     "    expect(\n"
+     "      (await store.aiCandidates(search.id, { ...options, max: 1, alsoHotels: [] })).map(\n"
+     "        (row) => row.rank,\n"
+     "      ),\n"
+     "    ).toEqual([1]);\n"
+     "    expect(await store.hotelNames(search.id)).toEqual([\n"
+     "      { key: `${ids.kompas}:9001`, name: 'Hotel 9001' },\n"
+     "      { key: `${ids.kompas}:9002`, name: 'Hotel 9002' },\n"
+     "      { key: `${ids.kompas}:9003`, name: 'Hotel 9003' },\n"
+     "    ]);\n"
+     "    await db.delete(hotelLinks).where(inArray(hotelLinks.externalId, ['9002', '9003']));\n    await db.delete(offers).where(eq(offers.searchId, search.id));\n"),
+])
+edit('apps/api/test/search.int-spec.ts', [
+    ("import { KompasPages } from '../src/hotels/kompas-pages.js';\n",
+     "import { KompasPages } from '../src/hotels/kompas-pages.js';\nimport { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';\n"),
+    ("  offers,\n  searches,\n",
+     "  offers,\n  priorityHotels,\n  searches,\n"),
+    ("  'search.supplierConcurrency': number;\n  'business.kgsRates': KgsRates;\n}\n",
+     "  'search.supplierConcurrency': number;\n  'search.priorityPlaces': number;\n  'business.kgsRates': KgsRates;\n}\n"),
+    ("  'search.supplierConcurrency': 2,\n",
+     "  'search.supplierConcurrency': 2,\n  'search.priorityPlaces': 4,\n"),
+    ("      app.get(KompasPages),\n      app.get(HotelLinks),\n    );\n  };\n",
+     "      app.get(KompasPages),\n      app.get(HotelLinks),\n      app.get(PriorityHotels),\n    );\n  };\n"),
+    ("  describe('a country spelled another way, of a supplier switched off (stage 9, part 3)', () => {\n",
+     "  it('gives the agency hotels their places, and leaves out one for adults only with a child (stage 10, part 1)', async () => {\n"
+     "    await db.insert(priorityHotels).values([\n"
+     "      { country: 'Турция', name: 'Kompas Five', first: true, segment: 'premium', note: 'тест' },\n"
+     "      { country: 'Турция', name: 'Kompas Four', adultsOnlyFrom: 18 },\n"
+     "    ]);\n"
+     "    try {\n"
+     "      answer(kompasFake, [\n"
+     "        { hotelKey: '1009', hotel: 'Kompas Cheap', price: 300, fields: { id: '0x9a' } },\n"
+     "        { hotelKey: '1001', hotel: 'Kompas Five', price: 900, fields: { id: '0x5a' } },\n"
+     "        { hotelKey: '1002', hotel: 'Kompas Four', price: 500, fields: { id: '0x4a' } },\n"
+     "      ]);\n"
+     "\n"
+     "      const found = await serviceWith().search(\n"
+     "        { ...QUERY, checkIn: { from: daysFromToday(45), to: daysFromToday(51) } },\n"
+     "        { forAi: true, pageSize: 5 },\n"
+     "      );\n"
+     "\n"
+     "      if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);\n"
+     "      searchIds.push(found.searchId);\n"
+     "      // The party has a child of 5: Kompas Four takes adults from 18.\n"
+     "      expect(found.offers.map((offer) => [offer.hotel, found.picks?.[offer.id]])).toEqual([\n"
+     "        ['Kompas Cheap', 'cheapest'],\n"
+     "        ['Crystal Four', 'cheapest'],\n"
+     "        ['Kompas Five', 'agency_pick'],\n"
+     "        ['Crystal Roubles', 'more'],\n"
+     "      ]);\n"
+     "      const five = found.offers.find((offer) => offer.hotel === 'Kompas Five')!;\n"
+     "      expect(found.agencyNotes).toEqual({\n"
+     "        [five.id]: 'турфирма советует в первую очередь; премиум; тест',\n"
+     "      });\n"
+     "      // The panel's search has no notes.\n"
+     "      const panel = await results({ checkIn: { from: daysFromToday(45), to: daysFromToday(51) } });\n"
+     "      expect(panel.agencyNotes).toBeUndefined();\n"
+     "    } finally {\n"
+     "      await db\n"
+     "        .delete(priorityHotels)\n"
+     "        .where(inArray(priorityHotels.name, ['Kompas Five', 'Kompas Four']));\n"
+     "    }\n"
+     "  });\n"
+     "\n"
+     "  describe('a country spelled another way, of a supplier switched off (stage 9, part 3)', () => {\n"),
+])
+edit('apps/api/test/search-budget.int-spec.ts', [
+    ("      app.get(KompasPages),\n      app.get(HotelLinks),\n    ).search(query);\n",
+     "      app.get(KompasPages),\n      app.get(HotelLinks),\n      app.get(PriorityHotels),\n    ).search(query);\n"),
+    ("import { KompasPages } from '../src/hotels/kompas-pages.js';\n",
+     "import { KompasPages } from '../src/hotels/kompas-pages.js';\nimport { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';\n"),
+])
+print('edited')
+PY
+```
+
+Expected: `edited`. Настоящий вывод: `edited`.
+
+Run: `pnpm vitest run apps/api/test/priority-hotels.int-spec.ts apps/api/test/hotel-matches.int-spec.ts apps/api/test/search.int-spec.ts`
+
+Expected: FAIL — нет `priority-hotels.js`, `hotelNames`, `alsoHotels`, `agencyNotes`. Настоящий вывод: `Error: Cannot find module '../src/priority-hotels/priority-hotels.js'`, `Test Files  3 failed (3)`.
+
+- [ ] **Step 2: Отметки справочника**
+
+Создайте `apps/api/src/priority-hotels/priority-hotels.ts`:
+
+```ts
+import type { PriorityHotelMark, SearchQuery } from '@amin/contracts';
+import { Injectable } from '@nestjs/common';
+import { asc, eq, sql } from 'drizzle-orm';
+import type { Db } from '../db/client.js';
+import { InjectDb } from '../db/database.module.js';
+import { priorityHotels, searches, supplierCountries } from '../db/schema.js';
+import { looseName } from '../search/search-catalog.js';
+import { agencyNote, markOf, PriorityMatcher, type PriorityRow } from './priority-match.js';
+
+/** What the agency's list says of a hotel of a search. */
+export interface PriorityHit {
+  mark: PriorityHotelMark;
+  adultsOnlyFrom: number | null;
+  /** For the model (`agency_note`): agencyNote. */
+  note: string;
+}
+
+/** The columns of a row the matching reads. */
+const ROW = {
+  id: priorityHotels.id,
+  country: priorityHotels.country,
+  name: priorityHotels.name,
+  kind: priorityHotels.kind,
+  aliases: priorityHotels.aliases,
+  first: priorityHotels.first,
+  last: priorityHotels.last,
+  segment: priorityHotels.segment,
+  adultsOnlyFrom: priorityHotels.adultsOnlyFrom,
+  note: priorityHotels.note,
+};
+
+/**
+ * The names a country goes by (stage 10, part 1), loosely (looseName: «Тайланд» is «Таиланд»): the
+ * name given, and every name and Latin name of the active rows of the suppliers' catalogs that share
+ * a name with them («Турция» and «Turkey»). `rows` — the countries of the catalogs.
+ */
+export function countryNames(
+  country: string,
+  rows: readonly { name: string; latinName: string | null }[],
+): Set<string> {
+  const names = new Set([looseName(country)]);
+  const own = rows.map((row) =>
+    [row.name, row.latinName].filter((name) => name !== null).map(looseName),
+  );
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const spellings of own) {
+      if (!spellings.some((name) => names.has(name))) continue;
+      for (const name of spellings) {
+        if (!names.has(name)) {
+          names.add(name);
+          grown = true;
+        }
+      }
+    }
+  }
+  return names;
+}
+
+/**
+ * The agency's list for the search and the tools of the AI (stage 10, part 1): the marks of the
+ * hotels of a search, by the key of each hotel (`hotel_key`, or `<supplier_id>:<external_id>`), by
+ * any of its names (PriorityMatcher, the switched-on rows of the country in the order of the list:
+ * country, resort, name); and the note of the hotel of an offer. Read anew every time: a few
+ * hundred rows.
+ */
+@Injectable()
+export class PriorityHotels {
+  constructor(@InjectDb() private readonly db: Db) {}
+
+  /** The switched-on rows of a country, by its names in the catalogs. */
+  async rowsOf(country: string): Promise<PriorityRow[]> {
+    const [catalog, rows] = await Promise.all([
+      this.db
+        .select({ name: supplierCountries.name, latinName: supplierCountries.latinName })
+        .from(supplierCountries)
+        .where(sql`${supplierCountries.active}`),
+      this.db
+        .select(ROW)
+        .from(priorityHotels)
+        .where(eq(priorityHotels.active, true))
+        .orderBy(
+          asc(priorityHotels.country),
+          sql`${priorityHotels.resort} nulls first`,
+          asc(priorityHotels.name),
+          asc(priorityHotels.id),
+        ),
+    ]);
+    const names = countryNames(country, catalog);
+    return rows.filter((row) => names.has(looseName(row.country)));
+  }
+
+  /** The marks of the hotels of a search in `country`: a key absent — not in the list. */
+  async marksFor(
+    country: string,
+    hotels: readonly { key: string; name: string }[],
+  ): Promise<Map<string, PriorityHit>> {
+    const marks = new Map<string, PriorityHit>();
+    if (hotels.length === 0) return marks;
+    const rows = await this.rowsOf(country);
+    if (rows.length === 0) return marks;
+    const matcher = new PriorityMatcher(rows);
+    for (const hotel of hotels) {
+      if (marks.has(hotel.key)) continue;
+      const row = matcher.match(hotel.name);
+      if (row === undefined) continue;
+      marks.set(hotel.key, {
+        mark: markOf(row),
+        adultsOnlyFrom: row.adultsOnlyFrom,
+        note: agencyNote(row),
+      });
+    }
+    return marks;
+  }
+
+  /** What the agency says of the hotel of an offer (`get_offer_details`); null — nothing. */
+  async noteFor(offer: { searchId: string; hotelName: string }): Promise<string | null> {
+    const [search] = await this.db
+      .select({ query: searches.query })
+      .from(searches)
+      .where(eq(searches.id, offer.searchId))
+      .limit(1);
+    if (search === undefined) return null;
+    const query: SearchQuery = search.query;
+    const marks = await this.marksFor(query.country, [{ key: 'offer', name: offer.hotelName }]);
+    return marks.get('offer')?.note ?? null;
+  }
+}
+```
+
+- [ ] **Step 3: Кандидаты, подборка, модуль**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/search/search-store.ts', [
+    ("import { and, asc, between, desc, eq, getTableColumns, gt, sql } from 'drizzle-orm';\n",
+     "import { and, asc, between, desc, eq, getTableColumns, gt, inArray, sql } from 'drizzle-orm';\n"),
+    ("const ratedAtLeast = (score: number) => sql`coalesce((\n",
+     "/** The key of the hotel of an offer: its `hotel_key`, or its own (an offer stored before 5c). */\n"
+     "const hotelKeyOfOffer = sql<string>`coalesce(${offers.hotelKey}, ${offers.supplierId}::text || ':' || ${offers.hotelExternalId})`;\n"
+     "\n"
+     "const ratedAtLeast = (score: number) => sql`coalesce((\n"),
+    ("   * (the rating the list of stage 6, part 5i put first).\n   */\n  async aiCandidates(\n    searchId: string,\n    options: { perHotel: number; max: number; score: number },\n  ): Promise<(StoredOffer & { rated: boolean })[]> {\n    return this.db\n",
+     "   * (the rating the list of stage 6, part 5i put first). `alsoHotels` (stage 10, part 1: the hotels\n"
+     "   * of the agency's list, dearer than most) — the `perHotel` cheapest offers of these hotels too,\n"
+     "   * beyond `max`; the order by price stays.\n"
+     "   */\n"
+     "  async aiCandidates(\n"
+     "    searchId: string,\n"
+     "    options: { perHotel: number; max: number; score: number; alsoHotels?: readonly string[] },\n"
+     "  ): Promise<(StoredOffer & { rated: boolean })[]> {\n"
+     "    const cheapest = await this.#candidates(searchId, options).limit(options.max);\n"
+     "    const also = options.alsoHotels ?? [];\n"
+     "    if (also.length === 0) return cheapest;\n"
+     "    const more = await this.#candidates(searchId, options).where(\n"
+     "      and(this.#candidatesOf(searchId, options.perHotel), inArray(hotelKeyOfOffer, [...also])),\n"
+     "    );\n"
+     "    const byId = new Map(cheapest.map((offer) => [offer.id, offer]));\n"
+     "    for (const offer of more) byId.set(offer.id, offer);\n"
+     "    return [...byId.values()].sort((one, other) => one.rank - other.rank);\n"
+     "  }\n"
+     "\n"
+     "  /**\n"
+     "   * The hotels of a search by their names (stage 10, part 1: matched with the agency's list): each\n"
+     "   * key of a hotel with each name its offers give it, in the order of the keys and the names.\n"
+     "   */\n"
+     "  async hotelNames(searchId: string): Promise<{ key: string; name: string }[]> {\n"
+     "    return this.db\n"
+     "      .selectDistinct({ key: hotelKeyOfOffer, name: offers.hotelName })\n"
+     "      .from(offers)\n"
+     "      .where(eq(offers.searchId, searchId))\n"
+     "      .orderBy(hotelKeyOfOffer, offers.hotelName);\n"
+     "  }\n"
+     "\n"
+     "  /** The offers among the `perHotel` cheapest of their hotel, cheapest first, with `rated`. */\n"
+     "  #candidates(searchId: string, options: { perHotel: number; score: number }) {\n"
+     "    return this.db\n"),
+    ("      .where(\n        and(\n          eq(offers.searchId, searchId),\n          sql`${offers.rank} in (select ranked.rank from (select o.rank, row_number() over (partition by coalesce(o.hotel_key, o.supplier_id::text || ':' || o.hotel_external_id) order by o.rank) as place from offers o where o.search_id = ${searchId}) ranked where ranked.place <= ${options.perHotel})`,\n        ),\n      )\n      .orderBy(asc(offers.rank))\n      .limit(options.max);\n  }\n",
+     "      .where(this.#candidatesOf(searchId, options.perHotel))\n"
+     "      .orderBy(asc(offers.rank))\n"
+     "      .$dynamic();\n"
+     "  }\n"
+     "\n"
+     "  #candidatesOf(searchId: string, perHotel: number) {\n"
+     "    return and(\n"
+     "      eq(offers.searchId, searchId),\n"
+     "      sql`${offers.rank} in (select ranked.rank from (select o.rank, row_number() over (partition by coalesce(o.hotel_key, o.supplier_id::text || ':' || o.hotel_external_id) order by o.rank) as place from offers o where o.search_id = ${searchId}) ranked where ranked.place <= ${perHotel})`,\n"
+     "    );\n"
+     "  }\n"),
+])
+edit('apps/api/src/search/search.service.ts', [
+    ("import { KompasPages } from '../hotels/kompas-pages.js';\n",
+     "import { KompasPages } from '../hotels/kompas-pages.js';\nimport { PriorityHotels } from '../priority-hotels/priority-hotels.js';\n"),
+    ("    @Inject(HotelLinks) private readonly links: Pick<HotelLinks, 'linksFor'>,\n  ) {}\n",
+     "    @Inject(HotelLinks) private readonly links: Pick<HotelLinks, 'linksFor'>,\n"
+     "    @Inject(PriorityHotels) private readonly priority: Pick<PriorityHotels, 'marksFor'>,\n"
+     "  ) {}\n"),
+    ("            .then((offers) => ({ offers, picks: undefined })),\n",
+     "            .then((offers) => ({ offers, picks: undefined, agencyNotes: undefined })),\n"),
+    ("    const { offers, picks } = page;\n",
+     "    const { offers, picks, agencyNotes } = page;\n"),
+    ("      ...(picks === undefined ? {} : { picks }),\n    };\n",
+     "      ...(picks === undefined ? {} : { picks }),\n"
+     "      ...(agencyNotes === undefined || Object.keys(agencyNotes).length === 0\n"
+     "        ? {}\n"
+     "        : { agencyNotes }),\n"
+     "    };\n"),
+    ("  /**\n   * The AI's list (stage 9, part 3): picked by pickOffers from the cheapest offers of each hotel,\n   * by price, with why each is in it.\n   */\n  async #aiPage(\n    search: Search,\n    limit: number,\n  ): Promise<{ offers: StoredOffer[]; picks: Record<string, OfferPickReason> }> {\n    const candidates = await this.store.aiCandidates(search.id, {\n      perHotel: AI_OFFERS_PER_HOTEL,\n      max: AI_CANDIDATES_MAX,\n      score: PREFERRED_REVIEW_SCORE,\n    });\n",
+     "  /**\n"
+     "   * The AI's list (stage 9, part 3): picked by pickOffers from the cheapest offers of each hotel,\n"
+     "   * by price, with why each is in it. Stage 10, part 1: the hotels of the agency's list among them\n"
+     "   * (their cheapest offers too, however dear), with their marks, `search.priorityPlaces` places and\n"
+     "   * the children of the search; what the agency says of each listed hotel of its list.\n"
+     "   */\n"
+     "  async #aiPage(\n"
+     "    search: Search,\n"
+     "    limit: number,\n"
+     "  ): Promise<{\n"
+     "    offers: StoredOffer[];\n"
+     "    picks: Record<string, OfferPickReason>;\n"
+     "    agencyNotes: Record<string, string>;\n"
+     "  }> {\n"
+     "    const [names, agencyPlaces] = await Promise.all([\n"
+     "      this.store.hotelNames(search.id),\n"
+     "      this.settings.get('search.priorityPlaces'),\n"
+     "    ]);\n"
+     "    const marks = await this.priority.marksFor(search.query.country, names);\n"
+     "    const candidates = await this.store.aiCandidates(search.id, {\n"
+     "      perHotel: AI_OFFERS_PER_HOTEL,\n"
+     "      max: AI_CANDIDATES_MAX,\n"
+     "      score: PREFERRED_REVIEW_SCORE,\n"
+     "      alsoHotels: [...marks.keys()],\n"
+     "    });\n"
+     "    const keyOf = (offer: StoredOffer) =>\n"
+     "      offer.hotelKey ?? `${offer.supplierId}:${offer.hotelExternalId}`;\n"),
+    ("        hotel: offer.hotelKey ?? `${offer.supplierId}:${offer.hotelExternalId}`,\n",
+     "        hotel: keyOf(offer),\n"),
+    ("        block: isBlockTour(readOfferRaw(offer.raw).tour ?? ''),\n        stored: offer,\n      })),\n      {\n        limit,\n        party: search.query.adults + search.query.childrenAges.length,\n        starsAsked: search.query.stars,\n        mealAsked: search.query.meals.length > 0,\n      },\n    );\n    return {\n      offers: picked.map(({ offer }) => offer.stored),\n      picks: Object.fromEntries(picked.map(({ offer, why }) => [offer.id, why])),\n    };\n",
+     "        block: isBlockTour(readOfferRaw(offer.raw).tour ?? ''),\n"
+     "        agency: marks.get(keyOf(offer))?.mark ?? null,\n"
+     "        adultsFrom: marks.get(keyOf(offer))?.adultsOnlyFrom ?? null,\n"
+     "        stored: offer,\n"
+     "      })),\n"
+     "      {\n"
+     "        limit,\n"
+     "        party: search.query.adults + search.query.childrenAges.length,\n"
+     "        starsAsked: search.query.stars,\n"
+     "        mealAsked: search.query.meals.length > 0,\n"
+     "        agencyPlaces,\n"
+     "        childrenAges: search.query.childrenAges,\n"
+     "      },\n"
+     "    );\n"
+     "    const agencyNotes: Record<string, string> = {};\n"
+     "    for (const { offer } of picked) {\n"
+     "      const hit = marks.get(keyOf(offer.stored));\n"
+     "      if (hit !== undefined) agencyNotes[offer.id] = hit.note;\n"
+     "    }\n"
+     "    return {\n"
+     "      offers: picked.map(({ offer }) => offer.stored),\n"
+     "      picks: Object.fromEntries(picked.map(({ offer, why }) => [offer.id, why])),\n"
+     "      agencyNotes,\n"
+     "    };\n"),
+])
+edit('apps/api/src/search/search-core.module.ts', [
+    ("import { HotelsModule } from '../hotels/hotels.module.js';\n",
+     "import { HotelsModule } from '../hotels/hotels.module.js';\nimport { PriorityHotels } from '../priority-hotels/priority-hotels.js';\n"),
+    ("    HotelFinder,\n    { provide: SEARCH_DEADLINE, useValue: SEARCH_DEADLINE_MS },\n",
+     "    HotelFinder,\n    PriorityHotels,\n    { provide: SEARCH_DEADLINE, useValue: SEARCH_DEADLINE_MS },\n"),
+    ("    HotelFinder,\n    HotelsModule,\n  ],\n",
+     "    HotelFinder,\n    HotelsModule,\n    PriorityHotels,\n  ],\n"),
+    (" * customer names (stage 9, part 1: HotelFinder) — `find_hotel_tours`.\n */\n",
+     " * customer names (stage 9, part 1: HotelFinder) — `find_hotel_tours`; the agency's list of hotels\n"
+     " * (stage 10, part 1: PriorityHotels) — the AI's list of a search and `get_offer_details`.\n */\n"),
+])
+print('edited')
+PY
+```
+
+Expected: `edited`. Настоящий вывод: `edited`.
+
+- [ ] **Step 4: Проверить**
+
+Run: `pnpm vitest run apps/api/test/priority-hotels.int-spec.ts apps/api/test/hotel-matches.int-spec.ts apps/api/test/search.int-spec.ts apps/api/test/search-budget.int-spec.ts && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json`
+
+Expected: PASS. Настоящий вывод: `Test Files  4 passed (4)`, `Tests  47 passed (47)`; типы — код 0. Отступление: формат Prettier двух новых файлов.
+
+- [ ] **Step 5: Коммит**
+
+```bash
+git add apps/api docs/superpowers/plans/2026-11-17-stage-10/01-priority-hotels.md
+git commit -q -m "feat(search): the AI's list gives the hotels of the agency their places, with what the agency says of them
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: (заполняется при применении).
