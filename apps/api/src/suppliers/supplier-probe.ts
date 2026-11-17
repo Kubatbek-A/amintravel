@@ -32,9 +32,12 @@ import {
  * its host (with and without the port). No value of an answer is ever copied into it.
  */
 
-/** `--supplier N --departure ID --country ID --from YYYY-MM-DD --days N --nights N --details N`. */
+/**
+ * `--supplier N --departure ID --country ID --from YYYY-MM-DD --days N --nights N --details N
+ * --contents N`.
+ */
 export const SUPPLIER_PROBE_USAGE =
-  'usage: supplier-probe --supplier <N> [--departure <id>] [--country <id>] [--from <YYYY-MM-DD>] [--days <1-31>] [--nights <1-30>] [--details <1-5>]';
+  'usage: supplier-probe --supplier <N> [--departure <id>] [--country <id>] [--from <YYYY-MM-DD>] [--days <1-31>] [--nights <1-30>] [--details <1-5>] [--contents <1-5>]';
 
 /** The default first departure date: two weeks ahead, when tours are on sale everywhere. */
 export const PROBE_DAYS_AHEAD = 14;
@@ -54,6 +57,7 @@ const ProbeArgsSchema = z.object({
   days: z.coerce.number().int().min(1).max(31).default(7),
   nights: z.coerce.number().int().min(1).max(30).default(7),
   details: z.coerce.number().int().min(1).max(5).optional(),
+  contents: z.coerce.number().int().min(1).max(5).optional(),
 });
 
 export interface ProbeArgs {
@@ -71,6 +75,11 @@ export interface ProbeArgs {
    * once, of the offers the search found; absent — none is read.
    */
   details?: number;
+  /**
+   * Offers whose contents are read (stage 9, part 5: the package, the flights, the paid extras): the
+   * first ones the search found; absent — none is read.
+   */
+  contents?: number;
 }
 
 export type ParsedProbeArgs = { ok: true; args: ProbeArgs } | { ok: false; message: string };
@@ -89,6 +98,7 @@ export function parseProbeArgs(argv: string[], today: string): ParsedProbeArgs {
         days: { type: 'string' },
         nights: { type: 'string' },
         details: { type: 'string' },
+        contents: { type: 'string' },
       },
       strict: true,
       allowPositionals: false,
@@ -100,7 +110,7 @@ export function parseProbeArgs(argv: string[], today: string): ParsedProbeArgs {
   if (!result.success) {
     return { ok: false, message: `${z.prettifyError(result.error)}\n${SUPPLIER_PROBE_USAGE}` };
   }
-  const { supplier, departure, country, from, days, nights, details } = result.data;
+  const { supplier, departure, country, from, days, nights, details, contents } = result.data;
   const first = from ?? addDays(today, PROBE_DAYS_AHEAD);
   const args: ProbeArgs = {
     supplier,
@@ -110,6 +120,7 @@ export function parseProbeArgs(argv: string[], today: string): ParsedProbeArgs {
   if (departure !== undefined) args.departureId = departure;
   if (country !== undefined) args.countryId = country;
   if (details !== undefined) args.details = details;
+  if (contents !== undefined) args.contents = contents;
   return { ok: true, args };
 }
 
@@ -156,7 +167,8 @@ export type ProbeStepName =
   | 'search'
   | 'search page 2'
   | 'recheck'
-  | 'hotel details';
+  | 'hotel details'
+  | 'offer contents';
 
 /**
  * What the description of one hotel came to (`--details`): numbers and yes/no only — no text, no
@@ -179,6 +191,17 @@ export interface ProbeHotelDetails {
   skippedPhotos: number;
 }
 
+/**
+ * What an offer was said to be made of (`--contents`, stage 9, part 5): how many lines of the
+ * package, flights there and back and paid extras the adapter read; null — not said. Numbers only.
+ */
+export interface ProbeOfferContents {
+  items: number | null;
+  there: number | null;
+  back: number | null;
+  extras: number | null;
+}
+
 /** One method of the adapter: what it made of the answers. */
 export interface ProbeStep {
   step: ProbeStepName;
@@ -196,6 +219,8 @@ export interface ProbeStep {
   status?: 'same' | 'changed' | 'unavailable';
   /** What the description of the hotel came to (`hotel details`, when the supplier had one). */
   hotel?: ProbeHotelDetails;
+  /** What the offer is made of (`offer contents`). */
+  contents?: ProbeOfferContents;
   error?: ProbeError;
 }
 
@@ -465,6 +490,38 @@ export async function probeSupplier(
     }
   }
 
+  /**
+   * `SearchTour_PACKET`, `FreightMonitor_FREIGHTSBYPACKET` and `SearchTour_ADDITIONAL_SERVICES` of
+   * the first `count` offers (`--contents`), in the currency of each price.
+   */
+  async function offerContents(offers: readonly SupplierOffer[], count: number): Promise<void> {
+    if (offers.length === 0) {
+      skip('offer contents');
+      return;
+    }
+    const size = (list: readonly unknown[] | null) => (list === null ? null : list.length);
+    for (const offer of offers.slice(0, count)) {
+      const currencyId = offer.details['currencyId'];
+      await step(
+        'offer contents',
+        () =>
+          adapter.getOfferContents({
+            externalId: offer.externalId,
+            ...(typeof currencyId === 'string' ? { currencyId } : {}),
+          }),
+        (said) => ({
+          count: 1,
+          contents: {
+            items: size(said.items),
+            there: size(said.there),
+            back: size(said.back),
+            extras: size(said.extras),
+          },
+        }),
+      );
+    }
+  }
+
   const report: ProbeReport = {
     supplier: supplierCode,
     startedAt: startedAt.toISOString(),
@@ -541,6 +598,7 @@ export async function probeSupplier(
         );
       }
       if (args.details !== undefined) await hotelDetails(found?.items ?? [], args.details);
+      if (args.contents !== undefined) await offerContents(found?.items ?? [], args.contents);
     }
   }
   report.ms = Math.round(performance.now() - started);
