@@ -641,6 +641,33 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(description).toContain('отдельную кровать ребёнку и семейный номер не обещай');
   });
 
+  it('does not tell the model of a bed of its own for one adult and a child: two places of a room for two (stage 9, part 6b)', async () => {
+    const pair = {
+      ...OFFER,
+      room: 'DELUXE (DOUBLE BED)',
+      adults: 1,
+      childrenAges: [4],
+      price: 1_800,
+    };
+
+    const result = await toolsFinding({
+      ...resultsOf([pair]),
+      choices: {
+        [pair.id]: {
+          why: [],
+          childBed: 'yes',
+          familyRoom: null,
+          minuses: [],
+          cheaper: null,
+          variants: 10,
+        },
+      },
+    }).call('search_tours', search, context);
+
+    const [first] = result.output['offers'] as { room_choice: { suits: string[] } }[];
+    expect(first!.room_choice.suits).toEqual([]);
+  });
+
   it('sends Instagram the short list in parts, and gives the model only the offers listed (stage 9, part 3)', async () => {
     const many = Array.from({ length: 16 }, (_, at) => ({
       ...OFFER,

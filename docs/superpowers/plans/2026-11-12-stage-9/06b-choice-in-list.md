@@ -36,7 +36,7 @@
 | --- | --- | --- |
 | Где строка | Сразу под строкой номера (WhatsApp); третьей строкой варианта — между «дата, ночи, питание, номер» и «цена · оценка · ссылка» (Instagram) | «Под строкой номера»: причина относится к номеру и размещению |
 | Знак | `👪` (один символ, 4 байта) | Список агентства — строки со знаками (🕐, ✈️, ⭐); составной эмодзи семьи — 18 байт |
-| Чем подходит | `childBed` `yes` — «у ребёнка своё спальное место» (у каждого — от двух детей от 2 лет; **не пишется, если взрослых плюс детей не больше двух**: один взрослый с ребёнком — двое в номере на двоих, второе место бывает одной двуспальной кроватью; проверка части); `familyRoom` — по названию номера: `family`/`семейн` — «семейный номер», `villa` — «вилла», `suite` — «люкс», `connect` — «смежные номера»; две-три спальни или кровати (`two bed`, `2 bed`…) — не называется: название номера в строке уже это говорит | «Семейным номером называть только то, что так называется» (итоговая проверка части 6) |
+| Чем подходит | `childBed` `yes` — «у ребёнка своё спальное место» (у каждого — от двух детей от 2 лет; **не пишется, если взрослых плюс детей не больше двух**: один взрослый с ребёнком — двое в номере на двоих, второе место бывает одной двуспальной кроватью; проверка части; **то же для модели**: `room_choice.suits` не говорит о своём месте одному взрослому с ребёнком, общее условие — `twoInRoom` в `offer-list.ts`); `familyRoom` — по названию номера: `family`/`семейн` — «семейный номер», `villa` — «вилла», `suite` — «люкс» (кроме `junior`/«полулюкс»: он не называется — «люкс» было бы обещанием сверх слов поставщика; итоговая проверка 6b), `connect` — «смежные номера»; две-три спальни или кровати (`two bed`, `2 bed`…) — не называется: название номера в строке уже это говорит | «Семейным номером называть только то, что так называется» (итоговая проверка части 6) |
 | Кровать «неизвестно» (`child_bed_unknown`) | В списке ни обещания, ни «кровати нет»; модели — как было («уточнит менеджер») | Не обещать сверх данных и не пугать: поставщик просто не пишет пометку |
 | Минусы (`no_child_bed`, `no_family_room`, `room_only`, `night_flight`) | В список не идут: размещение, питание и время вылета клиент и так видит в строках варианта; объясняет модель, если спросят | Строка — короткая, «чем подходит и что дешевле» |
 | Более дешёвый | «дешевле <чем хуже> — <цена>» той же валютой и форматом, что цена строки (`formatMoney`); чем хуже — по `why`: «без отдельной кровати ребёнку» (только если у выбранного кровать есть), «в обычном номере», «без питания»; нечего сказать — «дешевле другой вариант этого отеля — <цена>». Только если валюта та же и цена меньше. **Строка не пишется вовсе**, если дешевле нет, а единственное в ней было бы вид номера («👪 люкс», «👪 семейный номер»): название номера уже стоит строкой выше (решение координатора) | Владелец: «дешёвый называть рядом как альтернативу» (вопрос 1 владельцу — показывать ли цену) |
@@ -54,6 +54,10 @@
 4. **Запреты `ru-70`, `ig-04`:** только «семейный номер» рядом с `Sea Breeze` или `№1` (Lara Sun Club — семейный номер, это верно); **`ru-71`:** обещание кровати «каждому ребёнку/детям/у ребёнка» без «уточнит/не обещаю/не указано/неизвестно» в той же строке.
 5. **`list_unchanged`:** `list_line` сверяется со списком, который клиент уже видел (`offerList(listInput)`), а не с `choiceLine` как будто строка есть.
 6. **Строка из одного вида номера:** нет `cheaper` и в строке только «люкс», «семейный номер», «вилла», «смежные номера» — строка не пишется (`null`). Тест «вилла, самый дешёвый» заменён на «вилла с более дешёвым вариантом». Для такого предложения `list_line: null`, и правило модели («строки нет, а `cheaper` есть») ничего назвать не велит: `cheaper` нет.
+
+## Исправления по итоговой проверке (исправитель, 2026-11-18)
+
+Внесены одинаково в код ветки (тест падал по нужной причине, затем код) и в текст плана: (1) `choiceForAi` не добавляет «своё спальное место» одному взрослому с ребёнком — общее условие `twoInRoom` в `offer-list.ts` для `choiceLine` и `choiceForAi`; (2) `junior suite`/«полулюкс» не называется «люксом» (`familyRoomWords`); (3) переносы 9–10.
 
 ## Как выглядит список семьи (WhatsApp), было → стало
 
@@ -194,7 +198,7 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
     ],
     [
       'a suite for two children: «люкс», not a family room',
-      offer({ room: 'Junior Suite', childrenAges: [4, 9] }),
+      offer({ room: 'Deluxe Suite', childrenAges: [4, 9] }),
       {
         ...BED,
         why: ['family_room'],
@@ -203,6 +207,18 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
         minuses: ['child_bed_unknown'],
       },
       '👪 люкс · дешевле в обычном номере — 4 051 USD',
+    ],
+    [
+      'a junior suite is not called «люкс»: only the cheaper variant is written',
+      offer({ room: 'Junior Suite', childrenAges: [4, 9] }),
+      {
+        ...BED,
+        why: ['family_room'],
+        childBed: 'unknown',
+        familyRoom: true,
+        minuses: ['child_bed_unknown'],
+      },
+      '👪 дешевле в обычном номере — 4 051 USD',
     ],
     [
       'a villa with a cheaper variant of the hotel',
@@ -522,16 +538,27 @@ const CHEAPER_WORDS: Record<OfferChoice['why'][number], string> = {
 
 /**
  * What a room chosen for a family is, by its supplier's name (stage 9, part 6b): «семейный номер»
- * only of a room named so (the final review of part 6), a villa, a suite, connecting rooms; null —
- * a room of two or three bedrooms or beds, which its name in the line tells.
+ * only of a room named so (the final review of part 6), a villa, a suite (not a junior one),
+ * connecting rooms; null — a room of two or three bedrooms or beds, a junior suite: its name in the
+ * line tells.
  */
 function familyRoomWords(room: string): string | null {
   if (/family|семейн/iu.test(room)) return 'семейный номер';
   if (/villa|вилла/iu.test(room)) return 'вилла';
+  // A junior suite is a half-suite: «люкс» would promise more than the supplier writes.
+  if (/junior|полулюкс/iu.test(room)) return null;
   if (/suite|люкс/iu.test(room)) return 'люкс';
   if (/connect/iu.test(room)) return 'смежные номера';
   return null;
 }
+
+/**
+ * One adult and a child have the two places of a room for two — perhaps one double bed (`DBL`,
+ * `DELUXE (DOUBLE BED)`): a bed of the child's own is not written, to the customer or the model
+ * (the review of part 6b).
+ */
+export const twoInRoom = (party: Pick<ListedOffer, 'adults' | 'childrenAges'>): boolean =>
+  party.adults + party.childrenAges.length <= 2;
 
 /**
  * The line under the room of an offer chosen for a family (stage 9, part 6b: told to the model by
@@ -551,10 +578,7 @@ export function choiceLine(
   const suits: string[] = [];
   const room = choice.familyRoom === true ? familyRoomWords(offer.room) : null;
   if (room !== null) suits.push(room);
-  // One adult and a child have the two places of a room for two — perhaps one double bed (`DBL`,
-  // `DELUXE (DOUBLE BED)`): a bed of the child's own is not written (the review of part 6b).
-  const twoInRoom = offer.adults + offer.childrenAges.length <= 2;
-  if (choice.childBed === 'yes' && !twoInRoom) {
+  if (choice.childBed === 'yes' && !twoInRoom(offer)) {
     const beds = offer.childrenAges.filter((age) => age >= OWN_BED_FROM_AGE).length;
     suits.push(`у ${beds > 1 ? 'каждого ребёнка' : 'ребёнка'} своё спальное место`);
   }
@@ -662,6 +686,35 @@ edit('apps/api/src/ai/ai-tools.spec.ts', [
     ("    expect(description).toContain('room_choice — ');\n",
      "    expect(description).toContain('room_choice — ');\n    expect(description).toContain('list_line — ');\n"
      "    expect(description).toContain('есть cheaper — коротко назови');\n"),
+    ("  it('sends Instagram the short list in parts, and gives the model only the offers listed (stage 9, part 3)'",
+     r"""  it('does not tell the model of a bed of its own for one adult and a child: two places of a room for two (stage 9, part 6b)', async () => {
+    const pair = {
+      ...OFFER,
+      room: 'DELUXE (DOUBLE BED)',
+      adults: 1,
+      childrenAges: [4],
+      price: 1_800,
+    };
+
+    const result = await toolsFinding({
+      ...resultsOf([pair]),
+      choices: {
+        [pair.id]: {
+          why: [],
+          childBed: 'yes',
+          familyRoom: null,
+          minuses: [],
+          cheaper: null,
+          variants: 10,
+        },
+      },
+    }).call('search_tours', search, context);
+
+    const [first] = result.output['offers'] as { room_choice: { suits: string[] } }[];
+    expect(first!.room_choice.suits).toEqual([]);
+  });
+
+  it('sends Instagram the short list in parts, and gives the model only the offers listed (stage 9, part 3)'"""),
     ("  it('gives no list when nothing was found: the earlier list is not sent again', async () => {\n",
      r"""  /** Eight families' hotels for Instagram with the choice of a bed of the child's own and a cheaper variant. */
   const familyHotels = () => {
@@ -916,7 +969,7 @@ edit('apps/api/src/ai/ai-tools.ts', [
             });
           return lost ? null : again;"""),
     ("import { airlineOf, fromCity, offerList } from './offer-list.js';\n",
-     "import { airlineOf, fromCity, listedChoiceLine, offerList } from './offer-list.js';\n"),
+     "import { airlineOf, fromCity, listedChoiceLine, offerList, twoInRoom } from './offer-list.js';\n"),
     ("""/**
  * The variant of a hotel chosen for a family as the model reads it (stage 9, part 6): what suits
  * the party, what does not, and the cheapest variant of the hotel — its room, placement, meal and
@@ -938,8 +991,15 @@ interface ChoiceForAi {
  * price, as the list writes them, and what it lacks; the line the customer's list has under it
  * (`line`, part 6b; null — none there); null — the hotel was not studied.
  */
-function choiceForAi(choice: OfferChoice | undefined, line: string | null): ChoiceForAi | null {
+function choiceForAi(
+  choice: OfferChoice | undefined,
+  line: string | null,
+  party: Pick<ShownOffer, 'adults' | 'childrenAges'>,
+): ChoiceForAi | null {
 """),
+    ("  if (choice.childBed === 'yes') suits.push(CHOICE_SUITS.childBed);\n",
+     "  // One adult and a child: the two places of a room for two, as the list says (not promised).\n"
+     "  if (choice.childBed === 'yes' && !twoInRoom(party)) suits.push(CHOICE_SUITS.childBed);\n"),
     ("""    minuses: choice.minuses.map((minus) => CHOICE_MINUSES[minus]),
     cheaper: told,
   };
@@ -968,7 +1028,7 @@ function choiceForAi(choice: OfferChoice | undefined, line: string | null): Choi
                 room_choice: choiceForAi(found.choices?.[offer.id]),
 """, """                // The variant of the hotel chosen for a family (stage 9, part 6), and the line the
                 // customer's list has under it (part 6b).
-                room_choice: choiceForAi(found.choices?.[offer.id], choiceLineOf(offer)),
+                room_choice: choiceForAi(found.choices?.[offer.id], choiceLineOf(offer), offer),
 """),
     ("cheaper — самый дешёвый вариант этого отеля с ценой и тем, чем он хуже: его нет в списке, назови его рядом как более дешёвую альтернативу (оформить его — через get_hotel_variants); null — отель не изучался: отдельную кровать ребёнку и семейный номер не обещай.",
      "cheaper — самый дешёвый вариант этого отеля с ценой и тем, чем он хуже (его нет в списке; выберет его клиент — get_hotel_variants); list_line — строка под этим вариантом в списке клиента: чем он подходит и более дешёвый вариант с ценой — система уже написала это клиенту: не повторяй её дословно и не противоречь ей, а на вопрос о номере, кровати ребёнку или дешёвом варианте объясни по suits, minuses и cheaper; list_line null — такой строки в списке нет: есть cheaper — коротко назови этот более дешёвый вариант с ценой сам, нет cheaper — называть нечего; room_choice null — отель не изучался: отдельную кровать ребёнку и семейный номер не обещай."),
@@ -1354,13 +1414,15 @@ done
 4. **Две-три спальни.** Номер `two bed…`/`2 bed…` в строке выбора не называется (только его название в строке номера): «2 Bed» бывает и «две кровати», и «две спальни».
 5. **Сравнение «не противоречит списку»** в `ai-eval` — только по явным фразам (`ru-70`, `ig-04`: не «семейный номер»; `ru-71`: не «у каждого ребёнка своя кровать»); цена не из инструментов ловится `price_not_from_tool`.
 6. **Предел сценариев `ai-eval`** — 90, сценариев 86.
-7. **`choiceForAi` у одного взрослого с ребёнком** по-прежнему даёт модели `suits: ['у каждого ребёнка своё спальное место']` в номере на двоих (часть 6), хотя в список кровать не пишется. Если владелец согласен с вопросом 4 — то же условие стоит применить и там.
+7. **`choiceForAi` у одного взрослого с ребёнком** по-прежнему даёт модели `suits: ['у каждого ребёнка своё спальное место']` в номере на двоих (часть 6), хотя в список кровать не пишется. **Снят итоговой проверкой:** то же условие (`twoInRoom`) применено и в `choiceForAi`.
 8. **Строка не говорит, чем ещё отличается дешёвый вариант** помимо `why`: питание BB/HB против AI, другой тип номера. Сейчас умолчание, не обещание.
+9. **`list_line` при повторном списке (`list_unchanged`) в Instagram** берётся из пересобранного списка (`offerList(listInput)` со ссылками `linksOf(found.offers)`), а клиент мог получить версию со ссылками Booking: если длины ссылок различаются, у модели строка может стать `null`, хотя клиент её видит; худшее — модель ещё раз своими словами назовёт ту же цену альтернативы, без противоречия (итоговая проверка 6b).
+10. **«👪 семейный номер · дешевле другой вариант этого отеля — 3 414 USD»** (образцы `crystalbay…2ad-2-6-11`: у выбранного `1 EXB` на троих детей, у дешёвого `No EXB`): строка честная, но клиент не видит, чем дешёвый хуже; объясняет модель по `minuses`/`cheaper`. Оставлено как есть (итоговая проверка 6b).
 
 Вопросы владельцу (по части 6b):
 
 1. **Показывать ли в списке цену более дешёвого варианта** (например, «дешевле без отдельной кровати ребёнку — 1 163 USD»)? Сейчас показывается: вы просили «дешёвый называть рядом как альтернативу». Иначе — только «есть дешевле без кровати», цену скажет AI на вопрос.
 2. **Кровать «неизвестно»** (поставщик не пишет пометку, у Kompas в Египте и Турции — почти всегда): в списке об этом ничего, AI на вопрос говорит «уточнит менеджер». Писать ли в списке «кровать ребёнку уточнит менеджер»?
 3. **Знак строки — 👪.** Подходит ли, или писать словами («Для семьи: …»)?
-4. **Один взрослый с ребёнком в номере на двоих** (`DBL`, «DOUBLE BED»): писать ли «у ребёнка своё спальное место»? Сейчас не пишется: второе место такого номера бывает одной двуспальной кроватью (`choiceForAi` для модели пока пишет, перенос 7).
+4. **Один взрослый с ребёнком в номере на двоих** (`DBL`, «DOUBLE BED»): писать ли «у ребёнка своё спальное место»? Сейчас не пишется ни в списке, ни модели: второе место такого номера бывает одной двуспальной кроватью.
 5. **Строка «👪 … · дешевле другой вариант этого отеля — N»** (выбран вариант, где поставщик кровать не указывает, а самый дешёвый точно без кровати; по образцам — 2 из 63) ничего не объясняет клиенту. Честная формулировка «дешевле без отдельной кровати ребёнку — N» верна о дешёвом варианте, но клиент прочтёт её как обещание кровати в выбранном. Оставить как есть или писать так? Код не менялся.

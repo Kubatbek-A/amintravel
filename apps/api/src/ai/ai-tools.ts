@@ -87,7 +87,7 @@ import {
   packageItemsForAi,
   paidExtrasForAi,
 } from './offer-contents-for-ai.js';
-import { airlineOf, fromCity, listedChoiceLine, offerList } from './offer-list.js';
+import { airlineOf, fromCity, listedChoiceLine, offerList, twoInRoom } from './offer-list.js';
 import { PromptsStore } from './prompts-store.js';
 import { functionTool } from './tool-schema.js';
 import { replyPromiseAt } from './work-hours.js';
@@ -812,10 +812,15 @@ interface ChoiceForAi {
  * price, as the list writes them, and what it lacks; the line the customer's list has under it
  * (`line`, part 6b; null — none there); null — the hotel was not studied.
  */
-function choiceForAi(choice: OfferChoice | undefined, line: string | null): ChoiceForAi | null {
+function choiceForAi(
+  choice: OfferChoice | undefined,
+  line: string | null,
+  party: Pick<ShownOffer, 'adults' | 'childrenAges'>,
+): ChoiceForAi | null {
   if (choice === undefined) return null;
   const suits: string[] = [];
-  if (choice.childBed === 'yes') suits.push(CHOICE_SUITS.childBed);
+  // One adult and a child: the two places of a room for two, as the list says (not promised).
+  if (choice.childBed === 'yes' && !twoInRoom(party)) suits.push(CHOICE_SUITS.childBed);
   if (choice.familyRoom === true) suits.push(CHOICE_SUITS.familyRoom);
   if (choice.why.includes('meal')) suits.push(CHOICE_SUITS.meal);
   const cheaper = choice.cheaper;
@@ -1284,7 +1289,7 @@ export class AiTools {
                 block_package: tour === undefined ? false : isBlockTour(tour),
                 // The variant of the hotel chosen for a family (stage 9, part 6), and the line the
                 // customer's list has under it (part 6b).
-                room_choice: choiceForAi(found.choices?.[offer.id], choiceLineOf(offer)),
+                room_choice: choiceForAi(found.choices?.[offer.id], choiceLineOf(offer), offer),
               };
             }),
             ...(await this.#dates(found.searchId, query.data.checkIn)),

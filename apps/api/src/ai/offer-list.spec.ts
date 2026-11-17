@@ -576,7 +576,7 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
     ],
     [
       'a suite for two children: «люкс», not a family room',
-      offer({ room: 'Junior Suite', childrenAges: [4, 9] }),
+      offer({ room: 'Deluxe Suite', childrenAges: [4, 9] }),
       {
         ...BED,
         why: ['family_room'],
@@ -585,6 +585,18 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
         minuses: ['child_bed_unknown'],
       },
       '👪 люкс · дешевле в обычном номере — 4 051 USD',
+    ],
+    [
+      'a junior suite is not called «люкс»: only the cheaper variant is written',
+      offer({ room: 'Junior Suite', childrenAges: [4, 9] }),
+      {
+        ...BED,
+        why: ['family_room'],
+        childBed: 'unknown',
+        familyRoom: true,
+        minuses: ['child_bed_unknown'],
+      },
+      '👪 дешевле в обычном номере — 4 051 USD',
     ],
     [
       'a villa with a cheaper variant of the hotel',

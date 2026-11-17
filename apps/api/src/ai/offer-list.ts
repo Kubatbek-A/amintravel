@@ -529,16 +529,27 @@ const CHEAPER_WORDS: Record<OfferChoice['why'][number], string> = {
 
 /**
  * What a room chosen for a family is, by its supplier's name (stage 9, part 6b): «семейный номер»
- * only of a room named so (the final review of part 6), a villa, a suite, connecting rooms; null —
- * a room of two or three bedrooms or beds, which its name in the line tells.
+ * only of a room named so (the final review of part 6), a villa, a suite (not a junior one),
+ * connecting rooms; null — a room of two or three bedrooms or beds, a junior suite: its name in the
+ * line tells.
  */
 function familyRoomWords(room: string): string | null {
   if (/family|семейн/iu.test(room)) return 'семейный номер';
   if (/villa|вилла/iu.test(room)) return 'вилла';
+  // A junior suite is a half-suite: «люкс» would promise more than the supplier writes.
+  if (/junior|полулюкс/iu.test(room)) return null;
   if (/suite|люкс/iu.test(room)) return 'люкс';
   if (/connect/iu.test(room)) return 'смежные номера';
   return null;
 }
+
+/**
+ * One adult and a child have the two places of a room for two — perhaps one double bed (`DBL`,
+ * `DELUXE (DOUBLE BED)`): a bed of the child's own is not written, to the customer or the model
+ * (the review of part 6b).
+ */
+export const twoInRoom = (party: Pick<ListedOffer, 'adults' | 'childrenAges'>): boolean =>
+  party.adults + party.childrenAges.length <= 2;
 
 /**
  * The line under the room of an offer chosen for a family (stage 9, part 6b: told to the model by
@@ -558,10 +569,7 @@ export function choiceLine(
   const suits: string[] = [];
   const room = choice.familyRoom === true ? familyRoomWords(offer.room) : null;
   if (room !== null) suits.push(room);
-  // One adult and a child have the two places of a room for two — perhaps one double bed (`DBL`,
-  // `DELUXE (DOUBLE BED)`): a bed of the child's own is not written (the review of part 6b).
-  const twoInRoom = offer.adults + offer.childrenAges.length <= 2;
-  if (choice.childBed === 'yes' && !twoInRoom) {
+  if (choice.childBed === 'yes' && !twoInRoom(offer)) {
     const beds = offer.childrenAges.filter((age) => age >= OWN_BED_FROM_AGE).length;
     suits.push(`у ${beds > 1 ? 'каждого ребёнка' : 'ребёнка'} своё спальное место`);
   }
