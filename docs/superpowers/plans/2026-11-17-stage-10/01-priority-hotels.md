@@ -399,3 +399,360 @@ git log --oneline -1 | cut -c1-7
 ```
 
 Настоящий вывод: (заполняется при применении).
+
+---
+### Task 2: Сопоставление названий со справочником
+
+**Files:**
+- Create: `apps/api/src/priority-hotels/priority-match.ts`, `apps/api/src/priority-hotels/priority-match.spec.ts`
+
+Чистые функции без базы. Ключи названий — `hotelNameKeys`, `nameVariants`, `nameWords` из `apps/api/src/hotels/hotel-matching.ts` (вторая нормализация не пишется). Ярусы: 1 — строгий ключ (буквы и цифры без звёзд), 2 — свободный (без «hotel», «resort», «spa», «the»…; от 6 знаков), 3 — ядро (те же слова в любом порядке; от 6 знаков), 4 — название поставщика начинается со всех значимых слов строки (от 3 слов), 5 — сеть: её слова подряд внутри названия. Сеть сопоставляется только ярусом 5. Тесты — на настоящих строках списков.
+
+- [ ] **Step 1: Написать падающий тест**
+
+Создайте `apps/api/src/priority-hotels/priority-match.spec.ts`:
+
+```ts
+import { describe, expect, it } from 'vitest';
+import { agencyNote, markOf, PriorityMatcher, type PriorityRow } from './priority-match.js';
+
+let made = 0;
+/** A row of the agency's list: a hotel in the list, nothing more, unless `extra` says. */
+const row = (name: string, extra: Partial<PriorityRow> = {}): PriorityRow => {
+  made += 1;
+  return {
+    id: `row-${made}`,
+    name,
+    kind: 'hotel',
+    aliases: [],
+    first: false,
+    last: false,
+    segment: null,
+    adultsOnlyFrom: null,
+    note: null,
+    ...extra,
+  };
+};
+const nameOf = (found: PriorityRow | undefined) => found?.name ?? null;
+
+describe('the names of the agency list against the names of the suppliers (stage 10, part 1)', () => {
+  it('takes a short name only as it is: LAGO HOTEL, HOTEL VISTA', () => {
+    const matcher = new PriorityMatcher([row('LAGO HOTEL'), row('HOTEL VISTA')]);
+
+    expect(nameOf(matcher.match('Lago Hotel 5*'))).toBe('LAGO HOTEL');
+    expect(nameOf(matcher.match('LAGO HOTEL'))).toBe('LAGO HOTEL');
+    expect(nameOf(matcher.match('Hotel Vista'))).toBe('HOTEL VISTA');
+    for (const other of [
+      'Lago Resort',
+      'Lago Hotel Side',
+      'Club Lago',
+      'Vista Hotel',
+      'Vista Resort Pattaya',
+      'Bella Vista Hotel',
+    ]) {
+      expect([other, nameOf(matcher.match(other))]).toEqual([other, null]);
+    }
+  });
+
+  it('takes the stars, the case, «Hotel», «Resort», «& Spa» and the order of the words as one name', () => {
+    const matcher = new PriorityMatcher([
+      row('KAYA BELEK HOTEL'),
+      row('PORT NATURE LUXURY RESORT'),
+      row('Nha Trang Horizon'),
+      row('Novotel Phuket Vintage Park'),
+    ]);
+
+    expect(nameOf(matcher.match('Kaya Belek'))).toBe('KAYA BELEK HOTEL');
+    expect(nameOf(matcher.match('Port Nature Luxury Resort Hotel & Spa'))).toBe(
+      'PORT NATURE LUXURY RESORT',
+    );
+    expect(nameOf(matcher.match('Horizon Nha Trang Hotel 5*'))).toBe('Nha Trang Horizon');
+    expect(nameOf(matcher.match('Novotel Phuket Vintage Park Resort'))).toBe(
+      'Novotel Phuket Vintage Park',
+    );
+  });
+
+  it('takes a name of three words and more that the supplier goes on after, never one of two', () => {
+    const matcher = new PriorityMatcher([
+      row('Movenpick Resort Al Marjan Island'),
+      row('GLOW MIRA KARON BEACH'),
+      row('NOVOTEL PHUKET RESORT'),
+      row('NOVOTEL PHUKET KATA AVISTA RESORT & SPA'),
+      row('Peninsula Hotel'),
+    ]);
+
+    expect(nameOf(matcher.match('Movenpick Resort Al Marjan Island Ras Al Khaimah'))).toBe(
+      'Movenpick Resort Al Marjan Island',
+    );
+    expect(nameOf(matcher.match('Glow Mira Karon Beach Phuket'))).toBe('GLOW MIRA KARON BEACH');
+    // «Novotel Phuket» is two words: the other Novotels of Phuket are not it.
+    expect(nameOf(matcher.match('Novotel Phuket Kata Avista Resort & Spa'))).toBe(
+      'NOVOTEL PHUKET KATA AVISTA RESORT & SPA',
+    );
+    expect(nameOf(matcher.match('Novotel Phuket Kamala Beach'))).toBeNull();
+    expect(nameOf(matcher.match('Novotel Phuket Resort'))).toBe('NOVOTEL PHUKET RESORT');
+    expect(nameOf(matcher.match('Peninsula Hotel Danang'))).toBeNull();
+  });
+
+  it('takes the former names of either side: (ex. …) of the list and of the supplier', () => {
+    const titanic = row('TITANIC DELUXE LARA', { aliases: ['TITANIC BEACH LARA'] });
+    const pullman = row('Pullman Dubai Downtown', { aliases: ['Steigenberger Hotel'] });
+    const matcher = new PriorityMatcher([titanic, pullman]);
+
+    expect(matcher.match('Titanic Beach Lara')).toBe(titanic);
+    expect(matcher.match('Titanic Deluxe Lara (ex. Titanic Beach Lara)')).toBe(titanic);
+    expect(matcher.match('Pullman Dubai Downtown (ex. Steigenberger Hotel Business Bay)')).toBe(
+      pullman,
+    );
+    expect(matcher.match('Steigenberger Hotel Business Bay')).toBeUndefined();
+  });
+
+  it('takes a chain where its words stand in the name, a hotel of the list before its chain', () => {
+    const rixos = row('RIXOS', { kind: 'chain', first: true });
+    const sungate = row('RIXOS SUNGATE', { last: true });
+    const gloria = row('GLORIA', { kind: 'chain', first: true });
+    const vinpearl = row('Vinpearl', { kind: 'chain', segment: 'premium' });
+    const beachfront = row('Vinpearl Beachfront Nha Trang');
+    const matcher = new PriorityMatcher([rixos, sungate, gloria, vinpearl, beachfront]);
+
+    expect(matcher.match('Rixos Downtown Antalya')).toBe(rixos);
+    expect(matcher.match('Rixos Sungate')).toBe(sungate);
+    expect(matcher.match('Gloria Serenity Resort')).toBe(gloria);
+    expect(matcher.match('Glorious Hotel')).toBeUndefined();
+    expect(matcher.match('Melia Vinpearl Danang Riverfront')).toBe(vinpearl);
+    expect(matcher.match('Vinpearl Beachfront Nha Trang')).toBe(beachfront);
+    expect(matcher.match('Vinholidays Fiesta Phu Quoc')).toBeUndefined();
+    // A chain is no hotel: its name alone does not make «Rixosa» or «Gloriana» one.
+    expect(matcher.match('Rixosa Beach')).toBeUndefined();
+  });
+
+  it('tells two hotels of one loose name apart by the strict one', () => {
+    const marina = row('MARINA PHUKET RESORT');
+    const theMarina = row('The Marina Phuket Hotel');
+    const matcher = new PriorityMatcher([marina, theMarina]);
+
+    expect(matcher.match('Marina Phuket Resort')).toBe(marina);
+    expect(matcher.match('The Marina Phuket Hotel')).toBe(theMarina);
+  });
+
+  it('matches nothing in an empty list, and nothing of an empty name', () => {
+    expect(new PriorityMatcher([]).match('Rixos Sungate')).toBeUndefined();
+    expect(new PriorityMatcher([row('LAGO HOTEL')]).match('   ')).toBeUndefined();
+  });
+
+  it('names the mark and writes the agency note: the mark, the segment, the age, the note', () => {
+    expect(markOf(row('A', { first: true }))).toBe('first');
+    expect(markOf(row('A', { last: true }))).toBe('last');
+    expect(markOf(row('A'))).toBe('listed');
+    expect(
+      agencyNote(
+        row('CORENDON PLAYA KEMER', { first: true, segment: 'middle', note: 'молодёжный отель' }),
+      ),
+    ).toBe('турфирма советует в первую очередь; средний и выше среднего; молодёжный отель');
+    expect(agencyNote(row('ORANGE COUNTY RESORT KEMER', { adultsOnlyFrom: 18 }))).toBe(
+      'турфирма советует; только для взрослых, с 18 лет',
+    );
+    expect(
+      agencyNote(row('RIXOS SUNGATE', { last: true, segment: 'premium', note: 'устаревший' })),
+    ).toBe('турфирма советует в последнюю очередь; премиум; устаревший');
+    expect(agencyNote(row('Atlantis The Royal', { segment: 'lux' }))).toBe(
+      'турфирма советует; люкс',
+    );
+    expect(agencyNote(row('Anvista Hotel', { segment: 'budget' }))).toBe(
+      'турфирма советует; бюджетный',
+    );
+  });
+});
+```
+
+Run: `pnpm vitest run apps/api/src/priority-hotels/priority-match.spec.ts`
+
+Expected: FAIL — нет файла `./priority-match.js`. Настоящий вывод: `Error: Cannot find module './priority-match.js'`, `Test Files  1 failed (1)`, `Tests  no tests`.
+
+- [ ] **Step 2: Написать сопоставление**
+
+Создайте `apps/api/src/priority-hotels/priority-match.ts`:
+
+```ts
+import type { PriorityHotelKind, PriorityHotelMark, PriorityHotelSegment } from '@amin/contracts';
+import { hotelNameKeys, LOOSE_KEY_MIN, nameVariants, nameWords } from '../hotels/hotel-matching.js';
+
+/*
+ * The names of the agency's list against the names of the suppliers' hotels (stage 10, part 1).
+ * The keys of a name are those of the matching of two suppliers (hotel-matching.ts): the stars,
+ * the case, «Hotel», «Resort», «& Spa» and a former name in brackets («ex. …») tell nothing. A row
+ * of the list is matched within its country only (the caller gives the rows of one country), never
+ * by its resort: the resorts of the lists («Кемер», «Al Barsha») are not the suppliers'. The tiers,
+ * the surest first:
+ *
+ * 1. the same strict key (the letters and digits of the name: «lagohotel»);
+ * 2. the same loose key (without the words every hotel has, LOOSE_KEY_MIN characters at least);
+ * 3. the same core key (the loose words in any order, as long);
+ * 4. the supplier's name begins with every word of the row that tells hotels apart, when there are
+ *    PREFIX_WORDS_MIN of them at least («Movenpick Resort Al Marjan Island» of «… Ras Al Khaimah»;
+ *    «Novotel Phuket Resort» is two words, so «Novotel Phuket Kata Avista» is not it);
+ * 5. a chain: its words stand one after another in the name («Gloria Serenity Resort» of GLORIA).
+ *
+ * A chain is matched by the fifth tier only. Of the rows of the best tier, the first one given wins.
+ */
+
+/** A row of the list as the matching and the AI read it. */
+export interface PriorityRow {
+  id: string;
+  name: string;
+  kind: PriorityHotelKind;
+  aliases: readonly string[];
+  first: boolean;
+  last: boolean;
+  segment: PriorityHotelSegment | null;
+  adultsOnlyFrom: number | null;
+  note: string | null;
+}
+
+/** A row's name of this many words that tell hotels apart, or more, matches a name it begins. */
+export const PREFIX_WORDS_MIN = 3;
+
+const STRICT = 1;
+const LOOSE = 2;
+const CORE = 3;
+const PREFIX = 4;
+const CHAIN = 5;
+
+interface Entry<T> {
+  row: T;
+  /** The place of the row in the list given: the first wins a tie. */
+  at: number;
+}
+interface WordsEntry<T> extends Entry<T> {
+  words: readonly string[];
+}
+
+function put<V>(index: Map<string, V[]>, key: string, value: V): void {
+  const found = index.get(key);
+  if (found === undefined) index.set(key, [value]);
+  else found.push(value);
+}
+
+/** Whether `words` has `part` from `from` on. */
+const standsAt = (words: readonly string[], part: readonly string[], from: number): boolean =>
+  part.every((word, index) => words[from + index] === word);
+
+/** The rows of one country's list, ready to be asked for the row of a supplier's name. */
+export class PriorityMatcher<T extends Pick<PriorityRow, 'name' | 'kind' | 'aliases'>> {
+  readonly #keys = new Map<string, Entry<T>[]>();
+  /** The rows of tier 4, by their first word. */
+  readonly #prefixes = new Map<string, WordsEntry<T>[]>();
+  /** The chains, by their first word. */
+  readonly #chains = new Map<string, WordsEntry<T>[]>();
+
+  constructor(rows: readonly T[]) {
+    rows.forEach((row, at) => {
+      for (const name of [row.name, ...row.aliases]) {
+        if (row.kind === 'chain') {
+          for (const variant of nameVariants(name)) {
+            const words = nameWords(variant);
+            if (words.length > 0) put(this.#chains, words[0]!, { row, at, words });
+          }
+          continue;
+        }
+        const keys = hotelNameKeys(name);
+        for (const key of keys.strict) put(this.#keys, `${STRICT}:${key}`, { row, at });
+        for (const key of keys.loose) put(this.#keys, `${LOOSE}:${key}`, { row, at });
+        for (const key of keys.core) {
+          if (key.length >= LOOSE_KEY_MIN) put(this.#keys, `${CORE}:${key}`, { row, at });
+        }
+        for (const variant of nameVariants(name)) {
+          const words = nameWords(variant);
+          if (words.length >= PREFIX_WORDS_MIN) put(this.#prefixes, words[0]!, { row, at, words });
+        }
+      }
+    });
+  }
+
+  /** The row of the list a supplier's hotel of this name is; undefined when none. */
+  match(name: string): T | undefined {
+    let best: { tier: number; at: number; row: T } | undefined;
+    const consider = (tier: number, entry: Entry<T>) => {
+      if (best === undefined || tier < best.tier || (tier === best.tier && entry.at < best.at)) {
+        best = { tier, at: entry.at, row: entry.row };
+      }
+    };
+    const keys = hotelNameKeys(name);
+    for (const key of keys.strict) {
+      for (const entry of this.#keys.get(`${STRICT}:${key}`) ?? []) consider(STRICT, entry);
+    }
+    for (const key of keys.loose) {
+      for (const entry of this.#keys.get(`${LOOSE}:${key}`) ?? []) consider(LOOSE, entry);
+    }
+    for (const key of keys.core) {
+      for (const entry of this.#keys.get(`${CORE}:${key}`) ?? []) consider(CORE, entry);
+    }
+    for (const variant of nameVariants(name)) {
+      const words = nameWords(variant);
+      if (words.length === 0) continue;
+      for (const entry of this.#prefixes.get(words[0]!) ?? []) {
+        if (entry.words.length <= words.length && standsAt(words, entry.words, 0)) {
+          consider(PREFIX, entry);
+        }
+      }
+      words.forEach((word, from) => {
+        for (const entry of this.#chains.get(word) ?? []) {
+          if (standsAt(words, entry.words, from)) consider(CHAIN, entry);
+        }
+      });
+    }
+    return best?.row;
+  }
+}
+
+/** The mark of a row: advised first, in the list, advised last. */
+export function markOf(row: Pick<PriorityRow, 'first' | 'last'>): PriorityHotelMark {
+  if (row.first) return 'first';
+  return row.last ? 'last' : 'listed';
+}
+
+/** The segments as the model reads them. */
+const SEGMENT_WORDS: Record<PriorityHotelSegment, string> = {
+  budget: 'бюджетный',
+  middle: 'средний и выше среднего',
+  premium: 'премиум',
+  lux: 'люкс',
+};
+const MARK_WORDS: Record<PriorityHotelMark, string> = {
+  first: 'турфирма советует в первую очередь',
+  listed: 'турфирма советует',
+  last: 'турфирма советует в последнюю очередь',
+};
+
+/**
+ * What the agency says of a hotel of its list, for the model (`agency_note`): the mark, the
+ * segment in words, the age of a hotel for adults only, the note — by «; ».
+ */
+export function agencyNote(
+  row: Pick<PriorityRow, 'first' | 'last' | 'segment' | 'adultsOnlyFrom' | 'note'>,
+): string {
+  const parts = [MARK_WORDS[markOf(row)]];
+  if (row.segment !== null) parts.push(SEGMENT_WORDS[row.segment]);
+  if (row.adultsOnlyFrom !== null) parts.push(`только для взрослых, с ${row.adultsOnlyFrom} лет`);
+  if (row.note !== null && row.note.trim() !== '') parts.push(row.note.trim());
+  return parts.join('; ');
+}
+```
+
+- [ ] **Step 3: Проверить**
+
+Run: `pnpm vitest run apps/api/src/priority-hotels/priority-match.spec.ts apps/api/src/hotels/hotel-matching.spec.ts && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json`
+
+Expected: PASS. Настоящий вывод: `Test Files  2 passed (2)`, `Tests  25 passed (25)`; типы `@amin/api` — код 0. Отступление: Prettier переносил строки двух файлов — текст плана заменён отформатированным..
+
+- [ ] **Step 4: Коммит**
+
+```bash
+git add apps/api/src/priority-hotels docs/superpowers/plans/2026-11-17-stage-10/01-priority-hotels.md
+git commit -q -m "feat(search): the names of the agency hotels against the names of the suppliers
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: (заполняется при применении).
