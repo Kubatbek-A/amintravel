@@ -1,4 +1,12 @@
-import { type OfferDetails, type OfferHotelResponse, SearchErrorCode } from '@amin/contracts';
+import {
+  type FlightLeg,
+  type FlightPoint,
+  type OfferDetails,
+  type OfferHotelResponse,
+  type PackageItem,
+  type PaidExtra,
+  SearchErrorCode,
+} from '@amin/contracts';
 import {
   Alert,
   Anchor,
@@ -21,7 +29,12 @@ import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { formatDateTime, formatDay, formatDecimal } from '../format.js';
 import { priceText } from './search-text.js';
-import { useOfferDetails, useOfferHotel, useSetBookingLink } from './use-search.js';
+import {
+  useOfferContents,
+  useOfferDetails,
+  useOfferHotel,
+  useSetBookingLink,
+} from './use-search.js';
 
 /** A line of the card: what, and its value; nothing when the supplier did not say. */
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -50,6 +63,19 @@ function nightsText(offer: OfferDetails, t: TFunction): string {
   return offer.hotelNights === null || offer.hotelNights === offer.nights
     ? t('search.card.nightsValue', { nights: offer.nights })
     : t('search.card.hotelNights', { nights: offer.nights, hotel: offer.hotelNights });
+}
+
+/** The days in the hotel when they are not the days of the flights (stage 9, part 5). */
+function hotelDatesText(offer: OfferDetails, t: TFunction): string | null {
+  const parts = [
+    ...(offer.hotelCheckIn === null || offer.hotelCheckIn === undefined
+      ? []
+      : [t('search.card.hotelCheckIn', { date: formatDay(offer.hotelCheckIn) })]),
+    ...(offer.hotelCheckOut === null || offer.hotelCheckOut === undefined
+      ? []
+      : [t('search.card.hotelCheckOut', { date: formatDay(offer.hotelCheckOut) })]),
+  ];
+  return parts.length === 0 ? null : parts.join(', ');
 }
 
 /** The terms of cancellation the supplier gave: the date and the penalty, as far as said. */
@@ -179,6 +205,186 @@ function HotelLinksBlock({
           </Button>
         )}
       </Group>
+    </Stack>
+  );
+}
+
+/** A line of the package of the supplier: its kind, its words, its days, a stop. */
+function itemText(item: PackageItem, t: TFunction): string {
+  const days =
+    item.dateFrom === null
+      ? ''
+      : item.dateTo === null || item.dateTo === item.dateFrom
+        ? ` (${formatDay(item.dateFrom)})`
+        : ` (${formatDay(item.dateFrom)} — ${formatDay(item.dateTo)})`;
+  const stopped = item.stopped ? `, ${t('search.card.contents.stopped')}` : '';
+  return `${t(`search.card.contents.kind.${item.kind}`)}: ${item.name}${days}${stopped}`;
+}
+
+/** An end of a flight: the town, the airport, its code, the terminal. */
+function pointText(point: FlightPoint, t: TFunction): string {
+  return [
+    point.town,
+    point.airport,
+    point.code,
+    point.terminal === null
+      ? null
+      : t('search.card.contents.terminal', { terminal: point.terminal }),
+  ]
+    .filter((part) => part !== null)
+    .join(', ');
+}
+
+/** A flight on up to three lines: its number and airline, the way, the baggage and the seats. */
+function FlightLines({ leg }: { leg: FlightLeg }) {
+  const { t } = useTranslation();
+  const later =
+    leg.arrivalDayShift > 0
+      ? ` ${t('search.card.contents.nextDay', { days: leg.arrivalDayShift })}`
+      : '';
+  const date = leg.date === null ? '' : `${formatDay(leg.date)} `;
+  const way = `${date}${leg.departure.time ?? ''} ${pointText(leg.departure, t)} → ${leg.arrival.time ?? ''}${later} ${pointText(leg.arrival, t)}`;
+  const facts = [
+    leg.baggageKg === null ? null : t('search.card.contents.baggage', { kg: leg.baggageKg }),
+    leg.handBaggageKg === null
+      ? null
+      : t('search.card.contents.handBaggage', { kg: leg.handBaggageKg }),
+  ].filter((part) => part !== null);
+  const more = [
+    ...(facts.length === 0 ? [] : [facts.join(', ')]),
+    t('search.card.contents.seats', { value: t(`search.availability.${leg.seats}`) }),
+  ].join(' · ');
+  return (
+    <Stack gap={0}>
+      <Text size="sm">
+        {[leg.number, leg.airline, leg.aircraft].filter((part) => part !== null).join(' · ')}
+      </Text>
+      <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+        {way}
+      </Text>
+      <Text size="xs" c="dimmed">
+        {more}
+      </Text>
+    </Stack>
+  );
+}
+
+/** The flights of a side, or that the supplier did not say them. */
+function FlightsFact({ label, legs }: { label: string; legs: FlightLeg[] | null }) {
+  const { t } = useTranslation();
+  return (
+    <Fact label={label}>
+      {legs === null ? (
+        t('search.card.contents.noFlight')
+      ) : (
+        <Stack gap={4}>
+          {legs.map((leg, index) => (
+            <FlightLines key={index} leg={leg} />
+          ))}
+        </Stack>
+      )}
+    </Fact>
+  );
+}
+
+/** A paid extra: its group and words, its price in the currency of the tour and in som. */
+function extraText(extra: PaidExtra, t: TFunction): string {
+  const kgs =
+    extra.priceKgs === null
+      ? ''
+      : ` ${t('search.card.contents.extraKgs', { value: formatDecimal(extra.priceKgs, 0) })}`;
+  const required = extra.required ? `, ${t('search.card.contents.required')}` : '';
+  return `${extra.group}: ${extra.title} — ${priceText(extra.price, extra.currency)}${kgs}${required}`;
+}
+
+/**
+ * «Состав пакета, рейсы и доп. услуги» (stage 9, part 5): what the supplier says the offer is made
+ * of, read apart from the card (it is asked of the supplier). Until it comes, when it does not, or
+ * when the supplier tells no package — the package of the owner's rule (`fallback`).
+ */
+function OfferContentsBlock({
+  offerId,
+  fallback,
+}: {
+  offerId: string;
+  fallback: string[] | undefined;
+}) {
+  const { t } = useTranslation();
+  const contents = useOfferContents(offerId);
+  const standard =
+    fallback === undefined || fallback.length === 0 ? null : (
+      <Fact label={t('search.card.packageItems')}>{fallback.join(' · ')}</Fact>
+    );
+  const data = contents.data;
+  if (data === undefined || data.status !== 'found') {
+    return (
+      <Stack gap={6}>
+        {standard}
+        {data === undefined && (
+          <Text size="sm" c="dimmed">
+            {contents.isError
+              ? t('search.card.contents.failed')
+              : t('search.card.contents.loading')}
+          </Text>
+        )}
+        {data?.status === 'unavailable' && (
+          <Group gap="xs">
+            <Text size="sm" c="dimmed">
+              {t('search.card.contents.unavailable')}
+            </Text>
+            <Button
+              size="compact-xs"
+              variant="subtle"
+              loading={contents.isFetching}
+              onClick={() => void contents.refetch()}
+            >
+              {t('errors.retry')}
+            </Button>
+          </Group>
+        )}
+      </Stack>
+    );
+  }
+  return (
+    <Stack gap={6}>
+      <Text size="xs" c="dimmed">
+        {t('search.card.contents.title')}
+      </Text>
+      {data.items === null ? (
+        standard
+      ) : (
+        <Fact label={t('search.card.contents.items')}>
+          <Stack gap={2}>
+            {data.items.map((item, index) => (
+              <Group key={index} gap={6} wrap="nowrap" align="baseline">
+                <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+                  {itemText(item, t)}
+                </Text>
+                {item.url !== null && (
+                  <SupplierLink href={item.url}>{t('search.card.contents.page')}</SupplierLink>
+                )}
+              </Group>
+            ))}
+          </Stack>
+        </Fact>
+      )}
+      <SimpleGrid cols={{ base: 1, sm: 2 }}>
+        <FlightsFact label={t('search.card.contents.there')} legs={data.there} />
+        <FlightsFact label={t('search.card.contents.back')} legs={data.back} />
+      </SimpleGrid>
+      <Fact label={t('search.card.contents.extras')}>
+        {data.extras === null ? (
+          t('search.card.contents.noExtras')
+        ) : (
+          <Stack gap={2}>
+            {data.extras.map((extra, index) => (
+              <Text key={index} size="sm" style={{ overflowWrap: 'anywhere' }}>
+                {extraText(extra, t)}
+              </Text>
+            ))}
+          </Stack>
+        )}
+      </Fact>
     </Stack>
   );
 }
@@ -318,6 +524,7 @@ export function OfferCard({ offer }: { offer: OfferDetails }) {
         </Fact>
         <Fact label={t('search.card.resort')}>{offer.resort}</Fact>
         <Fact label={t('search.card.dates')}>{datesText(offer)}</Fact>
+        <Fact label={t('search.card.hotelDates')}>{hotelDatesText(offer, t)}</Fact>
         <Fact label={t('search.card.nights')}>{nightsText(offer, t)}</Fact>
         <Fact label={t('search.card.room')}>{offer.room}</Fact>
         <Fact label={t('search.card.placement')}>{offer.placement}</Fact>
@@ -337,9 +544,6 @@ export function OfferCard({ offer }: { offer: OfferDetails }) {
         </Fact>
         {offer.departureTimes !== undefined && offer.departureTimes.length > 0 && (
           <Fact label={t('search.card.departureTimes')}>{offer.departureTimes.join(', ')}</Fact>
-        )}
-        {offer.packageItems !== undefined && offer.packageItems.length > 0 && (
-          <Fact label={t('search.card.packageItems')}>{offer.packageItems.join(' · ')}</Fact>
         )}
         <Fact label={t('search.card.places')}>
           {t('search.card.placesValue', {
@@ -418,6 +622,7 @@ export function OfferCard({ offer }: { offer: OfferDetails }) {
           ))}
         </Stack>
       )}
+      <OfferContentsBlock offerId={offer.id} fallback={offer.packageItems} />
       <HotelInfo offerId={offer.id} />
       {(offer.hotelUrl !== null || offer.tourUrl !== null) && (
         <Group gap="md">

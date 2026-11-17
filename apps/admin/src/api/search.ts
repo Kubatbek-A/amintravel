@@ -2,6 +2,8 @@ import {
   type BookingLinkChange,
   type BudgetCurrenciesResponse,
   BudgetCurrenciesResponseSchema,
+  type OfferContentsResponse,
+  OfferContentsResponseSchema,
   type OfferHotelLinks,
   OfferHotelLinksSchema,
   type OfferDetails,
@@ -54,6 +56,20 @@ export function getSearchOffers(
 export function getOfferDetails(offerId: string, signal?: AbortSignal): Promise<OfferDetails> {
   return apiRequest(`/offers/${encodeURIComponent(offerId)}`, {
     schema: OfferDetailsSchema,
+    signal,
+  });
+}
+
+/**
+ * What an offer is made of (stage 9, part 5): the package, the flights and the paid extras, asked
+ * of the supplier, up to about 12 seconds.
+ */
+export function getOfferContents(
+  offerId: string,
+  signal?: AbortSignal,
+): Promise<OfferContentsResponse> {
+  return apiRequest(`/offers/${encodeURIComponent(offerId)}/contents`, {
+    schema: OfferContentsResponseSchema,
     signal,
   });
 }
