@@ -119,7 +119,9 @@ describe('the tool send_hotel_photos (stage 6, part 5c)', () => {
     const none = await send(toolsWith({ status: 'none' }));
     expect(none.output).toMatchObject({ status: 'none' });
     // The link of the hotel is in the customer's list already (stage 9, part 7; part 6b, ru-70).
-    expect(String(none.output['message'])).toContain('уже стоит в списке клиента');
+    expect(String(none.output['message'])).toContain(
+      'Ссылка на отель, если она есть, уже стоит в списке клиента',
+    );
     expect(String(none.output['message'])).not.toContain('Предложи клиенту ссылку');
     expect(none.photos).toBeUndefined();
 

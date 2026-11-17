@@ -255,7 +255,7 @@ export function pickOffers<T extends PickCandidate>(
  * `list`, one offer of a hotel (that of `list` for its hotels), by price.
  * Required — the places the rules keep whatever the model chooses: the cheapest hotel (the first of
  * `list` picked as cheapest), the agency's hotels of `list` (their places of stage 10, part 1 as
- * they are), the family room of a party of four or more of `list`, and for a party with a child the
+ * they are), the family room of a party of four or more of `list` (whatever `list` has it for), and for a party with a child the
  * cheapest candidate not put back where each child has a bed of its own, unless a required one has
  * it already.
  */
@@ -273,12 +273,23 @@ export function pickCandidates<T extends PickCandidate>(
   const reasonOf = putBackOf(allowedOf(offers, options.childrenAges), options);
   const all = [...byHotel.values()].sort((one, other) => one.offer.price - other.offer.price);
   const required = new Map<string, RequiredReason>();
-  const cheapest = list.find(({ why }) => why === 'cheapest');
+  // The first picked as cheapest; when every hotel is put back, none is — the cheapest of the list.
+  const cheapest = list.find(({ why }) => why === 'cheapest') ?? list[0];
   if (cheapest !== undefined) required.set(cheapest.offer.id, 'cheapest');
   for (const { offer, why } of list) {
     if ((why === 'agency_pick' || why === 'family_room') && !required.has(offer.id)) {
       required.set(offer.id, why);
     }
+  }
+  // The family room of a party of four or more stays whatever the list has it for (top_rated, block).
+  if (
+    options.party >= FAMILY_PARTY &&
+    !list.some(({ offer }) => required.has(offer.id) && FAMILY_ROOM.test(offer.room))
+  ) {
+    const roomy = list.find(
+      ({ offer }) => FAMILY_ROOM.test(offer.room) && reasonOf(offer) === null,
+    );
+    if (roomy !== undefined) required.set(roomy.offer.id, 'family_room');
   }
   const children = (options.childrenAges ?? []).length > 0;
   const bedKept = all.some(({ offer }) => required.has(offer.id) && offer.childBed === 'yes');

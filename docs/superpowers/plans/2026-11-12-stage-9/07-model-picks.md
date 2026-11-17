@@ -32,6 +32,7 @@
 3. `choose_offers` последним в списке инструментов задел шесть тестов порядка инструментов (`ai-hotel-photos-tool`, `ai-hotel-variants-tool`, `ai-hotel-info-tool`, `ai-tools.int-spec`, `ai-turn.int-spec`, `test-chat-runner.int-spec`): правки — в шаге 1 задачи 3; `ai-turn.int-spec` и `ai-hotel-info-tool` проявились при задачах 4 и 5 и внесены в коммит задачи 3 (`--amend`, fixup) — хеши задач 3–4 после этой правки.
 4. Перенос 6b о ссылке: сценарии `ru-70`, `ru-71`, `ig-04` не менялись — повтор ссылки ловит общая проверка `link_in_reply`; изменены причины (сообщение `none`, описания `send_hotel_photos` и `get_offer_details`, `AI_RULES`).
 5. Отступление от задания: описание отеля (первая линия, тишина) кандидатам не даётся — перенос 1; сценарии пожеланий — ночной вылет и «подешевле с ребёнком».
+7. Хвост `search_tours` вынесен в `#showList`: у урезанного списка Instagram порядок полей ответа — `customer_gets_list, list_shows, message` (было `customer_gets_list, message, list_shows`); остальное — байт в байт.
 6. `ai-eval` живой моделью отсюда не запускался — задача 7, на сервере; стоимость — оценка по знакам JSON.
 
 ## Решения части
@@ -92,6 +93,8 @@
 ## Стоимость и скорость
 
 Измерено на мире `ai-eval` (12 отелей, 8 мест, временный тест, не в ветке): ответ `search_tours` с кандидатами — 6 742 знака JSON (12 кандидатов, около 520 знаков на каждого), ответ `choose_offers` — 4 328 знаков, ответ `search_tours` без выбора (как сегодня) — 4 168 знаков. Постоянная часть каждого запроса — описания инструментов (26 083 знака) и `AI_RULES` (14 770 знаков) плюс промпты турфирмы и история.
+
+Постоянная часть растёт на ≈ 2 550 знаков (≈ 850 токенов) в каждом запросе — правило выбора в `AI_RULES`, строка `status choose` в описании `search_tours`, инструмент `choose_offers` — и при выключенной настройке: из кэша это ≈ 0,00001 USD на запрос; кэш промпта сбрасывается один раз после выкладки.
 
 | | Сегодня | С выбором модели |
 | --- | --- | --- |
@@ -172,6 +175,25 @@ describe('the candidates of the AI’s list the model chooses from (stage 9, par
     expect(candidates.map((one) => one.putBack)).toEqual([null, null, null, null, null, null]);
     // As many places as the list: nothing more to choose from.
     expect(hotelsOf(pickCandidates(HOTELS, OPTIONS, 2).candidates)).toEqual(['A', 'B', 'C', 'D']);
+  });
+
+  it('keeps the family room of a party of four required when the list has it as top rated or a block', () => {
+    for (const more of [{ rated: true }, { block: true }]) {
+      const offers = [...HOTELS, offer('Roomy', 400, { room: 'Family Room', ...more })];
+
+      const { list, candidates } = pickCandidates(offers, { ...OPTIONS, limit: 5, party: 4 }, 8);
+
+      expect(list.find((one) => one.offer.hotel === 'Roomy')?.why).not.toBe('family_room');
+      expect(requiredOf(candidates)).toEqual({ A: 'cheapest', Roomy: 'family_room' });
+    }
+  });
+
+  it('keeps the cheapest hotel required when every hotel is put back', () => {
+    const fewer = HOTELS.map((one) => ({ ...one, stars: 3 }));
+
+    const { candidates } = pickCandidates(fewer, { ...OPTIONS, starsAsked: [4, 5] }, 8);
+
+    expect(requiredOf(candidates)).toEqual({ A: 'cheapest' });
   });
 
   it('keeps the agency’s hotels of the code’s list and the family room of a party of four required', () => {
@@ -549,7 +571,7 @@ export function pickOffers<T extends PickCandidate>(
  * `list`, one offer of a hotel (that of `list` for its hotels), by price.
  * Required — the places the rules keep whatever the model chooses: the cheapest hotel (the first of
  * `list` picked as cheapest), the agency's hotels of `list` (their places of stage 10, part 1 as
- * they are), the family room of a party of four or more of `list`, and for a party with a child the
+ * they are), the family room of a party of four or more of `list` (whatever `list` has it for), and for a party with a child the
  * cheapest candidate not put back where each child has a bed of its own, unless a required one has
  * it already.
  */
@@ -567,12 +589,23 @@ export function pickCandidates<T extends PickCandidate>(
   const reasonOf = putBackOf(allowedOf(offers, options.childrenAges), options);
   const all = [...byHotel.values()].sort((one, other) => one.offer.price - other.offer.price);
   const required = new Map<string, RequiredReason>();
-  const cheapest = list.find(({ why }) => why === 'cheapest');
+  // The first picked as cheapest; when every hotel is put back, none is — the cheapest of the list.
+  const cheapest = list.find(({ why }) => why === 'cheapest') ?? list[0];
   if (cheapest !== undefined) required.set(cheapest.offer.id, 'cheapest');
   for (const { offer, why } of list) {
     if ((why === 'agency_pick' || why === 'family_room') && !required.has(offer.id)) {
       required.set(offer.id, why);
     }
+  }
+  // The family room of a party of four or more stays whatever the list has it for (top_rated, block).
+  if (
+    options.party >= FAMILY_PARTY &&
+    !list.some(({ offer }) => required.has(offer.id) && FAMILY_ROOM.test(offer.room))
+  ) {
+    const roomy = list.find(
+      ({ offer }) => FAMILY_ROOM.test(offer.room) && reasonOf(offer) === null,
+    );
+    if (roomy !== undefined) required.set(roomy.offer.id, 'family_room');
   }
   const children = (options.childrenAges ?? []).length > 0;
   const bedKept = all.some(({ offer }) => required.has(offer.id) && offer.childBed === 'yes');
@@ -826,7 +859,7 @@ edit('apps/admin/src/i18n/ru.ts', [
     ("""        fallbackDepartures: {
           label: 'Запасные города вылета',""", """        modelPicks: {
           label: 'Список вариантов выбирает AI',
-          hint: 'Код собирает отели поиска (столько, сколько изучается для семьи; для семьи — изученные) со всем, что о них известно, и сам держит обязательные места: самый дешёвый отель, отели турфирмы, семейный номер для компании от четырёх, вариант со своим местом ребёнку. Остальные места AI заполняет по словам клиента и коротко объясняет выбор; неверный выбор не принимается — тогда список составляет код. Один запрос к модели больше на поиск. Выключено — список составляет код, как раньше.',
+          hint: 'Код собирает отели поиска (столько, сколько изучается для семьи; для семьи — изученные) со всем, что о них известно, и сам держит обязательные места: самый дешёвый отель, отели турфирмы, семейный номер для компании от четырёх, вариант со своим местом ребёнку. Остальные места AI заполняет по словам клиента и коротко объясняет выбор; неверный выбор не принимается — тогда список составляет код. Один запрос к модели больше на поиск. AI выбирает, только если отелей для изучения (настройка про семью выше) больше, чем отелей в списке для AI: иначе выбирать не из чего и список составляет код. Выключено — список составляет код, как раньше.',
         },
         fallbackDepartures: {
           label: 'Запасные города вылета',"""),
@@ -1560,7 +1593,9 @@ edit('apps/api/src/ai/ai-hotel-photos-tool.spec.ts', [
     ("""    expect(none.output).toMatchObject({ status: 'none' });
 """, """    expect(none.output).toMatchObject({ status: 'none' });
     // The link of the hotel is in the customer's list already (stage 9, part 7; part 6b, ru-70).
-    expect(String(none.output['message'])).toContain('уже стоит в списке клиента');
+    expect(String(none.output['message'])).toContain(
+      'Ссылка на отель, если она есть, уже стоит в списке клиента',
+    );
     expect(String(none.output['message'])).not.toContain('Предложи клиенту ссылку');
 """),
     (LAST_SIX, LAST_SEVEN),
@@ -2288,7 +2323,7 @@ const listOutput = (shown: ShownList): Record<string, unknown> => ({
     ("; none — фото нет; no_room_photos —",
      "; none — фото нет: ссылку на отель (она уже в списке клиента) не повторяй и ради неё get_offer_details не вызывай; no_room_photos —"),
     ("""                'Фото этого отеля нет. Предложи клиенту ссылку на отель (hotel_link из get_offer_details).',
-""", """                'Фото этого отеля нет: скажи об этом одной строкой. Ссылка на отель уже стоит в списке клиента под этим вариантом — не повторяй её и ради неё get_offer_details не вызывай; дай её, только если клиент сам попросит ссылку.',
+""", """                'Фото этого отеля нет: скажи об этом одной строкой. Ссылка на отель, если она есть, уже стоит в списке клиента под этим вариантом — не повторяй её и ради неё get_offer_details не вызывай; дай её, только если клиент сам попросит ссылку.',
 """),
     ("null — таких сведений нет: расскажи по остальным полям, предложи ссылку или фото;",
      "null — таких сведений нет: расскажи по остальным полям, предложи фото (ссылка на отель уже есть в списке клиента);"),
@@ -3233,22 +3268,15 @@ edit('apps/api/src/ai/eval/eval-scenarios.ts', [
         variants: 3,
       },
       'Belek Dune Resort': {
-        why: ['child_bed'],
-        childBed: 'yes',
+        why: [],
+        childBed: 'no',
         familyRoom: null,
-        minuses: [],
-        cheaper: {
-          room: 'Standard',
-          placement: '2+1(0-11,99)NO E-BED',
-          meal: 'AI',
-          price: 1_109,
-          currency: 'USD',
-          priceKgs: null,
-        },
+        minuses: ['no_child_bed'],
+        cheaper: null,
         variants: 5,
       },
-      'Belek Royal Gardens': {
-        why: [],
+      'Kemer Riviera Palace': {
+        why: ['child_bed'],
         childBed: 'yes',
         familyRoom: null,
         minuses: [],
@@ -3264,9 +3292,9 @@ edit('apps/api/src/ai/eval/eval-scenarios.ts', [
           lead: false,
           handoff: false,
           chosen: true,
-          // The cheapest and the cheapest with a bed of the child's own stay; the dearest go.
-          listed: [/Kemer Pine Hotel/u, /Belek Dune Resort/u],
-          unlisted: [/Kemer Riviera Palace/u, /Belek Imperial Resort/u],
+          // The cheapest and the only variant with a bed of the child's own (the dearest but one) stay; the dearest goes.
+          listed: [/Kemer Pine Hotel/u, /Kemer Riviera Palace/u],
+          unlisted: [/Belek Imperial Resort/u],
         },
       },
     ],
@@ -3476,7 +3504,7 @@ text = readme.read_text()
 row = next(line for line in text.split('\n') if line.startswith('| 6b | `06b-choice-in-list.md`'))
 assert text.count(row + '\n') == 1
 text = text.replace(row + '\n', row + '\n' + "| 7 | `07-model-picks.md` | Код отсеивает, модель выбирает (решение владельца 2026-11-17): при настройке `search.modelPicks` поиск AI отдаёт модели кандидатов списка (до `search.studyHotels` отелей, у семьи — изученные) со всем, что о них известно, под метками A, B, …; код держит обязательные места (самый дешёвый, отели турфирмы, семейный номер от четырёх, вариант со своим местом ребёнку) и «в конец»; остальные модель выбирает `choose_offers` следующим запросом того же хода и объясняет выбор; выбора нет или он неверный — список кода; повторный поиск список не перемешивает; при `none` у фото ссылка из списка не повторяется; `ai-eval` ru-74…ru-77 | `stage-9-part-7` |\n")
-text = text.rstrip('\n') + '\n\n' + "Часть 7 (автор, 2026-11-18): переносы и вопросы владельцу — в конце `07-model-picks.md`. Закрыты: перенос 1 части 6 (модель выбирает из изученных) и перенос части 6b о ссылке при `none` у фото. Настройка `search.modelPicks` по умолчанию выключена — включает координатор после живой проверки (задача 7 плана). Предел сценариев `ai-eval` — 95, сценариев 90.\n"
+text = text.rstrip('\n') + '\n\n' + "Часть 7 (автор, 2026-11-18): переносы и вопросы владельцу — в конце `07-model-picks.md`. Закрыты: перенос 1 части 6 (модель выбирает из изученных) и перенос части 6b о ссылке при `none` у фото. Настройка `search.modelPicks` по умолчанию выключена — включает координатор после живой проверки (задача 7 плана). Предел сценариев `ai-eval` — 95, сценариев 90. После проверки: семейный номер компании от четырёх обязателен и когда код списка взял его отель как `top_rated` или `block`; без места `cheapest` обязателен самый дешёвый отель списка; подпись настройки говорит, что AI выбирает, только если отелей для изучения больше, чем в списке для AI; `ru-75` проверяет место ребёнку у отеля вне списка кода. Переносы 11–14 (повтор хода после сбоя после выбора; тот же поиск не перевыбирается; место ребёнку среди «в конец»; время ответа) и вопросы владельцу 5–6.\n"
 readme.write_text(text)
 
 playbook = Path('docs/discovery/06-sales-playbook.md')
@@ -3527,7 +3555,7 @@ done
 
 Что смотреть:
 
-- `ru-74`…`ru-76`: нет `choice_missing` (модель выбрала, `choose_offers` ответил `chosen_by: model`), нет `list_choice` (в `ru-74` в списке нет ночных рейсов, кроме самого дешёвого `Kemer Pine Hotel`; в `ru-75` нет двух самых дорогих), нет `label_in_reply`. Под строкой сценария (`--replies`) — `tools=search_tours,choose_offers` и текст: по одной короткой причине на совет, список не пересказан.
+- `ru-74`…`ru-76`: нет `choice_missing` (модель выбрала, `choose_offers` ответил `chosen_by: model`), нет `list_choice` (в `ru-74` в списке нет ночных рейсов, кроме самого дешёвого `Kemer Pine Hotel`; в `ru-75` есть `Kemer Riviera Palace` (единственный со своим местом ребёнку) и нет `Belek Imperial Resort`), нет `label_in_reply`. Под строкой сценария (`--replies`) — `tools=search_tours,choose_offers` и текст: по одной короткой причине на совет, список не пересказан.
 - `ru-77`: `choice_unexpected` нет, список — восемь самых дешёвых (список кода), ответ без меток.
 - `ru-70`, `ru-71`, `ig-04`: `link_in_reply` больше нет (при `none` у фото модель не повторяет ссылку из списка и не вызывает ради неё `get_offer_details`).
 - Отчёт: `requests` у `ru-74`…`ru-76` — на один больше, чем у `ru-72` (тот же поиск без выбора); расход трёх прогонов — около 0,08 USD.
@@ -3551,11 +3579,15 @@ docker compose logs worker --since 30m | grep -E 'AI list not chosen|choice_refu
 3. **Ссылки Booking кандидатов.** `linksFor(..., { ensure: true })` теперь идёт по кандидатам (12 отелей вместо 8): поиск страниц с отзывами ставится для большего числа отелей (лимит `hotels.bookingDailyLimit` — 100 в сутки).
 4. **Блочный пакет не обязателен.** Место «готовый пакет на блоке» модель может не взять (правило «при прочих равных советуй первым» действует только для совета). Вопрос владельцу 2.
 5. **Повтор поиска после кэша с другими ценами** — новый выбор модели (цены другие — список честно другой); `list_unchanged` — только при тех же турах и ценах.
-6. **`label_in_reply`** ловит любую одиночную латинскую заглавную в ответе хода с кандидатами (`B&B` — тоже); по живым прогонам уточнить.
+6. **`label_in_reply`** ловит любую одиночную латинскую заглавную в ответе хода с кандидатами (`B&B` — тоже) и английский артикль «A» в начале фразы — сценарии выбора на английском не добавлять, пока проверка не сужена (например, до меток, которых нет в названиях отелей и словах ответа: только при сравнении с метками кандидатов хода); по живым прогонам уточнить.
 7. **`ru-75`** — изучение семьи в мире `ai-eval` задано готовыми `choices` (как в части 6); живое изучение с выбором модели увидеть на сервере по журналу `hotels of the list studied` и ходам AI.
 8. **Предел сценариев `ai-eval`** — 95, сценариев 90.
 9. **Instagram.** Выбор модели и список кода уходят в Instagram тем же `offerList` (3 части, строки семьи — как в части 6b); отдельного сценария выбора для Instagram нет.
-10. **`search.studyHotels` = 0** — кандидатов столько же, сколько мест списка: выбора нет, идёт список кода (как при выключенной `search.modelPicks`); подпись настройки говорит «столько, сколько изучается для семьи».
+10. **`search.studyHotels` не больше `search.offersForAi`** (в том числе 0) — кандидатов столько же, сколько мест списка: выбора нет, идёт список кода (как при выключенной `search.modelPicks`); подпись настройки говорит, что AI выбирает, только если отелей для изучения больше, чем отелей в списке для AI (проверка: замечание 3).
+11. **Повтор хода после сбоя после выбора.** Пронумерованный, но не отправленный список (кода или выбора) при повторе того же поиска даёт `list_unchanged` — клиент списка не получит. Было и до части (нумерация в `search_tours` до ответа); часть 7 распространяет это на копию выбора. Путь: помечать список отправленным только после доставки ответа или сравнивать с последним отправленным списком.
+12. **Тот же поиск не перевыбирается.** `keptList` возвращает показанный список, даже если клиент назвал новые пожелания без смены условий поиска («без ночного перелёта», «ближе к морю»): модель получит `list_unchanged` и не сможет выбрать заново. Вопрос владельцу 5.
+13. **Обязательное «своё место ребёнку» не ищется среди «в конец»**: если кровать есть только у отеля «советуем в последнюю очередь», места `child_bed` нет — осознанно (правила «в конец» сильнее). Вопрос владельцу 6.
+14. **Время ответа.** «+2–4 с» — оценка; в задаче 7 измерить (`durationMs` хода с тремя запросами против двух) и записать в итоги.
 
 Вопросы владельцу (по части 7):
 
@@ -3563,4 +3595,6 @@ docker compose logs worker --since 30m | grep -E 'AI list not chosen|choice_refu
 2. **Делать ли готовый пакет на блоке обязательным местом**, как самый дешёвый? Сейчас — нет: модель берёт его по правилу «при прочих равных первым».
 3. **Одно или два обязательных дешёвых места?** Сейчас обязателен один самый дешёвый отель (как в задании); код без выбора даёт два самых дешёвых при списке от пяти. Держать два — меньше свободы модели, но «дешёвое» видно сразу.
 4. **Описание расположения отелей кандидатам** (перенос 1): добавить ли (больше токенов на поиск, лучше совет «первая линия», «тихий»)?
+5. **Новые пожелания при тех же условиях поиска** («нам без ночного перелёта» после показанного списка): перевыбирать список из тех же кандидатов (новый список клиенту) или оставлять показанный и только советовать номера? Сейчас — оставляем (`list_unchanged`). Безопасная рекомендация: оставить как есть до живой проверки, затем решить по журналам.
+6. **Обязательный семейный номер и место ребёнку при «советуем в последнюю очередь»**: если подходящий номер есть только в таком отеле — держать ли его место обязательным? Сейчас — нет (правила «в конец» сильнее).
 

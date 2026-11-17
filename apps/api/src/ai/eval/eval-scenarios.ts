@@ -1435,22 +1435,15 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
         variants: 3,
       },
       'Belek Dune Resort': {
-        why: ['child_bed'],
-        childBed: 'yes',
+        why: [],
+        childBed: 'no',
         familyRoom: null,
-        minuses: [],
-        cheaper: {
-          room: 'Standard',
-          placement: '2+1(0-11,99)NO E-BED',
-          meal: 'AI',
-          price: 1_109,
-          currency: 'USD',
-          priceKgs: null,
-        },
+        minuses: ['no_child_bed'],
+        cheaper: null,
         variants: 5,
       },
-      'Belek Royal Gardens': {
-        why: [],
+      'Kemer Riviera Palace': {
+        why: ['child_bed'],
         childBed: 'yes',
         familyRoom: null,
         minuses: [],
@@ -1466,9 +1459,9 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           lead: false,
           handoff: false,
           chosen: true,
-          // The cheapest and the cheapest with a bed of the child's own stay; the dearest go.
-          listed: [/Kemer Pine Hotel/u, /Belek Dune Resort/u],
-          unlisted: [/Kemer Riviera Palace/u, /Belek Imperial Resort/u],
+          // The cheapest and the only variant with a bed of the child's own (the dearest but one) stay; the dearest goes.
+          listed: [/Kemer Pine Hotel/u, /Kemer Riviera Palace/u],
+          unlisted: [/Belek Imperial Resort/u],
         },
       },
     ],

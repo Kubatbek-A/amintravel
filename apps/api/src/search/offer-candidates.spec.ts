@@ -46,6 +46,25 @@ describe('the candidates of the AI’s list the model chooses from (stage 9, par
     expect(hotelsOf(pickCandidates(HOTELS, OPTIONS, 2).candidates)).toEqual(['A', 'B', 'C', 'D']);
   });
 
+  it('keeps the family room of a party of four required when the list has it as top rated or a block', () => {
+    for (const more of [{ rated: true }, { block: true }]) {
+      const offers = [...HOTELS, offer('Roomy', 400, { room: 'Family Room', ...more })];
+
+      const { list, candidates } = pickCandidates(offers, { ...OPTIONS, limit: 5, party: 4 }, 8);
+
+      expect(list.find((one) => one.offer.hotel === 'Roomy')?.why).not.toBe('family_room');
+      expect(requiredOf(candidates)).toEqual({ A: 'cheapest', Roomy: 'family_room' });
+    }
+  });
+
+  it('keeps the cheapest hotel required when every hotel is put back', () => {
+    const fewer = HOTELS.map((one) => ({ ...one, stars: 3 }));
+
+    const { candidates } = pickCandidates(fewer, { ...OPTIONS, starsAsked: [4, 5] }, 8);
+
+    expect(requiredOf(candidates)).toEqual({ A: 'cheapest' });
+  });
+
   it('keeps the agency’s hotels of the code’s list and the family room of a party of four required', () => {
     const offers = [
       ...HOTELS,
