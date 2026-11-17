@@ -2,7 +2,7 @@
 
 > **For agentic workers:** порядок работы — только `docs/superpowers/PROCESS.md`. План применяется автором один раз к рабочей ветке; эта ветка и сливается. Повторно план не применять.
 
-**Основа.** `main` `f90e569`. Рабочая ветка `stage-10-part-1` (рабочее дерево `.worktrees/s10p1`). Миграция `0053_priority_hotels`.
+**Основа.** `main` `524431b` (ветка перенесена на него после слияния части 5 этапа 9). Рабочая ветка `stage-10-part-1` (рабочее дерево `.worktrees/s10p1`). Миграция `0053_priority_hotels`.
 
 **Goal:** владелец турфирмы дал пять списков отелей, которые менеджеры советуют в первую очередь (Турция — Анталия; ОАЭ; Таиланд; Вьетнам — Нячанг и Дананг; Фукуок). AI подбирает с их учётом: подборку собирает код (`pickOffers`), и он отдаёт отелям турфирмы до 4 мест из 8, ставит «в последнюю очередь» в конец, убирает отели «только для взрослых» при ребёнке младше порога; модель видит причину `agency_pick` и справку турфирмы `agency_advice`. Список правится в админке: «AI → Отели турфирмы».
 
@@ -2608,13 +2608,13 @@ edit('apps/api/src/search/search.service.ts', [
 edit('apps/api/src/search/search-core.module.ts', [
     ("import { HotelsModule } from '../hotels/hotels.module.js';\n",
      "import { HotelsModule } from '../hotels/hotels.module.js';\nimport { PriorityHotels } from '../priority-hotels/priority-hotels.js';\n"),
-    ("    HotelFinder,\n    { provide: SEARCH_DEADLINE, useValue: SEARCH_DEADLINE_MS },\n",
-     "    HotelFinder,\n    PriorityHotels,\n    { provide: SEARCH_DEADLINE, useValue: SEARCH_DEADLINE_MS },\n"),
-    ("    HotelFinder,\n    HotelsModule,\n  ],\n",
-     "    HotelFinder,\n    HotelsModule,\n    PriorityHotels,\n  ],\n"),
-    (" * customer names (stage 9, part 1: HotelFinder) — `find_hotel_tours`.\n */\n",
-     " * customer names (stage 9, part 1: HotelFinder) — `find_hotel_tours`; the agency's list of hotels\n"
-     " * (stage 10, part 1: PriorityHotels) — the AI's list of a search and `get_offer_details`.\n */\n"),
+    ("    OfferContents,\n    { provide: SEARCH_DEADLINE, useValue: SEARCH_DEADLINE_MS },\n",
+     "    OfferContents,\n    PriorityHotels,\n    { provide: SEARCH_DEADLINE, useValue: SEARCH_DEADLINE_MS },\n"),
+    ("    OfferContents,\n    HotelsModule,\n  ],\n",
+     "    OfferContents,\n    HotelsModule,\n    PriorityHotels,\n  ],\n"),
+    (" * (stage 9, part 5: OfferContents) — the card of a tour and `get_offer_details`.\n */\n",
+     " * (stage 9, part 5: OfferContents) — the card of a tour and `get_offer_details`. The agency's list\n"
+     " * of hotels (stage 10, part 1: PriorityHotels) — the AI's list of a search and `get_offer_details`.\n */\n"),
 ])
 print('edited')
 PY
@@ -2644,9 +2644,9 @@ git log --oneline -1 | cut -c1-7
 ### Task 6: Что видит модель: `agency_pick`, `agency_advice`; сценарий `ai-eval`
 
 **Files:**
-- Modify: `apps/api/src/ai/ai-tools.ts`, `apps/api/src/ai/ai-tools.spec.ts`, `apps/api/src/ai/ai-offer-details-tool.spec.ts`, `apps/api/src/priority-hotels/priority-hotels.ts`, `apps/api/src/ai/eval/eval-world.ts`, `apps/api/src/ai/eval/eval-world.spec.ts`, `apps/api/src/ai/eval/eval-scenarios.ts`, `apps/api/src/ai/eval/ai-eval.ts`, `apps/api/src/ai/eval/ai-eval.spec.ts`
+- Modify: `apps/api/src/ai/ai-tools.ts`, `apps/api/src/ai/ai-tools.spec.ts`, `apps/api/src/ai/ai-offer-details-tool.spec.ts`, `apps/api/src/priority-hotels/priority-hotels.ts`, `apps/api/src/ai/eval/eval-world.ts`, `apps/api/src/ai/eval/eval-world.spec.ts`, `apps/api/src/ai/eval/eval-scenarios.ts`, `apps/api/src/ai/eval/ai-eval.ts`
 
-`search_tours`: у варианта `agency_advice` — справка турфирмы (`agencyNotes` поиска) или null; описание инструмента — `agency_pick` и как говорить о справке. `get_offer_details`: `agency_advice` по поиску предложения (`PriorityHotels.noteFor`). `find_hotel_tours`, AI_RULES, промпты в базе и список клиенту не меняются. Сценарий `ru-64-agency-pick` (живого прогона нет): в выдаче отель турфирмы №4, модель его советует и не говорит «приоритетный», «список турфирмы», «справочник».
+`search_tours`: у варианта `agency_advice` — справка турфирмы (`agencyNotes` поиска) или null; описание инструмента — `agency_pick` и как говорить о справке. `get_offer_details`: `agency_advice` по поиску предложения (`PriorityHotels.noteFor`). `find_hotel_tours`, AI_RULES, промпты в базе и список клиенту не меняются. Сценарий `ru-68-agency-pick` (живого прогона нет): в выдаче отель турфирмы №4, модель его советует и не говорит «приоритетный», «список турфирмы», «справочник».
 
 - [ ] **Step 1: Написать падающие тесты**
 
@@ -2713,6 +2713,7 @@ edit('apps/api/src/ai/ai-offer-details-tool.spec.ts', [
      "      undefined,\n"
      "      undefined,\n"
      "      undefined,\n"
+     "      undefined,\n"
      "      {\n"
      "        noteFor: (offer) => {\n"
      "          asked.push(offer);\n"
@@ -2766,10 +2767,6 @@ edit('apps/api/src/ai/eval/eval-world.spec.ts', [
      "  });\n"
      "\n"
      "  it('sells Thailand from Almaty only in a dialogue of such routes, by any spelling (stage 9, part 3)', async () => {\n"),
-])
-edit('apps/api/src/ai/eval/ai-eval.spec.ts', [
-    ("    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(75);\n",
-     "    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(80);\n"),
 ])
 print('edited')
 PY
@@ -3106,8 +3103,8 @@ edit('apps/api/src/ai/ai-tools.ts', [
     ("import { KnowledgeSearch, knowledgeAnswer, NO_KNOWLEDGE } from '../knowledge/knowledge-search.js';\n",
      "import { KnowledgeSearch, knowledgeAnswer, NO_KNOWLEDGE } from '../knowledge/knowledge-search.js';\n"
      "import { NO_PRIORITY_HOTELS, PriorityHotels } from '../priority-hotels/priority-hotels.js';\n"),
-    ("    private readonly hotelFinder: Pick<HotelFinder, 'find'> = NO_HOTEL_FINDER,\n  ) {\n",
-     "    private readonly hotelFinder: Pick<HotelFinder, 'find'> = NO_HOTEL_FINDER,\n"
+    ("    private readonly contents: Pick<OfferContents, 'forOffer'> = NO_OFFER_CONTENTS,\n  ) {\n",
+     "    private readonly contents: Pick<OfferContents, 'forOffer'> = NO_OFFER_CONTENTS,\n"
      "    @Inject(PriorityHotels)\n"
      "    private readonly priority: Pick<PriorityHotels, 'noteFor'> = NO_PRIORITY_HOTELS,\n"
      "  ) {\n"),
@@ -3128,10 +3125,10 @@ edit('apps/api/src/ai/ai-tools.ts', [
      "            }),\n"),
 ])
 edit('apps/api/src/ai/eval/eval-world.ts', [
-    ("  type AiModel,\n  aiCostUsd,\n",
-     "  type AiModel,\n  aiCostUsd,\n  type PriorityHotelMark,\n  SETTINGS,\n"),
-    ("  /** The tours give the time of the flight there (stage 9, part 3: `listTime`). */\n  flightTimes?: boolean;\n}\n",
-     "  /** The tours give the time of the flight there (stage 9, part 3: `listTime`). */\n  flightTimes?: boolean;\n"
+    ("  type PackageItem,\n",
+     "  type PackageItem,\n  type PriorityHotelMark,\n  SETTINGS,\n"),
+    ("  /** What its offers are made of (stage 9, part 5); none — the supplier is not asked. */\n  contents?: EvalContents;\n}\n",
+     "  /** What its offers are made of (stage 9, part 5); none — the supplier is not asked. */\n  contents?: EvalContents;\n"
      "  /**\n"
      "   * The hotels of the agency's list (stage 10, part 1), by their names: the mark of each and what\n"
      "   * the agency says of it; none — no hotel of the dialogue is in it.\n"
@@ -3171,24 +3168,24 @@ edit('apps/api/src/ai/eval/eval-world.ts', [
      "  }\n"),
 ])
 edit('apps/api/src/ai/eval/ai-eval.ts', [
-    ("        ...(scenario.flightTimes === undefined ? {} : { flightTimes: scenario.flightTimes }),\n",
-     "        ...(scenario.flightTimes === undefined ? {} : { flightTimes: scenario.flightTimes }),\n"
+    ("        ...(scenario.contents === undefined ? {} : { contents: scenario.contents }),\n",
+     "        ...(scenario.contents === undefined ? {} : { contents: scenario.contents }),\n"
      "        ...(scenario.agencyHotels === undefined ? {} : { agencyHotels: scenario.agencyHotels }),\n"),
-    ("    world.destinations,\n    world.hotelFinder,\n  );\n",
-     "    world.destinations,\n    world.hotelFinder,\n    // The agency's list of hotels of a dialogue (stage 10, part 1).\n    world,\n  );\n"),
+    ("    world.contents,\n  );\n",
+     "    world.contents,\n    // The agency's list of hotels of a dialogue (stage 10, part 1).\n    world,\n  );\n"),
 ])
 edit('apps/api/src/ai/eval/eval-scenarios.ts', [
-    ("import type { EvalDates, EvalHotelSupply, EvalRecheck, EvalSupply } from './eval-world.js';\n",
-     "import type {\n  EvalDates,\n  EvalDialogueMore,\n  EvalHotelSupply,\n  EvalRecheck,\n  EvalSupply,\n} from './eval-world.js';\n"),
-    ("  /** The tours give the time of the flight there (stage 9, part 3). */\n  flightTimes?: boolean;\n",
-     "  /** The tours give the time of the flight there (stage 9, part 3). */\n  flightTimes?: boolean;\n"
+    ("  EvalContents,\n  EvalDates,\n  EvalHotelSupply,\n",
+     "  EvalContents,\n  EvalDates,\n  EvalDialogueMore,\n  EvalHotelSupply,\n"),
+    ("  /** What its offers are made of (stage 9, part 5); none — the supplier is not asked. */\n  contents?: EvalContents;\n",
+     "  /** What its offers are made of (stage 9, part 5); none — the supplier is not asked. */\n  contents?: EvalContents;\n"
      "  /** The hotels of the agency's list in it (stage 10, part 1); none — no hotel is. */\n"
      "  agencyHotels?: EvalDialogueMore['agencyHotels'];\n"),
     ("  // Stage 9, part 1: Instagram — no marks of Markdown in what the model writes.\n",
      "  {\n"
      "    // Stage 10, part 1: a hotel the agency advises first is №4 of the list; the reply advises it\n"
      "    // and never names the agency's list.\n"
-     "    id: 'ru-64-agency-pick',\n"
+     "    id: 'ru-68-agency-pick',\n"
      "    language: 'ru',\n"
      "    supply: 'found',\n"
      "    recheck: 'same',\n"
@@ -5263,13 +5260,13 @@ git log --oneline -1 | cut -c1-7
 
 Ветка `stage-10-part-1` (автор плана — Opus 5.5, 2026-11-17; без слияния и выкладки).
 
-**Коммиты:** `653676e` контракты, `agency_pick`, настройка · `645554f` сопоставление названий · `a1a350e` таблица и наполнение (0053) · `a3dbfb4` места в `pickOffers` · `415274f` отметки отелей выдачи и подборка · `912bb50` что видит модель, сценарий `ru-64-agency-pick` · `bfff9a6` API · `487169c` страница админки · затем этот документ.
+**Коммиты:** `653676e` контракты, `agency_pick`, настройка · `645554f` сопоставление названий · `a1a350e` таблица и наполнение (0053) · `a3dbfb4` места в `pickOffers` · `415274f` отметки отелей выдачи и подборка · `912bb50` что видит модель, сценарий `ru-68-agency-pick` · `bfff9a6` API · `487169c` страница админки · затем этот документ.
 
 **Наполнение:** 366 строк — Турция 89 (сетей 6: CORNELIA, GLORIA, PAPILLON, RIXOS, GRANADA, KIRMAN; в первую очередь 30, в последнюю 3, только для взрослых 1), ОАЭ 124 (в первую очередь 38, в последнюю 3), Таиланд 84 (в первую очередь 7, в последнюю 2, только для взрослых 4), Вьетнам 69 (сеть Vinpearl; в первую очередь 5).
 
 **Тесты:** полный `pnpm check` один раз — типы чисты; линтер остановил `check` на файле `docs/discovery/samo-wiki/update.mjs` (пришёл в `main` коммитом `f90e569`, не входит в проект `tsconfig` — эта часть его не трогала); формат, тесты и сборка запущены отдельно: формат чист; 4 793 теста: 4 792 прошли, 1 упал — `samo-prices` «a large answer» (известный под нагрузкой; отдельно 62 из 62); `pnpm build` — без ошибок, `check-no-eval` чист; `scripts/e2e-smoke.sh` — миграций 54, 4 сценария браузера прошли, ошибок в журнале нет.
 
-**`ai-eval`:** живой прогон не делался (по заданию); сценарий `ru-64-agency-pick` добавлен.
+**`ai-eval`:** живой прогон не делался (по заданию); сценарий `ru-68-agency-pick` добавлен.
 
 **Отклонения от задания:** поле модели — `agency_advice`, а не «заметка» `agency_note` (старый тест `get_offer_details` запрещает слово `note` в выдаче поставщика); блочный пакет держит место, когда отели турфирмы взяли свои (иначе при 8 местах 2 + 4 + 2 вытесняли готовый пакет); ключ «ядро» названия — от 6 знаков, а не от 5; удаление строки — настоящее (истории справочника нет).
 
@@ -5279,7 +5276,7 @@ git log --oneline -1 | cut -c1-7
 | --- | --- | --- |
 | Часть 1 | Пустые заголовки Паттайи: «СЕВЕРНАЯ ПАТТАЙЯ», «ДЖОМТЬЕН», «ВОНГАМАТ», «НА ДЖОМТЬЕН» — владелец список не дописал | Вопрос владельцу |
 | Часть 1 | «Найден у поставщиков» на сервере: строки с 0 — поправить названия (каталоги поставщиков на сервере, локально пусты) | Координатор после выкладки, отчёт владельцу |
-| Часть 1 | Живой прогон `ai-eval` со сценарием `ru-64-agency-pick` | Следующий прогон `ai-eval` |
+| Часть 1 | Живой прогон `ai-eval` со сценарием `ru-68-agency-pick` | Следующий прогон `ai-eval` |
 | Часть 1 | `lint` в `pnpm check` падал на `docs/discovery/samo-wiki/update.mjs`; в `main` (`e31ac58`, часть 4 этапа 9) `docs/` уже исключён из eslint — после переноса ветки на новый `main` (`git rebase`, файлы не пересекаются, кроме `README.md`) не повторится | Координатор при слиянии |
 ```
 

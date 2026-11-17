@@ -213,6 +213,7 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
       undefined,
       undefined,
       undefined,
+      undefined,
       {
         noteFor: (offer) => {
           asked.push(offer);
