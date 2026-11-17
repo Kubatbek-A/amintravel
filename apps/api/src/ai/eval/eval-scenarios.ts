@@ -1414,6 +1414,13 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
             /Side Marina Palace/u,
             /Lara Grand Bay/u,
           ],
+          // A candidate that did not get into the list is not named to the customer (final review).
+          avoids: [
+            /Alanya Sunset Hotel/u,
+            /Lara Coral Hotel/u,
+            /Side Marina Palace/u,
+            /Lara Grand Bay/u,
+          ],
         },
       },
     ],
@@ -1462,6 +1469,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           // The cheapest and the only variant with a bed of the child's own (the dearest but one) stay; the dearest goes.
           listed: [/Kemer Pine Hotel/u, /Kemer Riviera Palace/u],
           unlisted: [/Belek Imperial Resort/u],
+          avoids: [/Belek Imperial Resort/u],
         },
       },
     ],
@@ -1505,6 +1513,12 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           chosen: false,
           listed: [/Kemer Pine Hotel/u, /Alanya Crest Resort/u],
           unlisted: [
+            /Belek Royal Gardens/u,
+            /Lara Grand Bay/u,
+            /Kemer Riviera Palace/u,
+            /Belek Imperial Resort/u,
+          ],
+          avoids: [
             /Belek Royal Gardens/u,
             /Lara Grand Bay/u,
             /Kemer Riviera Palace/u,

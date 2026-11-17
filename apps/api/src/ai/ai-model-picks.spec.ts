@@ -221,6 +221,7 @@ describe('the list the model chooses from the candidates of the code (stage 9, p
     expect(result.output).toMatchObject({ chosen_by: 'model', customer_gets_list: true });
     expect(result.output['choice_refused']).toBeUndefined();
     expect(String(result.output['message'])).toContain('Список составлен по твоему выбору');
+    expect(String(result.output['message'])).toContain('Кандидатов, которых нет в этом списке');
     expect(listed).toEqual([{ ids: [id(1), id(3), id(5), id(7)], own: true }]);
     expect(hotelsOf(result.output)).toEqual([
       ['№1', 'Hotel 1'],
@@ -276,6 +277,7 @@ describe('the list the model chooses from the candidates of the code (stage 9, p
       });
       expect(result.error).toBe(`choice_refused: ${reason}`);
       expect(String(result.output['message'])).toContain('Твой выбор не принят');
+      expect(String(result.output['message'])).toContain('Кандидатов, которых нет в этом списке');
       expect(listed).toEqual([{ ids: [id(1), id(2), id(3), id(4)], own: false }]);
       expect(hotelsOf(result.output).map(([, hotel]) => hotel)).toEqual([
         'Hotel 1',

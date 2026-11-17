@@ -155,6 +155,7 @@ describe('the context of a turn, assembled', () => {
     expect(AI_RULES).toContain('Если search_tours ответил status choose');
     expect(AI_RULES).toContain('Все required бери обязательно');
     expect(AI_RULES).toContain('по одной короткой причине');
+    expect(AI_RULES).toContain('Кандидатов, не вошедших в список, клиенту не называй');
     expect(AI_RULES).toContain('не повторяй её и ради неё get_offer_details не вызывай');
     expect(AI_RULES).not.toContain('предложи ссылку или фото');
     // ai-eval of part 3 (ru-12, ru-43, en-02): one sentence a line in any language, a request asked.

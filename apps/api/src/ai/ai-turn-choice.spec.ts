@@ -44,6 +44,15 @@ const toolsOf = () => {
         context.choice = pending;
         return Promise.resolve({ name, input: {}, output: { status: 'choose' } });
       }
+      // Arguments the tool could not read: it answers an error and the choice still waits.
+      if (name === 'choose_offers' && _args.includes('bad')) {
+        return Promise.resolve({
+          name,
+          input: {},
+          output: { error: 'bad_request' },
+          error: 'bad_request',
+        });
+      }
       if (name === 'choose_offers') {
         context.choice = undefined;
         return Promise.resolve({ name, input: {}, output: { chosen_by: 'model' }, list: CHOSEN });
@@ -139,6 +148,26 @@ describe('the AI’s pass when the model chooses the list of a search (stage 9, 
 
     expect(settled).toEqual(['settled']);
     expect(calls.at(-1)).toEqual({ name: 'get_offer_details', allowed: true, waiting: false });
+    expect(reply.list?.text).toBe('№1 Code');
+  });
+
+  it('sends the code’s list at once when the arguments of choose_offers are not read', async () => {
+    const model = new ScriptedModelClient([
+      modelCall('search_tours', { country: 'Турция' }),
+      modelCall('choose_offers', { bad: true }),
+      modelText('Подобрала варианты.'),
+    ]);
+    const { tools, settled } = toolsOf();
+    const { turn } = turnWith(model, tools);
+
+    const reply = await turn.run(CONTEXT.conversationId, { turnId: 'turn' });
+
+    expect(settled).toEqual(['settled']);
+    expect(model.requests.map((request) => request.tool_choice)).toEqual([
+      'auto',
+      { type: 'function', name: 'choose_offers' },
+      'auto',
+    ]);
     expect(reply.list?.text).toBe('№1 Code');
   });
 

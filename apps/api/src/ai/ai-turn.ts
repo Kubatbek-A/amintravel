@@ -336,6 +336,11 @@ export class AiTurn {
             );
             return await fail(new AiTurnError('tool_failed', 'failed', runId));
           }
+          // A choice the tool could not read (its arguments): the code's list goes, once (stage 9, part 7).
+          if (call.name === CHOOSE_OFFERS && toolContext.choice !== undefined) {
+            const settled = await this.#settle(toolContext, runId, conversationId);
+            if (settled !== undefined) lists = addReplyList(lists, settled);
+          }
           await this.runs.addToolCall({
             aiRunId: runId,
             step,
