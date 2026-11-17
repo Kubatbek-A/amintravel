@@ -18,7 +18,7 @@ import { PRIVACY_PAGE_URL, withPrivacyLink } from '../privacy/privacy-link.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { type AiContext, AiContextBuilder, type CustomerLanguage } from './ai-context.js';
 import { AiRunLog, bishkekDayStart } from './ai-run-log.js';
-import { AiTools, type ToolCallResult, type ToolContext } from './ai-tools.js';
+import { AiTools, CHOOSE_OFFERS, type ToolCallResult, type ToolContext } from './ai-tools.js';
 import {
   MODEL_CLIENT,
   type ModelClient,
@@ -153,7 +153,9 @@ export class AiTurn {
   constructor(
     @Inject(MODEL_CLIENT) private readonly model: ModelClient,
     @Inject(AiContextBuilder) private readonly context: Pick<AiContextBuilder, 'build'>,
-    @Inject(AiTools) private readonly tools: Pick<AiTools, 'definitions' | 'call'>,
+    @Inject(AiTools)
+    private readonly tools: Pick<AiTools, 'definitions' | 'call'> &
+      Partial<Pick<AiTools, 'settleChoice'>>,
     @Inject(AiRunLog) private readonly runs: AiTurnRunLog,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     @InjectPinoLogger(AiTurn.name) private readonly logger: AiTurnLogger,
@@ -240,7 +242,7 @@ export class AiTurn {
         let response: ModelResponse;
         try {
           response = await this.model.respond(
-            this.#request(model, effort, context, input, last),
+            this.#request(model, effort, context, input, last, toolContext.choice !== undefined),
             options.signal,
           );
         } catch (error) {
@@ -265,6 +267,9 @@ export class AiTurn {
           const text = replyText(response);
           if (text === undefined)
             return await fail(new AiTurnError('empty_reply', 'failed', runId));
+          // The list of a search the model did not choose goes as the code made it (stage 9, part 7).
+          const settled = await this.#settle(toolContext, runId, conversationId);
+          if (settled !== undefined) lists = addReplyList(lists, settled);
           const durationMs = performance.now() - started;
           await this.runs.replied(runId, durationMs);
           this.logger.info(
@@ -297,11 +302,19 @@ export class AiTurn {
 
         // Reasoning, message and call items go back as they came: the next request continues them.
         input.push(...(response.output as unknown as ResponseInputItem[]));
+        // A list may wait for the model's choice only while a request is left for the reply after
+        // the choice (stage 9, part 7): else search_tours lists the code's list at once.
+        toolContext.choiceAllowed = step + 2 <= maxSteps;
         for (const call of calls) {
           // The worker stops: no tool is called any more (a search may take half a minute and does
           // not hear the signal; stage 4, part 4).
           if (options.signal?.aborted === true) {
             return await fail(new AiTurnError('cancelled', 'interrupted', runId));
+          }
+          // Another tool while a list waits for the choice: the code's list goes (stage 9, part 7).
+          if (call.name !== CHOOSE_OFFERS) {
+            const settled = await this.#settle(toolContext, runId, conversationId);
+            if (settled !== undefined) lists = addReplyList(lists, settled);
           }
           const callStarted = performance.now();
           let result: ToolCallResult;
@@ -361,20 +374,42 @@ export class AiTurn {
     }
   }
 
-  /** A request of the pass: the same every time but for the input and, at the last one, `tool_choice`. */
+  /**
+   * The code's list of a search the model did not choose (stage 9, part 7: it replied, or called
+   * another tool, without choose_offers): numbered and ready to send; undefined — none waits.
+   */
+  async #settle(
+    context: ToolContext,
+    runId: string,
+    conversationId: string,
+  ): Promise<ReplyList | undefined> {
+    if (context.choice === undefined || this.tools.settleChoice === undefined) return undefined;
+    this.logger.info(
+      { runId, conversationId },
+      'AI list not chosen by the model: the code list goes',
+    );
+    return this.tools.settleChoice(context);
+  }
+
+  /**
+   * A request of the pass: the same every time but for the input and `tool_choice` — none at the
+   * last one; choose_offers right after a search whose list waits for the model's choice (`choose`,
+   * stage 9, part 7).
+   */
   #request(
     model: AiModel,
     effort: AiEffort,
     context: AiContext,
     input: readonly ResponseInputItem[],
     last: boolean,
+    choose: boolean,
   ): ModelRequest {
     return {
       model: model.id,
       instructions: context.instructions,
       input: [...input],
       tools: [...this.tools.definitions],
-      tool_choice: last ? 'none' : 'auto',
+      tool_choice: last ? 'none' : choose ? { type: 'function', name: CHOOSE_OFFERS } : 'auto',
       parallel_tool_calls: false,
       reasoning: { effort },
       text: { verbosity: AI_TEXT_VERBOSITY },
