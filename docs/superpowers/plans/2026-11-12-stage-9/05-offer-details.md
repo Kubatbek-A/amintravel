@@ -499,6 +499,20 @@ describe('the flights of a live price (FreightMonitor_FREIGHTSBYPACKET, stage 9,
     expect(readFlights(mixed)).toEqual({ there: null, back: null });
   });
 
+  it('tells no flight of more than two routes, nor of a route of several flights', () => {
+    const phuket = answer('kompas.block-almaty-phuket', 'FreightMonitor_FREIGHTSBYPACKET') as {
+      routes: { freights: unknown[] }[];
+    };
+    const [there, back] = phuket.routes as [{ freights: unknown[] }, { freights: unknown[] }];
+
+    // A flight inside a combined tour: which one is the way back is a guess.
+    expect(readFlights({ routes: [there, there, back] })).toEqual({ there: null, back: null });
+    // A connection, or flights to choose from: one flight of the route is not the whole of it.
+    const twoFlights = { ...there, freights: [...there.freights, ...there.freights] };
+    expect(readFlights({ routes: [twoFlights, back] })).toMatchObject({ there: null });
+    expect(readFlights({ routes: [twoFlights, back] }).back).not.toBeNull();
+  });
+
   it('reads the form of the documentation, and an empty or failed answer is nothing said', () => {
     const flight = {
       date: '20261221',
@@ -1143,28 +1157,21 @@ export function readFlight(value: unknown, route: RouteSide): SupplierFlight | u
 }
 
 /**
- * The flights of a route: the first leaves its first town, the last lands in its other one. A route
- * with a flight not told (a stand-in of a scheduled flight) is not told at all: its other flights
- * alone would give the time and the town of a connection as the departure.
+ * The flights of a route: one flight from its first town to its other one. A route of several
+ * flights (a connection, or flights to choose from — the live answers had none) or with a flight
+ * not told (a stand-in of a scheduled flight) is not told at all: the manager confirms.
  */
 function routeFlights(route: unknown): SupplierFlight[] {
   if (!isRecord(route)) return [];
   const info: Record<string, unknown> = isRecord(route['info']) ? route['info'] : {};
-  const date = dateOf(info['date']);
-  const from = townOf(info['sourceTown']);
-  const to = townOf(info['targetTown']);
   const rows = rowsOf(route['freights']) ?? [];
-  const flights: SupplierFlight[] = [];
-  for (const [index, row] of rows.entries()) {
-    const flight = readFlight(row, {
-      date,
-      from: index === 0 ? from : undefined,
-      to: index === rows.length - 1 ? to : undefined,
-    });
-    if (flight === undefined) return [];
-    flights.push(flight);
-  }
-  return flights;
+  if (rows.length !== 1) return [];
+  const flight = readFlight(rows[0], {
+    date: dateOf(info['date']),
+    from: townOf(info['sourceTown']),
+    to: townOf(info['targetTown']),
+  });
+  return flight === undefined ? [] : [flight];
 }
 
 /** The flights of a list, each with its own date (the form `{direct, back}`). */
@@ -1178,7 +1185,7 @@ function listFlights(value: unknown): SupplierFlight[] {
 }
 
 /**
- * `FreightMonitor_FREIGHTSBYPACKET`: the flights there (the first route) and back (the rest); a side
+ * `FreightMonitor_FREIGHTSBYPACKET`: the flights there (the first route) and back (the second); a side
  * without a flight is null. The form of `FreightMonitor_FREIGHTS` (`{direct, back}` — the answer to
  * the id of no tour has it) is read too.
  */
@@ -1189,9 +1196,12 @@ export function readFlights(value: unknown): {
   if (!isRecord(value)) return { there: null, back: null };
   const routes = rowsOf(value['routes']);
   if (routes !== undefined) {
+    // There and back, as every live answer had them; more routes (a flight inside a combined tour,
+    // a connection given as routes of its own) are not told: which is the way back is a guess.
+    if (routes.length === 0 || routes.length > 2) return { there: null, back: null };
     return {
       there: said(routeFlights(routes[0])),
-      back: said(routes.slice(1).flatMap(routeFlights)),
+      back: routes.length === 2 ? said(routeFlights(routes[1])) : null,
     };
   }
   return { there: said(listFlights(value['direct'])), back: said(listFlights(value['back'])) };
@@ -2552,6 +2562,21 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
     ]);
   });
 
+  it('keeps the words that say what a service of an unknown kind is', () => {
+    expect(
+      packageItemsForAi([
+        {
+          kind: 'service',
+          name: 'Виза: Египет',
+          dateFrom: null,
+          dateTo: null,
+          url: null,
+          stopped: false,
+        },
+      ]),
+    ).toEqual(['Виза: Египет']);
+  });
+
   it('never gives the model a stand-in of a scheduled flight, on any live sample', () => {
     for (const tour of TOURS) {
       const contents = contentsOf(tour);
@@ -3120,7 +3145,10 @@ export function packageItemsForAi(items: readonly PackageItem[]): string[] {
     if (item.kind === 'excursion') {
       lines.push(`экскурсия (входит в тур): ${serviceName(item.name)}${stopOf([item])}`);
     }
-    if (item.kind === 'service') lines.push(`${serviceName(item.name)}${stopOf([item])}`);
+    if (item.kind === 'service') {
+      // Its kind before the words is all that says what it is («Виза: Египет»): kept.
+      lines.push(`${plain(item.name.replace(COUNTRY_CODES, ''), NAME_FOR_AI)}${stopOf([item])}`);
+    }
   }
   if (of('fee').length > 0) lines.push('туркод — гарантийный взнос туроператора');
   return lines;
@@ -4422,7 +4450,7 @@ edit('apps/api/test/supplier-probe.int-spec.ts', [
     });
 
     expect(report.ok).toBe(true);
-    const counts = { items: 8, there: 1, back: 1, extras: 6 };
+    const counts = { items: 8, there: 1, back: 1, extras: 6, failed: 0 };
     expect(report.steps.filter((one) => one.step === 'offer contents')).toEqual([
       expect.objectContaining({ outcome: 'ok', count: 1, contents: counts }),
       expect.objectContaining({ outcome: 'ok', count: 1, contents: counts }),
@@ -4464,12 +4492,33 @@ edit('apps/api/test/supplier-probe.int-spec.ts', [
       step: 'offer contents',
       outcome: 'ok',
       count: 1,
-      contents: { items: null, there: null, back: null, extras: null },
+      contents: { items: null, there: null, back: null, extras: null, failed: 1 },
     });
     expect(
       said.requests.find((one) => one.action === 'FreightMonitor_FREIGHTSBYPACKET'),
     ).toMatchObject({ outcome: 'unknown', error: { samoCode: 50000 } });
     expect(nothing.steps.at(-1)).toEqual({ step: 'offer contents', ms: 0, outcome: 'skipped' });
+  });
+
+  it('tells a contents the supplier refused as failed, not as nothing said (stage 9, part 5)', async () => {
+    for (const action of [
+      'SearchTour_PACKET',
+      'FreightMonitor_FREIGHTSBYPACKET',
+      'SearchTour_ADDITIONAL_SERVICES',
+    ]) {
+      fake.reply(action, { status: 500, json: { error: 'down' } });
+    }
+
+    const report = await probeSupplier('supplier1', credentials(), {
+      ...ARGS,
+      countryId: '23',
+      contents: 1,
+    });
+
+    expect(report.steps.at(-1)).toMatchObject({
+      step: 'offer contents',
+      contents: { items: null, there: null, back: null, extras: null, failed: 3 },
+    });
   });
 
   it('reads the details of the first hotels of the search with --details, telling only lengths and counts', async () => {
@@ -4536,6 +4585,8 @@ edit(path, [
      "  there: number | null;\n"
      "  back: number | null;\n"
      "  extras: number | null;\n"
+     "  /** Requests of the three that failed: a failure is not \"nothing said\". */\n"
+     "  failed: number;\n"
      "}\n\n"
      "/** One method of the adapter: what it made of the answers. */\n"),
     ("  hotel?: ProbeHotelDetails;\n  error?: ProbeError;\n}\n",
@@ -4570,6 +4621,7 @@ edit(path, [
      "            there: size(said.there),\n"
      "            back: size(said.back),\n"
      "            extras: size(said.extras),\n"
+     "            failed: said.failed,\n"
      "          },\n"
      "        }),\n"
      "      );\n"
@@ -4660,7 +4712,7 @@ text = Path(ref).read_text().rstrip('\n') + r'''
 
 - Все три метода спрашиваются по `CATCLAIM` одновременно, когда открывают детали предложения (`get_offer_details`, окно «Подробнее о туре» — `GET /api/offers/:id/contents`); ответ держится 10 минут в памяти процесса, в базе не хранится. Разбор — `apps/api/src/suppliers/samo/samo-offer-contents.ts`, живые образцы этой проверки — `apps/api/test/fixtures/samo/details/` (9 туров, ответы на мусорный `CATCLAIM` — `errors.json`).
 - `SearchTour_PACKET`: `type` → вид строки (`freight` — перелёт, `hotel`, `insure` — страховка, `service` — по словам: «Трансфер», «Экскурсии», «Туркод» / «Tourcode», иначе услуга), `name`, `dateBeg`/`dateEnd`, `url` (только `https://`), `stopsale`. `id` не используется, `nameAlt` — запасное имя.
-- `FreightMonitor_FREIGHTSBYPACKET`: первый маршрут — туда, остальные — обратно; рейс — `name` (номер), `transportCompany`, `transportType`, `departure`/`arrival` (`port`, `portAlias` — код из трёх букв, `terminal`, `time`; `+1` — прилёт на следующий день), багаж класса `econom` и места (`yesplace`/`noplace`): места — блока монитора рейсов, у регулярного рейса продаваемой цены там `noplace` (GDS Алматы — Бангкок, KC932), поэтому клиенту и модели они не даются, только менеджеру. Строка `Регулярный` без времени — не рейс, города `GDS …` — не город (клиенту не показываются никогда); маршрут, где есть такая строка, не даёт рейсов вовсе (время и аэропорт пересадки ушли бы как вылет); багаж 0 — «не сказано». Форма `{direct, back}` (ответ на чужой `id`) тоже читается.
+- `FreightMonitor_FREIGHTSBYPACKET`: два маршрута — туда и обратно, по одному рейсу в каждом; больше маршрутов или рейсов в маршруте (внутренний перелёт, пересадка, выбор рейсов — в образцах таких нет) — рейсы не называются, подтверждает менеджер; рейс — `name` (номер), `transportCompany`, `transportType`, `departure`/`arrival` (`port`, `portAlias` — код из трёх букв, `terminal`, `time`; `+1` — прилёт на следующий день), багаж класса `econom` и места (`yesplace`/`noplace`): места — блока монитора рейсов, у регулярного рейса продаваемой цены там `noplace` (GDS Алматы — Бангкок, KC932), поэтому клиенту и модели они не даются, только менеджеру. Строка `Регулярный` без времени — не рейс, города `GDS …` — не город (клиенту не показываются никогда); маршрут, где есть такая строка, не даёт рейсов вовсе (время и аэропорт пересадки ушли бы как вылет); багаж 0 — «не сказано». Форма `{direct, back}` (ответ на чужой `id`) тоже читается.
 - `SearchTour_ADDITIONAL_SERVICES`: `CURRENCY` — `currencyKey` строки цены (EUR у Турции, USD у остальных образцов); услуги в валюте цены тура или в долларах (решение владельца 2026-11-17: «в долларах тоже можно»; доллары — как пришли, без цены в сомах: курса доллара к туру в евро нет), другая валюта (тенге) отбрасывается; цена — за весь состав (экскурсия в Каир 352 USD на двоих и 440 USD с ребёнком). `Required` → обязательная доплата; `Packet` (0 во всех образцах) не используется. `[]` и `""` — «нет данных»: у Crystal Bay `""` и на мусорный `CATCLAIM` — отличить нельзя.
 - Строка цены: новые поля `hotelCheckIn`, `hotelCheckOut` (хранятся, только если не совпадают с `checkIn`/`checkOut` — GDS Алматы — Бангкок: вылет 20.12, заселение 21.12) и `currencyKey` (`offers.raw.currencyId`). `SearchTour_COMMISSIONS` и комиссии СПО не читаются (решение владельца 2026-11-17).
 - Сбой любого метода пишется в журнал ошибок поставщика, как сбой любого запроса; клиенту — запасной вариант (состав по правилу владельца, время рейса — менеджер, доп. услуги — менеджер). Ответ, где упали все три запроса, не кэшируется (`unavailable`, в окне тура — «Повторить»), где упала часть — кэшируется на 1 минуту, а не на 10.
@@ -4669,10 +4721,11 @@ text = Path(ref).read_text().rstrip('\n') + r'''
 
 Заполняет координатор после выкладки (план части 5, задача 10).
 
-- [ ] `supplier-probe --supplier 1 --departure 9 --country 28 --contents 3` (Kompas, Алматы — Таиланд) и `--supplier 2 --departure 1344 --country 43 --contents 3` (Crystal Bay): шаги `offer contents` — `ok`, числа строк; поля ответов совпадают с образцами.
+- [ ] `supplier-probe --supplier 1 --departure 9 --country 28 --contents 3` (Kompas, Алматы — Таиланд) и `--supplier 2 --departure 1344 --country 43 --contents 3` (Crystal Bay): шаги `offer contents` — `ok`, числа строк, `failed` — 0 (не 0 — сбой запроса, а не «нет данных»); поля ответов совпадают с образцами.
 - [ ] Багаж — килограммы: `baggage`/`baggageHand` рейса против окна «Рейсы» сайта Kompas того же тура.
 - [ ] Окно «Подробнее о туре» для свежего поиска Kompas (блок и GDS) и Crystal Bay: состав, рейсы, доп. услуги в валюте тура и в сомах.
 - [ ] Тестовый чат: «что входит в тур №1», «во сколько рейс обратно», «сколько стоит индивидуальный трансфер».
+- [ ] Не проверено на живых данных: найти услугу с `Required: 1` и понять её смысл (входит ли она в цену тура на сайте Kompas; правило AI называет её вместе с ценой тура); тур с несколькими маршрутами или несколькими рейсами в маршруте (читаются как «нет данных»); совпадает ли рейс обратно у GDS-тура из монитора (KC932) с рейсом брони; доп. услуги, запрошенные в евро (`CURRENCY` — id евро).
 '''
 Path(ref).write_text(text)
 
@@ -4702,8 +4755,9 @@ stage_readme.write_text(stage_readme.read_text().rstrip('\n') + '''
 2. `GET /api/offers/:id/contents` ограничивают только роль и кэш: перебор тысяч предложений сессией менеджера займёт оба слота поставщика. Пока риск мал (только сотрудники).
 3. `routes[0]` считается «туда» всегда: пакет без рейса туда (только обратно) прочитается наоборот — проверить на живом `packetType` 1/2.
 4. `ADDITIONAL_SERVICES.Packet` (0 во всех образцах) не читается: если `Packet: 1` значит «входит в пакет», такая услуга будет названа платной. Проверить пробой `--contents` на других направлениях.
-5. Регистр названий авиакомпаний (`Air Arabia Pjsc Sharjah`) приводится `supplierCase`; строка пакета вида `service` вне трансфера, экскурсии и туркода (`Виза: Egypt`) идёт модели без слова до двоеточия (`serviceName`) — в образцах таких строк нет.
+5. Регистр названий авиакомпаний (`Air Arabia Pjsc Sharjah`) приводится `supplierCase`; строка пакета вида `service` вне трансфера, экскурсии и туркода (`Виза: Egypt`) идёт модели с названием как есть, вместе со словом до двоеточия (только коды стран в начале убираются) — в образцах таких строк нет.
 6. Единицы багажа (кг) подтверждены только правдоподобием чисел; сверка с окном «Рейсы» сайта — задача 10.
+7. Не проверено на живых данных (задача 10): смысл `Required: 1` у платной услуги; несколько маршрутов или рейсов в маршруте (сейчас — «нет данных», рейс подтверждает менеджер); совпадение рейса обратно у GDS-тура с рейсом брони; услуги, запрошенные в евро.
 
 Вопросы владельцу (по части 5):
 
@@ -4762,6 +4816,10 @@ Expected: код 0; три шага `offer contents` — `ok`, у Kompas `items`
 - [ ] **Step 2: Багаж и карточка**
 
 Открыть в админке «Поиск туров» → Kompas, Алматы — Таиланд, ближайшие даты → «Подробнее» у блочного тура и у GDS; Crystal Bay — Фукуок. Сверить: состав, номер и время рейсов, терминал, багаж (кг — как в окне «Рейсы» на сайте Kompas для того же тура), доп. услуги в долларах и сомах. Если багаж на сайте не в килограммах — сообщить: подпись «кг» в коде (`offer-contents-for-ai.ts`, `ru.ts`) поменять следующей частью.
+
+- [ ] **Step 2а: Непроверенные случаи**
+
+Найти и описать в разделе 10: услугу с `Required: 1` и её смысл (входит ли в цену тура на сайте Kompas, или это доплата; от этого зависит правило AI «обязательную назвать вместе с ценой тура»); тур с несколькими маршрутами или несколькими рейсами в маршруте (код читает его как «нет данных»); совпадает ли рейс обратно у GDS-тура (монитор, KC932) с рейсом брони; услуги, запрошенные с `CURRENCY` — id евро. Код не менять до результата.
 
 - [ ] **Step 3: Тестовый чат**
 

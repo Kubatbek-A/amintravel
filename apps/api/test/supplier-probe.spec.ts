@@ -201,7 +201,7 @@ describe('probeSupplier', () => {
     });
 
     expect(report.ok).toBe(true);
-    const counts = { items: 8, there: 1, back: 1, extras: 6 };
+    const counts = { items: 8, there: 1, back: 1, extras: 6, failed: 0 };
     expect(report.steps.filter((one) => one.step === 'offer contents')).toEqual([
       expect.objectContaining({ outcome: 'ok', count: 1, contents: counts }),
       expect.objectContaining({ outcome: 'ok', count: 1, contents: counts }),
@@ -243,12 +243,33 @@ describe('probeSupplier', () => {
       step: 'offer contents',
       outcome: 'ok',
       count: 1,
-      contents: { items: null, there: null, back: null, extras: null },
+      contents: { items: null, there: null, back: null, extras: null, failed: 1 },
     });
     expect(
       said.requests.find((one) => one.action === 'FreightMonitor_FREIGHTSBYPACKET'),
     ).toMatchObject({ outcome: 'unknown', error: { samoCode: 50000 } });
     expect(nothing.steps.at(-1)).toEqual({ step: 'offer contents', ms: 0, outcome: 'skipped' });
+  });
+
+  it('tells a contents the supplier refused as failed, not as nothing said (stage 9, part 5)', async () => {
+    for (const action of [
+      'SearchTour_PACKET',
+      'FreightMonitor_FREIGHTSBYPACKET',
+      'SearchTour_ADDITIONAL_SERVICES',
+    ]) {
+      fake.reply(action, { status: 500, json: { error: 'down' } });
+    }
+
+    const report = await probeSupplier('supplier1', credentials(), {
+      ...ARGS,
+      countryId: '23',
+      contents: 1,
+    });
+
+    expect(report.steps.at(-1)).toMatchObject({
+      step: 'offer contents',
+      contents: { items: null, there: null, back: null, extras: null, failed: 3 },
+    });
   });
 
   it('reads the details of the first hotels of the search with --details, telling only lengths and counts', async () => {

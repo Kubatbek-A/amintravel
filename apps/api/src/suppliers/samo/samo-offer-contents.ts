@@ -226,28 +226,21 @@ export function readFlight(value: unknown, route: RouteSide): SupplierFlight | u
 }
 
 /**
- * The flights of a route: the first leaves its first town, the last lands in its other one. A route
- * with a flight not told (a stand-in of a scheduled flight) is not told at all: its other flights
- * alone would give the time and the town of a connection as the departure.
+ * The flights of a route: one flight from its first town to its other one. A route of several
+ * flights (a connection, or flights to choose from — the live answers had none) or with a flight
+ * not told (a stand-in of a scheduled flight) is not told at all: the manager confirms.
  */
 function routeFlights(route: unknown): SupplierFlight[] {
   if (!isRecord(route)) return [];
   const info: Record<string, unknown> = isRecord(route['info']) ? route['info'] : {};
-  const date = dateOf(info['date']);
-  const from = townOf(info['sourceTown']);
-  const to = townOf(info['targetTown']);
   const rows = rowsOf(route['freights']) ?? [];
-  const flights: SupplierFlight[] = [];
-  for (const [index, row] of rows.entries()) {
-    const flight = readFlight(row, {
-      date,
-      from: index === 0 ? from : undefined,
-      to: index === rows.length - 1 ? to : undefined,
-    });
-    if (flight === undefined) return [];
-    flights.push(flight);
-  }
-  return flights;
+  if (rows.length !== 1) return [];
+  const flight = readFlight(rows[0], {
+    date: dateOf(info['date']),
+    from: townOf(info['sourceTown']),
+    to: townOf(info['targetTown']),
+  });
+  return flight === undefined ? [] : [flight];
 }
 
 /** The flights of a list, each with its own date (the form `{direct, back}`). */
@@ -261,7 +254,7 @@ function listFlights(value: unknown): SupplierFlight[] {
 }
 
 /**
- * `FreightMonitor_FREIGHTSBYPACKET`: the flights there (the first route) and back (the rest); a side
+ * `FreightMonitor_FREIGHTSBYPACKET`: the flights there (the first route) and back (the second); a side
  * without a flight is null. The form of `FreightMonitor_FREIGHTS` (`{direct, back}` — the answer to
  * the id of no tour has it) is read too.
  */
@@ -272,9 +265,12 @@ export function readFlights(value: unknown): {
   if (!isRecord(value)) return { there: null, back: null };
   const routes = rowsOf(value['routes']);
   if (routes !== undefined) {
+    // There and back, as every live answer had them; more routes (a flight inside a combined tour,
+    // a connection given as routes of its own) are not told: which is the way back is a guess.
+    if (routes.length === 0 || routes.length > 2) return { there: null, back: null };
     return {
       there: said(routeFlights(routes[0])),
-      back: said(routes.slice(1).flatMap(routeFlights)),
+      back: routes.length === 2 ? said(routeFlights(routes[1])) : null,
     };
   }
   return { there: said(listFlights(value['direct'])), back: said(listFlights(value['back'])) };

@@ -278,6 +278,20 @@ describe('the flights of a live price (FreightMonitor_FREIGHTSBYPACKET, stage 9,
     expect(readFlights(mixed)).toEqual({ there: null, back: null });
   });
 
+  it('tells no flight of more than two routes, nor of a route of several flights', () => {
+    const phuket = answer('kompas.block-almaty-phuket', 'FreightMonitor_FREIGHTSBYPACKET') as {
+      routes: { freights: unknown[] }[];
+    };
+    const [there, back] = phuket.routes as [{ freights: unknown[] }, { freights: unknown[] }];
+
+    // A flight inside a combined tour: which one is the way back is a guess.
+    expect(readFlights({ routes: [there, there, back] })).toEqual({ there: null, back: null });
+    // A connection, or flights to choose from: one flight of the route is not the whole of it.
+    const twoFlights = { ...there, freights: [...there.freights, ...there.freights] };
+    expect(readFlights({ routes: [twoFlights, back] })).toMatchObject({ there: null });
+    expect(readFlights({ routes: [twoFlights, back] }).back).not.toBeNull();
+  });
+
   it('reads the form of the documentation, and an empty or failed answer is nothing said', () => {
     const flight = {
       date: '20261221',

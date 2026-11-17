@@ -69,6 +69,21 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
     ]);
   });
 
+  it('keeps the words that say what a service of an unknown kind is', () => {
+    expect(
+      packageItemsForAi([
+        {
+          kind: 'service',
+          name: 'Виза: Египет',
+          dateFrom: null,
+          dateTo: null,
+          url: null,
+          stopped: false,
+        },
+      ]),
+    ).toEqual(['Виза: Египет']);
+  });
+
   it('never gives the model a stand-in of a scheduled flight, on any live sample', () => {
     for (const tour of TOURS) {
       const contents = contentsOf(tour);

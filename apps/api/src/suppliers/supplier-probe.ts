@@ -200,6 +200,8 @@ export interface ProbeOfferContents {
   there: number | null;
   back: number | null;
   extras: number | null;
+  /** Requests of the three that failed: a failure is not "nothing said". */
+  failed: number;
 }
 
 /** One method of the adapter: what it made of the answers. */
@@ -516,6 +518,7 @@ export async function probeSupplier(
             there: size(said.there),
             back: size(said.back),
             extras: size(said.extras),
+            failed: said.failed,
           },
         }),
       );

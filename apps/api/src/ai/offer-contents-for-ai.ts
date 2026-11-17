@@ -72,7 +72,10 @@ export function packageItemsForAi(items: readonly PackageItem[]): string[] {
     if (item.kind === 'excursion') {
       lines.push(`экскурсия (входит в тур): ${serviceName(item.name)}${stopOf([item])}`);
     }
-    if (item.kind === 'service') lines.push(`${serviceName(item.name)}${stopOf([item])}`);
+    if (item.kind === 'service') {
+      // Its kind before the words is all that says what it is («Виза: Египет»): kept.
+      lines.push(`${plain(item.name.replace(COUNTRY_CODES, ''), NAME_FOR_AI)}${stopOf([item])}`);
+    }
   }
   if (of('fee').length > 0) lines.push('туркод — гарантийный взнос туроператора');
   return lines;
