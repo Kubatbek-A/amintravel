@@ -243,7 +243,7 @@ export type OfferPickReason = (typeof OFFER_PICK_REASONS)[number];
 /**
  * Why the variant of a hotel the AI's list gives a family is not the cheapest of the hotel (stage
  * 9, part 6): the cheapest left a child without a bed of its own, was not a family room for two
- * children or four people, or had no meal for a party with children.
+ * children, or had no meal for a party with children.
  */
 export const OFFER_CHOICE_REASONS = ['child_bed', 'family_room', 'meal'] as const;
 export type OfferChoiceReason = (typeof OFFER_CHOICE_REASONS)[number];
@@ -275,7 +275,7 @@ export const OfferChoiceSchema = z.object({
   why: z.array(z.enum(OFFER_CHOICE_REASONS)),
   /** Null — no child of the party needs a bed of its own (none, or all under 2). */
   childBed: z.enum(CHILD_BEDS).nullable(),
-  /** Null — the party needs no family room (fewer than two children and four people). */
+  /** Null — the party needs no family room (fewer than two children). */
   familyRoom: z.boolean().nullable(),
   minuses: z.array(z.enum(OFFER_CHOICE_MINUSES)),
   /** The cheapest variant of the hotel, in its supplier's words; null — it is this one. */
