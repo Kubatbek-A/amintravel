@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import {
   type ApiErrorIssue,
+  type OfferChoice,
   type OfferPickReason,
   SEARCH_MAX_DAYS_AHEAD,
   SEARCH_PAGE_SIZE,
@@ -27,6 +29,7 @@ import {
   dateIn,
   type DateWindow,
   narrowRange,
+  normalizeName,
   planRequests,
   queryHash,
   type RequestRange,
@@ -43,9 +46,17 @@ import {
 } from './search-results.js';
 import { isBlockTour } from '../destinations/destination-calendar.js';
 import { readOfferRaw } from './offer-details.js';
-import { pickOffers } from './offer-pick.js';
+import { type PickCandidate, type PickOptions, pickOffers } from './offer-pick.js';
+import { fitsSearch, OfferStudy, offerChoiceOf, studiedVariant } from './offer-study.js';
 import { SEARCH_DEADLINE } from './search-deadline.js';
-import { type OfferRecord, SearchStore, type StoredOffer, toOfferSummary } from './search-store.js';
+import {
+  offerRecordOf,
+  type OfferRecord,
+  SearchStore,
+  type StoredOffer,
+  toOfferSummary,
+} from './search-store.js';
+import { chooseVariant, needsStudy } from './suitable-variant.js';
 
 /** The deadline of a search, in a module of its own (stage 9, part 6): HotelVariants reads it too. */
 export { SEARCH_DEADLINE, SEARCH_DEADLINE_MS } from './search-deadline.js';
@@ -130,6 +141,23 @@ const AI_OFFERS_PER_HOTEL = 3;
 /** The offers the AI's list is picked from at most: the cheapest of a search. */
 const AI_CANDIDATES_MAX = 600;
 
+/** A candidate of the AI's list: the offer it stands for and, studied, what the AI is told of it. */
+interface AiCandidate extends PickCandidate {
+  stored: StoredOffer;
+  choice?: OfferChoice;
+}
+
+/**
+ * The `query_hash` of the AI's list of a family stored as a search (stage 9, part 6): of the search
+ * it is picked from, under a mark of its own — no request of a customer has it, so the cache of
+ * the search never gives a list for a search.
+ */
+export function aiListHash(searchId: string): string {
+  return createHash('sha256')
+    .update(JSON.stringify(['ai_list', searchId]))
+    .digest('hex');
+}
+
 @Injectable()
 export class SearchService {
   constructor(
@@ -143,6 +171,7 @@ export class SearchService {
     @Inject(KompasPages) private readonly pages: Pick<KompasPages, 'rememberPages'>,
     @Inject(HotelLinks) private readonly links: Pick<HotelLinks, 'linksFor'>,
     @Inject(PriorityHotels) private readonly priority: Pick<PriorityHotels, 'marksFor'>,
+    @Inject(OfferStudy) private readonly study: Pick<OfferStudy, 'study'>,
   ) {}
 
   /** The lowest price of each date of the departure of a search (part 5i). */
@@ -432,7 +461,7 @@ export class SearchService {
     const [page, missing] = await Promise.all([
       // One hotel: its best offer of each date (stage 9, part 1); the AI's list — picked (part 3).
       options.hotel === undefined && options.forAi === true
-        ? this.#aiPage(search, pageSize)
+        ? this.#aiPage(search, pageSize, options.conversationId)
         : this.store
             .page(
               search.id,
@@ -440,10 +469,15 @@ export class SearchService {
               pageSize,
               options.hotel === undefined ? {} : { distinctDates: true },
             )
-            .then((offers) => ({ offers, picks: undefined, agencyNotes: undefined })),
+            .then((offers) => ({
+              offers,
+              picks: undefined,
+              agencyNotes: undefined,
+              choices: undefined,
+            })),
       this.#missingRates(search),
     ]);
-    const { offers, picks, agencyNotes } = page;
+    const { offers, picks, agencyNotes, choices } = page;
     const links = await this.links.linksFor(offers, { ensure: options.forAi === true });
     return {
       kind: 'results',
@@ -465,6 +499,7 @@ export class SearchService {
       ...(agencyNotes === undefined || Object.keys(agencyNotes).length === 0
         ? {}
         : { agencyNotes }),
+      ...(choices === undefined || Object.keys(choices).length === 0 ? {} : { choices }),
     };
   }
 
@@ -472,17 +507,23 @@ export class SearchService {
    * The AI's list (stage 9, part 3): picked by pickOffers from the cheapest offers of each hotel,
    * by price, with why each is in it. Stage 10, part 1: the hotels of the agency's list among them
    * (their cheapest offers too, however dear), with their marks, `search.priorityPlaces` places and
-   * the children of the search; what the agency says of each listed hotel of its list.
+   * the children of the search; what the agency says of each listed hotel of its list. Stage 9,
+   * part 6: for a family (`needsStudy`) the hotels of a shortlist of `search.studyHotels` places are
+   * studied whole first (#studied), each listed by its variant that suits the party, with what the
+   * AI is told of it (`choices`); a list with a variant is stored as a search of its own.
    */
   async #aiPage(
     search: Search,
     limit: number,
+    conversationId: string | undefined,
   ): Promise<{
     offers: StoredOffer[];
     picks: Record<string, OfferPickReason>;
     agencyNotes: Record<string, string>;
+    choices: Record<string, OfferChoice>;
   }> {
-    const [marks, agencyPlaces] = await Promise.all([
+    const started = performance.now();
+    const [marks, agencyPlaces, studyHotels] = await Promise.all([
       this.store
         .hotelNames(search.id)
         .then((names) => this.priority.marksFor(search.query.country, names))
@@ -495,6 +536,7 @@ export class SearchService {
           return new Map<string, PriorityHit>();
         }),
       this.settings.get('search.priorityPlaces'),
+      this.settings.get('search.studyHotels'),
     ]);
     const candidates = await this.store.aiCandidates(search.id, {
       perHotel: AI_OFFERS_PER_HOTEL,
@@ -507,39 +549,134 @@ export class SearchService {
     // Prices compare in som; an offer without a som price comes after those with one (as the
     // order of the search has it), unless none has one.
     const inSom = candidates.some((offer) => offer.priceKgs !== null);
-    const picked = pickOffers(
-      candidates.map((offer) => ({
-        id: offer.id,
-        hotel: keyOf(offer),
-        room: offer.room,
-        meal: offer.meal,
-        stars: offer.stars,
-        price: inSom ? (offer.priceKgs ?? Number.MAX_SAFE_INTEGER) : offer.price,
-        rated: offer.rated,
-        block: isBlockTour(readOfferRaw(offer.raw).tour ?? ''),
-        agency: marks.get(keyOf(offer))?.mark ?? null,
-        adultsFrom: marks.get(keyOf(offer))?.adultsOnlyFrom ?? null,
-        stored: offer,
-      })),
-      {
-        limit,
-        party: search.query.adults + search.query.childrenAges.length,
-        starsAsked: search.query.stars,
-        mealAsked: search.query.meals.length > 0,
-        agencyPlaces,
-        childrenAges: search.query.childrenAges,
-      },
-    );
-    const agencyNotes: Record<string, string> = {};
-    for (const { offer } of picked) {
-      const hit = marks.get(keyOf(offer.stored));
-      if (hit !== undefined) agencyNotes[offer.id] = hit.note;
-    }
-    return {
-      offers: picked.map(({ offer }) => offer.stored),
-      picks: Object.fromEntries(picked.map(({ offer, why }) => [offer.id, why])),
-      agencyNotes,
+    const candidateOf = (offer: StoredOffer, rated: boolean): AiCandidate => ({
+      id: offer.id,
+      hotel: keyOf(offer),
+      room: offer.room,
+      meal: offer.meal,
+      stars: offer.stars,
+      price: inSom ? (offer.priceKgs ?? Number.MAX_SAFE_INTEGER) : offer.price,
+      rated,
+      block: isBlockTour(readOfferRaw(offer.raw).tour ?? ''),
+      agency: marks.get(keyOf(offer))?.mark ?? null,
+      adultsFrom: marks.get(keyOf(offer))?.adultsOnlyFrom ?? null,
+      stored: offer,
+    });
+    const options: PickOptions = {
+      limit,
+      party: search.query.adults + search.query.childrenAges.length,
+      starsAsked: search.query.stars,
+      mealAsked: search.query.meals.length > 0,
+      agencyPlaces,
+      childrenAges: search.query.childrenAges,
     };
+    const all = candidates.map((offer) => candidateOf(offer, offer.rated));
+    const pool =
+      studyHotels > 0 && all.length > 0 && needsStudy(search.query)
+        ? await this.#studied(
+            search,
+            all,
+            { ...options, limit: Math.max(limit, studyHotels) },
+            candidateOf,
+            conversationId,
+          )
+        : all;
+    const picked = pickOffers(pool, options);
+    // A variant studied is an offer of a search of its own, and a list is the offers of one search
+    // (ConversationOffers): a list with a variant is stored as one.
+    const offers = picked.some(({ offer }) => offer.stored.searchId !== search.id)
+      ? await this.#storedList(
+          search,
+          picked.map(({ offer }) => offer.stored),
+          conversationId,
+          started,
+        )
+      : picked.map(({ offer }) => offer.stored);
+    const picks: Record<string, OfferPickReason> = {};
+    const agencyNotes: Record<string, string> = {};
+    const choices: Record<string, OfferChoice> = {};
+    picked.forEach(({ offer, why }, at) => {
+      const id = offers[at]!.id;
+      picks[id] = why;
+      const hit = marks.get(keyOf(offer.stored));
+      if (hit !== undefined) agencyNotes[id] = hit.note;
+      if (offer.choice !== undefined) choices[id] = offer.choice;
+    });
+    return { offers, picks, agencyNotes, choices };
+  }
+
+  /**
+   * The candidates of a family's list (stage 9, part 6): the hotels pickOffers lists in the places
+   * of `shortlist`, studied whole (OfferStudy). A hotel studied — by its variant that suits the
+   * party (chooseVariant) of those the search allows (fitsSearch: the budget, the meal named), with
+   * what the AI is told of it; a hotel not studied — by its offers of the search, as before. Hotels
+   * beyond the shortlist are not listed: a family gets hotels whose rooms are known.
+   */
+  async #studied(
+    search: Search,
+    all: readonly AiCandidate[],
+    shortlist: PickOptions,
+    candidateOf: (offer: StoredOffer, rated: boolean) => AiCandidate,
+    conversationId: string | undefined,
+  ): Promise<AiCandidate[]> {
+    const short = pickOffers(all, shortlist);
+    const [studied, rates] = await Promise.all([
+      this.study
+        .study(
+          short.map(({ offer }) => offer.stored),
+          search,
+          conversationId === undefined ? {} : { conversationId },
+        )
+        .catch((error: unknown) => {
+          // The study only fits the list to the family: failed, the list is that of the search.
+          this.logger.warn(
+            { err: error },
+            'the hotels of the list were not studied: the list goes as found',
+          );
+          return new Map<string, StoredOffer[]>();
+        }),
+      this.settings.get('business.kgsRates'),
+    ]);
+    const party = { adults: search.query.adults, childrenAges: search.query.childrenAges };
+    return short.flatMap(({ offer }) => {
+      const own = all.filter((one) => one.hotel === offer.hotel);
+      const meals = new Set(own.map((one) => normalizeName(one.meal)));
+      const variants = (studied.get(offer.id) ?? [])
+        .filter((variant) => fitsSearch(variant, search.query, meals, rates))
+        .map(studiedVariant);
+      const choice = chooseVariant(variants, party);
+      if (choice === undefined) return own;
+      return [
+        {
+          ...candidateOf(choice.chosen.stored, offer.rated),
+          choice: offerChoiceOf(choice, party, variants.length),
+        },
+      ];
+    });
+  }
+
+  /**
+   * The AI's list stored as a search of its own (stage 9, part 6): the variants studied are offers
+   * of the searches of their hotels, and the conversation numbers a list by the offers of one search
+   * (stage 6, part 5d). The request and the suppliers of the search it is picked from; nothing finds
+   * it by its hash (aiListHash).
+   */
+  async #storedList(
+    search: Search,
+    offers: readonly StoredOffer[],
+    conversationId: string | undefined,
+    started: number,
+  ): Promise<StoredOffer[]> {
+    const list = await this.store.save({
+      ...(conversationId === undefined ? {} : { conversationId }),
+      query: search.query,
+      queryHash: aiListHash(search.id),
+      partial: search.partial,
+      supplierResults: search.supplierResults,
+      durationMs: Math.round(performance.now() - started),
+      offers: offers.map(offerRecordOf),
+    });
+    return this.store.page(list.id, 1, offers.length);
   }
 
   /**
