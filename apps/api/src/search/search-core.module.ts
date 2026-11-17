@@ -7,6 +7,7 @@ import { HotelFinder } from './hotel-finder.js';
 import { HotelVariants } from './hotel-variants.js';
 import { OfferContents } from './offer-contents.js';
 import { OfferRecheck } from './offer-recheck.service.js';
+import { OfferStudy } from './offer-study.js';
 import { SearchCatalog } from './search-catalog.js';
 import { SearchOptionsService } from './search-options.js';
 import { SearchStore } from './search-store.js';
@@ -23,6 +24,7 @@ import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.ser
  * customer names (stage 9, part 1: HotelFinder) — `find_hotel_tours`. What an offer is made of
  * (stage 9, part 5: OfferContents) — the card of a tour and `get_offer_details`. The agency's list
  * of hotels (stage 10, part 1: PriorityHotels) — the AI's list of a search and `get_offer_details`.
+ * The study of the hotels of a family's list (stage 9, part 6: OfferStudy) — the AI's search.
  */
 @Module({
   imports: [SuppliersModule, HotelsModule],
@@ -37,6 +39,7 @@ import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.ser
     HotelFinder,
     OfferContents,
     PriorityHotels,
+    OfferStudy,
     { provide: SEARCH_DEADLINE, useValue: SEARCH_DEADLINE_MS },
   ],
   exports: [

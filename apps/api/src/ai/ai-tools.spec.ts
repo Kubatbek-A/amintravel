@@ -583,6 +583,51 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     );
   });
 
+  it('tells the model why the variant of a hotel suits a family, and its cheaper variant (stage 9, part 6)', async () => {
+    const family = { ...OFFER, room: 'FAMILY ROOM (KING+SINGLE BED)', price: 2_496.56 };
+    const other = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', price: 2_700 };
+
+    const result = await toolsFinding({
+      ...resultsOf([family, other]),
+      choices: {
+        [family.id]: {
+          why: ['child_bed'],
+          childBed: 'yes',
+          familyRoom: null,
+          minuses: ['room_only', 'night_flight'],
+          cheaper: {
+            room: 'STANDARD ROOM',
+            placement: '2+1(0-9,99)NO E-BED',
+            meal: 'RO',
+            price: 2_348.77,
+            currency: 'USD',
+            priceKgs: null,
+          },
+          variants: 10,
+        },
+      },
+    }).call('search_tours', search, context);
+
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((offer) => offer['room_choice'])).toEqual([
+      {
+        suits: ['у каждого ребёнка своё спальное место'],
+        minuses: [
+          'среди вариантов этого отеля, подходящих под запрос и по месту ребёнку, нет варианта с питанием',
+          'вылет глубокой ночью',
+        ],
+        cheaper:
+          'Standard Room / 2+1(0-9,99)No E-Bed, RO — 2 349 USD: ребёнок без отдельной кровати',
+      },
+      null,
+    ]);
+    const description = toolsFinding(resultsOf([])).definitions.find(
+      (definition) => definition.name === 'search_tours',
+    )!.description;
+    expect(description).toContain('room_choice — ');
+    expect(description).toContain('отдельную кровать ребёнку и семейный номер не обещай');
+  });
+
   it('sends Instagram the short list in parts, and gives the model only the offers listed (stage 9, part 3)', async () => {
     const many = Array.from({ length: 16 }, (_, at) => ({
       ...OFFER,

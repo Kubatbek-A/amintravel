@@ -16,3 +16,5 @@ research_notes/
 apps/api/test/fixtures/kompas/hotel-page.html
 # The answers of SAMO as the servers sent them (stage 9, part 5)
 apps/api/test/fixtures/samo/details/
+# The variants of hotels as the servers sent them, a row per line (stage 9, part 6)
+apps/api/test/fixtures/samo/variants/

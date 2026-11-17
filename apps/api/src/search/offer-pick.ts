@@ -47,17 +47,17 @@ export interface PickOptions {
   childrenAges?: readonly number[];
 }
 
-/** A room without a window. */
-const NO_WINDOW = /no\s*window|without\s*window|без\s*окна/iu;
+/** A room without a window (also suitable-variant.ts, stage 9, part 6). */
+export const NO_WINDOW = /no\s*window|without\s*window|без\s*окна/iu;
 /** A room for a party of four or more. */
-const FAMILY_ROOM =
+export const FAMILY_ROOM =
   /family|two[\s-]*bed|2[\s-]*bed|three[\s-]*bed|3[\s-]*bed|connect|suite|villa/iu;
 /** Room only: no meal. */
-const ROOM_ONLY = /^\s*RO\b|room\s*only|без\s*питания/iu;
+export const ROOM_ONLY = /^\s*RO\b|room\s*only|без\s*питания/iu;
 /** A meal costs this much more than the cheapest offer at most: room only is put back then. */
 const MEAL_NEAR = 1.1;
 /** A party this large gets a family room in its list. */
-const FAMILY_PARTY = 4;
+export const FAMILY_PARTY = 4;
 /** A list this long keeps the place of a package on a block once the agency's hotels take theirs. */
 const BLOCK_KEPT_FROM = 5;
 

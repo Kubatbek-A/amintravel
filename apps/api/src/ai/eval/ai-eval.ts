@@ -204,6 +204,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
         ...(scenario.flightTimes === undefined ? {} : { flightTimes: scenario.flightTimes }),
         ...(scenario.contents === undefined ? {} : { contents: scenario.contents }),
         ...(scenario.agencyHotels === undefined ? {} : { agencyHotels: scenario.agencyHotels }),
+        ...(scenario.choices === undefined ? {} : { choices: scenario.choices }),
       },
     );
     const amounts = new Set((scenario.customerAmounts ?? []).map((dollars) => dollars * 100));

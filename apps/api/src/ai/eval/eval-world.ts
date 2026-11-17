@@ -4,6 +4,7 @@ import {
   aiCostUsd,
   type FlightLeg,
   type FlightPoint,
+  type OfferChoice,
   type OfferContentsResponse,
   type PackageItem,
   type PriorityHotelMark,
@@ -109,6 +110,11 @@ export interface EvalDialogueMore {
    * the agency says of it; none — no hotel of the dialogue is in it.
    */
   agencyHotels?: Readonly<Record<string, { mark: PriorityHotelMark; note: string }>>;
+  /**
+   * The variant of each hotel studied for a family (stage 9, part 6), by the names of the hotels:
+   * what the study says of the offer listed; none — no hotel was studied.
+   */
+  choices?: Readonly<Record<string, OfferChoice>>;
 }
 
 /**
@@ -822,6 +828,7 @@ export class EvalWorld {
     // The AI's list is picked as the real search picks it (stage 9, part 3); no hotel is rated.
     // The agency's hotels of the dialogue (stage 10, part 1): the places of the default setting.
     const agencyHotels = dialogue.more.agencyHotels ?? {};
+    const choices = dialogue.more.choices ?? {};
     for (const [hotel, { note }] of Object.entries(agencyHotels)) {
       this.#agencyNotes.set(`${searchId}\n${hotel}`, note);
     }
@@ -872,6 +879,15 @@ export class EvalWorld {
               picked
                 .filter(({ offer }) => offer.hotel in agencyHotels)
                 .map(({ offer }) => [offer.id, agencyHotels[offer.hotel]!.note]),
+            ),
+          }),
+      ...(picked === undefined || !picked.some(({ offer }) => offer.hotel in choices)
+        ? {}
+        : {
+            choices: Object.fromEntries(
+              picked
+                .filter(({ offer }) => offer.hotel in choices)
+                .map(({ offer }) => [offer.id, choices[offer.hotel]!]),
             ),
           }),
     });

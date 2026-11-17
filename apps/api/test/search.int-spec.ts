@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { KgsRates, SearchQuery, SearchResponse, SearchResults } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { eq, inArray } from 'drizzle-orm';
@@ -18,6 +19,7 @@ import { HotelLinks } from '../src/hotels/hotel-links.js';
 import { HotelMatches } from '../src/hotels/hotel-matches.js';
 import { KompasPages } from '../src/hotels/kompas-pages.js';
 import { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';
+import { NO_STUDY, type OfferStudy } from '../src/search/offer-study.js';
 import { SearchCatalog } from '../src/search/search-catalog.js';
 import { addDays } from '../src/search/search-plan.js';
 import { SearchStore } from '../src/search/search-store.js';
@@ -53,6 +55,7 @@ interface SearchSettings {
   'search.maxRequestsPerSearch': number;
   'search.supplierConcurrency': number;
   'search.priorityPlaces': number;
+  'search.studyHotels': number;
   'business.kgsRates': KgsRates;
 }
 const DEFAULTS: SearchSettings = {
@@ -60,6 +63,7 @@ const DEFAULTS: SearchSettings = {
   'search.maxRequestsPerSearch': 6,
   'search.supplierConcurrency': 2,
   'search.priorityPlaces': 4,
+  'search.studyHotels': 0,
   'business.kgsRates': { USD: 87.5 },
 };
 
@@ -97,6 +101,7 @@ describe('SearchService', () => {
     deadlineMs = 5_000,
     supplierService: SuppliersService = app.get(SuppliersService),
     priority: Pick<PriorityHotels, 'marksFor'> = app.get(PriorityHotels),
+    study: Pick<OfferStudy, 'study'> = NO_STUDY,
   ) => {
     const values: SearchSettings = { ...DEFAULTS, ...settings };
     const stub = {
@@ -113,6 +118,7 @@ describe('SearchService', () => {
       app.get(KompasPages),
       app.get(HotelLinks),
       priority,
+      study,
     );
   };
 
@@ -792,6 +798,204 @@ describe('SearchService', () => {
       ['Crystal Roubles', 'more'],
     ]);
     expect(found.agencyNotes).toBeUndefined();
+  });
+
+  describe('the hotels of a family’s list, studied whole (stage 9, part 6)', () => {
+    /** The hotels each study was asked for, and the conversation. */
+    const asked: string[][] = [];
+    /** The study: Kompas Four has a family room 60 USD dearer than its offer; no other answers. */
+    const study: Pick<OfferStudy, 'study'> = {
+      study: (offers) => {
+        asked.push(offers.map((offer) => offer.hotelName).sort());
+        const four = offers.find((offer) => offer.hotelName === 'Kompas Four');
+        if (four === undefined) return Promise.resolve(new Map());
+        const family = {
+          ...four,
+          id: randomUUID(),
+          searchId: randomUUID(),
+          room: 'FAMILY ROOM',
+          price: 560,
+          priceKgs: four.fxRate === null ? null : 560 * four.fxRate,
+          raw: { ...four.raw, placement: 'TRPL' },
+        };
+        return Promise.resolve(new Map([[four.id, [four, family]]]));
+      },
+    };
+    const familyHotels: ScriptedPrice[] = [
+      { hotelKey: '1001', hotel: 'Kompas Five', price: 900, fields: { id: '0x5a' } },
+      {
+        hotelKey: '1002',
+        hotel: 'Kompas Four',
+        price: 500,
+        fields: { id: '0x4a', htPlace: '2+1(0-9,99)NO E-BED' },
+      },
+    ];
+    /** The searches the offers of a list belong to. */
+    const searchesOf = async (found: SearchResults): Promise<Set<string>> => {
+      const stored = await Promise.all(
+        found.offers.map((offer) => app.get(SearchStore).findOffer(offer.id)),
+      );
+      return new Set(stored.map((offer) => offer!.searchId));
+    };
+
+    it('lists the variant that gives the child a bed, with why and the cheaper one, as one list of its own', async () => {
+      answer(kompasFake, familyHotels);
+
+      const found = await serviceWith(
+        { 'search.studyHotels': 12 },
+        5_000,
+        app.get(SuppliersService),
+        app.get(PriorityHotels),
+        study,
+      ).search(
+        { ...QUERY, checkIn: { from: daysFromToday(57), to: daysFromToday(63) } },
+        { forAi: true, pageSize: 5 },
+      );
+
+      if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+      searchIds.push(found.searchId);
+      const lists = await searchesOf(found);
+      searchIds.push(...lists);
+      expect(asked.at(-1)).toEqual([
+        'Crystal Four',
+        'Crystal Roubles',
+        'Kompas Five',
+        'Kompas Four',
+      ]);
+      expect(found.offers.map((offer) => [offer.hotel, offer.room, offer.price])).toEqual([
+        ['Kompas Four', 'FAMILY ROOM', 560],
+        ['Crystal Four', 'STD ROOM', 800],
+        ['Kompas Five', 'STD ROOM', 900],
+        ['Crystal Roubles', 'STD ROOM', 60_000],
+      ]);
+      // One list: the offers of one search of their own, not of the search that found them.
+      expect(lists.size).toBe(1);
+      expect(lists.has(found.searchId)).toBe(false);
+      expect(found.offers.map((offer) => found.picks?.[offer.id])).toEqual([
+        'cheapest',
+        'cheapest',
+        'more',
+        'more',
+      ]);
+      expect(found.choices).toEqual({
+        [found.offers[0]!.id]: {
+          why: ['child_bed'],
+          childBed: 'yes',
+          familyRoom: null,
+          minuses: [],
+          cheaper: {
+            room: 'STD ROOM',
+            placement: '2+1(0-9,99)NO E-BED',
+            meal: 'UAI',
+            price: 500,
+            currency: 'USD',
+            priceKgs: 43_750,
+          },
+          variants: 2,
+        },
+      });
+    });
+
+    it('keeps the place of a family room for a party of four with one child: the hotel studied gives it as a second candidate', async () => {
+      answer(kompasFake, familyHotels);
+      const roomy: Pick<OfferStudy, 'study'> = {
+        study: (offers) => {
+          const five = offers.find((offer) => offer.hotelName === 'Kompas Five');
+          if (five === undefined) return Promise.resolve(new Map());
+          const family = {
+            ...five,
+            id: randomUUID(),
+            searchId: randomUUID(),
+            room: 'FAMILY ROOM',
+            price: 950,
+            priceKgs: five.fxRate === null ? null : 950 * five.fxRate,
+          };
+          return Promise.resolve(new Map([[five.id, [five, family]]]));
+        },
+      };
+
+      const found = await serviceWith(
+        { 'search.studyHotels': 12 },
+        5_000,
+        app.get(SuppliersService),
+        app.get(PriorityHotels),
+        roomy,
+      ).search(
+        {
+          ...QUERY,
+          adults: 3,
+          childrenAges: [7],
+          checkIn: { from: daysFromToday(60), to: daysFromToday(66) },
+        },
+        { forAi: true, pageSize: 3 },
+      );
+
+      if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+      searchIds.push(found.searchId);
+      searchIds.push(...(await searchesOf(found)));
+      expect(
+        found.offers.map((offer) => [offer.hotel, offer.room, found.picks?.[offer.id]]),
+      ).toEqual([
+        ['Kompas Four', 'STD ROOM', 'cheapest'],
+        ['Crystal Four', 'STD ROOM', 'more'],
+        ['Kompas Five', 'FAMILY ROOM', 'family_room'],
+      ]);
+    });
+
+    it('lists as the search found it when the study fails, and studies nothing for a couple', async () => {
+      answer(kompasFake, familyHotels);
+      const broken = { study: () => Promise.reject(new Error('the database is down')) };
+
+      const failed = await serviceWith(
+        { 'search.studyHotels': 12 },
+        5_000,
+        app.get(SuppliersService),
+        app.get(PriorityHotels),
+        broken,
+      ).search(
+        { ...QUERY, checkIn: { from: daysFromToday(58), to: daysFromToday(64) } },
+        { forAi: true, pageSize: 5 },
+      );
+
+      if (failed.kind !== 'results') throw new Error(`expected results, got ${failed.kind}`);
+      searchIds.push(failed.searchId);
+      expect(failed.offers.map((offer) => [offer.hotel, offer.price])).toEqual([
+        ['Kompas Four', 500],
+        ['Crystal Four', 800],
+        ['Kompas Five', 900],
+        ['Crystal Roubles', 60_000],
+      ]);
+      expect(failed.choices).toBeUndefined();
+      expect(await searchesOf(failed)).toEqual(new Set([failed.searchId]));
+      expect(lines).toContainEqual({
+        level: 'warn',
+        fields: { err: expect.any(Error) as unknown },
+        message: 'the hotels of the list were not studied: the list goes as found',
+      });
+
+      const before = asked.length;
+      const couple = await serviceWith(
+        { 'search.studyHotels': 12 },
+        5_000,
+        app.get(SuppliersService),
+        app.get(PriorityHotels),
+        study,
+      ).search(
+        { ...QUERY, childrenAges: [], checkIn: { from: daysFromToday(59), to: daysFromToday(65) } },
+        { forAi: true, pageSize: 5 },
+      );
+
+      if (couple.kind !== 'results') throw new Error(`expected results, got ${couple.kind}`);
+      searchIds.push(couple.searchId);
+      expect(asked).toHaveLength(before);
+      expect(couple.choices).toBeUndefined();
+      expect(couple.offers.map((offer) => [offer.hotel, offer.price])).toEqual([
+        ['Kompas Four', 500],
+        ['Crystal Four', 800],
+        ['Kompas Five', 900],
+        ['Crystal Roubles', 60_000],
+      ]);
+    });
   });
 
   describe('a country spelled another way, of a supplier switched off (stage 9, part 3)', () => {

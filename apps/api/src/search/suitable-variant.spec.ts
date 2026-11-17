@@ -1,0 +1,276 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  childBedOf,
+  chooseVariant,
+  needsStudy,
+  nightFlight,
+  type Variant,
+} from './suitable-variant.js';
+
+/** The live variants of 2026-11-17 (`apps/api/test/fixtures/samo/variants`, see its README). */
+const SAMPLES = JSON.parse(
+  readFileSync(
+    path.resolve(import.meta.dirname, '../../test/fixtures/samo/variants/variants.json'),
+    'utf8',
+  ),
+) as {
+  fields: string[];
+  cases: {
+    case: string;
+    party: { adults: number; childrenAges: number[] };
+    variants: unknown[][];
+  }[];
+};
+
+const at = (name: string): number => SAMPLES.fields.indexOf(name);
+/** A row of the samples as the choice reads it. */
+const variantOf = (row: readonly unknown[]): Variant => ({
+  room: String(row[at('room')]),
+  meal: String(row[at('meal')]),
+  price: Number(row[at('price')]),
+  placement: String(row[at('htPlace')]),
+});
+/** The choice of the case `name`: the chosen as `[room, placement, meal, price]`, and the rest. */
+const chosenOf = (name: string) => {
+  const found = SAMPLES.cases.find((one) => one.case === name);
+  if (found === undefined) throw new Error(`no sample ${name}`);
+  const choice = chooseVariant(found.variants.map(variantOf), found.party)!;
+  const { room, placement, meal, price } = choice.chosen;
+  return {
+    chosen: [room, placement, meal, price],
+    why: choice.why,
+    childBed: choice.childBed,
+    familyRoom: choice.familyRoom,
+    minuses: choice.minuses,
+    cheapest: choice.cheapest.price,
+  };
+};
+
+describe('the bed of a child in a placement of the live answers (stage 9, part 6)', () => {
+  it.each([
+    // Everyone on a place of an adult.
+    ['TRPL', [5], 'yes'],
+    ['3 PAX', [5], 'yes'],
+    ['4 PAX', [3, 9], 'yes'],
+    ['DOUBLE+ADL(E-BED)', [5], 'yes'],
+    ['DBL+2ADL(BUNK-BED)', [7], 'yes'],
+    ['DBL+EX.BED', [5], 'yes'],
+    // Two in the room: the child has the second place.
+    ['1+1(2-5,99) No EXB', [4], 'yes'],
+    ['1+1(0-11,99)', [4], 'yes'],
+    // Kompas: the mark of each place of a child.
+    ['2+1(0-9,99)NO E-BED', [5], 'no'],
+    ['2+1(4-11,99)ABF', [5], 'no'],
+    ['4+1(2-4,99)ABF', [2, 6, 11], 'no'],
+    ['2+1(2-11,99)E-BED', [5], 'yes'],
+    ['2+1(4-11,99)BUNK-BED', [5], 'yes'],
+    ['4+1(2-11,99)E-BED', [2, 6, 11], 'yes'],
+    ['2+2(2-11,99)E-BED(2-11,99)NO E-BED', [3, 9], 'no'],
+    ['2+2(2-11,99)E-BED(2-11,99)ABF', [3, 9], 'no'],
+    // Crystal Bay: the extra beds of the whole room.
+    ['2+1(2-5,99) No EXB', [5], 'no'],
+    ['2+2(2-5,99)(6-11,99)No EXB', [3, 9], 'no'],
+    ['2+1(2-5,99) 1 EXB', [5], 'yes'],
+    ['3+1(6-11,99) 1 EXB', [3, 9], 'yes'],
+    ['2+3(2-5,99)(6-11,99)(6-11,99) 1 EXB', [2, 6, 11], 'unknown'],
+    // No mark: the placement does not tell.
+    ['2+1(2-5,99)', [5], 'unknown'],
+    ['2+2(2-5,99)(6-11,99)', [3, 9], 'unknown'],
+    ['2+3(0-11,99)', [2, 6, 11], 'unknown'],
+    [null, [5], 'unknown'],
+    // An infant needs no bed of its own.
+    ['2+1(0-2,99)', [1], 'yes'],
+    ['DBL', [1], 'yes'],
+  ] as const)('%s with children %j — %s', (placement, ages, bed) => {
+    expect(childBedOf(placement, ages)).toBe(bed);
+  });
+
+  it('says no only where a placement of the samples says so, and reads every one of them', () => {
+    const read = { yes: 0, no: 0, unknown: 0 };
+    for (const one of SAMPLES.cases) {
+      if (!one.party.childrenAges.some((age) => age >= 2)) continue;
+      for (const variant of one.variants.map(variantOf)) {
+        const bed = childBedOf(variant.placement, one.party.childrenAges);
+        read[bed] += 1;
+        if (bed === 'no') expect(variant.placement).toMatch(/NO E-BED|ABF|No EXB/u);
+      }
+    }
+
+    expect(read).toEqual({ yes: 301, no: 140, unknown: 155 });
+  });
+});
+
+describe('the variant of a hotel that suits the party (stage 9, part 6)', () => {
+  it('gives a child of 5 a bed of its own over the cheapest without one', () => {
+    expect(chosenOf('kompas.almaty-thailand.2ad-5.1')).toEqual({
+      chosen: ['FAMILY ROOM (KING+SINGLE BED)', 'TRPL', 'RO', 2496.56],
+      why: ['child_bed'],
+      childBed: 'yes',
+      familyRoom: null,
+      minuses: ['room_only'],
+      cheapest: 2348.77,
+    });
+    expect(chosenOf('kompas.almaty-thailand.2ad-5.2')).toMatchObject({
+      chosen: ['Sea Breeze Room', '2+1(2-11,99)E-BED', 'BB', 2734.02],
+      why: ['child_bed'],
+      cheapest: 2676.15,
+    });
+    expect(chosenOf('kompas.almaty-thailand.2ad-5.3')).toMatchObject({
+      chosen: ['VILLA ONE BEDROOM SUITE WITH PRIVATE POOL', '2+1(2-9,99)E-BED', 'BB', 3126.55],
+      why: ['child_bed', 'meal'],
+      minuses: [],
+      cheapest: 2682.1,
+    });
+    expect(chosenOf('crystalbay.almaty-vietnam.2ad-5.1')).toMatchObject({
+      chosen: ['Superior Garden View', '2+1(2-5,99) 1 EXB', 'BB', 2134.94],
+      why: ['child_bed'],
+      cheapest: 2069,
+    });
+  });
+
+  it('gives two children a family room, and tells when no variant has a bed for each', () => {
+    expect(chosenOf('crystalbay.almaty-vietnam.2ad-3-9.1')).toEqual({
+      chosen: ['FAMILY ROOM GARDEN VIEW', '4 PAX', 'BB', 2964.17],
+      why: ['child_bed', 'family_room'],
+      childBed: 'yes',
+      familyRoom: true,
+      minuses: [],
+      cheapest: 2682.3,
+    });
+    expect(chosenOf('kompas.almaty-thailand.2ad-2-6-11.1')).toMatchObject({
+      chosen: ['FAMILY ROOM (2 KING BED)', '4+1(2-9,99)E-BED', 'RO', 4052.03],
+      why: ['child_bed'],
+      minuses: ['room_only'],
+    });
+    expect(chosenOf('kompas.almaty-thailand.2ad-3-9.1')).toEqual({
+      chosen: ['DELUXE (DOUBLE BED)', '2+2(2-11,99)E-BED(2-11,99)ABF', 'BB', 3207.82],
+      why: ['meal'],
+      childBed: 'no',
+      familyRoom: false,
+      minuses: ['no_child_bed', 'no_family_room'],
+      cheapest: 3045.78,
+    });
+  });
+
+  it('gives an infant a meal but no bed of its own, and four adults the cheapest', () => {
+    expect(chosenOf('kompas.bishkek-turkey.2ad-1.1')).toEqual({
+      chosen: ['STANDARD ROOM', '2+1(0-2,99)', 'BB', 1020.01],
+      why: ['meal'],
+      childBed: null,
+      familyRoom: null,
+      minuses: [],
+      cheapest: 989.24,
+    });
+    // The owner asked for a family room from two children: four adults get no preference for one.
+    expect(chosenOf('crystalbay.almaty-vietnam.4ad.1')).toMatchObject({
+      why: [],
+      childBed: null,
+      familyRoom: null,
+      cheapest: 2918.01,
+    });
+    expect(chosenOf('crystalbay.almaty-vietnam.4ad.1').chosen[3]).toBe(2918.01);
+  });
+
+  it('gives three adults and a child no family room over a cheaper one: a bed of its own only', () => {
+    for (const name of ['kompas.bishkek-egypt.3ad-7.2', 'crystalbay.almaty-vietnam.3ad-7.1']) {
+      expect(chosenOf(name)).toMatchObject({ familyRoom: null });
+      expect(chosenOf(name).why).not.toContain('family_room');
+    }
+    expect(chosenOf('crystalbay.almaty-vietnam.3ad-7.2')).toMatchObject({
+      why: ['child_bed'],
+      familyRoom: null,
+    });
+  });
+
+  it('at one price, gives the children a place of their own over a placement that does not tell', () => {
+    expect(chosenOf('kompas.bishkek-turkey.2ad-3-9.1')).toMatchObject({
+      chosen: ['STD ROOM WITHOUT AIR CONDITIONER', '4 PAX', 'BB', 1764.64],
+      why: ['meal'],
+      childBed: 'yes',
+      minuses: ['no_family_room'],
+    });
+  });
+
+  it('leaves a couple the cheapest variant, and studies a party with children only', () => {
+    const couples = SAMPLES.cases.filter(
+      (one) => one.party.adults === 2 && one.party.childrenAges.length === 0,
+    );
+    expect(couples).toHaveLength(10);
+    for (const one of couples) {
+      const variants = one.variants.map(variantOf);
+      const choice = chooseVariant(variants, one.party)!;
+      expect(choice).toMatchObject({ why: [], childBed: null, familyRoom: null, minuses: [] });
+      expect(choice.chosen).toBe(choice.cheapest);
+      expect(choice.chosen.price).toBe(Math.min(...variants.map((variant) => variant.price)));
+    }
+    expect(needsStudy({ adults: 2, childrenAges: [] })).toBe(false);
+    expect(needsStudy({ adults: 3, childrenAges: [] })).toBe(false);
+    expect(needsStudy({ adults: 4, childrenAges: [] })).toBe(false);
+    expect(needsStudy({ adults: 2, childrenAges: [1] })).toBe(true);
+  });
+
+  it('puts a room without a window back, and chooses nothing of no variants', () => {
+    const plain = { meal: 'BB', placement: 'DBL' };
+    const choice = chooseVariant(
+      [
+        { ...plain, room: 'Standard NO WINDOW', price: 500 },
+        { ...plain, room: 'Standard', price: 520 },
+      ],
+      { adults: 2, childrenAges: [] },
+    );
+
+    expect(choice?.chosen.room).toBe('Standard');
+    expect(choice?.cheapest.room).toBe('Standard');
+    expect(chooseVariant([], { adults: 2, childrenAges: [5] })).toBeUndefined();
+  });
+
+  it('changes the variant of these cases of the samples, and of no other', () => {
+    const changed = SAMPLES.cases.flatMap((one) => {
+      const choice = chooseVariant(one.variants.map(variantOf), one.party)!;
+      return choice.chosen === choice.cheapest
+        ? []
+        : [[one.case, choice.cheapest.price, choice.chosen.price, choice.why.join('+')]];
+    });
+
+    expect(changed).toEqual([
+      ['crystalbay.almaty-vietnam.2ad-2-6-11.1', 3414.27, 3480.21, 'child_bed'],
+      ['crystalbay.almaty-vietnam.2ad-2-6-11.2', 4181.57, 4304.65, 'child_bed'],
+      ['crystalbay.almaty-vietnam.2ad-3-9.1', 2682.3, 2964.17, 'child_bed+family_room'],
+      ['crystalbay.almaty-vietnam.2ad-3-9.3', 2811.96, 2948.51, 'child_bed'],
+      ['crystalbay.almaty-vietnam.2ad-5.1', 2069, 2134.94, 'child_bed'],
+      ['crystalbay.almaty-vietnam.2ad-5.2', 2352.51, 2418.44, 'child_bed'],
+      ['crystalbay.almaty-vietnam.3ad-7.2', 3262.78, 3368.56, 'child_bed'],
+      ['crystalbay.almaty-vietnam.3ad-7.3', 2926.53, 3032.3, 'child_bed'],
+      ['kompas.almaty-thailand.1ad-4.1', 1624.38, 1716.97, 'meal'],
+      ['kompas.almaty-thailand.1ad-4.2', 1824.71, 1895.72, 'meal'],
+      ['kompas.almaty-thailand.1ad-4.3', 1832.71, 1879.01, 'meal'],
+      ['kompas.almaty-thailand.2ad-1.1', 1664.38, 1756.97, 'meal'],
+      ['kompas.almaty-thailand.2ad-2-6-11.1', 3913.15, 4052.03, 'child_bed'],
+      ['kompas.almaty-thailand.2ad-2-6-11.2', 4860.77, 5061.47, 'child_bed'],
+      ['kompas.almaty-thailand.2ad-3-9.1', 3045.78, 3207.82, 'meal'],
+      ['kompas.almaty-thailand.2ad-3-9.3', 3100.96, 3239.85, 'child_bed'],
+      ['kompas.almaty-thailand.2ad-5.1', 2348.77, 2496.56, 'child_bed'],
+      ['kompas.almaty-thailand.2ad-5.2', 2676.15, 2734.02, 'child_bed'],
+      ['kompas.almaty-thailand.2ad-5.3', 2682.1, 3126.55, 'child_bed+meal'],
+      ['kompas.almaty-thailand.3ad-7.1', 3100.96, 3239.85, 'child_bed'],
+      ['kompas.almaty-thailand.3ad-7.2', 4054.2, 4103.26, 'child_bed'],
+      ['kompas.bishkek-turkey.1ad-4.1', 865.51, 891.66, 'meal'],
+      ['kompas.bishkek-turkey.2ad-1.1', 989.24, 1020.01, 'meal'],
+      ['kompas.bishkek-turkey.2ad-3-9.1', 1549.25, 1764.64, 'meal'],
+      ['kompas.bishkek-turkey.2ad-3-9.2', 2172.33, 2326.18, 'meal'],
+      ['kompas.bishkek-turkey.2ad-5.1', 1223.24, 1254.01, 'meal'],
+      ['kompas.bishkek-turkey.3ad-7.1', 1616.25, 1831.64, 'meal'],
+    ]);
+  });
+
+  it('tells a flight there in the deep of the night: every time of it before 05:00', () => {
+    expect(nightFlight(['01:40'])).toBe(true);
+    expect(nightFlight(['00:30', '04:59'])).toBe(true);
+    expect(nightFlight(['00:30', '10:15'])).toBe(false);
+    expect(nightFlight(['05:00'])).toBe(false);
+    expect(nightFlight([])).toBe(false);
+    expect(nightFlight(undefined)).toBe(false);
+  });
+});

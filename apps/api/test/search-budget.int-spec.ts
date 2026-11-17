@@ -15,6 +15,7 @@ import { HotelLinks } from '../src/hotels/hotel-links.js';
 import { HotelMatches } from '../src/hotels/hotel-matches.js';
 import { KompasPages } from '../src/hotels/kompas-pages.js';
 import { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';
+import { OfferStudy } from '../src/search/offer-study.js';
 import { SearchCatalog } from '../src/search/search-catalog.js';
 import { queryHash } from '../src/search/search-plan.js';
 import { budgetCurrenciesOf } from '../src/search/search-results.js';
@@ -123,6 +124,7 @@ describe('a budget the results could not apply', () => {
       app.get(KompasPages),
       app.get(HotelLinks),
       app.get(PriorityHotels),
+      app.get(OfferStudy),
     ).search(query);
   };
 

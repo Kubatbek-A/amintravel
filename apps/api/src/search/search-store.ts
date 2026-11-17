@@ -78,6 +78,40 @@ export function toOfferSummary(
 }
 
 /**
+ * A stored offer as a record to store again (stage 9, part 6: the AI's list of a family, of the
+ * variants of the hotels studied, stored as a search of its own).
+ */
+export function offerRecordOf(offer: StoredOffer): OfferRecord {
+  return {
+    supplierId: offer.supplierId,
+    externalOfferId: offer.externalOfferId,
+    request: offer.request,
+    hotelExternalId: offer.hotelExternalId,
+    hotelName: offer.hotelName,
+    resortExternalId: offer.resortExternalId,
+    resortName: offer.resortName,
+    stars: offer.stars,
+    category: offer.category,
+    room: offer.room,
+    meal: offer.meal,
+    checkIn: offer.checkIn,
+    nights: offer.nights,
+    adults: offer.adults,
+    childrenAges: offer.childrenAges,
+    price: offer.price,
+    currency: offer.currency,
+    priceKgs: offer.priceKgs,
+    fxRate: offer.fxRate,
+    hotelAvailability: offer.hotelAvailability,
+    flightThere: offer.flightThere,
+    flightBack: offer.flightBack,
+    instantConfirmation: offer.instantConfirmation,
+    raw: offer.raw,
+    hotelKey: offer.hotelKey,
+  };
+}
+
+/**
  * Searches and their offers in the database. A search is written once, with all its offers, in one
  * short transaction after every supplier has answered (no supplier is waited for inside it), and
  * never changed; reads are by the indexes of the tables.
