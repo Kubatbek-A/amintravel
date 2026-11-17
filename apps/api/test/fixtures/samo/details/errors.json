@@ -1,0 +1,70 @@
+{
+ "garbage": {
+  "packet": {
+   "status": 200,
+   "ms": 108,
+   "text": "{\"SearchTour_PACKET\":[]}"
+  },
+  "extras": {
+   "status": 200,
+   "ms": 115,
+   "text": "{\"SearchTour_ADDITIONAL_SERVICES\":\"\"}"
+  },
+  "freights": {
+   "status": 200,
+   "ms": 97,
+   "text": "{\"FreightMonitor_FREIGHTSBYPACKET\":[]}"
+  }
+ },
+ "zeroed": {
+  "packet": {
+   "status": 200,
+   "ms": 107,
+   "text": "{\"SearchTour_PACKET\":[]}"
+  },
+  "extras": {
+   "status": 200,
+   "ms": 100,
+   "text": "{\"SearchTour_ADDITIONAL_SERVICES\":{\"error\":50000,\"action\":\"SearchTour_ADDITIONAL_SERVICES\",\"message\":\"Error: Unknown Office Server or Catalog Server\\r\\nDeparture town: \\u0410\\u043b\\u043c\\u0430\\u0442\\u044b (townfrom = 9)\\r\\nDeparture country: Kazakhstan (statefrom = 7)\\r\\nTour main country: (null) (state = 0)\\r\\nType of package: Full package (packet_type = 0)\\r\\nCreate database of price catalogue for this destination (Configuration - DB of price catalog - Add).\"}}"
+  },
+  "freights": {
+   "status": 200,
+   "ms": 192,
+   "text": "{\"FreightMonitor_FREIGHTSBYPACKET\":{\"direct\":[],\"back\":[]}}"
+  }
+ },
+ "empty": {
+  "packet": {
+   "status": 200,
+   "ms": 109,
+   "text": "{\"SearchTour_PACKET\":[]}"
+  },
+  "extras": {
+   "status": 200,
+   "ms": 112,
+   "text": "{\"SearchTour_ADDITIONAL_SERVICES\":\"\"}"
+  },
+  "freights": {
+   "status": 200,
+   "ms": 97,
+   "text": "{\"FreightMonitor_FREIGHTSBYPACKET\":[]}"
+  }
+ },
+ "crystalbay": {
+  "packet": {
+   "status": 200,
+   "ms": 81,
+   "text": "{\"SearchTour_PACKET\":[]}"
+  },
+  "extras": {
+   "status": 200,
+   "ms": 54,
+   "text": "{\"SearchTour_ADDITIONAL_SERVICES\":\"\"}"
+  },
+  "freights": {
+   "status": 200,
+   "ms": 73,
+   "text": "{\"FreightMonitor_FREIGHTSBYPACKET\":[]}"
+  }
+ }
+}

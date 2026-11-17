@@ -14,3 +14,5 @@ reports/
 research_notes/
 # A stand-in for a page of kompastour.com: its markup kept as the site writes it
 apps/api/test/fixtures/kompas/hotel-page.html
+# The answers of SAMO as the servers sent them (stage 9, part 5)
+apps/api/test/fixtures/samo/details/
