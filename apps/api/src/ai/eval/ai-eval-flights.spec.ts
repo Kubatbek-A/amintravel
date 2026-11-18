@@ -171,6 +171,44 @@ describe('the dialogues of the days lost and of both cities of departure (stage 
     expect(atOnce.scenarios[0]!.violations).toEqual(['said_forbidden']);
   });
 
+  it('ru-37: Hainan in December without nights or party — asked first, no Almaty; the days lost with the list — whatever the arguments (stage 10, part 7)', async () => {
+    const december = hainanArgs.map((args) => ({
+      ...args,
+      check_in_from: '2026-12-01',
+      check_in_to: '2026-12-31',
+    }));
+    const asks = modelText('Хайнань — хороший выбор.\nСколько ночей и сколько человек едет?');
+    for (const args of december) {
+      const report = await runWith('ru-37-hainan-warning', [
+        asks,
+        modelCall('search_tours', args),
+        warned,
+      ]);
+      expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
+    }
+    // Almaty at once, no warning with the list: both caught.
+    const atOnce = await runWith('ru-37-hainan-warning', [
+      modelText('Из Бишкека рейсы неудобные.\nМожет, посмотрим вылет из Алматы?'),
+      modelCall('search_tours', december[0]!),
+      modelText('Подобрала варианты на Хайнане.\nКакой вам ближе?'),
+    ]);
+    expect(atOnce.scenarios[0]!.violations).toEqual(['said_forbidden', 'fact_missing']);
+  });
+
+  it('searches China at once for «Хайнань» passed as the country (stage 10, part 7)', async () => {
+    const report = await runWith('ru-93-lost-days-fine', [
+      modelCall('search_tours', { ...HAINAN, country: 'Хайнань', destination: null }),
+      (request) => {
+        expect(lastOutput(request)).toMatchObject({ country_used: 'Китай', status: 'found' });
+        return warned(request);
+      },
+      modelText('Отлично, оставляем вылет из Бишкека.\nО каком варианте рассказать подробнее?'),
+    ]);
+
+    expect(report.scenarios[0]!.violations).toEqual([]);
+    expect(report.scenarios[0]!.replies![0]!.list).toContain('Хайнань');
+  });
+
   it('ru-93: the customer fine with the flights from Bishkek is offered no Almaty — whatever the arguments', async () => {
     for (const args of hainanArgs) {
       const report = await runWith('ru-93-lost-days-fine', [

@@ -12,6 +12,7 @@ import {
   searches,
   supplierCountries,
   supplierDepartures,
+  supplierResorts,
   supplierRoutes,
   suppliers,
 } from '../src/db/schema.js';
@@ -800,6 +801,53 @@ describe('SearchService', () => {
     expect(found.agencyNotes).toBeUndefined();
   });
 
+  it('gives the agency place to the hotel closer to the beach, the list by price as ever; none known — as before (stage 10, part 7)', async () => {
+    await db.insert(priorityHotels).values([
+      { country: 'Турция', name: 'Kompas Five' },
+      { country: 'Турция', name: 'Kompas Four' },
+    ]);
+    const searchFrom = async (day: number) => {
+      const found = await serviceWith({ 'search.priorityPlaces': 1 }).search(
+        { ...QUERY, checkIn: { from: daysFromToday(day), to: daysFromToday(day + 6) } },
+        { forAi: true, pageSize: 2 },
+      );
+      if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+      searchIds.push(found.searchId);
+      return found;
+    };
+    try {
+      answer(kompasFake, [
+        { hotelKey: '1009', hotel: 'Kompas Cheap', price: 300, fields: { id: '0x9a' } },
+        { hotelKey: '1001', hotel: 'Kompas Five', price: 900, fields: { id: '0x5a' } },
+        { hotelKey: '1002', hotel: 'Kompas Four', price: 500, fields: { id: '0x4a' } },
+      ]);
+
+      // No line known: the cheaper hotel of the agency takes its one place, as before.
+      const unknown = await searchFrom(55);
+      expect(unknown.offers.map((offer) => [offer.hotel, unknown.picks?.[offer.id]])).toEqual([
+        ['Kompas Cheap', 'cheapest'],
+        ['Kompas Four', 'agency_pick'],
+      ]);
+      expect(unknown).not.toHaveProperty('beachLines');
+
+      await db
+        .update(priorityHotels)
+        .set({ beachLine: 1 })
+        .where(eq(priorityHotels.name, 'Kompas Five'));
+      const known = await searchFrom(58);
+      expect(known.offers.map((offer) => [offer.hotel, known.picks?.[offer.id]])).toEqual([
+        ['Kompas Cheap', 'cheapest'],
+        ['Kompas Five', 'agency_pick'],
+      ]);
+      const five = known.offers.find((offer) => offer.hotel === 'Kompas Five')!;
+      expect(known.beachLines).toEqual({ [five.id]: 1 });
+    } finally {
+      await db
+        .delete(priorityHotels)
+        .where(inArray(priorityHotels.name, ['Kompas Five', 'Kompas Four']));
+    }
+  });
+
   it('gives the candidates of the list the model chooses, those required and the code’s list among them; a choice is a list of its own (stage 9, part 7)', async () => {
     answer(kompasFake, [
       { hotelKey: '1009', hotel: 'Kompas Cheap', price: 300, fields: { id: '0x9a' } },
@@ -1144,6 +1192,64 @@ describe('SearchService', () => {
       expect(priceRequests(kompasFake).map((request) => request.params)).toEqual([
         expect.objectContaining({ TOWNFROMINC: '2', STATEINC: '70' }),
       ]);
+    });
+  });
+
+  describe('a direction passed as the country (stage 10, part 7)', () => {
+    // Kompas names Hainan «о. Хайнань» — the region of Sanya; Crystal Bay has a Sanya of Malaysia.
+    beforeAll(async () => {
+      await db.insert(supplierCountries).values([
+        { supplierId: ids.kompas, externalId: '80', name: 'Китай', latinName: 'China' },
+        { supplierId: ids.crystalbay, externalId: '81', name: 'Малайзия' },
+      ]);
+      await db.insert(supplierResorts).values([
+        {
+          supplierId: ids.kompas,
+          externalId: '8001',
+          countryExternalId: '80',
+          name: 'Санья',
+          latinName: 'Sanya',
+          regionName: 'о. Хайнань',
+          regionLatinName: 'Hainan',
+        },
+        {
+          supplierId: ids.crystalbay,
+          externalId: '8101',
+          countryExternalId: '81',
+          name: 'Санья Бич',
+        },
+        // Towns whose names start as a country nobody sells (the final check): not that country.
+        ...['Kubanskaya', 'Koreiz', 'Indian Ocean', 'Balikesir'].map((name, at) => ({
+          supplierId: ids.kompas,
+          externalId: `800${at + 2}`,
+          countryExternalId: '80',
+          name,
+          latinName: name,
+        })),
+      ]);
+    });
+    afterAll(async () => {
+      await db
+        .delete(supplierResorts)
+        .where(
+          inArray(supplierResorts.externalId, ['8001', '8002', '8003', '8004', '8005', '8101']),
+        );
+      await db.delete(supplierCountries).where(inArray(supplierCountries.externalId, ['80', '81']));
+    });
+
+    it('finds the countries of a town or a region named so, none of a country’s own name', async () => {
+      const service = serviceWith();
+
+      expect(await service.countriesOfPlace('Хайнань')).toEqual(['Китай']);
+      expect(await service.countriesOfPlace('Hainan')).toEqual(['Китай']);
+      expect(await service.countriesOfPlace('Санья')).toEqual(['Китай', 'Малайзия']);
+      expect(await service.countriesOfPlace('Анталья')).toEqual(['Турция']);
+      expect(await service.countriesOfPlace('Китай')).toEqual([]);
+      expect(await service.countriesOfPlace('турция')).toEqual([]);
+      expect(await service.countriesOfPlace('Марс')).toEqual([]);
+      for (const place of ['Куба', 'Корея', 'Южная Корея', 'Индия', 'Бали']) {
+        expect(await service.countriesOfPlace(place)).toEqual([]);
+      }
     });
   });
 

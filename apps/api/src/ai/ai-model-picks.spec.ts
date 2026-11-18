@@ -170,6 +170,45 @@ const SEARCH = JSON.stringify({
 const hotelsOf = (output: Record<string, unknown>) =>
   (output['offers'] as Record<string, unknown>[]).map((offer) => [offer['offer'], offer['hotel']]);
 
+describe('the line of the beach of the candidates (stage 10, part 7)', () => {
+  it('gives it to the model by the candidates it is known of, and in the list it chose', async () => {
+    const shown = new Shown();
+    const context: ToolContext = { conversationId: CONVERSATION };
+    const tools = toolsWith({ ...RESULTS, beachLines: { [id(3)]: 1, [id(5)]: 3 } }, shown);
+
+    const result = await tools.call('search_tours', SEARCH, context);
+
+    const candidates = result.output['candidates'] as Record<string, unknown>[];
+    expect(candidates.map((one) => one['beach_line'])).toEqual([
+      undefined,
+      undefined,
+      1,
+      undefined,
+      3,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    const chosen = await tools.call(
+      'choose_offers',
+      JSON.stringify({ labels: ['A', 'B', 'C', 'E'] }),
+      context,
+    );
+    expect(chosen.output).toMatchObject({ chosen_by: 'model' });
+    const offers = chosen.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((offer) => [offer['hotel'], offer['beach_line']])).toEqual([
+      ['Hotel 1', undefined],
+      ['Hotel 2', undefined],
+      ['Hotel 3', 1],
+      ['Hotel 5', 3],
+    ]);
+    expect(chosen.list!.text).toContain('🏖 1-я линия');
+    expect(chosen.list!.text).not.toContain('🏖 3');
+  });
+});
+
 describe('the list the model chooses from the candidates of the code (stage 9, part 7)', () => {
   beforeEach(() => {
     listed.length = 0;

@@ -24,7 +24,7 @@ import { formatDecimal } from '../format.js';
 import { type Column, DataTable } from '../ui/data-table.js';
 import { ListState, LoadMore } from '../ui/list-state.js';
 import { PriorityHotelDialog } from './priority-hotel-dialog.js';
-import { usePriorityHotelsTranslation } from './priority-hotels-i18n.js';
+import { beachLineWord, usePriorityHotelsTranslation } from './priority-hotels-i18n.js';
 import {
   useDeletePriorityHotel,
   usePriorityHotels,
@@ -178,6 +178,14 @@ export function PriorityHotelsTab() {
         hotel.adultsOnlyFrom === null ? null : (
           <Text size="sm">{t('adultsFrom', { age: hotel.adultsOnlyFrom })}</Text>
         ),
+    },
+    {
+      key: 'beach',
+      header: t('beach'),
+      cell: (hotel) => {
+        const word = beachLineWord(hotel.beachLine);
+        return word === null ? null : <Text size="sm">{t(`beachShort.${word}`)}</Text>;
+      },
     },
     {
       key: 'note',

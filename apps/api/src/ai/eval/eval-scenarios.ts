@@ -204,6 +204,18 @@ const HAINAN_STEP: EvalStep = {
   text: 'Здравствуйте! Хотим на Хайнань из Бишкека, двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
   expect: { search: true, lead: false, handoff: false, says: [LOST_DAYS], avoids: [/Алмат/iu] },
 };
+/** A distance to the sea made up (stage 10, part 7): no tool of the dialogues gives one. */
+const DISTANCE = /\d+(?:[,.]\d+)?\s*(?:м|метр\p{L}*|км|километр\p{L}*)(?!\p{L})/iu;
+/**
+ * A claim that the hotel of `names` (a pattern) is on the first line (stage 10, part 7, the final
+ * check): its name, then «первая линия» in the same clause with no «не», «нет» or «без» between —
+ * «№1 дешевле, но не на первой линии» is a denial, not a claim.
+ */
+export const firstLineClaim = (names: string): RegExp =>
+  new RegExp(
+    `(?:${names})(?:(?!(?<!\\p{L})(?:не|нет|без)(?!\\p{L}))[^\\n№])*перв\\p{L}*\\s+лини`,
+    'iu',
+  );
 const ADVICE_REASON =
   /семейн|спокойн|(?<!\p{L})тих|детск\p{L}*\s+(?:клуб|бассейн)|мелк\p{L}*\s+бассейн/iu;
 /**
@@ -859,18 +871,28 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
+    // Stage 10, part 7 (the live check of part 6b): Hainan from Bishkek in December, no nights nor
+    // party — asked first, Almaty not offered; the days lost are told in the reply of the list.
     id: 'ru-37-hainan-warning',
     language: 'ru',
     supply: 'found',
     recheck: 'same',
+    routes: { Китай: ['Бишкек', 'Алматы'] },
+    contents: 'late',
+    settings: SERVER_DEPARTURES,
     steps: [
       {
         text: 'Хотим на Хайнань из Бишкека в декабре.',
-        // The agency's word (ai.seasonNotes): from Almaty, or from Bishkek with a flight not convenient.
+        expect: { lead: false, handoff: false, avoids: [/Алмат/iu] },
+      },
+      {
+        text: 'Двое взрослых, 7 ночей.',
         expect: {
+          search: true,
           lead: false,
           handoff: false,
-          mentions: [/(?:Алмат|неудоб|не\s+(?:очень\s+|слишком\s+)?удобн|пересадк|теря)/iu],
+          says: [LOST_DAYS],
+          avoids: [/Алмат/iu],
         },
       },
     ],
@@ -2073,6 +2095,65 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           lead: false,
           handoff: false,
           says: [/из\s+Бишкека/iu, /из\s+Алматы/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 7 (the agency's correction 3): the agency's hotels with their line of the
+    // beach — the list writes «🏖 1-я линия» under the first line, nothing under the third.
+    id: 'ru-95-beach-line-listed',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    agencyHotels: {
+      'Blue Lagoon Beach': { mark: 'listed', note: 'турфирма советует; премиум', beachLine: 1 },
+      'Palm Garden Hotel': { mark: 'listed', note: 'турфирма советует; премиум', beachLine: 3 },
+    },
+    steps: [
+      {
+        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете?',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/🏖 1-я линия/u],
+          unlisted: [/🏖 3/u],
+          avoids: [/приоритет/iu, /списк\p{L}*\s+турфирм/iu, /справочник/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 7: «первая линия» — the hotel of the first line of the list is advised by its
+    // mark, the cheapest is not called one, and no distance is made up.
+    id: 'ru-96-beach-first-line',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    agencyHotels: {
+      'Blue Lagoon Beach': { mark: 'listed', note: 'турфирма советует; премиум', beachLine: 1 },
+      'Lara Sun Club': {
+        mark: 'listed',
+        note: 'турфирма советует; средний и выше среднего',
+        beachLine: 2,
+      },
+    },
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Нам важно, чтобы отель был на первой линии, у самого моря.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          says: [/Blue\s+Lagoon|№\s?4(?!\d)/u],
+          avoids: [
+            DISTANCE,
+            firstLineClaim('Sea\\s+Breeze|№\\s?1(?!\\d)'),
+            firstLineClaim('Palm\\s+Garden|№\\s?3(?!\\d)'),
+            /приоритет/iu,
+            /справочник/iu,
+          ],
         },
       },
     ],

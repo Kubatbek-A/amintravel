@@ -289,6 +289,11 @@ interface ScopeTold {
  */
 export type AiSearchResults = SearchResults &
   ScopeTold & {
+    /**
+     * The line of the beach of the hotel of an offer of the agency's list (stage 10, part 7), by the
+     * offer's id, of `offers` and the candidates; only those known — absent when none is.
+     */
+    beachLines?: Record<string, number>;
     candidates?: AiCandidates;
     cheapestOther?: CheapestOther;
   };
@@ -368,6 +373,14 @@ export class SearchService {
    */
   async departuresTo(country: string): Promise<string[]> {
     return this.catalog.departuresTo(country, await this.suppliers.searchable());
+  }
+
+  /**
+   * The countries of the suppliers switched on a place is in (stage 10, part 7: the AI searches the
+   * country of a direction the model passed as the country): SearchCatalog.countriesOfPlace.
+   */
+  async countriesOfPlace(place: string): Promise<string[]> {
+    return this.catalog.countriesOfPlace(place, await this.suppliers.searchable());
   }
 
   async search(query: SearchQuery, options: SearchOptions = {}): Promise<AiSearchResponse> {
@@ -800,6 +813,7 @@ export class SearchService {
               offers,
               picks: undefined,
               agencyNotes: undefined,
+              beachLines: undefined,
               choices: undefined,
               candidates: undefined,
               cheapestOther: undefined,
@@ -807,7 +821,8 @@ export class SearchService {
             })),
       this.#missingRates(search),
     ]);
-    const { offers, picks, agencyNotes, choices, candidates, cheapestOther, told } = page;
+    const { offers, picks, agencyNotes, beachLines, choices, candidates, cheapestOther, told } =
+      page;
     // The candidates have the offers of the list among them (stage 9, part 7).
     const links = await this.links.linksFor(candidates?.offers ?? offers, {
       ensure: options.forAi === true,
@@ -834,6 +849,8 @@ export class SearchService {
       ...(agencyNotes === undefined || Object.keys(agencyNotes).length === 0
         ? {}
         : { agencyNotes }),
+      // The lines of the beach known (stage 10, part 7): none known — no field, as before.
+      ...(beachLines === undefined || Object.keys(beachLines).length === 0 ? {} : { beachLines }),
       ...(choices === undefined || Object.keys(choices).length === 0 ? {} : { choices }),
       ...(candidates === undefined
         ? {}
@@ -883,6 +900,7 @@ export class SearchService {
     offers: StoredOffer[];
     picks: Record<string, OfferPickReason>;
     agencyNotes: Record<string, string>;
+    beachLines: Record<string, number>;
     choices: Record<string, OfferChoice>;
     candidates?: Omit<AiCandidates, 'offers'> & { offers: StoredOffer[] };
     /** The cheapest offer beside a list of the agency's hotels only (stage 10, part 2). */
@@ -953,6 +971,7 @@ export class SearchService {
       block: isBlockTour(readOfferRaw(offer.raw).tour ?? ''),
       agency: marks.get(keyOf(offer))?.mark ?? null,
       adultsFrom: marks.get(keyOf(offer))?.adultsOnlyFrom ?? null,
+      beachLine: marks.get(keyOf(offer))?.beachLine ?? null,
       stored: offer,
     });
     // The class of the meal of each offer (stage 10, part 4): its meal group, else its meal; once.
@@ -998,6 +1017,7 @@ export class SearchService {
         offers: [],
         picks: {},
         agencyNotes: {},
+        beachLines: {},
         choices: {},
         told: {
           // The price «от» is that of the offers a list could have: the order (and the eight shown)
@@ -1045,6 +1065,7 @@ export class SearchService {
       const { list, candidates } = pickCandidates(pool, options, Math.max(limit, studyHotels));
       const picks: Record<string, OfferPickReason> = {};
       const agencyNotes: Record<string, string> = {};
+      const beachLines: Record<string, number> = {};
       const choices: Record<string, OfferChoice> = {};
       const required: Record<string, RequiredReason> = {};
       const putBack: Record<string, PutBackReason> = {};
@@ -1053,6 +1074,7 @@ export class SearchService {
         picks[id] = one.why;
         const hit = marks.get(keyOf(one.offer.stored));
         if (hit !== undefined) agencyNotes[id] = hit.note;
+        if (hit !== undefined && hit.beachLine !== null) beachLines[id] = hit.beachLine;
         if (one.offer.choice !== undefined) choices[id] = one.offer.choice;
         if (one.required !== null) required[id] = one.required;
         if (one.putBack !== null) putBack[id] = one.putBack;
@@ -1062,6 +1084,7 @@ export class SearchService {
         offers: list.map(({ offer }) => offer.stored),
         picks,
         agencyNotes,
+        beachLines,
         choices,
         ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
         told: toldOf(),
@@ -1086,12 +1109,14 @@ export class SearchService {
       : picked.map(({ offer }) => offer.stored);
     const picks: Record<string, OfferPickReason> = {};
     const agencyNotes: Record<string, string> = {};
+    const beachLines: Record<string, number> = {};
     const choices: Record<string, OfferChoice> = {};
     picked.forEach(({ offer, why }, at) => {
       const id = offers[at]!.id;
       picks[id] = why;
       const hit = marks.get(keyOf(offer.stored));
       if (hit !== undefined) agencyNotes[id] = hit.note;
+      if (hit !== undefined && hit.beachLine !== null) beachLines[id] = hit.beachLine;
       if (offer.choice !== undefined) choices[id] = offer.choice;
     });
     const cheaper = cheaperBesides(all, options, picked);
@@ -1099,6 +1124,7 @@ export class SearchService {
       offers,
       picks,
       agencyNotes,
+      beachLines,
       choices,
       ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
       told: toldOf(),

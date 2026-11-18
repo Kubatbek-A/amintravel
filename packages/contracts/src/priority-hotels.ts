@@ -30,6 +30,12 @@ export const PRIORITY_HOTEL_ALIASES_MAX = 5;
 /** The age a hotel for adults only takes guests from: 1 to 21. */
 export const PRIORITY_HOTEL_AGE_MIN = 1;
 export const PRIORITY_HOTEL_AGE_MAX = 21;
+/**
+ * The line of the beach of a hotel (stage 10, part 7; the agency's correction 3 — «в первую очередь
+ * отели ближе к пляжу»): 1 — the first, 2 — the second, 3 — the third and farther. The suppliers
+ * give no distance to the beach: the agency's list is where it is. A hotel's only, never a chain's.
+ */
+export const PRIORITY_HOTEL_BEACH_LINES = [1, 2, 3] as const;
 /** Rows on a page of the list. */
 export const PRIORITY_HOTELS_PAGE_SIZE = 100;
 
@@ -55,6 +61,8 @@ export const PriorityHotelSchema = z.object({
   last: z.boolean(),
   /** Adults only, from this age; null — anyone. */
   adultsOnlyFrom: z.int().nullable(),
+  /** The line of the beach (PRIORITY_HOTEL_BEACH_LINES); null — not known. */
+  beachLine: z.int().nullable(),
   /** For the managers and the model: what the agency says of it. */
   note: z.string().nullable(),
   /** Whether the search and the AI read it. */
@@ -89,12 +97,22 @@ export const PriorityHotelInputSchema = z
       .max(PRIORITY_HOTEL_AGE_MAX)
       .nullable()
       .default(null),
+    beachLine: z
+      .int()
+      .min(PRIORITY_HOTEL_BEACH_LINES[0])
+      .max(PRIORITY_HOTEL_BEACH_LINES.at(-1)!)
+      .nullable()
+      .default(null),
     note: z.string().max(PRIORITY_HOTEL_NOTE_MAX).nullable().default(null),
     active: z.boolean().default(true),
   })
   .refine((hotel) => !(hotel.first && hotel.last), {
     message: 'Advised first and last at once',
     path: ['last'],
+  })
+  .refine((hotel) => hotel.kind === 'hotel' || hotel.beachLine === null, {
+    message: 'A chain has no line of the beach',
+    path: ['beachLine'],
   });
 export type PriorityHotelInput = z.infer<typeof PriorityHotelInputSchema>;
 

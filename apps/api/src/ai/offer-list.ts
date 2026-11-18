@@ -74,6 +74,11 @@ export interface OfferListInput {
    * of the hotel (choiceLine); none — no line.
    */
   choices?: Readonly<Record<string, OfferChoice>>;
+  /**
+   * The line of the beach of the hotel of each offer (stage 10, part 7: the agency's list), by the
+   * id of the offer: «🏖 1-я линия» or «🏖 2-я линия» under its room (beachLineText); none — none.
+   */
+  beachLines?: Readonly<Record<string, number>>;
 }
 
 /** The most bytes of UTF-8 a part of a list of Instagram has: under the channel's 1000. */
@@ -308,6 +313,9 @@ export function offerListText(input: OfferListInput): string {
       const choice = input.choices?.[offer.id];
       const told = choice === undefined ? null : choiceLine(offer, choice);
       if (told !== null) lines.push(told);
+      // The first or the second line of the beach (stage 10, part 7).
+      const beach = beachLineText(input.beachLines?.[offer.id]);
+      if (beach !== null) lines.push(beach);
     }
     if (!oneStay) {
       const stay = stays[at]!;
@@ -462,6 +470,7 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     const link = customerLink(input.links.get(offer.id));
     const choice = withChoice ? input.choices?.[offer.id] : undefined;
     const told = choice === undefined ? null : choiceLine(offer, choice);
+    const beach = beachLineText(input.beachLines?.[offer.id]);
     return [
       `${offerLabel(offer.index)} ${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` — ${supplierCase(resort)}`}`,
       [
@@ -472,6 +481,7 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
         ...(room === '' ? [] : [room]),
       ].join(', '),
       ...(told === null ? [] : [told]),
+      ...(beach === null ? [] : [beach]),
       [
         formatMoney(offer.price, offer.currency),
         ...(rating === undefined ? [] : [`⭐ ${rating.score.toFixed(1).replace('.', ',')}/10`]),
@@ -516,6 +526,18 @@ function fitHotels(
   }
   /* c8 ignore next */
   throw new Error('unreachable');
+}
+
+/** The mark of the line of the beach under an offer (stage 10, part 7). */
+const BEACH_MARK = '🏖';
+
+/**
+ * The line under an offer of a hotel of the first or the second line of the beach (stage 10, part
+ * 7: the agency's list; the code writes it, not the model): «🏖 1-я линия»; null — the third and
+ * farther, or not known.
+ */
+export function beachLineText(line: number | undefined): string | null {
+  return line === 1 || line === 2 ? `${BEACH_MARK} ${line}-я линия` : null;
 }
 
 /** The mark of the line under an offer chosen for a family (stage 9, part 6b). */

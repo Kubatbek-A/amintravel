@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  byBeachLine,
   cheaperBesides,
   cheapestAllowed,
   listableOffers,
   type PickCandidate,
+  pickCandidates,
   pickOffers,
 } from './offer-pick.js';
 
@@ -438,5 +440,76 @@ describe('the cheapest offer beside a list of the agency hotels only (stage 10, 
     const dear = [offer('Dear', 3_000), ...AGENCY];
     expect(cheaperBesides(dear, ALL, pickOffers(dear, ALL))).toBeUndefined();
     expect(cheaperBesides([], ALL, [])).toBeUndefined();
+  });
+});
+
+describe('the line of the beach of the agency hotels (stage 10, part 7)', () => {
+  const whys = (picked: ReturnType<typeof pickOffers>) =>
+    picked.map((one) => [one.offer.hotel, one.why]);
+  /** As ELEVEN of stage 10, part 1: five hotels of the agency for four places of eight. */
+  const ELEVEN = (lines: Readonly<Record<string, number | null>> = {}) =>
+    [
+      offer('C1', 1_000),
+      offer('C2', 1_010),
+      offer('M1', 1_050),
+      offer('R1', 1_100, { rated: true }),
+      offer('R2', 1_110, { rated: true }),
+      offer('R3', 1_120, { rated: true }),
+      offer('L2', 1_200, { agency: 'listed' }),
+      offer('L1', 1_300, { agency: 'listed' }),
+      offer('F2', 1_400, { agency: 'first' }),
+      offer('F1', 1_500, { agency: 'first' }),
+      offer('L3', 1_600, { agency: 'listed' }),
+    ].map((one) => (one.hotel in lines ? { ...one, beachLine: lines[one.hotel] } : one));
+  const EIGHT = { ...OPTIONS, limit: 8, agencyPlaces: 4 };
+
+  it('gives the place to the hotel closer to the beach, the unknown after the known; the list by price as ever', () => {
+    expect(whys(pickOffers(ELEVEN({ L3: 1, L1: 3 }), EIGHT))).toEqual([
+      ['C1', 'cheapest'],
+      ['C2', 'cheapest'],
+      ['R1', 'top_rated'],
+      ['R2', 'top_rated'],
+      ['L1', 'agency_pick'],
+      ['F2', 'agency_pick'],
+      ['F1', 'agency_pick'],
+      ['L3', 'agency_pick'],
+    ]);
+  });
+
+  it('keeps the mark first: a hotel advised first before one of the first line without it', () => {
+    const picked = hotelsOf(pickOffers(ELEVEN({ L3: 1 }), { ...EIGHT, agencyPlaces: 2 }));
+
+    expect(picked).toEqual(expect.arrayContaining(['F1', 'F2']));
+    expect(picked).not.toContain('L3');
+  });
+
+  it('changes nothing while no line is known, nor where every hotel of the agency has a place', () => {
+    const none = { C1: null, L2: null, L1: null, F2: null, F1: null, L3: null };
+    expect(whys(pickOffers(ELEVEN(none), EIGHT))).toEqual(whys(pickOffers(ELEVEN(), EIGHT)));
+    const lines = { L3: 1, L1: 3, F1: 2 };
+    for (const options of [
+      { ...EIGHT, agencyPlaces: 8 },
+      { ...EIGHT, agencyPlaces: 0 },
+    ]) {
+      expect(whys(pickOffers(ELEVEN(lines), options))).toEqual(whys(pickOffers(ELEVEN(), options)));
+    }
+    const candidates = (lines: Readonly<Record<string, number | null>>) =>
+      pickCandidates(ELEVEN(lines), EIGHT, 10).candidates.map((one) => [
+        one.offer.hotel,
+        one.why,
+        one.required,
+        one.putBack,
+      ]);
+    expect(candidates(none)).toEqual(candidates({}));
+  });
+
+  it('sorts by the line, the unknown last, the order given within a line', () => {
+    const lined = (hotel: string, beachLine?: number | null) =>
+      beachLine === undefined ? { hotel } : { hotel, beachLine };
+    expect(
+      byBeachLine([lined('a'), lined('b', 2), lined('c', null), lined('d', 1), lined('e', 2)]).map(
+        (one) => one.hotel,
+      ),
+    ).toEqual(['d', 'b', 'e', 'a', 'c']);
   });
 });

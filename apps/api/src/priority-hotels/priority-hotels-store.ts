@@ -59,6 +59,7 @@ function hotelOf(row: PriorityHotelRow, found: number): PriorityHotel {
     first: row.first,
     last: row.last,
     adultsOnlyFrom: row.adultsOnlyFrom,
+    beachLine: row.beachLine,
     note: row.note,
     active: row.active,
     found,
@@ -87,6 +88,8 @@ function cleaned(input: PriorityHotelInput) {
     first: input.first,
     last: input.last,
     adultsOnlyFrom: input.adultsOnlyFrom,
+    // A chain has no line of the beach (stage 10, part 7): the contract refuses one.
+    beachLine: input.kind === 'hotel' ? input.beachLine : null,
     note: note === '' ? null : note,
     active: input.active,
   };

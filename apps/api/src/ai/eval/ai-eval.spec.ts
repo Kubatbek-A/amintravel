@@ -1376,7 +1376,10 @@ describe('the test dialogues of the AI (ai-eval)', () => {
 describe('the test dialogues of the AI as written', () => {
   it('are 10 to 110, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
     expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(10);
-    // Stage 10, part 6: 107 dialogues — the limit is 110.
+    expect(EVAL_SCENARIOS.map((found) => found.id)).toEqual(
+      expect.arrayContaining(['ru-95-beach-line-listed', 'ru-96-beach-first-line']),
+    );
+    // Stage 10, part 7: 109 dialogues — the limit is 110.
     expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(110);
     const ids = EVAL_SCENARIOS.map((found) => found.id);
     expect(new Set(ids).size).toBe(ids.length);

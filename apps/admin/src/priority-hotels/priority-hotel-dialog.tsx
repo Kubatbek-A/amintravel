@@ -1,4 +1,5 @@
 import {
+  PRIORITY_HOTEL_BEACH_LINES,
   PRIORITY_HOTEL_COUNTRY_MAX,
   PRIORITY_HOTEL_KINDS,
   PRIORITY_HOTEL_NAME_MAX,
@@ -27,7 +28,7 @@ import type { TFunction } from 'i18next';
 import { type FormEvent, useId, useState } from 'react';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
-import { usePriorityHotelsTranslation } from './priority-hotels-i18n.js';
+import { beachLineWord, usePriorityHotelsTranslation } from './priority-hotels-i18n.js';
 import { useSavePriorityHotel } from './use-priority-hotels.js';
 
 /** The ages the owner's lists name; another age of a row stays among them. */
@@ -44,6 +45,8 @@ interface HotelForm {
   segment: PriorityHotelSegment | null;
   mark: PriorityHotelMark;
   adultsOnlyFrom: number | null;
+  /** The line of the beach (stage 10, part 7); null — not known. A hotel's only. */
+  beachLine: number | null;
   note: string;
   active: boolean;
 }
@@ -58,6 +61,7 @@ function formOf(hotel: PriorityHotel | null): HotelForm {
     segment: hotel?.segment ?? null,
     mark: hotel === null ? 'listed' : hotel.first ? 'first' : hotel.last ? 'last' : 'listed',
     adultsOnlyFrom: hotel?.adultsOnlyFrom ?? null,
+    beachLine: hotel?.beachLine ?? null,
     note: hotel?.note ?? '',
     active: hotel?.active ?? true,
   };
@@ -80,6 +84,7 @@ function inputOfForm(form: HotelForm): PriorityHotelInput {
     first: form.mark === 'first',
     last: form.mark === 'last',
     adultsOnlyFrom: form.adultsOnlyFrom,
+    beachLine: form.kind === 'hotel' ? form.beachLine : null,
     note: note === '' ? null : note,
     active: form.active,
   };
@@ -168,13 +173,17 @@ export function PriorityHotelDialog({
               label={t('form.kind')}
               value={form.kind}
               data={PRIORITY_HOTEL_KINDS.map((value) => ({ value, label: t(`kinds.${value}`) }))}
-              onChange={(event) =>
-                change(
-                  'kind',
+              onChange={(event) => {
+                const kind =
                   PRIORITY_HOTEL_KINDS.find((value) => value === event.currentTarget.value) ??
-                    'hotel',
-                )
-              }
+                  'hotel';
+                // A chain has no line of the beach (stage 10, part 7).
+                setForm((current) => ({
+                  ...current,
+                  kind,
+                  beachLine: kind === 'hotel' ? current.beachLine : null,
+                }));
+              }}
             />
             <NativeSelect
               label={t('form.mark')}
@@ -245,6 +254,27 @@ export function PriorityHotelDialog({
               }
             />
           </Group>
+          <NativeSelect
+            label={t('form.beach')}
+            description={t('form.beachHint')}
+            value={form.beachLine === null ? NONE : String(form.beachLine)}
+            disabled={form.kind !== 'hotel'}
+            data={[
+              { value: NONE, label: t('beachLines.none') },
+              ...PRIORITY_HOTEL_BEACH_LINES.map((line) => ({
+                value: String(line),
+                label: t(`beachLines.${beachLineWord(line)!}`),
+              })),
+            ]}
+            onChange={(event) =>
+              change(
+                'beachLine',
+                PRIORITY_HOTEL_BEACH_LINES.find(
+                  (line) => String(line) === event.currentTarget.value,
+                ) ?? null,
+              )
+            }
+          />
           <Textarea
             label={t('form.note')}
             description={t('form.noteHint', {

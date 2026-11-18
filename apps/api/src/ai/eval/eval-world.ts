@@ -47,6 +47,7 @@ import {
   asksDirection,
   cheaperBefore,
   mealRulesOf,
+  namesPlace,
   type ResortRegion,
 } from '../../search/ai-scope.js';
 import {
@@ -142,7 +143,17 @@ export interface EvalDialogueMore {
    * The hotels of the agency's list (stage 10, part 1), by their names: the mark of each and what
    * the agency says of it; none — no hotel of the dialogue is in it.
    */
-  agencyHotels?: Readonly<Record<string, { mark: PriorityHotelMark; note: string }>>;
+  agencyHotels?: Readonly<
+    Record<
+      string,
+      {
+        mark: PriorityHotelMark;
+        note: string;
+        /** The line of the beach (stage 10, part 7); none — not known. */
+        beachLine?: number;
+      }
+    >
+  >;
   /**
    * The hotels of Turkey only the agency's own request finds (stage 10, part 2: the page of the
    * supplier has none of them): the AI's search has them besides the dialogue's, the panel's — not;
@@ -1021,6 +1032,25 @@ export class EvalWorld {
   }
 
   /**
+   * The countries a place is in (SearchService's `countriesOfPlace`, stage 10, part 7): Hainan and
+   * the resorts of the hotels of the world, by their countries; none of a country's own name.
+   */
+  countriesOfPlace(place: string): Promise<string[]> {
+    if (EVAL_COUNTRIES.some((name) => sameLoosely(name, place))) return Promise.resolve([]);
+    const places: readonly (readonly [string, string])[] = [
+      ['о. Хайнань', EVAL_CHINA],
+      ...EVAL_HAINAN_HOTELS.map((hotel) => [hotel.resort, EVAL_CHINA] as const),
+      ...EVAL_HOTELS.map((hotel) => [hotel.resort, EVAL_COUNTRY] as const),
+      ...EVAL_THAILAND_HOTELS.map((hotel) => [hotel.resort, 'Таиланд'] as const),
+      ...EVAL_SRI_LANKA_HOTELS.map((hotel) => [hotel.resort, EVAL_SRI_LANKA] as const),
+    ];
+    const countries = places
+      .filter(([name]) => namesPlace(place, [name]))
+      .map(([, country]) => country);
+    return Promise.resolve([...new Set(countries)].sort());
+  }
+
+  /**
    * What an offer is made of (OfferContents' `forOffer`, stage 9, part 5), as the dialogue whose
    * turn runs says (`contents`); none — not asked.
    */
@@ -1237,6 +1267,7 @@ export class EvalWorld {
       rated: false,
       block: false,
       agency: agencyHotels[offer.hotelName]?.mark ?? null,
+      beachLine: agencyHotels[offer.hotelName]?.beachLine ?? null,
       childBed: choices[offer.hotelName]?.childBed ?? null,
       stored: offer,
     }));
@@ -1358,6 +1389,18 @@ export class EvalWorld {
               described
                 .filter(({ offer }) => offer.hotel in agencyHotels)
                 .map(({ offer }) => [offer.id, agencyHotels[offer.hotel]!.note]),
+            ),
+          }),
+      // The line of the beach of the agency's hotels known (stage 10, part 7).
+      ...(described === undefined ||
+      !described.some(({ offer }) => agencyHotels[offer.hotel]?.beachLine !== undefined)
+        ? {}
+        : {
+            beachLines: Object.fromEntries(
+              described.flatMap(({ offer }) => {
+                const line = agencyHotels[offer.hotel]?.beachLine;
+                return line === undefined ? [] : [[offer.id, line] as const];
+              }),
             ),
           }),
       ...(described === undefined || !described.some(({ offer }) => offer.hotel in choices)

@@ -20,6 +20,7 @@ const hotel = (overrides: Partial<PriorityHotel> = {}): PriorityHotel => ({
   first: true,
   last: false,
   adultsOnlyFrom: null,
+  beachLine: 1,
   note: 'молодёжный отель',
   active: true,
   found: 2,
@@ -37,6 +38,7 @@ const ROWS = [
     last: true,
     segment: 'premium',
     note: 'устаревший',
+    beachLine: null,
     found: 0,
     aliases: ['RIXOS SUNGATE KEMER'],
   }),
@@ -48,6 +50,7 @@ const ROWS = [
     segment: null,
     note: null,
     adultsOnlyFrom: 18,
+    beachLine: 3,
     found: 1,
   }),
 ];
@@ -109,6 +112,10 @@ describe('the agency hotels of the «AI» section', () => {
     expect(rixos).toHaveTextContent('Другие названия: RIXOS SUNGATE KEMER');
     const barsha = screen.getByRole('table', { name: 'Отели: ОАЭ · Дубай, Al Barsha' });
     expect(barsha).toHaveTextContent('18+');
+    // The line of the beach (stage 10, part 7): a short mark, none when not known.
+    expect(corendon).toHaveTextContent('1-я линия');
+    expect(rixos).not.toHaveTextContent('линия');
+    expect(barsha).toHaveTextContent('3-я и дальше');
     expect(lists(api).map((call) => call.search)).toEqual(['']);
   });
 
@@ -172,9 +179,42 @@ describe('the agency hotels of the «AI» section', () => {
       first: true,
       last: false,
       adultsOnlyFrom: 16,
+      beachLine: null,
       note: 'новый',
       active: true,
     });
+  });
+
+  it('gives a hotel its line of the beach, and a chain none (stage 10, part 7)', async () => {
+    const api = hotelsAdmin();
+    api.on('POST', '/priority-hotels', { status: 201, body: hotel({ id: THIRD }) });
+    const { user } = await openHotels();
+
+    await user.click(await screen.findByRole('button', { name: 'Добавить отель' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Новый отель турфирмы' });
+    await user.type(within(dialog).getByRole('combobox', { name: /^Страна/ }), 'Турция');
+    await user.type(within(dialog).getByRole('textbox', { name: /^Название/ }), 'LAGO HOTEL');
+    const line = within(dialog).getByRole('combobox', { name: /^Линия пляжа/ });
+    expect(
+      within(line)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Не указана', 'Первая', 'Вторая', 'Третья и дальше']);
+    await user.selectOptions(line, '2');
+    // A chain has none: the choice goes, and comes back empty for a hotel.
+    const kind = within(dialog).getByRole('combobox', { name: 'Вид' });
+    await user.selectOptions(kind, 'chain');
+    expect(line).toBeDisabled();
+    expect(line).toHaveValue('none');
+    await user.selectOptions(kind, 'hotel');
+    await user.selectOptions(line, '2');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() =>
+      expect(
+        api.calls().find((call) => call.route === 'POST /api/priority-hotels')?.body,
+      ).toMatchObject({ name: 'LAGO HOTEL', kind: 'hotel', beachLine: 2 }),
+    );
   });
 
   it('edits a hotel by a click on its row, switches one off and deletes one after a question', async () => {

@@ -10,6 +10,8 @@ import {
   mealRulesOf,
   type MealScope,
   namesAgree,
+  namesPlace,
+  namesPlaceStrictly,
   type ResortRegion,
   type ScopeFacts,
 } from './ai-scope.js';
@@ -682,5 +684,32 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
     expect(asksDirection(undefined, 'Турция')).toBe(true);
     expect(asksDirection({ countries: 'Турция, ОАЭ' }, 'ОАЭ')).toBe(false);
     expect(asksDirection({ countries: '' }, 'Грузия')).toBe(true);
+  });
+});
+
+describe('a place named as the country (stage 10, part 7)', () => {
+  it('finds a town or a region by a word of it in any form, not a word of another place', () => {
+    expect(namesPlace('Хайнань', ['о. Хайнань'])).toBe(true);
+    expect(namesPlace('на Хайнане', ['Санья', 'о. Хайнань'])).toBe(true);
+    expect(namesPlace('Hainan', ['о. Хайнань', 'Hainan Island'])).toBe(true);
+    expect(namesPlace('Хайнань', ['Санья', 'Sanya'])).toBe(false);
+    expect(namesPlace('на море', ['Кемер', 'Kemer'])).toBe(false);
+    expect(namesPlace('Хайнань', [])).toBe(false);
+  });
+
+  it('names a place word for word: a country the catalog lacks is not a town of another (final check)', () => {
+    expect(namesPlaceStrictly('Хайнань', ['о. Хайнань'])).toBe(true);
+    expect(namesPlaceStrictly('Hainan', ['о. Хайнань', 'Hainan Island'])).toBe(true);
+    expect(namesPlaceStrictly('Санья', ['Sanya'])).toBe(true);
+    expect(namesPlaceStrictly('Sanya', ['Санья'])).toBe(true);
+    expect(namesPlaceStrictly('Анталья', ['Antalya'])).toBe(true);
+    expect(namesPlaceStrictly('Стамбул', ['Стамбул', 'Istanbul'])).toBe(true);
+    expect(namesPlaceStrictly('Дубай', ['Dubai'])).toBe(true);
+    expect(namesPlaceStrictly('Куба', ['Kubanskaya'])).toBe(false);
+    expect(namesPlaceStrictly('Корея', ['Koreiz'])).toBe(false);
+    expect(namesPlaceStrictly('Южная Корея', ['Koreiz'])).toBe(false);
+    expect(namesPlaceStrictly('Индия', ['Indian Ocean'])).toBe(false);
+    expect(namesPlaceStrictly('Бали', ['Balikesir'])).toBe(false);
+    expect(namesPlaceStrictly('Хайнань', [])).toBe(false);
   });
 });

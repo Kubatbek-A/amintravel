@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { instagramPlain } from '../channels/instagram/instagram-plain.js';
 import {
   airlineOf,
+  beachLineText,
   choiceLine,
   customerLink,
   flightClassWords,
@@ -755,5 +756,55 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
     expect(told[0]).toBe(
       '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку — 3 850 USD',
     );
+  });
+});
+
+describe('the line of the beach under a hotel of the agency (stage 10, part 7)', () => {
+  it('writes «🏖 1-я линия» and «🏖 2-я линия» under the room, nothing of the third or not known', () => {
+    expect([1, 2, 3, undefined].map(beachLineText)).toEqual([
+      '🏖 1-я линия',
+      '🏖 2-я линия',
+      null,
+      null,
+    ]);
+    const text = offerListText({
+      kind: 'hotels',
+      offers: [offer(), TIANZE],
+      links: LINKS,
+      place: 'хайнань',
+      departure: 'Алматы',
+      beachLines: { ssaw: 1, tianze: 3 },
+    });
+
+    expect(text.split('\n').slice(11, 14)).toEqual([
+      '№1 SSAW Boutique Hotel 4* (Дадунхай)',
+      'BB    Deluxe Twin bed Room / DBL+EXB',
+      '🏖 1-я линия',
+    ]);
+    expect(text.match(/🏖/gu)).toHaveLength(1);
+    // None known: the list of before.
+    const before = {
+      kind: 'hotels' as const,
+      offers: [offer(), TIANZE],
+      links: LINKS,
+      place: 'хайнань',
+      departure: 'Алматы',
+    };
+    expect(offerListText({ ...before, beachLines: {} })).toBe(offerListText(before));
+  });
+
+  it('writes it in the list of Instagram too', () => {
+    const list = offerList({
+      kind: 'hotels',
+      offers: [offer(), TIANZE],
+      links: LINKS,
+      place: 'хайнань',
+      departure: 'Алматы',
+      channel: 'instagram',
+      beachLines: { tianze: 2 },
+    });
+
+    expect(list!.text).toContain('🏖 2-я линия');
+    expect(list!.text.match(/🏖/gu)).toHaveLength(1);
   });
 });

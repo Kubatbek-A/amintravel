@@ -2731,6 +2731,8 @@ export const PRIORITY_HOTEL_RESORT_MAX = 100;
 export const PRIORITY_HOTEL_NAME_MAX = 150;
 export const PRIORITY_HOTEL_NOTE_MAX = 200;
 export const PRIORITY_HOTEL_ALIASES_MAX = 5;
+/** The lines of the beach (stage 10, part 7): `PRIORITY_HOTEL_BEACH_LINES` of @amin/contracts. */
+export const PRIORITY_HOTEL_BEACH_LINES = [1, 2, 3] as const;
 
 /**
  * The hotels and the chains the agency's managers advise first, and those they advise last (stage
@@ -2761,6 +2763,11 @@ export const priorityHotels = pgTable(
     last: boolean('last').notNull().default(false),
     /** Adults only, from this age. */
     adultsOnlyFrom: smallint('adults_only_from'),
+    /**
+     * The line of the beach of a hotel (stage 10, part 7, migration 0055): 1 — the first, 2 — the
+     * second, 3 — the third and farther; null — not known. Never of a chain.
+     */
+    beachLine: smallint('beach_line'),
     note: text('note'),
     active: boolean('active').notNull().default(true),
     createdAt: createdAt(),
@@ -2778,6 +2785,10 @@ export const priorityHotels = pgTable(
     ),
     check('priority_hotels_mark_check', sql`not (${t.first} and ${t.last})`),
     check('priority_hotels_age_check', sql`${t.adultsOnlyFrom} between 1 and 21`),
+    check(
+      'priority_hotels_beach_line_check',
+      sql`${t.beachLine} is null or (${t.beachLine} between 1 and 3 and ${t.kind} = 'hotel')`,
+    ),
     check(
       'priority_hotels_texts_check',
       sql`char_length(${t.country}) between 1 and 60 and char_length(${t.name}) between 1 and 150 and char_length(${t.resort}) <= 100 and char_length(${t.note}) <= 200`,

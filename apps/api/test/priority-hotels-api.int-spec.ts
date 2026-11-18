@@ -174,6 +174,14 @@ describe('the agency hotels of the «AI» section', () => {
       body: { country: 'Турция', name: 'X', first: true, last: true },
     });
     expect(both.statusCode).toBe(400);
+    // The line of the beach is a hotel's (stage 10, part 7): a chain has none, a line is 1 to 3.
+    for (const body of [
+      { country: 'Турция', name: 'Y', kind: 'chain', beachLine: 1 },
+      { country: 'Турция', name: 'Y', beachLine: 4 },
+    ]) {
+      expect((await call('POST', '/priority-hotels', { body })).statusCode).toBe(400);
+    }
+    expect(hotel.beachLine).toBeNull();
     expect(
       PriorityHotelSchema.parse((await call('GET', `/priority-hotels/${hotel.id}`)).json()),
     ).toEqual(hotel);
@@ -189,6 +197,7 @@ describe('the agency hotels of the «AI» section', () => {
         first: true,
         segment: 'middle',
         adultsOnlyFrom: 16,
+        beachLine: 2,
         note: ' пляж через дорогу ',
         active: false,
       },
@@ -202,6 +211,7 @@ describe('the agency hotels of the «AI» section', () => {
       first: true,
       segment: 'middle',
       adultsOnlyFrom: 16,
+      beachLine: 2,
       note: 'пляж через дорогу',
       active: false,
       found: 1,

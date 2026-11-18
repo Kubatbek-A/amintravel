@@ -551,10 +551,17 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
     expect(AI_RULES).toContain(
       'Совет к подборке: один-два номера, у каждого — причина из полей именно этого варианта',
     );
+    // Stage 10, part 7: the line of the beach, and no distance made up.
+    expect(AI_RULES).toContain('block_package, beach_line, availability');
+    expect(AI_RULES).toContain(
+      'Просят ближе к морю или первую линию — советуй варианты с beach_line 1; таких нет — скажи, что отелей с отметкой первой линии в подборке нет, и предложи уточнить у менеджера; расстояний до моря не придумывай.',
+    );
     expect(AI_RULES).toContain(
       '«Самый дешёвый» — единственной причиной, только если клиент просил дешевле',
     );
-    expect(AI_RULES).toContain('только если они есть в agency_advice или в ответе get_hotel_info');
+    expect(AI_RULES).toContain(
+      'только если они есть в agency_advice, beach_line или в ответе get_hotel_info',
+    );
     // Correction 7: a variant shown is answered by its number, no new search.
     expect(AI_RULES).toContain('search_tours и find_hotel_tours ради этого не вызывай');
     expect(AI_RULES).toContain('которых нет в показанных подборках, или просит другие даты');

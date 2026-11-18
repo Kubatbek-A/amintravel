@@ -70,6 +70,7 @@ export function inputOf(hotel: PriorityHotel): PriorityHotelInput {
     first: hotel.first,
     last: hotel.last,
     adultsOnlyFrom: hotel.adultsOnlyFrom,
+    beachLine: hotel.beachLine,
     note: hotel.note,
     active: hotel.active,
   };
