@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SuppliersService } from '../suppliers/suppliers.service.js';
+import { SupplierError } from '../suppliers/supplier-error.js';
 import type {
   SupplierContentsQuery,
   SupplierOfferContents,
+  SupplierOfferFlights,
   TravelSupplier,
 } from '../suppliers/travel-supplier.js';
 import {
   type ContentsOffer,
   contentsCurrencyOf,
+  type FlightsOffer,
+  flightsKeyOf,
   OFFER_CONTENTS_RETRY_MS,
   OFFER_CONTENTS_TTL_MS,
   OfferContents,
@@ -301,5 +305,164 @@ describe('what an offer is made of (stage 9, part 5)', () => {
     vi.setSystemTime(Date.now() + OFFER_CONTENTS_RETRY_MS + 1);
     await part.service.forOffer(OFFER, 1_000);
     expect(part.asked).toHaveLength(2);
+  });
+});
+
+describe('the flights of a list, one request for the tour most of it has (stage 10, part 6)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** An offer of a list: the block tour 8534 from Almaty on the 22nd for 7 nights, unless told. */
+  const offerOf = (
+    id: string,
+    tour: string | null = '8534',
+    more: Partial<FlightsOffer> = {},
+  ): FlightsOffer => ({
+    ...OFFER,
+    id,
+    externalOfferId: `0x${id.slice(-2)}`,
+    request: { currencyId: '2', departureId: '9', ...(tour === null ? {} : { tourKey: tour }) },
+    raw: { currencyId: '2', departureTimes: ['23:20'], checkOut: '2026-12-29' },
+    checkIn: '2026-12-22',
+    nights: 7,
+    ...more,
+  });
+  const A = offerOf('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7fa1');
+  const B = offerOf('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7fa2');
+  const C = offerOf('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7fa3', '271');
+  const D = offerOf('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7fa4', null);
+
+  const FLIGHTS: SupplierOfferFlights = {
+    there: [
+      {
+        date: '2026-12-22',
+        number: 'VSV 5314',
+        departure: { town: 'Алматы', code: 'ALA', time: '23:20' },
+        arrival: { town: 'Фукуок', code: 'PQC', time: '08:30' },
+        arrivalDayShift: 1,
+        seats: 'yes',
+      },
+    ],
+    back: null,
+  };
+
+  /** The service over one supplier whose adapter answers `answer` for the flights alone. */
+  function flightsWith(
+    answer: () => Promise<SupplierOfferFlights | null>,
+    supplier: { enabled: boolean } = { enabled: true },
+  ) {
+    const asked: SupplierContentsQuery[] = [];
+    const adapter = {
+      capabilities: new Set(['offerContents']),
+      getOfferContents: () => Promise.resolve(SAID),
+      getOfferFlights: (query: SupplierContentsQuery) => {
+        asked.push(query);
+        return answer();
+      },
+    } as unknown as TravelSupplier;
+    const suppliers = {
+      findById: (id: string) =>
+        Promise.resolve(id === SUPPLIER ? { id, enabled: supplier.enabled } : undefined),
+      adapterFor: () => adapter,
+    } as unknown as Pick<SuppliersService, 'findById' | 'adapterFor'>;
+    const warned: Record<string, unknown>[] = [];
+    const service = new OfferContents(suppliers, { warn: (fields) => warned.push(fields) });
+    return { service, asked, warned };
+  }
+
+  it('groups the offers by the supplier, the city, the tour, the day, the nights and the times', () => {
+    expect(flightsKeyOf(A)).toBe(flightsKeyOf(B));
+    expect(flightsKeyOf(A)).not.toBe(flightsKeyOf(C));
+    expect(flightsKeyOf(A)).not.toBe(flightsKeyOf({ ...A, nights: 8 }));
+    expect(flightsKeyOf(A)).not.toBe(flightsKeyOf({ ...A, checkIn: '2026-12-29' }));
+    expect(flightsKeyOf(A)).not.toBe(flightsKeyOf({ ...A, raw: { departureTimes: ['00:05'] } }));
+    expect(flightsKeyOf(A)).not.toBe(
+      flightsKeyOf({ ...A, request: { ...A.request, departureId: '912' } }),
+    );
+    expect(flightsKeyOf(D)).toBeUndefined();
+  });
+
+  it('asks once, for the first offer of the tour most of the list has, and keeps the flights 10 minutes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { service, asked } = flightsWith(() => Promise.resolve(FLIGHTS));
+
+    const first = await service.listFlights([C, A, D, B], 1_000, { ask: true });
+    const again = await service.listFlights([B, A], 1_000, { ask: false });
+    vi.setSystemTime(Date.now() + OFFER_CONTENTS_TTL_MS + 1);
+    await service.listFlights([A, B], 1_000, { ask: true });
+
+    expect(asked).toEqual([
+      { externalId: A.externalOfferId, departureTimes: ['23:20'] },
+      { externalId: A.externalOfferId, departureTimes: ['23:20'] },
+    ]);
+    expect(first).toMatchObject({
+      offerIds: [A.id, B.id],
+      checkIn: '2026-12-22',
+      checkOut: '2026-12-29',
+      flights: { there: [{ number: 'VSV 5314', arrivalDayShift: 1 }], back: null },
+    });
+    expect(again?.flights).toEqual(first?.flights);
+  });
+
+  it('asks nothing for offers without a tour or when it may not, and takes the flights of contents already read', async () => {
+    const { service, asked } = flightsWith(() => Promise.resolve(FLIGHTS));
+
+    expect(await service.listFlights([D], 1_000, { ask: true })).toBeUndefined();
+    expect(await service.listFlights([A, B], 1_000, { ask: false })).toBeUndefined();
+    await service.forOffer(B, 1_000);
+    const known = await service.listFlights([A, B], 1_000, { ask: false });
+
+    expect(asked).toEqual([]);
+    expect(known?.offerIds).toEqual([A.id, B.id]);
+    expect(known?.flights.there?.[0]?.number).toBe('VSV 5229');
+  });
+
+  it('remembers a failure a minute: a null answer or an error is no flights, and the lists of that minute do not ask again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let answer: () => Promise<SupplierOfferFlights | null> = () => Promise.resolve(null);
+    const { service, asked, warned } = flightsWith(() => answer());
+
+    expect(await service.listFlights([A], 1_000, { ask: true })).toBeUndefined();
+    expect(await service.listFlights([A], 1_000, { ask: true })).toBeUndefined();
+    expect(asked).toHaveLength(1);
+
+    vi.setSystemTime(Date.now() + OFFER_CONTENTS_RETRY_MS + 1);
+    answer = () =>
+      Promise.reject(
+        new SupplierError({ code: 'timeout', action: 'FreightMonitor_FREIGHTSBYPACKET' }),
+      );
+    expect(await service.listFlights([A], 1_000, { ask: true })).toBeUndefined();
+    expect(await service.listFlights([A], 1_000, { ask: true })).toBeUndefined();
+    expect(asked).toHaveLength(2);
+
+    vi.setSystemTime(Date.now() + OFFER_CONTENTS_RETRY_MS + 1);
+    answer = () => Promise.resolve(FLIGHTS);
+    expect((await service.listFlights([A], 1_000, { ask: true }))?.flights.there).toHaveLength(1);
+    expect(asked).toHaveLength(3);
+    expect(warned).toEqual([
+      { offerId: A.id, code: 'failed' },
+      { offerId: A.id, code: 'timeout' },
+    ]);
+  });
+
+  it('waits the time of a list at most; an answer that comes later is kept for the next list', async () => {
+    let answered: (flights: SupplierOfferFlights) => void = () => undefined;
+    const { service, asked } = flightsWith(() => new Promise((resolve) => (answered = resolve)));
+
+    expect(await service.listFlights([A, B], 10, { ask: true })).toBeUndefined();
+    answered(FLIGHTS);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const later = await service.listFlights([A, B], 10, { ask: true });
+
+    expect(asked).toHaveLength(1);
+    expect(later?.flights.there?.[0]?.number).toBe('VSV 5314');
+  });
+
+  it('asks no supplier switched off', async () => {
+    const { service, asked } = flightsWith(() => Promise.resolve(FLIGHTS), { enabled: false });
+
+    expect(await service.listFlights([A, B], 1_000, { ask: true })).toBeUndefined();
+    expect(asked).toEqual([]);
   });
 });

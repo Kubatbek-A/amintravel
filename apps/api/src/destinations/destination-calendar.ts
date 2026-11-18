@@ -154,6 +154,38 @@ export function destinationsInWindow(
   );
 }
 
+/**
+ * The cities of departure of each country the AI is told of (stage 10, part 6; the agency's
+ * correction 1: «показывать доступные направления из обоих городов, отдельно указывая город
+ * вылета»): the customer's `home`, and a city of `others` (`search.fallbackDepartures`) only where
+ * the customer's has no departure to the country, or none on a block of seats while that city has —
+ * a country sold alike from both is told from the customer's city only, the list does not grow. A
+ * city of the customer the calendar does not read (Osh: DESTINATION_DEPARTURES) keeps every city,
+ * as before. A country left without a city goes; the order stays.
+ */
+export function departuresShown(
+  options: readonly DestinationOption[],
+  home: string,
+  others: readonly string[],
+): DestinationOption[] {
+  const own = normalizeName(home);
+  const wanted = new Set(others.map(normalizeName));
+  const read = options.some((option) =>
+    option.departures.some((one) => normalizeName(one.departure) === own),
+  );
+  if (!read) return [...options];
+  return options.flatMap((option) => {
+    const ours = option.departures.find((one) => normalizeName(one.departure) === own);
+    const departures = option.departures.filter((one) => {
+      const city = normalizeName(one.departure);
+      if (city === own) return true;
+      if (!wanted.has(city)) return false;
+      return ours === undefined || (ours.blockDates.length === 0 && one.blockDates.length > 0);
+    });
+    return departures.length === 0 ? [] : [{ ...option, departures }];
+  });
+}
+
 @Injectable()
 export class DestinationCalendar {
   constructor(

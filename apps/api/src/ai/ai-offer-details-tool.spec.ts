@@ -819,3 +819,48 @@ describe('the tool get_offer_details: the package, the flights and the paid extr
     }
   });
 });
+
+describe('the tool get_offer_details: the days of rest the flights take (stage 10, part 6)', () => {
+  const there = BLOCK.there![0]!;
+  const back = BLOCK.back![0]!;
+  /** Hainan from Bishkek as the agency tells it: a landing at 23:55, the flight back at 08:00. */
+  const HAINAN: OfferContentsResponse = {
+    ...BLOCK,
+    there: [
+      {
+        ...there,
+        departure: { ...there.departure, time: '17:35' },
+        arrival: { ...there.arrival, time: '23:55' },
+        arrivalDayShift: 0,
+      },
+    ],
+    back: [
+      {
+        ...back,
+        departure: { ...back.departure, time: '08:00' },
+        arrival: { ...back.arrival, time: '13:10' },
+        arrivalDayShift: 0,
+      },
+    ],
+  };
+
+  it('tells the model the days the times of the flights take, and nothing of flights by day', async () => {
+    const lost = await details(toolsWith({ status: 'none' }, OFFER, undefined, HAINAN).tools);
+    const day = await details(toolsWith({ status: 'none' }, OFFER, undefined, BLOCK).tools);
+    const unknown = await details(toolsWith({ status: 'none' }).tools);
+
+    expect(lost.output['lost_days']).toBe(
+      'Прилёт туда в 23:55 — первый день отдыха теряется. Вылет обратно в 08:00 — последний тоже. Дней отдыха на месте: 6 из 8 дней поездки.',
+    );
+    expect(day.output['lost_days']).toBeNull();
+    expect(unknown.output['lost_days']).toBeNull();
+  });
+
+  it('tells the model how to speak of them in the description of the tool', () => {
+    const description = toolsWith({ status: 'none' }).tools.definitions.find(
+      (one) => one.name === 'get_offer_details',
+    )!.description;
+
+    expect(description).toContain('lost_days — время рейсов съедает дни отдыха');
+  });
+});

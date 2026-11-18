@@ -335,6 +335,12 @@ export interface SupplierOfferContents {
   failed: number;
 }
 
+/** The flights of an offer alone (stage 10, part 6): those of its contents. */
+export type SupplierOfferFlights = Pick<
+  SupplierOfferContents,
+  'there' | 'back' | 'thereOptions' | 'backOptions'
+>;
+
 /** The offer whose contents are asked for: the supplier's id of it, and the currency of its price. */
 export interface SupplierContentsQuery {
   externalId: string;
@@ -477,4 +483,14 @@ export interface TravelSupplier {
     query: SupplierContentsQuery,
     options?: SupplierCallOptions,
   ): Promise<SupplierOfferContents>;
+
+  /**
+   * `offerContents` too (stage 10, part 6): the flights there and back of an offer alone, one
+   * request — the flights of the tour of a list; null when it failed (logged as any failure). A
+   * call the caller cancelled rejects with its reason.
+   */
+  getOfferFlights?(
+    query: SupplierContentsQuery,
+    options?: SupplierCallOptions,
+  ): Promise<SupplierOfferFlights | null>;
 }
