@@ -375,6 +375,14 @@ export class SearchService {
     return this.catalog.departuresTo(country, await this.suppliers.searchable());
   }
 
+  /**
+   * The countries of the suppliers switched on a place is in (stage 10, part 7: the AI searches the
+   * country of a direction the model passed as the country): SearchCatalog.countriesOfPlace.
+   */
+  async countriesOfPlace(place: string): Promise<string[]> {
+    return this.catalog.countriesOfPlace(place, await this.suppliers.searchable());
+  }
+
   async search(query: SearchQuery, options: SearchOptions = {}): Promise<AiSearchResponse> {
     const started = performance.now();
     const today = dateIn(SEARCH_TIME_ZONE, new Date());

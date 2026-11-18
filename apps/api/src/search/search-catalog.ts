@@ -17,7 +17,7 @@ import {
   supplierRoutes,
 } from '../db/schema.js';
 import type { SearchableSupplier } from '../suppliers/suppliers.service.js';
-import type { ResortRegion } from './ai-scope.js';
+import { namesPlace, type ResortRegion } from './ai-scope.js';
 import { distinctNames } from './search-names.js';
 import { normalizeName } from './search-plan.js';
 import { starsOf } from './search-results.js';
@@ -224,6 +224,61 @@ export class SearchCatalog {
       ),
     );
     return distinctNames(selling, ids);
+  }
+
+  /**
+   * The countries a place is in (stage 10, part 7: the AI's model passes «Хайнань» as the country):
+   * none when `place` is the name of a switched-on country of the catalogs, as written or spelled
+   * loosely; else the countries whose switched-on towns, or the regions of them, it names
+   * (namesPlace: «Хайнань» is Kompas's region «о. Хайнань»). Each country once, as distinctNames
+   * writes it.
+   */
+  async countriesOfPlace(
+    place: string,
+    suppliers: readonly SearchableSupplier[],
+  ): Promise<string[]> {
+    const ids = suppliers.map(({ supplier }) => supplier.id);
+    if (ids.length === 0 || place.trim() === '') return [];
+    const [countries, towns] = await Promise.all([
+      this.db
+        .select({
+          supplierId: supplierCountries.supplierId,
+          externalId: supplierCountries.externalId,
+          name: supplierCountries.name,
+          latinName: supplierCountries.latinName,
+        })
+        .from(supplierCountries)
+        .where(and(inArray(supplierCountries.supplierId, ids), sql`${supplierCountries.active}`)),
+      this.db
+        .select({
+          supplierId: supplierResorts.supplierId,
+          countryId: supplierResorts.countryExternalId,
+          name: supplierResorts.name,
+          latinName: supplierResorts.latinName,
+          regionName: supplierResorts.regionName,
+          regionLatinName: supplierResorts.regionLatinName,
+        })
+        .from(supplierResorts)
+        .where(and(inArray(supplierResorts.supplierId, ids), sql`${supplierResorts.active}`)),
+    ]);
+    const wanted = looseName(place);
+    if (countries.some((row) => isLooselyNamed(row, wanted))) return [];
+    const placed = new Set(
+      towns
+        .filter((town) =>
+          namesPlace(
+            place,
+            [town.name, town.latinName, town.regionName, town.regionLatinName].filter(
+              (name) => name !== null,
+            ),
+          ),
+        )
+        .map((town) => resortKey(town.supplierId, town.countryId)),
+    );
+    return distinctNames(
+      countries.filter((row) => placed.has(resortKey(row.supplierId, row.externalId))),
+      ids,
+    );
   }
 
   /**

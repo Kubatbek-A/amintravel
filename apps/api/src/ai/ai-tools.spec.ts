@@ -111,6 +111,8 @@ const toolsFinding = (
     datePrices?: { checkIn: string; price: number; currency: string }[];
     /** The cities the country is sold from (stage 9, part 3). */
     departuresTo?: string[];
+    /** The countries a place passed as the country is in (stage 10, part 7). */
+    countriesOfPlace?: string[];
   } = {},
 ) => {
   let numbered = false;
@@ -126,6 +128,9 @@ const toolsFinding = (
       ...(options.departuresTo === undefined
         ? {}
         : { departuresTo: () => Promise.resolve(options.departuresTo!) }),
+      ...(options.countriesOfPlace === undefined
+        ? {}
+        : { countriesOfPlace: () => Promise.resolve(options.countriesOfPlace!) }),
     },
     { options: unused },
     {
@@ -1247,6 +1252,51 @@ describe('a direction not sold from the customer’s city (stage 9, part 3)', ()
     expect(String(result.output['message'])).toContain('departures_with_route');
     expect(result.handoff).toBeUndefined();
     expect(result.list).toBeUndefined();
+  });
+
+  it('searches the country of a direction passed as the country, with the direction, and says so (stage 10, part 7)', async () => {
+    searched.length = 0;
+    const hainan = JSON.stringify({
+      ...JSON.parse(thailand),
+      country: 'Хайнань',
+      destination: null,
+    });
+    const result = await toolsFinding(found, {
+      answer: (query) => (query.country === 'Китай' ? found : (unknown as never)),
+      departuresTo: [],
+      countriesOfPlace: ['Китай'],
+    }).call('search_tours', hainan, context);
+
+    expect(Object.keys(result.output)[0]).toBe('country_used');
+    expect(result.output).toMatchObject({ country_used: 'Китай', status: 'found' });
+    expect(searched.map((one) => (one.query as SearchQuery).country)).toEqual(['Хайнань', 'Китай']);
+    expect(searched.at(-1)?.options).toMatchObject({ destination: 'Хайнань' });
+    expect(result.list).toBeDefined();
+    const description = toolsFinding(found).definitions.find(
+      (definition) => definition.name === 'search_tours',
+    )!.description;
+    expect(description).toContain('country_used — страна направления из country');
+  });
+
+  it('names the countries of a direction of several, and answers as before when the country of the one is no answer either (stage 10, part 7)', async () => {
+    const several = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+      countriesOfPlace: ['Китай', 'Малайзия'],
+    }).call('search_tours', thailand, context);
+    expect(several.output).toMatchObject({
+      status: 'unknown_name',
+      field: 'country',
+      place_countries: ['Китай', 'Малайзия'],
+    });
+
+    const none = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+      countriesOfPlace: ['Китай'],
+    }).call('search_tours', thailand, context);
+    expect(none.output).toMatchObject({ status: 'unknown_name', field: 'country' });
+    expect(none.output).not.toHaveProperty('country_used');
   });
 
   it('answers a country nobody sells as before: the names that would work', async () => {

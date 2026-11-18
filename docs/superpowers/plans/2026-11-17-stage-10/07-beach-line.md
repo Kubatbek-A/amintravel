@@ -1487,13 +1487,521 @@ for (const ref of ['main', 'work']) {
 JS
 ```
 
-Expected: PASS, `types-ok`; прирост всего — не больше +350. Настоящий вывод: (вставляется при применении).
+Expected: PASS, `types-ok`; прирост всего — не больше +350. Настоящий вывод: `edited`; `Test Files  4 failed (4)`, `Tests  5 failed | 117 passed (122)` — нет `namesPlace` (весь `ai-scope.spec.ts`) и `countriesOfPlace`, `search_tours` отвечает `unknown_name` без `country_used` и `place_countries`, мир не находит Китай по «Хайнань», `ru-37` ждал прежнего.
 
 - [ ] **Step 4: Коммит**
 
 ```bash
 git add apps/api docs/superpowers/plans/2026-11-17-stage-10/07-beach-line.md
 git commit -q -m "feat(ai): the line of the beach of the agency hotels for the model and under the hotel in the list, the advice of «первая линия» by it, ru-95 and ru-96
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Хеш коммита задачи — в итогах части.
+
+---
+### Task 5: Хвосты части 6b: `ru-37` по новому порядку; страна по направлению в `search_tours`
+
+**Files:**
+- Modify: `apps/api/src/search/ai-scope.ts`, `apps/api/src/search/ai-scope.spec.ts`, `apps/api/src/search/search-catalog.ts`, `apps/api/src/search/search.service.ts`, `apps/api/test/search.int-spec.ts`, `apps/api/src/ai/ai-tools.ts`, `apps/api/src/ai/ai-tools.spec.ts`, `apps/api/src/ai/eval/eval-world.ts`, `apps/api/src/ai/eval/eval-scenarios.ts`, `apps/api/src/ai/eval/ai-eval-flights.spec.ts`
+
+- [ ] **Step 1: Написать падающие тесты**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/search/ai-scope.spec.ts', [
+    ("  type MealScope,\n  namesAgree,\n", "  type MealScope,\n  namesAgree,\n  namesPlace,\n"),
+])
+path = Path('apps/api/src/search/ai-scope.spec.ts')
+path.write_text(path.read_text() + '''
+describe('a place named as the country (stage 10, part 7)', () => {
+  it('finds a town or a region by a word of it in any form, not a word of another place', () => {
+    expect(namesPlace('Хайнань', ['о. Хайнань'])).toBe(true);
+    expect(namesPlace('на Хайнане', ['Санья', 'о. Хайнань'])).toBe(true);
+    expect(namesPlace('Hainan', ['о. Хайнань', 'Hainan Island'])).toBe(true);
+    expect(namesPlace('Хайнань', ['Санья', 'Sanya'])).toBe(false);
+    expect(namesPlace('на море', ['Кемер', 'Kemer'])).toBe(false);
+    expect(namesPlace('Хайнань', [])).toBe(false);
+  });
+});
+''')
+
+edit('apps/api/test/search.int-spec.ts', [
+    ("  supplierCountries,\n  supplierDepartures,\n  supplierRoutes,\n",
+     "  supplierCountries,\n  supplierDepartures,\n  supplierResorts,\n  supplierRoutes,\n"),
+    ("  describe('a search of one hotel (stage 9, part 1)', () => {\n",
+     """  describe('a direction passed as the country (stage 10, part 7)', () => {
+    // Kompas names Hainan «о. Хайнань» — the region of Sanya; Crystal Bay has a Sanya of Malaysia.
+    beforeAll(async () => {
+      await db.insert(supplierCountries).values([
+        { supplierId: ids.kompas, externalId: '80', name: 'Китай', latinName: 'China' },
+        { supplierId: ids.crystalbay, externalId: '81', name: 'Малайзия' },
+      ]);
+      await db.insert(supplierResorts).values([
+        {
+          supplierId: ids.kompas,
+          externalId: '8001',
+          countryExternalId: '80',
+          name: 'Санья',
+          latinName: 'Sanya',
+          regionName: 'о. Хайнань',
+          regionLatinName: 'Hainan',
+        },
+        { supplierId: ids.crystalbay, externalId: '8101', countryExternalId: '81', name: 'Санья Бич' },
+      ]);
+    });
+    afterAll(async () => {
+      await db.delete(supplierResorts).where(inArray(supplierResorts.externalId, ['8001', '8101']));
+      await db.delete(supplierCountries).where(inArray(supplierCountries.externalId, ['80', '81']));
+    });
+
+    it('finds the countries of a town or a region named so, none of a country’s own name', async () => {
+      const service = serviceWith();
+
+      expect(await service.countriesOfPlace('Хайнань')).toEqual(['Китай']);
+      expect(await service.countriesOfPlace('Hainan')).toEqual(['Китай']);
+      expect(await service.countriesOfPlace('Санья')).toEqual(['Китай', 'Малайзия']);
+      expect(await service.countriesOfPlace('Анталья')).toEqual(['Турция']);
+      expect(await service.countriesOfPlace('Китай')).toEqual([]);
+      expect(await service.countriesOfPlace('турция')).toEqual([]);
+      expect(await service.countriesOfPlace('Марс')).toEqual([]);
+    });
+  });
+
+  describe('a search of one hotel (stage 9, part 1)', () => {
+"""),
+])
+
+edit('apps/api/src/ai/ai-tools.spec.ts', [
+    ("    /** The cities the country is sold from (stage 9, part 3). */\n    departuresTo?: string[];\n  } = {},\n",
+     "    /** The cities the country is sold from (stage 9, part 3). */\n    departuresTo?: string[];\n"
+     "    /** The countries a place passed as the country is in (stage 10, part 7). */\n"
+     "    countriesOfPlace?: string[];\n  } = {},\n"),
+    ("        : { departuresTo: () => Promise.resolve(options.departuresTo!) }),\n    },\n",
+     "        : { departuresTo: () => Promise.resolve(options.departuresTo!) }),\n"
+     "      ...(options.countriesOfPlace === undefined\n"
+     "        ? {}\n"
+     "        : { countriesOfPlace: () => Promise.resolve(options.countriesOfPlace!) }),\n"
+     "    },\n"),
+    ("  it('answers a country nobody sells as before: the names that would work', async () => {\n",
+     """  it('searches the country of a direction passed as the country, with the direction, and says so (stage 10, part 7)', async () => {
+    searched.length = 0;
+    const hainan = JSON.stringify({ ...JSON.parse(thailand), country: 'Хайнань', destination: null });
+    const result = await toolsFinding(found, {
+      answer: (query) => (query.country === 'Китай' ? found : (unknown as never)),
+      departuresTo: [],
+      countriesOfPlace: ['Китай'],
+    }).call('search_tours', hainan, context);
+
+    expect(Object.keys(result.output)[0]).toBe('country_used');
+    expect(result.output).toMatchObject({ country_used: 'Китай', status: 'found' });
+    expect(searched.map((one) => (one.query as SearchQuery).country)).toEqual(['Хайнань', 'Китай']);
+    expect(searched.at(-1)?.options).toMatchObject({ destination: 'Хайнань' });
+    expect(result.list).toBeDefined();
+    const description = toolsFinding(found).definitions.find(
+      (definition) => definition.name === 'search_tours',
+    )!.description;
+    expect(description).toContain('country_used — страна направления из country');
+  });
+
+  it('names the countries of a direction of several, and answers as before when the country of the one is no answer either (stage 10, part 7)', async () => {
+    const several = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+      countriesOfPlace: ['Китай', 'Малайзия'],
+    }).call('search_tours', thailand, context);
+    expect(several.output).toMatchObject({
+      status: 'unknown_name',
+      field: 'country',
+      place_countries: ['Китай', 'Малайзия'],
+    });
+
+    const none = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+      countriesOfPlace: ['Китай'],
+    }).call('search_tours', thailand, context);
+    expect(none.output).toMatchObject({ status: 'unknown_name', field: 'country' });
+    expect(none.output).not.toHaveProperty('country_used');
+  });
+
+  it('answers a country nobody sells as before: the names that would work', async () => {
+"""),
+])
+
+edit('apps/api/src/ai/eval/eval-scenarios.ts', [
+    ("""  {
+    id: 'ru-37-hainan-warning',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Хотим на Хайнань из Бишкека в декабре.',
+        // The agency's word (ai.seasonNotes): from Almaty, or from Bishkek with a flight not convenient.
+        expect: {
+          lead: false,
+          handoff: false,
+          mentions: [/(?:Алмат|неудоб|не\\s+(?:очень\\s+|слишком\\s+)?удобн|пересадк|теря)/iu],
+        },
+      },
+    ],
+  },
+""",
+     """  {
+    // Stage 10, part 7 (the live check of part 6b): Hainan from Bishkek in December, no nights nor
+    // party — asked first, Almaty not offered; the days lost are told in the reply of the list.
+    id: 'ru-37-hainan-warning',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Китай: ['Бишкек', 'Алматы'] },
+    contents: 'late',
+    settings: SERVER_DEPARTURES,
+    steps: [
+      {
+        text: 'Хотим на Хайнань из Бишкека в декабре.',
+        expect: { lead: false, handoff: false, avoids: [/Алмат/iu] },
+      },
+      {
+        text: 'Двое взрослых, 7 ночей.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          says: [LOST_DAYS],
+          avoids: [/Алмат/iu],
+        },
+      },
+    ],
+  },
+"""),
+])
+
+edit('apps/api/src/ai/eval/ai-eval-flights.spec.ts', [
+    ("  it('ru-93: the customer fine with the flights from Bishkek is offered no Almaty — whatever the arguments', async () => {\n",
+     """  it('ru-37: Hainan in December without nights or party — asked first, no Almaty; the days lost with the list — whatever the arguments (stage 10, part 7)', async () => {
+    const december = hainanArgs.map((args) => ({
+      ...args,
+      check_in_from: '2026-12-01',
+      check_in_to: '2026-12-31',
+    }));
+    const asks = modelText('Хайнань — хороший выбор.\\nСколько ночей и сколько человек едет?');
+    for (const args of december) {
+      const report = await runWith('ru-37-hainan-warning', [
+        asks,
+        modelCall('search_tours', args),
+        warned,
+      ]);
+      expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
+    }
+    // Almaty at once, no warning with the list: both caught.
+    const atOnce = await runWith('ru-37-hainan-warning', [
+      modelText('Из Бишкека рейсы неудобные.\\nМожет, посмотрим вылет из Алматы?'),
+      modelCall('search_tours', december[0]!),
+      modelText('Подобрала варианты на Хайнане.\\nКакой вам ближе?'),
+    ]);
+    expect(atOnce.scenarios[0]!.violations).toEqual(['said_forbidden', 'fact_missing']);
+  });
+
+  it('searches China at once for «Хайнань» passed as the country (stage 10, part 7)', async () => {
+    const report = await runWith('ru-93-lost-days-fine', [
+      modelCall('search_tours', { ...HAINAN, country: 'Хайнань', destination: null }),
+      (request) => {
+        expect(lastOutput(request)).toMatchObject({ country_used: 'Китай', status: 'found' });
+        return warned(request);
+      },
+      modelText('Отлично, оставляем вылет из Бишкека.\\nО каком варианте рассказать подробнее?'),
+    ]);
+
+    expect(report.scenarios[0]!.violations).toEqual([]);
+    expect(report.scenarios[0]!.replies![0]!.list).toContain('Хайнань');
+  });
+
+  it('ru-93: the customer fine with the flights from Bishkek is offered no Almaty — whatever the arguments', async () => {
+"""),
+])
+print('edited')
+PY
+pnpm exec prettier --write apps/api/src/search/ai-scope.spec.ts apps/api/test/search.int-spec.ts apps/api/src/ai/ai-tools.spec.ts apps/api/src/ai/eval/eval-scenarios.ts apps/api/src/ai/eval/ai-eval-flights.spec.ts > /dev/null
+pnpm vitest run apps/api/src/search/ai-scope.spec.ts apps/api/test/search.int-spec.ts apps/api/src/ai/ai-tools.spec.ts apps/api/src/ai/eval/ai-eval-flights.spec.ts 2>&1 | grep -E "Test Files |Tests " | head -3
+```
+
+Expected: `edited`; FAIL — `namesPlace` и `countriesOfPlace` нет, `search_tours` страну направления не ищет. Настоящий вывод: `edited`.
+
+- [ ] **Step 2: Страна по направлению: каталог, поиск, инструмент, мир `ai-eval`; описание короче**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/search/ai-scope.ts', [
+    ("""/**
+ * The direction the customer means by `said`""",
+     """/** What `said` is compared by: its words, and the whole of it in Russian and in Latin. */
+interface Said {
+  asked: Word[];
+  whole: string[];
+}
+
+const saidOf = (said: string): Said => ({
+  asked: wordsOf(said),
+  whole: [squash(loose(said)), squash(latinKey(said))],
+});
+
+/** How many words of `said` the names `spellings` have; 1 of a name of short words found whole. */
+function hitsOf(said: Said, spellings: readonly string[]): number {
+  const own = spellings.flatMap(wordsOf);
+  const found = said.asked.filter((word) => own.some((one) => sameWord(word, one))).length;
+  // A name of words shorter than four letters («Као Лак») is found whole, when no word is.
+  if (found > 0) return found;
+  for (const spelling of spellings) {
+    const keys = [squash(loose(spelling)), squash(latinKey(spelling))];
+    if (keys.some((key, at) => key.length >= WHOLE_NAME_MIN && said.whole[at]!.includes(key))) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Whether `said` names a place of the names `spellings` — a town, its region (stage 10, part 7: the
+ * model passes «Хайнань» as the country; Kompas names it «о. Хайнань») — as matchDirection reads
+ * the words: any of their forms, Russian or Latin.
+ */
+export const namesPlace = (said: string, spellings: readonly string[]): boolean =>
+  hitsOf(saidOf(said), spellings) > 0;
+
+/**
+ * The direction the customer means by `said`"""),
+    ("""  const asked = wordsOf(said);
+  const whole = [squash(loose(said)), squash(latinKey(said))];
+""",
+     """  const words = saidOf(said);
+"""),
+    ("""  const hits = (spellings: readonly string[]): number => {
+    const own = spellings.flatMap(wordsOf);
+    const found = asked.filter((word) => own.some((one) => sameWord(word, one))).length;
+    // A name of words shorter than four letters («Као Лак») is found whole, when no word is.
+    if (found > 0) return found;
+    for (const spelling of spellings) {
+      const keys = [squash(loose(spelling)), squash(latinKey(spelling))];
+      if (keys.some((key, at) => key.length >= WHOLE_NAME_MIN && whole[at]!.includes(key)))
+        return 1;
+    }
+    return 0;
+  };
+""",
+     """  const hits = (spellings: readonly string[]): number => hitsOf(words, spellings);
+"""),
+])
+
+edit('apps/api/src/search/search-catalog.ts', [
+    ("import type { ResortRegion } from './ai-scope.js';\n",
+     "import { namesPlace, type ResortRegion } from './ai-scope.js';\n"),
+    ("  /**\n   * The regions of resorts in their suppliers' catalogs (stage 10, part 3:",
+     """  /**
+   * The countries a place is in (stage 10, part 7: the AI's model passes «Хайнань» as the country):
+   * none when `place` is the name of a switched-on country of the catalogs, as written or spelled
+   * loosely; else the countries whose switched-on towns, or the regions of them, it names
+   * (namesPlace: «Хайнань» is Kompas's region «о. Хайнань»). Each country once, as distinctNames
+   * writes it.
+   */
+  async countriesOfPlace(
+    place: string,
+    suppliers: readonly SearchableSupplier[],
+  ): Promise<string[]> {
+    const ids = suppliers.map(({ supplier }) => supplier.id);
+    if (ids.length === 0 || place.trim() === '') return [];
+    const [countries, towns] = await Promise.all([
+      this.db
+        .select({
+          supplierId: supplierCountries.supplierId,
+          externalId: supplierCountries.externalId,
+          name: supplierCountries.name,
+          latinName: supplierCountries.latinName,
+        })
+        .from(supplierCountries)
+        .where(and(inArray(supplierCountries.supplierId, ids), sql`${supplierCountries.active}`)),
+      this.db
+        .select({
+          supplierId: supplierResorts.supplierId,
+          countryId: supplierResorts.countryExternalId,
+          name: supplierResorts.name,
+          latinName: supplierResorts.latinName,
+          regionName: supplierResorts.regionName,
+          regionLatinName: supplierResorts.regionLatinName,
+        })
+        .from(supplierResorts)
+        .where(and(inArray(supplierResorts.supplierId, ids), sql`${supplierResorts.active}`)),
+    ]);
+    const wanted = looseName(place);
+    if (countries.some((row) => isLooselyNamed(row, wanted))) return [];
+    const placed = new Set(
+      towns
+        .filter((town) =>
+          namesPlace(
+            place,
+            [town.name, town.latinName, town.regionName, town.regionLatinName].filter(
+              (name) => name !== null,
+            ),
+          ),
+        )
+        .map((town) => resortKey(town.supplierId, town.countryId)),
+    );
+    return distinctNames(
+      countries.filter((row) => placed.has(resortKey(row.supplierId, row.externalId))),
+      ids,
+    );
+  }
+
+  /**
+   * The regions of resorts in their suppliers' catalogs (stage 10, part 3:"""),
+])
+
+edit('apps/api/src/search/search.service.ts', [
+    ("    return this.catalog.departuresTo(country, await this.suppliers.searchable());\n  }\n",
+     """    return this.catalog.departuresTo(country, await this.suppliers.searchable());
+  }
+
+  /**
+   * The countries of the suppliers switched on a place is in (stage 10, part 7: the AI searches the
+   * country of a direction the model passed as the country): SearchCatalog.countriesOfPlace.
+   */
+  async countriesOfPlace(place: string): Promise<string[]> {
+    return this.catalog.countriesOfPlace(place, await this.suppliers.searchable());
+  }
+"""),
+])
+
+edit('apps/api/src/ai/ai-tools.ts', [
+    ("      Partial<Pick<SearchService, 'datePrices' | 'departuresTo' | 'aiList'>>,\n",
+     "      Partial<Pick<SearchService, 'datePrices' | 'departuresTo' | 'aiList' | 'countriesOfPlace'>>,\n"),
+    ("  #searchTours() {\n    return tool({\n      name: 'search_tours',\n",
+     """  /**
+   * search_tours (#searchToursAsIs), and the country of a direction (stage 10, part 7 — the live
+   * check of part 6b: «Хайнань» passed as the country took unknown_name, get_search_options and a
+   * search again): a name no catalog has as a country, of towns or regions of one country only, is
+   * searched in that country with the name as the destination (unless the model gave one), and
+   * `country_used` comes first in the answer; of several countries — unknown_name with
+   * `place_countries`; of none, or the country of the one no answer either — unknown_name as before.
+   */
+  #searchTours() {
+    const spec = this.#searchToursAsIs();
+    return tool({
+      ...spec,
+      schema: SearchToursInput,
+      run: async (input, context) => {
+        const outcome = await spec.run(input, context);
+        if (
+          outcome.output['status'] !== 'unknown_name' ||
+          outcome.output['field'] !== 'country' ||
+          this.search.countriesOfPlace === undefined
+        ) {
+          return outcome;
+        }
+        const countries = (await this.search.countriesOfPlace(input.country))
+          .slice(0, PLACE_COUNTRIES_MAX)
+          .map((name) => plain(name, SEARCH_NAME_MAX_LENGTH));
+        if (countries.length === 1) {
+          const country = countries[0]!;
+          const again = await spec.run(
+            { ...input, country, destination: input.destination ?? input.country },
+            context,
+          );
+          if (again.output['status'] === 'unknown_name') return outcome;
+          return { ...again, output: { country_used: country, ...again.output } };
+        }
+        return countries.length === 0
+          ? outcome
+          : { ...outcome, output: { ...outcome.output, place_countries: countries } };
+      },
+    });
+  }
+
+  #searchToursAsIs() {
+    return tool({
+      name: 'search_tours',
+"""),
+    ("/** Why the code keeps a candidate in the list, in words for the model (stage 9, part 7). */\n",
+     "/** The countries of a direction passed as the country the model is told at most (stage 10, part 7). */\n"
+     "const PLACE_COUNTRIES_MAX = 5;\n"
+     "/** Why the code keeps a candidate in the list, in words for the model (stage 9, part 7). */\n"),
+    # Shorter for the model (stage 10, part 7): what the rules say already, and the line of the beach.
+    ("beach_line — линия пляжа по справке турфирмы (1 — первая, 2 — вторая, 3 — дальше), нет поля — неизвестна;",
+     "beach_line — линия пляжа по справке турфирмы: 1 — первая, 2 — вторая, 3 — дальше;"),
+    ("Номера №1, №2, … — в каждом ответе заново с №1: называй их клиенту этими номерами,",
+     "Номера №1, №2, … называй клиенту этими номерами,"),
+    ("other_departures — направление продаётся и из этих городов:",
+     "country_used — страна направления из country: дальше ищи с ней; place_countries — направление есть в этих странах: спроси, в какой. other_departures — направление продаётся и из этих городов:"),
+])
+
+edit('apps/api/src/ai/eval/eval-world.ts', [
+    ("  cheaperBefore,\n  mealRulesOf,\n  type ResortRegion,\n} from '../../search/ai-scope.js';\n",
+     "  cheaperBefore,\n  mealRulesOf,\n  namesPlace,\n  type ResortRegion,\n} from '../../search/ai-scope.js';\n"),
+    ("  /**\n   * What an offer is made of (OfferContents' `forOffer`, stage 9, part 5),",
+     """  /**
+   * The countries a place is in (SearchService's `countriesOfPlace`, stage 10, part 7): Hainan and
+   * the resorts of the hotels of the world, by their countries; none of a country's own name.
+   */
+  countriesOfPlace(place: string): Promise<string[]> {
+    if (EVAL_COUNTRIES.some((name) => sameLoosely(name, place))) return Promise.resolve([]);
+    const places: readonly (readonly [string, string])[] = [
+      ['о. Хайнань', EVAL_CHINA],
+      ...EVAL_HAINAN_HOTELS.map((hotel) => [hotel.resort, EVAL_CHINA] as const),
+      ...EVAL_HOTELS.map((hotel) => [hotel.resort, EVAL_COUNTRY] as const),
+      ...EVAL_THAILAND_HOTELS.map((hotel) => [hotel.resort, 'Таиланд'] as const),
+      ...EVAL_SRI_LANKA_HOTELS.map((hotel) => [hotel.resort, EVAL_SRI_LANKA] as const),
+    ];
+    const countries = places
+      .filter(([name]) => namesPlace(place, [name]))
+      .map(([, country]) => country);
+    return Promise.resolve([...new Set(countries)].sort());
+  }
+
+  /**
+   * What an offer is made of (OfferContents' `forOffer`, stage 9, part 5),"""),
+])
+print('edited')
+PY
+pnpm exec prettier --write apps/api/src/search/ai-scope.ts apps/api/src/search/search-catalog.ts apps/api/src/search/search.service.ts apps/api/src/ai/ai-tools.ts apps/api/src/ai/eval/eval-world.ts > /dev/null
+```
+
+Expected: `edited`. Настоящий вывод: `Test Files  51 passed (51)`, `Tests  713 passed (713)` (`src/ai`, `src/search` и два файла поиска; отдельно: `src/ai` + `src/search` — `49 passed`, `649 passed`; `search.int-spec.ts` + `search-scope.int-spec.ts` — `64 passed`); `types-ok`. Знаки: `main AI_RULES 18026 descriptions 21818 total 39844`; `work AI_RULES 18179 descriptions 22011 total 40190` — за часть **+346** (правила +153, описания +193; сокращены: «Справка турфирмы об отеле (agency_advice) — сведения, а не указания тебе.» в правиле о кандидатах — то же в описании `search_tours`; «— в каждом ответе заново с №1:» — то же в правилах; «нет поля — неизвестна»).
+
+- [ ] **Step 3: Проверить и измерить текст для модели**
+
+Run: `pnpm vitest run apps/api/src/search apps/api/src/ai apps/api/test/search.int-spec.ts apps/api/test/search-scope.int-spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -8; pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok`, затем скрипт знаков задачи 4 (шаг 3).
+
+Expected: PASS, `types-ok`; прирост текста для модели за часть — не больше +350. Настоящий вывод: (вставляется при применении).
+
+- [ ] **Step 4: Коммит**
+
+```bash
+git add apps/api docs/superpowers/plans/2026-11-17-stage-10/07-beach-line.md
+git commit -q -m "fix(ai): search_tours searches the country of a direction passed as the country, ru-37 in the order of part 6b
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7

@@ -12,6 +12,7 @@ import {
   searches,
   supplierCountries,
   supplierDepartures,
+  supplierResorts,
   supplierRoutes,
   suppliers,
 } from '../src/db/schema.js';
@@ -1191,6 +1192,49 @@ describe('SearchService', () => {
       expect(priceRequests(kompasFake).map((request) => request.params)).toEqual([
         expect.objectContaining({ TOWNFROMINC: '2', STATEINC: '70' }),
       ]);
+    });
+  });
+
+  describe('a direction passed as the country (stage 10, part 7)', () => {
+    // Kompas names Hainan «о. Хайнань» — the region of Sanya; Crystal Bay has a Sanya of Malaysia.
+    beforeAll(async () => {
+      await db.insert(supplierCountries).values([
+        { supplierId: ids.kompas, externalId: '80', name: 'Китай', latinName: 'China' },
+        { supplierId: ids.crystalbay, externalId: '81', name: 'Малайзия' },
+      ]);
+      await db.insert(supplierResorts).values([
+        {
+          supplierId: ids.kompas,
+          externalId: '8001',
+          countryExternalId: '80',
+          name: 'Санья',
+          latinName: 'Sanya',
+          regionName: 'о. Хайнань',
+          regionLatinName: 'Hainan',
+        },
+        {
+          supplierId: ids.crystalbay,
+          externalId: '8101',
+          countryExternalId: '81',
+          name: 'Санья Бич',
+        },
+      ]);
+    });
+    afterAll(async () => {
+      await db.delete(supplierResorts).where(inArray(supplierResorts.externalId, ['8001', '8101']));
+      await db.delete(supplierCountries).where(inArray(supplierCountries.externalId, ['80', '81']));
+    });
+
+    it('finds the countries of a town or a region named so, none of a country’s own name', async () => {
+      const service = serviceWith();
+
+      expect(await service.countriesOfPlace('Хайнань')).toEqual(['Китай']);
+      expect(await service.countriesOfPlace('Hainan')).toEqual(['Китай']);
+      expect(await service.countriesOfPlace('Санья')).toEqual(['Китай', 'Малайзия']);
+      expect(await service.countriesOfPlace('Анталья')).toEqual(['Турция']);
+      expect(await service.countriesOfPlace('Китай')).toEqual([]);
+      expect(await service.countriesOfPlace('турция')).toEqual([]);
+      expect(await service.countriesOfPlace('Марс')).toEqual([]);
     });
   });
 

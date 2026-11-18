@@ -47,6 +47,7 @@ import {
   asksDirection,
   cheaperBefore,
   mealRulesOf,
+  namesPlace,
   type ResortRegion,
 } from '../../search/ai-scope.js';
 import {
@@ -1028,6 +1029,25 @@ export class EvalWorld {
       sameLoosely(name, country),
     );
     return Promise.resolve([...(routed?.[1] ?? EVAL_DEPARTURES)]);
+  }
+
+  /**
+   * The countries a place is in (SearchService's `countriesOfPlace`, stage 10, part 7): Hainan and
+   * the resorts of the hotels of the world, by their countries; none of a country's own name.
+   */
+  countriesOfPlace(place: string): Promise<string[]> {
+    if (EVAL_COUNTRIES.some((name) => sameLoosely(name, place))) return Promise.resolve([]);
+    const places: readonly (readonly [string, string])[] = [
+      ['о. Хайнань', EVAL_CHINA],
+      ...EVAL_HAINAN_HOTELS.map((hotel) => [hotel.resort, EVAL_CHINA] as const),
+      ...EVAL_HOTELS.map((hotel) => [hotel.resort, EVAL_COUNTRY] as const),
+      ...EVAL_THAILAND_HOTELS.map((hotel) => [hotel.resort, 'Таиланд'] as const),
+      ...EVAL_SRI_LANKA_HOTELS.map((hotel) => [hotel.resort, EVAL_SRI_LANKA] as const),
+    ];
+    const countries = places
+      .filter(([name]) => namesPlace(place, [name]))
+      .map(([, country]) => country);
+    return Promise.resolve([...new Set(countries)].sort());
   }
 
   /**

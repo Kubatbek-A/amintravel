@@ -10,6 +10,7 @@ import {
   mealRulesOf,
   type MealScope,
   namesAgree,
+  namesPlace,
   type ResortRegion,
   type ScopeFacts,
 } from './ai-scope.js';
@@ -682,5 +683,16 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
     expect(asksDirection(undefined, 'Турция')).toBe(true);
     expect(asksDirection({ countries: 'Турция, ОАЭ' }, 'ОАЭ')).toBe(false);
     expect(asksDirection({ countries: '' }, 'Грузия')).toBe(true);
+  });
+});
+
+describe('a place named as the country (stage 10, part 7)', () => {
+  it('finds a town or a region by a word of it in any form, not a word of another place', () => {
+    expect(namesPlace('Хайнань', ['о. Хайнань'])).toBe(true);
+    expect(namesPlace('на Хайнане', ['Санья', 'о. Хайнань'])).toBe(true);
+    expect(namesPlace('Hainan', ['о. Хайнань', 'Hainan Island'])).toBe(true);
+    expect(namesPlace('Хайнань', ['Санья', 'Sanya'])).toBe(false);
+    expect(namesPlace('на море', ['Кемер', 'Kemer'])).toBe(false);
+    expect(namesPlace('Хайнань', [])).toBe(false);
   });
 });

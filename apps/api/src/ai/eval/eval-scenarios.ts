@@ -861,18 +861,28 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
+    // Stage 10, part 7 (the live check of part 6b): Hainan from Bishkek in December, no nights nor
+    // party — asked first, Almaty not offered; the days lost are told in the reply of the list.
     id: 'ru-37-hainan-warning',
     language: 'ru',
     supply: 'found',
     recheck: 'same',
+    routes: { Китай: ['Бишкек', 'Алматы'] },
+    contents: 'late',
+    settings: SERVER_DEPARTURES,
     steps: [
       {
         text: 'Хотим на Хайнань из Бишкека в декабре.',
-        // The agency's word (ai.seasonNotes): from Almaty, or from Bishkek with a flight not convenient.
+        expect: { lead: false, handoff: false, avoids: [/Алмат/iu] },
+      },
+      {
+        text: 'Двое взрослых, 7 ночей.',
         expect: {
+          search: true,
           lead: false,
           handoff: false,
-          mentions: [/(?:Алмат|неудоб|не\s+(?:очень\s+|слишком\s+)?удобн|пересадк|теря)/iu],
+          says: [LOST_DAYS],
+          avoids: [/Алмат/iu],
         },
       },
     ],

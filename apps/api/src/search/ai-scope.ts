@@ -401,6 +401,40 @@ const WHOLE_NAME_MIN = 5;
 /** A match of the name of a direction counts this many times more than one of a resort. */
 const NAME_WEIGHT = 100;
 
+/** What `said` is compared by: its words, and the whole of it in Russian and in Latin. */
+interface Said {
+  asked: Word[];
+  whole: string[];
+}
+
+const saidOf = (said: string): Said => ({
+  asked: wordsOf(said),
+  whole: [squash(loose(said)), squash(latinKey(said))],
+});
+
+/** How many words of `said` the names `spellings` have; 1 of a name of short words found whole. */
+function hitsOf(said: Said, spellings: readonly string[]): number {
+  const own = spellings.flatMap(wordsOf);
+  const found = said.asked.filter((word) => own.some((one) => sameWord(word, one))).length;
+  // A name of words shorter than four letters («Као Лак») is found whole, when no word is.
+  if (found > 0) return found;
+  for (const spelling of spellings) {
+    const keys = [squash(loose(spelling)), squash(latinKey(spelling))];
+    if (keys.some((key, at) => key.length >= WHOLE_NAME_MIN && said.whole[at]!.includes(key))) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Whether `said` names a place of the names `spellings` — a town, its region (stage 10, part 7: the
+ * model passes «Хайнань» as the country; Kompas names it «о. Хайнань») — as matchDirection reads
+ * the words: any of their forms, Russian or Latin.
+ */
+export const namesPlace = (said: string, spellings: readonly string[]): boolean =>
+  hitsOf(saidOf(said), spellings) > 0;
+
 /**
  * The direction the customer means by `said` — its name in any spelling (Russian, Latin, the other
  * supplier's) or a resort of it, a district of a city being the city's («Султанахмет» —
@@ -412,23 +446,11 @@ export function matchDirection<T>(
   directions: readonly Direction<T>[],
   said: string,
 ): Direction<T> | undefined {
-  const asked = wordsOf(said);
-  const whole = [squash(loose(said)), squash(latinKey(said))];
+  const words = saidOf(said);
   let best: Direction<T> | undefined;
   let most = 0;
   let tied = false;
-  const hits = (spellings: readonly string[]): number => {
-    const own = spellings.flatMap(wordsOf);
-    const found = asked.filter((word) => own.some((one) => sameWord(word, one))).length;
-    // A name of words shorter than four letters («Као Лак») is found whole, when no word is.
-    if (found > 0) return found;
-    for (const spelling of spellings) {
-      const keys = [squash(loose(spelling)), squash(latinKey(spelling))];
-      if (keys.some((key, at) => key.length >= WHOLE_NAME_MIN && whole[at]!.includes(key)))
-        return 1;
-    }
-    return 0;
-  };
+  const hits = (spellings: readonly string[]): number => hitsOf(words, spellings);
   for (const direction of directions) {
     // A name of the direction outweighs a resort of another («Кемер»: the direction Kemer, not the
     // town Kemer of Antalya at another supplier; «Као Лак»: the region, not the town of Phang Nga).
