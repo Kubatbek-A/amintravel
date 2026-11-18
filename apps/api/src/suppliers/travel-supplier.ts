@@ -186,6 +186,11 @@ export interface SupplierSearchQuery {
    * at Kompas).
    */
   cheapestOfHotel?: boolean;
+  /**
+   * The tours whose flight has no seats left too (SAMO: `FREIGHT=0`; stage 10, part 9): the AI's
+   * empty search asks once why it is empty. Such an offer is never sold or shown (`isSellable`).
+   */
+  withoutSeats?: boolean;
   /** Departure dates, ISO `YYYY-MM-DD`, both ends included. */
   checkIn: { from: string; to: string };
   nights: { from: number; to: number };

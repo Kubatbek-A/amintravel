@@ -562,6 +562,15 @@ describe('the parameters of a price request', () => {
     expect(searchParams({ ...QUERY, hotelIds: [] }, 1, '2')).not.toHaveProperty('HOTELS');
   });
 
+  it('asks for the tours whose flight is full too only when asked so (stage 10, part 9)', () => {
+    expect(searchParams(QUERY, 1, '2')).toMatchObject({ FREIGHT: 1, FILTER: 1 });
+    expect(searchParams({ ...QUERY, withoutSeats: true }, 1, '2')).toMatchObject({
+      FREIGHT: 0,
+      FILTER: 1,
+    });
+    expect(searchParams({ ...QUERY, withoutSeats: false }, 1, '2')).toMatchObject({ FREIGHT: 1 });
+  });
+
   it('asks for the hotels of a query, the cheapest price of each, when asked so (stage 10, part 2)', () => {
     const params = searchParams(
       { ...QUERY, hotelIds: ['123', '456'], cheapestOfHotel: true },

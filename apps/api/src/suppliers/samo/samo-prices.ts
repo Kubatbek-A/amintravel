@@ -471,10 +471,14 @@ export function toSupplierOffer(price: SamoPrice, context: SamoPriceContext): Su
   return offer;
 }
 
-/** The flags as request parameters: `1`/`0`, as the flag codec encodes them. */
-function flagParams(): Record<string, number> {
+/**
+ * The flags as request parameters: `1`/`0`, as the flag codec encodes them; `withoutSeats` —
+ * `FREIGHT=0`, the tours whose flight is full too (stage 10, part 9).
+ */
+function flagParams(withoutSeats = false): Record<string, number> {
+  const flags = withoutSeats ? { ...SAMO_PRICE_FLAGS, FREIGHT: false } : SAMO_PRICE_FLAGS;
   return Object.fromEntries(
-    Object.entries(SAMO_PRICE_FLAGS).map(([name, on]) => [name, Number(z.encode(samoBoolean, on))]),
+    Object.entries(flags).map(([name, on]) => [name, Number(z.encode(samoBoolean, on))]),
   );
 }
 
@@ -510,7 +514,7 @@ export function searchParams(
     ...(query.mealIds.length > 0 ? { MEALS: query.mealIds.join(',') } : {}),
     ...(query.starGroupIds.length > 0 ? { STARS: query.starGroupIds.join(',') } : {}),
     ...(hotels.length > 0 ? { HOTELS: hotels.join(',') } : {}),
-    ...flagParams(),
+    ...flagParams(query.withoutSeats === true),
     PARTITION_PRICE:
       hotels.length > 0 && query.cheapestOfHotel !== true
         ? SAMO_HOTEL_DATES_GROUPING
