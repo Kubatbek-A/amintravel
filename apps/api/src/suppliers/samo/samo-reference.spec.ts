@@ -42,12 +42,22 @@ describe('SAMO directory schemas on the documentation examples', () => {
     ]);
   });
 
-  it('SearchTour_TOWNS (onlinest:api:searchtour:towns)', () => {
+  it('SearchTour_TOWNS (onlinest:api:searchtour:towns): the region of each town (stage 10, part 3)', () => {
+    const region = (name: string, nameAlt: string, key: string) => ({
+      region: name,
+      regionAlt: nameAlt,
+      regionKey: key,
+    });
     expect(rows(TownSchema, fixture('SearchTour_TOWNS'))).toEqual([
-      { id: '14', name: 'Abu-Dhabi', nameAlt: 'Абу Даби' },
-      { id: '5', name: 'Antalya', nameAlt: 'Анталия' },
-      { id: '4302', name: 'Belek', nameAlt: 'Белек' },
-      { id: '6', name: 'Kemer', nameAlt: 'Кемер' },
+      {
+        id: '14',
+        name: 'Abu-Dhabi',
+        nameAlt: 'Абу Даби',
+        ...region('Abu-Dhabi', 'Абу Даби', '14'),
+      },
+      { id: '5', name: 'Antalya', nameAlt: 'Анталия', ...region('Antalya', 'Анталия', '6') },
+      { id: '4302', name: 'Belek', nameAlt: 'Белек', ...region('Antalya', 'Анталия', '6') },
+      { id: '6', name: 'Kemer', nameAlt: 'Кемер', ...region('Kemer', 'Кемер', '7') },
     ]);
   });
 
