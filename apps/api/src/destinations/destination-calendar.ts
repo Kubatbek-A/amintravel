@@ -186,6 +186,30 @@ export function departuresShown(
   });
 }
 
+/**
+ * The countries of each city of departure (stage 10, part 6b: the live check of part 6 — the other
+ * city, one row deep in `departures` of the fourth country, went unsaid): the customer's `home`
+ * first, the others in the order they come; the countries in the order of `options`.
+ */
+export function countriesByDeparture(
+  options: readonly DestinationOption[],
+  home: string,
+): { departure: string; countries: string[] }[] {
+  const own = normalizeName(home);
+  const cities = new Map<string, { departure: string; countries: string[] }>();
+  for (const option of options) {
+    for (const one of option.departures) {
+      const key = normalizeName(one.departure);
+      const city = cities.get(key) ?? { departure: one.departure, countries: [] };
+      if (!city.countries.includes(option.country)) city.countries.push(option.country);
+      cities.set(key, city);
+    }
+  }
+  return [...cities.entries()]
+    .sort(([one], [other]) => Number(other === own) - Number(one === own))
+    .map(([, city]) => city);
+}
+
 @Injectable()
 export class DestinationCalendar {
   constructor(

@@ -200,6 +200,14 @@ describe('the dialogues of the days lost and of both cities of departure (stage 
             expect(china?.departures.map((one) => one.departure)).toEqual(['Бишкек', 'Алматы']);
             const turkey = destinations.find((one) => one.country === 'Турция');
             expect(turkey?.departures.map((one) => one.departure)).toEqual(['Бишкек']);
+            // The countries by the city, the customer's first (stage 10, part 6b).
+            const cities = lastOutput(request)['by_departure'] as {
+              departure: string;
+              countries: string[];
+            }[];
+            expect(cities.map((one) => one.departure)).toEqual(['Бишкек', 'Алматы']);
+            expect(cities[0]!.countries).toEqual(expect.arrayContaining(['Китай', 'Турция']));
+            expect(cities[1]!.countries).toEqual(['Китай']);
             return both;
           },
         ]);
