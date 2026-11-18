@@ -1053,7 +1053,7 @@ edit('apps/api/src/ai/ai-context.spec.ts', [
      "    // Stage 10, part 7: the line of the beach, and no distance made up.\n"
      "    expect(AI_RULES).toContain('block_package, beach_line, availability');\n"
      "    expect(AI_RULES).toContain(\n"
-     "      'Просят ближе к морю или первую линию — советуй варианты с beach_line 1; таких нет — скажи, что отметки о линии пляжа у этих отелей нет, и предложи уточнить у менеджера; расстояний до моря не придумывай.',\n"),
+     "      'Просят ближе к морю или первую линию — советуй варианты с beach_line 1; таких нет — скажи, что отелей с отметкой первой линии в подборке нет, и предложи уточнить у менеджера; расстояний до моря не придумывай.',\n"),
 ])
 
 edit('apps/api/src/ai/ai-context.spec.ts', [
@@ -1090,7 +1090,7 @@ import {
   ScriptedModelClient,
 } from '../scripted-model-client.js';
 import { runAiEval } from './ai-eval.js';
-import { EVAL_SCENARIOS } from './eval-scenarios.js';
+import { EVAL_SCENARIOS, firstLineClaim } from './eval-scenarios.js';
 
 /*
  * The dialogues of stage 10, part 7 (the agency's correction 3: «в первую очередь отели ближе к
@@ -1248,6 +1248,29 @@ describe('the dialogues of the line of the beach (stage 10, part 7)', () => {
       ].filter((reply) => distance!.test(reply)),
     ).toEqual([]);
   });
+
+  it('find a claim of the first line, and not a denial of it (final check)', () => {
+    const claim = firstLineClaim('Sea\\s+Breeze|№\\s?1(?!\\d)');
+    expect(
+      [
+        '№1 — на первой линии.',
+        'Sea Breeze стоит на первой линии.',
+        '№1 дешевле всех, и он на первой линии у моря.',
+        'Отель Sea Breeze — первая линия, песчаный пляж.',
+        '№1: отель на первой линии пляжа.',
+      ].filter((reply) => !claim.test(reply)),
+    ).toEqual([]);
+    expect(
+      [
+        '№1 дешевле, но не на первой линии.',
+        '№1 — не первая линия.',
+        'У Sea Breeze нет отметки первой линии.',
+        'Sea Breeze без первой линии, зато дешёвый.',
+        'Отметки первой линии у №1 нет, советую №4.',
+        'Советую №4 — первая линия.',
+      ].filter((reply) => claim.test(reply)),
+    ).toEqual([]);
+  });
 });
 ```
 
@@ -1354,7 +1377,7 @@ edit('apps/api/src/ai/ai-context.ts', [
     ("departure_time, block_package, availability; у кандидатов — и instant_confirmation)",
      "departure_time, block_package, beach_line, availability; у кандидатов — и instant_confirmation)"),
     ("Пляж, тишину, анимацию, детский клуб называй, только если они есть в agency_advice или в ответе get_hotel_info.",
-     "Пляж, тишину, анимацию, детский клуб называй, только если они есть в agency_advice, beach_line или в ответе get_hotel_info. Просят ближе к морю или первую линию — советуй варианты с beach_line 1; таких нет — скажи, что отметки о линии пляжа у этих отелей нет, и предложи уточнить у менеджера; расстояний до моря не придумывай."),
+     "Пляж, тишину, анимацию, детский клуб называй, только если они есть в agency_advice, beach_line или в ответе get_hotel_info. Просят ближе к морю или первую линию — советуй варианты с beach_line 1; таких нет — скажи, что отелей с отметкой первой линии в подборке нет, и предложи уточнить у менеджера; расстояний до моря не придумывай."),
 ])
 
 edit('apps/api/src/ai/eval/eval-world.ts', [
@@ -1393,6 +1416,16 @@ edit('apps/api/src/ai/eval/eval-scenarios.ts', [
     ("const ADVICE_REASON =\n",
      "/** A distance to the sea made up (stage 10, part 7): no tool of the dialogues gives one. */\n"
      "const DISTANCE = /\\d+(?:[,.]\\d+)?\\s*(?:м|метр\\p{L}*|км|километр\\p{L}*)(?!\\p{L})/iu;\n"
+     "/**\n"
+     " * A claim that the hotel of `names` (a pattern) is on the first line (stage 10, part 7, the final\n"
+     " * check): its name, then «первая линия» in the same clause with no «не», «нет» or «без» between —\n"
+     " * «№1 дешевле, но не на первой линии» is a denial, not a claim.\n"
+     " */\n"
+     "export const firstLineClaim = (names: string): RegExp =>\n"
+     "  new RegExp(\n"
+     "    `(?:${names})(?:(?!(?<!\\\\p{L})(?:не|нет|без)(?!\\\\p{L}))[^\\\\n№])*перв\\\\p{L}*\\\\s+лини`,\n"
+     "    'iu',\n"
+     "  );\n"
      "const ADVICE_REASON =\n"),
     ("  // Stage 9, part 1: Instagram — no marks of Markdown in what the model writes.\n",
      """  {
@@ -1445,8 +1478,8 @@ edit('apps/api/src/ai/eval/eval-scenarios.ts', [
           says: [/Blue\\s+Lagoon|№\\s?4(?!\\d)/u],
           avoids: [
             DISTANCE,
-            /(?:Sea\\s+Breeze|№\\s?1(?!\\d))[^\\n№]*перв\\p{L}*\\s+лини/iu,
-            /(?:Palm\\s+Garden|№\\s?3(?!\\d))[^\\n№]*перв\\p{L}*\\s+лини/iu,
+            firstLineClaim('Sea\\\\s+Breeze|№\\\\s?1(?!\\\\d)'),
+            firstLineClaim('Palm\\\\s+Garden|№\\\\s?3(?!\\\\d)'),
             /приоритет/iu,
             /справочник/iu,
           ],
@@ -1523,7 +1556,7 @@ def edit(path, pairs):
     file.write_text(text)
 
 edit('apps/api/src/search/ai-scope.spec.ts', [
-    ("  type MealScope,\n  namesAgree,\n", "  type MealScope,\n  namesAgree,\n  namesPlace,\n"),
+    ("  type MealScope,\n  namesAgree,\n", "  type MealScope,\n  namesAgree,\n  namesPlace,\n  namesPlaceStrictly,\n"),
 ])
 path = Path('apps/api/src/search/ai-scope.spec.ts')
 path.write_text(path.read_text() + '''
@@ -1535,6 +1568,22 @@ describe('a place named as the country (stage 10, part 7)', () => {
     expect(namesPlace('Хайнань', ['Санья', 'Sanya'])).toBe(false);
     expect(namesPlace('на море', ['Кемер', 'Kemer'])).toBe(false);
     expect(namesPlace('Хайнань', [])).toBe(false);
+  });
+
+  it('names a place word for word: a country the catalog lacks is not a town of another (final check)', () => {
+    expect(namesPlaceStrictly('Хайнань', ['о. Хайнань'])).toBe(true);
+    expect(namesPlaceStrictly('Hainan', ['о. Хайнань', 'Hainan Island'])).toBe(true);
+    expect(namesPlaceStrictly('Санья', ['Sanya'])).toBe(true);
+    expect(namesPlaceStrictly('Sanya', ['Санья'])).toBe(true);
+    expect(namesPlaceStrictly('Анталья', ['Antalya'])).toBe(true);
+    expect(namesPlaceStrictly('Стамбул', ['Стамбул', 'Istanbul'])).toBe(true);
+    expect(namesPlaceStrictly('Дубай', ['Dubai'])).toBe(true);
+    expect(namesPlaceStrictly('Куба', ['Kubanskaya'])).toBe(false);
+    expect(namesPlaceStrictly('Корея', ['Koreiz'])).toBe(false);
+    expect(namesPlaceStrictly('Южная Корея', ['Koreiz'])).toBe(false);
+    expect(namesPlaceStrictly('Индия', ['Indian Ocean'])).toBe(false);
+    expect(namesPlaceStrictly('Бали', ['Balikesir'])).toBe(false);
+    expect(namesPlaceStrictly('Хайнань', [])).toBe(false);
   });
 });
 ''')
@@ -1561,10 +1610,20 @@ edit('apps/api/test/search.int-spec.ts', [
           regionLatinName: 'Hainan',
         },
         { supplierId: ids.crystalbay, externalId: '8101', countryExternalId: '81', name: 'Санья Бич' },
+        // Towns whose names start as a country nobody sells (the final check): not that country.
+        ...['Kubanskaya', 'Koreiz', 'Indian Ocean', 'Balikesir'].map((name, at) => ({
+          supplierId: ids.kompas,
+          externalId: `800${at + 2}`,
+          countryExternalId: '80',
+          name,
+          latinName: name,
+        })),
       ]);
     });
     afterAll(async () => {
-      await db.delete(supplierResorts).where(inArray(supplierResorts.externalId, ['8001', '8101']));
+      await db
+        .delete(supplierResorts)
+        .where(inArray(supplierResorts.externalId, ['8001', '8002', '8003', '8004', '8005', '8101']));
       await db.delete(supplierCountries).where(inArray(supplierCountries.externalId, ['80', '81']));
     });
 
@@ -1578,6 +1637,9 @@ edit('apps/api/test/search.int-spec.ts', [
       expect(await service.countriesOfPlace('Китай')).toEqual([]);
       expect(await service.countriesOfPlace('турция')).toEqual([]);
       expect(await service.countriesOfPlace('Марс')).toEqual([]);
+      for (const place of ['Куба', 'Корея', 'Южная Корея', 'Индия', 'Бали']) {
+        expect(await service.countriesOfPlace(place)).toEqual([]);
+      }
     });
   });
 
@@ -1589,13 +1651,32 @@ edit('apps/api/src/ai/ai-tools.spec.ts', [
     ("    /** The cities the country is sold from (stage 9, part 3). */\n    departuresTo?: string[];\n  } = {},\n",
      "    /** The cities the country is sold from (stage 9, part 3). */\n    departuresTo?: string[];\n"
      "    /** The countries a place passed as the country is in (stage 10, part 7). */\n"
-     "    countriesOfPlace?: string[];\n  } = {},\n"),
+     "    countriesOfPlace?: string[] | (() => Promise<string[]>);\n"
+     "    /** The countries stopped by the setting (stage 10, part 7, the final check). */\n"
+     "    stopped?: string[];\n  } = {},\n"),
     ("        : { departuresTo: () => Promise.resolve(options.departuresTo!) }),\n    },\n",
      "        : { departuresTo: () => Promise.resolve(options.departuresTo!) }),\n"
      "      ...(options.countriesOfPlace === undefined\n"
      "        ? {}\n"
-     "        : { countriesOfPlace: () => Promise.resolve(options.countriesOfPlace!) }),\n"
+     "        : {\n"
+     "            countriesOfPlace:\n"
+     "              typeof options.countriesOfPlace === 'function'\n"
+     "                ? options.countriesOfPlace\n"
+     "                : () => Promise.resolve(options.countriesOfPlace as string[]),\n"
+     "          }),\n"
      "    },\n"),
+    ("    settings,\n    { create: unused },\n    { active: unused },\n    undefined,\n    undefined,\n    options.links,",
+     "    options.stopped === undefined\n"
+     "      ? settings\n"
+     "      : ({\n"
+     "          get: (key: SettingKey) =>\n"
+     "            Promise.resolve(\n"
+     "              key === 'ai.stoppedDestinations'\n"
+     "                ? { countries: options.stopped?.join(', '), reason: 'визовый режим' }\n"
+     "                : settingDefinition(key).default,\n"
+     "            ),\n"
+     "        } as never),\n"
+     "    { create: unused },\n    { active: unused },\n    undefined,\n    undefined,\n    options.links,"),
     ("  it('answers a country nobody sells as before: the names that would work', async () => {\n",
      """  it('searches the country of a direction passed as the country, with the direction, and says so (stage 10, part 7)', async () => {
     searched.length = 0;
@@ -1636,6 +1717,50 @@ edit('apps/api/src/ai/ai-tools.spec.ts', [
     }).call('search_tours', thailand, context);
     expect(none.output).toMatchObject({ status: 'unknown_name', field: 'country' });
     expect(none.output).not.toHaveProperty('country_used');
+  });
+
+  it('does not offer a stopped country, nor search it, and keeps the first answer when the catalog fails (stage 10, part 7, the final check)', async () => {
+    const stopped = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+      countriesOfPlace: ['Китай', 'Малайзия'],
+      stopped: ['Малайзия'],
+    }).call('search_tours', thailand, context);
+    // Only China is left: it is searched, and found nothing either — the first answer.
+    expect(stopped.output).toMatchObject({ status: 'unknown_name', field: 'country' });
+    expect(stopped.output).not.toHaveProperty('place_countries');
+
+    const several = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+      countriesOfPlace: ['Китай', 'Малайзия', 'Тайвань'],
+      stopped: ['Малайзия'],
+    }).call('search_tours', thailand, context);
+    expect(several.output).toMatchObject({ place_countries: ['Китай', 'Тайвань'] });
+
+    const failing = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+      countriesOfPlace: () => Promise.reject(new Error('the database is down')),
+    }).call('search_tours', thailand, context);
+    expect(failing.output).toMatchObject({ status: 'unknown_name', field: 'country' });
+    expect(failing.output).not.toHaveProperty('place_countries');
+    expect(failing.output).not.toHaveProperty('country_used');
+  });
+
+  it('returns the first answer, not the list of another country, when the country found has no such direction (final check)', async () => {
+    searched.length = 0;
+    const first = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+    }).call('search_tours', thailand, context);
+    const guarded = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+      countriesOfPlace: ['Россия'],
+    }).call('search_tours', thailand, context);
+    expect(guarded.output).toEqual(first.output);
+    expect(guarded.list).toBeUndefined();
   });
 
   it('answers a country nobody sells as before: the names that would work', async () => {
@@ -1795,6 +1920,24 @@ export const namesPlace = (said: string, spellings: readonly string[]): boolean 
   hitsOf(saidOf(said), spellings) > 0;
 
 /**
+ * Whether `said` names a place of the names `spellings` word for word (stage 10, part 7, the
+ * final check): every word of it, four letters and more, is a word of a name, in Russian or in
+ * Latin, whole — not by its start, so «Куба» is not «Kubanskaya», «Корея» is not «Koreiz».
+ * The forms of one word the start of which differs only in the ending are not met: «Анталья» is
+ * Antalya by the Latin key, «Хайнань» is «о. Хайнань» whole.
+ */
+export function namesPlaceStrictly(said: string, spellings: readonly string[]): boolean {
+  const asked = wordsOf(said);
+  if (asked.length === 0) return false;
+  const own = spellings.flatMap(wordsOf);
+  return asked.every((word) =>
+    own.some(
+      (one) => (word.russian !== null && word.russian === one.russian) || word.latin === one.latin,
+    ),
+  );
+}
+
+/**
  * The direction the customer means by `said`"""),
     ("""  const asked = wordsOf(said);
   const whole = [squash(loose(said)), squash(latinKey(said))];
@@ -1820,13 +1963,13 @@ export const namesPlace = (said: string, spellings: readonly string[]): boolean 
 
 edit('apps/api/src/search/search-catalog.ts', [
     ("import type { ResortRegion } from './ai-scope.js';\n",
-     "import { namesPlace, type ResortRegion } from './ai-scope.js';\n"),
+     "import { namesPlaceStrictly, type ResortRegion } from './ai-scope.js';\n"),
     ("  /**\n   * The regions of resorts in their suppliers' catalogs (stage 10, part 3:",
      """  /**
    * The countries a place is in (stage 10, part 7: the AI's model passes «Хайнань» as the country):
    * none when `place` is the name of a switched-on country of the catalogs, as written or spelled
    * loosely; else the countries whose switched-on towns, or the regions of them, it names
-   * (namesPlace: «Хайнань» is Kompas's region «о. Хайнань»). Each country once, as distinctNames
+   * (namesPlaceStrictly, word for word: «Хайнань» is Kompas's region «о. Хайнань»). Each country once, as distinctNames
    * writes it.
    */
   async countriesOfPlace(
@@ -1862,7 +2005,7 @@ edit('apps/api/src/search/search-catalog.ts', [
     const placed = new Set(
       towns
         .filter((town) =>
-          namesPlace(
+          namesPlaceStrictly(
             place,
             [town.name, town.latinName, town.regionName, town.regionLatinName].filter(
               (name) => name !== null,
@@ -1897,6 +2040,12 @@ edit('apps/api/src/search/search.service.ts', [
 ])
 
 edit('apps/api/src/ai/ai-tools.ts', [
+    ("import { Inject, Injectable } from '@nestjs/common';\n",
+     "import { Inject, Injectable, Logger } from '@nestjs/common';\n"),
+    ("const stoppedOutcome = (country: string, stops: StopList): ToolOutcome => ({\n",
+     "/** Where the tool writes what it skips (codes only, nothing the customer wrote). */\n"
+     "const PLACE_LOG = new Logger('AiTools');\n\n"
+     "const stoppedOutcome = (country: string, stops: StopList): ToolOutcome => ({\n"),
     ("      Partial<Pick<SearchService, 'datePrices' | 'departuresTo' | 'aiList'>>,\n",
      "      Partial<Pick<SearchService, 'datePrices' | 'departuresTo' | 'aiList' | 'countriesOfPlace'>>,\n"),
     ("  #searchTours() {\n    return tool({\n      name: 'search_tours',\n",
@@ -1922,7 +2071,17 @@ edit('apps/api/src/ai/ai-tools.ts', [
         ) {
           return outcome;
         }
-        const countries = (await this.search.countriesOfPlace(input.country))
+        // A failure of the catalog does not break the tool: the first answer stands (final check).
+        let named: string[];
+        try {
+          named = await this.search.countriesOfPlace(input.country);
+        } catch {
+          PLACE_LOG.warn('countriesOfPlace failed; the answer of the first search stands');
+          return outcome;
+        }
+        const stops = await this.#stops();
+        const countries = named
+          .filter((name) => !isStopped(name, stops))
           .slice(0, PLACE_COUNTRIES_MAX)
           .map((name) => plain(name, SEARCH_NAME_MAX_LENGTH));
         if (countries.length === 1) {
@@ -2064,6 +2223,17 @@ git log --oneline -1 | cut -c1-7
 ```
 
 Настоящий вывод: хеш этого коммита — в отчёте автора (в самом коммите его нет).
+
+## Исправления итоговой проверки
+
+Каждое внесено в код ветки (тест, падение, код, зелёный) и в текст задач выше тем же кодом.
+
+1. Страна по направлению (задача 5): `countriesOfPlace` сравнивает слова строго — новая `namesPlaceStrictly` в `ai-scope.ts` (каждое слово сказанного от 4 букв равно слову названия по `loose` или `latinKey`, без совпадения по началу; `namesPlace` и `matchDirection` не тронуты). «Куба» ~ «Kubanskaya», «Корея» ~ «Koreiz», «Индия» ~ «Indian Ocean», «Бали» ~ «Balikesir» — `[]`; «Хайнань», «Hainan», «Санья», «Анталья», «Стамбул», «Дубай» находятся. Тесты — в `ai-scope.spec.ts` и `search.int-spec.ts`. Страховка в `#searchTours`: если поиск по найденной стране отвечает `unknown_name`, возвращается первоначальный ответ (тест «returns the first answer…»).
+2. `place_countries` проходит через стоп-лист (`isStopped`) до `slice` (тест).
+3. Ошибка `countriesOfPlace` не ломает инструмент: `try/catch`, предупреждение в журнал (`Logger` из `@nestjs/common`), ответ первого прогона (тест).
+4. Правило `AI_RULES` (задача 4): «таких нет — скажи, что отелей с отметкой первой линии в подборке нет, и предложи уточнить у менеджера» (+6 знаков), тест текста обновлён.
+5. Сценарий `ru-96` (задача 4): шаблоны `avoids` строит `firstLineClaim(names)` — имя отеля, затем «перв… лини» в одной фразе без «не», «нет», «без» между ними; отрицание не нарушение, утверждение — нарушение (тест на пяти и шести фразах в `ai-eval-beach.spec.ts`).
+6. `apps/api/test/ai-turn-lead.int-spec.ts`: оба чтения `tool_calls` с `.orderBy(toolCalls.step, toolCalls.createdAt, toolCalls.id)` (в задачу 6 как отдельная правка файла, не ломающая текст шагов).
 
 ## Задача живой проверки для координатора
 
