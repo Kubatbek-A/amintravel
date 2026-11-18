@@ -2179,7 +2179,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (заполняется при применении).
+Настоящий вывод: `3c06bca`.
 
 ---
 ### Task 7: Документы и итоговая проверка
@@ -2243,13 +2243,13 @@ print('edited')
 PY
 ```
 
-Expected: `edited`. Настоящий вывод: (заполняется при применении). `ИТОГИ_ЧАСТИ_2` заменяется текстом итогов в шаге 4 (там же — в тексте плана).
+Expected: `edited`. Настоящий вывод: `edited`. `ИТОГИ_ЧАСТИ_2` после полной проверки заменён текстом итогов (коммиты, числа тестов, решение владельца, отклонения) — он в карте этапа.
 
 - [ ] **Step 2: Полная проверка**
 
 Run: `pnpm check` (один раз), затем `pnpm build`.
 
-Expected: код 0 или разобранные падения. Настоящий вывод: (заполняется при применении).
+Expected: код 0 или разобранные падения. Настоящий вывод: `pnpm check` — типы, ESLint, Prettier чисты; `Test Files  1 failed | 490 passed (491)`, `Tests  1 failed | 5013 passed (5014)` — упал только `samo-prices.spec.ts › a large answer › is read within a few tens of milliseconds` (1 293 мс под нагрузкой; известный); отдельно `Tests  63 passed (63)`. Сборка в `check` не дошла (после тестов) — `pnpm build` отдельно: код 0, `check-no-eval: 44 chunks load without new Function()`. Тестов было 4 996 (`vitest list`: 3 935 → 3 953, +18).
 
 - [ ] **Step 3: Сверка файлов**
 
@@ -2257,7 +2257,7 @@ Expected: код 0 или разобранные падения. Настоящ�
 node "/Users/gulbadam/Desktop/Own/untitled folder/.superpowers/stage3-wip/plan-tools/check-files.mjs" docs/superpowers/plans/2026-11-17-stage-10/02-priority-prices.md .
 ```
 
-Expected: `0 problem(s)`. Настоящий вывод: (заполняется при применении).
+Expected: `0 problem(s)`. Настоящий вывод: `same     apps/api/test/search-agency.int-spec.ts`, `1 files, 0 problem(s)`.
 
 - [ ] **Step 4: Коммит плана и документов**
 
@@ -2269,8 +2269,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (заполняется при применении).
+Настоящий вывод: хеш этого коммита — в `git log` (в нём сам план).
 
 ## Отступления при применении (сводка)
 
-(заполняется при применении)
+1. Задача 6: Prettier разбил два однострочных отеля `AGENCY_DEAR` в `eval-scenarios.ts`; ESLint (`no-unsafe-assignment`) запретил `expect.stringMatching` внутри `toEqual` в `ai-tools.spec.ts` — проверка `cheapest_other` через `toMatch`. В плане — исправленный текст.
+2. Задача 7: `samo-prices.spec.ts › a large answer` упал под нагрузкой полного прогона (известный), отдельно прошёл; `pnpm build` запущен отдельно.
+3. Остальные задачи применены без отступлений.
