@@ -1,0 +1,261 @@
+import type { RecheckResponse } from '@amin/contracts';
+import { describe, expect, it } from 'vitest';
+import type { StoredOffer } from '../search/search-store.js';
+import {
+  combineRooms,
+  distinctParties,
+  partyKey,
+  ROOMS_RAW_KEY,
+  roomsList,
+  roomsOf,
+  roomsProblem,
+  roomsRecheck,
+} from './room-search.js';
+
+/** An offer of a room's search: Kemer, the 5th, 7 nights, AI, in USD, unless changed. */
+const stored = (extra: Partial<StoredOffer>): StoredOffer => ({
+  id: 'x',
+  searchId: 's',
+  rank: 1,
+  supplierId: 'sup',
+  supplierCode: 'samo',
+  externalOfferId: '0x1',
+  request: {},
+  hotelExternalId: 'h1',
+  hotelName: 'Sea Hotel',
+  resortExternalId: 'r1',
+  resortName: 'Kemer',
+  stars: 5,
+  category: '*****',
+  room: 'Standard',
+  meal: 'AI',
+  checkIn: '2026-12-05',
+  nights: 7,
+  adults: 2,
+  childrenAges: [],
+  price: 1000,
+  currency: 'USD',
+  priceKgs: 87_450,
+  fxRate: 87.45,
+  hotelAvailability: 'yes',
+  flightThere: 'yes',
+  flightBack: 'yes',
+  instantConfirmation: null,
+  raw: { tour: 'T' },
+  hotelKey: 'sup:h1',
+  createdAt: new Date('2026-11-19T00:00:00Z'),
+  ...extra,
+});
+
+const TWO = { adults: 2, childrenAges: [] };
+const ONE = { adults: 1, childrenAges: [] };
+const THREE = { adults: 3, childrenAges: [] };
+
+describe('the rooms of a company (stage 10, part 13)', () => {
+  it('takes 2 or 3 rooms that hold the party, an adult in each', () => {
+    expect(roomsProblem([TWO, TWO], 4, [])).toBeNull();
+    expect(roomsProblem([{ adults: 1, childrenAges: [5] }, TWO], 3, [5])).toBeNull();
+    expect(roomsProblem([TWO], 2, [])).toMatch(/rooms/);
+    expect(roomsProblem([TWO, TWO, TWO, TWO], 8, [])).toMatch(/rooms/);
+    expect(roomsProblem([TWO, { adults: 0, childrenAges: [5] }], 2, [5])).toMatch(/adult/);
+    expect(roomsProblem([TWO, ONE], 4, [])).toMatch(/adults/);
+    expect(roomsProblem([TWO, ONE], 3, [5])).toMatch(/children/);
+  });
+
+  it('searches each party once', () => {
+    expect(partyKey({ adults: 2, childrenAges: [9, 3] })).toBe('2|3,9');
+    expect(distinctParties([TWO, TWO])).toEqual([TWO]);
+    expect(distinctParties([TWO, ONE, TWO])).toEqual([TWO, ONE]);
+  });
+
+  it('puts the rooms of one hotel, date and nights together: the same meal, the cheapest room of each, the sum', () => {
+    const offers = new Map([
+      [
+        partyKey(TWO),
+        [
+          stored({ id: 'a-bb', meal: 'BB', price: 700, priceKgs: 61_215 }),
+          stored({ id: 'a-ai', price: 1000 }),
+          stored({
+            id: 'b',
+            hotelKey: 'sup:h2',
+            hotelExternalId: 'h2',
+            hotelName: 'B',
+            price: 900,
+          }),
+        ],
+      ],
+      [
+        partyKey(ONE),
+        [
+          stored({ id: 'c-ai', adults: 1, room: 'Single', price: 600, priceKgs: 52_470 }),
+          stored({ id: 'c-ro', adults: 1, meal: 'RO', price: 300 }),
+        ],
+      ],
+    ]);
+    const [combo, ...rest] = combineRooms([TWO, ONE], offers, THREE, undefined, {});
+    // Hotel B has no room for one: not shown.
+    expect(rest).toEqual([]);
+    expect(combo).toMatchObject({
+      id: 'a-ai',
+      adults: 3,
+      childrenAges: [],
+      meal: 'AI',
+      price: 1600,
+      priceKgs: 139_920,
+    });
+    expect(roomsOf(combo!.raw)).toEqual([
+      {
+        offerId: 'a-ai',
+        adults: 2,
+        childrenAges: [],
+        room: 'Standard',
+        meal: 'AI',
+        price: 1000,
+        currency: 'USD',
+        priceKgs: 87_450,
+      },
+      {
+        offerId: 'c-ai',
+        adults: 1,
+        childrenAges: [],
+        room: 'Single',
+        meal: 'AI',
+        price: 600,
+        currency: 'USD',
+        priceKgs: 52_470,
+      },
+    ]);
+    expect(combo!.raw['tour']).toBe('T');
+  });
+
+  it('takes the cheapest room of each party when no meal is common, never two currencies, and keeps the sum within the budget', () => {
+    const offers = new Map([
+      [partyKey(TWO), [stored({ id: 'a', meal: 'BB', price: 700 })]],
+      [
+        partyKey(ONE),
+        [
+          stored({ id: 'c', adults: 1, meal: 'RO', price: 300, priceKgs: null }),
+          stored({ id: 'eur', adults: 1, currency: 'EUR', price: 1 }),
+        ],
+      ],
+    ]);
+    const [combo] = combineRooms([TWO, ONE], offers, THREE, undefined, {});
+    expect(combo).toMatchObject({ id: 'a', meal: 'BB', price: 1000, priceKgs: null });
+    expect(roomsOf(combo!.raw)?.map((part) => part.meal)).toEqual(['BB', 'RO']);
+    expect(combineRooms([TWO, ONE], offers, THREE, { max: 999, currency: 'USD' }, {})).toEqual([]);
+    expect(
+      combineRooms([TWO, ONE], offers, THREE, { max: 1000, currency: 'USD' }, {}),
+    ).toHaveLength(1);
+  });
+
+  it('takes the same offer for two rooms of one party, and one variant a hotel, the cheapest', () => {
+    const offers = new Map([
+      [
+        partyKey(TWO),
+        [
+          stored({ id: 'late', checkIn: '2026-12-07', price: 800 }),
+          stored({ id: 'early', price: 900 }),
+        ],
+      ],
+    ]);
+    const combos = combineRooms([TWO, TWO], offers, { adults: 4, childrenAges: [] }, undefined, {});
+    expect(combos.map((one) => [one.id, one.price])).toEqual([['late', 1600]]);
+    expect(roomsOf(combos[0]!.raw)?.map((part) => part.offerId)).toEqual(['late', 'late']);
+  });
+
+  it('lists the cheapest first, then the agency’s hotels, then by price — sorted by the sum', () => {
+    const combos = [
+      stored({ id: '1', hotelKey: 'k1', price: 100 }),
+      stored({ id: '2', hotelKey: 'k2', price: 200 }),
+      stored({ id: '3', hotelKey: 'k3', price: 300 }),
+    ];
+    expect(roomsList(combos, 2, new Set(['k3'])).map((one) => one.id)).toEqual(['1', '3']);
+    expect(roomsList(combos, 2, new Set()).map((one) => one.id)).toEqual(['1', '2']);
+  });
+
+  it('reads no rooms of an offer of one room', () => {
+    expect(roomsOf({ tour: 'T' })).toBeUndefined();
+    expect(roomsOf({ [ROOMS_RAW_KEY]: [{ offerId: 'x' }] })).toBeUndefined();
+    expect(roomsOf(null)).toBeUndefined();
+  });
+
+  it('rechecks each room: the sum, a change, nothing known, a room gone', () => {
+    const parts = [
+      {
+        offerId: 'a',
+        adults: 2,
+        childrenAges: [],
+        room: 'S',
+        meal: 'AI',
+        price: 1000,
+        currency: 'USD',
+        priceKgs: 87_450,
+      },
+      {
+        offerId: 'a',
+        adults: 2,
+        childrenAges: [],
+        room: 'S',
+        meal: 'AI',
+        price: 1000,
+        currency: 'USD',
+        priceKgs: 87_450,
+      },
+      {
+        offerId: 'b',
+        adults: 1,
+        childrenAges: [],
+        room: 'S',
+        meal: 'AI',
+        price: 500,
+        currency: 'USD',
+        priceKgs: null,
+      },
+    ];
+    const answer = (offerId: string, extra: Partial<RecheckResponse>): RecheckResponse => ({
+      offerId,
+      status: 'same',
+      price: 1000,
+      currency: 'USD',
+      newPrice: null,
+      newCurrency: null,
+      newPriceKgs: null,
+      kgsRate: null,
+      error: null,
+      checkedAt: '2026-11-19T10:00:00.000+00:00',
+      ...extra,
+    });
+    const recheck = (a: Partial<RecheckResponse> | undefined, b: Partial<RecheckResponse>) =>
+      roomsRecheck(
+        'combo',
+        parts,
+        new Map([
+          ['a', a === undefined ? undefined : answer('a', a)],
+          ['b', answer('b', b)],
+        ]),
+        2500,
+        'USD',
+      );
+    expect(recheck({}, {})).toMatchObject({
+      offerId: 'combo',
+      status: 'same',
+      price: 2500,
+      newPrice: 2500,
+    });
+    expect(recheck({ status: 'changed', newPrice: 1100, newCurrency: 'USD' }, {})).toMatchObject({
+      status: 'changed',
+      newPrice: 2700,
+      newCurrency: 'USD',
+    });
+    expect(recheck({ status: 'changed', newPrice: 900, newCurrency: 'EUR' }, {})).toMatchObject({
+      status: 'changed',
+      newCurrency: 'EUR',
+    });
+    expect(recheck({}, { status: 'unconfirmed' })).toMatchObject({
+      status: 'unconfirmed',
+      newPrice: null,
+    });
+    expect(recheck({}, { status: 'unavailable' })).toMatchObject({ status: 'unavailable' });
+    expect(recheck(undefined, {})).toBeUndefined();
+  });
+});
