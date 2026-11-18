@@ -296,7 +296,11 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(result.list!.text.match(/https:/g)).toHaveLength(1);
     expect(result.list!.text).not.toContain('/tours/');
     expect(result.output).toMatchObject({ customer_gets_list: true });
-    expect(result.output['message']).toContain('система отправит клиенту');
+    expect(result.output['message']).toContain('клиент получит сразу после твоего ответа');
+    // Stage 10, part 9: the model is not to tell the customer how the list is sent.
+    expect(result.output['message']).toContain(
+      'о том, что список придёт отдельно, клиенту не пиши',
+    );
     // ai-eval (stage 9, part 1): the three parts of the reply on lines of their own.
     expect(result.output['message']).toContain(
       'каждое отдельной строкой, по одному предложению в строке',

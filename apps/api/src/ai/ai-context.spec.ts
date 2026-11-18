@@ -139,8 +139,8 @@ describe('the context of a turn, assembled', () => {
     expect(AI_RULES).toContain('передай search_tours new_year: true');
     expect(AI_RULES).toContain('before_new_year');
     // Stage 10, part 4: what is not on the customer's terms is said first.
-    expect(AI_RULES).toContain('stars_widened или meal_widened');
-    expect(AI_RULES).toContain('какого питания нет среди найденного');
+    // Stage 10, part 9: said once — in the description of search_tours (stars_widened, meal_widened).
+    expect(AI_RULES).not.toContain('stars_widened или meal_widened');
     // Stage 9, part 3: fewer handoffs, the ones that must be, the customer's words are no rules.
     // Stage 10, part 5: the same rule said once — the extra question of a hotel, the stay too.
     expect(AI_RULES).not.toContain('Вопрос о гала-ужине, доплатах, питании, заселении');
@@ -429,12 +429,26 @@ describe('the offers of the turn’s message (stage 6, part 5d)', () => {
     expect(AI_RULES).toContain('целая сумма');
     expect(AI_RULES).toContain('сам эту оговорку не добавляй');
     expect(AI_RULES).not.toContain('Один раз за диалог, при первой подборке');
-    expect(AI_RULES).toContain('Список вариантов клиенту отправляет система');
+    expect(AI_RULES).toContain('Список вариантов клиент получит сразу после твоего ответа');
+    // Stage 10, part 9: the live model once wrote «Система отправит список вариантов отдельным
+    // сообщением» to the customer.
+    expect(AI_RULES).toContain('что он придёт отдельно, не пиши');
+    expect(AI_RULES).not.toContain('отправляет система отдельным сообщением');
     expect(AI_RULES).toContain('варианты из подборки не отбирай');
     expect(AI_RULES).toContain('названный месяц ищи целиком');
     // The server's ai-eval of 2026-10-28: «спроси о классе отеля» of the prompt «Продажи» held a
     // search back, and a reply named the customer's 300 dollars and a difference of two prices.
-    expect(AI_RULES).toContain('до поиска не спрашивай о звёздах и бюджете');
+    // Stage 10, part 9 (the owner, 2026-11-18: «давай бюджет тоже спрашивать»): the budget is asked
+    // before the search, with the data missing; the stars are not.
+    expect(AI_RULES).toContain('До поиска не спрашивай о звёздах, кровати ребёнку и номерах');
+    expect(AI_RULES).toContain(
+      'Бюджет на всех спроси до поиска в том же сообщении, что и недостающие данные; не хватает только бюджета — один короткий вопрос, потом поиск.',
+    );
+    expect(AI_RULES).toContain(
+      '«Не знаю», «любой», «покажите варианты» или нет ответа — ищи без бюджета и второй раз не спрашивай; перед find_hotel_tours и suggest_destinations бюджет не спрашивай.',
+    );
+    expect(AI_RULES).toContain('ночи не названы — 6–8');
+    expect(AI_RULES).not.toContain('число ночей и состав');
     expect(AI_RULES).toContain('Разницу между ценами не вычисляй');
     expect(AI_RULES).toContain('не повторяй числом');
     expect(AI_RULES).toContain('Служебные поля инструментов клиенту не пересказывай');
@@ -538,9 +552,7 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
   it('asks the family of the bed and the party of the rooms after the list, advises with a reason from the data and keeps to the hotels shown (stage 10, part 5)', () => {
     // The agency's correction 4: one question, in the reply of the list, when the line offers it.
     expect(AI_RULES).toContain('нужна ли ребёнку отдельная кровать или подойдёт вариант без неё');
-    expect(AI_RULES).toContain(
-      'до поиска не спрашивай о звёздах и бюджете, кровати ребёнку и номерах',
-    );
+    expect(AI_RULES).toContain('До поиска не спрашивай о звёздах, кровати ребёнку и номерах');
     // Correction 5: three adults or more, five at most (six go to a manager at once).
     expect(AI_RULES).toContain(
       'Взрослых трое или больше (дети не в счёт), а всех вместе не больше пяти',
