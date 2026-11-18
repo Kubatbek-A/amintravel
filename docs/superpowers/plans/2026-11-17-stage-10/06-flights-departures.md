@@ -1425,6 +1425,7 @@ git log --oneline -1 | cut -c1-7
 ```ts
 import {
   type FlightLeg,
+  SETTINGS,
   type OfferSummary,
   type SearchQuery,
   type SearchResults,
@@ -1513,7 +1514,11 @@ const shownOf = (offer: OfferSummary, at: number): ShownOffer => ({
   flightThere: offer.flightThere,
   flightBack: offer.flightBack,
   instantConfirmation: offer.instantConfirmation,
-  raw: { tour: 'CN: Хайнань из Бишкека (BLOCK)', departureTimes: ['17:35'], checkOut: '2027-01-07' },
+  raw: {
+    tour: 'CN: Хайнань из Бишкека (BLOCK)',
+    departureTimes: ['17:35'],
+    checkOut: '2027-01-07',
+  },
   hotelKey: null,
   createdAt: new Date('2026-10-14T05:00:00.000Z'),
   number: at + 1,
@@ -1597,9 +1602,7 @@ function toolsWith(
         searched.push(query);
         return Promise.resolve(results);
       },
-      ...(departuresTo === undefined
-        ? {}
-        : { departuresTo: () => Promise.resolve(departuresTo) }),
+      ...(departuresTo === undefined ? {} : { departuresTo: () => Promise.resolve(departuresTo) }),
     },
     { options: unused },
     {
@@ -1676,7 +1679,7 @@ describe('the days of rest the flights of a list take (stage 10, part 6)', () =>
   });
 
   it('asks no supplier when the search spent every request of its limit; a search of the cache asks', async () => {
-    const limit = settingDefinition('search.maxRequestsPerSearch').default;
+    const limit = SETTINGS['search.maxRequestsPerSearch'].default;
     const spent = toolsWith(resultsOf(limit), LATE);
     const cached = toolsWith(resultsOf(limit, true), LATE);
 
@@ -1704,7 +1707,11 @@ describe('the other cities that sell the direction (stage 10, part 6)', () => {
       HAINAN,
       CONTEXT,
     );
-    const none = await toolsWith(resultsOf(2), undefined).tools.call('search_tours', HAINAN, CONTEXT);
+    const none = await toolsWith(resultsOf(2), undefined).tools.call(
+      'search_tours',
+      HAINAN,
+      CONTEXT,
+    );
 
     expect(only.output).not.toHaveProperty('other_departures');
     expect(none.output).not.toHaveProperty('other_departures');
@@ -1716,7 +1723,9 @@ describe('the other cities that sell the direction (stage 10, part 6)', () => {
 
     expect(description).toContain('other_departures — направление продаётся и из этих городов');
     expect(description).toContain('lost_days — время рейсов тура съедает дни отдыха');
-    expect(AI_RULES).toContain('- Время рейсов: lost_days в ответе search_tours или get_offer_details');
+    expect(AI_RULES).toContain(
+      '- Время рейсов: lost_days в ответе search_tours или get_offer_details',
+    );
     expect(AI_RULES).toContain(
       'Вылет из другого города (other_departures, departures_with_route) предлагай не сразу',
     );
@@ -1726,7 +1735,7 @@ describe('the other cities that sell the direction (stage 10, part 6)', () => {
 
 Run: `pnpm exec prettier --write apps/api/src/ai/ai-list-flights.spec.ts > /dev/null; pnpm vitest run apps/api/src/ai/ai-list-flights.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -5`
 
-Expected: FAIL — `lost_days` и `other_departures` нет. Настоящий вывод: `TASK4_FAIL`.
+Expected: FAIL — `lost_days` и `other_departures` нет. Настоящий вывод: `Tests  4 failed | 2 passed (6)` — четыре теста о `lost_days`, `other_departures` и словах модели (два теста «ничего не говорит» проходят и до кода).
 
 - [ ] **Step 2: Рейсы списка, другие города и слова модели**
 
@@ -1922,7 +1931,7 @@ for (const ref of ['main', 'work']) {
 JS
 ```
 
-Expected: PASS, `types-ok`; числа знаков. Настоящий вывод: `TASK4_OUT`.
+Expected: PASS, `types-ok`; числа знаков. Настоящий вывод: `Test Files  35 passed (35)`, `Tests  400 passed (400)`; первый `tsc` остановился на тесте (`settingDefinition(…).default` — тип `unknown`, отступление 1: в тесте `SETTINGS['search.maxRequestsPerSearch'].default`), после правки `types-ok`, тест `Tests  6 passed (6)`. Знаки: `main AI_RULES 17279 search_tours 6939 get_offer_details 3581 suggest_destinations 1732`; `work AI_RULES 17797 search_tours 7123 get_offer_details 3823 suggest_destinations 1732` — `AI_RULES` +518, `search_tours` +184 (убрано «Отдаёт по одному предложению на отель, по возрастанию цены», −60), `get_offer_details` +242 (задача 2).
 
 - [ ] **Step 4: Коммит**
 

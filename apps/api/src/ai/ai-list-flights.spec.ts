@@ -1,0 +1,308 @@
+import {
+  type FlightLeg,
+  SETTINGS,
+  type OfferSummary,
+  type SearchQuery,
+  type SearchResults,
+  type SettingKey,
+  settingDefinition,
+} from '@amin/contracts';
+import { describe, expect, it } from 'vitest';
+import {
+  type FlightsOffer,
+  LIST_FLIGHTS_WAIT_MS,
+  type ListFlights,
+  type OfferContents,
+} from '../search/offer-contents.js';
+import { AI_RULES } from './ai-context.js';
+import { AiTools } from './ai-tools.js';
+import type { ShownOffer } from './conversation-offers.js';
+
+/*
+ * The days of rest the flights of a list take and the other cities that sell its direction (stage
+ * 10, part 6: the agency's corrections 1 and 2): what search_tours tells the model of them.
+ */
+
+const unused = () => Promise.reject(new Error('not used by this test'));
+const settings = {
+  get: (key: SettingKey) => Promise.resolve(settingDefinition(key).default),
+} as never;
+const CONTEXT = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12' };
+const SEARCH_ID = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f00';
+
+const summaryOf = (at: number, hotel: string, price: number): OfferSummary => ({
+  id: `019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f0${at + 1}`,
+  supplier: 'kompas',
+  hotel,
+  resort: 'Санья',
+  stars: 5,
+  category: '5*',
+  room: 'Deluxe',
+  meal: 'BB',
+  checkIn: '2026-12-31',
+  nights: 7,
+  adults: 2,
+  childrenAges: [],
+  price,
+  currency: 'USD',
+  priceKgs: null,
+  kgsRate: null,
+  hotelAvailability: 'yes',
+  flightThere: 'yes',
+  flightBack: 'yes',
+  instantConfirmation: null,
+  hotelLink: null,
+  tourLink: null,
+});
+const OFFERS = [
+  summaryOf(0, 'Yalong Pearl Hotel', 1_266),
+  summaryOf(1, 'Sanya Coral Bay Resort', 1_483),
+  summaryOf(2, 'Haitang Garden Resort', 1_738),
+];
+
+/** An offer of the results as the current list holds it: the block tour 8801 of Hainan. */
+const shownOf = (offer: OfferSummary, at: number): ShownOffer => ({
+  id: offer.id,
+  searchId: SEARCH_ID,
+  rank: at + 1,
+  supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01',
+  supplierCode: offer.supplier,
+  externalOfferId: `0x${at}`,
+  request: { departureId: '912', tourKey: '8801' },
+  hotelExternalId: String(at + 1),
+  hotelName: offer.hotel,
+  resortExternalId: '113',
+  resortName: offer.resort,
+  stars: offer.stars,
+  category: offer.category,
+  room: offer.room,
+  meal: offer.meal,
+  checkIn: offer.checkIn,
+  nights: offer.nights,
+  adults: offer.adults,
+  childrenAges: offer.childrenAges,
+  price: offer.price,
+  currency: offer.currency,
+  priceKgs: offer.priceKgs,
+  fxRate: offer.kgsRate,
+  hotelAvailability: offer.hotelAvailability,
+  flightThere: offer.flightThere,
+  flightBack: offer.flightBack,
+  instantConfirmation: offer.instantConfirmation,
+  raw: {
+    tour: 'CN: Хайнань из Бишкека (BLOCK)',
+    departureTimes: ['17:35'],
+    checkOut: '2027-01-07',
+  },
+  hotelKey: null,
+  createdAt: new Date('2026-10-14T05:00:00.000Z'),
+  number: at + 1,
+  list: 1,
+  index: at + 1,
+  current: true,
+});
+
+const resultsOf = (requests: number, cached = false): SearchResults => ({
+  kind: 'results',
+  searchId: SEARCH_ID,
+  partial: false,
+  cached,
+  searchedAt: '2026-10-14T05:00:00.000Z',
+  suppliers: [
+    {
+      supplier: 'kompas',
+      name: 'Kompas',
+      outcome: 'ok',
+      requests,
+      offers: 3,
+      narrowed: false,
+      error: null,
+      busy: false,
+      skipReason: null,
+    },
+  ],
+  total: 3,
+  offers: OFFERS,
+});
+
+const leg = (date: string, departs: string, lands: string): FlightLeg => ({
+  date,
+  number: 'EV 3301',
+  airline: 'Eval Air',
+  aircraft: null,
+  departure: { town: null, airport: null, code: null, terminal: null, time: departs },
+  arrival: { town: null, airport: null, code: null, terminal: null, time: lands },
+  arrivalDayShift: 0,
+  seats: 'yes',
+  baggageKg: null,
+  handBaggageKg: null,
+});
+/** The flights of the first two offers: a landing at 23:55, the flight back at 08:00. */
+const LATE: ListFlights = {
+  offerIds: [OFFERS[0]!.id, OFFERS[1]!.id],
+  flights: {
+    there: [leg('2026-12-31', '17:35', '23:55')],
+    back: [leg('2027-01-07', '08:00', '13:10')],
+  },
+  checkIn: '2026-12-31',
+  checkOut: '2027-01-07',
+};
+const DAY: ListFlights = {
+  ...LATE,
+  flights: {
+    there: [leg('2026-12-31', '07:40', '14:30')],
+    back: [leg('2027-01-07', '15:30', '19:20')],
+  },
+};
+
+/** The tools over the results; the flights of the list and the cities of the catalog as given. */
+function toolsWith(
+  results: SearchResults,
+  flights: ListFlights | undefined,
+  departuresTo?: string[],
+) {
+  const asked: { ids: string[]; waitMs: number; ask: boolean }[] = [];
+  const searched: SearchQuery[] = [];
+  const contents: Pick<OfferContents, 'forOffer' | 'listFlights'> = {
+    forOffer: unused,
+    listFlights: (offers: readonly FlightsOffer[], waitMs, options) => {
+      asked.push({ ids: offers.map((offer) => offer.id), waitMs, ask: options.ask });
+      return Promise.resolve(flights);
+    },
+  };
+  let numbered = false;
+  const tools = new AiTools(
+    {
+      search: (query) => {
+        searched.push(query);
+        return Promise.resolve(results);
+      },
+      ...(departuresTo === undefined ? {} : { departuresTo: () => Promise.resolve(departuresTo) }),
+    },
+    { options: unused },
+    {
+      number: (_id, ids) => {
+        numbered = true;
+        return Promise.resolve(new Map(ids.map((id, index) => [id, index + 1])));
+      },
+      find: unused,
+      current: () => Promise.resolve(numbered ? OFFERS.map(shownOf) : []),
+    },
+    settings,
+    { create: unused },
+    { active: unused },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    contents,
+  );
+  return { tools, asked, searched };
+}
+
+const HAINAN = JSON.stringify({
+  departure: null,
+  country: 'Китай',
+  resorts: [],
+  check_in_from: '2026-12-31',
+  check_in_to: '2026-12-31',
+  nights_from: 7,
+  nights_to: 7,
+  adults: 2,
+  children_ages: [],
+  meals: [],
+  stars: [],
+  budget_max: null,
+  budget_currency: null,
+  destination: 'Хайнань',
+  new_year: false,
+  direction: null,
+  cheaper: false,
+});
+
+describe('the days of rest the flights of a list take (stage 10, part 6)', () => {
+  it('tells the model one line of them and marks the offers of that tour, asking the flights of the list once', async () => {
+    const { tools, asked } = toolsWith(resultsOf(2), LATE);
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    expect(asked).toEqual([
+      { ids: OFFERS.map((offer) => offer.id), waitMs: LIST_FLIGHTS_WAIT_MS, ask: true },
+    ]);
+    expect(result.output['lost_days']).toBe(
+      'Прилёт туда в 23:55 — первый день отдыха теряется. Вылет обратно в 08:00 — последний тоже. Дней отдыха на месте: 6 из 8 дней поездки.',
+    );
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((offer) => offer['lost_days'] ?? null)).toEqual([true, true, null]);
+    expect(result.list).toBeDefined();
+  });
+
+  it('tells nothing when the flights take no day, or are not known', async () => {
+    for (const flights of [DAY, undefined]) {
+      const result = await toolsWith(resultsOf(2), flights).tools.call(
+        'search_tours',
+        HAINAN,
+        CONTEXT,
+      );
+      expect(result.output).not.toHaveProperty('lost_days');
+      const offers = result.output['offers'] as Record<string, unknown>[];
+      expect(offers.some((offer) => 'lost_days' in offer)).toBe(false);
+    }
+  });
+
+  it('asks no supplier when the search spent every request of its limit; a search of the cache asks', async () => {
+    const limit = SETTINGS['search.maxRequestsPerSearch'].default;
+    const spent = toolsWith(resultsOf(limit), LATE);
+    const cached = toolsWith(resultsOf(limit, true), LATE);
+
+    await spent.tools.call('search_tours', HAINAN, CONTEXT);
+    await cached.tools.call('search_tours', HAINAN, CONTEXT);
+
+    expect(spent.asked.map((one) => one.ask)).toEqual([false]);
+    expect(cached.asked.map((one) => one.ask)).toEqual([true]);
+  });
+});
+
+describe('the other cities that sell the direction (stage 10, part 6)', () => {
+  it('names the cities of the setting the catalog sells it from, and searches none of them', async () => {
+    const { tools, searched } = toolsWith(resultsOf(2), undefined, ['Бишкек', 'Алматы', 'Ош']);
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    expect(result.output['other_departures']).toEqual(['Алматы']);
+    expect(searched.map((query) => query.departure)).toEqual(['Бишкек']);
+  });
+
+  it('names none when no other city of the setting sells it, or there is no catalog', async () => {
+    const only = await toolsWith(resultsOf(2), undefined, ['Бишкек', 'Ош']).tools.call(
+      'search_tours',
+      HAINAN,
+      CONTEXT,
+    );
+    const none = await toolsWith(resultsOf(2), undefined).tools.call(
+      'search_tours',
+      HAINAN,
+      CONTEXT,
+    );
+
+    expect(only.output).not.toHaveProperty('other_departures');
+    expect(none.output).not.toHaveProperty('other_departures');
+  });
+
+  it('tells the model when to say them in the rules and in the description of search_tours', () => {
+    const { tools } = toolsWith(resultsOf(2), undefined);
+    const description = tools.definitions.find((one) => one.name === 'search_tours')!.description;
+
+    expect(description).toContain('other_departures — направление продаётся и из этих городов');
+    expect(description).toContain('lost_days — время рейсов тура съедает дни отдыха');
+    expect(AI_RULES).toContain(
+      '- Время рейсов: lost_days в ответе search_tours или get_offer_details',
+    );
+    expect(AI_RULES).toContain(
+      'Вылет из другого города (other_departures, departures_with_route) предлагай не сразу',
+    );
+  });
+});
