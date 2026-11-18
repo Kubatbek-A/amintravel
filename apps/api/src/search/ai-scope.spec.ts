@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   aiScope,
+  asksDirection,
   cheaperBefore,
   directionsOf,
   isPlaceRegion,
   latinKey,
   matchDirection,
+  mealRuleOf,
   type MealScope,
   namesAgree,
   type ResortRegion,
@@ -597,5 +599,27 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
     expect(namesAgree('Dubai', 'Дубай')).toBe(true);
     expect(namesAgree('Грузия', 'Турция')).toBe(false);
     expect(namesAgree('', '')).toBe(false);
+  });
+
+  it('finds the rule of the meal of a country and the countries asked no direction in the settings, their defaults for a value not of the setting', () => {
+    const beach = {
+      places: ['Алания', 'Анталия', 'Белек', 'Кемер', 'Сиде'],
+      meals: ['all_inclusive', 'ultra_all_inclusive'],
+    };
+    expect(mealRuleOf(undefined, 'Турция')).toEqual(beach);
+    expect(mealRuleOf(0, 'турция')).toEqual(beach);
+    expect(mealRuleOf(undefined, 'ОАЭ')).toBeNull();
+    expect(mealRuleOf({ rules: 'Египет: AI\nТурция: BB' }, 'Турция')).toEqual({
+      places: [],
+      meals: ['breakfast'],
+    });
+    expect(mealRuleOf({ rules: '' }, 'Турция')).toBeNull();
+
+    expect(asksDirection(undefined, 'Шри-Ланка')).toBe(false);
+    expect(asksDirection(undefined, 'Шри Ланка')).toBe(false);
+    expect(asksDirection(undefined, 'Сейшельские острова')).toBe(false);
+    expect(asksDirection(undefined, 'Турция')).toBe(true);
+    expect(asksDirection({ countries: 'Турция, ОАЭ' }, 'ОАЭ')).toBe(false);
+    expect(asksDirection({ countries: '' }, 'Грузия')).toBe(true);
   });
 });

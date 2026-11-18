@@ -1,4 +1,4 @@
-import type { MealClass } from '@amin/contracts';
+import { type MealClass, namesByCommas, parseMealRules, SETTINGS } from '@amin/contracts';
 import { normalizeName, spansNewYear } from './search-plan.js';
 
 /*
@@ -219,6 +219,30 @@ export function namesAgree(one: string, other: string): boolean {
   const keys = (name: string) => [squash(loose(name)), squash(latinKey(name))];
   const [a, b] = [keys(one), keys(other)];
   return a.some((key, at) => key !== '' && key === b[at]);
+}
+
+/**
+ * The rule of the meal of the AI's list of `country` (stage 10, part 4): the first rule of the
+ * setting `search.defaultMeals` (its value `value`) whose country is it (namesAgree); none — null.
+ * A value not of the setting's form (a stub of a test) is its default.
+ */
+export function mealRuleOf(value: unknown, country: string): MealScope | null {
+  const setting = SETTINGS['search.defaultMeals'];
+  const parsed = setting.schema.safeParse(value);
+  const { rules } = parseMealRules(parsed.success ? parsed.data.rules : setting.default.rules);
+  const rule = rules.find((one) => namesAgree(one.country, country));
+  return rule === undefined ? null : { places: rule.places, meals: rule.meals };
+}
+
+/**
+ * Whether the AI asks the direction of `country` (stage 10, part 4): it is none of the countries of
+ * `search.noDirectionCountries` (its value `value`; one not of its form — its default).
+ */
+export function asksDirection(value: unknown, country: string): boolean {
+  const setting = SETTINGS['search.noDirectionCountries'];
+  const parsed = setting.schema.safeParse(value);
+  const text = parsed.success ? parsed.data.countries : setting.default.countries;
+  return !namesByCommas(text).some((name) => namesAgree(name, country));
 }
 
 /** The names of a region: its own and the Latin one. */

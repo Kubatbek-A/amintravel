@@ -767,7 +767,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: OUT_T2S4.
+Настоящий вывод: `2b29555`.
 
 ---
 ### Task 3: `aiScope`: питание правила по направлениям, предел вопроса и страны без вопроса
@@ -1265,6 +1265,494 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: OUT_T3S4.
+Настоящий вывод: `630dbc0`.
+
+---
+### Task 4: Поиск AI: правило питания страны, страны без вопроса, «показать дешевле»
+
+**Files:**
+- Modify: `apps/api/src/search/ai-scope.ts`, `apps/api/src/search/ai-scope.spec.ts`, `apps/api/src/search/search.service.ts`, `apps/api/test/search-scope.int-spec.ts`
+
+`mealRuleOf(значение настройки, страна)` — первое правило `search.defaultMeals` этой страны (`namesAgree`), `asksDirection(значение, страна)` — страна не из `search.noDirectionCountries`; значение не той формы (заглушки настроек в тестах) — умолчание настройки. `#aiPage`: класс питания предложения — `mealClassOf(raw.mealGroup, meal)` (один раз на предложение); правило — только если клиент не назвал питание; `told` — `mealWidened`, `defaultMeal` (классы правила, если список составлен по нему); изучение семьи — варианты отелей `mealRuled` только классов правила; `SearchOptions.cheaper` — мест отелям турфирмы 0.
+
+- [ ] **Step 1: Написать падающие тесты**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/search/ai-scope.spec.ts', [
+    ("import {\n  aiScope,\n", "import {\n  aiScope,\n  asksDirection,\n"),
+    ("  matchDirection,\n  type MealScope,\n", "  matchDirection,\n  mealRuleOf,\n  type MealScope,\n"),
+    (r'''    expect(namesAgree('Грузия', 'Турция')).toBe(false);
+    expect(namesAgree('', '')).toBe(false);
+  });
+});
+''', r'''    expect(namesAgree('Грузия', 'Турция')).toBe(false);
+    expect(namesAgree('', '')).toBe(false);
+  });
+
+  it('finds the rule of the meal of a country and the countries asked no direction in the settings, their defaults for a value not of the setting', () => {
+    const beach = {
+      places: ['Алания', 'Анталия', 'Белек', 'Кемер', 'Сиде'],
+      meals: ['all_inclusive', 'ultra_all_inclusive'],
+    };
+    expect(mealRuleOf(undefined, 'Турция')).toEqual(beach);
+    expect(mealRuleOf(0, 'турция')).toEqual(beach);
+    expect(mealRuleOf(undefined, 'ОАЭ')).toBeNull();
+    expect(mealRuleOf({ rules: 'Египет: AI\nТурция: BB' }, 'Турция')).toEqual({
+      places: [],
+      meals: ['breakfast'],
+    });
+    expect(mealRuleOf({ rules: '' }, 'Турция')).toBeNull();
+
+    expect(asksDirection(undefined, 'Шри-Ланка')).toBe(false);
+    expect(asksDirection(undefined, 'Шри Ланка')).toBe(false);
+    expect(asksDirection(undefined, 'Сейшельские острова')).toBe(false);
+    expect(asksDirection(undefined, 'Турция')).toBe(true);
+    expect(asksDirection({ countries: 'Турция, ОАЭ' }, 'ОАЭ')).toBe(false);
+    expect(asksDirection({ countries: '' }, 'Грузия')).toBe(true);
+  });
+});
+'''),
+])
+
+edit('apps/api/test/search-scope.int-spec.ts', [
+    ("import type { KgsRates, SearchQuery } from '@amin/contracts';\n",
+     "import { randomUUID } from 'node:crypto';\nimport type { KgsRates, SearchQuery, SettingValue } from '@amin/contracts';\n"),
+    ("import type { OfferStudy } from '../src/search/offer-study.js';\n",
+     "import type { OfferStudy } from '../src/search/offer-study.js';\nimport type { StoredOffer } from '../src/search/search-store.js';\n"),
+    (r'''  'search.studyHotels': number;
+  'business.kgsRates': KgsRates;
+}
+const DEFAULTS: SearchSettings = {
+  'search.cacheMinutes': 0,
+  'search.maxRequestsPerSearch': 6,
+  'search.supplierConcurrency': 2,
+  'search.priorityPlaces': 20,
+  'search.studyHotels': 12,
+  'business.kgsRates': { EUR: 100 },
+};
+''', r'''  'search.studyHotels': number;
+  'search.defaultMeals': SettingValue<'search.defaultMeals'>;
+  'search.noDirectionCountries': SettingValue<'search.noDirectionCountries'>;
+  'business.kgsRates': KgsRates;
+}
+const DEFAULTS: SearchSettings = {
+  'search.cacheMinutes': 0,
+  'search.maxRequestsPerSearch': 6,
+  'search.supplierConcurrency': 2,
+  'search.priorityPlaces': 20,
+  'search.studyHotels': 12,
+  'search.defaultMeals': {
+    rules: 'Турция (Алания, Анталия, Белек, Кемер, Сиде): всё включено и выше',
+  },
+  'search.noDirectionCountries': { countries: 'Грузия, Шри-Ланка' },
+  'business.kgsRates': { EUR: 100 },
+};
+'''),
+    (r'''  const studied: string[][] = [];
+  const study: Pick<OfferStudy, 'study'> = {
+    study: (offers) => {
+      studied.push(offers.map((offer) => offer.hotelName));
+      return Promise.resolve(new Map());
+    },
+  };
+''', r'''  const studied: string[][] = [];
+  /** The variants the study finds of the hotels studied (stage 10, part 4); none by default. */
+  let variantsOf: (offers: readonly StoredOffer[]) => Map<string, StoredOffer[]> = () => new Map();
+  const study: Pick<OfferStudy, 'study'> = {
+    study: (offers) => {
+      studied.push(offers.map((offer) => offer.hotelName));
+      return Promise.resolve(variantsOf(offers));
+    },
+  };
+'''),
+    ("    studied.length = 0;\n", "    studied.length = 0;\n    variantsOf = () => new Map();\n"),
+    (r'''  it('asks the agency hotels in the window of the holiday only, and makes one direction of a region of both suppliers', async () => {
+''', r'''  describe('the meal of the beach, the countries asked no direction, «показать дешевле» (stage 10, part 4)', () => {
+    /** Kemer Beach on breakfasts (the group of its meal BB), Kemer Gloria all inclusive by its own name. */
+    const gloria = {
+      ...kompasHotel('3013', 'Kompas Kemer Gloria', 1_700, 'Кемер', '51'),
+      fields: { tour: COAST, town: 'Кемер', townKey: '51', meal: 'GLORIA AI', mealGroup: 'AI' },
+    };
+    const onBreakfast = HOTELS.map((hotel) =>
+      hotel.hotel === 'Kompas Kemer Beach'
+        ? { ...hotel, fields: { ...hotel.fields, meal: 'BB', mealGroup: 'BB' } }
+        : hotel,
+    );
+    const answer = (hotels: readonly ScriptedPrice[]) =>
+      kompasFake.reply('SearchTour_PRICES', (params) => kompasPrices(params, hotels, hotels));
+    const plain: SearchOptions = { forAi: true, pageSize: 5 };
+
+    it('lists the beach of the rule all inclusive by the meal group, asks its price «от» by it, and says the meal of the list', async () => {
+      answer([...onBreakfast, gloria]);
+
+      const asked = await search(owner({ adults: 15 }), plain);
+      expect(asked.directions?.map((one) => [one.name, one.price])).toEqual([
+        ['Стамбул', 1_220],
+        ['Алания', 1_313],
+        ['Сиде', 1_503],
+        ['Анталия', 1_543],
+        ['Кемер', 1_700],
+        ['Белек', 2_004],
+      ]);
+
+      const kemer = await search(owner({ adults: 15 }), { ...plain, direction: 'Кемер' });
+      expect(hotelsOf(kemer)).toEqual(['Kompas Kemer Gloria']);
+      expect(kemer.offers[0]!.meal).toBe('GLORIA AI');
+      expect(kemer.defaultMeal).toEqual(['all_inclusive', 'ultra_all_inclusive']);
+      expect(kemer.mealWidened).toBeUndefined();
+
+      // Istanbul is no beach of the rule: as before.
+      const istanbul = await search(owner({ adults: 15 }), { ...plain, direction: 'Стамбул' });
+      expect(hotelsOf(istanbul)).toEqual(['Kompas Old City', 'Kompas Bosphorus']);
+      expect(istanbul.defaultMeal).toBeUndefined();
+    });
+
+    it('takes the meal the customer named over the rule, and leaves the list as before without a rule', async () => {
+      answer([...onBreakfast, gloria]);
+      const both = ['Kompas Kemer Beach', 'Kompas Kemer Gloria'];
+
+      const named = await search(owner({ adults: 16, meals: ['UAI'] }), {
+        ...plain,
+        direction: 'Кемер',
+      });
+      expect(hotelsOf(named)).toEqual(both);
+      expect(named.defaultMeal).toBeUndefined();
+
+      const none = await search(
+        owner({ adults: 16 }),
+        { ...plain, direction: 'Кемер' },
+        { 'search.defaultMeals': { rules: '' } },
+      );
+      expect(hotelsOf(none)).toEqual(both);
+    });
+
+    it('lists what there is when the beach has none of the meal of the rule, and says so', async () => {
+      answer(onBreakfast);
+
+      const kemer = await search(owner({ adults: 17 }), { ...plain, direction: 'Кемер' });
+
+      expect(hotelsOf(kemer)).toEqual(['Kompas Kemer Beach']);
+      expect(kemer.mealWidened).toBe(true);
+      expect(kemer.defaultMeal).toBeUndefined();
+    });
+
+    it('lists a family the variant of the meal of the rule of a hotel studied, not its cheaper breakfasts', async () => {
+      answer([...onBreakfast, gloria]);
+      // The study finds each hotel on breakfasts 200 cheaper, besides its offer.
+      variantsOf = (offers) =>
+        new Map(
+          offers.map((offer): [string, StoredOffer[]] => [
+            offer.id,
+            [
+              {
+                ...offer,
+                id: randomUUID(),
+                meal: 'BB',
+                price: offer.price - 200,
+                priceKgs: offer.priceKgs === null ? null : offer.priceKgs - 20_000,
+                raw: { ...(offer.raw as object), mealGroup: 'BB' },
+              },
+              offer,
+            ],
+          ]),
+        );
+      const family = owner({ adults: 18, childrenAges: [6] });
+
+      const ruled = await search(family, { ...plain, direction: 'Кемер' });
+      expect(studied).toEqual([['Kompas Kemer Gloria']]);
+      expect(ruled.offers.map((offer) => [offer.hotel, offer.meal])).toEqual([
+        ['Kompas Kemer Gloria', 'GLORIA AI'],
+      ]);
+
+      const none = await search(
+        family,
+        { ...plain, direction: 'Кемер' },
+        { 'search.defaultMeals': { rules: '' } },
+      );
+      expect(none.offers.map((offer) => [offer.hotel, offer.meal])).toEqual([
+        ['Kompas Kemer Beach', 'BB'],
+        ['Kompas Kemer Gloria', 'BB'],
+      ]);
+    });
+
+    it('asks no direction of a country the owner listed, and lists every city and resort', async () => {
+      const found = await search(owner({ adults: 19 }), plain, {
+        'search.noDirectionCountries': { countries: 'Грузия, Турция' },
+      });
+
+      expect(found.directions).toBeUndefined();
+      expect(hotelsOf(found)).toHaveLength(5);
+      expect(hotelsOf(found)).toContain('Kompas Old City');
+      expect(hotelsOf(found)).toContain('Kompas Alanya Sun');
+    });
+
+    it('«показать дешевле»: the list of the cheapest from the cache of the search, the agency hotels in no place of their own', async () => {
+      await agencyHotels([{ country: 'Турция', name: 'Kompas Belek Royal', first: true }]);
+      try {
+        const query = owner({ adults: 20 });
+        const options = { ...plain, direction: 'Белек', pageSize: 1 };
+        const cache = { 'search.cacheMinutes': 30 };
+        const agency = await search(query, options, cache);
+        expect(hotelsOf(agency)).toEqual(['Kompas Belek Royal']);
+        expect(agency.cheapestOther).toMatchObject({ price: 2_004 });
+        const requests = priceRequests(kompasFake.requests).length;
+
+        const cheaper = await search(query, { ...options, cheaper: true }, cache);
+
+        expect(cheaper.cached).toBe(true);
+        expect(priceRequests(kompasFake.requests)).toHaveLength(requests);
+        expect(hotelsOf(cheaper)).toEqual(['Kompas Belek Palace']);
+        expect(Object.values(cheaper.picks ?? {})).toEqual(['cheapest']);
+        expect(cheaper.cheapestOther).toBeUndefined();
+        expect(cheaper.offers[0]!.price).toBe(2_004);
+      } finally {
+        await dropAgencyHotels(['Kompas Belek Royal']);
+      }
+    });
+  });
+
+  it('asks the agency hotels in the window of the holiday only, and makes one direction of a region of both suppliers', async () => {
+'''),
+])
+print('edited')
+PY
+pnpm exec prettier --write apps/api/src/search/ai-scope.spec.ts apps/api/test/search-scope.int-spec.ts > /dev/null
+pnpm vitest run apps/api/src/search/ai-scope.spec.ts apps/api/test/search-scope.int-spec.ts 2>&1 | grep -E "Tests |FAIL|Error:" | head -14
+```
+
+Expected: FAIL — `mealRuleOf`, `asksDirection` нет; правило, страны без вопроса и `cheaper` не действуют в поиске. Настоящий вывод: `Tests  6 failed | 44 passed (50)` — `mealRuleOf is not a function`; в поиске: цены «от» Кемера без правила (1 390), `mealWidened` нет, семье — завтраки, вопрос у Турции из списка стран, «дешевле» — снова отель турфирмы.
+
+- [ ] **Step 2: Правило страны и `cheaper` в поиске AI**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/search/ai-scope.ts', [
+    ("import type { MealClass } from '@amin/contracts';\n",
+     "import { type MealClass, namesByCommas, parseMealRules, SETTINGS } from '@amin/contracts';\n"),
+    (r'''/** The names of a region: its own and the Latin one. */
+''', r'''/**
+ * The rule of the meal of the AI's list of `country` (stage 10, part 4): the first rule of the
+ * setting `search.defaultMeals` (its value `value`) whose country is it (namesAgree); none — null.
+ * A value not of the setting's form (a stub of a test) is its default.
+ */
+export function mealRuleOf(value: unknown, country: string): MealScope | null {
+  const setting = SETTINGS['search.defaultMeals'];
+  const parsed = setting.schema.safeParse(value);
+  const { rules } = parseMealRules(parsed.success ? parsed.data.rules : setting.default.rules);
+  const rule = rules.find((one) => namesAgree(one.country, country));
+  return rule === undefined ? null : { places: rule.places, meals: rule.meals };
+}
+
+/**
+ * Whether the AI asks the direction of `country` (stage 10, part 4): it is none of the countries of
+ * `search.noDirectionCountries` (its value `value`; one not of its form — its default).
+ */
+export function asksDirection(value: unknown, country: string): boolean {
+  const setting = SETTINGS['search.noDirectionCountries'];
+  const parsed = setting.schema.safeParse(value);
+  const text = parsed.success ? parsed.data.countries : setting.default.countries;
+  return !namesByCommas(text).some((name) => namesAgree(name, country));
+}
+
+/** The names of a region: its own and the Latin one. */
+'''),
+])
+
+edit('apps/api/src/search/search.service.ts', [
+    ("  type ApiErrorIssue,\n", "  type ApiErrorIssue,\n  type MealClass,\n  mealClassOf,\n"),
+    ("import {\n  aiScope,\n  cheaperBefore,\n", "import {\n  aiScope,\n  asksDirection,\n  cheaperBefore,\n"),
+    ("  type Direction,\n  type ResortRegion,\n", "  type Direction,\n  type MealScope,\n  mealRuleOf,\n  type ResortRegion,\n"),
+    (r'''  /** The destination the AI names the list by (`search_tours.destination`): a direction too. */
+  destination?: string | null;
+}
+''', r'''  /** The destination the AI names the list by (`search_tours.destination`): a direction too. */
+  destination?: string | null;
+  /**
+   * «Показать дешевле» (stage 10, part 4: `search_tours.cheaper`): the AI's list gives the agency's
+   * hotels no places of their own — the list by the rules of stage 9, from the cheapest.
+   */
+  cheaper?: boolean;
+}
+'''),
+    (r'''  newYearMissed?: true;
+  beforeNewYear?: BeforeNewYear;
+}
+''', r'''  newYearMissed?: true;
+  beforeNewYear?: BeforeNewYear;
+  /** A direction of the rule of the meal had none of it: its offers of any meal (stage 10, part 4). */
+  mealWidened?: true;
+  /** The classes of meal of the rule the list is made by (stage 10, part 4). */
+  defaultMeal?: MealClass[];
+}
+'''),
+    (r''' * cheapest trip back before it, a tenth cheaper than the list at least.
+ */
+export type AiSearchResults = SearchResults &
+''', r''' * cheapest trip back before it, a tenth cheaper than the list at least. Stage 10, part 4:
+ * `defaultMeal` — the list is of the meal of the agency's rule (the customer named none);
+ * `mealWidened` — a direction of the rule has none of it, its offers of any meal are listed.
+ */
+export type AiSearchResults = SearchResults &
+'''),
+    (r'''    const [marks, agencyPlaces, studyHotels] = await Promise.all([
+''', r'''    const [marks, priorityPlaces, studyHotels, defaultMeals, noDirection] = await Promise.all([
+'''),
+    (r'''      this.settings.get('search.priorityPlaces'),
+      this.settings.get('search.studyHotels'),
+    ]);
+    const candidates = await this.store.aiCandidates(search.id, {
+''', r'''      this.settings.get('search.priorityPlaces'),
+      this.settings.get('search.studyHotels'),
+      this.settings.get('search.defaultMeals'),
+      this.settings.get('search.noDirectionCountries'),
+    ]);
+    // «Показать дешевле» (stage 10, part 4): the agency's hotels get no places of their own.
+    const agencyPlaces = asked.cheaper === true ? 0 : priorityPlaces;
+    // The meal of the agency's rule of the country when the customer named none (stage 10, part 4).
+    const mealRule =
+      search.query.meals.length > 0 ? null : mealRuleOf(defaultMeals, search.query.country);
+    const candidates = await this.store.aiCandidates(search.id, {
+'''),
+    (r'''    // What the scope of the list reads of a candidate (stage 10, part 3).
+    const factsOf = (one: AiCandidate): ScopeFacts => ({
+      hotel: one.hotel,
+      resort: one.stored.resortName,
+      region: regions.get(resortKey(one.stored.supplierId, one.stored.resortExternalId)) ?? null,
+      checkIn: one.stored.checkIn,
+      nights: one.stored.nights,
+      price: one.price,
+    });
+''', r'''    // The class of the meal of each offer (stage 10, part 4): its meal group, else its meal; once.
+    const mealClasses = new Map<string, MealClass | null>();
+    const mealOf = (offer: StoredOffer): MealClass | null => {
+      if (!mealClasses.has(offer.id)) {
+        mealClasses.set(offer.id, mealClassOf(readOfferRaw(offer.raw).mealGroup, offer.meal));
+      }
+      return mealClasses.get(offer.id) ?? null;
+    };
+    // What the scope of the list reads of a candidate (stage 10, part 3).
+    const factsOf = (one: AiCandidate): ScopeFacts => ({
+      hotel: one.hotel,
+      resort: one.stored.resortName,
+      region: regions.get(resortKey(one.stored.supplierId, one.stored.resortExternalId)) ?? null,
+      checkIn: one.stored.checkIn,
+      nights: one.stored.nights,
+      price: one.price,
+      mealClass: mealOf(one.stored),
+    });
+'''),
+    (r'''      destination: asked.destination ?? null,
+      resortsNamed: search.query.resorts.length > 0,
+    });
+''', r'''      destination: asked.destination ?? null,
+      resortsNamed: search.query.resorts.length > 0,
+      // Stage 10, part 4: the meal of the agency's rule; the countries the owner asked no direction of.
+      meals: mealRule,
+      askDirection: asksDirection(noDirection, search.query.country),
+    });
+'''),
+    (r'''        ...(before !== undefined && over !== undefined && cheaperBefore(before.price, [over.price])
+          ? { beforeNewYear: beforeNewYearOf(before.stored) }
+          : {}),
+      };
+    };
+''', r'''        ...(before !== undefined && over !== undefined && cheaperBefore(before.price, [over.price])
+          ? { beforeNewYear: beforeNewYearOf(before.stored) }
+          : {}),
+        // The meal of the agency's rule (stage 10, part 4): the list is of it, or a direction lacks it.
+        ...(scope.mealWidened ? { mealWidened: true as const } : {}),
+        ...(mealRule !== null && scope.mealRuled.size > 0
+          ? { defaultMeal: [...mealRule.meals] }
+          : {}),
+      };
+    };
+'''),
+    (r'''            { ...options, limit: Math.max(limit, studyHotels) },
+            candidateOf,
+            conversationId,
+          )
+        : all;
+''', r'''            { ...options, limit: Math.max(limit, studyHotels) },
+            candidateOf,
+            conversationId,
+            // The hotels listed by the meal of the rule are studied by it (stage 10, part 4).
+            mealRule === null ? undefined : { hotels: scope.mealRuled, meals: mealRule.meals },
+          )
+        : all;
+'''),
+    (r'''   * beyond the shortlist are not listed: a family gets hotels whose rooms are known.
+   */
+''', r'''   * beyond the shortlist are not listed: a family gets hotels whose rooms are known. Stage 10,
+   * part 4: a hotel listed by the meal of the agency's rule (`ruled`) — by its variants of it only.
+   */
+'''),
+    (r'''    candidateOf: (offer: StoredOffer, rated: boolean) => AiCandidate,
+    conversationId: string | undefined,
+  ): Promise<AiCandidate[]> {
+''', r'''    candidateOf: (offer: StoredOffer, rated: boolean) => AiCandidate,
+    conversationId: string | undefined,
+    ruled?: { hotels: ReadonlySet<string>; meals: MealScope['meals'] },
+  ): Promise<AiCandidate[]> {
+'''),
+    (r'''      const variants = (studied.get(offer.id) ?? [])
+        .filter((variant) => fitsSearch(variant, search.query, meals, rates))
+        .map(studiedVariant);
+''', r'''      const ofRule = (variant: StoredOffer): boolean => {
+        if (ruled === undefined || !ruled.hotels.has(offer.hotel)) return true;
+        const meal = mealClassOf(readOfferRaw(variant.raw).mealGroup, variant.meal);
+        return meal !== null && ruled.meals.includes(meal);
+      };
+      const variants = (studied.get(offer.id) ?? [])
+        .filter((variant) => fitsSearch(variant, search.query, meals, rates) && ofRule(variant))
+        .map(studiedVariant);
+'''),
+])
+print('edited')
+PY
+pnpm exec prettier --write apps/api/src/search/ai-scope.ts apps/api/src/search/search.service.ts > /dev/null && echo formatted
+```
+
+Expected: `edited`, `formatted`. Настоящий вывод: `edited`, `formatted` (первый запуск остановился на якоре комментария `#studied` — отступ в три пробела; `search.service.ts` не тронут, `ai-scope.ts` возвращён `git checkout`, якорь в плане исправлен, шаг запущен заново — см. «Отступления»).
+
+- [ ] **Step 3: Проверить**
+
+Run: `pnpm vitest run apps/api/src/search apps/api/test/search-scope.int-spec.ts apps/api/test/search.int-spec.ts apps/api/test/search-agency.int-spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -8; pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok`
+
+Expected: PASS, `types-ok`. Настоящий вывод: `Test Files  15 passed (15)`, `Tests  281 passed (281)`; `types-ok`.
+
+- [ ] **Step 4: Коммит**
+
+```bash
+git add apps/api docs/superpowers/plans/2026-11-17-stage-10/04-meals-directions-stars.md
+git commit -q -m "feat(search): the meal of the agency's rule, the countries asked no direction and «cheaper» in the AI's search
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: OUT_T4S4.
 
 ---

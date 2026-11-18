@@ -1,4 +1,5 @@
-import type { KgsRates, SearchQuery } from '@amin/contracts';
+import { randomUUID } from 'node:crypto';
+import type { KgsRates, SearchQuery, SettingValue } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -16,6 +17,7 @@ import { HotelMatches } from '../src/hotels/hotel-matches.js';
 import { KompasPages } from '../src/hotels/kompas-pages.js';
 import { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';
 import type { OfferStudy } from '../src/search/offer-study.js';
+import type { StoredOffer } from '../src/search/search-store.js';
 import { SearchCatalog } from '../src/search/search-catalog.js';
 import { SearchStore } from '../src/search/search-store.js';
 import {
@@ -46,6 +48,8 @@ interface SearchSettings {
   'search.supplierConcurrency': number;
   'search.priorityPlaces': number;
   'search.studyHotels': number;
+  'search.defaultMeals': SettingValue<'search.defaultMeals'>;
+  'search.noDirectionCountries': SettingValue<'search.noDirectionCountries'>;
   'business.kgsRates': KgsRates;
 }
 const DEFAULTS: SearchSettings = {
@@ -54,6 +58,10 @@ const DEFAULTS: SearchSettings = {
   'search.supplierConcurrency': 2,
   'search.priorityPlaces': 20,
   'search.studyHotels': 12,
+  'search.defaultMeals': {
+    rules: 'Турция (Алания, Анталия, Белек, Кемер, Сиде): всё включено и выше',
+  },
+  'search.noDirectionCountries': { countries: 'Грузия, Шри-Ланка' },
   'business.kgsRates': { EUR: 100 },
 };
 
@@ -169,10 +177,12 @@ describe('the AI’s search over the New Year and the directions of a country', 
   let db: Db;
   let ids: SearchSuppliers;
   const studied: string[][] = [];
+  /** The variants the study finds of the hotels studied (stage 10, part 4); none by default. */
+  let variantsOf: (offers: readonly StoredOffer[]) => Map<string, StoredOffer[]> = () => new Map();
   const study: Pick<OfferStudy, 'study'> = {
     study: (offers) => {
       studied.push(offers.map((offer) => offer.hotelName));
-      return Promise.resolve(new Map());
+      return Promise.resolve(variantsOf(offers));
     },
   };
   const logger: SearchLogger = { info: () => {}, warn: () => {}, error: () => {} };
@@ -286,6 +296,7 @@ describe('the AI’s search over the New Year and the directions of a country', 
     kompasFake.reset();
     crystalFake.reset();
     studied.length = 0;
+    variantsOf = () => new Map();
     answerAll();
   });
 
@@ -585,6 +596,150 @@ describe('the AI’s search over the New Year and the directions of a country', 
     } finally {
       await dropAgencyHotels(['Kompas Belek Royal']);
     }
+  });
+
+  describe('the meal of the beach, the countries asked no direction, «показать дешевле» (stage 10, part 4)', () => {
+    /** Kemer Beach on breakfasts (the group of its meal BB), Kemer Gloria all inclusive by its own name. */
+    const gloria = {
+      ...kompasHotel('3013', 'Kompas Kemer Gloria', 1_700, 'Кемер', '51'),
+      fields: { tour: COAST, town: 'Кемер', townKey: '51', meal: 'GLORIA AI', mealGroup: 'AI' },
+    };
+    const onBreakfast = HOTELS.map((hotel) =>
+      hotel.hotel === 'Kompas Kemer Beach'
+        ? { ...hotel, fields: { ...hotel.fields, meal: 'BB', mealGroup: 'BB' } }
+        : hotel,
+    );
+    const answer = (hotels: readonly ScriptedPrice[]) =>
+      kompasFake.reply('SearchTour_PRICES', (params) => kompasPrices(params, hotels, hotels));
+    const plain: SearchOptions = { forAi: true, pageSize: 5 };
+
+    it('lists the beach of the rule all inclusive by the meal group, asks its price «от» by it, and says the meal of the list', async () => {
+      answer([...onBreakfast, gloria]);
+
+      const asked = await search(owner({ adults: 15 }), plain);
+      expect(asked.directions?.map((one) => [one.name, one.price])).toEqual([
+        ['Стамбул', 1_220],
+        ['Алания', 1_313],
+        ['Сиде', 1_503],
+        ['Анталия', 1_543],
+        ['Кемер', 1_700],
+        ['Белек', 2_004],
+      ]);
+
+      const kemer = await search(owner({ adults: 15 }), { ...plain, direction: 'Кемер' });
+      expect(hotelsOf(kemer)).toEqual(['Kompas Kemer Gloria']);
+      expect(kemer.offers[0]!.meal).toBe('GLORIA AI');
+      expect(kemer.defaultMeal).toEqual(['all_inclusive', 'ultra_all_inclusive']);
+      expect(kemer.mealWidened).toBeUndefined();
+
+      // Istanbul is no beach of the rule: as before.
+      const istanbul = await search(owner({ adults: 15 }), { ...plain, direction: 'Стамбул' });
+      expect(hotelsOf(istanbul)).toEqual(['Kompas Old City', 'Kompas Bosphorus']);
+      expect(istanbul.defaultMeal).toBeUndefined();
+    });
+
+    it('takes the meal the customer named over the rule, and leaves the list as before without a rule', async () => {
+      answer([...onBreakfast, gloria]);
+      const both = ['Kompas Kemer Beach', 'Kompas Kemer Gloria'];
+
+      const named = await search(owner({ adults: 16, meals: ['UAI'] }), {
+        ...plain,
+        direction: 'Кемер',
+      });
+      expect(hotelsOf(named)).toEqual(both);
+      expect(named.defaultMeal).toBeUndefined();
+
+      const none = await search(
+        owner({ adults: 16 }),
+        { ...plain, direction: 'Кемер' },
+        { 'search.defaultMeals': { rules: '' } },
+      );
+      expect(hotelsOf(none)).toEqual(both);
+    });
+
+    it('lists what there is when the beach has none of the meal of the rule, and says so', async () => {
+      answer(onBreakfast);
+
+      const kemer = await search(owner({ adults: 17 }), { ...plain, direction: 'Кемер' });
+
+      expect(hotelsOf(kemer)).toEqual(['Kompas Kemer Beach']);
+      expect(kemer.mealWidened).toBe(true);
+      expect(kemer.defaultMeal).toBeUndefined();
+    });
+
+    it('lists a family the variant of the meal of the rule of a hotel studied, not its cheaper breakfasts', async () => {
+      answer([...onBreakfast, gloria]);
+      // The study finds each hotel on breakfasts 200 cheaper, besides its offer.
+      variantsOf = (offers) =>
+        new Map(
+          offers.map((offer): [string, StoredOffer[]] => [
+            offer.id,
+            [
+              {
+                ...offer,
+                id: randomUUID(),
+                meal: 'BB',
+                price: offer.price - 200,
+                priceKgs: offer.priceKgs === null ? null : offer.priceKgs - 20_000,
+                raw: { ...(offer.raw as object), mealGroup: 'BB' },
+              },
+              offer,
+            ],
+          ]),
+        );
+      const family = owner({ adults: 18, childrenAges: [6] });
+
+      const ruled = await search(family, { ...plain, direction: 'Кемер' });
+      expect(studied).toEqual([['Kompas Kemer Gloria']]);
+      expect(ruled.offers.map((offer) => [offer.hotel, offer.meal])).toEqual([
+        ['Kompas Kemer Gloria', 'GLORIA AI'],
+      ]);
+
+      const none = await search(
+        family,
+        { ...plain, direction: 'Кемер' },
+        { 'search.defaultMeals': { rules: '' } },
+      );
+      expect(none.offers.map((offer) => [offer.hotel, offer.meal])).toEqual([
+        ['Kompas Kemer Beach', 'BB'],
+        ['Kompas Kemer Gloria', 'BB'],
+      ]);
+    });
+
+    it('asks no direction of a country the owner listed, and lists every city and resort', async () => {
+      const found = await search(owner({ adults: 19 }), plain, {
+        'search.noDirectionCountries': { countries: 'Грузия, Турция' },
+      });
+
+      expect(found.directions).toBeUndefined();
+      expect(hotelsOf(found)).toHaveLength(5);
+      expect(hotelsOf(found)).toContain('Kompas Old City');
+      expect(hotelsOf(found)).toContain('Kompas Alanya Sun');
+    });
+
+    it('«показать дешевле»: the list of the cheapest from the cache of the search, the agency hotels in no place of their own', async () => {
+      await agencyHotels([{ country: 'Турция', name: 'Kompas Belek Royal', first: true }]);
+      try {
+        const query = owner({ adults: 20 });
+        const options = { ...plain, direction: 'Белек', pageSize: 1 };
+        const cache = { 'search.cacheMinutes': 30 };
+        const agency = await search(query, options, cache);
+        expect(hotelsOf(agency)).toEqual(['Kompas Belek Royal']);
+        expect(agency.cheapestOther).toMatchObject({ price: 2_004 });
+        const requests = priceRequests(kompasFake.requests).length;
+
+        const cheaper = await search(query, { ...options, cheaper: true }, cache);
+
+        expect(cheaper.cached).toBe(true);
+        expect(priceRequests(kompasFake.requests)).toHaveLength(requests);
+        expect(hotelsOf(cheaper)).toEqual(['Kompas Belek Palace']);
+        expect(Object.values(cheaper.picks ?? {})).toEqual(['cheapest']);
+        expect(cheaper.cheapestOther).toBeUndefined();
+        expect(cheaper.offers[0]!.price).toBe(2_004);
+      } finally {
+        await dropAgencyHotels(['Kompas Belek Royal']);
+      }
+    });
   });
 
   it('asks the agency hotels in the window of the holiday only, and makes one direction of a region of both suppliers', async () => {
