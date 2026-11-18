@@ -158,7 +158,9 @@ describe('the agency’s names of the directions where a place is compared (stag
     // «Фукуок» names no town of the catalogs; «Phu Quoc» does.
     expect(namesPlaceStrictly('Фукуок', ['Duong Dong', 'Phu Quoc'])).toBe(false);
     expect(
-      placesSaid(names, 'Фукуок').some((one) => namesPlaceStrictly(one, ['Duong Dong', 'Phu Quoc'])),
+      placesSaid(names, 'Фукуок').some((one) =>
+        namesPlaceStrictly(one, ['Duong Dong', 'Phu Quoc']),
+      ),
     ).toBe(true);
   });
 

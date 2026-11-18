@@ -57,10 +57,11 @@ describe('the prompts of the «AI» section', () => {
       screen.getAllByRole('region').map((region) => region.getAttribute('aria-label')),
     ).toEqual([
       // The agency's own rules first, so the owner finds them (stage 5, part 1); not numbered: in the
-      // request they come after the five numbered parts.
+      // request they come after the six numbered parts (stage 10, part 12: the handoff the third).
       'Правила агентства',
       'Роль и тон',
       'Правила продаж',
+      'Когда передавать менеджеру',
       'Стиль ответа',
       'Правила WhatsApp',
       'Правила Instagram',
@@ -68,9 +69,12 @@ describe('the prompts of the «AI» section', () => {
       'Сообщение о передаче менеджеру',
       'После заявки',
     ]);
-    expect(within(agency).queryByText('6')).not.toBeInTheDocument();
+    expect(within(agency).queryByText('7')).not.toBeInTheDocument();
     expect(
-      within(screen.getByRole('region', { name: 'Правила Instagram' })).getByText('5'),
+      within(screen.getByRole('region', { name: 'Правила Instagram' })).getByText('6'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Когда передавать менеджеру' })).getByText('3'),
     ).toBeInTheDocument();
     expect(within(agency).getAllByText('В каждом запросе').length).toBeGreaterThan(0);
     expect(screen.getByRole('heading', { name: 'Служебные тексты' })).toBeInTheDocument();

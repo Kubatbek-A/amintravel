@@ -531,7 +531,8 @@ describe('runMigrations', () => {
       );
       const sql = await readFile(join(MIGRATIONS_FOLDER, '0058_rules_to_prompts.sql'), 'utf8');
       for (let run = 0; run < 2; run += 1) {
-        for (const statement of sql.split('--> statement-breakpoint')) await client.query(statement);
+        for (const statement of sql.split('--> statement-breakpoint'))
+          await client.query(statement);
       }
     } finally {
       await client.end();
@@ -552,8 +553,8 @@ describe('runMigrations', () => {
       'system.style 3 false',
       'system.style 4 true',
     ]);
-    expect(rows.at(-1)!.content.startsWith('Свой стиль\n\nЯзык ответа и проверка перед отправкой.\n')).toBe(
-      true,
-    );
+    expect(
+      rows.at(-1)!.content.startsWith('Свой стиль\n\nЯзык ответа и проверка перед отправкой.\n'),
+    ).toBe(true);
   });
 });

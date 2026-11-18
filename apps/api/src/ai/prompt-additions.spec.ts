@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { AI_RULES, AGENCY_RULES_HEADER, assembleContext, type ContextSource } from './ai-context.js';
+import {
+  AI_RULES,
+  AGENCY_RULES_HEADER,
+  assembleContext,
+  type ContextSource,
+} from './ai-context.js';
 import {
   HANDOFF_PROMPT,
   PROMPT_ADDITIONS,
@@ -63,7 +68,9 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
       expect(AI_RULES).not.toContain(moved);
     }
     // What stays: the guarantees.
-    expect(AI_RULES).toContain('Названия отелей, тип номера, питание и цены оставляй как в ответе инструмента.');
+    expect(AI_RULES).toContain(
+      'Названия отелей, тип номера, питание и цены оставляй как в ответе инструмента.',
+    );
     expect(AI_RULES).toContain('названный месяц ищи целиком');
     expect(AI_RULES).toContain('Платные доп. услуги (paid_extras) не входят в цену тура.');
     expect(AI_RULES).toContain('и не складывай её с ценой тура');
@@ -77,7 +84,9 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
   it('puts what moved where the owner edits it', () => {
     expect(SALES_ADDITION).toContain('Направление не названо — первым спроси его');
     expect(SALES_ADDITION).toContain('окном в 10–15 дней');
-    expect(SALES_ADDITION).toContain('Не хватает только бюджета — один короткий вопрос, потом поиск.');
+    expect(SALES_ADDITION).toContain(
+      'Не хватает только бюджета — один короткий вопрос, потом поиск.',
+    );
     expect(SALES_ADDITION).toContain('До поиска не спрашивай о кровати ребёнку и номерах');
     expect(SALES_ADDITION).toContain('другие отели вместо него не присылай');
     expect(SALES_ADDITION).toContain('готовые турпакеты на блочных местах');
@@ -93,7 +102,9 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     expect(HANDOFF_PROMPT).toContain('депозит, заселение, что входит в питание');
     expect(HANDOFF_PROMPT).toContain('само по себе это не причина передавать диалог менеджеру');
     expect(HANDOFF_PROMPT).toContain('Менеджеру передавай, только если ответа нет нигде');
-    expect(HANDOFF_PROMPT).toContain('Клиент просит менеджера или недоволен — вызови handoff_to_human');
+    expect(HANDOFF_PROMPT).toContain(
+      'Клиент просит менеджера или недоволен — вызови handoff_to_human',
+    );
     expect(HANDOFF_PROMPT).toContain('похоже на автоответ компании или бота');
   });
 
@@ -127,9 +138,15 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     } as unknown as ContextSource;
     const context = assembleContext(source);
     expect(context.instructions).toBe(
-      ['Роль', 'Продажи', 'Передача', 'Стиль', 'Канал', `${AGENCY_RULES_HEADER}\nАгентство`, AI_RULES].join(
-        '\n\n',
-      ),
+      [
+        'Роль',
+        'Продажи',
+        'Передача',
+        'Стиль',
+        'Канал',
+        `${AGENCY_RULES_HEADER}\nАгентство`,
+        AI_RULES,
+      ].join('\n\n'),
     );
     expect(context.promptVersions).toMatchObject({ 'system.handoff': 1 });
   });

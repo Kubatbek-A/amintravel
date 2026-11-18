@@ -271,7 +271,9 @@ describe('the prompts of the channel and of the style (stage 9, part 1)', () => 
     const context = assembleContext({ ...SOURCE, prompts: BY_CHANNEL, history });
 
     expect(AI_RULES).not.toContain('Каждое предложение — с новой строки');
-    expect(AI_RULES).toContain('Как писать и на каком языке отвечать — по тексту «Стиль ответа» выше');
+    expect(AI_RULES).toContain(
+      'Как писать и на каком языке отвечать — по тексту «Стиль ответа» выше',
+    );
     expect(context.instructions).toContain('Каждое предложение — с новой строки');
   });
 
@@ -497,11 +499,12 @@ describe('the directions not sold now in the message of the turn (stage 6, part 
 
 describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', () => {
   it('leaves how to write to the prompt of the style (stage 9, part 1), keeping the first question', () => {
-    expect(AI_RULES).toContain('Как писать и на каком языке отвечать — по тексту «Стиль ответа» выше');
+    expect(AI_RULES).toContain(
+      'Как писать и на каком языке отвечать — по тексту «Стиль ответа» выше',
+    );
     expect(AI_RULES).not.toContain('простыми словами');
     expect(AI_RULES).not.toContain('— На какие даты планируете поездку?');
   });
-
 
   it('sends the photos of the room asked about, or says there are none', () => {
     expect(AI_RULES).toContain('передай room');
