@@ -34,6 +34,11 @@ export interface PickCandidate {
   /** The hotel takes adults only, from this age (the agency's list); none — anyone. */
   adultsFrom?: number | null;
   /**
+   * The line of the beach of the hotel (stage 10, part 7: the agency's list): of the agency's hotels
+   * of one mark, the closer takes a place first; none or null — not known, after the known ones.
+   */
+  beachLine?: number | null;
+  /**
    * Whether each child of the party has a bed of its own in the variant studied for a family (stage
    * 9, part 6: `OfferChoice.childBed`); none — not studied.
    */
@@ -119,6 +124,20 @@ function allowedOf<T extends PickCandidate>(
   );
 }
 
+/** A line of the beach not known comes after every known one (stage 10, part 7). */
+const UNKNOWN_LINE = Number.MAX_SAFE_INTEGER;
+
+/**
+ * Hotels of the agency of one mark by the line of the beach (stage 10, part 7; the agency's
+ * correction 3 — «в первую очередь отели ближе к пляжу»): the closer first, a line not known after
+ * the known ones, the order given within a line (by price: the sort is stable). No line known — the
+ * order given.
+ */
+export function byBeachLine<T extends Pick<PickCandidate, 'beachLine'>>(offers: readonly T[]): T[] {
+  const rank = (offer: T): number => offer.beachLine ?? UNKNOWN_LINE;
+  return [...offers].sort((one, other) => rank(one) - rank(other));
+}
+
 /**
  * Why an offer of a list of `offers` goes to its end (PUT_BACK_REASONS); null — it does not.
  * `offers` — those the list may have: «a meal costs at most 10 % more» is of the cheapest of them.
@@ -151,7 +170,8 @@ export function putBackOf<T extends PickCandidate>(
  * a meal costs at most 10 % more than the cheapest offer, stars below those asked, a hotel the
  * agency advises last (putBackOf). The places, in this order:
  *
- * 1. the agency's hotels — those advised first by price, then the others of its list by price — in
+ * 1. the agency's hotels — those advised first by price, then the others of its list by price, the
+ *    closer to the beach first of each (byBeachLine, stage 10, part 7) — in
  *    `agencyPlaces` places at most, every place of the list when there are as many (stage 10, part
  *    2 — the owner: «если есть из справочника 5 отелей то давай все 5»);
  * 2. the cheapest hotels (two of five places and more, else one);
@@ -197,8 +217,9 @@ export function pickOffers<T extends PickCandidate>(
     agencyShare === 0
       ? []
       : [
-          ...first.filter((offer) => offer.agency === 'first'),
-          ...first.filter((offer) => offer.agency === 'listed'),
+          // Of one mark, the closer to the beach first (stage 10, part 7): no line — by price.
+          ...byBeachLine(first.filter((offer) => offer.agency === 'first')),
+          ...byBeachLine(first.filter((offer) => offer.agency === 'listed')),
         ];
   const blockKept =
     advised.length > 0 && options.limit >= BLOCK_KEPT_FROM

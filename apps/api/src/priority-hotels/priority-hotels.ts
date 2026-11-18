@@ -193,7 +193,8 @@ export class PriorityHotels {
    * switched-on hotels of the country of the plan — of the resorts asked, when there are — whose
    * name or Latin name is a row of the list (the surest match, as marksFor), but none advised last
    * and none for adults only from an age above the youngest child's; those advised first first, then
-   * by name; AGENCY_HOTELS_PER_REQUEST at most. A supplier with none is not in the map.
+   * the closer to the beach (stage 10, part 7: a line not known after the known ones), then by name;
+   * AGENCY_HOTELS_PER_REQUEST at most. A supplier with none is not in the map.
    */
   async hotelIdsFor(
     country: string,
@@ -228,7 +229,7 @@ export class PriorityHotels {
       ),
     );
     plans.forEach((plan, at) => {
-      const asked: { id: string; name: string; first: boolean }[] = [];
+      const asked: { id: string; name: string; first: boolean; line: number }[] = [];
       for (const hotel of catalogs[at]!) {
         const row = [hotel.name, hotel.latinName]
           .flatMap((name) => {
@@ -240,11 +241,17 @@ export class PriorityHotels {
         if (youngest !== null && row.adultsOnlyFrom !== null && youngest < row.adultsOnlyFrom) {
           continue;
         }
-        asked.push({ id: hotel.externalId, name: hotel.name, first: row.first });
+        asked.push({
+          id: hotel.externalId,
+          name: hotel.name,
+          first: row.first,
+          line: row.beachLine ?? Number.MAX_SAFE_INTEGER,
+        });
       }
       asked.sort(
         (one, other) =>
           Number(other.first) - Number(one.first) ||
+          one.line - other.line ||
           compareText(one.name, other.name) ||
           compareText(one.id, other.id),
       );

@@ -265,6 +265,28 @@ describe('the agency hotels of a search', () => {
       ]);
     });
 
+    it('asks those closer to the beach first among those of one mark (stage 10, part 7)', async () => {
+      await db
+        .update(priorityHotels)
+        .set({ beachLine: 1 })
+        .where(eq(priorityHotels.name, 'TITANIC DELUXE LARA'));
+      try {
+        expect((await service.hotelIdsFor('Турция', [plan], [6])).get(kompas)).toEqual([
+          '9935',
+          '9932',
+          '9934',
+          '9933',
+          '9931',
+          '9936',
+        ]);
+      } finally {
+        await db
+          .update(priorityHotels)
+          .set({ beachLine: null })
+          .where(eq(priorityHotels.name, 'TITANIC DELUXE LARA'));
+      }
+    });
+
     it('asks only the hotels of the resorts asked, and nothing of a country or a list without them', async () => {
       const lara = await service.hotelIdsFor('Турция', [{ ...plan, resortIds: ['9922', '9924'] }]);
 

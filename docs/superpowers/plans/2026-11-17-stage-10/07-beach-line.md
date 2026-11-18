@@ -574,7 +574,7 @@ Expected: `edited`. Настоящий вывод: первый запуск —
 
 Run: `pnpm --filter @amin/admin exec tsc --noEmit -p tsconfig.json && echo types-ok; pnpm vitest run --project admin 2>&1 | grep -E "Test Files |Tests |FAIL" | head -6`
 
-Expected: `types-ok`; все тесты админки проходят (тексты страницы новые — не повторяют названий других настроек и полей). Настоящий вывод: (вставляется при применении).
+Expected: `types-ok`; все тесты админки проходят (тексты страницы новые — не повторяют названий других настроек и полей). Настоящий вывод: `edited`; `Test Files  3 failed (3)`, `Tests  4 failed | 74 passed (78)` — `byBeachLine` нет (весь `offer-pick.spec.ts`), `hotelIdsFor` линию не читает, место получает `Kompas Four`, `beachLines` нет.
 
 - [ ] **Step 4: Коммит**
 
@@ -772,7 +772,7 @@ pnpm exec prettier --write apps/api/src/search/offer-pick.spec.ts apps/api/test/
 pnpm vitest run apps/api/src/search/offer-pick.spec.ts apps/api/test/priority-hotels.int-spec.ts apps/api/test/search.int-spec.ts 2>&1 | grep -E "Test Files |Tests " | head -3
 ```
 
-Expected: `edited`; FAIL — `byBeachLine` нет, линия не учитывается. Настоящий вывод: (вставляется при применении).
+Expected: `edited`; FAIL — `byBeachLine` нет, линия не учитывается. Настоящий вывод: `edited`.
 
 - [ ] **Step 2: Линия в отборе и в результатах**
 
@@ -881,7 +881,7 @@ PY
 pnpm exec prettier --write apps/api/src/search/offer-pick.ts apps/api/src/priority-hotels/priority-hotels.ts apps/api/src/search/search.service.ts > /dev/null
 ```
 
-Expected: `edited`. Настоящий вывод: (вставляется при применении).
+Expected: `edited`. Настоящий вывод: `types-ok`; `Test Files  16 passed (16)`, `Tests  305 passed (305)`.
 
 - [ ] **Step 3: Проверить**
 

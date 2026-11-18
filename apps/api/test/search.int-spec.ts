@@ -800,6 +800,53 @@ describe('SearchService', () => {
     expect(found.agencyNotes).toBeUndefined();
   });
 
+  it('gives the agency place to the hotel closer to the beach, the list by price as ever; none known — as before (stage 10, part 7)', async () => {
+    await db.insert(priorityHotels).values([
+      { country: 'Турция', name: 'Kompas Five' },
+      { country: 'Турция', name: 'Kompas Four' },
+    ]);
+    const searchFrom = async (day: number) => {
+      const found = await serviceWith({ 'search.priorityPlaces': 1 }).search(
+        { ...QUERY, checkIn: { from: daysFromToday(day), to: daysFromToday(day + 6) } },
+        { forAi: true, pageSize: 2 },
+      );
+      if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+      searchIds.push(found.searchId);
+      return found;
+    };
+    try {
+      answer(kompasFake, [
+        { hotelKey: '1009', hotel: 'Kompas Cheap', price: 300, fields: { id: '0x9a' } },
+        { hotelKey: '1001', hotel: 'Kompas Five', price: 900, fields: { id: '0x5a' } },
+        { hotelKey: '1002', hotel: 'Kompas Four', price: 500, fields: { id: '0x4a' } },
+      ]);
+
+      // No line known: the cheaper hotel of the agency takes its one place, as before.
+      const unknown = await searchFrom(55);
+      expect(unknown.offers.map((offer) => [offer.hotel, unknown.picks?.[offer.id]])).toEqual([
+        ['Kompas Cheap', 'cheapest'],
+        ['Kompas Four', 'agency_pick'],
+      ]);
+      expect(unknown).not.toHaveProperty('beachLines');
+
+      await db
+        .update(priorityHotels)
+        .set({ beachLine: 1 })
+        .where(eq(priorityHotels.name, 'Kompas Five'));
+      const known = await searchFrom(58);
+      expect(known.offers.map((offer) => [offer.hotel, known.picks?.[offer.id]])).toEqual([
+        ['Kompas Cheap', 'cheapest'],
+        ['Kompas Five', 'agency_pick'],
+      ]);
+      const five = known.offers.find((offer) => offer.hotel === 'Kompas Five')!;
+      expect(known.beachLines).toEqual({ [five.id]: 1 });
+    } finally {
+      await db
+        .delete(priorityHotels)
+        .where(inArray(priorityHotels.name, ['Kompas Five', 'Kompas Four']));
+    }
+  });
+
   it('gives the candidates of the list the model chooses, those required and the code’s list among them; a choice is a list of its own (stage 9, part 7)', async () => {
     answer(kompasFake, [
       { hotelKey: '1009', hotel: 'Kompas Cheap', price: 300, fields: { id: '0x9a' } },
