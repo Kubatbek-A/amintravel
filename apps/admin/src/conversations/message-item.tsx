@@ -23,6 +23,7 @@ import { attachmentUrl } from '../api/conversations.js';
 import { useCurrentManager } from '../auth/session.js';
 import { formatDateTime } from '../format.js';
 import { AiTracePanel } from './ai-trace-panel.js';
+import { sendsOnEnter } from './composer-keys.js';
 import { authorLabel, isAudio, isInlineImage, quoteText } from './conversation-text.js';
 import { conversationsErrorMessage } from './conversations-error.js';
 import { useEditMessage } from './use-conversations.js';
@@ -312,13 +313,25 @@ function EditForm({
   const save = useEditMessage(conversationId);
   const [text, setText] = useState(message.text ?? '');
   const trimmed = text.trim();
+  // Enter and the button save alike: nothing empty, nothing while a save is under way.
+  const submit = () => {
+    if (trimmed === '' || save.isPending) return;
+    save.mutate({ messageId: message.id, text: trimmed }, { onSuccess: onDone });
+  };
   return (
     <Stack gap={4}>
       <Textarea
         label={t('conversations.message.editLabel')}
+        description={t('conversations.message.editHint')}
         rows={3}
         value={text}
         onChange={(event) => setText(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          // Enter saves, Shift+Enter is a new line, as in the field of a reply (2026-11-19).
+          if (!sendsOnEnter(event)) return;
+          event.preventDefault();
+          submit();
+        }}
         maxLength={REPLY_MAX_LENGTH}
       />
       {save.error && (
@@ -334,9 +347,7 @@ function EditForm({
           size="compact-sm"
           loading={save.isPending}
           disabled={trimmed === ''}
-          onClick={() =>
-            save.mutate({ messageId: message.id, text: trimmed }, { onSuccess: onDone })
-          }
+          onClick={submit}
         >
           {t('conversations.message.save')}
         </Button>

@@ -55,6 +55,36 @@ describe('editing a message', () => {
     ).toEqual([{ text: 'Есть тур в Анталью' }]);
   });
 
+  it('saves the new text on Enter, starts a new line on Shift+Enter, and saves nothing empty', async () => {
+    const api = signedIn();
+    withConversation(api, conversation(), [mine(2)]);
+    api.on('PATCH', `/conversations/${ID}/messages/${SENT}`, {
+      status: 200,
+      body: { messageId: SENT },
+    });
+    const { user } = renderApp(`/conversations/${ID}`);
+    const article = await screen.findByRole('article');
+    const edits = () =>
+      calls(api, `PATCH /api/conversations/${ID}/messages/${SENT}`).map((call) => call.body);
+
+    await user.click(within(article).getByRole('button', { name: 'Изменить' }));
+    const field = within(article).getByRole('textbox', { name: 'Новый текст сообщения' });
+    expect(
+      within(article).getByText('Enter — сохранить, Shift+Enter — новая строка'),
+    ).toBeInTheDocument();
+    await user.clear(field);
+    await user.type(field, '  {Enter}');
+    expect(field).toHaveValue('  ');
+    await user.clear(field);
+    await user.type(field, 'Есть тур{Shift>}{Enter}{/Shift}в Анталью');
+    expect(field).toHaveValue('Есть тур\nв Анталью');
+    expect(edits()).toEqual([]);
+    await user.type(field, '{Enter}');
+
+    await waitFor(() => expect(within(article).queryByRole('textbox')).not.toBeInTheDocument());
+    expect(edits()).toEqual([{ text: 'Есть тур\nв Анталью' }]);
+  });
+
   it('offers no edit of another’s message, an old one, one not sent, or the customer’s', async () => {
     const api = signedIn();
     withConversation(api, conversation(), [

@@ -1260,6 +1260,7 @@ export const ru = {
       // A manager's own message, edited from the panel (WhatsApp lets it within 15 minutes).
       edit: 'Изменить',
       editLabel: 'Новый текст сообщения',
+      editHint: 'Enter — сохранить, Shift+Enter — новая строка',
       save: 'Сохранить',
       cancel: 'Отмена',
       // A reply to this very message, quoted in WhatsApp.
