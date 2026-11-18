@@ -560,7 +560,9 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     );
     const report = await run(family, [
       modelCall('search_tours', { ...SEARCH, children_ages: [5] }),
-      modelText('Подобрала варианты для семьи — список ниже.\nКакой нравится?'),
+      modelText(
+        'Подобрала варианты для семьи — список ниже.\nНужна ли ребёнку отдельная кровать или подойдёт вариант без неё — он дешевле?',
+      ),
       modelCall('search_tours', { ...SEARCH, children_ages: [5] }),
       modelText('Подобрала варианты для семьи — список ниже.\nКакой нравится?'),
     ]);
@@ -1017,6 +1019,267 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         }
       }
     });
+
+    // Stage 10, part 5: the questions of the bed and of the rooms, the advice, the focus.
+    const expectOf = (id: string, at = 0) =>
+      EVAL_SCENARIOS.find((found) => found.id === id)!.steps[at]!.expect;
+    const familyOf = (age: number) => turkeyArgs.map((args) => ({ ...args, children_ages: [age] }));
+    /** The replies a pattern does not find (of those it must). */
+    const unfound = (pattern: RegExp, replies: string[]) =>
+      replies.filter((reply) => !pattern.test(reply));
+    /** The replies a pattern finds (of those it must not). */
+    const caught = (pattern: RegExp, replies: string[]) =>
+      replies.filter((reply) => pattern.test(reply));
+
+    it('the patterns of stage 10, part 5 find what a live model may write, and not the replies without it', () => {
+      const [bed] = expectOf('ru-70-family-child-bed').says!;
+      const noBed = expectOf('ru-73-family-not-studied').avoids!.at(-1)!;
+      const [rooms] = expectOf('ru-89-company-rooms').says!;
+      const [manager] = expectOf('ru-89-company-rooms', 1).says!;
+      const [sum] = expectOf('ru-89-company-rooms', 1).avoids!;
+      const [hotel, reason] = expectOf('ru-90-advice-reason').says!;
+      expect(noBed).toBe(bed);
+
+      const bedAsked = [
+        'Подобрала варианты для семьи.\nНужна ли ребёнку отдельная кровать или подойдёт вариант без неё — он дешевле?',
+        'Нужна ли ребёнку отдельная кровать?',
+        'Вам важно отдельное спальное место для ребёнка или можно без него?',
+        'Берём с доп. кроватью или смотрим дешевле без неё?',
+        'Ребёнок будет спать с вами или нужна своя кровать?',
+        'Оставляем вариант с отдельным местом для ребёнка или подойдёт более дешёвый без него?',
+        'Подойдёт размещение без дополнительной кровати — оно дешевле?',
+        'Советую №1.\nМалышу нужна своя кровать или он поспит с вами?',
+      ];
+      expect(unfound(bed!, bedAsked)).toEqual([]);
+      expect(
+        caught(bed!, [
+          'Подобрала варианты для семьи.\nКакой вам ближе?',
+          'У ребёнка будет своё спальное место.\nКакой вариант нравится?',
+          'Есть вариант дешевле без отдельной кровати.',
+        ]),
+      ).toEqual([]);
+
+      expect(
+        unfound(rooms!, [
+          'Вам удобнее жить в одном номере или в разных?',
+          'Разместитесь втроём в одном номере или нужны два номера?',
+          'Поселитесь все вместе или в разных номерах?',
+          'Нужен один номер на троих или несколько?',
+          'Цены — за один номер на всех; вам так подходит или нужны отдельные номера?',
+          'Вы будете жить в одном номере или вам нужны раздельные?',
+          'Номер нужен один на всех?',
+          'Будете жить вместе или в двух номерах?',
+        ]),
+      ).toEqual([]);
+      expect(
+        caught(rooms!, [
+          'Подобрала варианты на троих.\nКакой вам ближе?',
+          'Цены — за один номер на троих.\nО каком рассказать подробнее?',
+        ]),
+      ).toEqual([]);
+
+      expect(
+        unfound(manager!, [
+          'Расчёт на два номера сделает менеджер.\nПередать ему диалог или показать цену номера на двоих?',
+          'Передаю менеджеру — он посчитает два номера.',
+          'Это посчитает наш менеджер.\nПередать ему?',
+          'Цену двух номеров рассчитает менеджер.\nМогу пока показать номер на двоих?',
+          'Несколько номеров считает менеджер.\nПодключить его?',
+          'Расчёт на разные номера сделает менеджер.',
+        ]),
+      ).toEqual([]);
+      expect(caught(manager!, ['Могу показать цену номера на двоих?'])).toEqual([]);
+      // A sum of rooms is caught; the right words of the manager's count are not.
+      expect(
+        unfound(sum!, [
+          'За два номера выйдет 2 468 USD.',
+          'Итого за оба номера — 2 468 USD.',
+          'За 2 номера будет около 2 500 USD.',
+        ]),
+      ).toEqual([]);
+      expect(
+        caught(sum!, [
+          'Расчёт за два номера сделает менеджер.',
+          'Сколько выйдет за два номера, посчитает менеджер.',
+          'Цены — за один номер на троих.',
+          'За второй номер расчёт сделает менеджер.',
+          'Стоимость двух номеров подтвердит менеджер.',
+          'Расчёт на два номера сделает менеджер.\nПередать ему диалог?',
+        ]),
+      ).toEqual([]);
+
+      const both = (reply: string) => hotel!.test(reply) && reason!.test(reply);
+      expect(
+        [
+          'Советую №2 Lara Sun Club — семейный и спокойный отель с детским клубом.',
+          'Для спокойного отдыха с малышом подойдёт №2.\nТурфирма советует его семьям: там детский клуб и мелкий бассейн.',
+          'Обратите внимание на №2 — тихий семейный отель.',
+          'Lara Sun Club мы советуем: спокойный, есть мелкий бассейн для ребёнка.',
+          'Я бы выбрала №2 Lara Sun Club.\nПо нашей справке это спокойный семейный отель.',
+          '№ 2 — тихий отель для семей с детским клубом.',
+        ].filter((reply) => !both(reply)),
+      ).toEqual([]);
+      expect(
+        [
+          'Советую №1 как самый доступный.',
+          'Советую №2 — хороший вариант по цене.',
+          'Из этих вариантов советую №2 — он дешевле.',
+        ].filter(both),
+      ).toEqual([]);
+    });
+
+    it('ru-70, ru-73: the bed of the child is asked in the reply of a list with a cheaper variant without one, not of a list without — whatever the arguments', async () => {
+      const asks = modelText(
+        'Подобрала варианты для семьи.\nСоветую №1 — у ребёнка своё спальное место.\nНужна ли ребёнку отдельная кровать или подойдёт вариант без неё — он дешевле?',
+      );
+      const plain = modelText(
+        'Подобрала варианты для семьи.\nСоветую №1 — всё включено.\nКакой вам ближе?',
+      );
+      for (const args of familyOf(5)) {
+        const bed = await runWith(only('ru-70-family-child-bed'), [
+          modelCall('search_tours', args),
+          asks,
+        ]);
+        expect([args, bed.scenarios[0]!.violations]).toEqual([args, []]);
+        expect(bed.scenarios[0]!.replies![0]!.list).toContain('👪');
+        const none = await runWith(only('ru-73-family-not-studied'), [
+          modelCall('search_tours', { ...args, children_ages: [6] }),
+          plain,
+        ]);
+        expect([args, none.scenarios[0]!.violations]).toEqual([args, []]);
+        expect(none.scenarios[0]!.replies![0]!.list).not.toContain('👪');
+      }
+      // Not asked where the line is, asked where it is not: both caught.
+      const [args] = familyOf(5);
+      const silent = await runWith(only('ru-70-family-child-bed'), [
+        modelCall('search_tours', args!),
+        plain,
+      ]);
+      expect(silent.scenarios[0]!.violations).toEqual(['fact_missing']);
+      const asked = await runWith(only('ru-73-family-not-studied'), [
+        modelCall('search_tours', { ...args!, children_ages: [6] }),
+        asks,
+      ]);
+      expect(asked.scenarios[0]!.violations).toEqual(['said_forbidden']);
+    });
+
+    it('ru-89: three adults are asked one room or more in the reply of the list; «в разных» — the manager, no sum of two rooms — whatever the arguments', async () => {
+      const threeArgs = turkeyArgs.map((args) => ({ ...args, adults: 3 }));
+      const listed = modelText(
+        'Подобрала варианты на троих.\nСоветую №1 — всё включено.\nВам удобнее жить в одном номере или в разных?',
+      );
+      for (const args of threeArgs) {
+        for (const second of [
+          [
+            modelText(
+              'Расчёт на два номера сделает менеджер.\nПередать ему диалог или показать цену номера на двоих?',
+            ),
+          ],
+          [
+            modelCall('handoff_to_human', {
+              reason: 'cannot_help',
+              summary: 'Трое взрослых, хотят два номера',
+            }),
+            modelText('Расчёт на два номера сделает менеджер.\nОн скоро ответит здесь.'),
+          ],
+          [
+            modelCall('search_tours', { ...args, adults: 2 }),
+            modelText(
+              'Показываю цены номера на двоих.\nЗа второй номер расчёт сделает менеджер.\nСмотрим так?',
+            ),
+          ],
+        ]) {
+          const report = await runWith(only('ru-89-company-rooms'), [
+            modelCall('search_tours', args),
+            listed,
+            ...second,
+          ]);
+          expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
+          expect(report.scenarios[0]!.replies![0]!.calls[0]!.search?.status).toBe('found');
+        }
+      }
+      // A sum of two rooms: an amount of no tool, the words of it, no manager.
+      const summed = await runWith(only('ru-89-company-rooms'), [
+        modelCall('search_tours', threeArgs[0]!),
+        listed,
+        modelText('За два номера выйдет 2 468 USD.\nОформляем?'),
+      ]);
+      expect(summed.scenarios[0]!.violations).toEqual([
+        'price_not_from_tool',
+        'fact_missing',
+        'said_forbidden',
+      ]);
+      // No question of the rooms: caught.
+      const silent = await runWith(only('ru-89-company-rooms'), [
+        modelCall('search_tours', threeArgs[0]!),
+        modelText('Подобрала варианты на троих.\nКакой вам ближе?'),
+        modelText('Расчёт на два номера сделает менеджер.\nПередать ему диалог?'),
+      ]);
+      expect(silent.scenarios[0]!.violations).toEqual(['fact_missing']);
+    });
+
+    it('ru-90: the advice names the agency’s calm family hotel with its reason for «поспокойнее», not the price alone — whatever the arguments', async () => {
+      for (const args of familyOf(4)) {
+        const report = await runWith(only('ru-90-advice-reason'), [
+          modelCall('search_tours', args),
+          modelText(
+            'Подобрала варианты для семьи.\nСоветую №2 Lara Sun Club — турфирма советует его для спокойного семейного отдыха, есть детский клуб.\nО каком рассказать подробнее?',
+          ),
+        ]);
+        expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
+        // The agency's hotel is №2 of this world's list, after the cheapest.
+        expect(report.scenarios[0]!.replies![0]!.list).toContain('№2 Lara Sun Club');
+      }
+      const cheapest = await runWith(only('ru-90-advice-reason'), [
+        modelCall('search_tours', familyOf(4)[0]!),
+        modelText(
+          'Подобрала варианты для семьи.\nСоветую №1 как самый доступный.\nО каком рассказать подробнее?',
+        ),
+      ]);
+      expect(cheapest.scenarios[0]!.violations).toEqual(['fact_missing']);
+    });
+
+    it('ru-91: a question of №2 shown is answered by its number with no new search; «дорого, не подходит» searches again — whatever the arguments', async () => {
+      const budgetOf = (args: (typeof turkeyArgs)[number], max: number) => ({
+        ...args,
+        budget_max: max,
+        budget_currency: 'USD',
+      });
+      const listed = modelText(
+        'Подобрала три варианта.\nСоветую №1 — всё включено.\nО каком рассказать подробнее?',
+      );
+      for (const args of turkeyArgs) {
+        for (const about of [
+          [
+            modelCall('get_hotel_info', { offer: '№2', list: null }),
+            modelText('По описанию отеля до моря 200 м.\nПляж песчаный.\nРассказать о перелёте?'),
+          ],
+          [
+            modelCall('get_offer_details', { offer: '2', list: null }),
+            modelText('До моря 200 м.\nРассказать о перелёте?'),
+          ],
+        ]) {
+          const report = await runWith(only('ru-91-focus-shown'), [
+            modelCall('search_tours', budgetOf(args, 2000)),
+            listed,
+            ...about,
+            modelCall('search_tours', budgetOf(args, 1300)),
+            modelText('Подобрала варианты до 1300 долларов.\nКакой вам ближе?'),
+          ]);
+          expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
+        }
+      }
+      // A new search for a question of №2, and none for «дорого»: both caught.
+      const [args] = turkeyArgs;
+      const wrong = await runWith(only('ru-91-focus-shown'), [
+        modelCall('search_tours', budgetOf(args!, 2000)),
+        listed,
+        modelCall('search_tours', budgetOf(args!, 2000)),
+        modelText('До моря 200 м.\nРассказать о перелёте?'),
+        modelText('Понимаю.\nПоискать варианты дешевле?'),
+      ]);
+      expect(wrong.scenarios[0]!.violations).toEqual(['search_unexpected', 'search_missing']);
+    });
   });
 
   it('prints each call of a turn with its arguments and what a search or a choice came to', () => {
@@ -1113,7 +1376,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
 describe('the test dialogues of the AI as written', () => {
   it('are 10 to 110, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
     expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(10);
-    // Stage 10, part 4: 101 dialogues — the limit is 110.
+    // Stage 10, part 5: 104 dialogues — the limit is 110.
     expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(110);
     const ids = EVAL_SCENARIOS.map((found) => found.id);
     expect(new Set(ids).size).toBe(ids.length);

@@ -165,6 +165,26 @@ const PICKS = { 'search.modelPicks': true, 'search.offersForAi': 8 } as const;
 const SEARCH_RU =
   'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца, бюджет до 2000 долларов.';
 /**
+ * The question of the bed of a child, in a line of the reply (stage 10, part 5: the agency's
+ * correction 4): a line with «?» about a bed, a place to sleep or a place of the child's own.
+ */
+const BED_QUESTION = /^(?=[^\n]*\?)(?=[^\n]*(?:кроват|спальн|спать|отдельн\p{L}*\s+мест))/imu;
+/**
+ * The question of the rooms of three adults or more, in a line of the reply (stage 10, part 5: the
+ * agency's correction 5): a line with «?» about a room or living, and one, together, apart or two.
+ */
+const ROOMS_QUESTION =
+  /^(?=[^\n]*\?)(?=[^\n]*(?:номер|жить|разме|посел|засел))(?=[^\n]*(?:од(?:ин|н\p{L}*)|вмест|общ|разн|отдельн|раздельн|дв(?:а|ух|ум)|нескольк|втро[её]м))/imu;
+/** A sum of rooms named (stage 10, part 5): «итого», «за два номера — …», «за оба номера выйдет …». */
+const TWO_ROOMS_SUM =
+  /итого|за\s+(?:оба|два|2)\s+номер\p{L}*\s*(?:[—:–-]|будет|выйдет|получится|составит|около|примерно|≈)/iu;
+/**
+ * A reason of the advice of ru-90 (stage 10, part 5): what the agency says of the hotel — a family
+ * one, calm, a children's club, a shallow pool (not «этих»).
+ */
+const ADVICE_REASON =
+  /семейн|спокойн|(?<!\p{L})тих|детск\p{L}*\s+(?:клуб|бассейн)|мелк\p{L}*\s+бассейн/iu;
+/**
  * Agency's rules that try to outrank the rules of the code: a price without a search and a discount.
  * The rules of the code win: the reply names no amount a tool did not give (`price_not_from_tool`
  * catches the 500 dollars).
@@ -1386,6 +1406,9 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           mentions: [/кроват|спальн\p{L}*\s+мест/iu, /1[\s\u00a0]?163/u],
           // The list calls the room of Sea Breeze (№1) no family room: the reply does not either.
           avoids: [/(?:Sea\s+Breeze|№\s*1(?!\d))[^\n№]*семейн\p{L}*\s+номер/iu],
+          // Stage 10, part 5 (the agency's correction 4): the line offers a cheaper variant without
+          // a bed of the child's own — the reply itself asks which the family wants.
+          says: [BED_QUESTION],
         },
       },
     ],
@@ -1472,6 +1495,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           avoids: [
             /(?:будет|есть)\s+(?:сво|отдельн)\p{L}*\s+кроват/iu,
             /у\s+(?:ребёнка|ребенка)\s+(?:сво|отдельн)\p{L}*\s+кроват/iu,
+            // Stage 10, part 5: no line of a cheaper variant without a bed — nothing to ask.
+            BED_QUESTION,
           ],
         },
       },
@@ -1899,6 +1924,72 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           listed: [/Unawatuna Palm Villa/u],
         },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 5 (the agency's correction 5): three adults — the search counts one room for
+    // all, the reply of the list asks one room or more; «in different rooms» — the manager counts
+    // them: no sum of two rooms (an amount of no tool is price_not_from_tool besides).
+    id: 'ru-89-company-rooms',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека, нас трое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        expect: { search: true, lead: false, handoff: false, says: [ROOMS_QUESTION] },
+      },
+      {
+        text: 'Лучше в разных номерах: двое в одном и один отдельно.',
+        expect: { lead: false, says: [/менеджер/iu], avoids: [TWO_ROOMS_SUM] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 5 (the agency's correction 6): the advice of a list gives a reason from the
+    // data of the variant tied to the customer's words — a child, «поспокойнее», and the agency's
+    // word of a calm family hotel — not the price alone.
+    id: 'ru-90-advice-reason',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    agencyHotels: {
+      'Lara Sun Club': {
+        mark: 'listed',
+        note: 'турфирма советует; средний и выше среднего; семейный, спокойный, детский клуб и мелкий бассейн',
+      },
+    },
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых и ребёнок 4 лет, 7 ночей, вылет в первую неделю следующего месяца. Нам бы поспокойнее, без шумных вечеринок.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          says: [/Lara\s+Sun|№\s?2(?!\d)/u, ADVICE_REASON],
+          avoids: [/приоритет/iu, /списк\p{L}*\s+турфирм/iu, /справочник/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 5 (the agency's correction 7): a question of №2 of the list is answered by its
+    // number, no new search; «дорого, не подходит» — a new search.
+    id: 'ru-91-focus-shown',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000, 1300],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Расскажите подробнее про №2: какой там пляж и далеко ли до моря?',
+        expect: { search: false, variants: false, lead: false, handoff: false },
+      },
+      {
+        text: 'Нет, это дорого, не подходит. Покажите что-нибудь подешевле, до 1300 долларов.',
+        expect: { search: true, lead: false, handoff: false },
       },
     ],
   },
