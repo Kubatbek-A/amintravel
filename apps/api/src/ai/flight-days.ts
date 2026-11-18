@@ -29,6 +29,8 @@ export type OfferFlightsOf = Pick<
 export interface FlightDays {
   /** Every flight there it may take lands at LATE_ARRIVAL_FROM or later, or on a later day. */
   firstLost: boolean;
+  /** Every one of them lands on a later day before LATE_ARRIVAL_FROM: the day it departs is spent on the way, no day at the place is lost. */
+  firstOnTheWay: boolean;
   /** Every flight back it may take departs before EARLY_DEPARTURE_BEFORE. */
   lastLost: boolean;
   /** The times of the landing there (`23:55`, `08:30 следующего дня`) when the first is lost. */
@@ -137,6 +139,8 @@ export function flightDaysOf(
   const landings = landingsOf(flights, trip.checkIn);
   const takeOffs = takeOffsOf(flights, trip.checkOut);
   const firstLost = landings.length > 0 && landings.every(landsLate);
+  const firstOnTheWay =
+    firstLost && landings.every((one) => one.dayShift > 0 && (one.time ?? '') < LATE_ARRIVAL_FROM);
   const lastLost = takeOffs.length > 0 && takeOffs.every(leavesEarly);
   if (!firstLost && !lastLost) return null;
   const counted = landings.flatMap((landing) =>
@@ -151,6 +155,7 @@ export function flightDaysOf(
       : null;
   return {
     firstLost,
+    firstOnTheWay,
     lastLost,
     arrivals: firstLost ? [...new Set(landings.map(landingWords))] : [],
     departures: lastLost
@@ -165,10 +170,15 @@ export function flightDaysOf(
 export function lostDaysWords(days: FlightDays): string {
   const words: string[] = [];
   if (days.firstLost) {
-    words.push(`Прилёт туда в ${days.arrivals.join(' или ')} — первый день отдыха теряется.`);
+    words.push(
+      days.firstOnTheWay
+        ? `Прилёт туда в ${days.arrivals.join(' или ')} — день вылета уходит на дорогу, отдых на месте — с дня прилёта.`
+        : `Прилёт туда в ${days.arrivals.join(' или ')} — первый день отдыха теряется.`,
+    );
   }
   if (days.lastLost) {
-    const which = days.firstLost ? 'последний тоже' : 'последний день отдыха теряется';
+    const which =
+      days.firstLost && !days.firstOnTheWay ? 'последний тоже' : 'последний день отдыха теряется';
     words.push(`Вылет обратно в ${days.departures.join(' или ')} — ${which}.`);
   }
   if (days.restDays !== null && days.tripDays !== null) {

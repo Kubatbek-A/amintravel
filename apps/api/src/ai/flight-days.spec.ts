@@ -63,6 +63,7 @@ describe('the days of rest the times of the flights take (stage 10, part 6)', ()
   it('loses the first and the last day of Hainan from Bishkek, and counts the days of rest left', () => {
     expect(flightDaysOf(HAINAN, TRIP)).toEqual({
       firstLost: true,
+      firstOnTheWay: false,
       lastLost: true,
       arrivals: ['23:55'],
       departures: ['08:00'],
@@ -74,12 +75,13 @@ describe('the days of rest the times of the flights take (stage 10, part 6)', ()
     );
   });
 
-  it('loses the first day of a block flight that lands the next day: Almaty 23:20 — Phu Quoc 08:30+1', () => {
+  it('loses no day of rest to a night flight that lands the next morning: Almaty 23:20 — Phu Quoc 08:30+1', () => {
     const flights = liveFlights('kompas.almaty-phuquoc.1', ['23:20']);
 
     expect(flights.there?.map((one) => one.number)).toEqual(['VSV 5314']);
     expect(flightDaysOf(flights, { checkIn: '2026-12-22', checkOut: '2026-12-29' })).toEqual({
       firstLost: true,
+      firstOnTheWay: true,
       lastLost: false,
       arrivals: ['08:30 следующего дня'],
       departures: [],
@@ -87,7 +89,22 @@ describe('the days of rest the times of the flights take (stage 10, part 6)', ()
       tripDays: 8,
     });
     expect(lostDaysForAi(flights, { checkIn: '2026-12-22', checkOut: '2026-12-29' })).toBe(
-      'Прилёт туда в 08:30 следующего дня — первый день отдыха теряется. Дней отдыха на месте: 7 из 8 дней поездки.',
+      'Прилёт туда в 08:30 следующего дня — день вылета уходит на дорогу, отдых на месте — с дня прилёта. Дней отдыха на месте: 7 из 8 дней поездки.',
+    );
+  });
+
+  it('still loses the first day when the flight lands the next day late, at 20:00 or later', () => {
+    const flights: OfferFlightsOf = {
+      there: [leg('2026-12-22', 'Алматы', 'Фукуок', '12:00', '21:30', 1)],
+      back: [leg('2026-12-29', 'Фукуок', 'Алматы', '12:00', '16:00')],
+    };
+
+    expect(flightDaysOf(flights, { checkIn: '2026-12-22', checkOut: '2026-12-29' })).toMatchObject({
+      firstLost: true,
+      firstOnTheWay: false,
+    });
+    expect(lostDaysForAi(flights, { checkIn: '2026-12-22', checkOut: '2026-12-29' })).toContain(
+      'первый день отдыха теряется',
     );
   });
 

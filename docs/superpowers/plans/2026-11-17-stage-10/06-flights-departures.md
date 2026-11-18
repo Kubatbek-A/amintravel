@@ -17,7 +17,7 @@
 | Что | Значение | Почему |
 | --- | --- | --- |
 | Часовые пояса | Время рейсов в `FREIGHTSBYPACKET` — местное время аэропорта каждого конца. Проверено по живым ответам 2026-11-17 (`apps/api/test/fixtures/samo/details/`): Бишкек (UTC+6) 02:15 → Фукуок (UTC+7) 12:00 и обратно 13:00 → 21:05 — 8 ч 45 мин и 9 ч 05 мин только при местном времени; Алматы (UTC+5) 02:00 → Пхукет (UTC+7) 11:00 и обратно 12:20 → 18:00 — 7 ч и 7 ч 40 мин; Бишкек 04:15 → Шарджа (UTC+4) 06:55 и обратно 21:25 → 03:25+1 — 4 ч 40 мин и 4 ч. Прилёт туда и вылет обратно — оба по времени места отдыха: дни между ними считаются без часовых поясов | Задание: «проверь по фикстурам» |
-| Первый день теряется | Прилёт туда в 20:00 и позже (`LATE_ARRIVAL_FROM`) или на следующий день и позже (`+1`) | Порог задания; «+1» — первый день поездки уходит на дорогу |
+| Первый день теряется | Прилёт туда в 20:00 и позже (`LATE_ARRIVAL_FROM`) или на следующий день и позже (`+1`); прилёт на следующий день до 20:00 (ночной вылет, утренний прилёт) — не потеря: `firstOnTheWay`, «день вылета уходит на дорогу, отдых на месте — с дня прилёта» | Порог задания; итоговая проверка: утренний прилёт «+1» не теряет день на месте, число «N из M» то же |
 | Последний день теряется | Вылет обратно раньше 10:00 (`EARLY_DEPARTURE_BEFORE`), в том числе ночной 00:40 | Порог задания |
 | Дни отдыха | С первого непотерянного дня (день прилёта; прилёт в 20:00 и позже — следующий) по последний (день вылета; вылет раньше 10:00 — предыдущий) включительно, рядом — дней поездки (с дня вылета туда по день вылета обратно, как «8 дней / 7 ночей» туроператора). Число даётся, только если оно одно для всех вариантов рейса и даты известны | Задание: «если считается надёжно» |
 | Варианты рейса | Признак первого (последнего) дня — только если он верен для всех рейсов туда (обратно), которыми клиент может полететь (`thereOptions`, `backOptions`) | Задание |
@@ -26,8 +26,8 @@
 | Рейсы списка | Один запрос `FREIGHTSBYPACKET` на список — за первое предложение группы с одним ключом `flightsKeyOf` (поставщик, `request.departureId`, `request.tourKey`, дата, ночи, `listTime`), в которой больше всего вариантов списка; признак — у списка (`lost_days`) и у вариантов группы (`lost_days: true`). Предложение без `tourKey` — ни в одной группе | Монитор рейсов SAMO — рейсы тура на дату и ночи, отель на них не влияет (живые ответы двух отелей одного тура — в переносах на проверку сервера) |
 | Запас запросов | Запрос рейсов списка уходит, только если поиск потратил меньше `search.maxRequestsPerSearch` (сумма `requests` поставщиков, в ней и запросы отелей турфирмы); поиск из кэша — уходит (своих запросов не тратил); рейсы, уже известные из деталей любого предложения группы или из прошлого списка (10 минут), — без запроса | Задание |
 | Предел времени | 4 с (`LIST_FLIGHTS_WAIT_MS`), параллельно с оценками гостей; не успел — признака нет, ответ, пришедший позже, держится для следующего списка | Как запрос отелей турфирмы — свой предел |
-| Сбой | Нет признака; сбой в журнал (`offer flights not read`), не кэшируется | Задание |
-| `other_departures` | Города `search.fallbackDepartures` (кроме города поиска), из которых каталог поставщиков продаёт страну (`departuresTo`, база, без запросов к поставщику); только когда найдено из города клиента (`departure_changed` — нет) | Задание: «также продаётся из …» |
+| Сбой | Нет признака; сбой в журнал (`offer flights not read`); ответ не кэшируется, но «рейсов нет» для той же группы помнится `OFFER_CONTENTS_RETRY_MS` (1 минута): списки этой минуты не ждут до 4 с заново | Задание; итоговая проверка |
+| `other_departures` | Города `search.fallbackDepartures` (кроме города поиска), из которых каталог поставщиков продаёт страну (`departuresTo`, база, без запросов к поставщику); и когда ничего не нашлось из города клиента (`nothing_found`); при `departure_changed` — нет | Задание: «также продаётся из …» |
 | Когда модель предлагает другой город | Не сразу: когда клиент сказал, что график рейсов или варианты из его города не подходят, или спросил сам; тогда `search_tours` с `departure` и слова «это вылет из другого города». Как раньше — когда направление из города клиента не продаётся (`no_route`, `departure_changed`) | Порядок владельца 2026-11-18 |
 | `suggest_destinations` | Города: город клиента и города `search.fallbackDepartures`. Страна из другого города показывается, только если из города клиента туда вылетов нет или нет готовых пакетов (блок), а из другого есть; иначе — только из города клиента. Город клиента, которого нет в календаре (Ош), — как раньше, все города. Модель называет по городам отдельно: «Из Бишкека: …», «Из Алматы: …» | Предложенное простое правило; вопрос владельцу В-р1 |
 | Справка о сезонах | Умолчание строки Хайнаня — по порядку владельца: предупредить о потерянных днях, не устроит — Алматы. Сохранённое на сервере значение не меняется | Старая строка «вылеты из Алматы» толкала модель предлагать Алматы сразу; вопрос В-р2 |
@@ -129,6 +129,7 @@ describe('the days of rest the times of the flights take (stage 10, part 6)', ()
   it('loses the first and the last day of Hainan from Bishkek, and counts the days of rest left', () => {
     expect(flightDaysOf(HAINAN, TRIP)).toEqual({
       firstLost: true,
+      firstOnTheWay: false,
       lastLost: true,
       arrivals: ['23:55'],
       departures: ['08:00'],
@@ -140,12 +141,13 @@ describe('the days of rest the times of the flights take (stage 10, part 6)', ()
     );
   });
 
-  it('loses the first day of a block flight that lands the next day: Almaty 23:20 — Phu Quoc 08:30+1', () => {
+  it('loses no day of rest to a night flight that lands the next morning: Almaty 23:20 — Phu Quoc 08:30+1', () => {
     const flights = liveFlights('kompas.almaty-phuquoc.1', ['23:20']);
 
     expect(flights.there?.map((one) => one.number)).toEqual(['VSV 5314']);
     expect(flightDaysOf(flights, { checkIn: '2026-12-22', checkOut: '2026-12-29' })).toEqual({
       firstLost: true,
+      firstOnTheWay: true,
       lastLost: false,
       arrivals: ['08:30 следующего дня'],
       departures: [],
@@ -153,7 +155,22 @@ describe('the days of rest the times of the flights take (stage 10, part 6)', ()
       tripDays: 8,
     });
     expect(lostDaysForAi(flights, { checkIn: '2026-12-22', checkOut: '2026-12-29' })).toBe(
-      'Прилёт туда в 08:30 следующего дня — первый день отдыха теряется. Дней отдыха на месте: 7 из 8 дней поездки.',
+      'Прилёт туда в 08:30 следующего дня — день вылета уходит на дорогу, отдых на месте — с дня прилёта. Дней отдыха на месте: 7 из 8 дней поездки.',
+    );
+  });
+
+  it('still loses the first day when the flight lands the next day late, at 20:00 or later', () => {
+    const flights: OfferFlightsOf = {
+      there: [leg('2026-12-22', 'Алматы', 'Фукуок', '12:00', '21:30', 1)],
+      back: [leg('2026-12-29', 'Фукуок', 'Алматы', '12:00', '16:00')],
+    };
+
+    expect(flightDaysOf(flights, { checkIn: '2026-12-22', checkOut: '2026-12-29' })).toMatchObject({
+      firstLost: true,
+      firstOnTheWay: false,
+    });
+    expect(lostDaysForAi(flights, { checkIn: '2026-12-22', checkOut: '2026-12-29' })).toContain(
+      'первый день отдыха теряется',
     );
   });
 
@@ -310,6 +327,8 @@ export type OfferFlightsOf = Pick<
 export interface FlightDays {
   /** Every flight there it may take lands at LATE_ARRIVAL_FROM or later, or on a later day. */
   firstLost: boolean;
+  /** Every one of them lands on a later day before LATE_ARRIVAL_FROM: the day it departs is spent on the way, no day at the place is lost. */
+  firstOnTheWay: boolean;
   /** Every flight back it may take departs before EARLY_DEPARTURE_BEFORE. */
   lastLost: boolean;
   /** The times of the landing there (`23:55`, `08:30 следующего дня`) when the first is lost. */
@@ -418,6 +437,8 @@ export function flightDaysOf(
   const landings = landingsOf(flights, trip.checkIn);
   const takeOffs = takeOffsOf(flights, trip.checkOut);
   const firstLost = landings.length > 0 && landings.every(landsLate);
+  const firstOnTheWay =
+    firstLost && landings.every((one) => one.dayShift > 0 && (one.time ?? '') < LATE_ARRIVAL_FROM);
   const lastLost = takeOffs.length > 0 && takeOffs.every(leavesEarly);
   if (!firstLost && !lastLost) return null;
   const counted = landings.flatMap((landing) =>
@@ -432,6 +453,7 @@ export function flightDaysOf(
       : null;
   return {
     firstLost,
+    firstOnTheWay,
     lastLost,
     arrivals: firstLost ? [...new Set(landings.map(landingWords))] : [],
     departures: lastLost
@@ -446,10 +468,15 @@ export function flightDaysOf(
 export function lostDaysWords(days: FlightDays): string {
   const words: string[] = [];
   if (days.firstLost) {
-    words.push(`Прилёт туда в ${days.arrivals.join(' или ')} — первый день отдыха теряется.`);
+    words.push(
+      days.firstOnTheWay
+        ? `Прилёт туда в ${days.arrivals.join(' или ')} — день вылета уходит на дорогу, отдых на месте — с дня прилёта.`
+        : `Прилёт туда в ${days.arrivals.join(' или ')} — первый день отдыха теряется.`,
+    );
   }
   if (days.lastLost) {
-    const which = days.firstLost ? 'последний тоже' : 'последний день отдыха теряется';
+    const which =
+      days.firstLost && !days.firstOnTheWay ? 'последний тоже' : 'последний день отдыха теряется';
     words.push(`Вылет обратно в ${days.departures.join(' или ')} — ${which}.`);
   }
   if (days.restDays !== null && days.tripDays !== null) {
@@ -845,18 +872,28 @@ describe('the flights of a list, one request for the tour most of it has (stage 
     expect(known?.flights.there?.[0]?.number).toBe('VSV 5229');
   });
 
-  it('keeps no failure: a null answer or an error is no flights, and the next list asks again', async () => {
+  it('remembers a failure a minute: a null answer or an error is no flights, and the lists of that minute do not ask again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     let answer: () => Promise<SupplierOfferFlights | null> = () => Promise.resolve(null);
     const { service, asked, warned } = flightsWith(() => answer());
 
     expect(await service.listFlights([A], 1_000, { ask: true })).toBeUndefined();
+    expect(await service.listFlights([A], 1_000, { ask: true })).toBeUndefined();
+    expect(asked).toHaveLength(1);
+
+    vi.setSystemTime(Date.now() + OFFER_CONTENTS_RETRY_MS + 1);
     answer = () =>
       Promise.reject(
         new SupplierError({ code: 'timeout', action: 'FreightMonitor_FREIGHTSBYPACKET' }),
       );
     expect(await service.listFlights([A], 1_000, { ask: true })).toBeUndefined();
-
+    expect(await service.listFlights([A], 1_000, { ask: true })).toBeUndefined();
     expect(asked).toHaveLength(2);
+
+    vi.setSystemTime(Date.now() + OFFER_CONTENTS_RETRY_MS + 1);
+    answer = () => Promise.resolve(FLIGHTS);
+    expect((await service.listFlights([A], 1_000, { ask: true }))?.flights.there).toHaveLength(1);
+    expect(asked).toHaveLength(3);
     expect(warned).toEqual([
       { offerId: A.id, code: 'failed' },
       { offerId: A.id, code: 'timeout' },
@@ -1232,6 +1269,8 @@ export class OfferContents {
   readonly #loading = new Map<string, Promise<OfferContentsResponse>>();
   /** The flights of the tours of the lists, by flightsKeyOf (stage 10, part 6). */
   readonly #flights = new Map<string, { until: number; value: OfferFlights }>();
+  /** Until when a failed request of flights is not repeated, by flightsKeyOf. */
+  readonly #flightsFailed = new Map<string, number>();
   /** Requests of flights under way, by flightsKeyOf. */
   readonly #flightsLoading = new Map<string, Promise<OfferFlights | null>>();
 
@@ -1283,9 +1322,12 @@ export class OfferContents {
     if (best === undefined) return undefined;
     const [key, group] = best;
     const first = group[0]!;
+    const failedUntil = this.#flightsFailed.get(key);
     const flights =
       this.#knownFlights(key, group) ??
-      (options.ask ? await this.#flightsOf(key, first, waitMs) : undefined);
+      (options.ask && !(failedUntil !== undefined && failedUntil > Date.now())
+        ? await this.#flightsOf(key, first, waitMs)
+        : undefined);
     if (flights === undefined) return undefined;
     return {
       offerIds: group.map((offer) => offer.id),
@@ -1339,6 +1381,7 @@ export class OfferContents {
       });
       if (said === null) {
         this.logger.warn({ offerId: offer.id, code: 'failed' }, 'offer flights not read');
+        this.#flightsFailedFor(key);
         return null;
       }
       const flights = flightsOf(said);
@@ -1349,8 +1392,19 @@ export class OfferContents {
         { offerId: offer.id, code: error instanceof SupplierError ? error.code : 'internal' },
         'offer flights not read',
       );
+      this.#flightsFailedFor(key);
       return null;
     }
+  }
+
+  /** Remembers a failed request of flights OFFER_CONTENTS_RETRY_MS: the next lists do not wait for it. */
+  #flightsFailedFor(key: string): void {
+    this.#flightsFailed.delete(key);
+    if (this.#flightsFailed.size >= OFFER_CONTENTS_KEPT) {
+      const [oldest] = this.#flightsFailed.keys();
+      if (oldest !== undefined) this.#flightsFailed.delete(oldest);
+    }
+    this.#flightsFailed.set(key, Date.now() + OFFER_CONTENTS_RETRY_MS);
   }
 
   /** Asks the supplier and keeps a `found` answer; never throws (a failure is `unavailable`). */
@@ -1717,6 +1771,18 @@ describe('the other cities that sell the direction (stage 10, part 6)', () => {
     expect(none.output).not.toHaveProperty('other_departures');
   });
 
+  it('names them too when nothing was found from the city of the customer', async () => {
+    const { tools } = toolsWith({ ...resultsOf(2), total: 0, offers: [] }, undefined, [
+      'Бишкек',
+      'Алматы',
+    ]);
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    expect(result.output['status']).toBe('nothing_found');
+    expect(result.output['other_departures']).toEqual(['Алматы']);
+  });
+
   it('tells the model when to say them in the rules and in the description of search_tours', () => {
     const { tools } = toolsWith(resultsOf(2), undefined);
     const description = tools.definitions.find((one) => one.name === 'search_tours')!.description;
@@ -1724,11 +1790,14 @@ describe('the other cities that sell the direction (stage 10, part 6)', () => {
     expect(description).toContain('other_departures — направление продаётся и из этих городов');
     expect(description).toContain('lost_days — время рейсов тура съедает дни отдыха');
     expect(AI_RULES).toContain(
-      '- Время рейсов: lost_days в ответе search_tours или get_offer_details',
+      '- Время рейсов: lost_days в ответе search_tours, choose_offers или get_offer_details',
     );
+    expect(AI_RULES).toContain('Вылет из другого города (other_departures) предлагай не сразу');
     expect(AI_RULES).toContain(
-      'Вылет из другого города (other_departures, departures_with_route) предлагай не сразу',
+      'из его города ничего не нашлось (nothing_found), а other_departures есть — сразу предложи поискать оттуда',
     );
+    expect(AI_RULES).toContain('(no_route — как сказано в его message)');
+    expect(AI_RULES).not.toContain('other_departures, departures_with_route');
   });
 });
 ```
@@ -1868,7 +1937,7 @@ edit('apps/api/src/ai/ai-tools.ts', [
     ("        const head = {\n          status: found.total === 0 ? 'nothing_found' : 'found',\n",
      "        // The other cities the direction is sold from (stage 10, part 6): told, not searched.\n"
      "        const others =\n"
-     "          moved === undefined && found.total > 0\n"
+     "          moved === undefined\n"
      "            ? (await this.#salesFrom(query.data.country, query.data.departure)).others\n"
      "            : [];\n"
      "        const head = {\n          status: found.total === 0 ? 'nothing_found' : 'found',\n"),
@@ -1895,7 +1964,7 @@ edit('apps/api/src/ai/ai-tools.ts', [
 
 edit('apps/api/src/ai/ai-context.ts', [
     ("- Платные доп. услуги (paid_extras)",
-     "- Время рейсов: lost_days в ответе search_tours или get_offer_details — прилёт туда поздно вечером или на следующий день, вылет обратно рано утром, и дни отдыха теряются. Скажи об этом сразу одной строкой: в ответе со списком и рассказывая о рейсе. Вылет из другого города (other_departures, departures_with_route) предлагай не сразу, а когда клиент сказал, что график рейсов или варианты из его города не подходят, или спросил сам: тогда вызови search_tours с этим departure и скажи, что это вылет из другого города.\n"
+     "- Время рейсов: lost_days в ответе search_tours, choose_offers или get_offer_details — прилёт туда поздно вечером или на следующий день, вылет обратно рано утром, и дни отдыха теряются. Скажи об этом сразу одной строкой: в ответе со списком и рассказывая о рейсе. Вылет из другого города (other_departures) предлагай не сразу, а когда клиент сказал, что график рейсов или варианты из его города не подходят, или спросил сам; из его города ничего не нашлось (nothing_found), а other_departures есть — сразу предложи поискать оттуда: тогда вызови search_tours с этим departure и скажи, что это вылет из другого города (no_route — как сказано в его message).\n"
      "- Платные доп. услуги (paid_extras)"),
 ])
 print('edited')
@@ -2948,6 +3017,11 @@ path.write_text(path.read_text().rstrip('\n') + '''
 | Часть 6 | `other_departures` — почти в каждом поиске из Бишкека (Алматы продаёт Турцию, ОАЭ, Таиланд…): смотреть, что модель не предлагает Алматы без просьбы клиента | Наблюдение |
 | Часть 6 | Запрос рейсов списка — ещё один запрос на поставщика: следить за `busy` в `search done` и строками `offer flights not read` в журнале | Наблюдение |
 | Часть 6 | Признак потерянных дней — только в `search_tours` (и `choose_offers`) и `get_offer_details`; списки `find_hotel_tours` и `get_hotel_variants` его не получают | Следующая часть, если понадобится |
+| Часть 6 | Сохранённая на сервере справка о сезонах не заменяется новым умолчанием: если в ней строка «Хайнань: вылеты из Алматы…», модель может предлагать Алматы сразу — координатору попросить владельца привести строку к порядку «сначала Бишкек с предупреждением, Алматы — если не подошло» | Координатор, владелец |
+| Часть 6 | Вылет обратно в 00:40 назван «последний день отдыха теряется»; клиент может понять как ночь с 30-го на 31-е — точнее «в ночь с 29 на 30»; при правке — для вылета раньше 05:00 добавить «(в ночь накануне)» | Следующая часть, мелочь |
+| Часть 6 | `suggest_destinations`: у Бишкека есть блок 31.12, поэтому Алматы для Китая скрыт, хотя весь декабрь до 31-го летит только Алматы (В-р1); возможная замена — показывать другой город и тогда, когда у него `blockDates` больше, чем у города клиента | Вопрос владельцу |
+| Часть 6 | Рейсы разных отелей одного тура и даты — одни (основа одного запроса на список) проверены только по образцам одного отеля; `#knownFlights` отдаёт пустые рейсы из кэша содержимого со сбоем (60 с) — запроса и предупреждения не будет | Наблюдение |
+| Часть 6 | Живая `ai-eval`: модель может передать `resorts: ['Хайнань']` вместо пустого — мир ответит `unknown_name` (`ru-92`–`ru-94`) | Живой прогон |
 ''')
 
 edit('docs/discovery/11-agency-corrections.md', [
@@ -2962,7 +3036,7 @@ path.write_text(path.read_text().rstrip('\n') + '''
 ## 14. Время рейсов и потерянные дни (этап 10, часть 6, 2026-11-18)
 
 - Время в `FreightMonitor_FREIGHTSBYPACKET` (`departure.time`, `arrival.time`, `+1`) — местное время аэропорта каждого конца. Проверено по живым ответам 2026-11-17 (`apps/api/test/fixtures/samo/details/`): Бишкек (UTC+6) 02:15 → Фукуок (UTC+7) 12:00 и обратно 13:00 → 21:05 — 8 ч 45 мин и 9 ч 05 мин; Алматы (UTC+5) 02:00 → Пхукет (UTC+7) 11:00 и обратно 12:20 → 18:00 — 7 ч и 7 ч 40 мин; Бишкек 04:15 → Шарджа (UTC+4) 06:55 и обратно 21:25 → 03:25+1 — 4 ч 40 мин и 4 ч. При времени одного пояса перелёты туда и обратно расходились бы на 2–3 часа.
-- Прилёт туда и вылет обратно — оба по времени места отдыха, поэтому дни на месте считаются без часовых поясов (`apps/api/src/ai/flight-days.ts`): прилёт в 20:00 и позже или на следующий день — первый день отдыха теряется; вылет обратно раньше 10:00 — последний; дни отдыха — с первого непотерянного дня по последний, рядом — дни поездки (с дня вылета туда по день вылета обратно). При рейсах одного дня на выбор (`thereOptions`, `backOptions`) — только если верно для всех; рейс «Регулярный» без времени (GDS) — нет признака.
+- Прилёт туда и вылет обратно — оба по времени места отдыха, поэтому дни на месте считаются без часовых поясов (`apps/api/src/ai/flight-days.ts`): прилёт в 20:00 и позже или на следующий день позже 20:00 — первый день отдыха теряется, а утренний прилёт на следующий день — день вылета уходит на дорогу; вылет обратно раньше 10:00 — последний; дни отдыха — с первого непотерянного дня по последний, рядом — дни поездки (с дня вылета туда по день вылета обратно). При рейсах одного дня на выбор (`thereOptions`, `backOptions`) — только если верно для всех; рейс «Регулярный» без времени (GDS) — нет признака.
 - Монитор рейсов — рейсы тура (`tourKey`) на дату и ночи; отель на них не влияет (так устроен SAMO; живых образцов двух отелей одного тура нет — проверить на сервере, перенос части 6). Поэтому список AI спрашивает `FREIGHTSBYPACKET` один раз — за первое предложение тура, который у большинства вариантов списка (`OfferContents.listFlights`, ключ — поставщик, город вылета, `tourKey`, дата, ночи, `listTime`), и переносит рейсы на все варианты этого ключа.
 ''')
 print('edited')
@@ -2990,7 +3064,7 @@ git log --oneline -1 | cut -c1-7
 | В-р1 | «Куда можно полететь»: показывать страну из Алматы, только если из Бишкека туда нет вылетов или нет готовых пакетов (иначе список вырастает вдвое)? Или всегда оба города? | Только то, чего из Бишкека нет или нет готовых пакетов; страна, которая есть из обоих одинаково, — только из Бишкека |
 | В-р2 | Справка о сезонах на сервере: заменить строку «Хайнань: вылеты из Алматы; из Бишкека — только с 31 декабря, и перелёт не очень удобный — предупреждай об этом» на «Хайнань: из Бишкека — только с 31 декабря, прилёт поздно вечером и вылет обратно рано утром: предупреждай, что первый и последний дни отдыха теряются; если клиенту так не подходит — предложи вылет из Алматы, там 8 полноценных дней отдыха»? | Новое умолчание в коде; сохранённое значение на сервере не трогается (если сохранено — меняет владелец или координатор в «Настройках») |
 | В-р3 | Пороги: прилёт туда в 20:00 и позже — первый день потерян; вылет обратно раньше 10:00 — последний. Подходят? | 20:00 и 10:00 |
-| В-р4 | Ночной вылет с прилётом утром следующего дня (Алматы 23:20 → Фукуок 08:30+1): бот говорит «первый день отдыха теряется» (первый день поездки — в дороге). Так говорить или молчать о таком рейсе? | Говорит, с числом дней отдыха («7 из 8 дней поездки») |
+| В-р4 | Ночной вылет с прилётом утром следующего дня (Алматы 23:20 → Фукуок 08:30+1): бот говорит «день вылета уходит на дорогу, отдых на месте — с дня прилёта» (не «первый день теряется»). Так говорить или молчать о таком рейсе? | Говорит, с числом дней отдыха («7 из 8 дней поездки»); ответ по итоговой проверке |
 | В-р5 | Предупреждать о потерянных днях на всех направлениях (решение координатора) или только на Хайнане? | На всех, когда это видно из рейсов |
 
 ## Отступления при применении
@@ -2999,3 +3073,13 @@ git log --oneline -1 | cut -c1-7
 2. Задача 6, шаг 1: мир, проверка и сценарии написаны вместе с тестами перебора одним шагом — отдельного падающего вывода нет.
 3. Код созданных и заменённых файлов в тексте плана сверен с файлами после `prettier --write` (переносы строк), чтобы `check-files.mjs` давал 0 расхождений; правки `python`-скриптами и дописанные тесты Prettier тоже переформатировал — их итоговый вид в ветке.
 4. Полный `pnpm check`: кроме известного `samo-prices › a large answer`, под нагрузкой упал и тайминговый `ai-hotels.spec.tsx` (админка, частью не затрагивалась); оба файла отдельно проходят.
+
+## Переносы после итоговой проверки
+
+Занесены в `Переносы` карты этапа (`README.md`), кода не меняют.
+
+- Сохранённая на сервере справка о сезонах (`ai.seasonNotes`) новым умолчанием не заменится. Если в ней строка «Хайнань: вылеты из Алматы…», модель может предлагать Алматы сразу: координатору попросить владельца привести строку к порядку «сначала Бишкек с предупреждением о потерянных днях, Алматы — если не подошло».
+- Вылет обратно в 00:40 («последний день отдыха теряется»): точнее «в ночь с 29 на 30» — мелочь для следующей части.
+- `suggest_destinations`: блок Бишкека 31.12 скрывает Алматы для Китая (В-р1).
+- Рейсы разных отелей одного тура и даты — одни: проверено по образцам одного отеля.
+- Живая `ai-eval` (`ru-92`–`ru-94`, `ru-37`, `ru-62`, `ru-49`): `resorts: ['Хайнань']` и Алматы без повода.

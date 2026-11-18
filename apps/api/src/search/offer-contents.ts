@@ -253,6 +253,8 @@ export class OfferContents {
   readonly #loading = new Map<string, Promise<OfferContentsResponse>>();
   /** The flights of the tours of the lists, by flightsKeyOf (stage 10, part 6). */
   readonly #flights = new Map<string, { until: number; value: OfferFlights }>();
+  /** Until when a failed request of flights is not repeated, by flightsKeyOf. */
+  readonly #flightsFailed = new Map<string, number>();
   /** Requests of flights under way, by flightsKeyOf. */
   readonly #flightsLoading = new Map<string, Promise<OfferFlights | null>>();
 
@@ -304,9 +306,12 @@ export class OfferContents {
     if (best === undefined) return undefined;
     const [key, group] = best;
     const first = group[0]!;
+    const failedUntil = this.#flightsFailed.get(key);
     const flights =
       this.#knownFlights(key, group) ??
-      (options.ask ? await this.#flightsOf(key, first, waitMs) : undefined);
+      (options.ask && !(failedUntil !== undefined && failedUntil > Date.now())
+        ? await this.#flightsOf(key, first, waitMs)
+        : undefined);
     if (flights === undefined) return undefined;
     return {
       offerIds: group.map((offer) => offer.id),
@@ -360,6 +365,7 @@ export class OfferContents {
       });
       if (said === null) {
         this.logger.warn({ offerId: offer.id, code: 'failed' }, 'offer flights not read');
+        this.#flightsFailedFor(key);
         return null;
       }
       const flights = flightsOf(said);
@@ -370,8 +376,19 @@ export class OfferContents {
         { offerId: offer.id, code: error instanceof SupplierError ? error.code : 'internal' },
         'offer flights not read',
       );
+      this.#flightsFailedFor(key);
       return null;
     }
+  }
+
+  /** Remembers a failed request of flights OFFER_CONTENTS_RETRY_MS: the next lists do not wait for it. */
+  #flightsFailedFor(key: string): void {
+    this.#flightsFailed.delete(key);
+    if (this.#flightsFailed.size >= OFFER_CONTENTS_KEPT) {
+      const [oldest] = this.#flightsFailed.keys();
+      if (oldest !== undefined) this.#flightsFailed.delete(oldest);
+    }
+    this.#flightsFailed.set(key, Date.now() + OFFER_CONTENTS_RETRY_MS);
   }
 
   /** Asks the supplier and keeps a `found` answer; never throws (a failure is `unavailable`). */

@@ -292,6 +292,18 @@ describe('the other cities that sell the direction (stage 10, part 6)', () => {
     expect(none.output).not.toHaveProperty('other_departures');
   });
 
+  it('names them too when nothing was found from the city of the customer', async () => {
+    const { tools } = toolsWith({ ...resultsOf(2), total: 0, offers: [] }, undefined, [
+      'Бишкек',
+      'Алматы',
+    ]);
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    expect(result.output['status']).toBe('nothing_found');
+    expect(result.output['other_departures']).toEqual(['Алматы']);
+  });
+
   it('tells the model when to say them in the rules and in the description of search_tours', () => {
     const { tools } = toolsWith(resultsOf(2), undefined);
     const description = tools.definitions.find((one) => one.name === 'search_tours')!.description;
@@ -299,10 +311,13 @@ describe('the other cities that sell the direction (stage 10, part 6)', () => {
     expect(description).toContain('other_departures — направление продаётся и из этих городов');
     expect(description).toContain('lost_days — время рейсов тура съедает дни отдыха');
     expect(AI_RULES).toContain(
-      '- Время рейсов: lost_days в ответе search_tours или get_offer_details',
+      '- Время рейсов: lost_days в ответе search_tours, choose_offers или get_offer_details',
     );
+    expect(AI_RULES).toContain('Вылет из другого города (other_departures) предлагай не сразу');
     expect(AI_RULES).toContain(
-      'Вылет из другого города (other_departures, departures_with_route) предлагай не сразу',
+      'из его города ничего не нашлось (nothing_found), а other_departures есть — сразу предложи поискать оттуда',
     );
+    expect(AI_RULES).toContain('(no_route — как сказано в его message)');
+    expect(AI_RULES).not.toContain('other_departures, departures_with_route');
   });
 });

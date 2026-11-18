@@ -418,18 +418,28 @@ describe('the flights of a list, one request for the tour most of it has (stage 
     expect(known?.flights.there?.[0]?.number).toBe('VSV 5229');
   });
 
-  it('keeps no failure: a null answer or an error is no flights, and the next list asks again', async () => {
+  it('remembers a failure a minute: a null answer or an error is no flights, and the lists of that minute do not ask again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     let answer: () => Promise<SupplierOfferFlights | null> = () => Promise.resolve(null);
     const { service, asked, warned } = flightsWith(() => answer());
 
     expect(await service.listFlights([A], 1_000, { ask: true })).toBeUndefined();
+    expect(await service.listFlights([A], 1_000, { ask: true })).toBeUndefined();
+    expect(asked).toHaveLength(1);
+
+    vi.setSystemTime(Date.now() + OFFER_CONTENTS_RETRY_MS + 1);
     answer = () =>
       Promise.reject(
         new SupplierError({ code: 'timeout', action: 'FreightMonitor_FREIGHTSBYPACKET' }),
       );
     expect(await service.listFlights([A], 1_000, { ask: true })).toBeUndefined();
-
+    expect(await service.listFlights([A], 1_000, { ask: true })).toBeUndefined();
     expect(asked).toHaveLength(2);
+
+    vi.setSystemTime(Date.now() + OFFER_CONTENTS_RETRY_MS + 1);
+    answer = () => Promise.resolve(FLIGHTS);
+    expect((await service.listFlights([A], 1_000, { ask: true }))?.flights.there).toHaveLength(1);
+    expect(asked).toHaveLength(3);
     expect(warned).toEqual([
       { offerId: A.id, code: 'failed' },
       { offerId: A.id, code: 'timeout' },

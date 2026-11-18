@@ -1815,7 +1815,7 @@ export class AiTools {
         }
         // The other cities the direction is sold from (stage 10, part 6): told, not searched.
         const others =
-          moved === undefined && found.total > 0
+          moved === undefined
             ? (await this.#salesFrom(query.data.country, query.data.departure)).others
             : [];
         const head = {
