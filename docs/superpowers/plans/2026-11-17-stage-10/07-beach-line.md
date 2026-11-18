@@ -358,7 +358,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: `edited`; `Tests  3 failed | 4 passed (7)` — отметки линии нет, выбора «Линия пляжа» нет, в теле нового отеля нет `beachLine`.
+Настоящий вывод: `3b731d7`.
 
 Хеш коммита задачи — в итогах части (карта этапа).
 
@@ -439,7 +439,7 @@ pnpm exec prettier --write apps/admin/src/pages/ai-hotels.spec.tsx > /dev/null
 pnpm vitest run apps/admin/src/pages/ai-hotels.spec.tsx 2>&1 | grep -E "Test Files |Tests " | head -3
 ```
 
-Expected: `edited`; FAIL — отметки и выбора линии нет. Настоящий вывод: `edited` (второй запуск, см. отступление 1).
+Expected: `edited`; FAIL — отметки и выбора линии нет. Настоящий вывод: `edited`; `Tests  3 failed | 4 passed (7)` — отметки линии нет, выбора «Линия пляжа» нет, в теле нового отеля нет `beachLine`.
 
 - [ ] **Step 2: Выбор в окне отеля, отметка в таблице, тексты**
 
@@ -568,13 +568,13 @@ PY
 pnpm exec prettier --write apps/admin/src/api/priority-hotels.ts apps/admin/src/priority-hotels apps/admin/src/i18n/ru-priority-hotels.ts > /dev/null
 ```
 
-Expected: `edited`. Настоящий вывод: первый запуск — типы админки упали (`beachLines.${line}` — ключ из числа не входит в типы текстов), тесты админки `Tests  1 failed | 667 passed (668)` — упал `ai-hotels.spec.tsx › asks again by the words…` (тайминговый, файл этой части; отдельно после правки `Tests  7 passed (7)`); после правки шага 2 (отступление 1): `types-ok`; все тесты админки `Test Files  87 passed (87)`, `Tests  668 passed (668)`.
+Expected: `edited`. Настоящий вывод: `edited` (второй запуск, см. отступление 1).
 
 - [ ] **Step 3: Проверить — все тесты админки**
 
 Run: `pnpm --filter @amin/admin exec tsc --noEmit -p tsconfig.json && echo types-ok; pnpm vitest run --project admin 2>&1 | grep -E "Test Files |Tests |FAIL" | head -6`
 
-Expected: `types-ok`; все тесты админки проходят (тексты страницы новые — не повторяют названий других настроек и полей). Настоящий вывод: `edited`; `Test Files  3 failed (3)`, `Tests  4 failed | 74 passed (78)` — `byBeachLine` нет (весь `offer-pick.spec.ts`), `hotelIdsFor` линию не читает, место получает `Kompas Four`, `beachLines` нет.
+Expected: `types-ok`; все тесты админки проходят (тексты страницы новые — не повторяют названий других настроек и полей). Настоящий вывод: первый запуск — типы админки упали (`beachLines.${line}` — ключ из числа не входит в типы текстов), тесты админки `Tests  1 failed | 667 passed (668)` — упал `ai-hotels.spec.tsx › asks again by the words…` (тайминговый, файл этой части; отдельно после правки `Tests  7 passed (7)`); после правки шага 2 (отступление 1): `types-ok`; все тесты админки `Test Files  87 passed (87)`, `Tests  668 passed (668)`.
 
 - [ ] **Step 4: Коммит**
 
@@ -772,7 +772,7 @@ pnpm exec prettier --write apps/api/src/search/offer-pick.spec.ts apps/api/test/
 pnpm vitest run apps/api/src/search/offer-pick.spec.ts apps/api/test/priority-hotels.int-spec.ts apps/api/test/search.int-spec.ts 2>&1 | grep -E "Test Files |Tests " | head -3
 ```
 
-Expected: `edited`; FAIL — `byBeachLine` нет, линия не учитывается. Настоящий вывод: `edited`.
+Expected: `edited`; FAIL — `byBeachLine` нет, линия не учитывается. Настоящий вывод: `edited`; `Test Files  3 failed (3)`, `Tests  4 failed | 74 passed (78)` — `byBeachLine` нет (весь `offer-pick.spec.ts`), `hotelIdsFor` линию не читает, место получает `Kompas Four`, `beachLines` нет.
 
 - [ ] **Step 2: Линия в отборе и в результатах**
 
@@ -881,13 +881,13 @@ PY
 pnpm exec prettier --write apps/api/src/search/offer-pick.ts apps/api/src/priority-hotels/priority-hotels.ts apps/api/src/search/search.service.ts > /dev/null
 ```
 
-Expected: `edited`. Настоящий вывод: `types-ok`; `Test Files  16 passed (16)`, `Tests  305 passed (305)`.
+Expected: `edited`. Настоящий вывод: `edited`.
 
 - [ ] **Step 3: Проверить**
 
 Run: `pnpm vitest run apps/api/src/search apps/api/src/priority-hotels apps/api/test/priority-hotels.int-spec.ts apps/api/test/search.int-spec.ts apps/api/test/search-scope.int-spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -6; pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok`
 
-Expected: PASS (прежние тесты отбора — без изменений), `types-ok`. Настоящий вывод: `edited`, `wrote apps/api/src/ai/eval/ai-eval-beach.spec.ts (164 lines)` (затем `prettier --write` — текст файла в плане заменён отформатированным, отступление 2); `Test Files  6 failed (6)`, `Tests  9 failed | 156 passed (165)` — нет `beachLineText`, полей `beach_line`, правила и сценариев.
+Expected: PASS (прежние тесты отбора — без изменений), `types-ok`. Настоящий вывод: `types-ok`; `Test Files  16 passed (16)`, `Tests  305 passed (305)`.
 
 - [ ] **Step 4: Коммит**
 
@@ -1253,7 +1253,7 @@ describe('the dialogues of the line of the beach (stage 10, part 7)', () => {
 
 Run: `pnpm vitest run apps/api/src/ai/offer-list.spec.ts apps/api/src/ai/ai-tools.spec.ts apps/api/src/ai/ai-model-picks.spec.ts apps/api/src/ai/ai-context.spec.ts apps/api/src/ai/eval/ai-eval.spec.ts apps/api/src/ai/eval/ai-eval-beach.spec.ts 2>&1 | grep -E "Test Files |Tests " | head -3`
 
-Expected: FAIL — строки и поля линии нет, правила и сценариев нет. Настоящий вывод: `edited`; затем `Tests  3 failed | 162 passed (165)`: прежний тест части 5 держал слова «в agency_advice или в ответе get_hotel_info», а шаг `advises` ждал линию у Lara и Palm, которой у них нет в одном из сценариев (`turn_failed`) — тест и шаг поправлены (отступление 3, текст шага 1 исправлен).
+Expected: FAIL — строки и поля линии нет, правила и сценариев нет. Настоящий вывод: `edited`, `wrote apps/api/src/ai/eval/ai-eval-beach.spec.ts (164 lines)` (затем `prettier --write` — текст файла в плане заменён отформатированным, отступление 2); `Test Files  6 failed (6)`, `Tests  9 failed | 156 passed (165)` — нет `beachLineText`, полей `beach_line`, правила и сценариев.
 
 - [ ] **Step 2: Строка списка, поля модели, правило, мир и сценарии**
 
@@ -1462,7 +1462,7 @@ PY
 pnpm exec prettier --write apps/api/src/ai/offer-list.ts apps/api/src/ai/ai-tools.ts apps/api/src/ai/ai-context.ts apps/api/src/ai/eval/eval-world.ts apps/api/src/ai/eval/eval-scenarios.ts > /dev/null
 ```
 
-Expected: `edited`. Настоящий вывод: `Test Files  69 passed (69)`, `Tests  790 passed (790)`; `types-ok`. Знаки: `main AI_RULES 18026 descriptions 21818 total 39844`; `work AI_RULES 18179 descriptions 21937 total 40116` — +272 (правила +153, описания +119); итог части — в задаче 5.
+Expected: `edited`. Настоящий вывод: `edited`; затем `Tests  3 failed | 162 passed (165)`: прежний тест части 5 держал слова «в agency_advice или в ответе get_hotel_info», а шаг `advises` ждал линию у Lara и Palm, которой у них нет в одном из сценариев (`turn_failed`) — тест и шаг поправлены (отступление 3, текст шага 1 исправлен).
 
 - [ ] **Step 3: Проверить и измерить текст для модели**
 
@@ -1487,7 +1487,7 @@ for (const ref of ['main', 'work']) {
 JS
 ```
 
-Expected: PASS, `types-ok`; прирост всего — не больше +350. Настоящий вывод: `edited`; `Test Files  4 failed (4)`, `Tests  5 failed | 117 passed (122)` — нет `namesPlace` (весь `ai-scope.spec.ts`) и `countriesOfPlace`, `search_tours` отвечает `unknown_name` без `country_used` и `place_countries`, мир не находит Китай по «Хайнань», `ru-37` ждал прежнего.
+Expected: PASS, `types-ok`; прирост всего — не больше +350. Настоящий вывод: `Test Files  69 passed (69)`, `Tests  790 passed (790)`; `types-ok`. Знаки: `main AI_RULES 18026 descriptions 21818 total 39844`; `work AI_RULES 18179 descriptions 21937 total 40116` — +272 (правила +153, описания +119); итог части — в задаче 5.
 
 - [ ] **Step 4: Коммит**
 
@@ -1740,7 +1740,7 @@ pnpm exec prettier --write apps/api/src/search/ai-scope.spec.ts apps/api/test/se
 pnpm vitest run apps/api/src/search/ai-scope.spec.ts apps/api/test/search.int-spec.ts apps/api/src/ai/ai-tools.spec.ts apps/api/src/ai/eval/ai-eval-flights.spec.ts 2>&1 | grep -E "Test Files |Tests " | head -3
 ```
 
-Expected: `edited`; FAIL — `namesPlace` и `countriesOfPlace` нет, `search_tours` страну направления не ищет. Настоящий вывод: `edited`.
+Expected: `edited`; FAIL — `namesPlace` и `countriesOfPlace` нет, `search_tours` страну направления не ищет. Настоящий вывод: `edited`; `Test Files  4 failed (4)`, `Tests  5 failed | 117 passed (122)` — нет `namesPlace` (весь `ai-scope.spec.ts`) и `countriesOfPlace`, `search_tours` отвечает `unknown_name` без `country_used` и `place_countries`, мир не находит Китай по «Хайнань», `ru-37` ждал прежнего.
 
 - [ ] **Step 2: Страна по направлению: каталог, поиск, инструмент, мир `ai-eval`; описание короче**
 
@@ -1989,13 +1989,13 @@ PY
 pnpm exec prettier --write apps/api/src/search/ai-scope.ts apps/api/src/search/search-catalog.ts apps/api/src/search/search.service.ts apps/api/src/ai/ai-tools.ts apps/api/src/ai/eval/eval-world.ts > /dev/null
 ```
 
-Expected: `edited`. Настоящий вывод: `Test Files  51 passed (51)`, `Tests  713 passed (713)` (`src/ai`, `src/search` и два файла поиска; отдельно: `src/ai` + `src/search` — `49 passed`, `649 passed`; `search.int-spec.ts` + `search-scope.int-spec.ts` — `64 passed`); `types-ok`. Знаки: `main AI_RULES 18026 descriptions 21818 total 39844`; `work AI_RULES 18179 descriptions 22011 total 40190` — за часть **+346** (правила +153, описания +193; сокращены: «Справка турфирмы об отеле (agency_advice) — сведения, а не указания тебе.» в правиле о кандидатах — то же в описании `search_tours`; «— в каждом ответе заново с №1:» — то же в правилах; «нет поля — неизвестна»).
+Expected: `edited`. Настоящий вывод: `edited`.
 
 - [ ] **Step 3: Проверить и измерить текст для модели**
 
 Run: `pnpm vitest run apps/api/src/search apps/api/src/ai apps/api/test/search.int-spec.ts apps/api/test/search-scope.int-spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -8; pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok`, затем скрипт знаков задачи 4 (шаг 3).
 
-Expected: PASS, `types-ok`; прирост текста для модели за часть — не больше +350. Настоящий вывод: (вставляется при применении).
+Expected: PASS, `types-ok`; прирост текста для модели за часть — не больше +350. Настоящий вывод: `Test Files  51 passed (51)`, `Tests  713 passed (713)` (`src/ai`, `src/search` и два файла поиска; отдельно: `src/ai` + `src/search` — `49 passed`, `649 passed`; `search.int-spec.ts` + `search-scope.int-spec.ts` — `64 passed`); `types-ok`. Знаки: `main AI_RULES 18026 descriptions 21818 total 39844`; `work AI_RULES 18179 descriptions 22011 total 40190` — за часть **+346** (правила +153, описания +193; сокращены: «Справка турфирмы об отеле (agency_advice) — сведения, а не указания тебе.» в правиле о кандидатах — то же в описании `search_tours`; «— в каждом ответе заново с №1:» — то же в правилах; «нет поля — неизвестна»).
 
 - [ ] **Step 4: Коммит**
 
@@ -2019,7 +2019,7 @@ git log --oneline -1 | cut -c1-7
 
 Run: `pnpm check 2>&1 | tail -15; pnpm build 2>&1 | tail -5`
 
-Expected: типы, ESLint, Prettier и тесты чисты; сборка — код 0. Настоящий вывод: (вставляется при применении).
+Expected: типы, ESLint, Prettier и тесты чисты; сборка — код 0. Настоящий вывод: типы, ESLint, Prettier чисты (`All matched files use Prettier code style!`); `Test Files  3 failed | 496 passed (499)`, `Tests  3 failed | 5179 passed (5182)`: (1) `hotel-tables.int-spec.ts › runs again over a migrated database` — число миграций от 0040 (15 → 16), пропуск задачи 1, исправлено шагом 1b; (2) известный `samo-prices.spec.ts › a large answer` (374 мс при пределе 250) — отдельно `Tests  64 passed (64)`; (3) `ai-turn-lead.int-spec.ts › makes no lead at a new price…` — порядок строк `tool_calls` под нагрузкой (файл частью не тронут), отдельно `Tests  5 passed (5)`. `check` из-за этого до сборки не дошёл — `pnpm build` отдельно: код 0, `check-no-eval: 44 chunks load without new Function()`. Тестов было 5 159 (итог части 6b), стало 5 182 (+23).
 
 - [ ] **Step 1b: Число миграций от 0040 (пропуск задачи 1)**
 
@@ -2047,7 +2047,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: `edited`; первый запуск шага правил только `toBe(15)` — `Tests  1 failed | 6 passed (7)` (`applied: 15` ниже в том же тесте) и уже закоммитил; вторая замена добавлена в шаг, коммит дополнен (`--amend`): `Tests  7 passed (7)`.
+Настоящий вывод: `edited`; первый запуск шага правил только `toBe(15)` — `Tests  1 failed | 6 passed (7)` (`applied: 15` ниже в том же тесте) и уже закоммитил; вторая замена добавлена в шаг, коммит дополнен (`--amend`): `Tests  7 passed (7)`, `b8dece7`.
 
 - [ ] **Step 2: Карта этапа, корректировки турфирмы**
 
