@@ -104,6 +104,14 @@ describe('the key of the cache of a search of one hotel (stage 9, part 1)', () =
   });
 });
 
+describe('the key of the cache of the AI’s search with the agency’s hotels (stage 10, part 2)', () => {
+  it('differs from the plain search of the same request, and is the same for the same request', () => {
+    expect(queryHash(QUERY, undefined, true)).not.toBe(queryHash(QUERY));
+    expect(queryHash(QUERY, undefined, false)).toBe(queryHash(QUERY));
+    expect(queryHash({ ...QUERY }, undefined, true)).toBe(queryHash(QUERY, undefined, true));
+  });
+});
+
 describe('dates', () => {
   it('tells a trip with the night of the New Year in it: the 31st of December before the return (stage 9, part 3)', () => {
     expect(spansNewYear('2026-12-25', 7)).toBe(true);

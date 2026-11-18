@@ -47,6 +47,7 @@ import {
 import { isBlockTour } from '../destinations/destination-calendar.js';
 import { readOfferRaw } from './offer-details.js';
 import {
+  cheaperBesides,
   FAMILY_PARTY,
   FAMILY_ROOM,
   type PickCandidate,
@@ -132,10 +133,21 @@ interface RequestOutcome {
   busy?: boolean;
 }
 
+/**
+ * What the request of the hotels of the agency's list of one window ended with (stage 10, part 2):
+ * the offers of the hotels asked; its failure is no failure of the search.
+ */
+interface AgencyOutcome {
+  offers: SupplierOffer[];
+  error?: SupplierErrorKind;
+}
+
 /** What one supplier gave a search. */
 interface SupplierOutcome {
   plan: SupplierPlan;
   requests: RequestOutcome[];
+  /** The requests of the hotels of the agency's list (stage 10, part 2), one a window at most. */
+  agency: AgencyOutcome[];
 }
 
 /**
@@ -147,7 +159,8 @@ interface SupplierOutcome {
  * range was not searched), leaves a failing supplier out and marks the results partial, turns
  * the answers into offers with som prices, drops what cannot be sold or does not fit, sorts by
  * price and stores the search with every offer. A complete result is reused for the same request
- * for `search.cacheMinutes`.
+ * for `search.cacheMinutes`. The AI's search asks each supplier, once a window answered, for the
+ * hotels of the agency's list apart, within the limit of requests (stage 10, part 2: #askAgency).
  */
 /** The rating of the AI's «top rated» hotels (part 5i): 8 out of 10, in tenths. */
 export const PREFERRED_REVIEW_SCORE = 80;
@@ -178,8 +191,26 @@ export interface AiCandidates {
   putBack: Record<string, PutBackReason>;
 }
 
-/** The results of the AI's search with the candidates of its list (`SearchOptions.candidates`). */
-export type AiSearchResults = SearchResults & { candidates?: AiCandidates };
+/**
+ * The cheapest offer of a search beside an AI's list of the agency's hotels only (stage 10, part 2:
+ * the model says there are cheaper ones and offers them): its price and resort, never its hotel —
+ * it is not in the list.
+ */
+export interface CheapestOther {
+  price: number;
+  currency: string;
+  priceKgs: number | null;
+  resort: string;
+}
+
+/**
+ * The results of the AI's search with the candidates of its list (`SearchOptions.candidates`) and
+ * the cheapest offer beside a list of the agency's hotels only (stage 10, part 2).
+ */
+export type AiSearchResults = SearchResults & {
+  candidates?: AiCandidates;
+  cheapestOther?: CheapestOther;
+};
 /** What a search answers: the AI's results may have the candidates of its list (stage 9, part 7). */
 export type AiSearchResponse = Exclude<SearchResponse, { kind: 'results' }> | AiSearchResults;
 
@@ -206,7 +237,9 @@ export class SearchService {
     @Inject(HotelMatches) private readonly hotels: Pick<HotelMatches, 'canonicalMany'>,
     @Inject(KompasPages) private readonly pages: Pick<KompasPages, 'rememberPages'>,
     @Inject(HotelLinks) private readonly links: Pick<HotelLinks, 'linksFor'>,
-    @Inject(PriorityHotels) private readonly priority: Pick<PriorityHotels, 'marksFor'>,
+    @Inject(PriorityHotels)
+    private readonly priority: Pick<PriorityHotels, 'marksFor'> &
+      Partial<Pick<PriorityHotels, 'hotelIdsFor'>>,
     @Inject(OfferStudy) private readonly study: Pick<OfferStudy, 'study'>,
   ) {}
 
@@ -241,6 +274,10 @@ export class SearchService {
       ]);
     }
     const pageSize = options.pageSize ?? SEARCH_PAGE_SIZE;
+    // The AI's search asks for the hotels of the agency's list too (stage 10, part 2): a key of its
+    // own in the cache — the panel's search of the same request, without them, is never reused for
+    // it, nor it for the panel's.
+    const agencyAsked = options.forAi === true && options.hotel === undefined;
     const hash = queryHash(
       query,
       options.hotel === undefined
@@ -249,6 +286,7 @@ export class SearchService {
             key: options.hotel.key,
             ...(options.hotel.windows === undefined ? {} : { windows: options.hotel.windows }),
           },
+      agencyAsked,
     );
     const cacheMinutes = await this.settings.get('search.cacheMinutes');
     if (cacheMinutes > 0) {
@@ -285,16 +323,28 @@ export class SearchService {
       left: given === undefined ? share.spare : Math.max(0, limit - given.length * asked.length),
     };
     const deadline = AbortSignal.timeout(this.deadlineMs);
+    const searched = asked.slice(0, share.suppliers);
+    // Read while the windows are asked: the request of the agency's hotels waits for its window.
+    const agencyIds = agencyAsked ? this.#agencyIds(query, searched) : undefined;
     const outcomes = await Promise.all(
-      asked
-        .slice(0, share.suppliers)
-        .map((one) => this.#askSupplier(one, query, windows, spare, deadline, hotelIds.get(one))),
+      searched.map((one) =>
+        this.#askSupplier(
+          one,
+          query,
+          windows,
+          spare,
+          deadline,
+          hotelIds.get(one),
+          agencyIds?.then((found) => found.get(one.supplier.id)),
+        ),
+      ),
     );
 
     const records: OfferRecord[] = [];
     const kept = new Map<string, number>();
     for (const outcome of outcomes) {
-      for (const request of outcome.requests) {
+      // The windows' offers and those of the agency's hotels asked apart (stage 10, part 2) alike.
+      for (const request of [...outcome.requests, ...outcome.agency]) {
         for (const offer of request.offers) {
           // A supplier may answer a search of one hotel with others too: they are not asked for.
           const own = hotelIds.get(outcome.plan);
@@ -356,6 +406,16 @@ export class SearchService {
         status.outcome === 'failed' ||
         status.skipReason === 'request_cap',
     );
+    // The requests of the agency's hotels, in numbers (stage 10, part 2): their failures are no
+    // supplier's outcome.
+    const agencyLog = outcomes
+      .filter((outcome) => outcome.agency.length > 0)
+      .map((outcome) => ({
+        supplier: outcome.plan.supplier.code,
+        requests: outcome.agency.length,
+        offers: outcome.agency.reduce((sum, one) => sum + one.offers.length, 0),
+        failed: outcome.agency.filter((one) => one.error !== undefined).length,
+      }));
     const search = await this.store.save({
       ...(options.managerId === undefined ? {} : { managerId: options.managerId }),
       ...(options.conversationId === undefined ? {} : { conversationId: options.conversationId }),
@@ -380,6 +440,7 @@ export class SearchService {
           error: status.error,
           busy: status.busy,
         })),
+        ...(agencyLog.length === 0 ? {} : { agency: agencyLog }),
       },
       'search done',
     );
@@ -426,7 +487,10 @@ export class SearchService {
     return this.#storedList(search, offers, options.conversationId, performance.now());
   }
 
-  /** Every window of the dates at one supplier, at once (its transport keeps them in line). */
+  /**
+   * Every window of the dates at one supplier, at once (its transport keeps them in line); once a
+   * window answered, the hotels of the agency's list of it apart (`agencyIds`, #askAgency).
+   */
   async #askSupplier(
     plan: SupplierPlan,
     query: SearchQuery,
@@ -434,13 +498,87 @@ export class SearchService {
     spare: { left: number },
     deadline: AbortSignal,
     hotelIds?: readonly string[],
+    agencyIds?: Promise<readonly string[] | undefined>,
   ): Promise<SupplierOutcome> {
-    const requests = await Promise.all(
-      windows.map((checkIn) =>
-        this.#ask(plan, query, { checkIn, nights: query.nights }, spare, deadline, hotelIds),
-      ),
+    const asked = await Promise.all(
+      windows.map(async (checkIn) => {
+        const range = { checkIn, nights: query.nights };
+        const window = await this.#ask(plan, query, range, spare, deadline, hotelIds);
+        const agency =
+          agencyIds === undefined
+            ? undefined
+            : await this.#askAgency(plan, query, range, window, spare, deadline, agencyIds);
+        return { window, agency };
+      }),
     );
-    return { plan, requests };
+    return {
+      plan,
+      requests: asked.map((one) => one.window),
+      agency: asked.flatMap((one) => (one.agency === undefined ? [] : [one.agency])),
+    };
+  }
+
+  /**
+   * The hotels of the agency's list of one window at one supplier, asked apart (stage 10, part 2:
+   * the page read has the cheapest hundred hotels, the agency's are dearer): only after the window
+   * answered with offers — a window failed, narrowed or empty asks nothing more —, within the limit
+   * of requests (none left: not asked — the windows and their repeats have it first) and the
+   * deadline of the search, the cheapest price of each hotel; only the hotels asked are kept. A
+   * failure is the request's own: the search goes on as if it was not asked.
+   */
+  async #askAgency(
+    plan: SupplierPlan,
+    query: SearchQuery,
+    range: RequestRange,
+    window: RequestOutcome,
+    spare: { left: number },
+    deadline: AbortSignal,
+    agencyIds: Promise<readonly string[] | undefined>,
+  ): Promise<AgencyOutcome | undefined> {
+    if (window.error !== undefined || window.narrowed || window.offers.length === 0) {
+      return undefined;
+    }
+    const ids = await agencyIds;
+    if (ids === undefined || ids.length === 0 || spare.left === 0 || deadline.aborted) {
+      return undefined;
+    }
+    spare.left -= 1;
+    const got = await this.#request(plan, query, range, deadline, ids, true);
+    const own = new Set(ids);
+    return {
+      offers: got.offers.filter((offer) => own.has(offer.hotelExternalId)),
+      ...(got.error === undefined ? {} : { error: got.error }),
+    };
+  }
+
+  /**
+   * The hotels of the agency's list each supplier of a search is asked for apart (stage 10, part 2:
+   * PriorityHotels.hotelIdsFor), by the supplier's id: only a supplier that searches by hotel.
+   * Unread — none: the search goes as before.
+   */
+  async #agencyIds(
+    query: SearchQuery,
+    plans: readonly SupplierPlan[],
+  ): Promise<Map<string, string[]>> {
+    const byHotel = plans.filter((plan) => plan.adapter.capabilities.has('hotelSearch'));
+    if (byHotel.length === 0 || this.priority.hotelIdsFor === undefined) return new Map();
+    try {
+      return await this.priority.hotelIdsFor(
+        query.country,
+        byHotel.map((plan) => ({
+          supplierId: plan.supplier.id,
+          countryId: plan.countryId,
+          resortIds: plan.resortIds,
+        })),
+        query.childrenAges,
+      );
+    } catch (error) {
+      this.logger.warn(
+        { err: error },
+        'the agency hotels to ask were not read: the search goes without them',
+      );
+      return new Map();
+    }
   }
 
   /**
@@ -472,6 +610,7 @@ export class SearchService {
     range: RequestRange,
     deadline: AbortSignal,
     hotelIds?: readonly string[],
+    cheapestOfHotel = false,
   ): Promise<{ offers: SupplierOffer[]; error?: SupplierErrorKind; busy?: boolean }> {
     try {
       const listing = await plan.adapter.searchOffers(
@@ -486,6 +625,7 @@ export class SearchService {
           adults: query.adults,
           childrenAges: query.childrenAges,
           ...(hotelIds === undefined ? {} : { hotelIds }),
+          ...(cheapestOfHotel ? { cheapestOfHotel: true } : {}),
         },
         1,
         { signal: deadline },
@@ -530,10 +670,11 @@ export class SearchService {
               agencyNotes: undefined,
               choices: undefined,
               candidates: undefined,
+              cheapestOther: undefined,
             })),
       this.#missingRates(search),
     ]);
-    const { offers, picks, agencyNotes, choices, candidates } = page;
+    const { offers, picks, agencyNotes, choices, candidates, cheapestOther } = page;
     // The candidates have the offers of the list among them (stage 9, part 7).
     const links = await this.links.linksFor(candidates?.offers ?? offers, {
       ensure: options.forAi === true,
@@ -570,6 +711,16 @@ export class SearchService {
               })),
             },
           }),
+      ...(cheapestOther === undefined
+        ? {}
+        : {
+            cheapestOther: {
+              price: cheapestOther.price,
+              currency: cheapestOther.currency,
+              priceKgs: cheapestOther.priceKgs,
+              resort: cheapestOther.resortName,
+            },
+          }),
     };
   }
 
@@ -583,7 +734,8 @@ export class SearchService {
    * AI is told of it (`choices`); a list with a variant is stored as a search of its own. Stage 9,
    * part 7 (`withCandidates`): the candidates of the list the model chooses from as well
    * (pickCandidates over a shortlist of `search.studyHotels` places), what the AI is told of each of
-   * them, and the code's list not stored — aiList stores the list shown.
+   * them, and the code's list not stored — aiList stores the list shown. Stage 10, part 2: a list
+   * of the agency's hotels only tells the cheapest offer beside it (cheaperBesides).
    */
   async #aiPage(
     search: Search,
@@ -596,6 +748,8 @@ export class SearchService {
     agencyNotes: Record<string, string>;
     choices: Record<string, OfferChoice>;
     candidates?: Omit<AiCandidates, 'offers'> & { offers: StoredOffer[] };
+    /** The cheapest offer beside a list of the agency's hotels only (stage 10, part 2). */
+    cheapestOther?: StoredOffer;
   }> {
     const started = performance.now();
     const [marks, agencyPlaces, studyHotels] = await Promise.all([
@@ -672,11 +826,13 @@ export class SearchService {
         if (one.required !== null) required[id] = one.required;
         if (one.putBack !== null) putBack[id] = one.putBack;
       }
+      const cheaper = cheaperBesides(all, options, list);
       return {
         offers: list.map(({ offer }) => offer.stored),
         picks,
         agencyNotes,
         choices,
+        ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
         candidates: {
           offers: candidates.map(({ offer }) => offer.stored),
           list: list.map(({ offer }) => offer.stored.id),
@@ -706,7 +862,14 @@ export class SearchService {
       if (hit !== undefined) agencyNotes[id] = hit.note;
       if (offer.choice !== undefined) choices[id] = offer.choice;
     });
-    return { offers, picks, agencyNotes, choices };
+    const cheaper = cheaperBesides(all, options, picked);
+    return {
+      offers,
+      picks,
+      agencyNotes,
+      choices,
+      ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
+    };
   }
 
   /**
@@ -846,7 +1009,10 @@ function statusOf(
   return {
     ...base,
     outcome: complete ? 'ok' : failed.length === outcome.requests.length ? 'failed' : 'partial',
-    requests: outcome.requests.reduce((sum, request) => sum + request.requests, 0),
+    // The requests of the agency's hotels were sent too (stage 10, part 2); their failures are not
+    // the supplier's outcome.
+    requests:
+      outcome.requests.reduce((sum, request) => sum + request.requests, 0) + outcome.agency.length,
     narrowed,
     error: (own[0] ?? failed[0])?.error ?? null,
     busy: failed.length > 0 && own.length === 0,

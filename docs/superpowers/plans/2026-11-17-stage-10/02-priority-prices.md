@@ -955,7 +955,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (заполняется при применении).
+Настоящий вывод: `5aee01c`.
 
 ---
 ### Task 5: Запрос отелей турфирмы в поиске AI, ключ кэша, самая дешёвая цена рядом
@@ -1340,7 +1340,7 @@ describe('the agency hotels asked apart', () => {
 
 Run: `pnpm vitest run apps/api/src/search/search-plan.spec.ts apps/api/test/search-agency.int-spec.ts 2>&1 | grep -E "Tests |FAIL|×" | head -12`
 
-Expected: FAIL — запроса справочника нет, ключ кэша один. Настоящий вывод: (заполняется при применении).
+Expected: FAIL — запроса справочника нет, ключ кэша один. Настоящий вывод: `Tests  6 failed | 33 passed (39)` — тест ключа кэша и 5 из 6 тестов `search-agency.int-spec.ts` (тест «limit / window failed» проходит и до кода: запросов справочника ещё нет).
 
 - [ ] **Step 2: Ключ кэша и запрос отелей турфирмы**
 
@@ -1758,13 +1758,13 @@ print('edited')
 PY
 ```
 
-Expected: `edited`. Настоящий вывод: (заполняется при применении).
+Expected: `edited`. Настоящий вывод: `edited`.
 
 - [ ] **Step 3: Проверить**
 
 Run: `pnpm vitest run apps/api/src/search/search-plan.spec.ts apps/api/test/search-agency.int-spec.ts apps/api/test/search.int-spec.ts apps/api/test/search-budget.int-spec.ts apps/api/test/priority-hotels.int-spec.ts && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json`
 
-Expected: PASS. Настоящий вывод: (заполняется при применении).
+Expected: PASS. Настоящий вывод: `Test Files  5 passed (5)`, `Tests  92 passed (92)` (старые тесты поиска и подборки этапов 9–10 не менялись); типы — код 0; Prettier и ESLint — чисто.
 
 - [ ] **Step 4: Коммит**
 
