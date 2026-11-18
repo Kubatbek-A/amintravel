@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PRIORITY_HOTEL_BEACH_LINES,
   PRIORITY_HOTEL_KINDS,
   PRIORITY_HOTEL_MARKS,
   PRIORITY_HOTEL_NOTE_MAX,
@@ -34,6 +35,7 @@ describe('the contracts of the agency hotels', () => {
       first: false,
       last: false,
       adultsOnlyFrom: null,
+      beachLine: null,
       note: null,
       active: true,
     });
@@ -54,6 +56,21 @@ describe('the contracts of the agency hotels', () => {
     expect(PriorityHotelInputSchema.safeParse({ ...hotel, adultsOnlyFrom: 0 }).success).toBe(false);
     expect(PriorityHotelInputSchema.safeParse({ ...hotel, adultsOnlyFrom: 18 }).success).toBe(true);
     expect(PriorityHotelInputSchema.safeParse({ ...hotel, other: 1 }).success).toBe(false);
+  });
+
+  it('takes the line of the beach of a hotel, 1 to 3, never of a chain (stage 10, part 7)', () => {
+    const hotel = { country: 'Турция', name: 'LAGO HOTEL' };
+    expect(PRIORITY_HOTEL_BEACH_LINES).toEqual([1, 2, 3]);
+    expect(PriorityHotelInputSchema.parse({ ...hotel, beachLine: 1 }).beachLine).toBe(1);
+    for (const beachLine of [0, 4, 1.5, '1']) {
+      expect(PriorityHotelInputSchema.safeParse({ ...hotel, beachLine }).success).toBe(false);
+    }
+    expect(
+      PriorityHotelInputSchema.safeParse({ ...hotel, kind: 'chain', beachLine: 2 }).success,
+    ).toBe(false);
+    expect(
+      PriorityHotelInputSchema.safeParse({ ...hotel, kind: 'chain', beachLine: null }).success,
+    ).toBe(true);
   });
 
   it('reads the filters of the list from the address', () => {

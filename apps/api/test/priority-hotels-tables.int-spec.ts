@@ -222,6 +222,13 @@ describe('the table of the agency hotels', () => {
       'priority_hotels_age_check',
     );
     expect(await insert('country, name', `'Турция', ''`)).toBe('priority_hotels_texts_check');
+    // The line of the beach (stage 10, part 7): 1 to 3, of a hotel only.
+    expect(await insert('country, name, beach_line', `'Турция', 'X', 4`)).toBe(
+      'priority_hotels_beach_line_check',
+    );
+    expect(await insert('country, name, kind, beach_line', `'Турция', 'X', 'chain', 1`)).toBe(
+      'priority_hotels_beach_line_check',
+    );
     expect(
       await insert('country, name, aliases', `'Турция', 'X', ARRAY['a','b','c','d','e','f']`),
     ).toBe('priority_hotels_aliases_check');
@@ -235,6 +242,9 @@ describe('the table of the agency hotels', () => {
   it('runs again without writing a row: neither one deleted nor one changed comes back', async () => {
     await client.query(`DELETE FROM priority_hotels WHERE name = 'LAGO HOTEL'`);
     await client.query(`UPDATE priority_hotels SET note = 'правка менеджера' WHERE name = 'RIXOS'`);
+    await client.query(
+      `UPDATE priority_hotels SET beach_line = 1 WHERE name = 'CORENDON PLAYA KEMER'`,
+    );
     const before = (await client.query('SELECT count(*)::int AS rows FROM priority_hotels')).rows;
 
     const reopened = await reopenMigrationsFrom(client, '0053_priority_hotels');
@@ -244,6 +254,13 @@ describe('the table of the agency hotels', () => {
       before,
     );
     expect(await rowOf('Турция', 'RIXOS')).toMatchObject({ note: 'правка менеджера' });
+    expect(
+      (
+        await client.query(
+          `SELECT beach_line FROM priority_hotels WHERE name = 'CORENDON PLAYA KEMER'`,
+        )
+      ).rows,
+    ).toEqual([{ beach_line: 1 }]);
     expect(await rowOf('Турция', 'LAGO HOTEL')).toBeUndefined();
   });
 });

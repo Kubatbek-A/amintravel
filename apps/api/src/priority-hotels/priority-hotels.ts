@@ -11,6 +11,8 @@ import { agencyNote, markOf, PriorityMatcher, type PriorityRow } from './priorit
 export interface PriorityHit {
   mark: PriorityHotelMark;
   adultsOnlyFrom: number | null;
+  /** The line of the beach (stage 10, part 7); null — not known. */
+  beachLine: number | null;
   /** For the model (`agency_advice`): agencyNote. */
   note: string;
 }
@@ -53,6 +55,7 @@ const ROW = {
   last: priorityHotels.last,
   segment: priorityHotels.segment,
   adultsOnlyFrom: priorityHotels.adultsOnlyFrom,
+  beachLine: priorityHotels.beachLine,
   note: priorityHotels.note,
 };
 
@@ -142,6 +145,7 @@ export class PriorityHotels {
       marks.set(key, {
         mark: markOf(row),
         adultsOnlyFrom: row.adultsOnlyFrom,
+        beachLine: row.beachLine,
         note: agencyNote(row),
       });
     }

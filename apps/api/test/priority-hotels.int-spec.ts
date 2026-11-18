@@ -71,21 +71,25 @@ describe('the agency hotels of a search', () => {
       k1: {
         mark: 'first',
         adultsOnlyFrom: null,
+        beachLine: null,
         note: 'турфирма советует в первую очередь; средний и выше среднего; молодёжный отель',
       },
       k2: {
         mark: 'first',
         adultsOnlyFrom: null,
+        beachLine: null,
         note: 'турфирма советует в первую очередь; премиум',
       },
       k4: {
         mark: 'last',
         adultsOnlyFrom: null,
+        beachLine: null,
         note: 'турфирма советует в последнюю очередь; премиум; устаревший',
       },
       k5: {
         mark: 'listed',
         adultsOnlyFrom: 18,
+        beachLine: null,
         note: 'турфирма советует; средний и выше среднего; только для взрослых, с 18 лет',
       },
     });
@@ -104,6 +108,26 @@ describe('the agency hotels of a search', () => {
     expect((await service.marksFor('UAE', [{ key: 'k', name: 'Burj Al Arab' }])).size).toBe(0);
     expect((await service.marksFor('ОАЭ', [{ key: 'k', name: 'Burj Al Arab' }])).size).toBe(1);
     expect(await service.marksFor('Турция', [])).toEqual(new Map());
+  });
+
+  it('gives the line of the beach of a hotel of the list (stage 10, part 7)', async () => {
+    await db
+      .update(priorityHotels)
+      .set({ beachLine: 1 })
+      .where(eq(priorityHotels.name, 'CORENDON PLAYA KEMER'));
+    try {
+      const marks = await service.marksFor('Турция', [
+        { key: 'k1', name: 'Corendon Playa Kemer' },
+        { key: 'k2', name: 'Lago Hotel' },
+      ]);
+      expect(marks.get('k1')?.beachLine).toBe(1);
+      expect(marks.get('k2')?.beachLine).toBeNull();
+    } finally {
+      await db
+        .update(priorityHotels)
+        .set({ beachLine: null })
+        .where(eq(priorityHotels.name, 'CORENDON PLAYA KEMER'));
+    }
   });
 
   it('takes the surest match of the names of one hotel: its own row before its chain', async () => {

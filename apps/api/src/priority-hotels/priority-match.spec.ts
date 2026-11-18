@@ -14,6 +14,7 @@ const row = (name: string, extra: Partial<PriorityRow> = {}): PriorityRow => {
     last: false,
     segment: null,
     adultsOnlyFrom: null,
+    beachLine: null,
     note: null,
     ...extra,
   };

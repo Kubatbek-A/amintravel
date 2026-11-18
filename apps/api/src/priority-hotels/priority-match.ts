@@ -33,6 +33,8 @@ export interface PriorityRow {
   last: boolean;
   segment: PriorityHotelSegment | null;
   adultsOnlyFrom: number | null;
+  /** The line of the beach (stage 10, part 7): 1 — the first, 2, 3 — farther; null — not known. */
+  beachLine: number | null;
   note: string | null;
 }
 
