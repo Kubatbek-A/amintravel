@@ -58,6 +58,7 @@ const SEARCH = {
   new_year: false,
   direction: null,
   cheaper: false,
+  rooms: null,
 };
 
 /** The outputs of the functions in a request, parsed. */

@@ -142,6 +142,7 @@ describe('the tools of the AI', () => {
     new_year: false,
     direction: null,
     cheaper: false,
+    rooms: null,
   };
   const searchTours = (
     conversationId: string,

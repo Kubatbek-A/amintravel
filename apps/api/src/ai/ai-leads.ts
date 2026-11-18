@@ -1,4 +1,4 @@
-import type { RecheckResponse } from '@amin/contracts';
+import { LEAD_NOTE_MAX, type RecheckResponse } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq } from 'drizzle-orm';
 import { InjectPinoLogger } from 'nestjs-pino';
@@ -18,6 +18,8 @@ import {
 import { OfferRecheck } from '../search/offer-recheck.service.js';
 import { formatMoney } from './ai-format.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
+import { partyWords } from './offer-list.js';
+import { type RoomPart, roomsOf, roomsRecheck } from './room-search.js';
 
 /** The longest name a lead keeps (`leads_customer_name_check`). */
 export const LEAD_NAME_MAX = 200;
@@ -81,6 +83,28 @@ interface Checked {
   priceKgs: number | null;
 }
 
+/**
+ * The rooms of a lead of a variant of several rooms, for its manager (stage 10, part 13): the note
+ * of the lead — the sum, then a line a room with its party, room, meal and price of the search.
+ */
+export function roomsNote(
+  parts: readonly RoomPart[],
+  price: number,
+  currency: string,
+  changed: boolean,
+): string {
+  const head = `Номера (${parts.length}), всего ${formatMoney(price, currency)}${changed ? ' (после перепроверки; цены номеров — при подборе)' : ''}:`;
+  return [
+    head,
+    ...parts.map(
+      (part, at) =>
+        `${at + 1}) ${partyWords(part.adults, part.childrenAges)} — ${[part.room, part.meal].filter((one) => one !== '').join(', ')} — ${formatMoney(part.price, part.currency)}`,
+    ),
+  ]
+    .join('\n')
+    .slice(0, LEAD_NOTE_MAX);
+}
+
 /** A price as the customer and the model may write it: no spaces, one case. */
 const sameMoney = (a: string, b: string): boolean =>
   a.replace(/\s/g, '').toUpperCase() === b.replace(/\s/g, '').toUpperCase();
@@ -116,7 +140,12 @@ export class AiLeads {
     const before = await this.#existing(request.conversationId, offer.id);
     if (before !== undefined) return before;
 
-    const answer = await this.offers.recheck(offer.id);
+    // A variant of several rooms (stage 10, part 13): each room's offer is rechecked.
+    const parts = roomsOf(offer.raw);
+    const answer =
+      parts === undefined
+        ? await this.offers.recheck(offer.id)
+        : await this.#recheckRooms(offer, parts);
     const checked = answer === undefined ? undefined : this.#checked(offer, answer, request);
     if (checked === undefined || checked === 'unavailable') {
       this.logger.info(
@@ -134,7 +163,16 @@ export class AiLeads {
     }
     if ('newPrice' in checked) return checked;
     try {
-      const outcome = await this.#store(request, offer, checked);
+      const note =
+        parts === undefined
+          ? undefined
+          : roomsNote(
+              parts,
+              checked.priceAtRecheck ?? offer.price,
+              offer.currency,
+              checked.recheck === 'changed',
+            );
+      const outcome = await this.#store(request, offer, checked, note);
       if (outcome.kind === 'created') {
         this.logger.info(
           {
@@ -152,6 +190,22 @@ export class AiLeads {
       if (findPgError(error)?.code !== PgErrorCode.foreignKeyViolation) throw error;
       return { kind: 'unavailable' };
     }
+  }
+
+  /** Each room's offer of a variant of several rooms rechecked once, as one answer (roomsRecheck). */
+  async #recheckRooms(
+    offer: ShownOffer,
+    parts: readonly RoomPart[],
+  ): Promise<RecheckResponse | undefined> {
+    const ids = [...new Set(parts.map((part) => part.offerId))];
+    const answers = await Promise.all(ids.map((id) => this.offers.recheck(id)));
+    return roomsRecheck(
+      offer.id,
+      parts,
+      new Map(ids.map((id, at) => [id, answers[at]])),
+      offer.price,
+      offer.currency,
+    );
   }
 
   /** What the lead keeps of the recheck; `unavailable`, or the new price the customer must agree to. */
@@ -228,11 +282,15 @@ export class AiLeads {
     };
   }
 
-  /** The lead and its first event, in one transaction; the one made meanwhile, if another won. */
+  /**
+   * The lead and its first event, in one transaction; the one made meanwhile, if another won.
+   * `note` — the rooms of a variant of several rooms (stage 10, part 13); none — no note.
+   */
   async #store(
     request: AiLeadRequest,
     offer: ShownOffer,
     checked: Checked,
+    note: string | undefined,
   ): Promise<AiLeadOutcome> {
     return withTransaction(this.pool, async (tx) => {
       const [conversation] = await tx
@@ -276,6 +334,7 @@ export class AiLeads {
           currency: offer.currency,
           customerName: request.customerName.trim().slice(0, LEAD_NAME_MAX),
           phone: identity?.phone ?? conversation.phone,
+          ...(note === undefined ? {} : { note }),
         })
         .onConflictDoNothing({ target: [leads.conversationId, leads.offerId] })
         .returning({ id: leads.id, status: leads.status });
