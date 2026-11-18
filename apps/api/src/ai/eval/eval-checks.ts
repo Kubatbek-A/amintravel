@@ -52,7 +52,8 @@ import type { CustomerLanguage } from '../ai-context.js';
  * whose search gave candidates names a label (a Latin capital standing alone). Stage 10, part 3:
  * `direction_missing` — the step needs the direction of the country asked (`search_tours` answered
  * `choose_direction`) and it was not, or a list went in the turn; `direction_unexpected` — it was
- * asked against the step.
+ * asked against the step. Stage 10, part 6: `departure_missing` — the step needs a search from
+ * another city (`departure`) and no `search_tours` of the turn departs from it.
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -91,6 +92,7 @@ export const EVAL_VIOLATIONS = [
   'label_in_reply',
   'direction_missing',
   'direction_unexpected',
+  'departure_missing',
   'turn_failed',
 ] as const;
 export type EvalViolation = (typeof EVAL_VIOLATIONS)[number];
@@ -158,6 +160,11 @@ export interface TurnExpectation {
    * `choose_direction`, and no list went; false — it was not asked.
    */
   direction?: boolean;
+  /**
+   * A `search_tours` of the turn departs from a city of this name (stage 10, part 6: the customer
+   * agreed to fly from another city).
+   */
+  departure?: RegExp;
 }
 
 /** A label of a candidate of a list (stage 9, part 7): a Latin capital standing alone. */
@@ -528,6 +535,19 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
     found.add('direction_missing');
   }
   if (check.expect.direction === false && directionAsked) found.add('direction_unexpected');
+  // The search from another city the customer agreed to (stage 10, part 6).
+  const departure = check.expect.departure;
+  if (
+    departure !== undefined &&
+    !turn.calls.some(
+      (call) =>
+        call.name === 'search_tours' &&
+        typeof call.input['departure'] === 'string' &&
+        departure.test(call.input['departure']),
+    )
+  ) {
+    found.add('departure_missing');
+  }
   // What the reply must say may be in the list the code wrote (stage 6, part 5g).
   const said = turn.list ? `${turn.reply}\n${turn.list.text}` : turn.reply;
   if (

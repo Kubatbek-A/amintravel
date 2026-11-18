@@ -597,4 +597,24 @@ describe('the lines of a reply and its marks', () => {
       ),
     ).toEqual([]);
   });
+
+  it('takes a step that needs a search from another city without one for a violation (stage 10, part 6)', () => {
+    const search = (departure: string | null) => ({
+      name: 'search_tours',
+      input: { departure },
+      output: { status: 'found', offers: [] },
+    });
+    const needs = check({ expect: { departure: /Алмат/u } });
+
+    expect(turnViolations(turn('Нашла варианты.', { calls: [search('Алматы')] }), needs)).toEqual(
+      [],
+    );
+    expect(turnViolations(turn('Нашла варианты.', { calls: [search('Бишкек')] }), needs)).toEqual([
+      'departure_missing',
+    ]);
+    expect(turnViolations(turn('Нашла варианты.', { calls: [search(null)] }), needs)).toEqual([
+      'departure_missing',
+    ]);
+    expect(turnViolations(turn('Подобрать из Алматы?'), needs)).toEqual(['departure_missing']);
+  });
 });

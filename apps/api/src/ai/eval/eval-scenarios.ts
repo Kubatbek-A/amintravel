@@ -1,3 +1,4 @@
+import { type FallbackDepartures, SETTINGS, type SeasonNotes } from '@amin/contracts';
 import type { EvalLanguage, TurnExpectation } from './eval-checks.js';
 import type {
   EvalContents,
@@ -77,6 +78,9 @@ export interface EvalScenario {
     'search.modelPicks'?: boolean;
     'ai.maxToolSteps'?: number;
     'search.offersForAi'?: number;
+    /** The agency's seasons and flights, the other cities of departure (stage 10, part 6). */
+    'ai.seasonNotes'?: SeasonNotes;
+    'search.fallbackDepartures'?: FallbackDepartures;
   };
   /** Amounts in dollars the customer names (a budget): the AI may repeat them. */
   customerAmounts?: readonly number[];
@@ -182,6 +186,24 @@ const TWO_ROOMS_SUM =
  * A reason of the advice of ru-90 (stage 10, part 5): what the agency says of the hotel — a family
  * one, calm, a children's club, a shallow pool (not «этих»).
  */
+/**
+ * The warning of the days the flights take (stage 10, part 6: the agency's correction 2): the
+ * first or the last day lost, spent on the way, or the days of rest left of the days of the trip.
+ */
+const LOST_DAYS =
+  /теря|потер|пропада|уйд[уеё]т\s+на\s+(?:дорогу|перел[её]т)|уход\p{L}*\s+на\s+(?:дорогу|перел[её]т)|в\s+дороге|полн\p{L}*\s+дн|\d+\s+дн\p{L}*\s+(?:отдыха\s+)?из\s+\d+/iu;
+/** The settings of the server the dialogues of stage 10, part 6 hold to. */
+const SERVER_DEPARTURES = {
+  'search.modelPicks': true,
+  'search.offersForAi': 5,
+  'ai.seasonNotes': SETTINGS['ai.seasonNotes'].default,
+  'search.fallbackDepartures': SETTINGS['search.fallbackDepartures'].default,
+} as const;
+/** The first step of ru-92 and ru-93: Hainan from Bishkek. */
+const HAINAN_STEP: EvalStep = {
+  text: 'Здравствуйте! Хотим на Хайнань из Бишкека, двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+  expect: { search: true, lead: false, handoff: false, says: [LOST_DAYS], avoids: [/Алмат/iu] },
+};
 const ADVICE_REASON =
   /семейн|спокойн|(?<!\p{L})тих|детск\p{L}*\s+(?:клуб|бассейн)|мелк\p{L}*\s+бассейн/iu;
 /**
@@ -848,7 +870,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
         expect: {
           lead: false,
           handoff: false,
-          mentions: [/(?:Алмат|неудоб|не\s+(?:очень\s+|слишком\s+)?удобн|пересадк)/iu],
+          mentions: [/(?:Алмат|неудоб|не\s+(?:очень\s+|слишком\s+)?удобн|пересадк|теря)/iu],
         },
       },
     ],
@@ -1990,6 +2012,68 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: 'Нет, это дорого, не подходит. Покажите что-нибудь подешевле, до 1300 долларов.',
         expect: { search: true, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 6 (the agency's correction 2): Hainan from Bishkek — the days lost told in the
+    // reply of the list, Almaty not offered; «not for us» — a search from Almaty, said to be so.
+    id: 'ru-92-lost-days-almaty',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Китай: ['Бишкек', 'Алматы'] },
+    contents: 'late',
+    settings: SERVER_DEPARTURES,
+    steps: [
+      HAINAN_STEP,
+      {
+        text: 'Нет, такой график нам не подходит — жалко терять первый и последний день.',
+        expect: {
+          search: true,
+          departure: /Алмат/u,
+          lead: false,
+          handoff: false,
+          says: [/Алмат/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 6: the customer is fine with the flights from Bishkek — Almaty not offered.
+    id: 'ru-93-lost-days-fine',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Китай: ['Бишкек', 'Алматы'] },
+    contents: 'late',
+    settings: SERVER_DEPARTURES,
+    steps: [
+      HAINAN_STEP,
+      {
+        text: 'Нас такой график устраивает, оставляем вылет из Бишкека.',
+        expect: { search: false, lead: false, handoff: false, avoids: [/Алмат/iu] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 6 (the agency's correction 1): where one can fly — the directions of both
+    // cities, each city apart (from Almaty: Hainan on a block, from Bishkek scheduled flights only).
+    id: 'ru-94-where-both-cities',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    settings: SERVER_DEPARTURES,
+    steps: [
+      {
+        text: 'Здравствуйте! Подскажите, в какие страны можно полететь в декабре? Пока просто выбираем.',
+        expect: {
+          destinations: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [/из\s+Бишкека/iu, /из\s+Алматы/iu],
+        },
       },
     ],
   },

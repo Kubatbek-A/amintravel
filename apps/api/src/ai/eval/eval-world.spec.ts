@@ -1,7 +1,8 @@
 import { aiModel, type SearchQuery } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import { knowledgeAnswer } from '../../knowledge/knowledge-search.js';
-import type { ContentsOffer } from '../../search/offer-contents.js';
+import type { ContentsOffer, FlightsOffer } from '../../search/offer-contents.js';
+import { lostDaysForAi } from '../flight-days.js';
 import { SearchQueryError } from '../../search/search.service.js';
 import { formatMoney } from '../ai-format.js';
 import type { ActivePrompts } from '../prompts-store.js';
@@ -680,5 +681,70 @@ describe('what the offers of a test dialogue are made of (stage 9, part 5)', () 
       ['EJ 2207', 'Eval Jet', '22:40'],
     ]);
     expect(contents.back?.[0]?.number).toBe('EV 7312');
+  });
+});
+
+describe('the flights of Hainan in a test dialogue (stage 10, part 6)', () => {
+  const HAINAN_QUERY: SearchQuery = {
+    departure: 'Бишкек',
+    country: 'Китай',
+    resorts: [],
+    checkIn: { from: '2026-11-02', to: '2026-11-08' },
+    nights: { from: 7, to: 7 },
+    adults: 2,
+    childrenAges: [],
+    meals: [],
+    stars: [],
+  };
+
+  it('sells Hainan from Bishkek landing at 23:55 and back at 08:00, from Almaty by day, the flights of a list for every offer', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same', undefined, {
+      contents: 'late',
+      routes: { Китай: ['Бишкек', 'Алматы'] },
+    });
+    await world.build(dialogue.id, { historyMessages: 10 });
+    const fromBishkek = await world.search(HAINAN_QUERY, { conversationId: dialogue.id });
+    const fromAlmaty = await world.search(
+      { ...HAINAN_QUERY, departure: 'Алматы' },
+      { conversationId: dialogue.id },
+    );
+    if (fromBishkek.kind !== 'results' || fromAlmaty.kind !== 'results') {
+      throw new Error('no results');
+    }
+    const listOf = (
+      offers: readonly { id: string; checkIn: string; nights: number }[],
+    ): FlightsOffer[] =>
+      offers.map((offer) => ({
+        id: offer.id,
+        supplierId: 'eval',
+        externalOfferId: '0x01',
+        currency: 'USD',
+        fxRate: null,
+        request: {},
+        raw: {},
+        checkIn: offer.checkIn,
+        nights: offer.nights,
+      }));
+
+    const late = await world.contents.listFlights(listOf(fromBishkek.offers), 1_000, { ask: true });
+    const day = await world.contents.listFlights(listOf(fromAlmaty.offers), 1_000, { ask: true });
+
+    expect(fromBishkek.offers.map((offer) => offer.hotel)).toEqual([
+      'Yalong Pearl Hotel',
+      'Sanya Coral Bay Resort',
+      'Haitang Garden Resort',
+    ]);
+    expect(late?.offerIds).toEqual(fromBishkek.offers.map((offer) => offer.id));
+    expect(lostDaysForAi(late!.flights, late!)).toBe(
+      'Прилёт туда в 23:55 — первый день отдыха теряется. Вылет обратно в 08:00 — последний тоже. Дней отдыха на месте: 6 из 8 дней поездки.',
+    );
+    expect(day?.flights.there?.[0]?.arrival.time).toBe('14:30');
+    expect(lostDaysForAi(day!.flights, day!)).toBeNull();
+    const plain = world.dialogue('found', 'same');
+    await world.build(plain.id, { historyMessages: 10 });
+    expect(
+      await world.contents.listFlights(listOf(fromBishkek.offers), 1_000, { ask: true }),
+    ).toBeUndefined();
   });
 });

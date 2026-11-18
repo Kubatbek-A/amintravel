@@ -36,7 +36,12 @@ import type { Channel, Message } from '../../db/schema.js';
 import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
 import type { HotelCandidate, HotelFinder } from '../../search/hotel-finder.js';
 import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hotel-variants.js';
-import type { ContentsOffer, OfferContents } from '../../search/offer-contents.js';
+import type {
+  ContentsOffer,
+  FlightsOffer,
+  ListFlights,
+  OfferContents,
+} from '../../search/offer-contents.js';
 import {
   aiScope,
   asksDirection,
@@ -171,9 +176,11 @@ export interface EvalDialogueMore {
  * `gds` — a scheduled flight there (the package with the stand-ins of the supplier, no flight) and
  * a flight back as the live Bangkok tour of Kompas, no extras; `choice` — two flights there of the
  * same day to choose from, as the live Almaty — Sharm el-Sheikh tour of Kompas (stage 9, part 5b),
- * a flight back, no extras.
+ * a flight back, no extras; `late` — Hainan (stage 10, part 6: the agency's correction 2): from
+ * Bishkek a landing at 23:55 and the flight back at 08:00 — the first and the last day lost —,
+ * from Almaty another tour by day; no extras.
  */
-export const EVAL_CONTENTS = ['block', 'gds', 'choice'] as const;
+export const EVAL_CONTENTS = ['block', 'gds', 'choice', 'late'] as const;
 export type EvalContents = (typeof EVAL_CONTENTS)[number];
 
 /** The paid extras of a block tour of the test dialogues: prices nobody could guess. */
@@ -187,6 +194,8 @@ export function evalContents(
   kind: EvalContents,
   offer: Pick<StoredOffer, 'checkIn' | 'nights' | 'hotelName' | 'currency'>,
   kgsRate: number | null,
+  /** The city the offer departs from (stage 10, part 6: `late`). */
+  departure = 'Бишкек',
 ): OfferContentsResponse {
   const back = addDays(offer.checkIn, offer.nights);
   const line = (
@@ -242,6 +251,57 @@ export function evalContents(
     baggageKg: 20,
     handBaggageKg: 8,
   });
+  // Hainan (stage 10, part 6): from Bishkek late there and early back, from Almaty by day.
+  if (kind === 'late') {
+    const almaty = normalizeName(departure) === normalizeName('Алматы');
+    const home = almaty ? { town: 'Алматы', code: 'ALA' } : { town: 'Бишкек', code: 'FRU' };
+    const at = almaty
+      ? {
+          there: 'EV 3401',
+          out: '07:40',
+          lands: '14:30',
+          back: 'EV 3402',
+          leaves: '15:30',
+          home: '19:20',
+        }
+      : {
+          there: 'EV 3301',
+          out: '17:35',
+          lands: '23:55',
+          back: 'EV 3302',
+          leaves: '08:00',
+          home: '13:10',
+        };
+    return {
+      status: 'found',
+      items: [
+        line('flight', `${home.town} -> Санья, ECONOM`, offer.checkIn),
+        line('transfer', 'Трансфер: CN: Group: a/p SYX - hotel - a/p SYX', offer.checkIn, back),
+        line('hotel', offer.hotelName, offer.checkIn, back),
+        line('insurance', 'Китай, China (30000 USD) Сакбол', offer.checkIn, back),
+        line('flight', `Санья -> ${home.town}, ECONOM`, back),
+      ],
+      there: [
+        leg(
+          offer.checkIn,
+          at.there,
+          point(home.town, home.code, at.out),
+          point('Санья', 'SYX', at.lands),
+          0,
+        ),
+      ],
+      back: [
+        leg(
+          back,
+          at.back,
+          point('Санья', 'SYX', at.leaves),
+          point(home.town, home.code, at.home),
+          0,
+        ),
+      ],
+      extras: null,
+    };
+  }
   const flightBack = [
     leg(back, 'EV 7312', point('Анталия', 'AYT', '21:25'), point('Бишкек', 'FRU', '00:40'), 1),
   ];
@@ -325,6 +385,35 @@ export const EVAL_THAILAND_HOTELS = [
     price: 2_461,
   },
 ] as const;
+/** The country of Hainan in the world of the dialogues (stage 10, part 6). */
+export const EVAL_CHINA = 'Китай';
+/** The hotels of Hainan of a dialogue of routes of China (stage 10, part 6): made up. */
+export const EVAL_HAINAN_HOTELS: readonly EvalHotel[] = [
+  {
+    hotel: 'Yalong Pearl Hotel',
+    resort: 'Санья',
+    stars: 4,
+    room: 'Superior',
+    meal: 'BB',
+    price: 1_266,
+  },
+  {
+    hotel: 'Sanya Coral Bay Resort',
+    resort: 'Санья',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'BB',
+    price: 1_483,
+  },
+  {
+    hotel: 'Haitang Garden Resort',
+    resort: 'Санья',
+    stars: 5,
+    room: 'Garden View',
+    meal: 'HB',
+    price: 1_738,
+  },
+];
 /**
  * The hotels of Turkey of a dialogue of `hotels: 'many'` (stage 9, part 7): twelve, more than a list
  * holds, each with the time of its flight there — five of them in the deep of the night, the
@@ -935,8 +1024,10 @@ export class EvalWorld {
    * What an offer is made of (OfferContents' `forOffer`, stage 9, part 5), as the dialogue whose
    * turn runs says (`contents`); none — not asked.
    */
-  readonly contents: Pick<OfferContents, 'forOffer'> = {
+  readonly contents: Pick<OfferContents, 'forOffer' | 'listFlights'> = {
     forOffer: (offer) => Promise.resolve(this.#contentsOf(offer)),
+    // The flights of a list (stage 10, part 6): of the dialogue's tour, every offer of it.
+    listFlights: (offers) => Promise.resolve(this.#listFlightsOf(offers)),
   };
 
   #contentsOf(offer: ContentsOffer): OfferContentsResponse {
@@ -945,7 +1036,36 @@ export class EvalWorld {
     if (kind === undefined || stored === undefined) {
       return { status: 'off', items: null, there: null, back: null, extras: null };
     }
-    return evalContents(kind, stored, this.config.kgsRate);
+    return evalContents(kind, stored, this.config.kgsRate, this.#departures.get(stored.searchId));
+  }
+
+  /**
+   * The flights of a list (OfferContents' `listFlights`, stage 10, part 6): one tour a search in the
+   * world of the dialogues — every offer of it shown has the flights of the first; none without
+   * `contents`.
+   */
+  #listFlightsOf(offers: readonly FlightsOffer[]): ListFlights | undefined {
+    const kind = this.#active?.more.contents;
+    const known = offers.filter((offer) => this.#offers.has(offer.id));
+    const first = known[0] === undefined ? undefined : this.#offers.get(known[0].id);
+    if (kind === undefined || first === undefined) return undefined;
+    const contents = evalContents(
+      kind,
+      first,
+      this.config.kgsRate,
+      this.#departures.get(first.searchId),
+    );
+    return {
+      offerIds: known.map((offer) => offer.id),
+      flights: {
+        there: contents.there,
+        back: contents.back,
+        ...(contents.thereOptions === undefined ? {} : { thereOptions: contents.thereOptions }),
+        ...(contents.backOptions === undefined ? {} : { backOptions: contents.backOptions }),
+      },
+      checkIn: first.checkIn,
+      checkOut: addDays(first.checkIn, first.nights),
+    };
   }
 
   readonly hotelFinder: Pick<HotelFinder, 'find'> = {
@@ -1018,7 +1138,9 @@ export class EvalWorld {
     const sold: readonly EvalHotel[] = sameLoosely(query.country, EVAL_SRI_LANKA)
       ? EVAL_SRI_LANKA_HOTELS
       : routed !== undefined && !sameLoosely(routed[0], EVAL_COUNTRY)
-        ? EVAL_THAILAND_HOTELS
+        ? sameLoosely(routed[0], EVAL_CHINA)
+          ? EVAL_HAINAN_HOTELS
+          : EVAL_THAILAND_HOTELS
         : [
             ...(dialogue.more.hotels === 'many' ? EVAL_MANY_HOTELS : EVAL_HOTELS),
             // Istanbul besides the resorts of the coast (stage 10, part 3).
@@ -1027,7 +1149,10 @@ export class EvalWorld {
             ...(dialogue.more.moreHotels ?? []),
           ];
     // A country of hotels of its own, not Turkey's (stage 9, part 3; stage 10, part 4).
-    const elsewhere = sold === EVAL_THAILAND_HOTELS || sold === EVAL_SRI_LANKA_HOTELS;
+    const elsewhere =
+      sold === EVAL_THAILAND_HOTELS ||
+      sold === EVAL_SRI_LANKA_HOTELS ||
+      sold === EVAL_HAINAN_HOTELS;
     const resorts = [...new Set(sold.map((hotel) => hotel.resort))].sort();
     const strangeResorts = query.resorts.filter((resort) => !known(resort, resorts));
     if (strangeResorts.length > 0) return unknown('resorts', strangeResorts, resorts);

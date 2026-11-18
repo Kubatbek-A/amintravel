@@ -2869,11 +2869,13 @@ describe('the dialogues of the days lost and of both cities of departure (stage 
 
 Run: `pnpm exec prettier --write apps/api/src/ai/eval packages/contracts/src > /dev/null; pnpm vitest run apps/api/src/ai/eval packages/contracts/src/settings.spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL|✗|×" | head -12`
 
+Expected: PASS (мир, проверка и сценарии писались вместе с тестами перебора: падающего вывода у этого шага нет). Настоящий вывод: `edited`; `wrote apps/api/src/ai/eval/ai-eval-flights.spec.ts (219 lines)`; `Test Files  6 passed (6)`, `Tests  226 passed (226)`; новый файл — `Tests  4 passed (4)`.
+
 - [ ] **Step 2: Проверить**
 
 Run: `pnpm vitest run apps/api/src/ai apps/api/src/search packages/contracts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -8; pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && pnpm --filter @amin/contracts exec tsc --noEmit -p tsconfig.json && echo types-ok`
 
-Expected: PASS, `types-ok`. Настоящий вывод: `TASK6_OUT`.
+Expected: PASS, `types-ok`. Настоящий вывод: `Test Files  80 passed (80)`, `Tests  995 passed (995)`; `types-ok`; ESLint по затронутым папкам чист.
 
 - [ ] **Step 3: Коммит**
 
