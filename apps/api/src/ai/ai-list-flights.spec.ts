@@ -313,7 +313,13 @@ describe('the other cities that sell the direction (stage 10, part 6)', () => {
     expect(AI_RULES).toContain(
       '- Время рейсов: lost_days в ответе search_tours, choose_offers или get_offer_details',
     );
-    expect(AI_RULES).toContain('Вылет из другого города (other_departures) предлагай не сразу');
+    expect(AI_RULES).toContain(
+      'Другой город вылета (other_departures) сам первым не предлагай: не «Посмотреть вылет из Алматы?» в одном сообщении с предупреждением.',
+    );
+    expect(AI_RULES).toContain(
+      'не переспрашивай: сразу вызови search_tours с этим departure и первой строкой скажи, что это вылет из другого города',
+    );
+    expect(description).toContain('поиск оттуда — те же country и destination, что в этом поиске');
     expect(AI_RULES).toContain(
       'из его города ничего не нашлось (nothing_found), а other_departures есть — сразу предложи поискать оттуда',
     );

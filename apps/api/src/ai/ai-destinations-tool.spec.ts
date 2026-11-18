@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { type DestinationOption, departuresShown } from '../destinations/destination-calendar.js';
+import {
+  type DestinationOption,
+  countriesByDeparture,
+  departuresShown,
+} from '../destinations/destination-calendar.js';
 import { NO_HOTEL_LINKS } from '../hotels/hotel-links.js';
 import { NO_LINK_SEARCH } from '../hotels/hotel-link-search.js';
 import { NO_HOTEL_DETAILS } from '../search/hotel-details.js';
@@ -356,7 +360,54 @@ describe('the directions from both cities of departure (stage 10, part 6)', () =
       tools.definitions.find((one) => one.name === 'suggest_destinations'),
     );
 
-    expect(definition).toContain('назови направления по городам вылета отдельно');
-    expect(definition).toContain('в первую очередь с block_packages из города клиента');
+    expect(definition).toContain('одной-двумя строками на каждый город by_departure');
+    expect(definition).toContain('ни один не пропускай');
+    expect(definition).toContain('в первую очередь с block_packages');
+  });
+});
+
+describe('the countries by the city of departure (stage 10, part 6b)', () => {
+  const INPUT = { departure: null, check_in_from: '2026-12-01', check_in_to: '2026-12-31' };
+  const from = (departure: string, block: boolean) => ({
+    departure,
+    blockDates: block ? ['2026-12-05'] : [],
+    otherDays: block ? 0 : 1,
+    otherDates: block ? [] : ['2026-12-31'],
+    blockTours: block ? [`Тур из ${departure} (BLOCK)`] : [],
+    otherTours: block ? [] : [`Тур из ${departure} (GDS)`],
+  });
+  const EMIRATES: DestinationOption = { country: 'ОАЭ', departures: [from('Бишкек', true)] };
+  const CHINA: DestinationOption = {
+    country: 'Китай',
+    departures: [from('Бишкек', false), from('Алматы', true)],
+  };
+  const MALAYSIA: DestinationOption = { country: 'Малайзия', departures: [from('Алматы', false)] };
+
+  it('gives the countries of each city, the customer’s first, before the destinations', async () => {
+    const { tools } = toolsWith([EMIRATES, CHINA, MALAYSIA]);
+
+    const result = await call(tools, INPUT);
+
+    expect(result.output['by_departure']).toEqual([
+      { departure: 'Бишкек', countries: ['ОАЭ', 'Китай'] },
+      { departure: 'Алматы', countries: ['Китай', 'Малайзия'] },
+    ]);
+    const keys = Object.keys(result.output);
+    expect(keys.indexOf('by_departure')).toBeLessThan(keys.indexOf('destinations'));
+  });
+
+  it('puts the customer’s city first whatever the order of the calendar', () => {
+    expect(countriesByDeparture([MALAYSIA, CHINA], 'бишкек')).toEqual([
+      { departure: 'Бишкек', countries: ['Китай'] },
+      { departure: 'Алматы', countries: ['Малайзия', 'Китай'] },
+    ]);
+  });
+
+  it('adds nothing for one city', async () => {
+    const { tools } = toolsWith([EMIRATES]);
+
+    const result = await call(tools, INPUT);
+
+    expect(result.output).not.toHaveProperty('by_departure');
   });
 });

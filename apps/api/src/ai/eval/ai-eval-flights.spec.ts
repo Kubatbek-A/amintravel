@@ -113,6 +113,13 @@ describe('the dialogues of the days lost and of both cities of departure (stage 
         'По графику рейсов теряется первый и последний день отдыха.',
         'Прилёт ночью, вылет утром — полноценных дней отдыха будет 6.',
         'Минус один: первый и последний день — в дороге.',
+        // The live check of part 6 (stage 10, part 6b): right in sense, both.
+        'Перелёт сокращает отдых: прилёт поздно вечером, вылет рано утром, на месте — 6 дней.',
+        'По найденным вариантам первый и последний дни теряются из-за расписания рейсов: на месте будет 6 дней из 8.',
+        'Учтите: прилёт поздно вечером, а обратный вылет рано утром.',
+        'Из-за времени рейсов отдых сокращается: на месте получится 6 дней.',
+        'Время рейсов съедает первый и последний день.',
+        'Рейсы неудобные: поздний прилёт и ранний вылет, на месте 6 из 8 дней.',
       ].filter((reply) => !lost!.test(reply)),
     ).toEqual([]);
     expect(
@@ -120,6 +127,9 @@ describe('the dialogues of the days lost and of both cities of departure (stage 
         'Подобрала варианты на Хайнане.\nКакой вам ближе?',
         'Рейс прямой, прилёт в 23:55.',
         'Советую №2 — пятизвёздочный отель на первой линии.',
+        'На месте вас встретит трансфер до отеля.',
+        'Тур на 8 дней и 7 ночей, вылет 3 ноября.',
+        'Вылет из Бишкека днём, на месте вас ждёт отель у моря.',
       ].filter((reply) => lost!.test(reply)),
     ).toEqual([]);
   });
@@ -200,6 +210,14 @@ describe('the dialogues of the days lost and of both cities of departure (stage 
             expect(china?.departures.map((one) => one.departure)).toEqual(['Бишкек', 'Алматы']);
             const turkey = destinations.find((one) => one.country === 'Турция');
             expect(turkey?.departures.map((one) => one.departure)).toEqual(['Бишкек']);
+            // The countries by the city, the customer's first (stage 10, part 6b).
+            const cities = lastOutput(request)['by_departure'] as {
+              departure: string;
+              countries: string[];
+            }[];
+            expect(cities.map((one) => one.departure)).toEqual(['Бишкек', 'Алматы']);
+            expect(cities[0]!.countries).toEqual(expect.arrayContaining(['Китай', 'Турция']));
+            expect(cities[1]!.countries).toEqual(['Китай']);
             return both;
           },
         ]);

@@ -191,7 +191,7 @@ const TWO_ROOMS_SUM =
  * first or the last day lost, spent on the way, or the days of rest left of the days of the trip.
  */
 const LOST_DAYS =
-  /теря|потер|пропада|уйд[уеё]т\s+на\s+(?:дорогу|перел[её]т)|уход\p{L}*\s+на\s+(?:дорогу|перел[её]т)|в\s+дороге|полн\p{L}*\s+дн|\d+\s+дн\p{L}*\s+(?:отдыха\s+)?из\s+\d+/iu;
+  /теря|потер|пропада|съеда|сокра\p{L}*\s+(?:\p{L}+\s+)?отдых|отдых\p{L}*\s+сокра|уйд[уеё]т\s+на\s+(?:дорогу|перел[её]т)|уход\p{L}*\s+на\s+(?:дорогу|перел[её]т)|в\s+дороге|прил[её]т\p{L}*\s+поздн|поздн\p{L}*\s+прил[её]т|вылет\p{L}*\s+(?:обратно\s+)?рано|ранн\p{L}*\s+(?:обратн\p{L}*\s+)?вылет|полн\p{L}*\s+дн|на\s+месте\s*[—–:-]?\s*(?:будет\s+|остан\p{L}*\s+|получ\p{L}*\s+)?\d+\s+д(?:ень|ня|ней)|\d+\s+дн\p{L}*\s+(?:отдыха\s+)?из\s+\d+|\d+\s+из\s+\d+\s+дн/iu;
 /** The settings of the server the dialogues of stage 10, part 6 hold to. */
 const SERVER_DEPARTURES = {
   'search.modelPicks': true,
