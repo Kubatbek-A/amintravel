@@ -434,10 +434,13 @@ export const SETTINGS = {
   /** How many of the best offers of a search the AI gets. */
   'search.offersForAi': integerSetting('search', { min: 1, max: 20, unit: 'count' }, 8),
   /**
-   * Places of the AI's list for the agency's hotels (stage 10, part 1: «AI → Отели турфирмы»), half
-   * the list at most; 0 — none (those advised last and the hotels for adults only still count).
+   * Places of the AI's list for the agency's hotels (stage 10, part 1: «AI → Отели турфирмы»), taken
+   * first, the cheapest and the rest in the places left; by default every place of a list (stage
+   * 10, part 2 — the owner: «если есть из справочника 5 отелей то давай все 5»): as many as
+   * `search.offersForAi` can be. 0 — none (those advised last and the hotels for adults only still
+   * count).
    */
-  'search.priorityPlaces': integerSetting('search', { min: 0, max: 10, unit: 'count' }, 4),
+  'search.priorityPlaces': integerSetting('search', { min: 0, max: 20, unit: 'count' }, 20),
   /**
    * Hotels the AI studies whole for a family (stage 9, part 6): every variant of each hotel of a
    * shortlist on its date and party, to list the one that suits, not the cheapest — a request to

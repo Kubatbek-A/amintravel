@@ -88,13 +88,17 @@ describe('the contracts of the agency hotels', () => {
     expect(SearchResultsSchema.parse(results)).toEqual(results);
   });
 
-  it('gives the agency hotels 4 places of the list by default, 0 switching them off', () => {
-    expect(SETTINGS['search.priorityPlaces'].default).toBe(4);
+  it('gives the agency hotels every place of the list by default, 0 switching them off (stage 10, part 2)', () => {
+    expect(SETTINGS['search.priorityPlaces'].default).toBe(20);
     expect(SETTINGS['search.priorityPlaces'].input).toEqual({
       kind: 'integer',
       min: 0,
-      max: 10,
+      max: 20,
       unit: 'count',
+    });
+    // As many as the longest list of the AI: «все 5» of a list of five, whatever its length.
+    expect(SETTINGS['search.offersForAi'].input).toMatchObject({
+      max: SETTINGS['search.priorityPlaces'].default,
     });
   });
 });
