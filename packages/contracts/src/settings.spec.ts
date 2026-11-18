@@ -472,9 +472,9 @@ describe('the meal of a list and the countries asked no direction (stage 10, par
         code: 'custom',
         path: ['rules'],
         params: { shown: true },
-        message: expect.stringMatching(/^Строка 2: питание «обед» не понято/u),
       },
     ]);
+    expect(refused.error?.issues[0]?.message).toMatch(/^Строка 2: питание «обед» не понято/u);
     expect(schema.safeParse({ rules: 'x'.repeat(1_001) }).success).toBe(false);
   });
 
