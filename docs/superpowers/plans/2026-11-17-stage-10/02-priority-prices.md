@@ -1776,7 +1776,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (заполняется при применении).
+Настоящий вывод: `cadb1ad`.
 
 ---
 ### Task 6: Что видит модель: `cheapest_other`; мир и сценарии `ai-eval`
@@ -1817,11 +1817,11 @@ edit('apps/api/src/ai/ai-tools.spec.ts', [
 
     const result = await toolsFinding(found).call('search_tours', search, context);
 
-    expect(result.output['cheapest_other']).toEqual({
-      price: expect.stringMatching(/^1\s435 EUR$/u),
-      price_kgs: expect.stringMatching(/^≈ 145\s000 сом$/u),
-      resort: 'Стамбул',
-    });
+    const other = result.output['cheapest_other'] as Record<string, unknown>;
+    expect(Object.keys(other)).toEqual(['price', 'price_kgs', 'resort']);
+    expect(other['price']).toMatch(/^1\s435 EUR$/u);
+    expect(other['price_kgs']).toMatch(/^≈ 145\s000 сом$/u);
+    expect(other['resort']).toBe('Стамбул');
     const plain = await toolsFinding(resultsOf([advised])).call('search_tours', search, context);
     expect(plain.output).not.toHaveProperty('cheapest_other');
     const description = toolsFinding(resultsOf([])).definitions.find(
@@ -1907,7 +1907,7 @@ PY
 pnpm vitest run apps/api/src/ai/ai-tools.spec.ts apps/api/src/ai/eval/eval-world.spec.ts 2>&1 | grep -E "Tests |FAIL|×" | head -8
 ```
 
-Expected: FAIL — `cheapest_other` и `agencyOffers` нет. Настоящий вывод: (заполняется при применении).
+Expected: FAIL — `cheapest_other` и `agencyOffers` нет. Настоящий вывод: `Tests  2 failed | 53 passed (55)` — оба новых теста.
 
 - [ ] **Step 2: Инструмент, мир, сценарии**
 
@@ -2071,8 +2071,22 @@ const AGENCY_DEAR = [
     meal: 'UAI',
     price: 2_925,
   },
-  { hotel: 'Amber Bay Palace', resort: 'Белек', stars: 5, room: 'Deluxe', meal: 'UAI', price: 2_970 },
-  { hotel: 'Coral Crown Lara', resort: 'Анталья', stars: 5, room: 'Deluxe', meal: 'UAI', price: 3_198 },
+  {
+    hotel: 'Amber Bay Palace',
+    resort: 'Белек',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'UAI',
+    price: 2_970,
+  },
+  {
+    hotel: 'Coral Crown Lara',
+    resort: 'Анталья',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'UAI',
+    price: 3_198,
+  },
 ] as const;
 const AGENCY_DEAR_MARKS = Object.fromEntries(
   AGENCY_DEAR.map((hotel) => [
@@ -2147,13 +2161,13 @@ print('edited')
 PY
 ```
 
-Expected: `edited`. Настоящий вывод: (заполняется при применении).
+Expected: `edited`. Настоящий вывод: `edited`.
 
 - [ ] **Step 3: Проверить**
 
 Run: `pnpm vitest run apps/api/src/ai/ && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json`
 
-Expected: PASS; сценариев 92 (≤ 95). Настоящий вывод: (заполняется при применении).
+Expected: PASS; сценариев 92 (≤ 95). Настоящий вывод: `Test Files  33 passed (33)`, `Tests  362 passed (362)`; типы — код 0; сценариев 92. Отступления: Prettier разбил два однострочных отеля `AGENCY_DEAR` (в плане — отформатированный текст); ESLint запретил `expect.stringMatching` в `toEqual` (`no-unsafe-assignment`) — проверка `cheapest_other` переписана через `toMatch` (в плане — новый текст).
 
 - [ ] **Step 4: Коммит**
 

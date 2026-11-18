@@ -169,6 +169,67 @@ describe('the world of the test dialogues', () => {
     ).toBeNull();
   });
 
+  it('finds the hotels of the agency’s own request in the AI’s search only, within the budget, with the cheapest offer beside a list of them (stage 10, part 2)', async () => {
+    const world = worldOf();
+    const dear = [
+      {
+        hotel: 'Golden Pine Belek',
+        resort: 'Белек',
+        stars: 5,
+        room: 'Deluxe',
+        meal: 'UAI',
+        price: 2_529,
+      },
+      {
+        hotel: 'Royal Cedar Belek',
+        resort: 'Белек',
+        stars: 5,
+        room: 'Deluxe',
+        meal: 'UAI',
+        price: 2_866,
+      },
+    ];
+    const note = 'турфирма советует в первую очередь; премиум';
+    const dialogue = world.dialogue('found', 'same', undefined, {
+      agencyOffers: dear,
+      agencyHotels: Object.fromEntries(
+        dear.map((hotel) => [hotel.hotel, { mark: 'first' as const, note }]),
+      ),
+    });
+    const query = { ...QUERY, budget: undefined, stars: [4, 5] };
+
+    const found = await world.search(query, {
+      conversationId: dialogue.id,
+      pageSize: 2,
+      forAi: true,
+    });
+
+    if (found.kind !== 'results') throw new Error('no results');
+    expect(found.offers.map((offer) => [offer.hotel, found.picks?.[offer.id]])).toEqual([
+      ['Golden Pine Belek', 'agency_pick'],
+      ['Royal Cedar Belek', 'agency_pick'],
+    ]);
+    expect(found.cheapestOther).toEqual({
+      price: 1_234,
+      currency: 'USD',
+      priceKgs: 107_975,
+      resort: 'Кемер',
+    });
+    const panel = await world.search(query, { conversationId: dialogue.id, pageSize: 8 });
+    if (panel.kind !== 'results') throw new Error('no results');
+    expect(panel.offers.map((offer) => offer.hotel)).not.toContain('Golden Pine Belek');
+    const budget = await world.search(
+      { ...query, budget: { max: 1_500, currency: 'USD' } },
+      { conversationId: dialogue.id, pageSize: 2, forAi: true },
+    );
+    if (budget.kind !== 'results') throw new Error('no results');
+    expect(budget.offers.map((offer) => offer.hotel)).toEqual([
+      'Sea Breeze Resort',
+      'Lara Sun Club',
+    ]);
+    expect(budget.cheapestOther).toBeUndefined();
+  });
+
   it('sells Thailand from Almaty only in a dialogue of such routes, by any spelling (stage 9, part 3)', async () => {
     const world = worldOf();
     const dialogue = world.dialogue('found', 'same', undefined, {
