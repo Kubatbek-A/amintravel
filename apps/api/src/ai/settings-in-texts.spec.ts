@@ -73,7 +73,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
     expect(
       createHash('sha256').update(AI_RULES.replace(MEALS_NOW, MEALS_BEFORE)).digest('hex'),
       // Stage 10, part 12: the manner and the tactics moved to the prompts.
-    ).toBe('703655775187a5bc6d5b757fd20dc06a275dc0c5d06b61695ef6cbd87ead3879');
+    ).toBe('dd75bae96fd1d3a45bf7f2811398d93d37821f364de0a602af44174f1710341c');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
