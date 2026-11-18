@@ -55,18 +55,22 @@ export function normalizeQuery(query: SearchQuery): SearchQuery {
 /**
  * The key of the cache: SHA-256 (hex) of the normalized request, its keys in a fixed order — and
  * the hotel of a search of one hotel with its windows of dates (stage 9, part 1), and whether the
- * hotels of the agency's list are asked apart (`agency`, stage 10, part 2: the AI's search). Two
- * requests have one key exactly when they ask for the same search.
+ * hotels of the agency's list are asked apart (`agency`, stage 10, part 2: the AI's search), and
+ * whether the dates are asked in the windows of the New Year (`newYear`, stage 10, part 3:
+ * newYearWindows). Two requests have one key exactly when they ask for the same search.
  */
 export function queryHash(
   query: SearchQuery,
   hotel?: { key: string; windows?: readonly DateWindow[] },
   agency = false,
+  newYear = false,
 ): string {
   const normalized = normalizeQuery(query);
   const canonical = JSON.stringify([
     // The AI's search that asks for the hotels of the agency's list apart (stage 10, part 2).
     ...(agency ? ['agency'] : []),
+    // The AI's search «на Новый год»: its windows are not those of the same request (part 3).
+    ...(newYear ? ['new_year'] : []),
     // The search of one hotel (stage 9, part 1) is a search of its own: never the cache of another.
     ...(hotel === undefined
       ? []
@@ -117,6 +121,32 @@ export function addDays(date: string, days: number): string {
 export function spansNewYear(checkIn: string, nights: number): boolean {
   const eve = `${checkIn.slice(0, 4)}-12-31`;
   return checkIn <= eve && eve < addDays(checkIn, nights);
+}
+
+/**
+ * The windows of the dates of the AI's search «на Новый год» (stage 10, part 3; the owner's dialogue
+ * of 2026-11-18: 24–31.12 for 6–8 nights listed the cheapest offer of each hotel — the departures of
+ * the 24th and the 25th for 6 nights, back before the holiday). A page holds the cheapest offer of
+ * each hotel of a window, so the departures whose every stay of the nights asked holds the night of
+ * the 31st — from the 1st of January less `nights.from` to the 31st — are a window of their own;
+ * the days before them are another when `count` allows two (their cheapest is the price «до
+ * праздника»). Departures after the 31st never hold the New Year: not asked. Undefined — the range
+ * has no such departure: it is searched as it is.
+ */
+export function newYearWindows(
+  range: DateWindow,
+  nights: { from: number },
+  count: number,
+): DateWindow[] | undefined {
+  const eve = `${range.from.slice(0, 4)}-12-31`;
+  const first = addDays(eve, 1 - nights.from);
+  const from = range.from > first ? range.from : first;
+  const to = range.to < eve ? range.to : eve;
+  if (from > to) return undefined;
+  const inTrip = { from, to };
+  return count >= 2 && range.from < from
+    ? [{ from: range.from, to: addDays(from, -1) }, inTrip]
+    : [inTrip];
 }
 
 /** Departure dates, both ends included. */
