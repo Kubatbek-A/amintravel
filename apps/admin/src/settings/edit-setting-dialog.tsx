@@ -202,8 +202,12 @@ export function EditSettingDialog({
   const reset = useResetSetting();
   const { input } = setting;
   const [texts, setTexts] = useState(() => textsOf(input, setting.value));
-  /** Fields whose text the schema refused: `value`, a currency, a part of the hours, a text. */
-  const [refused, setRefused] = useState<ReadonlySet<string>>(new Set());
+  /**
+   * Fields whose text the schema refused: `value`, a currency, a part of the hours, a text — each
+   * with the message of the schema the panel shows as it is (stage 10, part 4: `params.shown`, a
+   * line of the rules of the meal and why), or none: the field's own message.
+   */
+  const [refused, setRefused] = useState<ReadonlyMap<string, string | undefined>>(new Map());
   /** The line of a list of numbers that is not a number, as the message says it. */
   const [badLine, setBadLine] = useState<string>();
   /** «Отвечать всем» is being switched on: the administrator ticked that they understand. */
@@ -211,7 +215,8 @@ export function EditSettingDialog({
   const confirming =
     setting.key === 'whatsapp.answerAll' && setting.value !== true && texts['value'] === 'on';
   const label = settingLabel(setting.key, t);
-  const errorOf = (field: string) => (refused.has(field) ? fieldError(input, field, t) : undefined);
+  const errorOf = (field: string) =>
+    refused.has(field) ? (refused.get(field) ?? fieldError(input, field, t)) : undefined;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -223,10 +228,21 @@ export function EditSettingDialog({
     }
     const parsed = settingDefinition(setting.key).schema.safeParse(valueOf(input, texts));
     if (!parsed.success) {
-      setRefused(new Set(parsed.error.issues.map((issue) => refusedField(input, issue.path))));
+      const refusals = new Map<string, string | undefined>();
+      for (const issue of parsed.error.issues) {
+        const field = refusedField(input, issue.path);
+        const shown =
+          issue.code === 'custom' && issue.params?.['shown'] === true ? issue.message : undefined;
+        const before = refusals.get(field);
+        refusals.set(
+          field,
+          before === undefined ? shown : shown === undefined ? before : `${before} ${shown}`,
+        );
+      }
+      setRefused(refusals);
       return;
     }
-    setRefused(new Set());
+    setRefused(new Map());
     update.mutate({ key: setting.key, value: parsed.data }, { onSuccess: onClose });
   };
 
@@ -237,7 +253,7 @@ export function EditSettingDialog({
     setBadLine(undefined);
     setRefused((current) => {
       if (!current.has(field)) return current;
-      const next = new Set(current);
+      const next = new Map(current);
       next.delete(field);
       return next;
     });
@@ -545,10 +561,14 @@ function TextsField({
                 ? t('settings.edit.seasonNotes.notes')
                 : settingKey === 'search.fallbackDepartures' && field === 'cities'
                   ? t('settings.edit.fallbackDepartures.cities')
-                  : field
+                  : settingKey === 'search.defaultMeals' && field === 'rules'
+                    ? t('settings.edit.defaultMeals.rules')
+                    : settingKey === 'search.noDirectionCountries' && field === 'countries'
+                      ? t('settings.edit.noDirectionCountries.countries')
+                      : field
       }
       description={t('settings.edit.textHint', { max: input.maxLength })}
-      rows={settingKey === 'ai.seasonNotes' ? 9 : 3}
+      rows={settingKey === 'ai.seasonNotes' ? 9 : settingKey === 'search.defaultMeals' ? 5 : 3}
       maxLength={input.maxLength}
       value={texts[field] ?? ''}
       onChange={(event) => onChange(field, event.currentTarget.value)}

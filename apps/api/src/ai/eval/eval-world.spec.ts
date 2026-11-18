@@ -311,7 +311,7 @@ describe('the world of the test dialogues', () => {
       kind: 'unknown',
       field: 'country',
       values: ['Түркия'],
-      options: ['Вьетнам', 'Египет', 'Китай', 'ОАЭ', 'Таиланд', 'Турция'],
+      options: ['Вьетнам', 'Египет', 'Китай', 'ОАЭ', 'Таиланд', 'Турция', 'Шри-Ланка'],
     });
     expect(await search(QUERY)).toMatchObject({
       kind: 'results',

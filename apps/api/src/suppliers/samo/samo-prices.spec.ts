@@ -190,8 +190,26 @@ describe('a SAMO price as an offer', () => {
         specialOfferUntil: '2027-03-31',
         receivingParty: 'TOUROPERATOR KOMPAS TOO',
         currencyId: '2',
+        // The meal group of the price (stage 10, part 4).
+        mealGroup: 'ROOM ONLY',
       },
     });
+  });
+
+  it('keeps the meal group of the price: the class of its meal, whatever the hotel calls it (stage 10, part 4)', () => {
+    expect(one({ meal: 'GLORIA AI', mealGroup: 'AI' }).details).toMatchObject({
+      mealGroup: 'AI',
+    });
+    expect(one({ mealGroup: ' ' }).details).not.toHaveProperty('mealGroup');
+    expect(one().details).not.toHaveProperty('mealGroup');
+    // Crystal Bay gives it in every price too (its live price of Phu Quoc).
+    const crystal = JSON.parse(
+      readFileSync(
+        path.join(FIXTURES_DIR, 'details', 'crystalbay.bishkek-phuquoc.price.json'),
+        'utf8',
+      ),
+    ) as { price: Record<string, unknown> };
+    expect(one(crystal.price).details).toMatchObject({ mealGroup: 'BB' });
   });
 
   it('keeps the notes, the special offer, the cancellation and the flights when the supplier gives them', () => {

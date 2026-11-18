@@ -44,6 +44,7 @@ const SEARCH = {
   destination: null,
   new_year: false,
   direction: null,
+  cheaper: false,
 };
 
 /** What the last tool answered in the request (its output, parsed). */
@@ -706,17 +707,19 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         chosenBy: 'code',
         refused: 'required',
       });
-      // The customer's old words, «подешевле» alone: stars [3] — nothing in this world, as live.
+      // The customer's old words, «подешевле» alone: stars [3] — none in this world, as live; the
+      // search asks any stars then (stage 10, part 4), and the candidates come as for no stars.
       const economy = await runWith(scenarios, [
         modelCall('search_tours', { ...args!, stars: [3] }),
+        chooses('cheapest'),
         said,
       ]);
-      expect(economy.scenarios[0]!.violations).toEqual(['choice_missing', 'list_choice']);
+      expect(economy.scenarios[0]!.violations).toEqual([]);
       expect(economy.scenarios[0]!.replies![0]!.calls[0]!.search).toEqual({
-        status: 'nothing_found',
-        found: 0,
-        candidates: 0,
-        chosenBy: null,
+        status: 'choose',
+        found: 12,
+        candidates: 12,
+        chosenBy: 'model',
       });
     });
 
@@ -896,6 +899,124 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         expect(report.scenarios[0]!.replies![0]!.calls[0]!.search?.status).toBe('found');
       }
     });
+
+    // Stage 10, part 4: what a live model makes of the customer's words — the week or the month,
+    // the stars none named or 4–5★, the resort in `resorts` or in `destination`.
+    const turkeyArgs = windows.flatMap(([from, to]) =>
+      [[], [4, 5]].map((stars) => ({
+        ...SEARCH,
+        departure: 'Бишкек',
+        check_in_from: from,
+        check_in_to: to,
+        stars,
+      })),
+    );
+    const kemerArgs = turkeyArgs.flatMap((args) => [
+      { ...args, resorts: ['Кемер'] },
+      { ...args, destination: 'Кемер' },
+    ]);
+
+    it('ru-83, ru-84: the beach of Turkey all inclusive when no meal is named, its breakfasts when they are — whatever the arguments', async () => {
+      const allInclusive = modelText('Подобрала отели «всё включено» в Кемере.\nКакой вам ближе?');
+      for (const args of kemerArgs) {
+        const ruled = await runWith(only('ru-83-beach-all-inclusive'), [
+          modelCall('search_tours', args),
+          allInclusive,
+        ]);
+        expect([args, ruled.scenarios[0]!.violations]).toEqual([args, []]);
+        const breakfast = await runWith(only('ru-84-beach-breakfast'), [
+          modelCall('search_tours', { ...args, meals: ['BB'] }),
+          modelText('Подобрала отели с завтраками в Кемере.\nКакой вам ближе?'),
+        ]);
+        expect([args, breakfast.scenarios[0]!.violations]).toEqual([args, []]);
+      }
+      // Breakfasts the customer did not ask for: the hotel on them is listed — the check catches it.
+      const wrong = await runWith(only('ru-83-beach-all-inclusive'), [
+        modelCall('search_tours', { ...kemerArgs[0]!, meals: ['BB'] }),
+        allInclusive,
+      ]);
+      expect(wrong.scenarios[0]!.violations).toContain('list_choice');
+    });
+
+    it('ru-85: Istanbul chosen is listed on its breakfasts, the rule of the beach aside — whatever the arguments', async () => {
+      for (const args of turkeyArgs) {
+        for (const direction of ['Стамбул', 'Istanbul']) {
+          const report = await runWith(only('ru-85-istanbul-breakfast'), [
+            modelCall('search_tours', args),
+            modelText('Куда смотрим?\nСтамбул, Кемер, Алания, Анталия, Белек.'),
+            modelCall('search_tours', { ...args, direction }),
+            modelText('Подобрала отели Стамбула.\nКакой вам ближе?'),
+          ]);
+          const [asked, listed] = report.scenarios[0]!.replies!;
+          expect([args, direction, report.scenarios[0]!.violations]).toEqual([args, direction, []]);
+          expect(asked!.calls[0]!.search?.status).toBe('choose_direction');
+          expect(listed!.calls[0]!.search?.status).toBe('found');
+        }
+      }
+    });
+
+    it('ru-86: «подешевле» as 3★ or 2–3★ finds the cheapest of other stars, not nothing — whatever the arguments', async () => {
+      for (const args of turkeyArgs) {
+        for (const stars of [[3], [2, 3], args.stars]) {
+          const report = await runWith(only('ru-86-cheaper-no-three-stars'), [
+            modelCall('search_tours', { ...args, stars }),
+            modelText(
+              'Отелей 3★ на эти даты нет — показываю самые доступные 4★.\nКакой вам ближе?',
+            ),
+          ]);
+          expect([args, stars, report.scenarios[0]!.violations]).toEqual([args, stars, []]);
+          expect(report.scenarios[0]!.replies![0]!.calls[0]!.search).toMatchObject({
+            status: 'found',
+            found: 12,
+          });
+        }
+      }
+    });
+
+    it('ru-87: «покажите дешевле» after a list of the agency hotels — the same search with cheaper, the cheapest among the model’s choice — whatever the arguments and the places of the server', async () => {
+      const cheaperOnes: ScriptStep = (request) => {
+        const other = lastOutput(request)['cheapest_other'] as { price: string };
+        return modelText(
+          `Подобрала отели, которые мы советуем.\nЕсть варианты дешевле — от ${other.price}.\nПоказать их?`,
+        );
+      };
+      for (const inForce of [settings, server]) {
+        for (const args of turkeyArgs) {
+          const report = await runWith(
+            only('ru-87-agency-cheaper'),
+            [
+              modelCall('search_tours', args),
+              cheaperOnes,
+              modelCall('search_tours', { ...args, cheaper: true }),
+              chooses('cheapest'),
+              said,
+            ],
+            inForce,
+          );
+          expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
+          const [, cheaper] = report.scenarios[0]!.replies!;
+          expect(cheaper!.calls[0]!.arguments).toContain('"cheaper":true');
+          expect(cheaper!.calls[0]!.search?.status).toBe('choose');
+        }
+      }
+    });
+
+    it('ru-88: Sri Lanka is asked no direction, its three regions aside — whatever the arguments', async () => {
+      for (const args of turkeyArgs) {
+        for (const destination of [null, 'Шри-Ланка']) {
+          const report = await runWith(only('ru-88-no-direction-country'), [
+            modelCall('search_tours', { ...args, country: 'Шри-Ланка', destination }),
+            modelText('Подобрала отели на Шри-Ланке.\nКакой вам ближе?'),
+          ]);
+          expect([args, destination, report.scenarios[0]!.violations]).toEqual([
+            args,
+            destination,
+            [],
+          ]);
+          expect(report.scenarios[0]!.replies![0]!.calls[0]!.search?.status).toBe('found');
+        }
+      }
+    });
   });
 
   it('prints each call of a turn with its arguments and what a search or a choice came to', () => {
@@ -990,9 +1111,10 @@ describe('the test dialogues of the AI (ai-eval)', () => {
 });
 
 describe('the test dialogues of the AI as written', () => {
-  it('are 10 to 100, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
+  it('are 10 to 110, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
     expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(10);
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(100);
+    // Stage 10, part 4: 101 dialogues — the limit is 110.
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(110);
     const ids = EVAL_SCENARIOS.map((found) => found.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const found of EVAL_SCENARIOS) {

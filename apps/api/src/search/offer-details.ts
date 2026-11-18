@@ -49,6 +49,8 @@ const RawSchema = z.object({
   hotelAttributes: said(z.array(z.string().max(100)).max(20)),
   roomNote: text,
   mealNote: text,
+  /** The meal group of the supplier (stage 10, part 4: the class of the meal). */
+  mealGroup: text,
   specialOfferNote: text,
   note: text,
   cancelBefore: day,
