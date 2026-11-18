@@ -86,42 +86,6 @@ export const REQUIRED_REASONS = ['cheapest', 'agency_pick', 'family_room', 'chil
 export type RequiredReason = (typeof REQUIRED_REASONS)[number];
 
 /**
- * The offers a list could have of `offers` (stage 10, part 3: the price «от» and the hotels of a
- * direction the customer is asked to choose): not of a hotel for adults only when a child is
- * younger, not put back — unless nothing else is left (then those put back; none allowed — every
- * offer, so the direction keeps its figures).
- */
-export function listableOffers<T extends PickCandidate>(
-  offers: readonly T[],
-  options: Pick<PickOptions, 'starsAsked' | 'mealAsked' | 'childrenAges'>,
-): T[] {
-  const allowed = allowedOf(offers, options.childrenAges);
-  if (allowed.length === 0) return [...offers];
-  const reasonOf = putBackOf(allowed, options);
-  const first = allowed.filter((offer) => reasonOf(offer) === null);
-  return first.length > 0 ? first : allowed;
-}
-
-/**
- * The direction as the customer is asked to choose it (stage 10, part 3): its offers, its hotels
- * and the price «от» of the offers a list could have (listableOffers), not those it never shows.
- */
-export function listableDirection<T extends PickCandidate>(
-  direction: Direction<T>,
-  options: Pick<PickOptions, 'starsAsked' | 'mealAsked' | 'childrenAges'>,
-): Direction<T> {
-  const offers = listableOffers(direction.offers, options);
-  let cheapest = offers[0] ?? direction.cheapest;
-  for (const offer of offers) if (offer.price < cheapest.price) cheapest = offer;
-  return {
-    ...direction,
-    offers,
-    cheapest,
-    hotels: new Set(offers.map((offer) => offer.hotel)).size,
-  };
-}
-
-/**
  * Why the model's choice of the list is not taken (stage 9, part 7): `unknown` — not a candidate;
  * `repeated` — a candidate twice; `count` — not as many as the places; `required` — a required one
  * left out; `put_back` — one put back chosen while one not put back is left out.
@@ -388,6 +352,42 @@ export function cheapestAllowed<T extends PickCandidate>(
     if (cheapest === undefined || offer.price < cheapest.price) cheapest = offer;
   }
   return cheapest;
+}
+
+/**
+ * The offers a list could have of `offers` (stage 10, part 3: the price «от» and the hotels of a
+ * direction the customer is asked to choose): not of a hotel for adults only when a child is
+ * younger, not put back — unless nothing else is left (then those put back; none allowed — every
+ * offer, so the direction keeps its figures).
+ */
+export function listableOffers<T extends PickCandidate>(
+  offers: readonly T[],
+  options: Pick<PickOptions, 'starsAsked' | 'mealAsked' | 'childrenAges'>,
+): T[] {
+  const allowed = allowedOf(offers, options.childrenAges);
+  if (allowed.length === 0) return [...offers];
+  const reasonOf = putBackOf(allowed, options);
+  const first = allowed.filter((offer) => reasonOf(offer) === null);
+  return first.length > 0 ? first : allowed;
+}
+
+/**
+ * The direction as the customer is asked to choose it (stage 10, part 3): its offers, its hotels
+ * and the price «от» of the offers a list could have (listableOffers), not those it never shows.
+ */
+export function listableDirection<T extends PickCandidate>(
+  direction: Direction<T>,
+  options: Pick<PickOptions, 'starsAsked' | 'mealAsked' | 'childrenAges'>,
+): Direction<T> {
+  const offers = listableOffers(direction.offers, options);
+  let cheapest = offers[0] ?? direction.cheapest;
+  for (const offer of offers) if (offer.price < cheapest.price) cheapest = offer;
+  return {
+    ...direction,
+    offers,
+    cheapest,
+    hotels: new Set(offers.map((offer) => offer.hotel)).size,
+  };
 }
 
 /**
