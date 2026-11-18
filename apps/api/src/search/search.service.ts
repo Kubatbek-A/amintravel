@@ -164,6 +164,11 @@ interface SupplierOutcome {
  */
 /** The rating of the AI's «top rated» hotels (part 5i): 8 out of 10, in tenths. */
 export const PREFERRED_REVIEW_SCORE = 80;
+/**
+ * The share of the search's deadline the request of the agency's hotels of a window may take
+ * (stage 10, part 2): the window has answered — 7,5 s of 25 s; a later answer is a failure.
+ */
+export const AGENCY_WAIT_SHARE = 0.3;
 /** The cheapest offers of a hotel the AI's list is picked from (stage 9, part 3). */
 const AI_OFFERS_PER_HOTEL = 3;
 /** The offers the AI's list is picked from at most: the cheapest of a search. */
@@ -538,12 +543,19 @@ export class SearchService {
     if (window.error !== undefined || window.narrowed || window.offers.length === 0) {
       return undefined;
     }
-    const ids = await agencyIds;
+    // The hotels the window's page has priced already need no request (their cheapest is there).
+    const priced = new Set(window.offers.map((offer) => offer.hotelExternalId));
+    const ids = (await agencyIds)?.filter((id) => !priced.has(id));
     if (ids === undefined || ids.length === 0 || spare.left === 0 || deadline.aborted) {
       return undefined;
     }
     spare.left -= 1;
-    const got = await this.#request(plan, query, range, deadline, ids, true);
+    // The window has answered: the agency's hotels hold its list a share of the deadline at most.
+    const wait = AbortSignal.any([
+      deadline,
+      AbortSignal.timeout(Math.round(this.deadlineMs * AGENCY_WAIT_SHARE)),
+    ]);
+    const got = await this.#request(plan, query, range, wait, ids, true);
     const own = new Set(ids);
     return {
       offers: got.offers.filter((offer) => own.has(offer.hotelExternalId)),

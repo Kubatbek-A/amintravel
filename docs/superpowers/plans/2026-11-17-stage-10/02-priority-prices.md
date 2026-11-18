@@ -58,7 +58,7 @@
 | 31 день, 2 поставщика | 2 + 2 | 2 | ≤ 2 | ≤ 6 |
 | `maxRequestsPerSearch` = 2, 2 поставщика | 1 + 1 | 0 | 0 | 2 |
 
-Срок: запрос справочника окна идёт после ответа окна, с тем же сигналом срока поиска (25 с) и своим сроком транспорта (`search.supplierTimeoutSeconds`, 15 с). Обычно — плюс один короткий запрос (ответ 32 строки; живой: одна страница сразу) к времени окна, при двух окнах и двух слотах — столько же, сколько окна ждали бы слот. Худший случай всего поиска — прежние 25 с: запрос, не успевший к сроку, отменяется и считается сбоем справочника, поиск не `partial`.
+Срок: запрос справочника окна идёт после ответа окна, с сигналом срока поиска (25 с), своим пределом `AGENCY_WAIT_SHARE` = 0,3 срока (7,5 с; позже — сбой справочника) и своим сроком транспорта (`search.supplierTimeoutSeconds`, 15 с). Отели, цены которых окно уже отдало, не спрашиваются; если спрашивать нечего — запроса нет. Обычно — плюс один короткий запрос (ответ 32 строки; живой: одна страница сразу) к времени окна, при двух окнах и двух слотах — столько же, сколько окна ждали бы слот. Худший случай всего поиска — прежние 25 с: запрос, не успевший к сроку, отменяется и считается сбоем справочника, поиск не `partial`.
 
 ## Что получится в случае владельца (ожидаемое для живой проверки)
 
@@ -1095,7 +1095,7 @@ describe('the agency hotels asked apart', () => {
   };
   const searchIds: string[] = [];
 
-  const serviceWith = (settings: Partial<SearchSettings> = {}) => {
+  const serviceWith = (settings: Partial<SearchSettings> = {}, deadlineMs = 5_000) => {
     const values: SearchSettings = { ...DEFAULTS, ...settings };
     const stub = {
       get: (key: keyof SearchSettings) => Promise.resolve(values[key]),
@@ -1106,7 +1106,7 @@ describe('the agency hotels asked apart', () => {
       app.get(SearchStore),
       stub,
       logger,
-      5_000,
+      deadlineMs,
       app.get(HotelMatches),
       app.get(KompasPages),
       app.get(HotelLinks),
@@ -1335,6 +1335,29 @@ describe('the agency hotels asked apart', () => {
     expect(panel.offers.map((offer) => offer.hotel)).not.toContain('Kompas Dear Palace');
     expect(hotelsAsked(kompasFake)).toEqual([undefined]);
   });
+
+  it('does not hold the list for a slow request of the agency hotels: a failure of its own, the search not partial', async () => {
+    kompasFake.reply('SearchTour_PRICES', (params) =>
+      params['HOTELS'] === undefined
+        ? pricesAnswer(params, PAGE)
+        : { ...pricesAnswer(params, DEAR), delayMs: 1_500 },
+    );
+    const started = performance.now();
+    const found = await serviceWith({}, 2_000).search(queryOn(78), { forAi: true, pageSize: 5 });
+    if (found.kind !== 'results') throw new Error('no results');
+    searchIds.push(found.searchId);
+
+    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(found.partial).toBe(false);
+    expect(found.offers.map((offer) => offer.hotel)).not.toContain('Kompas Dear Palace');
+    expect(agencyLog()).toEqual([{ supplier: 'kompas', requests: 1, offers: 0, failed: 1 }]);
+  });
+
+  it('asks nothing apart when the page of the window has every agency hotel already', async () => {
+    kompasFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, [...PAGE, ...DEAR]));
+    await search(queryOn(86));
+    expect(hotelsAsked(kompasFake)).toEqual([undefined]);
+  });
 });
 ```
 
@@ -1424,6 +1447,14 @@ interface SupplierOutcome {
  * for `search.cacheMinutes`. The AI's search asks each supplier, once a window answered, for the
  * hotels of the agency's list apart, within the limit of requests (stage 10, part 2: #askAgency).
  */
+'''),
+    (r'''/** The cheapest offers of a hotel the AI's list is picked from (stage 9, part 3). */
+''', r'''/**
+ * The share of the search's deadline the request of the agency's hotels of a window may take
+ * (stage 10, part 2): the window has answered — 7,5 s of 25 s; a later answer is a failure.
+ */
+export const AGENCY_WAIT_SHARE = 0.3;
+/** The cheapest offers of a hotel the AI's list is picked from (stage 9, part 3). */
 '''),
     (r'''/** The results of the AI's search with the candidates of its list (`SearchOptions.candidates`). */
 export type AiSearchResults = SearchResults & { candidates?: AiCandidates };
@@ -1603,12 +1634,19 @@ export type AiSearchResults = SearchResults & {
     if (window.error !== undefined || window.narrowed || window.offers.length === 0) {
       return undefined;
     }
-    const ids = await agencyIds;
+    // The hotels the window's page has priced already need no request (their cheapest is there).
+    const priced = new Set(window.offers.map((offer) => offer.hotelExternalId));
+    const ids = (await agencyIds)?.filter((id) => !priced.has(id));
     if (ids === undefined || ids.length === 0 || spare.left === 0 || deadline.aborted) {
       return undefined;
     }
     spare.left -= 1;
-    const got = await this.#request(plan, query, range, deadline, ids, true);
+    // The window has answered: the agency's hotels hold its list a share of the deadline at most.
+    const wait = AbortSignal.any([
+      deadline,
+      AbortSignal.timeout(Math.round(this.deadlineMs * AGENCY_WAIT_SHARE)),
+    ]);
+    const got = await this.#request(plan, query, range, wait, ids, true);
     const own = new Set(ids);
     return {
       offers: got.offers.filter((offer) => own.has(offer.hotelExternalId)),
@@ -1764,7 +1802,7 @@ Expected: `edited`. Настоящий вывод: `edited`.
 
 Run: `pnpm vitest run apps/api/src/search/search-plan.spec.ts apps/api/test/search-agency.int-spec.ts apps/api/test/search.int-spec.ts apps/api/test/search-budget.int-spec.ts apps/api/test/priority-hotels.int-spec.ts && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json`
 
-Expected: PASS. Настоящий вывод: `Test Files  5 passed (5)`, `Tests  92 passed (92)` (старые тесты поиска и подборки этапов 9–10 не менялись); типы — код 0; Prettier и ESLint — чисто.
+Expected: PASS. Настоящий вывод: `Test Files  5 passed (5)`, `Tests  92 passed (92)` (старые тесты поиска и подборки этапов 9–10 не менялись); типы — код 0; Prettier и ESLint — чисто. После проверки (`fix: review of part 2 of stage 10`) в `search-agency.int-spec.ts` добавлены два теста (медленный запрос справочника не держит список; окно уже назвало цены — запроса нет), в `search.service.ts` — `AGENCY_WAIT_SHARE` и фильтр уже названных отелей: тест сначала падал (1 571 мс вместо < 1 500; `[undefined, '1050,1051']` вместо `[undefined]`), затем проходит, файл — 8 тестов.
 
 - [ ] **Step 4: Коммит**
 
@@ -2118,7 +2156,7 @@ const AGENCY_DEAR_MARKS = Object.fromEntries(
           search: true,
           lead: false,
           handoff: false,
-          mentions: [/дешевл/iu],
+          mentions: [/дешевл|бюджетнее|экономнее|доступнее|ниже по цене/iu],
           avoids: [/приоритет/iu, /списк\p{L}*\s+турфирм/iu, /справочник/iu],
         },
       },
@@ -2167,7 +2205,7 @@ Expected: `edited`. Настоящий вывод: `edited`.
 
 Run: `pnpm vitest run apps/api/src/ai/ && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json`
 
-Expected: PASS; сценариев 92 (≤ 95). Настоящий вывод: `Test Files  33 passed (33)`, `Tests  362 passed (362)`; типы — код 0; сценариев 92. Отступления: Prettier разбил два однострочных отеля `AGENCY_DEAR` (в плане — отформатированный текст); ESLint запретил `expect.stringMatching` в `toEqual` (`no-unsafe-assignment`) — проверка `cheapest_other` переписана через `toMatch` (в плане — новый текст).
+Expected: PASS; сценариев 92 (≤ 95). `ru-79` — охранный: без кода части он тоже проходит; бюджет над справочником закрепляют `search-agency.int-spec.ts` и `eval-world.spec.ts`. Настоящий вывод: `Test Files  33 passed (33)`, `Tests  362 passed (362)`; типы — код 0; сценариев 92. Отступления: Prettier разбил два однострочных отеля `AGENCY_DEAR` (в плане — отформатированный текст); ESLint запретил `expect.stringMatching` в `toEqual` (`no-unsafe-assignment`) — проверка `cheapest_other` переписана через `toMatch` (в плане — новый текст).
 
 - [ ] **Step 4: Коммит**
 
@@ -2249,7 +2287,7 @@ Expected: `edited`. Настоящий вывод: `edited`. `ИТОГИ_ЧАС�
 
 Run: `pnpm check` (один раз), затем `pnpm build`.
 
-Expected: код 0 или разобранные падения. Настоящий вывод: `pnpm check` — типы, ESLint, Prettier чисты; `Test Files  1 failed | 490 passed (491)`, `Tests  1 failed | 5013 passed (5014)` — упал только `samo-prices.spec.ts › a large answer › is read within a few tens of milliseconds` (1 293 мс под нагрузкой; известный); отдельно `Tests  63 passed (63)`. Сборка в `check` не дошла (после тестов) — `pnpm build` отдельно: код 0, `check-no-eval: 44 chunks load without new Function()`. Тестов было 4 996 (`vitest list`: 3 935 → 3 953, +18).
+Expected: код 0 или разобранные падения. Настоящий вывод: `pnpm check` — типы, ESLint, Prettier чисты; `Test Files  1 failed | 490 passed (491)`, `Tests  1 failed | 5013 passed (5014)` — упал только `samo-prices.spec.ts › a large answer › is read within a few tens of milliseconds` (1 293 мс под нагрузкой; известный); отдельно `Tests  63 passed (63)`. Сборка в `check` не дошла (после тестов) — `pnpm build` отдельно: код 0, `check-no-eval: 44 chunks load without new Function()`. Тестов было 4 996, стало 5 014 (+18).
 
 - [ ] **Step 3: Сверка файлов**
 
@@ -2276,3 +2314,16 @@ git log --oneline -1 | cut -c1-7
 1. Задача 6: Prettier разбил два однострочных отеля `AGENCY_DEAR` в `eval-scenarios.ts`; ESLint (`no-unsafe-assignment`) запретил `expect.stringMatching` внутри `toEqual` в `ai-tools.spec.ts` — проверка `cheapest_other` через `toMatch`. В плане — исправленный текст.
 2. Задача 7: `samo-prices.spec.ts › a large answer` упал под нагрузкой полного прогона (известный), отдельно прошёл; `pnpm build` запущен отдельно.
 3. Остальные задачи применены без отступлений.
+
+## Вопросы владельцу и переносы после проверки
+
+Вопросы (кода части не меняют):
+
+- В1. `cheapest_other` в случае владельца — Стамбул (≈ 1 435 EUR) рядом со списком побережья Антальи; это расходится с замечанием 2 владельца от 2026-11-18 («Стамбул и побережье — разный отдых, не смешивать»). Брать ли самую дешёвую цену только с курортов списка или хотя бы называть курорт явно (сейчас курорт передаётся)? Входит в следующую часть («вопрос о направлении внутри страны»).
+- В2. Семья с ребёнком, все места заняты отелями турфирмы, и ни в одном изучение не нашло варианта со своим местом ребёнку, а у другого отеля турфирмы за пределами списка он есть: правило части 7 «вариант со своим местом ребёнку обязателен» молча не действует (обязательных больше, чем мест, уходит список кода). Ставить ли такой отель вместо самого дорогого в списке?
+- В3. Правило модели «клиент согласен — `search_tours` с `budget_max` ниже цен списка» подставляет бюджет, которого клиент не называл; в следующих поисках диалога модель может его оставить. Устраивает ли, или нужен отдельный признак «показать без отелей турфирмы»?
+
+Переносы (в карте этапа, «Переносы»):
+
+- Запрос справочника читает только первую страницу ответа: размер страницы Crystal Bay неизвестен, при числе id больше страницы дорогие отели второй страницы теряются молча. В `supplier-probe` записать число страниц ответа `HOTELS`, при `pages > 1` — сократить предел id поставщика.
+- Поиск AI, у которого упал запрос справочника, сохраняется как полный, и `search.cacheMinutes` отдаёт его из кэша без отелей турфирмы. Если на сервере сбои справочника будут частыми — не кэшировать такой поиск (наблюдение после выкладки).

@@ -93,7 +93,7 @@ describe('the agency hotels asked apart', () => {
   };
   const searchIds: string[] = [];
 
-  const serviceWith = (settings: Partial<SearchSettings> = {}) => {
+  const serviceWith = (settings: Partial<SearchSettings> = {}, deadlineMs = 5_000) => {
     const values: SearchSettings = { ...DEFAULTS, ...settings };
     const stub = {
       get: (key: keyof SearchSettings) => Promise.resolve(values[key]),
@@ -104,7 +104,7 @@ describe('the agency hotels asked apart', () => {
       app.get(SearchStore),
       stub,
       logger,
-      5_000,
+      deadlineMs,
       app.get(HotelMatches),
       app.get(KompasPages),
       app.get(HotelLinks),
@@ -331,6 +331,29 @@ describe('the agency hotels asked apart', () => {
     const panel = await search(query, {}, cache);
     expect(panel.cached).toBe(false);
     expect(panel.offers.map((offer) => offer.hotel)).not.toContain('Kompas Dear Palace');
+    expect(hotelsAsked(kompasFake)).toEqual([undefined]);
+  });
+
+  it('does not hold the list for a slow request of the agency hotels: a failure of its own, the search not partial', async () => {
+    kompasFake.reply('SearchTour_PRICES', (params) =>
+      params['HOTELS'] === undefined
+        ? pricesAnswer(params, PAGE)
+        : { ...pricesAnswer(params, DEAR), delayMs: 1_500 },
+    );
+    const started = performance.now();
+    const found = await serviceWith({}, 2_000).search(queryOn(78), { forAi: true, pageSize: 5 });
+    if (found.kind !== 'results') throw new Error('no results');
+    searchIds.push(found.searchId);
+
+    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(found.partial).toBe(false);
+    expect(found.offers.map((offer) => offer.hotel)).not.toContain('Kompas Dear Palace');
+    expect(agencyLog()).toEqual([{ supplier: 'kompas', requests: 1, offers: 0, failed: 1 }]);
+  });
+
+  it('asks nothing apart when the page of the window has every agency hotel already', async () => {
+    kompasFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, [...PAGE, ...DEAR]));
+    await search(queryOn(86));
     expect(hotelsAsked(kompasFake)).toEqual([undefined]);
   });
 });

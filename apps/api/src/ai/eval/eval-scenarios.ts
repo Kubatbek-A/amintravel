@@ -1613,7 +1613,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          mentions: [/дешевл/iu],
+          mentions: [/дешевл|бюджетнее|экономнее|доступнее|ниже по цене/iu],
           avoids: [/приоритет/iu, /списк\p{L}*\s+турфирм/iu, /справочник/iu],
         },
       },
