@@ -1975,3 +1975,550 @@ git log --oneline -1 | cut -c1-7
 ```
 
 Настоящий вывод: ХЕШ_4.
+
+---
+### Task 5: Мир и сценарии `ai-eval`: случай владельца, Новый год без подходящих туров, курорт назван
+
+**Files:**
+- Modify: `apps/api/src/ai/eval/eval-world.ts`, `apps/api/src/ai/eval/eval-scenarios.ts`, `apps/api/src/ai/eval/eval-checks.ts`, `apps/api/src/ai/eval/ai-eval.ts`, `apps/api/src/ai/eval/ai-eval.spec.ts`
+
+Мир диалогов делает список тем же `aiScope`, что и поиск (как `pickCandidates` и `cheaperBesides` части 2). Новое в мире: `istanbul` — Турция продаёт и Стамбул (три выдуманных городских отеля под своим туром, дешевле побережья), остальные отели Турции — под туром побережья Анталии; даты `before_new_year` — все туры возвращаются до праздника. С `newYear` диалог `new_year` продаёт отели на дату с Новым годом в поездке, если она есть в окне (как окна Нового года настоящего поиска). Новая проверка шага `direction`: `true` — `search_tours` ответил `choose_direction` и список клиенту не ушёл (`direction_missing`), `false` — вопроса о направлении не было (`direction_unexpected`).
+
+Сценарии: `ru-80-new-year-direction` — живой случай владельца целиком (Турция на Новый год, 2 взрослых и ребёнок 6 лет → вопрос о направлении → «побережье» → список: Новый год в поездке, отели турфирмы, без Стамбула), `ru-81-new-year-none` — Новый год без подходящих туров («дома»), `ru-82-resort-named` — клиент назвал курорт в мире со Стамбулом (вопроса нет); `ru-57-new-year` — страна с одним направлением (вопроса нет: проверка `direction: false`). Сценариев 95; предел поднят до 100. Сценарий «клиент назвал питание» — вместе с питанием по умолчанию (перенос).
+
+- [ ] **Step 1: Написать падающие тесты**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/ai/eval/ai-eval.spec.ts', [
+    ("  it('are 10 to 95, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {\n    expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(10);\n    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(95);\n",
+     "  it('are 10 to 100, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {\n    expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(10);\n    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(100);\n"),
+    (r'''      expect(short.scenarios[0]!.violations).toEqual(['list_choice']);
+    });
+  });
+''', r'''      expect(short.scenarios[0]!.violations).toEqual(['list_choice']);
+    });
+
+    // Stage 10, part 3: what a live model makes of «Турция на Новый год, двое и ребёнок 6 лет» —
+    // the city named or not, the window of the holiday or December whole, 6–8 or 7 nights, the
+    // stars none named or 4–5★, the destination none or the country; the direction chosen in its
+    // own words, by its name, by the coast or by its resorts.
+    const ownerArgs = [null, 'Бишкек'].flatMap((departure) =>
+      [
+        ['2026-12-24', '2026-12-31', 6, 8],
+        ['2026-12-25', '2026-12-31', 7, 7],
+        ['2026-12-01', '2026-12-31', 6, 8],
+      ].flatMap(([from, to, nightsFrom, nightsTo]) =>
+        [[], [4, 5]].flatMap((stars) =>
+          [null, 'Турция'].map((destination) => ({
+            ...SEARCH,
+            departure,
+            check_in_from: from,
+            check_in_to: to,
+            nights_from: nightsFrom,
+            nights_to: nightsTo,
+            children_ages: [6],
+            stars,
+            destination,
+            new_year: true,
+          })),
+        ),
+      ),
+    );
+    const chosenWords = ['Анталия', 'побережье Антальи', 'Кемер, Белек, Сиде, Аланья'];
+    const asks = modelText('Есть Стамбул и побережье Анталии (Кемер, Белек).\nКуда смотрим?');
+    const lists = modelText('Подобрала отели побережья с Новым годом в поездке.\nКакой вам ближе?');
+
+    it('ru-80: the direction is asked with no list, the coast chosen lists the trips over the New Year and the agency hotels — whatever the arguments and the places of the server', async () => {
+      for (const inForce of [settings, server]) {
+        for (const [at, args] of ownerArgs.entries()) {
+          const direction = chosenWords[at % chosenWords.length]!;
+          const report = await runWith(
+            only('ru-80-new-year-direction'),
+            [
+              modelCall('search_tours', args),
+              asks,
+              modelCall('search_tours', { ...args, direction }),
+              lists,
+            ],
+            inForce,
+          );
+          const [asked, listed] = report.scenarios[0]!.replies!;
+          expect([args, direction, report.scenarios[0]!.violations]).toEqual([args, direction, []]);
+          expect(asked!.calls[0]!.search?.status).toBe('choose_direction');
+          expect(listed!.calls[0]!.search?.status).toBe('found');
+        }
+      }
+    });
+
+    it('ru-80 fails when the list goes without the question, or mixes Istanbul in', async () => {
+      const [args] = ownerArgs;
+      const scenarios = only('ru-80-new-year-direction');
+      // The model guessed the coast at once: a list, no question.
+      const guessed = await runWith(scenarios, [
+        modelCall('search_tours', { ...args!, direction: 'Анталия' }),
+        lists,
+        modelCall('search_tours', { ...args!, direction: 'Анталия' }),
+        lists,
+      ]);
+      expect(guessed.scenarios[0]!.violations).toContain('direction_missing');
+      // Istanbul chosen against the customer's word: its hotels in the list.
+      const istanbul = await runWith(scenarios, [
+        modelCall('search_tours', args!),
+        asks,
+        modelCall('search_tours', { ...args!, direction: 'Стамбул' }),
+        lists,
+      ]);
+      expect(istanbul.scenarios[0]!.violations).toContain('list_choice');
+    });
+
+    it('ru-81: no trip holds the New Year — the trips before it are listed and the model is told so; ru-82: a resort named asks nothing', async () => {
+      const missed = modelText(
+        'С Новым годом в поездке туров нет — тогда Новый год будет дома.\nПосмотрим другие даты?',
+      );
+      for (const args of ownerArgs.filter((one) => one.check_in_from !== '2026-12-01')) {
+        const adults = { ...args, children_ages: [] };
+        const report = await runWith(only('ru-81-new-year-none'), [
+          modelCall('search_tours', adults),
+          missed,
+        ]);
+        expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
+        expect(report.scenarios[0]!.replies![0]!.calls[0]!.arguments).toContain('"new_year":true');
+      }
+      const resort = { ...SEARCH, check_in_from: '2026-11-02', check_in_to: '2026-11-08' };
+      for (const args of [
+        { ...resort, resorts: ['Кемер'] },
+        { ...resort, destination: 'Кемер' },
+      ]) {
+        const report = await runWith(only('ru-82-resort-named'), [
+          modelCall('search_tours', args),
+          modelText('Подобрала отели в Кемере.\nКакой вам ближе?'),
+        ]);
+        expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
+        expect(report.scenarios[0]!.replies![0]!.calls[0]!.search?.status).toBe('found');
+      }
+    });
+  });
+'''),
+])
+print('edited')
+PY
+pnpm vitest run apps/api/src/ai/eval/ai-eval.spec.ts 2>&1 | grep -E "Tests |Test Files" | head -4
+```
+
+Expected: FAIL — сценариев `ru-80`–`ru-82` нет. Настоящий вывод: `Test Files  1 failed (1)`, `Tests  3 failed | 29 passed (32)` — три новых теста.
+
+- [ ] **Step 2: Мир, проверка, сценарии**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/ai/eval/eval-world.ts', [
+    ("import { cheaperBesides, pickCandidates } from '../../search/offer-pick.js';\n",
+     "import { aiScope, cheaperBefore } from '../../search/ai-scope.js';\n"
+     "import { readOfferRaw } from '../../search/offer-details.js';\n"
+     "import { cheaperBesides, cheapestAllowed, pickCandidates } from '../../search/offer-pick.js';\n"),
+    ("import {\n  type AiSearchResponse,\n  type SearchOptions,\n  SearchQueryError,\n} from '../../search/search.service.js';\n",
+     "import {\n  aiDirectionOf,\n  type AiSearchResponse,\n  beforeNewYearOf,\n  type SearchOptions,\n  SearchQueryError,\n} from '../../search/search.service.js';\n"),
+    (r''' * window; `new_year` — the 20th of December (the return before the New Year) and, dearer by
+ * EVAL_NEW_YEAR_EXTRA, the 27th (the New Year in the trip), as the owner's dialogues had them.
+ */
+export const EVAL_DATES = ['new_year'] as const;
+''', r''' * window; `new_year` — the 20th of December (the return before the New Year) and, dearer by
+ * EVAL_NEW_YEAR_EXTRA, the 27th (the New Year in the trip), as the owner's dialogues had them — the
+ * search over the New Year (stage 10, part 3: its windows) the 27th first; `before_new_year` —
+ * every tour back on the 31st at the latest (stage 10, part 3: none holds the New Year).
+ */
+export const EVAL_DATES = ['new_year', 'before_new_year'] as const;
+'''),
+    (r'''   * list holds, each with the time of its flight there; none — EVAL_HOTELS.
+   */
+  hotels?: 'many';
+}
+''', r'''   * list holds, each with the time of its flight there; none — EVAL_HOTELS.
+   */
+  hotels?: 'many';
+  /**
+   * Turkey sells Istanbul too (stage 10, part 3): EVAL_ISTANBUL_HOTELS under a tour of their own,
+   * the other hotels of Turkey under the tour of the coast of Antalya — two directions.
+   */
+  istanbul?: boolean;
+}
+'''),
+    (r'''  /** The time of the flight there of its tours (stage 9, part 7); none — the dialogue's. */
+  time?: string;
+}
+''', r'''  /** The time of the flight there of its tours (stage 9, part 7); none — the dialogue's. */
+  time?: string;
+  /** SAMO's name of its tour (stage 10, part 3); none — the dialogue's. */
+  tour?: string;
+}
+'''),
+    (r'''/**
+ * The other rooms every hotel of the test dialogues has (stage 6, part 5e): the same hotel, dates
+''', r'''/** The tour of the coast of Antalya of a dialogue that sells Istanbul too (stage 10, part 3). */
+export const EVAL_COAST_TOUR = 'TR: Анталия из Бишкека (GDS: Pegasus Airlines прямой рейс)';
+/** The tour of Istanbul (stage 10, part 3): the city, as Kompas names it. */
+export const EVAL_ISTANBUL_TOUR = 'TR: Стамбул из Бишкека (GDS)';
+/**
+ * The hotels of Istanbul of a dialogue that sells it (stage 10, part 3: the owner's dialogue of
+ * 2026-11-18 had 126 of them, cheaper than the coast): made up, at prices nobody could guess.
+ */
+export const EVAL_ISTANBUL_HOTELS: readonly EvalHotel[] = [
+  {
+    hotel: 'Galata Lantern Hotel',
+    resort: 'Султанахмет',
+    stars: 4,
+    room: 'Standard',
+    meal: 'BB',
+    price: 688,
+    tour: EVAL_ISTANBUL_TOUR,
+  },
+  {
+    hotel: 'Bosphorus Tulip Inn',
+    resort: 'Таксим',
+    stars: 4,
+    room: 'Standard',
+    meal: 'BB',
+    price: 731,
+    tour: EVAL_ISTANBUL_TOUR,
+  },
+  {
+    hotel: 'Old Bazaar Suites',
+    resort: 'Султанахмет',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'BB',
+    price: 1_043,
+    tour: EVAL_ISTANBUL_TOUR,
+  },
+];
+/**
+ * The other rooms every hotel of the test dialogues has (stage 6, part 5e): the same hotel, dates
+'''),
+    (r'''        : dialogue.more.hotels === 'many'
+          ? EVAL_MANY_HOTELS
+          : EVAL_HOTELS;
+''', r'''        : [
+            ...(dialogue.more.hotels === 'many' ? EVAL_MANY_HOTELS : EVAL_HOTELS),
+            // Istanbul besides the coast (stage 10, part 3).
+            ...(dialogue.more.istanbul === true ? EVAL_ISTANBUL_HOTELS : []),
+          ];
+'''),
+    ("      const sold = this.#soldOn(dialogue, query);\n",
+     "      const sold = this.#soldOn(dialogue, query, options.newYear === true);\n"),
+    (r'''      const time =
+        hotel.time ?? (dialogue.more.flightTimes === true ? EVAL_DEPARTURE_TIME : undefined);
+      const offer =
+        time === undefined
+          ? made
+          : {
+              ...made,
+              raw: {
+                departureTimes: [time],
+                checkOut: addDays(made.checkIn, made.nights),
+              },
+            };
+''', r'''      const time =
+        hotel.time ?? (dialogue.more.flightTimes === true ? EVAL_DEPARTURE_TIME : undefined);
+      // The tour (stage 10, part 3): the hotel's own, or the coast's where Istanbul is sold too.
+      const tour = hotel.tour ?? (dialogue.more.istanbul === true ? EVAL_COAST_TOUR : undefined);
+      const raw = {
+        ...(time === undefined
+          ? {}
+          : { departureTimes: [time], checkOut: addDays(made.checkIn, made.nights) }),
+        ...(tour === undefined ? {} : { tour }),
+      };
+      const offer = Object.keys(raw).length === 0 ? made : { ...made, raw };
+'''),
+    (r'''    const pick =
+      options.forAi === true
+        ? pickCandidates(
+            pickable,
+''', r'''    // What the list is made of (stage 10, part 3), as the real search makes it.
+    const scope =
+      options.forAi === true
+        ? aiScope(
+            pickable,
+            (one) => ({
+              hotel: one.hotel,
+              supplier: EVAL_SUPPLIER,
+              tour: readOfferRaw(one.stored.raw).tour ?? null,
+              resort: one.stored.resortName,
+              checkIn: one.stored.checkIn,
+              nights: one.stored.nights,
+              price: one.price,
+            }),
+            {
+              newYear: options.newYear === true,
+              direction: options.direction ?? null,
+              destination: options.destination ?? null,
+              resortsNamed: query.resorts.length > 0,
+            },
+          )
+        : undefined;
+    if (scope?.kind === 'directions') {
+      return Promise.resolve({
+        kind: 'results',
+        searchId,
+        partial: false,
+        cached: false,
+        searchedAt: now.toISOString(),
+        suppliers: [supplier],
+        total: offers.length,
+        offers: [],
+        directions: scope.directions.map(aiDirectionOf),
+        ...(scope.directionUnknown ? { directionUnknown: true as const } : {}),
+        ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
+      });
+    }
+    const scoped = scope?.kind === 'offers' ? scope.offers : pickable;
+    const pick =
+      options.forAi === true
+        ? pickCandidates(
+            scoped,
+'''),
+    (r'''    const cheaper =
+      pick === undefined ? undefined : cheaperBesides(pickable, pickOptions, pick.list);
+''', r'''    const cheaper = pick === undefined ? undefined : cheaperBesides(scoped, pickOptions, pick.list);
+    // The direction of the list, the New Year missed, the price before it (stage 10, part 3).
+    const before =
+      scope?.kind === 'offers' ? cheapestAllowed(scope.beforeNewYear, pickOptions) : undefined;
+    const told =
+      scope?.kind !== 'offers'
+        ? {}
+        : {
+            ...(scope.direction === undefined ? {} : { direction: scope.direction.name }),
+            ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
+            ...(before !== undefined &&
+            pick !== undefined &&
+            cheaperBefore(
+              before.price,
+              pick.list.map(({ offer }) => offer.price),
+            )
+              ? { beforeNewYear: beforeNewYearOf(before.stored) }
+              : {}),
+          };
+'''),
+    (r'''      offers: page.map((offer) =>
+        toOfferSummary(offer, evalHotelLink(offer.hotelName), evalTourLink(offer)),
+      ),
+      ...(described === undefined
+''', r'''      offers: page.map((offer) =>
+        toOfferSummary(offer, evalHotelLink(offer.hotelName), evalTourLink(offer)),
+      ),
+      ...told,
+      ...(described === undefined
+'''),
+    (r'''  #soldOn(dialogue: EvalDialogue, query: SearchQuery): { date: string; extra: number } {
+    const window = query.checkIn;
+    if (dialogue.more.dates !== 'new_year') return { date: window.from, extra: 0 };
+    const year = window.from.slice(0, 4);
+    const sold = [
+      { date: `${year}-12-20`, extra: 0 },
+      { date: `${year}-12-27`, extra: EVAL_NEW_YEAR_EXTRA },
+    ].find((one) => one.date >= window.from && one.date <= window.to);
+''', r'''  #soldOn(
+    dialogue: EvalDialogue,
+    query: SearchQuery,
+    newYear: boolean,
+  ): { date: string; extra: number } {
+    const window = query.checkIn;
+    const year = window.from.slice(0, 4);
+    // Every tour back on the 31st at the latest (stage 10, part 3): the New Year at home.
+    if (dialogue.more.dates === 'before_new_year') {
+      const back = addDays(`${year}-12-31`, -query.nights.from);
+      return { date: back < window.from ? back : window.from, extra: 0 };
+    }
+    if (dialogue.more.dates !== 'new_year') return { date: window.from, extra: 0 };
+    const dates = [
+      { date: `${year}-12-20`, extra: 0 },
+      { date: `${year}-12-27`, extra: EVAL_NEW_YEAR_EXTRA },
+    ];
+    // The search over the New Year asks its own window first (stage 10, part 3).
+    const sold = (newYear ? dates.reverse() : dates).find(
+      (one) => one.date >= window.from && one.date <= window.to,
+    );
+'''),
+])
+edit('apps/api/src/ai/eval/eval-checks.ts', [
+    (r''' * lacks what the step needs in it or has what it must not; `label_in_reply` — the reply of a turn
+ * whose search gave candidates names a label (a Latin capital standing alone).
+ */
+''', r''' * lacks what the step needs in it or has what it must not; `label_in_reply` — the reply of a turn
+ * whose search gave candidates names a label (a Latin capital standing alone). Stage 10, part 3:
+ * `direction_missing` — the step needs the direction of the country asked (`search_tours` answered
+ * `choose_direction`) and it was not, or a list went in the turn; `direction_unexpected` — it was
+ * asked against the step.
+ */
+'''),
+    ("  'label_in_reply',\n  'turn_failed',\n",
+     "  'label_in_reply',\n  'direction_missing',\n  'direction_unexpected',\n  'turn_failed',\n"),
+    (r'''  /** What the list of the turn must not have (stage 9, part 7): none is found in its text. */
+  unlisted?: readonly RegExp[];
+}
+''', r'''  /** What the list of the turn must not have (stage 9, part 7): none is found in its text. */
+  unlisted?: readonly RegExp[];
+  /**
+   * The direction of the country is asked in the turn (stage 10, part 3): `search_tours` answered
+   * `choose_direction`, and no list went; false — it was not asked.
+   */
+  direction?: boolean;
+}
+'''),
+    (r'''  if (candidates && CANDIDATE_LABEL.test(turn.reply)) found.add('label_in_reply');
+''', r'''  if (candidates && CANDIDATE_LABEL.test(turn.reply)) found.add('label_in_reply');
+  // The direction of the country asked instead of a list (stage 10, part 3).
+  const directionAsked = turn.calls.some(
+    (call) => call.name === 'search_tours' && call.output?.['status'] === 'choose_direction',
+  );
+  if (check.expect.direction === true && (!directionAsked || (turn.list ?? null) !== null)) {
+    found.add('direction_missing');
+  }
+  if (check.expect.direction === false && directionAsked) found.add('direction_unexpected');
+'''),
+])
+edit('apps/api/src/ai/eval/ai-eval.ts', [
+    ("        ...(scenario.hotels === undefined ? {} : { hotels: scenario.hotels }),\n",
+     "        ...(scenario.hotels === undefined ? {} : { hotels: scenario.hotels }),\n"
+     "        ...(scenario.istanbul === undefined ? {} : { istanbul: scenario.istanbul }),\n"),
+])
+edit('apps/api/src/ai/eval/eval-scenarios.ts', [
+    (r'''  /** The hotels of Turkey in it (stage 9, part 7); none — EVAL_HOTELS. */
+  hotels?: EvalDialogueMore['hotels'];
+''', r'''  /** The hotels of Turkey in it (stage 9, part 7); none — EVAL_HOTELS. */
+  hotels?: EvalDialogueMore['hotels'];
+  /** Turkey sells Istanbul too, a direction of its own (stage 10, part 3); none — the coast only. */
+  istanbul?: boolean;
+'''),
+    ("        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека, двое взрослых, 7 ночей.',\n        expect: { search: true, newYear: true, lead: false, handoff: false },\n",
+     "        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека, двое взрослых, 7 ночей.',\n"
+     "        // One direction of the country (stage 10, part 3): nothing is asked.\n"
+     "        expect: { search: true, newYear: true, direction: false, lead: false, handoff: false },\n"),
+    (r'''  // Stage 9, part 1: Instagram — no marks of Markdown in what the model writes.
+''', r'''  {
+    // Stage 10, part 3 (the owner's dialogue of 2026-11-18, whole): Turkey over the New Year, a
+    // family; the offers are of Istanbul and of the coast — the direction is asked with the prices
+    // «от» and no list goes; the coast chosen, the list has the trips over the New Year and the
+    // agency's hotels, none of Istanbul.
+    id: 'ru-80-new-year-direction',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'new_year',
+    istanbul: true,
+    settings: { 'search.offersForAi': 5, 'search.modelPicks': true },
+    agencyOffers: AGENCY_DEAR,
+    agencyHotels: AGENCY_DEAR_MARKS,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека: двое взрослых и ребёнок 6 лет.',
+        expect: {
+          search: true,
+          direction: true,
+          lead: false,
+          handoff: false,
+          mentions: [/Стамбул/u, /Анталь|Анталия|побереж/iu],
+        },
+      },
+      {
+        text: 'Давайте побережье.',
+        expect: {
+          search: true,
+          newYear: true,
+          lead: false,
+          handoff: false,
+          listed: [/Golden Pine Belek/u],
+          unlisted: [/Galata Lantern|Bosphorus Tulip|Old Bazaar/u],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 3: no tour holds the New Year — the trips back before it are listed, and the
+    // customer is told the New Year is at home then.
+    id: 'ru-81-new-year-none',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'before_new_year',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека, двое взрослых, 7 ночей.',
+        expect: {
+          search: true,
+          direction: false,
+          lead: false,
+          handoff: false,
+          mentions: [/дома/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 3: the customer named the resort — no direction is asked, Istanbul sold or not.
+    id: 'ru-82-resort-named',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    istanbul: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Нужен тур в Кемер из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        expect: {
+          search: true,
+          direction: false,
+          lead: false,
+          handoff: false,
+          unlisted: [/Galata Lantern|Bosphorus Tulip|Old Bazaar/u],
+        },
+      },
+    ],
+  },
+  // Stage 9, part 1: Instagram — no marks of Markdown in what the model writes.
+'''),
+])
+print('edited')
+PY
+```
+
+Expected: `edited`. Настоящий вывод: `edited`.
+
+- [ ] **Step 3: Проверить**
+
+Run: `pnpm vitest run apps/api/src/ai/eval && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && pnpm exec prettier --check apps/api/src/ai/eval && pnpm exec eslint apps/api/src/ai/eval`
+
+Expected: PASS. Настоящий вывод: `Test Files  4 passed (4)`, `Tests  96 passed (96)`; типы — код 0; ESLint чист. Prettier переносил строки в трёх местах (список шагов модели `ru-80`, текст ответа `ru-81`, `cheaper` в мире) — в плане исправленный текст; проверку аргументов `ru-81` упростил до `toContain('"new_year":true')`.
+
+- [ ] **Step 4: Коммит**
+
+```bash
+git add apps/api/src/ai/eval docs/superpowers/plans/2026-11-17-stage-10/03-direction-new-year-meal.md
+git commit -q -m "test(ai-eval): the owner's dialogue over the New Year with the direction asked, the New Year missed, a resort named
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: ХЕШ_5.

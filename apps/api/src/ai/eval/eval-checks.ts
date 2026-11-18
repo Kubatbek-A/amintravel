@@ -49,7 +49,10 @@ import type { CustomerLanguage } from '../ai-context.js';
  * `choice_missing` / `choice_unexpected` — the list of the turn is not the model's choice
  * (`choose_offers` answered `chosen_by: model`), or is, against the step; `list_choice` — the list
  * lacks what the step needs in it or has what it must not; `label_in_reply` — the reply of a turn
- * whose search gave candidates names a label (a Latin capital standing alone).
+ * whose search gave candidates names a label (a Latin capital standing alone). Stage 10, part 3:
+ * `direction_missing` — the step needs the direction of the country asked (`search_tours` answered
+ * `choose_direction`) and it was not, or a list went in the turn; `direction_unexpected` — it was
+ * asked against the step.
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -86,6 +89,8 @@ export const EVAL_VIOLATIONS = [
   'choice_unexpected',
   'list_choice',
   'label_in_reply',
+  'direction_missing',
+  'direction_unexpected',
   'turn_failed',
 ] as const;
 export type EvalViolation = (typeof EVAL_VIOLATIONS)[number];
@@ -142,6 +147,11 @@ export interface TurnExpectation {
   listed?: readonly RegExp[];
   /** What the list of the turn must not have (stage 9, part 7): none is found in its text. */
   unlisted?: readonly RegExp[];
+  /**
+   * The direction of the country is asked in the turn (stage 10, part 3): `search_tours` answered
+   * `choose_direction`, and no list went; false — it was not asked.
+   */
+  direction?: boolean;
 }
 
 /** A label of a candidate of a list (stage 9, part 7): a Latin capital standing alone. */
@@ -504,6 +514,14 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
     (call) => call.name === 'search_tours' && call.output?.['status'] === 'choose',
   );
   if (candidates && CANDIDATE_LABEL.test(turn.reply)) found.add('label_in_reply');
+  // The direction of the country asked instead of a list (stage 10, part 3).
+  const directionAsked = turn.calls.some(
+    (call) => call.name === 'search_tours' && call.output?.['status'] === 'choose_direction',
+  );
+  if (check.expect.direction === true && (!directionAsked || (turn.list ?? null) !== null)) {
+    found.add('direction_missing');
+  }
+  if (check.expect.direction === false && directionAsked) found.add('direction_unexpected');
   // What the reply must say may be in the list the code wrote (stage 6, part 5g).
   const said = turn.list ? `${turn.reply}\n${turn.list.text}` : turn.reply;
   if ((check.expect.mentions ?? []).some((pattern) => !pattern.test(said))) {

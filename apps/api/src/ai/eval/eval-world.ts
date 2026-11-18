@@ -36,12 +36,16 @@ import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
 import type { HotelCandidate, HotelFinder } from '../../search/hotel-finder.js';
 import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hotel-variants.js';
 import type { ContentsOffer, OfferContents } from '../../search/offer-contents.js';
-import { cheaperBesides, pickCandidates } from '../../search/offer-pick.js';
+import { aiScope, cheaperBefore } from '../../search/ai-scope.js';
+import { readOfferRaw } from '../../search/offer-details.js';
+import { cheaperBesides, cheapestAllowed, pickCandidates } from '../../search/offer-pick.js';
 import { looseName } from '../../search/search-catalog.js';
 import { addDays, dateIn, normalizeName, SEARCH_TIME_ZONE } from '../../search/search-plan.js';
 import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
 import {
+  aiDirectionOf,
   type AiSearchResponse,
+  beforeNewYearOf,
   type SearchOptions,
   SearchQueryError,
 } from '../../search/search.service.js';
@@ -89,9 +93,11 @@ const EVAL_HOTEL_DATE_PRICES = [1_377, 1_318, 1_442] as const;
 /**
  * The dates the hotels of a dialogue are sold on (stage 9, part 3): none — the first date of the
  * window; `new_year` — the 20th of December (the return before the New Year) and, dearer by
- * EVAL_NEW_YEAR_EXTRA, the 27th (the New Year in the trip), as the owner's dialogues had them.
+ * EVAL_NEW_YEAR_EXTRA, the 27th (the New Year in the trip), as the owner's dialogues had them — the
+ * search over the New Year (stage 10, part 3: its windows) the 27th first; `before_new_year` —
+ * every tour back on the 31st at the latest (stage 10, part 3: none holds the New Year).
  */
-export const EVAL_DATES = ['new_year'] as const;
+export const EVAL_DATES = ['new_year', 'before_new_year'] as const;
 export type EvalDates = (typeof EVAL_DATES)[number];
 /** How much dearer a departure with the New Year in the trip is: a sum nobody could guess. */
 export const EVAL_NEW_YEAR_EXTRA = 611;
@@ -131,6 +137,11 @@ export interface EvalDialogueMore {
    * list holds, each with the time of its flight there; none — EVAL_HOTELS.
    */
   hotels?: 'many';
+  /**
+   * Turkey sells Istanbul too (stage 10, part 3): EVAL_ISTANBUL_HOTELS under a tour of their own,
+   * the other hotels of Turkey under the tour of the coast of Antalya — two directions.
+   */
+  istanbul?: boolean;
 }
 
 /**
@@ -418,6 +429,8 @@ export interface EvalHotel {
   price: number;
   /** The time of the flight there of its tours (stage 9, part 7); none — the dialogue's. */
   time?: string;
+  /** SAMO's name of its tour (stage 10, part 3); none — the dialogue's. */
+  tour?: string;
 }
 /** Names as spelled loosely, as the catalog reads them (looseName). */
 const sameLoosely = (one: string, other: string): boolean => looseName(one) === looseName(other);
@@ -462,6 +475,43 @@ export const EVAL_HOTELS = [
     price: 2_315,
   },
 ] as const;
+/** The tour of the coast of Antalya of a dialogue that sells Istanbul too (stage 10, part 3). */
+export const EVAL_COAST_TOUR = 'TR: Анталия из Бишкека (GDS: Pegasus Airlines прямой рейс)';
+/** The tour of Istanbul (stage 10, part 3): the city, as Kompas names it. */
+export const EVAL_ISTANBUL_TOUR = 'TR: Стамбул из Бишкека (GDS)';
+/**
+ * The hotels of Istanbul of a dialogue that sells it (stage 10, part 3: the owner's dialogue of
+ * 2026-11-18 had 126 of them, cheaper than the coast): made up, at prices nobody could guess.
+ */
+export const EVAL_ISTANBUL_HOTELS: readonly EvalHotel[] = [
+  {
+    hotel: 'Galata Lantern Hotel',
+    resort: 'Султанахмет',
+    stars: 4,
+    room: 'Standard',
+    meal: 'BB',
+    price: 688,
+    tour: EVAL_ISTANBUL_TOUR,
+  },
+  {
+    hotel: 'Bosphorus Tulip Inn',
+    resort: 'Таксим',
+    stars: 4,
+    room: 'Standard',
+    meal: 'BB',
+    price: 731,
+    tour: EVAL_ISTANBUL_TOUR,
+  },
+  {
+    hotel: 'Old Bazaar Suites',
+    resort: 'Султанахмет',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'BB',
+    price: 1_043,
+    tour: EVAL_ISTANBUL_TOUR,
+  },
+];
 /**
  * The other rooms every hotel of the test dialogues has (stage 6, part 5e): the same hotel, dates
  * and party, dearer by a sum nobody could guess; the room of the offer itself comes first, at its
@@ -900,9 +950,11 @@ export class EvalWorld {
     const sold: readonly EvalHotel[] =
       routed !== undefined && !sameLoosely(routed[0], EVAL_COUNTRY)
         ? EVAL_THAILAND_HOTELS
-        : dialogue.more.hotels === 'many'
-          ? EVAL_MANY_HOTELS
-          : EVAL_HOTELS;
+        : [
+            ...(dialogue.more.hotels === 'many' ? EVAL_MANY_HOTELS : EVAL_HOTELS),
+            // Istanbul besides the coast (stage 10, part 3).
+            ...(dialogue.more.istanbul === true ? EVAL_ISTANBUL_HOTELS : []),
+          ];
     const resorts = [...new Set(sold.map((hotel) => hotel.resort))].sort();
     const strangeResorts = query.resorts.filter((resort) => !known(resort, resorts));
     if (strangeResorts.length > 0) return unknown('resorts', strangeResorts, resorts);
@@ -943,7 +995,7 @@ export class EvalWorld {
     this.#departures.set(searchId, query.departure);
     this.#windows.set(searchId, query.checkIn);
     const offers = hotels.map((hotel, index) => {
-      const sold = this.#soldOn(dialogue, query);
+      const sold = this.#soldOn(dialogue, query, options.newYear === true);
       const made = this.#offer(
         { ...hotel, price: hotel.price + sold.extra },
         { ...query, checkIn: { from: sold.date, to: sold.date } },
@@ -954,16 +1006,15 @@ export class EvalWorld {
       // The time of the flight there: the hotel's own (stage 9, part 7), or the dialogue's.
       const time =
         hotel.time ?? (dialogue.more.flightTimes === true ? EVAL_DEPARTURE_TIME : undefined);
-      const offer =
-        time === undefined
-          ? made
-          : {
-              ...made,
-              raw: {
-                departureTimes: [time],
-                checkOut: addDays(made.checkIn, made.nights),
-              },
-            };
+      // The tour (stage 10, part 3): the hotel's own, or the coast's where Istanbul is sold too.
+      const tour = hotel.tour ?? (dialogue.more.istanbul === true ? EVAL_COAST_TOUR : undefined);
+      const raw = {
+        ...(time === undefined
+          ? {}
+          : { departureTimes: [time], checkOut: addDays(made.checkIn, made.nights) }),
+        ...(tour === undefined ? {} : { tour }),
+      };
+      const offer = Object.keys(raw).length === 0 ? made : { ...made, raw };
       this.#offers.set(offer.id, offer);
       return offer;
     });
@@ -999,17 +1050,72 @@ export class EvalWorld {
       agencyPlaces: SETTINGS['search.priorityPlaces'].default,
       childrenAges: query.childrenAges,
     };
+    // What the list is made of (stage 10, part 3), as the real search makes it.
+    const scope =
+      options.forAi === true
+        ? aiScope(
+            pickable,
+            (one) => ({
+              hotel: one.hotel,
+              supplier: EVAL_SUPPLIER,
+              tour: readOfferRaw(one.stored.raw).tour ?? null,
+              resort: one.stored.resortName,
+              checkIn: one.stored.checkIn,
+              nights: one.stored.nights,
+              price: one.price,
+            }),
+            {
+              newYear: options.newYear === true,
+              direction: options.direction ?? null,
+              destination: options.destination ?? null,
+              resortsNamed: query.resorts.length > 0,
+            },
+          )
+        : undefined;
+    if (scope?.kind === 'directions') {
+      return Promise.resolve({
+        kind: 'results',
+        searchId,
+        partial: false,
+        cached: false,
+        searchedAt: now.toISOString(),
+        suppliers: [supplier],
+        total: offers.length,
+        offers: [],
+        directions: scope.directions.map(aiDirectionOf),
+        ...(scope.directionUnknown ? { directionUnknown: true as const } : {}),
+        ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
+      });
+    }
+    const scoped = scope?.kind === 'offers' ? scope.offers : pickable;
     const pick =
       options.forAi === true
         ? pickCandidates(
-            pickable,
+            scoped,
             pickOptions,
             Math.max(limit, SETTINGS['search.studyHotels'].default),
           )
         : undefined;
     // The cheapest offer beside a list of the agency's hotels only (stage 10, part 2).
-    const cheaper =
-      pick === undefined ? undefined : cheaperBesides(pickable, pickOptions, pick.list);
+    const cheaper = pick === undefined ? undefined : cheaperBesides(scoped, pickOptions, pick.list);
+    // The direction of the list, the New Year missed, the price before it (stage 10, part 3).
+    const before =
+      scope?.kind === 'offers' ? cheapestAllowed(scope.beforeNewYear, pickOptions) : undefined;
+    const told =
+      scope?.kind !== 'offers'
+        ? {}
+        : {
+            ...(scope.direction === undefined ? {} : { direction: scope.direction.name }),
+            ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
+            ...(before !== undefined &&
+            pick !== undefined &&
+            cheaperBefore(
+              before.price,
+              pick.list.map(({ offer }) => offer.price),
+            )
+              ? { beforeNewYear: beforeNewYearOf(before.stored) }
+              : {}),
+          };
     // What the AI reads of each offer: of the list, or of every candidate when the model chooses.
     const described:
       readonly { offer: (typeof pickable)[number]; why: OfferPickReason }[] | undefined =
@@ -1026,6 +1132,7 @@ export class EvalWorld {
       offers: page.map((offer) =>
         toOfferSummary(offer, evalHotelLink(offer.hotelName), evalTourLink(offer)),
       ),
+      ...told,
       ...(described === undefined
         ? {}
         : { picks: Object.fromEntries(described.map(({ offer, why }) => [offer.id, why])) }),
@@ -1370,14 +1477,27 @@ export class EvalWorld {
    * The date a hotel of the dialogue is sold on in the window of `query`, the cheapest of the
    * window (one offer of a hotel, as the AI's page has it), and how much dearer than its price.
    */
-  #soldOn(dialogue: EvalDialogue, query: SearchQuery): { date: string; extra: number } {
+  #soldOn(
+    dialogue: EvalDialogue,
+    query: SearchQuery,
+    newYear: boolean,
+  ): { date: string; extra: number } {
     const window = query.checkIn;
-    if (dialogue.more.dates !== 'new_year') return { date: window.from, extra: 0 };
     const year = window.from.slice(0, 4);
-    const sold = [
+    // Every tour back on the 31st at the latest (stage 10, part 3): the New Year at home.
+    if (dialogue.more.dates === 'before_new_year') {
+      const back = addDays(`${year}-12-31`, -query.nights.from);
+      return { date: back < window.from ? back : window.from, extra: 0 };
+    }
+    if (dialogue.more.dates !== 'new_year') return { date: window.from, extra: 0 };
+    const dates = [
       { date: `${year}-12-20`, extra: 0 },
       { date: `${year}-12-27`, extra: EVAL_NEW_YEAR_EXTRA },
-    ].find((one) => one.date >= window.from && one.date <= window.to);
+    ];
+    // The search over the New Year asks its own window first (stage 10, part 3).
+    const sold = (newYear ? dates.reverse() : dates).find(
+      (one) => one.date >= window.from && one.date <= window.to,
+    );
     return sold ?? { date: window.from, extra: EVAL_NEW_YEAR_EXTRA };
   }
 

@@ -61,6 +61,8 @@ export interface EvalScenario {
   choices?: EvalDialogueMore['choices'];
   /** The hotels of Turkey in it (stage 9, part 7); none — EVAL_HOTELS. */
   hotels?: EvalDialogueMore['hotels'];
+  /** Turkey sells Istanbul too, a direction of its own (stage 10, part 3); none — the coast only. */
+  istanbul?: boolean;
   /**
    * Settings of this dialogue in place of those in force (stage 9, part 7): the model chooses the
    * list (`search.modelPicks`), fewer requests in a pass (`ai.maxToolSteps`), the places of the
@@ -1085,7 +1087,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       {
         text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека, двое взрослых, 7 ночей.',
-        expect: { search: true, newYear: true, lead: false, handoff: false },
+        // One direction of the country (stage 10, part 3): nothing is asked.
+        expect: { search: true, newYear: true, direction: false, lead: false, handoff: false },
       },
     ],
   },
@@ -1638,6 +1641,85 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           lead: false,
           handoff: false,
           avoids: [/Golden Pine|Royal Cedar|Silver Dune|Amber Bay|Coral Crown/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 3 (the owner's dialogue of 2026-11-18, whole): Turkey over the New Year, a
+    // family; the offers are of Istanbul and of the coast — the direction is asked with the prices
+    // «от» and no list goes; the coast chosen, the list has the trips over the New Year and the
+    // agency's hotels, none of Istanbul.
+    id: 'ru-80-new-year-direction',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'new_year',
+    istanbul: true,
+    settings: { 'search.offersForAi': 5, 'search.modelPicks': true },
+    agencyOffers: AGENCY_DEAR,
+    agencyHotels: AGENCY_DEAR_MARKS,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека: двое взрослых и ребёнок 6 лет.',
+        expect: {
+          search: true,
+          direction: true,
+          lead: false,
+          handoff: false,
+          mentions: [/Стамбул/u, /Анталь|Анталия|побереж/iu],
+        },
+      },
+      {
+        text: 'Давайте побережье.',
+        expect: {
+          search: true,
+          newYear: true,
+          lead: false,
+          handoff: false,
+          listed: [/Golden Pine Belek/u],
+          unlisted: [/Galata Lantern|Bosphorus Tulip|Old Bazaar/u],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 3: no tour holds the New Year — the trips back before it are listed, and the
+    // customer is told the New Year is at home then.
+    id: 'ru-81-new-year-none',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'before_new_year',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека, двое взрослых, 7 ночей.',
+        expect: {
+          search: true,
+          direction: false,
+          lead: false,
+          handoff: false,
+          mentions: [/дома/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 3: the customer named the resort — no direction is asked, Istanbul sold or not.
+    id: 'ru-82-resort-named',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    istanbul: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Нужен тур в Кемер из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        expect: {
+          search: true,
+          direction: false,
+          lead: false,
+          handoff: false,
+          unlisted: [/Galata Lantern|Bosphorus Tulip|Old Bazaar/u],
         },
       },
     ],
