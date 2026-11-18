@@ -114,8 +114,27 @@ export const TownFromsSchema = samoList(z.object({ id: samoId, ...NAMES }));
 /** `SearchTour_STATES`, read strictly: `id` is `STATEINC`; `stateISO`, `restrict` are not used. */
 export const StatesSchema = samoList(z.object({ id: samoId, ...NAMES }));
 
-/** `SearchTour_TOWNS`, one row: `id` is the search filter `TOWNS`; regions are not used. */
-export const TownSchema = z.object({ id: samoId, ...NAMES });
+/**
+ * `SearchTour_TOWNS`, one row: `id` is the search filter `TOWNS`; the region of the town (`region`,
+ * `regionAlt`, `regionKey`) is the direction of the AI's search (stage 10, part 3) — absent, empty
+ * or malformed, the town has none.
+ */
+export const TownSchema = z.object({
+  id: samoId,
+  ...NAMES,
+  region: extra(z.string().trim()),
+  regionAlt: extra(z.string().trim()),
+  regionKey: extra(samoId),
+});
+
+/** The region of a town of `SearchTour_TOWNS` (stage 10, part 3); none without its id or name. */
+export function townRegion(town: z.output<typeof TownSchema>): Pick<SupplierResort, 'region'> {
+  const { region, regionAlt, regionKey } = town;
+  if (region === undefined || region === '' || regionKey === undefined || regionKey === '0') {
+    return {};
+  }
+  return { region: { externalId: regionKey, ...samoNames({ name: region, nameAlt: regionAlt }) } };
+}
 
 /** `SearchTour_TOURS`, one row: `id` is the filter `TOURS`; the name says the kind of flight. */
 export const TourSchema = z.object({ id: samoId, name: z.string().trim().min(1) });
@@ -320,6 +339,7 @@ export class SamoAdapter implements TravelSupplier {
       externalId: town.id,
       countryExternalId: countryId,
       ...samoNames(town),
+      ...townRegion(town),
     }));
   }
 

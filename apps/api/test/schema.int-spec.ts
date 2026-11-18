@@ -286,6 +286,25 @@ describe('schema constraints', () => {
     ]);
   });
 
+  it('has the region of a town of the catalog, empty until a sync gives it (stage 10, part 3)', async () => {
+    const columns = await db.execute<{
+      column_name: string;
+      data_type: string;
+      is_nullable: string;
+    }>(
+      sql`SELECT column_name, data_type, is_nullable FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'supplier_resorts'
+            AND column_name LIKE 'region%'
+          ORDER BY column_name`,
+    );
+
+    expect(columns.rows).toEqual([
+      { column_name: 'region_external_id', data_type: 'text', is_nullable: 'YES' },
+      { column_name: 'region_latin_name', data_type: 'text', is_nullable: 'YES' },
+      { column_name: 'region_name', data_type: 'text', is_nullable: 'YES' },
+    ]);
+  });
+
   it('keeps the indexes of sending to the rows they serve: outgoing, and still queued', async () => {
     const indexes = await db.execute<{ indexname: string; indexdef: string }>(
       sql`SELECT indexname, indexdef FROM pg_indexes

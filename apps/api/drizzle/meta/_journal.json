@@ -379,6 +379,13 @@
       "when": 1794915055063,
       "tag": "0053_priority_hotels",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1794989727270,
+      "tag": "0054_resort_regions",
+      "breakpoints": true
     }
   ]
 }

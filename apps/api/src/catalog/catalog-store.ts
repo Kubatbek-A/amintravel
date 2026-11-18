@@ -188,6 +188,10 @@ export class CatalogStore {
           countryExternalId: supplierResorts.countryExternalId,
           name: supplierResorts.name,
           latinName: supplierResorts.latinName,
+          // The region of the town (stage 10, part 3): a town whose region changed is rewritten.
+          regionExternalId: supplierResorts.regionExternalId,
+          regionName: supplierResorts.regionName,
+          regionLatinName: supplierResorts.regionLatinName,
         },
       },
       rows.map((row) => ({
@@ -196,6 +200,9 @@ export class CatalogStore {
         countryExternalId: row.countryExternalId,
         name: row.name,
         latinName: row.latinName ?? null,
+        regionExternalId: row.region?.externalId ?? null,
+        regionName: row.region?.name ?? null,
+        regionLatinName: row.region?.latinName ?? null,
       })),
     );
   }

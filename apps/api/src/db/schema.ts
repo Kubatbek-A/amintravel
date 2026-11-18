@@ -329,6 +329,14 @@ export const supplierResorts = pgTable(
     countryExternalId: text('country_external_id').notNull(),
     name: text('name').notNull(),
     latinName: text('latin_name'),
+    /**
+     * The region of the town (SAMO `region`, `regionAlt`, `regionKey`; stage 10, part 3, migration
+     * 0054): the direction of the AI's search — a city or a resort, its districts and villages in
+     * it. Null: the supplier gives none, or the catalog has not been synced since the migration.
+     */
+    regionExternalId: text('region_external_id'),
+    regionName: text('region_name'),
+    regionLatinName: text('region_latin_name'),
     active: catalogActive(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

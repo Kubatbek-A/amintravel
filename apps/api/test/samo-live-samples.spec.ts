@@ -106,6 +106,17 @@ describe('the live answers of Kompas', () => {
     ]);
   });
 
+  it('reads the region of each town: the direction of the AI’s search (stage 10, part 3)', async () => {
+    const resorts = await adapter.listResorts('912', '17');
+
+    expect(resorts.items.map(({ name, region }) => [name, region])).toEqual([
+      ['Алания', { externalId: '46', name: 'Алания', latinName: 'Alanya' }],
+      ['Анталия', { externalId: '33', name: 'Анталия', latinName: 'Antalya' }],
+      ['Демре', { externalId: '33', name: 'Анталия', latinName: 'Antalya' }],
+      ['Кунду', { externalId: '33', name: 'Анталия', latinName: 'Antalya' }],
+    ]);
+  });
+
   it('names in Russian, with the Latin name only where the supplier has a different one', async () => {
     const [departures, countries, resorts, meals, hotels] = await Promise.all([
       adapter.listDepartures(),

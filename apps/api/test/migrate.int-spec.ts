@@ -59,7 +59,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 54 });
+    expect(result).toEqual({ applied: 55 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -188,7 +188,7 @@ describe('runMigrations', () => {
       { key: 'system.sales', version: 3, active: true },
       { key: 'system.style', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '54' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '55' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -333,7 +333,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '54' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '55' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -364,8 +364,33 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 54 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '54' }]);
+    expect(results).toEqual([{ applied: 55 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '55' }]);
+  });
+
+  it('brings a catalog of 0053 to the regions of its towns, empty until the next sync (stage 10, part 3)', async () => {
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0053_priority_hotels');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    await query(
+      url,
+      "INSERT INTO supplier_resorts (supplier_id, external_id, country_external_id, name) SELECT id, '95', '17', 'Алания' FROM suppliers WHERE code = 'kompas'",
+    );
+
+    expect(await runMigrations(url)).toEqual({ applied: 1 });
+
+    expect(
+      await query(
+        url,
+        "SELECT name, region_external_id, region_name, region_latin_name FROM supplier_resorts WHERE external_id = '95'",
+      ),
+    ).toEqual([
+      { name: 'Алания', region_external_id: null, region_name: null, region_latin_name: null },
+    ]);
   });
 
   it('dates the migrations in their order: drizzle skips one dated before the newest applied', async () => {
@@ -411,8 +436,8 @@ describe('runMigrations', () => {
       await client.end();
     }
 
-    // 0051, 0052 and the table of stage 10, part 1 (0053).
-    expect(await runMigrations(url)).toEqual({ applied: 3 });
+    // 0051, 0052, the table of stage 10, part 1 (0053) and the regions of part 3 (0054).
+    expect(await runMigrations(url)).toEqual({ applied: 4 });
 
     const sales = await query<{ version: number; active: boolean; content: string }>(
       url,
@@ -434,6 +459,6 @@ describe('runMigrations', () => {
       await query(url, "SELECT kind FROM system_alerts WHERE kind = 'dead_letter'"),
     ).toHaveLength(1);
     await query(url, "INSERT INTO system_alerts (kind, value) VALUES ('model_rate_limited', 3)");
-    expect(await appliedRows(url)).toEqual([{ count: '54' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '55' }]);
   });
 });
