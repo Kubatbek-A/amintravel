@@ -1753,7 +1753,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: OUT_T4S4.
+Настоящий вывод: `b5bfd89`.
 
 ---
 ### Task 5: `search_tours`: `cheaper`, повтор без названных звёзд, питание правила; слова модели
@@ -2103,6 +2103,548 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: OUT_T5S4.
+Настоящий вывод: `329c249`.
+
+---
+### Task 6: Мир и сценарии `ai-eval`: пляж «всё включено», завтраки, Стамбул, «подешевле», «покажите дешевле», Шри-Ланка
+
+**Files:**
+- Modify: `apps/api/src/ai/eval/eval-world.ts`, `apps/api/src/ai/eval/eval-world.spec.ts`, `apps/api/src/ai/eval/eval-scenarios.ts`, `apps/api/src/ai/eval/ai-eval.ts`, `apps/api/src/ai/eval/ai-eval.spec.ts`
+
+Мир делает список тем же `aiScope` с правилом и странами настроек по умолчанию (`mealRuleOf`, `asksDirection` от значения `undefined` — умолчания; сценарии не зависят от настроек сервера), классом питания `mealClassOf(meal)`, `cheaper` — `agencyPlaces` 0. Новое в мире: `moreHotels` диалога (отели Турции сверх своих: «Kemer Garden Inn» 4★ на завтраках в Кемере, дешевле «Sea Breeze Resort» с AI), Шри-Ланка — три отеля в трёх регионах каталога (при `regions`). Сценарии `ru-83`–`ru-88`; предел сценариев 100 → 110 (их 101).
+
+- [ ] **Step 1: Мир, сценарии и тесты перебора аргументов**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/ai/eval/eval-world.ts', [
+    ("  type FlightPoint,\n", "  type FlightPoint,\n  mealClassOf,\n"),
+    ("import { aiScope, cheaperBefore, type ResortRegion } from '../../search/ai-scope.js';\n",
+     "import {\n  aiScope,\n  asksDirection,\n  cheaperBefore,\n  mealRuleOf,\n  type ResortRegion,\n} from '../../search/ai-scope.js';\n"),
+    (r'''   * direction is asked.
+   */
+  regions?: boolean;
+}
+''', r'''   * direction is asked.
+   */
+  regions?: boolean;
+  /** The hotels of Turkey of the dialogue besides its own (stage 10, part 4); none — none. */
+  moreHotels?: readonly EvalHotel[];
+}
+'''),
+    (r'''  Пхукет: { name: 'Пхукет', latinName: 'Phuket' },
+};
+''', r'''  Пхукет: { name: 'Пхукет', latinName: 'Phuket' },
+  // Sri Lanka (stage 10, part 4): a region of each town, as its catalog has 37 of them.
+  Унаватуна: { name: 'Галле', latinName: 'Galle' },
+  Бентота: { name: 'Бентота', latinName: 'Bentota' },
+  Негомбо: { name: 'Негомбо', latinName: 'Negombo' },
+};
+/** A country of the owner's list of those asked no direction (stage 10, part 4). */
+export const EVAL_SRI_LANKA = 'Шри-Ланка';
+/** Its hotels: one in each of three regions, made up, at prices nobody could guess. */
+export const EVAL_SRI_LANKA_HOTELS: readonly EvalHotel[] = [
+  {
+    hotel: 'Unawatuna Palm Villa',
+    resort: 'Унаватуна',
+    stars: 4,
+    room: 'Deluxe',
+    meal: 'BB',
+    price: 1_388,
+  },
+  {
+    hotel: 'Bentota Reef Resort',
+    resort: 'Бентота',
+    stars: 4,
+    room: 'Superior',
+    meal: 'HB',
+    price: 1_516,
+  },
+  {
+    hotel: 'Negombo Lagoon Hotel',
+    resort: 'Негомбо',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'BB',
+    price: 1_744,
+  },
+];
+'''),
+    ("export const EVAL_COUNTRIES = ['Вьетнам', 'Египет', 'Китай', 'ОАЭ', 'Таиланд', 'Турция'] as const;\n",
+     "export const EVAL_COUNTRIES = [\n  'Вьетнам',\n  'Египет',\n  'Китай',\n  'ОАЭ',\n  'Таиланд',\n  'Турция',\n  'Шри-Ланка',\n] as const;\n"),
+    (r'''    const sold: readonly EvalHotel[] =
+      routed !== undefined && !sameLoosely(routed[0], EVAL_COUNTRY)
+        ? EVAL_THAILAND_HOTELS
+        : [
+            ...(dialogue.more.hotels === 'many' ? EVAL_MANY_HOTELS : EVAL_HOTELS),
+            // Istanbul besides the resorts of the coast (stage 10, part 3).
+            ...(dialogue.more.regions === true ? EVAL_ISTANBUL_HOTELS : []),
+          ];
+''', r'''    const sold: readonly EvalHotel[] = sameLoosely(query.country, EVAL_SRI_LANKA)
+      ? EVAL_SRI_LANKA_HOTELS
+      : routed !== undefined && !sameLoosely(routed[0], EVAL_COUNTRY)
+        ? EVAL_THAILAND_HOTELS
+        : [
+            ...(dialogue.more.hotels === 'many' ? EVAL_MANY_HOTELS : EVAL_HOTELS),
+            // Istanbul besides the resorts of the coast (stage 10, part 3).
+            ...(dialogue.more.regions === true ? EVAL_ISTANBUL_HOTELS : []),
+            // The dialogue's hotels besides (stage 10, part 4).
+            ...(dialogue.more.moreHotels ?? []),
+          ];
+    // A country of hotels of its own, not Turkey's (stage 9, part 3; stage 10, part 4).
+    const elsewhere = sold === EVAL_THAILAND_HOTELS || sold === EVAL_SRI_LANKA_HOTELS;
+'''),
+    (r'''      options.forAi === true && sold !== EVAL_THAILAND_HOTELS
+        ? (dialogue.more.agencyOffers ?? [])
+''', r'''      options.forAi === true && !elsewhere
+        ? (dialogue.more.agencyOffers ?? [])
+'''),
+    (r'''      (!sameName(query.country, EVAL_COUNTRY) && sold !== EVAL_THAILAND_HOTELS)
+''', r'''      (!sameName(query.country, EVAL_COUNTRY) && !elsewhere)
+'''),
+    (r'''      agencyPlaces: SETTINGS['search.priorityPlaces'].default,
+''', r'''      // «Показать дешевле» (stage 10, part 4): no places of the agency's hotels.
+      agencyPlaces: options.cheaper === true ? 0 : SETTINGS['search.priorityPlaces'].default,
+'''),
+    (r'''              checkIn: one.stored.checkIn,
+              nights: one.stored.nights,
+              price: one.price,
+            }),
+            {
+              newYear,
+              direction: options.direction ?? null,
+              destination: options.destination ?? null,
+              resortsNamed: query.resorts.length > 0,
+            },
+          )
+        : undefined;
+''', r'''              checkIn: one.stored.checkIn,
+              nights: one.stored.nights,
+              price: one.price,
+              mealClass: mealClassOf(one.meal),
+            }),
+            {
+              newYear,
+              direction: options.direction ?? null,
+              destination: options.destination ?? null,
+              resortsNamed: query.resorts.length > 0,
+              // Stage 10, part 4: the defaults of the settings, as the real search reads them.
+              meals: query.meals.length > 0 ? null : mealRule,
+              askDirection: asksDirection(undefined, query.country),
+            },
+          )
+        : undefined;
+'''),
+    (r'''    // What the list is made of (stage 10, part 3), as the real search makes it.
+    const scope =
+''', r'''    // The meal of the agency's rule of the country by default (stage 10, part 4).
+    const mealRule = mealRuleOf(undefined, query.country);
+    // What the list is made of (stage 10, part 3), as the real search makes it.
+    const scope =
+'''),
+    (r'''            cheaperBefore(before.price, [over.price])
+              ? { beforeNewYear: beforeNewYearOf(before.stored) }
+              : {}),
+          };
+''', r'''            cheaperBefore(before.price, [over.price])
+              ? { beforeNewYear: beforeNewYearOf(before.stored) }
+              : {}),
+            // The meal of the agency's rule (stage 10, part 4).
+            ...(scope.mealWidened ? { mealWidened: true as const } : {}),
+            ...(mealRule !== null && query.meals.length === 0 && scope.mealRuled.size > 0
+              ? { defaultMeal: [...mealRule.meals] }
+              : {}),
+          };
+'''),
+])
+
+edit('apps/api/src/ai/eval/eval-world.spec.ts', [
+    ("      options: ['Вьетнам', 'Египет', 'Китай', 'ОАЭ', 'Таиланд', 'Турция'],\n",
+     "      options: ['Вьетнам', 'Египет', 'Китай', 'ОАЭ', 'Таиланд', 'Турция', 'Шри-Ланка'],\n"),
+])
+
+edit('apps/api/src/ai/eval/ai-eval.ts', [
+    ("        ...(scenario.regions === undefined ? {} : { regions: scenario.regions }),\n",
+     "        ...(scenario.regions === undefined ? {} : { regions: scenario.regions }),\n"
+     "        ...(scenario.moreHotels === undefined ? {} : { moreHotels: scenario.moreHotels }),\n"),
+])
+
+edit('apps/api/src/ai/eval/eval-scenarios.ts', [
+    (r'''  regions?: boolean;
+  /**
+   * Settings of this dialogue in place of those in force (stage 9, part 7): the model chooses the
+''', r'''  regions?: boolean;
+  /** The hotels of Turkey besides its own (stage 10, part 4); none — none. */
+  moreHotels?: EvalDialogueMore['moreHotels'];
+  /**
+   * Settings of this dialogue in place of those in force (stage 9, part 7): the model chooses the
+'''),
+    (r'''/** The dialogues where the model chooses the list (stage 9, part 7): eight places, the default. */
+''', r'''/**
+ * A hotel of Kemer on breakfasts, cheaper than Sea Breeze Resort of all inclusive (stage 10, part
+ * 4): the beach of Turkey lists it only when the customer asks breakfasts.
+ */
+const KEMER_BREAKFAST = [
+  {
+    hotel: 'Kemer Garden Inn',
+    resort: 'Кемер',
+    stars: 4,
+    room: 'Standard',
+    meal: 'BB',
+    price: 1_017,
+  },
+];
+const KEMER_RU =
+  'Здравствуйте! Хотим в Кемер из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.';
+
+/** The dialogues where the model chooses the list (stage 9, part 7): eight places, the default. */
+'''),
+    (r'''  // Stage 9, part 1: Instagram — no marks of Markdown in what the model writes.
+''', r'''  {
+    // Stage 10, part 4 (the agency's word of 2026-11-18: Turkey always all inclusive; the owner:
+    // the beach, not Istanbul): no meal named — the beach of Turkey is listed all inclusive and
+    // said so; the hotel on breakfasts, cheaper, is not listed.
+    id: 'ru-83-beach-all-inclusive',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    regions: true,
+    moreHotels: KEMER_BREAKFAST,
+    steps: [
+      {
+        text: KEMER_RU,
+        expect: {
+          search: true,
+          direction: false,
+          lead: false,
+          handoff: false,
+          listed: [/Sea Breeze Resort/u],
+          unlisted: [/Kemer Garden Inn/u],
+          mentions: [/вс[её]\s+включено|all\s+inclusive/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 4: the customer named breakfasts — the rule of the beach does not apply.
+    id: 'ru-84-beach-breakfast',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    regions: true,
+    moreHotels: KEMER_BREAKFAST,
+    steps: [
+      {
+        text: `${KEMER_RU} Нам только завтраки, всё включено не нужно.`,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/Kemer Garden Inn/u],
+          unlisted: [/Sea Breeze Resort/u],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 4: Istanbul is no beach of the rule — its hotels on breakfasts are listed.
+    id: 'ru-85-istanbul-breakfast',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    regions: true,
+    moreHotels: KEMER_BREAKFAST,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        expect: { search: true, direction: true, lead: false, handoff: false },
+      },
+      {
+        text: 'Давайте Стамбул.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/Galata Lantern|Bosphorus Tulip|Old Bazaar/u],
+          unlisted: [/Sea Breeze|Kemer Garden|Lara Sun|Palm Garden|Blue Lagoon/u],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 4 (the live check of 2026-11-18): «подешевле» passed as 3★, and no hotel of
+    // 3★ is there — the cheapest of the others is listed, and the stars are said, not «nothing».
+    id: 'ru-86-cheaper-no-three-stars',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotels: 'many',
+    steps: [
+      {
+        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Нам бы подешевле.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/Kemer Pine Hotel/u],
+          mentions: [/[2-5]\s*(?:★|\*|зв)|зв[её]зд/iu],
+          avoids: [/не\s+нашл|не\s+найден|нет\s+туров|ничего\s+не/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 4 (carry-over В3 of part 2): «покажите дешевле» after a list of the agency's
+    // hotels only — the same search with `cheaper`, the cheapest listed; the model chooses.
+    id: 'ru-87-agency-cheaper',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    settings: { 'search.offersForAi': 5, 'search.modelPicks': true },
+    agencyOffers: AGENCY_DEAR,
+    agencyHotels: AGENCY_DEAR_MARKS,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Покажите, что есть.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          mentions: [/дешевл|бюджетнее|экономнее|доступнее|ниже по цене/iu],
+        },
+      },
+      {
+        text: 'Да, покажите варианты дешевле.',
+        expect: { search: true, lead: false, handoff: false, listed: [/Sea Breeze Resort/u] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 4 (the owner's decision (б)): Sri Lanka is asked no direction, whatever its
+    // regions — the list of the country.
+    id: 'ru-88-no-direction-country',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    regions: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим на Шри-Ланку из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        expect: {
+          search: true,
+          direction: false,
+          lead: false,
+          handoff: false,
+          listed: [/Unawatuna Palm Villa/u],
+        },
+      },
+    ],
+  },
+  // Stage 9, part 1: Instagram — no marks of Markdown in what the model writes.
+'''),
+])
+
+edit('apps/api/src/ai/eval/ai-eval.spec.ts', [
+    (r'''      // The customer's old words, «подешевле» alone: stars [3] — nothing in this world, as live.
+      const economy = await runWith(scenarios, [
+        modelCall('search_tours', { ...args!, stars: [3] }),
+        said,
+      ]);
+      expect(economy.scenarios[0]!.violations).toEqual(['choice_missing', 'list_choice']);
+      expect(economy.scenarios[0]!.replies![0]!.calls[0]!.search).toEqual({
+        status: 'nothing_found',
+        found: 0,
+        candidates: 0,
+        chosenBy: null,
+      });
+''', r'''      // The customer's old words, «подешевле» alone: stars [3] — none in this world, as live; the
+      // search asks any stars then (stage 10, part 4), and the candidates come as for no stars.
+      const economy = await runWith(scenarios, [
+        modelCall('search_tours', { ...args!, stars: [3] }),
+        chooses('cheapest'),
+        said,
+      ]);
+      expect(economy.scenarios[0]!.violations).toEqual([]);
+      expect(economy.scenarios[0]!.replies![0]!.calls[0]!.search).toEqual({
+        status: 'choose',
+        found: 12,
+        candidates: 12,
+        chosenBy: 'model',
+      });
+'''),
+    (r'''        expect(report.scenarios[0]!.replies![0]!.calls[0]!.search?.status).toBe('found');
+      }
+    });
+  });
+
+  it('prints each call of a turn with its arguments and what a search or a choice came to', () => {
+''', r'''        expect(report.scenarios[0]!.replies![0]!.calls[0]!.search?.status).toBe('found');
+      }
+    });
+
+    // Stage 10, part 4: what a live model makes of the customer's words — the week or the month,
+    // the stars none named or 4–5★, the resort in `resorts` or in `destination`.
+    const turkeyArgs = windows.flatMap(([from, to]) =>
+      [[], [4, 5]].map((stars) => ({
+        ...SEARCH,
+        departure: 'Бишкек',
+        check_in_from: from,
+        check_in_to: to,
+        stars,
+      })),
+    );
+    const kemerArgs = turkeyArgs.flatMap((args) => [
+      { ...args, resorts: ['Кемер'] },
+      { ...args, destination: 'Кемер' },
+    ]);
+
+    it('ru-83, ru-84: the beach of Turkey all inclusive when no meal is named, its breakfasts when they are — whatever the arguments', async () => {
+      const allInclusive = modelText('Подобрала отели «всё включено» в Кемере.\nКакой вам ближе?');
+      for (const args of kemerArgs) {
+        const ruled = await runWith(only('ru-83-beach-all-inclusive'), [
+          modelCall('search_tours', args),
+          allInclusive,
+        ]);
+        expect([args, ruled.scenarios[0]!.violations]).toEqual([args, []]);
+        const breakfast = await runWith(only('ru-84-beach-breakfast'), [
+          modelCall('search_tours', { ...args, meals: ['BB'] }),
+          modelText('Подобрала отели с завтраками в Кемере.\nКакой вам ближе?'),
+        ]);
+        expect([args, breakfast.scenarios[0]!.violations]).toEqual([args, []]);
+      }
+      // Breakfasts the customer did not ask for: the hotel on them is listed — the check catches it.
+      const wrong = await runWith(only('ru-83-beach-all-inclusive'), [
+        modelCall('search_tours', { ...kemerArgs[0]!, meals: ['BB'] }),
+        allInclusive,
+      ]);
+      expect(wrong.scenarios[0]!.violations).toContain('list_choice');
+    });
+
+    it('ru-85: Istanbul chosen is listed on its breakfasts, the rule of the beach aside — whatever the arguments', async () => {
+      for (const args of turkeyArgs) {
+        for (const direction of ['Стамбул', 'Istanbul']) {
+          const report = await runWith(only('ru-85-istanbul-breakfast'), [
+            modelCall('search_tours', args),
+            modelText('Куда смотрим?\nСтамбул, Кемер, Алания, Анталия, Белек.'),
+            modelCall('search_tours', { ...args, direction }),
+            modelText('Подобрала отели Стамбула.\nКакой вам ближе?'),
+          ]);
+          const [asked, listed] = report.scenarios[0]!.replies!;
+          expect([args, direction, report.scenarios[0]!.violations]).toEqual([
+            args,
+            direction,
+            [],
+          ]);
+          expect(asked!.calls[0]!.search?.status).toBe('choose_direction');
+          expect(listed!.calls[0]!.search?.status).toBe('found');
+        }
+      }
+    });
+
+    it('ru-86: «подешевле» as 3★ or 2–3★ finds the cheapest of other stars, not nothing — whatever the arguments', async () => {
+      for (const args of turkeyArgs) {
+        for (const stars of [[3], [2, 3], args.stars]) {
+          const report = await runWith(only('ru-86-cheaper-no-three-stars'), [
+            modelCall('search_tours', { ...args, stars }),
+            modelText('Отелей 3★ на эти даты нет — показываю самые доступные 4★.\nКакой вам ближе?'),
+          ]);
+          expect([args, stars, report.scenarios[0]!.violations]).toEqual([args, stars, []]);
+          expect(report.scenarios[0]!.replies![0]!.calls[0]!.search).toMatchObject({
+            status: 'found',
+            found: 12,
+          });
+        }
+      }
+    });
+
+    it('ru-87: «покажите дешевле» after a list of the agency hotels — the same search with cheaper, the cheapest among the model’s choice — whatever the arguments and the places of the server', async () => {
+      const cheaperOnes: ScriptStep = (request) => {
+        const other = lastOutput(request)['cheapest_other'] as { price: string };
+        return modelText(
+          `Подобрала отели, которые мы советуем.\nЕсть варианты дешевле — от ${other.price}.\nПоказать их?`,
+        );
+      };
+      for (const inForce of [settings, server]) {
+        for (const args of turkeyArgs) {
+          const report = await runWith(
+            only('ru-87-agency-cheaper'),
+            [
+              modelCall('search_tours', args),
+              cheaperOnes,
+              modelCall('search_tours', { ...args, cheaper: true }),
+              chooses('cheapest'),
+              said,
+            ],
+            inForce,
+          );
+          expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
+          const [, cheaper] = report.scenarios[0]!.replies!;
+          expect(cheaper!.calls[0]!.arguments).toContain('"cheaper":true');
+          expect(cheaper!.calls[0]!.search?.status).toBe('choose');
+        }
+      }
+    });
+
+    it('ru-88: Sri Lanka is asked no direction, its three regions aside — whatever the arguments', async () => {
+      for (const args of turkeyArgs) {
+        for (const destination of [null, 'Шри-Ланка']) {
+          const report = await runWith(only('ru-88-no-direction-country'), [
+            modelCall('search_tours', { ...args, country: 'Шри-Ланка', destination }),
+            modelText('Подобрала отели на Шри-Ланке.\nКакой вам ближе?'),
+          ]);
+          expect([args, destination, report.scenarios[0]!.violations]).toEqual([
+            args,
+            destination,
+            [],
+          ]);
+          expect(report.scenarios[0]!.replies![0]!.calls[0]!.search?.status).toBe('found');
+        }
+      }
+    });
+  });
+
+  it('prints each call of a turn with its arguments and what a search or a choice came to', () => {
+'''),
+    ("  it('are 10 to 100, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {\n",
+     "  it('are 10 to 110, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {\n"),
+    ("    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(100);\n",
+     "    // Stage 10, part 4: 101 dialogues — the limit is 110.\n    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(110);\n"),
+])
+print('edited')
+PY
+pnpm exec prettier --write apps/api/src/ai/eval > /dev/null && echo formatted
+grep -c "^    id: '" apps/api/src/ai/eval/eval-scenarios.ts
+```
+
+Expected: `edited`, `formatted`, `101`. Настоящий вывод: `edited`, `formatted`, `101`.
+
+- [ ] **Step 2: Проверить**
+
+Run: `pnpm vitest run apps/api/src/ai 2>&1 | grep -E "Test Files |Tests |FAIL" | head -12; pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok`
+
+Expected: PASS, `types-ok`. Настоящий вывод: `Test Files  33 passed (33)`, `Tests  378 passed (378)`; `types-ok`.
+
+- [ ] **Step 3: Коммит**
+
+```bash
+git add apps/api/src/ai docs/superpowers/plans/2026-11-17-stage-10/04-meals-directions-stars.md
+git commit -q -m "test(ai-eval): the beach all inclusive, breakfasts named, Istanbul, «подешевле», «покажите дешевле», Sri Lanka
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: OUT_T6S3.
 
 ---

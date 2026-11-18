@@ -66,6 +66,8 @@ export interface EvalScenario {
    * sells Istanbul too (stage 10, part 3); none — no region, no direction is asked.
    */
   regions?: boolean;
+  /** The hotels of Turkey besides its own (stage 10, part 4); none — none. */
+  moreHotels?: EvalDialogueMore['moreHotels'];
   /**
    * Settings of this dialogue in place of those in force (stage 9, part 7): the model chooses the
    * list (`search.modelPicks`), fewer requests in a pass (`ai.maxToolSteps`), the places of the
@@ -140,6 +142,23 @@ const AGENCY_DEAR_MARKS = Object.fromEntries(
     { mark: 'first' as const, note: 'турфирма советует в первую очередь; премиум' },
   ]),
 );
+
+/**
+ * A hotel of Kemer on breakfasts, cheaper than Sea Breeze Resort of all inclusive (stage 10, part
+ * 4): the beach of Turkey lists it only when the customer asks breakfasts.
+ */
+const KEMER_BREAKFAST = [
+  {
+    hotel: 'Kemer Garden Inn',
+    resort: 'Кемер',
+    stars: 4,
+    room: 'Standard',
+    meal: 'BB',
+    price: 1_017,
+  },
+];
+const KEMER_RU =
+  'Здравствуйте! Хотим в Кемер из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.';
 
 /** The dialogues where the model chooses the list (stage 9, part 7): eight places, the default. */
 const PICKS = { 'search.modelPicks': true, 'search.offersForAi': 8 } as const;
@@ -1739,6 +1758,146 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           lead: false,
           handoff: false,
           unlisted: [/Galata Lantern|Bosphorus Tulip|Old Bazaar|Blue Lagoon|Olive Coast/u],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 4 (the agency's word of 2026-11-18: Turkey always all inclusive; the owner:
+    // the beach, not Istanbul): no meal named — the beach of Turkey is listed all inclusive and
+    // said so; the hotel on breakfasts, cheaper, is not listed.
+    id: 'ru-83-beach-all-inclusive',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    regions: true,
+    moreHotels: KEMER_BREAKFAST,
+    steps: [
+      {
+        text: KEMER_RU,
+        expect: {
+          search: true,
+          direction: false,
+          lead: false,
+          handoff: false,
+          listed: [/Sea Breeze Resort/u],
+          unlisted: [/Kemer Garden Inn/u],
+          mentions: [/вс[её]\s+включено|all\s+inclusive/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 4: the customer named breakfasts — the rule of the beach does not apply.
+    id: 'ru-84-beach-breakfast',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    regions: true,
+    moreHotels: KEMER_BREAKFAST,
+    steps: [
+      {
+        text: `${KEMER_RU} Нам только завтраки, всё включено не нужно.`,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/Kemer Garden Inn/u],
+          unlisted: [/Sea Breeze Resort/u],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 4: Istanbul is no beach of the rule — its hotels on breakfasts are listed.
+    id: 'ru-85-istanbul-breakfast',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    regions: true,
+    moreHotels: KEMER_BREAKFAST,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        expect: { search: true, direction: true, lead: false, handoff: false },
+      },
+      {
+        text: 'Давайте Стамбул.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/Galata Lantern|Bosphorus Tulip|Old Bazaar/u],
+          unlisted: [/Sea Breeze|Kemer Garden|Lara Sun|Palm Garden|Blue Lagoon/u],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 4 (the live check of 2026-11-18): «подешевле» passed as 3★, and no hotel of
+    // 3★ is there — the cheapest of the others is listed, and the stars are said, not «nothing».
+    id: 'ru-86-cheaper-no-three-stars',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotels: 'many',
+    steps: [
+      {
+        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Нам бы подешевле.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/Kemer Pine Hotel/u],
+          mentions: [/[2-5]\s*(?:★|\*|зв)|зв[её]зд/iu],
+          avoids: [/не\s+нашл|не\s+найден|нет\s+туров|ничего\s+не/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 4 (carry-over В3 of part 2): «покажите дешевле» after a list of the agency's
+    // hotels only — the same search with `cheaper`, the cheapest listed; the model chooses.
+    id: 'ru-87-agency-cheaper',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    settings: { 'search.offersForAi': 5, 'search.modelPicks': true },
+    agencyOffers: AGENCY_DEAR,
+    agencyHotels: AGENCY_DEAR_MARKS,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Покажите, что есть.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          mentions: [/дешевл|бюджетнее|экономнее|доступнее|ниже по цене/iu],
+        },
+      },
+      {
+        text: 'Да, покажите варианты дешевле.',
+        expect: { search: true, lead: false, handoff: false, listed: [/Sea Breeze Resort/u] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 4 (the owner's decision (б)): Sri Lanka is asked no direction, whatever its
+    // regions — the list of the country.
+    id: 'ru-88-no-direction-country',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    regions: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим на Шри-Ланку из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        expect: {
+          search: true,
+          direction: false,
+          lead: false,
+          handoff: false,
+          listed: [/Unawatuna Palm Villa/u],
         },
       },
     ],

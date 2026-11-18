@@ -4,6 +4,7 @@ import {
   aiCostUsd,
   type FlightLeg,
   type FlightPoint,
+  mealClassOf,
   type OfferChoice,
   type OfferContentsResponse,
   type OfferPickReason,
@@ -36,7 +37,13 @@ import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
 import type { HotelCandidate, HotelFinder } from '../../search/hotel-finder.js';
 import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hotel-variants.js';
 import type { ContentsOffer, OfferContents } from '../../search/offer-contents.js';
-import { aiScope, cheaperBefore, type ResortRegion } from '../../search/ai-scope.js';
+import {
+  aiScope,
+  asksDirection,
+  cheaperBefore,
+  mealRuleOf,
+  type ResortRegion,
+} from '../../search/ai-scope.js';
 import {
   cheaperBesides,
   cheapestAllowed,
@@ -154,6 +161,8 @@ export interface EvalDialogueMore {
    * direction is asked.
    */
   regions?: boolean;
+  /** The hotels of Turkey of the dialogue besides its own (stage 10, part 4); none — none. */
+  moreHotels?: readonly EvalHotel[];
 }
 
 /**
@@ -499,7 +508,40 @@ export const EVAL_REGIONS: Readonly<Record<string, ResortRegion>> = {
   Султанахмет: { name: 'Стамбул', latinName: 'Istanbul' },
   Таксим: { name: 'Стамбул', latinName: 'Istanbul' },
   Пхукет: { name: 'Пхукет', latinName: 'Phuket' },
+  // Sri Lanka (stage 10, part 4): a region of each town, as its catalog has 37 of them.
+  Унаватуна: { name: 'Галле', latinName: 'Galle' },
+  Бентота: { name: 'Бентота', latinName: 'Bentota' },
+  Негомбо: { name: 'Негомбо', latinName: 'Negombo' },
 };
+/** A country of the owner's list of those asked no direction (stage 10, part 4). */
+export const EVAL_SRI_LANKA = 'Шри-Ланка';
+/** Its hotels: one in each of three regions, made up, at prices nobody could guess. */
+export const EVAL_SRI_LANKA_HOTELS: readonly EvalHotel[] = [
+  {
+    hotel: 'Unawatuna Palm Villa',
+    resort: 'Унаватуна',
+    stars: 4,
+    room: 'Deluxe',
+    meal: 'BB',
+    price: 1_388,
+  },
+  {
+    hotel: 'Bentota Reef Resort',
+    resort: 'Бентота',
+    stars: 4,
+    room: 'Superior',
+    meal: 'HB',
+    price: 1_516,
+  },
+  {
+    hotel: 'Negombo Lagoon Hotel',
+    resort: 'Негомбо',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'BB',
+    price: 1_744,
+  },
+];
 /**
  * The hotels of Istanbul of a dialogue that sells it (stage 10, part 3: the owner's dialogue of
  * 2026-11-18 had 126 of them, cheaper than the coast): made up, at prices nobody could guess.
@@ -542,7 +584,15 @@ export const EVAL_VARIANT_ROOMS = [
 /** The country the hotels are in; the other countries of the catalog have none. */
 export const EVAL_COUNTRY = 'Турция';
 export const EVAL_DEPARTURES = ['Алматы', 'Бишкек', 'Ош'] as const;
-export const EVAL_COUNTRIES = ['Вьетнам', 'Египет', 'Китай', 'ОАЭ', 'Таиланд', 'Турция'] as const;
+export const EVAL_COUNTRIES = [
+  'Вьетнам',
+  'Египет',
+  'Китай',
+  'ОАЭ',
+  'Таиланд',
+  'Турция',
+  'Шри-Ланка',
+] as const;
 /**
  * What the directions of the test dialogues sell (stage 9, part 1: `suggest_destinations`): a
  * departure every `every` days from the first date on, for half a year; packages on a block of
@@ -965,14 +1015,19 @@ export class EvalWorld {
     if (routed !== undefined && !known(query.departure, routed[1])) {
       return unknown('country', [query.country], EVAL_COUNTRIES);
     }
-    const sold: readonly EvalHotel[] =
-      routed !== undefined && !sameLoosely(routed[0], EVAL_COUNTRY)
+    const sold: readonly EvalHotel[] = sameLoosely(query.country, EVAL_SRI_LANKA)
+      ? EVAL_SRI_LANKA_HOTELS
+      : routed !== undefined && !sameLoosely(routed[0], EVAL_COUNTRY)
         ? EVAL_THAILAND_HOTELS
         : [
             ...(dialogue.more.hotels === 'many' ? EVAL_MANY_HOTELS : EVAL_HOTELS),
             // Istanbul besides the resorts of the coast (stage 10, part 3).
             ...(dialogue.more.regions === true ? EVAL_ISTANBUL_HOTELS : []),
+            // The dialogue's hotels besides (stage 10, part 4).
+            ...(dialogue.more.moreHotels ?? []),
           ];
+    // A country of hotels of its own, not Turkey's (stage 9, part 3; stage 10, part 4).
+    const elsewhere = sold === EVAL_THAILAND_HOTELS || sold === EVAL_SRI_LANKA_HOTELS;
     const resorts = [...new Set(sold.map((hotel) => hotel.resort))].sort();
     const strangeResorts = query.resorts.filter((resort) => !known(resort, resorts));
     if (strangeResorts.length > 0) return unknown('resorts', strangeResorts, resorts);
@@ -993,12 +1048,9 @@ export class EvalWorld {
     };
     // The hotels the agency's own request finds (stage 10, part 2): in the AI's search only.
     const agencyOnly =
-      options.forAi === true && sold !== EVAL_THAILAND_HOTELS
-        ? (dialogue.more.agencyOffers ?? [])
-        : [];
+      options.forAi === true && !elsewhere ? (dialogue.more.agencyOffers ?? []) : [];
     const hotels: readonly EvalHotel[] =
-      dialogue.supply !== 'found' ||
-      (!sameName(query.country, EVAL_COUNTRY) && sold !== EVAL_THAILAND_HOTELS)
+      dialogue.supply !== 'found' || (!sameName(query.country, EVAL_COUNTRY) && !elsewhere)
         ? []
         : [...sold, ...agencyOnly]
             .filter(
@@ -1068,9 +1120,12 @@ export class EvalWorld {
       party: query.adults + query.childrenAges.length,
       starsAsked: query.stars,
       mealAsked: query.meals.length > 0,
-      agencyPlaces: SETTINGS['search.priorityPlaces'].default,
+      // «Показать дешевле» (stage 10, part 4): no places of the agency's hotels.
+      agencyPlaces: options.cheaper === true ? 0 : SETTINGS['search.priorityPlaces'].default,
       childrenAges: query.childrenAges,
     };
+    // The meal of the agency's rule of the country by default (stage 10, part 4).
+    const mealRule = mealRuleOf(undefined, query.country);
     // What the list is made of (stage 10, part 3), as the real search makes it.
     const scope =
       options.forAi === true
@@ -1087,12 +1142,16 @@ export class EvalWorld {
               checkIn: one.stored.checkIn,
               nights: one.stored.nights,
               price: one.price,
+              mealClass: mealClassOf(one.meal),
             }),
             {
               newYear,
               direction: options.direction ?? null,
               destination: options.destination ?? null,
               resortsNamed: query.resorts.length > 0,
+              // Stage 10, part 4: the defaults of the settings, as the real search reads them.
+              meals: query.meals.length > 0 ? null : mealRule,
+              askDirection: asksDirection(undefined, query.country),
             },
           )
         : undefined;
@@ -1142,6 +1201,11 @@ export class EvalWorld {
             over !== undefined &&
             cheaperBefore(before.price, [over.price])
               ? { beforeNewYear: beforeNewYearOf(before.stored) }
+              : {}),
+            // The meal of the agency's rule (stage 10, part 4).
+            ...(scope.mealWidened ? { mealWidened: true as const } : {}),
+            ...(mealRule !== null && query.meals.length === 0 && scope.mealRuled.size > 0
+              ? { defaultMeal: [...mealRule.meals] }
               : {}),
           };
     // What the AI reads of each offer: of the list, or of every candidate when the model chooses.
