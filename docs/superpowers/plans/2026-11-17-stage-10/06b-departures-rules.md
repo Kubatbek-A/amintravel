@@ -378,7 +378,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: `TBD`.
+Настоящий вывод: `b63a7ed`.
 
 ---
 ### Task 3: Полная проверка и документы
@@ -390,7 +390,7 @@ git log --oneline -1 | cut -c1-7
 
 Run: `pnpm check 2>&1 | tail -15; pnpm build 2>&1 | tail -5`
 
-Expected: типы, ESLint, Prettier и тесты чисты; сборка — код 0. Настоящий вывод: `TBD`.
+Expected: типы, ESLint, Prettier и тесты чисты; сборка — код 0. Настоящий вывод: типы, ESLint, Prettier чисты (`All matched files use Prettier code style!`); `Test Files  1 failed | 497 passed (498)`, `Tests  1 failed | 5158 passed (5159)` — упал только известный тайминговый `samo-prices.spec.ts › a large answer is read within a few tens of milliseconds`, отдельно `Tests  64 passed (64)`; `check` из-за этого до сборки не дошёл — `pnpm build` отдельно: код 0, `check-no-eval: 44 chunks load without new Function()`. Тестов было 5 156, стало 5 159 (+3).
 
 - [ ] **Step 2: Карта этапа, корректировки турфирмы**
 
@@ -406,7 +406,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: `TBD`.
+Настоящий вывод: хеш этого коммита — в отчёте автора (в самом коммите его нет).
 
 ## Задача живой проверки для координатора
 
@@ -414,4 +414,4 @@ git log --oneline -1 | cut -c1-7
 
 ## Отступления при применении
 
-TBD
+1. Задача 1, шаг 2: описание `suggest_destinations` сначала кончалось «в первую очередь с block_packages.»; тест части 5k держит слова «в первую очередь с block_packages из города клиента» — «из города клиента» оставлено, текст шага 2 поправлен (в нём уже исправленная строка).
