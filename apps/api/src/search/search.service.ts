@@ -764,6 +764,14 @@ export class SearchService {
   }
 
   /**
+   * The first `limit` offers of a search by their rank, cheapest first (stage 10, part 13: the rooms
+   * of a company are put together from the searches of their parties).
+   */
+  async searchOffers(searchId: string, limit: number): Promise<StoredOffer[]> {
+    return this.store.page(searchId, 1, limit);
+  }
+
+  /**
    * The AI's list (stage 9, part 7) as the offers of one search, in this order — what the
    * conversation numbers (ConversationOffers places a list by the offers of one search): the code's
    * list of the search `searchId` (`own` false, every offer its own) as it is; else stored as a

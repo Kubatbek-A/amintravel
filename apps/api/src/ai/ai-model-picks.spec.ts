@@ -165,6 +165,7 @@ const SEARCH = JSON.stringify({
   new_year: false,
   direction: null,
   cheaper: false,
+  rooms: null,
 });
 
 const hotelsOf = (output: Record<string, unknown>) =>
