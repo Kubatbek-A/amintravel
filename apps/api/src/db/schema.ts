@@ -1,4 +1,6 @@
 import type {
+  EvalRunPrompt,
+  EvalRunScenario,
   SearchQuery,
   SearchSupplierStatus,
   TestChatReport,
@@ -1971,6 +1973,64 @@ export const aiTestTurns = pgTable(
   ],
 );
 
+/** The way of a run of the check (stage 10, part 10): EVAL_RUN_STATUSES of @amin/contracts. */
+export const EVAL_RUN_STATUSES = ['queued', 'running', 'done', 'failed', 'stopped'] as const;
+
+/**
+ * The runs of the test dialogues of the AI from the panel (stage 10, part 10; migration 0057): who
+ * asked, the dialogues and the ceiling, the draft of a prompt, the progress and the outcome by
+ * dialogue — codes, numbers and, of a step with a violation, the short texts of the made-up
+ * dialogue; nothing of a customer. The newest EVAL_RUNS_KEPT stay (EvalRuns.start removes the rest).
+ */
+export const aiEvalRuns = pgTable(
+  'ai_eval_runs',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    /** Who started it; empty once the account is gone. */
+    managerId: uuid('manager_id').references(() => managers.id, { onDelete: 'set null' }),
+    status: text('status', { enum: EVAL_RUN_STATUSES }).notNull().default('queued'),
+    /** The dialogues asked for; empty — the whole set. */
+    scenarioIds: jsonb('scenario_ids')
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    budgetUsd: numeric('budget_usd', { precision: 10, scale: 4, mode: 'number' }).notNull(),
+    /** The draft of a prompt the run goes with in place of its active text; empty — none. */
+    prompt: jsonb('prompt').$type<EvalRunPrompt>(),
+    /** The model and the effort of the run, once it started. */
+    model: text('model'),
+    effort: text('effort'),
+    total: integer('total').notNull().default(0),
+    done: integer('done').notNull().default(0),
+    /** The clean dialogues, once it is over. */
+    clean: integer('clean'),
+    costUsd: numeric('cost_usd', { precision: 12, scale: 8, mode: 'number' }).notNull().default(0),
+    results: jsonb('results')
+      .$type<EvalRunScenario[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    /** Why it failed: a code (`internal`, `cancelled`), never a text. */
+    error: text('error'),
+    createdAt: createdAt(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    /** When it ended; empty while it is queued or runs. */
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [
+    // The list, newest first, and the removal of the oldest.
+    index('ai_eval_runs_created_at_idx').on(t.createdAt),
+    check('ai_eval_runs_status_check', sql`${t.status} in ${sqlList(EVAL_RUN_STATUSES)}`),
+    check('ai_eval_runs_budget_check', sql`${t.budgetUsd} > 0 and ${t.budgetUsd} <= 10`),
+    check('ai_eval_runs_error_check', sql`char_length(${t.error}) between 1 and 100`),
+    check(
+      'ai_eval_runs_finished_at_check',
+      sql`(${t.status} in ('queued', 'running')) = (${t.finishedAt} is null)`,
+    ),
+  ],
+);
+
 /**
  * The offers the AI showed a conversation, under short numbers of that conversation (unique;
  * the customer and the model see an offer's place in its list, `№1`, `№2`, … — stage 6, part 5d;
@@ -2527,6 +2587,7 @@ export type AiTurn = typeof aiTurns.$inferSelect;
 export type AiRun = typeof aiRuns.$inferSelect;
 export type NewAiRun = typeof aiRuns.$inferInsert;
 export type AiTestTurn = typeof aiTestTurns.$inferSelect;
+export type AiEvalRun = typeof aiEvalRuns.$inferSelect;
 export type NewAiTestTurn = typeof aiTestTurns.$inferInsert;
 export type ToolCall = typeof toolCalls.$inferSelect;
 export type NewToolCall = typeof toolCalls.$inferInsert;

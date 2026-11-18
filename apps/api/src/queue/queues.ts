@@ -389,6 +389,24 @@ export const aiTestTurnQueue = defineQueue<AiTestTurnJob>(AI_TEST_TURN_QUEUE, {
   deleteAfterSeconds: 60 * 60,
 });
 
+/**
+ * `ai.eval-run` (stage 10, part 10): a run of the test dialogues of the AI started from the panel,
+ * in the worker (the only role with the key of the model). The job carries the id of its row of
+ * `ai_eval_runs` and nothing else. No retry — a failure is written into the row; two hours at most
+ * (EVAL_RUN_WAIT_MS of @amin/contracts: the panel reads a run older as failed); one at a time (the
+ * web role refuses a second, and the worker runs one job of a queue); a finished job goes in a day.
+ */
+export const AI_EVAL_RUN_QUEUE = 'ai.eval-run';
+export interface AiEvalRunJob {
+  /** `ai_eval_runs.id`. */
+  runId: string;
+}
+export const aiEvalRunQueue = defineQueue<AiEvalRunJob>(AI_EVAL_RUN_QUEUE, {
+  retryLimit: 0,
+  expireInSeconds: 2 * 60 * 60,
+  deleteAfterSeconds: 24 * 60 * 60,
+});
+
 /*
  * The hotels across the suppliers (stage 6, part 5c): the jobs of the worker that read the site of
  * Kompas and OpenAI's web search. Each job carries ids only (a supplier's id and the supplier's id
@@ -532,6 +550,7 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   conversationRefreshQueue,
   aiReplyQueue,
   aiTestTurnQueue,
+  aiEvalRunQueue,
   systemWatchQueue,
   dealSweepQueue,
   hotelSyncQueue,

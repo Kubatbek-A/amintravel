@@ -16,6 +16,8 @@ const KnowledgeTab = lazySection(() =>
 const PriorityHotelsTab = lazySection(() =>
   import('../priority-hotels/priority-hotels-tab.js').then((module) => module.PriorityHotelsTab),
 );
+/** The check of the AI (stage 10, part 10): the same, a file of its own. */
+const EvalTab = lazySection(() => import('../ai/eval-tab.js').then((module) => module.EvalTab));
 /** The test chat (stage 6, part 5b): the same, a file of its own. */
 const TestChatTab = lazySection(() =>
   import('../ai/test-chat-tab.js').then((module) => module.TestChatTab),
@@ -82,6 +84,18 @@ export function AiTestChatPage() {
     <Loading>
       <TestChatTab />
     </Loading>
+  );
+}
+
+/** The check of the AI on the test dialogues (stage 10, part 10). */
+export function AiEvalPage() {
+  const { t } = useTranslation();
+  return (
+    <Page title={t('ui.nav.aiEval')} description={t('ai.eval.intro')}>
+      <Loading>
+        <EvalTab />
+      </Loading>
+    </Page>
   );
 }
 

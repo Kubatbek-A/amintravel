@@ -115,6 +115,7 @@ describe('worker role with the queue', () => {
         'conversation.refresh',
         'ai.reply',
         'ai.test-turn',
+        'ai.eval-run',
         'system.watch',
         'deal.sweep',
         'hotel.page',

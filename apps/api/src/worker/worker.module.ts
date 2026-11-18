@@ -5,6 +5,7 @@ import { AiTurnModule } from '../ai/ai-turn.module.js';
 import { AiTurns } from '../ai/ai-turns.js';
 import { AiModule } from '../ai/ai.module.js';
 import { TestChatRunner } from '../ai/test-chat/test-chat-runner.js';
+import { EvalRunRunner } from '../ai/eval/eval-run-runner.js';
 import type { ModelClient } from '../ai/model-client.js';
 import { CatalogJobs } from '../catalog/catalog-jobs.js';
 import { CatalogModule } from '../catalog/catalog.module.js';
@@ -36,6 +37,7 @@ import { QUEUE_POLL_SECONDS } from '../queue/pg-boss.js';
 import { QueueModule } from '../queue/queue.module.js';
 import { SearchCoreModule } from '../search/search-core.module.js';
 import {
+  aiEvalRunQueue,
   aiReplyQueue,
   aiTestTurnQueue,
   catalogSyncAllQueue,
@@ -130,6 +132,7 @@ function appJobHandlers(
   channels: ChannelWork,
   system: SystemWatch,
   testChat: TestChatRunner,
+  evalRuns: EvalRunRunner,
   hotels: HotelJobs,
   destinations: DestinationCalendar,
   sweep: DealSweep,
@@ -181,6 +184,8 @@ function appJobHandlers(
     ),
     // A turn of the test chat of the «AI» section (stage 6, part 5b); its outcome is the job's output.
     jobHandler(aiTestTurnQueue, (job) => testChat.run(job.data.turnId, job.signal)),
+    // A run of the check from the panel (stage 10, part 10); its outcome is the job's output.
+    jobHandler(aiEvalRunQueue, (job) => evalRuns.run(job.data.runId, job.signal)),
     // The page of a hotel at Kompas (stage 6, part 5c); its status is the job's output.
     jobHandler(hotelPageQueue, (job) => hotels.readPage(job.data)),
     // The search of the link of a hotel at Booking.com (stage 6, part 5c); its outcome is the output.
@@ -271,6 +276,7 @@ export class WorkerModule {
             PhotoDescriber,
             SystemWatch,
             TestChatRunner,
+            EvalRunRunner,
             HotelJobs,
             DestinationCalendar,
             DealSweep,
@@ -290,6 +296,7 @@ export class WorkerModule {
             photos: PhotoDescriber,
             system: SystemWatch,
             testChat: TestChatRunner,
+            evalRuns: EvalRunRunner,
             hotels: HotelJobs,
             destinations: DestinationCalendar,
             sweep: DealSweep,
@@ -311,6 +318,7 @@ export class WorkerModule {
               },
               system,
               testChat,
+              evalRuns,
               hotels,
               destinations,
               sweep,

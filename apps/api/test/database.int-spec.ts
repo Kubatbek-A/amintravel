@@ -32,6 +32,7 @@ describe('database module', () => {
       sql`SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`,
     );
     expect(tables.rows.map((row) => row.tablename)).toEqual([
+      'ai_eval_runs',
       'ai_runs',
       'ai_test_turns',
       'ai_turns',

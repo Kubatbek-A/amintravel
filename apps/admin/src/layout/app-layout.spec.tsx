@@ -55,6 +55,7 @@ describe('the frame of the panel', () => {
       '/ai/knowledge',
       '/ai/hotels',
       '/ai/test-chat',
+      '/ai/eval',
       '/ai/settings',
       '/ai/usage',
       '/channels',

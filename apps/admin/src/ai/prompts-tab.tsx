@@ -1,4 +1,6 @@
 import {
+  EVAL_RUN_DEFAULT_BUDGET_USD,
+  EvalRunErrorCode,
   PROMPT_CONTENT_MAX,
   type PromptKey,
   PromptsErrorCode,
@@ -7,6 +9,7 @@ import {
 } from '@amin/contracts';
 import {
   Alert,
+  Anchor,
   Badge,
   Box,
   Button,
@@ -22,11 +25,14 @@ import {
   Title,
 } from '@mantine/core';
 import { IconShieldCheck } from '@tabler/icons-react';
+import { useMutation } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
+import { startEvalRun } from '../api/eval-runs.js';
 import { formatDateTime, formatDecimal } from '../format.js';
 import {
   useActivatePromptVersion,
@@ -104,6 +110,9 @@ function EditDialog({ prompt, onClose }: { prompt: PromptSummary; onClose: () =>
   const label = t(`ai.prompts.keys.${prompt.key}.label`);
   const unchanged = content === start.content;
   const unchangedId = useId();
+  // The draft checked on the test dialogues without a version (stage 10, part 10).
+  const draft = useMutation({ mutationFn: startEvalRun });
+  const draftable = !unchanged && content.trim() !== '' && content.length <= PROMPT_CONTENT_MAX;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -156,6 +165,21 @@ function EditDialog({ prompt, onClose }: { prompt: PromptSummary; onClose: () =>
               {editErrorMessage(add.error, t)}
             </Alert>
           )}
+          {draft.isSuccess && (
+            <Alert color="blue">
+              {t('ai.prompts.draftStarted')}{' '}
+              <Anchor component={Link} to="/ai/eval">
+                {t('ai.prompts.draftOpen')}
+              </Anchor>
+            </Alert>
+          )}
+          {draft.error && (
+            <Alert color="red" role="alert">
+              {isApiRequestError(draft.error, EvalRunErrorCode.busy)
+                ? t('ai.eval.busy')
+                : errorMessage(draft.error, t)}
+            </Alert>
+          )}
           <Group justify="flex-end">
             {unchanged && (
               <Text id={unchangedId} size="sm" c="dimmed">
@@ -164,6 +188,20 @@ function EditDialog({ prompt, onClose }: { prompt: PromptSummary; onClose: () =>
             )}
             <Button variant="default" onClick={onClose}>
               {t('ai.cancel')}
+            </Button>
+            <Button
+              variant="default"
+              disabled={!draftable}
+              loading={draft.isPending}
+              onClick={() =>
+                draft.mutate({
+                  scenarios: [],
+                  budgetUsd: EVAL_RUN_DEFAULT_BUDGET_USD,
+                  prompt: { key: prompt.key, content },
+                })
+              }
+            >
+              {t('ai.prompts.checkDraft')}
             </Button>
             <Button
               type="submit"
