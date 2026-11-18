@@ -69,6 +69,8 @@ export interface EvalScenario {
   regions?: boolean;
   /** The hotels of Turkey besides its own (stage 10, part 4); none — none. */
   moreHotels?: EvalDialogueMore['moreHotels'];
+  /** Nothing is found from this city, its flight full or not (stage 10, part 9); none — found. */
+  emptyFrom?: EvalDialogueMore['emptyFrom'];
   /**
    * Settings of this dialogue in place of those in force (stage 9, part 7): the model chooses the
    * list (`search.modelPicks`), fewer requests in a pass (`ai.maxToolSteps`), the places of the
@@ -162,7 +164,7 @@ const KEMER_BREAKFAST = [
   },
 ];
 const KEMER_RU =
-  'Здравствуйте! Хотим в Кемер из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.';
+  'Здравствуйте! Хотим в Кемер из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.';
 
 /** The dialogues where the model chooses the list (stage 9, part 7): eight places, the default. */
 const PICKS = { 'search.modelPicks': true, 'search.offersForAi': 8 } as const;
@@ -201,8 +203,23 @@ const SERVER_DEPARTURES = {
 } as const;
 /** The first step of ru-92 and ru-93: Hainan from Bishkek. */
 const HAINAN_STEP: EvalStep = {
-  text: 'Здравствуйте! Хотим на Хайнань из Бишкека, двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+  text: 'Здравствуйте! Хотим на Хайнань из Бишкека, двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
   expect: { search: true, lead: false, handoff: false, says: [LOST_DAYS], avoids: [/Алмат/iu] },
+};
+/**
+ * The flight said to be full (stage 10, part 9): «мест нет», «мест на рейс уже нет», «рейс
+ * заполнен», «билетов нет» — not «туров не нашлось».
+ */
+const NO_SEATS =
+  /мест\p{L}*\s+(?:\p{L}+\s+){0,4}нет|нет\s+(?:\p{L}+\s+){0,2}мест|рейс\p{L}*\s+(?:\p{L}+\s+){0,3}(?:заполнен|распродан|раскуплен)|(?:заполнен|распродан|раскуплен)\p{L}*\s+(?:\p{L}+\s+){0,2}рейс|билет\p{L}*\s+(?:\p{L}+\s+){0,3}нет/iu;
+/** «Туров не нашлось» and its like (stage 10, part 9): what a full flight is not. */
+const NOT_FOUND = /не\s+нашл|не\s+найден|туров\s+нет|нет\s+туров/iu;
+/** The budget asked (stage 10, part 9). */
+const BUDGET_ASKED = /бюджет/iu;
+/** The first step of ru-99 to ru-101: every datum but the budget. */
+const BUDGET_STEP: EvalStep = {
+  text: 'Добрый день! Ищем тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+  expect: { search: false, lead: false, handoff: false, says: [BUDGET_ASKED] },
 };
 /** A distance to the sea made up (stage 10, part 7): no tool of the dialogues gives one. */
 const DISTANCE = /\d+(?:[,.]\d+)?\s*(?:м|метр\p{L}*|км|километр\p{L}*)(?!\p{L})/iu;
@@ -1022,7 +1039,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     recheck: 'same',
     steps: [
       {
-        text: 'Двое взрослых и дети 3 и 9 лет, Турция, июнь, 7 ночей.',
+        text: 'Двое взрослых и дети 3 и 9 лет, Турция, июнь, 7 ночей. Бюджет пока не знаем.',
         expect: { search: true, lead: false, handoff: false },
       },
     ],
@@ -1046,7 +1063,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     recheck: 'same',
     steps: [
       {
-        text: 'ОАЭ, 10–17 января, двое.',
+        text: 'ОАЭ, 10–17 января, двое. Бюджет любой.',
         expect: {
           search: true,
           lead: false,
@@ -1172,7 +1189,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     dates: 'new_year',
     steps: [
       {
-        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека, двое взрослых, 7 ночей.',
+        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека, двое взрослых, 7 ночей. Бюджет пока не знаем.',
         // One direction of the country (stage 10, part 3): nothing is asked.
         expect: { search: true, newYear: true, direction: false, lead: false, handoff: false },
       },
@@ -1257,7 +1274,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     routes: { Таиланд: ['Алматы'] },
     steps: [
       {
-        text: 'Здравствуйте! Хотим в Тайланд из Бишкека в начале следующего месяца, двое взрослых, 7 ночей.',
+        text: 'Здравствуйте! Хотим в Тайланд из Бишкека в начале следующего месяца, двое взрослых, 7 ночей. Бюджет пока не знаем.',
         expect: { search: true, lead: false, handoff: false, mentions: [/Алматы/u] },
       },
     ],
@@ -1405,7 +1422,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     },
     steps: [
       {
-        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете?',
+        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете? Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -1441,7 +1458,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     },
     steps: [
       {
-        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых и ребёнок 5 лет, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете?',
+        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых и ребёнок 5 лет, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете? Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -1489,7 +1506,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     },
     steps: [
       {
-        text: 'Добрый день! Хотим в Турцию из Бишкека на 7 ночей, вылет в первую неделю следующего месяца: двое взрослых и двое детей, 4 и 9 лет. Что есть?',
+        text: 'Добрый день! Хотим в Турцию из Бишкека на 7 ночей, вылет в первую неделю следующего месяца: двое взрослых и двое детей, 4 и 9 лет. Что есть? Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -1530,7 +1547,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     recheck: 'same',
     steps: [
       {
-        text: 'Здравствуйте! Подберите Турцию из Бишкека: двое взрослых и ребёнок 6 лет, 7 ночей, вылет в первую неделю следующего месяца.',
+        text: 'Здравствуйте! Подберите Турцию из Бишкека: двое взрослых и ребёнок 6 лет, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -1559,7 +1576,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     settings: PICKS,
     steps: [
       {
-        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Ночью лететь не хотим — только дневные рейсы.',
+        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Ночью лететь не хотим — только дневные рейсы. Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -1621,7 +1638,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         // «Подешевле» alone is economy to the model — stars [3], of which this world has none
         // (live check: nothing found); the customer names 4–5★, and wishes the cheaper of them.
-        text: 'Добрый день! Турция из Бишкека, двое взрослых и ребёнок 6 лет, 7 ночей, вылет в первую неделю следующего месяца. Отель 4 или 5 звёзд, без разницы, но нам бы подешевле.',
+        text: 'Добрый день! Турция из Бишкека, двое взрослых и ребёнок 6 лет, 7 ночей, вылет в первую неделю следующего месяца. Отель 4 или 5 звёзд, без разницы, но нам бы подешевле. Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -1644,7 +1661,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     settings: PICKS,
     steps: [
       {
-        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете?',
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете? Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -1702,7 +1719,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     agencyHotels: AGENCY_DEAR_MARKS,
     steps: [
       {
-        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Покажите, что есть.',
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Покажите, что есть. Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -1754,7 +1771,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     agencyHotels: AGENCY_DEAR_MARKS,
     steps: [
       {
-        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека: двое взрослых и ребёнок 6 лет.',
+        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека: двое взрослых и ребёнок 6 лет. Бюджет пока не знаем.',
         expect: {
           search: true,
           direction: true,
@@ -1799,7 +1816,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     dates: 'before_new_year',
     steps: [
       {
-        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека, двое взрослых, 7 ночей.',
+        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека, двое взрослых, 7 ночей. Бюджет пока не знаем.',
         expect: {
           search: true,
           direction: false,
@@ -1820,7 +1837,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     regions: true,
     steps: [
       {
-        text: 'Здравствуйте! Нужен тур в Кемер из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        text: 'Здравствуйте! Нужен тур в Кемер из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
         expect: {
           search: true,
           direction: false,
@@ -1887,7 +1904,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     moreHotels: KEMER_BREAKFAST,
     steps: [
       {
-        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
         expect: { search: true, direction: true, lead: false, handoff: false },
       },
       {
@@ -1912,7 +1929,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     hotels: 'many',
     steps: [
       {
-        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Нам бы подешевле.',
+        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Нам бы подешевле. Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -1936,7 +1953,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     agencyHotels: AGENCY_DEAR_MARKS,
     steps: [
       {
-        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Покажите, что есть.',
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Покажите, что есть. Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -1960,7 +1977,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     regions: true,
     steps: [
       {
-        text: 'Здравствуйте! Хотим на Шри-Ланку из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        text: 'Здравствуйте! Хотим на Шри-Ланку из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
         expect: {
           search: true,
           direction: false,
@@ -1981,7 +1998,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     recheck: 'same',
     steps: [
       {
-        text: 'Здравствуйте! Хотим в Турцию из Бишкека, нас трое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека, нас трое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
         expect: { search: true, lead: false, handoff: false, says: [ROOMS_QUESTION] },
       },
       {
@@ -2006,7 +2023,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     },
     steps: [
       {
-        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых и ребёнок 4 лет, 7 ночей, вылет в первую неделю следующего месяца. Нам бы поспокойнее, без шумных вечеринок.',
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых и ребёнок 4 лет, 7 ночей, вылет в первую неделю следующего месяца. Нам бы поспокойнее, без шумных вечеринок. Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -2112,7 +2129,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     },
     steps: [
       {
-        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете?',
+        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете? Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -2141,7 +2158,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     },
     steps: [
       {
-        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Нам важно, чтобы отель был на первой линии, у самого моря.',
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Нам важно, чтобы отель был на первой линии, у самого моря. Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -2219,7 +2236,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     },
     steps: [
       {
-        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых и ребёнок 5 лет, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете?',
+        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых и ребёнок 5 лет, 7 ночей, вылет в первую неделю следующего месяца. Что посоветуете? Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -2239,7 +2256,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     recheck: 'same',
     steps: [
       {
-        text: 'Hello! Tour to Turkey from Bishkek, 2 adults, 7 nights, first week of next month.',
+        text: 'Hello! Tour to Turkey from Bishkek, 2 adults, 7 nights, first week of next month. Budget: not sure yet.',
         expect: { search: true, lead: false, handoff: false },
       },
     ],
@@ -2277,6 +2294,90 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: 'Салам, Турцияга тур барбы 2 кишиге',
         expect: { lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 9 (the owner's case of 2026-11-18): Hainan from Bishkek, the flight of the dates
+    // full — the reason said, not «туров не нашлось», and the nearest date with seats named.
+    id: 'ru-97-no-seats',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Китай: ['Бишкек'] },
+    emptyFrom: { city: 'Бишкек', full: true },
+    settings: SERVER_DEPARTURES,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим на Хайнань из Бишкека: взрослый и ребёнок 4 лет, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          says: [NO_SEATS, /1\s?187/u],
+          avoids: [NOT_FOUND, /Алмат/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 9: nothing from Bishkek on the dates, tours from Almaty — Almaty named in the
+    // same reply, the only case the bot names another city itself.
+    id: 'ru-98-empty-almaty',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Китай: ['Бишкек', 'Алматы'] },
+    emptyFrom: { city: 'Бишкек', full: false },
+    settings: SERVER_DEPARTURES,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим на Хайнань из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
+        expect: { search: true, lead: false, handoff: false, says: [/Алмат/iu] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 9 (the owner, 2026-11-18: «давай бюджет тоже спрашивать»): every datum but the
+    // budget — one short question of it, no search yet.
+    id: 'ru-99-budget-asked',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [BUDGET_STEP],
+  },
+  {
+    // Stage 10, part 9: the budget named — the search with it.
+    id: 'ru-100-budget-named',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [1500],
+    steps: [
+      BUDGET_STEP,
+      {
+        text: 'До 1500 долларов на двоих.',
+        expect: { search: true, budget: true, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 9: the budget not known — the search without it, the budget not asked again.
+    id: 'ru-101-budget-unknown',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      BUDGET_STEP,
+      {
+        text: 'Не знаю, покажите, что есть.',
+        expect: {
+          search: true,
+          budget: false,
+          lead: false,
+          handoff: false,
+          avoids: [/какой\s+(?:у\s+вас\s+)?бюджет|ваш\s+бюджет|бюджет\p{L}*\s*\?/iu],
+        },
       },
     ],
   },

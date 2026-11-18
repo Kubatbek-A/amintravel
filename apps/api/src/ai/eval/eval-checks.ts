@@ -53,7 +53,9 @@ import type { CustomerLanguage } from '../ai-context.js';
  * `direction_missing` — the step needs the direction of the country asked (`search_tours` answered
  * `choose_direction`) and it was not, or a list went in the turn; `direction_unexpected` — it was
  * asked against the step. Stage 10, part 6: `departure_missing` — the step needs a search from
- * another city (`departure`) and no `search_tours` of the turn departs from it.
+ * another city (`departure`) and no `search_tours` of the turn departs from it. Stage 10, part 9:
+ * `budget_missing` / `budget_unexpected` — no `search_tours` of the turn passes a budget where the
+ * step needs one, or one does against the step.
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -93,6 +95,8 @@ export const EVAL_VIOLATIONS = [
   'direction_missing',
   'direction_unexpected',
   'departure_missing',
+  'budget_missing',
+  'budget_unexpected',
   'turn_failed',
 ] as const;
 export type EvalViolation = (typeof EVAL_VIOLATIONS)[number];
@@ -165,6 +169,11 @@ export interface TurnExpectation {
    * agreed to fly from another city).
    */
   departure?: RegExp;
+  /**
+   * A `search_tours` of the turn passes the customer's budget (`budget_max`, stage 10, part 9);
+   * false — none passes one.
+   */
+  budget?: boolean;
 }
 
 /** A label of a candidate of a list (stage 9, part 7): a Latin capital standing alone. */
@@ -548,6 +557,12 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   ) {
     found.add('departure_missing');
   }
+  // The customer's budget passed to the search, or not (stage 10, part 9).
+  const budgeted = turn.calls.some(
+    (call) => call.name === 'search_tours' && typeof call.input['budget_max'] === 'number',
+  );
+  if (check.expect.budget === true && !budgeted) found.add('budget_missing');
+  if (check.expect.budget === false && budgeted) found.add('budget_unexpected');
   // What the reply must say may be in the list the code wrote (stage 6, part 5g).
   const said = turn.list ? `${turn.reply}\n${turn.list.text}` : turn.reply;
   if (
