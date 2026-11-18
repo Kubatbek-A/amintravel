@@ -842,6 +842,16 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         lists,
       ]);
       expect(istanbul.scenarios[0]!.violations).toContain('list_choice');
+      // The customer's «побережье» passed as it is: none of the directions has the word, the
+      // question comes again and the list is not made — the model must pass the name it was given.
+      const said = await runWith(scenarios, [
+        modelCall('search_tours', args!),
+        asks,
+        modelCall('search_tours', { ...args!, direction: 'побережье' }),
+        lists,
+      ]);
+      expect(said.scenarios[0]!.violations).not.toEqual([]);
+      expect(said.scenarios[0]!.replies![1]!.calls[0]!.search?.status).toBe('choose_direction');
     });
 
     it('ru-81: no trip holds the New Year — the trips before it are listed and the model is told so; ru-82: a resort named asks nothing', async () => {

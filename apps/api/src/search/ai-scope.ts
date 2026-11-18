@@ -233,9 +233,15 @@ export function matchDirection<T>(
   let best: Direction<T> | undefined;
   let most = 0;
   for (const direction of directions) {
-    const own = [direction.name, ...direction.resorts, ...direction.tours.map(tourPlace)].flatMap(
-      wordsOf,
-    );
+    const own = [
+      direction.name,
+      ...direction.resorts,
+      ...direction.tours.map(tourPlace),
+      // «(прилет Пхукет)»: the place the customer knows the direction by.
+      ...direction.tours.flatMap((tour) =>
+        [...tour.matchAll(/\(([^)]*)\)/gu)].map((one) => one[1]!),
+      ),
+    ].flatMap(wordsOf);
     const found = asked.filter((word) => own.some((one) => sameWord(word, one))).length;
     if (found > most) {
       best = direction;

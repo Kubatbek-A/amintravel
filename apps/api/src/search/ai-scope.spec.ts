@@ -145,6 +145,26 @@ describe('the directions of a search (stage 10, part 3)', () => {
     expect(matchDirection(directions, 'Турция')).toBeUndefined();
     expect(matchDirection(directions, 'Каппадокия')).toBeUndefined();
   });
+
+  it('finds a direction by the place in the brackets of its tour too (a tour «… (прилет Пхукет)»)', () => {
+    const andaman = offer({
+      hotel: 't:1',
+      tour: 'TH: Курорты Андаманского моря из Алматы (прилет Пхукет) а/к Sunday Airlines block',
+      resort: 'Карон',
+      price: 1_000,
+    });
+    const gulf = offer({
+      hotel: 't:2',
+      tour: 'TH: Курорты Сиамского залива, Бангкок из Алматы (прилет Бангкок)',
+      resort: 'Центральная Паттайя',
+      price: 1_100,
+    });
+    const directions = directionsOf([andaman, gulf], facts);
+
+    expect(matchDirection(directions, 'Пхукет')?.name).toBe('Курорты Андаманского моря');
+    expect(matchDirection(directions, 'Бангкок')?.name).toBe('Курорты Сиамского залива, Бангкок');
+    expect(matchDirection(directions, 'побережье')).toBeUndefined();
+  });
 });
 
 describe('what the AI’s list is made of (stage 10, part 3)', () => {

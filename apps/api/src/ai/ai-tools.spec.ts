@@ -1289,9 +1289,12 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
     expect(definition.description).toContain('new_year: true');
     expect(definition.description).toContain('before_new_year');
     expect(definition.description).toContain('new_year_missed');
+    // The direction chosen goes on in the next searches of the country (review of part 3).
+    expect(definition.description).toContain('в следующих поисках этой страны');
     expect(definition.description).not.toContain('10 ночей — с 22 по 31 декабря');
     const properties = (definition.parameters as { properties: Record<string, unknown> })
       .properties;
+    expect(JSON.stringify(properties['direction'])).toContain('«побережье»');
     expect(Object.keys(properties).slice(-2)).toEqual(['new_year', 'direction']);
   });
 });
