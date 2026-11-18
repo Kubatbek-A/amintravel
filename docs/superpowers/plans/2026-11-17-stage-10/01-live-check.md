@@ -112,3 +112,14 @@
 - Сеть KIRMAN не находит ни одного отеля: у поставщика названия вида «CALYPTUS KIRMAN PREMIUM», имя сети не первое слово — нужны отдельные строки отелей.
 - Правятся названием или «другим названием» строки (есть очевидное название каталога): Regnum Carya, NG Phaselis, Double Tree by Hilton Kemer, Titanic Mardan Palace, Titanic Deluxe Belek, Megasaray West Beach, Barut Goia, Benata Hotel, Kirman Calyptus, Selectum Luxury Resort, Ramada Phuket Deevana, Cape Sienna, Andamantra, The Senses Resort, Bab Al Qasr, Sofitel Al Hamra, Crowne Plaza Yas Island, Crystal Hotel Danang, The Art Nest Hotel, Riviera Deluxe Cam Ranh.
 - Живой `ai-eval` сценария `ru-69-agency-pick` не запускался.
+
+## Правки справочника на сервере (2026-11-18, по слову владельца)
+
+Записаны прямо в базу сервера (данные справочника, не код; наполнение миграции 0053 не менялось):
+
+- Шесть отелей Саньи (страна «Китай»): Crowne Plaza Resort Sanya Bay, Harman Hotel Sanya, Four Points by Sheraton Sanya, Sheraton Sanya Resort, The Shanhaitian Resort Sanya Autograph Collection, Atlantis Sanya (премиум) — с короткими заметками из описаний владельца; каждый находит в каталоге ровно свой отель.
+- 21 строке добавлено «другое название» как у поставщика: Regnum Carya, NG Phaselis, Double Tree by Hilton Kemer, Titanic Mardan Palace, Titanic Deluxe Belek, Megasaray West Beach, Barut Goia, Benata Hotel, Kirman Calyptus, Selectum Luxury Resort; Bab Al Qasr, Sofitel Al Hamra, Crowne Plaza Abu Dhabi Yas Island; Ramada Phuket Deevana, Cape Sienna, Andamantra, The Senses Resort; Crystal Hotel Danang, The Art Nest Hotel, Green Beach Hotel, Asteria Comodo Nha Trang.
+- Пять отелей Kirman отдельными строками (сегмент сети): Arycanda, Leodikya, Qvor, Sidera (Алания), Sidemarin (Сиде) Kirman Premium. Строка сети KIRMAN оставлена.
+- Barut Goia: совпал только с названием каталога целиком («BARUT GOIA HOTEL (EX.BARUT SUNWING BEACH)») — «(EX.» без пробела не отделяется от названия; перенос для сопоставления.
+
+После правок: строк 377, без совпадения — 59 (Турция 11, ОАЭ 15, Таиланд 9, Вьетнам 24): этих отелей в каталогах поставщиков нет. Не тронуты как неочевидные: Dendro Hotel (в каталоге только Dendro Gold), Riviera Deluxe Cam Ranh Aqua Park Resort (в каталоге Cam Ranh Riviera Beach Resort & Spa), One And Only Royal Mirage — The Palace (в каталоге другие корпуса).
