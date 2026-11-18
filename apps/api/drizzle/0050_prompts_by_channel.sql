@@ -16,8 +16,10 @@
 -- asked for: the samples of the style and of the sales put two sentences on one line, and the
 -- model copied them — the style now says so of a point of a list too, shows a wrong line and the
 -- right ones, and its samples keep to it.
+-- Stage 10, part 12: `system.handoff` of migration 0058 is let in here too — run again over a
+-- database of 0058 (a test reopens the migrations from 0040), the check would refuse its rows.
 ALTER TABLE "prompts" DROP CONSTRAINT IF EXISTS "prompts_key_check";--> statement-breakpoint
-ALTER TABLE "prompts" ADD CONSTRAINT "prompts_key_check" CHECK ("prompts"."key" in ('system.agency', 'system.role', 'system.sales', 'system.style', 'system.channel.whatsapp', 'system.channel.instagram', 'service.greeting', 'service.handoff', 'service.after_lead'));--> statement-breakpoint
+ALTER TABLE "prompts" ADD CONSTRAINT "prompts_key_check" CHECK ("prompts"."key" in ('system.agency', 'system.role', 'system.sales', 'system.handoff', 'system.style', 'system.channel.whatsapp', 'system.channel.instagram', 'service.greeting', 'service.handoff', 'service.after_lead'));--> statement-breakpoint
 INSERT INTO "prompts" ("key", "version", "content", "active")
 SELECT 'system.style', 1, $prompt$Стиль ответа.
 Пиши коротко, простыми словами, тепло и на «вы» — как менеджер в переписке.

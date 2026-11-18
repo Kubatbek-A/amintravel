@@ -59,7 +59,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 58 });
+    expect(result).toEqual({ applied: 59 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -181,17 +181,25 @@ describe('runMigrations', () => {
       { key: 'system.channel.whatsapp', version: 2, active: false },
       { key: 'system.channel.whatsapp', version: 3, active: false },
       { key: 'system.channel.whatsapp', version: 4, active: true },
+      // Migration 0058 (stage 10, part 12): the first version of the prompt of the handoff.
+      { key: 'system.handoff', version: 1, active: true },
       { key: 'system.role', version: 1, active: false },
-      { key: 'system.role', version: 2, active: true },
+      { key: 'system.role', version: 2, active: false },
+      // Migration 0058: the active text and the topics it does not discuss.
+      { key: 'system.role', version: 3, active: true },
       { key: 'system.sales', version: 1, active: false },
       { key: 'system.sales', version: 2, active: false },
       // Migration 0051 (stage 9, part 3).
       { key: 'system.sales', version: 3, active: false },
       // Migration 0056 (stage 10, part 9).
-      { key: 'system.sales', version: 4, active: true },
-      { key: 'system.style', version: 1, active: true },
+      { key: 'system.sales', version: 4, active: false },
+      // Migration 0058: the active text and the order of the questions and the search.
+      { key: 'system.sales', version: 5, active: true },
+      { key: 'system.style', version: 1, active: false },
+      // Migration 0058: the active text and the language of a reply.
+      { key: 'system.style', version: 2, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '58' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '59' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -336,7 +344,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '58' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '59' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -367,8 +375,8 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 58 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '58' }]);
+    expect(results).toEqual([{ applied: 59 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '59' }]);
   });
 
   it('brings a catalog of 0053 to the regions of its towns, empty until the next sync (stage 10, part 3)', async () => {
@@ -385,8 +393,8 @@ describe('runMigrations', () => {
     );
 
     // 0054, the line of the beach of part 7 (0055), the sales' budget of part 9 (0056) and the runs
-    // of the check of part 10 (0057).
-    expect(await runMigrations(url)).toEqual({ applied: 4 });
+    // of the check of part 10 (0057), the rules in the prompts of part 12 (0058).
+    expect(await runMigrations(url)).toEqual({ applied: 5 });
 
     expect(
       await query(
@@ -407,8 +415,9 @@ describe('runMigrations', () => {
       await before.remove();
     }
 
-    // 0055, the sales' budget of part 9 (0056) and the runs of the check of part 10 (0057).
-    expect(await runMigrations(url)).toEqual({ applied: 3 });
+    // 0055, the sales' budget of part 9 (0056), the runs of the check of part 10 (0057) and the
+    // rules in the prompts of part 12 (0058).
+    expect(await runMigrations(url)).toEqual({ applied: 4 });
 
     expect(
       await query(
@@ -463,8 +472,8 @@ describe('runMigrations', () => {
 
     // 0051, 0052, the table of stage 10, part 1 (0053), the regions of part 3 (0054) and the line
     // of the beach of part 7 (0055), the sales' budget of part 9 (0056), the runs of the check of
-    // part 10 (0057).
-    expect(await runMigrations(url)).toEqual({ applied: 7 });
+    // part 10 (0057), the rules in the prompts of part 12 (0058).
+    expect(await runMigrations(url)).toEqual({ applied: 8 });
 
     const sales = await query<{ version: number; active: boolean; content: string }>(
       url,
@@ -478,12 +487,22 @@ describe('runMigrations', () => {
       { version: 5, active: false },
       { version: 6, active: false },
       { version: 7, active: false },
-      { version: 8, active: true },
+      { version: 8, active: false },
+      // 0058 (stage 10, part 12): the text of 0056 and the block of the moved rules.
+      { version: 9, active: true },
     ]);
-    expect(sales.at(-2)!.content).toContain(
+    expect(sales.at(-3)!.content).toContain(
       'Клиент согласился на заявку, а потом сказал «подумаю»',
     );
-    // 0056 (stage 10, part 9): the active text of 0051 with the budget asked before the search.
+    // 0056 (stage 10, part 9): the active text of 0051 with the budget asked before the search;
+    // 0058 (stage 10, part 12): that text, a blank line and the block of the moved rules.
+    expect(
+      sales
+        .at(-1)!
+        .content.startsWith(
+          `${sales.at(-2)!.content}\n\nПорядок вопросов и поиска (дополнение к правилам выше).\n`,
+        ),
+    ).toBe(true);
     expect(sales.at(-1)!.content).toContain(
       'Нужны три вещи: куда, когда (даты или месяц) и кто едет',
     );
@@ -496,6 +515,45 @@ describe('runMigrations', () => {
       await query(url, "SELECT kind FROM system_alerts WHERE kind = 'dead_letter'"),
     ).toHaveLength(1);
     await query(url, "INSERT INTO system_alerts (kind, value) VALUES ('model_rate_limited', 3)");
-    expect(await appliedRows(url)).toEqual([{ count: '58' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '59' }]);
+  });
+
+  it('adds the moved rules once: 0058 run again keeps the versions, an owner’s text is kept (stage 10, part 12)', async () => {
+    const url = await freshDatabase();
+    await runMigrations(url);
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      // An administrator's text of the style, active, without the block.
+      await client.query("UPDATE prompts SET active = false WHERE key = 'system.style'");
+      await client.query(
+        "INSERT INTO prompts (key, version, content, active) VALUES ('system.style', 3, 'Свой стиль', true)",
+      );
+      const sql = await readFile(join(MIGRATIONS_FOLDER, '0058_rules_to_prompts.sql'), 'utf8');
+      for (let run = 0; run < 2; run += 1) {
+        for (const statement of sql.split('--> statement-breakpoint')) await client.query(statement);
+      }
+    } finally {
+      await client.end();
+    }
+    const rows = await query<{ key: string; version: number; active: boolean; content: string }>(
+      url,
+      "SELECT key, version, active, content FROM prompts WHERE key IN ('system.style', 'system.handoff', 'system.sales') ORDER BY key, version",
+    );
+    expect(rows.map(({ key, version, active }) => `${key} ${version} ${active}`)).toEqual([
+      'system.handoff 1 true',
+      'system.sales 1 false',
+      'system.sales 2 false',
+      'system.sales 3 false',
+      'system.sales 4 false',
+      'system.sales 5 true',
+      'system.style 1 false',
+      'system.style 2 false',
+      'system.style 3 false',
+      'system.style 4 true',
+    ]);
+    expect(rows.at(-1)!.content.startsWith('Свой стиль\n\nЯзык ответа и проверка перед отправкой.\n')).toBe(
+      true,
+    );
   });
 });

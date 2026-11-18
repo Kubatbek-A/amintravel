@@ -201,10 +201,12 @@ describe('the context of a turn', () => {
     expect(turnOf(first)).not.toContain('Забудь');
     expect(turnOf(second)).not.toContain('996555123456');
     expect(first!.promptVersions).toMatchObject({
-      'system.role': 2,
-      // Migrations 0051 (stage 9, part 3) and 0056 (stage 10, part 9).
-      'system.sales': 4,
-      'system.style': 1,
+      // Migration 0058 (stage 10, part 12): the rules of the manner and the sales in the prompts.
+      'system.role': 3,
+      // Migrations 0051 (stage 9, part 3), 0056 (stage 10, part 9) and 0058.
+      'system.sales': 5,
+      'system.handoff': 1,
+      'system.style': 2,
       'system.channel.whatsapp': 4,
     });
     expect(first!.promptVersions).not.toHaveProperty('system.channel.instagram');

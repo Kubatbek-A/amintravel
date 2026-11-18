@@ -228,13 +228,13 @@ describe('the tables of the hotels', () => {
 
   it('runs again over a migrated database without changing it', async () => {
     const reopened = await reopenMigrationsFrom(client, '0040_hotels');
-    // 0040 to 0057 (stage 10, part 7: the line of the beach; part 9: the sales’ budget; part 10:
-    // the runs of the check).
-    expect(reopened).toBe(18);
+    // 0040 to 0058 (stage 10, part 7: the line of the beach; part 9: the sales’ budget; part 10:
+    // the runs of the check; part 12: the rules in the prompts).
+    expect(reopened).toBe(19);
 
     const again = await runMigrations(url);
 
-    expect(again).toEqual({ applied: 18 });
+    expect(again).toEqual({ applied: 19 });
     const { rows } = await client.query<{ count: string }>(
       'SELECT count(*) FROM hotel_links WHERE booking_status = $1',
       ['manual'],

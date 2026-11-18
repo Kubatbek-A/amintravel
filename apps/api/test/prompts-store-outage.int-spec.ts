@@ -30,7 +30,8 @@ describe('the prompts when the database does not answer', () => {
     const again = await prompts.active();
 
     expect(again).toBe(read);
-    expect(again.get('system.role')?.version).toBe(2);
+    // The role's third version is of migration 0058 (stage 10, part 12).
+    expect(again.get('system.role')?.version).toBe(3);
   });
 
   it('fails when nothing was read yet', async () => {

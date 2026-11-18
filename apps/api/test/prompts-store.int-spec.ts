@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gte } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { PromptContentError, PromptsStore } from '../src/ai/prompts-store.js';
@@ -52,6 +52,14 @@ describe('the versions of the prompts', () => {
     for (const statement of sql) await pool.query(statement);
     store.invalidate();
   };
+  // Stage 10, part 12: the moved rules at the end of the active texts.
+  const run0058 = async () => {
+    const sql = (
+      await readFile(new URL('../drizzle/0058_rules_to_prompts.sql', import.meta.url), 'utf8')
+    ).split('--> statement-breakpoint');
+    for (const statement of sql) await pool.query(statement);
+    store.invalidate();
+  };
 
   const versionsOf = async (key: (typeof PROMPT_KEYS)[number]) =>
     (await store.versions(key)).map((row) => ({ version: row.version, active: row.active }));
@@ -66,12 +74,15 @@ describe('the versions of the prompts', () => {
       // photos.
       // Migration 0050 (stage 9, part 1): new versions of the role, the sales and WhatsApp's.
       // Migration 0051 (stage 9, part 3): the sales' third; 0056 (stage 10, part 9): the fourth.
+      // Migration 0058 (stage 10, part 12): the sales' fifth, the role's third, the style's second.
       expect(prompt.version).toBe(
-        key === 'system.channel.whatsapp'
-          ? 4
-          : key === 'system.sales'
-            ? 4
-            : ['service.after_lead', 'service.greeting', 'system.role'].includes(key)
+        key === 'system.channel.whatsapp' || key === 'system.sales'
+          ? key === 'system.sales'
+            ? 5
+            : 4
+          : key === 'system.role'
+            ? 3
+            : ['service.after_lead', 'service.greeting', 'system.style'].includes(key)
               ? 2
               : 1,
       );
@@ -103,11 +114,13 @@ describe('the versions of the prompts', () => {
       }
     }
     expect(await versionsOf('system.role')).toEqual([
-      { version: 2, active: true },
+      { version: 3, active: true },
+      { version: 2, active: false },
       { version: 1, active: false },
     ]);
     expect(await versionsOf('system.sales')).toEqual([
-      { version: 4, active: true },
+      { version: 5, active: true },
+      { version: 4, active: false },
       { version: 3, active: false },
       { version: 2, active: false },
       { version: 1, active: false },
@@ -127,8 +140,9 @@ describe('the versions of the prompts', () => {
     const run0051 = async () => {
       for (const statement of sql0051) await pool.query(statement);
     };
-    // The state 0051 leaves: without the fourth version of 0056 (restored at the end).
-    await db.delete(prompts).where(and(eq(prompts.key, 'system.sales'), eq(prompts.version, 4)));
+    // The state 0051 leaves: without the fourth version of 0056 and the fifth of 0058 (restored at
+    // the end).
+    await db.delete(prompts).where(and(eq(prompts.key, 'system.sales'), gte(prompts.version, 4)));
     await store.activate('system.sales', 3);
     const third = await sales();
     expect(third.version).toBe(3);
@@ -165,27 +179,40 @@ describe('the versions of the prompts', () => {
     expect((await sales()).version).toBe(3);
     await run0056();
     expect((await sales()).version).toBe(4);
+    await run0058();
+    expect((await sales()).version).toBe(5);
   });
 
   it('gives the sales a version that asks the budget before the search over the active text with the old phrase only (migration 0056)', async () => {
-    const fourth = await sales();
+    // The fourth is not the active one since migration 0058 (stage 10, part 12).
+    const [fourth] = await db
+      .select()
+      .from(prompts)
+      .where(and(eq(prompts.key, 'system.sales'), eq(prompts.version, 4)));
     const [third] = await db
       .select()
       .from(prompts)
       .where(and(eq(prompts.key, 'system.sales'), eq(prompts.version, 3)));
-    expect(fourth.version).toBe(4);
+    expect(fourth!.version).toBe(4);
     expect(third!.content).toContain('Нужны четыре вещи');
     expect(third!.content).toContain('не спрашивай про звёзды и бюджет заранее');
-    expect(fourth.content).toContain(
+    expect(fourth!.content).toContain(
       'Нужны три вещи: куда, когда (даты или месяц) и кто едет (взрослые и возраст детей); ночи не названы — ищи 6–8. Что клиент уже сказал — не переспрашивай. До поиска спроси бюджет на всех — в том же сообщении, что и недостающие данные; «не знаю» или «любой» — ищи без бюджета и не переспрашивай. Про звёзды заранее не спрашивай.',
     );
-    expect(fourth.content).not.toContain('Нужны четыре вещи');
-    expect(fourth.content).not.toContain('не спрашивай про звёзды и бюджет заранее');
+    expect(fourth!.content).not.toContain('Нужны четыре вещи');
+    expect(fourth!.content).not.toContain('не спрашивай про звёзды и бюджет заранее');
     // The rest is the active text of before.
-    expect(fourth.content).toContain('Что клиент уже сказал — не переспрашивай.');
-    expect(fourth.content).toContain('2. Клиент не знает, куда поехать');
+    expect(fourth!.content).toContain('Что клиент уже сказал — не переспрашивай.');
+    expect(fourth!.content).toContain('2. Клиент не знает, куда поехать');
+    // 0058: the fourth, a blank line and the block of the moved rules.
+    expect(
+      (await sales()).content
+        .slice(fourth!.content.length)
+        .startsWith('\n\nПорядок вопросов и поиска (дополнение к правилам выше).\n'),
+    ).toBe(true);
     expect(await versionsOf('system.sales')).toEqual([
-      { version: 4, active: true },
+      { version: 5, active: true },
+      { version: 4, active: false },
       { version: 3, active: false },
       { version: 2, active: false },
       { version: 1, active: false },
@@ -193,7 +220,8 @@ describe('the versions of the prompts', () => {
 
     // Run again: nothing new.
     await run0056();
-    expect(await versionsOf('system.sales')).toHaveLength(4);
+    await run0058();
+    expect(await versionsOf('system.sales')).toHaveLength(5);
     // An administrator's text without the phrase active: left as it is.
     const own = await store.addVersion('system.sales', 'Свои правила продаж.', adminId);
     await run0056();
@@ -201,7 +229,7 @@ describe('the versions of the prompts', () => {
     await db
       .delete(prompts)
       .where(and(eq(prompts.key, 'system.sales'), eq(prompts.version, own.version)));
-    await store.activate('system.sales', 4);
+    await store.activate('system.sales', 5);
   });
 
   it('adds the next version of a key and makes it the active one, leaving the others', async () => {
@@ -209,18 +237,19 @@ describe('the versions of the prompts', () => {
 
     expect(added).toMatchObject({
       key: 'system.role',
-      version: 3,
+      version: 4,
       active: true,
       createdBy: adminId,
     });
     expect(await versionsOf('system.role')).toEqual([
-      { version: 3, active: true },
+      { version: 4, active: true },
+      { version: 3, active: false },
       { version: 2, active: false },
       { version: 1, active: false },
     ]);
     const active = await store.active();
-    expect(active.get('system.role')).toEqual({ version: 3, content: 'Ты — вежливый ассистент.' });
-    expect(active.get('system.sales')?.version).toBe(4);
+    expect(active.get('system.role')).toEqual({ version: 4, content: 'Ты — вежливый ассистент.' });
+    expect(active.get('system.sales')?.version).toBe(5);
   });
 
   it('goes back to an earlier version, and changes nothing for a version that is not there', async () => {
@@ -228,6 +257,7 @@ describe('the versions of the prompts', () => {
     expect(await store.activate('system.role', 99)).toBeUndefined();
 
     expect(await versionsOf('system.role')).toEqual([
+      { version: 4, active: false },
       { version: 3, active: false },
       { version: 2, active: false },
       { version: 1, active: true },
@@ -253,9 +283,10 @@ describe('the versions of the prompts', () => {
       store.addVersion('system.sales', 'Вторая правка', null),
     ]);
 
-    // The sales have four versions since migration 0056 (stage 10, part 9).
+    // The sales have five versions since migration 0058 (stage 10, part 12).
     expect(await versionsOf('system.sales')).toEqual([
-      { version: 6, active: true },
+      { version: 7, active: true },
+      { version: 6, active: false },
       { version: 5, active: false },
       { version: 4, active: false },
       { version: 3, active: false },
