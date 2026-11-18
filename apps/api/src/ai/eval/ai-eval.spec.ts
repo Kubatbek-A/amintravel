@@ -1374,19 +1374,28 @@ describe('the test dialogues of the AI (ai-eval)', () => {
 });
 
 describe('the test dialogues of the AI as written', () => {
-  it('are 10 to 110, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
+  it('are 10 to 120, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
     expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(10);
     expect(EVAL_SCENARIOS.map((found) => found.id)).toEqual(
       expect.arrayContaining(['ru-95-beach-line-listed', 'ru-96-beach-first-line']),
     );
-    // Stage 10, part 7: 109 dialogues — the limit is 110.
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(110);
+    // Stage 10, part 9: 114 dialogues — the limit is 120.
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(120);
+    expect(EVAL_SCENARIOS.map((found) => found.id)).toEqual(
+      expect.arrayContaining([
+        'ru-97-no-seats',
+        'ru-98-empty-almaty',
+        'ru-99-budget-asked',
+        'ru-100-budget-named',
+        'ru-101-budget-unknown',
+      ]),
+    );
     const ids = EVAL_SCENARIOS.map((found) => found.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const found of EVAL_SCENARIOS) {
       // A dialogue of Instagram is named by its channel (stage 9, part 1).
       const prefix = found.channel === 'instagram' ? 'ig' : found.language;
-      expect(found.id).toMatch(new RegExp(`^${prefix}-\\d{2}-[a-z-]+$`));
+      expect(found.id).toMatch(new RegExp(`^${prefix}-\\d{2,3}-[a-z-]+$`));
       expect(found.steps.length).toBeGreaterThan(0);
       // English and Kazakh only the model tells (stage 9, part 1): the code reads no language there.
       if (found.language === 'en' || found.language === 'kk') continue;

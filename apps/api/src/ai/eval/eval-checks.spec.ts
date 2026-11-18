@@ -598,6 +598,26 @@ describe('the lines of a reply and its marks', () => {
     ).toEqual([]);
   });
 
+  it('takes a search with a budget against the step, or without one it needs, for a violation (stage 10, part 9)', () => {
+    const search = (budget: number | null) => ({
+      name: 'search_tours',
+      input: { budget_max: budget, budget_currency: budget === null ? null : 'USD' },
+      output: { status: 'found', offers: [] },
+    });
+    const needs = check({ expect: { budget: true } });
+    const none = check({ expect: { budget: false } });
+
+    expect(turnViolations(turn('Нашла варианты.', { calls: [search(1500)] }), needs)).toEqual([]);
+    expect(turnViolations(turn('Нашла варианты.', { calls: [search(null)] }), needs)).toEqual([
+      'budget_missing',
+    ]);
+    expect(turnViolations(turn('Какой у вас бюджет?'), needs)).toEqual(['budget_missing']);
+    expect(turnViolations(turn('Нашла варианты.', { calls: [search(null)] }), none)).toEqual([]);
+    expect(turnViolations(turn('Нашла варианты.', { calls: [search(1500)] }), none)).toEqual([
+      'budget_unexpected',
+    ]);
+  });
+
   it('takes a step that needs a search from another city without one for a violation (stage 10, part 6)', () => {
     const search = (departure: string | null) => ({
       name: 'search_tours',

@@ -282,6 +282,53 @@ export class SearchCatalog {
   }
 
   /**
+   * The resorts of `plans`' countries that `place` names (stage 10, part 9: the direction of an
+   * empty search; namesPlaceStrictly of a town or its region), as each supplier's ids; a supplier
+   * with none has no entry.
+   */
+  async resortsOfPlace(
+    place: string,
+    plans: readonly SupplierPlan[],
+  ): Promise<Map<string, string[]>> {
+    const found = new Map<string, string[]>();
+    if (plans.length === 0 || place.trim() === '') return found;
+    const rows = await this.db
+      .select({
+        supplierId: supplierResorts.supplierId,
+        countryId: supplierResorts.countryExternalId,
+        externalId: supplierResorts.externalId,
+        name: supplierResorts.name,
+        latinName: supplierResorts.latinName,
+        regionName: supplierResorts.regionName,
+        regionLatinName: supplierResorts.regionLatinName,
+      })
+      .from(supplierResorts)
+      .where(
+        and(
+          or(
+            ...plans.map((plan) =>
+              and(
+                eq(supplierResorts.supplierId, plan.supplier.id),
+                eq(supplierResorts.countryExternalId, plan.countryId),
+              ),
+            ),
+          ),
+          sql`${supplierResorts.active}`,
+        ),
+      );
+    const countries = new Map(plans.map((plan) => [plan.supplier.id, plan.countryId]));
+    for (const row of rows) {
+      if (countries.get(row.supplierId) !== row.countryId) continue;
+      const names = [row.name, row.latinName, row.regionName, row.regionLatinName].filter(
+        (name) => name !== null,
+      );
+      if (!namesPlaceStrictly(place, names)) continue;
+      found.set(row.supplierId, [...(found.get(row.supplierId) ?? []), row.externalId]);
+    }
+    return found;
+  }
+
+  /**
    * The regions of resorts in their suppliers' catalogs (stage 10, part 3: the directions of the
    * AI's search), by resortKey; a resort without one — the supplier gives none, or the catalog has
    * not been synced since migration 0054 — is not in the map.

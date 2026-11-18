@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { knowledgeAnswer } from '../../knowledge/knowledge-search.js';
 import type { ContentsOffer, FlightsOffer } from '../../search/offer-contents.js';
 import { lostDaysForAi } from '../flight-days.js';
+import { addDays } from '../../search/search-plan.js';
 import { SearchQueryError } from '../../search/search.service.js';
 import { formatMoney } from '../ai-format.js';
 import type { ActivePrompts } from '../prompts-store.js';
@@ -746,5 +747,36 @@ describe('the flights of Hainan in a test dialogue (stage 10, part 6)', () => {
     expect(
       await world.contents.listFlights(listOf(fromBishkek.offers), 1_000, { ask: true }),
     ).toBeUndefined();
+  });
+});
+
+describe('why a search of the test dialogues found nothing (stage 10, part 9)', () => {
+  it('tells the full flight and the nearest date of the emptyFrom city only, nothing is found from it', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same', undefined, {
+      emptyFrom: { city: 'Бишкек', full: true },
+    });
+    await world.build(dialogue.id, { historyMessages: 10 });
+    const query = { ...QUERY, budget: undefined };
+
+    expect(await world.emptyLook(query)).toEqual({
+      noSeats: [query.checkIn.from],
+      nearest: [
+        {
+          checkIn: addDays(query.checkIn.to, 7),
+          nights: query.nights.from,
+          price: 1_187,
+          currency: 'USD',
+          priceKgs: null,
+        },
+      ],
+    });
+    expect(await world.emptyLook({ ...query, departure: 'Алматы' })).toEqual({
+      noSeats: [],
+      nearest: [],
+    });
+    const found = await world.search(query, { conversationId: dialogue.id });
+    if (found.kind !== 'results') throw new Error('no results');
+    expect(found.total).toBe(0);
   });
 });

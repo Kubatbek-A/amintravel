@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { EmptyLook } from '../../search/empty-look.js';
 import {
   type AiModel,
   aiCostUsd,
@@ -179,7 +180,15 @@ export interface EvalDialogueMore {
   regions?: boolean;
   /** The hotels of Turkey of the dialogue besides its own (stage 10, part 4); none — none. */
   moreHotels?: readonly EvalHotel[];
+  /**
+   * Nothing is found from this city (stage 10, part 9): `full` — its flight of the dates has no
+   * seats and a week after them it has (`emptyLook`); else no reason is known.
+   */
+  emptyFrom?: { city: string; full: boolean };
 }
+
+/** The price of the nearest date with seats of a full flight (stage 10, part 9): nobody could guess it. */
+export const EVAL_NEAREST_PRICE = 1_187;
 
 /**
  * What the offers of a dialogue are made of (stage 9, part 5): `block` — a block tour of Turkey,
@@ -1032,6 +1041,30 @@ export class EvalWorld {
   }
 
   /**
+   * Why a search of the test dialogues found nothing (SearchService's `emptyLook`, stage 10, part
+   * 9): from the `emptyFrom` city of the dialogue whose turn runs, its flight full — the first date
+   * of the window has no seats, a week after its last date has, at EVAL_NEAREST_PRICE; else nothing.
+   */
+  emptyLook(query: SearchQuery): Promise<EmptyLook> {
+    const empty = this.#active?.more.emptyFrom;
+    if (empty === undefined || !empty.full || !sameLoosely(empty.city, query.departure)) {
+      return Promise.resolve({ noSeats: [], nearest: [] });
+    }
+    return Promise.resolve({
+      noSeats: [query.checkIn.from],
+      nearest: [
+        {
+          checkIn: addDays(query.checkIn.to, 7),
+          nights: query.nights.from,
+          price: EVAL_NEAREST_PRICE,
+          currency: 'USD',
+          priceKgs: null,
+        },
+      ],
+    });
+  }
+
+  /**
    * The countries a place is in (SearchService's `countriesOfPlace`, stage 10, part 7): Hainan and
    * the resorts of the hotels of the world, by their countries; none of a country's own name.
    */
@@ -1204,8 +1237,14 @@ export class EvalWorld {
     // The hotels the agency's own request finds (stage 10, part 2): in the AI's search only.
     const agencyOnly =
       options.forAi === true && !elsewhere ? (dialogue.more.agencyOffers ?? []) : [];
+    // Nothing from the city of the dialogue's `emptyFrom` (stage 10, part 9).
+    const emptyHere =
+      dialogue.more.emptyFrom !== undefined &&
+      sameLoosely(dialogue.more.emptyFrom.city, query.departure);
     const hotels: readonly EvalHotel[] =
-      dialogue.supply !== 'found' || (!sameName(query.country, EVAL_COUNTRY) && !elsewhere)
+      dialogue.supply !== 'found' ||
+      emptyHere ||
+      (!sameName(query.country, EVAL_COUNTRY) && !elsewhere)
         ? []
         : [...sold, ...agencyOnly]
             .filter(

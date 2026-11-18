@@ -321,7 +321,7 @@ describe('the other cities that sell the direction (stage 10, part 6)', () => {
     );
     expect(description).toContain('поиск оттуда — те же country и destination, что в этом поиске');
     expect(AI_RULES).toContain(
-      'из его города ничего не нашлось (nothing_found), а other_departures есть — сразу предложи поискать оттуда',
+      'из его города на эти даты ничего нет (nothing_found) — только тогда другой город называешь сам',
     );
     expect(AI_RULES).toContain('(no_route — как сказано в его message)');
     expect(AI_RULES).not.toContain('other_departures, departures_with_route');

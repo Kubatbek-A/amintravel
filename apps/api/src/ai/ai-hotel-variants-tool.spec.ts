@@ -165,7 +165,7 @@ describe('the tool get_hotel_variants (stage 6, part 5e)', () => {
     expect(result.list!.text.match(/https:/g)).toHaveLength(1);
     expect(result.output).toMatchObject({ customer_gets_list: true });
     expect(result.output['message']).toContain('новая подборка');
-    expect(result.output['message']).toContain('система отправит клиенту');
+    expect(result.output['message']).toContain('клиент получит сразу после твоего ответа');
     // ru-25 of ai-eval (stage 9, part 1): the price of the room asked about is named, from price.
     expect(result.output['message']).toContain(
       'Клиент спросил цену определённого номера — назови цену этого номера одной строкой, как в price',
