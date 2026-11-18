@@ -354,6 +354,21 @@ describe('the AI’s search over the New Year and the directions of a country', 
     expect(found.cheapestOther).toMatchObject({ price: 1_500, resort: 'Кемер' });
   });
 
+  it('does not apply the New Year to dates in January: no holiday in the trip asked, none missed', async () => {
+    const january = owner({
+      adults: 8,
+      checkIn: { from: `${YEAR + 1}-01-01`, to: `${YEAR + 1}-01-10` },
+    });
+    const found = await search(january);
+
+    expect(found.newYearMissed).toBeUndefined();
+    expect(found.directions?.map((one) => one.name)).toEqual(['Стамбул', 'Анталия']);
+    expect(windowsAsked()).toEqual([
+      [`${YEAR + 1}0101`, `${YEAR + 1}0105`],
+      [`${YEAR + 1}0106`, `${YEAR + 1}0110`],
+    ]);
+  });
+
   it('asks the agency hotels in the window of the holiday only, so the coast comes to the question, however early the window before it answers', async () => {
     await db.insert(supplierHotels).values([
       {

@@ -33,6 +33,7 @@ import {
 import { SearchCatalog, type SupplierPlan } from './search-catalog.js';
 import {
   addDays,
+  canSpanNewYear,
   dateIn,
   type DateWindow,
   narrowRange,
@@ -373,7 +374,8 @@ export class SearchService {
     // it, nor it for the panel's.
     const agencyAsked = options.forAi === true && options.hotel === undefined;
     // The AI's list «на Новый год» (stage 10, part 3): its windows, a key of its own.
-    const newYear = agencyAsked && options.newYear === true;
+    const newYear =
+      agencyAsked && options.newYear === true && canSpanNewYear(query.checkIn, query.nights);
     const hash = queryHash(
       query,
       options.hotel === undefined
@@ -933,7 +935,7 @@ export class SearchService {
     // What the list is made of (stage 10, part 3): before the study and the model's candidates —
     // a direction nobody chose is neither studied nor offered.
     const scope = aiScope(found, factsOf, {
-      newYear: asked.newYear === true,
+      newYear: asked.newYear === true && canSpanNewYear(search.query.checkIn, search.query.nights),
       direction: asked.direction ?? null,
       destination: asked.destination ?? null,
       resortsNamed: search.query.resorts.length > 0,

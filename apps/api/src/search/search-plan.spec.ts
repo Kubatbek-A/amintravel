@@ -2,6 +2,7 @@ import type { SearchQuery } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   addDays,
+  canSpanNewYear,
   dateIn,
   narrowRange,
   newYearWindows,
@@ -146,6 +147,15 @@ describe('the windows of the AI’s search over the New Year (stage 10, part 3)'
     // return before the holiday: the 24th for 6 nights — the 30th.
     expect(spansNewYear('2026-12-24', 6)).toBe(false);
     expect(spansNewYear('2026-12-25', 6)).toBe(false);
+  });
+
+  it('knows a range of dates that can hold the New Year in a trip of the nights asked', () => {
+    // The customer said «на каникулы, начало января»: the departures are all after the 31st.
+    expect(canSpanNewYear({ from: '2027-01-01', to: '2027-01-10' }, { to: 8 })).toBe(false);
+    expect(canSpanNewYear({ from: '2026-12-24', to: '2026-12-31' }, { to: 8 })).toBe(true);
+    expect(canSpanNewYear({ from: '2026-12-20', to: '2026-12-24' }, { to: 8 })).toBe(true);
+    // The 20th–23rd for 6 nights back by the 29th at the latest.
+    expect(canSpanNewYear({ from: '2026-12-20', to: '2026-12-23' }, { to: 6 })).toBe(false);
   });
 
   it('leaves a range that has no such departure as it is', () => {

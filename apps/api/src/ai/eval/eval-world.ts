@@ -40,7 +40,13 @@ import { aiScope, cheaperBefore } from '../../search/ai-scope.js';
 import { readOfferRaw } from '../../search/offer-details.js';
 import { cheaperBesides, cheapestAllowed, pickCandidates } from '../../search/offer-pick.js';
 import { looseName } from '../../search/search-catalog.js';
-import { addDays, dateIn, normalizeName, SEARCH_TIME_ZONE } from '../../search/search-plan.js';
+import {
+  addDays,
+  canSpanNewYear,
+  dateIn,
+  normalizeName,
+  SEARCH_TIME_ZONE,
+} from '../../search/search-plan.js';
 import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
 import {
   aiDirectionOf,
@@ -991,11 +997,13 @@ export class EvalWorld {
                 this.#withinBudget(hotel.price, query.budget),
             )
             .sort((a, b) => a.price - b.price);
+    // «На Новый год» with the dates that cannot hold it (in January) is none (stage 10, part 3).
+    const newYear = options.newYear === true && canSpanNewYear(query.checkIn, query.nights);
     const searchId = randomUUID();
     this.#departures.set(searchId, query.departure);
     this.#windows.set(searchId, query.checkIn);
     const offers = hotels.map((hotel, index) => {
-      const sold = this.#soldOn(dialogue, query, options.newYear === true);
+      const sold = this.#soldOn(dialogue, query, newYear);
       const made = this.#offer(
         { ...hotel, price: hotel.price + sold.extra },
         { ...query, checkIn: { from: sold.date, to: sold.date } },
@@ -1065,7 +1073,7 @@ export class EvalWorld {
               price: one.price,
             }),
             {
-              newYear: options.newYear === true,
+              newYear,
               direction: options.direction ?? null,
               destination: options.destination ?? null,
               resortsNamed: query.resorts.length > 0,

@@ -124,6 +124,15 @@ export function spansNewYear(checkIn: string, nights: number): boolean {
 }
 
 /**
+ * Whether a trip of `range` can hold the New Year: a departure from the 1st of January less
+ * `nights.to` to the 31st of December (stage 10, part 3). Dates in January only never do.
+ */
+export function canSpanNewYear(range: DateWindow, nights: { to: number }): boolean {
+  const eve = `${range.from.slice(0, 4)}-12-31`;
+  return range.from <= eve && range.to >= addDays(eve, 1 - nights.to);
+}
+
+/**
  * The windows of the dates of the AI's search «на Новый год» (stage 10, part 3; the owner's dialogue
  * of 2026-11-18: 24–31.12 for 6–8 nights listed the cheapest offer of each hotel — the departures of
  * the 24th and the 25th for 6 nights, back before the holiday). A page holds the cheapest offer of
