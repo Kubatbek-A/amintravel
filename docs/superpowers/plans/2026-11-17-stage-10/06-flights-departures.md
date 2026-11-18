@@ -545,7 +545,7 @@ TS
 pnpm vitest run apps/api/src/ai/ai-offer-details-tool.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -5
 ```
 
-Expected: FAIL — поля `lost_days` нет. Настоящий вывод: `TASK2_FAIL`.
+Expected: FAIL — поля `lost_days` нет. Настоящий вывод: `Tests  2 failed | 20 passed (22)` — оба новых теста (`lost_days` нет в выдаче и в описании).
 
 - [ ] **Step 2: Поле и слова модели**
 
@@ -587,7 +587,7 @@ Expected: `edited`. Настоящий вывод: `edited`.
 
 Run: `pnpm vitest run apps/api/src/ai/ai-offer-details-tool.spec.ts apps/api/src/ai/flight-days.spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -5; pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok`
 
-Expected: PASS, `types-ok`. Настоящий вывод: `TASK2_OUT`.
+Expected: PASS, `types-ok`. Настоящий вывод: `Test Files  2 passed (2)`, `Tests  29 passed (29)`; `types-ok`.
 
 - [ ] **Step 4: Коммит**
 
