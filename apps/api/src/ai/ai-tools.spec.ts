@@ -1228,12 +1228,32 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
         departure_times: ['06:40'],
       },
     ]);
-    expect(result.output['message']).toContain('Одним вопросом');
+    expect(result.output['message']).toContain('Одним сообщением');
+    expect(result.output['message']).toContain('«На море», «побережье» — не направление');
+    expect(result.output).not.toHaveProperty('more_directions');
 
     const unknown = await toolsFinding(
       resultsOf([], { total: 192, directions: DIRECTIONS, directionUnknown: true }),
     ).call('search_tours', JSON.stringify({ ...owner, direction: 'Каппадокия' }), context);
     expect(unknown.output).toMatchObject({ status: 'choose_direction', direction_unknown: true });
+  });
+
+  it('shows the eight cheapest directions at most, and the number of the dearer ones', async () => {
+    const many: AiDirection[] = Array.from({ length: 11 }, (_, at) => ({
+      ...DIRECTIONS[1]!,
+      name: `Курорт ${at + 1}`,
+      price: 1_000 + at,
+    }));
+    const result = await toolsFinding(resultsOf([], { total: 40, directions: many })).call(
+      'search_tours',
+      JSON.stringify(owner),
+      context,
+    );
+
+    const shown = result.output['directions'] as { direction: string }[];
+    expect(shown.map((one) => one.direction)).toEqual(many.slice(0, 8).map((one) => one.name));
+    expect(result.output['more_directions']).toBe(3);
+    expect(result.output['message']).toContain('more_directions');
   });
 
   it('tells the price before the holiday and the New Year missed, heads the list by the direction, and gives no dates of a window over the New Year', async () => {
@@ -1285,6 +1305,8 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
       (one) => one.name === 'search_tours',
     )!;
     expect(definition.description).toContain('status choose_direction');
+    expect(definition.description).toContain('в разных городах и курортах');
+    expect(definition.description).not.toContain('с курортами (resorts)');
     expect(definition.description).toContain('new_year: true');
     expect(definition.description).toContain('before_new_year');
     expect(definition.description).toContain('new_year_missed');
@@ -1293,7 +1315,8 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
     expect(definition.description).not.toContain('10 ночей — с 22 по 31 декабря');
     const properties = (definition.parameters as { properties: Record<string, unknown> })
       .properties;
-    expect(JSON.stringify(properties['direction'])).toContain('«побережье»');
+    expect(JSON.stringify(properties['direction'])).toContain('«побережье» — не направление');
+    expect(JSON.stringify(properties['direction'])).toContain('also_named');
     expect(Object.keys(properties).slice(-2)).toEqual(['new_year', 'direction']);
   });
 });
