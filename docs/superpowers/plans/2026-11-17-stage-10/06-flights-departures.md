@@ -2143,7 +2143,7 @@ pnpm exec prettier --write apps/api/src/ai/ai-destinations-tool.spec.ts apps/api
 pnpm vitest run apps/api/src/ai/ai-destinations-tool.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -5
 ```
 
-Expected: FAIL — `departuresShown` нет. Настоящий вывод: `TASK5_FAIL`.
+Expected: FAIL — `departuresShown` нет. Настоящий вывод: `edited`; `Tests  3 failed | 8 passed (11)` — три новых теста (`departuresShown` нет; тест города Ош проходит и до кода — так было).
 
 - [ ] **Step 2: Города вылета направлений и слова модели**
 
@@ -2240,7 +2240,7 @@ Expected: `edited`. Настоящий вывод: `edited`.
 
 Run: `pnpm vitest run apps/api/src/ai/ai-destinations-tool.spec.ts apps/api/test/destination-calendar.int-spec.ts apps/api/src/ai/eval 2>&1 | grep -E "Test Files |Tests |FAIL" | head -5; pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok`
 
-Expected: PASS, `types-ok`. Настоящий вывод: `TASK5_OUT`.
+Expected: PASS, `types-ok`. Настоящий вывод: `Test Files  6 passed (6)`, `Tests  121 passed (121)`; `types-ok`.
 
 - [ ] **Step 4: Коммит**
 

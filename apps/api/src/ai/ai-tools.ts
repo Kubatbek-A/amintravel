@@ -35,6 +35,7 @@ import {
   type DestinationDeparture,
   DestinationCalendar,
   type DestinationOption,
+  departuresShown,
   isBlockTour,
   NO_DESTINATIONS,
 } from '../destinations/destination-calendar.js';
@@ -2366,7 +2367,7 @@ export class AiTools {
     return tool({
       name: 'suggest_destinations',
       description:
-        'Какие направления реально продаются на эти даты: страны, куда есть вылеты у поставщиков турфирмы (сведения обновляются каждую ночь). Вызывай первым, когда клиент не знает, куда поехать, или просит посоветовать направление, страну или месяц («куда поехать в декабре», «какие направления посоветуете»): окно — названный месяц целиком (не знает месяца — ближайшие два месяца), не больше 92 дней. destinations — по порядку: сначала страны с готовыми турпакетами на блочных местах туроператора из города клиента (block_packages — названия пакетов, block_dates — первые даты вылета, block_days — сколько дней с вылетами, airlines — авиакомпании), затем такие пакеты только из другого города, затем страны только с регулярными рейсами (other_flight_days, other_tours; «GDS» — регулярный рейс: обычно дороже, часто с пересадкой). Советуй две-три страны из destinations, в первую очередь с block_packages из города клиента; другой город вылета (Алматы) предлагай, если из города клиента блочных пакетов нет или клиент готов лететь оттуда. Страну, которой нет в destinations, не предлагай. agency_notes — справка турфирмы о направлениях, визах и сезонах: учитывай её (нужна виза, направление закрыто, неудобный перелёт — скажи об этом); погоду сезона называй по общим знаниям о климате. Цены здесь нет — предложи подобрать туры по выбранному направлению (search_tours). calendar_unavailable — сведений о направлениях нет: советуй по agency_notes и предложи подобрать туры. season_notes — справка турфирмы о сезонах и рейсах: советуй по ней в первую очередь, а неудобства из неё (другой город вылета, пересадка, стоп) называй клиенту сразу. months — сколько дней с вылетами в каждом месяце: по ним отвечай, в каком месяце направление доступно.',
+        'Какие направления реально продаются на эти даты: страны, куда есть вылеты у поставщиков турфирмы (сведения обновляются каждую ночь). Вызывай первым, когда клиент не знает, куда поехать, или просит посоветовать направление, страну или месяц («куда поехать в декабре», «какие направления посоветуете»): окно — названный месяц целиком (не знает месяца — ближайшие два месяца), не больше 92 дней. destinations — по порядку: сначала страны с готовыми турпакетами на блочных местах туроператора из города клиента (block_packages — названия пакетов, block_dates — первые даты вылета, block_days — сколько дней с вылетами, airlines — авиакомпании), затем такие пакеты только из другого города, затем страны только с регулярными рейсами (other_flight_days, other_tours; «GDS» — регулярный рейс: обычно дороже, часто с пересадкой). departures страны — города вылета: город клиента первым; другой город — только если из города клиента туда нет вылетов или нет готовых пакетов, а оттуда есть. Клиент спрашивает, куда можно полететь, — назови направления по городам вылета отдельно: сначала из города клиента («Из Бишкека: …»), затем из другого («Из Алматы: …» — страны, у которых он есть в departures). Советуй две-три страны, в первую очередь с block_packages из города клиента. Страну, которой нет в destinations, не предлагай. agency_notes — справка турфирмы о направлениях, визах и сезонах: учитывай её (нужна виза, направление закрыто, неудобный перелёт — скажи об этом); погоду сезона называй по общим знаниям о климате. Цены здесь нет — предложи подобрать туры по выбранному направлению (search_tours). calendar_unavailable — сведений о направлениях нет: советуй по agency_notes и предложи подобрать туры. season_notes — справка турфирмы о сезонах и рейсах: советуй по ней в первую очередь, а неудобства из неё (другой город вылета, пересадка, стоп) называй клиенту сразу. months — сколько дней с вылетами в каждом месяце: по ним отвечай, в каком месяце направление доступно.',
       schema: DestinationsInput,
       run: async (input, context) => {
         const from = Date.parse(input.check_in_from);
@@ -2382,7 +2383,7 @@ export class AiTools {
           );
         }
         const departure = input.departure?.trim() || DEFAULT_DEPARTURE;
-        const [options, notes, seasons] = await Promise.all([
+        const [options, notes, seasons, fallback] = await Promise.all([
           this.destinations.forWindow({
             from: input.check_in_from,
             to: input.check_in_to,
@@ -2392,13 +2393,21 @@ export class AiTools {
             language: context.language ?? null,
           }),
           this.settings.get('ai.seasonNotes'),
+          // The other cities of departure (stage 10, part 6).
+          this.settings.get('search.fallbackDepartures'),
         ]);
         // The agency's seasons and flights (stage 9, part 1): what the AI advises by first.
         const seasonNotes = seasons.notes;
         const agencyNotes = knowledgeAnswer(notes);
         const stops = await this.#stops();
         // The calendar keeps the direction (the night's read goes on), the AI does not see it.
-        const sold = options.filter((option) => !isStopped(option.country, stops));
+        // The customer's city, and another only where it sells what the customer's does not
+        // (stage 10, part 6).
+        const sold = departuresShown(
+          options.filter((option) => !isStopped(option.country, stops)),
+          departure,
+          fallbackCities(fallback.cities).slice(0, FALLBACK_DEPARTURES_MAX),
+        );
         if (sold.length === 0) {
           return {
             output: {

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
 import { destinationCalendar, suppliers } from '../src/db/schema.js';
-import { DestinationCalendar } from '../src/destinations/destination-calendar.js';
+import { DestinationCalendar, departuresShown } from '../src/destinations/destination-calendar.js';
 import { SupplierError } from '../src/suppliers/supplier-error.js';
 import type { SupplierState } from '../src/suppliers/suppliers.service.js';
 import type { SupplierTour, TravelSupplier } from '../src/suppliers/travel-supplier.js';
@@ -204,5 +204,67 @@ describe('DestinationCalendar', () => {
     } finally {
       await db.update(suppliers).set({ enabled: true }).where(eq(suppliers.id, ids.crystalbay));
     }
+  });
+
+  it('gives the countries of both cities, and the AI is told those of Almaty only where Bishkek sells them otherwise (stage 10, part 6)', async () => {
+    const checkedAt = new Date();
+    // Kompas's Almaty (`3`) as the calendar has it: its rows are read whatever the catalog says.
+    await db.insert(destinationCalendar).values([
+      {
+        supplierId: ids.kompas,
+        departureExternalId: '1',
+        countryExternalId: '5',
+        blockTours: ['EG: Шарм-Эль-Шейх из Бишкека (BLOCK: Red Sea Airlines)'],
+        blockDates: ['2026-12-04'],
+        dates: ['2026-12-04'],
+        checkedAt,
+      },
+      {
+        supplierId: ids.kompas,
+        departureExternalId: '3',
+        countryExternalId: '5',
+        blockTours: ['EG: Шарм-Эль-Шейх из Алматы (BLOCK)'],
+        blockDates: ['2026-12-05'],
+        dates: ['2026-12-05'],
+        checkedAt,
+      },
+      {
+        supplierId: ids.kompas,
+        departureExternalId: '1',
+        countryExternalId: '6',
+        otherTours: ['TR: Анталия из Бишкека (GDS: Pegasus Airlines прямой рейс)'],
+        dates: ['2026-12-01'],
+        checkedAt,
+      },
+      {
+        supplierId: ids.kompas,
+        departureExternalId: '3',
+        countryExternalId: '6',
+        blockTours: ['TR: Анталия из Алматы (BLOCK: Air Astana)'],
+        blockDates: ['2026-12-06'],
+        dates: ['2026-12-06'],
+        checkedAt,
+      },
+    ]);
+
+    const december = await calendar().forWindow({
+      from: '2026-12-01',
+      to: '2026-12-31',
+      departure: 'Бишкек',
+    });
+    const cities = (options: typeof december) =>
+      options.map((option) => [
+        option.country,
+        option.departures.map((departure) => departure.departure),
+      ]);
+
+    expect(cities(december)).toEqual([
+      ['Египет', ['Бишкек', 'Алматы']],
+      ['Турция', ['Бишкек', 'Алматы']],
+    ]);
+    expect(cities(departuresShown(december, 'Бишкек', ['Алматы']))).toEqual([
+      ['Египет', ['Бишкек']],
+      ['Турция', ['Бишкек', 'Алматы']],
+    ]);
   });
 });

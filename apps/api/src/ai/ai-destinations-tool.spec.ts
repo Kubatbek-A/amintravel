@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DestinationOption } from '../destinations/destination-calendar.js';
+import { type DestinationOption, departuresShown } from '../destinations/destination-calendar.js';
 import { NO_HOTEL_LINKS } from '../hotels/hotel-links.js';
 import { NO_LINK_SEARCH } from '../hotels/hotel-link-search.js';
 import { NO_HOTEL_DETAILS } from '../search/hotel-details.js';
@@ -59,7 +59,13 @@ function toolsWith(options: DestinationOption[], stopped: unknown = NO_STOPS) {
     { number: unused, find: unused, current: unused },
     {
       get: (key: string) =>
-        Promise.resolve(key === 'ai.seasonNotes' ? { notes: SEASONS } : stopped),
+        Promise.resolve(
+          key === 'ai.seasonNotes'
+            ? { notes: SEASONS }
+            : key === 'search.fallbackDepartures'
+              ? SETTINGS['search.fallbackDepartures'].default
+              : stopped,
+        ),
     } as never,
     { create: unused },
     { active: unused },
@@ -269,5 +275,88 @@ describe('the directions not sold now (stage 6, part 5l)', () => {
     const result = await call(tools, INPUT);
 
     expect(result.output).toMatchObject({ status: 'calendar_unavailable' });
+  });
+});
+
+describe('the directions from both cities of departure (stage 10, part 6)', () => {
+  const INPUT = { departure: null, check_in_from: '2026-12-01', check_in_to: '2026-12-31' };
+  const city = (departure: string, block: boolean, tour: string) => ({
+    departure,
+    blockDates: block ? ['2026-12-05'] : [],
+    otherDays: block ? 0 : 1,
+    otherDates: block ? [] : ['2026-12-31'],
+    blockTours: block ? [tour] : [],
+    otherTours: block ? [] : [tour],
+  });
+  /** Sold on a block from both: from Bishkek only. */
+  const EMIRATES: DestinationOption = {
+    country: 'ОАЭ',
+    departures: [
+      city('Бишкек', true, 'AE: Дубай из Бишкека (BLOCK: Flydubai)'),
+      city('Алматы', true, 'AE: Дубай из Алматы (BLOCK: Air Astana)'),
+    ],
+  };
+  /** Scheduled flights from Bishkek, a block from Almaty: both. */
+  const CHINA: DestinationOption = {
+    country: 'Китай',
+    departures: [
+      city('Бишкек', false, 'HN: Санья из Бишкека (GDS: China Southern)'),
+      city('Алматы', true, 'HN: Санья из Алматы (BLOCK: Air Astana)'),
+    ],
+  };
+  /** From Almaty only: Almaty. */
+  const MALAYSIA: DestinationOption = {
+    country: 'Малайзия',
+    departures: [city('Алматы', false, 'MY: Куала-Лумпур из Алматы (GDS)')],
+  };
+  const citiesOf = (output: Record<string, unknown>) =>
+    (output['destinations'] as { country: string; departures: { departure: string }[] }[]).map(
+      (one) => [one.country, one.departures.map((departure) => departure.departure)],
+    );
+
+  it('tells a country from the other city only where the customer’s has no departure or no block there', async () => {
+    const { tools } = toolsWith([EMIRATES, CHINA, MALAYSIA]);
+
+    const result = await call(tools, INPUT);
+
+    expect(citiesOf(result.output)).toEqual([
+      ['ОАЭ', ['Бишкек']],
+      ['Китай', ['Бишкек', 'Алматы']],
+      ['Малайзия', ['Алматы']],
+    ]);
+  });
+
+  it('keeps every city for a city of the customer the calendar does not read', async () => {
+    const { tools } = toolsWith([EMIRATES, CHINA, MALAYSIA]);
+
+    const result = await call(tools, { ...INPUT, departure: 'Ош' });
+
+    expect(citiesOf(result.output)).toEqual([
+      ['ОАЭ', ['Бишкек', 'Алматы']],
+      ['Китай', ['Бишкек', 'Алматы']],
+      ['Малайзия', ['Алматы']],
+    ]);
+  });
+
+  it('leaves out a city not in the setting', () => {
+    expect(
+      departuresShown([EMIRATES, CHINA, MALAYSIA], 'Бишкек', []).map((one) => [
+        one.country,
+        one.departures.map((departure) => departure.departure),
+      ]),
+    ).toEqual([
+      ['ОАЭ', ['Бишкек']],
+      ['Китай', ['Бишкек']],
+    ]);
+  });
+
+  it('tells the model to name the directions by the city of departure', () => {
+    const { tools } = toolsWith([]);
+    const definition = JSON.stringify(
+      tools.definitions.find((one) => one.name === 'suggest_destinations'),
+    );
+
+    expect(definition).toContain('назови направления по городам вылета отдельно');
+    expect(definition).toContain('в первую очередь с block_packages из города клиента');
   });
 });
