@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type PickCandidate, pickOffers } from './offer-pick.js';
+import { cheaperBesides, type PickCandidate, pickOffers } from './offer-pick.js';
 
 let made = 0;
 /** An offer of hotel `hotel` at `price`: a standard room, all inclusive, 5★, no rating. */
@@ -174,7 +174,7 @@ describe('the places of the agency hotels (stage 10, part 1)', () => {
     ]);
   });
 
-  it('counts a hotel of the agency among the cheapest in its 4 places', () => {
+  it('gives a hotel of the agency among the cheapest an agency place, the two cheapest of the rest keep theirs (stage 10, part 2)', () => {
     const offers = [
       offer('A', 900, { agency: 'first' }),
       offer('B', 1_000),
@@ -187,9 +187,9 @@ describe('the places of the agency hotels (stage 10, part 1)', () => {
     ];
 
     expect(whys(pickOffers(offers, EIGHT))).toEqual([
-      ['A', 'cheapest'],
+      ['A', 'agency_pick'],
       ['B', 'cheapest'],
-      ['C', 'more'],
+      ['C', 'cheapest'],
       ['F', 'agency_pick'],
       ['G', 'agency_pick'],
       ['H', 'agency_pick'],
@@ -198,20 +198,28 @@ describe('the places of the agency hotels (stage 10, part 1)', () => {
     ]);
   });
 
-  it('gives a short list as many as half its places: 5 — 2, 3 — 1, 1 — none', () => {
+  it('gives them as many places as the setting, of a short list too: no half of it (stage 10, part 2)', () => {
     expect(whys(pickOffers(ELEVEN(), { ...EIGHT, limit: 5 }))).toEqual([
+      ['C1', 'cheapest'],
+      ['L2', 'agency_pick'],
+      ['L1', 'agency_pick'],
+      ['F2', 'agency_pick'],
+      ['F1', 'agency_pick'],
+    ]);
+    expect(whys(pickOffers(ELEVEN(), { ...EIGHT, limit: 3 }))).toEqual([
+      ['L2', 'agency_pick'],
+      ['F2', 'agency_pick'],
+      ['F1', 'agency_pick'],
+    ]);
+    expect(whys(pickOffers(ELEVEN(), { ...EIGHT, limit: 1 }))).toEqual([['F2', 'agency_pick']]);
+    // The setting is the most they get: two of five places.
+    expect(whys(pickOffers(ELEVEN(), { ...EIGHT, limit: 5, agencyPlaces: 2 }))).toEqual([
       ['C1', 'cheapest'],
       ['C2', 'cheapest'],
       ['R1', 'top_rated'],
       ['F2', 'agency_pick'],
       ['F1', 'agency_pick'],
     ]);
-    expect(whys(pickOffers(ELEVEN(), { ...EIGHT, limit: 3 }))).toEqual([
-      ['C1', 'cheapest'],
-      ['R1', 'top_rated'],
-      ['F2', 'agency_pick'],
-    ]);
-    expect(whys(pickOffers(ELEVEN(), { ...EIGHT, limit: 1 }))).toEqual([['C1', 'cheapest']]);
   });
 
   it('gives them nothing when the setting is 0: the list of before', () => {
@@ -297,5 +305,89 @@ describe('the places of the agency hotels (stage 10, part 1)', () => {
       'B',
     ]);
     expect(pickOffers([offers[0]!], { ...EIGHT, childrenAges: [3] })).toEqual([]);
+  });
+
+  it('gives them every place when there are as many: five of five, those advised first, by price (stage 10, part 2)', () => {
+    const offers = [
+      offer('C1', 1_000),
+      offer('C2', 1_010),
+      offer('L1', 2_000, { agency: 'listed' }),
+      offer('F1', 2_529, { agency: 'first' }),
+      offer('F2', 2_866, { agency: 'first' }),
+      offer('F3', 2_925, { agency: 'first' }),
+      offer('F4', 2_970, { agency: 'first' }),
+      offer('F5', 3_198, { agency: 'first' }),
+      offer('F6', 3_255, { agency: 'first' }),
+    ];
+
+    expect(whys(pickOffers(offers, { ...OPTIONS, agencyPlaces: 20 }))).toEqual([
+      ['F1', 'agency_pick'],
+      ['F2', 'agency_pick'],
+      ['F3', 'agency_pick'],
+      ['F4', 'agency_pick'],
+      ['F5', 'agency_pick'],
+    ]);
+    // Fewer of them than places: the cheapest take the places left, then the rest by the rules.
+    expect(whys(pickOffers(offers.slice(0, 4), { ...OPTIONS, agencyPlaces: 20 }))).toEqual([
+      ['C1', 'cheapest'],
+      ['C2', 'cheapest'],
+      ['L1', 'agency_pick'],
+      ['F1', 'agency_pick'],
+    ]);
+  });
+
+  it('keeps the places of the family room and of the package on a block among the places they leave, none when they take every place', () => {
+    const offers = [
+      offer('C1', 1_000),
+      offer('BL', 1_100, { block: true }),
+      offer('FAM', 1_200, { room: 'Family Room' }),
+      offer('F1', 2_000, { agency: 'first' }),
+      offer('F2', 2_100, { agency: 'first' }),
+      offer('F3', 2_200, { agency: 'first' }),
+    ];
+    const family = { ...OPTIONS, party: 4, agencyPlaces: 20 };
+
+    expect(whys(pickOffers(offers, { ...family, limit: 3 }))).toEqual([
+      ['F1', 'agency_pick'],
+      ['F2', 'agency_pick'],
+      ['F3', 'agency_pick'],
+    ]);
+    expect(whys(pickOffers(offers, family))).toEqual([
+      ['BL', 'block'],
+      ['FAM', 'family_room'],
+      ['F1', 'agency_pick'],
+      ['F2', 'agency_pick'],
+      ['F3', 'agency_pick'],
+    ]);
+  });
+});
+
+describe('the cheapest offer beside a list of the agency hotels only (stage 10, part 2)', () => {
+  const AGENCY = [offer('F1', 2_529, { agency: 'first' }), offer('F2', 2_866, { agency: 'first' })];
+  const ALL = { ...OPTIONS, limit: 2, agencyPlaces: 20 };
+
+  it('gives the cheapest offer the list could have had, of a hotel not in it', () => {
+    const offers = [
+      offer('Window', 900, { room: 'Standard NO WINDOW' }),
+      offer('Adults', 950, { adultsFrom: 18 }),
+      offer('Cheap', 1_435),
+      offer('Other', 1_619),
+      ...AGENCY,
+    ];
+    const options = { ...ALL, childrenAges: [6] };
+    const list = pickOffers(offers, options);
+
+    expect(hotelsOf(list)).toEqual(['F1', 'F2']);
+    expect(cheaperBesides(offers, options, list)?.hotel).toBe('Cheap');
+  });
+
+  it('gives none when the list has a place of another reason, or nothing is cheaper', () => {
+    const offers = [offer('Cheap', 1_435), ...AGENCY];
+    const three = pickOffers(offers, { ...ALL, limit: 3 });
+    expect(three.map((one) => one.why)).toContain('cheapest');
+    expect(cheaperBesides(offers, ALL, three)).toBeUndefined();
+    const dear = [offer('Dear', 3_000), ...AGENCY];
+    expect(cheaperBesides(dear, ALL, pickOffers(dear, ALL))).toBeUndefined();
+    expect(cheaperBesides([], ALL, [])).toBeUndefined();
   });
 });

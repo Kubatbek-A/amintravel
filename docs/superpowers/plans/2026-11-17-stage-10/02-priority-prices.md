@@ -200,7 +200,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (заполняется при применении).
+Настоящий вывод: `64f4dc9`.
 
 ---
 ### Task 2: Места: отели турфирмы первыми; самая дешёвая цена рядом с ними
@@ -412,7 +412,7 @@ PY
 pnpm vitest run apps/api/src/search/offer-pick.spec.ts apps/api/src/search/offer-candidates.spec.ts 2>&1 | grep -E "Tests |FAIL|×" | head -12
 ```
 
-Expected: FAIL — `cheaperBesides` нет; новые места. Настоящий вывод: (заполняется при применении).
+Expected: FAIL — `cheaperBesides` нет; новые места. Настоящий вывод: `Tests  7 failed | 28 passed (35)` — все 7 новых и изменённых тестов (`cheaperBesides is not a function`, места по-старому).
 
 - [ ] **Step 2: Места и самая дешёвая цена рядом**
 
@@ -556,13 +556,13 @@ print('edited')
 PY
 ```
 
-Expected: `edited`. Настоящий вывод: (заполняется при применении).
+Expected: `edited`. Настоящий вывод: `edited`.
 
 - [ ] **Step 3: Проверить**
 
 Run: `pnpm vitest run apps/api/src/search/ && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json`
 
-Expected: PASS (тесты этапа 9 о местах без отелей турфирмы не менялись). Настоящий вывод: (заполняется при применении).
+Expected: PASS (тесты этапа 9 о местах без отелей турфирмы не менялись). Настоящий вывод: `Test Files  11 passed (11)`, `Tests  173 passed (173)`; типы — код 0; Prettier и ESLint затронутых файлов — чисто.
 
 - [ ] **Step 4: Коммит**
 
