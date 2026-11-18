@@ -17,7 +17,8 @@ import { hotelJobKey, type HotelLinkJob, hotelLinkQueue } from '../queue/queues.
 import type { HotelRef } from '../search/hotel-details.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { normalizeName } from '../search/search-plan.js';
-import { MIN_RATING_REVIEWS, type StoredOffer } from '../search/search-store.js';
+import type { StoredOffer } from '../search/search-store.js';
+import { settingOf } from '../settings/setting-value.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import { BadBookingUrlError, normalizeBookingUrl } from './booking-url.js';
@@ -174,18 +175,19 @@ export class HotelLinks {
   /**
    * The rating of the guests of the hotel of each offer on its page with reviews (stage 6, part
    * 5i) at Booking.com, by the id of the offer: out of 10 and the number of the reviews; none for a
-   * hotel without one or with fewer than MIN_RATING_REVIEWS reviews.
+   * hotel without one or with fewer reviews than `search.minReviews` (stage 10, part 11).
    */
   async ratingsFor(offers: readonly StoredOffer[]): Promise<Map<string, HotelRating>> {
     const ratings = new Map<string, HotelRating>();
     if (offers.length === 0) return ratings;
+    const minReviews = await settingOf(this.settings, 'search.minReviews');
     for (const [id, links] of await this.#resolve(offers, {})) {
       const row = links.row;
       if (
         row?.reviewScore === null ||
         row?.reviewScore === undefined ||
         row.bookingUrl === null ||
-        (row.reviewCount ?? 0) < MIN_RATING_REVIEWS
+        (row.reviewCount ?? 0) < minReviews
       ) {
         continue;
       }

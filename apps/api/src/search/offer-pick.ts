@@ -1,4 +1,9 @@
-import type { ChildBed, OfferPickReason, PriorityHotelMark } from '@amin/contracts';
+import {
+  type ChildBed,
+  type OfferPickReason,
+  type PriorityHotelMark,
+  SETTINGS,
+} from '@amin/contracts';
 import type { Direction } from './ai-scope.js';
 
 /*
@@ -58,6 +63,13 @@ export interface PickOptions {
   agencyPlaces?: number;
   /** The ages of the children of the search; none — no children. */
   childrenAges?: readonly number[];
+  /**
+   * A meal costs this share of the cheapest at most and room only goes back
+   * (`search.mealNearPercent`: 1.1 of 10 %); none — MEAL_NEAR.
+   */
+  mealNear?: number;
+  /** A party this large gets a family room (`search.familyPartyFrom`); none — FAMILY_PARTY. */
+  familyFrom?: number;
 }
 
 /** A room without a window (also suitable-variant.ts, stage 9, part 6). */
@@ -68,9 +80,9 @@ export const FAMILY_ROOM =
 /** Room only: no meal. */
 export const ROOM_ONLY = /^\s*RO\b|room\s*only|без\s*питания/iu;
 /** A meal costs this much more than the cheapest offer at most: room only is put back then. */
-const MEAL_NEAR = 1.1;
+const MEAL_NEAR = (100 + SETTINGS['search.mealNearPercent'].default) / 100;
 /** A party this large gets a family room in its list. */
-export const FAMILY_PARTY = 4;
+export const FAMILY_PARTY = SETTINGS['search.familyPartyFrom'].default;
 /** A list this long keeps the place of a package on a block once the agency's hotels take theirs. */
 const BLOCK_KEPT_FROM = 5;
 
@@ -144,12 +156,13 @@ export function byBeachLine<T extends Pick<PickCandidate, 'beachLine'>>(offers: 
  */
 export function putBackOf<T extends PickCandidate>(
   offers: readonly T[],
-  options: Pick<PickOptions, 'starsAsked' | 'mealAsked'>,
+  options: Pick<PickOptions, 'starsAsked' | 'mealAsked' | 'mealNear'>,
 ): (offer: T) => PutBackReason | null {
   const cheapest = Math.min(...offers.map((offer) => offer.price));
+  const near = options.mealNear ?? MEAL_NEAR;
   const mealNear =
     !options.mealAsked &&
-    offers.some((offer) => !ROOM_ONLY.test(offer.meal) && offer.price <= cheapest * MEAL_NEAR);
+    offers.some((offer) => !ROOM_ONLY.test(offer.meal) && offer.price <= cheapest * near);
   const fewestStars = options.starsAsked.length === 0 ? null : Math.min(...options.starsAsked);
   return (offer) => {
     if (offer.agency === 'last') return 'agency_last';
@@ -209,7 +222,7 @@ export function pickOffers<T extends PickCandidate>(
   const last = hotels.filter(putBack);
 
   const family =
-    options.party >= FAMILY_PARTY
+    options.party >= (options.familyFrom ?? FAMILY_PARTY)
       ? byPrice.find((offer) => !putBack(offer) && FAMILY_ROOM.test(offer.room))
       : undefined;
   const agencyShare = Math.min(Math.max(0, options.agencyPlaces ?? 0), options.limit);
@@ -307,7 +320,7 @@ export function pickCandidates<T extends PickCandidate>(
   }
   // The family room of a party of four or more stays whatever the list has it for (top_rated, block).
   if (
-    options.party >= FAMILY_PARTY &&
+    options.party >= (options.familyFrom ?? FAMILY_PARTY) &&
     !list.some(({ offer }) => required.has(offer.id) && FAMILY_ROOM.test(offer.room))
   ) {
     const roomy = list.find(

@@ -1,4 +1,9 @@
-import type { OfferSummary, SearchQuery, SearchSupplierStatus } from '@amin/contracts';
+import {
+  type OfferSummary,
+  type SearchQuery,
+  type SearchSupplierStatus,
+  SETTINGS,
+} from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, between, desc, eq, getTableColumns, gt, inArray, sql } from 'drizzle-orm';
 import type pg from 'pg';
@@ -120,18 +125,18 @@ export function offerRecordOf(offer: StoredOffer): OfferRecord {
  * The reviews a rating needs to count (the owner, 2026-11-02): 9.0 of two guests says nothing; a
  * hotel with fewer is neither shown with its rating nor put first.
  */
-export const MIN_RATING_REVIEWS = 20;
+export const MIN_RATING_REVIEWS = SETTINGS['search.minReviews'].default;
 
 /** The key of the hotel of an offer: its `hotel_key`, or its own (an offer stored before 5c). */
 const hotelKeyOfOffer = sql<string>`coalesce(${offers.hotelKey}, ${offers.supplierId}::text || ':' || ${offers.hotelExternalId})`;
 
 /**
  * Whether the hotel of an offer is rated `score` tenths at least on its page with reviews, by
- * MIN_RATING_REVIEWS guests at least (the owner, part 5i: «отели с рейтингом от 8»): the row
+ * `minReviews` guests at least (`search.minReviews`) (the owner, part 5i: «отели с рейтингом от 8»): the row
  * of `hotel_links` of its key (`<supplier_id>:<external_id>`, the hotel's or its twin's).
  */
-const ratedAtLeast = (score: number) => sql`coalesce((
-  select l.review_score >= ${score} and coalesce(l.review_count, 0) >= ${MIN_RATING_REVIEWS} from hotel_links l
+const ratedAtLeast = (score: number, minReviews: number) => sql`coalesce((
+  select l.review_score >= ${score} and coalesce(l.review_count, 0) >= ${minReviews} from hotel_links l
   where l.supplier_id::text = split_part(coalesce(${offers.hotelKey}, ${offers.supplierId}::text || ':' || ${offers.hotelExternalId}), ':', 1)
     and l.external_id = split_part(coalesce(${offers.hotelKey}, ${offers.supplierId}::text || ':' || ${offers.hotelExternalId}), ':', 2)
 ), false)`;
@@ -223,7 +228,14 @@ export class SearchStore {
    */
   async aiCandidates(
     searchId: string,
-    options: { perHotel: number; max: number; score: number; alsoHotels?: readonly string[] },
+    options: {
+      perHotel: number;
+      max: number;
+      score: number;
+      /** The reviews a rating needs (`search.minReviews`); none — MIN_RATING_REVIEWS. */
+      minReviews?: number;
+      alsoHotels?: readonly string[];
+    },
   ): Promise<(StoredOffer & { rated: boolean })[]> {
     const cheapest = await this.#candidates(searchId, options).limit(options.max);
     const also = options.alsoHotels ?? [];
@@ -269,12 +281,12 @@ export class SearchStore {
   }
 
   /** The offers among the `perHotel` cheapest of their hotel, cheapest first, with `rated`. */
-  #candidates(searchId: string, options: { perHotel: number; score: number }) {
+  #candidates(searchId: string, options: { perHotel: number; score: number; minReviews?: number }) {
     return this.db
       .select({
         ...getTableColumns(offers),
         supplierCode: suppliers.code,
-        rated: sql<boolean>`${ratedAtLeast(options.score)}`,
+        rated: sql<boolean>`${ratedAtLeast(options.score, options.minReviews ?? MIN_RATING_REVIEWS)}`,
       })
       .from(offers)
       .innerJoin(suppliers, eq(suppliers.id, offers.supplierId))

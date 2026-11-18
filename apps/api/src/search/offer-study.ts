@@ -93,7 +93,9 @@ export function offerChoiceOf(
 ): OfferChoice {
   const minuses = [...choice.minuses];
   const times = readOfferRaw(choice.chosen.stored.raw).departureTimes;
-  if (party.childrenAges.length > 0 && nightFlight(times)) minuses.push('night_flight');
+  if (party.childrenAges.length > 0 && nightFlight(times, party.nightUntil)) {
+    minuses.push('night_flight');
+  }
   const cheapest = choice.cheapest;
   return {
     why: [...choice.why],
