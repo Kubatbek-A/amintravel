@@ -104,6 +104,9 @@ const FORMATS = new Map<string, { extension: string; mimeType: string }>([
   ['audio/mp4', { extension: 'm4a', mimeType: 'audio/mp4' }],
   ['audio/m4a', { extension: 'm4a', mimeType: 'audio/mp4' }],
   ['audio/x-m4a', { extension: 'm4a', mimeType: 'audio/mp4' }],
+  // A voice note of Instagram comes as an MP4 file with the type of a video (live, 2026-11-18): only
+  // the files of messages of the type audio get here, a video message is never recognised.
+  ['video/mp4', { extension: 'mp4', mimeType: 'audio/mp4' }],
   ['audio/wav', { extension: 'wav', mimeType: 'audio/wav' }],
   ['audio/wave', { extension: 'wav', mimeType: 'audio/wav' }],
   ['audio/x-wav', { extension: 'wav', mimeType: 'audio/wav' }],

@@ -57,6 +57,18 @@ describe('a voice message made ready for the recognition of speech', () => {
     expect(speechUpload(mp3, 'Audio/WAV', 'ogg')).toMatchObject({ fileName: 'voice.wav' });
   });
 
+  it('takes a voice note of Instagram, which comes as an MP4 file with the type of a video', () => {
+    const mp4 = new Uint8Array(46_581);
+
+    expect(speechUpload(mp4, 'video/mp4', 'ogg')).toEqual({
+      audio: mp4,
+      fileName: 'voice.mp4',
+      mimeType: 'audio/mp4',
+      seconds: mp4.length / 4_000,
+      known: false,
+    });
+  });
+
   it('refuses what OpenAI does not take, Ogg that is not Opus, and what is too large', () => {
     expect(speechUpload(VOICE, 'audio/amr', 'ogg')).toEqual({ refused: 'format' });
     expect(speechUpload(VOICE, null, 'ogg')).toEqual({ refused: 'format' });
