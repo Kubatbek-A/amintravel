@@ -30,8 +30,7 @@ import {
   asksDirection,
   cheaperBefore,
   type Direction,
-  type MealScope,
-  mealRuleOf,
+  mealRulesOf,
   type ResortRegion,
   type ScopeFacts,
 } from './ai-scope.js';
@@ -914,8 +913,8 @@ export class SearchService {
     // «Показать дешевле» (stage 10, part 4): the agency's hotels get no places of their own.
     const agencyPlaces = asked.cheaper === true ? 0 : priorityPlaces;
     // The meal of the agency's rule of the country when the customer named none (stage 10, part 4).
-    const mealRule =
-      search.query.meals.length > 0 ? null : mealRuleOf(defaultMeals, search.query.country);
+    const mealRules =
+      search.query.meals.length > 0 ? [] : mealRulesOf(defaultMeals, search.query.country);
     const candidates = await this.store.aiCandidates(search.id, {
       perHotel: AI_OFFERS_PER_HOTEL,
       max: AI_CANDIDATES_MAX,
@@ -991,7 +990,7 @@ export class SearchService {
       destination: asked.destination ?? null,
       resortsNamed: search.query.resorts.length > 0,
       // Stage 10, part 4: the meal of the agency's rule; the countries the owner asked no direction of.
-      meals: mealRule,
+      meals: mealRules,
       askDirection: asksDirection(noDirection, search.query.country),
     });
     if (scope.kind === 'directions') {
@@ -1026,9 +1025,8 @@ export class SearchService {
           : {}),
         // The meal of the agency's rule (stage 10, part 4): the list is of it, or a direction lacks it.
         ...(scope.mealWidened ? { mealWidened: true as const } : {}),
-        ...(mealRule !== null && scope.mealRuled.size > 0
-          ? { defaultMeal: [...mealRule.meals] }
-          : {}),
+        // The meals of the rules applied are told when kept or, none of them, widened.
+        ...(scope.mealTold.length > 0 ? { defaultMeal: [...scope.mealTold] } : {}),
       };
     };
     const pool =
@@ -1040,7 +1038,7 @@ export class SearchService {
             candidateOf,
             conversationId,
             // The hotels listed by the meal of the rule are studied by it (stage 10, part 4).
-            mealRule === null ? undefined : { hotels: scope.mealRuled, meals: mealRule.meals },
+            mealRules.length === 0 ? undefined : scope.mealRuled,
           )
         : all;
     if (withCandidates) {
@@ -1121,7 +1119,7 @@ export class SearchService {
     shortlist: PickOptions,
     candidateOf: (offer: StoredOffer, rated: boolean) => AiCandidate,
     conversationId: string | undefined,
-    ruled?: { hotels: ReadonlySet<string>; meals: MealScope['meals'] },
+    ruled?: ReadonlyMap<string, readonly MealClass[]>,
   ): Promise<AiCandidate[]> {
     const short = pickOffers(all, shortlist);
     const [studied, rates] = await Promise.all([
@@ -1146,9 +1144,10 @@ export class SearchService {
       const own = all.filter((one) => one.hotel === offer.hotel);
       const meals = new Set(own.map((one) => normalizeName(one.meal)));
       const ofRule = (variant: StoredOffer): boolean => {
-        if (ruled === undefined || !ruled.hotels.has(offer.hotel)) return true;
+        const own = ruled?.get(offer.hotel);
+        if (own === undefined) return true;
         const meal = mealClassOf(readOfferRaw(variant.raw).mealGroup, variant.meal);
-        return meal !== null && ruled.meals.includes(meal);
+        return meal !== null && own.includes(meal);
       };
       const variants = (studied.get(offer.id) ?? [])
         .filter((variant) => fitsSearch(variant, search.query, meals, rates) && ofRule(variant))

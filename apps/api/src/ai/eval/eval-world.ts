@@ -41,7 +41,7 @@ import {
   aiScope,
   asksDirection,
   cheaperBefore,
-  mealRuleOf,
+  mealRulesOf,
   type ResortRegion,
 } from '../../search/ai-scope.js';
 import {
@@ -1125,7 +1125,7 @@ export class EvalWorld {
       childrenAges: query.childrenAges,
     };
     // The meal of the agency's rule of the country by default (stage 10, part 4).
-    const mealRule = mealRuleOf(undefined, query.country);
+    const mealRules = query.meals.length > 0 ? [] : mealRulesOf(undefined, query.country);
     // What the list is made of (stage 10, part 3), as the real search makes it.
     const scope =
       options.forAi === true
@@ -1150,7 +1150,7 @@ export class EvalWorld {
               destination: options.destination ?? null,
               resortsNamed: query.resorts.length > 0,
               // Stage 10, part 4: the defaults of the settings, as the real search reads them.
-              meals: query.meals.length > 0 ? null : mealRule,
+              meals: mealRules,
               askDirection: asksDirection(undefined, query.country),
             },
           )
@@ -1204,9 +1204,7 @@ export class EvalWorld {
               : {}),
             // The meal of the agency's rule (stage 10, part 4).
             ...(scope.mealWidened ? { mealWidened: true as const } : {}),
-            ...(mealRule !== null && query.meals.length === 0 && scope.mealRuled.size > 0
-              ? { defaultMeal: [...mealRule.meals] }
-              : {}),
+            ...(scope.mealTold.length > 0 ? { defaultMeal: [...scope.mealTold] } : {}),
           };
     // What the AI reads of each offer: of the list, or of every candidate when the model chooses.
     const described:

@@ -1,4 +1,10 @@
-import { type MealClass, namesByCommas, parseMealRules, SETTINGS } from '@amin/contracts';
+import {
+  MEAL_CLASSES,
+  type MealClass,
+  namesByCommas,
+  parseMealRules,
+  SETTINGS,
+} from '@amin/contracts';
 import { normalizeName, spansNewYear } from './search-plan.js';
 
 /*
@@ -77,8 +83,11 @@ export interface ScopeOptions {
   destination: string | null;
   /** The customer named resorts: the search asked only them, no direction is asked. */
   resortsNamed: boolean;
-  /** The rule of the meal of the list (stage 10, part 4); none — the offers of any meal. */
-  meals?: MealScope | null;
+  /**
+   * The rules of the meal of the list (stage 10, part 4: mealRulesOf); none — the offers of any
+   * meal.
+   */
+  meals?: readonly MealScope[] | null;
   /** False — the country is one the owner asked no direction of (stage 10, part 4). */
   askDirection?: boolean;
 }
@@ -89,7 +98,8 @@ export interface ScopeOptions {
  * (`beforeNewYear`: their cheapest may be told); `newYearMissed` — none holds the New Year, the
  * trips before it are listed; stage 10, part 4: `mealWidened` — a direction of the rule of the
  * meal had none of it, its offers of any meal are listed; `mealRuled` — the hotels listed by the
- * meal of the rule (a family's study takes their variants of it only). Or no list (`directions`):
+ * meal of the rule (a family's study takes their variants of it only), each with the meals of its
+ * rule; `mealTold` — the meals of the rules that were applied, kept or widened. Or no list (`directions`):
  * the directions the AI asks the customer to choose from, cheapest first; `directionUnknown` — the
  * direction passed is none of them.
  */
@@ -107,7 +117,8 @@ export type Scope<T> =
       newYearMissed: boolean;
       beforeNewYear: T[];
       mealWidened: boolean;
-      mealRuled: ReadonlySet<string>;
+      mealRuled: ReadonlyMap<string, readonly MealClass[]>;
+      mealTold: readonly MealClass[];
     };
 
 /**
@@ -222,16 +233,19 @@ export function namesAgree(one: string, other: string): boolean {
 }
 
 /**
- * The rule of the meal of the AI's list of `country` (stage 10, part 4): the first rule of the
- * setting `search.defaultMeals` (its value `value`) whose country is it (namesAgree); none — null.
- * A value not of the setting's form (a stub of a test) is its default.
+ * The rules of the meal of the AI's list of `country` (stage 10, part 4): every rule of the setting
+ * `search.defaultMeals` (its value `value`) whose country is it (namesAgree), in the order written
+ * — a country may have a rule for its beach and another for its city (mealFilter takes each
+ * direction by the rule that names it). A value not of the setting's form (a stub of a test) is
+ * its default.
  */
-export function mealRuleOf(value: unknown, country: string): MealScope | null {
+export function mealRulesOf(value: unknown, country: string): MealScope[] {
   const setting = SETTINGS['search.defaultMeals'];
   const parsed = setting.schema.safeParse(value);
   const { rules } = parseMealRules(parsed.success ? parsed.data.rules : setting.default.rules);
-  const rule = rules.find((one) => namesAgree(one.country, country));
-  return rule === undefined ? null : { places: rule.places, meals: rule.meals };
+  return rules
+    .filter((one) => namesAgree(one.country, country))
+    .map((one) => ({ places: one.places, meals: one.meals }));
 }
 
 /**
@@ -453,71 +467,86 @@ function regionsKnown<T>(
 /** The offers of a list of the meal of a rule (mealFilter). */
 interface MealPick<T> {
   offers: T[];
-  /** A direction of the rule had none of its meal: its offers of any meal stay. */
+  /** A direction of a rule had none of its meal: its offers of any meal stay. */
   widened: boolean;
-  /** The hotels whose offers of the meal of the rule stay. */
-  ruled: Set<string>;
+  /** The hotels whose offers of the meal of a rule stay, each with the meals of that rule. */
+  ruled: Map<string, readonly MealClass[]>;
+  /** The meals of the rules applied, kept or widened, from the least to the most. */
+  told: MealClass[];
 }
 
 /**
- * The meal of a rule applied to offers of a search (stage 10, part 4): the directions of the rule
+ * The meal of the rules applied to offers of a search (stage 10, part 4): the directions of a rule
  * are those its names find among the directions of every offer of `offers` (matchDirection, as the
- * customer's words: «Аланья» — Alanya, «Лара» — Antalya); a rule of no name takes every direction
- * of the country, and the offers of no direction as one. In each direction of the rule, the offers
- * of its meal stay when it has any; else every offer of it, and `widened`. Another direction — as
- * it is. No rule — every offer.
+ * customer's words: «Аланья» — Alanya, «Лара» — Antalya); a direction is of the first rule that
+ * names it, else of the rule of no name (the whole country), else of none. The offers of no
+ * direction are of the rule of no name, as one. In each direction of a rule, the offers of its
+ * meal stay when it has any; else every offer of it, and `widened`. Another direction — as it is.
+ * No rule — every offer.
  */
 function mealFilter<T>(
   offers: readonly T[],
   factsOf: (offer: T) => ScopeFacts,
   keyOf: (offer: T) => string | null,
-  rule: MealScope | null,
+  rules: readonly MealScope[],
 ): (list: readonly T[]) => MealPick<T> {
-  if (rule === null || rule.meals.length === 0) {
-    return (list) => ({ offers: [...list], widened: false, ruled: new Set() });
+  const live = rules.filter((rule) => rule.meals.length > 0);
+  if (live.length === 0) {
+    return (list) => ({ offers: [...list], widened: false, ruled: new Map(), told: [] });
   }
-  let groupOf: (offer: T) => string | null = (offer) => keyOf(offer) ?? '';
-  if (rule.places.length > 0) {
+  const whole = live.find((rule) => rule.places.length === 0);
+  // The rule that names a direction, by its key.
+  const named = new Map<string, MealScope>();
+  if (live.some((rule) => rule.places.length > 0)) {
     const every = directionsOf(offers, factsOf, keyOf);
-    const keys = new Set<string>();
-    for (const place of rule.places) {
-      const found = matchDirection(every, place);
-      const key = found === undefined ? null : keyOf(found.cheapest);
-      if (key !== null) keys.add(key);
+    for (const rule of live) {
+      for (const place of rule.places) {
+        const found = matchDirection(every, place);
+        const key = found === undefined ? null : keyOf(found.cheapest);
+        if (key !== null && !named.has(key)) named.set(key, rule);
+      }
     }
-    groupOf = (offer) => {
-      const key = keyOf(offer);
-      return key !== null && keys.has(key) ? key : null;
-    };
   }
-  const meals = new Set(rule.meals);
-  const fits = (offer: T): boolean => {
+  const ruleOf = (offer: T): { group: string; rule: MealScope } | null => {
+    const key = keyOf(offer);
+    const own = key === null ? undefined : named.get(key);
+    if (own !== undefined) return { group: key!, rule: own };
+    return whole === undefined ? null : { group: key ?? '', rule: whole };
+  };
+  const fits = (rule: MealScope, offer: T): boolean => {
     const meal = factsOf(offer).mealClass;
-    return meal !== null && meal !== undefined && meals.has(meal);
+    return meal !== null && meal !== undefined && rule.meals.includes(meal);
   };
   return (list) => {
-    const groups = new Map<string, T[]>();
+    const groups = new Map<string, { rule: MealScope; own: T[] }>();
     for (const offer of list) {
-      const group = groupOf(offer);
-      if (group === null) continue;
-      const own = groups.get(group) ?? [];
-      own.push(offer);
-      groups.set(group, own);
+      const found = ruleOf(offer);
+      if (found === null) continue;
+      const group = groups.get(found.group) ?? { rule: found.rule, own: [] };
+      group.own.push(offer);
+      groups.set(found.group, group);
     }
     const dropped = new Set<T>();
-    const ruled = new Set<string>();
+    const ruled = new Map<string, readonly MealClass[]>();
+    const told = new Set<MealClass>();
     let widened = false;
-    for (const own of groups.values()) {
-      if (!own.some(fits)) {
+    for (const { rule, own } of groups.values()) {
+      for (const meal of rule.meals) told.add(meal);
+      if (!own.some((offer) => fits(rule, offer))) {
         widened = true;
         continue;
       }
       for (const offer of own) {
-        if (fits(offer)) ruled.add(factsOf(offer).hotel);
+        if (fits(rule, offer)) ruled.set(factsOf(offer).hotel, rule.meals);
         else dropped.add(offer);
       }
     }
-    return { offers: list.filter((offer) => !dropped.has(offer)), widened, ruled };
+    return {
+      offers: list.filter((offer) => !dropped.has(offer)),
+      widened,
+      ruled,
+      told: MEAL_CLASSES.filter((meal) => told.has(meal)),
+    };
   };
 }
 
@@ -554,7 +583,7 @@ export function aiScope<T>(
   const newYearMissed = options.newYear && inTrip.length === 0;
   const pool = options.newYear && !newYearMissed ? inTrip : scoped;
   // The meal of the rule (stage 10, part 4), in the directions of the rule found among all.
-  const byMeal = mealFilter(offers, factsOf, keyOf, options.meals ?? null);
+  const byMeal = mealFilter(offers, factsOf, keyOf, options.meals ?? []);
   const meal = byMeal(pool);
   if (chosen === undefined && !options.resortsNamed && known && options.askDirection !== false) {
     const directions = directionsOf(meal.offers, factsOf, keyOf);
@@ -581,6 +610,7 @@ export function aiScope<T>(
         : [],
     mealWidened: meal.widened,
     mealRuled: meal.ruled,
+    mealTold: meal.told,
   };
 }
 

@@ -664,7 +664,7 @@ describe('the AI’s search over the New Year and the directions of a country', 
 
       expect(hotelsOf(kemer)).toEqual(['Kompas Kemer Beach']);
       expect(kemer.mealWidened).toBe(true);
-      expect(kemer.defaultMeal).toBeUndefined();
+      expect(kemer.defaultMeal).toEqual(['all_inclusive', 'ultra_all_inclusive']);
     });
 
     it('lists a family the variant of the meal of the rule of a hotel studied, not its cheaper breakfasts', async () => {

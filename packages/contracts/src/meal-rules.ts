@@ -34,12 +34,16 @@ export const MEAL_CLASS_WORDS: Readonly<Record<MealClass, string>> = {
  * «AI» before «BB» (a meal «BB + AI drinks» is none of the agency's words: AI).
  */
 const MEAL_PATTERNS: readonly (readonly [MealClass, RegExp])[] = [
-  ['ultra_all_inclusive', /\bU\s?AI\b|ULTRA\s*ALL|УЛЬТРА/iu],
-  ['all_inclusive', /\bAI\b|ALL\s*INCL|ВС[ЕЁ]\s+ВКЛЮЧ/iu],
+  ['ultra_all_inclusive', /\bU\s?AI\b|ULTRA\s*(?:ALL|AI\b)|УЛЬТРА/iu],
+  // A hotel's own code of it («HAI», «HCAI», «AEAI», «LAI»): up to two letters before «AI».
+  ['all_inclusive', /\b[A-Z]{0,2}AI\b|ALL\s*INCL|ВС[ЕЁ]\s+ВКЛЮЧ/iu],
   ['full_board', /\bFB\b|FULL\s*BOARD|ПОЛН\p{L}*\s+ПАНСИОН|ТР[ЕЁ]ХРАЗОВ/iu],
-  ['half_board', /\bHB\b|HALF\s*BOARD|ПОЛУПАНСИОН/iu],
+  ['half_board', /\bHB\b|HALF\s*BOARD|ПОЛУ-?ПАНСИОН|ЗАВТРАК\p{L}*\s*(?:И|\+|,)\s*УЖИН/iu],
   ['breakfast', /\bBB\b|BREAKFAST|ЗАВТРАК/iu],
-  ['room_only', /^\s*RO\b|\bOB\b|ROOM\s*ONLY|БЕЗ\s+ПИТАНИЯ/iu],
+  [
+    'room_only',
+    /^\s*RO\b|\bOB\b|ONLY\s*BED|ROOM\s*ONLY|БЕЗ\s+ПИТАНИЯ|НЕТ\s+ПИТАНИЯ|ПИТАНИЕ\s+НЕ\s+ВКЛЮЧ/iu,
+  ],
 ];
 
 /**
@@ -100,6 +104,13 @@ const mealKey = (text: string): string =>
     .replace(/\s+/gu, ' ')
     .trim();
 
+/** A name as compared: letters and digits only, lower case, «ё» as «е». */
+const nameKey = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/ё/gu, 'е')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+
 /** «… и выше»: the meal and every one of more. */
 const AND_MORE = /\s+и\s+выше$/u;
 
@@ -114,6 +125,8 @@ const MEALS_HELP =
 export function parseMealRules(text: string): { rules: MealRule[]; errors: string[] } {
   const rules: MealRule[] = [];
   const errors: string[] = [];
+  // What a country has named: the lines of its directions, the line of the whole country.
+  const named = new Map<string, { places: Map<string, number>; whole: number | null }>();
   text.split('\n').forEach((raw, at) => {
     const line = raw.trim();
     if (line === '' || line.startsWith('#')) return;
@@ -157,6 +170,25 @@ export function parseMealRules(text: string): { rules: MealRule[]; errors: strin
       }
       const from = MEAL_CLASSES.indexOf(meal);
       for (const one of more ? MEAL_CLASSES.slice(from) : [meal]) meals.add(one);
+    }
+    // Two rules of a country may name other directions (a beach and a city); one direction, or the
+    // whole country, is of one line only.
+    const key = nameKey(country);
+    const seen = named.get(key) ?? { places: new Map<string, number>(), whole: null };
+    named.set(key, seen);
+    if (places.length === 0) {
+      if (seen.whole !== null) {
+        fail(`вся страна «${country}» уже есть в строке ${seen.whole}`);
+        return;
+      }
+      seen.whole = at + 1;
+    } else {
+      const twice = places.find((place) => seen.places.has(nameKey(place)));
+      if (twice !== undefined) {
+        fail(`направление «${twice}» уже есть в строке ${seen.places.get(nameKey(twice))}`);
+        return;
+      }
+      for (const place of places) seen.places.set(nameKey(place), at + 1);
     }
     rules.push({
       country,

@@ -6,7 +6,7 @@
 
 **Goal:** четыре изменения поиска AI (`search_tours`). (1) Питание по умолчанию — корректировка турфирмы 2026-11-18 («Турция только на всё включено всегда даём цену… при желании клиента HB или FB»; владелец: «всё включено» — пляжный отдых, не Стамбул): настройка `search.defaultMeals` — правила «страна (направления): питание»; клиент питание не назвал — в направлении правила подборка только из предложений этого питания (по группе питания поставщика: «GLORIA AI», «DELUXE AI» — это «всё включено»); нет таких — показывается, что есть, и `meal_widened`. (2) Вопрос «куда смотрим?» не задаётся, если направлений с предложениями больше восьми (решение владельца (а)), и никогда — для стран настройки `search.noDirectionCountries` (решение (б); умолчание — Казахстан, Маврикий, Сейшельские Острова, Грузия, Черногория, Греция, Шри-Ланка, Азербайджан). (3) Поиск с названными звёздами ничего не нашёл — повтор без звёзд и `stars_widened` со `stars_not_found` (живая проверка 2026-11-18: «подешевле» → `stars: [3]` → «туров не нашлось»). (4) «Показать дешевле» после списка из одних отелей турфирмы — `search_tours.cheaper: true`: места отелей турфирмы не раздаются, тот же поиск из кэша, бюджет клиента не трогается (перенос В3 части 2).
 
-**Architecture:** `@amin/contracts` `meal-rules.ts` — классы питания (`MEAL_CLASSES`, `mealClassOf` по группе питания поставщика, затем по названию питания цены), разбор правил `parseMealRules` (ошибка — строка и причина по-русски); две настройки группы «Поиск» (вид `texts`), окно настройки показывает ошибку разбора. Адаптер SAMO сохраняет `mealGroup` строки цены в `offers.raw`. `ai-scope.ts`: `ScopeFacts.mealClass`, `ScopeOptions.meals` (правило: направления правила — `matchDirection` по каждому имени из скобок; без скобок — вся страна) — внутри каждого направления правила остаются предложения его питания, если они есть (иначе все и `mealWidened`), — к списку, к вопросу о направлении (цены «от») и к ценам «до праздника»; `ScopeOptions.askDirection` и предел `DIRECTIONS_SHOWN` (больше — вопроса нет). `SearchService.#aiPage` читает настройки, находит правило страны (`namesAgree`), передаёт его `aiScope`, изучение семьи берёт варианты отелей правила только с его питанием, `told` — `mealWidened`, `defaultMeal`; `SearchOptions.cheaper` — `agencyPlaces` 0. `AiTools.search_tours`: поле `cheaper` (последним), повтор без звёзд при любых названных звёздах, `stars_not_found`, `meal_widened`, `default_meal`; `more_directions` удалено. Мир `ai-eval` делает то же; шесть сценариев.
+**Architecture:** `@amin/contracts` `meal-rules.ts` — классы питания (`MEAL_CLASSES`, `mealClassOf` по группе питания поставщика, затем по названию питания цены), разбор правил `parseMealRules` (ошибка — строка и причина по-русски); две настройки группы «Поиск» (вид `texts`), окно настройки показывает ошибку разбора. Адаптер SAMO сохраняет `mealGroup` строки цены в `offers.raw`. `ai-scope.ts`: `ScopeFacts.mealClass`, `ScopeOptions.meals` (правила страны: направления правила — `matchDirection` по каждому имени из скобок, направление действует по первому правилу, которое его называет; правило без скобок — на направления, не названные другими правилами страны) — внутри каждого направления правила остаются предложения его питания, если они есть (иначе все и `mealWidened`), — к списку, к вопросу о направлении (цены «от») и к ценам «до праздника»; `ScopeOptions.askDirection` и предел `DIRECTIONS_SHOWN` (больше — вопроса нет). `SearchService.#aiPage` читает настройки, находит правила страны (`namesAgree`), передаёт их `aiScope`, изучение семьи берёт варианты отелей правила только с его питанием, `told` — `mealWidened`, `defaultMeal`; `SearchOptions.cheaper` — `agencyPlaces` 0. `AiTools.search_tours`: поле `cheaper` (последним), повтор без звёзд при любых названных звёздах, `stars_not_found`, `meal_widened`, `default_meal`; `more_directions` удалено. Мир `ai-eval` делает то же; шесть сценариев.
 
 **Tech Stack:** TypeScript 6, NestJS, Drizzle ORM 0.45, PostgreSQL 18, Vitest 5, zod 4, React 19 / Mantine. Новых зависимостей, переменных окружения и миграций нет.
 
@@ -16,7 +16,7 @@
 
 | Что | Значение | Почему |
 | --- | --- | --- |
-| Формат правил питания | Настройка `search.defaultMeals`, поле `rules`, до 1 000 знаков: строка на правило «Страна (направление, направление): питание»; без скобок — вся страна; питание — через запятую, «и выше» — это питание и всё, что лучше (без питания < завтрак < полупансион < полный пансион < всё включено < ультра); слова — русские и коды (RO, BB, HB, FB, AI, UAI), регистр, «ё»/«е», кавычки и лишние пробелы не важны; пустые строки и строки с `#` пропускаются | Самый простой текст, который владелец пишет сам; список слов питания закрыт — опечатка в нём видна сразу ошибкой |
+| Формат правил питания | Настройка `search.defaultMeals`, поле `rules`, до 1 000 знаков: строка на правило «Страна (направление, направление): питание»; без скобок — вся страна; у страны может быть несколько строк, если направления в них разные («Турция (Алания, Анталия, Белек, Кемер, Сиде): всё включено и выше» и «Турция (Стамбул): завтрак»): направление действует по правилу, которое его называет, правило без скобок — на направления, не названные в других правилах страны; одно направление в двух строках страны или две строки страны без скобок — ошибка разбора («Строка N: направление … уже есть в строке M»); питание — через запятую, «и выше» — это питание и всё, что лучше (без питания < завтрак < полупансион < полный пансион < всё включено < ультра); слова — русские и коды (RO, BB, HB, FB, AI, UAI), регистр, «ё»/«е», кавычки и лишние пробелы не важны; пустые строки и строки с `#` пропускаются | Самый простой текст, который владелец пишет сам; список слов питания закрыт — опечатка в нём видна сразу ошибкой |
 | Умолчание | `Турция (Алания, Анталия, Белек, Кемер, Сиде): всё включено и выше` | Задание (направления Турции — регионы каталога Kompas) |
 | Неверная строка | Настройка не сохраняется; окно настройки показывает «Строка N: …» с причиной и списком слов питания | Задание: «понятная ошибка» |
 | Страна и направления правила | Страна — `namesAgree` (без регистра, «ё»/«е», «ь», «ия»/«я», знаков; или одинаковая латинская запись); направления из скобок — `matchDirection` части 3 по каждому имени (Аланья → Алания, Лара → Анталия, Antalya → Анталия) | Задание: «теми же функциями, что у направлений» |
@@ -101,9 +101,64 @@ describe('the classes of meal (stage 10, part 4)', () => {
     expect(mealClassOf('XX', 'MAIN', 'RAIL')).toBeNull();
     expect(MEAL_CLASSES).toHaveLength(6);
   });
+
+  it('classes the live names of a meal by their words when no group tells (stage 10, part 4, review)', () => {
+    const names: readonly (readonly [string, string])[] = [
+      ['ULTRA AI', 'ultra_all_inclusive'],
+      ['UAI 24', 'ultra_all_inclusive'],
+      ['Ультра всё включено', 'ultra_all_inclusive'],
+      ['HAI', 'all_inclusive'],
+      ['HCAI', 'all_inclusive'],
+      ['AEAI', 'all_inclusive'],
+      ['LAI', 'all_inclusive'],
+      ['DUAI', 'all_inclusive'],
+      ['MAI', 'all_inclusive'],
+      ['PAI', 'all_inclusive'],
+      ['AI LIGHT', 'all_inclusive'],
+      ['ALL INCLUSIVE NON ALCOHOLIC', 'all_inclusive'],
+      ['Завтрак и ужин', 'half_board'],
+      ['Завтраки + ужин', 'half_board'],
+      ['полу-пансион', 'half_board'],
+      ['HB+ (DINNER)', 'half_board'],
+      ['Полный пансион', 'full_board'],
+      ['Завтрак шведский стол', 'breakfast'],
+      ['RO/BB', 'breakfast'],
+      ['Нет питания', 'room_only'],
+      ['Питание не включено', 'room_only'],
+      ['ONLY BED', 'room_only'],
+      ['OB (ONLY BED)', 'room_only'],
+      ['RO (без питания)', 'room_only'],
+    ];
+    expect(names.map(([name]) => [name, mealClassOf(null, name)])).toEqual(names);
+  });
 });
 
 describe('the rules of the meal of a list (stage 10, part 4)', () => {
+  it('reads two rules of a country when they name other directions, and a whole country beside', () => {
+    expect(
+      parseMealRules(
+        'Турция (Алания, Анталия, Белек, Кемер, Сиде): всё включено и выше\nТурция (Стамбул): завтрак',
+      ).rules.map(({ country, places, meals }) => [country, places, meals.length]),
+    ).toEqual([
+      ['Турция', ['Алания', 'Анталия', 'Белек', 'Кемер', 'Сиде'], 2],
+      ['Турция', ['Стамбул'], 1],
+    ]);
+    expect(parseMealRules('Турция (Кемер): AI\nтурция: завтрак')).toMatchObject({
+      rules: [{ places: ['Кемер'] }, { places: [] }],
+      errors: [],
+    });
+  });
+
+  it('refuses a direction named in two lines of a country and two lines of a whole country, with the numbers of the lines', () => {
+    expect(
+      parseMealRules('Турция (Кемер, Белек): AI\nЕгипет: AI\nтурция (Стамбул, кемер): завтрак')
+        .errors,
+    ).toEqual(['Строка 3: направление «кемер» уже есть в строке 1']);
+    expect(parseMealRules('Турция: AI\nТурция: завтрак').errors).toEqual([
+      'Строка 2: вся страна «Турция» уже есть в строке 1',
+    ]);
+  });
+
   it('reads the default: the beach of Turkey all inclusive and more', () => {
     expect(parseMealRules(SETTINGS['search.defaultMeals'].default.rules)).toEqual({
       rules: [
@@ -196,12 +251,16 @@ export const MEAL_CLASS_WORDS: Readonly<Record<MealClass, string>> = {
  * «AI» before «BB» (a meal «BB + AI drinks» is none of the agency's words: AI).
  */
 const MEAL_PATTERNS: readonly (readonly [MealClass, RegExp])[] = [
-  ['ultra_all_inclusive', /\bU\s?AI\b|ULTRA\s*ALL|УЛЬТРА/iu],
-  ['all_inclusive', /\bAI\b|ALL\s*INCL|ВС[ЕЁ]\s+ВКЛЮЧ/iu],
+  ['ultra_all_inclusive', /\bU\s?AI\b|ULTRA\s*(?:ALL|AI\b)|УЛЬТРА/iu],
+  // A hotel's own code of it («HAI», «HCAI», «AEAI», «LAI»): up to two letters before «AI».
+  ['all_inclusive', /\b[A-Z]{0,2}AI\b|ALL\s*INCL|ВС[ЕЁ]\s+ВКЛЮЧ/iu],
   ['full_board', /\bFB\b|FULL\s*BOARD|ПОЛН\p{L}*\s+ПАНСИОН|ТР[ЕЁ]ХРАЗОВ/iu],
-  ['half_board', /\bHB\b|HALF\s*BOARD|ПОЛУПАНСИОН/iu],
+  ['half_board', /\bHB\b|HALF\s*BOARD|ПОЛУ-?ПАНСИОН|ЗАВТРАК\p{L}*\s*(?:И|\+|,)\s*УЖИН/iu],
   ['breakfast', /\bBB\b|BREAKFAST|ЗАВТРАК/iu],
-  ['room_only', /^\s*RO\b|\bOB\b|ROOM\s*ONLY|БЕЗ\s+ПИТАНИЯ/iu],
+  [
+    'room_only',
+    /^\s*RO\b|\bOB\b|ONLY\s*BED|ROOM\s*ONLY|БЕЗ\s+ПИТАНИЯ|НЕТ\s+ПИТАНИЯ|ПИТАНИЕ\s+НЕ\s+ВКЛЮЧ/iu,
+  ],
 ];
 
 /**
@@ -262,6 +321,13 @@ const mealKey = (text: string): string =>
     .replace(/\s+/gu, ' ')
     .trim();
 
+/** A name as compared: letters and digits only, lower case, «ё» as «е». */
+const nameKey = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/ё/gu, 'е')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+
 /** «… и выше»: the meal and every one of more. */
 const AND_MORE = /\s+и\s+выше$/u;
 
@@ -276,6 +342,8 @@ const MEALS_HELP =
 export function parseMealRules(text: string): { rules: MealRule[]; errors: string[] } {
   const rules: MealRule[] = [];
   const errors: string[] = [];
+  // What a country has named: the lines of its directions, the line of the whole country.
+  const named = new Map<string, { places: Map<string, number>; whole: number | null }>();
   text.split('\n').forEach((raw, at) => {
     const line = raw.trim();
     if (line === '' || line.startsWith('#')) return;
@@ -319,6 +387,25 @@ export function parseMealRules(text: string): { rules: MealRule[]; errors: strin
       }
       const from = MEAL_CLASSES.indexOf(meal);
       for (const one of more ? MEAL_CLASSES.slice(from) : [meal]) meals.add(one);
+    }
+    // Two rules of a country may name other directions (a beach and a city); one direction, or the
+    // whole country, is of one line only.
+    const key = nameKey(country);
+    const seen = named.get(key) ?? { places: new Map<string, number>(), whole: null };
+    named.set(key, seen);
+    if (places.length === 0) {
+      if (seen.whole !== null) {
+        fail(`вся страна «${country}» уже есть в строке ${seen.whole}`);
+        return;
+      }
+      seen.whole = at + 1;
+    } else {
+      const twice = places.find((place) => seen.places.has(nameKey(place)));
+      if (twice !== undefined) {
+        fail(`направление «${twice}» уже есть в строке ${seen.places.get(nameKey(twice))}`);
+        return;
+      }
+      for (const place of places) seen.places.set(nameKey(place), at + 1);
     }
     rules.push({
       country,
@@ -531,7 +618,7 @@ edit('apps/admin/src/i18n/ru.ts', [
         },
         defaultMeals: {
           label: 'Питание по умолчанию',
-          hint: 'Какое питание AI берёт в подборку, если клиент питание не назвал. Строка на правило: «Страна (направления через запятую): питание», например «Турция (Алания, Анталия, Белек, Кемер, Сиде): всё включено и выше»; без скобок — вся страна. Питание: без питания, завтрак, полупансион, полный пансион, всё включено, ультра всё включено (или RO, BB, HB, FB, AI, UAI); «и выше» — это питание и всё, что лучше. «Всё включено» отеля под своим названием (GLORIA AI, DELUXE AI) считается всё включено. Если такого питания на условия клиента нет, AI показывает, что есть, и говорит об этом. Назвал клиент питание сам — правило не действует. Остальные страны и направления — как раньше: от самых дешёвых.',
+          hint: 'Какое питание AI берёт в подборку, если клиент питание не назвал. Строка на правило: «Страна (направления через запятую): питание», например «Турция (Алания, Анталия, Белек, Кемер, Сиде): всё включено и выше»; без скобок — вся страна; у страны может быть несколько строк, если направления в них разные. Питание: без питания, завтрак, полупансион, полный пансион, всё включено, ультра всё включено (или RO, BB, HB, FB, AI, UAI); «и выше» — это питание и всё, что лучше. «Всё включено» отеля под своим названием (GLORIA AI, DELUXE AI) считается всё включено. Если такого питания на условия клиента нет, AI показывает, что есть, и говорит об этом. Назвал клиент питание сам — правило не действует. Остальные страны и направления — как раньше: от самых дешёвых.',
         },
         noDirectionCountries: {
           label: 'Страны без вопроса о направлении',
@@ -775,7 +862,7 @@ git log --oneline -1 | cut -c1-7
 **Files:**
 - Modify: `apps/api/src/search/ai-scope.ts`, `apps/api/src/search/ai-scope.spec.ts`
 
-Правило (`ScopeOptions.meals`: имена направлений и классы питания) действует на предложения направлений, найденных `matchDirection` по каждому имени правила среди направлений всех предложений поиска; без имён — на все направления страны (и на предложения без направления — одной группой). Внутри каждого такого направления: есть предложения классов правила — остаются только они (отели — в `mealRuled`, их варианты изучение берёт тоже только этих классов); нет — все, `mealWidened`. Применяется к предложениям списка после выбора направления и фильтра Нового года, к вопросу о направлении (цены «от») и к вылетам «до праздника». Вопрос о направлении — только при 2…`DIRECTIONS_SHOWN` направлениях и `askDirection !== false`.
+Правила (`ScopeOptions.meals`: список правил страны, у каждого имена направлений и классы питания) действуют на предложения направлений, найденных `matchDirection` по каждому имени правила среди направлений всех предложений поиска; направление действует по первому правилу, которое его называет; правило без имён — на все направления, не названные другими правилами страны (и на предложения без направления — одной группой); направление, не названное никем при правиле без имён отсутствующем, — как есть. Внутри каждого такого направления: есть предложения классов правила — остаются только они (отели — в `mealRuled` с классами своего правила, их варианты изучение берёт тоже только этих классов); нет — все, `mealWidened`; `mealTold` — классы правил, действовавших в списке (оставленных или расширенных): их и называют модели в `default_meal`. Применяется к предложениям списка после выбора направления и фильтра Нового года, к вопросу о направлении (цены «от») и к вылетам «до праздника». Вопрос о направлении — только при 2…`DIRECTIONS_SHOWN` направлениях и `askDirection !== false`.
 
 - [ ] **Step 1: Написать падающие тесты**
 
@@ -878,7 +965,7 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
   };
 
   it('asks the directions by the price «от» of the meal of the rule, and of what there is where none has it', () => {
-    const ruled = aiScope(COAST, facts, { ...OPTIONS, meals: RULE });
+    const ruled = aiScope(COAST, facts, { ...OPTIONS, meals: [RULE] });
     const plain = aiScope(COAST, facts, OPTIONS);
 
     const prices = (scope: typeof ruled) =>
@@ -901,9 +988,9 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
 
   it('lists the direction chosen of the meal of the rule only, and what there is, said so, where none has it; a direction not of the rule as before', () => {
     const at = (direction: string) => {
-      const scope = aiScope(COAST, facts, { ...OPTIONS, meals: RULE, direction });
+      const scope = aiScope(COAST, facts, { ...OPTIONS, meals: [RULE], direction });
       if (scope.kind !== 'offers') throw new Error(`expected offers for ${direction}`);
-      return [ids(scope.offers), scope.mealWidened, [...scope.mealRuled].sort()];
+      return [ids(scope.offers), scope.mealWidened, [...scope.mealRuled.keys()].sort()];
     };
 
     // The hotel of all inclusive is listed by it, not by its cheaper breakfasts.
@@ -913,10 +1000,56 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
     expect(at('Стамбул')).toEqual([ids([istanbulBb]), false, []]);
   });
 
+  it('lists each direction by the rule that names it, a rule of no name taking the directions no other names (stage 10, part 4, review)', () => {
+    const istanbulAi = offer({
+      hotel: 'm:8',
+      resort: 'Султанахмет',
+      region: ISTANBUL,
+      price: 1_400,
+      mealClass: 'all_inclusive',
+    });
+    const city: MealScope = { places: ['Стамбул'], meals: ['breakfast'] };
+    const at = (rules: readonly MealScope[], direction: string) => {
+      const scope = aiScope([...COAST, istanbulAi], facts, { ...OPTIONS, meals: rules, direction });
+      if (scope.kind !== 'offers') throw new Error(`expected offers for ${direction}`);
+      return [ids(scope.offers), scope.mealWidened, [...scope.mealRuled.keys()], scope.mealTold];
+    };
+
+    // The beach all inclusive, Istanbul on breakfasts: each by its own rule.
+    expect(at([RULE, city], 'Кемер')).toEqual([
+      ids([kemerAi, kemerUai]),
+      false,
+      ['m:3', 'm:4'],
+      RULE.meals,
+    ]);
+    expect(at([RULE, city], 'Стамбул')).toEqual([ids([istanbulBb]), false, ['m:1'], ['breakfast']]);
+    // A rule of the whole country holds the directions no other names.
+    const rest: MealScope = { places: [], meals: ['half_board', 'full_board'] };
+    expect(at([city, rest], 'Сиде')).toEqual([
+      ids([sideHb]),
+      false,
+      ['m:5'],
+      ['half_board', 'full_board'],
+    ]);
+    expect(at([city, rest], 'Кемер')).toEqual([
+      ids([kemerBb, kemerAiOnBb, kemerAi, kemerUai]),
+      true,
+      [],
+      ['half_board', 'full_board'],
+    ]);
+    // No rule for a direction and none for the whole country: it is as it is.
+    expect(at([city], 'Кемер')).toEqual([
+      ids([kemerBb, kemerAiOnBb, kemerAi, kemerUai]),
+      false,
+      [],
+      [],
+    ]);
+  });
+
   it('takes every direction of the country when the rule names none, each on its own', () => {
     const scope = aiScope(COAST, facts, {
       ...OPTIONS,
-      meals: { places: [], meals: RULE.meals },
+      meals: [{ places: [], meals: RULE.meals }],
       resortsNamed: true,
     });
 
@@ -931,7 +1064,7 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
       { ...kemerBb, id: 'u:1', region: null },
       { ...kemerAi, id: 'u:2', region: null },
     ];
-    const scope = aiScope(unplaced, facts, { ...OPTIONS, meals: RULE });
+    const scope = aiScope(unplaced, facts, { ...OPTIONS, meals: [RULE] });
     expect(scope.kind === 'offers' && [ids(scope.offers), scope.mealWidened]).toEqual([
       ['u:1', 'u:2'],
       false,
@@ -952,7 +1085,7 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
       ...OPTIONS,
       newYear: true,
       direction: 'Кемер',
-      meals: RULE,
+      meals: [RULE],
     });
 
     expect(scope.kind === 'offers' && [ids(scope.offers), ids(scope.beforeNewYear)]).toEqual([
@@ -1015,7 +1148,7 @@ def edit(path, pairs):
 
 edit('apps/api/src/search/ai-scope.ts', [
     ("import { normalizeName, spansNewYear } from './search-plan.js';\n",
-     "import type { MealClass } from '@amin/contracts';\nimport { normalizeName, spansNewYear } from './search-plan.js';\n"),
+     "import { MEAL_CLASSES, type MealClass } from '@amin/contracts';\nimport { normalizeName, spansNewYear } from './search-plan.js';\n"),
     (r''' * is unknown has none; when too many are, no direction is asked at all. Pure functions.
  */
 ''', r''' * is unknown has none; when too many are, no direction is asked at all. Stage 10, part 4: the meal
@@ -1051,8 +1184,11 @@ export interface MealScope {
 }
 ''', r'''  /** The customer named resorts: the search asked only them, no direction is asked. */
   resortsNamed: boolean;
-  /** The rule of the meal of the list (stage 10, part 4); none — the offers of any meal. */
-  meals?: MealScope | null;
+  /**
+   * The rules of the meal of the list (stage 10, part 4: mealRulesOf); none — the offers of any
+   * meal.
+   */
+  meals?: readonly MealScope[] | null;
   /** False — the country is one the owner asked no direction of (stage 10, part 4). */
   askDirection?: boolean;
 }
@@ -1066,7 +1202,8 @@ export interface MealScope {
  * (`beforeNewYear`: their cheapest may be told); `newYearMissed` — none holds the New Year, the
  * trips before it are listed; stage 10, part 4: `mealWidened` — a direction of the rule of the
  * meal had none of it, its offers of any meal are listed; `mealRuled` — the hotels listed by the
- * meal of the rule (a family's study takes their variants of it only). Or no list (`directions`):
+ * meal of the rule (a family's study takes their variants of it only), each with the meals of its
+ * rule; `mealTold` — the meals of the rules that were applied, kept or widened. Or no list (`directions`):
  * the directions the AI asks the customer to choose from, cheapest first; `directionUnknown` — the
  * direction passed is none of them.
  */
@@ -1077,7 +1214,8 @@ export interface MealScope {
 ''', r'''      newYearMissed: boolean;
       beforeNewYear: T[];
       mealWidened: boolean;
-      mealRuled: ReadonlySet<string>;
+      mealRuled: ReadonlyMap<string, readonly MealClass[]>;
+      mealTold: readonly MealClass[];
     };
 '''),
     (r'''/** The directions the customer is asked to choose from at most; the dearer — one line, a number. */
@@ -1107,71 +1245,86 @@ export function namesAgree(one: string, other: string): boolean {
 ''', r'''/** The offers of a list of the meal of a rule (mealFilter). */
 interface MealPick<T> {
   offers: T[];
-  /** A direction of the rule had none of its meal: its offers of any meal stay. */
+  /** A direction of a rule had none of its meal: its offers of any meal stay. */
   widened: boolean;
-  /** The hotels whose offers of the meal of the rule stay. */
-  ruled: Set<string>;
+  /** The hotels whose offers of the meal of a rule stay, each with the meals of that rule. */
+  ruled: Map<string, readonly MealClass[]>;
+  /** The meals of the rules applied, kept or widened, from the least to the most. */
+  told: MealClass[];
 }
 
 /**
- * The meal of a rule applied to offers of a search (stage 10, part 4): the directions of the rule
+ * The meal of the rules applied to offers of a search (stage 10, part 4): the directions of a rule
  * are those its names find among the directions of every offer of `offers` (matchDirection, as the
- * customer's words: «Аланья» — Alanya, «Лара» — Antalya); a rule of no name takes every direction
- * of the country, and the offers of no direction as one. In each direction of the rule, the offers
- * of its meal stay when it has any; else every offer of it, and `widened`. Another direction — as
- * it is. No rule — every offer.
+ * customer's words: «Аланья» — Alanya, «Лара» — Antalya); a direction is of the first rule that
+ * names it, else of the rule of no name (the whole country), else of none. The offers of no
+ * direction are of the rule of no name, as one. In each direction of a rule, the offers of its
+ * meal stay when it has any; else every offer of it, and `widened`. Another direction — as it is.
+ * No rule — every offer.
  */
 function mealFilter<T>(
   offers: readonly T[],
   factsOf: (offer: T) => ScopeFacts,
   keyOf: (offer: T) => string | null,
-  rule: MealScope | null,
+  rules: readonly MealScope[],
 ): (list: readonly T[]) => MealPick<T> {
-  if (rule === null || rule.meals.length === 0) {
-    return (list) => ({ offers: [...list], widened: false, ruled: new Set() });
+  const live = rules.filter((rule) => rule.meals.length > 0);
+  if (live.length === 0) {
+    return (list) => ({ offers: [...list], widened: false, ruled: new Map(), told: [] });
   }
-  let groupOf: (offer: T) => string | null = (offer) => keyOf(offer) ?? '';
-  if (rule.places.length > 0) {
+  const whole = live.find((rule) => rule.places.length === 0);
+  // The rule that names a direction, by its key.
+  const named = new Map<string, MealScope>();
+  if (live.some((rule) => rule.places.length > 0)) {
     const every = directionsOf(offers, factsOf, keyOf);
-    const keys = new Set<string>();
-    for (const place of rule.places) {
-      const found = matchDirection(every, place);
-      const key = found === undefined ? null : keyOf(found.cheapest);
-      if (key !== null) keys.add(key);
+    for (const rule of live) {
+      for (const place of rule.places) {
+        const found = matchDirection(every, place);
+        const key = found === undefined ? null : keyOf(found.cheapest);
+        if (key !== null && !named.has(key)) named.set(key, rule);
+      }
     }
-    groupOf = (offer) => {
-      const key = keyOf(offer);
-      return key !== null && keys.has(key) ? key : null;
-    };
   }
-  const meals = new Set(rule.meals);
-  const fits = (offer: T): boolean => {
+  const ruleOf = (offer: T): { group: string; rule: MealScope } | null => {
+    const key = keyOf(offer);
+    const own = key === null ? undefined : named.get(key);
+    if (own !== undefined) return { group: key!, rule: own };
+    return whole === undefined ? null : { group: key ?? '', rule: whole };
+  };
+  const fits = (rule: MealScope, offer: T): boolean => {
     const meal = factsOf(offer).mealClass;
-    return meal !== null && meal !== undefined && meals.has(meal);
+    return meal !== null && meal !== undefined && rule.meals.includes(meal);
   };
   return (list) => {
-    const groups = new Map<string, T[]>();
+    const groups = new Map<string, { rule: MealScope; own: T[] }>();
     for (const offer of list) {
-      const group = groupOf(offer);
-      if (group === null) continue;
-      const own = groups.get(group) ?? [];
-      own.push(offer);
-      groups.set(group, own);
+      const found = ruleOf(offer);
+      if (found === null) continue;
+      const group = groups.get(found.group) ?? { rule: found.rule, own: [] };
+      group.own.push(offer);
+      groups.set(found.group, group);
     }
     const dropped = new Set<T>();
-    const ruled = new Set<string>();
+    const ruled = new Map<string, readonly MealClass[]>();
+    const told = new Set<MealClass>();
     let widened = false;
-    for (const own of groups.values()) {
-      if (!own.some(fits)) {
+    for (const { rule, own } of groups.values()) {
+      for (const meal of rule.meals) told.add(meal);
+      if (!own.some((offer) => fits(rule, offer))) {
         widened = true;
         continue;
       }
       for (const offer of own) {
-        if (fits(offer)) ruled.add(factsOf(offer).hotel);
+        if (fits(rule, offer)) ruled.set(factsOf(offer).hotel, rule.meals);
         else dropped.add(offer);
       }
     }
-    return { offers: list.filter((offer) => !dropped.has(offer)), widened, ruled };
+    return {
+      offers: list.filter((offer) => !dropped.has(offer)),
+      widened,
+      ruled,
+      told: MEAL_CLASSES.filter((meal) => told.has(meal)),
+    };
   };
 }
 
@@ -1211,7 +1364,7 @@ function mealFilter<T>(
 }
 ''', r'''  const pool = options.newYear && !newYearMissed ? inTrip : scoped;
   // The meal of the rule (stage 10, part 4), in the directions of the rule found among all.
-  const byMeal = mealFilter(offers, factsOf, keyOf, options.meals ?? null);
+  const byMeal = mealFilter(offers, factsOf, keyOf, options.meals ?? []);
   const meal = byMeal(pool);
   if (chosen === undefined && !options.resortsNamed && known && options.askDirection !== false) {
     const directions = directionsOf(meal.offers, factsOf, keyOf);
@@ -1238,6 +1391,7 @@ function mealFilter<T>(
         : [],
     mealWidened: meal.widened,
     mealRuled: meal.ruled,
+    mealTold: meal.told,
   };
 }
 '''),
@@ -1273,7 +1427,7 @@ git log --oneline -1 | cut -c1-7
 **Files:**
 - Modify: `apps/api/src/search/ai-scope.ts`, `apps/api/src/search/ai-scope.spec.ts`, `apps/api/src/search/search.service.ts`, `apps/api/test/search-scope.int-spec.ts`
 
-`mealRuleOf(значение настройки, страна)` — первое правило `search.defaultMeals` этой страны (`namesAgree`), `asksDirection(значение, страна)` — страна не из `search.noDirectionCountries`; значение не той формы (заглушки настроек в тестах) — умолчание настройки. `#aiPage`: класс питания предложения — `mealClassOf(raw.mealGroup, meal)` (один раз на предложение); правило — только если клиент не назвал питание; `told` — `mealWidened`, `defaultMeal` (классы правила, если список составлен по нему); изучение семьи — варианты отелей `mealRuled` только классов правила; `SearchOptions.cheaper` — мест отелям турфирмы 0.
+`mealRulesOf(значение настройки, страна)` — все правила `search.defaultMeals` этой страны (`namesAgree`), в порядке записи, `asksDirection(значение, страна)` — страна не из `search.noDirectionCountries`; значение не той формы (заглушки настроек в тестах) — умолчание настройки. `#aiPage`: класс питания предложения — `mealClassOf(raw.mealGroup, meal)` (один раз на предложение); правило — только если клиент не назвал питание; `told` — `mealWidened`, `defaultMeal` (классы применённых правил: питание названо, когда правило оставило его или, его нет, расширено — `mealTold`); изучение семьи — варианты отелей `mealRuled` только классов правила отеля (`mealRuled` — отель и классы его правила); `SearchOptions.cheaper` — мест отелям турфирмы 0.
 
 - [ ] **Step 1: Написать падающие тесты**
 
@@ -1292,7 +1446,7 @@ def edit(path, pairs):
 
 edit('apps/api/src/search/ai-scope.spec.ts', [
     ("import {\n  aiScope,\n", "import {\n  aiScope,\n  asksDirection,\n"),
-    ("  matchDirection,\n  type MealScope,\n", "  matchDirection,\n  mealRuleOf,\n  type MealScope,\n"),
+    ("  matchDirection,\n  mealRulesOf,\n  type MealScope,\n"),
     (r'''    expect(namesAgree('Грузия', 'Турция')).toBe(false);
     expect(namesAgree('', '')).toBe(false);
   });
@@ -1306,14 +1460,20 @@ edit('apps/api/src/search/ai-scope.spec.ts', [
       places: ['Алания', 'Анталия', 'Белек', 'Кемер', 'Сиде'],
       meals: ['all_inclusive', 'ultra_all_inclusive'],
     };
-    expect(mealRuleOf(undefined, 'Турция')).toEqual(beach);
-    expect(mealRuleOf(0, 'турция')).toEqual(beach);
-    expect(mealRuleOf(undefined, 'ОАЭ')).toBeNull();
-    expect(mealRuleOf({ rules: 'Египет: AI\nТурция: BB' }, 'Турция')).toEqual({
-      places: [],
-      meals: ['breakfast'],
-    });
-    expect(mealRuleOf({ rules: '' }, 'Турция')).toBeNull();
+    expect(mealRulesOf(undefined, 'Турция')).toEqual([beach]);
+    expect(mealRulesOf(0, 'турция')).toEqual([beach]);
+    expect(mealRulesOf(undefined, 'ОАЭ')).toEqual([]);
+    expect(mealRulesOf({ rules: 'Египет: AI\nТурция: BB' }, 'Турция')).toEqual([
+      { places: [], meals: ['breakfast'] },
+    ]);
+    expect(mealRulesOf({ rules: '' }, 'Турция')).toEqual([]);
+    // Every rule of the country, in the order written (the beach and the city).
+    expect(
+      mealRulesOf({ rules: 'Турция (Кемер): AI\nЕгипет: BB\nТурция (Стамбул): завтрак' }, 'Турция'),
+    ).toEqual([
+      { places: ['Кемер'], meals: ['all_inclusive'] },
+      { places: ['Стамбул'], meals: ['breakfast'] },
+    ]);
 
     expect(asksDirection(undefined, 'Шри-Ланка')).toBe(false);
     expect(asksDirection(undefined, 'Шри Ланка')).toBe(false);
@@ -1445,7 +1605,7 @@ const DEFAULTS: SearchSettings = {
 
       expect(hotelsOf(kemer)).toEqual(['Kompas Kemer Beach']);
       expect(kemer.mealWidened).toBe(true);
-      expect(kemer.defaultMeal).toBeUndefined();
+      expect(kemer.defaultMeal).toEqual(['all_inclusive', 'ultra_all_inclusive']);
     });
 
     it('lists a family the variant of the meal of the rule of a hotel studied, not its cheaper breakfasts', async () => {
@@ -1532,7 +1692,7 @@ pnpm exec prettier --write apps/api/src/search/ai-scope.spec.ts apps/api/test/se
 pnpm vitest run apps/api/src/search/ai-scope.spec.ts apps/api/test/search-scope.int-spec.ts 2>&1 | grep -E "Tests |FAIL|Error:" | head -14
 ```
 
-Expected: FAIL — `mealRuleOf`, `asksDirection` нет; правило, страны без вопроса и `cheaper` не действуют в поиске. Настоящий вывод: `Tests  6 failed | 44 passed (50)` — `mealRuleOf is not a function`; в поиске: цены «от» Кемера без правила (1 390), `mealWidened` нет, семье — завтраки, вопрос у Турции из списка стран, «дешевле» — снова отель турфирмы.
+Expected: FAIL — `mealRulesOf`, `asksDirection` нет; правило, страны без вопроса и `cheaper` не действуют в поиске. Настоящий вывод: `Tests  6 failed | 44 passed (50)` — `mealRuleOf is not a function`; в поиске: цены «от» Кемера без правила (1 390), `mealWidened` нет, семье — завтраки, вопрос у Турции из списка стран, «дешевле» — снова отель турфирмы.
 
 - [ ] **Step 2: Правило страны и `cheaper` в поиске AI**
 
@@ -1550,20 +1710,23 @@ def edit(path, pairs):
     file.write_text(text)
 
 edit('apps/api/src/search/ai-scope.ts', [
-    ("import type { MealClass } from '@amin/contracts';\n",
-     "import { type MealClass, namesByCommas, parseMealRules, SETTINGS } from '@amin/contracts';\n"),
+    ("import { MEAL_CLASSES, type MealClass } from '@amin/contracts';\n",
+     "import { MEAL_CLASSES, type MealClass, namesByCommas, parseMealRules, SETTINGS } from '@amin/contracts';\n"),
     (r'''/** The names of a region: its own and the Latin one. */
 ''', r'''/**
- * The rule of the meal of the AI's list of `country` (stage 10, part 4): the first rule of the
- * setting `search.defaultMeals` (its value `value`) whose country is it (namesAgree); none — null.
- * A value not of the setting's form (a stub of a test) is its default.
+ * The rules of the meal of the AI's list of `country` (stage 10, part 4): every rule of the setting
+ * `search.defaultMeals` (its value `value`) whose country is it (namesAgree), in the order written
+ * — a country may have a rule for its beach and another for its city (mealFilter takes each
+ * direction by the rule that names it). A value not of the setting's form (a stub of a test) is
+ * its default.
  */
-export function mealRuleOf(value: unknown, country: string): MealScope | null {
+export function mealRulesOf(value: unknown, country: string): MealScope[] {
   const setting = SETTINGS['search.defaultMeals'];
   const parsed = setting.schema.safeParse(value);
   const { rules } = parseMealRules(parsed.success ? parsed.data.rules : setting.default.rules);
-  const rule = rules.find((one) => namesAgree(one.country, country));
-  return rule === undefined ? null : { places: rule.places, meals: rule.meals };
+  return rules
+    .filter((one) => namesAgree(one.country, country))
+    .map((one) => ({ places: one.places, meals: one.meals }));
 }
 
 /**
@@ -1584,7 +1747,7 @@ export function asksDirection(value: unknown, country: string): boolean {
 edit('apps/api/src/search/search.service.ts', [
     ("  type ApiErrorIssue,\n", "  type ApiErrorIssue,\n  type MealClass,\n  mealClassOf,\n"),
     ("import {\n  aiScope,\n  cheaperBefore,\n", "import {\n  aiScope,\n  asksDirection,\n  cheaperBefore,\n"),
-    ("  type Direction,\n  type ResortRegion,\n", "  type Direction,\n  type MealScope,\n  mealRuleOf,\n  type ResortRegion,\n"),
+    ("  type Direction,\n  type ResortRegion,\n", "  type Direction,\n  mealRulesOf,\n  type ResortRegion,\n"),
     (r'''  /** The destination the AI names the list by (`search_tours.destination`): a direction too. */
   destination?: string | null;
 }
@@ -1632,8 +1795,8 @@ export type AiSearchResults = SearchResults &
     // «Показать дешевле» (stage 10, part 4): the agency's hotels get no places of their own.
     const agencyPlaces = asked.cheaper === true ? 0 : priorityPlaces;
     // The meal of the agency's rule of the country when the customer named none (stage 10, part 4).
-    const mealRule =
-      search.query.meals.length > 0 ? null : mealRuleOf(defaultMeals, search.query.country);
+    const mealRules =
+      search.query.meals.length > 0 ? [] : mealRulesOf(defaultMeals, search.query.country);
     const candidates = await this.store.aiCandidates(search.id, {
 '''),
     (r'''    // What the scope of the list reads of a candidate (stage 10, part 3).
@@ -1670,7 +1833,7 @@ export type AiSearchResults = SearchResults &
 ''', r'''      destination: asked.destination ?? null,
       resortsNamed: search.query.resorts.length > 0,
       // Stage 10, part 4: the meal of the agency's rule; the countries the owner asked no direction of.
-      meals: mealRule,
+      meals: mealRules,
       askDirection: asksDirection(noDirection, search.query.country),
     });
 '''),
@@ -1684,9 +1847,8 @@ export type AiSearchResults = SearchResults &
           : {}),
         // The meal of the agency's rule (stage 10, part 4): the list is of it, or a direction lacks it.
         ...(scope.mealWidened ? { mealWidened: true as const } : {}),
-        ...(mealRule !== null && scope.mealRuled.size > 0
-          ? { defaultMeal: [...mealRule.meals] }
-          : {}),
+        // The meals of the rules applied are told when kept or, none of them, widened.
+        ...(scope.mealTold.length > 0 ? { defaultMeal: [...scope.mealTold] } : {}),
       };
     };
 '''),
@@ -1699,7 +1861,7 @@ export type AiSearchResults = SearchResults &
             candidateOf,
             conversationId,
             // The hotels listed by the meal of the rule are studied by it (stage 10, part 4).
-            mealRule === null ? undefined : { hotels: scope.mealRuled, meals: mealRule.meals },
+            mealRules.length === 0 ? undefined : scope.mealRuled,
           )
         : all;
 '''),
@@ -1714,16 +1876,17 @@ export type AiSearchResults = SearchResults &
   ): Promise<AiCandidate[]> {
 ''', r'''    candidateOf: (offer: StoredOffer, rated: boolean) => AiCandidate,
     conversationId: string | undefined,
-    ruled?: { hotels: ReadonlySet<string>; meals: MealScope['meals'] },
+    ruled?: ReadonlyMap<string, readonly MealClass[]>,
   ): Promise<AiCandidate[]> {
 '''),
     (r'''      const variants = (studied.get(offer.id) ?? [])
         .filter((variant) => fitsSearch(variant, search.query, meals, rates))
         .map(studiedVariant);
 ''', r'''      const ofRule = (variant: StoredOffer): boolean => {
-        if (ruled === undefined || !ruled.hotels.has(offer.hotel)) return true;
+        const own = ruled?.get(offer.hotel);
+        if (own === undefined) return true;
         const meal = mealClassOf(readOfferRaw(variant.raw).mealGroup, variant.meal);
-        return meal !== null && ruled.meals.includes(meal);
+        return meal !== null && own.includes(meal);
       };
       const variants = (studied.get(offer.id) ?? [])
         .filter((variant) => fitsSearch(variant, search.query, meals, rates) && ofRule(variant))
@@ -1905,9 +2068,12 @@ edit('apps/api/src/ai/ai-tools.spec.ts', [
     const widened = await toolsFinding({
       ...resultsOf([OFFER]),
       mealWidened: true,
+      defaultMeal: ['all_inclusive', 'ultra_all_inclusive'],
     } as AiSearchResults).call('search_tours', search, context);
-    expect(widened.output).toMatchObject({ meal_widened: true });
-    expect(widened.output).not.toHaveProperty('default_meal');
+    expect(widened.output).toMatchObject({
+      meal_widened: true,
+      default_meal: 'всё включено (AI), ультра всё включено (UAI)',
+    });
 
     const definition = toolsFinding(resultsOf([])).definitions.find(
       (one) => one.name === 'search_tours',
@@ -2030,7 +2196,7 @@ edit('apps/api/src/ai/ai-tools.ts', [
 '''),
     ("; more_directions — последней строкой «и ещё N направлений дороже»", ""),
     ("stars_widened: true — 4–5★ на эти условия нет, показаны любые: скажи об этом.",
-     "stars_widened: true — звёзд stars_not_found на эти условия нет, показаны другие от самых дешёвых: первой строкой скажи, каких звёзд нет и какие показываешь. default_meal — клиент питание не называл, список по питанию турфирмы для направления: так и скажи; meal_widened: true — такого питания на эти условия нет, показано другое: скажи об этом первой строкой."),
+     "stars_widened: true — звёзд stars_not_found на эти условия нет, показаны другие от самых дешёвых: первой строкой скажи, каких звёзд нет и какие показываешь. default_meal — клиент питание не называл, список по питанию турфирмы для направления: так и скажи; meal_widened: true — питания default_meal на эти условия нет, показано другое: скажи об этом первой строкой."),
     ("клиент согласен — search_tours с теми же условиями и budget_max ниже цен этого списка.'",
      "клиент согласен — search_tours с теми же условиями и cheaper: true (бюджет не меняй).'"),
     (r'''            // What the list is made of (stage 10, part 3).
@@ -2111,7 +2277,7 @@ git log --oneline -1 | cut -c1-7
 **Files:**
 - Modify: `apps/api/src/ai/eval/eval-world.ts`, `apps/api/src/ai/eval/eval-world.spec.ts`, `apps/api/src/ai/eval/eval-scenarios.ts`, `apps/api/src/ai/eval/ai-eval.ts`, `apps/api/src/ai/eval/ai-eval.spec.ts`
 
-Мир делает список тем же `aiScope` с правилом и странами настроек по умолчанию (`mealRuleOf`, `asksDirection` от значения `undefined` — умолчания; сценарии не зависят от настроек сервера), классом питания `mealClassOf(meal)`, `cheaper` — `agencyPlaces` 0. Новое в мире: `moreHotels` диалога (отели Турции сверх своих: «Kemer Garden Inn» 4★ на завтраках в Кемере, дешевле «Sea Breeze Resort» с AI), Шри-Ланка — три отеля в трёх регионах каталога (при `regions`). Сценарии `ru-83`–`ru-88`; предел сценариев 100 → 110 (их 101).
+Мир делает список тем же `aiScope` с правилом и странами настроек по умолчанию (`mealRulesOf`, `asksDirection` от значения `undefined` — умолчания; сценарии не зависят от настроек сервера), классом питания `mealClassOf(meal)`, `cheaper` — `agencyPlaces` 0. Новое в мире: `moreHotels` диалога (отели Турции сверх своих: «Kemer Garden Inn» 4★ на завтраках в Кемере, дешевле «Sea Breeze Resort» с AI), Шри-Ланка — три отеля в трёх регионах каталога (при `regions`). Сценарии `ru-83`–`ru-88`; предел сценариев 100 → 110 (их 101).
 
 - [ ] **Step 1: Мир, сценарии и тесты перебора аргументов**
 
@@ -2131,7 +2297,7 @@ def edit(path, pairs):
 edit('apps/api/src/ai/eval/eval-world.ts', [
     ("  type FlightPoint,\n", "  type FlightPoint,\n  mealClassOf,\n"),
     ("import { aiScope, cheaperBefore, type ResortRegion } from '../../search/ai-scope.js';\n",
-     "import {\n  aiScope,\n  asksDirection,\n  cheaperBefore,\n  mealRuleOf,\n  type ResortRegion,\n} from '../../search/ai-scope.js';\n"),
+     "import {\n  aiScope,\n  asksDirection,\n  cheaperBefore,\n  mealRulesOf,\n  type ResortRegion,\n} from '../../search/ai-scope.js';\n"),
     (r'''   * direction is asked.
    */
   regions?: boolean;
@@ -2240,7 +2406,7 @@ export const EVAL_SRI_LANKA_HOTELS: readonly EvalHotel[] = [
               destination: options.destination ?? null,
               resortsNamed: query.resorts.length > 0,
               // Stage 10, part 4: the defaults of the settings, as the real search reads them.
-              meals: query.meals.length > 0 ? null : mealRule,
+              meals: mealRules,
               askDirection: asksDirection(undefined, query.country),
             },
           )
@@ -2249,7 +2415,7 @@ export const EVAL_SRI_LANKA_HOTELS: readonly EvalHotel[] = [
     (r'''    // What the list is made of (stage 10, part 3), as the real search makes it.
     const scope =
 ''', r'''    // The meal of the agency's rule of the country by default (stage 10, part 4).
-    const mealRule = mealRuleOf(undefined, query.country);
+    const mealRules = query.meals.length > 0 ? [] : mealRulesOf(undefined, query.country);
     // What the list is made of (stage 10, part 3), as the real search makes it.
     const scope =
 '''),
@@ -2262,9 +2428,7 @@ export const EVAL_SRI_LANKA_HOTELS: readonly EvalHotel[] = [
               : {}),
             // The meal of the agency's rule (stage 10, part 4).
             ...(scope.mealWidened ? { mealWidened: true as const } : {}),
-            ...(mealRule !== null && query.meals.length === 0 && scope.mealRuled.size > 0
-              ? { defaultMeal: [...mealRule.meals] }
-              : {}),
+            ...(scope.mealTold.length > 0 ? { defaultMeal: [...scope.mealTold] } : {}),
           };
 '''),
 ])
@@ -2686,19 +2850,19 @@ lines(README, [
         '',
         '**Коммиты:** `170be5a` классы и правила питания, настройки `search.defaultMeals`, `search.noDirectionCountries` · `2b29555` группа питания строки цены (`mealGroup`) · `630dbc0` `aiScope`: питание правила, предел вопроса, страны без вопроса · `b5bfd89` поиск AI: правило страны, `cheaper`, изучение семьи по питанию правила · `329c249` `search_tours`: `cheaper`, повтор без названных звёзд, `default_meal`, `meal_widened` · `dea4f26` мир и сценарии `ai-eval` (`ru-83`–`ru-88`, предел 110) · затем этот документ.',
         '',
-        '**Тесты:** RESULT_TESTS',
+        '**Тесты:** было ≈ 5 075, стало 5 106 (+31). Полный `pnpm check` один раз (первый запуск остановил ESLint на тесте задачи 1 — исправлено, тесты не запускались): типы, ESLint, Prettier чисты; `Tests  1 failed | 5105 passed (5106)` — упал только тайминговый `samo-prices.spec.ts › a large answer` (отдельно `Tests  64 passed (64)`); `pnpm build` отдельно — код 0, `check-no-eval: 44 chunks load without new Function()`.',
         '',
         '**Текст для модели:** описание `search_tours` 6 743 → 7 023 знака (+280), `DIRECTION_ASK` 697 → 631 (−66), описания полей 1 077 → 1 280 (+203, поле `cheaper`), `AI_RULES` 14 970 → 15 129 (+159); всего ≈ +576. Убраны подсказка «`budget_max` ниже цен этого списка» и `more_directions`.',
         '',
         '**После выкладки:** значения новых настроек — умолчания (менять не нужно); живой прогон `ai-eval` со сценариями `ru-83`–`ru-88`; на сервере проверить, что у предложений обоих поставщиков есть группа питания: `SELECT s.code, count(*) FILTER (WHERE o.raw ? \'mealGroup\') AS with_group, count(*) FROM offers o JOIN suppliers s ON s.id = o.supplier_id WHERE o.created_at > now() - interval \'1 hour\' GROUP BY 1;`.',
         '',
-        '**Вопросы владельцу:** В-ч1–В-ч5 в плане.',
+        '**Вопросы владельцу:** В-ч1–В-ч7 в плане.',
         '',
     ], False),
 ])
 # «## Переносы» was replaced by the summary above: put the heading back after it.
 text = Path(README).read_text()
-text = text.replace('**Вопросы владельцу:** В-ч1–В-ч5 в плане.\n\n', '**Вопросы владельцу:** В-ч1–В-ч5 в плане.\n\n## Переносы\n', 1)
+text = text.replace('**Вопросы владельцу:** В-ч1–В-ч7 в плане.\n\n', '**Вопросы владельцу:** В-ч1–В-ч7 в плане.\n\n## Переносы\n', 1)
 Path(README).write_text(text)
 
 lines(README, [
@@ -2713,19 +2877,25 @@ lines(README, [
     ], False),
     ('| Часть 3 (итоговая проверка) | Мелочи Нового года', [
         '| Часть 3 | «Таиланд из Алматы: 8 строк и «и ещё N»» (живая проверка выше) и `more_directions` | Изменено частью 4: больше 8 направлений — вопроса нет, общий список (решение владельца (а)); `more_directions` удалено |',
-        '| Часть 4 | Страница поставщика даёт одну, самую дешёвую цену отеля за окно (`PARTITION_PRICE=32`): если у пляжного отеля самое дешёвое — завтраки, его «всё включено» в выдаче нет, и правило его не покажет (у семьи изучение видит все варианты, но только отелей, прошедших правило). Решение — отдельный запрос `MEALS` с группами правила по курортам правила из запаса запросов (как отели турфирмы) | Вопрос владельцу В-ч4; наблюдать на сервере |',
+        '| Часть 4 | З-3 (проверка): страница поставщика даёт одну, самую дешёвую строку отеля за окно (`SAMO_SEARCH_GROUPING = 32`; отели турфирмы — тоже одну): у пляжного отеля, у которого завтраки дешевле «всё включено», строки «всё включено» в выдаче нет, и правило его не покажет. По фикстурам `variants/variants.json`: из 83 случаев у 22 есть «всё включено», у 5 из них (23 %) самая дешёвая строка не AI; Kompas, Египет: 3 из 12 отелей с AI (25 %) — Mazar Resort, Grand Halomy, Il Mercato — выпали бы, а «всё включено» у них дороже самой дешёвой строки всего на 31–115 USD (0,8–3,0 %); Kompas, Турция (Кемер, Белек, Лара): потерь 0 из 3 (выборка смещена к самым дешёвым). Второй риск того же корня: окно читает одну страницу из ~100 самых дешёвых отелей — если дешёвый край Кемера апарт-отели на завтраках, отели «всё включено» могут не попасть в страницу, и список выйдет «расширенным» (`meal_widened`) при том, что «всё включено» у поставщика есть. Исправления: (а) в `search_tours` при пустом `meals` и курортах, каждый из которых — направление правила страны, искать с `meals` = коды правила (`AI`, `UAI`; каталог переводит их в `MEALS` поставщика), пусто — повтор без `meals` и `meal_widened`, как повтор звёзд; ноль лишних запросов, закрывает «Хотим в Кемер», не закрывает ветку «Турция → куда смотрим → Кемер» (список из того же кэшированного поиска по стране); (б, рекомендуется) один отдельный запрос на поставщика из запаса запросов — `TOWNS` = города регионов правила (`supplier_resorts.region_*`), `MEALS` = группы правила, страница 1 — его предложения вливаются в поиск (как запрос отелей турфирмы; `MEALS` добавить и в их запрос); цена — +1 запрос на поставщика в поиске страны с правилом, бюджет `search.maxRequestsPerSearch` делится с отелями турфирмы; только когда все запрошенные направления страны — направления правила, иначе стамбульские отели турфирмы потеряются. Код не менялся | Вопрос владельцу В-ч4 (с этими числами); следующая часть |',
         '| Часть 4 | Правило питания действует только на предложения с регионом каталога (направлением части 3); город поставщика без региона (до обновления каталога, Crystal Bay в какой-то стране) — не подчиняется правилу | Наблюдение после выкладки |',
         '| Часть 4 | Страна правила и страны без вопроса сравниваются с `country` запроса (`namesAgree`): если модель передаст страну латиницей («Turkey»), правило не найдётся (модель пишет по-русски по описанию поля) | Наблюдение |',
         '| Часть 4 | Направление передано, а направлений больше восьми (или страна без вопроса) и оно не найдено — идёт общий список без `direction_unknown` (как перенос части 3 «выбранного направления нет») | Следующая часть, вместе с тем переносом |',
-        '| Часть 4 | Повтор без звёзд — второй поиск со своими запросами и сроком (как повтор 4–5★ этапа 6): в худшем случае ответ вдвое дольше | Вопрос владельцу В-ч5 |',
+        '| Часть 4 | Повтор без звёзд — второй поиск со своими запросами и сроком (как повтор 4–5★ этапа 6): в худшем случае ответ вдвое дольше, а при запасном городе вылета — до четырёх поисков подряд (два вызова с повтором каждый; повтор идёт только при пустом ответе, не при отказе всех поставщиков) | Вопрос владельцу В-ч5 |',
         '| Часть 4 | Цены «от» пляжных направлений в вопросе — по «всё включено», но модель не знает, что это за питание (у направления нет `default_meal`) | Вопрос владельцу В-ч3 |',
+        '| Часть 4 | З-4 (проверка): повтор без звёзд идёт с любыми звёздами: клиент просил 5★, их нет — в ответе самые дешёвые отели любых звёзд, вплоть до 2★ (модель обязана сказать об этом первой строкой по `stars_widened` и `stars_not_found`, но подборка 2★ вместо 5★ вряд ли полезна). Предложение: если все названные звёзды 4 и выше — повтор сначала с 3–5★ (`DEFAULT_STARS` и названные), затем без звёзд. Код не менялся | Вопрос владельцу В-ч6; следующая часть |',
+        '| Часть 4 | З-6 (проверка): `default_meal` у смешанного списка — по всей Турции без вопроса (регионы неизвестны больше чем у 20 % отелей или клиент назвал два курорта «Кемер, Стамбул»): в списке пляж на «всё включено» и Стамбул на завтраках, а `default_meal` называет «всё включено» (классы всех применённых правил), и модель скажет «подобрала всё включено». Случай редкий, описание поля говорит «для направления» | Наблюдение; следующая часть |',
+        '| Часть 4 | Строка настройки без скобок «Турция Алания: AI» принимается как страна «Турция Алания» и не действует никогда: неизвестную страну без каталога разбор не проверяет (после правки проверки разбор ловит только повтор направления или повтор правила без скобок для одной страны) | Вопрос владельцу (подсказка в админке: направления — в скобках); проверка страны по каталогу — позже |',
+        '| Часть 4 | Наблюдать на живом прогоне: модель не оставляет `cheaper: true` в следующих поисках (поле обязательное, и модель ставит его в каждом вызове; сдерживает только описание «только в этом поиске»); если дешевле ничего нет, список совпадёт с прежним и сработает `list_unchanged` | Следующий прогон `ai-eval` |',
+        '| Часть 4 | Несколько правил для одной страны разрешены (решение координатора по проверке): «Турция (Алания, Анталия, Белек, Кемер, Сиде): всё включено и выше» и «Турция (Стамбул): завтрак»; направление действует по правилу, которое его называет, правило без скобок — на направления, не названные другими правилами страны; ошибка разбора — одно направление в двух строках страны или две строки страны без скобок. Закрывает вопрос проверки о разном питании в одной стране | Закрыто |',
+        '| Часть 4 | «AI LIGHT», «AI LITE», «SOFT ALL INCLUSIVE», «ALL INCLUSIVE NON ALCOHOLIC» считаются «всё включено» (облегчённое «всё включено» — полным); «BB + AI drinks» — тоже «всё включено», так задумано | Вопрос владельцу В-ч7 |',
         '| Часть 4 | Живой прогон `ai-eval` со сценариями `ru-83`–`ru-88` (сценариев 101 при пределе 110) | Следующий прогон `ai-eval` |',
     ], True),
 ])
 
 lines('docs/discovery/11-agency-corrections.md', [
     ('| Питание по умолчанию: пляжная Турция', [
-        '| Питание по умолчанию: пляжная Турция — «всё включено», остальное — завтрак | Этап 10, часть 4: настройка «Питание по умолчанию» (`search.defaultMeals`, строка «Страна (направления): питание»), умолчание «Турция (Алания, Анталия, Белек, Кемер, Сиде): всё включено и выше»; «всё включено» — по группе питания поставщика (GLORIA AI, DELUXE AI — тоже); нет такого на условия клиента — показывается, что есть, и бот говорит об этом; клиент назвал питание — правило не действует; Стамбул и другие страны — как раньше (самое дешёвое). Правила для других стран («обычно завтрак») владелец может дописать в настройке |',
+        '| Питание по умолчанию: пляжная Турция — «всё включено», остальное — завтрак | Этап 10, часть 4: настройка «Питание по умолчанию» (`search.defaultMeals`, строка «Страна (направления): питание»), умолчание «Турция (Алания, Анталия, Белек, Кемер, Сиде): всё включено и выше»; «всё включено» — по группе питания поставщика (GLORIA AI, DELUXE AI — тоже); нет такого на условия клиента — показывается, что есть, и бот говорит об этом; клиент назвал питание — правило не действует; Стамбул и другие страны — как раньше (самое дешёвое); у страны может быть несколько строк с разными направлениями («Турция (Стамбул): завтрак»). Правила для других стран («обычно завтрак») владелец может дописать в настройке |',
         '| Вопрос о направлении: слишком много регионов у части стран (2026-11-18: Шри-Ланка 37, Азербайджан 15…) | Этап 10, часть 4 (решения владельца (а), (б)): больше 8 направлений с вариантами — вопроса нет, общий список; настройка «Страны без вопроса о направлении», умолчание — Казахстан, Маврикий, Сейшельские Острова, Грузия, Черногория, Греция, Шри-Ланка, Азербайджан |',
         '| «Подешевле» давал «туров не нашлось» (живая проверка 2026-11-18), «показать дешевле» подставлял бюджет | Этап 10, часть 4: пусто с названными звёздами — повтор без звёзд и прямые слова «3★ нет, показываю самые доступные 4★»; «показать дешевле» — тот же поиск без мест отелям турфирмы, бюджет клиента не меняется |',
     ], False),
@@ -2775,5 +2945,7 @@ git log --oneline -1 | cut -c1-7
 - **В-ч1.** Предел вопроса — 8 направлений. У Таиланда в каталоге 9 регионов: если на условия клиента найдутся все 9, вопроса не будет (общий список). Поднять предел до 10? По умолчанию — 8.
 - **В-ч2.** Правило питания — только для пляжа Турции. «Остальные направления обычно на базе завтрака»: дописать правила для других стран (например, «Египет: всё включено», «ОАЭ: завтрак и выше»)? По умолчанию — как раньше, самое дешёвое (правило можно дописать в настройке без выкладки).
 - **В-ч3.** В вопросе «куда смотрим?» цены «от» пляжных направлений — по «всё включено», Стамбула — по завтракам; модель об этом не говорит. Говорить («Кемер — от 1 300 EUR, всё включено»)? По умолчанию — нет.
-- **В-ч4.** Отель на пляже, у которого самое дешёвое — завтраки, а «всё включено» дороже, в подборку правила не попадает (поставщик даёт одну цену отеля). Отдельный запрос «только всё включено» по пляжным курортам из запаса запросов? По умолчанию — нет, наблюдать на сервере.
+- **В-ч4.** Отель на пляже, у которого самое дешёвое — завтраки, а «всё включено» дороже, в подборку правила не попадает (поставщик даёт одну цену отеля). По фикстурам: у 5 из 22 случаев с «всё включено» (23 %) самая дешёвая строка не AI; Kompas, Египет: 3 из 12 отелей с AI (25 %) выпали бы, а AI у них дороже всего на 31–115 USD (0,8–3,0 %). Отдельный запрос «только питание правила» по курортам правила из запаса запросов (+1 запрос на поставщика в поиске страны с правилом; рекомендуется) или поиск с `meals` правила при названных курортах (без лишних запросов, закрывает «Хотим в Кемер»)? По умолчанию — нет, наблюдать на сервере.
+- **В-ч6.** Клиент просил 5★, а их нет: показывать самые дешёвые любых звёзд (сейчас, вплоть до 2★) или сначала 3–5★? По умолчанию — как сейчас.
+- **В-ч7.** «AI LIGHT», «SOFT ALL INCLUSIVE», «ALL INCLUSIVE NON ALCOHOLIC» считать «всё включено»? Сейчас — да.
 - **В-ч5.** Повтор без звёзд — ещё один поиск: при пустом результате ответ может идти вдвое дольше (как уже бывает при 4–5★ по умолчанию). Устраивает? По умолчанию — да.

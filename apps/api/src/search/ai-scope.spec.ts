@@ -7,7 +7,7 @@ import {
   isPlaceRegion,
   latinKey,
   matchDirection,
-  mealRuleOf,
+  mealRulesOf,
   type MealScope,
   namesAgree,
   type ResortRegion,
@@ -487,7 +487,7 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
   };
 
   it('asks the directions by the price «от» of the meal of the rule, and of what there is where none has it', () => {
-    const ruled = aiScope(COAST, facts, { ...OPTIONS, meals: RULE });
+    const ruled = aiScope(COAST, facts, { ...OPTIONS, meals: [RULE] });
     const plain = aiScope(COAST, facts, OPTIONS);
 
     const prices = (scope: typeof ruled) =>
@@ -510,9 +510,9 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
 
   it('lists the direction chosen of the meal of the rule only, and what there is, said so, where none has it; a direction not of the rule as before', () => {
     const at = (direction: string) => {
-      const scope = aiScope(COAST, facts, { ...OPTIONS, meals: RULE, direction });
+      const scope = aiScope(COAST, facts, { ...OPTIONS, meals: [RULE], direction });
       if (scope.kind !== 'offers') throw new Error(`expected offers for ${direction}`);
-      return [ids(scope.offers), scope.mealWidened, [...scope.mealRuled].sort()];
+      return [ids(scope.offers), scope.mealWidened, [...scope.mealRuled.keys()].sort()];
     };
 
     // The hotel of all inclusive is listed by it, not by its cheaper breakfasts.
@@ -522,10 +522,56 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
     expect(at('Стамбул')).toEqual([ids([istanbulBb]), false, []]);
   });
 
+  it('lists each direction by the rule that names it, a rule of no name taking the directions no other names (stage 10, part 4, review)', () => {
+    const istanbulAi = offer({
+      hotel: 'm:8',
+      resort: 'Султанахмет',
+      region: ISTANBUL,
+      price: 1_400,
+      mealClass: 'all_inclusive',
+    });
+    const city: MealScope = { places: ['Стамбул'], meals: ['breakfast'] };
+    const at = (rules: readonly MealScope[], direction: string) => {
+      const scope = aiScope([...COAST, istanbulAi], facts, { ...OPTIONS, meals: rules, direction });
+      if (scope.kind !== 'offers') throw new Error(`expected offers for ${direction}`);
+      return [ids(scope.offers), scope.mealWidened, [...scope.mealRuled.keys()], scope.mealTold];
+    };
+
+    // The beach all inclusive, Istanbul on breakfasts: each by its own rule.
+    expect(at([RULE, city], 'Кемер')).toEqual([
+      ids([kemerAi, kemerUai]),
+      false,
+      ['m:3', 'm:4'],
+      RULE.meals,
+    ]);
+    expect(at([RULE, city], 'Стамбул')).toEqual([ids([istanbulBb]), false, ['m:1'], ['breakfast']]);
+    // A rule of the whole country holds the directions no other names.
+    const rest: MealScope = { places: [], meals: ['half_board', 'full_board'] };
+    expect(at([city, rest], 'Сиде')).toEqual([
+      ids([sideHb]),
+      false,
+      ['m:5'],
+      ['half_board', 'full_board'],
+    ]);
+    expect(at([city, rest], 'Кемер')).toEqual([
+      ids([kemerBb, kemerAiOnBb, kemerAi, kemerUai]),
+      true,
+      [],
+      ['half_board', 'full_board'],
+    ]);
+    // No rule for a direction and none for the whole country: it is as it is.
+    expect(at([city], 'Кемер')).toEqual([
+      ids([kemerBb, kemerAiOnBb, kemerAi, kemerUai]),
+      false,
+      [],
+      [],
+    ]);
+  });
+
   it('takes every direction of the country when the rule names none, each on its own', () => {
     const scope = aiScope(COAST, facts, {
       ...OPTIONS,
-      meals: { places: [], meals: RULE.meals },
+      meals: [{ places: [], meals: RULE.meals }],
       resortsNamed: true,
     });
 
@@ -540,7 +586,7 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
       { ...kemerBb, id: 'u:1', region: null },
       { ...kemerAi, id: 'u:2', region: null },
     ];
-    const scope = aiScope(unplaced, facts, { ...OPTIONS, meals: RULE });
+    const scope = aiScope(unplaced, facts, { ...OPTIONS, meals: [RULE] });
     expect(scope.kind === 'offers' && [ids(scope.offers), scope.mealWidened]).toEqual([
       ['u:1', 'u:2'],
       false,
@@ -561,7 +607,7 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
       ...OPTIONS,
       newYear: true,
       direction: 'Кемер',
-      meals: RULE,
+      meals: [RULE],
     });
 
     expect(scope.kind === 'offers' && [ids(scope.offers), ids(scope.beforeNewYear)]).toEqual([
@@ -606,14 +652,20 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
       places: ['Алания', 'Анталия', 'Белек', 'Кемер', 'Сиде'],
       meals: ['all_inclusive', 'ultra_all_inclusive'],
     };
-    expect(mealRuleOf(undefined, 'Турция')).toEqual(beach);
-    expect(mealRuleOf(0, 'турция')).toEqual(beach);
-    expect(mealRuleOf(undefined, 'ОАЭ')).toBeNull();
-    expect(mealRuleOf({ rules: 'Египет: AI\nТурция: BB' }, 'Турция')).toEqual({
-      places: [],
-      meals: ['breakfast'],
-    });
-    expect(mealRuleOf({ rules: '' }, 'Турция')).toBeNull();
+    expect(mealRulesOf(undefined, 'Турция')).toEqual([beach]);
+    expect(mealRulesOf(0, 'турция')).toEqual([beach]);
+    expect(mealRulesOf(undefined, 'ОАЭ')).toEqual([]);
+    expect(mealRulesOf({ rules: 'Египет: AI\nТурция: BB' }, 'Турция')).toEqual([
+      { places: [], meals: ['breakfast'] },
+    ]);
+    expect(mealRulesOf({ rules: '' }, 'Турция')).toEqual([]);
+    // Every rule of the country, in the order written (the beach and the city).
+    expect(
+      mealRulesOf({ rules: 'Турция (Кемер): AI\nЕгипет: BB\nТурция (Стамбул): завтрак' }, 'Турция'),
+    ).toEqual([
+      { places: ['Кемер'], meals: ['all_inclusive'] },
+      { places: ['Стамбул'], meals: ['breakfast'] },
+    ]);
 
     expect(asksDirection(undefined, 'Шри-Ланка')).toBe(false);
     expect(asksDirection(undefined, 'Шри Ланка')).toBe(false);

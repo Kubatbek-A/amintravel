@@ -472,9 +472,12 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     const widened = await toolsFinding({
       ...resultsOf([OFFER]),
       mealWidened: true,
+      defaultMeal: ['all_inclusive', 'ultra_all_inclusive'],
     } as AiSearchResults).call('search_tours', search, context);
-    expect(widened.output).toMatchObject({ meal_widened: true });
-    expect(widened.output).not.toHaveProperty('default_meal');
+    expect(widened.output).toMatchObject({
+      meal_widened: true,
+      default_meal: 'всё включено (AI), ультра всё включено (UAI)',
+    });
 
     const definition = toolsFinding(resultsOf([])).definitions.find(
       (one) => one.name === 'search_tours',

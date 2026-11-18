@@ -32,9 +32,64 @@ describe('the classes of meal (stage 10, part 4)', () => {
     expect(mealClassOf('XX', 'MAIN', 'RAIL')).toBeNull();
     expect(MEAL_CLASSES).toHaveLength(6);
   });
+
+  it('classes the live names of a meal by their words when no group tells (stage 10, part 4, review)', () => {
+    const names: readonly (readonly [string, string])[] = [
+      ['ULTRA AI', 'ultra_all_inclusive'],
+      ['UAI 24', 'ultra_all_inclusive'],
+      ['Ультра всё включено', 'ultra_all_inclusive'],
+      ['HAI', 'all_inclusive'],
+      ['HCAI', 'all_inclusive'],
+      ['AEAI', 'all_inclusive'],
+      ['LAI', 'all_inclusive'],
+      ['DUAI', 'all_inclusive'],
+      ['MAI', 'all_inclusive'],
+      ['PAI', 'all_inclusive'],
+      ['AI LIGHT', 'all_inclusive'],
+      ['ALL INCLUSIVE NON ALCOHOLIC', 'all_inclusive'],
+      ['Завтрак и ужин', 'half_board'],
+      ['Завтраки + ужин', 'half_board'],
+      ['полу-пансион', 'half_board'],
+      ['HB+ (DINNER)', 'half_board'],
+      ['Полный пансион', 'full_board'],
+      ['Завтрак шведский стол', 'breakfast'],
+      ['RO/BB', 'breakfast'],
+      ['Нет питания', 'room_only'],
+      ['Питание не включено', 'room_only'],
+      ['ONLY BED', 'room_only'],
+      ['OB (ONLY BED)', 'room_only'],
+      ['RO (без питания)', 'room_only'],
+    ];
+    expect(names.map(([name]) => [name, mealClassOf(null, name)])).toEqual(names);
+  });
 });
 
 describe('the rules of the meal of a list (stage 10, part 4)', () => {
+  it('reads two rules of a country when they name other directions, and a whole country beside', () => {
+    expect(
+      parseMealRules(
+        'Турция (Алания, Анталия, Белек, Кемер, Сиде): всё включено и выше\nТурция (Стамбул): завтрак',
+      ).rules.map(({ country, places, meals }) => [country, places, meals.length]),
+    ).toEqual([
+      ['Турция', ['Алания', 'Анталия', 'Белек', 'Кемер', 'Сиде'], 2],
+      ['Турция', ['Стамбул'], 1],
+    ]);
+    expect(parseMealRules('Турция (Кемер): AI\nтурция: завтрак')).toMatchObject({
+      rules: [{ places: ['Кемер'] }, { places: [] }],
+      errors: [],
+    });
+  });
+
+  it('refuses a direction named in two lines of a country and two lines of a whole country, with the numbers of the lines', () => {
+    expect(
+      parseMealRules('Турция (Кемер, Белек): AI\nЕгипет: AI\nтурция (Стамбул, кемер): завтрак')
+        .errors,
+    ).toEqual(['Строка 3: направление «кемер» уже есть в строке 1']);
+    expect(parseMealRules('Турция: AI\nТурция: завтрак').errors).toEqual([
+      'Строка 2: вся страна «Турция» уже есть в строке 1',
+    ]);
+  });
+
   it('reads the default: the beach of Turkey all inclusive and more', () => {
     expect(parseMealRules(SETTINGS['search.defaultMeals'].default.rules)).toEqual({
       rules: [
