@@ -5,7 +5,7 @@ import {
   type TestChatTurn,
   type UsageResponse,
 } from '@amin/contracts';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AT, signedIn } from '../test/conversations.js';
 import type { FetchMock } from '../test/fetch-mock.js';
@@ -173,6 +173,43 @@ describe('the test chat of the «AI» section', () => {
     expect(
       screen.getByText('AI создал бы заявку на №1 (имя: Асан) — дальше отвечал бы менеджер.'),
     ).toBeInTheDocument();
+  });
+
+  it('sends the message on Enter, as the button does', async () => {
+    const { api, user } = await openTestChat();
+    api.on('POST', '/test-chat/turns', { status: 202, body: { id: TURN_1, status: 'queued' } });
+    api.on('GET', `/test-chat/turns/${TURN_1}`, {
+      status: 200,
+      body: done(TURN_1, 'Нашёл 2 варианта: №1 и №2'),
+    });
+    const field = screen.getByRole('textbox', { name: 'Сообщение клиента' });
+    expect(field).toHaveAttribute(
+      'placeholder',
+      'Напишите как клиент — Enter отправляет, Shift+Enter — новая строка',
+    );
+
+    await user.type(field, 'Хочу в Турцию{Enter}');
+
+    expect(await screen.findByText('Нашёл 2 варианта: №1 и №2')).toBeInTheDocument();
+    expect(posts(api).map((call) => call.body)).toEqual([
+      { messages: [{ author: 'customer', text: 'Хочу в Турцию', voice: false }], shown: [] },
+    ]);
+  });
+
+  it('starts a new line on Shift+Enter, and sends nothing empty or composing on Enter', async () => {
+    const { api, user } = await openTestChat();
+    const field = screen.getByRole('textbox', { name: 'Сообщение клиента' });
+
+    await user.type(field, '   {Enter}');
+    expect(field).toHaveValue('   ');
+    await user.clear(field);
+    await user.type(field, 'Первая{Shift>}{Enter}{/Shift}вторая');
+    expect(field).toHaveValue('Первая\nвторая');
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(field, { key: 'Enter', keyCode: 229 });
+
+    expect(field).toHaveValue('Первая\nвторая');
+    expect(posts(api)).toEqual([]);
   });
 
   it('waits while the turn runs, asking again, and marks a voice message', async () => {

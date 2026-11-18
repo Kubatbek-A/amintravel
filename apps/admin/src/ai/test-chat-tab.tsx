@@ -24,11 +24,12 @@ import {
 import { IconRefresh } from '@tabler/icons-react';
 import { queryOptions, useMutation, useQueries } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { getTestTurn, startTestTurn } from '../api/test-chat.js';
+import { sendsOnEnter } from '../conversations/composer-keys.js';
 import { formatDecimal } from '../format.js';
 import { Page } from '../ui/page.js';
 import { dollars } from './ai-text.js';
@@ -295,11 +296,21 @@ export function TestChatTab() {
   });
   const busy = send.isPending || waiting;
 
-  const onSubmit = (event: FormEvent) => {
-    event.preventDefault();
+  // Enter and the button send alike: nothing empty, nothing while a turn is under way.
+  const submit = () => {
     const trimmed = text.trim();
     if (trimmed === '' || busy) return;
     send.mutate({ author: 'customer', text: trimmed, voice });
+  };
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    submit();
+  };
+  // Enter sends, Shift+Enter is a new line, as in the field of a reply (the owner, 2026-11-19).
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!sendsOnEnter(event)) return;
+    event.preventDefault();
+    submit();
   };
   const restart = () => {
     setTurns([]);
@@ -359,6 +370,7 @@ export function TestChatTab() {
                 maxLength={TEST_CHAT_TEXT_MAX}
                 value={text}
                 onChange={(event) => setText(event.currentTarget.value)}
+                onKeyDown={onKeyDown}
                 disabled={busy}
                 style={{ flex: 1 }}
               />
