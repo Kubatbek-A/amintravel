@@ -223,7 +223,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: `TBD`.
+Настоящий вывод: `a899df1`.
 
 ---
 ### Task 2: Другой город — не сразу и без переспроса; справка о Хайнане; шаблон предупреждения
@@ -288,7 +288,7 @@ pnpm exec prettier --write apps/api/src/ai/ai-list-flights.spec.ts apps/api/src/
 pnpm vitest run packages/contracts/src/settings.spec.ts apps/api/src/ai/ai-list-flights.spec.ts apps/api/src/ai/eval/ai-eval-flights.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -8
 ```
 
-Expected: FAIL — умолчание справки, правило, описание и шаблон прежние. Настоящий вывод: `edited`; `TBD`.
+Expected: FAIL — умолчание справки, правило, описание и шаблон прежние. Настоящий вывод: `edited`; `Tests  4 failed | 120 passed (124)` — два теста умолчаний `settings.spec.ts`, слова правила и описания (`ai-list-flights.spec.ts`), шаблон предупреждения (`ai-eval-flights.spec.ts`).
 
 - [ ] **Step 2: Правило, описания, справка, шаблон**
 
@@ -337,7 +337,7 @@ PY
 pnpm exec prettier --write apps/api/src/ai/ai-context.ts apps/api/src/ai/ai-tools.ts packages/contracts/src/settings.ts apps/api/src/ai/eval/eval-scenarios.ts > /dev/null
 ```
 
-Expected: `edited`. Настоящий вывод: `TBD`.
+Expected: `edited`. Настоящий вывод: `edited`.
 
 - [ ] **Step 3: Проверить и измерить текст для модели**
 
@@ -366,7 +366,7 @@ for (const ref of ['main', 'work']) {
 JS
 ```
 
-Expected: PASS, `types-ok`; числа знаков. Настоящий вывод: `TBD`.
+Expected: PASS, `types-ok`; числа знаков. Настоящий вывод: `Test Files  68 passed (68)`, `Tests  782 passed (782)`; `types-ok`. Знаки: `main AI_RULES 17935 search_tours 7123 get_search_options 412 suggest_destinations 1970 seasonNotes 598`; `work AI_RULES 18026 search_tours 7186 get_search_options 410 suggest_destinations 1931 seasonNotes 735` — `AI_RULES` +91, `search_tours` +63, `get_search_options` −2, `suggest_destinations` −39 (задача 1 и эта): текст для модели всего +113; умолчание справки +137 (данные настройки, идут в ответах `get_search_options` и `suggest_destinations`).
 
 - [ ] **Step 4: Коммит**
 
