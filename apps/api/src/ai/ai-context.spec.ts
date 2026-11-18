@@ -536,7 +536,10 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
       'Взрослых трое или больше (дети не в счёт), а всех вместе не больше пяти',
     );
     expect(AI_RULES).toContain('жить всем в одном номере или в разных');
-    expect(AI_RULES).toContain('цену «за два номера» не называй');
+    // Stage 10, part 13: «в разных» — the search of the rooms, not the manager.
+    expect(AI_RULES).toContain('Хотят в разных — снова search_tours с rooms');
+    expect(AI_RULES).toContain('сам не складывай и не дели');
+    expect(AI_RULES).not.toContain('расчёт на несколько номеров сделает менеджер');
     // Correction 6: a reason from the fields of the variant, tied to the customer's words.
     expect(AI_RULES).toContain(
       'Совет к подборке: один-два номера, у каждого — причина из полей именно этого варианта',

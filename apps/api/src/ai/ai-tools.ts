@@ -116,9 +116,22 @@ import {
   listedChoiceLine,
   listTextsOf,
   offerList,
+  partyWords,
   twoInRoom,
 } from './offer-list.js';
 import { PromptsStore } from './prompts-store.js';
+import {
+  combineRooms,
+  distinctParties,
+  partyKey,
+  ROOM_OFFERS_MAX,
+  ROOMS_MAX,
+  ROOMS_MIN,
+  roomsHotelOf,
+  roomsList,
+  roomsOf,
+  roomsProblem,
+} from './room-search.js';
 import { functionTool } from './tool-schema.js';
 import { replyPromiseAt } from './work-hours.js';
 
@@ -473,6 +486,20 @@ const SearchToursInput = z.object({
     .boolean()
     .describe(
       'Клиент согласился посмотреть варианты дешевле после cheapest_other: тот же поиск, список от самого дешёвого; только в этом поиске',
+    ),
+  // Stage 10, part 13: last, the cache of the prompt resets once.
+  rooms: z
+    .array(
+      z.object({
+        adults: z.int().min(1).max(SEARCH_MAX_ADULTS),
+        children_ages: z.array(z.int().min(0).max(SEARCH_MAX_CHILD_AGE)).max(SEARCH_MAX_CHILDREN),
+      }),
+    )
+    .min(ROOMS_MIN)
+    .max(ROOMS_MAX)
+    .nullable()
+    .describe(
+      'Компания в разных номерах (правила): кто в каком номере, все вместе — весь состав; иначе null',
     ),
 });
 
@@ -935,8 +962,26 @@ function includesOf(
  * `over_new_year` when the night of the New Year is in the trip (stage 9, part 3: «на Новый год»
  * gave departures with the return before it — the code tells, not the model).
  */
+/**
+ * The rooms of a variant of several rooms as the model reads them (stage 10, part 13): the party,
+ * the room, the meal and the price of each; `price` of the variant is their sum. None of one room.
+ */
+const roomsView = (offer: ShownOffer): { rooms?: Record<string, string>[] } => {
+  const parts = roomsOf(offer.raw);
+  return parts === undefined
+    ? {}
+    : {
+        rooms: parts.map((part) => ({
+          party: partyWords(part.adults, part.childrenAges),
+          room: plain(part.room, 80),
+          meal: plain(part.meal, 40),
+          price: formatMoney(part.price, part.currency),
+        })),
+      };
+};
 const listedView = (offer: ShownOffer) => ({
   ...shownView(offer),
+  ...roomsView(offer),
   ...departureTimeOf(offer),
   ...(spansNewYear(offer.checkIn, offer.nights) ? { over_new_year: true } : {}),
 });
@@ -1056,6 +1101,18 @@ const allFailed = (found: { suppliers: readonly { outcome: string }[] }): boolea
 /** The links of the hotels of the results, by the id of the offer: the customer's list. */
 const linksOf = (offers: readonly { id: string; hotelLink: string | null }[]) =>
   new Map(offers.map((offer) => [offer.id, offer.hotelLink]));
+
+/**
+ * search_tours of several rooms (stage 10, part 13): a room's search failed — no sums; no hotel
+ * with every room.
+ */
+export const ROOMS_FAILED =
+  'Не удалось собрать номера: поиск одного из номеров не ответил. Скажи клиенту честно, что посчитать номера сейчас не получилось, и предложи повторить поиск или передать менеджеру; цену одного номера за цену всех не называй.';
+export const ROOMS_NOT_MATCHED =
+  'Ни в одном отеле на эти даты нет сразу всех номеров: скажи об этом и предложи другие даты, другое деление по номерам или один номер на всех.';
+
+export const ROOMS_VARIANTS =
+  'У этого варианта несколько номеров, и поставщик не знает вариантов «всех в одном номере». Другие номера и питание — новый search_tours с rooms (и meals); не получится — уточнит менеджер. Цену другого номера не называй.';
 
 /** The tool the model chooses the list of a search with (stage 9, part 7). */
 export const CHOOSE_OFFERS = 'choose_offers';
@@ -1252,7 +1309,12 @@ export class AiTools {
       Partial<
         Pick<
           SearchService,
-          'datePrices' | 'departuresTo' | 'aiList' | 'countriesOfPlace' | 'emptyLook'
+          | 'datePrices'
+          | 'departuresTo'
+          | 'aiList'
+          | 'countriesOfPlace'
+          | 'emptyLook'
+          | 'searchOffers'
         >
       >,
     @Inject(SearchOptionsService) private readonly options: Pick<SearchOptionsService, 'options'>,
@@ -1995,6 +2057,8 @@ export class AiTools {
           const issue = query.error.issues[0]!;
           return badRequest(searchField(issue.path), issue.message);
         }
+        // A company in several rooms (stage 10, part 13); none — the search as before.
+        if (input.rooms !== null) return this.#roomsSearch(input, query.data, context);
         const [pageSize, modelPicks, requestLimit] = await Promise.all([
           this.settings.get('search.offersForAi'),
           this.settings.get('search.modelPicks'),
@@ -2180,6 +2244,180 @@ export class AiTools {
   }
 
   /**
+   * search_tours of a company in several rooms (stage 10, part 13; the agency's correction 5): the
+   * search of each party of a room — rooms alike once — at once, without the budget; the offers of
+   * each (ROOM_OFFERS_MAX, by price) put together by hotel, date, nights and meal (combineRooms),
+   * the budget applied to the sum; the list — the cheapest, the agency's hotels, then by price —
+   * stored as a search of its own (aiList), each variant the first room's offer with the rooms in
+   * its `raw`. A search that failed or is not to be had: rooms_failed, no sums; no hotel with every
+   * room: nothing_found, rooms_not_matched. The flights of the list are not asked: the requests
+   * went to the rooms.
+   */
+  async #roomsSearch(
+    input: z.output<typeof SearchToursInput>,
+    query: SearchQuery,
+    context: ToolContext,
+  ): Promise<ToolOutcome> {
+    const rooms = (input.rooms ?? []).map((room) => ({
+      adults: room.adults,
+      childrenAges: room.children_ages,
+    }));
+    const problem = roomsProblem(rooms, query.adults, query.childrenAges);
+    if (problem !== null) return badRequest('rooms', problem);
+    const searchOffers = this.search.searchOffers?.bind(this.search);
+    const aiList = this.search.aiList?.bind(this.search);
+    if (searchOffers === undefined || aiList === undefined) {
+      return failed('rooms_failed', { message: ROOMS_FAILED });
+    }
+    const [pageSize, rates] = await Promise.all([
+      this.settings.get('search.offersForAi'),
+      this.settings.get('business.kgsRates'),
+    ]);
+    const parties = distinctParties(rooms);
+    const { budget, ...whole } = query;
+    let found: AiSearchResponse[];
+    try {
+      found = await Promise.all(
+        parties.map((party) =>
+          this.search.search(
+            { ...whole, adults: party.adults, childrenAges: [...party.childrenAges] },
+            {
+              conversationId: context.conversationId,
+              pageSize,
+              forAi: true,
+              ...(input.new_year ? { newYear: true } : {}),
+              ...(input.direction === null ? {} : { direction: input.direction }),
+              ...(input.destination === null ? {} : { destination: input.destination }),
+            },
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!(error instanceof SearchQueryError)) throw error;
+      const issue = error.issues[0];
+      return badRequest(searchField(issue?.path ?? []), issue?.message ?? 'Invalid request');
+    }
+    const unknown = found.find((one) => one.kind === 'unknown');
+    if (unknown?.kind === 'unknown') {
+      return {
+        output: {
+          status: 'unknown_name',
+          field: searchField([unknown.field]),
+          values: unknown.values,
+          options: unknown.options.slice(0, UNKNOWN_OPTIONS_FOR_AI),
+        },
+      };
+    }
+    const results = found.filter((one): one is AiSearchResults => one.kind === 'results');
+    if (results.length !== found.length || results.some(allFailed)) {
+      return failed('rooms_failed', { message: ROOMS_FAILED });
+    }
+    const first = results[0]!;
+    // The customer chooses the direction of the country first (stage 10, part 3).
+    if (first.directions !== undefined) {
+      const shown = await settingOf(this.settings, 'search.directionsShown');
+      return {
+        output: {
+          status: 'choose_direction',
+          directions: first.directions.slice(0, shown).map(directionView),
+          message: DIRECTION_ASK,
+        },
+      };
+    }
+    const offersOf = new Map(
+      await Promise.all(
+        results.map(
+          async (one, at) =>
+            [
+              partyKey(parties[at]!),
+              await searchOffers(one.searchId, ROOM_OFFERS_MAX, {
+                ...(input.new_year ? { newYear: true } : {}),
+                direction: input.direction,
+                destination: input.destination,
+              }),
+            ] as const,
+        ),
+      ),
+    );
+    // The agency's hotels of the searches, and what the agency says of them (stage 10, part 1).
+    const agency = new Set<string>();
+    const notes = new Map<string, string>();
+    results.forEach((one, at) => {
+      for (const offer of offersOf.get(partyKey(parties[at]!)) ?? []) {
+        const note = one.agencyNotes?.[offer.id];
+        if (one.picks?.[offer.id] !== 'agency_pick' && note === undefined) continue;
+        agency.add(roomsHotelOf(offer));
+        if (note !== undefined && !notes.has(roomsHotelOf(offer))) {
+          notes.set(roomsHotelOf(offer), note);
+        }
+      }
+    });
+    const partial = results.some((one) => one.partial);
+    const combos = combineRooms(
+      rooms,
+      offersOf,
+      { adults: query.adults, childrenAges: query.childrenAges },
+      budget,
+      rates,
+    );
+    if (combos.length === 0) {
+      return {
+        output: {
+          status: 'nothing_found',
+          found: 0,
+          partial,
+          rooms_not_matched: true,
+          message: ROOMS_NOT_MATCHED,
+        },
+      };
+    }
+    const picked = roomsList(combos, pageSize, agency);
+    const listed = await aiList(first.searchId, picked, {
+      conversationId: context.conversationId,
+      own: true,
+    });
+    const picks: Record<string, OfferPickReason> = {};
+    const agencyNotes: Record<string, string> = {};
+    for (const offer of picked) {
+      const hotel = roomsHotelOf(offer);
+      picks[offer.id] =
+        offer === combos[0] ? 'cheapest' : agency.has(hotel) ? 'agency_pick' : 'more';
+      const note = notes.get(hotel);
+      if (note !== undefined) agencyNotes[offer.id] = note;
+    }
+    const links =
+      (await this.links.linksFor?.(listed)) ?? new Map<string, { hotel: string | null }>();
+    const shown = await this.#showList(
+      listed.map((offer) => ({ id: offer.id, hotelLink: links.get(offer.id)?.hotel ?? null })),
+      {
+        picks,
+        agencyNotes,
+        source: new Map(listed.map((offer, at) => [offer.id, picked[at]!.id])),
+      },
+      {
+        conversationId: context.conversationId,
+        ...(context.channel === undefined ? {} : { channel: context.channel }),
+        destination: first.direction ?? input.destination,
+        query,
+        departure: query.departure,
+        flights: { ask: false },
+      },
+    );
+    const { offers, ...rest } = listOutput(shown);
+    return {
+      output: {
+        status: 'found',
+        found: combos.length,
+        partial,
+        rooms: rooms.length,
+        offers,
+        ...rest,
+      },
+      ...(shown.list === undefined ? {} : { list: shown.list }),
+    };
+  }
+
+  /**
    * The details of an offer the conversation was shown (stage 4, part 2), with the facts of the card
    * of a tour a customer asks about and the supplier's description of the hotel (stage 5, part 6):
    * data in the output of the function, cut and on one line each. Never the terms of cancellation,
@@ -2226,6 +2464,7 @@ export class AiTools {
           output: {
             status: 'found',
             ...shownView(offer),
+            ...roomsView(offer),
             check_out: raw.checkOut ?? null,
             hotel_nights: raw.hotelNights ?? null,
             nights_difference: nightsNote(offer.nights, raw.hotelNights),
@@ -2571,6 +2810,15 @@ export class AiTools {
           return failed('unknown_offer', {
             message: 'Этому клиенту не показывали предложение с таким номером',
           });
+        }
+        // A variant of several rooms: the supplier knows only one room for the whole party.
+        if (roomsOf(offer.raw) !== undefined) {
+          return {
+            output: {
+              status: 'several_rooms',
+              message: ROOMS_VARIANTS,
+            },
+          };
         }
         const stopped = await this.#offerStopped(offer);
         if (stopped !== undefined) return stopped;

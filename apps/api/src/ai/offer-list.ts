@@ -21,6 +21,7 @@ import {
   supplierCase,
 } from './ai-format.js';
 import { offerLabel, type ShownOffer } from './conversation-offers.js';
+import { type RoomPart, roomsOf } from './room-search.js';
 import { splitText } from '../channels/instagram/instagram-text.js';
 
 /*
@@ -270,12 +271,31 @@ function hotelTitle(offer: ListedOffer, texts: ListTexts): string {
 }
 
 /** «BB    Deluxe Twin bed Room / DBL+EXB»: the meal, the room and the placement of the supplier. */
-function roomLine(offer: ListedOffer, placement: string | undefined): string {
+function roomLine(
+  offer: Pick<ListedOffer, 'meal' | 'room'>,
+  placement: string | undefined,
+): string {
   const meal = supplierCase(plain(offer.meal, 40));
   const stay = [roomForAi(offer.room), placementForAi(placement)]
     .filter((part) => part !== null && part !== '')
     .join(' / ');
   return [meal, stay].filter((part) => part !== '').join(ROOM_GAP);
+}
+
+/** The mark of a room of a variant of several rooms (stage 10, part 13). */
+const ROOM_MARK = '🛏';
+
+/** «🛏 2 взрослых: Standard Room, BB — 1 000 USD»: a room of a variant of several rooms. */
+function roomPartLine(part: RoomPart): string {
+  const stay = [roomForAi(part.room), supplierCase(plain(part.meal, 40))]
+    .filter((one) => one !== '')
+    .join(', ');
+  return `${ROOM_MARK} ${partyWords(part.adults, part.childrenAges)}: ${stay} — ${formatMoney(part.price, part.currency)}`;
+}
+
+/** «Всего за 2 номера: 2 100 USD»: the price of a variant of several rooms, the code's sum. */
+function roomsTotal(count: number, offer: Pick<ListedOffer, 'price' | 'currency'>): string {
+  return `Всего за ${count} ${plural(count, 'номер', 'номера', 'номеров')}: ${formatMoney(offer.price, offer.currency)}`;
 }
 
 /** The dates and nights of an offer: the departure, the return, the nights of the tour and the hotel. */
@@ -320,7 +340,13 @@ export function offerListText(input: OfferListInput): string {
     };
   });
   const oneStay = new Set(stays.map(stayKey)).size === 1;
-  const oneMeal = new Set(offers.map((offer) => supplierCase(plain(offer.meal, 40)))).size === 1;
+  // The meals of the rooms of a variant of several rooms too (stage 10, part 13).
+  const oneMeal =
+    new Set(
+      offers
+        .flatMap((offer) => roomsOf(offer.raw)?.map((part) => part.meal) ?? [offer.meal])
+        .map((meal) => supplierCase(plain(meal, 40))),
+    ).size === 1;
   const departure = input.departure?.trim() ? fromCity(input.departure) : null;
 
   const lines: string[] = [];
@@ -356,11 +382,16 @@ export function offerListText(input: OfferListInput): string {
 
   for (const [at, offer] of offers.entries()) {
     const room = roomLine(offer, raws[at]!.placement);
+    // The rooms of a variant of several rooms (stage 10, part 13): a line each, and their sum.
+    const parts = input.kind === 'hotels' ? roomsOf(offer.raw) : undefined;
     lines.push('');
     if (input.kind === 'variants') {
       lines.push(`${offerLabel(offer.index)} ${room}`);
     } else {
-      lines.push(`${offerLabel(offer.index)} ${hotelTitle(offer, texts)}`, room);
+      lines.push(
+        `${offerLabel(offer.index)} ${hotelTitle(offer, texts)}`,
+        ...(parts === undefined ? [room] : parts.map(roomPartLine)),
+      );
       // Why the variant suits a family, and the cheaper one of the hotel (stage 9, part 6b).
       const choice = input.choices?.[offer.id];
       const told = choice === undefined ? null : choiceLine(offer, choice, texts.ownBedFrom);
@@ -379,7 +410,11 @@ export function offerListText(input: OfferListInput): string {
     // The airline of each tour when they differ (part 5i — the owner: «сразу указывал перелёты»).
     const ownAirline = airline === undefined ? airlineOf(raws[at]!.tour) : undefined;
     if (ownAirline !== undefined) lines.push(`✈️ ${ownAirline}`);
-    lines.push(formatMoney(offer.price, offer.currency));
+    lines.push(
+      parts === undefined
+        ? formatMoney(offer.price, offer.currency)
+        : roomsTotal(parts.length, offer),
+    );
     const rating = input.kind === 'hotels' ? input.ratings?.get(offer.id) : undefined;
     if (rating !== undefined) lines.push(ratingLine(rating));
     if (input.kind === 'hotels') {
@@ -525,19 +560,34 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     const choice = withChoice ? input.choices?.[offer.id] : undefined;
     const told = choice === undefined ? null : choiceLine(offer, choice, texts.ownBedFrom);
     const beach = beachLineText(input.beachLines?.[offer.id]);
+    // A variant of several rooms (stage 10, part 13): a short line a room, the meal in it when
+    // the rooms differ in it, and the sum.
+    const parts = roomsOf(offer.raw);
+    const oneMeal = parts === undefined || new Set(parts.map((part) => part.meal)).size === 1;
+    const partLine = (part: RoomPart): string => {
+      const stay = [
+        ...(oneMeal ? [] : [mealWords(part.meal, texts.meals)]),
+        roomForAi(part.room),
+      ].filter((one) => one !== '');
+      const kids = part.childrenAges.length === 0 ? '' : ` + ${part.childrenAges.length} реб.`;
+      return `${ROOM_MARK} ${part.adults} взр.${kids}: ${stay.join(', ')} — ${formatMoney(part.price, part.currency)}`;
+    };
     return [
       `${offerLabel(offer.index)} ${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` — ${resortWords(resort, texts)}`}`,
       [
         shortDayOf(offer.checkIn),
         ...timeWords(offer),
         `${offer.nights} ${plural(offer.nights, 'ночь', 'ночи', 'ночей')}`,
-        mealWords(offer.meal, texts.meals),
-        ...(room === '' ? [] : [room]),
+        ...(oneMeal ? [mealWords(offer.meal, texts.meals)] : []),
+        ...(room === '' || parts !== undefined ? [] : [room]),
       ].join(', '),
+      ...(parts === undefined ? [] : parts.map(partLine)),
       ...(told === null ? [] : [told]),
       ...(beach === null ? [] : [beach]),
       [
-        formatMoney(offer.price, offer.currency),
+        parts === undefined
+          ? formatMoney(offer.price, offer.currency)
+          : roomsTotal(parts.length, offer),
         ...(rating === undefined ? [] : [`⭐ ${rating.score.toFixed(1).replace('.', ',')}/10`]),
         ...(link === null ? [] : [link]),
       ].join(' · '),

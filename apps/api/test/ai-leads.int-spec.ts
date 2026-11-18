@@ -7,7 +7,9 @@ import { AiLeads } from '../src/ai/ai-leads.js';
 import { ConversationOffers } from '../src/ai/conversation-offers.js';
 import { loadConfig } from '../src/config/config.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
-import { customerIdentities, leadEvents, leads, suppliers } from '../src/db/schema.js';
+import { formatMoney } from '../src/ai/ai-format.js';
+import { ROOMS_RAW_KEY } from '../src/ai/room-search.js';
+import { customerIdentities, leadEvents, leads, offers, suppliers } from '../src/db/schema.js';
 import { LeadFixtures } from './support/lead-fixtures.js';
 
 const runId = randomBytes(3).toString('hex');
@@ -98,6 +100,84 @@ describe('the leads of the AI', () => {
     await pool.end();
   });
 
+  it('rechecks each room of a variant of several rooms, the price the sum, and writes the rooms in the note of the lead (stage 10, part 13)', async () => {
+    /** №1 — a variant of two rooms for four: the offers of №2 and №3 are its rooms. */
+    const roomsShown = async () => {
+      const shown = await shownOffers(3);
+      const part = (offerId: string, room: string) => ({
+        offerId,
+        adults: 2,
+        childrenAges: [],
+        room,
+        meal: 'AI',
+        price: 1_000,
+        currency: 'USD',
+        priceKgs: null,
+      });
+      await db
+        .update(offers)
+        .set({
+          price: 2_000,
+          adults: 4,
+          raw: {
+            [ROOMS_RAW_KEY]: [
+              part(shown.offerIds[1]!, 'Standard'),
+              part(shown.offerIds[2]!, 'Superior'),
+            ],
+          },
+        })
+        .where(eq(offers.id, shown.offerIds[0]!));
+      return shown;
+    };
+    recheck = new FakeRecheck();
+    const same = await roomsShown();
+
+    const outcome = await take(same.conversation.id);
+
+    const [lead] = await leadsOf(same.conversation.id);
+    expect(outcome).toMatchObject({ kind: 'created', recheck: 'same', price: 2_000 });
+    expect([...recheck.asked].sort()).toEqual([same.offerIds[1], same.offerIds[2]].sort());
+    expect(lead).toMatchObject({
+      offerId: same.offerIds[0],
+      priceAtSearch: 2_000,
+      priceAtRecheck: 2_000,
+      recheckStatus: 'same',
+      note: [
+        `Номера (2), всего ${formatMoney(2_000, 'USD')}:`,
+        `1) 2 взрослых — Standard, AI — ${formatMoney(1_000, 'USD')}`,
+        `2) 2 взрослых — Superior, AI — ${formatMoney(1_000, 'USD')}`,
+      ].join('\n'),
+    });
+
+    // A new price of a room: the sum is asked of the customer first.
+    recheck = new FakeRecheck();
+    recheck.status = 'changed';
+    recheck.newPrice = 1_100;
+    const changed = await roomsShown();
+    expect(await take(changed.conversation.id)).toEqual({
+      kind: 'price_changed',
+      price: 2_000,
+      currency: 'USD',
+      newPrice: 2_200,
+      newPriceKgs: 192_500,
+    });
+    expect(await take(changed.conversation.id, '№1', formatMoney(2_200, 'USD'))).toMatchObject({
+      kind: 'created',
+      recheck: 'changed',
+      price: 2_200,
+    });
+    const [agreed] = await leadsOf(changed.conversation.id);
+    expect(agreed!.note).toContain(
+      `Номера (2), всего ${formatMoney(2_200, 'USD')} (после перепроверки; цены номеров — при подборе):`,
+    );
+
+    // A room gone: no lead.
+    recheck = new FakeRecheck();
+    recheck.status = 'unavailable';
+    const gone = await roomsShown();
+    expect(await take(gone.conversation.id)).toEqual({ kind: 'unavailable' });
+  });
+
   it('makes a lead of an offer at the same price, with the phone of the channel and its first event', async () => {
     recheck = new FakeRecheck();
     recheck.newPrice = 1_001;
@@ -127,6 +207,7 @@ describe('the leads of the AI', () => {
       customerName: 'Айгуль',
       phone,
       assignedManagerId: null,
+      note: null,
     });
     expect(recheck.asked).toEqual([offerIds[1]]);
     expect(

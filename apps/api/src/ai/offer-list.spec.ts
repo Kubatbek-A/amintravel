@@ -18,6 +18,7 @@ import {
   ratingLine,
   PRICE_LINE,
 } from './offer-list.js';
+import { ROOMS_RAW_KEY } from './room-search.js';
 
 /** An offer of a list: the owner's case of 2026-10-28 (Хайнань from Алматы) unless changed. */
 const offer = (extra: Partial<ListedOffer> = {}): ListedOffer => ({
@@ -806,5 +807,69 @@ describe('the line of the beach under a hotel of the agency (stage 10, part 7)',
 
     expect(list!.text).toContain('🏖 2-я линия');
     expect(list!.text.match(/🏖/gu)).toHaveLength(1);
+  });
+});
+
+describe('the list of the variants of several rooms (stage 10, part 13)', () => {
+  const part = (adults: number, room: string, price: number) => ({
+    offerId: `o-${adults}-${price}`,
+    adults,
+    childrenAges: [],
+    room,
+    meal: 'BB',
+    price,
+    currency: 'USD',
+    priceKgs: null,
+  });
+  const rooms = offer({
+    adults: 4,
+    childrenAges: [],
+    price: 2_100,
+    raw: {
+      ...offer().raw,
+      [ROOMS_RAW_KEY]: [part(2, 'Standard Room', 1_000), part(2, 'Superior Room', 1_100)],
+    },
+  });
+
+  it('writes a line a room — the party, the room, the meal, the price — and the sum of the rooms; the head has the whole party', () => {
+    const text = offerListText({
+      kind: 'hotels',
+      offers: [rooms],
+      links: new Map(),
+      place: 'хайнань',
+      departure: 'Алматы',
+    });
+    expect(text).toContain('👫 4 взрослых\n');
+    expect(text).toContain(
+      [
+        '№1 SSAW Boutique Hotel 4* (Дадунхай)',
+        '🛏 2 взрослых: Standard Room, BB — 1 000 USD',
+        '🛏 2 взрослых: Superior Room, BB — 1 100 USD',
+        'Всего за 2 номера: 2 100 USD',
+      ].join('\n'),
+    );
+    expect(text).not.toContain('Deluxe Twin bed Room');
+  });
+
+  it('writes them short in Instagram, the sum before the rating and the link', () => {
+    const list = offerList({
+      kind: 'hotels',
+      offers: [rooms],
+      links: LINKS,
+      ratings: new Map([['ssaw', { score: 9.1, reviews: 10 }]]),
+      place: 'хайнань',
+      departure: 'Алматы',
+      channel: 'instagram',
+    });
+    expect(list?.text).toContain(
+      [
+        '№1 SSAW Boutique Hotel 4★ — Дадунхай',
+        '28.12, 8 ночей, питание на базе завтрака',
+        '🛏 2 взр.: Standard Room — 1 000 USD',
+        '🛏 2 взр.: Superior Room — 1 100 USD',
+        `Всего за 2 номера: 2 100 USD · ⭐ 9,1/10 · ${customerLink(LINKS.get('ssaw'))!}`,
+      ].join('\n'),
+    );
+    expect(list?.text).toContain('Хайнань из Алматы, 4 взрослых');
   });
 });

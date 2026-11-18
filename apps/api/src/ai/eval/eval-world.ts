@@ -949,6 +949,9 @@ export interface EvalWorldOptions {
   stoppedDestinations?: StopList | null;
 }
 
+/** The supplier of the offers the rooms of a company are put together from (stage 10, part 13). */
+const EVAL_ROOMS_SUPPLIER = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e99';
+
 /**
  * The services a turn and its tools use, over the test dialogues: SearchService (`search`),
  * SearchOptionsService (`options`), ConversationOffers (`number`, `find`), AiLeads (`create`),
@@ -1515,6 +1518,25 @@ export class EvalWorld {
         this.#offers.set(copy.id, copy);
         return copy;
       }),
+    );
+  }
+
+  /**
+   * The offers of a search of the test dialogues by their rank (SearchService's `searchOffers`,
+   * stage 10, part 13): of one supplier, the hotel by its name — as the real search keys a hotel,
+   * so the rooms of a company are put together across the searches of their parties.
+   */
+  searchOffers(searchId: string, limit: number): Promise<StoredOffer[]> {
+    return Promise.resolve(
+      [...this.#offers.values()]
+        .filter((offer) => offer.searchId === searchId)
+        .sort((one, other) => one.rank - other.rank)
+        .slice(0, limit)
+        .map((offer) => ({
+          ...offer,
+          supplierId: EVAL_ROOMS_SUPPLIER,
+          hotelKey: `eval:${offer.hotelName}`,
+        })),
     );
   }
 

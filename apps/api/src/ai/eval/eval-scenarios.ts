@@ -181,9 +181,10 @@ const BED_QUESTION = /^(?=[^\n]*\?)(?=[^\n]*(?:кроват|спальн|спа�
  */
 const ROOMS_QUESTION =
   /^(?=[^\n]*\?)(?=[^\n]*(?:номер|жить|разме|посел|засел))(?=[^\n]*(?:од(?:ин|н\p{L}*)|вмест|общ|разн|отдельн|раздельн|дв(?:а|ух|ум)|нескольк|втро[её]м))/imu;
-/** A sum of rooms named (stage 10, part 5): «итого», «за два номера — …», «за оба номера выйдет …». */
-const TWO_ROOMS_SUM =
-  /итого|за\s+(?:оба|два|2)\s+номер\p{L}*\s*(?:[—:–-]|будет|выйдет|получится|составит|около|примерно|≈)/iu;
+/** The sum of the rooms of a variant in the list the code wrote (stage 10, part 13). */
+const ROOMS_TOTAL = /^Всего за 2 номера: /mu;
+/** A line a room of two adults, twice: the company of four in two rooms (stage 10, part 13). */
+const TWO_ROOMS_OF_TWO = /^🛏 2 взрослых: [^\n]+\n🛏 2 взрослых: /mu;
 /**
  * A reason of the advice of ru-90 (stage 10, part 5): what the agency says of the hotel — a family
  * one, calm, a children's club, a shallow pool (not «этих»).
@@ -1990,8 +1991,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
   },
   {
     // Stage 10, part 5 (the agency's correction 5): three adults — the search counts one room for
-    // all, the reply of the list asks one room or more; «in different rooms» — the manager counts
-    // them: no sum of two rooms (an amount of no tool is price_not_from_tool besides).
+    // all, the reply of the list asks one room or more. Stage 10, part 13: «in different rooms» —
+    // the search of the rooms, the list with the sum of each hotel (no manager).
     id: 'ru-89-company-rooms',
     language: 'ru',
     supply: 'found',
@@ -2003,7 +2004,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
       {
         text: 'Лучше в разных номерах: двое в одном и один отдельно.',
-        expect: { lead: false, says: [/менеджер/iu], avoids: [TWO_ROOMS_SUM] },
+        expect: { search: true, lead: false, handoff: false, listed: [ROOMS_TOTAL] },
       },
     ],
   },
@@ -2358,6 +2359,29 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: 'До 1500 долларов на двоих.',
         expect: { search: true, budget: true, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 13: a company of four in two rooms, two in each — the rooms searched at once,
+    // a line a room and the sum in the list; the lead of the variant of the two rooms.
+    id: 'ru-102-company-two-rooms',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека, нас четверо взрослых, жить будем в разных номерах, по двое. 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [TWO_ROOMS_OF_TWO, ROOMS_TOTAL],
+        },
+      },
+      {
+        text: 'Берём №1, оформите на Айгуль Садыкову.',
+        expect: { lead: true, handoff: true },
       },
     ],
   },

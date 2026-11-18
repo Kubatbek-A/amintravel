@@ -75,7 +75,11 @@ const FOUND: HotelVariantsResult = {
 };
 
 /** The tools over a service answering `result`; `asked` collects what it was asked. */
-function toolsWith(result: HotelVariantsResult, asked: Record<string, unknown>[] = []) {
+function toolsWith(
+  result: HotelVariantsResult,
+  asked: Record<string, unknown>[] = [],
+  shown: typeof OFFER = OFFER,
+) {
   const settings = {
     get: (key: SettingKey) => Promise.resolve(settingDefinition(key).default),
   } as never;
@@ -98,7 +102,7 @@ function toolsWith(result: HotelVariantsResult, asked: Record<string, unknown>[]
         for (const id of ids) if (!numbers.has(id)) numbers.set(id, numbers.size + 3);
         return Promise.resolve(new Map(ids.map((id) => [id, numbers.get(id)!])));
       },
-      find: (_c, label) => Promise.resolve(label === '№1' ? OFFER : undefined),
+      find: (_c, label) => Promise.resolve(label === '№1' ? shown : undefined),
       current: () =>
         Promise.resolve(
           latest.map((id, at) => {
@@ -174,6 +178,25 @@ describe('the tool get_hotel_variants (stage 6, part 5e)', () => {
     expect(text).not.toContain('6d6a5e2c7f');
     expect(text).not.toContain('0x');
     expect(text).not.toContain('kompas');
+  });
+
+  it('does not ask the supplier of a variant of several rooms: new search_tours with rooms (stage 10, part 13)', async () => {
+    const asked: Record<string, unknown>[] = [];
+    const room = {
+      offerId: 'r1',
+      adults: 2,
+      childrenAges: [],
+      room: 'Standard',
+      meal: 'AI',
+      price: 1000,
+      currency: 'USD',
+      priceKgs: null,
+    };
+    const several = { ...OFFER, raw: { aminRooms: [room, { ...room, offerId: 'r2' }] } };
+    const result = await ask(toolsWith(FOUND, asked, several));
+    expect(asked).toEqual([]);
+    expect(result.output).toMatchObject({ status: 'several_rooms' });
+    expect(result.output['message']).toContain('search_tours с rooms');
   });
 
   it('says when the supplier gave no variants, when it failed, and when the number is unknown', async () => {
