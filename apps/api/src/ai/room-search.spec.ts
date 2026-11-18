@@ -62,6 +62,16 @@ describe('the rooms of a company (stage 10, part 13)', () => {
     expect(roomsProblem([TWO, ONE], 3, [5])).toMatch(/children/);
   });
 
+  it('does not put the rooms of different tours of one day together', () => {
+    const offers = new Map([
+      [partyKey(TWO), [stored({ id: 'a', raw: { tour: 'T1' }, price: 1000 })]],
+      [partyKey(ONE), [stored({ id: 'c', adults: 1, raw: { tour: 'T2' }, price: 600 })]],
+    ]);
+    expect(combineRooms([TWO, ONE], offers, THREE, undefined, {})).toEqual([]);
+    offers.set(partyKey(ONE), [stored({ id: 'c', adults: 1, raw: { tour: 'T1' }, price: 600 })]);
+    expect(combineRooms([TWO, ONE], offers, THREE, undefined, {})).toHaveLength(1);
+  });
+
   it('searches each party once', () => {
     expect(partyKey({ adults: 2, childrenAges: [9, 3] })).toBe('2|3,9');
     expect(distinctParties([TWO, TWO])).toEqual([TWO]);
@@ -255,6 +265,10 @@ describe('the rooms of a company (stage 10, part 13)', () => {
       status: 'unconfirmed',
       newPrice: null,
     });
+    // A room changed, another not confirmed: the sum is not confirmed (as an ordinary lead's price).
+    expect(
+      recheck({ status: 'changed', newPrice: 1100, newCurrency: 'USD' }, { status: 'unconfirmed' }),
+    ).toMatchObject({ status: 'unconfirmed', newPrice: null });
     expect(recheck({}, { status: 'unavailable' })).toMatchObject({ status: 'unavailable' });
     expect(recheck(undefined, {})).toBeUndefined();
   });

@@ -1,12 +1,13 @@
 import type { Budget, KgsRates, RecheckResponse } from '@amin/contracts';
 import * as z from 'zod';
+import { readOfferRaw } from '../search/offer-details.js';
 import { priceInBudgetCurrency } from '../search/search-results.js';
 import type { StoredOffer } from '../search/search-store.js';
 
 /*
  * The rooms of a company that lives apart (stage 10, part 13; the agency's correction 5 «уточнять,
  * в одном номере или в разных»): each party of a room is searched as a search of its own, and the
- * code puts the rooms of one hotel together — the same supplier, hotel, date, nights and currency;
+ * code puts the rooms of one hotel together — the same supplier, hotel, date, nights, tour and currency;
  * the same meal in every room when the hotel has one, else the cheapest room of each; the price
  * the sum. A hotel without a room for every party is not shown. Pure functions.
  */
@@ -140,7 +141,7 @@ export function combineRooms(
   const groups = new Map<string, Map<string, StoredOffer[]>>();
   for (const [key, offers] of offersOf) {
     for (const offer of offers) {
-      const at = `${offer.supplierId}|${hotelOf(offer)}|${offer.checkIn}|${offer.nights}|${offer.currency}`;
+      const at = `${offer.supplierId}|${hotelOf(offer)}|${offer.checkIn}|${offer.nights}|${offer.currency}|${readOfferRaw(offer.raw).tour ?? ''}`;
       const group = groups.get(at) ?? new Map<string, StoredOffer[]>();
       groups.set(at, group);
       group.set(key, [...(group.get(key) ?? []), offer]);
@@ -249,7 +250,8 @@ export function roomsRecheck(
     one.status === 'same' ? (one.newPriceKgs ?? parts[at]!.priceKgs) : one.newPriceKgs,
   );
   const changed = all.some((one) => one.status === 'changed' && one.newPrice !== null);
-  if (!changed && known.some((one) => one === null)) {
+  // A room not confirmed makes the sum unconfirmed, as the price of an ordinary lead (stage 10, part 13).
+  if (known.some((one) => one === null)) {
     return { ...base, status: 'unconfirmed', ...none };
   }
   return {
