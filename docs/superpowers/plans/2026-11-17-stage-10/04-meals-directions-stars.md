@@ -2645,7 +2645,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: OUT_T6S3.
+Настоящий вывод: `dea4f26`.
 
 ---
 ### Task 7: Документы и итоговая проверка
@@ -2752,6 +2752,8 @@ git commit -q -m "docs: stage 10 part 4 — the meal of the beach by default, th
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
+
+Настоящий вывод: `dfb9152` (в этот коммит вошла и правка `settings.spec.ts` из «Отступлений», п. 3).
 
 ---
 ## Что получится (ожидаемое для живой проверки)
