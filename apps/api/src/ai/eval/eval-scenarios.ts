@@ -1850,7 +1850,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           listed: [/Kemer Pine Hotel/u],
           mentions: [/[2-5]\s*(?:★|\*|зв)|зв[её]зд/iu],
-          avoids: [/не\s+нашл|не\s+найден|нет\s+туров|ничего\s+не/iu],
+          avoids: [/туров\s+не\s+(?:нашл|найден)|ничего\s+не\s+(?:нашл|найден)|нет\s+туров/iu],
         },
       },
     ],

@@ -578,7 +578,16 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
     expect(scope.kind === 'offers' && ids(scope.offers)).toEqual(
       ids([istanbulBb, kemerAi, kemerUai, sideHb, belekAi]),
     );
-    expect(scope.kind === 'offers' && scope.mealWidened).toBe(true);
+    // Istanbul has none of the meal, the beach has: the list is not «none of it».
+    expect(scope.kind === 'offers' && scope.mealWidened).toBe(false);
+
+    // Two directions named, one with the meal (Кемер), one on half board only (Сиде): the same.
+    const two = aiScope(COAST, facts, {
+      ...OPTIONS,
+      meals: [{ places: ['Кемер', 'Сиде'], meals: RULE.meals }],
+      resortsNamed: true,
+    });
+    expect(two.kind === 'offers' && two.mealWidened).toBe(false);
   });
 
   it('leaves the offers of no region alone, and the list as before without a rule', () => {

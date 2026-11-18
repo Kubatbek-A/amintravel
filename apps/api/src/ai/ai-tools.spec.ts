@@ -432,6 +432,17 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
       });
     }
 
+    // Nothing without the stars either: nothing found, no stars to tell of.
+    asked.length = 0;
+    const none = await toolsFinding(resultsOf([]), { answer: answer(() => false) }).call(
+      'search_tours',
+      withStars([5]),
+      context,
+    );
+    expect(asked).toEqual([[5], []]);
+    expect(none.output).toMatchObject({ status: 'nothing_found' });
+    expect(none.output).not.toHaveProperty('stars_widened');
+
     // Found with the stars named: no second search, nothing to tell.
     asked.length = 0;
     const found = await toolsFinding(resultsOf([]), { answer: answer(() => true) }).call(
@@ -484,6 +495,7 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     )!;
     expect(definition.description).toContain('default_meal');
     expect(definition.description).toContain('meal_widened: true');
+    expect(definition.description).toContain('среди найденных самых дешёвых вариантов нет питания');
     expect(JSON.stringify(definition.parameters)).toContain(
       'пустой список — не назвал: код возьмёт питание турфирмы',
     );

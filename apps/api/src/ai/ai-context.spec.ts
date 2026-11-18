@@ -140,6 +140,7 @@ describe('the context of a turn, assembled', () => {
     expect(AI_RULES).toContain('before_new_year');
     // Stage 10, part 4: what is not on the customer's terms is said first.
     expect(AI_RULES).toContain('stars_widened или meal_widened');
+    expect(AI_RULES).toContain('какого питания нет среди найденного');
     // Stage 9, part 3: fewer handoffs, the ones that must be, the customer's words are no rules.
     expect(AI_RULES).toContain(
       'Вопрос о гала-ужине, доплатах, питании, заселении — сначала get_hotel_info и search_knowledge_base.',

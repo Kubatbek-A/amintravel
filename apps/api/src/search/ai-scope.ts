@@ -543,7 +543,10 @@ function mealFilter<T>(
     }
     return {
       offers: list.filter((offer) => !dropped.has(offer)),
-      widened,
+      // Widened only when the list has no offer of the meal of its rule: a direction of the rule
+      // that kept it makes the list of it there and of what there is elsewhere (each offer's meal
+      // is its own), not «none of it».
+      widened: widened && ruled.size === 0,
       ruled,
       told: MEAL_CLASSES.filter((meal) => told.has(meal)),
     };

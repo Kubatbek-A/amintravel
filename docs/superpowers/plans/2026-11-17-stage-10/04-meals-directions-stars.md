@@ -102,6 +102,12 @@ describe('the classes of meal (stage 10, part 4)', () => {
     expect(MEAL_CLASSES).toHaveLength(6);
   });
 
+  it('does not class a name that only ends in «AI» as all inclusive', () => {
+    for (const name of ['THAI', 'CHAI', 'NAI HARN', 'BAI', 'SAI']) {
+      expect([name, mealClassOf(null, name)]).toEqual([name, null]);
+    }
+  });
+
   it('classes the live names of a meal by their words when no group tells (stage 10, part 4, review)', () => {
     const names: readonly (readonly [string, string])[] = [
       ['ULTRA AI', 'ultra_all_inclusive'],
@@ -252,8 +258,8 @@ export const MEAL_CLASS_WORDS: Readonly<Record<MealClass, string>> = {
  */
 const MEAL_PATTERNS: readonly (readonly [MealClass, RegExp])[] = [
   ['ultra_all_inclusive', /\bU\s?AI\b|ULTRA\s*(?:ALL|AI\b)|УЛЬТРА/iu],
-  // A hotel's own code of it («HAI», «HCAI», «AEAI», «LAI»): up to two letters before «AI».
-  ['all_inclusive', /\b[A-Z]{0,2}AI\b|ALL\s*INCL|ВС[ЕЁ]\s+ВКЛЮЧ/iu],
+  // A hotel's own code of it («HAI», «HCAI», «AEAI», «LAI»): one of the known prefixes before «AI» (not «THAI», «CHAI»).
+  ['all_inclusive', /\b(?:H|HC|AE|L|DU|M|P)?AI\b|ALL\s*INCL|ВС[ЕЁ]\s+ВКЛЮЧ/iu],
   ['full_board', /\bFB\b|FULL\s*BOARD|ПОЛН\p{L}*\s+ПАНСИОН|ТР[ЕЁ]ХРАЗОВ/iu],
   ['half_board', /\bHB\b|HALF\s*BOARD|ПОЛУ-?ПАНСИОН|ЗАВТРАК\p{L}*\s*(?:И|\+|,)\s*УЖИН/iu],
   ['breakfast', /\bBB\b|BREAKFAST|ЗАВТРАК/iu],
@@ -1056,7 +1062,16 @@ describe('the meal of the list and the directions asked (stage 10, part 4)', () 
     expect(scope.kind === 'offers' && ids(scope.offers)).toEqual(
       ids([istanbulBb, kemerAi, kemerUai, sideHb, belekAi]),
     );
-    expect(scope.kind === 'offers' && scope.mealWidened).toBe(true);
+    // Istanbul has none of the meal, the beach has: the list is not «none of it».
+    expect(scope.kind === 'offers' && scope.mealWidened).toBe(false);
+
+    // Two directions named, one with the meal (Кемер), one on half board only (Сиде): the same.
+    const two = aiScope(COAST, facts, {
+      ...OPTIONS,
+      meals: [{ places: ['Кемер', 'Сиде'], meals: RULE.meals }],
+      resortsNamed: true,
+    });
+    expect(two.kind === 'offers' && two.mealWidened).toBe(false);
   });
 
   it('leaves the offers of no region alone, and the list as before without a rule', () => {
@@ -1321,7 +1336,10 @@ function mealFilter<T>(
     }
     return {
       offers: list.filter((offer) => !dropped.has(offer)),
-      widened,
+      // Widened only when the list has no offer of the meal of its rule: a direction of the rule
+      // that kept it makes the list of it there and of what there is elsewhere (each offer's meal
+      // is its own), not «none of it».
+      widened: widened && ruled.size === 0,
       ruled,
       told: MEAL_CLASSES.filter((meal) => told.has(meal)),
     };
@@ -2028,6 +2046,17 @@ edit('apps/api/src/ai/ai-tools.spec.ts', [
       });
     }
 
+    // Nothing without the stars either: nothing found, no stars to tell of.
+    asked.length = 0;
+    const none = await toolsFinding(resultsOf([]), { answer: answer(() => false) }).call(
+      'search_tours',
+      withStars([5]),
+      context,
+    );
+    expect(asked).toEqual([[5], []]);
+    expect(none.output).toMatchObject({ status: 'nothing_found' });
+    expect(none.output).not.toHaveProperty('stars_widened');
+
     // Found with the stars named: no second search, nothing to tell.
     asked.length = 0;
     const found = await toolsFinding(resultsOf([]), { answer: answer(() => true) }).call(
@@ -2080,6 +2109,7 @@ edit('apps/api/src/ai/ai-tools.spec.ts', [
     )!;
     expect(definition.description).toContain('default_meal');
     expect(definition.description).toContain('meal_widened: true');
+    expect(definition.description).toContain('среди найденных самых дешёвых вариантов нет питания');
     expect(JSON.stringify(definition.parameters)).toContain(
       'пустой список — не назвал: код возьмёт питание турфирмы',
     );
@@ -2149,7 +2179,8 @@ edit('apps/api/src/ai/ai-context.spec.ts', [
     ("    expect(AI_RULES).toContain('before_new_year');\n",
      "    expect(AI_RULES).toContain('before_new_year');\n"
      "    // Stage 10, part 4: what is not on the customer's terms is said first.\n"
-     "    expect(AI_RULES).toContain('stars_widened или meal_widened');\n"),
+     "    expect(AI_RULES).toContain('stars_widened или meal_widened');\n"
+     "    expect(AI_RULES).toContain('какого питания нет среди найденного');\n"),
 ])
 print('edited')
 PY
@@ -2196,7 +2227,7 @@ edit('apps/api/src/ai/ai-tools.ts', [
 '''),
     ("; more_directions — последней строкой «и ещё N направлений дороже»", ""),
     ("stars_widened: true — 4–5★ на эти условия нет, показаны любые: скажи об этом.",
-     "stars_widened: true — звёзд stars_not_found на эти условия нет, показаны другие от самых дешёвых: первой строкой скажи, каких звёзд нет и какие показываешь. default_meal — клиент питание не называл, список по питанию турфирмы для направления: так и скажи; meal_widened: true — питания default_meal на эти условия нет, показано другое: скажи об этом первой строкой."),
+     "stars_widened: true — звёзд stars_not_found на эти условия нет, показаны другие от самых дешёвых: первой строкой скажи, каких звёзд нет и какие показываешь. default_meal — клиент питание не называл: в направлениях, где турфирма так продаёт, в списке только это питание (у каждого варианта питание — в meal; не говори, что весь список на нём, если у части вариантов meal другое); meal_widened: true — среди найденных самых дешёвых вариантов нет питания default_meal: первой строкой скажи, что показываешь другое питание, не говори, что такого питания нет совсем, и предложи поискать именно на нём (search_tours с meals)."),
     ("клиент согласен — search_tours с теми же условиями и budget_max ниже цен этого списка.'",
      "клиент согласен — search_tours с теми же условиями и cheaper: true (бюджет не меняй).'"),
     (r'''            // What the list is made of (stage 10, part 3).
@@ -2222,6 +2253,10 @@ edit('apps/api/src/ai/ai-tools.ts', [
             wanted.stars.length < 5 &&
             got.kind === 'results' &&
 '''),
+    ("            return { got: await searchFor({ ...wanted, stars: [] }), any: true };\n",
+     "            const wider = await searchFor({ ...wanted, stars: [] });\n"
+     "            // Nothing without the stars either: nothing_found, no stars to tell of.\n"
+     "            return { got: wider, any: wider.kind === 'results' && wider.total > 0 };\n"),
     ("          ...(anyStars ? { stars_widened: true } : {}),\n",
      "          ...(anyStars ? { stars_widened: true, stars_not_found: query.data.stars } : {}),\n"
      "          // The meal of the agency's rule of the list, or none of it (stage 10, part 4).\n"
@@ -2242,7 +2277,7 @@ edit('apps/api/src/ai/ai-tools.ts', [
 edit('apps/api/src/ai/ai-context.ts', [
     ("Есть before_new_year — одной строкой назови эту цену до праздника и скажи прямо, что тогда Новый год будет дома; new_year_missed — так и скажи и предложи другие даты или число ночей.\n",
      "Есть before_new_year — одной строкой назови эту цену до праздника и скажи прямо, что тогда Новый год будет дома; new_year_missed — так и скажи и предложи другие даты или число ночей.\n"
-     "- В ответе search_tours stars_widened или meal_widened — первой строкой скажи, каких звёзд или какого питания на эти условия нет и что показываешь вместо них.\n"),
+     "- В ответе search_tours stars_widened или meal_widened — первой строкой скажи, каких звёзд нет на эти условия или какого питания нет среди найденного, и что показываешь вместо них.\n"),
 ])
 print('edited')
 PY
@@ -2563,7 +2598,7 @@ const KEMER_RU =
           handoff: false,
           listed: [/Kemer Pine Hotel/u],
           mentions: [/[2-5]\s*(?:★|\*|зв)|зв[её]зд/iu],
-          avoids: [/не\s+нашл|не\s+найден|нет\s+туров|ничего\s+не/iu],
+          avoids: [/туров\s+не\s+(?:нашл|найден)|ничего\s+не\s+(?:нашл|найден)|нет\s+туров/iu],
         },
       },
     ],
@@ -2890,6 +2925,12 @@ lines(README, [
         '| Часть 4 | Несколько правил для одной страны разрешены (решение координатора по проверке): «Турция (Алания, Анталия, Белек, Кемер, Сиде): всё включено и выше» и «Турция (Стамбул): завтрак»; направление действует по правилу, которое его называет, правило без скобок — на направления, не названные другими правилами страны; ошибка разбора — одно направление в двух строках страны или две строки страны без скобок. Закрывает вопрос проверки о разном питании в одной стране | Закрыто |',
         '| Часть 4 | «AI LIGHT», «AI LITE», «SOFT ALL INCLUSIVE», «ALL INCLUSIVE NON ALCOHOLIC» считаются «всё включено» (облегчённое «всё включено» — полным); «BB + AI drinks» — тоже «всё включено», так задумано | Вопрос владельцу В-ч7 |',
         '| Часть 4 | Живой прогон `ai-eval` со сценариями `ru-83`–`ru-88` (сценариев 101 при пределе 110) | Следующий прогон `ai-eval` |',
+        '| Часть 4 | Итоговая проверка: страна сравнивается в том виде, как её передала модель: «Turkey», «Турции» — правила нет; «Сейшелы» и «Seychelles» при «Сейшельские Острова» — вопрос о направлении задаётся (в умолчании записано иначе). Лечится сравнением с названием страны из каталога, которое нашёл поиск | Следующая часть |',
+        '| Часть 4 | Итоговая проверка: названное направление не найдено при числе направлений больше 8 — список всей страны без `direction` и `direction_unknown`, модель может подать его как список названного. Правка: условие `asked.length >= 2 && (asked.length <= DIRECTIONS_SHOWN || unknown)` для обычных стран | Следующая часть, вместе с переносом части 3 |',
+        '| Часть 4 | Итоговая проверка: отели «только для взрослых» не учтены в фильтре питания (`fits` в `mealFilter`): если в направлении правила питание есть только у таких отелей, а в семье ребёнок младше, строки остальных отелей отброшены и список может выйти пустым | Следующая часть |',
+        '| Часть 4 | Итоговая проверка: правило по умолчанию не покрывает эгейские пляжи Турции (Бодрум, Мармарис, Фетхие, Дидим, Кушадасы, Чешме): они остаются «от самого дешёвого», если поставщики их продают | Вопрос владельцу: дописать их в настройку? |',
+        '| Часть 4 | Итоговая проверка: `ULTRA-AI`, `U-AI` по названию попадают в AI, а не в UAI (для «и выше» безразлично); не узнаны по названию «Soft All», «UALL», «MAX ALL», «ULTRA», «HALF-BOARD», «FULL-BOARD», «B&B», «ABF», «CBF», «SC» (при группе питания поставщика название не читается) | Наблюдение |',
+        '| Часть 4 | Итоговая проверка: `meal_widened` теперь только когда питания правила нет во всём списке; в смешанном списке модель получает `default_meal` без `meal_widened` и по описанию не говорит, что весь список на этом питании (смотрит `meal` варианта); «всё включено нет» при одной строке на отель часто неправда — см. З-3 | Живой прогон `ai-eval` |',
     ], True),
 ])
 

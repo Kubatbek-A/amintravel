@@ -33,6 +33,12 @@ describe('the classes of meal (stage 10, part 4)', () => {
     expect(MEAL_CLASSES).toHaveLength(6);
   });
 
+  it('does not class a name that only ends in «AI» as all inclusive', () => {
+    for (const name of ['THAI', 'CHAI', 'NAI HARN', 'BAI', 'SAI']) {
+      expect([name, mealClassOf(null, name)]).toEqual([name, null]);
+    }
+  });
+
   it('classes the live names of a meal by their words when no group tells (stage 10, part 4, review)', () => {
     const names: readonly (readonly [string, string])[] = [
       ['ULTRA AI', 'ultra_all_inclusive'],

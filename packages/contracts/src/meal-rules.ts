@@ -35,8 +35,8 @@ export const MEAL_CLASS_WORDS: Readonly<Record<MealClass, string>> = {
  */
 const MEAL_PATTERNS: readonly (readonly [MealClass, RegExp])[] = [
   ['ultra_all_inclusive', /\bU\s?AI\b|ULTRA\s*(?:ALL|AI\b)|УЛЬТРА/iu],
-  // A hotel's own code of it («HAI», «HCAI», «AEAI», «LAI»): up to two letters before «AI».
-  ['all_inclusive', /\b[A-Z]{0,2}AI\b|ALL\s*INCL|ВС[ЕЁ]\s+ВКЛЮЧ/iu],
+  // A hotel's own code of it («HAI», «HCAI», «AEAI», «LAI»): one of the known prefixes before «AI» (not «THAI», «CHAI»).
+  ['all_inclusive', /\b(?:H|HC|AE|L|DU|M|P)?AI\b|ALL\s*INCL|ВС[ЕЁ]\s+ВКЛЮЧ/iu],
   ['full_board', /\bFB\b|FULL\s*BOARD|ПОЛН\p{L}*\s+ПАНСИОН|ТР[ЕЁ]ХРАЗОВ/iu],
   ['half_board', /\bHB\b|HALF\s*BOARD|ПОЛУ-?ПАНСИОН|ЗАВТРАК\p{L}*\s*(?:И|\+|,)\s*УЖИН/iu],
   ['breakfast', /\bBB\b|BREAKFAST|ЗАВТРАК/iu],
