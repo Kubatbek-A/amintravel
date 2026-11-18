@@ -1,4 +1,4 @@
-import { settingDefinition } from '@amin/contracts';
+import { EVAL_RUN_WAIT_MS, settingDefinition } from '@amin/contracts';
 import type { TestingModule } from '@nestjs/testing';
 import { count, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -203,5 +203,50 @@ describe('the run of the check from the panel (worker)', () => {
       outcome: 'failed:cancelled',
     });
     expect(await row(stopped)).toMatchObject({ status: 'failed', error: 'cancelled' });
+  });
+
+  it('does not start a run whose job comes later than the panel waits (stage 10, part 11)', async () => {
+    const late = await queued({ createdAt: new Date(Date.now() - EVAL_RUN_WAIT_MS - 60_000) });
+    expect(await runner().run(late, undefined, SCENARIOS)).toEqual({ outcome: 'failed:timeout' });
+    expect(await row(late)).toMatchObject({ status: 'failed', error: 'timeout', startedAt: null });
+    expect((await row(late)).finishedAt).not.toBeNull();
+    // Taken already: nothing to do, as before.
+    expect(await runner().run(late, undefined, SCENARIOS)).toEqual({ outcome: 'skipped' });
+  });
+
+  it('releases at the start of the worker the runs a restart left (stage 10, part 11)', async () => {
+    const started = new Date();
+    const before = new Date(started.getTime() - 60_000);
+    const after = new Date(started.getTime() + 60_000);
+    const running = await queued({ status: 'running', createdAt: before, startedAt: before });
+    const waiting = await queued({ createdAt: before });
+    const ownRun = await queued({ status: 'running', createdAt: before, startedAt: after });
+    const newer = await queued({ createdAt: after });
+    const over = await queued({
+      status: 'done',
+      createdAt: before,
+      startedAt: before,
+      finishedAt: before,
+    });
+
+    expect(await runner().releaseAbandoned(started)).toBeGreaterThanOrEqual(2);
+
+    expect(await row(running)).toMatchObject({ status: 'failed', error: 'cancelled' });
+    expect(await row(waiting)).toMatchObject({ status: 'failed', error: 'cancelled' });
+    expect((await row(running)).finishedAt).not.toBeNull();
+    expect((await row(ownRun)).status).toBe('running');
+    expect((await row(newer)).status).toBe('queued');
+    expect((await row(over)).status).toBe('done');
+    // The release check of a new release leaves the runs of the running one alone.
+    const checked = new EvalRunRunner(
+      db,
+      settingsStub({}),
+      { active: () => Promise.resolve(PROMPTS) },
+      model,
+      QUIET,
+      { AMIN_RELEASE_CHECK: true },
+    );
+    await checked.onApplicationBootstrap();
+    expect((await row(newer)).status).toBe('queued');
   });
 });
