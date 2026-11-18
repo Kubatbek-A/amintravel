@@ -418,6 +418,9 @@ export class SearchService {
       options.hotel?.windows ??
       (newYear ? newYearWindows(query.checkIn, query.nights, share.windows) : undefined);
     const windows = given === undefined ? splitDates(query.checkIn, share.windows) : [...given];
+    // Over the New Year the agency's hotels are asked in the window of the holiday only (stage 10,
+    // part 3): the spare requests are not spent on the departures back before it.
+    const agencyFrom = newYear && given !== undefined ? given[given.length - 1]!.from : undefined;
     const spare = {
       left: given === undefined ? share.spare : Math.max(0, limit - given.length * asked.length),
     };
@@ -435,6 +438,7 @@ export class SearchService {
           deadline,
           hotelIds.get(one),
           agencyIds?.then((found) => found.get(one.supplier.id)),
+          agencyFrom,
         ),
       ),
     );
@@ -598,13 +602,14 @@ export class SearchService {
     deadline: AbortSignal,
     hotelIds?: readonly string[],
     agencyIds?: Promise<readonly string[] | undefined>,
+    agencyFrom?: string,
   ): Promise<SupplierOutcome> {
     const asked = await Promise.all(
       windows.map(async (checkIn) => {
         const range = { checkIn, nights: query.nights };
         const window = await this.#ask(plan, query, range, spare, deadline, hotelIds);
         const agency =
-          agencyIds === undefined
+          agencyIds === undefined || (agencyFrom !== undefined && checkIn.to < agencyFrom)
             ? undefined
             : await this.#askAgency(plan, query, range, window, spare, deadline, agencyIds);
         return { window, agency };

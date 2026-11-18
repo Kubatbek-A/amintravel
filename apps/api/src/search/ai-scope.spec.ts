@@ -216,6 +216,24 @@ describe('what the AI’s list is made of (stage 10, part 3)', () => {
     expect(scope.beforeNewYear).toEqual([]);
   });
 
+  it('lists the departures before the holiday of the direction chosen when only another has trips over it, and asks again when the direction is none', () => {
+    const early = [istanbulOver, taksim, kemerEarly];
+    const chosen = aiScope(early, facts, { ...OPTIONS, newYear: true, direction: 'Анталия' });
+
+    expect(chosen.kind).toBe('offers');
+    if (chosen.kind !== 'offers') return;
+    expect(ids(chosen.offers)).toEqual([kemerEarly.id]);
+    expect(chosen.direction?.name).toBe('Анталия');
+    expect(chosen.newYearMissed).toBe(true);
+    expect(chosen.beforeNewYear).toEqual([]);
+
+    const unknown = aiScope(early, facts, { ...OPTIONS, newYear: true, direction: 'Каппадокия' });
+    expect(unknown.kind).toBe('directions');
+    if (unknown.kind !== 'directions') return;
+    expect(unknown.directionUnknown).toBe(true);
+    expect(unknown.directions.map((one) => one.name)).toEqual(['Стамбул', 'Анталия']);
+  });
+
   it('tells the price before the holiday only when it is a tenth cheaper than the list at least', () => {
     expect(cheaperBefore(900, [1_000, 1_200])).toBe(true);
     expect(cheaperBefore(901, [1_000, 1_200])).toBe(false);

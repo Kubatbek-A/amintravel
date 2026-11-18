@@ -246,10 +246,10 @@ export function matchDirection<T>(
 }
 
 /**
- * What the AI's list of a search is made of (Scope): the trips over the New Year when asked (none
- * — every trip, `newYearMissed`); then the direction the customer chose (`direction`, else the
- * destination when it is a direction); none chosen, no resort named and the offers in two
- * directions or more — no list, the directions. The directions of every offer of the search.
+ * What the AI's list of a search is made of (Scope): the direction the customer chose (`direction`,
+ * else the destination when it is a direction), found among the directions of every offer; then
+ * its trips over the New Year when asked (none — every trip of it, `newYearMissed`); none chosen,
+ * no resort named and the offers in two directions or more — no list, the directions.
  */
 export function aiScope<T>(
   offers: readonly T[],
@@ -260,33 +260,36 @@ export function aiScope<T>(
     const facts = factsOf(offer);
     return spansNewYear(facts.checkIn, facts.nights);
   };
-  const inTrip = options.newYear ? offers.filter(spans) : [];
-  const newYearMissed = options.newYear && inTrip.length === 0;
-  const pool = options.newYear && !newYearMissed ? inTrip : [...offers];
   const keyOf = directionKeys(offers, factsOf);
-  const directions = directionsOf(pool, factsOf, keyOf);
+  // The direction asked is matched among the directions of every offer: one without a trip over
+  // the New Year is still the customer's — its trips back before the holiday are listed.
+  const every = directionsOf(offers, factsOf, keyOf);
   const chosen =
-    (options.direction === null ? undefined : matchDirection(directions, options.direction)) ??
-    (options.destination === null ? undefined : matchDirection(directions, options.destination));
-  if (chosen === undefined && !options.resortsNamed && directions.length >= 2) {
-    return {
-      kind: 'directions',
-      directions,
-      newYearMissed,
-      directionUnknown: options.direction !== null,
-    };
-  }
+    (options.direction === null ? undefined : matchDirection(every, options.direction)) ??
+    (options.destination === null ? undefined : matchDirection(every, options.destination));
   const key = chosen === undefined ? undefined : keyOf(chosen.cheapest);
-  const ofChosen = (offer: T): boolean => key === undefined || keyOf(offer) === key;
+  const scoped = offers.filter((offer) => key === undefined || keyOf(offer) === key);
+  const inTrip = options.newYear ? scoped.filter(spans) : [];
+  const newYearMissed = options.newYear && inTrip.length === 0;
+  const pool = options.newYear && !newYearMissed ? inTrip : scoped;
+  if (chosen === undefined && !options.resortsNamed) {
+    const directions = directionsOf(pool, factsOf, keyOf);
+    const unknown = options.direction !== null;
+    if (directions.length >= 2 || (unknown && every.length >= 2)) {
+      return {
+        kind: 'directions',
+        directions: directions.length >= 2 ? directions : every,
+        newYearMissed,
+        directionUnknown: unknown,
+      };
+    }
+  }
   return {
     kind: 'offers',
-    offers: chosen?.offers ?? pool,
-    direction: chosen,
+    offers: pool,
+    direction: chosen === undefined ? undefined : directionsOf(pool, factsOf, keyOf)[0],
     newYearMissed,
-    beforeNewYear:
-      options.newYear && !newYearMissed
-        ? offers.filter((offer) => !spans(offer) && ofChosen(offer))
-        : [],
+    beforeNewYear: options.newYear && !newYearMissed ? scoped.filter((offer) => !spans(offer)) : [],
   };
 }
 

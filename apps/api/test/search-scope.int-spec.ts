@@ -4,7 +4,7 @@ import { inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
-import { priorityHotels, searches, suppliers } from '../src/db/schema.js';
+import { priorityHotels, searches, supplierHotels, suppliers } from '../src/db/schema.js';
 import { HotelLinks } from '../src/hotels/hotel-links.js';
 import { HotelMatches } from '../src/hotels/hotel-matches.js';
 import { KompasPages } from '../src/hotels/kompas-pages.js';
@@ -352,5 +352,72 @@ describe('the AI’s search over the New Year and the directions of a country', 
     expect(listed(found).map(([hotel]) => hotel)).toEqual(['Kompas Belek Palace']);
     // Istanbul over the New Year is 1 200: the coast's 1 500 is told.
     expect(found.cheapestOther).toMatchObject({ price: 1_500, resort: 'Кемер' });
+  });
+
+  it('asks the agency hotels in the window of the holiday only, so the coast comes to the question, however early the window before it answers', async () => {
+    await db.insert(supplierHotels).values([
+      {
+        supplierId: ids.kompas,
+        externalId: '1050',
+        countryExternalId: '6',
+        resortExternalId: '50',
+        name: 'Coast Palace',
+        stars: '*****',
+        starGroupKeys: ['5'],
+      },
+      {
+        supplierId: ids.crystalbay,
+        externalId: '2050',
+        countryExternalId: '60',
+        resortExternalId: '500',
+        name: 'Coast Palace',
+        stars: '*****',
+        starGroupKeys: ['5'],
+      },
+    ]);
+    await db.insert(priorityHotels).values([{ country: 'Турция', name: 'Coast Palace', first: true }]);
+    const page = (prefix: string): ScriptedPrice[] => [
+      {
+        hotelKey: `${prefix}01`,
+        hotel: `Ist A ${prefix}`,
+        price: 900,
+        fields: { tour: ISTANBUL, town: 'Султанахмет', townKey: '53' },
+      },
+    ];
+    const dear = (prefix: string): ScriptedPrice[] => [
+      {
+        hotelKey: `${prefix}50`,
+        hotel: 'Coast Palace',
+        price: 2_500,
+        star: '*****',
+        fields: { tour: COAST, town: 'Белек', townKey: '54' },
+      },
+    ];
+    // The window before the holiday answers first, that of the holiday 300 ms later.
+    const responder = (prefix: string) => (params: Record<string, string>) => {
+      const asked = params['HOTELS']?.split(',');
+      const reply = pricesAnswer(
+        params,
+        asked === undefined ? page(prefix) : dear(prefix).filter((one) => asked.includes(one.hotelKey)),
+      );
+      return { ...reply, delayMs: asked !== undefined || params['CHECKIN_BEG'] === BEFORE ? 10 : 300 };
+    };
+    kompasFake.reply('SearchTour_PRICES', responder('10'));
+    crystalFake.reply('SearchTour_PRICES', responder('20'));
+    try {
+      // Two windows of two suppliers, six requests: two are spare.
+      const found = await search(owner({ adults: 7, childrenAges: [6] }));
+
+      const agencyAsked = (fake: FakeSamoRequest[]) =>
+        priceRequests(fake)
+          .filter((request) => request.params['HOTELS'] !== undefined)
+          .map((request) => request.params['CHECKIN_BEG']);
+      expect(agencyAsked(kompasFake.requests)).toEqual([OVER]);
+      expect(agencyAsked(crystalFake.requests)).toEqual([OVER]);
+      expect(found.directions?.map((one) => one.name)).toEqual(['Стамбул', 'Анталия']);
+    } finally {
+      await db.delete(priorityHotels).where(inArray(priorityHotels.name, ['Coast Palace']));
+      await db.delete(supplierHotels).where(inArray(supplierHotels.name, ['Coast Palace']));
+    }
   });
 });
