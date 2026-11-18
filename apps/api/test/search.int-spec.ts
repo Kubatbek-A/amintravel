@@ -1231,7 +1231,9 @@ describe('SearchService', () => {
     afterAll(async () => {
       await db
         .delete(supplierResorts)
-        .where(inArray(supplierResorts.externalId, ['8001', '8002', '8003', '8004', '8005', '8101']));
+        .where(
+          inArray(supplierResorts.externalId, ['8001', '8002', '8003', '8004', '8005', '8101']),
+        );
       await db.delete(supplierCountries).where(inArray(supplierCountries.externalId, ['80', '81']));
     });
 

@@ -162,7 +162,7 @@ const toolsFinding = (
           get: (key: SettingKey) =>
             Promise.resolve(
               key === 'ai.stoppedDestinations'
-                ? { countries: options.stopped.join(', '), reason: 'визовый режим' }
+                ? { countries: options.stopped?.join(', '), reason: 'визовый режим' }
                 : settingDefinition(key).default,
             ),
         } as never),
