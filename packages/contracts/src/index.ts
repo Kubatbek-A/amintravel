@@ -19,6 +19,7 @@ export * from './hotels.js';
 export * from './knowledge.js';
 export * from './leads.js';
 export * from './managers.js';
+export * from './meal-rules.js';
 export * from './media.js';
 export * from './offer-details.js';
 export * from './phone-numbers.js';

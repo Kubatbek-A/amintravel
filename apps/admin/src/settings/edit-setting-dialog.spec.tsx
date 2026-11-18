@@ -43,6 +43,20 @@ describe('the dialog of a setting', () => {
     vi.unstubAllGlobals();
   });
 
+  it('says which line of the rules of the meal is wrong and why, until the text changes (stage 10, part 4)', async () => {
+    const { user, dialog } = await openDialog('Поиск', 'Питание по умолчанию');
+    const field = within(dialog).getByRole('textbox', { name: /Правила питания/ });
+
+    await user.clear(field);
+    await user.type(field, 'Турция (Кемер): обед');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+    expect(within(dialog).getByText(/Строка 1: питание «обед» не понято/)).toBeInTheDocument();
+
+    await user.type(field, 'X');
+
+    expect(within(dialog).queryByText(/Строка 1/)).not.toBeInTheDocument();
+  });
+
   it('drops the message about a wrong line of numbers once the list changes', async () => {
     const { user, dialog } = await openDialog('WhatsApp', 'Разрешённые номера');
     const field = within(dialog).getByRole('textbox', { name: 'Номера, по одному в строке' });

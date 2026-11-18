@@ -11,6 +11,7 @@ import {
   SETTING_KEYS,
   SETTINGS,
   fallbackCities,
+  namesByCommas,
   settingDefinition,
 } from './settings.js';
 
@@ -57,6 +58,13 @@ describe('the settings registry', () => {
       'search.studyHotels': 12,
       'search.modelPicks': false,
       'search.fallbackDepartures': { cities: 'Алматы' },
+      'search.defaultMeals': {
+        rules: 'Турция (Алания, Анталия, Белек, Кемер, Сиде): всё включено и выше',
+      },
+      'search.noDirectionCountries': {
+        countries:
+          'Казахстан, Маврикий, Сейшельские Острова, Грузия, Черногория, Греция, Шри-Ланка, Азербайджан',
+      },
       'hotels.kompasPages': true,
       'hotels.bookingLinks': true,
       'hotels.bookingDailyLimit': 100,
@@ -163,6 +171,8 @@ describe('the settings registry', () => {
       'search.studyHotels': { kind: 'integer', min: 0, max: 20, unit: 'count' },
       'search.modelPicks': { kind: 'switch' },
       'search.fallbackDepartures': { kind: 'texts', fields: ['cities'], maxLength: 200 },
+      'search.defaultMeals': { kind: 'texts', fields: ['rules'], maxLength: 1000 },
+      'search.noDirectionCountries': { kind: 'texts', fields: ['countries'], maxLength: 300 },
       'hotels.kompasPages': { kind: 'switch' },
       'hotels.bookingLinks': { kind: 'switch' },
       'hotels.bookingDailyLimit': { kind: 'integer', min: 0, max: 1000, unit: 'count' },
@@ -444,5 +454,34 @@ describe('the cities to search from instead (stage 9, part 3)', () => {
     const schema = settingDefinition('search.fallbackDepartures').schema;
     expect(schema.safeParse({ cities: 'А, Б, В, Г, Д' }).success).toBe(true);
     expect(schema.safeParse({ cities: 'А, Б, В, Г, Д, Е' }).success).toBe(false);
+  });
+});
+
+describe('the meal of a list and the countries asked no direction (stage 10, part 4)', () => {
+  it('takes the rules of the meal it can read, an empty text too, and refuses a wrong line with a message the panel shows', () => {
+    const schema = settingDefinition('search.defaultMeals').schema;
+    expect(schema.safeParse({ rules: '' }).success).toBe(true);
+    expect(schema.safeParse({ rules: ' Египет: AI \n' })).toEqual({
+      success: true,
+      data: { rules: 'Египет: AI' },
+    });
+    const refused = schema.safeParse({ rules: 'Египет: AI\nТурция (Кемер): обед' });
+    expect(refused.success).toBe(false);
+    expect(refused.error?.issues).toMatchObject([
+      {
+        code: 'custom',
+        path: ['rules'],
+        params: { shown: true },
+        message: expect.stringMatching(/^Строка 2: питание «обед» не понято/u),
+      },
+    ]);
+    expect(schema.safeParse({ rules: 'x'.repeat(1_001) }).success).toBe(false);
+  });
+
+  it('reads the countries by commas, each once', () => {
+    expect(namesByCommas(' Грузия, Шри-Ланка ,, грузия ')).toEqual(['Грузия', 'Шри-Ланка']);
+    const schema = settingDefinition('search.noDirectionCountries').schema;
+    expect(schema.safeParse({ countries: '' }).success).toBe(true);
+    expect(schema.safeParse({ countries: 'x'.repeat(301) }).success).toBe(false);
   });
 });

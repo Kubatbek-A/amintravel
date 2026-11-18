@@ -1,5 +1,6 @@
 import * as z from 'zod';
 import { AI_EFFORTS, AI_MODEL_IDS, DEFAULT_AI_MODEL } from './ai-models.js';
+import { parseMealRules } from './meal-rules.js';
 import { PhoneNumberSchema } from './phone-numbers.js';
 
 /*
@@ -368,13 +369,75 @@ function fallbackDeparturesSetting(group: SettingGroup): SettingDefinition<Fallb
 
 /** The cities of the text of `search.fallbackDepartures`: by commas, trimmed, each once. */
 export function fallbackCities(text: string): string[] {
-  const cities: string[] = [];
-  for (const city of text.split(',').map((one) => one.trim())) {
-    if (city !== '' && !cities.some((known) => known.toLowerCase() === city.toLowerCase())) {
-      cities.push(city);
+  return namesByCommas(text);
+}
+
+/**
+ * The names of a text by commas, trimmed, each once (without regard to case): the cities of
+ * `search.fallbackDepartures`, the countries of `search.noDirectionCountries`.
+ */
+export function namesByCommas(text: string): string[] {
+  const names: string[] = [];
+  for (const name of text.split(',').map((one) => one.trim())) {
+    if (name !== '' && !names.some((known) => known.toLowerCase() === name.toLowerCase())) {
+      names.push(name);
     }
   }
-  return cities;
+  return names;
+}
+
+/**
+ * The meal of the AI's list when the customer named none (stage 10, part 4: meal-rules.ts): one
+ * field, `rules`, a rule a line — «Страна (направления): питание». A line that cannot be read is
+ * refused with its number and why, a message the panel shows as it is (`params.shown`).
+ */
+export const DEFAULT_MEALS_FIELDS = ['rules'] as const;
+export type DefaultMeals = Readonly<Record<(typeof DEFAULT_MEALS_FIELDS)[number], string>>;
+/** The longest text of the rules. */
+export const DEFAULT_MEALS_MAX = 1_000;
+
+function defaultMealsSetting(group: SettingGroup): SettingDefinition<DefaultMeals> {
+  return {
+    group,
+    schema: z.object({
+      rules: z
+        .string()
+        .trim()
+        .max(DEFAULT_MEALS_MAX)
+        .superRefine((text, context) => {
+          for (const message of parseMealRules(text).errors) {
+            context.addIssue({ code: 'custom', message, params: { shown: true } });
+          }
+        }),
+    }),
+    // The agency's word of 2026-11-18 and the owner's: the beach of Turkey, all inclusive.
+    default: Object.freeze({
+      rules: 'Турция (Алания, Анталия, Белек, Кемер, Сиде): всё включено и выше',
+    }),
+    input: { kind: 'texts', fields: [...DEFAULT_MEALS_FIELDS], maxLength: DEFAULT_MEALS_MAX },
+  };
+}
+
+/**
+ * The countries the AI never asks the direction of (stage 10, part 4 — the owner's decision (б) of
+ * 2026-11-18: the regions of the catalog of Sri Lanka are its villages, of Kazakhstan its
+ * provinces): one field, `countries`, the names by commas (namesByCommas).
+ */
+export const NO_DIRECTION_FIELDS = ['countries'] as const;
+export type NoDirectionCountries = Readonly<Record<(typeof NO_DIRECTION_FIELDS)[number], string>>;
+/** The longest text of the countries. */
+export const NO_DIRECTION_TEXT_MAX = 300;
+
+function noDirectionCountriesSetting(group: SettingGroup): SettingDefinition<NoDirectionCountries> {
+  return {
+    group,
+    schema: z.object({ countries: z.string().trim().max(NO_DIRECTION_TEXT_MAX) }),
+    default: Object.freeze({
+      countries:
+        'Казахстан, Маврикий, Сейшельские Острова, Грузия, Черногория, Греция, Шри-Ланка, Азербайджан',
+    }),
+    input: { kind: 'texts', fields: [...NO_DIRECTION_FIELDS], maxLength: NO_DIRECTION_TEXT_MAX },
+  };
 }
 
 /**
@@ -463,6 +526,13 @@ export const SETTINGS = {
    * names by commas, the first that sells it is taken; FALLBACK_DEPARTURES_MAX at most.
    */
   'search.fallbackDepartures': fallbackDeparturesSetting('search'),
+  /**
+   * The meal of the AI's list when the customer named none (stage 10, part 4): by default the beach
+   * of Turkey is all inclusive and more; none of it — what there is, and the AI says so.
+   */
+  'search.defaultMeals': defaultMealsSetting('search'),
+  /** The countries the AI never asks «куда смотрим?» of (stage 10, part 4): the list of the country. */
+  'search.noDirectionCountries': noDirectionCountriesSetting('search'),
   /*
    * The hotels across the suppliers (stage 6, part 5c): the pages of the hotels at Kompas and the
    * links at Booking.com. On by default: the owner asked for exactly this behaviour.
