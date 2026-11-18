@@ -54,7 +54,10 @@ describe('the check of the AI from the panel (API)', () => {
     });
   const rows = () => db.select().from(aiEvalRuns).orderBy(asc(aiEvalRuns.createdAt));
   /** A run over, written by the worker's hand. */
-  const finished = async (createdAt: Date, values: Partial<typeof aiEvalRuns.$inferInsert> = {}) => {
+  const finished = async (
+    createdAt: Date,
+    values: Partial<typeof aiEvalRuns.$inferInsert> = {},
+  ) => {
     const [made] = await db
       .insert(aiEvalRuns)
       .values({
@@ -235,6 +238,8 @@ describe('the check of the AI from the panel (API)', () => {
       steps: first.steps.length,
       first: stepText(first.steps[0]).slice(0, 160),
     });
-    expect(await db.select({ n: count() }).from(aiEvalRuns).where(eq(aiEvalRuns.status, 'queued'))).toEqual([{ n: 0 }]);
+    expect(
+      await db.select({ n: count() }).from(aiEvalRuns).where(eq(aiEvalRuns.status, 'queued')),
+    ).toEqual([{ n: 0 }]);
   });
 });

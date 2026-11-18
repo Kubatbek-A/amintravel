@@ -1074,7 +1074,10 @@ describe('the run of the check from the panel (worker)', () => {
 
   it('runs the chosen dialogues over the made-up world and keeps the outcome by dialogue, writing nothing of a customer', async () => {
     const before = await theirRows();
-    model.script(modelText('Здравствуйте, куда хотите поехать?'), modelText('Куда именно в Турции?'));
+    model.script(
+      modelText('Здравствуйте, куда хотите поехать?'),
+      modelText('Куда именно в Турции?'),
+    );
     const id = await queued({ scenarioIds: ['t-search', 't-clean'] });
 
     const outcome = await runner().run(id, undefined, [
@@ -1104,7 +1107,7 @@ describe('the run of the check from the panel (worker)', () => {
         violations: [],
         failure: null,
         skipped: false,
-        costUsd: expect.any(Number),
+        costUsd: 0.00016,
         turns: 1,
         steps: [],
       },
@@ -1114,7 +1117,7 @@ describe('the run of the check from the panel (worker)', () => {
         violations: ['search_missing'],
         failure: null,
         skipped: false,
-        costUsd: expect.any(Number),
+        costUsd: 0.00016,
         turns: 1,
         steps: [
           {
@@ -1580,7 +1583,10 @@ describe('the check of the AI from the panel (API)', () => {
     });
   const rows = () => db.select().from(aiEvalRuns).orderBy(asc(aiEvalRuns.createdAt));
   /** A run over, written by the worker's hand. */
-  const finished = async (createdAt: Date, values: Partial<typeof aiEvalRuns.$inferInsert> = {}) => {
+  const finished = async (
+    createdAt: Date,
+    values: Partial<typeof aiEvalRuns.$inferInsert> = {},
+  ) => {
     const [made] = await db
       .insert(aiEvalRuns)
       .values({
@@ -1761,7 +1767,9 @@ describe('the check of the AI from the panel (API)', () => {
       steps: first.steps.length,
       first: stepText(first.steps[0]).slice(0, 160),
     });
-    expect(await db.select({ n: count() }).from(aiEvalRuns).where(eq(aiEvalRuns.status, 'queued'))).toEqual([{ n: 0 }]);
+    expect(
+      await db.select({ n: count() }).from(aiEvalRuns).where(eq(aiEvalRuns.status, 'queued')),
+    ).toEqual([{ n: 0 }]);
   });
 });
 ```
@@ -1987,7 +1995,8 @@ function StartForm({ busy, onStarted }: { busy: boolean; onStarted: (id: string)
             scenario.first.toLocaleLowerCase('ru').includes(needle),
         );
   const budgetUsd = typeof budget === 'number' ? budget : Number.NaN;
-  const budgetOk = Number.isFinite(budgetUsd) && budgetUsd > 0 && budgetUsd <= EVAL_RUN_MAX_BUDGET_USD;
+  const budgetOk =
+    Number.isFinite(budgetUsd) && budgetUsd > 0 && budgetUsd <= EVAL_RUN_MAX_BUDGET_USD;
   const canStart = !busy && budgetOk && (mode === 'all' || picked.length > 0);
 
   return (
@@ -2263,7 +2272,10 @@ function History({
           </Table.Thead>
           <Table.Tbody>
             {runs.map((run, at) => (
-              <Table.Tr key={run.id} bg={run.id === shown ? 'var(--mantine-color-blue-light)' : undefined}>
+              <Table.Tr
+                key={run.id}
+                bg={run.id === shown ? 'var(--mantine-color-blue-light)' : undefined}
+              >
                 <Table.Td>{formatDateTime(run.createdAt)}</Table.Td>
                 <Table.Td>{run.startedBy ?? t('ai.eval.nobody')}</Table.Td>
                 <Table.Td>
@@ -2384,7 +2396,14 @@ const run = (overrides: Partial<EvalRun> = {}): EvalRun => ({
   finishedAt: AT,
   ...overrides,
 });
-const RUNNING = run({ status: 'running', done: 1, clean: null, costUsd: 0.006, finishedAt: null, results: [] });
+const RUNNING = run({
+  status: 'running',
+  done: 1,
+  clean: null,
+  costUsd: 0.006,
+  finishedAt: null,
+  results: [],
+});
 
 /** The runs the server gives, each with its own address. */
 function serve(api: FetchMock, runs: EvalRun[]): void {
@@ -2406,7 +2425,8 @@ async function openCheck(runs: EvalRun[] = []) {
   return { api, user };
 }
 
-const posts = (api: FetchMock) => api.calls().filter((call) => call.route === 'POST /api/eval-runs');
+const posts = (api: FetchMock) =>
+  api.calls().filter((call) => call.route === 'POST /api/eval-runs');
 
 describe('the check of the AI from the panel', () => {
   afterEach(() => {
@@ -2416,7 +2436,9 @@ describe('the check of the AI from the panel', () => {
   it('starts a run of the whole set with its ceiling, shows its progress, then its outcome by code', async () => {
     const { api, user } = await openCheck();
     expect(await screen.findByText('Прогонов ещё не было.')).toBeInTheDocument();
-    expect(screen.getByText(/клиентам, поставщикам, в WhatsApp и Instagram ничего не уходит/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/клиентам, поставщикам, в WhatsApp и Instagram ничего не уходит/),
+    ).toBeInTheDocument();
     api.on('POST', '/eval-runs', () => {
       serve(api, [RUNNING]);
       return { status: 202, body: { id: RUN, status: 'queued' } };
@@ -2433,14 +2455,14 @@ describe('the check of the AI from the panel', () => {
     expect(screen.getByText('Прогон идёт — новый можно запустить после него.')).toBeInTheDocument();
 
     serve(api, [run()]);
-    expect((await screen.findAllByText('Чисто 1 из 2', {}, { timeout: 8_000 })).length).toBeGreaterThan(0);
+    expect(
+      (await screen.findAllByText('Чисто 1 из 2', {}, { timeout: 8_000 })).length,
+    ).toBeGreaterThan(0);
     expect(
       await screen.findByText('Стоимость: $0,012', {}, { timeout: 8_000 }),
     ).toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Нарушения по кодам' });
-    expect(
-      within(table).getByText('Цена не из поиска (price_not_from_tool)'),
-    ).toBeInTheDocument();
+    expect(within(table).getByText('Цена не из поиска (price_not_from_tool)')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Показать шаги ru-02' }));
     expect(screen.getByText('Клиент: Сколько стоит Турция?')).toBeInTheDocument();

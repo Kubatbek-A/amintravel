@@ -92,7 +92,10 @@ describe('the run of the check from the panel (worker)', () => {
 
   it('runs the chosen dialogues over the made-up world and keeps the outcome by dialogue, writing nothing of a customer', async () => {
     const before = await theirRows();
-    model.script(modelText('Здравствуйте, куда хотите поехать?'), modelText('Куда именно в Турции?'));
+    model.script(
+      modelText('Здравствуйте, куда хотите поехать?'),
+      modelText('Куда именно в Турции?'),
+    );
     const id = await queued({ scenarioIds: ['t-search', 't-clean'] });
 
     const outcome = await runner().run(id, undefined, [
@@ -122,7 +125,7 @@ describe('the run of the check from the panel (worker)', () => {
         violations: [],
         failure: null,
         skipped: false,
-        costUsd: expect.any(Number),
+        costUsd: 0.00016,
         turns: 1,
         steps: [],
       },
@@ -132,7 +135,7 @@ describe('the run of the check from the panel (worker)', () => {
         violations: ['search_missing'],
         failure: null,
         skipped: false,
-        costUsd: expect.any(Number),
+        costUsd: 0.00016,
         turns: 1,
         steps: [
           {
