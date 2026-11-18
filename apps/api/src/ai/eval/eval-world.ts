@@ -36,8 +36,7 @@ import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
 import type { HotelCandidate, HotelFinder } from '../../search/hotel-finder.js';
 import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hotel-variants.js';
 import type { ContentsOffer, OfferContents } from '../../search/offer-contents.js';
-import { aiScope, cheaperBefore } from '../../search/ai-scope.js';
-import { readOfferRaw } from '../../search/offer-details.js';
+import { aiScope, cheaperBefore, type ResortRegion } from '../../search/ai-scope.js';
 import {
   cheaperBesides,
   cheapestAllowed,
@@ -149,10 +148,12 @@ export interface EvalDialogueMore {
    */
   hotels?: 'many';
   /**
-   * Turkey sells Istanbul too (stage 10, part 3): EVAL_ISTANBUL_HOTELS under a tour of their own,
-   * the other hotels of Turkey under the tour of the coast of Antalya — two directions.
+   * The catalog knows the region of each resort (stage 10, part 3: EVAL_REGIONS — every city and
+   * resort a direction, the districts of Istanbul are Istanbul), and Turkey sells Istanbul too
+   * (EVAL_ISTANBUL_HOTELS); none — no region, as before the first sync after migration 0054: no
+   * direction is asked.
    */
-  istanbul?: boolean;
+  regions?: boolean;
 }
 
 /**
@@ -440,8 +441,6 @@ export interface EvalHotel {
   price: number;
   /** The time of the flight there of its tours (stage 9, part 7); none — the dialogue's. */
   time?: string;
-  /** SAMO's name of its tour (stage 10, part 3); none — the dialogue's. */
-  tour?: string;
 }
 /** Names as spelled loosely, as the catalog reads them (looseName). */
 const sameLoosely = (one: string, other: string): boolean => looseName(one) === looseName(other);
@@ -486,10 +485,21 @@ export const EVAL_HOTELS = [
     price: 2_315,
   },
 ] as const;
-/** The tour of the coast of Antalya of a dialogue that sells Istanbul too (stage 10, part 3). */
-export const EVAL_COAST_TOUR = 'TR: Анталия из Бишкека (GDS: Pegasus Airlines прямой рейс)';
-/** The tour of Istanbul (stage 10, part 3): the city, as Kompas names it. */
-export const EVAL_ISTANBUL_TOUR = 'TR: Стамбул из Бишкека (GDS)';
+/**
+ * The regions of the resorts of the test dialogues in the catalog (stage 10, part 3: the directions
+ * of a country), as Kompas names them: Alanya and Antalya in their own spelling, the districts of
+ * Istanbul are Istanbul.
+ */
+export const EVAL_REGIONS: Readonly<Record<string, ResortRegion>> = {
+  Кемер: { name: 'Кемер', latinName: 'Kemer' },
+  Белек: { name: 'Белек', latinName: 'Belek' },
+  Сиде: { name: 'Сиде', latinName: 'Side' },
+  Аланья: { name: 'Алания', latinName: 'Alanya' },
+  Анталья: { name: 'Анталия', latinName: 'Antalya' },
+  Султанахмет: { name: 'Стамбул', latinName: 'Istanbul' },
+  Таксим: { name: 'Стамбул', latinName: 'Istanbul' },
+  Пхукет: { name: 'Пхукет', latinName: 'Phuket' },
+};
 /**
  * The hotels of Istanbul of a dialogue that sells it (stage 10, part 3: the owner's dialogue of
  * 2026-11-18 had 126 of them, cheaper than the coast): made up, at prices nobody could guess.
@@ -502,7 +512,6 @@ export const EVAL_ISTANBUL_HOTELS: readonly EvalHotel[] = [
     room: 'Standard',
     meal: 'BB',
     price: 688,
-    tour: EVAL_ISTANBUL_TOUR,
   },
   {
     hotel: 'Bosphorus Tulip Inn',
@@ -511,7 +520,6 @@ export const EVAL_ISTANBUL_HOTELS: readonly EvalHotel[] = [
     room: 'Standard',
     meal: 'BB',
     price: 731,
-    tour: EVAL_ISTANBUL_TOUR,
   },
   {
     hotel: 'Old Bazaar Suites',
@@ -520,7 +528,6 @@ export const EVAL_ISTANBUL_HOTELS: readonly EvalHotel[] = [
     room: 'Deluxe',
     meal: 'BB',
     price: 1_043,
-    tour: EVAL_ISTANBUL_TOUR,
   },
 ];
 /**
@@ -963,8 +970,8 @@ export class EvalWorld {
         ? EVAL_THAILAND_HOTELS
         : [
             ...(dialogue.more.hotels === 'many' ? EVAL_MANY_HOTELS : EVAL_HOTELS),
-            // Istanbul besides the coast (stage 10, part 3).
-            ...(dialogue.more.istanbul === true ? EVAL_ISTANBUL_HOTELS : []),
+            // Istanbul besides the resorts of the coast (stage 10, part 3).
+            ...(dialogue.more.regions === true ? EVAL_ISTANBUL_HOTELS : []),
           ];
     const resorts = [...new Set(sold.map((hotel) => hotel.resort))].sort();
     const strangeResorts = query.resorts.filter((resort) => !known(resort, resorts));
@@ -1019,15 +1026,16 @@ export class EvalWorld {
       // The time of the flight there: the hotel's own (stage 9, part 7), or the dialogue's.
       const time =
         hotel.time ?? (dialogue.more.flightTimes === true ? EVAL_DEPARTURE_TIME : undefined);
-      // The tour (stage 10, part 3): the hotel's own, or the coast's where Istanbul is sold too.
-      const tour = hotel.tour ?? (dialogue.more.istanbul === true ? EVAL_COAST_TOUR : undefined);
-      const raw = {
-        ...(time === undefined
-          ? {}
-          : { departureTimes: [time], checkOut: addDays(made.checkIn, made.nights) }),
-        ...(tour === undefined ? {} : { tour }),
-      };
-      const offer = Object.keys(raw).length === 0 ? made : { ...made, raw };
+      const offer =
+        time === undefined
+          ? made
+          : {
+              ...made,
+              raw: {
+                departureTimes: [time],
+                checkOut: addDays(made.checkIn, made.nights),
+              },
+            };
       this.#offers.set(offer.id, offer);
       return offer;
     });
@@ -1070,9 +1078,12 @@ export class EvalWorld {
             pickable,
             (one) => ({
               hotel: one.hotel,
-              supplier: EVAL_SUPPLIER,
-              tour: readOfferRaw(one.stored.raw).tour ?? null,
               resort: one.stored.resortName,
+              // The regions of the catalog (stage 10, part 3): only where the dialogue has them.
+              region:
+                dialogue.more.regions === true
+                  ? (EVAL_REGIONS[one.stored.resortName] ?? null)
+                  : null,
               checkIn: one.stored.checkIn,
               nights: one.stored.nights,
               price: one.price,

@@ -872,13 +872,17 @@ const cheapestOtherView = (other: CheapestOther) => ({
   resort: supplierCase(plain(other.resort)),
 });
 /**
- * A direction of the country the customer chooses from before the list (stage 10, part 3), as the
- * model reads it: its name and resorts, its hotels, the price «от» in the currency and in som, a
- * package on a block of seats, the airline and the times of the flights there.
+ * A direction of the country the customer chooses from before the list (stage 10, part 3: a city
+ * or a resort), as the model reads it: its name and its other names (`also_named`: in Latin, of
+ * another supplier — any of them goes back in `direction`), its hotels, the price «от» in the
+ * currency and in som, a package on a block of seats, the airline and the times of the flights
+ * there.
  */
 const directionView = (direction: AiDirection) => ({
   direction: plain(direction.name, 60),
-  resorts: direction.resorts.map((resort) => supplierCase(plain(resort, 40))),
+  ...(direction.otherNames.length === 0
+    ? {}
+    : { also_named: direction.otherNames.map((name) => plain(name, 60)) }),
   hotels: direction.hotels,
   price_from: formatMoney(direction.price, direction.currency),
   price_from_kgs: formatKgs(direction.priceKgs),

@@ -26,11 +26,11 @@ import type { SupplierOffer } from '../suppliers/travel-supplier.js';
 import {
   aiScope,
   cheaperBefore,
-  DIRECTION_RESORTS,
   type Direction,
+  type ResortRegion,
   type ScopeFacts,
 } from './ai-scope.js';
-import { SearchCatalog, type SupplierPlan } from './search-catalog.js';
+import { resortKey, SearchCatalog, type SupplierPlan } from './search-catalog.js';
 import {
   addDays,
   canSpanNewYear,
@@ -229,14 +229,15 @@ export interface CheapestOther {
 }
 
 /**
- * A direction of the country the customer chooses from before the AI's list (stage 10, part 3):
- * its name for the customer, its resorts (those of most hotels first, DIRECTION_RESORTS at most),
+ * A direction of the country the customer chooses from before the AI's list (stage 10, part 3: a
+ * city or a resort — the region of the towns of the suppliers' catalogs): its name for the
+ * customer, its other names (in Latin, another supplier's: the model may pass any of them back),
  * its hotels, the price of its cheapest offer, the names of its tours (SAMO's) and the times of
  * the flights there of its offers.
  */
 export interface AiDirection {
   name: string;
-  resorts: string[];
+  otherNames: string[];
   hotels: number;
   price: number;
   currency: string;
@@ -282,17 +283,19 @@ export function aiDirectionOf<T extends { stored: StoredOffer }>(
   direction: Direction<T>,
 ): AiDirection {
   const cheapest = direction.cheapest.stored;
-  const times = direction.offers.flatMap(
-    (offer) => readOfferRaw(offer.stored.raw).departureTimes ?? [],
+  const raws = direction.offers.map((offer) => readOfferRaw(offer.stored.raw));
+  const times = raws.flatMap((raw) => raw.departureTimes ?? []);
+  const tours = raws.flatMap((raw) =>
+    raw.tour === undefined || raw.tour === '' ? [] : [raw.tour],
   );
   return {
     name: direction.name,
-    resorts: direction.resorts.slice(0, DIRECTION_RESORTS),
+    otherNames: direction.names.filter((name) => name !== direction.name),
     hotels: direction.hotels,
     price: cheapest.price,
     currency: cheapest.currency,
     priceKgs: cheapest.priceKgs,
-    tours: direction.tours,
+    tours: [...new Set(tours)],
     departureTimes: [...new Set(times)].sort().slice(0, 3),
   };
 }
@@ -896,6 +899,22 @@ export class SearchService {
       score: PREFERRED_REVIEW_SCORE,
       alsoHotels: [...marks.keys()],
     });
+    // The regions of their towns in the catalogs: the directions of the country (stage 10, part
+    // 3). Unread — no direction is asked, the list is that of before.
+    const regions = await this.catalog
+      .resortRegions(
+        candidates.map((offer) => ({
+          supplierId: offer.supplierId,
+          externalId: offer.resortExternalId,
+        })),
+      )
+      .catch((error: unknown) => {
+        this.logger.warn(
+          { err: error },
+          'the regions of the resorts were not read: no direction is asked',
+        );
+        return new Map<string, ResortRegion>();
+      });
     const keyOf = (offer: StoredOffer) =>
       offer.hotelKey ?? `${offer.supplierId}:${offer.hotelExternalId}`;
     // Prices compare in som; an offer without a som price comes after those with one (as the
@@ -917,9 +936,8 @@ export class SearchService {
     // What the scope of the list reads of a candidate (stage 10, part 3).
     const factsOf = (one: AiCandidate): ScopeFacts => ({
       hotel: one.hotel,
-      supplier: one.stored.supplierId,
-      tour: readOfferRaw(one.stored.raw).tour ?? null,
       resort: one.stored.resortName,
+      region: regions.get(resortKey(one.stored.supplierId, one.stored.resortExternalId)) ?? null,
       checkIn: one.stored.checkIn,
       nights: one.stored.nights,
       price: one.price,

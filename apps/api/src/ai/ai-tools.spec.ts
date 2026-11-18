@@ -1147,7 +1147,7 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
   const DIRECTIONS: AiDirection[] = [
     {
       name: 'Стамбул',
-      resorts: ['СУЛТАНАХМЕТ', 'Таксим'],
+      otherNames: ['Istanbul'],
       hotels: 126,
       price: 1_435,
       currency: 'EUR',
@@ -1156,8 +1156,8 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
       departureTimes: [],
     },
     {
-      name: 'Анталия',
-      resorts: ['Кемер', 'Белек', 'Сиде', 'Аланья', 'Анталья'],
+      name: 'Белек',
+      otherNames: [],
       hotels: 66,
       price: 1_620,
       currency: 'EUR',
@@ -1196,7 +1196,7 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
     ]);
   });
 
-  it('asks the direction instead of a list: the directions with their resorts and prices «от», no list to the customer', async () => {
+  it('asks the direction instead of a list: the cities and resorts with their other names and prices «от», no list to the customer', async () => {
     const result = await toolsFinding(resultsOf([], { total: 192, directions: DIRECTIONS })).call(
       'search_tours',
       JSON.stringify(owner),
@@ -1210,7 +1210,7 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
     expect(plainSpaces(result.output['directions'])).toEqual([
       {
         direction: 'Стамбул',
-        resorts: ['Султанахмет', 'Таксим'],
+        also_named: ['Istanbul'],
         hotels: 126,
         price_from: '1 435 EUR',
         price_from_kgs: '≈ 145 000 сом',
@@ -1219,8 +1219,7 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
         departure_times: [],
       },
       {
-        direction: 'Анталия',
-        resorts: ['Кемер', 'Белек', 'Сиде', 'Аланья', 'Анталья'],
+        direction: 'Белек',
         hotels: 66,
         price_from: '1 620 EUR',
         price_from_kgs: '≈ 164 000 сом',
