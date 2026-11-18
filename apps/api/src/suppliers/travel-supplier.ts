@@ -174,6 +174,12 @@ export interface SupplierSearchQuery {
    * every hotel. Given only to an adapter of `hotelSearch`.
    */
   hotelIds?: readonly string[];
+  /**
+   * With `hotelIds`: the cheapest price of each of these hotels over the range, not of each date
+   * (stage 10, part 2: the hotels of the agency's list asked apart — a row a hotel, a hundred a page
+   * at Kompas).
+   */
+  cheapestOfHotel?: boolean;
   /** Departure dates, ISO `YYYY-MM-DD`, both ends included. */
   checkIn: { from: string; to: string };
   nights: { from: number; to: number };

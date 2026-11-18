@@ -574,7 +574,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (заполняется при применении).
+Настоящий вывод: `e98b262`.
 
 ---
 ### Task 3: SAMO: самая дешёвая цена каждого отеля в запросе по id
@@ -622,7 +622,7 @@ PY
 pnpm vitest run apps/api/src/suppliers/samo/samo-prices.spec.ts 2>&1 | grep -E "Tests |FAIL|×" | head -6
 ```
 
-Expected: FAIL — `PARTITION_PRICE` 160. Настоящий вывод: (заполняется при применении).
+Expected: FAIL — `PARTITION_PRICE` 160. Настоящий вывод: `Tests  1 failed | 62 passed (63)` — новый тест (160 вместо 32).
 
 - [ ] **Step 2: Параметр запроса**
 
@@ -663,13 +663,13 @@ print('edited')
 PY
 ```
 
-Expected: `edited`. Настоящий вывод: (заполняется при применении).
+Expected: `edited`. Настоящий вывод: `edited`.
 
 - [ ] **Step 3: Проверить**
 
 Run: `pnpm vitest run apps/api/src/suppliers/samo/samo-prices.spec.ts && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json`
 
-Expected: PASS. Настоящий вывод: (заполняется при применении).
+Expected: PASS. Настоящий вывод: `Tests  63 passed (63)`; типы — код 0.
 
 - [ ] **Step 4: Коммит**
 

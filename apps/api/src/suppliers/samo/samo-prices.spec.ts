@@ -544,6 +544,17 @@ describe('the parameters of a price request', () => {
     expect(searchParams({ ...QUERY, hotelIds: [] }, 1, '2')).not.toHaveProperty('HOTELS');
   });
 
+  it('asks for the hotels of a query, the cheapest price of each, when asked so (stage 10, part 2)', () => {
+    const params = searchParams(
+      { ...QUERY, hotelIds: ['123', '456'], cheapestOfHotel: true },
+      1,
+      '2',
+    );
+
+    expect(params).toMatchObject({ HOTELS: '123,456', PARTITION_PRICE: SAMO_SEARCH_GROUPING });
+    expect(SAMO_SEARCH_GROUPING).toBe(32);
+  });
+
   it('rechecks an offer on its own date, nights, hotel and party, grouped by its variants', () => {
     const request: SamoOfferRequest = {
       departureId: '2',
