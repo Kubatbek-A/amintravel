@@ -358,4 +358,545 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (вставляется при применении).
+Настоящий вывод: `edited`; `Tests  3 failed | 4 passed (7)` — отметки линии нет, выбора «Линия пляжа» нет, в теле нового отеля нет `beachLine`.
+
+Хеш коммита задачи — в итогах части (карта этапа).
+
+---
+### Task 2: Линия пляжа на странице «AI → Отели турфирмы»
+
+**Files:**
+- Modify: `apps/admin/src/api/priority-hotels.ts`, `apps/admin/src/priority-hotels/priority-hotel-dialog.tsx`, `apps/admin/src/priority-hotels/priority-hotels-tab.tsx`, `apps/admin/src/i18n/ru-priority-hotels.ts`, `apps/admin/src/pages/ai-hotels.spec.tsx`
+
+- [ ] **Step 1: Написать падающие тесты**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/admin/src/pages/ai-hotels.spec.tsx', [
+    ("  adultsOnlyFrom: null,\n  note: 'молодёжный отель',\n",
+     "  adultsOnlyFrom: null,\n  beachLine: 1,\n  note: 'молодёжный отель',\n"),
+    ("    note: 'устаревший',\n    found: 0,\n",
+     "    note: 'устаревший',\n    beachLine: null,\n    found: 0,\n"),
+    ("    adultsOnlyFrom: 18,\n    found: 1,\n",
+     "    adultsOnlyFrom: 18,\n    beachLine: 3,\n    found: 1,\n"),
+    ("    expect(barsha).toHaveTextContent('18+');\n",
+     "    expect(barsha).toHaveTextContent('18+');\n"
+     "    // The line of the beach (stage 10, part 7): a short mark, none when not known.\n"
+     "    expect(corendon).toHaveTextContent('1-я линия');\n"
+     "    expect(rixos).not.toHaveTextContent('линия');\n"
+     "    expect(barsha).toHaveTextContent('3-я и дальше');\n"),
+    ("      adultsOnlyFrom: 16,\n      note: 'новый',\n      active: true,\n    });\n  });\n",
+     "      adultsOnlyFrom: 16,\n      beachLine: null,\n      note: 'новый',\n      active: true,\n    });\n  });\n"
+     """
+  it('gives a hotel its line of the beach, and a chain none (stage 10, part 7)', async () => {
+    const api = hotelsAdmin();
+    api.on('POST', '/priority-hotels', { status: 201, body: hotel({ id: THIRD }) });
+    const { user } = await openHotels();
+
+    await user.click(await screen.findByRole('button', { name: 'Добавить отель' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Новый отель турфирмы' });
+    await user.type(within(dialog).getByRole('combobox', { name: /^Страна/ }), 'Турция');
+    await user.type(within(dialog).getByRole('textbox', { name: /^Название/ }), 'LAGO HOTEL');
+    const line = within(dialog).getByRole('combobox', { name: /^Линия пляжа/ });
+    expect(within(line).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Не указана',
+      'Первая',
+      'Вторая',
+      'Третья и дальше',
+    ]);
+    await user.selectOptions(line, '2');
+    // A chain has none: the choice goes, and comes back empty for a hotel.
+    const kind = within(dialog).getByRole('combobox', { name: 'Вид' });
+    await user.selectOptions(kind, 'chain');
+    expect(line).toBeDisabled();
+    expect(line).toHaveValue('none');
+    await user.selectOptions(kind, 'hotel');
+    await user.selectOptions(line, '2');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() =>
+      expect(
+        api.calls().find((call) => call.route === 'POST /api/priority-hotels')?.body,
+      ).toMatchObject({ name: 'LAGO HOTEL', kind: 'hotel', beachLine: 2 }),
+    );
+  });
+"""),
+])
+print('edited')
+PY
+pnpm exec prettier --write apps/admin/src/pages/ai-hotels.spec.tsx > /dev/null
+pnpm vitest run apps/admin/src/pages/ai-hotels.spec.tsx 2>&1 | grep -E "Test Files |Tests " | head -3
+```
+
+Expected: `edited`; FAIL — отметки и выбора линии нет. Настоящий вывод: `edited` (второй запуск, см. отступление 1).
+
+- [ ] **Step 2: Выбор в окне отеля, отметка в таблице, тексты**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/admin/src/api/priority-hotels.ts', [
+    ("    adultsOnlyFrom: hotel.adultsOnlyFrom,\n",
+     "    adultsOnlyFrom: hotel.adultsOnlyFrom,\n    beachLine: hotel.beachLine,\n"),
+])
+
+edit('apps/admin/src/priority-hotels/priority-hotels-i18n.ts', [
+    ("import { useTranslation } from 'react-i18next';\n",
+     "import { PRIORITY_HOTEL_BEACH_LINES } from '@amin/contracts';\nimport { useTranslation } from 'react-i18next';\n"),
+    ("/**\n * The texts of the agency's hotels (`t`)",
+     """/** The words of a line of the beach in the keys of the texts (stage 10, part 7). */
+const BEACH_LINE_WORDS = { 1: 'first', 2: 'second', 3: 'farther' } as const;
+export type BeachLineWord = (typeof BEACH_LINE_WORDS)[keyof typeof BEACH_LINE_WORDS];
+
+/** The key word of a line of the beach; null — not known (or no line of the list). */
+export function beachLineWord(line: number | null): BeachLineWord | null {
+  const known = PRIORITY_HOTEL_BEACH_LINES.find((one) => one === line);
+  return known === undefined ? null : BEACH_LINE_WORDS[known];
+}
+
+/**
+ * The texts of the agency's hotels (`t`)"""),
+])
+
+edit('apps/admin/src/priority-hotels/priority-hotel-dialog.tsx', [
+    ("import {\n  PRIORITY_HOTEL_COUNTRY_MAX,\n",
+     "import {\n  PRIORITY_HOTEL_BEACH_LINES,\n  PRIORITY_HOTEL_COUNTRY_MAX,\n"),
+    ("import { usePriorityHotelsTranslation } from './priority-hotels-i18n.js';\n",
+     "import { beachLineWord, usePriorityHotelsTranslation } from './priority-hotels-i18n.js';\n"),
+    ("  adultsOnlyFrom: number | null;\n  note: string;\n",
+     "  adultsOnlyFrom: number | null;\n  /** The line of the beach (stage 10, part 7); null — not known. A hotel's only. */\n  beachLine: number | null;\n  note: string;\n"),
+    ("    adultsOnlyFrom: hotel?.adultsOnlyFrom ?? null,\n",
+     "    adultsOnlyFrom: hotel?.adultsOnlyFrom ?? null,\n    beachLine: hotel?.beachLine ?? null,\n"),
+    ("    adultsOnlyFrom: form.adultsOnlyFrom,\n",
+     "    adultsOnlyFrom: form.adultsOnlyFrom,\n    beachLine: form.kind === 'hotel' ? form.beachLine : null,\n"),
+    ("              onChange={(event) =>\n                change(\n                  'kind',\n                  PRIORITY_HOTEL_KINDS.find((value) => value === event.currentTarget.value) ??\n                    'hotel',\n                )\n              }\n",
+     "              onChange={(event) => {\n"
+     "                const kind =\n"
+     "                  PRIORITY_HOTEL_KINDS.find((value) => value === event.currentTarget.value) ??\n"
+     "                  'hotel';\n"
+     "                // A chain has no line of the beach (stage 10, part 7).\n"
+     "                setForm((current) => ({\n"
+     "                  ...current,\n"
+     "                  kind,\n"
+     "                  beachLine: kind === 'hotel' ? current.beachLine : null,\n"
+     "                }));\n"
+     "              }}\n"),
+    ("          </Group>\n          <Textarea\n",
+     """          </Group>
+          <NativeSelect
+            label={t('form.beach')}
+            description={t('form.beachHint')}
+            value={form.beachLine === null ? NONE : String(form.beachLine)}
+            disabled={form.kind !== 'hotel'}
+            data={[
+              { value: NONE, label: t('beachLines.none') },
+              ...PRIORITY_HOTEL_BEACH_LINES.map((line) => ({
+                value: String(line),
+                label: t(`beachLines.${beachLineWord(line)!}`),
+              })),
+            ]}
+            onChange={(event) =>
+              change(
+                'beachLine',
+                PRIORITY_HOTEL_BEACH_LINES.find(
+                  (line) => String(line) === event.currentTarget.value,
+                ) ?? null,
+              )
+            }
+          />
+          <Textarea
+"""),
+])
+
+edit('apps/admin/src/priority-hotels/priority-hotels-tab.tsx', [
+    ("          <Text size=\"sm\">{t('adultsFrom', { age: hotel.adultsOnlyFrom })}</Text>\n        ),\n    },\n",
+     "          <Text size=\"sm\">{t('adultsFrom', { age: hotel.adultsOnlyFrom })}</Text>\n        ),\n    },\n"
+     "    {\n"
+     "      key: 'beach',\n"
+     "      header: t('beach'),\n"
+     "      cell: (hotel) => {\n"
+     "        const word = beachLineWord(hotel.beachLine);\n"
+     "        return word === null ? null : <Text size=\"sm\">{t(`beachShort.${word}`)}</Text>;\n"
+     "      },\n"
+     "    },\n"),
+    ("import { usePriorityHotelsTranslation } from './priority-hotels-i18n.js';\n",
+     "import { beachLineWord, usePriorityHotelsTranslation } from './priority-hotels-i18n.js';\n"),
+])
+
+edit('apps/admin/src/i18n/ru-priority-hotels.ts', [
+    ("отель «только для взрослых» не показывает семье с ребёнком младше.",
+     "отель «только для взрослых» не показывает семье с ребёнком младше; при равной отметке место получает отель ближе к пляжу (линия пляжа), строка «🏖 1-я линия» или «🏖 2-я линия» видна клиенту в списке."),
+    ("  segments: {\n",
+     "  beachLines: {\n"
+     "    none: 'Не указана',\n"
+     "    first: 'Первая',\n"
+     "    second: 'Вторая',\n"
+     "    farther: 'Третья и дальше',\n"
+     "  },\n"
+     "  beachShort: { first: '1-я линия', second: '2-я линия', farther: '3-я и дальше' },\n"
+     "  segments: {\n"),
+    ("  adults: 'Возраст',\n",
+     "  adults: 'Возраст',\n  beach: 'Пляж',\n"),
+    ("    adultsFrom: 'С {{age}} лет',\n",
+     "    adultsFrom: 'С {{age}} лет',\n"
+     "    beach: 'Линия пляжа',\n"
+     "    beachHint: 'Только у отеля, не у сети. Неизвестна — AI ставит отель после тех, у кого линия указана',\n"),
+])
+print('edited')
+PY
+pnpm exec prettier --write apps/admin/src/api/priority-hotels.ts apps/admin/src/priority-hotels apps/admin/src/i18n/ru-priority-hotels.ts > /dev/null
+```
+
+Expected: `edited`. Настоящий вывод: первый запуск — типы админки упали (`beachLines.${line}` — ключ из числа не входит в типы текстов), тесты админки `Tests  1 failed | 667 passed (668)` — упал `ai-hotels.spec.tsx › asks again by the words…` (тайминговый, файл этой части; отдельно после правки `Tests  7 passed (7)`); после правки шага 2 (отступление 1): `types-ok`; все тесты админки `Test Files  87 passed (87)`, `Tests  668 passed (668)`.
+
+- [ ] **Step 3: Проверить — все тесты админки**
+
+Run: `pnpm --filter @amin/admin exec tsc --noEmit -p tsconfig.json && echo types-ok; pnpm vitest run --project admin 2>&1 | grep -E "Test Files |Tests |FAIL" | head -6`
+
+Expected: `types-ok`; все тесты админки проходят (тексты страницы новые — не повторяют названий других настроек и полей). Настоящий вывод: (вставляется при применении).
+
+- [ ] **Step 4: Коммит**
+
+```bash
+git add apps/admin docs/superpowers/plans/2026-11-17-stage-10/07-beach-line.md
+git commit -q -m "feat(admin): the line of the beach in the window of an agency hotel and a short mark in its table
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Хеш коммита задачи — в итогах части.
+
+---
+### Task 3: Поиск: место отеля турфирмы — ближе к пляжу; линия в результатах AI
+
+**Files:**
+- Modify: `apps/api/src/search/offer-pick.ts`, `apps/api/src/search/offer-pick.spec.ts`, `apps/api/src/priority-hotels/priority-hotels.ts`, `apps/api/src/search/search.service.ts`, `apps/api/test/priority-hotels.int-spec.ts`, `apps/api/test/search.int-spec.ts`
+
+- [ ] **Step 1: Написать падающие тесты**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/search/offer-pick.spec.ts', [
+    ("import {\n  cheaperBesides,\n",
+     "import {\n  byBeachLine,\n  cheaperBesides,\n"),
+    ("  pickOffers,\n} from './offer-pick.js';\n",
+     "  pickCandidates,\n  pickOffers,\n} from './offer-pick.js';\n"),
+])
+path = Path('apps/api/src/search/offer-pick.spec.ts')
+path.write_text(path.read_text() + '''
+describe('the line of the beach of the agency hotels (stage 10, part 7)', () => {
+  const whys = (picked: ReturnType<typeof pickOffers>) =>
+    picked.map((one) => [one.offer.hotel, one.why]);
+  /** As ELEVEN of stage 10, part 1: five hotels of the agency for four places of eight. */
+  const ELEVEN = (lines: Readonly<Record<string, number | null>> = {}) =>
+    [
+      offer('C1', 1_000),
+      offer('C2', 1_010),
+      offer('M1', 1_050),
+      offer('R1', 1_100, { rated: true }),
+      offer('R2', 1_110, { rated: true }),
+      offer('R3', 1_120, { rated: true }),
+      offer('L2', 1_200, { agency: 'listed' }),
+      offer('L1', 1_300, { agency: 'listed' }),
+      offer('F2', 1_400, { agency: 'first' }),
+      offer('F1', 1_500, { agency: 'first' }),
+      offer('L3', 1_600, { agency: 'listed' }),
+    ].map((one) => (one.hotel in lines ? { ...one, beachLine: lines[one.hotel] } : one));
+  const EIGHT = { ...OPTIONS, limit: 8, agencyPlaces: 4 };
+
+  it('gives the place to the hotel closer to the beach, the unknown after the known; the list by price as ever', () => {
+    expect(whys(pickOffers(ELEVEN({ L3: 1, L1: 3 }), EIGHT))).toEqual([
+      ['C1', 'cheapest'],
+      ['C2', 'cheapest'],
+      ['R1', 'top_rated'],
+      ['R2', 'top_rated'],
+      ['L1', 'agency_pick'],
+      ['F2', 'agency_pick'],
+      ['F1', 'agency_pick'],
+      ['L3', 'agency_pick'],
+    ]);
+  });
+
+  it('keeps the mark first: a hotel advised first before one of the first line without it', () => {
+    const picked = hotelsOf(pickOffers(ELEVEN({ L3: 1 }), { ...EIGHT, agencyPlaces: 2 }));
+
+    expect(picked).toEqual(expect.arrayContaining(['F1', 'F2']));
+    expect(picked).not.toContain('L3');
+  });
+
+  it('changes nothing while no line is known, nor where every hotel of the agency has a place', () => {
+    const none = { C1: null, L2: null, L1: null, F2: null, F1: null, L3: null };
+    expect(whys(pickOffers(ELEVEN(none), EIGHT))).toEqual(whys(pickOffers(ELEVEN(), EIGHT)));
+    const lines = { L3: 1, L1: 3, F1: 2 };
+    for (const options of [{ ...EIGHT, agencyPlaces: 8 }, { ...EIGHT, agencyPlaces: 0 }]) {
+      expect(whys(pickOffers(ELEVEN(lines), options))).toEqual(whys(pickOffers(ELEVEN(), options)));
+    }
+    const candidates = (lines: Readonly<Record<string, number | null>>) =>
+      pickCandidates(ELEVEN(lines), EIGHT, 10).candidates.map((one) => [
+        one.offer.hotel,
+        one.why,
+        one.required,
+        one.putBack,
+      ]);
+    expect(candidates(none)).toEqual(candidates({}));
+  });
+
+  it('sorts by the line, the unknown last, the order given within a line', () => {
+    const lined = (hotel: string, beachLine?: number | null) =>
+      beachLine === undefined ? { hotel } : { hotel, beachLine };
+    expect(
+      byBeachLine([lined('a'), lined('b', 2), lined('c', null), lined('d', 1), lined('e', 2)]).map(
+        (one) => one.hotel,
+      ),
+    ).toEqual(['d', 'b', 'e', 'a', 'c']);
+  });
+});
+''')
+
+edit('apps/api/test/priority-hotels.int-spec.ts', [
+    ("    it('asks only the hotels of the resorts asked, and nothing of a country or a list without them', async () => {\n",
+     """    it('asks those closer to the beach first among those of one mark (stage 10, part 7)', async () => {
+      await db
+        .update(priorityHotels)
+        .set({ beachLine: 1 })
+        .where(eq(priorityHotels.name, 'TITANIC DELUXE LARA'));
+      try {
+        expect((await service.hotelIdsFor('Турция', [plan], [6])).get(kompas)).toEqual([
+          '9935',
+          '9932',
+          '9934',
+          '9933',
+          '9931',
+          '9936',
+        ]);
+      } finally {
+        await db
+          .update(priorityHotels)
+          .set({ beachLine: null })
+          .where(eq(priorityHotels.name, 'TITANIC DELUXE LARA'));
+      }
+    });
+
+    it('asks only the hotels of the resorts asked, and nothing of a country or a list without them', async () => {
+"""),
+])
+
+edit('apps/api/test/search.int-spec.ts', [
+    ("  it('gives the candidates of the list the model chooses, those required and the code’s list among them; a choice is a list of its own (stage 9, part 7)', async () => {\n",
+     """  it('gives the agency place to the hotel closer to the beach, the list by price as ever; none known — as before (stage 10, part 7)', async () => {
+    await db.insert(priorityHotels).values([
+      { country: 'Турция', name: 'Kompas Five' },
+      { country: 'Турция', name: 'Kompas Four' },
+    ]);
+    const searchFrom = async (day: number) => {
+      const found = await serviceWith({ 'search.priorityPlaces': 1 }).search(
+        { ...QUERY, checkIn: { from: daysFromToday(day), to: daysFromToday(day + 6) } },
+        { forAi: true, pageSize: 2 },
+      );
+      if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+      searchIds.push(found.searchId);
+      return found;
+    };
+    try {
+      answer(kompasFake, [
+        { hotelKey: '1009', hotel: 'Kompas Cheap', price: 300, fields: { id: '0x9a' } },
+        { hotelKey: '1001', hotel: 'Kompas Five', price: 900, fields: { id: '0x5a' } },
+        { hotelKey: '1002', hotel: 'Kompas Four', price: 500, fields: { id: '0x4a' } },
+      ]);
+
+      // No line known: the cheaper hotel of the agency takes its one place, as before.
+      const unknown = await searchFrom(55);
+      expect(unknown.offers.map((offer) => [offer.hotel, unknown.picks?.[offer.id]])).toEqual([
+        ['Kompas Cheap', 'cheapest'],
+        ['Kompas Four', 'agency_pick'],
+      ]);
+      expect(unknown).not.toHaveProperty('beachLines');
+
+      await db
+        .update(priorityHotels)
+        .set({ beachLine: 1 })
+        .where(eq(priorityHotels.name, 'Kompas Five'));
+      const known = await searchFrom(58);
+      expect(known.offers.map((offer) => [offer.hotel, known.picks?.[offer.id]])).toEqual([
+        ['Kompas Cheap', 'cheapest'],
+        ['Kompas Five', 'agency_pick'],
+      ]);
+      const five = known.offers.find((offer) => offer.hotel === 'Kompas Five')!;
+      expect(known.beachLines).toEqual({ [five.id]: 1 });
+    } finally {
+      await db
+        .delete(priorityHotels)
+        .where(inArray(priorityHotels.name, ['Kompas Five', 'Kompas Four']));
+    }
+  });
+
+  it('gives the candidates of the list the model chooses, those required and the code’s list among them; a choice is a list of its own (stage 9, part 7)', async () => {
+"""),
+])
+print('edited')
+PY
+pnpm exec prettier --write apps/api/src/search/offer-pick.spec.ts apps/api/test/priority-hotels.int-spec.ts apps/api/test/search.int-spec.ts > /dev/null
+pnpm vitest run apps/api/src/search/offer-pick.spec.ts apps/api/test/priority-hotels.int-spec.ts apps/api/test/search.int-spec.ts 2>&1 | grep -E "Test Files |Tests " | head -3
+```
+
+Expected: `edited`; FAIL — `byBeachLine` нет, линия не учитывается. Настоящий вывод: (вставляется при применении).
+
+- [ ] **Step 2: Линия в отборе и в результатах**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/search/offer-pick.ts', [
+    ("  /** The hotel takes adults only, from this age (the agency's list); none — anyone. */\n  adultsFrom?: number | null;\n",
+     "  /** The hotel takes adults only, from this age (the agency's list); none — anyone. */\n  adultsFrom?: number | null;\n"
+     "  /**\n"
+     "   * The line of the beach of the hotel (stage 10, part 7: the agency's list): of the agency's hotels\n"
+     "   * of one mark, the closer takes a place first; none or null — not known, after the known ones.\n"
+     "   */\n"
+     "  beachLine?: number | null;\n"),
+    ("/**\n * Why an offer of a list of `offers` goes to its end",
+     """/** A line of the beach not known comes after every known one (stage 10, part 7). */
+const UNKNOWN_LINE = Number.MAX_SAFE_INTEGER;
+
+/**
+ * Hotels of the agency of one mark by the line of the beach (stage 10, part 7; the agency's
+ * correction 3 — «в первую очередь отели ближе к пляжу»): the closer first, a line not known after
+ * the known ones, the order given within a line (by price: the sort is stable). No line known — the
+ * order given.
+ */
+export function byBeachLine<T extends Pick<PickCandidate, 'beachLine'>>(offers: readonly T[]): T[] {
+  const rank = (offer: T): number => offer.beachLine ?? UNKNOWN_LINE;
+  return [...offers].sort((one, other) => rank(one) - rank(other));
+}
+
+/**
+ * Why an offer of a list of `offers` goes to its end"""),
+    (" * 1. the agency's hotels — those advised first by price, then the others of its list by price — in\n",
+     " * 1. the agency's hotels — those advised first by price, then the others of its list by price, the\n"
+     " *    closer to the beach first of each (byBeachLine, stage 10, part 7) — in\n"),
+    ("          ...first.filter((offer) => offer.agency === 'first'),\n          ...first.filter((offer) => offer.agency === 'listed'),\n",
+     "          // Of one mark, the closer to the beach first (stage 10, part 7): no line — by price.\n"
+     "          ...byBeachLine(first.filter((offer) => offer.agency === 'first')),\n"
+     "          ...byBeachLine(first.filter((offer) => offer.agency === 'listed')),\n"),
+])
+
+edit('apps/api/src/priority-hotels/priority-hotels.ts', [
+    ("   * and none for adults only from an age above the youngest child's; those advised first first, then\n   * by name; AGENCY_HOTELS_PER_REQUEST at most.",
+     "   * and none for adults only from an age above the youngest child's; those advised first first, then\n   * the closer to the beach (stage 10, part 7: a line not known after the known ones), then by name;\n   * AGENCY_HOTELS_PER_REQUEST at most."),
+    ("      const asked: { id: string; name: string; first: boolean }[] = [];\n",
+     "      const asked: { id: string; name: string; first: boolean; line: number }[] = [];\n"),
+    ("        asked.push({ id: hotel.externalId, name: hotel.name, first: row.first });\n",
+     "        asked.push({\n"
+     "          id: hotel.externalId,\n"
+     "          name: hotel.name,\n"
+     "          first: row.first,\n"
+     "          line: row.beachLine ?? Number.MAX_SAFE_INTEGER,\n"
+     "        });\n"),
+    ("          Number(other.first) - Number(one.first) ||\n          compareText(one.name, other.name) ||\n",
+     "          Number(other.first) - Number(one.first) ||\n          one.line - other.line ||\n          compareText(one.name, other.name) ||\n"),
+])
+
+edit('apps/api/src/search/search.service.ts', [
+    ("export type AiSearchResults = SearchResults &\n  ScopeTold & {\n    candidates?: AiCandidates;\n",
+     "export type AiSearchResults = SearchResults &\n  ScopeTold & {\n"
+     "    /**\n"
+     "     * The line of the beach of the hotel of an offer of the agency's list (stage 10, part 7), by the\n"
+     "     * offer's id, of `offers` and the candidates; only those known — absent when none is.\n"
+     "     */\n"
+     "    beachLines?: Record<string, number>;\n"
+     "    candidates?: AiCandidates;\n"),
+    ("              agencyNotes: undefined,\n              choices: undefined,\n",
+     "              agencyNotes: undefined,\n              beachLines: undefined,\n              choices: undefined,\n"),
+    ("    const { offers, picks, agencyNotes, choices, candidates, cheapestOther, told } = page;\n",
+     "    const { offers, picks, agencyNotes, beachLines, choices, candidates, cheapestOther, told } =\n      page;\n"),
+    ("      ...(choices === undefined || Object.keys(choices).length === 0 ? {} : { choices }),\n",
+     "      // The lines of the beach known (stage 10, part 7): none known — no field, as before.\n"
+     "      ...(beachLines === undefined || Object.keys(beachLines).length === 0 ? {} : { beachLines }),\n"
+     "      ...(choices === undefined || Object.keys(choices).length === 0 ? {} : { choices }),\n"),
+    ("    agencyNotes: Record<string, string>;\n    choices: Record<string, OfferChoice>;\n    candidates?:",
+     "    agencyNotes: Record<string, string>;\n    beachLines: Record<string, number>;\n    choices: Record<string, OfferChoice>;\n    candidates?:"),
+    ("      adultsFrom: marks.get(keyOf(offer))?.adultsOnlyFrom ?? null,\n",
+     "      adultsFrom: marks.get(keyOf(offer))?.adultsOnlyFrom ?? null,\n"
+     "      beachLine: marks.get(keyOf(offer))?.beachLine ?? null,\n"),
+    ("        picks: {},\n        agencyNotes: {},\n        choices: {},\n",
+     "        picks: {},\n        agencyNotes: {},\n        beachLines: {},\n        choices: {},\n"),
+    ("      const agencyNotes: Record<string, string> = {};\n      const choices: Record<string, OfferChoice> = {};\n      const required:",
+     "      const agencyNotes: Record<string, string> = {};\n      const beachLines: Record<string, number> = {};\n      const choices: Record<string, OfferChoice> = {};\n      const required:"),
+    ("        if (hit !== undefined) agencyNotes[id] = hit.note;\n        if (one.offer.choice !== undefined)",
+     "        if (hit !== undefined) agencyNotes[id] = hit.note;\n        if (hit !== undefined && hit.beachLine !== null) beachLines[id] = hit.beachLine;\n        if (one.offer.choice !== undefined)"),
+    ("        picks,\n        agencyNotes,\n        choices,\n        ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),\n        told: toldOf(),\n        candidates: {",
+     "        picks,\n        agencyNotes,\n        beachLines,\n        choices,\n        ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),\n        told: toldOf(),\n        candidates: {"),
+    ("    const agencyNotes: Record<string, string> = {};\n    const choices: Record<string, OfferChoice> = {};\n    picked.forEach(",
+     "    const agencyNotes: Record<string, string> = {};\n    const beachLines: Record<string, number> = {};\n    const choices: Record<string, OfferChoice> = {};\n    picked.forEach("),
+    ("      if (hit !== undefined) agencyNotes[id] = hit.note;\n      if (offer.choice !== undefined) choices[id] = offer.choice;\n",
+     "      if (hit !== undefined) agencyNotes[id] = hit.note;\n      if (hit !== undefined && hit.beachLine !== null) beachLines[id] = hit.beachLine;\n      if (offer.choice !== undefined) choices[id] = offer.choice;\n"),
+    ("      offers,\n      picks,\n      agencyNotes,\n      choices,\n      ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),\n      told: toldOf(),\n    };\n",
+     "      offers,\n      picks,\n      agencyNotes,\n      beachLines,\n      choices,\n      ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),\n      told: toldOf(),\n    };\n"),
+])
+print('edited')
+PY
+pnpm exec prettier --write apps/api/src/search/offer-pick.ts apps/api/src/priority-hotels/priority-hotels.ts apps/api/src/search/search.service.ts > /dev/null
+```
+
+Expected: `edited`. Настоящий вывод: (вставляется при применении).
+
+- [ ] **Step 3: Проверить**
+
+Run: `pnpm vitest run apps/api/src/search apps/api/src/priority-hotels apps/api/test/priority-hotels.int-spec.ts apps/api/test/search.int-spec.ts apps/api/test/search-scope.int-spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -6; pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok`
+
+Expected: PASS (прежние тесты отбора — без изменений), `types-ok`. Настоящий вывод: (вставляется при применении).
+
+- [ ] **Step 4: Коммит**
+
+```bash
+git add apps/api docs/superpowers/plans/2026-11-17-stage-10/07-beach-line.md
+git commit -q -m "feat(search): of the agency hotels of one mark the closer to the beach takes the place; the lines in the AI's results
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Хеш коммита задачи — в итогах части.
