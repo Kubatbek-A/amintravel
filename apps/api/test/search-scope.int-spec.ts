@@ -369,6 +369,58 @@ describe('the AI’s search over the New Year and the directions of a country', 
     ]);
   });
 
+  it('tells the price «от» and the hotels of a direction without the hotels for adults only, when a younger child travels', async () => {
+    await db
+      .insert(priorityHotels)
+      .values([{ country: 'Турция', name: 'Kompas Old City', adultsOnlyFrom: 18 }]);
+    try {
+      const found = await search(owner({ adults: 9, childrenAges: [6] }));
+
+      // Old City (1 200 over the New Year) is for adults: Istanbul starts at Bosphorus, 1 250.
+      expect(found.directions?.map((one) => [one.name, one.hotels, one.price])).toEqual([
+        ['Стамбул', 1, 1_250],
+        ['Анталия', 2, 1_500],
+      ]);
+    } finally {
+      await db.delete(priorityHotels).where(inArray(priorityHotels.name, ['Kompas Old City']));
+    }
+  });
+
+  it('tells the price before the holiday against the cheapest trip over it of the direction, not against the list of the agency hotels', async () => {
+    await db
+      .insert(priorityHotels)
+      .values([{ country: 'Турция', name: 'Kompas Belek Palace', first: true }])
+      .onConflictDoNothing();
+    try {
+      // Over the New Year: Kemer 1 500, Belek (the agency's, the list) 1 700. Before it: Kemer at
+      // `before`.
+      const withBefore = (before: number) => {
+        kompasFake.reply('SearchTour_PRICES', (params) =>
+          pricesAnswer(
+            params,
+            HOTELS.map((hotel) =>
+              params['CHECKIN_BEG'] === OVER
+                ? { ...hotel, price: hotel.price + 300 }
+                : { ...hotel, price: hotel.hotelKey === '3010' ? before : hotel.price },
+            ),
+          ),
+        );
+      };
+      const ask = (adults: number) =>
+        search(owner({ adults }), { ...NEW_YEAR, direction: 'Анталия', pageSize: 1 });
+
+      // 1 400 is not a tenth below 1 500, the cheapest of the direction — though it is below 1 700.
+      withBefore(1_400);
+      const dear = await ask(10);
+      expect(listed(dear).map(([hotel]) => hotel)).toEqual(['Kompas Belek Palace']);
+      expect(dear.beforeNewYear).toBeUndefined();
+      withBefore(1_300);
+      expect((await ask(11)).beforeNewYear).toMatchObject({ price: 1_300 });
+    } finally {
+      await db.delete(priorityHotels).where(inArray(priorityHotels.name, ['Kompas Belek Palace']));
+    }
+  });
+
   it('asks the agency hotels in the window of the holiday only, so the coast comes to the question, however early the window before it answers', async () => {
     await db.insert(supplierHotels).values([
       {
@@ -390,7 +442,9 @@ describe('the AI’s search over the New Year and the directions of a country', 
         starGroupKeys: ['5'],
       },
     ]);
-    await db.insert(priorityHotels).values([{ country: 'Турция', name: 'Coast Palace', first: true }]);
+    await db
+      .insert(priorityHotels)
+      .values([{ country: 'Турция', name: 'Coast Palace', first: true }]);
     const page = (prefix: string): ScriptedPrice[] => [
       {
         hotelKey: `${prefix}01`,
@@ -413,9 +467,14 @@ describe('the AI’s search over the New Year and the directions of a country', 
       const asked = params['HOTELS']?.split(',');
       const reply = pricesAnswer(
         params,
-        asked === undefined ? page(prefix) : dear(prefix).filter((one) => asked.includes(one.hotelKey)),
+        asked === undefined
+          ? page(prefix)
+          : dear(prefix).filter((one) => asked.includes(one.hotelKey)),
       );
-      return { ...reply, delayMs: asked !== undefined || params['CHECKIN_BEG'] === BEFORE ? 10 : 300 };
+      return {
+        ...reply,
+        delayMs: asked !== undefined || params['CHECKIN_BEG'] === BEFORE ? 10 : 300,
+      };
     };
     kompasFake.reply('SearchTour_PRICES', responder('10'));
     crystalFake.reply('SearchTour_PRICES', responder('20'));

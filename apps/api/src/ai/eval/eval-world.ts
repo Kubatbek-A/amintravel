@@ -38,7 +38,12 @@ import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hot
 import type { ContentsOffer, OfferContents } from '../../search/offer-contents.js';
 import { aiScope, cheaperBefore } from '../../search/ai-scope.js';
 import { readOfferRaw } from '../../search/offer-details.js';
-import { cheaperBesides, cheapestAllowed, pickCandidates } from '../../search/offer-pick.js';
+import {
+  cheaperBesides,
+  cheapestAllowed,
+  listableDirection,
+  pickCandidates,
+} from '../../search/offer-pick.js';
 import { looseName } from '../../search/search-catalog.js';
 import {
   addDays,
@@ -1090,7 +1095,9 @@ export class EvalWorld {
         suppliers: [supplier],
         total: offers.length,
         offers: [],
-        directions: scope.directions.map(aiDirectionOf),
+        directions: scope.directions.map((one) =>
+          aiDirectionOf(listableDirection(one, pickOptions)),
+        ),
         ...(scope.directionUnknown ? { directionUnknown: true as const } : {}),
         ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
       });
@@ -1109,6 +1116,11 @@ export class EvalWorld {
     // The direction of the list, the New Year missed, the price before it (stage 10, part 3).
     const before =
       scope?.kind === 'offers' ? cheapestAllowed(scope.beforeNewYear, pickOptions) : undefined;
+    // The holiday's dearness: the cheapest trip over it the list could have, not the list's.
+    const over =
+      scope?.kind === 'offers' && !scope.newYearMissed
+        ? cheapestAllowed(scoped, pickOptions)
+        : undefined;
     const told =
       scope?.kind !== 'offers'
         ? {}
@@ -1116,11 +1128,8 @@ export class EvalWorld {
             ...(scope.direction === undefined ? {} : { direction: scope.direction.name }),
             ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
             ...(before !== undefined &&
-            pick !== undefined &&
-            cheaperBefore(
-              before.price,
-              pick.list.map(({ offer }) => offer.price),
-            )
+            over !== undefined &&
+            cheaperBefore(before.price, [over.price])
               ? { beforeNewYear: beforeNewYearOf(before.stored) }
               : {}),
           };

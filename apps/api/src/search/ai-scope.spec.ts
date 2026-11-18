@@ -97,6 +97,9 @@ describe('the place of a tour, for the customer (stage 10, part 3)', () => {
     ],
     ['VN: Фукуок из Бишкека (BLOCK)', 'Фукуок'],
     ['Dynamic Antalya', 'Antalya'],
+    ['Dynamic TR: Стамбул из Алматы', 'Стамбул'],
+    ['TH: Пхукет, Краби block', 'Пхукет, Краби'],
+    ['TH: Пхукет, Краби block +7', 'Пхукет, Краби'],
     ['Antalya for online', 'Antalya for online'],
   ])('%s → %s', (tour, place) => {
     expect(tourPlace(tour)).toBe(place);

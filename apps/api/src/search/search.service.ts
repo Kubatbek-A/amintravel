@@ -58,6 +58,7 @@ import { readOfferRaw } from './offer-details.js';
 import {
   cheaperBesides,
   cheapestAllowed,
+  listableDirection,
   FAMILY_PARTY,
   FAMILY_ROOM,
   type PickCandidate,
@@ -947,7 +948,7 @@ export class SearchService {
         agencyNotes: {},
         choices: {},
         told: {
-          directions: scope.directions.map(aiDirectionOf),
+          directions: scope.directions.map((one) => aiDirectionOf(listableDirection(one, options))),
           ...(scope.directionUnknown ? { directionUnknown: true as const } : {}),
           ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
         },
@@ -955,16 +956,14 @@ export class SearchService {
     }
     const all = scope.offers;
     // Beside a list over the New Year, the cheapest trip back before it, when it is much cheaper.
-    const toldOf = (listed: readonly AiCandidate[]): ScopeTold => {
+    const toldOf = (): ScopeTold => {
       const before = cheapestAllowed(scope.beforeNewYear, options);
+      // The holiday's dearness: the cheapest trip over it the list could have, not the list's.
+      const over = scope.newYearMissed ? undefined : cheapestAllowed(all, options);
       return {
         ...(scope.direction === undefined ? {} : { direction: scope.direction.name }),
         ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
-        ...(before !== undefined &&
-        cheaperBefore(
-          before.price,
-          listed.map((offer) => offer.price),
-        )
+        ...(before !== undefined && over !== undefined && cheaperBefore(before.price, [over.price])
           ? { beforeNewYear: beforeNewYearOf(before.stored) }
           : {}),
       };
@@ -1002,7 +1001,7 @@ export class SearchService {
         agencyNotes,
         choices,
         ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
-        told: toldOf(list.map(({ offer }) => offer)),
+        told: toldOf(),
         candidates: {
           offers: candidates.map(({ offer }) => offer.stored),
           list: list.map(({ offer }) => offer.stored.id),
@@ -1039,7 +1038,7 @@ export class SearchService {
       agencyNotes,
       choices,
       ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
-      told: toldOf(picked.map(({ offer }) => offer)),
+      told: toldOf(),
     };
   }
 

@@ -99,8 +99,10 @@ const loose = (name: string): string =>
 export function tourPlace(tour: string): string {
   const named = tour
     .normalize('NFKC')
+    .replace(/^\s*Dynamic\s+/iu, '')
     .replace(/^\s*[A-Z]{2,4}\s*:\s*/u, '')
-    .replace(/^Dynamic\s+/iu, '');
+    .replace(/^Dynamic\s+/iu, '')
+    .replace(/\s+(?:block|gds)(?:\s+\+\d+)?\s*$/iu, '');
   return (named.split(/\s+из\s+|\s*\(|\s+[аa]\/[кk]\s+/iu)[0] ?? '').replace(/\s+/gu, ' ').trim();
 }
 
