@@ -2008,3 +2008,70 @@ git log --oneline -1 | cut -c1-7
 ```
 
 Хеш коммита задачи — в итогах части.
+
+---
+### Task 6: Полная проверка и документы
+
+**Files:**
+- Modify: `docs/superpowers/plans/2026-11-17-stage-10/README.md`, `docs/discovery/11-agency-corrections.md`, этот план
+
+- [ ] **Step 1: Полная проверка — один раз**
+
+Run: `pnpm check 2>&1 | tail -15; pnpm build 2>&1 | tail -5`
+
+Expected: типы, ESLint, Prettier и тесты чисты; сборка — код 0. Настоящий вывод: (вставляется при применении).
+
+- [ ] **Step 1b: Число миграций от 0040 (пропуск задачи 1)**
+
+```bash
+python3 - <<'PY2'
+from pathlib import Path
+path = Path('apps/api/test/hotel-tables.int-spec.ts')
+text = path.read_text()
+old = "    const reopened = await reopenMigrationsFrom(client, '0040_hotels');\n    expect(reopened).toBe(15);\n"
+if text.count(old) != 1:
+    raise SystemExit('no single place')
+path.write_text(text.replace(old, "    const reopened = await reopenMigrationsFrom(client, '0040_hotels');\n    // 0040 to 0055 (stage 10, part 7: the line of the beach).\n    expect(reopened).toBe(16);\n"))
+text = path.read_text()
+old = "    expect(again).toEqual({ applied: 15 });\n"
+if text.count(old) != 1:
+    raise SystemExit('no single place')
+path.write_text(text.replace(old, "    expect(again).toEqual({ applied: 16 });\n"))
+print('edited')
+PY2
+pnpm vitest run apps/api/test/hotel-tables.int-spec.ts 2>&1 | grep -E "Tests " | head -2
+git add apps/api/test/hotel-tables.int-spec.ts docs/superpowers/plans/2026-11-17-stage-10/07-beach-line.md
+git commit -q -m "test(db): sixteen migrations from 0040 with 0055
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: `edited`; первый запуск шага правил только `toBe(15)` — `Tests  1 failed | 6 passed (7)` (`applied: 15` ниже в том же тесте) и уже закоммитил; вторая замена добавлена в шаг, коммит дополнен (`--amend`): `Tests  7 passed (7)`.
+
+- [ ] **Step 2: Карта этапа, корректировки турфирмы**
+
+Строка части 7 в таблицу «Части», итоги части 7 в «Итоги частей», задача живой проверки — в «Переносы»; в `11-agency-corrections.md` — строка «Ближе к пляжу» — статус части 7. Тексты — в рабочем дереве (правки документов, кода нет).
+
+- [ ] **Step 3: Коммит**
+
+```bash
+git add docs
+git commit -q -m "docs: stage 10 part 7 — the line of the beach of the agency hotels, the country of a direction
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: хеш этого коммита — в отчёте автора (в самом коммите его нет).
+
+## Задача живой проверки для координатора
+
+`ai-eval` живой моделью (`gpt-6-luna`, effort medium, `--replies all`), 3 прогона: `ru-95-beach-line-listed`, `ru-96-beach-first-line`, `ru-37-hainan-warning`, `ru-92-lost-days-almaty`, `ru-93-lost-days-fine`. Успех: `ru-95` — в списке «🏖 1-я линия», нет «🏖 3»; `ru-96` — совет №4 / Blue Lagoon по линии, без расстояний и без «первой линии» у №1 и №3; `ru-37` — на первом шаге без Алматы, на втором предупреждение о потерянных днях; `ru-92`/`ru-93` — как в части 6b, и в журналах вызовов при `country: "Хайнань"` — один `search_tours` с `country_used: "Китай"` вместо `unknown_name` → `get_search_options` → поиск. Не меньше 2 из 3 на каждый — приемлемо. На сервере после выкладки: миграция 0055 (`SELECT count(beach_line) FROM priority_hotels` — 0), «AI → Отели турфирмы» — выбор «Линия пляжа» в окне отеля.
+
+## Отступления при применении
+
+1. Задача 2, шаг 2: первый текст брал ключи текстов из числа (`beachLines.${line}`, `beachShort.${hotel.beachLine}`) — типы админки упали (ключ из числа не входит в типы `i18next`); правленые файлы возвращены `git checkout`, шаг переписан: ключи словами (`first`, `second`, `farther`), `beachLineWord` в `priority-hotels-i18n.ts`, шаг запущен заново. В том первом запуске все тесты админки: `1 failed | 667 passed` — тайминговый `ai-hotels.spec.tsx › asks again…`; после правки файл — `7 passed`, все тесты админки — `668 passed`.
+2. Задача 4, шаг 1: `ai-eval-beach.spec.ts` после записи переформатирован `prettier --write`, затем поправлен для ESLint (`lines` — `Record<string, unknown>`, без `any`); текст файла в плане заменён итоговым (сверка `check-files.mjs` — 0 расхождений).
+3. Задача 4: тест части 5 (`ai-context.spec.ts`) держал прежние слова «в agency_advice или в ответе get_hotel_info» — заменён на новые (правка добавлена в шаг 1); шаг `advises` ждал линию у Lara Sun Club и Palm Garden Hotel, а в одном из сценариев её нет (`turn_failed`) — проверяются только Sea Breeze (нет линии) и Blue Lagoon (1).
+4. Задача 1, шаг 3: SQL drizzle-kit заменён шагом 4 до просмотра; выражение проверки сверено по `0055_snapshot.json` — совпадает с текстом шага 4.
