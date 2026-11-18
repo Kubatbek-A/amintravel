@@ -25,9 +25,9 @@ describe('the settings moved from the code (stage 10, part 11)', () => {
       'отмена, перенос, возврат по уже купленному туру',
     ]);
     expect(handoffCaseErrors('x'.repeat(201))).toEqual(['Строка 1: длиннее 200 символов']);
-    expect(handoffCaseErrors(Array.from({ length: 16 }, (_, at) => `случай ${at}`).join('\n'))).toEqual(
-      ['Не больше 15 случаев'],
-    );
+    expect(
+      handoffCaseErrors(Array.from({ length: 16 }, (_, at) => `случай ${at}`).join('\n')),
+    ).toEqual(['Не больше 15 случаев']);
     expect(parsed('ai.mandatoryHandoff', { cases: '' })).toBe(true);
   });
 
@@ -72,7 +72,9 @@ describe('the settings moved from the code (stage 10, part 11)', () => {
       ],
       errors: [],
     });
-    expect(parseDirectionNames('Dubai Дубай\n= Дубай\na = b = c\ndubai = x\nDubai = y').errors).toEqual([
+    expect(
+      parseDirectionNames('Dubai Дубай\n= Дубай\na = b = c\ndubai = x\nDubai = y').errors,
+    ).toEqual([
       'Строка 1: нет знака «=» — пишите «как у поставщика = как клиенту», например «Dubai = Дубай»',
       'Строка 2: нужны два названия через один знак «=»: «как у поставщика = как клиенту»',
       'Строка 3: нужны два названия через один знак «=»: «как у поставщика = как клиенту»',

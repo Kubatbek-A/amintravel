@@ -650,11 +650,7 @@ export const SETTINGS = {
   /** The directions «куда смотрим?» names at most; more — no question (stage 10, part 4). */
   'search.directionsShown': integerSetting('search', { min: 2, max: 20, unit: 'count' }, 8),
   /** The price back before the New Year is told when it is this much cheaper than the list. */
-  'search.beforeNewYearPercent': integerSetting(
-    'search',
-    { min: 0, max: 90, unit: 'percent' },
-    10,
-  ),
+  'search.beforeNewYearPercent': integerSetting('search', { min: 0, max: 90, unit: 'percent' }, 10),
   /** A child this old or older needs a bed of its own (stage 9, part 6). */
   'search.ownBedFromAge': integerSetting('search', { min: 0, max: 17, unit: 'years' }, 2),
   /** A flight there before this time is in the deep of the night (stage 9, part 6). */
