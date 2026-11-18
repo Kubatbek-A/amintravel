@@ -2593,3 +2593,23 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
+### Task 5: Проверки и документы
+
+- [ ] **Step 1: Проверка — один раз**
+
+Run: `pnpm typecheck 2>&1 | tail -3; pnpm exec eslint <изменённые файлы>; pnpm exec prettier --check <изменённые файлы>; pnpm --filter @amin/admin exec vitest run 2>&1 | tail -5; pnpm build 2>&1 | tail -3`
+
+Expected: типы чисты, eslint и prettier чисты, все тесты админки проходят, сборка без ошибок. Настоящий вывод — в итогах части карты этапа.
+
+- [ ] **Step 2: Карта этапа**
+
+Строка части 11 в таблицу «Части», итоги части и переносы в `README.md` этой папки.
+
+- [ ] **Step 3: Коммит**
+
+```bash
+git add docs/superpowers/plans/2026-11-17-stage-10
+git commit -q -m "docs: stage 10 part 11 — the settings from the code: the plan, the map of the stage and the results
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
