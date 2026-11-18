@@ -59,7 +59,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 56 });
+    expect(result).toEqual({ applied: 57 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -185,10 +185,12 @@ describe('runMigrations', () => {
       { key: 'system.sales', version: 1, active: false },
       { key: 'system.sales', version: 2, active: false },
       // Migration 0051 (stage 9, part 3).
-      { key: 'system.sales', version: 3, active: true },
+      { key: 'system.sales', version: 3, active: false },
+      // Migration 0056 (stage 10, part 9).
+      { key: 'system.sales', version: 4, active: true },
       { key: 'system.style', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '56' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '57' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -333,7 +335,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '56' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '57' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -364,8 +366,8 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 56 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '56' }]);
+    expect(results).toEqual([{ applied: 57 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '57' }]);
   });
 
   it('brings a catalog of 0053 to the regions of its towns, empty until the next sync (stage 10, part 3)', async () => {
@@ -381,8 +383,8 @@ describe('runMigrations', () => {
       "INSERT INTO supplier_resorts (supplier_id, external_id, country_external_id, name) SELECT id, '95', '17', 'Алания' FROM suppliers WHERE code = 'kompas'",
     );
 
-    // 0054, and the line of the beach of part 7 (0055).
-    expect(await runMigrations(url)).toEqual({ applied: 2 });
+    // 0054, the line of the beach of part 7 (0055) and the sales' budget of part 9 (0056).
+    expect(await runMigrations(url)).toEqual({ applied: 3 });
 
     expect(
       await query(
@@ -403,7 +405,8 @@ describe('runMigrations', () => {
       await before.remove();
     }
 
-    expect(await runMigrations(url)).toEqual({ applied: 1 });
+    // 0055 and the sales' budget of part 9 (0056).
+    expect(await runMigrations(url)).toEqual({ applied: 2 });
 
     expect(
       await query(
@@ -457,8 +460,8 @@ describe('runMigrations', () => {
     }
 
     // 0051, 0052, the table of stage 10, part 1 (0053), the regions of part 3 (0054) and the line
-    // of the beach of part 7 (0055).
-    expect(await runMigrations(url)).toEqual({ applied: 5 });
+    // of the beach of part 7 (0055), the sales' budget of part 9 (0056).
+    expect(await runMigrations(url)).toEqual({ applied: 6 });
 
     const sales = await query<{ version: number; active: boolean; content: string }>(
       url,
@@ -471,8 +474,18 @@ describe('runMigrations', () => {
       { version: 4, active: false },
       { version: 5, active: false },
       { version: 6, active: false },
-      { version: 7, active: true },
+      { version: 7, active: false },
+      { version: 8, active: true },
     ]);
+    expect(sales.at(-2)!.content).toContain(
+      'Клиент согласился на заявку, а потом сказал «подумаю»',
+    );
+    // 0056 (stage 10, part 9): the active text of 0051 with the budget asked before the search.
+    expect(sales.at(-1)!.content).toContain(
+      'Нужны три вещи: куда, когда (даты или месяц) и кто едет',
+    );
+    expect(sales.at(-1)!.content).toContain('До поиска спроси бюджет на всех');
+    expect(sales.at(-1)!.content).not.toContain('не спрашивай про звёзды и бюджет заранее');
     expect(sales.at(-1)!.content).toContain(
       'Клиент согласился на заявку, а потом сказал «подумаю»',
     );
@@ -480,6 +493,6 @@ describe('runMigrations', () => {
       await query(url, "SELECT kind FROM system_alerts WHERE kind = 'dead_letter'"),
     ).toHaveLength(1);
     await query(url, "INSERT INTO system_alerts (kind, value) VALUES ('model_rate_limited', 3)");
-    expect(await appliedRows(url)).toEqual([{ count: '56' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '57' }]);
   });
 });

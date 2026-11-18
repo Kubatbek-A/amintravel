@@ -441,7 +441,7 @@ describe('the tables of the AI and the leads', () => {
     ).toEqual({ code: PgErrorCode.checkViolation, constraint: 'conversations_ai_due_at_check' });
   });
 
-  it('has an active version of every prompt, the first or (the text after a lead, migration 0026) the second or (the one of WhatsApp, migrations 0031 and 0032) the third or (migration 0050: WhatsApp’s fourth, the role’s second; 0051: the sales’ third), and no second active version of a key', async () => {
+  it('has an active version of every prompt, the first or (the text after a lead, migration 0026) the second or (the one of WhatsApp, migrations 0031 and 0032) the third or (migration 0050: WhatsApp’s fourth, the role’s second; 0051: the sales’ third; 0056: the fourth), and no second active version of a key', async () => {
     const rows = await db
       .select({ key: prompts.key, version: prompts.version, createdBy: prompts.createdBy })
       .from(prompts)
@@ -455,7 +455,7 @@ describe('the tables of the AI and the leads', () => {
             (row.key === 'system.channel.whatsapp'
               ? 4
               : row.key === 'system.sales'
-                ? 3
+                ? 4
                 : ['service.after_lead', 'service.greeting', 'system.role'].includes(row.key)
                   ? 2
                   : 1) && row.createdBy === null,
