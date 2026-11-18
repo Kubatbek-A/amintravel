@@ -6,8 +6,8 @@ import {
   type SettingKey,
   settingDefinition,
 } from '@amin/contracts';
-import { describe, expect, it } from 'vitest';
-import type { EmptyLook } from '../search/empty-look.js';
+import { describe, expect, it, vi } from 'vitest';
+import { EMPTY_LOOK_MS, type EmptyLook } from '../search/empty-look.js';
 import { AI_RULES } from './ai-context.js';
 import { formatMoney } from './ai-format.js';
 import { AiTools } from './ai-tools.js';
@@ -78,21 +78,32 @@ function toolsWith(
   bishkek: SearchResults,
   almaty: SearchResults | undefined,
   look: EmptyLook | 'throws' | undefined,
+  slowAlmaty?: Promise<SearchResults>,
 ) {
   const searched: SearchQuery[] = [];
-  const looked: { query: SearchQuery; suppliers: readonly SearchSupplierStatus[] }[] = [];
+  const looked: {
+    query: SearchQuery;
+    suppliers: readonly SearchSupplierStatus[];
+    place?: { direction?: string | null; destination?: string | null };
+  }[] = [];
   const tools = new AiTools(
     {
       search: (query) => {
         searched.push(query);
-        return Promise.resolve(query.departure === 'Бишкек' ? bishkek : (almaty ?? bishkek));
+        return query.departure === 'Бишкек'
+          ? Promise.resolve(bishkek)
+          : (slowAlmaty ?? Promise.resolve(almaty ?? bishkek));
       },
       departuresTo: () => Promise.resolve(['Бишкек', 'Алматы']),
       ...(look === undefined
         ? {}
         : {
-            emptyLook: (query: SearchQuery, suppliers: readonly SearchSupplierStatus[]) => {
-              looked.push({ query, suppliers });
+            emptyLook: (
+              query: SearchQuery,
+              suppliers: readonly SearchSupplierStatus[],
+              place?: { direction?: string | null; destination?: string | null },
+            ) => {
+              looked.push({ query, suppliers, ...(place === undefined ? {} : { place }) });
               return look === 'throws' ? Promise.reject(new Error('db')) : Promise.resolve(look);
             },
           }),
@@ -151,6 +162,33 @@ describe('an empty search from the customer’s city (stage 10, part 9)', () => 
     expect(looked).toHaveLength(1);
     expect(looked[0]!.query).toMatchObject({ departure: 'Бишкек', stars: [] });
     expect(looked[0]!.suppliers).toEqual([status('ok')]);
+  });
+
+  it('gives the look the direction and the destination of the search', async () => {
+    const { tools, looked } = toolsWith(resultsOf([]), undefined, LOOK);
+    const input = JSON.stringify({ ...JSON.parse(HAINAN), direction: 'Санья' });
+
+    await tools.call('search_tours', input, CONTEXT);
+
+    expect(looked[0]!.place).toEqual({ direction: 'Санья', destination: 'Хайнань' });
+  });
+
+  it('does not wait for the search from the other city beyond the limit of the look (stage 10, part 9)', async () => {
+    vi.useFakeTimers();
+    try {
+      const never = new Promise<SearchResults>(() => undefined);
+      const { tools } = toolsWith(resultsOf([]), undefined, LOOK, never);
+
+      const pending = tools.call('search_tours', HAINAN, CONTEXT);
+      await vi.advanceTimersByTimeAsync(EMPTY_LOOK_MS + 1);
+      const result = await pending;
+
+      expect(result.output['status']).toBe('nothing_found');
+      expect(result.output['no_flight_seats']).toEqual(['2026-12-30']);
+      expect(result.output).not.toHaveProperty('other_departure_found');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('tells nothing of them when the other city has nothing too, the look tells nothing or fails', async () => {

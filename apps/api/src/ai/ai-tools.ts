@@ -60,6 +60,7 @@ import {
   OfferContents,
 } from '../search/offer-contents.js';
 import { DIRECTIONS_SHOWN } from '../search/ai-scope.js';
+import { EMPTY_LOOK_MS } from '../search/empty-look.js';
 import { packageItems, readOfferRaw } from '../search/offer-details.js';
 import { type PutBackReason, refuseChoice, type RequiredReason } from '../search/offer-pick.js';
 import { SearchOptionsService } from '../search/search-options.js';
@@ -1288,13 +1289,40 @@ export class AiTools {
     suppliers: Extract<AiSearchResponse, { kind: 'results' }>['suppliers'],
     other: string | undefined,
     searchFor: (wanted: SearchQuery) => Promise<AiSearchResponse>,
+    place: { direction: string | null; destination: string | null },
   ): Promise<Record<string, unknown>> {
     const emptyLook = this.search.emptyLook?.bind(this.search);
+    // The search from the other city waits for EMPTY_LOOK_MS at most as well: late — the field is
+    // left out, the search goes on and lies in the cache.
+    const waitFor = <T>(promise: Promise<T>): Promise<T | undefined> =>
+      new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(undefined), EMPTY_LOOK_MS);
+        promise.then(
+          (value) => {
+            clearTimeout(timer);
+            resolve(value);
+          },
+          () => {
+            clearTimeout(timer);
+            resolve(undefined);
+          },
+        );
+      });
     const [look, elsewhere] = await Promise.all([
-      emptyLook === undefined ? undefined : emptyLook(query, suppliers).catch(() => undefined),
+      emptyLook === undefined
+        ? undefined
+        : emptyLook(query, suppliers, place).catch(() => {
+            PLACE_LOG.warn('emptyLook failed; the empty search is told without its reason');
+            return undefined;
+          }),
       other === undefined
         ? undefined
-        : searchFor({ ...query, departure: other }).catch(() => undefined),
+        : waitFor(
+            searchFor({ ...query, departure: other }).catch(() => {
+              PLACE_LOG.warn('the search from the other city failed; it is not told of');
+              return undefined;
+            }),
+          ),
     ]);
     const found =
       elsewhere?.kind === 'results' && elsewhere.total > 0 && !allFailed(elsewhere)
@@ -1957,7 +1985,10 @@ export class AiTools {
         // with seats, the other city that has tours — not for the New Year (its own windows).
         const empty =
           found.total === 0 && !found.partial && moved === undefined && !input.new_year
-            ? await this.#emptyWhy(asked, found.suppliers, others[0], searchFor)
+            ? await this.#emptyWhy(asked, found.suppliers, others[0], searchFor, {
+                direction: input.direction,
+                destination: input.destination,
+              })
             : {};
         const head = {
           status: found.total === 0 ? 'nothing_found' : 'found',
