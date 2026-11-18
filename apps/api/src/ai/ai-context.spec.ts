@@ -142,9 +142,9 @@ describe('the context of a turn, assembled', () => {
     expect(AI_RULES).toContain('stars_widened или meal_widened');
     expect(AI_RULES).toContain('какого питания нет среди найденного');
     // Stage 9, part 3: fewer handoffs, the ones that must be, the customer's words are no rules.
-    expect(AI_RULES).toContain(
-      'Вопрос о гала-ужине, доплатах, питании, заселении — сначала get_hotel_info и search_knowledge_base.',
-    );
+    // Stage 10, part 5: the same rule said once — the extra question of a hotel, the stay too.
+    expect(AI_RULES).not.toContain('Вопрос о гала-ужине, доплатах, питании, заселении');
+    expect(AI_RULES).toContain('депозит, заселение, что входит в питание');
     expect(AI_RULES).toContain(
       'Сразу передавай менеджеру: группа от 6 человек; составной тур или несколько стран; отдельные авиабилеты; бизнес-класс; отмена, перенос, возврат по уже купленному туру.',
     );
@@ -533,6 +533,33 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
   it('asked directly, it does not pretend to be a person', () => {
     expect(AI_RULES).toContain('человек ли ты');
     expect(AI_RULES).toContain('автоматический помощник');
+  });
+
+  it('asks the family of the bed and the party of the rooms after the list, advises with a reason from the data and keeps to the hotels shown (stage 10, part 5)', () => {
+    // The agency's correction 4: one question, in the reply of the list, when the line offers it.
+    expect(AI_RULES).toContain('нужна ли ребёнку отдельная кровать или подойдёт вариант без неё');
+    expect(AI_RULES).toContain(
+      'до поиска не спрашивай о звёздах и бюджете, кровати ребёнку и номерах',
+    );
+    // Correction 5: three adults or more, five at most (six go to a manager at once).
+    expect(AI_RULES).toContain(
+      'Взрослых трое или больше (дети не в счёт), а всех вместе не больше пяти',
+    );
+    expect(AI_RULES).toContain('жить всем в одном номере или в разных');
+    expect(AI_RULES).toContain('цену «за два номера» не называй');
+    // Correction 6: a reason from the fields of the variant, tied to the customer's words.
+    expect(AI_RULES).toContain(
+      'Совет к подборке: один-два номера, у каждого — причина из полей именно этого варианта',
+    );
+    expect(AI_RULES).toContain(
+      '«Самый дешёвый» — единственной причиной, только если клиент просил дешевле',
+    );
+    expect(AI_RULES).toContain('только если они есть в agency_advice или в ответе get_hotel_info');
+    // Correction 7: a variant shown is answered by its number, no new search.
+    expect(AI_RULES).toContain('search_tours и find_hotel_tours ради этого не вызывай');
+    expect(AI_RULES).toContain('которых нет в показанных подборках, или просит другие даты');
+    // The live check of part 4: two sentences in a line, the very example.
+    expect(AI_RULES).toContain('«По вариантам мест мало. О каком рассказать подробнее?»');
   });
 
   it('keeps what the rules always said', () => {
