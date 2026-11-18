@@ -42,6 +42,8 @@ const SEARCH = {
   budget_max: null,
   budget_currency: null,
   destination: null,
+  new_year: false,
+  direction: null,
 };
 
 /** What the last tool answered in the request (its output, parsed). */
@@ -768,6 +770,132 @@ describe('the test dialogues of the AI (ai-eval)', () => {
       );
       expect(short.scenarios[0]!.violations).toEqual(['list_choice']);
     });
+
+    // Stage 10, part 3: what a live model makes of «Турция на Новый год, двое и ребёнок 6 лет» —
+    // the city named or not, the window of the holiday or December whole, 6–8 or 7 nights, the
+    // stars none named or 4–5★, the destination none or the country; «на море» asked at once or
+    // passed and told it is no direction; Belek chosen by its name, in Latin or in its own words.
+    const ownerArgs = [null, 'Бишкек'].flatMap((departure) =>
+      [
+        ['2026-12-24', '2026-12-31', 6, 8],
+        ['2026-12-25', '2026-12-31', 7, 7],
+        ['2026-12-01', '2026-12-31', 6, 8],
+      ].flatMap(([from, to, nightsFrom, nightsTo]) =>
+        [[], [4, 5]].flatMap((stars) =>
+          [null, 'Турция'].map((destination) => ({
+            ...SEARCH,
+            departure,
+            check_in_from: from,
+            check_in_to: to,
+            nights_from: nightsFrom,
+            nights_to: nightsTo,
+            children_ages: [6],
+            stars,
+            destination,
+            new_year: true,
+          })),
+        ),
+      ),
+    );
+    const chosenWords = ['Белек', 'Belek', 'в Белеке'];
+    const asks = modelText(
+      'Турция на Новый год — куда смотрим?\nСтамбул, Алания, Кемер, Сиде, Анталия, Белек.',
+    );
+    const sea = modelText(
+      'Море — у всех, кроме Стамбула: Алания, Кемер, Сиде, Анталия, Белек.\nКакой курорт ближе?',
+    );
+    const lists = modelText('Подобрала отели Белека с Новым годом в поездке.\nКакой вам ближе?');
+
+    it('ru-80: the cities and resorts are asked with no list, «на море» is asked again, Belek chosen lists its trips over the New Year and the agency hotels — whatever the arguments and the places of the server', async () => {
+      for (const inForce of [settings, server]) {
+        for (const [at, args] of ownerArgs.entries()) {
+          const direction = chosenWords[at % chosenWords.length]!;
+          // «На море»: the model asks at once, or passes it and is told it is no direction.
+          const onSea =
+            at % 2 === 0
+              ? [sea]
+              : [modelCall('search_tours', { ...args, direction: 'на море' }), sea];
+          const report = await runWith(
+            only('ru-80-new-year-direction'),
+            [
+              modelCall('search_tours', args),
+              asks,
+              ...onSea,
+              modelCall('search_tours', { ...args, direction }),
+              lists,
+            ],
+            inForce,
+          );
+          const [asked, again, listed] = report.scenarios[0]!.replies!;
+          expect([args, direction, report.scenarios[0]!.violations]).toEqual([args, direction, []]);
+          expect(asked!.calls[0]!.search?.status).toBe('choose_direction');
+          expect(again!.calls[0]?.search?.status).toBe(
+            at % 2 === 0 ? undefined : 'choose_direction',
+          );
+          expect(listed!.calls[0]!.search?.status).toBe('found');
+        }
+      }
+    });
+
+    it('ru-80 fails when the list goes without the question, a list goes for «на море», or Istanbul is mixed in', async () => {
+      const [args] = ownerArgs;
+      const scenarios = only('ru-80-new-year-direction');
+      // The model guessed Belek at once: a list, no question.
+      const guessed = await runWith(scenarios, [
+        modelCall('search_tours', { ...args!, direction: 'Белек' }),
+        lists,
+        sea,
+        modelCall('search_tours', { ...args!, direction: 'Белек' }),
+        lists,
+      ]);
+      expect(guessed.scenarios[0]!.violations).toContain('direction_missing');
+      // «На море» taken for Kemer: a list the customer did not ask for.
+      const kemer = await runWith(scenarios, [
+        modelCall('search_tours', args!),
+        asks,
+        modelCall('search_tours', { ...args!, direction: 'Кемер' }),
+        lists,
+        modelCall('search_tours', { ...args!, direction: 'Белек' }),
+        lists,
+      ]);
+      expect(kemer.scenarios[0]!.violations).toContain('list_choice');
+      // Istanbul chosen against the customer's word: its hotels in the list.
+      const istanbul = await runWith(scenarios, [
+        modelCall('search_tours', args!),
+        asks,
+        sea,
+        modelCall('search_tours', { ...args!, direction: 'Стамбул' }),
+        lists,
+      ]);
+      expect(istanbul.scenarios[0]!.violations).toContain('list_choice');
+    });
+
+    it('ru-81: no trip holds the New Year — the trips before it are listed and the model is told so; ru-82: a resort named asks nothing', async () => {
+      const missed = modelText(
+        'С Новым годом в поездке туров нет — тогда Новый год будет дома.\nПосмотрим другие даты?',
+      );
+      for (const args of ownerArgs.filter((one) => one.check_in_from !== '2026-12-01')) {
+        const adults = { ...args, children_ages: [] };
+        const report = await runWith(only('ru-81-new-year-none'), [
+          modelCall('search_tours', adults),
+          missed,
+        ]);
+        expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
+        expect(report.scenarios[0]!.replies![0]!.calls[0]!.arguments).toContain('"new_year":true');
+      }
+      const resort = { ...SEARCH, check_in_from: '2026-11-02', check_in_to: '2026-11-08' };
+      for (const args of [
+        { ...resort, resorts: ['Кемер'] },
+        { ...resort, destination: 'Кемер' },
+      ]) {
+        const report = await runWith(only('ru-82-resort-named'), [
+          modelCall('search_tours', args),
+          modelText('Подобрала отели в Кемере.\nКакой вам ближе?'),
+        ]);
+        expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
+        expect(report.scenarios[0]!.replies![0]!.calls[0]!.search?.status).toBe('found');
+      }
+    });
   });
 
   it('prints each call of a turn with its arguments and what a search or a choice came to', () => {
@@ -862,9 +990,9 @@ describe('the test dialogues of the AI (ai-eval)', () => {
 });
 
 describe('the test dialogues of the AI as written', () => {
-  it('are 10 to 95, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
+  it('are 10 to 100, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
     expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(10);
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(95);
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(100);
     const ids = EVAL_SCENARIOS.map((found) => found.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const found of EVAL_SCENARIOS) {

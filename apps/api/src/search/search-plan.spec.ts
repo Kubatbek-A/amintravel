@@ -2,8 +2,10 @@ import type { SearchQuery } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   addDays,
+  canSpanNewYear,
   dateIn,
   narrowRange,
+  newYearWindows,
   normalizeName,
   normalizeQuery,
   planRequests,
@@ -109,6 +111,65 @@ describe('the key of the cache of the AI’s search with the agency’s hotels (
     expect(queryHash(QUERY, undefined, true)).not.toBe(queryHash(QUERY));
     expect(queryHash(QUERY, undefined, false)).toBe(queryHash(QUERY));
     expect(queryHash({ ...QUERY }, undefined, true)).toBe(queryHash(QUERY, undefined, true));
+  });
+});
+
+describe('the windows of the AI’s search over the New Year (stage 10, part 3)', () => {
+  it('asks the departures whose every stay of the nights asked has the 31st in it apart, the days before them in a window of their own', () => {
+    // The owner's dialogue of 2026-11-18: 24–31.12, 6–8 nights.
+    expect(newYearWindows({ from: '2026-12-24', to: '2026-12-31' }, { from: 6 }, 2)).toEqual([
+      { from: '2026-12-24', to: '2026-12-25' },
+      { from: '2026-12-26', to: '2026-12-31' },
+    ]);
+    // 7 nights from the 25th: every departure holds the New Year — one window.
+    expect(newYearWindows({ from: '2026-12-25', to: '2026-12-31' }, { from: 7 }, 2)).toEqual([
+      { from: '2026-12-25', to: '2026-12-31' },
+    ]);
+    // December asked whole: the days before in one window.
+    expect(newYearWindows({ from: '2026-12-01', to: '2026-12-31' }, { from: 6 }, 2)).toEqual([
+      { from: '2026-12-01', to: '2026-12-25' },
+      { from: '2026-12-26', to: '2026-12-31' },
+    ]);
+    // One window allowed: the New Year's only; the days after the 31st are never asked.
+    expect(newYearWindows({ from: '2026-12-01', to: '2027-01-05' }, { from: 6 }, 1)).toEqual([
+      { from: '2026-12-26', to: '2026-12-31' },
+    ]);
+  });
+
+  it('every stay of the window of the New Year holds the night of the 31st', () => {
+    for (const nights of [6, 7, 8]) {
+      const [, inTrip] = newYearWindows({ from: '2026-12-24', to: '2026-12-31' }, { from: 6 }, 2)!;
+      for (let day = inTrip!.from; day <= inTrip!.to; day = addDays(day, 1)) {
+        expect([day, nights, spansNewYear(day, nights)]).toEqual([day, nights, true]);
+      }
+    }
+    // The window of the description of search_tours (24–31.12 for 6–8 nights) has departures that
+    // return before the holiday: the 24th for 6 nights — the 30th.
+    expect(spansNewYear('2026-12-24', 6)).toBe(false);
+    expect(spansNewYear('2026-12-25', 6)).toBe(false);
+  });
+
+  it('knows a range of dates that can hold the New Year in a trip of the nights asked', () => {
+    // The customer said «на каникулы, начало января»: the departures are all after the 31st.
+    expect(canSpanNewYear({ from: '2027-01-01', to: '2027-01-10' }, { to: 8 })).toBe(false);
+    expect(canSpanNewYear({ from: '2026-12-24', to: '2026-12-31' }, { to: 8 })).toBe(true);
+    expect(canSpanNewYear({ from: '2026-12-20', to: '2026-12-24' }, { to: 8 })).toBe(true);
+    // The 20th–23rd for 6 nights back by the 29th at the latest.
+    expect(canSpanNewYear({ from: '2026-12-20', to: '2026-12-23' }, { to: 6 })).toBe(false);
+  });
+
+  it('leaves a range that has no such departure as it is', () => {
+    expect(
+      newYearWindows({ from: '2026-12-10', to: '2026-12-20' }, { from: 7 }, 2),
+    ).toBeUndefined();
+    expect(
+      newYearWindows({ from: '2027-01-02', to: '2027-01-10' }, { from: 7 }, 2),
+    ).toBeUndefined();
+  });
+
+  it('keys the AI’s search over the New Year apart in the cache', () => {
+    expect(queryHash(QUERY, undefined, true, true)).not.toBe(queryHash(QUERY, undefined, true));
+    expect(queryHash(QUERY, undefined, true, false)).toBe(queryHash(QUERY, undefined, true));
   });
 });
 

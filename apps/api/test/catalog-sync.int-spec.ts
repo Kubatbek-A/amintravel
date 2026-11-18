@@ -12,7 +12,7 @@ import {
 import { loadConfig } from '../src/config/config.js';
 import { Secret } from '../src/config/secret.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
-import { supplierHotels, suppliers } from '../src/db/schema.js';
+import { supplierHotels, supplierResorts, suppliers } from '../src/db/schema.js';
 import { SamoAdapter } from '../src/suppliers/samo/samo-adapter.js';
 import { SamoTransport, type SupplierLogger } from '../src/suppliers/samo/samo-transport.js';
 import { SupplierError } from '../src/suppliers/supplier-error.js';
@@ -21,6 +21,7 @@ import { type FakeSamoResponder, FakeSamoServer } from './support/fake-samo-serv
 import {
   countryIdOf,
   hotelIdOf,
+  resortIdOf,
   serveSyntheticCatalog,
   type SyntheticCatalogShape,
 } from './support/samo-catalog.js';
@@ -226,6 +227,70 @@ describe('CatalogSync', () => {
       latitude: 36.005,
       longitude: 30.005,
       active: true,
+    });
+  });
+
+  it('keeps the region of each resort, and changes it when the supplier does (stage 10, part 3)', async () => {
+    const replies = serveSyntheticCatalog(fake, SHAPE);
+    /** The first town of each country in the region (SAMO: `region`, `regionAlt`, `regionKey`). */
+    const inRegion =
+      (region: string, regionAlt: string, regionKey: string): FakeSamoResponder =>
+      (params) => {
+        const reply = replies['SearchTour_TOWNS']!(params);
+        const towns = (reply.json as { SearchTour_TOWNS: Record<string, unknown>[] })
+          .SearchTour_TOWNS;
+        return {
+          json: {
+            SearchTour_TOWNS: towns.map((town, index) =>
+              index === 0 ? { ...town, region, regionAlt, regionKey } : town,
+            ),
+          },
+        };
+      };
+    const regions = () =>
+      db
+        .select({
+          externalId: supplierResorts.externalId,
+          regionExternalId: supplierResorts.regionExternalId,
+          regionName: supplierResorts.regionName,
+          regionLatinName: supplierResorts.regionLatinName,
+        })
+        .from(supplierResorts)
+        .where(
+          and(
+            eq(supplierResorts.supplierId, supplier.id),
+            inArray(supplierResorts.externalId, [
+              resortIdOf(countryIdOf(0), 0),
+              resortIdOf(countryIdOf(0), 1),
+            ]),
+          ),
+        )
+        .orderBy(supplierResorts.externalId);
+    fake.reply('SearchTour_TOWNS', inRegion('Алания', 'Alanya', '46'));
+
+    await sync.sync(supplier, adapter);
+
+    expect(await regions()).toEqual([
+      {
+        externalId: '10000',
+        regionExternalId: '46',
+        regionName: 'Алания',
+        regionLatinName: 'Alanya',
+      },
+      // The synthetic towns have an empty region: none.
+      { externalId: '10001', regionExternalId: null, regionName: null, regionLatinName: null },
+    ]);
+
+    fake.reply('SearchTour_TOWNS', inRegion('Istanbul', 'Стамбул', '104'));
+    const changed = await sync.sync(supplier, adapter);
+
+    // The first town of each of the three countries, and nothing else.
+    expect(changed.written.resorts).toBe(3);
+    expect((await regions())[0]).toEqual({
+      externalId: '10000',
+      regionExternalId: '104',
+      regionName: 'Стамбул',
+      regionLatinName: 'Istanbul',
     });
   });
 

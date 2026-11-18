@@ -63,15 +63,39 @@ describe('SamoAdapter directories of a departure city and a country', () => {
     expect(methodParams(fake.requests[0]!.params)).toEqual({ TOWNFROMINC: '2' });
   });
 
-  it('lists the resorts of a country from SearchTour_TOWNS, Russian names first', async () => {
+  it('lists the resorts of a country from SearchTour_TOWNS, Russian names first, each with its region (stage 10, part 3)', async () => {
     const resorts = await adapter.listResorts('2', '6');
 
     expect(resorts.skipped).toBe(0);
     expect(resorts.items).toEqual([
-      { externalId: '14', countryExternalId: '6', name: 'Абу Даби', latinName: 'Abu-Dhabi' },
-      { externalId: '5', countryExternalId: '6', name: 'Анталия', latinName: 'Antalya' },
-      { externalId: '4302', countryExternalId: '6', name: 'Белек', latinName: 'Belek' },
-      { externalId: '6', countryExternalId: '6', name: 'Кемер', latinName: 'Kemer' },
+      {
+        externalId: '14',
+        countryExternalId: '6',
+        name: 'Абу Даби',
+        latinName: 'Abu-Dhabi',
+        region: { externalId: '14', name: 'Абу Даби', latinName: 'Abu-Dhabi' },
+      },
+      {
+        externalId: '5',
+        countryExternalId: '6',
+        name: 'Анталия',
+        latinName: 'Antalya',
+        region: { externalId: '6', name: 'Анталия', latinName: 'Antalya' },
+      },
+      {
+        externalId: '4302',
+        countryExternalId: '6',
+        name: 'Белек',
+        latinName: 'Belek',
+        region: { externalId: '6', name: 'Анталия', latinName: 'Antalya' },
+      },
+      {
+        externalId: '6',
+        countryExternalId: '6',
+        name: 'Кемер',
+        latinName: 'Kemer',
+        region: { externalId: '7', name: 'Кемер', latinName: 'Kemer' },
+      },
     ]);
     expect(methodParams(fake.requests[0]!.params)).toEqual({ TOWNFROMINC: '2', STATEINC: '6' });
   });

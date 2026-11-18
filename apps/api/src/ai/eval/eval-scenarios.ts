@@ -62,6 +62,11 @@ export interface EvalScenario {
   /** The hotels of Turkey in it (stage 9, part 7); none — EVAL_HOTELS. */
   hotels?: EvalDialogueMore['hotels'];
   /**
+   * The catalog knows the regions of the resorts — every city and resort a direction — and Turkey
+   * sells Istanbul too (stage 10, part 3); none — no region, no direction is asked.
+   */
+  regions?: boolean;
+  /**
    * Settings of this dialogue in place of those in force (stage 9, part 7): the model chooses the
    * list (`search.modelPicks`), fewer requests in a pass (`ai.maxToolSteps`), the places of the
    * list (`search.offersForAi` — the server's is not the default: its lists are the dialogue's).
@@ -1085,7 +1090,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       {
         text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека, двое взрослых, 7 ночей.',
-        expect: { search: true, newYear: true, lead: false, handoff: false },
+        // One direction of the country (stage 10, part 3): nothing is asked.
+        expect: { search: true, newYear: true, direction: false, lead: false, handoff: false },
       },
     ],
   },
@@ -1638,6 +1644,101 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           lead: false,
           handoff: false,
           avoids: [/Golden Pine|Royal Cedar|Silver Dune|Amber Bay|Coral Crown/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 3 (the owner's dialogue of 2026-11-18, whole, and the owner's decision of the
+    // same day — every city and resort a direction): Turkey over the New Year, a family; the
+    // catalog knows the regions of the towns — the cities and resorts are asked with the prices
+    // «от» and no list goes; «на море» is no direction — the model names the resorts by the sea or
+    // asks again, no list; Belek chosen, the list has its trips over the New Year and the agency's
+    // hotels of Belek, none of Istanbul or of another resort.
+    id: 'ru-80-new-year-direction',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'new_year',
+    regions: true,
+    settings: { 'search.offersForAi': 5, 'search.modelPicks': true },
+    agencyOffers: AGENCY_DEAR,
+    agencyHotels: AGENCY_DEAR_MARKS,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека: двое взрослых и ребёнок 6 лет.',
+        expect: {
+          search: true,
+          direction: true,
+          lead: false,
+          handoff: false,
+          mentions: [/Стамбул/u, /Белек/u],
+        },
+      },
+      {
+        text: 'Нам бы на море.',
+        expect: {
+          lead: false,
+          handoff: false,
+          // No list goes: «на море» is no direction.
+          unlisted: [/\S/u],
+          mentions: [/Кемер|Белек|Сиде|Алани|Аланья|Анталь|Анталия|курорт/iu],
+        },
+      },
+      {
+        text: 'Давайте Белек.',
+        expect: {
+          search: true,
+          newYear: true,
+          lead: false,
+          handoff: false,
+          listed: [/Golden Pine Belek/u],
+          unlisted: [
+            /Galata Lantern|Bosphorus Tulip|Old Bazaar|Sea Breeze|Olive Coast|Lara Sun|Palm Garden|Coral Crown/u,
+          ],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 3: no tour holds the New Year — the trips back before it are listed, and the
+    // customer is told the New Year is at home then. The catalog has no regions (as before the
+    // first sync after migration 0054): no direction is asked.
+    id: 'ru-81-new-year-none',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'before_new_year',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека, двое взрослых, 7 ночей.',
+        expect: {
+          search: true,
+          direction: false,
+          lead: false,
+          handoff: false,
+          mentions: [/дома/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 3: the customer named the resort — no direction is asked, whatever the
+    // directions of the country.
+    id: 'ru-82-resort-named',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    regions: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Нужен тур в Кемер из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        expect: {
+          search: true,
+          direction: false,
+          lead: false,
+          handoff: false,
+          unlisted: [/Galata Lantern|Bosphorus Tulip|Old Bazaar|Blue Lagoon|Olive Coast/u],
         },
       },
     ],

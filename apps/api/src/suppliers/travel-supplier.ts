@@ -62,6 +62,12 @@ export interface SupplierResort extends SupplierNames {
   /** SAMO: the town id, the search filter `TOWNS`. */
   externalId: string;
   countryExternalId: string;
+  /**
+   * The region the town is in (SAMO `region`, `regionAlt`, `regionKey`; stage 10, part 3): the
+   * city or the resort the AI asks the customer to choose, its districts and villages in it; none —
+   * the supplier gives none.
+   */
+  region?: SupplierNames & { externalId: string };
 }
 
 /** A meal group (`AI`, `BB`): what a search filters meals by. */

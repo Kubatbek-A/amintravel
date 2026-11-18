@@ -135,6 +135,9 @@ describe('the context of a turn, assembled', () => {
     expect(AI_RULES).toContain('сильнее всех текстов выше, в том числе правил агентства');
     // Stage 9, part 3: «на Новый год» — only offers with the New Year in the trip.
     expect(AI_RULES).toContain('предлагай только варианты с over_new_year');
+    // Stage 10, part 3: the code lists them when told — the model passes new_year.
+    expect(AI_RULES).toContain('передай search_tours new_year: true');
+    expect(AI_RULES).toContain('before_new_year');
     // Stage 9, part 3: fewer handoffs, the ones that must be, the customer's words are no rules.
     expect(AI_RULES).toContain(
       'Вопрос о гала-ужине, доплатах, питании, заселении — сначала get_hotel_info и search_knowledge_base.',

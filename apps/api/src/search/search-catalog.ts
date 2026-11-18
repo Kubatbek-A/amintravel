@@ -5,7 +5,7 @@ import {
   type SearchUnknown,
 } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import {
@@ -17,6 +17,7 @@ import {
   supplierRoutes,
 } from '../db/schema.js';
 import type { SearchableSupplier } from '../suppliers/suppliers.service.js';
+import type { ResortRegion } from './ai-scope.js';
 import { distinctNames } from './search-names.js';
 import { normalizeName } from './search-plan.js';
 import { starsOf } from './search-results.js';
@@ -58,6 +59,10 @@ const isNamed = (row: NamedRow, name: string): boolean =>
  * normalized, «й» read as «и». Only when no row has the name as written.
  */
 export const looseName = (name: string): string => normalizeName(name).replaceAll('й', 'и');
+/** The key of a resort of a supplier in the map of `SearchCatalog.resortRegions`. */
+export const resortKey = (supplierId: string, externalId: string): string =>
+  `${supplierId}\n${externalId}`;
+
 const isLooselyNamed = (row: NamedRow, name: string): boolean =>
   looseName(row.name) === name || (row.latinName !== null && looseName(row.latinName) === name);
 
@@ -219,6 +224,41 @@ export class SearchCatalog {
       ),
     );
     return distinctNames(selling, ids);
+  }
+
+  /**
+   * The regions of resorts in their suppliers' catalogs (stage 10, part 3: the directions of the
+   * AI's search), by resortKey; a resort without one — the supplier gives none, or the catalog has
+   * not been synced since migration 0054 — is not in the map.
+   */
+  async resortRegions(
+    resorts: readonly { supplierId: string; externalId: string }[],
+  ): Promise<Map<string, ResortRegion>> {
+    const regions = new Map<string, ResortRegion>();
+    if (resorts.length === 0) return regions;
+    const rows = await this.db
+      .select({
+        supplierId: supplierResorts.supplierId,
+        externalId: supplierResorts.externalId,
+        name: supplierResorts.regionName,
+        latinName: supplierResorts.regionLatinName,
+      })
+      .from(supplierResorts)
+      .where(
+        and(
+          inArray(supplierResorts.supplierId, [...new Set(resorts.map((one) => one.supplierId))]),
+          inArray(supplierResorts.externalId, [...new Set(resorts.map((one) => one.externalId))]),
+          isNotNull(supplierResorts.regionName),
+        ),
+      );
+    for (const row of rows) {
+      if (row.name === null) continue;
+      regions.set(resortKey(row.supplierId, row.externalId), {
+        name: row.name,
+        latinName: row.latinName,
+      });
+    }
+    return regions;
   }
 
   /** The resorts asked for as each supplier's ids; an unknown one is the answer. */
