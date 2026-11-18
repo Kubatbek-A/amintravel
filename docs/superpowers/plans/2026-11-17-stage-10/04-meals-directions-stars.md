@@ -770,3 +770,501 @@ git log --oneline -1 | cut -c1-7
 Настоящий вывод: OUT_T2S4.
 
 ---
+### Task 3: `aiScope`: питание правила по направлениям, предел вопроса и страны без вопроса
+
+**Files:**
+- Modify: `apps/api/src/search/ai-scope.ts`, `apps/api/src/search/ai-scope.spec.ts`
+
+Правило (`ScopeOptions.meals`: имена направлений и классы питания) действует на предложения направлений, найденных `matchDirection` по каждому имени правила среди направлений всех предложений поиска; без имён — на все направления страны (и на предложения без направления — одной группой). Внутри каждого такого направления: есть предложения классов правила — остаются только они (отели — в `mealRuled`, их варианты изучение берёт тоже только этих классов); нет — все, `mealWidened`. Применяется к предложениям списка после выбора направления и фильтра Нового года, к вопросу о направлении (цены «от») и к вылетам «до праздника». Вопрос о направлении — только при 2…`DIRECTIONS_SHOWN` направлениях и `askDirection !== false`.
+
+- [ ] **Step 1: Написать падающие тесты**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/search/ai-scope.spec.ts', [
+    ("  matchDirection,\n  type ResortRegion,\n",
+     "  matchDirection,\n  type MealScope,\n  namesAgree,\n  type ResortRegion,\n"),
+    (r'''  it('tells the price before the holiday only when it is a tenth cheaper than the list at least', () => {
+    expect(cheaperBefore(900, [1_000, 1_200])).toBe(true);
+    expect(cheaperBefore(901, [1_000, 1_200])).toBe(false);
+    expect(cheaperBefore(100, [])).toBe(false);
+  });
+});
+''', r'''  it('tells the price before the holiday only when it is a tenth cheaper than the list at least', () => {
+    expect(cheaperBefore(900, [1_000, 1_200])).toBe(true);
+    expect(cheaperBefore(901, [1_000, 1_200])).toBe(false);
+    expect(cheaperBefore(100, [])).toBe(false);
+  });
+});
+
+describe('the meal of the list and the directions asked (stage 10, part 4)', () => {
+  /**
+   * Istanbul on breakfasts; Kemer of every meal — a hotel on breakfasts cheapest, the hotel of all
+   * inclusive cheaper on breakfasts too, one of ultra all inclusive; Side on half board only;
+   * Belek all inclusive, and a hotel whose meal is not understood.
+   */
+  const istanbulBb = offer({
+    hotel: 'm:1',
+    resort: 'Султанахмет',
+    region: ISTANBUL,
+    price: 900,
+    mealClass: 'breakfast',
+  });
+  const kemerBb = offer({
+    hotel: 'm:2',
+    resort: 'Кемер',
+    region: KEMER,
+    price: 1_000,
+    mealClass: 'breakfast',
+  });
+  const kemerAiOnBb = offer({
+    hotel: 'm:3',
+    resort: 'Кемер',
+    region: KEMER,
+    price: 1_100,
+    mealClass: 'breakfast',
+  });
+  const kemerAi = offer({
+    hotel: 'm:3',
+    resort: 'Кемер',
+    region: KEMER,
+    price: 1_300,
+    mealClass: 'all_inclusive',
+  });
+  const kemerUai = offer({
+    hotel: 'm:4',
+    resort: 'Кемер',
+    region: KEMER,
+    price: 1_500,
+    mealClass: 'ultra_all_inclusive',
+  });
+  const sideHb = offer({
+    hotel: 'm:5',
+    resort: 'Сиде',
+    region: SIDE,
+    price: 950,
+    mealClass: 'half_board',
+  });
+  const belekUnknown = offer({
+    hotel: 'm:6',
+    resort: 'Белек',
+    region: BELEK,
+    price: 1_200,
+    mealClass: null,
+  });
+  const belekAi = offer({
+    hotel: 'm:7',
+    resort: 'Белек',
+    region: BELEK,
+    price: 1_700,
+    mealClass: 'all_inclusive',
+  });
+  const COAST = [istanbulBb, kemerBb, kemerAiOnBb, kemerAi, kemerUai, sideHb, belekUnknown, belekAi];
+  /** The default of `search.defaultMeals`, the names as the owner may write them. */
+  const RULE: MealScope = {
+    places: ['Аланья', 'Анталья', 'Белек', 'Кемер', 'Сиде'],
+    meals: ['all_inclusive', 'ultra_all_inclusive'],
+  };
+
+  it('asks the directions by the price «от» of the meal of the rule, and of what there is where none has it', () => {
+    const ruled = aiScope(COAST, facts, { ...OPTIONS, meals: RULE });
+    const plain = aiScope(COAST, facts, OPTIONS);
+
+    const prices = (scope: typeof ruled) =>
+      scope.kind === 'directions'
+        ? scope.directions.map((one) => [one.name, facts(one.cheapest).price])
+        : [];
+    expect(prices(ruled)).toEqual([
+      ['Стамбул', 900],
+      ['Сиде', 950],
+      ['Кемер', 1_300],
+      ['Белек', 1_700],
+    ]);
+    expect(prices(plain)).toEqual([
+      ['Стамбул', 900],
+      ['Сиде', 950],
+      ['Кемер', 1_000],
+      ['Белек', 1_200],
+    ]);
+  });
+
+  it('lists the direction chosen of the meal of the rule only, and what there is, said so, where none has it; a direction not of the rule as before', () => {
+    const at = (direction: string) => {
+      const scope = aiScope(COAST, facts, { ...OPTIONS, meals: RULE, direction });
+      if (scope.kind !== 'offers') throw new Error(`expected offers for ${direction}`);
+      return [ids(scope.offers), scope.mealWidened, [...scope.mealRuled].sort()];
+    };
+
+    // The hotel of all inclusive is listed by it, not by its cheaper breakfasts.
+    expect(at('Кемер')).toEqual([ids([kemerAi, kemerUai]), false, ['m:3', 'm:4']]);
+    expect(at('Белек')).toEqual([ids([belekAi]), false, ['m:7']]);
+    expect(at('Сиде')).toEqual([ids([sideHb]), true, []]);
+    expect(at('Стамбул')).toEqual([ids([istanbulBb]), false, []]);
+  });
+
+  it('takes every direction of the country when the rule names none, each on its own', () => {
+    const scope = aiScope(COAST, facts, {
+      ...OPTIONS,
+      meals: { places: [], meals: RULE.meals },
+      resortsNamed: true,
+    });
+
+    expect(scope.kind === 'offers' && ids(scope.offers)).toEqual(
+      ids([istanbulBb, kemerAi, kemerUai, sideHb, belekAi]),
+    );
+    expect(scope.kind === 'offers' && scope.mealWidened).toBe(true);
+  });
+
+  it('leaves the offers of no region alone, and the list as before without a rule', () => {
+    const unplaced = [
+      { ...kemerBb, id: 'u:1', region: null },
+      { ...kemerAi, id: 'u:2', region: null },
+    ];
+    const scope = aiScope(unplaced, facts, { ...OPTIONS, meals: RULE });
+    expect(scope.kind === 'offers' && [ids(scope.offers), scope.mealWidened]).toEqual([
+      ['u:1', 'u:2'],
+      false,
+    ]);
+    const plain = aiScope(COAST, facts, { ...OPTIONS, direction: 'Кемер' });
+    expect(plain.kind === 'offers' && ids(plain.offers)).toEqual(
+      ids([kemerBb, kemerAiOnBb, kemerAi, kemerUai]),
+    );
+  });
+
+  it('gives the departures before the holiday of the meal of the rule', () => {
+    const early = (more: Partial<ScopeFacts> & Pick<ScopeFacts, 'hotel' | 'price'>) =>
+      offer({ resort: 'Кемер', region: KEMER, checkIn: '2026-12-24', ...more });
+    const aiEarly = early({ hotel: 'm:3', price: 1_050, mealClass: 'all_inclusive' });
+    const bbEarly = early({ hotel: 'm:2', price: 800, mealClass: 'breakfast' });
+
+    const scope = aiScope([kemerBb, kemerAi, aiEarly, bbEarly], facts, {
+      ...OPTIONS,
+      newYear: true,
+      direction: 'Кемер',
+      meals: RULE,
+    });
+
+    expect(scope.kind === 'offers' && [ids(scope.offers), ids(scope.beforeNewYear)]).toEqual([
+      [kemerAi.id],
+      [aiEarly.id],
+    ]);
+  });
+
+  it('asks no direction of more than a question holds, nor of a country asked none; a direction named still narrows the list', () => {
+    const many = (count: number) =>
+      Array.from({ length: count }, (_, at) =>
+        offer({ hotel: `r:${at}`, region: region(`Регион ${at + 1}`), price: 100 + at }),
+      );
+
+    expect(aiScope(many(8), facts, OPTIONS).kind).toBe('directions');
+    const nine = aiScope(many(9), facts, OPTIONS);
+    expect(nine.kind === 'offers' && nine.offers).toHaveLength(9);
+    // A direction passed and none of nine: the list of the country, not a question of nine.
+    expect(aiScope(many(9), facts, { ...OPTIONS, direction: 'на море' }).kind).toBe('offers');
+
+    const none = aiScope(OWNER, facts, { ...OPTIONS, askDirection: false });
+    expect(none.kind === 'offers' && ids(none.offers)).toEqual(ids(OWNER));
+    const belekOnly = aiScope(OWNER, facts, { ...OPTIONS, askDirection: false, direction: 'Белек' });
+    expect(belekOnly.kind === 'offers' && belekOnly.direction?.name).toBe('Белек');
+  });
+
+  it('knows a name of a country or a direction in another spelling', () => {
+    expect(namesAgree('Шри Ланка', 'Шри-Ланка')).toBe(true);
+    expect(namesAgree('сейшельские острова', 'Сейшельские Острова')).toBe(true);
+    expect(namesAgree('Аланья', 'Алания')).toBe(true);
+    expect(namesAgree('Dubai', 'Дубай')).toBe(true);
+    expect(namesAgree('Грузия', 'Турция')).toBe(false);
+    expect(namesAgree('', '')).toBe(false);
+  });
+});
+'''),
+])
+print('edited')
+PY
+pnpm exec prettier --write apps/api/src/search/ai-scope.spec.ts > /dev/null
+pnpm vitest run apps/api/src/search/ai-scope.spec.ts 2>&1 | grep -E "Tests |FAIL|Error" | head -12
+```
+
+Expected: FAIL — `namesAgree` нет, `mealClass`, `meals`, `askDirection` не читаются. Настоящий вывод: `Failed Tests 7` — все семь новых (`namesAgree is not a function`, `scope.mealRuled is not iterable`, цены «от» и списки без правила).
+
+- [ ] **Step 2: Правило питания, предел вопроса и страны без вопроса**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/search/ai-scope.ts', [
+    ("import { normalizeName, spansNewYear } from './search-plan.js';\n",
+     "import type { MealClass } from '@amin/contracts';\nimport { normalizeName, spansNewYear } from './search-plan.js';\n"),
+    (r''' * is unknown has none; when too many are, no direction is asked at all. Pure functions.
+ */
+''', r''' * is unknown has none; when too many are, no direction is asked at all. Stage 10, part 4: the meal
+ * of a rule of the agency (`search.defaultMeals`) in the directions it names when the customer
+ * named none; no question of more directions than it holds (DIRECTIONS_SHOWN) or of a country the
+ * owner listed (`search.noDirectionCountries`). Pure functions.
+ */
+'''),
+    (r'''  /** Comparable between the offers of one search (PickCandidate's price). */
+  price: number;
+}
+''', r'''  /** Comparable between the offers of one search (PickCandidate's price). */
+  price: number;
+  /**
+   * The class of its meal (stage 10, part 4: mealClassOf — the meal group of the supplier, else its
+   * meal); null or none — not understood: no meal of a rule.
+   */
+  mealClass?: MealClass | null;
+}
+
+/**
+ * The rule of the meal of the list (stage 10, part 4: a rule of `search.defaultMeals` of the
+ * country, the customer having named no meal): the names of its directions — none, every
+ * direction of the country — and the classes of meal it takes.
+ */
+export interface MealScope {
+  places: readonly string[];
+  meals: readonly MealClass[];
+}
+'''),
+    (r'''  /** The customer named resorts: the search asked only them, no direction is asked. */
+  resortsNamed: boolean;
+}
+''', r'''  /** The customer named resorts: the search asked only them, no direction is asked. */
+  resortsNamed: boolean;
+  /** The rule of the meal of the list (stage 10, part 4); none — the offers of any meal. */
+  meals?: MealScope | null;
+  /** False — the country is one the owner asked no direction of (stage 10, part 4). */
+  askDirection?: boolean;
+}
+'''),
+    (r''' * trips over the New Year when asked, and the departures back before the holiday of that direction
+ * (`beforeNewYear`: their cheapest may be told); `newYearMissed` — none holds the New Year, the
+ * trips before it are listed. Or no list (`directions`): the directions the AI asks the customer
+ * to choose from, cheapest first; `directionUnknown` — the direction passed is none of them.
+ */
+''', r''' * trips over the New Year when asked, and the departures back before the holiday of that direction
+ * (`beforeNewYear`: their cheapest may be told); `newYearMissed` — none holds the New Year, the
+ * trips before it are listed; stage 10, part 4: `mealWidened` — a direction of the rule of the
+ * meal had none of it, its offers of any meal are listed; `mealRuled` — the hotels listed by the
+ * meal of the rule (a family's study takes their variants of it only). Or no list (`directions`):
+ * the directions the AI asks the customer to choose from, cheapest first; `directionUnknown` — the
+ * direction passed is none of them.
+ */
+'''),
+    (r'''      newYearMissed: boolean;
+      beforeNewYear: T[];
+    };
+''', r'''      newYearMissed: boolean;
+      beforeNewYear: T[];
+      mealWidened: boolean;
+      mealRuled: ReadonlySet<string>;
+    };
+'''),
+    (r'''/** The directions the customer is asked to choose from at most; the dearer — one line, a number. */
+export const DIRECTIONS_SHOWN = 8;
+''', r'''/**
+ * The directions the customer is asked to choose from at most; more — no question, the list of the
+ * country (stage 10, part 4 — the owner's decision (а) of 2026-11-18: Sri Lanka has 37 regions).
+ */
+export const DIRECTIONS_SHOWN = 8;
+'''),
+    (r'''/** The names of a region: its own and the Latin one. */
+''', r'''/**
+ * Whether two names are of one place or country (stage 10, part 4: the countries and directions of
+ * the settings): the same letters in Russian as compared (loose: «Аланья» — «Алания») or in Latin
+ * (latinKey: «Dubai» — «Дубай»), case, spaces and marks aside («Шри Ланка» — «Шри-Ланка»).
+ */
+export function namesAgree(one: string, other: string): boolean {
+  const keys = (name: string) => [squash(loose(name)), squash(latinKey(name))];
+  const [a, b] = [keys(one), keys(other)];
+  return a.some((key, at) => key !== '' && key === b[at]);
+}
+
+/** The names of a region: its own and the Latin one. */
+'''),
+    (r'''/**
+ * What the AI's list of a search is made of (Scope): the direction the customer chose (`direction`,
+''', r'''/** The offers of a list of the meal of a rule (mealFilter). */
+interface MealPick<T> {
+  offers: T[];
+  /** A direction of the rule had none of its meal: its offers of any meal stay. */
+  widened: boolean;
+  /** The hotels whose offers of the meal of the rule stay. */
+  ruled: Set<string>;
+}
+
+/**
+ * The meal of a rule applied to offers of a search (stage 10, part 4): the directions of the rule
+ * are those its names find among the directions of every offer of `offers` (matchDirection, as the
+ * customer's words: «Аланья» — Alanya, «Лара» — Antalya); a rule of no name takes every direction
+ * of the country, and the offers of no direction as one. In each direction of the rule, the offers
+ * of its meal stay when it has any; else every offer of it, and `widened`. Another direction — as
+ * it is. No rule — every offer.
+ */
+function mealFilter<T>(
+  offers: readonly T[],
+  factsOf: (offer: T) => ScopeFacts,
+  keyOf: (offer: T) => string | null,
+  rule: MealScope | null,
+): (list: readonly T[]) => MealPick<T> {
+  if (rule === null || rule.meals.length === 0) {
+    return (list) => ({ offers: [...list], widened: false, ruled: new Set() });
+  }
+  let groupOf: (offer: T) => string | null = (offer) => keyOf(offer) ?? '';
+  if (rule.places.length > 0) {
+    const every = directionsOf(offers, factsOf, keyOf);
+    const keys = new Set<string>();
+    for (const place of rule.places) {
+      const found = matchDirection(every, place);
+      const key = found === undefined ? null : keyOf(found.cheapest);
+      if (key !== null) keys.add(key);
+    }
+    groupOf = (offer) => {
+      const key = keyOf(offer);
+      return key !== null && keys.has(key) ? key : null;
+    };
+  }
+  const meals = new Set(rule.meals);
+  const fits = (offer: T): boolean => {
+    const meal = factsOf(offer).mealClass;
+    return meal !== null && meal !== undefined && meals.has(meal);
+  };
+  return (list) => {
+    const groups = new Map<string, T[]>();
+    for (const offer of list) {
+      const group = groupOf(offer);
+      if (group === null) continue;
+      const own = groups.get(group) ?? [];
+      own.push(offer);
+      groups.set(group, own);
+    }
+    const dropped = new Set<T>();
+    const ruled = new Set<string>();
+    let widened = false;
+    for (const own of groups.values()) {
+      if (!own.some(fits)) {
+        widened = true;
+        continue;
+      }
+      for (const offer of own) {
+        if (fits(offer)) ruled.add(factsOf(offer).hotel);
+        else dropped.add(offer);
+      }
+    }
+    return { offers: list.filter((offer) => !dropped.has(offer)), widened, ruled };
+  };
+}
+
+/**
+ * What the AI's list of a search is made of (Scope): the direction the customer chose (`direction`,
+'''),
+    (r''' * no resort named and the offers in two directions or more — no list, the directions. The regions
+ * unknown for too many hotels (regionsKnown) — no direction at all: every offer, as before.
+ */
+''', r''' * no resort named and the offers in two directions or more — no list, the directions. The regions
+ * unknown for too many hotels (regionsKnown) — no direction at all: every offer, as before. Stage
+ * 10, part 4: the meal of the rule (`meals`, mealFilter) in the list, the directions asked and the
+ * departures before the holiday; no question of more than DIRECTIONS_SHOWN directions, nor when
+ * `askDirection` is false — the list of every direction.
+ */
+'''),
+    (r'''  const pool = options.newYear && !newYearMissed ? inTrip : scoped;
+  if (chosen === undefined && !options.resortsNamed && known) {
+    const directions = directionsOf(pool, factsOf, keyOf);
+    const unknown = options.direction !== null;
+    if (directions.length >= 2 || (unknown && every.length >= 2)) {
+      return {
+        kind: 'directions',
+        directions: directions.length >= 2 ? directions : every,
+        newYearMissed,
+        directionUnknown: unknown,
+      };
+    }
+  }
+  return {
+    kind: 'offers',
+    offers: pool,
+    direction: chosen === undefined ? undefined : directionsOf(pool, factsOf, keyOf)[0],
+    newYearMissed,
+    beforeNewYear: options.newYear && !newYearMissed ? scoped.filter((offer) => !spans(offer)) : [],
+  };
+}
+''', r'''  const pool = options.newYear && !newYearMissed ? inTrip : scoped;
+  // The meal of the rule (stage 10, part 4), in the directions of the rule found among all.
+  const byMeal = mealFilter(offers, factsOf, keyOf, options.meals ?? null);
+  const meal = byMeal(pool);
+  if (chosen === undefined && !options.resortsNamed && known && options.askDirection !== false) {
+    const directions = directionsOf(meal.offers, factsOf, keyOf);
+    const unknown = options.direction !== null;
+    const asked = directions.length >= 2 ? directions : unknown ? every : [];
+    // More directions than a question holds: no question, the list (the owner's decision (а)).
+    if (asked.length >= 2 && asked.length <= DIRECTIONS_SHOWN) {
+      return {
+        kind: 'directions',
+        directions: asked,
+        newYearMissed,
+        directionUnknown: unknown,
+      };
+    }
+  }
+  return {
+    kind: 'offers',
+    offers: meal.offers,
+    direction: chosen === undefined ? undefined : directionsOf(meal.offers, factsOf, keyOf)[0],
+    newYearMissed,
+    beforeNewYear:
+      options.newYear && !newYearMissed
+        ? byMeal(scoped.filter((offer) => !spans(offer))).offers
+        : [],
+    mealWidened: meal.widened,
+    mealRuled: meal.ruled,
+  };
+}
+'''),
+])
+print('edited')
+PY
+pnpm exec prettier --write apps/api/src/search/ai-scope.ts > /dev/null && echo formatted
+```
+
+Expected: `edited`, `formatted`. Настоящий вывод: `edited`, `formatted`.
+
+- [ ] **Step 3: Проверить**
+
+Run: `pnpm vitest run apps/api/src/search/ai-scope.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -5; pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok`
+
+Expected: PASS, `types-ok`. Настоящий вывод: `Tests  28 passed (28)`; `types-ok`.
+
+- [ ] **Step 4: Коммит**
+
+```bash
+git add apps/api/src/search docs/superpowers/plans/2026-11-17-stage-10/04-meals-directions-stars.md
+git commit -q -m "feat(search): the meal of a rule in the directions of the AI's list, and no question of too many directions
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: OUT_T3S4.
+
+---

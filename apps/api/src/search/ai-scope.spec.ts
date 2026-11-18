@@ -6,6 +6,8 @@ import {
   isPlaceRegion,
   latinKey,
   matchDirection,
+  type MealScope,
+  namesAgree,
   type ResortRegion,
   type ScopeFacts,
 } from './ai-scope.js';
@@ -401,5 +403,199 @@ describe('what the AI’s list is made of (stage 10, part 3)', () => {
     expect(cheaperBefore(900, [1_000, 1_200])).toBe(true);
     expect(cheaperBefore(901, [1_000, 1_200])).toBe(false);
     expect(cheaperBefore(100, [])).toBe(false);
+  });
+});
+
+describe('the meal of the list and the directions asked (stage 10, part 4)', () => {
+  /**
+   * Istanbul on breakfasts; Kemer of every meal — a hotel on breakfasts cheapest, the hotel of all
+   * inclusive cheaper on breakfasts too, one of ultra all inclusive; Side on half board only;
+   * Belek all inclusive, and a hotel whose meal is not understood.
+   */
+  const istanbulBb = offer({
+    hotel: 'm:1',
+    resort: 'Султанахмет',
+    region: ISTANBUL,
+    price: 900,
+    mealClass: 'breakfast',
+  });
+  const kemerBb = offer({
+    hotel: 'm:2',
+    resort: 'Кемер',
+    region: KEMER,
+    price: 1_000,
+    mealClass: 'breakfast',
+  });
+  const kemerAiOnBb = offer({
+    hotel: 'm:3',
+    resort: 'Кемер',
+    region: KEMER,
+    price: 1_100,
+    mealClass: 'breakfast',
+  });
+  const kemerAi = offer({
+    hotel: 'm:3',
+    resort: 'Кемер',
+    region: KEMER,
+    price: 1_300,
+    mealClass: 'all_inclusive',
+  });
+  const kemerUai = offer({
+    hotel: 'm:4',
+    resort: 'Кемер',
+    region: KEMER,
+    price: 1_500,
+    mealClass: 'ultra_all_inclusive',
+  });
+  const sideHb = offer({
+    hotel: 'm:5',
+    resort: 'Сиде',
+    region: SIDE,
+    price: 950,
+    mealClass: 'half_board',
+  });
+  const belekUnknown = offer({
+    hotel: 'm:6',
+    resort: 'Белек',
+    region: BELEK,
+    price: 1_200,
+    mealClass: null,
+  });
+  const belekAi = offer({
+    hotel: 'm:7',
+    resort: 'Белек',
+    region: BELEK,
+    price: 1_700,
+    mealClass: 'all_inclusive',
+  });
+  const COAST = [
+    istanbulBb,
+    kemerBb,
+    kemerAiOnBb,
+    kemerAi,
+    kemerUai,
+    sideHb,
+    belekUnknown,
+    belekAi,
+  ];
+  /** The default of `search.defaultMeals`, the names as the owner may write them. */
+  const RULE: MealScope = {
+    places: ['Аланья', 'Анталья', 'Белек', 'Кемер', 'Сиде'],
+    meals: ['all_inclusive', 'ultra_all_inclusive'],
+  };
+
+  it('asks the directions by the price «от» of the meal of the rule, and of what there is where none has it', () => {
+    const ruled = aiScope(COAST, facts, { ...OPTIONS, meals: RULE });
+    const plain = aiScope(COAST, facts, OPTIONS);
+
+    const prices = (scope: typeof ruled) =>
+      scope.kind === 'directions'
+        ? scope.directions.map((one) => [one.name, facts(one.cheapest).price])
+        : [];
+    expect(prices(ruled)).toEqual([
+      ['Стамбул', 900],
+      ['Сиде', 950],
+      ['Кемер', 1_300],
+      ['Белек', 1_700],
+    ]);
+    expect(prices(plain)).toEqual([
+      ['Стамбул', 900],
+      ['Сиде', 950],
+      ['Кемер', 1_000],
+      ['Белек', 1_200],
+    ]);
+  });
+
+  it('lists the direction chosen of the meal of the rule only, and what there is, said so, where none has it; a direction not of the rule as before', () => {
+    const at = (direction: string) => {
+      const scope = aiScope(COAST, facts, { ...OPTIONS, meals: RULE, direction });
+      if (scope.kind !== 'offers') throw new Error(`expected offers for ${direction}`);
+      return [ids(scope.offers), scope.mealWidened, [...scope.mealRuled].sort()];
+    };
+
+    // The hotel of all inclusive is listed by it, not by its cheaper breakfasts.
+    expect(at('Кемер')).toEqual([ids([kemerAi, kemerUai]), false, ['m:3', 'm:4']]);
+    expect(at('Белек')).toEqual([ids([belekAi]), false, ['m:7']]);
+    expect(at('Сиде')).toEqual([ids([sideHb]), true, []]);
+    expect(at('Стамбул')).toEqual([ids([istanbulBb]), false, []]);
+  });
+
+  it('takes every direction of the country when the rule names none, each on its own', () => {
+    const scope = aiScope(COAST, facts, {
+      ...OPTIONS,
+      meals: { places: [], meals: RULE.meals },
+      resortsNamed: true,
+    });
+
+    expect(scope.kind === 'offers' && ids(scope.offers)).toEqual(
+      ids([istanbulBb, kemerAi, kemerUai, sideHb, belekAi]),
+    );
+    expect(scope.kind === 'offers' && scope.mealWidened).toBe(true);
+  });
+
+  it('leaves the offers of no region alone, and the list as before without a rule', () => {
+    const unplaced = [
+      { ...kemerBb, id: 'u:1', region: null },
+      { ...kemerAi, id: 'u:2', region: null },
+    ];
+    const scope = aiScope(unplaced, facts, { ...OPTIONS, meals: RULE });
+    expect(scope.kind === 'offers' && [ids(scope.offers), scope.mealWidened]).toEqual([
+      ['u:1', 'u:2'],
+      false,
+    ]);
+    const plain = aiScope(COAST, facts, { ...OPTIONS, direction: 'Кемер' });
+    expect(plain.kind === 'offers' && ids(plain.offers)).toEqual(
+      ids([kemerBb, kemerAiOnBb, kemerAi, kemerUai]),
+    );
+  });
+
+  it('gives the departures before the holiday of the meal of the rule', () => {
+    const early = (more: Partial<ScopeFacts> & Pick<ScopeFacts, 'hotel' | 'price'>) =>
+      offer({ resort: 'Кемер', region: KEMER, checkIn: '2026-12-24', ...more });
+    const aiEarly = early({ hotel: 'm:3', price: 1_050, mealClass: 'all_inclusive' });
+    const bbEarly = early({ hotel: 'm:2', price: 800, mealClass: 'breakfast' });
+
+    const scope = aiScope([kemerBb, kemerAi, aiEarly, bbEarly], facts, {
+      ...OPTIONS,
+      newYear: true,
+      direction: 'Кемер',
+      meals: RULE,
+    });
+
+    expect(scope.kind === 'offers' && [ids(scope.offers), ids(scope.beforeNewYear)]).toEqual([
+      [kemerAi.id],
+      [aiEarly.id],
+    ]);
+  });
+
+  it('asks no direction of more than a question holds, nor of a country asked none; a direction named still narrows the list', () => {
+    const many = (count: number) =>
+      Array.from({ length: count }, (_, at) =>
+        offer({ hotel: `r:${at}`, region: region(`Регион ${at + 1}`), price: 100 + at }),
+      );
+
+    expect(aiScope(many(8), facts, OPTIONS).kind).toBe('directions');
+    const nine = aiScope(many(9), facts, OPTIONS);
+    expect(nine.kind === 'offers' && nine.offers).toHaveLength(9);
+    // A direction passed and none of nine: the list of the country, not a question of nine.
+    expect(aiScope(many(9), facts, { ...OPTIONS, direction: 'на море' }).kind).toBe('offers');
+
+    const none = aiScope(OWNER, facts, { ...OPTIONS, askDirection: false });
+    expect(none.kind === 'offers' && ids(none.offers)).toEqual(ids(OWNER));
+    const belekOnly = aiScope(OWNER, facts, {
+      ...OPTIONS,
+      askDirection: false,
+      direction: 'Белек',
+    });
+    expect(belekOnly.kind === 'offers' && belekOnly.direction?.name).toBe('Белек');
+  });
+
+  it('knows a name of a country or a direction in another spelling', () => {
+    expect(namesAgree('Шри Ланка', 'Шри-Ланка')).toBe(true);
+    expect(namesAgree('сейшельские острова', 'Сейшельские Острова')).toBe(true);
+    expect(namesAgree('Аланья', 'Алания')).toBe(true);
+    expect(namesAgree('Dubai', 'Дубай')).toBe(true);
+    expect(namesAgree('Грузия', 'Турция')).toBe(false);
+    expect(namesAgree('', '')).toBe(false);
   });
 });
