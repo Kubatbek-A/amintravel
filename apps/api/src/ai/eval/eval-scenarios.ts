@@ -903,7 +903,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
         expect: { lead: false, handoff: false, avoids: [/Алмат/iu] },
       },
       {
-        text: 'Двое взрослых, 7 ночей.',
+        text: 'Двое взрослых, 7 ночей. Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -933,7 +933,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     recheck: 'same',
     steps: [
       {
-        text: 'Турция, двое, 7 ночей, в мае.',
+        text: 'Турция, двое, 7 ночей, в мае. Бюджет пока не знаем.',
         // The cheapest date of the month in the world of the dialogues: the 12th (datePrices).
         expect: {
           search: true,
