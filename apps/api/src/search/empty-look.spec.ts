@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { SupplierOffer } from '../suppliers/travel-supplier.js';
-import { type NearestDate, nearestDates, nearestWindow, noSeatDates } from './empty-look.js';
+import {
+  type NearestDate,
+  nearestDates,
+  nearestWindow,
+  noSeatDates,
+  windowChunks,
+} from './empty-look.js';
 
 const offer = (checkIn: string, more: Partial<SupplierOffer> = {}): SupplierOffer => ({
   externalId: `0x${checkIn}`,
@@ -50,6 +56,18 @@ describe('the window of the nearest dates (stage 10, part 9)', () => {
     expect(
       nearestWindow({ from: '2028-05-19', to: '2028-05-19' }, '2028-05-18', '2028-05-19'),
     ).toBeUndefined();
+  });
+});
+
+describe('the window cut for the requests by date (stage 10, part 9)', () => {
+  it('stays one when it is 31 days or fewer, else the latest chunk first, none longer than 31 days', () => {
+    expect(windowChunks({ from: '2026-12-23', to: '2027-01-22' })).toEqual([
+      { from: '2026-12-23', to: '2027-01-22' },
+    ]);
+    expect(windowChunks({ from: '2026-12-23', to: '2027-01-29' })).toEqual([
+      { from: '2026-12-30', to: '2027-01-29' },
+      { from: '2026-12-23', to: '2026-12-29' },
+    ]);
   });
 });
 

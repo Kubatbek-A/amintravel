@@ -364,7 +364,7 @@ describe('the agency hotels asked apart', () => {
               fields: { freights: { econom: { in: 'N', out: 'N' } } },
             },
           ])
-        : params['CHECKIN_BEG'] === samo(from)
+        : params['CHECKIN_BEG'] === samo(from) && params['PARTITION_PRICE'] === '128'
           ? pricesAnswer(params, PAGE)
           : pricesAnswer(params, []),
     );
@@ -381,17 +381,43 @@ describe('the agency hotels asked apart', () => {
     const asked = priceRequests(kompasFake)
       .slice(before)
       .map((request) => request.params);
-    // One request with the full flights, one of the nearest window — a week before to a month after.
-    expect(asked).toHaveLength(2);
+    // One request with the full flights, the nearest window by date (the cheapest of each date,
+    // `PARTITION_PRICE=128`) in ranges of 31 days at most — a week before to a month after: two.
+    expect(asked).toHaveLength(3);
     expect(asked.find((params) => params['FREIGHT'] === '0')).toMatchObject({
       CHECKIN_BEG: samo(query.checkIn.from),
       CHECKIN_END: samo(query.checkIn.to),
       FILTER: '1',
     });
-    expect(asked.find((params) => params['FREIGHT'] === '1')).toMatchObject({
-      CHECKIN_BEG: samo(from),
-      CHECKIN_END: samo(daysFromToday(156)),
+    const windows = asked.filter((params) => params['FREIGHT'] === '1');
+    expect(windows.map((params) => [params['CHECKIN_BEG'], params['CHECKIN_END']])).toEqual([
+      [samo(daysFromToday(126)), samo(daysFromToday(156))],
+      [samo(from), samo(daysFromToday(125))],
+    ]);
+    expect(windows.every((params) => params['PARTITION_PRICE'] === '128')).toBe(true);
+  });
+
+  it('looks into the towns of the direction chosen only, and into nothing for a direction unknown (stage 10, part 9)', async () => {
+    kompasFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, []));
+    crystalFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, []));
+    const query = queryOn(140);
+    const found = await search(query);
+    const before = priceRequests(kompasFake).length + priceRequests(crystalFake).length;
+
+    await serviceWith().emptyLook(query, found.suppliers, { direction: 'Кемер' });
+    const kemer = priceRequests(kompasFake)
+      .slice(-3)
+      .map((request) => request.params);
+    const crystal = priceRequests(crystalFake).length;
+    const none = await serviceWith().emptyLook(queryOn(150), found.suppliers, {
+      direction: 'Мальдивы',
     });
+
+    // Kompas only (Crystal Bay has no Kemer), all its requests of the town 51.
+    expect(kemer.every((params) => params['TOWNS'] === '51')).toBe(true);
+    expect(crystal).toBe(priceRequests(crystalFake).length);
+    expect(priceRequests(kompasFake).length + crystal - before).toBe(3);
+    expect(none).toEqual({ noSeats: [], nearest: [] });
   });
 
   it('asks nothing for an empty search beyond its limit of requests, and keeps what it found for the cache', async () => {

@@ -191,6 +191,11 @@ export interface SupplierSearchQuery {
    * empty search asks once why it is empty. Such an offer is never sold or shown (`isSellable`).
    */
   withoutSeats?: boolean;
+  /**
+   * The cheapest price of each date of departure, not of each hotel (SAMO: `PARTITION_PRICE=128`;
+   * stage 10, part 9: the nearest dates of an empty search). The range is at most 31 days.
+   */
+  byDate?: boolean;
   /** Departure dates, ISO `YYYY-MM-DD`, both ends included. */
   checkIn: { from: string; to: string };
   nights: { from: number; to: number };

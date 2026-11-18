@@ -19,6 +19,11 @@ export const NEAREST_DAYS_AFTER = 30;
  * (search-plan.ts). Longer (the customer gave a month) — the days after only.
  */
 export const NEAREST_WINDOW_MAX_DAYS = 45;
+/**
+ * The longest range of one request by date (`byDate`): Kompas takes 31 days and refuses 39
+ * (live, 2026-11-19; error 101).
+ */
+export const BY_DATE_MAX_DAYS = 31;
 /** How long the requests of an empty search wait at most, all at once. */
 export const EMPTY_LOOK_MS = 8_000;
 
@@ -94,4 +99,20 @@ export function nearestDates(offers: readonly NearestDate[], dates: DateWindow):
     )
     .slice(0, NEAREST_DATES_MAX)
     .sort((one, other) => (one.checkIn < other.checkIn ? -1 : 1));
+}
+
+/**
+ * `window` cut into ranges of BY_DATE_MAX_DAYS at most, the latest first — the days after the
+ * customer's dates are asked before the week before them, when the requests are not enough for all.
+ */
+export function windowChunks(window: DateWindow): DateWindow[] {
+  const chunks: DateWindow[] = [];
+  let to = window.to;
+  while (to >= window.from) {
+    const from = addDays(to, -(BY_DATE_MAX_DAYS - 1));
+    const start = from > window.from ? from : window.from;
+    chunks.push({ from: start, to });
+    to = addDays(start, -1);
+  }
+  return chunks;
 }

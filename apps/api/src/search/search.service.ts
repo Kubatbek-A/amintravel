@@ -65,6 +65,7 @@ import {
   nearestDates,
   nearestWindow,
   noSeatDates,
+  windowChunks,
 } from './empty-look.js';
 import { readOfferRaw } from './offer-details.js';
 import {
@@ -609,6 +610,7 @@ export class SearchService {
   async emptyLook(
     query: SearchQuery,
     searched: readonly SearchSupplierStatus[],
+    place: { direction?: string | null; destination?: string | null } = {},
   ): Promise<EmptyLook> {
     const none: EmptyLook = { noSeats: [], nearest: [] };
     const [limit, cacheMinutes, rates] = await Promise.all([
@@ -616,7 +618,10 @@ export class SearchService {
       this.settings.get('search.cacheMinutes'),
       this.settings.get('business.kgsRates'),
     ]);
-    const key = queryHash(query);
+    const direction = place.direction?.trim() ?? '';
+    const destination = place.destination?.trim() ?? '';
+    const placeKey = direction !== '' ? direction : destination;
+    const key = queryHash(query) + (placeKey === '' ? '' : `|${placeKey}`);
     const now = Date.now();
     for (const [old, kept] of this.#looks) {
       if (now - kept.at >= cacheMinutes * 60_000) this.#looks.delete(old);
@@ -630,8 +635,20 @@ export class SearchService {
     if (answered.size === 0 || spare <= 0) return none;
     const match = await this.catalog.match(query, await this.suppliers.searchable());
     if (match.kind !== 'matched') return none;
+    // The direction chosen (a filter after the search): the requests are of its towns only. A
+    // direction whose towns are not known — nothing is looked into; a destination only narrows
+    // when its towns are known.
+    let towns: Map<string, string[]> | undefined;
+    if (placeKey !== '' && query.resorts.length === 0) {
+      towns = await this.catalog.resortsOfPlace(placeKey, match.plans);
+      if (towns.size === 0) {
+        if (direction !== '') return none;
+        towns = undefined;
+      }
+    }
     const today = dateIn(SEARCH_TIME_ZONE, new Date());
     const near = nearestWindow(query.checkIn, today, addDays(today, SEARCH_MAX_DAYS_AHEAD));
+    const chunks = near === undefined ? [] : windowChunks(near);
     const deadline = AbortSignal.timeout(Math.min(this.deadlineMs, EMPTY_LOOK_MS));
     const asks: Promise<{
       plan: SupplierPlan;
@@ -642,7 +659,7 @@ export class SearchService {
     const ask = (plan: SupplierPlan, range: RequestRange, full: boolean) => {
       spare -= 1;
       asks.push(
-        this.#request(plan, query, range, deadline, undefined, false, full).then((got) => ({
+        this.#request(plan, query, range, deadline, undefined, false, full, !full).then((got) => ({
           plan,
           full,
           offers: got.offers,
@@ -650,11 +667,19 @@ export class SearchService {
         })),
       );
     };
-    for (const plan of match.plans) {
-      if (plan.skipReason !== undefined || !answered.has(plan.supplier.code)) continue;
+    for (const found of match.plans) {
+      if (found.skipReason !== undefined || !answered.has(found.supplier.code)) continue;
+      let plan = found;
+      if (towns !== undefined) {
+        const ids = towns.get(found.supplier.id);
+        if (ids === undefined) continue;
+        plan = { ...found, resortIds: ids };
+      }
       if (spare > 0) ask(plan, { checkIn: query.checkIn, nights: query.nights }, true);
-      if (near !== undefined && spare > 0)
-        ask(plan, { checkIn: near, nights: query.nights }, false);
+      // The window by date, in ranges of a supplier's limit, the latest first.
+      for (const chunk of chunks) {
+        if (spare > 0) ask(plan, { checkIn: chunk, nights: query.nights }, false);
+      }
     }
     const answers = await Promise.all(asks);
     const full: SupplierOffer[] = [];
@@ -872,6 +897,7 @@ export class SearchService {
     hotelIds?: readonly string[],
     cheapestOfHotel = false,
     withoutSeats = false,
+    byDate = false,
   ): Promise<{ offers: SupplierOffer[]; error?: SupplierErrorKind; busy?: boolean }> {
     try {
       const listing = await plan.adapter.searchOffers(
@@ -888,6 +914,7 @@ export class SearchService {
           ...(hotelIds === undefined ? {} : { hotelIds }),
           ...(cheapestOfHotel ? { cheapestOfHotel: true } : {}),
           ...(withoutSeats ? { withoutSeats: true } : {}),
+          ...(byDate ? { byDate: true } : {}),
         },
         1,
         { signal: deadline },

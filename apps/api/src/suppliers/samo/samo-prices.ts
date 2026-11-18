@@ -27,6 +27,15 @@ import {
 export const SAMO_SEARCH_GROUPING = 32;
 
 /**
+ * `PARTITION_PRICE` of the nearest dates of an empty search (stage 10, part 9, `byDate`): the
+ * cheapest price of each date of departure, not of each hotel — one row a date. Checked live at
+ * Kompas on 2026-11-19 (Bishkek to China, 7 nights: the window of 23.12–22.01 gave three rows,
+ * 06.01, 13.01 and 20.01); the same window of 39 days it refuses (error 101, «Уменьшите интервал
+ * дат»), 31 days it takes.
+ */
+export const SAMO_DATES_GROUPING = 128;
+
+/**
  * `PARTITION_PRICE` of a search of named hotels (stage 9, part 1: `find_hotel_tours`): the cheapest
  * price of each hotel on each date of the departure (128 + 32; reference, section 3 «Группировка»),
  * so a range of dates gives the prices of the hotel on every date it departs, not one row.
@@ -516,9 +525,11 @@ export function searchParams(
     ...(hotels.length > 0 ? { HOTELS: hotels.join(',') } : {}),
     ...flagParams(query.withoutSeats === true),
     PARTITION_PRICE:
-      hotels.length > 0 && query.cheapestOfHotel !== true
-        ? SAMO_HOTEL_DATES_GROUPING
-        : SAMO_SEARCH_GROUPING,
+      query.byDate === true
+        ? SAMO_DATES_GROUPING
+        : hotels.length > 0 && query.cheapestOfHotel !== true
+          ? SAMO_HOTEL_DATES_GROUPING
+          : SAMO_SEARCH_GROUPING,
     SORT: 'ASC',
     PRICEPAGE: page,
   };

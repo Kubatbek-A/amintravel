@@ -14,6 +14,7 @@ import {
   PricesPageSchema,
   recheckParams,
   SAMO_HOTEL_DATES_GROUPING,
+  SAMO_DATES_GROUPING,
   SAMO_SEARCH_GROUPING,
   type SamoOfferRequest,
   type SamoPriceContext,
@@ -569,6 +570,16 @@ describe('the parameters of a price request', () => {
       FILTER: 1,
     });
     expect(searchParams({ ...QUERY, withoutSeats: false }, 1, '2')).toMatchObject({ FREIGHT: 1 });
+  });
+
+  it('asks for the cheapest price of each date when asked so (stage 10, part 9)', () => {
+    expect(SAMO_DATES_GROUPING).toBe(128);
+    expect(searchParams({ ...QUERY, byDate: true }, 1, '2')).toMatchObject({
+      PARTITION_PRICE: 128,
+    });
+    expect(searchParams({ ...QUERY, byDate: false }, 1, '2')).toMatchObject({
+      PARTITION_PRICE: SAMO_SEARCH_GROUPING,
+    });
   });
 
   it('asks for the hotels of a query, the cheapest price of each, when asked so (stage 10, part 2)', () => {
