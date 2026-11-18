@@ -2427,14 +2427,16 @@ describe('the check of the AI from the panel', () => {
     await user.type(budget, '1.5');
     await user.click(screen.getByRole('button', { name: 'Проверить на тестовых диалогах' }));
 
-    expect(await screen.findByText('Пройдено 1 из 2 · $0,0060')).toBeInTheDocument();
+    expect(await screen.findByText('Пройдено 1 из 2 · $0,006')).toBeInTheDocument();
     expect(posts(api)[0]?.body).toEqual({ scenarios: [], budgetUsd: 1.5 });
     expect(screen.getByRole('button', { name: 'Проверить на тестовых диалогах' })).toBeDisabled();
     expect(screen.getByText('Прогон идёт — новый можно запустить после него.')).toBeInTheDocument();
 
     serve(api, [run()]);
     expect((await screen.findAllByText('Чисто 1 из 2', {}, { timeout: 8_000 })).length).toBeGreaterThan(0);
-    expect(screen.getByText('Стоимость: $0,0120')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Стоимость: $0,012', {}, { timeout: 8_000 }),
+    ).toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Нарушения по кодам' });
     expect(
       within(table).getByText('Цена не из поиска (price_not_from_tool)'),
