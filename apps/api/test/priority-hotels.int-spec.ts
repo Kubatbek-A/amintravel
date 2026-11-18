@@ -10,7 +10,10 @@ import {
   supplierHotels,
   suppliers,
 } from '../src/db/schema.js';
-import { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';
+import {
+  AGENCY_HOTELS_PER_REQUEST,
+  PriorityHotels,
+} from '../src/priority-hotels/priority-hotels.js';
 
 /**
  * The marks of the agency's list for the hotels of a search (stage 10, part 1), over the first rows
@@ -181,5 +184,88 @@ describe('the agency hotels of a search', () => {
     } finally {
       await db.delete(supplierHotels).where(eq(supplierHotels.externalId, '9911'));
     }
+  });
+
+  describe('the hotels of the list a search asks apart (stage 10, part 2)', () => {
+    /** The hotels of the owner's search of 2026-11-18 at Belek and Lara, and others, by resort. */
+    const HOTELS = [
+      ['9931', '9921', 'SPICE HOTEL & SPA'],
+      ['9932', '9921', 'BELLIS DELUXE HOTEL'],
+      ['9933', '9921', 'RIXOS PARK BELEK'],
+      ['9934', '9921', 'PAPILLON ZEUGMA RELAXURY'],
+      ['9935', '9922', 'TITANIC DELUXE LARA'],
+      ['9936', '9921', 'INNVISTA HOTELS BELEK'],
+      ['9937', '9923', 'RIXOS SUNGATE'],
+      ['9938', '9923', 'ORANGE COUNTY RESORT KEMER'],
+      ['9939', '9924', 'GRAND ISTANBUL HOTEL'],
+    ] as const;
+    const plan = { supplierId: '', countryId: '9920', resortIds: [] as string[] };
+
+    beforeAll(async () => {
+      plan.supplierId = kompas;
+      await db.insert(supplierHotels).values(
+        HOTELS.map(([externalId, resortExternalId, name]) => ({
+          supplierId: kompas,
+          externalId,
+          countryExternalId: '9920',
+          resortExternalId,
+          name,
+        })),
+      );
+    });
+
+    afterAll(async () => {
+      await db
+        .delete(supplierHotels)
+        .where(
+          and(eq(supplierHotels.supplierId, kompas), eq(supplierHotels.countryExternalId, '9920')),
+        );
+    });
+
+    it('gives those advised first by name, then the others; none advised last, none for adults only with a younger child', async () => {
+      const ids = await service.hotelIdsFor('Турция', [plan], [6]);
+
+      // BELLIS, PAPILLON (the chain), RIXOS PARK (the chain RIXOS), SPICE, TITANIC; INNVISTA.
+      expect(Object.fromEntries(ids)).toEqual({
+        [kompas]: ['9932', '9934', '9933', '9931', '9935', '9936'],
+      });
+      // Without children the hotel for adults only from 18 is asked too.
+      expect((await service.hotelIdsFor('Турция', [plan])).get(kompas)).toEqual([
+        '9932',
+        '9934',
+        '9933',
+        '9931',
+        '9935',
+        '9936',
+        '9938',
+      ]);
+    });
+
+    it('asks only the hotels of the resorts asked, and nothing of a country or a list without them', async () => {
+      const lara = await service.hotelIdsFor('Турция', [{ ...plan, resortIds: ['9922', '9924'] }]);
+
+      expect(Object.fromEntries(lara)).toEqual({ [kompas]: ['9935'] });
+      expect((await service.hotelIdsFor('Турция', [{ ...plan, countryId: '9929' }])).size).toBe(0);
+      expect((await service.hotelIdsFor('Египет', [plan])).size).toBe(0);
+      expect((await service.hotelIdsFor('Турция', [])).size).toBe(0);
+    });
+
+    it('asks AGENCY_HOTELS_PER_REQUEST hotels at most, those advised first', async () => {
+      await db.insert(supplierHotels).values(
+        Array.from({ length: AGENCY_HOTELS_PER_REQUEST + 1 }, (_, at) => ({
+          supplierId: kompas,
+          externalId: String(99_500 + at),
+          countryExternalId: '9920',
+          resortExternalId: '9921',
+          name: `RIXOS TEST ${String(at).padStart(3, '0')}`,
+        })),
+      );
+
+      const ids = (await service.hotelIdsFor('Турция', [plan])).get(kompas) ?? [];
+
+      expect(ids).toHaveLength(AGENCY_HOTELS_PER_REQUEST);
+      expect(ids.slice(0, 3)).toEqual(['9932', '9934', '9933']);
+      expect(ids).not.toContain('9936');
+    });
   });
 });

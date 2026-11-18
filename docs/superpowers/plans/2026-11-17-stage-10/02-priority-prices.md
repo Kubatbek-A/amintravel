@@ -681,7 +681,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: (заполняется при применении).
+Настоящий вывод: `61f4702`.
 
 ---
 ### Task 4: Какие отели справочника спрашивать (`PriorityHotels.hotelIdsFor`)
@@ -807,7 +807,7 @@ PY
 pnpm vitest run apps/api/test/priority-hotels.int-spec.ts 2>&1 | grep -E "Tests |FAIL|×|Error" | head -8
 ```
 
-Expected: FAIL — `AGENCY_HOTELS_PER_REQUEST` и `hotelIdsFor` нет. Настоящий вывод: (заполняется при применении).
+Expected: FAIL — `AGENCY_HOTELS_PER_REQUEST` и `hotelIdsFor` нет. Настоящий вывод: `Tests  3 failed | 5 passed (8)` — `TypeError: service.hotelIdsFor is not a function`.
 
 - [ ] **Step 2: Отели справочника у поставщика**
 
@@ -937,13 +937,13 @@ print('edited')
 PY
 ```
 
-Expected: `edited`. Настоящий вывод: (заполняется при применении).
+Expected: `edited`. Настоящий вывод: `edited`.
 
 - [ ] **Step 3: Проверить**
 
 Run: `pnpm vitest run apps/api/test/priority-hotels.int-spec.ts && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json`
 
-Expected: PASS. Настоящий вывод: (заполняется при применении).
+Expected: PASS. Настоящий вывод: `Tests  8 passed (8)` — пять названий случая владельца (SPICE, BELLIS, RIXOS PARK BELEK, PAPILLON ZEUGMA RELAXURY, TITANIC DELUXE LARA) совпали со строками 0053 «в первую очередь»; типы — код 0; Prettier и ESLint — чисто.
 
 - [ ] **Step 4: Коммит**
 

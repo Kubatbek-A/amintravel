@@ -1,6 +1,6 @@
 import type { PriorityHotelMark, SearchQuery } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { priorityHotels, searches, supplierCountries, supplierHotels } from '../db/schema.js';
@@ -19,6 +19,28 @@ export interface PriorityHit {
 export const NO_PRIORITY_HOTELS: Pick<PriorityHotels, 'noteFor'> = {
   noteFor: () => Promise.resolve(null),
 };
+
+/**
+ * The hotels of the agency's list asked of a supplier in one request at most (stage 10, part 2): a
+ * page of `SearchTour_PRICES` holds a hundred hotels at Kompas (the cheapest price of each,
+ * `PARTITION_PRICE=32`), so they all come on the one page read; a hundred ids of five or six digits
+ * make the address of the request about a kilobyte longer — far below the limits of servers (8 KB
+ * and more). The owner's case of 2026-11-18: 42 ids answered at once, on one page.
+ */
+export const AGENCY_HOTELS_PER_REQUEST = 100;
+
+/** A supplier of a search as the hotels of the agency's list are asked of it (stage 10, part 2). */
+export interface AgencyPlan {
+  supplierId: string;
+  /** The supplier's id of the country. */
+  countryId: string;
+  /** The supplier's ids of the resorts asked; empty — every resort. */
+  resortIds: readonly string[];
+}
+
+/** Two texts in code-unit order: the same on every machine, whatever its locale. */
+const compareText = (one: string, other: string): number =>
+  one < other ? -1 : one > other ? 1 : 0;
 
 /** The columns of a row the matching reads. */
 const ROW = {
@@ -159,5 +181,76 @@ export class PriorityHotels {
     }
     const marks = await this.marksFor(query.country, names);
     return marks.get('offer')?.note ?? null;
+  }
+
+  /**
+   * The hotels of the agency's list a search asks each supplier for apart (stage 10, part 2: the
+   * page of a search has the cheapest hotels, the agency's are dearer), by the supplier's id: its
+   * switched-on hotels of the country of the plan — of the resorts asked, when there are — whose
+   * name or Latin name is a row of the list (the surest match, as marksFor), but none advised last
+   * and none for adults only from an age above the youngest child's; those advised first first, then
+   * by name; AGENCY_HOTELS_PER_REQUEST at most. A supplier with none is not in the map.
+   */
+  async hotelIdsFor(
+    country: string,
+    plans: readonly AgencyPlan[],
+    childrenAges: readonly number[] = [],
+  ): Promise<Map<string, string[]>> {
+    const ids = new Map<string, string[]>();
+    if (plans.length === 0) return ids;
+    const rows = await this.rowsOf(country);
+    if (rows.length === 0) return ids;
+    const matcher = new PriorityMatcher(rows);
+    const youngest = childrenAges.length === 0 ? null : Math.min(...childrenAges);
+    const catalogs = await Promise.all(
+      plans.map((plan) =>
+        this.db
+          .select({
+            externalId: supplierHotels.externalId,
+            name: supplierHotels.name,
+            latinName: supplierHotels.latinName,
+          })
+          .from(supplierHotels)
+          .where(
+            and(
+              eq(supplierHotels.supplierId, plan.supplierId),
+              eq(supplierHotels.countryExternalId, plan.countryId),
+              sql`${supplierHotels.active}`,
+              plan.resortIds.length === 0
+                ? undefined
+                : inArray(supplierHotels.resortExternalId, [...plan.resortIds]),
+            ),
+          ),
+      ),
+    );
+    plans.forEach((plan, at) => {
+      const asked: { id: string; name: string; first: boolean }[] = [];
+      for (const hotel of catalogs[at]!) {
+        const row = [hotel.name, hotel.latinName]
+          .flatMap((name) => {
+            const found = name === null ? undefined : matcher.find(name);
+            return found === undefined ? [] : [found];
+          })
+          .sort((one, other) => one.tier - other.tier)[0]?.row;
+        if (row === undefined || row.last) continue;
+        if (youngest !== null && row.adultsOnlyFrom !== null && youngest < row.adultsOnlyFrom) {
+          continue;
+        }
+        asked.push({ id: hotel.externalId, name: hotel.name, first: row.first });
+      }
+      asked.sort(
+        (one, other) =>
+          Number(other.first) - Number(one.first) ||
+          compareText(one.name, other.name) ||
+          compareText(one.id, other.id),
+      );
+      if (asked.length > 0) {
+        ids.set(
+          plan.supplierId,
+          asked.slice(0, AGENCY_HOTELS_PER_REQUEST).map((one) => one.id),
+        );
+      }
+    });
+    return ids;
   }
 }
