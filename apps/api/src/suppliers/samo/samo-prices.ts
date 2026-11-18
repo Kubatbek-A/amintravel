@@ -168,6 +168,11 @@ export const PriceSchema = z.object({
   roomKey: extra(samoId),
   meal: extra(z.string().trim()),
   mealKey: extra(samoId),
+  /**
+   * The meal group of the price (`SearchTour_MEALS`: AI, UAI, BB, ROOM ONLY), whatever the hotel
+   * calls its meal («GLORIA AI»): the class of the meal of the AI's list (stage 10, part 4).
+   */
+  mealGroup: extra(z.string().trim()),
   htPlace: extra(z.string().trim()),
   htPlaceKey: extra(samoId),
   tour: extra(z.string().trim()),
@@ -409,6 +414,7 @@ export function toSupplierOffer(price: SamoPrice, context: SamoPriceContext): Su
   }
   if (price.roomNote) details['roomNote'] = price.roomNote;
   if (price.mealNote) details['mealNote'] = price.mealNote;
+  if (price.mealGroup) details['mealGroup'] = price.mealGroup;
   if (price.spoNote) details['specialOfferNote'] = price.spoNote;
   if (price.note) details['note'] = price.note;
   if (price.spoEarlyBooking === true) details['earlyBooking'] = true;

@@ -650,6 +650,123 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git log --oneline -1 | cut -c1-7
 ```
 
-Настоящий вывод: OUT_T1S7.
+Настоящий вывод: `170be5a`.
+
+---
+### Task 2: Группа питания строки цены сохраняется в предложении
+
+**Files:**
+- Modify: `apps/api/src/suppliers/samo/samo-prices.ts`, `apps/api/src/suppliers/samo/samo-prices.spec.ts`, `apps/api/src/search/offer-details.ts`
+
+Строка цены SAMO у обоих поставщиков несёт группу питания (`mealGroup`, как в `SearchTour_MEALS`: «AI», «UAI», «BB», «ROOM ONLY»), а `meal` — питание отеля под его названием («GLORIA AI»). Адаптер кладёт группу в `details.mealGroup` (`offers.raw`), `readOfferRaw` её читает; варианты отеля (изучение семьи) читаются тем же `readPrices` — у них она тоже есть.
+
+- [ ] **Step 1: Написать падающий тест**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/suppliers/samo/samo-prices.spec.ts', [
+    (r'''        receivingParty: 'TOUROPERATOR KOMPAS TOO',
+        currencyId: '2',
+      },
+    });
+  });
+''', r'''        receivingParty: 'TOUROPERATOR KOMPAS TOO',
+        currencyId: '2',
+        // The meal group of the price (stage 10, part 4).
+        mealGroup: 'ROOM ONLY',
+      },
+    });
+  });
+
+  it('keeps the meal group of the price: the class of its meal, whatever the hotel calls it (stage 10, part 4)', () => {
+    expect(one({ meal: 'GLORIA AI', mealGroup: 'AI' }).details).toMatchObject({
+      mealGroup: 'AI',
+    });
+    expect(one({ mealGroup: ' ' }).details).not.toHaveProperty('mealGroup');
+    expect(one().details).not.toHaveProperty('mealGroup');
+    // Crystal Bay gives it in every price too (its live price of Phu Quoc).
+    const crystal = JSON.parse(
+      readFileSync(path.join(FIXTURES_DIR, 'details', 'crystalbay.bishkek-phuquoc.price.json'), 'utf8'),
+    ) as { price: Record<string, unknown> };
+    expect(one(crystal.price).details).toMatchObject({ mealGroup: 'BB' });
+  });
+'''),
+])
+print('edited')
+PY
+pnpm exec prettier --write apps/api/src/suppliers/samo/samo-prices.spec.ts > /dev/null
+pnpm vitest run apps/api/src/suppliers/samo/samo-prices.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -5
+```
+
+Expected: FAIL — `mealGroup` не сохраняется. Настоящий вывод: `edited`; `Tests  2 failed | 62 passed (64)` — «reads a live price of Kompas» (нет `mealGroup: 'ROOM ONLY'`) и новый тест группы питания.
+
+- [ ] **Step 2: Сохранить группу питания**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/suppliers/samo/samo-prices.ts', [
+    ("  mealKey: extra(samoId),\n",
+     "  mealKey: extra(samoId),\n"
+     "  /**\n"
+     "   * The meal group of the price (`SearchTour_MEALS`: AI, UAI, BB, ROOM ONLY), whatever the hotel\n"
+     "   * calls its meal («GLORIA AI»): the class of the meal of the AI's list (stage 10, part 4).\n"
+     "   */\n"
+     "  mealGroup: extra(z.string().trim()),\n"),
+    ("  if (price.mealNote) details['mealNote'] = price.mealNote;\n",
+     "  if (price.mealNote) details['mealNote'] = price.mealNote;\n"
+     "  if (price.mealGroup) details['mealGroup'] = price.mealGroup;\n"),
+])
+
+edit('apps/api/src/search/offer-details.ts', [
+    ("  mealNote: text,\n",
+     "  mealNote: text,\n"
+     "  /** The meal group of the supplier (stage 10, part 4: the class of the meal). */\n"
+     "  mealGroup: text,\n"),
+])
+print('edited')
+PY
+```
+
+Expected: `edited`. Настоящий вывод: `edited`.
+
+- [ ] **Step 3: Проверить**
+
+Run: `pnpm vitest run apps/api/src/suppliers/samo apps/api/src/search 2>&1 | grep -E "Test Files |Tests |FAIL" | head -5; pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok`
+
+Expected: PASS, `types-ok`. Настоящий вывод: `Test Files  19 passed (19)`, `Tests  450 passed (450)`; `types-ok`.
+
+- [ ] **Step 4: Коммит**
+
+```bash
+git add apps/api/src docs/superpowers/plans/2026-11-17-stage-10/04-meals-directions-stars.md
+git commit -q -m "feat(suppliers): the meal group of a price of SAMO is kept with the offer
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: OUT_T2S4.
 
 ---
