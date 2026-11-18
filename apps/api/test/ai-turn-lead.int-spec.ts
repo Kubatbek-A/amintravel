@@ -180,10 +180,13 @@ describe("the AI's turn that hands the conversation over", () => {
     expect(reply.text).toMatch(/^Заявка оформлена: 700 USD\. /);
     expect(lead).toMatchObject({ phone, customerName: 'Айгуль', recheckStatus: 'same' });
     expect(
-      (await db.select().from(toolCalls).where(eq(toolCalls.aiRunId, reply.runId))).map((call) => [
-        call.name,
-        call.status,
-      ]),
+      (
+        await db
+          .select()
+          .from(toolCalls)
+          .where(eq(toolCalls.aiRunId, reply.runId))
+          .orderBy(toolCalls.step, toolCalls.createdAt, toolCalls.id)
+      ).map((call) => [call.name, call.status]),
     ).toEqual([
       ['search_tours', 'ok'],
       ['create_lead', 'ok'],
@@ -287,9 +290,13 @@ describe("the AI's turn that hands the conversation over", () => {
         await db.select().from(leads).where(eq(leads.conversationId, one.conversationId)),
       ).toEqual([]);
       expect(
-        (await db.select().from(toolCalls).where(eq(toolCalls.aiRunId, reply.runId))).map(
-          (call) => [call.name, call.error],
-        ),
+        (
+          await db
+            .select()
+            .from(toolCalls)
+            .where(eq(toolCalls.aiRunId, reply.runId))
+            .orderBy(toolCalls.step, toolCalls.createdAt, toolCalls.id)
+        ).map((call) => [call.name, call.error]),
       ).toEqual([
         ['search_tours', null],
         ['create_lead', null],
