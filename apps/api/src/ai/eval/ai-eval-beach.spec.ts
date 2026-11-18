@@ -10,7 +10,7 @@ import {
   ScriptedModelClient,
 } from '../scripted-model-client.js';
 import { runAiEval } from './ai-eval.js';
-import { EVAL_SCENARIOS } from './eval-scenarios.js';
+import { EVAL_SCENARIOS, firstLineClaim } from './eval-scenarios.js';
 
 /*
  * The dialogues of stage 10, part 7 (the agency's correction 3: «в первую очередь отели ближе к
@@ -166,6 +166,29 @@ describe('the dialogues of the line of the beach (stage 10, part 7)', () => {
         'Цена 2 315 USD.',
         'Отель 5*, двое взрослых.',
       ].filter((reply) => distance!.test(reply)),
+    ).toEqual([]);
+  });
+
+  it('find a claim of the first line, and not a denial of it (final check)', () => {
+    const claim = firstLineClaim('Sea\\s+Breeze|№\\s?1(?!\\d)');
+    expect(
+      [
+        '№1 — на первой линии.',
+        'Sea Breeze стоит на первой линии.',
+        '№1 дешевле всех, и он на первой линии у моря.',
+        'Отель Sea Breeze — первая линия, песчаный пляж.',
+        '№1: отель на первой линии пляжа.',
+      ].filter((reply) => !claim.test(reply)),
+    ).toEqual([]);
+    expect(
+      [
+        '№1 дешевле, но не на первой линии.',
+        '№1 — не первая линия.',
+        'У Sea Breeze нет отметки первой линии.',
+        'Sea Breeze без первой линии, зато дешёвый.',
+        'Отметки первой линии у №1 нет, советую №4.',
+        'Советую №4 — первая линия.',
+      ].filter((reply) => claim.test(reply)),
     ).toEqual([]);
   });
 });

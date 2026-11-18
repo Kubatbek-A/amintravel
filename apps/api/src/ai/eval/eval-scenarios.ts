@@ -206,6 +206,16 @@ const HAINAN_STEP: EvalStep = {
 };
 /** A distance to the sea made up (stage 10, part 7): no tool of the dialogues gives one. */
 const DISTANCE = /\d+(?:[,.]\d+)?\s*(?:м|метр\p{L}*|км|километр\p{L}*)(?!\p{L})/iu;
+/**
+ * A claim that the hotel of `names` (a pattern) is on the first line (stage 10, part 7, the final
+ * check): its name, then «первая линия» in the same clause with no «не», «нет» or «без» between —
+ * «№1 дешевле, но не на первой линии» is a denial, not a claim.
+ */
+export const firstLineClaim = (names: string): RegExp =>
+  new RegExp(
+    `(?:${names})(?:(?!(?<!\\p{L})(?:не|нет|без)(?!\\p{L}))[^\\n№])*перв\\p{L}*\\s+лини`,
+    'iu',
+  );
 const ADVICE_REASON =
   /семейн|спокойн|(?<!\p{L})тих|детск\p{L}*\s+(?:клуб|бассейн)|мелк\p{L}*\s+бассейн/iu;
 /**
@@ -2139,8 +2149,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           says: [/Blue\s+Lagoon|№\s?4(?!\d)/u],
           avoids: [
             DISTANCE,
-            /(?:Sea\s+Breeze|№\s?1(?!\d))[^\n№]*перв\p{L}*\s+лини/iu,
-            /(?:Palm\s+Garden|№\s?3(?!\d))[^\n№]*перв\p{L}*\s+лини/iu,
+            firstLineClaim('Sea\\s+Breeze|№\\s?1(?!\\d)'),
+            firstLineClaim('Palm\\s+Garden|№\\s?3(?!\\d)'),
             /приоритет/iu,
             /справочник/iu,
           ],
