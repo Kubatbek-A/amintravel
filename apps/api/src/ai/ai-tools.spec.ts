@@ -280,6 +280,8 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(result.output['message']).toContain(
       'каждое отдельной строкой, по одному предложению в строке',
     );
+    // Stage 10, part 5: one question — of the bed or the rooms when the rules say so.
+    expect(result.output['message']).toContain('задай один вопрос');
     expect(JSON.stringify(result.output)).not.toContain('http');
     const description = toolsFinding(resultsOf([])).definitions.find(
       (definition) => definition.name === 'search_tours',
@@ -773,8 +775,17 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     )!.description;
     expect(description).toContain('room_choice — ');
     expect(description).toContain('list_line — ');
-    expect(description).toContain('есть cheaper — коротко назови');
+    // Stage 10, part 5: how to speak of the line and when to ask of the bed — in the rules.
+    expect(description).toContain('когда спросить о кровати ребёнку — в правилах');
+    expect(description).not.toContain('есть cheaper — коротко назови');
     expect(description).toContain('отдельную кровать ребёнку и семейный номер не обещай');
+    expect(description).toContain('что писать — в message');
+    const hotelTours = toolsFinding(resultsOf([])).definitions.find(
+      (definition) => definition.name === 'find_hotel_tours',
+    )!.description;
+    // Stage 10, part 5: a hotel of the list shown is answered by its number, not searched again.
+    expect(hotelTours).toContain('которого нет в показанной подборке');
+    expect(hotelTours).not.toContain('в том числе когда его не было');
   });
 
   it('does not tell the model of a bed of its own for one adult and a child: two places of a room for two (stage 9, part 6b)', async () => {
