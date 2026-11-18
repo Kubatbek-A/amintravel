@@ -8,6 +8,7 @@ import {
   MEAL_CLASS_WORDS,
   type OfferChoice,
   type OfferPickReason,
+  type PackageIncludes,
   SEARCH_MAX_ADULTS,
   SEARCH_MAX_CHILD_AGE,
   SEARCH_MAX_CHILDREN,
@@ -19,6 +20,7 @@ import {
   type SearchQueryInput,
   SearchQuerySchema,
   type SearchResponse,
+  SETTINGS,
 } from '@amin/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { FunctionTool } from 'openai/resources/responses/responses';
@@ -59,7 +61,6 @@ import {
   OFFER_CONTENTS_AI_WAIT_MS,
   OfferContents,
 } from '../search/offer-contents.js';
-import { DIRECTIONS_SHOWN } from '../search/ai-scope.js';
 import { EMPTY_LOOK_MS } from '../search/empty-look.js';
 import { packageItems, readOfferRaw } from '../search/offer-details.js';
 import { type PutBackReason, refuseChoice, type RequiredReason } from '../search/offer-pick.js';
@@ -85,6 +86,7 @@ import {
   SearchService,
 } from '../search/search.service.js';
 import { nightFlight } from '../search/suitable-variant.js';
+import { settingOf } from '../settings/setting-value.js';
 import { SettingsService } from '../settings/settings.service.js';
 import {
   formatKgs,
@@ -106,14 +108,25 @@ import {
   packageItemsForAi,
   paidExtrasForAi,
 } from './offer-contents-for-ai.js';
-import { lostDaysForAi } from './flight-days.js';
-import { airlineOf, fromCity, listedChoiceLine, offerList, twoInRoom } from './offer-list.js';
+import { type FlightLimits, lostDaysForAi } from './flight-days.js';
+import {
+  airlineOf,
+  fromCity,
+  type ListTexts,
+  listedChoiceLine,
+  listTextsOf,
+  offerList,
+  twoInRoom,
+} from './offer-list.js';
 import { PromptsStore } from './prompts-store.js';
 import { functionTool } from './tool-schema.js';
 import { replyPromiseAt } from './work-hours.js';
 
-/** The city a search departs from when the customer named none (the owner's answer 9). */
-export const DEFAULT_DEPARTURE = 'Бишкек';
+/**
+ * The city a search departs from when the customer named none (the owner's answer 9): the default
+ * of `search.defaultDeparture` (stage 10, part 11).
+ */
+export const DEFAULT_DEPARTURE = SETTINGS['search.defaultDeparture'].default.city;
 /** Names of one list of `get_search_options` the model gets at most. */
 export const OPTIONS_FOR_AI = 100;
 /** Names that would work, given with a name nobody knows, at most. */
@@ -210,8 +223,11 @@ export function roomsForAi(
  * Crystal Bay): the model answers «что входит» from this field, never «не указано» (stage 6, part
  * 5d). The meal comes after it, from the offer.
  */
-export const PACKAGE_INCLUDES =
-  'авиаперелёт, трансфер аэропорт – отель – аэропорт, медицинская страховка, проживание';
+export function packageIncludesForAi(value: PackageIncludes): string {
+  return `авиаперелёт, ${value.model}, проживание`;
+}
+/** The package by the default of `ai.packageIncludes` (stage 10, part 11). */
+export const PACKAGE_INCLUDES = packageIncludesForAi(SETTINGS['ai.packageIncludes'].default);
 
 /**
  * What the model tells a customer who asks why the hotel has fewer nights than the tour (stage 6,
@@ -780,8 +796,34 @@ function departureNote(asked: string, city: string, why: 'not_sold' | 'failed'):
       : `${from} поставщики сейчас не отвечают.`;
   return `${first} Варианты найдены с вылетом ${fromCity(city)}. Скажи об этом клиенту первой строкой и спроси, подходит ли вылет оттуда.`;
 }
-/** The stars a search has when the customer named none (part 5i — the owner: «сразу от 4*»). */
-const DEFAULT_STARS = [4, 5];
+/**
+ * The stars a search has when the customer named none (part 5i — the owner: «сразу от 4*»): from
+ * `search.defaultStars` to 5 (stage 10, part 11).
+ */
+const DEFAULT_STARS_FROM = SETTINGS['search.defaultStars'].default;
+/** The stars from `from` to 5: [4, 5] of 4. */
+export const starsFrom = (from: number): number[] =>
+  Array.from({ length: Math.max(0, 6 - from) }, (_, at) => from + at);
+/** «4–5★» of 4, «5★» of 5: the stars of a search without them named, as the tools say them. */
+export const starsWords = (from: number): string => (from >= 5 ? '5★' : `${from}–5★`);
+
+/**
+ * The tools with the city of the departure and the stars of a search without them named as the
+ * settings say (stage 10, part 11: «null — Бишкек» and «4–5★» of the descriptions): `definitions`
+ * themselves while the settings are their defaults.
+ */
+export function definitionsWith(
+  definitions: readonly FunctionTool[],
+  departure: string,
+  stars: number,
+): readonly FunctionTool[] {
+  if (departure === DEFAULT_DEPARTURE && stars === DEFAULT_STARS_FROM) return definitions;
+  const inJson = (text: string): string => JSON.stringify(text).slice(1, -1);
+  const text = JSON.stringify(definitions)
+    .replaceAll(inJson(`null — ${DEFAULT_DEPARTURE}`), () => inJson(`null — ${departure}`))
+    .replaceAll(starsWords(DEFAULT_STARS_FROM), () => starsWords(stars));
+  return Object.freeze(JSON.parse(text) as FunctionTool[]);
+}
 /** A window of the departure this long at least gets the prices of its dates (part 5i). */
 const DATES_WINDOW_MIN_DAYS = 7;
 /** The cheapest dates of a window the model is given (stage 9, part 1). */
@@ -875,11 +917,15 @@ const departureTimeOf = (offer: ShownOffer): { departure_time?: string } => {
  * What the tour includes for the model (`includes`): the package of both suppliers, or its one part
  * (stage 9, part 3: `packetType`), and the meal.
  */
-function includesOf(packetType: number | undefined, meal: string): string {
+function includesOf(
+  packetType: number | undefined,
+  meal: string,
+  included: string = PACKAGE_INCLUDES,
+): string {
   const food = `питание ${supplierCase(plain(meal, 40))}`;
   if (packetType === 1) return 'авиаперелёт (без проживания)';
   if (packetType === 2) return `проживание, ${food} (без перелёта)`;
-  return `${PACKAGE_INCLUDES}, ${food}`;
+  return `${included}, ${food}`;
 }
 /**
  * An offer of a new list (`search_tours`, `find_hotel_tours`) as the model reads it: with
@@ -1109,6 +1155,8 @@ function candidateView(
     beachLine: number | undefined;
     choice: OfferChoice | undefined;
     rating: HotelRating | undefined;
+    /** A flight there before this time is of the night (`search.nightFlightUntil`). */
+    nightUntil: string;
   },
 ): Record<string, unknown> {
   const raw = readOfferRaw(offer.raw);
@@ -1123,7 +1171,7 @@ function candidateView(
     label,
     ...view,
     ...(time === undefined ? {} : { departure_time: time }),
-    ...(nightFlight(raw.departureTimes) ? { night_flight: true } : {}),
+    ...(nightFlight(raw.departureTimes, data.nightUntil) ? { night_flight: true } : {}),
     ...(spansNewYear(offer.checkIn, offer.nights) ? { over_new_year: true } : {}),
     why: data.why,
     required: data.required === null ? null : REQUIRED_FOR_AI[data.required],
@@ -1397,13 +1445,57 @@ export class AiTools {
     }
     const got = await this.contents.listFlights(listed, LIST_FLIGHTS_WAIT_MS, setup.flights);
     if (got === undefined) return undefined;
-    const say = lostDaysForAi(got.flights, got);
+    const say = lostDaysForAi(got.flights, got, await this.#flightLimits());
     return say === null ? undefined : { say, ids: new Set(got.offerIds) };
   }
 
   /** The directions not sold now (stage 6, part 5l; the setting `ai.stoppedDestinations`). */
   async #stops(): Promise<StopList> {
     return stopList(await this.settings.get('ai.stoppedDestinations'));
+  }
+
+  /** The city a search departs from when the customer named none (`search.defaultDeparture`). */
+  async #departure(): Promise<string> {
+    return (await settingOf(this.settings, 'search.defaultDeparture')).city;
+  }
+
+  /** The times of the flights that lose a day of rest (stage 10, part 11). */
+  async #flightLimits(): Promise<FlightLimits> {
+    const [late, early] = await Promise.all([
+      settingOf(this.settings, 'search.lateArrivalFrom'),
+      settingOf(this.settings, 'search.earlyDepartureUntil'),
+    ]);
+    return { lateFrom: late.time, earlyUntil: early.time };
+  }
+
+  /** What the package includes, for the model (`ai.packageIncludes`). */
+  async #packageForAi(): Promise<string> {
+    return packageIncludesForAi(await settingOf(this.settings, 'ai.packageIncludes'));
+  }
+
+  /** What of the list of the customer the settings say (stage 10, part 11). */
+  async #listTexts(): Promise<ListTexts> {
+    const [priceLine, packageIncludes, mealWords, ownBedFromAge, directionNames] =
+      await Promise.all([
+        settingOf(this.settings, 'ai.listPriceLine'),
+        settingOf(this.settings, 'ai.packageIncludes'),
+        settingOf(this.settings, 'ai.mealWords'),
+        settingOf(this.settings, 'search.ownBedFromAge'),
+        settingOf(this.settings, 'search.directionNames'),
+      ]);
+    return listTextsOf({ priceLine, packageIncludes, mealWords, ownBedFromAge, directionNames });
+  }
+
+  /**
+   * The tools of a turn (stage 10, part 11): `definitions` with the city of the departure and the
+   * stars of the settings (definitionsWith) — the same objects while they are their defaults.
+   */
+  async definitionsNow(): Promise<readonly FunctionTool[]> {
+    const [departure, stars] = await Promise.all([
+      this.#departure(),
+      settingOf(this.settings, 'search.defaultStars'),
+    ]);
+    return definitionsWith(this.definitions, departure, stars);
   }
 
   /**
@@ -1454,7 +1546,7 @@ export class AiTools {
         'Что можно искать сейчас: города вылета, страны из города вылета, курорты страны, питание и звёзды отелей — из каталога поставщика. Вызывай, когда search_tours не нашёл название; совет, куда поехать, даёт suggest_destinations. season_notes — справка турфирмы о сезонах и рейсах: оговорку о направлении клиента (неудобный перелёт, стоп) скажи клиенту сразу, другой город вылета и даты рейсов — как велит справка.',
       schema: SearchOptionsInput,
       run: async (input) => {
-        const departure = input.departure?.trim() || DEFAULT_DEPARTURE;
+        const departure = input.departure?.trim() || (await this.#departure());
         const country = input.country?.trim() || undefined;
         const stops = await this.#stops();
         if (country !== undefined && isStopped(country, stops)) {
@@ -1530,8 +1622,8 @@ export class AiTools {
               const choice = input.choices?.[offer.id];
               return (
                 choice !== undefined &&
-                listedChoiceLine(list, offer, choice) !== null &&
-                listedChoiceLine(again, offer, choice) === null
+                listedChoiceLine(list, offer, choice, input.texts) !== null &&
+                listedChoiceLine(again, offer, choice, input.texts) === null
               );
             });
           return lost ? null : again;
@@ -1631,6 +1723,7 @@ export class AiTools {
       key: `hotels:${normalizeName(query.country)}|${[...query.resorts].map(normalizeName).sort().join('|')}`,
       departure: setup.departure,
       ...(setup.channel === undefined ? {} : { channel: setup.channel }),
+      texts: await this.#listTexts(),
     };
     const list = unchanged ? null : offerList(listInput);
     // Instagram's list may hold fewer (stage 9, part 3): the model reads the offers listed.
@@ -1643,7 +1736,9 @@ export class AiTools {
     const choiceLineOf = (offer: ShownOffer): string | null => {
       const choice = choices[offer.id];
       if (choice === undefined) return null;
-      return shownList === null ? null : listedChoiceLine(shownList, offer, choice);
+      return shownList === null
+        ? null
+        : listedChoiceLine(shownList, offer, choice, listInput.texts);
     };
     return {
       offers: inList.map((offer) => {
@@ -1743,6 +1838,7 @@ export class AiTools {
     const ratings = (await this.links.ratingsFor?.(pool.offers)) ?? new Map<string, HotelRating>();
     const labels = new Map(candidates.map((one, at) => [CANDIDATE_LABELS[at]!, one.offer.id]));
     context.choice = { labels, candidates, places, fallback: pool.list, show };
+    const nightUntil = (await settingOf(this.settings, 'search.nightFlightUntil')).time;
     return {
       output: {
         ...head,
@@ -1757,6 +1853,7 @@ export class AiTools {
             beachLine: found.beachLines?.[one.offer.id],
             choice: found.choices?.[one.offer.id],
             rating: ratings.get(one.offer.id),
+            nightUntil,
           }),
         ),
         ...dates,
@@ -1872,7 +1969,7 @@ export class AiTools {
           return badRequest('budget_currency', 'A budget needs its currency');
         }
         const request: SearchQueryInput = {
-          departure: input.departure?.trim() || DEFAULT_DEPARTURE,
+          departure: input.departure?.trim() || (await this.#departure()),
           country: input.country,
           resorts: input.resorts,
           checkIn: { from: input.check_in_from, to: input.check_in_to },
@@ -1880,8 +1977,12 @@ export class AiTools {
           adults: input.adults,
           childrenAges: input.children_ages,
           meals: input.meals,
-          // No stars named: the agency's 4–5★ first (the owner, part 5i), any when there are none.
-          stars: input.stars.length === 0 ? DEFAULT_STARS : input.stars,
+          // No stars named: the agency's 4–5★ first (the owner, part 5i), any when there are none;
+          // from `search.defaultStars` (stage 10, part 11).
+          stars:
+            input.stars.length === 0
+              ? starsFrom(await settingOf(this.settings, 'search.defaultStars'))
+              : input.stars,
           ...(input.budget_max === null || input.budget_currency === null
             ? {}
             : { budget: { max: input.budget_max, currency: input.budget_currency } }),
@@ -2026,12 +2127,13 @@ export class AiTools {
         };
         // No list: the customer chooses the direction of the country first (stage 10, part 3).
         if (found.directions !== undefined) {
+          const shown = await settingOf(this.settings, 'search.directionsShown');
           return {
             output: {
               ...head,
               status: 'choose_direction',
               // The search asks no question of more (stage 10, part 4): a guard only.
-              directions: found.directions.slice(0, DIRECTIONS_SHOWN).map(directionView),
+              directions: found.directions.slice(0, shown).map(directionView),
               ...(found.directionUnknown === true ? { direction_unknown: true } : {}),
               message:
                 found.directionUnknown === true
@@ -2129,7 +2231,7 @@ export class AiTools {
             // of the data of the tour (stage 9, part 3), and the rest is the manager's.
             includes:
               contents.items === null
-                ? includesOf(raw.packetType, offer.meal)
+                ? includesOf(raw.packetType, offer.meal, await this.#packageForAi())
                 : includesOfItems(contents.items, offer.meal),
             departure_times: departureTimesForAi(contents.there, raw.departureTimes),
             package_items:
@@ -2142,10 +2244,14 @@ export class AiTools {
             flight_there_options: flightsForAi(contents.thereOptions ?? null),
             flight_back_options: flightsForAi(contents.backOptions ?? null),
             // The days of rest the times of the flights take (stage 10, part 6).
-            lost_days: lostDaysForAi(contents, {
-              checkIn: offer.checkIn,
-              checkOut: raw.checkOut ?? null,
-            }),
+            lost_days: lostDaysForAi(
+              contents,
+              {
+                checkIn: offer.checkIn,
+                checkOut: raw.checkOut ?? null,
+              },
+              await this.#flightLimits(),
+            ),
             ...hotelDatesForAi(offer.checkIn, raw, contents.items),
             paid_extras: paidExtrasForAi(contents.extras),
             flight: text(raw.flight, FLIGHT_FOR_AI),
@@ -2511,6 +2617,7 @@ export class AiTools {
           place: null,
           departure: found.departure ?? null,
           ...(context.channel === undefined ? {} : { channel: context.channel }),
+          texts: await this.#listTexts(),
         });
         return {
           output: {
@@ -2555,7 +2662,7 @@ export class AiTools {
             `At most ${DESTINATIONS_WINDOW_MAX_DAYS} days after check_in_from`,
           );
         }
-        const departure = input.departure?.trim() || DEFAULT_DEPARTURE;
+        const departure = input.departure?.trim() || (await this.#departure());
         const [options, notes, seasons, fallback] = await Promise.all([
           this.destinations.forWindow({
             from: input.check_in_from,
@@ -2654,7 +2761,7 @@ export class AiTools {
           return stoppedOutcome(first.country, stops);
         }
         const request: SearchQueryInput = {
-          departure: input.departure?.trim() || DEFAULT_DEPARTURE,
+          departure: input.departure?.trim() || (await this.#departure()),
           country: first.country,
           resorts: [],
           checkIn: { from: input.check_in_from, to: input.check_in_to },
@@ -2695,7 +2802,7 @@ export class AiTools {
             } else if (route.cities.length > 0) {
               return noRoute(
                 base.country,
-                input.departure?.trim() || DEFAULT_DEPARTURE,
+                input.departure?.trim() || (await this.#departure()),
                 route.cities,
               );
             }
@@ -2769,6 +2876,7 @@ export class AiTools {
           key: `hotel_dates:${first.key}`,
           departure: base.departure,
           ...(context.channel === undefined ? {} : { channel: context.channel }),
+          texts: await this.#listTexts(),
         };
         const list = offerList(listInput);
         return {
@@ -2783,7 +2891,7 @@ export class AiTools {
                   departure_used: plain(moved, SEARCH_NAME_MAX_LENGTH),
                   departure_changed: true,
                   departure_note: departureNote(
-                    input.departure?.trim() || DEFAULT_DEPARTURE,
+                    input.departure?.trim() || (await this.#departure()),
                     moved,
                     'not_sold',
                   ),

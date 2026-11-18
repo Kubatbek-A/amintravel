@@ -31,5 +31,6 @@ export * from './search-options.js';
 export * from './search.js';
 export * from './settings-api.js';
 export * from './settings.js';
+export * from './setting-lines.js';
 export * from './suppliers.js';
 export * from './today.js';

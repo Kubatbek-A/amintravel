@@ -1,6 +1,14 @@
-import type { OfferChoice } from '@amin/contracts';
+import {
+  type DirectionName,
+  type OfferChoice,
+  type PackageIncludes,
+  parseDirectionNames,
+  parseMealWords,
+  SETTINGS,
+} from '@amin/contracts';
 import type { ReplyList } from '../conversations/reply-list.js';
 import type { Channel } from '../db/schema.js';
+import { customerPlaceName } from '../search/ai-scope.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { addDays } from '../search/search-plan.js';
 import { OWN_BED_FROM_AGE } from '../search/suitable-variant.js';
@@ -79,7 +87,57 @@ export interface OfferListInput {
    * id of the offer: «🏖 1-я линия» or «🏖 2-я линия» under its room (beachLineText); none — none.
    */
   beachLines?: Readonly<Record<string, number>>;
+  /** What of the list the settings say (stage 10, part 11); none — their defaults. */
+  texts?: ListTexts;
 }
+
+/** What of the list the settings say (stage 10, part 11). */
+export interface ListTexts {
+  /** `ai.listPriceLine`: the line of the prices. */
+  priceLine: string;
+  /** `ai.packageIncludes.list`: what the package includes, a line an item. */
+  packageLines: readonly string[];
+  /** `ai.packageIncludes.short`: the same in one line (Instagram). */
+  packageShort: string;
+  /** `ai.mealWords`: the words of the meal codes, by the code. */
+  meals: ReadonlyMap<string, string>;
+  /** `search.ownBedFromAge`: a child this old or older needs a bed of its own. */
+  ownBedFrom: number;
+  /** `search.directionNames`: the names of the places for the customer. */
+  placeNames: readonly DirectionName[];
+}
+
+/** The texts of the list from the values of the settings. */
+export function listTextsOf(values: {
+  priceLine: { line: string };
+  packageIncludes: PackageIncludes;
+  mealWords: { words: string };
+  ownBedFromAge: number;
+  directionNames: { names: string };
+}): ListTexts {
+  return {
+    priceLine: values.priceLine.line,
+    packageLines: values.packageIncludes.list
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== ''),
+    packageShort: values.packageIncludes.short,
+    meals: new Map(
+      parseMealWords(values.mealWords.words).words.map((one) => [one.code, one.words]),
+    ),
+    ownBedFrom: values.ownBedFromAge,
+    placeNames: parseDirectionNames(values.directionNames.names).names,
+  };
+}
+
+/** The texts of the list by the defaults of the settings: the list of before stage 10, part 11. */
+export const DEFAULT_LIST_TEXTS: ListTexts = listTextsOf({
+  priceLine: SETTINGS['ai.listPriceLine'].default,
+  packageIncludes: SETTINGS['ai.packageIncludes'].default,
+  mealWords: SETTINGS['ai.mealWords'].default,
+  ownBedFromAge: SETTINGS['search.ownBedFromAge'].default,
+  directionNames: SETTINGS['search.directionNames'].default,
+});
 
 /** The most bytes of UTF-8 a part of a list of Instagram has: under the channel's 1000. */
 export const INSTAGRAM_LIST_PART_MAX_BYTES = 950;
@@ -87,15 +145,12 @@ export const INSTAGRAM_LIST_PART_MAX_BYTES = 950;
 export const INSTAGRAM_LIST_MAX_PARTS = 3;
 
 /** The line of the prices of every list, in the owner's words: the AI does not repeat it. */
-export const PRICE_LINE = '💰 цены актуальны на момент просчёта';
+export const PRICE_LINE = DEFAULT_LIST_TEXTS.priceLine;
 /**
  * What a package of both suppliers includes besides the flight and the meal (the owner, 2026-10-27
  * and 2026-10-28: «Состав пакета» of the site — a group transfer, the medical insurance).
  */
-export const PACKAGE_LINES: readonly string[] = [
-  '🚗 групповой трансфер аэропорт–отель–аэропорт',
-  '➕ медицинская страховка',
-];
+export const PACKAGE_LINES: readonly string[] = DEFAULT_LIST_TEXTS.packageLines;
 /** Between the meal and the room on the line of an offer, as the agency writes it. */
 const ROOM_GAP = '    ';
 /** The meal of the head of a list whose offers have different meals. */
@@ -157,26 +212,22 @@ export function flightClassWords(flightClass: string | null | undefined): string
   return undefined;
 }
 
-/** The meals by their codes, in the words of the agency (`BB` — «питание на базе завтрака»). */
-const MEAL_WORDS: Record<string, string> = {
-  RO: 'без питания',
-  OB: 'без питания',
-  'ROOM ONLY': 'без питания',
-  BB: 'питание на базе завтрака',
-  HB: 'полупансион (завтрак и ужин)',
-  FB: 'полный пансион (завтрак, обед и ужин)',
-  AI: 'всё включено',
-  'ALL INCLUSIVE': 'всё включено',
-  UAI: 'ультра всё включено',
-  'ULTRA ALL INCLUSIVE': 'ультра всё включено',
-};
-
-/** A meal of the supplier in words; an unknown one as the supplier writes it. */
-export function mealWords(meal: string): string {
+/**
+ * A meal of the supplier in words (`ai.mealWords`, by its code: `BB` — «питание на базе
+ * завтрака»); an unknown one as the supplier writes it.
+ */
+export function mealWords(
+  meal: string,
+  meals: ReadonlyMap<string, string> = DEFAULT_LIST_TEXTS.meals,
+): string {
   const said = plain(meal, 40);
   const code = said.toUpperCase().replace(/\+/g, '').trim();
-  return MEAL_WORDS[code] ?? `питание ${supplierCase(said)}`;
+  return meals.get(code) ?? `питание ${supplierCase(said)}`;
 }
+
+/** A resort of the supplier as the customer reads it: its own name of the setting, else in normal case. */
+const resortWords = (resort: string, texts: ListTexts): string =>
+  customerPlaceName(texts.placeNames, resort) ?? supplierCase(resort);
 
 /** The party: «2 взрослых, 1 ребёнок (7 лет)», «1 взрослый, 2 ребёнка (до 1 и 4 года)». */
 export function partyWords(adults: number, childrenAges: readonly number[]): string {
@@ -212,10 +263,10 @@ export function fromCity(city: string): string {
 }
 
 /** «Tianze Beach Resort 4* (Санья бэй)»: the name in normal case, the stars, the resort. */
-function hotelTitle(offer: ListedOffer): string {
+function hotelTitle(offer: ListedOffer, texts: ListTexts): string {
   const stars = offer.stars === null ? '' : ` ${offer.stars}*`;
   const resort = plain(offer.resortName);
-  return `${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` (${supplierCase(resort)})`}`;
+  return `${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` (${resortWords(resort, texts)})`}`;
 }
 
 /** «BB    Deluxe Twin bed Room / DBL+EXB»: the meal, the room and the placement of the supplier. */
@@ -253,6 +304,7 @@ export function offerListText(input: OfferListInput): string {
   const offers = [...input.offers].sort((a, b) => a.index - b.index);
   const first = offers[0];
   if (first === undefined) return '';
+  const texts = input.texts ?? DEFAULT_LIST_TEXTS;
   const raws = offers.map((offer) => readOfferRaw(offer.raw));
   if (input.kind === 'hotel_dates') return hotelDatesText(input, offers, raws);
   const stays = offers.map((offer, at): Stay => {
@@ -279,7 +331,7 @@ export function offerListText(input: OfferListInput): string {
     lines.push(`Вылет с ${dayOf(days[0]!)} по ${dayOf(days.at(-1)!)}`);
   }
   if (input.kind === 'variants') {
-    lines.push(`${hotelTitle(first)}${departure === null ? '' : `, вылет ${departure}`}`);
+    lines.push(`${hotelTitle(first, texts)}${departure === null ? '' : `, вылет ${departure}`}`);
     // One hotel: its link once, under its name.
     const link = offers
       .map((offer) => customerLink(input.links.get(offer.id)))
@@ -296,11 +348,11 @@ export function offerListText(input: OfferListInput): string {
   lines.push(
     'В стоимость входит:',
     `✈️ авиаперелёт${flight === '' ? '' : ` (${flight})`}`,
-    ...PACKAGE_LINES,
-    oneMeal ? `🍽️ ${mealWords(first.meal)}` : MEALS_DIFFER,
+    ...texts.packageLines,
+    oneMeal ? `🍽️ ${mealWords(first.meal, texts.meals)}` : MEALS_DIFFER,
   );
   if (oneStay) lines.push(`📆 ${nightsWords(stays[0]!.nights, stays[0]!.hotelNights)}`);
-  lines.push(`👫 ${partyWords(first.adults, first.childrenAges)}`, PRICE_LINE);
+  lines.push(`👫 ${partyWords(first.adults, first.childrenAges)}`, texts.priceLine);
 
   for (const [at, offer] of offers.entries()) {
     const room = roomLine(offer, raws[at]!.placement);
@@ -308,10 +360,10 @@ export function offerListText(input: OfferListInput): string {
     if (input.kind === 'variants') {
       lines.push(`${offerLabel(offer.index)} ${room}`);
     } else {
-      lines.push(`${offerLabel(offer.index)} ${hotelTitle(offer)}`, room);
+      lines.push(`${offerLabel(offer.index)} ${hotelTitle(offer, texts)}`, room);
       // Why the variant suits a family, and the cheaper one of the hotel (stage 9, part 6b).
       const choice = input.choices?.[offer.id];
-      const told = choice === undefined ? null : choiceLine(offer, choice);
+      const told = choice === undefined ? null : choiceLine(offer, choice, texts.ownBedFrom);
       if (told !== null) lines.push(told);
       // The first or the second line of the beach (stage 10, part 7).
       const beach = beachLineText(input.beachLines?.[offer.id]);
@@ -359,6 +411,7 @@ function hotelDatesText(
   raws: readonly ReturnType<typeof readOfferRaw>[],
 ): string {
   const first = offers[0]!;
+  const texts = input.texts ?? DEFAULT_LIST_TEXTS;
   const departure = input.departure?.trim() ? fromCity(input.departure) : null;
   const meals = offers.map((offer) => supplierCase(plain(offer.meal, 40)));
   const rooms = offers.map((offer, at) => roomLine({ ...offer, meal: '' }, raws[at]!.placement));
@@ -368,7 +421,7 @@ function hotelDatesText(
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
   const lines: string[] = [
-    `${hotelTitle(first)}${departure === null ? '' : `, вылет ${departure}`}`,
+    `${hotelTitle(first, texts)}${departure === null ? '' : `, вылет ${departure}`}`,
   ];
   const link = offers
     .map((offer) => customerLink(input.links.get(offer.id)))
@@ -377,11 +430,11 @@ function hotelDatesText(
   lines.push(
     'В стоимость входит:',
     `✈️ авиаперелёт${flight === '' ? '' : ` (${flight})`}`,
-    ...PACKAGE_LINES,
-    oneMeal ? `🍽️ ${mealWords(first.meal)}` : MEALS_DIFFER,
+    ...texts.packageLines,
+    oneMeal ? `🍽️ ${mealWords(first.meal, texts.meals)}` : MEALS_DIFFER,
   );
   if (oneRoom) lines.push(`🛏️ ${rooms[0]!}`);
-  lines.push(`👫 ${partyWords(first.adults, first.childrenAges)}`, PRICE_LINE, '');
+  lines.push(`👫 ${partyWords(first.adults, first.childrenAges)}`, texts.priceLine, '');
   for (const [at, offer] of offers.entries()) {
     const stay = [
       `${offer.nights} ${plural(offer.nights, 'ночь', 'ночи', 'ночей')}`,
@@ -450,6 +503,7 @@ function packParts(blocks: readonly string[]): string[] | null {
  */
 function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]): ReplyList {
   const first = offers[0]!;
+  const texts = input.texts ?? DEFAULT_LIST_TEXTS;
   const raws = offers.map((offer) => readOfferRaw(offer.raw));
   const departure = input.departure?.trim() ? fromCity(input.departure) : null;
   const where = [input.place?.trim() ? capitalize(plain(input.place, 60)) : null, departure ?? null]
@@ -461,7 +515,7 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
   const airline = common(raws.map((raw) => airlineOf(raw.tour)));
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
-  const tail = `В стоимость входит: авиаперелёт${flight === '' ? '' : ` (${flight})`}, трансфер, медицинская страховка. ${PRICE_LINE}`;
+  const tail = `В стоимость входит: авиаперелёт${flight === '' ? '' : ` (${flight})`}, ${texts.packageShort}. ${texts.priceLine}`;
   const blockOf = (offer: ListedOffer, withChoice: boolean): string => {
     const stars = offer.stars === null ? '' : ` ${offer.stars}★`;
     const resort = plain(offer.resortName);
@@ -469,15 +523,15 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     const rating = input.ratings?.get(offer.id);
     const link = customerLink(input.links.get(offer.id));
     const choice = withChoice ? input.choices?.[offer.id] : undefined;
-    const told = choice === undefined ? null : choiceLine(offer, choice);
+    const told = choice === undefined ? null : choiceLine(offer, choice, texts.ownBedFrom);
     const beach = beachLineText(input.beachLines?.[offer.id]);
     return [
-      `${offerLabel(offer.index)} ${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` — ${supplierCase(resort)}`}`,
+      `${offerLabel(offer.index)} ${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` — ${resortWords(resort, texts)}`}`,
       [
         shortDayOf(offer.checkIn),
         ...timeWords(offer),
         `${offer.nights} ${plural(offer.nights, 'ночь', 'ночи', 'ночей')}`,
-        mealWords(offer.meal),
+        mealWords(offer.meal, texts.meals),
         ...(room === '' ? [] : [room]),
       ].join(', '),
       ...(told === null ? [] : [told]),
@@ -587,12 +641,13 @@ export const twoInRoom = (party: Pick<ListedOffer, 'adults' | 'childrenAges'>): 
 export function choiceLine(
   offer: Pick<ListedOffer, 'room' | 'price' | 'currency' | 'adults' | 'childrenAges'>,
   choice: OfferChoice,
+  ownBedFrom = OWN_BED_FROM_AGE,
 ): string | null {
   const suits: string[] = [];
   const room = choice.familyRoom === true ? familyRoomWords(offer.room) : null;
   if (room !== null) suits.push(room);
   if (choice.childBed === 'yes' && !twoInRoom(offer)) {
-    const beds = offer.childrenAges.filter((age) => age >= OWN_BED_FROM_AGE).length;
+    const beds = offer.childrenAges.filter((age) => age >= ownBedFrom).length;
     suits.push(`у ${beds > 1 ? 'каждого ребёнка' : 'ребёнка'} своё спальное место`);
   }
   const said = suits.length === 0 ? [] : [suits.join(', ')];
@@ -617,8 +672,9 @@ export function listedChoiceLine(
   list: Pick<ReplyList, 'text'>,
   offer: Pick<ListedOffer, 'index' | 'room' | 'price' | 'currency' | 'adults' | 'childrenAges'>,
   choice: OfferChoice,
+  texts: ListTexts = DEFAULT_LIST_TEXTS,
 ): string | null {
-  const line = choiceLine(offer, choice);
+  const line = choiceLine(offer, choice, texts.ownBedFrom);
   if (line === null) return null;
   const label = `${offerLabel(offer.index)} `;
   const block = list.text.split('\n\n').find((one) => one.startsWith(label));

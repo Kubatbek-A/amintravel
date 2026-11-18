@@ -2,6 +2,7 @@ import * as z from 'zod';
 import { AI_EFFORTS, AI_MODEL_IDS, DEFAULT_AI_MODEL } from './ai-models.js';
 import { parseMealRules } from './meal-rules.js';
 import { PhoneNumberSchema } from './phone-numbers.js';
+import { handoffCaseErrors, parseDirectionNames, parseMealWords } from './setting-lines.js';
 
 /*
  * Settings an administrator changes in the «Настройки» section, applied without a release (spec,
@@ -41,6 +42,11 @@ export const SETTING_UNITS = [
   'count',
   'dollars',
   'days',
+  // Stage 10, part 11: a share, a score out of 100 (80 — 8.0 of 10), an age, the stars of a hotel.
+  'percent',
+  'tenths',
+  'years',
+  'stars',
 ] as const;
 export type SettingUnit = (typeof SETTING_UNITS)[number];
 
@@ -468,6 +474,98 @@ function seasonNotesSetting(group: SettingGroup): SettingDefinition<SeasonNotes>
 }
 
 /**
+ * A text of one field `field` (stage 10, part 11): trimmed, of `min` to `max` characters; `check` —
+ * what is wrong in it, messages the panel shows as they are (`params.shown`).
+ */
+function oneTextSetting<const F extends string>(
+  group: SettingGroup,
+  field: F,
+  defaultValue: string,
+  limits: { min: number; max: number; check?: (text: string) => readonly string[] },
+): SettingDefinition<Readonly<Record<F, string>>> {
+  const text = z
+    .string()
+    .trim()
+    .min(limits.min)
+    .max(limits.max)
+    .superRefine((value, context) => {
+      for (const message of limits.check?.(value) ?? []) {
+        context.addIssue({ code: 'custom', message, params: { shown: true } });
+      }
+    });
+  return {
+    group,
+    schema: z.object({ [field]: text } as Record<F, typeof text>) as unknown as z.ZodType<
+      Readonly<Record<F, string>>
+    >,
+    default: Object.freeze({ [field]: defaultValue } as Record<F, string>),
+    input: { kind: 'texts', fields: [field], maxLength: limits.max },
+  };
+}
+
+/** A time of the day of a setting, `HH:MM` (stage 10, part 11). */
+const timeOfDayErrors = (text: string): string[] =>
+  TimeOfDaySchema.safeParse(text).success ? [] : ['Время в формате ЧЧ:ММ, например 05:00'];
+
+/** A time of the day, `HH:MM`, from 00:00 to 23:59. */
+const timeSetting = (group: SettingGroup, defaultValue: string) =>
+  oneTextSetting(group, 'time', defaultValue, { min: 5, max: 5, check: timeOfDayErrors });
+
+/**
+ * What a package tour includes besides the flight, the stay and the meal (stage 10, part 11: one
+ * setting for the three texts that said it): `list` — the lines of the list of WhatsApp, a line
+ * an item; `short` — the one line of the list of Instagram; `model` — what the model is told
+ * (`includes`: «авиаперелёт, <model>, проживание»).
+ */
+export const PACKAGE_INCLUDES_FIELDS = ['list', 'short', 'model'] as const;
+export type PackageIncludes = Readonly<Record<(typeof PACKAGE_INCLUDES_FIELDS)[number], string>>;
+/** The longest text of a field of the package. */
+export const PACKAGE_INCLUDES_MAX = 300;
+
+function packageIncludesSetting(group: SettingGroup): SettingDefinition<PackageIncludes> {
+  const text = z.string().trim().min(1).max(PACKAGE_INCLUDES_MAX);
+  return {
+    group,
+    schema: z.object({ list: text, short: text, model: text }),
+    // The owner, 2026-10-27 and 2026-10-28: «Состав пакета» of the site — a group transfer, the
+    // medical insurance.
+    default: Object.freeze({
+      list: '🚗 групповой трансфер аэропорт–отель–аэропорт\n➕ медицинская страховка',
+      short: 'трансфер, медицинская страховка',
+      model: 'трансфер аэропорт – отель – аэропорт, медицинская страховка',
+    }),
+    input: {
+      kind: 'texts',
+      fields: [...PACKAGE_INCLUDES_FIELDS],
+      maxLength: PACKAGE_INCLUDES_MAX,
+    },
+  };
+}
+
+/** The words of the meal codes, the agency's (the list of the customer since stage 6, part 5g). */
+const MEAL_WORDS_DEFAULT = `AI: всё включено
+ALL INCLUSIVE: всё включено
+UAI: ультра всё включено
+ULTRA ALL INCLUSIVE: ультра всё включено
+HB: полупансион (завтрак и ужин)
+BB: питание на базе завтрака
+FB: полный пансион (завтрак, обед и ужин)
+RO: без питания
+OB: без питания
+ROOM ONLY: без питания`;
+
+/** The cases the AI hands to a manager at once (the spec, section 7; AI_RULES before part 11). */
+const MANDATORY_HANDOFF_DEFAULT = `группа от 6 человек
+составной тур или несколько стран
+отдельные авиабилеты
+бизнес-класс
+отмена, перенос, возврат по уже купленному туру`;
+
+/** A line of the prices needs a word: a mark alone tells the customer nothing. */
+const lineErrors = (text: string): string[] =>
+  /[\p{L}\p{N}]/u.test(text) ? [] : ['В строке нужны слова, не только значок'];
+
+/**
  * Every setting, by key: `<group>.<name>`; the section shows the groups in the order of
  * SETTING_GROUPS and the settings of a group in this order (the API lists them in this one, the
  * settings of stage 4 last). The defaults of
@@ -533,6 +631,49 @@ export const SETTINGS = {
   'search.defaultMeals': defaultMealsSetting('search'),
   /** The countries the AI never asks «куда смотрим?» of (stage 10, part 4): the list of the country. */
   'search.noDirectionCountries': noDirectionCountriesSetting('search'),
+  /*
+   * Stage 10, part 11: the numbers and lists of the search moved from the code; the defaults are the
+   * constants they were.
+   */
+  /** The city of the departure when the customer named none (the owner's answer 9). */
+  'search.defaultDeparture': oneTextSetting('search', 'city', 'Бишкек', { min: 1, max: 60 }),
+  /** The stars of a search when the customer named none: from this to 5 (part 5i: «сразу от 4*»). */
+  'search.defaultStars': integerSetting('search', { min: 1, max: 5, unit: 'stars' }, 4),
+  /** The score of the guests, out of 100, of the hotels «лучшие по отзывам» (part 5i: 8.0). */
+  'search.preferredScore': integerSetting('search', { min: 50, max: 100, unit: 'tenths' }, 80),
+  /** The reviews a rating needs to count (the owner, 2026-11-02). */
+  'search.minReviews': integerSetting('search', { min: 0, max: 1000, unit: 'count' }, 20),
+  /** Room only goes to the end while a meal costs at most this much more than the cheapest. */
+  'search.mealNearPercent': integerSetting('search', { min: 0, max: 100, unit: 'percent' }, 10),
+  /** A party this large (adults and children) gets the place of a family room in its list. */
+  'search.familyPartyFrom': integerSetting('search', { min: 2, max: 10, unit: 'count' }, 4),
+  /** The directions «куда смотрим?» names at most; more — no question (stage 10, part 4). */
+  'search.directionsShown': integerSetting('search', { min: 2, max: 20, unit: 'count' }, 8),
+  /** The price back before the New Year is told when it is this much cheaper than the list. */
+  'search.beforeNewYearPercent': integerSetting('search', { min: 0, max: 90, unit: 'percent' }, 10),
+  /** A child this old or older needs a bed of its own (stage 9, part 6). */
+  'search.ownBedFromAge': integerSetting('search', { min: 0, max: 17, unit: 'years' }, 2),
+  /** A flight there before this time is in the deep of the night (stage 9, part 6). */
+  'search.nightFlightUntil': timeSetting('search', '05:00'),
+  /**
+   * The variants of one hotel the AI gets (`get_hotel_variants`, stage 6, part 5e); at most 16: the
+   * turn's message lists 24 offers shown, the variants after a list of 8.
+   */
+  'search.hotelVariants': integerSetting('search', { min: 1, max: 16, unit: 'count' }, 12),
+  /** A landing there at this time or later loses the first day of rest (stage 10, part 6). */
+  'search.lateArrivalFrom': timeSetting('search', '20:00'),
+  /** A take-off back before this time loses the last day of rest (stage 10, part 6). */
+  'search.earlyDepartureUntil': timeSetting('search', '10:00'),
+  /**
+   * The names of the regions and resorts of the suppliers for the customer (stage 10, part 11:
+   * «Алания» → «Аланья»): a pair a line, «как у поставщика = как клиенту»; names of suppliers that
+   * lead to one name are one direction. Empty — the names of the suppliers.
+   */
+  'search.directionNames': oneTextSetting('search', 'names', '', {
+    min: 0,
+    max: 3_000,
+    check: (text) => parseDirectionNames(text).errors,
+  }),
   /*
    * The hotels across the suppliers (stage 6, part 5c): the pages of the hotels at Kompas and the
    * links at Booking.com. On by default: the owner asked for exactly this behaviour.
@@ -665,6 +806,29 @@ export const SETTINGS = {
   'ai.stoppedDestinations': stoppedDestinationsSetting('ai'),
   /** The agency's seasons and flights, for the AI's advice where and when to go (stage 9, part 1). */
   'ai.seasonNotes': seasonNotesSetting('ai'),
+  /* Stage 10, part 11: the lists and texts of the AI moved from the code. */
+  /** The cases the AI hands to a manager at once, a line each; empty — none (the rule is left out). */
+  'ai.mandatoryHandoff': oneTextSetting('ai', 'cases', MANDATORY_HANDOFF_DEFAULT, {
+    min: 0,
+    max: 1_500,
+    check: handoffCaseErrors,
+  }),
+  /** The words of the meal codes, «КОД: слова»: the list of the customer and the rules of the AI. */
+  'ai.mealWords': oneTextSetting('ai', 'words', MEAL_WORDS_DEFAULT, {
+    min: 1,
+    max: 1_500,
+    check: (text) => parseMealWords(text).errors,
+  }),
+  /** Failed turns in a row after which the conversation goes to a manager (spec, sections 7, 10). */
+  'ai.failuresBeforeHandoff': integerSetting('ai', { min: 1, max: 10, unit: 'count' }, 2),
+  /** The line of the prices of every list, in the owner's words: the AI does not repeat it. */
+  'ai.listPriceLine': oneTextSetting('ai', 'line', '💰 цены актуальны на момент просчёта', {
+    min: 1,
+    max: 150,
+    check: lineErrors,
+  }),
+  /** What a package includes: the lines of the list, the line of Instagram, the model's words. */
+  'ai.packageIncludes': packageIncludesSetting('ai'),
   /*
    * The pace of the AI's answer (spec, section 7, step 1): a turn starts once the customer has been
    * silent this long, and a series of messages is answered by one turn.

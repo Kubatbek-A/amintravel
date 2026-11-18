@@ -1,4 +1,4 @@
-import type { FlightLeg, OfferContentsResponse } from '@amin/contracts';
+import { type FlightLeg, type OfferContentsResponse, SETTINGS } from '@amin/contracts';
 import { addDays } from '../search/search-plan.js';
 
 /*
@@ -15,9 +15,23 @@ import { addDays } from '../search/search-plan.js';
  */
 
 /** A landing there at this time or later: the day it lands on is no day of rest. */
-export const LATE_ARRIVAL_FROM = '20:00';
+export const LATE_ARRIVAL_FROM = SETTINGS['search.lateArrivalFrom'].default.time;
 /** A take-off back before this time: the day it takes off on is no day of rest. */
-export const EARLY_DEPARTURE_BEFORE = '10:00';
+export const EARLY_DEPARTURE_BEFORE = SETTINGS['search.earlyDepartureUntil'].default.time;
+
+/**
+ * The times that lose a day (stage 10, part 11: `search.lateArrivalFrom`,
+ * `search.earlyDepartureUntil`), `HH:MM`.
+ */
+export interface FlightLimits {
+  lateFrom: string;
+  earlyUntil: string;
+}
+/** The times of the defaults of the settings. */
+export const DEFAULT_FLIGHT_LIMITS: FlightLimits = Object.freeze({
+  lateFrom: LATE_ARRIVAL_FROM,
+  earlyUntil: EARLY_DEPARTURE_BEFORE,
+});
 
 /** The flights of an offer, as OfferContents gives them. */
 export type OfferFlightsOf = Pick<
@@ -96,11 +110,11 @@ function takeOffsOf(flights: OfferFlightsOf, checkOut: string | null): TakeOff[]
   return legs.map((one) => ({ date: one.date ?? checkOut, time: one.departure.time }));
 }
 
-const landsLate = (landing: Landing): boolean =>
-  landing.time !== null && (landing.dayShift > 0 || landing.time >= LATE_ARRIVAL_FROM);
+const landsLate = (landing: Landing, limits: FlightLimits): boolean =>
+  landing.time !== null && (landing.dayShift > 0 || landing.time >= limits.lateFrom);
 
-const leavesEarly = (takeOff: TakeOff): boolean =>
-  takeOff.time !== null && takeOff.time < EARLY_DEPARTURE_BEFORE;
+const leavesEarly = (takeOff: TakeOff, limits: FlightLimits): boolean =>
+  takeOff.time !== null && takeOff.time < limits.earlyUntil;
 
 /** A time of a landing in words: `23:55`, `08:30 следующего дня`. */
 function landingWords(landing: Landing): string {
@@ -114,7 +128,11 @@ function landingWords(landing: Landing): string {
 }
 
 /** The days of rest and of the trip of one flight there and one back; null — a date or a time not said. */
-function daysOf(landing: Landing, takeOff: TakeOff): { rest: number; trip: number } | null {
+function daysOf(
+  landing: Landing,
+  takeOff: TakeOff,
+  limits: FlightLimits,
+): { rest: number; trip: number } | null {
   if (
     landing.date === null ||
     landing.time === null ||
@@ -123,8 +141,8 @@ function daysOf(landing: Landing, takeOff: TakeOff): { rest: number; trip: numbe
   ) {
     return null;
   }
-  const first = landing.time >= LATE_ARRIVAL_FROM ? addDays(landing.date, 1) : landing.date;
-  const last = leavesEarly(takeOff) ? addDays(takeOff.date, -1) : takeOff.date;
+  const first = landing.time >= limits.lateFrom ? addDays(landing.date, 1) : landing.date;
+  const last = leavesEarly(takeOff, limits) ? addDays(takeOff.date, -1) : takeOff.date;
   return { rest: daysBetween(first, last) + 1, trip: daysBetween(landing.start, takeOff.date) + 1 };
 }
 
@@ -135,16 +153,17 @@ function daysOf(landing: Landing, takeOff: TakeOff): { rest: number; trip: numbe
 export function flightDaysOf(
   flights: OfferFlightsOf,
   trip: { checkIn: string; checkOut: string | null },
+  limits: FlightLimits = DEFAULT_FLIGHT_LIMITS,
 ): FlightDays | null {
   const landings = landingsOf(flights, trip.checkIn);
   const takeOffs = takeOffsOf(flights, trip.checkOut);
-  const firstLost = landings.length > 0 && landings.every(landsLate);
+  const firstLost = landings.length > 0 && landings.every((one) => landsLate(one, limits));
   const firstOnTheWay =
-    firstLost && landings.every((one) => one.dayShift > 0 && (one.time ?? '') < LATE_ARRIVAL_FROM);
-  const lastLost = takeOffs.length > 0 && takeOffs.every(leavesEarly);
+    firstLost && landings.every((one) => one.dayShift > 0 && (one.time ?? '') < limits.lateFrom);
+  const lastLost = takeOffs.length > 0 && takeOffs.every((one) => leavesEarly(one, limits));
   if (!firstLost && !lastLost) return null;
   const counted = landings.flatMap((landing) =>
-    takeOffs.map((takeOff) => daysOf(landing, takeOff)),
+    takeOffs.map((takeOff) => daysOf(landing, takeOff, limits)),
   );
   const [first = null] = counted;
   const agreed =
@@ -191,7 +210,8 @@ export function lostDaysWords(days: FlightDays): string {
 export function lostDaysForAi(
   flights: OfferFlightsOf,
   trip: { checkIn: string; checkOut: string | null },
+  limits: FlightLimits = DEFAULT_FLIGHT_LIMITS,
 ): string | null {
-  const days = flightDaysOf(flights, trip);
+  const days = flightDaysOf(flights, trip, limits);
   return days === null ? null : lostDaysWords(days);
 }

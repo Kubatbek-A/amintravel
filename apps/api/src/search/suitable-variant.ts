@@ -1,4 +1,9 @@
-import type { ChildBed, OfferChoiceMinus, OfferChoiceReason } from '@amin/contracts';
+import {
+  type ChildBed,
+  type OfferChoiceMinus,
+  type OfferChoiceReason,
+  SETTINGS,
+} from '@amin/contracts';
 import { FAMILY_ROOM, NO_WINDOW, ROOM_ONLY } from './offer-pick.js';
 
 /*
@@ -19,9 +24,9 @@ import { FAMILY_ROOM, NO_WINDOW, ROOM_ONLY } from './offer-pick.js';
  * A child this old or older needs a bed of its own. A younger one sleeps in a cot or with its
  * parents: the live answers do not count it (`DBL` for two adults and a child of 1).
  */
-export const OWN_BED_FROM_AGE = 2;
+export const OWN_BED_FROM_AGE = SETTINGS['search.ownBedFromAge'].default;
 /** A flight there before this time is a flight in the deep of the night: hard with children. */
-export const NIGHT_FLIGHT_UNTIL = '05:00';
+export const NIGHT_FLIGHT_UNTIL = SETTINGS['search.nightFlightUntil'].default.time;
 
 /** At one price: a bed of its own for each child first. */
 const CHILD_BED_RANK: Record<ChildBed, number> = { yes: 0, unknown: 1, no: 2 };
@@ -50,8 +55,9 @@ const PLACE_WITH_BED = /e-?bed|bunk|sofa/iu;
 export function childBedOf(
   placement: string | null | undefined,
   childrenAges: readonly number[],
+  ownBedFrom = OWN_BED_FROM_AGE,
 ): ChildBed {
-  const infants = childrenAges.filter((age) => age < OWN_BED_FROM_AGE).length;
+  const infants = childrenAges.filter((age) => age < ownBedFrom).length;
   if (infants === childrenAges.length) return 'yes';
   const text = placement?.trim() ?? '';
   if (text === '') return 'unknown';
@@ -75,6 +81,10 @@ export function childBedOf(
 export interface VariantParty {
   adults: number;
   childrenAges: readonly number[];
+  /** A child this old or older needs a bed of its own (`search.ownBedFromAge`); none — OWN_BED_FROM_AGE. */
+  ownBedFrom?: number;
+  /** A flight there before this time is of the night (`search.nightFlightUntil`); none — NIGHT_FLIGHT_UNTIL. */
+  nightUntil?: string;
 }
 
 /** A variant as the choice reads it: its room, meal, price (comparable within its hotel) and placement. */
@@ -126,8 +136,10 @@ export function chooseVariant<T extends Variant>(
   variants: readonly T[],
   party: VariantParty,
 ): VariantChoice<T> | undefined {
-  const bedNeeded = party.childrenAges.some((age) => age >= OWN_BED_FROM_AGE);
-  const bedOf = (variant: T): ChildBed => childBedOf(variant.placement, party.childrenAges);
+  const ownBedFrom = party.ownBedFrom ?? OWN_BED_FROM_AGE;
+  const bedNeeded = party.childrenAges.some((age) => age >= ownBedFrom);
+  const bedOf = (variant: T): ChildBed =>
+    childBedOf(variant.placement, party.childrenAges, ownBedFrom);
   // At one price, a bed of its own first: `yes`, then `unknown`, then `no`.
   const bedRank = (variant: T): number => (bedNeeded ? CHILD_BED_RANK[bedOf(variant)] : 0);
   const byPrice = variants
@@ -173,8 +185,9 @@ export function chooseVariant<T extends Variant>(
 }
 
 /** The flight there is in the deep of the night: every time of it (`listTime`) before 05:00. */
-export function nightFlight(times: readonly string[] | undefined): boolean {
-  return (
-    times !== undefined && times.length > 0 && times.every((time) => time < NIGHT_FLIGHT_UNTIL)
-  );
+export function nightFlight(
+  times: readonly string[] | undefined,
+  until: string = NIGHT_FLIGHT_UNTIL,
+): boolean {
+  return times !== undefined && times.length > 0 && times.every((time) => time < until);
 }

@@ -1,4 +1,5 @@
 import {
+  type DirectionName,
   MEAL_CLASSES,
   type MealClass,
   namesByCommas,
@@ -90,6 +91,8 @@ export interface ScopeOptions {
   meals?: readonly MealScope[] | null;
   /** False — the country is one the owner asked no direction of (stage 10, part 4). */
   askDirection?: boolean;
+  /** The directions a question names at most (`search.directionsShown`); none — DIRECTIONS_SHOWN. */
+  directionsShown?: number;
 }
 
 /**
@@ -125,7 +128,7 @@ export type Scope<T> =
  * The directions the customer is asked to choose from at most; more — no question, the list of the
  * country (stage 10, part 4 — the owner's decision (а) of 2026-11-18: Sri Lanka has 37 regions).
  */
-export const DIRECTIONS_SHOWN = 8;
+export const DIRECTIONS_SHOWN = SETTINGS['search.directionsShown'].default;
 /**
  * More of the hotels of a search than this share without a known region (the catalog not synced
  * since the regions came, a supplier without them, a region of no place) — no direction is asked:
@@ -133,7 +136,7 @@ export const DIRECTIONS_SHOWN = 8;
  */
 export const UNKNOWN_REGION_SHARE = 0.2;
 /** The price before the New Year is told when it is this share of the cheapest of the list at most. */
-export const BEFORE_NEW_YEAR_SHARE = 0.9;
+export const BEFORE_NEW_YEAR_SHARE = (100 - SETTINGS['search.beforeNewYearPercent'].default) / 100;
 
 const CYRILLIC = /\p{Script=Cyrillic}/u;
 
@@ -230,6 +233,39 @@ export function namesAgree(one: string, other: string): boolean {
   const keys = (name: string) => [squash(loose(name)), squash(latinKey(name))];
   const [a, b] = [keys(one), keys(other)];
   return a.some((key, at) => key !== '' && key === b[at]);
+}
+
+/**
+ * The name of the place `name` of a supplier for the customer (stage 10, part 11:
+ * `search.directionNames`): the customer's of the first pair whose name of the supplier is it
+ * (namesAgree: «ALANIA» is «Alania»); undefined — none.
+ */
+export function customerPlaceName(
+  names: readonly DirectionName[],
+  name: string,
+): string | undefined {
+  return names.find((one) => namesAgree(one.supplier, name))?.customer;
+}
+
+/**
+ * The region of a town as the customer is told it (stage 10, part 11: `search.directionNames`): the
+ * name of the setting, the supplier's kept as the Latin one when the region has none — the
+ * direction is found by both, and regions of one name for the customer are one direction
+ * (directionKeys). No name of the setting — the region itself.
+ */
+export function customerRegion(
+  names: readonly DirectionName[],
+  region: ResortRegion,
+): ResortRegion {
+  if (names.length === 0) return region;
+  const named =
+    customerPlaceName(names, region.name) ??
+    (region.latinName === null ? undefined : customerPlaceName(names, region.latinName));
+  if (named === undefined) return region;
+  return {
+    name: named,
+    latinName: region.latinName ?? (CYRILLIC.test(region.name) ? null : region.name),
+  };
 }
 
 /**
@@ -633,7 +669,7 @@ export function aiScope<T>(
     const unknown = options.direction !== null;
     const asked = directions.length >= 2 ? directions : unknown ? every : [];
     // More directions than a question holds: no question, the list (the owner's decision (а)).
-    if (asked.length >= 2 && asked.length <= DIRECTIONS_SHOWN) {
+    if (asked.length >= 2 && asked.length <= (options.directionsShown ?? DIRECTIONS_SHOWN)) {
       return {
         kind: 'directions',
         directions: asked,
@@ -657,7 +693,14 @@ export function aiScope<T>(
   };
 }
 
-/** Whether the price before the New Year is a tenth cheaper than the list at least. */
-export function cheaperBefore(price: number, listed: readonly number[]): boolean {
-  return listed.length > 0 && price <= Math.min(...listed) * BEFORE_NEW_YEAR_SHARE;
+/**
+ * Whether the price before the New Year is a tenth cheaper than the list at least (`share` of it at
+ * most: `search.beforeNewYearPercent`).
+ */
+export function cheaperBefore(
+  price: number,
+  listed: readonly number[],
+  share: number = BEFORE_NEW_YEAR_SHARE,
+): boolean {
+  return listed.length > 0 && price <= Math.min(...listed) * share;
 }

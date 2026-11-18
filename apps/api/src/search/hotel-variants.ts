@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
-import type {
-  OfferSummary,
-  SearchQuery,
-  SearchSupplierStatus,
-  SupplierErrorKind,
+import {
+  type OfferSummary,
+  type SearchQuery,
+  type SearchSupplierStatus,
+  SETTINGS,
+  type SupplierErrorKind,
 } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger } from 'nestjs-pino';
 import type { Search } from '../db/schema.js';
 import { HotelLinks } from '../hotels/hotel-links.js';
+import { settingOf } from '../settings/setting-value.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
@@ -37,7 +39,7 @@ import { SEARCH_DEADLINE } from './search-deadline.js';
  * (SHOWN_OFFERS_IN_CONTEXT, 24). At Kompas a hotel has 4–8 rows under `PARTITION_PRICE=63`;
  * with a child, the placements add a few.
  */
-export const HOTEL_VARIANTS_FOR_AI = 12;
+export const HOTEL_VARIANTS_FOR_AI = SETTINGS['search.hotelVariants'].default;
 
 export interface HotelVariantsOptions {
   /**
@@ -299,9 +301,13 @@ export class HotelVariants {
     return { kind: 'found', search, cached: false };
   }
 
-  /** The first HOTEL_VARIANTS_FOR_AI offers of the search of the variants, with the links of the hotel. */
+  /**
+   * The first `search.hotelVariants` offers of the search of the variants (HOTEL_VARIANTS_FOR_AI by
+   * default), with the links of the hotel.
+   */
   async #results(search: Search, cached: boolean): Promise<HotelVariantsResult> {
-    const offers = await this.store.page(search.id, 1, HOTEL_VARIANTS_FOR_AI);
+    const count = await settingOf(this.settings, 'search.hotelVariants');
+    const offers = await this.store.page(search.id, 1, count);
     const links = await this.links.linksFor(offers, { ensure: true });
     return {
       kind: 'found',
