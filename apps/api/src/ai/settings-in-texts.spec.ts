@@ -73,7 +73,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
     expect(
       createHash('sha256').update(AI_RULES.replace(MEALS_NOW, MEALS_BEFORE)).digest('hex'),
       // Stage 10, part 13: «в разных номерах» — the search of the rooms.
-    ).toBe('9abdfadb046b681365218fb8067cf3898a0b54bb9c2d5b1e9f5aba60b09946bd');
+    ).toBe('c40dbd3d467e7b592eb5be22a952abb9e72ffeb764d38798e4722e87d82f8914');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
