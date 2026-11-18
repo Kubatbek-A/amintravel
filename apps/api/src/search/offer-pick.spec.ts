@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cheaperBesides, type PickCandidate, pickOffers } from './offer-pick.js';
+import { cheaperBesides, cheapestAllowed, type PickCandidate, pickOffers } from './offer-pick.js';
 
 let made = 0;
 /** An offer of hotel `hotel` at `price`: a standard room, all inclusive, 5★, no rating. */
@@ -359,6 +359,20 @@ describe('the places of the agency hotels (stage 10, part 1)', () => {
       ['F2', 'agency_pick'],
       ['F3', 'agency_pick'],
     ]);
+  });
+});
+
+describe('the cheapest offer a list could have (stage 10, part 3: the price before the New Year)', () => {
+  it('leaves out a hotel for adults only for a younger child and an offer put back', () => {
+    const offers = [
+      offer('Window', 700, { room: 'Standard NO WINDOW' }),
+      offer('Adults', 750, { adultsFrom: 18 }),
+      offer('Plain', 800),
+      offer('Dear', 900),
+    ];
+    expect(cheapestAllowed(offers, { ...OPTIONS, childrenAges: [6] })?.hotel).toBe('Plain');
+    expect(cheapestAllowed(offers, OPTIONS)?.hotel).toBe('Adults');
+    expect(cheapestAllowed([], OPTIONS)).toBeUndefined();
   });
 });
 

@@ -335,6 +335,25 @@ export function cheaperBesides<T extends PickCandidate>(
 }
 
 /**
+ * The cheapest offer of `offers` a list could have (stage 10, part 3: the price before the holiday
+ * of a search over the New Year): not of a hotel for adults only when a child is younger, not put
+ * back; undefined — none.
+ */
+export function cheapestAllowed<T extends PickCandidate>(
+  offers: readonly T[],
+  options: Pick<PickOptions, 'starsAsked' | 'mealAsked' | 'childrenAges'>,
+): T | undefined {
+  const allowed = allowedOf(offers, options.childrenAges);
+  const reasonOf = putBackOf(allowed, options);
+  let cheapest: T | undefined;
+  for (const offer of allowed) {
+    if (reasonOf(offer) !== null) continue;
+    if (cheapest === undefined || offer.price < cheapest.price) cheapest = offer;
+  }
+  return cheapest;
+}
+
+/**
  * Why the model's choice — the ids it chose (undefined: a label of no candidate) — cannot be the
  * list of `places` places (CHOICE_REFUSALS); null — it can.
  */
