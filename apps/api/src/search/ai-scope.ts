@@ -436,6 +436,24 @@ export const namesPlace = (said: string, spellings: readonly string[]): boolean 
   hitsOf(saidOf(said), spellings) > 0;
 
 /**
+ * Whether `said` names a place of the names `spellings` word for word (stage 10, part 7, the
+ * final check): every word of it, four letters and more, is a word of a name, in Russian or in
+ * Latin, whole — not by its start, so «Куба» is not «Kubanskaya», «Корея» is not «Koreiz».
+ * The forms of one word the start of which differs only in the ending are not met: «Анталья» is
+ * Antalya by the Latin key, «Хайнань» is «о. Хайнань» whole.
+ */
+export function namesPlaceStrictly(said: string, spellings: readonly string[]): boolean {
+  const asked = wordsOf(said);
+  if (asked.length === 0) return false;
+  const own = spellings.flatMap(wordsOf);
+  return asked.every((word) =>
+    own.some(
+      (one) => (word.russian !== null && word.russian === one.russian) || word.latin === one.latin,
+    ),
+  );
+}
+
+/**
  * The direction the customer means by `said` — its name in any spelling (Russian, Latin, the other
  * supplier's) or a resort of it, a district of a city being the city's («Султанахмет» —
  * Istanbul), in any of their forms («на Пхукет», «в Дубае», «Dubai»): the one with most words of

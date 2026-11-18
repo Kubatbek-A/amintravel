@@ -17,7 +17,7 @@ import {
   supplierRoutes,
 } from '../db/schema.js';
 import type { SearchableSupplier } from '../suppliers/suppliers.service.js';
-import { namesPlace, type ResortRegion } from './ai-scope.js';
+import { namesPlaceStrictly, type ResortRegion } from './ai-scope.js';
 import { distinctNames } from './search-names.js';
 import { normalizeName } from './search-plan.js';
 import { starsOf } from './search-results.js';
@@ -230,7 +230,7 @@ export class SearchCatalog {
    * The countries a place is in (stage 10, part 7: the AI's model passes «Хайнань» as the country):
    * none when `place` is the name of a switched-on country of the catalogs, as written or spelled
    * loosely; else the countries whose switched-on towns, or the regions of them, it names
-   * (namesPlace: «Хайнань» is Kompas's region «о. Хайнань»). Each country once, as distinctNames
+   * (namesPlaceStrictly, word for word: «Хайнань» is Kompas's region «о. Хайнань»). Each country once, as distinctNames
    * writes it.
    */
   async countriesOfPlace(
@@ -266,7 +266,7 @@ export class SearchCatalog {
     const placed = new Set(
       towns
         .filter((town) =>
-          namesPlace(
+          namesPlaceStrictly(
             place,
             [town.name, town.latinName, town.regionName, town.regionLatinName].filter(
               (name) => name !== null,

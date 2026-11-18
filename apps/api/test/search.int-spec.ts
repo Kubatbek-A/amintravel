@@ -1218,10 +1218,20 @@ describe('SearchService', () => {
           countryExternalId: '81',
           name: 'Санья Бич',
         },
+        // Towns whose names start as a country nobody sells (the final check): not that country.
+        ...['Kubanskaya', 'Koreiz', 'Indian Ocean', 'Balikesir'].map((name, at) => ({
+          supplierId: ids.kompas,
+          externalId: `800${at + 2}`,
+          countryExternalId: '80',
+          name,
+          latinName: name,
+        })),
       ]);
     });
     afterAll(async () => {
-      await db.delete(supplierResorts).where(inArray(supplierResorts.externalId, ['8001', '8101']));
+      await db
+        .delete(supplierResorts)
+        .where(inArray(supplierResorts.externalId, ['8001', '8002', '8003', '8004', '8005', '8101']));
       await db.delete(supplierCountries).where(inArray(supplierCountries.externalId, ['80', '81']));
     });
 
@@ -1235,6 +1245,9 @@ describe('SearchService', () => {
       expect(await service.countriesOfPlace('Китай')).toEqual([]);
       expect(await service.countriesOfPlace('турция')).toEqual([]);
       expect(await service.countriesOfPlace('Марс')).toEqual([]);
+      for (const place of ['Куба', 'Корея', 'Южная Корея', 'Индия', 'Бали']) {
+        expect(await service.countriesOfPlace(place)).toEqual([]);
+      }
     });
   });
 
