@@ -530,6 +530,71 @@ function WorkHoursField({
   );
 }
 
+/** The lines of the field of a text, by the setting; 3 for another. */
+const TEXT_ROWS: Partial<Record<SettingKey, number>> = {
+  'ai.seasonNotes': 9,
+  'search.defaultMeals': 5,
+  // Stage 10, part 11.
+  'ai.mealWords': 10,
+  'search.directionNames': 6,
+  'ai.mandatoryHandoff': 5,
+  'search.defaultDeparture': 1,
+  'search.nightFlightUntil': 1,
+  'search.lateArrivalFrom': 1,
+  'search.earlyDepartureUntil': 1,
+  'ai.listPriceLine': 1,
+};
+
+/** The label of a field of a text of the setting; the field's name for one the panel has no words of. */
+function textFieldLabel(settingKey: SettingKey, field: string, t: TFunction): string {
+  switch (`${settingKey}:${field}`) {
+    case 'business.replyPromise:workHours':
+      return t('settings.edit.replyPromise.workHours');
+    case 'business.replyPromise:offHours':
+      return t('settings.edit.replyPromise.offHours');
+    case 'storage.privacyOperator:name':
+      return t('settings.edit.privacyOperator.name');
+    case 'storage.privacyOperator:address':
+      return t('settings.edit.privacyOperator.address');
+    case 'storage.privacyOperator:contact':
+      return t('settings.edit.privacyOperator.contact');
+    case 'ai.stoppedDestinations:countries':
+      return t('settings.edit.stoppedDestinations.countries');
+    case 'ai.stoppedDestinations:reason':
+      return t('settings.edit.stoppedDestinations.reason');
+    case 'ai.seasonNotes:notes':
+      return t('settings.edit.seasonNotes.notes');
+    case 'search.fallbackDepartures:cities':
+      return t('settings.edit.fallbackDepartures.cities');
+    case 'search.defaultMeals:rules':
+      return t('settings.edit.defaultMeals.rules');
+    case 'search.noDirectionCountries:countries':
+      return t('settings.edit.noDirectionCountries.countries');
+    case 'search.defaultDeparture:city':
+      return t('settings.edit.defaultDeparture.city');
+    case 'search.nightFlightUntil:time':
+    case 'search.lateArrivalFrom:time':
+    case 'search.earlyDepartureUntil:time':
+      return t('settings.edit.timeOfDay');
+    case 'search.directionNames:names':
+      return t('settings.edit.directionNames.names');
+    case 'ai.mandatoryHandoff:cases':
+      return t('settings.edit.mandatoryHandoff.cases');
+    case 'ai.mealWords:words':
+      return t('settings.edit.mealWords.words');
+    case 'ai.listPriceLine:line':
+      return t('settings.edit.listPriceLine.line');
+    case 'ai.packageIncludes:list':
+      return t('settings.edit.packageIncludes.list');
+    case 'ai.packageIncludes:short':
+      return t('settings.edit.packageIncludes.short');
+    case 'ai.packageIncludes:model':
+      return t('settings.edit.packageIncludes.model');
+    default:
+      return field;
+  }
+}
+
 /** A text for each field of the setting, with how many characters it may have. */
 function TextsField({
   settingKey,
@@ -548,27 +613,9 @@ function TextsField({
   return input.fields.map((field) => (
     <Textarea
       key={field}
-      label={
-        settingKey === 'business.replyPromise' && (field === 'workHours' || field === 'offHours')
-          ? t(`settings.edit.replyPromise.${field}`)
-          : settingKey === 'storage.privacyOperator' &&
-              (field === 'name' || field === 'address' || field === 'contact')
-            ? t(`settings.edit.privacyOperator.${field}`)
-            : settingKey === 'ai.stoppedDestinations' &&
-                (field === 'countries' || field === 'reason')
-              ? t(`settings.edit.stoppedDestinations.${field}`)
-              : settingKey === 'ai.seasonNotes' && field === 'notes'
-                ? t('settings.edit.seasonNotes.notes')
-                : settingKey === 'search.fallbackDepartures' && field === 'cities'
-                  ? t('settings.edit.fallbackDepartures.cities')
-                  : settingKey === 'search.defaultMeals' && field === 'rules'
-                    ? t('settings.edit.defaultMeals.rules')
-                    : settingKey === 'search.noDirectionCountries' && field === 'countries'
-                      ? t('settings.edit.noDirectionCountries.countries')
-                      : field
-      }
+      label={textFieldLabel(settingKey, field, t)}
       description={t('settings.edit.textHint', { max: input.maxLength })}
-      rows={settingKey === 'ai.seasonNotes' ? 9 : settingKey === 'search.defaultMeals' ? 5 : 3}
+      rows={TEXT_ROWS[settingKey] ?? 3}
       maxLength={input.maxLength}
       value={texts[field] ?? ''}
       onChange={(event) => onChange(field, event.currentTarget.value)}
