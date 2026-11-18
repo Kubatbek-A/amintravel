@@ -14,6 +14,7 @@ import {
   type SupplierMeal,
   type SupplierOffer,
   type SupplierOfferContents,
+  type SupplierOfferFlights,
   type SupplierOfferSnapshot,
   type SupplierRecheck,
   type SupplierResort,
@@ -535,6 +536,34 @@ export class SamoAdapter implements TravelSupplier {
       extras: extras ?? null,
       failed: [items, flights, extras].filter((part) => part === undefined).length,
     };
+  }
+
+  /**
+   * The flights there and back of an offer alone (stage 10, part 6): `FreightMonitor_FREIGHTSBYPACKET`
+   * by the id of the price, the flight there at a time of `departureTimes` as in
+   * getOfferContents — one request for the flights of the tour of an AI's list; null when it
+   * failed. An id that cannot be a price is refused before any request.
+   */
+  async getOfferFlights(
+    query: SupplierContentsQuery,
+    options: SupplierCallOptions = {},
+  ): Promise<SupplierOfferFlights | null> {
+    options.signal?.throwIfAborted();
+    const id = query.externalId.trim();
+    if (id === '' || id.length > SAMO_MAX_OFFER_ID_LENGTH) {
+      throw new SupplierError({
+        code: 'bad_request',
+        action: 'FreightMonitor_FREIGHTSBYPACKET',
+        detail: 'CATCLAIM must be the id of a price',
+      });
+    }
+    const flights = await this.#optional(
+      'FreightMonitor_FREIGHTSBYPACKET',
+      { CATCLAIM: id },
+      options,
+      (value) => readFlights(value, query.departureTimes),
+    );
+    return flights ?? null;
   }
 
   /**

@@ -14,10 +14,12 @@ import type {
   SupplierFlight,
   SupplierFlightPoint,
   SupplierOfferContents,
+  SupplierOfferFlights,
   SupplierPackageItem,
 } from '../suppliers/travel-supplier.js';
 import { readOfferRaw } from './offer-details.js';
 import { kgsPriceOf } from './search-results.js';
+import { addDays } from './search-plan.js';
 import type { StoredOffer } from './search-store.js';
 
 /*
@@ -29,6 +31,12 @@ import type { StoredOffer } from './search-store.js';
  * asked share one request. The extras come in the currency of the price or in dollars, so the AI
  * names their price as it names the price of the tour, in its currency and, for the first, in som
  * by the rate of the offer.
+ *
+ * The flights of an AI's list (stage 10, part 6: `listFlights`): the flights of an offer are those
+ * of its tour on its day for its nights — the monitor of the flights of SAMO is of the tour, not of
+ * the hotel —, so one request for the first offer of the tour most of the list has tells them for
+ * every offer of it (flightsKeyOf); kept OFFER_CONTENTS_TTL_MS by that key, or taken from the
+ * contents of any offer of it already read.
  */
 
 /** How long an answer is used: the seats and the prices of the extras change. */
@@ -41,12 +49,37 @@ export const OFFER_CONTENTS_CARD_WAIT_MS = 12_000;
 export const OFFER_CONTENTS_KEPT = 500;
 /** How long an answer some request of which failed is used: the next caller asks again soon. */
 export const OFFER_CONTENTS_RETRY_MS = 60 * 1_000;
+/**
+ * How long the AI's list waits for the flights of its tour (stage 10, part 6): the list goes
+ * without what they tell after it; the request goes on and keeps its answer for the next list.
+ */
+export const LIST_FLIGHTS_WAIT_MS = 4_000;
 
 /** What of an offer the contents need. */
 export type ContentsOffer = Pick<
   StoredOffer,
   'id' | 'supplierId' | 'externalOfferId' | 'currency' | 'fxRate' | 'request' | 'raw'
 >;
+
+/** What of an offer of a list its flights need (stage 10, part 6): its day and nights too. */
+export type FlightsOffer = ContentsOffer & Pick<StoredOffer, 'checkIn' | 'nights'>;
+
+/** The flights of an offer as the AI reads them. */
+export type OfferFlights = Pick<
+  OfferContentsResponse,
+  'there' | 'back' | 'thereOptions' | 'backOptions'
+>;
+
+/**
+ * The flights of the offers of a list of one tour, day and nights (stage 10, part 6): the ids of
+ * those offers, their flights and the dates of their trip.
+ */
+export interface ListFlights {
+  offerIds: string[];
+  flights: OfferFlights;
+  checkIn: string;
+  checkOut: string;
+}
 
 const NOTHING = { items: null, there: null, back: null, extras: null } as const;
 const OFF: OfferContentsResponse = { status: 'off', ...NOTHING };
@@ -74,6 +107,28 @@ export function contentsCurrencyOf(
   if (own !== undefined) return own;
   const asked = offer.request['currencyId'];
   return typeof asked === 'string' && /^\d+$/u.test(asked) ? asked : undefined;
+}
+
+/**
+ * The key of the flights of an offer (stage 10, part 6): its supplier, its city of departure, its
+ * tour, its day, its nights and the times of the flight there of its price (`listTime`: the flight
+ * there among those of the day); undefined — the offer has no tour (`request.tourKey`), its flights
+ * are its own.
+ */
+export function flightsKeyOf(
+  offer: Pick<StoredOffer, 'supplierId' | 'request' | 'raw' | 'checkIn' | 'nights'>,
+): string | undefined {
+  const tour = offer.request['tourKey'];
+  if (typeof tour !== 'string' && typeof tour !== 'number') return undefined;
+  const departure = offer.request['departureId'];
+  return JSON.stringify([
+    offer.supplierId,
+    typeof departure === 'string' || typeof departure === 'number' ? String(departure) : '',
+    String(tour),
+    offer.checkIn,
+    offer.nights,
+    readOfferRaw(offer.raw).departureTimes ?? [],
+  ]);
 }
 
 const itemOf = (item: SupplierPackageItem): PackageItem => ({
@@ -105,6 +160,27 @@ const legOf = (flight: SupplierFlight): FlightLeg => ({
   baggageKg: flight.baggageKg ?? null,
   handBaggageKg: flight.handBaggageKg ?? null,
 });
+
+/** The flights the supplier said, as the card and the AI read them. */
+function flightsOf(said: SupplierOfferFlights): OfferFlights {
+  return {
+    there: said.there?.map(legOf) ?? null,
+    back: said.back?.map(legOf) ?? null,
+    // The flights of a day to choose from (stage 9, part 5b), only when there are some.
+    ...(said.thereOptions === undefined ? {} : { thereOptions: said.thereOptions.map(legOf) }),
+    ...(said.backOptions === undefined ? {} : { backOptions: said.backOptions.map(legOf) }),
+  };
+}
+
+/** The flights of contents read (stage 10, part 6). */
+function flightsOfContents(contents: OfferContentsResponse): OfferFlights {
+  return {
+    there: contents.there,
+    back: contents.back,
+    ...(contents.thereOptions === undefined ? {} : { thereOptions: contents.thereOptions }),
+    ...(contents.backOptions === undefined ? {} : { backOptions: contents.backOptions }),
+  };
+}
 
 /**
  * What the supplier said, as the card and the AI read it: the extras in the currency of the price
@@ -138,13 +214,7 @@ export function toOfferContents(
   return {
     status: 'found',
     items: contents.items?.map(itemOf) ?? null,
-    there: contents.there?.map(legOf) ?? null,
-    back: contents.back?.map(legOf) ?? null,
-    // The flights of a day to choose from (stage 9, part 5b), only when there are some.
-    ...(contents.thereOptions === undefined
-      ? {}
-      : { thereOptions: contents.thereOptions.map(legOf) }),
-    ...(contents.backOptions === undefined ? {} : { backOptions: contents.backOptions.map(legOf) }),
+    ...flightsOf(contents),
     extras: extras.length === 0 ? null : extras.map(extraOf),
   };
 }
@@ -160,12 +230,31 @@ function within<T>(promise: Promise<T>, ms: number, late: T): Promise<T> {
   });
 }
 
+/** Keeps `value` under `key` until `until`, forgetting the oldest beyond OFFER_CONTENTS_KEPT. */
+function keep<T>(
+  kept: Map<string, { until: number; value: T }>,
+  key: string,
+  value: T,
+  ttlMs: number,
+): void {
+  kept.delete(key);
+  if (kept.size >= OFFER_CONTENTS_KEPT) {
+    const [oldest] = kept.keys();
+    if (oldest !== undefined) kept.delete(oldest);
+  }
+  kept.set(key, { until: Date.now() + ttlMs, value });
+}
+
 @Injectable()
 export class OfferContents {
   /** The answers, by the id of the offer, and until when each is used. */
-  readonly #kept = new Map<string, { until: number; contents: OfferContentsResponse }>();
+  readonly #kept = new Map<string, { until: number; value: OfferContentsResponse }>();
   /** Requests under way, by the id of the offer: callers that come meanwhile share one. */
   readonly #loading = new Map<string, Promise<OfferContentsResponse>>();
+  /** The flights of the tours of the lists, by flightsKeyOf (stage 10, part 6). */
+  readonly #flights = new Map<string, { until: number; value: OfferFlights }>();
+  /** Requests of flights under way, by flightsKeyOf. */
+  readonly #flightsLoading = new Map<string, Promise<OfferFlights | null>>();
 
   constructor(
     @Inject(SuppliersService)
@@ -180,7 +269,7 @@ export class OfferContents {
    */
   forOffer(offer: ContentsOffer, waitMs: number): Promise<OfferContentsResponse> {
     const kept = this.#kept.get(offer.id);
-    if (kept !== undefined && kept.until > Date.now()) return Promise.resolve(kept.contents);
+    if (kept !== undefined && kept.until > Date.now()) return Promise.resolve(kept.value);
     let loading = this.#loading.get(offer.id);
     if (loading === undefined) {
       loading = this.#ask(offer).finally(() => {
@@ -189,6 +278,100 @@ export class OfferContents {
       this.#loading.set(offer.id, loading);
     }
     return within(loading, waitMs, UNAVAILABLE);
+  }
+
+  /**
+   * The flights of an AI's list (stage 10, part 6): of the offers of one flightsKeyOf — the most of
+   * `offers`, the first of them on a tie —, from the contents of any of them already read, from
+   * those kept, else (`ask` — the search left a request of its limit) one request for the first of
+   * them, waited for `waitMs` at most; undefined — no offer has a tour, nothing known and nothing
+   * asked, a failure, or no answer in time (the request goes on and keeps its answer).
+   */
+  async listFlights(
+    offers: readonly FlightsOffer[],
+    waitMs: number,
+    options: { ask: boolean },
+  ): Promise<ListFlights | undefined> {
+    const groups = new Map<string, FlightsOffer[]>();
+    for (const offer of offers) {
+      const key = flightsKeyOf(offer);
+      if (key !== undefined) groups.set(key, [...(groups.get(key) ?? []), offer]);
+    }
+    let best: [string, FlightsOffer[]] | undefined;
+    for (const group of groups) {
+      if (best === undefined || group[1].length > best[1].length) best = group;
+    }
+    if (best === undefined) return undefined;
+    const [key, group] = best;
+    const first = group[0]!;
+    const flights =
+      this.#knownFlights(key, group) ??
+      (options.ask ? await this.#flightsOf(key, first, waitMs) : undefined);
+    if (flights === undefined) return undefined;
+    return {
+      offerIds: group.map((offer) => offer.id),
+      flights,
+      checkIn: first.checkIn,
+      checkOut: readOfferRaw(first.raw).checkOut ?? addDays(first.checkIn, first.nights),
+    };
+  }
+
+  /** The flights of a group known without a request: of contents read, or kept by its key. */
+  #knownFlights(key: string, group: readonly FlightsOffer[]): OfferFlights | undefined {
+    const now = Date.now();
+    for (const offer of group) {
+      const kept = this.#kept.get(offer.id);
+      if (kept !== undefined && kept.until > now && kept.value.status === 'found') {
+        return flightsOfContents(kept.value);
+      }
+    }
+    const kept = this.#flights.get(key);
+    return kept !== undefined && kept.until > now ? kept.value : undefined;
+  }
+
+  /** One request of the flights of `offer` for its key, shared, waited for `waitMs` at most. */
+  async #flightsOf(
+    key: string,
+    offer: FlightsOffer,
+    waitMs: number,
+  ): Promise<OfferFlights | undefined> {
+    let loading = this.#flightsLoading.get(key);
+    if (loading === undefined) {
+      loading = this.#askFlights(key, offer).finally(() => {
+        this.#flightsLoading.delete(key);
+      });
+      this.#flightsLoading.set(key, loading);
+    }
+    return (await within(loading, waitMs, null)) ?? undefined;
+  }
+
+  /** Asks the supplier the flights alone and keeps them by `key`; never throws (a failure is null). */
+  async #askFlights(key: string, offer: FlightsOffer): Promise<OfferFlights | null> {
+    try {
+      const supplier = await this.suppliers.findById(offer.supplierId);
+      const adapter = supplier?.enabled === true ? this.suppliers.adapterFor(supplier) : undefined;
+      if (adapter?.getOfferFlights === undefined || !adapter.capabilities.has('offerContents')) {
+        return null;
+      }
+      const times = readOfferRaw(offer.raw).departureTimes;
+      const said = await adapter.getOfferFlights({
+        externalId: offer.externalOfferId,
+        ...(times === undefined ? {} : { departureTimes: times }),
+      });
+      if (said === null) {
+        this.logger.warn({ offerId: offer.id, code: 'failed' }, 'offer flights not read');
+        return null;
+      }
+      const flights = flightsOf(said);
+      keep(this.#flights, key, flights, OFFER_CONTENTS_TTL_MS);
+      return flights;
+    } catch (error) {
+      this.logger.warn(
+        { offerId: offer.id, code: error instanceof SupplierError ? error.code : 'internal' },
+        'offer flights not read',
+      );
+      return null;
+    }
   }
 
   /** Asks the supplier and keeps a `found` answer; never throws (a failure is `unavailable`). */
@@ -213,7 +396,8 @@ export class OfferContents {
         return UNAVAILABLE;
       }
       const contents = toOfferContents(said, offer);
-      this.#keep(
+      keep(
+        this.#kept,
         offer.id,
         contents,
         said.failed === 0 ? OFFER_CONTENTS_TTL_MS : OFFER_CONTENTS_RETRY_MS,
@@ -226,14 +410,5 @@ export class OfferContents {
       );
       return UNAVAILABLE;
     }
-  }
-
-  #keep(offerId: string, contents: OfferContentsResponse, ttlMs: number): void {
-    this.#kept.delete(offerId);
-    if (this.#kept.size >= OFFER_CONTENTS_KEPT) {
-      const [oldest] = this.#kept.keys();
-      if (oldest !== undefined) this.#kept.delete(oldest);
-    }
-    this.#kept.set(offerId, { until: Date.now() + ttlMs, contents });
   }
 }

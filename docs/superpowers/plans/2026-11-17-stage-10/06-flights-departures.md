@@ -893,7 +893,7 @@ pnpm exec prettier --write apps/api/src/search/offer-contents.spec.ts apps/api/t
 pnpm vitest run apps/api/src/search/offer-contents.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -5
 ```
 
-Expected: FAIL — `listFlights`, `flightsKeyOf` и `getOfferFlights` нет. Настоящий вывод: `TASK3_FAIL`.
+Expected: FAIL — `listFlights`, `flightsKeyOf` и `getOfferFlights` нет. Настоящий вывод: `edited`; `Tests  6 failed | 8 passed (14)` — шесть новых тестов (`flightsKeyOf` и `listFlights` нет).
 
 - [ ] **Step 2: Рейсы одним запросом у адаптера SAMO**
 
@@ -1210,7 +1210,12 @@ function within<T>(promise: Promise<T>, ms: number, late: T): Promise<T> {
 }
 
 /** Keeps `value` under `key` until `until`, forgetting the oldest beyond OFFER_CONTENTS_KEPT. */
-function keep<T>(kept: Map<string, { until: number; value: T }>, key: string, value: T, ttlMs: number): void {
+function keep<T>(
+  kept: Map<string, { until: number; value: T }>,
+  key: string,
+  value: T,
+  ttlMs: number,
+): void {
   kept.delete(key);
   if (kept.size >= OFFER_CONTENTS_KEPT) {
     const [oldest] = kept.keys();
@@ -1278,7 +1283,9 @@ export class OfferContents {
     if (best === undefined) return undefined;
     const [key, group] = best;
     const first = group[0]!;
-    const flights = this.#knownFlights(key, group) ?? (options.ask ? await this.#flightsOf(key, first, waitMs) : undefined);
+    const flights =
+      this.#knownFlights(key, group) ??
+      (options.ask ? await this.#flightsOf(key, first, waitMs) : undefined);
     if (flights === undefined) return undefined;
     return {
       offerIds: group.map((offer) => offer.id),
@@ -1302,7 +1309,11 @@ export class OfferContents {
   }
 
   /** One request of the flights of `offer` for its key, shared, waited for `waitMs` at most. */
-  async #flightsOf(key: string, offer: FlightsOffer, waitMs: number): Promise<OfferFlights | undefined> {
+  async #flightsOf(
+    key: string,
+    offer: FlightsOffer,
+    waitMs: number,
+  ): Promise<OfferFlights | undefined> {
     let loading = this.#flightsLoading.get(key);
     if (loading === undefined) {
       loading = this.#askFlights(key, offer).finally(() => {
@@ -1386,7 +1397,7 @@ export class OfferContents {
 
 Run: `pnpm exec prettier --write apps/api/src/search/offer-contents.ts apps/api/src/suppliers > /dev/null; pnpm vitest run apps/api/src/search/offer-contents.spec.ts apps/api/test/samo-adapter-offer-flights.int-spec.ts apps/api/test/samo-adapter-offer-contents.int-spec.ts apps/api/test/offer-contents-api.int-spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -5; pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok`
 
-Expected: PASS, `types-ok`. Настоящий вывод: `TASK3_OUT`.
+Expected: PASS, `types-ok`. Настоящий вывод: `Test Files  4 passed (4)`, `Tests  29 passed (29)`; `types-ok`.
 
 - [ ] **Step 5: Коммит**
 
