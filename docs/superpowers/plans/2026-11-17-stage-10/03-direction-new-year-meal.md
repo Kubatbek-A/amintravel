@@ -2,11 +2,13 @@
 
 > **For agentic workers:** порядок работы — только `docs/superpowers/PROCESS.md`. План применяется автором один раз к рабочей ветке; эта ветка и сливается. Повторно план не применять.
 
-**Основа.** `main` `aa264b8`. Рабочая ветка `stage-10-part-3` (рабочее дерево `.worktrees/s10p3`). Миграций нет.
+**Основа.** `main` `aa264b8`. Рабочая ветка `stage-10-part-3` (рабочее дерево `.worktrees/s10p3`). Миграций нет в задачах 1–6; задачи 7–10 (после решения владельца о направлениях) — на той же ветке после исправлений проверки (`dbb8b46`), миграция `0054_resort_regions`.
 
 **Goal:** замечания владельца 2 и 3 из тестового чата 2026-11-18 (Турция из Бишкека на Новый год, 2 взрослых и ребёнок 6 лет: пять городских отелей Стамбула, 24–30 и 25–31 декабря). (1) Новый год внутри поездки: модель передаёт `search_tours.new_year`, поиск спрашивает отдельным окном вылеты, у которых новогодняя ночь внутри поездки при любом числе ночей запроса, и составляет список только из них; таких нет — список до праздника и признак `new_year_missed` (модель прямо говорит, что Новый год будет дома, и предлагает другие даты или ночи); есть, а до праздника заметно (≥ 10 %) дешевле — `before_new_year` (цена одной строкой, без отеля). (2) Направление внутри страны: клиент назвал только страну, а найденное — в нескольких направлениях (Стамбул и побережье Анталии) — вместо смешанного списка `search_tours` отвечает `status: choose_direction` с направлениями (курорты, число отелей, цена «от» в валюте и в сомах, готовый пакет, авиакомпания, время вылета); список клиенту не уходит, отели семьи не изучаются, кандидатов выбора модели нет. Ответ клиента — `search_tours` с `direction`: тот же поиск из кэша, список, изучение, выбор модели и `cheapest_other` — только по этому направлению. (3) Питание по умолчанию — перенос (предложение в карте этапа).
 
-**Architecture:** `search-plan.ts` — `newYearWindows(окно, ночи, окон)`: окно вылетов с 1 января минус `nights_from` по 31 декабря (каждое пребывание запроса содержит ночь на 1 января) и, если план запросов даёт два окна, дни до него; `queryHash(…, newYear)` — свой ключ кэша. Новый модуль `search/ai-scope.ts` (чистые функции): `tourPlace` (место тура для клиента), `directionKeys`/`directionsOf` (направление — тур поставщика вместе со всеми турами, с которыми у него общий отель — `hotel_key`, двойник другого поставщика тот же, — общий курорт или общее русское место тура), `matchDirection` (по словам названия, курортов, места тура с окончаниями), `aiScope` (фильтр Нового года → направления → выбранное или вопрос), `cheaperBefore`. `SearchService.#aiPage`: после чтения кандидатов (с отелями турфирмы части 2) — `aiScope`; вопрос — ответ без списка (`directions`), иначе изучение, места, `cheapest_other` по предложениям направления, `direction`, `newYearMissed`, `beforeNewYear` (`cheapestAllowed` из `offer-pick.ts`). `AiTools.search_tours`: поля `new_year`, `direction` (последними в схеме — кэш подсказки сбрасывается один раз), опции поиска `newYear`/`direction`/`destination`, ответ `choose_direction`, поля `new_year_missed`, `before_new_year`, без `dates` у поиска «на Новый год», заголовок списка — направлением. Мир `ai-eval` делает список тем же `aiScope`.
+> **Заменено задачами 7–10 (решение владельца 2026-11-18: «каждый должен идти отдельно», по городам и курортам).** Направление — город или курорт: регион города предложения в каталоге поставщика (`supplier_resorts.region_*`, миграция 0054), а не тур поставщика со всеми турами общих отелей, курортов и мест («склейка туров»). Места ниже, описывающие склейку, помечены «(заменено задачами 7–10)»; код задач 2–5 для `ai-scope.ts`, `ai-scope.spec.ts`, `search-scope.int-spec.ts` заменён целиком в задаче 8, остальное — правками задач 8–9.
+
+**Architecture:** `search-plan.ts` — `newYearWindows(окно, ночи, окон)`: окно вылетов с 1 января минус `nights_from` по 31 декабря (каждое пребывание запроса содержит ночь на 1 января) и, если план запросов даёт два окна, дни до него; `queryHash(…, newYear)` — свой ключ кэша. Новый модуль `search/ai-scope.ts` (чистые функции): `tourPlace` (место тура для клиента), `directionKeys`/`directionsOf` (направление — тур поставщика вместе со всеми турами, с которыми у него общий отель — `hotel_key`, двойник другого поставщика тот же, — общий курорт или общее русское место тура; **заменено задачами 7–10**: регион города, `tourPlace` удалён), `matchDirection` (по словам названия, курортов, места тура с окончаниями), `aiScope` (фильтр Нового года → направления → выбранное или вопрос), `cheaperBefore`. `SearchService.#aiPage`: после чтения кандидатов (с отелями турфирмы части 2) — `aiScope`; вопрос — ответ без списка (`directions`), иначе изучение, места, `cheapest_other` по предложениям направления, `direction`, `newYearMissed`, `beforeNewYear` (`cheapestAllowed` из `offer-pick.ts`). `AiTools.search_tours`: поля `new_year`, `direction` (последними в схеме — кэш подсказки сбрасывается один раз), опции поиска `newYear`/`direction`/`destination`, ответ `choose_direction`, поля `new_year_missed`, `before_new_year`, без `dates` у поиска «на Новый год», заголовок списка — направлением. Мир `ai-eval` делает список тем же `aiScope`.
 
 **Tech Stack:** TypeScript 6, NestJS, Drizzle ORM 0.45, PostgreSQL 18, Vitest 5, zod 4. Новых зависимостей, переменных окружения и миграций нет.
 
@@ -22,8 +24,8 @@
 | Фильтр списка | `spansNewYear` у каждого кандидата; нет ни одного — список из всех и `new_year_missed` | Задание |
 | Цена до праздника | Самая дешёвая из вылетов без Нового года того же направления, которую список мог бы взять (`cheapestAllowed`), если она ≤ 0,9 самой дешёвой новогодней цены того же направления (не минимума списка из отелей турфирмы, замена З6); без отеля | Задание: «заметно дешевле» — порог 10 %, как «питание дороже не более чем на 10 %» этапа 9 |
 | `dates`, `cheapest_dates` у поиска «на Новый год» | Не даются | Даты — праздник; совет «вылет 24-го дешевле» противоречил бы просьбе |
-| Что такое направление | Тур поставщика (`raw.tour`) + туры с общим отелем (`hotel_key`), курортом или местом тура по-русски (объединение множеств); связи — по всем предложениям поиска | Каталог туров и регионов не хранит (`supplier_*`); тур — то, как поставщик сам делит страну; общий отель-двойник склеивает одно побережье двух поставщиков, общее место — GDS и блок одного побережья |
-| Имя направления | Место тура без кода страны, «из <города>…», скобок, «а/к …» («TR: Стамбул из Бишкека (GDS)» → «Стамбул»); тур латиницей — курорт с наибольшим числом отелей | Служебные названия туров клиенту не показываются |
+| Что такое направление | **Заменено задачами 7–10: регион города в каталоге поставщика.** Было: тур поставщика (`raw.tour`) + туры с общим отелем (`hotel_key`), курортом или местом тура по-русски (объединение множеств); связи — по всем предложениям поиска | Каталог туров и регионов не хранит (`supplier_*`); тур — то, как поставщик сам делит страну; общий отель-двойник склеивает одно побережье двух поставщиков, общее место — GDS и блок одного побережья |
+| Имя направления | **Заменено задачами 7–10: имя региона, русское, иначе латинское.** Было: место тура без кода страны, «из <города>…», скобок, «а/к …» («TR: Стамбул из Бишкека (GDS)» → «Стамбул»); тур латиницей — курорт с наибольшим числом отелей | Служебные названия туров клиенту не показываются |
 | Когда вопрос | Клиент не назвал курорт (`resorts` пуст), модель не передала `direction`, `destination` не совпал ни с одним направлением, направлений ≥ 2 (после фильтра Нового года) | Задание; страна с одним направлением, названный курорт, выбранное направление — поведение прежнее |
 | Порядок | Вопрос — до изучения отелей семьи и кандидатов выбора модели; запрос отелей турфирмы — раньше, при ответе окна | Изучение и выбор — в `#aiPage` после `aiScope`. Запрос справочника нужен для цен «от» побережья (отели турфирмы там) и сохраняется в том же поиске, который второй вызов берёт из кэша |
 | Второй вызов | Те же условия + `direction`: ключ кэша не зависит от направления — тот же поиск из кэша (`search.cacheMinutes`, на сервере 5 мин), без запросов к поставщику | Задание. Ответ клиента позже 5 минут — новый поиск |
@@ -47,10 +49,12 @@
 5. Клиент: «побережье». Модель: `search_tours` с теми же условиями и `direction` («Анталия» или «побережье Анталии») — поиск из кэша. Список: пять отелей турфирмы «в первую очередь» побережья (в разборе SPICE, BELLIS, RIXOS PARK BELEK, PAPILLON ZEUGMA, TITANIC DELUXE LARA — если у них есть вылеты с Новым годом), вылеты 26–31.12 (`over_new_year`), у каждого — вариант для семьи и строка 👪; `cheapest_other` — самая дешёвая цена побережья, не Стамбула; `before_new_year` — если вылет 24–25.12 на 6 ночей на 10 % дешевле самого дешёвого в списке.
 6. Модель: «Подобрала отели побережья с Новым годом в поездке.\n…\nЕсть варианты дешевле — от … EUR в Кемере.» и, при `before_new_year`, «С вылетом 24.12 — от … EUR, но тогда Новый год будет дома.»
 
+Пункты 3–6 заменены задачами 7–10: вопрос — города и курорты (Стамбул, Алания, Кемер, Сиде, Анталия, Белек) с ценой «от» каждого, ответ «Белек» — отели турфирмы Белека; «побережье» — не направление (см. «Задачи после решения владельца о направлениях»).
+
 ## Review Focus
 
 1. **Окна** (задача 1, задача 3): `newYearWindows`, число запросов, ключ кэша.
-2. **Направления** (задача 2): правило объединения туров, имя, сопоставление слов клиента; где даст лишний или недостающий вопрос (карта этапа, «Переносы»).
+2. **Направления** (задача 2; заменено задачей 8 — регион города, задача 7 — каталог): правило объединения туров, имя, сопоставление слов клиента; где даст лишний или недостающий вопрос (карта этапа, «Переносы»).
 3. **Порядок в `#aiPage`** (задача 3): вопрос до изучения и кандидатов; `cheapest_other` внутри направления.
 4. **Слова модели** (задача 4): описание `search_tours` (+274 знака, с двумя полями схемы ≈ +460) и `AI_RULES` (+108).
 
@@ -273,7 +277,7 @@ git log --oneline -1 | cut -c1-7
 - Create: `apps/api/src/search/ai-scope.ts`, `apps/api/src/search/ai-scope.spec.ts`
 - Modify: `apps/api/src/search/offer-pick.ts`, `apps/api/src/search/offer-pick.spec.ts`
 
-Направление — тур поставщика (`offers.raw.tour`) вместе со всеми турами, с которыми у него есть общий отель (`hotel_key`: двойник у другого поставщика — тот же ключ), общий курорт (имя без регистра, `ё`/`е`, `ь`, «ия»/«я») или общее место тура («TR: Анталия из Бишкека (…)» и «TR: Анталия из Бишкека (BLOCK: …)» → «Анталия»). Связи считаются по всем предложениям поиска; вопрос задаётся по тем, что остались после фильтра Нового года.
+**(Заменено задачами 7–10: направление — регион города в каталоге.)** Направление — тур поставщика (`offers.raw.tour`) вместе со всеми турами, с которыми у него есть общий отель (`hotel_key`: двойник у другого поставщика — тот же ключ), общий курорт (имя без регистра, `ё`/`е`, `ь`, «ия»/«я») или общее место тура («TR: Анталия из Бишкека (…)» и «TR: Анталия из Бишкека (BLOCK: …)» → «Анталия»). Связи считаются по всем предложениям поиска; вопрос задаётся по тем, что остались после фильтра Нового года.
 
 - [ ] **Step 1: Написать падающие тесты**
 
@@ -2984,6 +2988,2785 @@ git log --oneline -1 | cut -c1-7
 
 Настоящий вывод: хеш этого коммита — в `git log` (в нём сам план).
 
+---
+## Задачи после решения владельца о направлениях (2026-11-18)
+
+**Решение владельца.** На вопрос «склеивать ли Шарджу с Дубаем»: «каждый должен идти отдельно. и другие все тоже»; на уточнение — вариант «по городам и курортам»: каждый город или курорт — отдельное направление (Стамбул, Аланья, Кемер, Сиде, Анталья, Белек; Дубай, Шарджа; Пхукет, Паттайя, Бангкок; Шарм-эль-Шейх, Дахаб), районы внутри города (Султанахмет и Фатих в Стамбуле, Дейра в Дубае, Карон и Патонг на Пхукете) — один город. Вопрос клиенту — одним сообщением с ценой «от» по каждому:
+
+```
+Турция на Новый год — куда смотрим?
+
+Стамбул — от 1 520 EUR
+Аланья — от 1 613 EUR
+Кемер — от 1 690 EUR
+Сиде — от 1 803 EUR
+Анталья — от 1 843 EUR
+Белек — от 2 304 EUR
+```
+
+**Данные (проверено координатором на сервере 2026-11-18, только чтение).** Каждый город каталога SAMO `SearchTour_TOWNS` имеет регион — `region`, `regionAlt`, `regionKey` (фикстура `apps/api/test/fixtures/samo/kompas/SearchTour_TOWNS.json`: Алания#46; Анталия, Демре, Кунду — Анталия#33). Регионы совпадают с делением владельца: Kompas, Турция из Бишкека — Алания, Анталия, Белек, Кемер, Сиде, Стамбул (20+ районов); ОАЭ — Abu Dhabi, Ajman, Dubai (30+ районов), Fujairah, Ras Al Khaimah, Sharjah, Umm Al Quwain (латиницей); Таиланд из Алматы — Бангкок, Као Лак, Краби, Паттайя, Пханг Нга, Пхукет, Районг, Хуа Хин; Египет — Дахаб, Шарм-эль-Шейх; Малайзия — Куала Лумпур, Лангкави и служебный «Экскурсионные туры». Crystal Bay: Вьетнам — Фукуок (названия городов иначе, чем у Kompas), Таиланд — Пхукет. В строке цены `SearchTour_PRICES` региона нет — только `town`, `townKey`: регион берётся по городу из каталога.
+
+**Что меняется.** Задачи 7–10 заменяют определение направления задач 2–5 (тур поставщика с турами общих отелей, курортов и мест — «склейка туров»): направление — регион города предложения в каталоге поставщика. Всё остальное части — Новый год (окна, отбор, `new_year_missed`, `before_new_year`), запрос отелей турфирмы до вопроса и только в окне праздника, `cheapest_other` внутри направления, изучение отелей семьи и выбор модели после выбора направления, выбранное направление в следующих поисках — без изменений. Миграция `0054_resort_regions`.
+
+| Что | Значение | Почему |
+| --- | --- | --- |
+| Где регион | `supplier_resorts.region_external_id`, `region_name`, `region_latin_name` (миграция 0054, все три необязательны); адаптер SAMO читает `region`, `regionAlt`, `regionKey` города (`samoNames`: русское — `name`, латинское — `latin_name`); синхронизация каталога пишет их (строка с изменившимся регионом переписывается, неизменная — нет) | Регион есть только в каталоге (`SearchTour_TOWNS`); поиск читает его по `offers.resort_external_id` (`SearchCatalog.resortRegions`) |
+| Направление | Регион города предложения. Регионы двух поставщиков — одно направление, если у них общее имя: русское (без регистра, `ё`/`е`, без `ь`/`ъ`, «ия» = «я»: «Алания» = «Аланья»), латинское или русское, записанное латиницей (`latinKey`: «Шарджа» = «Sharjah», «Дубай» = «Dubai»); сравнивается всё имя целиком, а не начало | Не склеивает разные места: «Анталия» ≠ «Алания», «Пхукет» ≠ «Пханг Нга» |
+| Имя для клиента | Русское имя региона (из имён с наибольшим числом отелей), иначе латинское («Dubai»); модель видит и другие имена (`also_named`) и пишет клиенту по-русски | Kompas даёт регионы ОАЭ только латиницей |
+| Регион «не место» | Имя со словами «тур/туры», «экскурс…», «круиз…», «комбинир…», «программ…», tour(s), excursion(s), cruise(s), combined, programme — предложение без направления | «Экскурсионные туры» Kompas в Малайзии — туры по нескольким городам, не место для вопроса |
+| Нет региона | Предложение без направления (город не найден в каталоге, поставщик без регионов, каталог не синхронизирован после 0054). Больше 20 % отелей поиска без направления — вопроса нет и направление не выбирается: список из всех предложений, как до этой части. Не больше 20 % — такие предложения в вопрос не входят и в список выбранного направления не попадают; если направление одно — в списке все предложения | До первой синхронизации после выкладки регионов нет ни у одного города: поведение прежнее, ничего не теряется |
+| Сопоставление слов | `matchDirection`: слова от 4 букв (русские — без окончаний: общий начальный кусок ≥ max(4, длина короче − 2); латинские — так же по `latinKey`), имя из коротких слов («Као Лак», «Хуа Хин») — целиком внутри сказанного (от 5 букв); имена региона и города его предложений («Султанахмет» → Стамбул, «Бельдиби» → Кемер). Два направления с равным числом совпадений («Кемер или Белек») — ни одного: вопрос снова | Клиент не выбрал |
+| «На море», «побережье» | Не направление: `choose_direction` снова с `direction_unknown`; модель называет подходящие из `directions` и спрашивает, какое | Решение автора (вопрос владельцу В-н4) |
+| Вопрос | Направления, где на условия клиента есть предложения, от дешёвого к дорогому, у каждого цена «от» (без «только для взрослых» и отложенных, с учётом Нового года) и число отелей; курорты и районы не перечисляются; не больше 8 (`DIRECTIONS_SHOWN`), дороже — числом `more_directions` («и ещё N направлений дороже» — одной строкой) | Одно сообщение. Страна с 9+ регионами (Таиланд из Алматы) — 8 строк и одна |
+
+---
+### Task 7: Регион города в каталоге поставщика (миграция 0054)
+
+**Files:**
+- Create: `apps/api/drizzle/0054_resort_regions.sql`, `apps/api/drizzle/meta/0054_snapshot.json` (drizzle-kit)
+- Modify: `apps/api/src/db/schema.ts`, `apps/api/drizzle/meta/_journal.json` (drizzle-kit), `apps/api/src/suppliers/travel-supplier.ts`, `apps/api/src/suppliers/samo/samo-adapter.ts`, `apps/api/src/catalog/catalog-store.ts`, `apps/api/test/samo-adapter-reference.spec.ts`, `apps/api/test/samo-live-samples.spec.ts`, `apps/api/test/catalog-sync.int-spec.ts`, `apps/api/test/migrate.int-spec.ts`, `apps/api/test/schema.int-spec.ts`, `apps/api/test/deals-transfer.int-spec.ts`
+
+- [ ] **Step 1: Убедиться в основе и написать падающие тесты**
+
+```bash
+git log --oneline -1 | cut -c1-7; ls apps/api/drizzle/*.sql | tail -1
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+def edit_all(path, old, new, times):
+    file = Path(path)
+    text = file.read_text()
+    if text.count(old) != times:
+        raise SystemExit(f'{path}: {text.count(old)} places for: {old[:60]}, not {times}')
+    file.write_text(text.replace(old, new))
+
+edit('apps/api/test/samo-adapter-reference.spec.ts', [
+    ("  it('lists the resorts of a country from SearchTour_TOWNS, Russian names first', async () => {\n",
+     "  it('lists the resorts of a country from SearchTour_TOWNS, Russian names first, each with its region (stage 10, part 3)', async () => {\n"),
+    ("""      { externalId: '14', countryExternalId: '6', name: 'Абу Даби', latinName: 'Abu-Dhabi' },
+      { externalId: '5', countryExternalId: '6', name: 'Анталия', latinName: 'Antalya' },
+      { externalId: '4302', countryExternalId: '6', name: 'Белек', latinName: 'Belek' },
+      { externalId: '6', countryExternalId: '6', name: 'Кемер', latinName: 'Kemer' },
+""",
+     """      {
+        externalId: '14',
+        countryExternalId: '6',
+        name: 'Абу Даби',
+        latinName: 'Abu-Dhabi',
+        region: { externalId: '14', name: 'Абу Даби', latinName: 'Abu-Dhabi' },
+      },
+      {
+        externalId: '5',
+        countryExternalId: '6',
+        name: 'Анталия',
+        latinName: 'Antalya',
+        region: { externalId: '6', name: 'Анталия', latinName: 'Antalya' },
+      },
+      {
+        externalId: '4302',
+        countryExternalId: '6',
+        name: 'Белек',
+        latinName: 'Belek',
+        region: { externalId: '6', name: 'Анталия', latinName: 'Antalya' },
+      },
+      {
+        externalId: '6',
+        countryExternalId: '6',
+        name: 'Кемер',
+        latinName: 'Kemer',
+        region: { externalId: '7', name: 'Кемер', latinName: 'Kemer' },
+      },
+"""),
+])
+edit('apps/api/test/samo-live-samples.spec.ts', [
+    ("  it('names in Russian, with the Latin name only where the supplier has a different one', async () => {\n",
+     """  it('reads the region of each town: the direction of the AI’s search (stage 10, part 3)', async () => {
+    const resorts = await adapter.listResorts('912', '17');
+
+    expect(resorts.items.map(({ name, region }) => [name, region])).toEqual([
+      ['Алания', { externalId: '46', name: 'Алания', latinName: 'Alanya' }],
+      ['Анталия', { externalId: '33', name: 'Анталия', latinName: 'Antalya' }],
+      ['Демре', { externalId: '33', name: 'Анталия', latinName: 'Antalya' }],
+      ['Кунду', { externalId: '33', name: 'Анталия', latinName: 'Antalya' }],
+    ]);
+  });
+
+  it('names in Russian, with the Latin name only where the supplier has a different one', async () => {
+"""),
+])
+edit('apps/api/test/catalog-sync.int-spec.ts', [
+    ("import { supplierHotels, suppliers } from '../src/db/schema.js';\n",
+     "import { supplierHotels, supplierResorts, suppliers } from '../src/db/schema.js';\n"),
+    ("  countryIdOf,\n  hotelIdOf,\n  serveSyntheticCatalog,\n",
+     "  countryIdOf,\n  hotelIdOf,\n  resortIdOf,\n  serveSyntheticCatalog,\n"),
+    ("  it('logs one line per country at debug and the outcome at info', async () => {\n",
+     """  it('keeps the region of each resort, and changes it when the supplier does (stage 10, part 3)', async () => {
+    const replies = serveSyntheticCatalog(fake, SHAPE);
+    /** The first town of each country in the region (SAMO: `region`, `regionAlt`, `regionKey`). */
+    const inRegion =
+      (region: string, regionAlt: string, regionKey: string): FakeSamoResponder =>
+      (params) => {
+        const reply = replies['SearchTour_TOWNS']!(params);
+        const towns = (reply.json as { SearchTour_TOWNS: Record<string, unknown>[] })
+          .SearchTour_TOWNS;
+        return {
+          json: {
+            SearchTour_TOWNS: towns.map((town, index) =>
+              index === 0 ? { ...town, region, regionAlt, regionKey } : town,
+            ),
+          },
+        };
+      };
+    const regions = () =>
+      db
+        .select({
+          externalId: supplierResorts.externalId,
+          regionExternalId: supplierResorts.regionExternalId,
+          regionName: supplierResorts.regionName,
+          regionLatinName: supplierResorts.regionLatinName,
+        })
+        .from(supplierResorts)
+        .where(
+          and(
+            eq(supplierResorts.supplierId, supplier.id),
+            inArray(supplierResorts.externalId, [
+              resortIdOf(countryIdOf(0), 0),
+              resortIdOf(countryIdOf(0), 1),
+            ]),
+          ),
+        )
+        .orderBy(supplierResorts.externalId);
+    fake.reply('SearchTour_TOWNS', inRegion('Алания', 'Alanya', '46'));
+
+    await sync.sync(supplier, adapter);
+
+    expect(await regions()).toEqual([
+      {
+        externalId: '10000',
+        regionExternalId: '46',
+        regionName: 'Алания',
+        regionLatinName: 'Alanya',
+      },
+      // The synthetic towns have an empty region: none.
+      { externalId: '10001', regionExternalId: null, regionName: null, regionLatinName: null },
+    ]);
+
+    fake.reply('SearchTour_TOWNS', inRegion('Istanbul', 'Стамбул', '104'));
+    const changed = await sync.sync(supplier, adapter);
+
+    // The first town of each of the three countries, and nothing else.
+    expect(changed.written.resorts).toBe(3);
+    expect((await regions())[0]).toEqual({
+      externalId: '10000',
+      regionExternalId: '104',
+      regionName: 'Стамбул',
+      regionLatinName: 'Istanbul',
+    });
+  });
+
+  it('logs one line per country at debug and the outcome at info', async () => {
+"""),
+])
+edit_all('apps/api/test/migrate.int-spec.ts', "applied: 54 }", "applied: 55 }", 2)
+edit_all('apps/api/test/migrate.int-spec.ts', "[{ count: '54' }]", "[{ count: '55' }]", 4)
+edit('apps/api/test/migrate.int-spec.ts', [
+    ("    // 0051, 0052 and the table of stage 10, part 1 (0053).\n    expect(await runMigrations(url)).toEqual({ applied: 3 });\n",
+     "    // 0051, 0052, the table of stage 10, part 1 (0053) and the regions of part 3 (0054).\n    expect(await runMigrations(url)).toEqual({ applied: 4 });\n"),
+    ("  it('dates the migrations in their order: drizzle skips one dated before the newest applied', async () => {\n",
+     """  it('brings a catalog of 0053 to the regions of its towns, empty until the next sync (stage 10, part 3)', async () => {
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0053_priority_hotels');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    await query(
+      url,
+      "INSERT INTO supplier_resorts (supplier_id, external_id, country_external_id, name) SELECT id, '95', '17', 'Алания' FROM suppliers WHERE code = 'kompas'",
+    );
+
+    expect(await runMigrations(url)).toEqual({ applied: 1 });
+
+    expect(
+      await query(
+        url,
+        "SELECT name, region_external_id, region_name, region_latin_name FROM supplier_resorts WHERE external_id = '95'",
+      ),
+    ).toEqual([
+      { name: 'Алания', region_external_id: null, region_name: null, region_latin_name: null },
+    ]);
+  });
+
+  it('dates the migrations in their order: drizzle skips one dated before the newest applied', async () => {
+"""),
+])
+edit('apps/api/test/schema.int-spec.ts', [
+    ("  it('keeps the indexes of sending to the rows they serve: outgoing, and still queued', async () => {\n",
+     """  it('has the region of a town of the catalog, empty until a sync gives it (stage 10, part 3)', async () => {
+    const columns = await db.execute<{
+      column_name: string;
+      data_type: string;
+      is_nullable: string;
+    }>(
+      sql`SELECT column_name, data_type, is_nullable FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'supplier_resorts'
+            AND column_name LIKE 'region%'
+          ORDER BY column_name`,
+    );
+
+    expect(columns.rows).toEqual([
+      { column_name: 'region_external_id', data_type: 'text', is_nullable: 'YES' },
+      { column_name: 'region_latin_name', data_type: 'text', is_nullable: 'YES' },
+      { column_name: 'region_name', data_type: 'text', is_nullable: 'YES' },
+    ]);
+  });
+
+  it('keeps the indexes of sending to the rows they serve: outgoing, and still queued', async () => {
+"""),
+])
+edit('apps/api/test/deals-transfer.int-spec.ts', [
+    ("    // stage 9, part 1: 0050; part 3: 0051, 0052; stage 10, part 1: 0053).\n    expect(await runMigrations(url)).toEqual({ applied: 8 });\n",
+     "    // stage 9, part 1: 0050; part 3: 0051, 0052; stage 10, part 1: 0053; part 3: 0054).\n    expect(await runMigrations(url)).toEqual({ applied: 9 });\n"),
+])
+print('edited')
+PY
+pnpm vitest run apps/api/test/samo-adapter-reference.spec.ts apps/api/test/samo-live-samples.spec.ts apps/api/test/catalog-sync.int-spec.ts apps/api/test/migrate.int-spec.ts apps/api/test/schema.int-spec.ts apps/api/test/deals-transfer.int-spec.ts 2>&1 | grep -E "Tests |Test Files" | head -4
+```
+
+Expected: основа `dbb8b46`, последняя миграция `0053_priority_hotels.sql`; `edited`; FAIL — у городов нет региона, колонок нет, миграций 54. Настоящий вывод: `dbb8b46`, `apps/api/drizzle/0053_priority_hotels.sql`; `edited`; `Test Files  6 failed (6)`, `Tests  9 failed | 78 passed | 22 skipped (109)` — у городов нет `region`, колонок `region_*` нет, миграций 54 (`deals-transfer` — весь файл). Первый запуск остановился на `migrate.int-spec.ts: 4 places for: [{ count: '54' }], not 5` — в плане исправлено на 4, правленые файлы возвращены `git checkout`, шаг запущен заново (отступление 8).
+
+- [ ] **Step 2: Регион города: контракт, адаптер, запись каталога, схема**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/suppliers/travel-supplier.ts', [
+    ("""/** A resort (SAMO: a town) of a country. */
+export interface SupplierResort extends SupplierNames {
+  /** SAMO: the town id, the search filter `TOWNS`. */
+  externalId: string;
+  countryExternalId: string;
+}
+""",
+     """/** A resort (SAMO: a town) of a country. */
+export interface SupplierResort extends SupplierNames {
+  /** SAMO: the town id, the search filter `TOWNS`. */
+  externalId: string;
+  countryExternalId: string;
+  /**
+   * The region the town is in (SAMO `region`, `regionAlt`, `regionKey`; stage 10, part 3): the
+   * city or the resort the AI asks the customer to choose, its districts and villages in it; none —
+   * the supplier gives none.
+   */
+  region?: SupplierNames & { externalId: string };
+}
+"""),
+])
+edit('apps/api/src/suppliers/samo/samo-adapter.ts', [
+    ("""/** `SearchTour_TOWNS`, one row: `id` is the search filter `TOWNS`; regions are not used. */
+export const TownSchema = z.object({ id: samoId, ...NAMES });
+""",
+     """/**
+ * `SearchTour_TOWNS`, one row: `id` is the search filter `TOWNS`; the region of the town (`region`,
+ * `regionAlt`, `regionKey`) is the direction of the AI's search (stage 10, part 3) — absent, empty
+ * or malformed, the town has none.
+ */
+export const TownSchema = z.object({
+  id: samoId,
+  ...NAMES,
+  region: extra(z.string().trim()),
+  regionAlt: extra(z.string().trim()),
+  regionKey: extra(samoId),
+});
+
+/** The region of a town of `SearchTour_TOWNS` (stage 10, part 3); none without its id or name. */
+export function townRegion(town: z.output<typeof TownSchema>): Pick<SupplierResort, 'region'> {
+  const { region, regionAlt, regionKey } = town;
+  if (region === undefined || region === '' || regionKey === undefined || regionKey === '0') {
+    return {};
+  }
+  return { region: { externalId: regionKey, ...samoNames({ name: region, nameAlt: regionAlt }) } };
+}
+"""),
+    ("""    return this.#rows('SearchTour_TOWNS', TownSchema, departureId, countryId, options, (town) => ({
+      externalId: town.id,
+      countryExternalId: countryId,
+      ...samoNames(town),
+    }));
+""",
+     """    return this.#rows('SearchTour_TOWNS', TownSchema, departureId, countryId, options, (town) => ({
+      externalId: town.id,
+      countryExternalId: countryId,
+      ...samoNames(town),
+      ...townRegion(town),
+    }));
+"""),
+])
+edit('apps/api/src/catalog/catalog-store.ts', [
+    ("""        data: {
+          countryExternalId: supplierResorts.countryExternalId,
+          name: supplierResorts.name,
+          latinName: supplierResorts.latinName,
+        },
+      },
+      rows.map((row) => ({
+        supplierId,
+        externalId: row.externalId,
+        countryExternalId: row.countryExternalId,
+        name: row.name,
+        latinName: row.latinName ?? null,
+      })),
+""",
+     """        data: {
+          countryExternalId: supplierResorts.countryExternalId,
+          name: supplierResorts.name,
+          latinName: supplierResorts.latinName,
+          // The region of the town (stage 10, part 3): a town whose region changed is rewritten.
+          regionExternalId: supplierResorts.regionExternalId,
+          regionName: supplierResorts.regionName,
+          regionLatinName: supplierResorts.regionLatinName,
+        },
+      },
+      rows.map((row) => ({
+        supplierId,
+        externalId: row.externalId,
+        countryExternalId: row.countryExternalId,
+        name: row.name,
+        latinName: row.latinName ?? null,
+        regionExternalId: row.region?.externalId ?? null,
+        regionName: row.region?.name ?? null,
+        regionLatinName: row.region?.latinName ?? null,
+      })),
+"""),
+])
+edit('apps/api/src/db/schema.ts', [
+    ("""    /** SAMO town id, the search filter `TOWNS`. */
+    externalId: text('external_id').notNull(),
+    countryExternalId: text('country_external_id').notNull(),
+    name: text('name').notNull(),
+    latinName: text('latin_name'),
+""",
+     """    /** SAMO town id, the search filter `TOWNS`. */
+    externalId: text('external_id').notNull(),
+    countryExternalId: text('country_external_id').notNull(),
+    name: text('name').notNull(),
+    latinName: text('latin_name'),
+    /**
+     * The region of the town (SAMO `region`, `regionAlt`, `regionKey`; stage 10, part 3, migration
+     * 0054): the direction of the AI's search — a city or a resort, its districts and villages in
+     * it. Null: the supplier gives none, or the catalog has not been synced since the migration.
+     */
+    regionExternalId: text('region_external_id'),
+    regionName: text('region_name'),
+    regionLatinName: text('region_latin_name'),
+"""),
+])
+print('edited')
+PY
+```
+
+Expected: `edited`. Настоящий вывод: `edited`.
+
+- [ ] **Step 3: Миграция (drizzle-kit)**
+
+```bash
+pnpm --filter @amin/api db:generate --name resort_regions 2>&1 | tail -2
+```
+
+Expected: код 0, `drizzle/0054_resort_regions.sql`, `0054_snapshot.json` и запись в `_journal.json` — как их написал drizzle-kit. Настоящий вывод: код 0, `[✓] Your SQL migration file ➜ drizzle/0054_resort_regions.sql 🚀` — три `ALTER TABLE "supplier_resorts" ADD COLUMN …` без `IF NOT EXISTS`.
+
+- [ ] **Step 4: Миграция, безопасная для повторного прогона**
+
+Замените содержимое `apps/api/drizzle/0054_resort_regions.sql`:
+
+```sql
+-- drizzle-kit (`db:generate --name resort_regions`) by schema.ts, then made safe to run again
+-- (stage 10, part 3): the region of each town of a supplier's catalog — the direction of the AI's
+-- search. Empty until the next sync of the catalog writes it.
+ALTER TABLE "supplier_resorts" ADD COLUMN IF NOT EXISTS "region_external_id" text;--> statement-breakpoint
+ALTER TABLE "supplier_resorts" ADD COLUMN IF NOT EXISTS "region_name" text;--> statement-breakpoint
+ALTER TABLE "supplier_resorts" ADD COLUMN IF NOT EXISTS "region_latin_name" text;
+```
+
+- [ ] **Step 5: Проверить**
+
+Run: `pnpm vitest run apps/api/test/samo-adapter-reference.spec.ts apps/api/test/samo-live-samples.spec.ts apps/api/test/catalog-sync.int-spec.ts apps/api/test/migrate.int-spec.ts apps/api/test/schema.int-spec.ts apps/api/test/deals-transfer.int-spec.ts apps/api/src/catalog && pnpm --filter @amin/api db:generate --name check && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json`
+
+Expected: тесты проходят; drizzle-kit — «No schema changes»; типы чисты. Настоящий вывод: `Test Files  8 passed (8)`, `Tests  136 passed (136)`; `No schema changes, nothing to migrate 😴`; типы чисты. Prettier и ESLint по файлам задачи чисты.
+
+- [ ] **Step 6: Коммит**
+
+```bash
+git add -A apps/api
+git commit -q -m "feat(catalog): the region of each town of a supplier's catalog (migration 0054)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: `f343331`.
+
+---
+### Task 8: Направление — регион города в каталоге: поиск AI, ответ инструмента, мир `ai-eval`
+
+**Files:**
+- Modify (весь файл): `apps/api/src/search/ai-scope.ts`, `apps/api/src/search/ai-scope.spec.ts`, `apps/api/test/search-scope.int-spec.ts`
+- Modify: `apps/api/src/search/search-catalog.ts`, `apps/api/src/search/search.service.ts`, `apps/api/src/ai/ai-tools.ts`, `apps/api/src/ai/ai-tools.spec.ts`, `apps/api/src/ai/eval/eval-world.ts`, `apps/api/src/ai/eval/eval-scenarios.ts`, `apps/api/src/ai/eval/ai-eval.ts`, `apps/api/src/ai/eval/ai-eval.spec.ts`
+
+Заменяет «склейку туров» задач 2–5: `tourPlace`, `directionKeys` по турам, отелям и курортам, `Direction.tours`, `DIRECTION_RESORTS`, поле `resorts` направления, туры мира `ai-eval` (`EVAL_COAST_TOUR`, `EVAL_ISTANBUL_TOUR`, `EvalHotel.tour`) и признак `istanbul` удаляются; тесты, определявшие склейку, заменены. Направление — регион города (`ScopeFacts.region`, задача 7); поиск читает регионы городов кандидатов одним запросом (`SearchCatalog.resortRegions`, сбой — без направлений). В ответе модели вместо курортов направления — другие имена региона (`also_named`). Мир `ai-eval` знает регионы курортов (`EVAL_REGIONS`, как у Kompas) в диалогах с признаком `regions` (`ru-80`, `ru-82`); в остальных регионов нет — как до первой синхронизации (вопроса нет, поведение прежнее). `ru-80` — случай владельца: вопрос по городам и курортам, «Нам бы на море» — не направление (списка нет, модель называет курорты или спрашивает), «Давайте Белек» — отели турфирмы Белека.
+
+- [ ] **Step 1: Написать падающие тесты**
+
+Замените содержимое `apps/api/src/search/ai-scope.spec.ts`:
+
+````ts
+import { describe, expect, it } from 'vitest';
+import {
+  aiScope,
+  cheaperBefore,
+  directionsOf,
+  isPlaceRegion,
+  latinKey,
+  matchDirection,
+  type ResortRegion,
+  type ScopeFacts,
+} from './ai-scope.js';
+
+type Offer = ScopeFacts & { id: string };
+let made = 0;
+const offer = (facts: Partial<ScopeFacts> & Pick<ScopeFacts, 'hotel' | 'price'>): Offer => {
+  made += 1;
+  return {
+    id: `offer-${made}`,
+    resort: '',
+    region: null,
+    checkIn: '2026-12-28',
+    nights: 6,
+    ...facts,
+  };
+};
+const facts = (one: Offer): ScopeFacts => one;
+const region = (name: string, latinName: string | null = null): ResortRegion => ({
+  name,
+  latinName,
+});
+
+/** Kompas: the regions of Turkey from Bishkek, as its SearchTour_TOWNS gives them. */
+const ISTANBUL = region('Стамбул', 'Istanbul');
+const ALANYA = region('Алания', 'Alanya');
+const KEMER = region('Кемер', 'Kemer');
+const SIDE = region('Сиде', 'Side');
+const ANTALYA = region('Анталия', 'Antalya');
+const BELEK = region('Белек', 'Belek');
+
+/**
+ * The owner's dialogue of 2026-11-18, made smaller: Istanbul (cheaper, two districts) and the
+ * resorts of the coast at Kompas; a hotel of Alanya at Crystal Bay, whose region is written
+ * otherwise.
+ */
+const istanbulEarly = offer({
+  hotel: 'k:1',
+  resort: 'Султанахмет',
+  region: ISTANBUL,
+  checkIn: '2026-12-24',
+  price: 1_000,
+});
+const istanbulOver = offer({
+  hotel: 'k:1',
+  resort: 'Султанахмет',
+  region: ISTANBUL,
+  price: 1_520,
+});
+const fatih = offer({ hotel: 'k:2', resort: 'Фатих', region: ISTANBUL, price: 1_600 });
+const alanya = offer({ hotel: 'k:3', resort: 'Алания', region: ALANYA, price: 1_613 });
+const alanyaCrystal = offer({
+  hotel: 'c:3',
+  resort: 'Махмутлар',
+  region: region('Аланья'),
+  price: 1_650,
+});
+const kemer = offer({ hotel: 'k:4', resort: 'Бельдиби', region: KEMER, price: 1_690 });
+const side = offer({ hotel: 'k:5', resort: 'Сиде', region: SIDE, price: 1_803 });
+const antalya = offer({ hotel: 'k:6', resort: 'Кунду', region: ANTALYA, price: 1_843 });
+const belekEarly = offer({
+  hotel: 'k:7',
+  resort: 'Белек',
+  region: BELEK,
+  checkIn: '2026-12-24',
+  price: 1_900,
+});
+const belek = offer({ hotel: 'k:7', resort: 'Белек', region: BELEK, price: 2_304 });
+const belekAgency = offer({ hotel: 'k:8', resort: 'Белек', region: BELEK, price: 2_529 });
+const OWNER = [
+  istanbulEarly,
+  istanbulOver,
+  fatih,
+  alanya,
+  alanyaCrystal,
+  kemer,
+  side,
+  antalya,
+  belekEarly,
+  belek,
+  belekAgency,
+];
+const OPTIONS = { newYear: false, direction: null, destination: null, resortsNamed: false };
+const ids = (offers: readonly Offer[]) => offers.map((one) => one.id);
+const names = (directions: readonly { name: string }[]) => directions.map((one) => one.name);
+
+describe('a region of a supplier as a direction (stage 10, part 3: the owner’s decision of 2026-11-18)', () => {
+  it.each([
+    ['Шарджа', 'Sharjah'],
+    ['Дубай', 'Dubai'],
+    ['Алания', 'Alanya'],
+    ['Анталья', 'Antalya'],
+    ['Пхукет', 'Phuket'],
+    ['Хайма', 'Khaimah'],
+    ['Аджман', 'Ajman'],
+  ])('writes %s in Latin as %s is', (russian, latin) => {
+    expect(latinKey(russian)).toBe(latinKey(latin));
+  });
+
+  it('takes no region of several places for a direction', () => {
+    expect(isPlaceRegion('Экскурсионные туры')).toBe(false);
+    expect(isPlaceRegion('Комбинированные туры')).toBe(false);
+    expect(isPlaceRegion('Excursion tours')).toBe(false);
+    expect(isPlaceRegion('')).toBe(false);
+    for (const place of ['Турция', 'Стамбул', 'Куала Лумпур', 'Ras Al Khaimah', 'о. Хайнань']) {
+      expect([place, isPlaceRegion(place)]).toEqual([place, true]);
+    }
+  });
+
+  it('makes a direction of each region, the districts of a city the city’s, and one of a region of two suppliers', () => {
+    const directions = directionsOf(OWNER, facts);
+
+    expect(
+      directions.map((one) => [one.name, one.hotels, one.cheapest.id, one.resorts, one.names]),
+    ).toEqual([
+      ['Стамбул', 2, istanbulEarly.id, ['Султанахмет', 'Фатих'], ['Стамбул', 'Istanbul']],
+      [
+        'Алания',
+        2,
+        alanya.id,
+        ['Алания', 'Махмутлар'],
+        // One hotel each, by name in code-unit order: the Latin first.
+        ['Алания', 'Alanya', 'Аланья'],
+      ],
+      ['Кемер', 1, kemer.id, ['Бельдиби'], ['Кемер', 'Kemer']],
+      ['Сиде', 1, side.id, ['Сиде'], ['Сиде', 'Side']],
+      ['Анталия', 1, antalya.id, ['Кунду'], ['Анталия', 'Antalya']],
+      ['Белек', 2, belekEarly.id, ['Белек'], ['Белек', 'Belek']],
+    ]);
+  });
+
+  it('keeps Dubai and Sharjah apart, and makes one of Dubai in Latin at one supplier and in Russian at another', () => {
+    const dubai = offer({ hotel: 'k:20', resort: 'Deira', region: region('Dubai'), price: 900 });
+    const dubaiCrystal = offer({
+      hotel: 'c:21',
+      resort: 'Дубай Марина',
+      region: region('Дубай', 'Dubai'),
+      price: 950,
+    });
+    const sharjah = offer({
+      hotel: 'k:22',
+      resort: 'Sharjah',
+      region: region('Sharjah'),
+      price: 800,
+    });
+    const directions = directionsOf([dubai, dubaiCrystal, sharjah], facts);
+
+    expect(directions.map((one) => [one.name, one.names, one.hotels])).toEqual([
+      ['Sharjah', ['Sharjah'], 1],
+      ['Дубай', ['Дубай', 'Dubai'], 2],
+    ]);
+  });
+
+  it('gives no direction to an offer of a region unknown or of no place', () => {
+    const tours = offer({
+      hotel: 'k:30',
+      resort: 'Куала Лумпур',
+      region: region('Экскурсионные туры'),
+      price: 700,
+    });
+    const unknown = offer({ hotel: 'k:31', resort: 'Лангкави', price: 750 });
+    const langkawi = offer({
+      hotel: 'k:32',
+      resort: 'Лангкави',
+      region: region('Лангкави'),
+      price: 800,
+    });
+
+    expect(names(directionsOf([tours, unknown, langkawi], facts))).toEqual(['Лангкави']);
+  });
+
+  it('finds the direction the customer or the model names: its name in any spelling, a resort, a district', () => {
+    const turkey = directionsOf(OWNER, facts);
+    for (const [said, direction] of [
+      ['Стамбул', 'Стамбул'],
+      ['в Стамбуле', 'Стамбул'],
+      ['Istanbul', 'Стамбул'],
+      ['Султанахмет', 'Стамбул'],
+      ['Аланья', 'Алания'],
+      ['Алания', 'Алания'],
+      ['в Алании', 'Алания'],
+      ['Alanya', 'Алания'],
+      ['Белек', 'Белек'],
+      ['в Белеке', 'Белек'],
+      ['Анталья', 'Анталия'],
+      ['Кемер', 'Кемер'],
+      ['Бельдиби', 'Кемер'],
+    ] as const) {
+      expect([said, matchDirection(turkey, said)?.name]).toEqual([said, direction]);
+    }
+    for (const said of [
+      'на море',
+      'побережье',
+      'Турция',
+      'Каппадокия',
+      'где теплее',
+      'Кемер или Белек',
+    ]) {
+      expect([said, matchDirection(turkey, said)]).toEqual([said, undefined]);
+    }
+
+    const places = directionsOf(
+      [
+        offer({ hotel: 'u:1', resort: 'Deira', region: region('Dubai'), price: 1 }),
+        offer({ hotel: 'u:2', resort: 'Sharjah', region: region('Sharjah'), price: 2 }),
+        offer({ hotel: 't:1', resort: 'Карон', region: region('Пхукет', 'Phuket'), price: 3 }),
+        offer({ hotel: 't:2', resort: 'Наклуа', region: region('Паттайя'), price: 4 }),
+        offer({ hotel: 't:3', resort: 'Као Лак', region: region('Као Лак'), price: 5 }),
+        offer({ hotel: 't:4', resort: 'Бангкок', region: region('Бангкок'), price: 6 }),
+      ],
+      facts,
+    );
+    for (const [said, direction] of [
+      ['Dubai', 'Dubai'],
+      ['Дубай', 'Dubai'],
+      ['в Дубае', 'Dubai'],
+      ['Шарджа', 'Sharjah'],
+      ['в Шарджу', 'Sharjah'],
+      ['на Пхукет', 'Пхукет'],
+      ['Phuket', 'Пхукет'],
+      ['Карон', 'Пхукет'],
+      ['Паттайя', 'Паттайя'],
+      ['Као Лак', 'Као Лак'],
+      ['Бангкок', 'Бангкок'],
+    ] as const) {
+      expect([said, matchDirection(places, said)?.name]).toEqual([said, direction]);
+    }
+  });
+});
+
+describe('what the AI’s list is made of (stage 10, part 3)', () => {
+  it('asks the direction when the customer named only the country — each city and resort, by the trips over the New Year when asked', () => {
+    const scope = aiScope(OWNER, facts, { ...OPTIONS, newYear: true });
+
+    expect(scope.kind).toBe('directions');
+    if (scope.kind !== 'directions') return;
+    // The owner's question: Istanbul — from 1 520, Alanya — from 1 613, … Belek — from 2 304.
+    expect(
+      scope.directions.map((one) => [one.name, one.cheapest.id, one.hotels, ids(one.offers)]),
+    ).toEqual([
+      ['Стамбул', istanbulOver.id, 2, ids([istanbulOver, fatih])],
+      ['Алания', alanya.id, 2, ids([alanya, alanyaCrystal])],
+      ['Кемер', kemer.id, 1, ids([kemer])],
+      ['Сиде', side.id, 1, ids([side])],
+      ['Анталия', antalya.id, 1, ids([antalya])],
+      ['Белек', belek.id, 2, ids([belek, belekAgency])],
+    ]);
+    expect(scope.newYearMissed).toBe(false);
+    expect(scope.directionUnknown).toBe(false);
+  });
+
+  it('lists the direction chosen, the trips over the New Year, and gives the departures before the holiday of it', () => {
+    for (const asked of [
+      { direction: 'Белек' },
+      { direction: 'Belek' },
+      { direction: 'в Белеке' },
+      { destination: 'Белек' },
+      { direction: 'Каппадокия', destination: 'Белек' },
+    ]) {
+      const scope = aiScope(OWNER, facts, { ...OPTIONS, newYear: true, ...asked });
+      expect([asked, scope.kind]).toEqual([asked, 'offers']);
+      if (scope.kind !== 'offers') continue;
+      expect(ids(scope.offers)).toEqual(ids([belek, belekAgency]));
+      expect(scope.direction?.name).toBe('Белек');
+      expect(ids(scope.beforeNewYear)).toEqual([belekEarly.id]);
+    }
+    // A district named is its city.
+    const district = aiScope(OWNER, facts, { ...OPTIONS, direction: 'Султанахмет' });
+    expect(district.kind === 'offers' && district.direction?.name).toBe('Стамбул');
+  });
+
+  it('asks again when the direction passed is none of them («на море»), and never when the customer named resorts', () => {
+    for (const said of ['на море', 'побережье', 'Каппадокия', 'Кемер, Белек']) {
+      const unknown = aiScope(OWNER, facts, { ...OPTIONS, direction: said });
+      expect([said, unknown.kind === 'directions' && unknown.directionUnknown]).toEqual([
+        said,
+        true,
+      ]);
+    }
+
+    const named = aiScope(OWNER, facts, { ...OPTIONS, resortsNamed: true });
+    expect(named.kind).toBe('offers');
+    if (named.kind === 'offers') expect(ids(named.offers)).toEqual(ids(OWNER));
+  });
+
+  it('asks nothing in a country of one direction: every offer, those of a region unknown too', () => {
+    const phuket = [
+      offer({ hotel: 't:1', resort: 'Карон', region: region('Пхукет'), price: 1 }),
+      offer({ hotel: 't:2', resort: 'Патонг', region: region('Пхукет'), price: 2 }),
+      offer({ hotel: 't:3', resort: 'Ката', region: region('Пхукет'), price: 3 }),
+      offer({ hotel: 't:4', resort: 'Камала', region: region('Пхукет'), price: 4 }),
+      offer({ hotel: 't:5', resort: 'Пхукет', price: 5 }),
+    ];
+    const scope = aiScope(phuket, facts, OPTIONS);
+
+    expect(scope.kind).toBe('offers');
+    if (scope.kind !== 'offers') return;
+    expect(ids(scope.offers)).toEqual(ids(phuket));
+    expect(scope.direction).toBeUndefined();
+    expect(scope.beforeNewYear).toEqual([]);
+  });
+
+  it('asks nothing when the regions of more than a fifth of the hotels are unknown (the catalog not synced yet), and lists every offer', () => {
+    const unsynced = OWNER.map((one) => ({ ...one, region: null }));
+    const none = aiScope(unsynced, facts, { ...OPTIONS, newYear: true, direction: 'Белек' });
+    expect(none.kind).toBe('offers');
+    if (none.kind === 'offers') {
+      expect(ids(none.offers)).toEqual(ids(unsynced.filter((one) => one.checkIn !== '2026-12-24')));
+      expect(none.direction).toBeUndefined();
+    }
+
+    // Three hotels of nine without a region: a third.
+    const third = OWNER.map((one) =>
+      ['k:4', 'k:5', 'k:6'].includes(one.hotel) ? { ...one, region: null } : one,
+    );
+    expect(aiScope(third, facts, OPTIONS).kind).toBe('offers');
+    // One hotel of nine: the question, without it.
+    const one = OWNER.map((each) => (each.hotel === 'k:6' ? { ...each, region: null } : each));
+    const asked = aiScope(one, facts, { ...OPTIONS, newYear: true });
+    expect(asked.kind === 'directions' && names(asked.directions)).toEqual([
+      'Стамбул',
+      'Алания',
+      'Кемер',
+      'Сиде',
+      'Белек',
+    ]);
+  });
+
+  it('lists the trips back before the holiday when none holds the New Year, and says so', () => {
+    const early = [istanbulEarly, belekEarly];
+    const scope = aiScope(early, facts, { ...OPTIONS, newYear: true, direction: 'Белек' });
+
+    expect(scope.kind).toBe('offers');
+    if (scope.kind !== 'offers') return;
+    expect(scope.newYearMissed).toBe(true);
+    expect(ids(scope.offers)).toEqual([belekEarly.id]);
+    expect(scope.beforeNewYear).toEqual([]);
+  });
+
+  it('lists the departures before the holiday of the direction chosen when only another has trips over it, and asks again when the direction is none', () => {
+    const early = [istanbulOver, fatih, belekEarly];
+    const chosen = aiScope(early, facts, { ...OPTIONS, newYear: true, direction: 'Белек' });
+
+    expect(chosen.kind).toBe('offers');
+    if (chosen.kind !== 'offers') return;
+    expect(ids(chosen.offers)).toEqual([belekEarly.id]);
+    expect(chosen.direction?.name).toBe('Белек');
+    expect(chosen.newYearMissed).toBe(true);
+    expect(chosen.beforeNewYear).toEqual([]);
+
+    const unknown = aiScope(early, facts, { ...OPTIONS, newYear: true, direction: 'Каппадокия' });
+    expect(unknown.kind).toBe('directions');
+    if (unknown.kind !== 'directions') return;
+    expect(unknown.directionUnknown).toBe(true);
+    expect(names(unknown.directions)).toEqual(['Стамбул', 'Белек']);
+  });
+
+  it('tells the price before the holiday only when it is a tenth cheaper than the list at least', () => {
+    expect(cheaperBefore(900, [1_000, 1_200])).toBe(true);
+    expect(cheaperBefore(901, [1_000, 1_200])).toBe(false);
+    expect(cheaperBefore(100, [])).toBe(false);
+  });
+});
+````
+
+Замените содержимое `apps/api/test/search-scope.int-spec.ts`:
+
+````ts
+import type { KgsRates, SearchQuery } from '@amin/contracts';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { eq, inArray } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { Db } from '../src/db/client.js';
+import { DATABASE } from '../src/db/database.module.js';
+import {
+  priorityHotels,
+  searches,
+  supplierHotels,
+  supplierResorts,
+  suppliers,
+} from '../src/db/schema.js';
+import { HotelLinks } from '../src/hotels/hotel-links.js';
+import { HotelMatches } from '../src/hotels/hotel-matches.js';
+import { KompasPages } from '../src/hotels/kompas-pages.js';
+import { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';
+import type { OfferStudy } from '../src/search/offer-study.js';
+import { SearchCatalog } from '../src/search/search-catalog.js';
+import { SearchStore } from '../src/search/search-store.js';
+import {
+  type AiSearchResults,
+  type SearchLogger,
+  type SearchOptions,
+  SearchService,
+} from '../src/search/search.service.js';
+import type { SettingsService } from '../src/settings/settings.service.js';
+import { SuppliersService } from '../src/suppliers/suppliers.service.js';
+import { createTestApp } from './support/create-test-app.js';
+import { FakeSamoServer, type FakeSamoRequest } from './support/fake-samo-server.js';
+import {
+  clearSearchCatalog,
+  daysFromToday,
+  pricesAnswer,
+  type ScriptedPrice,
+  type SearchSuppliers,
+  seedSearchCatalog,
+} from './support/search-catalog.js';
+
+const KOMPAS_TOKEN = 'fake-samo-token-scope-kompas';
+const CRYSTAL_TOKEN = 'fake-samo-token-scope-crystal';
+
+interface SearchSettings {
+  'search.cacheMinutes': number;
+  'search.maxRequestsPerSearch': number;
+  'search.supplierConcurrency': number;
+  'search.priorityPlaces': number;
+  'search.studyHotels': number;
+  'business.kgsRates': KgsRates;
+}
+const DEFAULTS: SearchSettings = {
+  'search.cacheMinutes': 0,
+  'search.maxRequestsPerSearch': 6,
+  'search.supplierConcurrency': 2,
+  'search.priorityPlaces': 20,
+  'search.studyHotels': 12,
+  'business.kgsRates': { EUR: 100 },
+};
+
+const ISTANBUL = 'TR: Стамбул из Бишкека (GDS)';
+const COAST = 'TR: Анталия из Бишкека (GDS: Pegasus Airlines прямой рейс)';
+/** A hotel of Kompas in Turkey, in euros: the tour, the town and its id of the price. */
+const kompasHotel = (
+  hotelKey: string,
+  hotel: string,
+  price: number,
+  town: string,
+  townKey: string,
+): ScriptedPrice => ({
+  hotelKey,
+  hotel,
+  price,
+  currency: 'EUR',
+  fields: { tour: townKey === '53' || townKey === '57' ? ISTANBUL : COAST, town, townKey },
+});
+/**
+ * The owner's dialogue of 2026-11-18, made smaller: a hotel or two in each city and resort, before
+ * the New Year 300 cheaper than over it — over it Istanbul from 1 520 EUR, Alanya from 1 613, Kemer
+ * from 1 690, Side from 1 803, Antalya from 1 843, Belek from 2 304, as the owner's question.
+ */
+const HOTELS: ScriptedPrice[] = [
+  kompasHotel('3001', 'Kompas Old City', 1_220, 'Султанахмет', '53'),
+  kompasHotel('3002', 'Kompas Bosphorus', 1_300, 'Фатих', '57'),
+  kompasHotel('3003', 'Kompas Alanya Sun', 1_313, 'Алания', '55'),
+  kompasHotel('3010', 'Kompas Kemer Beach', 1_390, 'Кемер', '51'),
+  kompasHotel('3004', 'Kompas Side Star', 1_503, 'Сиде', '56'),
+  kompasHotel('3005', 'Kompas Lara Park', 1_543, 'Анталья', '50'),
+  kompasHotel('3011', 'Kompas Belek Palace', 2_004, 'Белек', '54'),
+  kompasHotel('3012', 'Kompas Belek Royal', 2_229, 'Белек', '54'),
+];
+const BELEK = ['Kompas Belek Palace', 'Kompas Belek Royal'];
+/** The directions of the owner's question, cheapest first. */
+const TURKEY = ['Стамбул', 'Алания', 'Кемер', 'Сиде', 'Анталия', 'Белек'];
+
+/**
+ * The towns of the catalogs with their regions, as the sync leaves them (stage 10, part 3): Kompas
+ * names a region in Russian and in Latin, Crystal Bay in one of them; two districts of Istanbul.
+ * [supplier, town id, country id, town, region id, region, region in Latin].
+ */
+const townsOf = (ids: SearchSuppliers) =>
+  [
+    [ids.kompas, '50', '6', 'Анталья', '33', 'Анталия', 'Antalya'],
+    [ids.kompas, '51', '6', 'Кемер', '47', 'Кемер', 'Kemer'],
+    [ids.kompas, '53', '6', 'Султанахмет', '104', 'Стамбул', 'Istanbul'],
+    [ids.kompas, '57', '6', 'Фатих', '104', 'Стамбул', 'Istanbul'],
+    [ids.kompas, '54', '6', 'Белек', '44', 'Белек', 'Belek'],
+    [ids.kompas, '55', '6', 'Алания', '46', 'Алания', 'Alanya'],
+    [ids.kompas, '56', '6', 'Сиде', '45', 'Сиде', 'Side'],
+    [ids.crystalbay, '53', '60', 'Istanbul', '2001', 'Istanbul', null],
+    [ids.crystalbay, '54', '60', 'Belek', '2002', 'Белек', null],
+    [ids.crystalbay, '610', '61', 'Deira', '66', 'Dubai', null],
+    [ids.crystalbay, '612', '61', 'Dubai Marina', '66', 'Dubai', null],
+    [ids.crystalbay, '611', '61', 'Al Nahda', '65', 'Sharjah', null],
+  ] as const;
+
+/** The Emirates at Crystal Bay: two hotels of Dubai, one of Sharjah. */
+const EMIRATES: ScriptedPrice[] = [
+  { hotelKey: '6101', hotel: 'Deira Pearl', price: 900, fields: { town: 'Deira', townKey: '610' } },
+  {
+    hotelKey: '6102',
+    hotel: 'Marina View',
+    price: 1_000,
+    fields: { town: 'Dubai Marina', townKey: '612' },
+  },
+  {
+    hotelKey: '6103',
+    hotel: 'Sharjah Lagoon',
+    price: 800,
+    fields: { town: 'Al Nahda', townKey: '611' },
+  },
+];
+
+/** The year of the next New Year whose 24th of December has not come. */
+const YEAR = (() => {
+  const today = daysFromToday(0);
+  const year = Number(today.slice(0, 4));
+  return today < `${year}-12-24` ? year : year + 1;
+})();
+const BEFORE = `${YEAR}1224`;
+const OVER = `${YEAR}1226`;
+
+/**
+ * Kompas: a window departing before the holiday answers at the prices of `hotels`, the window of
+ * the New Year dearer by 300 (`over`: none of it, when it has nothing).
+ */
+const kompasPrices = (
+  params: Record<string, string>,
+  over: readonly ScriptedPrice[] = HOTELS,
+  hotels: readonly ScriptedPrice[] = HOTELS,
+) =>
+  pricesAnswer(
+    params,
+    params['CHECKIN_BEG'] === OVER
+      ? over.map((hotel) => ({ ...hotel, price: hotel.price + 300 }))
+      : hotels,
+  );
+
+/**
+ * What the AI's list of a search is made of (stage 10, part 3: the owner's dialogue of 2026-11-18
+ * — «Турция на Новый год» listed five hotels of Istanbul back before the holiday; the owner's
+ * decision of the same day — every city and resort a direction of its own): the windows of the
+ * New Year, the trips that hold it, and the direction of the country — the region of the town in
+ * the catalog — asked before the study of the hotels and the candidates of the model's choice.
+ */
+describe('the AI’s search over the New Year and the directions of a country', () => {
+  let kompasFake: FakeSamoServer;
+  let crystalFake: FakeSamoServer;
+  let app: NestFastifyApplication;
+  let db: Db;
+  let ids: SearchSuppliers;
+  const studied: string[][] = [];
+  const study: Pick<OfferStudy, 'study'> = {
+    study: (offers) => {
+      studied.push(offers.map((offer) => offer.hotelName));
+      return Promise.resolve(new Map());
+    },
+  };
+  const logger: SearchLogger = { info: () => {}, warn: () => {}, error: () => {} };
+  const searchIds: string[] = [];
+
+  const serviceWith = (settings: Partial<SearchSettings> = {}) => {
+    const values: SearchSettings = { ...DEFAULTS, ...settings };
+    const stub = {
+      get: (key: keyof SearchSettings) => Promise.resolve(values[key]),
+    } as unknown as Pick<SettingsService, 'get'>;
+    return new SearchService(
+      app.get(SuppliersService),
+      app.get(SearchCatalog),
+      app.get(SearchStore),
+      stub,
+      logger,
+      5_000,
+      app.get(HotelMatches),
+      app.get(KompasPages),
+      app.get(HotelLinks),
+      app.get(PriorityHotels),
+      study,
+    );
+  };
+  /** The owner's request: 24–31.12, 6–8 nights; `adults` keeps the cache of one test from another. */
+  const owner = (more: Partial<SearchQuery> = {}): SearchQuery => ({
+    departure: 'Бишкек',
+    country: 'Турция',
+    resorts: [],
+    checkIn: { from: `${YEAR}-12-24`, to: `${YEAR}-12-31` },
+    nights: { from: 6, to: 8 },
+    adults: 2,
+    childrenAges: [],
+    meals: [],
+    stars: [],
+    ...more,
+  });
+  const NEW_YEAR: SearchOptions = { forAi: true, pageSize: 5, newYear: true };
+  const search = async (
+    query: SearchQuery,
+    options: SearchOptions = NEW_YEAR,
+    settings: Partial<SearchSettings> = {},
+  ): Promise<AiSearchResults> => {
+    const found = await serviceWith(settings).search(query, options);
+    if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+    searchIds.push(found.searchId);
+    return found;
+  };
+  const priceRequests = (fake: FakeSamoRequest[]) =>
+    fake.filter((request) => request.action === 'SearchTour_PRICES');
+  /** The dates of the windows asked of Kompas, in order (they are asked at once). */
+  const windowsAsked = () =>
+    priceRequests(kompasFake.requests)
+      .map((request) => [request.params['CHECKIN_BEG'], request.params['CHECKIN_END']])
+      .sort((one, other) => (one[0]! < other[0]! ? -1 : 1));
+  const listed = (found: AiSearchResults) =>
+    found.offers.map((offer) => [offer.hotel, offer.checkIn, offer.nights]);
+  const hotelsOf = (found: AiSearchResults) => found.offers.map((offer) => offer.hotel);
+  const names = (found: AiSearchResults) => found.directions?.map((one) => one.name);
+  const answerAll = () => {
+    kompasFake.reply('SearchTour_PRICES', (params) => kompasPrices(params));
+    crystalFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, []));
+  };
+  /** The regions of the towns, as a sync of the catalog writes them. */
+  const seedRegions = async () => {
+    for (const [supplierId, externalId, country, name, regionId, region, latin] of townsOf(ids)) {
+      const regionOf = {
+        regionExternalId: regionId,
+        regionName: region,
+        regionLatinName: latin,
+      };
+      await db
+        .insert(supplierResorts)
+        .values({ supplierId, externalId, countryExternalId: country, name, ...regionOf })
+        .onConflictDoUpdate({
+          target: [supplierResorts.supplierId, supplierResorts.externalId],
+          set: regionOf,
+        });
+    }
+  };
+  const agencyHotels = async (rows: (typeof priorityHotels.$inferInsert)[]) => {
+    await db.insert(priorityHotels).values(rows).onConflictDoNothing();
+  };
+  const dropAgencyHotels = async (names: string[]) => {
+    await db.delete(priorityHotels).where(inArray(priorityHotels.name, names));
+  };
+
+  beforeAll(async () => {
+    kompasFake = await FakeSamoServer.start(KOMPAS_TOKEN);
+    crystalFake = await FakeSamoServer.start(CRYSTAL_TOKEN);
+    app = await createTestApp({
+      env: {
+        SUPPLIER_1_BASE_URL: kompasFake.baseUrl,
+        SUPPLIER_1_API_TOKEN: KOMPAS_TOKEN,
+        SUPPLIER_2_BASE_URL: crystalFake.baseUrl,
+        SUPPLIER_2_API_TOKEN: CRYSTAL_TOKEN,
+      },
+    });
+    db = app.get<Db>(DATABASE);
+    const rows = await db.select().from(suppliers);
+    ids = {
+      kompas: rows.find((row) => row.code === 'kompas')!.id,
+      crystalbay: rows.find((row) => row.code === 'crystalbay')!.id,
+    };
+    await seedSearchCatalog(db, ids);
+    await seedRegions();
+    answerAll();
+  });
+
+  afterEach(() => {
+    kompasFake.reset();
+    crystalFake.reset();
+    studied.length = 0;
+    answerAll();
+  });
+
+  afterAll(async () => {
+    if (searchIds.length > 0) await db.delete(searches).where(inArray(searches.id, searchIds));
+    await clearSearchCatalog(db, ids);
+    await app.close();
+    await kompasFake.close();
+    await crystalFake.close();
+  });
+
+  it('asks the departures over the New Year in a window of their own, and every city and resort with its price «от» instead of a mixed list', async () => {
+    const found = await search(owner({ childrenAges: [6] }));
+
+    expect(windowsAsked()).toEqual([
+      [BEFORE, `${YEAR}1225`],
+      [OVER, `${YEAR}1231`],
+    ]);
+    expect(found.total).toBe(16);
+    expect(found.offers).toEqual([]);
+    expect(found.picks).toEqual({});
+    // The trips over the New Year only: dearer by 300 — the owner's question.
+    expect(
+      found.directions?.map((one) => [one.name, one.otherNames, one.hotels, one.price]),
+    ).toEqual([
+      ['Стамбул', ['Istanbul'], 2, 1_520],
+      ['Алания', ['Alanya'], 1, 1_613],
+      ['Кемер', ['Kemer'], 1, 1_690],
+      ['Сиде', ['Side'], 1, 1_803],
+      ['Анталия', ['Antalya'], 1, 1_843],
+      ['Белек', ['Belek'], 2, 2_304],
+    ]);
+    expect(found.directions?.[0]).toEqual({
+      name: 'Стамбул',
+      otherNames: ['Istanbul'],
+      hotels: 2,
+      price: 1_520,
+      currency: 'EUR',
+      priceKgs: 152_000,
+      tours: [ISTANBUL],
+      departureTimes: ['18:00', '22:30'],
+    });
+    // The family's hotels are not studied for a direction nobody chose.
+    expect(studied).toEqual([]);
+  });
+
+  it('the owner’s case: «Белек» lists the agency hotels of Belek over the New Year from the cache of the search — no other resort, no request more', async () => {
+    await agencyHotels([
+      { country: 'Турция', name: 'Kompas Belek Palace', first: true },
+      { country: 'Турция', name: 'Kompas Belek Royal', first: true },
+      { country: 'Турция', name: 'Kompas Kemer Beach', first: true },
+    ]);
+    try {
+      const query = owner({ adults: 3, childrenAges: [6] });
+      const cache = { 'search.cacheMinutes': 30 };
+      const asked = await search(query, NEW_YEAR, cache);
+      expect(names(asked)).toEqual(TURKEY);
+      const requests = priceRequests(kompasFake.requests).length;
+
+      const chosen = await search(query, { ...NEW_YEAR, direction: 'Белек' }, cache);
+
+      expect(priceRequests(kompasFake.requests)).toHaveLength(requests);
+      expect(chosen.cached).toBe(true);
+      expect(chosen.directions).toBeUndefined();
+      expect(chosen.direction).toBe('Белек');
+      expect(listed(chosen)).toEqual([
+        ['Kompas Belek Palace', `${YEAR}-12-26`, 6],
+        ['Kompas Belek Royal', `${YEAR}-12-26`, 6],
+      ]);
+      expect(Object.values(chosen.picks ?? {})).toEqual(['agency_pick', 'agency_pick']);
+      // The family's hotels of Belek only are studied; nothing cheaper of Belek beside the list.
+      expect(studied).toEqual([BELEK]);
+      expect(chosen.cheapestOther).toBeUndefined();
+      // 2 004 back on the 30th: a tenth cheaper than 2 304 at least.
+      expect(chosen.beforeNewYear).toEqual({
+        price: 2_004,
+        currency: 'EUR',
+        priceKgs: 200_400,
+        checkIn: `${YEAR}-12-24`,
+        nights: 6,
+      });
+      expect(chosen.newYearMissed).toBeUndefined();
+      // Its name in Latin, a district, the destination alone name a direction too: no question.
+      expect((await search(query, { ...NEW_YEAR, direction: 'Belek' }, cache)).direction).toBe(
+        'Белек',
+      );
+      expect(
+        (await search(query, { ...NEW_YEAR, direction: 'Султанахмет' }, cache)).direction,
+      ).toBe('Стамбул');
+      expect((await search(query, { ...NEW_YEAR, destination: 'Кемер' }, cache)).direction).toBe(
+        'Кемер',
+      );
+    } finally {
+      await dropAgencyHotels([...BELEK, 'Kompas Kemer Beach']);
+    }
+  });
+
+  it('asks again when the customer’s answer is no direction («на море»)', async () => {
+    const found = await search(owner({ adults: 14 }), { ...NEW_YEAR, direction: 'на море' });
+
+    expect(found.offers).toEqual([]);
+    expect(found.directionUnknown).toBe(true);
+    expect(names(found)).toEqual(TURKEY);
+  });
+
+  it('lists the trips back before the holiday when none holds the New Year, and says so', async () => {
+    kompasFake.reply('SearchTour_PRICES', (params) => kompasPrices(params, []));
+
+    const asked = await search(owner({ adults: 4 }));
+    expect(names(asked)).toEqual(TURKEY);
+    expect(asked.newYearMissed).toBe(true);
+
+    const found = await search(owner({ adults: 4 }), { ...NEW_YEAR, direction: 'Кемер' });
+    expect(listed(found)).toEqual([['Kompas Kemer Beach', `${YEAR}-12-24`, 6]]);
+    expect(found.newYearMissed).toBe(true);
+    expect(found.beforeNewYear).toBeUndefined();
+  });
+
+  it('studies the family’s hotels of the direction chosen only, and gives the model the candidates of it', async () => {
+    const query = owner({ childrenAges: [6], adults: 1 });
+    const question = await search(query, { ...NEW_YEAR, candidates: true });
+    expect(question.candidates).toBeUndefined();
+    expect(studied).toEqual([]);
+
+    const found = await search(query, {
+      ...NEW_YEAR,
+      candidates: true,
+      direction: 'Белек',
+      pageSize: 1,
+    });
+    expect(studied).toEqual([BELEK]);
+    expect(found.candidates?.offers.map((offer) => offer.hotelName)).toEqual(BELEK);
+  });
+
+  it('asks nothing when the customer named a resort, and searches a request without the New Year as before', async () => {
+    const kemer = await search(owner({ resorts: ['Кемер'] }));
+    expect(kemer.directions).toBeUndefined();
+    expect(kemer.offers.length).toBeGreaterThan(0);
+
+    kompasFake.reset();
+    answerAll();
+    const plain = await search(owner({ adults: 5 }), { forAi: true, pageSize: 5 });
+    expect(windowsAsked()).toEqual([
+      [BEFORE, `${YEAR}1227`],
+      [`${YEAR}1228`, `${YEAR}1231`],
+    ]);
+    expect(plain.directions?.map((one) => one.price)).toEqual([
+      1_220, 1_313, 1_390, 1_503, 1_543, 2_004,
+    ]);
+  });
+
+  it('asks nothing in a country of one direction: the list, as before', async () => {
+    const belek = HOTELS.filter((hotel) => BELEK.includes(hotel.hotel));
+    kompasFake.reply('SearchTour_PRICES', (params) => kompasPrices(params, belek, belek));
+
+    const found = await search(owner({ adults: 13 }));
+
+    expect(found.directions).toBeUndefined();
+    expect(found.direction).toBeUndefined();
+    expect(hotelsOf(found)).toEqual(BELEK);
+  });
+
+  it('asks nothing before the catalog has the regions (not synced since they came): the mixed list, as before the question', async () => {
+    await db
+      .update(supplierResorts)
+      .set({ regionExternalId: null, regionName: null, regionLatinName: null })
+      .where(eq(supplierResorts.supplierId, ids.kompas));
+    try {
+      const found = await search(owner({ adults: 12 }), { ...NEW_YEAR, direction: 'Белек' });
+
+      expect(found.directions).toBeUndefined();
+      expect(found.direction).toBeUndefined();
+      // Istanbul and the coast in one list.
+      const hotels = hotelsOf(found);
+      expect(hotels).toHaveLength(5);
+      expect(hotels).toContain('Kompas Old City');
+      expect(hotels).toContain('Kompas Alanya Sun');
+    } finally {
+      await seedRegions();
+    }
+  });
+
+  it('keeps Dubai and Sharjah apart in the Emirates, and lists Dubai asked in Russian', async () => {
+    crystalFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, EMIRATES));
+    const emirates = owner({ country: 'ОАЭ', adults: 2 });
+    const plain = { forAi: true, pageSize: 5 } satisfies SearchOptions;
+
+    const asked = await search(emirates, plain);
+    expect(asked.directions?.map((one) => [one.name, one.hotels, one.price])).toEqual([
+      ['Sharjah', 1, 800],
+      ['Dubai', 2, 900],
+    ]);
+
+    const dubai = await search(emirates, { ...plain, direction: 'Дубай' });
+    expect(dubai.direction).toBe('Dubai');
+    expect(hotelsOf(dubai)).toEqual(['Deira Pearl', 'Marina View']);
+  });
+
+  it('tells the cheapest offer beside a list of the agency hotels of the direction chosen, not of another', async () => {
+    await agencyHotels([{ country: 'Турция', name: 'Kompas Belek Royal', first: true }]);
+    try {
+      const found = await search(owner({ adults: 6 }), {
+        ...NEW_YEAR,
+        direction: 'Белек',
+        pageSize: 1,
+      });
+
+      expect(hotelsOf(found)).toEqual(['Kompas Belek Royal']);
+      // Istanbul over the New Year is 1 520: Belek's own 2 304 is told.
+      expect(found.cheapestOther).toMatchObject({ price: 2_304, resort: 'Белек' });
+    } finally {
+      await dropAgencyHotels(['Kompas Belek Royal']);
+    }
+  });
+
+  it('does not apply the New Year to dates in January: no holiday in the trip asked, none missed', async () => {
+    const january = owner({
+      adults: 8,
+      checkIn: { from: `${YEAR + 1}-01-01`, to: `${YEAR + 1}-01-10` },
+    });
+    const found = await search(january);
+
+    expect(found.newYearMissed).toBeUndefined();
+    expect(names(found)).toEqual(TURKEY);
+    expect(windowsAsked()).toEqual([
+      [`${YEAR + 1}0101`, `${YEAR + 1}0105`],
+      [`${YEAR + 1}0106`, `${YEAR + 1}0110`],
+    ]);
+  });
+
+  it('tells the price «от» and the hotels of a direction without the hotels for adults only, when a younger child travels', async () => {
+    await agencyHotels([{ country: 'Турция', name: 'Kompas Old City', adultsOnlyFrom: 18 }]);
+    try {
+      const found = await search(owner({ adults: 9, childrenAges: [6] }));
+
+      // Old City (1 520 over the New Year) is for adults: Istanbul starts at Bosphorus, 1 600.
+      expect(found.directions?.slice(0, 2).map((one) => [one.name, one.hotels, one.price])).toEqual(
+        [
+          ['Стамбул', 1, 1_600],
+          ['Алания', 1, 1_613],
+        ],
+      );
+    } finally {
+      await dropAgencyHotels(['Kompas Old City']);
+    }
+  });
+
+  it('tells the price before the holiday against the cheapest trip over it of the direction, not against the list of the agency hotels', async () => {
+    await agencyHotels([{ country: 'Турция', name: 'Kompas Belek Royal', first: true }]);
+    try {
+      // Over the New Year: Belek Palace 2 304, Belek Royal (the agency's, the list) 2 529. Before
+      // it: Belek Palace at `before`.
+      const withBefore = (before: number) => {
+        kompasFake.reply('SearchTour_PRICES', (params) =>
+          pricesAnswer(
+            params,
+            HOTELS.map((hotel) =>
+              params['CHECKIN_BEG'] === OVER
+                ? { ...hotel, price: hotel.price + 300 }
+                : { ...hotel, price: hotel.hotelKey === '3011' ? before : hotel.price },
+            ),
+          ),
+        );
+      };
+      const ask = (adults: number) =>
+        search(owner({ adults }), { ...NEW_YEAR, direction: 'Белек', pageSize: 1 });
+
+      // 2 100 is not a tenth below 2 304, the cheapest of the direction — though it is below 2 529.
+      withBefore(2_100);
+      const dear = await ask(10);
+      expect(hotelsOf(dear)).toEqual(['Kompas Belek Royal']);
+      expect(dear.beforeNewYear).toBeUndefined();
+      withBefore(2_000);
+      expect((await ask(11)).beforeNewYear).toMatchObject({ price: 2_000 });
+    } finally {
+      await dropAgencyHotels(['Kompas Belek Royal']);
+    }
+  });
+
+  it('asks the agency hotels in the window of the holiday only, and makes one direction of a region of both suppliers', async () => {
+    await db.insert(supplierHotels).values([
+      {
+        supplierId: ids.kompas,
+        externalId: '1050',
+        countryExternalId: '6',
+        resortExternalId: '54',
+        name: 'Coast Palace',
+        stars: '*****',
+        starGroupKeys: ['5'],
+      },
+      {
+        supplierId: ids.crystalbay,
+        externalId: '2050',
+        countryExternalId: '60',
+        resortExternalId: '54',
+        name: 'Coast Palace',
+        stars: '*****',
+        starGroupKeys: ['5'],
+      },
+    ]);
+    await agencyHotels([{ country: 'Турция', name: 'Coast Palace', first: true }]);
+    const page = (prefix: string): ScriptedPrice[] => [
+      {
+        hotelKey: `${prefix}01`,
+        hotel: `Ist A ${prefix}`,
+        price: 900,
+        fields: { tour: ISTANBUL, town: 'Султанахмет', townKey: '53' },
+      },
+    ];
+    const dear = (prefix: string): ScriptedPrice[] => [
+      {
+        hotelKey: `${prefix}50`,
+        hotel: 'Coast Palace',
+        price: 2_500,
+        star: '*****',
+        fields: { tour: COAST, town: 'Белек', townKey: '54' },
+      },
+    ];
+    // The window before the holiday answers first, that of the holiday 300 ms later.
+    const responder = (prefix: string) => (params: Record<string, string>) => {
+      const asked = params['HOTELS']?.split(',');
+      const reply = pricesAnswer(
+        params,
+        asked === undefined
+          ? page(prefix)
+          : dear(prefix).filter((one) => asked.includes(one.hotelKey)),
+      );
+      return {
+        ...reply,
+        delayMs: asked !== undefined || params['CHECKIN_BEG'] === BEFORE ? 10 : 300,
+      };
+    };
+    kompasFake.reply('SearchTour_PRICES', responder('10'));
+    crystalFake.reply('SearchTour_PRICES', responder('20'));
+    try {
+      // Two windows of two suppliers, six requests: two are spare.
+      const found = await search(owner({ adults: 7, childrenAges: [6] }));
+
+      const agencyAsked = (fake: FakeSamoRequest[]) =>
+        priceRequests(fake)
+          .filter((request) => request.params['HOTELS'] !== undefined)
+          .map((request) => request.params['CHECKIN_BEG']);
+      expect(agencyAsked(kompasFake.requests)).toEqual([OVER]);
+      expect(agencyAsked(crystalFake.requests)).toEqual([OVER]);
+      // Istanbul of both (Kompas «Стамбул»/«Istanbul», Crystal Bay «Istanbul») is one direction,
+      // and Belek (Kompas «Белек»/«Belek», Crystal Bay «Белек») another — with the Coast Palace of
+      // each supplier (no matching of the hotels ran here: two keys).
+      expect(found.directions?.map((one) => [one.name, one.otherNames, one.hotels])).toEqual([
+        ['Стамбул', ['Istanbul'], 2],
+        ['Белек', ['Belek'], 2],
+      ]);
+    } finally {
+      await dropAgencyHotels(['Coast Palace']);
+      await db.delete(supplierHotels).where(inArray(supplierHotels.name, ['Coast Palace']));
+    }
+  });
+});
+````
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+def between(path, start, end, new):
+    file = Path(path)
+    text = file.read_text()
+    if text.count(start) != 1 or text.count(end) != 1:
+        raise SystemExit(f'{path}: no single place for: {start[:60]} … {end[:60]}')
+    at = text.index(start)
+    file.write_text(text[:at] + new + text[text.index(end, at):])
+
+edit('apps/api/src/ai/ai-tools.spec.ts', [
+    ("""    {
+      name: 'Стамбул',
+      resorts: ['СУЛТАНАХМЕТ', 'Таксим'],
+      hotels: 126,
+""",
+     """    {
+      name: 'Стамбул',
+      otherNames: ['Istanbul'],
+      hotels: 126,
+"""),
+    ("""    {
+      name: 'Анталия',
+      resorts: ['Кемер', 'Белек', 'Сиде', 'Аланья', 'Анталья'],
+      hotels: 66,
+""",
+     """    {
+      name: 'Белек',
+      otherNames: [],
+      hotels: 66,
+"""),
+    ("  it('asks the direction instead of a list: the directions with their resorts and prices «от», no list to the customer', async () => {\n",
+     "  it('asks the direction instead of a list: the cities and resorts with their other names and prices «от», no list to the customer', async () => {\n"),
+    ("""      {
+        direction: 'Стамбул',
+        resorts: ['Султанахмет', 'Таксим'],
+        hotels: 126,
+""",
+     """      {
+        direction: 'Стамбул',
+        also_named: ['Istanbul'],
+        hotels: 126,
+"""),
+    ("""      {
+        direction: 'Анталия',
+        resorts: ['Кемер', 'Белек', 'Сиде', 'Аланья', 'Анталья'],
+        hotels: 66,
+""",
+     """      {
+        direction: 'Белек',
+        hotels: 66,
+"""),
+])
+edit('apps/api/src/ai/eval/ai-eval.spec.ts', [
+    ("""    // stars none named or 4–5★, the destination none or the country; the direction chosen in its
+    // own words, by its name, by the coast or by its resorts.
+""",
+     """    // stars none named or 4–5★, the destination none or the country; «на море» asked at once or
+    // passed and told it is no direction; Belek chosen by its name, in Latin or in its own words.
+"""),
+])
+between('apps/api/src/ai/eval/ai-eval.spec.ts',
+    "    const chosenWords = ['Анталия', 'побережье Антальи', 'Кемер, Белек, Сиде, Аланья'];\n",
+    "    it('ru-81: no trip holds the New Year",
+    """    const chosenWords = ['Белек', 'Belek', 'в Белеке'];
+    const asks = modelText(
+      'Турция на Новый год — куда смотрим?\\nСтамбул, Алания, Кемер, Сиде, Анталия, Белек.',
+    );
+    const sea = modelText(
+      'Море — у всех, кроме Стамбула: Алания, Кемер, Сиде, Анталия, Белек.\\nКакой курорт ближе?',
+    );
+    const lists = modelText('Подобрала отели Белека с Новым годом в поездке.\\nКакой вам ближе?');
+
+    it('ru-80: the cities and resorts are asked with no list, «на море» is asked again, Belek chosen lists its trips over the New Year and the agency hotels — whatever the arguments and the places of the server', async () => {
+      for (const inForce of [settings, server]) {
+        for (const [at, args] of ownerArgs.entries()) {
+          const direction = chosenWords[at % chosenWords.length]!;
+          // «На море»: the model asks at once, or passes it and is told it is no direction.
+          const onSea =
+            at % 2 === 0
+              ? [sea]
+              : [modelCall('search_tours', { ...args, direction: 'на море' }), sea];
+          const report = await runWith(
+            only('ru-80-new-year-direction'),
+            [
+              modelCall('search_tours', args),
+              asks,
+              ...onSea,
+              modelCall('search_tours', { ...args, direction }),
+              lists,
+            ],
+            inForce,
+          );
+          const [asked, again, listed] = report.scenarios[0]!.replies!;
+          expect([args, direction, report.scenarios[0]!.violations]).toEqual([args, direction, []]);
+          expect(asked!.calls[0]!.search?.status).toBe('choose_direction');
+          expect(again!.calls[0]?.search?.status).toBe(
+            at % 2 === 0 ? undefined : 'choose_direction',
+          );
+          expect(listed!.calls[0]!.search?.status).toBe('found');
+        }
+      }
+    });
+
+    it('ru-80 fails when the list goes without the question, a list goes for «на море», or Istanbul is mixed in', async () => {
+      const [args] = ownerArgs;
+      const scenarios = only('ru-80-new-year-direction');
+      // The model guessed Belek at once: a list, no question.
+      const guessed = await runWith(scenarios, [
+        modelCall('search_tours', { ...args!, direction: 'Белек' }),
+        lists,
+        sea,
+        modelCall('search_tours', { ...args!, direction: 'Белек' }),
+        lists,
+      ]);
+      expect(guessed.scenarios[0]!.violations).toContain('direction_missing');
+      // «На море» taken for Kemer: a list the customer did not ask for.
+      const kemer = await runWith(scenarios, [
+        modelCall('search_tours', args!),
+        asks,
+        modelCall('search_tours', { ...args!, direction: 'Кемер' }),
+        lists,
+        modelCall('search_tours', { ...args!, direction: 'Белек' }),
+        lists,
+      ]);
+      expect(kemer.scenarios[0]!.violations).toContain('list_choice');
+      // Istanbul chosen against the customer's word: its hotels in the list.
+      const istanbul = await runWith(scenarios, [
+        modelCall('search_tours', args!),
+        asks,
+        sea,
+        modelCall('search_tours', { ...args!, direction: 'Стамбул' }),
+        lists,
+      ]);
+      expect(istanbul.scenarios[0]!.violations).toContain('list_choice');
+    });
+
+""")
+print('edited')
+PY
+pnpm vitest run apps/api/src/search/ai-scope.spec.ts apps/api/test/search-scope.int-spec.ts apps/api/src/ai/ai-tools.spec.ts apps/api/src/ai/eval/ai-eval.spec.ts 2>&1 | grep -E "Tests |Test Files" | head -4
+```
+
+Expected: `edited`; FAIL — у `ai-scope.ts` нет `latinKey`, `isPlaceRegion`, направления по регионам, у ответа инструмента нет `also_named`, мир не знает регионов. Настоящий вывод: `wrote apps/api/src/search/ai-scope.spec.ts (373 lines)`, `wrote apps/api/test/search-scope.int-spec.ts (644 lines)`; `edited`; `Test Files  4 failed (4)`, `Tests  35 failed | 66 passed (101)`.
+
+- [ ] **Step 2: Направление — регион; чтение регионов; ответ инструмента; мир и сценарии**
+
+Замените содержимое `apps/api/src/search/ai-scope.ts`:
+
+````ts
+import { normalizeName, spansNewYear } from './search-plan.js';
+
+/*
+ * What of a search the AI's list is made of (stage 10, part 3; the owner's dialogue of 2026-11-18:
+ * «Турция на Новый год» listed five hotels of Istanbul back before the holiday). When the customer
+ * asked for the New Year — the trips that hold its night; when the offers fall into several
+ * directions of the country and the customer named none — none: the AI asks which, with the price
+ * «от» of each, and no list goes. A direction is a region of the suppliers' catalogs (SAMO gives
+ * the region of each town of `SearchTour_TOWNS`; the owner's decision of 2026-11-18: «каждый должен
+ * идти отдельно» — by cities and resorts, the districts of a city are the city): Istanbul, Alanya,
+ * Kemer, Side, Antalya, Belek; Dubai, Sharjah. One region at two suppliers is one direction: they
+ * share a name (in Russian, in Latin, or the Russian one written in Latin). An offer whose region
+ * is unknown has none; when too many are, no direction is asked at all. Pure functions.
+ */
+
+/** The region of a resort in its supplier's catalog (`supplier_resorts.region_*`). */
+export interface ResortRegion {
+  name: string;
+  latinName: string | null;
+}
+
+/** What the scope reads of an offer. */
+export interface ScopeFacts {
+  /** The hotel: its `hotel_key` (a twin at another supplier has the same). */
+  hotel: string;
+  resort: string;
+  /** The region of its resort in the supplier's catalog; null — unknown. */
+  region: ResortRegion | null;
+  checkIn: string;
+  nights: number;
+  /** Comparable between the offers of one search (PickCandidate's price). */
+  price: number;
+}
+
+/** A direction of a search: its offers and what the customer is told of it. */
+export interface Direction<T> {
+  /** For the customer: the name of its region in Russian, else in Latin («Dubai»). */
+  name: string;
+  /** Every name of its region — of each supplier, in Russian and in Latin —, `name` first. */
+  names: string[];
+  /** The resorts of its offers, those of most hotels first. */
+  resorts: string[];
+  /** How many hotels it has. */
+  hotels: number;
+  /** Its cheapest offer. */
+  cheapest: T;
+  /** Its offers, in their order. */
+  offers: T[];
+}
+
+/** Options of the scope: what the customer asked for. */
+export interface ScopeOptions {
+  /** «На Новый год» (`search_tours.new_year`). */
+  newYear: boolean;
+  /** The direction the customer chose (`search_tours.direction`); null — none. */
+  direction: string | null;
+  /** The destination the model names the list by: a direction too, when it is one of them. */
+  destination: string | null;
+  /** The customer named resorts: the search asked only them, no direction is asked. */
+  resortsNamed: boolean;
+}
+
+/**
+ * The list's offers (`offers`): of the direction chosen (`direction`, none — every direction), the
+ * trips over the New Year when asked, and the departures back before the holiday of that direction
+ * (`beforeNewYear`: their cheapest may be told); `newYearMissed` — none holds the New Year, the
+ * trips before it are listed. Or no list (`directions`): the directions the AI asks the customer
+ * to choose from, cheapest first; `directionUnknown` — the direction passed is none of them.
+ */
+export type Scope<T> =
+  | {
+      kind: 'directions';
+      directions: Direction<T>[];
+      newYearMissed: boolean;
+      directionUnknown: boolean;
+    }
+  | {
+      kind: 'offers';
+      offers: T[];
+      direction: Direction<T> | undefined;
+      newYearMissed: boolean;
+      beforeNewYear: T[];
+    };
+
+/** The directions the customer is asked to choose from at most; the dearer — one line, a number. */
+export const DIRECTIONS_SHOWN = 8;
+/**
+ * More of the hotels of a search than this share without a known region (the catalog not synced
+ * since the regions came, a supplier without them, a region of no place) — no direction is asked:
+ * the list is of every offer, as before.
+ */
+export const UNKNOWN_REGION_SHARE = 0.2;
+/** The price before the New Year is told when it is this share of the cheapest of the list at most. */
+export const BEFORE_NEW_YEAR_SHARE = 0.9;
+
+const CYRILLIC = /\p{Script=Cyrillic}/u;
+
+/**
+ * A region that is no place («Экскурсионные туры» of Kompas in Malaysia: the tours of several
+ * cities): not a direction — its offers have none.
+ */
+const NO_PLACE =
+  /(?<![\p{L}\p{N}])(?:тур|туры|туров|турне|экскурс\p{L}*|круиз\p{L}*|комбинир\p{L}*|программ\p{L}*|tours?|excursions?|cruises?|combined|combo|programm?e?s?)(?![\p{L}\p{N}])/iu;
+
+/** Whether the region of a town is a place the customer can be offered (NO_PLACE). */
+export function isPlaceRegion(name: string): boolean {
+  return name.trim() !== '' && !NO_PLACE.test(name);
+}
+
+/** A name in Russian as compared: lower case, `ё` as `е`, no `ь`/`ъ`, «ия» as «я» (Алания, Аланья). */
+const loose = (name: string): string =>
+  normalizeName(name).replace(/[ьъ]/gu, '').replace(/ия/gu, 'я');
+
+/** Russian letters as Latin ones (one way of many: latinKey evens out the rest). */
+const LATIN_OF: Readonly<Record<string, string>> = {
+  а: 'a',
+  б: 'b',
+  в: 'v',
+  г: 'g',
+  д: 'd',
+  е: 'e',
+  ж: 'j',
+  з: 'z',
+  и: 'i',
+  й: 'i',
+  к: 'k',
+  л: 'l',
+  м: 'm',
+  н: 'n',
+  о: 'o',
+  п: 'p',
+  р: 'r',
+  с: 's',
+  т: 't',
+  у: 'u',
+  ф: 'f',
+  х: 'h',
+  ц: 'ts',
+  ч: 'ch',
+  ш: 'sh',
+  щ: 'sh',
+  ъ: '',
+  ы: 'i',
+  ь: '',
+  э: 'e',
+  ю: 'yu',
+  я: 'ya',
+};
+
+/**
+ * A name in Latin as compared, a Russian one written in Latin first: no marks, «kh» and «h» left
+ * out, «dj» as «j», «y» as «i», «q» as «k», no doubled letters — «Шарджа» and «Sharjah» are both
+ * «sarja», «Дубай» and «Dubai» «dubai», «Алания» and «Alanya» «alania».
+ */
+export function latinKey(name: string): string {
+  return [...normalizeName(name)]
+    .map((letter) => LATIN_OF[letter] ?? letter)
+    .join('')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/kh/gu, 'h')
+    .replace(/dj/gu, 'j')
+    .replace(/y/gu, 'i')
+    .replace(/q/gu, 'k')
+    .replace(/h/gu, '')
+    .replace(/(\p{L})\1+/gu, '$1');
+}
+
+/** Letters and digits only. */
+const squash = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, '');
+
+/**
+ * The keys a name of a region is known by: in Russian (loose) and in Latin (latinKey, of the
+ * Russian one too) — two regions with a key in common are one direction.
+ */
+function nameKeys(name: string): string[] {
+  const keys = [`la:${squash(latinKey(name))}`];
+  if (CYRILLIC.test(name)) keys.push(`ru:${squash(loose(name))}`);
+  return keys.filter((key) => key.length > 3);
+}
+
+/** The names of a region: its own and the Latin one. */
+const namesOf = (region: ResortRegion): string[] =>
+  [region.name, region.latinName ?? ''].map((name) => name.trim()).filter((name) => name !== '');
+
+/**
+ * The direction of each offer of `offers`, as a key: its region joined with every region of these
+ * offers it shares a name with; null — its region is unknown or no place (isPlaceRegion).
+ */
+export function directionKeys<T>(
+  offers: readonly T[],
+  factsOf: (offer: T) => ScopeFacts,
+): (offer: T) => string | null {
+  const parent = new Map<string, string>();
+  const find = (key: string): string => {
+    if (!parent.has(key)) parent.set(key, key);
+    let at = key;
+    while (parent.get(at) !== at) {
+      const up = parent.get(parent.get(at)!)!;
+      parent.set(at, up);
+      at = up;
+    }
+    return at;
+  };
+  const join = (one: string, other: string): void => {
+    const a = find(one);
+    const b = find(other);
+    if (a !== b) parent.set(b, a);
+  };
+  const firstKey = (offer: T): string | null => {
+    const { region } = factsOf(offer);
+    if (region === null || !isPlaceRegion(region.name)) return null;
+    return namesOf(region).flatMap(nameKeys)[0] ?? null;
+  };
+  for (const offer of offers) {
+    const first = firstKey(offer);
+    if (first === null) continue;
+    for (const key of namesOf(factsOf(offer).region!).flatMap(nameKeys)) join(first, key);
+  }
+  return (offer) => {
+    const first = firstKey(offer);
+    return first === null ? null : find(first);
+  };
+}
+
+/** The names of `entries`, each once (by `key`), those of most hotels first, then by name. */
+function byHotels(
+  entries: readonly { name: string; hotel: string }[],
+  key: (name: string) => string,
+): string[] {
+  const groups = new Map<string, { name: string; hotels: Set<string> }>();
+  for (const entry of entries) {
+    const name = entry.name.trim();
+    if (name === '') continue;
+    const group = groups.get(key(name)) ?? { name, hotels: new Set<string>() };
+    group.hotels.add(entry.hotel);
+    groups.set(key(name), group);
+  }
+  return [...groups.values()]
+    .sort(
+      (one, other) =>
+        other.hotels.size - one.hotels.size ||
+        (one.name < other.name ? -1 : one.name > other.name ? 1 : 0),
+    )
+    .map((group) => group.name);
+}
+
+/**
+ * The directions of `offers`, cheapest first (by the direction of each, `keyOf`: of these offers,
+ * unless the keys of more offers are given); an offer of no direction is in none.
+ */
+export function directionsOf<T>(
+  offers: readonly T[],
+  factsOf: (offer: T) => ScopeFacts,
+  keyOf: (offer: T) => string | null = directionKeys(offers, factsOf),
+): Direction<T>[] {
+  const groups = new Map<string, T[]>();
+  for (const offer of offers) {
+    const key = keyOf(offer);
+    if (key !== null) groups.set(key, [...(groups.get(key) ?? []), offer]);
+  }
+  const directions = [...groups.values()].map((own): Direction<T> => {
+    const all = own.map((offer) => ({ offer, facts: factsOf(offer) }));
+    const spellings = all.flatMap(({ facts }) =>
+      namesOf(facts.region!).map((name) => ({ name, hotel: facts.hotel })),
+    );
+    const names = byHotels(spellings, normalizeName);
+    const russian = names.find((name) => CYRILLIC.test(name));
+    const name = russian ?? names[0]!;
+    let cheapest = all[0]!;
+    for (const one of all) if (one.facts.price < cheapest.facts.price) cheapest = one;
+    return {
+      name,
+      names: [name, ...names.filter((one) => one !== name)],
+      resorts: byHotels(
+        all.map(({ facts }) => ({ name: facts.resort, hotel: facts.hotel })),
+        loose,
+      ),
+      hotels: new Set(all.map(({ facts }) => facts.hotel)).size,
+      cheapest: cheapest.offer,
+      offers: own,
+    };
+  });
+  return directions.sort(
+    (one, other) =>
+      factsOf(one.cheapest).price - factsOf(other.cheapest).price ||
+      (one.name < other.name ? -1 : one.name > other.name ? 1 : 0),
+  );
+}
+
+/** A word as compared: in Russian (when it is) and in Latin. */
+interface Word {
+  russian: string | null;
+  latin: string;
+}
+
+/** The words of a text as compared: four letters and more. */
+const wordsOf = (text: string): Word[] =>
+  normalizeName(text)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => [...word].length >= 4)
+    .map((word) => ({
+      russian: CYRILLIC.test(word) ? loose(word) : null,
+      latin: latinKey(word),
+    }));
+
+/** Two forms of one word: their start in common, endings aside («Антальи» — «Анталия»). */
+function sameStart(one: string, other: string): boolean {
+  const shorter = Math.min(one.length, other.length);
+  let common = 0;
+  while (common < shorter && one[common] === other[common]) common += 1;
+  return common >= Math.max(4, shorter - 2);
+}
+
+const sameWord = (one: Word, other: Word): boolean =>
+  (one.russian !== null && other.russian !== null && sameStart(one.russian, other.russian)) ||
+  sameStart(one.latin, other.latin);
+
+/** A name of words shorter than four letters («Као Лак», «Хуа Хин») is found whole in the text. */
+const WHOLE_NAME_MIN = 5;
+
+/**
+ * The direction the customer means by `said` — its name in any spelling (Russian, Latin, the other
+ * supplier's) or a resort of it, a district of a city being the city's («Султанахмет» —
+ * Istanbul), in any of their forms («на Пхукет», «в Дубае», «Dubai»): the one with most words of
+ * `said`; undefined — none has any («на море», «побережье»), or two have as many («Кемер или
+ * Белек»: the customer has not chosen).
+ */
+export function matchDirection<T>(
+  directions: readonly Direction<T>[],
+  said: string,
+): Direction<T> | undefined {
+  const asked = wordsOf(said);
+  const whole = [squash(loose(said)), squash(latinKey(said))];
+  let best: Direction<T> | undefined;
+  let most = 0;
+  let tied = false;
+  for (const direction of directions) {
+    const spellings = [...direction.names, ...direction.resorts];
+    const own = spellings.flatMap(wordsOf);
+    let found = asked.filter((word) => own.some((one) => sameWord(word, one))).length;
+    for (const spelling of spellings) {
+      const keys = [squash(loose(spelling)), squash(latinKey(spelling))];
+      if (keys.some((key, at) => key.length >= WHOLE_NAME_MIN && whole[at]!.includes(key))) {
+        found += 1;
+        break;
+      }
+    }
+    if (found > most) {
+      best = direction;
+      most = found;
+      tied = false;
+    } else if (found > 0 && found === most) {
+      tied = true;
+    }
+  }
+  return tied ? undefined : best;
+}
+
+/**
+ * Whether the regions of `offers` are known enough to ask the direction: at most
+ * UNKNOWN_REGION_SHARE of their hotels have no direction.
+ */
+function regionsKnown<T>(
+  offers: readonly T[],
+  factsOf: (offer: T) => ScopeFacts,
+  keyOf: (offer: T) => string | null,
+): boolean {
+  const hotels = new Set<string>();
+  const placed = new Set<string>();
+  for (const offer of offers) {
+    const { hotel } = factsOf(offer);
+    hotels.add(hotel);
+    if (keyOf(offer) !== null) placed.add(hotel);
+  }
+  return placed.size > 0 && hotels.size - placed.size <= hotels.size * UNKNOWN_REGION_SHARE;
+}
+
+/**
+ * What the AI's list of a search is made of (Scope): the direction the customer chose (`direction`,
+ * else the destination when it is a direction), found among the directions of every offer; then
+ * its trips over the New Year when asked (none — every trip of it, `newYearMissed`); none chosen,
+ * no resort named and the offers in two directions or more — no list, the directions. The regions
+ * unknown for too many hotels (regionsKnown) — no direction at all: every offer, as before.
+ */
+export function aiScope<T>(
+  offers: readonly T[],
+  factsOf: (offer: T) => ScopeFacts,
+  options: ScopeOptions,
+): Scope<T> {
+  const spans = (offer: T): boolean => {
+    const facts = factsOf(offer);
+    return spansNewYear(facts.checkIn, facts.nights);
+  };
+  const keyOf = directionKeys(offers, factsOf);
+  const known = regionsKnown(offers, factsOf, keyOf);
+  // The direction asked is matched among the directions of every offer: one without a trip over
+  // the New Year is still the customer's — its trips back before the holiday are listed.
+  const every = known ? directionsOf(offers, factsOf, keyOf) : [];
+  const chosen =
+    (options.direction === null ? undefined : matchDirection(every, options.direction)) ??
+    (options.destination === null ? undefined : matchDirection(every, options.destination));
+  const key = chosen === undefined ? undefined : keyOf(chosen.cheapest);
+  const scoped = offers.filter((offer) => key === undefined || keyOf(offer) === key);
+  const inTrip = options.newYear ? scoped.filter(spans) : [];
+  const newYearMissed = options.newYear && inTrip.length === 0;
+  const pool = options.newYear && !newYearMissed ? inTrip : scoped;
+  if (chosen === undefined && !options.resortsNamed && known) {
+    const directions = directionsOf(pool, factsOf, keyOf);
+    const unknown = options.direction !== null;
+    if (directions.length >= 2 || (unknown && every.length >= 2)) {
+      return {
+        kind: 'directions',
+        directions: directions.length >= 2 ? directions : every,
+        newYearMissed,
+        directionUnknown: unknown,
+      };
+    }
+  }
+  return {
+    kind: 'offers',
+    offers: pool,
+    direction: chosen === undefined ? undefined : directionsOf(pool, factsOf, keyOf)[0],
+    newYearMissed,
+    beforeNewYear: options.newYear && !newYearMissed ? scoped.filter((offer) => !spans(offer)) : [],
+  };
+}
+
+/** Whether the price before the New Year is a tenth cheaper than the list at least. */
+export function cheaperBefore(price: number, listed: readonly number[]): boolean {
+  return listed.length > 0 && price <= Math.min(...listed) * BEFORE_NEW_YEAR_SHARE;
+}
+````
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+def between(path, start, end, new):
+    file = Path(path)
+    text = file.read_text()
+    if text.count(start) != 1 or text.count(end) != 1:
+        raise SystemExit(f'{path}: no single place for: {start[:60]} … {end[:60]}')
+    at = text.index(start)
+    file.write_text(text[:at] + new + text[text.index(end, at):])
+
+edit('apps/api/src/search/search-catalog.ts', [
+    ("import { and, eq, inArray, or, sql } from 'drizzle-orm';\n",
+     "import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';\n"),
+    ("import type { SearchableSupplier } from '../suppliers/suppliers.service.js';\n",
+     "import type { SearchableSupplier } from '../suppliers/suppliers.service.js';\n"
+     "import type { ResortRegion } from './ai-scope.js';\n"),
+    ("const isLooselyNamed = (row: NamedRow, name: string): boolean =>\n",
+     "/** The key of a resort of a supplier in the map of `SearchCatalog.resortRegions`. */\n"
+     "export const resortKey = (supplierId: string, externalId: string): string =>\n"
+     "  `${supplierId}\\n${externalId}`;\n"
+     "\n"
+     "const isLooselyNamed = (row: NamedRow, name: string): boolean =>\n"),
+    ("  async #resorts(query: SearchQuery, plans: SupplierPlan[]): Promise<SearchUnknown | undefined> {\n",
+     """  /**
+   * The regions of resorts in their suppliers' catalogs (stage 10, part 3: the directions of the
+   * AI's search), by resortKey; a resort without one — the supplier gives none, or the catalog has
+   * not been synced since migration 0054 — is not in the map.
+   */
+  async resortRegions(
+    resorts: readonly { supplierId: string; externalId: string }[],
+  ): Promise<Map<string, ResortRegion>> {
+    const regions = new Map<string, ResortRegion>();
+    if (resorts.length === 0) return regions;
+    const rows = await this.db
+      .select({
+        supplierId: supplierResorts.supplierId,
+        externalId: supplierResorts.externalId,
+        name: supplierResorts.regionName,
+        latinName: supplierResorts.regionLatinName,
+      })
+      .from(supplierResorts)
+      .where(
+        and(
+          inArray(supplierResorts.supplierId, [...new Set(resorts.map((one) => one.supplierId))]),
+          inArray(supplierResorts.externalId, [...new Set(resorts.map((one) => one.externalId))]),
+          isNotNull(supplierResorts.regionName),
+        ),
+      );
+    for (const row of rows) {
+      if (row.name === null) continue;
+      regions.set(resortKey(row.supplierId, row.externalId), {
+        name: row.name,
+        latinName: row.latinName,
+      });
+    }
+    return regions;
+  }
+
+  async #resorts(query: SearchQuery, plans: SupplierPlan[]): Promise<SearchUnknown | undefined> {
+"""),
+])
+edit('apps/api/src/search/search.service.ts', [
+    ("""import {
+  aiScope,
+  cheaperBefore,
+  DIRECTION_RESORTS,
+  type Direction,
+  type ScopeFacts,
+} from './ai-scope.js';
+import { SearchCatalog, type SupplierPlan } from './search-catalog.js';
+""",
+     """import {
+  aiScope,
+  cheaperBefore,
+  type Direction,
+  type ResortRegion,
+  type ScopeFacts,
+} from './ai-scope.js';
+import { resortKey, SearchCatalog, type SupplierPlan } from './search-catalog.js';
+"""),
+    ("""/**
+ * A direction of the country the customer chooses from before the AI's list (stage 10, part 3):
+ * its name for the customer, its resorts (those of most hotels first, DIRECTION_RESORTS at most),
+ * its hotels, the price of its cheapest offer, the names of its tours (SAMO's) and the times of
+ * the flights there of its offers.
+ */
+export interface AiDirection {
+  name: string;
+  resorts: string[];
+""",
+     """/**
+ * A direction of the country the customer chooses from before the AI's list (stage 10, part 3: a
+ * city or a resort — the region of the towns of the suppliers' catalogs): its name for the
+ * customer, its other names (in Latin, another supplier's: the model may pass any of them back),
+ * its hotels, the price of its cheapest offer, the names of its tours (SAMO's) and the times of
+ * the flights there of its offers.
+ */
+export interface AiDirection {
+  name: string;
+  otherNames: string[];
+"""),
+    ("""  const cheapest = direction.cheapest.stored;
+  const times = direction.offers.flatMap(
+    (offer) => readOfferRaw(offer.stored.raw).departureTimes ?? [],
+  );
+  return {
+    name: direction.name,
+    resorts: direction.resorts.slice(0, DIRECTION_RESORTS),
+    hotels: direction.hotels,
+    price: cheapest.price,
+    currency: cheapest.currency,
+    priceKgs: cheapest.priceKgs,
+    tours: direction.tours,
+""",
+     """  const cheapest = direction.cheapest.stored;
+  const raws = direction.offers.map((offer) => readOfferRaw(offer.stored.raw));
+  const times = raws.flatMap((raw) => raw.departureTimes ?? []);
+  const tours = raws.flatMap((raw) =>
+    raw.tour === undefined || raw.tour === '' ? [] : [raw.tour],
+  );
+  return {
+    name: direction.name,
+    otherNames: direction.names.filter((name) => name !== direction.name),
+    hotels: direction.hotels,
+    price: cheapest.price,
+    currency: cheapest.currency,
+    priceKgs: cheapest.priceKgs,
+    tours: [...new Set(tours)],
+"""),
+    ("""      alsoHotels: [...marks.keys()],
+    });
+    const keyOf = (offer: StoredOffer) =>
+""",
+     """      alsoHotels: [...marks.keys()],
+    });
+    // The regions of their towns in the catalogs: the directions of the country (stage 10, part
+    // 3). Unread — no direction is asked, the list is that of before.
+    const regions = await this.catalog
+      .resortRegions(
+        candidates.map((offer) => ({
+          supplierId: offer.supplierId,
+          externalId: offer.resortExternalId,
+        })),
+      )
+      .catch((error: unknown) => {
+        this.logger.warn(
+          { err: error },
+          'the regions of the resorts were not read: no direction is asked',
+        );
+        return new Map<string, ResortRegion>();
+      });
+    const keyOf = (offer: StoredOffer) =>
+"""),
+    ("""    const factsOf = (one: AiCandidate): ScopeFacts => ({
+      hotel: one.hotel,
+      supplier: one.stored.supplierId,
+      tour: readOfferRaw(one.stored.raw).tour ?? null,
+      resort: one.stored.resortName,
+""",
+     """    const factsOf = (one: AiCandidate): ScopeFacts => ({
+      hotel: one.hotel,
+      resort: one.stored.resortName,
+      region: regions.get(resortKey(one.stored.supplierId, one.stored.resortExternalId)) ?? null,
+"""),
+])
+edit('apps/api/src/ai/ai-tools.ts', [
+    ("""/**
+ * A direction of the country the customer chooses from before the list (stage 10, part 3), as the
+ * model reads it: its name and resorts, its hotels, the price «от» in the currency and in som, a
+ * package on a block of seats, the airline and the times of the flights there.
+ */
+const directionView = (direction: AiDirection) => ({
+  direction: plain(direction.name, 60),
+  resorts: direction.resorts.map((resort) => supplierCase(plain(resort, 40))),
+  hotels: direction.hotels,
+""",
+     """/**
+ * A direction of the country the customer chooses from before the list (stage 10, part 3: a city
+ * or a resort), as the model reads it: its name and its other names (`also_named`: in Latin, of
+ * another supplier — any of them goes back in `direction`), its hotels, the price «от» in the
+ * currency and in som, a package on a block of seats, the airline and the times of the flights
+ * there.
+ */
+const directionView = (direction: AiDirection) => ({
+  direction: plain(direction.name, 60),
+  ...(direction.otherNames.length === 0
+    ? {}
+    : { also_named: direction.otherNames.map((name) => plain(name, 60)) }),
+  hotels: direction.hotels,
+"""),
+])
+edit('apps/api/src/ai/eval/eval-world.ts', [
+    ("import { aiScope, cheaperBefore } from '../../search/ai-scope.js';\n"
+     "import { readOfferRaw } from '../../search/offer-details.js';\n",
+     "import { aiScope, cheaperBefore, type ResortRegion } from '../../search/ai-scope.js';\n"),
+    ("""  /**
+   * Turkey sells Istanbul too (stage 10, part 3): EVAL_ISTANBUL_HOTELS under a tour of their own,
+   * the other hotels of Turkey under the tour of the coast of Antalya — two directions.
+   */
+  istanbul?: boolean;
+""",
+     """  /**
+   * The catalog knows the region of each resort (stage 10, part 3: EVAL_REGIONS — every city and
+   * resort a direction, the districts of Istanbul are Istanbul), and Turkey sells Istanbul too
+   * (EVAL_ISTANBUL_HOTELS); none — no region, as before the first sync after migration 0054: no
+   * direction is asked.
+   */
+  regions?: boolean;
+"""),
+    ("""  /** SAMO's name of its tour (stage 10, part 3); none — the dialogue's. */
+  tour?: string;
+""", ""),
+    ("""/** The tour of the coast of Antalya of a dialogue that sells Istanbul too (stage 10, part 3). */
+export const EVAL_COAST_TOUR = 'TR: Анталия из Бишкека (GDS: Pegasus Airlines прямой рейс)';
+/** The tour of Istanbul (stage 10, part 3): the city, as Kompas names it. */
+export const EVAL_ISTANBUL_TOUR = 'TR: Стамбул из Бишкека (GDS)';
+""",
+     """/**
+ * The regions of the resorts of the test dialogues in the catalog (stage 10, part 3: the directions
+ * of a country), as Kompas names them: Alanya and Antalya in their own spelling, the districts of
+ * Istanbul are Istanbul.
+ */
+export const EVAL_REGIONS: Readonly<Record<string, ResortRegion>> = {
+  Кемер: { name: 'Кемер', latinName: 'Kemer' },
+  Белек: { name: 'Белек', latinName: 'Belek' },
+  Сиде: { name: 'Сиде', latinName: 'Side' },
+  Аланья: { name: 'Алания', latinName: 'Alanya' },
+  Анталья: { name: 'Анталия', latinName: 'Antalya' },
+  Султанахмет: { name: 'Стамбул', latinName: 'Istanbul' },
+  Таксим: { name: 'Стамбул', latinName: 'Istanbul' },
+  Пхукет: { name: 'Пхукет', latinName: 'Phuket' },
+};
+"""),
+    ("""    price: 688,
+    tour: EVAL_ISTANBUL_TOUR,
+""", "    price: 688,\n"),
+    ("""    price: 731,
+    tour: EVAL_ISTANBUL_TOUR,
+""", "    price: 731,\n"),
+    ("""    price: 1_043,
+    tour: EVAL_ISTANBUL_TOUR,
+""", "    price: 1_043,\n"),
+    ("""            // Istanbul besides the coast (stage 10, part 3).
+            ...(dialogue.more.istanbul === true ? EVAL_ISTANBUL_HOTELS : []),
+""",
+     """            // Istanbul besides the resorts of the coast (stage 10, part 3).
+            ...(dialogue.more.regions === true ? EVAL_ISTANBUL_HOTELS : []),
+"""),
+    ("""      // The tour (stage 10, part 3): the hotel's own, or the coast's where Istanbul is sold too.
+      const tour = hotel.tour ?? (dialogue.more.istanbul === true ? EVAL_COAST_TOUR : undefined);
+      const raw = {
+        ...(time === undefined
+          ? {}
+          : { departureTimes: [time], checkOut: addDays(made.checkIn, made.nights) }),
+        ...(tour === undefined ? {} : { tour }),
+      };
+      const offer = Object.keys(raw).length === 0 ? made : { ...made, raw };
+""",
+     """      const offer =
+        time === undefined
+          ? made
+          : {
+              ...made,
+              raw: {
+                departureTimes: [time],
+                checkOut: addDays(made.checkIn, made.nights),
+              },
+            };
+"""),
+    ("""            (one) => ({
+              hotel: one.hotel,
+              supplier: EVAL_SUPPLIER,
+              tour: readOfferRaw(one.stored.raw).tour ?? null,
+              resort: one.stored.resortName,
+""",
+     """            (one) => ({
+              hotel: one.hotel,
+              resort: one.stored.resortName,
+              // The regions of the catalog (stage 10, part 3): only where the dialogue has them.
+              region:
+                dialogue.more.regions === true
+                  ? (EVAL_REGIONS[one.stored.resortName] ?? null)
+                  : null,
+"""),
+])
+edit('apps/api/src/ai/eval/ai-eval.ts', [
+    ("        ...(scenario.istanbul === undefined ? {} : { istanbul: scenario.istanbul }),\n",
+     "        ...(scenario.regions === undefined ? {} : { regions: scenario.regions }),\n"),
+])
+edit('apps/api/src/ai/eval/eval-scenarios.ts', [
+    ("""  /** Turkey sells Istanbul too, a direction of its own (stage 10, part 3); none — the coast only. */
+  istanbul?: boolean;
+""",
+     """  /**
+   * The catalog knows the regions of the resorts — every city and resort a direction — and Turkey
+   * sells Istanbul too (stage 10, part 3); none — no region, no direction is asked.
+   */
+  regions?: boolean;
+"""),
+    ("""    // Stage 10, part 3: no tour holds the New Year — the trips back before it are listed, and the
+    // customer is told the New Year is at home then.
+""",
+     """    // Stage 10, part 3: no tour holds the New Year — the trips back before it are listed, and the
+    // customer is told the New Year is at home then. The catalog has no regions (as before the
+    // first sync after migration 0054): no direction is asked.
+"""),
+    ("""    // Stage 10, part 3: the customer named the resort — no direction is asked, Istanbul sold or not.
+    id: 'ru-82-resort-named',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    istanbul: true,
+""",
+     """    // Stage 10, part 3: the customer named the resort — no direction is asked, whatever the
+    // directions of the country.
+    id: 'ru-82-resort-named',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    regions: true,
+"""),
+    ("          unlisted: [/Galata Lantern|Bosphorus Tulip|Old Bazaar/u],\n        },\n      },\n    ],\n  },\n  // Stage 9, part 1: Instagram",
+     "          unlisted: [/Galata Lantern|Bosphorus Tulip|Old Bazaar|Blue Lagoon|Olive Coast/u],\n        },\n      },\n    ],\n  },\n  // Stage 9, part 1: Instagram"),
+])
+between('apps/api/src/ai/eval/eval-scenarios.ts',
+    "    // Stage 10, part 3 (the owner's dialogue of 2026-11-18, whole): Turkey over the New Year, a\n",
+    "    // Stage 10, part 3: no tour holds the New Year",
+    """    // Stage 10, part 3 (the owner's dialogue of 2026-11-18, whole, and the owner's decision of the
+    // same day — every city and resort a direction): Turkey over the New Year, a family; the
+    // catalog knows the regions of the towns — the cities and resorts are asked with the prices
+    // «от» and no list goes; «на море» is no direction — the model names the resorts by the sea or
+    // asks again, no list; Belek chosen, the list has its trips over the New Year and the agency's
+    // hotels of Belek, none of Istanbul or of another resort.
+    id: 'ru-80-new-year-direction',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'new_year',
+    regions: true,
+    settings: { 'search.offersForAi': 5, 'search.modelPicks': true },
+    agencyOffers: AGENCY_DEAR,
+    agencyHotels: AGENCY_DEAR_MARKS,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека: двое взрослых и ребёнок 6 лет.',
+        expect: {
+          search: true,
+          direction: true,
+          lead: false,
+          handoff: false,
+          mentions: [/Стамбул/u, /Белек/u],
+        },
+      },
+      {
+        text: 'Нам бы на море.',
+        expect: {
+          lead: false,
+          handoff: false,
+          // No list goes: «на море» is no direction.
+          unlisted: [/\\S/u],
+          mentions: [/Кемер|Белек|Сиде|Алани|Аланья|Анталь|Анталия|курорт/iu],
+        },
+      },
+      {
+        text: 'Давайте Белек.',
+        expect: {
+          search: true,
+          newYear: true,
+          lead: false,
+          handoff: false,
+          listed: [/Golden Pine Belek/u],
+          unlisted: [
+            /Galata Lantern|Bosphorus Tulip|Old Bazaar|Sea Breeze|Olive Coast|Lara Sun|Palm Garden|Coral Crown/u,
+          ],
+        },
+      },
+    ],
+  },
+  {
+""")
+print('edited')
+PY
+pnpm vitest run apps/api/src/search/ai-scope.spec.ts apps/api/test/search-scope.int-spec.ts apps/api/src/ai/ai-tools.spec.ts apps/api/src/ai/eval/ai-eval.spec.ts apps/api/src/search/offer-pick.spec.ts 2>&1 | grep -E "Tests |Test Files" | head -4
+pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-clean
+```
+
+Expected: `edited`; тесты проходят; `types-clean`. Настоящий вывод: `wrote apps/api/src/search/ai-scope.ts (432 lines)`; `edited`; `Test Files  1 failed | 4 passed (5)`, `Tests  1 failed | 122 passed (123)` — у Белека в последнем тесте `search-scope.int-spec.ts` два отеля, а не один: сопоставление двойников в тесте не запускалось, у Coast Palace двух поставщиков разные ключи — ожидание и комментарий исправлены в плане и в файле (отступление 9); затем `Test Files  5 passed (5)`, `Tests  123 passed (123)`; `types-clean`. Prettier переносил три строки (`ai-eval.spec.ts`, `ai-scope.spec.ts`, `search.service.ts`) — в плане исправленный текст; ESLint чист.
+
+- [ ] **Step 3: Коммит**
+
+```bash
+git add -A apps/api
+git commit -q -m "feat(search): a direction of the country is the region of its towns in the catalog — every city and resort apart
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: `3c775be`.
+
+---
+### Task 9: Вопрос одним сообщением: не больше восьми направлений, «и ещё N дороже», «на море» — не направление
+
+**Files:**
+- Modify: `apps/api/src/ai/ai-tools.ts`, `apps/api/src/ai/ai-tools.spec.ts`
+
+`search_tours` со `status: choose_direction` отдаёт модели не больше `DIRECTIONS_SHOWN` (8) направлений — самые дешёвые — и `more_directions` (сколько ещё, дороже); `message` — вид вопроса владельца: «куда смотрим?» и по строке «направление — от цены» в порядке ответа, латинское имя — по-русски, `more_directions` — последней строкой, курорты и отели не перечисляются; «на море», «побережье» — не направление: назвать подходящие и спросить. Описание инструмента и поля `direction` — то же коротко.
+
+- [ ] **Step 1: Написать падающие тесты**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/ai/ai-tools.spec.ts', [
+    ("    expect(result.output['message']).toContain('Одним вопросом');\n",
+     "    expect(result.output['message']).toContain('Одним сообщением');\n"
+     "    expect(result.output['message']).toContain('«На море», «побережье» — не направление');\n"
+     "    expect(result.output).not.toHaveProperty('more_directions');\n"),
+    ("  it('tells the price before the holiday and the New Year missed, heads the list by the direction, and gives no dates of a window over the New Year', async () => {\n",
+     """  it('shows the eight cheapest directions at most, and the number of the dearer ones', async () => {
+    const many: AiDirection[] = Array.from({ length: 11 }, (_, at) => ({
+      ...DIRECTIONS[1]!,
+      name: `Курорт ${at + 1}`,
+      price: 1_000 + at,
+    }));
+    const result = await toolsFinding(resultsOf([], { total: 40, directions: many })).call(
+      'search_tours',
+      JSON.stringify(owner),
+      context,
+    );
+
+    const shown = result.output['directions'] as { direction: string }[];
+    expect(shown.map((one) => one.direction)).toEqual(many.slice(0, 8).map((one) => one.name));
+    expect(result.output['more_directions']).toBe(3);
+    expect(result.output['message']).toContain('more_directions');
+  });
+
+  it('tells the price before the holiday and the New Year missed, heads the list by the direction, and gives no dates of a window over the New Year', async () => {
+"""),
+    ("    expect(definition.description).toContain('status choose_direction');\n",
+     "    expect(definition.description).toContain('status choose_direction');\n"
+     "    expect(definition.description).toContain('в разных городах и курортах');\n"
+     "    expect(definition.description).not.toContain('с курортами (resorts)');\n"),
+    ("    expect(JSON.stringify(properties['direction'])).toContain('«побережье»');\n",
+     "    expect(JSON.stringify(properties['direction'])).toContain('«побережье» — не направление');\n"
+     "    expect(JSON.stringify(properties['direction'])).toContain('also_named');\n"),
+])
+print('edited')
+PY
+pnpm vitest run apps/api/src/ai/ai-tools.spec.ts 2>&1 | grep -E "Tests |Test Files|✗|×" | head -8
+```
+
+Expected: `edited`; FAIL — направлений 11, `more_directions` нет, слов о море и «Одним сообщением» нет. Настоящий вывод: `edited`; `Test Files  1 failed (1)`, `Tests  3 failed | 33 passed (36)` — «asks the direction instead of a list…», «shows the eight cheapest directions at most…», «tells the model of them in the description…».
+
+- [ ] **Step 2: Вопрос, описание, поле**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/ai/ai-tools.ts', [
+    ("import { packageItems, readOfferRaw } from '../search/offer-details.js';\n",
+     "import { DIRECTIONS_SHOWN } from '../search/ai-scope.js';\n"
+     "import { packageItems, readOfferRaw } from '../search/offer-details.js';\n"),
+    ("""      'Направление страны, которое выбрал клиент: direction из ответа search_tours (status choose_direction), как там написано; клиент ответил своими словами («побережье», «где море», курорт) — то из них, о котором он говорит; null — не выбирал',
+""",
+     """      'Направление страны (город или курорт), которое выбрал клиент: direction или also_named из ответа search_tours (status choose_direction), как там написано; клиент назвал район или курорт внутри направления — это направление; «на море», «побережье» — не направление: назови подходящие и спроси; null — не выбирал',
+"""),
+    ("""/** What the model is told when it asks the direction (stage 10, part 3). */
+const DIRECTION_ASK =
+  'Список клиенту не отправлен: найденное — в разных направлениях страны. Одним вопросом назови направления (direction) с курортами и ценой «от» (price_from) и спроси, куда смотрим; ответит — вызови search_tours с теми же условиями и direction.';
+""",
+     """/**
+ * What the model is told when it asks the direction (stage 10, part 3; the owner's question of
+ * 2026-11-18: «Турция на Новый год — куда смотрим?» and a line «Стамбул — от 1 520 EUR» each).
+ */
+const DIRECTION_ASK =
+  'Список клиенту не отправлен: найденное — в разных городах и курортах страны. Одним сообщением: вопрос «куда смотрим?» и по строке на направление в этом порядке — «direction — от price_from» (название латиницей напиши по-русски); more_directions — последней строкой «и ещё N направлений дороже»; курорты и отели внутри направлений не перечисляй. Ответит — вызови search_tours с теми же условиями и direction. «На море», «побережье» — не направление: назови подходящие из directions и спроси, какое.';
+"""),
+    ("""              directions: found.directions.map(directionView),
+""",
+     """              directions: found.directions.slice(0, DIRECTIONS_SHOWN).map(directionView),
+              // The dearer directions beyond those shown: one line, their number.
+              ...(found.directions.length > DIRECTIONS_SHOWN
+                ? { more_directions: found.directions.length - DIRECTIONS_SHOWN }
+                : {}),
+"""),
+    ("а найденное — в разных направлениях (directions): список не отправлен; одним вопросом назови их с курортами (resorts) и ценой от (price_from) и спроси, куда смотрим;",
+     "а найденное — в разных городах и курортах (directions): список не отправлен; одним сообщением назови их с ценой от (price_from) и спроси, куда смотрим (как сказано в message);"),
+])
+print('edited')
+PY
+pnpm vitest run apps/api/src/ai/ai-tools.spec.ts apps/api/src/ai/eval/ai-eval.spec.ts 2>&1 | grep -E "Tests |Test Files" | head -4
+pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-clean
+```
+
+Expected: `edited`; тесты проходят; `types-clean`. Настоящий вывод: `edited`; `Test Files  2 passed (2)`, `Tests  68 passed (68)`; `types-clean`. Prettier свёл одну строку нового теста — в плане исправленный текст; ESLint чист.
+
+- [ ] **Step 3: Коммит**
+
+```bash
+git add -A apps/api
+git commit -q -m "feat(ai): search_tours asks the city or resort in one message — eight at most and the number of the dearer, «на море» is no direction
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: `842c0c2`.
+
+---
+### Task 10: Документы задач 7–9 и итоговая проверка
+
+**Files:**
+- Modify: `docs/superpowers/plans/2026-11-17-stage-10/README.md`, `docs/discovery/11-agency-corrections.md`, `docs/discovery/06-samo-api-reference.md`, `README.md`
+
+- [ ] **Step 1: Документы**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+def between(path, start, end, new):
+    file = Path(path)
+    text = file.read_text()
+    if text.count(start) != 1 or text.count(end) != 1:
+        raise SystemExit(f'{path}: no single place for: {start[:60]} … {end[:60]}')
+    at = text.index(start)
+    file.write_text(text[:at] + new + text[text.index(end, at):])
+
+STAGE = 'docs/superpowers/plans/2026-11-17-stage-10/README.md'
+edit(STAGE, [
+    ("Направление — тур поставщика со всеми турами, с которыми у него общий отель (двойник), курорт или место (`aiScope`); клиент назвал только страну, а найденное — в нескольких направлениях — `status: choose_direction` с ценами «от», без списка,",
+     "Направление — город или курорт: регион города в каталоге поставщика (`supplier_resorts.region_*`, миграция 0054; решение владельца 2026-11-18 «каждый должен идти отдельно» — задачи 7–10 заменили склейку туров задач 2–5), `aiScope`; клиент назвал только страну, а найденное — в нескольких городах и курортах — `status: choose_direction` с ценами «от» (не больше 8, остальные — числом), без списка,"),
+    ("Ветка `stage-10-part-3` (автор плана — Opus 5.5, 2026-11-18; без слияния и выкладки). Миграций нет.\n",
+     "Ветка `stage-10-part-3` (автор плана — Opus 5.5, 2026-11-18; без слияния и выкладки). Миграция `0054_resort_regions` (задачи 7–10).\n"),
+    ("\n## Переносы\n",
+     "\n**Задачи 7–10 — направления по городам и курортам (решение владельца 2026-11-18):** ИТОГИ_7_10\n\n## Переносы\n"),
+    ("| Часть 3 | Живая проверка на сервере: запрос владельца (Турция, Бишкек, «на Новый год», 2 + ребёнок 6 лет) — ожидается вопрос «Стамбул — от …, побережье Анталии (Кемер, Белек, Сиде, Аланья…) — от …» без списка; после «побережье» — список отелей турфирмы с вылетами 26–31.12 (Новый год в поездке), `cheapest_other` — с побережья. В журнале `search done` у Kompas — 2 окна (24–25.12 и 26–31.12) и запросы справочника | Координатор после выкладки |\n",
+     "| Часть 3 | Сразу после выкладки — обновить каталог каждого поставщика, иначе регионов нет и вопроса о направлении не будет (больше 20 % отелей без региона — список, как до части): кнопка «Обновить каталог» в разделе «Поставщики» админки (`POST /api/suppliers/:id/sync`, у Kompas и у Crystal Bay) или ночная синхронизация (`CATALOG_SYNC_CRON` `0 22 * * *`, по UTC). Проверка: в журнале `catalog synced` у поставщика `written.resorts` ≈ числу его городов; запрос `SELECT s.code, count(*) FILTER (WHERE r.region_name IS NOT NULL) AS with_region, count(*) AS towns FROM supplier_resorts r JOIN suppliers s ON s.id = r.supplier_id WHERE r.active GROUP BY s.code;` | Координатор сразу после выкладки |\n"
+     "| Часть 3 | Живая проверка на сервере после обновления каталога: запрос владельца (Турция, Бишкек, «на Новый год», 2 + ребёнок 6 лет) — ожидается вопрос «Турция на Новый год — куда смотрим?» и по строке Стамбул, Алания, Кемер, Сиде, Анталия, Белек с ценой «от» (имена — как у Kompas: «Алания», «Анталия»), без списка; «на море» — снова вопрос или перечень курортов; «Белек» — отели турфирмы Белека с вылетами 26–31.12 (Новый год в поездке), `cheapest_other` — только из Белека. ОАЭ: Дубай и Шарджа — отдельными строками (у Kompas имена латиницей, модель пишет по-русски). Таиланд из Алматы: 8 строк и «и ещё N». В журнале `search done` у Kompas — 2 окна (24–25.12 и 26–31.12) и запросы справочника | Координатор после выкладки |\n"),
+    ("| Часть 3 | Направление — по турам поставщика: тур, в котором продаются отели двух направлений сразу (комбинированный «Стамбул + Анталия»), сольёт их — вопрос не задастся (недостающий вопрос); тур Crystal Bay с латинским названием и курортами, у которого нет ни одного общего отеля-двойника с Kompas, станет отдельным направлением с названием по курорту (лишний пункт вопроса). Проверить на сервере по журналу/выдаче Турции, ОАЭ (Дубай + Шарджа), Таиланда | Координатор после выкладки |\n",
+     "| Часть 3 | ~~Направление — по турам поставщика: комбинированный тур сольёт направления; тур Crystal Bay латиницей станет лишним пунктом~~ | Закрыт задачами 7–10: направление — регион города в каталоге, туры не участвуют |\n"),
+    ("| Часть 3 | Число отелей направления и цена «от» в вопросе — по кандидатам списка (до 3 самых дешёвых предложений отеля, до 600 строк и отели турфирмы), не по всему поиску: число отелей может быть меньше настоящего | Наблюдение |\n",
+     "| Часть 3 | Число отелей направления и цена «от» в вопросе — по кандидатам списка (до 3 самых дешёвых предложений отеля, до 600 строк и отели турфирмы), не по всему поиску: число отелей может быть меньше настоящего | Наблюдение |\n"
+     "| Часть 3 (задачи 7–10) | Где сопоставление имён может ошибиться: разные латинские записи одного места у двух поставщиков, которые `latinKey` не сводит («Fujairah» / «Фуджейра», «Umm Al Quwain» / «Умм-эль-Кайвайн», «Phu Quoc» / «Фукуок») — два пункта вопроса вместо одного, если поставщики пишут регион по-разному и ни одно имя не совпадает; ни одного случая склейки разных мест на данных части не найдено (имя сравнивается целиком). Проверить на сервере ОАЭ и Вьетнам (Kompas + Crystal Bay) после обновления каталога | Координатор после выкладки |\n"
+     "| Часть 3 (задачи 7–10) | Клиенту показывается имя региона, как его пишет поставщик: «Алания», «Анталия» (у владельца в примере — «Аланья», «Анталья»); латиница Kompas по ОАЭ («Dubai», «Sharjah») — модель пишет по-русски по правилу `message`. Если нужно — таблица своих имён направлений в админке | Вопрос владельцу (В-н1) |\n"
+     "| Часть 3 (задачи 7–10) | Регион «не место» (служебный, например «Экскурсионные туры» Kompas в Малайзии) распознаётся по словам (тур, экскурс…, круиз…, комбинир…, программ…, tour, excursion, cruise, combined, programme): его предложения без направления. Другой служебный регион с другими словами станет пунктом вопроса. Проверить на сервере: `SELECT DISTINCT region_name FROM supplier_resorts WHERE region_name IS NOT NULL ORDER BY 1;` | Координатор после выкладки; вопрос владельцу (В-н2) |\n"
+     "| Часть 3 (задачи 7–10) | Порог «регион неизвестен» — 20 % отелей поиска (`UNKNOWN_REGION_SHARE`): выше — вопроса нет, список из всех; ниже — отели без региона в вопрос и в список выбранного направления не входят. Если на сервере у части городов регионов нет (например, у Crystal Bay в какой-то стране) — их отели пропадут из списков после выбора направления | Наблюдение после выкладки |\n"
+     "| Часть 3 (задачи 7–10) | Курорты внутри региона в вопросе не называются (Анталия = Анталия, Кунду, Демре, Лара): клиент, знающий только «Лара», выберет «Анталия» сам или назовёт «Лара» — тогда `matchDirection` найдёт Анталию, если в выдаче есть отель в городе «Лара» | Наблюдение |\n"),
+])
+edit('docs/discovery/11-agency-corrections.md', [
+    ("2. **«Надо ещё спросить, а куда именно в Турции, там же много направлений».** Стамбул и побережье — разный отдых; бот не должен смешивать их в одном списке.\n",
+     "2. **«Надо ещё спросить, а куда именно в Турции, там же много направлений».** Стамбул и побережье — разный отдых; бот не должен смешивать их в одном списке. Решение владельца (2026-11-18): «каждый должен идти отдельно, и другие все тоже» — направления делятся по городам и курортам: Стамбул, Аланья, Кемер, Сиде, Анталья, Белек; Дубай, Шарджа; Пхукет, Паттайя, Бангкок; Шарм-эль-Шейх, Дахаб. Районы внутри города (Султанахмет и Фатих в Стамбуле, Дейра в Дубае, Карон и Патонг на Пхукете) — один город. Вопрос — одним сообщением с ценами «от» по каждому. Данные: у поставщиков SAMO каждый город каталога (`SearchTour_TOWNS`) имеет регион (`region`, `regionKey`), и регионы совпадают с этим делением — проверено на сервере 2026-11-18: Турция из Бишкека — Алания, Анталия, Белек, Кемер, Сиде, Стамбул (17+ районов); ОАЭ — Abu Dhabi, Ajman, Dubai (30+ районов), Fujairah, Ras Al Khaimah, Sharjah, Umm Al Quwain; Таиланд из Алматы — Бангкок, Као Лак, Краби, Паттайя, Пханг Нга, Пхукет, Районг, Хуа Хин; Египет — Дахаб, Шарм-эль-Шейх; Вьетнам из Алматы — Нячанг, Фантьет, Фукуок; Китай — о. Хайнань, Пекин, Чунцин; у Crystal Bay — Фукуок, Пхукет.\n"),
+    ("| Вопрос о направлении внутри страны | Этап 10, часть 3 — решение по умолчанию (предложение координатора, владелец не возразил): бот ищет и, если клиент назвал только страну, а найденное — в разных направлениях (туры поставщика: Стамбул и побережье Анталии), спрашивает одним вопросом с ценами «от» вместо смешанного списка; назвал курорт или уже выбрал — не спрашивает |\n",
+     "| Вопрос о направлении внутри страны | Этап 10, часть 3 (задачи 7–10, решение владельца 2026-11-18): направление — город или курорт (регион города в каталоге поставщика, миграция 0054); бот ищет и, если клиент назвал только страну, а найденное — в нескольких городах и курортах, спрашивает одним сообщением с ценами «от» (не больше 8, остальные — «и ещё N дороже») вместо смешанного списка; назвал курорт, район или уже выбрал — не спрашивает; «на море» — не направление, бот называет курорты и спрашивает. После выкладки нужно обновить каталог поставщиков — до этого вопроса нет |\n"),
+])
+REFERENCE = 'docs/discovery/06-samo-api-reference.md'
+edit(REFERENCE, [
+    ("| `region` / `regionAlt` | строка | регион |\n| `regionKey` | число | id региона |\n",
+     "| `region` / `regionAlt` | строка | регион (у Kompas — по-русски / латиницей, у ОАЭ — латиницей в обоих); с этапа 10, часть 3 — направление поиска AI, `supplier_resorts.region_*` |\n| `regionKey` | число | id региона |\n"),
+    ("## 13. Туры как направления и окна Нового года (этап 10, часть 3, 2026-11-18)\n",
+     "## 13. Регионы городов как направления и окна Нового года (этап 10, часть 3, 2026-11-18)\n"),
+])
+between(REFERENCE,
+    "- В ответе `SearchTour_PRICES` у каждой цены — тур поставщика (`tour`, `tourKey`), город (`town`, `townKey`).",
+    "- Страница поиска (`PARTITION_PRICE=32`)",
+    """- Каждый город `SearchTour_TOWNS` имеет регион: `region`, `regionAlt`, `regionKey` (проверено на сервере координатором 2026-11-18, только чтение; живая фикстура `apps/api/test/fixtures/samo/kompas/SearchTour_TOWNS.json`). Регион — это город или курорт, районы и посёлки — его города: Kompas, Турция из Бишкека — Алания#46, Анталия#33 (Анталия, Демре, Кунду), Белек#44, Кемер#47 (Кемер, Бельдиби), Сиде#45, Стамбул#104 (Аксарай, Лалели, Султанахмет, Фатих, Таксим, Шишли и др. — 20+); ОАЭ — Abu Dhabi#67, Ajman#68, Dubai#66 (30+ районов), Fujairah#70, Ras Al Khaimah#71, Sharjah#65, Umm Al Quwain#72 (латиницей); Таиланд из Алматы — Бангкок#111, Као Лак#468, Краби#137, Паттайя#110, Пханг Нга#515, Пхукет#128, Районг#618, Хуа Хин#184; Египет — Дахаб#472, Шарм-эль-Шейх#160; Вьетнам из Алматы — Нячанг#117, Фантьет#119, Фукуок#124; Китай — о. Хайнань#113, Пекин#194, Чунцин#952; Малайзия — Куала Лумпур#23, Лангкави#25 и служебный «Экскурсионные туры#781»; Индонезия — Бали#21. Crystal Bay: Вьетнам — Фукуок#2256 (8 городов, названия иначе, чем у Kompas), Таиланд — Пхукет#1877 (один город). В строке цены `SearchTour_PRICES` региона нет — только `town`, `townKey`.
+- Использование (этап 10, часть 3, задачи 7–10; решение владельца 2026-11-18 — «каждый город и курорт отдельно»): адаптер читает регион города (`samoNames`: русское — `region_name`, латинское — `region_latin_name`; нет имени или id — нет региона), синхронизация каталога пишет его в `supplier_resorts` (миграция 0054). Направление поиска AI (`search/ai-scope.ts`) — регион города предложения; регионы двух поставщиков с общим именем (русским — без регистра, `ё`, `ь`/`ъ`, «ия» = «я»; латинским; русским, записанным латиницей, — `latinKey`) — одно направление. Регион со словами «тур», «экскурс…», «круиз…», «комбинир…», «программ…» (и латинскими) — не место, без направления. Туры поставщика (`tour`) направление больше не определяют (так было в задачах 2–5 части: «TR: Стамбул из Бишкека (GDS)» и «TR: Анталия из Бишкека (…)» — два направления на всю Турцию).
+""")
+edit('README.md', [
+    ("клиент назвал только страну, а найденное — в нескольких направлениях (тур поставщика с турами общих отелей, курортов и мест) — вопрос `choose_direction` с ценами «от» без списка, до изучения отелей семьи;",
+     "клиент назвал только страну, а найденное — в нескольких городах и курортах (регион города в каталоге поставщика, `supplier_resorts.region_*`, миграция 0054; больше 20 % отелей без региона — вопроса нет) — вопрос `choose_direction` с ценами «от» без списка (не больше 8 направлений, остальные — `more_directions`), до изучения отелей семьи;"),
+    ("`supplier_routes` (какие страны продаются из какого города), `supplier_resorts`, `supplier_meals`",
+     "`supplier_routes` (какие страны продаются из какого города), `supplier_resorts` (с регионом города — `region_external_id`, `region_name`, `region_latin_name`: направление поиска AI, этап 10, часть 3), `supplier_meals`"),
+])
+print('edited')
+PY
+```
+
+Expected: `edited`. Настоящий вывод: `edited`. `ИТОГИ_7_10` после полной проверки заменён текстом итогов в карте этапа.
+
+- [ ] **Step 2: Полная проверка**
+
+Run: `pnpm check` (один раз), затем `pnpm build`, если сборка в `check` не дошла.
+
+Expected: код 0 или разобранные падения. Настоящий вывод: `pnpm check` — типы, ESLint и Prettier чисты; `Test Files  3 failed | 490 passed (493)`, `Tests  3 failed | 5067 passed (5070)`: известный тайминговый `samo-prices.spec.ts › a large answer` (343 мс при пределе 250 под нагрузкой) и два настоящих — `hotel-tables.int-spec.ts › runs again over a migrated database` (миграций от `0040_hotels` стало 15) и `samo-reference.spec.ts › SearchTour_TOWNS` (у строки города теперь `region`, `regionAlt`, `regionKey`) — исправлены шагом 3; отдельно все три файла — `Tests  105 passed (105)`. Сборка в `check` не дошла (после тестов) — `pnpm build` отдельно: код 0, `check-no-eval: 44 chunks load without new Function()`. Тестов было 5 062, стало 5 070 (+8: задача 7 +4, задача 8 +3 — `ai-scope.spec.ts` 21 → 20, `search-scope.int-spec.ts` 10 → 14, задача 9 +1).
+
+- [ ] **Step 3: Два теста, упавшие в полной проверке из-за миграции 0054 и региона в строке города**
+
+`hotel-tables.int-spec.ts` считает миграции от `0040_hotels` (14 → 15), `samo-reference.spec.ts` читает строки `SearchTour_TOWNS` из примера документации схемой `TownSchema`, у которой теперь есть `region`, `regionAlt`, `regionKey`.
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/test/hotel-tables.int-spec.ts', [
+    ("    expect(reopened).toBe(14);\n", "    expect(reopened).toBe(15);\n"),
+    ("    expect(again).toEqual({ applied: 14 });\n", "    expect(again).toEqual({ applied: 15 });\n"),
+])
+edit('apps/api/src/suppliers/samo/samo-reference.spec.ts', [
+    ("""  it('SearchTour_TOWNS (onlinest:api:searchtour:towns)', () => {
+    expect(rows(TownSchema, fixture('SearchTour_TOWNS'))).toEqual([
+      { id: '14', name: 'Abu-Dhabi', nameAlt: 'Абу Даби' },
+      { id: '5', name: 'Antalya', nameAlt: 'Анталия' },
+      { id: '4302', name: 'Belek', nameAlt: 'Белек' },
+      { id: '6', name: 'Kemer', nameAlt: 'Кемер' },
+    ]);
+""",
+     """  it('SearchTour_TOWNS (onlinest:api:searchtour:towns): the region of each town (stage 10, part 3)', () => {
+    const region = (name: string, nameAlt: string, key: string) => ({
+      region: name,
+      regionAlt: nameAlt,
+      regionKey: key,
+    });
+    expect(rows(TownSchema, fixture('SearchTour_TOWNS'))).toEqual([
+      {
+        id: '14',
+        name: 'Abu-Dhabi',
+        nameAlt: 'Абу Даби',
+        ...region('Abu-Dhabi', 'Абу Даби', '14'),
+      },
+      { id: '5', name: 'Antalya', nameAlt: 'Анталия', ...region('Antalya', 'Анталия', '6') },
+      { id: '4302', name: 'Belek', nameAlt: 'Белек', ...region('Antalya', 'Анталия', '6') },
+      { id: '6', name: 'Kemer', nameAlt: 'Кемер', ...region('Kemer', 'Кемер', '7') },
+    ]);
+"""),
+])
+print('edited')
+PY
+pnpm vitest run apps/api/test/hotel-tables.int-spec.ts apps/api/src/suppliers/samo/samo-reference.spec.ts apps/api/src/suppliers/samo/samo-prices.spec.ts 2>&1 | grep -E "Tests |Test Files" | head -4
+pnpm exec prettier --check apps/api/test/hotel-tables.int-spec.ts apps/api/src/suppliers/samo/samo-reference.spec.ts | tail -1
+git add -A apps/api
+git commit -q -m "test: the migration of the regions in the count of hotel-tables, the region in the rows of SearchTour_TOWNS
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Expected: `edited`; тесты проходят; Prettier чист. Настоящий вывод: `edited`; `Test Files  3 passed (3)`, `Tests  105 passed (105)` (с `samo-prices.spec.ts` — тайминговый тест прошёл отдельно); Prettier свёл строку Абу-Даби на несколько строк — в плане исправленный текст, коммит дополнен (`--amend`) до хеша в итогах
+
+- [ ] **Step 4: Сверка файлов**
+
+```bash
+node "/Users/gulbadam/Desktop/Own/untitled folder/.superpowers/stage3-wip/plan-tools/check-files.mjs" docs/superpowers/plans/2026-11-17-stage-10/03-direction-new-year-meal.md .
+```
+
+Expected: `0 problem(s)`. Настоящий вывод: `same` у `ai-scope.spec.ts`, `ai-scope.ts`, `search-scope.int-spec.ts`, `0054_resort_regions.sql`; `4 files, 0 problem(s)`.
+
+- [ ] **Step 5: Коммит плана и документов**
+
+```bash
+git add docs README.md
+git commit -q -m "docs: stage 10 part 3 — the directions are the cities and resorts of the suppliers' catalogs
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: хеш этого коммита — в `git log` (в нём сам план).
+
 ## Исправления проверки (шаг 3)
 
 Внесено в код и в текст этого плана (коммиты `fix: review of part 3 of stage 10 …`): З1 — при `new_year` запрос отелей турфирмы уходит только в окно праздника (`agencyFrom`), тест с двумя окнами и запасом 2; З2 — `aiScope` ищет выбранное направление среди всех предложений, у направления без новогодних вылетов — список «до праздника» с `new_year_missed`; З3 — `canSpanNewYear`: `new_year` с окном, не способным вместить новогоднюю ночь (январь), не применяется (поиск, `#aiPage`, мир `ai-eval`); З4 — слова в скобках тура входят в сопоставление направления, описание поля `direction`; З5 — строка в описание `search_tours`; З6 — `before_new_year` сравнивается с самым дешёвым новогодним вариантом направления; З7 — «от» и число отелей в вопросе без отелей «только для взрослых» и отложенных в конец (`listableOffers`, `listableDirection`); З8 — `tourPlace`: «Dynamic TR: …», слово `block`/`gds`; З9 — тест `ru-80`: «побережье», переданное как есть, вопрос задаёт заново (слово в `chosenWords` не добавлено: основной сценарий ждёт список); З10 — не ошибка, кода нет.
@@ -2997,10 +5780,22 @@ git log --oneline -1 | cut -c1-7
 5. Задача 5: Prettier в трёх местах; проверка аргументов `ru-81` упрощена.
 6. Задача 6: известный нестабильный `samo-prices › a large answer` упал под нагрузкой, отдельно прошёл; `pnpm build` отдельно.
 7. Питание по умолчанию (изменение 3 задания) не сделано — перенос с предложением в карте этапа.
+8. Задача 7, шаг 1: в `migrate.int-spec.ts` строк `[{ count: '54' }]` четыре, а не пять — скрипт остановился после трёх файлов; в плане исправлено на 4, правленые файлы возвращены `git checkout`, шаг запущен заново (код задачи не применялся дважды).
+9. Задача 8: в последнем тесте `search-scope.int-spec.ts` у Белека два отеля (Coast Palace двух поставщиков: сопоставление двойников в тесте не запускается, ключи разные) — ожидание и комментарий исправлены.
+10. Задачи 8–9: Prettier переносил четыре строки — в плане исправленный текст.
+11. Задачи 7–10 написаны и применены на ветке после исправлений проверки (`dbb8b46`), не от нового `main`: `main` с тех пор получил только документы (по заданию координатора ветку не переносить); `docs/discovery/11-agency-corrections.md` из `main` (пункт 2 с решением владельца) внесён в задаче 10 правкой.
 
 ## Вопросы владельцу
 
-- В1. Вопрос о направлении сделан по предложению координатора (владелец не возразил): бот ищет и, если клиент назвал только страну, а найденное — в разных направлениях, спрашивает одним вопросом с ценами «от». Подтвердить.
+- В1. **Закрыт решением владельца 2026-11-18 (задачи 7–10: направления — города и курорты).** Вопрос о направлении сделан по предложению координатора (владелец не возразил): бот ищет и, если клиент назвал только страну, а найденное — в разных направлениях, спрашивает одним вопросом с ценами «от». Подтвердить.
 - В2. «До праздника заметно дешевле» — порог 10 % от самой дешёвой новогодней цены того же направления (после проверки; раньше — списка). Устраивает ли порог и сравнение с новогодним вариантом, а не со списком отелей турфирмы?
 - В3. Питание по умолчанию (перенос): настройка «страна (места): питание» с умолчанием «Турция (Анталия, Кемер, Белек, Сиде, Аланья, Лара, Манавгат): AI, UAI»; остальные направления — как сейчас (самое дешёвое, «без питания» в конце, без требования «не ниже завтрака»). Подходит ли такой вид и безопасное умолчание для остальных?
 - В4. Клиент выбрал направление, у которого нет вылетов с Новым годом в поездке. Показывать вылеты этого направления «до праздника» со словами «Новый год будет дома» (сделано) или предлагать другое направление?
+
+Вопросы задач 7–10 (безопасный вариант по умолчанию уже сделан):
+
+- В-н1. Имена направлений — как у поставщика: «Алания», «Анталия» (в примере владельца — «Аланья», «Анталья»); у ОАЭ Kompas пишет латиницей («Dubai», «Sharjah») — модель пишет клиенту по-русски. По умолчанию — так. Нужна ли таблица своих имён направлений в админке?
+- В-н2. Служебные регионы («Экскурсионные туры» Kompas в Малайзии) — не направление, их отели в вопрос не входят и после выбора направления не показываются (распознаются по словам «тур», «экскурсии», «круиз», «комбинированные», «программа»). По умолчанию — так. Показывать ли такие туры отдельной строкой вопроса («Экскурсионные туры — от …»)?
+- В-н3. Порог «регионы неизвестны» — 20 % отелей поиска: выше — вопроса нет, смешанный список (как до части). По умолчанию — так.
+- В-н4. Ответ «на море», «побережье» — не направление: бот называет курорты у моря из вопроса и спрашивает, какой (сделано). Или считать «побережье Турции» набором курортов (Алания, Кемер, Сиде, Анталия, Белек) и показывать их вместе одним списком?
+- В-н5. В вопросе — не больше 8 направлений (самые дешёвые) и строка «и ещё N направлений дороже». По умолчанию — 8.
