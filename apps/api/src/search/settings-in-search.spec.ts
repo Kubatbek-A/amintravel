@@ -1,3 +1,4 @@
+import { parseDirectionNames } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   aiScope,
@@ -5,6 +6,8 @@ import {
   customerRegion,
   directionsOf,
   matchDirection,
+  namesPlaceStrictly,
+  placesSaid,
   type ResortRegion,
   type ScopeFacts,
 } from './ai-scope.js';
@@ -106,10 +109,15 @@ describe('the choice of the list by the settings (stage 10, part 11)', () => {
     ];
     const region = { name: 'Phu Quoc', latinName: null };
     expect(customerRegion([], region)).toBe(region);
-    expect(customerRegion(names, region)).toEqual({ name: 'Фукуок', latinName: 'Phu Quoc' });
+    expect(customerRegion(names, region)).toEqual({
+      name: 'Фукуок',
+      latinName: 'Phu Quoc',
+      supplierName: 'Phu Quoc',
+    });
     expect(customerRegion(names, { name: 'Дубай', latinName: 'Dubai' })).toEqual({
       name: 'ОАЭ',
       latinName: 'Dubai',
+      supplierName: 'Дубай',
     });
 
     const rename = (one: ResortRegion) => customerRegion(names, one);
@@ -138,5 +146,40 @@ describe('the choice of the list by the settings (stage 10, part 11)', () => {
     );
     expect(matchDirection(after, 'Дубай')?.name).toBe('ОАЭ');
     expect(matchDirection(after, 'в Шардже')?.name).toBe('ОАЭ');
+  });
+});
+
+describe('the agency’s names of the directions where a place is compared (stage 10, part 12)', () => {
+  it('compares a place said with the suppliers’ names of it too', () => {
+    const names = parseDirectionNames('Phu Quoc = Фукуок\nPhú Quốc = Фукуок\nDubai = Дубай').names;
+    expect(placesSaid(names, 'Фукуок')).toEqual(['Фукуок', 'Phu Quoc', 'Phú Quốc']);
+    expect(placesSaid(names, 'Нячанг')).toEqual(['Нячанг']);
+    expect(placesSaid([], 'Фукуок')).toEqual(['Фукуок']);
+    // «Фукуок» names no town of the catalogs; «Phu Quoc» does.
+    expect(namesPlaceStrictly('Фукуок', ['Duong Dong', 'Phu Quoc'])).toBe(false);
+    expect(
+      placesSaid(names, 'Фукуок').some((one) => namesPlaceStrictly(one, ['Duong Dong', 'Phu Quoc'])),
+    ).toBe(true);
+  });
+
+  it('keeps a Cyrillic name of a region renamed for the rules, not for the customer', () => {
+    const names = parseDirectionNames('Нячанг = Нья Чанг').names;
+    const region: ResortRegion = { name: 'Нячанг', latinName: null };
+    expect(customerRegion(names, region)).toEqual({
+      name: 'Нья Чанг',
+      latinName: null,
+      supplierName: 'Нячанг',
+    });
+    const rename = (one: ResortRegion) => customerRegion(names, one);
+    const vietnam = [placed('a', 'Нячанг', 100), placed('b', 'Phu Quoc', 90)];
+    const directions = directionsOf(vietnam, factsOf(rename));
+    const nhaTrang = directions.find((one) => one.name === 'Нья Чанг')!;
+    expect(nhaTrang.names).toEqual(['Нья Чанг']);
+    expect(nhaTrang.sourceNames).toEqual(['Нячанг']);
+    // A rule of the meal written with the supplier's name, and with the customer's.
+    expect(matchDirection(directions, 'Нячанг')?.name).toBe('Нья Чанг');
+    expect(matchDirection(directions, 'Нья Чанг')?.name).toBe('Нья Чанг');
+    // A region not renamed has none.
+    expect(directions.find((one) => one.name === 'Phu Quoc')).not.toHaveProperty('sourceNames');
   });
 });

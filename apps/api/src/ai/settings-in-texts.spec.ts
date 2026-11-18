@@ -121,7 +121,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
     expect(changed).not.toContain('Бишкек');
     expect(starsFrom(4)).toEqual([4, 5]);
     expect(starsFrom(5)).toEqual([5]);
-    expect(starsFrom(1)).toEqual([1, 2, 3, 4, 5]);
+    // Stage 10, part 12: «от 1» is any stars — the hotels of none too.
+    expect(starsFrom(1)).toEqual([]);
+    expect(starsFrom(2)).toEqual([2, 3, 4, 5]);
     expect([starsWords(4), starsWords(3), starsWords(5)]).toEqual(['4–5★', '3–5★', '5★']);
   });
 

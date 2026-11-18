@@ -34,6 +34,7 @@ import {
   cheaperBefore,
   customerPlaceName,
   customerRegion,
+  placesSaid,
   type Direction,
   mealRulesOf,
   type ResortRegion,
@@ -397,7 +398,19 @@ export class SearchService {
    * country of a direction the model passed as the country): SearchCatalog.countriesOfPlace.
    */
   async countriesOfPlace(place: string): Promise<string[]> {
-    return this.catalog.countriesOfPlace(place, await this.suppliers.searchable());
+    return this.catalog.countriesOfPlace(
+      await this.#placesSaid(place),
+      await this.suppliers.searchable(),
+    );
+  }
+
+  /**
+   * A place said and the suppliers' names of it by `search.directionNames` (stage 10, part 12:
+   * placesSaid — «Фукуок» is «Phu Quoc» of the catalogs).
+   */
+  async #placesSaid(said: string): Promise<string[]> {
+    const names = await settingOf(this.settings, 'search.directionNames');
+    return placesSaid(parseDirectionNames(names.names).names, said);
   }
 
   async search(query: SearchQuery, options: SearchOptions = {}): Promise<AiSearchResponse> {
@@ -645,7 +658,7 @@ export class SearchService {
     // when its towns are known.
     let towns: Map<string, string[]> | undefined;
     if (placeKey !== '' && query.resorts.length === 0) {
-      towns = await this.catalog.resortsOfPlace(placeKey, match.plans);
+      towns = await this.catalog.resortsOfPlace(await this.#placesSaid(placeKey), match.plans);
       if (towns.size === 0) {
         if (direction !== '') return none;
         towns = undefined;

@@ -231,14 +231,16 @@ export class SearchCatalog {
    * none when `place` is the name of a switched-on country of the catalogs, as written or spelled
    * loosely; else the countries whose switched-on towns, or the regions of them, it names
    * (namesPlaceStrictly, word for word: «Хайнань» is Kompas's region «о. Хайнань»). Each country once, as distinctNames
-   * writes it.
+   * writes it. Several names (stage 10, part 12: the place said and the suppliers' names of it,
+   * placesSaid) — any of them.
    */
   async countriesOfPlace(
-    place: string,
+    place: string | readonly string[],
     suppliers: readonly SearchableSupplier[],
   ): Promise<string[]> {
     const ids = suppliers.map(({ supplier }) => supplier.id);
-    if (ids.length === 0 || place.trim() === '') return [];
+    const places = (typeof place === 'string' ? [place] : place).filter((one) => one.trim() !== '');
+    if (ids.length === 0 || places.length === 0) return [];
     const [countries, towns] = await Promise.all([
       this.db
         .select({
@@ -261,18 +263,16 @@ export class SearchCatalog {
         .from(supplierResorts)
         .where(and(inArray(supplierResorts.supplierId, ids), sql`${supplierResorts.active}`)),
     ]);
-    const wanted = looseName(place);
-    if (countries.some((row) => isLooselyNamed(row, wanted))) return [];
+    const wanted = places.map(looseName);
+    if (countries.some((row) => wanted.some((one) => isLooselyNamed(row, one)))) return [];
     const placed = new Set(
       towns
-        .filter((town) =>
-          namesPlaceStrictly(
-            place,
-            [town.name, town.latinName, town.regionName, town.regionLatinName].filter(
-              (name) => name !== null,
-            ),
-          ),
-        )
+        .filter((town) => {
+          const names = [town.name, town.latinName, town.regionName, town.regionLatinName].filter(
+            (name) => name !== null,
+          );
+          return places.some((one) => namesPlaceStrictly(one, names));
+        })
         .map((town) => resortKey(town.supplierId, town.countryId)),
     );
     return distinctNames(
@@ -284,14 +284,15 @@ export class SearchCatalog {
   /**
    * The resorts of `plans`' countries that `place` names (stage 10, part 9: the direction of an
    * empty search; namesPlaceStrictly of a town or its region), as each supplier's ids; a supplier
-   * with none has no entry.
+   * with none has no entry. Several names (stage 10, part 12: placesSaid) — any of them.
    */
   async resortsOfPlace(
-    place: string,
+    place: string | readonly string[],
     plans: readonly SupplierPlan[],
   ): Promise<Map<string, string[]>> {
     const found = new Map<string, string[]>();
-    if (plans.length === 0 || place.trim() === '') return found;
+    const places = (typeof place === 'string' ? [place] : place).filter((one) => one.trim() !== '');
+    if (plans.length === 0 || places.length === 0) return found;
     const rows = await this.db
       .select({
         supplierId: supplierResorts.supplierId,
@@ -322,7 +323,7 @@ export class SearchCatalog {
       const names = [row.name, row.latinName, row.regionName, row.regionLatinName].filter(
         (name) => name !== null,
       );
-      if (!namesPlaceStrictly(place, names)) continue;
+      if (!places.some((one) => namesPlaceStrictly(one, names))) continue;
       found.set(row.supplierId, [...(found.get(row.supplierId) ?? []), row.externalId]);
     }
     return found;

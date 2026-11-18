@@ -801,9 +801,12 @@ function departureNote(asked: string, city: string, why: 'not_sold' | 'failed'):
  * `search.defaultStars` to 5 (stage 10, part 11).
  */
 const DEFAULT_STARS_FROM = SETTINGS['search.defaultStars'].default;
-/** The stars from `from` to 5: [4, 5] of 4. */
+/**
+ * The stars from `from` to 5: [4, 5] of 4. Of 1 — none (stage 10, part 12): every hotel, those of
+ * no stars too, and no «если таких нет — любые» to widen.
+ */
 export const starsFrom = (from: number): number[] =>
-  Array.from({ length: Math.max(0, 6 - from) }, (_, at) => from + at);
+  from <= 1 ? [] : Array.from({ length: Math.max(0, 6 - from) }, (_, at) => from + at);
 /** «4–5★» of 4, «5★» of 5: the stars of a search without them named, as the tools say them. */
 export const starsWords = (from: number): string => (from >= 5 ? '5★' : `${from}–5★`);
 

@@ -28,6 +28,11 @@ import { normalizeName, spansNewYear } from './search-plan.js';
 export interface ResortRegion {
   name: string;
   latinName: string | null;
+  /**
+   * Renamed by `search.directionNames` (stage 10, part 12): the supplier's name of the region, for
+   * the comparison only (a rule of `search.defaultMeals` written with it) — never shown.
+   */
+  supplierName?: string;
 }
 
 /** What the scope reads of an offer. */
@@ -64,6 +69,11 @@ export interface Direction<T> {
   name: string;
   /** Every name of its region — of each supplier, in Russian and in Latin —, `name` first. */
   names: string[];
+  /**
+   * The suppliers' names of its regions renamed by `search.directionNames` (stage 10, part 12):
+   * what the customer's words and the rules are compared with too; never shown. None — absent.
+   */
+  sourceNames?: string[];
   /** The resorts of its offers, those of most hotels first. */
   resorts: string[];
   /** How many hotels it has. */
@@ -248,6 +258,19 @@ export function customerPlaceName(
 }
 
 /**
+ * What a place said is compared with (stage 10, part 12: «Phu Quoc = Фукуок» — the model passes
+ * «Фукуок», the catalogs know «Phu Quoc»): `said`, then the supplier's name of every pair of
+ * `search.directionNames` whose name for the customer it is (namesAgree), each once.
+ */
+export function placesSaid(names: readonly DirectionName[], said: string): string[] {
+  const all = [said];
+  for (const one of names) {
+    if (namesAgree(one.customer, said) && !all.includes(one.supplier)) all.push(one.supplier);
+  }
+  return all;
+}
+
+/**
  * The region of a town as the customer is told it (stage 10, part 11: `search.directionNames`): the
  * name of the setting, the supplier's kept as the Latin one when the region has none — the
  * direction is found by both, and regions of one name for the customer are one direction
@@ -265,6 +288,8 @@ export function customerRegion(
   return {
     name: named,
     latinName: region.latinName ?? (CYRILLIC.test(region.name) ? null : region.name),
+    // Stage 10, part 12: a Cyrillic name of no Latin one was lost — a rule of the meal named by it.
+    supplierName: region.name,
   };
 }
 
@@ -383,11 +408,21 @@ export function directionsOf<T>(
     const names = byHotels(spellings, normalizeName);
     const russian = names.find((name) => CYRILLIC.test(name));
     const name = russian ?? names[0]!;
+    // The suppliers' names of the regions renamed (stage 10, part 12), those not among `names`.
+    const shown = new Set(names.map(normalizeName));
+    const sourceNames = [
+      ...new Set(
+        all.flatMap(({ facts }) =>
+          facts.region!.supplierName === undefined ? [] : [facts.region!.supplierName],
+        ),
+      ),
+    ].filter((one) => !shown.has(normalizeName(one)));
     let cheapest = all[0]!;
     for (const one of all) if (one.facts.price < cheapest.facts.price) cheapest = one;
     return {
       name,
       names: [name, ...names.filter((one) => one !== name)],
+      ...(sourceNames.length === 0 ? {} : { sourceNames }),
       resorts: byHotels(
         all.map(({ facts }) => ({ name: facts.resort, hotel: facts.hotel })),
         loose,
@@ -508,8 +543,8 @@ export function matchDirection<T>(
   for (const direction of directions) {
     // A name of the direction outweighs a resort of another («Кемер»: the direction Kemer, not the
     // town Kemer of Antalya at another supplier; «Као Лак»: the region, not the town of Phang Nga).
-    const found =
-      hits([...direction.names, ...direction.resorts]) + hits(direction.names) * NAME_WEIGHT;
+    const own = [...direction.names, ...(direction.sourceNames ?? [])];
+    const found = hits([...own, ...direction.resorts]) + hits(own) * NAME_WEIGHT;
     if (found > most) {
       best = direction;
       most = found;

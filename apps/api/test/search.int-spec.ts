@@ -58,6 +58,8 @@ interface SearchSettings {
   'search.priorityPlaces': number;
   'search.studyHotels': number;
   'business.kgsRates': KgsRates;
+  /** Stage 10, part 12: the agency's names of the directions; none — absent (its default). */
+  'search.directionNames'?: { names: string };
 }
 const DEFAULTS: SearchSettings = {
   'search.cacheMinutes': 0,
@@ -1250,6 +1252,14 @@ describe('SearchService', () => {
       for (const place of ['Куба', 'Корея', 'Южная Корея', 'Индия', 'Бали']) {
         expect(await service.countriesOfPlace(place)).toEqual([]);
       }
+    });
+
+    it('finds a place by the agency’s name of it too (stage 10, part 12: search.directionNames)', async () => {
+      expect(await serviceWith().countriesOfPlace('Хайнаньдао')).toEqual([]);
+      const named = serviceWith({ 'search.directionNames': { names: 'Hainan = Хайнаньдао' } });
+      expect(await named.countriesOfPlace('Хайнаньдао')).toEqual(['Китай']);
+      // A country of its own name stays none.
+      expect(await named.countriesOfPlace('Китай')).toEqual([]);
     });
   });
 
