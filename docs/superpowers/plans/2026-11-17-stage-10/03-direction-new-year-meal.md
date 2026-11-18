@@ -847,3 +847,739 @@ git log --oneline -1 | cut -c1-7
 ```
 
 Настоящий вывод: ХЕШ_2.
+
+---
+### Task 3: Поиск AI: окна Нового года, направление до изучения и выбора модели
+
+**Files:**
+- Create: `apps/api/test/search-scope.int-spec.ts`
+- Modify: `apps/api/src/search/search.service.ts`
+
+Порядок в `#aiPage`: кандидаты поиска (как прежде, с отелями турфирмы) → `aiScope` (Новый год, направление) → если нужен вопрос — ответ без списка, **до** изучения отелей семьи (`OfferStudy`) и до кандидатов выбора модели; иначе изучение, места и `cheapest_other` — только по предложениям выбранного направления. Запрос отелей турфирмы (часть 2) идёт раньше, при ответе окна поставщика: он нужен для цен «от» в вопросе (побережье Антальи в случае владельца — это в том числе отели турфирмы), а второй вызов `search_tours` с направлением берёт тот же поиск из кэша (`search.cacheMinutes`; ключ не зависит от направления) — без повторных запросов.
+
+- [ ] **Step 1: Написать падающий тест**
+
+Создайте `apps/api/test/search-scope.int-spec.ts`:
+
+```ts
+import type { KgsRates, SearchQuery } from '@amin/contracts';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { inArray } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { Db } from '../src/db/client.js';
+import { DATABASE } from '../src/db/database.module.js';
+import { priorityHotels, searches, suppliers } from '../src/db/schema.js';
+import { HotelLinks } from '../src/hotels/hotel-links.js';
+import { HotelMatches } from '../src/hotels/hotel-matches.js';
+import { KompasPages } from '../src/hotels/kompas-pages.js';
+import { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';
+import type { OfferStudy } from '../src/search/offer-study.js';
+import { SearchCatalog } from '../src/search/search-catalog.js';
+import { SearchStore } from '../src/search/search-store.js';
+import {
+  type AiSearchResults,
+  type SearchLogger,
+  type SearchOptions,
+  SearchService,
+} from '../src/search/search.service.js';
+import type { SettingsService } from '../src/settings/settings.service.js';
+import { SuppliersService } from '../src/suppliers/suppliers.service.js';
+import { createTestApp } from './support/create-test-app.js';
+import { FakeSamoServer, type FakeSamoRequest } from './support/fake-samo-server.js';
+import {
+  clearSearchCatalog,
+  daysFromToday,
+  pricesAnswer,
+  type ScriptedPrice,
+  type SearchSuppliers,
+  seedSearchCatalog,
+} from './support/search-catalog.js';
+
+const KOMPAS_TOKEN = 'fake-samo-token-scope-kompas';
+const CRYSTAL_TOKEN = 'fake-samo-token-scope-crystal';
+
+interface SearchSettings {
+  'search.cacheMinutes': number;
+  'search.maxRequestsPerSearch': number;
+  'search.supplierConcurrency': number;
+  'search.priorityPlaces': number;
+  'search.studyHotels': number;
+  'business.kgsRates': KgsRates;
+}
+const DEFAULTS: SearchSettings = {
+  'search.cacheMinutes': 0,
+  'search.maxRequestsPerSearch': 6,
+  'search.supplierConcurrency': 2,
+  'search.priorityPlaces': 20,
+  'search.studyHotels': 12,
+  'business.kgsRates': { USD: 87.5 },
+};
+
+const ISTANBUL = 'TR: Стамбул из Бишкека (GDS)';
+const COAST = 'TR: Анталия из Бишкека (GDS: Pegasus Airlines прямой рейс)';
+/** The owner's dialogue of 2026-11-18, made smaller: Istanbul cheaper than the coast. */
+const HOTELS: ScriptedPrice[] = [
+  {
+    hotelKey: '3001',
+    hotel: 'Kompas Old City',
+    price: 900,
+    fields: { tour: ISTANBUL, town: 'Султанахмет', townKey: '53' },
+  },
+  {
+    hotelKey: '3002',
+    hotel: 'Kompas Bosphorus',
+    price: 950,
+    fields: { tour: ISTANBUL, town: 'Султанахмет', townKey: '53' },
+  },
+  {
+    hotelKey: '3010',
+    hotel: 'Kompas Kemer Beach',
+    price: 1_200,
+    fields: { tour: COAST, town: 'Кемер', townKey: '51' },
+  },
+  {
+    hotelKey: '3011',
+    hotel: 'Kompas Belek Palace',
+    price: 1_400,
+    fields: { tour: COAST, town: 'Белек', townKey: '54' },
+  },
+];
+/** The year of the next New Year whose 24th of December has not come. */
+const YEAR = (() => {
+  const today = daysFromToday(0);
+  const year = Number(today.slice(0, 4));
+  return today < `${year}-12-24` ? year : year + 1;
+})();
+const BEFORE = `${YEAR}1224`;
+const OVER = `${YEAR}1226`;
+
+/**
+ * Kompas: a window departing before the holiday answers at the prices of HOTELS, the window of
+ * the New Year dearer by 300 (`over`: none of it, when it has nothing).
+ */
+const kompasPrices = (params: Record<string, string>, over: readonly ScriptedPrice[] = HOTELS) =>
+  pricesAnswer(
+    params,
+    params['CHECKIN_BEG'] === OVER
+      ? over.map((hotel) => ({ ...hotel, price: hotel.price + 300 }))
+      : HOTELS,
+  );
+
+/**
+ * What the AI's list of a search is made of (stage 10, part 3: the owner's dialogue of 2026-11-18
+ * — «Турция на Новый год» listed five hotels of Istanbul back before the holiday): the windows of
+ * the New Year, the trips that hold it, and the direction of the country asked before the study
+ * of the hotels and the candidates of the model's choice.
+ */
+describe('the AI’s search over the New Year and the directions of a country', () => {
+  let kompasFake: FakeSamoServer;
+  let crystalFake: FakeSamoServer;
+  let app: NestFastifyApplication;
+  let db: Db;
+  let ids: SearchSuppliers;
+  const studied: string[][] = [];
+  const study: Pick<OfferStudy, 'study'> = {
+    study: (offers) => {
+      studied.push(offers.map((offer) => offer.hotelName));
+      return Promise.resolve(new Map());
+    },
+  };
+  const logger: SearchLogger = { info: () => {}, warn: () => {}, error: () => {} };
+  const searchIds: string[] = [];
+
+  const serviceWith = (settings: Partial<SearchSettings> = {}) => {
+    const values: SearchSettings = { ...DEFAULTS, ...settings };
+    const stub = {
+      get: (key: keyof SearchSettings) => Promise.resolve(values[key]),
+    } as unknown as Pick<SettingsService, 'get'>;
+    return new SearchService(
+      app.get(SuppliersService),
+      app.get(SearchCatalog),
+      app.get(SearchStore),
+      stub,
+      logger,
+      5_000,
+      app.get(HotelMatches),
+      app.get(KompasPages),
+      app.get(HotelLinks),
+      app.get(PriorityHotels),
+      study,
+    );
+  };
+  /** The owner's request: 24–31.12, 6–8 nights; `adults` keeps the cache of one test from another. */
+  const owner = (more: Partial<SearchQuery> = {}): SearchQuery => ({
+    departure: 'Бишкек',
+    country: 'Турция',
+    resorts: [],
+    checkIn: { from: `${YEAR}-12-24`, to: `${YEAR}-12-31` },
+    nights: { from: 6, to: 8 },
+    adults: 2,
+    childrenAges: [],
+    meals: [],
+    stars: [],
+    ...more,
+  });
+  const NEW_YEAR: SearchOptions = { forAi: true, pageSize: 5, newYear: true };
+  const search = async (
+    query: SearchQuery,
+    options: SearchOptions = NEW_YEAR,
+    settings: Partial<SearchSettings> = {},
+  ): Promise<AiSearchResults> => {
+    const found = await serviceWith(settings).search(query, options);
+    if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+    searchIds.push(found.searchId);
+    return found;
+  };
+  const priceRequests = (fake: FakeSamoRequest[]) =>
+    fake.filter((request) => request.action === 'SearchTour_PRICES');
+  /** The dates of the windows asked of Kompas, in order (they are asked at once). */
+  const windowsAsked = () =>
+    priceRequests(kompasFake.requests)
+      .map((request) => [request.params['CHECKIN_BEG'], request.params['CHECKIN_END']])
+      .sort((one, other) => (one[0]! < other[0]! ? -1 : 1));
+  const listed = (found: AiSearchResults) =>
+    found.offers.map((offer) => [offer.hotel, offer.checkIn, offer.nights]);
+  const answerAll = () => {
+    kompasFake.reply('SearchTour_PRICES', (params) => kompasPrices(params));
+    crystalFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, []));
+  };
+
+  beforeAll(async () => {
+    kompasFake = await FakeSamoServer.start(KOMPAS_TOKEN);
+    crystalFake = await FakeSamoServer.start(CRYSTAL_TOKEN);
+    app = await createTestApp({
+      env: {
+        SUPPLIER_1_BASE_URL: kompasFake.baseUrl,
+        SUPPLIER_1_API_TOKEN: KOMPAS_TOKEN,
+        SUPPLIER_2_BASE_URL: crystalFake.baseUrl,
+        SUPPLIER_2_API_TOKEN: CRYSTAL_TOKEN,
+      },
+    });
+    db = app.get<Db>(DATABASE);
+    const rows = await db.select().from(suppliers);
+    ids = {
+      kompas: rows.find((row) => row.code === 'kompas')!.id,
+      crystalbay: rows.find((row) => row.code === 'crystalbay')!.id,
+    };
+    await seedSearchCatalog(db, ids);
+    answerAll();
+  });
+
+  afterEach(() => {
+    kompasFake.reset();
+    crystalFake.reset();
+    studied.length = 0;
+    answerAll();
+  });
+
+  afterAll(async () => {
+    await db.delete(priorityHotels).where(inArray(priorityHotels.name, ['Kompas Belek Palace']));
+    if (searchIds.length > 0) await db.delete(searches).where(inArray(searches.id, searchIds));
+    await clearSearchCatalog(db, ids);
+    await app.close();
+    await kompasFake.close();
+    await crystalFake.close();
+  });
+
+  it('asks the departures over the New Year in a window of their own, and the direction with the prices «от» instead of a mixed list', async () => {
+    const found = await search(owner({ childrenAges: [6] }));
+
+    expect(windowsAsked()).toEqual([
+      [BEFORE, `${YEAR}1225`],
+      [OVER, `${YEAR}1231`],
+    ]);
+    expect(found.total).toBe(8);
+    expect(found.offers).toEqual([]);
+    expect(found.picks).toEqual({});
+    // The trips over the New Year only: dearer by 300.
+    expect(found.directions).toEqual([
+      {
+        name: 'Стамбул',
+        resorts: ['Султанахмет'],
+        hotels: 2,
+        price: 1_200,
+        currency: 'USD',
+        priceKgs: 105_000,
+        tours: [ISTANBUL],
+        departureTimes: ['18:00', '22:30'],
+      },
+      {
+        name: 'Анталия',
+        resorts: ['Белек', 'Кемер'],
+        hotels: 2,
+        price: 1_500,
+        currency: 'USD',
+        priceKgs: 131_250,
+        tours: [COAST],
+        departureTimes: ['18:00', '22:30'],
+      },
+    ]);
+    // The family's hotels are not studied for a direction nobody chose.
+    expect(studied).toEqual([]);
+  });
+
+  it('lists the direction chosen from the cache of the search — no request more —, the trips over the New Year, and the price before the holiday', async () => {
+    const query = owner({ adults: 3 });
+    const cache = { 'search.cacheMinutes': 30 };
+    await search(query, NEW_YEAR, cache);
+    const asked = priceRequests(kompasFake.requests).length;
+
+    const chosen = await search(
+      query,
+      { ...NEW_YEAR, direction: 'побережье Антальи', destination: 'Турция' },
+      cache,
+    );
+
+    expect(priceRequests(kompasFake.requests)).toHaveLength(asked);
+    expect(chosen.cached).toBe(true);
+    expect(chosen.directions).toBeUndefined();
+    expect(chosen.direction).toBe('Анталия');
+    expect(listed(chosen)).toEqual([
+      ['Kompas Kemer Beach', `${YEAR}-12-26`, 6],
+      ['Kompas Belek Palace', `${YEAR}-12-26`, 6],
+    ]);
+    // 1 200 back on the 30th: a tenth cheaper than 1 500 at least.
+    expect(chosen.beforeNewYear).toEqual({
+      price: 1_200,
+      currency: 'USD',
+      priceKgs: 105_000,
+      checkIn: `${YEAR}-12-24`,
+      nights: 6,
+    });
+    expect(chosen.newYearMissed).toBeUndefined();
+    // The destination alone names a direction too: no question.
+    const named = await search(query, { ...NEW_YEAR, destination: 'Кемер' }, cache);
+    expect(named.direction).toBe('Анталия');
+  });
+
+  it('lists the trips back before the holiday when none holds the New Year, and says so', async () => {
+    kompasFake.reply('SearchTour_PRICES', (params) => kompasPrices(params, []));
+
+    const asked = await search(owner({ adults: 4 }));
+    expect(asked.directions?.map((one) => one.name)).toEqual(['Стамбул', 'Анталия']);
+    expect(asked.newYearMissed).toBe(true);
+
+    const found = await search(owner({ adults: 4 }), { ...NEW_YEAR, direction: 'Анталия' });
+    expect(listed(found)).toEqual([
+      ['Kompas Kemer Beach', `${YEAR}-12-24`, 6],
+      ['Kompas Belek Palace', `${YEAR}-12-24`, 6],
+    ]);
+    expect(found.newYearMissed).toBe(true);
+    expect(found.beforeNewYear).toBeUndefined();
+  });
+
+  it('studies the family’s hotels of the direction chosen only, and gives the model the candidates of it', async () => {
+    const query = owner({ childrenAges: [6], adults: 1 });
+    const question = await search(query, { ...NEW_YEAR, candidates: true });
+    expect(question.candidates).toBeUndefined();
+    expect(studied).toEqual([]);
+
+    const found = await search(query, {
+      ...NEW_YEAR,
+      candidates: true,
+      direction: 'Анталия',
+      pageSize: 1,
+    });
+    expect(studied).toEqual([['Kompas Kemer Beach', 'Kompas Belek Palace']]);
+    expect(found.candidates?.offers.map((offer) => offer.hotelName)).toEqual([
+      'Kompas Kemer Beach',
+      'Kompas Belek Palace',
+    ]);
+  });
+
+  it('asks nothing when the customer named a resort, and searches a request without the New Year as before', async () => {
+    const kemer = await search(owner({ resorts: ['Кемер'] }));
+    expect(kemer.directions).toBeUndefined();
+    expect(kemer.offers.length).toBeGreaterThan(0);
+
+    kompasFake.reset();
+    answerAll();
+    const plain = await search(owner({ adults: 5 }), { forAi: true, pageSize: 5 });
+    expect(windowsAsked()).toEqual([
+      [BEFORE, `${YEAR}1227`],
+      [`${YEAR}1228`, `${YEAR}1231`],
+    ]);
+    expect(plain.directions?.map((one) => one.price)).toEqual([900, 1_200]);
+  });
+
+  it('tells the cheapest offer beside a list of the agency hotels of the direction chosen, not of another', async () => {
+    await db
+      .insert(priorityHotels)
+      .values([{ country: 'Турция', name: 'Kompas Belek Palace', first: true }]);
+
+    const found = await search(owner({ adults: 6 }), {
+      ...NEW_YEAR,
+      direction: 'Анталия',
+      pageSize: 1,
+    });
+
+    expect(listed(found).map(([hotel]) => hotel)).toEqual(['Kompas Belek Palace']);
+    // Istanbul over the New Year is 1 200: the coast's 1 500 is told.
+    expect(found.cheapestOther).toMatchObject({ price: 1_500, resort: 'Кемер' });
+  });
+});
+```
+
+```bash
+pnpm vitest run apps/api/test/search-scope.int-spec.ts 2>&1 | grep -E "Tests |Test Files|✓|×" | head -12
+```
+
+Expected: FAIL — опций `newYear`, `direction` поиск не знает. Настоящий вывод: `Tests  6 failed (6)` — все шесть.
+
+- [ ] **Step 2: Окна Нового года, направление, поля результата**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/search/search.service.ts', [
+    ("import { SearchCatalog, type SupplierPlan } from './search-catalog.js';\n",
+     "import {\n  aiScope,\n  cheaperBefore,\n  DIRECTION_RESORTS,\n  type Direction,\n  type ScopeFacts,\n} from './ai-scope.js';\n"
+     "import { SearchCatalog, type SupplierPlan } from './search-catalog.js';\n"),
+    ("  narrowRange,\n  normalizeName,\n", "  narrowRange,\n  newYearWindows,\n  normalizeName,\n"),
+    ("  cheaperBesides,\n  FAMILY_PARTY,\n", "  cheaperBesides,\n  cheapestAllowed,\n  FAMILY_PARTY,\n"),
+    (r'''  candidates?: boolean;
+}
+
+/** What one request to a supplier ended with. */
+''', r'''  candidates?: boolean;
+  /**
+   * The AI's search «на Новый год» (stage 10, part 3: `search_tours.new_year`): the dates are asked
+   * in the windows of the New Year (newYearWindows), the list has the trips that hold its night.
+   */
+  newYear?: boolean;
+  /** The direction of the country the customer chose (stage 10, part 3: `search_tours.direction`). */
+  direction?: string | null;
+  /** The destination the AI names the list by (`search_tours.destination`): a direction too. */
+  destination?: string | null;
+}
+
+/** What one request to a supplier ended with. */
+'''),
+    (r'''/**
+ * The results of the AI's search with the candidates of its list (`SearchOptions.candidates`) and
+ * the cheapest offer beside a list of the agency's hotels only (stage 10, part 2).
+ */
+export type AiSearchResults = SearchResults & {
+  candidates?: AiCandidates;
+  cheapestOther?: CheapestOther;
+};
+''', r'''/**
+ * A direction of the country the customer chooses from before the AI's list (stage 10, part 3):
+ * its name for the customer, its resorts (those of most hotels first, DIRECTION_RESORTS at most),
+ * its hotels, the price of its cheapest offer, the names of its tours (SAMO's) and the times of
+ * the flights there of its offers.
+ */
+export interface AiDirection {
+  name: string;
+  resorts: string[];
+  hotels: number;
+  price: number;
+  currency: string;
+  priceKgs: number | null;
+  tours: string[];
+  departureTimes: string[];
+}
+
+/** The cheapest trip back before the New Year beside a list over it (stage 10, part 3). */
+export interface BeforeNewYear {
+  price: number;
+  currency: string;
+  priceKgs: number | null;
+  checkIn: string;
+  nights: number;
+}
+
+/** What the AI is told of what its list is made of (stage 10, part 3: AiSearchResults). */
+interface ScopeTold {
+  directions?: AiDirection[];
+  directionUnknown?: true;
+  direction?: string;
+  newYearMissed?: true;
+  beforeNewYear?: BeforeNewYear;
+}
+
+/**
+ * The results of the AI's search with the candidates of its list (`SearchOptions.candidates`) and
+ * the cheapest offer beside a list of the agency's hotels only (stage 10, part 2). Stage 10, part
+ * 3: `directions` — no list, the customer chooses the direction first (`directionUnknown` — the
+ * one passed is none of them); `direction` — the one the list is of; `newYearMissed` — asked for
+ * the New Year, no trip holds it, the trips back before it are listed; `beforeNewYear` — the
+ * cheapest trip back before it, a tenth cheaper than the list at least.
+ */
+export type AiSearchResults = SearchResults &
+  ScopeTold & {
+    candidates?: AiCandidates;
+    cheapestOther?: CheapestOther;
+  };
+
+/** A direction of the AI's search as the results give it (stage 10, part 3). */
+export function aiDirectionOf<T extends { stored: StoredOffer }>(
+  direction: Direction<T>,
+): AiDirection {
+  const cheapest = direction.cheapest.stored;
+  const times = direction.offers.flatMap(
+    (offer) => readOfferRaw(offer.stored.raw).departureTimes ?? [],
+  );
+  return {
+    name: direction.name,
+    resorts: direction.resorts.slice(0, DIRECTION_RESORTS),
+    hotels: direction.hotels,
+    price: cheapest.price,
+    currency: cheapest.currency,
+    priceKgs: cheapest.priceKgs,
+    tours: direction.tours,
+    departureTimes: [...new Set(times)].sort().slice(0, 3),
+  };
+}
+
+/** The cheapest trip back before the New Year as the results give it (stage 10, part 3). */
+export function beforeNewYearOf(offer: StoredOffer): BeforeNewYear {
+  return {
+    price: offer.price,
+    currency: offer.currency,
+    priceKgs: offer.priceKgs,
+    checkIn: offer.checkIn,
+    nights: offer.nights,
+  };
+}
+'''),
+    (r'''    const agencyAsked = options.forAi === true && options.hotel === undefined;
+    const hash = queryHash(
+      query,
+      options.hotel === undefined
+        ? undefined
+        : {
+            key: options.hotel.key,
+            ...(options.hotel.windows === undefined ? {} : { windows: options.hotel.windows }),
+          },
+      agencyAsked,
+    );
+''', r'''    const agencyAsked = options.forAi === true && options.hotel === undefined;
+    // The AI's list «на Новый год» (stage 10, part 3): its windows, a key of its own.
+    const newYear = agencyAsked && options.newYear === true;
+    const hash = queryHash(
+      query,
+      options.hotel === undefined
+        ? undefined
+        : {
+            key: options.hotel.key,
+            ...(options.hotel.windows === undefined ? {} : { windows: options.hotel.windows }),
+          },
+      agencyAsked,
+      newYear,
+    );
+'''),
+    ("    const given = options.hotel?.windows;\n",
+     "    const given =\n"
+     "      options.hotel?.windows ??\n"
+     "      (newYear ? newYearWindows(query.checkIn, query.nights, share.windows) : undefined);\n"),
+    (r'''      options.hotel === undefined && options.forAi === true
+        ? this.#aiPage(search, pageSize, options.conversationId, options.candidates === true)
+        : this.store
+''', r'''      options.hotel === undefined && options.forAi === true
+        ? this.#aiPage(search, pageSize, options)
+        : this.store
+'''),
+    (r'''              candidates: undefined,
+              cheapestOther: undefined,
+            })),
+      this.#missingRates(search),
+    ]);
+    const { offers, picks, agencyNotes, choices, candidates, cheapestOther } = page;
+''', r'''              candidates: undefined,
+              cheapestOther: undefined,
+              told: {},
+            })),
+      this.#missingRates(search),
+    ]);
+    const { offers, picks, agencyNotes, choices, candidates, cheapestOther, told } = page;
+'''),
+    (r'''      ...(missing.length > 0 ? { budgetMissingRates: missing } : {}),
+      ...(picks === undefined ? {} : { picks }),
+''', r'''      ...(missing.length > 0 ? { budgetMissingRates: missing } : {}),
+      // What the list is made of (stage 10, part 3): the directions to choose, the New Year.
+      ...told,
+      ...(picks === undefined ? {} : { picks }),
+'''),
+    (r'''   * them, and the code's list not stored — aiList stores the list shown. Stage 10, part 2: a list
+   * of the agency's hotels only tells the cheapest offer beside it (cheaperBesides).
+   */
+  async #aiPage(
+    search: Search,
+    limit: number,
+    conversationId: string | undefined,
+    withCandidates: boolean,
+  ): Promise<{
+    offers: StoredOffer[];
+    picks: Record<string, OfferPickReason>;
+    agencyNotes: Record<string, string>;
+    choices: Record<string, OfferChoice>;
+    candidates?: Omit<AiCandidates, 'offers'> & { offers: StoredOffer[] };
+    /** The cheapest offer beside a list of the agency's hotels only (stage 10, part 2). */
+    cheapestOther?: StoredOffer;
+  }> {
+    const started = performance.now();
+''', r'''   * them, and the code's list not stored — aiList stores the list shown. Stage 10, part 2: a list
+   * of the agency's hotels only tells the cheapest offer beside it (cheaperBesides). Stage 10, part
+   * 3 (aiScope), before the study and the candidates: the trips over the New Year when asked, and
+   * the direction chosen — the offers in several directions and none chosen, no list: the
+   * directions (`told`); the price before the holiday beside a list over it.
+   */
+  async #aiPage(
+    search: Search,
+    limit: number,
+    asked: SearchOptions,
+  ): Promise<{
+    offers: StoredOffer[];
+    picks: Record<string, OfferPickReason>;
+    agencyNotes: Record<string, string>;
+    choices: Record<string, OfferChoice>;
+    candidates?: Omit<AiCandidates, 'offers'> & { offers: StoredOffer[] };
+    /** The cheapest offer beside a list of the agency's hotels only (stage 10, part 2). */
+    cheapestOther?: StoredOffer;
+    /** What the list is made of (stage 10, part 3). */
+    told: ScopeTold;
+  }> {
+    const started = performance.now();
+    const conversationId = asked.conversationId;
+    const withCandidates = asked.candidates === true;
+'''),
+    (r'''    const all = candidates.map((offer) => candidateOf(offer, offer.rated));
+    const pool =
+      studyHotels > 0 && all.length > 0 && needsStudy(search.query)
+        ? await this.#studied(
+            search,
+            all,
+''', r'''    const found = candidates.map((offer) => candidateOf(offer, offer.rated));
+    // What the list is made of (stage 10, part 3): before the study and the model's candidates —
+    // a direction nobody chose is neither studied nor offered.
+    const scope = aiScope(found, factsOf, {
+      newYear: asked.newYear === true,
+      direction: asked.direction ?? null,
+      destination: asked.destination ?? null,
+      resortsNamed: search.query.resorts.length > 0,
+    });
+    if (scope.kind === 'directions') {
+      return {
+        offers: [],
+        picks: {},
+        agencyNotes: {},
+        choices: {},
+        told: {
+          directions: scope.directions.map(aiDirectionOf),
+          ...(scope.directionUnknown ? { directionUnknown: true as const } : {}),
+          ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
+        },
+      };
+    }
+    const all = scope.offers;
+    // Beside a list over the New Year, the cheapest trip back before it, when it is much cheaper.
+    const toldOf = (listed: readonly AiCandidate[]): ScopeTold => {
+      const before = cheapestAllowed(scope.beforeNewYear, options);
+      return {
+        ...(scope.direction === undefined ? {} : { direction: scope.direction.name }),
+        ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
+        ...(before !== undefined &&
+        cheaperBefore(
+          before.price,
+          listed.map((offer) => offer.price),
+        )
+          ? { beforeNewYear: beforeNewYearOf(before.stored) }
+          : {}),
+      };
+    };
+    const pool =
+      studyHotels > 0 && all.length > 0 && needsStudy(search.query)
+        ? await this.#studied(
+            search,
+            all,
+'''),
+    (r'''      const cheaper = cheaperBesides(all, options, list);
+      return {
+        offers: list.map(({ offer }) => offer.stored),
+        picks,
+        agencyNotes,
+        choices,
+        ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
+        candidates: {
+''', r'''      const cheaper = cheaperBesides(all, options, list);
+      return {
+        offers: list.map(({ offer }) => offer.stored),
+        picks,
+        agencyNotes,
+        choices,
+        ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
+        told: toldOf(list.map(({ offer }) => offer)),
+        candidates: {
+'''),
+    (r'''    const cheaper = cheaperBesides(all, options, picked);
+    return {
+      offers,
+      picks,
+      agencyNotes,
+      choices,
+      ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
+    };
+  }
+''', r'''    const cheaper = cheaperBesides(all, options, picked);
+    return {
+      offers,
+      picks,
+      agencyNotes,
+      choices,
+      ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
+      told: toldOf(picked.map(({ offer }) => offer)),
+    };
+  }
+'''),
+    (r'''      stored: offer,
+    });
+    const options: PickOptions = {
+''', r'''      stored: offer,
+    });
+    // What the scope of the list reads of a candidate (stage 10, part 3).
+    const factsOf = (one: AiCandidate): ScopeFacts => ({
+      hotel: one.hotel,
+      supplier: one.stored.supplierId,
+      tour: readOfferRaw(one.stored.raw).tour ?? null,
+      resort: one.stored.resortName,
+      checkIn: one.stored.checkIn,
+      nights: one.stored.nights,
+      price: one.price,
+    });
+    const options: PickOptions = {
+'''),
+])
+print('edited')
+PY
+```
+
+Expected: `edited`. Настоящий вывод: `edited`.
+
+- [ ] **Step 3: Проверить**
+
+Run: `pnpm vitest run apps/api/test/search-scope.int-spec.ts apps/api/test/search-agency.int-spec.ts apps/api/test/search.int-spec.ts && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && pnpm exec prettier --check apps/api/src/search apps/api/test/search-scope.int-spec.ts`
+
+Expected: PASS. Настоящий вывод: `Test Files  3 passed (3)`, `Tests  55 passed (55)`; типы — код 0; ESLint и Prettier чисты. Отступления при применении: в тесте — окна сравниваются по порядку дат (поставщика спрашивают одновременно), лишний помощник `addDaysTo` убран, у вопроса без списка `picks` — пустой объект; в правке `search.service.ts` — отступ комментария `#aiPage` и перенос импорта по Prettier. В плане — исправленный текст.
+
+- [ ] **Step 4: Коммит**
+
+```bash
+git add apps/api/src/search apps/api/test/search-scope.int-spec.ts docs/superpowers/plans/2026-11-17-stage-10/03-direction-new-year-meal.md
+git commit -q -m "feat(search): the AI's list over the New Year, the direction of the country asked before the study
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: ХЕШ_3.

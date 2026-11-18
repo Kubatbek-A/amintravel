@@ -23,12 +23,20 @@ import { SettingsService } from '../settings/settings.service.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import type { SupplierOffer } from '../suppliers/travel-supplier.js';
+import {
+  aiScope,
+  cheaperBefore,
+  DIRECTION_RESORTS,
+  type Direction,
+  type ScopeFacts,
+} from './ai-scope.js';
 import { SearchCatalog, type SupplierPlan } from './search-catalog.js';
 import {
   addDays,
   dateIn,
   type DateWindow,
   narrowRange,
+  newYearWindows,
   normalizeName,
   planRequests,
   queryHash,
@@ -48,6 +56,7 @@ import { isBlockTour } from '../destinations/destination-calendar.js';
 import { readOfferRaw } from './offer-details.js';
 import {
   cheaperBesides,
+  cheapestAllowed,
   FAMILY_PARTY,
   FAMILY_ROOM,
   type PickCandidate,
@@ -120,6 +129,15 @@ export interface SearchOptions {
    * it is shown (aiList).
    */
   candidates?: boolean;
+  /**
+   * The AI's search «на Новый год» (stage 10, part 3: `search_tours.new_year`): the dates are asked
+   * in the windows of the New Year (newYearWindows), the list has the trips that hold its night.
+   */
+  newYear?: boolean;
+  /** The direction of the country the customer chose (stage 10, part 3: `search_tours.direction`). */
+  direction?: string | null;
+  /** The destination the AI names the list by (`search_tours.destination`): a direction too. */
+  destination?: string | null;
 }
 
 /** What one request to a supplier ended with. */
@@ -209,13 +227,84 @@ export interface CheapestOther {
 }
 
 /**
- * The results of the AI's search with the candidates of its list (`SearchOptions.candidates`) and
- * the cheapest offer beside a list of the agency's hotels only (stage 10, part 2).
+ * A direction of the country the customer chooses from before the AI's list (stage 10, part 3):
+ * its name for the customer, its resorts (those of most hotels first, DIRECTION_RESORTS at most),
+ * its hotels, the price of its cheapest offer, the names of its tours (SAMO's) and the times of
+ * the flights there of its offers.
  */
-export type AiSearchResults = SearchResults & {
-  candidates?: AiCandidates;
-  cheapestOther?: CheapestOther;
-};
+export interface AiDirection {
+  name: string;
+  resorts: string[];
+  hotels: number;
+  price: number;
+  currency: string;
+  priceKgs: number | null;
+  tours: string[];
+  departureTimes: string[];
+}
+
+/** The cheapest trip back before the New Year beside a list over it (stage 10, part 3). */
+export interface BeforeNewYear {
+  price: number;
+  currency: string;
+  priceKgs: number | null;
+  checkIn: string;
+  nights: number;
+}
+
+/** What the AI is told of what its list is made of (stage 10, part 3: AiSearchResults). */
+interface ScopeTold {
+  directions?: AiDirection[];
+  directionUnknown?: true;
+  direction?: string;
+  newYearMissed?: true;
+  beforeNewYear?: BeforeNewYear;
+}
+
+/**
+ * The results of the AI's search with the candidates of its list (`SearchOptions.candidates`) and
+ * the cheapest offer beside a list of the agency's hotels only (stage 10, part 2). Stage 10, part
+ * 3: `directions` — no list, the customer chooses the direction first (`directionUnknown` — the
+ * one passed is none of them); `direction` — the one the list is of; `newYearMissed` — asked for
+ * the New Year, no trip holds it, the trips back before it are listed; `beforeNewYear` — the
+ * cheapest trip back before it, a tenth cheaper than the list at least.
+ */
+export type AiSearchResults = SearchResults &
+  ScopeTold & {
+    candidates?: AiCandidates;
+    cheapestOther?: CheapestOther;
+  };
+
+/** A direction of the AI's search as the results give it (stage 10, part 3). */
+export function aiDirectionOf<T extends { stored: StoredOffer }>(
+  direction: Direction<T>,
+): AiDirection {
+  const cheapest = direction.cheapest.stored;
+  const times = direction.offers.flatMap(
+    (offer) => readOfferRaw(offer.stored.raw).departureTimes ?? [],
+  );
+  return {
+    name: direction.name,
+    resorts: direction.resorts.slice(0, DIRECTION_RESORTS),
+    hotels: direction.hotels,
+    price: cheapest.price,
+    currency: cheapest.currency,
+    priceKgs: cheapest.priceKgs,
+    tours: direction.tours,
+    departureTimes: [...new Set(times)].sort().slice(0, 3),
+  };
+}
+
+/** The cheapest trip back before the New Year as the results give it (stage 10, part 3). */
+export function beforeNewYearOf(offer: StoredOffer): BeforeNewYear {
+  return {
+    price: offer.price,
+    currency: offer.currency,
+    priceKgs: offer.priceKgs,
+    checkIn: offer.checkIn,
+    nights: offer.nights,
+  };
+}
 /** What a search answers: the AI's results may have the candidates of its list (stage 9, part 7). */
 export type AiSearchResponse = Exclude<SearchResponse, { kind: 'results' }> | AiSearchResults;
 
@@ -283,6 +372,8 @@ export class SearchService {
     // own in the cache — the panel's search of the same request, without them, is never reused for
     // it, nor it for the panel's.
     const agencyAsked = options.forAi === true && options.hotel === undefined;
+    // The AI's list «на Новый год» (stage 10, part 3): its windows, a key of its own.
+    const newYear = agencyAsked && options.newYear === true;
     const hash = queryHash(
       query,
       options.hotel === undefined
@@ -292,6 +383,7 @@ export class SearchService {
             ...(options.hotel.windows === undefined ? {} : { windows: options.hotel.windows }),
           },
       agencyAsked,
+      newYear,
     );
     const cacheMinutes = await this.settings.get('search.cacheMinutes');
     if (cacheMinutes > 0) {
@@ -322,7 +414,9 @@ export class SearchService {
           });
     const asked = plans.filter((plan) => plan.skipReason === undefined);
     const share = planRequests(query.checkIn, asked.length, limit, concurrency);
-    const given = options.hotel?.windows;
+    const given =
+      options.hotel?.windows ??
+      (newYear ? newYearWindows(query.checkIn, query.nights, share.windows) : undefined);
     const windows = given === undefined ? splitDates(query.checkIn, share.windows) : [...given];
     const spare = {
       left: given === undefined ? share.spare : Math.max(0, limit - given.length * asked.length),
@@ -668,7 +762,7 @@ export class SearchService {
     const [page, missing] = await Promise.all([
       // One hotel: its best offer of each date (stage 9, part 1); the AI's list — picked (part 3).
       options.hotel === undefined && options.forAi === true
-        ? this.#aiPage(search, pageSize, options.conversationId, options.candidates === true)
+        ? this.#aiPage(search, pageSize, options)
         : this.store
             .page(
               search.id,
@@ -683,10 +777,11 @@ export class SearchService {
               choices: undefined,
               candidates: undefined,
               cheapestOther: undefined,
+              told: {},
             })),
       this.#missingRates(search),
     ]);
-    const { offers, picks, agencyNotes, choices, candidates, cheapestOther } = page;
+    const { offers, picks, agencyNotes, choices, candidates, cheapestOther, told } = page;
     // The candidates have the offers of the list among them (stage 9, part 7).
     const links = await this.links.linksFor(candidates?.offers ?? offers, {
       ensure: options.forAi === true,
@@ -707,6 +802,8 @@ export class SearchService {
         ),
       ),
       ...(missing.length > 0 ? { budgetMissingRates: missing } : {}),
+      // What the list is made of (stage 10, part 3): the directions to choose, the New Year.
+      ...told,
       ...(picks === undefined ? {} : { picks }),
       ...(agencyNotes === undefined || Object.keys(agencyNotes).length === 0
         ? {}
@@ -747,13 +844,15 @@ export class SearchService {
    * part 7 (`withCandidates`): the candidates of the list the model chooses from as well
    * (pickCandidates over a shortlist of `search.studyHotels` places), what the AI is told of each of
    * them, and the code's list not stored — aiList stores the list shown. Stage 10, part 2: a list
-   * of the agency's hotels only tells the cheapest offer beside it (cheaperBesides).
+   * of the agency's hotels only tells the cheapest offer beside it (cheaperBesides). Stage 10, part
+   * 3 (aiScope), before the study and the candidates: the trips over the New Year when asked, and
+   * the direction chosen — the offers in several directions and none chosen, no list: the
+   * directions (`told`); the price before the holiday beside a list over it.
    */
   async #aiPage(
     search: Search,
     limit: number,
-    conversationId: string | undefined,
-    withCandidates: boolean,
+    asked: SearchOptions,
   ): Promise<{
     offers: StoredOffer[];
     picks: Record<string, OfferPickReason>;
@@ -762,8 +861,12 @@ export class SearchService {
     candidates?: Omit<AiCandidates, 'offers'> & { offers: StoredOffer[] };
     /** The cheapest offer beside a list of the agency's hotels only (stage 10, part 2). */
     cheapestOther?: StoredOffer;
+    /** What the list is made of (stage 10, part 3). */
+    told: ScopeTold;
   }> {
     const started = performance.now();
+    const conversationId = asked.conversationId;
+    const withCandidates = asked.candidates === true;
     const [marks, agencyPlaces, studyHotels] = await Promise.all([
       this.store
         .hotelNames(search.id)
@@ -803,6 +906,16 @@ export class SearchService {
       adultsFrom: marks.get(keyOf(offer))?.adultsOnlyFrom ?? null,
       stored: offer,
     });
+    // What the scope of the list reads of a candidate (stage 10, part 3).
+    const factsOf = (one: AiCandidate): ScopeFacts => ({
+      hotel: one.hotel,
+      supplier: one.stored.supplierId,
+      tour: readOfferRaw(one.stored.raw).tour ?? null,
+      resort: one.stored.resortName,
+      checkIn: one.stored.checkIn,
+      nights: one.stored.nights,
+      price: one.price,
+    });
     const options: PickOptions = {
       limit,
       party: search.query.adults + search.query.childrenAges.length,
@@ -811,7 +924,44 @@ export class SearchService {
       agencyPlaces,
       childrenAges: search.query.childrenAges,
     };
-    const all = candidates.map((offer) => candidateOf(offer, offer.rated));
+    const found = candidates.map((offer) => candidateOf(offer, offer.rated));
+    // What the list is made of (stage 10, part 3): before the study and the model's candidates —
+    // a direction nobody chose is neither studied nor offered.
+    const scope = aiScope(found, factsOf, {
+      newYear: asked.newYear === true,
+      direction: asked.direction ?? null,
+      destination: asked.destination ?? null,
+      resortsNamed: search.query.resorts.length > 0,
+    });
+    if (scope.kind === 'directions') {
+      return {
+        offers: [],
+        picks: {},
+        agencyNotes: {},
+        choices: {},
+        told: {
+          directions: scope.directions.map(aiDirectionOf),
+          ...(scope.directionUnknown ? { directionUnknown: true as const } : {}),
+          ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
+        },
+      };
+    }
+    const all = scope.offers;
+    // Beside a list over the New Year, the cheapest trip back before it, when it is much cheaper.
+    const toldOf = (listed: readonly AiCandidate[]): ScopeTold => {
+      const before = cheapestAllowed(scope.beforeNewYear, options);
+      return {
+        ...(scope.direction === undefined ? {} : { direction: scope.direction.name }),
+        ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
+        ...(before !== undefined &&
+        cheaperBefore(
+          before.price,
+          listed.map((offer) => offer.price),
+        )
+          ? { beforeNewYear: beforeNewYearOf(before.stored) }
+          : {}),
+      };
+    };
     const pool =
       studyHotels > 0 && all.length > 0 && needsStudy(search.query)
         ? await this.#studied(
@@ -845,6 +995,7 @@ export class SearchService {
         agencyNotes,
         choices,
         ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
+        told: toldOf(list.map(({ offer }) => offer)),
         candidates: {
           offers: candidates.map(({ offer }) => offer.stored),
           list: list.map(({ offer }) => offer.stored.id),
@@ -881,6 +1032,7 @@ export class SearchService {
       agencyNotes,
       choices,
       ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
+      told: toldOf(picked.map(({ offer }) => offer)),
     };
   }
 
